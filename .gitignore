@@ -33,3 +33,5 @@ __pycache__/
 *.token
 .ghtoken
 lumilang-render/
+netconsole/run/
+netconsole/*.jsonl
