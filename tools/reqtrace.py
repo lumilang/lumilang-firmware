@@ -18,7 +18,9 @@ being true, it names every region that exists only because of it, so the code
 can shrink back instead of accreting.
 
 Commands:
-    check            every requirement traced, every marker resolvable
+    check            every requirement traced, every marker resolvable,
+                     every reference between requirements resolvable, and
+                     obsolete requirements reported with what still uses them
     show   <ID>      one requirement with its code regions
     impact <ID>      what to revisit if this requirement is retired
     cost             measured penalties, per requirement
@@ -26,6 +28,7 @@ Commands:
 """
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -33,8 +36,12 @@ ROOT = Path(__file__).resolve().parent.parent
 REG = ROOT / "requirements.yml"
 SCAN_DIRS = ["waveshare-ui/main", "ui-client/main", "waveshare-ui/tools",
              "ui-client/tools", "lumilang", "tools", "probe/main", "netconsole", "netscout/netscout",
-             ".github/workflows"]
+             "netscout/tests", "boards", ".github/workflows"]
 SCAN_EXT = {".c", ".h", ".py", ".sh", ".yml"}
+
+# The vocabulary requirements.yml documents in its header. A status outside
+# this set is a typo, and a typo silently exempts a requirement from checking.
+STATUSES = ("done", "next", "open", "gap", "parked", "obsolete")
 
 MARK_ONE = re.compile(r"@req\s+([A-Z]+-?\d*)\s*(?:\*/|$|#)")
 MARK_BEGIN = re.compile(r"@req\s+([A-Z]+-?\d*)\s+begin")
@@ -113,7 +120,11 @@ def scan_code():
                     continue
                 mo = MARK_ONE.search(line)
                 if mo:
-                    ctx = next((l.strip() for l in lines[n:n + 3] if l.strip()), "")
+                    # Skip over any further markers: stacked @req lines used to
+                    # quote each other as "the code this requirement put here",
+                    # which made `impact` name the wrong requirement's line.
+                    ctx = next((l.strip() for l in lines[n:n + 5]
+                                if l.strip() and "@req" not in l), "")
                     hits.setdefault(mo.group(1), []).append(
                         (f.relative_to(ROOT), n, "point", ctx[:64]))
             if open_at:
@@ -122,37 +133,107 @@ def scan_code():
     return hits
 
 
+def stray_markers():
+    """Markers in tracked files that `scan_code` never opens.
+
+    SCAN_DIRS is an allowlist, so a marker written anywhere else is invisible:
+    the requirement looks untraced and the code looks unconstrained. Best
+    effort — needs git, and stays quiet without it."""
+    try:
+        r = subprocess.run(["git", "-C", str(ROOT), "ls-files"],
+                           capture_output=True, text=True, timeout=30)
+        if r.returncode != 0:
+            return []
+    except (OSError, subprocess.SubprocessError):
+        return []
+    scanned = tuple(d + "/" for d in SCAN_DIRS)
+    out = []
+    for rel in r.stdout.splitlines():
+        if not rel or rel.startswith(scanned) or rel == "requirements.yml":
+            continue
+        f = ROOT / rel
+        if f.suffix not in SCAN_EXT or not f.is_file():
+            continue
+        for n, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
+            m = MARK_ONE.search(line) or MARK_BEGIN.search(line)
+            if m:
+                out.append((rel, n, m.group(1)))
+    return out
+
+
 def cmd_check(reqs, hits, _):
     ids = {r["id"] for r in reqs}
     bad = 0
 
-    unknown = sorted(set(hits) - ids)
-    if unknown:
+    def report(heading, rows):
+        nonlocal bad
+        if not rows:
+            return
         bad += 1
-        print("markers pointing at requirements that do not exist:")
-        for u in unknown:
-            for p, n, _k, _t in hits[u]:
-                print(f"  {p}:{n}  @req {u}")
+        print(("\n" if bad > 1 else "") + heading)
+        for row in rows:
+            print(f"  {row}")
 
-    untraced = [r for r in reqs
-                if r["id"] not in hits
-                and r.get("status") in ("done", "gap")]
-    if untraced:
-        bad += 1
-        print("\nrequirements claimed implemented but not traceable to any code:")
-        for r in untraced:
-            print(f"  {r['id']:<8} {r.get('title', '')}")
+    seen, dupes = set(), []
+    for r in reqs:
+        if r["id"] in seen:
+            dupes.append(f"{r['id']:<8} defined more than once — "
+                         f"only the first is ever found")
+        seen.add(r["id"])
+    report("the same id is used twice:", dupes)
 
-    vague = [r for r in reqs if not r.get("accepts")]
-    if vague:
-        bad += 1
-        print("\nrequirements with no acceptance criteria (not reconstructible):")
-        for r in vague:
-            print(f"  {r['id']:<8} {r.get('title', '')}")
+    report("markers pointing at requirements that do not exist:",
+           [f"{p}:{n}  @req {u}"
+            for u in sorted(set(hits) - ids) for p, n, _k, _t in hits[u]])
+
+    report("markers in files the scan never opens (add the directory to "
+           "SCAN_DIRS):",
+           [f"{rel}:{n}  @req {rid}" for rel, n, rid in stray_markers()])
+
+    report("requirements claimed implemented but not traceable to any code:",
+           [f"{r['id']:<8} {r.get('title', '')}" for r in reqs
+            if r["id"] not in hits and r.get("status") in ("done", "gap")])
+
+    report("requirements with no acceptance criteria (not reconstructible):",
+           [f"{r['id']:<8} {r.get('title', '')}"
+            for r in reqs if not r.get("accepts")])
+
+    # The register's own links were never checked — only code -> requirement
+    # was. A superseded_by that resolves to nothing breaks the retirement path.
+    dangling = []
+    for r in reqs:
+        for field, target in ([("superseded_by", r["superseded_by"])]
+                              if r.get("superseded_by") else []) + \
+                             [("depends_on", d) for d in (r.get("depends_on") or [])]:
+            if target not in ids:
+                dangling.append(f"{r['id']:<8} {field}: {target} — no such requirement")
+    report("references between requirements that resolve to nothing:", dangling)
+
+    report(f"status outside the documented vocabulary "
+           f"({', '.join(STATUSES)}):",
+           [f"{r['id']:<8} status: {r.get('status', '(missing)')}"
+            for r in reqs if r.get("status") not in STATUSES])
+
+    # Not a failure: an obsolete requirement keeping its markers is how the
+    # removal backlog is recorded. It just has to be visible.
+    retiring = [r for r in reqs
+                if r.get("status") == "obsolete" and hits.get(r["id"])]
+    if retiring:
+        print(("\n" if bad else "")
+              + "obsolete, still shaping the code — the removal backlog:")
+        for r in retiring:
+            print(f"  {r['id']:<8} {len(hits[r['id']]):>2} traced site(s), "
+                  f"superseded by {r.get('superseded_by', '(nothing named)')}"
+                  f"   — reqtrace impact {r['id']}")
+            live = [x["id"] for x in reqs
+                    if r["id"] in (x.get("depends_on") or [])
+                    and x.get("status") != "obsolete"]
+            if live:
+                print(f"           still depended on by {', '.join(live)}")
 
     if not bad:
-        print(f"ok — {len(reqs)} requirements, {sum(len(v) for v in hits.values())} "
-              f"markers, all resolvable")
+        print(f"{chr(10) if retiring else ''}ok — {len(reqs)} requirements, "
+              f"{sum(len(v) for v in hits.values())} markers, all resolvable")
     return 1 if bad else 0
 
 
@@ -176,6 +257,14 @@ def cmd_show(reqs, hits, a):
             print(f"    - {acc}")
     if r.get("depends_on"):
         print(f"\n  depends on   {', '.join(r['depends_on'])}")
+    if r.get("superseded_by"):
+        print(f"  superseded by {r['superseded_by']}")
+    if r.get("issue"):
+        print(f"  issue        #{r['issue']}")
+    if r.get("note"):
+        print("\n  note")
+        for line in wrap(r["note"]):
+            print(f"    {line}")
     if r.get("costs"):
         print("\n  measured cost")
         for k, v in r["costs"].items():
@@ -193,6 +282,9 @@ def cmd_impact(reqs, hits, a):
     regions = hits.get(a.id, [])
 
     print(f"If {r['id']} ({r.get('title', '')}) is retired:\n")
+    if r.get("superseded_by"):
+        print(f"  superseded by {r['superseded_by']} — "
+              f"the sites below are what is left to remove\n")
     print(f"  {len(regions)} code region(s) exist only to satisfy it —")
     for p, n, kind, text in regions:
         print(f"    {str(p) + ':' + str(n):<38} {text}")
@@ -218,11 +310,24 @@ def cmd_cost(reqs, _hits, __):
 
 
 def cmd_map(reqs, hits, _):
+    """`!` marks a row where the status and the code disagree — the only rows
+    worth looking at. `next` with no code is the expected state, not a defect;
+    `obsolete` with code is the removal backlog and gets its own mark."""
     print(f"{'ID':<8} {'STATUS':<8} {'SITES':>5}  REQUIREMENT")
     for r in reqs:
         n = len(hits.get(r["id"], []))
-        flag = " " if n or r.get("status") in ("open", "parked") else "!"
+        st = r.get("status")
+        if st == "obsolete" and n:
+            flag = "-"
+        elif st in ("done", "gap") and not n:
+            flag = "!"
+        elif st in ("next", "parked") and n:
+            flag = "!"
+        else:
+            flag = " "
         print(f"{r['id']:<8} {r.get('status', '?'):<8} {n:>5}{flag} {r.get('title', '')}")
+    print("\n  !  status and code disagree     "
+          "-  obsolete but still in the code (reqtrace impact)")
 
 
 def cmd_graphs(reqs, hits, _):
