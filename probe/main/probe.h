@@ -91,6 +91,10 @@ void probe_pins_observe_all(void);
  * pins by measurement, then confirm by scanning them for a controller that
  * answers. probe_find_touch_int needs a finger, so it asks for one. */
 void probe_find_touch_bus(void);
+/* The last I2C bus that answered, if any. */
+bool probe_last_i2c_bus(int *sda, int *scl);
+/* Name every board known to use this touch bus, aliases included. */
+void probe_match_boards(int sda, int scl);
 void probe_find_touch_int(int seconds);
 
 /* True for a pin that must never be driven on the running chip. */

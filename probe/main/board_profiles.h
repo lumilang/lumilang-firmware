@@ -349,4 +349,49 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
 };
 
 #define PROBE_PIN_FREQ_COUNT 263
+
+/* Reference boards identifiable from an I2C touch bus alone. */
+typedef struct {
+    const char *id, *aliases, *mcu, *touch;
+    int sda, scl;
+} probe_ref_board_t;
+
+static const probe_ref_board_t PROBE_REF[] = {
+    {"esp32_s31_korvo_1", "", "ESP32-S31", "GT1151", 0, 1},
+    {"Waveshare ESP32-S3-Touch-LCD-2.8", "esp32_s3touchlcd2p8", "ESP32-S3", "CST328", 1, 3},
+    {"esp_vocat", "", "ESP32-S3", "CST816S", 2, 1},
+    {"esp_sensairshuttle", "", "ESP32-C5", "CST816S", 2, 3},
+    {"makerfabs_esp32c3_tft_touch_spi", "", "ESP32-C3", "FT5x06", 2, 3},
+    {"1.28 inch round", "ESP32-2424S012C, esp32_2424s012c, round CYD", "ESP32-C3", "CST816S", 4, 5},
+    {"wt32_sc01_plus", "", "ESP32-S3", "?", 6, 5},
+    {"esp32_p4_function_ev_board", "", "ESP32-P4", "GT911", 7, 8},
+    {"JC4827W543C", "jc4827w543c", "ESP32-S3", "GT911", 8, 4},
+    {"Waveshare ESP32-S3-Touch-LCD-4.3B", "Waveshare ESP32-S3-Touch-LCD-7, esp32_s3touchlcd4p3, esp32_s3touchlcd7, waveshare_esp32_s3_touch_lcd_43_family", "ESP32-S3", "GT911", 8, 9},
+    {"esp32_s3_lcd_ev_board", "", "ESP32-S3", "GT1151", 8, 18},
+    {"esp32_s3_box_v3", "", "ESP32-S3", "GT911", 8, 18},
+    {"esp-box", "esp32_s3_box, esp32s3box, tft_espi_setup251_esp32_s3_box", "ESP32-S3", "TT21100", 8, 18},
+    {"esp-box-3", "", "ESP32-S3", "TT21100 / GT911 (runtime auto-detected via I2C probe)", 8, 18},
+    {"CYD 1.9 inch", "ESP32-1732S019C, esp32_1732s019c", "ESP32-S3", "GT911", 9, 46},
+    {"m5dial", "", "ESP32-S3", "FT5X06", 11, 12},
+    {"m5stack_core_s3", "m5stack_cores3", "ESP32-S3", "FT5x06", 12, 11},
+    {"esp32_s3_korvo_2", "", "ESP32-S3", "GT911 or TT21100 (runtime I2C probe)", 17, 18},
+    {"wt32_sc01", "", "ESP32", "FT5x06", 18, 19},
+    {"ESP32-4827S043C", "ESP32-8048S043C, ESP32-8048S050C, ESP32-8048S070C, ESP32-8048S550C, ESP32-8048W550C, JC8048W550C, esp32_4827s043c, esp32_8048s043c, esp32_8048s050c, esp32_8048s070c, esp32_8048s550", "ESP32-S3", "GT911", 19, 20},
+    {"ESP32-4848S040CIY1", "ESP32-4848S040CIY3, esp32_4848s040ciy1, esp32_4848s040ciy3, square CYD 4 inch", "ESP32-S3", "GT911", 19, 45},
+    {"ESP32-2432S022C", "esp32_2432s022c", "ESP32", "CST816S", 21, 22},
+    {"m5core2_lvglkconfig", "m5stack_core2, m5stack_core_2", "ESP32", "FT5x06", 21, 22},
+    {"m5stack_tough", "", "ESP32", "M5Tough-CHSC6540", 21, 22},
+    {"tft_espi_setup45_ttgo_t_watch", "ttgo_t_watch", "ESP32", "FT5x06", 23, 32},
+    {"makerfabs_touchcamera_ili9341", "makerfabs_touchcamera_ili9488", "ESP32", "FT5x06-or-NS2009", 26, 27},
+    {"m5stack_tab5", "", "ESP32-P4", "GT911", 31, 32},
+    {"m5stack_tab5", "", "ESP32-P4", "ST7123", 31, 32},
+    {"ESP32-2432S024C", "ESP32-2432W328, Guition 2.8 inch CYD variant, JC2432W328C, esp32_2432s024c, guition_jc2432w328c, jc2432w328c", "ESP32", "CST816S", 33, 32},
+    {"ESP32-2432S032C", "ESP32-3248S035C, esp32_2432s032c, esp32_3248s035c", "ESP32", "GT911", 33, 32},
+    {"makerfabs_esp32s3_tft_touch_parallel16", "makerfabs_esp32s3_tft_touch_spi", "ESP32-S3", "FT5x06", 38, 39},
+    {"makerfabs_esp32s2_tft_touch_parallel16", "", "ESP32-S2", "FT5x06-or-NS2009", 38, 39},
+    {"wywy_esp32s3_hmi_devkit", "", "ESP32-S3", "FT5x06", 40, 39},
+    {"waveshare_esp32_s3_touch_lcd_7c", "", "ESP32-S3", "GT911", 47, 48},
+};
+
+#define PROBE_REF_COUNT 34
 #define PROBE_BOARD_SAMPLE   202

@@ -511,3 +511,54 @@ void probe_find_touch_int(int seconds)
                     "initialised before it will assert it.\"}");
     }
 }
+
+
+/* ---- naming the board from what answered ------------------------------- */
+
+/*
+ * A touch bus is the most identifying thing the probe can learn without
+ * driving a panel, and the reference set knows which boards use which.
+ *
+ * The aliases are the point. One wiring ships under many names - the CYD
+ * alone answers to seven - so naming all of them is more useful, and more
+ * honest, than picking whichever one sorted first. A match narrows the board
+ * to a family; it does not identify a unit.
+ */
+void probe_match_boards(int sda, int scl)
+{
+    int n = 0;
+
+    for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
+        const probe_board_t *b = &PROBE_BOARDS[i];
+        if (b->touch[0] == sda && b->touch[1] == scl) {
+            probe_emitf("{\"t\":\"match\",\"source\":\"board file\",\"id\":\"%s\","
+                        "\"panel\":\"%dx%d\",\"controller\":\"%s\",\"pins_known\":%s}",
+                        b->id, b->width, b->height, b->controller,
+                        b->sig[0] == PIN_UNKNOWN ? "false" : "true");
+            n++;
+        }
+    }
+
+    for (size_t i = 0; i < PROBE_REF_COUNT; i++) {
+        const probe_ref_board_t *r = &PROBE_REF[i];
+        if (r->sda != sda || r->scl != scl) {
+            continue;
+        }
+        probe_emitf("{\"t\":\"match\",\"source\":\"reference\",\"id\":\"%s\","
+                    "\"mcu\":\"%s\",\"touch\":\"%s\",\"also_known_as\":\"%s\"}",
+                    r->id, r->mcu, r->touch, r->aliases);
+        n++;
+    }
+
+    if (!n) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no board on file uses this touch bus. "
+                    "That is a finding, not a failure - it means this wiring is "
+                    "not in the reference set and is worth writing down.\","
+                    "\"sda\":%d,\"scl\":%d}", sda, scl);
+    } else {
+        probe_emitf("{\"t\":\"done\",\"matched\":%d,\"of\":%d,\"note\":\"a shared "
+                    "wiring names a family, not a unit - these boards are sold "
+                    "under different names and are wired the same\"}",
+                    n, (int) (PROBE_BOARD_COUNT + PROBE_REF_COUNT));
+    }
+}

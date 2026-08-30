@@ -187,6 +187,7 @@ static const char *HELP[] = {
     "observe [pin]     measure what is holding a pin, or sweep them all",
     "findtouch         find an I2C touch bus by its pull-ups, then confirm it",
     "findint [seconds] find the touch INT line by what moves under a finger",
+    "match [sda] [scl] name every board known to use that touch bus",
     NULL,
 };
 
@@ -337,6 +338,16 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
                         n, st, mv);
         } else {
             probe_pins_observe_all();
+        }
+    } else if (strcmp(buf, "match") == 0) {
+        int sda, scl;
+        char *p = arg;
+        if (!(next_int(&p, &sda) && next_int(&p, &scl))
+            && !probe_last_i2c_bus(&sda, &scl)) {
+            probe_emitf("{\"t\":\"err\",\"msg\":\"no bus has answered yet - run "
+                        "i2c or findtouch first, or give pins: match <sda> <scl>\"}");
+        } else {
+            probe_match_boards(sda, scl);
         }
     } else if (strcmp(buf, "findtouch") == 0) {
         probe_find_touch_bus();

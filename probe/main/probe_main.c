@@ -103,6 +103,21 @@ static const struct { int sda, scl; } I2C_CANDIDATES[] = {
     {13, 14}, {25, 26}, {26, 27}, {8, 9},        /* 8/9 are safe on S3 only */
 };
 
+/* The last bus that survived every check. Kept so "which board is this" can
+ * be asked without re-scanning, and because it is the single most
+ * identifying thing the probe can learn without driving a panel. */
+static int s_last_sda = -1, s_last_scl = -1;
+
+bool probe_last_i2c_bus(int *sda, int *scl)
+{
+    if (s_last_sda < 0) {
+        return false;
+    }
+    *sda = s_last_sda;
+    *scl = s_last_scl;
+    return true;
+}
+
 bool probe_pin_is_dangerous(int gpio)
 {
     esp_chip_info_t chip;
@@ -233,6 +248,10 @@ int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max)
         if (out && h < max) {
             out[h] = hits[h].addr;
         }
+    }
+    if (found > 0) {
+        s_last_sda = sda;
+        s_last_scl = scl;
     }
     i2c_del_master_bus(bus);
     return found;

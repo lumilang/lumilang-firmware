@@ -253,6 +253,48 @@ def main():
     a("};")
     a("")
     a("#define PROBE_PIN_FREQ_COUNT %d" % rows)
+    a("")
+
+    # Boards the probe can *recognise* from what it can observe without
+    # driving anything: the touch bus and its address. Aliases are the point -
+    # one wiring ships under many names, and naming all of them is more
+    # honest than picking whichever the harvester happened to sort first.
+    a("/* Reference boards identifiable from an I2C touch bus alone. */")
+    a("typedef struct {")
+    a("    const char *id, *aliases, *mcu, *touch;")
+    a("    int sda, scl;")
+    a("} probe_ref_board_t;")
+    a("")
+    a("static const probe_ref_board_t PROBE_REF[] = {")
+    nref_rows = 0
+    if ref_path.exists():
+        by_bus = {}
+        for rb in (yaml.safe_load(ref_path.read_text()) or {}).get("boards", []):
+            t = rb.get("touch") or {}
+            sda, scl = t.get("sda"), t.get("scl")
+            if not isinstance(sda, int) or not isinstance(scl, int):
+                continue
+            if not (0 <= sda <= 48 and 0 <= scl <= 48):
+                continue
+            key = (sda, scl, t.get("controller", "?"))
+            by_bus.setdefault(key, []).append(rb)
+        for (sda, scl, ctrl), group in sorted(by_bus.items()):
+            # Every name this wiring is sold under, the entry's own aliases
+            # included, so a match can list them all.
+            names = []
+            for rb in group:
+                names.append(rb["id"])
+                al = rb.get("aliases") or []
+                names += [a_ for a_ in al if isinstance(a_, str)]
+            names = sorted(set(names))
+            mcus = sorted({rb.get("mcu") for rb in group if rb.get("mcu")})
+            a("    {%s, %s, %s, %s, %d, %d}," % (
+                c_str(names[0]), c_str(", ".join(names[1:])[:180]),
+                c_str("/".join(mcus)[:40] or "unknown"), c_str(ctrl), sda, scl))
+            nref_rows += 1
+    a("};")
+    a("")
+    a("#define PROBE_REF_COUNT %d" % nref_rows)
     a("#define PROBE_BOARD_SAMPLE   %d" % (len(boards) + n_ref))
     text = "\n".join(L) + "\n"
 
