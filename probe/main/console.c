@@ -164,6 +164,8 @@ static const char *HELP[] = {
     "touch [seconds]   draw a target and check where taps land",
     "pins <role> [brd] propose a pin for a role, eliminating those in use",
     "observe [pin]     measure what is holding a pin, or sweep them all",
+    "findtouch         find an I2C touch bus by its pull-ups, then confirm it",
+    "findint [seconds] find the touch INT line by what moves under a finger",
     NULL,
 };
 
@@ -315,6 +317,16 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         } else {
             probe_pins_observe_all();
         }
+    } else if (strcmp(buf, "findtouch") == 0) {
+        probe_find_touch_bus();
+    } else if (strcmp(buf, "findint") == 0) {
+        int secs = 10;
+        char *p = arg;
+        next_int(&p, &secs);
+        if (secs < 1 || secs > 60) {
+            secs = 10;
+        }
+        probe_find_touch_int(secs);
     } else if (strcmp(buf, "panel") == 0) {
         if (strcmp(arg, "off") == 0) {
             probe_panel_down();

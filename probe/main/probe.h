@@ -83,6 +83,12 @@ void probe_pins_suggest(const char *role, const struct probe_board_s *b);
 const char *probe_pin_observe(int gpio, int *out_mv);
 void probe_pins_observe_all(void);
 
+/* Find an I2C touch bus nobody wrote down: narrow to externally pulled-up
+ * pins by measurement, then confirm by scanning them for a controller that
+ * answers. probe_find_touch_int needs a finger, so it asks for one. */
+void probe_find_touch_bus(void);
+void probe_find_touch_int(int seconds);
+
 /* True for a pin that must never be driven on the running chip. */
 bool probe_pin_is_dangerous(int gpio);
 

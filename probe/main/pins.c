@@ -232,3 +232,158 @@ void probe_pins_observe_all(void)
                 "holding it. analog means it sits at mid-rail - a divider, "
                 "which reads as a clean logic level and is not one.\"}", free_n);
 }
+
+
+/* ---- finding a touch bus nobody wrote down ------------------------------ */
+
+/*
+ * An I2C bus is externally pulled up - 4.7k is the usual value, and the 7"
+ * board file records exactly that. Against the chip's ~45k internal pull-down
+ * a 4.7k pull-up holds the pin near 2.99 V, so it never follows the pull down
+ * and the voltage estimates the resistor:
+ *
+ *     R_ext = R_pulldown * (VDD - V) / V
+ *
+ * That is enough to tell a bus line from a pin merely driven high, and it
+ * turns a 40-pin guessing game into a handful of candidates. It is not proof
+ * - a reset line with a pull-up looks identical - so the candidates are then
+ * *scanned*, and only an address that answers is reported. Narrow by
+ * measurement, confirm by transaction.
+ */
+#define R_PULLDOWN_OHMS 45000
+#define VDD_MV          3300
+
+/* Coarse on purpose: the ADC is uncalibrated and saturates near 3100 mV, so
+ * anything stronger than about 2k is indistinguishable from a driven pin. */
+static int pullup_ohms(int mv)
+{
+    if (mv <= 0 || mv >= VDD_MV) {
+        return 0;                       /* unknown / saturated */
+    }
+    return (int) ((int64_t) R_PULLDOWN_OHMS * (VDD_MV - mv) / mv);
+}
+
+void probe_find_touch_bus(void)
+{
+    if (probe_panel_is_up()) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"a panel is up - run: panel off\"}");
+        return;
+    }
+
+    int cand[16];
+    size_t n = 0;
+
+    for (int p = 0; p < 49 && n < sizeof(cand) / sizeof(cand[0]); p++) {
+        if (probe_pin_is_dangerous(p)) {
+            continue;
+        }
+        int mv = -1;
+        const char *state = probe_pin_observe(p, &mv);
+        if (strcmp(state, "held_high") != 0) {
+            continue;
+        }
+        int r = pullup_ohms(mv);
+        /* A bus pull-up is a few k. A 100k pull-up parks the pin low enough
+         * that it reads analog instead, and is not a bus. */
+        bool bus_like = (r == 0) || (r >= 1000 && r <= 20000);
+        probe_emitf("{\"t\":\"pullup\",\"pin\":%d,\"mv\":%d,\"ohms\":%d,"
+                    "\"bus_like\":%s}", p, mv, r, bus_like ? "true" : "false");
+        if (bus_like) {
+            cand[n++] = p;
+        }
+    }
+
+    if (n < 2) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"fewer than two pulled-up pins - no "
+                    "I2C bus is idling on this board, so any touch controller is "
+                    "either unpowered or not on I2C (a resistive panel on SPI "
+                    "looks like nothing at all here)\",\"candidates\":%d}", (int) n);
+        return;
+    }
+
+    probe_emitf("{\"t\":\"scan\",\"note\":\"pulled-up pins found; scanning the "
+                "pairs for a controller that answers\",\"candidates\":%d}", (int) n);
+
+    /* Both orders: which line is SDA and which is SCL is not observable. */
+    int tried = 0, found = 0;
+    for (size_t i = 0; i < n && tried < 60; i++) {
+        for (size_t j = 0; j < n && tried < 60; j++) {
+            if (i == j) {
+                continue;
+            }
+            tried++;
+            int hits = probe_scan_i2c_pins(cand[i], cand[j]);
+            if (hits > 0) {
+                found += hits;
+            }
+        }
+    }
+    probe_emitf("{\"t\":\"done\",\"pairs_tried\":%d,\"answered\":%d,"
+                "\"note\":\"a pulled-up pair that answers nothing is most likely "
+                "a reset or enable line, not a bus\"}", tried, found);
+}
+
+/* ---- the pin that moves when you touch the panel ------------------------ */
+
+/*
+ * A touch INT line idles high and pulses low on contact. Nothing measurable
+ * distinguishes it from any other pulled-up pin while the panel is untouched -
+ * so this is a genuine fork: the probe cannot proceed without a finger.
+ */
+void probe_find_touch_int(int seconds)
+{
+    if (probe_panel_is_up()) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"a panel is up - run: panel off\"}");
+        return;
+    }
+
+    int pins[24], base[24];
+    size_t n = 0;
+    for (int p = 0; p < 49 && n < sizeof(pins) / sizeof(pins[0]); p++) {
+        if (probe_pin_is_dangerous(p)) {
+            continue;
+        }
+        const char *st = probe_pin_observe(p, NULL);
+        if (strcmp(st, "held_high") != 0 && strcmp(st, "free") != 0) {
+            continue;
+        }
+        gpio_config_t cfg = {
+            .pin_bit_mask = 1ULL << p,
+            .mode = GPIO_MODE_INPUT,
+            .pull_up_en = GPIO_PULLUP_ENABLE,
+        };
+        gpio_config(&cfg);
+        pins[n] = p;
+        base[n] = gpio_get_level(p);
+        n++;
+    }
+
+    static const probe_option_t GO[] = {{"ready", "I am touching it now"}};
+    probe_emitf("{\"t\":\"note\",\"msg\":\"watching %d pins. Press and HOLD a "
+                "finger on the panel, then answer.\"}", (int) n);
+    if (probe_ask("touch.hold", "Hold a finger on the panel and confirm",
+                  PROBE_UI_BUTTONS, GO, 1, 60000) < 0) {
+        return;
+    }
+
+    int moved = 0;
+    TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(seconds * 1000);
+    while (xTaskGetTickCount() < end) {
+        for (size_t i = 0; i < n; i++) {
+            if (gpio_get_level(pins[i]) != base[i]) {
+                probe_emitf("{\"t\":\"activity\",\"pin\":%d,\"idle\":%d,\"now\":%d,"
+                            "\"likely\":\"touch INT - it moved while the panel was "
+                            "held\"}", pins[i], base[i], !base[i]);
+                base[i] = !base[i];
+                moved++;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (!moved) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"nothing moved. Either the INT line "
+                    "is not wired to the MCU - which the 3.5\\\" board file records "
+                    "as the case there - or the controller needs its I2C bus "
+                    "initialised before it will assert it.\"}");
+    }
+}
