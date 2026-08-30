@@ -5,8 +5,8 @@ reqtrace — keep the code and the requirements pointing at each other.
 The register (`requirements.yml`) is the source of truth for the shape of the
 software. Code carries `@req <ID>` markers back to it:
 
-    /* @req DEV-6 */                     one function or declaration
-    /* @req DEV-6 begin */ ... /* @req end */    an explicit region
+    /* @req ID */                     one function or declaration
+    /* @req ID begin */ ... /* @req end */    an explicit region
 
 Two directions matter, and the second is the one that is usually missing:
 
@@ -31,7 +31,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REG = ROOT / "requirements.yml"
-SCAN_DIRS = ["waveshare-ui/main", "ui-client/main", "waveshare-ui/tools", "ui-client/tools"]
+SCAN_DIRS = ["waveshare-ui/main", "ui-client/main", "waveshare-ui/tools",
+             "ui-client/tools", "lumilang", "tools"]
 SCAN_EXT = {".c", ".h", ".py", ".sh"}
 
 MARK_ONE = re.compile(r"@req\s+([A-Z]+-?\d*)\s*(?:\*/|$|#)")
@@ -94,6 +95,8 @@ def scan_code():
         for f in sorted(base.rglob("*")):
             if f.suffix not in SCAN_EXT or not f.is_file():
                 continue
+            if f.resolve() == Path(__file__).resolve():
+                continue          # the scanner must not trace its own examples
             lines = f.read_text(errors="replace").splitlines()
             open_at = None
             for n, line in enumerate(lines, 1):

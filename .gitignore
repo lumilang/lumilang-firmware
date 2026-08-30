@@ -19,3 +19,4 @@ __pycache__/
 *secret*.yml
 *.token
 .ghtoken
+lumilang-render/
