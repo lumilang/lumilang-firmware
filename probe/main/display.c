@@ -68,7 +68,7 @@ static const probe_board_t *board_by_id(const char *id)
     return NULL;
 }
 
-static bool pins_known(const probe_board_t *b)
+bool probe_pins_known(const probe_board_t *b)
 {
     if (b->bus != BUS_I80) {
         return false;                 /* only the i80 path is built so far */
@@ -113,7 +113,7 @@ void probe_panel_down(void)
     s_up = NULL;
 }
 
-static bool panel_up(const probe_board_t *b)
+bool probe_panel_up(const probe_board_t *b)
 {
     probe_panel_down();
 
@@ -177,7 +177,7 @@ static bool panel_up(const probe_board_t *b)
 }
 
 /* Fill in strips: a whole 480x320 frame is 300 kB and there is no PSRAM. */
-static bool fill(uint16_t colour)
+bool probe_fill(uint16_t colour)
 {
     size_t px = (size_t) s_up->width * STRIP_ROWS;
     uint16_t *buf = heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_DMA);
@@ -215,7 +215,7 @@ static bool fill(uint16_t colour)
  * can look like one flat colour. Vertical bars can - their presence proves
  * pixels are landing where they were addressed, and their order proves the
  * data lines are in the right order. */
-static bool draw_bars(void)
+bool probe_bars(void)
 {
     static const uint16_t BAR[] = {0xF800, 0x07E0, 0x001F, 0xFFFF};  /* R G B W */
     size_t px = (size_t) s_up->width * STRIP_ROWS;
@@ -277,7 +277,7 @@ static void ask_what_colour(void)
                     "either every data line is high or no pixel data reached the "
                     "panel. Drawing four vertical bars, which only appear if "
                     "pixels are landing where they were addressed.\"}");
-        if (!draw_bars()) {
+        if (!probe_bars()) {
             return;
         }
         static const probe_option_t BARS[] = {
@@ -338,7 +338,7 @@ void probe_panel_test(const char *board_id)
         const probe_board_t *cand[PROBE_BOARD_COUNT];
         size_t n = 0;
         for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
-            if (pins_known(&PROBE_BOARDS[i])) {
+            if (probe_pins_known(&PROBE_BOARDS[i])) {
                 cand[n] = &PROBE_BOARDS[i];
                 opts[n].value = PROBE_BOARDS[i].id;
                 opts[n].label = PROBE_BOARDS[i].name;
@@ -362,13 +362,13 @@ void probe_panel_test(const char *board_id)
         }
     }
 
-    if (!pins_known(b)) {
+    if (!probe_pins_known(b)) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"this board file has no complete i80 "
                     "pin map (or is not an i80 panel) - refusing to guess\","
                     "\"id\":\"%s\"}", b->id);
         return;
     }
-    if (!panel_up(b) || !fill(0xF800 /* red, RGB565 */)) {
+    if (!probe_panel_up(b) || !probe_fill(0xF800 /* red, RGB565 */)) {
         return;
     }
     ask_what_colour();
@@ -489,7 +489,7 @@ void probe_panel_offer(void)
     size_t n = 0;
 
     for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
-        if (pins_known(&PROBE_BOARDS[i])) {
+        if (probe_pins_known(&PROBE_BOARDS[i])) {
             cand[n] = &PROBE_BOARDS[i];
             opts[n].value = PROBE_BOARDS[i].id;
             opts[n].label = PROBE_BOARDS[i].name;
@@ -519,7 +519,7 @@ void probe_panel_offer(void)
     const probe_board_t *b = cand[i];
     probe_emitf("{\"t\":\"note\",\"msg\":\"driving %s on %s\",\"controller\":\"%s\"}",
                 b->controller, b->id, b->controller);
-    if (!panel_up(b) || !fill(0xF800 /* red, RGB565 */)) {
+    if (!probe_panel_up(b) || !probe_fill(0xF800 /* red, RGB565 */)) {
         return;
     }
     ask_what_colour();
@@ -532,4 +532,123 @@ void probe_panel_offer(void)
                   PROBE_UI_BUTTONS, YN, 2, 120000) == 0) {
         probe_touch_test(20);
     }
+}
+
+
+/* ---- primitives the guided flow drives -------------------------------- */
+
+/* Rotation is a runtime property of the panel, not a build-time one, so a
+ * wrong guess is a thing to correct in the session rather than a defect to
+ * report and send someone away to fix. */
+void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y)
+{
+    if (!s_panel) {
+        return;
+    }
+    esp_lcd_panel_swap_xy(s_panel, swap_xy);
+    esp_lcd_panel_mirror(s_panel, mirror_x, mirror_y);
+}
+
+/* A square in one known corner. Asymmetric on purpose: a centred mark tells
+ * you nothing about which way up the panel is, and four corners resolve
+ * every mirror in a single question. */
+bool probe_mark_corner(int corner, uint16_t colour)
+{
+    if (!s_panel) {
+        return false;
+    }
+    const int S = 48;
+    uint16_t *sq = heap_caps_malloc(S * S * sizeof(uint16_t), MALLOC_CAP_DMA);
+    if (!sq) {
+        return false;
+    }
+    for (int i = 0; i < S * S; i++) {
+        sq[i] = colour;
+    }
+    int x = (corner == 1 || corner == 3) ? s_up->width - S : 0;
+    int y = (corner >= 2) ? s_up->height - S : 0;
+    esp_err_t err = esp_lcd_panel_draw_bitmap(s_panel, x, y, x + S, y + S, sq);
+    if (err == ESP_OK) {
+        xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
+    }
+    free(sq);
+    return err == ESP_OK;
+}
+
+int probe_panel_width(void)  { return s_up ? s_up->width  : 0; }
+int probe_panel_height(void) { return s_up ? s_up->height : 0; }
+const probe_board_t *probe_panel_board(void) { return s_up; }
+
+/* ---- touch, opened with an explicit transform -------------------------- */
+
+static i2c_master_bus_handle_t s_tbus;
+static esp_lcd_panel_io_handle_t s_tio;
+
+void probe_touch_close(void)
+{
+    if (s_touch) { esp_lcd_touch_del(s_touch); s_touch = NULL; }
+    if (s_tio)   { esp_lcd_panel_io_del(s_tio); s_tio = NULL; }
+    if (s_tbus)  { i2c_del_master_bus(s_tbus);  s_tbus = NULL; }
+}
+
+bool probe_touch_open(bool swap_xy, bool mirror_x, bool mirror_y)
+{
+    probe_touch_close();
+    if (!s_up || s_up->touch[0] == PIN_UNKNOWN) {
+        return false;
+    }
+    i2c_master_bus_config_t bcfg = {
+        .i2c_port = -1,
+        .sda_io_num = s_up->touch[0],
+        .scl_io_num = s_up->touch[1],
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    if (i2c_new_master_bus(&bcfg, &s_tbus) != ESP_OK) {
+        return false;
+    }
+    esp_lcd_panel_io_i2c_config_t io_cfg = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
+    if (esp_lcd_new_panel_io_i2c(s_tbus, &io_cfg, &s_tio) != ESP_OK) {
+        probe_touch_close();
+        return false;
+    }
+    esp_lcd_touch_config_t tcfg = {
+        .x_max = swap_xy ? s_up->height : s_up->width,
+        .y_max = swap_xy ? s_up->width  : s_up->height,
+        .rst_gpio_num = (s_up->touch[3] == PIN_NONE) ? -1 : s_up->touch[3],
+        .int_gpio_num = (s_up->touch[2] == PIN_NONE) ? -1 : s_up->touch[2],
+        .flags = {.swap_xy = swap_xy, .mirror_x = mirror_x, .mirror_y = mirror_y},
+    };
+    if (esp_lcd_touch_new_i2c_ft5x06(s_tio, &tcfg, &s_touch) != ESP_OK) {
+        probe_touch_close();
+        return false;
+    }
+    return true;
+}
+
+/* One touch, debounced by waiting for release. Returns false on timeout. */
+bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms)
+{
+    TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
+    while (xTaskGetTickCount() < end) {
+        esp_lcd_touch_point_data_t pt[1];
+        uint8_t cnt = 0;
+        esp_lcd_touch_read_data(s_touch);
+        if (esp_lcd_touch_get_data(s_touch, pt, &cnt, 1) == ESP_OK && cnt) {
+            *out_x = pt[0].x;
+            *out_y = pt[0].y;
+            /* Let go before we accept another, or one press reads as twenty. */
+            while (xTaskGetTickCount() < end) {
+                esp_lcd_touch_read_data(s_touch);
+                if (esp_lcd_touch_get_data(s_touch, pt, &cnt, 1) != ESP_OK || !cnt) {
+                    break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(20));
+            }
+            return true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    return false;
 }

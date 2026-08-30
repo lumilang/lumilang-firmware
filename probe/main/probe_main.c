@@ -360,21 +360,12 @@ void app_main(void)
     /* Give the host's serial console a moment to attach before the report. */
     vTaskDelay(pdMS_TO_TICKS(1500));
 
-    probe_report_board();
-    probe_report_efuse();
-
-    probe_emitf("{\"t\":\"scan\",\"note\":\"probing safe touch I2C pin pairs\"}");
-    if (probe_scan_i2c() == 0) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no I2C touch found = likely "
-                    "resistive (XPT2046 on SPI), which this scan cannot see\"}");
-    }
-    probe_emitf("{\"t\":\"done\",\"note\":\"paste this into the board definition\"}");
-
-    /* Identifying the silicon was never the goal - lighting the panel is. Go
-     * there without being asked, and ask only the part that needs a person.
-     * It runs inside the console task so its questions do not race the
-     * dispatcher for their answers. */
+    /* Everything the old boot report printed is stage 1 to 3 of the guided
+     * run, and those stages ask nothing - so flash-and-read still works
+     * unattended, and anyone watching gets carried on into the panel. It runs
+     * inside the console task so its questions do not race the dispatcher for
+     * their answers. */
     /* @req HW-3 */
-    probe_console_start(probe_panel_offer);
+    probe_console_start(probe_flow_run);
 }
 /* @req end */

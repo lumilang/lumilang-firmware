@@ -69,6 +69,23 @@ int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max);
  * the display bus cannot be read back. */
 void probe_panel_test(const char *board_id);   /* NULL/"" picks, or asks */
 void probe_panel_offer(void);                  /* the boot-time path to a lit panel */
+
+/* Guided bring-up: ordered stages, each narrowing what the board could be,
+ * measuring first and asking only what measurement cannot decide. */
+void probe_flow_run(void);
+
+/* Primitives the flow drives. */
+bool probe_panel_up(const struct probe_board_s *b);
+bool probe_pins_known(const struct probe_board_s *b);
+bool probe_fill(uint16_t colour);
+bool probe_bars(void);
+bool probe_mark_corner(int corner, uint16_t colour);   /* 0=TL 1=TR 2=BL 3=BR */
+void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
+int  probe_panel_width(void);
+int  probe_panel_height(void);
+bool probe_touch_open(bool swap_xy, bool mirror_x, bool mirror_y);
+bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms);
+void probe_touch_close(void);
 void probe_touch_test(int seconds);
 void probe_panel_down(void);
 bool probe_panel_is_up(void);

@@ -171,6 +171,7 @@ int probe_ask(const char *id, const char *question, probe_ui_t ui,
 /* ---- commands ---------------------------------------------------------- */
 
 static const char *HELP[] = {
+    "run               guided bring-up, start to finish",
     "help              this list",
     "identify          board, efuse and a full I2C sweep",
     "board             chip, flash, PSRAM, MAC",
@@ -243,6 +244,8 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         for (int i = 0; HELP[i]; i++) {
             probe_emitf("{\"t\":\"help\",\"cmd\":\"%s\"}", HELP[i]);
         }
+    } else if (strcmp(buf, "run") == 0) {
+        probe_flow_run();
     } else if (strcmp(buf, "identify") == 0) {
         cmd_identify();
     } else if (strcmp(buf, "board") == 0) {
