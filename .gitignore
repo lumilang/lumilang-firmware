@@ -45,3 +45,45 @@ site/
 .env
 .env.*
 *.git-credentials
+
+# The build patterns above match exactly one directory deep (*/build/), so they
+# cover probe/build/ today and quietly stop working the first time a project
+# nests. These match at any depth. Order matters: they sit below the
+# !/probe/** re-includes so they still win.
+build/
+managed_components/
+dependencies.lock
+sdkconfig
+sdkconfig.old
+.sim/
+
+# Editor and OS droppings.
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/
+
+# Python environments.
+.venv/
+venv/
+*.egg-info/
+
+# Firmware artefacts. CI builds and publishes these; a binary in history is
+# just a big thing nobody can diff.
+*.elf
+*.map
+*.bin
+
+# Credential material. None of this should ever exist in this tree - and if it
+# does, the commit must not be what discovers that.
+*.pem
+*.key
+*.p12
+.netrc
+id_rsa*
+id_ed25519*
+credentials
+credentials.*
+*secret*.yaml
