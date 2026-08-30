@@ -87,6 +87,11 @@ static void backlight(const probe_board_t *b, bool on)
     gpio_set_level(pin, b->backlight_active_low ? !on : on);
 }
 
+bool probe_panel_is_up(void)
+{
+    return s_panel != NULL;
+}
+
 void probe_panel_down(void)
 {
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }

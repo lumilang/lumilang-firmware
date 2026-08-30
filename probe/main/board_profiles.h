@@ -2,12 +2,15 @@
 /* @req HW-1 */
 #pragma once
 
+#include <stdbool.h>
+#include <stddef.h>
+
 #define PIN_UNKNOWN (-1)  /* nobody has sourced it - do not drive */
 #define PIN_NONE    (-2)  /* sourced, not wired - pass -1 to esp_lcd */
 
 typedef enum { BUS_UNKNOWN, BUS_SPI, BUS_I80, BUS_RGB } probe_bus_t;
 
-typedef struct {
+typedef struct probe_board_s {
     const char *id;
     const char *name;
     probe_bus_t bus;
@@ -22,6 +25,8 @@ typedef struct {
     const char *touch_controller;
     const char *touch_addr;
     int touch[4];   /* sda scl int rst */
+    int in_use[40]; /* every GPIO this board file accounts for */
+    int in_use_n;
 } probe_board_t;
 
 static const probe_board_t PROBE_BOARDS[] = {
@@ -35,6 +40,8 @@ static const probe_board_t PROBE_BOARDS[] = {
         .backlight_active_low = false,
         .touch_controller = "XPT2046", .touch_addr = "0x00",
         .touch = {-2, -2, -1, -1},
+        .in_use = {2, 5, 12, 13, 14, 15, 18, 19, 21, 22, 23, 26, 27, 33, 36},
+        .in_use_n = 15,
     },
     {
         .id = "dis08070h", .name = "Elecrow CrowPanel 7.0\" HMI Display",
@@ -46,6 +53,8 @@ static const probe_board_t PROBE_BOARDS[] = {
         .backlight_active_low = false,
         .touch_controller = "GT911", .touch_addr = "0x5D",
         .touch = {19, 20, -1, -1},
+        .in_use = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48},
+        .in_use_n = 31,
     },
     {
         .id = "dlc35010r", .name = "Elecrow CrowPanel ESP32 Terminal 3.5\"",
@@ -57,7 +66,81 @@ static const probe_board_t PROBE_BOARDS[] = {
         .backlight_active_low = false,
         .touch_controller = "FT6236/FT5x06", .touch_addr = "0x38",
         .touch = {38, 39, -2, -2},
+        .in_use = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 21, 38, 39, 41, 42, 45, 46, 47, 48},
+        .in_use_n = 28,
     },
 };
 
 #define PROBE_BOARD_COUNT 3
+
+/* Pin frequency by role, counted across the board files. The sample is
+ * small; the probe says so when it leans on this. */
+typedef struct { const char *role; int pin; int count; } probe_pin_freq_t;
+
+static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
+    {"backlight", 2, 1},
+    {"backlight", 27, 1},
+    {"backlight", 46, 1},
+    {"battery_sense", 17, 1},
+    {"buzzer", 20, 1},
+    {"cs", 15, 1},
+    {"data", 3, 2},
+    {"data", 4, 2},
+    {"data", 5, 2},
+    {"data", 6, 2},
+    {"data", 7, 2},
+    {"data", 8, 2},
+    {"data", 9, 2},
+    {"data", 14, 2},
+    {"data", 15, 2},
+    {"data", 16, 2},
+    {"data", 21, 2},
+    {"data", 47, 2},
+    {"data", 1, 1},
+    {"data", 10, 1},
+    {"data", 11, 1},
+    {"data", 12, 1},
+    {"data", 13, 1},
+    {"data", 45, 1},
+    {"data", 46, 1},
+    {"data", 48, 1},
+    {"dc", 2, 1},
+    {"dc", 45, 1},
+    {"de", 41, 1},
+    {"hsync", 39, 1},
+    {"i2c_crowtail_scl", 21, 1},
+    {"i2c_crowtail_sda", 22, 1},
+    {"i2s_bclk", 42, 1},
+    {"i2s_lrclk", 18, 1},
+    {"i2s_sdata", 17, 1},
+    {"mosi", 13, 1},
+    {"pclk", 0, 1},
+    {"rd", 48, 1},
+    {"sck", 14, 1},
+    {"sd_cs", 1, 1},
+    {"sd_cs", 5, 1},
+    {"sd_cs", 10, 1},
+    {"sd_miso", 13, 1},
+    {"sd_miso", 19, 1},
+    {"sd_miso", 41, 1},
+    {"sd_mosi", 2, 1},
+    {"sd_mosi", 11, 1},
+    {"sd_mosi", 23, 1},
+    {"sd_sck", 12, 1},
+    {"sd_sck", 18, 1},
+    {"sd_sck", 42, 1},
+    {"speaker", 26, 1},
+    {"touch_cs", 33, 1},
+    {"touch_int", 38, 1},
+    {"touch_irq", 36, 1},
+    {"touch_miso", 12, 1},
+    {"touch_scl", 20, 1},
+    {"touch_scl", 39, 1},
+    {"touch_sda", 19, 1},
+    {"touch_sda", 38, 1},
+    {"vsync", 40, 1},
+    {"wr", 18, 1},
+};
+
+#define PROBE_PIN_FREQ_COUNT 62
+#define PROBE_BOARD_SAMPLE   3

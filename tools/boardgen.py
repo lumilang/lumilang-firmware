@@ -61,6 +61,39 @@ def data_bus(src):
     return pins + [PIN_UNKNOWN] * (16 - width), width
 
 
+def collect_used(b):
+    """Every GPIO the board file accounts for, by role.
+
+    Only pins from places that actually name pins — not every integer in the
+    file, or a panel width becomes a GPIO. Returns [(role, pin), ...].
+    """
+    out = []
+    panel, touch = b.get("panel", {}) or {}, b.get("touch", {}) or {}
+
+    for role, v in (panel.get("pins", {}) or {}).items():
+        if role == "data" and isinstance(v, list):
+            out += [("data", pin(x)) for x in v]
+        elif role != "backlight_active":
+            out.append((role, pin(v)))
+
+    for role, v in (touch.get("pins", {}) or {}).items():
+        out.append(("touch_" + role, pin(v)))
+
+    # buses: {sd: {cs: 1, ...}} or {battery_sense: 17}
+    for bus, v in (b.get("buses", {}) or {}).items():
+        if isinstance(v, dict):
+            out += [(f"{bus}_{k}", pin(x)) for k, x in v.items()]
+        else:
+            out.append((bus, pin(v)))
+
+    for rev in b.get("revisions", []) or []:
+        for k, v in rev.items():
+            if k.startswith("touch_") and isinstance(v, int):
+                out.append((k, pin(v)))
+
+    return [(r, p) for r, p in out if p >= 0]
+
+
 def main():
     boards = []
     for p in sorted((ROOT / "boards").glob("*.yml")):
@@ -82,6 +115,7 @@ def main():
 
         dpins, dwidth = data_bus(ppins)
         boards.append({
+            "used": collect_used(b),
             "id": b["id"],
             "name": b.get("name", b["id"]),
             "bus": bus,
@@ -103,12 +137,15 @@ def main():
     a("/* @req HW-1 */")
     a("#pragma once")
     a("")
+    a("#include <stdbool.h>")
+    a("#include <stddef.h>")
+    a("")
     a("#define PIN_UNKNOWN (-1)  /* nobody has sourced it - do not drive */")
     a("#define PIN_NONE    (-2)  /* sourced, not wired - pass -1 to esp_lcd */")
     a("")
     a("typedef enum { BUS_UNKNOWN, BUS_SPI, BUS_I80, BUS_RGB } probe_bus_t;")
     a("")
-    a("typedef struct {")
+    a("typedef struct probe_board_s {")
     a("    const char *id;")
     a("    const char *name;")
     a("    probe_bus_t bus;")
@@ -123,6 +160,8 @@ def main():
     a("    const char *touch_controller;")
     a("    const char *touch_addr;")
     a("    int touch[4];   /* sda scl int rst */")
+    a("    int in_use[40]; /* every GPIO this board file accounts for */")
+    a("    int in_use_n;")
     a("} probe_board_t;")
     a("")
     a("static const probe_board_t PROBE_BOARDS[] = {")
@@ -145,10 +184,37 @@ def main():
         a("        .touch_controller = %s, .touch_addr = %s," % (
             c_str(b["touch_ctrl"]), c_str(b["touch_addr"])))
         a("        .touch = {%s}," % b["touch"])
+        a("        .in_use = {%s}," % ", ".join(
+            str(x) for x in sorted({p for _, p in b["used"]})))
+        a("        .in_use_n = %d," % len({p for _, p in b["used"]}))
         a("    },")
     a("};")
     a("")
     a("#define PROBE_BOARD_COUNT %d" % len(boards))
+    a("")
+
+    # How often each pin is used for each role, across every board file we
+    # have. Thin evidence with three boards, and honest about it: the probe
+    # reports the sample size alongside any suggestion it makes.
+    freq = {}
+    for b in boards:
+        for role, pn in b["used"]:
+            freq.setdefault(role, {}).setdefault(pn, 0)
+            freq[role][pn] += 1
+    a("/* Pin frequency by role, counted across the board files. The sample is")
+    a(" * small; the probe says so when it leans on this. */")
+    a("typedef struct { const char *role; int pin; int count; } probe_pin_freq_t;")
+    a("")
+    a("static const probe_pin_freq_t PROBE_PIN_FREQ[] = {")
+    rows = 0
+    for role in sorted(freq):
+        for pn, n in sorted(freq[role].items(), key=lambda kv: (-kv[1], kv[0])):
+            a('    {"%s", %d, %d},' % (role, pn, n))
+            rows += 1
+    a("};")
+    a("")
+    a("#define PROBE_PIN_FREQ_COUNT %d" % rows)
+    a("#define PROBE_BOARD_SAMPLE   %d" % len(boards))
     text = "\n".join(L) + "\n"
 
     if "--check" in sys.argv:

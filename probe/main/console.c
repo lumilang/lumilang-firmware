@@ -26,11 +26,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "driver/gpio.h"
 #include "driver/uart.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
+#include "board_profiles.h"
 #include "probe.h"
 
 #define CTRL_UART       UART_NUM_0
@@ -155,10 +157,13 @@ static const char *HELP[] = {
     "boards            the board table generated from boards/*.yml",
     "i2c               scan every safe candidate pin pair",
     "i2c <sda> <scl>   scan one named bus",
-    "gpio <n> <0|1>    drive one pin, if it is safe to drive",
+    "gpio <n> <0|1>    drive a pin, refusing if something else already is",
+    "gpio force <n> <l> drive it anyway - you are asserting nothing else does",
     "panel [board]     light the panel up and ask what appeared",
     "panel off         shut the panel down",
     "touch [seconds]   draw a target and check where taps land",
+    "pins <role> [brd] propose a pin for a role, eliminating those in use",
+    "observe [pin]     measure what is holding a pin, or sweep them all",
     NULL,
 };
 
@@ -241,15 +246,74 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
     } else if (strcmp(buf, "gpio") == 0) {
         int n, level;
         char *p = arg;
-        if (next_int(&p, &n) && next_int(&p, &level)) {
-            if (probe_pin_is_dangerous(n)) {
-                probe_emitf("{\"t\":\"err\",\"msg\":\"refused: flash/PSRAM pin or "
-                            "not usable as an output on this chip\",\"pin\":%d}", n);
+        bool force = (strncmp(arg, "force", 5) == 0);
+        if (force) {
+            p += 5;
+        }
+        if (next_int(&p, &n) && next_int(&p, &level) && force) {
+            /* Explicitly asked for, so it is on the operator - but say so. */
+            gpio_config_t cfg = {.pin_bit_mask = 1ULL << n, .mode = GPIO_MODE_OUTPUT};
+            gpio_config(&cfg);
+            gpio_set_level(n, level ? 1 : 0);
+            probe_emitf("{\"t\":\"gpio\",\"pin\":%d,\"level\":%d,\"forced\":true,"
+                        "\"note\":\"contention check skipped on request\"}",
+                        n, level ? 1 : 0);
+        } else if (next_int(&p, &n) && next_int(&p, &level)) {
+            /* Driving is the one operation here that can destroy something.
+             * Two outputs fighting over a pin is a short, not a glitch, so
+             * measure before driving and refuse a contest. */
+            int mv = -1;
+            const char *st = probe_pin_is_dangerous(n) ? "reserved"
+                                                       : probe_pin_observe(n, &mv);
+            if (!strcmp(st, "reserved")) {
+                probe_emitf("{\"t\":\"err\",\"msg\":\"refused: flash/PSRAM, console "
+                            "or unbonded pin\",\"pin\":%d}", n);
+            } else if (!strcmp(st, "busy")) {
+                probe_emitf("{\"t\":\"err\",\"msg\":\"refused: a panel is up and may "
+                            "be using this pin. Run: panel off\",\"pin\":%d}", n);
+            } else if (strcmp(st, "free") != 0) {
+                probe_emitf("{\"t\":\"err\",\"msg\":\"refused: measured as %s, so "
+                            "something else is already driving it - two outputs on "
+                            "one pin is a short, not a glitch\",\"pin\":%d,\"mv\":%d,"
+                            "\"override\":\"gpio force <n> <0|1>\"}", st, n, mv);
             } else {
-                probe_emitf("{\"t\":\"gpio\",\"pin\":%d,\"level\":%d}", n, level ? 1 : 0);
+                gpio_config_t cfg = {.pin_bit_mask = 1ULL << n, .mode = GPIO_MODE_OUTPUT};
+                gpio_config(&cfg);
+                gpio_set_level(n, level ? 1 : 0);
+                probe_emitf("{\"t\":\"gpio\",\"pin\":%d,\"level\":%d,\"was\":\"free\"}",
+                            n, level ? 1 : 0);
             }
         } else {
             probe_emitf("{\"t\":\"err\",\"msg\":\"usage: gpio <n> <0|1>\"}");
+        }
+    } else if (strcmp(buf, "pins") == 0) {
+        char *sp = strchr(arg, ' ');
+        const probe_board_t *b = NULL;
+        if (sp) {
+            *sp++ = '\0';
+            for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
+                if (strcmp(PROBE_BOARDS[i].id, sp) == 0) {
+                    b = &PROBE_BOARDS[i];
+                }
+            }
+        }
+        if (arg[0] == '\0') {
+            probe_emitf("{\"t\":\"err\",\"msg\":\"usage: pins <role> [board]\","
+                        "\"roles\":\"backlight dc cs rst wr rd sck mosi miso "
+                        "touch_sda touch_scl touch_int\"}");
+        } else {
+            probe_pins_suggest(arg, b);
+        }
+    } else if (strcmp(buf, "observe") == 0) {
+        int n;
+        char *p = arg;
+        if (next_int(&p, &n)) {
+            int mv = -1;
+            const char *st = probe_pin_observe(n, &mv);
+            probe_emitf("{\"t\":\"observe\",\"pin\":%d,\"state\":\"%s\",\"mv\":%d}",
+                        n, st, mv);
+        } else {
+            probe_pins_observe_all();
         }
     } else if (strcmp(buf, "panel") == 0) {
         if (strcmp(arg, "off") == 0) {

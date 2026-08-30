@@ -114,10 +114,14 @@ bool probe_pin_is_dangerous(int gpio)
         if (gpio >= 34) return true;                /* input-only, no I2C */
         if (gpio == 20 || gpio == 24) return true;  /* not bonded out */
         if (gpio >= 28 && gpio <= 31) return true;  /* not bonded out */
+        if (gpio == 1 || gpio == 3) return true;    /* console UART0 */
     } else {                                        /* S2 / S3 */
         if (gpio >= 26 && gpio <= 37) return true;  /* flash + optional PSRAM */
         if (gpio >= 22 && gpio <= 25) return true;  /* not bonded out on S3 */
         if (gpio > 48) return true;
+        if (gpio == 43 || gpio == 44) return true;  /* console UART0 - driving
+                                                     * it loses the only channel
+                                                     * that could report it */
     }
     return false;
 }

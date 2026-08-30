@@ -67,6 +67,21 @@ int probe_scan_i2c_pins(int sda, int scl); /* one named bus */
 void probe_panel_test(const char *board_id);   /* NULL/"" picks, or asks */
 void probe_touch_test(int seconds);
 void probe_panel_down(void);
+bool probe_panel_is_up(void);
+
+/* Suggest a pin for a role the board file leaves unknown: eliminate what is
+ * already in use and what the chip reserves, then rank what survives by how
+ * often it has been seen. Declared here rather than in board_profiles.h so the
+ * generated header stays pure data. */
+struct probe_board_s;
+void probe_pins_suggest(const char *role, const struct probe_board_s *b);
+
+/* What a pin is actually doing right now, measured rather than declared:
+ * "free" (follows an internal pull both ways), "held_high", "held_low",
+ * "analog" (parked at mid-rail by a divider - reads as a logic level and is
+ * not one), "unstable", "reserved" or "unusable". mv is -1 with no ADC. */
+const char *probe_pin_observe(int gpio, int *out_mv);
+void probe_pins_observe_all(void);
 
 /* True for a pin that must never be driven on the running chip. */
 bool probe_pin_is_dangerous(int gpio);
