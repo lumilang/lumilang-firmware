@@ -1,0 +1,12 @@
+# Every panel and touch driver for the boards in boards/*.yml, so one image can
+# try any of them. Constraints are loose deliberately: pinning from the
+# registry's unordered version listing produced a conflict only the solver
+# could see (same lesson as bsp/). Let it resolve; dependencies.lock records it.
+dependencies:
+  idf: ">=5.3"
+  espressif/esp_lcd_ili9341: "*"
+  atanisoft/esp_lcd_ili9488: "*"
+  espressif/esp_lcd_touch: "*"
+  espressif/esp_lcd_touch_gt911: "*"
+  espressif/esp_lcd_touch_ft5x06: "*"
+  atanisoft/esp_lcd_touch_xpt2046: "*"

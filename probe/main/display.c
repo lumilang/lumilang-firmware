@@ -1,0 +1,359 @@
+/*
+ * Panel and touch bring-up.
+ *
+ * Everything above this file reads registers. The panel cannot be read: the
+ * display bus is write-only in the direction that matters, so "did it work"
+ * is a question only a person looking at the glass can answer. That is the
+ * one place this probe is entitled to ask.
+ *
+ * The questions are chosen so a wrong answer is diagnostic rather than a
+ * failure. Solid blue where red was asked for names a BGR panel. A dark screen
+ * names the backlight or the init sequence. A garbled one names the bus width
+ * or the clock. Each is a different fix, and the operator does not have to
+ * know any of that to answer "what colour is it".
+ *
+ * Pins come from the board file via board_profiles.h, never from a guess: a
+ * profile with unknown pins is refused rather than driven.
+ */
+/* @req HW-4 begin */
+#include <stdlib.h>
+#include <string.h>
+
+#include "driver/gpio.h"
+#include "driver/i2c_master.h"
+#include "esp_lcd_ili9488.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_panel_vendor.h"
+#include "esp_lcd_touch_ft5x06.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "board_profiles.h"
+#include "probe.h"
+
+#define STRIP_ROWS 20
+
+static esp_lcd_i80_bus_handle_t   s_i80;
+static esp_lcd_panel_io_handle_t  s_io;
+static esp_lcd_panel_handle_t     s_panel;
+static esp_lcd_touch_handle_t     s_touch;
+static const probe_board_t       *s_up;      /* the board currently driven */
+
+/* esp_lcd spells "this line does not exist" as -1; the board files distinguish
+ * that (PIN_NONE) from "nobody looked it up" (PIN_UNKNOWN), which must never
+ * reach a driver. */
+static int lcd_pin(int v) { return v == PIN_NONE ? -1 : v; }
+
+static const probe_board_t *board_by_id(const char *id)
+{
+    for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
+        if (strcmp(PROBE_BOARDS[i].id, id) == 0) {
+            return &PROBE_BOARDS[i];
+        }
+    }
+    return NULL;
+}
+
+static bool pins_known(const probe_board_t *b)
+{
+    if (b->bus != BUS_I80) {
+        return false;                 /* only the i80 path is built so far */
+    }
+    for (int i = 0; i < 5; i++) {     /* wr rd dc cs rst - bl checked below */
+        if (b->sig[i] == PIN_UNKNOWN) {
+            return false;
+        }
+    }
+    for (int i = 0; i < b->data_width; i++) {
+        if (b->data[i] == PIN_UNKNOWN) {
+            return false;
+        }
+    }
+    return b->data_width == 16;
+}
+
+static void backlight(const probe_board_t *b, bool on)
+{
+    int pin = lcd_pin(b->sig[5]);
+    if (pin < 0) {
+        return;
+    }
+    gpio_config_t cfg = {
+        .pin_bit_mask = 1ULL << pin,
+        .mode = GPIO_MODE_OUTPUT,
+    };
+    gpio_config(&cfg);
+    gpio_set_level(pin, b->backlight_active_low ? !on : on);
+}
+
+void probe_panel_down(void)
+{
+    if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
+    if (s_io)    { esp_lcd_panel_io_del(s_io);  s_io = NULL; }
+    if (s_i80)   { esp_lcd_del_i80_bus(s_i80);  s_i80 = NULL; }
+    s_up = NULL;
+}
+
+static bool panel_up(const probe_board_t *b)
+{
+    probe_panel_down();
+
+    esp_lcd_i80_bus_config_t bus_cfg = {
+        .dc_gpio_num = lcd_pin(b->sig[2]),
+        .wr_gpio_num = lcd_pin(b->sig[0]),
+        .clk_src = LCD_CLK_SRC_DEFAULT,
+        .bus_width = (size_t) b->data_width,
+        .max_transfer_bytes = (size_t) b->width * STRIP_ROWS * sizeof(uint16_t),
+    };
+    for (int i = 0; i < b->data_width; i++) {
+        bus_cfg.data_gpio_nums[i] = b->data[i];
+    }
+    if (esp_lcd_new_i80_bus(&bus_cfg, &s_i80) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"i80 bus refused these pins\"}");
+        return false;
+    }
+
+    esp_lcd_panel_io_i80_config_t io_cfg = {
+        .cs_gpio_num = lcd_pin(b->sig[3]),
+        .pclk_hz = 10 * 1000 * 1000,   /* conservative for bring-up */
+        .trans_queue_depth = 4,
+        .lcd_cmd_bits = 8,
+        .lcd_param_bits = 8,
+        .dc_levels = { .dc_cmd_level = 0, .dc_data_level = 1 },
+    };
+    if (esp_lcd_new_panel_io_i80(s_i80, &io_cfg, &s_io) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"i80 panel io failed\"}");
+        probe_panel_down();
+        return false;
+    }
+
+    esp_lcd_panel_dev_config_t pcfg = {
+        .reset_gpio_num = lcd_pin(b->sig[4]),
+        .bits_per_pixel = 16,
+    };
+    if (esp_lcd_new_panel_ili9488(s_io, &pcfg, 0, &s_panel) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
+        probe_panel_down();
+        return false;
+    }
+
+    esp_lcd_panel_reset(s_panel);
+    esp_lcd_panel_init(s_panel);
+    esp_lcd_panel_disp_on_off(s_panel, true);
+    backlight(b, true);
+    s_up = b;
+    probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
+                "\"bus\":\"i80-%d\",\"size\":\"%dx%d\",\"up\":true}",
+                b->id, b->controller, b->data_width, b->width, b->height);
+    return true;
+}
+
+/* Fill in strips: a whole 480x320 frame is 300 kB and there is no PSRAM. */
+static bool fill(uint16_t colour)
+{
+    size_t px = (size_t) s_up->width * STRIP_ROWS;
+    uint16_t *buf = heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_DMA);
+    if (!buf) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"no DMA memory for a draw strip\"}");
+        return false;
+    }
+    for (size_t i = 0; i < px; i++) {
+        buf[i] = colour;
+    }
+    for (int y = 0; y < s_up->height; y += STRIP_ROWS) {
+        int h = (y + STRIP_ROWS > s_up->height) ? s_up->height - y : STRIP_ROWS;
+        esp_lcd_panel_draw_bitmap(s_panel, 0, y, s_up->width, y + h, buf);
+    }
+    free(buf);
+    return true;
+}
+
+/* The one question the hardware cannot answer for itself. Every answer other
+ * than "red" is a different, named fault - which is the point of asking. */
+static void ask_what_colour(void)
+{
+    static const probe_option_t OPTS[] = {
+        {"red",     "Solid red"},
+        {"blue",    "Solid blue"},
+        {"white",   "Solid white"},
+        {"dark",    "Nothing / black"},
+        {"garbled", "Noise or stripes"},
+        {"other",   "Some other colour"},
+    };
+    int i = probe_ask("panel.colour", "The panel was filled with RED. What is on it?",
+                      PROBE_UI_BUTTONS, OPTS, 6, 120000);
+    if (i < 0) {
+        return;
+    }
+    const char *v = OPTS[i].value;
+    if (!strcmp(v, "red")) {
+        probe_emitf("{\"t\":\"verdict\",\"panel\":\"ok\",\"note\":\"pin map, bus "
+                    "width and colour order are all correct\"}");
+    } else if (!strcmp(v, "blue")) {
+        probe_emitf("{\"t\":\"verdict\",\"panel\":\"bgr\",\"note\":\"red and blue "
+                    "are swapped - the panel is BGR; set rgb_ele_order to BGR in "
+                    "the board file rather than changing the pin map\"}");
+    } else if (!strcmp(v, "white")) {
+        probe_emitf("{\"t\":\"verdict\",\"panel\":\"data_stuck\",\"note\":\"all "
+                    "data lines reading high - suspect a shorted or mis-ordered "
+                    "data bus\"}");
+    } else if (!strcmp(v, "dark")) {
+        probe_emitf("{\"t\":\"verdict\",\"panel\":\"dark\",\"note\":\"the bus was "
+                    "driven without error, so suspect the backlight pin (%d, "
+                    "active %s) or the init sequence - not the data pins\"}",
+                    s_up->sig[5], s_up->backlight_active_low ? "low" : "high");
+    } else if (!strcmp(v, "garbled")) {
+        probe_emitf("{\"t\":\"verdict\",\"panel\":\"garbled\",\"note\":\"pixels are "
+                    "reaching the glass, so the pin map is close - suspect bus "
+                    "width, pclk or the WR polarity\"}");
+    } else {
+        probe_emitf("{\"t\":\"verdict\",\"panel\":\"unexpected\",\"note\":\"a solid "
+                    "wrong colour suggests the data lines are mis-ordered rather "
+                    "than absent\"}");
+    }
+}
+
+void probe_panel_test(const char *board_id)
+{
+    const probe_board_t *b = NULL;
+
+    if (board_id && board_id[0]) {
+        b = board_by_id(board_id);
+        if (!b) {
+            probe_emitf("{\"t\":\"err\",\"msg\":\"no such board\",\"id\":\"%s\"}", board_id);
+            return;
+        }
+    } else {
+        /* A real fork: several boards could be the one on the desk, and only a
+         * person knows which. One candidate is not a question. */
+        probe_option_t opts[PROBE_BOARD_COUNT];
+        const probe_board_t *cand[PROBE_BOARD_COUNT];
+        size_t n = 0;
+        for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
+            if (pins_known(&PROBE_BOARDS[i])) {
+                cand[n] = &PROBE_BOARDS[i];
+                opts[n].value = PROBE_BOARDS[i].id;
+                opts[n].label = PROBE_BOARDS[i].name;
+                n++;
+            }
+        }
+        if (n == 0) {
+            probe_emitf("{\"t\":\"err\",\"msg\":\"no board file has a complete i80 "
+                        "pin map - refusing to drive pins on a guess\"}");
+            return;
+        }
+        if (n == 1) {
+            b = cand[0];
+        } else {
+            int i = probe_ask("panel.board", "Which board is this?",
+                              PROBE_UI_SELECT, opts, n, 120000);
+            if (i < 0) {
+                return;
+            }
+            b = cand[i];
+        }
+    }
+
+    if (!pins_known(b)) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"this board file has no complete i80 "
+                    "pin map (or is not an i80 panel) - refusing to guess\","
+                    "\"id\":\"%s\"}", b->id);
+        return;
+    }
+    if (!panel_up(b) || !fill(0xF800 /* red, RGB565 */)) {
+        return;
+    }
+    ask_what_colour();
+}
+
+void probe_touch_test(int seconds)
+{
+    if (!s_up) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"bring a panel up first: panel\"}");
+        return;
+    }
+    if (s_up->touch[0] == PIN_UNKNOWN || s_up->touch[1] == PIN_UNKNOWN) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"no touch pins in this board file\"}");
+        return;
+    }
+
+    i2c_master_bus_config_t bcfg = {
+        .i2c_port = -1,
+        .sda_io_num = s_up->touch[0],
+        .scl_io_num = s_up->touch[1],
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    i2c_master_bus_handle_t bus;
+    if (i2c_new_master_bus(&bcfg, &bus) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"touch i2c bus refused these pins\"}");
+        return;
+    }
+
+    esp_lcd_panel_io_handle_t tp_io = NULL;
+    esp_lcd_panel_io_i2c_config_t io_cfg = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
+    if (esp_lcd_new_panel_io_i2c(bus, &io_cfg, &tp_io) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"touch io failed\"}");
+        i2c_del_master_bus(bus);
+        return;
+    }
+    esp_lcd_touch_config_t tcfg = {
+        .x_max = s_up->width,
+        .y_max = s_up->height,
+        .rst_gpio_num = lcd_pin(s_up->touch[3]),
+        .int_gpio_num = lcd_pin(s_up->touch[2]),
+    };
+    if (esp_lcd_touch_new_i2c_ft5x06(tp_io, &tcfg, &s_touch) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"ft5x06 init failed\"}");
+        i2c_del_master_bus(bus);
+        return;
+    }
+
+    /* Draw a target in a corner we know, so the reported coordinates can be
+     * checked against where it was actually drawn rather than described. */
+    uint16_t *sq = heap_caps_malloc(40 * 40 * sizeof(uint16_t), MALLOC_CAP_DMA);
+    if (sq) {
+        for (int i = 0; i < 40 * 40; i++) {
+            sq[i] = 0xFFFF;
+        }
+        esp_lcd_panel_draw_bitmap(s_panel, 0, 0, 40, 40, sq);
+        free(sq);
+    }
+    probe_emitf("{\"t\":\"touch\",\"note\":\"a white square is at the TOP-LEFT "
+                "corner (0,0)-(40,40). Tap it. Coordinates near 0,0 mean the "
+                "axes are right; anything else names the swap or mirror.\","
+                "\"listening_s\":%d}", seconds);
+
+    TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(seconds * 1000);
+    int reported = 0;
+    while (xTaskGetTickCount() < end) {
+        esp_lcd_touch_point_data_t pt[1];
+        uint8_t cnt = 0;
+        esp_lcd_touch_read_data(s_touch);
+        if (esp_lcd_touch_get_data(s_touch, pt, &cnt, 1) == ESP_OK && cnt) {
+            uint16_t tx = pt[0].x, ty = pt[0].y;
+            const char *verdict =
+                  (tx < 60 && ty < 60)                        ? "matches the target"
+                : (tx > s_up->width - 60 && ty < 60)          ? "mirrored in X"
+                : (tx < 60 && ty > s_up->height - 60)         ? "mirrored in Y"
+                : (tx > s_up->width - 60 && ty > s_up->height - 60) ? "mirrored in both"
+                                                              : "far from the target - suspect an axis swap";
+            probe_emitf("{\"t\":\"tap\",\"x\":%u,\"y\":%u,\"verdict\":\"%s\"}",
+                        tx, ty, verdict);
+            reported++;
+            vTaskDelay(pdMS_TO_TICKS(250));
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(30));
+        }
+    }
+    if (!reported) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no taps seen - the controller "
+                    "answered on I2C but reported no touches\"}");
+    }
+    esp_lcd_touch_del(s_touch);
+    s_touch = NULL;
+    i2c_del_master_bus(bus);
+}
+/* @req end */

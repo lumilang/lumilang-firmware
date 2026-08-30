@@ -62,6 +62,12 @@ void probe_report_boards(void);            /* the generated board table */
 int probe_scan_i2c(void);                  /* every safe candidate pair */
 int probe_scan_i2c_pins(int sda, int scl); /* one named bus */
 
+/* Panel and touch. The only part of the probe that must ask a person, because
+ * the display bus cannot be read back. */
+void probe_panel_test(const char *board_id);   /* NULL/"" picks, or asks */
+void probe_touch_test(int seconds);
+void probe_panel_down(void);
+
 /* True for a pin that must never be driven on the running chip. */
 bool probe_pin_is_dangerous(int gpio);
 

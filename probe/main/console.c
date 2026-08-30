@@ -156,6 +156,9 @@ static const char *HELP[] = {
     "i2c               scan every safe candidate pin pair",
     "i2c <sda> <scl>   scan one named bus",
     "gpio <n> <0|1>    drive one pin, if it is safe to drive",
+    "panel [board]     light the panel up and ask what appeared",
+    "panel off         shut the panel down",
+    "touch [seconds]   draw a target and check where taps land",
     NULL,
 };
 
@@ -248,6 +251,21 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         } else {
             probe_emitf("{\"t\":\"err\",\"msg\":\"usage: gpio <n> <0|1>\"}");
         }
+    } else if (strcmp(buf, "panel") == 0) {
+        if (strcmp(arg, "off") == 0) {
+            probe_panel_down();
+            probe_emitf("{\"t\":\"panel\",\"up\":false}");
+        } else {
+            probe_panel_test(arg);
+        }
+    } else if (strcmp(buf, "touch") == 0) {
+        int secs = 20;
+        char *p = arg;
+        next_int(&p, &secs);
+        if (secs < 1 || secs > 120) {
+            secs = 20;
+        }
+        probe_touch_test(secs);
     } else {
         probe_emitf("{\"t\":\"err\",\"msg\":\"unknown command\",\"cmd\":\"%s\","
                     "\"note\":\"try help, or menu to be asked instead\"}", buf);
