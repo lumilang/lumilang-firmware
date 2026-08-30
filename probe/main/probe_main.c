@@ -15,10 +15,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_mac.h"
+#include "esp_rom_sys.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -141,6 +143,53 @@ bool probe_pin_is_dangerous(int gpio)
     return false;
 }
 
+/* A device interrupted mid-byte holds SDA low and will hold it until it sees
+ * enough clocks to finish. Nine of them covers a byte plus the ACK, and a STOP
+ * closes it out. Without this, our *own* previous probe run can leave a bus
+ * looking permanently empty - which is the most misleading possible result. */
+static bool i2c_unstick(int sda, int scl)
+{
+    gpio_config_t in = {
+        .pin_bit_mask = (1ULL << sda),
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+    };
+    gpio_config(&in);
+    if (gpio_get_level(sda)) {
+        return false;                       /* not stuck; nothing to do */
+    }
+
+    /* Open-drain only: never drive a line of unknown wiring high. */
+    gpio_set_level(scl, 1);
+    gpio_config_t od = {
+        .pin_bit_mask = (1ULL << scl),
+        .mode = GPIO_MODE_OUTPUT_OD,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+    };
+    gpio_config(&od);
+    for (int i = 0; i < 9 && !gpio_get_level(sda); i++) {
+        gpio_set_level(scl, 0);
+        esp_rom_delay_us(5);
+        gpio_set_level(scl, 1);
+        esp_rom_delay_us(5);
+    }
+
+    /* STOP: SDA released while SCL is high. */
+    od.pin_bit_mask = (1ULL << sda);
+    gpio_config(&od);
+    gpio_set_level(sda, 0);
+    esp_rom_delay_us(5);
+    gpio_set_level(sda, 1);
+    esp_rom_delay_us(5);
+
+    gpio_config(&in);
+    bool freed = gpio_get_level(sda);
+    probe_emitf("{\"t\":\"note\",\"msg\":\"SDA was held low - clocked the bus to "
+                "release a device left mid-transaction\",\"sda\":%d,\"scl\":%d,"
+                "\"freed\":%s}", sda, scl, freed ? "true" : "false");
+    return freed;
+}
+
 int probe_scan_i2c_pins(int sda, int scl)
 {
     return probe_scan_i2c_pins_collect(sda, scl, NULL, 0);
@@ -163,6 +212,10 @@ int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max)
     const char *st_b = probe_pin_observe(scl, &mv_b);
     bool ok_a = !strcmp(st_a, "free") || !strcmp(st_a, "held_high");
     bool ok_b = !strcmp(st_b, "free") || !strcmp(st_b, "held_high");
+    if (!ok_a && !strcmp(st_a, "held_low") && i2c_unstick(sda, scl)) {
+        st_a = probe_pin_observe(sda, &mv_a);
+        ok_a = !strcmp(st_a, "free") || !strcmp(st_a, "held_high");
+    }
     if (!ok_a || !ok_b) {
         probe_emitf("{\"t\":\"note\",\"msg\":\"not scanned - a line is not idling "
                     "like a bus\",\"sda\":%d,\"sda_state\":\"%s\",\"sda_mv\":%d,"

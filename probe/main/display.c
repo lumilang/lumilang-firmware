@@ -92,12 +92,18 @@ static void backlight(const probe_board_t *b, bool on)
     if (pin < 0) {
         return;
     }
+    /* Latch the level *before* enabling the driver. Enabling first drives
+     * whatever the output register happened to hold - a momentary push-pull
+     * of unknown polarity into circuitry we have not identified. M5Unified
+     * orders it this way for the same reason and says so in a comment. */
+    int level = b->backlight_active_low ? !on : on;
+    gpio_set_level(pin, level);
     gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << pin,
         .mode = GPIO_MODE_OUTPUT,
     };
     gpio_config(&cfg);
-    gpio_set_level(pin, b->backlight_active_low ? !on : on);
+    gpio_set_level(pin, level);
 }
 
 bool probe_panel_is_up(void)
@@ -107,6 +113,15 @@ bool probe_panel_is_up(void)
 
 void probe_panel_down(void)
 {
+    /* Hand the backlight back as an input rather than leaving it driven; a
+     * probe that mutates pins has to be able to undo it. */
+    if (s_up) {
+        int bl = lcd_pin(s_up->sig[5]);
+        if (bl >= 0) {
+            gpio_config_t off = {.pin_bit_mask = 1ULL << bl, .mode = GPIO_MODE_INPUT};
+            gpio_config(&off);
+        }
+    }
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
     if (s_io)    { esp_lcd_panel_io_del(s_io);  s_io = NULL; }
     if (s_i80)   { esp_lcd_del_i80_bus(s_i80);  s_i80 = NULL; }

@@ -279,6 +279,7 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         }
         if (next_int(&p, &n) && next_int(&p, &level) && force) {
             /* Explicitly asked for, so it is on the operator - but say so. */
+            gpio_set_level(n, level ? 1 : 0);   /* latch before enabling */
             gpio_config_t cfg = {.pin_bit_mask = 1ULL << n, .mode = GPIO_MODE_OUTPUT};
             gpio_config(&cfg);
             gpio_set_level(n, level ? 1 : 0);
@@ -304,6 +305,7 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
                             "one pin is a short, not a glitch\",\"pin\":%d,\"mv\":%d,"
                             "\"override\":\"gpio force <n> <0|1>\"}", st, n, mv);
             } else {
+                gpio_set_level(n, level ? 1 : 0);   /* latch before enabling */
                 gpio_config_t cfg = {.pin_bit_mask = 1ULL << n, .mode = GPIO_MODE_OUTPUT};
                 gpio_config(&cfg);
                 gpio_set_level(n, level ? 1 : 0);
