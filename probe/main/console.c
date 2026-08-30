@@ -383,7 +383,13 @@ static void reader_task(void *arg)
 
 static void interaction_task(void *arg)
 {
-    (void) arg;
+    /* Anything that asks a question must run *here*, not alongside. probe_ask
+     * takes its answer off the same queue this loop dispatches from, so two
+     * readers would race and an answer could be swallowed as a bad command. */
+    void (*on_ready)(void) = (void (*)(void)) arg;
+    if (on_ready) {
+        on_ready();
+    }
     char line[PROBE_LINE_MAX];
     for (;;) {
         if (pop_line(line, portMAX_DELAY)) {
@@ -392,7 +398,7 @@ static void interaction_task(void *arg)
     }
 }
 
-void probe_console_start(void)
+void probe_console_start(void (*on_ready)(void))
 {
     s_lines = xQueueCreate(QUEUE_DEPTH, PROBE_LINE_MAX);
     if (!s_lines) {
@@ -404,6 +410,6 @@ void probe_console_start(void)
         return;
     }
     xTaskCreate(reader_task, "probe_rx", 3072, NULL, 5, NULL);
-    xTaskCreate(interaction_task, "probe_ui", 4096, NULL, 4, NULL);
+    xTaskCreate(interaction_task, "probe_ui", 5120, (void *) on_ready, 4, NULL);
 }
 /* @req end */

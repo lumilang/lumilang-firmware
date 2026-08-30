@@ -362,3 +362,61 @@ void probe_touch_test(int seconds)
     i2c_del_master_bus(bus);
 }
 /* @req end */
+
+/*
+ * The whole point of the probe is to get a panel lit, so it goes there by
+ * itself rather than waiting to be asked. Which board is on the desk is the
+ * one thing it cannot work out - driving a guessed pin map is the one action
+ * with a real cost - so that is the question, and it is the first one asked.
+ */
+void probe_panel_offer(void)
+{
+    probe_option_t opts[PROBE_BOARD_COUNT + 1];
+    const probe_board_t *cand[PROBE_BOARD_COUNT];
+    size_t n = 0;
+
+    for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
+        if (pins_known(&PROBE_BOARDS[i])) {
+            cand[n] = &PROBE_BOARDS[i];
+            opts[n].value = PROBE_BOARDS[i].id;
+            opts[n].label = PROBE_BOARDS[i].name;
+            n++;
+        }
+    }
+    if (n == 0) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no board file has a complete pin map "
+                    "for a bus this build can drive, so there is no panel to "
+                    "offer. Use: pins <role> to work one out.\"}");
+        return;
+    }
+    opts[n].value = "skip";
+    opts[n].label = "Not now";
+
+    int i = probe_ask("panel.board",
+                      "Ready to light the panel. Which board is this? "
+                      "(its pins will be driven)",
+                      n + 1 > 4 ? PROBE_UI_SELECT : PROBE_UI_BUTTONS,
+                      opts, n + 1, 180000);
+    if (i < 0 || (size_t) i == n) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no panel driven. Type panel to come "
+                    "back to this, or help for everything else.\"}");
+        return;
+    }
+
+    const probe_board_t *b = cand[i];
+    probe_emitf("{\"t\":\"note\",\"msg\":\"driving %s on %s\",\"controller\":\"%s\"}",
+                b->controller, b->id, b->controller);
+    if (!panel_up(b) || !fill(0xF800 /* red, RGB565 */)) {
+        return;
+    }
+    ask_what_colour();
+
+    static const probe_option_t YN[] = {
+        {"yes", "Yes, test touch"},
+        {"no",  "No, stop here"},
+    };
+    if (probe_ask("touch.go", "Check the touch panel too?",
+                  PROBE_UI_BUTTONS, YN, 2, 120000) == 0) {
+        probe_touch_test(20);
+    }
+}

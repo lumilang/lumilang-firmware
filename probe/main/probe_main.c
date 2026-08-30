@@ -134,6 +134,23 @@ int probe_scan_i2c_pins(int sda, int scl)
         return -1;
     }
 
+    /* Look at the wires before believing the bus. An idle I2C line reads either
+     * free (no external pull-up) or held_high (the usual 4.7k); anything else
+     * is not a bus. GPIO17 on the 3.5" board is a battery divider parked at
+     * mid-rail, and a line sitting at mid-rail ACKs whatever you ask it. */
+    int mv_a = -1, mv_b = -1;
+    const char *st_a = probe_pin_observe(sda, &mv_a);
+    const char *st_b = probe_pin_observe(scl, &mv_b);
+    bool ok_a = !strcmp(st_a, "free") || !strcmp(st_a, "held_high");
+    bool ok_b = !strcmp(st_b, "free") || !strcmp(st_b, "held_high");
+    if (!ok_a || !ok_b) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"not scanned - a line is not idling "
+                    "like a bus\",\"sda\":%d,\"sda_state\":\"%s\",\"sda_mv\":%d,"
+                    "\"scl\":%d,\"scl_state\":\"%s\",\"scl_mv\":%d}",
+                    sda, st_a, mv_a, scl, st_b, mv_b);
+        return 0;
+    }
+
     i2c_master_bus_config_t cfg = {
         .i2c_port = -1,
         .sda_io_num = sda,
@@ -188,6 +205,19 @@ int probe_scan_i2c_pins(int sda, int scl)
                     "bus, so any address that answered on it is discarded\","
                     "\"sda\":%d,\"scl\":%d,\"timeouts\":%d,\"discarded\":%d}",
                     sda, scl, timeouts, found);
+        i2c_del_master_bus(bus);
+        return 0;
+    }
+
+    /* Real devices are sparse. A panel carries a touch controller and maybe an
+     * RTC - never most of a lookup table. A line that answers to everything is
+     * answering to nothing, and it does it without a single timeout, so
+     * sparsity has to be checked separately from bus health. */
+    if (found > 2) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"%d of %d addresses answered - a bus "
+                    "with that many devices does not exist, so the line is stuck "
+                    "rather than populated. All discarded.\",\"sda\":%d,\"scl\":%d}",
+                    found, (int) (sizeof(KNOWN_I2C) / sizeof(KNOWN_I2C[0])), sda, scl);
         i2c_del_master_bus(bus);
         return 0;
     }
@@ -313,7 +343,11 @@ void app_main(void)
     }
     probe_emitf("{\"t\":\"done\",\"note\":\"paste this into the board definition\"}");
 
+    /* Identifying the silicon was never the goal - lighting the panel is. Go
+     * there without being asked, and ask only the part that needs a person.
+     * It runs inside the console task so its questions do not race the
+     * dispatcher for their answers. */
     /* @req HW-3 */
-    probe_console_start();
+    probe_console_start(probe_panel_offer);
 }
 /* @req end */

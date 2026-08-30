@@ -65,6 +65,7 @@ int probe_scan_i2c_pins(int sda, int scl); /* one named bus */
 /* Panel and touch. The only part of the probe that must ask a person, because
  * the display bus cannot be read back. */
 void probe_panel_test(const char *board_id);   /* NULL/"" picks, or asks */
+void probe_panel_offer(void);                  /* the boot-time path to a lit panel */
 void probe_touch_test(int seconds);
 void probe_panel_down(void);
 bool probe_panel_is_up(void);
@@ -95,5 +96,8 @@ bool probe_pin_is_dangerous(int gpio);
 /* Console. dispatch() handles one line and is the whole command surface —
  * a different transport calls it directly and needs nothing else. */
 void probe_console_dispatch(const char *line, probe_sink_fn reply);
-void probe_console_start(void);
+/* on_ready runs inside the console task before it starts dispatching, so
+ * anything that asks a question can do so without racing the dispatcher for
+ * the answer. NULL to just take commands. */
+void probe_console_start(void (*on_ready)(void));
 /* @req end */
