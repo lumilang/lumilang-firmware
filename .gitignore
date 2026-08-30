@@ -1,8 +1,21 @@
-# Spikes and scratch: reproducible from the register, not part of the product.
+# Spikes and scratch: reproducible from the register, never product.
+# Listing them one at a time kept losing the race, so ignore every firmware
+# tree and re-include the two that ship.
+/*/CMakeLists.txt
+/*/main/
+/*/components/
+/*/tools/
+!/waveshare-ui/**
+!/ui-client/**
+!/probe/**
+!/lumilang/**
+!/tools/**
 perf/
 spike-xml/
 spike-client/
 scratch-dev7/
+lumilang-render/
+lumilang-95/
 shots/
 
 # Build outputs and resolved dependencies.
