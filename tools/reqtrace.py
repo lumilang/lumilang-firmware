@@ -225,6 +225,36 @@ def cmd_map(reqs, hits, _):
         print(f"{r['id']:<8} {r.get('status', '?'):<8} {n:>5}{flag} {r.get('title', '')}")
 
 
+def cmd_graphs(reqs, hits, _):
+    """Group requirements by their project graph, and surface the edges that
+    cross from one graph into another — those are where the projects couple."""
+    by = {}
+    of = {}
+    for r in reqs:
+        g = r.get("graph", "ungrouped")
+        by.setdefault(g, []).append(r)
+        of[r["id"]] = g
+
+    order = ["lumilang", "firmware", "server", "lab", "delivery", "network", "parked"]
+    graphs = [g for g in order if g in by] + [g for g in by if g not in order]
+
+    for g in graphs:
+        rows = by[g]
+        done = sum(1 for r in rows if r.get("status") == "done")
+        print(f"\n=== {g}  ({done}/{len(rows)} done) ===")
+        for r in rows:
+            n = len(hits.get(r["id"], []))
+            print(f"  {r['id']:<8} {r.get('status','?'):<9} {r.get('title','')}")
+        # edges leaving this graph
+        crossing = []
+        for r in rows:
+            for d in (r.get("depends_on") or []):
+                if of.get(d) and of[d] != g:
+                    crossing.append(f"{r['id']} -> {d} ({of[d]})")
+        if crossing:
+            print(f"  couples to: {', '.join(crossing)}")
+
+
 def wrap(text, width=72):
     words, line, out = text.split(), "", []
     for w in words:
@@ -245,6 +275,7 @@ def main():
     sub.add_parser("check").set_defaults(fn=cmd_check)
     sub.add_parser("cost").set_defaults(fn=cmd_cost)
     sub.add_parser("map").set_defaults(fn=cmd_map)
+    sub.add_parser("graphs").set_defaults(fn=cmd_graphs)
     s = sub.add_parser("show"); s.add_argument("id"); s.set_defaults(fn=cmd_show)
     s = sub.add_parser("impact"); s.add_argument("id"); s.set_defaults(fn=cmd_impact)
     a = p.parse_args()
