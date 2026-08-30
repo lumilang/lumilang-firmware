@@ -93,6 +93,12 @@ static const struct { uint8_t addr; const char *chip; } KNOWN_I2C[] = {
  * the flash/PSRAM pins are higher (26-37) and vary by package.
  * probe_pin_is_dangerous() rejects them at runtime, whatever the chip. */
 static const struct { int sda, scl; } I2C_CANDIDATES[] = {
+    /* Traced from the vendor schematics of boards we own - these come first
+     * because a hit here is a hit on a bus we can name. */
+    {38, 39},   /* DLC35010R 3.5" - FT6236 */
+    {19, 20},   /* DIS08070H 7.0"  - GT911, and the PCA9557 on V3.0 */
+    {22, 21},   /* DIS03024H 2.4"  - Crowtail I2C header */
+    /* Common on other cheap panels. */
     {21, 22}, {17, 18}, {15, 16}, {33, 32}, {19, 18}, {4, 5},
     {13, 14}, {25, 26}, {26, 27}, {8, 9},        /* 8/9 are safe on S3 only */
 };
@@ -134,14 +140,39 @@ int probe_scan_i2c_pins(int sda, int scl)
         return -1;                          /* pins not usable on this chip */
     }
 
-    int found = 0;
+    /* An empty bus NACKs, which is fast and quiet. A bus whose pins are not
+     * an I2C bus at all *times out* - and the 3.5" board taught us that the
+     * first transaction on such a bus can come back as a false ACK. (GPIO17
+     * there is a battery divider sitting near VBAT/2, which drags SDA to a
+     * level the first probe misreads.) So: count timeouts, and never believe
+     * a single ACK - a real device answers every time it is asked. */
+    int found = 0, timeouts = 0;
     for (size_t k = 0; k < sizeof(KNOWN_I2C) / sizeof(KNOWN_I2C[0]); k++) {
-        if (i2c_master_probe(bus, KNOWN_I2C[k].addr, 50) == ESP_OK) {
-            probe_emitf("{\"t\":\"i2c\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\","
-                        "\"likely\":\"%s\"}",
-                        sda, scl, KNOWN_I2C[k].addr, KNOWN_I2C[k].chip);
-            found++;
+        esp_err_t r = i2c_master_probe(bus, KNOWN_I2C[k].addr, 50);
+        if (r == ESP_ERR_TIMEOUT) {
+            timeouts++;
+            continue;
         }
+        if (r != ESP_OK) {
+            continue;                       /* NACK - nothing at this address */
+        }
+        if (i2c_master_probe(bus, KNOWN_I2C[k].addr, 50) != ESP_OK) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"address answered once then "
+                        "did not answer again - treating as a false ACK, not a "
+                        "device\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\"}",
+                        sda, scl, KNOWN_I2C[k].addr);
+            continue;
+        }
+        probe_emitf("{\"t\":\"i2c\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\","
+                    "\"likely\":\"%s\",\"confirmed\":true}",
+                    sda, scl, KNOWN_I2C[k].addr, KNOWN_I2C[k].chip);
+        found++;
+    }
+    if (timeouts) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"bus did not release - these pins "
+                    "are probably not an I2C bus (a bus with nothing on it NACKs "
+                    "quietly instead)\",\"sda\":%d,\"scl\":%d,\"timeouts\":%d}",
+                    sda, scl, timeouts);
     }
     i2c_del_master_bus(bus);
     return found;
