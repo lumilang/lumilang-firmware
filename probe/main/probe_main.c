@@ -40,15 +40,42 @@ static const struct { uint8_t addr; const char *chip; } KNOWN_I2C[] = {
     {0x68, "DS3231/RTC"},
 };
 
-/* Pin pairs these boards commonly use for the touch I2C bus. */
+/* Pin pairs these boards commonly use for the touch I2C bus.
+ *
+ * NONE of these may touch the SPI-flash pins. On a classic ESP32 those are
+ * GPIO 6-11, and the code executes from that flash - drive one and the CPU
+ * starves and the watchdog resets the board into a boot loop. On an ESP32-S3
+ * the flash/PSRAM pins are higher (26-37) and vary by package. is_flash_pin()
+ * below rejects the dangerous ones at runtime, whatever the chip. */
 static const struct { int sda, scl; } I2C_CANDIDATES[] = {
-    {21, 22}, {19, 20}, {8, 9}, {17, 18}, {15, 16}, {6, 7}, {38, 39}, {33, 32},
+    {21, 22}, {17, 18}, {15, 16}, {33, 32}, {19, 18}, {4, 5},
+    {13, 14}, {25, 26}, {26, 27}, {8, 9},        /* 8/9 are safe on S3 only */
 };
 
-static void scan_i2c(void)
+/* True for a pin that must never be driven on the running chip. */
+static bool is_flash_pin(esp_chip_info_t *chip, int gpio)
+{
+    if (gpio < 0) return true;
+    if (chip->model == CHIP_ESP32) {
+        if (gpio >= 6 && gpio <= 11) return true;   /* SPI flash */
+        if (gpio >= 34) return true;                /* input-only, no I2C */
+        if (gpio == 20 || gpio == 24) return true;  /* not bonded out */
+    } else {                                        /* S2 / S3 */
+        if (gpio >= 26 && gpio <= 37) return true;  /* flash + optional PSRAM */
+    }
+    return false;
+}
+
+static void scan_i2c(esp_chip_info_t *chip)
 {
     for (size_t p = 0; p < sizeof(I2C_CANDIDATES) / sizeof(I2C_CANDIDATES[0]); p++) {
         int sda = I2C_CANDIDATES[p].sda, scl = I2C_CANDIDATES[p].scl;
+
+        /* The whole reason the first build boot-looped: never drive a pin the
+         * flash is on. */
+        if (is_flash_pin(chip, sda) || is_flash_pin(chip, scl)) {
+            continue;
+        }
 
         i2c_master_bus_config_t cfg = {
             .i2c_port = -1,
@@ -112,8 +139,10 @@ void app_main(void)
            (unsigned) (esp_get_free_heap_size() / 1024),
            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
-    printf("{\"t\":\"scan\",\"note\":\"probing common touch I2C pin pairs\"}\n");
-    scan_i2c();
+    printf("{\"t\":\"scan\",\"note\":\"probing safe touch I2C pin pairs\"}\n");
+    scan_i2c(&chip);
+    printf("{\"t\":\"note\",\"msg\":\"no I2C touch found = likely resistive "
+           "(XPT2046 on SPI), which this scan cannot see\"}\n");
     printf("{\"t\":\"done\",\"note\":\"paste this into the board definition\"}\n");
 
     for (;;) {
