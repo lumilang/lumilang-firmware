@@ -32,8 +32,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REG = ROOT / "requirements.yml"
 SCAN_DIRS = ["waveshare-ui/main", "ui-client/main", "waveshare-ui/tools",
-             "ui-client/tools", "lumilang", "tools"]
-SCAN_EXT = {".c", ".h", ".py", ".sh"}
+             "ui-client/tools", "lumilang", "tools", "probe/main",
+             ".github/workflows"]
+SCAN_EXT = {".c", ".h", ".py", ".sh", ".yml"}
 
 MARK_ONE = re.compile(r"@req\s+([A-Z]+-?\d*)\s*(?:\*/|$|#)")
 MARK_BEGIN = re.compile(r"@req\s+([A-Z]+-?\d*)\s+begin")
