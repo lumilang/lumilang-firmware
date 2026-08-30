@@ -35,3 +35,5 @@ __pycache__/
 lumilang-render/
 netconsole/run/
 netconsole/*.jsonl
+netscout/run/
+netscout/audit.jsonl
