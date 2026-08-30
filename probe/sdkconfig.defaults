@@ -1,4 +1,8 @@
-# Report over whatever USB the board actually exposes.
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# Console on UART0. Both the classic-ESP32 and the S3 Elecrow panels bridge
+# USB through a UART chip on UART0 - the mask-ROM log appears there, so the
+# app must too. Routing the app console to the S3 native USB-Serial-JTAG (the
+# old default) sent output to a port the cable is not on: the board ran fine
+# but printed nothing. See the S3 "entry ... then silence" boot log.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
