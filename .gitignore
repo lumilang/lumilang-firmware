@@ -1,0 +1,21 @@
+# Spikes and scratch: reproducible from the register, not part of the product.
+perf/
+spike-xml/
+spike-client/
+scratch-dev7/
+shots/
+
+# Build outputs and resolved dependencies.
+*/build/
+*/managed_components/
+*/sdkconfig
+*/sdkconfig.old
+*/dependencies.lock
+*/.sim/
+__pycache__/
+*.pyc
+
+# Never.
+*secret*.yml
+*.token
+.ghtoken
