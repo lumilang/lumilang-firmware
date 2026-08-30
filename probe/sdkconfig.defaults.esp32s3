@@ -1,1 +1,11 @@
 CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
+
+# Measure PSRAM instead of guessing at it. The mode is a compile-time choice on
+# the S3 - a quad build cannot see an octal module - so the probe builds quad
+# (the IDF default) and names the mode it used in its report, which turns a
+# silent zero into an answerable question. IGNORE_NOTFOUND keeps a board with
+# no PSRAM booting rather than panicking, which matters for a tool whose entire
+# job is to survive hardware nobody has identified yet.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y

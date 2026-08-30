@@ -2,14 +2,16 @@
  * Board probe.
  *
  * Vendor pages for these panels are thin and inconsistent, and the details
- * that matter — which ESP32 variant, how much PSRAM, which touch controller —
- * are exactly the ones that decode ambiguously from a SKU. So rather than
- * guess, flash this and let the board say what it is.
+ * that matter — which ESP32 variant, how much PSRAM, which panel and touch
+ * controller — are exactly the ones that decode ambiguously from a SKU. So
+ * rather than guess, flash this and let the board say what it is.
  *
- * Prints one JSON object per line over USB serial. The flashing page shows
- * the output directly, so identifying a board is: plug in, click flash, read.
+ * Two ways to read it. On boot it prints one JSON object per line, so the
+ * unattended path stays "plug in, click flash, read". Then it opens a console
+ * (see console.c), because identifying an unknown panel is a search and a
+ * search you have to reflash between steps of is a search nobody runs.
  */
-/* @req HW-2 */
+/* @req HW-2 begin */
 #include <stdio.h>
 #include <string.h>
 
@@ -22,9 +24,52 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
+#include "board_profiles.h"
+#include "probe.h"
+
 #if CONFIG_SPIRAM
 #include "esp_psram.h"
 #endif
+
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "esp_efuse.h"
+#include "esp_efuse_table.h"
+
+/* The S3 records its own in-package flash and PSRAM in efuse. Reading it is
+ * free, needs no bus and - unlike esp_psram_get_size() - does not depend on
+ * this build having guessed the right PSRAM mode.
+ *
+ * The catch: it describes silicon *inside the package*. A bare S3 with flash
+ * and PSRAM sitting next to it on the module reads zero here. So "none" means
+ * "not in the package", never "not on the board", and that is exactly why
+ * this is printed alongside the measurement rather than instead of it. */
+static const char *const PSRAM_CAP_NAME[]  = {"none", "8M", "2M", "16M"};
+static const char *const FLASH_CAP_NAME[]  = {"none", "8M", "4M"};
+static const char *const PSRAM_VEND_NAME[] = {"none", "AP_3v3", "AP_1v8"};
+#endif
+
+void probe_report_efuse(void)
+{
+#if CONFIG_IDF_TARGET_ESP32S3
+    uint8_t pcap = 0, pvend = 0, fcap = 0, fvend = 0;
+    esp_efuse_read_field_blob(ESP_EFUSE_PSRAM_CAP, &pcap, 2);
+    esp_efuse_read_field_blob(ESP_EFUSE_PSRAM_VENDOR, &pvend, 2);
+    esp_efuse_read_field_blob(ESP_EFUSE_FLASH_CAP, &fcap, 3);
+    esp_efuse_read_field_blob(ESP_EFUSE_FLASH_VENDOR, &fvend, 3);
+
+    probe_emitf("{\"t\":\"efuse\",\"psram_cap\":\"%s\",\"psram_vendor\":\"%s\","
+                "\"flash_cap\":\"%s\",\"flash_vendor\":%u,"
+                "\"note\":\"in-package silicon only - none means not in the "
+                "package, not absent from the board\"}",
+                pcap  < 4 ? PSRAM_CAP_NAME[pcap]   : "?",
+                pvend < 3 ? PSRAM_VEND_NAME[pvend] : "?",
+                fcap  < 3 ? FLASH_CAP_NAME[fcap]   : "?",
+                fvend);
+#else
+    probe_emitf("{\"t\":\"efuse\",\"note\":\"only the ESP32-S3 records package "
+                "flash and PSRAM in efuse\"}");
+#endif
+}
 
 /* Touch controllers used on cheap ESP32 panels, by I2C address. Finding one
  * pins down half the board in a single scan. */
@@ -45,18 +90,20 @@ static const struct { uint8_t addr; const char *chip; } KNOWN_I2C[] = {
  * NONE of these may touch the SPI-flash pins. On a classic ESP32 those are
  * GPIO 6-11, and the code executes from that flash - drive one and the CPU
  * starves and the watchdog resets the board into a boot loop. On an ESP32-S3
- * the flash/PSRAM pins are higher (26-37) and vary by package. is_flash_pin()
- * below rejects the dangerous ones at runtime, whatever the chip. */
+ * the flash/PSRAM pins are higher (26-37) and vary by package.
+ * probe_pin_is_dangerous() rejects them at runtime, whatever the chip. */
 static const struct { int sda, scl; } I2C_CANDIDATES[] = {
     {21, 22}, {17, 18}, {15, 16}, {33, 32}, {19, 18}, {4, 5},
     {13, 14}, {25, 26}, {26, 27}, {8, 9},        /* 8/9 are safe on S3 only */
 };
 
-/* True for a pin that must never be driven on the running chip. */
-static bool is_flash_pin(esp_chip_info_t *chip, int gpio)
+bool probe_pin_is_dangerous(int gpio)
 {
+    esp_chip_info_t chip;
+    esp_chip_info(&chip);
+
     if (gpio < 0) return true;
-    if (chip->model == CHIP_ESP32) {
+    if (chip.model == CHIP_ESP32) {
         if (gpio >= 6 && gpio <= 11) return true;   /* SPI flash */
         if (gpio >= 34) return true;                /* input-only, no I2C */
         if (gpio == 20 || gpio == 24) return true;  /* not bonded out */
@@ -66,45 +113,68 @@ static bool is_flash_pin(esp_chip_info_t *chip, int gpio)
     return false;
 }
 
-static void scan_i2c(esp_chip_info_t *chip)
+int probe_scan_i2c_pins(int sda, int scl)
 {
+    /* The whole reason the first build boot-looped: never drive a pin the
+     * flash is on. */
+    if (probe_pin_is_dangerous(sda) || probe_pin_is_dangerous(scl)) {
+        return -1;
+    }
+
+    i2c_master_bus_config_t cfg = {
+        .i2c_port = -1,
+        .sda_io_num = sda,
+        .scl_io_num = scl,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    i2c_master_bus_handle_t bus;
+    if (i2c_new_master_bus(&cfg, &bus) != ESP_OK) {
+        return -1;                          /* pins not usable on this chip */
+    }
+
+    int found = 0;
+    for (size_t k = 0; k < sizeof(KNOWN_I2C) / sizeof(KNOWN_I2C[0]); k++) {
+        if (i2c_master_probe(bus, KNOWN_I2C[k].addr, 50) == ESP_OK) {
+            probe_emitf("{\"t\":\"i2c\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\","
+                        "\"likely\":\"%s\"}",
+                        sda, scl, KNOWN_I2C[k].addr, KNOWN_I2C[k].chip);
+            found++;
+        }
+    }
+    i2c_del_master_bus(bus);
+    return found;
+}
+
+int probe_scan_i2c(void)
+{
+    int found = 0;
     for (size_t p = 0; p < sizeof(I2C_CANDIDATES) / sizeof(I2C_CANDIDATES[0]); p++) {
-        int sda = I2C_CANDIDATES[p].sda, scl = I2C_CANDIDATES[p].scl;
+        int n = probe_scan_i2c_pins(I2C_CANDIDATES[p].sda, I2C_CANDIDATES[p].scl);
+        if (n > 0) {
+            found += n;
+        }
+    }
+    return found;
+}
 
-        /* The whole reason the first build boot-looped: never drive a pin the
-         * flash is on. */
-        if (is_flash_pin(chip, sda) || is_flash_pin(chip, scl)) {
-            continue;
-        }
-
-        i2c_master_bus_config_t cfg = {
-            .i2c_port = -1,
-            .sda_io_num = sda,
-            .scl_io_num = scl,
-            .clk_source = I2C_CLK_SRC_DEFAULT,
-            .glitch_ignore_cnt = 7,
-            .flags.enable_internal_pullup = true,
-        };
-        i2c_master_bus_handle_t bus;
-        if (i2c_new_master_bus(&cfg, &bus) != ESP_OK) {
-            continue;                       /* pins not usable on this chip */
-        }
-        for (size_t k = 0; k < sizeof(KNOWN_I2C) / sizeof(KNOWN_I2C[0]); k++) {
-            if (i2c_master_probe(bus, KNOWN_I2C[k].addr, 50) == ESP_OK) {
-                printf("{\"t\":\"i2c\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\","
-                       "\"likely\":\"%s\"}\n",
-                       sda, scl, KNOWN_I2C[k].addr, KNOWN_I2C[k].chip);
-            }
-        }
-        i2c_del_master_bus(bus);
+/* @req HW-1 */
+void probe_report_boards(void)
+{
+    for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
+        const probe_board_t *b = &PROBE_BOARDS[i];
+        probe_emitf("{\"t\":\"boardspec\",\"id\":\"%s\",\"panel\":\"%dx%d\","
+                    "\"bus\":%d,\"controller\":\"%s\",\"touch\":\"%s\","
+                    "\"touch_sda\":%d,\"touch_scl\":%d,\"panel_pins_known\":%s}",
+                    b->id, b->width, b->height, (int) b->bus, b->controller,
+                    b->touch_controller, b->touch[0], b->touch[1],
+                    b->sig[0] == PIN_UNKNOWN ? "false" : "true");
     }
 }
 
-void app_main(void)
+void probe_report_board(void)
 {
-    /* Give the host's serial console a moment to attach before the report. */
-    vTaskDelay(pdMS_TO_TICKS(1500));
-
     esp_chip_info_t chip;
     esp_chip_info(&chip);
 
@@ -119,33 +189,73 @@ void app_main(void)
         default: break;
     }
 
+    /* Two different numbers. esp_flash_get_size() returns the size in *this
+     * app's* image header, which is whatever the probe was built for - it says
+     * 2 MB on a 16 MB chip and the board gets written down wrong. The board
+     * question is how big the chip is, which is the physical size. */
     uint32_t flash_size = 0;
-    esp_flash_get_size(NULL, &flash_size);
+    if (esp_flash_get_physical_size(NULL, &flash_size) != ESP_OK) {
+        esp_flash_get_size(NULL, &flash_size);
+    }
 
-    size_t psram = 0;
+    /* Only a build with SPIRAM support can answer this. Printing 0 from a
+     * build without it is how a board with 8 MB gets recorded as having none,
+     * so say null instead and let the reader know the question is still open. */
+    char psram_kb[24];
 #if CONFIG_SPIRAM
-    psram = esp_psram_get_size();
+#if CONFIG_SPIRAM_MODE_OCT
+    const char *psram_mode = "oct";
+#else
+    const char *psram_mode = "quad";
+#endif
+    snprintf(psram_kb, sizeof(psram_kb), "%u", (unsigned) (esp_psram_get_size() / 1024));
+#else
+    const char *psram_mode = "disabled";
+    snprintf(psram_kb, sizeof(psram_kb), "null");
 #endif
 
     uint8_t mac[6] = {0};
     esp_read_mac(mac, ESP_MAC_WIFI_STA);
 
-    printf("\n");
-    printf("{\"t\":\"board\",\"chip\":\"%s\",\"rev\":%d,\"cores\":%d,"
-           "\"flash_mb\":%.1f,\"psram_kb\":%u,\"free_heap_kb\":%u,"
-           "\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\"}\n",
-           model, chip.revision, chip.cores,
-           flash_size / (1024.0 * 1024.0), (unsigned) (psram / 1024),
-           (unsigned) (esp_get_free_heap_size() / 1024),
-           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    probe_emitf("{\"t\":\"board\",\"chip\":\"%s\",\"rev\":%d,\"cores\":%d,"
+                "\"flash_mb\":%.1f,\"psram_kb\":%s,\"psram_mode\":\"%s\","
+                "\"free_heap_kb\":%u,\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\"}",
+                model, chip.revision, chip.cores,
+                flash_size / (1024.0 * 1024.0), psram_kb, psram_mode,
+                (unsigned) (esp_get_free_heap_size() / 1024),
+                mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
-    printf("{\"t\":\"scan\",\"note\":\"probing safe touch I2C pin pairs\"}\n");
-    scan_i2c(&chip);
-    printf("{\"t\":\"note\",\"msg\":\"no I2C touch found = likely resistive "
-           "(XPT2046 on SPI), which this scan cannot see\"}\n");
-    printf("{\"t\":\"done\",\"note\":\"paste this into the board definition\"}\n");
-
-    for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(5000));
+#if CONFIG_SPIRAM
+    if (esp_psram_get_size() == 0) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no PSRAM answered in %s mode. Mode "
+                    "is a compile-time choice and an octal module is invisible to "
+                    "a quad build (and vice versa) - so this is 'not in this "
+                    "mode', not 'not present'. Read the efuse line.\"}",
+                    psram_mode);
     }
+#else
+    probe_emitf("{\"t\":\"note\",\"msg\":\"psram_kb is null: this build has no "
+                "CONFIG_SPIRAM and cannot see PSRAM at all\"}");
+#endif
 }
+
+void app_main(void)
+{
+    /* Give the host's serial console a moment to attach before the report. */
+    vTaskDelay(pdMS_TO_TICKS(1500));
+
+    probe_emitf("%s", "");   /* separate the report from the boot log */
+    probe_report_board();
+    probe_report_efuse();
+
+    probe_emitf("{\"t\":\"scan\",\"note\":\"probing safe touch I2C pin pairs\"}");
+    if (probe_scan_i2c() == 0) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no I2C touch found = likely "
+                    "resistive (XPT2046 on SPI), which this scan cannot see\"}");
+    }
+    probe_emitf("{\"t\":\"done\",\"note\":\"paste this into the board definition\"}");
+
+    /* @req HW-3 */
+    probe_console_start();
+}
+/* @req end */
