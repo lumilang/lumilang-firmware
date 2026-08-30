@@ -162,6 +162,11 @@ static bool panel_up(const probe_board_t *b)
 
     esp_lcd_panel_reset(s_panel);
     esp_lcd_panel_init(s_panel);
+    /* Before any pixel is sent. The controller's native window is portrait;
+     * addressing it as landscape puts every column past the end of it, which
+     * looks like a dead data bus and is not one. */
+    esp_lcd_panel_swap_xy(s_panel, b->swap_xy);
+    esp_lcd_panel_mirror(s_panel, b->mirror_x, b->mirror_y);
     esp_lcd_panel_disp_on_off(s_panel, true);
     backlight(b, true);
     s_up = b;
@@ -401,9 +406,17 @@ void probe_touch_test(int seconds)
         i2c_del_master_bus(bus);
         return;
     }
+    /* The controller reports in the panel's *native* frame, so the maxima are
+     * the un-swapped ones; the flags then rotate its output the same way the
+     * display was rotated, so a tap and the pixel under it agree. */
     esp_lcd_touch_config_t tcfg = {
-        .x_max = s_up->width,
-        .y_max = s_up->height,
+        .x_max = s_up->swap_xy ? s_up->height : s_up->width,
+        .y_max = s_up->swap_xy ? s_up->width  : s_up->height,
+        .flags = {
+            .swap_xy = s_up->swap_xy,
+            .mirror_x = s_up->mirror_x,
+            .mirror_y = s_up->mirror_y,
+        },
         .rst_gpio_num = lcd_pin(s_up->touch[3]),
         .int_gpio_num = lcd_pin(s_up->touch[2]),
     };
@@ -454,8 +467,11 @@ void probe_touch_test(int seconds)
         probe_emitf("{\"t\":\"note\",\"msg\":\"no taps seen - the controller "
                     "answered on I2C but reported no touches\"}");
     }
+    /* The panel-io device has to go before the bus it is attached to, or the
+     * delete fails and the bus leaks. */
     esp_lcd_touch_del(s_touch);
     s_touch = NULL;
+    esp_lcd_panel_io_del(tp_io);
     i2c_del_master_bus(bus);
 }
 /* @req end */

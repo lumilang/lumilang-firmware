@@ -126,6 +126,7 @@ def main():
             "data": dpins,
             "dwidth": dwidth,
             "bl_active_low": bool(ppins.get("backlight_active") == "low"),
+            "rot": panel.get("rotation", {}) or {},
             "touch_ctrl": touch.get("controller", "unknown"),
             "touch_addr": touch.get("addr", "0x00"),
             "touch": emit_pins(TOUCH_PINS, tpins),
@@ -157,6 +158,7 @@ def main():
     a("    int data[16];")
     a("    int data_width;")
     a("    bool backlight_active_low;")
+    a("    bool swap_xy, mirror_x, mirror_y;")
     a("    const char *touch_controller;")
     a("    const char *touch_addr;")
     a("    int touch[4];   /* sda scl int rst */")
@@ -181,6 +183,9 @@ def main():
         a("        .data = {%s}," % ", ".join(str(x) for x in b["data"]))
         a("        .data_width = %d," % b["dwidth"])
         a("        .backlight_active_low = %s," % ("true" if b["bl_active_low"] else "false"))
+        a("        .swap_xy = %s, .mirror_x = %s, .mirror_y = %s," % tuple(
+            "true" if b["rot"].get(k) else "false"
+            for k in ("swap_xy", "mirror_x", "mirror_y")))
         a("        .touch_controller = %s, .touch_addr = %s," % (
             c_str(b["touch_ctrl"]), c_str(b["touch_addr"])))
         a("        .touch = {%s}," % b["touch"])

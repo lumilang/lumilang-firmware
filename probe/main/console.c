@@ -67,6 +67,25 @@ void probe_emitf(const char *fmt, ...)
     s_sink(buf);
 }
 
+/* Board names carry quotes - "Elecrow CrowPanel ESP32 Terminal 3.5"" - and an
+ * unescaped one makes the whole line invalid JSON. The page then fails to
+ * parse it, silently falls back to printing it raw, and never draws the
+ * buttons. Nothing errors; the controls just do not appear. */
+static const char *jesc(char *dst, size_t n, const char *src)
+{
+    size_t o = 0;
+    for (size_t i = 0; src[i] && o + 2 < n; i++) {
+        if (src[i] == '"' || src[i] == '\\') {
+            dst[o++] = '\\';
+        } else if ((unsigned char) src[i] < 0x20) {
+            continue;                       /* control chars have no place here */
+        }
+        dst[o++] = src[i];
+    }
+    dst[o] = '\0';
+    return dst;
+}
+
 /* ---- asking the operator ----------------------------------------------- */
 
 static bool pop_line(char *out, TickType_t wait)
@@ -100,13 +119,15 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
                        const probe_option_t *opts, size_t n, int timeout_ms)
 {
     /* Emitted as one line so a host can parse it without buffering state. */
-    char buf[380];
+    char buf[380], e1[96], e2[96];
     int len = snprintf(buf, sizeof(buf),
                        "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"%s\",\"opts\":[",
-                       id, question, ui == PROBE_UI_SELECT ? "select" : "buttons");
+                       id, jesc(e1, sizeof(e1), question),
+                       ui == PROBE_UI_SELECT ? "select" : "buttons");
     for (size_t i = 0; i < n && len > 0 && len < (int) sizeof(buf); i++) {
         len += snprintf(buf + len, sizeof(buf) - len, "%s{\"v\":\"%s\",\"l\":\"%s\"}",
-                        i ? "," : "", opts[i].value, opts[i].label);
+                        i ? "," : "", jesc(e1, sizeof(e1), opts[i].value),
+                        jesc(e2, sizeof(e2), opts[i].label));
     }
     snprintf(buf + len, sizeof(buf) - len, "],\"timeout_ms\":%d}", timeout_ms);
     s_sink(buf);
@@ -130,7 +151,7 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
             return idx;
         }
         probe_emitf("{\"t\":\"err\",\"msg\":\"not one of the options\","
-                    "\"id\":\"%s\",\"got\":\"%s\"}", id, line);
+                    "\"id\":\"%s\",\"got\":\"%s\"}", id, jesc(e1, sizeof(e1), line));
     }
 }
 
