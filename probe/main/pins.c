@@ -117,6 +117,7 @@ void probe_pins_suggest(const char *role, const probe_board_t *b)
  * there returned a confident, repeatable, entirely false ACK.
  */
 #include "driver/gpio.h"
+#include "driver/i2c_master.h"
 #include "esp_adc/adc_oneshot.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -172,7 +173,14 @@ const char *probe_pin_observe(int gpio, int *out_mv)
     if (probe_panel_is_up()) {
         return "busy";
     }
+    /* Measure under *both* pulls, not one. A single reading cannot separate a
+     * 10k bus pull-up (~2700 mV against our pull-down) from a resistor divider
+     * (GPIO17 on the 3.5" board measured 2683) - the numbers genuinely
+     * overlap. Two readings can: a line held up by a pull-up returns to the
+     * rail when we pull up too, and a divider cannot, because it is tied to
+     * both rails and neither internal pull can win. */
     int pu = read_with_pull(gpio, GPIO_PULLUP_ONLY);
+    int mv_pu = read_mv(gpio);
     int pd = read_with_pull(gpio, GPIO_PULLDOWN_ONLY);
     int mv = read_mv(gpio);
     if (out_mv) {
@@ -185,9 +193,17 @@ const char *probe_pin_observe(int gpio, int *out_mv)
     if (pu < 0 || pd < 0) {
         return "unusable";
     }
+    if (pu == 0 && pd == 0) {
+        return "held_low";          /* grounded, or driven low */
+    }
     /* Mid-rail beats the digital result: a divider reads as a clean level but
      * is not one, and nothing that has to swing full-rail can live there. */
     if (mv >= 700 && mv <= 2400) {
+        return "analog";
+    }
+    /* And the case a single reading misses: pulled up, and still not at the
+     * rail. Only something tied to ground as well does that. */
+    if (mv_pu >= 400 && mv_pu < 2900) {
         return "analog";
     }
     if (pu == 1 && pd == 0) {
@@ -195,9 +211,6 @@ const char *probe_pin_observe(int gpio, int *out_mv)
     }
     if (pu == 1 && pd == 1) {
         return "held_high";         /* external pull-up, or driven high */
-    }
-    if (pu == 0 && pd == 0) {
-        return "held_low";          /* grounded, or driven low */
     }
     return "unstable";              /* inverted - something is driving it */
 }
@@ -263,6 +276,107 @@ static int pullup_ohms(int mv)
     return (int) ((int64_t) R_PULLDOWN_OHMS * (VDD_MV - mv) / mv);
 }
 
+typedef struct { int sda, scl; uint8_t addr; } i2c_hit_t;
+
+/* One raw read. No register pointer is set, because the controllers differ on
+ * how that is addressed and every one of them returns *something* that moves
+ * when a finger lands - which is all this needs. */
+static bool i2c_peek(int sda, int scl, uint8_t addr, uint8_t *buf, size_t n)
+{
+    i2c_master_bus_config_t bcfg = {
+        .i2c_port = -1,
+        .sda_io_num = sda,
+        .scl_io_num = scl,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    i2c_master_bus_handle_t bus;
+    if (i2c_new_master_bus(&bcfg, &bus) != ESP_OK) {
+        return false;
+    }
+    i2c_device_config_t dcfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = addr,
+        .scl_speed_hz = 100000,
+    };
+    i2c_master_dev_handle_t dev;
+    bool ok = false;
+    if (i2c_master_bus_add_device(bus, &dcfg, &dev) == ESP_OK) {
+        ok = i2c_master_receive(dev, buf, n, 100) == ESP_OK;
+        i2c_master_bus_rm_device(dev);
+    }
+    i2c_del_master_bus(bus);
+    return ok;
+}
+
+/*
+ * An ACK proves a line answered, not that a touch controller is on it - a
+ * stuck line ACKs everything, which is how GPIO17 impersonated eight devices
+ * at once. What a stuck line cannot do is *change* when a finger lands.
+ *
+ * So: read each candidate with the panel untouched, read it again while it is
+ * being touched, and keep only the ones whose data moved. That is the same
+ * argument as the post-render report - do not believe a thing answered,
+ * check that it answered differently when the world was different.
+ */
+static void confirm_by_touching(const i2c_hit_t *hit, int nh)
+{
+    uint8_t base[6][8];
+    bool alive[6] = {false};
+
+    static const probe_option_t HANDS_OFF[] = {{"ready", "Nothing is touching it"}};
+    if (probe_ask("touch.baseline",
+                  "Take your hands off the panel, then confirm",
+                  PROBE_UI_BUTTONS, HANDS_OFF, 1, 60000) < 0) {
+        return;
+    }
+    for (int i = 0; i < nh; i++) {
+        alive[i] = i2c_peek(hit[i].sda, hit[i].scl, hit[i].addr, base[i], 8);
+    }
+
+    static const probe_option_t TOUCHING[] = {{"ready", "I am touching it now"}};
+    if (probe_ask("touch.press",
+                  "Now press and HOLD a finger on the panel, and keep it there",
+                  PROBE_UI_BUTTONS, TOUCHING, 1, 60000) < 0) {
+        return;
+    }
+
+    int changed[6] = {0};
+    TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(4000);
+    while (xTaskGetTickCount() < end) {
+        for (int i = 0; i < nh; i++) {
+            uint8_t now[8];
+            if (!alive[i] || !i2c_peek(hit[i].sda, hit[i].scl, hit[i].addr, now, 8)) {
+                continue;
+            }
+            if (memcmp(now, base[i], 8) != 0) {
+                changed[i]++;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(60));
+    }
+
+    int confirmed = 0;
+    for (int i = 0; i < nh; i++) {
+        if (changed[i] > 0) {
+            confirmed++;
+            probe_emitf("{\"t\":\"touchbus\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\","
+                        "\"samples_changed\":%d,\"verdict\":\"this is the touch "
+                        "controller - its data moved while the panel was held\"}",
+                        hit[i].sda, hit[i].scl, hit[i].addr, changed[i]);
+        } else {
+            probe_emitf("{\"t\":\"touchbus\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\","
+                        "\"samples_changed\":0,\"verdict\":\"answered but never "
+                        "moved - not a touch controller, or not the one you "
+                        "touched\"}", hit[i].sda, hit[i].scl, hit[i].addr);
+        }
+    }
+    probe_emitf("{\"t\":\"done\",\"confirmed\":%d,\"of\":%d,\"note\":\"an ACK says "
+                "a line answered; only changing data says a controller is "
+                "there\"}", confirmed, nh);
+}
+
 void probe_find_touch_bus(void)
 {
     if (probe_panel_is_up()) {
@@ -305,22 +419,32 @@ void probe_find_touch_bus(void)
                 "pairs for a controller that answers\",\"candidates\":%d}", (int) n);
 
     /* Both orders: which line is SDA and which is SCL is not observable. */
-    int tried = 0, found = 0;
+    i2c_hit_t hit[6];
+    int tried = 0, found = 0, nh = 0;
     for (size_t i = 0; i < n && tried < 60; i++) {
         for (size_t j = 0; j < n && tried < 60; j++) {
             if (i == j) {
                 continue;
             }
             tried++;
-            int hits = probe_scan_i2c_pins(cand[i], cand[j]);
-            if (hits > 0) {
-                found += hits;
+            uint8_t addrs[4];
+            int hits = probe_scan_i2c_pins_collect(cand[i], cand[j], addrs, 4);
+            for (int k = 0; k < hits && k < 4 && nh < 6; k++) {
+                hit[nh].sda = cand[i];
+                hit[nh].scl = cand[j];
+                hit[nh].addr = addrs[k];
+                nh++;
             }
+            found += hits > 0 ? hits : 0;
         }
     }
     probe_emitf("{\"t\":\"done\",\"pairs_tried\":%d,\"answered\":%d,"
                 "\"note\":\"a pulled-up pair that answers nothing is most likely "
                 "a reset or enable line, not a bus\"}", tried, found);
+
+    if (nh) {
+        confirm_by_touching(hit, nh);
+    }
 }
 
 /* ---- the pin that moves when you touch the panel ------------------------ */

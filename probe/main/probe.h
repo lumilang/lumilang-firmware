@@ -61,6 +61,9 @@ void probe_report_boards(void);            /* the generated board table */
  * are unusable on this chip. */
 int probe_scan_i2c(void);                  /* every safe candidate pair */
 int probe_scan_i2c_pins(int sda, int scl); /* one named bus */
+/* Same, but also reports which addresses answered, for callers that want to
+ * go on and talk to them. */
+int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max);
 
 /* Panel and touch. The only part of the probe that must ask a person, because
  * the display bus cannot be read back. */

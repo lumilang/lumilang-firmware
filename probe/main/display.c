@@ -27,6 +27,7 @@
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_touch_ft5x06.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "board_profiles.h"
@@ -39,6 +40,18 @@ static esp_lcd_panel_io_handle_t  s_io;
 static esp_lcd_panel_handle_t     s_panel;
 static esp_lcd_touch_handle_t     s_touch;
 static const probe_board_t       *s_up;      /* the board currently driven */
+static SemaphoreHandle_t          s_flushed; /* one give per finished transfer */
+
+/* draw_bitmap only *queues* on i80 - the DMA reads the buffer after the call
+ * has returned. Freeing it at that point feeds the panel whatever the heap
+ * does next, which looks exactly like a wiring fault and is not one. */
+static bool on_trans_done(esp_lcd_panel_io_handle_t io,
+                          esp_lcd_panel_io_event_data_t *ev, void *ctx)
+{
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(s_flushed, &woken);
+    return woken == pdTRUE;
+}
 
 /* esp_lcd spells "this line does not exist" as -1; the board files distinguish
  * that (PIN_NONE) from "nobody looked it up" (PIN_UNKNOWN), which must never
@@ -126,7 +139,11 @@ static bool panel_up(const probe_board_t *b)
         .lcd_cmd_bits = 8,
         .lcd_param_bits = 8,
         .dc_levels = { .dc_cmd_level = 0, .dc_data_level = 1 },
+        .on_color_trans_done = on_trans_done,
     };
+    if (!s_flushed) {
+        s_flushed = xSemaphoreCreateCounting(16, 0);
+    }
     if (esp_lcd_new_panel_io_i80(s_i80, &io_cfg, &s_io) != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"i80 panel io failed\"}");
         probe_panel_down();
@@ -166,12 +183,60 @@ static bool fill(uint16_t colour)
     for (size_t i = 0; i < px; i++) {
         buf[i] = colour;
     }
-    for (int y = 0; y < s_up->height; y += STRIP_ROWS) {
+    int sent = 0;
+    esp_err_t err = ESP_OK;
+    for (int y = 0; y < s_up->height && err == ESP_OK; y += STRIP_ROWS) {
         int h = (y + STRIP_ROWS > s_up->height) ? s_up->height - y : STRIP_ROWS;
-        esp_lcd_panel_draw_bitmap(s_panel, 0, y, s_up->width, y + h, buf);
+        err = esp_lcd_panel_draw_bitmap(s_panel, 0, y, s_up->width, y + h, buf);
+        if (err == ESP_OK) {
+            sent++;
+        }
+    }
+    /* Wait for every queued transfer before the buffer goes away. */
+    for (int i = 0; i < sent; i++) {
+        xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
     }
     free(buf);
+
+    if (err != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"the panel refused a draw\","
+                    "\"strips_sent\":%d,\"esp_err\":%d}", sent, (int) err);
+        return false;
+    }
     return true;
+}
+
+/* Solid colours cannot tell "no data arrived" from "wrong data arrived": both
+ * can look like one flat colour. Vertical bars can - their presence proves
+ * pixels are landing where they were addressed, and their order proves the
+ * data lines are in the right order. */
+static bool draw_bars(void)
+{
+    static const uint16_t BAR[] = {0xF800, 0x07E0, 0x001F, 0xFFFF};  /* R G B W */
+    size_t px = (size_t) s_up->width * STRIP_ROWS;
+    uint16_t *buf = heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_DMA);
+    if (!buf) {
+        return false;
+    }
+    for (int row = 0; row < STRIP_ROWS; row++) {
+        for (int x = 0; x < s_up->width; x++) {
+            buf[row * s_up->width + x] = BAR[(x * 4) / s_up->width];
+        }
+    }
+    int sent = 0;
+    esp_err_t err = ESP_OK;
+    for (int y = 0; y < s_up->height && err == ESP_OK; y += STRIP_ROWS) {
+        int h = (y + STRIP_ROWS > s_up->height) ? s_up->height - y : STRIP_ROWS;
+        err = esp_lcd_panel_draw_bitmap(s_panel, 0, y, s_up->width, y + h, buf);
+        if (err == ESP_OK) {
+            sent++;
+        }
+    }
+    for (int i = 0; i < sent; i++) {
+        xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
+    }
+    free(buf);
+    return err == ESP_OK;
 }
 
 /* The one question the hardware cannot answer for itself. Every answer other
@@ -200,9 +265,41 @@ static void ask_what_colour(void)
                     "are swapped - the panel is BGR; set rgb_ele_order to BGR in "
                     "the board file rather than changing the pin map\"}");
     } else if (!strcmp(v, "white")) {
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"data_stuck\",\"note\":\"all "
-                    "data lines reading high - suspect a shorted or mis-ordered "
-                    "data bus\"}");
+        /* White is the ambiguous answer: it is both "every data line high" and
+         * "nothing reached GRAM at all", and a solid fill cannot separate them.
+         * Bars can, so draw them and ask again rather than guessing. */
+        probe_emitf("{\"t\":\"note\",\"msg\":\"white is ambiguous - it means "
+                    "either every data line is high or no pixel data reached the "
+                    "panel. Drawing four vertical bars, which only appear if "
+                    "pixels are landing where they were addressed.\"}");
+        if (!draw_bars()) {
+            return;
+        }
+        static const probe_option_t BARS[] = {
+            {"rgbw",  "Four bars: red green blue white"},
+            {"bars",  "Four bars, but not those colours"},
+            {"white", "Still solid white"},
+            {"other", "Something else"},
+        };
+        int j = probe_ask("panel.bars", "Left to right, what is on the panel now?",
+                          PROBE_UI_BUTTONS, BARS, 4, 120000);
+        if (j == 0) {
+            probe_emitf("{\"t\":\"verdict\",\"panel\":\"ok\",\"note\":\"bars in the "
+                        "right order - the bus and the data line order are both "
+                        "correct, and the earlier white was the fill, not the "
+                        "wiring\"}");
+        } else if (j == 1) {
+            probe_emitf("{\"t\":\"verdict\",\"panel\":\"data_order\",\"note\":\"bars "
+                        "appear, so addressing works and pixels land - the data "
+                        "lines are mis-ordered rather than stuck\"}");
+        } else if (j == 2) {
+            probe_emitf("{\"t\":\"verdict\",\"panel\":\"no_pixels\",\"note\":\"nothing "
+                        "reaches GRAM. The panel initialised, so command writes "
+                        "are landing and pixel writes are not - suspect the bus "
+                        "width or WR timing rather than the pin map\"}");
+        } else {
+            probe_emitf("{\"t\":\"verdict\",\"panel\":\"unexpected\"}");
+        }
     } else if (!strcmp(v, "dark")) {
         probe_emitf("{\"t\":\"verdict\",\"panel\":\"dark\",\"note\":\"the bus was "
                     "driven without error, so suspect the backlight pin (%d, "

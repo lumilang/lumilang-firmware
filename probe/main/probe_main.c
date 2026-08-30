@@ -128,6 +128,11 @@ bool probe_pin_is_dangerous(int gpio)
 
 int probe_scan_i2c_pins(int sda, int scl)
 {
+    return probe_scan_i2c_pins_collect(sda, scl, NULL, 0);
+}
+
+int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max)
+{
     /* The whole reason the first build boot-looped: never drive a pin the
      * flash is on. */
     if (probe_pin_is_dangerous(sda) || probe_pin_is_dangerous(scl)) {
@@ -225,6 +230,9 @@ int probe_scan_i2c_pins(int sda, int scl)
         probe_emitf("{\"t\":\"i2c\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\","
                     "\"likely\":\"%s\",\"confirmed\":true}",
                     sda, scl, hits[h].addr, hits[h].chip);
+        if (out && h < max) {
+            out[h] = hits[h].addr;
+        }
     }
     i2c_del_master_bus(bus);
     return found;
