@@ -5,9 +5,13 @@
  * what came back, try the next. A one-shot firmware makes every step of that
  * search cost a reflash, which is why a console exists at all.
  *
- * But a console you have to know the vocabulary of is its own barrier, so the
- * probe leads: it offers what to do next as named choices and waits. Each
- * question goes out as a structured line carrying its own options, so the
+ * It asks only when it genuinely cannot continue alone — which pin map to try
+ * next, whether the panel actually went red, which network to join. Asking
+ * what somebody wants to do is not one of those: a probe that opens with a
+ * menu has made the operator do the work it was written to do. So it reports
+ * on its own and stays quiet until it reaches a real fork.
+ *
+ * A question goes out as a structured line carrying its own options, so the
  * flashing page can draw buttons or a drop-down without knowing a thing about
  * the command set — and a plain terminal can still answer by typing the value.
  *
@@ -27,7 +31,6 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
-#include "board_profiles.h"
 #include "probe.h"
 
 #define CTRL_UART       UART_NUM_0
@@ -145,7 +148,6 @@ int probe_ask(const char *id, const char *question, probe_ui_t ui,
 /* ---- commands ---------------------------------------------------------- */
 
 static const char *HELP[] = {
-    "menu              go back to being asked what to do",
     "help              this list",
     "identify          board, efuse and a full I2C sweep",
     "board             chip, flash, PSRAM, MAC",
@@ -256,40 +258,6 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
 
 /* ---- the interaction loop ---------------------------------------------- */
 
-typedef enum { MODE_MENU, MODE_COMMAND } mode_t;
-static mode_t s_mode = MODE_MENU;
-
-/* Values double as commands, so choosing from the menu and typing the word are
- * literally the same path. There is no second implementation to drift. */
-static const probe_option_t MAIN_MENU[] = {
-    {"identify", "Identify this board"},
-    {"i2c",      "Scan the I2C buses"},
-    {"boards",   "Show the known boards"},
-    {"console",  "Type commands instead"},
-};
-
-static void menu_once(void)
-{
-    int i = probe_ask("main", "What next?", PROBE_UI_BUTTONS,
-                      MAIN_MENU, sizeof(MAIN_MENU) / sizeof(MAIN_MENU[0]),
-                      MENU_TIMEOUT_MS);
-    if (i < 0) {
-        /* Nobody is watching. Stop asking into an empty room, but leave the
-         * port useful rather than dead. */
-        s_mode = MODE_COMMAND;
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no answer - switching to typed "
-                    "commands. Type menu to be asked again.\"}");
-        return;
-    }
-    if (strcmp(MAIN_MENU[i].value, "console") == 0) {
-        s_mode = MODE_COMMAND;
-        probe_emitf("{\"t\":\"note\",\"msg\":\"typed commands. help lists them; "
-                    "menu goes back to being asked.\"}");
-        return;
-    }
-    probe_console_dispatch(MAIN_MENU[i].value, NULL);
-}
-
 static void reader_task(void *arg)
 {
     (void) arg;
@@ -324,14 +292,8 @@ static void interaction_task(void *arg)
     (void) arg;
     char line[PROBE_LINE_MAX];
     for (;;) {
-        if (s_mode == MODE_MENU) {
-            menu_once();
-        } else if (pop_line(line, portMAX_DELAY)) {
-            if (strcmp(line, "menu") == 0) {
-                s_mode = MODE_MENU;
-            } else {
-                probe_console_dispatch(line, NULL);
-            }
+        if (pop_line(line, portMAX_DELAY)) {
+            probe_console_dispatch(line, NULL);
         }
     }
 }

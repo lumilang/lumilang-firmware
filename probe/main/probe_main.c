@@ -113,8 +113,11 @@ bool probe_pin_is_dangerous(int gpio)
         if (gpio >= 6 && gpio <= 11) return true;   /* SPI flash */
         if (gpio >= 34) return true;                /* input-only, no I2C */
         if (gpio == 20 || gpio == 24) return true;  /* not bonded out */
+        if (gpio >= 28 && gpio <= 31) return true;  /* not bonded out */
     } else {                                        /* S2 / S3 */
         if (gpio >= 26 && gpio <= 37) return true;  /* flash + optional PSRAM */
+        if (gpio >= 22 && gpio <= 25) return true;  /* not bonded out on S3 */
+        if (gpio > 48) return true;
     }
     return false;
 }
@@ -146,6 +149,7 @@ int probe_scan_i2c_pins(int sda, int scl)
      * there is a battery divider sitting near VBAT/2, which drags SDA to a
      * level the first probe misreads.) So: count timeouts, and never believe
      * a single ACK - a real device answers every time it is asked. */
+    struct { uint8_t addr; const char *chip; } hits[8];
     int found = 0, timeouts = 0;
     for (size_t k = 0; k < sizeof(KNOWN_I2C) / sizeof(KNOWN_I2C[0]); k++) {
         esp_err_t r = i2c_master_probe(bus, KNOWN_I2C[k].addr, 50);
@@ -163,16 +167,30 @@ int probe_scan_i2c_pins(int sda, int scl)
                         sda, scl, KNOWN_I2C[k].addr);
             continue;
         }
-        probe_emitf("{\"t\":\"i2c\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\","
-                    "\"likely\":\"%s\",\"confirmed\":true}",
-                    sda, scl, KNOWN_I2C[k].addr, KNOWN_I2C[k].chip);
+        if (found < (int) (sizeof(hits) / sizeof(hits[0]))) {
+            hits[found].addr = KNOWN_I2C[k].addr;
+            hits[found].chip = KNOWN_I2C[k].chip;
+        }
         found++;
     }
+
+    /* Only now decide whether to believe any of it. A healthy bus with nothing
+     * on it NACKs quietly; one that times out is not a bus, and a hit on it is
+     * an artefact of whatever else those pins are wired to. Asking twice was
+     * not enough - 17/18 on the 3.5" board ACKs repeatably, because GPIO17 is
+     * a battery divider holding SDA near a level the master reads as low. */
     if (timeouts) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"bus did not release - these pins "
-                    "are probably not an I2C bus (a bus with nothing on it NACKs "
-                    "quietly instead)\",\"sda\":%d,\"scl\":%d,\"timeouts\":%d}",
-                    sda, scl, timeouts);
+        probe_emitf("{\"t\":\"note\",\"msg\":\"bus did not release - not an I2C "
+                    "bus, so any address that answered on it is discarded\","
+                    "\"sda\":%d,\"scl\":%d,\"timeouts\":%d,\"discarded\":%d}",
+                    sda, scl, timeouts, found);
+        i2c_del_master_bus(bus);
+        return 0;
+    }
+    for (int h = 0; h < found && h < (int) (sizeof(hits) / sizeof(hits[0])); h++) {
+        probe_emitf("{\"t\":\"i2c\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\","
+                    "\"likely\":\"%s\",\"confirmed\":true}",
+                    sda, scl, hits[h].addr, hits[h].chip);
     }
     i2c_del_master_bus(bus);
     return found;
@@ -225,8 +243,13 @@ void probe_report_board(void)
      * 2 MB on a 16 MB chip and the board gets written down wrong. The board
      * question is how big the chip is, which is the physical size. */
     uint32_t flash_size = 0;
-    if (esp_flash_get_physical_size(NULL, &flash_size) != ESP_OK) {
-        esp_flash_get_size(NULL, &flash_size);
+    const char *flash_src = "physical";
+    if (esp_flash_get_physical_size(NULL, &flash_size) != ESP_OK || flash_size == 0) {
+        flash_src = "header";
+        if (esp_flash_get_size(NULL, &flash_size) != ESP_OK) {
+            flash_src = "unknown";
+            flash_size = 0;
+        }
     }
 
     /* Only a build with SPIRAM support can answer this. Printing 0 from a
@@ -250,10 +273,11 @@ void probe_report_board(void)
 
     probe_emitf("{\"t\":\"board\",\"chip\":\"%s\",\"rev\":%d,\"cores\":%d,"
                 "\"flash_mb\":%.1f,\"psram_kb\":%s,\"psram_mode\":\"%s\","
-                "\"free_heap_kb\":%u,\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\"}",
+                "\"flash_src\":\"%s\",\"free_heap_kb\":%u,"
+                "\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\"}",
                 model, chip.revision, chip.cores,
                 flash_size / (1024.0 * 1024.0), psram_kb, psram_mode,
-                (unsigned) (esp_get_free_heap_size() / 1024),
+                flash_src, (unsigned) (esp_get_free_heap_size() / 1024),
                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
 #if CONFIG_SPIRAM
@@ -275,7 +299,6 @@ void app_main(void)
     /* Give the host's serial console a moment to attach before the report. */
     vTaskDelay(pdMS_TO_TICKS(1500));
 
-    probe_emitf("%s", "");   /* separate the report from the boot log */
     probe_report_board();
     probe_report_efuse();
 
