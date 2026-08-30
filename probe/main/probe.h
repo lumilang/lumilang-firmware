@@ -6,18 +6,19 @@
  *   - output goes to a *sink*, not to printf, so the identical report can be
  *     read over Bluetooth or WiFi later without touching a report function;
  *   - a question to the human goes to an *asker*, not to the console, so the
- *     identical question can be answered by a typed line now, and by the BOOT
- *     button or a tap on the panel once we can draw one.
+ *     identical question can be answered by a typed value now, by a button in
+ *     the flashing page, and by a tap on the panel once we can draw one.
  *
- * That second seam is the one that matters for bring-up. Whether a panel is
- * showing red where red was asked for is not a thing any register can answer;
- * only a person can. Making "ask a person" an interface means the probe can
- * keep asking as the hardware becomes more capable underneath it.
+ * A question carries its own options and a hint of how to show them, so a host
+ * can render real controls while knowing nothing about the probe's command
+ * set. The value is always typeable, which is what keeps a plain serial
+ * terminal a first-class client rather than a degraded one.
  */
 /* @req HW-3 begin */
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* One line of report output. */
@@ -26,17 +27,32 @@ typedef void (*probe_sink_fn)(const char *line);
 void probe_emit_set(probe_sink_fn sink);   /* NULL restores stdout */
 void probe_emitf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
-/* Ask the operator something the hardware cannot answer for itself.
- * Returns the chosen option index, or -1 if nobody answered in time.
- * `opts` is a NULL-terminated array of short labels. */
-typedef int (*probe_ask_fn)(const char *question, const char *const *opts,
-                            int timeout_ms);
+/* A choice. `value` is what comes back over the wire and what a person can
+ * type; `label` is what a person reads. Keeping them separate is what lets the
+ * label be a sentence without making the answer a sentence. */
+typedef struct {
+    const char *value;
+    const char *label;
+} probe_option_t;
+
+/* How the question is best shown. A hint, not an instruction - a terminal
+ * ignores it entirely. */
+typedef enum {
+    PROBE_UI_BUTTONS,   /* a few choices, all worth seeing at once */
+    PROBE_UI_SELECT,    /* many choices, better folded into a drop-down */
+} probe_ui_t;
+
+/* Ask the operator something the hardware cannot answer for itself. Returns
+ * the chosen option's index, or -1 if nobody answered in time. */
+typedef int (*probe_ask_fn)(const char *id, const char *question, probe_ui_t ui,
+                            const probe_option_t *opts, size_t n, int timeout_ms);
 
 void probe_ask_set(probe_ask_fn asker);    /* NULL restores the console asker */
-int  probe_ask(const char *question, const char *const *opts, int timeout_ms);
+int  probe_ask(const char *id, const char *question, probe_ui_t ui,
+               const probe_option_t *opts, size_t n, int timeout_ms);
 
 /* Reports. Each is safe to run again at any time, which is what makes them
- * usable as console commands as well as boot-time output. */
+ * usable as menu actions and console commands as well as boot-time output. */
 void probe_report_board(void);
 void probe_report_efuse(void);
 void probe_report_boards(void);            /* the generated board table */

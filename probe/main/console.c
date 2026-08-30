@@ -1,13 +1,19 @@
 /*
- * The probe's command console.
+ * The probe's console — which mostly means the probe asking, not being asked.
  *
  * Identifying an unknown panel is a search, not a report: try a pin map, read
  * what came back, try the next. A one-shot firmware makes every step of that
- * search cost a reflash, which is why this exists.
+ * search cost a reflash, which is why a console exists at all.
  *
- * The reader and the dispatcher are separate tasks on purpose. It means a
- * command handler can itself ask the operator a question and block waiting for
- * the answer, while lines keep arriving — which is what probe_ask() needs.
+ * But a console you have to know the vocabulary of is its own barrier, so the
+ * probe leads: it offers what to do next as named choices and waits. Each
+ * question goes out as a structured line carrying its own options, so the
+ * flashing page can draw buttons or a drop-down without knowing a thing about
+ * the command set — and a plain terminal can still answer by typing the value.
+ *
+ * The reader and the interaction loop are separate tasks on purpose: it lets a
+ * handler ask the operator a question and block for the answer while lines
+ * keep arriving.
  */
 /* @req HW-3 begin */
 #include <ctype.h>
@@ -21,12 +27,13 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
-#include "probe.h"
 #include "board_profiles.h"
+#include "probe.h"
 
-#define CTRL_UART   UART_NUM_0
-#define PROBE_LINE_MAX    96
-#define QUEUE_DEPTH 4
+#define CTRL_UART       UART_NUM_0
+#define PROBE_LINE_MAX  96
+#define QUEUE_DEPTH     4
+#define MENU_TIMEOUT_MS 300000
 
 static QueueHandle_t s_lines;
 
@@ -62,59 +69,63 @@ static bool pop_line(char *out, TickType_t wait)
     return s_lines && xQueueReceive(s_lines, out, wait) == pdTRUE;
 }
 
-/* Matches an answer to an option: the option word itself, its unique first
- * letter, or its index. Anything else is rejected out loud rather than
- * guessed at - a misread answer during bring-up is worse than no answer. */
-static int match_option(const char *ans, const char *const *opts)
+/* An answer may be the option value, its label, or its 1-based index. Anything
+ * else is rejected out loud rather than guessed at: a misread answer during
+ * bring-up is worse than no answer, because it looks like progress. */
+static int match_option(const char *ans, const probe_option_t *opts, size_t n)
 {
     if (ans[0] == '\0') {
         return -1;
     }
-    for (int i = 0; opts[i]; i++) {
-        if (strcasecmp(ans, opts[i]) == 0) {
-            return i;
-        }
-        if (ans[1] == '\0' && tolower((unsigned char) ans[0])
-                           == tolower((unsigned char) opts[i][0])) {
-            return i;
+    for (size_t i = 0; i < n; i++) {
+        if (strcasecmp(ans, opts[i].value) == 0 ||
+            strcasecmp(ans, opts[i].label) == 0) {
+            return (int) i;
         }
         char idx[12];
-        snprintf(idx, sizeof(idx), "%d", i + 1);
+        snprintf(idx, sizeof(idx), "%u", (unsigned) i + 1);
         if (strcmp(ans, idx) == 0) {
-            return i;
+            return (int) i;
         }
     }
     return -1;
 }
 
-static int console_ask(const char *question, const char *const *opts, int timeout_ms)
+static int console_ask(const char *id, const char *question, probe_ui_t ui,
+                       const probe_option_t *opts, size_t n, int timeout_ms)
 {
-    char opt_json[160] = "";
-    for (int i = 0; opts[i]; i++) {
-        strlcat(opt_json, i ? ",\"" : "\"", sizeof(opt_json));
-        strlcat(opt_json, opts[i], sizeof(opt_json));
-        strlcat(opt_json, "\"", sizeof(opt_json));
+    /* Emitted as one line so a host can parse it without buffering state. */
+    char buf[380];
+    int len = snprintf(buf, sizeof(buf),
+                       "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"%s\",\"opts\":[",
+                       id, question, ui == PROBE_UI_SELECT ? "select" : "buttons");
+    for (size_t i = 0; i < n && len > 0 && len < (int) sizeof(buf); i++) {
+        len += snprintf(buf + len, sizeof(buf) - len, "%s{\"v\":\"%s\",\"l\":\"%s\"}",
+                        i ? "," : "", opts[i].value, opts[i].label);
     }
-    probe_emitf("{\"t\":\"ask\",\"q\":\"%s\",\"opts\":[%s]}", question, opt_json);
+    snprintf(buf + len, sizeof(buf) - len, "],\"timeout_ms\":%d}", timeout_ms);
+    s_sink(buf);
 
     TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
     char line[PROBE_LINE_MAX];
     for (;;) {
         TickType_t now = xTaskGetTickCount();
         if (now >= deadline) {
-            probe_emitf("{\"t\":\"ask\",\"answer\":null,\"note\":\"timed out\"}");
+            probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":null,"
+                        "\"note\":\"timed out\"}", id);
             return -1;
         }
         if (!pop_line(line, deadline - now)) {
             continue;
         }
-        int idx = match_option(line, opts);
+        int idx = match_option(line, opts, n);
         if (idx >= 0) {
-            probe_emitf("{\"t\":\"ask\",\"answer\":\"%s\"}", opts[idx]);
+            probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":\"%s\"}",
+                        id, opts[idx].value);
             return idx;
         }
-        probe_emitf("{\"t\":\"err\",\"msg\":\"not one of the options\",\"got\":\"%s\"}",
-                    line);
+        probe_emitf("{\"t\":\"err\",\"msg\":\"not one of the options\","
+                    "\"id\":\"%s\",\"got\":\"%s\"}", id, line);
     }
 }
 
@@ -125,22 +136,24 @@ void probe_ask_set(probe_ask_fn asker)
     s_asker = asker ? asker : console_ask;
 }
 
-int probe_ask(const char *question, const char *const *opts, int timeout_ms)
+int probe_ask(const char *id, const char *question, probe_ui_t ui,
+              const probe_option_t *opts, size_t n, int timeout_ms)
 {
-    return s_asker(question, opts, timeout_ms);
+    return s_asker(id, question, ui, opts, n, timeout_ms);
 }
 
 /* ---- commands ---------------------------------------------------------- */
 
 static const char *HELP[] = {
+    "menu              go back to being asked what to do",
     "help              this list",
+    "identify          board, efuse and a full I2C sweep",
     "board             chip, flash, PSRAM, MAC",
     "efuse             what the silicon says about its own package",
     "boards            the board table generated from boards/*.yml",
     "i2c               scan every safe candidate pin pair",
     "i2c <sda> <scl>   scan one named bus",
     "gpio <n> <0|1>    drive one pin, if it is safe to drive",
-    "ask               check that question-and-answer works end to end",
     NULL,
 };
 
@@ -160,6 +173,17 @@ static bool next_int(char **p, int *out)
     *p = end;
     *out = (int) v;
     return true;
+}
+
+static void cmd_identify(void)
+{
+    probe_report_board();
+    probe_report_efuse();
+    probe_emitf("{\"t\":\"scan\",\"note\":\"probing safe touch I2C pin pairs\"}");
+    if (probe_scan_i2c() == 0) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no I2C touch found = likely "
+                    "resistive (XPT2046 on SPI), which this scan cannot see\"}");
+    }
 }
 
 void probe_console_dispatch(const char *line, probe_sink_fn reply)
@@ -185,6 +209,8 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         for (int i = 0; HELP[i]; i++) {
             probe_emitf("{\"t\":\"help\",\"cmd\":\"%s\"}", HELP[i]);
         }
+    } else if (strcmp(buf, "identify") == 0) {
+        cmd_identify();
     } else if (strcmp(buf, "board") == 0) {
         probe_report_board();
     } else if (strcmp(buf, "efuse") == 0) {
@@ -203,38 +229,66 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
                 probe_emitf("{\"t\":\"note\",\"msg\":\"nothing answered\","
                             "\"sda\":%d,\"scl\":%d}", sda, scl);
             }
-        } else {
-            if (probe_scan_i2c() == 0) {
-                probe_emitf("{\"t\":\"note\",\"msg\":\"nothing answered on any "
-                            "safe candidate pair\"}");
-            }
+        } else if (probe_scan_i2c() == 0) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"nothing answered on any safe "
+                        "candidate pair\"}");
         }
     } else if (strcmp(buf, "gpio") == 0) {
         int n, level;
         char *p = arg;
         if (next_int(&p, &n) && next_int(&p, &level)) {
-            probe_emitf("{\"t\":\"gpio\",\"pin\":%d,\"level\":%d,\"done\":%s}",
-                        n, level ? 1 : 0,
-                        probe_pin_is_dangerous(n) ? "false" : "true");
             if (probe_pin_is_dangerous(n)) {
                 probe_emitf("{\"t\":\"err\",\"msg\":\"refused: flash/PSRAM pin or "
                             "not usable as an output on this chip\",\"pin\":%d}", n);
+            } else {
+                probe_emitf("{\"t\":\"gpio\",\"pin\":%d,\"level\":%d}", n, level ? 1 : 0);
             }
         } else {
             probe_emitf("{\"t\":\"err\",\"msg\":\"usage: gpio <n> <0|1>\"}");
         }
-    } else if (strcmp(buf, "ask") == 0) {
-        static const char *const YN[] = {"yes", "no", NULL};
-        probe_ask("can you read this line?", YN, 30000);
     } else {
         probe_emitf("{\"t\":\"err\",\"msg\":\"unknown command\",\"cmd\":\"%s\","
-                    "\"note\":\"try help\"}", buf);
+                    "\"note\":\"try help, or menu to be asked instead\"}", buf);
     }
 
     s_sink = saved;
 }
 
-/* ---- transport --------------------------------------------------------- */
+/* ---- the interaction loop ---------------------------------------------- */
+
+typedef enum { MODE_MENU, MODE_COMMAND } mode_t;
+static mode_t s_mode = MODE_MENU;
+
+/* Values double as commands, so choosing from the menu and typing the word are
+ * literally the same path. There is no second implementation to drift. */
+static const probe_option_t MAIN_MENU[] = {
+    {"identify", "Identify this board"},
+    {"i2c",      "Scan the I2C buses"},
+    {"boards",   "Show the known boards"},
+    {"console",  "Type commands instead"},
+};
+
+static void menu_once(void)
+{
+    int i = probe_ask("main", "What next?", PROBE_UI_BUTTONS,
+                      MAIN_MENU, sizeof(MAIN_MENU) / sizeof(MAIN_MENU[0]),
+                      MENU_TIMEOUT_MS);
+    if (i < 0) {
+        /* Nobody is watching. Stop asking into an empty room, but leave the
+         * port useful rather than dead. */
+        s_mode = MODE_COMMAND;
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no answer - switching to typed "
+                    "commands. Type menu to be asked again.\"}");
+        return;
+    }
+    if (strcmp(MAIN_MENU[i].value, "console") == 0) {
+        s_mode = MODE_COMMAND;
+        probe_emitf("{\"t\":\"note\",\"msg\":\"typed commands. help lists them; "
+                    "menu goes back to being asked.\"}");
+        return;
+    }
+    probe_console_dispatch(MAIN_MENU[i].value, NULL);
+}
 
 static void reader_task(void *arg)
 {
@@ -265,13 +319,19 @@ static void reader_task(void *arg)
     }
 }
 
-static void console_task(void *arg)
+static void interaction_task(void *arg)
 {
     (void) arg;
     char line[PROBE_LINE_MAX];
     for (;;) {
-        if (pop_line(line, portMAX_DELAY)) {
-            probe_console_dispatch(line, NULL);
+        if (s_mode == MODE_MENU) {
+            menu_once();
+        } else if (pop_line(line, portMAX_DELAY)) {
+            if (strcmp(line, "menu") == 0) {
+                s_mode = MODE_MENU;
+            } else {
+                probe_console_dispatch(line, NULL);
+            }
         }
     }
 }
@@ -288,7 +348,6 @@ void probe_console_start(void)
         return;
     }
     xTaskCreate(reader_task, "probe_rx", 3072, NULL, 5, NULL);
-    xTaskCreate(console_task, "probe_cmd", 4096, NULL, 4, NULL);
-    probe_emitf("{\"t\":\"console\",\"ready\":true,\"note\":\"type help\"}");
+    xTaskCreate(interaction_task, "probe_ui", 4096, NULL, 4, NULL);
 }
 /* @req end */
