@@ -37,3 +37,6 @@ netconsole/run/
 netconsole/*.jsonl
 netscout/run/
 netscout/audit.jsonl
+net-spike/
+net-spike-ui/
+*.bundle
