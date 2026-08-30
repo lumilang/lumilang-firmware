@@ -198,28 +198,62 @@ def main():
     a("#define PROBE_BOARD_COUNT %d" % len(boards))
     a("")
 
-    # How often each pin is used for each role, across every board file we
-    # have. Thin evidence with three boards, and honest about it: the probe
-    # reports the sample size alongside any suggestion it makes.
+    # How often each pin is used for each role. The boards we own are only
+    # three, which is not evidence, so this also counts a reference set
+    # harvested from other projects (boards/reference/). Counting is by
+    # distinct *wiring* rather than by SKU: the same board ships under several
+    # names, and letting each name vote measures rebadging, not popularity.
     freq = {}
     for b in boards:
         for role, pn in b["used"]:
             freq.setdefault(role, {}).setdefault(pn, 0)
             freq[role][pn] += 1
-    a("/* Pin frequency by role, counted across the board files. The sample is")
-    a(" * small; the probe says so when it leans on this. */")
+
+    n_ref = 0
+    ref_path = ROOT / "boards" / "reference" / "esp32-display-pinmaps.yaml"
+    if ref_path.exists():
+        seen = set()
+        for rb in (yaml.safe_load(ref_path.read_text()) or {}).get("boards", []):
+            pins_, touch = rb.get("pins") or {}, rb.get("touch") or {}
+            roles = []
+            for k, v in pins_.items():
+                if k == "data" and isinstance(v, list):
+                    roles += [("data", x) for x in v if isinstance(x, int)]
+                elif isinstance(v, int):
+                    roles.append((k, v))
+            for k, v in touch.items():
+                if isinstance(v, int):
+                    roles.append(("touch_" + k, v))
+            # -1 means "this source says the signal is unused" - a fact, but
+            # not a pin, so it must not vote for GPIO 0 or anything else.
+            roles = [(r, pn) for r, pn in roles if 0 <= pn <= 48]
+            if not roles:
+                continue
+            key = tuple(sorted(roles))
+            if key in seen:
+                continue
+            seen.add(key)
+            n_ref += 1
+            for role, pn in roles:
+                freq.setdefault(role, {}).setdefault(pn, 0)
+                freq[role][pn] += 1
+    a("/* Pin frequency by role. Counted across the board files here plus the")
+    a(" * harvested reference set, deduplicated by distinct wiring. The probe")
+    a(" * reports the sample size with every suggestion it makes. */")
     a("typedef struct { const char *role; int pin; int count; } probe_pin_freq_t;")
     a("")
     a("static const probe_pin_freq_t PROBE_PIN_FREQ[] = {")
     rows = 0
     for role in sorted(freq):
-        for pn, n in sorted(freq[role].items(), key=lambda kv: (-kv[1], kv[0])):
+        # Only the plausible few per role: past a dozen it is a long tail of
+        # one-offs, and a suggestion list nobody reads to the end is noise.
+        for pn, n in sorted(freq[role].items(), key=lambda kv: (-kv[1], kv[0]))[:12]:
             a('    {"%s", %d, %d},' % (role, pn, n))
             rows += 1
     a("};")
     a("")
     a("#define PROBE_PIN_FREQ_COUNT %d" % rows)
-    a("#define PROBE_BOARD_SAMPLE   %d" % len(boards))
+    a("#define PROBE_BOARD_SAMPLE   %d" % (len(boards) + n_ref))
     text = "\n".join(L) + "\n"
 
     if "--check" in sys.argv:
@@ -231,7 +265,8 @@ def main():
         return 0
 
     OUT.write_text(text)
-    print(f"wrote {OUT.relative_to(ROOT)} — {len(boards)} boards")
+    print(f"wrote {OUT.relative_to(ROOT)} — {len(boards)} boards, "
+          f"{n_ref} reference wirings, {rows} frequency rows")
     return 0
 
 
