@@ -60,6 +60,7 @@ static TaskHandle_t s_blink_task;
 
 static void drive_group(const int *pins, int n, int level);
 static void release_group(const int *pins, int n);
+static void announce(const char *what, const int *pins, int n, int level);
 
 static void blink_task(void *arg)
 {
@@ -90,12 +91,17 @@ static void blink_start(const int *pins, int n, int level)
     s_blink.n = (n > MAX_BL) ? MAX_BL : n;
     s_blink.level = level;
     s_blink.run = true;
+    /* Once, here - not on every edge. The blink toggles two and a half times
+     * a second, and announcing each one buried the question under a scrolling
+     * log while it was being read. */
+    announce("backlight test", pins, n, level);
     xTaskCreate(blink_task, "probe_blink", 2560, NULL, 3, &s_blink_task);
 }
 
 static void blink_stop(void)
 {
     s_blink.run = false;
+    probe_emitf("{\"t\":\"released\"}");
     for (int i = 0; i < 40 && s_blink_task; i++) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
@@ -117,7 +123,6 @@ static void announce(const char *what, const int *pins, int n, int level)
 
 static void drive_group(const int *pins, int n, int level)
 {
-    announce("backlight test", pins, n, level);
     for (int i = 0; i < n; i++) {
         if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
             continue;
@@ -137,7 +142,6 @@ static void drive_group(const int *pins, int n, int level)
 
 static void release_group(const int *pins, int n)
 {
-    probe_emitf("{\"t\":\"released\"}");
     for (int i = 0; i < n; i++) {
         if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
             continue;
@@ -186,7 +190,8 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
      * steadily lit contains the pin and something is holding it on, which is
      * a different fact from a group that changes nothing at all. */
     static const probe_option_t CHANGED[] = {
-        {"blink", "Yes - it is blinking"},
+        {"blink", "Yes - it is blinking now"},
+        {"was",   "It blinked, but it is dark now"},
         {"on",    "No - it went steadily ON and stayed on"},
         {"none",  "No change at all"},
         {"again", "Show me again"},
@@ -199,19 +204,19 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
     for (int try_level = 1; try_level >= 0 && level < 0; try_level--) {
         for (;;) {
             blink_start(pins, n, try_level);
-            int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 4, 120000);
+            int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 6, 120000);
             blink_stop();
-            if (a == 3) {
+            if (a == 4) {
                 continue;                   /* show it again, same group */
             }
-            if (a == 4 || a < 0) {
+            if (a == 5 || a < 0) {
                 return -1;
             }
-            if (a == 0 || a == 1) {
+            if (a <= 2) {                   /* blinking, blinked, or steady on */
                 /* Steady-on still means these pins control it - the release
                  * is being overridden by a pull-up, which is a fact worth
                  * keeping rather than a reason to look elsewhere. */
-                if (a == 1) {
+                if (a == 2) {
                     probe_emitf("{\"t\":\"note\",\"msg\":\"steady on rather than "
                                 "blinking - the pin is in this group and "
                                 "something holds it lit when we let go, which "
@@ -239,14 +244,14 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
         int a;
         do {
             blink_start(&pins[lo], mid - lo, level);
-            a = probe_ask("bl.glow", q, PROBE_UI_BUTTONS, CHANGED, 5, 120000);
+            a = probe_ask("bl.glow", q, PROBE_UI_BUTTONS, CHANGED, 6, 120000);
             blink_stop();
-        } while (a == 3);                   /* "show me again" */
-        if (a == 4 || a < 0) {
+        } while (a == 4);                   /* "show me again" */
+        if (a == 5 || a < 0) {
             return -1;
         }
-        /* Blinking or steady-on both mean the pin is in the driven half. */
-        if (a == 0 || a == 1) {
+        /* Blinking, having blinked, or steady on all mean the pin is here. */
+        if (a <= 2) {
             hi = mid;
         } else {
             lo = mid;
@@ -258,10 +263,10 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
     int a;
     do {
         blink_start(&pins[lo], 1, level);
-        a = probe_ask("bl.confirm", q, PROBE_UI_BUTTONS, CHANGED, 5, 120000);
+        a = probe_ask("bl.confirm", q, PROBE_UI_BUTTONS, CHANGED, 6, 120000);
         blink_stop();
-    } while (a == 3);
-    if (a != 0 && a != 1) {
+    } while (a == 4);
+    if (a > 2) {
         return -1;
     }
     /* Leave it on, because everything after this has to be visible. */
