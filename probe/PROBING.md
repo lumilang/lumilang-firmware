@@ -1,0 +1,421 @@
+# Probing an unknown display board
+
+How the probe works out what a board is, why each step is in the order it is,
+and what every measurement does and does not prove. Requirements `HW-2`,
+`HW-3` and `HW-4` state the obligations; this explains the reasoning behind
+them.
+
+The short version: **eliminate, rank, then let the panel be the judge.**
+Nothing here identifies a board on its own. Measurement narrows the field to
+something a person can settle in a couple of questions, and the questions are
+only the ones with no instrument on the other side.
+
+---
+
+## 1. Why this exists
+
+The normal way to set up one of these panels is to read the marking on the
+PCB, find a matching entry in a table, and flash it. Every library does this
+at build time — TFT_eSPI, Arduino_GFX, esp-bsp, esp32-smartdisplay, ESPHome.
+Only LovyanGFX detects at runtime, and it does so by walking a fixed list of
+about 35 fully-specified boards.
+
+Two things break that.
+
+**The marking does not identify the hardware.** Of 17 model codes in our
+reference corpus, **7 map to more than one distinct wiring** — decoding the
+silkscreen lands you on a family averaging 1.47 wirings. The worst case is
+the common one: `ESP32-2432S028` v1/v2 is an ILI9341 with MISO on GPIO12,
+while **v3 is an ST7789 with MISO not routed at all**, on identical MOSI,
+SCLK, CS and DC, under the same silkscreen.
+
+**The usual fallbacks fail too.** Panel IDs drift between production lots — a
+board that read `0x7c` started reading `0x00` and the upstream fix was to
+delete the check. ESP32-S3-BOX and BOX-V3 have identical pins *and* identical
+panel IDs, separated only by which appears first in a list. And on cheap
+boards MISO is frequently unrouted, so there is nothing to read.
+
+When the table is wrong the failure is silent: a white screen, or wrong
+colours. That silence is the actual problem this probe attacks.
+
+---
+
+## 2. Why a corpus is necessary
+
+Choosing an ordered 16-pin data bus from the ~30 usable GPIOs on an ESP32-S3:
+
+| | |
+|---|---|
+| ordered `data[16]` alone | 3.0 × 10²¹ |
+| plus WR / RD / DC | 6.6 × 10²⁴ |
+
+That is not slow, it is impossible — at one attempt per millisecond it
+exceeds the age of the universe. **Blind search is not on the table**, and any
+design that implies otherwise is wrong.
+
+What makes it finite is that real designs cluster. Across 62 parallel boards
+in the corpus there are only **30 distinct data-pin sets** and **35 distinct
+orders**, and only **3 sets appear in more than one order** — so knowing which
+pins are the bus very nearly determines what order they are in.
+
+The problem also decomposes, and each part is a different kind of problem:
+
+| what | blind | how it is actually solved |
+|---|---|---|
+| the **set** of data pins | 1.5 × 10⁸ | ranked by measurement, decided by the panel |
+| **WR / DC / RD / CS** | 93,024 | small enough to try; wrong DC means no init |
+| data **order** | 2 × 10¹³ | 16 single-bit writes, not a search |
+
+Order genuinely varies — only 5 of 62 boards have a sorted `data[]`, and the
+median board has 12 contiguous runs, i.e. heavily scrambled. But you never
+search for it. Write a pixel with one bit set and see which channel lights.
+
+There is also a useful hierarchy of "working", which decides how many
+questions a person has to answer:
+
+- **Lights up** — needs the correct pin *set* plus WR and DC. Order is
+  irrelevant; you get a picture in scrambled colours.
+- **Recognisable** — needs the three channel groups right. About three
+  questions.
+- **Correct** — needs full order within each channel. Getting this wrong
+  gives wrong shades of the right colour: cosmetic, not broken.
+
+---
+
+## 3. The elimination ladder
+
+Rules are sorted by how much they are trusted, and the distinction matters
+more than the list.
+
+### 3.1 Hard exclusions — a candidate needing one of these is impossible
+
+| what | pins | why |
+|---|---|---|
+| SPI flash / PSRAM | 6–11 (classic), 26–37 (S2/S3) | code executes from here; drive one and the CPU starves |
+| console UART | 1/3, 43/44 | losing the console is the one failure that cannot report itself |
+| not bonded out | 20, 24, 28–31, 22–25, >48 | not pins |
+| **package flash** | **16, 17 on D2WD and PICO-D4** | see §3.2 |
+| a **live I²C bus** | whichever answered | a device is on those pins; no panel signal shares them |
+| `held_low` **data** lines only | measured | a data line must swing. CS and RST are legitimately strapped low — this project's 3.5" board ties CS to GND through a zero-ohm link — so they are *not* covered by this rule |
+
+### 3.2 The elimination only an efuse can make
+
+On a **D2WD** or **PICO-D4** the flash is inside the package and reaches it
+through **GPIO 16 and 17** — ESP-IDF says so in `soc/spi_pins.h`, under the
+comment *"For D2WD and PICO-D4 chip"*, `CS=16 MISO=17`. On a D0WD those two
+are ordinary GPIOs that boards use freely.
+
+This is worth calling out because **it is the only rule that no measurement
+could find**. The pads are inside the package, so they read exactly like a
+free pin: nothing holds them, the ADC sees nothing unusual, and driving them
+looks entirely safe right up until the chip stops executing.
+
+`pkg_ver` is reported on every chip regardless. It costs one efuse read and is
+the strongest single discriminator available — LovyanGFX uses it to choose
+which candidate list to walk at all, since a PICO-D4 board can never be a
+WROVER board.
+
+**What efuses cannot do:** free the S3's 33–37. Those serve octal flash or
+PSRAM, and a bare chip with discrete parts records nothing — this project's
+3.5" board reads `flash_cap: "none"` while running from 16 MB of external GD
+flash. **Efuse describes the package, not the module.** It can confirm a
+reservation; it can never lift one. Five conservatively-reserved pins are
+cheaper than one board that stops booting.
+
+### 3.3 Cautions — named, not excluded
+
+Refusing to drive a strapping pin would refuse real designs: this project's
+7" board drives the **pixel clock from GPIO0**, the BOOT strap. So straps
+(GPIO 0/45/46 on S3; 0/2/5/12/15 on classic) and native USB (19/20, which the
+7" board uses for I²C touch) are reported with their consequence rather than
+blocked. **The caution belongs in the report, not in the gate.**
+
+### 3.4 Prompted — facts with no instrument
+
+A person can see a microSD slot, a battery connector or a second USB port in
+one glance, and each accounts for loaded pins that are not the panel. These
+adjust what loading *means*; they do not exclude pins, because the peripheral's
+pins are not identified by the question.
+
+### 3.5 Scored — evidence, never proof
+
+Everything else is a ranking input. See §4.
+
+---
+
+## 4. What a measurement actually proves
+
+Each pin is read twice — once against an internal pull-up, once against an
+internal pull-down — plus the ADC where the chip has one on that pin.
+
+| result | meaning |
+|---|---|
+| `free` | followed the internal pull both ways; nothing external holds it |
+| `held_high` | external pull-up, or driven high |
+| `held_low` | grounded, or driven low |
+| `analog` | sits at mid-rail; a divider, which reads as a clean logic level and is not one |
+| `reserved` | §3.1 |
+| `busy` | a panel is being driven; measuring would corrupt it |
+
+**Why two readings and not one.** A 10 kΩ bus pull-up measured against our
+~45 kΩ internal pull-down sits near 2700 mV. A resistor divider measures
+2683 mV. Those genuinely overlap and no single reading separates them. Two do:
+a line held up by a pull-up returns to the rail when we also pull up, and
+something tied to *both* rails cannot.
+
+**Why the ADC matters.** A divider parks a pin at mid-rail, which reads as a
+perfectly clean logic level. This is not hypothetical — it is the cause of the
+false-ACK story in §5. The only prior art found for this technique in an
+embedded board-ID context is PX4 on STM32; no ESP32 project surveyed does it.
+
+**What loading does not prove.** A panel's data inputs are high-impedance, so
+a wired data pin need not look any different from a floating one. On the
+boards measured so far it does — on the 3.5" board GPIO 13, 14, 15 and 16 are
+all real data lines and all read loaded — so loading is **scored as evidence
+and never treated as proof**.
+
+**Limits.** The S3's ADC covers GPIO 1–20 only; pins outside that range return
+no voltage and fall back to the digital result. Readings are uncalibrated and
+saturate near 3100 mV, so any pull-up stronger than about 2 kΩ is
+indistinguishable from a driven pin.
+
+---
+
+## 5. Why an ACK is not evidence
+
+The most instructive failure in this project's history, kept here because the
+reasoning generalises.
+
+The 3.5" board reported an FT6236 at `0x38` on SDA 17 / SCL 18. It is not
+there. **GPIO18 is the panel's WR strobe and GPIO17 is a battery-sense
+divider** (100 kΩ/100 kΩ to BAT+), and the real touch bus is 38/39, which was
+not even in the candidate list at the time.
+
+It was convincing because three coincidences lined up: the part answers at
+address `0x38` and its real SDA pin is GPIO**38**; the divider holds SDA near
+mid-rail, which the master reads as a low, i.e. an ACK; and it did so
+*repeatably*, so asking twice did not reject it. At one point that single
+non-existent device answered to **eight of nine addresses**.
+
+Five rules came out of it, and they are independent on purpose — each caught a
+case the others missed:
+
+1. **The lines must idle like a bus.** An idle I²C line reads `free` (no
+   external pull-up) or `held_high` (the usual 4.7 kΩ). A line reading
+   `analog` is not a bus and is not scanned. *This kills the case at the
+   cause.*
+2. **A bus that times out is not a bus.** An empty bus NACKs quietly and
+   quickly; timeouts mean the lines are wedged. Every hit on such a bus is
+   discarded.
+3. **Sparsity.** A panel carries a touch controller and perhaps an RTC, never
+   most of a lookup table. More than two answers discards the whole bus. *This
+   was necessary because the eight-address case produced no timeouts at all,
+   so rule 2 was blind to it.*
+4. **Ask twice.** A real device answers every time. (Insufficient alone — the
+   divider also answered every time — but it does catch transient hits.)
+5. **Unstick before concluding empty.** A device interrupted mid-byte holds
+   SDA low until it sees enough clocks to finish, which is indistinguishable
+   from an empty bus. Nine clocks and a STOP, then re-measure. *Our own
+   previous run is a likely cause, since the probe restarts buses constantly.*
+
+The general lesson, which applies well beyond I²C: **a failure that looks
+exactly like a correct negative result is the dangerous kind.** Rules 2, 3 and
+5 all exist because one of those was being reported as fact.
+
+### Confirming by touch
+
+Even after all five, an ACK only says a line answered. What a stuck line
+cannot do is **change when a finger lands**. So `findtouch` reads each
+candidate untouched, asks for a finger, samples for four seconds, and keeps
+only the ones whose data moved.
+
+That is the same argument as the renderer's post-render report: do not believe
+a thing answered — check that it answered *differently* when the world
+differed.
+
+---
+
+## 6. The panel, and why a person is the instrument
+
+The display bus is write-only in the direction that matters. ESP-IDF's i80
+driver implements no `rx_param` at all, and its SPI one has no dummy-bit
+support, so it cannot read an ID from any controller that needs one.
+`LCD_CMD_RDDID` is defined in IDF and has **zero call sites anywhere**.
+Nothing in IDF ever reads a panel's identity.
+
+So "did it work" is a question only someone looking at the glass can answer.
+That is the one place this probe is entitled to ask, and the questions are
+shaped so a **wrong answer is a diagnosis rather than a failure**:
+
+| answer to "the panel was filled red" | what it names |
+|---|---|
+| red | pin map, bus width and colour order all correct |
+| blue | red and blue swapped — a BGR panel; fix the board file, not the wiring |
+| white | ambiguous — see below |
+| dark | backlight pin or init sequence; the bus reported no errors, so *not* the data pins |
+| garbled | pixels are arriving, so the pin map is close — suspect bus width, pclk or WR polarity |
+
+**White is ambiguous** and must not be diagnosed. It means both "every data
+line is high" and "no pixel data arrived", and a solid fill cannot separate
+them. Four vertical bars can, because they only appear if pixels land where
+they were addressed. Still white after bars means command writes land and
+pixel writes do not.
+
+### Orientation is fixed, not reported
+
+A flipped screen is four possibilities and one question, not a defect report.
+By the time pixels are confirmed, **only mirrors can be wrong**: a wrong
+`swap_xy` puts every column address past the end of the controller's window,
+so the panel would have stayed blank and the previous stage would already have
+said so. A square in one corner resolves all four mirror combinations at once,
+where a centred mark or a yes/no could not. The answer is applied and redrawn
+in the session.
+
+### The touch transform is derived, not asked
+
+Two taps on two known corners give two correspondences; the sign and magnitude
+of the movement between them names the swap and both mirrors. Nobody is asked
+*"is Y mirrored"*, which is not a thing anyone can see.
+
+---
+
+## 7. The order of the funnel
+
+Each stage is cheap and safe **given what the ones before it established**,
+which is the whole reason for the ordering:
+
+1. **silicon** — costs nothing, drives nothing
+2. **wiring** — buses found by looking, not driving
+3. **identity** — narrowed against every board on file
+4. **panel** — the first step that drives pins, so the only one that asks first
+5. **pixels** — proving pixels land where addressed
+6. **orientation** — corrected in the session
+7. **touch** — transform derived from taps
+
+Within a stage: measure, ask only what measurement cannot decide, verify
+before moving on. **A question spends a person's attention**, so the ones that
+remain are the ones with no instrument on the other side.
+
+---
+
+## 8. Safety rules, and what they are for
+
+- **Never drive a pin something else is driving.** Two outputs on one pin is a
+  short, not a glitch. `gpio` measures first and refuses; `gpio force`
+  overrides and says so. LovyanGFX has no such gate, and it cost them: on the
+  ESP32-S3-BOX-3 it drove GPIO48 as LCD RST where that pin is something else,
+  held it low, and the display stayed white.
+- **Latch the level before enabling the driver.** Enabling first drives
+  whatever the output register happened to hold — a momentary push-pull of
+  unknown polarity into unidentified circuitry.
+- **Open-drain only** when clocking an unknown bus.
+- **Reading is safe; it is not invisible.** Input mode is high impedance and a
+  45 kΩ pull loses to anything real at about 70 µA, so nothing can be damaged.
+  But it *reconfigures* the pin, which floats it if it was an output — so it
+  is refused while a panel is being driven.
+- **Hand pins back.** A tool that mutates pins must be able to undo it.
+
+---
+
+## 9. Things we got wrong
+
+Kept because each was a plausible mistake and the corrections are the content.
+
+- **"The panel is broken."** A white screen was blamed on the data bus. It was
+  an orientation bug — the controller is natively 320×480 portrait, addressed
+  as 480×320 landscape, so every column was out of range. *The taps proved it:
+  they reported y up to 441 on a panel declared 320 tall.*
+- **A DMA use-after-free.** `fill()` queued sixteen `draw_bitmap` calls and
+  freed the buffer immediately; on i80 those are asynchronous, so up to four
+  transfers were reading freed memory. Feeding a panel freed memory looks
+  exactly like a wiring fault.
+- **"Measurement determines the data-pin set."** It does not — panel inputs are
+  high-impedance. It ranks. See §4.
+- **An unescaped quote.** A board name containing `3.5"` made the question line
+  invalid JSON, so the flashing page could not parse it and silently rendered
+  no buttons. Nothing errored.
+
+---
+
+## 10. The corpus
+
+`boards/reference/` holds 259 deduplicated boards harvested from Arduino_GFX,
+TFT_eSPI, LovyanGFX, esp-bsp, esp32-smartdisplay, ESPHome, lvgl_esp32_drivers
+and arduino-esp32 variants, each with the exact source URL it was read from.
+None are built or flashed.
+
+Two uses, and they need opposite treatment:
+
+- **Ranking** counts a wiring **once**. Vendors rebadge heavily — 259 boards
+  collapse to 199 wirings — and letting each name vote would measure rebadging
+  rather than popularity.
+- **Matching** keeps **every** name. One wiring ships under many: 35 wirings
+  are shared across 108 board ids, and the CYD alone answers to seven. Naming
+  all of them is more useful, and more honest, than picking whichever sorted
+  first.
+
+Cautions carried in the data rather than resolved: RGB `data[]` channel labels
+disagree between sources for the same board — the 16-pin set matches, the
+per-channel positions do not — and 25 entries are marked `conflict: true`
+where sources genuinely disagree, usually one calling a signal unused where
+another gives a pin. That disagreement is information about board revisions.
+
+---
+
+## 11. Prior art
+
+A dedicated sweep — ~110 GitHub queries, Sourcegraph, the complete Arduino
+Library Manager index (9,901 libraries, regex-scanned), PlatformIO, esp32.com,
+the Arduino forum, Hackaday and Hackaday.io, StackExchange, Gitee, CSDN,
+Bilibili, and the hardware-discovery tool family — found **nothing that
+discovers the pin assignments of an unknown ESP32 display board.**
+
+The field splits in two, and the halves are unevenly served. *"Which
+controller is this?"* is a solved, decade-old problem — ID-register dumps go
+back to `LCD_ID_Reader` (2015) through `MCUFRIEND_kbv` to `ropg/spi_lcd_read`
+(2024). *"Which pins is it on?"* is answered by buying a board someone already
+documented, reading the flex silkscreen with a loupe, or prying the panel off
+and beeping it out.
+
+**Why the gap exists** is worth understanding, because it is not that the
+problem is hard:
+
+- **Everything else that needs discovering learned to self-describe.** SPI
+  flash has SFDP, monitors have EDID, USB and PCI enumerate, I²C sensors have
+  WHO_AM_I. Discovery tooling grows where a bus answers back. A display's only
+  self-description is ID registers reached through a MISO line the board maker
+  often omits, returning values that are zero on half the parts.
+- **The economics defeat the individual.** Each person hits this once, on one
+  cheap board. Beeping it out takes an afternoon; a general prober takes
+  weeks. So they reverse-engineer by hand and post the pinout — and that post
+  becomes the next person's table entry. **The crowd-sourced table is the
+  community's answer**, and it works well enough that nobody built the
+  alternative.
+- **Every mechanism is proven, on other buses.** Pull-classification and
+  combination search (Glasgow's `jtag_pinout`), false-positive pair rejection
+  (JTAGenum's loopback check), pin finders in consumer hardware (Bus Pirate's
+  `bluetag`), identity without a table (SFDP, MCUFRIEND's `readID()`),
+  candidate-map brute force with crash-resume on ESP32 (Anarchon's SD
+  scanner). The hardware-hacking community built pin finders for buses that
+  talk back; the display community built tables for buses that do not.
+
+### Worth stealing
+
+| from | idea |
+|---|---|
+| **HenrysCat/ESP32-2432S028-CYD-Diagnostic-Tool** | switch driver at runtime and **auto-revert after 10 s if nobody confirms** — the operator cannot lock themselves out of a readable screen. Also mirrors every question to serial, so the wizard survives an unreadable panel |
+| **ropg/spi_lcd_read** | multi-byte register reads come in **two conventions** — sequential, and indexed via `0xD9`. TFT_eSPI implements only the indexed one and misreads some controllers |
+| **Meshtastic `ScanI2CTwoWire`** | verify by **register content**, not by ACK: write `0x00`, read back, mask — and it explicitly catches a magnetometer squatting on the display's address |
+| **Anarchon SD pin scanner** | **NVS checkpointing**, so a sweep resumes after the crash the sweep itself causes |
+| **MCUFRIEND `diagnose_Touchpins`** | the only other real pin discovery on a display board: drive one pin low, `analogRead` the rest, and find resistive-touch pins by the panel's own sheet resistance |
+
+### Not established
+
+- Whether loading reliably distinguishes a wired panel pin from a floating
+  one across boards. It held on the boards measured so far. It is scored
+  accordingly, not trusted.
+- The SPI path. 116 of the 152 candidate pin maps are SPI and are ranked but
+  not yet driven. SPI is also the harder case: 4–6 pins are far less
+  distinctive than 16.
+- Whether the pull-up resistance estimate is accurate enough to be worth
+  quoting. It is reported in bands for that reason.
