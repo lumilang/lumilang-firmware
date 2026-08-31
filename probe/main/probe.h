@@ -93,6 +93,9 @@ bool probe_panel_up(const struct probe_board_s *b);
 bool probe_pins_known(const struct probe_board_s *b);
 bool probe_fill(uint16_t colour);
 bool probe_bars(void);
+/* 16 stripes, one per data bit - a dead wire shows as a black stripe whose
+ * position is its bit number. */
+bool probe_bit_stripes(void);
 bool probe_mark_corner(int corner, uint16_t colour);   /* 0=TL 1=TR 2=BL 3=BR */
 void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
 
@@ -111,6 +114,13 @@ void probe_panel_gap(int x, int y);
 
 /* The refinement ladder run once pixels are on the glass. */
 void probe_refine(void);
+/* Name the individual data line that is wrong, using the stripe pattern. */
+void probe_diagnose_bus(void);
+/* Bisect the free pins to find panel reset, using a drawn picture as the
+ * thing that breaks. */
+void probe_find_reset(void);
+void probe_drive_low(const int *pins, int n);
+void probe_release(const int *pins, int n);
 int  probe_panel_width(void);
 int  probe_panel_height(void);
 const struct probe_board_s *probe_panel_board(void);

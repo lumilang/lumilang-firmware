@@ -666,3 +666,32 @@ void probe_match_boards(int sda, int scl)
                     n, (int) (PROBE_BOARD_COUNT + PROBE_REF_COUNT));
     }
 }
+
+
+/* Drive a group low / hand it back. Shared by the reset bisection, which
+ * needs to pull candidate pins down without owning the blink machinery. */
+void probe_drive_low(const int *pins, int n)
+{
+    for (int i = 0; i < n; i++) {
+        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
+            continue;
+        }
+        gpio_set_level(pins[i], 0);
+        gpio_config_t out = {.pin_bit_mask = 1ULL << pins[i],
+                             .mode = GPIO_MODE_OUTPUT};
+        gpio_config(&out);
+        gpio_set_level(pins[i], 0);
+    }
+}
+
+void probe_release(const int *pins, int n)
+{
+    for (int i = 0; i < n; i++) {
+        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
+            continue;
+        }
+        gpio_config_t in = {.pin_bit_mask = 1ULL << pins[i],
+                            .mode = GPIO_MODE_INPUT};
+        gpio_config(&in);
+    }
+}

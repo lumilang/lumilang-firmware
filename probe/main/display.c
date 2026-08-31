@@ -876,3 +876,56 @@ bool probe_panel_reapply(void)
 {
     return s_last ? probe_panel_up(s_last) : false;
 }
+
+
+/*
+ * Sixteen vertical stripes, stripe N lit only by data bit N.
+ *
+ * This is the one pattern that turns "the colours look wrong" into "wire
+ * number nine". In RGB565 the bits are five blue, six green, five red, so a
+ * working bus draws five blue stripes darkest-to-brightest, then six green,
+ * then five red - a shape a person can describe without knowing anything
+ * about pixel formats.
+ *
+ * Every data-bus fault has a distinct signature in it:
+ *   a stuck-low line   one black stripe, and its position is the bit number
+ *   a stuck-high line  every stripe tinted with that bit's colour
+ *   two lines swapped  the brightness order breaks - a bright stripe sits
+ *                      among dim ones
+ *   halves swapped     the colour groups arrive in the wrong order
+ *
+ * A solid fill can show none of these: it is one colour, and one colour
+ * cannot say which of sixteen wires is wrong.
+ */
+bool probe_bit_stripes(void)
+{
+    if (!s_panel || !s_up) {
+        return false;
+    }
+    int w = s_up->width, h = s_up->height;
+    size_t px = (size_t) w * STRIP_ROWS;
+    uint16_t *buf = heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_DMA);
+    if (!buf) {
+        return false;
+    }
+    for (int row = 0; row < STRIP_ROWS; row++) {
+        for (int x = 0; x < w; x++) {
+            int bit = (x * 16) / w;               /* 0..15 left to right */
+            buf[row * w + x] = (uint16_t) (1u << bit);
+        }
+    }
+    int sent = 0;
+    esp_err_t err = ESP_OK;
+    for (int y = 0; y < h && err == ESP_OK; y += STRIP_ROWS) {
+        int hh = (y + STRIP_ROWS > h) ? h - y : STRIP_ROWS;
+        err = esp_lcd_panel_draw_bitmap(s_panel, 0, y, w, y + hh, buf);
+        if (err == ESP_OK) {
+            sent++;
+        }
+    }
+    for (int i = 0; i < sent; i++) {
+        xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
+    }
+    free(buf);
+    return err == ESP_OK;
+}

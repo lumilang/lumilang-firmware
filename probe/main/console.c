@@ -250,6 +250,8 @@ static const char *HELP[] = {
     "panel [board]     light the panel up and ask what appeared",
     "panel off         shut the panel down",
     "refine            fix colour and geometry on a lit panel",
+    "bus               16 stripes, one per data line - names a dead wire",
+    "findrst           bisect the free pins to find panel reset",
     "rescue            work through the causes of a lit but blank panel",
     "touch [seconds]   draw a target and check where taps land",
     "pins <role> [brd] propose a pin for a role, eliminating those in use",
@@ -443,6 +445,10 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         }
     } else if (strcmp(buf, "rescue") == 0) {
         probe_rescue_white();
+    } else if (strcmp(buf, "findrst") == 0) {
+        probe_find_reset();
+    } else if (strcmp(buf, "bus") == 0) {
+        probe_diagnose_bus();
     } else if (strcmp(buf, "refine") == 0) {
         probe_refine();
     } else if (strcmp(buf, "touch") == 0) {

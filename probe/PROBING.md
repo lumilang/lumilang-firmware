@@ -368,6 +368,51 @@ two different facts, and the search goes the wrong way on one of them.
 | `refine.edges` | observation | offset or wrong resolution |
 | `panel.corner` | observation | which mirror is wrong |
 
+### Test patterns, and what each one can name
+
+A solid fill is a poor diagnostic: it is one colour, and one colour cannot
+say which of sixteen wires is wrong. Each pattern here exists because it
+separates faults the previous one merges.
+
+| pattern | what it separates |
+|---|---|
+| **solid red** | colour-order faults — BGR shows bright blue, inversion shows cyan, a byte swap shows dark blue |
+| **four bars** | "no pixels at all" from "pixels land but wrong" — bars only appear if addressing works |
+| **16 bit-stripes** | *which data line*. Stripe N is lit by data bit N alone |
+| **corner squares** | mirrors, offsets, and wrong resolution |
+
+The stripe pattern is the one that names a wire. In RGB565 the bits are five
+blue, six green, five red, so a working bus draws five blue stripes going
+dark to bright, then six green, then five red — a shape anyone can describe
+without knowing what a pixel format is. The faults then separate cleanly:
+
+- **one black stripe** → that data line never arrives, and its position *is*
+  the bit number, which the board file turns into a GPIO
+- **every stripe tinted** → a line stuck high, adding its bit to every pixel
+- **brightness jumps around** → two lines transposed; the bus works, the
+  order does not, and the panel is usable but miscoloured
+- **colour groups in the wrong order** → the two bytes of the bus swapped
+
+### Where bisection applies, and where it does not
+
+Bisection needs a test that means something for a **group**, and most of what
+this probe looks for has no such test.
+
+- **Backlight** — bisects. Drive many pins at once; if any of them is the
+  backlight, the panel answers for the whole group. Ten candidates in about
+  four questions instead of ten.
+- **Reset** — bisects, and is the cleaner case: by then a picture we drew is
+  on the glass, and pulling the real reset low destroys it. Destroying a
+  picture is unmistakable in a way that "is it lit" was not.
+- **Dead data lines** — bisection would take about four questions. The stripe
+  pattern does all sixteen in **one** and names the wire, so bisection is the
+  wrong tool here even though it would work.
+- **Candidate pin maps** — **cannot** bisect. There is no such thing as
+  driving half a pin map: it either works or it does not, so they are tried
+  one at a time in likelihood order. This is why the measurement and
+  elimination stages matter so much — they are what makes the linear list
+  short enough to walk.
+
 ### Orientation is fixed, not reported
 
 A flipped screen is four possibilities and one question, not a defect report.
