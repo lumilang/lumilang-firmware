@@ -310,6 +310,7 @@ def main():
     a("    int8_t sig[7];      /* same layout as probe_board_t */")
     a("    int8_t data[16];")
     a("    uint8_t data_width;")
+    a("    bool swap_xy, mirror_x, mirror_y;")
     a("} probe_candidate_t;")
     a("")
     a("static const probe_candidate_t PROBE_CANDIDATES[] = {")
@@ -324,14 +325,16 @@ def main():
             continue
         sig = [int(v) for v in (b["sig"] or "").split(",")] if b["sig"] else []
         sig += [PIN_UNKNOWN] * (7 - len(sig))
-        a("    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d}," % (
+        a("    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d, %s, %s, %s}," % (
             c_str(b["id"]), c_str("verified from schematic"),
             c_str(b["controller"]),
             {"spi": "BUS_SPI", "i80": "BUS_I80", "parallel": "BUS_I80",
              "rgb": "BUS_RGB"}[b["bus"]],
             b["w"], b["h"],
             ", ".join(str(v) for v in sig[:7]),
-            ", ".join(str(x) for x in b["data"]), b["dwidth"]))
+            ", ".join(str(x) for x in b["data"]), b["dwidth"],
+            *("true" if b["rot"].get(k) else "false"
+              for k in ("swap_xy", "mirror_x", "mirror_y"))))
         norm = lambda v: -1 if v < 0 else v
         own_wirings.add((
             {"spi": "spi", "i80": "i80", "parallel": "i80", "rgb": "rgb"}[b["bus"]],
@@ -370,7 +373,7 @@ def main():
                 continue
             seen_w[key] = [rb["id"]]
             names = [a_ for a_ in (rb.get("aliases") or []) if isinstance(a_, str)]
-            a("    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d}," % (
+            a("    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d, false, false, false}," % (
                 c_str(rb["id"]), c_str(", ".join(names)[:120]),
                 c_str(panel.get("controller") or "unknown"),
                 {"spi": "BUS_SPI", "i80": "BUS_I80", "rgb": "BUS_RGB"}[bus],

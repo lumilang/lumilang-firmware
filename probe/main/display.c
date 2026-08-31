@@ -886,6 +886,13 @@ bool probe_panel_up_candidate(const probe_candidate_t *c)
     for (int i = 0; i < 7; i++)  { s_scratch.sig[i] = c->sig[i]; }
     for (int i = 0; i < 16; i++) { s_scratch.data[i] = c->data[i]; }
     s_scratch.data_width = c->data_width;
+    /* The rotation a board file states is part of its pin map, not a
+     * decoration on top of it. Losing it here brought the panel up unrotated,
+     * which made the corner corrections chase an axis that was not the one
+     * being mirrored, and made the touch maxima wrong enough to underflow. */
+    s_scratch.swap_xy = c->swap_xy;
+    s_scratch.mirror_x = c->mirror_x;
+    s_scratch.mirror_y = c->mirror_y;
     for (int i = 0; i < 4; i++)  { s_scratch.touch[i] = PIN_UNKNOWN; }
     s_scratch.touch_controller = "unknown";
     s_scratch.touch_addr = "0x00";

@@ -162,6 +162,16 @@ static bool fix_touch(const probe_board_t *b, int sda, int scl)
     if (!probe_touch_wait(&x3, &y3, 60000)) {
         return false;
     }
+    /* A mirror against the wrong maximum underflows and reappears as a huge
+     * unsigned value - 65415 rather than -121 - which no range check written
+     * in terms of the panel would catch. */
+    if (x3 > w || y3 > h) {
+        probe_emitf("{\"t\":\"verdict\",\"touch\":\"out-of-range\",\"x\":%d,"
+                    "\"y\":%d,\"note\":\"a coordinate outside the panel means the "
+                    "transform is being applied against the wrong maxima, not "
+                    "that the tap was wrong\"}", x3, y3);
+        return false;
+    }
     bool ok = (x3 > w / 2) && (y3 < h / 2);
     probe_emitf("{\"t\":\"verdict\",\"touch\":\"%s\",\"x\":%d,\"y\":%d,"
                 "\"swap_xy\":%s,\"mirror_x\":%s,\"mirror_y\":%s}",
