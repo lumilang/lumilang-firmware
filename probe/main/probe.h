@@ -124,6 +124,10 @@ void probe_find_touch_int(int seconds);
 /* True for a pin that must never be driven on the running chip. */
 bool probe_pin_is_dangerous(int gpio);
 
+/* Usable, but with a consequence worth naming - straps and native USB.
+ * Returns NULL when there is nothing to say. */
+const char *probe_pin_caution(int gpio);
+
 /* Console. dispatch() handles one line and is the whole command surface —
  * a different transport calls it directly and needs nothing else. */
 void probe_console_dispatch(const char *line, probe_sink_fn reply);

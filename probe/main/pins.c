@@ -230,11 +230,15 @@ void probe_pins_observe_all(void)
         }
         int mv = -1;
         const char *state = probe_pin_observe(p, &mv);
+        const char *care = probe_pin_caution(p);
         if (mv >= 0) {
-            probe_emitf("{\"t\":\"observe\",\"pin\":%d,\"state\":\"%s\",\"mv\":%d}",
-                        p, state, mv);
+            probe_emitf("{\"t\":\"observe\",\"pin\":%d,\"state\":\"%s\",\"mv\":%d%s%s%s}",
+                        p, state, mv, care ? ",\"caution\":\"" : "",
+                        care ? care : "", care ? "\"" : "");
         } else {
-            probe_emitf("{\"t\":\"observe\",\"pin\":%d,\"state\":\"%s\"}", p, state);
+            probe_emitf("{\"t\":\"observe\",\"pin\":%d,\"state\":\"%s\"%s%s%s}",
+                        p, state, care ? ",\"caution\":\"" : "",
+                        care ? care : "", care ? "\"" : "");
         }
         if (!strcmp(state, "free")) {
             free_n++;

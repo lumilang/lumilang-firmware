@@ -44,6 +44,33 @@ void probe_discover(void)
     /* 1 - measure every pin once, so 152 candidates cost one sweep. */
     probe_emitf("{\"t\":\"stage\",\"name\":\"inventory\",\"doing\":\"measuring every "
                 "usable pin once, so the whole corpus can be scored against it\"}");
+    /* Pins already accounted for by something we have positively identified.
+     * A live I2C device on a pin is proof no panel signal shares it - the
+     * strongest elimination available, and it costs nothing because the scan
+     * already ran. */
+    uint64_t spoken_for = 0;
+    int bus_sda, bus_scl;
+    if (probe_last_i2c_bus(&bus_sda, &bus_scl)) {
+        spoken_for |= (1ULL << bus_sda) | (1ULL << bus_scl);
+        probe_emitf("{\"t\":\"note\",\"msg\":\"a device answered on this bus, so "
+                    "no panel signal can share those pins - excluding them\","
+                    "\"sda\":%d,\"scl\":%d}", bus_sda, bus_scl);
+    }
+
+    /* Things only a person can see, and each one accounts for pins that would
+     * otherwise look like panel wiring. Cheap to answer, and no instrument
+     * here can establish any of them. */
+    static const probe_option_t YN[] = {{"yes", "Yes"}, {"no", "No"}, {"skip", "Not sure"}};
+    int sd = probe_ask("board.sd", "Does the board have a microSD card slot?",
+                       PROBE_UI_BUTTONS, YN, 3, 60000);
+    if (sd == 0) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"an SD slot accounts for about four "
+                    "loaded pins that are not the panel - they will not be "
+                    "excluded, because their identity is unknown, but they "
+                    "explain loading that would otherwise score for a "
+                    "candidate\"}");
+    }
+
     const char *state[49];
     int loaded = 0, freep = 0;
     for (int p = 0; p < 49; p++) {
@@ -71,7 +98,7 @@ void probe_discover(void)
             if (pin < 0 || pin > 48) {
                 continue;
             }
-            if (probe_pin_is_dangerous(pin)) {
+            if (probe_pin_is_dangerous(pin) || (spoken_for >> pin & 1ULL)) {
                 impossible = true;
             } else if (measured_loaded(state[pin])) {
                 s += 2;
@@ -82,7 +109,12 @@ void probe_discover(void)
             if (pin < 0 || pin > 48) {
                 continue;
             }
-            if (probe_pin_is_dangerous(pin)) {
+            if (probe_pin_is_dangerous(pin) || (spoken_for >> pin & 1ULL)) {
+                impossible = true;
+            } else if (!strcmp(state[pin], "held_low")) {
+                /* A data line has to swing. One tied hard to ground cannot be
+                 * one - unlike CS or RST, which are legitimately strapped low
+                 * and are checked in the loop above without this rule. */
                 impossible = true;
             } else if (measured_loaded(state[pin])) {
                 s += 1;

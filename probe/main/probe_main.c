@@ -120,6 +120,37 @@ bool probe_last_i2c_bus(int *sda, int *scl)
     return true;
 }
 
+/* Pins that are usable but come with a consequence. Deliberately NOT part of
+ * probe_pin_is_dangerous: our own 7" board drives the pixel clock from GPIO0,
+ * the BOOT strap, so refusing to drive straps would refuse a real design. The
+ * caution belongs in the report, not in the gate. */
+const char *probe_pin_caution(int gpio)
+{
+    esp_chip_info_t chip;
+    esp_chip_info(&chip);
+
+    if (chip.model == CHIP_ESP32) {
+        switch (gpio) {
+            case 0:  return "BOOT strap - held low at reset enters the bootloader";
+            case 2:  return "boot strap - must be low or floating at reset";
+            case 5:
+            case 15: return "boot strap - sampled at reset";
+            case 12: return "MTDI strap - selects flash voltage; wrong level can brick boot";
+            default: break;
+        }
+    } else {
+        switch (gpio) {
+            case 0:  return "BOOT strap - held low at reset enters the bootloader";
+            case 45: return "VDD_SPI strap - sets flash voltage at reset";
+            case 46: return "boot strap - sampled at reset, input-only on some packages";
+            case 19:
+            case 20: return "native USB D-/D+ - driving these drops USB-Serial-JTAG";
+            default: break;
+        }
+    }
+    return NULL;
+}
+
 bool probe_pin_is_dangerous(int gpio)
 {
     esp_chip_info_t chip;
@@ -133,6 +164,11 @@ bool probe_pin_is_dangerous(int gpio)
         if (gpio >= 28 && gpio <= 31) return true;  /* not bonded out */
         if (gpio == 1 || gpio == 3) return true;    /* console UART0 */
     } else {                                        /* S2 / S3 */
+        /* 26-32 is SPI0/1 flash on every S3. 33-37 is used only by octal
+         * flash or octal PSRAM - but a bare chip with discrete octal PSRAM
+         * reports nothing in efuse, so there is no measurement that proves
+         * they are free. Conservative on purpose: five pins is a cheaper
+         * price than one board that stops booting. */
         if (gpio >= 26 && gpio <= 37) return true;  /* flash + optional PSRAM */
         if (gpio >= 22 && gpio <= 25) return true;  /* not bonded out on S3 */
         if (gpio > 48) return true;
