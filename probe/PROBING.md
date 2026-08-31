@@ -130,14 +130,35 @@ Refusing to drive a strapping pin would refuse real designs: this project's
 7" board uses for I²C touch) are reported with their consequence rather than
 blocked. **The caution belongs in the report, not in the gate.**
 
-### 3.4 Prompted — facts with no instrument
+### 3.4 A finger is an instrument
+
+Any pin whose level changes while the panel is held is wired to the touch
+subsystem, and therefore is not a display pin. That makes touch an
+*elimination*, not only an identification — and a free one, because the
+operator is already present.
+
+The limits matter more than the trick:
+
+- A capacitive panel behind its own controller moves only its INT line, so at
+  best this claims one pin.
+- **If INT is not routed, nothing moves, and that is not a failure.** This
+  project's 3.5" board reaches GPIO0 only through a resistor that is not
+  populated.
+- A **resistive** panel wired straight to GPIOs is the rich case: touching it
+  shorts two layers through 300–500 Ω of sheet resistance, detectable between
+  pins with no controller involved. That is what MCUFRIEND's
+  `diagnose_Touchpins` does, and it is the only other real pin discovery on a
+  display board found anywhere. Not implemented here — it needs a
+  drive-one-read-the-rest sweep, a different shape from the passive watch.
+
+### 3.5 Prompted — facts with no instrument
 
 A person can see a microSD slot, a battery connector or a second USB port in
 one glance, and each accounts for loaded pins that are not the panel. These
 adjust what loading *means*; they do not exclude pins, because the peripheral's
 pins are not identified by the question.
 
-### 3.5 Scored — evidence, never proof
+### 3.6 Scored — evidence, never proof
 
 Everything else is a ranking input. See §4.
 

@@ -122,6 +122,10 @@ bool probe_last_i2c_bus(int *sda, int *scl);
 void probe_match_boards(int sda, int scl);
 void probe_find_touch_int(int seconds);
 
+/* Pins that change while the panel is held are wired to touch, so they are
+ * not display pins. Returns how many moved, or -1 if it was skipped. */
+int probe_touch_moved(uint64_t *moved, int seconds);
+
 /* True for a pin that must never be driven on the running chip. */
 bool probe_pin_is_dangerous(int gpio);
 

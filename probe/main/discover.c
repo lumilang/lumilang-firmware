@@ -151,6 +151,29 @@ bool probe_discover(void)
                     "candidate\"}");
     }
 
+    /* A finger is an instrument, and the operator is already here. Anything
+     * that moves under one is the touch subsystem's, not the panel's. */
+    static const probe_option_t TOUCHQ[] = {
+        {"yes",  "Yes, it has a touchscreen"},
+        {"no",   "No touch, or not sure"},
+    };
+    if (probe_ask("board.touch", "Does the panel have touch? A finger can rule "
+                  "pins out that no measurement can", PROBE_UI_BUTTONS,
+                  TOUCHQ, 2, 60000) == 0) {
+        uint64_t moved = 0;
+        int m = probe_touch_moved(&moved, 4);
+        if (m > 0) {
+            spoken_for |= moved;
+            probe_emitf("{\"t\":\"note\",\"msg\":\"%d pin(s) moved under a finger "
+                        "and are excluded from panel candidates\"}", m);
+        } else if (m == 0) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"nothing moved. Either the touch "
+                        "INT line is not routed to the MCU - which is true of "
+                        "some real boards - or the controller does not assert it "
+                        "until its bus is initialised. Not a failure.\"}");
+        }
+    }
+
     const char *state[49];
     int loaded = 0, freep = 0;
     for (int p = 0; p < 49; p++) {

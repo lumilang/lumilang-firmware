@@ -451,6 +451,85 @@ void probe_find_touch_bus(void)
     }
 }
 
+/* ---- what moves when you touch the panel -------------------------------- */
+
+/*
+ * A finger is an instrument. Any pin whose level changes while the panel is
+ * held is wired to the touch subsystem, and therefore is not a display pin -
+ * which makes this an elimination as well as an identification, and a free
+ * one, since the operator is already there.
+ *
+ * The signal is real but narrow, and the limits matter more than the trick:
+ *
+ *  - A capacitive panel behind its own controller only moves its INT line, so
+ *    at best this claims one pin.
+ *  - If INT is not routed to the MCU, nothing moves at all. That is not a
+ *    failure and must not be reported as one: this project's own 3.5" board
+ *    reaches GPIO0 only through a resistor that is not populated.
+ *  - A resistive panel wired straight to GPIOs is the rich case - touching it
+ *    shorts two layers through 300-500 ohms of sheet resistance, which is
+ *    detectable between pins with no controller involved at all. That is what
+ *    MCUFRIEND's diagnose_Touchpins does, and it is the only other real pin
+ *    discovery on a display board found anywhere. Not implemented here yet;
+ *    it needs a drive-one-read-the-rest sweep, which is a different shape
+ *    from this one.
+ */
+int probe_touch_moved(uint64_t *moved, int seconds)
+{
+    int pins[32], base[32];
+    size_t n = 0;
+    *moved = 0;
+
+    for (int p = 0; p < 49 && n < sizeof(pins) / sizeof(pins[0]); p++) {
+        if (probe_pin_is_dangerous(p)) {
+            continue;
+        }
+        const char *st = probe_pin_observe(p, NULL);
+        if (strcmp(st, "held_high") != 0 && strcmp(st, "free") != 0) {
+            continue;
+        }
+        gpio_config_t cfg = {
+            .pin_bit_mask = 1ULL << p,
+            .mode = GPIO_MODE_INPUT,
+            .pull_up_en = GPIO_PULLUP_ENABLE,
+        };
+        gpio_config(&cfg);
+        pins[n] = p;
+        base[n] = gpio_get_level(p);
+        n++;
+    }
+
+    static const probe_option_t GO[] = {
+        {"ready", "I am touching it now"},
+        {"skip",  "Skip this"},
+    };
+    probe_emitf("{\"t\":\"note\",\"msg\":\"watching %d pins. Press and HOLD a "
+                "finger anywhere on the panel, then confirm.\"}", (int) n);
+    if (probe_ask("touch.hold", "Hold a finger on the panel and confirm",
+                  PROBE_UI_BUTTONS, GO, 2, 60000) != 0) {
+        return -1;
+    }
+
+    int count = 0;
+    TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(seconds * 1000);
+    while (xTaskGetTickCount() < end) {
+        for (size_t i = 0; i < n; i++) {
+            if (gpio_get_level(pins[i]) != base[i]) {
+                if (!(*moved >> pins[i] & 1ULL)) {
+                    probe_emitf("{\"t\":\"activity\",\"pin\":%d,\"idle\":%d,"
+                                "\"note\":\"moved under a finger - wired to touch, "
+                                "so not a display pin\"}", pins[i], base[i]);
+                    count++;
+                }
+                *moved |= 1ULL << pins[i];
+                base[i] = !base[i];
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    return count;
+}
+
 /* ---- the pin that moves when you touch the panel ------------------------ */
 
 /*
