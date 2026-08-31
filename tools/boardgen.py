@@ -143,6 +143,9 @@ def main():
     a("#pragma once")
     a("")
     a("#include <stdbool.h>")
+    # stdint, so the header also compiles on a host - the simulation in
+    # probe/test reads this corpus without an ESP-IDF in sight.
+    a("#include <stdint.h>")
     a("#include <stddef.h>")
     a("")
     a("#define PIN_UNKNOWN (-1)  /* nobody has sourced it - do not drive */")

@@ -152,3 +152,105 @@ bool pl_backlight_admits(const char *state, int mv)
     }
     return true;
 }
+
+bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio)
+{
+    if (gpio < 0) {
+        return true;
+    }
+    if (chip == PL_CHIP_ESP32) {
+        /* The package tells us where the flash actually is. On D2WD and
+         * PICO-D4 it is inside the package and reaches it through GPIO 16 and
+         * 17. Those two are ordinary GPIOs on a D0WD, and no measurement
+         * would tell you which chip you have. */
+        if ((pkg_ver == PL_PKG_ESP32D2WDQ5 || pkg_ver == PL_PKG_ESP32PICOD4)
+            && (gpio == 16 || gpio == 17)) {
+            return true;
+        }
+        if (gpio >= 6 && gpio <= 11) return true;   /* SPI flash */
+        if (gpio >= 34) return true;                /* input-only, no I2C */
+        if (gpio == 20 || gpio == 24) return true;  /* not bonded out */
+        if (gpio >= 28 && gpio <= 31) return true;  /* not bonded out */
+        if (gpio == 1 || gpio == 3) return true;    /* console UART0 */
+        return false;
+    }
+    /* S2 / S3. 26-32 is SPI0/1 flash on every S3; 33-37 is used only by octal
+     * flash or octal PSRAM, and a bare chip with discrete octal PSRAM reports
+     * nothing in efuse, so no measurement proves they are free. Conservative
+     * on purpose: five pins is cheaper than one board that stops booting. */
+    if (gpio >= 26 && gpio <= 37) return true;
+    if (gpio >= 22 && gpio <= 25) return true;      /* not bonded out on S3 */
+    if (gpio > 48) return true;
+    if (gpio == 43 || gpio == 44) return true;      /* console UART0 */
+    return false;
+}
+
+bool pl_measured_loaded(const char *state)
+{
+    if (!state) {
+        return false;
+    }
+    return strcmp(state, "free") != 0 && strcmp(state, "reserved") != 0;
+}
+
+int pl_score_candidate(const signed char *sig, const signed char *data,
+                       int data_width, pl_bus_t bus,
+                       pl_chip_t chip, unsigned pkg_ver,
+                       const char *const *state, unsigned long long taken,
+                       pl_fit_t *why, int *blocking_pin)
+{
+    pl_fit_t w = PL_FIT_OK;
+    int bp = -1, s = 0;
+
+    /* A map whose signals are all the same pin is not a map. Several corpus
+     * entries are placeholders whose pins never got filled in, and trying one
+     * wastes the operator's only scarce resource. */
+    if (pl_signals_degenerate(sig, 7, 3)) {
+        w = PL_FIT_DEGENERATE;
+        goto out;
+    }
+    /* Only buses this build can actually drive are worth offering. */
+    if (bus != PL_BUS_I80 && bus != PL_BUS_SPI) {
+        w = PL_FIT_BUS_UNSUPPORTED;
+        goto out;
+    }
+    for (int k = 0; k < 7; k++) {
+        int pin = sig[k];
+        if (pin < 0 || pin > 48) {
+            continue;
+        }
+        if (pl_pin_reserved(chip, pkg_ver, pin)) {
+            w = PL_FIT_RESERVED; bp = pin; goto out;
+        }
+        if ((taken >> pin) & 1ULL) {
+            w = PL_FIT_TAKEN; bp = pin; goto out;
+        }
+        if (pl_measured_loaded(state[pin])) {
+            s += 2;
+        }
+    }
+    for (int k = 0; k < data_width; k++) {
+        int pin = data[k];
+        if (pin < 0 || pin > 48) {
+            continue;
+        }
+        if (pl_pin_reserved(chip, pkg_ver, pin)) {
+            w = PL_FIT_RESERVED; bp = pin; goto out;
+        }
+        if ((taken >> pin) & 1ULL) {
+            w = PL_FIT_TAKEN; bp = pin; goto out;
+        }
+        /* A data line has to swing. One tied hard to ground cannot be one -
+         * unlike CS or RST, which are legitimately strapped low. */
+        if (state[pin] && !strcmp(state[pin], "held_low")) {
+            w = PL_FIT_DATA_GROUNDED; bp = pin; goto out;
+        }
+        if (pl_measured_loaded(state[pin])) {
+            s += 1;
+        }
+    }
+out:
+    if (why) *why = w;
+    if (blocking_pin) *blocking_pin = bp;
+    return (w == PL_FIT_OK) ? s : -1;
+}

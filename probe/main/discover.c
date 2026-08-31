@@ -26,6 +26,11 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "esp_chip_info.h"
+#if CONFIG_IDF_TARGET_ESP32
+#include "esp_efuse.h"
+#include "esp_efuse_table.h"
+#endif
 #include "board_profiles.h"
 #include "logic.h"
 #include "probe.h"
@@ -557,59 +562,23 @@ bool probe_discover(void)
     static int score_before_bl[PROBE_CANDIDATE_COUNT];
     bool bl_filtered = false;
     int n_killed = 0, n_reported = 0;
+    esp_chip_info_t chipinfo;
+    esp_chip_info(&chipinfo);
+    unsigned pkgver = 0;
+#if CONFIG_IDF_TARGET_ESP32
+    pkgver = esp_efuse_get_pkg_ver();
+#endif
+    const pl_chip_t chipkind = (chipinfo.model == CHIP_ESP32) ? PL_CHIP_ESP32
+                                                              : PL_CHIP_S2_S3;
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[i];
-        int s = 0;
-        bool impossible = false, killed_by_answer = false;
+        pl_fit_t why = PL_FIT_OK;
         int killed_pin = -1;
-        /* A map whose signals are all the same pin is not a map. Several
-         * corpus entries are placeholders whose pins never got filled in,
-         * and trying one wastes the operator's only scarce resource. */
-        if (pl_signals_degenerate(c->sig, 7, 3)) {
-            score[i] = -1;
-            continue;
-        }
-        for (int k = 0; k < 7 && !impossible; k++) {
-            int pin = c->sig[k];
-            if (pin < 0 || pin > 48) {
-                continue;
-            }
-            if (probe_pin_is_dangerous(pin)) {
-                impossible = true;
-            } else if (spoken_for >> pin & 1ULL) {
-                impossible = true;
-                killed_by_answer = true;
-                killed_pin = pin;
-            } else if (measured_loaded(state[pin])) {
-                s += 2;
-            }
-        }
-        for (int k = 0; k < c->data_width && !impossible; k++) {
-            int pin = c->data[k];
-            if (pin < 0 || pin > 48) {
-                continue;
-            }
-            if (probe_pin_is_dangerous(pin)) {
-                impossible = true;
-            } else if (spoken_for >> pin & 1ULL) {
-                impossible = true;
-                killed_by_answer = true;
-                killed_pin = pin;
-            } else if (!strcmp(state[pin], "held_low")) {
-                /* A data line has to swing. One tied hard to ground cannot be
-                 * one - unlike CS or RST, which are legitimately strapped low
-                 * and are checked in the loop above without this rule. */
-                impossible = true;
-            } else if (measured_loaded(state[pin])) {
-                s += 1;
-            }
-        }
-        /* Only buses this build can actually drive are worth offering. RGB
-         * still is not one - it needs a framebuffer this chip may not have. */
-        if (c->bus != BUS_I80 && c->bus != BUS_SPI) {
-            impossible = true;
-        }
-        score[i] = impossible ? -1 : s;
+        score[i] = pl_score_candidate(c->sig, c->data, c->data_width,
+                                      (pl_bus_t) c->bus, chipkind, pkgver,
+                                      state, spoken_for, &why, &killed_pin);
+        bool impossible = (score[i] < 0);
+        bool killed_by_answer = (why == PL_FIT_TAKEN);
         /* An answer that eliminates a candidate is worth naming. A wrong
          * header number silently removed the only schematic-verified map for
          * this board in one run, and everything downstream failed because of

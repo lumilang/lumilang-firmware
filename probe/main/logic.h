@@ -107,3 +107,44 @@ bool pl_backlight_admits(const char *state, int mv);
 /* Mid-rail band, in millivolts. Below this a damped pin is still at ground. */
 #define PL_DIVIDER_FLOOR_MV 250
 #define PL_DIVIDER_CEIL_MV  2900
+
+/* ---------------------------------------------------------------------------
+ * Which pins the chip will not let us have, and how well a map fits.
+ *
+ * Both were target-coupled C in the firmware, which meant the only way to ask
+ * "would this board be identified?" was to flash a board and find out. They
+ * are decisions about numbers, so they belong here, where a board can be
+ * described and the answer read off without a soldering iron.
+ * ------------------------------------------------------------------------ */
+typedef enum { PL_CHIP_ESP32 = 0, PL_CHIP_S2_S3 = 1 } pl_chip_t;
+
+/* D2WD and PICO-D4 reach in-package flash through GPIO 16 and 17. Nothing
+ * measurable says so - the pads are inside the package and read as free - so
+ * the package version has to be passed in. Pass 0 when it is not known. */
+#define PL_PKG_ESP32D2WDQ5  2
+#define PL_PKG_ESP32PICOD4  4
+
+bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio);
+
+/* Why a candidate cannot be this board. */
+typedef enum {
+    PL_FIT_OK = 0,
+    PL_FIT_DEGENERATE,      /* a placeholder map whose pins were never set */
+    PL_FIT_RESERVED,        /* needs a pin the chip keeps for itself */
+    PL_FIT_TAKEN,           /* needs a pin an answer or a scan claimed */
+    PL_FIT_DATA_GROUNDED,   /* a data line tied hard to ground cannot swing */
+    PL_FIT_BUS_UNSUPPORTED, /* a bus this build cannot drive */
+} pl_fit_t;
+
+/* Scores one map against a set of measurements. Returns the score, or -1 when
+ * the map is impossible - `why` then says which rule rejected it and
+ * `blocking_pin` which pin did, both optional. `state` is indexed by GPIO and
+ * may hold NULL for pins never measured. */
+int pl_score_candidate(const signed char *sig, const signed char *data,
+                       int data_width, pl_bus_t bus,
+                       pl_chip_t chip, unsigned pkg_ver,
+                       const char *const *state, unsigned long long taken,
+                       pl_fit_t *why, int *blocking_pin);
+
+/* True when a measured state means something is holding or damping the pin. */
+bool pl_measured_loaded(const char *state);

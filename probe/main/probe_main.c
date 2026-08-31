@@ -27,6 +27,7 @@
 #include "sdkconfig.h"
 
 #include "board_profiles.h"
+#include "logic.h"
 #include "probe.h"
 
 #if CONFIG_SPIRAM
@@ -162,45 +163,18 @@ const char *probe_pin_caution(int gpio)
 
 bool probe_pin_is_dangerous(int gpio)
 {
+    /* The rule itself is in logic.c, where it can be asked about a board that
+     * is not on the desk. This reads the two facts it needs from the silicon
+     * and hands them over. */
     esp_chip_info_t chip;
     esp_chip_info(&chip);
-
-    if (gpio < 0) return true;
-    if (chip.model == CHIP_ESP32) {
-        /* The package tells us where the flash actually is. On D2WD and
-         * PICO-D4 it is inside the package and reaches it through GPIO 16 and
-         * 17 - IDF's own spi_pins.h says so under the comment "For D2WD and
-         * PICO-D4 chip" (CS=16, MISO=17). Those two are ordinary GPIOs on a
-         * D0WD and must never be driven here, and no measurement would tell
-         * you which chip you have: the pads are inside the package, so they
-         * read as free. This is the one elimination only an efuse can make. */
-#if CONFIG_IDF_TARGET_ESP32   /* the constants are esp32-only headers */
-        uint32_t pkg = esp_efuse_get_pkg_ver();
-        if ((pkg == EFUSE_RD_CHIP_VER_PKG_ESP32D2WDQ5 ||
-             pkg == EFUSE_RD_CHIP_VER_PKG_ESP32PICOD4) &&
-            (gpio == 16 || gpio == 17)) {
-            return true;
-        }
+    unsigned pkg = 0;
+#if CONFIG_IDF_TARGET_ESP32
+    pkg = esp_efuse_get_pkg_ver();
 #endif
-        if (gpio >= 6 && gpio <= 11) return true;   /* SPI flash */
-        if (gpio >= 34) return true;                /* input-only, no I2C */
-        if (gpio == 20 || gpio == 24) return true;  /* not bonded out */
-        if (gpio >= 28 && gpio <= 31) return true;  /* not bonded out */
-        if (gpio == 1 || gpio == 3) return true;    /* console UART0 */
-    } else {                                        /* S2 / S3 */
-        /* 26-32 is SPI0/1 flash on every S3. 33-37 is used only by octal
-         * flash or octal PSRAM - but a bare chip with discrete octal PSRAM
-         * reports nothing in efuse, so there is no measurement that proves
-         * they are free. Conservative on purpose: five pins is a cheaper
-         * price than one board that stops booting. */
-        if (gpio >= 26 && gpio <= 37) return true;  /* flash + optional PSRAM */
-        if (gpio >= 22 && gpio <= 25) return true;  /* not bonded out on S3 */
-        if (gpio > 48) return true;
-        if (gpio == 43 || gpio == 44) return true;  /* console UART0 - driving
-                                                     * it loses the only channel
-                                                     * that could report it */
-    }
-    return false;
+    return pl_pin_reserved(chip.model == CHIP_ESP32 ? PL_CHIP_ESP32
+                                                    : PL_CHIP_S2_S3,
+                           pkg, gpio);
 }
 
 /* A device interrupted mid-byte holds SDA low and will hold it until it sees

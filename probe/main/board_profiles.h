@@ -3,6 +3,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stddef.h>
 
 #define PIN_UNKNOWN (-1)  /* nobody has sourced it - do not drive */
