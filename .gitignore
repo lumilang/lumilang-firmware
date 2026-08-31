@@ -10,6 +10,14 @@
 !/probe/**
 !/lumilang/**
 !/tools/**
+# The plugin architecture ships: the format and composer in plugin/, and the
+# host application a composed set is built into. plugin-host/sets/ is what the
+# composer generates for one image and is reproducible from the manifests.
+!/plugin/**
+!/plugin-host/**
+plugin-host/sets/
+# A symlink, so the trailing-slash build/ rule above does not match it.
+plugin-host/build
 perf/
 spike-xml/
 spike-client/

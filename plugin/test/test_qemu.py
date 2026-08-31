@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+# @req PLG-6
+"""
+Boots composed images in QEMU and asserts what is actually on the panel.
+
+"It booted and did not crash" is the weak version of this test, and this repo
+has already paid for that lesson: a parser that accepted nonsense and reported
+success, a widget pool that truncated silently, an ACL that denied without
+saying so. So each case here asserts three different kinds of thing, because
+each catches what the others cannot:
+
+  serial   the composition of the image — which plugins are in it, which
+           started, and what set identifier the firmware thinks it is running
+  widgets  the live LVGL tree, by name, including names that must NOT be there
+  pixels   the framebuffer, read back through QMP, at coordinates, in colour
+
+The pixel check is the one that matters most and it is the one that is easy to
+skip. A widget can exist in the tree, report the right geometry, and still be
+invisible — drawn in the background colour, behind something else, or clipped
+to nothing. Only the framebuffer settles it.
+
+This runs in the lab pod, not in CI: it needs QEMU and an X server. The host
+tests next to it (test_boundaries.py, test_compose.py, test_doubles.c) are the
+ones CI runs.
+
+    python3 plugin/test/test_qemu.py            # every case
+    python3 plugin/test/test_qemu.py clock      # one
+"""
+
+import json
+import os
+import re
+import subprocess
+import zlib
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+HOST = ROOT / "plugin-host"
+SHOTS = ROOT / "shots"
+DISPLAY = ":97"
+
+# RGB565 is what the panel actually stores, so an 8-bit theme colour comes back
+# quantised. Comparing exactly would fail on every colour in the palette.
+TOLERANCE = 10
+
+
+# Each case is one composed image. `absent` is as important as `widgets`: a
+# panel showing a plugin that should not be on screen is the failure this
+# architecture exists to prevent, and it looks exactly like success in a log.
+CASES = {
+    "clock": {
+        "set": ["clock-face"],
+        "serial": [r'"count":1', r'"id":"clock-face".*"started":true'],
+        "widgets": ["clock_time", "clock_note"],
+        "absent": ["sonos_title", "dlna_title"],
+        # The document asks for the `bg` token, so the corners are the one
+        # place on any panel whose colour is known without reading a layout.
+        "pixels": [(4, 4, "#11161d"), (315, 235, "#11161d")],
+    },
+    "sonos": {
+        "set": ["sonos-remote"],
+        "serial": [r'"count":2', r'"id":"upnp-av".*"kind":"library"',
+                   r'@@USES.*"cap":"upnp.av"'],
+        "widgets": ["sonos_title", "btn_play", "sonos_vol"],
+        "absent": ["dlna_title", "clock_time"],
+        "pixels": [(4, 4, "#11161d")],
+    },
+    "pair": {
+        "set": ["sonos-remote", "dlna-renderer"],
+        "serial": [r'"count":3', r'"id":"dlna-renderer".*"started":true'],
+        # Both apps are in this image and both started. Only one owns the
+        # screen, and the other must not have drawn anything into it.
+        #
+        # Which one that is, is decided by the generated table's order, which
+        # is libraries first and then alphabetical — so dlna-renderer, not the
+        # plugin named first on the command line. This assertion was written
+        # the other way round and the test caught it; that "which app is the
+        # home app" is currently an alphabetical accident is recorded as PLG-9
+        # rather than papered over here.
+        "widgets": ["dlna_title", "btn_stop"],
+        "absent": ["sonos_title", "btn_play"],
+        "pixels": [(4, 4, "#11161d")],
+        # Then open the next app and check the screen changed hands
+        # completely, in both directions.
+        "then": {
+            "send": "NEXTAPP",
+            "widgets": ["sonos_title", "btn_play"],
+            "absent": ["dlna_title", "btn_stop"],
+        },
+    },
+}
+
+
+def sh(cmd, timeout=2400):
+    return subprocess.run(["bash", "-lc", cmd], cwd=str(HOST), capture_output=True,
+                          text=True, timeout=timeout,
+                          env=dict(os.environ, SIM_PROJECT=str(HOST),
+                                   SIM_DISPLAY=DISPLAY))
+
+
+def espsim(args, timeout=300):
+    return sh(f"espsim {args}", timeout)
+
+
+def compose(name, ids):
+    r = sh(f"python3 {ROOT}/plugin/plugc.py build {' '.join(ids)} --name {name}")
+    if r.returncode != 0:
+        return f"could not compose {name}: {r.stdout.strip()} {r.stderr.strip()}"
+    return None
+
+
+def boot():
+    espsim("stop")
+    r = espsim("start")
+    if r.returncode != 0:
+        return f"qemu would not start: {r.stdout} {r.stderr}"
+    r = espsim("wait-boot --timeout 120")
+    if r.returncode != 0:
+        return f"never reached @@READY: {r.stdout} {r.stderr}"
+    return None
+
+
+def serial():
+    return espsim("logs -n 400").stdout
+
+
+def tree():
+    out = espsim("tree --json").stdout
+    try:
+        return json.loads(out[out.index("["):out.rindex("]") + 1])
+    except (ValueError, IndexError):
+        return []
+
+
+def pixel_at(png, x, y):
+    """One pixel out of a PNG, with no imaging library.
+
+    tools/espsim.py writes these itself because Espressif's QEMU build ships
+    without libpng; reading them back the same way keeps the test runnable
+    wherever the harness is, which turned out to matter — the login shell in
+    the lab pod resolves python3 to the IDF virtualenv, and Pillow is not in it.
+    """
+    data = png.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+    idat, w, h, depth, colour = b"", 0, 0, 0, 0
+    i = 8
+    while i < len(data):
+        n = int.from_bytes(data[i:i + 4], "big")
+        kind = data[i + 4:i + 8]
+        body = data[i + 8:i + 8 + n]
+        if kind == b"IHDR":
+            w = int.from_bytes(body[0:4], "big")
+            h = int.from_bytes(body[4:8], "big")
+            depth, colour = body[8], body[9]
+        elif kind == b"IDAT":
+            idat += body
+        elif kind == b"IEND":
+            break
+        i += 12 + n
+    assert depth == 8 and colour == 2, f"expected 8-bit RGB, got depth {depth} type {colour}"
+    raw = zlib.decompress(idat)
+    stride = w * 3
+    prev = bytearray(stride)
+    for row in range(h):
+        f = raw[row * (stride + 1)]
+        line = bytearray(raw[row * (stride + 1) + 1:(row + 1) * (stride + 1)])
+        for k in range(stride):
+            a = line[k - 3] if k >= 3 else 0
+            b = prev[k]
+            c = prev[k - 3] if k >= 3 else 0
+            if f == 1:
+                line[k] = (line[k] + a) & 0xFF
+            elif f == 2:
+                line[k] = (line[k] + b) & 0xFF
+            elif f == 3:
+                line[k] = (line[k] + (a + b) // 2) & 0xFF
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                line[k] = (line[k] + pr) & 0xFF
+        if row == y:
+            return tuple(line[x * 3:x * 3 + 3])
+        prev = line
+    raise IndexError(f"row {y} is outside a {w}x{h} image")
+
+
+def near(got, want_hex):
+    want = tuple(int(want_hex[i:i + 2], 16) for i in (1, 3, 5))
+    return all(abs(a - b) <= TOLERANCE for a, b in zip(got, want))
+
+
+def check(name, case):
+    fails = []
+    t0 = time.time()
+
+    err = compose(name, case["set"])
+    if err:
+        return [err], time.time() - t0
+    built = time.time()
+
+    err = boot()
+    if err:
+        return [err], time.time() - t0
+
+    log = serial()
+    for pattern in case["serial"]:
+        if not re.search(pattern, log):
+            fails.append(f"{name}: serial never matched /{pattern}/")
+
+    names = {w.get("name") for w in tree()}
+    for want in case["widgets"]:
+        if want not in names:
+            fails.append(f"{name}: no widget named '{want}' on screen")
+    for gone in case["absent"]:
+        if gone in names:
+            fails.append(f"{name}: '{gone}' is on screen and must not be")
+
+    SHOTS.mkdir(exist_ok=True)
+    shot = SHOTS / f"plug-{name}.png"
+    if espsim(f"shot {shot}").returncode != 0:
+        fails.append(f"{name}: could not capture the framebuffer")
+    else:
+        for x, y, want in case["pixels"]:
+            got = pixel_at(shot, x, y)
+            if not near(got, want):
+                fails.append(f"{name}: pixel ({x},{y}) is "
+                             f"#{got[0]:02x}{got[1]:02x}{got[2]:02x}, expected {want}")
+
+    then = case.get("then")
+    if then:
+        espsim(f"send {then['send']}")
+        time.sleep(1.5)
+        names = {w.get("name") for w in tree()}
+        for want in then["widgets"]:
+            if want not in names:
+                fails.append(f"{name}: after {then['send']}, no widget '{want}'")
+        for gone in then["absent"]:
+            if gone in names:
+                fails.append(f"{name}: after {then['send']}, '{gone}' is still there")
+        espsim(f"shot {SHOTS / ('plug-' + name + '-next.png')}")
+
+    return fails, (time.time() - t0, built - t0)
+
+
+def main():
+    want = sys.argv[1:] or list(CASES)
+    bad = 0
+    for name in want:
+        if name not in CASES:
+            print(f"no such case: {name}; known: {', '.join(CASES)}")
+            return 1
+        fails, timing = check(name, CASES[name])
+        total, build_s = timing if isinstance(timing, tuple) else (timing, 0)
+        if fails:
+            bad += 1
+            print(f"{name}: FAIL ({total:.0f}s, {build_s:.0f}s of it compiling)")
+            for f in fails:
+                print(f"    {f}")
+        else:
+            print(f"{name}: ok ({total:.0f}s, {build_s:.0f}s of it compiling)")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
