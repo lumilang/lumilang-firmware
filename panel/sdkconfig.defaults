@@ -14,6 +14,24 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 CONFIG_FREERTOS_HZ=1000
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 
+# The 3.5" board's efuse says psram_cap 8M, vendor AP_3v3 - eight megabytes of
+# PSRAM inside the package. Every build so far has reported it missing:
+#
+#   E quad_psram: PSRAM chip is not connected, or wrong PSRAM line mode
+#
+# which is what a quad build says about an octal part, because the mode is a
+# compile-time choice and each is invisible to the other. An 8 MB in-package
+# part on an S3 is octal. So the RAM was there the whole time and the build was
+# asking the wrong way, and a good deal of design thinking in this project has
+# been done on the assumption that this board has 320 KB rather than 8 MB.
+#
+# IGNORE_NOTFOUND because the same image should still boot on a board that
+# genuinely has none: absent PSRAM is a smaller display buffer, not a failure.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
 CONFIG_LV_COLOR_DEPTH_16=y
 CONFIG_LV_USE_PERF_MONITOR=n
 CONFIG_LV_FONT_MONTSERRAT_28=y
