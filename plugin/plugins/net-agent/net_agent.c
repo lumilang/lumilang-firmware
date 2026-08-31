@@ -288,42 +288,47 @@ static void stream_set(conn_t *c, bool on)
 
 /* ------------------------------------------------------------------ verbs */
 
+/* Defined below, beside the rest of the link reporting. */
+static void wifi_json(char *out, size_t cap);
+
 static void v_net(void)
 {
     esp_netif_t *netif = esp_netif_next_unsafe(NULL);
     esp_netif_ip_info_t ip = {0};
     esp_netif_dns_info_t dns = {0};
     if (!netif || esp_netif_get_ip_info(netif, &ip) != ESP_OK || !ip.ip.addr) {
-        printf("@@NET {\"up\":false}\n");
+        char wifi[176];
+        wifi_json(wifi, sizeof(wifi));
+        printf("@@NET {\"up\":false%s}\n", wifi);
         return;
     }
     esp_netif_get_dns_info(netif, ESP_NETIF_DNS_MAIN, &dns);
     cap_control_note("link  " IPSTR " gw " IPSTR, IP2STR(&ip.ip), IP2STR(&ip.gw));
+    char wifi[176];
+    wifi_json(wifi, sizeof(wifi));
     printf("@@NET {\"up\":true,\"if\":\"%s\",\"ip\":\"" IPSTR "\",\"gw\":\"" IPSTR
-           "\",\"mask\":\"" IPSTR "\",\"dns\":\"" IPSTR "\",\"io_cap\":%u}\n",
+           "\",\"mask\":\"" IPSTR "\",\"dns\":\"" IPSTR "\",\"io_cap\":%u%s}\n",
            esp_netif_get_desc(netif), IP2STR(&ip.ip), IP2STR(&ip.gw),
-           IP2STR(&ip.netmask), IP2STR(&dns.ip.u_addr.ip4), (unsigned) IO_CAP);
+           IP2STR(&ip.netmask), IP2STR(&dns.ip.u_addr.ip4), (unsigned) IO_CAP, wifi);
 }
 
-static void v_wifi(void)
+/* Answered at runtime, not from a build flag, and reported as part of the link
+ * rather than as a verb of its own: "what is my network" and "what am I
+ * associated to" are one question asked about one interface. */
+static void wifi_json(char *out, size_t cap)
 {
-    /* Answered at runtime, not from a build flag. Whether this image has a
-     * Wi-Fi link is a property of what came up, and an operator asking a panel
-     * what it is associated to deserves "there is no Wi-Fi in this build"
-     * rather than an empty result that reads like "not connected". */
     wifi_ap_record_t ap;
     esp_err_t err = esp_wifi_sta_get_ap_info(&ap);
     if (err == ESP_OK) {
-        printf("@@WIFI {\"supported\":true,\"connected\":true,\"ssid\":\"%s\","
-               "\"rssi\":%d,\"channel\":%d}\n", (char *) ap.ssid, ap.rssi,
-               ap.primary);
+        snprintf(out, cap, ",\"wifi\":{\"supported\":true,\"connected\":true,"
+                 "\"ssid\":\"%s\",\"rssi\":%d,\"channel\":%d}",
+                 (char *) ap.ssid, ap.rssi, ap.primary);
     } else if (err == ESP_ERR_WIFI_NOT_INIT || err == ESP_ERR_WIFI_NOT_STARTED) {
-        printf("@@WIFI {\"supported\":false,\"reason\":\"no Wi-Fi on this "
-               "device: the link is wired, and the emulator models no Wi-Fi "
-               "at all\"}\n");
+        snprintf(out, cap, ",\"wifi\":{\"supported\":false,\"reason\":\"the link "
+                 "is wired; this device has no Wi-Fi\"}");
     } else {
-        printf("@@WIFI {\"supported\":true,\"connected\":false,\"err\":\"%s\"}\n",
-               esp_err_to_name(err));
+        snprintf(out, cap, ",\"wifi\":{\"supported\":true,\"connected\":false,"
+                 "\"err\":\"%s\"}", esp_err_to_name(err));
     }
 }
 
@@ -522,28 +527,6 @@ static void v_https(const char *method, const char *url, const char *b64)
            url, (unsigned) len, s_b64);
 }
 
-static void v_debug(const char *level)
-{
-    /* The console is a data path now, so it is quiet by default: diagnostics
-     * go through ESP_LOG, which starts at WARN, while the @@ protocol lines
-     * are printf and always print. This turns the diagnostics back on when
-     * something needs explaining, and off again when it does not. */
-    esp_log_level_t l = ESP_LOG_WARN;
-    if (!strcasecmp(level, "on") || !strcasecmp(level, "debug")) {
-        l = ESP_LOG_DEBUG;
-    } else if (!strcasecmp(level, "info")) {
-        l = ESP_LOG_INFO;
-    } else if (!strcasecmp(level, "verbose")) {
-        l = ESP_LOG_VERBOSE;
-    } else if (!strcasecmp(level, "off") || !strcasecmp(level, "warn")) {
-        l = ESP_LOG_WARN;
-    } else if (!strcasecmp(level, "none")) {
-        l = ESP_LOG_NONE;
-    }
-    esp_log_level_set("*", l);
-    printf("@@DEBUG {\"level\":\"%s\"}\n", level);
-}
-
 /* --------------------------------------------------------------- dispatch */
 
 static void quiet(void)
@@ -563,20 +546,17 @@ static bool handle(const char *line)
 
     if (!strcmp(line, "NET")) {
         v_net();
-    } else if (!strcmp(line, "WIFI")) {
-        v_wifi();
     } else if (sscanf(line, "DNS %159s", a) == 1) {
         v_dns(a);
     } else if (sscanf(line, "SSDP %159s %d", a, &x) == 2) {
         v_ssdp(a, x);
     } else if (sscanf(line, "SSDP %159s", a) == 1) {
         v_ssdp(a, 1500);
-    } else if (sscanf(line, "TCPOPEN %159s %d", a, &x) == 2) {
-        v_open(a, x, false);
-    } else if (sscanf(line, "TLSOPEN %159s %d", a, &x) == 2) {
+    } else if (sscanf(line, "OPEN tls %159s %d", a, &x) == 2) {
         v_open(a, x, true);
-    } else if (sscanf(line, "SEND %d", &x) == 1
-               && !strncmp(line, "SEND ", 5)) {
+    } else if (sscanf(line, "OPEN tcp %159s %d", a, &x) == 2) {
+        v_open(a, x, false);
+    } else if (!strncmp(line, "SEND ", 5) && sscanf(line, "SEND %d", &x) == 1) {
         const char *p = rest_after(line, 2);
         if (payload_ok(p, "SEND")) {
             v_send(x, p);
@@ -596,16 +576,14 @@ static bool handle(const char *line)
         if (payload_ok(p, "UDP")) {
             v_udp(a, x, y, p);
         }
-    } else if (!strncmp(line, "HTTPSGET ", 9)) {
-        v_https("GET", rest_after(line, 1), NULL);
-    } else if (!strncmp(line, "HTTPSPOST ", 10)) {
-        const char *p = rest_after(line, 2);
-        if (token_ok(line, 1, a, sizeof(a), "HTTPSPOST")
-            && payload_ok(p, "HTTPSPOST")) {
+    } else if (!strncmp(line, "HTTPS GET ", 10)) {
+        v_https("GET", rest_after(line, 2), NULL);
+    } else if (!strncmp(line, "HTTPS POST ", 11)) {
+        const char *p = rest_after(line, 3);
+        if (token_ok(line, 2, a, sizeof(a), "HTTPS")
+            && payload_ok(p, "HTTPS")) {
             v_https("POST", a, p);
         }
-    } else if (sscanf(line, "DEBUG %159s", a) == 1) {
-        v_debug(a);
     } else {
         (void) z;
         return false;
@@ -623,8 +601,8 @@ static bool handle(const char *line)
  * somebody's dispatcher.
  */
 static const char *const VERBS[] = {
-    "NET", "WIFI", "DNS", "SSDP", "TCPOPEN", "TLSOPEN", "SEND", "STREAM",
-    "RECV", "CLOSE", "UDP", "HTTPSGET", "HTTPSPOST", "DEBUG",
+    "NET", "DNS", "SSDP", "OPEN", "SEND", "STREAM", "RECV", "CLOSE",
+    "UDP", "HTTPS",
 };
 
 static esp_err_t init(void)
