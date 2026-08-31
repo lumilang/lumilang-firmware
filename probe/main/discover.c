@@ -27,6 +27,7 @@
 #include "freertos/task.h"
 
 #include "board_profiles.h"
+#include "logic.h"
 #include "probe.h"
 
 #define TRY_LIMIT 6
@@ -265,7 +266,7 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
     /* Start from the chunk that answered, not from the whole set. */
     int lo = found_lo, hi = found_hi;
     while (hi - lo > 1) {
-        int mid = lo + (hi - lo) / 2;
+        int mid = pl_bisect_mid(lo, hi);
         int a;
         do {
             blink_start(&pins[lo], mid - lo, level);
@@ -276,11 +277,7 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
             return -1;
         }
         /* Blinking, having blinked, or steady on all mean the pin is here. */
-        if (a <= 2) {
-            hi = mid;
-        } else {
-            lo = mid;
-        }
+        pl_bisect_step(lo, hi, a <= 2, &lo, &hi);
     }
     if (hi - lo != 1) {
         return -1;
@@ -499,17 +496,7 @@ bool probe_discover(void)
         /* A map whose signals are all the same pin is not a map. Several
          * corpus entries are placeholders whose pins never got filled in,
          * and trying one wastes the operator's only scarce resource. */
-        int distinct = 0;
-        for (int k = 0; k < 7; k++) {
-            bool dup = false;
-            for (int j = 0; j < k; j++) {
-                dup |= (c->sig[j] == c->sig[k]);
-            }
-            if (c->sig[k] >= 0 && !dup) {
-                distinct++;
-            }
-        }
-        if (distinct < 3) {
+        if (pl_signals_degenerate(c->sig, 7, 3)) {
             score[i] = -1;
             continue;
         }
@@ -613,7 +600,7 @@ bool probe_discover(void)
      * panel nothing after this can be judged at all. */
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT && nbl < MAX_BL; i++) {
         const probe_candidate_t *cc = &PROBE_CANDIDATES[i];
-        int p = cc->sig[cc->bus == BUS_SPI ? 6 : 5];   /* slot differs by bus */
+        int p = cc->sig[pl_backlight_slot((pl_bus_t) cc->bus)];
         if (p < 0 || probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)) {
             continue;
         }

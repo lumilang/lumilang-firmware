@@ -39,7 +39,11 @@ def pin(v):
     if isinstance(v, bool) or not isinstance(v, int):
         raise SystemExit(f"pin value must be an int or 'unknown', got {v!r}")
     if not (0 <= v <= 48):
-        raise SystemExit(f"pin {v} out of range for any ESP32 variant")
+        # Some corpus entries carry expander pins numbered past the GPIO range
+        # (esp32_s3_korvo_2 has 50 and 51 behind a TCA9554). They are real
+        # facts about the board and are not GPIOs, so they must never reach
+        # firmware that would try to drive them.
+        return PIN_UNKNOWN
     return v
 
 
@@ -355,9 +359,11 @@ def main():
                 order = ["de", "vsync", "hsync", "pclk", "backlight"]
             else:
                 continue
-            sig = [pn.get(k) if isinstance(pn.get(k), int) else PIN_UNKNOWN for k in order]
+            sig = [pin(pn.get(k)) if isinstance(pn.get(k), int) else PIN_UNKNOWN
+                   for k in order]
             sig += [PIN_UNKNOWN] * (7 - len(sig))
-            data = [x for x in (pn.get("data") or []) if isinstance(x, int)]
+            data = [pin(x) for x in (pn.get("data") or []) if isinstance(x, int)]
+            data = [x for x in data if x >= 0]
             # A map with no signals at all cannot be tried.
             if all(v == PIN_UNKNOWN for v in sig) and not data:
                 continue

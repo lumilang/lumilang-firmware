@@ -34,6 +34,7 @@
 
 
 #include "board_profiles.h"
+#include "logic.h"
 #include "probe.h"
 
 #define CTRL_UART       UART_NUM_0
@@ -80,19 +81,11 @@ void probe_emitf(const char *fmt, ...)
  * unescaped one makes the whole line invalid JSON. The page then fails to
  * parse it, silently falls back to printing it raw, and never draws the
  * buttons. Nothing errors; the controls just do not appear. */
+/* Kept as a thin wrapper so the escaping itself lives in logic.c and is
+ * covered by the host tests - an unescaped quote broke a whole run once. */
 static const char *jesc(char *dst, size_t n, const char *src)
 {
-    size_t o = 0;
-    for (size_t i = 0; src[i] && o + 2 < n; i++) {
-        if (src[i] == '"' || src[i] == '\\') {
-            dst[o++] = '\\';
-        } else if ((unsigned char) src[i] < 0x20) {
-            continue;                       /* control chars have no place here */
-        }
-        dst[o++] = src[i];
-    }
-    dst[o] = '\0';
-    return dst;
+    return pl_json_escape(dst, n, src);
 }
 
 /* ---- asking the operator ----------------------------------------------- */

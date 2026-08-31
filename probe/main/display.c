@@ -33,6 +33,7 @@
 #include "freertos/task.h"
 
 #include "board_profiles.h"
+#include "logic.h"
 #include "probe.h"
 
 #define STRIP_ROWS 20
@@ -160,7 +161,7 @@ bool probe_pins_known(const probe_board_t *b)
  * backlight. */
 int probe_backlight_slot(const struct probe_board_s *b)
 {
-    return (b->bus == BUS_SPI) ? 6 : 5;
+    return pl_backlight_slot((pl_bus_t) b->bus);
 }
 
 static void backlight(const probe_board_t *b, bool on)

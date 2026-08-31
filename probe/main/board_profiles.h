@@ -464,7 +464,7 @@ static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"esp-box-lite", "", "ST7789", BUS_SPI, 320, 240, {7, 6, -1, 5, 4, 48, 45}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
     {"esp-box-3", "", "ST7789 / ILI9341 (runtime auto-detected via I2C touch-controller probe)", BUS_SPI, 320, 240, {7, 6, -1, 5, 4, 48, 47}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
     {"esp32_s3_eye", "", "ST7789", BUS_SPI, 240, 240, {21, 47, -1, 44, 43, -1, 48}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
-    {"esp32_s3_korvo_2", "", "ILI9341", BUS_SPI, 320, 240, {1, 0, -1, -1, 2, 51, 50}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
+    {"esp32_s3_korvo_2", "", "ILI9341", BUS_SPI, 320, 240, {1, 0, -1, -1, 2, -1, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
     {"esp32_s3_lcd_ev_board", "", "['GC9503CV', 'ST7262E43 (per README hardware table; .c uses generic esp_lcd_new_rgb_panel with no vendor driver, so not confirmed in code)']", BUS_RGB, 480, 480, {17, 3, 46, 9, -1, -1, -1}, {10, 11, 12, 13, 14, 21, 47, 48, 45, 38, 39, 40, 41, 42, 2, 1}, 16, false, false, false},
     {"esp32_s3_rgb", "", "ST7701", BUS_RGB, 480, 480, {18, 17, 16, 21, 38, -1, -1}, {4, 3, 2, 1, 0, 10, 9, 8, 7, 6, 5, 15, 14, 13, 12, 11}, 16, false, false, false},
     {"esp32_s3_rpi_dpi", "", "unknown", BUS_RGB, 1024, 600, {18, 17, 16, 21, -1, -1, -1}, {4, 3, 2, 1, 0, 10, 9, 8, 7, 6, 5, 15, 14, 13, 12, 11}, 16, false, false, false},
