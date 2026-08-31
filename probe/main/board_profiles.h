@@ -70,8 +70,8 @@ static const probe_board_t PROBE_BOARDS[] = {
         .swap_xy = true, .mirror_x = true, .mirror_y = false,
         .touch_controller = "FT6236/FT5x06", .touch_addr = "0x38",
         .touch = {38, 39, -2, -2},
-        .in_use = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 21, 38, 39, 41, 42, 45, 46, 47, 48},
-        .in_use_n = 28,
+        .in_use = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48},
+        .in_use_n = 30,
     },
 };
 
@@ -97,6 +97,8 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"backlight", 14, 4},
     {"battery_sense", 17, 1},
     {"buzzer", 20, 1},
+    {"crowtail_a", 19, 1},
+    {"crowtail_d", 40, 1},
     {"cs", 15, 28},
     {"cs", 5, 27},
     {"cs", 10, 16},
@@ -348,7 +350,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"wr", 17, 1},
 };
 
-#define PROBE_PIN_FREQ_COUNT 263
+#define PROBE_PIN_FREQ_COUNT 265
 
 /* Reference boards identifiable from an I2C touch bus alone. */
 typedef struct {
