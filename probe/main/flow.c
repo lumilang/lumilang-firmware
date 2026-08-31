@@ -208,9 +208,11 @@ void probe_flow_run(void)
         }
     }
     if (n == 0) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no board file has a complete pin map "
-                    "for a bus this build can drive. Use pins <role> to work one "
-                    "out, then add it to boards/.\"}");
+        /* No board file fits, which is the interesting case rather than the
+         * end of the road: fall through to working it out from the corpus. */
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no board file describes this board, "
+                    "so it has to be worked out - handing over to discovery\"}");
+        probe_discover();
         return;
     }
     opts[n].value = "skip";

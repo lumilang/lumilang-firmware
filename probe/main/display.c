@@ -667,3 +667,31 @@ bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms)
     }
     return false;
 }
+
+
+/* ---- driving a candidate map from the reference set -------------------- */
+
+/* probe_panel_up keeps the pointer it is given, so the scratch board a
+ * candidate is unpacked into has to outlive the call. */
+static probe_board_t s_scratch;
+
+bool probe_panel_up_candidate(const probe_candidate_t *c)
+{
+    memset(&s_scratch, 0, sizeof(s_scratch));
+    s_scratch.id = c->id;
+    s_scratch.name = c->aliases;
+    s_scratch.controller = c->controller;
+    s_scratch.bus = (probe_bus_t) c->bus;
+    /* Many corpus entries never state a resolution. Drawing a small block is
+     * correct on every panel at least that big, so an unknown size costs a
+     * smaller test pattern rather than a failed test. */
+    s_scratch.width  = c->width  ? c->width  : 240;
+    s_scratch.height = c->height ? c->height : 240;
+    for (int i = 0; i < 7; i++)  { s_scratch.sig[i] = c->sig[i]; }
+    for (int i = 0; i < 16; i++) { s_scratch.data[i] = c->data[i]; }
+    s_scratch.data_width = c->data_width;
+    for (int i = 0; i < 4; i++)  { s_scratch.touch[i] = PIN_UNKNOWN; }
+    s_scratch.touch_controller = "unknown";
+    s_scratch.touch_addr = "0x00";
+    return probe_panel_up(&s_scratch);
+}

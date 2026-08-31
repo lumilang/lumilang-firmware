@@ -295,6 +295,63 @@ def main():
     a("};")
     a("")
     a("#define PROBE_REF_COUNT %d" % nref_rows)
+    a("")
+
+    # Pin maps the probe can actually *try* on a board that is in no board
+    # file. Deduplicated by wiring, because trying the same map twice under
+    # two names wastes the operator's attention, which is the scarce resource.
+    a("/* Candidate pin maps for a board we do not have. Lean on purpose: this")
+    a(" * is the table that makes discovery finite - blind, an ordered 16-pin")
+    a(" * bus out of ~30 usable GPIOs is 3e21 possibilities. */")
+    a("typedef struct probe_candidate_s {")
+    a("    const char *id, *aliases, *controller;")
+    a("    uint8_t bus;")
+    a("    int16_t width, height;")
+    a("    int8_t sig[7];      /* same layout as probe_board_t */")
+    a("    int8_t data[16];")
+    a("    uint8_t data_width;")
+    a("} probe_candidate_t;")
+    a("")
+    a("static const probe_candidate_t PROBE_CANDIDATES[] = {")
+    ncand = 0
+    if ref_path.exists():
+        seen_w = {}
+        for rb in (yaml.safe_load(ref_path.read_text()) or {}).get("boards", []):
+            panel = rb.get("panel") or {}
+            bus = panel.get("bus")
+            pn = rb.get("pins") or {}
+            if bus == "spi":
+                order = ["sck", "mosi", "miso", "cs", "dc", "rst", "backlight"]
+            elif bus == "i80":
+                order = ["wr", "rd", "dc", "cs", "rst", "backlight"]
+            elif bus == "rgb":
+                order = ["de", "vsync", "hsync", "pclk", "backlight"]
+            else:
+                continue
+            sig = [pn.get(k) if isinstance(pn.get(k), int) else PIN_UNKNOWN for k in order]
+            sig += [PIN_UNKNOWN] * (7 - len(sig))
+            data = [x for x in (pn.get("data") or []) if isinstance(x, int)]
+            # A map with no signals at all cannot be tried.
+            if all(v == PIN_UNKNOWN for v in sig) and not data:
+                continue
+            key = (bus, tuple(sig), tuple(data))
+            if key in seen_w:
+                seen_w[key].append(rb["id"])
+                continue
+            seen_w[key] = [rb["id"]]
+            names = [a_ for a_ in (rb.get("aliases") or []) if isinstance(a_, str)]
+            a("    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d}," % (
+                c_str(rb["id"]), c_str(", ".join(names)[:120]),
+                c_str(panel.get("controller") or "unknown"),
+                {"spi": "BUS_SPI", "i80": "BUS_I80", "rgb": "BUS_RGB"}[bus],
+                panel.get("width") or 0, panel.get("height") or 0,
+                ", ".join(str(v) for v in sig),
+                ", ".join(str(v) for v in (data + [PIN_UNKNOWN] * 16)[:16]),
+                len(data)))
+            ncand += 1
+    a("};")
+    a("")
+    a("#define PROBE_CANDIDATE_COUNT %d" % ncand)
     a("#define PROBE_BOARD_SAMPLE   %d" % (len(boards) + n_ref))
     text = "\n".join(L) + "\n"
 
@@ -308,7 +365,8 @@ def main():
 
     OUT.write_text(text)
     print(f"wrote {OUT.relative_to(ROOT)} — {len(boards)} boards, "
-          f"{n_ref} reference wirings, {rows} frequency rows")
+          f"{n_ref} reference wirings, {rows} frequency rows, "
+          f"{ncand} candidate pin maps")
     return 0
 
 

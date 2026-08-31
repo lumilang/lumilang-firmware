@@ -74,6 +74,13 @@ void probe_panel_offer(void);                  /* the boot-time path to a lit pa
  * measuring first and asking only what measurement cannot decide. */
 void probe_flow_run(void);
 
+/* Work out a board that is in no board file: measure every pin, rank the
+ * reference pin maps against what was measured, then try them in order and
+ * let the panel be the judge. */
+void probe_discover(void);
+struct probe_candidate_s;
+bool probe_panel_up_candidate(const struct probe_candidate_s *c);
+
 /* Primitives the flow drives. */
 bool probe_panel_up(const struct probe_board_s *b);
 bool probe_pins_known(const struct probe_board_s *b);

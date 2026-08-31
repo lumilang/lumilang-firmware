@@ -172,6 +172,7 @@ int probe_ask(const char *id, const char *question, probe_ui_t ui,
 
 static const char *HELP[] = {
     "run               guided bring-up, start to finish",
+    "discover          work out a board that is in no board file",
     "help              this list",
     "identify          board, efuse and a full I2C sweep",
     "board             chip, flash, PSRAM, MAC",
@@ -246,6 +247,8 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         }
     } else if (strcmp(buf, "run") == 0) {
         probe_flow_run();
+    } else if (strcmp(buf, "discover") == 0) {
+        probe_discover();
     } else if (strcmp(buf, "identify") == 0) {
         cmd_identify();
     } else if (strcmp(buf, "board") == 0) {
