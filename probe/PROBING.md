@@ -293,6 +293,81 @@ them. Four vertical bars can, because they only appear if pixels land where
 they were addressed. Still white after bars means command writes land and
 pixel writes do not.
 
+### The questionnaire
+
+Every question here exists because no instrument on the board can answer it.
+That makes the operator's attention the scarcest thing the probe spends, and
+a wrong answer worse than no answer — it is confidently wrong, and nothing
+downstream can detect it.
+
+**Four kinds of question, and the rules differ by kind.**
+
+| kind | example | what it needs |
+|---|---|---|
+| **change** | "Is the panel blinking?" | positive, negative, **and** no-change |
+| **observation** | "What colour is it showing?" | the things that can actually be seen |
+| **confirmation** | "Hold a finger on the panel" | a way to decline |
+| **fact** | "Which markings are printed?" | a way to say *none* and *done* |
+
+Only change questions take the three-outcome rule, and it earns its place:
+merging "steady on" with "no change" loses a real distinction. A group that
+leaves the panel *steadily lit* contains the pin and something is holding it
+on; a group that changes *nothing* does not contain it. Same button before,
+two different facts, and the search goes the wrong way on one of them.
+
+**Seven rules, each learned by getting it wrong.**
+
+1. **A question needs a state in which the answer would have differed.** The
+   backlight search asked "did it light up?" while the panel was already lit,
+   so every answer was yes and every split was noise. It found the right pin
+   by luck. This is the same failure as an I²C line that ACKs every address.
+
+2. **The honest answer must be among the options**, or it will be answered
+   anyway and answered wrongly. A run reported "no" to the group containing
+   the known-good backlight pin, because the panel had lit and gone dark
+   before the question arrived and nothing on offer said that. The search
+   then eliminated the right answer. **Nothing detects this** — the reply is
+   well-formed and false.
+
+3. **Never one option.** Someone who cannot comply has no way to say so and
+   waits out the timeout. Every confirmation carries "skip".
+
+4. **Prefer behaviour to state.** "Is it lit?" requires holding a baseline in
+   your head while reading a question, and the baseline changes in between.
+   "Is it blinking?" is true at every instant it is true. Where a test can be
+   made to *move*, make it move.
+
+5. **Always offer "show me again."** A missed observation should cost a
+   repeat, not a wrong turn. This is cheap and it is the difference between
+   an operator who is guessing and one who is answering.
+
+6. **The question must survive the wire.** A question is emitted as one JSON
+   line; a truncated one is unparseable, so the page renders no controls and
+   the probe waits for an answer it never offered. Length is checked and a
+   compact form is sent rather than half of a long one. Board names contain
+   quotes — `3.5"` — so everything is escaped.
+
+7. **Measure first, ask last.** Every question that measurement could have
+   answered is a question that should not have been asked.
+
+**What each question establishes**
+
+| id | kind | establishes |
+|---|---|---|
+| `board.marks` | fact | which peripherals exist — explains loaded pins, excludes nothing |
+| `board.headers` | fact | pins broken out to headers — **excludes**, because a panel bus is not on a header |
+| `board.touch` | fact | whether a finger is a usable instrument here |
+| `touch.hold` | confirmation | that a finger is on the glass while pins are watched |
+| `bl.baseline` | change | the rest state, before anything is driven |
+| `bl.polarity` | change | whether the backlight is active high or low — measured, not assumed |
+| `bl.glow` | change | which half of the candidate set holds the pin |
+| `discover.go` | confirmation | consent before any pin is driven |
+| `discover.saw` | observation | whether a candidate map put pixels on the glass |
+| `rescue.seen` | observation | whether one bus setting fixed a blank panel |
+| `refine.red` | observation | which colour fault, from how red was corrupted |
+| `refine.edges` | observation | offset or wrong resolution |
+| `panel.corner` | observation | which mirror is wrong |
+
 ### Orientation is fixed, not reported
 
 A flipped screen is four possibilities and one question, not a defect report.

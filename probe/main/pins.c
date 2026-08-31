@@ -339,20 +339,28 @@ static void confirm_by_touching(const i2c_hit_t *hit, int nh)
     uint8_t base[6][8];
     bool alive[6] = {false};
 
-    static const probe_option_t HANDS_OFF[] = {{"ready", "Nothing is touching it"}};
+    /* Never one option: with nothing else to pick, someone who cannot comply
+     * has no way to say so and waits out the timeout. */
+    static const probe_option_t HANDS_OFF[] = {
+        {"ready", "Nothing is touching it"},
+        {"skip",  "Skip this test"},
+    };
     if (probe_ask("touch.baseline",
                   "Take your hands off the panel, then confirm",
-                  PROBE_UI_BUTTONS, HANDS_OFF, 1, 60000) < 0) {
+                  PROBE_UI_BUTTONS, HANDS_OFF, 2, 60000) != 0) {
         return;
     }
     for (int i = 0; i < nh; i++) {
         alive[i] = i2c_peek(hit[i].sda, hit[i].scl, hit[i].addr, base[i], 8);
     }
 
-    static const probe_option_t TOUCHING[] = {{"ready", "I am touching it now"}};
+    static const probe_option_t TOUCHING[] = {
+        {"ready", "I am touching it now"},
+        {"skip",  "Skip this test"},
+    };
     if (probe_ask("touch.press",
                   "Now press and HOLD a finger on the panel, and keep it there",
-                  PROBE_UI_BUTTONS, TOUCHING, 1, 60000) < 0) {
+                  PROBE_UI_BUTTONS, TOUCHING, 2, 60000) != 0) {
         return;
     }
 
@@ -575,11 +583,14 @@ void probe_find_touch_int(int seconds)
         n++;
     }
 
-    static const probe_option_t GO[] = {{"ready", "I am touching it now"}};
+    static const probe_option_t GO[] = {
+        {"ready", "I am touching it now"},
+        {"skip",  "Skip this test"},
+    };
     probe_emitf("{\"t\":\"note\",\"msg\":\"watching %d pins. Press and HOLD a "
                 "finger on the panel, then answer.\"}", (int) n);
     if (probe_ask("touch.hold", "Hold a finger on the panel and confirm",
-                  PROBE_UI_BUTTONS, GO, 1, 60000) < 0) {
+                  PROBE_UI_BUTTONS, GO, 2, 60000) != 0) {
         return;
     }
 

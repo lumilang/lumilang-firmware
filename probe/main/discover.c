@@ -147,19 +147,25 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
     static const probe_option_t LIT[] = {
         {"lit",  "It is lit"},
         {"dark", "It is dark"},
+        {"tell", "I cannot tell"},
         {"stop", "Stop"},
     };
     int base = probe_ask("bl.baseline",
                          "Before anything is driven - is the panel lit or dark?",
                          PROBE_UI_BUTTONS, LIT, 3, 120000);
-    if (base < 0 || base == 2) {
-        return -1;
+    if (base < 0 || base >= 2) {
+        return -1;                          /* cannot tell, or stopped */
     }
     *rest_lit = (base == 0);
 
+    /* Positive, negative, no-change - three outcomes, not two. Merging the
+     * last two loses a real distinction: a group that leaves the panel
+     * steadily lit contains the pin and something is holding it on, which is
+     * a different fact from a group that changes nothing at all. */
     static const probe_option_t CHANGED[] = {
-        {"yes",   "Yes - it is blinking"},
-        {"no",    "No - steady, no change"},
+        {"blink", "Yes - it is blinking"},
+        {"on",    "No - it went steadily ON and stayed on"},
+        {"none",  "No change at all"},
         {"again", "Show me again"},
         {"stop",  "Stop"},
     };
@@ -172,13 +178,22 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
             blink_start(pins, n, try_level);
             int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 4, 120000);
             blink_stop();
-            if (a == 2) {
+            if (a == 3) {
                 continue;                   /* show it again, same group */
             }
-            if (a == 3 || a < 0) {
+            if (a == 4 || a < 0) {
                 return -1;
             }
-            if (a == 0) {
+            if (a == 0 || a == 1) {
+                /* Steady-on still means these pins control it - the release
+                 * is being overridden by a pull-up, which is a fact worth
+                 * keeping rather than a reason to look elsewhere. */
+                if (a == 1) {
+                    probe_emitf("{\"t\":\"note\",\"msg\":\"steady on rather than "
+                                "blinking - the pin is in this group and "
+                                "something holds it lit when we let go, which "
+                                "is usually an external pull-up\"}");
+                }
                 level = try_level;
             }
             break;
@@ -201,13 +216,14 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
         int a;
         do {
             blink_start(&pins[lo], mid - lo, level);
-            a = probe_ask("bl.glow", q, PROBE_UI_BUTTONS, CHANGED, 4, 120000);
+            a = probe_ask("bl.glow", q, PROBE_UI_BUTTONS, CHANGED, 5, 120000);
             blink_stop();
-        } while (a == 2);                   /* "show me again" */
-        if (a == 3 || a < 0) {
+        } while (a == 3);                   /* "show me again" */
+        if (a == 4 || a < 0) {
             return -1;
         }
-        if (a == 0) {
+        /* Blinking or steady-on both mean the pin is in the driven half. */
+        if (a == 0 || a == 1) {
             hi = mid;
         } else {
             lo = mid;
@@ -219,10 +235,10 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
     int a;
     do {
         blink_start(&pins[lo], 1, level);
-        a = probe_ask("bl.confirm", q, PROBE_UI_BUTTONS, CHANGED, 4, 120000);
+        a = probe_ask("bl.confirm", q, PROBE_UI_BUTTONS, CHANGED, 5, 120000);
         blink_stop();
-    } while (a == 2);
-    if (a != 0) {
+    } while (a == 3);
+    if (a != 0 && a != 1) {
         return -1;
     }
     /* Leave it on, because everything after this has to be visible. */
@@ -642,7 +658,9 @@ bool probe_discover(void)
     static const probe_option_t SAW[] = {
         {"bars",    "Coloured bars"},
         {"colours", "Colours, but not bars"},
+        {"flash",   "It flashed, then went dark"},
         {"nothing", "Nothing at all"},
+        {"again",   "Draw it again"},
         {"stop",    "Stop trying"},
     };
     for (int i = 0; i < n; i++) {
@@ -654,13 +672,30 @@ bool probe_discover(void)
                         "moving on\",\"id\":\"%s\"}", c->id);
             continue;
         }
-        int saw = probe_ask("discover.saw", "Anything on the panel?",
-                            PROBE_UI_BUTTONS, SAW, 4, 120000);
-        if (saw == 3 || saw < 0) {
+        int saw;
+        do {
+            saw = probe_ask("discover.saw", "Anything on the panel?",
+                            PROBE_UI_BUTTONS, SAW, 6, 120000);
+            if (saw == 4 && !probe_bars()) {      /* draw it again */
+                break;
+            }
+        } while (saw == 4);
+        if (saw == 5 || saw < 0) {
             probe_panel_down();
             return false;
         }
         if (saw == 2) {
+            /* A flash means the map worked and something turned the panel off
+             * again - almost always the backlight, which is a different fault
+             * from a dead bus and must not be scored as one. */
+            probe_emitf("{\"t\":\"verdict\",\"found\":\"%s\",\"controller\":\"%s\","
+                        "\"exact\":false,\"note\":\"a flash means this map drew "
+                        "successfully - the panel going dark afterwards is a "
+                        "backlight problem, not a bus one\"}",
+                        c->id, c->controller);
+            return true;
+        }
+        if (saw == 3) {
             probe_panel_down();
             continue;
         }
