@@ -21,6 +21,8 @@
 #include <string.h>
 
 #include "driver/gpio.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "board_profiles.h"
 #include "probe.h"
@@ -42,6 +44,61 @@
  * glow" answers for a whole group at once - the one place here where a
  * question can be made to carry more than one bit.
  */
+/* Blink the group while the question is on screen, rather than holding a
+ * level and asking whether it changed.
+ *
+ * "Is it lit?" makes the operator hold a baseline in their head while reading
+ * a question, and the baseline changes between the two - which is how a run
+ * answered "no" to the group that contained the right pin, because by the
+ * time the question arrived the panel was dark again and there was no option
+ * that said so. "Is it blinking?" needs no memory and is true at every
+ * instant it is true. */
+static struct { int pins[MAX_BL]; int n, level; volatile bool run; } s_blink;
+static TaskHandle_t s_blink_task;
+
+static void drive_group(const int *pins, int n, int level);
+static void release_group(const int *pins, int n);
+
+static void blink_task(void *arg)
+{
+    (void) arg;
+    bool on = false;
+    while (s_blink.run) {
+        on = !on;
+        if (on) {
+            drive_group(s_blink.pins, s_blink.n, s_blink.level);
+        } else {
+            release_group(s_blink.pins, s_blink.n);
+        }
+        vTaskDelay(pdMS_TO_TICKS(400));
+    }
+    release_group(s_blink.pins, s_blink.n);
+    s_blink_task = NULL;
+    vTaskDelete(NULL);
+}
+
+static void blink_start(const int *pins, int n, int level)
+{
+    if (s_blink_task) {
+        return;
+    }
+    for (int i = 0; i < n && i < MAX_BL; i++) {
+        s_blink.pins[i] = pins[i];
+    }
+    s_blink.n = (n > MAX_BL) ? MAX_BL : n;
+    s_blink.level = level;
+    s_blink.run = true;
+    xTaskCreate(blink_task, "probe_blink", 2560, NULL, 3, &s_blink_task);
+}
+
+static void blink_stop(void)
+{
+    s_blink.run = false;
+    for (int i = 0; i < 40 && s_blink_task; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+
 static void drive_group(const int *pins, int n, int level)
 {
     for (int i = 0; i < n; i++) {
@@ -100,24 +157,31 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
     }
     *rest_lit = (base == 0);
 
-    const probe_option_t CHANGED[] = {
-        {"yes",  *rest_lit ? "Yes, it went dark" : "Yes, it lit up"},
-        {"no",   "No change"},
-        {"stop", "Stop"},
+    static const probe_option_t CHANGED[] = {
+        {"yes",   "Yes - it is blinking"},
+        {"no",    "No - steady, no change"},
+        {"again", "Show me again"},
+        {"stop",  "Stop"},
     };
-    const char *q = *rest_lit ? "Did the panel go dark?" : "Did the panel light up?";
+    const char *q = "Is the panel blinking?";
 
     /* Polarity, against every candidate at once. */
     int level = -1;
     for (int try_level = 1; try_level >= 0 && level < 0; try_level--) {
-        drive_group(pins, n, try_level);
-        int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 3, 120000);
-        release_group(pins, n);
-        if (a == 2 || a < 0) {
-            return -1;
-        }
-        if (a == 0) {
-            level = try_level;
+        for (;;) {
+            blink_start(pins, n, try_level);
+            int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 4, 120000);
+            blink_stop();
+            if (a == 2) {
+                continue;                   /* show it again, same group */
+            }
+            if (a == 3 || a < 0) {
+                return -1;
+            }
+            if (a == 0) {
+                level = try_level;
+            }
+            break;
         }
     }
     if (level < 0) {
@@ -134,10 +198,13 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
     int lo = 0, hi = n;
     while (hi - lo > 1) {
         int mid = lo + (hi - lo) / 2;
-        drive_group(&pins[lo], mid - lo, level);
-        int a = probe_ask("bl.glow", q, PROBE_UI_BUTTONS, CHANGED, 3, 120000);
-        release_group(&pins[lo], mid - lo);
-        if (a == 2 || a < 0) {
+        int a;
+        do {
+            blink_start(&pins[lo], mid - lo, level);
+            a = probe_ask("bl.glow", q, PROBE_UI_BUTTONS, CHANGED, 4, 120000);
+            blink_stop();
+        } while (a == 2);                   /* "show me again" */
+        if (a == 3 || a < 0) {
             return -1;
         }
         if (a == 0) {
@@ -149,10 +216,13 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
     if (hi - lo != 1) {
         return -1;
     }
-    drive_group(&pins[lo], 1, level);
-    int a = probe_ask("bl.confirm", q, PROBE_UI_BUTTONS, CHANGED, 3, 120000);
+    int a;
+    do {
+        blink_start(&pins[lo], 1, level);
+        a = probe_ask("bl.confirm", q, PROBE_UI_BUTTONS, CHANGED, 4, 120000);
+        blink_stop();
+    } while (a == 2);
     if (a != 0) {
-        release_group(&pins[lo], 1);
         return -1;
     }
     /* Leave it on, because everything after this has to be visible. */
