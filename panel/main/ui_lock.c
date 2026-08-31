@@ -1,0 +1,91 @@
+/* @req HW-1
+ *
+ * The lock screen - what a panel shows when nobody is using it.
+ *
+ * This is the screen that is on for 23 hours a day, so it is the one that
+ * decides what the product looks like. Big time, small everything else, and
+ * nothing that moves unless it has to: a panel that animates while idle is a
+ * panel someone turns off.
+ */
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include "lvgl.h"
+#include "panel.h"
+
+static lv_obj_t *s_screen, *s_time, *s_date, *s_status;
+
+static void redraw(lv_timer_t *t)
+{
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+
+    char buf[16];
+    /* Before SNTP has answered the clock is 1970, and showing 00:14 as though
+     * it were the time is worse than admitting there is no time yet. */
+    if (tm.tm_year < 120) {
+        lv_label_set_text(s_time, "--:--");
+        lv_label_set_text(s_date, "waiting for the network");
+    } else {
+        strftime(buf, sizeof(buf), "%H:%M", &tm);
+        lv_label_set_text(s_time, buf);
+        strftime(buf, sizeof(buf), "%a %d %b", &tm);
+        lv_label_set_text(s_date, buf);
+    }
+
+    char ssid[33] = "";
+    panel_wifi_ssid(ssid, sizeof(ssid));
+    lv_label_set_text_fmt(s_status, "%s  %s  %s",
+                          panel_wifi_is_connected() ? LV_SYMBOL_WIFI : LV_SYMBOL_WARNING,
+                          ssid[0] ? ssid : "not configured",
+                          panel_ota_running_version());
+}
+
+static void unlock(lv_event_t *e)
+{
+    ui_clock_show();
+}
+
+void *ui_lock_create(void)
+{
+    s_screen = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(s_screen, lv_color_hex(0x0b0d12), 0);
+    lv_obj_remove_flag(s_screen, LV_OBJ_FLAG_SCROLLABLE);
+
+    s_time = lv_label_create(s_screen);
+    lv_obj_set_style_text_font(s_time, &lv_font_montserrat_48, 0);
+    lv_obj_set_style_text_color(s_time, lv_color_hex(0xf2f4f8), 0);
+    lv_obj_align(s_time, LV_ALIGN_CENTER, 0, -24);
+
+    s_date = lv_label_create(s_screen);
+    lv_obj_set_style_text_color(s_date, lv_color_hex(0x8b95a7), 0);
+    lv_obj_align_to(s_date, s_time, LV_ALIGN_OUT_BOTTOM_MID, 0, 8);
+
+    s_status = lv_label_create(s_screen);
+    lv_obj_set_style_text_color(s_status, lv_color_hex(0x5b6577), 0);
+    lv_obj_align(s_status, LV_ALIGN_BOTTOM_MID, 0, -10);
+
+    lv_obj_t *hint = lv_label_create(s_screen);
+    lv_label_set_text(hint, "touch to unlock");
+    lv_obj_set_style_text_color(hint, lv_color_hex(0x3d4757), 0);
+    lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 12);
+
+    /* The whole screen is the button. A lock screen with a small target is a
+     * lock screen people press four times. */
+    lv_obj_add_flag(s_screen, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_screen, unlock, LV_EVENT_CLICKED, NULL);
+
+    lv_timer_create(redraw, 1000, NULL);
+    redraw(NULL);
+    return s_screen;
+}
+
+void ui_lock_show(void)
+{
+    if (!s_screen) {
+        ui_lock_create();
+    }
+    lv_screen_load(s_screen);
+}
