@@ -703,6 +703,7 @@ bool probe_backlight_retry(const char *reason, int hint)
 
 
 /* ---- what a matched board file settles, and what it refuses ------------ */
+/* @req HW-5 */
 
 /*
  * Stage 3 matches the live touch bus against the board files and reports each
