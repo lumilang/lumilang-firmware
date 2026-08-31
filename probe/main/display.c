@@ -58,6 +58,23 @@ static bool s_dc_data_low;
 static int  s_width_override;      /* 0 = use the candidate's own width */
 static int  s_driver_override;     /* 0 = the candidate's, 1 = 9341, 2 = 9488 */
 
+/* On a 16-bit 8080 bus the ILI9488 takes commands and 8-bit parameters on
+ * D15..D8 - the upper lanes - while esp_lcd puts them on the lower ones,
+ * mapping data_gpio_nums[i] straight to LCD_DATA_OUT[i]. When those disagree
+ * the panel never receives a valid command: init reports success because
+ * nothing reads back, every transfer completes, and no pixel lands.
+ *
+ * LovyanGFX resolves it in its GPIO matrix setup, routing pins[i] to
+ * LCD_DATA_OUT[i+8] and pins[i+8] to LCD_DATA_OUT[i]. We have no matrix to
+ * edit, so we hand esp_lcd the halves the other way round, which is the same
+ * thing by a different route. */
+static bool s_swap_data_halves;
+
+void probe_panel_swap_halves(bool on)
+{
+    s_swap_data_halves = on;
+}
+
 void probe_panel_driver_override(int which)
 {
     s_driver_override = which;
@@ -286,7 +303,11 @@ bool probe_panel_up(const probe_board_t *b)
     };
     int dw = s_width_override ? s_width_override : b->data_width;
     for (int i = 0; i < dw; i++) {
-        bus_cfg.data_gpio_nums[i] = b->data[i];
+        int src = i;
+        if (s_swap_data_halves && dw == 16) {
+            src = (i < 8) ? i + 8 : i - 8;
+        }
+        bus_cfg.data_gpio_nums[i] = b->data[src];
     }
     if (esp_lcd_new_i80_bus(&bus_cfg, &s_i80) != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"i80 bus refused these pins\"}");
@@ -338,8 +359,10 @@ bool probe_panel_up(const probe_board_t *b)
     s_up = b;
     s_last = b;
     probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
-                "\"bus\":\"i80-%d\",\"rd\":%d,\"size\":\"%dx%d\",\"up\":true}",
-                b->id, b->controller, dw, rd, b->width, b->height);
+                "\"bus\":\"i80-%d\",\"rd\":%d,\"halves\":\"%s\","
+                "\"size\":\"%dx%d\",\"up\":true}",
+                b->id, b->controller, dw, rd,
+                s_swap_data_halves ? "swapped" : "as-listed", b->width, b->height);
     return true;
 }
 
