@@ -101,6 +101,7 @@ void probe_panel_colour_opts(bool bgr, bool swap_bytes);
 void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
                           int width_override);
 /* Try the known causes of a lit-but-blank panel, one at a time. */
+void probe_panel_driver_override(int which);  /* 0 auto, 1 ili9341, 2 ili9488 */
 bool probe_rescue_white(void);
 bool probe_panel_reapply(void);
 void probe_panel_invert(bool on);

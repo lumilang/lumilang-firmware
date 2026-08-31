@@ -56,6 +56,12 @@ static int  s_pclk_hz = 10 * 1000 * 1000;
 static bool s_pclk_neg;
 static bool s_dc_data_low;
 static int  s_width_override;      /* 0 = use the candidate's own width */
+static int  s_driver_override;     /* 0 = the candidate's, 1 = 9341, 2 = 9488 */
+
+void probe_panel_driver_override(int which)
+{
+    s_driver_override = which;
+}
 
 void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
                           int width_override)
@@ -162,6 +168,12 @@ static esp_err_t new_panel_for(const char *controller,
                                const esp_lcd_panel_dev_config_t *cfg,
                                esp_lcd_panel_handle_t *out)
 {
+    if (s_driver_override == 1) {
+        return esp_lcd_new_panel_ili9341(s_io, cfg, out);
+    }
+    if (s_driver_override == 2) {
+        return esp_lcd_new_panel_ili9488(s_io, cfg, 0, out);
+    }
     if (controller && strstr(controller, "9341")) {
         return esp_lcd_new_panel_ili9341(s_io, cfg, out);
     }
@@ -249,6 +261,22 @@ bool probe_panel_up(const probe_board_t *b)
         return true;
     }
 
+    /* RD is not part of esp_lcd_i80_bus_config_t - IDF has no concept of it,
+     * because its i80 driver only ever writes. But an 8080 panel samples RD
+     * too, and a floating RD can read low, which puts the controller in read
+     * mode and makes it ignore every write. Commands appear to succeed, init
+     * reports complete, and not one pixel lands.
+     *
+     * LovyanGFX keeps pin_rd in its own config and drives it by hand for the
+     * same reason. Hold it high for the whole session. */
+    int rd = lcd_pin(b->sig[1]);
+    if (rd >= 0) {
+        gpio_set_level(rd, 1);
+        gpio_config_t rdc = {.pin_bit_mask = 1ULL << rd, .mode = GPIO_MODE_OUTPUT};
+        gpio_config(&rdc);
+        gpio_set_level(rd, 1);
+    }
+
     esp_lcd_i80_bus_config_t bus_cfg = {
         .dc_gpio_num = lcd_pin(b->sig[2]),
         .wr_gpio_num = lcd_pin(b->sig[0]),
@@ -310,8 +338,8 @@ bool probe_panel_up(const probe_board_t *b)
     s_up = b;
     s_last = b;
     probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
-                "\"bus\":\"i80-%d\",\"size\":\"%dx%d\",\"up\":true}",
-                b->id, b->controller, b->data_width, b->width, b->height);
+                "\"bus\":\"i80-%d\",\"rd\":%d,\"size\":\"%dx%d\",\"up\":true}",
+                b->id, b->controller, dw, rd, b->width, b->height);
     return true;
 }
 
