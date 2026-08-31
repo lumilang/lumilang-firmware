@@ -67,7 +67,7 @@ static const probe_board_t PROBE_BOARDS[] = {
         .data = {47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4},
         .data_width = 16,
         .backlight_active_low = false,
-        .swap_xy = true, .mirror_x = true, .mirror_y = false,
+        .swap_xy = true, .mirror_x = false, .mirror_y = true,
         .touch_controller = "FT6236/FT5x06", .touch_addr = "0x38",
         .touch = {38, 39, -2, -2},
         .in_use = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48},
@@ -413,7 +413,7 @@ typedef struct probe_candidate_s {
 static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"dis03024h", "verified from schematic", "ILI9341V", BUS_SPI, 240, 320, {14, 13, -2, 15, 2, -2, 27}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
     {"dis08070h", "verified from schematic", "EK9716BD3+EK73002ACGB", BUS_RGB, 800, 480, {41, 40, 39, 0, 2, -1, -1}, {15, 7, 6, 5, 4, 9, 46, 3, 8, 16, 1, 14, 21, 47, 48, 45}, 16, false, false, false},
-    {"dlc35010r", "verified from schematic", "ILI9488", BUS_I80, 480, 320, {18, 48, 45, -2, -2, 46, -1}, {47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4}, 16, true, true, false},
+    {"dlc35010r", "verified from schematic", "ILI9488", BUS_I80, 480, 320, {18, 48, 45, -2, -2, 46, -1}, {47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4}, 16, true, false, true},
     {"ad35_s3", "", "ST7796", BUS_I80, 0, 0, {10, -1, 45, -1, -1, -1, -1}, {9, 4, 3, 8, 18, 17, 16, 15, -1, -1, -1, -1, -1, -1, -1, -1}, 8, false, false, false},
     {"adafruit_35_featherwing", "", "HX8357", BUS_SPI, 0, 0, {5, 18, -1, 15, 33, 4, 2}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
     {"adafruit_camera_esp32s3", "", "unknown", BUS_SPI, 0, 0, {-1, -1, -1, 39, 40, 38, 45}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},

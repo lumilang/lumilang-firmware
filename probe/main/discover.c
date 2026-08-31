@@ -189,13 +189,18 @@ static void release_group(const int *pins, int n)
 static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out)
 {
     static const probe_option_t LIT[] = {
-        {"lit",  "It is lit"},
-        {"dark", "It is dark"},
+        {"lit",  "Glowing - the screen is lit up, even if it shows nothing"},
+        {"dark", "Not glowing - the screen is completely dark"},
         {"tell", "I cannot tell"},
         {"stop", "Stop"},
     };
+    /* "Lit or dark" reads as a question about the picture. It is a question
+     * about the lamp behind it, and a blank white glow is the answer that
+     * matters most - so ask about the glow and say that content is not it. */
     int base = probe_ask("bl.baseline",
-                         "Before anything is driven - is the panel lit or dark?",
+                         "Nothing is being driven yet. Ignore whether there is a "
+                         "picture and look only at the backlight: is the screen "
+                         "glowing at all?",
                          PROBE_UI_BUTTONS, LIT, 3, 120000);
     if (base < 0 || base >= 2) {
         return -1;                          /* cannot tell, or stopped */
@@ -206,15 +211,25 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
      * last two loses a real distinction: a group that leaves the panel
      * steadily lit contains the pin and something is holding it on, which is
      * a different fact from a group that changes nothing at all. */
+    /* Every option says when it happened, because the answer that broke a
+     * real run did not. "It blinked, but it is dark now" was read as "I saw it
+     * blink at some point earlier", which is true of the previous test and not
+     * of this one - and a yes about the wrong group sends the search into the
+     * half that cannot contain the pin. So each option is anchored to this
+     * test, and the one that means "earlier" is now spelled out. */
     static const probe_option_t CHANGED[] = {
-        {"blink", "Yes - it is blinking now"},
-        {"was",   "It blinked, but it is dark now"},
-        {"on",    "No - it went steadily ON and stayed on"},
-        {"none",  "No change at all"},
-        {"again", "Show me again"},
+        {"blink", "Yes - it is flashing on and off right now, as I watch"},
+        {"was",   "It flashed at the start of THIS test and has now stopped"},
+        {"on",    "It came on when this test started and is staying on, "
+                  "not flashing"},
+        {"none",  "No - it looks exactly the same as it did a moment ago"},
+        {"again", "Repeat this test"},
         {"stop",  "Stop"},
     };
-    const char *q = "Is the panel blinking?";
+    const char *q = "These pins are now being switched on and off about twice a "
+                    "second. Watch the screen for a few seconds. Does the "
+                    "BACKLIGHT change? (Ignore anything you saw in an earlier "
+                    "test - only this one counts.)";
 
     /* Polarity, in chunks no larger than the current cap. Chunking is forced
      * by the cap rather than chosen, but it costs nothing: a chunk that
@@ -263,34 +278,49 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
                 "%s, so it is active %s. Narrowing to which pin.\"}",
                 level ? "high" : "low", level ? "high" : "low");
 
-    /* Start from the chunk that answered, not from the whole set. */
-    int lo = found_lo, hi = found_hi;
-    while (hi - lo > 1) {
-        int mid = pl_bisect_mid(lo, hi);
+    /* Search the chunk that answered. A positive answer stashes the half it
+     * excluded, so one wrong "it blinked" no longer puts the real pin out of
+     * reach - the search comes back for that half instead of concluding. */
+    pl_bisect_t bs;
+    pl_bisect_begin(&bs, found_lo, found_hi);
+    for (;;) {
+        int lo, hi;
+        if (!pl_bisect_ask(&bs, &lo, &hi)) {
+            /* Chunk exhausted. If the field is wider than the chunk, the
+             * answer that picked this chunk is the one now in doubt, so try
+             * what is left rather than reporting no backlight. */
+            if (pl_bisect_result(&bs) >= 0 || (found_lo == 0 && found_hi == n)) {
+                break;
+            }
+            probe_emitf("{\"t\":\"note\",\"msg\":\"nothing in that group held "
+                        "up on its own, so the answer that chose it was "
+                        "probably about something else - trying the pins it "
+                        "excluded rather than giving up\"}");
+            int rest_lo = (found_lo > 0) ? 0 : found_hi;
+            int rest_hi = (found_lo > 0) ? found_lo : n;
+            pl_bisect_begin(&bs, rest_lo, rest_hi);
+            found_lo = rest_lo;
+            found_hi = rest_hi;
+            continue;
+        }
         int a;
         do {
-            blink_start(&pins[lo], mid - lo, level);
-            a = probe_ask("bl.glow", q, PROBE_UI_BUTTONS, CHANGED, 6, 120000);
+            blink_start(&pins[lo], hi - lo, level);
+            a = probe_ask(hi - lo == 1 ? "bl.confirm" : "bl.glow", q,
+                          PROBE_UI_BUTTONS, CHANGED, 6, 120000);
             blink_stop();
         } while (a == 4);                   /* "show me again" */
         if (a == 5 || a < 0) {
             return -1;
         }
         /* Blinking, having blinked, or steady on all mean the pin is here. */
-        pl_bisect_step(lo, hi, a <= 2, &lo, &hi);
+        pl_bisect_say(&bs, a <= 2);
     }
-    if (hi - lo != 1) {
+    int idx = pl_bisect_result(&bs);
+    if (idx < 0) {
         return -1;
     }
-    int a;
-    do {
-        blink_start(&pins[lo], 1, level);
-        a = probe_ask("bl.confirm", q, PROBE_UI_BUTTONS, CHANGED, 6, 120000);
-        blink_stop();
-    } while (a == 4);
-    if (a > 2) {
-        return -1;
-    }
+    int lo = idx;
     /* Leave it on, because everything after this has to be visible. */
     drive_group(&pins[lo], 1, *rest_lit ? !level : level);
     return pins[lo];
@@ -331,6 +361,10 @@ bool probe_discover(void)
      * strongest elimination available, and it costs nothing because the scan
      * already ran. */
     uint64_t spoken_for = 0;
+    /* Which answer or measurement claimed each pin. Reporting all of these as
+     * "a pin you named as a header" told one operator to re-run without an
+     * answer they never gave - the pins had come from the I2C scan. */
+    uint64_t claimed_by_header = 0, claimed_by_i2c = 0, claimed_by_finger = 0;
     /* Pins a touch controller drives. Kept apart from spoken_for because the
      * backlight search deliberately ignores that - a backlight enable is
      * often on a header - but must not ignore this: a touch INT line is an
@@ -340,6 +374,7 @@ bool probe_discover(void)
     int bus_sda = -1, bus_scl = -1;
     if (probe_last_i2c_bus(&bus_sda, &bus_scl)) {
         spoken_for |= (1ULL << bus_sda) | (1ULL << bus_scl);
+        claimed_by_i2c |= (1ULL << bus_sda) | (1ULL << bus_scl);
         probe_emitf("{\"t\":\"note\",\"msg\":\"a device answered on this bus, so "
                     "no panel signal can share those pins - excluding them\","
                     "\"sda\":%d,\"scl\":%d}", bus_sda, bus_scl);
@@ -431,6 +466,7 @@ bool probe_discover(void)
             }
             if (v <= 48 && !probe_pin_is_dangerous(v)) {
                 spoken_for |= 1ULL << v;
+                claimed_by_header |= 1ULL << v;
                 claimed++;
             }
         }
@@ -454,6 +490,7 @@ bool probe_discover(void)
         int m = probe_touch_moved(&moved, 4);
         if (m > 0) {
             spoken_for |= moved;
+            claimed_by_finger |= moved;
             touch_driven |= moved;
             probe_emitf("{\"t\":\"note\",\"msg\":\"%d pin(s) moved under a finger "
                         "and are excluded from panel candidates\"}", m);
@@ -479,6 +516,22 @@ bool probe_discover(void)
             loaded++;
         }
     }
+    /* Every pin, with what it actually measured. The summary above says how
+     * many pins are loaded; it does not say which, or how, and both of those
+     * are what the selection rules are written against. Two rules for picking
+     * backlight candidates were written from what a circuit ought to measure
+     * and were wrong on real boards - and the evidence that showed it was a
+     * handful of numbers that only reached the log by accident, as part of an
+     * unrelated I2C note. This makes that evidence the normal output, so a
+     * pasted transcript is enough to test a rule against a real board. */
+    for (int p = 0; p < 49; p++) {
+        if (!state[p] || probe_pin_is_dangerous(p)) {
+            continue;               /* never measured, or never ours to drive */
+        }
+        probe_emitf("{\"t\":\"pin\",\"gpio\":%d,\"state\":\"%s\",\"mv\":%d,"
+                    "\"bl_ok\":%s}", p, state[p], mv[p],
+                    pl_backlight_admits(state[p], mv[p]) ? "true" : "false");
+    }
     probe_emitf("{\"t\":\"inventory\",\"loaded\":%d,\"free\":%d,\"note\":\"loaded "
                 "means something is holding or damping the pin. A panel's inputs "
                 "are high-impedance, so this ranks candidates - it does not "
@@ -487,7 +540,12 @@ bool probe_discover(void)
     /* 2 - score. A candidate needing a pin the chip reserves is impossible;
      *     everything else is a matter of degree. */
     static int score[PROBE_CANDIDATE_COUNT];
-    int n_killed = 0;
+    /* Kept so the backlight filter can be taken back. It is the only filter
+     * here resting on a single answer about a single pin, and when it is
+     * wrong it removes everything - including the right board. */
+    static int score_before_bl[PROBE_CANDIDATE_COUNT];
+    bool bl_filtered = false;
+    int n_killed = 0, n_reported = 0;
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[i];
         int s = 0;
@@ -546,20 +604,29 @@ bool probe_discover(void)
          * this board in one run, and everything downstream failed because of
          * it with nothing pointing back here. */
         if (impossible && killed_by_answer && n_killed < 8) {
-            probe_emitf("{\"t\":\"ruled_out\",\"id\":\"%s\",\"by\":\"a pin you "
-                        "named as a header\",\"pin\":%d,\"note\":\"if that pin is "
-                        "actually part of this panel's bus, the answer was "
-                        "wrong and this candidate should not have been "
-                        "removed\"}", c->id, killed_pin);
-            n_killed++;
+            bool by_header = (claimed_by_header >> killed_pin) & 1ULL;
+            const char *by = by_header ? "a pin you named as a header"
+                           : ((claimed_by_i2c >> killed_pin) & 1ULL)
+                             ? "a pin the I2C scan found a device on"
+                             : "a pin that moved under your finger";
+            probe_emitf("{\"t\":\"ruled_out\",\"id\":\"%s\",\"by\":\"%s\","
+                        "\"pin\":%d,\"note\":\"if that pin is actually part of "
+                        "this panel's bus, this candidate should not have been "
+                        "removed\"}", c->id, by, killed_pin);
+            n_killed += by_header ? 1 : 0;
+            n_reported++;
         }
     }
+    /* Only an answer is worth warning about, because only an answer can be
+     * taken back. A measurement being wrong is a different problem and this
+     * advice does not help with it. */
     if (n_killed) {
         probe_emitf("{\"t\":\"warn\",\"msg\":\"%d candidate(s) were ruled out by "
                     "pins you named as headers, not by measurement. If any of "
                     "those names was wrong, re-run and leave it out.\"}",
                     n_killed);
     }
+    (void) n_reported;
 
     /* 2b - the backlight, before any full pin map. One pin, observable
      *      without pixels, and it cuts the field by an order of magnitude. */
@@ -582,10 +649,7 @@ bool probe_discover(void)
             || (bus_sda >= 0 && (p == bus_sda || p == bus_scl))) {
             continue;
         }
-        bool ok = !strcmp(state[p], "free");
-        if (!ok && !strcmp(state[p], "held_high")) {
-            ok = (mv[p] > 0 && mv[p] < 2900);
-        }
+        bool ok = pl_backlight_admits(state[p], mv[p]);
         bool dup = false;
         for (int k = 0; k < nbl; k++) {
             dup |= (bl_pins[k] == p);
@@ -604,19 +668,23 @@ bool probe_discover(void)
         if (p < 0 || probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)) {
             continue;
         }
-        /* A backlight pin is very often pulled up - that is exactly why a
-         * panel can be lit before anything drives it - so requiring "free"
-         * here would filter out the most interesting case. What must be
-         * excluded is a pin something is *driving*, because driving against
-         * it is a short rather than a test.
+        /* What must be excluded is a pin something is *driving*, because
+         * driving against it is a short rather than a test - and a mid-rail
+         * pin, which is a divider and cannot be a backlight control.
          *
-         * The two look the same digitally and differ under measurement: a
-         * pull-up droops when we pull down, a driven output does not. And a
-         * mid-rail pin is a divider, which cannot be a backlight control. */
-        bool ok = !strcmp(state[p], "free");
-        if (!ok && !strcmp(state[p], "held_high")) {
-            ok = (mv[p] > 0 && mv[p] < 2900);    /* droops => a resistor */
-        }
+         * Everything else is fair game, and it has to be. Requiring a pin to
+         * measure "free" is what made this search useless on a real board: 15
+         * of its 20 pins were loaded, the candidate list came out as exactly
+         * the 5 free ones, and GPIO4 - the actual backlight, named outright by
+         * the map that later lit the panel - was never in it. An enable
+         * driving a MOSFET gate through a pull-down reads held_low, and a
+         * pull-up is why some panels are lit before anything drives them.
+         * Those are the two normal backlight circuits, and both were excluded.
+         *
+         * A pull and a driven output look the same digitally and differ under
+         * measurement: a resistor droops when pulled the other way, an output
+         * does not. */
+        bool ok = pl_backlight_admits(state[p], mv[p]);
         if (!ok) {
             continue;
         }
@@ -703,8 +771,12 @@ bool probe_discover(void)
                         rest_lit ? "the panel was already on, so it was found by "
                                    "turning it off" : "found by turning it on");
             int cut = 0;
+            memcpy(score_before_bl, score, sizeof(score));
+            bl_filtered = true;
             for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
-                if (score[i] >= 0 && PROBE_CANDIDATES[i].sig[5] != backlight) {
+                const probe_candidate_t *bc = &PROBE_CANDIDATES[i];
+                int bslot = pl_backlight_slot((pl_bus_t) bc->bus);
+                if (score[i] >= 0 && bc->sig[bslot] != backlight) {
                     score[i] = -1;
                     cut++;
                 }
@@ -720,6 +792,7 @@ bool probe_discover(void)
                 "measurements\"}", (int) PROBE_CANDIDATE_COUNT);
     int order[TRY_LIMIT];
     int n = 0;
+rank_again:
     for (int slot = 0; slot < TRY_LIMIT; slot++) {
         int best = -1;
         for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
@@ -742,6 +815,21 @@ bool probe_discover(void)
                     n, c->id, c->controller,
                     c->bus == BUS_SPI ? "spi" : "i80", score[best], c->aliases);
     }
+    /* An empty field is far more likely to mean a filter was wrong than that
+     * a board is unknown, and the backlight filter is the one built on a
+     * single answer. It emptied the field once on a board that was in the
+     * corpus, schematic-verified, and identified on the next run without it.
+     * So back it out and rank again before saying anything so final. */
+    if (n == 0 && bl_filtered) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"filtering on the backlight left "
+                    "nothing at all, which says more about that answer than "
+                    "about this board - no real panel is ruled out by every "
+                    "map at once. Putting those candidates back and ranking "
+                    "without it.\"}");
+        memcpy(score, score_before_bl, sizeof(score));
+        bl_filtered = false;
+        goto rank_again;
+    }
     if (n == 0) {
         probe_emitf("{\"t\":\"note\",\"msg\":\"every candidate needs a pin this chip "
                     "reserves, so none of them can be this board. That is a real "
@@ -762,10 +850,11 @@ bool probe_discover(void)
     }
 
     static const probe_option_t SAW[] = {
-        {"bars",    "Coloured bars"},
-        {"colours", "Colours, but not bars"},
-        {"flash",   "It flashed, then went dark"},
-        {"nothing", "Nothing at all"},
+        {"bars",    "Clean vertical stripes of colour, side by side"},
+        {"colours", "Colour or noise, but not clean stripes"},
+        {"flash",   "A picture appeared for an instant, then the screen "
+                    "went dark again"},
+        {"nothing", "Nothing - the screen stayed as it was"},
         {"again",   "Draw it again"},
         {"stop",    "Stop trying"},
     };
@@ -780,7 +869,12 @@ bool probe_discover(void)
         }
         int saw;
         do {
-            saw = probe_ask("discover.saw", "Anything on the panel?",
+            /* Naming the pattern matters: someone who does not know that
+             * vertical stripes are the target reads a striped screen as
+             * noise, and a correct map gets discarded. */
+            saw = probe_ask("discover.saw",
+                            "A pattern of vertical colour stripes has just been "
+                            "sent to the screen. What do you actually see?",
                             PROBE_UI_BUTTONS, SAW, 6, 120000);
             if (saw == 4 && !probe_bars()) {      /* draw it again */
                 break;
@@ -793,7 +887,50 @@ bool probe_discover(void)
         if (saw == 2) {
             /* A flash means the map worked and something turned the panel off
              * again - almost always the backlight, which is a different fault
-             * from a dead bus and must not be scored as one. */
+             * from a dead bus and must not be scored as one.
+             *
+             * And this map names the pin. Saying "that is a backlight problem"
+             * and then running the colour, geometry and orientation tests
+             * against a dark panel is what happened on a real board: every
+             * answer after this point was taken on an unlit screen and the run
+             * ended having established nothing. So light it here. */
+            int bslot = pl_backlight_slot((pl_bus_t) c->bus);
+            int bp = c->sig[bslot];
+            if (bp >= 0 && !probe_pin_is_dangerous(bp)) {
+                static const probe_option_t STAYS[] = {
+                    {"yes",   "Yes - the picture is on the screen and staying"},
+                    {"no",    "No - the screen is still dark"},
+                    {"stop",  "Stop"},
+                };
+                for (int lvl = 1; lvl >= 0; lvl--) {
+                    probe_emitf("{\"t\":\"note\",\"msg\":\"this map says its "
+                                "backlight is on GPIO %d - holding it %s so the "
+                                "rest of the run has something to look at\","
+                                "\"pin\":%d,\"level\":%d}",
+                                bp, lvl ? "high" : "low", bp, lvl);
+                    drive_group(&bp, 1, lvl);
+                    if (!probe_bars()) {
+                        break;
+                    }
+                    int st = probe_ask("bl.hold",
+                                       "The backlight pin this map names is now "
+                                       "being held on. Is the picture staying "
+                                       "on the screen?",
+                                       PROBE_UI_BUTTONS, STAYS, 3, 120000);
+                    if (st == 0) {
+                        probe_emitf("{\"t\":\"verdict\",\"backlight\":%d,"
+                                    "\"active\":\"%s\",\"note\":\"found from the "
+                                    "pin map rather than by search - the search "
+                                    "had ruled this pin out\"}",
+                                    bp, lvl ? "high" : "low");
+                        break;
+                    }
+                    if (st != 1) {
+                        probe_panel_down();
+                        return false;
+                    }
+                }
+            }
             probe_emitf("{\"t\":\"verdict\",\"found\":\"%s\",\"controller\":\"%s\","
                         "\"exact\":false,\"note\":\"a flash means this map drew "
                         "successfully - the panel going dark afterwards is a "

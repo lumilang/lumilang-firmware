@@ -47,3 +47,63 @@ const char *pl_json_escape(char *dst, size_t n, const char *src);
  * fewer than `min_distinct` distinct assigned pins. Corpus placeholders whose
  * pins were never filled in report every signal as 0. */
 bool pl_signals_degenerate(const signed char *sig, int n, int min_distinct);
+
+/* ---------------------------------------------------------------------------
+ * Bisection that can survive a wrong answer.
+ *
+ * Plain bisection trusts every answer forever. On a real board the field was
+ * [2,45,21,5,48,1,4,46] with the backlight on 46, and one "it blinked, but it
+ * is dark now" on the first half sent the search into the half that could not
+ * contain it. From there 46 was unreachable: one run confirmed pin 2 and
+ * reported it, the next dead-ended and reported no backlight at all.
+ *
+ * So a positive answer now stashes the half it excluded. If the search
+ * dead-ends, it pops that half and carries on there rather than concluding
+ * anything. Consistent answers never touch the stack, so nothing is slower
+ * when the operator is right, and the worst case is linear rather than wrong.
+ * ------------------------------------------------------------------------ */
+#define PL_BISECT_DEPTH 8
+
+typedef struct {
+    int lo, hi;                                 /* window still in play */
+    int tlo, thi;                               /* slice being driven now */
+    int slo[PL_BISECT_DEPTH], shi[PL_BISECT_DEPTH];
+    int nstack;
+    int found;                                  /* index, or -1 */
+    int asked;                                  /* questions spent */
+    bool exhausted;
+} pl_bisect_t;
+
+void pl_bisect_begin(pl_bisect_t *b, int lo, int hi);
+/* The slice to drive next. False means the search is over - read the result. */
+bool pl_bisect_ask(pl_bisect_t *b, int *lo, int *hi);
+void pl_bisect_say(pl_bisect_t *b, bool responded);
+int  pl_bisect_result(const pl_bisect_t *b);
+
+/* ---------------------------------------------------------------------------
+ * Can this pin be tried as a backlight?
+ *
+ * The rule this replaced was written from what a backlight circuit ought to
+ * measure. Real boards disagreed twice. Requiring "free" cut the list on a
+ * 2.4" board to the 5 pins nothing was touching, and its backlight was not
+ * among them. Guessing "held_low" next was also wrong: that board's GPIO4
+ * measures analog at 0 mV, because a MOSFET gate behind a 10k pull-down damps
+ * the pin rather than holding it anywhere.
+ *
+ * So the rule is stated as what must be excluded, which is short and does not
+ * depend on guessing a circuit:
+ *   - a pin something is actively driving, because driving against an output
+ *     is a short rather than a test;
+ *   - a pin sitting at mid-rail, which is a divider and cannot be a control
+ *     line. The same boards give the counter-examples: 490 mV and 570 mV pins
+ *     that are battery sense, not backlights.
+ * Everything else gets a turn. A wrong guess here costs one question; an
+ * excluded pin costs the whole run.
+ *
+ * `mv` is -1 when no analogue reading was taken.
+ * ------------------------------------------------------------------------ */
+bool pl_backlight_admits(const char *state, int mv);
+
+/* Mid-rail band, in millivolts. Below this a damped pin is still at ground. */
+#define PL_DIVIDER_FLOOR_MV 250
+#define PL_DIVIDER_CEIL_MV  2900
