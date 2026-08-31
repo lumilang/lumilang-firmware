@@ -1,0 +1,10 @@
+{
+  "capability": 1,
+  "name": "control",
+  "version": "1.0.0",
+  "component": "cap_control",
+  "header": "cap_control.h",
+  "summary": "Answer verbs on the device's control channel, and write to the panel's console strip.",
+  "requires": [],
+  "exposes": ["cap_control_register", "cap_control_dispatch", "cap_control_note"]
+}
