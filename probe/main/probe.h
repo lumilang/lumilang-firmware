@@ -101,6 +101,8 @@ void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
 
 /* Colour faults. bgr and byte-swap are creation-time and need a reapply;
  * invert and gap are runtime ops. */
+/* Which sig slot holds the backlight - it differs by bus. */
+int probe_backlight_slot(const struct probe_board_s *b);
 void probe_panel_colour_opts(bool bgr, bool swap_bytes);
 void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
                           int width_override);

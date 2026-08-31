@@ -496,6 +496,23 @@ bool probe_discover(void)
         int s = 0;
         bool impossible = false, killed_by_answer = false;
         int killed_pin = -1;
+        /* A map whose signals are all the same pin is not a map. Several
+         * corpus entries are placeholders whose pins never got filled in,
+         * and trying one wastes the operator's only scarce resource. */
+        int distinct = 0;
+        for (int k = 0; k < 7; k++) {
+            bool dup = false;
+            for (int j = 0; j < k; j++) {
+                dup |= (c->sig[j] == c->sig[k]);
+            }
+            if (c->sig[k] >= 0 && !dup) {
+                distinct++;
+            }
+        }
+        if (distinct < 3) {
+            score[i] = -1;
+            continue;
+        }
         for (int k = 0; k < 7 && !impossible; k++) {
             int pin = c->sig[k];
             if (pin < 0 || pin > 48) {
@@ -595,7 +612,8 @@ bool probe_discover(void)
      * still be right about which pin lights the panel, and without a lit
      * panel nothing after this can be judged at all. */
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT && nbl < MAX_BL; i++) {
-        int p = PROBE_CANDIDATES[i].sig[5];      /* backlight slot */
+        const probe_candidate_t *cc = &PROBE_CANDIDATES[i];
+        int p = cc->sig[cc->bus == BUS_SPI ? 6 : 5];   /* slot differs by bus */
         if (p < 0 || probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)) {
             continue;
         }

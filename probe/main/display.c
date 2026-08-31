@@ -153,9 +153,19 @@ bool probe_pins_known(const probe_board_t *b)
     return b->data_width == 16;
 }
 
+/* The backlight is not at a fixed index: sig is packed per bus, so it is
+ * slot 5 on i80 (wr rd dc cs rst bl) and slot 6 on SPI (sck mosi miso cs dc
+ * rst bl). Reading slot 5 on an SPI board reads RST, which is how every SPI
+ * candidate ended up toggling its reset line and never touching its
+ * backlight. */
+int probe_backlight_slot(const struct probe_board_s *b)
+{
+    return (b->bus == BUS_SPI) ? 6 : 5;
+}
+
 static void backlight(const probe_board_t *b, bool on)
 {
-    int pin = lcd_pin(b->sig[5]);
+    int pin = lcd_pin(b->sig[probe_backlight_slot(b)]);
     if (pin < 0) {
         return;
     }
@@ -209,7 +219,7 @@ void probe_panel_down(void)
     /* Hand the backlight back as an input rather than leaving it driven; a
      * probe that mutates pins has to be able to undo it. */
     if (s_up) {
-        int bl = lcd_pin(s_up->sig[5]);
+        int bl = lcd_pin(s_up->sig[probe_backlight_slot(s_up)]);
         if (bl >= 0) {
             gpio_config_t off = {.pin_bit_mask = 1ULL << bl, .mode = GPIO_MODE_INPUT};
             gpio_config(&off);
