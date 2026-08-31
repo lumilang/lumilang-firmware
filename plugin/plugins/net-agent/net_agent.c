@@ -204,21 +204,38 @@ static bool payload_ok(const char *p, const char *verb)
 
 /* ------------------------------------------------------------------ frames */
 
-static void emit(conn_t *c, const unsigned char *buf, int got)
+/* Two verbs, because they are two different things. @@DATA answers a RECV and
+ * belongs to whoever asked; @@PUSH arrives unbidden and belongs to nobody's
+ * question. Sharing one verb is what broke the SMB session: the host absorbed
+ * a solicited reply as a stream frame and then waited for an answer that had
+ * already gone by. Only a push carries a sequence number, because only a push
+ * can be missed without anyone noticing. */
+static void emit(conn_t *c, const unsigned char *buf, int got, bool pushed)
 {
+    const char *verb = pushed ? "@@PUSH" : "@@DATA";
     if (got <= 0) {
-        printf("@@DATA {\"id\":%d,\"seq\":%u,\"bytes\":0,\"eof\":%s}\n",
-               c->id, (unsigned) c->seq++, got == 0 ? "true" : "false");
+        if (pushed) {
+            printf("%s {\"id\":%d,\"seq\":%u,\"bytes\":0,\"eof\":%s}\n",
+                   verb, c->id, (unsigned) c->seq++, got == 0 ? "true" : "false");
+        } else {
+            printf("%s {\"id\":%d,\"bytes\":0,\"eof\":%s}\n",
+                   verb, c->id, got == 0 ? "true" : "false");
+        }
         return;
     }
     if (!b64_encode(buf, got)) {
-        printf("@@ERR DATA %d could not encode %d bytes\n", c->id, got);
+        printf("@@ERR %s %d could not encode %d bytes\n", verb, c->id, got);
         return;
     }
     c->rx += got;
     cap_control_note("rx    #%d  %u bytes", c->id, (unsigned) c->rx);
-    printf("@@DATA {\"id\":%d,\"seq\":%u,\"bytes\":%d,\"b64\":\"%s\"}\n",
-           c->id, (unsigned) c->seq++, got, s_b64);
+    if (pushed) {
+        printf("%s {\"id\":%d,\"seq\":%u,\"bytes\":%d,\"b64\":\"%s\"}\n",
+               verb, c->id, (unsigned) c->seq++, got, s_b64);
+    } else {
+        printf("%s {\"id\":%d,\"bytes\":%d,\"b64\":\"%s\"}\n",
+               verb, c->id, got, s_b64);
+    }
 }
 
 /* The pump. One task for every streaming connection, round-robin, because
@@ -239,9 +256,9 @@ static void pump_task(void *arg)
             int got = c->tls ? cap_tls_read(c->tls, buf, sizeof(buf))
                              : (int) recv(c->fd, buf, sizeof(buf), 0);
             if (got > 0) {
-                emit(c, buf, got);
+                emit(c, buf, got, true);
             } else if (got == 0) {
-                emit(c, NULL, 0);          /* peer closed */
+                emit(c, NULL, 0, true);    /* peer closed */
                 c->streaming = false;
             }
             /* got < 0 is the read timeout: nothing waiting, not an error. */
@@ -406,7 +423,7 @@ static void v_recv(int id, int max)
     /* Zero is the peer closing, and a timeout is not an error either: an
      * operator polling a device that has nothing to say yet should not be
      * told the connection broke. */
-    emit(c, s_io, got);
+    emit(c, s_io, got, false);
 }
 
 static void v_close(int id)
