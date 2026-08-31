@@ -460,17 +460,23 @@ bool probe_discover(void)
     /* 2 - score. A candidate needing a pin the chip reserves is impossible;
      *     everything else is a matter of degree. */
     static int score[PROBE_CANDIDATE_COUNT];
+    int n_killed = 0;
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[i];
         int s = 0;
-        bool impossible = false;
+        bool impossible = false, killed_by_answer = false;
+        int killed_pin = -1;
         for (int k = 0; k < 7 && !impossible; k++) {
             int pin = c->sig[k];
             if (pin < 0 || pin > 48) {
                 continue;
             }
-            if (probe_pin_is_dangerous(pin) || (spoken_for >> pin & 1ULL)) {
+            if (probe_pin_is_dangerous(pin)) {
                 impossible = true;
+            } else if (spoken_for >> pin & 1ULL) {
+                impossible = true;
+                killed_by_answer = true;
+                killed_pin = pin;
             } else if (measured_loaded(state[pin])) {
                 s += 2;
             }
@@ -480,8 +486,12 @@ bool probe_discover(void)
             if (pin < 0 || pin > 48) {
                 continue;
             }
-            if (probe_pin_is_dangerous(pin) || (spoken_for >> pin & 1ULL)) {
+            if (probe_pin_is_dangerous(pin)) {
                 impossible = true;
+            } else if (spoken_for >> pin & 1ULL) {
+                impossible = true;
+                killed_by_answer = true;
+                killed_pin = pin;
             } else if (!strcmp(state[pin], "held_low")) {
                 /* A data line has to swing. One tied hard to ground cannot be
                  * one - unlike CS or RST, which are legitimately strapped low
@@ -497,6 +507,24 @@ bool probe_discover(void)
             impossible = true;
         }
         score[i] = impossible ? -1 : s;
+        /* An answer that eliminates a candidate is worth naming. A wrong
+         * header number silently removed the only schematic-verified map for
+         * this board in one run, and everything downstream failed because of
+         * it with nothing pointing back here. */
+        if (impossible && killed_by_answer && n_killed < 8) {
+            probe_emitf("{\"t\":\"ruled_out\",\"id\":\"%s\",\"by\":\"a pin you "
+                        "named as a header\",\"pin\":%d,\"note\":\"if that pin is "
+                        "actually part of this panel's bus, the answer was "
+                        "wrong and this candidate should not have been "
+                        "removed\"}", c->id, killed_pin);
+            n_killed++;
+        }
+    }
+    if (n_killed) {
+        probe_emitf("{\"t\":\"warn\",\"msg\":\"%d candidate(s) were ruled out by "
+                    "pins you named as headers, not by measurement. If any of "
+                    "those names was wrong, re-run and leave it out.\"}",
+                    n_killed);
     }
 
     /* 2b - the backlight, before any full pin map. One pin, observable
@@ -532,10 +560,11 @@ bool probe_discover(void)
             bl_pins[nbl++] = p;
         }
     }
+    /* Every candidate's backlight, including maps that were ruled out. A map
+     * can be wrong about its bus - or eliminated by a mistaken answer - and
+     * still be right about which pin lights the panel, and without a lit
+     * panel nothing after this can be judged at all. */
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT && nbl < MAX_BL; i++) {
-        if (score[i] < 0) {
-            continue;
-        }
         int p = PROBE_CANDIDATES[i].sig[5];      /* backlight slot */
         if (p < 0 || probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)) {
             continue;
