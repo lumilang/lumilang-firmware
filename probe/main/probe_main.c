@@ -33,8 +33,13 @@
 #include "esp_psram.h"
 #endif
 
-#if CONFIG_IDF_TARGET_ESP32S3
 #include "esp_efuse.h"
+
+#if CONFIG_IDF_TARGET_ESP32
+#include "soc/efuse_defs.h"
+#endif
+
+#if CONFIG_IDF_TARGET_ESP32S3
 #include "esp_efuse_table.h"
 
 /* The S3 records its own in-package flash and PSRAM in efuse. Reading it is
@@ -52,6 +57,10 @@ static const char *const PSRAM_VEND_NAME[] = {"none", "AP_3v3", "AP_1v8"};
 
 void probe_report_efuse(void)
 {
+    /* The package is what decides which pins even exist as GPIOs, so it is
+     * worth stating on every chip, not only where we decode more. */
+    probe_emitf("{\"t\":\"package\",\"pkg_ver\":%u}",
+                (unsigned) esp_efuse_get_pkg_ver());
 #if CONFIG_IDF_TARGET_ESP32S3
     uint8_t pcap = 0, pvend = 0, fcap = 0, fvend = 0;
     esp_efuse_read_field_blob(ESP_EFUSE_PSRAM_CAP, &pcap, 2);
@@ -158,6 +167,21 @@ bool probe_pin_is_dangerous(int gpio)
 
     if (gpio < 0) return true;
     if (chip.model == CHIP_ESP32) {
+        /* The package tells us where the flash actually is. On D2WD and
+         * PICO-D4 it is inside the package and reaches it through GPIO 16 and
+         * 17 - IDF's own spi_pins.h says so under the comment "For D2WD and
+         * PICO-D4 chip" (CS=16, MISO=17). Those two are ordinary GPIOs on a
+         * D0WD and must never be driven here, and no measurement would tell
+         * you which chip you have: the pads are inside the package, so they
+         * read as free. This is the one elimination only an efuse can make. */
+#if CONFIG_IDF_TARGET_ESP32   /* the constants are esp32-only headers */
+        uint32_t pkg = esp_efuse_get_pkg_ver();
+        if ((pkg == EFUSE_RD_CHIP_VER_PKG_ESP32D2WDQ5 ||
+             pkg == EFUSE_RD_CHIP_VER_PKG_ESP32PICOD4) &&
+            (gpio == 16 || gpio == 17)) {
+            return true;
+        }
+#endif
         if (gpio >= 6 && gpio <= 11) return true;   /* SPI flash */
         if (gpio >= 34) return true;                /* input-only, no I2C */
         if (gpio == 20 || gpio == 24) return true;  /* not bonded out */
