@@ -7,6 +7,14 @@
  * it. Naming that dependency in a manifest is what keeps lwip out of an image
  * whose plugins do not touch the network — the measurement in plugin/DESIGN.md
  * only means anything because a set really can be built without this.
+ *
+ * "The stack is up" was doing less than it sounded like: esp_netif_init()
+ * initialises lwIP and brings up no interface, so every socket call below
+ * failed with no route and looked like an empty network. On silicon the link
+ * is Wi-Fi and someone else's business. In the emulator there is no Wi-Fi at
+ * all - Espressif's QEMU models none - and the machine's OpenCores MAC is the
+ * only link there is, so a set composed with PLUG_LINK=openeth brings that up
+ * here and waits for a lease before it promises anything.
  */
 /* @req PLG-3 */
 #include "cap_tcp.h"
@@ -19,9 +27,70 @@
 
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_event.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#ifdef CAP_TCP_LINK_OPENETH
+#include "esp_eth.h"
+#include "esp_eth_mac_openeth.h"
+#endif
 
 static const char *TAG = "cap.tcp";
 static bool s_up;
+
+#ifdef CAP_TCP_LINK_OPENETH
+/* The emulator's link. QEMU's PHY negotiates instantly and openeth carries no
+ * eFuse MAC of its own, which are the two places a copy of the usual Ethernet
+ * bring-up goes wrong. */
+static esp_err_t link_up(void)
+{
+    esp_netif_config_t cfg = ESP_NETIF_DEFAULT_ETH();
+    esp_netif_t *netif = esp_netif_new(&cfg);
+    if (!netif) {
+        return ESP_FAIL;
+    }
+    eth_mac_config_t mac_cfg = ETH_MAC_DEFAULT_CONFIG();
+    eth_phy_config_t phy_cfg = ETH_PHY_DEFAULT_CONFIG();
+    phy_cfg.autonego_timeout_ms = 100;
+    phy_cfg.reset_gpio_num = -1;
+
+    esp_eth_mac_t *mac = esp_eth_mac_new_openeth(&mac_cfg);
+    esp_eth_phy_t *phy = esp_eth_phy_new_dp83848(&phy_cfg);
+    if (!mac || !phy) {
+        return ESP_FAIL;
+    }
+    esp_eth_handle_t eth = NULL;
+    esp_eth_config_t eth_cfg = ETH_DEFAULT_CONFIG(mac, phy);
+    esp_err_t err = esp_eth_driver_install(&eth_cfg, &eth);
+    if (err != ESP_OK) {
+        return err;
+    }
+    uint8_t addr[6] = { 0x02, 0x00, 0x00, 0x12, 0x34, 0x57 };
+    esp_eth_ioctl(eth, ETH_CMD_S_MAC_ADDR, addr);
+    err = esp_netif_attach(netif, esp_eth_new_netif_glue(eth));
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = esp_eth_start(eth);
+    if (err != ESP_OK) {
+        return err;
+    }
+    /* A capability that returned before the lease arrived would hand every
+     * caller a socket with no route and no way to tell why. */
+    esp_netif_ip_info_t ip = {0};
+    for (int i = 0; i < 100; i++) {
+        if (esp_netif_get_ip_info(netif, &ip) == ESP_OK && ip.ip.addr) {
+            ESP_LOGI(TAG, "@@LINK " IPSTR " gw " IPSTR,
+                     IP2STR(&ip.ip), IP2STR(&ip.gw));
+            return ESP_OK;
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    ESP_LOGW(TAG, "link came up but no address was leased");
+    return ESP_ERR_TIMEOUT;
+}
+#endif
 
 esp_err_t cap_tcp_up(void)
 {
@@ -32,6 +101,16 @@ esp_err_t cap_tcp_up(void)
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
         return err;
     }
+    err = esp_event_loop_create_default();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        return err;
+    }
+#ifdef CAP_TCP_LINK_OPENETH
+    err = link_up();
+    if (err != ESP_OK) {
+        return err;
+    }
+#endif
     s_up = true;
     return ESP_OK;
 }

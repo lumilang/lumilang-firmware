@@ -6,10 +6,18 @@
  * socket". `tcp` is the capability that owns that promise, and saying so is
  * what lets a set with no networking plugins be built without lwip at all.
  *
- * This has never run against a real Sonos. It compiles, it builds a
- * conformant M-SEARCH, and under QEMU the send fails immediately because the
- * emulated ESP32-C3 has no network interface — which is what the log says
- * rather than pretending discovery came back empty.
+ * This has never run against a real Sonos. It compiles and builds a conformant
+ * M-SEARCH, and it is exercised in the emulator against mock responders rather
+ * than against silence.
+ *
+ * The destination is a build-time constant so the lab can move it. QEMU's
+ * user-mode stack carries no multicast, so a search sent to the group is a send
+ * that fails - but this client never joins the group either. It sends, and it
+ * reads unicast replies on its own ephemeral port, which means the address is
+ * doing nothing here but addressing. A set composed with CAP_SSDP_ADDR pointed
+ * at SLIRP's host address runs every line below unchanged against the mock in
+ * tools/ssdpmock. Unsolicited NOTIFY and IGMP membership are not reachable that
+ * way and are not tested anywhere; LAB-11 says so in those words.
  */
 /* @req PLG-3 */
 #include "cap_ssdp.h"
@@ -27,8 +35,17 @@
 
 static const char *TAG = "cap.ssdp";
 
-#define SSDP_ADDR "239.255.255.250"
-#define SSDP_PORT 1900
+/* The real group and port, unless a build says otherwise. Production images
+ * take these; the emulator's sets are composed with SSDP_TARGET set. */
+#ifndef CAP_SSDP_ADDR
+#define CAP_SSDP_ADDR "239.255.255.250"
+#endif
+#ifndef CAP_SSDP_PORT
+#define CAP_SSDP_PORT 1900
+#endif
+
+#define SSDP_ADDR CAP_SSDP_ADDR
+#define SSDP_PORT CAP_SSDP_PORT
 
 /* Case-insensitive header lookup. SSDP responders disagree about the case of
  * "LOCATION" in practice, and a case-sensitive match silently finds nothing —
@@ -86,7 +103,9 @@ esp_err_t cap_ssdp_search(const char *st, int timeout_ms, cap_ssdp_hit_t cb,
         .sin_addr.s_addr = inet_addr(SSDP_ADDR),
     };
     if (sendto(fd, req, n, 0, (struct sockaddr *) &dst, sizeof(dst)) < 0) {
-        ESP_LOGW(TAG, "M-SEARCH for %s could not be sent — no route", st);
+        ESP_LOGW(TAG, "M-SEARCH for %s could not be sent to %s — no route "
+                      "(in the emulator, compose the set with SSDP_TARGET)",
+                 st, SSDP_ADDR);
         close(fd);
         return ESP_ERR_INVALID_STATE;
     }
@@ -112,6 +131,6 @@ esp_err_t cap_ssdp_search(const char *st, int timeout_ms, cap_ssdp_hit_t cb,
         }
     }
     close(fd);
-    ESP_LOGI(TAG, "%s: %d responder(s)", st, hits);
+    ESP_LOGI(TAG, "@@SSDP %s via %s: %d responder(s)", st, SSDP_ADDR, hits);
     return hits ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
