@@ -272,6 +272,10 @@ bool probe_panel_up(const probe_board_t *b)
         backlight(b, true);
         s_up = b;
         s_last = b;
+        probe_emitf("{\"t\":\"roles\",\"bus\":\"spi\",\"sck\":%d,\"mosi\":%d,"
+                    "\"miso\":%d,\"cs\":%d,\"dc\":%d,\"rst\":%d,\"backlight\":%d}",
+                    b->sig[0], b->sig[1], b->sig[2], b->sig[3], b->sig[4],
+                    b->sig[5], b->sig[6]);
         probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
                     "\"bus\":\"spi\",\"size\":\"%dx%d\",\"up\":true}",
                     b->id, b->controller, b->width, b->height);
@@ -358,6 +362,16 @@ bool probe_panel_up(const probe_board_t *b)
     backlight(b, true);
     s_up = b;
     s_last = b;
+    /* The roles this map assigns, as data - a viewer can label the pins with
+     * it, and it is the clearest statement of what is being assumed. */
+    probe_emitf("{\"t\":\"roles\",\"bus\":\"i80\",\"wr\":%d,\"rd\":%d,\"dc\":%d,"
+                "\"cs\":%d,\"rst\":%d,\"backlight\":%d,\"data\":[%d,%d,%d,%d,%d,"
+                "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
+                b->sig[0], b->sig[1], b->sig[2], b->sig[3], b->sig[4], b->sig[5],
+                b->data[0], b->data[1], b->data[2], b->data[3], b->data[4],
+                b->data[5], b->data[6], b->data[7], b->data[8], b->data[9],
+                b->data[10], b->data[11], b->data[12], b->data[13], b->data[14],
+                b->data[15]);
     probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
                 "\"bus\":\"i80-%d\",\"rd\":%d,\"halves\":\"%s\","
                 "\"size\":\"%dx%d\",\"up\":true}",

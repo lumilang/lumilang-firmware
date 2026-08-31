@@ -20,6 +20,8 @@
 /* @req HW-4 begin */
 #include <string.h>
 
+#include <string.h>
+
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -99,8 +101,23 @@ static void blink_stop(void)
     }
 }
 
+/* Announce what is about to be driven, as data rather than prose, so a
+ * viewer can show it and a log can be read back. */
+static void announce(const char *what, const int *pins, int n, int level)
+{
+    char list[96] = "";
+    for (int i = 0; i < n && strlen(list) < sizeof(list) - 8; i++) {
+        char one[8];
+        snprintf(one, sizeof(one), "%s%d", i ? "," : "", pins[i]);
+        strlcat(list, one, sizeof(list));
+    }
+    probe_emitf("{\"t\":\"driving\",\"pins\":[%s],\"level\":%d,\"why\":\"%s\"}",
+                list, level, what);
+}
+
 static void drive_group(const int *pins, int n, int level)
 {
+    announce("backlight test", pins, n, level);
     for (int i = 0; i < n; i++) {
         if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
             continue;
@@ -109,12 +126,18 @@ static void drive_group(const int *pins, int n, int level)
         gpio_config_t out = {.pin_bit_mask = 1ULL << pins[i],
                              .mode = GPIO_MODE_OUTPUT};
         gpio_config(&out);
+        /* Weakest drive while exploring. If a measurement was wrong and this
+         * pin is driven by something else, ~5 mA of contention is survivable
+         * where the 40 mA default may not be. It is still enough to switch a
+         * MOSFET gate or an enable line, which is all a backlight needs. */
+        gpio_set_drive_capability(pins[i], GPIO_DRIVE_CAP_0);
         gpio_set_level(pins[i], level);
     }
 }
 
 static void release_group(const int *pins, int n)
 {
+    probe_emitf("{\"t\":\"released\"}");
     for (int i = 0; i < n; i++) {
         if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
             continue;
@@ -248,6 +271,9 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
 
 static bool measured_loaded(const char *state)
 {
+    if (!strcmp(state, "active")) {
+        return true;                        /* driven, so certainly connected */
+    }
     /* Anything that is not following our internal pull is connected to
      * something. Which is what a pin wired to a panel looks like. */
     return strcmp(state, "free") != 0 && strcmp(state, "reserved") != 0
@@ -262,6 +288,14 @@ bool probe_discover(void)
     }
     probe_panel_down();
 
+    probe_emitf("{\"t\":\"disclaimer\",\"msg\":\"This drives GPIO pins on hardware "
+                "it has not identified. It refuses pins the chip reserves and "
+                "pins measurement says something else is driving, drives at the "
+                "weakest strength, and asks before the first one - but it is "
+                "still a guess made with a soldering-iron-free hand on someone "
+                "else's board design. Do not run it on hardware you cannot "
+                "afford to lose.\"}");
+
     /* 1 - measure every pin once, so 152 candidates cost one sweep. */
     probe_emitf("{\"t\":\"stage\",\"name\":\"inventory\",\"doing\":\"measuring every "
                 "usable pin once, so the whole corpus can be scored against it\"}");
@@ -270,7 +304,13 @@ bool probe_discover(void)
      * strongest elimination available, and it costs nothing because the scan
      * already ran. */
     uint64_t spoken_for = 0;
-    int bus_sda, bus_scl;
+    /* Pins a touch controller drives. Kept apart from spoken_for because the
+     * backlight search deliberately ignores that - a backlight enable is
+     * often on a header - but must not ignore this: a touch INT line is an
+     * output, usually idle high through a pull-up, which is exactly the
+     * signature the search accepts. Driving it fights a real driver. */
+    uint64_t touch_driven = 0;
+    int bus_sda = -1, bus_scl = -1;
     if (probe_last_i2c_bus(&bus_sda, &bus_scl)) {
         spoken_for |= (1ULL << bus_sda) | (1ULL << bus_scl);
         probe_emitf("{\"t\":\"note\",\"msg\":\"a device answered on this bus, so "
@@ -387,6 +427,7 @@ bool probe_discover(void)
         int m = probe_touch_moved(&moved, 4);
         if (m > 0) {
             spoken_for |= moved;
+            touch_driven |= moved;
             probe_emitf("{\"t\":\"note\",\"msg\":\"%d pin(s) moved under a finger "
                         "and are excluded from panel candidates\"}", m);
         } else if (m == 0) {
@@ -475,7 +516,8 @@ bool probe_discover(void)
          * is exactly that - so excluding header pins here loses the pin that
          * makes everything afterwards visible. The header rule is about the
          * data bus, and a backlight is not the bus. */
-        if (probe_pin_is_dangerous(p)) {
+        if (probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)
+            || (bus_sda >= 0 && (p == bus_sda || p == bus_scl))) {
             continue;
         }
         bool ok = !strcmp(state[p], "free");
@@ -495,7 +537,7 @@ bool probe_discover(void)
             continue;
         }
         int p = PROBE_CANDIDATES[i].sig[5];      /* backlight slot */
-        if (p < 0 || probe_pin_is_dangerous(p)) {
+        if (p < 0 || probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)) {
             continue;
         }
         /* A backlight pin is very often pulled up - that is exactly why a

@@ -118,11 +118,24 @@ void probe_pins_suggest(const char *role, const probe_board_t *b)
  */
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
+#include "esp_rom_sys.h"
 #include "esp_adc/adc_oneshot.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-static int read_with_pull(int gpio, gpio_pull_mode_t pull)
+/* Watch a pin against one internal pull for long enough to catch something
+ * that is driving it *intermittently*.
+ *
+ * A single sample after a settling delay only ever finds a statically driven
+ * pin. A PWM backlight, a clock, or a bus idle between transactions can be
+ * caught at one instant and read as free - and a pin that toggles while we
+ * hold a pull is the strongest evidence there is that something else owns it.
+ * That evidence was being discarded.
+ *
+ * 24 ms covers roughly 24 cycles of a 1 kHz PWM and two of a 60 Hz refresh,
+ * which is the slowest thing likely to be seen here. Sets *moved when the
+ * level ever disagrees with itself. */
+static int read_with_pull(int gpio, gpio_pull_mode_t pull, bool *moved)
 {
     gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << gpio,
@@ -134,7 +147,15 @@ static int read_with_pull(int gpio, gpio_pull_mode_t pull)
         return -1;
     }
     vTaskDelay(pdMS_TO_TICKS(3));      /* let the pull win against stray C */
-    return gpio_get_level(gpio);
+
+    int first = gpio_get_level(gpio);
+    for (int i = 0; i < 24; i++) {
+        if (gpio_get_level(gpio) != first && moved) {
+            *moved = true;
+        }
+        esp_rom_delay_us(1000);
+    }
+    return first;
 }
 
 /* Millivolts, or -1 if this pin has no ADC.
@@ -189,9 +210,10 @@ const char *probe_pin_observe(int gpio, int *out_mv)
      * overlap. Two readings can: a line held up by a pull-up returns to the
      * rail when we pull up too, and a divider cannot, because it is tied to
      * both rails and neither internal pull can win. */
-    int pu = read_with_pull(gpio, GPIO_PULLUP_ONLY);
+    bool moved = false;
+    int pu = read_with_pull(gpio, GPIO_PULLUP_ONLY, &moved);
     int mv_pu = read_mv(gpio);
-    int pd = read_with_pull(gpio, GPIO_PULLDOWN_ONLY);
+    int pd = read_with_pull(gpio, GPIO_PULLDOWN_ONLY, &moved);
     int mv = read_mv(gpio);
     if (out_mv) {
         *out_mv = mv;
@@ -202,6 +224,12 @@ const char *probe_pin_observe(int gpio, int *out_mv)
 
     if (pu < 0 || pd < 0) {
         return "unusable";
+    }
+    /* Anything that changed under a held pull is being driven by something,
+     * and nothing else here can tell us that. It outranks every other
+     * classification because it is the one that says "do not drive this". */
+    if (moved) {
+        return "active";
     }
     if (pu == 0 && pd == 0) {
         return "held_low";          /* grounded, or driven low */
@@ -680,6 +708,7 @@ void probe_drive_low(const int *pins, int n)
         gpio_config_t out = {.pin_bit_mask = 1ULL << pins[i],
                              .mode = GPIO_MODE_OUTPUT};
         gpio_config(&out);
+        gpio_set_drive_capability(pins[i], GPIO_DRIVE_CAP_0);   /* weakest */
         gpio_set_level(pins[i], 0);
     }
 }
