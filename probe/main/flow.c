@@ -93,12 +93,12 @@ static bool fix_orientation(const probe_board_t *b, bool *mx, bool *my)
  * both mirrors - so the operator answers no questions about axes at all, which
  * is just as well, because "is Y mirrored" is not a thing anyone can see.
  */
-static bool fix_touch(const probe_board_t *b)
+static bool fix_touch(const probe_board_t *b, int sda, int scl)
 {
     int w = probe_panel_width(), h = probe_panel_height();
     bool swap = b->swap_xy, mx = b->mirror_x, my = b->mirror_y;
 
-    if (!probe_touch_open(swap, mx, my)) {
+    if (!probe_touch_open(sda, scl, swap, mx, my)) {
         probe_emitf("{\"t\":\"note\",\"msg\":\"no touch controller on this board's "
                     "bus - skipping\"}");
         return false;
@@ -150,7 +150,7 @@ static bool fix_touch(const probe_board_t *b)
                 "\"swap_xy\":%s,\"mirror_x\":%s,\"mirror_y\":%s}",
                 nswap ? "true" : "false", nmx ? "true" : "false",
                 nmy ? "true" : "false");
-    if (!probe_touch_open(nswap, nmx, nmy)) {
+    if (!probe_touch_open(sda, scl, nswap, nmx, nmy)) {
         return false;
     }
 
@@ -195,66 +195,17 @@ void probe_flow_run(void)
                     "will come from the panel instead\"}");
     }
 
-    stage(4, "panel", "the first step that drives pins, so the only one that asks first");
-    probe_option_t opts[PROBE_BOARD_COUNT + 1];
-    const probe_board_t *cand[PROBE_BOARD_COUNT];
-    size_t n = 0;
-    for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
-        if (probe_pins_known(&PROBE_BOARDS[i])) {
-            cand[n] = &PROBE_BOARDS[i];
-            opts[n].value = PROBE_BOARDS[i].id;
-            opts[n].label = PROBE_BOARDS[i].name;
-            n++;
-        }
-    }
-    if (n == 0) {
-        /* No board file fits, which is the interesting case rather than the
-         * end of the road: fall through to working it out from the corpus. */
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no board file describes this board, "
-                    "so it has to be worked out - handing over to discovery\"}");
-        probe_discover();
+    stage(4, "panel", "the first step that drives pins - working out which map "
+                      "fits, rather than being told");
+    /* Deliberately not "which of our boards is this?". A probe that is told
+     * the answer is not probing, and the boards on file are in the same
+     * candidate pool as the 152 harvested ones - better evidence, not
+     * privileged evidence. */
+    if (!probe_discover()) {
         return;
     }
-    opts[n].value = "skip";
-    opts[n].label = "Not now";
-    const probe_board_t *b = NULL;
-    if (n == 1) {
-        b = cand[0];
-        probe_emitf("{\"t\":\"note\",\"msg\":\"one candidate has a complete pin map, "
-                    "so there is nothing to ask\",\"id\":\"%s\"}", b->id);
-    } else {
-        int i = probe_ask("panel.board", "Which board is this? Its pins will be driven",
-                          n + 1 > 4 ? PROBE_UI_SELECT : PROBE_UI_BUTTONS,
-                          opts, n + 1, 180000);
-        if (i < 0 || (size_t) i == n) {
-            return;
-        }
-        b = cand[i];
-    }
-    if (!probe_panel_up(b)) {
-        return;
-    }
-
-    stage(5, "pixels", "proving pixels land where they were addressed");
-    if (!probe_bars()) {
-        return;
-    }
-    static const probe_option_t SEEN[] = {
-        {"bars",  "Four coloured bars"},
-        {"white", "Solid white"},
-        {"dark",  "Nothing at all"},
-        {"other", "Something else"},
-    };
-    int seen = probe_ask("panel.bars", "What is on the panel?",
-                         PROBE_UI_BUTTONS, SEEN, 4, 120000);
-    if (seen != 0) {
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"%s\",\"note\":\"%s\"}",
-                    seen == 1 ? "no_pixels" : seen == 2 ? "dark" : "unexpected",
-                    seen == 1 ? "command writes land and pixel writes do not - "
-                                "suspect bus width or WR timing, not the pin map"
-                  : seen == 2 ? "check the backlight pin and its polarity first; "
-                                "the bus reported no errors"
-                              : "pixels are arriving but not as addressed");
+    const probe_board_t *b = probe_panel_board();
+    if (!b) {
         return;
     }
 
@@ -263,7 +214,12 @@ void probe_flow_run(void)
     fix_orientation(b, &mx, &my);
 
     stage(7, "touch", "deriving the tap transform instead of asking for it");
-    fix_touch(b);
+    if (probe_last_i2c_bus(&sda, &scl)) {
+        fix_touch(b, sda, scl);
+    } else {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no touch bus was found earlier, so "
+                    "there is no transform to derive\"}");
+    }
 
     probe_emitf("{\"t\":\"done\",\"note\":\"bring-up complete. The rotation below "
                 "is what this run established - paste it into the board file.\"}");

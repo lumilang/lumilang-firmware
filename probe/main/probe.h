@@ -77,7 +77,7 @@ void probe_flow_run(void);
 /* Work out a board that is in no board file: measure every pin, rank the
  * reference pin maps against what was measured, then try them in order and
  * let the panel be the judge. */
-void probe_discover(void);
+bool probe_discover(void);   /* true if a map lit the panel; leaves it up */
 struct probe_candidate_s;
 bool probe_panel_up_candidate(const struct probe_candidate_s *c);
 
@@ -90,7 +90,8 @@ bool probe_mark_corner(int corner, uint16_t colour);   /* 0=TL 1=TR 2=BL 3=BR */
 void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
 int  probe_panel_width(void);
 int  probe_panel_height(void);
-bool probe_touch_open(bool swap_xy, bool mirror_x, bool mirror_y);
+const struct probe_board_s *probe_panel_board(void);
+bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror_y);
 bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms);
 void probe_touch_close(void);
 void probe_touch_test(int seconds);

@@ -314,6 +314,24 @@ def main():
     a("")
     a("static const probe_candidate_t PROBE_CANDIDATES[] = {")
     ncand = 0
+    # The boards we own go in the same pool as everything else. Their pin maps
+    # are schematic-verified so they are worth trusting more, but the probe
+    # must not be told which board is on the desk - finding that out is the
+    # entire job.
+    for b in boards:
+        if b["bus"] not in ("spi", "i80", "parallel", "rgb"):
+            continue
+        sig = [int(v) for v in (b["sig"] or "").split(",")] if b["sig"] else []
+        sig += [PIN_UNKNOWN] * (7 - len(sig))
+        a("    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d}," % (
+            c_str(b["id"]), c_str("verified from schematic"),
+            c_str(b["controller"]),
+            {"spi": "BUS_SPI", "i80": "BUS_I80", "parallel": "BUS_I80",
+             "rgb": "BUS_RGB"}[b["bus"]],
+            b["w"], b["h"],
+            ", ".join(str(v) for v in sig[:7]),
+            ", ".join(str(x) for x in b["data"]), b["dwidth"]))
+        ncand += 1
     if ref_path.exists():
         seen_w = {}
         for rb in (yaml.safe_load(ref_path.read_text()) or {}).get("boards", []):

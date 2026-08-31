@@ -20,10 +20,90 @@
 /* @req HW-4 begin */
 #include <string.h>
 
+#include "driver/gpio.h"
+
 #include "board_profiles.h"
 #include "probe.h"
 
 #define TRY_LIMIT 6
+#define MAX_BL    24
+
+/* ---- stage: find the backlight ----------------------------------------- */
+
+/*
+ * The backlight is the right first test and the numbers say so. It is one
+ * pin, so it is safe; it is observable independently of pixels, so a glow
+ * proves it even when the data bus is wrong; and across the corpus it sits on
+ * 29 distinct pins, so knowing which one cuts 159 candidate wirings to a
+ * median of 3.
+ *
+ * One pin at a time would cost 9.4 questions on average and 29 at worst.
+ * Splitting the set in half each time costs about five, because "did anything
+ * glow" answers for a whole group at once - the one place here where a
+ * question can be made to carry more than one bit.
+ */
+static void drive_group(const int *pins, int n, int level)
+{
+    for (int i = 0; i < n; i++) {
+        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
+            continue;
+        }
+        gpio_set_level(pins[i], level);          /* latch before enabling */
+        gpio_config_t out = {.pin_bit_mask = 1ULL << pins[i],
+                             .mode = GPIO_MODE_OUTPUT};
+        gpio_config(&out);
+        gpio_set_level(pins[i], level);
+    }
+}
+
+static void release_group(const int *pins, int n)
+{
+    for (int i = 0; i < n; i++) {
+        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
+            continue;
+        }
+        gpio_config_t in = {.pin_bit_mask = 1ULL << pins[i],
+                            .mode = GPIO_MODE_INPUT};
+        gpio_config(&in);
+    }
+}
+
+/* Returns the backlight pin, or -1 if it could not be established. */
+static int find_backlight(const int *pins, int n, int level)
+{
+    static const probe_option_t GLOW[] = {
+        {"yes",  "Yes, it lit up"},
+        {"no",   "No change"},
+        {"stop", "Stop"},
+    };
+    int lo = 0, hi = n;                 /* candidates are pins[lo..hi) */
+    while (hi - lo > 1) {
+        int mid = lo + (hi - lo) / 2;
+        drive_group(&pins[lo], mid - lo, level);
+        int a = probe_ask("bl.glow",
+                          "Did the panel light up? A glow counts even if the "
+                          "screen is blank",
+                          PROBE_UI_BUTTONS, GLOW, 3, 120000);
+        release_group(&pins[lo], mid - lo);
+        if (a == 2 || a < 0) {
+            return -1;
+        }
+        if (a == 0) {
+            hi = mid;                   /* it is in the half we just drove */
+        } else {
+            lo = mid;
+        }
+    }
+    if (hi - lo != 1) {
+        return -1;
+    }
+    /* Confirm the single survivor, because a split only ever proved a half. */
+    drive_group(&pins[lo], 1, level);
+    int a = probe_ask("bl.confirm", "Last check - is the panel lit now?",
+                      PROBE_UI_BUTTONS, GLOW, 3, 120000);
+    release_group(&pins[lo], 1);
+    return a == 0 ? pins[lo] : -1;
+}
 
 static bool measured_loaded(const char *state)
 {
@@ -33,11 +113,11 @@ static bool measured_loaded(const char *state)
         && strcmp(state, "unusable") != 0;
 }
 
-void probe_discover(void)
+bool probe_discover(void)
 {
     if (PROBE_CANDIDATE_COUNT == 0) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"no candidate pin maps compiled in\"}");
-        return;
+        return false;
     }
     probe_panel_down();
 
@@ -127,6 +207,55 @@ void probe_discover(void)
         score[i] = impossible ? -1 : s;
     }
 
+    /* 2b - the backlight, before any full pin map. One pin, observable
+     *      without pixels, and it cuts the field by an order of magnitude. */
+    int bl_pins[MAX_BL], nbl = 0;
+    for (size_t i = 0; i < PROBE_CANDIDATE_COUNT && nbl < MAX_BL; i++) {
+        if (score[i] < 0) {
+            continue;
+        }
+        int p = PROBE_CANDIDATES[i].sig[5];      /* backlight slot */
+        if (p < 0 || probe_pin_is_dangerous(p) || (spoken_for >> p & 1ULL)) {
+            continue;
+        }
+        if (strcmp(state[p], "free") != 0) {
+            continue;                            /* something else holds it */
+        }
+        bool dup = false;
+        for (int k = 0; k < nbl; k++) {
+            dup |= (bl_pins[k] == p);
+        }
+        if (!dup) {
+            bl_pins[nbl++] = p;
+        }
+    }
+
+    int backlight = -1;
+    if (nbl >= 2) {
+        probe_emitf("{\"t\":\"stage\",\"name\":\"backlight\",\"doing\":\"finding "
+                    "the backlight pin among %d candidates by halving, about "
+                    "%d questions instead of %d\"}",
+                    nbl, (int) (32 - __builtin_clz(nbl)) + 1, nbl);
+        backlight = find_backlight(bl_pins, nbl, 1);
+        if (backlight < 0) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"no candidate pin lit the panel. "
+                        "It may be active-low, driven through an IO expander, or "
+                        "simply always on - carrying on without this filter\"}");
+        } else {
+            probe_emitf("{\"t\":\"verdict\",\"backlight\":%d,\"active\":\"high\"}",
+                        backlight);
+            int cut = 0;
+            for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+                if (score[i] >= 0 && PROBE_CANDIDATES[i].sig[5] != backlight) {
+                    score[i] = -1;
+                    cut++;
+                }
+            }
+            probe_emitf("{\"t\":\"note\",\"msg\":\"%d candidates ruled out by the "
+                        "backlight alone\"}", cut);
+        }
+    }
+
     /* 3 - present the shortlist before driving anything. */
     probe_emitf("{\"t\":\"stage\",\"name\":\"shortlist\",\"doing\":\"ranking %d "
                 "candidate pin maps by how well each agrees with the "
@@ -158,7 +287,7 @@ void probe_discover(void)
         probe_emitf("{\"t\":\"note\",\"msg\":\"every candidate needs a pin this chip "
                     "reserves, so none of them can be this board. That is a real "
                     "answer: this wiring is not in the corpus.\"}");
-        return;
+        return false;
     }
 
     /* 4 - the panel decides. */
@@ -170,7 +299,7 @@ void probe_discover(void)
                   "Ready to try these pin maps. Each one drives real pins - "
                   "candidates needing a reserved pin were already discarded",
                   PROBE_UI_BUTTONS, GO, 2, 120000) != 0) {
-        return;
+        return false;
     }
 
     static const probe_option_t SAW[] = {
@@ -192,7 +321,7 @@ void probe_discover(void)
                             PROBE_UI_BUTTONS, SAW, 4, 120000);
         if (saw == 3 || saw < 0) {
             probe_panel_down();
-            return;
+            return false;
         }
         if (saw == 2) {
             probe_panel_down();
@@ -213,10 +342,11 @@ void probe_discover(void)
                     "\"dc\":%d,\"cs\":%d,\"rst\":%d,\"backlight\":%d}",
                     c->id, c->controller, c->aliases,
                     c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4], c->sig[5]);
-        return;
+        return true;
     }
     probe_emitf("{\"t\":\"done\",\"note\":\"none of the shortlist lit the panel. The "
                 "pin set may still be right with WR or DC wrong - try: pins wr, "
                 "and pins dc\"}");
+    return false;
 }
 /* @req end */

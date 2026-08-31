@@ -408,6 +408,9 @@ typedef struct probe_candidate_s {
 } probe_candidate_t;
 
 static const probe_candidate_t PROBE_CANDIDATES[] = {
+    {"dis03024h", "verified from schematic", "ILI9341V", BUS_SPI, 240, 320, {14, 13, -2, 15, 2, -2, 27}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0},
+    {"dis08070h", "verified from schematic", "EK9716BD3+EK73002ACGB", BUS_RGB, 800, 480, {41, 40, 39, 0, 2, -1, -1}, {15, 7, 6, 5, 4, 9, 46, 3, 8, 16, 1, 14, 21, 47, 48, 45}, 16},
+    {"dlc35010r", "verified from schematic", "ILI9488", BUS_I80, 480, 320, {18, 48, 45, -2, -2, 46, -1}, {47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4}, 16},
     {"ad35_s3", "", "ST7796", BUS_I80, 0, 0, {10, -1, 45, -1, -1, -1, -1}, {9, 4, 3, 8, 18, 17, 16, 15, -1, -1, -1, -1, -1, -1, -1, -1}, 8},
     {"adafruit_35_featherwing", "", "HX8357", BUS_SPI, 0, 0, {5, 18, -1, 15, 33, 4, 2}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0},
     {"adafruit_camera_esp32s3", "", "unknown", BUS_SPI, 0, 0, {-1, -1, -1, 39, 40, 38, 45}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0},
@@ -562,5 +565,5 @@ static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"zx7d00ce01s", "", "unknown", BUS_RGB, 800, 480, {39, 38, 5, 9, 45, -1, -1}, {10, 11, 12, 13, 14, 21, 0, 46, 3, 8, 18, 17, 16, 15, 7, 6}, 16},
 };
 
-#define PROBE_CANDIDATE_COUNT 152
+#define PROBE_CANDIDATE_COUNT 155
 #define PROBE_BOARD_SAMPLE   202

@@ -606,16 +606,16 @@ void probe_touch_close(void)
     if (s_tbus)  { i2c_del_master_bus(s_tbus);  s_tbus = NULL; }
 }
 
-bool probe_touch_open(bool swap_xy, bool mirror_x, bool mirror_y)
+bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror_y)
 {
     probe_touch_close();
-    if (!s_up || s_up->touch[0] == PIN_UNKNOWN) {
+    if (!s_up || sda < 0 || scl < 0) {
         return false;
     }
     i2c_master_bus_config_t bcfg = {
         .i2c_port = -1,
-        .sda_io_num = s_up->touch[0],
-        .scl_io_num = s_up->touch[1],
+        .sda_io_num = sda,
+        .scl_io_num = scl,
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = true,
