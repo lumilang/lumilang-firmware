@@ -17,6 +17,7 @@
  * here and waits for a lease before it promises anything.
  */
 /* @req PLG-3 */
+/* @req PLG-11 */
 #include "cap_tcp.h"
 
 #include <string.h>
@@ -24,6 +25,8 @@
 #include <sys/time.h>
 #include <netdb.h>
 #include <unistd.h>
+
+#include <stdio.h>
 
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -81,8 +84,12 @@ static esp_err_t link_up(void)
     esp_netif_ip_info_t ip = {0};
     for (int i = 0; i < 100; i++) {
         if (esp_netif_get_ip_info(netif, &ip) == ESP_OK && ip.ip.addr) {
-            ESP_LOGI(TAG, "@@LINK " IPSTR " gw " IPSTR,
-                     IP2STR(&ip.ip), IP2STR(&ip.gw));
+            /* Protocol, not diagnostics. Anything the host parses goes through
+             * printf: the log level is a knob an operator turns, and a marker
+             * that disappears when someone turns it down is a marker the harness
+             * cannot rely on. */
+            printf("@@LINK " IPSTR " gw " IPSTR "\n",
+                   IP2STR(&ip.ip), IP2STR(&ip.gw));
             return ESP_OK;
         }
         vTaskDelay(pdMS_TO_TICKS(100));
