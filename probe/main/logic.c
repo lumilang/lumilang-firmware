@@ -51,6 +51,33 @@ const char *pl_json_escape(char *dst, size_t n, const char *src)
     return dst;
 }
 
+bool pl_json_escape_fits(size_t n, const char *src)
+{
+    /* The same walk the escape does, counting instead of writing. Written as
+     * a second loop rather than as a flag out of pl_json_escape because the
+     * caller needs the answer *before* it decides which line to build. */
+    size_t o = 0;
+    if (n == 0) {
+        return src == NULL || src[0] == '\0';
+    }
+    for (size_t i = 0; src && src[i]; i++) {
+        if ((unsigned char) src[i] < 0x20) {
+            continue;                       /* dropped, so it costs nothing */
+        }
+        /* The same guard the escape loop uses, not an idealised one. It stops
+         * while two bytes still fit, because an escaped character writes two -
+         * so the usable capacity is n-2 for plain text and less with quotes.
+         * Counting output bytes and comparing against n would say "fits" for
+         * strings the escape truncates, which is the bug this is here to
+         * prevent rather than a smaller version of it. */
+        if (!(o + 2 < n)) {
+            return false;
+        }
+        o += (src[i] == '"' || src[i] == '\\') ? 2 : 1;
+    }
+    return true;
+}
+
 bool pl_signals_degenerate(const signed char *sig, int n, int min_distinct)
 {
     int distinct = 0;
@@ -240,11 +267,53 @@ bool pl_measured_loaded(const char *state)
     return strcmp(state, "free") != 0 && strcmp(state, "reserved") != 0;
 }
 
-int pl_score_candidate(const signed char *sig, const signed char *data,
-                       int data_width, pl_bus_t bus,
-                       pl_chip_t chip, unsigned pkg_ver,
-                       const char *const *state, unsigned long long taken,
-                       pl_fit_t *why, int *blocking_pin)
+bool pl_bus_drivable(pl_bus_t bus)
+{
+    /* esp_lcd's SPI and i80 paths, both built here. RGB is a different driver
+     * (esp_lcd_new_rgb_panel) this build does not link, and QSPI, MIPI-DSI and
+     * I2C panels are not built either - the generator drops those from the
+     * candidate set before they reach here, so RGB is the one that turns up. */
+    return bus == PL_BUS_SPI || bus == PL_BUS_I80;
+}
+
+const char *pl_bus_name(pl_bus_t bus)
+{
+    switch (bus) {
+        case PL_BUS_SPI: return "spi";
+        case PL_BUS_I80: return "i80";
+        case PL_BUS_RGB: return "rgb";
+        default:         return "unknown";
+    }
+}
+
+pl_agree_t pl_candidate_agrees(pl_bus_t cand_bus, int cand_w, int cand_h,
+                               pl_bus_t file_bus, int file_w, int file_h)
+{
+    /* Only what the file actually states. A board file that names no bus, or
+     * no resolution, is silent on that point rather than agreeing with
+     * everything - and silence must not be turned into a contradiction. */
+    if (file_bus != PL_BUS_UNKNOWN && cand_bus != PL_BUS_UNKNOWN
+        && file_bus != cand_bus) {
+        return PL_AGREE_BUS;
+    }
+    if (file_w > 0 && file_h > 0 && cand_w > 0 && cand_h > 0) {
+        /* Orientation is a runtime setting, not a different panel: 480x320
+         * and 320x480 are the same glass addressed two ways, and the corpus
+         * records both for the same board. So compare the pair unordered. */
+        bool same = (cand_w == file_w && cand_h == file_h)
+                 || (cand_w == file_h && cand_h == file_w);
+        if (!same) {
+            return PL_AGREE_SIZE;
+        }
+    }
+    return PL_AGREE_OK;
+}
+
+static int score_impl(const signed char *sig, const signed char *data,
+                      int data_width, pl_bus_t bus,
+                      pl_chip_t chip, unsigned pkg_ver,
+                      const char *const *state, unsigned long long taken,
+                      pl_fit_t *why, int *blocking_pin, bool gate_bus)
 {
     pl_fit_t w = PL_FIT_OK;
     int bp = -1, s = 0;
@@ -256,8 +325,10 @@ int pl_score_candidate(const signed char *sig, const signed char *data,
         w = PL_FIT_DEGENERATE;
         goto out;
     }
-    /* Only buses this build can actually drive are worth offering. */
-    if (bus != PL_BUS_I80 && bus != PL_BUS_SPI) {
+    /* Only buses this build can actually drive are worth offering - unless the
+     * caller is asking the other question, which is what the map would have
+     * scored had the bus been drivable. */
+    if (gate_bus && !pl_bus_drivable(bus)) {
         w = PL_FIT_BUS_UNSUPPORTED;
         goto out;
     }
@@ -302,6 +373,27 @@ out:
     return (w == PL_FIT_OK) ? s : -1;
 }
 
+int pl_score_candidate(const signed char *sig, const signed char *data,
+                       int data_width, pl_bus_t bus,
+                       pl_chip_t chip, unsigned pkg_ver,
+                       const char *const *state, unsigned long long taken,
+                       pl_fit_t *why, int *blocking_pin)
+{
+    return score_impl(sig, data, data_width, bus, chip, pkg_ver, state, taken,
+                      why, blocking_pin, true);
+}
+
+int pl_score_candidate_any_bus(const signed char *sig, const signed char *data,
+                               int data_width, pl_bus_t bus,
+                               pl_chip_t chip, unsigned pkg_ver,
+                               const char *const *state,
+                               unsigned long long taken,
+                               pl_fit_t *why, int *blocking_pin)
+{
+    return score_impl(sig, data, data_width, bus, chip, pkg_ver, state, taken,
+                      why, blocking_pin, false);
+}
+
 bool pl_map_drivable(const signed char *sig, const signed char *data,
                      int data_width, pl_bus_t bus)
 {
@@ -324,6 +416,28 @@ bool pl_map_drivable(const signed char *sig, const signed char *data,
             return false;
         }
         if (data_width != 8 && data_width != 16) {
+            return false;
+        }
+        for (int i = 0; i < data_width; i++) {
+            if (data[i] < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (bus == PL_BUS_RGB) {
+        /* Not a bus this build drives - but "is this a complete map of its
+         * own bus" and "can we drive it" are two questions, and answering the
+         * first for RGB is what lets the probe say *which* bus the evidence
+         * points at instead of leaving the right answer silently absent from
+         * the ranking. sig is de vsync hsync pclk bl; a pixel needs the first
+         * four and every one of the sixteen colour lines. */
+        for (int i = 0; i < 4; i++) {
+            if (sig[i] < 0) {
+                return false;
+            }
+        }
+        if (data_width != 16) {
             return false;
         }
         for (int i = 0; i < data_width; i++) {

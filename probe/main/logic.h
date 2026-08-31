@@ -43,6 +43,16 @@ int pl_bisect_mid(int lo, int hi);
  * happened. Returns dst. Always NUL-terminates, never overruns. */
 const char *pl_json_escape(char *dst, size_t n, const char *src);
 
+/* Would every byte of `src` survive an escape into an n-byte buffer?
+ *
+ * The escape itself truncates cleanly and always leaves valid JSON, which is
+ * why nothing ever errored: a 200-character question escaped into 160 bytes
+ * produced a well-formed line asking half a question. That is the failure
+ * PROBING.md section 6 rule 6 is about - the line survives the wire and the
+ * meaning does not - so the length has to be checked before the line is built,
+ * not after. */
+bool pl_json_escape_fits(size_t n, const char *src);
+
 /* True when a candidate's signal set is too degenerate to be a real map -
  * fewer than `min_distinct` distinct assigned pins. Corpus placeholders whose
  * pins were never filled in report every signal as 0. */
@@ -191,6 +201,67 @@ bool pl_backlight_admits(const char *state, int mv);
 #define PL_DIVIDER_CEIL_MV  2900
 
 /* ---------------------------------------------------------------------------
+ * Which buses this build can put a pixel on, and what to do about the rest.
+ *
+ * The corpus is 62.5% SPI and 8.9% i80, which is what this build drives. The
+ * other 28.6% - 42 RGB boards, 17 QSPI, 12 MIPI-DSI, 3 I2C - it cannot drive
+ * at all, and until now that was expressed only as "those candidates score
+ * -1". Scoring them out is right; what was wrong is what happened next.
+ *
+ * On the 7" board - an 800x480 RGB panel, matched by its own board file - the
+ * RGB maps scored out, six SPI maps were left standing, all six were driven
+ * with an ILI9488 init sequence whatever controller they claimed, and the run
+ * ended declaring a 240x240 SPI panel. Every step of that was locally
+ * reasonable and the answer was not merely wrong, it was *unreachable*: the
+ * right answer was not in the set being ranked.
+ *
+ * "The best of what is left" is only an answer when what is left contains the
+ * answer. When the evidence says the bus is one this build cannot drive, the
+ * honest output is a refusal that names the bus - which is a real finding, and
+ * a shorter path to a working panel than six wrong SPI maps.
+ * ------------------------------------------------------------------------ */
+
+/* True for a bus this build can actually initialise and send a pixel on. */
+bool pl_bus_drivable(pl_bus_t bus);
+
+/* The name a report uses. Never NULL. */
+const char *pl_bus_name(pl_bus_t bus);
+
+/* Whether a candidate could be the same panel as a board file the run has
+ * already matched. Only facts the file actually states are compared: a file
+ * that declares no size cannot contradict anything on size. */
+typedef enum {
+    PL_AGREE_OK = 0,
+    PL_AGREE_BUS,       /* different bus - not the same panel, at all */
+    PL_AGREE_SIZE,      /* both state a size and the two are different panels */
+} pl_agree_t;
+
+pl_agree_t pl_candidate_agrees(pl_bus_t cand_bus, int cand_w, int cand_h,
+                               pl_bus_t file_bus, int file_w, int file_h);
+
+/* Can the ranking tell an off-bus board from an on-bus one? No - and the two
+ * ways it cannot are worth recording, because both look plausible.
+ *
+ * Comparing raw scores fails because the layouts pack different numbers of
+ * scored slots: rgb has five signal slots against i80's six and spi's seven,
+ * but an i80 map commonly assigns only four of its six, so on the same board
+ * an rgb map outscores the i80 map that is actually right - by one point, for
+ * no reason but the packing. Measured on the corpus, that mis-ranked three
+ * real boards.
+ *
+ * Comparing the fraction of each map's own pins that measured loaded fixes the
+ * scale and breaks the other way: on an rgb board with 21 loaded pins, any
+ * four-pin spi map whose pins happen to fall inside those 21 fits "100%".
+ * Measured on the corpus, that is every one of the 22 complete rgb maps.
+ *
+ * There is no third statistic here, and the reason is the one PROBING.md
+ * section 4 gives: a panel's inputs are high impedance, so loading ranks and
+ * never decides. What the bus is cannot be measured from the pins. It can be
+ * *looked up* - which is why the refusal that works is the exact one, against
+ * a board file this run matched, and why an empty shortlist plus a complete
+ * off-bus map is a statement about reach rather than about the corpus. */
+
+/* ---------------------------------------------------------------------------
  * Which pins the chip will not let us have, and how well a map fits.
  *
  * Both were target-coupled C in the firmware, which meant the only way to ask
@@ -227,6 +298,20 @@ int pl_score_candidate(const signed char *sig, const signed char *data,
                        pl_chip_t chip, unsigned pkg_ver,
                        const char *const *state, unsigned long long taken,
                        pl_fit_t *why, int *blocking_pin);
+
+/* The same score with the bus gate lifted: what this map would have scored if
+ * the build could drive its bus. Every other rule still applies.
+ *
+ * This exists so that "the evidence points at a bus we cannot drive" is a
+ * measurement rather than an assumption. Without it an RGB board's own map is
+ * simply absent from the ranking, and absence is indistinguishable from a
+ * board the corpus has never seen. */
+int pl_score_candidate_any_bus(const signed char *sig, const signed char *data,
+                               int data_width, pl_bus_t bus,
+                               pl_chip_t chip, unsigned pkg_ver,
+                               const char *const *state,
+                               unsigned long long taken,
+                               pl_fit_t *why, int *blocking_pin);
 
 /* True when a measured state means something is holding or damping the pin. */
 bool pl_measured_loaded(const char *state);

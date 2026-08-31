@@ -50,15 +50,49 @@ static bool fix_orientation(const probe_board_t *b, bool *mx, bool *my)
         {"bl", "Bottom-left"},
         {"br", "Bottom-right"},
         {"none", "I cannot see it"},
+        /* Last, so every index above it is unchanged, and offered only while
+         * the lamp is unknown. This stage draws on the glass and asks what is
+         * there, which is a question nobody can answer on a dark panel - so
+         * the standing option belongs here as much as anywhere. */
+        {"backlight", "The BACKLIGHT just came on - the screen lit up"},
     };
 
-    for (int attempt = 0; attempt < 3; attempt++) {
+    for (int attempt = 0; attempt < 4; attempt++) {
+        /* Recomputed each time round: once the lamp is known the standing
+         * option is no longer an honest one to offer, and an option that can
+         * no longer do anything is worse than no option. */
+        const size_t ncorners = probe_backlight_known() ? 5 : 6;
         probe_fill(0x0000);
         probe_mark_corner(0, 0xFFFF);
         int i = probe_ask("panel.corner",
                           "A white square was drawn in the TOP-LEFT corner. "
                           "Which corner is it actually in?",
-                          PROBE_UI_BUTTONS, CORNERS, 5, 120000);
+                          PROBE_UI_BUTTONS, CORNERS, ncorners, 120000);
+        if (i == 5) {
+            /* Volunteered, and this stage is driving the map that is up - so
+             * the pins to suspect are that map's, which is the field the retry
+             * already holds. */
+            /* The retry puts the panel back before it returns, so the honest
+             * thing is to draw the square again and ask again - the previous
+             * answer was about a screen with no lamp behind it. */
+            (void) probe_backlight_retry("the operator reported the backlight "
+                                         "coming on during the orientation "
+                                         "check", -1);
+            continue;
+        }
+        if (i == 4 && !probe_backlight_known()) {
+            /* Not volunteered - inferred. "I cannot see it" on a panel nothing
+             * is lighting is a statement about the lamp, not about which way
+             * up the glass is, and carrying a failed backlight verdict all the
+             * way to the end of the run is what this is for. Same mechanism as
+             * the volunteered answer, a different trigger. */
+            if (probe_backlight_retry("the orientation check reports nothing "
+                                      "visible and the backlight search had "
+                                      "already failed, so that answer is about "
+                                      "the lamp", -1)) {
+                continue;       /* the panel is back and lit - ask again */
+            }
+        }
         if (i < 0 || i == 4) {
             return false;
         }

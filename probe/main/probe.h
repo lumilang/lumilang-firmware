@@ -114,6 +114,13 @@ void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
 bool probe_backlight_known(void);
 bool probe_backlight_retry(const char *reason, int hint);
 
+/* Record the pins a map is about to drive, so "the backlight just came on"
+ * has a specific field to look in rather than starting a blind search over
+ * again. Called from probe_panel_up - every path to a lit pin goes through it,
+ * and the map's own backlight pin, the one reported as
+ * {"t":"roles",...,"backlight":N}, goes to the front of that field. */
+void probe_backlight_note_driven(const struct probe_board_s *b);
+
 /* Colour faults. bgr and byte-swap are creation-time and need a reapply;
  * invert and gap are runtime ops. */
 /* Which sig slot holds the backlight - it differs by bus. */
@@ -137,7 +144,12 @@ void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
                           int width_override);
 /* Try the known causes of a lit-but-blank panel, one at a time. */
 void probe_panel_swap_halves(bool on);
-void probe_panel_driver_override(int which);  /* 0 auto, 1 ili9341, 2 ili9488 */
+/* Which init sequence to send, overriding the controller the map declares.
+ * 0 auto (the declared controller), 1 ili9341, 2 ili9488, 3 ili9488 IPS,
+ * 4 st7789, 5 st7796, 6 gc9a01. Only the rescue ladder sets this: trying a
+ * deliberately different controller is a technique, and it is a rescue rather
+ * than the normal path. */
+void probe_panel_driver_override(int which);
 bool probe_rescue_white(void);
 bool probe_panel_reapply(void);
 void probe_panel_invert(bool on);

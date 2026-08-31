@@ -293,6 +293,62 @@ them. Four vertical bars can, because they only appear if pixels land where
 they were addressed. Still white after bars means command writes land and
 pixel writes do not.
 
+### The answer has to be in the answer space
+
+A ranking is only an answer when the set being ranked contains the right one.
+That sounds obvious and it is the failure that cost the most: on the 7" board
+the probe ranked six SPI candidates, drove all six, and reported a 240×240 SPI
+panel — on an 800×480 **RGB** board that had matched **its own board file** in
+stage 3. Every step was locally reasonable. The right answer was never in the
+list, and nothing said so.
+
+Two things follow, and they are different in kind.
+
+**A matched board file is a fact, not a candidate.** `pins_known: true` means
+somebody read the schematic and wrote down the map, the panel size and the bus.
+Putting that into the same ranking as 154 harvested maps, where it can lose to
+six of them on a loading score, is giving the ranking an input it should never
+have been given. So a matched file is tried **first**, whatever it scores; maps
+that contradict it on bus or on panel size are not offered at all; and no
+verdict may disagree with it. Sizes compare unordered — 480×320 and 320×480 are
+the same glass addressed two ways.
+
+**A bus this build cannot drive is a result.** SPI and i80 are 71.4% of the
+corpus. The other 28.6% — 42 RGB, 17 QSPI, 12 MIPI-DSI, 3 I²C — has no driver
+here, and a board on one of those looks exactly like every SPI and i80 map
+failing, because that is what it is. Saying *"this is an RGB panel and this
+build cannot drive one"* is a shorter path to a working display than six wrong
+SPI maps, and it names the gap instead of hiding it.
+
+The refusal is only ever made on **exact** evidence: a board file this run
+matched, or a shortlist that came out empty while a complete off-bus map fits.
+It is deliberately not made by comparing scores, and §11 says why.
+
+### Which controllers can actually be initialised
+
+The corpus names **48 distinct controllers**. This build can instantiate six:
+ILI9341 (and ILI9342, which shares its command set), ILI9488 and its IPS
+variant, ST7789, ST7796 and GC9A01. ST7789 is the important one — 58 of 259
+boards, the largest single family — and it needs no dependency at all, being
+part of ESP-IDF's own `esp_lcd`.
+
+Before that, everything not matching `9341` was initialised as an ILI9488. That
+is worse than it sounds, because it makes a **negative result meaningless**: a
+trial of an ST7789 map that shows nothing may mean the pin map is wrong, or may
+mean an ST7789 was handed an ILI9488 init table, and one question cannot
+separate them. A test whose failure has two unrelated causes is not a test.
+
+So the candidate's declared controller now chooses the driver, matched on the
+part number rather than the whole string, because the corpus spells the same
+part a dozen ways. Where nothing is declared the default is the commonest
+controller **for that bus** — ST7789 on SPI, ILI9488 on parallel — and it is
+announced as the guess it is.
+
+The rescue ladder still tries a deliberately *different* controller, and that
+stays: a pin map can be right while the corpus is wrong about the part, and
+switching the init table is the only way to find out. The change is that doing
+so is now a rescue rather than the only thing the probe knows how to do.
+
 ### The questionnaire
 
 Every question here exists because no instrument on the board can answer it.
@@ -486,6 +542,22 @@ Kept because each was a plausible mistake and the corrections are the content.
 - **An unescaped quote.** A board name containing `3.5"` made the question line
   invalid JSON, so the flashing page could not parse it and silently rendered
   no buttons. Nothing errored.
+- **A truncated question, which was still valid JSON.** The fix for the quote
+  introduced the same class of bug one level down: questions were escaped
+  through a 160-byte buffer and free-text ones through 96, and two real
+  questions in this firmware are 148 and 158 characters. Both were cut off
+  mid-sentence and both arrived perfectly well-formed, so the page rendered a
+  question asking half of what was meant. **A length check that runs after the
+  line is built is not a length check.** The same applied to every report line:
+  `vsnprintf` truncates silently, and a truncated JSON line has lost its
+  closing brace, so a viewer drops it and the fact it carried disappears with
+  no error anywhere. Both now check before, and a line that will not fit is
+  replaced by one that says so.
+- **Ranking with the answer missing from the list.** The 7" board, above. The
+  correction is §6, *"the answer has to be in the answer space"*.
+- **One init sequence for 48 controllers.** Also above. It did not produce a
+  wrong answer; it produced answers that could not be interpreted, which took
+  longer to notice.
 
 ---
 
@@ -495,6 +567,10 @@ Kept because each was a plausible mistake and the corrections are the content.
 TFT_eSPI, LovyanGFX, esp-bsp, esp32-smartdisplay, ESPHome, lvgl_esp32_drivers
 and arduino-esp32 variants, each with the exact source URL it was read from.
 None are built or flashed.
+
+By bus: **SPI 162 (62.5%)**, RGB 42 (16.2%), i80 23 (8.9%), QSPI 17 (6.6%),
+MIPI-DSI 12 (4.6%), I²C 3. This build drives the first and third — 71.4% — and
+§6 says what happens on the rest.
 
 Two uses, and they need opposite treatment:
 
@@ -571,3 +647,28 @@ problem is hard:
   distinctive than 16.
 - Whether the pull-up resistance estimate is accurate enough to be worth
   quoting. It is reported in bands for that reason.
+
+### Established, and negative: the bus cannot be ranked for
+
+Worth stating because it looks like it should work, and two plausible versions
+of it were built and measured before being thrown away.
+
+The question is whether the probe can tell from its own measurements that a
+board is on a bus it cannot drive — so that the refusal in §6 could be made on
+any board, not only one with a board file on record.
+
+- **Compare the best off-bus score with the best on-bus one.** Fails because
+  the layouts pack different numbers of scored slots: RGB has five signal slots
+  against i80's six and SPI's seven, but an i80 map commonly assigns only four
+  of its six. On the same board an RGB map outscores the i80 map that is
+  actually right, by one point, for no reason but the packing. Across the
+  corpus that mis-ranked **three** real boards.
+- **Compare the fraction of each map's own pins that measured loaded.** Fixes
+  the scale and breaks the other way. On an RGB board with 21 loaded pins, any
+  four-pin SPI map whose pins fall inside those 21 fits *"100%"*. Across the
+  corpus that is **all 22** complete RGB maps.
+
+There is no third statistic, and the reason is §4: a panel's inputs are high
+impedance, so loading **ranks** and never decides. What bus a set of pins
+carries is not a property those pins have while idle. It can be looked up; it
+cannot be measured. Which is why the refusal that ships is the exact one.

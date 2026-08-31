@@ -22,9 +22,12 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
+#include "esp_lcd_gc9a01.h"
 #include "esp_lcd_ili9341.h"
 #include "esp_lcd_ili9488.h"
 #include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_st7789.h"
+#include "esp_lcd_st7796.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_touch_ft5x06.h"
@@ -141,22 +144,39 @@ static const probe_board_t *board_by_id(const char *id)
     return NULL;
 }
 
+/* Is this board file complete enough to drive from, on a bus this build has?
+ *
+ * This used to answer "no" to everything that was not a 16-bit i80 map, with
+ * the comment "only the i80 path is built so far" - which stopped being true
+ * when probe_panel_up grew its SPI branch. The corpus is 62.5% SPI, so the
+ * effect was that a schematic-verified SPI board file was treated as less
+ * usable than a harvested SPI candidate, which is exactly backwards: a file
+ * someone read off a schematic is the best evidence in the building.
+ *
+ * PIN_NONE (-2) is a fact - "sourced, not wired" - and passes to esp_lcd as
+ * -1. PIN_UNKNOWN (-1) is an absence of evidence and must never be driven, so
+ * it is what disqualifies a file here. */
 bool probe_pins_known(const probe_board_t *b)
 {
-    if (b->bus != BUS_I80) {
-        return false;                 /* only the i80 path is built so far */
+    if (!pl_bus_drivable((pl_bus_t) b->bus)) {
+        return false;
     }
-    for (int i = 0; i < 5; i++) {     /* wr rd dc cs rst - bl checked below */
+    for (int i = 0; i < 7; i++) {
         if (b->sig[i] == PIN_UNKNOWN) {
             return false;
         }
     }
-    for (int i = 0; i < b->data_width; i++) {
-        if (b->data[i] == PIN_UNKNOWN) {
+    signed char sig[7], data[16];
+    for (int i = 0; i < 7; i++) {
+        sig[i] = (signed char) b->sig[i];
+    }
+    for (int i = 0; i < 16; i++) {
+        if (b->bus == BUS_I80 && i < b->data_width && b->data[i] == PIN_UNKNOWN) {
             return false;
         }
+        data[i] = (signed char) b->data[i];
     }
-    return b->data_width == 16;
+    return pl_map_drivable(sig, data, b->data_width, (pl_bus_t) b->bus);
 }
 
 /* The backlight is not at a fixed index: sig is packed per bus, so it is
@@ -194,30 +214,97 @@ bool probe_panel_is_up(void)
     return s_panel != NULL;
 }
 
-/* The candidate names its controller, so use that driver rather than
- * initialising every panel as the one board we started with. An ILI9341 given
- * ILI9488's init sequence may light and will not be right. */
-static esp_err_t new_panel_for(const char *controller,
+/*
+ * Which init sequence to send.
+ *
+ * The corpus has 48 distinct controllers. Until now this build could
+ * instantiate three drivers - ILI9488, its IPS variant, and ILI9341 - and,
+ * short of the one substring test for "9341", it initialised everything as an
+ * ILI9488. That is the defect that made a whole class of answer meaningless:
+ * on the 7" run, six candidates declaring ST7789, GC9A01 and ILI9341 were all
+ * driven with an ILI9488 init table, so "nothing appeared" could equally mean
+ * the pin map was wrong or that an ST7789 had been handed the wrong sequence.
+ * A test whose negative result has two unrelated causes is not a test.
+ *
+ * So the candidate's declared controller now chooses the driver. ST7789 first
+ * because it is the single largest gap - 58 of 259 boards, and it needs no
+ * managed dependency at all, being part of ESP-IDF's own esp_lcd component -
+ * then ST7796 (16) and GC9A01 (15).
+ *
+ * The rescue ladder still tries a *different* controller on purpose, and that
+ * stays: a pin map can be right while the corpus is wrong about the part. The
+ * change is that trying the wrong one is now a deliberate rescue rather than
+ * the only thing the probe knows how to do.
+ */
+typedef enum {
+    DRV_AUTO = 0, DRV_ILI9341, DRV_ILI9488, DRV_ILI9488_IPS,
+    DRV_ST7789, DRV_ST7796, DRV_GC9A01,
+} drv_t;
+
+static const char *drv_name(drv_t d)
+{
+    switch (d) {
+        case DRV_ILI9341:     return "ili9341";
+        case DRV_ILI9488:     return "ili9488";
+        case DRV_ILI9488_IPS: return "ili9488_ips";
+        case DRV_ST7789:      return "st7789";
+        case DRV_ST7796:      return "st7796";
+        case DRV_GC9A01:      return "gc9a01";
+        default:              return "auto";
+    }
+}
+
+/* Matched on the number rather than the whole string, because the corpus
+ * spells the same part a dozen ways - "ST7789", "ST7789V", "st7789v3",
+ * "ILI9341V", "ILI9342C". The number is the part; the suffix is the lot. */
+static drv_t drv_for_controller(const char *c, probe_bus_t bus)
+{
+    if (c) {
+        if (strstr(c, "7789")) return DRV_ST7789;
+        if (strstr(c, "7796")) return DRV_ST7796;
+        if (strstr(c, "9A01") || strstr(c, "9a01")) return DRV_GC9A01;
+        /* ILI9342 is an ILI9341 with a different resolution and the same
+         * command set - esp-bsp drives the S3-BOX's 9342 with the 9341
+         * driver, so this is not a guess. */
+        if (strstr(c, "9341") || strstr(c, "9342")) return DRV_ILI9341;
+        if (strstr(c, "9488")) return DRV_ILI9488;
+    }
+    /* Nothing named. The default has to be *some* controller, so pick the one
+     * the corpus makes most likely for that bus rather than the one this
+     * firmware happened to be written against first: ST7789 leads the SPI
+     * boards 58 to 37, and the parallel boards are ILI9488-shaped. It is a
+     * guess either way, which is why it is announced as one. */
+    return (bus == BUS_SPI) ? DRV_ST7789 : DRV_ILI9488;
+}
+
+static esp_err_t new_panel_for(const char *controller, probe_bus_t bus,
                                const esp_lcd_panel_dev_config_t *cfg,
                                esp_lcd_panel_handle_t *out)
 {
-    if (s_driver_override == 1) {
-        return esp_lcd_new_panel_ili9341(s_io, cfg, out);
+    drv_t d = (drv_t) s_driver_override;
+    const char *why = "asked for by the rescue ladder";
+    if (d == DRV_AUTO) {
+        d = drv_for_controller(controller, bus);
+        why = (controller && controller[0] && strcmp(controller, "unknown"))
+              ? "the controller this map declares"
+              : "no controller declared - the commonest one on this bus";
     }
-    if (s_driver_override == 2) {
-        return esp_lcd_new_panel_ili9488(s_io, cfg, 0, out);
+    probe_emitf("{\"t\":\"driver\",\"controller\":\"%s\",\"using\":\"%s\","
+                "\"why\":\"%s\"}",
+                controller ? controller : "unknown", drv_name(d), why);
+    switch (d) {
+        case DRV_ILI9341:     return esp_lcd_new_panel_ili9341(s_io, cfg, out);
+        case DRV_ST7789:      return esp_lcd_new_panel_st7789(s_io, cfg, out);
+        case DRV_ST7796:      return esp_lcd_new_panel_st7796(s_io, cfg, out);
+        case DRV_GC9A01:      return esp_lcd_new_panel_gc9a01(s_io, cfg, out);
+        case DRV_ILI9488_IPS:
+            /* The IPS variant has a different init table, and a white screen
+             * resolved by switching to it is a documented case on this exact
+             * controller (LovyanGFX #863). Same panel, same pins, different
+             * gamma and inversion setup. */
+            return esp_lcd_new_panel_ili9488_ips(s_io, cfg, 0, out);
+        default:              return esp_lcd_new_panel_ili9488(s_io, cfg, 0, out);
     }
-    if (s_driver_override == 3) {
-        /* The IPS variant has a different init table, and a white screen
-         * resolved by switching to it is a documented case on this exact
-         * controller (LovyanGFX #863). Same panel, same pins, different
-         * gamma and inversion setup. */
-        return esp_lcd_new_panel_ili9488_ips(s_io, cfg, 0, out);
-    }
-    if (controller && strstr(controller, "9341")) {
-        return esp_lcd_new_panel_ili9341(s_io, cfg, out);
-    }
-    return esp_lcd_new_panel_ili9488(s_io, cfg, 0, out);
 }
 
 void probe_panel_down(void)
@@ -241,6 +328,29 @@ void probe_panel_down(void)
 bool probe_panel_up(const probe_board_t *b)
 {
     probe_panel_down();
+
+    /* The bus, before anything is driven.
+     *
+     * This function used to branch on "is it SPI" and treat everything else as
+     * i80 - so an RGB map, whose sig is de/vsync/hsync/pclk/bl, would have had
+     * its DE line driven as a write strobe and its VSYNC as a chip select.
+     * Nothing would have errored. Refusing here is the last gate before real
+     * pins move, and it belongs here rather than only in the caller. */
+    if (!pl_bus_drivable((pl_bus_t) b->bus)) {
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"%s\","
+                    "\"msg\":\"this is a %s panel and this build drives only spi "
+                    "and i80 - its pins mean different things on that bus, so "
+                    "driving them would be a guess dressed as a test\"}",
+                    b->id, pl_bus_name((pl_bus_t) b->bus),
+                    pl_bus_name((pl_bus_t) b->bus));
+        return false;
+    }
+
+    /* Whatever happens next, these are the pins this run is about to drive -
+     * which is the field "the backlight just came on" looks in. Recorded here
+     * rather than in the caller because this is where the driving happens, and
+     * every path to a lit pin comes through it. */
+    probe_backlight_note_driven(b);
 
     if (b->bus == BUS_SPI) {
         /* sig is sck, mosi, miso, cs, dc, rst, backlight */
@@ -282,7 +392,7 @@ bool probe_panel_up(const probe_board_t *b)
             .rgb_ele_order = s_bgr ? LCD_RGB_ELEMENT_ORDER_BGR
                                    : LCD_RGB_ELEMENT_ORDER_RGB,
         };
-        if (new_panel_for(b->controller, &pc, &s_panel) != ESP_OK) {
+        if (new_panel_for(b->controller, b->bus, &pc, &s_panel) != ESP_OK) {
             probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
             probe_panel_down();
             return false;
@@ -368,7 +478,7 @@ bool probe_panel_up(const probe_board_t *b)
         .rgb_ele_order = s_bgr ? LCD_RGB_ELEMENT_ORDER_BGR
                                : LCD_RGB_ELEMENT_ORDER_RGB,
     };
-    if (new_panel_for(b->controller, &pcfg, &s_panel) != ESP_OK) {
+    if (new_panel_for(b->controller, b->bus, &pcfg, &s_panel) != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
         probe_panel_down();
         return false;
@@ -482,10 +592,37 @@ static void ask_what_colour(void)
         {"dark",    "Nothing / black"},
         {"garbled", "Noise or stripes"},
         {"other",   "Some other colour"},
+        /* Last, and offered only while the lamp is unknown, so every index
+         * above it is unchanged. Every other option here describes a colour,
+         * and a dark panel has none - so without this the honest answer is not
+         * on offer and gets folded into "Nothing / black", which reads as a
+         * fact about the bus. */
+        {"backlight", "The BACKLIGHT just came on - the screen lit up"},
     };
-    int i = probe_ask("panel.colour", "The panel was filled with RED. What is on it?",
-                      PROBE_UI_BUTTONS, OPTS, 6, 120000);
-    if (i < 0) {
+    int i = -1;
+    /* Twice at most. The standing backlight option is the only answer that
+     * comes back here, and the retry is bounded to once a run, so this cannot
+     * spin - but a second pass is the whole point: the first answer was about
+     * a panel with nothing lighting it. */
+    for (int round = 0; round < 2; round++) {
+        i = probe_ask("panel.colour",
+                      round ? "The backlight has been found and the panel "
+                              "filled with RED again. What is on it now?"
+                            : "The panel was filled with RED. What is on it?",
+                      PROBE_UI_BUTTONS, OPTS, probe_backlight_known() ? 6 : 7,
+                      120000);
+        if (i != 6) {
+            break;
+        }
+        /* The retry puts the panel back up before it returns, so all this
+         * needs is the fill and the question again. */
+        if (!probe_backlight_retry("the operator reported the backlight coming "
+                                   "on during the colour test", -1)
+            || !probe_fill(0xF800)) {
+            return;
+        }
+    }
+    if (i < 0 || i == 6) {
         return;
     }
     const char *v = OPTS[i].value;
@@ -533,10 +670,23 @@ static void ask_what_colour(void)
             probe_emitf("{\"t\":\"verdict\",\"panel\":\"unexpected\"}");
         }
     } else if (!strcmp(v, "dark")) {
+        /* Inferred rather than volunteered. A dark panel with no backlight
+         * verdict is not a statement about the bus - the bus reported no
+         * errors - so go back to the lamp with the pins this map named, which
+         * is the same mechanism the volunteered answer above uses. */
+        if (!probe_backlight_known()
+            && probe_backlight_retry("the colour test reports a dark screen "
+                                     "and no backlight was ever found, so that "
+                                     "answer is about the lamp rather than the "
+                                     "pin map", -1)) {
+            return;
+        }
+        /* sig is packed per bus, so the backlight is not always slot 5. */
         probe_emitf("{\"t\":\"verdict\",\"panel\":\"dark\",\"note\":\"the bus was "
                     "driven without error, so suspect the backlight pin (%d, "
                     "active %s) or the init sequence - not the data pins\"}",
-                    s_up->sig[5], s_up->backlight_active_low ? "low" : "high");
+                    s_up->sig[probe_backlight_slot(s_up)],
+                    s_up->backlight_active_low ? "low" : "high");
     } else if (!strcmp(v, "garbled")) {
         probe_emitf("{\"t\":\"verdict\",\"panel\":\"garbled\",\"note\":\"pixels are "
                     "reaching the glass, so the pin map is close - suspect bus "

@@ -538,27 +538,37 @@ static int search_pinned(const int *pins, int n, bool *rest_lit, int *level)
     return got;
 }
 
-/* What a trial is about to drive, kept so that "the backlight just came on"
- * has somewhere to look. The map's own backlight pin goes first: it is the
- * single most likely answer, and if holding it alone keeps the panel lit the
- * search is over in one question. The rest of the map follows, because the
- * lamp could be on any pin the trial happened to drive. */
-static void bl_remember_trial(const probe_candidate_t *c)
+/* What is being driven right now, kept so that "the backlight just came on"
+ * has somewhere to look.
+ *
+ * The map's own backlight pin goes first: it is the single most likely answer,
+ * and if holding it alone keeps the panel lit the search is over in one
+ * question - which is the whole point of the control. It is the pin the trial
+ * already reported as {"t":"roles",...,"backlight":N}, so the operator's
+ * answer names it with no further search. The rest of the map follows, because
+ * the lamp could be on any pin the trial happened to drive, and halving within
+ * just those is a handful of questions rather than a new blind search.
+ *
+ * Called from probe_panel_up, so every path that raises a panel records it -
+ * the discovery trials, the rescue ladder's rebuilds, and the `panel` command
+ * alike. It used to be called only from the trial loop, which meant a lamp
+ * that appeared during a rescue step had nothing specific to look at. */
+void probe_backlight_note_driven(const probe_board_t *b)
 {
     s_bl_ntrial = 0;
-    int bp = c->sig[pl_backlight_slot((pl_bus_t) c->bus)];
+    int bp = b->sig[pl_backlight_slot((pl_bus_t) b->bus)];
     if (bp >= 0 && bp <= 48 && !probe_pin_is_dangerous(bp)) {
         s_bl_trial[s_bl_ntrial++] = bp;
     }
     for (int k = 0; k < 7 && s_bl_ntrial < MAX_BL; k++) {
-        int p = c->sig[k];
+        int p = b->sig[k];
         if (p < 0 || p > 48 || probe_pin_is_dangerous(p)) continue;
         bool dup = false;
         for (int j = 0; j < s_bl_ntrial; j++) dup |= (s_bl_trial[j] == p);
         if (!dup) s_bl_trial[s_bl_ntrial++] = p;
     }
-    for (int k = 0; k < c->data_width && s_bl_ntrial < MAX_BL; k++) {
-        int p = c->data[k];
+    for (int k = 0; k < b->data_width && s_bl_ntrial < MAX_BL; k++) {
+        int p = b->data[k];
         if (p < 0 || p > 48 || probe_pin_is_dangerous(p)) continue;
         bool dup = false;
         for (int j = 0; j < s_bl_ntrial; j++) dup |= (s_bl_trial[j] == p);
@@ -625,7 +635,13 @@ bool probe_backlight_retry(const char *reason, int hint)
      * stages that run with a map up, and driving a pin the panel driver is
      * also driving is two outputs on one pin - a short, not a glitch. Doing
      * it here rather than in each caller is the point: the guard belongs
-     * where the driving happens. */
+     * where the driving happens.
+     *
+     * And the same argument says who puts it back. Six stages can now trigger
+     * this - four of them mid-question, with a picture on the glass - and a
+     * caller that has to remember to reapply the panel is a caller that will
+     * forget. So the panel is restored below, on both outcomes. */
+    bool was_up = probe_panel_is_up();
     probe_panel_down();
     char list[128] = "";
     for (int i = 0; i < n && strlen(list) < sizeof(list) - 8; i++) {
@@ -635,10 +651,15 @@ bool probe_backlight_retry(const char *reason, int hint)
     }
     probe_emitf("{\"t\":\"stage\",\"name\":\"backlight\",\"doing\":\"going back to "
                 "the backlight with what the run has learned since\"}");
-    probe_emitf("{\"t\":\"note\",\"msg\":\"%s. That is new evidence about the lamp, "
-                "so the backlight search runs again over just the pins this run "
-                "now suspects: %s. These are the only pins about to be "
-                "driven.\",\"reason\":\"%s\"}", reason, list, reason);
+    /* Two lines. The reason is operator-supplied prose up to about 140
+     * characters and the pin list up to 128, and both plus the explanation on
+     * one line came within a few dozen bytes of the emit buffer - which is not
+     * a margin, it is a coincidence. */
+    probe_emitf("{\"t\":\"note\",\"msg\":\"%s. That is new evidence about the "
+                "lamp.\",\"reason\":\"%s\"}", reason, reason);
+    probe_emitf("{\"t\":\"note\",\"msg\":\"the backlight search runs again over "
+                "just the pins this run now suspects: %s. These are the only "
+                "pins about to be driven.\"}", list);
 
     /* Two at a time: the field is mostly pins the first pass set aside for
      * measuring like ground, and the reason it set them aside still stands. */
@@ -658,6 +679,9 @@ bool probe_backlight_retry(const char *reason, int hint)
                     "the panel's own supply, neither of which this probe can "
                     "reach - and that is now a measured statement rather than a "
                     "gap.\"}");
+        if (was_up) {
+            probe_panel_reapply();
+        }
         return false;
     }
     probe_emitf("{\"t\":\"verdict\",\"backlight\":%d,\"active\":\"%s\","
@@ -668,9 +692,107 @@ bool probe_backlight_retry(const char *reason, int hint)
     s_bl_known = true;
     s_bl_pin = got;
     s_bl_late = true;
+    if (was_up) {
+        /* The stage that called this had a map up and a question on screen.
+         * Put it back, lit this time, so the caller can ask again rather than
+         * finding itself holding a panel that is no longer there. */
+        probe_panel_reapply();
+    }
     return true;
 }
 
+
+/* ---- what a matched board file settles, and what it refuses ------------ */
+
+/*
+ * Stage 3 matches the live touch bus against the board files and reports each
+ * hit with `pins_known`. Until now nothing downstream used that: the file went
+ * into the same ranking as 154 harvested maps and could be, and was, outranked
+ * by them.
+ *
+ * That is how the 7" run ended. `dis08070h` matched its own file, which says
+ * bus rgb, 800x480, backlight GPIO2 - every fact the run was trying to
+ * establish, read off a schematic by a person. The run then ranked six SPI
+ * maps, drove all six, and declared a 240x240 SPI panel.
+ *
+ * A board file is not a better guess. It is a fact needing one confirmation.
+ */
+
+/* Does this file actually state a pin map? The same test probe_match_boards
+ * reports as `pins_known`, so the refusal below and the match line above can
+ * never disagree about what the file claims. */
+static bool file_states_pins(const probe_board_t *b)
+{
+    return b->sig[0] != PIN_UNKNOWN;
+}
+
+/* The board file this run has matched, if exactly one did.
+ *
+ * Exactly one on purpose: two files on the same touch bus disagree about
+ * something, and a contradiction between two facts is not a fact. With three
+ * board files it cannot happen today; the check is here because the rule the
+ * caller applies - "refuse anything that contradicts this" - is only sound for
+ * a single unambiguous match. */
+static const probe_board_t *matched_board_file(int sda, int scl, int *count)
+{
+    const probe_board_t *first = NULL;
+    int n = 0;
+    if (sda >= 0) {
+        for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
+            const probe_board_t *fb = &PROBE_BOARDS[i];
+            if (fb->touch[0] != sda || fb->touch[1] != scl) {
+                continue;
+            }
+            if (!first) {
+                first = fb;
+            }
+            n++;
+        }
+    }
+    if (count) {
+        *count = n;
+    }
+    return (n == 1) ? first : NULL;
+}
+
+/* The board file's own configuration, so a refusal is still an answer. */
+static void report_board_file(const probe_board_t *b)
+{
+    probe_emitf("{\"t\":\"config\",\"source\":\"board file\",\"id\":\"%s\","
+                "\"controller\":\"%s\",\"bus\":\"%s\",\"width\":%d,"
+                "\"height\":%d,\"backlight\":%d}",
+                b->id, b->controller, pl_bus_name((pl_bus_t) b->bus),
+                b->width, b->height,
+                b->sig[pl_backlight_slot((pl_bus_t) b->bus)]);
+}
+
+/* The last gate before the run states its answer.
+ *
+ * Everything ranked has already been filtered against the matched file, so
+ * this should never fire - which is exactly why it is here. A verdict is what
+ * the whole run is for, and one that contradicts a schematic on file is worse
+ * than no verdict at all: it is confidently wrong and nothing downstream can
+ * tell. Cheap to check, and it fails loudly rather than silently. */
+static bool verdict_agrees(const probe_candidate_t *c, const probe_board_t *mb)
+{
+    if (!mb) {
+        return true;
+    }
+    pl_agree_t a = pl_candidate_agrees((pl_bus_t) c->bus, c->width, c->height,
+                                       (pl_bus_t) mb->bus, mb->width, mb->height);
+    if (a == PL_AGREE_OK) {
+        return true;
+    }
+    probe_emitf("{\"t\":\"withheld\",\"id\":\"%s\",\"against\":\"%s\","
+                "\"disagrees_on\":\"%s\",\"msg\":\"this map would have been "
+                "reported as the board, and it contradicts the board file this "
+                "run matched - %s %dx%d against %s %dx%d. A verdict that "
+                "disagrees with a schematic on file is not a finding.\"}",
+                c->id, mb->id, a == PL_AGREE_BUS ? "bus" : "panel size",
+                pl_bus_name((pl_bus_t) c->bus), c->width, c->height,
+                pl_bus_name((pl_bus_t) mb->bus), mb->width, mb->height);
+    return false;
+}
 
 /* The chip kind, for the rules that need it before the scoring pass sets up
  * its own copy. */
@@ -688,6 +810,45 @@ bool probe_discover(void)
         return false;
     }
     probe_panel_down();
+
+    /* Before anything is measured, driven or asked: does the run already know
+     * what this is, and is it something this build cannot drive at all?
+     *
+     * This check costs nothing and is first for that reason. The alternative -
+     * and what happened on the 7" board - is a full inventory, a backlight
+     * search over nineteen pins in both polarities, six trials and about
+     * twenty questions, ending in a verdict naming a 240x240 SPI panel on an
+     * 800x480 RGB board. None of that attention buys anything once the bus is
+     * known to be out of reach. */
+    int mb_sda = -1, mb_scl = -1, mb_count = 0;
+    (void) probe_last_i2c_bus(&mb_sda, &mb_scl);
+    const probe_board_t *matched = matched_board_file(mb_sda, mb_scl, &mb_count);
+    if (mb_count > 1) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"%d board files share this touch "
+                    "bus, so no single one of them is a fact about this board - "
+                    "ranking against the corpus instead\"}", mb_count);
+    }
+    if (matched && file_states_pins(matched)
+        && !pl_bus_drivable((pl_bus_t) matched->bus)) {
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"%s\","
+                    "\"panel\":\"%dx%d\",\"controller\":\"%s\","
+                    "\"msg\":\"this board matched its own board file, which "
+                    "states a %s panel - and this build can only drive spi and "
+                    "i80. There is no map in the candidate set that could be "
+                    "right, so ranking them would be choosing the best of the "
+                    "wrong answers.\"}",
+                    matched->id, pl_bus_name((pl_bus_t) matched->bus),
+                    matched->width, matched->height, matched->controller,
+                    pl_bus_name((pl_bus_t) matched->bus));
+        report_board_file(matched);
+        probe_emitf("{\"t\":\"note\",\"msg\":\"that is a result, not a failure: "
+                    "the board is identified and the reason it cannot be brought "
+                    "up here is named. An rgb panel needs esp_lcd_new_rgb_panel, "
+                    "which this image does not link - 42 of the 259 boards in "
+                    "the reference set are rgb, so this is a gap worth closing "
+                    "rather than a board worth guessing at.\"}");
+        return false;
+    }
 
     probe_emitf("{\"t\":\"disclaimer\",\"msg\":\"This drives GPIO pins on hardware "
                 "it has not identified. It refuses pins the chip reserves and "
@@ -936,6 +1097,52 @@ bool probe_discover(void)
             n_reported++;
         }
     }
+    /* 2a - what the board file already settles.
+     *
+     * A candidate on a different bus, or declaring a different panel, is not a
+     * lower-ranked possibility - it is a contradiction of something a person
+     * read off a schematic. Removing them here is what makes the invariant
+     * downstream simple enough to be worth stating: no verdict can disagree
+     * with the file, because nothing that disagrees is ever tried. */
+    int matched_ci = -1;
+    if (matched) {
+        int cut_by_file = 0;
+        for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+            const probe_candidate_t *c = &PROBE_CANDIDATES[i];
+            if (strcmp(c->id, matched->id) == 0) {
+                matched_ci = (int) i;
+            }
+            if (score[i] < 0) {
+                continue;
+            }
+            if (pl_candidate_agrees((pl_bus_t) c->bus, c->width, c->height,
+                                    (pl_bus_t) matched->bus,
+                                    matched->width, matched->height)
+                != PL_AGREE_OK) {
+                score[i] = -1;
+                cut_by_file++;
+            }
+        }
+        if (cut_by_file) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"%d candidate(s) contradict the "
+                        "board file this run matched (%s: %s, %dx%d) and are not "
+                        "worth an operator's time - a map on the wrong bus, or "
+                        "for a different panel, cannot be this board however "
+                        "well its pins happen to score\",\"id\":\"%s\"}",
+                        cut_by_file, matched->id,
+                        pl_bus_name((pl_bus_t) matched->bus),
+                        matched->width, matched->height, matched->id);
+        }
+        if (matched_ci >= 0 && score[matched_ci] >= 0
+            && file_states_pins(matched)) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"the board file for %s matched "
+                        "this touch bus and states a complete pin map. That is "
+                        "not a candidate to rank, it is a fact needing one "
+                        "confirmation, so it is tried first whatever it "
+                        "scores.\",\"id\":\"%s\"}", matched->id, matched->id);
+        }
+    }
+
     /* Only an answer is worth warning about, because only an answer can be
      * taken back. A measurement being wrong is a different problem and this
      * advice does not help with it. */
@@ -1035,21 +1242,12 @@ bool probe_discover(void)
      * other pins in both polarities. */
     int bl_hint = -1;
     const char *bl_hint_id = NULL;
-    if (bus_sda >= 0) {
-        for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
-            const probe_board_t *fb = &PROBE_BOARDS[i];
-            if (fb->touch[0] != bus_sda || fb->touch[1] != bus_scl) {
-                continue;
-            }
-            int p = fb->sig[pl_backlight_slot((pl_bus_t) fb->bus)];
-            if (p < 0 || p > 48 || probe_pin_is_dangerous(p)
-                || pl_backlight_tier(state[p], mv[p], raw[p].mv_up)
-                   == PL_BL_NEVER) {
-                continue;
-            }
+    if (matched) {
+        int p = matched->sig[pl_backlight_slot((pl_bus_t) matched->bus)];
+        if (p >= 0 && p <= 48 && !probe_pin_is_dangerous(p)
+            && pl_backlight_tier(state[p], mv[p], raw[p].mv_up) != PL_BL_NEVER) {
             bl_hint = p;
-            bl_hint_id = fb->id;
-            break;
+            bl_hint_id = matched->id;
         }
     }
 
@@ -1217,7 +1415,25 @@ bool probe_discover(void)
     int order[TRY_LIMIT];
     int n = 0;
 rank_again:
-    for (int slot = 0; slot < TRY_LIMIT; slot++) {
+    /* The matched board file first, and not because it scores highest.
+     *
+     * Scoring ranks maps by how well the pins agree with what was measured,
+     * which is evidence. A board file is a different kind of thing: somebody
+     * read the schematic and wrote it down. On the 7" run the file was in the
+     * pool with 154 harvested maps and lost to six of them, which is the
+     * ranking working exactly as designed on an input it should never have
+     * been given. One trial settles it either way, and if it draws, the run is
+     * over in one question instead of six. */
+    if (matched_ci >= 0 && score[matched_ci] >= 0 && file_states_pins(matched)) {
+        order[n++] = matched_ci;
+        const probe_candidate_t *c = &PROBE_CANDIDATES[matched_ci];
+        probe_emitf("{\"t\":\"candidate\",\"rank\":1,\"id\":\"%s\","
+                    "\"controller\":\"%s\",\"bus\":\"%s\",\"score\":%d,"
+                    "\"source\":\"board file\",\"also_known_as\":\"%s\"}",
+                    c->id, c->controller, pl_bus_name((pl_bus_t) c->bus),
+                    score[matched_ci], c->aliases);
+    }
+    for (int slot = n; slot < TRY_LIMIT; slot++) {
         int best = -1;
         for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
             bool taken = false;
@@ -1236,8 +1452,8 @@ rank_again:
         probe_emitf("{\"t\":\"candidate\",\"rank\":%d,\"id\":\"%s\","
                     "\"controller\":\"%s\",\"bus\":\"%s\",\"score\":%d,"
                     "\"also_known_as\":\"%s\"}",
-                    n, c->id, c->controller,
-                    c->bus == BUS_SPI ? "spi" : "i80", score[best], c->aliases);
+                    n, c->id, c->controller, pl_bus_name((pl_bus_t) c->bus),
+                    score[best], c->aliases);
     }
     /* An empty field is far more likely to mean a filter was wrong than that
      * a board is unknown, and the backlight filter is the one built on a
@@ -1255,6 +1471,67 @@ rank_again:
         goto rank_again;
     }
     if (n == 0) {
+        /* Nothing drivable fits - which used to be reported as "this wiring is
+         * not in the corpus". That is only one of the two things it can mean,
+         * and the other one is more likely: 28.6% of the reference set is on a
+         * bus this build has no driver for at all, so a board that is in the
+         * corpus, and correctly described in it, produces exactly this. Score
+         * the off-bus maps with the gate lifted and say which it is.
+         *
+         * This is the sound half of "the candidates indicate a bus we cannot
+         * drive". It never has to compare an off-bus map against an on-bus one
+         * - the comparison the long note in logic.h shows cannot be made - it
+         * only asks what fits when nothing drivable does. */
+        int off_best = -1;
+        const probe_candidate_t *off = NULL;
+        for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+            const probe_candidate_t *c = &PROBE_CANDIDATES[i];
+            if (pl_bus_drivable((pl_bus_t) c->bus)) {
+                continue;
+            }
+            /* The board file rules these out too. Naming an rgb map as "what
+             * fits" on a board whose own file says i80 would be the same
+             * mistake in the other direction. */
+            if (matched
+                && pl_candidate_agrees((pl_bus_t) c->bus, c->width, c->height,
+                                       (pl_bus_t) matched->bus, matched->width,
+                                       matched->height) != PL_AGREE_OK) {
+                continue;
+            }
+            int sc = pl_score_candidate_any_bus(c->sig, c->data, c->data_width,
+                                                (pl_bus_t) c->bus, chipkind,
+                                                pkgver, state, spoken_for,
+                                                NULL, NULL);
+            if (sc > off_best) {
+                off_best = sc;
+                off = c;
+            }
+        }
+        if (off) {
+            probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"%s\","
+                        "\"msg\":\"no map this build can drive fits, and %s "
+                        "does - a %s panel. This board is not unknown; it is out "
+                        "of reach, which is a different answer and a different "
+                        "thing to fix.\"}",
+                        off->id, pl_bus_name((pl_bus_t) off->bus), off->id,
+                        pl_bus_name((pl_bus_t) off->bus));
+            probe_emitf("{\"t\":\"note\",\"msg\":\"that is a ranking, not a "
+                        "measurement of the bus - nothing on these pins can be "
+                        "measured to say which bus they are. What is certain is "
+                        "that every map this build could drive was ruled out by "
+                        "a pin the chip reserves or an answer given here.\"}");
+            return false;
+        }
+        if (matched) {
+            /* Two filters could have done this and they mean opposite things.
+             * Say which, because "not in the corpus" is a claim about the
+             * repository and the operator can check it. */
+            probe_emitf("{\"t\":\"note\",\"msg\":\"nothing is left, and this run "
+                        "matched the board file for %s - so either that match "
+                        "is wrong, or the file disagrees with every map that "
+                        "would otherwise have been offered\",\"id\":\"%s\"}",
+                        matched->id, matched->id);
+        }
         probe_emitf("{\"t\":\"note\",\"msg\":\"every candidate needs a pin this chip "
                     "reserves, so none of them can be this board. That is a real "
                     "answer: this wiring is not in the corpus.\"}");
@@ -1300,7 +1577,6 @@ retry_lit:
         const probe_candidate_t *c = &PROBE_CANDIDATES[order[i]];
         probe_emitf("{\"t\":\"trying\",\"rank\":%d,\"of\":%d,\"id\":\"%s\","
                     "\"controller\":\"%s\"}", i + 1, n, c->id, c->controller);
-        bl_remember_trial(c);
         if (!probe_panel_up_candidate(c) || !probe_bars()) {
             probe_emitf("{\"t\":\"note\",\"msg\":\"this map would not initialise - "
                         "moving on\",\"id\":\"%s\"}", c->id);
@@ -1442,7 +1718,7 @@ retry_lit:
                     return false;
                 }
             }
-            if (saw == 2 || saw == 3) {
+            if ((saw == 2 || saw == 3) && verdict_agrees(c, matched)) {
                 probe_emitf("{\"t\":\"verdict\",\"found\":\"%s\","
                             "\"controller\":\"%s\",\"exact\":false,\"note\":\"a "
                             "flash means this map drew successfully - the panel "
@@ -1467,6 +1743,10 @@ retry_lit:
         }
         /* Bars, or colour without structure. Either way pixels are landing,
          * which is the thing 6e24 possibilities were hiding. */
+        if (!verdict_agrees(c, matched)) {
+            probe_panel_down();
+            continue;
+        }
         probe_emitf("{\"t\":\"verdict\",\"found\":\"%s\",\"controller\":\"%s\","
                     "\"exact\":%s,\"note\":\"%s\"}",
                     c->id, c->controller, saw == 0 ? "true" : "false",
@@ -1491,6 +1771,23 @@ retry_lit:
         }
         return true;
     }
+    /* Out of maps, and nothing appeared - on a panel nothing was lighting.
+     *
+     * That is the inferred trigger, and it is the one that matters most: the
+     * operator answered "nothing" to every trial, which reads as a fact about
+     * 154 pin maps and is a fact about the lamp. Going back here is the
+     * difference between finishing with "this wiring is not in the corpus" and
+     * finishing with a working panel. The retry is bounded to once a run, so
+     * this cannot loop. */
+    if (!lamp_known && had_dark_trials
+        && probe_backlight_retry("every candidate map was judged on a panel "
+                                 "with no backlight, and none of them showed "
+                                 "anything - which says more about the lamp "
+                                 "than about the maps", -1)) {
+        lamp_known = true;
+        bl_late = true;
+    }
+
     /* If the lamp was only found part-way down the list, every map judged
      * before it was judged on a dark screen - including, on a real board, the
      * three ranked above the one that finally drew. Those answers say nothing
@@ -1511,6 +1808,11 @@ retry_lit:
     probe_emitf("{\"t\":\"note\",\"msg\":\"no candidate showed anything. The best "
                 "map may still be right with a setting wrong, so working "
                 "through those before giving up\"}");
+    probe_emitf("{\"t\":\"note\",\"msg\":\"and one thing this outcome can mean "
+                "that no measurement here would show: 28.6%% of the reference "
+                "set is rgb, qspi, mipi-dsi or i2c, and this build drives none "
+                "of those. A panel on one of them looks exactly like every spi "
+                "and i80 map failing, because that is what it is.\"}");
     if (probe_panel_up_candidate(&PROBE_CANDIDATES[order[0]])) {
         return probe_rescue_white();
     }
