@@ -68,28 +68,80 @@ static void release_group(const int *pins, int n)
     }
 }
 
-/* Returns the backlight pin, or -1 if it could not be established. */
-static int find_backlight(const int *pins, int n, int level)
+/*
+ * Returns the backlight pin, or -1 if it could not be established.
+ *
+ * Two things have to be worked out before the search means anything, and
+ * getting either wrong makes every answer noise.
+ *
+ * The rest state. If the panel is already lit - the pin floats high, or is
+ * pulled up, or a previous bring-up left it driven - then "did it light up?"
+ * answers yes whichever group was driven, and the search converges on
+ * whatever happened to be in the first half. So ask what it is doing before
+ * touching anything, and when it is already lit, look for it going dark.
+ *
+ * The polarity. Driving a pin high only finds an active-high backlight; an
+ * active-low board stays put and gets written off. We do not know which this
+ * is, so we find out - one probe against the whole candidate set settles it,
+ * which costs a question once rather than a question per split.
+ */
+static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out)
 {
-    static const probe_option_t GLOW[] = {
-        {"yes",  "Yes, it lit up"},
+    static const probe_option_t LIT[] = {
+        {"lit",  "It is lit"},
+        {"dark", "It is dark"},
+        {"stop", "Stop"},
+    };
+    int base = probe_ask("bl.baseline",
+                         "Before anything is driven - is the panel lit or dark?",
+                         PROBE_UI_BUTTONS, LIT, 3, 120000);
+    if (base < 0 || base == 2) {
+        return -1;
+    }
+    *rest_lit = (base == 0);
+
+    const probe_option_t CHANGED[] = {
+        {"yes",  *rest_lit ? "Yes, it went dark" : "Yes, it lit up"},
         {"no",   "No change"},
         {"stop", "Stop"},
     };
-    int lo = 0, hi = n;                 /* candidates are pins[lo..hi) */
+    const char *q = *rest_lit ? "Did the panel go dark?" : "Did the panel light up?";
+
+    /* Polarity, against every candidate at once. */
+    int level = -1;
+    for (int try_level = 1; try_level >= 0 && level < 0; try_level--) {
+        drive_group(pins, n, try_level);
+        int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 3, 120000);
+        release_group(pins, n);
+        if (a == 2 || a < 0) {
+            return -1;
+        }
+        if (a == 0) {
+            level = try_level;
+        }
+    }
+    if (level < 0) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"neither polarity changed anything on "
+                    "any candidate pin, so the backlight is not on one of them - "
+                    "it may be always on, or behind an IO expander\"}");
+        return -1;
+    }
+    *level_out = level;
+    probe_emitf("{\"t\":\"note\",\"msg\":\"the backlight responds to being driven "
+                "%s, so it is active %s. Narrowing to which pin.\"}",
+                level ? "high" : "low", level ? "high" : "low");
+
+    int lo = 0, hi = n;
     while (hi - lo > 1) {
         int mid = lo + (hi - lo) / 2;
         drive_group(&pins[lo], mid - lo, level);
-        int a = probe_ask("bl.glow",
-                          "Did the panel light up? A glow counts even if the "
-                          "screen is blank",
-                          PROBE_UI_BUTTONS, GLOW, 3, 120000);
+        int a = probe_ask("bl.glow", q, PROBE_UI_BUTTONS, CHANGED, 3, 120000);
         release_group(&pins[lo], mid - lo);
         if (a == 2 || a < 0) {
             return -1;
         }
         if (a == 0) {
-            hi = mid;                   /* it is in the half we just drove */
+            hi = mid;
         } else {
             lo = mid;
         }
@@ -97,12 +149,15 @@ static int find_backlight(const int *pins, int n, int level)
     if (hi - lo != 1) {
         return -1;
     }
-    /* Confirm the single survivor, because a split only ever proved a half. */
     drive_group(&pins[lo], 1, level);
-    int a = probe_ask("bl.confirm", "Last check - is the panel lit now?",
-                      PROBE_UI_BUTTONS, GLOW, 3, 120000);
-    release_group(&pins[lo], 1);
-    return a == 0 ? pins[lo] : -1;
+    int a = probe_ask("bl.confirm", q, PROBE_UI_BUTTONS, CHANGED, 3, 120000);
+    if (a != 0) {
+        release_group(&pins[lo], 1);
+        return -1;
+    }
+    /* Leave it on, because everything after this has to be visible. */
+    drive_group(&pins[lo], 1, *rest_lit ? !level : level);
+    return pins[lo];
 }
 
 static bool measured_loaded(const char *state)
@@ -326,14 +381,21 @@ bool probe_discover(void)
                     halving < nbl ? " by halving, which is fewer questions "
                                     "than trying them one at a time"
                                   : "");
-        backlight = find_backlight(bl_pins, nbl, 1);
+        bool rest_lit = false;
+        int bl_level = 1;
+        backlight = find_backlight(bl_pins, nbl, &rest_lit, &bl_level);
         if (backlight < 0) {
             probe_emitf("{\"t\":\"note\",\"msg\":\"no candidate pin lit the panel. "
                         "It may be active-low, driven through an IO expander, or "
                         "simply always on - carrying on without this filter\"}");
         } else {
-            probe_emitf("{\"t\":\"verdict\",\"backlight\":%d,\"active\":\"high\"}",
-                        backlight);
+            probe_emitf("{\"t\":\"verdict\",\"backlight\":%d,\"active\":\"%s\","
+                        "\"rest_state\":\"%s\",\"note\":\"polarity was measured, "
+                        "not assumed - %s\"}",
+                        backlight, bl_level ? "high" : "low",
+                        rest_lit ? "lit" : "dark",
+                        rest_lit ? "the panel was already on, so it was found by "
+                                   "turning it off" : "found by turning it on");
             int cut = 0;
             for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
                 if (score[i] >= 0 && PROBE_CANDIDATES[i].sig[5] != backlight) {
