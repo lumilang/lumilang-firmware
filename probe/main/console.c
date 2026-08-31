@@ -155,6 +155,26 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
     }
 }
 
+/* Some answers are not a choice from a list - a number read off a silkscreen
+ * is the operator supplying a fact, not selecting one. The page renders this
+ * as a text box; a terminal just types the line. */
+int probe_ask_line(const char *id, const char *question, char *out, size_t n,
+                   int timeout_ms)
+{
+    char e1[96];
+    probe_emitf("{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"text\","
+                "\"opts\":[],\"timeout_ms\":%d}",
+                id, jesc(e1, sizeof(e1), question), timeout_ms);
+    if (!pop_line(out, pdMS_TO_TICKS(timeout_ms))) {
+        probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":null}", id);
+        return -1;
+    }
+    out[n - 1] = '\0';
+    probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":\"%s\"}",
+                id, jesc(e1, sizeof(e1), out));
+    return 0;
+}
+
 static probe_ask_fn s_asker = console_ask;
 
 void probe_ask_set(probe_ask_fn asker)

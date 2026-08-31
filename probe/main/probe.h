@@ -47,6 +47,10 @@ typedef enum {
 typedef int (*probe_ask_fn)(const char *id, const char *question, probe_ui_t ui,
                             const probe_option_t *opts, size_t n, int timeout_ms);
 
+/* A free-text answer, for facts the operator reads rather than chooses. */
+int probe_ask_line(const char *id, const char *question, char *out, size_t n,
+                   int timeout_ms);
+
 void probe_ask_set(probe_ask_fn asker);    /* NULL restores the console asker */
 int  probe_ask(const char *id, const char *question, probe_ui_t ui,
                const probe_option_t *opts, size_t n, int timeout_ms);

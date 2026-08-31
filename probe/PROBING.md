@@ -151,12 +151,23 @@ The limits matter more than the trick:
   display board found anywhere. Not implemented here — it needs a
   drive-one-read-the-rest sweep, a different shape from the passive watch.
 
-### 3.5 Prompted — facts with no instrument
+### 3.5 The silkscreen — and why only half of it eliminates
 
-A person can see a microSD slot, a battery connector or a second USB port in
-one glance, and each accounts for loaded pins that are not the panel. These
-adjust what loading *means*; they do not exclude pins, because the peripheral's
-pins are not identified by the question.
+A person can read the board. The markings split into two kinds and the
+distinction decides what may be done with each.
+
+**Names — `UART0`, `I2C`, `SPK`, `TF`, `BAT`.** These identify a *peripheral*.
+They establish that something is there, and therefore that some pins are
+legitimately loaded — but not which pins. So a name adjusts what loading
+*means* and excludes nothing. Treating "this board has an SD slot" as
+grounds to exclude four pins would be inventing the four.
+
+**Numbers — `IO40`, `IO19` printed beside a header.** These are the board
+stating that a specific pin is broken out for a user, and **a panel's data bus
+is not routed to a user header**. That is a certain match, so it eliminates.
+
+The rule generalises: eliminate on what the board *states*, score on what it
+*implies*.
 
 ### 3.6 Scored — evidence, never proof
 

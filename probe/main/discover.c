@@ -140,15 +140,70 @@ bool probe_discover(void)
     /* Things only a person can see, and each one accounts for pins that would
      * otherwise look like panel wiring. Cheap to answer, and no instrument
      * here can establish any of them. */
-    static const probe_option_t YN[] = {{"yes", "Yes"}, {"no", "No"}, {"skip", "Not sure"}};
-    int sd = probe_ask("board.sd", "Does the board have a microSD card slot?",
-                       PROBE_UI_BUTTONS, YN, 3, 60000);
-    if (sd == 0) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"an SD slot accounts for about four "
-                    "loaded pins that are not the panel - they will not be "
-                    "excluded, because their identity is unknown, but they "
-                    "explain loading that would otherwise score for a "
-                    "candidate\"}");
+    /* Named-only labels. These explain loading; they never exclude, because a
+     * name on a connector does not say which pin is behind it. */
+    static const probe_option_t MARKS[] = {
+        {"tf",   "TF / microSD"},
+        {"bat",  "BAT / battery"},
+        {"spk",  "SPK / speaker"},
+        {"uart", "UART1 or a second serial header"},
+        {"none", "None of these"},
+    };
+    int mk = probe_ask("board.marks",
+                       "Which of these are printed on the board? Pick the most "
+                       "prominent - each explains pins that are loaded but are "
+                       "not the panel",
+                       PROBE_UI_SELECT, MARKS, 5, 90000);
+    if (mk >= 0 && mk != 4) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"%s noted. It accounts for loaded "
+                    "pins that are not the panel, so their loading is not "
+                    "evidence for a candidate - but its pins are not "
+                    "identified, so nothing is excluded on this alone\"}",
+                    MARKS[mk].label);
+    }
+
+    /*
+     * The silkscreen. Two kinds of marking, and only one of them is safe to
+     * eliminate on.
+     *
+     * A label like UART0, I2C, SPK, TF or BAT names a *peripheral*. It says
+     * something is there and therefore that some pins are legitimately
+     * loaded, but not which - so it adjusts what loading means and nothing
+     * more.
+     *
+     * A number printed next to a header - IO40, IO19 - is different. It is
+     * the board telling us that pin is broken out for a user, and a panel's
+     * data bus is not broken out to a header. That is a certain match, so it
+     * eliminates.
+     */
+    char line[96];
+    if (probe_ask_line("board.headers",
+                       "Are GPIO numbers printed next to any headers or pads "
+                       "(IO40, IO19...)? Type them separated by spaces, or "
+                       "press enter to skip",
+                       line, sizeof(line), 120000) == 0) {
+        int claimed = 0;
+        for (const char *p = line; *p; ) {
+            while (*p && (*p < '0' || *p > '9')) {
+                p++;                       /* skips the IO / GPIO prefixes too */
+            }
+            if (!*p) {
+                break;
+            }
+            int v = 0;
+            while (*p >= '0' && *p <= '9') {
+                v = v * 10 + (*p++ - '0');
+            }
+            if (v <= 48 && !probe_pin_is_dangerous(v)) {
+                spoken_for |= 1ULL << v;
+                claimed++;
+            }
+        }
+        if (claimed) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"%d pin(s) are broken out to "
+                        "headers, so they are not the panel bus - excluded\"}",
+                        claimed);
+        }
     }
 
     /* A finger is an instrument, and the operator is already here. Anything
