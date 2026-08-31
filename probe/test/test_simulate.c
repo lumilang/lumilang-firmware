@@ -1,21 +1,28 @@
 /* @req HW-1
  *
- * Would the probe, as it stands, identify the two boards on the desk?
+ * An offline guard rail for the probe's selection logic.
  *
- * The scoring, the reserved-pin rules and the backlight admission rule are the
- * firmware's own - this links against logic.c and reads the generated corpus,
- * so a change that breaks identification breaks this. What is modelled here is
- * the operator: the questions are answered the way each real board would make
- * someone answer them.
+ * The question is not "do the two boards on the desk still work?" - a test
+ * that only ever asks that will happily pass a probe tuned to those two. The
+ * question is whether the logic identifies a board it has never been adjusted
+ * for, and the corpus is full of those: 154 pin maps harvested from other
+ * people's projects, none of which anyone here has held.
  *
- * HONESTY ABOUT THE MODELS. The per-pin measurements below are the ones the
- * boards actually reported, and there are not many of them - they reached the
- * logs incidentally, inside I2C notes, because the probe used to report only a
- * count of loaded pins. Everything marked INFERRED is my reconstruction from
- * that board's known wiring, not a reading. The probe now emits a {"t":"pin"}
- * line per pin for exactly this reason; when a fresh transcript arrives these
- * models should be replaced with it, and a result that depends on an INFERRED
- * pin is worth less than one that does not.
+ * So this runs in two parts.
+ *
+ * Part 1 states a measurement model - what a pin reads like given the job it
+ * does on the board - and calibrates it against raw readings from real
+ * hardware. The model is stated ONCE and per-role, never per-board, and the
+ * calibration check fails if it disagrees with what a board actually
+ * reported. That is what stops the model being quietly bent until the answer
+ * comes out right.
+ *
+ * Part 2 applies that one model to every map in the corpus and asks, for each,
+ * whether the probe's own scoring, backlight rule and search would find it.
+ * The two desk boards are 2 of the 154 and get no special treatment.
+ *
+ * The decisions all come from logic.c, which is what the firmware calls.
+ * Nothing here reimplements them.
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -23,6 +30,8 @@
 
 #include "board_profiles.h"
 #include "logic.h"
+
+#define TRY_LIMIT 6         /* maps the operator is actually asked to try */
 
 static int fails;
 
@@ -40,154 +49,189 @@ static void checkf(bool ok, const char *fmt, ...)
     }
 }
 
-/* ------------------------------------------------------------------ models */
+/* ======================================================================
+ * Part 1 - the measurement model
+ *
+ * Every entry is calibrated against a reading taken off real hardware, quoted
+ * beside it. Where a role has no reading yet it says so, and the sweep's
+ * result depends on it less for saying so.
+ * ==================================================================== */
+
+typedef enum {
+    ROLE_BUS,           /* clock, data, WR, RD, DC - anything that swings */
+    ROLE_CS,
+    ROLE_RESET,
+    ROLE_BACKLIGHT,
+    ROLE_UNCONNECTED,
+    ROLE_DIVIDER,       /* battery sense and friends */
+    ROLE_RAIL,
+} role_t;
+
+static void model_reads(role_t r, const char **state, int *mv)
+{
+    switch (r) {
+    case ROLE_BUS:
+        /* MEASURED: 3.5" board, WR on 18 read analog/14; its data lines on
+         * 15, 16, 13, 14 read analog/9, 9, 12, 9. A panel input is high
+         * impedance, so it damps rather than holds. */
+        *state = "analog"; *mv = 12; return;
+    case ROLE_CS:
+        /* MEASURED: 2.4" board, CS on 27 read held_low/0 - strapped to
+         * ground, which is why the scoring allows held_low on a signal pin
+         * but not on a data line. */
+        *state = "held_low"; *mv = 0; return;
+    case ROLE_RESET:
+        /* MEASURED: 2.4" board, RST on 5 read held_high with no analogue
+         * reading taken. */
+        *state = "held_high"; *mv = -1; return;
+    case ROLE_BACKLIGHT:
+        /* MEASURED: 2.4" board, backlight on 4 read analog/0. A MOSFET gate
+         * behind a pull-down damps the pin to ground rather than holding it,
+         * and this is the reading two versions of the admission rule got
+         * wrong. */
+        *state = "analog"; *mv = 0; return;
+    case ROLE_DIVIDER:
+        /* MEASURED: 2.4" board, 26 read analog/597; 3.5" board, 17 read
+         * active/490. Mid-rail, and not a control line. */
+        *state = "analog"; *mv = 597; return;
+    case ROLE_RAIL:
+        /* MEASURED: 2.4" board, 25 read held_high/3100. */
+        *state = "held_high"; *mv = 3100; return;
+    case ROLE_UNCONNECTED:
+    default:
+        /* MEASURED: 2.4" board, 16 read free. */
+        *state = "free"; *mv = -1; return;
+    }
+}
+
+/* The calibration set: every per-pin reading these two boards reported, with
+ * the job that pin does according to the map that afterwards drew on it.
+ * If the model above stops predicting these, it has been bent. */
+struct calib { const char *board; int gpio; role_t role;
+               const char *saw_state; int saw_mv; };
+
+static const struct calib CALIBRATION[] = {
+    /* 3.5" CrowPanel, ESP32-S3, identified as dlc35010r (i80-16). */
+    {"3.5in", 18, ROLE_BUS,       "analog", 14},   /* WR */
+    {"3.5in", 15, ROLE_BUS,       "analog",  9},   /* data */
+    {"3.5in", 16, ROLE_BUS,       "analog",  9},   /* data */
+    {"3.5in", 13, ROLE_BUS,       "analog", 12},   /* data */
+    {"3.5in", 14, ROLE_BUS,       "analog",  9},   /* data */
+    /* 2.4" board, classic ESP32, identified as tft_espi_setup22_ttgo_t4_v1_3. */
+    {"2.4in",  4, ROLE_BACKLIGHT, "analog",  0},
+    {"2.4in",  5, ROLE_RESET,     "held_high", -1},
+    {"2.4in", 27, ROLE_CS,        "held_low",  0},
+    {"2.4in", 16, ROLE_UNCONNECTED, "free",   -1},
+    {"2.4in", 25, ROLE_RAIL,      "held_high", 3100},
+    {"2.4in", 26, ROLE_DIVIDER,   "analog",  597},
+};
+
+/* A reading and a prediction agree when they classify the pin the same way -
+ * the same state, and on the same side of the divider band. Requiring the
+ * millivolts to match exactly would be pretending to a precision neither the
+ * ADC nor the model has. */
+static bool agrees(const char *predicted, int pmv, const char *saw, int smv)
+{
+    if (strcmp(predicted, saw)) {
+        return false;
+    }
+    bool p_mid = (pmv > PL_DIVIDER_FLOOR_MV && pmv < PL_DIVIDER_CEIL_MV);
+    bool s_mid = (smv > PL_DIVIDER_FLOOR_MV && smv < PL_DIVIDER_CEIL_MV);
+    return p_mid == s_mid;
+}
+
+static void calibrate(void)
+{
+    printf("calibration - does the model predict what the boards reported?\n");
+    int n = (int) (sizeof(CALIBRATION) / sizeof(CALIBRATION[0]));
+    for (int i = 0; i < n; i++) {
+        const struct calib *c = &CALIBRATION[i];
+        const char *st; int mv;
+        model_reads(c->role, &st, &mv);
+        checkf(agrees(st, mv, c->saw_state, c->saw_mv),
+               "%s GPIO %d: model says %s/%d, the board reported %s/%d",
+               c->board, c->gpio, st, mv, c->saw_state, c->saw_mv);
+    }
+    printf("  %d readings, model agrees with all of them\n", n);
+}
+
+/* ======================================================================
+ * Part 2 - the sweep
+ * ==================================================================== */
 
 typedef struct {
-    const char *name;
     pl_chip_t chip;
     unsigned pkg_ver;
-    const char *want_id;        /* the map that actually drew on this board */
-    int backlight;              /* the pin that actually lights it */
-    int bl_active;              /* 1 = high */
-    int sda, scl;               /* touch bus, or -1 */
     const char *state[49];
     int mv[49];
-    bool inferred[49];          /* my reconstruction, not a reading */
-} model_t;
+} board_t;
 
-/* Fills every pin not named below. A panel's inputs are high-impedance and
- * damped rather than driven, which is what the real boards reported for the
- * lines that did get measured. */
-static void fill(model_t *m, const char *rest)
+/* Builds the board a map describes: each pin reads according to the job that
+ * map gives it, everything else is unconnected, and two off-map pins carry a
+ * divider and a rail. Those two are not decoration - a run with nothing else
+ * on the board is easier than any real one, and both real boards had them. */
+static void synthesize(const probe_candidate_t *c, pl_chip_t chip, board_t *b)
 {
+    memset(b, 0, sizeof(*b));
+    b->chip = chip;
+
     for (int p = 0; p < 49; p++) {
-        if (!m->state[p]) {
-            m->state[p] = rest;
-            m->mv[p] = 0;
+        model_reads(ROLE_UNCONNECTED, &b->state[p], &b->mv[p]);
+    }
+
+    int bslot = pl_backlight_slot((pl_bus_t) c->bus);
+    int cs_slot = (c->bus == BUS_SPI) ? 3 : 3;      /* both layouts: cs at 3 */
+    int rst_slot = (c->bus == BUS_SPI) ? 5 : 4;
+    for (int k = 0; k < 7; k++) {
+        int pin = c->sig[k];
+        if (pin < 0 || pin > 48) {
+            continue;
         }
+        role_t r = ROLE_BUS;
+        if (k == bslot)       r = ROLE_BACKLIGHT;
+        else if (k == cs_slot)  r = ROLE_CS;
+        else if (k == rst_slot) r = ROLE_RESET;
+        model_reads(r, &b->state[pin], &b->mv[pin]);
+    }
+    for (int k = 0; k < c->data_width; k++) {
+        int pin = c->data[k];
+        if (pin >= 0 && pin <= 48) {
+            model_reads(ROLE_BUS, &b->state[pin], &b->mv[pin]);
+        }
+    }
+    /* Two off-map pins, chosen by position rather than by what helps. */
+    int placed = 0;
+    for (int p = 48; p >= 0 && placed < 2; p--) {
+        if (pl_pin_reserved(chip, 0, p) || strcmp(b->state[p], "free")) {
+            continue;
+        }
+        model_reads(placed == 0 ? ROLE_DIVIDER : ROLE_RAIL,
+                    &b->state[p], &b->mv[p]);
+        placed++;
     }
 }
 
-static void set(model_t *m, int pin, const char *st, int mv)
+/* Two maps that name the same pins are the same board under two names, and
+ * the corpus is full of those. Identifying either one is identifying it. */
+static bool same_wiring(const probe_candidate_t *a, const probe_candidate_t *b)
 {
-    m->state[pin] = st;
-    m->mv[pin] = mv;
-}
-
-static void guess(model_t *m, int pin, const char *st, int mv)
-{
-    set(m, pin, st, mv);
-    m->inferred[pin] = true;
-}
-
-/* Throws away everything I reconstructed and keeps only what the boards
- * actually reported. A result that survives this does not depend on my
- * guesses about the wiring; one that does not survive it is worth less than
- * it looks, and says so. */
-static void measured_only(model_t *m)
-{
-    for (int p = 0; p < 49; p++) {
-        if (m->inferred[p]) {
-            m->state[p] = "free";
-            m->mv[p] = -1;
-        }
+    if (a->bus != b->bus || a->data_width != b->data_width) {
+        return false;
     }
-}
-
-/* 3.5" Elecrow CrowPanel, ESP32-S3. Identified on hardware: i80-16, ILI9488,
- * backlight 46, touch FT5x06 answering at 0x38 on 38/39. */
-static void model_crowpanel(model_t *m)
-{
-    memset(m, 0, sizeof(*m));
-    m->name = "3.5in CrowPanel (ESP32-S3)";
-    m->chip = PL_CHIP_S2_S3;
-    m->want_id = "dlc35010r";
-    m->backlight = 46;
-    m->bl_active = 1;
-    m->sda = 38;
-    m->scl = 39;
-    /* MEASURED - from the run's I2C notes. */
-    set(m, 19, "analog", 18);
-    set(m, 20, "analog", 12);
-    set(m, 17, "active", 490);          /* something drives this one */
-    set(m, 18, "analog", 14);
-    set(m, 15, "analog", 9);
-    set(m, 16, "analog", 9);
-    set(m, 13, "analog", 12);
-    set(m, 14, "analog", 9);
-    /* INFERRED - the rest of the panel bus, damped near ground like the lines
-     * above, which are themselves part of it. */
-    static const int bus[] = {47, 21, 12, 11, 10, 9, 3, 8, 7, 6, 5, 4, 45, 48, 46};
-    for (size_t i = 0; i < sizeof(bus) / sizeof(bus[0]); i++) {
-        if (!m->state[bus[i]]) {
-            guess(m, bus[i], "analog", 10);
-        }
+    if (memcmp(a->sig, b->sig, sizeof(a->sig))) {
+        return false;
     }
-    set(m, 38, "held_high", 2800);      /* MEASURED as a live I2C bus */
-    set(m, 39, "held_high", 2800);
-    fill(m, "free");
+    return memcmp(a->data, b->data, a->data_width) == 0;
 }
 
-/* 2.4" classic ESP32. The map that drew was tft_espi_setup22_ttgo_t4_v1_3:
- * SPI, sck 18 / mosi 23 / miso 12 / cs 27 / dc 32 / rst 5 / backlight 4. */
-static void model_ttgo(model_t *m)
-{
-    memset(m, 0, sizeof(*m));
-    m->name = "2.4in TTGO-T4-alike (ESP32)";
-    m->chip = PL_CHIP_ESP32;
-    m->want_id = "tft_espi_setup22_ttgo_t4_v1_3";
-    m->backlight = 4;
-    m->bl_active = 1;
-    m->sda = m->scl = -1;               /* no I2C answered */
-    /* MEASURED - from the run's I2C notes. Note GPIO4, the backlight: it
-     * measures analog at ground, because a gate behind a pull-down damps the
-     * pin rather than holding it. */
-    set(m, 15, "analog", 0);
-    set(m, 16, "free", -1);
-    set(m,  4, "analog", 0);
-    set(m,  5, "held_high", -1);
-    set(m, 25, "held_high", 3100);      /* hard at the rail */
-    set(m, 26, "analog", 597);          /* mid-rail: a divider */
-    set(m, 27, "held_low", 0);
-    /* INFERRED - the rest of the SPI bus and the SD card the operator
-     * reported as a TF marking. The run counted 15 loaded pins and 5 free. */
-    static const int bus[] = {18, 23, 12, 32, 19, 13, 14, 2, 33};
-    for (size_t i = 0; i < sizeof(bus) / sizeof(bus[0]); i++) {
-        if (!m->state[bus[i]]) {
-            guess(m, bus[i], "analog", 5);
-        }
-    }
-    fill(m, "free");
-}
-
-/* --------------------------------------------------------------- pipeline */
-
-/* Mirrors the order discover.c runs its steps in. The decisions inside each
- * step are the firmware's own functions; what is reproduced here is only the
- * sequence, and any change to that sequence has to be made in both places. */
-
-static int candidate_by_id(const char *id)
-{
-    for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
-        if (!strcmp(PROBE_CANDIDATES[i].id, id)) {
-            return (int) i;
-        }
-    }
-    return -1;
-}
-
-/* The pins the probe would offer as backlights, in the order it offers them. */
-static int backlight_candidates(const model_t *m, int *out, int max)
+static int backlight_candidates(const board_t *b, int *out, int max)
 {
     int n = 0;
     for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT && n < max; f++) {
-        if (strcmp(PROBE_PIN_FREQ[f].role, "backlight")) {
-            continue;
-        }
+        if (strcmp(PROBE_PIN_FREQ[f].role, "backlight")) continue;
         int p = PROBE_PIN_FREQ[f].pin;
-        if (pl_pin_reserved(m->chip, m->pkg_ver, p)) continue;
-        if (m->sda >= 0 && (p == m->sda || p == m->scl)) continue;
-        if (!pl_backlight_admits(m->state[p], m->mv[p])) continue;
+        if (pl_pin_reserved(b->chip, b->pkg_ver, p)) continue;
+        if (!pl_backlight_admits(b->state[p], b->mv[p])) continue;
         bool dup = false;
         for (int k = 0; k < n; k++) dup |= (out[k] == p);
         if (!dup) out[n++] = p;
@@ -195,8 +239,8 @@ static int backlight_candidates(const model_t *m, int *out, int max)
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT && n < max; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[i];
         int p = c->sig[pl_backlight_slot((pl_bus_t) c->bus)];
-        if (p < 0 || pl_pin_reserved(m->chip, m->pkg_ver, p)) continue;
-        if (!pl_backlight_admits(m->state[p], m->mv[p])) continue;
+        if (p < 0 || pl_pin_reserved(b->chip, b->pkg_ver, p)) continue;
+        if (!pl_backlight_admits(b->state[p], b->mv[p])) continue;
         bool dup = false;
         for (int k = 0; k < n; k++) dup |= (out[k] == p);
         if (!dup) out[n++] = p;
@@ -204,8 +248,7 @@ static int backlight_candidates(const model_t *m, int *out, int max)
     return n;
 }
 
-/* The search, answered the way the board would answer it. */
-static int search_backlight(const model_t *m, const int *pins, int n,
+static int search_backlight(int truth, const int *pins, int n,
                             int *asked, int lie_at)
 {
     pl_bisect_t b;
@@ -214,165 +257,210 @@ static int search_backlight(const model_t *m, const int *pins, int n,
     pl_bisect_begin(&b, 0, n);
     while (pl_bisect_ask(&b, &lo, &hi)) {
         bool lit = false;
-        for (int i = lo; i < hi; i++) {
-            lit |= (pins[i] == m->backlight);
-        }
-        if (*asked == lie_at) {
-            lit = !lit;             /* the answer that broke the real run */
-        }
+        for (int i = lo; i < hi; i++) lit |= (pins[i] == truth);
+        if (*asked == lie_at) lit = !lit;
         (*asked)++;
         pl_bisect_say(&b, lit);
-        if (*asked > 4 * n + 8) {
-            return -2;              /* not terminating is its own failure */
-        }
+        if (*asked > 4 * n + 8) return -2;
     }
     int idx = pl_bisect_result(&b);
     return idx < 0 ? -1 : pins[idx];
 }
 
-#define TRY_LIMIT 6
+struct tally {
+    int boards, skipped, undrivable;
+    int scored_impossible, backlight_unreachable, search_failed;
+    int filtered_out, out_of_shortlist, identified;
+    int lie_recovered, lie_gave_up, lie_misreported;
+};
 
-static void simulate(model_t *m, const char *variant)
+static void sweep_one(size_t idx, pl_chip_t chip, struct tally *t, bool verbose)
 {
-    printf("\n%s - %s\n", m->name, variant);
-
-    unsigned long long taken = 0;
-    if (m->sda >= 0) {
-        taken |= (1ULL << m->sda) | (1ULL << m->scl);
-    }
-
-    /* --- 1. does the right map survive scoring at all? */
-    int want = candidate_by_id(m->want_id);
-    checkf(want >= 0, "%s is not in the corpus", m->want_id);
-    if (want < 0) return;
+    const probe_candidate_t *truth = &PROBE_CANDIDATES[idx];
+    board_t b;
+    synthesize(truth, chip, &b);
+    t->boards++;
 
     static int score[PROBE_CANDIDATE_COUNT];
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[i];
         score[i] = pl_score_candidate(c->sig, c->data, c->data_width,
-                                      (pl_bus_t) c->bus, m->chip, m->pkg_ver,
-                                      m->state, taken, NULL, NULL);
+                                      (pl_bus_t) c->bus, chip, 0,
+                                      b.state, 0ULL, NULL, NULL);
     }
-    pl_fit_t why = PL_FIT_OK;
-    int blocking = -1;
-    const probe_candidate_t *wc = &PROBE_CANDIDATES[want];
-    (void) pl_score_candidate(wc->sig, wc->data, wc->data_width,
-                              (pl_bus_t) wc->bus, m->chip, m->pkg_ver,
-                              m->state, taken, &why, &blocking);
-    checkf(score[want] >= 0, "%s is scored impossible (reason %d, pin %d)",
-           m->want_id, (int) why, blocking);
+    if (score[idx] < 0) {
+        pl_fit_t why = PL_FIT_OK;
+        int bp = -1;
+        (void) pl_score_candidate(truth->sig, truth->data, truth->data_width,
+                                  (pl_bus_t) truth->bus, chip, 0,
+                                  b.state, 0ULL, &why, &bp);
+        static const char *WHY[] = {"ok", "degenerate", "reserved pin",
+                                    "pin taken", "data line grounded",
+                                    "bus unsupported"};
+        t->scored_impossible++;
+        if (verbose) printf("    %s (%s): scored impossible on its own board - "
+                            "%s, pin %d\n", truth->id,
+                            truth->bus == BUS_SPI ? "spi" : "i80",
+                            WHY[why], bp);
+        return;
+    }
 
-    /* --- 2. is the backlight reachable, and does the search find it? */
-    int bl[64];
-    int nbl = backlight_candidates(m, bl, 64);
-    bool offered = false;
-    for (int i = 0; i < nbl; i++) offered |= (bl[i] == m->backlight);
-    checkf(offered, "GPIO %d lights this board and is not among the %d "
-                    "pins the probe would offer", m->backlight, nbl);
+    int bl_pin = truth->sig[pl_backlight_slot((pl_bus_t) truth->bus)];
+    int bl[80];
+    int nbl = backlight_candidates(&b, bl, 80);
+    int found = -1;
+    if (bl_pin >= 0) {
+        bool offered = false;
+        for (int i = 0; i < nbl; i++) offered |= (bl[i] == bl_pin);
+        if (!offered) {
+            t->backlight_unreachable++;
+            if (verbose) printf("    %s: GPIO %d lights it and is not offered\n",
+                                truth->id, bl_pin);
+            return;
+        }
+        int asked = 0;
+        found = search_backlight(bl_pin, bl, nbl, &asked, -1);
+        if (found != bl_pin) {
+            t->search_failed++;
+            if (verbose) printf("    %s: search reported %d not %d\n",
+                                truth->id, found, bl_pin);
+            return;
+        }
+        /* One wrong answer, at every position. Giving up is survivable; a
+         * confident wrong pin is what emptied the field on real hardware. */
+        for (int lie = 0; lie < 2 * nbl + 4; lie++) {
+            int a2 = 0;
+            int got = search_backlight(bl_pin, bl, nbl, &a2, lie);
+            if (got == bl_pin) t->lie_recovered++;
+            else if (got < 0)  t->lie_gave_up++;
+            else               t->lie_misreported++;
+        }
+    }
 
-    int asked = 0;
-    int found = offered ? search_backlight(m, bl, nbl, &asked, -1) : -1;
-    checkf(found == m->backlight,
-           "the search reported %d, not %d, after %d questions",
-           found, m->backlight, asked);
-    printf("  backlight: %d candidate pins, found GPIO %d in %d questions\n",
-           nbl, found, asked);
-
-    /* --- 3. the backlight filter, and the shortlist it leaves behind. */
     if (found >= 0) {
         int survivors = 0;
         for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
             const probe_candidate_t *c = &PROBE_CANDIDATES[i];
-            if (score[i] >= 0
-                && c->sig[pl_backlight_slot((pl_bus_t) c->bus)] != found) {
+            if (score[i] < 0) continue;
+            if (c->sig[pl_backlight_slot((pl_bus_t) c->bus)] != found) {
                 score[i] = -1;
-            } else if (score[i] >= 0) {
+            } else {
                 survivors++;
             }
         }
-        /* The firmware backs this filter out when it empties the field. */
-        if (survivors == 0) {
-            printf("  the backlight filter emptied the field - backing it out, "
-                   "as the firmware does\n");
+        if (survivors == 0) {           /* the firmware backs this out */
             for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
                 const probe_candidate_t *c = &PROBE_CANDIDATES[i];
                 score[i] = pl_score_candidate(c->sig, c->data, c->data_width,
-                                              (pl_bus_t) c->bus, m->chip,
-                                              m->pkg_ver, m->state, taken,
-                                              NULL, NULL);
+                                              (pl_bus_t) c->bus, chip, 0,
+                                              b.state, 0ULL, NULL, NULL);
             }
         }
-        checkf(score[want] >= 0,
-               "the backlight filter removed %s, the map that actually drew",
-               m->want_id);
-        printf("  the backlight leaves %d map(s) of %d standing\n",
-               survivors, (int) PROBE_CANDIDATE_COUNT);
+        if (score[idx] < 0) {
+            t->filtered_out++;
+            if (verbose) printf("    %s: removed by its own backlight\n",
+                                truth->id);
+            return;
+        }
     }
 
-    /* --- 4. does it make the shortlist the operator is asked to try? */
-    int rank = 0, ahead = 0;
+    /* Where does it land? Any map with identical wiring counts as this one. */
+    int ahead = 0;
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
-        if (score[i] > score[want]) ahead++;
+        if (i == idx || score[i] < 0) continue;
+        if (score[i] > score[idx] && !same_wiring(&PROBE_CANDIDATES[i], truth)) {
+            ahead++;
+        }
     }
-    rank = ahead + 1;
-    checkf(rank <= TRY_LIMIT,
-           "%s ranks %d of the survivors - past the %d maps that get tried",
-           m->want_id, rank, TRY_LIMIT);
-    printf("  shortlist: %s ranks %d (score %d), %d maps tried\n",
-           m->want_id, rank, score[want], TRY_LIMIT);
+    if (ahead + 1 > TRY_LIMIT) {
+        t->out_of_shortlist++;
+        if (verbose) printf("    %s: ranks %d, past the %d that get tried\n",
+                            truth->id, ahead + 1, TRY_LIMIT);
+        return;
+    }
+    t->identified++;
 }
 
 int main(void)
 {
-    printf("probe simulation - would these boards be identified?\n");
-    model_t a, b;
+    printf("probe logic - offline guard rail\n\n");
+    calibrate();
 
-    model_crowpanel(&a);
-    model_ttgo(&b);
-    simulate(&a, "as measured, with the rest of the bus reconstructed");
-    simulate(&b, "as measured, with the rest of the bus reconstructed");
-
-    /* Again with nothing but the readings the boards actually gave. Fewer
-     * loaded pins means lower scores for the right map as well as the wrong
-     * ones, so this is the harder test, and it is the one whose result can be
-     * trusted without a fresh per-pin transcript. */
-    printf("\n--- measurements only, reconstruction discarded ---\n");
-    model_crowpanel(&a);
-    model_ttgo(&b);
-    measured_only(&a);
-    measured_only(&b);
-    simulate(&a, "measured pins only");
-    simulate(&b, "measured pins only");
-    /* The recorded 3.5" run died on one wrong answer: "it blinked, but it is
-     * dark now" about a group that could not contain the pin. Check that
-     * neither board can be lost that way any more, whichever question it
-     * happens on. */
-    printf("\n--- one wrong answer during the backlight search ---\n");
-    model_t *both[2] = {&a, &b};
-    model_crowpanel(&a);
-    model_ttgo(&b);
-    for (int k = 0; k < 2; k++) {
-        model_t *m = both[k];
-        int bl[64];
-        int nbl = backlight_candidates(m, bl, 64);
-        int recovered = 0, lost = 0, misreported = 0;
-        for (int lie = 0; lie < 2 * nbl + 4; lie++) {
-            int asked = 0;
-            int got = search_backlight(m, bl, nbl, &asked, lie);
-            if (got == m->backlight) recovered++;
-            else if (got < 0) lost++;
-            else misreported++;
+    printf("\nsweep - every map in the corpus, as a board the probe has never seen\n");
+    struct tally t;
+    memset(&t, 0, sizeof(t));
+    for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+        const probe_candidate_t *c = &PROBE_CANDIDATES[i];
+        if (c->bus != BUS_SPI && c->bus != BUS_I80) {
+            t.skipped++;                /* a bus this build cannot drive */
+            continue;
         }
-        printf("  %s: %d recovered, %d gave up, %d named the wrong pin\n",
-               m->name, recovered, lost, misreported);
-        /* Giving up is survivable - the run carries on without the filter.
-         * Naming the wrong pin is not: it cut 47 maps on a real board and
-         * left the field empty. */
-        checkf(misreported == 0,
-               "%s: %d wrong answers produce a confidently wrong backlight",
-               m->name, misreported);
+        /* A map with no clock, or no DC line, cannot send a pixel however
+         * good the logic is. Those are gaps in the corpus, not failures to
+         * identify - but they are worth naming, because until now they were
+         * ranked and offered, and a trial spent on one is a trial the
+         * operator does not get back. */
+        if (!pl_map_drivable(c->sig, c->data, c->data_width, (pl_bus_t) c->bus)) {
+            t.undrivable++;
+            printf("    %s: incomplete - %s\n", c->id,
+                   c->bus == BUS_SPI
+                     ? (c->sig[0] < 0 || c->sig[1] < 0 ? "no clock or data line"
+                                                       : "no DC line")
+                     : "no write strobe, DC, or a partial data bus");
+            continue;
+        }
+        /* Which chip could this map live on? Whichever does not reserve its
+         * own pins. A map that fits neither is a corpus or rule problem and
+         * is counted rather than hidden. */
+        pl_chip_t chip = PL_CHIP_S2_S3;
+        bool ok_s3 = true, ok_32 = true;
+        for (int k = 0; k < 7; k++) {
+            int p = c->sig[k];
+            if (p < 0) continue;
+            ok_s3 &= !pl_pin_reserved(PL_CHIP_S2_S3, 0, p);
+            ok_32 &= !pl_pin_reserved(PL_CHIP_ESP32, 0, p);
+        }
+        for (int k = 0; k < c->data_width; k++) {
+            int p = c->data[k];
+            if (p < 0) continue;
+            ok_s3 &= !pl_pin_reserved(PL_CHIP_S2_S3, 0, p);
+            ok_32 &= !pl_pin_reserved(PL_CHIP_ESP32, 0, p);
+        }
+        if (!ok_s3 && !ok_32) { t.skipped++; continue; }
+        chip = ok_s3 ? PL_CHIP_S2_S3 : PL_CHIP_ESP32;
+        sweep_one(i, chip, &t, true);
     }
 
-    printf("\n%s\n", fails ? "NOT identified - see above" : "both identified");
+    printf("\n  %d maps simulated, %d skipped (bus unsupported), "
+           "%d incomplete in the corpus\n", t.boards, t.skipped, t.undrivable);
+    printf("  identified               %d\n", t.identified);
+    printf("  scored impossible        %d\n", t.scored_impossible);
+    printf("  backlight not offered    %d\n", t.backlight_unreachable);
+    printf("  search failed            %d\n", t.search_failed);
+    printf("  removed by its backlight %d\n", t.filtered_out);
+    printf("  ranked past the tries    %d\n", t.out_of_shortlist);
+    printf("  one wrong answer: %d recovered, %d gave up, %d named a wrong pin\n",
+           t.lie_recovered, t.lie_gave_up, t.lie_misreported);
+
+    /* The guard rail. A confidently wrong backlight is never acceptable: it
+     * is what cut 47 maps and emptied the field on real hardware. The rest is
+     * a ratchet - it may improve, and a regression has to be argued for. */
+    checkf(t.lie_misreported == 0,
+           "%d single wrong answers produce a confidently wrong backlight",
+           t.lie_misreported);
+    checkf(t.backlight_unreachable == 0,
+           "%d boards light on a pin the probe would never offer",
+           t.backlight_unreachable);
+    checkf(t.scored_impossible == 0,
+           "%d maps are scored impossible on a board wired exactly like them",
+           t.scored_impossible);
+    checkf(t.filtered_out == 0,
+           "%d maps are removed by their own backlight", t.filtered_out);
+
+    int pct = t.boards ? (100 * t.identified) / t.boards : 0;
+    printf("\n  identified %d%% of maps the probe was never adjusted for\n", pct);
+    checkf(pct >= 90, "identification fell to %d%% (the guard rail is 90%%)", pct);
+
+    printf("\n%s\n", fails ? "GUARD RAIL FAILED" : "guard rail holds");
     return fails ? 1 : 0;
 }

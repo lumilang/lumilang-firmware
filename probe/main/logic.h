@@ -148,3 +148,18 @@ int pl_score_candidate(const signed char *sig, const signed char *data,
 
 /* True when a measured state means something is holding or damping the pin. */
 bool pl_measured_loaded(const char *state);
+
+/* True when a map carries enough to actually drive the panel.
+ *
+ * This replaces a cruder test that counted distinct pins in the seven signal
+ * slots and called anything with fewer than three a placeholder. That is two
+ * questions mixed together, and the corpus contains all four combinations. A
+ * 16-bit parallel map with WR, DC and sixteen good data lines but no CS, RST
+ * or backlight is a perfectly drivable board - CS and RST pass to esp_lcd as
+ * -1 - and it was being discarded as a placeholder because the check never
+ * looked at the data bus. Meanwhile {0,0,0,0,0,0,-1} really is a placeholder,
+ * and has three "distinct" pins by nobody's useful definition.
+ *
+ * So: what does each bus actually need to send a pixel? */
+bool pl_map_drivable(const signed char *sig, const signed char *data,
+                     int data_width, pl_bus_t bus);

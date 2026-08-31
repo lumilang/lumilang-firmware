@@ -202,10 +202,10 @@ int pl_score_candidate(const signed char *sig, const signed char *data,
     pl_fit_t w = PL_FIT_OK;
     int bp = -1, s = 0;
 
-    /* A map whose signals are all the same pin is not a map. Several corpus
-     * entries are placeholders whose pins never got filled in, and trying one
-     * wastes the operator's only scarce resource. */
-    if (pl_signals_degenerate(sig, 7, 3)) {
+    /* Enough of a map to send a pixel with? Several corpus entries are
+     * placeholders whose pins never got filled in, and trying one wastes the
+     * operator's only scarce resource. */
+    if (!pl_map_drivable(sig, data, data_width, bus)) {
         w = PL_FIT_DEGENERATE;
         goto out;
     }
@@ -253,4 +253,38 @@ out:
     if (why) *why = w;
     if (blocking_pin) *blocking_pin = bp;
     return (w == PL_FIT_OK) ? s : -1;
+}
+
+bool pl_map_drivable(const signed char *sig, const signed char *data,
+                     int data_width, pl_bus_t bus)
+{
+    /* A map whose assigned pins are all the same pin is a corpus entry
+     * nobody filled in. One distinct value is the giveaway, not three. */
+    if (pl_signals_degenerate(sig, 7, 2)) {
+        return false;
+    }
+    if (bus == PL_BUS_SPI) {
+        /* Clock, data out, and the command/data select. Without any of the
+         * three there is nothing to send or no way to say what it is. MISO is
+         * optional - most panels never answer - and so are CS and RST. */
+        return sig[0] >= 0 && sig[1] >= 0 && sig[4] >= 0;
+    }
+    if (bus == PL_BUS_I80) {
+        /* Write strobe, command/data select, and a data bus wide enough to
+         * be one, with every line of it known. A half-known bus is worse than
+         * none: it writes garbage to the pins it does know. */
+        if (sig[0] < 0 || sig[2] < 0) {
+            return false;
+        }
+        if (data_width != 8 && data_width != 16) {
+            return false;
+        }
+        for (int i = 0; i < data_width; i++) {
+            if (data[i] < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
 }

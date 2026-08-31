@@ -523,9 +523,10 @@ bool probe_discover(void)
      * own for one line of JSON. A task stack is the wrong place for either. */
     static const char *state[49];
     static int mv[49];
+    static probe_pin_reading_t raw[49];
     int loaded = 0, freep = 0;
     for (int p = 0; p < 49; p++) {
-        state[p] = probe_pin_observe(p, &mv[p]);
+        state[p] = probe_pin_observe_ex(p, &mv[p], &raw[p]);
         if (!strcmp(state[p], "free")) {
             freep++;
         } else if (measured_loaded(state[p])) {
@@ -545,7 +546,11 @@ bool probe_discover(void)
             continue;               /* never measured, or never ours to drive */
         }
         probe_emitf("{\"t\":\"pin\",\"gpio\":%d,\"state\":\"%s\",\"mv\":%d,"
-                    "\"bl_ok\":%s}", p, state[p], mv[p],
+                    "\"up\":%d,\"dn\":%d,\"mv_up\":%d,\"mv_dn\":%d,"
+                    "\"driven\":%s,\"bl_ok\":%s}",
+                    p, state[p], mv[p], raw[p].digital_up, raw[p].digital_dn,
+                    raw[p].mv_up, raw[p].mv_dn,
+                    raw[p].moved ? "true" : "false",
                     pl_backlight_admits(state[p], mv[p]) ? "true" : "false");
     }
     probe_emitf("{\"t\":\"inventory\",\"loaded\":%d,\"free\":%d,\"note\":\"loaded "

@@ -193,6 +193,17 @@ static int read_mv(int gpio)
 
 const char *probe_pin_observe(int gpio, int *out_mv)
 {
+    return probe_pin_observe_ex(gpio, out_mv, NULL);
+}
+
+const char *probe_pin_observe_ex(int gpio, int *out_mv,
+                                 probe_pin_reading_t *out)
+{
+    if (out) {
+        out->digital_up = out->digital_dn = -1;
+        out->mv_up = out->mv_dn = -1;
+        out->moved = false;
+    }
     if (probe_pin_is_dangerous(gpio)) {
         return "reserved";
     }
@@ -217,6 +228,13 @@ const char *probe_pin_observe(int gpio, int *out_mv)
     int mv = read_mv(gpio);
     if (out_mv) {
         *out_mv = mv;
+    }
+    if (out) {
+        out->digital_up = pu;
+        out->digital_dn = pd;
+        out->mv_up = mv_pu;
+        out->mv_dn = mv;
+        out->moved = moved;
     }
     /* Leave it as a plain input so observing costs nothing afterwards. */
     gpio_config_t off = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT};

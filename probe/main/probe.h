@@ -152,7 +152,26 @@ void probe_pins_suggest(const char *role, const struct probe_board_s *b);
  * "free" (follows an internal pull both ways), "held_high", "held_low",
  * "analog" (parked at mid-rail by a divider - reads as a logic level and is
  * not one), "unstable", "reserved" or "unusable". mv is -1 with no ADC. */
+/* Everything one observation produces, not just the word it is filed under.
+ *
+ * The classification is lossy on purpose - the probe has to act on something -
+ * but the loss is expensive offline: "analog at 0 mV" is a MOSFET gate behind
+ * a pull-down and "analog at 597 mV" is a battery divider, and once both are
+ * called "analog" no transcript can tell them apart afterwards. Two rules for
+ * choosing backlight pins were written against the word and were wrong on real
+ * hardware; the numbers that showed it were in the log by accident.
+ *
+ * These are the raw readings the classification is derived from, so a rule can
+ * be re-derived from a recorded run instead of from another flash cycle. */
+typedef struct {
+    int digital_up, digital_dn;     /* the pin's level under each internal pull */
+    int mv_up, mv_dn;               /* and what the ADC read under each */
+    bool moved;                     /* changed while held: something drives it */
+} probe_pin_reading_t;
+
 const char *probe_pin_observe(int gpio, int *out_mv);
+const char *probe_pin_observe_ex(int gpio, int *out_mv,
+                                 probe_pin_reading_t *out);
 void probe_pins_observe_all(void);
 
 /* Find an I2C touch bus nobody wrote down: narrow to externally pulled-up
