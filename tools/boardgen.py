@@ -314,6 +314,7 @@ def main():
     a("")
     a("static const probe_candidate_t PROBE_CANDIDATES[] = {")
     ncand = 0
+    own_wirings = set()
     # The boards we own go in the same pool as everything else. Their pin maps
     # are schematic-verified so they are worth trusting more, but the probe
     # must not be told which board is on the desk - finding that out is the
@@ -331,6 +332,11 @@ def main():
             b["w"], b["h"],
             ", ".join(str(v) for v in sig[:7]),
             ", ".join(str(x) for x in b["data"]), b["dwidth"]))
+        norm = lambda v: -1 if v < 0 else v
+        own_wirings.add((
+            {"spi": "spi", "i80": "i80", "parallel": "i80", "rgb": "rgb"}[b["bus"]],
+            tuple(norm(v) for v in sig[:7]),
+            tuple(x for x in b["data"] if x >= 0)))
         ncand += 1
     if ref_path.exists():
         seen_w = {}
@@ -353,6 +359,12 @@ def main():
             if all(v == PIN_UNKNOWN for v in sig) and not data:
                 continue
             key = (bus, tuple(sig), tuple(data))
+            # Several of our own boards are also in the harvested corpus.
+            # Offering the same wiring twice spends a question to learn
+            # nothing, so the verified copy stands for both.
+            if (bus, tuple(-1 if v < 0 else v for v in sig),
+                    tuple(x for x in data if x >= 0)) in own_wirings:
+                continue
             if key in seen_w:
                 seen_w[key].append(rb["id"])
                 continue

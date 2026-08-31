@@ -21,6 +21,8 @@
 
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
+#include "driver/spi_master.h"
+#include "esp_lcd_ili9341.h"
 #include "esp_lcd_ili9488.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
@@ -36,6 +38,7 @@
 #define STRIP_ROWS 20
 
 static esp_lcd_i80_bus_handle_t   s_i80;
+static bool                       s_spi_bus_up;
 static esp_lcd_panel_io_handle_t  s_io;
 static esp_lcd_panel_handle_t     s_panel;
 static esp_lcd_touch_handle_t     s_touch;
@@ -152,6 +155,19 @@ bool probe_panel_is_up(void)
     return s_panel != NULL;
 }
 
+/* The candidate names its controller, so use that driver rather than
+ * initialising every panel as the one board we started with. An ILI9341 given
+ * ILI9488's init sequence may light and will not be right. */
+static esp_err_t new_panel_for(const char *controller,
+                               const esp_lcd_panel_dev_config_t *cfg,
+                               esp_lcd_panel_handle_t *out)
+{
+    if (controller && strstr(controller, "9341")) {
+        return esp_lcd_new_panel_ili9341(s_io, cfg, out);
+    }
+    return esp_lcd_new_panel_ili9488(s_io, cfg, 0, out);
+}
+
 void probe_panel_down(void)
 {
     /* Hand the backlight back as an input rather than leaving it driven; a
@@ -166,12 +182,72 @@ void probe_panel_down(void)
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
     if (s_io)    { esp_lcd_panel_io_del(s_io);  s_io = NULL; }
     if (s_i80)   { esp_lcd_del_i80_bus(s_i80);  s_i80 = NULL; }
+    if (s_spi_bus_up) { spi_bus_free(SPI2_HOST); s_spi_bus_up = false; }
     s_up = NULL;
 }
 
 bool probe_panel_up(const probe_board_t *b)
 {
     probe_panel_down();
+
+    if (b->bus == BUS_SPI) {
+        /* sig is sck, mosi, miso, cs, dc, rst, backlight */
+        spi_bus_config_t sp = {
+            .sclk_io_num = lcd_pin(b->sig[0]),
+            .mosi_io_num = lcd_pin(b->sig[1]),
+            .miso_io_num = lcd_pin(b->sig[2]),
+            .quadwp_io_num = -1,
+            .quadhd_io_num = -1,
+            .max_transfer_sz = b->width * STRIP_ROWS * (int) sizeof(uint16_t),
+        };
+        if (spi_bus_initialize(SPI2_HOST, &sp, SPI_DMA_CH_AUTO) != ESP_OK) {
+            probe_emitf("{\"t\":\"err\",\"msg\":\"spi bus refused these pins\"}");
+            return false;
+        }
+        s_spi_bus_up = true;
+        esp_lcd_panel_io_spi_config_t io_cfg = {
+            .cs_gpio_num = lcd_pin(b->sig[3]),
+            .dc_gpio_num = lcd_pin(b->sig[4]),
+            .spi_mode = 0,
+            .pclk_hz = s_pclk_hz,
+            .trans_queue_depth = 4,
+            .lcd_cmd_bits = 8,
+            .lcd_param_bits = 8,
+            .on_color_trans_done = on_trans_done,
+        };
+        if (!s_flushed) {
+            s_flushed = xSemaphoreCreateCounting(16, 0);
+        }
+        if (esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) SPI2_HOST,
+                                     &io_cfg, &s_io) != ESP_OK) {
+            probe_emitf("{\"t\":\"err\",\"msg\":\"spi panel io failed\"}");
+            probe_panel_down();
+            return false;
+        }
+        esp_lcd_panel_dev_config_t pc = {
+            .reset_gpio_num = lcd_pin(b->sig[5]),
+            .bits_per_pixel = 16,
+            .rgb_ele_order = s_bgr ? LCD_RGB_ELEMENT_ORDER_BGR
+                                   : LCD_RGB_ELEMENT_ORDER_RGB,
+        };
+        if (new_panel_for(b->controller, &pc, &s_panel) != ESP_OK) {
+            probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
+            probe_panel_down();
+            return false;
+        }
+        esp_lcd_panel_reset(s_panel);
+        esp_lcd_panel_init(s_panel);
+        esp_lcd_panel_swap_xy(s_panel, b->swap_xy);
+        esp_lcd_panel_mirror(s_panel, b->mirror_x, b->mirror_y);
+        esp_lcd_panel_disp_on_off(s_panel, true);
+        backlight(b, true);
+        s_up = b;
+        s_last = b;
+        probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
+                    "\"bus\":\"spi\",\"size\":\"%dx%d\",\"up\":true}",
+                    b->id, b->controller, b->width, b->height);
+        return true;
+    }
 
     esp_lcd_i80_bus_config_t bus_cfg = {
         .dc_gpio_num = lcd_pin(b->sig[2]),
@@ -216,7 +292,7 @@ bool probe_panel_up(const probe_board_t *b)
         .rgb_ele_order = s_bgr ? LCD_RGB_ELEMENT_ORDER_BGR
                                : LCD_RGB_ELEMENT_ORDER_RGB,
     };
-    if (esp_lcd_new_panel_ili9488(s_io, &pcfg, 0, &s_panel) != ESP_OK) {
+    if (new_panel_for(b->controller, &pcfg, &s_panel) != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
         probe_panel_down();
         return false;

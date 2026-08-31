@@ -142,24 +142,36 @@ bool probe_discover(void)
      * here can establish any of them. */
     /* Named-only labels. These explain loading; they never exclude, because a
      * name on a connector does not say which pin is behind it. */
+    /* A board carries several of these at once, so ask until there are no
+     * more rather than making one of them stand for all of them. */
     static const probe_option_t MARKS[] = {
         {"tf",   "TF / microSD"},
         {"bat",  "BAT / battery"},
         {"spk",  "SPK / speaker"},
         {"uart", "UART1 or a second serial header"},
-        {"none", "None of these"},
+        {"i2c",  "I2C header"},
+        {"gpio", "A GPIO / expansion header"},
+        {"done", "That is all of them"},
     };
-    int mk = probe_ask("board.marks",
-                       "Which of these are printed on the board? Pick the most "
-                       "prominent - each explains pins that are loaded but are "
-                       "not the panel",
-                       PROBE_UI_SELECT, MARKS, 5, 90000);
-    if (mk >= 0 && mk != 4) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"%s noted. It accounts for loaded "
-                    "pins that are not the panel, so their loading is not "
-                    "evidence for a candidate - but its pins are not "
-                    "identified, so nothing is excluded on this alone\"}",
-                    MARKS[mk].label);
+    int marks = 0;
+    for (int round = 0; round < 6; round++) {
+        int mk = probe_ask("board.marks",
+                           round == 0
+                             ? "Which of these are printed on the board? Each "
+                               "explains pins that are loaded but are not the "
+                               "panel - you will be asked again for the rest"
+                             : "Any others printed on the board?",
+                           PROBE_UI_SELECT, MARKS, 7, 90000);
+        if (mk < 0 || mk == 6) {
+            break;
+        }
+        marks++;
+        probe_emitf("{\"t\":\"note\",\"msg\":\"%s noted - it accounts for loaded "
+                    "pins that are not the panel. Its pins are not identified, "
+                    "so nothing is excluded on this alone\"}", MARKS[mk].label);
+    }
+    if (marks) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"%d marking(s) noted\"}", marks);
     }
 
     /*
@@ -278,8 +290,9 @@ bool probe_discover(void)
                 s += 1;
             }
         }
-        /* Only buses this build can actually drive are worth offering. */
-        if (c->bus != BUS_I80) {
+        /* Only buses this build can actually drive are worth offering. RGB
+         * still is not one - it needs a framebuffer this chip may not have. */
+        if (c->bus != BUS_I80 && c->bus != BUS_SPI) {
             impossible = true;
         }
         score[i] = impossible ? -1 : s;
@@ -357,9 +370,10 @@ bool probe_discover(void)
         order[n++] = best;
         const probe_candidate_t *c = &PROBE_CANDIDATES[best];
         probe_emitf("{\"t\":\"candidate\",\"rank\":%d,\"id\":\"%s\","
-                    "\"controller\":\"%s\",\"bus\":\"i80-%d\",\"score\":%d,"
+                    "\"controller\":\"%s\",\"bus\":\"%s\",\"score\":%d,"
                     "\"also_known_as\":\"%s\"}",
-                    n, c->id, c->controller, c->data_width, score[best], c->aliases);
+                    n, c->id, c->controller,
+                    c->bus == BUS_SPI ? "spi" : "i80", score[best], c->aliases);
     }
     if (n == 0) {
         probe_emitf("{\"t\":\"note\",\"msg\":\"every candidate needs a pin this chip "
@@ -428,9 +442,15 @@ bool probe_discover(void)
                     c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4], c->sig[5]);
         return true;
     }
-    probe_emitf("{\"t\":\"done\",\"note\":\"none of the shortlist lit the panel. The "
-                "pin set may still be right with WR or DC wrong - try: pins wr, "
-                "and pins dc\"}");
+    /* Out of candidates is not the end of the road - the best-scoring map may
+     * be correct with one setting wrong, and that is a shorter list than
+     * another candidate. */
+    probe_emitf("{\"t\":\"note\",\"msg\":\"no candidate showed anything. The best "
+                "map may still be right with a setting wrong, so working "
+                "through those before giving up\"}");
+    if (probe_panel_up_candidate(&PROBE_CANDIDATES[order[0]])) {
+        return probe_rescue_white();
+    }
     return false;
 }
 /* @req end */
