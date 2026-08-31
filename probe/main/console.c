@@ -67,13 +67,34 @@ size_t probe_stack_headroom(void)
     return uxTaskGetStackHighWaterMark(NULL);
 }
 
+/* Every report line goes through here, and every one of them is JSON.
+ *
+ * vsnprintf truncates silently and returns what it *would* have written, which
+ * is the only warning anyone gets. A truncated line is not a shorter report; it
+ * is an unparseable one - the closing brace is gone - so a viewer drops it and
+ * the fact it carried disappears without an error anywhere. Two lines in
+ * discover.c are already split in two by hand with a comment saying "both on
+ * one exceeds the emit buffer", which is a rule enforced by whoever last
+ * counted the characters.
+ *
+ * So the truncation is detected and the line is replaced with a valid one that
+ * says what was lost. Dropping a line loudly is recoverable; corrupting one
+ * quietly is the failure mode PROBING.md section 5 is about. */
 void probe_emitf(const char *fmt, ...)
 {
-    char buf[640];
+    char buf[768];
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, ap);
+    int need = vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
+    if (need < 0 || need >= (int) sizeof(buf)) {
+        snprintf(buf, sizeof(buf),
+                 "{\"t\":\"err\",\"msg\":\"a report line needed %d bytes and the "
+                 "emit buffer is %d, so it was dropped rather than sent in half "
+                 "- a truncated JSON line is unparseable, not short\","
+                 "\"needed\":%d,\"buffer\":%d}",
+                 need, (int) sizeof(buf), need, (int) sizeof(buf));
+    }
     s_sink(buf);
 }
 
@@ -129,8 +150,16 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
     /* Static for the same reason: 1.3 kB of locals in a function called from
      * deep inside the discovery chain is what overflowed the task stack. Only
      * the console task ever asks, so there is nothing to race. */
-    static char buf[1024], e1[160], e2[160];
-    bool ok = true;
+    /* Sized for the questions actually asked, not for a guess. e1 was 160
+     * bytes, which is under the length of several questions in this firmware -
+     * the header list in discover.c and the stripe-position question in
+     * refine.c are both about 150 characters before escaping - so those were
+     * being cut off mid-sentence and sent as valid JSON asking half a
+     * question. Nothing errored, because nothing was malformed. That is rule 6
+     * of PROBING.md's questionnaire failing in exactly the way rule 6 is
+     * about, and the length check below is the part that was missing. */
+    static char buf[1024], e1[512], e2[192];
+    bool ok = pl_json_escape_fits(sizeof(e1), question);
     int len = snprintf(buf, sizeof(buf),
                        "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"%s\",\"opts\":[",
                        id, jesc(e1, sizeof(e1), question),
@@ -139,6 +168,11 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
         ok = false;
     }
     for (size_t i = 0; ok && i < n; i++) {
+        if (!pl_json_escape_fits(sizeof(e1), opts[i].value)
+            || !pl_json_escape_fits(sizeof(e2), opts[i].label)) {
+            ok = false;
+            break;
+        }
         int w = snprintf(buf + len, sizeof(buf) - len,
                          "%s{\"v\":\"%s\",\"l\":\"%s\"}",
                          i ? "," : "", jesc(e1, sizeof(e1), opts[i].value),
@@ -156,7 +190,11 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
     }
     if (!ok) {
         /* Values only, no labels and no question text. Ugly, still valid,
-         * still answerable - and it says why it is ugly. */
+         * still answerable - and it says why it is ugly. The question itself
+         * is emitted separately as a note, because "answer by value" with no
+         * question on screen is not a question either. */
+        probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"%s\"}",
+                    id, jesc(e1, sizeof(e1), question));
         len = snprintf(buf, sizeof(buf),
                        "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"(too long to send - "
                        "answer by value)\",\"ui\":\"%s\",\"opts\":[", id,
@@ -199,7 +237,13 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
 int probe_ask_line(const char *id, const char *question, char *out, size_t n,
                    int timeout_ms)
 {
-    char e1[96];
+    /* 96 bytes, and the two free-text questions this firmware asks are 148 and
+     * 158 characters. Both were being cut in half - "Are GPIO numbers printed
+     * next to any headers or pads (IO40, IO19...)? Type them separ" - and both
+     * still arrived as valid JSON. Static rather than on the stack: this is
+     * called from inside the discovery chain, which is what overflowed a task
+     * stack once already, and only the console task ever asks. */
+    static char e1[512];
     probe_emitf("{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"text\","
                 "\"opts\":[],\"timeout_ms\":%d}",
                 id, jesc(e1, sizeof(e1), question), timeout_ms);

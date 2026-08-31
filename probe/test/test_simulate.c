@@ -220,8 +220,13 @@ static void synthesize(const probe_candidate_t *c, pl_chip_t chip,
     }
 
     int bslot = pl_backlight_slot((pl_bus_t) c->bus);
-    int cs_slot = (c->bus == BUS_SPI) ? 3 : 3;      /* both layouts: cs at 3 */
-    int rst_slot = (c->bus == BUS_SPI) ? 5 : 4;
+    /* spi: sck mosi miso cs dc rst bl | i80: wr rd dc cs rst bl
+     * rgb: de vsync hsync pclk bl - which has neither a chip select nor a
+     * reset, so naming slots 3 and 4 as those would model a board that does
+     * not exist. -1 means "this layout has no such line". */
+    int cs_slot  = (c->bus == BUS_RGB) ? -1 : 3;
+    int rst_slot = (c->bus == BUS_RGB) ? -1
+                 : (c->bus == BUS_SPI) ? 5 : 4;
     for (int k = 0; k < 7; k++) {
         int pin = c->sig[k];
         if (pin < 0 || pin > 48) {
@@ -542,6 +547,98 @@ static void sweep(role_t bl_role, const char *what, struct tally *t)
            what, pct);
 }
 
+/* ======================================================================
+ * Part 3 - the boards this build cannot drive, and the limit of what
+ *          measurement can say about them
+ *
+ * 28.6% of the reference corpus is on a bus this image has no driver for: 42
+ * rgb, 17 qspi, 12 mipi-dsi, 3 i2c. Parts 1 and 2 skip those, which is honest
+ * as far as it goes and leaves the interesting question unasked. The 7" board
+ * is one of them, and what happened on it was not that the probe failed to
+ * identify an rgb panel - it identified an spi one, 240x240, on an 800x480
+ * board, and reported that with exact:false rather than with a refusal.
+ *
+ * Two things are established here, and the second is a stated limit rather
+ * than a guard rail, because it is a fact about what the evidence supports:
+ *
+ *   1. every complete off-bus map is recognised as complete, and rejected for
+ *      its BUS rather than for anything else. That is what lets a run say
+ *      "this is an rgb panel and this build cannot drive one" rather than
+ *      "this wiring is not in the corpus";
+ *
+ *   2. on a board wired like one of them, a drivable map still scores. So
+ *      ranking cannot be what stops the run. Every comparison tried did worse
+ *      than nothing - see the long note in logic.h - and the refusal has to
+ *      come from exact evidence instead: a board file this run matched, or a
+ *      shortlist that came out empty. Both are decisions in discover.c.
+ * ==================================================================== */
+static void sweep_offbus(role_t bl_role)
+{
+    int boards = 0, still_offered = 0, scorable = 0;
+    printf("\nsweep - every complete off-bus map in the corpus, as the board "
+           "it describes\n");
+    for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+        const probe_candidate_t *c = &PROBE_CANDIDATES[i];
+        if (pl_bus_drivable((pl_bus_t) c->bus)) {
+            continue;
+        }
+        if (!pl_map_drivable(c->sig, c->data, c->data_width, (pl_bus_t) c->bus)) {
+            continue;           /* an incomplete corpus entry, not a board */
+        }
+        boards++;
+        /* Every rgb map in the corpus is an S3 design - the classic ESP32 has
+         * no LCD_CAM peripheral to drive one with. */
+        board_t b;
+        synthesize(c, PL_CHIP_S2_S3, bl_role, &b);
+
+        pl_fit_t why = PL_FIT_OK;
+        (void) pl_score_candidate(c->sig, c->data, c->data_width,
+                                  (pl_bus_t) c->bus, b.chip, 0, b.state,
+                                  0ULL, &why, NULL);
+        checkf(why == PL_FIT_BUS_UNSUPPORTED,
+               "%s is off-bus but was rejected for reason %d rather than for "
+               "its bus, so a run on this board could not name the bus as the "
+               "reason", c->id, (int) why);
+        /* And with the gate lifted it must be scorable, or rejected for a
+         * reason that is about this chip rather than about the map - the
+         * korvo-1's rgb data bus runs on GPIO 33-36, which an S3 keeps for
+         * octal flash and PSRAM, so no build could drive it and saying "out of
+         * reach" is still the right answer for a different reason. What must
+         * never happen is a complete map coming back as degenerate, because
+         * then the run has nothing to name. */
+        pl_fit_t any = PL_FIT_OK;
+        int as_if = pl_score_candidate_any_bus(c->sig, c->data, c->data_width,
+                                               (pl_bus_t) c->bus, b.chip, 0,
+                                               b.state, 0ULL, &any, NULL);
+        checkf(as_if > 0 || any == PL_FIT_RESERVED,
+               "%s scores nothing with the bus gate lifted and not because of a "
+               "reserved pin (reason %d), so an empty shortlist on this board "
+               "would still be reported as a wiring nobody has written down",
+               c->id, (int) any);
+        if (as_if > 0) {
+            scorable++;
+        }
+
+        for (size_t k = 0; k < PROBE_CANDIDATE_COUNT; k++) {
+            const probe_candidate_t *d = &PROBE_CANDIDATES[k];
+            if (pl_score_candidate(d->sig, d->data, d->data_width,
+                                   (pl_bus_t) d->bus, b.chip, 0, b.state,
+                                   0ULL, NULL, NULL) >= 0) {
+                still_offered++;
+                break;
+            }
+        }
+    }
+    printf("  %d complete off-bus maps, every one recognised as off-bus\n",
+           boards);
+    printf("  %d of them can be named as the map that fits when nothing "
+           "drivable does\n", scorable);
+    printf("  %d of them would still be offered a drivable shortlist\n",
+           still_offered);
+    printf("  - which is the limit, not a bug: what bus a set of pins carries\n"
+           "    cannot be measured, so the refusal has to be the exact one.\n");
+}
+
 int main(void)
 {
     printf("probe logic - offline guard rail\n\n");
@@ -556,6 +653,9 @@ int main(void)
      * board in the lab. */
     sweep(ROLE_BACKLIGHT_PINNED,
           "a backlight enable that no pull-up can lift", &t);
+
+    /* And the 7" board's own case: a board this build cannot drive at all. */
+    sweep_offbus(ROLE_BACKLIGHT_PINNED);
 
     printf("\n%s\n", fails ? "GUARD RAIL FAILED" : "guard rail holds");
     return fails ? 1 : 0;
