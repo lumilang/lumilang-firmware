@@ -32,6 +32,19 @@
 #define TRY_LIMIT 6
 #define MAX_BL    24
 
+/* Never drive more than this many pins at once.
+ *
+ * Per pin the limit is comfortable - the weakest drive strength is about
+ * 5 mA and the absolute maximum is 40 - but the constraint that bites is
+ * cumulative, across a whole power domain, and it is the one nobody checks
+ * because each individual pin looks fine. Thirteen at once was unbounded.
+ *
+ * In practice most candidates measure free, meaning high impedance and
+ * approximately no current at all. This cap is not derived from that: it is
+ * a bound for the case where the measurement was wrong, which is the only
+ * case that matters here. */
+#define DRIVE_MAX 8
+
 /* ---- stage: find the backlight ----------------------------------------- */
 
 /*
@@ -123,6 +136,9 @@ static void announce(const char *what, const int *pins, int n, int level)
 
 static void drive_group(const int *pins, int n, int level)
 {
+    if (n > DRIVE_MAX) {
+        n = DRIVE_MAX;                      /* never exceed the cap */
+    }
     for (int i = 0; i < n; i++) {
         if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
             continue;
@@ -199,20 +215,27 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
     };
     const char *q = "Is the panel blinking?";
 
-    /* Polarity, against every candidate at once. */
-    int level = -1;
+    /* Polarity, in chunks no larger than the current cap. Chunking is forced
+     * by the cap rather than chosen, but it costs nothing: a chunk that
+     * responds has also localised the pin to that chunk, which is the first
+     * step of the search done for free. */
+    int level = -1, found_lo = 0, found_hi = n;
     for (int try_level = 1; try_level >= 0 && level < 0; try_level--) {
-        for (;;) {
-            blink_start(pins, n, try_level);
-            int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 6, 120000);
-            blink_stop();
-            if (a == 4) {
-                continue;                   /* show it again, same group */
-            }
-            if (a == 5 || a < 0) {
-                return -1;
-            }
-            if (a <= 2) {                   /* blinking, blinked, or steady on */
+        for (int base = 0; base < n && level < 0; base += DRIVE_MAX) {
+            int len = (n - base > DRIVE_MAX) ? DRIVE_MAX : n - base;
+            for (;;) {
+                blink_start(&pins[base], len, try_level);
+                int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 6, 120000);
+                blink_stop();
+                if (a == 4) {
+                    continue;               /* show it again, same group */
+                }
+                if (a == 5 || a < 0) {
+                    return -1;
+                }
+                if (a <= 2) {               /* blinking, blinked, or steady on */
+                    found_lo = base;
+                    found_hi = base + len;
                 /* Steady-on still means these pins control it - the release
                  * is being overridden by a pull-up, which is a fact worth
                  * keeping rather than a reason to look elsewhere. */
@@ -222,9 +245,10 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
                                 "something holds it lit when we let go, which "
                                 "is usually an external pull-up\"}");
                 }
-                level = try_level;
+                    level = try_level;
+                }
+                break;
             }
-            break;
         }
     }
     if (level < 0) {
@@ -238,7 +262,8 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
                 "%s, so it is active %s. Narrowing to which pin.\"}",
                 level ? "high" : "low", level ? "high" : "low");
 
-    int lo = 0, hi = n;
+    /* Start from the chunk that answered, not from the whole set. */
+    int lo = found_lo, hi = found_hi;
     while (hi - lo > 1) {
         int mid = lo + (hi - lo) / 2;
         int a;

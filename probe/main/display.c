@@ -191,6 +191,13 @@ static esp_err_t new_panel_for(const char *controller,
     if (s_driver_override == 2) {
         return esp_lcd_new_panel_ili9488(s_io, cfg, 0, out);
     }
+    if (s_driver_override == 3) {
+        /* The IPS variant has a different init table, and a white screen
+         * resolved by switching to it is a documented case on this exact
+         * controller (LovyanGFX #863). Same panel, same pins, different
+         * gamma and inversion setup. */
+        return esp_lcd_new_panel_ili9488_ips(s_io, cfg, 0, out);
+    }
     if (controller && strstr(controller, "9341")) {
         return esp_lcd_new_panel_ili9341(s_io, cfg, out);
     }
