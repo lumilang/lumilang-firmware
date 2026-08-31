@@ -1,0 +1,40 @@
+{
+  "comment": [
+    "Partition geometry is an input to the composer, not a constant in it.",
+    "A plugin set is one image, so the app slot on the target board is the",
+    "whole plugin budget - and the two boards this project owns differ by a",
+    "factor of three, which is a product statement as much as a technical one."
+  ],
+  "targets": {
+    "esp32c3": {
+      "chip": "esp32c3",
+      "flash_bytes": 4194304,
+      "app_slot_bytes": 1536000,
+      "psram_bytes": 0,
+      "slots": 1,
+      "partition_table": "SINGLE_APP_LARGE",
+      "base_app_bytes": 0,
+      "note": "The bench target. This is what the emulator runs, so it is where a composed image is actually booted; it is not a board anyone ships. One app slot, no OTA pair."
+    },
+    "esp32": {
+      "chip": "esp32",
+      "flash_bytes": 4194304,
+      "app_slot_bytes": 2031616,
+      "psram_bytes": 0,
+      "slots": 2,
+      "partition_table": "two OTA slots at 0x1F0000, no storage partition",
+      "base_app_bytes": 1496416,
+      "note": "The small board. 4 MB total: after nvs, otadata and phy_init the two app slots come out at 0x1F0000 each and there is no room left for a storage partition. panel/partitions.csv declares 7.04 MB and does not fit here at all - a 4 MB variant is PLG-7. base_app_bytes is the panel application as it stands, so the plugin budget on this board is about half a megabyte for the whole set at once."
+    },
+    "esp32s3": {
+      "chip": "esp32s3",
+      "flash_bytes": 16777216,
+      "app_slot_bytes": 3145728,
+      "psram_bytes": 8388608,
+      "slots": 2,
+      "partition_table": "panel/partitions.csv",
+      "base_app_bytes": 1496416,
+      "note": "The medium board. 16 MB flash and 8 MB of in-package PSRAM: the efuse reports psram_cap 8M with vendor AP_3v3, and the earlier 'no PSRAM' finding was a quad-mode build failing to see an octal part. Enabling it is CONFIG_SPIRAM_MODE_OCT and has not been verified on hardware."
+    }
+  }
+}

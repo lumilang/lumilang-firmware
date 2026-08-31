@@ -1,0 +1,161 @@
+/* @req HW-1
+ *
+ * Reading what the probe found out.
+ *
+ * The probe is the only thing in this system that discovers anything. It
+ * drives pins it has never seen, asks a person what happened, and narrows 154
+ * candidate wirings down to one. That result is expensive - it costs a flash
+ * cycle and somebody's attention - so it is written down where a differently
+ * compiled binary can find it, rather than being printed and retyped.
+ *
+ * NVS survives an app flash. That is the whole trick: flash the probe, run it
+ * once, flash this, and the panel already knows itself.
+ */
+#include <string.h>
+
+#include "esp_log.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+
+#include "panel.h"
+
+static const char *TAG = "cfg";
+
+#define NS "panelcfg"
+
+/* The board this falls back to when NVS is empty. It is a real board - the
+ * one this app was developed against - and not a set of plausible-looking
+ * numbers, because a fallback that half works is harder to diagnose than one
+ * that fails cleanly. Change it, or better, run the probe. */
+static void fallback(panel_config_t *c)
+{
+    memset(c, 0, sizeof(*c));
+    strlcpy(c->id, "dlc35010r", sizeof(c->id));
+    strlcpy(c->controller, "ILI9488", sizeof(c->controller));
+    c->bus = PANEL_BUS_I80;
+    c->width = 480;
+    c->height = 320;
+    /* wr rd dc cs rst bl - CS and RST are strapped on this board, hence -1 */
+    c->sig[0] = 18; c->sig[1] = 48; c->sig[2] = 45;
+    c->sig[3] = -1; c->sig[4] = -1; c->sig[5] = 46;
+    static const int d[16] = {47, 21, 14, 13, 12, 11, 10, 9,
+                              3,  8,  16, 15, 7,  6,  5,  4};
+    memcpy(c->data, d, sizeof(d));
+    c->data_width = 16;
+    c->swap_xy = true;
+    c->mirror_y = true;
+    c->bgr = true;
+    c->touch_sda = 38;
+    c->touch_scl = 39;
+    c->from_nvs = false;
+}
+
+static esp_err_t get_i32(nvs_handle_t h, const char *k, int *out, int dflt)
+{
+    int32_t v = 0;
+    if (nvs_get_i32(h, k, &v) == ESP_OK) {
+        *out = (int) v;
+        return ESP_OK;
+    }
+    *out = dflt;
+    return ESP_ERR_NVS_NOT_FOUND;
+}
+
+static bool get_bool(nvs_handle_t h, const char *k)
+{
+    uint8_t v = 0;
+    return nvs_get_u8(h, k, &v) == ESP_OK && v;
+}
+
+esp_err_t panel_config_load(panel_config_t *out)
+{
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(err);
+
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
+        ESP_LOGW(TAG, "no stored configuration - using the compiled-in board");
+        fallback(out);
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    memset(out, 0, sizeof(*out));
+    size_t n = sizeof(out->id);
+    if (nvs_get_str(h, "id", out->id, &n) != ESP_OK) {
+        /* A namespace with no id in it is not a configuration. Treating a
+         * half-written one as usable is how a panel comes up driving a bus
+         * that is not there. */
+        nvs_close(h);
+        ESP_LOGW(TAG, "stored configuration is incomplete - using the "
+                      "compiled-in board");
+        fallback(out);
+        return ESP_ERR_INVALID_STATE;
+    }
+    n = sizeof(out->controller);
+    nvs_get_str(h, "ctrl", out->controller, &n);
+
+    int bus = 0;
+    get_i32(h, "bus", &bus, PANEL_BUS_I80);
+    out->bus = (panel_bus_t) bus;
+    get_i32(h, "w", &out->width, 0);
+    get_i32(h, "h", &out->height, 0);
+    get_i32(h, "dw", &out->data_width, 0);
+
+    for (int i = 0; i < 7; i++) {
+        char k[8];
+        snprintf(k, sizeof(k), "s%d", i);
+        get_i32(h, k, &out->sig[i], -1);
+    }
+    for (int i = 0; i < 16; i++) {
+        char k[8];
+        snprintf(k, sizeof(k), "d%d", i);
+        get_i32(h, k, &out->data[i], -1);
+    }
+
+    out->backlight_active_low = get_bool(h, "bl_low");
+    out->swap_xy    = get_bool(h, "swap_xy");
+    out->mirror_x   = get_bool(h, "mirror_x");
+    out->mirror_y   = get_bool(h, "mirror_y");
+    out->bgr        = get_bool(h, "bgr");
+    out->swap_bytes = get_bool(h, "swap_bytes");
+    out->invert     = get_bool(h, "invert");
+    get_i32(h, "tsda", &out->touch_sda, -1);
+    get_i32(h, "tscl", &out->touch_scl, -1);
+    out->from_nvs = true;
+    nvs_close(h);
+
+    if (out->width <= 0 || out->height <= 0 || out->sig[0] < 0) {
+        ESP_LOGW(TAG, "stored configuration does not describe a panel "
+                      "(%dx%d, first signal %d) - using the compiled-in board",
+                 out->width, out->height, out->sig[0]);
+        fallback(out);
+        return ESP_ERR_INVALID_SIZE;
+    }
+    return ESP_OK;
+}
+
+void panel_config_report(const panel_config_t *c)
+{
+    ESP_LOGI(TAG, "%s (%s) %dx%d %s, %s",
+             c->id, c->controller, c->width, c->height,
+             c->bus == PANEL_BUS_SPI ? "spi" : "i80",
+             c->from_nvs ? "as the probe measured it"
+                         : "COMPILED IN - run the probe to replace this");
+    if (c->bus == PANEL_BUS_SPI) {
+        ESP_LOGI(TAG, "  sck %d mosi %d miso %d cs %d dc %d rst %d bl %d",
+                 c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4],
+                 c->sig[5], c->sig[6]);
+    } else {
+        ESP_LOGI(TAG, "  wr %d rd %d dc %d cs %d rst %d bl %d, %d data lines",
+                 c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4],
+                 c->sig[5], c->data_width);
+    }
+    ESP_LOGI(TAG, "  swap_xy %d mirror_x %d mirror_y %d bgr %d swap_bytes %d",
+             c->swap_xy, c->mirror_x, c->mirror_y, c->bgr, c->swap_bytes);
+    ESP_LOGI(TAG, "  touch %s",
+             c->touch_sda >= 0 ? "on the I2C bus the probe found" : "none");
+}

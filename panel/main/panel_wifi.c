@@ -1,0 +1,242 @@
+/* @req HW-1
+ *
+ * Wi-Fi that asks once.
+ *
+ * A panel on a wall cannot be asked for a password, so the only acceptable
+ * number of times to ask is once, on the first boot, and never again unless
+ * someone says to forget. Credentials go in NVS, which survives both a reboot
+ * and an app update.
+ *
+ * With nothing stored it becomes an access point and serves a single page.
+ * There is no captive-portal DNS trickery here: the SSID says what to do and
+ * the page is at the gateway address, which is one instruction rather than a
+ * mechanism that behaves differently on every phone.
+ */
+#include <string.h>
+
+#include "esp_event.h"
+#include "esp_http_server.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
+#include "freertos/task.h"
+#include "nvs.h"
+
+#include "panel.h"
+
+static const char *TAG = "wifi";
+
+#define NS         "wifi"
+#define RETRY_MAX  6
+
+static panel_wifi_cb_t s_cb;
+static bool            s_connected;
+static char            s_ssid[33];
+static int             s_retries;
+static httpd_handle_t  s_portal;
+
+static bool creds_load(char *ssid, size_t ns, char *pass, size_t np)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
+        return false;
+    }
+    bool ok = nvs_get_str(h, "ssid", ssid, &ns) == ESP_OK
+           && nvs_get_str(h, "pass", pass, &np) == ESP_OK;
+    nvs_close(h);
+    return ok && ssid[0];
+}
+
+static void creds_save(const char *ssid, const char *pass)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    nvs_set_str(h, "ssid", ssid);
+    nvs_set_str(h, "pass", pass);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+void panel_wifi_forget(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_erase_all(h);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+bool panel_wifi_is_connected(void) { return s_connected; }
+
+void panel_wifi_ssid(char *out, size_t n) { strlcpy(out, s_ssid, n); }
+
+/* ----------------------------------------------------------- the one page */
+
+static const char PAGE[] =
+    "<!doctype html><meta name=viewport content='width=device-width'>"
+    "<style>body{font:16px system-ui;margin:2rem;max-width:22rem}"
+    "input{width:100%;padding:.6rem;margin:.3rem 0 1rem;font-size:1rem}"
+    "button{padding:.7rem 1.2rem;font-size:1rem}</style>"
+    "<h2>Panel setup</h2><form method=post action=/save>"
+    "<label>Network</label><input name=ssid autofocus>"
+    "<label>Password</label><input name=pass type=password>"
+    "<button>Connect</button></form>";
+
+static esp_err_t get_root(httpd_req_t *r)
+{
+    httpd_resp_set_type(r, "text/html");
+    return httpd_resp_send(r, PAGE, HTTPD_RESP_USE_STRLEN);
+}
+
+/* Form bodies arrive percent-encoded with + for space. Decoding in place is
+ * safe because every escape is longer than what it becomes. */
+static void form_decode(char *s)
+{
+    char *w = s;
+    for (char *p = s; *p; p++) {
+        if (*p == '+') {
+            *w++ = ' ';
+        } else if (*p == '%' && p[1] && p[2]) {
+            int hi = p[1], lo = p[2];
+            hi = (hi <= '9') ? hi - '0' : (hi | 32) - 'a' + 10;
+            lo = (lo <= '9') ? lo - '0' : (lo | 32) - 'a' + 10;
+            *w++ = (char) (hi * 16 + lo);
+            p += 2;
+        } else {
+            *w++ = *p;
+        }
+    }
+    *w = 0;
+}
+
+static esp_err_t post_save(httpd_req_t *r)
+{
+    char body[256] = "";
+    int n = httpd_req_recv(r, body, sizeof(body) - 1);
+    if (n <= 0) {
+        return httpd_resp_send_500(r);
+    }
+    body[n] = 0;
+
+    char ssid[64] = "", pass[80] = "";
+    httpd_query_key_value(body, "ssid", ssid, sizeof(ssid));
+    httpd_query_key_value(body, "pass", pass, sizeof(pass));
+    form_decode(ssid);
+    form_decode(pass);
+    if (!ssid[0]) {
+        httpd_resp_set_type(r, "text/html");
+        return httpd_resp_send(r, "<p>A network name is needed. <a href=/>Back</a>",
+                               HTTPD_RESP_USE_STRLEN);
+    }
+    creds_save(ssid, pass);
+    httpd_resp_set_type(r, "text/html");
+    httpd_resp_send(r, "<p>Saved. The panel is restarting and will join that "
+                       "network.", HTTPD_RESP_USE_STRLEN);
+    /* Restarting is the honest way to change mode: tearing down an AP with a
+     * live HTTP connection on it while switching to station has more failure
+     * modes than it is worth. */
+    vTaskDelay(pdMS_TO_TICKS(800));
+    esp_restart();
+    return ESP_OK;
+}
+
+static void portal_start(void)
+{
+    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+    if (httpd_start(&s_portal, &cfg) != ESP_OK) {
+        return;
+    }
+    httpd_uri_t root = {.uri = "/", .method = HTTP_GET, .handler = get_root};
+    httpd_uri_t save = {.uri = "/save", .method = HTTP_POST, .handler = post_save};
+    httpd_register_uri_handler(s_portal, &root);
+    httpd_register_uri_handler(s_portal, &save);
+}
+
+/* --------------------------------------------------------------- the modes */
+
+static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+        esp_wifi_connect();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        s_connected = false;
+        if (s_cb) {
+            s_cb(false);
+        }
+        /* Backing off matters on a panel: a router rebooting should not be met
+         * with a device reconnecting as fast as it can for ten minutes. */
+        if (s_retries < RETRY_MAX) {
+            s_retries++;
+            vTaskDelay(pdMS_TO_TICKS(1000 * s_retries));
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(30000));
+        }
+        esp_wifi_connect();
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        ip_event_got_ip_t *e = data;
+        ESP_LOGI(TAG, "joined %s as " IPSTR, s_ssid, IP2STR(&e->ip_info.ip));
+        s_retries = 0;
+        s_connected = true;
+        if (s_cb) {
+            s_cb(true);
+        }
+    }
+}
+
+static void start_ap(void)
+{
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+    wifi_config_t cfg = {.ap = {.max_connection = 2,
+                                .authmode = WIFI_AUTH_OPEN}};
+    /* The SSID is the instruction. Somebody standing in front of a blank panel
+     * with a phone should not need to be told anything else. */
+    snprintf((char *) cfg.ap.ssid, sizeof(cfg.ap.ssid),
+             "panel-setup-%02X%02X", mac[4], mac[5]);
+    cfg.ap.ssid_len = strlen((char *) cfg.ap.ssid);
+
+    esp_netif_create_default_wifi_ap();
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
+    ESP_ERROR_CHECK(esp_wifi_start());
+    portal_start();
+    strlcpy(s_ssid, (char *) cfg.ap.ssid, sizeof(s_ssid));
+    ESP_LOGI(TAG, "no credentials stored - join \"%s\" and open http://192.168.4.1",
+             cfg.ap.ssid);
+}
+
+esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
+{
+    s_cb = on_change;
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&ic));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(
+        WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(
+        IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL, NULL));
+
+    char ssid[64] = "", pass[80] = "";
+    if (!creds_load(ssid, sizeof(ssid), pass, sizeof(pass))) {
+        start_ap();
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    esp_netif_create_default_wifi_sta();
+    wifi_config_t cfg = {0};
+    strlcpy((char *) cfg.sta.ssid, ssid, sizeof(cfg.sta.ssid));
+    strlcpy((char *) cfg.sta.password, pass, sizeof(cfg.sta.password));
+    strlcpy(s_ssid, ssid, sizeof(s_ssid));
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
+    ESP_ERROR_CHECK(esp_wifi_start());
+    ESP_LOGI(TAG, "joining %s", ssid);
+    return ESP_OK;
+}

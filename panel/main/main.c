@@ -1,0 +1,95 @@
+/* @req HW-1
+ *
+ * What a board does once the probe has told it what it is.
+ *
+ * The order here is the whole design. The panel comes up first, because a
+ * board that shows nothing while it thinks about Wi-Fi looks broken. Wi-Fi
+ * comes second and does not block: a panel with no network is still a panel.
+ * The clock waits for the network because it has to. And confirming the
+ * firmware comes last, once enough of the system has proved it works that
+ * keeping it is a better bet than rolling back.
+ */
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lvgl.h"
+
+#include "panel.h"
+
+static const char *TAG = "panel";
+
+void ui_clock_sync_time(void);
+void panel_ota_confirm(void);
+
+static volatile bool s_net_up;
+static bool s_watching;
+
+void ui_ota_progress(int pct, const char *state);
+
+static void on_wifi(bool connected)
+{
+    s_net_up = connected;
+    if (!connected) {
+        return;
+    }
+    ui_clock_sync_time();
+    /* Started on the first connection and never again: the watch task handles
+     * losing the network by itself, and a second one would double the polling
+     * every time a router hiccups. */
+    if (!s_watching) {
+        s_watching = true;
+        panel_ota_watch_start(ui_ota_progress);
+    }
+}
+
+/* LVGL wants one thread and only one. Everything that touches a widget runs
+ * here; everything else leaves a value behind for a timer to pick up. */
+static void lvgl_task(void *arg)
+{
+    ui_clock_create();
+    ui_lock_create();
+    ui_lock_show();
+    panel_display_backlight(true);
+
+    /* Far enough in that the panel has drawn, the touch controller has
+     * answered and Wi-Fi has had its first go. An image that gets this far is
+     * worth keeping; one that does not, the bootloader undoes. */
+    bool confirmed = false;
+    int ticks = 0;
+
+    for (;;) {
+        uint32_t wait = lv_timer_handler();
+        if (wait > 100) {
+            wait = 100;
+        }
+        vTaskDelay(pdMS_TO_TICKS(wait ? wait : 5));
+        if (!confirmed && ++ticks > 600) {
+            panel_ota_confirm();
+            confirmed = true;
+        }
+    }
+}
+
+void app_main(void)
+{
+    panel_config_t cfg;
+    esp_err_t got = panel_config_load(&cfg);
+    panel_config_report(&cfg);
+    if (got != ESP_OK) {
+        ESP_LOGW(TAG, "running on a compiled-in board description. Flash the "
+                      "probe, run it once, and flash this again to replace it "
+                      "with what the hardware actually says.");
+    }
+
+    if (panel_display_start(&cfg) != ESP_OK) {
+        ESP_LOGE(TAG, "the panel did not come up - nothing else here is "
+                      "useful without it");
+        return;
+    }
+
+    xTaskCreatePinnedToCore(lvgl_task, "lvgl", 8192, NULL, 5, NULL, 0);
+
+    /* Started after the UI exists, so the first connection callback has
+     * something to draw on. */
+    panel_wifi_start(on_wifi);
+}

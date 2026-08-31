@@ -10,6 +10,20 @@
 !/probe/**
 !/lumilang/**
 !/tools/**
+# The panel application ships. It was omitted from this list when it was
+# written, so /*/main/ and /*/CMakeLists.txt above quietly swallowed every
+# source file in it: the tree built locally, CI checked out a project with no
+# CMakeLists.txt and failed on every commit, and reqtrace could not find the
+# code carrying the OTA-1 and OTA-3 markers because it was never in the tree.
+!/panel/**
+# The plugin architecture ships: the format and composer in plugin/, and the
+# host application a composed set is built into. plugin-host/sets/ is what the
+# composer generates for one image and is reproducible from the manifests.
+!/plugin/**
+!/plugin-host/**
+plugin-host/sets/
+# A symlink, so the trailing-slash build/ rule above does not match it.
+plugin-host/build
 perf/
 spike-xml/
 spike-client/

@@ -1,0 +1,10 @@
+{
+  "capability": 1,
+  "name": "https",
+  "version": "1.0.0",
+  "component": "cap_https",
+  "header": "cap_https.h",
+  "summary": "Request/response over HTTP or HTTPS, into a caller-owned buffer.",
+  "requires": [{ "cap": "tls", "range": "^1.1" }, { "cap": "tcp", "range": "^1.0" }],
+  "exposes": ["cap_https_get", "cap_https_post"]
+}
