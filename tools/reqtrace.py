@@ -36,7 +36,8 @@ ROOT = Path(__file__).resolve().parent.parent
 REG = ROOT / "requirements.yml"
 SCAN_DIRS = ["panel/main", "panel", "plugin", "plugin-host", "waveshare-ui/main", "ui-client/main", "waveshare-ui/tools",
              "ui-client/tools", "lumilang", "tools", "probe/main", "netconsole", "netscout/netscout",
-             "netscout/tests", "boards", ".github/workflows", "probe/test"]
+             "netscout/tests", "boards", ".github/workflows", "probe/test",
+             "mcp"]
 SCAN_EXT = {".c", ".h", ".py", ".sh", ".yml"}
 
 # The vocabulary requirements.yml documents in its header. A status outside
