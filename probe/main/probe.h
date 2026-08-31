@@ -105,6 +105,12 @@ void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
 int probe_backlight_slot(const struct probe_board_s *b);
 void probe_panel_colour_opts(bool bgr, bool swap_bytes);
 bool probe_panel_bgr(void);
+
+/* Stores this run's result in NVS, where an application flashed afterwards
+ * finds it. The namespace and keys are a contract with panel/. */
+bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
+                         bool invert, bool mirror_x, bool mirror_y,
+                         int touch_sda, int touch_scl);
 bool probe_panel_swap_bytes(void);
 void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
                           int width_override);

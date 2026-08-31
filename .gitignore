@@ -87,3 +87,10 @@ id_ed25519*
 credentials
 credentials.*
 *secret*.yaml
+
+# panel/ build output, same reasons as probe/
+panel/build/
+panel/sdkconfig
+panel/sdkconfig.old
+panel/managed_components/
+panel/dependencies.lock

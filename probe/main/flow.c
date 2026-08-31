@@ -310,5 +310,15 @@ void probe_flow_run(void)
                 "result of this run - pin map, panel settings and touch. Every "
                 "value in them was established on this board, not read from a "
                 "list.\"}");
+
+    /* And the same thing where software can pick it up. Retyping sixteen data
+     * pins by hand is a transfer with a known failure rate. */
+    if (probe_handoff_write(b, probe_panel_bgr(), probe_panel_swap_bytes(),
+                            false, mx, my, tsda, tscl)) {
+        probe_emitf("{\"t\":\"handoff\",\"stored\":true,\"ns\":\"panelcfg\","
+                    "\"note\":\"saved to NVS. Flashing an application does not "
+                    "erase it, so the next firmware on this board comes up "
+                    "already knowing the panel - nothing needs retyping.\"}");
+    }
 }
 /* @req end */
