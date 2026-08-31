@@ -209,18 +209,36 @@ bool probe_discover(void)
         {"done", "That is all of them"},
     };
     int marks = 0;
+    bool taken[7] = {false};
     for (int round = 0; round < 6; round++) {
-        int mk = probe_ask("board.marks",
-                           round == 0 ? "Which of these are printed on the board?"
-                                      : "Any others?",
-                           PROBE_UI_SELECT, MARKS, 7, 90000);
-        if (mk < 0 || mk == 6) {
+        /* Offer only what has not been picked. Re-listing an answer someone
+         * has already given invites them to give it again, which is what
+         * happened the first time this ran. */
+        probe_option_t left[7];
+        int map[7], nleft = 0;
+        for (int i = 0; i < 7; i++) {
+            if (i != 6 && taken[i]) {
+                continue;
+            }
+            map[nleft] = i;
+            left[nleft++] = MARKS[i];
+        }
+        if (nleft <= 1) {
+            break;                          /* only "that is all" remains */
+        }
+        int pick = probe_ask("board.marks",
+                             round == 0 ? "Which of these are printed on the board?"
+                                        : "Any others?",
+                             PROBE_UI_SELECT, left, nleft, 90000);
+        if (pick < 0 || map[pick] == 6) {
             break;
         }
+        taken[map[pick]] = true;
         marks++;
         probe_emitf("{\"t\":\"note\",\"msg\":\"%s noted - it accounts for loaded "
                     "pins that are not the panel. Its pins are not identified, "
-                    "so nothing is excluded on this alone\"}", MARKS[mk].label);
+                    "so nothing is excluded on this alone\"}",
+                    MARKS[map[pick]].label);
     }
     if (marks) {
         probe_emitf("{\"t\":\"note\",\"msg\":\"%d marking(s) noted\"}", marks);
@@ -293,8 +311,11 @@ bool probe_discover(void)
         }
     }
 
-    const char *state[49];
-    int mv[49];
+    /* Static, not stack. These are ~1.2 kB between them and this function
+     * then calls down into the ask machinery, which needs a kilobyte of its
+     * own for one line of JSON. A task stack is the wrong place for either. */
+    static const char *state[49];
+    static int mv[49];
     int loaded = 0, freep = 0;
     for (int p = 0; p < 49; p++) {
         state[p] = probe_pin_observe(p, &mv[p]);
@@ -311,7 +332,7 @@ bool probe_discover(void)
 
     /* 2 - score. A candidate needing a pin the chip reserves is impossible;
      *     everything else is a matter of degree. */
-    int score[PROBE_CANDIDATE_COUNT];
+    static int score[PROBE_CANDIDATE_COUNT];
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[i];
         int s = 0;

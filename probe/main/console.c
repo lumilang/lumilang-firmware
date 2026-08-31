@@ -124,7 +124,10 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
      * leaves the operator staring at a broken line while the probe waits for
      * an answer it never offered. So build it, and if it will not fit, fall
      * back to a compact form rather than emitting half of one. */
-    char buf[1024], e1[160], e2[160];
+    /* Static for the same reason: 1.3 kB of locals in a function called from
+     * deep inside the discovery chain is what overflowed the task stack. Only
+     * the console task ever asks, so there is nothing to race. */
+    static char buf[1024], e1[160], e2[160];
     bool ok = true;
     int len = snprintf(buf, sizeof(buf),
                        "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"%s\",\"opts\":[",
@@ -509,6 +512,9 @@ void probe_console_start(void (*on_ready)(void))
         return;
     }
     xTaskCreate(reader_task, "probe_rx", 3072, NULL, 5, NULL);
-    xTaskCreate(interaction_task, "probe_ui", 5120, (void *) on_ready, 4, NULL);
+    /* Discovery nests several frames deep - candidate scoring, then a stage,
+     * then an ask - so this is sized for the whole chain rather than for the
+     * loop itself. */
+    xTaskCreate(interaction_task, "probe_ui", 10240, (void *) on_ready, 4, NULL);
 }
 /* @req end */
