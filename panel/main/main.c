@@ -75,10 +75,33 @@ void app_main(void)
     panel_config_t cfg;
     esp_err_t got = panel_config_load(&cfg);
     panel_config_report(&cfg);
+
+    /* The console comes up before the panel does, and says who this board is
+     * before anything is driven. That ordering is the point: the flashing page
+     * has just written this image over the probe - erasing, in the process,
+     * whatever the probe stored - and is holding the configuration it measured.
+     * It needs to know which board answered before it sends a pin map to it.
+     * @req WEB-3 */
+    panel_setup_start(got == ESP_OK);
+    panel_setup_announce(&cfg);
+
     if (got != ESP_OK) {
         ESP_LOGW(TAG, "running on a compiled-in board description. Flash the "
                       "probe, run it once, and flash this again to replace it "
                       "with what the hardware actually says.");
+        /* And wait, briefly, before doing it. A configuration is on its way
+         * from the page in the ordinary case, and starting the compiled-in pin
+         * map first means driving sixteen pins on a guess about hardware
+         * nobody has identified - which is the one thing the probe refuses to
+         * do without asking. If nothing arrives, the fallback still runs: a
+         * panel on a wall whose store was erased has nobody to answer, and is
+         * better off showing something and saying so. */
+        if (panel_setup_wait(30)) {
+            /* A stored configuration restarts the board, so reaching here
+             * means the wait ended some other way. */
+            panel_config_load(&cfg);
+            panel_config_report(&cfg);
+        }
     }
 
     if (panel_display_start(&cfg) != ESP_OK) {

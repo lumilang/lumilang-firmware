@@ -6,3 +6,24 @@
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# Flash size in the image header, and why it is deliberately small.
+#
+# The header size is not a description of the board; it is a promise the image
+# makes about the smallest chip it may be written to. esp_flash_init_default_chip
+# refuses to start when the detected chip is *smaller* than the header says -
+# "Detected size(4096k) smaller than the size in the binary image header
+# (16384k). Probe failed." - and returns ESP_ERR_FLASH_SIZE_NOT_MATCH, which is
+# a board that does not boot. The reverse is a warning and 14 MB left unused.
+#
+# One image is flashed onto every unidentified board we meet, so it takes the
+# smaller failure. The probe needs 1 MB of app and 24 kB of NVS; nothing here
+# wants the rest of a 16 MB part.
+#
+# The board's real flash size is not lost by this: probe_report_board() reads
+# the physical size off the chip with esp_flash_get_physical_size() and prints
+# flash_src "physical" precisely so the header cannot be mistaken for a
+# measurement. A 16 MB board still records 16 MB. The panel application, which
+# runs on one known board and needs two 3 MB app slots, sets 16 MB in its own
+# defaults - that is the right place for a promise about a specific board.
+CONFIG_ESPTOOLPY_FLASHSIZE_2MB=y

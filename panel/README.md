@@ -10,13 +10,45 @@ identify hardware.
 
 ## Where the configuration comes from
 
-The probe writes what it established into NVS under the `panelcfg` namespace.
-This app reads it at boot. Flashing an app does not erase NVS, so the sequence
-is: flash the probe, run it once, flash this, and the panel comes up already
-knowing its own pin map, colour order, rotation and touch bus.
+This app reads the `panelcfg` NVS namespace at boot. What has to be explained
+is how anything gets in there, because the obvious answer is wrong.
 
-If NVS holds nothing — a fresh board, or one erased with `erase_flash` — it
-falls back to a board compiled in by id, and says so on the console.
+The obvious answer is that the probe writes it and flashing this app leaves it
+alone: NVS is at 0x9000 in both partition tables and an app update does not
+touch data partitions. It does not survive. CI publishes **merged** images —
+`esptool merge_bin` produces one blob running from offset 0 to the end of the
+app with every gap filled `0xFF` — and 0x9000 is in the gap between the
+partition table and the app. Writing that blob blanks the store. The installer
+offers a full erase on top of it. Three things would all have to hold for the
+device to carry its own configuration, and depending on all three is how a
+bring-up quietly stops working.
+
+So the browser carries it. The flashing page keeps what the probe emitted,
+against the board's own MAC address, flashes this app, and then sends the
+configuration back over the console:
+
+    setup mac=C0:4E:.. id=dlc35010r ctrl=ILI9488 bus=i80 w=480 h=320 dw=16 \
+          sig=18,48,45,-1,-1,46,-1 data=47,21,.. bgr=1 swap_xy=1 tsda=38 tscl=39
+
+`panel_setup.c` parses that, writes it whole, and restarts into it. The line
+carries the MAC it was measured on and this board refuses one addressed
+somewhere else — a pin map belongs to the board it was measured on, and
+writing one board's map into another drives sixteen pins according to a
+description of different hardware.
+
+The console also says who this board is, at boot, before anything is driven:
+
+    {"t":"panel","mac":"C0:4E:30:00:8B:00","chip":"ESP32-S3","cfg":"fallback",...}
+
+so the page matches rather than assuming that the device on the port is the one
+it just flashed.
+
+**With no stored configuration** the boot stops and says so, and waits 30
+seconds for one to arrive before starting the compiled-in board description.
+The fallback still exists — a panel on a wall whose store was erased has nobody
+to answer and is better off showing something — but it is a real board's pin
+map and is a guess on any other board, so it is not reached silently while
+somebody is standing by with the right one.
 
 ## What it does
 

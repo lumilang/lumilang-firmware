@@ -292,11 +292,21 @@ void probe_flow_run(void)
                     b->sig[4], b->sig[5], b->data_width, d);
     }
 
+    /* bl_low and invert are in here because the config lines, not NVS, are now
+     * what reaches the next firmware: a merged image fills the gap the NVS
+     * partition sits in with 0xFF, so whatever this run writes to the board is
+     * erased by the flash that follows it, and the browser carries the result
+     * instead. Anything probe_handoff_write() stores and this block omits is a
+     * field the carried copy silently loses - backlight polarity being the one
+     * that turns a working panel into a dark one.
+     * @req WEB-3 */
     probe_emitf("{\"t\":\"config\",\"panel\":{\"swap_xy\":%s,\"mirror_x\":%s,"
-                "\"mirror_y\":%s,\"bgr\":%s,\"swap_bytes\":%s}}",
+                "\"mirror_y\":%s,\"bgr\":%s,\"swap_bytes\":%s,"
+                "\"bl_low\":%s,\"invert\":false}}",
                 b->swap_xy ? "true" : "false", mx ? "true" : "false",
                 my ? "true" : "false", probe_panel_bgr() ? "true" : "false",
-                probe_panel_swap_bytes() ? "true" : "false");
+                probe_panel_swap_bytes() ? "true" : "false",
+                b->backlight_active_low ? "true" : "false");
 
     int tsda = -1, tscl = -1;
     if (probe_last_i2c_bus(&tsda, &tscl)) {

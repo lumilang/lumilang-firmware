@@ -489,6 +489,12 @@ void app_main(void)
     s_safe_mode = (s_boot_count > BOOT_LIMIT);
     xTaskCreate(survived_task, "probe_ok", 2048, NULL, 1, NULL);
 
+    /* Mount the store before anything can want to write to it. It is not on
+     * the critical path of a run - the result is emitted on the console either
+     * way - but a probe that cannot save its own answer is a bug regardless of
+     * who ends up carrying it. */
+    probe_handoff_init();
+
     /* Give the host's serial console a moment to attach before the report. */
     vTaskDelay(pdMS_TO_TICKS(1500));
 

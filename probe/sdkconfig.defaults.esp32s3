@@ -1,11 +1,31 @@
 CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
 
-# Measure PSRAM instead of guessing at it. The mode is a compile-time choice on
-# the S3 - a quad build cannot see an octal module - so the probe builds quad
-# (the IDF default) and names the mode it used in its report, which turns a
-# silent zero into an answerable question. IGNORE_NOTFOUND keeps a board with
-# no PSRAM booting rather than panicking, which matters for a tool whose entire
-# job is to survive hardware nobody has identified yet.
+# PSRAM mode, which is a compile-time choice and therefore a guess this build
+# has to make before it has seen the board.
+#
+# It guessed quad, which was wrong on the board in front of us. An 8 MB
+# in-package part on an S3 is octal, so a quad build says
+#
+#   E quad_psram: PSRAM chip is not connected, or wrong PSRAM line mode
+#   E esp_psram: PSRAM enabled but initialization failed. Bailing out.
+#
+# and then reports psram_kb 0 - about a board whose own efuse, read two lines
+# earlier by this same firmware, says psram_cap 8M, vendor AP_3v3. The RAM was
+# there the whole time and the build was asking the wrong way. panel/ hit this
+# first and fixed it in 7a85fb7; the probe never got the same fix, which is
+# how the tool whose job is to describe boards accurately was the one lying.
+#
+# Octal is the right guess rather than a neutral one: every S3 module that
+# records 8M or 16M in efuse is octal, and those are the boards this fleet is
+# made of. A genuinely quad S3 will now read zero instead - which is why the
+# mode this build asked in is printed in the board line as psram_mode, and why
+# the efuse line, which needs no bus and does not care what mode we compiled,
+# is printed beside it. A zero next to psram_cap 8M is an answerable question;
+# a zero on its own is a board recorded as having no PSRAM.
+#
+# IGNORE_NOTFOUND because absent PSRAM must not stop a probe booting: surviving
+# hardware nobody has identified yet is the entire job.
 CONFIG_SPIRAM=y
-CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_IGNORE_NOTFOUND=y
