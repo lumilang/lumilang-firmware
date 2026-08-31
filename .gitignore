@@ -51,6 +51,9 @@ netconsole/run/
 netconsole/*.jsonl
 netscout/run/
 netscout/audit.jsonl
+# The MCP server writes its audit log beside whatever invoked it, which
+# is usually the repository root.
+netscout-audit.jsonl
 net-spike/
 net-spike-ui/
 *.bundle
