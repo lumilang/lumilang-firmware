@@ -131,39 +131,73 @@ int pl_bisect_result(const pl_bisect_t *b)
     return b->found;
 }
 
-bool pl_backlight_admits(const char *state, int mv)
+pl_bl_tier_t pl_backlight_tier(const char *state, int mv, int mv_up)
 {
     if (!state) {
-        return false;
+        return PL_BL_NEVER;
     }
-    /* Something is driving it. Not ours to drive. */
+    /* Never measured, or not ours at all. */
+    if (!strcmp(state, "reserved") || !strcmp(state, "unusable")
+        || !strcmp(state, "busy")) {
+        return PL_BL_NEVER;
+    }
+    /* It changed level while we held a pull, so something is switching it.
+     * That is the one case where measurement is conclusive, and driving
+     * against a live output is a short rather than a test. */
     if (!strcmp(state, "active")) {
-        return false;
+        return PL_BL_NEVER;
     }
     /* A resistor divider parked between the rails. A backlight enable is not
      * one, and the boards that produced this rule have two of them. */
     if (mv > PL_DIVIDER_FLOOR_MV && mv < PL_DIVIDER_CEIL_MV) {
-        return false;
+        return PL_BL_NEVER;
     }
     /* A pin held hard at 3v3 that does not droop when pulled is a rail, not a
      * pull-up, and driving it low is a short. */
     if (!strcmp(state, "held_high") && mv >= PL_DIVIDER_CEIL_MV) {
-        return false;
+        return PL_BL_NEVER;
     }
-    /* And the mirror of that, which matters more because it is easy to get
-     * wrong in the name of being generous. "held_low" is returned only when
-     * the pin does NOT lift under an internal pull-up - it is tied hard to
-     * ground, and driving it high is a short, not a test. Eight of those at
-     * once browns out the regulator and the board resets in a loop.
-     *
-     * A backlight enable behind a gate pull-down is NOT this case: it lifts,
-     * so the classifier calls it "analog" with a low reading, which is
-     * admitted above. That is the pin this rule was widened for, and widening
-     * it to held_low as well bought nothing and cost a board. */
-    if (!strcmp(state, "held_low")) {
-        return false;
+
+    /* Everything below here is a question of how safe the pin is to drive,
+     * which is what mv_up answers. Nothing below is an exclusion. */
+
+    /* No ADC on this pin, so there is no analogue evidence and absent data is
+     * not evidence of anything. "free" still means it followed the internal
+     * pull both ways, which is as safe as a pin gets; anything else with no
+     * reading goes in the tier that says so. */
+    if (!strcmp(state, "free")) {
+        return PL_BL_FREE;
     }
-    return true;
+    if (mv_up < 0) {
+        return PL_BL_UNKNOWN;
+    }
+    if (mv_up >= PL_PULLUP_LIFT_MV) {
+        return PL_BL_FREE;          /* the pull-up wins easily */
+    }
+    if (mv_up > PL_ADC_GROUND_MV) {
+        return PL_BL_PULLED;        /* lifts partway - a passive pull-down */
+    }
+    /* Pinned. The pull-up cannot move it above the ADC's own floor, which is
+     * either an output holding it or a pull-down stiffer than about 2k. The
+     * reading cannot say which, so this is ordered last rather than refused:
+     * the 7" board's backlight lives here. */
+    return PL_BL_DRIVEN;
+}
+
+const char *pl_backlight_tier_name(pl_bl_tier_t tier)
+{
+    switch (tier) {
+        case PL_BL_FREE:    return "free";
+        case PL_BL_PULLED:  return "pulled";
+        case PL_BL_UNKNOWN: return "unknown";
+        case PL_BL_DRIVEN:  return "driven";
+        default:            return "never";
+    }
+}
+
+bool pl_backlight_admits(const char *state, int mv)
+{
+    return pl_backlight_tier(state, mv, -1) != PL_BL_NEVER;
 }
 
 bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio)

@@ -99,6 +99,21 @@ bool probe_bit_stripes(void);
 bool probe_mark_corner(int corner, uint16_t colour);   /* 0=TL 1=TR 2=BL 3=BR */
 void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
 
+/* Whether this run has a backlight verdict yet, and how to go back and get
+ * one when a later stage produces evidence the search did not have.
+ *
+ * The search can fail and the lamp can still be found, because the operator
+ * goes on looking at the panel. Two things count as evidence: they volunteer
+ * that it came on, or they report a blank screen at a stage that cannot mean
+ * anything on an unlit panel. Both call probe_backlight_retry(), which
+ * reconsiders only the pins this run has a reason to suspect - the map that
+ * was being driven, and the pins the first pass set aside for measuring like
+ * ground - and runs at most once per session. `hint` is a pin the caller
+ * suspects specifically, or -1. True means a backlight was found, in which
+ * case everything judged on a dark screen is worth judging again. */
+bool probe_backlight_known(void);
+bool probe_backlight_retry(const char *reason, int hint);
+
 /* Colour faults. bgr and byte-swap are creation-time and need a reapply;
  * invert and gap are runtime ops. */
 /* Which sig slot holds the backlight - it differs by bus. */

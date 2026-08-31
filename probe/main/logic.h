@@ -104,8 +104,87 @@ int  pl_bisect_result(const pl_bisect_t *b);
  * excluded pin costs the whole run.
  *
  * `mv` is -1 when no analogue reading was taken.
+ *
+ * ---------------------------------------------------------------------------
+ * And the correction that cost two boards: exclusion and ordering are two
+ * decisions, and this rule was making one of them do both jobs.
+ *
+ * The rule above refused "held_low" because a pin tied hard to ground is a
+ * short. That is true, and the counter-example arrived from hardware twice:
+ *
+ *   - the 7" board's backlight is GPIO2, a 100R series resistor into a boost
+ *     converter's ENABLE input. At rest it measured held_low, mv_up 0. It was
+ *     refused, the search drove 19 other pins in both polarities and found
+ *     nothing, and the panel lit later when a trial's pin map drove GPIO2.
+ *   - the 2.4" board's backlight is GPIO27 through a 2N7002 gate with a 10k
+ *     pull-down. Against our ~45k internal pull-up that divides to roughly
+ *     600 mV, which is below the input threshold, so both digital reads are 0
+ *     and it classifies held_low as well.
+ *
+ * The digital pair cannot separate those from a grounded pin, because
+ * digitally they are the same reading. The analogue one can, and the probe
+ * has been recording it all along: `mv_up` is the pin measured with the
+ * ~45 kOhm internal pull-up applied, and it says how hard the line is held.
+ *
+ *   mv_up near the rail      nothing is fighting the pull-up. Driving it
+ *                            sources current into a resistor, or into
+ *                            nothing. Safest thing on the board.
+ *   mv_up lifts partway      a passive pull-down. 10k against our 45k lands
+ *                            near 600 mV; the 2.4" board's backlight gate
+ *                            measured 1857. Safe, and this is the signature a
+ *                            real backlight leaves.
+ *   mv_up == -1              this pin has no ADC. No evidence either way, and
+ *                            absent data must never be an exclusion: GPIO46
+ *                            on the 3.5" board reads -1 and is its backlight.
+ *   mv_up pinned at ground   the pull-up cannot move it. Either something is
+ *                            driving it low, or a pull-down stiffer than
+ *                            about 2k - the ADC saturates at the bottom the
+ *                            same way it does at 3100 mV, so it cannot say
+ *                            which. This is the risky one: driving it may put
+ *                            two drivers in contention. Last, and announced.
+ *
+ * So the answer is not a boolean, it is an order - and the order is by how
+ * safe the pin is to test, not by how likely it is to be the answer.
+ * Likelihood ranks pins *within* a tier; safety chooses the tier.
+ *
+ * The safety argument the old rule made survives intact, because it was
+ * always an argument about *how many at once*: "eight of those browns out the
+ * regulator". The pinned-at-ground tier is driven PL_BL_LAST_RESORT_GROUP at
+ * a time, at the weakest drive strength, only after every safer tier has
+ * failed, and only after saying so. And a halving group must never mix tiers,
+ * because the group is the unit of risk.
  * ------------------------------------------------------------------------ */
+typedef enum {
+    PL_BL_NEVER   = 0,  /* an output that moves, a divider, or a rail */
+    PL_BL_DRIVEN  = 1,  /* the pull-up cannot lift it: driver, or a stiff pull */
+    PL_BL_UNKNOWN = 2,  /* no ADC on this pin - no evidence either way */
+    PL_BL_PULLED  = 3,  /* lifts partway: a passive pull-down */
+    PL_BL_FREE    = 4,  /* follows the pull-up: nothing is fighting it */
+} pl_bl_tier_t;
+
+/* `mv` is the reading under the internal pull-DOWN and `mv_up` the one under
+ * the pull-UP; either is -1 when the chip has no ADC on that pin. */
+pl_bl_tier_t pl_backlight_tier(const char *state, int mv, int mv_up);
+
+/* The name a report and a recorded run use for a tier. Never NULL. */
+const char *pl_backlight_tier_name(pl_bl_tier_t tier);
+
+/* Offered by the ordinary search at all: tier is not PL_BL_NEVER. Called
+ * without an mv_up when only the two older readings are to hand. */
 bool pl_backlight_admits(const char *state, int mv);
+
+/* Below this the ADC cannot tell ground from a pull-down stiffer than about
+ * 2k, so a reading here is "pinned", never "grounded". */
+#define PL_ADC_GROUND_MV 150
+
+/* Above this the internal pull-up is winning comfortably, so whatever else is
+ * on the pin is not fighting it. */
+#define PL_PULLUP_LIFT_MV 2000
+
+/* How many of the pinned-at-ground pins may be driven at one time. The number
+ * is the whole safety argument, so it is stated once, here, and the replay
+ * checker asserts against it. */
+#define PL_BL_LAST_RESORT_GROUP 2
 
 /* Mid-rail band, in millivolts. Below this a damped pin is still at ground. */
 #define PL_DIVIDER_FLOOR_MV 250
