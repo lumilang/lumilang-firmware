@@ -79,6 +79,10 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Toolchains fetched on demand. wasi-sdk alone is the best part of a gigabyte,
+# and the composer downloads whichever ones a set needs.
+.toolchains/
+
 # Python environments.
 .venv/
 venv/

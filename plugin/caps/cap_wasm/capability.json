@@ -1,0 +1,10 @@
+{
+  "capability": 1,
+  "name": "wasm",
+  "version": "0.1.0",
+  "component": "cap_wasm",
+  "header": "cap_wasm.h",
+  "summary": "Instantiate and run a WebAssembly module, in an interpreter.",
+  "requires": [],
+  "exposes": ["cap_wasm_up", "cap_wasm_open", "cap_wasm_call_i32", "cap_wasm_close"]
+}
