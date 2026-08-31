@@ -32,6 +32,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
+
 #include "board_profiles.h"
 #include "probe.h"
 
@@ -55,6 +56,14 @@ static probe_sink_fn s_sink = stdout_sink;
 void probe_emit_set(probe_sink_fn sink)
 {
     s_sink = sink ? sink : stdout_sink;
+}
+
+/* Two stack overflows were found by crashing. This is so the third is found
+ * by reading. The number is the *smallest* free space this task has ever had,
+ * so it only ever gets worse - which is exactly the property you want. */
+size_t probe_stack_headroom(void)
+{
+    return uxTaskGetStackHighWaterMark(NULL);
 }
 
 void probe_emitf(const char *fmt, ...)

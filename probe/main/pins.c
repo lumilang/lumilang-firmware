@@ -137,7 +137,14 @@ static int read_with_pull(int gpio, gpio_pull_mode_t pull)
     return gpio_get_level(gpio);
 }
 
-/* Millivolts, or -1 if this pin has no ADC. */
+/* Millivolts, or -1 if this pin has no ADC.
+ *
+ * The unit handles are kept rather than made and destroyed per pin: a sweep
+ * reads 49 pins, and 49 allocate/free cycles inside a driver is both slow and
+ * a needless source of pressure in a call chain that has already overflowed
+ * one stack. */
+static adc_oneshot_unit_handle_t s_adc[2];
+
 static int read_mv(int gpio)
 {
     adc_unit_t unit;
@@ -145,18 +152,21 @@ static int read_mv(int gpio)
     if (adc_oneshot_io_to_channel(gpio, &unit, &chan) != ESP_OK) {
         return -1;
     }
-    adc_oneshot_unit_handle_t h = NULL;
-    adc_oneshot_unit_init_cfg_t ucfg = {.unit_id = unit};
-    if (adc_oneshot_new_unit(&ucfg, &h) != ESP_OK) {
-        return -1;
+    int idx = (unit == ADC_UNIT_1) ? 0 : 1;
+    if (!s_adc[idx]) {
+        adc_oneshot_unit_init_cfg_t ucfg = {.unit_id = unit};
+        if (adc_oneshot_new_unit(&ucfg, &s_adc[idx]) != ESP_OK) {
+            s_adc[idx] = NULL;
+            return -1;
+        }
     }
-    adc_oneshot_chan_cfg_t ccfg = {.atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT};
+    adc_oneshot_chan_cfg_t ccfg = {.atten = ADC_ATTEN_DB_12,
+                                   .bitwidth = ADC_BITWIDTH_DEFAULT};
     int raw = 0, mv = -1;
-    if (adc_oneshot_config_channel(h, chan, &ccfg) == ESP_OK &&
-        adc_oneshot_read(h, chan, &raw) == ESP_OK) {
+    if (adc_oneshot_config_channel(s_adc[idx], chan, &ccfg) == ESP_OK &&
+        adc_oneshot_read(s_adc[idx], chan, &raw) == ESP_OK) {
         mv = raw * 3100 / 4095;        /* uncalibrated: a level, not a reading */
     }
-    adc_oneshot_del_unit(h);
     return mv;
 }
 
@@ -476,7 +486,7 @@ void probe_find_touch_bus(void)
  */
 int probe_touch_moved(uint64_t *moved, int seconds)
 {
-    int pins[32], base[32];
+    static int pins[32], base[32];
     size_t n = 0;
     *moved = 0;
 
@@ -544,7 +554,7 @@ void probe_find_touch_int(int seconds)
         return;
     }
 
-    int pins[24], base[24];
+    static int pins[24], base[24];
     size_t n = 0;
     for (int p = 0; p < 49 && n < sizeof(pins) / sizeof(pins[0]); p++) {
         if (probe_pin_is_dangerous(p)) {

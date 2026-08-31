@@ -27,8 +27,9 @@
 
 static void stage(int n, const char *name, const char *doing)
 {
-    probe_emitf("{\"t\":\"stage\",\"n\":%d,\"of\":7,\"name\":\"%s\",\"doing\":\"%s\"}",
-                n, name, doing);
+    probe_emitf("{\"t\":\"stage\",\"n\":%d,\"of\":7,\"name\":\"%s\",\"doing\":\"%s\","
+                "\"stack_free\":%u}", n, name, doing,
+                (unsigned) probe_stack_headroom());
 }
 
 /* ---- 6: which way up ---------------------------------------------------- */

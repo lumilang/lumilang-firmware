@@ -27,6 +27,7 @@ struct probe_board_s;
 typedef void (*probe_sink_fn)(const char *line);
 
 void probe_emit_set(probe_sink_fn sink);   /* NULL restores stdout */
+size_t probe_stack_headroom(void);   /* least free stack this task has seen */
 void probe_emitf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /* A choice. `value` is what comes back over the wire and what a person can
