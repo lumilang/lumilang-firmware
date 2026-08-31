@@ -375,12 +375,41 @@ bool probe_discover(void)
     /* 2b - the backlight, before any full pin map. One pin, observable
      *      without pixels, and it cuts the field by an order of magnitude. */
     int bl_pins[MAX_BL], nbl = 0;
+    /* Every pin any board has used as a backlight, not only the survivors' -
+     * a candidate can be wrong about the bus and right about the backlight,
+     * and the backlight has to be found first or nothing after it is
+     * visible. */
+    for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT && nbl < MAX_BL; f++) {
+        if (strcmp(PROBE_PIN_FREQ[f].role, "backlight") != 0) {
+            continue;
+        }
+        int p = PROBE_PIN_FREQ[f].pin;
+        /* Deliberately NOT filtered by spoken_for. A backlight enable is
+         * commonly broken out to a header as well - GPIO21 on the CYD family
+         * is exactly that - so excluding header pins here loses the pin that
+         * makes everything afterwards visible. The header rule is about the
+         * data bus, and a backlight is not the bus. */
+        if (probe_pin_is_dangerous(p)) {
+            continue;
+        }
+        bool ok = !strcmp(state[p], "free");
+        if (!ok && !strcmp(state[p], "held_high")) {
+            ok = (mv[p] > 0 && mv[p] < 2900);
+        }
+        bool dup = false;
+        for (int k = 0; k < nbl; k++) {
+            dup |= (bl_pins[k] == p);
+        }
+        if (ok && !dup) {
+            bl_pins[nbl++] = p;
+        }
+    }
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT && nbl < MAX_BL; i++) {
         if (score[i] < 0) {
             continue;
         }
         int p = PROBE_CANDIDATES[i].sig[5];      /* backlight slot */
-        if (p < 0 || probe_pin_is_dangerous(p) || (spoken_for >> p & 1ULL)) {
+        if (p < 0 || probe_pin_is_dangerous(p)) {
             continue;
         }
         /* A backlight pin is very often pulled up - that is exactly why a
@@ -467,6 +496,12 @@ bool probe_discover(void)
             probe_emitf("{\"t\":\"note\",\"msg\":\"no candidate pin lit the panel. "
                         "It may be active-low, driven through an IO expander, or "
                         "simply always on - carrying on without this filter\"}");
+            probe_emitf("{\"t\":\"warn\",\"msg\":\"WITHOUT A BACKLIGHT EVERY ANSWER "
+                        "AFTER THIS IS UNRELIABLE. A candidate can draw a "
+                        "perfect image into a dark panel and look like a "
+                        "failure. If you saw a brief flash during any trial, "
+                        "that trial was working - answer for what you saw, not "
+                        "for what is on the glass now.\"}");
         } else {
             probe_emitf("{\"t\":\"verdict\",\"backlight\":%d,\"active\":\"%s\","
                         "\"rest_state\":\"%s\",\"note\":\"polarity was measured, "
@@ -575,11 +610,20 @@ bool probe_discover(void)
                              : "pixels land, so the pin set, WR and DC are right "
                                "and only the data line order is wrong - a "
                                "cosmetic error, not a wiring one");
-        probe_emitf("{\"t\":\"boardfile\",\"id\":\"%s\",\"controller\":\"%s\","
-                    "\"bus\":\"i80\",\"also_known_as\":\"%s\",\"wr\":%d,\"rd\":%d,"
-                    "\"dc\":%d,\"cs\":%d,\"rst\":%d,\"backlight\":%d}",
-                    c->id, c->controller, c->aliases,
-                    c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4], c->sig[5]);
+        if (c->bus == BUS_SPI) {
+            probe_emitf("{\"t\":\"boardfile\",\"id\":\"%s\",\"controller\":\"%s\","
+                        "\"bus\":\"spi\",\"also_known_as\":\"%s\",\"sck\":%d,"
+                        "\"mosi\":%d,\"miso\":%d,\"cs\":%d,\"dc\":%d,\"rst\":%d,"
+                        "\"backlight\":%d}",
+                        c->id, c->controller, c->aliases, c->sig[0], c->sig[1],
+                        c->sig[2], c->sig[3], c->sig[4], c->sig[5], c->sig[6]);
+        } else {
+            probe_emitf("{\"t\":\"boardfile\",\"id\":\"%s\",\"controller\":\"%s\","
+                        "\"bus\":\"i80\",\"also_known_as\":\"%s\",\"wr\":%d,\"rd\":%d,"
+                        "\"dc\":%d,\"cs\":%d,\"rst\":%d,\"backlight\":%d}",
+                        c->id, c->controller, c->aliases, c->sig[0], c->sig[1],
+                        c->sig[2], c->sig[3], c->sig[4], c->sig[5]);
+        }
         return true;
     }
     /* Out of candidates is not the end of the road - the best-scoring map may
