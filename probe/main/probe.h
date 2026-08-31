@@ -21,6 +21,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+struct probe_board_s;
+
 /* One line of report output. */
 typedef void (*probe_sink_fn)(const char *line);
 
@@ -92,6 +94,20 @@ bool probe_fill(uint16_t colour);
 bool probe_bars(void);
 bool probe_mark_corner(int corner, uint16_t colour);   /* 0=TL 1=TR 2=BL 3=BR */
 void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
+
+/* Colour faults. bgr and byte-swap are creation-time and need a reapply;
+ * invert and gap are runtime ops. */
+void probe_panel_colour_opts(bool bgr, bool swap_bytes);
+void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
+                          int width_override);
+/* Try the known causes of a lit-but-blank panel, one at a time. */
+bool probe_rescue_white(void);
+bool probe_panel_reapply(void);
+void probe_panel_invert(bool on);
+void probe_panel_gap(int x, int y);
+
+/* The refinement ladder run once pixels are on the glass. */
+void probe_refine(void);
 int  probe_panel_width(void);
 int  probe_panel_height(void);
 const struct probe_board_s *probe_panel_board(void);

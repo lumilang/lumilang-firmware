@@ -209,6 +209,10 @@ void probe_flow_run(void)
         return;
     }
 
+    stage(5, "colour", "pixels are landing, so every remaining fault is on a "
+                       "short list - testing them rather than reporting one");
+    probe_refine();
+
     stage(6, "orientation", "which way up - correcting it here rather than reporting it");
     bool mx = b->mirror_x, my = b->mirror_y;
     fix_orientation(b, &mx, &my);

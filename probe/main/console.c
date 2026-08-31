@@ -204,6 +204,8 @@ static const char *HELP[] = {
     "gpio force <n> <l> drive it anyway - you are asserting nothing else does",
     "panel [board]     light the panel up and ask what appeared",
     "panel off         shut the panel down",
+    "refine            fix colour and geometry on a lit panel",
+    "rescue            work through the causes of a lit but blank panel",
     "touch [seconds]   draw a target and check where taps land",
     "pins <role> [brd] propose a pin for a role, eliminating those in use",
     "observe [pin]     measure what is holding a pin, or sweep them all",
@@ -394,6 +396,10 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         } else {
             probe_panel_test(arg);
         }
+    } else if (strcmp(buf, "rescue") == 0) {
+        probe_rescue_white();
+    } else if (strcmp(buf, "refine") == 0) {
+        probe_refine();
     } else if (strcmp(buf, "touch") == 0) {
         int secs = 20;
         char *p = arg;

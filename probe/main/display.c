@@ -41,6 +41,47 @@ static esp_lcd_panel_handle_t     s_panel;
 static esp_lcd_touch_handle_t     s_touch;
 static const probe_board_t       *s_up;      /* the board currently driven */
 static SemaphoreHandle_t          s_flushed; /* one give per finished transfer */
+static const probe_board_t       *s_last;    /* survives panel_down, for reapply */
+
+/* Colour faults that can only be fixed by rebuilding the bus or the panel.
+ * Invert and gap are runtime ops and are not here. */
+static bool s_bgr, s_swap_bytes;
+
+/* Bus timing and shape. Each is a documented cause of "commands land, pixels
+ * do not", and each needs the bus rebuilt to change. */
+static int  s_pclk_hz = 10 * 1000 * 1000;
+static bool s_pclk_neg;
+static bool s_dc_data_low;
+static int  s_width_override;      /* 0 = use the candidate's own width */
+
+void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
+                          int width_override)
+{
+    s_pclk_hz = pclk_hz;
+    s_pclk_neg = pclk_neg;
+    s_dc_data_low = dc_data_low;
+    s_width_override = width_override;
+}
+
+void probe_panel_colour_opts(bool bgr, bool swap_bytes)
+{
+    s_bgr = bgr;
+    s_swap_bytes = swap_bytes;
+}
+
+void probe_panel_invert(bool on)
+{
+    if (s_panel) {
+        esp_lcd_panel_invert_color(s_panel, on);
+    }
+}
+
+void probe_panel_gap(int x, int y)
+{
+    if (s_panel) {
+        esp_lcd_panel_set_gap(s_panel, x, y);
+    }
+}
 
 /* draw_bitmap only *queues* on i80 - the DMA reads the buffer after the call
  * has returned. Freeing it at that point feeds the panel whatever the heap
@@ -136,10 +177,11 @@ bool probe_panel_up(const probe_board_t *b)
         .dc_gpio_num = lcd_pin(b->sig[2]),
         .wr_gpio_num = lcd_pin(b->sig[0]),
         .clk_src = LCD_CLK_SRC_DEFAULT,
-        .bus_width = (size_t) b->data_width,
+        .bus_width = (size_t) (s_width_override ? s_width_override : b->data_width),
         .max_transfer_bytes = (size_t) b->width * STRIP_ROWS * sizeof(uint16_t),
     };
-    for (int i = 0; i < b->data_width; i++) {
+    int dw = s_width_override ? s_width_override : b->data_width;
+    for (int i = 0; i < dw; i++) {
         bus_cfg.data_gpio_nums[i] = b->data[i];
     }
     if (esp_lcd_new_i80_bus(&bus_cfg, &s_i80) != ESP_OK) {
@@ -149,11 +191,14 @@ bool probe_panel_up(const probe_board_t *b)
 
     esp_lcd_panel_io_i80_config_t io_cfg = {
         .cs_gpio_num = lcd_pin(b->sig[3]),
-        .pclk_hz = 10 * 1000 * 1000,   /* conservative for bring-up */
+        .pclk_hz = s_pclk_hz,
         .trans_queue_depth = 4,
         .lcd_cmd_bits = 8,
         .lcd_param_bits = 8,
-        .dc_levels = { .dc_cmd_level = 0, .dc_data_level = 1 },
+        .dc_levels = { .dc_cmd_level = s_dc_data_low ? 1 : 0,
+                       .dc_data_level = s_dc_data_low ? 0 : 1 },
+        .flags.swap_color_bytes = s_swap_bytes,
+        .flags.pclk_active_neg = s_pclk_neg,
         .on_color_trans_done = on_trans_done,
     };
     if (!s_flushed) {
@@ -168,6 +213,8 @@ bool probe_panel_up(const probe_board_t *b)
     esp_lcd_panel_dev_config_t pcfg = {
         .reset_gpio_num = lcd_pin(b->sig[4]),
         .bits_per_pixel = 16,
+        .rgb_ele_order = s_bgr ? LCD_RGB_ELEMENT_ORDER_BGR
+                               : LCD_RGB_ELEMENT_ORDER_RGB,
     };
     if (esp_lcd_new_panel_ili9488(s_io, &pcfg, 0, &s_panel) != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
@@ -185,6 +232,7 @@ bool probe_panel_up(const probe_board_t *b)
     esp_lcd_panel_disp_on_off(s_panel, true);
     backlight(b, true);
     s_up = b;
+    s_last = b;
     probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
                 "\"bus\":\"i80-%d\",\"size\":\"%dx%d\",\"up\":true}",
                 b->id, b->controller, b->data_width, b->width, b->height);
@@ -694,4 +742,10 @@ bool probe_panel_up_candidate(const probe_candidate_t *c)
     s_scratch.touch_controller = "unknown";
     s_scratch.touch_addr = "0x00";
     return probe_panel_up(&s_scratch);
+}
+
+/* Rebuild the panel that is up, with whatever colour options are now set. */
+bool probe_panel_reapply(void)
+{
+    return s_last ? probe_panel_up(s_last) : false;
 }

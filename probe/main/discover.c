@@ -405,6 +405,12 @@ bool probe_discover(void)
             probe_panel_down();
             continue;
         }
+        if (saw == 1) {
+            /* Colour without structure, or a blank glow: the bus initialised,
+             * so this map is probably right and a setting is wrong. Work
+             * through those before discarding a candidate that may be it. */
+            probe_rescue_white();
+        }
         /* Bars, or colour without structure. Either way pixels are landing,
          * which is the thing 6e24 possibilities were hiding. */
         probe_emitf("{\"t\":\"verdict\",\"found\":\"%s\",\"controller\":\"%s\","
