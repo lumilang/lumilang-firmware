@@ -51,6 +51,14 @@
  * case that matters here. */
 #define DRIVE_MAX 8
 
+/* How many pins the current phase may hold at once, and what to call it in
+ * the log. The ordinary search drives DRIVE_MAX at the weakest strength; the
+ * last-resort pass drives pins that measure as if they were grounded, so it
+ * drives PL_BL_LAST_RESORT_GROUP of them and says which phase it is in. The
+ * `why` string is what lets a recorded run be checked for that afterwards. */
+static int s_drive_cap = DRIVE_MAX;
+static const char *s_drive_why = "backlight test";
+
 /* ---- stage: find the backlight ----------------------------------------- */
 
 /*
@@ -76,6 +84,9 @@
  * instant it is true. */
 static struct { int pins[MAX_BL]; int n, level; volatile bool run; } s_blink;
 static TaskHandle_t s_blink_task;
+
+/* The rest state, asked once per run. -1 until it has been. */
+static int s_baseline = -1;
 
 static void drive_group(const int *pins, int n, int level);
 static void release_group(const int *pins, int n);
@@ -116,7 +127,7 @@ static void blink_start(const int *pins, int n, int level)
     /* Once, here - not on every edge. The blink toggles two and a half times
      * a second, and announcing each one buried the question under a scrolling
      * log while it was being read. */
-    announce("backlight test", pins, n, level);
+    announce(s_drive_why, pins, n, level);
     xTaskCreate(blink_task, "probe_blink", 2560, NULL, 3, &s_blink_task);
 }
 
@@ -151,8 +162,8 @@ static void drive_group(const int *pins, int n, int level)
     if (probe_safe_mode()) {
         return;
     }
-    if (n > DRIVE_MAX) {
-        n = DRIVE_MAX;                      /* never exceed the cap */
+    if (n > s_drive_cap) {
+        n = s_drive_cap;                    /* never exceed the cap */
     }
     for (int i = 0; i < n; i++) {
         if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
@@ -210,12 +221,20 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
     };
     /* "Lit or dark" reads as a question about the picture. It is a question
      * about the lamp behind it, and a blank white glow is the answer that
-     * matters most - so ask about the glow and say that content is not it. */
-    int base = probe_ask("bl.baseline",
-                         "Nothing is being driven yet. Ignore whether there is a "
-                         "picture and look only at the backlight: is the screen "
-                         "glowing at all?",
-                         PROBE_UI_BUTTONS, LIT, 3, 120000);
+     * matters most - so ask about the glow and say that content is not it.
+     *
+     * Asked once per run, not once per pass. The search now runs up to three
+     * times - a board-file lookup, the ordinary field, then the last-resort
+     * pins - and asking the same question about the same rest state three
+     * times spends attention on something that has not changed. */
+    if (s_baseline < 0) {
+        s_baseline = probe_ask("bl.baseline",
+                               "Nothing is being driven yet. Ignore whether there "
+                               "is a picture and look only at the backlight: is "
+                               "the screen glowing at all?",
+                               PROBE_UI_BUTTONS, LIT, 3, 120000);
+    }
+    int base = s_baseline;
     if (base < 0 || base >= 2) {
         return -1;                          /* cannot tell, or stopped */
     }
@@ -262,8 +281,8 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
      * step of the search done for free. */
     int level = -1, found_lo = 0, found_hi = n;
     for (int try_level = 1; try_level >= 0 && level < 0; try_level--) {
-        for (int base = 0; base < n && level < 0; base += DRIVE_MAX) {
-            int len = (n - base > DRIVE_MAX) ? DRIVE_MAX : n - base;
+        for (int base = 0; base < n && level < 0; base += s_drive_cap) {
+            int len = (n - base > s_drive_cap) ? s_drive_cap : n - base;
             for (;;) {
                 blink_start(&pins[base], len, try_level);
                 int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 5, 120000);
@@ -299,6 +318,16 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
         return -1;
     }
     *level_out = level;
+    if (n == 1) {
+        /* Nothing left to narrow. The polarity question drove this one pin and
+         * the answer was about it, so asking again would be asking the same
+         * question twice - which is how a lookup turns back into a search. */
+        probe_emitf("{\"t\":\"note\",\"msg\":\"one candidate, and it answered - "
+                    "so that answer is the whole result and there is nothing "
+                    "left to narrow\"}");
+        drive_group(&pins[0], 1, *rest_lit ? !level : level);
+        return pins[0];
+    }
     probe_emitf("{\"t\":\"note\",\"msg\":\"the backlight responds to being driven "
                 "%s, so it is active %s. Narrowing to which pin.\"}",
                 level ? "high" : "low", level ? "high" : "low");
@@ -372,6 +401,276 @@ bool probe_backlight_found_late(void)
 {
     return s_bl_late;
 }
+
+/* ---- what the run knows about the lamp, and how it takes it back -------- */
+
+/*
+ * The backlight search can fail and the backlight can still be found, because
+ * the operator goes on looking at the panel for the rest of the run. Two
+ * things happen after a failed search that are evidence about it:
+ *
+ *   - the panel lights up during a trial. The operator can say so, and the
+ *     trial names the pins it was driving, so that answer localises the lamp
+ *     immediately rather than starting a new blind search;
+ *   - the operator reports a blank or dark screen at a later stage. That is
+ *     not a fact about the pin map when nothing is lighting the glass, and
+ *     the honest response is to go back to the lamp rather than carry a
+ *     failed verdict to the end of the run.
+ *
+ * Both feed one mechanism. It runs at most once per run - the bound is a
+ * counter, not a subtlety - and it only ever reconsiders pins this run has a
+ * specific reason to suspect.
+ */
+static int  s_bl_last[MAX_BL];              /* excluded as reading grounded */
+static int  s_bl_nlast;
+static int  s_bl_trial[MAX_BL];             /* pins the last trial drove */
+static int  s_bl_ntrial;
+static bool s_bl_known;                     /* a verdict exists */
+static int  s_bl_pin = -1;
+static bool s_bl_retried;                   /* the loop, bounded */
+
+bool probe_backlight_known(void)
+{
+    return s_bl_known;
+}
+
+/* Add a pin to whichever tier its measurement puts it in.
+ *
+ * A pin appears in exactly one tier, and the first classification wins - the
+ * corpus frequency table is walked before the candidate maps, so a pin the
+ * corpus knows keeps the rank the corpus gave it. */
+static void bl_add(int pins[][MAX_BL], int *n, int p,
+                   const char *state, int mv, int mv_up)
+{
+    pl_bl_tier_t tier = pl_backlight_tier(state, mv, mv_up);
+    if (tier == PL_BL_NEVER) {
+        return;
+    }
+    for (int t = 1; t <= PL_BL_FREE; t++) {
+        for (int i = 0; i < n[t]; i++) {
+            if (pins[t][i] == p) {
+                return;                     /* already placed */
+            }
+        }
+    }
+    if (n[tier] < MAX_BL) {
+        pins[tier][n[tier]++] = p;
+    }
+}
+
+/* Insertion sort by how often the corpus has used each pin as a backlight. */
+static void bl_rank(int *pins, int n)
+{
+    for (int i = 1; i < n; i++) {
+        int v = pins[i], rank_v = 99;
+        for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT; f++) {
+            if (!strcmp(PROBE_PIN_FREQ[f].role, "backlight")
+                && PROBE_PIN_FREQ[f].pin == v) {
+                rank_v = (int) f;
+                break;
+            }
+        }
+        int j = i - 1;
+        while (j >= 0) {
+            int rank_j = 99;
+            for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT; f++) {
+                if (!strcmp(PROBE_PIN_FREQ[f].role, "backlight")
+                    && PROBE_PIN_FREQ[f].pin == pins[j]) {
+                    rank_j = (int) f;
+                    break;
+                }
+            }
+            if (rank_j <= rank_v) {
+                break;
+            }
+            pins[j + 1] = pins[j];
+            j--;
+        }
+        pins[j + 1] = v;
+    }
+}
+
+/* The pins the pull-up cannot lift, driven in twos, with consent. */
+static int search_pinned(const int *pins, int n, bool *rest_lit, int *level)
+{
+    static const probe_option_t GO[] = {
+        {"go",   "Try them"},
+        {"skip", "Skip - finish without a backlight"},
+    };
+    probe_emitf("{\"t\":\"note\",\"msg\":\"everything safer has been tried, which "
+                "leaves the %d pin(s) an internal pull-up cannot lift at "
+                "all\",\"tier\":\"driven\"}", n);
+    /* The reasoning goes in a note, not in the question. A question is
+     * escaped through a 160-byte buffer on its way out, so a long one is cut
+     * in half silently - which is the same class of defect as the unescaped
+     * quote in PROBING.md section 9, and just as invisible. */
+    probe_emitf("{\"t\":\"note\",\"msg\":\"these pins cannot be lifted by an "
+                "internal pull-up, which means either something is driving them "
+                "low or they carry a pull-down stiffer than about 2k - and no "
+                "measurement separates those two. A backlight enable at rest "
+                "looks exactly like this, and on this project's 7-inch board it "
+                "is exactly this. Driving one that really is driven puts two "
+                "outputs in contention, so they go %d at a time at the weakest "
+                "drive strength.\"}", PL_BL_LAST_RESORT_GROUP);
+    if (probe_ask("bl.pinned",
+                  "Everything safer has been tried. The pins left could be a "
+                  "backlight at rest, or could be driven low. Try them, two at "
+                  "a time?",
+                  PROBE_UI_BUTTONS, GO, 2, 120000) != 0) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"declined - finishing without a "
+                    "backlight verdict\"}");
+        return -1;
+    }
+    int saved_cap = s_drive_cap;
+    const char *saved_why = s_drive_why;
+    s_drive_cap = PL_BL_LAST_RESORT_GROUP;
+    s_drive_why = "backlight test - pinned tier";
+    int got = find_backlight(pins, n, rest_lit, level);
+    s_drive_cap = saved_cap;
+    s_drive_why = saved_why;
+    if (got >= 0) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"GPIO %d cannot be lifted by a "
+                    "pull-up and lights the panel, so it is an enable at rest "
+                    "behind a stiff pull-down rather than a driven line. That "
+                    "reading is not evidence against a backlight pin, and is no "
+                    "longer treated as though it were.\",\"pin\":%d}", got, got);
+    }
+    return got;
+}
+
+/* What a trial is about to drive, kept so that "the backlight just came on"
+ * has somewhere to look. The map's own backlight pin goes first: it is the
+ * single most likely answer, and if holding it alone keeps the panel lit the
+ * search is over in one question. The rest of the map follows, because the
+ * lamp could be on any pin the trial happened to drive. */
+static void bl_remember_trial(const probe_candidate_t *c)
+{
+    s_bl_ntrial = 0;
+    int bp = c->sig[pl_backlight_slot((pl_bus_t) c->bus)];
+    if (bp >= 0 && bp <= 48 && !probe_pin_is_dangerous(bp)) {
+        s_bl_trial[s_bl_ntrial++] = bp;
+    }
+    for (int k = 0; k < 7 && s_bl_ntrial < MAX_BL; k++) {
+        int p = c->sig[k];
+        if (p < 0 || p > 48 || probe_pin_is_dangerous(p)) continue;
+        bool dup = false;
+        for (int j = 0; j < s_bl_ntrial; j++) dup |= (s_bl_trial[j] == p);
+        if (!dup) s_bl_trial[s_bl_ntrial++] = p;
+    }
+    for (int k = 0; k < c->data_width && s_bl_ntrial < MAX_BL; k++) {
+        int p = c->data[k];
+        if (p < 0 || p > 48 || probe_pin_is_dangerous(p)) continue;
+        bool dup = false;
+        for (int j = 0; j < s_bl_ntrial; j++) dup |= (s_bl_trial[j] == p);
+        if (!dup) s_bl_trial[s_bl_ntrial++] = p;
+    }
+}
+
+/*
+ * Go back to the lamp, with what the run has learned since it gave up.
+ *
+ * `reason` says what triggered it, and goes in the log. `hint` is a pin the
+ * caller has specific reason to suspect - the backlight named by the map that
+ * was being driven when the light appeared - or -1.
+ *
+ * Returns true when a backlight was found, in which case everything judged on
+ * a dark screen before now is worth judging again.
+ */
+bool probe_backlight_retry(const char *reason, int hint)
+{
+    if (s_bl_known) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"the backlight is already known to "
+                    "be on GPIO %d, so there is nothing to go back for\","
+                    "\"pin\":%d}", s_bl_pin, s_bl_pin);
+        return false;
+    }
+    if (s_bl_retried) {
+        /* Once. A second pass over the same pins asks the same questions and
+         * gets the same answers, and a loop that cannot end is worse than a
+         * run that ends without a backlight. */
+        probe_emitf("{\"t\":\"note\",\"msg\":\"the backlight search has already "
+                    "been re-run once this session, so it is not run again - "
+                    "the pins it would reconsider are the same ones\"}");
+        return false;
+    }
+
+    /* The field: the hint first, then whatever the trials drove as a
+     * backlight, then the pins the search set aside as reading grounded.
+     * Nothing else - a retry that reconsiders everything is the search that
+     * already failed. */
+    int field[MAX_BL], n = 0;
+    if (hint >= 0 && hint <= 48 && !probe_pin_is_dangerous(hint)) {
+        field[n++] = hint;
+    }
+    for (int i = 0; i < s_bl_ntrial && n < MAX_BL; i++) {
+        bool dup = false;
+        for (int k = 0; k < n; k++) dup |= (field[k] == s_bl_trial[i]);
+        if (!dup) field[n++] = s_bl_trial[i];
+    }
+    for (int i = 0; i < s_bl_nlast && n < MAX_BL; i++) {
+        bool dup = false;
+        for (int k = 0; k < n; k++) dup |= (field[k] == s_bl_last[i]);
+        if (!dup) field[n++] = s_bl_last[i];
+    }
+    if (n == 0) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"nothing new to suspect - the "
+                    "backlight search had no pins it set aside and no trial has "
+                    "named one, so going back over it would ask the same "
+                    "questions again\"}");
+        return false;
+    }
+
+    s_bl_retried = true;
+    /* Whatever is driving the panel has to let go first. This is called from
+     * stages that run with a map up, and driving a pin the panel driver is
+     * also driving is two outputs on one pin - a short, not a glitch. Doing
+     * it here rather than in each caller is the point: the guard belongs
+     * where the driving happens. */
+    probe_panel_down();
+    char list[128] = "";
+    for (int i = 0; i < n && strlen(list) < sizeof(list) - 8; i++) {
+        char one[8];
+        snprintf(one, sizeof(one), "%s%d", i ? "," : "", field[i]);
+        strlcat(list, one, sizeof(list));
+    }
+    probe_emitf("{\"t\":\"stage\",\"name\":\"backlight\",\"doing\":\"going back to "
+                "the backlight with what the run has learned since\"}");
+    probe_emitf("{\"t\":\"note\",\"msg\":\"%s. That is new evidence about the lamp, "
+                "so the backlight search runs again over just the pins this run "
+                "now suspects: %s. These are the only pins about to be "
+                "driven.\",\"reason\":\"%s\"}", reason, list, reason);
+
+    /* Two at a time: the field is mostly pins the first pass set aside for
+     * measuring like ground, and the reason it set them aside still stands. */
+    int saved_cap = s_drive_cap;
+    const char *saved_why = s_drive_why;
+    s_drive_cap = PL_BL_LAST_RESORT_GROUP;
+    s_drive_why = "backlight test - pinned tier";
+    bool rest_lit = false;
+    int level = 1;
+    int got = find_backlight(field, n, &rest_lit, &level);
+    s_drive_cap = saved_cap;
+    s_drive_why = saved_why;
+
+    if (got < 0) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"none of the suspected pins lit the "
+                    "panel either. The lamp may be behind an IO expander or on "
+                    "the panel's own supply, neither of which this probe can "
+                    "reach - and that is now a measured statement rather than a "
+                    "gap.\"}");
+        return false;
+    }
+    probe_emitf("{\"t\":\"verdict\",\"backlight\":%d,\"active\":\"%s\","
+                "\"rest_state\":\"%s\",\"note\":\"found on the second pass, from "
+                "evidence the first pass did not have. Everything judged before "
+                "this was judged on a dark screen.\"}",
+                got, level ? "high" : "low", rest_lit ? "lit" : "dark");
+    s_bl_known = true;
+    s_bl_pin = got;
+    s_bl_late = true;
+    return true;
+}
+
 
 /* The chip kind, for the rules that need it before the scoring pass sets up
  * its own copy. */
@@ -574,13 +873,19 @@ bool probe_discover(void)
         if (!state[p] || probe_pin_is_dangerous(p)) {
             continue;               /* never measured, or never ours to drive */
         }
+        /* bl_tier is the field that matters now. bl_ok is kept because two
+         * recorded runs are read with it, but it only ever meant "not
+         * refused outright", and reading it as "would be searched" is the
+         * mistake that lost two boards. */
+        pl_bl_tier_t bt = pl_backlight_tier(state[p], mv[p], raw[p].mv_up);
         probe_emitf("{\"t\":\"pin\",\"gpio\":%d,\"state\":\"%s\",\"mv\":%d,"
                     "\"up\":%d,\"dn\":%d,\"mv_up\":%d,\"mv_dn\":%d,"
-                    "\"driven\":%s,\"bl_ok\":%s}",
+                    "\"driven\":%s,\"bl_ok\":%s,\"bl_tier\":\"%s\"}",
                     p, state[p], mv[p], raw[p].digital_up, raw[p].digital_dn,
                     raw[p].mv_up, raw[p].mv_dn,
                     raw[p].moved ? "true" : "false",
-                    pl_backlight_admits(state[p], mv[p]) ? "true" : "false");
+                    bt != PL_BL_NEVER ? "true" : "false",
+                    pl_backlight_tier_name(bt));
     }
     probe_emitf("{\"t\":\"inventory\",\"loaded\":%d,\"free\":%d,\"note\":\"loaded "
                 "means something is holding or damping the pin. A panel's inputs "
@@ -643,13 +948,31 @@ bool probe_discover(void)
     (void) n_reported;
 
     /* 2b - the backlight, before any full pin map. One pin, observable
-     *      without pixels, and it cuts the field by an order of magnitude. */
-    int bl_pins[MAX_BL], nbl = 0;
+     *      without pixels, and it cuts the field by an order of magnitude.
+     *
+     * Tiers, not a filter. "Can this pin be a backlight" turned out to be two
+     * questions wearing one answer: whether driving it is safe, and whether
+     * it is likely. Only the first can exclude, and it does so for very
+     * little - an output that moves, a divider, a rail. Everything else is
+     * ordered, safest first, and the corpus frequency ranks pins *within* a
+     * tier. A halving group is the unit of risk, so a group never mixes
+     * tiers: each tier is searched on its own.
+     *
+     * This is the correction that cost two boards. Both put their backlight
+     * on a pin the old rule refused outright - GPIO2 on the 7", GPIO27 on the
+     * 2.4" - and on both the panel lit later, when a trial happened to drive
+     * the pin the search had thrown away. See the long note in logic.h. */
+    static int bl_tier_pins[PL_BL_FREE + 1][MAX_BL];
+    int bl_tier_n[PL_BL_FREE + 1] = {0};
+    /* Safest first. This array is the search order and the report order. */
+    static const pl_bl_tier_t BL_ORDER[] = {
+        PL_BL_FREE, PL_BL_PULLED, PL_BL_UNKNOWN, PL_BL_DRIVEN,
+    };
     /* Every pin any board has used as a backlight, not only the survivors' -
      * a candidate can be wrong about the bus and right about the backlight,
      * and the backlight has to be found first or nothing after it is
      * visible. */
-    for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT && nbl < MAX_BL; f++) {
+    for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT; f++) {
         if (strcmp(PROBE_PIN_FREQ[f].role, "backlight") != 0) {
             continue;
         }
@@ -664,20 +987,13 @@ bool probe_discover(void)
             || (bus_sda >= 0 && (p == bus_sda || p == bus_scl))) {
             continue;
         }
-        bool ok = pl_backlight_admits(state[p], mv[p]);
-        bool dup = false;
-        for (int k = 0; k < nbl; k++) {
-            dup |= (bl_pins[k] == p);
-        }
-        if (ok && !dup) {
-            bl_pins[nbl++] = p;
-        }
+        bl_add(bl_tier_pins, bl_tier_n, p, state[p], mv[p], raw[p].mv_up);
     }
     /* Every candidate's backlight, including maps that were ruled out. A map
      * can be wrong about its bus - or eliminated by a mistaken answer - and
      * still be right about which pin lights the panel, and without a lit
      * panel nothing after this can be judged at all. */
-    for (size_t i = 0; i < PROBE_CANDIDATE_COUNT && nbl < MAX_BL; i++) {
+    for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
         const probe_candidate_t *cc = &PROBE_CANDIDATES[i];
         int p = cc->sig[pl_backlight_slot((pl_bus_t) cc->bus)];
         if (p < 0 || probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)
@@ -688,86 +1004,171 @@ bool probe_discover(void)
          * driving against it is a short rather than a test - and a mid-rail
          * pin, which is a divider and cannot be a backlight control.
          *
-         * Everything else is fair game, and it has to be. Requiring a pin to
-         * measure "free" is what made this search useless on a real board: 15
-         * of its 20 pins were loaded, the candidate list came out as exactly
-         * the 5 free ones, and GPIO4 - the actual backlight, named outright by
-         * the map that later lit the panel - was never in it. An enable
-         * driving a MOSFET gate through a pull-down reads held_low, and a
-         * pull-up is why some panels are lit before anything drives them.
-         * Those are the two normal backlight circuits, and both were excluded.
-         *
-         * A pull and a driven output look the same digitally and differ under
-         * measurement: a resistor droops when pulled the other way, an output
-         * does not. */
-        bool ok = pl_backlight_admits(state[p], mv[p]);
-        if (!ok) {
-            continue;
-        }
-        bool dup = false;
-        for (int k = 0; k < nbl; k++) {
-            dup |= (bl_pins[k] == p);
-        }
-        if (!dup) {
-            bl_pins[nbl++] = p;
+         * Everything else gets a turn, in one order or another, and it has to.
+         * Requiring a pin to measure "free" is what made this search useless
+         * on a real board: 15 of its 20 pins were loaded, the candidate list
+         * came out as exactly the 5 free ones, and GPIO4 - the actual
+         * backlight, named outright by the map that later lit the panel - was
+         * never in it. Then refusing "held_low" did the same thing again, on
+         * the 7" board's GPIO2 and the 2.4" board's GPIO27. */
+        bl_add(bl_tier_pins, bl_tier_n, p, state[p], mv[p], raw[p].mv_up);
+    }
+
+    /* Rank within each tier by how often the corpus has used that pin as a
+     * backlight. Across tiers the order is safety, and likelihood does not
+     * get to overrule it. */
+    int nbl = 0;
+    for (size_t t = 0; t < sizeof(BL_ORDER) / sizeof(BL_ORDER[0]); t++) {
+        bl_rank(bl_tier_pins[BL_ORDER[t]], bl_tier_n[BL_ORDER[t]]);
+        nbl += bl_tier_n[BL_ORDER[t]];
+    }
+
+    /* What the board file already knows.
+     *
+     * Stage 3 matched this touch bus against the boards on file and said so.
+     * If one of them names a backlight pin then this is not a search at all,
+     * it is a lookup with one confirming question - and it is also the safest
+     * test available, because a person has read the schematic. Running the
+     * blind search anyway spends the operator's attention on a fact already
+     * in the repository. The 7" board is exactly this case: its file says
+     * `backlight: 2`, the run matched that file, and then drove nineteen
+     * other pins in both polarities. */
+    int bl_hint = -1;
+    const char *bl_hint_id = NULL;
+    if (bus_sda >= 0) {
+        for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
+            const probe_board_t *fb = &PROBE_BOARDS[i];
+            if (fb->touch[0] != bus_sda || fb->touch[1] != bus_scl) {
+                continue;
+            }
+            int p = fb->sig[pl_backlight_slot((pl_bus_t) fb->bus)];
+            if (p < 0 || p > 48 || probe_pin_is_dangerous(p)
+                || pl_backlight_tier(state[p], mv[p], raw[p].mv_up)
+                   == PL_BL_NEVER) {
+                continue;
+            }
+            bl_hint = p;
+            bl_hint_id = fb->id;
+            break;
         }
     }
 
-    /* Order by how often each pin has actually been a backlight across the
-     * corpus. Binary search does not need it, but the list is reported before
-     * anything is driven, and "these are the likely ones" is a more useful
-     * thing to show someone than corpus file order. */
-    for (int i = 1; i < nbl; i++) {
-        int v = bl_pins[i], rank_v = 99;
-        for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT; f++) {
-            if (!strcmp(PROBE_PIN_FREQ[f].role, "backlight")
-                && PROBE_PIN_FREQ[f].pin == v) {
-                rank_v = (int) f;
-                break;
-            }
-        }
-        int j = i - 1;
-        while (j >= 0) {
-            int rank_j = 99;
-            for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT; f++) {
-                if (!strcmp(PROBE_PIN_FREQ[f].role, "backlight")
-                    && PROBE_PIN_FREQ[f].pin == bl_pins[j]) {
-                    rank_j = (int) f;
-                    break;
-                }
-            }
-            if (rank_j <= rank_v) {
-                break;
-            }
-            bl_pins[j + 1] = bl_pins[j];
-            j--;
-        }
-        bl_pins[j + 1] = v;
-    }
-
-    int backlight = -1;
+    /* One announcement, in search order, covering every pin any phase may
+     * drive. A recorded run is checked against this list, so a pin driven
+     * later and not named here is a defect - which is why the last tier
+     * belongs in it even though most runs never reach it. */
     if (nbl >= 1) {
-        /* Say which pins are about to be driven, before driving them. */
-        char list[128] = "";
-        for (int i = 0; i < nbl && strlen(list) < sizeof(list) - 8; i++) {
-            char one[8];
-            snprintf(one, sizeof(one), "%s%d", i ? "," : "", bl_pins[i]);
-            strlcat(list, one, sizeof(list));
+        char list[224] = "";
+        for (size_t t = 0; t < sizeof(BL_ORDER) / sizeof(BL_ORDER[0]); t++) {
+            const int *pp = bl_tier_pins[BL_ORDER[t]];
+            for (int i = 0; i < bl_tier_n[BL_ORDER[t]]
+                            && strlen(list) < sizeof(list) - 8; i++) {
+                char one[8];
+                snprintf(one, sizeof(one), "%s%d", list[0] ? "," : "", pp[i]);
+                strlcat(list, one, sizeof(list));
+            }
         }
         probe_emitf("{\"t\":\"note\",\"msg\":\"backlight candidates, most likely "
                     "first: %s. These are the only pins about to be driven.\"}",
                     list);
+        /* And the reasoning, as data. Order alone does not say why a pin is
+         * where it is, and the tier is the whole argument. */
+        char tiers[224] = "";
+        for (size_t t = 0; t < sizeof(BL_ORDER) / sizeof(BL_ORDER[0]); t++) {
+            char one[80];
+            char pins[56] = "";
+            for (int i = 0; i < bl_tier_n[BL_ORDER[t]]
+                            && strlen(pins) < sizeof(pins) - 8; i++) {
+                char v[8];
+                snprintf(v, sizeof(v), "%s%d", i ? "," : "",
+                         bl_tier_pins[BL_ORDER[t]][i]);
+                strlcat(pins, v, sizeof(pins));
+            }
+            snprintf(one, sizeof(one), "%s\"%s\":[%s]", t ? "," : "",
+                     pl_backlight_tier_name(BL_ORDER[t]), pins);
+            strlcat(tiers, one, sizeof(tiers));
+        }
+        char declared[8] = "";
+        if (bl_hint >= 0) {
+            snprintf(declared, sizeof(declared), "%d", bl_hint);
+        }
+        /* Data on one line and prose on another, because both on one exceeds
+         * the emit buffer and a truncated line is unparseable. */
+        probe_emitf("{\"t\":\"backlight_tiers\",\"declared\":[%s],%s}",
+                    declared, tiers);
+        probe_emitf("{\"t\":\"note\",\"msg\":\"those tiers are tried in that "
+                    "order, and the order is how safe each pin is to drive "
+                    "rather than how likely it is to be the answer - likelihood "
+                    "only ranks pins within a tier. free follows the internal "
+                    "pull-up; pulled lifts partway, which is what a backlight "
+                    "behind a pull-down looks like; unknown has no ADC on that "
+                    "pin, and absent data is never grounds to exclude; driven "
+                    "cannot be lifted at all, and goes %d at a time last.\"}",
+                    PL_BL_LAST_RESORT_GROUP);
+        if (bl_hint >= 0) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"the board file for %s matched "
+                        "this touch bus and names GPIO %d as its backlight. That "
+                        "is not a search, it is a lookup someone read off a "
+                        "schematic - so it is confirmed first.\",\"id\":\"%s\","
+                        "\"pin\":%d}", bl_hint_id, bl_hint, bl_hint_id, bl_hint);
+        }
     }
-    if (nbl >= 1) {
-        int halving = (int) (32 - __builtin_clz(nbl)) + 1;
+
+    /* Remember what a later stage would have to reconsider, if the operator
+     * turns out to see a light this pass could not find. The pinned tier is
+     * the one the operator may have declined, and the one whose answers are
+     * most worth doubting. */
+    s_bl_nlast = 0;
+    for (int i = 0; i < bl_tier_n[PL_BL_DRIVEN] && s_bl_nlast < MAX_BL; i++) {
+        s_bl_last[s_bl_nlast++] = bl_tier_pins[PL_BL_DRIVEN][i];
+    }
+
+    int backlight = -1;
+    bool rest_lit = false;
+    int bl_level = 1;
+    if (nbl >= 1 || bl_hint >= 0) {
         probe_emitf("{\"t\":\"stage\",\"name\":\"backlight\",\"doing\":\"finding "
-                    "the backlight among %d candidate pins%s\"}", nbl,
-                    halving < nbl ? " by halving, which is fewer questions "
-                                    "than trying them one at a time"
-                                  : "");
-        bool rest_lit = false;
-        int bl_level = 1;
-        backlight = find_backlight(bl_pins, nbl, &rest_lit, &bl_level);
+                    "the backlight among %d candidate pins, safest tier first, "
+                    "halving within a tier\"}", nbl);
+
+        /* Phase 0 - the lookup. One pin, one question. */
+        if (bl_hint >= 0) {
+            int one[1] = {bl_hint};
+            backlight = find_backlight(one, 1, &rest_lit, &bl_level);
+            if (backlight < 0) {
+                probe_emitf("{\"t\":\"note\",\"msg\":\"the board file's pin did "
+                            "not light anything, so either this is not that "
+                            "board or the file is wrong. Searching after "
+                            "all.\"}");
+            }
+        }
+        /* Phases 1..4 - one tier at a time, safest first. */
+        for (size_t t = 0;
+             backlight < 0 && t < sizeof(BL_ORDER) / sizeof(BL_ORDER[0]); t++) {
+            pl_bl_tier_t tier = BL_ORDER[t];
+            int cnt = bl_tier_n[tier];
+            if (cnt == 0) {
+                continue;
+            }
+            if (tier == PL_BL_DRIVEN) {
+                /* The one tier that is a risk rather than a cost, so it is
+                 * the one tier that asks. Reached only when everything safer
+                 * has failed, which on both of this project's boards is every
+                 * time - and the alternative is not "stay safe", it is
+                 * finishing the run blind with every answer taken on a dark
+                 * screen. */
+                backlight = search_pinned(bl_tier_pins[tier], cnt,
+                                          &rest_lit, &bl_level);
+                continue;
+            }
+            probe_emitf("{\"t\":\"note\",\"msg\":\"trying the %d pin(s) in the "
+                        "'%s' tier\",\"tier\":\"%s\"}", cnt,
+                        pl_backlight_tier_name(tier),
+                        pl_backlight_tier_name(tier));
+            backlight = find_backlight(bl_tier_pins[tier], cnt,
+                                       &rest_lit, &bl_level);
+        }
+
         if (backlight < 0) {
             probe_emitf("{\"t\":\"note\",\"msg\":\"no candidate pin lit the panel. "
                         "It may be active-low, driven through an IO expander, or "
@@ -777,15 +1178,22 @@ bool probe_discover(void)
                         "perfect image into a dark panel and look like a "
                         "failure. If you saw a brief flash during any trial, "
                         "that trial was working - answer for what you saw, not "
-                        "for what is on the glass now.\"}");
+                        "for what is on the glass now. Every question from here "
+                        "on carries an option that says the backlight has just "
+                        "come on; choosing it goes back and finds the pin.\"}");
         } else {
             probe_emitf("{\"t\":\"verdict\",\"backlight\":%d,\"active\":\"%s\","
-                        "\"rest_state\":\"%s\",\"note\":\"polarity was measured, "
-                        "not assumed - %s\"}",
+                        "\"rest_state\":\"%s\",\"tier\":\"%s\",\"note\":\"polarity "
+                        "was measured, not assumed - %s\"}",
                         backlight, bl_level ? "high" : "low",
                         rest_lit ? "lit" : "dark",
+                        pl_backlight_tier_name(
+                            pl_backlight_tier(state[backlight], mv[backlight],
+                                              raw[backlight].mv_up)),
                         rest_lit ? "the panel was already on, so it was found by "
                                    "turning it off" : "found by turning it on");
+            s_bl_known = true;
+            s_bl_pin = backlight;
             int cut = 0;
             memcpy(score_before_bl, score, sizeof(score));
             bl_filtered = true;
@@ -873,7 +1281,16 @@ rank_again:
         {"nothing", "Nothing - the screen stayed as it was"},
         {"again",   "Draw it again"},
         {"stop",    "Stop trying"},
+        /* Offered only while the lamp is unknown, and last so that every
+         * index above it is unchanged. The operator is looking at the panel
+         * for the whole run; if the search missed the backlight and a trial
+         * happens to drive it, they are the instrument that notices. Asking
+         * them to hold that observation until the end of the run, or to fold
+         * it into "nothing", is how the last two sessions were lost. */
+        {"backlight", "The BACKLIGHT just came on - the screen lit up"},
     };
+    /* 6 questions, or 7 while there is still a lamp to find. */
+    size_t nsaw = s_bl_known ? 6 : 7;
     /* Whether anything is lighting the panel while these maps are judged. If
      * it is not, a "nothing" answer is about the lamp and not about the map. */
     bool lamp_known = (backlight >= 0);
@@ -883,6 +1300,7 @@ retry_lit:
         const probe_candidate_t *c = &PROBE_CANDIDATES[order[i]];
         probe_emitf("{\"t\":\"trying\",\"rank\":%d,\"of\":%d,\"id\":\"%s\","
                     "\"controller\":\"%s\"}", i + 1, n, c->id, c->controller);
+        bl_remember_trial(c);
         if (!probe_panel_up_candidate(c) || !probe_bars()) {
             probe_emitf("{\"t\":\"note\",\"msg\":\"this map would not initialise - "
                         "moving on\",\"id\":\"%s\"}", c->id);
@@ -896,7 +1314,7 @@ retry_lit:
             saw = probe_ask("discover.saw",
                             "A pattern of vertical colour stripes has just been "
                             "sent to the screen. What do you actually see?",
-                            PROBE_UI_BUTTONS, SAW, 6, 120000);
+                            PROBE_UI_BUTTONS, SAW, nsaw, 120000);
             if (saw == 4 && !probe_bars()) {      /* draw it again */
                 break;
             }
@@ -904,6 +1322,51 @@ retry_lit:
         if (saw == 5 || saw < 0) {
             probe_panel_down();
             return false;
+        }
+        if (saw == 6) {
+            /* The operator saw the lamp come on. That is the observation the
+             * search failed to produce, and this trial names the pins that
+             * produced it - so go back to the backlight over those, not over
+             * the whole field again.
+             *
+             * The map has to come down first. Driving a pin the panel driver
+             * is also driving is two outputs on one pin, which is the one
+             * thing §8 of PROBING.md says never to do. */
+            int bslot = pl_backlight_slot((pl_bus_t) c->bus);
+            int bp = c->sig[bslot];
+            probe_emitf("{\"t\":\"note\",\"msg\":\"the panel lit while %s was "
+                        "being driven. That map names GPIO %d as its backlight, "
+                        "and the trial drove %d pins in all - taking the panel "
+                        "down and finding which of them it was.\",\"id\":\"%s\","
+                        "\"names\":%d}", c->id, bp, s_bl_ntrial, c->id, bp);
+            probe_panel_down();
+            if (probe_backlight_retry("the operator reported the backlight "
+                                      "coming on during a trial", bp)) {
+                lamp_known = true;
+                bl_late = true;
+            }
+            /* Used, once. Whether it found the pin or not, the retry is
+             * bounded to one per run, so leaving the option on the screen
+             * would be offering something that can no longer do anything. */
+            nsaw = 6;
+            /* Judged or not, this map was judged on a screen whose lamp state
+             * changed underneath the question. Draw it again and ask again. */
+            if (!probe_panel_up_candidate(c) || !probe_bars()) {
+                continue;
+            }
+            do {
+                saw = probe_ask("discover.saw",
+                                "The stripes have been drawn again. What is on "
+                                "the screen now?",
+                                PROBE_UI_BUTTONS, SAW, nsaw, 120000);
+                if (saw == 4 && !probe_bars()) {
+                    break;
+                }
+            } while (saw == 4);
+            if (saw == 5 || saw < 0) {
+                probe_panel_down();
+                return false;
+            }
         }
         if (saw == 2) {
             bool lit_now = false;
@@ -949,6 +1412,9 @@ retry_lit:
                         lamp_known = true;
                         bl_late = true;
                         s_bl_late = true;
+                        s_bl_known = true;
+                        s_bl_pin = bp;
+                        nsaw = 6;
                         break;
                     }
                     if (st != 1) {
@@ -966,7 +1432,7 @@ retry_lit:
                                     "The backlight is now being held on and the "
                                     "stripes have been drawn again. What is on "
                                     "the screen now?",
-                                    PROBE_UI_BUTTONS, SAW, 6, 120000);
+                                    PROBE_UI_BUTTONS, SAW, nsaw, 120000);
                     if (saw == 4 && !probe_bars()) {
                         break;
                     }
