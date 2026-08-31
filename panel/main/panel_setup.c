@@ -1,0 +1,422 @@
+/* @req WEB-3
+ *
+ * How a configuration reaches this board, now that it cannot travel on the
+ * board itself.
+ *
+ * The probe establishes a pin map, a colour order, a rotation and a touch
+ * transform, and then this application is flashed over the top of it. The
+ * obvious carrier is NVS - it is on the device, it survives an app update,
+ * and both partition tables put it at 0x9000. It does not work. CI publishes
+ * merged images: `esptool merge_bin` writes one blob from offset 0 to the end
+ * of the app and fills every gap with 0xFF, and 0x9000 is in the gap between
+ * the partition table and the app. Flashing either image erases the store,
+ * and the installer offers a full erase on top of that.
+ *
+ * So the browser carries it, and this is the door it comes in through: a line
+ * on the console that names every field, written to NVS and then booted into.
+ *
+ * Two rules shape the format.
+ *
+ * It is key=value text, not JSON, because the parser lives here. A JSON
+ * reader in C is a larger thing to get right than this whole file, and the
+ * failure it would add - a truncated document accepted as a short one - is
+ * exactly the failure that would write half a pin map onto a board.
+ *
+ * And it is addressed. A configuration carries the MAC of the board it was
+ * measured on, and this refuses one addressed to a different board. The page
+ * shows the identity before it sends; this checks it on arrival. Neither
+ * guard is redundant: "it is the device on the port" is true almost always,
+ * and the one time it is not, the result is a board driving sixteen pins
+ * according to a map of some other board - the failure the probe's own
+ * disclaimer exists to warn about.
+ */
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "driver/uart.h"
+#include "esp_app_desc.h"
+#include "esp_chip_info.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+
+#include "panel.h"
+
+static const char *TAG = "setup";
+
+#define SETUP_UART      UART_NUM_0
+#define SETUP_LINE_MAX  512
+
+static SemaphoreHandle_t s_arrived;
+static bool s_have_config;
+
+/* Structured, one object per line, for the same reason the probe's output is:
+ * a page can drive its UI from it, and a person reading a plain terminal can
+ * still see what happened. */
+static void emit(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+static void emit(const char *fmt, ...)
+{
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    printf("%s\n", buf);
+    fflush(stdout);
+}
+
+void panel_setup_mac(char *out, size_t n)
+{
+    uint8_t mac[6] = {0};
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    snprintf(out, n, "%02X:%02X:%02X:%02X:%02X:%02X",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+}
+
+/* Who this board is, said out loud at boot.
+ *
+ * Without it the page reconnecting after a flash has to assume that the
+ * device on the port is the one it just flashed. That is usually true. When
+ * it is not - two boards on one bench, a hub that re-enumerates, a cable
+ * moved while a dialog was open - the page would write the configuration it
+ * is holding onto whichever board answered. So the board says its MAC first
+ * and the page matches against it rather than assuming.
+ */
+void panel_setup_announce(const panel_config_t *cfg)
+{
+    char mac[18];
+    panel_setup_mac(mac, sizeof(mac));
+
+    esp_chip_info_t chip;
+    esp_chip_info(&chip);
+    const char *model = chip.model == CHIP_ESP32S3 ? "ESP32-S3"
+                      : chip.model == CHIP_ESP32   ? "ESP32"
+                      : chip.model == CHIP_ESP32S2 ? "ESP32-S2"
+                      : chip.model == CHIP_ESP32C3 ? "ESP32-C3" : "unknown";
+
+    const esp_app_desc_t *app = esp_app_get_description();
+
+    emit("{\"t\":\"panel\",\"mac\":\"%s\",\"chip\":\"%s\",\"version\":\"%s\","
+         "\"cfg\":\"%s\",\"id\":\"%s\",\"panel\":\"%dx%d\"}",
+         mac, model, app ? app->version : "unknown",
+         cfg->from_nvs ? "stored" : "fallback", cfg->id,
+         cfg->width, cfg->height);
+}
+
+/* ---- parsing ------------------------------------------------------------ */
+
+/* Returns the value for key, or NULL. The line is chopped in place: every
+ * token is NUL-terminated where its space was, so a value is a pointer into
+ * the line and nothing is copied twice. */
+static char *field(char *line, const char *key)
+{
+    size_t klen = strlen(key);
+    char *p = line;
+    while (*p) {
+        while (*p == ' ') {
+            p++;
+        }
+        char *tok = p;
+        while (*p && *p != ' ') {
+            p++;
+        }
+        if (*p) {
+            *p++ = '\0';
+        }
+        if (strncmp(tok, key, klen) == 0 && tok[klen] == '=') {
+            return tok + klen + 1;
+        }
+    }
+    return NULL;
+}
+
+static int int_field(char *line, const char *key, int dflt)
+{
+    char *v = field(line, key);
+    return v ? (int) strtol(v, NULL, 0) : dflt;
+}
+
+static bool bool_field(char *line, const char *key)
+{
+    char *v = field(line, key);
+    return v && (v[0] == '1' || v[0] == 't' || v[0] == 'y');
+}
+
+/* A comma-separated list of integers into a fixed array. Returns how many were
+ * read; anything not supplied keeps `dflt`, so a short list is a short list
+ * rather than a silently zeroed one. */
+static int int_list(char *v, int *out, int max, int dflt)
+{
+    for (int i = 0; i < max; i++) {
+        out[i] = dflt;
+    }
+    if (!v) {
+        return 0;
+    }
+    int n = 0;
+    while (*v && n < max) {
+        char *end = NULL;
+        long x = strtol(v, &end, 0);
+        if (end == v) {
+            break;
+        }
+        out[n++] = (int) x;
+        v = end;
+        if (*v == ',') {
+            v++;
+        }
+    }
+    return n;
+}
+
+/* ---- the command ------------------------------------------------------- */
+
+static void cmd_setup(char *args)
+{
+    /* field() consumes the line, so every lookup is made against a fresh
+     * copy. 512 bytes twice on a task stack sized for it; the alternative is
+     * an index built up front, which is more code for the same answer. */
+    static char work[SETUP_LINE_MAX];
+    panel_config_t c;
+    memset(&c, 0, sizeof(c));
+
+    char mine[18];
+    panel_setup_mac(mine, sizeof(mine));
+
+    strlcpy(work, args, sizeof(work));
+    char *mac = field(work, "mac");
+    if (mac && strcasecmp(mac, mine) != 0) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"wrong board\","
+             "\"addressed_to\":\"%s\",\"i_am\":\"%s\",\"note\":\"refused. This "
+             "configuration was measured on a different board, and a pin map "
+             "belongs to the board it was measured on - writing it here would "
+             "drive sixteen pins according to a map of some other "
+             "hardware.\"}", mac, mine);
+        return;
+    }
+    if (!mac) {
+        emit("{\"t\":\"setup\",\"warn\":\"unaddressed\",\"i_am\":\"%s\","
+             "\"note\":\"no mac= field, so this cannot be checked against the "
+             "board it was measured on. Accepting it on the sender's word.\"}",
+             mine);
+    }
+
+    strlcpy(work, args, sizeof(work));
+    char *v = field(work, "id");
+    if (!v || !*v) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"no id\"}");
+        return;
+    }
+    strlcpy(c.id, v, sizeof(c.id));
+
+    strlcpy(work, args, sizeof(work));
+    v = field(work, "ctrl");
+    strlcpy(c.controller, v ? v : "unknown", sizeof(c.controller));
+
+    strlcpy(work, args, sizeof(work));
+    v = field(work, "bus");
+    c.bus = (v && strcmp(v, "spi") == 0) ? PANEL_BUS_SPI : PANEL_BUS_I80;
+
+    strlcpy(work, args, sizeof(work));
+    c.width = int_field(work, "w", 0);
+    strlcpy(work, args, sizeof(work));
+    c.height = int_field(work, "h", 0);
+    strlcpy(work, args, sizeof(work));
+    c.data_width = int_field(work, "dw", 0);
+    strlcpy(work, args, sizeof(work));
+    c.touch_sda = int_field(work, "tsda", -1);
+    strlcpy(work, args, sizeof(work));
+    c.touch_scl = int_field(work, "tscl", -1);
+
+    strlcpy(work, args, sizeof(work));
+    int nsig = int_list(field(work, "sig"), c.sig, 7, -1);
+    strlcpy(work, args, sizeof(work));
+    int_list(field(work, "data"), c.data, 16, -1);
+
+    strlcpy(work, args, sizeof(work));
+    c.backlight_active_low = bool_field(work, "bl_low");
+    strlcpy(work, args, sizeof(work));
+    c.swap_xy = bool_field(work, "swap_xy");
+    strlcpy(work, args, sizeof(work));
+    c.mirror_x = bool_field(work, "mirror_x");
+    strlcpy(work, args, sizeof(work));
+    c.mirror_y = bool_field(work, "mirror_y");
+    strlcpy(work, args, sizeof(work));
+    c.bgr = bool_field(work, "bgr");
+    strlcpy(work, args, sizeof(work));
+    c.swap_bytes = bool_field(work, "swap_bytes");
+    strlcpy(work, args, sizeof(work));
+    c.invert = bool_field(work, "invert");
+
+    /* The same three checks panel_config_load makes of what it reads back,
+     * made here instead, where there is somebody to tell. A configuration
+     * that fails them would be stored, read back, rejected at the next boot
+     * and replaced by the fallback - which looks like the send having worked
+     * and the probe having been wrong. */
+    if (c.width <= 0 || c.height <= 0 || nsig < 6 || c.sig[0] < 0) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"does not describe a "
+             "panel\",\"w\":%d,\"h\":%d,\"sig0\":%d,\"nsig\":%d}",
+             c.width, c.height, c.sig[0], nsig);
+        return;
+    }
+    if (c.bus == PANEL_BUS_I80 && c.data_width <= 0) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an i80 bus with no "
+             "data lines\"}");
+        return;
+    }
+
+    esp_err_t err = panel_config_store(&c);
+    if (err != ESP_OK) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\"}",
+             esp_err_to_name(err));
+        return;
+    }
+
+    emit("{\"t\":\"setup\",\"stored\":true,\"id\":\"%s\",\"mac\":\"%s\","
+         "\"panel\":\"%dx%d\",\"note\":\"saved. Restarting into it - the screen "
+         "comes up on the next boot.\"}", c.id, mine, c.width, c.height);
+    ESP_LOGI(TAG, "stored a configuration for %s (%dx%d) - restarting",
+             c.id, c.width, c.height);
+
+    /* Restarting rather than reconfiguring in place. panel_display_start()
+     * binds the panel to LVGL once and there is no unbind; a boot is the
+     * shortest path to "the screen comes up", and it also proves the stored
+     * copy is readable rather than only that it was written. */
+    if (s_arrived) {
+        xSemaphoreGive(s_arrived);
+    }
+    vTaskDelay(pdMS_TO_TICKS(250));
+    esp_restart();
+}
+
+static void dispatch(char *line)
+{
+    while (*line == ' ') {
+        line++;
+    }
+    char *args = line;
+    while (*args && *args != ' ') {
+        args++;
+    }
+    if (*args) {
+        *args++ = '\0';
+    }
+
+    if (line[0] == '\0') {
+        return;
+    }
+    if (strcmp(line, "setup") == 0) {
+        cmd_setup(args);
+    } else if (strcmp(line, "id") == 0 || strcmp(line, "who") == 0) {
+        panel_config_t cur;
+        panel_config_load(&cur);
+        panel_setup_announce(&cur);
+    } else if (strcmp(line, "forget") == 0) {
+        esp_err_t err = panel_config_forget();
+        emit("{\"t\":\"forget\",\"ok\":%s,\"err\":\"%s\"}",
+             err == ESP_OK ? "true" : "false", esp_err_to_name(err));
+    } else if (strcmp(line, "restart") == 0) {
+        emit("{\"t\":\"note\",\"msg\":\"restarting\"}");
+        vTaskDelay(pdMS_TO_TICKS(100));
+        esp_restart();
+    } else if (strcmp(line, "help") == 0 || strcmp(line, "?") == 0) {
+        emit("{\"t\":\"help\",\"cmd\":\"id                 who this board is, "
+             "and whether it has a stored configuration\"}");
+        emit("{\"t\":\"help\",\"cmd\":\"setup <fields>     store a "
+             "configuration and restart into it\"}");
+        emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "
+             "configuration\"}");
+        emit("{\"t\":\"help\",\"cmd\":\"restart            reboot\"}");
+        emit("{\"t\":\"help\",\"fields\":\"mac id ctrl bus w h dw sig=a,b,.. "
+             "data=a,b,.. bl_low swap_xy mirror_x mirror_y bgr swap_bytes "
+             "invert tsda tscl\"}");
+    } else {
+        emit("{\"t\":\"err\",\"msg\":\"unknown command\",\"cmd\":\"%s\","
+             "\"note\":\"try help\"}", line);
+    }
+}
+
+static void setup_task(void *arg)
+{
+    (void) arg;
+    static char line[SETUP_LINE_MAX];
+    size_t len = 0;
+
+    for (;;) {
+        uint8_t ch;
+        if (uart_read_bytes(SETUP_UART, &ch, 1, portMAX_DELAY) != 1) {
+            continue;
+        }
+        if (ch == '\r') {
+            continue;
+        }
+        if (ch == '\n') {
+            line[len] = '\0';
+            while (len && line[len - 1] == ' ') {
+                line[--len] = '\0';
+            }
+            dispatch(line);
+            len = 0;
+        } else if (len < sizeof(line) - 1) {
+            line[len++] = (char) ch;
+        }
+    }
+}
+
+void panel_setup_start(bool have_config)
+{
+    s_have_config = have_config;
+    s_arrived = xSemaphoreCreateBinary();
+
+    if (uart_driver_install(SETUP_UART, 1024, 0, 0, NULL, 0) != ESP_OK) {
+        ESP_LOGW(TAG, "console uart install failed - this board can only be "
+                      "configured by reflashing");
+        return;
+    }
+    /* Sized for two 512-byte copies of a line plus an NVS write. */
+    xTaskCreate(setup_task, "panel_setup", 6144, NULL, 4, NULL);
+}
+
+/* Waits, but not forever, and says which it is doing.
+ *
+ * A board with no stored configuration must not quietly start driving the
+ * compiled-in one: that pin map is correct for exactly one board, and on any
+ * other it is sixteen pins driven on a guess. So the boot stops here and asks.
+ *
+ * It stops for a bounded time rather than indefinitely, because the same
+ * firmware runs on a panel on a wall whose store was erased by a bad update.
+ * That panel has nobody to answer and is better off showing the fallback and
+ * saying so than showing nothing at all.
+ */
+bool panel_setup_wait(int seconds)
+{
+    if (s_have_config || !s_arrived) {
+        return s_have_config;
+    }
+    char mac[18];
+    panel_setup_mac(mac, sizeof(mac));
+    emit("{\"t\":\"needcfg\",\"mac\":\"%s\",\"wait_s\":%d,\"note\":\"this board "
+         "has no stored configuration. Send one with 'setup ...' and it will "
+         "restart into it. After the wait it starts the compiled-in board "
+         "description instead, which is correct for exactly one board and is a "
+         "guess on any other.\"}", mac, seconds);
+    ESP_LOGW(TAG, "no stored configuration - waiting %d s for one on the "
+                  "console before falling back to the compiled-in board",
+             seconds);
+
+    if (xSemaphoreTake(s_arrived, pdMS_TO_TICKS(seconds * 1000)) == pdTRUE) {
+        return true;    /* cmd_setup is restarting; this return is academic */
+    }
+    emit("{\"t\":\"needcfg\",\"mac\":\"%s\",\"timeout\":true,\"note\":\"nothing "
+         "arrived. Starting the compiled-in board description - if this is not "
+         "that board, what appears on the glass means nothing.\"}", mac);
+    ESP_LOGW(TAG, "nothing arrived - starting the compiled-in board");
+    return false;
+}

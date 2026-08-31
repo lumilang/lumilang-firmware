@@ -26,6 +26,43 @@ static const char *TAG = "handoff";
 
 #define NS "panelcfg"
 
+/* The store has to be mounted before anything can be written to it, and for a
+ * long time nothing mounted it. Every run therefore ended the same way:
+ *
+ *   W handoff: cannot open NVS (ESP_ERR_NVS_NOT_INITIALIZED)
+ *
+ * which reads like a warning and is actually the whole run being discarded -
+ * a flash cycle and somebody's attention, spent and then dropped. It is the
+ * failure mode this project keeps meeting: well-formed, arriving after the
+ * result has already been printed, and invisible to everything downstream.
+ *
+ * The erase-and-retry pair is kept rather than shortened to ESP_ERROR_CHECK.
+ * NO_FREE_PAGES is a store a previous firmware filled; NEW_VERSION_FOUND is
+ * one written by a newer NVS than this build knows. Both are recoverable by
+ * erasing a partition holding nothing this firmware needs, and neither is a
+ * reason to refuse to boot: a probe that panics before it can measure
+ * anything is worse than a probe that cannot save its answer.
+ */
+bool probe_handoff_init(void)
+{
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_LOGW(TAG, "NVS needs erasing (%s) - doing that and retrying",
+                 esp_err_to_name(err));
+        if (nvs_flash_erase() == ESP_OK) {
+            err = nvs_flash_init();
+        }
+    }
+    if (err != ESP_OK) {
+        probe_emitf("{\"t\":\"warn\",\"msg\":\"NVS did not mount (%s). The run will "
+                    "still print its result, but nothing is saved on the board - "
+                    "copy the config lines, or let the flashing page carry "
+                    "them.\"}", esp_err_to_name(err));
+        return false;
+    }
+    return true;
+}
+
 static void put_i32(nvs_handle_t h, const char *k, int v)
 {
     nvs_set_i32(h, k, (int32_t) v);
@@ -45,6 +82,11 @@ bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "cannot open NVS (%s) - the result is on the console "
                       "only", esp_err_to_name(err));
+        probe_emitf("{\"t\":\"handoff\",\"stored\":false,\"err\":\"%s\","
+                    "\"note\":\"the result was not saved to this board. It is "
+                    "still complete on the console, and the flashing page keeps "
+                    "a copy - so the run is not wasted, it just has to be "
+                    "carried rather than left here.\"}", esp_err_to_name(err));
         return false;
     }
     /* Written whole, every time. A partially updated configuration is worse
@@ -81,6 +123,8 @@ bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
     nvs_close(h);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "could not commit (%s)", esp_err_to_name(err));
+        probe_emitf("{\"t\":\"handoff\",\"stored\":false,\"err\":\"%s\"}",
+                    esp_err_to_name(err));
         return false;
     }
     return true;

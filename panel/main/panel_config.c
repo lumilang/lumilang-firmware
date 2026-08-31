@@ -138,6 +138,96 @@ esp_err_t panel_config_load(panel_config_t *out)
     return ESP_OK;
 }
 
+/* @req WEB-3 begin */
+static void put_i32(nvs_handle_t h, const char *k, int v)
+{
+    nvs_set_i32(h, k, (int32_t) v);
+}
+
+static void put_bool(nvs_handle_t h, const char *k, bool v)
+{
+    nvs_set_u8(h, k, v ? 1 : 0);
+}
+
+/* The mirror of probe/main/handoff.c, and it has to stay one: the namespace
+ * and every key name are the contract between the two projects, and a board
+ * already in a drawer was written by whichever side was current when it was
+ * probed. Changing a key here without changing it there does not fail - it
+ * reads back a default and the panel comes up on a pin map missing one wire.
+ *
+ * This exists because the probe's own write no longer arrives. A merged image
+ * fills the gap between the partition table and the app with 0xFF, and NVS is
+ * in that gap, so flashing this application erases whatever the probe stored.
+ * The configuration therefore comes back in from outside, and this is where
+ * it lands. */
+esp_err_t panel_config_store(const panel_config_t *c)
+{
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        err = nvs_flash_init();
+    }
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    nvs_handle_t h;
+    err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    /* Written whole, every time - the same rule the probe writes under. */
+    nvs_erase_all(h);
+
+    nvs_set_str(h, "id", c->id);
+    nvs_set_str(h, "ctrl", c->controller);
+    put_i32(h, "bus", (int) c->bus);
+    put_i32(h, "w", c->width);
+    put_i32(h, "h", c->height);
+    put_i32(h, "dw", c->data_width);
+    for (int i = 0; i < 7; i++) {
+        char k[8];
+        snprintf(k, sizeof(k), "s%d", i);
+        put_i32(h, k, c->sig[i]);
+    }
+    for (int i = 0; i < 16; i++) {
+        char k[8];
+        snprintf(k, sizeof(k), "d%d", i);
+        put_i32(h, k, c->data[i]);
+    }
+    put_bool(h, "bl_low", c->backlight_active_low);
+    put_bool(h, "swap_xy", c->swap_xy);
+    put_bool(h, "mirror_x", c->mirror_x);
+    put_bool(h, "mirror_y", c->mirror_y);
+    put_bool(h, "bgr", c->bgr);
+    put_bool(h, "swap_bytes", c->swap_bytes);
+    put_bool(h, "invert", c->invert);
+    put_i32(h, "tsda", c->touch_sda);
+    put_i32(h, "tscl", c->touch_scl);
+
+    err = nvs_commit(h);
+    nvs_close(h);
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "stored %s (%s) %dx%d", c->id, c->controller,
+                 c->width, c->height);
+    }
+    return err;
+}
+
+esp_err_t panel_config_forget(void)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    nvs_erase_all(h);
+    err = nvs_commit(h);
+    nvs_close(h);
+    return err;
+}
+/* @req end */
+
 void panel_config_report(const panel_config_t *c)
 {
     ESP_LOGI(TAG, "%s (%s) %dx%d %s, %s",
