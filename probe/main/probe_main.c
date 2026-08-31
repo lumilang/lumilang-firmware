@@ -508,11 +508,24 @@ void app_main(void)
     }
 
     /* Everything the old boot report printed is stage 1 to 3 of the guided
-     * run, and those stages ask nothing - so flash-and-read still works
-     * unattended, and anyone watching gets carried on into the panel. It runs
-     * inside the console task so its questions do not race the dispatcher for
-     * their answers. */
-    /* @req HW-3 */
-    probe_console_start(probe_flow_run);
+     * run, and those stages ask nothing - so that much still prints
+     * unattended, and flash-and-read is unchanged. It runs inside the console
+     * task so that anything it emits cannot race the dispatcher.
+     *
+     * What it no longer does is carry straight on into stage 4. Stage 4 asks,
+     * and a probe that blocks on a question at boot is a probe whose first
+     * question is asked to nobody: the flashing page cannot have the port yet
+     * - esp-web-tools is still closing its dialog - so by the time anything is
+     * listening the run is already stopped on a question whose text has gone
+     * past. The page then sees silence, sends `run` to break it, and the open
+     * question eats `run` as a wrong answer. That is the whole of the failure
+     * the operator saw as "run didn't work".
+     *
+     * So the report prints itself and stops at the fork, saying so. `run`
+     * starts the guided bring-up from stage 1, from a console where nothing is
+     * pending and nothing can be swallowed. The page sends it; a person at a
+     * terminal types it, and `help` has always said so.
+     * @req HW-3 */
+    probe_console_start(probe_boot_report);
 }
 /* @req end */

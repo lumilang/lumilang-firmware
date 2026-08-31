@@ -44,6 +44,51 @@
 
 static QueueHandle_t s_lines;
 
+/* The one word a host may send at any moment without it being mistaken for an
+ * answer.
+ *
+ * Every other line the probe reads is either a command (when nothing is
+ * pending) or an answer (when a question is). A page that has just attached
+ * knows which of those it is only by having watched from the start, and it
+ * usually has not: esp-web-tools holds the port for a second or two after the
+ * write, so the opening lines - the banner, the board, often the first
+ * question - are already gone by the time anyone is listening. Sending `run`
+ * on spec is what that used to produce, and a pending question ate it as a
+ * wrong answer.
+ *
+ * So one token is reserved, it is answerable mid-question, and it never
+ * consumes anything: it re-states where the run is and re-emits the question
+ * it is blocked on. It begins with a character no option value or free-text
+ * answer in this firmware starts with, which is what keeps it out of the
+ * answer space rather than merely unlikely in it. */
+#define RESYNC_TOKEN "!sync"
+
+static bool is_resync(const char *line)
+{
+    return strcmp(line, RESYNC_TOKEN) == 0;
+}
+
+/* What a reconnecting host needs to know and cannot ask for twice: who this
+ * board is, how far the run has got, and what it is waiting on.
+ *
+ * The board line is kept verbatim rather than rebuilt, because the page keys
+ * its stored configuration on the MAC in it and a second, differently-built
+ * line would be a second source of truth for the same fact. */
+static char s_last_board[320];
+static char s_ask_line[1024];
+static char s_ask_id[64];
+static bool s_ask_open;
+
+/* Where the guided run has got to. Only three states are worth a host
+ * distinguishing: it has never run, it is running now, or it has ended. */
+typedef enum { RUN_NONE, RUN_ACTIVE, RUN_ENDED } run_state_t;
+static run_state_t s_run = RUN_NONE;
+
+void probe_run_state_set(int active)
+{
+    s_run = active ? RUN_ACTIVE : RUN_ENDED;
+}
+
 /* ---- output sink ------------------------------------------------------- */
 
 static void stdout_sink(const char *line)
@@ -95,7 +140,43 @@ void probe_emitf(const char *fmt, ...)
                  "\"needed\":%d,\"buffer\":%d}",
                  need, (int) sizeof(buf), need, (int) sizeof(buf));
     }
+    /* Kept so a host that attached after it went past can be told who this
+     * board is without re-running anything. This is the cheapest place to do
+     * it - every report line in the firmware comes through here. */
+    if (strncmp(buf, "{\"t\":\"board\"", 12) == 0) {
+        strlcpy(s_last_board, buf, sizeof(s_last_board));
+    }
     s_sink(buf);
+}
+
+/* Everything a host needs to establish where it has joined, in the order it
+ * needs it: who the board is, what the run is doing, and - last, so the
+ * controls are the final thing drawn - the question it is blocked on.
+ *
+ * Emitted at the end of the boot report and in answer to `!sync`, from both
+ * the dispatcher and from inside an open question. It states, it never asks,
+ * and it changes nothing. */
+void probe_state_report(void)
+{
+    if (s_last_board[0]) {
+        s_sink(s_last_board);
+    }
+    char id[80];
+    if (s_ask_open) {
+        snprintf(id, sizeof(id), "\"%s\"", s_ask_id);
+    } else {
+        strlcpy(id, "null", sizeof(id));
+    }
+    probe_emitf("{\"t\":\"state\",\"phase\":\"%s\",\"asking\":%s,"
+                "\"safe_mode\":%s,\"cmd\":\"run\","
+                "\"note\":\"this line answers " RESYNC_TOKEN ", which is safe to "
+                "send at any moment - it is never taken as an answer\"}",
+                s_run == RUN_ACTIVE ? "running"
+                                    : (s_run == RUN_ENDED ? "done" : "idle"),
+                id, probe_safe_mode() ? "true" : "false");
+    if (s_ask_open) {
+        s_sink(s_ask_line);
+    }
 }
 
 /* Board names carry quotes - "Elecrow CrowPanel ESP32 Terminal 3.5"" - and an
@@ -158,13 +239,15 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
      * question. Nothing errored, because nothing was malformed. That is rule 6
      * of PROBING.md's questionnaire failing in exactly the way rule 6 is
      * about, and the length check below is the part that was missing. */
-    static char buf[1024], e1[512], e2[192];
+    static char e1[512], e2[192];
+    char *buf = s_ask_line;
+    const size_t bufsz = sizeof(s_ask_line);
     bool ok = pl_json_escape_fits(sizeof(e1), question);
-    int len = snprintf(buf, sizeof(buf),
+    int len = snprintf(buf, bufsz,
                        "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"%s\",\"opts\":[",
                        id, jesc(e1, sizeof(e1), question),
                        ui == PROBE_UI_SELECT ? "select" : "buttons");
-    if (len < 0 || len >= (int) sizeof(buf)) {
+    if (len < 0 || len >= (int) bufsz) {
         ok = false;
     }
     for (size_t i = 0; ok && i < n; i++) {
@@ -173,20 +256,20 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
             ok = false;
             break;
         }
-        int w = snprintf(buf + len, sizeof(buf) - len,
+        int w = snprintf(buf + len, bufsz - len,
                          "%s{\"v\":\"%s\",\"l\":\"%s\"}",
                          i ? "," : "", jesc(e1, sizeof(e1), opts[i].value),
                          jesc(e2, sizeof(e2), opts[i].label));
-        if (w < 0 || len + w >= (int) sizeof(buf) - 32) {   /* 32 for the tail */
+        if (w < 0 || len + w >= (int) bufsz - 32) {   /* 32 for the tail */
             ok = false;
             break;
         }
         len += w;
     }
     if (ok) {
-        int w = snprintf(buf + len, sizeof(buf) - len,
+        int w = snprintf(buf + len, bufsz - len,
                          "],\"timeout_ms\":%d}", timeout_ms);
-        ok = (w > 0 && len + w < (int) sizeof(buf));
+        ok = (w > 0 && len + w < (int) bufsz);
     }
     if (!ok) {
         /* Values only, no labels and no question text. Ugly, still valid,
@@ -195,17 +278,19 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
          * question on screen is not a question either. */
         probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"%s\"}",
                     id, jesc(e1, sizeof(e1), question));
-        len = snprintf(buf, sizeof(buf),
+        len = snprintf(buf, bufsz,
                        "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"(too long to send - "
                        "answer by value)\",\"ui\":\"%s\",\"opts\":[", id,
                        ui == PROBE_UI_SELECT ? "select" : "buttons");
-        for (size_t i = 0; i < n && len < (int) sizeof(buf) - 48; i++) {
-            len += snprintf(buf + len, sizeof(buf) - len,
+        for (size_t i = 0; i < n && len < (int) bufsz - 48; i++) {
+            len += snprintf(buf + len, bufsz - len,
                             "%s{\"v\":\"%s\",\"l\":\"%s\"}", i ? "," : "",
                             opts[i].value, opts[i].value);
         }
-        snprintf(buf + len, sizeof(buf) - len, "],\"timeout_ms\":%d}", timeout_ms);
+        snprintf(buf + len, bufsz - len, "],\"timeout_ms\":%d}", timeout_ms);
     }
+    strlcpy(s_ask_id, id, sizeof(s_ask_id));
+    s_ask_open = true;
     s_sink(buf);
 
     TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
@@ -215,19 +300,32 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
         if (now >= deadline) {
             probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":null,"
                         "\"note\":\"timed out\"}", id);
+            s_ask_open = false;
             return -1;
         }
         if (!pop_line(line, deadline - now)) {
+            continue;
+        }
+        /* Not an answer, and deliberately not an error either: somebody has
+         * just started listening and is asking what is on screen. Say it
+         * again and go on waiting - the deadline is not extended, because a
+         * host polling for state should not be able to hold a question open
+         * for ever. */
+        if (is_resync(line)) {
+            probe_state_report();
             continue;
         }
         int idx = match_option(line, opts, n);
         if (idx >= 0) {
             probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":\"%s\"}",
                         id, opts[idx].value);
+            s_ask_open = false;
             return idx;
         }
         probe_emitf("{\"t\":\"err\",\"msg\":\"not one of the options\","
-                    "\"id\":\"%s\",\"got\":\"%s\"}", id, jesc(e1, sizeof(e1), line));
+                    "\"id\":\"%s\",\"got\":\"%s\",\"note\":\"the question is "
+                    "still open - send " RESYNC_TOKEN " to have it repeated\"}",
+                    id, jesc(e1, sizeof(e1), line));
     }
 }
 
@@ -244,14 +342,40 @@ int probe_ask_line(const char *id, const char *question, char *out, size_t n,
      * called from inside the discovery chain, which is what overflowed a task
      * stack once already, and only the console task ever asks. */
     static char e1[512];
-    probe_emitf("{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"text\","
-                "\"opts\":[],\"timeout_ms\":%d}",
-                id, jesc(e1, sizeof(e1), question), timeout_ms);
-    if (!pop_line(out, pdMS_TO_TICKS(timeout_ms))) {
-        probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":null}", id);
-        return -1;
+    int len = snprintf(s_ask_line, sizeof(s_ask_line),
+                       "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"text\","
+                       "\"opts\":[],\"timeout_ms\":%d}",
+                       id, jesc(e1, sizeof(e1), question), timeout_ms);
+    if (len < 0 || len >= (int) sizeof(s_ask_line)) {
+        snprintf(s_ask_line, sizeof(s_ask_line),
+                 "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"(too long to send - "
+                 "type the value)\",\"ui\":\"text\",\"opts\":[],"
+                 "\"timeout_ms\":%d}", id, timeout_ms);
+    }
+    strlcpy(s_ask_id, id, sizeof(s_ask_id));
+    s_ask_open = true;
+    s_sink(s_ask_line);
+
+    /* A blank line is a valid answer here - several of these questions are
+     * "type them, or nothing if there are none" - so the resync token is the
+     * only thing that can be told apart from an answer, and it is the reason
+     * this loops instead of taking the first line that arrives. */
+    TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
+    for (;;) {
+        TickType_t now = xTaskGetTickCount();
+        if (now >= deadline || !pop_line(out, deadline - now)) {
+            probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":null}", id);
+            s_ask_open = false;
+            return -1;
+        }
+        if (is_resync(out)) {
+            probe_state_report();
+            continue;
+        }
+        break;
     }
     out[n - 1] = '\0';
+    s_ask_open = false;
     probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":\"%s\"}",
                 id, jesc(e1, sizeof(e1), out));
     return 0;
@@ -281,6 +405,7 @@ int probe_ask(const char *id, const char *question, probe_ui_t ui,
 
 static const char *HELP[] = {
     "run               guided bring-up, start to finish",
+    RESYNC_TOKEN "             where the run is, and the open question again",
     "discover          work out a board that is in no board file",
     "help              this list",
     "identify          board, efuse and a full I2C sweep",
@@ -358,6 +483,11 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         for (int i = 0; HELP[i]; i++) {
             probe_emitf("{\"t\":\"help\",\"cmd\":\"%s\"}", HELP[i]);
         }
+    } else if (is_resync(buf)) {
+        /* Reached here only when nothing is pending - a question would have
+         * taken it off the queue first - so this says "idle, and here is what
+         * to send". */
+        probe_state_report();
     } else if (strcmp(buf, "run") == 0) {
         probe_flow_run();
     } else if (strcmp(buf, "discover") == 0) {

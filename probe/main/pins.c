@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "board_profiles.h"
+#include "logic.h"
 #include "probe.h"
 
 static uint64_t used_mask(const probe_board_t *b)
@@ -711,6 +712,154 @@ void probe_match_boards(int sda, int scl)
                     "under different names and are wired the same\"}",
                     n, (int) (PROBE_BOARD_COUNT + PROBE_REF_COUNT));
     }
+}
+
+
+/* ---- naming the board from what is wired, when nothing answered -------- */
+
+/*
+ * The identity stage used to have exactly one instrument, and a whole class of
+ * board is invisible to it.
+ *
+ * A touch bus names a board because the reference set records which boards use
+ * which. That needs an I2C device to answer, and a board with resistive touch
+ * has none - the XPT2046 on the 2.4" is on SPI, and its own board file says
+ * `sda: none`. So the stage was skipped, the file that states its controller
+ * and its backlight pin was never opened, and the run went looking for both by
+ * driving pins and asking a person.
+ *
+ * What is available instead is the pin inventory: every board file lists the
+ * pins it claims, and the chip can be asked what is actually on each of them.
+ * Two things follow from that, and they are different strengths of evidence:
+ *
+ *   - a file that claims a pin this chip does not have, or reserves for its
+ *     own flash, cannot be this board. That is not a ranking, it is an
+ *     impossibility, and it disposes of the two S3 board files on a classic
+ *     ESP32 before anything else is considered.
+ *
+ *   - a file whose every claimed panel pin measures as connected to something,
+ *     and whose declared backlight survives the tier check, is *consistent
+ *     with* this board. That is weaker, and it is treated as weaker: it puts
+ *     the file's map first in the trial order and nothing else. It does not
+ *     become "the board file this run matched", so it cannot make a refusal
+ *     and cannot withhold a verdict - HW-5 still rests only on a touch bus,
+ *     which is the exact evidence it was built on. The cost of it being wrong
+ *     is one extra trial.
+ *
+ * @req HW-4
+ */
+
+/* Anything not following our internal pull is connected to something, which
+ * is what a pin wired to a panel looks like. Kept in the same words as
+ * discover.c's copy on purpose - they are the same statement about a
+ * measurement, and they must not drift apart. */
+static bool pin_is_loaded(const char *state)
+{
+    return strcmp(state, "free") != 0 && strcmp(state, "reserved") != 0
+        && strcmp(state, "unusable") != 0;
+}
+
+static const probe_board_t *s_pin_matched;
+
+const probe_board_t *probe_pin_matched_file(void)
+{
+    return s_pin_matched;
+}
+
+void probe_match_boards_by_pins(void)
+{
+    s_pin_matched = NULL;
+    int possible = 0;
+
+    for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
+        const probe_board_t *b = &PROBE_BOARDS[i];
+        if (b->sig[0] == PIN_UNKNOWN) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"%s states no pin map, so "
+                        "there is nothing here to measure it against\","
+                        "\"id\":\"%s\"}", b->id, b->id);
+            continue;
+        }
+
+        int claimed = 0, loaded = 0, impossible = 0, first_bad = -1;
+        int pins[24], np = 0;
+        for (int k = 0; k < 7; k++) {
+            if (b->sig[k] >= 0 && np < (int) (sizeof(pins) / sizeof(pins[0]))) {
+                pins[np++] = b->sig[k];
+            }
+        }
+        for (int k = 0; k < b->data_width
+                        && np < (int) (sizeof(pins) / sizeof(pins[0])); k++) {
+            if (b->data[k] >= 0) {
+                pins[np++] = b->data[k];
+            }
+        }
+        for (int k = 0; k < np; k++) {
+            const char *st = probe_pin_observe(pins[k], NULL);
+            claimed++;
+            if (!strcmp(st, "reserved") || !strcmp(st, "unusable")) {
+                impossible++;
+                if (first_bad < 0) {
+                    first_bad = pins[k];
+                }
+            } else if (pin_is_loaded(st)) {
+                loaded++;
+            }
+        }
+
+        int bl = b->sig[pl_backlight_slot((pl_bus_t) b->bus)];
+        int bl_mv = -1;
+        probe_pin_reading_t r;
+        const char *bl_state = (bl >= 0) ? probe_pin_observe_ex(bl, &bl_mv, &r)
+                                         : "unusable";
+        pl_bl_tier_t bl_tier = (bl >= 0)
+            ? pl_backlight_tier(bl_state, bl_mv, r.mv_up) : PL_BL_NEVER;
+
+        if (impossible) {
+            probe_emitf("{\"t\":\"ruled_out\",\"source\":\"pin inventory\","
+                        "\"id\":\"%s\",\"by\":\"a pin this chip does not "
+                        "provide\",\"pin\":%d,\"pins\":%d,\"of\":%d,\"note\":\"the "
+                        "board file claims pins this silicon reserves or does "
+                        "not have, so whatever is on this desk, it is not "
+                        "that\"}", b->id, first_bad, impossible, claimed);
+            continue;
+        }
+
+        possible++;
+        probe_emitf("{\"t\":\"match\",\"source\":\"pin inventory\",\"id\":\"%s\","
+                    "\"panel\":\"%dx%d\",\"controller\":\"%s\",\"bus\":\"%s\","
+                    "\"pins_known\":true,\"loaded\":%d,\"of\":%d,"
+                    "\"backlight\":%d,\"bl_tier\":\"%s\"}",
+                    b->id, b->width, b->height, b->controller,
+                    pl_bus_name((pl_bus_t) b->bus), loaded, claimed, bl,
+                    pl_backlight_tier_name(bl_tier));
+
+        /* One file, every pin it claims measuring as wired to something, and a
+         * backlight the tier check does not refuse. Anything less than all of
+         * that is left as a line in the log rather than acted on: a partial
+         * agreement is a score, and a score across board files is the
+         * comparison PROBING.md section 4 says never to make. */
+        if (loaded == claimed && bl_tier != PL_BL_NEVER) {
+            s_pin_matched = b;
+        }
+    }
+
+    if (possible != 1 || !s_pin_matched) {
+        s_pin_matched = NULL;
+        probe_emitf("{\"t\":\"note\",\"msg\":\"%d board file(s) are possible on "
+                    "this chip and none of them agrees with the measured pins "
+                    "closely enough to be tried first. The corpus ranking "
+                    "decides the order.\",\"possible\":%d}", possible, possible);
+        return;
+    }
+    probe_emitf("{\"t\":\"note\",\"msg\":\"%s is the only board file this chip "
+                "could be running, and every pin it claims measures as wired to "
+                "something - including its declared backlight on GPIO %d. That "
+                "is not proof, so it does not withhold anything or refuse "
+                "anything; it means this map is worth one trial before 154 "
+                "harvested ones.\",\"id\":\"%s\"}",
+                s_pin_matched->id,
+                s_pin_matched->sig[pl_backlight_slot((pl_bus_t) s_pin_matched->bus)],
+                s_pin_matched->id);
 }
 
 

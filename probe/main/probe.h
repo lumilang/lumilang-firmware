@@ -114,6 +114,19 @@ void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
 bool probe_backlight_known(void);
 bool probe_backlight_retry(const char *reason, int hint);
 
+/* The lamp this run has proved, and the level that lights it.
+ *
+ * Once a pin has been driven and the panel has been seen to light, that pin is
+ * the run's backlight - not the pin whichever candidate map happens to declare
+ * next. Holding the map's declared pin instead put the screen back into the
+ * dark immediately after the search had got it lit, and every answer after
+ * that was given about a panel nothing was lighting. So every path that lights
+ * a panel asks here first, and only falls back to the map when this says the
+ * lamp is still unknown. Returns false when there is no verdict yet. */
+bool probe_backlight_verdict(int *pin, int *level);
+/* Record one. Called wherever a pin is proved to be the lamp. */
+void probe_backlight_set_verdict(int pin, int level, bool late);
+
 /* Record the pins a map is about to drive, so "the backlight just came on"
  * has a specific field to look in rather than starting a blind search over
  * again. Called from probe_panel_up - every path to a lit pin goes through it,
@@ -223,6 +236,15 @@ void probe_find_touch_bus(void);
 bool probe_last_i2c_bus(int *sda, int *scl);
 /* Name every board known to use this touch bus, aliases included. */
 void probe_match_boards(int sda, int scl);
+/* Match the board files against the measured pin inventory instead of against
+ * a touch bus, so a board with resistive touch can still be identified - the
+ * touch-bus match needs an I2C device to answer and such a board has none.
+ * Reports what each file claims and what is actually on those pins. */
+void probe_match_boards_by_pins(void);
+/* The one board file whose every claimed pin measures as wired, if exactly one
+ * did. Weaker evidence than a touch-bus match on purpose: it decides what is
+ * tried first and nothing else - no refusal and no verdict rests on it. */
+const struct probe_board_s *probe_pin_matched_file(void);
 void probe_find_touch_int(int seconds);
 
 /* Pins that change while the panel is held are wired to touch, so they are
@@ -248,4 +270,24 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply);
  * anything that asks a question can do so without racing the dispatcher for
  * the answer. NULL to just take commands. */
 void probe_console_start(void (*on_ready)(void));
+
+/* Say where the run is and what it is waiting on, without changing either.
+ *
+ * A host that attaches part-way through a session - which is the normal case
+ * for the flashing page, because the installer holds the port for a second or
+ * two after the write - has missed the lines that told it who this board is
+ * and what question is on screen. There is no second chance at a line that
+ * has gone past, so there has to be a way to ask. `!sync` is that way: it is
+ * answerable at any moment, from the dispatcher and from inside an open
+ * question alike, and it is never taken as an answer to anything. */
+void probe_state_report(void);
+/* Called by the guided run at its two ends, so `!sync` can say whether one is
+ * under way. Nothing else should call it. */
+void probe_run_state_set(int active);
+
+/* The report the board prints for itself at boot: stages 1 to 3, which
+ * measure and match and ask nothing. Flash-and-read still works unattended
+ * because of this; what it deliberately does not do is walk into stage 4 and
+ * block on a question nobody is there to see. @req HW-3 */
+void probe_boot_report(void);
 /* @req end */

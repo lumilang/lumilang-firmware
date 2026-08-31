@@ -25,6 +25,25 @@
 #include "board_profiles.h"
 #include "probe.h"
 
+/* A run that stops early used to just return.
+ *
+ * Nothing downstream could tell that apart from a run still in progress: the
+ * page waits for {"t":"done"}, and a probe that refuses, or that runs out of
+ * candidates, emitted no terminal line at all. The operator was then left on
+ * step 2 of a four-step page with no way forward - which is how "I was also
+ * not able to flash the next application" happens after a run that had
+ * already said, correctly, that it could not identify the board.
+ *
+ * So every way out says so, and says which kind it was. ok:false is not an
+ * error - HW-5 refusals come through here and they are answers - it means
+ * "this run established no configuration", which is the thing a host needs to
+ * know to stop waiting. */
+static void probe_flow_abandoned(const char *why)
+{
+    probe_emitf("{\"t\":\"done\",\"ok\":false,\"note\":\"%s\"}", why);
+    probe_run_state_set(0);
+}
+
 static void stage(int n, const char *name, const char *doing)
 {
     probe_emitf("{\"t\":\"stage\",\"n\":%d,\"of\":7,\"name\":\"%s\",\"doing\":\"%s\","
@@ -217,7 +236,16 @@ static bool fix_touch(const probe_board_t *b, int sda, int scl)
 
 /* ---- the funnel --------------------------------------------------------- */
 
-void probe_flow_run(void)
+/* Stages 1 to 3: everything that can be established by measuring and looking
+ * up, and nothing that drives a pin or asks a question.
+ *
+ * Kept as its own function because it is the part that is safe to print to
+ * nobody. The boot report is exactly this, and so is the opening of every
+ * guided run - the same lines, in the same order, whether a page is listening
+ * or not. Running it twice costs an I2C sweep and a pin sweep and drives
+ * nothing, which is a smaller price than a transcript that starts in the
+ * middle. */
+static void flow_report(void)
 {
     stage(1, "silicon", "what the chip says about itself - costs nothing, drives nothing");
     probe_report_board();
@@ -232,13 +260,53 @@ void probe_flow_run(void)
     }
 
     stage(3, "identity", "narrowing against every board on file");
+    /* Two matches, and the second one used to not happen at all.
+     *
+     * Matching on the touch bus is the strongest thing available without
+     * driving anything - but it needs a device to have answered, and a board
+     * with resistive touch cannot produce one. The 2.4" board is exactly that:
+     * XPT2046 on SPI, no I2C part anywhere on it, so this whole stage was
+     * skipped and the run went looking for the board's controller and its
+     * backlight the hard way - by driving pins and asking a person about
+     * things that were already written down.
+     *
+     * Declining to privilege what is written down over the corpus is a rule
+     * about ranking. Never reading it is not that rule; it is throwing the
+     * evidence away. So the measured pin inventory is matched too, always, and
+     * what that can conclude is deliberately weaker - see
+     * probe_match_boards_by_pins(). */
     int sda, scl;
     if (probe_last_i2c_bus(&sda, &scl)) {
         probe_match_boards(sda, scl);
     } else {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"nothing to match on yet - identity "
-                    "will come from the panel instead\"}");
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no I2C device answered, so there is "
+                    "no touch bus to match on - which is what a board with "
+                    "resistive touch looks like, not a board with nothing on "
+                    "it. Matching on the measured pins instead.\"}");
     }
+    probe_match_boards_by_pins();
+}
+
+/* The report, and then the fork.
+ *
+ * This is what boot runs. It says everything the old boot report said and
+ * stops where the next thing would be a question - because at boot there is
+ * nobody to ask: the flashing page does not have the port yet, and a run
+ * blocked on an unseen question is what "run didn't work" was. @req HW-3 */
+void probe_boot_report(void)
+{
+    flow_report();
+    probe_emitf("{\"t\":\"note\",\"msg\":\"that is everything this board can "
+                "establish without driving a pin or asking a question. The rest "
+                "of the bring-up does both, so it waits to be asked for: send "
+                "run. The flashing page sends it for you.\"}");
+    probe_state_report();
+}
+
+void probe_flow_run(void)
+{
+    probe_run_state_set(1);
+    flow_report();
 
     stage(4, "panel", "the first step that drives pins - working out which map "
                       "fits, rather than being told");
@@ -246,13 +314,12 @@ void probe_flow_run(void)
      * the answer is not probing, and the boards on file are in the same
      * candidate pool as the 152 harvested ones - better evidence, not
      * privileged evidence. */
-    if (!probe_discover()) {
+    if (!probe_discover() || !probe_panel_board()) {
+        probe_flow_abandoned("the panel stage ended without a pin map that "
+                             "drew, so there is no configuration to hand on");
         return;
     }
     const probe_board_t *b = probe_panel_board();
-    if (!b) {
-        return;
-    }
 
     stage(5, "colour", "pixels are landing, so every remaining fault is on a "
                        "short list - testing them rather than reporting one");
@@ -267,18 +334,18 @@ void probe_flow_run(void)
         stage(4, "panel", "the lamp turned out to be the last thing that "
                           "changed, so the pin maps were never really judged - "
                           "going back over them with the panel lit");
-        if (!probe_discover()) {
+        if (!probe_discover() || !probe_panel_board()) {
+            probe_flow_abandoned("the second pass over the pin maps ended "
+                                 "without one that drew");
             return;
         }
         b = probe_panel_board();
-        if (!b) {
-            return;
-        }
         stage(5, "colour", "second pass, this time on a lit panel");
         probe_refine();
     }
 
     stage(6, "orientation", "which way up - correcting it here rather than reporting it");
+    int sda, scl;
     bool mx = b->mirror_x, my = b->mirror_y;
     fix_orientation(b, &mx, &my);
 
@@ -297,8 +364,9 @@ void probe_flow_run(void)
      * rotation at the end - and anyone wanting to actually use the result had
      * to go collecting. The run knows all of it by now, so it should say all
      * of it, once, in the order someone would write it into a board file. */
-    probe_emitf("{\"t\":\"done\",\"note\":\"bring-up complete - the full "
-                "configuration follows\"}");
+    probe_emitf("{\"t\":\"done\",\"ok\":true,\"note\":\"bring-up complete - the "
+                "full configuration follows\"}");
+    probe_run_state_set(0);
 
     const char *bus = (b->bus == BUS_SPI) ? "spi"
                     : (b->bus == BUS_I80) ? "i80" : "rgb";

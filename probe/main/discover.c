@@ -427,11 +427,40 @@ static int  s_bl_trial[MAX_BL];             /* pins the last trial drove */
 static int  s_bl_ntrial;
 static bool s_bl_known;                     /* a verdict exists */
 static int  s_bl_pin = -1;
+static int  s_bl_level = 1;                 /* the level that lights it */
 static bool s_bl_retried;                   /* the loop, bounded */
 
 bool probe_backlight_known(void)
 {
     return s_bl_known;
+}
+
+bool probe_backlight_verdict(int *pin, int *level)
+{
+    if (!s_bl_known) {
+        return false;
+    }
+    if (pin) {
+        *pin = s_bl_pin;
+    }
+    if (level) {
+        *level = s_bl_level;
+    }
+    return true;
+}
+
+/* One place that records a verdict, because there are four that reach one -
+ * the search, the retry, the map's own pin confirmed by the operator, and the
+ * rescue ladder - and three of them used to set the flag without setting the
+ * level, which left every later holder guessing at the polarity. */
+void probe_backlight_set_verdict(int pin, int level, bool late)
+{
+    s_bl_known = true;
+    s_bl_pin = pin;
+    s_bl_level = level ? 1 : 0;
+    if (late) {
+        s_bl_late = true;
+    }
 }
 
 /* Add a pin to whichever tier its measurement puts it in.
@@ -689,9 +718,7 @@ bool probe_backlight_retry(const char *reason, int hint)
                 "evidence the first pass did not have. Everything judged before "
                 "this was judged on a dark screen.\"}",
                 got, level ? "high" : "low", rest_lit ? "lit" : "dark");
-    s_bl_known = true;
-    s_bl_pin = got;
-    s_bl_late = true;
+    probe_backlight_set_verdict(got, level, true);
     if (was_up) {
         /* The stage that called this had a map up and a question on screen.
          * Put it back, lit this time, so the caller can ask again rather than
@@ -711,12 +738,20 @@ bool probe_backlight_retry(const char *reason, int hint)
  * into the same ranking as 154 harvested maps and could be, and was, outranked
  * by them.
  *
- * That is how the 7" run ended. `dis08070h` matched its own file, which says
- * bus rgb, 800x480, backlight GPIO2 - every fact the run was trying to
- * establish, read off a schematic by a person. The run then ranked six SPI
- * maps, drove all six, and declared a 240x240 SPI panel.
+ * That is how the 7" run ended. The board matched a file that says bus rgb,
+ * 800x480, backlight GPIO2 - every fact the run was trying to establish, read
+ * off a schematic by a person. The run then ranked six SPI maps, drove all
+ * six, and declared a 240x240 SPI panel.
  *
  * A board file is not a better guess. It is a fact needing one confirmation.
+ *
+ * That file is inert now, and deliberately: a probe handed the answer cannot
+ * demonstrate that it could have found it, so the two Elecrow files are
+ * commented out and the same wirings have to be earned from the published
+ * corpus, which carries both. This code is unchanged by that - it is about
+ * what to do WHEN a file matches, and dlc35010r still does. It is written
+ * down here rather than deleted because the rule it states is the one that
+ * will matter again the moment a file comes back.
  */
 
 /* Does this file actually state a pin map? The same test probe_match_boards
@@ -1391,8 +1426,7 @@ bool probe_discover(void)
                                               raw[backlight].mv_up)),
                         rest_lit ? "the panel was already on, so it was found by "
                                    "turning it off" : "found by turning it on");
-            s_bl_known = true;
-            s_bl_pin = backlight;
+            probe_backlight_set_verdict(backlight, bl_level, false);
             int cut = 0;
             memcpy(score_before_bl, score, sizeof(score));
             bl_filtered = true;
@@ -1433,6 +1467,29 @@ rank_again:
                     "\"source\":\"board file\",\"also_known_as\":\"%s\"}",
                     c->id, c->controller, pl_bus_name((pl_bus_t) c->bus),
                     score[matched_ci], c->aliases);
+    }
+    /* No touch bus matched a file, but the pin inventory agreed with exactly
+     * one. Weaker evidence, and it buys exactly one thing: that map is tried
+     * before 154 harvested ones. Nothing is cut, nothing is withheld and no
+     * refusal rests on it - see probe_match_boards_by_pins(). */
+    if (n == 0) {
+        const probe_board_t *pf = probe_pin_matched_file();
+        if (pf && file_states_pins(pf)) {
+            for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+                if (strcmp(PROBE_CANDIDATES[i].id, pf->id) != 0
+                    || score[i] < 0) {
+                    continue;
+                }
+                order[n++] = (int) i;
+                const probe_candidate_t *c = &PROBE_CANDIDATES[i];
+                probe_emitf("{\"t\":\"candidate\",\"rank\":1,\"id\":\"%s\","
+                            "\"controller\":\"%s\",\"bus\":\"%s\",\"score\":%d,"
+                            "\"source\":\"pin inventory\",\"also_known_as\":\"%s\"}",
+                            c->id, c->controller,
+                            pl_bus_name((pl_bus_t) c->bus), score[i], c->aliases);
+                break;
+            }
+        }
     }
     for (int slot = n; slot < TRY_LIMIT; slot++) {
         int best = -1;
@@ -1559,6 +1616,14 @@ rank_again:
         {"nothing", "Nothing - the screen stayed as it was"},
         {"again",   "Draw it again"},
         {"stop",    "Stop trying"},
+        /* The inverse observation, and until now there was no true answer for
+         * it. A panel that was lit and has gone dark has not "stayed as it
+         * was" and has not flashed a picture, so an operator watching that
+         * happen had to choose something untrue - and one did, which put a
+         * verdict on a board that had never drawn. It is always offered,
+         * because a map can take the lamp away whether or not the lamp is
+         * known, and it never produces a verdict. */
+        {"dark",    "The screen went DARK - the backlight turned off"},
         /* Offered only while the lamp is unknown, and last so that every
          * index above it is unchanged. The operator is looking at the panel
          * for the whole run; if the search missed the backlight and a trial
@@ -1567,8 +1632,8 @@ rank_again:
          * it into "nothing", is how the last two sessions were lost. */
         {"backlight", "The BACKLIGHT just came on - the screen lit up"},
     };
-    /* 6 questions, or 7 while there is still a lamp to find. */
-    size_t nsaw = s_bl_known ? 6 : 7;
+    /* 7 questions, or 8 while there is still a lamp to find. */
+    size_t nsaw = s_bl_known ? 7 : 8;
     /* Whether anything is lighting the panel while these maps are judged. If
      * it is not, a "nothing" answer is about the lamp and not about the map. */
     bool lamp_known = (backlight >= 0);
@@ -1601,6 +1666,42 @@ retry_lit:
             return false;
         }
         if (saw == 6) {
+            /* Lit, and now dark: something this trial is driving is the lamp,
+             * or is holding the lamp's enable at the wrong level. Either way
+             * it is a statement about the lamp and not about whether this map
+             * can draw, so no verdict comes out of it - the map comes down,
+             * which hands the pin back and normally brings the light with it,
+             * and the run goes back to the backlight with this trial's pins as
+             * the field to look in. */
+            int bslot = pl_backlight_slot((pl_bus_t) c->bus);
+            int bp = c->sig[bslot];
+            probe_emitf("{\"t\":\"note\",\"msg\":\"the panel went dark while %s "
+                        "was being driven. That is evidence about the lamp, not "
+                        "about this map - a map cannot be judged on a screen it "
+                        "has just switched off - so no verdict comes from it. "
+                        "Taking the map down, which hands GPIO %d back.\","
+                        "\"id\":\"%s\",\"names\":%d}", c->id, bp, c->id, bp);
+            probe_panel_down();
+            int known_pin = -1, known_level = 1;
+            if (probe_backlight_verdict(&known_pin, &known_level)) {
+                probe_emitf("{\"t\":\"note\",\"msg\":\"the lamp this run proved "
+                            "is GPIO %d, and it is held for every trial from "
+                            "here - this map's declared GPIO %d does not "
+                            "replace a measurement.\",\"pin\":%d}",
+                            known_pin, bp, known_pin);
+            } else if (probe_backlight_retry("the screen went dark while a map "
+                                             "was being driven, so a pin this "
+                                             "trial drove controls the lamp",
+                                             bp)) {
+                lamp_known = true;
+                bl_late = true;
+                nsaw = 7;
+            }
+            /* Judged in the dark either way, so this map has not been judged. */
+            had_dark_trials = true;
+            continue;
+        }
+        if (saw == 7) {
             /* The operator saw the lamp come on. That is the observation the
              * search failed to produce, and this trial names the pins that
              * produced it - so go back to the backlight over those, not over
@@ -1625,7 +1726,7 @@ retry_lit:
             /* Used, once. Whether it found the pin or not, the retry is
              * bounded to one per run, so leaving the option on the screen
              * would be offering something that can no longer do anything. */
-            nsaw = 6;
+            nsaw = 7;
             /* Judged or not, this map was judged on a screen whose lamp state
              * changed underneath the question. Draw it again and ask again. */
             if (!probe_panel_up_candidate(c) || !probe_bars()) {
@@ -1658,10 +1759,30 @@ retry_lit:
              * ended having established nothing. So light it here. */
             int bslot = pl_backlight_slot((pl_bus_t) c->bus);
             int bp = c->sig[bslot];
-            if (bp >= 0 && !probe_pin_is_dangerous(bp)) {
+            /* Only when the run has no lamp of its own.
+             *
+             * This ladder holds the pin *this map declares*, and that is the
+             * right thing to do exactly once: when nothing better is known.
+             * Once a pin has been driven and the panel has been seen to light,
+             * that pin is the run's lamp, and reaching in here to hold a
+             * different one because the next candidate's file says so is how
+             * a screen that had just been got working went dark again on the
+             * very next trial - with the operator then judging maps on it. A
+             * map's guess does not override a measurement. */
+            int have_pin = -1, have_level = 1;
+            if (probe_backlight_verdict(&have_pin, &have_level)) {
+                probe_emitf("{\"t\":\"note\",\"msg\":\"a flash, and this run "
+                            "already knows its lamp: GPIO %d, active %s, which "
+                            "is held for every trial. This map declares GPIO "
+                            "%d and that is not tried - a measurement outranks "
+                            "a map's guess.\",\"pin\":%d}",
+                            have_pin, have_level ? "high" : "low", bp, have_pin);
+            } else if (bp >= 0 && !probe_pin_is_dangerous(bp)) {
                 static const probe_option_t STAYS[] = {
                     {"yes",   "Yes - the picture is on the screen and staying"},
-                    {"no",    "No - the screen is still dark"},
+                    {"lit",   "The screen is LIT now, but there is no picture "
+                              "on it"},
+                    {"dark",  "No - the screen is still dark"},
                     {"stop",  "Stop"},
                 };
                 for (int lvl = 1; lvl >= 0; lvl--) {
@@ -1674,27 +1795,33 @@ retry_lit:
                     if (!probe_bars()) {
                         break;
                     }
+                    /* Three observations, not two. "No" used to have to carry
+                     * both "the screen is dark" and "the screen is lit but the
+                     * picture has gone", which are opposite answers about this
+                     * pin: the first says it is not the lamp, the second says
+                     * it is. Conflating them lost the pin. */
                     int st = probe_ask("bl.hold",
                                        "The backlight pin this map names is now "
-                                       "being held on. Is the picture staying "
-                                       "on the screen?",
-                                       PROBE_UI_BUTTONS, STAYS, 3, 120000);
-                    if (st == 0) {
+                                       "being held on. What is on the screen?",
+                                       PROBE_UI_BUTTONS, STAYS, 4, 120000);
+                    if (st == 0 || st == 1) {
                         probe_emitf("{\"t\":\"verdict\",\"backlight\":%d,"
                                     "\"active\":\"%s\",\"note\":\"found from the "
                                     "pin map rather than by search - the search "
-                                    "had ruled this pin out\"}",
-                                    bp, lvl ? "high" : "low");
+                                    "had ruled this pin out%s\"}",
+                                    bp, lvl ? "high" : "low",
+                                    st == 1 ? ". The lamp is this pin; the "
+                                              "picture is not there, which is a "
+                                              "separate question and is asked "
+                                              "again below" : "");
                         lit_now = true;
                         lamp_known = true;
                         bl_late = true;
-                        s_bl_late = true;
-                        s_bl_known = true;
-                        s_bl_pin = bp;
-                        nsaw = 6;
+                        probe_backlight_set_verdict(bp, lvl, true);
+                        nsaw = 7;
                         break;
                     }
-                    if (st != 1) {
+                    if (st != 2) {
                         probe_panel_down();
                         return false;
                     }
