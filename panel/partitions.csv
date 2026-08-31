@@ -1,3 +1,4 @@
+# @req OTA-1
 # Two app slots, because an update that cannot be rolled back is not an update
 # it is a gamble. esp_https_ota writes the inactive one, the bootloader marks
 # it pending-verify, and a slot that never calls esp_ota_mark_app_valid falls
