@@ -131,6 +131,10 @@ esp_err_t cap_ssdp_search(const char *st, int timeout_ms, cap_ssdp_hit_t cb,
         }
     }
     close(fd);
-    ESP_LOGI(TAG, "@@SSDP %s via %s: %d responder(s)", st, SSDP_ADDR, hits);
+    /* Protocol, not diagnostics. Anything the host parses goes through
+     * printf: the log level is a knob an operator turns, and a marker
+     * that disappears when someone turns it down is a marker the harness
+     * cannot rely on. */
+    printf("@@SSDP %s via %s: %d responder(s)\n", st, SSDP_ADDR, hits);
     return hits ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
