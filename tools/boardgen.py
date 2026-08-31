@@ -98,10 +98,29 @@ def collect_used(b):
     return [(r, p) for r, p in out if p >= 0]
 
 
+# A board file can be inert: present in the tree, commented out, and read by
+# nothing. That is a deliberate state rather than an accident, and it is what
+# the dis* files are in - the argument for it is written in their own headers,
+# and it comes down to a board file being an answer key. A probe handed the
+# answer tells you nothing about whether it could have found it.
+#
+# The convention has to live somewhere rather than in each reader's head, so
+# it lives here and in the two other readers of boards/*.yml: a file whose
+# YAML document is empty, or that states no `id`, is inert and is skipped with
+# a line saying so. Empty is the case that matters - a file that is entirely
+# comments loads as None, not as an empty mapping, and every reader that did
+# not expect that would have fallen over on the first attribute it asked for.
+def is_inert(doc):
+    return not doc or not doc.get("id")
+
+
 def main():
     boards = []
     for p in sorted((ROOT / "boards").glob("*.yml")):
         b = yaml.safe_load(p.read_text())
+        if is_inert(b):
+            print(f"  {p.name}: inert (commented out) - not generated")
+            continue
         panel = b.get("panel", {}) or {}
         touch = b.get("touch", {}) or {}
         ppins = panel.get("pins", {}) or {}

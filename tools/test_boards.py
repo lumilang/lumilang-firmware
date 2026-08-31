@@ -85,6 +85,10 @@ def main():
     by_id = {c["id"]: c for c in rows}
     for path in sorted((ROOT / "boards").glob("*.yml")):
         b = yaml.safe_load(path.read_text())
+        # Inert: commented out on purpose, so there is no candidate to check
+        # it against and its absence is not a drift between the two.
+        if not b or not b.get("id"):
+            continue
         rot = (b.get("panel", {}) or {}).get("rotation", {}) or {}
         if not rot or b["id"] not in by_id:
             continue
@@ -98,6 +102,8 @@ def main():
     # SPI board drove its reset line instead.
     for path in sorted((ROOT / "boards").glob("*.yml")):
         b = yaml.safe_load(path.read_text())
+        if not b or not b.get("id"):
+            continue
         panel = b.get("panel", {}) or {}
         pins = panel.get("pins", {}) or {}
         if b["id"] not in by_id or "backlight" not in pins:

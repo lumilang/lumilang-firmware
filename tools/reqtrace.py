@@ -38,7 +38,11 @@ SCAN_DIRS = ["panel/main", "panel", "plugin", "plugin-host", "waveshare-ui/main"
              "ui-client/tools", "lumilang", "tools", "probe/main", "netconsole", "netscout/netscout",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
              "mcp"]
-SCAN_EXT = {".c", ".h", ".py", ".sh", ".yml"}
+# .js is here for one reason: the flashing page is the only capability in
+# this tree whose implementation is a string constant and whose test is a
+# JavaScript file, and leaving both outside the trace meant WEB-2 pointed
+# at the generator and at nothing that checks it.
+SCAN_EXT = {".c", ".h", ".py", ".sh", ".yml", ".js"}
 
 # The vocabulary requirements.yml documents in its header. A status outside
 # this set is a typo, and a typo silently exempts a requirement from checking.

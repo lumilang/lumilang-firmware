@@ -1,0 +1,526 @@
+// @req WEB-2
+// @req WEB-3
+//
+// Run the generated bring-up page against a board that is not there.
+//
+// The page is the one part of this project with no hardware in it and, until
+// this file, no test either: every claim it makes about handing over a port,
+// catching a boot log or carrying a configuration was checked by flashing a
+// board and watching. That is a slow way to find out that a page sends a word
+// a question will eat.
+//
+// Two things are simulated, and the second one is the point.
+//
+//   - Enough of a browser to run the page's own script unmodified. Not a
+//     browser: a registry of elements keyed by the ids the page actually
+//     declares, plus a virtual clock, so a sixteen-second timeout is tested
+//     in a millisecond. The page's JavaScript is taken from the generated
+//     index.html rather than from a copy, so there is no second version of it
+//     to drift.
+//
+//   - A probe on the other end of a serial port that behaves like the
+//     firmware, INCLUDING the ways it is inconvenient. It can start talking
+//     without being asked. It can already be stopped on a question by the
+//     time anybody attaches. It can be an older build that has never heard of
+//     the handshake. A simulator that is silent until spoken to encodes the
+//     assumption that turned out to be false, and would have passed the bug
+//     that this file exists because of.
+//
+// Nothing here is installed: no jsdom, no npm, no node_modules. The C tests
+// in probe/test are dependency-free for the same reason and it is worth
+// keeping.
+
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const {execFileSync} = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+
+// ---------------------------------------------------------------- the clock
+//
+// Virtual, because the page is mostly timeouts: a handshake retried every two
+// seconds, a twenty-second wait for the installer to let go of the port, a
+// three-second countdown before a configuration is sent. Real timers would
+// make this suite take a minute and make it flaky at the edges.
+function makeClock() {
+  const EPOCH = Date.parse('2026-01-01T00:00:00Z');
+  let now = 0, seq = 0;
+  const timers = new Map();
+  const flush = async (turns = 6) => {
+    for (let i = 0; i < turns; i++) await new Promise(r => setImmediate(r));
+  };
+  const api = {
+    get now() { return now; },
+    setTimeout(fn, ms) { const id = ++seq; timers.set(id, {at: now + (ms || 0), fn, every: null}); return id; },
+    setInterval(fn, ms) { const id = ++seq; timers.set(id, {at: now + ms, fn, every: ms}); return id; },
+    clear(id) { timers.delete(id); },
+    async advance(ms) {
+      const target = now + ms;
+      for (;;) {
+        let pick = null;
+        for (const [id, t] of timers) {
+          if (t.at <= target && (!pick || t.at < pick[1].at)) pick = [id, t];
+        }
+        if (!pick) break;
+        now = pick[1].at;
+        if (pick[1].every !== null) pick[1].at = now + pick[1].every;
+        else timers.delete(pick[0]);
+        try { pick[1].fn(); } catch (e) { api.errors.push(e); }
+        await flush();
+      }
+      now = target;
+      await flush();
+    },
+    flush,
+    errors: [],
+    EPOCH,
+  };
+  return api;
+}
+
+// ------------------------------------------------------------------ the DOM
+//
+// Elements exist because the page's own HTML declares an id, or because the
+// page created one. Anything asked for by a selector that is not an id is
+// vivified on demand and remembered: the page reads `.bar i` and `.msg` off
+// every progress box and `.r` off every pin, and what the tests check is what
+// it then writes into them, not that a selector engine agrees.
+function makeDom(clock) {
+  const byId = new Map();
+
+  class El {
+    constructor(tag, doc) {
+      this.tagName = (tag || 'div').toUpperCase();
+      this.doc = doc;
+      this.children = [];
+      this.attrs = {};
+      this.dataset = {};
+      this.style = {};
+      this._text = '';
+      this._html = '';
+      this.hidden = false;
+      this.listeners = {};
+      this._sel = new Map();
+      this.className = '';
+      this.classList = {
+        _s: new Set(),
+        add: (...c) => c.forEach(x => this.classList._s.add(x)),
+        remove: (...c) => c.forEach(x => this.classList._s.delete(x)),
+        contains: c => this.classList._s.has(c),
+        toggle: (c, on) => { if (on) this.classList._s.add(c); else this.classList._s.delete(c); },
+      };
+    }
+    get textContent() { return this._text || strip(this._html); }
+    set textContent(v) { this._text = String(v); this._html = ''; }
+    get innerHTML() { return this._html; }
+    set innerHTML(v) {
+      this._html = String(v);
+      this._text = '';
+      this.children = [];
+      // Whatever the page just wrote, the ids in it are now reachable - which
+      // is how it wires up the buttons it renders into a notice.
+      for (const m of this._html.matchAll(/id="([\w:-]+)"/g)) {
+        const el = new El('div', this.doc);
+        el.id = m[1];
+        el.parent = this;
+        byId.set(m[1], el);
+        this.children.push(el);
+      }
+      for (const m of this._html.matchAll(/data-(send|copy|forget)="([^"]*)"/g)) {
+        const el = new El('button', this.doc);
+        el.dataset[m[1]] = m[2];
+        el.parent = this;
+        this.children.push(el);
+      }
+    }
+    append(...kids) { for (const k of kids) { k.parent = this; this.children.push(k); } }
+    replaceChildren(...kids) { this.children = []; this._html = ''; this.append(...kids); }
+    remove() {}
+    focus() {}
+    select() {}
+    click() { if (this.onclick) this.onclick(); }
+    scrollIntoView() {}
+    setAttribute(k, v) { this.attrs[k] = v; }
+    getAttribute(k) { return this.attrs[k]; }
+    addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+    fire(ev, obj) {
+      const e = Object.assign({preventDefault() {}, stopPropagation() {}}, obj || {});
+      for (const fn of this.listeners[ev] || []) fn(e);
+      if (ev === 'click' && this.onclick) this.onclick(e);
+      if (ev === 'keydown' && this.onkeydown) this.onkeydown(e);
+      return e;
+    }
+    querySelector(sel) {
+      for (const c of this.children) {
+        if (sel.startsWith('#') && c.id === sel.slice(1)) return c;
+      }
+      if (!this._sel.has(sel)) {
+        const el = new El(sel.split(/[.\[ ]/)[0] || 'div', this.doc);
+        el.parent = this;
+        this._sel.set(sel, el);
+      }
+      return this._sel.get(sel);
+    }
+    querySelectorAll(sel) {
+      const m = sel.match(/^\[data-(\w+)\]$/);
+      if (m) return this.children.filter(c => c.dataset[m[1]] !== undefined);
+      return this.children.filter(c => c.tagName === sel.toUpperCase());
+    }
+    get value() { return this._value === undefined ? '' : this._value; }
+    set value(v) { this._value = v; }
+  }
+
+  const strip = h => String(h).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+
+  const document = {
+    _dialog: null,
+    createElement(tag) { return new El(tag, document); },
+    getElementById(id) {
+      if (!byId.has(id)) byId.set(id, Object.assign(new El('div', document), {id}));
+      return byId.get(id);
+    },
+    querySelector(sel) {
+      if (sel === 'ewt-install-dialog') return document._dialog;
+      return document.getElementById(sel.replace(/^#/, ''));
+    },
+    querySelectorAll(sel) {
+      if (sel === '#rail div') {
+        return [1, 2, 3, 4].map(n => document.getElementById('__rail' + n));
+      }
+      return [];
+    },
+  };
+  document.body = new El('body', document);
+  return {document, El, byId, strip};
+}
+
+// ------------------------------------------------------------- a serial port
+//
+// Real web streams, because the page builds a real pipeline on top of them -
+// TextDecoderStream, a reader, a writer - and a hand-rolled stand-in would be
+// testing the stand-in.
+class FakePort {
+  constructor(sim, opts = {}) {
+    this.sim = sim;
+    this.held = !!opts.held;     // the installer still has it
+    this.open_ = false;
+    this.signals = [];
+  }
+  async open() {
+    if (this.held) throw new Error('port is held by the installer');
+    if (this.open_) throw new Error('already open');
+    this.open_ = true;
+    this.readable = new ReadableStream({
+      start: c => { this.ctl = c; this.sim.attach(line => {
+        if (this.open_) c.enqueue(new TextEncoder().encode(line + '\r\n'));
+      }); },
+      cancel: () => { this.sim.detach(); },
+    });
+    let buf = '';
+    this.writable = new WritableStream({
+      write: chunk => {
+        buf += new TextDecoder().decode(chunk);
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          this.sim.line(buf.slice(0, i).replace(/\r$/, ''));
+          buf = buf.slice(i + 1);
+        }
+      },
+    });
+  }
+  async close() { this.open_ = false; this.sim.detach(); }
+  async setSignals(s) {
+    this.signals.push(s);
+    if (s.requestToSend === false && this.signals.length > 1) this.sim.reset();
+  }
+}
+
+// ------------------------------------------------------------------ the probe
+//
+// The firmware's console, in the shapes it actually takes.
+//
+//   mode 'boot-report'  what this change makes it: it prints stages 1-3 at
+//                       boot, says where it is, and waits to be asked for the
+//                       rest.
+//   mode 'auto-run'     what it did before, and what a board flashed from an
+//                       older image still does: it walks straight into the
+//                       guided run at boot and is stopped on a question long
+//                       before anybody has the port. It understands !sync.
+//   mode 'legacy'       the same, with no handshake at all - every line that
+//                       is not one of the options is an error.
+//   mode 'silent'       nothing on the wire. A board that never came up.
+//
+// `answers` is what the operator would press; anything not listed is answered
+// with the first option.
+class ProbeSim {
+  constructor(clock, opts = {}) {
+    this.clock = clock;
+    this.mode = opts.mode || 'boot-report';
+    this.mac = opts.mac || 'C0:4E:30:00:8B:00';
+    this.chip = opts.chip || 'ESP32-S3';
+    this.answers = opts.answers || {};
+    this.outcome = opts.outcome || 'identified';   // or 'abandoned'
+    this.sink = null;
+    this.sent = [];        // every line the page wrote
+    this.emitted = [];     // every line the probe wrote
+    this.pending = null;
+    this.phase = 'idle';
+    this.lastBoard = null;
+    this.booted = false;
+    this.boot();
+  }
+  attach(sink) { this.sink = sink; }
+  detach() { this.sink = null; }
+  say(obj) {
+    const line = JSON.stringify(obj);
+    this.emitted.push(line);
+    if (obj.t === 'board') this.lastBoard = line;
+    if (this.sink) this.sink(line);
+  }
+  reset() { this.pending = null; this.phase = 'idle'; this.booted = false; this.boot(); }
+
+  boot() {
+    if (this.mode === 'silent') return;
+    // The 1.5 s the firmware waits before it says anything, which is also the
+    // window the flashing page is trying to get the port back inside.
+    this.clock.setTimeout(() => {
+      this.booted = true;
+      this.report();
+      if (this.mode === 'boot-report') {
+        this.say({t: 'note', msg: 'send run for the rest'});
+        this.state();
+      } else {
+        // The old behaviour: straight on into the part that asks, with
+        // nobody listening.
+        this.phase = 'running';
+        this.stage4();
+      }
+    }, 1500);
+  }
+
+  report() {
+    this.say({t: 'stage', n: 1, of: 7, name: 'silicon', doing: 'what the chip says'});
+    this.say({t: 'board', chip: this.chip, rev: 2, cores: 2, flash_mb: 16.0,
+              psram_kb: 8192, psram_mode: 'oct', mac: this.mac});
+    this.say({t: 'stage', n: 2, of: 7, name: 'wiring', doing: 'what is idling'});
+    this.say({t: 'stage', n: 3, of: 7, name: 'identity', doing: 'against every board on file'});
+    // The identity stage's own end-of-list marker. It is a "done" and it is
+    // not the end of anything - the page must not mistake it for one.
+    this.say({t: 'done', matched: 1, of: 157, note: 'a shared wiring names a family'});
+  }
+
+  state() {
+    if (this.lastBoard) { this.emitted.push(this.lastBoard); if (this.sink) this.sink(this.lastBoard); }
+    this.say({t: 'state', phase: this.phase, asking: this.pending ? this.pending.id : null,
+              safe_mode: false, cmd: 'run',
+              note: 'this line answers !sync, which is safe to send at any moment'});
+    if (this.pending) {
+      this.emitted.push(this.pending.line);
+      if (this.sink) this.sink(this.pending.line);
+    }
+  }
+
+  ask(id, q, opts) {
+    this.pending = {id, opts, line: JSON.stringify(
+      {t: 'ask', id, q, ui: 'buttons', opts: opts.map(v => ({v, l: v})), timeout_ms: 120000})};
+    this.say({t: 'ask', id, msg: 'YOUR TURN - answer with the buttons below'});
+    this.emitted.push(this.pending.line);
+    if (this.sink) this.sink(this.pending.line);
+  }
+
+  line(text) {
+    this.sent.push(text);
+    if (this.mode === 'silent') return;      /* nothing is listening */
+    if (text === '!sync') {
+      if (this.mode === 'legacy') {
+        if (this.pending) {
+          this.say({t: 'err', msg: 'not one of the options', id: this.pending.id, got: text});
+        } else {
+          this.say({t: 'err', msg: 'unknown command', cmd: text});
+        }
+        return;
+      }
+      this.state();
+      return;
+    }
+    if (this.pending) {
+      const p = this.pending;
+      if (!p.opts.includes(text)) {
+        this.say({t: 'err', msg: 'not one of the options', id: p.id, got: text});
+        return;
+      }
+      this.pending = null;
+      this.say({t: 'answer', id: p.id, value: text});
+      this.next(p.id, text);
+      return;
+    }
+    if (text === 'run') { this.phase = 'running'; this.report(); this.stage4(); return; }
+    if (text === '') return;
+    this.say({t: 'err', msg: 'unknown command', cmd: text});
+  }
+
+  pick(id, opts) {
+    const want = this.answers[id];
+    return opts.includes(want) ? want : opts[0];
+  }
+
+  stage4() {
+    this.say({t: 'stage', n: 4, of: 7, name: 'panel', doing: 'the first step that drives pins'});
+    this.ask('discover.saw',
+             'A pattern of vertical colour stripes has just been sent to the screen.',
+             ['bars', 'colours', 'flash', 'nothing', 'again', 'stop', 'dark', 'backlight']);
+  }
+
+  next(id, value) {
+    if (id === 'discover.saw') {
+      if (value === 'stop' || this.outcome === 'abandoned') {
+        this.phase = 'done';
+        this.say({t: 'done', ok: false,
+                  note: 'the panel stage ended without a pin map that drew'});
+        return;
+      }
+      if (value === 'dark' || value === 'backlight') {
+        // Evidence about the lamp, not about the map: no verdict, ask again.
+        this.say({t: 'note', msg: 'that is evidence about the lamp, not about this map'});
+        this.stage4();
+        return;
+      }
+      this.say({t: 'verdict', found: 'dlc35010r', controller: 'ILI9488', exact: true});
+      this.say({t: 'stage', n: 6, of: 7, name: 'orientation', doing: 'which way up'});
+      this.ask('panel.corner', 'Which corner is the white square actually in?',
+               ['tl', 'tr', 'bl', 'br', 'none']);
+      return;
+    }
+    if (id === 'panel.corner') {
+      this.phase = 'done';
+      this.say({t: 'done', ok: true, note: 'bring-up complete - the full configuration follows'});
+      this.say({t: 'config', id: 'dlc35010r', controller: 'ILI9488', bus: 'i80',
+                width: 480, height: 320});
+      this.say({t: 'config', pins: {wr: 18, rd: 48, dc: 45, cs: -2, rst: 46,
+                                    backlight: -1, data_width: 16,
+                                    data: [47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4]}});
+      this.say({t: 'config', panel: {swap_xy: true, mirror_x: false, mirror_y: true,
+                                     bgr: false, swap_bytes: false, bl_low: false, invert: false}});
+      this.say({t: 'config', touch: {sda: 38, scl: 39}});
+    }
+  }
+}
+
+// ------------------------------------------------------------------ the page
+//
+// Generated, then run. Generating it here rather than reading a checked-in
+// copy is what makes this a test of tools/mksite.py.
+function generatePage(builds) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pageharness-'));
+  // The page's "is there a next image for this chip at all?" branch is
+  // generated from the images that exist, so a site built with none of them
+  // tests a different page from the one CI publishes. Stand-ins are enough:
+  // nothing here flashes anything, and the file names are the contract.
+  fs.mkdirSync(path.join(dir, 'firmware'), {recursive: true});
+  for (const f of builds || ['probe-esp32.bin', 'probe-esp32s3.bin',
+                             'panel-esp32s3.bin', 'panel-ota-esp32s3.bin']) {
+    fs.writeFileSync(path.join(dir, 'firmware', f), '');
+  }
+  execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir], {stdio: 'pipe'});
+  const html = fs.readFileSync(path.join(dir, 'cvsfl', 'index.html'), 'utf8');
+  fs.rmSync(dir, {recursive: true, force: true});
+  return html;
+}
+
+function loadPage(opts = {}) {
+  const html = opts.html || generatePage(opts.builds);
+  const clock = makeClock();
+  const {document, El} = makeDom(clock);
+
+  // The ids the page's own markup declares. Registering them up front is what
+  // makes "the page asked for an element that does not exist" a thing this
+  // harness could notice, rather than something it papers over.
+  const declared = new Set([...html.matchAll(/id="([\w:-]+)"/g)].map(m => m[1]));
+  for (const id of declared) document.getElementById(id);
+
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  const dataLine = scripts.find(s => s.includes('window.FLEET'));
+  const flow = scripts.find(s => s.includes('startRunWatch'));
+  if (!flow) throw new Error('the generated page has no flow script in it');
+  const FLEET = JSON.parse(dataLine.replace(/^\s*window\.FLEET\s*=\s*/, '').replace(/;\s*$/, ''));
+
+  const store = new Map();
+  const localStorage = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { if (opts.noStorage) throw new Error('site data blocked'); store.set(k, String(v)); },
+    removeItem: k => store.delete(k),
+  };
+
+  const sim = opts.sim || new ProbeSim(clock, opts.probe || {});
+  const port = new FakePort(sim, {held: !!opts.portHeld});
+  const navigator = {
+    serial: {
+      getPorts: async () => (opts.noPorts ? [] : [port]),
+      requestPort: async () => port,
+    },
+  };
+
+  const RealDate = Date;
+  function FakeDate(...a) { return a.length ? new RealDate(...a) : new RealDate(clock.EPOCH + clock.now); }
+  FakeDate.now = () => clock.EPOCH + clock.now;
+  FakeDate.parse = RealDate.parse;
+
+  const win = {FLEET, isSecureContext: true};
+  const location = {reload() { win.reloaded = true; }};
+
+  const fn = new Function(
+    'document', 'window', 'navigator', 'localStorage', 'setTimeout', 'setInterval',
+    'clearTimeout', 'clearInterval', 'Date', 'confirm', 'location', 'URL', 'Blob',
+    'TextEncoder', 'TextDecoderStream', 'console',
+    flow);
+  fn(document, win, navigator, localStorage,
+     (f, ms) => clock.setTimeout(f, ms), (f, ms) => clock.setInterval(f, ms),
+     id => clock.clear(id), id => clock.clear(id),
+     FakeDate, () => true, location,
+     {createObjectURL: () => 'blob:x', revokeObjectURL() {}},
+     function Blob() {},
+     TextEncoder, TextDecoderStream, console);
+
+  const $ = id => document.getElementById(id);
+  return {
+    clock, document, sim, port, $, win, store, declared,
+    // What the page has put on the screen, flattened, for assertions that are
+    // about what the operator can see rather than about the DOM.
+    screen: () => ['banner', 'congrats', 'nextBox', 'sendBox', 'stageNow', 'question', 'log']
+        .map(id => $(id).textContent + ' ' + $(id).innerHTML).join('\n'),
+    progress: id => $(id).querySelector('.msg').textContent,
+    // Answer whatever question is on screen the way an operator would: press
+    // the button, or choose the option and press Choose. Which of those the
+    // page drew is its decision, not this harness's - a question with more
+    // than six options becomes a drop-down.
+    press(value) {
+      const ctl = $('qControls');
+      const sel = ctl.children.find(c => c.tagName === 'SELECT');
+      if (sel) {
+        if (!sel.children.some(o => o.value === value)) return false;
+        sel.value = value;
+        const go = ctl.children.find(c => c.tagName === 'BUTTON');
+        if (!go) return false;
+        go.click();
+        return true;
+      }
+      for (const b of ctl.children) {
+        if (b.textContent === value) { b.click(); return true; }
+      }
+      return false;
+    },
+    // The options the page is offering right now, whichever control it used.
+    options() {
+      const ctl = $('qControls');
+      const sel = ctl.children.find(c => c.tagName === 'SELECT');
+      if (sel) return sel.children.map(o => o.value);
+      return ctl.children.filter(c => c.tagName === 'BUTTON').map(b => b.textContent);
+    },
+    click(id) { const el = $(id); if (!el) return false; el.click(); return true; },
+    async attach() { $('justConnect').click(); await clock.advance(1); },
+  };
+}
+
+module.exports = {loadPage, ProbeSim, FakePort, makeClock, generatePage};

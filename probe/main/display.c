@@ -189,9 +189,31 @@ int probe_backlight_slot(const struct probe_board_s *b)
     return pl_backlight_slot((pl_bus_t) b->bus);
 }
 
+/* Which pin lights this panel, and at what level.
+ *
+ * A candidate map declares a backlight pin, and until this run has driven one
+ * and been told the screen lit up, that declaration is the best available
+ * guess. After it, it is not: the run has a measured lamp, and the next
+ * candidate's file saying something different is not new evidence about this
+ * board. Holding the map's pin anyway is what put the screen back into the
+ * dark on the trial immediately after the search had found GPIO 27 - the
+ * operator was then judging pin maps on an unlit panel, which is the exact
+ * state the warning two stages earlier exists to prevent. */
+static int backlight_pin(const probe_board_t *b, int *active)
+{
+    int known_pin = -1, known_level = 1;
+    if (probe_backlight_verdict(&known_pin, &known_level)) {
+        *active = known_level;
+        return known_pin;
+    }
+    *active = b->backlight_active_low ? 0 : 1;
+    return lcd_pin(b->sig[probe_backlight_slot(b)]);
+}
+
 static void backlight(const probe_board_t *b, bool on)
 {
-    int pin = lcd_pin(b->sig[probe_backlight_slot(b)]);
+    int active = 1;
+    int pin = backlight_pin(b, &active);
     if (pin < 0) {
         return;
     }
@@ -199,7 +221,7 @@ static void backlight(const probe_board_t *b, bool on)
      * whatever the output register happened to hold - a momentary push-pull
      * of unknown polarity into circuitry we have not identified. M5Unified
      * orders it this way for the same reason and says so in a comment. */
-    int level = b->backlight_active_low ? !on : on;
+    int level = on ? active : !active;
     gpio_set_level(pin, level);
     gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << pin,
@@ -310,10 +332,17 @@ static esp_err_t new_panel_for(const char *controller, probe_bus_t bus,
 void probe_panel_down(void)
 {
     /* Hand the backlight back as an input rather than leaving it driven; a
-     * probe that mutates pins has to be able to undo it. */
+     * probe that mutates pins has to be able to undo it.
+     *
+     * Except the one the run has proved. That pin is the session's lamp, and
+     * dropping it between trials means every trial after the first starts on
+     * a dark screen and the operator is asked what they can see on it. So a
+     * verdict pin stays held, and only a map's own guess is handed back. */
     if (s_up) {
+        int known_pin = -1;
+        bool have = probe_backlight_verdict(&known_pin, NULL);
         int bl = lcd_pin(s_up->sig[probe_backlight_slot(s_up)]);
-        if (bl >= 0) {
+        if (bl >= 0 && !(have && bl == known_pin)) {
             gpio_config_t off = {.pin_bit_mask = 1ULL << bl, .mode = GPIO_MODE_INPUT};
             gpio_config(&off);
         }
@@ -681,12 +710,17 @@ static void ask_what_colour(void)
                                      "pin map", -1)) {
             return;
         }
-        /* sig is packed per bus, so the backlight is not always slot 5. */
+        /* Name the pin that is actually being held, which is the run's own
+         * verdict where there is one and the map's declaration only where
+         * there is not - the same rule the driving follows. Pointing at a
+         * map's declared pin while a different one is holding the lamp sends
+         * the operator to measure the wrong thing. */
+        int lit = 1;
+        int pin = backlight_pin(s_up, &lit);
         probe_emitf("{\"t\":\"verdict\",\"panel\":\"dark\",\"note\":\"the bus was "
                     "driven without error, so suspect the backlight pin (%d, "
                     "active %s) or the init sequence - not the data pins\"}",
-                    s_up->sig[probe_backlight_slot(s_up)],
-                    s_up->backlight_active_low ? "low" : "high");
+                    pin, lit ? "high" : "low");
     } else if (!strcmp(v, "garbled")) {
         probe_emitf("{\"t\":\"verdict\",\"panel\":\"garbled\",\"note\":\"pixels are "
                     "reaching the glass, so the pin map is close - suspect bus "

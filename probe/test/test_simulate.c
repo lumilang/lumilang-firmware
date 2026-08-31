@@ -132,9 +132,11 @@ static const struct calib CALIBRATION[] = {
     {"2.4in", 16, ROLE_UNCONNECTED, "free",   -1, -1},
     {"2.4in", 25, ROLE_RAIL,      "held_high", 3100, 3100},
     {"2.4in", 26, ROLE_DIVIDER,   "analog",  597, 2152},
-    /* 7.0" CrowPanel, ESP32-S3, matched from its own board file as
-     * dis08070h. Its declared backlight, and the reason this file now models
-     * two backlight circuits rather than one. */
+    /* 7.0" CrowPanel, ESP32-S3. GPIO 2 is its backlight - measured here by
+     * driving it and watching the panel light, not read off a file - and it
+     * is the reason this file now models two backlight circuits rather than
+     * one. The reading stands on its own: it is what the pin did on the
+     * bench, and it would still be that if no board file had ever existed. */
     {"7.0in",  2, ROLE_BACKLIGHT_PINNED, "held_low", 0, 0},
 };
 
