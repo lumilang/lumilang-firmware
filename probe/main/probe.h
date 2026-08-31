@@ -115,7 +115,15 @@ void probe_panel_invert(bool on);
 void probe_panel_gap(int x, int y);
 
 /* The refinement ladder run once pixels are on the glass. */
-void probe_refine(void);
+/* True when the backlight was found only after the pin maps had started being
+ * tried, so the maps tried before it were judged on an unlit panel. */
+bool probe_backlight_found_late(void);
+
+/* Returns true when the colour test found a uniformly white panel and the
+ * backlight had only just been discovered - meaning the last thing that
+ * changed was the lamp, not the bus, and the maps need judging again with the
+ * panel lit. */
+bool probe_refine(void);
 /* Name the individual data line that is wrong, using the stripe pattern. */
 void probe_diagnose_bus(void);
 /* Bisect the free pins to find panel reset, using a drawn picture as the

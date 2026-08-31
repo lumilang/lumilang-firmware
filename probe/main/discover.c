@@ -337,6 +337,17 @@ static bool measured_loaded(const char *state)
         && strcmp(state, "unusable") != 0;
 }
 
+/* Set when the backlight turned out to be the last thing discovered, which
+ * makes every answer given before it an answer about a dark screen. The
+ * colour stage needs to know: a white panel means something different when
+ * the lamp has only just come on. */
+static bool s_bl_late = false;
+
+bool probe_backlight_found_late(void)
+{
+    return s_bl_late;
+}
+
 bool probe_discover(void)
 {
     if (PROBE_CANDIDATE_COUNT == 0) {
@@ -858,6 +869,11 @@ rank_again:
         {"again",   "Draw it again"},
         {"stop",    "Stop trying"},
     };
+    /* Whether anything is lighting the panel while these maps are judged. If
+     * it is not, a "nothing" answer is about the lamp and not about the map. */
+    bool lamp_known = (backlight >= 0);
+    bool bl_late = false, had_dark_trials = false;
+retry_lit:
     for (int i = 0; i < n; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[order[i]];
         probe_emitf("{\"t\":\"trying\",\"rank\":%d,\"of\":%d,\"id\":\"%s\","
@@ -885,6 +901,7 @@ rank_again:
             return false;
         }
         if (saw == 2) {
+            bool lit_now = false;
             /* A flash means the map worked and something turned the panel off
              * again - almost always the backlight, which is a different fault
              * from a dead bus and must not be scored as one.
@@ -923,6 +940,10 @@ rank_again:
                                     "pin map rather than by search - the search "
                                     "had ruled this pin out\"}",
                                     bp, lvl ? "high" : "low");
+                        lit_now = true;
+                        lamp_known = true;
+                        bl_late = true;
+                        s_bl_late = true;
                         break;
                     }
                     if (st != 1) {
@@ -931,14 +952,39 @@ rank_again:
                     }
                 }
             }
-            probe_emitf("{\"t\":\"verdict\",\"found\":\"%s\",\"controller\":\"%s\","
-                        "\"exact\":false,\"note\":\"a flash means this map drew "
-                        "successfully - the panel going dark afterwards is a "
-                        "backlight problem, not a bus one\"}",
-                        c->id, c->controller);
-            return true;
+            /* The previous answer was about a dark screen, so it is not an
+             * answer about this map. Ask again now the lamp is on, and let
+             * the normal handling below judge what is actually drawn. */
+            if (lit_now && probe_bars()) {
+                do {
+                    saw = probe_ask("discover.saw",
+                                    "The backlight is now being held on and the "
+                                    "stripes have been drawn again. What is on "
+                                    "the screen now?",
+                                    PROBE_UI_BUTTONS, SAW, 6, 120000);
+                    if (saw == 4 && !probe_bars()) {
+                        break;
+                    }
+                } while (saw == 4);
+                if (saw == 5 || saw < 0) {
+                    probe_panel_down();
+                    return false;
+                }
+            }
+            if (saw == 2 || saw == 3) {
+                probe_emitf("{\"t\":\"verdict\",\"found\":\"%s\","
+                            "\"controller\":\"%s\",\"exact\":false,\"note\":\"a "
+                            "flash means this map drew successfully - the panel "
+                            "going dark afterwards is a backlight problem, not "
+                            "a bus one\"}", c->id, c->controller);
+                return true;
+            }
         }
         if (saw == 3) {
+            /* "Nothing" on an unlit panel is not a statement about this map.
+             * Remember it, so that if the lamp is found later these maps get
+             * a second look instead of staying discarded. */
+            had_dark_trials |= !lamp_known;
             probe_panel_down();
             continue;
         }
@@ -974,6 +1020,20 @@ rank_again:
         }
         return true;
     }
+    /* If the lamp was only found part-way down the list, every map judged
+     * before it was judged on a dark screen - including, on a real board, the
+     * three ranked above the one that finally drew. Those answers say nothing
+     * about those maps, so they are worth exactly one more pass. */
+    if (bl_late && had_dark_trials) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"the backlight was only found "
+                    "part-way down this list, so every map tried before it was "
+                    "judged on a dark screen. Those answers were about the lamp, "
+                    "not about the wiring - going back over them once with the "
+                    "panel lit.\"}");
+        had_dark_trials = false;
+        goto retry_lit;
+    }
+
     /* Out of candidates is not the end of the road - the best-scoring map may
      * be correct with one setting wrong, and that is a shorter list than
      * another candidate. */

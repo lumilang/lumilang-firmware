@@ -222,7 +222,27 @@ void probe_flow_run(void)
 
     stage(5, "colour", "pixels are landing, so every remaining fault is on a "
                        "short list - testing them rather than reporting one");
-    probe_refine();
+    /* Once, and only once. If the colour test finds a uniformly white panel
+     * and the lamp was the last thing discovered, then what was established
+     * in stage 4 was that the backlight works - not that the pin map does.
+     * Every map tried before the lamp came on was judged on a dark screen, so
+     * the honest thing is to go back and try them again now there is
+     * something to see. A second white after that is a real answer about the
+     * bus, and is reported rather than looped on. */
+    if (probe_refine()) {
+        stage(4, "panel", "the lamp turned out to be the last thing that "
+                          "changed, so the pin maps were never really judged - "
+                          "going back over them with the panel lit");
+        if (!probe_discover()) {
+            return;
+        }
+        b = probe_panel_board();
+        if (!b) {
+            return;
+        }
+        stage(5, "colour", "second pass, this time on a lit panel");
+        probe_refine();
+    }
 
     stage(6, "orientation", "which way up - correcting it here rather than reporting it");
     bool mx = b->mirror_x, my = b->mirror_y;
