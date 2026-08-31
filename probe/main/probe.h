@@ -191,6 +191,11 @@ int probe_touch_moved(uint64_t *moved, int seconds);
 /* True for a pin that must never be driven on the running chip. */
 bool probe_pin_is_dangerous(int gpio);
 
+/* True when this board has reset repeatedly without a run completing, which
+ * is what driving a pin that resets the board looks like from the inside.
+ * Everything that drives a pin must check this and decline. */
+bool probe_safe_mode(void);
+
 /* Usable, but with a consequence worth naming - straps and native USB.
  * Returns NULL when there is nothing to say. */
 const char *probe_pin_caution(int gpio);

@@ -17,6 +17,7 @@
 
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
+#include "esp_attr.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_mac.h"
@@ -442,10 +443,63 @@ void probe_report_board(void)
 #endif
 }
 
+/* Survives a reset but not a power cycle, which is exactly the distinction
+ * wanted: a board resetting in a loop keeps counting, and a board someone has
+ * unplugged and brought back starts clean. */
+RTC_NOINIT_ATTR static uint32_t s_boot_magic;
+RTC_NOINIT_ATTR static uint32_t s_boot_count;
+
+#define BOOT_MAGIC   0x9B0A7EDCu
+#define BOOT_LIMIT   3
+
+static bool s_safe_mode;
+
+bool probe_safe_mode(void)
+{
+    return s_safe_mode;
+}
+
+/* Clears the counter once a run has lasted long enough to be a run rather
+ * than a crash. Nothing else clears it, so a probe that resets before this
+ * fires is counted every time. */
+static void survived_task(void *arg)
+{
+    (void) arg;
+    vTaskDelay(pdMS_TO_TICKS(20000));
+    s_boot_count = 0;
+    vTaskDelete(NULL);
+}
+
 void app_main(void)
 {
+    /* A probe that drives pins can reset the board it is driving - a pin tied
+     * to ground, driven high, browns out the regulator - and then it does it
+     * again on the next boot, and the operator is left holding a board that
+     * reboots faster than it can be erased. So count resets, and after a few
+     * of them stop driving anything at all. Measuring is still safe, and the
+     * report still says what the board is; only the parts that drive stop.
+     *
+     * This does not survive a power cycle, so the way out is also the obvious
+     * one: unplug it. */
+    if (s_boot_magic != BOOT_MAGIC) {
+        s_boot_magic = BOOT_MAGIC;
+        s_boot_count = 0;
+    }
+    s_boot_count++;
+    s_safe_mode = (s_boot_count > BOOT_LIMIT);
+    xTaskCreate(survived_task, "probe_ok", 2048, NULL, 1, NULL);
+
     /* Give the host's serial console a moment to attach before the report. */
     vTaskDelay(pdMS_TO_TICKS(1500));
+
+    if (s_safe_mode) {
+        probe_emitf("{\"t\":\"warn\",\"msg\":\"this board has reset %lu times "
+                    "without a run completing, which is what happens when "
+                    "driving a pin resets it. Nothing will be driven this "
+                    "time - measurement and identification still work. Power "
+                    "the board off and on to clear this.\",\"boots\":%lu}",
+                    (unsigned long) s_boot_count, (unsigned long) s_boot_count);
+    }
 
     /* Everything the old boot report printed is stage 1 to 3 of the guided
      * run, and those stages ask nothing - so flash-and-read still works

@@ -101,6 +101,9 @@ static void blink_task(void *arg)
 
 static void blink_start(const int *pins, int n, int level)
 {
+    if (probe_safe_mode()) {
+        return;
+    }
     if (s_blink_task) {
         return;
     }
@@ -142,6 +145,12 @@ static void announce(const char *what, const int *pins, int n, int level)
 
 static void drive_group(const int *pins, int n, int level)
 {
+    /* The one place every blind drive passes through. A board that keeps
+     * resetting is a board something here is shorting, and the way to stop
+     * that is to stop. */
+    if (probe_safe_mode()) {
+        return;
+    }
     if (n > DRIVE_MAX) {
         n = DRIVE_MAX;                      /* never exceed the cap */
     }
@@ -223,11 +232,18 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
      * half that cannot contain the pin. So each option is anchored to this
      * test, and the one that means "earlier" is now spelled out. */
     static const probe_option_t CHANGED[] = {
-        {"blink", "Yes - it is flashing on and off right now, as I watch"},
-        {"was",   "It flashed at the start of THIS test and has now stopped"},
-        {"on",    "It came on when this test started and is staying on, "
-                  "not flashing"},
-        {"none",  "No - it looks exactly the same as it did a moment ago"},
+        {"blink", "Yes - the SCREEN is flashing on and off right now"},
+        {"was",   "The SCREEN flashed at the start of THIS test and has stopped"},
+        {"on",    "The SCREEN came on when this test started and is staying on"},
+        /* A board answered every question in a run with a light that was not
+         * the panel. GPIO2 is the onboard LED on most classic ESP32 modules,
+         * it sat in the same group as the real backlight, and once the group
+         * narrowed to the LED alone there was no honest way to say so - the
+         * only options were "yes it blinked" and "nothing happened", and both
+         * were wrong. The search confirmed the LED, the filter kept only maps
+         * wired to it, and the panel never lit at all. */
+        {"led",   "A light came on, but NOT the screen - an LED on the board"},
+        {"none",  "No - nothing changed anywhere"},
         {"again", "Repeat this test"},
         {"stop",  "Stop"},
     };
@@ -246,13 +262,23 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
             int len = (n - base > DRIVE_MAX) ? DRIVE_MAX : n - base;
             for (;;) {
                 blink_start(&pins[base], len, try_level);
-                int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 6, 120000);
+                int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 7, 120000);
                 blink_stop();
-                if (a == 4) {
+                if (a == 5) {
                     continue;               /* show it again, same group */
                 }
-                if (a == 5 || a < 0) {
+                if (a == 6 || a < 0) {
                     return -1;
+                }
+                if (a == 3) {
+                    /* An LED is not the panel, and the pin driving it is not
+                     * the backlight. Saying so out loud matters: the operator
+                     * has just been asked to call something a non-answer, and
+                     * on the board this came from it is the only true one. */
+                    probe_emitf("{\"t\":\"note\",\"msg\":\"an LED lit rather than "
+                                "the panel, so one of these pins drives it - "
+                                "that is not the backlight, and this group is "
+                                "treated as no change\"}");
                 }
                 if (a <= 2) {               /* blinking, blinked, or steady on */
                     found_lo = base;
@@ -312,11 +338,15 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
         do {
             blink_start(&pins[lo], hi - lo, level);
             a = probe_ask(hi - lo == 1 ? "bl.confirm" : "bl.glow", q,
-                          PROBE_UI_BUTTONS, CHANGED, 6, 120000);
+                          PROBE_UI_BUTTONS, CHANGED, 7, 120000);
             blink_stop();
-        } while (a == 4);                   /* "show me again" */
-        if (a == 5 || a < 0) {
+        } while (a == 5);                   /* "show me again" */
+        if (a == 6 || a < 0) {
             return -1;
+        }
+        if (a == 3) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"an LED, not the panel - this "
+                        "group does not contain the backlight\"}");
         }
         /* Blinking, having blinked, or steady on all mean the pin is here. */
         pl_bisect_say(&bs, a <= 2);
@@ -351,6 +381,15 @@ static bool s_bl_late = false;
 bool probe_backlight_found_late(void)
 {
     return s_bl_late;
+}
+
+/* The chip kind, for the rules that need it before the scoring pass sets up
+ * its own copy. */
+static pl_chip_t chipkind_early(void)
+{
+    esp_chip_info_t ci;
+    esp_chip_info(&ci);
+    return (ci.model == CHIP_ESP32) ? PL_CHIP_ESP32 : PL_CHIP_S2_S3;
 }
 
 bool probe_discover(void)
@@ -631,6 +670,7 @@ bool probe_discover(void)
          * makes everything afterwards visible. The header rule is about the
          * data bus, and a backlight is not the bus. */
         if (probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)
+            || pl_pin_boot_strap(chipkind_early(), p)
             || (bus_sda >= 0 && (p == bus_sda || p == bus_scl))) {
             continue;
         }
@@ -650,7 +690,8 @@ bool probe_discover(void)
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT && nbl < MAX_BL; i++) {
         const probe_candidate_t *cc = &PROBE_CANDIDATES[i];
         int p = cc->sig[pl_backlight_slot((pl_bus_t) cc->bus)];
-        if (p < 0 || probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)) {
+        if (p < 0 || probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)
+            || pl_pin_boot_strap(chipkind_early(), p)) {
             continue;
         }
         /* What must be excluded is a pin something is *driving*, because

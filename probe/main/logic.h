@@ -96,7 +96,10 @@ int  pl_bisect_result(const pl_bisect_t *b);
  *     is a short rather than a test;
  *   - a pin sitting at mid-rail, which is a divider and cannot be a control
  *     line. The same boards give the counter-examples: 490 mV and 570 mV pins
- *     that are battery sense, not backlights.
+ *     that are battery sense, not backlights;
+ *   - a pin tied hard to either rail, where driving it is a short. "held_low"
+ *     means exactly that: it did not lift under an internal pull-up. A gate
+ *     pull-down does lift, and reads as "analog" near ground instead.
  * Everything else gets a turn. A wrong guess here costs one question; an
  * excluded pin costs the whole run.
  *
@@ -163,3 +166,20 @@ bool pl_measured_loaded(const char *state);
  * So: what does each bus actually need to send a pixel? */
 bool pl_map_drivable(const signed char *sig, const signed char *data,
                      int data_width, pl_bus_t bus);
+
+/* Pins that decide, at reset, what voltage the flash runs at.
+ *
+ * Driving one of these is not dangerous while the chip is running - the strap
+ * is latched at reset and nothing reads it afterwards. It is dangerous if the
+ * board resets while we hold it, because the chip then comes up configured for
+ * a flash chip it does not have and cannot boot. On classic ESP32 that is
+ * GPIO12 (MTDI): high at reset means a 1.8 V flash rail, and a 3.3 V part on
+ * it does not answer. On the S3 it is GPIO45 (VDD_SPI).
+ *
+ * This is not a reason to refuse them everywhere. A map that names GPIO45 as
+ * its DC line - the 3.5" board does - is using it exactly as its designer
+ * intended, and the panel is torn down before anything can reset. It IS a
+ * reason to keep them out of the blind backlight search, which drives pins it
+ * knows nothing about, eight at a time, and then holds the winner on
+ * indefinitely. */
+bool pl_pin_boot_strap(pl_chip_t chip, int gpio);

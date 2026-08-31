@@ -150,6 +150,19 @@ bool pl_backlight_admits(const char *state, int mv)
     if (!strcmp(state, "held_high") && mv >= PL_DIVIDER_CEIL_MV) {
         return false;
     }
+    /* And the mirror of that, which matters more because it is easy to get
+     * wrong in the name of being generous. "held_low" is returned only when
+     * the pin does NOT lift under an internal pull-up - it is tied hard to
+     * ground, and driving it high is a short, not a test. Eight of those at
+     * once browns out the regulator and the board resets in a loop.
+     *
+     * A backlight enable behind a gate pull-down is NOT this case: it lifts,
+     * so the classifier calls it "analog" with a low reading, which is
+     * admitted above. That is the pin this rule was widened for, and widening
+     * it to held_low as well bought nothing and cost a board. */
+    if (!strcmp(state, "held_low")) {
+        return false;
+    }
     return true;
 }
 
@@ -287,4 +300,12 @@ bool pl_map_drivable(const signed char *sig, const signed char *data,
         return true;
     }
     return false;
+}
+
+bool pl_pin_boot_strap(pl_chip_t chip, int gpio)
+{
+    if (chip == PL_CHIP_ESP32) {
+        return gpio == 12;              /* MTDI - flash voltage select */
+    }
+    return gpio == 45;                  /* S3 VDD_SPI */
 }
