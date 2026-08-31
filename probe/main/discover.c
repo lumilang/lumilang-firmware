@@ -156,11 +156,8 @@ bool probe_discover(void)
     int marks = 0;
     for (int round = 0; round < 6; round++) {
         int mk = probe_ask("board.marks",
-                           round == 0
-                             ? "Which of these are printed on the board? Each "
-                               "explains pins that are loaded but are not the "
-                               "panel - you will be asked again for the rest"
-                             : "Any others printed on the board?",
+                           round == 0 ? "Which of these are printed on the board?"
+                                      : "Any others?",
                            PROBE_UI_SELECT, MARKS, 7, 90000);
         if (mk < 0 || mk == 6) {
             break;
@@ -323,10 +320,12 @@ bool probe_discover(void)
 
     int backlight = -1;
     if (nbl >= 2) {
+        int halving = (int) (32 - __builtin_clz(nbl)) + 1;
         probe_emitf("{\"t\":\"stage\",\"name\":\"backlight\",\"doing\":\"finding "
-                    "the backlight pin among %d candidates by halving, about "
-                    "%d questions instead of %d\"}",
-                    nbl, (int) (32 - __builtin_clz(nbl)) + 1, nbl);
+                    "the backlight among %d candidate pins%s\"}", nbl,
+                    halving < nbl ? " by halving, which is fewer questions "
+                                    "than trying them one at a time"
+                                  : "");
         backlight = find_backlight(bl_pins, nbl, 1);
         if (backlight < 0) {
             probe_emitf("{\"t\":\"note\",\"msg\":\"no candidate pin lit the panel. "

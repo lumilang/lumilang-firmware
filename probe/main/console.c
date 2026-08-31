@@ -59,7 +59,7 @@ void probe_emit_set(probe_sink_fn sink)
 
 void probe_emitf(const char *fmt, ...)
 {
-    char buf[400];
+    char buf[640];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
@@ -119,17 +119,50 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
                        const probe_option_t *opts, size_t n, int timeout_ms)
 {
     /* Emitted as one line so a host can parse it without buffering state. */
-    char buf[380], e1[96], e2[96];
+    /* One line, and it must be *valid* - a truncated question is worse than a
+     * short one, because the page cannot parse it, renders no controls, and
+     * leaves the operator staring at a broken line while the probe waits for
+     * an answer it never offered. So build it, and if it will not fit, fall
+     * back to a compact form rather than emitting half of one. */
+    char buf[1024], e1[160], e2[160];
+    bool ok = true;
     int len = snprintf(buf, sizeof(buf),
                        "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"%s\",\"opts\":[",
                        id, jesc(e1, sizeof(e1), question),
                        ui == PROBE_UI_SELECT ? "select" : "buttons");
-    for (size_t i = 0; i < n && len > 0 && len < (int) sizeof(buf); i++) {
-        len += snprintf(buf + len, sizeof(buf) - len, "%s{\"v\":\"%s\",\"l\":\"%s\"}",
-                        i ? "," : "", jesc(e1, sizeof(e1), opts[i].value),
-                        jesc(e2, sizeof(e2), opts[i].label));
+    if (len < 0 || len >= (int) sizeof(buf)) {
+        ok = false;
     }
-    snprintf(buf + len, sizeof(buf) - len, "],\"timeout_ms\":%d}", timeout_ms);
+    for (size_t i = 0; ok && i < n; i++) {
+        int w = snprintf(buf + len, sizeof(buf) - len,
+                         "%s{\"v\":\"%s\",\"l\":\"%s\"}",
+                         i ? "," : "", jesc(e1, sizeof(e1), opts[i].value),
+                         jesc(e2, sizeof(e2), opts[i].label));
+        if (w < 0 || len + w >= (int) sizeof(buf) - 32) {   /* 32 for the tail */
+            ok = false;
+            break;
+        }
+        len += w;
+    }
+    if (ok) {
+        int w = snprintf(buf + len, sizeof(buf) - len,
+                         "],\"timeout_ms\":%d}", timeout_ms);
+        ok = (w > 0 && len + w < (int) sizeof(buf));
+    }
+    if (!ok) {
+        /* Values only, no labels and no question text. Ugly, still valid,
+         * still answerable - and it says why it is ugly. */
+        len = snprintf(buf, sizeof(buf),
+                       "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"(too long to send - "
+                       "answer by value)\",\"ui\":\"%s\",\"opts\":[", id,
+                       ui == PROBE_UI_SELECT ? "select" : "buttons");
+        for (size_t i = 0; i < n && len < (int) sizeof(buf) - 48; i++) {
+            len += snprintf(buf + len, sizeof(buf) - len,
+                            "%s{\"v\":\"%s\",\"l\":\"%s\"}", i ? "," : "",
+                            opts[i].value, opts[i].value);
+        }
+        snprintf(buf + len, sizeof(buf) - len, "],\"timeout_ms\":%d}", timeout_ms);
+    }
     s_sink(buf);
 
     TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
