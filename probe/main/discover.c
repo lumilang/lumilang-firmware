@@ -294,9 +294,10 @@ bool probe_discover(void)
     }
 
     const char *state[49];
+    int mv[49];
     int loaded = 0, freep = 0;
     for (int p = 0; p < 49; p++) {
-        state[p] = probe_pin_observe(p, NULL);
+        state[p] = probe_pin_observe(p, &mv[p]);
         if (!strcmp(state[p], "free")) {
             freep++;
         } else if (measured_loaded(state[p])) {
@@ -361,8 +362,21 @@ bool probe_discover(void)
         if (p < 0 || probe_pin_is_dangerous(p) || (spoken_for >> p & 1ULL)) {
             continue;
         }
-        if (strcmp(state[p], "free") != 0) {
-            continue;                            /* something else holds it */
+        /* A backlight pin is very often pulled up - that is exactly why a
+         * panel can be lit before anything drives it - so requiring "free"
+         * here would filter out the most interesting case. What must be
+         * excluded is a pin something is *driving*, because driving against
+         * it is a short rather than a test.
+         *
+         * The two look the same digitally and differ under measurement: a
+         * pull-up droops when we pull down, a driven output does not. And a
+         * mid-rail pin is a divider, which cannot be a backlight control. */
+        bool ok = !strcmp(state[p], "free");
+        if (!ok && !strcmp(state[p], "held_high")) {
+            ok = (mv[p] > 0 && mv[p] < 2900);    /* droops => a resistor */
+        }
+        if (!ok) {
+            continue;
         }
         bool dup = false;
         for (int k = 0; k < nbl; k++) {
@@ -373,8 +387,52 @@ bool probe_discover(void)
         }
     }
 
+    /* Order by how often each pin has actually been a backlight across the
+     * corpus. Binary search does not need it, but the list is reported before
+     * anything is driven, and "these are the likely ones" is a more useful
+     * thing to show someone than corpus file order. */
+    for (int i = 1; i < nbl; i++) {
+        int v = bl_pins[i], rank_v = 99;
+        for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT; f++) {
+            if (!strcmp(PROBE_PIN_FREQ[f].role, "backlight")
+                && PROBE_PIN_FREQ[f].pin == v) {
+                rank_v = (int) f;
+                break;
+            }
+        }
+        int j = i - 1;
+        while (j >= 0) {
+            int rank_j = 99;
+            for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT; f++) {
+                if (!strcmp(PROBE_PIN_FREQ[f].role, "backlight")
+                    && PROBE_PIN_FREQ[f].pin == bl_pins[j]) {
+                    rank_j = (int) f;
+                    break;
+                }
+            }
+            if (rank_j <= rank_v) {
+                break;
+            }
+            bl_pins[j + 1] = bl_pins[j];
+            j--;
+        }
+        bl_pins[j + 1] = v;
+    }
+
     int backlight = -1;
-    if (nbl >= 2) {
+    if (nbl >= 1) {
+        /* Say which pins are about to be driven, before driving them. */
+        char list[128] = "";
+        for (int i = 0; i < nbl && strlen(list) < sizeof(list) - 8; i++) {
+            char one[8];
+            snprintf(one, sizeof(one), "%s%d", i ? "," : "", bl_pins[i]);
+            strlcat(list, one, sizeof(list));
+        }
+        probe_emitf("{\"t\":\"note\",\"msg\":\"backlight candidates, most likely "
+                    "first: %s. These are the only pins about to be driven.\"}",
+                    list);
+    }
+    if (nbl >= 1) {
         int halving = (int) (32 - __builtin_clz(nbl)) + 1;
         probe_emitf("{\"t\":\"stage\",\"name\":\"backlight\",\"doing\":\"finding "
                     "the backlight among %d candidate pins%s\"}", nbl,
