@@ -256,11 +256,59 @@ void probe_flow_run(void)
                     "there is no transform to derive\"}");
     }
 
-    probe_emitf("{\"t\":\"done\",\"note\":\"bring-up complete. The rotation below "
-                "is what this run established - paste it into the board file.\"}");
-    probe_emitf("{\"t\":\"boardfile\",\"id\":\"%s\",\"rotation\":{\"swap_xy\":%s,"
-                "\"mirror_x\":%s,\"mirror_y\":%s}}",
-                b->id, b->swap_xy ? "true" : "false",
-                mx ? "true" : "false", my ? "true" : "false");
+    /* Everything this run established, in one place.
+     *
+     * Until now the answers came out scattered across the log as each stage
+     * finished - a pin map here, a colour order two hundred lines later, a
+     * rotation at the end - and anyone wanting to actually use the result had
+     * to go collecting. The run knows all of it by now, so it should say all
+     * of it, once, in the order someone would write it into a board file. */
+    probe_emitf("{\"t\":\"done\",\"note\":\"bring-up complete - the full "
+                "configuration follows\"}");
+
+    const char *bus = (b->bus == BUS_SPI) ? "spi"
+                    : (b->bus == BUS_I80) ? "i80" : "rgb";
+    probe_emitf("{\"t\":\"config\",\"id\":\"%s\",\"controller\":\"%s\","
+                "\"bus\":\"%s\",\"width\":%d,\"height\":%d}",
+                b->id, b->controller, bus, b->width, b->height);
+
+    if (b->bus == BUS_SPI) {
+        probe_emitf("{\"t\":\"config\",\"pins\":{\"sck\":%d,\"mosi\":%d,"
+                    "\"miso\":%d,\"cs\":%d,\"dc\":%d,\"rst\":%d,"
+                    "\"backlight\":%d}}",
+                    b->sig[0], b->sig[1], b->sig[2], b->sig[3],
+                    b->sig[4], b->sig[5], b->sig[6]);
+    } else {
+        char d[128] = "";
+        for (int i = 0; i < b->data_width && strlen(d) < sizeof(d) - 8; i++) {
+            char one[8];
+            snprintf(one, sizeof(one), "%s%d", i ? "," : "", b->data[i]);
+            strlcat(d, one, sizeof(d));
+        }
+        probe_emitf("{\"t\":\"config\",\"pins\":{\"wr\":%d,\"rd\":%d,"
+                    "\"dc\":%d,\"cs\":%d,\"rst\":%d,\"backlight\":%d,"
+                    "\"data_width\":%d,\"data\":[%s]}}",
+                    b->sig[0], b->sig[1], b->sig[2], b->sig[3],
+                    b->sig[4], b->sig[5], b->data_width, d);
+    }
+
+    probe_emitf("{\"t\":\"config\",\"panel\":{\"swap_xy\":%s,\"mirror_x\":%s,"
+                "\"mirror_y\":%s,\"bgr\":%s,\"swap_bytes\":%s}}",
+                b->swap_xy ? "true" : "false", mx ? "true" : "false",
+                my ? "true" : "false", probe_panel_bgr() ? "true" : "false",
+                probe_panel_swap_bytes() ? "true" : "false");
+
+    int tsda = -1, tscl = -1;
+    if (probe_last_i2c_bus(&tsda, &tscl)) {
+        probe_emitf("{\"t\":\"config\",\"touch\":{\"sda\":%d,\"scl\":%d}}",
+                    tsda, tscl);
+    } else {
+        probe_emitf("{\"t\":\"config\",\"touch\":null}");
+    }
+
+    probe_emitf("{\"t\":\"note\",\"msg\":\"the config lines above are the whole "
+                "result of this run - pin map, panel settings and touch. Every "
+                "value in them was established on this board, not read from a "
+                "list.\"}");
 }
 /* @req end */

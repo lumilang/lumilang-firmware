@@ -223,6 +223,13 @@ void probe_ask_set(probe_ask_fn asker)
 int probe_ask(const char *id, const char *question, probe_ui_t ui,
               const probe_option_t *opts, size_t n, int timeout_ms)
 {
+    /* Say plainly that the run has stopped and is waiting. Everything else
+     * the probe prints is it talking to itself - stages, measurements, pins
+     * it is about to drive - and a question scrolls past looking much the
+     * same. It is the one line where nothing happens until somebody acts. */
+    probe_emitf("{\"t\":\"ask\",\"id\":\"%s\",\"msg\":\"YOUR TURN - answer with "
+                "the buttons below\"}", id);
+
     return s_asker(id, question, ui, opts, n, timeout_ms);
 }
 

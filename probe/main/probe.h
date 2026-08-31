@@ -104,6 +104,8 @@ void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
 /* Which sig slot holds the backlight - it differs by bus. */
 int probe_backlight_slot(const struct probe_board_s *b);
 void probe_panel_colour_opts(bool bgr, bool swap_bytes);
+bool probe_panel_bgr(void);
+bool probe_panel_swap_bytes(void);
 void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
                           int width_override);
 /* Try the known causes of a lit-but-blank panel, one at a time. */

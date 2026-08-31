@@ -231,26 +231,30 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
      * of this one - and a yes about the wrong group sends the search into the
      * half that cannot contain the pin. So each option is anchored to this
      * test, and the one that means "earlier" is now spelled out. */
+    /* Three answers and two controls. An earlier version had seven, each
+     * carefully worded to capture a distinction the search could use - when
+     * it blinked, whether it stayed on, whether the light was the panel at
+     * all. Every one of those distinctions was real. None of them survived
+     * contact with somebody looking at a screen and wanting to say what they
+     * saw, and a question nobody can answer quickly is answered wrongly.
+     *
+     * What the search actually needs is one bit: is the pin in this group or
+     * not. Permanently white is a yes - the pin controls the panel and
+     * something holds it on when we let go - and it is kept apart because it
+     * is a different thing to see, not because the search needs it. */
     static const probe_option_t CHANGED[] = {
-        {"blink", "Yes - the SCREEN is flashing on and off right now"},
-        {"was",   "The SCREEN flashed at the start of THIS test and has stopped"},
-        {"on",    "The SCREEN came on when this test started and is staying on"},
-        /* A board answered every question in a run with a light that was not
-         * the panel. GPIO2 is the onboard LED on most classic ESP32 modules,
-         * it sat in the same group as the real backlight, and once the group
-         * narrowed to the LED alone there was no honest way to say so - the
-         * only options were "yes it blinked" and "nothing happened", and both
-         * were wrong. The search confirmed the LED, the filter kept only maps
-         * wired to it, and the panel never lit at all. */
-        {"led",   "A light came on, but NOT the screen - an LED on the board"},
-        {"none",  "No - nothing changed anywhere"},
-        {"again", "Repeat this test"},
+        {"blink", "Blinking"},
+        {"none",  "Not blinking"},
+        {"on",    "Permanently white"},
+        {"again", "Show me again"},
         {"stop",  "Stop"},
     };
-    const char *q = "These pins are now being switched on and off about twice a "
-                    "second. Watch the screen for a few seconds. Does the "
-                    "BACKLIGHT change? (Ignore anything you saw in an earlier "
-                    "test - only this one counts.)";
+    /* The LED trap, moved out of the options and into the question. A run
+     * was lost to GPIO2 - the onboard LED on most classic ESP32 modules -
+     * because "something blinked" was true and there was no way to say it was
+     * not the screen. Naming it here costs one clause and no extra button. */
+    const char *q = "Watch the SCREEN - not any LED on the board. Is it "
+                    "blinking?";
 
     /* Polarity, in chunks no larger than the current cap. Chunking is forced
      * by the cap rather than chosen, but it costs nothing: a chunk that
@@ -262,32 +266,22 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
             int len = (n - base > DRIVE_MAX) ? DRIVE_MAX : n - base;
             for (;;) {
                 blink_start(&pins[base], len, try_level);
-                int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 7, 120000);
+                int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 5, 120000);
                 blink_stop();
-                if (a == 5) {
+                if (a == 3) {
                     continue;               /* show it again, same group */
                 }
-                if (a == 6 || a < 0) {
+                if (a == 4 || a < 0) {
                     return -1;
                 }
-                if (a == 3) {
-                    /* An LED is not the panel, and the pin driving it is not
-                     * the backlight. Saying so out loud matters: the operator
-                     * has just been asked to call something a non-answer, and
-                     * on the board this came from it is the only true one. */
-                    probe_emitf("{\"t\":\"note\",\"msg\":\"an LED lit rather than "
-                                "the panel, so one of these pins drives it - "
-                                "that is not the backlight, and this group is "
-                                "treated as no change\"}");
-                }
-                if (a <= 2) {               /* blinking, blinked, or steady on */
+                if (a == 0 || a == 2) {     /* blinking, or held on */
                     found_lo = base;
                     found_hi = base + len;
                 /* Steady-on still means these pins control it - the release
                  * is being overridden by a pull-up, which is a fact worth
                  * keeping rather than a reason to look elsewhere. */
                 if (a == 2) {
-                    probe_emitf("{\"t\":\"note\",\"msg\":\"steady on rather than "
+                    probe_emitf("{\"t\":\"note\",\"msg\":\"permanently white rather than "
                                 "blinking - the pin is in this group and "
                                 "something holds it lit when we let go, which "
                                 "is usually an external pull-up\"}");
@@ -338,18 +332,14 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
         do {
             blink_start(&pins[lo], hi - lo, level);
             a = probe_ask(hi - lo == 1 ? "bl.confirm" : "bl.glow", q,
-                          PROBE_UI_BUTTONS, CHANGED, 7, 120000);
+                          PROBE_UI_BUTTONS, CHANGED, 5, 120000);
             blink_stop();
-        } while (a == 5);                   /* "show me again" */
-        if (a == 6 || a < 0) {
+        } while (a == 3);                   /* "show me again" */
+        if (a == 4 || a < 0) {
             return -1;
         }
-        if (a == 3) {
-            probe_emitf("{\"t\":\"note\",\"msg\":\"an LED, not the panel - this "
-                        "group does not contain the backlight\"}");
-        }
         /* Blinking, having blinked, or steady on all mean the pin is here. */
-        pl_bisect_say(&bs, a <= 2);
+        pl_bisect_say(&bs, a == 0 || a == 2);
     }
     int idx = pl_bisect_result(&bs);
     if (idx < 0) {

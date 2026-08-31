@@ -90,6 +90,11 @@ void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
     s_width_override = width_override;
 }
 
+/* Read back what the run settled on, so the final report does not have to be
+ * told a second time what the panel already knows. */
+bool probe_panel_bgr(void)         { return s_bgr; }
+bool probe_panel_swap_bytes(void)  { return s_swap_bytes; }
+
 void probe_panel_colour_opts(bool bgr, bool swap_bytes)
 {
     s_bgr = bgr;
