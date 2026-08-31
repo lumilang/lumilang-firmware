@@ -59,6 +59,24 @@ CASES = {
         # place on any panel whose colour is known without reading a layout.
         "pixels": [(4, 4, "#11161d"), (315, 235, "#11161d")],
     },
+    # Phase 1 of the WebAssembly path, and its kill criterion. A module the
+    # firmware did not compile has to load, run, and return a right answer;
+    # then it has to give its memory back when it is closed, because if it does
+    # not, a panel that opens and closes apps all day has a leak a wall-mounted
+    # device will find within a week. Both numbers are printed rather than
+    # asserted as a threshold — the point at this stage is to learn them.
+    "wasm": {
+        "set": ["wasm-add"],
+        "serial": [r'@@WASM \{"add":5,"ok":true',
+                   r'@@WASMMEM \{.*"leaked":0\}'],
+        "widgets": ["wasm_result"],
+        # The label is built by the plugin from what the module returned, so
+        # asserting its text checks the answer came back through the whole
+        # chain rather than only that the module ran.
+        "texts": {"wasm_result": "2 + 3 = 5"},
+        "absent": ["sonos_title"],
+        "pixels": [(4, 4, "#11161d")],
+    },
     "sonos": {
         "set": ["sonos-remote"],
         "serial": [r'"count":2', r'"id":"upnp-av".*"kind":"library"',
@@ -216,6 +234,12 @@ def check(name, case):
     for gone in case["absent"]:
         if gone in names:
             fails.append(f"{name}: '{gone}' is on screen and must not be")
+
+    by_name = {w.get("name"): w.get("text", "") for w in tree()}
+    for widget, want in case.get("texts", {}).items():
+        if by_name.get(widget) != want:
+            fails.append(f"{name}: '{widget}' reads {by_name.get(widget)!r}, "
+                         f"expected {want!r}")
 
     SHOTS.mkdir(exist_ok=True)
     shot = SHOTS / f"plug-{name}.png"
