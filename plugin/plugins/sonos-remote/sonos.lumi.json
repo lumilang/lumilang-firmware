@@ -2,33 +2,45 @@
   "lumilang": 1,
   "id": "sonos",
   "styles": {
-    "title": { "font": "lg", "color": "fg" },
+    "zone":  { "font": "lg", "color": "fg" },
+    "track": { "font": "lg", "color": "fg" },
     "sub":   { "font": "sm", "color": "muted" },
-    "key":   { "bg": "surface", "radius": 8, "pad": 10 }
+    "note":  { "font": "xs", "color": "accent" },
+    "art":   { "font": "xs", "color": "muted" },
+    "key":   { "bg": "surface", "radius": 8, "pad": 4, "font": "lg", "color": "fg" },
+    "quiet": { "bg": "surface", "radius": 8, "pad": 4, "font": "md", "color": "muted" }
   },
   "root": {
-    "t": "col", "w": "fill", "h": "fill", "pad": 14, "gap": 10,
+    "t": "col", "w": "fill", "h": "fill", "pad": 3, "gap": 2,
     "children": [
-      { "t": "label", "id": "sonos_title", "text": "Sonos", "s": "title" },
-      { "t": "label", "id": "sonos_dev", "text": "no renderer found", "s": "sub" },
-      { "t": "spacer" },
-      { "t": "row", "w": "fill", "h": "hug", "gap": 10, "justify": "center",
+      { "t": "row", "w": "fill", "h": "hug", "min_h": "7mm", "gap": 13, "align": "center",
         "children": [
-          { "t": "button", "id": "btn_prev", "s": "key",
-            "on": { "tap": { "emit": "prev" } },
-            "children": [ { "t": "label", "text": "Prev" } ] },
-          { "t": "button", "id": "btn_play", "s": "key",
-            "on": { "tap": { "emit": "play" } },
-            "children": [ { "t": "label", "text": "Play" } ] },
-          { "t": "button", "id": "btn_next", "s": "key",
-            "on": { "tap": { "emit": "next" } },
-            "children": [ { "t": "label", "text": "Next" } ] }
+          { "t": "label", "id": "sonos_title", "text": { "$": "zone" }, "s": "zone", "w": "fill" },
+          { "t": "button", "id": "sonos_home", "w": "12mm", "h": "7mm", "s": "quiet",
+            "text": "", "on": { "tap": { "emit": "home" } } }
         ] },
-      { "t": "spacer" },
-      { "t": "row", "w": "fill", "gap": 8, "align": "center",
+      { "t": "label", "id": "sonos_track", "text": { "$": "track" }, "s": "track", "w": "fill", "h": 22 },
+      { "t": "label", "id": "sonos_artist", "text": { "$": "artist" }, "s": "sub", "w": "fill", "h": 16 },
+      { "t": "label", "id": "sonos_note", "text": { "$": "note" }, "s": "note", "w": "fill", "h": 16 },
+      { "t": "label", "id": "sonos_art", "text": { "$": "art" }, "s": "art", "w": "fill", "h": 16 },
+      { "t": "row", "w": "fill", "h": "hug", "min_h": "7mm", "gap": 13, "align": "center",
         "children": [
-          { "t": "label", "text": "Vol", "s": "sub", "w": "hug" },
-          { "t": "slider", "id": "sonos_vol", "w": "fill" }
+          { "t": "button", "id": "btn_vol_down", "w": "11mm", "h": "7mm", "s": "key",
+            "text": "", "on": { "tap": { "emit": "vol_down" } } },
+          { "t": "bar", "id": "sonos_vol", "w": "fill", "h": 10,
+            "value": { "$": "vol", "min": 0, "max": 100 } },
+          { "t": "label", "id": "sonos_vol_txt", "text": { "$": "voltxt" }, "s": "sub", "w": "hug" },
+          { "t": "button", "id": "btn_vol_up", "w": "11mm", "h": "7mm", "s": "key",
+            "text": "", "on": { "tap": { "emit": "vol_up" } } }
+        ] },
+      { "t": "row", "w": "fill", "h": "fill", "min_h": "9mm", "max_h": "24mm", "gap": 13,
+        "children": [
+          { "t": "button", "id": "btn_prev", "w": "fill", "h": "fill", "s": "key",
+            "text": "", "on": { "tap": { "emit": "prev" } } },
+          { "t": "button", "id": "btn_play", "w": "fill", "h": "fill", "s": "key",
+            "text": { "$": "play" }, "on": { "tap": { "emit": "play" } } },
+          { "t": "button", "id": "btn_next", "w": "fill", "h": "fill", "s": "key",
+            "text": "", "on": { "tap": { "emit": "next" } } }
         ] }
     ]
   }

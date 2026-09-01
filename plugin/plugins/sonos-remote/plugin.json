@@ -1,18 +1,17 @@
 {
   "plugin": 1,
   "id": "sonos-remote",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "title": "Sonos",
   "kind": "app",
   "component": "sonos_remote",
   "symbol": "sonos_remote_api",
-  "summary": "Transport and volume for a Sonos on the same segment.",
+  "summary": "Now playing, transport and volume for one Sonos zone, following its group coordinator.",
   "requires": [
-    {
-      "cap": "upnp.av",
-      "range": "^1.2"
-    }
+    { "cap": "upnp.av", "range": "^2.0" },
+    { "cap": "https",   "range": "^1.0" }
   ],
   "provides": [],
-  "icon": "\uf028"
+  "icon": "\uf028",
+  "designed_for": { "shape": "rect", "class": "compact", "min": [320, 240] }
 }
