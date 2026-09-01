@@ -1,0 +1,264 @@
+/* @req PLG-21 */
+#include "cap_contract.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "cap_control.h"
+#include "cap_https.h"
+#include "cap_ssdp.h"
+#include "cap_store.h"
+#include "cap_tcp.h"
+#include "cap_tls.h"
+#include "cap_wasm.h"
+
+/* CAP_CONTRACT_HOST is defined by plugin/host/harness.py and by nothing else.
+ * The cases it guards reach into plugin/host/fakes to arrange a world - a
+ * response of an exactly chosen size, a store with no application behind it -
+ * and those symbols do not exist in a firmware, so this is a compile-time
+ * split rather than a runtime one. */
+#ifdef CAP_CONTRACT_HOST
+#include "fakes.h"
+#endif
+
+static cap_contract_report_t s_report;
+static int s_fails, s_skipped;
+
+static void check(const char *cap, const char *what, bool ok)
+{
+    if (!ok) {
+        s_fails++;
+    }
+    if (s_report) {
+        s_report(ok, cap, what);
+    }
+}
+
+/* ------------------------------------------------------------------ tcp */
+
+static void contract_tcp(void)
+{
+    /* Idempotent. A plugin that calls it on every request - and net-scan
+     * does, through probe - must not get a different answer the second time. */
+    esp_err_t a = cap_tcp_up();
+    esp_err_t b = cap_tcp_up();
+    check("tcp", "cap_tcp_up is idempotent", a == b);
+
+    /* Every failure is -1 and they are not told apart. TEST-NET-1 is
+     * reserved by RFC 5737 and answers nowhere, on any machine. */
+    check("tcp", "a probe of an address that answers nowhere is -1",
+          cap_tcp_probe("192.0.2.1", 9, 50) == -1);
+    check("tcp", "a connect to it is -1 as well",
+          cap_tcp_connect("192.0.2.1", 9, 50) == -1);
+    check("tcp", "a name that does not resolve is -1, not a crash",
+          cap_tcp_connect("no-such-host.invalid", 80, 50) == -1);
+
+    /* The one call that is allowed to be handed rubbish. */
+    cap_tcp_close(-1);
+    check("tcp", "closing -1 is ignored rather than fatal", true);
+}
+
+/* ----------------------------------------------------------------- https */
+
+static char s_buf[256];
+
+static void contract_https(void)
+{
+    /* A URL nothing serves is an error, and never ESP_OK with a stale buffer.
+     * Runs anywhere: on the device there is no such host either. */
+    memset(s_buf, 'A', sizeof(s_buf));
+    size_t got = 12345;
+    esp_err_t err = cap_https_get("http://no-such-host.invalid/x", s_buf,
+                                  sizeof(s_buf), &got);
+    check("https", "a request that cannot be made is not ESP_OK", err != ESP_OK);
+
+#ifndef CAP_CONTRACT_HOST
+    s_skipped += 5;   /* the five https cases below */
+#else
+    /* The refusal this capability exists for, pinned at the exact boundary.
+     * `cap` includes the terminator, so a body of cap-1 is the largest that
+     * fits and a body of cap is refused - refused, not truncated, because a
+     * truncated document parses to nonsense and nobody notices for a week. */
+    fake_https_reset();
+    fake_tcp_set_up(ESP_OK);
+    fake_https_reply_of_size("/fits", 63);
+    fake_https_reply_of_size("/exact", 64);
+    fake_https_reply_of_size("/over", 65);
+
+    char small[64];
+    got = 0;
+    memset(small, 'A', sizeof(small));
+    check("https", "a body of cap-1 bytes is accepted",
+          cap_https_get("http://h/fits", small, sizeof(small), &got) == ESP_OK
+          && got == 63 && small[63] == '\0');
+
+    memset(small, 'A', sizeof(small));
+    check("https", "a body of cap bytes is refused with ESP_ERR_INVALID_SIZE",
+          cap_https_get("http://h/exact", small, sizeof(small), NULL)
+          == ESP_ERR_INVALID_SIZE);
+    check("https", "and nothing is written to the caller's buffer",
+          small[0] == 'A');
+
+    check("https", "a body over cap is refused the same way",
+          cap_https_get("http://h/over", small, sizeof(small), NULL)
+          == ESP_ERR_INVALID_SIZE);
+
+    /* With no link there is no request, and the answer is flattened to
+     * ESP_FAIL rather than passing the tcp error through. */
+    fake_tcp_set_up(ESP_ERR_TIMEOUT);
+    check("https", "with the stack down the answer is ESP_FAIL",
+          cap_https_get("http://h/fits", small, sizeof(small), NULL) == ESP_FAIL);
+    fake_tcp_set_up(ESP_OK);
+#endif
+}
+
+/* --------------------------------------------------------------- control */
+
+static bool claimed_a, claimed_b;
+
+static bool handler_a(const char *line) { (void) line; claimed_a = true; return true; }
+static bool handler_b(const char *line) { (void) line; claimed_b = true; return true; }
+
+static void contract_control(void)
+{
+    check("control", "registering with no prefix is refused",
+          cap_control_register(NULL, handler_a) == false);
+    check("control", "registering with no handler is refused",
+          cap_control_register("CONTRACTX", NULL) == false);
+
+    bool first = cap_control_register("CONTRACTX", handler_a);
+    check("control", "a free verb is accepted", first == true);
+    check("control", "the same verb twice is refused rather than resolved - "
+                     "picking a winner would make behaviour depend on link "
+                     "order",
+          cap_control_register("CONTRACTX", handler_b) == false);
+
+    claimed_a = claimed_b = false;
+    check("control", "a line that is exactly the verb reaches its handler",
+          cap_control_dispatch("CONTRACTX") == true && claimed_a);
+
+    claimed_a = false;
+    check("control", "the verb followed by a space and an argument does too",
+          cap_control_dispatch("CONTRACTX now") == true && claimed_a);
+
+    claimed_a = false;
+    check("control", "a longer word starting with the verb does NOT - the "
+                     "match ends at a space or the end of the line",
+          cap_control_dispatch("CONTRACTXTRA") == false && !claimed_a);
+
+    check("control", "an unclaimed line is refused so another reader can have "
+                     "it",
+          cap_control_dispatch("NOTHINGCLAIMSTHIS") == false);
+    check("control", "and the loser of a duplicate registration never runs",
+          claimed_b == false);
+}
+
+/* ----------------------------------------------------------------- store */
+
+static void contract_store(void)
+{
+    check("store", "the origin is never NULL, so a caller may print it",
+          cap_store_origin() != NULL);
+
+#ifndef CAP_CONTRACT_HOST
+    s_skipped += 5;   /* the five store cases below */
+#else
+    /* An image composed with this capability whose application forgot to
+     * register is a real composition mistake, and it has to look like an
+     * empty catalogue rather than a crash. Only reachable on the host: on a
+     * panel the application has already registered and there is no way to
+     * un-register without breaking the panel under test. */
+    cap_store_provide(NULL, NULL, NULL, NULL);
+    check("store", "with nothing provided the origin is empty, not NULL",
+          cap_store_origin() != NULL && cap_store_origin()[0] == '\0');
+
+    char out[32];
+    memset(out, 'A', sizeof(out));
+    cap_store_channel(out, sizeof(out));
+    check("store", "and the channel is emptied rather than left as it was",
+          out[0] == '\0');
+
+    memset(out, 'A', sizeof(out));
+    check("store", "and there is no set", cap_store_set(out, sizeof(out)) == false);
+
+    char why[64] = {0};
+    check("store", "and a follow is refused with ESP_ERR_INVALID_STATE",
+          cap_store_follow("https://x/", why, sizeof(why))
+          == ESP_ERR_INVALID_STATE);
+    check("store", "and says the image has no store",
+          strstr(why, "no store") != NULL);
+#endif
+}
+
+/* ------------------------------------------------------------------ ssdp */
+
+static bool never_called(const char *loc, const char *usn, void *user)
+{
+    (void) loc; (void) usn;
+    *(int *) user += 1;
+    return true;
+}
+
+static void contract_ssdp(void)
+{
+    int hits = 0;
+    esp_err_t err = cap_ssdp_search("urn:contract:nothing", 50, never_called,
+                                    &hits);
+    /* Whatever went wrong, a search nobody answered is not ESP_OK. A plugin
+     * treating OK as "there are devices" is the reason this is a contract and
+     * not a preference. */
+    check("ssdp", "a search nothing answers is not ESP_OK", err != ESP_OK);
+    check("ssdp", "and the callback is not invoked for a responder that is "
+                  "not there", hits == 0);
+}
+
+/* ------------------------------------------------------------------- tls */
+
+static void contract_tls(void)
+{
+    check("tls", "a handshake that cannot happen yields NULL",
+          cap_tls_connect("no-such-host.invalid", 443, 50) == NULL);
+    check("tls", "writing to a NULL connection is -1, never a crash",
+          cap_tls_write(NULL, "x", 1) == -1);
+    check("tls", "reading from one is -1 as well",
+          cap_tls_read(NULL, s_buf, 1) == -1);
+    cap_tls_close(NULL);
+    check("tls", "closing NULL is ignored", true);
+}
+
+/* ------------------------------------------------------------------ wasm */
+
+static void contract_wasm(void)
+{
+    static const uint8_t not_a_module[16] = { 0xde, 0xad, 0xbe, 0xef };
+    check("wasm", "something that is not a module does not open",
+          cap_wasm_open(not_a_module, sizeof(not_a_module), 4096, 4096) == NULL);
+
+    bool ok = true;
+    int32_t v = cap_wasm_call_i32(NULL, "add", 1, 2, &ok);
+    check("wasm", "calling into no app writes ok=false before anything else",
+          ok == false && v == 0);
+
+    cap_wasm_close(NULL);
+    check("wasm", "closing NULL is ignored", true);
+}
+
+/* ------------------------------------------------------------------- run */
+
+int cap_contract_run(cap_contract_report_t report)
+{
+    s_report = report;
+    s_fails = 0;
+    s_skipped = 0;
+
+    contract_tcp();
+    contract_https();
+    contract_control();
+    contract_store();
+    contract_ssdp();
+    contract_tls();
+    contract_wasm();
+    return s_fails;
+}
+
+int cap_contract_skipped(void) { return s_skipped; }

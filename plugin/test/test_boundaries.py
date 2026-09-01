@@ -24,12 +24,22 @@ something that fails:
      capability that quietly re-exports a library's whole API is not a boundary,
      it is a hole with a name on it.
 
-  5. The host harness's fake of a capability is the same width as the real one.
-     plugin/host/ lets a plugin be tested on a developer's machine against
-     stand-in capabilities, and a fake that offers a function the capability
-     does not - or is missing one it does - is a harness that proves a plugin
-     works against an API that will not be there. That is worse than no
-     harness, because it is green. (PLG-21)
+  5. The host harness's double of a capability is the same width as the real
+     one. plugin/host/ lets a plugin be tested on a developer's machine
+     against stand-in capabilities, and a double that offers a function the
+     capability does not - or is missing one it does - is a harness that
+     proves a plugin works against an API that will not be there. That is
+     worse than no harness, because it is green.
+
+     A double may instead declare that it *is* the capability:
+
+         @double-uses-real plugin/caps/cap_control/cap_control.c
+
+     which is available when a capability is pure logic with the platform at
+     the leaf, and is checked differently - the real file has to define the
+     surface, and the double must not redefine any of it. Where that is
+     possible there is no fidelity risk at all, because there is nothing to
+     keep in step. (PLG-21)
 
 Runs on a host in milliseconds. No toolchain, no device.
 """
@@ -178,8 +188,11 @@ def strip_c(text):
     return re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', text)
 
 
+USES_REAL = re.compile(r"@double-uses-real\s+(\S+)")
+
+
 def check_host_fakes(fail):
-    """Statement 5: every capability has a host fake exactly its own width.
+    """Statement 5: every capability has a host double exactly its own width.
 
     Two directions, and both have bitten harnesses elsewhere. A fake that has
     grown a function lets a plugin be written against something the device
@@ -209,25 +222,68 @@ def check_host_fakes(fail):
         text = src.read_text()
         if f'#include "{c["header"]}"' not in text:
             fail(f"{src.relative_to(ROOT)} does not include {c['header']}. A "
-                 f"fake compiled without the real declarations can drift in "
+                 f"double compiled without the real declarations can drift in "
                  f"signature as well as in name, and nothing would say so.")
+        want = set(c["exposes"])
         defined = set(DEFN.findall(strip_c(text)))
         surface = {n for n in defined if not n.startswith("fake_")}
-        want = set(c["exposes"])
+
+        delegates = USES_REAL.findall(text)
+        if delegates:
+            # The double says it is the capability. Then the real file has to
+            # define the whole surface, and the double must define none of it:
+            # a partial override is the one shape that would compile, run, and
+            # be a different capability from the one on the panel.
+            real = ROOT / delegates[0]
+            if not real.exists():
+                fail(f"the double of '{c['name']}' claims to use {delegates[0]}, "
+                     f"which is not in this tree.")
+                continue
+            if real.parent != d:
+                fail(f"the double of '{c['name']}' claims to use "
+                     f"{delegates[0]}, which does not belong to that "
+                     f"capability. Delegating to somebody else's "
+                     f"implementation is not reuse, it is a second capability "
+                     f"wearing this one's name.")
+                continue
+            real_surface = {n for n in DEFN.findall(strip_c(real.read_text()))}
+            gone = want - real_surface
+            if gone:
+                fail(f"'{c['name']}' delegates to {delegates[0]}, which does "
+                     f"not define {sorted(gone)}.")
+            shadow = surface & want
+            if shadow:
+                fail(f"the double of '{c['name']}' redefines {sorted(shadow)} "
+                     f"as well as delegating to {delegates[0]}. Half a "
+                     f"delegation is a capability that behaves like the real "
+                     f"one everywhere except where somebody quietly changed "
+                     f"it.")
+            widths.append((c["name"], len(want), "is"))
+            continue
+
         extra, gone = surface - want, want - surface
         if extra:
-            fail(f"the fake of '{c['name']}' defines {sorted(extra)}, which "
+            fail(f"the double of '{c['name']}' defines {sorted(extra)}, which "
                  f"the capability does not publish. A test written against it "
                  f"would pass here and fail on the panel. (Helpers a test "
-                 f"drives the fake with are named fake_*.)")
+                 f"drives the double with are named fake_*.)")
         if gone:
-            fail(f"the fake of '{c['name']}' does not implement {sorted(gone)}. "
-                 f"The capability publishes it, so a plugin may call it, and "
-                 f"any set that does will not link on the host.")
-        widths.append((c["name"], len(surface)))
+            fail(f"the double of '{c['name']}' does not implement "
+                 f"{sorted(gone)}. The capability publishes it, so a plugin "
+                 f"may call it, and any set that does will not link on the "
+                 f"host.")
+        # A double that models the capability has to say what it copied, so
+        # the next person can check it against the same source rather than
+        # against their memory of it.
+        if "@mirrors" not in text:
+            fail(f"the double of '{c['name']}' models the capability but does "
+                 f"not say what it modelled. Add an `@mirrors <file>` block "
+                 f"listing the refusals it reproduces — a double whose "
+                 f"fidelity is not written down is one nobody can check.")
+        widths.append((c["name"], len(surface), "models"))
     if widths:
-        print("host fakes: " + ", ".join(f"{n} stands in for {w}"
-                                         for n, w in sorted(widths)))
+        print("host doubles: " + ", ".join(
+            f"{n} {verb} {w}" for n, w, verb in sorted(widths)))
 
 
 def check_manifests(fail):

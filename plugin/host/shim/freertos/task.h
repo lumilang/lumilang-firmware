@@ -5,20 +5,55 @@
 typedef void *TaskHandle_t;
 typedef void (*TaskFunction_t)(void *);
 
-/* Runs `fn` immediately, on this stack, to completion. See FreeRTOS.h for
- * what that buys and what it costs. `stack` is recorded rather than honoured:
- * plugin/host/harness.py prints the largest stack any plugin asked for so the
- * number is at least visible, but nothing here enforces it. */
+/* Creates the task and runs none of it. Returns pdPASS, or pdFAIL when the
+ * harness is holding as many tasks as it models (HOST_MAX_TASKS) - which is a
+ * refusal a plugin should handle, because the device has one too, and
+ * plugin_manager is the plugin that handles it. `stack` is recorded and not
+ * enforced; see FreeRTOS.h. */
 BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack,
                        void *arg, UBaseType_t prio, TaskHandle_t *out);
 
-/* A no-op. Nothing else is running, so there is nothing to yield to; a delay
- * that actually slept would only make the harness slower without making it
- * more like the device. */
+/* Yields to the pump until the harness clock has moved on by `ticks`
+ * milliseconds. A task that polls a flag with a delay therefore does not spin
+ * the harness: it gives control back, the test advances time or changes the
+ * world, and the task resumes. */
 void vTaskDelay(TickType_t ticks);
+
+/* Ends the calling task when `t` is NULL, which is how every task in this
+ * tree finishes. Deleting another task is not modelled and says so. */
 void vTaskDelete(TaskHandle_t t);
 
-/* What the last xTaskCreate asked for, so a harness run can report it. */
-uint32_t host_task_max_stack(void);
+/* Hand the baton back from inside a task without asking for a delay, and take
+ * it again next time the test pumps. Returns false if the caller is not a
+ * task, in which case there is nothing to yield to.
+ *
+ * This is the primitive every *blocking* shim needs. A worker written as
+ *
+ *     for (;;) { xQueueReceive(q, &cmd, portMAX_DELAY); handle(cmd); }
+ *
+ * is the normal shape on a device and it is a busy loop here unless the
+ * receive gives control back when the queue is empty. A shim that returned
+ * pdFALSE immediately instead would turn that worker into a spin that never
+ * ends and never yields - which is the same hang that running task bodies
+ * inline used to produce, arriving by a different route. Any queue or
+ * semaphore shim that blocks must call this and re-check, rather than
+ * deciding on its own that nothing can have changed. */
+bool host_task_yield(void);
+
+/* ------------------------------------------------------- what a test drives */
+
+/* Run every runnable task until each one blocks in vTaskDelay() or ends.
+ * Returns how many were given a turn. Tasks whose delay has not expired are
+ * left alone; hp_advance_ms() is what wakes those. */
+int  host_task_pump(void);
+
+/* How many tasks exist and have not ended. */
+int  host_task_pending(void);
+
+/* Fail the next `n` xTaskCreate calls, so a plugin's "could not start the
+ * fetch" path is reachable from a test. */
+void host_task_refuse(int n);
+
+uint32_t    host_task_max_stack(void);
 const char *host_task_last_name(void);
-void host_task_reset(void);
+void        host_task_reset(void);

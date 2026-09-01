@@ -1,80 +1,44 @@
 /* @req PLG-21
- * A fake of the `control` capability. Exactly cap_control's exposes list.
+ *
+ * The `control` capability's double, which is the capability.
+ *
+ * @double-uses-real plugin/caps/cap_control/cap_control.c
+ *
+ * There is no model here and there should not be. cap_control.c is a fixed
+ * table, a prefix match and a vsnprintf into a 64-byte line; the only thing
+ * in it that cannot exist on a host is net_console_log(), which it already
+ * declares weak so that a set without a console links. The harness therefore
+ * compiles that file unchanged and supplies the console
+ * (plugin/host/core/host_console.c). Everything a test could get wrong about
+ * this capability is behaviour the real code performs:
+ *
+ *   - the table holds 24 verbs and the 25th registration is refused;
+ *   - a prefix already claimed is refused rather than resolved, because
+ *     picking a winner would make behaviour depend on link order;
+ *   - dispatch matches a prefix only when the next character is a space or
+ *     the end of the line, so PINGER does not reach the PING handler;
+ *   - a note longer than 63 characters is truncated, there and here.
+ *
+ * A hand-written model got two of those four wrong on the first attempt: it
+ * allowed duplicate registrations and it dispatched on a bare strncmp, which
+ * would have let a plugin's verb parsing pass on the host and misfire on the
+ * panel.
+ *
+ * What is left in this file is the test-facing side only.
  */
 #include "cap_control.h"
 
-#include <stdarg.h>
-#include <stdio.h>
-#include <string.h>
-
 #include "fakes.h"
 
-#define MAX_H 8
-#define MAX_N 64
-
-static struct { char prefix[24]; cap_control_fn fn; } s_h[MAX_H];
-static int  s_nh;
-static char s_notes[MAX_N][192];
-static int  s_nn;
-
+/* Reset is not offered, and its absence is the honest part: the real registry
+ * has no way to unregister, so neither has this. A tier-1 test process boots
+ * once, exactly as a panel does. */
 void fake_control_reset(void)
 {
-    s_nh = 0;
-    s_nn = 0;
+    fake_control_forget_notes();
 }
 
-/* --- the capability's own surface ------------------------------------- */
-
-bool cap_control_register(const char *prefix, cap_control_fn fn)
+bool fake_control_feed(const char *line)
 {
-    if (!prefix || !fn || s_nh >= MAX_H) return false;
-    snprintf(s_h[s_nh].prefix, sizeof(s_h[s_nh].prefix), "%s", prefix);
-    s_h[s_nh].fn = fn;
-    s_nh++;
-    return true;
+    return cap_control_dispatch(line);
 }
-
-bool cap_control_dispatch(const char *line)
-{
-    if (!line) return false;
-    for (int i = 0; i < s_nh; i++) {
-        size_t n = strlen(s_h[i].prefix);
-        if (!strncmp(line, s_h[i].prefix, n)) {
-            return s_h[i].fn(line);
-        }
-    }
-    return false;
-}
-
-void cap_control_note(const char *fmt, ...)
-{
-    if (s_nn >= MAX_N) return;
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(s_notes[s_nn], sizeof(s_notes[0]), fmt, ap);
-    va_end(ap);
-    s_nn++;
-}
-
-/* --- what a test may ask it ------------------------------------------- */
-
-int fake_control_note_count(void) { return s_nn; }
-
-const char *fake_control_note_at(int i)
-{
-    return (i >= 0 && i < s_nn) ? s_notes[i] : NULL;
-}
-
-const char *fake_control_last_note(void)
-{
-    return s_nn ? s_notes[s_nn - 1] : NULL;
-}
-
-int fake_control_handler_count(void) { return s_nh; }
-
-const char *fake_control_handler_at(int i)
-{
-    return (i >= 0 && i < s_nh) ? s_h[i].prefix : NULL;
-}
-
-bool fake_control_feed(const char *line) { return cap_control_dispatch(line); }
