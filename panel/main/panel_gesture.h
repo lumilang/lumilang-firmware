@@ -1,0 +1,67 @@
+#pragma once
+/*
+ * System gestures, wired to a real panel.
+ *
+ * @req UI-3
+ *
+ * gesture.c decides; this file is everything that decides nothing. It gets
+ * points from the pointer, gives them to the recogniser, draws what is
+ * happening, and calls the runtime when a gesture commits.
+ *
+ * Why this is core and not a plugin
+ * ---------------------------------
+ * Because "always works" is either structural or it is a promise, and a
+ * promise is what this would be if it lived in a plugin. A plugin exists only
+ * in the sets that compose it, so a set without it would have no way back and
+ * no way home; a plugin can fail its init() and be dropped from the running
+ * set, which plug.c will do loudly and correctly and which would take the
+ * user's only escape with it. Compiled in, there is nothing to compose, fail,
+ * or unregister.
+ *
+ * Three properties make the guarantee hold, and all three were checked against
+ * LVGL 9.4 rather than assumed:
+ *
+ *  1. Recognition happens **before routing**. lv_indev_set_read_cb() replaces
+ *     the function LVGL calls to fetch a point (lv_indev.c: indev_read_core
+ *     calls read_cb, then routes the result). Wrapping it means every point is
+ *     seen before any widget is offered it, so no widget can capture a stroke
+ *     out from under this.
+ *  2. The overlay lives on **lv_layer_top()**, which belongs to the display
+ *     and not to a screen — lv_screen_load() swaps disp->act_scr and does not
+ *     touch disp->layer_top — so an app repainting cannot remove it.
+ *     net_console.c reached this conclusion first.
+ *  3. The handler is **compiled in**, not registered. There is no table to be
+ *     absent from.
+ *
+ * And when a gesture is claimed, the pointer is taken from the app with
+ * lv_indev_wait_release(), which is LVGL's own primitive for exactly this: the
+ * pressed widget gets LV_EVENT_PRESS_LOST rather than a click, every further
+ * PRESSED sample is dropped until the finger lifts, and the app sees what
+ * actually happened — the touch was taken away — rather than a phantom tap.
+ */
+#include <stdbool.h>
+
+#include "lvgl.h"
+
+/* Start recognising on this pointer. Geometry and density are the panel's own,
+ * the same numbers lumilang_set_dpi() is given, because a gesture threshold in
+ * millimetres is worth no more than the density it is converted with. */
+void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round);
+
+/* Called once per pass of the UI loop, on the LVGL task. Draws the overlay
+ * and performs whatever committed.
+ *
+ * Acting here rather than in the read callback is deliberate: the read
+ * callback runs inside lv_indev_read(), part-way through LVGL's own input
+ * processing, and loading a screen from there would delete widgets that the
+ * call stack above is still holding. The callback decides; this acts. */
+void panel_gesture_service(void);
+
+/* Off while a screen the core owns is up — the lock screen and the Wi-Fi
+ * provisioning screen. Those are not a plugin's screen to go back from, and
+ * `home` on a board that has not been provisioned yet has nowhere to go. */
+void panel_gesture_enable(bool on);
+
+/* The strip width in device pixels: what a document has to stay out of, and
+ * what lumilang.c insets every root by. Zero before panel_gesture_start(). */
+int panel_gesture_inset(void);

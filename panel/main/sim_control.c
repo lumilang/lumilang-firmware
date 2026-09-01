@@ -64,6 +64,23 @@ static const char *TAG = "sim";
 #define TAP_HOLD_MS     150
 
 static esp_timer_handle_t s_release_timer;
+
+/* A stroke, stepped on the device's own clock. @req UI-3
+ *
+ * DOWN/MOVE/UP already exist and can draw a line, but the time between them is
+ * host latency plus a console round trip - anywhere from a millisecond to a
+ * second, decided by something outside the image. A gesture is a decision
+ * about *speed*: it claims a stroke only inside a 300 ms window and commits
+ * short only on a fling. Driving one over three round trips does not test the
+ * recogniser, it tests the network, and it fails differently on a loaded node.
+ * So the harness says where the finger goes and how long it takes, and the
+ * device does the stepping. @req UI-2 */
+#define SWIPE_STEP_MS 20
+static esp_timer_handle_t s_swipe_timer;
+static struct {
+    int x0, y0, x1, y1;
+    int steps, at;
+} s_swipe;
 static volatile bool s_tree_requested;
 static volatile bool s_next_app;
 static char s_doc[SIM_LINE_MAX];
@@ -95,6 +112,23 @@ static void release_cb(void *arg)
         printf("@@TAPEND\n");
         fflush(stdout);
     }
+}
+
+static void swipe_cb(void *arg)
+{
+    (void) arg;
+    s_swipe.at++;
+    if (s_swipe.at > s_swipe.steps) {
+        g_board_pointer.pressed = false;
+        printf("@@SWIPEEND\n");
+        fflush(stdout);
+        return;
+    }
+    g_board_pointer.x = s_swipe.x0 +
+        (s_swipe.x1 - s_swipe.x0) * s_swipe.at / s_swipe.steps;
+    g_board_pointer.y = s_swipe.y0 +
+        (s_swipe.y1 - s_swipe.y0) * s_swipe.at / s_swipe.steps;
+    esp_timer_start_once(s_swipe_timer, SWIPE_STEP_MS * 1000);
 }
 
 /* ---------- widget tree ---------- */
@@ -138,16 +172,25 @@ static void dump_obj(lv_obj_t *obj, int depth)
     bool hidden = lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN);
 
     /* One JSON object per line — trivial for the host to parse incrementally. */
+    /* `clickable` is what every geometry rule in lumilang/uicheck.py is gated on,
+     * and TREEDUMP.md names it as a field no producer emitted. Without it a
+     * dump describes a screen with no touch targets, which passes every rule
+     * there is - a green run meaning "unreadable". `gesture` is the node's
+     * claim on a system gesture strip, so the same checker can tell a control
+     * that is knowingly in a strip from one that wandered there. @req UI-4 */
     printf("@@W {\"name\":\"%s\",\"type\":\"%s\",\"depth\":%d,"
            "\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"cx\":%d,\"cy\":%d,"
-           "\"text\":\"%s\",\"hidden\":%s}\n",
+           "\"text\":\"%s\",\"hidden\":%s,\"clickable\":%s,"
+           "\"gesture\":\"%s\"}\n",
            name ? name : "",
            widget_type(obj), depth,
            (int) a.x1, (int) a.y1,
            (int) lv_area_get_width(&a), (int) lv_area_get_height(&a),
            (int) ((a.x1 + a.x2) / 2), (int) ((a.y1 + a.y2) / 2),
            text ? text : "",
-           hidden ? "true" : "false");
+           hidden ? "true" : "false",
+           lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE) ? "true" : "false",
+           lv_obj_has_flag(obj, LV_OBJ_FLAG_USER_1) ? "exclude" : "");
 
     uint32_t n = lv_obj_get_child_count(obj);
     for (uint32_t i = 0; i < n; i++) {
@@ -197,7 +240,20 @@ void sim_control_service(void)
     }
     s_tree_requested = false;
     printf("@@TREE_BEGIN\n");
+    /* The panel block TREEDUMP.md says a dump is not complete without. Every
+     * rule in TOUCH.md is in millimetres and millimetres cannot be checked
+     * against pixels without the density; `safe` is the gesture inset, so a
+     * checker can see the strips rather than being blind to them. @req UI-4 */
+    printf("@@PANEL {\"w\":%d,\"h\":%d,\"dpi\":%d,\"safe\":%d,"
+           "\"shape\":\"rect\"}\n",
+           (int) lv_display_get_horizontal_resolution(NULL),
+           (int) lv_display_get_vertical_resolution(NULL),
+           lumilang_dpi(), lumilang_safe_inset());
     dump_obj(lv_screen_active(), 0);
+    /* The top layer is part of what is on the glass: the settings sheet and
+     * the gesture overlay live there and a dump that stopped at the active
+     * screen would report a panel that is not the one in front of anybody. */
+    dump_obj(lv_layer_top(), 0);
     printf("@@TREE_END\n");
     fflush(stdout);
 }
@@ -232,6 +288,22 @@ static void handle_line(char *line)
         g_board_pointer.x = x;
         g_board_pointer.y = y;
         reply("@@OK MOVE %d %d\n", x, y);
+    } else if (sscanf(line, "SWIPE %d %d %d %d %d",
+                      &x, &y, &s_swipe.x1, &s_swipe.y1, &s_swipe.steps) == 5) {
+        /* SWIPE x0 y0 x1 y1 ms */
+        s_swipe.x0 = x; s_swipe.y0 = y;
+        int ms = s_swipe.steps;
+        s_swipe.steps = ms / SWIPE_STEP_MS;
+        if (s_swipe.steps < 2) {
+            s_swipe.steps = 2;
+        }
+        s_swipe.at = 0;
+        g_board_pointer.x = x;
+        g_board_pointer.y = y;
+        g_board_pointer.pressed = true;
+        esp_timer_stop(s_swipe_timer);
+        esp_timer_start_once(s_swipe_timer, SWIPE_STEP_MS * 1000);
+        reply("@@OK SWIPE %d %d %d %d %d\n", x, y, s_swipe.x1, s_swipe.y1, ms);
     } else if (strncmp(line, "UP", 2) == 0) {
         g_board_pointer.pressed = false;
         reply("@@OK UP\n");
@@ -328,6 +400,15 @@ esp_err_t sim_control_init(void)
         return err;
     }
 
+    const esp_timer_create_args_t sargs = {
+        .callback = swipe_cb,
+        .name = "swipe_step",
+    };
+    err = esp_timer_create(&sargs, &s_swipe_timer);
+    if (err != ESP_OK) {
+        return err;
+    }
+
     /* Attach the driver to the console UART for RX. Log output keeps going
      * through the VFS path, so both directions share the one serial socket. */
     err = uart_driver_install(CTRL_UART, RX_BUF_SIZE, 0, 0, NULL, 0);
@@ -347,6 +428,6 @@ esp_err_t sim_control_init(void)
     if (xTaskCreate(reader_task, "sim_ctrl", stack, NULL, 5, NULL) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
-    ESP_LOGI(TAG, "control channel ready (TAP/DOWN/MOVE/UP/TREE/INFO/PING)");
+    ESP_LOGI(TAG, "control channel ready (TAP/SWIPE/DOWN/MOVE/UP/TREE/INFO/PING)");
     return ESP_OK;
 }

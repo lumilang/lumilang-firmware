@@ -24,6 +24,12 @@ something that fails:
      capability that quietly re-exports a library's whole API is not a boundary,
      it is a hole with a name on it.
 
+  5. The `sys.` verb namespace belongs to the runtime. A plugin may *handle* a
+     system verb the runtime delivers - `sys.back` is the only one today - and
+     must declare in its manifest that it does. It may never *emit* one: a
+     document that could forge `sys.back` could make the panel navigate on a
+     tap, which is the one thing the reserved prefix exists to prevent.
+
 Runs on a host in milliseconds. No toolchain, no device.
 """
 
@@ -44,6 +50,12 @@ CONTRACT = ROOT / "panel" / "components" / "plug" / "include" / "plug.h"
 EXPECTED_ENTRY_POINTS = 5
 
 INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)
+# Any `sys.` string literal, in a source or in a LumiLang document.
+SYSVERB = re.compile(r'"(sys\.[a-z0-9_.]*)"')
+# What plug.h says the runtime delivers to a plugin. Read from the header
+# rather than listed here, because two lists of the same verbs is how one of
+# them ends up wrong.
+PLUGVERB = re.compile(r'#define\s+PLUG_VERB_[A-Z_]+\s+"(sys\.[a-z0-9_.]+)"')
 FUNC = re.compile(r'^\s*(?:const\s+)?[A-Za-z_][A-Za-z0-9_ \*]*?'
                   r'\b([a-z_][a-z0-9_]*)\s*\(', re.M)
 
@@ -156,6 +168,57 @@ def check_capability_surface(fail):
     print("capabilities: " + ", ".join(f"{k} exposes {v}" for k, v in sorted(widths.items())))
 
 
+def check_system_verbs(fail):
+    """The `sys.` namespace is the runtime's, and handling one is declared."""
+    delivered = set(PLUGVERB.findall(CONTRACT.read_text()))
+    if not delivered:
+        fail("plug.h defines no PLUG_VERB_* - either the reserved namespace "
+             "was removed, or this test can no longer see it.")
+        return
+
+    handled = 0
+    for d, p in manifests("*/plugin.json", PLUGINS):
+        declared = set(p.get("handles", []))
+        for verb in sorted(declared - delivered):
+            fail(f"{p['id']} declares it handles '{verb}', which the runtime "
+                 f"does not deliver. plug.h delivers {sorted(delivered)}.")
+
+        # Emitting one is never allowed, from a source or from a document.
+        for doc in sorted(d.glob("*.lumi.json")):
+            for verb in SYSVERB.findall(doc.read_text()):
+                fail(f"{doc.relative_to(ROOT)} emits '{verb}'. The `sys.` "
+                     f"namespace is the runtime's: a document that can forge a "
+                     f"system verb can make the panel navigate on a tap.")
+
+        for src in sorted(d.glob("*.c")):
+            for verb in set(SYSVERB.findall(src.read_text())):
+                if verb not in delivered:
+                    fail(f"{src.relative_to(ROOT)} uses '{verb}', which is in "
+                         f"the runtime's reserved namespace and is not one of "
+                         f"the verbs it delivers ({sorted(delivered)}).")
+                elif verb not in declared:
+                    fail(f"{src.relative_to(ROOT)} handles '{verb}' but "
+                         f"{p['id']}'s manifest does not list it in `handles`. "
+                         f"Behaviour on a system gesture is part of what a "
+                         f"plugin is, and a store cannot say what it does not "
+                         f"know.")
+        # The macro is the ordinary way to write it, and it hides the string
+        # from the literal scan above - so the declaration is checked from the
+        # other end too.
+        for src in sorted(d.glob("*.c")):
+            text = src.read_text()
+            for name, verb in re.findall(
+                    r'#define\s+(PLUG_VERB_[A-Z_]+)\s+"(sys\.[a-z0-9_.]+)"',
+                    CONTRACT.read_text()):
+                if re.search(r"\b" + name + r"\b", text) and verb not in declared:
+                    fail(f"{src.relative_to(ROOT)} handles {name} ('{verb}') "
+                         f"but {p['id']}'s manifest does not list it in "
+                         f"`handles`.")
+        handled += len(declared)
+    print(f"system verbs: {sorted(delivered)} reserved, {handled} declared "
+          f"handler(s), none forged")
+
+
 def check_manifests(fail):
     for d, p in manifests("*/plugin.json", PLUGINS):
         srcs = "".join(f.read_text() for f in d.glob("*.c"))
@@ -179,6 +242,7 @@ def main():
     check_core_has_no_plugin_names(fail)
     check_plugin_includes(fail)
     check_capability_surface(fail)
+    check_system_verbs(fail)
     check_manifests(fail)
 
     for msg in bad:

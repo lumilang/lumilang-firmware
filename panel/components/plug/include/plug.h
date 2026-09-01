@@ -157,6 +157,58 @@ void plug_set_render(plug_render_fn fn);
  * g_plug_set, and the core matches it against that same table. */
 const plug_entry_t *plug_open(const char *id);
 
+/* --------------------------------------------------------------- navigation
+ *
+ * Back, as a thing the runtime does to itself. @req UI-3
+ *
+ * The system gestures are core (panel/main/panel_gesture.c) and they do not
+ * send anybody a message: `home` calls plug_home(), `back` calls plug_back().
+ * Nothing subscribes, so nothing can fail to subscribe, and an app that has
+ * never heard of gestures gets correct behaviour without doing anything. That
+ * is the difference between a guarantee and a convention.
+ */
+
+/* How deep the runtime remembers where you came from. A fixed array, no
+ * allocation, and the same shape as every other bound in this tree. Eight is
+ * more levels than a composed set has apps; a ninth open drops the oldest,
+ * because a bounded history that refuses to move is worse than one that
+ * forgets its beginning. */
+#define PLUG_NAV_MAX 8
+
+/* The verb the runtime delivers to the focused app before it acts on `back`.
+ * Reserved: `sys.` belongs to the runtime everywhere, a plugin document may
+ * not emit one, and plugin/test/test_boundaries.py fails a plugin that does. */
+#define PLUG_VERB_BACK "sys.back"
+
+typedef enum {
+    PLUG_BACK_APP,       /* the focused app consumed it and changed something */
+    PLUG_BACK_POPPED,    /* went back to where the current app was opened from */
+    PLUG_BACK_HOME,      /* nothing to pop; went to the home screen */
+    PLUG_BACK_NOWHERE,   /* already home with nothing behind it. Say so. */
+} plug_back_t;
+
+/* Go back one.
+ *
+ * The focused app is asked first, the way Android asks onBackPressed: it gets
+ * PLUG_VERB_BACK through its existing event() entry point, and consumes it by
+ * calling plug_back_consumed() from inside that call. An app with a half-finished entry to
+ * clear, or a sub-page to go up from, is the case this exists for. An app that does nothing gets the
+ * right default, which is why this needed no change to the contract and no
+ * sixth entry point.
+ *
+ * `force` skips asking. It is how the caller implements the escape that makes
+ * the guarantee real - a second back gesture in quick succession reaches the
+ * runtime whatever the app said the first time - because an app that consumes
+ * back in a loop must not be able to trap somebody in front of a wall panel. */
+plug_back_t plug_back(bool force);
+
+/* Consume the back the runtime is currently delivering. Ignored at any other
+ * time, so a plugin cannot arm it in advance or hold it. */
+void plug_back_consumed(void);
+
+/* Whether the app on screen is the home app. */
+bool plug_at_home(void);
+
 /* The home app, and where closing an app returns to (PLG-9).
  *
  * Home is chosen rather than sorted: it is the app whose manifest declares
