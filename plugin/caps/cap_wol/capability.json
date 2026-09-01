@@ -1,0 +1,10 @@
+{
+  "capability": 1,
+  "name": "wol",
+  "version": "1.0.0",
+  "component": "cap_wol",
+  "header": "cap_wol.h",
+  "summary": "Wake-on-LAN: one magic packet, sent as a UDP broadcast to the whole local segment (port 9) and, when a last-known address is given, as a unicast copy to it. Nothing is received; there is no acknowledgement.",
+  "requires": [{ "cap": "tcp", "range": "^1.0" }],
+  "exposes": ["cap_wol_wake"]
+}

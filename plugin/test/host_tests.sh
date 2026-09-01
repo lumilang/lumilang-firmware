@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# The plugin tree's host tests, in one command and a few seconds.
+#
+# Each is a C file next to this one that compiles the half of a plugin or
+# capability that has no socket in it, with cc, and asks it questions. The
+# build line for each is in its own header comment; this runs them all so
+# nobody has to remember four of them, and fails on the first that fails.
+#
+#   bash plugin/test/host_tests.sh
+#
+# test_samsung_proto.c parses with cJSON, which is IDF's single file: point
+# IDF_PATH at an ESP-IDF checkout (the lab has one; so does the build
+# container) or CJSON_DIR at any directory holding cJSON.c and cJSON.h.
+# @req PLG-19
+# @req PLG-21
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+OUT=$(mktemp -d)
+trap 'rm -rf "$OUT"' EXIT
+CC="${CC:-cc} -Wall -Wextra -Werror"
+
+run() {
+    echo "== $1"
+    "$OUT/$1"
+}
+
+$CC -o "$OUT/test_net_scan" test_net_scan.c ../plugins/net-scan/net_scan_scope.c \
+    -I../plugins/net-scan/include
+run test_net_scan
+
+$CC -o "$OUT/test_wol_frame" test_wol_frame.c ../caps/cap_wol/wol_frame.c -I../caps/cap_wol
+run test_wol_frame
+
+$CC -o "$OUT/test_ws_wire" test_ws_wire.c ../caps/cap_ws/ws_wire.c -I../caps/cap_ws
+run test_ws_wire
+
+CJSON="${CJSON_DIR:-${IDF_PATH:-}/components/json/cJSON}"
+if [ ! -f "$CJSON/cJSON.c" ]; then
+    echo "test_samsung_proto needs cJSON: set IDF_PATH or CJSON_DIR" >&2
+    exit 1
+fi
+$CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-tv/samsung_proto.c \
+    "$CJSON/cJSON.c" -I../plugins/samsung-tv/include -I"$CJSON"
+run test_samsung_proto
