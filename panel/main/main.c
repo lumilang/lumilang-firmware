@@ -128,7 +128,15 @@ static void lvgl_task(void *arg)
     /* The bench boots straight into the set. Provisioning screens want a radio
      * and a person standing at the glass, and the emulator models neither -
      * showing a lock screen no key can open would just be scenery. */
-    plug_home();
+    if (!plug_home()) {
+        /* No app to hand the screen to: a set of libraries only, or an image
+         * nobody composed a set into. Both are legitimate compositions and
+         * neither may leave the glass blank (DEV-9), so the view that says so
+         * — written for this case and until now never reached — goes up
+         * instead. On the bench this is the whole screen; there is no
+         * provisioning UI underneath it here. */
+        render(NULL, NULL);
+    }
 
     /* The harness's boot-complete marker, and protocol rather than
      * diagnostics: anything the host parses goes through printf, because a log
@@ -156,6 +164,10 @@ static void lvgl_task(void *arg)
      * what a board shows before it is a panel; once it is one, what is on it
      * is the composed set's business - which is the whole claim of this
      * project, applied to its own application. */
+    /* Unguarded, unlike the bench above. A set with no app leaves the screen
+     * that is already on the glass, which is content and not a blank; and the
+     * empty view would take the screen away from ui_lock/ui_wifi, which hold
+     * theirs in a static and would be left pointing at a deleted object. */
     plug_home();
 #endif
 
