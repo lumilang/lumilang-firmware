@@ -1,0 +1,25 @@
+{
+  "esp32c3": {
+    "closure_base": {
+      "image_bytes": 536512,
+      "measured": "linked in one shared build directory"
+    },
+    "plugins": {
+      "calculator": {
+        "cap_closure": "",
+        "closure_bytes": 17024,
+        "measured": "linked: closure with and without it"
+      },
+      "net-scan": {
+        "cap_closure": "cap_control,cap_tcp",
+        "closure_bytes": 113744,
+        "measured": "linked: closure with and without it"
+      },
+      "plugin-manager": {
+        "cap_closure": "cap_https,cap_store,cap_tcp,cap_tls",
+        "closure_bytes": 367296,
+        "measured": "linked: closure with and without it"
+      }
+    }
+  }
+}

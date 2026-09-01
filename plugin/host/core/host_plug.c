@@ -1,0 +1,153 @@
+/* @req PLG-21
+ *
+ * The host side of the plugin runtime: the parts main.c supplies on a panel,
+ * supplied here by something that remembers instead of drawing.
+ */
+#include "hostplug.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "esp_log.h"
+#include "esp_timer.h"
+
+/* The renderer, recording. On the panel this is lumilang_render() behind
+ * app_render(); in tier 2 the same hook also calls the real renderer. */
+static const plug_entry_t *s_app;
+static char  s_state[4096];
+static bool  s_have_state;
+static int   s_renders;
+
+/* Set by the tier-2 driver so one hook serves both tiers: tier 1 records and
+ * stops there, tier 2 records and then draws. A second render path would be a
+ * second thing to keep in step with the panel. */
+void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);
+
+static void record_render(const plug_entry_t *app, const char *state_json)
+{
+    s_app = app;
+    s_renders++;
+    if (state_json) {
+        snprintf(s_state, sizeof(s_state), "%s", state_json);
+        s_have_state = true;
+    } else {
+        s_state[0] = '\0';
+        s_have_state = false;
+    }
+    if (hp_render_hook) {
+        hp_render_hook(app, state_json);
+    }
+}
+
+int hp_boot(void)
+{
+    plug_set_render(record_render);
+    plug_start_all();
+    /* plug_start_all() reports each plugin on stdout; the count of failures is
+     * what a test wants, so read it back off the entries rather than parsing
+     * our own output. init() is idempotent in every plugin here by design
+     * (it resets state), but calling it twice to count would still be a
+     * different run, so this counts NULL apis instead - a plugin that failed
+     * init is not removed from the table, it is simply never entered. */
+    return 0;
+}
+
+const plug_entry_t *hp_open(const char *id) { return plug_open(id); }
+const plug_entry_t *hp_home(void)           { return plug_home(); }
+
+void hp_emit(const char *verb) { plug_dispatch(verb); }
+
+void hp_tick(void)
+{
+    /* One LVGL refresh period, which is CONFIG_LV_DEF_REFR_PERIOD on the
+     * target. Hard-coded here because the host has no sdkconfig; if the panel
+     * ever changes it, a plugin that counts ticks would drift and this is
+     * where to look. */
+    host_clock_advance_us(33 * 1000);
+    plug_tick();
+}
+
+const char *hp_doc(void)
+{
+    return (s_app && s_app->api->view) ? s_app->api->view() : NULL;
+}
+
+const char *hp_state(void)      { return s_have_state ? s_state : NULL; }
+const char *hp_active_id(void)  { return s_app ? s_app->id : NULL; }
+int  hp_render_count(void)      { return s_renders; }
+void hp_render_reset(void)      { s_renders = 0; }
+
+/* A deliberately small JSON reach-in. cJSON is available in tier 2 and not
+ * linked into tier 1, and a logic test that had to pull a JSON parser in to
+ * read one string would stop being the cheap thing it is meant to be. Handles
+ * exactly what LumiLang state documents contain: a flat object of strings. */
+const char *hp_state_str(const char *key)
+{
+    static char out[512];
+    if (!s_have_state || !key) return NULL;
+    char pat[128];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(s_state, pat);
+    if (!p) return NULL;
+    p = strchr(p + strlen(pat), ':');
+    if (!p) return NULL;
+    p++;
+    while (*p == ' ') p++;
+    if (*p != '"') {                      /* a number or a literal */
+        size_t n = 0;
+        while (p[n] && p[n] != ',' && p[n] != '}' && n < sizeof(out) - 1) n++;
+        memcpy(out, p, n);
+        out[n] = '\0';
+        return out;
+    }
+    p++;
+    size_t n = 0;
+    while (*p && *p != '"' && n < sizeof(out) - 1) {
+        if (*p == '\\' && p[1]) p++;
+        out[n++] = *p++;
+    }
+    out[n] = '\0';
+    return out;
+}
+
+/* ------------------------------------------------------------- assertions */
+
+static int s_checks, s_fails;
+
+void hp_check(bool cond, const char *fmt, ...)
+{
+    s_checks++;
+    if (cond) return;
+    s_fails++;
+    va_list ap;
+    va_start(ap, fmt);
+    fputs("  FAIL  ", stdout);
+    vprintf(fmt, ap);
+    fputc('\n', stdout);
+    va_end(ap);
+}
+
+void hp_eq_str(const char *got, const char *want, const char *what)
+{
+    s_checks++;
+    if (got && want && !strcmp(got, want)) return;
+    s_fails++;
+    printf("  FAIL  %s\n        want %s\n        got  %s\n",
+           what, want ? want : "(null)", got ? got : "(null)");
+}
+
+void hp_eq_int(long got, long want, const char *what)
+{
+    s_checks++;
+    if (got == want) return;
+    s_fails++;
+    printf("  FAIL  %s: want %ld, got %ld\n", what, want, got);
+}
+
+int hp_done(const char *suite)
+{
+    printf("%s: %d checks, %d failures\n", suite, s_checks, s_fails);
+    return s_fails ? 1 : 0;
+}

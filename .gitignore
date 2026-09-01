@@ -137,3 +137,9 @@ panel/dependencies.lock
 *.gcov
 /probe/test/cov_*
 /probe/test/logic.o
+
+# The host plugin harness's object cache (PLG-21). LVGL for this machine, the
+# plugin objects, the test binaries and the sets plugc generates for a host
+# run. All of it is reproducible from the tree by `plugin/host/harness.py`,
+# and liblvgl_host.a alone is larger than everything in plugin/ put together.
+plugin/host/build/

@@ -132,10 +132,20 @@ static void event(const char *verb)
         if (s_fresh) {
             s_cur = d;
             s_fresh = false;
-        } else if (s_cur < 99999999L) {
+        } else if (s_cur < 10000000L) {
             /* Bounded rather than wrapped: eight digits is what the readout
              * has room for, and silently overflowing a long would put a
-             * negative number on screen for no reason a person could see. */
+             * negative number on screen for no reason a person could see.
+             *
+             * The bound is on what the *next* digit would make, not on what
+             * is already there. It used to be `s_cur < 99999999L`, which
+             * reads like the same thing and is not: 11111111 is below that
+             * ceiling, so a ninth 1 was accepted and the readout ran to nine
+             * digits, while a ninth 9 was refused. A ceiling that depends on
+             * which digits you happened to press is not a ceiling. Found by
+             * plugin/plugins/calculator/test_calculator.c on a host, which is
+             * the kind of thing PLG-21 exists for - it is invisible on the
+             * emulator unless somebody sits there pressing 1 nine times. */
             s_cur = s_cur * 10 + d;
         }
         redraw();
