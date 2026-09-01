@@ -1,0 +1,20 @@
+# The build context is the repository as a lab would clone it, and nothing
+# else. Build output and downloaded components are excluded on purpose: the
+# prewarm has to fetch LVGL itself, because filling the component manager's
+# cache is half of what it is for.
+.git
+**/__pycache__
+**/build
+plugin-host/sets
+plugin-host/.sim
+plugin-host/managed_components
+plugin-host/dependencies.lock
+probe/build.esp32
+probe/build.esp32s3
+probe/managed_components
+probe/dependencies.lock
+**/sdkconfig
+**/sdkconfig.old
+node_modules
+*.bundle
+plugin-labs/measured.json

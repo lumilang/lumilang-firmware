@@ -1,0 +1,22 @@
+{
+  "plugin": 1,
+  "id": "launcher",
+  "version": "0.1.0",
+  "title": "Home",
+  "kind": "app",
+  "home": true,
+  "component": "launcher",
+  "symbol": "launcher_api",
+  "summary": "The home screen: every app in this set, and the way back to it.",
+  "requires": [],
+  "provides": [],
+  "icon": "\uf015",
+  "designed_for": {
+    "shape": "any",
+    "class": "compact",
+    "min": [
+      240,
+      240
+    ]
+  }
+}

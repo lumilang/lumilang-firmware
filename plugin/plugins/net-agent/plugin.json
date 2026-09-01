@@ -8,11 +8,37 @@
   "symbol": "net_agent_api",
   "summary": "Answers the control channel's network verbs, so an MCP server can act on the network through this device.",
   "requires": [
-    { "cap": "control", "range": "^1.0" },
-    { "cap": "tcp",     "range": "^1.0" },
-    { "cap": "tls",     "range": "^1.0" },
-    { "cap": "https",   "range": "^1.0" },
-    { "cap": "ssdp",    "range": "^1.0" }
+    {
+      "cap": "control",
+      "range": "^1.0"
+    },
+    {
+      "cap": "tcp",
+      "range": "^1.0"
+    },
+    {
+      "cap": "tls",
+      "range": "^1.0"
+    },
+    {
+      "cap": "https",
+      "range": "^1.0"
+    },
+    {
+      "cap": "ssdp",
+      "range": "^1.0"
+    }
   ],
-  "provides": []
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "unrecorded - this plugin predates the provenance field",
+    "source": "plugin/plugins/net-agent",
+    "tested_against": [
+      "plugin/test/test_qemu.py"
+    ],
+    "note": "Written in this lab against NET-4. The request it was generated from was not captured at the time, and BIZ-9 is explicit that provenance is recorded at creation rather than reconstructed later - so this says unrecorded instead of guessing."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime.",
+  "icon": "\uf0c1"
 }

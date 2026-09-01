@@ -221,6 +221,10 @@ class FakePort {
     this.dtr = false;
     this.rts = false;
     this.enLow = false;
+    // What a port says about itself, which is how the page tells one adapter
+    // from another while the board on the end of it is silent.
+    this.info = opts.info === null ? {}
+              : (opts.info || {usbVendorId: 0x1a86, usbProductId: 0x7523});
     this.resets = 0;             // EN releases that actually restarted it
     this.downloadBoots = 0;      // ... with IO0 held low: into the ROM loader
     this.resetsAtHandover = 0;
@@ -248,6 +252,7 @@ class FakePort {
     });
   }
   async close() { this.open_ = false; this.sim.detach(); }
+  getInfo() { return this.info; }
   // The circuit as it is actually drawn, rather than "RTS falling means
   // reset". EN is pulled low when RTS is asserted and DTR is not, IO0 when
   // DTR is asserted and RTS is not, and both asserted together cancel - which
@@ -499,11 +504,20 @@ function loadPage(opts = {}) {
   // need two boards in the store with only one of them on the port - which no
   // single run can produce. The namespace is read out of the page rather than
   // repeated here, so this cannot drift from it.
+  const ns = (/const NS = '([^']+)'/.exec(flow) || [])[1];
+  if (!ns) throw new Error('the page no longer declares its storage namespace');
   if (opts.seed) {
-    const ns = (/const NS = '([^']+)'/.exec(flow) || [])[1];
-    if (!ns) throw new Error('the page no longer declares its storage namespace');
     store.set(ns + ':index', JSON.stringify(opts.seed.map(r => r.mac)));
     for (const r of opts.seed) store.set(ns + ':board:' + r.mac, JSON.stringify(r));
+  }
+  // An adapter this browser has already established has no auto-reset circuit,
+  // in the shape a previous session leaves behind. Seeded rather than learnt
+  // because the point of keeping it is that it survives a reload, and no
+  // single run can demonstrate that.
+  if (opts.seedNoReset) {
+    const m = {};
+    for (const k of opts.seedNoReset) m[k] = true;
+    store.set(ns + ':noreset', JSON.stringify(m));
   }
   const localStorage = {
     getItem: k => (store.has(k) ? store.get(k) : null),
@@ -514,7 +528,9 @@ function loadPage(opts = {}) {
   const sim = opts.sim || new ProbeSim(clock, opts.probe || {});
   const port = new FakePort(sim, Object.assign({held: !!opts.portHeld},
                                                opts.port || {}));
-  const navigator = {
+  // A browser without Web Serial is not a browser with a broken one: the
+  // property is simply absent, which is what Firefox and Safari look like.
+  const navigator = opts.noSerial ? {} : {
     serial: {
       getPorts: async () => (opts.noPorts ? [] : [port]),
       requestPort: async () => port,
@@ -544,7 +560,7 @@ function loadPage(opts = {}) {
 
   const $ = id => document.getElementById(id);
   return {
-    clock, document, sim, port, $, win, store, declared,
+    clock, document, sim, port, $, win, store, declared, ns,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
     screen: () => ['banner', 'congrats', 'nextBox', 'sendBox', 'stageNow', 'question', 'log']

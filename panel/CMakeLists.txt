@@ -1,4 +1,17 @@
 # @req HW-1
+# @req PLG-5
 cmake_minimum_required(VERSION 3.16)
+
+# The plugin set identifier travels in the app version string, so the
+# once-a-minute manifest check in panel_ota.c compares plugin sets with the
+# version comparison it already has (OTA-3) instead of growing a second update
+# path. plugc.py sets this; a hand-run `idf.py build` gets the default and says
+# so, which is what an uncomposed panel application is.
+if(DEFINED ENV{PLUG_SET_VERSION})
+    set(PROJECT_VER "$ENV{PLUG_SET_VERSION}")
+else()
+    set(PROJECT_VER "0.1.0+uncomposed")
+endif()
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(panel)

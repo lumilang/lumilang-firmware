@@ -1,0 +1,12 @@
+{
+  "plugin": 1,
+  "id": "calculator",
+  "version": "0.1.0",
+  "title": "Calculator",
+  "kind": "app",
+  "component": "calculator",
+  "symbol": "calculator_api",
+  "summary": "Four functions, on the glass. No network, no capabilities, no state that outlives a boot.",
+  "requires": [],
+  "provides": []
+}

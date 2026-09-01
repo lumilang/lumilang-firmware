@@ -1,0 +1,69 @@
+#pragma once
+/*
+ * Which manifest this panel follows, and whether it is allowed to.
+ *
+ * Under PLG-1 a plugin set is composed into an image, so "installing a plugin"
+ * is not a download onto the device: it is a change of which manifest the
+ * panel tracks. Everything after that is the update path panel_ota.c already
+ * has - OTA-3's once-a-minute check, OTA-2's probation, OTA-4's rollback -
+ * because it is that path and not a second one.
+ *
+ * Which makes the URL the whole of the new attack surface, and the reason
+ * these three predicates are in a file with no IDF in it: they are the part
+ * that can be got wrong, and panel/test/test_store_url.c compiles them with cc
+ * and asks them the awkward questions.
+ */
+/* @req PLG-1 */
+/* @req PLG-5 */
+/* @req OTA-3 */
+#include <stdbool.h>
+#include <stddef.h>
+
+/* Where the store is published. This is the deliberate half of "ship the store
+ * with the firmware": the image carries the store's *location*, not its
+ * catalogue, so a withdrawal or a newly composed set is visible to a panel
+ * without an image having to be shipped to tell it - which would be circular,
+ * since the image is the thing being announced.
+ *
+ * The slug is tools/mkstore.py's SLUG, and tools/test_store.py fails if the
+ * two ever disagree. Publishing under an unguessable path is WEB-1's pattern
+ * and worth exactly what it is worth: this string ships inside every binary,
+ * so anyone holding an image holds the path. */
+#define PANEL_STORE_ORIGIN \
+    "https://OWNER.github.io/lumilang/q3wnp/"
+
+/* Is this a channel this panel may follow?
+ *
+ * Three rules, and the third is the one that is not obvious. HTTPS, because a
+ * manifest fetched in the clear can be rewritten by anyone on the path and
+ * OTA-2's signing does not exist yet to catch what that would install. Under
+ * the store's own origin, because the whole point of a channel is that it is
+ * one we publish - a panel that can be pointed anywhere by a line on a console
+ * is a panel that can be pointed at somebody else's build. And no ".." in the
+ * path, because a prefix check that a relative segment can walk out of is not
+ * a prefix check.
+ *
+ * `why` is filled with a sentence for the operator on refusal. Returns false
+ * and leaves `why` set, or returns true and clears it. */
+bool store_url_ok(const char *url, char *why, size_t whyn);
+
+/* The set identifier out of an app version string.
+ *
+ * PLG-5 puts it there: the version is "<base>+<setid>", so a panel already
+ * knows which set it is running and does not need to be told. Returns false
+ * for a version with no set in it, which is what a firmware built outside the
+ * composer looks like - the panel application itself, today. */
+bool store_url_set_id(const char *version, char *out, size_t n);
+
+/* May an image belonging to `manifest_app` be installed on a device running
+ * `running_app`?
+ *
+ * This exists because a store makes the mistake reachable. The channels are
+ * one directory apart, they are all in the same catalogue, and following the
+ * wrong one would replace a panel's application with a different program that
+ * boots, draws nothing anybody expects, and is not what the person meant by
+ * "install a plugin". A manifest that names no application is allowed through:
+ * that is every manifest published before this field existed, and refusing
+ * those would stop the fleet updating at all.
+ */
+bool store_app_ok(const char *manifest_app, const char *running_app);

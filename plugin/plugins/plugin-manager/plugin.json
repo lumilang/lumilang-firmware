@@ -1,0 +1,15 @@
+{
+  "plugin": 1,
+  "id": "plugin-manager",
+  "version": "0.1.0",
+  "title": "Plugins",
+  "kind": "app",
+  "component": "plugin_manager",
+  "symbol": "plugin_manager_api",
+  "summary": "The store, on the panel: what exists, what this image is running, and following a different set.",
+  "requires": [
+    { "cap": "https", "range": "^1.0" },
+    { "cap": "store", "range": "^1.0" }
+  ],
+  "provides": []
+}

@@ -105,7 +105,14 @@ static void fill_list(void)
          * one. */
         const char *bar = s_aps[i].rssi > -60 ? ""
                         : (s_aps[i].rssi > -75 ? "  (fair)" : "  (weak)");
-        snprintf(label, sizeof(label), "%s%s%s", s_aps[i].ssid,
+        /* The precision is not decoration. An SSID is 32 bytes plus a
+         * terminator the radio is trusted to have written, and %s on a buffer
+         * whose termination the compiler cannot see is an unbounded read as
+         * far as it is concerned - which is what -Werror=format-truncation
+         * says when this is built for size. Bounding it here makes the worst
+         * case 32 + 8 + 8 and provable, and means a scan result that came
+         * back unterminated is truncated rather than walked off the end of. */
+        snprintf(label, sizeof(label), "%.32s%s%s", s_aps[i].ssid,
                  s_aps[i].open ? "  (open)" : "", bar);
         lv_obj_t *b = lv_list_add_button(s_list, LV_SYMBOL_WIFI, label);
         lv_obj_set_style_text_color(b, lv_color_hex(0xf2f4f8), 0);

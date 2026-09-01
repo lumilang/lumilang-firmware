@@ -46,7 +46,7 @@ REG = ROOT / "requirements.yml"
 SCAN_DIRS = ["panel/main", "panel", "plugin", "plugin-host", "waveshare-ui/main", "ui-client/main", "waveshare-ui/tools",
              "ui-client/tools", "lumilang", "tools", "probe/main", "netconsole", "netscout/netscout",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
-             "mcp"]
+             "mcp", "plugin-labs"]
 # .js is here for one reason: the flashing page is the only capability in
 # this tree whose implementation is a string constant and whose test is a
 # JavaScript file, and leaving both outside the trace meant WEB-2 pointed

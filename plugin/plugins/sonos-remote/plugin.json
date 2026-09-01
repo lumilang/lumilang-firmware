@@ -8,7 +8,11 @@
   "symbol": "sonos_remote_api",
   "summary": "Transport and volume for a Sonos on the same segment.",
   "requires": [
-    { "cap": "upnp.av", "range": "^1.2" }
+    {
+      "cap": "upnp.av",
+      "range": "^1.2"
+    }
   ],
-  "provides": []
+  "provides": [],
+  "icon": "\uf028"
 }

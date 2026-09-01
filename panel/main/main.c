@@ -9,14 +9,91 @@
  * firmware comes last, once enough of the system has proved it works that
  * keeping it is a better bet than rolling back.
  */
+#include <stdio.h>
+
+#include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
 
+#include "lumilang.h"
 #include "panel.h"
+#include "plug.h"
+
+#if PANEL_SIM
+#include "app.h"
+#include "board.h"
+#include "sim_control.h"
+#endif
 
 static const char *TAG = "panel";
+
+/* Defined by cap_store, when a set asked for the `store` capability. Declared
+ * here rather than included because the header ships with the capability and
+ * is absent from an image composed without it; weak so the call above compiles
+ * and links either way. */
+__attribute__((weak)) void cap_store_provide(
+    const char *(*origin)(void),
+    void (*channel)(char *, size_t),
+    bool (*set)(char *, size_t),
+    esp_err_t (*follow)(const char *, char *, size_t));
+
+/* ------------------------------------------------------------- the plugins
+ *
+ * panel/ is the application a composed set is built into, which it became by
+ * absorbing plugin-host/ rather than by growing a second main. The runtime is
+ * the same one: a table the composer generated, walked by plug.c, with no
+ * plugin name anywhere in this file. What panel adds is everything a plugin
+ * set could not reach before - a real board, Wi-Fi, the OTA path, and the
+ * store that points it at a different set.
+ */
+
+/* LumiLang reports an emit; the core hands it to whichever plugin owns the
+ * screen. The renderer stays ignorant of plugins and the plugin stays ignorant
+ * of the renderer, which is the only reason either can be tested alone. */
+static void on_emit(const char *verb, const char *from)
+{
+    (void) from;
+    plug_dispatch(verb);
+}
+
+/* Shown when a set contains no app plugin at all. A library-only image is a
+ * legitimate thing to compose and must not look like a crash. */
+static const char *EMPTY_VIEW =
+    "{\"lumilang\":1,\"id\":\"empty\",\"root\":{\"t\":\"col\",\"w\":\"fill\","
+    "\"h\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
+    "{\"t\":\"label\",\"id\":\"empty_title\",\"text\":\"no app plugin\","
+    "\"s\":\"big\"}]},"
+    "\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"muted\"}}}";
+
+/* The one place a view reaches the screen. plug.c calls this on every open,
+ * every close and every refresh, so there is exactly one path from a document
+ * to a panel and one place for it to be wrong. */
+static void render(const plug_entry_t *app, const char *state_json)
+{
+    lumilang_report_t rep;
+    const char *doc = (app && app->api->view) ? app->api->view() : EMPTY_VIEW;
+    esp_err_t err = lumilang_render(doc, state_json, &rep);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "%s did not render (%s)", app ? app->id : "the empty view",
+                 esp_err_to_name(err));
+    }
+}
+
+#if PANEL_SIM
+static uint32_t lvgl_tick_cb(void)
+{
+    return (uint32_t) (esp_timer_get_time() / 1000);
+}
+
+/* The harness walks the set; a person uses the home screen. */
+void app_show_next(void)
+{
+    plug_next_app();
+}
+#endif
 
 void ui_clock_sync_time(void);
 void panel_ota_confirm(void);
@@ -46,6 +123,19 @@ static void on_wifi(bool connected)
  * here; everything else leaves a value behind for a timer to pick up. */
 static void lvgl_task(void *arg)
 {
+#if PANEL_SIM
+    /* The bench boots straight into the set. Provisioning screens want a radio
+     * and a person standing at the glass, and the emulator models neither -
+     * showing a lock screen no key can open would just be scenery. */
+    plug_home();
+
+    /* The harness's boot-complete marker, and protocol rather than
+     * diagnostics: anything the host parses goes through printf, because a log
+     * level is a knob an operator turns and a marker that disappears when they
+     * turn it down is a marker the harness cannot rely on. */
+    printf("@@READY\n");
+    fflush(stdout);
+#else
     ui_clock_create();
     ui_lock_create();
     ui_wifi_create();
@@ -60,6 +150,13 @@ static void lvgl_task(void *arg)
         ui_wifi_show();
     }
     panel_display_backlight(true);
+
+    /* The set owns the screen from here. The provisioning screens above are
+     * what a board shows before it is a panel; once it is one, what is on it
+     * is the composed set's business - which is the whole claim of this
+     * project, applied to its own application. */
+    plug_home();
+#endif
 
     /* What has to be true before an image is kept.
      *
@@ -88,10 +185,33 @@ static void lvgl_task(void *arg)
 
     for (;;) {
         uint32_t wait = lv_timer_handler();
+        /* The active plugin's chance to notice work that finished on another
+         * task. On the UI thread by construction, which is the whole point. */
+        plug_tick();
+#if PANEL_SIM
+        sim_control_service();
+        /* 10 ms on the bench, not 100.
+         *
+         * A synthesised tap is held for 120 ms and has to outlive two LVGL
+         * input reads to register as press-then-release; at a 100 ms ceiling
+         * the loop can read it once and espsim waits for a @@TAPEND that
+         * never comes. The hardware panel has a real touch controller
+         * interrupting it and does not need the loop to spin this fast, which
+         * is why this is the emulator's number and not the panel's. */
+        if (wait > 10) {
+            wait = 10;
+        }
+#else
         if (wait > 100) {
             wait = 100;
         }
+#endif
         vTaskDelay(pdMS_TO_TICKS(wait ? wait : 5));
+#if PANEL_SIM
+        /* No OTA slot pair on the bench, so there is no image on probation and
+         * nothing to confirm. */
+        continue;
+#else
         if (confirmed || ++ticks <= 600) {
             continue;
         }
@@ -103,11 +223,26 @@ static void lvgl_task(void *arg)
                           "not being confirmed - it keeps running, and a "
                           "reboot returns to the last image that could");
         }
+#endif
     }
 }
 
 void app_main(void)
 {
+#if PANEL_SIM
+    /* The bench target. There is no probe, no pin map and nobody at a console
+     * holding one: the machine's panel is a fixed virtual framebuffer, so the
+     * whole configuration handshake below is not merely skipped but absent -
+     * there is no hardware here it could be describing. */
+    lv_init();
+    lv_tick_set_cb(lvgl_tick_cb);
+
+    lv_display_t *disp = NULL;
+    lv_indev_t *indev = NULL;
+    ESP_ERROR_CHECK(board_display_init(&disp));
+    ESP_ERROR_CHECK(board_touch_init(&indev));
+    ESP_ERROR_CHECK(sim_control_init());
+#else
     panel_config_t cfg;
     esp_err_t got = panel_config_load(&cfg);
     panel_config_report(&cfg);
@@ -145,10 +280,43 @@ void app_main(void)
                       "useful without it");
         return;
     }
+#endif
+
+    /* What this image is, and which set it is. PLG-5 puts the set identifier
+     * in the version string, so a panel can say what it is running without
+     * being asked and the store can tell whether it is current. */
+    const esp_app_desc_t *d = esp_app_get_description();
+    ESP_LOGI(TAG, "image %s, plugin set %s", d ? d->version : "?", g_plug_set_id);
+
+    lumilang_set_emit_cb(on_emit);
+    plug_set_render(render);
+
+    /* Hand the store to the capability that publishes it, if this image was
+     * composed with one.
+     *
+     * Weak, so an image whose set asked for no store simply has no symbol here
+     * and skips the call - which is the same shape as the rest of the
+     * capability system: what a set did not ask for is not in its image. */
+    if (cap_store_provide) {
+        cap_store_provide(panel_store_origin, panel_store_channel,
+                          panel_store_set, panel_store_follow);
+    }
+
+    plug_start_all();
 
     xTaskCreatePinnedToCore(lvgl_task, "lvgl", 8192, NULL, 5, NULL, 0);
 
+#if !PANEL_SIM
     /* Started after the UI exists, so the first connection callback has
-     * something to draw on. */
+     * something to draw on.
+     *
+     * Absent on the bench, and absent rather than failing quietly: the QEMU
+     * fork models no Wi-Fi peripheral at all, so esp_wifi_init() does not
+     * return an error a caller could route around - it aborts, and the panel
+     * reboot-loops a few seconds after drawing its first frame, which looks
+     * exactly like a rendering bug and is not one. What the emulator has
+     * instead is an OpenCores MAC, which is what cap_tcp reaches through when
+     * a set asks for the network. */
     panel_wifi_start(on_wifi);
+#endif
 }

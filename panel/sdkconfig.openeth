@@ -1,0 +1,16 @@
+# The link a composed set gets in the emulator.
+#
+# Kept out of sdkconfig.defaults on purpose: a set whose plugins never touch
+# the network should not carry an Ethernet driver, and the size table in
+# DESIGN.md only means anything while that stays true. plugc appends this
+# fragment when a set is composed with PLUG_LINK=openeth.
+#
+# @req LAB-11
+CONFIG_ETH_USE_OPENETH=y
+CONFIG_ETH_OPENETH_DMA_RX_BUFFER_NUM=4
+CONFIG_ETH_OPENETH_DMA_TX_BUFFER_NUM=1
+
+# lwIP routes any name ending in ".local" to mDNS multicast when this is on,
+# and QEMU's SLIRP carries no multicast, so every *.cluster.local lookup would
+# hang rather than fail.
+CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=n

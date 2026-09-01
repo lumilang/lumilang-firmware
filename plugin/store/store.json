@@ -1,0 +1,92 @@
+{
+  "store": 1,
+  "title": "Plugin store",
+  "note": [
+    "The admission list, and the only one. A plugin is in this store because",
+    "it is named here, not because it is present in plugin/plugins/ - which is",
+    "the thing BIZ-10 asks for in as many words, and the reason this file is",
+    "data rather than a glob in the generator.",
+    "",
+    "`sets` is what a panel can actually follow. Under PLG-1 a plugin is",
+    "composed into an image, so a store cannot offer an arbitrary combination:",
+    "it offers the combinations somebody built. Adding one here and pushing is",
+    "what makes it exist.",
+    "",
+    "`withdrawn` is the other half of that and BIZ-11 is why it is a list",
+    "rather than a deletion. Removing an entry from `listed` makes it vanish;",
+    "moving it here makes the catalogue say it is gone, which is what a panel",
+    "and a person both need to be told."
+  ],
+  "listed": [
+    "net-scan",
+    "net-agent",
+    "clock-face",
+    "launcher",
+    "plugin-manager",
+    "calculator"
+  ],
+  "sets": [
+    {
+      "name": "scan",
+      "title": "Network scan",
+      "summary": "The scanner on its own: a scope, a bounded sweep, and an audit stream.",
+      "plugins": [
+        "net-scan"
+      ],
+      "target": "esp32c3",
+      "app": "panel"
+    },
+    {
+      "name": "field-kit",
+      "title": "Field kit",
+      "summary": "The scanner and the network agent in one image, so the same device that finds a service can be told to reach it. Both want TCP and the image carries one copy of it - which is the sharing claim in PLG-1, as arithmetic.",
+      "plugins": [
+        "net-scan",
+        "net-agent"
+      ],
+      "target": "esp32c3",
+      "app": "panel"
+    },
+    {
+      "name": "clock",
+      "title": "Clock",
+      "summary": "A set with no networking in it at all. It is here as the contrast: the capability a set does not ask for is not in its image, and the size difference is the evidence.",
+      "plugins": [
+        "clock-face"
+      ],
+      "target": "esp32c3",
+      "app": "panel"
+    },
+    {
+      "name": "home",
+      "title": "Home",
+      "summary": "A launcher, the store, and a calculator. This is the set that closes the loop: the panel boots to a home screen, the store lists what else has been composed, and following a set from it changes which manifest the panel tracks - after which the image arrives down the OTA path that already existed. Nothing here is downloaded and run; under PLG-1 there is nothing that could be.",
+      "plugins": [
+        "launcher",
+        "plugin-manager",
+        "calculator"
+      ],
+      "target": "esp32c3",
+      "app": "panel"
+    },
+    {
+      "name": "calc",
+      "title": "Calculator",
+      "summary": "The keypad on its own, with no launcher to leave it by and no network in the image at all. It is here as the size contrast: a set that asks for no capability links none.",
+      "plugins": [
+        "calculator"
+      ],
+      "target": "esp32c3",
+      "app": "panel"
+    }
+  ],
+  "withdrawn": [
+    {
+      "plugin": "legacy-cast",
+      "version": "0.4.1",
+      "since": "2026-09-01",
+      "reason": "It asks for ssdp ^2.0 and this tree publishes 1.3.0, so no image containing it can be composed. It is recorded here rather than deleted because a catalogue that simply stops mentioning something cannot tell a person whether it was removed or whether they misremembered it.",
+      "reaches": "This store, and any image built from it after this date. It does not reach a panel already running a set that contains it: a removal reaches the field only as an ordinary image down the OTA path, and only to a panel that is switched on and following a set that no longer names it."
+    }
+  ]
+}

@@ -35,13 +35,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 CAPS = ROOT / "plugin" / "caps"
 PLUGINS = ROOT / "plugin" / "plugins"
-CORE = [ROOT / "plugin-host" / "main",
-        ROOT / "plugin-host" / "components" / "plug"]
-CONTRACT = ROOT / "plugin-host" / "components" / "plug" / "include" / "plug.h"
+CORE = [ROOT / "panel" / "main",
+        ROOT / "panel" / "components" / "plug"]
+CONTRACT = ROOT / "panel" / "components" / "plug" / "include" / "plug.h"
 
 # The size of the integration surface. Changing this number is the point of it
 # existing: it cannot be done without saying so here.
-EXPECTED_ENTRY_POINTS = 4
+EXPECTED_ENTRY_POINTS = 5
 
 INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)
 FUNC = re.compile(r'^\s*(?:const\s+)?[A-Za-z_][A-Za-z0-9_ \*]*?'
