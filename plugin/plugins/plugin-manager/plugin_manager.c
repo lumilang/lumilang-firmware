@@ -55,7 +55,7 @@ static const char *TAG = "plugins";
  * flash budget worth stating. Bounded rather than grown: cap_https_get refuses
  * a response that does not fit instead of truncating it, because a truncated
  * JSON document parses to nonsense and nobody notices for a week. */
-#define CAT_MAX   6144
+#define CAT_MAX   2048
 #define VIEW_MAX  3072
 #define SETS_MAX  8
 
@@ -97,7 +97,7 @@ static void parse(void)
         if (s_nsets >= SETS_MAX) {
             break;
         }
-        cJSON *sid = cJSON_GetObjectItem(it, "set_id");
+        cJSON *sid = cJSON_GetObjectItem(it, "id");
         cJSON *ttl = cJSON_GetObjectItem(it, "title");
         cJSON *st  = cJSON_GetObjectItem(it, "state");
         /* Only what a panel can actually follow. A set the store lists as
@@ -125,7 +125,7 @@ static void parse(void)
     } else {
         char mine[24];
         if (cap_store_set(mine, sizeof(mine))) {
-            snprintf(s_note, sizeof(s_note), "%d sets - running %s",
+            snprintf(s_note, sizeof(s_note), "%d sets - on %.10s",
                      s_nsets, mine);
         } else {
             snprintf(s_note, sizeof(s_note), "%d sets - this image is uncomposed",
@@ -139,7 +139,11 @@ static void fetch_task(void *arg)
 {
     (void) arg;
     char url[256];
-    snprintf(url, sizeof(url), "%scatalogue.json", cap_store_origin());
+    /* device.json, not catalogue.json. The latter is written for a person -
+     * provenance, withdrawal reasons, a summary per plugin - and runs to an
+     * order of magnitude more than this buffer holds. The store publishes both
+     * from one structure in one pass; this is the one addressed to a panel. */
+    snprintf(url, sizeof(url), "%sdevice.json", cap_store_origin());
 
     size_t got = 0;
     esp_err_t err = cap_https_get(url, s_cat, sizeof(s_cat), &got);
@@ -191,7 +195,7 @@ static void build(void)
                   "\"name\":{\"font\":\"sm\",\"color\":\"fg\"},"
                   "\"act\":{\"font\":\"xs\",\"color\":\"accent\"}},"
                   "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
-                  "\"pad\":8,\"gap\":5,\"children\":[");
+                  "\"pad\":6,\"gap\":5,\"children\":[");
 
     n += snprintf(s_view + n, VIEW_MAX - n,
                   /* The header row carries a height and its buttons carry a
@@ -203,10 +207,10 @@ static void build(void)
                   "\"gap\":6,\"children\":["
                   "{\"t\":\"label\",\"id\":\"pm_title\",\"text\":\"Plugins\",\"s\":\"title\"},"
                   "{\"t\":\"spacer\"},"
-                  "{\"t\":\"button\",\"id\":\"pm_reload\",\"w\":68,\"h\":36,"
+                  "{\"t\":\"button\",\"id\":\"pm_reload\",\"w\":56,\"h\":36,"
                   "\"s\":\"act\",\"text\":\"reload\","
                   "\"on\":{\"tap\":{\"emit\":\"reload\"}}},"
-                  "{\"t\":\"button\",\"id\":\"pm_home\",\"w\":60,\"h\":36,"
+                  "{\"t\":\"button\",\"id\":\"pm_home\",\"w\":52,\"h\":36,"
                   "\"s\":\"act\",\"text\":\"home\","
                   "\"on\":{\"tap\":{\"emit\":\"home\"}}}]},");
 
@@ -265,8 +269,12 @@ static void tick(void)
         s_dirty = false;
         if (s_phase == READY) {
             /* The set list changed, so the document has to be rebuilt rather
-             * than restated - plug_refresh carries state, not structure. */
+             * than restated - plug_refresh carries state, not structure. The
+             * redraw after it is not redundant: opening renders with no state,
+             * so the note would come back empty from its binding and the panel
+             * would show a list with nothing saying where it came from. */
             plug_open("plugin-manager");
+            redraw();
         } else {
             redraw();
         }
@@ -299,7 +307,7 @@ static void event(const char *verb)
              * happens when the watch task next looks. Saying "installing"
              * would describe a progress bar that does not exist. */
             snprintf(s_note, sizeof(s_note),
-                     "following %.16s - arrives on the next check",
+                     "following %.10s",
                      s_sets[i].id);
         } else {
             /* `why` is as long as this buffer on its own, so the prefix has

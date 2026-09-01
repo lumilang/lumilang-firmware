@@ -18,5 +18,15 @@
       240,
       240
     ]
-  }
+  },
+  "provenance": {
+    "origin": "generated",
+    "request": "give the panel plugin support: a plugin manager that reads the store from GitHub Pages, a launcher that can open app plugins, and a calculator",
+    "source": "plugin/plugins/launcher",
+    "tested_against": [
+      "plugin/test/test_boundaries.py"
+    ],
+    "note": "Written against PLG-9, which asked for the app at boot to be chosen rather than sorted and for a defined screen to return to. It is the one plugin that builds its view instead of embedding it, because what it draws is the set it was composed into - see the note at the top of launcher.c for why that is not a licence for plugins generally."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime."
 }

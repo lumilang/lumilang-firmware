@@ -8,8 +8,28 @@
   "symbol": "plugin_manager_api",
   "summary": "The store, on the panel: what exists, what this image is running, and following a different set.",
   "requires": [
-    { "cap": "https", "range": "^1.0" },
-    { "cap": "store", "range": "^1.0" }
+    {
+      "cap": "https",
+      "range": "^1.0"
+    },
+    {
+      "cap": "store",
+      "range": "^1.0"
+    }
   ],
-  "provides": []
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "give the panel plugin support: a plugin manager that reads the store from GitHub Pages, a launcher that can open app plugins, and a calculator",
+    "source": "plugin/plugins/plugin-manager",
+    "derived_from": [
+      "panel/main/panel_store.c",
+      "panel/main/store_url.c"
+    ],
+    "tested_against": [
+      "plugin/test/test_boundaries.py"
+    ],
+    "note": "The device side of the store, and deliberately thin: following a set writes one URL and the image arrives down the OTA path panel_ota.c already had. The rules about which URL may be followed are not reimplemented here - they live in store_url.c, where a host compiler tests them."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime."
 }

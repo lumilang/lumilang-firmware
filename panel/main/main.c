@@ -14,6 +14,7 @@
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
@@ -234,6 +235,18 @@ void app_main(void)
      * holding one: the machine's panel is a fixed virtual framebuffer, so the
      * whole configuration handshake below is not merely skipped but absent -
      * there is no hardware here it could be describing. */
+    /* NVS, which on hardware is brought up as a side effect of reading the
+     * board configuration - a path the bench does not take, because there is
+     * no probe and nothing to read. The store writes the channel it follows
+     * into NVS, so without this the first tap on a set is refused with
+     * ESP_ERR_NVS_NOT_INITIALIZED and the loop stops one step from the end. */
+    esp_err_t nv = nvs_flash_init();
+    if (nv == ESP_ERR_NVS_NO_FREE_PAGES || nv == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        nv = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(nv);
+
     lv_init();
     lv_tick_set_cb(lvgl_tick_cb);
 

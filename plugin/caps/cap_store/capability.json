@@ -6,5 +6,12 @@
   "header": "cap_store.h",
   "summary": "Read and change which set this panel follows. Does not download anything.",
   "requires": [],
-  "exposes": ["cap_store_origin", "cap_store_channel", "cap_store_set", "cap_store_follow"]
+  "exposes": [
+    "cap_store_origin",
+    "cap_store_channel",
+    "cap_store_set",
+    "cap_store_follow",
+    "cap_store_provide"
+  ],
+  "note": "cap_store_provide is the application's, not a plugin's: it is how the panel hands this capability its store at boot. It is listed because it is in the header and the surface has to be declared - a plugin calling it would be re-pointing the store its own panel follows, which is a composition mistake rather than a use."
 }

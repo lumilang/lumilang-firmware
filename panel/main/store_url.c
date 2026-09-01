@@ -28,7 +28,18 @@ bool store_url_ok(const char *url, char *why, size_t whyn)
                  "updating, quietly.", (unsigned) len);
         return false;
     }
-    if (strncmp(url, "https://", 8) != 0) {
+    /* A channel's scheme must match the store's own.
+     *
+     * In the field that means https, because the origin compiled into a
+     * shipped image is https - a manifest fetched in the clear can be
+     * rewritten by anyone on the path, and there is no image signature yet to
+     * catch what that would install (OTA-2). The rule is written against the
+     * origin rather than against the literal "https" so that an image composed
+     * against a mock origin on the bench can follow it, and so that doing so
+     * requires building a different image rather than relaxing a check. An
+     * image built for the field refuses http exactly as before. */
+    if (strncmp(PANEL_STORE_ORIGIN, "https://", 8) == 0 &&
+        strncmp(url, "https://", 8) != 0) {
         snprintf(why, whyn, "a channel must be https. A manifest fetched in "
                  "the clear can be rewritten by anyone on the path, and there "
                  "is no image signature yet to catch what that would install "

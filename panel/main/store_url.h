@@ -29,8 +29,22 @@
  * two ever disagree. Publishing under an unguessable path is WEB-1's pattern
  * and worth exactly what it is worth: this string ships inside every binary,
  * so anyone holding an image holds the path. */
+#ifdef PANEL_STORE_ORIGIN_OVERRIDE
+/* The bench. panel/main/CMakeLists.txt sets this from the PANEL_STORE_ORIGIN
+ * environment variable when a set is composed, so the emulator can be pointed
+ * at a store served next to QEMU on 10.0.2.2. There is no public certificate
+ * there and no published catalogue, and without this the store plugin could
+ * only ever be tested in its failure path.
+ *
+ * It is a compile-time override rather than a runtime setting on purpose: a
+ * panel whose store origin can be moved after it ships is a panel that can be
+ * moved to somebody else's store, which is the thing store_url_ok() exists to
+ * prevent. */
+#define PANEL_STORE_ORIGIN PANEL_STORE_ORIGIN_OVERRIDE
+#else
 #define PANEL_STORE_ORIGIN \
     "https://OWNER.github.io/lumilang/q3wnp/"
+#endif
 
 /* Is this a channel this panel may follow?
  *
