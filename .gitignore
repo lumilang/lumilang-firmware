@@ -68,6 +68,13 @@ site/
 # nests. These match at any depth. Order matters: they sit below the
 # !/probe/** re-includes so they still win.
 build/
+# The per-target invocation (-B build.<target> -DSDKCONFIG=sdkconfig.<target>)
+# is how two chips get built from one tree without the shared sdkconfig
+# failing the second. Its artefacts need ignoring too, or they sit in
+# everyone else's git status waiting for a git add -A.
+build.*/
+sdkconfig.esp32
+sdkconfig.esp32s3
 managed_components/
 dependencies.lock
 sdkconfig

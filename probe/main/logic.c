@@ -267,6 +267,7 @@ bool pl_measured_loaded(const char *state)
     return strcmp(state, "free") != 0 && strcmp(state, "reserved") != 0;
 }
 
+/* @req HW-7 */
 bool pl_bus_drivable(pl_bus_t bus, pl_chip_t chip)
 {
     /* esp_lcd's SPI and i80 paths, built for every target here. */
