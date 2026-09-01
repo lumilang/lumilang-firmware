@@ -56,6 +56,27 @@ SCAN_DIRS = ["panel/main", "panel", "plugin", "plugin-host", "waveshare-ui/main"
 # at the generator and at nothing that checks it.
 SCAN_EXT = {".c", ".h", ".py", ".sh", ".yml", ".js"}
 
+
+def scannable(f):
+    """A file the trace opens: a known source extension, or an extensionless
+    file that starts with a shebang.
+
+    The second half is for programs whose name IS their command name.
+    k8s/esp32-lab/bin/labctl is a shell program that lives on PATH as `labctl`;
+    calling it labctl.sh so a suffix test would notice it would be a lie about
+    how it is invoked. On the extension rule alone its five @req markers were
+    opened by nothing, and PLAB-15 traced to the manifests labctl renders but
+    never to labctl."""
+    if not f.is_file():
+        return False
+    if f.suffix:
+        return f.suffix in SCAN_EXT
+    try:
+        with f.open("rb") as fh:
+            return fh.read(2) == b"#!"
+    except OSError:
+        return False
+
 # The vocabulary requirements.yml documents in its header. A status outside
 # this set is a typo, and a typo silently exempts a requirement from checking.
 STATUSES = ("done", "next", "open", "gap", "parked", "obsolete")
@@ -191,7 +212,7 @@ def scan_code():
         if not base.exists():
             continue
         for f in sorted(base.rglob("*")):
-            if f.suffix not in SCAN_EXT or not f.is_file():
+            if not scannable(f):
                 continue
             if f.resolve() == Path(__file__).resolve():
                 continue          # the scanner must not trace its own examples
@@ -242,7 +263,7 @@ def stray_markers():
         if not rel or rel.startswith(scanned) or rel == "requirements.yml":
             continue
         f = ROOT / rel
-        if f.suffix not in SCAN_EXT or not f.is_file():
+        if not scannable(f):
             continue
         for n, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
             m = MARK_ONE.search(line) or MARK_BEGIN.search(line)
