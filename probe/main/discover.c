@@ -140,6 +140,105 @@ static void blink_stop(void)
     }
 }
 
+/* ---- the same idea, one order of magnitude cheaper ---------------------
+ *
+ * The backlight blink drives a group and releases it. This alternates a *pull*
+ * on two groups in antiphase, and the difference in what it costs the board is
+ * the whole reason the rgb path can afford it: a pull is an input with a
+ * ~45 kOhm resistor to a rail, about 73 uA, no output driver anywhere. It
+ * cannot contend with anything, so the DRIVE_MAX cap that bounds the blink has
+ * nothing to bound here.
+ *
+ * It exists because of a trap that would otherwise make the four-pin test
+ * useless. The sixteen colour lines are not driven during it, and undriven
+ * panel inputs may settle at a stable low - which paints a uniformly black
+ * screen, indistinguishable from a panel that is not scanning at all, which is
+ * the exact question being asked. A panel with no signal also commonly shows a
+ * bright white screen, so a static "is it white" test would call a dead panel
+ * alive. Neither failure announces itself.
+ *
+ * A change cannot be faked by either. One byte of the bus is pulled up while
+ * the other is pulled down, and they swap: a panel that is scanning shows two
+ * alternating colours, and a panel that is not shows whatever it was showing
+ * before, because nothing is clocking anything into it. Splitting at the byte
+ * rather than at random is what makes the two phases 0x00FF and 0xFF00 - in
+ * RGB565 a saturated blue against a yellow - so the observation is a hue and
+ * not a brightness, and a backlight cannot change a hue. */
+#define MAX_PULL 24
+
+static struct {
+    int lo[MAX_PULL], hi[MAX_PULL];
+    int n_lo, n_hi;
+    volatile bool run;
+} s_pull;
+static TaskHandle_t s_pull_task;
+
+static void pull_group(const int *pins, int n, bool up)
+{
+    for (int i = 0; i < n; i++) {
+        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
+            continue;
+        }
+        gpio_config_t cfg = {
+            .pin_bit_mask = 1ULL << pins[i],
+            .mode = GPIO_MODE_INPUT,
+            .pull_up_en   = up ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE,
+            .pull_down_en = up ? GPIO_PULLDOWN_DISABLE : GPIO_PULLDOWN_ENABLE,
+        };
+        gpio_config(&cfg);
+    }
+}
+
+static void pull_release(const int *pins, int n)
+{
+    for (int i = 0; i < n; i++) {
+        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
+            continue;
+        }
+        gpio_config_t cfg = {.pin_bit_mask = 1ULL << pins[i],
+                             .mode = GPIO_MODE_INPUT};
+        gpio_config(&cfg);
+    }
+}
+
+static void pull_task(void *arg)
+{
+    (void) arg;
+    bool phase = false;
+    while (s_pull.run) {
+        phase = !phase;
+        pull_group(s_pull.lo, s_pull.n_lo, phase);
+        pull_group(s_pull.hi, s_pull.n_hi, !phase);
+        vTaskDelay(pdMS_TO_TICKS(450));
+    }
+    pull_release(s_pull.lo, s_pull.n_lo);
+    pull_release(s_pull.hi, s_pull.n_hi);
+    s_pull_task = NULL;
+    vTaskDelete(NULL);
+}
+
+static void pull_start(const int *lo, int n_lo, const int *hi, int n_hi)
+{
+    if (s_pull_task) {
+        return;
+    }
+    s_pull.n_lo = (n_lo > MAX_PULL) ? MAX_PULL : n_lo;
+    s_pull.n_hi = (n_hi > MAX_PULL) ? MAX_PULL : n_hi;
+    for (int i = 0; i < s_pull.n_lo; i++) { s_pull.lo[i] = lo[i]; }
+    for (int i = 0; i < s_pull.n_hi; i++) { s_pull.hi[i] = hi[i]; }
+    s_pull.run = true;
+    xTaskCreate(pull_task, "probe_pull", 2560, NULL, 3, &s_pull_task);
+}
+
+static void pull_stop(void)
+{
+    s_pull.run = false;
+    for (int i = 0; i < 60 && s_pull_task; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    probe_emitf("{\"t\":\"released\",\"what\":\"colour-line pulls\"}");
+}
+
 /* Announce what is about to be driven, as data rather than prose, so a
  * viewer can show it and a log can be read back. */
 static void announce(const char *what, const int *pins, int n, int level)
@@ -869,6 +968,7 @@ typedef enum {
     RGBT_STOP,      /* the operator stopped */
     RGBT_REFUSED,   /* not driven, and the reason was named */
     RGBT_LAMP,      /* the answer was about the backlight, not about this map */
+    RGBT_CONTROL,   /* the four control pins scan this panel; the sixteen do not */
 } rgb_try_t;
 
 /* Consent for the rgb path, asked once a run. Reset by probe_discover. */
@@ -891,11 +991,405 @@ static int rgb_pins(const probe_candidate_t *c, int *out)
     return n;
 }
 
+/* ---- the four pins first ------------------------------------------------
+ *
+ * See the block comment in logic.h for why the search decomposes this way.
+ * What lives here is the part that touches pins and asks a person.
+ *
+ * Two things this phase depends on, and both are stated rather than assumed.
+ *
+ * It needs the lamp. Every answer given about a dark panel is an answer about
+ * the lamp, and this question - "is anything at all on the glass" - is exactly
+ * the one a dark panel answers wrongly. So it runs only where the run has a
+ * proved backlight verdict, and where there is none it stands aside and lets
+ * the full trial run: that path carries the two lamp answers in its option
+ * list and can recover a verdict, after which every later map gets the phase.
+ *
+ * And it never rejects a map on its own. A "nothing" here means the four pins
+ * were wrong OR the pulls lost to something on the panel's inputs, and only
+ * the first of those is a finding. What it does with a "nothing" is decline to
+ * spend a twenty-pin trial on that pixel clock - which is what the pixel-clock
+ * retry ladder used to cost, one full trial per alternative. The map is still
+ * tried once on the control set that scanned, and where none scanned the
+ * refusal says which pins were driven and what was seen.
+ */
+#define CTL_SEEN_MAX 24
+
+/* Tuples this run has already asked about. 15 of the corpus's 42 rgb boards
+ * share one control tuple, so a shortlist of six rgb maps commonly contains
+ * two distinct tuples - and asking the same four pins twice spends the
+ * operator's attention to learn nothing. */
+static struct { signed char sig[4]; unsigned char ans; } s_ctl_seen[CTL_SEEN_MAX];
+static int s_ctl_n;
+
+#define CTL_SCANS  1
+#define CTL_SILENT 2
+
+static int ctl_recall(const signed char *sig)
+{
+    for (int i = 0; i < s_ctl_n; i++) {
+        if (!memcmp(s_ctl_seen[i].sig, sig, 4)) {
+            return s_ctl_seen[i].ans;
+        }
+    }
+    return 0;
+}
+
+static void ctl_record(const signed char *sig, unsigned char ans)
+{
+    for (int i = 0; i < s_ctl_n; i++) {
+        if (!memcmp(s_ctl_seen[i].sig, sig, 4)) {
+            s_ctl_seen[i].ans = ans;
+            return;
+        }
+    }
+    if (s_ctl_n < CTL_SEEN_MAX) {
+        memcpy(s_ctl_seen[s_ctl_n].sig, sig, 4);
+        s_ctl_seen[s_ctl_n++].ans = ans;
+    }
+}
+
+/* What the corpus knows about a control tuple: how many boards name it, the
+ * commonest panel size behind it, and every pin any of them uses as a colour
+ * line - written in the commonest map's own bus order, so the two halves of
+ * that list are the two bytes of the bus. */
+static const probe_rgb_control_t *ctl_corpus(const signed char *sig)
+{
+    for (size_t i = 0; i < PROBE_RGB_CONTROL_COUNT; i++) {
+        const probe_rgb_control_t *r = &PROBE_RGB_CONTROL[i];
+        if (r->de == sig[0] && r->vsync == sig[1] && r->hsync == sig[2]
+            && r->pclk == sig[3]) {
+            return r;
+        }
+    }
+    return NULL;
+}
+
+/* Consent for the rgb path, asked once a run.
+ *
+ * A separate decision from discover.go, because it is a materially bigger
+ * commitment than anything else this probe does - and it is asked before the
+ * four-pin phase rather than only before the twenty-pin one, because four
+ * outputs on unidentified hardware is smaller than twenty and is not zero. The
+ * question says both numbers, so a yes is given knowing which one it usually
+ * buys: most maps are now settled on four. */
+static bool rgb_consent(void)
+{
+    static const probe_option_t RGBGO[] = {
+        {"go",   "Yes - drive the RGB pins"},
+        {"stop", "No - skip the RGB maps"},
+    };
+    if (s_rgb_asked) {
+        return s_rgb_allowed;
+    }
+    s_rgb_asked = true;
+    s_rgb_allowed = probe_ask("rgb.go",
+                              "The next maps are RGB panels. Four pins are "
+                              "driven first - the clock and the syncs, which "
+                              "are what makes a panel scan - and the sixteen "
+                              "colour lines only where those four prove out, "
+                              "which is about 20 pins at a pixel clock. Pins "
+                              "the chip reserves and pins something else is "
+                              "driving are already excluded. Drive them?",
+                              PROBE_UI_BUTTONS, RGBGO, 2, 120000) == 0;
+    if (!s_rgb_allowed) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"rgb maps declined - they stay "
+                    "in the ranking and are not tried, which is a choice about "
+                    "risk rather than a finding about the board\"}");
+    }
+    return s_rgb_allowed;
+}
+
+/* One tuple, one question. Returns a pl_rgb_scan_t, or -1 when nothing was
+ * driven and the reason was named. */
+static int ctl_ask(const char *id, const signed char *sig, int w, int h,
+                   const signed char *data, int n_data,
+                   const char *const *state, pl_chip_t chip, unsigned pkgver,
+                   unsigned long long spoken_for)
+{
+    int bad = -1;
+    pl_rgb_ctl_t why = pl_rgb_control_check(sig, w, h, chip, pkgver, state,
+                                            spoken_for, &bad);
+    if (why != PL_RGB_CTL_OK) {
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb-control\","
+                    "\"pin\":%d,\"msg\":\"%s\"}", id, bad,
+                    pl_rgb_ctl_why(why));
+        return -1;
+    }
+    for (int i = 0; i < 4; i++) {
+        if (probe_pin_is_dangerous(sig[i])) {
+            probe_emitf("{\"t\":\"refused\",\"id\":\"%s\","
+                        "\"bus\":\"rgb-control\",\"pin\":%d,\"msg\":\"GPIO "
+                        "%d is one this run has been told to leave alone\"}",
+                        id, sig[i], sig[i]);
+            return -1;
+        }
+    }
+
+    int lo[MAX_PULL], hi[MAX_PULL], n_lo = 0, n_hi = 0;
+    pl_rgb_control_split(data, n_data, sig, chip, pkgver, state, spoken_for,
+                         lo, &n_lo, hi, &n_hi, MAX_PULL);
+    if (n_lo == 0 || n_hi == 0) {
+        /* Without both halves there is nothing to alternate, and a scanning
+         * panel would look exactly like a dead one - which is the failure this
+         * whole test is built to avoid, so it is refused rather than asked. */
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\","
+                    "\"bus\":\"rgb-control\",\"low\":%d,\"high\":%d,"
+                    "\"msg\":\"there is no usable colour line on one side of "
+                    "the bus to pull against the other, so a panel that scanned "
+                    "and one that did not would look the same - which is the "
+                    "question being asked\"}", id, n_lo, n_hi);
+        return -1;
+    }
+
+    pl_rgb_timing_t t;
+    if (pl_rgb_timing(w, h, &t) == PL_RGB_TIMING_NONE) {
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\","
+                    "\"bus\":\"rgb-control\",\"msg\":\"%s\"}", id,
+                    pl_rgb_ctl_why(PL_RGB_CTL_NO_SIZE));
+        return -1;
+    }
+    probe_panel_rgb_timing(&t);
+
+    probe_emitf("{\"t\":\"rgb_scan\",\"id\":\"%s\",\"pclk\":%d,\"de\":%d,"
+                "\"hsync\":%d,\"vsync\":%d,\"driven\":4,\"pulled\":%d,"
+                "\"size\":\"%dx%d\",\"pclk_hz\":%d,\"msg\":\"four pins "
+                "driven, %d colour lines pulled and none driven. A panel scans "
+                "on these four or on none, so one answer settles all four\"}",
+                id, sig[3], sig[0], sig[2], sig[1], n_lo + n_hi,
+                t.h_res, t.v_res, t.pclk_hz, n_lo + n_hi);
+
+    if (!probe_panel_rgb_control(id, sig, w, h)) {
+        probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"these four "
+                    "pins would not start the rgb peripheral - moving on\"}", id);
+        return -1;
+    }
+    pull_start(lo, n_lo, hi, n_hi);
+
+    probe_option_t opts[PL_RGB_SCAN_N];
+    for (int i = 0; i < PL_RGB_SCAN_N; i++) {
+        opts[i].value = pl_rgb_scan_value(i);
+        opts[i].label = pl_rgb_scan_label(i);
+    }
+    int a = PL_RGB_SCAN_AGAIN;
+    for (int look = 0; look < 4 && a == PL_RGB_SCAN_AGAIN; look++) {
+        /* "Show me again" costs nothing but another look here: the pulls go on
+         * alternating for as long as the question is open, so there is nothing
+         * to redraw and nothing that can fail while redrawing it. */
+        a = probe_ask("rgb.scan", pl_rgb_scan_question(), PROBE_UI_BUTTONS,
+                      opts, PL_RGB_SCAN_N, 120000);
+    }
+    pull_stop();
+    probe_panel_down();
+    if (a == PL_RGB_SCAN_AGAIN) {
+        return PL_RGB_SCAN_NOTHING;
+    }
+    return a;
+}
+
+/* The phase: the map's own control tuple first, then the pixel clocks the
+ * corpus has used that this map does not. Writes the index of whichever one
+ * scanned - 0 for the map's own, k for alt[k-1] - or leaves it at -1.
+ *
+ * The map's own tuple is first whatever it scores, for the same reason a
+ * matched board file is tried first: it is the specific claim being tested,
+ * and everything else here is a prior. On a board the corpus does contain,
+ * that makes the whole phase one question. */
+static int ctl_phase(const probe_candidate_t *c, const int *alt, int n_alt,
+                     const char *const *state, pl_chip_t chip, unsigned pkgver,
+                     unsigned long long spoken_for, bool *stopped)
+{
+    const probe_rgb_control_t *corp = NULL;
+    int asked = 0;
+    *stopped = false;
+    for (int k = 0; k <= n_alt; k++) {
+        signed char sg[4] = {c->sig[0], c->sig[1], c->sig[2],
+                             (signed char) (k ? alt[k - 1] : c->sig[3])};
+        int seen = ctl_recall(sg);
+        if (seen == CTL_SILENT) {
+            probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"pclk %d "
+                        "with DE %d, hsync %d, vsync %d was already put on the "
+                        "glass this run and nothing happened - not asking "
+                        "again\",\"pclk\":%d}", c->id, sg[3], sg[0], sg[2],
+                        sg[1], sg[3]);
+            continue;
+        }
+        if (seen == CTL_SCANS) {
+            return k;
+        }
+        /* The map's own colour bus where it has one. Where it does not - and
+         * ten corpus entries state signals with no data - the tuple's own
+         * colour set stands in, which is a fact about the boards that share
+         * those four pins rather than a guess about this one. */
+        const signed char *data = c->data;
+        int n_data = c->data_width;
+        if (n_data < 8) {
+            corp = ctl_corpus(sg);
+            if (corp) {
+                data = corp->data;
+                n_data = corp->n_data;
+            }
+        }
+        int w = c->width, h = c->height;
+        if (w <= 0 || h <= 0) {
+            corp = corp ? corp : ctl_corpus(sg);
+            if (corp) { w = corp->width; h = corp->height; }
+        }
+        asked++;
+        int a = ctl_ask(c->id, sg, w, h, data, n_data, state, chip, pkgver,
+                        spoken_for);
+        if (a == PL_RGB_SCAN_STOP) {
+            *stopped = true;
+            return -1;
+        }
+        if (a < 0) {
+            asked--;                    /* not driven, so not a question */
+            continue;
+        }
+        if (pl_rgb_scan_scanning(a)) {
+            ctl_record(sg, CTL_SCANS);
+            probe_emitf("{\"t\":\"control\",\"id\":\"%s\",\"pclk\":%d,"
+                        "\"de\":%d,\"hsync\":%d,\"vsync\":%d,\"saw\":\"%s\","
+                        "\"questions\":%d,\"msg\":\"this panel is scanning, so "
+                        "all four of these are right at once - a pixel clock or "
+                        "a DE on the wrong pin shows nothing at all. What is "
+                        "left is which sixteen pins carry the colour and in "
+                        "what order\"}", c->id, sg[3], sg[0], sg[2], sg[1],
+                        pl_rgb_scan_value(a), asked);
+            return k;
+        }
+        ctl_record(sg, CTL_SILENT);
+    }
+    return -1;
+}
+
+/* No candidate fitted, and the four pins are still a bounded question.
+ *
+ * This is the case the phase really unlocks. A shortlist that came out empty
+ * on an S3 has, until now, meant one of two things and no way to tell them
+ * apart: a bus this build cannot drive, or an rgb board whose wiring nobody
+ * has published. The second is not rare - the corpus is 199 wirings out of a
+ * market that has thousands - and it used to end the run.
+ *
+ * The four control pins do not need the wiring to be published. All 42 rgb
+ * boards in the corpus record all four, and they make sixteen tuples; four of
+ * those cover thirty boards. So this walks them in frequency order, four pins
+ * at a time, and a hit names the clock and the syncs of a board that is in no
+ * table anywhere.
+ *
+ * A hit is worth more than four pins, too. Fourteen of the fifteen tuples that
+ * have a colour bus at all have a data SET of exactly sixteen pins across
+ * every board that names them - 34 of the 39 complete entries - so what is
+ * left after a hit is the ORDER of sixteen known pins, which the stripe
+ * pattern reads off in a single draw. Tuples are ordered most-seen-first, ties
+ * broken towards the tuples that share pins with the ones already tried, since
+ * an unpublished board is likelier to be a variant of a published one than a
+ * wholly new wiring.
+ *
+ * Returns the index of whichever tuple scanned, or -1. */
+static int rgb_tuple_sweep(const char *const *state, pl_chip_t chip,
+                           unsigned pkgver, unsigned long long spoken_for)
+{
+    if (!pl_bus_drivable(PL_BUS_RGB, chip)) {
+        return -1;              /* the caller has already named the die */
+    }
+    if (probe_safe_mode()) {
+        return -1;
+    }
+    if (!probe_backlight_verdict(NULL, NULL)) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"the corpus's control tuples "
+                    "would be swept here, and they are not: with no backlight "
+                    "proved, 'is anything on the glass' is a question about the "
+                    "lamp. That is a gap in this run rather than a fact about "
+                    "the board\"}");
+        return -1;
+    }
+    probe_emitf("{\"t\":\"rgb_sweep\",\"tuples\":%d,\"msg\":\"no map fitted. "
+                "An rgb panel scans on four pins, and the reference set records "
+                "all four on all 42 of its rgb boards as only %d distinct "
+                "tuples - so which four this panel scans on is a bounded "
+                "question even for a board that is in no table. Four pins at a "
+                "time, most seen first\"}",
+                (int) PROBE_RGB_CONTROL_COUNT, (int) PROBE_RGB_CONTROL_COUNT);
+    if (!rgb_consent()) {
+        return -1;
+    }
+    int asked = 0;
+    for (size_t i = 0; i < PROBE_RGB_CONTROL_COUNT; i++) {
+        const probe_rgb_control_t *r = &PROBE_RGB_CONTROL[i];
+        signed char sg[4] = {r->de, r->vsync, r->hsync, r->pclk};
+        if (ctl_recall(sg)) {
+            continue;           /* a candidate already asked these four */
+        }
+        int a = ctl_ask("corpus control tuple", sg, r->width, r->height,
+                        r->data, r->n_data, state, chip, pkgver, spoken_for);
+        if (a == PL_RGB_SCAN_STOP) {
+            return -1;
+        }
+        if (a < 0) {
+            continue;           /* not driven, and the reason was named */
+        }
+        asked++;
+        if (pl_rgb_scan_scanning(a)) {
+            ctl_record(sg, CTL_SCANS);
+            probe_emitf("{\"t\":\"control\",\"source\":\"corpus sweep\","
+                        "\"pclk\":%d,\"de\":%d,\"hsync\":%d,\"vsync\":%d,"
+                        "\"boards\":%d,\"size\":\"%dx%d\",\"colour_lines\":%d,"
+                        "\"questions\":%d,\"saw\":\"%s\",\"msg\":\"this panel "
+                        "scans on these four pins. No pin map fitted it, so "
+                        "this is a board the reference set does not contain - "
+                        "and its clock and both syncs and DE are now facts "
+                        "rather than candidates. %d reference boards share "
+                        "these four, and the %d colour lines listed below are "
+                        "every pin any of them uses; what is left is which of "
+                        "them, in what order\"}",
+                        sg[3], sg[0], sg[2], sg[1], r->boards, r->width,
+                        r->height, r->n_data, asked, pl_rgb_scan_value(a),
+                        r->boards, r->n_data);
+            probe_emitf("{\"t\":\"boardfile\",\"id\":\"unknown rgb board\","
+                        "\"controller\":\"none - an rgb panel has no "
+                        "controller\",\"bus\":\"rgb\",\"partial\":true,"
+                        "\"de\":%d,\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
+                        "\"colour_candidates\":[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,"
+                        "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
+                        sg[0], sg[1], sg[2], sg[3],
+                        r->data[0], r->data[1], r->data[2], r->data[3],
+                        r->data[4], r->data[5], r->data[6], r->data[7],
+                        r->data[8], r->data[9], r->data[10], r->data[11],
+                        r->data[12], r->data[13], r->data[14], r->data[15],
+                        r->data[16], r->data[17], r->data[18], r->data[19]);
+            return (int) i;
+        }
+        ctl_record(sg, CTL_SILENT);
+    }
+    probe_emitf("{\"t\":\"note\",\"asked\":%d,\"msg\":\"none of the "
+                "reference set's control tuples put anything on the glass. "
+                "That is a real negative about four pins at a time, not a "
+                "shortlist running out - and what it leaves open is a board "
+                "whose clock and syncs are on pins no rgb design in the corpus "
+                "has ever used, or a panel whose colour inputs hold against a "
+                "45 kOhm pull\"}", asked);
+    return -1;
+}
+
+/* `fitted` gets the map as it was actually driven, which is not always the map
+ * that was handed in.
+ *
+ * The pixel-clock retry moves one pin, and the band ladder can exchange DE and
+ * VSYNC; both were being reported to the operator as the candidate's declared
+ * wiring. That was a real defect rather than a tidiness one - the boardfile
+ * line is what gets pasted into boards/ and carried to the flasher, so a run
+ * that drew with the clock on GPIO 0 was handing over a file saying GPIO 42,
+ * and the next person would flash a board that stays black. Found by a run on
+ * the 7" board, which is exactly that case: the corpus map says pclk 42 and
+ * nothing appeared until the retry moved it to 0. */
 static rgb_try_t try_rgb(const probe_candidate_t *c,
                          const char *const *state, pl_chip_t chip,
                          unsigned pkgver, unsigned long long spoken_for,
-                         bool *lamp_known, bool *bl_late)
+                         bool *lamp_known, bool *bl_late,
+                         probe_candidate_t *fitted)
 {
+    *fitted = *c;
     pl_rgb_timing_t t;
     pl_rgb_timing_src_t src = pl_rgb_timing(c->width, c->height, &t);
     if (src == PL_RGB_TIMING_NONE) {
@@ -985,36 +1479,10 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                                            : "computed from the resolution",
                 t.pclk_hz, t.h_res * t.v_res * 2, n_alt, cautions);
 
-    if (!s_rgb_asked) {
-        static const probe_option_t RGBGO[] = {
-            {"go",   "Yes - drive the RGB pins"},
-            {"stop", "No - skip the RGB maps"},
-        };
-        s_rgb_asked = true;
-        /* A separate consent from discover.go, because it is a materially
-         * bigger commitment than anything else this probe does. The backlight
-         * search drives one pin, or eight at the weakest strength, for as long
-         * as a question is open. This holds around twenty push-pull outputs at
-         * a megahertz clock for as long as the panel is up, on a board nobody
-         * has identified - and the whole point of the exercise is that the pin
-         * map might be wrong. */
-        s_rgb_allowed = probe_ask("rgb.go",
-                                  "The next maps are RGB panels: about 20 pins "
-                                  "driven at once, continuously, at a pixel "
-                                  "clock - far more than anything tried so far. "
-                                  "Pins the chip reserves and pins something "
-                                  "else is driving are already excluded. Drive "
-                                  "them?",
-                                  PROBE_UI_BUTTONS, RGBGO, 2, 120000) == 0;
-        if (!s_rgb_allowed) {
-            probe_emitf("{\"t\":\"note\",\"msg\":\"rgb maps declined - they stay "
-                        "in the ranking and are not tried, which is a choice "
-                        "about risk rather than a finding about the board\"}");
-        }
-    }
-    if (!s_rgb_allowed) {
+    if (!rgb_consent()) {
         return RGBT_REFUSED;
     }
+
 
     probe_option_t saw_opts[PL_RGB_SAW_N];
     for (int i = 0; i < PL_RGB_SAW_N; i++) {
@@ -1025,8 +1493,57 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
      * alone; once the lamp is known there is nothing for either to do. */
     size_t nsaw = *lamp_known ? PL_RGB_SAW_DARK : PL_RGB_SAW_N;
 
+    /* The four control pins, before the sixteen colour ones.
+     *
+     * This is where the pixel-clock ladder used to live: "nothing at all" is
+     * the signature of a clock on the wrong pin, so the map was retried with
+     * the clock moved - and each retry was another twenty-pin trial. The same
+     * question is answered here on four pins, so the ladder costs four-pin
+     * questions and the trial below runs once, on the set that scanned.
+     *
+     * It needs a lamp to be worth asking. "Is anything on the glass" answered
+     * about an unlit panel is a statement about the lamp, and this bus has no
+     * way to tell the difference - so with no verdict yet the phase stands
+     * aside and the full trial runs, which carries the two lamp answers and
+     * can go back and find one. Every map after that gets the phase. */
+    bool ctl_ran = false, ctl_stopped = false;
+    int ctl_k = -1;
+    if (probe_safe_mode()) {
+        probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"safe mode is "
+                    "on, so the four-pin scan test is not run - it needs pulls "
+                    "on the colour lines to make a scanning panel look "
+                    "different from a dead one\"}", c->id);
+    } else if (!probe_backlight_verdict(NULL, NULL)) {
+        probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"no backlight "
+                    "has been proved yet, so 'is anything on the glass' would "
+                    "be a question about the lamp rather than about these four "
+                    "pins. Going straight to the full map, which can say the "
+                    "lamp came on and send the run back for it\"}", c->id);
+    } else {
+        ctl_ran = true;
+        ctl_k = ctl_phase(c, alt, n_alt, state, chip, pkgver, spoken_for,
+                          &ctl_stopped);
+        if (ctl_stopped) {
+            return RGBT_STOP;
+        }
+        if (ctl_k < 0) {
+            probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"alternatives\":%d,"
+                        "\"msg\":\"nothing appeared on the glass for any of the "
+                        "%d control sets this map allows, with the colour lines "
+                        "pulled high and low against each other. A panel scans "
+                        "on those four pins or on none, so the sixteen were "
+                        "never driven - this map cost four pins rather than "
+                        "twenty\"}", c->id, n_alt + 1, n_alt + 1);
+            return RGBT_NOTHING;
+        }
+    }
+
     probe_candidate_t trial = *c;
-    for (int k = 0; k <= n_alt; k++) {
+    /* One pass where the phase named the clock, the old ladder where it did
+     * not run at all. */
+    int k_lo = ctl_ran ? ctl_k : 0;
+    int k_hi = ctl_ran ? ctl_k : n_alt;
+    for (int k = k_lo; k <= k_hi; k++) {
         if (k > 0) {
             trial.sig[3] = (int8_t) alt[k - 1];
             /* Back to the seed. Nothing appeared, so nothing was described and
@@ -1036,17 +1553,33 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
             (void) pl_rgb_timing(c->width, c->height, &t);
             trial.width = c->width;
             trial.height = c->height;
-            probe_emitf("{\"t\":\"rgb_pclk\",\"id\":\"%s\",\"msg\":\"nothing at all "
-                        "appeared, which on this bus means one thing far more "
-                        "often than anything else: no pixel clock, so nothing "
-                        "was shifted. Retrying the same map with the clock on "
-                        "GPIO %d - the corpus's next most common pixel clock "
-                        "that this map does not already use\",\"pclk\":%d,"
-                        "\"was\":%d}", c->id, alt[k - 1], alt[k - 1], c->sig[3]);
+            probe_emitf("{\"t\":\"rgb_pclk\",\"id\":\"%s\",\"msg\":\"%s GPIO "
+                        "%d - the corpus's next most common pixel clock that "
+                        "this map does not already use\",\"pclk\":%d,"
+                        "\"was\":%d,\"proved\":%s}", c->id,
+                        ctl_ran
+                          ? "the four-pin scan test found this panel scanning "
+                            "with the clock moved, so the map's own clock pin "
+                            "is the one thing wrong with it. Driving the full "
+                            "map with the clock on"
+                          : "nothing at all appeared, which on this bus means "
+                            "one thing far more often than anything else: no "
+                            "pixel clock, so nothing was shifted. Retrying the "
+                            "same map with the clock on",
+                        alt[k - 1], alt[k - 1], c->sig[3],
+                        ctl_ran ? "true" : "false");
         }
         /* Every correction rebuilds the bus, because on this bus the timing is
-         * the driver. Bounded, because each rung costs a question. */
-        for (int fix = 0; fix <= PL_RGB_CORRECTIONS; fix++) {
+         * the driver. Bounded, because each rung costs a question.
+         *
+         * Two counters rather than one, because there are two ladders and they
+         * are spent independently: the generic one pl_rgb_correct walks, and
+         * the one a scrolling band gets, which starts with the resolution
+         * rather than with a polarity. A step that costs neither - the lamp
+         * detour - consumes no rung of either. */
+        int fix = 0, band = 0;
+        for (int step = 0; step <= PL_RGB_CORRECTIONS + PL_RGB_BAND_RUNGS + 1;
+             step++) {
             probe_panel_rgb_timing(&t);
             if (!probe_panel_up_candidate(&trial) || !probe_bars()) {
                 probe_emitf("{\"t\":\"note\",\"msg\":\"this map would not "
@@ -1077,7 +1610,9 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                 return RGBT_REFUSED;
             }
             if (saw == PL_RGB_SAW_STRIPES) {
-                return RGBT_DREW;
+                *fitted = trial;
+                *fitted = trial;
+            return RGBT_DREW;
             }
             if (saw == PL_RGB_SAW_COLOURS) {
                 /* Pixels are landing where they were addressed, which settles
@@ -1086,7 +1621,9 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                  * warns about exactly that: its rgb data[] channel labels
                  * disagree between sources for the same board. This is a
                  * verdict with a known cosmetic fault, not a failure. */
-                return RGBT_CLOSE;
+                *fitted = trial;
+                *fitted = trial;
+            return RGBT_CLOSE;
             }
             if (saw == PL_RGB_SAW_DARK) {
                 int bp = c->sig[pl_backlight_slot(PL_BUS_RGB)];
@@ -1121,11 +1658,11 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                     *bl_late = true;
                 }
                 nsaw = PL_RGB_SAW_DARK;     /* bounded to once a run */
-                /* This costs no rung of the correction ladder: nothing about
-                 * the timing was described, and the question that was answered
-                 * was about the lamp. Bounded anyway, because the option is
-                 * gone from the list now and cannot be chosen twice. */
-                fix--;
+                /* This costs no rung of either correction ladder: nothing
+                 * about the timing was described, and the question that was
+                 * answered was about the lamp. Bounded anyway, because the
+                 * option is gone from the list now and cannot be chosen
+                 * twice. */
                 continue;                   /* draw it again and ask again */
             }
             if (saw == PL_RGB_SAW_NOTHING) {
@@ -1136,6 +1673,75 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
              * the right pin, DE is on the right pin, and sixteen colour lines
              * are landing somewhere. Correct what was described. */
             const char *what = NULL;
+
+            /* A band scrolling through a lit screen gets its own ladder, and
+             * it starts with the resolution.
+             *
+             * Measured on the 7" board: the corpus map declares 480x272 and
+             * the glass is 800x480, and what that looked like was a white
+             * field with a black/white band scrolling top to bottom. Sync is
+             * present - something is being clocked and displayed - and the
+             * frame geometry is wrong, which is a size before it is a
+             * polarity. Going to the DE idle level first, which is what the
+             * generic ladder does, is what produced that state and could not
+             * get out of it. */
+            if (saw == PL_RGB_SAW_BAND && band < PL_RGB_BAND_RUNGS) {
+                pl_rgb_band_t rung = pl_rgb_band_rung(band);
+                int nw = 0, nh = 0;
+                if (rung == PL_RGB_BAND_SIZE
+                    && pl_rgb_other_size(c->width, c->height, band, &nw, &nh)) {
+                    /* Reseed from the new size rather than editing the porches
+                     * of the old one: on this bus the resolution IS the driver,
+                     * and 800x480 wants a different back porch from 480x272 -
+                     * which is a fact the seed table already carries. */
+                    band++;
+                    (void) pl_rgb_timing(nw, nh, &t);
+                    trial.width = (int16_t) t.h_res;
+                    trial.height = (int16_t) t.v_res;
+                    probe_emitf("{\"t\":\"rgb_fix\",\"id\":\"%s\","
+                                "\"saw\":\"band\",\"attempt\":%d,\"did\":\"the "
+                                "map's declared %dx%d is what a harvested "
+                                "project built for, not what the glass is - "
+                                "retried as %dx%d, the corpus's next most "
+                                "common rgb panel\",\"pclk_hz\":%d,"
+                                "\"size\":\"%dx%d\"}",
+                                c->id, band, c->width, c->height, nw, nh,
+                                t.pclk_hz, t.h_res, t.v_res);
+                    continue;
+                }
+                if (rung == PL_RGB_BAND_SIZE) {
+                    /* No size left to try. Skip to the rung that is not a
+                     * size - as an attempt index, not as the enum value, which
+                     * are two different numbers and mixing them left the swap
+                     * rung re-entering itself. */
+                    band = 2;
+                    rung = pl_rgb_band_rung(band);
+                }
+                if (rung == PL_RGB_BAND_DE_VSYNC) {
+                    /* A change to the pin map, not to the timing, which is why
+                     * pl_rgb_correct cannot make it. Measured: this board's
+                     * corpus entry says de 40 / vsync 41 and the file derived
+                     * from its schematic says de 41 / vsync 40. With the two
+                     * exchanged the panel still scans, because both pins carry
+                     * a real signal - so this shows as a band and never as
+                     * nothing, and it is the reason the four-pin scan phase
+                     * cannot separate them either. */
+                    band++;
+                    int8_t was_de = trial.sig[0];
+                    trial.sig[0] = trial.sig[1];
+                    trial.sig[1] = was_de;
+                    probe_emitf("{\"t\":\"rgb_fix\",\"id\":\"%s\","
+                                "\"saw\":\"band\",\"attempt\":%d,\"did\":\"DE "
+                                "and VSYNC exchanged - both carry a real signal "
+                                "either way round, so this is the fault that "
+                                "scans and still shows no picture\",\"de\":%d,"
+                                "\"vsync\":%d}", c->id, band, trial.sig[0],
+                                trial.sig[1]);
+                    continue;
+                }
+                band = PL_RGB_BAND_RUNGS;   /* on to the polarities, below */
+            }
+
             if (fix < PL_RGB_CORRECTIONS
                 && pl_rgb_correct(&t, (pl_rgb_saw_t) saw, fix, &what)) {
                 /* A correction may change the active size, and on this bus the
@@ -1146,10 +1752,11 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                  * that was cropped by us rather than by the panel. */
                 trial.width = (int16_t) t.h_res;
                 trial.height = (int16_t) t.v_res;
+                fix++;
                 probe_emitf("{\"t\":\"rgb_fix\",\"id\":\"%s\",\"saw\":\"%s\","
                             "\"attempt\":%d,\"did\":\"%s\",\"pclk_hz\":%d,"
                             "\"size\":\"%dx%d\"}",
-                            c->id, pl_rgb_saw_value(saw), fix + 1, what,
+                            c->id, pl_rgb_saw_value(saw), fix, what,
                             t.pclk_hz, t.h_res, t.v_res);
                 continue;
             }
@@ -1165,9 +1772,29 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                         "at all - and what is left is a timing number nobody has "
                         "written down for this panel\"}",
                         c->id, pl_rgb_saw_value(saw));
+            *fitted = trial;
             return RGBT_CLOSE;
         }
         probe_panel_down();
+    }
+    if (ctl_ran) {
+        /* This is a different result from "nothing appeared", and the
+         * difference is the whole point of asking the four pins first. The
+         * panel scanned a moment ago on these exact four, at this exact
+         * timing, so the clock, DE and both syncs are right and the frame is
+         * being drawn. Sixteen colour lines went out and the glass stayed
+         * black, which means those sixteen pins are the wrong sixteen - a
+         * statement about the colour bus, which used to be indistinguishable
+         * from a statement about the clock. */
+        probe_emitf("{\"t\":\"control\",\"id\":\"%s\",\"pclk\":%d,\"de\":%d,"
+                    "\"hsync\":%d,\"vsync\":%d,\"colour_lines\":false,"
+                    "\"msg\":\"these four pins scan this panel and the sixteen "
+                    "this map names put nothing on it. The control set is a "
+                    "finding worth writing down; the colour bus is not this "
+                    "map's\"}", c->id, trial.sig[3], c->sig[0], c->sig[2],
+                    c->sig[1]);
+        *fitted = trial;
+        return RGBT_CONTROL;
     }
     return RGBT_NOTHING;
 }
@@ -1184,6 +1811,7 @@ bool probe_discover(void)
      * somebody. */
     s_rgb_asked = false;
     s_rgb_allowed = false;
+    s_ctl_n = 0;
 
     /* Before anything is measured, driven or asked: does the run already know
      * what this is, and is it something this build cannot drive at all?
@@ -1991,6 +2619,8 @@ rank_again:
      * it is not, a "nothing" answer is about the lamp and not about the map. */
     bool lamp_known = (backlight >= 0);
     bool bl_late = false, had_dark_trials = false;
+    /* The corpus control-tuple sweep runs at most once a run. */
+    bool swept = false;
 retry_lit:
     for (int i = 0; i < n; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[order[i]];
@@ -2006,8 +2636,9 @@ retry_lit:
              * and PROBING.md's rule 2 says what happens then: the honest answer
              * is not on the list, so it gets answered anyway and answered
              * wrongly. */
+            static probe_candidate_t fitted;
             rgb_try_t r = try_rgb(c, state, chipkind, pkgver, spoken_for,
-                                  &lamp_known, &bl_late);
+                                  &lamp_known, &bl_late, &fitted);
             if (r == RGBT_STOP) {
                 probe_panel_down();
                 return false;
@@ -2046,12 +2677,30 @@ retry_lit:
                             "\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
                             "\"backlight\":%d,\"data\":[%d,%d,%d,%d,%d,%d,%d,"
                             "%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
-                            c->id, c->controller, c->aliases, c->sig[0],
-                            c->sig[1], c->sig[2], c->sig[3], c->sig[4],
-                            c->data[0], c->data[1], c->data[2], c->data[3],
-                            c->data[4], c->data[5], c->data[6], c->data[7],
-                            c->data[8], c->data[9], c->data[10], c->data[11],
-                            c->data[12], c->data[13], c->data[14], c->data[15]);
+                            c->id, c->controller, c->aliases, fitted.sig[0],
+                            fitted.sig[1], fitted.sig[2], fitted.sig[3],
+                            fitted.sig[4],
+                            fitted.data[0], fitted.data[1], fitted.data[2],
+                            fitted.data[3], fitted.data[4], fitted.data[5],
+                            fitted.data[6], fitted.data[7], fitted.data[8],
+                            fitted.data[9], fitted.data[10], fitted.data[11],
+                            fitted.data[12], fitted.data[13], fitted.data[14],
+                            fitted.data[15]);
+                if (memcmp(fitted.sig, c->sig, sizeof(c->sig))
+                    || fitted.width != c->width
+                    || fitted.height != c->height) {
+                    probe_emitf("{\"t\":\"note\",\"id\":\"%s\","
+                                "\"msg\":\"and the pin map above is not the one "
+                                "that was ranked: this run corrected it while "
+                                "driving it. The corpus says pclk %d, DE %d, "
+                                "vsync %d, %dx%d; what drew is pclk %d, DE %d, "
+                                "vsync %d, %dx%d. The corrected one is the "
+                                "board\",\"corpus_pclk\":%d,\"pclk\":%d}",
+                                c->id, c->sig[3], c->sig[0], c->sig[1],
+                                c->width, c->height, fitted.sig[3],
+                                fitted.sig[0], fitted.sig[1], fitted.width,
+                                fitted.height, c->sig[3], fitted.sig[3]);
+                }
                 probe_emitf("{\"t\":\"note\",\"msg\":\"the timing above is "
                             "this build's, not this board's - it was seeded from "
                             "the resolution and corrected from what you "
@@ -2366,6 +3015,53 @@ retry_lit:
                     "panel lit.\"}");
         had_dark_trials = false;
         goto retry_lit;
+    }
+
+    /* The shortlist is empty and nothing drew. On a die that can clock an rgb
+     * panel there is one more bounded question, and it does not need this
+     * board to be in the corpus at all: which four pins does it scan on.
+     *
+     * Once a tuple answers, the maps that carry it are a shortlist built from
+     * this board's own behaviour rather than from a loading score - so the
+     * list is rebuilt and walked again, and the phase costs nothing the second
+     * time because the tuple is already in this run's cache. Once per run:
+     * the sweep is what produced the new list, so running it against the list
+     * it produced would only ever produce the same one. */
+    if (!swept) {
+        swept = true;
+        int hit = rgb_tuple_sweep(state, chipkind, pkgver, spoken_for);
+        if (hit >= 0) {
+            const probe_rgb_control_t *r = &PROBE_RGB_CONTROL[hit];
+            int m = 0;
+            for (size_t i = 0; i < PROBE_CANDIDATE_COUNT && m < TRY_LIMIT; i++) {
+                const probe_candidate_t *c = &PROBE_CANDIDATES[i];
+                if (c->bus != BUS_RGB || c->data_width < 8) {
+                    continue;
+                }
+                if (c->sig[0] != r->de || c->sig[1] != r->vsync
+                    || c->sig[2] != r->hsync || c->sig[3] != r->pclk) {
+                    continue;
+                }
+                order[m++] = (int) i;
+            }
+            if (m > 0) {
+                n = m;
+                probe_emitf("{\"t\":\"note\",\"maps\":%d,\"msg\":\"%d "
+                            "reference maps are wired to the four pins this "
+                            "panel just scanned on. They were not in the "
+                            "shortlist - nothing measurable ranked them there - "
+                            "and they are now the only maps worth trying, on "
+                            "evidence from this board rather than from a "
+                            "score\"}", m, m);
+                goto retry_lit;
+            }
+            probe_emitf("{\"t\":\"note\",\"msg\":\"and no reference map "
+                        "states a complete colour bus on those four pins, so "
+                        "the four are the whole finding. They are worth writing "
+                        "into a board file: the sixteen that are left are an "
+                        "order, which the stripe pattern names in one draw once "
+                        "somebody has the set\"}");
+        }
     }
 
     /* Out of candidates is not the end of the road - the best-scoring map may

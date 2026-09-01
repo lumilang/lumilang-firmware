@@ -323,6 +323,98 @@ def main():
     a("#define PROBE_REF_COUNT %d" % nref_rows)
     a("")
 
+    # The four pins that make an RGB panel scan, counted across the reference
+    # set.
+    #
+    # An RGB panel is a shift register with a row driver. pclk, hsync, vsync
+    # and DE are what make it scan at all; the sixteen colour lines only decide
+    # what appears once it is scanning. So those four are worth counting as a
+    # *tuple* rather than per role - a board's four are wired together, and the
+    # combination is what has to be right before anything can be seen.
+    #
+    # Measured on the corpus: 42 RGB boards, all four pins recorded on every
+    # one, and only 16 distinct tuples. Four of them cover 30 boards. And the
+    # tuple very nearly determines the colour bus too - 14 of the 15 tuples
+    # that have a data bus at all have a data *set* of exactly sixteen pins
+    # across every board that names them, covering 34 of the 39 complete
+    # entries. Within a tuple what varies is the order, which is a question the
+    # stripe pattern answers in one draw.
+    #
+    # `data` is written in the order the commonest complete map behind the
+    # tuple uses, so index 0-7 is that map's low byte and 8-15 its high byte.
+    # Pins only other maps use are appended. The order matters because the
+    # scan test pulls one byte up and the other down: on RGB565 that is a blue
+    # against a yellow rather than a bright against a dark, and a backlight
+    # cannot change hue.
+    rgbctl = {}
+    if ref_path.exists():
+        for rb in (yaml.safe_load(ref_path.read_text()) or {}).get("boards", []):
+            if (rb.get("panel") or {}).get("bus") != "rgb":
+                continue
+            pn = rb.get("pins") or {}
+            key = tuple(pn.get(k) if isinstance(pn.get(k), int) else PIN_UNKNOWN
+                        for k in ("pclk", "de", "hsync", "vsync"))
+            e = rgbctl.setdefault(key, {"n": 0, "orders": {}, "sizes": {}})
+            e["n"] += 1
+            data = tuple(x for x in (pn.get("data") or []) if isinstance(x, int)
+                         and 0 <= x <= 48)
+            if len(data) == 16:
+                e["orders"][data] = e["orders"].get(data, 0) + 1
+            elif data:
+                e["orders"].setdefault(data, 0)
+            pa = rb.get("panel") or {}
+            if isinstance(pa.get("width"), int) and isinstance(pa.get("height"), int):
+                sz = (pa["width"], pa["height"])
+                e["sizes"][sz] = e["sizes"].get(sz, 0) + 1
+    a("/* The four pins that make an RGB panel scan, as tuples, most seen")
+    a(" * first. Counted across the reference set: 16 tuples over 42 boards,")
+    a(" * four of which cover 30. `data` is every pin any board behind the")
+    a(" * tuple uses as a colour line, written in the commonest map's own")
+    a(" * order so the two halves are the two bytes of the bus. */")
+    a("typedef struct {")
+    a("    int8_t pclk, de, hsync, vsync;")
+    a("    int16_t width, height;   /* the commonest panel size behind it */")
+    a("    uint8_t boards;          /* corpus entries naming this tuple */")
+    a("    uint8_t n_data;")
+    a("    int8_t data[20];")
+    a("} probe_rgb_control_t;")
+    a("")
+    a("static const probe_rgb_control_t PROBE_RGB_CONTROL[] = {")
+    # Most seen first, and ties broken by how many pins the tuple shares with
+    # the ones already ahead of it. That is not cosmetic: the corpus's top two
+    # tuples differ only in DE and VSYNC being swapped, and a board this table
+    # does not contain is far likelier to be a variant of one it does - a pin
+    # or two moved - than a wholly new wiring. Trying the near neighbour next
+    # is therefore the cheapest question available after a "nothing".
+    order, remaining, placed = [], dict(rgbctl), set()
+    while remaining:
+        key = max(remaining,
+                  key=lambda k: (remaining[k]["n"],
+                                 len(set(k) & placed),
+                                 tuple(-v for v in k)))
+        order.append((key, remaining.pop(key)))
+        placed |= {v for v in key if v >= 0}
+    nctl = 0
+    for key, e in order:
+        best = max(e["orders"].items(), key=lambda kv: (kv[1], -len(kv[0])),
+                   default=((), 0))[0] if e["orders"] else ()
+        data = list(best)
+        for order in e["orders"]:
+            for x in order:
+                if x not in data:
+                    data.append(x)
+        data = data[:20]
+        sz = max(e["sizes"].items(), key=lambda kv: (kv[1], kv[0]))[0] \
+            if e["sizes"] else (0, 0)
+        a("    {%d, %d, %d, %d, %d, %d, %d, %d, {%s}}," % (
+            key[0], key[1], key[2], key[3], sz[0], sz[1], e["n"], len(data),
+            ", ".join(str(x) for x in (data + [PIN_UNKNOWN] * 20)[:20])))
+        nctl += 1
+    a("};")
+    a("")
+    a("#define PROBE_RGB_CONTROL_COUNT %d" % nctl)
+    a("")
+
     # Pin maps the probe can actually *try* on a board that is in no board
     # file. Deduplicated by wiring, because trying the same map twice under
     # two names wastes the operator's attention, which is the scarce resource.

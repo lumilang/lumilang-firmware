@@ -96,6 +96,18 @@ static bool s_sync_draw;
 static pl_rgb_timing_t s_rgb_timing;
 static bool s_rgb_timing_set;
 
+/* Whether the next rgb bring-up is the four control pins alone.
+ *
+ * Not a different driver and not a different peripheral - the same
+ * esp_lcd_new_rgb_panel, the same timing, the same frame buffer in the same
+ * PSRAM, with -1 in the sixteen data_gpio_nums. The IDF driver guards every
+ * data line with `>= 0` before it routes the signal to a pad, so the sixteen
+ * simply never reach the outside; everything the panel needs in order to scan
+ * is generated exactly as it would be in a full trial. That identity is the
+ * point: a control set proved this way is proved for the trial that follows,
+ * because nothing about the peripheral's configuration differs between them. */
+static bool s_rgb_control_only;
+
 void probe_panel_rgb_timing(const pl_rgb_timing_t *t)
 {
     if (t) {
@@ -556,11 +568,19 @@ static bool rgb_panel_up(const probe_board_t *b)
                 t.de_idle_high ? "true" : "false",
                 t.pclk_active_neg ? "true" : "false", (unsigned) fb);
     probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
-                "\"bus\":\"rgb-16\",\"size\":\"%dx%d\",\"up\":true,"
-                "\"note\":\"no init sequence was sent - an rgb panel has no "
-                "controller to send one to, so this is the timing and the pins "
-                "alone\"}",
-                b->id, b->controller, t.h_res, t.v_res);
+                "\"bus\":\"%s\",\"size\":\"%dx%d\",\"up\":true,"
+                "\"note\":\"%s\"}",
+                b->id, b->controller,
+                s_rgb_control_only ? "rgb-control" : "rgb-16",
+                t.h_res, t.v_res,
+                s_rgb_control_only
+                  ? "the four control pins only. Sixteen data_gpio_nums are -1, "
+                    "which the rgb driver skips rather than routes, so the "
+                    "peripheral clocks and syncs exactly as it would in a full "
+                    "trial and no colour line reaches a pad"
+                  : "no init sequence was sent - an rgb panel has no "
+                    "controller to send one to, so this is the timing and the "
+                    "pins alone");
     return true;
 }
 #else
@@ -1300,6 +1320,43 @@ bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms)
 /* probe_panel_up keeps the pointer it is given, so the scratch board a
  * candidate is unpacked into has to outlive the call. */
 static probe_board_t s_scratch;
+
+/* Four pins, and nothing else.
+ *
+ * `sig` is the candidate layout - de, vsync, hsync, pclk - and the run's proved
+ * backlight comes from backlight_pin() like every other bring-up, so this
+ * inherits the lamp rather than restating it. The sixteen data entries are
+ * PIN_UNKNOWN, which lcd_pin turns into the -1 the driver skips.
+ *
+ * Everything else about the panel is the same object a full trial builds: the
+ * caller has already set the timing with probe_panel_rgb_timing(), the frame
+ * buffer is the same size in the same PSRAM and the DMA reads it the same way.
+ * That is deliberate. A cheaper bring-up - no frame buffer, a bounce buffer in
+ * internal RAM - would put different pressure on the memory the pixel clock is
+ * bounded by, and then "it scanned during the four-pin test" would not carry
+ * over to the trial that follows it. */
+bool probe_panel_rgb_control(const char *id, const signed char *sig,
+                             int width, int height)
+{
+    memset(&s_scratch, 0, sizeof(s_scratch));
+    s_scratch.id = id;
+    s_scratch.name = "control pins only";
+    s_scratch.controller = "none - an rgb panel has no controller";
+    s_scratch.bus = BUS_RGB;
+    s_scratch.width = (int16_t) width;
+    s_scratch.height = (int16_t) height;
+    for (int i = 0; i < 7; i++)  { s_scratch.sig[i] = PIN_UNKNOWN; }
+    for (int i = 0; i < 4; i++)  { s_scratch.sig[i] = sig[i]; }
+    for (int i = 0; i < 16; i++) { s_scratch.data[i] = PIN_UNKNOWN; }
+    s_scratch.data_width = 0;
+    for (int i = 0; i < 4; i++)  { s_scratch.touch[i] = PIN_UNKNOWN; }
+    s_scratch.touch_controller = "unknown";
+    s_scratch.touch_addr = "0x00";
+    s_rgb_control_only = true;
+    bool ok = probe_panel_up(&s_scratch);
+    s_rgb_control_only = false;
+    return ok;
+}
 
 bool probe_panel_up_candidate(const probe_candidate_t *c)
 {

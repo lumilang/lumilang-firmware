@@ -356,6 +356,40 @@ static const probe_ref_board_t PROBE_REF[] = {
 
 #define PROBE_REF_COUNT 34
 
+/* The four pins that make an RGB panel scan, as tuples, most seen
+ * first. Counted across the reference set: 16 tuples over 42 boards,
+ * four of which cover 30. `data` is every pin any board behind the
+ * tuple uses as a colour line, written in the commonest map's own
+ * order so the two halves are the two bytes of the bus. */
+typedef struct {
+    int8_t pclk, de, hsync, vsync;
+    int16_t width, height;   /* the commonest panel size behind it */
+    uint8_t boards;          /* corpus entries naming this tuple */
+    uint8_t n_data;
+    int8_t data[20];
+} probe_rgb_control_t;
+
+static const probe_rgb_control_t PROBE_RGB_CONTROL[] = {
+    {42, 40, 39, 41, 800, 480, 15, 16, {8, 3, 46, 9, 1, 5, 6, 7, 15, 16, 4, 45, 48, 47, 21, 14, -1, -1, -1, -1}},
+    {21, 18, 16, 17, 480, 480, 7, 20, {11, 12, 13, 14, 0, 8, 20, 3, 46, 9, 10, 4, 5, 6, 7, 15, 45, 19, 2, 1}},
+    {42, 41, 39, 40, 800, 480, 4, 16, {15, 7, 6, 5, 4, 9, 46, 3, 8, 16, 1, 14, 21, 47, 48, 45, -1, -1, -1, -1}},
+    {7, 5, 46, 3, 800, 480, 4, 16, {14, 38, 18, 17, 10, 39, 0, 45, 48, 47, 21, 1, 2, 42, 41, 40, -1, -1, -1, -1}},
+    {39, 40, 42, 41, 480, 480, 1, 16, {18, 8, 3, 46, 10, 14, 13, 12, 11, 16, 17, 45, 48, 47, 0, 21, -1, -1, -1, -1}},
+    {0, 40, 39, 41, 800, 480, 1, 16, {45, 48, 47, 21, 14, 5, 6, 7, 15, 16, 4, 8, 3, 46, 9, 1, -1, -1, -1, -1}},
+    {9, 17, 46, 3, 480, 480, 1, 16, {10, 11, 12, 13, 14, 21, 47, 48, 45, 38, 39, 40, 41, 42, 2, 1, -1, -1, -1, -1}},
+    {9, 39, 5, 38, 800, 480, 1, 16, {10, 11, 12, 13, 14, 21, 0, 46, 3, 8, 18, 17, 16, 15, 7, 6, -1, -1, -1, -1}},
+    {41, 40, 38, 39, 480, 480, 1, 16, {8, 18, 17, 16, 0, 13, 12, 11, 10, 9, 3, 15, 48, 47, 21, 14, -1, -1, -1, -1}},
+    {1, 2, 41, 42, 0, 0, 1, 0, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}},
+    {7, 15, 6, 5, 376, 960, 1, 16, {19, 8, 18, 17, 16, 11, 10, 9, 46, 3, 20, 47, 21, 14, 13, 12, -1, -1, -1, -1}},
+    {21, 45, 5, 4, 480, 480, 1, 16, {39, 40, 41, 42, 2, 0, 9, 14, 47, 48, 3, 6, 7, 15, 16, 8, -1, -1, -1, -1}},
+    {42, 45, 47, 41, 480, 480, 1, 16, {21, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 7, 6, 5, 3, 2, -1, -1, -1, -1}},
+    {45, 39, 40, 48, 480, 480, 1, 16, {10, 16, 9, 15, 46, 8, 13, 18, 12, 11, 17, 47, 41, 0, 42, 14, -1, -1, -1, -1}},
+    {40, 43, 44, 45, 800, 480, 1, 16, {8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 33, 34, 35, 36, -1, -1, -1, -1}},
+    {14, 13, 11, 12, 480, 480, 1, 16, {2, 17, 16, 1, 15, 41, 46, 3, 42, 8, 18, 10, 9, 40, 20, 19, -1, -1, -1, -1}},
+};
+
+#define PROBE_RGB_CONTROL_COUNT 16
+
 /* Candidate pin maps for a board we do not have. Lean on purpose: this
  * is the table that makes discovery finite - blind, an ordered 16-pin
  * bus out of ~30 usable GPIOs is 3e21 possibilities. */

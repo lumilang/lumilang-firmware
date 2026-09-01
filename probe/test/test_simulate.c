@@ -710,6 +710,217 @@ static void sweep_offbus(role_t bl_role)
            "    cannot be measured, so the refusal has to be the exact one.\n");
 }
 
+/* ======================================================================
+ * Part 3 - the four control pins, before the sixteen colour ones
+ *
+ * The trial that drives twenty pins is the riskiest thing this probe does, and
+ * it was also the only way it had of asking "is this panel scanning at all".
+ * The control-first phase separates those: four pins - pclk, DE, hsync, vsync
+ * - are what makes a panel scan, and one question about them settles all four,
+ * because a panel scans on all of them or on none.
+ *
+ * Nothing here can prove that a panel lights up; no offline test can. What it
+ * can do is check every claim the phase rests on against the corpus it was
+ * derived from, which is where a design like this quietly stops being true:
+ *
+ *   - that a map's own control tuple is drivable on its own board, so the
+ *     phase never refuses the board it is standing on;
+ *   - that every map's tuple is in the swept table, so the bounded search
+ *     covers the boards it claims to;
+ *   - what a KNOWN board costs (its own tuple is tried first) against what an
+ *     UNKNOWN one costs (its position in the frequency-ordered sweep);
+ *   - that the discriminator works for every one of them - both halves of the
+ *     colour bus non-empty, or a scanning panel and a dead one look the same
+ *     and the whole phase reports the opposite of the truth;
+ *   - and the claim the payoff rests on: that a control tuple very nearly
+ *     determines the sixteen colour pins, so a hit on a board the corpus does
+ *     not contain leaves an ORDER rather than a search.
+ * ==================================================================== */
+
+/* Would the sweep ask about this tuple at all on this chip? A tuple whose pins
+ * the chip reserves, or which has no panel size or no colour bus behind it, is
+ * skipped without a question - so it must not be counted as one. */
+static bool tuple_askable(const probe_rgb_control_t *r, pl_chip_t chip)
+{
+    signed char sg[4] = {r->de, r->vsync, r->hsync, r->pclk};
+    if (pl_rgb_control_check(sg, r->width, r->height, chip, 0, NULL, 0, NULL)
+        != PL_RGB_CTL_OK) {
+        return false;
+    }
+    int lo[24], hi[24], n_lo = 0, n_hi = 0;
+    pl_rgb_control_split(r->data, r->n_data, sg, chip, 0, NULL, 0,
+                         lo, &n_lo, hi, &n_hi, 24);
+    return n_lo > 0 && n_hi > 0;
+}
+
+static void sweep_control(void)
+{
+    const pl_chip_t chip = PL_CHIP_S3;
+    printf("\nsweep - the four control pins, over every complete rgb map\n");
+
+    /* The table the sweep walks, checked before anything is measured against
+     * it. Every row is a tuple some corpus board is actually wired to. */
+    int askable = 0, sixteen = 0, with_bus = 0;
+    for (size_t i = 0; i < PROBE_RGB_CONTROL_COUNT; i++) {
+        const probe_rgb_control_t *r = &PROBE_RGB_CONTROL[i];
+        if (r->n_data) {
+            with_bus++;
+            if (r->n_data == 16) sixteen++;
+        }
+        if (tuple_askable(r, chip)) askable++;
+        if (i) {
+            checkf(PROBE_RGB_CONTROL[i - 1].boards >= r->boards,
+                   "the sweep table is out of frequency order at row %d, which "
+                   "is what makes the bounded search bounded in the useful "
+                   "direction", (int) i);
+        }
+    }
+    printf("  %d tuples over 42 boards; %d askable on an S3, "
+           "%d state a colour bus, %d of those state exactly sixteen pins\n",
+           (int) PROBE_RGB_CONTROL_COUNT, askable, with_bus, sixteen);
+    /* The claim the payoff rests on. If a tuple pinned down nothing about the
+     * colour bus, a hit on an unknown board would be four pins and a shrug. */
+    checkf(sixteen * 100 / with_bus >= 90,
+           "only %d of %d tuples with a colour bus pin it down to exactly "
+           "sixteen pins - the phase's payoff on an unknown board is that a "
+           "hit leaves an order rather than a search", sixteen, with_bus);
+
+    int maps = 0, drivable = 0, in_table = 0, split_ok = 0, set_determined = 0;
+    int worst_unknown = 0, total_unknown = 0, within_four = 0;
+    int pins_full = 0, pins_ctl = 0;
+    for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+        const probe_candidate_t *c = &PROBE_CANDIDATES[i];
+        if (c->bus != BUS_RGB || c->data_width < 16) {
+            continue;
+        }
+        board_t b;
+        synthesize(c, chip, ROLE_BACKLIGHT, &b);
+        /* korvo-1's colour bus runs on GPIO 33-36 and its syncs on 43/44 -
+         * octal flash and PSRAM on one set, the console UART on the other. No
+         * S3 build can have either, and the ranking already discards it, so
+         * the phase is never asked about it. */
+        if (pl_score_candidate(c->sig, c->data, c->data_width,
+                               (pl_bus_t) c->bus, chip, 0, b.state, 0ULL,
+                               NULL, NULL) < 0) {
+            continue;
+        }
+        maps++;
+
+        /* 1. The phase must not refuse the board it is standing on. Every pin
+         *    on it reads as the job that map gives it, which is the same model
+         *    part 1 calibrated against real hardware. */
+        int bad = -1;
+        pl_rgb_ctl_t why = pl_rgb_control_check(c->sig, c->width, c->height,
+                                                chip, 0, b.state, 0ULL, &bad);
+        if (why == PL_RGB_CTL_OK) {
+            drivable++;
+        } else {
+            printf("    %s: its own control set is refused on its own board "
+                   "- %s, pin %d\n", c->id, pl_rgb_ctl_why(why), bad);
+        }
+
+        /* 2. Both halves of the colour bus, or the test cannot tell a panel
+         *    that scanned from one that did not. */
+        int lo[24], hi[24], n_lo = 0, n_hi = 0;
+        pl_rgb_control_split(c->data, c->data_width, c->sig, chip, 0,
+                             b.state, 0ULL, lo, &n_lo, hi, &n_hi, 24);
+        if (n_lo > 0 && n_hi > 0) {
+            split_ok++;
+        } else {
+            printf("    %s: the colour bus does not split into two pullable "
+                   "halves (%d/%d) - a scanning panel would look like a dead "
+                   "one\n", c->id, n_lo, n_hi);
+        }
+
+        /* 3. Where the sweep would find it, and what the tuple then knows
+         *    about the colour bus. */
+        int pos = -1, seen = 0;
+        for (size_t k = 0; k < PROBE_RGB_CONTROL_COUNT; k++) {
+            const probe_rgb_control_t *r = &PROBE_RGB_CONTROL[k];
+            if (!tuple_askable(r, chip)) {
+                continue;
+            }
+            seen++;
+            if (r->de == c->sig[0] && r->vsync == c->sig[1]
+                && r->hsync == c->sig[2] && r->pclk == c->sig[3]) {
+                pos = seen;
+                int covered = 0;
+                for (int d = 0; d < 16; d++) {
+                    for (int q = 0; q < r->n_data; q++) {
+                        covered += (r->data[q] == c->data[d]);
+                    }
+                }
+                if (covered == 16) {
+                    set_determined++;
+                }
+                break;
+            }
+        }
+        if (pos > 0) {
+            in_table++;
+            total_unknown += pos;
+            if (pos > worst_unknown) worst_unknown = pos;
+            if (pos <= 4) within_four++;
+        } else {
+            printf("    %s: its control tuple is not in the swept table, so a "
+                   "board wired like it could not be found by the sweep\n",
+                   c->id);
+        }
+
+        /* 4. What the phase costs the board, in pins held at once. */
+        int np = 0;
+        for (int k = 0; k < 4; k++)              np += (c->sig[k] >= 0);
+        for (int k = 0; k < c->data_width; k++)  np += (c->data[k] >= 0);
+        pins_full += np;
+        pins_ctl += 4;
+    }
+
+    checkf(drivable == maps, "%d of %d rgb maps have a control set that is "
+           "refused on their own board", maps - drivable, maps);
+    checkf(split_ok == maps, "%d of %d rgb maps cannot be told apart from a "
+           "dead panel by the scan test", maps - split_ok, maps);
+    checkf(in_table == maps, "%d of %d rgb maps are not reachable by the "
+           "corpus sweep", maps - in_table, maps);
+
+    printf("  %d complete, reachable rgb maps\n", maps);
+    printf("  known board:   1 question - its own control set is tried first, "
+           "whatever it scores\n");
+    printf("  unknown board: %d questions at worst, %d.%d on average, "
+           "%d of %d inside four\n",
+           worst_unknown, total_unknown / (maps ? maps : 1),
+           (total_unknown * 10 / (maps ? maps : 1)) % 10, within_four, maps);
+    /* Stated carefully, because it is the one number here that is easy to
+     * over-read. These maps ARE where the tuple's colour set came from, so
+     * this checks the generator lost nothing - not that an unpublished board
+     * will match. For an unknown board it is a prior, and a strong one: within
+     * a tuple the corpus varies the order and not the set. */
+    printf("  a hit hands over the colour set for %d of %d corpus maps, which "
+           "is a strong prior for a board it does not contain and not a "
+           "proof\n", set_determined, maps);
+    printf("  pins held while the question is open: %d against %d "
+           "(%d%% of what a full trial holds)\n",
+           pins_ctl / (maps ? maps : 1), pins_full / (maps ? maps : 1),
+           (pins_ctl * 100) / (pins_full ? pins_full : 1));
+
+    /* The unknown-board sweep has to be worth running, not merely finite. A
+     * bound nobody would sit through is the same as no bound. */
+    checkf(worst_unknown <= (int) PROBE_RGB_CONTROL_COUNT,
+           "the sweep is bounded by the table, and the worst map costs %d",
+           worst_unknown);
+    checkf(within_four * 2 >= maps,
+           "only %d of %d maps are found in the first four questions - the "
+           "four commonest tuples are supposed to cover most of the corpus",
+           within_four, maps);
+
+    /* And the die, restated here because the phase is new code on a path the
+     * classic part must still refuse. Four pins is less than twenty and it is
+     * still an LCD_CAM peripheral this chip does not have. */
+    checkf(!pl_bus_drivable(PL_BUS_RGB, PL_CHIP_ESP32),
+          "a classic ESP32 refuses the control phase for the same reason it "
+          "refuses the full trial - there is nothing on that die to clock four "
+          "signals out of");
+}
+
 int main(void)
 {
     printf("probe logic - offline guard rail\n\n");
@@ -728,6 +939,10 @@ int main(void)
     /* And the same maps on a chip that has no peripheral for them, which is
      * the classic-ESP32 build and any run that could not establish otherwise. */
     sweep_offbus(ROLE_BACKLIGHT_PINNED);
+
+    /* And the phase that runs before any of that on an rgb map: four pins,
+     * one question, and the sixteen only where those four prove out. */
+    sweep_control();
 
     printf("\n%s\n", fails ? "GUARD RAIL FAILED" : "guard rail holds");
     return fails ? 1 : 0;

@@ -470,6 +470,7 @@ typedef enum {
     PL_RGB_SAW_TORN,          /* torn or slanted - the active size */
     PL_RGB_SAW_FLICKER,       /* flickering or stretched - the clock rate */
     PL_RGB_SAW_LIT_BLANK,     /* lit, and nothing on it */
+    PL_RGB_SAW_BAND,          /* lit or white, with a band scrolling through */
     PL_RGB_SAW_NOTHING,       /* the screen is as it was */
     PL_RGB_SAW_AGAIN,         /* draw it again */
     PL_RGB_SAW_STOP,
@@ -498,6 +499,61 @@ const char *pl_rgb_saw_question(void);
 bool pl_rgb_correct(pl_rgb_timing_t *t, pl_rgb_saw_t saw, int attempt,
                     const char **what);
 
+/* ---------------------------------------------------------------------------
+ * A band scrolling through a lit screen, and why it gets its own ladder.
+ *
+ * Observed on the 7" board, on real glass, and it is the most informative
+ * answer this question can receive: a white field with a black/white band
+ * scrolling top to bottom, repeating. Nothing in the vocabulary above fitted
+ * it - "blank" says lit and nothing on it, "rolling" says a picture that
+ * rolls and there is no picture - so the operator could not answer, which is
+ * PROBING.md section 6 rule 2 happening live rather than in a comment.
+ *
+ * What it means is sharp. Something is being clocked out and the panel is
+ * displaying it, so pclk and hsync are on the right pins; a band that scrolls
+ * rather than holding still is the panel and the host disagreeing about where
+ * a FRAME starts. That is geometry before it is polarity, and the measured
+ * case says so: the map declared 480x272 and the glass was 800x480.
+ *
+ * So the ladder is resolution first, then the pins, then the polarities:
+ *
+ *   0, 1   the next corpus resolution, most boards first. The corpus has five
+ *          sizes across 39 complete rgb maps and 800x480 alone is 20 of them,
+ *          so this is a two-rung walk rather than a search.
+ *   2      DE and VSYNC swapped. Also measured: the corpus entry for this
+ *          board says de 40 / vsync 41 and the schematic-derived file says de
+ *          41 / vsync 40. With those two exchanged a panel still scans - both
+ *          pins carry a real signal - which is exactly why this shows as a
+ *          band rather than as nothing.
+ *   3      sync idle levels, which is where a rolling picture goes and is the
+ *          last thing left once the geometry and the pins are right.
+ *
+ * The DE/VSYNC swap is a change to the PIN MAP and not to the timing, which is
+ * why it cannot live in pl_rgb_correct. It is also why it is not a rung of the
+ * four-pin scan phase: with the two exchanged the panel still scans, so the
+ * scan test cannot tell them apart and asking would spend a question for no
+ * discrimination. It belongs where a picture can be judged.
+ * ------------------------------------------------------------------------ */
+typedef enum {
+    PL_RGB_BAND_SIZE = 0,     /* the next corpus resolution */
+    PL_RGB_BAND_DE_VSYNC,     /* exchange the DE and VSYNC pins */
+    PL_RGB_BAND_SYNC,         /* sync idle levels */
+    PL_RGB_BAND_SPENT,
+} pl_rgb_band_t;
+
+#define PL_RGB_BAND_RUNGS 4
+
+pl_rgb_band_t pl_rgb_band_rung(int attempt);
+
+/* The corpus's rgb resolutions, most boards first, skipping the one being
+ * tried. `attempt` walks that list. False when it is spent.
+ *
+ * Sizes rather than porch numbers because that is what the corpus disagrees
+ * about: a pinout ships under two panel sizes - 800x480 and 480x272 share one
+ * in this corpus - and a map's declared resolution is a fact about whichever
+ * one the harvested project happened to build for. */
+bool pl_rgb_other_size(int w, int h, int attempt, int *nw, int *nh);
+
 /* The pixel clock is the pin worth a second attempt, and the only one.
  *
  * Everything else in an RGB map fails visibly, so a wrong guess about it
@@ -518,3 +574,123 @@ int pl_rgb_pclk_alternatives(const signed char *sig, const signed char *data,
                              const char *const *state, unsigned long long taken,
                              const int *corpus_pins, const int *corpus_counts,
                              int n_corpus, int *out, int max);
+
+/* ---------------------------------------------------------------------------
+ * The four pins first, the sixteen after.
+ *
+ * An RGB panel is a shift register and a row driver. pclk, hsync, vsync and DE
+ * are what make it scan; the sixteen colour lines only decide what appears
+ * once it is scanning. So the search decomposes, and the two halves are
+ * different problems:
+ *
+ *   - the four control pins are a *combination*, and a combination is either
+ *     right or wrong as a whole. One question settles all four: is anything at
+ *     all happening on the glass.
+ *   - the sixteen colour lines are sixteen independent facts, and once the
+ *     panel scans the stripe pattern names them in a single draw.
+ *
+ * That is worth doing for three reasons, and the third is the one that makes
+ * it more than a tidy-up.
+ *
+ * It is smaller. The corpus records all four pins on all 42 of its RGB boards
+ * and they make only 16 distinct tuples, four of which cover 30 boards. So
+ * "which four pins scan this panel" is a bounded sweep even for a board the
+ * corpus has never seen, where "which sixteen colour lines, in which order" is
+ * not a search anybody can run.
+ *
+ * It is safer. Four outputs on unidentified hardware rather than twenty, for
+ * as long as a question is open. PROBING.md calls the twenty-pin trial the
+ * riskiest thing this probe does, and most maps now never reach it.
+ *
+ * And it works where the corpus does not. A board whose colour bus nobody has
+ * written down can still have its four control pins found, and that is not a
+ * consolation prize: 14 of the corpus's 15 tuples that have a colour bus at
+ * all have a data *set* of exactly sixteen pins across every board that names
+ * them - 34 of the 39 complete entries. Within a tuple the wiring varies in
+ * the ORDER of the sixteen, which is what the stripe pattern reads off in one
+ * draw. So the four pins very nearly hand you the sixteen.
+ * ------------------------------------------------------------------------ */
+
+/* Why a control tuple cannot be driven. Each names a fact about the chip, the
+ * board or the evidence - never about this build. */
+typedef enum {
+    PL_RGB_CTL_OK = 0,
+    PL_RGB_CTL_INCOMPLETE,   /* fewer than four pins stated */
+    PL_RGB_CTL_DEGENERATE,   /* two of the four are the same pin */
+    PL_RGB_CTL_RESERVED,     /* the chip needs one for something else */
+    PL_RGB_CTL_TAKEN,        /* this run has already accounted for one */
+    PL_RGB_CTL_DRIVEN,       /* a measurement caught something driving one */
+    PL_RGB_CTL_NO_SIZE,      /* no resolution, and the timing IS the driver */
+} pl_rgb_ctl_t;
+
+/* A sentence naming the constraint, for the refusal line. Never NULL. */
+const char *pl_rgb_ctl_why(pl_rgb_ctl_t r);
+
+/* Can these four be driven as a panel's clock and syncs? `sig` is the
+ * candidate layout - de, vsync, hsync, pclk - and only the first four entries
+ * are read. `bad_pin` gets the offending GPIO, or -1.
+ *
+ * The `active`/`unstable` refusal is the same one the twenty-pin trial makes
+ * and for the same reason: on this bus a wrong guess is an output against
+ * another output at a megahertz clock, which is a short rather than a glitch.
+ * Four pins is less exposure than twenty. It is not none. */
+pl_rgb_ctl_t pl_rgb_control_check(const signed char *sig, int w, int h,
+                                  pl_chip_t chip, unsigned pkg_ver,
+                                  const char *const *state,
+                                  unsigned long long taken, int *bad_pin);
+
+/* The two halves of the colour bus, for the scan test.
+ *
+ * The test has to make a scanning panel look DIFFERENT from a dead one, and
+ * the trap is that it easily does not: sixteen undriven inputs may settle at a
+ * stable low, which paints a uniformly black screen - indistinguishable from
+ * "not scanning", the exact question being asked. Worse in the other
+ * direction, a panel with no signal at all commonly shows a bright white
+ * screen, so a static all-ones test would call a dead panel alive.
+ *
+ * So the answer is not a level, it is a change: one byte of the bus pulled up
+ * and the other pulled down, swapped about twice a second. Three properties
+ * come out of that and each one closes a hole:
+ *
+ *   - it is a CHANGE question, which PROBING.md's rule 4 prefers, and a panel
+ *     that is not scanning cannot change what is on it;
+ *   - splitting at the byte makes the two phases 0x00FF and 0xFF00, which in
+ *     RGB565 are a saturated blue and a yellow. A backlight can change how
+ *     bright a screen is. It cannot change what colour it is;
+ *   - a pull is an input with a ~45 kOhm resistor on it - about 73 uA, no
+ *     output driver, and it loses to anything real. It cannot short anything.
+ *
+ * `data` is written in bus order, so 0-7 is the low byte and 8-15 the high
+ * one. Pins past sixteen - a tuple's colour set is a union across boards and
+ * one of them has twenty - alternate between the halves. Pins the chip
+ * reserves, pins the run has claimed, pins something is driving and the four
+ * control pins themselves are all left out. */
+void pl_rgb_control_split(const signed char *data, int n_data,
+                          const signed char *sig, pl_chip_t chip,
+                          unsigned pkg_ver, const char *const *state,
+                          unsigned long long taken,
+                          int *lo, int *n_lo, int *hi, int *n_hi, int max);
+
+/* What the operator can see while four pins are driven and sixteen are pulled.
+ *
+ * Three of these mean the panel is scanning and they are not the same
+ * observation: two colours is the pulls arriving, brighter/darker is the pulls
+ * arriving into a bus whose halves happen to be balanced, and noise is the
+ * panel clocking something our pulls are losing to. All three prove the four
+ * pins; only the first is unmistakable, and it is listed first for that
+ * reason. */
+typedef enum {
+    PL_RGB_SCAN_COLOURS = 0,  /* two different colours, alternating */
+    PL_RGB_SCAN_BRIGHT,       /* alternating lighter and darker */
+    PL_RGB_SCAN_NOISE,        /* snow, bands, a flicker - it is moving */
+    PL_RGB_SCAN_NOTHING,      /* the screen is as it was */
+    PL_RGB_SCAN_AGAIN,
+    PL_RGB_SCAN_STOP,
+    PL_RGB_SCAN_N,
+} pl_rgb_scan_t;
+
+const char *pl_rgb_scan_value(int i);
+const char *pl_rgb_scan_label(int i);
+const char *pl_rgb_scan_question(void);
+/* True for the three answers that prove the four pins. */
+bool pl_rgb_scan_scanning(int i);
