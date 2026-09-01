@@ -24,12 +24,24 @@
 
 static const char *TAG = "cap.https";
 
-static esp_err_t run(esp_http_client_handle_t cli, char *buf, size_t cap,
-                     size_t *out_len)
+/* `body` is written after the headers, when there is one. It is passed here
+ * rather than set as a post field because esp_http_client only sends a post
+ * field from esp_http_client_perform(); on the open/fetch/read path used
+ * below, open() writes Content-Length from its argument and the field is
+ * never sent. The first SOAP server that parsed its request body found that:
+ * every POST from this capability had been arriving empty, and a GetVolume
+ * with no arguments happens to answer the same as one with them. */
+static esp_err_t run(esp_http_client_handle_t cli, const char *body,
+                     char *buf, size_t cap, size_t *out_len)
 {
-    esp_err_t err = esp_http_client_open(cli, 0);
+    int body_len = body ? (int) strlen(body) : 0;
+    esp_err_t err = esp_http_client_open(cli, body_len);
     if (err != ESP_OK) {
         return err;
+    }
+    if (body_len && esp_http_client_write(cli, body, body_len) != body_len) {
+        esp_http_client_close(cli);
+        return ESP_FAIL;
     }
     int64_t len = esp_http_client_fetch_headers(cli);
     if (len >= (int64_t) cap) {
@@ -64,7 +76,7 @@ esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
     if (!cli) {
         return ESP_ERR_NO_MEM;
     }
-    esp_err_t err = run(cli, buf, cap, out_len);
+    esp_err_t err = run(cli, NULL, buf, cap, out_len);
     esp_http_client_cleanup(cli);
     return err;
 }
@@ -101,8 +113,7 @@ esp_err_t cap_https_post(const char *url, const char *content_type,
             }
         }
     }
-    esp_http_client_set_post_field(cli, body, (int) strlen(body));
-    esp_err_t err = run(cli, buf, cap, out_len);
+    esp_err_t err = run(cli, body, buf, cap, out_len);
     esp_http_client_cleanup(cli);
     return err;
 }
