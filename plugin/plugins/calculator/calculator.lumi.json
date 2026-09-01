@@ -1,0 +1,332 @@
+{
+  "lumilang": 1,
+  "id": "calculator",
+  "styles": {
+    "screen": {
+      "bg": "bg"
+    },
+    "readout": {
+      "font": "xl",
+      "color": "fg"
+    },
+    "act": {
+      "font": "sm",
+      "color": "accent",
+      "bg": "surface",
+      "radius": 6
+    },
+    "key": {
+      "bg": "surface",
+      "radius": 6,
+      "font": "lg",
+      "color": "fg"
+    },
+    "op": {
+      "bg": "surface",
+      "radius": 6,
+      "font": "lg",
+      "color": "accent"
+    },
+    "clear": {
+      "bg": "surface",
+      "radius": 6,
+      "font": "lg",
+      "color": "warn"
+    }
+  },
+  "root": {
+    "t": "col",
+    "w": "fill",
+    "h": "fill",
+    "s": "screen",
+    "children": [
+      {
+        "t": "row",
+        "w": "fill",
+        "h": "fill",
+        "align": "center",
+        "gap": 3,
+        "children": [
+          {
+            "t": "label",
+            "id": "calc_readout",
+            "text": {
+              "$": "readout"
+            },
+            "s": "readout",
+            "h": "fill"
+          },
+          {
+            "t": "spacer",
+            "h": "fill"
+          },
+          {
+            "t": "button",
+            "id": "calc_home",
+            "w": 64,
+            "h": "fill",
+            "s": "act",
+            "text": "home",
+            "on": {
+              "tap": {
+                "emit": "home"
+              }
+            },
+            "min_h": "7mm"
+          }
+        ],
+        "min_h": "7mm"
+      },
+      {
+        "t": "row",
+        "w": "fill",
+        "h": "fill",
+        "align": "center",
+        "gap": 3,
+        "children": [
+          {
+            "t": "button",
+            "id": "k7",
+            "w": "fill",
+            "h": "fill",
+            "s": "key",
+            "text": "7",
+            "on": {
+              "tap": {
+                "emit": "d.7"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "k8",
+            "w": "fill",
+            "h": "fill",
+            "s": "key",
+            "text": "8",
+            "on": {
+              "tap": {
+                "emit": "d.8"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "k9",
+            "w": "fill",
+            "h": "fill",
+            "s": "key",
+            "text": "9",
+            "on": {
+              "tap": {
+                "emit": "d.9"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "kdiv",
+            "w": "fill",
+            "h": "fill",
+            "s": "op",
+            "text": "/",
+            "on": {
+              "tap": {
+                "emit": "op./"
+              }
+            }
+          }
+        ],
+        "min_h": "7mm"
+      },
+      {
+        "t": "row",
+        "w": "fill",
+        "h": "fill",
+        "align": "center",
+        "gap": 3,
+        "children": [
+          {
+            "t": "button",
+            "id": "k4",
+            "w": "fill",
+            "h": "fill",
+            "s": "key",
+            "text": "4",
+            "on": {
+              "tap": {
+                "emit": "d.4"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "k5",
+            "w": "fill",
+            "h": "fill",
+            "s": "key",
+            "text": "5",
+            "on": {
+              "tap": {
+                "emit": "d.5"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "k6",
+            "w": "fill",
+            "h": "fill",
+            "s": "key",
+            "text": "6",
+            "on": {
+              "tap": {
+                "emit": "d.6"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "kmul",
+            "w": "fill",
+            "h": "fill",
+            "s": "op",
+            "text": "*",
+            "on": {
+              "tap": {
+                "emit": "op.*"
+              }
+            }
+          }
+        ],
+        "min_h": "7mm"
+      },
+      {
+        "t": "row",
+        "w": "fill",
+        "h": "fill",
+        "align": "center",
+        "gap": 3,
+        "children": [
+          {
+            "t": "button",
+            "id": "k1",
+            "w": "fill",
+            "h": "fill",
+            "s": "key",
+            "text": "1",
+            "on": {
+              "tap": {
+                "emit": "d.1"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "k2",
+            "w": "fill",
+            "h": "fill",
+            "s": "key",
+            "text": "2",
+            "on": {
+              "tap": {
+                "emit": "d.2"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "k3",
+            "w": "fill",
+            "h": "fill",
+            "s": "key",
+            "text": "3",
+            "on": {
+              "tap": {
+                "emit": "d.3"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "ksub",
+            "w": "fill",
+            "h": "fill",
+            "s": "op",
+            "text": "-",
+            "on": {
+              "tap": {
+                "emit": "op.-"
+              }
+            }
+          }
+        ],
+        "min_h": "7mm"
+      },
+      {
+        "t": "row",
+        "w": "fill",
+        "h": "fill",
+        "align": "center",
+        "gap": 3,
+        "children": [
+          {
+            "t": "button",
+            "id": "k0",
+            "w": "fill",
+            "h": "fill",
+            "s": "key",
+            "text": "0",
+            "on": {
+              "tap": {
+                "emit": "d.0"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "kclear",
+            "w": "fill",
+            "h": "fill",
+            "s": "clear",
+            "text": "C",
+            "on": {
+              "tap": {
+                "emit": "clear"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "keq",
+            "w": "fill",
+            "h": "fill",
+            "s": "op",
+            "text": "=",
+            "on": {
+              "tap": {
+                "emit": "eq"
+              }
+            }
+          },
+          {
+            "t": "button",
+            "id": "kadd",
+            "w": "fill",
+            "h": "fill",
+            "s": "op",
+            "text": "+",
+            "on": {
+              "tap": {
+                "emit": "op.+"
+              }
+            }
+          }
+        ],
+        "min_h": "7mm"
+      }
+    ],
+    "gap": 2,
+    "pad": 4
+  }
+}

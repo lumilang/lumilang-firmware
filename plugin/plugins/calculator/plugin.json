@@ -1,0 +1,22 @@
+{
+  "plugin": 1,
+  "id": "calculator",
+  "version": "0.1.0",
+  "title": "Calculator",
+  "kind": "app",
+  "component": "calculator",
+  "symbol": "calculator_api",
+  "summary": "Four functions, on the glass. No network, no capabilities, no state that outlives a boot.",
+  "requires": [],
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "give the panel plugin support: a plugin manager that reads the store from GitHub Pages, a launcher that can open app plugins, and a calculator",
+    "source": "plugin/plugins/calculator",
+    "tested_against": [
+      "plugin/test/test_boundaries.py"
+    ],
+    "note": "The first plugin in this tree that is used rather than merely composed: a tap reaches code, code changes a value, and the value returns through the renderer that drew the keypad. It asks for no capabilities, so its image carries no lwIP and no mbedTLS - which is the sharing claim in PLG-1 as a number you can weigh against the store set."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime."
+}

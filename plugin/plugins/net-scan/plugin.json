@@ -1,0 +1,36 @@
+{
+  "plugin": 1,
+  "id": "net-scan",
+  "version": "0.1.0",
+  "title": "Network scan",
+  "kind": "library",
+  "component": "net_scan",
+  "symbol": "net_scan_api",
+  "summary": "Scope-bound discovery, reachability and port probing from inside the customer's network, with every action and every refusal written to an append-only audit stream.",
+  "requires": [
+    {
+      "cap": "control",
+      "range": "^1.0"
+    },
+    {
+      "cap": "tcp",
+      "range": "^1.1"
+    }
+  ],
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "build a plugin store, add a network scan plugin to it and ship the plugin store with the firmware",
+    "source": "plugin/plugins/net-scan",
+    "derived_from": [
+      "netscout/netscout/scope.py",
+      "netscout/netscout/audit.py"
+    ],
+    "tested_against": [
+      "plugin/test/test_net_scan.c"
+    ],
+    "note": "Written on request against NET-1/NET-2/NET-3. The scope model and the audit record shape are ported from netscout so that a device record and a companion record describe the same authorisation the same way; netscout itself is this repository's own code, not a third party's."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). The scope bounds the network work this code chooses to do; nothing bounds the code.",
+  "icon": "\uf002"
+}

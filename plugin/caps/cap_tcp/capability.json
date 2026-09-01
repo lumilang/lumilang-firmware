@@ -1,10 +1,15 @@
 {
   "capability": 1,
   "name": "tcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "component": "cap_tcp",
   "header": "cap_tcp.h",
-  "summary": "IP connectivity and outbound stream sockets.",
+  "summary": "IP connectivity, outbound stream sockets, and a bounded reachability probe.",
   "requires": [],
-  "exposes": ["cap_tcp_up", "cap_tcp_connect", "cap_tcp_close"]
+  "exposes": [
+    "cap_tcp_up",
+    "cap_tcp_connect",
+    "cap_tcp_probe",
+    "cap_tcp_close"
+  ]
 }

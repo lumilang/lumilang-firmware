@@ -38,6 +38,7 @@
 #include "nvs.h"
 
 #include "panel.h"
+#include "store_url.h"
 
 static const char *TAG = "ota";
 
@@ -54,6 +55,8 @@ static const char *TAG = "ota";
 
 static volatile bool s_running;
 static panel_ota_cb_t s_cb;
+
+static void manifest_url(char *out, size_t n);
 
 static void report(int pct, const char *state)
 {
@@ -82,6 +85,11 @@ void panel_ota_confirm(void)
         ESP_LOGI(TAG, "this image works - cancelling the rollback");
         esp_ota_mark_app_valid_cancel_rollback();
     }
+}
+
+void panel_ota_manifest_url(char *out, size_t n)
+{
+    manifest_url(out, n);
 }
 
 static void manifest_url(char *out, size_t n)
@@ -139,7 +147,26 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
             if (j) {
                 cJSON *v = cJSON_GetObjectItem(j, "version");
                 cJSON *u = cJSON_GetObjectItem(j, "url");
-                if (cJSON_IsString(v) && cJSON_IsString(u)) {
+                /* Which application this image is. The store publishes a
+                 * channel per composed set, all of them one directory apart in
+                 * one catalogue, so "followed the wrong channel" is a mistake
+                 * a person can now make - and its cost would be a panel
+                 * running a different program that boots, marks itself valid
+                 * and is not what anybody meant by installing a plugin. A
+                 * manifest that names no application is accepted: that is
+                 * every manifest published before this field existed. */
+                cJSON *app = cJSON_GetObjectItem(j, "app");
+                const esp_app_desc_t *me = esp_app_get_description();
+                if (cJSON_IsString(app)
+                    && !store_app_ok(app->valuestring,
+                                     me ? me->project_name : NULL)) {
+                    ESP_LOGW(TAG, "%s publishes '%s' and this device runs "
+                                  "'%s' - not installing it. Following a "
+                                  "channel does not mean becoming a different "
+                                  "application.",
+                             url, app->valuestring,
+                             me ? me->project_name : "?");
+                } else if (cJSON_IsString(v) && cJSON_IsString(u)) {
                     strlcpy(version, v->valuestring, vn);
                     resolve(url, u->valuestring, bin, bn);
                     ok = true;

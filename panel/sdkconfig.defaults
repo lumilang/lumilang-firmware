@@ -42,5 +42,12 @@ CONFIG_SPIRAM_IGNORE_NOTFOUND=y
 
 CONFIG_LV_COLOR_DEPTH_16=y
 CONFIG_LV_USE_PERF_MONITOR=n
+# The faces lumilang.c maps its font roles onto. Roles are the only thing a
+# document may ask for (xs/sm/md -> 14, lg -> 20, xl -> 28), so every one of
+# them has to exist or the renderer does not link - which is how the hardware
+# build broke the first time panel/ carried the renderer: the emulator config
+# had 14 and 20 and this one did not.
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
 CONFIG_LV_FONT_MONTSERRAT_48=y

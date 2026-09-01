@@ -37,7 +37,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-HOST = ROOT / "plugin-host"
+HOST = ROOT / "panel"
 SHOTS = ROOT / "shots"
 DISPLAY = ":97"
 

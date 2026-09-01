@@ -8,7 +8,11 @@
   "symbol": "dlna_renderer_api",
   "summary": "Stop and mute whatever renderer answers on the segment.",
   "requires": [
-    { "cap": "upnp.av", "range": "^1.2" }
+    {
+      "cap": "upnp.av",
+      "range": "^1.2"
+    }
   ],
-  "provides": []
+  "provides": [],
+  "icon": "\uf008"
 }

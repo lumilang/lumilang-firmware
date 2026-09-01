@@ -17,7 +17,11 @@
 # code carrying the OTA-1 and OTA-3 markers because it was never in the tree.
 !/panel/**
 # The plugin architecture ships: the format and composer in plugin/, and the
-# host application a composed set is built into. plugin-host/sets/ is what the
+# host application a composed set is built into. # Composed sets and the symlink plugc points at the current one. This moved
+# from plugin-host/ when that project was merged into panel/.
+panel/sets/
+panel/build
+plugin-host/sets/ is what the
 # composer generates for one image and is reproducible from the manifests.
 !/plugin/**
 !/plugin-host/**

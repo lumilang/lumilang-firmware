@@ -47,6 +47,7 @@
 #include "freertos/task.h"
 
 #include "panel.h"
+#include "store_url.h"
 
 static const char *TAG = "setup";
 
@@ -387,6 +388,60 @@ static void cmd_wifi(char *args)
     panel_wifi_provision(args, pass);
 }
 
+/* Which set this panel follows, and how that is changed.
+ *
+ * The same door the pin map comes in through, for the same reason: the browser
+ * is holding the thing the board needs, the board is on the end of a cable,
+ * and a second transport would be a second thing to get right. The store page
+ * writes one line here - `follow <url>` - and everything after it is the
+ * update path this firmware already had.
+ *
+ * @req PLG-1
+ * @req PLG-5 */
+static void cmd_follow(char *args)
+{
+    while (*args == ' ') {
+        args++;
+    }
+
+    char url[256], set[32], why[256] = "";
+    const esp_app_desc_t *app = esp_app_get_description();
+
+    if (!args[0] || strcmp(args, "?") == 0) {
+        panel_store_channel(url, sizeof(url));
+        bool composed = panel_store_set(set, sizeof(set));
+        emit("{\"t\":\"store\",\"following\":\"%s\",\"store\":%s,"
+             "\"app\":\"%s\",\"version\":\"%s\",\"set\":%s%s%s,"
+             "\"note\":\"installing a plugin here is following a different "
+             "manifest. The image is composed on a build machine and arrives "
+             "down the update path this panel already has.\"}",
+             url, panel_store_following_store() ? "true" : "false",
+             app ? app->project_name : "?", app ? app->version : "?",
+             composed ? "\"" : "null", composed ? set : "",
+             composed ? "\"" : "");
+        return;
+    }
+    if (strcmp(args, "default") == 0) {
+        esp_err_t err = panel_store_unfollow();
+        panel_store_channel(url, sizeof(url));
+        emit("{\"t\":\"store\",\"stored\":%s,\"following\":\"%s\","
+             "\"note\":\"back on the compiled-in channel.\"}",
+             err == ESP_OK ? "true" : "false", url);
+        return;
+    }
+    if (panel_store_follow(args, why, sizeof(why)) != ESP_OK) {
+        emit("{\"t\":\"store\",\"stored\":false,\"err\":\"%s\"}", why);
+        return;
+    }
+    panel_store_channel(url, sizeof(url));
+    emit("{\"t\":\"store\",\"stored\":true,\"following\":\"%s\","
+         "\"version\":\"%s\",\"note\":\"saved. Nothing is downloaded "
+         "now: the once-a-minute check installs whatever this manifest names, "
+         "signed and on probation like any other image.\"}",
+         url, app ? app->version : "?");
+    ESP_LOGI(TAG, "following %s", url);
+}
+
 static void dispatch(char *line)
 {
     while (*line == ' ') {
@@ -415,6 +470,8 @@ static void dispatch(char *line)
              err == ESP_OK ? "true" : "false", esp_err_to_name(err));
     } else if (strcmp(line, "wifi") == 0) {
         cmd_wifi(args);
+    } else if (strcmp(line, "follow") == 0) {
+        cmd_follow(args);
     } else if (strcmp(line, "restart") == 0) {
         emit("{\"t\":\"note\",\"msg\":\"restarting\"}");
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -428,6 +485,10 @@ static void dispatch(char *line)
              "configuration\"}");
         emit("{\"t\":\"help\",\"cmd\":\"wifi <ssid> <pass>  join a network "
              "without using the screen; 'wifi forget' erases it\"}");
+        emit("{\"t\":\"help\",\"cmd\":\"follow [url]       which set this "
+             "panel follows; 'follow default' returns to the compiled-in "
+             "channel. Installing a plugin is following a different "
+             "manifest - see the store.\"}");
         emit("{\"t\":\"help\",\"cmd\":\"restart            reboot\"}");
         emit("{\"t\":\"help\",\"fields\":\"mac id ctrl bus w h dw sig=a,b,.. "
              "data=a,b,.. bl_low swap_xy mirror_x mirror_y bgr swap_bytes "

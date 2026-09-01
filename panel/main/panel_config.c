@@ -17,7 +17,14 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 
+#include <math.h>
+
 #include "panel.h"
+
+/* Mid-range for the rectangular boards here (167, 165, 133). Stated as a
+ * constant so the number that gets used when nothing is known is one
+ * place, and one place to argue with. */
+#define PANEL_DPI_DEFAULT 150
 
 static const char *TAG = "cfg";
 
@@ -294,4 +301,50 @@ void panel_config_report(const panel_config_t *c)
              c->swap_xy, c->mirror_x, c->mirror_y, c->bgr, c->swap_bytes);
     ESP_LOGI(TAG, "  touch %s",
              c->touch_sda >= 0 ? "on the I2C bus the probe found" : "none");
+}
+
+/* @req UI-1
+ *
+ * Density, which is the unit lumilang/TOUCH.md is written in.
+ *
+ * A touch target is a property of the finger and not of the framebuffer, so
+ * the guide states sizes in millimetres and something has to convert them. The
+ * arithmetic is the diagonal in pixels over the diagonal in inches; the only
+ * interesting part is what happens when the board never said how big it is.
+ *
+ * 150 is mid-range for the rectangular boards this project owns - they measure
+ * 167, 165 and 133 - so a panel that was never told still lays out sensibly.
+ * It is wrong for a round panel by a factor of three, which is exactly why it
+ * is logged rather than assumed quietly: on a 1.43" AMOLED the true density is
+ * 461, and a target sized against 150 comes out at a quarter of a fingertip.
+ */
+int panel_dpi(const panel_config_t *c)
+{
+    static bool said;
+
+    if (!c || c->diagonal_mm <= 0 || c->width <= 0 || c->height <= 0) {
+        if (!said) {
+            said = true;
+            ESP_LOGW(TAG, "no physical size for this panel, so density is a "
+                          "guess: assuming %d dpi. Touch targets asked for in "
+                          "millimetres will be wrong in proportion - badly so "
+                          "on a small dense panel. The board file's "
+                          "diagonal_inch, or the flashing page, is where this "
+                          "comes from.", PANEL_DPI_DEFAULT);
+        }
+        return PANEL_DPI_DEFAULT;
+    }
+
+    double diag_px = sqrt((double) c->width * c->width +
+                          (double) c->height * c->height);
+    double diag_in = c->diagonal_mm / 25.4;
+    int dpi = (int) ((diag_px / diag_in) + 0.5);
+
+    if (!said) {
+        said = true;
+        ESP_LOGI(TAG, "panel is %dx%d over %d mm: %d dpi, so 7 mm is %d px",
+                 c->width, c->height, c->diagonal_mm, dpi,
+                 (int) ((7.0 * dpi / 25.4) + 0.5));
+    }
+    return dpi;
 }
