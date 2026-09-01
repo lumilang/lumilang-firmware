@@ -229,6 +229,10 @@ NOTE=$(wait_text status "paired with" 15)
 has "paired" "$NOTE" "paired with Fernseher"
 check "the TV showed exactly one prompt" "$(prompts)" "1"
 wait_vis "k_volup" 5 && ok "keys appear once paired" || bad "no keys after pairing"
+# The keys page has just replaced the pairing page and the poll that follows
+# a pairing redraws it once more; a tap that lands between those two frames
+# is lost by LVGL, not by the plugin. Let the screen settle first.
+sleep 1
 espsim click k_volup >/dev/null 2>&1
 wait_mock "Click KEY_VOLUP" 1 15 && ok "the TV received KEY_VOLUP" || bad "no KEY_VOLUP at the TV"
 NOTE=$(wait_text status "vol 11" 10)

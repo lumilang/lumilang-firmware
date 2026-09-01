@@ -101,13 +101,13 @@
 #include "freertos/task.h"
 #include "nvs.h"
 
-#include "cJSON.h"
 #include "cap_https.h"
 #include "cap_ssdp.h"
 #include "cap_tcp.h"
 #include "cap_wol.h"
 #include "cap_ws.h"
 #include "plug.h"
+#include "samsung_proto.h"
 
 static const char *TAG = "samsung";
 
@@ -120,9 +120,8 @@ extern const char tv_view_start[] asm("_binary_samsung_tv_lumi_json_start");
 #define PORT_WSS    8002    /* the remote channel over TLS, 2018+ */
 #define PORT_UPNP   9197
 
-#define CHAN_PATH   "/api/v2/channels/samsung.remote.control"
-/* What the TV lists this device as: base64("LumiLang panel"). */
-#define CHAN_NAME   "ZGlzcGxheS1mbGVldCBwYW5lbA=="
+/* The channel's path, this panel's name in the TV's prompt and the key
+ * message itself are in samsung_proto.c, where a host test can see them. */
 
 /* How long a probe of :8001 may take. The reference missed a real TV at
  * 350 ms and found it at 400 ms; WiFi deserves the margin. */
@@ -163,24 +162,8 @@ static const app_t APPS[] = {
 /* The view has nine app keys; the two states line up by construction. */
 #define N_SLOTS 9
 
-/* The keys the view offers, by the verb its buttons emit. Names are the
- * TV's own (KEYS.md); the verified ones are marked there, the rest are the
- * standard table every client sends. The first two are the level keys and
- * event() relies on that order for its local feedback. */
-typedef struct { const char *verb; const char *key; } tvkey_t;
-static const tvkey_t KEYS[] = {
-    { "volup",   "KEY_VOLUP"   }, { "voldown", "KEY_VOLDOWN" },
-    { "mute",    "KEY_MUTE"    },
-    { "chup",    "KEY_CHUP"    }, { "chdown",  "KEY_CHDOWN"  },
-    { "power",   "KEY_POWER"   },
-    { "up",      "KEY_UP"      }, { "down",    "KEY_DOWN"    },
-    { "left",    "KEY_LEFT"    }, { "right",   "KEY_RIGHT"   },
-    { "ok",      "KEY_ENTER"   }, { "back",    "KEY_RETURN"  },
-    { "tvhome",  "KEY_HOME"    }, { "exit",    "KEY_EXIT"    },
-    { "info",    "KEY_INFO"    }, { "guide",   "KEY_GUIDE"   },
-    { "source",  "KEY_SOURCE"  }, { "menu",    "KEY_MENU"    },
-};
-#define N_KEYS (sizeof(KEYS) / sizeof(KEYS[0]))
+/* The keys the view offers are TV_KEYS in samsung_proto.c, next to the
+ * message they become; the verb-to-key decision is one the host test asks. */
 
 typedef enum {
     PH_SEARCH,      /* looking: cached address first, then the segment */
@@ -235,10 +218,8 @@ static bool              s_expect_off;    /* KEY_POWER went out; silence is succ
 
 /* Worker-only: the credential and the open channel. Deliberately outside
  * tv_t so that the snapshot the UI copies never carries them. */
-static char       s_token[32];
-static uint8_t    s_pin[32];
-static bool       s_has_pin;
-static cap_ws_t  *s_ws;
+static tv_pairing_t s_cred;
+static cap_ws_t    *s_ws;
 
 /* UI-only: which of the three pages of keys is showing, and which key, if
  * any, is waiting for its second tap. KEYS.md: Power and Source "ruin
@@ -282,13 +263,13 @@ static void nvs_load(void)
     if (nvs_get_u8(h, "chan", &chan) == ESP_OK) {
         s_tv.chan = (chan_t) chan;
     }
-    n = sizeof(s_token);
-    if (nvs_get_str(h, "token", s_token, &n) == ESP_OK && s_token[0]) {
+    n = sizeof(s_cred.token);
+    if (nvs_get_str(h, "token", s_cred.token, &n) == ESP_OK && s_cred.token[0]) {
         s_tv.pair = PAIR_OK;
     }
-    n = sizeof(s_pin);
-    if (nvs_get_blob(h, "pin", s_pin, &n) == ESP_OK && n == sizeof(s_pin)) {
-        s_has_pin = true;
+    n = sizeof(s_cred.pin);
+    if (nvs_get_blob(h, "pin", s_cred.pin, &n) == ESP_OK && n == sizeof(s_cred.pin)) {
+        s_cred.has_pin = true;
     }
     nvs_close(h);
 }
@@ -311,13 +292,13 @@ static void nvs_save(void)
         nvs_set_u16(h, "apps", s_tv.installed);
     }
     nvs_set_u8(h, "chan", (uint8_t) s_tv.chan);
-    if (s_token[0]) {
-        nvs_set_str(h, "token", s_token);
+    if (s_cred.token[0]) {
+        nvs_set_str(h, "token", s_cred.token);
     } else {
         nvs_erase_key(h, "token");
     }
-    if (s_has_pin) {
-        nvs_set_blob(h, "pin", s_pin, sizeof(s_pin));
+    if (s_cred.has_pin) {
+        nvs_set_blob(h, "pin", s_cred.pin, sizeof(s_cred.pin));
     } else {
         nvs_erase_key(h, "pin");
     }
@@ -364,19 +345,6 @@ static void set_chan(chan_t c)
     nvs_save();
 }
 
-static bool parse_mac(const char *s, uint8_t out[6])
-{
-    unsigned v[6];
-    if (sscanf(s, "%x:%x:%x:%x:%x:%x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6) {
-        return false;
-    }
-    for (int i = 0; i < 6; i++) {
-        if (v[i] > 255) return false;
-        out[i] = (uint8_t) v[i];
-    }
-    return true;
-}
-
 /* ----------------------------------------------------------- the TV ------ */
 
 /* GET :8001/api/v2/ and take what the screen needs from it. This is also the
@@ -391,39 +359,28 @@ static bool tv_info(const char *ip)
     if (cap_https_get(url, body, sizeof(body), &len) != ESP_OK) {
         return false;
     }
-    cJSON *root = cJSON_Parse(body);
-    if (!root) {
+    tv_device_t dev;
+    if (!tv_parse_device(body, &dev)) {
         return false;
     }
-    bool ok = false;
-    const cJSON *dev = cJSON_GetObjectItem(root, "device");
-    const cJSON *model = dev ? cJSON_GetObjectItem(dev, "modelName") : NULL;
-    if (cJSON_IsString(model)) {
-        const cJSON *name  = cJSON_GetObjectItem(dev, "name");
-        const cJSON *mac   = cJSON_GetObjectItem(dev, "wifiMac");
-        const cJSON *power = cJSON_GetObjectItem(dev, "PowerState");
-        lock();
-        snprintf(s_tv.name, sizeof(s_tv.name), "%s",
-                 cJSON_IsString(name) ? name->valuestring : model->valuestring);
-        if (cJSON_IsString(mac) && parse_mac(mac->valuestring, s_tv.mac)) {
-            s_tv.has_mac = true;
-        }
-        /* A set in standby may keep 8001 open and still refuse everything
-         * else (reference finding 6), so "answered" is not "on". */
-        ok = !cJSON_IsString(power) || strcmp(power->valuestring, "on") == 0;
-        if (ok) {
-            s_tv.seen_us = esp_timer_get_time();
-        }
-        unlock();
+    lock();
+    snprintf(s_tv.name, sizeof(s_tv.name), "%s", dev.name);
+    if (dev.has_mac) {
+        memcpy(s_tv.mac, dev.mac, sizeof(s_tv.mac));
+        s_tv.has_mac = true;
     }
-    cJSON_Delete(root);
-    return ok;
+    /* A set in standby may keep 8001 open and still refuse everything
+     * else (reference finding 6), so "answered" is not "on". */
+    if (dev.on) {
+        s_tv.seen_us = esp_timer_get_time();
+    }
+    unlock();
+    return dev.on;
 }
 
 /* One SOAP call on :9197, the same envelope the reference's `upnp()` builds.
- * The reply is scanned for `<tag>value</tag>` rather than parsed: the two
- * values this plugin reads are integers inside a known element, and an XML
- * parser for that is weight the image does not need. */
+ * The reply is read by tv_soap_value, which says why it scans instead of
+ * parsing. */
 static bool soap(const char *action, const char *want, int *out)
 {
     char url[64], body[512], hdr[128], reply[1024];
@@ -444,17 +401,7 @@ static bool soap(const char *action, const char *want, int *out)
                        reply, sizeof(reply), &len) != ESP_OK) {
         return false;
     }
-    if (strstr(reply, "<errorCode>")) {
-        return false;
-    }
-    char open[32];
-    snprintf(open, sizeof(open), "<%s>", want);
-    const char *p = strstr(reply, open);
-    if (!p) {
-        return false;
-    }
-    *out = atoi(p + strlen(open));
-    return true;
+    return tv_soap_value(reply, want, out);
 }
 
 /* Read volume and mute back. See the header: the channel never says what a
@@ -531,6 +478,9 @@ static bool chan_hello(bool pairing, bool tls, const uint8_t seen[32])
         }
         int n = cap_ws_recv(s_ws, msg, sizeof(msg), 1000);
         if (n < 0) {
+            if (tv_pairing_apply(&s_cred, TV_OUTCOME_CLOSED, NULL, tls, NULL)) {
+                nvs_save();
+            }
             note("the TV closed the connection before answering - pair again");
             set_pair(PAIR_REFUSED);
             return false;
@@ -539,49 +489,38 @@ static bool chan_hello(bool pairing, bool tls, const uint8_t seen[32])
             waited_ms += 1000;
             continue;
         }
-        cJSON *root = cJSON_Parse(msg);
-        if (!root) {
-            continue;
-        }
-        const cJSON *ev = cJSON_GetObjectItem(root, "event");
-        const char *event = cJSON_IsString(ev) ? ev->valuestring : "";
-        if (strcmp(event, "ms.channel.connect") == 0) {
-            const cJSON *data = cJSON_GetObjectItem(root, "data");
-            const cJSON *tok = data ? cJSON_GetObjectItem(data, "token") : NULL;
-            if (cJSON_IsString(tok) && tok->valuestring[0]) {
-                /* The owner just said yes on the TV. This is the moment the
-                 * certificate on the wire becomes the TV's identity. The
-                 * token goes to NVS and to nothing else. */
-                snprintf(s_token, sizeof(s_token), "%s", tok->valuestring);
-                if (tls) {
-                    memcpy(s_pin, seen, sizeof(s_pin));
-                    s_has_pin = true;
-                }
+        char issued[TV_TOKEN_LEN];
+        switch (tv_parse_hello(msg, issued, sizeof(issued))) {
+        case TV_HELLO_CONNECT:
+            /* When the TV just issued a token the owner said yes on its
+             * screen, the credential changes, and it goes to NVS and to
+             * nothing else: what is logged is that it happened, not what
+             * it is. */
+            if (tv_pairing_apply(&s_cred, TV_OUTCOME_CONNECT, issued, tls, seen)) {
                 nvs_save();
                 ESP_LOGI(TAG, "paired: the TV issued a token (%s)",
                          tls ? "certificate pinned" : "plaintext channel");
                 note("paired with %s", s_tv.name);
             }
-            cJSON_Delete(root);
             set_pair(PAIR_OK);
             return true;
-        }
-        if (strcmp(event, "ms.channel.unauthorized") == 0) {
-            cJSON_Delete(root);
-            s_token[0] = 0;
-            nvs_save();
+        case TV_HELLO_UNAUTHORIZED:
+            if (tv_pairing_apply(&s_cred, TV_OUTCOME_UNAUTHORIZED, NULL, tls, NULL)) {
+                nvs_save();
+            }
             set_pair(PAIR_REFUSED);
             note("the TV refused this panel - choose Allow on its screen and pair again");
             return false;
+        case TV_HELLO_NOISE:
+            /* Timeouts, client lists: noise while waiting. */
+            break;
         }
-        /* Anything else (timeouts, client lists) is noise while waiting. */
-        cJSON_Delete(root);
     }
-    /* Thirty seconds of a prompt nobody answered: the token, if there was
-     * one, is not going to be honoured, and keeping it would only put the
-     * prompt up again on the next key. */
-    s_token[0] = 0;
-    nvs_save();
+    /* Thirty seconds of a prompt nobody answered: tv_pairing_apply says
+     * what that does to the stored token, and why. */
+    if (tv_pairing_apply(&s_cred, TV_OUTCOME_TIMEOUT, NULL, tls, NULL)) {
+        nvs_save();
+    }
     set_pair(PAIR_REFUSED);
     note("no answer from the TV in 30 s - was the prompt accepted?");
     return false;
@@ -594,10 +533,9 @@ static bool chan_open(bool pairing)
     chan_close();
     /* The token rides in the URL, which is why cap_ws never logs the path. */
     char path[128];
-    if (s_token[0]) {
-        snprintf(path, sizeof(path), "%s?name=%s&token=%s", CHAN_PATH, CHAN_NAME, s_token);
-    } else {
-        snprintf(path, sizeof(path), "%s?name=%s", CHAN_PATH, CHAN_NAME);
+    if (!tv_channel_path(s_cred.token, path, sizeof(path))) {
+        note("the TV's token does not fit the channel path");
+        return false;
     }
 
     /* :8002 first, always; a refused connect costs nothing on a set without
@@ -609,7 +547,7 @@ static bool chan_open(bool pairing)
 
     {
         s_ws = cap_ws_open(s_tv.ip, PORT_WSS, path, true,
-                           s_has_pin ? s_pin : NULL, seen, CHAN_OPEN_MS, &why);
+                           s_cred.has_pin ? s_cred.pin : NULL, seen, CHAN_OPEN_MS, &why);
         if (s_ws) {
             set_chan(CHAN_TLS);
             if (!chan_hello(pairing, true, seen)) {
@@ -652,7 +590,7 @@ static bool chan_open(bool pairing)
  * how the screen learns what happened. */
 static bool send_key(const char *key)
 {
-    if (!s_token[0]) {
+    if (!s_cred.token[0]) {
         note("keys need pairing first");
         return false;
     }
@@ -660,10 +598,9 @@ static bool send_key(const char *key)
         return false;
     }
     char msg[192];
-    snprintf(msg, sizeof(msg),
-             "{\"method\":\"ms.remote.control\",\"params\":{\"Cmd\":\"Click\","
-             "\"DataOfCmd\":\"%s\",\"Option\":\"false\","
-             "\"TypeOfRemote\":\"SendRemoteKey\"}}", key);
+    if (!tv_key_message(key, msg, sizeof(msg))) {
+        return false;
+    }
     if (cap_ws_send(s_ws, msg) < 0) {
         /* A channel the TV dropped while nobody was pressing anything is
          * routine; one more try with a fresh connection before giving up. */
@@ -779,7 +716,7 @@ static void handle(const cmd_t *c)
             note("the TV is not answering");
             return;
         }
-        const tvkey_t *k = &KEYS[c->arg];
+        const tv_key_t *k = &TV_KEYS[c->arg];
         if (!send_key(k->key)) {
             return;
         }
@@ -824,12 +761,11 @@ static void handle(const cmd_t *c)
             note("the TV is not answering");
             return;
         }
-        /* Pairing again means forgetting: the old token and the old pin go
-         * before the new prompt, so a TV that was reset, or replaced, can
-         * be trusted afresh on the owner's say-so. */
-        s_token[0] = 0;
-        s_has_pin = false;
-        nvs_save();
+        /* Pairing again means forgetting (tv_pairing_apply says why): the
+         * old token and the old pin go before the new prompt. */
+        if (tv_pairing_apply(&s_cred, TV_OUTCOME_PAIR_AGAIN, NULL, false, NULL)) {
+            nvs_save();
+        }
         set_pair(PAIR_WAITING);
         chan_open(true);        /* every outcome is a note of its own */
         return;
@@ -978,8 +914,8 @@ static void redraw(void)
     bool paired = t.pair == PAIR_OK;
     bool keys_page = s_page != PAGE_APPS;
     bool armed = s_armed >= 0 && esp_timer_get_time() - s_armed_us < (int64_t) ARM_MS * 1000;
-    const char *pw = armed && !strcmp(KEYS[s_armed].verb, "power")  ? "Off?"    : "Power";
-    const char *sw = armed && !strcmp(KEYS[s_armed].verb, "source") ? "Switch?" : "Source";
+    const char *pw = armed && !strcmp(TV_KEYS[s_armed].verb, "power")  ? "Off?"    : "Power";
+    const char *sw = armed && !strcmp(TV_KEYS[s_armed].verb, "source") ? "Switch?" : "Source";
 
     int n = snprintf(s_state, sizeof(s_state),
                      "{\"status\":\"%s\",\"next\":\"%s\",\"online\":%d,"
@@ -1069,32 +1005,32 @@ static void event(const char *verb)
             post(CMD_LAUNCH, app);
         }
     } else if (!strncmp(verb, "key.", 4)) {
-        for (size_t i = 0; i < N_KEYS; i++) {
-            if (strcmp(KEYS[i].verb, verb + 4) == 0) {
-                bool guarded = !strcmp(KEYS[i].verb, "power") || !strcmp(KEYS[i].verb, "source");
-                if (guarded) {
-                    int64_t now = esp_timer_get_time();
-                    if (s_armed != (int) i || now - s_armed_us > (int64_t) ARM_MS * 1000) {
-                        s_armed = (int) i;
-                        s_armed_us = now;
-                        s_dirty = true;     /* the key becomes a question */
-                        return;
-                    }
-                    s_armed = -1;
-                }
-                /* Immediate local feedback for the level keys (TOUCH.md
-                 * rule 6): show what the tap asked for now; the read-back
-                 * corrects it within the same command. */
-                if (i <= 1) {
-                    lock();
-                    s_tv.volume += i == 0 ? (s_tv.volume < 100) : -(s_tv.volume > 0);
-                    unlock();
-                    s_dirty = true;
-                }
-                post(CMD_KEY, (int) i);
+        int i = tv_key_index(verb + 4);
+        if (i < 0) {
+            return;
+        }
+        if (tv_key_guarded(i)) {
+            int64_t now = esp_timer_get_time();
+            if (s_armed != i || now - s_armed_us > (int64_t) ARM_MS * 1000) {
+                s_armed = i;
+                s_armed_us = now;
+                s_dirty = true;     /* the key becomes a question */
                 return;
             }
+            s_armed = -1;
         }
+        /* Immediate local feedback for the level keys (TOUCH.md rule 6):
+         * show what the tap asked for now; the read-back corrects it
+         * within the same command. */
+        int level = tv_key_level(i);
+        if (level) {
+            lock();
+            if (level > 0 && s_tv.volume < 100) s_tv.volume++;
+            if (level < 0 && s_tv.volume > 0)   s_tv.volume--;
+            unlock();
+            s_dirty = true;
+        }
+        post(CMD_KEY, i);
     }
 }
 
