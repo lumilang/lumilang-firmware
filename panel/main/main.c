@@ -61,9 +61,28 @@ static void lvgl_task(void *arg)
     }
     panel_display_backlight(true);
 
-    /* Far enough in that the panel has drawn, the touch controller has
-     * answered and Wi-Fi has had its first go. An image that gets this far is
-     * worth keeping; one that does not, the bootloader undoes. */
+    /* What has to be true before an image is kept.
+     *
+     * "The panel drew something" was the old answer and it is the wrong one,
+     * because it is not the property whose loss cannot be undone. The
+     * bootloader's rollback catches an image that crashes. It does not catch
+     * an image that boots, draws a screen, marks itself valid and cannot
+     * reach the network - and that image is the real brick: it works, it is
+     * permanent, and no future update can ever reach it to replace it. A
+     * device is recoverable exactly as long as it can still be updated, so
+     * that is the thing probation has to test.
+     *
+     * The exception is a board with no credentials at all. It has nothing to
+     * connect to, so demanding a connection would refuse every image on a
+     * fresh board - and rolling back would only reach an equally unprovisioned
+     * one. A panel in that state is reachable by the person standing at it,
+     * which is the recoverable case, so it confirms.
+     *
+     * An image that meets neither is simply never confirmed. It keeps running
+     * - it may be perfectly usable - and the next reboot returns to the last
+     * image that could reach the network. Nothing here forces that reboot:
+     * the conservative action is to do nothing and let the fault be undone by
+     * the first thing that restarts the board. @req OTA-4 */
     bool confirmed = false;
     int ticks = 0;
 
@@ -73,9 +92,16 @@ static void lvgl_task(void *arg)
             wait = 100;
         }
         vTaskDelay(pdMS_TO_TICKS(wait ? wait : 5));
-        if (!confirmed && ++ticks > 600) {
+        if (confirmed || ++ticks <= 600) {
+            continue;
+        }
+        if (s_net_up || !panel_wifi_have_creds()) {
             panel_ota_confirm();
             confirmed = true;
+        } else if (ticks == 601 || ticks % 3000 == 0) {
+            ESP_LOGW(TAG, "this image has not reached the network, so it is "
+                          "not being confirmed - it keeps running, and a "
+                          "reboot returns to the last image that could");
         }
     }
 }

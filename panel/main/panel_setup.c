@@ -340,6 +340,53 @@ static void cmd_setup(char *args)
     esp_restart();
 }
 
+/* Wi-Fi over the wire, for when the screen cannot be used to set it.
+ *
+ * The on-screen setup is the right way in and it needs a working
+ * touchscreen. A board whose touch is mis-transformed, or has none, or whose
+ * panel came up on the wrong pin map has no way through it at all - and this
+ * is exactly the board most likely to be sitting on a bench with a USB cable
+ * already attached. So the console can do it too, over the same connection
+ * the image was flashed on.
+ *
+ * The password is the rest of the line, spaces included, because passwords
+ * have spaces in them and a tokeniser that splits on them would silently
+ * store half of one. The SSID cannot, which is the trade a single space
+ * separator buys and is worth saying rather than discovering.
+ */
+static void cmd_wifi(char *args)
+{
+    while (*args == ' ') {
+        args++;
+    }
+    if (strcmp(args, "forget") == 0) {
+        panel_wifi_forget();
+        emit("{\"t\":\"wifi\",\"stored\":false,\"note\":\"credentials "
+             "erased. Restart and the panel asks again - on screen, or here.\"}");
+        return;
+    }
+    char *pass = args;
+    while (*pass && *pass != ' ') {
+        pass++;
+    }
+    if (*pass) {
+        *pass++ = '\0';
+    }
+    if (!args[0]) {
+        emit("{\"t\":\"err\",\"msg\":\"no network name\",\"note\":\"wifi "
+             "<ssid> <password> - the password is the rest of the line and may "
+             "contain spaces; the ssid may not. 'wifi forget' erases what is "
+             "stored.\"}");
+        return;
+    }
+    emit("{\"t\":\"wifi\",\"stored\":true,\"ssid\":\"%s\",\"note\":\"saved. "
+         "Restarting into it - the same path the on-screen setup and the "
+         "access point take, so there is one way this is stored and not "
+         "three.\"}", args);
+    /* Does not return. */
+    panel_wifi_provision(args, pass);
+}
+
 static void dispatch(char *line)
 {
     while (*line == ' ') {
@@ -366,6 +413,8 @@ static void dispatch(char *line)
         esp_err_t err = panel_config_forget();
         emit("{\"t\":\"forget\",\"ok\":%s,\"err\":\"%s\"}",
              err == ESP_OK ? "true" : "false", esp_err_to_name(err));
+    } else if (strcmp(line, "wifi") == 0) {
+        cmd_wifi(args);
     } else if (strcmp(line, "restart") == 0) {
         emit("{\"t\":\"note\",\"msg\":\"restarting\"}");
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -377,6 +426,8 @@ static void dispatch(char *line)
              "configuration and restart into it\"}");
         emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "
              "configuration\"}");
+        emit("{\"t\":\"help\",\"cmd\":\"wifi <ssid> <pass>  join a network "
+             "without using the screen; 'wifi forget' erases it\"}");
         emit("{\"t\":\"help\",\"cmd\":\"restart            reboot\"}");
         emit("{\"t\":\"help\",\"fields\":\"mac id ctrl bus w h dw sig=a,b,.. "
              "data=a,b,.. bl_low swap_xy mirror_x mirror_y bgr swap_bytes "
