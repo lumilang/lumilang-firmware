@@ -205,8 +205,25 @@ class FakePort {
   constructor(sim, opts = {}) {
     this.sim = sim;
     this.held = !!opts.held;     // the installer still has it
+    // A board with the usual two-transistor auto-reset circuit on its bridge,
+    // which is what DTR and RTS are for. `autoReset: false` is the other kind
+    // - a panel whose bridge never had the transistors, or whose chip is on
+    // its own USB - where the signals are accepted, recorded, and reach
+    // nothing. That board is not exotic: it is the one the operator has to
+    // put into download mode by holding BOOT, and the one this page had no
+    // way of telling apart from a board that was merely slow.
+    this.autoReset = opts.autoReset !== false;
+    // Some platforms refuse setSignals outright, which the page used to
+    // swallow whole on every reset it sent on the operator's behalf.
+    this.refuseSignals = opts.refuseSignals || null;
     this.open_ = false;
     this.signals = [];
+    this.dtr = false;
+    this.rts = false;
+    this.enLow = false;
+    this.resets = 0;             // EN releases that actually restarted it
+    this.downloadBoots = 0;      // ... with IO0 held low: into the ROM loader
+    this.resetsAtHandover = 0;
   }
   async open() {
     if (this.held) throw new Error('port is held by the installer');
@@ -231,9 +248,25 @@ class FakePort {
     });
   }
   async close() { this.open_ = false; this.sim.detach(); }
+  // The circuit as it is actually drawn, rather than "RTS falling means
+  // reset". EN is pulled low when RTS is asserted and DTR is not, IO0 when
+  // DTR is asserted and RTS is not, and both asserted together cancel - which
+  // is why opening a serial port, which raises both on Linux, does not reset
+  // an ESP board, and why a page that deasserts both after open does not
+  // either. The chip starts when EN is released, into the ROM loader if IO0
+  // is low at that moment.
   async setSignals(s) {
     this.signals.push(s);
-    if (s.requestToSend === false && this.signals.length > 1) this.sim.reset();
+    if (this.refuseSignals) throw new Error(this.refuseSignals);
+    if (s.dataTerminalReady !== undefined) this.dtr = !!s.dataTerminalReady;
+    if (s.requestToSend !== undefined) this.rts = !!s.requestToSend;
+    const enLow = this.rts && !this.dtr;
+    const released = this.enLow && !enLow;
+    this.enLow = enLow;
+    if (!released || !this.autoReset) return;
+    this.resets++;
+    if (this.dtr && !this.rts) { this.downloadBoots++; return; }
+    this.sim.reset();
   }
 }
 
@@ -283,9 +316,12 @@ class ProbeSim {
 
   boot() {
     if (this.mode === 'silent') return;
+    // A board reset twice in quick succession - which is what a flash
+    // followed by the page's own pulse is - boots once, not twice.
+    if (this.bootTimer) this.clock.clear(this.bootTimer);
     // The 1.5 s the firmware waits before it says anything, which is also the
     // window the flashing page is trying to get the port back inside.
-    this.clock.setTimeout(() => {
+    this.bootTimer = this.clock.setTimeout(() => {
       this.booted = true;
       this.report();
       if (this.mode === 'boot-report') {
@@ -476,7 +512,8 @@ function loadPage(opts = {}) {
   };
 
   const sim = opts.sim || new ProbeSim(clock, opts.probe || {});
-  const port = new FakePort(sim, {held: !!opts.portHeld});
+  const port = new FakePort(sim, Object.assign({held: !!opts.portHeld},
+                                               opts.port || {}));
   const navigator = {
     serial: {
       getPorts: async () => (opts.noPorts ? [] : [port]),
@@ -552,6 +589,41 @@ function loadPage(opts = {}) {
     },
     click(id) { const el = $(id); if (!el) return false; el.click(); return true; },
     async attach() { $('justConnect').click(); await clock.advance(1); },
+    // A whole install, in the order esp-web-tools 10.4.0 performs one: the
+    // button is pressed, a dialog appears and takes the port, the write
+    // finishes, the installer hard-resets the board over RTS and lets go, and
+    // the dialog closes. The page reads that dialog rather than listening to
+    // it, so the dialog is what has to be simulated.
+    //
+    // `installerReset: false` is the board this whole investigation is about
+    // - one where those two lines reach nothing, so the installer's own reset
+    // leaves the chip exactly where it flashed it, in the ROM loader.
+    async install(which, opts = {}) {
+      const chip = opts.chip || 'ESP32-S3';
+      $(which === 'panel' ? 'panelBtn' : 'probeBtn')
+        .querySelector('button[slot=activate]').fire('click');
+      port.held = true;
+      const dlg = new El('ewt-install-dialog', document);
+      dlg.port = port;
+      dlg._closeDialog = () => { document._dialog = null; };
+      dlg._installState = {state: 'writing', chipFamily: chip,
+                           details: {percentage: 50}};
+      document._dialog = dlg;
+      await clock.advance(400);
+      dlg._installState = {state: 'finished', chipFamily: chip};
+      await clock.advance(600);
+      if (opts.installerReset !== false) {
+        await port.setSignals({dataTerminalReady: false, requestToSend: true});
+        await clock.advance(200);
+        await port.setSignals({dataTerminalReady: false, requestToSend: false});
+      }
+      // The mark. Everything after this is the page's own doing, which is the
+      // only thing a test of the page may look at: a page that relied on the
+      // installer having reset the board would pass a test that counted both.
+      port.resetsAtHandover = port.resets;
+      port.held = false;
+      await clock.advance(2000);
+    },
   };
 }
 
