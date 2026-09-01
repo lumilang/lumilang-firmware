@@ -1,15 +1,35 @@
 {
   "plugin": 1,
   "id": "samsung-tv",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "title": "Samsung TV",
   "kind": "app",
   "component": "samsung_tv",
   "symbol": "samsung_tv_api",
-  "summary": "Remote keys for a Samsung TV over its websocket API.",
+  "summary": "Volume, mute and app launch for a Samsung Tizen TV over plain HTTP, and a Wake-on-LAN packet to switch it on.",
+  "icon": "",
+  "designed_for": { "shape": "rect", "class": "compact", "min": "320x240" },
   "requires": [
-    { "cap": "ssdp",      "range": "^1.0" },
-    { "cap": "websocket", "range": "^1.0" }
+    { "cap": "ssdp",  "range": "^1.0" },
+    { "cap": "https", "range": "^1.0" },
+    { "cap": "tcp",   "range": "^1.0" },
+    { "cap": "wol",   "range": "^1.0" }
   ],
-  "provides": []
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "build the Samsung TV remote plugin against the reference implementation and its mock; take the simpler protocol; add Wake-on-LAN",
+    "source": "plugin/plugins/samsung-tv",
+    "derived_from": [
+      "reference-implementations/samsung-tv/README.md",
+      "reference-implementations/samsung-tv/samsung.py",
+      "reference-implementations/samsung-tv/KEYS.md"
+    ],
+    "tested_against": [
+      "plugin/test/test_samsung_loop.sh",
+      "plugin/test/test_boundaries.py"
+    ],
+    "note": "Deliberately the request/response half of the reference and not the WebSocket half. Everything this plugin does is one HTTP exchange on 8001 or 9197: no pairing token, no TLS against a self-signed certificate, no socket held open. The price is stated in samsung_tv.c: no channel or navigation keys and no power-off, because those exist only on the token-paired channel."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime."
 }

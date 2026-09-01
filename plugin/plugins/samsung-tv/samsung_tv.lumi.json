@@ -1,0 +1,494 @@
+{
+ "lumilang": 1,
+ "id": "samsung_tv",
+ "styles": {
+  "key": {
+   "bg": "surface",
+   "color": "fg",
+   "radius": 8,
+   "font": "md"
+  },
+  "app": {
+   "bg": "accent",
+   "color": "bg",
+   "radius": 8,
+   "font": "md"
+  },
+  "wake": {
+   "bg": "accent",
+   "color": "bg",
+   "radius": 8,
+   "font": "lg"
+  },
+  "status": {
+   "color": "fg",
+   "font": "md"
+  },
+  "vol": {
+   "color": "accent",
+   "font": "lg"
+  },
+  "note": {
+   "color": "muted",
+   "font": "sm"
+  }
+ },
+ "root": {
+  "t": "col",
+  "w": "fill",
+  "h": "fill",
+  "pad": 3,
+  "gap": 13,
+  "children": [
+   {
+    "t": "row",
+    "w": "fill",
+    "h": "7mm",
+    "gap": 13,
+    "align": "center",
+    "when": {
+     "regular": {
+      "h": "9mm"
+     },
+     "wide": {
+      "h": "12mm"
+     }
+    },
+    "children": [
+     {
+      "t": "button",
+      "id": "home",
+      "s": "key",
+      "text": "",
+      "on": {
+       "tap": {
+        "emit": "home"
+       }
+      },
+      "w": "7mm",
+      "h": "fill",
+      "when": {
+       "regular": {
+        "w": "9mm"
+       },
+       "wide": {
+        "w": "9mm"
+       }
+      }
+     },
+     {
+      "t": "label",
+      "id": "status",
+      "s": "status",
+      "grow": 1,
+      "text": {
+       "$": "status"
+      }
+     },
+     {
+      "t": "label",
+      "id": "vol",
+      "s": "vol",
+      "text": {
+       "$": "vol"
+      }
+     }
+    ]
+   },
+   {
+    "t": "col",
+    "id": "online",
+    "w": "fill",
+    "h": "fill",
+    "gap": 13,
+    "hidden": {
+     "$": "online",
+     "eq": 0
+    },
+    "children": [
+     {
+      "t": "row",
+      "w": "fill",
+      "h": "7mm",
+      "gap": 13,
+      "when": {
+       "regular": {
+        "h": "9mm"
+       },
+       "wide": {
+        "h": "12mm"
+       }
+      },
+      "children": [
+       {
+        "t": "button",
+        "id": "voldown",
+        "s": "key",
+        "text": "Vol -",
+        "on": {
+         "tap": {
+          "emit": "vol.down"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       },
+       {
+        "t": "button",
+        "id": "volup",
+        "s": "key",
+        "text": "Vol +",
+        "on": {
+         "tap": {
+          "emit": "vol.up"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       },
+       {
+        "t": "button",
+        "id": "mute",
+        "s": "key",
+        "text": "Mute",
+        "on": {
+         "tap": {
+          "emit": "mute"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       }
+      ]
+     },
+     {
+      "t": "col",
+      "w": "fill",
+      "h": "fill",
+      "gap": 13,
+      "children": [
+       {
+        "t": "row",
+        "w": "fill",
+        "h": "7mm",
+        "gap": 13,
+        "when": {
+         "regular": {
+          "h": "9mm"
+         },
+         "wide": {
+          "h": "12mm"
+         }
+        },
+        "children": [
+         {
+          "t": "button",
+          "id": "app1",
+          "s": "app",
+          "text": {
+           "$": "app1"
+          },
+          "on": {
+           "tap": {
+            "emit": "launch.1"
+           }
+          },
+          "w": "fill",
+          "h": "fill",
+          "grow": 1,
+          "min_w": "7mm",
+          "hidden": {
+           "$": "a1",
+           "eq": 0
+          }
+         },
+         {
+          "t": "button",
+          "id": "app2",
+          "s": "app",
+          "text": {
+           "$": "app2"
+          },
+          "on": {
+           "tap": {
+            "emit": "launch.2"
+           }
+          },
+          "w": "fill",
+          "h": "fill",
+          "grow": 1,
+          "min_w": "7mm",
+          "hidden": {
+           "$": "a2",
+           "eq": 0
+          }
+         },
+         {
+          "t": "button",
+          "id": "app3",
+          "s": "app",
+          "text": {
+           "$": "app3"
+          },
+          "on": {
+           "tap": {
+            "emit": "launch.3"
+           }
+          },
+          "w": "fill",
+          "h": "fill",
+          "grow": 1,
+          "min_w": "7mm",
+          "hidden": {
+           "$": "a3",
+           "eq": 0
+          }
+         }
+        ]
+       },
+       {
+        "t": "row",
+        "w": "fill",
+        "h": "7mm",
+        "gap": 13,
+        "when": {
+         "regular": {
+          "h": "9mm"
+         },
+         "wide": {
+          "h": "12mm"
+         }
+        },
+        "children": [
+         {
+          "t": "button",
+          "id": "app4",
+          "s": "app",
+          "text": {
+           "$": "app4"
+          },
+          "on": {
+           "tap": {
+            "emit": "launch.4"
+           }
+          },
+          "w": "fill",
+          "h": "fill",
+          "grow": 1,
+          "min_w": "7mm",
+          "hidden": {
+           "$": "a4",
+           "eq": 0
+          }
+         },
+         {
+          "t": "button",
+          "id": "app5",
+          "s": "app",
+          "text": {
+           "$": "app5"
+          },
+          "on": {
+           "tap": {
+            "emit": "launch.5"
+           }
+          },
+          "w": "fill",
+          "h": "fill",
+          "grow": 1,
+          "min_w": "7mm",
+          "hidden": {
+           "$": "a5",
+           "eq": 0
+          }
+         },
+         {
+          "t": "button",
+          "id": "app6",
+          "s": "app",
+          "text": {
+           "$": "app6"
+          },
+          "on": {
+           "tap": {
+            "emit": "launch.6"
+           }
+          },
+          "w": "fill",
+          "h": "fill",
+          "grow": 1,
+          "min_w": "7mm",
+          "hidden": {
+           "$": "a6",
+           "eq": 0
+          }
+         }
+        ]
+       },
+       {
+        "t": "row",
+        "w": "fill",
+        "h": "7mm",
+        "gap": 13,
+        "when": {
+         "regular": {
+          "h": "9mm",
+          "hidden": false
+         },
+         "wide": {
+          "h": "12mm",
+          "hidden": false
+         }
+        },
+        "children": [
+         {
+          "t": "button",
+          "id": "app7",
+          "s": "app",
+          "text": {
+           "$": "app7"
+          },
+          "on": {
+           "tap": {
+            "emit": "launch.7"
+           }
+          },
+          "w": "fill",
+          "h": "fill",
+          "grow": 1,
+          "min_w": "7mm",
+          "hidden": {
+           "$": "a7",
+           "eq": 0
+          }
+         },
+         {
+          "t": "button",
+          "id": "app8",
+          "s": "app",
+          "text": {
+           "$": "app8"
+          },
+          "on": {
+           "tap": {
+            "emit": "launch.8"
+           }
+          },
+          "w": "fill",
+          "h": "fill",
+          "grow": 1,
+          "min_w": "7mm",
+          "hidden": {
+           "$": "a8",
+           "eq": 0
+          }
+         },
+         {
+          "t": "button",
+          "id": "app9",
+          "s": "app",
+          "text": {
+           "$": "app9"
+          },
+          "on": {
+           "tap": {
+            "emit": "launch.9"
+           }
+          },
+          "w": "fill",
+          "h": "fill",
+          "grow": 1,
+          "min_w": "7mm",
+          "hidden": {
+           "$": "a9",
+           "eq": 0
+          }
+         }
+        ],
+        "hidden": true
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "t": "col",
+    "id": "offline",
+    "w": "fill",
+    "h": "fill",
+    "gap": 13,
+    "hidden": {
+     "$": "online",
+     "eq": 1
+    },
+    "children": [
+     {
+      "t": "row",
+      "w": "fill",
+      "h": "9mm",
+      "gap": 13,
+      "when": {
+       "regular": {
+        "h": "10mm"
+       },
+       "wide": {
+        "h": "10mm"
+       }
+      },
+      "children": [
+       {
+        "t": "button",
+        "id": "wake",
+        "s": "wake",
+        "text": "Wake the TV",
+        "on": {
+         "tap": {
+          "emit": "wake"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm",
+        "hidden": {
+         "$": "canwake",
+         "eq": 0
+        }
+       },
+       {
+        "t": "button",
+        "id": "search",
+        "s": "key",
+        "text": "Search again",
+        "on": {
+         "tap": {
+          "emit": "search"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       }
+      ]
+     },
+     {
+      "t": "label",
+      "id": "why",
+      "s": "note",
+      "w": "fill",
+      "text": {
+       "$": "why"
+      }
+     }
+    ]
+   }
+  ]
+ }
+}
