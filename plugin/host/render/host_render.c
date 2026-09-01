@@ -117,6 +117,46 @@ static void draw(const plug_entry_t *app, const char *state_json)
 
 extern void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);
 
+/* A document straight off the disk, with no plugin behind it.
+ *
+ * The tier renders a *plugin*, because that is what a panel runs and what a
+ * regression is about. But a layout question is often about a document rather
+ * than about the code that produced it - a document another branch owns, or
+ * one written to try an idea - and building a throwaway plugin to look at one
+ * is a tax on exactly the loop this harness exists to make cheap. So: --doc
+ * renders a file through the same lumilang_render() the plugin path uses, with
+ * the same dump and the same PNG out the other end. */
+static char *slurp(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    rewind(f);
+    char *buf = malloc((size_t) n + 1);
+    if (!buf || fread(buf, 1, (size_t) n, f) != (size_t) n) { free(buf); fclose(f); return NULL; }
+    buf[n] = '\0';
+    fclose(f);
+    return buf;
+}
+
+/* --scroll ID=PX: put a named scrolling container at an offset before the
+ * screenshot is taken. A scrolling view has more than one visible state and
+ * "what does the second screenful look like" is a question about the layout,
+ * not about the input stack, so it is answered here rather than by
+ * synthesising a drag. */
+static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
+{
+    const char *name = (const char *) lv_obj_get_user_data(o);
+    if (name && !strcmp(name, id)) return o;
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *hit = find_by_id(lv_obj_get_child(o, i), id);
+        if (hit) return hit;
+    }
+    return NULL;
+}
+
 /* ---------------------------------------------------------------- driver */
 
 static void usage(void)
@@ -124,7 +164,8 @@ static void usage(void)
     fprintf(stderr,
         "usage: render --size WxH[,WxH...] [--dpi N] [--shape rect|round]\n"
         "              [--app ID] [--png PREFIX] [--ticks N] [--emit VERB]...\n"
-        "              [--state JSON] [--no-tree]\n");
+        "              [--state JSON] [--no-tree] [--doc FILE] [--scroll ID=PX]\n"
+        "              [--again] [--again-state JSON]\n");
 }
 
 int main(int argc, char **argv)
@@ -134,6 +175,11 @@ int main(int argc, char **argv)
     const char *app_id = NULL;
     const char *state = NULL;
     const char *emits[16];
+    const char *doc_path = NULL;
+    const char *again_state = NULL;
+    int again = 0;
+    const char *scrolls[8];
+    int n_scrolls = 0;
     int n_emits = 0, dpi = 150, ticks = 2, want_tree = 1;
 
     for (int i = 1; i < argc; i++) {
@@ -146,6 +192,14 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--state") && i + 1 < argc) state = argv[++i];
         else if (!strcmp(a, "--ticks") && i + 1 < argc) ticks = atoi(argv[++i]);
         else if (!strcmp(a, "--no-tree"))               want_tree = 0;
+        else if (!strcmp(a, "--doc") && i + 1 < argc)   doc_path = argv[++i];
+        else if (!strcmp(a, "--again"))                 again = 1;
+        else if (!strcmp(a, "--again-state") && i + 1 < argc) {
+            again_state = argv[++i];
+            again = 1;
+        }
+        else if (!strcmp(a, "--scroll") && i + 1 < argc && n_scrolls < 8)
+            scrolls[n_scrolls++] = argv[++i];
         else if (!strcmp(a, "--emit") && i + 1 < argc && n_emits < 16)
             emits[n_emits++] = argv[++i];
         else { usage(); return 2; }
@@ -171,15 +225,67 @@ int main(int argc, char **argv)
         display_open(w, h, dpi);
 
         host_clock_set_us(0);
-        hp_boot();
-        const plug_entry_t *app = app_id ? hp_open(app_id) : hp_home();
-        if (!app) {
-            fprintf(stderr, "no app %s in this set\n", app_id ? app_id : "(home)");
-            return 3;
+        if (doc_path) {
+            char *doc = slurp(doc_path);
+            if (!doc) { fprintf(stderr, "cannot read %s\n", doc_path); return 3; }
+            lumilang_report_t rep;
+            esp_err_t err = lumilang_render(doc, state, &rep);
+            free(doc);
+            if (err != ESP_OK) {
+                fprintf(stderr, "lumilang_render: %s\n", esp_err_to_name(err));
+                return 3;
+            }
+            printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"classes\":\"%s\"}\n",
+                   rep.nodes, rep.classes);
+        } else {
+            hp_boot();
+            const plug_entry_t *app = app_id ? hp_open(app_id) : hp_home();
+            if (!app) {
+                fprintf(stderr, "no app %s in this set\n", app_id ? app_id : "(home)");
+                return 3;
+            }
+            for (int i = 0; i < ticks; i++) hp_tick();
+            for (int i = 0; i < n_emits; i++) { hp_emit(emits[i]); hp_tick(); }
+            if (state) plug_refresh(state);
         }
-        for (int i = 0; i < ticks; i++) hp_tick();
-        for (int i = 0; i < n_emits; i++) { hp_emit(emits[i]); hp_tick(); }
-        if (state) plug_refresh(state);
+
+        for (int i = 0; i < n_scrolls; i++) {
+            char id[64];
+            int px = 0;
+            const char *eq = strchr(scrolls[i], '=');
+            if (!eq || (size_t) (eq - scrolls[i]) >= sizeof(id)) {
+                fprintf(stderr, "not an ID=PX: %s\n", scrolls[i]);
+                return 2;
+            }
+            snprintf(id, sizeof(id), "%.*s", (int) (eq - scrolls[i]), scrolls[i]);
+            px = atoi(eq + 1);
+            lv_obj_t *o = find_by_id(lv_screen_active(), id);
+            if (!o) { fprintf(stderr, "no node with id %s\n", id); return 3; }
+            lv_obj_scroll_to_y(o, px, LV_ANIM_OFF);
+        }
+
+        /* Render the same document a second time, the way a plugin
+         * republishing on a timer does. `rebuilt` is the question the Sonos
+         * work asked: a rebuild between a press and its release loses the
+         * tap, so a refresh that changed nothing had better not be one. The
+         * screen object's identity is the honest test - a rebuild replaces
+         * it, a skip does not - and the tree dumped afterwards shows whether
+         * a list that was scrolled stayed where the person left it. */
+        if (again && doc_path) {
+            lv_obj_t *before = lv_screen_active();
+            char *doc = slurp(doc_path);
+            if (!doc) { fprintf(stderr, "cannot read %s\n", doc_path); return 3; }
+            lumilang_report_t rep;
+            esp_err_t err = lumilang_render(doc, again_state ? again_state : state, &rep);
+            free(doc);
+            if (err != ESP_OK) {
+                fprintf(stderr, "lumilang_render (again): %s\n", esp_err_to_name(err));
+                return 3;
+            }
+            printf("@@AGAIN {\"rebuilt\":%s,\"state_changed\":%s}\n",
+                   lv_screen_active() == before ? "false" : "true",
+                   again_state ? "true" : "false");
+        }
 
         lv_refr_now(s_disp);
 
