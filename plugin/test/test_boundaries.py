@@ -24,6 +24,13 @@ something that fails:
      capability that quietly re-exports a library's whole API is not a boundary,
      it is a hole with a name on it.
 
+  5. The host harness's fake of a capability is the same width as the real one.
+     plugin/host/ lets a plugin be tested on a developer's machine against
+     stand-in capabilities, and a fake that offers a function the capability
+     does not - or is missing one it does - is a harness that proves a plugin
+     works against an API that will not be there. That is worse than no
+     harness, because it is green. (PLG-21)
+
 Runs on a host in milliseconds. No toolchain, no device.
 """
 
@@ -37,6 +44,7 @@ CAPS = ROOT / "plugin" / "caps"
 PLUGINS = ROOT / "plugin" / "plugins"
 CORE = [ROOT / "panel" / "main",
         ROOT / "panel" / "components" / "plug"]
+FAKES = ROOT / "plugin" / "host" / "fakes"
 CONTRACT = ROOT / "panel" / "components" / "plug" / "include" / "plug.h"
 
 # The size of the integration surface. Changing this number is the point of it
@@ -44,6 +52,13 @@ CONTRACT = ROOT / "panel" / "components" / "plug" / "include" / "plug.h"
 EXPECTED_ENTRY_POINTS = 5
 
 INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)
+# A function *definition* at the top level of a .c file: a return type, a
+# name, a parameter list that may run over several lines, and an opening
+# brace. Anything indented is inside a function and anything `static` is not
+# part of a surface, which is the whole distinction being drawn here.
+DEFN = re.compile(r'^(?!\s*static\b)(?!\s*typedef\b)'
+                  r'[A-Za-z_][A-Za-z0-9_ \*]*?\b([a-z_][A-Za-z0-9_]*)\s*'
+                  r'\([^;{]*\)\s*\{', re.M)
 FUNC = re.compile(r'^\s*(?:const\s+)?[A-Za-z_][A-Za-z0-9_ \*]*?'
                   r'\b([a-z_][a-z0-9_]*)\s*\(', re.M)
 
@@ -156,6 +171,65 @@ def check_capability_surface(fail):
     print("capabilities: " + ", ".join(f"{k} exposes {v}" for k, v in sorted(widths.items())))
 
 
+def strip_c(text):
+    """Comments and string literals gone, so neither can look like code."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"//[^\n]*", "", text)
+    return re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', text)
+
+
+def check_host_fakes(fail):
+    """Statement 5: every capability has a host fake exactly its own width.
+
+    Two directions, and both have bitten harnesses elsewhere. A fake that has
+    grown a function lets a plugin be written against something the device
+    does not offer, and it links here and fails there. A fake that has lost
+    one means the capability grew and nothing on the host noticed, so the new
+    function is untested by construction until somebody trips over it.
+
+    Helpers are allowed and are named for it: anything beginning with `fake_`
+    is the test-facing side (`fake_https_reply`, `fake_tcp_listen`) and is not
+    part of the capability's surface. Everything else in the file has to be in
+    `exposes` or be static.
+    """
+    if not FAKES.exists():
+        fail(f"plugin/host/fakes/ is missing. PLG-21's harness stands in for "
+             f"every capability a plugin can reach; without it there is "
+             f"nothing to check.")
+        return
+    widths = []
+    for d, c in manifests("*/capability.json", CAPS):
+        src = FAKES / f"fake_{c['component']}.c"
+        if not src.exists():
+            fail(f"capability '{c['name']}' has no host fake. A plugin that "
+                 f"needs it cannot be tested off the device, so write "
+                 f"{src.relative_to(ROOT)} implementing exactly "
+                 f"{sorted(c['exposes'])}.")
+            continue
+        text = src.read_text()
+        if f'#include "{c["header"]}"' not in text:
+            fail(f"{src.relative_to(ROOT)} does not include {c['header']}. A "
+                 f"fake compiled without the real declarations can drift in "
+                 f"signature as well as in name, and nothing would say so.")
+        defined = set(DEFN.findall(strip_c(text)))
+        surface = {n for n in defined if not n.startswith("fake_")}
+        want = set(c["exposes"])
+        extra, gone = surface - want, want - surface
+        if extra:
+            fail(f"the fake of '{c['name']}' defines {sorted(extra)}, which "
+                 f"the capability does not publish. A test written against it "
+                 f"would pass here and fail on the panel. (Helpers a test "
+                 f"drives the fake with are named fake_*.)")
+        if gone:
+            fail(f"the fake of '{c['name']}' does not implement {sorted(gone)}. "
+                 f"The capability publishes it, so a plugin may call it, and "
+                 f"any set that does will not link on the host.")
+        widths.append((c["name"], len(surface)))
+    if widths:
+        print("host fakes: " + ", ".join(f"{n} stands in for {w}"
+                                         for n, w in sorted(widths)))
+
+
 def check_manifests(fail):
     for d, p in manifests("*/plugin.json", PLUGINS):
         srcs = "".join(f.read_text() for f in d.glob("*.c"))
@@ -179,6 +253,7 @@ def main():
     check_core_has_no_plugin_names(fail)
     check_plugin_includes(fail)
     check_capability_surface(fail)
+    check_host_fakes(fail)
     check_manifests(fail)
 
     for msg in bad:
