@@ -50,7 +50,7 @@
  * unplugged or moved to another network is a note on the status line, never a
  * crash and never a screen that stops updating.
  */
-/* @req PLG-17 */
+/* @req PLG-19 */
 /* @req PLG-16 */
 /* @req PLG-2 */
 #include <stdarg.h>

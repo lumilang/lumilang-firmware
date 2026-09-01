@@ -17,7 +17,7 @@ wake. Neither is reachable from user-mode networking, and the test says so.
 
     python3 wol_listener.py [port]         default 9, root in the pod
 """
-# @req PLG-17
+# @req PLG-19
 import socket
 import sys
 

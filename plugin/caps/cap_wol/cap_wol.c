@@ -19,7 +19,7 @@
  * dependency is on "the IP stack is up", and `tcp` is the capability that
  * owns that promise.
  */
-/* @req PLG-17 */
+/* @req PLG-19 */
 #include "cap_wol.h"
 
 #include <string.h>

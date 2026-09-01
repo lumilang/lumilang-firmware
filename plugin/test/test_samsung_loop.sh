@@ -24,7 +24,7 @@
 # The unicast copy to the TV's last address is what wol_listener.py receives,
 # and it is the packet's format and target that get asserted, not whether a
 # sleeping television across a real switch would hear it.
-# @req PLG-17
+# @req PLG-19
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

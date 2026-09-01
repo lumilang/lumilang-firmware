@@ -1,0 +1,10 @@
+{
+  "capability": 1,
+  "name": "websocket",
+  "version": "1.0.0",
+  "component": "cap_ws",
+  "header": "cap_ws.h",
+  "summary": "A WebSocket client that hands the plugin whole text messages. The upgrade handshake, frame masking, ping/pong and the close handshake stay inside. Over TLS the peer is authenticated by a certificate fingerprint the caller pins, not by the root store; with no pin the fingerprint seen is reported so the caller can pin it once the peer has proved itself another way.",
+  "requires": [{ "cap": "tcp", "range": "^1.0" }],
+  "exposes": ["cap_ws_open", "cap_ws_send", "cap_ws_recv", "cap_ws_close"]
+}
