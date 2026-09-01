@@ -121,6 +121,7 @@ void probe_pins_suggest(const char *role, const probe_board_t *b)
 #include "driver/i2c_master.h"
 #include "esp_rom_sys.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -863,31 +864,132 @@ void probe_match_boards_by_pins(void)
 }
 
 
+/* ---- driving, and then checking that it worked --------------------------
+ *
+ * @req HW-8
+ *
+ * Every drive in this firmware is at GPIO_DRIVE_CAP_0, about 5 mA. That is
+ * why a mistake here is survivable. It is not why it is correct, and the two
+ * get confused: a weak drive makes a contest cheap, it does not make it
+ * unlikely, and 5 mA into something that is holding the line is 5 mA flowing
+ * for as long as nobody looks. A pin measured as free can still be wired to
+ * something that drives it - a measurement is one instant and a bus is not.
+ *
+ * So look. The pad's input path is left enabled while the pin is driven, and
+ * the level is read back off the pad rather than off the output register. At
+ * this drive strength the readback is a genuine test: 5 mA developed across
+ * whatever is holding the line does not reach a logic high, so a pin that
+ * loses a contest reads back as the *other* level. A short reads low. That is
+ * the whole check, and it costs a couple of hundred microseconds.
+ *
+ * A pin that fails is released at once and struck off for the rest of the
+ * run. Nothing retries at a higher drive strength: winning the contest is the
+ * one outcome that could actually damage something, so a pin that cannot be
+ * driven gently is not driven at all.
+ */
+/* How long a pad is given to arrive, how often it is looked at, and the point
+ * past which arriving is worth reporting. */
+#define DRIVE_SETTLE_US  8000
+#define DRIVE_POLL_US      25
+#define DRIVE_SLOW_US     500
+
+static unsigned long long s_struck;
+
+bool probe_pin_struck(int gpio)
+{
+    return gpio >= 0 && gpio < 64 && (s_struck >> gpio & 1ULL) != 0;
+}
+
+void probe_release_one(int gpio)
+{
+    if (gpio < 0 || probe_pin_is_dangerous(gpio)) {
+        return;
+    }
+    gpio_config_t in = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT};
+    gpio_config(&in);
+}
+
+bool probe_drive_checked(int gpio, int level)
+{
+    if (gpio < 0 || probe_pin_is_dangerous(gpio) || probe_pin_struck(gpio)) {
+        return false;
+    }
+    level = level ? 1 : 0;
+    gpio_set_level(gpio, level);                 /* latch before enabling */
+    /* INPUT_OUTPUT rather than OUTPUT. The input path is the entire point:
+     * without it gpio_get_level() reports what was written, which is never
+     * the question. */
+    gpio_config_t out = {.pin_bit_mask = 1ULL << gpio,
+                         .mode = GPIO_MODE_INPUT_OUTPUT};
+    if (gpio_config(&out) != ESP_OK) {
+        return false;
+    }
+    gpio_set_drive_capability(gpio, GPIO_DRIVE_CAP_0);
+    gpio_set_level(gpio, level);
+
+    /* A pad does not arrive instantly, and how long it takes is a fact about
+     * the board rather than about the pin. A colour line at the far end of a
+     * flex, a gate with a snubber on it, an input behind a series resistor -
+     * all of them are slower than a read taken a few microseconds later, and
+     * a single sample would call every one of them a short. So wait for the
+     * level rather than sampling once, and only call it a contest when the
+     * level never comes.
+     *
+     * The budget is milliseconds because that is where the distinction
+     * actually lives. A pad this drive can move reaches the rail in
+     * microseconds even heavily loaded; a pad something else is holding never
+     * reaches it at all. There is very little in between, so a generous
+     * budget costs a few milliseconds once and removes a whole class of false
+     * accusation. Arriving late is still worth saying out loud - it is the
+     * only measurement of load this firmware takes while driving - so a slow
+     * pin is reported rather than quietly accepted. */
+    int waited = 0, got = gpio_get_level(gpio);
+    while (got != level && waited < DRIVE_SETTLE_US) {
+        esp_rom_delay_us(DRIVE_POLL_US);
+        waited += DRIVE_POLL_US;
+        got = gpio_get_level(gpio);
+    }
+    if (got == level) {
+        if (waited >= DRIVE_SLOW_US) {
+            probe_emitf("{\"t\":\"drive_slow\",\"pin\":%d,\"level\":%d,"
+                        "\"after_us\":%d,\"msg\":\"GPIO %d took %d us to "
+                        "follow a 5 mA drive. It got there, so it is not a "
+                        "contest - but that is a loaded line, and the load is "
+                        "worth knowing about: a long flex, a series resistor "
+                        "or a bypass capacitor on the net all look like "
+                        "this.\"}", gpio, level, waited, gpio, waited);
+        }
+        return true;
+    }
+    probe_release_one(gpio);
+    if (gpio < 64) {
+        s_struck |= 1ULL << gpio;
+    }
+    probe_emitf("{\"t\":\"contention\",\"pin\":%d,\"drove\":%d,"
+                "\"read\":%d,\"after_us\":%d,\"msg\":\"GPIO %d was "
+                "driven %s at the weakest drive strength and the pad still "
+                "read %s after %d us, so something else is holding it and the "
+                "two were sourcing current at each other. Released, and not "
+                "driven again this run. At about 5 mA a pin that loses like "
+                "this is into a short or a pull stiffer than the drive, and "
+                "the answer to either is never a stronger drive.\"}",
+                gpio, level, got, waited, gpio,
+                level ? "high" : "low", got ? "high" : "low", waited);
+    return false;
+}
+
 /* Drive a group low / hand it back. Shared by the reset bisection, which
  * needs to pull candidate pins down without owning the blink machinery. */
 void probe_drive_low(const int *pins, int n)
 {
     for (int i = 0; i < n; i++) {
-        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
-            continue;
-        }
-        gpio_set_level(pins[i], 0);
-        gpio_config_t out = {.pin_bit_mask = 1ULL << pins[i],
-                             .mode = GPIO_MODE_OUTPUT};
-        gpio_config(&out);
-        gpio_set_drive_capability(pins[i], GPIO_DRIVE_CAP_0);   /* weakest */
-        gpio_set_level(pins[i], 0);
+        probe_drive_checked(pins[i], 0);
     }
 }
 
 void probe_release(const int *pins, int n)
 {
     for (int i = 0; i < n; i++) {
-        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
-            continue;
-        }
-        gpio_config_t in = {.pin_bit_mask = 1ULL << pins[i],
-                            .mode = GPIO_MODE_INPUT};
-        gpio_config(&in);
+        probe_release_one(pins[i]);
     }
 }

@@ -883,6 +883,33 @@ remain are the ones with no instrument on the other side.
   45 kΩ pull loses to anything real at about 70 µA, so nothing can be damaged.
   But it *reconfigures* the pin, which floats it if it was an output — so it
   is refused while a panel is being driven.
+- **Check that the drive worked.** Everything here goes out at the weakest
+  drive strength the silicon has, about 5 mA. That makes a mistake survivable;
+  it does not make one unlikely, and the two get confused. A pin that measured
+  as free can still be wired to something driving it — a measurement is one
+  instant and a bus is not — and 5 mA into a held line is 5 mA flowing for as
+  long as nobody looks. So look: at this drive strength 5 mA developed across
+  whatever is holding the line does not reach a logic high, which means the
+  pad's own input path answers "is something else driving this?" without a
+  second instrument. A short reads low. `probe_drive_checked()` is the only
+  way a pin gets driven.
+- **Give it time before accusing it.** A colour line at the end of a long
+  flex, a gate with a snubber, an input behind a series resistor — all of them
+  are slower than a read taken microseconds later, and a single sample would
+  call every one of them a short. A pad this drive can move gets there in
+  microseconds even loaded; a pad something else is holding never gets there.
+  Almost nothing sits in between, so the check waits milliseconds and reports
+  a pin that arrives late rather than quietly accepting it. Arriving late is
+  the only measurement of load this firmware takes while driving.
+- **Never answer a contest by driving harder.** Winning it is the one outcome
+  here that could actually damage something. A pin that fails the check is
+  released and struck off for the rest of the run.
+- **A pull is not a drive, and neither is the other.** 73 µA through the
+  chip's own 45 kΩ cannot contend with anything; 5 mA out of a push-pull
+  driver can. Three orders of magnitude decide which one needs the operator's
+  consent, so both the log and the pin map say which is happening — and a soft
+  pull is never *assumed* to have moved what it was applied to. Where it may
+  not have, the same question is asked again with a line driven.
 - **Hand pins back.** A tool that mutates pins must be able to undo it.
 
 ---

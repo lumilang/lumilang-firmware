@@ -91,6 +91,9 @@ static int s_baseline = -1;
 static void drive_group(const int *pins, int n, int level);
 static void release_group(const int *pins, int n);
 static void announce(const char *what, const int *pins, int n, int level);
+static void announce_pull(const char *what, const int *up, int n_up,
+                          const int *dn, int n_dn, int drove_up,
+                          int drove_dn, int period_ms);
 
 static void blink_task(void *arg)
 {
@@ -169,14 +172,26 @@ static void blink_stop(void)
 static struct {
     int lo[MAX_PULL], hi[MAX_PULL];
     int n_lo, n_hi;
+    /* Index into each side of the one line that is driven rather than pulled,
+     * or -1 while the pull alone is being trusted. See escalate(). */
+    int drive_lo, drive_hi;
     volatile bool run;
 } s_pull;
 static TaskHandle_t s_pull_task;
 
-static void pull_group(const int *pins, int n, bool up)
+static void pull_group(const int *pins, int n, int driven, bool up)
 {
     for (int i = 0; i < n; i++) {
-        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
+        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])
+            || probe_pin_struck(pins[i])) {
+            continue;
+        }
+        if (i == driven) {
+            /* Already proved it follows a 5 mA drive, when escalate() chose
+             * it. So this is a level change on a pin that is still an output:
+             * no reconfiguration, no re-check, and nothing that could start a
+             * contest in the middle of an open question. */
+            gpio_set_level(pins[i], up ? 1 : 0);
             continue;
         }
         gpio_config_t cfg = {
@@ -207,25 +222,35 @@ static void pull_task(void *arg)
     bool phase = false;
     while (s_pull.run) {
         phase = !phase;
-        pull_group(s_pull.lo, s_pull.n_lo, phase);
-        pull_group(s_pull.hi, s_pull.n_hi, !phase);
+        pull_group(s_pull.lo, s_pull.n_lo, s_pull.drive_lo, phase);
+        pull_group(s_pull.hi, s_pull.n_hi, s_pull.drive_hi, !phase);
         vTaskDelay(pdMS_TO_TICKS(450));
     }
+    /* Releases the driven line too: pull_release() puts every pin back to a
+     * plain input, which is what a driven one needs even more than a pulled
+     * one. */
     pull_release(s_pull.lo, s_pull.n_lo);
     pull_release(s_pull.hi, s_pull.n_hi);
     s_pull_task = NULL;
     vTaskDelete(NULL);
 }
 
-static void pull_start(const int *lo, int n_lo, const int *hi, int n_hi)
+static void pull_start(const int *lo, int n_lo, const int *hi, int n_hi,
+                       int drive_lo, int drive_hi)
 {
     if (s_pull_task) {
         return;
     }
+    s_pull.drive_lo = drive_lo;
+    s_pull.drive_hi = drive_hi;
     s_pull.n_lo = (n_lo > MAX_PULL) ? MAX_PULL : n_lo;
     s_pull.n_hi = (n_hi > MAX_PULL) ? MAX_PULL : n_hi;
     for (int i = 0; i < s_pull.n_lo; i++) { s_pull.lo[i] = lo[i]; }
     for (int i = 0; i < s_pull.n_hi; i++) { s_pull.hi[i] = hi[i]; }
+    announce_pull("colour lines, so a scanning panel changes and a dead one "
+                  "cannot", s_pull.lo, s_pull.n_lo, s_pull.hi, s_pull.n_hi,
+                  drive_lo >= 0 ? s_pull.lo[drive_lo] : -1,
+                  drive_hi >= 0 ? s_pull.hi[drive_hi] : -1, 900);
     s_pull.run = true;
     xTaskCreate(pull_task, "probe_pull", 2560, NULL, 3, &s_pull_task);
 }
@@ -241,16 +266,71 @@ static void pull_stop(void)
 
 /* Announce what is about to be driven, as data rather than prose, so a
  * viewer can show it and a log can be read back. */
-static void announce(const char *what, const int *pins, int n, int level)
+static void pin_list(char *out, size_t n_out, const int *pins, int n)
 {
-    char list[96] = "";
-    for (int i = 0; i < n && strlen(list) < sizeof(list) - 8; i++) {
+    out[0] = '\0';
+    for (int i = 0; i < n && strlen(out) < n_out - 8; i++) {
         char one[8];
         snprintf(one, sizeof(one), "%s%d", i ? "," : "", pins[i]);
-        strlcat(list, one, sizeof(list));
+        strlcat(out, one, n_out);
     }
-    probe_emitf("{\"t\":\"driving\",\"pins\":[%s],\"level\":%d,\"why\":\"%s\"}",
-                list, level, what);
+}
+
+/* What is being done to a pin, in enough detail to be drawn.
+ *
+ * "driving 5" is not a fact an operator can act on, because this firmware has
+ * two ways of moving a pin and they are three orders of magnitude apart. A
+ * push-pull output at the weakest drive strength sources about 5 mA and can
+ * contend with something; an internal pull is an input with a ~45 kOhm
+ * resistor to a rail, about 73 uA, and cannot contend with anything. One of
+ * them needs the operator's consent and the other does not, and a page that
+ * shows them the same way has thrown that distinction away. So the method,
+ * its impedance and its current go on the wire next to the pin numbers.
+ *
+ * 45 kOhm is the datasheet typical for the internal pull, not a measurement.
+ * It is stated as a round number for the same reason the current is: what
+ * matters here is which side of "can this fight something" it falls on. */
+static void announce(const char *what, const int *pins, int n, int level)
+{
+    char list[128];
+    pin_list(list, sizeof(list), pins, n);
+    probe_emitf("{\"t\":\"driving\",\"pins\":[%s],\"level\":%d,"
+                "\"how\":\"drive\",\"ma\":5,\"checked\":true,\"why\":\"%s\","
+                "\"msg\":\"driving %s %s with about 5 mA - the weakest drive "
+                "this silicon has - and reading each pad back to check it went "
+                "there\"}",
+                list, level, what, list, level ? "high" : "low");
+}
+
+/* The pull arrangement, which alternates for as long as a question is open.
+ * Emitted once rather than twice a second: the swap is in period_ms, and a
+ * viewer that wants to animate it has everything it needs without the log
+ * filling up with it. */
+static void announce_pull(const char *what, const int *up, int n_up,
+                          const int *dn, int n_dn, int drove_up, int drove_dn,
+                          int period_ms)
+{
+    char lu[128], ld[128], drv[24] = "";
+    pin_list(lu, sizeof(lu), up, n_up);
+    pin_list(ld, sizeof(ld), dn, n_dn);
+    if (drove_up >= 0 && drove_dn >= 0) {
+        snprintf(drv, sizeof(drv), "%d,%d", drove_up, drove_dn);
+    } else if (drove_up >= 0) {
+        snprintf(drv, sizeof(drv), "%d", drove_up);
+    } else if (drove_dn >= 0) {
+        snprintf(drv, sizeof(drv), "%d", drove_dn);
+    }
+    probe_emitf("{\"t\":\"driving\",\"up\":[%s],\"down\":[%s],"
+                "\"how\":\"pull\",\"ohms\":45000,\"ua\":73,"
+                "\"driven\":[%s],\"ma\":%d,\"period_ms\":%d,\"why\":\"%s\","
+                "\"msg\":\"pulling %s up and %s down through the internal "
+                "~45k - about 73 uA a pin, no output driver anywhere - and "
+                "swapping the two every %d ms%s\"}",
+                lu, ld, drv, drv[0] ? 5 : 0, period_ms, what, lu, ld,
+                period_ms,
+                drv[0] ? ". GPIO(s) in 'driven' are the exception: those are "
+                         "pushed at 5 mA, because a pull did not move them"
+                       : "");
 }
 
 static void drive_group(const int *pins, int n, int level)
@@ -264,33 +344,21 @@ static void drive_group(const int *pins, int n, int level)
     if (n > s_drive_cap) {
         n = s_drive_cap;                    /* never exceed the cap */
     }
+    /* Weakest drive while exploring, and checked. If a measurement was wrong
+     * and this pin is driven by something else, ~5 mA of contention is
+     * survivable where the 40 mA default may not be - and it is still enough
+     * to switch a MOSFET gate or an enable line, which is all a backlight
+     * needs. probe_drive_checked() then reads the pad back: a pin that will
+     * not follow 5 mA is released before the question is even asked, and
+     * struck off, so no later split drives it again. @req HW-8 */
     for (int i = 0; i < n; i++) {
-        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
-            continue;
-        }
-        gpio_set_level(pins[i], level);          /* latch before enabling */
-        gpio_config_t out = {.pin_bit_mask = 1ULL << pins[i],
-                             .mode = GPIO_MODE_OUTPUT};
-        gpio_config(&out);
-        /* Weakest drive while exploring. If a measurement was wrong and this
-         * pin is driven by something else, ~5 mA of contention is survivable
-         * where the 40 mA default may not be. It is still enough to switch a
-         * MOSFET gate or an enable line, which is all a backlight needs. */
-        gpio_set_drive_capability(pins[i], GPIO_DRIVE_CAP_0);
-        gpio_set_level(pins[i], level);
+        probe_drive_checked(pins[i], level);
     }
 }
 
 static void release_group(const int *pins, int n)
 {
-    for (int i = 0; i < n; i++) {
-        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
-            continue;
-        }
-        gpio_config_t in = {.pin_bit_mask = 1ULL << pins[i],
-                            .mode = GPIO_MODE_INPUT};
-        gpio_config(&in);
-    }
+    probe_release(pins, n);
 }
 
 /*
@@ -1100,6 +1168,50 @@ static bool rgb_consent(void)
     return s_rgb_allowed;
 }
 
+/* The one thing this phase assumes is that a 45 kOhm pull is enough to move a
+ * panel's colour input. Usually it is - they are high-impedance CMOS inputs -
+ * but not always, and the exceptions are ordinary rather than exotic: a series
+ * resistor, a level shifter with a bias of its own, a damping network at the
+ * end of a long flex. Against any of those, 73 uA is not much. When that is
+ * the case the panel scans and the glass does not change, which is exactly
+ * indistinguishable from not scanning - the confusion this whole test exists
+ * to remove, arriving through a different door.
+ *
+ * So "nothing" is not believed the first time it is said. One colour line from
+ * each half is driven instead of pulled - two pins, at the same 5 mA, each
+ * checked to actually follow before it is used - and the question is asked
+ * once more. Two driven lines is a tenth of what a full trial commits, and it
+ * moves two colour bits hard instead of sixteen softly.
+ *
+ * Once per run, not once per tuple. Whether a pull can move this panel's
+ * inputs is a fact about the board, so the answer is reused: if driving was
+ * what it took, every later tuple drives; if driving changed nothing either,
+ * the pulls were never the problem and no later tuple pays for the question
+ * again. That keeps the worst case one extra question rather than one per
+ * tuple. @req HW-8
+ */
+static bool s_ctl_drive;        /* drive one line per half from now on */
+static bool s_ctl_escalated;    /* the run's one escalation is spent */
+
+/* The first line on this side that will actually follow a 5 mA drive, or -1.
+ * Checking here rather than in the alternating loop is deliberate: a pin that
+ * cannot be driven is found once, before a question is open, instead of being
+ * discovered halfway through one. */
+static int pick_driver(const int *pins, int n)
+{
+    for (int i = 0; i < n; i++) {
+        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])
+            || probe_pin_struck(pins[i])) {
+            continue;
+        }
+        if (probe_drive_checked(pins[i], 1) && probe_drive_checked(pins[i], 0)) {
+            return i;
+        }
+        probe_release_one(pins[i]);
+    }
+    return -1;
+}
+
 /* One tuple, one question. Returns a pl_rgb_scan_t, or -1 when nothing was
  * driven and the reason was named. */
 static int ctl_ask(const char *id, const signed char *sig, int w, int h,
@@ -1142,6 +1254,35 @@ static int ctl_ask(const char *id, const signed char *sig, int w, int h,
         return -1;
     }
 
+    /* The four pins are about to be handed to the LCD peripheral, which will
+     * clock them faster than anything here can sample - so they are checked
+     * while they are still ours. High, low, released. A control pin something
+     * else is driving is the one fault that would otherwise arrive as "the
+     * panel did not scan", which is the answer this phase exists to make mean
+     * something. @req HW-8 */
+    {
+        int ctl[4] = {sig[0], sig[1], sig[2], sig[3]};
+        announce("checking each control pin follows a drive, before the LCD "
+                 "peripheral takes them and clocks them too fast to sample",
+                 ctl, 4, 1);
+        for (int i = 0; i < 4; i++) {
+            if (probe_drive_checked(ctl[i], 1) && probe_drive_checked(ctl[i], 0)) {
+                continue;
+            }
+            probe_release(ctl, 4);
+            probe_emitf("{\"t\":\"refused\",\"id\":\"%s\","
+                        "\"bus\":\"rgb-control\",\"pin\":%d,\"msg\":\"GPIO "
+                        "%d would not follow a 5 mA drive, so something else "
+                        "is on it. A pin that cannot be driven cannot carry a "
+                        "sync signal either, and once the peripheral has it "
+                        "there is no way to notice - it is clocked far faster "
+                        "than this can sample.\"}", id, ctl[i], ctl[i]);
+            return -1;
+        }
+        /* Handed over clean: the peripheral configures them itself. */
+        probe_release(ctl, 4);
+    }
+
     pl_rgb_timing_t t;
     if (pl_rgb_timing(w, h, &t) == PL_RGB_TIMING_NONE) {
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\","
@@ -1164,26 +1305,80 @@ static int ctl_ask(const char *id, const signed char *sig, int w, int h,
                     "pins would not start the rgb peripheral - moving on\"}", id);
         return -1;
     }
-    pull_start(lo, n_lo, hi, n_hi);
-
     probe_option_t opts[PL_RGB_SCAN_N];
     for (int i = 0; i < PL_RGB_SCAN_N; i++) {
         opts[i].value = pl_rgb_scan_value(i);
         opts[i].label = pl_rgb_scan_label(i);
     }
-    int a = PL_RGB_SCAN_AGAIN;
-    for (int look = 0; look < 4 && a == PL_RGB_SCAN_AGAIN; look++) {
-        /* "Show me again" costs nothing but another look here: the pulls go on
-         * alternating for as long as the question is open, so there is nothing
-         * to redraw and nothing that can fail while redrawing it. */
-        a = probe_ask("rgb.scan", pl_rgb_scan_question(), PROBE_UI_BUTTONS,
-                      opts, PL_RGB_SCAN_N, 120000);
+
+    int a = PL_RGB_SCAN_NOTHING;
+    /* Two rungs at most: pulled, then - once in a run - two lines driven. */
+    for (int rung = 0; rung < 2; rung++) {
+        int d_lo = -1, d_hi = -1;
+        if (rung == 1 || s_ctl_drive) {
+            d_lo = pick_driver(lo, n_lo);
+            d_hi = pick_driver(hi, n_hi);
+            if (d_lo < 0 || d_hi < 0) {
+                probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"no "
+                            "colour line on one side of the bus will follow a "
+                            "5 mA drive, so there is nothing to drive against "
+                            "- staying with the pulls\"}", id);
+                d_lo = d_hi = -1;
+                if (rung == 1) {
+                    break;
+                }
+            }
+        }
+        pull_start(lo, n_lo, hi, n_hi, d_lo, d_hi);
+
+        a = PL_RGB_SCAN_AGAIN;
+        for (int look = 0; look < 4 && a == PL_RGB_SCAN_AGAIN; look++) {
+            /* "Show me again" costs nothing but another look: the alternation
+             * runs for as long as the question is open, so there is nothing to
+             * redraw and nothing that can fail while redrawing it. */
+            a = probe_ask("rgb.scan", pl_rgb_scan_question(), PROBE_UI_BUTTONS,
+                          opts, PL_RGB_SCAN_N, 120000);
+        }
+        pull_stop();
+        if (a == PL_RGB_SCAN_AGAIN) {
+            a = PL_RGB_SCAN_NOTHING;
+        }
+
+        if (rung == 1) {
+            /* The escalation has been asked and answered. Either driving is
+             * what this panel needs, or the pulls were never what was wrong. */
+            s_ctl_drive = pl_rgb_scan_scanning(a);
+            probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"%s\"}",
+                        id, s_ctl_drive
+                            ? "driving two colour lines is what this panel "
+                              "needed, so every later control set is asked the "
+                              "same way. That is a fact about the board - an "
+                              "input behind a series resistor or a level "
+                              "shifter - not about these four pins."
+                            : "driving two colour lines changed nothing "
+                              "either, so a weak pull was never what was "
+                              "wrong here. Later control sets go back to "
+                              "pulling, which costs the board less, and a "
+                              "'nothing' from them is taken at face value.");
+            break;
+        }
+        if (pl_rgb_scan_scanning(a) || a == PL_RGB_SCAN_STOP || s_ctl_drive
+            || s_ctl_escalated) {
+            break;      /* answered, stopped, or the question is already spent */
+        }
+        s_ctl_escalated = true;
+        probe_emitf("{\"t\":\"rgb_drive\",\"id\":\"%s\",\"msg\":\"nothing "
+                    "changed with the colour lines pulled. That may mean these "
+                    "four pins are wrong - or it may mean a 45k pull is too "
+                    "weak to move this panel's inputs, which happens with a "
+                    "series resistor, a level shifter or a long flex in the "
+                    "way. Those two look identical from here, so before "
+                    "believing the first one: driving two of the colour lines "
+                    "instead, at the same 5 mA, and asking once more. This is "
+                    "asked once in a run, whatever the answer.\"}", id);
     }
-    pull_stop();
+
     probe_panel_down();
-    if (a == PL_RGB_SCAN_AGAIN) {
-        return PL_RGB_SCAN_NOTHING;
-    }
     return a;
 }
 

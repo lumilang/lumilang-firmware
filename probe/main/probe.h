@@ -214,6 +214,16 @@ void probe_diagnose_bus(void);
 void probe_find_reset(void);
 void probe_drive_low(const int *pins, int n);
 void probe_release(const int *pins, int n);
+void probe_release_one(int gpio);
+/* Drives one pin at the weakest drive strength and reads the pad back to see
+ * whether it actually went there. False means it did not - the pin has been
+ * released and struck off for the run - and is the only honest answer to "is
+ * something else driving this?" that does not need a second instrument.
+ * Not for a pin the LCD peripheral is clocking: nothing here can sample a
+ * pixel clock, which is why the four control pins are checked before they are
+ * handed over rather than while they are running. */
+bool probe_drive_checked(int gpio, int level);
+bool probe_pin_struck(int gpio);
 int  probe_panel_width(void);
 int  probe_panel_height(void);
 const struct probe_board_s *probe_panel_board(void);
