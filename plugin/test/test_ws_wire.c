@@ -1,4 +1,4 @@
-/* @req PLG-21
+/* @req PLG-22
  *
  * The websocket capability's frames, and its one trust decision, asked on
  * a host in a millisecond.

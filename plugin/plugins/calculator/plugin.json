@@ -9,14 +9,18 @@
   "summary": "Four functions, on the glass. No network, no capabilities, no state that outlives a boot.",
   "requires": [],
   "provides": [],
+  "handles": [
+    "sys.back"
+  ],
   "provenance": {
     "origin": "generated",
     "request": "give the panel plugin support: a plugin manager that reads the store from GitHub Pages, a launcher that can open app plugins, and a calculator",
     "source": "plugin/plugins/calculator",
     "tested_against": [
-      "plugin/test/test_boundaries.py"
+      "plugin/test/test_boundaries.py",
+      "plugin/test/test_qemu.py"
     ],
-    "note": "The first plugin in this tree that is used rather than merely composed: a tap reaches code, code changes a value, and the value returns through the renderer that drew the keypad. It asks for no capabilities, so its image carries no lwIP and no mbedTLS - which is the sharing claim in PLG-1 as a number you can weigh against the store set."
+    "note": "The first plugin in this tree that is used rather than merely composed: a tap reaches code, code changes a value, and the value returns through the renderer that drew the keypad. It asks for no capabilities, so its image carries no lwIP and no mbedTLS - which is the sharing claim in PLG-1 as a number you can weigh against the store set. It later became the worked example for UI-3's back contract: it consumes the system back gesture while there is an entry to clear and declines it when there is not, which is the asymmetry that keeps back from becoming a key an app can swallow."
   },
   "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime."
 }

@@ -126,6 +126,31 @@ static const plug_entry_t *enter(const plug_entry_t *next)
     return next;
 }
 
+/* Where you came from. @req UI-3
+ *
+ * Pushed by plug_open() and popped by plug_back(). It holds table entries
+ * rather than ids because the entries are static for the life of the image -
+ * they are the composer's generated table - so there is nothing here to
+ * dangle and nothing to copy. */
+static const plug_entry_t *s_nav[PLUG_NAV_MAX];
+static int s_nav_depth;
+
+static void nav_push(const plug_entry_t *p)
+{
+    if (!p) {
+        return;
+    }
+    if (s_nav_depth == PLUG_NAV_MAX) {
+        /* Full. Drop the oldest and keep going: a history that stops
+         * recording once it is full would silently make back stop working
+         * after the eighth open, which is a far stranger failure than
+         * forgetting where you were nine screens ago. */
+        memmove(&s_nav[0], &s_nav[1], sizeof(s_nav[0]) * (PLUG_NAV_MAX - 1));
+        s_nav_depth--;
+    }
+    s_nav[s_nav_depth++] = p;
+}
+
 const plug_entry_t *plug_open(const char *id)
 {
     if (!id) {
@@ -134,6 +159,9 @@ const plug_entry_t *plug_open(const char *id)
     for (size_t i = 0; i < g_plug_count; i++) {
         const plug_entry_t *p = &g_plug_set[i];
         if (p->kind == PLUG_APP && p->api->view && !strcmp(p->id, id)) {
+            if (s_active && s_active != p) {
+                nav_push(s_active);
+            }
             return enter(p);
         }
     }
@@ -144,7 +172,9 @@ const plug_entry_t *plug_open(const char *id)
     return NULL;
 }
 
-const plug_entry_t *plug_home(void)
+/* The home app, without entering it. Split out because three callers need to
+ * know which entry it is and only one of them wants to go there. */
+static const plug_entry_t *find_home(void)
 {
     const plug_entry_t *first = NULL;
     for (size_t i = 0; i < g_plug_count; i++) {
@@ -153,7 +183,7 @@ const plug_entry_t *plug_home(void)
             continue;
         }
         if (p->home) {
-            return enter(p);
+            return p;
         }
         if (!first) {
             first = p;
@@ -162,7 +192,60 @@ const plug_entry_t *plug_home(void)
     /* No declared home. A single-app set is the common case and must still
      * boot, so the first app stands in - which is what the old behaviour was
      * for every set, and the accident PLG-9 named. */
-    return enter(first);
+    return first;
+}
+
+const plug_entry_t *plug_home(void)
+{
+    /* Home is a destination, not a step back, so it empties the history rather
+     * than adding to it. Otherwise back from home would walk into the trail
+     * that led there, which is the behaviour every phone got wrong once. */
+    s_nav_depth = 0;
+    return enter(find_home());
+}
+
+bool plug_at_home(void)
+{
+    const plug_entry_t *h = find_home();
+    return h != NULL && s_active == h;
+}
+
+/* Set only while a back is being delivered, so a plugin cannot arm it early
+ * or leave it armed. @req UI-3 */
+static bool s_back_armed, s_back_taken;
+
+void plug_back_consumed(void)
+{
+    if (s_back_armed) {
+        s_back_taken = true;
+    }
+}
+
+plug_back_t plug_back(bool force)
+{
+    /* Ask the app first, unless the caller is overriding it. */
+    if (!force && s_active && s_active->api->event) {
+        s_back_armed = true;
+        s_back_taken = false;
+        s_active->api->event(PLUG_VERB_BACK);
+        s_back_armed = false;
+        if (s_back_taken) {
+            return PLUG_BACK_APP;
+        }
+    }
+    if (s_nav_depth > 0) {
+        enter(s_nav[--s_nav_depth]);
+        return PLUG_BACK_POPPED;
+    }
+    const plug_entry_t *h = find_home();
+    if (h && s_active != h) {
+        enter(h);
+        return PLUG_BACK_HOME;
+    }
+    /* Already home, with nothing behind it. The caller says so on the glass:
+     * DEV-9, and a gesture that silently does nothing is read as a gesture
+     * the panel missed. */
+    return PLUG_BACK_NOWHERE;
 }
 
 void plug_refresh(const char *state_json)

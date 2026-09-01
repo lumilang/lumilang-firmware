@@ -2,7 +2,7 @@
  * Frames and the pin, without a socket. See ws_wire.h for why this is a
  * file of its own; plugin/test/test_ws_wire.c is the reason.
  */
-/* @req PLG-21 */
+/* @req PLG-22 */
 #include "ws_wire.h"
 
 #include <string.h>

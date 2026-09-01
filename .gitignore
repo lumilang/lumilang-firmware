@@ -131,6 +131,8 @@ panel/dependencies.lock
 # built by the probe test commands, which are the ones CI runs
 /probe/test/simulate
 /probe/test/test_logic
+/panel/test/test_gesture
+/panel/test/test_store_url
 
 # coverage runs over the host tests
 *.gcda
