@@ -18,6 +18,8 @@ WEAK void fake_store_reset(void)   {}
 WEAK void fake_ssdp_reset(void)    {}
 WEAK void fake_tls_reset(void)     {}
 WEAK void fake_wasm_reset(void)    {}
+WEAK void fake_wol_reset(void)     {}
+WEAK void fake_ws_reset(void)      {}
 
 void fake_reset_all(void)
 {
@@ -28,4 +30,6 @@ void fake_reset_all(void)
     fake_ssdp_reset();
     fake_tls_reset();
     fake_wasm_reset();
+    fake_wol_reset();
+    fake_ws_reset();
 }
