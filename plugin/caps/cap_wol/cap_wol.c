@@ -1,0 +1,89 @@
+/*
+ * The `wol` capability.
+ *
+ * The packet is fixed by the NIC vendors, not by anyone here: six bytes of
+ * 0xFF, then the target MAC sixteen times, 102 bytes in a UDP datagram. Port 9
+ * (discard) is the convention; the NIC never looks at the port, only at the
+ * payload, so the choice only matters for what a listener on the test bench
+ * binds to.
+ *
+ * Two copies leave. The broadcast is the one that works on a real segment,
+ * where the sleeping device has no address and nothing but its MAC. The
+ * unicast copy to the last known address is the one the emulator can see:
+ * SLIRP is NAT with no broadcast domain behind it, so the broadcast goes
+ * nowhere there and the test asserts on the unicast copy instead. On real
+ * hardware the unicast copy is at worst harmless and at best the one that
+ * survives an access point that drops broadcasts.
+ *
+ * Requiring `tcp` for a UDP send reads the same way cap_ssdp explains it: the
+ * dependency is on "the IP stack is up", and `tcp` is the capability that
+ * owns that promise.
+ */
+/* @req PLG-19 */
+#include "cap_wol.h"
+#include "wol_frame.h"
+
+#include <string.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+
+#include "cap_tcp.h"
+#include "esp_log.h"
+
+static const char *TAG = "cap.wol";
+
+#define WOL_PORT 9
+
+static int send_to(int fd, const uint8_t *pkt, size_t n, const char *ip)
+{
+    struct sockaddr_in dst = {
+        .sin_family = AF_INET,
+        .sin_port = htons(WOL_PORT),
+        .sin_addr.s_addr = inet_addr(ip),
+    };
+    if (dst.sin_addr.s_addr == INADDR_NONE) {
+        return -1;
+    }
+    return sendto(fd, pkt, n, 0, (struct sockaddr *) &dst, sizeof(dst)) < 0
+           ? -1 : 0;
+}
+
+esp_err_t cap_wol_wake(const uint8_t mac[6], const char *last_ip)
+{
+    esp_err_t up = cap_tcp_up();
+    if (up != ESP_OK) {
+        return up;
+    }
+
+    uint8_t pkt[WOL_FRAME_LEN];
+    size_t n = wol_frame(mac, pkt);
+
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) {
+        ESP_LOGW(TAG, "no socket for the magic packet");
+        return ESP_FAIL;
+    }
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof(one));
+
+    int sent = 0;
+    if (send_to(fd, pkt, n, "255.255.255.255") == 0) {
+        sent++;
+    } else {
+        ESP_LOGW(TAG, "broadcast copy could not be sent (no broadcast "
+                      "domain on this link - expected in the emulator)");
+    }
+    if (last_ip && send_to(fd, pkt, n, last_ip) == 0) {
+        sent++;
+    }
+    close(fd);
+
+    /* Protocol, not diagnostics: the bench greps this to know a wake was
+     * attempted, so it is printf rather than a log line an operator can
+     * silence. */
+    printf("@@WOL %02x:%02x:%02x:%02x:%02x:%02x %d copies\n",
+           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], sent);
+    return sent ? ESP_OK : ESP_FAIL;
+}

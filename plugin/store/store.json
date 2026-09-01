@@ -25,7 +25,8 @@
     "plugin-manager",
     "calculator",
     "upnp-av",
-    "sonos-remote"
+    "sonos-remote",
+    "samsung-tv"
   ],
   "sets": [
     {
@@ -67,6 +68,18 @@
         "launcher",
         "plugin-manager",
         "calculator"
+      ],
+      "target": "esp32c3",
+      "app": "panel"
+    },
+    {
+      "name": "remote",
+      "title": "Samsung TV remote",
+      "summary": "A launcher, the store, and the Samsung TV remote: keys over the TV's paired channel with its certificate pinned at pairing, apps and volume over plain HTTP, and a magic packet to switch it on. The store stays in the image so a panel that followed this set can follow another. Tested against the reference's mock television only - the first-contact list is in the plugin.",
+      "plugins": [
+        "launcher",
+        "plugin-manager",
+        "samsung-tv"
       ],
       "target": "esp32c3",
       "app": "panel"

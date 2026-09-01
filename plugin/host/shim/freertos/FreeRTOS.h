@@ -30,3 +30,4 @@ typedef uint32_t TickType_t;
 #define portTICK_PERIOD_MS 1
 #define pdMS_TO_TICKS(ms)  ((TickType_t) (ms))
 #define configMAX_PRIORITIES 25
+#define portMAX_DELAY ((TickType_t) 0xffffffffU)

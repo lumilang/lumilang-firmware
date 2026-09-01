@@ -25,6 +25,7 @@
  */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 
@@ -91,3 +92,34 @@ const char *fake_tls_written(void);       /* everything the plugin wrote */
 void fake_wasm_set_up(esp_err_t err);
 void fake_wasm_answer(const char *fn, int32_t result);
 int  fake_wasm_call_count(void);
+
+/* -------------------------------------------------------------------- wol */
+
+void fake_wol_set_up(esp_err_t err);      /* ESP_OK, or the failure to report */
+int  fake_wol_send_count(void);
+const char *fake_wol_last_mac(void);      /* "aa:bb:..", NULL before the first */
+const char *fake_wol_last_ip(void);       /* the unicast copy's target, or NULL */
+
+/* -------------------------------------------------------------- websocket */
+
+/* Only a set that actually links cap_ws has its header on the include path,
+ * and fake_ws_fail() needs cap_ws_err_t to be a type rather than a number.
+ * The same reason fake_reset.c makes every reset weak: a set that asked for
+ * none of this still has to compile. */
+#if defined(__has_include)
+#  if __has_include("cap_ws.h")
+#    include "cap_ws.h"
+#    define FAKES_HAVE_WS 1
+#  endif
+#endif
+
+#ifdef FAKES_HAVE_WS
+/* Declare a host:port that will accept an upgrade. Everything else refuses. */
+void fake_ws_listen(const char *host, int port);
+void fake_ws_fail(cap_ws_err_t why);
+void fake_ws_set_cert(const uint8_t cert[32]);   /* what the peer presents */
+void fake_ws_feed(const char *text);             /* queue one message in */
+int  fake_ws_sent_count(void);
+const char *fake_ws_sent_at(int i);
+const char *fake_ws_last_sent(void);
+#endif
