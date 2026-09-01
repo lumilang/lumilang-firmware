@@ -1,12 +1,12 @@
 {
   "plugin": 1,
   "id": "upnp-av",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "title": "UPnP AV",
   "kind": "library",
   "component": "upnp_av",
   "symbol": "upnp_av_api",
-  "summary": "Find a UPnP AV renderer and invoke actions on it.",
+  "summary": "Find a UPnP AV device, read its services, invoke actions and read what they answer.",
   "requires": [
     { "cap": "ssdp",  "range": "^1.0" },
     { "cap": "https", "range": "^1.0" }
@@ -14,9 +14,10 @@
   "provides": [
     {
       "cap": "upnp.av",
-      "version": "1.2.0",
+      "version": "2.0.0",
       "header": "upnp_av.h",
-      "exposes": ["upnp_av_discover", "upnp_av_action", "upnp_av_shared"]
+      "exposes": ["upnp_av_search", "upnp_av_describe", "upnp_av_action",
+                  "upnp_av_tag", "upnp_av_unescape", "upnp_av_shared"]
     }
   ]
 }
