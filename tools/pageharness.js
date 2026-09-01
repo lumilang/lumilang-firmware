@@ -366,7 +366,18 @@ class ProbeSim {
     return opts.includes(want) ? want : opts[0];
   }
 
+  // The inventory the guided run takes before it drives anything. Spelled
+  // {"t":"pin","gpio":n} - which is not the spelling the `observe` command
+  // uses, and the difference is why this is here.
+  inventory(pins) {
+    for (const p of (pins || [0, 1, 2, 21])) {
+      this.say({t: 'pin', gpio: p, state: p === 2 ? 'held_low' : 'free',
+                mv: -1, up: 1, dn: 0, driven: false, bl_ok: true});
+    }
+  }
+
   stage4() {
+    this.inventory();
     this.say({t: 'stage', n: 4, of: 7, name: 'panel', doing: 'the first step that drives pins'});
     this.ask('discover.saw',
              'A pattern of vertical colour stripes has just been sent to the screen.',
@@ -530,6 +541,14 @@ function loadPage(opts = {}) {
         return {v: b.dataset.v, label: b.title, swatch: sw ? sw.className : null,
                 animated: !!(sw && sw.children.length)};
       });
+    },
+    // What the pin map is showing for one GPIO. The map is the one part of
+    // the page that is watched rather than read, and it was also the part
+    // with no test - which is how it went a whole project without ever being
+    // filled in during a run.
+    pin(n) {
+      const el = $('pinGrid').children[n];
+      return el ? {classes: [...el.classList._s], title: el.title || ''} : null;
     },
     click(id) { const el = $(id); if (!el) return false; el.click(); return true; },
     async attach() { $('justConnect').click(); await clock.advance(1); },
