@@ -21,7 +21,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "logic.h"
+
 struct probe_board_s;
+
+/* Which silicon this is, as the decision layer names it. Read off the chip
+ * rather than off the build, because one of the answers it feeds - whether an
+ * rgb panel can be driven at all - is a fact about the die. */
+pl_chip_t probe_chip_kind(void);
 
 /* One line of report output. */
 typedef void (*probe_sink_fn)(const char *line);
@@ -155,6 +162,14 @@ bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
 bool probe_panel_swap_bytes(void);
 void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
                           int width_override);
+/* The timing the next rgb panel is built with, or NULL to seed it from the
+ * candidate's declared resolution.
+ *
+ * On an rgb bus the timing IS the driver - there is no controller holding a
+ * window, so the host restates the whole frame geometry on every pixel - which
+ * makes this the thing the operator's description corrects. Setting it needs
+ * the bus rebuilt, like the colour options above and for the same reason. */
+void probe_panel_rgb_timing(const pl_rgb_timing_t *t);
 /* Try the known causes of a lit-but-blank panel, one at a time. */
 void probe_panel_swap_halves(bool on);
 /* Which init sequence to send, overriding the controller the map declares.

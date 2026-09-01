@@ -162,20 +162,40 @@ const char *probe_pin_caution(int gpio)
     return NULL;
 }
 
+/* One place that turns esp_chip_info into the decision layer's idea of a chip.
+ *
+ * The S3 is named apart from the S2 here, and only here, because exactly one
+ * decision now depends on telling them apart: an rgb panel is clocked out of
+ * the LCD_CAM peripheral, SOC_LCD_RGB_SUPPORTED is defined for the S3 and not
+ * for the S2 or the classic ESP32, and no measurement on the pins would ever
+ * say so. Everything else - which pins the chip keeps for flash and PSRAM,
+ * which one is the flash-voltage strap - treats S2 and S3 alike, and
+ * pl_pin_reserved still does. */
+pl_chip_t probe_chip_kind(void)
+{
+    esp_chip_info_t chip;
+    esp_chip_info(&chip);
+    if (chip.model == CHIP_ESP32) {
+        return PL_CHIP_ESP32;
+    }
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (chip.model == CHIP_ESP32S3) {
+        return PL_CHIP_S3;
+    }
+#endif
+    return PL_CHIP_S2_S3;
+}
+
 bool probe_pin_is_dangerous(int gpio)
 {
     /* The rule itself is in logic.c, where it can be asked about a board that
      * is not on the desk. This reads the two facts it needs from the silicon
      * and hands them over. */
-    esp_chip_info_t chip;
-    esp_chip_info(&chip);
     unsigned pkg = 0;
 #if CONFIG_IDF_TARGET_ESP32
     pkg = esp_efuse_get_pkg_ver();
 #endif
-    return pl_pin_reserved(chip.model == CHIP_ESP32 ? PL_CHIP_ESP32
-                                                    : PL_CHIP_S2_S3,
-                           pkg, gpio);
+    return pl_pin_reserved(probe_chip_kind(), pkg, gpio);
 }
 
 /* A device interrupted mid-byte holds SDA low and will hold it until it sees

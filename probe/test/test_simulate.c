@@ -21,6 +21,16 @@
  * whether the probe's own scoring, backlight rule and search would find it.
  * The two desk boards are 2 of the 154 and get no special treatment.
  *
+ * That includes the rgb maps now, and including them is the point of the last
+ * change rather than a side effect of it. 21 distinct rgb wirings - standing
+ * for 39 complete rgb entries in the corpus, deduplicated the way the ranking
+ * deduplicates - used to be skipped here with the comment "a bus this build
+ * cannot drive". They are swept exactly like the others, on the chip that can
+ * drive them, and they are scored, backlight-searched and ranked by the same
+ * functions the firmware calls. What that shows is two things at once: that
+ * they now rank rather than being discarded, and that putting 21 more maps
+ * into the pool did not push any spi or i80 board out of the shortlist.
+ *
  * The decisions all come from logic.c, which is what the firmware calls.
  * Nothing here reimplements them.
  */
@@ -337,6 +347,12 @@ struct tally {
     int scored_impossible, backlight_unreachable, search_failed;
     int filtered_out, out_of_shortlist, identified;
     int lie_recovered, lie_gave_up, lie_misreported;
+    /* Per bus, because "identification did not regress" is a claim about each
+     * of them separately. Adding rgb to the pool changes what an spi or i80
+     * map competes against - 21 more maps in the ranking, on a layout with
+     * five scored signal slots against spi's seven - so a total that stayed at
+     * 100% while spi fell and rgb carried it would be the wrong 100%. */
+    int per_bus[4], id_per_bus[4];
 };
 
 static void sweep_one(size_t idx, pl_chip_t chip, role_t bl_role,
@@ -346,6 +362,7 @@ static void sweep_one(size_t idx, pl_chip_t chip, role_t bl_role,
     board_t b;
     synthesize(truth, chip, bl_role, &b);
     t->boards++;
+    t->per_bus[truth->bus & 3]++;
 
     static int score[PROBE_CANDIDATE_COUNT];
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
@@ -366,8 +383,7 @@ static void sweep_one(size_t idx, pl_chip_t chip, role_t bl_role,
         t->scored_impossible++;
         if (verbose) printf("    %s (%s): scored impossible on its own board - "
                             "%s, pin %d\n", truth->id,
-                            truth->bus == BUS_SPI ? "spi" : "i80",
-                            WHY[why], bp);
+                            pl_bus_name((pl_bus_t) truth->bus), WHY[why], bp);
         return;
     }
 
@@ -470,6 +486,7 @@ static void sweep_one(size_t idx, pl_chip_t chip, role_t bl_role,
         return;
     }
     t->identified++;
+    t->id_per_bus[truth->bus & 3]++;
 }
 
 /* One pass of the corpus, with the backlight modelled as one of the two real
@@ -481,10 +498,6 @@ static void sweep(role_t bl_role, const char *what, struct tally *t)
     memset(t, 0, sizeof(*t));
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[i];
-        if (c->bus != BUS_SPI && c->bus != BUS_I80) {
-            t->skipped++;               /* a bus this build cannot drive */
-            continue;
-        }
         /* A map with no clock, or no DC line, cannot send a pixel however
          * good the logic is. Those are gaps in the corpus, not failures to
          * identify - but they are worth naming, because until now they were
@@ -496,28 +509,44 @@ static void sweep(role_t bl_role, const char *what, struct tally *t)
         }
         /* Which chip could this map live on? Whichever does not reserve its
          * own pins. A map that fits neither is a corpus or rule problem and
-         * is counted rather than hidden. */
-        pl_chip_t chip = PL_CHIP_S2_S3;
+         * is counted rather than hidden.
+         *
+         * The S3 is named as an S3 here rather than as "S2 or S3", and that is
+         * what puts rgb into this sweep at all: whether an rgb panel can be
+         * clocked is a fact about the die, so the simulated chip has to be the
+         * one the firmware would actually read off the silicon. Every rgb map
+         * in the corpus is an S3 design - the classic ESP32 has no LCD_CAM,
+         * and half of these maps want pins it does not bond out - so they land
+         * on the S3 branch and are driven, ranked and searched exactly as the
+         * spi and i80 maps are. */
         bool ok_s3 = true, ok_32 = true;
         for (int k = 0; k < 7; k++) {
             int p = c->sig[k];
             if (p < 0) continue;
-            ok_s3 &= !pl_pin_reserved(PL_CHIP_S2_S3, 0, p);
+            ok_s3 &= !pl_pin_reserved(PL_CHIP_S3, 0, p);
             ok_32 &= !pl_pin_reserved(PL_CHIP_ESP32, 0, p);
         }
         for (int k = 0; k < c->data_width; k++) {
             int p = c->data[k];
             if (p < 0) continue;
-            ok_s3 &= !pl_pin_reserved(PL_CHIP_S2_S3, 0, p);
+            ok_s3 &= !pl_pin_reserved(PL_CHIP_S3, 0, p);
             ok_32 &= !pl_pin_reserved(PL_CHIP_ESP32, 0, p);
         }
         if (!ok_s3 && !ok_32) { t->skipped++; continue; }
-        chip = ok_s3 ? PL_CHIP_S2_S3 : PL_CHIP_ESP32;
+        pl_chip_t chip = ok_s3 ? PL_CHIP_S3 : PL_CHIP_ESP32;
+        if (!pl_bus_drivable((pl_bus_t) c->bus, chip)) {
+            t->skipped++;               /* a bus that chip cannot drive */
+            continue;
+        }
         sweep_one(i, chip, bl_role, t, true);
     }
 
     printf("\n  %d maps simulated, %d skipped (bus unsupported), "
            "%d incomplete in the corpus\n", t->boards, t->skipped, t->undrivable);
+    printf("  by bus: spi %d/%d, i80 %d/%d, rgb %d/%d (identified/simulated)\n",
+           t->id_per_bus[BUS_SPI], t->per_bus[BUS_SPI],
+           t->id_per_bus[BUS_I80], t->per_bus[BUS_I80],
+           t->id_per_bus[BUS_RGB], t->per_bus[BUS_RGB]);
     printf("  identified               %d\n", t->identified);
     printf("  scored impossible        %d\n", t->scored_impossible);
     printf("  backlight not offered    %d\n", t->backlight_unreachable);
@@ -543,6 +572,39 @@ static void sweep(role_t bl_role, const char *what, struct tally *t)
            "%s: %d maps are removed by their own backlight",
            what, t->filtered_out);
 
+    /* rgb has to be in the pool, not merely permitted to be. The whole change
+     * is that these maps are attempted rather than discarded, and a sweep that
+     * quietly stopped including them would pass every check above by not
+     * asking.
+     *
+     * The corpus has 39 complete rgb entries, which are 21 distinct wirings -
+     * the generator counts a wiring once, because letting each of a vendor's
+     * seven names vote measures rebadging rather than popularity. 20 of those
+     * 21 are swept. The one that is not is esp32_s31_korvo_1, whose colour bus
+     * runs on GPIO 33-36 with its syncs on 43 and 44: octal flash and PSRAM on
+     * one, the console UART on the other, and no S3 build can have either. It
+     * is out of reach for a reason that is about this chip rather than about
+     * this path, which is the same reason it was already called out in part 3,
+     * and counting it as a failure here would be recording a hardware fact as
+     * a defect. */
+    checkf(t->per_bus[BUS_RGB] >= 20,
+           "%s: only %d rgb maps were simulated - 20 of the corpus's 21 "
+           "distinct complete rgb wirings should now be swept",
+           what, t->per_bus[BUS_RGB]);
+
+    /* And each bus separately, because adding 21 rgb maps changes what an spi
+     * or i80 map is ranked against. A total that held at 100% while spi fell
+     * and rgb carried it would be the wrong 100%. */
+    static const int BUSES[] = {BUS_SPI, BUS_I80, BUS_RGB};
+    static const char *BUSNAME[] = {"spi", "i80", "rgb"};
+    for (int k = 0; k < 3; k++) {
+        int nb = t->per_bus[BUSES[k]];
+        int pk = nb ? (100 * t->id_per_bus[BUSES[k]]) / nb : 100;
+        checkf(pk >= 90, "%s: %s identification is %d%% (%d of %d) - the guard "
+               "rail is 90%% per bus", what, BUSNAME[k], pk,
+               t->id_per_bus[BUSES[k]], nb);
+    }
+
     int pct = t->boards ? (100 * t->identified) / t->boards : 0;
     printf("\n  identified %d%% of maps the probe was never adjusted for\n", pct);
     checkf(pct >= 90, "%s: identification fell to %d%% (the guard rail is 90%%)",
@@ -550,23 +612,31 @@ static void sweep(role_t bl_role, const char *what, struct tally *t)
 }
 
 /* ======================================================================
- * Part 3 - the boards this build cannot drive, and the limit of what
- *          measurement can say about them
+ * Part 3 - the chip that cannot, and the limit of what measurement can say
  *
- * 28.6% of the reference corpus is on a bus this image has no driver for: 42
- * rgb, 17 qspi, 12 mipi-dsi, 3 i2c. Parts 1 and 2 skip those, which is honest
- * as far as it goes and leaves the interesting question unasked. The 7" board
- * is one of them, and what happened on it was not that the probe failed to
- * identify an rgb panel - it identified an spi one, 240x240, on an 800x480
- * board, and reported that with exact:false rather than with a refusal.
+ * Part 2 sweeps rgb along with everything else, because on an S3 it is a bus
+ * this image drives. This part asks the opposite question and it has not gone
+ * away: what happens on a chip that cannot?
  *
- * Two things are established here, and the second is a stated limit rather
- * than a guard rail, because it is a fact about what the evidence supports:
+ * The refusal narrowed rather than disappeared. `SOC_LCD_RGB_SUPPORTED` is
+ * defined for the S3 and not for the classic ESP32, so on that die - and on
+ * any run that has not established the die is an S3 - an rgb map is still
+ * something to name rather than something to try. That is the state simulated
+ * here: PL_CHIP_S2_S3, an S3-shaped set of pins on a part the run could not
+ * confirm. Absent evidence is not a licence to clock twenty pins.
+ *
+ * The 7" board is the case this exists for. What happened on it was not that
+ * the probe failed to identify an rgb panel - it identified an spi one,
+ * 240x240, on an 800x480 board, and reported that with exact:false rather than
+ * with a refusal.
+ *
+ * Two things are established, and the second is a stated limit rather than a
+ * guard rail, because it is a fact about what the evidence supports:
  *
  *   1. every complete off-bus map is recognised as complete, and rejected for
  *      its BUS rather than for anything else. That is what lets a run say
- *      "this is an rgb panel and this build cannot drive one" rather than
- *      "this wiring is not in the corpus";
+ *      "this is an rgb panel and this chip has no peripheral to drive one
+ *      with" rather than "this wiring is not in the corpus";
  *
  *   2. on a board wired like one of them, a drivable map still scores. So
  *      ranking cannot be what stops the run. Every comparison tried did worse
@@ -577,11 +647,10 @@ static void sweep(role_t bl_role, const char *what, struct tally *t)
 static void sweep_offbus(role_t bl_role)
 {
     int boards = 0, still_offered = 0, scorable = 0;
-    printf("\nsweep - every complete off-bus map in the corpus, as the board "
-           "it describes\n");
+    printf("\nsweep - every complete rgb map, on a chip that cannot clock one\n");
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[i];
-        if (pl_bus_drivable((pl_bus_t) c->bus)) {
+        if (pl_bus_drivable((pl_bus_t) c->bus, PL_CHIP_S2_S3)) {
             continue;
         }
         if (!pl_map_drivable(c->sig, c->data, c->data_width, (pl_bus_t) c->bus)) {
@@ -595,7 +664,7 @@ static void sweep_offbus(role_t bl_role)
 
         pl_fit_t why = PL_FIT_OK;
         (void) pl_score_candidate(c->sig, c->data, c->data_width,
-                                  (pl_bus_t) c->bus, b.chip, 0, b.state,
+                                  (pl_bus_t) c->bus, PL_CHIP_S2_S3, 0, b.state,
                                   0ULL, &why, NULL);
         checkf(why == PL_FIT_BUS_UNSUPPORTED,
                "%s is off-bus but was rejected for reason %d rather than for "
@@ -610,8 +679,8 @@ static void sweep_offbus(role_t bl_role)
          * then the run has nothing to name. */
         pl_fit_t any = PL_FIT_OK;
         int as_if = pl_score_candidate_any_bus(c->sig, c->data, c->data_width,
-                                               (pl_bus_t) c->bus, b.chip, 0,
-                                               b.state, 0ULL, &any, NULL);
+                                               (pl_bus_t) c->bus, PL_CHIP_S2_S3,
+                                               0, b.state, 0ULL, &any, NULL);
         checkf(as_if > 0 || any == PL_FIT_RESERVED,
                "%s scores nothing with the bus gate lifted and not because of a "
                "reserved pin (reason %d), so an empty shortlist on this board "
@@ -624,15 +693,15 @@ static void sweep_offbus(role_t bl_role)
         for (size_t k = 0; k < PROBE_CANDIDATE_COUNT; k++) {
             const probe_candidate_t *d = &PROBE_CANDIDATES[k];
             if (pl_score_candidate(d->sig, d->data, d->data_width,
-                                   (pl_bus_t) d->bus, b.chip, 0, b.state,
+                                   (pl_bus_t) d->bus, PL_CHIP_S2_S3, 0, b.state,
                                    0ULL, NULL, NULL) >= 0) {
                 still_offered++;
                 break;
             }
         }
     }
-    printf("  %d complete off-bus maps, every one recognised as off-bus\n",
-           boards);
+    printf("  %d complete rgb maps, every one recognised as out of reach for "
+           "this chip\n", boards);
     printf("  %d of them can be named as the map that fits when nothing "
            "drivable does\n", scorable);
     printf("  %d of them would still be offered a drivable shortlist\n",
@@ -656,7 +725,8 @@ int main(void)
     sweep(ROLE_BACKLIGHT_PINNED,
           "a backlight enable that no pull-up can lift", &t);
 
-    /* And the 7" board's own case: a board this build cannot drive at all. */
+    /* And the same maps on a chip that has no peripheral for them, which is
+     * the classic-ESP32 build and any run that could not establish otherwise. */
     sweep_offbus(ROLE_BACKLIGHT_PINNED);
 
     printf("\n%s\n", fails ? "GUARD RAIL FAILED" : "guard rail holds");
