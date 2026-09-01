@@ -558,7 +558,9 @@ static bool chan_open(bool pairing)
         }
         if (why == CAP_WS_PIN_MISMATCH) {
             set_pair(PAIR_CERT_CHANGED);
-            note("the TV's certificate changed since pairing - pair again to trust it");
+            /* Short: the header holds three lines on the small panel and
+             * the volume is appended; the note under the button explains. */
+            note("certificate changed - pair again to trust it");
             return false;
         }
         if (why != CAP_WS_UNREACHABLE) {
