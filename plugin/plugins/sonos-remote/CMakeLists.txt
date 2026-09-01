@@ -6,7 +6,7 @@
 # action, and routing it through the library would make the library know
 # about pictures.
 idf_component_register(
-    SRCS "sonos_remote.c"
+    SRCS "sonos_remote.c" "sonos_parse.c"
     REQUIRES plug upnp_av cap_https
     EMBED_TXTFILES "sonos.lumi.json"
 )

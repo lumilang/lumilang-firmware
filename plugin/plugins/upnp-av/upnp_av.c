@@ -31,6 +31,7 @@
 /* @req PLG-3 */
 /* @req PLG-16 */
 #include "upnp_av.h"
+#include "upnp_av_text.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,114 +58,6 @@ static struct {
 } s_shared;
 
 const void *upnp_av_shared(void) { return &s_shared; }
-
-bool upnp_av_tag(const char *xml, const char *tag, char *out, size_t cap)
-{
-    if (!xml || !out || cap == 0) {
-        return false;
-    }
-    char open[48];
-    snprintf(open, sizeof(open), "<%s>", tag);
-    const char *a = strstr(xml, open);
-    if (!a) {
-        /* An empty element is written <Tag/> or <Tag></Tag> depending on who
-         * wrote it; a Sonos does both. Either is "present, empty". */
-        snprintf(open, sizeof(open), "<%s/>", tag);
-        if (strstr(xml, open)) {
-            out[0] = '\0';
-            return true;
-        }
-        return false;
-    }
-    a += strlen(open);
-    const char *b = strchr(a, '<');
-    if (!b) {
-        return false;
-    }
-    size_t n = (size_t) (b - a);
-    if (n >= cap) {
-        n = cap - 1;
-    }
-    memcpy(out, a, n);
-    out[n] = '\0';
-    return true;
-}
-
-void upnp_av_unescape(char *s)
-{
-    static const struct { const char *ent; char ch; } ents[] = {
-        { "&lt;", '<' }, { "&gt;", '>' }, { "&amp;", '&' },
-        { "&quot;", '"' }, { "&apos;", '\'' },
-    };
-    char *w = s;
-    for (const char *r = s; *r;) {
-        if (*r != '&') {
-            *w++ = *r++;
-            continue;
-        }
-        bool done = false;
-        for (size_t i = 0; i < sizeof(ents) / sizeof(ents[0]); i++) {
-            size_t n = strlen(ents[i].ent);
-            if (strncmp(r, ents[i].ent, n) == 0) {
-                *w++ = ents[i].ch;
-                r += n;
-                done = true;
-                break;
-            }
-        }
-        if (done) {
-            continue;
-        }
-        if (r[1] == '#') {
-            /* &#NN; and &#xNN; — only the ASCII range is written back, a
-             * code point above it becomes '?' rather than mangled UTF-8. */
-            char *end;
-            long v = (r[2] == 'x' || r[2] == 'X') ? strtol(r + 3, &end, 16)
-                                                  : strtol(r + 2, &end, 10);
-            if (*end == ';' && end > r + 2) {
-                *w++ = (v > 0 && v < 128) ? (char) v : '?';
-                r = end + 1;
-                continue;
-            }
-        }
-        *w++ = *r++;
-    }
-    *w = '\0';
-}
-
-/* scheme://host[:port] of `url`, without the path. */
-static void base_of(const char *url, char *out, size_t cap)
-{
-    const char *p = strstr(url, "://");
-    p = p ? p + 3 : url;
-    const char *slash = strchr(p, '/');
-    size_t n = slash ? (size_t) (slash - url) : strlen(url);
-    if (n >= cap) {
-        n = cap - 1;
-    }
-    memcpy(out, url, n);
-    out[n] = '\0';
-}
-
-/* Resolve a controlURL, which descriptions give relative to the device root.
- * Written with explicit lengths because a URL that does not fit is cut, and
- * a cut URL should at least be a deliberate cut. */
-static void absolute(const char *base, const char *rel, char *out, size_t cap)
-{
-    int lim = (int) cap - 1;
-    if (strncmp(rel, "http", 4) == 0) {
-        snprintf(out, cap, "%.*s", lim, rel);
-        return;
-    }
-    int n = snprintf(out, cap, "%.*s", lim, base);
-    if (n < lim && rel[0] != '/') {
-        out[n++] = '/';
-        out[n] = '\0';
-    }
-    if (n < lim) {
-        snprintf(out + n, cap - (size_t) n, "%.*s", lim - n, rel);
-    }
-}
 
 static bool first_hit(const char *location, const char *usn, void *user)
 {
@@ -198,7 +91,7 @@ esp_err_t upnp_av_describe(const char *location, const char *const *services,
     }
     memset(out, 0, sizeof(*out));
     snprintf(out->location, sizeof(out->location), "%s", location);
-    base_of(location, out->base, sizeof(out->base));
+    uav_base_of(location, out->base, sizeof(out->base));
 
     char *desc = malloc(UPNP_AV_DESC_CAP);
     if (!desc) {
@@ -260,7 +153,7 @@ esp_err_t upnp_av_describe(const char *location, const char *const *services,
             }
             upnp_av_service_t *s = &out->svc[out->nsvc++];
             snprintf(s->type, sizeof(s->type), "%s", services[i]);
-            absolute(out->base, rel, s->control, sizeof(s->control));
+            uav_absolute(out->base, rel, s->control, sizeof(s->control));
         }
     }
     free(desc);
@@ -335,17 +228,13 @@ esp_err_t upnp_av_action(const upnp_av_device_t *dev, const char *service,
     esp_err_t err = cap_https_post(svc->control, "text/xml; charset=\"utf-8\"",
                                    soapaction, body, reply, cap, NULL);
     free(body);
-    if (err == ESP_OK && strstr(reply, "Fault>")) {
-        /* The status line is not visible through cap_https, but the fault
-         * element is, and it is all the caller needs to act on. */
+    int fault = 0;
+    if (err == ESP_OK && uav_fault_code(reply, &fault)) {
         s_shared.faults++;
-        char code[16];
-        if (upnp_av_tag(reply, "errorCode", code, sizeof(code))) {
-            if (upnp_error) {
-                *upnp_error = atoi(code);
-            }
-            ESP_LOGW(TAG, "%s#%s -> fault %s", service, action, code);
+        if (upnp_error) {
+            *upnp_error = fault;
         }
+        ESP_LOGW(TAG, "%s#%s -> fault %d", service, action, fault);
         err = ESP_ERR_INVALID_RESPONSE;
     }
     free(own);
