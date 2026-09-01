@@ -7,9 +7,15 @@ cmake_minimum_required(VERSION 3.16)
 # version comparison it already has (OTA-3) instead of growing a second update
 # path. plugc.py sets this; a hand-run `idf.py build` gets the default and says
 # so, which is what an uncomposed panel application is.
+#
+# The elseif is not a nicety. A plain `set()` shadows the cache, so it also ate
+# the -DPROJECT_VER the build workflow passes - and an image that calls itself
+# 0.1.0+uncomposed while the manifest beside it names a commit is an image
+# every panel in the field downloads again, every minute, forever. Whoever
+# names a version explicitly means it; the default is only a default.
 if(DEFINED ENV{PLUG_SET_VERSION})
     set(PROJECT_VER "$ENV{PLUG_SET_VERSION}")
-else()
+elseif(NOT PROJECT_VER)
     set(PROJECT_VER "0.1.0+uncomposed")
 endif()
 
