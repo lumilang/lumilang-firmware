@@ -362,6 +362,7 @@ sharp enough to search along:
 | h/v active size | a picture, torn or slanted |
 | pclk frequency | a picture, flickering or stretched |
 | data line order | a picture, in the wrong colours |
+| **the resolution** | **a lit or white screen with a band scrolling through it** — measured, see §6.2 |
 
 So pclk and DE are the whole game and everything below them degrades into
 something a person can describe. Two things follow.
@@ -414,7 +415,9 @@ Two consequences are cheap to state and easy to get wrong:
   description is the only instrument on this bus. So the seed is clamped, and
   a 1024×600 panel refreshes slowly rather than not at all.
 
-**And it is the riskiest thing the probe does.** The backlight search drives
+**And it is the riskiest thing the probe does** — which is why §6.2 puts
+four pins in front of it, and why most maps never reach this paragraph.
+The backlight search drives
 one pin, or eight at the weakest strength, while one question is open. An RGB
 trial holds around **twenty push-pull outputs at a megahertz clock** for as long
 as the panel is up, on hardware nobody has identified, and the entire premise
@@ -434,6 +437,235 @@ the back one and be swapped in, so a pattern written as 24 strips would arrive
 as 24 half-frames and the operator would be asked to describe a picture that
 never existed whole. Tearing is what double buffering is for, and nothing here
 moves.
+
+## 6.2 The four pins first, the sixteen after
+
+§6.1 leaves the RGB path with one shape of test: bring twenty pins up at a
+pixel clock and ask what is on the glass. That test answers two unrelated
+questions at once — *is this panel scanning* and *are these the right sixteen
+colour lines* — and it answers them at the cost of the largest commitment this
+probe makes.
+
+They separate cleanly, because the panel separates them. **A panel scans on
+pclk, DE, hsync and vsync, and on nothing else.** The sixteen decide what
+appears once it is scanning; they cannot make it scan and they cannot stop it.
+So:
+
+1. **Drive the four.** Ask whether *anything at all* changed on the glass. A
+   yes proves all four at once, because a clock or a DE on the wrong pin shows
+   nothing.
+2. **Then the sixteen**, with the panel scanning — which is the case §6.1's
+   stripe pattern was built for, and it reads all sixteen off in one draw.
+
+The second half was never the hard part. Sixteen ordered lines are 16! and it
+collapses to one question the moment pixels land. The first half is what was
+being paid for with a twenty-pin trial per attempt.
+
+**What the corpus says, measured.** All 42 RGB boards record all four control
+pins, and they make only **16 distinct `(pclk, de, hsync, vsync)` tuples**;
+four cover **30 of the 42**. The top two differ only in DE and VSYNC being
+swapped, which is why the sweep order breaks ties towards tuples that share
+pins with the ones already tried — an unpublished board is likelier to be a
+variant of a published one than a wholly new wiring.
+
+And the tuple very nearly hands over the colour bus too. **Fourteen of the
+fifteen tuples that have a colour bus have a data *set* of exactly sixteen
+pins** across every board that names them — 34 of the 39 complete entries. What
+varies within a tuple is the *order*. So a hit leaves an order, not a search.
+
+### The first RGB panel this ever drove
+
+Written down before the design below, because the design was reasoned and this
+was measured, and where they disagree the glass wins.
+
+An ESP32-S3 with 8 MB octal PSRAM, GT911 touch at `0x5D` on SDA 19 / SCL 20,
+backlight found at **GPIO 2, active high**, in the `driven` tier. The corpus
+matched the ESP32-4827S043C / ESP32-8048S070C family and ranked
+`esp32_4827s043` third: `de=40 vsync=41 hsync=39 pclk=42`, 480×272 at 9 MHz.
+What happened:
+
+| what was driven | what the operator saw |
+|---|---|
+| pclk 42, as the map declares | **nothing at all** |
+| pclk 0, from the retry ladder | **lit, blank** |
+| pclk 0, DE idle level flipped | white, with a black/white band scrolling top to bottom, repeating |
+
+**Four things it settles.**
+
+**The pixel-clock retry is real and it was necessary.** Nothing appeared until
+the clock moved off the pin the corpus names. §6.1 argued for that retry from
+two boards differing in one pin; this is that case on a bench. Our own
+measured `dis08070h` file said pclk 0 all along, and the harvested corpus entry
+for the same board says 42 — which is the corpus being wrong about a real board,
+exactly the thing the retry exists for.
+
+**A scanning panel with wrong timing visibly changes the glass**, and it does
+so loudly. This is the assumption the four-pin phase rests on and it now has
+evidence rather than an argument. Note which way the evidence points: the
+ambiguous *black* screen this design was most afraid of did **not** happen —
+wrong geometry read as white with a moving band. Two caveats keep it from being
+proof: the sixteen colour lines were **driven** in this run and the four-pin
+phase only **pulls** them, and this is one panel.
+
+**The resolution was wrong, and that is a fault with its own signature.** 480×272
+timing into an 800×480 panel. A band scrolling vertically through a lit field is
+sync present and frame geometry wrong — geometry before polarity. So the ladder
+for that answer starts with the resolution, and the corpus is what orders the
+alternatives: 800×480 is 20 of its 39 complete RGB maps, 480×480 another 13.
+
+**DE and VSYNC are probably exchanged on this board.** The corpus entry says
+de 40 / vsync 41; the file derived from its schematic says de 41 / vsync 40.
+That matters twice. It is now a rung of the band ladder — a change to the *pin
+map*, which is why it cannot be a timing correction. And it is deliberately
+**not** a rung of the four-pin phase: with those two exchanged a panel still
+scans, because both pins carry a real signal, so the scan test cannot separate
+them and asking would spend a question for nothing. It belongs where a picture
+can be judged.
+
+**And it found a defect that had nothing to do with RGB.** The `boardfile` line
+— the one that gets pasted into `boards/` and carried to the flasher — was built
+from the candidate as *ranked*, not as *driven*. A run that drew with the clock
+on GPIO 0 would have handed over a file saying GPIO 42, and the next person to
+flash it gets a black screen with no clue why. Every path that corrects a map
+while driving it now reports the corrected one, and says so where the two
+differ.
+
+**The answer that did not exist.** The operator's words were: *"I can see a
+rolling update once. The screen is white but a black/white thing scrolls from
+top to bottom after every answer. I can't select anything that would represent
+it."* Nothing in the twelve-option vocabulary fitted — `blank` says lit and
+nothing on it, `rolling` says a picture that rolls and there was no picture — so
+the run stalled. That is §6's rule 2 happening on hardware rather than in a
+comment, and the fix is `band`: *"Lit or white, with a band scrolling through
+it."*
+
+### How you scan with four pins
+
+`esp_lcd_new_rgb_panel` takes sixteen `data_gpio_nums`, and the question was
+whether it will accept `-1` for them or whether the four signals have to be
+generated by hand.
+
+**It accepts them, and the acceptance is structural rather than incidental.**
+`lcd_rgb_panel_configure_gpio` guards every data line with `if (… >= 0)` before
+it calls `gpio_func_sel` and routes the signal to a pad, exactly as it guards
+DE, PCLK and DISP — the same pattern the API documents for "set to -1 if it's
+not used". Nothing earlier validates them: the argument checks cover
+`data_width`, the frame-buffer flags and the buffer count, and never the pin
+numbers. So a data line of `-1` is simply never connected to a pad.
+
+That decides it, and the reason to prefer it over a hand-written sync generator
+is not effort. **It is the same object.** Same `esp_lcd_new_rgb_panel`, same
+timing struct, same single frame buffer in the same PSRAM, same DMA reading it
+at the same rate — the only difference is which pads sixteen output signals
+reach. A control set proved this way is proved for the trial that follows it,
+because nothing about the peripheral's configuration differs between them. A
+sync generator would have had to get hsync's phase against pclk right by hand,
+and a pass would then have proved something about the generator rather than
+about the driver that runs next.
+
+The cheaper variants were available and were not taken for the same reason: a
+`no_fb` bounce-buffer bring-up would save 750 kB and change what the pixel
+clock is bounded by, and §6.1 is explicit that the clock here is bounded by
+PSRAM rather than by the panel.
+
+### Making "scanning" different from "dead" — the trap
+
+The obvious version of this test does not work, and it fails in the direction
+that produces a confident wrong answer.
+
+**Floating data lines need not produce visible noise.** Sixteen undriven CMOS
+inputs may settle at a stable low, which paints a uniformly black screen —
+indistinguishable from a panel that never scanned, which is the exact question
+being asked. A working control set would read as a failure.
+
+The suggested fix — internal pull-ups on the sixteen, shifting all-ones in for
+a white screen — is safe (73 µA, no output driver) and is still not enough,
+because it fails the other way: **a panel with no signal at all commonly shows
+a bright white screen.** That is the classic no-signal failure, and it is
+already written down in §6 as the reason white is ambiguous. A static all-ones
+test would call a dead panel alive.
+
+So the answer is not a level. It is a **change**, and a change of a specific
+kind:
+
+> One byte of the bus is pulled **up** while the other is pulled **down**, and
+> they swap about twice a second.
+
+Three properties, each closing one hole:
+
+- **It is a change question**, which §6's rule 4 already prefers to a state
+  question. A panel that is not scanning cannot change what is on it: nothing
+  is clocking anything into it, so whatever was there stays there. Black stays
+  black and white stays white.
+- **The split is at the byte, so the answer is a hue.** In RGB565 the low byte
+  is all five blue bits plus the bottom three green, and the high byte is the
+  top three green plus all five red — so the two phases are `0x00FF` and
+  `0xFF00`, a saturated blue against a yellow. **A backlight can change how
+  bright a screen is; it cannot change what colour it is.** That is what stops
+  the answer being about the lamp, which is the failure §6 rule 1 is named
+  after.
+- **A pull cannot short anything.** It is an input with a ~45 kΩ resistor to a
+  rail. §8's rule about never driving a pin something else is driving does not
+  even engage, because nothing is driven.
+
+The question is `rgb.scan` and it offers six answers: *two different colours
+alternating*, *alternating lighter and darker*, *noise or bands, moving*,
+*nothing — the screen is as it was*, *show me again*, *stop*. The first three
+all prove the four pins and they are not the same observation — the second is
+what a bus whose halves happen to balance looks like, the third is the panel
+clocking something the pulls are losing to — and listing them separately is
+§6's rule 2: the honest answer has to be on the list or it gets answered
+anyway, and answered wrongly.
+
+**The residual risk, stated.** A panel whose colour inputs are held by
+something stiffer than 45 kΩ defeats the pulls in both directions and answers
+"nothing" while scanning. That is a false negative, and it is the failure worth
+having: a false negative costs the phase, while a false positive would spend
+the operator's attention on a lie. It is also the one thing here that no
+offline test can settle.
+
+### What it costs, and what it inherits
+
+**The backlight must already be proved.** "Is anything on the glass" asked
+about an unlit panel is a statement about the lamp, and this bus cannot tell
+the difference. The run's proved verdict is inherited the same way every other
+bring-up inherits it, so the lamp is held on and its pin is excluded from the
+pulls. Where there is **no** verdict yet the phase stands aside and says so,
+and the full trial runs instead — that path carries the two lamp answers and
+can send the run back to find one, after which every later map gets the phase.
+So "no verdict" costs the phase, never a wrong answer.
+
+**A known board costs one question.** The candidate's own control tuple is
+tried first, whatever it scores, for the same reason a matched board file is:
+it is the specific claim being tested and everything else is a prior.
+
+**An unknown board costs at most fourteen** — the corpus's sixteen tuples less
+the one with no colour bus and the one whose syncs are the console UART. Swept
+over the corpus: 14 at worst, 5.8 on average, and 10 of 20 inside four
+questions.
+
+**And the pixel-clock ladder got cheaper rather than longer.** §6.1's retry —
+"nothing at all" means the clock is on the wrong pin, so move it — used to cost
+a full twenty-pin trial per alternative. It is now a four-pin question per
+alternative, and the twenty-pin trial runs once, on whichever control set
+scanned. Across the corpus that is 4 pins held instead of 20 while a question
+is open: **20% of the exposure.**
+
+**Where no candidate fits at all**, which is the case this really unlocks, the
+sixteen tuples are swept directly. A hit there names the clock and both syncs
+and DE of a board that is in no table anywhere — and because the tuple
+determines the colour set for 34 of the 39 complete corpus entries, what is
+left is an order rather than a search. The maps that carry the hit tuple are
+then a shortlist built from this board's own behaviour rather than from a
+loading score, and they are tried.
+
+**A negative never rejects a map on its own.** A "nothing" here means the four
+pins were wrong *or* the pulls lost, and only the first is a finding. What it
+does is decline to spend a twenty-pin trial on that pixel clock. And a
+"nothing" from the twenty-pin trial *after* a control set has been proved is a
+different fact from before: the panel was scanning a moment ago on these four
+pins at this timing, so the clock and the syncs are right and the sixteen are
+the wrong sixteen. That used to be indistinguishable from a wrong clock.
 
 ### Which controllers can actually be initialised
 
@@ -532,7 +764,8 @@ two different facts, and the search goes the wrong way on one of them.
 | `bl.polarity` | change | whether the backlight is active high or low — measured, not assumed |
 | `bl.glow` | change | which half of the candidate set holds the pin |
 | `discover.go` | confirmation | consent before any pin is driven |
-| `rgb.go` | confirmation | consent for ~20 pins at a pixel clock, which is a bigger commitment than anything else here |
+| `rgb.go` | confirmation | consent for the RGB path — four pins first, and ~20 at a pixel clock only where those four prove out |
+| `rgb.scan` | change | whether the panel is **scanning at all**, from four driven pins with the colour lines pulled rather than driven. §6.2 |
 | `discover.saw` | observation | whether a candidate map put pixels on the glass |
 | `rgb.saw` | observation | *how* an RGB map is wrong — rolling, shifted, torn, flickering — because on that bus those are visible and are the answers that carry the most |
 | `rescue.seen` | observation | whether one bus setting fixed a blank panel |
@@ -591,6 +824,12 @@ this probe looks for has no such test.
   sixteen colour lines and three syncs have already claimed most of the pins
   the corpus ever clocks from. Elimination did the work and the "search" is one
   question. See §6.1.
+- **The four RGB control pins** — not bisection, and this is the case where a
+  group test *does* exist and still is not one. Driving pclk, DE, hsync and
+  vsync together and asking "is anything on the glass" answers for the whole
+  group, but a **yes** proves every member rather than narrowing the group: a
+  panel scans on all four or on none, so there is nothing left to split. The
+  four are one fact, not four. See §6.2.
 
 ### Orientation is fixed, not reported
 
@@ -782,9 +1021,27 @@ problem is hard:
 - The SPI path. 116 of the 152 candidate pin maps are SPI and are ranked but
   not yet driven. SPI is also the harder case: 4–6 pins are far less
   distinctive than 16.
-- **The RGB path, entirely.** It is built, both targets compile, the decisions
-  are swept over all 20 reachable corpus wirings offline — and no RGB panel has
-  been driven by it. That gap cannot be closed by the emulator either:
+- **Whether a scanning panel actually looks different from a dead one.** §6.2
+  turns the four-pin test into a change - one byte of the colour bus pulled up
+  against the other, swapped - precisely because a static level fails in both
+  directions. Half of this is now measured: on the 7" board a panel scanning
+  with the wrong geometry showed white with a band scrolling through it, which
+  is unmistakable, and the ambiguous-black case did not occur. What that run
+  does **not** settle is the other half, because its sixteen colour lines were
+  *driven*: whether a real panel's colour inputs follow a 45 kOhm pull at all. If they are held by something
+  stiffer, the test answers "nothing" while the panel is scanning. That is a
+  false negative and it costs the phase rather than producing a wrong verdict,
+  which is why the test is built to fail in that direction - but it is
+  unverified, and it is the single assumption the whole phase rests on.
+- **The RGB path, mostly — but no longer entirely.** One 800×480 board has now
+  been driven by it and responded (§6.2), which settles the pixel-clock retry
+  and the premise that a mis-timed panel is visibly different from a dead one,
+  and cost the corpus one wrong pclk, one wrong resolution, one probably-swapped
+  DE, one missing answer and one boardfile defect. What is still unverified is
+  everything downstream of that: no run has yet reached a correct picture, the
+  four-pin phase has not been exercised on glass, and the pull-based
+  discriminator has not been seen to work on an undriven bus. The decisions are
+  swept over all 20 reachable corpus wirings offline. That gap cannot be closed by the emulator either:
   `esp_lcd_qemu_rgb` is a QEMU-specific *virtual device*, not the S3's LCD_CAM
   peripheral, so a passing emulator run would exercise none of the timing,
   none of the pin assignment and none of the PSRAM frame buffer. The parts

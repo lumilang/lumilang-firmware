@@ -1,4 +1,5 @@
 /* @req HW-1
+ * @req PROV-1
  *
  * Wi-Fi that asks once.
  *
@@ -11,6 +12,13 @@
  * There is no captive-portal DNS trickery here: the SSID says what to do and
  * the page is at the gateway address, which is one instruction rather than a
  * mechanism that behaves differently on every phone.
+ *
+ * It also asks on the glass. A board with a working touchscreen has an input
+ * device already attached to it, and telling someone standing in front of one
+ * to fetch a phone, leave their own network, join an access point named after
+ * a MAC address and type an IP is a worse instruction than a list of networks
+ * and a keyboard. The two routes write the same two NVS keys and reboot the
+ * same way, so neither is a special case of the other.
  */
 #include <string.h>
 
@@ -37,6 +45,12 @@ static bool            s_connected;
 static char            s_ssid[33];
 static int             s_retries;
 static httpd_handle_t  s_portal;
+/* Whether this boot has credentials to use. Without it the station interface
+ * - which exists unprovisioned only so the screen can scan - would answer its
+ * own START event by trying to connect to nothing, fail, back off, and retry
+ * for as long as the panel is on, with a scan competing for the radio the
+ * whole time. */
+static bool            s_have_creds;
 
 static bool creds_load(char *ssid, size_t ns, char *pass, size_t np)
 {
@@ -73,6 +87,108 @@ void panel_wifi_forget(void)
 }
 
 bool panel_wifi_is_connected(void) { return s_connected; }
+
+bool panel_wifi_have_creds(void)
+{
+    char ssid[64] = "", pass[80] = "";
+    return creds_load(ssid, sizeof(ssid), pass, sizeof(pass));
+}
+
+/* ------------------------------------------------------------- scanning */
+
+/* A scan blocks for as long as the radio takes to walk every channel, which
+ * is seconds, so it never runs where a widget is drawn. The screen asks for
+ * one, this leaves the answer behind, and an LVGL timer picks it up - the
+ * same rule the rest of the application follows, and the reason the panel
+ * does not freeze while it looks.
+ *
+ * The handover is one flag written last. `s_scanning` going false is what
+ * publishes the array, and nothing reads the array while it is true. */
+static panel_wifi_ap_t s_found[PANEL_WIFI_SCAN_MAX];
+static int             s_found_n;
+static volatile bool   s_scanning;
+
+static void scan_task(void *arg)
+{
+    (void) arg;
+    static wifi_ap_record_t recs[PANEL_WIFI_SCAN_MAX];
+    wifi_scan_config_t sc = {0};
+    uint16_t n = PANEL_WIFI_SCAN_MAX;
+    int found = 0;
+
+    if (esp_wifi_scan_start(&sc, true) == ESP_OK
+        && esp_wifi_scan_get_ap_records(&n, recs) == ESP_OK) {
+        for (int i = 0; i < (int) n && found < PANEL_WIFI_SCAN_MAX; i++) {
+            const char *ssid = (const char *) recs[i].ssid;
+            if (!ssid[0]) {
+                continue;               /* hidden - nothing to offer */
+            }
+            /* One network on two bands is two records and one choice. */
+            bool seen = false;
+            for (int j = 0; j < found; j++) {
+                if (strcmp(s_found[j].ssid, ssid) == 0) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (seen) {
+                continue;
+            }
+            strlcpy(s_found[found].ssid, ssid, sizeof(s_found[found].ssid));
+            s_found[found].rssi = recs[i].rssi;
+            s_found[found].open = recs[i].authmode == WIFI_AUTH_OPEN;
+            found++;
+        }
+    }
+    s_found_n = found;
+    ESP_LOGI(TAG, "scan found %d network(s)", found);
+    s_scanning = false;
+    vTaskDelete(NULL);
+}
+
+bool panel_wifi_scan_start(void)
+{
+    if (s_scanning) {
+        return false;
+    }
+    s_scanning = true;
+    s_found_n = 0;
+    if (xTaskCreate(scan_task, "wifiscan", 4096, NULL, 4, NULL) != pdPASS) {
+        s_scanning = false;
+        return false;
+    }
+    return true;
+}
+
+bool panel_wifi_scan_busy(void) { return s_scanning; }
+
+int panel_wifi_scan_result(panel_wifi_ap_t *out, int max)
+{
+    if (s_scanning) {
+        return 0;
+    }
+    int n = s_found_n < max ? s_found_n : max;
+    for (int i = 0; i < n; i++) {
+        out[i] = s_found[i];
+    }
+    return n;
+}
+
+/* The screen's half of what the portal's POST handler does, and deliberately
+ * the same half: the credentials are written, and the board restarts into
+ * them. Changing mode in place with an access point up and a keyboard on the
+ * screen has more ways to go wrong than it is worth, and a reboot proves the
+ * credentials were stored rather than only that they were accepted. */
+void panel_wifi_provision(const char *ssid, const char *pass)
+{
+    if (!ssid || !ssid[0]) {
+        return;
+    }
+    creds_save(ssid, pass ? pass : "");
+    ESP_LOGI(TAG, "credentials stored for %s - restarting", ssid);
+    vTaskDelay(pdMS_TO_TICKS(300));
+    esp_restart();
+}
 
 void panel_wifi_ssid(char *out, size_t n) { strlcpy(out, s_ssid, n); }
 
@@ -163,8 +279,13 @@ static void portal_start(void)
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+        if (s_have_creds) {
+            esp_wifi_connect();
+        }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        if (!s_have_creds) {
+            return;                     /* nothing to reconnect to */
+        }
         s_connected = false;
         if (s_cb) {
             s_cb(false);
@@ -201,8 +322,13 @@ static void start_ap(void)
              "panel-setup-%02X%02X", mac[4], mac[5]);
     cfg.ap.ssid_len = strlen((char *) cfg.ap.ssid);
 
+    /* Both interfaces, not just the access point. The station side is what
+     * makes a scan possible, and a scan is what turns the on-screen setup
+     * from a text field into a list of the networks that are actually here.
+     * It never connects on its own - see s_have_creds. */
     esp_netif_create_default_wifi_ap();
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+    esp_netif_create_default_wifi_sta();
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
     portal_start();
@@ -225,9 +351,11 @@ esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
 
     char ssid[64] = "", pass[80] = "";
     if (!creds_load(ssid, sizeof(ssid), pass, sizeof(pass))) {
+        s_have_creds = false;
         start_ap();
         return ESP_ERR_NOT_FOUND;
     }
+    s_have_creds = true;
 
     esp_netif_create_default_wifi_sta();
     wifi_config_t cfg = {0};

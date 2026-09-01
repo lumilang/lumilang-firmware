@@ -39,13 +39,20 @@ static void redraw(lv_timer_t *t)
     panel_wifi_ssid(ssid, sizeof(ssid));
     lv_label_set_text_fmt(s_status, "%s  %s  %s",
                           panel_wifi_is_connected() ? LV_SYMBOL_WIFI : LV_SYMBOL_WARNING,
-                          ssid[0] ? ssid : "not configured",
+                          ssid[0] ? ssid : "no network - tap " LV_SYMBOL_WIFI,
                           panel_ota_running_version());
 }
 
 static void unlock(lv_event_t *e)
 {
+    (void) e;
     ui_clock_show();
+}
+
+static void open_wifi(lv_event_t *e)
+{
+    (void) e;
+    ui_wifi_show();
 }
 
 void *ui_lock_create(void)
@@ -66,6 +73,19 @@ void *ui_lock_create(void)
     s_status = lv_label_create(s_screen);
     lv_obj_set_style_text_color(s_status, lv_color_hex(0x5b6577), 0);
     lv_obj_align(s_status, LV_ALIGN_BOTTOM_MID, 0, -10);
+
+    /* The way back to Wi-Fi setup. It has to be a target of its own rather
+     * than a gesture on the status line: the whole screen is the unlock
+     * button, so anything sharing it would be a race between two handlers. */
+    lv_obj_t *wifi = lv_button_create(s_screen);
+    lv_obj_set_style_bg_color(wifi, lv_color_hex(0x161a22), 0);
+    lv_obj_set_style_border_width(wifi, 0, 0);
+    lv_obj_align(wifi, LV_ALIGN_BOTTOM_RIGHT, -8, -8);
+    lv_obj_t *wl = lv_label_create(wifi);
+    lv_label_set_text(wl, LV_SYMBOL_WIFI);
+    lv_obj_set_style_text_color(wl, lv_color_hex(0x8b95a7), 0);
+    lv_obj_center(wl);
+    lv_obj_add_event_cb(wifi, open_wifi, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *hint = lv_label_create(s_screen);
     lv_label_set_text(hint, "touch to unlock");

@@ -447,6 +447,17 @@ function loadPage(opts = {}) {
   const FLEET = JSON.parse(dataLine.replace(/^\s*window\.FLEET\s*=\s*/, '').replace(/;\s*$/, ''));
 
   const store = new Map();
+  // Boards this browser is to have met before the page loads. An operator
+  // arrives at step 4 with a bench history, and the ways step 4 goes wrong
+  // need two boards in the store with only one of them on the port - which no
+  // single run can produce. The namespace is read out of the page rather than
+  // repeated here, so this cannot drift from it.
+  if (opts.seed) {
+    const ns = (/const NS = '([^']+)'/.exec(flow) || [])[1];
+    if (!ns) throw new Error('the page no longer declares its storage namespace');
+    store.set(ns + ':index', JSON.stringify(opts.seed.map(r => r.mac)));
+    for (const r of opts.seed) store.set(ns + ':board:' + r.mac, JSON.stringify(r));
+  }
   const localStorage = {
     getItem: k => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => { if (opts.noStorage) throw new Error('site data blocked'); store.set(k, String(v)); },
@@ -491,32 +502,34 @@ function loadPage(opts = {}) {
     screen: () => ['banner', 'congrats', 'nextBox', 'sendBox', 'stageNow', 'question', 'log']
         .map(id => $(id).textContent + ' ' + $(id).innerHTML).join('\n'),
     progress: id => $(id).querySelector('.msg').textContent,
-    // Answer whatever question is on screen the way an operator would: press
-    // the button, or choose the option and press Choose. Which of those the
-    // page drew is its decision, not this harness's - a question with more
-    // than six options becomes a drop-down.
+    // Answer whatever question is on screen the way an operator would: find
+    // the option and press it. An option button carries its value in a data
+    // attribute because its visible text is now a child element - some
+    // options are a picture and a caption rather than a word - so the value
+    // is what this matches on, with the text as a fallback for a plain
+    // button that has no swatch.
     press(value) {
       const ctl = $('qControls');
-      const sel = ctl.children.find(c => c.tagName === 'SELECT');
-      if (sel) {
-        if (!sel.children.some(o => o.value === value)) return false;
-        sel.value = value;
-        const go = ctl.children.find(c => c.tagName === 'BUTTON');
-        if (!go) return false;
-        go.click();
-        return true;
-      }
       for (const b of ctl.children) {
-        if (b.textContent === value) { b.click(); return true; }
+        if (b.dataset.v === value || b.textContent === value) { b.click(); return true; }
       }
       return false;
     },
-    // The options the page is offering right now, whichever control it used.
+    // The options the page is offering right now.
     options() {
       const ctl = $('qControls');
-      const sel = ctl.children.find(c => c.tagName === 'SELECT');
-      if (sel) return sel.children.map(o => o.value);
-      return ctl.children.filter(c => c.tagName === 'BUTTON').map(b => b.textContent);
+      return ctl.children.filter(c => c.tagName === 'BUTTON')
+        .map(b => (b.dataset.v !== undefined ? b.dataset.v : b.textContent));
+    },
+    // The control the page drew for the question on screen: every option, with
+    // whether it came with a picture of itself and whether that picture moves.
+    optionCards() {
+      const ctl = $('qControls');
+      return ctl.children.filter(c => c.tagName === 'BUTTON').map(b => {
+        const sw = b.children.find(c => c.className && c.className.indexOf('sw ') === 0);
+        return {v: b.dataset.v, label: b.title, swatch: sw ? sw.className : null,
+                animated: !!(sw && sw.children.length)};
+      });
     },
     click(id) { const el = $(id); if (!el) return false; el.click(); return true; },
     async attach() { $('justConnect').click(); await clock.advance(1); },

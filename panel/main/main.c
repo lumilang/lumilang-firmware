@@ -48,7 +48,17 @@ static void lvgl_task(void *arg)
 {
     ui_clock_create();
     ui_lock_create();
-    ui_lock_show();
+    ui_wifi_create();
+    /* A board with no credentials comes up on the screen that fixes that.
+     * Reading NVS rather than waiting for the radio is what lets this be
+     * decided here, before panel_wifi_start() has been called - and it is the
+     * same question that decides whether the access point goes up, so the two
+     * routes cannot disagree about whether this board is provisioned. */
+    if (panel_wifi_have_creds()) {
+        ui_lock_show();
+    } else {
+        ui_wifi_show();
+    }
     panel_display_backlight(true);
 
     /* Far enough in that the panel has drawn, the touch controller has

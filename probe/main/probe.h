@@ -95,6 +95,20 @@ bool probe_discover(void);   /* true if a map lit the panel; leaves it up */
 struct probe_candidate_s;
 bool probe_panel_up_candidate(const struct probe_candidate_s *c);
 
+/* Bring an rgb panel up on its four control pins alone - pclk, DE, hsync and
+ * vsync - with the sixteen colour lines left unrouted.
+ *
+ * `sig` is the candidate layout: de, vsync, hsync, pclk. The timing has to be
+ * set with probe_panel_rgb_timing() first, exactly as for a full trial, and
+ * the run's proved backlight is inherited rather than restated.
+ *
+ * This is the smaller half of the rgb search. A panel scans on those four and
+ * on nothing else; the sixteen decide what appears once it does. So one
+ * question - is anything at all happening on the glass - settles all four at
+ * once, and it settles them while four pins are driven rather than twenty. */
+bool probe_panel_rgb_control(const char *id, const signed char *sig,
+                             int width, int height);
+
 /* Primitives the flow drives. */
 bool probe_panel_up(const struct probe_board_s *b);
 bool probe_pins_known(const struct probe_board_s *b);

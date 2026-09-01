@@ -118,6 +118,83 @@ def check_detect():
     print(f"detect: {seen} entries, {n} checks, kinds known, sources pinned")
 
 
+# @req HW-4
+def check_rgb_control(text):
+    """The four pins that make an RGB panel scan, against the corpus they came
+    from.
+
+    The probe drives these four before it drives anything else on that bus, and
+    a wrong row here is a wrong four pins on real hardware - so the generated
+    table is checked against the same YAML rather than trusted because a
+    generator wrote it. Three things have to hold, and each one is load-bearing
+    somewhere in the search:
+
+    - the tuples are exactly the corpus's tuples, with the right counts, or the
+      bounded sweep is bounded around the wrong set;
+    - every row's colour set contains the colour lines of every board behind
+      it, or the scan test pulls pins that board does not use;
+    - the table is in frequency order, which is what makes the sweep find the
+      commonest board first."""
+    import yaml
+    corpus = ROOT / "boards" / "reference" / "esp32-display-pinmaps.yaml"
+    if not corpus.exists() or "PROBE_RGB_CONTROL[] = {" not in text:
+        check(False, "no PROBE_RGB_CONTROL table in the generated header")
+        return
+    body = text.split("PROBE_RGB_CONTROL[] = {", 1)[1].split("\n};", 1)[0]
+    rows = []
+    for line in body.splitlines():
+        m = re.match(r"\s*\{(-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+), "
+                     r"(-?\d+), (\d+), (\d+), \{([^}]*)\}\},", line)
+        if m:
+            rows.append({
+                "tuple": tuple(int(m.group(i)) for i in (1, 2, 3, 4)),
+                "w": int(m.group(5)), "h": int(m.group(6)),
+                "boards": int(m.group(7)), "n_data": int(m.group(8)),
+                "data": [int(x) for x in m.group(9).split(",")],
+            })
+
+    want = {}
+    for b in yaml.safe_load(corpus.read_text())["boards"]:
+        if (b.get("panel") or {}).get("bus") != "rgb":
+            continue
+        pn = b.get("pins") or {}
+        key = tuple(pn.get(k) if isinstance(pn.get(k), int) else -1
+                    for k in ("pclk", "de", "hsync", "vsync"))
+        e = want.setdefault(key, {"n": 0, "data": set()})
+        e["n"] += 1
+        e["data"] |= {x for x in (pn.get("data") or [])
+                      if isinstance(x, int) and 0 <= x <= 48}
+
+    check(len(rows) == len(want),
+          f"the header has {len(rows)} control tuples and the corpus has "
+          f"{len(want)}")
+    for r in rows:
+        w = want.get(r["tuple"])
+        if w is None:
+            check(False, f"control tuple {r['tuple']} is in the header and in "
+                         f"no corpus board")
+            continue
+        check(r["boards"] == w["n"],
+              f"control tuple {r['tuple']} says {r['boards']} boards, the "
+              f"corpus has {w['n']}")
+        listed = {x for x in r["data"][:r["n_data"]]}
+        check(listed == w["data"],
+              f"control tuple {r['tuple']} lists colour lines {sorted(listed)} "
+              f"and its boards use {sorted(w['data'])}")
+        check(r["n_data"] <= 20,
+              f"control tuple {r['tuple']} has {r['n_data']} colour lines, "
+              f"past the array")
+    for a, b in zip(rows, rows[1:]):
+        check(a["boards"] >= b["boards"],
+              f"control tuple {b['tuple']} is out of frequency order")
+    covered = sum(r["boards"] for r in rows[:4])
+    check(covered >= 25,
+          f"the four commonest control tuples cover {covered} boards, which is "
+          f"too few for the sweep to be worth walking in that order")
+    print(f"rgb control: {len(rows)} tuples over "
+          f"{sum(r['boards'] for r in rows)} boards, top four cover {covered}")
+
+
 def main():
     if not HDR.exists():
         print("board_profiles.h missing - run tools/boardgen.py")
@@ -189,6 +266,7 @@ def main():
               f"sig[{slot}] is {c['sig'][slot]}")
 
     check_detect()
+    check_rgb_control(text)
 
     if fails:
         print(f"{len(fails)} problem(s):")

@@ -122,3 +122,7 @@ panel/sdkconfig
 panel/sdkconfig.old
 panel/managed_components/
 panel/dependencies.lock
+
+# built by the probe test commands, which are the ones CI runs
+/probe/test/simulate
+/probe/test/test_logic

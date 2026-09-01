@@ -604,6 +604,11 @@ static const struct { const char *v, *l; } RGB_SAW[] = {
     [PL_RGB_SAW_TORN]      = {"torn",     "A picture, torn or slanted"},
     [PL_RGB_SAW_FLICKER]   = {"flicker",  "A picture, flickering or stretched"},
     [PL_RGB_SAW_LIT_BLANK] = {"blank",    "Lit, but blank - no picture"},
+    /* Written from what an operator actually said, in their words: "the screen
+     * is white but a black/white thing scrolls from top to bottom". None of
+     * the other eleven fitted it and they answered none of them. */
+    [PL_RGB_SAW_BAND]      = {"band",     "Lit or white, with a band scrolling "
+                                          "through it"},
     [PL_RGB_SAW_NOTHING]   = {"nothing",  "Nothing - the screen is as it was"},
     [PL_RGB_SAW_AGAIN]     = {"again",    "Draw it again"},
     [PL_RGB_SAW_STOP]      = {"stop",     "Stop trying"},
@@ -630,6 +635,49 @@ const char *pl_rgb_saw_question(void)
     return "Vertical colour stripes have been clocked out to the panel. "
            "Anything on the glass counts, even if it moves, is crooked or is "
            "the wrong colour - which of these is it?";
+}
+
+/* The corpus's rgb resolutions, most boards first.
+ *
+ * Counted over the 39 complete rgb entries: 800x480 is 20 of them, 480x480 is
+ * 13, 480x272 is 4, and 1024x600 and 376x960 are one each. Ordering by that
+ * rather than by anything about the map is the point - the map's declared
+ * resolution is the thing suspected, so it cannot also be the thing that
+ * orders the alternatives. */
+static const struct { int w, h; } RGB_SIZES[] = {
+    {800, 480}, {480, 480}, {480, 272}, {1024, 600}, {376, 960},
+};
+
+bool pl_rgb_other_size(int w, int h, int attempt, int *nw, int *nh)
+{
+    int seen = 0;
+    if (attempt < 0 || !nw || !nh) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(RGB_SIZES) / sizeof(RGB_SIZES[0]); i++) {
+        /* Unordered, because 480x320 and 320x480 are the same glass addressed
+         * two ways - the same comparison pl_candidate_agrees makes. */
+        if ((RGB_SIZES[i].w == w && RGB_SIZES[i].h == h)
+            || (RGB_SIZES[i].w == h && RGB_SIZES[i].h == w)) {
+            continue;
+        }
+        if (seen++ == attempt) {
+            *nw = RGB_SIZES[i].w;
+            *nh = RGB_SIZES[i].h;
+            return true;
+        }
+    }
+    return false;
+}
+
+pl_rgb_band_t pl_rgb_band_rung(int attempt)
+{
+    switch (attempt) {
+    case 0: case 1: return PL_RGB_BAND_SIZE;
+    case 2:         return PL_RGB_BAND_DE_VSYNC;
+    case 3:         return PL_RGB_BAND_SYNC;
+    default:        return PL_RGB_BAND_SPENT;
+    }
 }
 
 bool pl_rgb_correct(pl_rgb_timing_t *t, pl_rgb_saw_t saw, int attempt,
@@ -714,6 +762,24 @@ bool pl_rgb_correct(pl_rgb_timing_t *t, pl_rgb_saw_t saw, int attempt,
         }
         if (t->pclk_hz > PL_RGB_PCLK_MAX_HZ) t->pclk_hz = PL_RGB_PCLK_MAX_HZ;
         if (t->pclk_hz < PL_RGB_PCLK_MIN_HZ) t->pclk_hz = PL_RGB_PCLK_MIN_HZ;
+        break;
+    case PL_RGB_SAW_BAND:
+        /* The band ladder above has already spent its rungs by the time this
+         * is reached, and what is left is where a rolling picture goes: the
+         * panel and the host disagreeing about where a frame starts. Falling
+         * through to the default here would have made "band" a dead end, and
+         * on the measured board it was one rung from a scanning panel. */
+        if (attempt == 0) {
+            t->vsync_idle_low = !t->vsync_idle_low;
+            why = "vsync polarity flipped";
+        } else if (attempt == 1) {
+            t->vsync_idle_low = !t->vsync_idle_low;      /* back */
+            t->hsync_idle_low = !t->hsync_idle_low;
+            why = "hsync polarity flipped instead";
+        } else {
+            t->de_idle_high = !t->de_idle_high;
+            why = "DE idle level flipped";
+        }
         break;
     case PL_RGB_SAW_LIT_BLANK:
         /* Lit and blank on an RGB panel is not the same as lit and blank on a
@@ -804,4 +870,195 @@ int pl_rgb_pclk_alternatives(const signed char *sig, const signed char *data,
         }
     }
     return n;
+}
+
+/* ---------------------------------------------------------------------------
+ * Control pins first. See the block comment in logic.h.
+ * ------------------------------------------------------------------------ */
+
+const char *pl_rgb_ctl_why(pl_rgb_ctl_t r)
+{
+    switch (r) {
+    case PL_RGB_CTL_OK:
+        return "";
+    case PL_RGB_CTL_INCOMPLETE:
+        return "this map does not state all four of pclk, DE, hsync and vsync, "
+               "and a panel scans on all four or on none";
+    case PL_RGB_CTL_DEGENERATE:
+        return "two of the four signals name the same pin, which is one wire "
+               "carrying two clocks rather than a wiring anybody built";
+    case PL_RGB_CTL_RESERVED:
+        return "this chip needs that pin for flash, PSRAM or the console, so "
+               "driving it stops the part executing";
+    case PL_RGB_CTL_TAKEN:
+        return "this run has already accounted for that pin - a scan answered "
+               "on it, or a verdict named it";
+    case PL_RGB_CTL_DRIVEN:
+        return "that pin measured as something driving it, and two outputs on "
+               "one pin at a pixel clock is a short rather than a test";
+    case PL_RGB_CTL_NO_SIZE:
+        return "no panel resolution is stated, and on a bus with no controller "
+               "to ask for one the timing IS the driver";
+    }
+    return "";
+}
+
+pl_rgb_ctl_t pl_rgb_control_check(const signed char *sig, int w, int h,
+                                  pl_chip_t chip, unsigned pkg_ver,
+                                  const char *const *state,
+                                  unsigned long long taken, int *bad_pin)
+{
+    if (bad_pin) {
+        *bad_pin = -1;
+    }
+    if (!sig) {
+        return PL_RGB_CTL_INCOMPLETE;
+    }
+    for (int i = 0; i < 4; i++) {
+        if (sig[i] < 0 || sig[i] > 48) {
+            if (bad_pin) *bad_pin = sig[i];
+            return PL_RGB_CTL_INCOMPLETE;
+        }
+    }
+    for (int i = 0; i < 4; i++) {
+        for (int k = i + 1; k < 4; k++) {
+            if (sig[i] == sig[k]) {
+                if (bad_pin) *bad_pin = sig[i];
+                return PL_RGB_CTL_DEGENERATE;
+            }
+        }
+    }
+    /* A resolution, before a pin moves. There is no controller on this bus to
+     * ask how big the glass is, so a tuple with no size behind it has nothing
+     * to clock out - and the sweep would otherwise drive four pins to ask a
+     * question it could not have answered. */
+    if (w <= 0 || h <= 0) {
+        return PL_RGB_CTL_NO_SIZE;
+    }
+    for (int i = 0; i < 4; i++) {
+        int p = sig[i];
+        if (pl_pin_reserved(chip, pkg_ver, p)) {
+            if (bad_pin) *bad_pin = p;
+            return PL_RGB_CTL_RESERVED;
+        }
+        if ((taken >> p) & 1ULL) {
+            if (bad_pin) *bad_pin = p;
+            return PL_RGB_CTL_TAKEN;
+        }
+        if (state && state[p]
+            && (!strcmp(state[p], "active") || !strcmp(state[p], "unstable"))) {
+            if (bad_pin) *bad_pin = p;
+            return PL_RGB_CTL_DRIVEN;
+        }
+    }
+    return PL_RGB_CTL_OK;
+}
+
+void pl_rgb_control_split(const signed char *data, int n_data,
+                          const signed char *sig, pl_chip_t chip,
+                          unsigned pkg_ver, const char *const *state,
+                          unsigned long long taken,
+                          int *lo, int *n_lo, int *hi, int *n_hi, int max)
+{
+    int nl = 0, nh = 0;
+    if (n_lo) *n_lo = 0;
+    if (n_hi) *n_hi = 0;
+    if (!data || !lo || !hi || max <= 0) {
+        return;
+    }
+    for (int i = 0; i < n_data; i++) {
+        int p = data[i];
+        if (p < 0 || p > 48) {
+            continue;
+        }
+        if (pl_pin_reserved(chip, pkg_ver, p)) {
+            continue;
+        }
+        if ((taken >> p) & 1ULL) {
+            continue;
+        }
+        /* A pull is 73 uA and cannot damage anything, but a pin something is
+         * driving is a pin whose level is already someone else's statement,
+         * and pulling it says nothing while making the picture harder to read.
+         * Left out for the same reason it is refused as a control pin. */
+        if (state && state[p]
+            && (!strcmp(state[p], "active") || !strcmp(state[p], "unstable"))) {
+            continue;
+        }
+        /* Never the four that are being clocked. They are outputs of the LCD
+         * peripheral for as long as the panel is up; reconfiguring one as a
+         * pulled input in the middle of that would stop the panel scanning and
+         * the answer would be about us. */
+        bool is_ctl = false;
+        if (sig) {
+            for (int k = 0; k < 4; k++) {
+                is_ctl |= (sig[k] == p);
+            }
+        }
+        if (is_ctl) {
+            continue;
+        }
+        bool dup = false;
+        for (int k = 0; k < nl; k++) dup |= (lo[k] == p);
+        for (int k = 0; k < nh; k++) dup |= (hi[k] == p);
+        if (dup) {
+            continue;
+        }
+        /* The two bytes of the bus. In RGB565 the low byte is all five blue
+         * bits plus the bottom three green ones and the high byte is the top
+         * three green plus all five red, so the two phases are a saturated
+         * blue and a yellow - which is what makes the answer a colour rather
+         * than a brightness. Past sixteen the entries are pins only some board
+         * behind the tuple uses; they alternate, so neither half is starved. */
+        bool high = (i < 16) ? (i >= 8) : ((i & 1) != 0);
+        if (high) {
+            if (nh < max) hi[nh++] = p;
+        } else {
+            if (nl < max) lo[nl++] = p;
+        }
+    }
+    if (n_lo) *n_lo = nl;
+    if (n_hi) *n_hi = nh;
+}
+
+static const struct { const char *v, *l; } RGB_SCAN[] = {
+    [PL_RGB_SCAN_COLOURS] = {"colours", "Two different COLOURS, alternating"},
+    [PL_RGB_SCAN_BRIGHT]  = {"bright",  "Alternating lighter and darker"},
+    /* Worded from what an operator seeing exactly this said on the 7" board -
+     * "a black/white thing scrolls from top to bottom" - because on that run
+     * nothing in the vocabulary fitted it and they answered nothing at all. */
+    [PL_RGB_SCAN_NOISE]   = {"noise",   "A band scrolling through it, or noise"},
+    [PL_RGB_SCAN_NOTHING] = {"nothing", "Nothing - the screen is as it was"},
+    [PL_RGB_SCAN_AGAIN]   = {"again",   "Show me again"},
+    [PL_RGB_SCAN_STOP]    = {"stop",    "Stop trying"},
+};
+
+const char *pl_rgb_scan_value(int i)
+{
+    return (i >= 0 && i < PL_RGB_SCAN_N) ? RGB_SCAN[i].v : "";
+}
+
+const char *pl_rgb_scan_label(int i)
+{
+    return (i >= 0 && i < PL_RGB_SCAN_N) ? RGB_SCAN[i].l : "";
+}
+
+const char *pl_rgb_scan_question(void)
+{
+    /* It has to say what is being done, because the thing being looked for is
+     * not a picture and nobody would call it a success otherwise. It also has
+     * to say that any change counts: the informative answer here is "something
+     * moved", and an operator told to look for a picture reports "nothing"
+     * when they see bands. */
+    return "Four pins are being clocked as a panel's pixel clock and syncs. "
+           "The colour lines are not driven - they are pulled, half up and "
+           "half down, swapping about twice a second. On a panel that is "
+           "scanning that is two colours alternating. What is the screen "
+           "doing?";
+}
+
+bool pl_rgb_scan_scanning(int i)
+{
+    return i == PL_RGB_SCAN_COLOURS || i == PL_RGB_SCAN_BRIGHT
+        || i == PL_RGB_SCAN_NOISE;
 }
