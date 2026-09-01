@@ -269,8 +269,31 @@ static void say(const char *text)
 
 /* ------------------------------------------------------------------- act --- */
 
+/* What is on the glass, in front of whatever the plugin runtime thinks. The
+ * settings sheet and the provisioning screen are the panel's own, and back has
+ * to unwind them before it starts navigating a set the person cannot even see.
+ * Returns true if it dealt with the gesture itself. */
+static bool core_screen_back(void)
+{
+    if (ui_settings_visible()) {
+        ui_settings_hide();
+        return true;
+    }
+    if (ui_settings_handed_off()) {
+        /* Provisioning took the whole screen. Going home puts the set back on
+         * it, which is the only sensible reading of "back" from here. */
+        ui_settings_took_back();
+        plug_home();
+        return true;
+    }
+    return false;
+}
+
 static void do_back(void)
 {
+    if (core_screen_back()) {
+        return;
+    }
     uint32_t t = now_ms();
     /* The escape that makes the guarantee real. If the last back was consumed
      * by the app and this one is inside the window, the runtime takes it
@@ -319,7 +342,13 @@ void panel_gesture_service(void)
         do_back();
         break;
     case GEST_HOME:
-        if (plug_at_home()) {
+        /* Home is a destination, so it clears everything in front of the set
+         * on its way there rather than unwinding one layer at a time. */
+        if (ui_settings_visible() || ui_settings_handed_off()) {
+            ui_settings_hide();
+            ui_settings_took_back();
+            plug_home();
+        } else if (plug_at_home()) {
             say("already home");
         } else {
             plug_home();

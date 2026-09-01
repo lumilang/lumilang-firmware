@@ -47,6 +47,15 @@ static char s_view[VIEW_MAX];
 static lv_obj_t *s_sheet;
 static bool s_light = true;
 
+/* Set when this sheet handed the whole screen to one of the panel's own
+ * screens - today only the provisioning one. The set is still the active
+ * plugin as far as plug.c is concerned, so without this the runtime believes
+ * the home app is on the glass and answers a back gesture with "already home"
+ * while a completely different screen is showing. That is the specific kind of
+ * lie DEV-9 is about: not a blank panel, but a panel saying something true of
+ * a state it is no longer in. */
+static bool s_handed_off;
+
 /* Only the panel's own verbs, and they are all prefixed. `sys.` is reserved
  * for the runtime across the whole system - a plugin document that emits one
  * is refused by plugin/test/test_boundaries.py - which is what lets main.c
@@ -71,77 +80,108 @@ static void build(void)
                          : (panel_wifi_have_creds() ? "not connected"
                                                     : "no network set up");
 
-    char origin[96] = "";
-    snprintf(origin, sizeof(origin), "%s", panel_store_origin());
+    /* The origin, shortened to what identifies it. The scheme is the same on
+     * every panel and the path is longer than the glass; what a person needs
+     * to see is which host this panel is following. */
+    char origin[64] = "";
+    const char *o = panel_store_origin();
+    if (!strncmp(o, "https://", 8)) {
+        o += 8;
+    } else if (!strncmp(o, "http://", 7)) {
+        o += 7;
+    }
+    snprintf(origin, sizeof(origin), "%s", o);
+    if (strlen(origin) > 30) {
+        /* Truncate in the middle: the host is at the front and whatever
+         * distinguishes two channels is usually at the end, so cutting either
+         * end alone loses the half that answers the question. */
+        memmove(origin + 14, "...", 3);
+        memmove(origin + 17, o + strlen(o) - 13, 14);
+    }
 
     const esp_app_desc_t *d = esp_app_get_description();
     const char *ver = d && d->version[0] ? d->version : "?";
 
 #if PANEL_SIM
-    const char *light = "no backlight control on this board";
+    const char *light = "none on this board";
 #else
     const char *light = s_light ? "on" : "off";
 #endif
 
+    /* Laid out against the smallest panel this project ships (TOUCH.md rule
+     * 15: the base case is the smallest panel). Every row is 7 mm, which is
+     * the floor rather than the comfortable size, because the alternative on a
+     * 320x240 panel is a sheet whose restart button is below the glass - which
+     * is what the first version of this did. Rule 17's test applies and passes:
+     * these are rare controls, and the function would otherwise not fit. */
     int n = 0;
     n += snprintf(s_view + n, VIEW_MAX - n,
         "{\"lumilang\":1,\"id\":\"settings\","
-        /* The sheet is its own surface, drawn over whatever it covers, so it
-         * bleeds to the panel edge on purpose: the safe-area inset exists to
-         * keep an app out of the gesture strips, and this is not an app. */
+        /* The sheet is drawn over an app, on the top layer. The safe-area
+         * inset exists to keep an *app* out of the gesture strips, and this is
+         * not an app - so it takes the whole panel. */
         "\"bleed\":true,"
         "\"styles\":{"
         "\"h\":{\"font\":\"lg\",\"color\":\"fg\"},"
         "\"k\":{\"font\":\"sm\",\"color\":\"muted\"},"
         "\"v\":{\"font\":\"sm\",\"color\":\"fg\"},"
-        "\"row\":{\"bg\":\"surface\",\"radius\":6,\"pad\":6},"
-        "\"go\":{\"bg\":\"accent\",\"radius\":6,\"pad\":6,\"color\":\"bg\"},"
-        "\"warn\":{\"bg\":\"surface\",\"radius\":6,\"pad\":6,\"color\":\"warn\"}},"
-        "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"pad\":6,"
-        "\"gap\":4,\"children\":[");
+        "\"row\":{\"bg\":\"surface\",\"radius\":6,\"pad\":4},"
+        "\"info\":{\"bg\":\"surface\",\"radius\":6,\"pad\":2},"
+        "\"go\":{\"bg\":\"accent\",\"radius\":6,\"color\":\"bg\"},"
+        "\"warn\":{\"bg\":\"surface\",\"radius\":6,\"color\":\"warn\"}},"
+        "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"pad\":3,"
+        "\"gap\":\"2mm\",\"children\":[");
 
     /* Title, and the way out. Rule 18: the sheet draws a visible control that
      * leaves it. The gesture that opened it is a shortcut, never the only
-     * route - see TOUCH.md rule 5, which is why this button is here at all. */
+     * route - see rule 5, which is why this button exists at all. */
     n += snprintf(s_view + n, VIEW_MAX - n,
         "{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\",\"gap\":6,"
         "\"children\":["
         "{\"t\":\"label\",\"id\":\"set_title\",\"text\":\"Device\",\"s\":\"h\"},"
         "{\"t\":\"spacer\"},"
-        "{\"t\":\"button\",\"id\":\"set_close\",\"w\":\"12mm\",\"h\":\"9mm\","
+        "{\"t\":\"button\",\"id\":\"set_close\",\"w\":\"12mm\",\"h\":\"7mm\","
         "\"s\":\"go\",\"text\":\"" LV_SYMBOL_UP "\","
         "\"on\":{\"tap\":{\"emit\":\"" V_CLOSE "\"}}}]},");
 
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"button\",\"id\":\"set_wifi\",\"w\":\"fill\",\"h\":\"9mm\","
+        "{\"t\":\"button\",\"id\":\"set_wifi\",\"w\":\"fill\",\"h\":\"7mm\","
         "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_WIFI "\"}},"
         "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
         "\"gap\":6,\"children\":["
-        "{\"t\":\"label\",\"text\":\"" LV_SYMBOL_WIFI "\",\"s\":\"k\"},"
         "{\"t\":\"label\",\"text\":\"Wi-Fi\",\"s\":\"v\"},"
         "{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_net\",\"text\":\"%s\",\"s\":\"k\"}]}]},",
         net);
 
+#if !PANEL_SIM
+    /* A control only where there is something to control. */
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"button\",\"id\":\"set_light\",\"w\":\"fill\",\"h\":\"9mm\","
+        "{\"t\":\"button\",\"id\":\"set_light\",\"w\":\"fill\",\"h\":\"7mm\","
         "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_LIGHT "\"}},"
         "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
         "\"gap\":6,\"children\":["
-        "{\"t\":\"label\",\"text\":\"" LV_SYMBOL_EYE_OPEN "\",\"s\":\"k\"},"
         "{\"t\":\"label\",\"text\":\"Backlight\",\"s\":\"v\"},"
         "{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\",\"s\":\"k\"}]}]},",
+        "{\"t\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\","
+        "\"s\":\"k\"}]}]},",
         light);
+#endif
 
-    /* What this image is. PLG-5 put the set identifier in the version string
-     * so a panel can say what it is running without being asked; this is where
-     * a person standing in front of one reads it. */
+    /* What this image is, and what the board can do. PLG-5 put the set
+     * identifier in the version string so a panel can say what it is running
+     * without being asked; this is where a person standing in front of one
+     * reads it.
+     *
+     * The backlight appears here rather than as a row of its own on a board
+     * that cannot dim - which the emulated panel cannot, having no backlight
+     * pin at all. That is not a saving of space, it is the honest shape: a
+     * button that does nothing when pressed is worse than a line of text
+     * saying there is nothing to press. It also keeps this sheet inside the
+     * four comfortable controls a 2.4" panel has room for, which is TOUCH.md
+     * rule 1's corollary rather than a coincidence. */
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"col\",\"w\":\"fill\",\"s\":\"row\",\"gap\":2,\"children\":["
-        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":6,\"children\":["
-        "{\"t\":\"label\",\"text\":\"set\",\"s\":\"k\"},{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_set\",\"text\":\"%s\",\"s\":\"v\"}]},"
+        "{\"t\":\"col\",\"w\":\"fill\",\"s\":\"info\",\"gap\":2,\"children\":["
         "{\"t\":\"row\",\"w\":\"fill\",\"gap\":6,\"children\":["
         "{\"t\":\"label\",\"text\":\"image\",\"s\":\"k\"},{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_ver\",\"text\":\"%s\",\"s\":\"v\"}]},"
@@ -149,20 +189,16 @@ static void build(void)
         "{\"t\":\"label\",\"text\":\"store\",\"s\":\"k\"},{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_store\",\"text\":\"%s\",\"s\":\"v\"}]},"
         "{\"t\":\"row\",\"w\":\"fill\",\"gap\":6,\"children\":["
-        "{\"t\":\"label\",\"text\":\"panel\",\"s\":\"k\"},{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_dpi\",\"text\":\"%dx%d, %d dpi\","
-        "\"s\":\"v\"}]}]},",
-        g_plug_set_id, ver, origin,
-        (int) lv_display_get_horizontal_resolution(NULL),
-        (int) lv_display_get_vertical_resolution(NULL), lumilang_dpi());
+        "{\"t\":\"label\",\"text\":\"light\",\"s\":\"k\"},{\"t\":\"spacer\"},"
+        "{\"t\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\",\"s\":\"v\"}]}]},",
+        ver, origin, light);
 
     /* Restart is the only destructive thing here, so it sits at the far end of
-     * the sheet from the row people actually touch - TOUCH.md rule 8, distance
-     * as the cheap defence. It is not a confirmation because a restart is
+     * the sheet from the rows people actually touch - TOUCH.md rule 8,
+     * distance as the cheap defence. Not a confirmation, because a restart is
      * recoverable: the panel comes back. */
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"spacer\"},"
-        "{\"t\":\"button\",\"id\":\"set_restart\",\"w\":\"fill\",\"h\":\"10mm\","
+        "{\"t\":\"button\",\"id\":\"set_restart\",\"w\":\"fill\",\"h\":\"7mm\","
         "\"s\":\"warn\",\"text\":\"Restart\","
         "\"on\":{\"tap\":{\"emit\":\"" V_RESTART "\"}}}");
 
@@ -172,6 +208,16 @@ static void build(void)
 bool ui_settings_visible(void)
 {
     return s_sheet && !lv_obj_has_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
+}
+
+bool ui_settings_handed_off(void)
+{
+    return s_handed_off;
+}
+
+void ui_settings_took_back(void)
+{
+    s_handed_off = false;
 }
 
 void ui_settings_hide(void)
@@ -187,6 +233,14 @@ void ui_settings_show(void)
         /* On the top layer, so an app repainting underneath cannot take it
          * away and closing it does not cost the app a re-render. */
         s_sheet = lv_obj_create(lv_layer_top());
+        /* The ground of the sheet is structure, not a control. LVGL makes a
+         * fresh object clickable, and a clickable container sitting in front
+         * of the things it contains is the swallowing bug lumilang.c already had
+         * to fix once - TOUCH.md rule 2, and uicheck reported this one on the
+         * real screen before anybody hit it. It still covers the app beneath:
+         * being opaque is what stops a press reaching through, and being
+         * unclickable is what stops it eating one aimed at a row. */
+        lv_obj_remove_flag(s_sheet, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_remove_flag(s_sheet, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_style_border_width(s_sheet, 0, 0);
         lv_obj_set_style_radius(s_sheet, 0, 0);
@@ -227,6 +281,7 @@ bool ui_settings_event(const char *verb)
          * claiming the glass is how ui_lock and ui_wifi ended up pointing at
          * deleted objects once already. */
         ui_settings_hide();
+        s_handed_off = true;
         ui_wifi_show();
         return true;
     }

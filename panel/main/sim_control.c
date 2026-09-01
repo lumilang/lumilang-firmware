@@ -80,6 +80,13 @@ static esp_timer_handle_t s_swipe_timer;
 static struct {
     int x0, y0, x1, y1;
     int steps, at;
+    /* Hold at the far end before releasing. A gesture in progress cannot be
+     * photographed otherwise: the overlay exists only between the claim and
+     * the release, and a swipe fast enough to be claimed - 4 mm inward inside
+     * 300 ms - is over long before a screenshot comes back. Holding is also
+     * the honest way to test the threshold, because it separates "how far"
+     * from "how fast", which are two different decisions in gesture.c. */
+    int hold_ms;
 } s_swipe;
 static volatile bool s_tree_requested;
 static volatile bool s_next_app;
@@ -119,6 +126,14 @@ static void swipe_cb(void *arg)
     (void) arg;
     s_swipe.at++;
     if (s_swipe.at > s_swipe.steps) {
+        if (s_swipe.hold_ms > 0) {
+            int hold = s_swipe.hold_ms;
+            s_swipe.hold_ms = 0;
+            printf("@@SWIPEHOLD\n");
+            fflush(stdout);
+            esp_timer_start_once(s_swipe_timer, (uint64_t) hold * 1000);
+            return;
+        }
         g_board_pointer.pressed = false;
         printf("@@SWIPEEND\n");
         fflush(stdout);
@@ -162,6 +177,8 @@ static const char *widget_text(lv_obj_t *obj)
     return "";
 }
 
+static const char *s_layer = "screen";
+
 static void dump_obj(lv_obj_t *obj, int depth)
 {
     lv_area_t a;
@@ -181,7 +198,8 @@ static void dump_obj(lv_obj_t *obj, int depth)
     printf("@@W {\"name\":\"%s\",\"type\":\"%s\",\"depth\":%d,"
            "\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"cx\":%d,\"cy\":%d,"
            "\"text\":\"%s\",\"hidden\":%s,\"clickable\":%s,"
-           "\"gesture\":\"%s\"}\n",
+           "\"emit\":\"%s\",\"emit_change\":\"%s\",\"gesture\":\"%s\","
+           "\"layer\":\"%s\"}\n",
            name ? name : "",
            widget_type(obj), depth,
            (int) a.x1, (int) a.y1,
@@ -190,7 +208,9 @@ static void dump_obj(lv_obj_t *obj, int depth)
            text ? text : "",
            hidden ? "true" : "false",
            lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE) ? "true" : "false",
-           lv_obj_has_flag(obj, LV_OBJ_FLAG_USER_1) ? "exclude" : "");
+           lumilang_emit_of(obj, false), lumilang_emit_of(obj, true),
+           lv_obj_has_flag(obj, LV_OBJ_FLAG_USER_1) ? "exclude" : "",
+           s_layer);
 
     uint32_t n = lv_obj_get_child_count(obj);
     for (uint32_t i = 0; i < n; i++) {
@@ -249,11 +269,21 @@ void sim_control_service(void)
            (int) lv_display_get_horizontal_resolution(NULL),
            (int) lv_display_get_vertical_resolution(NULL),
            lumilang_dpi(), lumilang_safe_inset());
+    s_layer = "screen";
     dump_obj(lv_screen_active(), 0);
     /* The top layer is part of what is on the glass: the settings sheet and
      * the gesture overlay live there and a dump that stopped at the active
-     * screen would report a panel that is not the one in front of anybody. */
+     * screen would report a panel that is not the one in front of anybody.
+     *
+     * It is a second plane rather than more of the same tree, and it is
+     * labelled as one. A consumer that merged them without noticing grades the
+     * screen underneath an opaque sheet against the sheet on top of it, and
+     * reports overlaps between two things that are not on the same surface -
+     * which is exactly what happened the first time this was fed to
+     * uicheck.py. @req UI-2 */
+    s_layer = "top";
     dump_obj(lv_layer_top(), 0);
+    s_layer = "screen";
     printf("@@TREE_END\n");
     fflush(stdout);
 }
@@ -288,9 +318,14 @@ static void handle_line(char *line)
         g_board_pointer.x = x;
         g_board_pointer.y = y;
         reply("@@OK MOVE %d %d\n", x, y);
-    } else if (sscanf(line, "SWIPE %d %d %d %d %d",
-                      &x, &y, &s_swipe.x1, &s_swipe.y1, &s_swipe.steps) == 5) {
-        /* SWIPE x0 y0 x1 y1 ms */
+    } else if (sscanf(line, "SWIPE %d %d %d %d %d %d",
+                      &x, &y, &s_swipe.x1, &s_swipe.y1, &s_swipe.steps,
+                      &s_swipe.hold_ms) >= 5) {
+        /* SWIPE x0 y0 x1 y1 ms [hold_ms] */
+        if (sscanf(line, "SWIPE %d %d %d %d %d %d", &x, &y, &s_swipe.x1,
+                   &s_swipe.y1, &s_swipe.steps, &s_swipe.hold_ms) == 5) {
+            s_swipe.hold_ms = 0;
+        }
         s_swipe.x0 = x; s_swipe.y0 = y;
         int ms = s_swipe.steps;
         s_swipe.steps = ms / SWIPE_STEP_MS;
@@ -303,7 +338,8 @@ static void handle_line(char *line)
         g_board_pointer.pressed = true;
         esp_timer_stop(s_swipe_timer);
         esp_timer_start_once(s_swipe_timer, SWIPE_STEP_MS * 1000);
-        reply("@@OK SWIPE %d %d %d %d %d\n", x, y, s_swipe.x1, s_swipe.y1, ms);
+        reply("@@OK SWIPE %d %d %d %d %d %d\n", x, y, s_swipe.x1, s_swipe.y1,
+              ms, s_swipe.hold_ms);
     } else if (strncmp(line, "UP", 2) == 0) {
         g_board_pointer.pressed = false;
         reply("@@OK UP\n");
