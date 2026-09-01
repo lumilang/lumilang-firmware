@@ -126,3 +126,10 @@ panel/dependencies.lock
 # built by the probe test commands, which are the ones CI runs
 /probe/test/simulate
 /probe/test/test_logic
+
+# coverage runs over the host tests
+*.gcda
+*.gcno
+*.gcov
+/probe/test/cov_*
+/probe/test/logic.o
