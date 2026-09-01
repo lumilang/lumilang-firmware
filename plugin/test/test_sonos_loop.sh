@@ -84,6 +84,14 @@ python3 "$REF/mock_sonos.py" --ip 10.0.2.2 --ssdp-drop 0 --offline-art \
     --zones Testzimmer:1400,Keller:1401 >"$LOG/mock.log" 2>&1 &
 SRV=$!
 sleep 2
+# A mock that could not take port 1400 leaves an *older* one answering, and
+# then every panel-side check passes while every check that reads this log
+# fails - which reads exactly like a plugin that stopped sending its actions.
+# An hour went into that once.
+kill -0 "$SRV" 2>/dev/null || { echo "  FAIL the mock did not start:"; \
+    sed -n "1,5p" "$LOG/mock.log"; exit 1; }
+grep -qi "address already in use" "$LOG/mock.log" && {
+    echo "  FAIL something else is already on port 1400"; exit 1; }
 espsim click btn_play >/dev/null 2>&1          # any tap is "look again"
 ZONE=$(wait_text sonos_title "Testzimmer" 15)
 check "the room name comes from GetZoneAttributes, not friendlyName" "$ZONE" "Testzimmer"

@@ -53,6 +53,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "plug.h"
+#include "sonos_parse.h"
 #include "upnp_av.h"
 
 static const char *TAG = "sonos";
@@ -108,19 +109,6 @@ static const char *const k_services[] = { "AVTransport", "RenderingControl",
                                           "DeviceProperties", NULL };
 static const char *const k_coord_services[] = { "AVTransport", NULL };
 
-/* Where a Sonos keeps its services, on every model since the ZP100. The
- * description lists them too, and the library reads it when it does; but
- * the reference mock's description carries no service list at all, and a
- * speaker whose description could not be parsed is still a speaker whose
- * URLs are known. Fixed paths are Sonos knowledge, so they live here and
- * not in the library. */
-static const struct { const char *type, *path; } k_sonos_paths[] = {
-    { "AVTransport",       "/MediaRenderer/AVTransport/Control" },
-    { "RenderingControl",  "/MediaRenderer/RenderingControl/Control" },
-    { "ZoneGroupTopology", "/ZoneGroupTopology/Control" },
-    { "DeviceProperties",  "/DeviceProperties/Control" },
-};
-
 /* Fill in any wanted service the description did not name. */
 static void complete_services(upnp_av_device_t *d, const char *const *wanted)
 {
@@ -132,14 +120,12 @@ static void complete_services(upnp_av_device_t *d, const char *const *wanted)
         if (have || d->nsvc >= UPNP_AV_MAX_SERVICES) {
             continue;
         }
-        for (size_t p = 0; p < sizeof(k_sonos_paths) / sizeof(k_sonos_paths[0]); p++) {
-            if (strcmp(k_sonos_paths[p].type, wanted[i]) == 0) {
-                upnp_av_service_t *s = &d->svc[d->nsvc++];
-                snprintf(s->type, sizeof(s->type), "%s", wanted[i]);
-                snprintf(s->control, sizeof(s->control), "%s%s", d->base,
-                         k_sonos_paths[p].path);
-                d->found = true;
-            }
+        const char *path = sonos_control_path(wanted[i]);
+        if (path) {
+            upnp_av_service_t *s = &d->svc[d->nsvc++];
+            snprintf(s->type, sizeof(s->type), "%s", wanted[i]);
+            snprintf(s->control, sizeof(s->control), "%s%s", d->base, path);
+            d->found = true;
         }
     }
 }
@@ -161,12 +147,27 @@ static char s_state[960];               /* the state document for redraw(): ever
 
 /* ------------------------------------------------------------ small tools */
 
+/* Only real changes reach the screen.
+ *
+ * A refresh is not an update, it is a new screen: panel/main/lumilang.c builds a
+ * fresh widget tree from the document and deletes the old one. So a press and
+ * the release that completes it can land on two different objects, and the tap
+ * is lost - which is what a poll that republished an identical snapshot every
+ * two seconds was doing to roughly one tap in ten on the bench, and would do
+ * to a finger. Comparing first costs a memcmp of 300 bytes and takes the
+ * window away except when something genuinely changed. */
 static void publish(const snap_t *s)
 {
+    bool changed;
     taskENTER_CRITICAL(&s_mux);
-    s_front = *s;
+    changed = memcmp(&s_front, s, sizeof(*s)) != 0;
+    if (changed) {
+        s_front = *s;
+    }
     taskEXIT_CRITICAL(&s_mux);
-    s_dirty = true;
+    if (changed) {
+        s_dirty = true;
+    }
 }
 
 static void note(ctx_t *c, const char *fmt, ...)
@@ -210,18 +211,6 @@ static int jstr(char *out, size_t cap, const char *s)
 
 /* Copy at most `cap` bytes of `s` and never split a multibyte character; a
  * cut UTF-8 sequence renders as a box, or worse, as the next glyph. */
-static void ucpy(char *out, size_t cap, const char *s)
-{
-    size_t n = strlen(s);
-    if (n >= cap) {
-        n = cap - 1;
-        while (n > 0 && ((unsigned char) s[n] & 0xC0) == 0x80) {
-            n--;
-        }
-    }
-    memcpy(out, s, n);
-    out[n] = '\0';
-}
 
 /* ---------------------------------------------------------- the speaker */
 
@@ -274,29 +263,19 @@ static bool follow_coordinator(ctx_t *c, const char *uuid)
     bool ok = false;
     if (err == ESP_OK) {
         upnp_av_unescape(topo);
-        char needle[64];
-        snprintf(needle, sizeof(needle), "UUID=\"%s\"", uuid);
-        char *m = strstr(topo, needle);
-        char *loc = m ? strstr(m, "Location=\"") : NULL;
-        char *end = loc ? strchr(loc + 10, '"') : NULL;
-        if (end) {
-            *end = '\0';
-            esp_err_t derr = upnp_av_describe(loc + 10, k_coord_services,
-                                              &c->coord);
+        char loc[192], zone[64];
+        if (sonos_topology_member(topo, uuid, loc, sizeof(loc),
+                                  zone, sizeof(zone))) {
+            esp_err_t derr = upnp_av_describe(loc, k_coord_services, &c->coord);
             if (derr == ESP_ERR_NOT_FOUND) {
                 complete_services(&c->coord, k_coord_services);
                 derr = c->coord.found ? ESP_OK : derr;
             }
             ok = derr == ESP_OK;
-            if (ok) {
-                /* The member's own name comes from GetZoneAttributes; the
-                 * coordinator's is right here in the topology. */
-                char *zn = strstr(end + 1, "ZoneName=\"");
-                char *ze = zn ? strchr(zn + 10, '"') : NULL;
-                if (ze) {
-                    *ze = '\0';
-                    snprintf(c->coord.name, sizeof(c->coord.name), "%s", zn + 10);
-                }
+            /* The member's own name comes from GetZoneAttributes; the
+             * coordinator's is right here in the topology. */
+            if (ok && zone[0]) {
+                sonos_ucpy(c->coord.name, sizeof(c->coord.name), zone);
             }
         }
     } else if (transport_failed(err)) {
@@ -340,42 +319,12 @@ static void sniff_art(ctx_t *c, const char *uri)
     }
     size_t len = 0;
     esp_err_t err = cap_https_get(url, (char *) img, ART_CAP, &len);
-    if (err == ESP_ERR_INVALID_SIZE) {
-        snprintf(c->snap.art, sizeof(c->snap.art),
-                 "art over the %d KB budget, not fetched", ART_CAP / 1024);
-    } else if (err != ESP_OK) {
+    if (err != ESP_OK && err != ESP_ERR_INVALID_SIZE) {
         snprintf(c->snap.art, sizeof(c->snap.art), "art unreachable (%s)",
                  esp_err_to_name(err));
-    } else if (len < 4 || img[0] != 0xFF || img[1] != 0xD8) {
-        snprintf(c->snap.art, sizeof(c->snap.art), "art is not a JPEG");
     } else {
-        /* Walk the marker chain to the first SOF. C0/C1 are baseline and
-         * extended sequential, which TJpgDec decodes; C2 is progressive,
-         * which it does not, and which is what Sonos radio and /getaa
-         * serve. Everything else is exotic enough to name by number. */
-        const char *kind = "JPEG of unknown kind, not drawn";
-        for (size_t i = 2; i + 4 <= len && img[i] == 0xFF;) {
-            unsigned char m = img[i + 1];
-            if (m == 0xFF) {
-                i++;
-                continue;
-            }
-            if (m == 0xC0 || m == 0xC1) {
-                kind = "baseline JPEG, not drawn";
-                break;
-            }
-            if (m == 0xC2) {
-                kind = "progressive JPEG, no decoder";
-                break;
-            }
-            if (m == 0xD8 || (m >= 0xD0 && m <= 0xD7)) {
-                i += 2;
-                continue;
-            }
-            i += 2 + (((size_t) img[i + 2] << 8) | img[i + 3]);
-        }
-        snprintf(c->snap.art, sizeof(c->snap.art), "%s, %u B", kind,
-                 (unsigned) len);
+        sonos_art_line(err == ESP_ERR_INVALID_SIZE, ART_CAP, img, len,
+                       c->snap.art, sizeof(c->snap.art));
     }
     free(img);
     ESP_LOGI(TAG, "art: %s", c->snap.art);
@@ -392,9 +341,10 @@ static void poll(ctx_t *c)
 
     /* GetPositionInfo first: it is what tells us whether to ask elsewhere. */
     err = call(c, tr, "AVTransport", "GetPositionInfo", NULL, &code);
+    char uuid[48];
     if (err == ESP_OK && upnp_av_tag(c->reply, "TrackURI", v, sizeof(v)) &&
-        strncmp(v, "x-rincon:", 9) == 0) {
-        if (follow_coordinator(c, v + 9)) {
+        sonos_member_uuid(v, uuid, sizeof(uuid))) {
+        if (follow_coordinator(c, uuid)) {
             tr = &c->coord;
             err = call(c, tr, "AVTransport", "GetPositionInfo", NULL, &code);
         } else {
@@ -408,25 +358,9 @@ static void poll(ctx_t *c)
         c->snap.title[0] = c->snap.artist[0] = '\0';
         char art[192] = "";
         if (upnp_av_tag(c->reply, "TrackMetaData", c->meta, sizeof(c->meta))) {
-            upnp_av_unescape(c->meta);
-            char artist[48] = "", album[48] = "";
-            if (upnp_av_tag(c->meta, "dc:title", v, sizeof(v))) {
-                upnp_av_unescape(v);
-                ucpy(c->snap.title, sizeof(c->snap.title), v);
-            }
-            if (upnp_av_tag(c->meta, "dc:creator", artist, sizeof(artist))) {
-                upnp_av_unescape(artist);
-            }
-            if (upnp_av_tag(c->meta, "upnp:album", album, sizeof(album))) {
-                upnp_av_unescape(album);
-            }
-            char line[100];
-            snprintf(line, sizeof(line), "%s%s%s", artist,
-                     artist[0] && album[0] ? " - " : "", album);
-            ucpy(c->snap.artist, sizeof(c->snap.artist), line);
-            if (upnp_av_tag(c->meta, "upnp:albumArtURI", art, sizeof(art))) {
-                upnp_av_unescape(art);
-            }
+            sonos_now_playing(c->meta, c->snap.title, sizeof(c->snap.title),
+                              c->snap.artist, sizeof(c->snap.artist),
+                              art, sizeof(art));
         }
         if (!c->snap.title[0]) {
             snprintf(c->snap.title, sizeof(c->snap.title), "nothing queued");
@@ -536,14 +470,10 @@ static bool discover(ctx_t *c)
         return false;
     }
     int code = 0;
-    if (call(c, &c->dev, "DeviceProperties", "GetZoneAttributes", NULL,
-             &code) == ESP_OK &&
-        upnp_av_tag(c->reply, "CurrentZoneName", c->snap.zone,
-                    sizeof(c->snap.zone))) {
-        upnp_av_unescape(c->snap.zone);
-    } else {
-        ucpy(c->snap.zone, sizeof(c->snap.zone), c->dev.name);
-    }
+    const char *attrs = call(c, &c->dev, "DeviceProperties",
+                             "GetZoneAttributes", NULL, &code) == ESP_OK
+                        ? c->reply : NULL;
+    sonos_zone_name(attrs, c->dev.name, c->snap.zone, sizeof(c->snap.zone));
     return true;
 }
 
@@ -659,7 +589,19 @@ static const char *view(void)
      * heights (22 for lg, 16 for sm) because `wrap` is in the schema but
      * not in the renderer: every label wraps, and a wrapped note once
      * pushed the transport row off the bottom of the bench. A fixed line
-     * clips instead, which is the cut a remote can live with. */
+     * clips instead, which is the cut a remote can live with.
+     *
+     * The volume row and the transport row are wrapped in a column of
+     * their own so that the 13 px can sit between them: the root column's
+     * gap is 2 px, which is fine between labels and is 0.3 mm between two
+     * touch targets. lumilang/uicheck.py found that - btn_vol_down and
+     * btn_prev, two pixels apart, where a mis-aim does the wrong thing
+     * rather than nothing - and the 13 px it costs comes out of the
+     * transport row, which now asks for the 7 mm floor instead of the 9 mm
+     * comfortable size and gets 7.5 mm on the bench. A separation you can
+     * feel is worth more than 1.6 mm of button nobody misses; on a 480x320
+     * panel the same document gives 23 x 20 mm and the question does not
+     * arise. */
     return sonos_view_start;
 }
 
