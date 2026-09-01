@@ -49,16 +49,26 @@ python3 plugin/plugc.py --target esp32c3 build --name loop-home \
 python3 plugin/plugc.py --target esp32c3 build --name loop-calc \
         calculator >/dev/null 2>&1 || {
     echo "  FAIL could not compose the calculator set"; exit 1; }
+# And the Sonos set, because a plugin that only exists in the tree is not a
+# plugin anybody can get. This is the third image only so that the catalogue
+# has it to offer: following it is a manifest the panel starts tracking, not
+# an image it runs here.
+python3 plugin/plugc.py --target esp32c3 build --name loop-sonos \
+        launcher sonos-remote >/dev/null 2>&1 || {
+    echo "  FAIL could not compose the sonos set"; exit 1; }
 
 HOME_ID=$(python3 plugin/plugc.py --target esp32c3 resolve \
           launcher plugin-manager calculator 2>/dev/null | awk '/^set /{print $2}')
 CALC_ID=$(python3 plugin/plugc.py --target esp32c3 resolve \
           calculator 2>/dev/null | awk '/^set /{print $2}')
-echo "   home=$HOME_ID calc=$CALC_ID"
+SONOS_ID=$(python3 plugin/plugc.py --target esp32c3 resolve \
+          launcher sonos-remote 2>/dev/null | awk '/^set /{print $2}')
+echo "   home=$HOME_ID calc=$CALC_ID sonos=$SONOS_ID"
 
 rm -rf /tmp/store-loop; mkdir -p "$ART"
 cp "panel/sets/esp32c3/loop-home/build/panel.bin" "$ART/set-$HOME_ID.bin"
 cp "panel/sets/esp32c3/loop-calc/build/panel.bin" "$ART/set-$CALC_ID.bin"
+cp "panel/sets/esp32c3/loop-sonos/build/panel.bin" "$ART/set-$SONOS_ID.bin"
 
 echo "== generating and serving the store"
 python3 tools/mkstore.py "$SITE" --images "$ART" >/dev/null 2>&1 || {
@@ -70,6 +80,12 @@ python3 tools/mkstore.py "$SITE" --images "$ART" >/dev/null 2>&1 || {
 SZ=$(wc -c < "$SITE/q3wnp/device.json")
 [ "$SZ" -lt 2048 ] && ok "device.json is ${SZ}B, under the panel's buffer" \
                    || bad "device.json is ${SZ}B, over the 2048B buffer"
+# The device catalogue is the one a panel reads. A set that is only in the
+# human catalogue is a set no panel can be told about, so this asks the small
+# file by name rather than trusting that both were written from one structure.
+grep -q "$SONOS_ID" "$SITE/q3wnp/device.json" \
+    && ok "the sonos set is in the device catalogue, not only the human one" \
+    || bad "the sonos set is missing from device.json"
 
 python3 tools/storeserve.py "$SITE" "$PORT" >/tmp/store-loop/serve.log 2>&1 &
 SRV=$!
@@ -107,12 +123,25 @@ grep -q "device.json" /tmp/store-loop/serve.log \
 TREE=$(espsim tree 2>/dev/null)
 has "the published home set is offered" "$TREE" "set_$HOME_ID"
 has "the published calculator set is offered" "$TREE" "set_$CALC_ID"
+has "the published sonos set is offered" "$TREE" "set_$SONOS_ID"
 
 espsim click "set_$CALC_ID" >/dev/null 2>&1
 sleep 2
 AFTER=$(espsim text pm_note 2>/dev/null | tail -1)
 has "following the chosen set" "$AFTER" "following"
 has "following the one that was tapped" "$AFTER" "${CALC_ID:0:8}"
+
+# And the same for the Sonos set, which is the whole point of admitting it:
+# a panel in the field can be pointed at it without anybody building anything.
+espsim click "set_$SONOS_ID" >/dev/null 2>&1
+sleep 2
+AFTER=$(espsim text pm_note 2>/dev/null | tail -1)
+has "the sonos set can be followed too" "$AFTER" "following"
+has "following the sonos set that was tapped" "$AFTER" "${SONOS_ID:0:8}"
+curl -sf "http://127.0.0.1:$PORT/q3wnp/sets/$SONOS_ID/firmware.json" \
+    | grep -q "sonos-remote@" \
+    && ok "the sonos channel names the plugins in the image" \
+    || bad "the sonos channel does not name sonos-remote"
 
 # Nothing above should have restarted the board. A store that installs by
 # rebooting has grown a second update path, which is the mistake PLG-1 exists

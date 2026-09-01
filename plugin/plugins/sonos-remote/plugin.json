@@ -8,10 +8,41 @@
   "symbol": "sonos_remote_api",
   "summary": "Now playing, transport and volume for one Sonos zone, following its group coordinator.",
   "requires": [
-    { "cap": "upnp.av", "range": "^2.0" },
-    { "cap": "https",   "range": "^1.0" }
+    {
+      "cap": "upnp.av",
+      "range": "^2.0"
+    },
+    {
+      "cap": "https",
+      "range": "^1.0"
+    }
   ],
   "provides": [],
-  "icon": "\uf028",
-  "designed_for": { "shape": "rect", "class": "compact", "min": [320, 240] }
+  "icon": "",
+  "designed_for": {
+    "shape": "rect",
+    "class": "compact",
+    "min": [
+      320,
+      240
+    ]
+  },
+  "provenance": {
+    "origin": "generated",
+    "request": "advance the Sonos remote plugin against the reference captures, so a panel can watch and drive a Sonos zone",
+    "source": "plugin/plugins/sonos-remote",
+    "derived_from": [
+      "OWNER/reference-implementations sonos/README.md",
+      "OWNER/reference-implementations sonos/sonos.py",
+      "OWNER/reference-implementations sonos/fixtures/"
+    ],
+    "tested_against": [
+      "plugin/test/test_sonos_parse.c (56 checks, host, against the captures)",
+      "plugin/test/test_sonos_loop.sh (40 checks, emulator, against mock_sonos.py)",
+      "plugin/test/fixtures/sonos/ - captures from reference-implementations 958d3a0",
+      "reference-implementations sonos/test_conformance.py at 958d3a0: 50 of 50"
+    ],
+    "note": "Behaviour is taken from the captures in OWNER/reference-implementations (sonos/), not from the UPnP AV specification: the search target, the room name living in DeviceProperties, the x-rincon coordinator, relative volume and the progressive album art are all things the captures show and the specification does not. What is generic in that went into upnp-av 2.0; what is Sonos stayed here (PLG-18). It has never been run against a real speaker - every assertion behind it is against mock_sonos.py and the captured fixtures, and the captures are the only evidence in this repository about how a real device answers. The reference's own conformance suite passes 50 of 50 against mock_sonos.py here, which is a statement about the mock and not about this plugin: that suite drives a speaker, and a control point is the other end of it. What it establishes is that the thing this plugin was tested against still behaves the way the captures say a Sonos does. The plugin's own half of the same questions - the double-escaped DIDL, the x-rincon coordinator, the room name, the fault code, the art budget before the art kind - is plugin/test/test_sonos_parse.c, which compiles this plugin's decision code on a host and runs it against those captured bytes."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). What is bounded is what this code chooses to do: one worker task, a 4 KB ceiling on an album art fetch, and a 2 s poll - none of which is enforced on it."
 }

@@ -23,7 +23,9 @@
     "clock-face",
     "launcher",
     "plugin-manager",
-    "calculator"
+    "calculator",
+    "upnp-av",
+    "sonos-remote"
   ],
   "sets": [
     {
@@ -75,6 +77,17 @@
       "summary": "The keypad on its own, with no launcher to leave it by and no network in the image at all. It is here as the size contrast: a set that asks for no capability links none.",
       "plugins": [
         "calculator"
+      ],
+      "target": "esp32c3",
+      "app": "panel"
+    },
+    {
+      "name": "sonos",
+      "title": "Sonos remote",
+      "summary": "A launcher and a remote for one Sonos zone. It is the first set in this store whose behaviour was taken from a product rather than a specification: what it does with a search that gets dropped, a room name that is not the friendlyName, a group coordinator and a fault is what the captures in reference-implementations show a Sonos doing (PLG-18). The image carries upnp-av 2.0 as a library, so the UPnP half is the same code a second speaker brand would use and the Sonos half is not.",
+      "plugins": [
+        "launcher",
+        "sonos-remote"
       ],
       "target": "esp32c3",
       "app": "panel"
