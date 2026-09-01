@@ -75,6 +75,12 @@ gest_action_t gest_edge_action(gest_edge_t e)
     }
 }
 
+/* @req UI-5 */
+bool gest_scroll_allowed(const gest_t *g, int32_t x, int32_t y)
+{
+    return gest_edge_at(g, x, y) != GEST_EDGE_BOTTOM;
+}
+
 gest_edge_t gest_edge_at(const gest_t *g, int32_t x, int32_t y)
 {
     int32_t w = g->panel.w, h = g->panel.h;

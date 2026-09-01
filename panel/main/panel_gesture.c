@@ -91,6 +91,57 @@ static bool excluded_at(lv_obj_t *obj, int32_t x, int32_t y)
     return false;
 }
 
+/* --------------------------------------------------- the bottom strip ----- */
+
+/* Hold every scrolling view still for the length of one stroke. @req UI-5
+ *
+ * gesture.c decides *whether* (gest_scroll_allowed); this is the whole of
+ * *how*. LVGL picks the object a stroke will scroll on the first sample that
+ * exceeds the drag threshold, by walking up from the widget under the finger
+ * looking for LV_OBJ_FLAG_SCROLLABLE. Taking the flag off before that walk
+ * happens means the walk finds nothing and the stroke is not a scroll - and
+ * nothing else changes: the flag has no bearing on hit testing, so the press
+ * still reaches the widget under it and still becomes a click on release.
+ * That is exactly the rule's "a press that does not move is still an ordinary
+ * tap", with no deferral and no second recogniser to wait for.
+ *
+ * Which objects were pinned is recorded on the objects, in LV_OBJ_FLAG_USER_2,
+ * rather than in a table of lv_obj_t* here. The reason is the one excluded_at()
+ * gives above: a screen can be replaced mid-stroke, and the first thing a table
+ * of pointers would hold afterwards is a widget that has been deleted. A flag
+ * is true for exactly as long as the object is, and an object that went away
+ * took its flag with it.
+ */
+static void pin_scrollables(lv_obj_t *obj)
+{
+    if (!obj) {
+        return;
+    }
+    if (lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE)) {
+        lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_USER_2);
+    }
+    uint32_t n = lv_obj_get_child_count(obj);
+    for (uint32_t i = 0; i < n; i++) {
+        pin_scrollables(lv_obj_get_child(obj, i));
+    }
+}
+
+static void unpin_scrollables(lv_obj_t *obj)
+{
+    if (!obj) {
+        return;
+    }
+    if (lv_obj_has_flag(obj, LV_OBJ_FLAG_USER_2)) {
+        lv_obj_remove_flag(obj, LV_OBJ_FLAG_USER_2);
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    }
+    uint32_t n = lv_obj_get_child_count(obj);
+    for (uint32_t i = 0; i < n; i++) {
+        unpin_scrollables(lv_obj_get_child(obj, i));
+    }
+}
+
 /* ----------------------------------------------------------- the pointer --- */
 
 static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
@@ -111,8 +162,19 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
      * only when the press is actually in a strip - otherwise this would walk
      * the widget tree on every pointer read for no reason. */
     bool excl = false;
-    if (pressed && !s_g.down && gest_edge_at(&s_g, x, y) != GEST_EDGE_NONE) {
+    bool press_edge = pressed && !s_g.down;
+    if (press_edge && gest_edge_at(&s_g, x, y) != GEST_EDGE_NONE) {
         excl = excluded_at(lv_screen_active(), x, y);
+    }
+
+    /* The bottom strip is not shared with the scroll recogniser. Decided on
+     * the press sample, before LVGL has been offered the point, which is the
+     * whole reason this wrapper exists - by the time a widget could answer,
+     * the 2 mm scroll threshold has already been crossed. @req UI-5 */
+    if (press_edge && !gest_scroll_allowed(&s_g, x, y)) {
+        pin_scrollables(lv_screen_active());
+    } else if (!pressed && s_g.down) {
+        unpin_scrollables(lv_screen_active());
     }
 
     gest_phase_t before = s_g.phase;
@@ -161,6 +223,10 @@ void panel_gesture_enable(bool on)
          * half-way through one that will never be released. */
         gest_feed(&s_g, 0, 0, false, now_ms(), false);
         s_pending = GEST_NONE;
+        /* And give back anything the bottom strip was holding still. A stroke
+         * abandoned here never sees its release sample, and a list that stayed
+         * pinned would read as a list that had stopped working. @req UI-5 */
+        unpin_scrollables(lv_screen_active());
     }
 }
 

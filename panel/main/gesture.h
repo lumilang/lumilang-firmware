@@ -195,3 +195,36 @@ gest_edge_t gest_edge_at(const gest_t *g, int32_t x, int32_t y);
 
 /* The action an edge carries. */
 gest_action_t gest_edge_action(gest_edge_t e);
+
+/*
+ * Whether a stroke beginning at this point is allowed to scroll a view.
+ * @req UI-5
+ *
+ * The one place the two recognisers in this panel would otherwise race.
+ * lumilang.c claims a stroke as a scroll after 2 mm of travel; this file claims
+ * one as a gesture after GEST_CLAIM_MM, which is 4. On a screen with a
+ * scrolling container at the bottom the scroll wins on the numbers, and the
+ * panel's only guaranteed way home is swallowed - which would make that
+ * guarantee depend on whether an app happened to put a list near the bottom
+ * edge.
+ *
+ * So the strip is not shared. Movement that begins inside the bottom strip
+ * never scrolls: that strip is offered to this layer alone. A press that does
+ * not move is still an ordinary tap on whatever is under it, and a stroke that
+ * starts one strip-width higher scrolls normally. There is no deferral and no
+ * waiting to see which recogniser gets there first, because a race has a loser
+ * and the loser here is somebody standing in front of a wall panel.
+ *
+ * It is one-sided on purpose, and only the bottom. Home has exactly one place
+ * to start from and scrolling has a whole screen of them, so the scarce
+ * resource wins. Left and right are back, which rule 18 already requires an
+ * on-screen equivalent of, so a horizontal scroll starting at the left edge
+ * costs nothing that is not still reachable; the top is settings, which is not
+ * an app's escape from anything.
+ *
+ * The answer is derived from gest_edge_at(), so it is the strip this file
+ * actually recognises rather than a second copy of the number. Retune
+ * GEST_STRIP_MM and this moves with it; that is asserted rather than assumed
+ * in panel/test/test_gesture.c.
+ */
+bool gest_scroll_allowed(const gest_t *g, int32_t x, int32_t y);

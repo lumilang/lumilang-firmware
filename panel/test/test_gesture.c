@@ -360,6 +360,61 @@ static void progress_for_the_overlay(void)
        "and it saturates - past the threshold there is nothing further to say");
 }
 
+/* The bottom strip is not shared with the scroll recogniser. @req UI-5
+ *
+ * lumilang.c claims a stroke as a scroll at 2 mm and this file claims one as a
+ * gesture at 4, so on a screen with a list at the bottom the scroll would win
+ * on the numbers and the panel's only guaranteed way home would be swallowed.
+ * The rule that settles it is that movement beginning in the bottom strip
+ * never scrolls, and this is where that rule is a test rather than a comment.
+ *
+ * The boundary is stated in pixels worked out by hand, like every other number
+ * in this file - 4 mm is 26 px at 167 dpi, so the strip is rows 214..239 of a
+ * 240 px panel. The last two cases are the ones that matter if somebody
+ * retunes GEST_STRIP_MM: they read g.strip_px and assert the rule tracks the
+ * strip the recogniser actually uses, on a panel whose strip is a different
+ * number of pixels entirely.
+ */
+static void the_bottom_strip_never_scrolls(void)
+{
+    gest_t g;
+    gest_init(&g, &BENCH);
+
+    ok(!gest_scroll_allowed(&g, 160, 239), "the last row does not scroll");
+    ok(!gest_scroll_allowed(&g, 160, 214), "nor does the top row of the strip");
+    ok(gest_scroll_allowed(&g, 160, 213),
+       "one pixel above it scrolls normally");
+    ok(gest_scroll_allowed(&g, 160, 120),
+       "and the middle of the panel was never in question");
+
+    /* Only the bottom. Back has an on-screen equivalent that rule 18 already
+     * requires, and settings is not an app's escape from anything, so neither
+     * costs a stroke that starts there. */
+    ok(gest_scroll_allowed(&g, 2, 120), "the left strip still scrolls");
+    ok(gest_scroll_allowed(&g, 317, 120), "so does the right");
+    ok(gest_scroll_allowed(&g, 160, 2), "and so does the top");
+
+    /* Off the glass is nobody's strip. */
+    ok(gest_scroll_allowed(&g, 160, 240), "a point off the bottom is not it");
+
+    /* A round panel's strips are sectors of the annulus, not rectangles, and
+     * the rule follows those rather than a rectangle of its own: the point
+     * below the centre is in the bottom sector, the one beside it is not. */
+    gest_t r;
+    gest_init(&r, &ROUND);
+    ok(!gest_scroll_allowed(&r, 120, 236), "the round panel's bottom sector");
+    ok(gest_scroll_allowed(&r, 4, 120), "and not its left one");
+
+    /* And it moves with the strip rather than with a 4 written here. If
+     * GEST_STRIP_MM changes, these two follow it and the hand-worked pixels
+     * above fail - which is the pair of failures that says the number moved
+     * rather than the rule breaking. */
+    ok(!gest_scroll_allowed(&g, 160, 240 - g.strip_px),
+       "the first row of the strip, wherever the strip starts");
+    ok(gest_scroll_allowed(&g, 160, 240 - g.strip_px - 1),
+       "and the row above it, wherever that is");
+}
+
 int main(void)
 {
     thresholds();
@@ -371,6 +426,7 @@ int main(void)
     cancelling();
     flinging();
     exclusion_is_bounded();
+    the_bottom_strip_never_scrolls();
     progress_for_the_overlay();
     printf("system gestures: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
