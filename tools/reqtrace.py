@@ -17,14 +17,23 @@ Two directions matter, and the second is the one that is usually missing:
 being true, it names every region that exists only because of it, so the code
 can shrink back instead of accreting.
 
+This tree is several projects, not one, and a constraint binds some of them
+and not others. `requirements.yml` names the projects once and every
+requirement says which it binds, so "what is this project actually under?" is
+a question with an answer instead of a reading exercise.
+
 Commands:
     check            every requirement traced, every marker resolvable,
-                     every reference between requirements resolvable, and
-                     obsolete requirements reported with what still uses them
+                     every reference between requirements resolvable, every
+                     requirement naming projects that exist, and obsolete
+                     requirements reported with what still uses them
     show   <ID>      one requirement with its code regions
     impact <ID>      what to revisit if this requirement is retired
     cost             measured penalties, per requirement
     map              the whole matrix
+    projects         the projects, and where they couple
+    project <name>   one project's whole constraint set
+    driver <name>    one driver, and every requirement serving it
 """
 import argparse
 import re
@@ -47,6 +56,14 @@ SCAN_EXT = {".c", ".h", ".py", ".sh", ".yml", ".js"}
 # The vocabulary requirements.yml documents in its header. A status outside
 # this set is a typo, and a typo silently exempts a requirement from checking.
 STATUSES = ("done", "next", "open", "gap", "parked", "obsolete")
+
+# Same argument as STATUSES: a kind outside this set is a typo, and two of
+# them had drifted into being statuses in disguise (`kind: parked`).
+KINDS = ("constraint", "capability", "budget")
+
+# `projects: all` binds every project in the registry. Written out rather than
+# implied by an empty field, because binding everything is a claim.
+ALL = "all"
 
 MARK_ONE = re.compile(r"@req\s+([A-Z]+-?\d*)\s*(?:\*/|$|#)")
 MARK_BEGIN = re.compile(r"@req\s+([A-Z]+-?\d*)\s+begin")
@@ -96,6 +113,71 @@ def load_register():
             buf.append(raw)
     flush()
     return reqs
+
+
+def load_block(name):
+    """A top-level `name:` registry -> {entry: {field: text}}.
+
+    Same deliberately small reader as the register itself. The block sits
+    between `name:` at column zero and the next key at column zero, each entry
+    is a name at two spaces, and its fields are at four with continuations
+    further in. Both `projects:` and `drivers:` are this shape."""
+    out, cur, key, inside = {}, None, None, False
+    for raw in REG.read_text().splitlines():
+        if raw.startswith("#"):
+            continue
+        if raw and not raw[0].isspace():
+            if raw.rstrip() == f"{name}:":
+                inside = True
+                continue
+            if inside:
+                break                       # the next top-level key ends it
+            continue
+        if not inside or not raw.strip():
+            continue
+        m = re.match(r"  ([A-Za-z][\w-]*):\s*$", raw)
+        if m:
+            cur, key = {}, None
+            out[m.group(1)] = cur
+            continue
+        if cur is None:
+            continue
+        m = re.match(r"    (\w+):\s*(.*)$", raw)
+        if m:
+            key = m.group(1)
+            cur[key] = m.group(2).strip()
+        elif key:
+            cur[key] = f"{cur[key]} {raw.strip()}".strip()
+    return out
+
+
+def load_projects():
+    return load_block("projects")
+
+
+def load_drivers():
+    """The guiding ideas the products grow towards. Deliberately not held to
+    the well-formedness bar the requirements are - a driver rewritten until it
+    reads like an acceptance criterion is no longer a driver."""
+    return load_block("drivers")
+
+
+def serves_of(req):
+    v = req.get("serves")
+    if isinstance(v, str):
+        return {v} if v else set()
+    return set(v or ())
+
+
+def projects_of(req, registry):
+    """Which projects a requirement binds. `all` is expanded here so every
+    caller sees a set of real names and none of them has to know the keyword."""
+    v = req.get("projects")
+    if v == ALL:
+        return set(registry)
+    if isinstance(v, str):
+        return {v} if v else set()
+    return set(v or ())
 
 
 def scan_code():
@@ -219,6 +301,78 @@ def cmd_check(reqs, hits, _):
            [f"{r['id']:<8} status: {r.get('status', '(missing)')}"
             for r in reqs if r.get("status") not in STATUSES])
 
+    report(f"kind outside the documented vocabulary "
+           f"({', '.join(KINDS)}):",
+           [f"{r['id']:<8} kind: {r.get('kind', '(missing)')}"
+            for r in reqs if r.get("kind") not in KINDS])
+
+    # --- which project is this a constraint on?
+    #
+    # The register is several codebases sharing one file, and before this
+    # field existed nothing recorded which of them a given requirement bound.
+    # A new project therefore inherited everything or nothing depending on who
+    # was reading it, and neither answer was written down anywhere it could be
+    # disagreed with. These three checks are what stop the field rotting back
+    # into that: it cannot be omitted, it cannot name a project that does not
+    # exist, and a project nothing binds is surfaced rather than left to be
+    # noticed.
+    registry = load_projects()
+    report("the projects registry is missing or empty "
+           "(requirements.yml needs a `projects:` block):",
+           ["requirements.yml has no projects: block"] if not registry else [])
+    report("projects registered without saying what they are or where "
+           "their code lives:",
+           [f"{n:<12} missing: {', '.join(k for k in ('is', 'code') if not v.get(k))}"
+            for n, v in sorted(registry.items())
+            if not (v.get("is") and v.get("code"))])
+
+    report("requirements that do not say which project they bind:",
+           [f"{r['id']:<8} {r.get('title', '')}" for r in reqs
+            if not projects_of(r, registry)])
+
+    unknown = []
+    for r in reqs:
+        for name in sorted(projects_of(r, registry) - set(registry)):
+            unknown.append(f"{r['id']:<8} projects: {name} — no such project")
+    report("requirements naming a project the registry does not define:",
+           unknown)
+
+    bound = set()
+    for r in reqs:
+        bound |= projects_of(r, registry) & set(registry)
+    report("projects no requirement binds — either the project is undescribed "
+           "or the registry entry is stale:",
+           [f"{n:<12} {registry[n].get('is', '')[:60]}"
+            for n in sorted(set(registry) - bound)])
+
+    # --- and why does any of it exist?
+    #
+    # Drivers are the other half of the same question. `projects` says what a
+    # requirement binds; `serves` says what it is for. The relation is many to
+    # many in both directions, so this is a loose field on purpose: a
+    # requirement may serve no driver, and a driver may be served by nothing
+    # yet and still be worth keeping. What must not happen is a `serves:`
+    # naming something that is not in the register, because then the relation
+    # silently stops being readable in the direction that matters.
+    drivers = load_drivers()
+    unknown_d = []
+    for r in reqs:
+        for name in sorted(serves_of(r) - set(drivers)):
+            unknown_d.append(f"{r['id']:<8} serves: {name} — no such driver")
+    report("requirements naming a driver the register does not define:",
+           unknown_d)
+
+    served = set()
+    for r in reqs:
+        served |= serves_of(r) & set(drivers)
+    unserved = sorted(set(drivers) - served)
+    if unserved:
+        print(("\n" if bad else "")
+              + "drivers nothing serves yet — not a defect, a driver may "
+                "shape something later:")
+        for n in unserved:
+            print(f"  {n:<18} {drivers[n].get('is', '')[:58]}")
+
     # Not a failure: an obsolete requirement keeping its markers is how the
     # removal backlog is recorded. It just has to be visible.
     retiring = [r for r in reqs
@@ -335,34 +489,94 @@ def cmd_map(reqs, hits, _):
           "-  obsolete but still in the code (reqtrace impact)")
 
 
-def cmd_graphs(reqs, hits, _):
-    """Group requirements by their project graph, and surface the edges that
-    cross from one graph into another — those are where the projects couple."""
-    by = {}
-    of = {}
-    for r in reqs:
-        g = r.get("graph", "ungrouped")
-        by.setdefault(g, []).append(r)
-        of[r["id"]] = g
+def cmd_projects(reqs, hits, _):
+    """The projects, and the edges that cross between them — a dependency
+    leaving a project is where two of them are coupled, and those are the
+    edges that make a change in one land in another."""
+    registry = load_projects()
+    of = {r["id"]: projects_of(r, registry) for r in reqs}
 
-    order = ["lumilang", "firmware", "server", "lab", "delivery", "network", "parked"]
-    graphs = [g for g in order if g in by] + [g for g in by if g not in order]
-
-    for g in graphs:
-        rows = by[g]
+    for name in sorted(registry):
+        rows = [r for r in reqs if name in of[r["id"]]]
         done = sum(1 for r in rows if r.get("status") == "done")
-        print(f"\n=== {g}  ({done}/{len(rows)} done) ===")
+        binds_all = [r["id"] for r in rows if r.get("projects") == ALL]
+        print(f"\n=== {name}  ({done}/{len(rows)} done) ===")
+        print(f"  {registry[name].get('is', '')}")
+        print(f"  code: {registry[name].get('code', '')}")
         for r in rows:
-            n = len(hits.get(r["id"], []))
-            print(f"  {r['id']:<8} {r.get('status','?'):<9} {r.get('title','')}")
-        # edges leaving this graph
+            shared = sorted(of[r["id"]] - {name})
+            tail = ("   (binds every project)" if r.get("projects") == ALL
+                    else f"   (also {', '.join(shared)})" if shared else "")
+            print(f"  {r['id']:<8} {r.get('status','?'):<9} "
+                  f"{r.get('title','')}{tail}")
+        if binds_all:
+            print(f"  binds every project: {', '.join(binds_all)}")
         crossing = []
         for r in rows:
             for d in (r.get("depends_on") or []):
-                if of.get(d) and of[d] != g:
-                    crossing.append(f"{r['id']} -> {d} ({of[d]})")
+                if d in of and name not in of[d]:
+                    crossing.append(f"{r['id']} -> {d} ({'/'.join(sorted(of[d]))})")
         if crossing:
-            print(f"  couples to: {', '.join(crossing)}")
+            print(f"  couples out to: {', '.join(crossing)}")
+
+
+def cmd_driver(reqs, hits, a):
+    """One driver, and everything serving it. The register already answers
+    "what did this constraint put in the tree"; this answers "and why is the
+    constraint there", which is the same question one level up."""
+    drivers = load_drivers()
+    if a.name not in drivers:
+        print(f"no such driver: {a.name}\n"
+              f"registered: {', '.join(sorted(drivers))}")
+        return 2
+    print(f"{a.name}\n  {drivers[a.name].get('is', '')}\n")
+    rows = [r for r in reqs if a.name in serves_of(r)]
+    if not rows:
+        print("  nothing serves this yet.")
+        return 0
+    for r in rows:
+        also = sorted(serves_of(r) - {a.name})
+        print(f"  {r['id']:<8} {r.get('status','?'):<9} {r.get('title','')}")
+        if also:
+            print(f"           also serves: {', '.join(also)}")
+    return 0
+
+
+def cmd_project(reqs, hits, a):
+    """One project's whole constraint set — the point of the exercise, because
+    "these constraints apply to that project" is only true if somebody can ask
+    for the list and read it."""
+    registry = load_projects()
+    if a.name not in registry:
+        print(f"no such project: {a.name}\n"
+              f"registered: {', '.join(sorted(registry))}")
+        return 2
+    of = {r["id"]: projects_of(r, registry) for r in reqs}
+    rows = [r for r in reqs if a.name in of[r["id"]]]
+
+    print(f"{a.name} — {registry[a.name].get('is', '')}")
+    print(f"code: {registry[a.name].get('code', '')}")
+    print(f"\n{len(rows)} requirement(s) bind this project.\n")
+    for r in rows:
+        n = len(hits.get(r["id"], []))
+        scope = ("every project" if r.get("projects") == ALL
+                 else "shared with " + ", ".join(sorted(of[r["id"]] - {a.name}))
+                 if len(of[r["id"]]) > 1 else "this project only")
+        print(f"  {r['id']:<8} {r.get('status','?'):<9} {r.get('kind','?'):<11} "
+              f"{r.get('title','')}")
+        print(f"           {scope}; {n} traced site(s)")
+
+    outside = []
+    for r in rows:
+        for d in (r.get("depends_on") or []):
+            if d in of and a.name not in of[d]:
+                outside.append(f"{r['id']} depends on {d} "
+                               f"({'/'.join(sorted(of[d]))})")
+    if outside:
+        print("\nwhat this project rests on from outside it:")
+        for line in outside:
+            print(f"  {line}")
+    return 0
 
 
 def wrap(text, width=72):
@@ -385,7 +599,14 @@ def main():
     sub.add_parser("check").set_defaults(fn=cmd_check)
     sub.add_parser("cost").set_defaults(fn=cmd_cost)
     sub.add_parser("map").set_defaults(fn=cmd_map)
-    sub.add_parser("graphs").set_defaults(fn=cmd_graphs)
+    sub.add_parser("projects", help="the projects, and where they couple"
+                   ).set_defaults(fn=cmd_projects)
+    s = sub.add_parser("driver", help="one driver, and what serves it")
+    s.add_argument("name")
+    s.set_defaults(fn=cmd_driver)
+    s = sub.add_parser("project", help="one project's whole constraint set")
+    s.add_argument("name")
+    s.set_defaults(fn=cmd_project)
     s = sub.add_parser("show"); s.add_argument("id"); s.set_defaults(fn=cmd_show)
     s = sub.add_parser("impact"); s.add_argument("id"); s.set_defaults(fn=cmd_impact)
     a = p.parse_args()
