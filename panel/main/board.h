@@ -16,6 +16,14 @@
 #define BOARD_LCD_H_RES 320
 #define BOARD_LCD_V_RES 240
 
+/* The diagonal in millimetres, which is what turns the pixels above into a
+ * density a finger cares about. 61 mm is 2.4 inches: the bench stands in for
+ * the small board, so that a target sized in millimetres comes out the same
+ * number of pixels in the emulator as it does on the hardware being emulated.
+ * Retargeting the panel means changing this alongside the resolution - a
+ * geometry without a size is a density nobody can compute. */
+#define BOARD_DIAGONAL_MM 61
+
 /* Bring up the panel and register it with LVGL. */
 esp_err_t board_display_init(lv_display_t **out_disp);
 

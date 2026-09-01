@@ -301,6 +301,22 @@ void app_main(void)
     const esp_app_desc_t *d = esp_app_get_description();
     ESP_LOGI(TAG, "image %s, plugin set %s", d ? d->version : "?", g_plug_set_id);
 
+    /* The density every document is laid out against. Set before the first
+     * render, because a view built at the wrong scale is not corrected by a
+     * later correction - it is already on screen. */
+#if PANEL_SIM
+    {
+        panel_config_t bench = {
+            .width = BOARD_LCD_H_RES,
+            .height = BOARD_LCD_V_RES,
+            .diagonal_mm = BOARD_DIAGONAL_MM,
+        };
+        lumilang_set_dpi(panel_dpi(&bench));
+    }
+#else
+    lumilang_set_dpi(panel_dpi(&cfg));
+#endif
+
     lumilang_set_emit_cb(on_emit);
     plug_set_render(render);
 
