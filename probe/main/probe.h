@@ -184,6 +184,12 @@ void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
  * makes this the thing the operator's description corrects. Setting it needs
  * the bus rebuilt, like the colour options above and for the same reason. */
 void probe_panel_rgb_timing(const pl_rgb_timing_t *t);
+/* The timing the panel that is up actually came up on - corrections included.
+ * False before any rgb panel has started. This is what has to be carried to
+ * the next firmware: on this bus there is no controller holding the geometry,
+ * so a board handed the generated default where a corrected timing was needed
+ * comes up showing exactly the fault the correction removed. */
+bool probe_panel_rgb_used(pl_rgb_timing_t *out);
 /* Try the known causes of a lit-but-blank panel, one at a time. */
 void probe_panel_swap_halves(bool on);
 /* Which init sequence to send, overriding the controller the map declares.
@@ -273,6 +279,9 @@ void probe_pins_observe_all(void);
 void probe_find_touch_bus(void);
 /* The last I2C bus that answered, if any. */
 bool probe_last_i2c_bus(int *sda, int *scl);
+/* The touch part that answered on it, up to its first space - "GT911",
+ * "FT6236". Empty when nothing did, or when the only answer was an RTC. */
+const char *probe_last_i2c_chip(void);
 /* Name every board known to use this touch bus, aliases included. */
 void probe_match_boards(int sda, int scl);
 /* Match the board files against the measured pin inventory instead of against

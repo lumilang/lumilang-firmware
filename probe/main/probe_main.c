@@ -120,6 +120,17 @@ static const struct { int sda, scl; } I2C_CANDIDATES[] = {
  * be asked without re-scanning, and because it is the single most
  * identifying thing the probe can learn without driving a panel. */
 static int s_last_sda = -1, s_last_scl = -1;
+/* And which part answered on it. The pins alone are half the answer: two
+ * boards can share a touch bus and carry different controllers, and the next
+ * firmware has to open one of them by name. Getting that wrong is a board
+ * with a working screen and a dead touchscreen, which reads as a hardware
+ * fault and is not one. */
+static char s_last_chip[24];
+
+const char *probe_last_i2c_chip(void)
+{
+    return s_last_chip;
+}
 
 bool probe_last_i2c_bus(int *sda, int *scl)
 {
@@ -360,6 +371,24 @@ int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max)
     if (found > 0) {
         s_last_sda = sda;
         s_last_scl = scl;
+        /* The part name up to its first space: "GT911 (capacitive)" travels as
+         * "GT911", which is what a driver is selected by. An RTC is not a
+         * touch controller, so it does not claim the slot. */
+        s_last_chip[0] = '\0';
+        for (int h = 0; h < found && h < (int) (sizeof(hits) / sizeof(hits[0])); h++) {
+            if (strstr(hits[h].chip, "capacitive") == NULL
+                && strstr(hits[h].chip, "resistive") == NULL) {
+                continue;
+            }
+            size_t k = 0;
+            while (hits[h].chip[k] && hits[h].chip[k] != ' '
+                   && k < sizeof(s_last_chip) - 1) {
+                s_last_chip[k] = hits[h].chip[k];
+                k++;
+            }
+            s_last_chip[k] = '\0';
+            break;
+        }
     }
     i2c_del_master_bus(bus);
     return found;

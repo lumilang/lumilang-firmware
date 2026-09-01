@@ -95,6 +95,25 @@ static bool s_sync_draw;
  * building the bus again. */
 static pl_rgb_timing_t s_rgb_timing;
 static bool s_rgb_timing_set;
+/* The timing a panel actually came up on, which is not the same object as the
+ * one seeded above: the ladder corrects polarity, porches and the pixel clock
+ * from what the operator describes, and it is the corrected copy that has to
+ * reach the next firmware. On this bus the timing IS the driver - a panel
+ * handed a generated default where a corrected one was needed shows the same
+ * rolling band the correction was made to remove. */
+static pl_rgb_timing_t s_rgb_used;
+static bool s_rgb_used_set;
+
+bool probe_panel_rgb_used(pl_rgb_timing_t *out)
+{
+    if (!s_rgb_used_set) {
+        return false;
+    }
+    if (out) {
+        *out = s_rgb_used;
+    }
+    return true;
+}
 
 /* Whether the next rgb bring-up is the four control pins alone.
  *
@@ -529,6 +548,11 @@ static bool rgb_panel_up(const probe_board_t *b)
         probe_panel_down();
         return false;
     }
+    /* Recorded here rather than where t was chosen: this is the first point at
+     * which the peripheral has accepted it, and a timing the hardware refused
+     * is not one to hand on. */
+    s_rgb_used = t;
+    s_rgb_used_set = true;
     /* Mirrors are a software transform on this bus and cost a full-frame copy
      * per draw, so a refusal is worth reporting rather than hiding - but it is
      * not a reason to stop, because an upside-down picture still answers the
