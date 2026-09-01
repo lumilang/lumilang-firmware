@@ -24,10 +24,6 @@
    "color": "fg",
    "font": "md"
   },
-  "vol": {
-   "color": "accent",
-   "font": "lg"
-  },
   "note": {
    "color": "muted",
    "font": "sm"
@@ -45,7 +41,6 @@
     "w": "fill",
     "h": "7mm",
     "gap": 13,
-    "align": "center",
     "when": {
      "regular": {
       "h": "9mm"
@@ -86,23 +81,43 @@
       }
      },
      {
-      "t": "label",
-      "id": "vol",
-      "s": "vol",
+      "t": "button",
+      "id": "page",
+      "s": "key",
       "text": {
-       "$": "vol"
+       "$": "next"
+      },
+      "on": {
+       "tap": {
+        "emit": "page"
+       }
+      },
+      "w": "12mm",
+      "h": "fill",
+      "hidden": {
+       "$": "online",
+       "eq": 0
+      },
+      "when": {
+       "regular": {
+        "w": "14mm"
+       },
+       "wide": {
+        "w": "16mm"
+       }
       }
      }
-    ]
+    ],
+    "align": "center"
    },
    {
     "t": "col",
-    "id": "online",
+    "id": "keys",
     "w": "fill",
     "h": "fill",
     "gap": 13,
     "hidden": {
-     "$": "online",
+     "$": "pk",
      "eq": 0
     },
     "children": [
@@ -122,12 +137,12 @@
       "children": [
        {
         "t": "button",
-        "id": "voldown",
+        "id": "k_voldown",
         "s": "key",
         "text": "Vol -",
         "on": {
          "tap": {
-          "emit": "vol.down"
+          "emit": "key.voldown"
          }
         },
         "w": "fill",
@@ -137,12 +152,12 @@
        },
        {
         "t": "button",
-        "id": "volup",
+        "id": "k_volup",
         "s": "key",
         "text": "Vol +",
         "on": {
          "tap": {
-          "emit": "vol.up"
+          "emit": "key.volup"
          }
         },
         "w": "fill",
@@ -152,12 +167,12 @@
        },
        {
         "t": "button",
-        "id": "mute",
+        "id": "k_mute",
         "s": "key",
         "text": "Mute",
         "on": {
          "tap": {
-          "emit": "mute"
+          "emit": "key.mute"
          }
         },
         "w": "fill",
@@ -168,252 +183,636 @@
       ]
      },
      {
-      "t": "col",
+      "t": "row",
       "w": "fill",
-      "h": "fill",
+      "h": "7mm",
       "gap": 13,
+      "when": {
+       "regular": {
+        "h": "9mm"
+       },
+       "wide": {
+        "h": "12mm"
+       }
+      },
       "children": [
        {
-        "t": "row",
-        "w": "fill",
-        "h": "7mm",
-        "gap": 13,
-        "when": {
-         "regular": {
-          "h": "9mm"
-         },
-         "wide": {
-          "h": "12mm"
+        "t": "button",
+        "id": "k_chdown",
+        "s": "key",
+        "text": "Ch -",
+        "on": {
+         "tap": {
+          "emit": "key.chdown"
          }
         },
-        "children": [
-         {
-          "t": "button",
-          "id": "app1",
-          "s": "app",
-          "text": {
-           "$": "app1"
-          },
-          "on": {
-           "tap": {
-            "emit": "launch.1"
-           }
-          },
-          "w": "fill",
-          "h": "fill",
-          "grow": 1,
-          "min_w": "7mm",
-          "hidden": {
-           "$": "a1",
-           "eq": 0
-          }
-         },
-         {
-          "t": "button",
-          "id": "app2",
-          "s": "app",
-          "text": {
-           "$": "app2"
-          },
-          "on": {
-           "tap": {
-            "emit": "launch.2"
-           }
-          },
-          "w": "fill",
-          "h": "fill",
-          "grow": 1,
-          "min_w": "7mm",
-          "hidden": {
-           "$": "a2",
-           "eq": 0
-          }
-         },
-         {
-          "t": "button",
-          "id": "app3",
-          "s": "app",
-          "text": {
-           "$": "app3"
-          },
-          "on": {
-           "tap": {
-            "emit": "launch.3"
-           }
-          },
-          "w": "fill",
-          "h": "fill",
-          "grow": 1,
-          "min_w": "7mm",
-          "hidden": {
-           "$": "a3",
-           "eq": 0
-          }
-         }
-        ]
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
        },
        {
-        "t": "row",
-        "w": "fill",
-        "h": "7mm",
-        "gap": 13,
-        "when": {
-         "regular": {
-          "h": "9mm"
-         },
-         "wide": {
-          "h": "12mm"
+        "t": "button",
+        "id": "k_chup",
+        "s": "key",
+        "text": "Ch +",
+        "on": {
+         "tap": {
+          "emit": "key.chup"
          }
         },
-        "children": [
-         {
-          "t": "button",
-          "id": "app4",
-          "s": "app",
-          "text": {
-           "$": "app4"
-          },
-          "on": {
-           "tap": {
-            "emit": "launch.4"
-           }
-          },
-          "w": "fill",
-          "h": "fill",
-          "grow": 1,
-          "min_w": "7mm",
-          "hidden": {
-           "$": "a4",
-           "eq": 0
-          }
-         },
-         {
-          "t": "button",
-          "id": "app5",
-          "s": "app",
-          "text": {
-           "$": "app5"
-          },
-          "on": {
-           "tap": {
-            "emit": "launch.5"
-           }
-          },
-          "w": "fill",
-          "h": "fill",
-          "grow": 1,
-          "min_w": "7mm",
-          "hidden": {
-           "$": "a5",
-           "eq": 0
-          }
-         },
-         {
-          "t": "button",
-          "id": "app6",
-          "s": "app",
-          "text": {
-           "$": "app6"
-          },
-          "on": {
-           "tap": {
-            "emit": "launch.6"
-           }
-          },
-          "w": "fill",
-          "h": "fill",
-          "grow": 1,
-          "min_w": "7mm",
-          "hidden": {
-           "$": "a6",
-           "eq": 0
-          }
-         }
-        ]
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
        },
        {
-        "t": "row",
-        "w": "fill",
-        "h": "7mm",
-        "gap": 13,
-        "when": {
-         "regular": {
-          "h": "9mm",
-          "hidden": false
-         },
-         "wide": {
-          "h": "12mm",
-          "hidden": false
+        "t": "button",
+        "id": "k_power",
+        "s": "key",
+        "text": {
+         "$": "pw"
+        },
+        "on": {
+         "tap": {
+          "emit": "key.power"
          }
         },
-        "children": [
-         {
-          "t": "button",
-          "id": "app7",
-          "s": "app",
-          "text": {
-           "$": "app7"
-          },
-          "on": {
-           "tap": {
-            "emit": "launch.7"
-           }
-          },
-          "w": "fill",
-          "h": "fill",
-          "grow": 1,
-          "min_w": "7mm",
-          "hidden": {
-           "$": "a7",
-           "eq": 0
-          }
-         },
-         {
-          "t": "button",
-          "id": "app8",
-          "s": "app",
-          "text": {
-           "$": "app8"
-          },
-          "on": {
-           "tap": {
-            "emit": "launch.8"
-           }
-          },
-          "w": "fill",
-          "h": "fill",
-          "grow": 1,
-          "min_w": "7mm",
-          "hidden": {
-           "$": "a8",
-           "eq": 0
-          }
-         },
-         {
-          "t": "button",
-          "id": "app9",
-          "s": "app",
-          "text": {
-           "$": "app9"
-          },
-          "on": {
-           "tap": {
-            "emit": "launch.9"
-           }
-          },
-          "w": "fill",
-          "h": "fill",
-          "grow": 1,
-          "min_w": "7mm",
-          "hidden": {
-           "$": "a9",
-           "eq": 0
-          }
-         }
-        ],
-        "hidden": true
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
        }
       ]
+     },
+     {
+      "t": "row",
+      "w": "fill",
+      "h": "7mm",
+      "gap": 13,
+      "when": {
+       "regular": {
+        "h": "9mm"
+       },
+       "wide": {
+        "h": "12mm"
+       }
+      },
+      "children": [
+       {
+        "t": "button",
+        "id": "k_info",
+        "s": "key",
+        "text": "Info",
+        "on": {
+         "tap": {
+          "emit": "key.info"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       },
+       {
+        "t": "button",
+        "id": "k_guide",
+        "s": "key",
+        "text": "Guide",
+        "on": {
+         "tap": {
+          "emit": "key.guide"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       },
+       {
+        "t": "button",
+        "id": "k_source",
+        "s": "key",
+        "text": {
+         "$": "sw"
+        },
+        "on": {
+         "tap": {
+          "emit": "key.source"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "t": "col",
+    "id": "nav",
+    "w": "fill",
+    "h": "fill",
+    "gap": 13,
+    "hidden": {
+     "$": "pn",
+     "eq": 0
+    },
+    "children": [
+     {
+      "t": "row",
+      "w": "fill",
+      "h": "7mm",
+      "gap": 13,
+      "when": {
+       "regular": {
+        "h": "9mm"
+       },
+       "wide": {
+        "h": "12mm"
+       }
+      },
+      "children": [
+       {
+        "t": "button",
+        "id": "k_back",
+        "s": "key",
+        "text": "Back",
+        "on": {
+         "tap": {
+          "emit": "key.back"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       },
+       {
+        "t": "button",
+        "id": "k_up",
+        "s": "key",
+        "text": "▲",
+        "on": {
+         "tap": {
+          "emit": "key.up"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       },
+       {
+        "t": "button",
+        "id": "k_tvhome",
+        "s": "key",
+        "text": "Home",
+        "on": {
+         "tap": {
+          "emit": "key.tvhome"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       }
+      ]
+     },
+     {
+      "t": "row",
+      "w": "fill",
+      "h": "7mm",
+      "gap": 13,
+      "when": {
+       "regular": {
+        "h": "9mm"
+       },
+       "wide": {
+        "h": "12mm"
+       }
+      },
+      "children": [
+       {
+        "t": "button",
+        "id": "k_left",
+        "s": "key",
+        "text": "◀",
+        "on": {
+         "tap": {
+          "emit": "key.left"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       },
+       {
+        "t": "button",
+        "id": "k_ok",
+        "s": "key",
+        "text": "OK",
+        "on": {
+         "tap": {
+          "emit": "key.ok"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       },
+       {
+        "t": "button",
+        "id": "k_right",
+        "s": "key",
+        "text": "▶",
+        "on": {
+         "tap": {
+          "emit": "key.right"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       }
+      ]
+     },
+     {
+      "t": "row",
+      "w": "fill",
+      "h": "7mm",
+      "gap": 13,
+      "when": {
+       "regular": {
+        "h": "9mm"
+       },
+       "wide": {
+        "h": "12mm"
+       }
+      },
+      "children": [
+       {
+        "t": "button",
+        "id": "k_exit",
+        "s": "key",
+        "text": "Exit",
+        "on": {
+         "tap": {
+          "emit": "key.exit"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       },
+       {
+        "t": "button",
+        "id": "k_down",
+        "s": "key",
+        "text": "▼",
+        "on": {
+         "tap": {
+          "emit": "key.down"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       },
+       {
+        "t": "button",
+        "id": "k_menu",
+        "s": "key",
+        "text": "Menu",
+        "on": {
+         "tap": {
+          "emit": "key.menu"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "t": "col",
+    "id": "apps",
+    "w": "fill",
+    "h": "fill",
+    "gap": 13,
+    "hidden": {
+     "$": "pa",
+     "eq": 0
+    },
+    "children": [
+     {
+      "t": "row",
+      "w": "fill",
+      "h": "7mm",
+      "gap": 13,
+      "when": {
+       "regular": {
+        "h": "9mm"
+       },
+       "wide": {
+        "h": "12mm"
+       }
+      },
+      "children": [
+       {
+        "t": "button",
+        "id": "app1",
+        "s": "app",
+        "text": {
+         "$": "app1"
+        },
+        "on": {
+         "tap": {
+          "emit": "launch.1"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm",
+        "hidden": {
+         "$": "a1",
+         "eq": 0
+        }
+       },
+       {
+        "t": "button",
+        "id": "app2",
+        "s": "app",
+        "text": {
+         "$": "app2"
+        },
+        "on": {
+         "tap": {
+          "emit": "launch.2"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm",
+        "hidden": {
+         "$": "a2",
+         "eq": 0
+        }
+       },
+       {
+        "t": "button",
+        "id": "app3",
+        "s": "app",
+        "text": {
+         "$": "app3"
+        },
+        "on": {
+         "tap": {
+          "emit": "launch.3"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm",
+        "hidden": {
+         "$": "a3",
+         "eq": 0
+        }
+       }
+      ]
+     },
+     {
+      "t": "row",
+      "w": "fill",
+      "h": "7mm",
+      "gap": 13,
+      "when": {
+       "regular": {
+        "h": "9mm"
+       },
+       "wide": {
+        "h": "12mm"
+       }
+      },
+      "children": [
+       {
+        "t": "button",
+        "id": "app4",
+        "s": "app",
+        "text": {
+         "$": "app4"
+        },
+        "on": {
+         "tap": {
+          "emit": "launch.4"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm",
+        "hidden": {
+         "$": "a4",
+         "eq": 0
+        }
+       },
+       {
+        "t": "button",
+        "id": "app5",
+        "s": "app",
+        "text": {
+         "$": "app5"
+        },
+        "on": {
+         "tap": {
+          "emit": "launch.5"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm",
+        "hidden": {
+         "$": "a5",
+         "eq": 0
+        }
+       },
+       {
+        "t": "button",
+        "id": "app6",
+        "s": "app",
+        "text": {
+         "$": "app6"
+        },
+        "on": {
+         "tap": {
+          "emit": "launch.6"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm",
+        "hidden": {
+         "$": "a6",
+         "eq": 0
+        }
+       }
+      ]
+     },
+     {
+      "t": "row",
+      "w": "fill",
+      "h": "7mm",
+      "gap": 13,
+      "when": {
+       "regular": {
+        "h": "9mm",
+        "hidden": false
+       },
+       "wide": {
+        "h": "12mm",
+        "hidden": false
+       }
+      },
+      "children": [
+       {
+        "t": "button",
+        "id": "app7",
+        "s": "app",
+        "text": {
+         "$": "app7"
+        },
+        "on": {
+         "tap": {
+          "emit": "launch.7"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm",
+        "hidden": {
+         "$": "a7",
+         "eq": 0
+        }
+       },
+       {
+        "t": "button",
+        "id": "app8",
+        "s": "app",
+        "text": {
+         "$": "app8"
+        },
+        "on": {
+         "tap": {
+          "emit": "launch.8"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm",
+        "hidden": {
+         "$": "a8",
+         "eq": 0
+        }
+       },
+       {
+        "t": "button",
+        "id": "app9",
+        "s": "app",
+        "text": {
+         "$": "app9"
+        },
+        "on": {
+         "tap": {
+          "emit": "launch.9"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm",
+        "hidden": {
+         "$": "a9",
+         "eq": 0
+        }
+       }
+      ],
+      "hidden": true
+     }
+    ]
+   },
+   {
+    "t": "col",
+    "id": "pairing",
+    "w": "fill",
+    "h": "fill",
+    "gap": 13,
+    "hidden": {
+     "$": "pp",
+     "eq": 0
+    },
+    "children": [
+     {
+      "t": "row",
+      "w": "fill",
+      "h": "9mm",
+      "gap": 13,
+      "when": {
+       "regular": {
+        "h": "10mm"
+       },
+       "wide": {
+        "h": "10mm"
+       }
+      },
+      "children": [
+       {
+        "t": "button",
+        "id": "pair",
+        "s": "wake",
+        "text": "Pair with the TV",
+        "on": {
+         "tap": {
+          "emit": "pair"
+         }
+        },
+        "w": "fill",
+        "h": "fill",
+        "grow": 1,
+        "min_w": "7mm",
+        "hidden": {
+         "$": "pairing",
+         "eq": 1
+        }
+       }
+      ]
+     },
+     {
+      "t": "label",
+      "id": "pairwhy",
+      "s": "note",
+      "w": "fill",
+      "text": {
+       "$": "pairwhy"
+      }
      }
     ]
    },

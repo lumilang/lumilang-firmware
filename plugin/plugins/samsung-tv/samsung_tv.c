@@ -1,39 +1,68 @@
 /*
- * A Samsung Tizen TV, from the panel: volume, mute, which app is on, and a
- * way to switch the set on.
+ * A Samsung Tizen TV, from the panel: the keys a remote is for, the apps
+ * people actually open, a live volume, and a way to switch the set on and off.
  *
- * Which protocol, and why
- * -----------------------
- * The reference implementation documents two ways to talk to a 2021 Tizen
- * set, and they are not equal in cost:
+ * Which channel does what, and why
+ * --------------------------------
+ * The reference implementation measured four services on a 2021 set, and this
+ * plugin uses each one for the thing it is good at rather than forcing
+ * everything through one:
  *
- *   * plain request/response - `GET :8001/api/v2/` for identity and power
- *     state, `POST :8001/api/v2/applications/<id>` to put an app on screen,
- *     and UPnP SOAP on :9197 (`RenderingControl`) to read and set volume and
- *     mute. One HTTP exchange each, no session, no secret, no TLS.
+ *   :8001 plain HTTP   `GET /api/v2/` for identity, power state and the Wi-Fi
+ *                      MAC; `POST /api/v2/applications/<id>` to put an app on
+ *                      screen. No session, no secret. The socket's own
+ *                      `ed.apps.launch` is dead on 2021+ firmware, so launch
+ *                      stays here even though the socket exists.
  *
- *   * the remote-control WebSocket on :8002 - the only route to the key
- *     table (channel, navigation, KEY_POWER). It needs a hand-rolled
- *     WebSocket client, TLS against a self-signed certificate that the panel
- *     would have to be told to trust, a pairing token granted by a prompt on
- *     the TV screen and kept in NVS, and it is write-only: it never says
- *     whether a key did anything.
+ *   :9197 UPnP SOAP    `GetVolume` / `GetMute`, read back after every key.
+ *                      The remote channel is write-only - it never says
+ *                      whether a key did anything - and a display that
+ *                      dead-reckons volume from what it sent drifts the moment
+ *                      anyone touches the real remote.
  *
- * This plugin is the first one, on purpose. What the reference measured is
- * that the first covers what a display panel is for: `SetVolume` replaces N
- * volume keys with one call that returns the real level; app launch replaces
- * KEY_HOME plus a walk across the home bar; and mute reads back. The keys the
- * WebSocket adds - channels, arrows, OK - are for a set showing broadcast TV,
- * and the reference's own guidance is to prefer launch over navigation. The
- * cost of taking the second route would have been a new capability whose
- * header hands a plugin "connect over TLS but do not verify", which cap_tls
- * refuses to expose for a reason.
+ *   :8002 wss          The remote-control channel: every key, including
+ *                      KEY_POWER. This is the only route to channel up/down,
+ *                      the arrows, OK, back and power off, which is why it is
+ *                      here at all. It needs a pairing token that the owner
+ *                      grants once by accepting a prompt on the TV, and TLS
+ *                      against a certificate the TV made for itself; see
+ *                      "Trusting the TV" below. Older sets offer the same
+ *                      channel in the clear on :8001; that is used only for a
+ *                      set that has never once answered on :8002.
  *
- * What the choice gives up, stated so nobody has to discover it: no channel
- * up/down, no arrow keys, and no power OFF - none of those exist outside the
- * paired channel. Power ON is covered by Wake-on-LAN, which is the only thing
- * that works for a TV in standby anyway (KEYS.md: KEY_POWERON over WiFi is a
- * trap; the network stack is down).
+ *   Wake-on-LAN        Power ON. A TV in standby has its network stack down,
+ *                      so there is no socket to send KEY_POWERON over
+ *                      (KEYS.md: it is a trap). The asymmetry is the whole
+ *                      design: a magic packet to wake, the paired channel for
+ *                      everything else including off.
+ *
+ * Trusting the TV
+ * ---------------
+ * The TV's certificate is self-signed, so the root store cannot vouch for it
+ * and cap_tls, correctly, has no knob to skip that. What identifies the TV is
+ * the owner: they accept this panel on the TV screen, and the TV then issues
+ * a token. So the plugin pins at that moment - it stores, next to the token,
+ * the SHA-256 of the certificate the TV presented on the connection that got
+ * the token - and every later connection must present the same certificate or
+ * is refused before the token is sent. The first connection trusts the network
+ * once; every one after trusts only the TV that was paired with. A TV whose
+ * certificate changed is a message on screen and a "pair again" button, never
+ * a silent reconnect. Once a set has answered on :8002, the plaintext channel
+ * is never tried for it again, so nothing on the segment can downgrade it.
+ *
+ * The token is a credential (BIZ-4). It lives in NVS under this plugin's
+ * namespace and nowhere else: not in a log line, not in the @@ console
+ * output, not in the state handed to the renderer. Nothing in this firmware
+ * prints it. It is readable by code running on this device with NVS access,
+ * and by anyone who can read the flash chip - NVS is plaintext unless flash
+ * encryption is on, which is the panel's decision, not this plugin's.
+ *
+ * Pairing is a flow, not a call
+ * -----------------------------
+ * Somebody has to be standing at the TV. The screen says what it is waiting
+ * for and how long it will wait, counts down, and ends in one of: paired,
+ * refused (with the TV's reason), no answer, or the TV closed the connection.
+ * Nothing here ends in "nothing happened" (DEV-9).
  *
  * Waking, honestly
  * ----------------
@@ -45,12 +74,18 @@
  * precisely the moment the TV cannot be asked. A panel that has never met the
  * TV while it was on has no MAC and says so, in words, on screen.
  *
+ * What the bench cannot show: the mock's certificate is not a Samsung one,
+ * its handshake is instant where a TV's takes a second or two over WiFi, it
+ * never refuses a pairing (it has no "Deny"), and it drops KEY_POWER on the
+ * floor where a TV goes dark. Each of those is on the first-contact list.
+ *
  * Nothing here runs on the UI task. Every socket lives on one worker; the UI
  * task reads a snapshot under a mutex and redraws when told. A TV that is off,
  * unplugged or moved to another network is a note on the status line, never a
  * crash and never a screen that stops updating.
  */
 /* @req PLG-19 */
+/* @req PLG-21 */
 /* @req PLG-16 */
 /* @req PLG-2 */
 #include <stdarg.h>
@@ -71,6 +106,7 @@
 #include "cap_ssdp.h"
 #include "cap_tcp.h"
 #include "cap_wol.h"
+#include "cap_ws.h"
 #include "plug.h"
 
 static const char *TAG = "samsung";
@@ -80,7 +116,13 @@ extern const char tv_view_start[] asm("_binary_samsung_tv_lumi_json_start");
 /* Where the TV's services live. Fixed by Samsung, verified by the reference
  * against a real set and reproduced by its mock. */
 #define PORT_INFO   8001
+#define PORT_WS     8001    /* the remote channel in the clear, older sets */
+#define PORT_WSS    8002    /* the remote channel over TLS, 2018+ */
 #define PORT_UPNP   9197
+
+#define CHAN_PATH   "/api/v2/channels/samsung.remote.control"
+/* What the TV lists this device as: base64("LumiLang panel"). */
+#define CHAN_NAME   "ZGlzcGxheS1mbGVldCBwYW5lbA=="
 
 /* How long a probe of :8001 may take. The reference missed a real TV at
  * 350 ms and found it at 400 ms; WiFi deserves the margin. */
@@ -93,6 +135,12 @@ extern const char tv_view_start[] asm("_binary_samsung_tv_lumi_json_start");
 #define WAKE_POLL_MS    2000
 #define WAKE_GIVEUP_MS  45000
 #define RESEARCH_MS     30000
+
+/* Pairing: how long the owner has to reach the TV remote and choose Allow,
+ * and how long a TV that already knows the token gets to say hello. */
+#define PAIR_WAIT_MS    30000
+#define HELLO_WAIT_MS   5000
+#define CHAN_OPEN_MS    5000
 
 /* The catalogue the reference verified. There is no "list apps" endpoint on
  * this firmware, so the panel probes these and keeps the ones that answer
@@ -115,6 +163,25 @@ static const app_t APPS[] = {
 /* The view has nine app keys; the two states line up by construction. */
 #define N_SLOTS 9
 
+/* The keys the view offers, by the verb its buttons emit. Names are the
+ * TV's own (KEYS.md); the verified ones are marked there, the rest are the
+ * standard table every client sends. The first two are the level keys and
+ * event() relies on that order for its local feedback. */
+typedef struct { const char *verb; const char *key; } tvkey_t;
+static const tvkey_t KEYS[] = {
+    { "volup",   "KEY_VOLUP"   }, { "voldown", "KEY_VOLDOWN" },
+    { "mute",    "KEY_MUTE"    },
+    { "chup",    "KEY_CHUP"    }, { "chdown",  "KEY_CHDOWN"  },
+    { "power",   "KEY_POWER"   },
+    { "up",      "KEY_UP"      }, { "down",    "KEY_DOWN"    },
+    { "left",    "KEY_LEFT"    }, { "right",   "KEY_RIGHT"   },
+    { "ok",      "KEY_ENTER"   }, { "back",    "KEY_RETURN"  },
+    { "tvhome",  "KEY_HOME"    }, { "exit",    "KEY_EXIT"    },
+    { "info",    "KEY_INFO"    }, { "guide",   "KEY_GUIDE"   },
+    { "source",  "KEY_SOURCE"  }, { "menu",    "KEY_MENU"    },
+};
+#define N_KEYS (sizeof(KEYS) / sizeof(KEYS[0]))
+
 typedef enum {
     PH_SEARCH,      /* looking: cached address first, then the segment */
     PH_ONLINE,      /* :8001 and :9197 answer; volume is being read back */
@@ -122,8 +189,20 @@ typedef enum {
     PH_WAKING,      /* magic packet sent; not "on" until the TV says so */
 } phase_t;
 
+/* Which remote channel this TV has been seen to offer. TLS is sticky: a set
+ * that answered on :8002 once is never asked in the clear again. */
+typedef enum { CHAN_UNKNOWN = 0, CHAN_TLS = 1, CHAN_PLAIN = 2 } chan_t;
+
 typedef enum {
-    CMD_VOL_UP, CMD_VOL_DOWN, CMD_MUTE, CMD_WAKE, CMD_SEARCH, CMD_LAUNCH,
+    PAIR_NONE,          /* no token: keys need the owner's say-so first */
+    PAIR_WAITING,       /* prompt is (should be) on the TV; counting down */
+    PAIR_OK,            /* token held */
+    PAIR_REFUSED,       /* the TV said no, or closed without answering */
+    PAIR_CERT_CHANGED,  /* the pinned certificate is not what the TV shows now */
+} pair_t;
+
+typedef enum {
+    CMD_KEY, CMD_WAKE, CMD_SEARCH, CMD_LAUNCH, CMD_PAIR,
 } cmd_kind_t;
 typedef struct { cmd_kind_t kind; int arg; } cmd_t;
 
@@ -140,6 +219,8 @@ typedef struct {
     int64_t  seen_us;        /* when the TV last answered; 0 for never */
     uint16_t installed;      /* bitmask over APPS */
     bool     apps_known;     /* the catalogue has been probed once */
+    chan_t   chan;
+    pair_t   pair;
     char     note[96];       /* the status line: what happened last */
 } tv_t;
 
@@ -150,14 +231,32 @@ static TaskHandle_t      s_worker;
 static volatile bool     s_dirty;     /* the worker changed s_tv */
 static volatile bool     s_open;      /* this app owns the screen */
 static int64_t           s_wake_started_us;
+static bool              s_expect_off;    /* KEY_POWER went out; silence is success */
 
-static char s_state[640];
+/* Worker-only: the credential and the open channel. Deliberately outside
+ * tv_t so that the snapshot the UI copies never carries them. */
+static char       s_token[32];
+static uint8_t    s_pin[32];
+static bool       s_has_pin;
+static cap_ws_t  *s_ws;
+
+/* UI-only: which of the three pages of keys is showing, and which key, if
+ * any, is waiting for its second tap. KEYS.md: Power and Source "ruin
+ * someone's evening if a rotary encoder brushes them", so on a 7 mm key
+ * they take two taps within ARM_MS - the first turns the key into a
+ * question, the second answers it. Anything else on the grid is harmless. */
+static int      s_page;
+static int      s_armed = -1;
+static int64_t  s_armed_us;
+#define ARM_MS 4000
+
+static char s_state[1024];
 
 /* ------------------------------------------------------------- NVS ------- */
 
-/* The pairing, such as it is: no secret, just where the TV was and what it
- * is called. Losing it costs a search, not a prompt on the TV screen - one of
- * the concrete things the protocol choice above buys. */
+/* Where the TV was, what it is called, which apps it has, and the pairing:
+ * the token the owner granted and the certificate that was on the wire when
+ * they did. The token is written here and read here, and nowhere else. */
 #define NVS_NS "samsung"
 
 static void nvs_load(void)
@@ -179,6 +278,18 @@ static void nvs_load(void)
         s_tv.installed = apps;
         s_tv.apps_known = true;
     }
+    uint8_t chan;
+    if (nvs_get_u8(h, "chan", &chan) == ESP_OK) {
+        s_tv.chan = (chan_t) chan;
+    }
+    n = sizeof(s_token);
+    if (nvs_get_str(h, "token", s_token, &n) == ESP_OK && s_token[0]) {
+        s_tv.pair = PAIR_OK;
+    }
+    n = sizeof(s_pin);
+    if (nvs_get_blob(h, "pin", s_pin, &n) == ESP_OK && n == sizeof(s_pin)) {
+        s_has_pin = true;
+    }
     nvs_close(h);
 }
 
@@ -186,9 +297,9 @@ static void nvs_save(void)
 {
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
-        /* A panel that cannot remember still works; it searches every boot.
-         * Say so once rather than on every save. */
-        ESP_LOGW(TAG, "NVS refused; the TV will be searched for on every boot");
+        /* A panel that cannot remember still works; it searches every boot
+         * and asks the owner to pair every boot. Say so once. */
+        ESP_LOGW(TAG, "NVS refused; the TV and the pairing will not survive a reboot");
         return;
     }
     nvs_set_str(h, "ip", s_tv.ip);
@@ -199,6 +310,17 @@ static void nvs_save(void)
     if (s_tv.apps_known) {
         nvs_set_u16(h, "apps", s_tv.installed);
     }
+    nvs_set_u8(h, "chan", (uint8_t) s_tv.chan);
+    if (s_token[0]) {
+        nvs_set_str(h, "token", s_token);
+    } else {
+        nvs_erase_key(h, "token");
+    }
+    if (s_has_pin) {
+        nvs_set_blob(h, "pin", s_pin, sizeof(s_pin));
+    } else {
+        nvs_erase_key(h, "pin");
+    }
     nvs_commit(h);
     nvs_close(h);
 }
@@ -208,7 +330,8 @@ static void nvs_save(void)
 static void lock(void)   { xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_lock); }
 
-/* Set the status line and ask the UI task to redraw. Called on the worker. */
+/* Set the status line and ask the UI task to redraw. Called on the worker.
+ * Nothing that reaches this function may carry the token. */
 static void note(const char *fmt, ...)
 {
     char buf[sizeof(s_tv.note)];
@@ -220,6 +343,25 @@ static void note(const char *fmt, ...)
     memcpy(s_tv.note, buf, sizeof(buf));
     unlock();
     s_dirty = true;
+}
+
+static void set_pair(pair_t p)
+{
+    lock();
+    s_tv.pair = p;
+    unlock();
+    s_dirty = true;
+}
+
+static void set_chan(chan_t c)
+{
+    if (s_tv.chan == c) {
+        return;
+    }
+    lock();
+    s_tv.chan = c;
+    unlock();
+    nvs_save();
 }
 
 static bool parse_mac(const char *s, uint8_t out[6])
@@ -282,8 +424,7 @@ static bool tv_info(const char *ip)
  * The reply is scanned for `<tag>value</tag>` rather than parsed: the two
  * values this plugin reads are integers inside a known element, and an XML
  * parser for that is weight the image does not need. */
-static bool soap(const char *action, const char *args, const char *want,
-                 int *out)
+static bool soap(const char *action, const char *want, int *out)
 {
     char url[64], body[512], hdr[128], reply[1024];
     snprintf(url, sizeof(url), "http://%s:%d/upnp/control/RenderingControl1",
@@ -296,8 +437,8 @@ static bool soap(const char *action, const char *args, const char *want,
              "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
              "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">"
              "<s:Body><u:%s xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\">"
-             "<InstanceID>0</InstanceID><Channel>Master</Channel>%s</u:%s>"
-             "</s:Body></s:Envelope>", action, args, action);
+             "<InstanceID>0</InstanceID><Channel>Master</Channel></u:%s>"
+             "</s:Body></s:Envelope>", action, action);
     size_t len = 0;
     if (cap_https_post(url, "text/xml; charset=\"utf-8\"", hdr, body,
                        reply, sizeof(reply), &len) != ESP_OK) {
@@ -306,28 +447,25 @@ static bool soap(const char *action, const char *args, const char *want,
     if (strstr(reply, "<errorCode>")) {
         return false;
     }
-    if (want) {
-        char open[32];
-        snprintf(open, sizeof(open), "<%s>", want);
-        const char *p = strstr(reply, open);
-        if (!p) {
-            return false;
-        }
-        *out = atoi(p + strlen(open));
+    char open[32];
+    snprintf(open, sizeof(open), "<%s>", want);
+    const char *p = strstr(reply, open);
+    if (!p) {
+        return false;
     }
+    *out = atoi(p + strlen(open));
     return true;
 }
 
-/* Read volume and mute back. The reference is blunt about why this exists:
- * a display that dead-reckons volume from what it sent drifts the moment
- * anyone touches the real remote. */
+/* Read volume and mute back. See the header: the channel never says what a
+ * key did, so the TV is asked. */
 static bool poll_state(void)
 {
     int vol = 0, mute = 0;
-    if (!soap("GetVolume", "", "CurrentVolume", &vol)) {
+    if (!soap("GetVolume", "CurrentVolume", &vol)) {
         return false;
     }
-    if (!soap("GetMute", "", "CurrentMute", &mute)) {
+    if (!soap("GetMute", "CurrentMute", &mute)) {
         return false;
     }
     lock();
@@ -363,6 +501,189 @@ static void probe_apps(void)
     s_dirty = true;
 }
 
+/* ------------------------------------------------------ the channel ------ */
+
+static void chan_close(void)
+{
+    if (s_ws) {
+        cap_ws_close(s_ws);
+        s_ws = NULL;
+    }
+}
+
+/* Take the TV's first message. It is `ms.channel.connect` once the TV is
+ * happy - carrying a token when it just issued one - or
+ * `ms.channel.unauthorized` when the owner said no. A TV that knows the
+ * token answers at once; one that does not is showing its prompt, whether
+ * or not this side expected one (a TV reset forgets pairings), so silence
+ * longer than a hello takes is reported as "choose Allow" and waited out for
+ * the same thirty seconds. Returns true on connect. */
+static bool chan_hello(bool pairing, bool tls, const uint8_t seen[32])
+{
+    int waited_ms = 0;
+    char msg[1024];
+    while (waited_ms < PAIR_WAIT_MS) {
+        int left_s = (PAIR_WAIT_MS - waited_ms + 999) / 1000;
+        if (pairing) {
+            note("allow this panel on the TV screen - %ds left", left_s);
+        } else if (waited_ms >= HELLO_WAIT_MS) {
+            note("the TV is asking again - choose Allow on its screen, %ds left", left_s);
+        }
+        int n = cap_ws_recv(s_ws, msg, sizeof(msg), 1000);
+        if (n < 0) {
+            note("the TV closed the connection before answering - pair again");
+            set_pair(PAIR_REFUSED);
+            return false;
+        }
+        if (n == 0) {
+            waited_ms += 1000;
+            continue;
+        }
+        cJSON *root = cJSON_Parse(msg);
+        if (!root) {
+            continue;
+        }
+        const cJSON *ev = cJSON_GetObjectItem(root, "event");
+        const char *event = cJSON_IsString(ev) ? ev->valuestring : "";
+        if (strcmp(event, "ms.channel.connect") == 0) {
+            const cJSON *data = cJSON_GetObjectItem(root, "data");
+            const cJSON *tok = data ? cJSON_GetObjectItem(data, "token") : NULL;
+            if (cJSON_IsString(tok) && tok->valuestring[0]) {
+                /* The owner just said yes on the TV. This is the moment the
+                 * certificate on the wire becomes the TV's identity. The
+                 * token goes to NVS and to nothing else. */
+                snprintf(s_token, sizeof(s_token), "%s", tok->valuestring);
+                if (tls) {
+                    memcpy(s_pin, seen, sizeof(s_pin));
+                    s_has_pin = true;
+                }
+                nvs_save();
+                ESP_LOGI(TAG, "paired: the TV issued a token (%s)",
+                         tls ? "certificate pinned" : "plaintext channel");
+                note("paired with %s", s_tv.name);
+            }
+            cJSON_Delete(root);
+            set_pair(PAIR_OK);
+            return true;
+        }
+        if (strcmp(event, "ms.channel.unauthorized") == 0) {
+            cJSON_Delete(root);
+            s_token[0] = 0;
+            nvs_save();
+            set_pair(PAIR_REFUSED);
+            note("the TV refused this panel - choose Allow on its screen and pair again");
+            return false;
+        }
+        /* Anything else (timeouts, client lists) is noise while waiting. */
+        cJSON_Delete(root);
+    }
+    /* Thirty seconds of a prompt nobody answered: the token, if there was
+     * one, is not going to be honoured, and keeping it would only put the
+     * prompt up again on the next key. */
+    s_token[0] = 0;
+    nvs_save();
+    set_pair(PAIR_REFUSED);
+    note("no answer from the TV in 30 s - was the prompt accepted?");
+    return false;
+}
+
+/* Open the remote channel. With a token this is silent; without one the TV
+ * puts its prompt up and `pairing` is true. Returns true with s_ws open. */
+static bool chan_open(bool pairing)
+{
+    chan_close();
+    /* The token rides in the URL, which is why cap_ws never logs the path. */
+    char path[128];
+    if (s_token[0]) {
+        snprintf(path, sizeof(path), "%s?name=%s&token=%s", CHAN_PATH, CHAN_NAME, s_token);
+    } else {
+        snprintf(path, sizeof(path), "%s?name=%s", CHAN_PATH, CHAN_NAME);
+    }
+
+    /* :8002 first, always; a refused connect costs nothing on a set without
+     * it. :8001 is tried only for a set that has never answered on :8002 -
+     * a pinned TV whose :8002 is silent is reported, not downgraded. */
+    bool try_plain = s_tv.chan != CHAN_TLS;
+    uint8_t seen[32] = { 0 };
+    cap_ws_err_t why = CAP_WS_UNREACHABLE;
+
+    {
+        s_ws = cap_ws_open(s_tv.ip, PORT_WSS, path, true,
+                           s_has_pin ? s_pin : NULL, seen, CHAN_OPEN_MS, &why);
+        if (s_ws) {
+            set_chan(CHAN_TLS);
+            if (!chan_hello(pairing, true, seen)) {
+                chan_close();
+                return false;
+            }
+            return true;
+        }
+        if (why == CAP_WS_PIN_MISMATCH) {
+            set_pair(PAIR_CERT_CHANGED);
+            note("the TV's certificate changed since pairing - pair again to trust it");
+            return false;
+        }
+        if (why != CAP_WS_UNREACHABLE) {
+            note(why == CAP_WS_TLS_FAILED ? "the TV's secure channel would not handshake"
+                                          : "the TV refused the remote channel");
+            return false;
+        }
+        if (!try_plain) {
+            note("the TV's secure channel is not answering");
+            return false;
+        }
+    }
+    s_ws = cap_ws_open(s_tv.ip, PORT_WS, path, false, NULL, NULL, CHAN_OPEN_MS, &why);
+    if (!s_ws) {
+        note(why == CAP_WS_UNREACHABLE ? "the TV's remote channel is not answering"
+                                       : "the TV refused the remote channel");
+        return false;
+    }
+    set_chan(CHAN_PLAIN);
+    if (!chan_hello(pairing, false, NULL)) {
+        chan_close();
+        return false;
+    }
+    return true;
+}
+
+/* One key, as the reference sends it. The TV answers nothing, valid key or
+ * not, so success here means "delivered", and the volume poll afterwards is
+ * how the screen learns what happened. */
+static bool send_key(const char *key)
+{
+    if (!s_token[0]) {
+        note("keys need pairing first");
+        return false;
+    }
+    if (!s_ws && !chan_open(false)) {
+        return false;
+    }
+    char msg[192];
+    snprintf(msg, sizeof(msg),
+             "{\"method\":\"ms.remote.control\",\"params\":{\"Cmd\":\"Click\","
+             "\"DataOfCmd\":\"%s\",\"Option\":\"false\","
+             "\"TypeOfRemote\":\"SendRemoteKey\"}}", key);
+    if (cap_ws_send(s_ws, msg) < 0) {
+        /* A channel the TV dropped while nobody was pressing anything is
+         * routine; one more try with a fresh connection before giving up. */
+        if (!chan_open(false) || cap_ws_send(s_ws, msg) < 0) {
+            chan_close();
+            note("the remote channel dropped - key not sent");
+            return false;
+        }
+    }
+    /* Drain whatever the TV volunteers (pings are answered inside recv), so
+     * a quiet connection stays alive between keys. */
+    char sink[256];
+    if (cap_ws_recv(s_ws, sink, sizeof(sink), 30) < 0) {
+        chan_close();
+    }
+    return true;
+}
+
+/* --------------------------------------------------------- discovery ----- */
+
 typedef struct { char hosts[6][16]; int n; } hosts_t;
 
 /* Collect distinct hosts from whatever answers `ssdp:all`. The Samsung
@@ -397,6 +718,7 @@ static void go_online(void)
     lock();
     s_tv.phase = PH_ONLINE;
     unlock();
+    s_expect_off = false;
     nvs_save();
     if (!s_tv.apps_known) {
         note("%s answered - checking which apps it has", s_tv.name);
@@ -408,6 +730,7 @@ static void go_online(void)
 
 static void go_offline(const char *why)
 {
+    chan_close();
     lock();
     s_tv.phase = PH_OFFLINE;
     unlock();
@@ -446,41 +769,36 @@ static void find_tv(void)
     }
 }
 
+/* ------------------------------------------------------------ worker ----- */
+
 static void handle(const cmd_t *c)
 {
     switch (c->kind) {
-    case CMD_VOL_UP:
-    case CMD_VOL_DOWN: {
+    case CMD_KEY: {
         if (s_tv.phase != PH_ONLINE) {
             note("the TV is not answering");
             return;
         }
-        /* From the TV's number, not the panel's: the screen was bumped
-         * locally for feedback, and two taps in a row must not compound. */
-        int have = 0;
-        if (!soap("GetVolume", "", "CurrentVolume", &have)) {
+        const tvkey_t *k = &KEYS[c->arg];
+        if (!send_key(k->key)) {
+            return;
+        }
+        if (strcmp(k->key, "KEY_POWER") == 0) {
+            /* The TV goes dark without a word; the poll noticing that it
+             * stopped answering is the confirmation, and s_expect_off turns
+             * that into "switched off" rather than "stopped answering". */
+            s_expect_off = true;
+            note("power key sent - the TV takes a few seconds to go dark");
+            return;
+        }
+        if (!poll_state()) {
             go_offline("the TV stopped answering");
             return;
         }
-        int want = have + (c->kind == CMD_VOL_UP ? 1 : -1);
-        if (want < 0) want = 0;
-        if (want > 100) want = 100;
-        char args[48];
-        snprintf(args, sizeof(args), "<DesiredVolume>%d</DesiredVolume>", want);
-        if (!soap("SetVolume", args, NULL, NULL) || !poll_state()) {
-            go_offline("the TV stopped answering");
-        }
-        return;
-    }
-    case CMD_MUTE: {
-        if (s_tv.phase != PH_ONLINE) {
-            note("the TV is not answering");
-            return;
-        }
-        const char *args = s_tv.muted ? "<DesiredMute>0</DesiredMute>"
-                                      : "<DesiredMute>1</DesiredMute>";
-        if (!soap("SetMute", args, NULL, NULL) || !poll_state()) {
-            go_offline("the TV stopped answering");
+        if (strncmp(k->key, "KEY_VOL", 7) == 0 || strcmp(k->key, "KEY_MUTE") == 0) {
+            note("%s is on", s_tv.name);
+        } else {
+            note("%s sent", k->key + 4);
         }
         return;
     }
@@ -499,6 +817,21 @@ static void handle(const cmd_t *c)
         } else {
             note("%s did not launch", APPS[c->arg].label);
         }
+        return;
+    }
+    case CMD_PAIR: {
+        if (s_tv.phase != PH_ONLINE) {
+            note("the TV is not answering");
+            return;
+        }
+        /* Pairing again means forgetting: the old token and the old pin go
+         * before the new prompt, so a TV that was reset, or replaced, can
+         * be trusted afresh on the owner's say-so. */
+        s_token[0] = 0;
+        s_has_pin = false;
+        nvs_save();
+        set_pair(PAIR_WAITING);
+        chan_open(true);        /* every outcome is a note of its own */
         return;
     }
     case CMD_WAKE: {
@@ -520,6 +853,7 @@ static void handle(const cmd_t *c)
         return;
     }
     case CMD_SEARCH:
+        chan_close();
         lock();
         s_tv.phase = PH_SEARCH;
         unlock();
@@ -537,7 +871,15 @@ static void periodic(void)
         break;
     case PH_ONLINE:
         if (!poll_state()) {
-            go_offline("the TV stopped answering");
+            go_offline(s_expect_off ? "switched off - Wake brings it back"
+                                    : "the TV stopped answering");
+            break;
+        }
+        if (s_ws) {
+            char sink[256];
+            if (cap_ws_recv(s_ws, sink, sizeof(sink), 10) < 0) {
+                chan_close();   /* reopened on the next key */
+            }
         }
         break;
     case PH_OFFLINE:
@@ -582,6 +924,11 @@ static void worker(void *arg)
 
 /* ---------------------------------------------------------------- UI ----- */
 
+/* The three pages the header button cycles through; its label names the
+ * page a tap goes to, not the one showing. */
+enum { PAGE_KEYS, PAGE_NAV, PAGE_APPS, N_PAGES };
+static const char *PAGE_NEXT[N_PAGES] = { "Nav", "Apps", "Keys" };
+
 static void redraw(void)
 {
     tv_t t;
@@ -589,13 +936,15 @@ static void redraw(void)
     t = s_tv;
     unlock();
 
-    /* The header shows a level only while it is live. Once the TV stops
+    /* The status line carries the level while it is live. Once the TV stops
      * answering the number moves down into the note with its age (PLG-16:
-     * never present a stale value as live), which also gives the status
-     * line back the width it needs to say what happened. */
-    char vol[32] = "";
+     * never present a stale value as live). */
+    char status[128];
     if (t.phase == PH_ONLINE) {
-        snprintf(vol, sizeof(vol), t.muted ? "muted (%d)" : "vol %d", t.volume);
+        snprintf(status, sizeof(status), t.muted ? "%s - muted (%d)" : "%s - vol %d",
+                 t.note, t.volume);
+    } else {
+        snprintf(status, sizeof(status), "%s", t.note);
     }
 
     char why[160] = "";
@@ -614,11 +963,36 @@ static void redraw(void)
                  : "Wake sends a magic packet to the TV's MAC; Search asks the network again.");
     }
 
+    /* Why the keys are not there, when they are not. Apps need no pairing,
+     * so that page never shows this. */
+    const char *pairwhy =
+        t.pair == PAIR_CERT_CHANGED
+            ? "The TV's certificate is not the one it had when this panel was paired. If the TV was reset or replaced, pair again; if not, do not."
+        : t.pair == PAIR_REFUSED
+            ? "Keys need the TV's permission. Tap Pair, then choose Allow on the TV screen within 30 seconds."
+        : t.pair == PAIR_WAITING
+            ? "Look at the TV: it is asking whether to allow this panel. Choose Allow with the TV remote."
+            : "Keys need the TV's permission once. Tap Pair, then choose Allow on the TV screen.";
+
+    bool online = t.phase == PH_ONLINE;
+    bool paired = t.pair == PAIR_OK;
+    bool keys_page = s_page != PAGE_APPS;
+    bool armed = s_armed >= 0 && esp_timer_get_time() - s_armed_us < (int64_t) ARM_MS * 1000;
+    const char *pw = armed && !strcmp(KEYS[s_armed].verb, "power")  ? "Off?"    : "Power";
+    const char *sw = armed && !strcmp(KEYS[s_armed].verb, "source") ? "Switch?" : "Source";
+
     int n = snprintf(s_state, sizeof(s_state),
-                     "{\"vol\":\"%s\",\"status\":\"%s\","
-                     "\"online\":%d,\"canwake\":%d,\"why\":\"%s\"",
-                     vol, t.note,
-                     t.phase == PH_ONLINE ? 1 : 0, t.has_mac ? 1 : 0, why);
+                     "{\"status\":\"%s\",\"next\":\"%s\",\"online\":%d,"
+                     "\"pk\":%d,\"pn\":%d,\"pa\":%d,\"pp\":%d,\"pairing\":%d,"
+                     "\"pairwhy\":\"%s\",\"canwake\":%d,\"why\":\"%s\","
+                     "\"pw\":\"%s\",\"sw\":\"%s\"",
+                     status, PAGE_NEXT[s_page], online ? 1 : 0,
+                     online && paired && s_page == PAGE_KEYS ? 1 : 0,
+                     online && paired && s_page == PAGE_NAV ? 1 : 0,
+                     online && s_page == PAGE_APPS ? 1 : 0,
+                     online && !paired && keys_page ? 1 : 0,
+                     t.pair == PAIR_WAITING ? 1 : 0,
+                     pairwhy, t.has_mac ? 1 : 0, why, pw, sw);
     /* Installed apps take the slots in catalogue order, so the first row is
      * the ones people actually open. */
     int slot = 1;
@@ -665,6 +1039,7 @@ static esp_err_t init(void)
         return ESP_ERR_NO_MEM;
     }
     s_tv.phase = PH_SEARCH;
+    s_tv.pair = PAIR_NONE;
     nvs_load();
     snprintf(s_tv.note, sizeof(s_tv.note), "looking for the TV");
     return ESP_OK;
@@ -679,18 +1054,11 @@ static void event(const char *verb)
 {
     if (!strcmp(verb, "home")) {
         plug_home();
-    } else if (!strcmp(verb, "vol.up")) {
-        /* Immediate local feedback (TOUCH.md rule 6): show the level the tap
-         * asked for now; the read-back corrects it within a poll. */
-        lock(); if (s_tv.volume < 100) s_tv.volume++; unlock();
+    } else if (!strcmp(verb, "page")) {
+        s_page = (s_page + 1) % N_PAGES;
         s_dirty = true;
-        post(CMD_VOL_UP, 0);
-    } else if (!strcmp(verb, "vol.down")) {
-        lock(); if (s_tv.volume > 0) s_tv.volume--; unlock();
-        s_dirty = true;
-        post(CMD_VOL_DOWN, 0);
-    } else if (!strcmp(verb, "mute")) {
-        post(CMD_MUTE, 0);
+    } else if (!strcmp(verb, "pair")) {
+        post(CMD_PAIR, 0);
     } else if (!strcmp(verb, "wake")) {
         post(CMD_WAKE, 0);
     } else if (!strcmp(verb, "search")) {
@@ -699,6 +1067,33 @@ static void event(const char *verb)
         int app = slot_to_app(atoi(verb + 7));
         if (app >= 0) {
             post(CMD_LAUNCH, app);
+        }
+    } else if (!strncmp(verb, "key.", 4)) {
+        for (size_t i = 0; i < N_KEYS; i++) {
+            if (strcmp(KEYS[i].verb, verb + 4) == 0) {
+                bool guarded = !strcmp(KEYS[i].verb, "power") || !strcmp(KEYS[i].verb, "source");
+                if (guarded) {
+                    int64_t now = esp_timer_get_time();
+                    if (s_armed != (int) i || now - s_armed_us > (int64_t) ARM_MS * 1000) {
+                        s_armed = (int) i;
+                        s_armed_us = now;
+                        s_dirty = true;     /* the key becomes a question */
+                        return;
+                    }
+                    s_armed = -1;
+                }
+                /* Immediate local feedback for the level keys (TOUCH.md
+                 * rule 6): show what the tap asked for now; the read-back
+                 * corrects it within the same command. */
+                if (i <= 1) {
+                    lock();
+                    s_tv.volume += i == 0 ? (s_tv.volume < 100) : -(s_tv.volume > 0);
+                    unlock();
+                    s_dirty = true;
+                }
+                post(CMD_KEY, (int) i);
+                return;
+            }
         }
     }
 }
@@ -715,13 +1110,18 @@ static void tick(void)
 {
     if (!s_open) {
         /* First tick after view(): the worker starts here rather than in
-         * init() so a set that never opens this app never runs its search. */
+         * init() so a set that never opens this app never runs its search.
+         * 8 KiB of stack: the TLS handshake for the channel happens on it. */
         s_open = true;
         if (!s_worker) {
-            xTaskCreate(worker, "samsung", 6144, NULL, 4, &s_worker);
+            xTaskCreate(worker, "samsung", 8192, NULL, 4, &s_worker);
         }
         redraw();
         return;
+    }
+    if (s_armed >= 0 && esp_timer_get_time() - s_armed_us >= (int64_t) ARM_MS * 1000) {
+        s_armed = -1;       /* the question expired unanswered */
+        s_dirty = true;
     }
     if (s_dirty) {
         s_dirty = false;
