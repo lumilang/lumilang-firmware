@@ -222,7 +222,9 @@ static void cmd_setup(char *args)
 
     strlcpy(work, args, sizeof(work));
     v = field(work, "bus");
-    c.bus = (v && strcmp(v, "spi") == 0) ? PANEL_BUS_SPI : PANEL_BUS_I80;
+    c.bus = (v && strcmp(v, "spi") == 0) ? PANEL_BUS_SPI
+          : (v && strcmp(v, "rgb") == 0) ? PANEL_BUS_RGB
+          : PANEL_BUS_I80;
 
     strlcpy(work, args, sizeof(work));
     c.width = int_field(work, "w", 0);
@@ -234,6 +236,30 @@ static void cmd_setup(char *args)
     c.touch_sda = int_field(work, "tsda", -1);
     strlcpy(work, args, sizeof(work));
     c.touch_scl = int_field(work, "tscl", -1);
+    strlcpy(work, args, sizeof(work));
+    v = field(work, "tctrl");
+    strlcpy(c.touch_controller, v ? v : "", sizeof(c.touch_controller));
+
+    /* The rgb timing, as one list for the same reason sig and data are lists:
+     * eight numbers that are meaningless apart and that must arrive together
+     * or not at all. The last is a bit set, because four flags with four
+     * field names is four more chances to carry three of them. */
+    strlcpy(work, args, sizeof(work));
+    int rgb[8] = {0};
+    int nrgb = int_list(field(work, "rgb"), rgb, 8, 0);
+    if (nrgb >= 8) {
+        c.rgb.pclk_hz = rgb[0];
+        c.rgb.hpw = rgb[1];
+        c.rgb.hbp = rgb[2];
+        c.rgb.hfp = rgb[3];
+        c.rgb.vpw = rgb[4];
+        c.rgb.vbp = rgb[5];
+        c.rgb.vfp = rgb[6];
+        c.rgb.hsync_idle_low = (rgb[7] & 1) != 0;
+        c.rgb.vsync_idle_low = (rgb[7] & 2) != 0;
+        c.rgb.de_idle_high   = (rgb[7] & 4) != 0;
+        c.rgb.pclk_neg       = (rgb[7] & 8) != 0;
+    }
 
     strlcpy(work, args, sizeof(work));
     int nsig = int_list(field(work, "sig"), c.sig, 7, -1);
@@ -260,15 +286,33 @@ static void cmd_setup(char *args)
      * that fails them would be stored, read back, rejected at the next boot
      * and replaced by the fallback - which looks like the send having worked
      * and the probe having been wrong. */
-    if (c.width <= 0 || c.height <= 0 || nsig < 6 || c.sig[0] < 0) {
+    /* An rgb map fills five of the seven signal slots - de, vsync, hsync,
+     * pclk, backlight - so demanding six of them would refuse every one of
+     * them. The count that matters is per bus. */
+    int need_sig = (c.bus == PANEL_BUS_RGB) ? 5 : 6;
+    if (c.width <= 0 || c.height <= 0 || nsig < need_sig || c.sig[0] < 0) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"does not describe a "
-             "panel\",\"w\":%d,\"h\":%d,\"sig0\":%d,\"nsig\":%d}",
-             c.width, c.height, c.sig[0], nsig);
+             "panel\",\"w\":%d,\"h\":%d,\"sig0\":%d,\"nsig\":%d,\"need\":%d}",
+             c.width, c.height, c.sig[0], nsig, need_sig);
         return;
     }
-    if (c.bus == PANEL_BUS_I80 && c.data_width <= 0) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an i80 bus with no "
-             "data lines\"}");
+    if (c.bus != PANEL_BUS_SPI && c.data_width <= 0) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"a parallel bus with "
+             "no data lines\"}");
+        return;
+    }
+    /* Stored, read back, refused at the next boot and replaced by the
+     * fallback is what a missing pixel clock would look like from outside -
+     * indistinguishable from the send having worked and the probe having been
+     * wrong. So it is refused here, where there is somebody to tell. */
+    if (c.bus == PANEL_BUS_RGB
+        && (c.rgb.pclk_hz <= 0 || c.sig[1] < 0 || c.sig[2] < 0 || c.sig[3] < 0)) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an rgb panel with no "
+             "timing\",\"pclk_hz\":%d,\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
+             "\"note\":\"an rgb panel has no controller holding its geometry - "
+             "the timing is the driver, so a configuration without one has "
+             "nothing to send\"}",
+             c.rgb.pclk_hz, c.sig[1], c.sig[2], c.sig[3]);
         return;
     }
 

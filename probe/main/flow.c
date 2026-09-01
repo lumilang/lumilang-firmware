@@ -387,11 +387,45 @@ void probe_flow_run(void)
             snprintf(one, sizeof(one), "%s%d", i ? "," : "", b->data[i]);
             strlcat(d, one, sizeof(d));
         }
-        probe_emitf("{\"t\":\"config\",\"pins\":{\"wr\":%d,\"rd\":%d,"
-                    "\"dc\":%d,\"cs\":%d,\"rst\":%d,\"backlight\":%d,"
-                    "\"data_width\":%d,\"data\":[%s]}}",
-                    b->sig[0], b->sig[1], b->sig[2], b->sig[3],
-                    b->sig[4], b->sig[5], b->data_width, d);
+        /* The signal slots are packed per bus and the roles are not the same
+         * ones. An rgb map's five are DE, vsync, hsync, pclk and the backlight;
+         * printing them under an i80 map's names put the backlight two slots
+         * off its real pin and called the pixel clock "cs". Every field was
+         * present and every one of them was a different pin's number, which is
+         * the worst shape a handover can take - the receiver cannot tell. */
+        if (b->bus == BUS_RGB) {
+            probe_emitf("{\"t\":\"config\",\"pins\":{\"de\":%d,"
+                        "\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
+                        "\"backlight\":%d,\"data_width\":%d,\"data\":[%s]}}",
+                        b->sig[0], b->sig[1], b->sig[2], b->sig[3],
+                        b->sig[4], b->data_width, d);
+            /* And the timing, which on this bus is not a detail of the driver -
+             * it IS the driver. There is no controller on the far end holding
+             * the geometry between boots, so a panel that comes up on a
+             * generated default where this run needed a corrected one shows
+             * precisely the fault the correction removed. @req WEB-3 */
+            pl_rgb_timing_t t;
+            if (probe_panel_rgb_used(&t)) {
+                probe_emitf("{\"t\":\"config\",\"rgb\":{\"pclk_hz\":%d,"
+                            "\"hpw\":%d,\"hbp\":%d,\"hfp\":%d,\"vpw\":%d,"
+                            "\"vbp\":%d,\"vfp\":%d,\"hsync_idle_low\":%s,"
+                            "\"vsync_idle_low\":%s,\"de_idle_high\":%s,"
+                            "\"pclk_neg\":%s}}",
+                            t.pclk_hz, t.hsync_pulse_width, t.hsync_back_porch,
+                            t.hsync_front_porch, t.vsync_pulse_width,
+                            t.vsync_back_porch, t.vsync_front_porch,
+                            t.hsync_idle_low ? "true" : "false",
+                            t.vsync_idle_low ? "true" : "false",
+                            t.de_idle_high ? "true" : "false",
+                            t.pclk_active_neg ? "true" : "false");
+            }
+        } else {
+            probe_emitf("{\"t\":\"config\",\"pins\":{\"wr\":%d,\"rd\":%d,"
+                        "\"dc\":%d,\"cs\":%d,\"rst\":%d,\"backlight\":%d,"
+                        "\"data_width\":%d,\"data\":[%s]}}",
+                        b->sig[0], b->sig[1], b->sig[2], b->sig[3],
+                        b->sig[4], b->sig[5], b->data_width, d);
+        }
     }
 
     /* bl_low and invert are in here because the config lines, not NVS, are now
@@ -412,8 +446,9 @@ void probe_flow_run(void)
 
     int tsda = -1, tscl = -1;
     if (probe_last_i2c_bus(&tsda, &tscl)) {
-        probe_emitf("{\"t\":\"config\",\"touch\":{\"sda\":%d,\"scl\":%d}}",
-                    tsda, tscl);
+        probe_emitf("{\"t\":\"config\",\"touch\":{\"sda\":%d,\"scl\":%d,"
+                    "\"controller\":\"%s\"}}",
+                    tsda, tscl, probe_last_i2c_chip());
     } else {
         probe_emitf("{\"t\":\"config\",\"touch\":null}");
     }

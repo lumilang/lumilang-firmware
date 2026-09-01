@@ -1,4 +1,5 @@
 /* @req HW-1
+ * @req HW-10
  *
  * Bringing up one known panel, and handing it to LVGL.
  *
@@ -17,7 +18,12 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_touch_ft5x06.h"
+#include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
+#include "soc/soc_caps.h"
+#if SOC_LCD_RGB_SUPPORTED
+#include "esp_lcd_panel_rgb.h"
+#endif
 #include "esp_timer.h"
 #include "lvgl.h"
 
@@ -32,7 +38,7 @@ static panel_config_t         s_cfg;
 
 void panel_display_backlight(bool on)
 {
-    int pin = s_cfg.sig[s_cfg.bus == PANEL_BUS_SPI ? 6 : 5];
+    int pin = s_cfg.sig[panel_backlight_slot(s_cfg.bus)];
     if (pin < 0) {
         return;
     }
@@ -129,46 +135,154 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
                                     &iocfg, io);
 }
 
+/* An rgb panel, brought up from the timing the probe ended on.
+ *
+ * Nothing is sent to it. There is no command bus and no init sequence - the
+ * peripheral starts shifting pixels and the panel either locks to them or
+ * does not - so everything that could be wrong here is in the numbers, which
+ * is why they travel with the pin map rather than being regenerated.
+ *
+ * The frame buffer is the whole panel at once, which at 800x480 and 16 bpp is
+ * 750 kB and has no version that fits in internal SRAM. So this path needs
+ * PSRAM, and saying that in a sentence is worth more than returning the
+ * driver's ESP_ERR_NO_MEM. */
+#if SOC_LCD_RGB_SUPPORTED
+static esp_err_t start_rgb(const panel_config_t *c)
+{
+    size_t fb = (size_t) c->width * c->height * 2;
+    size_t psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    if (psram < fb) {
+        ESP_LOGE(TAG, "an rgb frame buffer is the whole panel at once - "
+                      "%dx%d at 16bpp is %u bytes - and this board has %u "
+                      "bytes of usable PSRAM", c->width, c->height,
+                 (unsigned) fb, (unsigned) psram);
+        return ESP_ERR_NO_MEM;
+    }
+
+    esp_lcd_rgb_panel_config_t cfg = {
+        .clk_src = LCD_CLK_SRC_DEFAULT,
+        .timings = {
+            .pclk_hz = (uint32_t) c->rgb.pclk_hz,
+            .h_res = (uint32_t) c->width,
+            .v_res = (uint32_t) c->height,
+            .hsync_pulse_width = (uint32_t) c->rgb.hpw,
+            .hsync_back_porch = (uint32_t) c->rgb.hbp,
+            .hsync_front_porch = (uint32_t) c->rgb.hfp,
+            .vsync_pulse_width = (uint32_t) c->rgb.vpw,
+            .vsync_back_porch = (uint32_t) c->rgb.vbp,
+            .vsync_front_porch = (uint32_t) c->rgb.vfp,
+            .flags = {
+                .hsync_idle_low = c->rgb.hsync_idle_low,
+                .vsync_idle_low = c->rgb.vsync_idle_low,
+                .de_idle_high = c->rgb.de_idle_high,
+                .pclk_active_neg = c->rgb.pclk_neg,
+            },
+        },
+        .data_width = 16,
+        .bits_per_pixel = 16,
+        /* Two buffers here, where the probe uses one. The probe draws static
+         * strips and double buffering would show it half-frames; an
+         * application animates, and tearing is what the second buffer is for.
+         * 800x480 costs 1.5 MB of the 8 MB part. */
+        .num_fbs = 2,
+        .hsync_gpio_num = c->sig[2],
+        .vsync_gpio_num = c->sig[1],
+        .de_gpio_num = c->sig[0],
+        .pclk_gpio_num = c->sig[3],
+        .disp_gpio_num = -1,
+        .flags = { .fb_in_psram = 1 },
+    };
+    for (int i = 0; i < 16; i++) {
+        cfg.data_gpio_nums[i] = c->data[i];
+    }
+
+    esp_err_t err = esp_lcd_new_rgb_panel(&cfg, &s_panel);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "the rgb peripheral refused these pins or this timing "
+                      "(%s)", esp_err_to_name(err));
+        s_panel = NULL;
+        return err;
+    }
+    ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
+    ESP_LOGI(TAG, "rgb panel scanning: %dx%d at %d Hz, de %d vsync %d hsync %d "
+                  "pclk %d", c->width, c->height, c->rgb.pclk_hz,
+             c->sig[0], c->sig[1], c->sig[2], c->sig[3]);
+    return ESP_OK;
+}
+#endif
+
 esp_err_t panel_display_start(const panel_config_t *c)
 {
     s_cfg = *c;
 
-    int bl = c->sig[c->bus == PANEL_BUS_SPI ? 6 : 5];
+    int bl = c->sig[panel_backlight_slot(c->bus)];
     if (bl >= 0) {
         gpio_config_t g = {.pin_bit_mask = 1ULL << bl, .mode = GPIO_MODE_OUTPUT};
         gpio_config(&g);
         panel_display_backlight(false);     /* dark until there is something */
     }
 
-    esp_lcd_panel_io_handle_t io = NULL;
-    ESP_ERROR_CHECK(open_bus(c, &io));
+    if (c->bus == PANEL_BUS_RGB) {
+#if SOC_LCD_RGB_SUPPORTED
+        esp_err_t r = start_rgb(c);
+        if (r != ESP_OK) {
+            return r;
+        }
+#else
+        /* Not a property of this build - a property of the die. The classic
+         * ESP32 has no LCD_CAM peripheral at all, so there is nothing here to
+         * enable and nothing to work around. */
+        ESP_LOGE(TAG, "this configuration is an rgb panel and this chip has no "
+                      "rgb peripheral to drive one with");
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+    } else {
+        esp_lcd_panel_io_handle_t io = NULL;
+        ESP_ERROR_CHECK(open_bus(c, &io));
 
-    esp_lcd_panel_dev_config_t dev = {
+        esp_lcd_panel_dev_config_t dev = {
         .reset_gpio_num = c->sig[c->bus == PANEL_BUS_SPI ? 5 : 4],
         .rgb_ele_order = c->bgr ? LCD_RGB_ELEMENT_ORDER_BGR
                                 : LCD_RGB_ELEMENT_ORDER_RGB,
         .bits_per_pixel = 16,
         .flags.reset_active_high = false,
     };
-    if (strstr(c->controller, "9488")) {
-        ESP_ERROR_CHECK(esp_lcd_new_panel_ili9488(io, &dev, c->width * 40,
-                                                  &s_panel));
-    } else {
-        ESP_ERROR_CHECK(esp_lcd_new_panel_ili9341(io, &dev, &s_panel));
+        if (strstr(c->controller, "9488")) {
+            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9488(io, &dev, c->width * 40,
+                                                      &s_panel));
+        } else {
+            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9341(io, &dev, &s_panel));
+        }
+        ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
+        ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
+        if (c->invert) {
+            ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
+        }
+        ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
     }
-    ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
-    ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
 
     /* Order matters: swapping the axes after mirroring mirrors the wrong one.
-     * The probe reports these three together for the same reason. */
+     * The probe reports these three together for the same reason.
+     *
+     * On an rgb bus these are a software transform costing a full-frame copy
+     * per draw, and the driver may refuse them outright. A refusal is worth a
+     * line in the log and is not worth failing over: an upside-down panel is
+     * still a panel, and this is a wall display rather than an instrument. */
+    esp_err_t rot = ESP_OK;
     if (c->swap_xy) {
-        ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(s_panel, true));
+        rot = esp_lcd_panel_swap_xy(s_panel, true);
     }
-    ESP_ERROR_CHECK(esp_lcd_panel_mirror(s_panel, c->mirror_x, c->mirror_y));
-    if (c->invert) {
-        ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
+    esp_err_t mir = esp_lcd_panel_mirror(s_panel, c->mirror_x, c->mirror_y);
+    if (rot != ESP_OK || mir != ESP_OK) {
+        if (c->bus == PANEL_BUS_RGB) {
+            ESP_LOGW(TAG, "this rgb panel will not rotate or mirror in the "
+                          "driver - the picture may be flipped");
+        } else {
+            ESP_ERROR_CHECK(rot);
+            ESP_ERROR_CHECK(mir);
+        }
     }
-    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
 
     lv_init();
     s_lv_disp = lv_display_create(c->width, c->height);
@@ -201,8 +315,19 @@ esp_err_t panel_display_start(const panel_config_t *c)
         };
         i2c_master_bus_handle_t bus = NULL;
         if (i2c_new_master_bus(&bcfg, &bus) == ESP_OK) {
+            /* Two controllers, two addresses, and the probe already knows
+             * which answered - it scans the bus and reports the part by name.
+             * Compiling in one of them is how a board with the other comes up
+             * with a working screen and a dead touchscreen, which reads as a
+             * hardware fault and is not one. The named one is tried first and
+             * the other is still tried after it, because a name is evidence
+             * and the address is the thing that actually answers. */
+            bool want_gt911 = strstr(c->touch_controller, "GT911") != NULL
+                           || strstr(c->touch_controller, "gt911") != NULL;
             esp_lcd_panel_io_handle_t tio = NULL;
-            esp_lcd_panel_io_i2c_config_t tcfg = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
+            esp_lcd_panel_io_i2c_config_t tcfg =
+                want_gt911 ? (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG()
+                           : (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
             if (esp_lcd_new_panel_io_i2c(bus, &tcfg, &tio) == ESP_OK) {
                 esp_lcd_touch_config_t tp = {
                     .x_max = c->width,
@@ -217,9 +342,27 @@ esp_err_t panel_display_start(const panel_config_t *c)
                               .mirror_x = c->mirror_x,
                               .mirror_y = c->mirror_y},
                 };
-                if (esp_lcd_touch_new_i2c_ft5x06(tio, &tp, &s_touch) != ESP_OK) {
-                    ESP_LOGW(TAG, "touch controller did not answer - carrying "
-                                  "on without it");
+                esp_err_t t = want_gt911
+                    ? esp_lcd_touch_new_i2c_gt911(tio, &tp, &s_touch)
+                    : esp_lcd_touch_new_i2c_ft5x06(tio, &tp, &s_touch);
+                if (t != ESP_OK) {
+                    ESP_LOGW(TAG, "%s did not answer - trying the other one",
+                             want_gt911 ? "GT911" : "FT5x06");
+                    esp_lcd_panel_io_del(tio);
+                    tio = NULL;
+                    esp_lcd_panel_io_i2c_config_t alt =
+                        want_gt911 ? (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG()
+                                   : (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
+                    if (esp_lcd_new_panel_io_i2c(bus, &alt, &tio) == ESP_OK) {
+                        t = want_gt911
+                            ? esp_lcd_touch_new_i2c_ft5x06(tio, &tp, &s_touch)
+                            : esp_lcd_touch_new_i2c_gt911(tio, &tp, &s_touch);
+                    }
+                }
+                if (t != ESP_OK) {
+                    ESP_LOGW(TAG, "no touch controller answered on sda %d scl "
+                                  "%d - carrying on without it",
+                             c->touch_sda, c->touch_scl);
                 }
             }
         }

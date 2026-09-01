@@ -118,6 +118,25 @@ bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
     put_bool(h, "invert", invert);
     put_i32(h, "tsda", touch_sda);
     put_i32(h, "tscl", touch_scl);
+    nvs_set_str(h, "tctrl", probe_last_i2c_chip());
+    /* On an rgb bus the timing is the driver, so a pin map without it is not
+     * a configuration. Writing the pins and not the numbers would leave a
+     * store the panel loads, checks, refuses and replaces with its fallback -
+     * which looks from outside like the probe having been wrong. */
+    pl_rgb_timing_t t;
+    if (b->bus == BUS_RGB && probe_panel_rgb_used(&t)) {
+        put_i32(h, "rpclk", t.pclk_hz);
+        put_i32(h, "rhpw", t.hsync_pulse_width);
+        put_i32(h, "rhbp", t.hsync_back_porch);
+        put_i32(h, "rhfp", t.hsync_front_porch);
+        put_i32(h, "rvpw", t.vsync_pulse_width);
+        put_i32(h, "rvbp", t.vsync_back_porch);
+        put_i32(h, "rvfp", t.vsync_front_porch);
+        put_bool(h, "rhsl", t.hsync_idle_low);
+        put_bool(h, "rvsl", t.vsync_idle_low);
+        put_bool(h, "rdeh", t.de_idle_high);
+        put_bool(h, "rpn", t.pclk_active_neg);
+    }
 
     err = nvs_commit(h);
     nvs_close(h);

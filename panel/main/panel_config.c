@@ -67,6 +67,15 @@ static bool get_bool(nvs_handle_t h, const char *k)
     return nvs_get_u8(h, k, &v) == ESP_OK && v;
 }
 
+int panel_backlight_slot(panel_bus_t bus)
+{
+    switch (bus) {
+    case PANEL_BUS_SPI: return 6;    /* sck mosi miso cs dc rst BL */
+    case PANEL_BUS_RGB: return 4;    /* de vsync hsync pclk BL */
+    default:            return 5;    /* wr rd dc cs rst BL */
+    }
+}
+
 esp_err_t panel_config_load(panel_config_t *out)
 {
     esp_err_t err = nvs_flash_init();
@@ -125,9 +134,34 @@ esp_err_t panel_config_load(panel_config_t *out)
     out->invert     = get_bool(h, "invert");
     get_i32(h, "tsda", &out->touch_sda, -1);
     get_i32(h, "tscl", &out->touch_scl, -1);
+    n = sizeof(out->touch_controller);
+    if (nvs_get_str(h, "tctrl", out->touch_controller, &n) != ESP_OK) {
+        out->touch_controller[0] = '\0';
+    }
+    get_i32(h, "rpclk", &out->rgb.pclk_hz, 0);
+    get_i32(h, "rhpw", &out->rgb.hpw, 0);
+    get_i32(h, "rhbp", &out->rgb.hbp, 0);
+    get_i32(h, "rhfp", &out->rgb.hfp, 0);
+    get_i32(h, "rvpw", &out->rgb.vpw, 0);
+    get_i32(h, "rvbp", &out->rgb.vbp, 0);
+    get_i32(h, "rvfp", &out->rgb.vfp, 0);
+    out->rgb.hsync_idle_low = get_bool(h, "rhsl");
+    out->rgb.vsync_idle_low = get_bool(h, "rvsl");
+    out->rgb.de_idle_high   = get_bool(h, "rdeh");
+    out->rgb.pclk_neg       = get_bool(h, "rpn");
     out->from_nvs = true;
     nvs_close(h);
 
+    /* An rgb configuration with no pixel clock is not a configuration. There
+     * is no controller to ask for a default and nothing to fall back on: the
+     * panel would be handed a zero clock and shift nothing, which looks
+     * exactly like a dead board. */
+    if (out->bus == PANEL_BUS_RGB && out->rgb.pclk_hz <= 0) {
+        ESP_LOGW(TAG, "stored rgb configuration carries no pixel clock - "
+                      "using the compiled-in board");
+        fallback(out);
+        return ESP_ERR_INVALID_STATE;
+    }
     if (out->width <= 0 || out->height <= 0 || out->sig[0] < 0) {
         ESP_LOGW(TAG, "stored configuration does not describe a panel "
                       "(%dx%d, first signal %d) - using the compiled-in board",
@@ -204,6 +238,18 @@ esp_err_t panel_config_store(const panel_config_t *c)
     put_bool(h, "invert", c->invert);
     put_i32(h, "tsda", c->touch_sda);
     put_i32(h, "tscl", c->touch_scl);
+    nvs_set_str(h, "tctrl", c->touch_controller);
+    put_i32(h, "rpclk", c->rgb.pclk_hz);
+    put_i32(h, "rhpw", c->rgb.hpw);
+    put_i32(h, "rhbp", c->rgb.hbp);
+    put_i32(h, "rhfp", c->rgb.hfp);
+    put_i32(h, "rvpw", c->rgb.vpw);
+    put_i32(h, "rvbp", c->rgb.vbp);
+    put_i32(h, "rvfp", c->rgb.vfp);
+    put_bool(h, "rhsl", c->rgb.hsync_idle_low);
+    put_bool(h, "rvsl", c->rgb.vsync_idle_low);
+    put_bool(h, "rdeh", c->rgb.de_idle_high);
+    put_bool(h, "rpn", c->rgb.pclk_neg);
 
     err = nvs_commit(h);
     nvs_close(h);
