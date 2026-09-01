@@ -21,6 +21,7 @@
  */
 /* @req PLG-19 */
 #include "cap_wol.h"
+#include "wol_frame.h"
 
 #include <string.h>
 #include <sys/socket.h>
@@ -56,11 +57,8 @@ esp_err_t cap_wol_wake(const uint8_t mac[6], const char *last_ip)
         return up;
     }
 
-    uint8_t pkt[6 + 16 * 6];
-    memset(pkt, 0xFF, 6);
-    for (int i = 0; i < 16; i++) {
-        memcpy(pkt + 6 + i * 6, mac, 6);
-    }
+    uint8_t pkt[WOL_FRAME_LEN];
+    size_t n = wol_frame(mac, pkt);
 
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (fd < 0) {
@@ -71,13 +69,13 @@ esp_err_t cap_wol_wake(const uint8_t mac[6], const char *last_ip)
     setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof(one));
 
     int sent = 0;
-    if (send_to(fd, pkt, sizeof(pkt), "255.255.255.255") == 0) {
+    if (send_to(fd, pkt, n, "255.255.255.255") == 0) {
         sent++;
     } else {
         ESP_LOGW(TAG, "broadcast copy could not be sent (no broadcast "
                       "domain on this link - expected in the emulator)");
     }
-    if (last_ip && send_to(fd, pkt, sizeof(pkt), last_ip) == 0) {
+    if (last_ip && send_to(fd, pkt, n, last_ip) == 0) {
         sent++;
     }
     close(fd);

@@ -34,6 +34,12 @@
 
 #include "cap_tcp.h"
 #include "cap_ws.h"
+#include "ws_wire.h"
+
+/* ws_wire.h names mbedTLS's flags without including mbedTLS; the host test
+ * relies on these being the same numbers the handshake reads. */
+_Static_assert(WS_PIN_NOT_TRUSTED == MBEDTLS_X509_BADCERT_NOT_TRUSTED, "pin flag");
+_Static_assert(WS_PIN_OTHER == MBEDTLS_X509_BADCERT_OTHER, "pin flag");
 
 static const char *TAG = "cap.ws";
 
@@ -62,37 +68,21 @@ struct cap_ws {
 static SemaphoreHandle_t s_pin_lock;
 static struct {
     const uint8_t *pin;
-    uint8_t seen[32];
-    bool seen_valid;
-    bool mismatch;
+    ws_pin_state_t st;
 } s_vrfy;
 static mbedtls_x509_crt s_dummy_ca;   /* mbedTLS wants a chain pointer; never consulted */
 
+/* The decision is ws_pin_decide (ws_wire.c), where a host test can see it;
+ * this is only the hashing and the plumbing around it. */
 static int verify_cb(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
 {
     (void) ctx;
-    if (depth != 0) {
-        /* Only the leaf carries the identity we pin. Whatever chain the peer
-         * sent above it is neither trusted nor needed. */
-        *flags = 0;
-        return 0;
-    }
     uint8_t fp[32];
-    if (mbedtls_sha256(crt->raw.p, crt->raw.len, fp, 0) != 0) {
-        *flags |= MBEDTLS_X509_BADCERT_OTHER;
-        return 0;
+    const uint8_t *hashed = NULL;
+    if (depth == 0 && mbedtls_sha256(crt->raw.p, crt->raw.len, fp, 0) == 0) {
+        hashed = fp;
     }
-    memcpy(s_vrfy.seen, fp, sizeof(fp));
-    s_vrfy.seen_valid = true;
-    if (s_vrfy.pin && memcmp(fp, s_vrfy.pin, sizeof(fp)) != 0) {
-        /* Leave the flags as mbedTLS set them (self-signed, unknown issuer)
-         * and add ours; the handshake fails and nothing above TLS is sent. */
-        s_vrfy.mismatch = true;
-        *flags |= MBEDTLS_X509_BADCERT_NOT_TRUSTED;
-        return 0;
-    }
-    /* Pinned and matching, or first use: this certificate is the peer. */
-    *flags = 0;
+    *flags = ws_pin_decide(depth, hashed, s_vrfy.pin, *flags, &s_vrfy.st);
     return 0;
 }
 
@@ -211,31 +201,15 @@ static int send_frame(cap_ws_t *ws, uint8_t opcode, const void *payload, size_t 
     if (ws->dead) {
         return -1;
     }
-    if (len > 65535) {
-        return -1;      /* nothing this serves sends a message that size */
-    }
-    uint8_t *frame = malloc(len + 8);
+    uint8_t *frame = malloc(len + WS_FRAME_OVERHEAD);
     if (!frame) {
         return -1;
     }
-    size_t i = 0;
-    frame[i++] = 0x80 | opcode;                 /* FIN, one frame per message */
-    if (len < 126) {
-        frame[i++] = 0x80 | (uint8_t) len;      /* client frames are masked */
-    } else {
-        frame[i++] = 0x80 | 126;
-        frame[i++] = (uint8_t) (len >> 8);
-        frame[i++] = (uint8_t) len;
-    }
-    uint32_t r = esp_random();
-    uint8_t mask[4] = { r >> 24, r >> 16, r >> 8, r };
-    memcpy(frame + i, mask, 4);
-    i += 4;
-    const uint8_t *p = payload;
-    for (size_t k = 0; k < len; k++) {
-        frame[i + k] = p[k] ^ mask[k & 3];
-    }
-    int rc = io_write(ws, frame, i + len);
+    /* The layout is ws_frame_encode's; the only thing this side adds is a
+     * mask the peer cannot predict, which is what the mask is for. */
+    size_t n = ws_frame_encode(opcode, payload, len, esp_random(), frame,
+                               len + WS_FRAME_OVERHEAD);
+    int rc = n ? io_write(ws, frame, n) : -1;
     free(frame);
     return rc;
 }
@@ -251,40 +225,31 @@ static int recv_frame(cap_ws_t *ws, uint8_t *opcode, bool *fin, char *buf,
     if (rc <= 0) {
         return rc;
     }
-    *fin = (h[0] & 0x80) != 0;
-    *opcode = h[0] & 0x0f;
-    bool masked = (h[1] & 0x80) != 0;
-    size_t plen = h[1] & 0x7f;
-    if (plen == 126) {
-        uint8_t e[2];
-        if (io_read_n(ws, e, 2, FRAME_TIMEOUT_MS) <= 0) {
-            return -1;
-        }
-        plen = ((size_t) e[0] << 8) | e[1];
-    } else if (plen == 127) {
+    ws_head_t hd;
+    ws_head_parse(h, &hd);
+    *fin = hd.fin;
+    *opcode = hd.opcode;
+    size_t plen = hd.len;
+    if (hd.ext) {
         uint8_t e[8];
-        if (io_read_n(ws, e, 8, FRAME_TIMEOUT_MS) <= 0) {
+        if (io_read_n(ws, e, hd.ext, FRAME_TIMEOUT_MS) <= 0) {
             return -1;
         }
-        /* Anything needing the top four bytes is not for this device. */
-        if (e[0] | e[1] | e[2] | e[3]) {
+        if (!ws_ext_len(e, hd.ext, &plen)) {
             ws->dead = true;
             return -1;
         }
-        plen = ((size_t) e[4] << 24) | ((size_t) e[5] << 16) | ((size_t) e[6] << 8) | e[7];
     }
     uint8_t mask[4] = { 0 };
-    if (masked && io_read_n(ws, mask, 4, FRAME_TIMEOUT_MS) <= 0) {
+    if (hd.masked && io_read_n(ws, mask, 4, FRAME_TIMEOUT_MS) <= 0) {
         return -1;
     }
     size_t keep = plen < len - 1 ? plen : len - 1;
     if (keep && io_read_n(ws, buf, keep, FRAME_TIMEOUT_MS) <= 0) {
         return -1;
     }
-    if (masked) {
-        for (size_t k = 0; k < keep; k++) {
-            buf[k] ^= mask[k & 3];
-        }
+    if (hd.masked) {
+        ws_unmask((uint8_t *) buf, keep, mask);
     }
     if (plen > keep && io_discard(ws, plen - keep) < 0) {
         return -1;
@@ -435,12 +400,12 @@ cap_ws_t *cap_ws_open(const char *host, int port, const char *path, bool tls,
         };
         ws->tls = esp_tls_init();
         int rc = ws->tls ? esp_tls_conn_new_sync(host, (int) strlen(host), port, &cfg, ws->tls) : -1;
-        if (s_vrfy.seen_valid && seen) {
-            memcpy(seen, s_vrfy.seen, 32);
+        if (s_vrfy.st.seen_valid && seen) {
+            memcpy(seen, s_vrfy.st.seen, 32);
         }
         if (rc != 1) {
-            err = s_vrfy.mismatch ? CAP_WS_PIN_MISMATCH
-                : s_vrfy.seen_valid ? CAP_WS_TLS_FAILED
+            err = s_vrfy.st.mismatch ? CAP_WS_PIN_MISMATCH
+                : s_vrfy.st.seen_valid ? CAP_WS_TLS_FAILED
                 : CAP_WS_UNREACHABLE;
             xSemaphoreGive(s_pin_lock);
             ESP_LOGW(TAG, "%s:%d: %s", host, port,
