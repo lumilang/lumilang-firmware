@@ -24,12 +24,26 @@
 
 static const char *TAG = "cap.https";
 
-static esp_err_t run(esp_http_client_handle_t cli, char *buf, size_t cap,
-                     size_t *out_len)
+static esp_err_t run(esp_http_client_handle_t cli, const char *body,
+                     char *buf, size_t cap, size_t *out_len)
 {
-    esp_err_t err = esp_http_client_open(cli, 0);
+    /* open()/write(), not perform(): perform() would need the response to
+     * fit before it is known how large it is. But open() is the low-level
+     * path, and on it the post field is not sent for us - the body has to be
+     * written by hand after the headers. Before this was done every POST
+     * from this capability went out with Content-Length: 0, and the Sonos
+     * mock, which reads the action from the SOAPACTION header and the
+     * arguments from the body, answered every Get* correctly and every Set*
+     * with the arguments missing. The fixture-driven remote is what found
+     * it; nothing before it had ever needed a POST body to arrive. */
+    int blen = body ? (int) strlen(body) : 0;
+    esp_err_t err = esp_http_client_open(cli, blen);
     if (err != ESP_OK) {
         return err;
+    }
+    if (blen > 0 && esp_http_client_write(cli, body, blen) != blen) {
+        esp_http_client_close(cli);
+        return ESP_FAIL;
     }
     int64_t len = esp_http_client_fetch_headers(cli);
     if (len >= (int64_t) cap) {
@@ -64,7 +78,7 @@ esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
     if (!cli) {
         return ESP_ERR_NO_MEM;
     }
-    esp_err_t err = run(cli, buf, cap, out_len);
+    esp_err_t err = run(cli, NULL, buf, cap, out_len);
     esp_http_client_cleanup(cli);
     return err;
 }
@@ -101,8 +115,7 @@ esp_err_t cap_https_post(const char *url, const char *content_type,
             }
         }
     }
-    esp_http_client_set_post_field(cli, body, (int) strlen(body));
-    esp_err_t err = run(cli, buf, cap, out_len);
+    esp_err_t err = run(cli, body, buf, cap, out_len);
     esp_http_client_cleanup(cli);
     return err;
 }
