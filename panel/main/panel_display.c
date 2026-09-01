@@ -330,8 +330,20 @@ esp_err_t panel_display_start(const panel_config_t *c)
                            : (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
             if (esp_lcd_new_panel_io_i2c(bus, &tcfg, &tio) == ESP_OK) {
                 esp_lcd_touch_config_t tp = {
-                    .x_max = c->width,
-                    .y_max = c->height,
+                    /* The controller's own frame, before the swap - which is
+                     * the opposite of the display's. esp_lcd_touch swaps the
+                     * axes first and then mirrors against these maxima, so on
+                     * a board with swap_xy the display's 480x320 is the
+                     * controller's 320x480, and passing the display's way
+                     * round makes every mirrored coordinate arithmetic
+                     * against the wrong number: a touch that lands nowhere
+                     * near the finger, and on a rotated panel one that can
+                     * underflow. The probe reaches the same conclusion in
+                     * probe_touch_open() and it has to be the same convention
+                     * on both sides, because what crosses between them is the
+                     * transform and not the maxima. */
+                    .x_max = c->swap_xy ? c->height : c->width,
+                    .y_max = c->swap_xy ? c->width  : c->height,
                     .rst_gpio_num = -1,
                     .int_gpio_num = -1,
                     /* The panel's transform, applied to taps as well. Without
