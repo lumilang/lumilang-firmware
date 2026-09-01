@@ -313,18 +313,132 @@ that contradict it on bus or on panel size are not offered at all; and no
 verdict may disagree with it. Sizes compare unordered — 480×320 and 320×480 are
 the same glass addressed two ways.
 
-**A bus this build cannot drive is a result.** SPI and i80 are 71.4% of the
-corpus. The other 28.6% — 42 RGB, 17 QSPI, 12 MIPI-DSI, 3 I²C — has no driver
-here, and a board on one of those looks exactly like every SPI and i80 map
-failing, because that is what it is. Saying *"this is an RGB panel and this
-build cannot drive one"* is a shorter path to a working display than six wrong
-SPI maps, and it names the gap instead of hiding it.
+**A bus this build cannot drive is a result.** A board on a bus with no driver
+looks exactly like every SPI and i80 map failing, because that is what it is.
+Saying *"this is an RGB panel and this chip cannot drive one"* is a shorter path
+to a working display than six wrong SPI maps, and it names the gap instead of
+hiding it.
 
 The refusal is only ever made on **exact** evidence: a board file this run
 matched, or a shortlist that came out empty while a complete off-bus map fits.
 It is deliberately not made by comparing scores, and §11 says why.
 
+**And the gap it named got closed, on the silicon that has the hardware.** RGB
+is 16.2% of the corpus and 82% of everything between 160k and 400k pixels;
+§6.1 is how it is driven. What remains refused is QSPI, MIPI-DSI and I²C
+(12.4%), and RGB on a classic ESP32 — where the refusal is now a statement
+about the die rather than about the image. `SOC_LCD_RGB_SUPPORTED` is defined
+in `soc/esp32s3/soc_caps.h` and is not defined for the classic part, which has
+no LCD_CAM peripheral at all. So the same source answers differently on two
+chips because the two chips differ, and the refusal that survives is the true
+one: *"this die has nothing to clock sixteen colour lines out of."*
+
+## 6.1 RGB: driving a shift register instead of a controller
+
+Everything else in §6 is about a controller. You send it commands, it remembers
+a window and a pixel format, and it refreshes its own glass from its own
+memory. An RGB panel is none of that. It is a **shift register with a row
+driver**, and everything a controller would have remembered — where a line
+starts, how wide it is, when the frame restarts — is restated by the host on
+every pixel, out of a frame buffer in PSRAM, forever.
+
+That single fact reshapes the whole search, in three ways.
+
+**There is no init sequence, so a negative result means one less thing.** §6's
+worst defect was one init table for 48 controllers, which made "nothing
+appeared" ambiguous between a wrong map and a wrong sequence. Here there is no
+sequence at all: `esp_lcd_new_rgb_panel` returning `ESP_OK` means the
+peripheral accepted the pins, and if the pins are right something appears.
+
+**Almost every error is visible rather than silent**, and the hierarchy is
+sharp enough to search along:
+
+| what is wrong | what the operator sees |
+|---|---|
+| **pclk on the wrong pin** | **nothing at all** — no clock, nothing shifted |
+| **DE on the wrong pin** | **usually nothing** |
+| sync polarity | a picture, rolling |
+| porches | a picture, shifted, or wrapped with a seam |
+| h/v active size | a picture, torn or slanted |
+| pclk frequency | a picture, flickering or stretched |
+| data line order | a picture, in the wrong colours |
+
+So pclk and DE are the whole game and everything below them degrades into
+something a person can describe. Two things follow.
+
+*The question has to have those descriptions in it.* `discover.saw` offers
+bars / colours / flash / nothing, and none of those is "it rolls", "it is
+shifted" or "it is torn" — which on this bus are the answers carrying the most
+information. Rule 2 of §6's questionnaire says what happens then: the honest
+answer is not on the list, so it is answered anyway and answered wrongly. RGB
+trials therefore ask `rgb.saw`, whose twelve options **are** the table above,
+and each answer maps to a correction that rebuilds the bus. Wrong colours are
+the exception and are not corrected: pixels are landing where they were
+addressed, so that is a verdict with a known cosmetic fault.
+
+*"Nothing at all" is worth spending another attempt on*, because it is the
+signature of one thing. The measured case: two boards in one family differ in
+**exactly one pin** — pclk 42 against pclk 0 — with DE, both syncs, the
+backlight and all sixteen colour lines identical and in the same order. Rank
+either first and the other is a black screen. So a "nothing" answer retries the
+same map with the pixel clock moved, drawn from the pins the corpus has ever
+used as one, minus the pins that map already uses. On that 800×480 wiring the
+map's own colour bus occupies 21, 7, 9, 47, 1, 14 and 45 — most of the
+corpus's pclk column — and its syncs take 39, 40 and 41, so **exactly one
+alternative survives, and it is GPIO 0.** The elimination does the work; the
+search is one extra question.
+
+DE is the other silent failure and is deliberately *not* retried: the corpus's
+DE column is far more concentrated than its pclk column, and a second retried
+pin multiplies the questions rather than adding to them.
+
+**Timing is generated, never looked up.** Only 2 of the 42 RGB entries in the
+corpus say anything about timing at all, and both say it in prose. So the
+starting numbers are per *resolution* — the thing timing actually depends on —
+seeded from the configuration the projects shipping that size converged on, and
+computed from minimal blanking and a 55 Hz clock for a size with no row. A
+board-keyed table would be a lookup wearing a mechanism's clothes, and it would
+be empty for every one of the 21 distinct wirings. What a seed has to be is
+close enough that a picture appears; the operator's description is what
+corrects it.
+
+Two consequences are cheap to state and easy to get wrong:
+
+- **A map with no resolution cannot be driven at all.** There is no controller
+  to ask how big the glass is, so the resolution *is* the driver. Several
+  corpus entries record none, and those are skipped with that as the reason.
+- **The pixel clock is bounded by PSRAM, not by the panel.** The frame buffer
+  is in PSRAM and the DMA reads it there; past about 20 MHz the line runs dry
+  and the picture tears in a way indistinguishable from a timing fault — which
+  would make the operator's description mean the wrong thing, and their
+  description is the only instrument on this bus. So the seed is clamped, and
+  a 1024×600 panel refreshes slowly rather than not at all.
+
+**And it is the riskiest thing the probe does.** The backlight search drives
+one pin, or eight at the weakest strength, while one question is open. An RGB
+trial holds around **twenty push-pull outputs at a megahertz clock** for as long
+as the panel is up, on hardware nobody has identified, and the entire premise
+is that the map might be wrong. So it carries its own consent (`rgb.go`) on top
+of `discover.go`, announces every pin and the clock before asking, and adds one
+exclusion the other buses do not need: **a pin measurement caught something
+*driving* is refused outright**, because loading only ever ranks on SPI and i80
+but here it would be twenty outputs against one. GPIO0 is a strapping pin and
+turns up legitimately as a pixel clock; driving a strap on a running chip is
+safe — it is latched at reset and nothing reads it afterwards — and what is
+never done is trusting it as an input.
+
+One frame buffer, not two. 800×480×16bpp is 750 kB and an 8 MB part would hold
+two, so the reason is not memory: the probe draws its test patterns in
+horizontal strips, and with two buffers each strip would land in whichever is
+the back one and be swapped in, so a pattern written as 24 strips would arrive
+as 24 half-frames and the operator would be asked to describe a picture that
+never existed whole. Tearing is what double buffering is for, and nothing here
+moves.
+
 ### Which controllers can actually be initialised
+
+(For RGB there is nothing to initialise, which is §6.1. What follows is about
+the 71.4% of the corpus that has a controller behind the bus.)
 
 The corpus names **48 distinct controllers**. This build can instantiate six:
 ILI9341 (and ILI9342, which shares its command set), ILI9488 and its IPS
@@ -418,7 +532,9 @@ two different facts, and the search goes the wrong way on one of them.
 | `bl.polarity` | change | whether the backlight is active high or low — measured, not assumed |
 | `bl.glow` | change | which half of the candidate set holds the pin |
 | `discover.go` | confirmation | consent before any pin is driven |
+| `rgb.go` | confirmation | consent for ~20 pins at a pixel clock, which is a bigger commitment than anything else here |
 | `discover.saw` | observation | whether a candidate map put pixels on the glass |
+| `rgb.saw` | observation | *how* an RGB map is wrong — rolling, shifted, torn, flickering — because on that bus those are visible and are the answers that carry the most |
 | `rescue.seen` | observation | whether one bus setting fixed a blank panel |
 | `refine.red` | observation | which colour fault, from how red was corrupted |
 | `refine.edges` | observation | offset or wrong resolution |
@@ -468,6 +584,13 @@ this probe looks for has no such test.
   one at a time in likelihood order. This is why the measurement and
   elimination stages matter so much — they are what makes the linear list
   short enough to walk.
+- **One pin inside an RGB map** — not bisection either, but the reason is the
+  opposite one and it is worth the contrast. A pixel clock on the wrong pin
+  shows *nothing*, so the group test that bisection needs does not exist; what
+  does exist is an answer space of three or four pins, because the map's own
+  sixteen colour lines and three syncs have already claimed most of the pins
+  the corpus ever clocks from. Elimination did the work and the "search" is one
+  question. See §6.1.
 
 ### Orientation is fixed, not reported
 
@@ -554,7 +677,12 @@ Kept because each was a plausible mistake and the corrections are the content.
   no error anywhere. Both now check before, and a line that will not fit is
   replaced by one that says so.
 - **Ranking with the answer missing from the list.** The 7" board, above. The
-  correction is §6, *"the answer has to be in the answer space"*.
+  correction was §6, *"the answer has to be in the answer space"* — refusing
+  rather than mis-identifying, which was right while there was no alternative.
+  The second correction is §6.1: the answer space got bigger. A refusal is the
+  right output only for a board that is genuinely out of reach, and 42 of 259
+  boards were being called out of reach by an image that could have driven them
+  with about 22 kB more flash.
 - **One init sequence for 48 controllers.** Also above. It did not produce a
   wrong answer; it produced answers that could not be interpreted, which took
   longer to notice.
@@ -569,8 +697,17 @@ and arduino-esp32 variants, each with the exact source URL it was read from.
 None are built or flashed.
 
 By bus: **SPI 162 (62.5%)**, RGB 42 (16.2%), i80 23 (8.9%), QSPI 17 (6.6%),
-MIPI-DSI 12 (4.6%), I²C 3. This build drives the first and third — 71.4% — and
-§6 says what happens on the rest.
+MIPI-DSI 12 (4.6%), I²C 3. The S3 build drives the first three — 87.6% — and
+the classic ESP32 build the first and third, 71.4%, because RGB needs a
+peripheral that die does not have. §6 says what happens on the rest.
+
+Of the 42 RGB entries, **39 state a complete map** — four signals and sixteen
+colour lines, all in range — which the ranking counts as **21 distinct
+wirings**, for the reason two paragraphs down. 20 of those 21 are reachable on
+an S3; the one that is not is `esp32_s31_korvo_1`, whose colour bus runs on
+GPIO 33–36 with its syncs on 43 and 44 — octal flash and PSRAM on one set, the
+console UART on the other, and no build can have either. Not one of the 42
+records a timing.
 
 Two uses, and they need opposite treatment:
 
@@ -645,6 +782,20 @@ problem is hard:
 - The SPI path. 116 of the 152 candidate pin maps are SPI and are ranked but
   not yet driven. SPI is also the harder case: 4–6 pins are far less
   distinctive than 16.
+- **The RGB path, entirely.** It is built, both targets compile, the decisions
+  are swept over all 20 reachable corpus wirings offline — and no RGB panel has
+  been driven by it. That gap cannot be closed by the emulator either:
+  `esp_lcd_qemu_rgb` is a QEMU-specific *virtual device*, not the S3's LCD_CAM
+  peripheral, so a passing emulator run would exercise none of the timing,
+  none of the pin assignment and none of the PSRAM frame buffer. The parts
+  that could be checked without hardware have been: the question fits the wire,
+  every seeded timing is a legal frame inside the clock clamp, each correction
+  moves the thing it claims to, and the pixel-clock retry narrows the measured
+  800×480 case to exactly GPIO 0. What is unverified is everything on the other
+  side of the pins.
+- Whether the generated timings actually produce a picture on any real glass.
+  They are seeds, and the design assumes they are wrong in describable ways
+  rather than that they are right.
 - Whether the pull-up resistance estimate is accurate enough to be worth
   quoting. It is reported in bands for that reason.
 
@@ -672,3 +823,9 @@ There is no third statistic, and the reason is §4: a panel's inputs are high
 impedance, so loading **ranks** and never decides. What bus a set of pins
 carries is not a property those pins have while idle. It can be looked up; it
 cannot be measured. Which is why the refusal that ships is the exact one.
+
+None of that changed when RGB became drivable — it only became less often the
+thing that matters. An RGB map on an S3 is now ranked and tried like any other,
+so the question "can measurement tell me this board is out of reach" is only
+asked about QSPI, MIPI-DSI and I²C, and on a classic ESP32 about RGB as well.
+The answer is still no, and the refusal is still the exact one.

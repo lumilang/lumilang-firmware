@@ -830,13 +830,346 @@ static bool verdict_agrees(const probe_candidate_t *c, const probe_board_t *mb)
     return false;
 }
 
-/* The chip kind, for the rules that need it before the scoring pass sets up
- * its own copy. */
-static pl_chip_t chipkind_early(void)
+
+/* ---- rgb: attempting a bus instead of refusing it ----------------------
+ * @req HW-5
+ *
+ * What makes this attemptable at all is that an rgb panel has no controller.
+ * There is nothing to initialise and nothing to get wrong about an init table:
+ * the S3's LCD_CAM peripheral clocks sixteen colour lines, three syncs and a
+ * pixel clock out of a frame buffer, forever, and the panel is a shift
+ * register that either receives that or does not.
+ *
+ * So the failure hierarchy is sharp, and it is the design:
+ *
+ *     pclk on the wrong pin   nothing at all
+ *     DE on the wrong pin     usually nothing
+ *     sync polarity           a picture, rolling
+ *     porches                 a picture, shifted or wrapped
+ *     active size             a picture, torn or slanted
+ *     clock rate              a picture, flickering
+ *     data order              a picture, wrong colours
+ *
+ * Everything below the top two is *visible*, which means the operator can
+ * describe it and pl_rgb_correct can act on the description. Everything at the
+ * top two is silent, which is why "nothing" is the one answer here worth
+ * spending a second attempt on - and why that attempt moves the pixel clock.
+ *
+ * The measured case this is designed against: two boards in one family differ
+ * in exactly one pin, pclk 42 against pclk 0, with DE, both syncs, the
+ * backlight and all sixteen colour lines identical and in the same order. Rank
+ * either of them first and the other is a black screen. That is not a search
+ * over 3e21 possibilities, it is a choice between three or four pins that the
+ * corpus has ever used for a pixel clock.
+ */
+typedef enum {
+    RGBT_DREW,      /* stripes, in the right colours - the map is the board */
+    RGBT_CLOSE,     /* pixels landed and something else is wrong - still a map */
+    RGBT_NOTHING,   /* nothing, after every pixel clock worth trying */
+    RGBT_STOP,      /* the operator stopped */
+    RGBT_REFUSED,   /* not driven, and the reason was named */
+    RGBT_LAMP,      /* the answer was about the backlight, not about this map */
+} rgb_try_t;
+
+/* Consent for the rgb path, asked once a run. Reset by probe_discover. */
+static bool s_rgb_asked, s_rgb_allowed;
+
+/* Every pin one rgb map drives, in the order they are reported. */
+static int rgb_pins(const probe_candidate_t *c, int *out)
 {
-    esp_chip_info_t ci;
-    esp_chip_info(&ci);
-    return (ci.model == CHIP_ESP32) ? PL_CHIP_ESP32 : PL_CHIP_S2_S3;
+    int n = 0;
+    for (int k = 0; k < 4; k++) {           /* de, vsync, hsync, pclk */
+        if (c->sig[k] >= 0) {
+            out[n++] = c->sig[k];
+        }
+    }
+    for (int k = 0; k < c->data_width; k++) {
+        if (c->data[k] >= 0) {
+            out[n++] = c->data[k];
+        }
+    }
+    return n;
+}
+
+static rgb_try_t try_rgb(const probe_candidate_t *c,
+                         const char *const *state, pl_chip_t chip,
+                         unsigned pkgver, unsigned long long spoken_for,
+                         bool *lamp_known, bool *bl_late)
+{
+    pl_rgb_timing_t t;
+    pl_rgb_timing_src_t src = pl_rgb_timing(c->width, c->height, &t);
+    if (src == PL_RGB_TIMING_NONE) {
+        probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"this rgb map states "
+                    "no panel resolution. On a bus with no controller the "
+                    "resolution is not a detail of the driver, it IS the driver "
+                    "- so there is nothing to send and this map is skipped\"}",
+                    c->id);
+        return RGBT_REFUSED;
+    }
+
+    /* Every pin this map wants, checked one at a time before any of them
+     * moves. The scorer has already refused pins the chip reserves and pins an
+     * answer or a scan claimed; what it does not check, because it is only
+     * ever evidence for spi and i80, is a pin measurement caught something
+     * *driving*. Putting a pixel clock onto a live output is a short at
+     * megahertz rather than a test, and this is the one bus where twenty of
+     * them go out at once. */
+    int pins[21];
+    int npins = rgb_pins(c, pins);
+    char cautions[192] = "";
+    for (int i = 0; i < npins; i++) {
+        int p = pins[i];
+        if (probe_pin_is_dangerous(p) || pl_pin_reserved(chip, pkgver, p)) {
+            probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"GPIO %d is "
+                        "reserved by this chip and this map needs it - not "
+                        "driven\",\"pin\":%d}", c->id, p, p);
+            return RGBT_REFUSED;
+        }
+        if ((spoken_for >> p) & 1ULL) {
+            probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"GPIO %d is "
+                        "already accounted for by something this run "
+                        "identified - not driven\",\"pin\":%d}", c->id, p, p);
+            return RGBT_REFUSED;
+        }
+        /* Two measured words mean "something is driving this": `active`, a
+         * pin that changed level while a pull was held, and `unstable`, a pin
+         * whose two readings came back inverted - which nothing passive can
+         * do. Both are refused, and only on this bus: loading is evidence on
+         * spi and i80 and PROBING.md section 4 is emphatic that it ranks
+         * rather than decides. It decides here because the consequence is
+         * different - twenty outputs against one, at a clock. */
+        if (state[p] && (!strcmp(state[p], "active")
+                         || !strcmp(state[p], "unstable"))) {
+            probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb\","
+                        "\"pin\":%d,\"state\":\"%s\",\"msg\":\"GPIO %d "
+                        "measured as %s, which means something else is driving "
+                        "it. Two outputs on one pin is a short rather than a "
+                        "glitch, and this map wants that pin\"}",
+                        c->id, p, state[p], p, state[p]);
+            return RGBT_REFUSED;
+        }
+        const char *care = probe_pin_caution(p);
+        if (care && strlen(cautions) < sizeof(cautions) - 24) {
+            char one[24];
+            snprintf(one, sizeof(one), "%s%d", cautions[0] ? "," : "", p);
+            strlcat(cautions, one, sizeof(cautions));
+        }
+    }
+
+    /* The pixel clock, and its alternatives. Declared first, always - the
+     * corpus is evidence and this map is the specific claim being tested. */
+    static int freq_pins[24];
+    int n_freq = 0;
+    for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT && n_freq < 24; f++) {
+        if (strcmp(PROBE_PIN_FREQ[f].role, "pclk") == 0) {
+            freq_pins[n_freq++] = PROBE_PIN_FREQ[f].pin;
+        }
+    }
+    int alt[PL_RGB_PCLK_TRIES];
+    int n_alt = pl_rgb_pclk_alternatives(c->sig, c->data, c->data_width, chip,
+                                         pkgver, state, spoken_for, freq_pins,
+                                         NULL, n_freq, alt, PL_RGB_PCLK_TRIES);
+
+    /* What is about to happen, as data, before the question that authorises
+     * it. GPIO0 turns up here often and legitimately - it is a real pixel
+     * clock on real boards - and driving a strap on a running chip is safe;
+     * what is not safe is trusting it as an input, and nothing here does. */
+    probe_emitf("{\"t\":\"rgb_plan\",\"id\":\"%s\",\"pins\":%d,\"pclk\":%d,"
+                "\"de\":%d,\"vsync\":%d,\"hsync\":%d,\"size\":\"%dx%d\","
+                "\"timing\":\"%s\",\"pclk_hz\":%d,\"fb_bytes\":%d,"
+                "\"alternatives\":%d,\"straps\":[%s]}",
+                c->id, npins, c->sig[3], c->sig[0], c->sig[1], c->sig[2],
+                t.h_res, t.v_res,
+                src == PL_RGB_TIMING_TABLE ? "a shipped configuration for this "
+                                             "resolution"
+                                           : "computed from the resolution",
+                t.pclk_hz, t.h_res * t.v_res * 2, n_alt, cautions);
+
+    if (!s_rgb_asked) {
+        static const probe_option_t RGBGO[] = {
+            {"go",   "Yes - drive the RGB pins"},
+            {"stop", "No - skip the RGB maps"},
+        };
+        s_rgb_asked = true;
+        /* A separate consent from discover.go, because it is a materially
+         * bigger commitment than anything else this probe does. The backlight
+         * search drives one pin, or eight at the weakest strength, for as long
+         * as a question is open. This holds around twenty push-pull outputs at
+         * a megahertz clock for as long as the panel is up, on a board nobody
+         * has identified - and the whole point of the exercise is that the pin
+         * map might be wrong. */
+        s_rgb_allowed = probe_ask("rgb.go",
+                                  "The next maps are RGB panels: about 20 pins "
+                                  "driven at once, continuously, at a pixel "
+                                  "clock - far more than anything tried so far. "
+                                  "Pins the chip reserves and pins something "
+                                  "else is driving are already excluded. Drive "
+                                  "them?",
+                                  PROBE_UI_BUTTONS, RGBGO, 2, 120000) == 0;
+        if (!s_rgb_allowed) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"rgb maps declined - they stay "
+                        "in the ranking and are not tried, which is a choice "
+                        "about risk rather than a finding about the board\"}");
+        }
+    }
+    if (!s_rgb_allowed) {
+        return RGBT_REFUSED;
+    }
+
+    probe_option_t saw_opts[PL_RGB_SAW_N];
+    for (int i = 0; i < PL_RGB_SAW_N; i++) {
+        saw_opts[i].value = pl_rgb_saw_value(i);
+        saw_opts[i].label = pl_rgb_saw_label(i);
+    }
+    /* The lamp answers are last so trimming them leaves every other index
+     * alone; once the lamp is known there is nothing for either to do. */
+    size_t nsaw = *lamp_known ? PL_RGB_SAW_DARK : PL_RGB_SAW_N;
+
+    probe_candidate_t trial = *c;
+    for (int k = 0; k <= n_alt; k++) {
+        if (k > 0) {
+            trial.sig[3] = (int8_t) alt[k - 1];
+            /* Back to the seed. Nothing appeared, so nothing was described and
+             * no correction was earned - but a lamp detour can have left the
+             * ladder part-way up, and carrying that into a different pin's
+             * trial would attribute one map's correction to another's clock. */
+            (void) pl_rgb_timing(c->width, c->height, &t);
+            trial.width = c->width;
+            trial.height = c->height;
+            probe_emitf("{\"t\":\"rgb_pclk\",\"id\":\"%s\",\"msg\":\"nothing at all "
+                        "appeared, which on this bus means one thing far more "
+                        "often than anything else: no pixel clock, so nothing "
+                        "was shifted. Retrying the same map with the clock on "
+                        "GPIO %d - the corpus's next most common pixel clock "
+                        "that this map does not already use\",\"pclk\":%d,"
+                        "\"was\":%d}", c->id, alt[k - 1], alt[k - 1], c->sig[3]);
+        }
+        /* Every correction rebuilds the bus, because on this bus the timing is
+         * the driver. Bounded, because each rung costs a question. */
+        for (int fix = 0; fix <= PL_RGB_CORRECTIONS; fix++) {
+            probe_panel_rgb_timing(&t);
+            if (!probe_panel_up_candidate(&trial) || !probe_bars()) {
+                probe_emitf("{\"t\":\"note\",\"msg\":\"this map would not "
+                            "initialise - moving on\",\"id\":\"%s\"}", c->id);
+                return RGBT_REFUSED;
+            }
+            int saw;
+            do {
+                saw = probe_ask("rgb.saw", pl_rgb_saw_question(),
+                                PROBE_UI_BUTTONS, saw_opts, nsaw, 120000);
+                if (saw == PL_RGB_SAW_AGAIN && !probe_bars()) {
+                    break;
+                }
+            } while (saw == PL_RGB_SAW_AGAIN);
+
+            if (saw < 0 || saw == PL_RGB_SAW_STOP) {
+                return RGBT_STOP;
+            }
+            if (saw == PL_RGB_SAW_AGAIN) {
+                /* The redraw itself failed, so the loop above gave up rather
+                 * than the operator. Falling through from here would reach the
+                 * "something is on the glass" branch below and turn a panel
+                 * that stopped accepting pixels into a verdict. */
+                probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"the "
+                            "panel stopped accepting draws part-way through, so "
+                            "there is nothing to be described - not a judgement "
+                            "on this map\"}", c->id);
+                return RGBT_REFUSED;
+            }
+            if (saw == PL_RGB_SAW_STRIPES) {
+                return RGBT_DREW;
+            }
+            if (saw == PL_RGB_SAW_COLOURS) {
+                /* Pixels are landing where they were addressed, which settles
+                 * pclk, DE, both syncs and the whole timing at once. Only the
+                 * order of the sixteen colour lines is left, and the corpus
+                 * warns about exactly that: its rgb data[] channel labels
+                 * disagree between sources for the same board. This is a
+                 * verdict with a known cosmetic fault, not a failure. */
+                return RGBT_CLOSE;
+            }
+            if (saw == PL_RGB_SAW_DARK) {
+                int bp = c->sig[pl_backlight_slot(PL_BUS_RGB)];
+                probe_emitf("{\"t\":\"note\",\"msg\":\"the panel went dark while "
+                            "%s was being driven. That is evidence about the "
+                            "lamp, not about this map - so no verdict comes "
+                            "from it. Taking the map down, which hands GPIO %d "
+                            "back.\",\"id\":\"%s\",\"names\":%d}",
+                            c->id, bp, c->id, bp);
+                probe_panel_down();
+                int known = -1;
+                if (!probe_backlight_verdict(&known, NULL)
+                    && probe_backlight_retry("the screen went dark while an rgb "
+                                             "map was being driven, so a pin "
+                                             "this trial drove controls the "
+                                             "lamp", bp)) {
+                    *lamp_known = true;
+                    *bl_late = true;
+                }
+                return RGBT_LAMP;
+            }
+            if (saw == PL_RGB_SAW_BACKLIGHT) {
+                int bp = c->sig[pl_backlight_slot(PL_BUS_RGB)];
+                probe_emitf("{\"t\":\"note\",\"msg\":\"the panel lit while %s "
+                            "was being driven. Taking it down and finding which "
+                            "of the %d pins it was.\",\"id\":\"%s\","
+                            "\"names\":%d}", c->id, npins, c->id, bp);
+                probe_panel_down();
+                if (probe_backlight_retry("the operator reported the backlight "
+                                          "coming on during an rgb trial", bp)) {
+                    *lamp_known = true;
+                    *bl_late = true;
+                }
+                nsaw = PL_RGB_SAW_DARK;     /* bounded to once a run */
+                /* This costs no rung of the correction ladder: nothing about
+                 * the timing was described, and the question that was answered
+                 * was about the lamp. Bounded anyway, because the option is
+                 * gone from the list now and cannot be chosen twice. */
+                fix--;
+                continue;                   /* draw it again and ask again */
+            }
+            if (saw == PL_RGB_SAW_NOTHING) {
+                break;                      /* the pixel clock, next */
+            }
+            /* Something is on the glass, which already proves more than any
+             * spi or i80 trial can prove short of a verdict: the clock is on
+             * the right pin, DE is on the right pin, and sixteen colour lines
+             * are landing somewhere. Correct what was described. */
+            const char *what = NULL;
+            if (fix < PL_RGB_CORRECTIONS
+                && pl_rgb_correct(&t, (pl_rgb_saw_t) saw, fix, &what)) {
+                /* A correction may change the active size, and on this bus the
+                 * frame buffer IS that size - so the map the strips are drawn
+                 * against has to move with it. Leaving them apart would draw
+                 * an 800-pixel row into a 480-pixel buffer, which the driver
+                 * clips, and the operator would then be describing a picture
+                 * that was cropped by us rather than by the panel. */
+                trial.width = (int16_t) t.h_res;
+                trial.height = (int16_t) t.v_res;
+                probe_emitf("{\"t\":\"rgb_fix\",\"id\":\"%s\",\"saw\":\"%s\","
+                            "\"attempt\":%d,\"did\":\"%s\",\"pclk_hz\":%d,"
+                            "\"size\":\"%dx%d\"}",
+                            c->id, pl_rgb_saw_value(saw), fix + 1, what,
+                            t.pclk_hz, t.h_res, t.v_res);
+                continue;
+            }
+            /* The ladder is spent and a picture is still there. That is a
+             * finding, not a failure: the pin map is right and this build's
+             * generic timing is not good enough for this glass. Reporting it
+             * as "nothing fitted" would throw away the only hard fact the run
+             * has. */
+            probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"saw\":\"%s\","
+                        "\"msg\":\"pixels are reaching the panel and the timing "
+                        "corrections this build knows have run out. The pin map "
+                        "is right - a wrong pixel clock or DE pin shows nothing "
+                        "at all - and what is left is a timing number nobody has "
+                        "written down for this panel\"}",
+                        c->id, pl_rgb_saw_value(saw));
+            return RGBT_CLOSE;
+        }
+        probe_panel_down();
+    }
+    return RGBT_NOTHING;
 }
 
 bool probe_discover(void)
@@ -846,6 +1179,11 @@ bool probe_discover(void)
         return false;
     }
     probe_panel_down();
+    /* Consent is per run, not per process: a second `discover` is a second
+     * decision, and carrying the first one forward would be answering for
+     * somebody. */
+    s_rgb_asked = false;
+    s_rgb_allowed = false;
 
     /* Before anything is measured, driven or asked: does the run already know
      * what this is, and is it something this build cannot drive at all?
@@ -865,34 +1203,52 @@ bool probe_discover(void)
                     "ranking against the corpus instead\"}", mb_count);
     }
     if (matched && file_states_pins(matched)
-        && !pl_bus_drivable((pl_bus_t) matched->bus)) {
+        && !pl_bus_drivable((pl_bus_t) matched->bus, probe_chip_kind())) {
+        /* The refusal has narrowed, and narrowing it is the whole change.
+         *
+         * It used to say "this build can only drive spi and i80", which was
+         * true when it was written and is now true only on a classic ESP32.
+         * What has not changed is when it fires: on exact evidence, a board
+         * file this run matched, never on a comparison of scores. What it says
+         * is now the reason this particular die cannot reach that bus. */
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"%s\","
                     "\"panel\":\"%dx%d\",\"controller\":\"%s\","
                     "\"msg\":\"this board matched its own board file, which "
-                    "states a %s panel - and this build can only drive spi and "
-                    "i80. There is no map in the candidate set that could be "
-                    "right, so ranking them would be choosing the best of the "
-                    "wrong answers.\"}",
+                    "states a %s panel, and %s. There is no map in the candidate "
+                    "set that could be right, so ranking them would be choosing "
+                    "the best of the wrong answers.\"}",
                     matched->id, pl_bus_name((pl_bus_t) matched->bus),
                     matched->width, matched->height, matched->controller,
-                    pl_bus_name((pl_bus_t) matched->bus));
+                    pl_bus_name((pl_bus_t) matched->bus),
+                    pl_bus_undrivable_why((pl_bus_t) matched->bus,
+                                          probe_chip_kind()));
         report_board_file(matched);
         probe_emitf("{\"t\":\"note\",\"msg\":\"that is a result, not a failure: "
                     "the board is identified and the reason it cannot be brought "
-                    "up here is named. An rgb panel needs esp_lcd_new_rgb_panel, "
-                    "which this image does not link - 42 of the 259 boards in "
-                    "the reference set are rgb, so this is a gap worth closing "
-                    "rather than a board worth guessing at.\"}");
+                    "up here is named. An rgb panel is driven from the S3's "
+                    "LCD_CAM peripheral, which this die does not have - the same "
+                    "board on an S3 build would be attempted rather than "
+                    "refused.\"}");
         return false;
     }
 
     probe_emitf("{\"t\":\"disclaimer\",\"msg\":\"This drives GPIO pins on hardware "
                 "it has not identified. It refuses pins the chip reserves and "
-                "pins measurement says something else is driving, drives at the "
-                "weakest strength, and asks before the first one - but it is "
-                "still a guess made with a soldering-iron-free hand on someone "
-                "else's board design. Do not run it on hardware you cannot "
-                "afford to lose.\"}");
+                "pins measurement says something else is driving, and asks "
+                "before the first one - but it is still a guess made with a "
+                "soldering-iron-free hand on someone else's board design. Do "
+                "not run it on hardware you cannot afford to lose.\"}");
+    /* The strength claim used to be part of that sentence and is now its own,
+     * because it stopped being true of everything. The backlight search does
+     * drive at the weakest setting; an rgb trial hands twenty pins to the
+     * LCD_CAM peripheral, which drives them at the default and at a clock. A
+     * disclaimer that is inaccurate about the largest risk in the run is worse
+     * than one that names it, so the rgb path asks again on its own terms. */
+    probe_emitf("{\"t\":\"note\",\"msg\":\"the backlight search drives one pin "
+                "at a time, or a small group, at the weakest drive strength. An "
+                "rgb pin map is different in kind - about 20 pins held "
+                "continuously at a pixel clock - so it asks for its own consent "
+                "when it comes to one, and never before saying which pins.\"}");
 
     /* 1 - measure every pin once, so 152 candidates cost one sweep. */
     probe_emitf("{\"t\":\"stage\",\"name\":\"inventory\",\"doing\":\"measuring every "
@@ -1098,14 +1454,11 @@ bool probe_discover(void)
     static int score_before_bl[PROBE_CANDIDATE_COUNT];
     bool bl_filtered = false;
     int n_killed = 0, n_reported = 0;
-    esp_chip_info_t chipinfo;
-    esp_chip_info(&chipinfo);
     unsigned pkgver = 0;
 #if CONFIG_IDF_TARGET_ESP32
     pkgver = esp_efuse_get_pkg_ver();
 #endif
-    const pl_chip_t chipkind = (chipinfo.model == CHIP_ESP32) ? PL_CHIP_ESP32
-                                                              : PL_CHIP_S2_S3;
+    const pl_chip_t chipkind = probe_chip_kind();
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[i];
         pl_fit_t why = PL_FIT_OK;
@@ -1226,7 +1579,7 @@ bool probe_discover(void)
          * makes everything afterwards visible. The header rule is about the
          * data bus, and a backlight is not the bus. */
         if (probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)
-            || pl_pin_boot_strap(chipkind_early(), p)
+            || pl_pin_boot_strap(probe_chip_kind(), p)
             || (bus_sda >= 0 && (p == bus_sda || p == bus_scl))) {
             continue;
         }
@@ -1240,7 +1593,7 @@ bool probe_discover(void)
         const probe_candidate_t *cc = &PROBE_CANDIDATES[i];
         int p = cc->sig[pl_backlight_slot((pl_bus_t) cc->bus)];
         if (p < 0 || probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)
-            || pl_pin_boot_strap(chipkind_early(), p)) {
+            || pl_pin_boot_strap(probe_chip_kind(), p)) {
             continue;
         }
         /* What must be excluded is a pin something is *driving*, because
@@ -1544,7 +1897,7 @@ rank_again:
         const probe_candidate_t *off = NULL;
         for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
             const probe_candidate_t *c = &PROBE_CANDIDATES[i];
-            if (pl_bus_drivable((pl_bus_t) c->bus)) {
+            if (pl_bus_drivable((pl_bus_t) c->bus, chipkind)) {
                 continue;
             }
             /* The board file rules these out too. Naming an rgb map as "what
@@ -1642,7 +1995,77 @@ retry_lit:
     for (int i = 0; i < n; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[order[i]];
         probe_emitf("{\"t\":\"trying\",\"rank\":%d,\"of\":%d,\"id\":\"%s\","
-                    "\"controller\":\"%s\"}", i + 1, n, c->id, c->controller);
+                    "\"controller\":\"%s\",\"bus\":\"%s\"}",
+                    i + 1, n, c->id, c->controller,
+                    pl_bus_name((pl_bus_t) c->bus));
+        if (c->bus == BUS_RGB) {
+            /* A different bus, a different question, and a different way of
+             * being wrong - so a different trial. Folding it into the loop
+             * below would mean asking about "clean vertical stripes" on a bus
+             * where the informative answers are "it rolls" and "it is shifted",
+             * and PROBING.md's rule 2 says what happens then: the honest answer
+             * is not on the list, so it gets answered anyway and answered
+             * wrongly. */
+            rgb_try_t r = try_rgb(c, state, chipkind, pkgver, spoken_for,
+                                  &lamp_known, &bl_late);
+            if (r == RGBT_STOP) {
+                probe_panel_down();
+                return false;
+            }
+            if (r == RGBT_LAMP) {
+                had_dark_trials = true;
+                if (bl_late) {
+                    nsaw = 7;
+                }
+                continue;
+            }
+            if (r == RGBT_DREW || r == RGBT_CLOSE) {
+                if (!verdict_agrees(c, matched)) {
+                    probe_panel_down();
+                    continue;
+                }
+                probe_emitf("{\"t\":\"verdict\",\"found\":\"%s\","
+                            "\"controller\":\"%s\",\"exact\":%s,"
+                            "\"note\":\"%s\"}",
+                            c->id, c->controller,
+                            r == RGBT_DREW ? "true" : "false",
+                            r == RGBT_DREW
+                              ? "the stripes are there and in the right colours "
+                                "- the pixel clock, DE, both syncs, the timing "
+                                "and the order of all sixteen colour lines are "
+                                "right, and on this bus every one of those "
+                                "would have shown a different fault"
+                              : "pixels are landing where they were addressed, "
+                                "so the pin map is the board - a wrong pixel "
+                                "clock or DE shows nothing at all. What is left "
+                                "is colour order or a timing number, neither of "
+                                "which is a wiring fault");
+                probe_emitf("{\"t\":\"boardfile\",\"id\":\"%s\","
+                            "\"controller\":\"%s\",\"bus\":\"rgb\","
+                            "\"also_known_as\":\"%s\",\"de\":%d,"
+                            "\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
+                            "\"backlight\":%d,\"data\":[%d,%d,%d,%d,%d,%d,%d,"
+                            "%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
+                            c->id, c->controller, c->aliases, c->sig[0],
+                            c->sig[1], c->sig[2], c->sig[3], c->sig[4],
+                            c->data[0], c->data[1], c->data[2], c->data[3],
+                            c->data[4], c->data[5], c->data[6], c->data[7],
+                            c->data[8], c->data[9], c->data[10], c->data[11],
+                            c->data[12], c->data[13], c->data[14], c->data[15]);
+                probe_emitf("{\"t\":\"note\",\"msg\":\"the timing above is "
+                            "this build's, not this board's - it was seeded from "
+                            "the resolution and corrected from what you "
+                            "described. Only 2 of the 42 rgb boards in the "
+                            "reference set say anything about timing at all, so "
+                            "it is worth writing down beside this pin map\"}");
+                return true;
+            }
+            /* Nothing, or a refusal that named itself. Either way this map has
+             * not been judged if there was no lamp to judge it by. */
+            had_dark_trials |= !lamp_known;
+            probe_panel_down();
+            continue;
+        }
         if (!probe_panel_up_candidate(c) || !probe_bars()) {
             probe_emitf("{\"t\":\"note\",\"msg\":\"this map would not initialise - "
                         "moving on\",\"id\":\"%s\"}", c->id);
@@ -1664,6 +2087,21 @@ retry_lit:
         if (saw == 5 || saw < 0) {
             probe_panel_down();
             return false;
+        }
+        if (saw == 4) {
+            /* "Draw it again" survived the loop above, which means the redraw
+             * failed rather than that the operator asked for another. Every
+             * test below reads a value that describes the glass, and none of
+             * them matches, so this used to fall all the way through to the
+             * verdict and report a map that had just stopped drawing as the
+             * board. Found while giving the rgb path the same loop; it is the
+             * same bug, and it is one line either way. */
+            probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"the panel "
+                        "stopped accepting draws part-way through, so there is "
+                        "nothing to describe - not a judgement on this map\"}",
+                        c->id);
+            probe_panel_down();
+            continue;
         }
         if (saw == 6) {
             /* Lit, and now dark: something this trial is driving is the lamp,
@@ -1937,10 +2375,16 @@ retry_lit:
                 "map may still be right with a setting wrong, so working "
                 "through those before giving up\"}");
     probe_emitf("{\"t\":\"note\",\"msg\":\"and one thing this outcome can mean "
-                "that no measurement here would show: 28.6%% of the reference "
-                "set is rgb, qspi, mipi-dsi or i2c, and this build drives none "
-                "of those. A panel on one of them looks exactly like every spi "
-                "and i80 map failing, because that is what it is.\"}");
+                "that no measurement here would show: %s\"}",
+                probe_chip_kind() == PL_CHIP_S3
+                  ? "12.4% of the reference set is qspi, mipi-dsi or i2c, and "
+                    "no build here drives any of those. A panel on one of them "
+                    "looks exactly like every map failing, because that is what "
+                    "it is"
+                  : "28.6% of the reference set is rgb, qspi, mipi-dsi or i2c. "
+                    "This chip has no LCD_CAM peripheral, so the 16.2% that is "
+                    "rgb is out of reach here and would have been attempted on "
+                    "an S3");
     if (probe_panel_up_candidate(&PROBE_CANDIDATES[order[0]])) {
         return probe_rescue_white();
     }

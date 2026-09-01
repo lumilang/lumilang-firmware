@@ -267,13 +267,42 @@ bool pl_measured_loaded(const char *state)
     return strcmp(state, "free") != 0 && strcmp(state, "reserved") != 0;
 }
 
-bool pl_bus_drivable(pl_bus_t bus)
+/* @req HW-7 */
+bool pl_bus_drivable(pl_bus_t bus, pl_chip_t chip)
 {
-    /* esp_lcd's SPI and i80 paths, both built here. RGB is a different driver
-     * (esp_lcd_new_rgb_panel) this build does not link, and QSPI, MIPI-DSI and
-     * I2C panels are not built either - the generator drops those from the
-     * candidate set before they reach here, so RGB is the one that turns up. */
-    return bus == PL_BUS_SPI || bus == PL_BUS_I80;
+    /* esp_lcd's SPI and i80 paths, built for every target here. */
+    if (bus == PL_BUS_SPI || bus == PL_BUS_I80) {
+        return true;
+    }
+    /* RGB needs the LCD_CAM peripheral. SOC_LCD_RGB_SUPPORTED is defined for
+     * the S3 and not for the classic ESP32, so this is a fact about the die
+     * and not about which sources were compiled - the same firmware source
+     * answers differently on two chips because the two chips differ. */
+    if (bus == PL_BUS_RGB) {
+        return chip == PL_CHIP_S3;
+    }
+    /* QSPI, MIPI-DSI and I2C panels are not built for any target. The
+     * generator drops those from the candidate set before they reach here. */
+    return false;
+}
+
+const char *pl_bus_undrivable_why(pl_bus_t bus, pl_chip_t chip)
+{
+    if (pl_bus_drivable(bus, chip)) {
+        return NULL;
+    }
+    if (bus == PL_BUS_RGB) {
+        /* Two different sentences, and the difference matters to whoever reads
+         * the transcript: one is a board on the wrong chip, the other is a
+         * chip that cannot be told apart from one. */
+        return (chip == PL_CHIP_ESP32)
+             ? "this is a classic ESP32, which has no LCD_CAM peripheral - an "
+               "rgb panel is driven by clocking sixteen colour lines out of "
+               "dedicated hardware, and this die does not have it"
+             : "an rgb panel needs the S3's LCD_CAM peripheral, and this run "
+               "could not establish that this chip is an S3";
+    }
+    return "no driver for this bus is built into this image";
 }
 
 const char *pl_bus_name(pl_bus_t bus)
@@ -328,7 +357,7 @@ static int score_impl(const signed char *sig, const signed char *data,
     /* Only buses this build can actually drive are worth offering - unless the
      * caller is asking the other question, which is what the map would have
      * scored had the bus been drivable. */
-    if (gate_bus && !pl_bus_drivable(bus)) {
+    if (gate_bus && !pl_bus_drivable(bus, chip)) {
         w = PL_FIT_BUS_UNSUPPORTED;
         goto out;
     }
@@ -426,12 +455,12 @@ bool pl_map_drivable(const signed char *sig, const signed char *data,
         return true;
     }
     if (bus == PL_BUS_RGB) {
-        /* Not a bus this build drives - but "is this a complete map of its
-         * own bus" and "can we drive it" are two questions, and answering the
-         * first for RGB is what lets the probe say *which* bus the evidence
-         * points at instead of leaving the right answer silently absent from
-         * the ranking. sig is de vsync hsync pclk bl; a pixel needs the first
-         * four and every one of the sixteen colour lines. */
+        /* "Is this a complete map of its own bus" and "can we drive it here"
+         * are two questions. Keeping them apart is what let the probe name the
+         * bus the evidence pointed at while it had no RGB driver, and it is
+         * what lets the S3 build now rank those same maps rather than discard
+         * them. sig is de vsync hsync pclk bl; a pixel needs the first four
+         * and every one of the sixteen colour lines. */
         for (int i = 0; i < 4; i++) {
             if (sig[i] < 0) {
                 return false;
@@ -456,4 +485,323 @@ bool pl_pin_boot_strap(pl_chip_t chip, int gpio)
         return gpio == 12;              /* MTDI - flash voltage select */
     }
     return gpio == 45;                  /* S3 VDD_SPI */
+}
+
+/* ---------------------------------------------------------------------------
+ * RGB timing, the questions it produces, and how an answer corrects it.
+ * ------------------------------------------------------------------------ */
+
+/* Starting timings, by resolution.
+ *
+ * Each row is the configuration that the projects shipping that panel size
+ * converged on - not a datasheet, and not measured here. It is a *seed*: on
+ * this bus a wrong porch shifts the picture, a wrong clock makes it flicker
+ * and a wrong sync polarity makes it roll, and every one of those is something
+ * an operator can describe and pl_rgb_correct can act on. What a seed has to
+ * be is close enough that a picture appears at all.
+ *
+ * The corpus cannot supply these. 42 of its boards are RGB and none of them
+ * record a timing as data; two mention in prose that neighbouring variants
+ * "reuse the same RGB pinout with different timings", which is a warning
+ * rather than a number. So this table is per *resolution*, which is the thing
+ * the timing actually depends on, and not per board id - a board-keyed table
+ * would be a lookup wearing a general mechanism's clothes, and it would be
+ * empty for 21 of the 21 distinct wirings.
+ *
+ * The sizes are the ones the corpus's complete RGB maps actually are:
+ * 800x480 (20 entries), 480x480 (13), 480x272 (4), 1024x600 (1), 376x960 (1). */
+struct rgb_seed {
+    int w, h;
+    int pclk_hz;
+    int hpw, hbp, hfp;
+    int vpw, vbp, vfp;
+    bool pclk_active_neg;
+};
+
+static const struct rgb_seed RGB_SEEDS[] = {
+    /* 800x480 - ST7262 / EK9716 class, the Sunton and Waveshare 4.3"-7"
+     * boards. Minimal blanking and a slow clock; 20 of the corpus's complete
+     * RGB maps are this size. */
+    {800, 480, 14000000,  4,  8,  8,  4,  8,  8, true},
+    /* 480x272 - the 4.3" ILI6485 / ST7262 panels, which want a much longer
+     * horizontal back porch than the 800x480 parts do. */
+    {480, 272,  9000000,  4, 43,  8,  4, 12,  8, true},
+    /* 480x480 - ST7701 and GC9503V round and square panels. These have a
+     * separate SPI init the probe does not send, so a picture here is less
+     * likely than on the ST7262 boards; the timing is still worth being
+     * right, because "nothing" then means the missing init rather than the
+     * porches. */
+    {480, 480, 12000000,  8, 10, 20,  2, 12, 10, false},
+    /* 1024x600 - the RPi DPI panels. Their native clock is around 50 MHz,
+     * which is past what a PSRAM frame buffer will feed; clamped, the picture
+     * refreshes slowly rather than not at all. */
+    {1024, 600, PL_RGB_PCLK_MAX_HZ, 20, 140, 160, 3, 20, 12, false},
+};
+
+pl_rgb_timing_src_t pl_rgb_timing(int w, int h, pl_rgb_timing_t *out)
+{
+    if (!out) {
+        return PL_RGB_TIMING_NONE;
+    }
+    memset(out, 0, sizeof(*out));
+    /* No resolution is a real answer, not a zero. An RGB panel has no
+     * controller to ask how big it is, so a corpus entry that never recorded a
+     * size cannot be driven at all - and saying that is better than driving
+     * 240x240 into an 800x480 shift register and asking what happened. */
+    if (w <= 0 || h <= 0) {
+        return PL_RGB_TIMING_NONE;
+    }
+    out->h_res = w;
+    out->v_res = h;
+    for (size_t i = 0; i < sizeof(RGB_SEEDS) / sizeof(RGB_SEEDS[0]); i++) {
+        const struct rgb_seed *s = &RGB_SEEDS[i];
+        if (s->w != w || s->h != h) {
+            continue;
+        }
+        out->pclk_hz = s->pclk_hz;
+        out->hsync_pulse_width = s->hpw;
+        out->hsync_back_porch = s->hbp;
+        out->hsync_front_porch = s->hfp;
+        out->vsync_pulse_width = s->vpw;
+        out->vsync_back_porch = s->vbp;
+        out->vsync_front_porch = s->vfp;
+        out->pclk_active_neg = s->pclk_active_neg;
+        return PL_RGB_TIMING_TABLE;
+    }
+    /* Nothing on file for this size. Minimal blanking - which shifts the
+     * picture rather than hiding it, and shifting is the fault the operator
+     * can name most easily - and a clock chosen for about 55 Hz, clamped to
+     * what the frame buffer will actually feed. */
+    out->hsync_pulse_width = 4;
+    out->hsync_back_porch = 8;
+    out->hsync_front_porch = 8;
+    out->vsync_pulse_width = 4;
+    out->vsync_back_porch = 8;
+    out->vsync_front_porch = 8;
+    long long total = (long long) (w + 20) * (h + 20) * 55;
+    if (total > PL_RGB_PCLK_MAX_HZ) {
+        total = PL_RGB_PCLK_MAX_HZ;
+    }
+    if (total < PL_RGB_PCLK_MIN_HZ) {
+        total = PL_RGB_PCLK_MIN_HZ;
+    }
+    out->pclk_hz = (int) total;
+    return PL_RGB_TIMING_COMPUTED;
+}
+
+/* The answers, and the labels a person reads.
+ *
+ * Short on purpose. The whole question - text, twelve options and their
+ * values - is one JSON line into a 1024-byte buffer, and a line that does not
+ * fit is replaced by a values-only form with no question on it. That is the
+ * degraded case working as designed, and it is still a worse question than one
+ * that fits, so test_logic measures this. */
+static const struct { const char *v, *l; } RGB_SAW[] = {
+    [PL_RGB_SAW_STRIPES]   = {"stripes",  "Clean colour stripes, steady"},
+    [PL_RGB_SAW_COLOURS]   = {"colours",  "Stripes, but the wrong colours"},
+    [PL_RGB_SAW_ROLLING]   = {"rolling",  "A picture that rolls or scrolls"},
+    [PL_RGB_SAW_SHIFTED]   = {"shifted",  "A picture, shifted or wrapped"},
+    [PL_RGB_SAW_TORN]      = {"torn",     "A picture, torn or slanted"},
+    [PL_RGB_SAW_FLICKER]   = {"flicker",  "A picture, flickering or stretched"},
+    [PL_RGB_SAW_LIT_BLANK] = {"blank",    "Lit, but blank - no picture"},
+    [PL_RGB_SAW_NOTHING]   = {"nothing",  "Nothing - the screen is as it was"},
+    [PL_RGB_SAW_AGAIN]     = {"again",    "Draw it again"},
+    [PL_RGB_SAW_STOP]      = {"stop",     "Stop trying"},
+    [PL_RGB_SAW_DARK]      = {"dark",     "The screen went DARK"},
+    [PL_RGB_SAW_BACKLIGHT] = {"backlight","The BACKLIGHT just came on"},
+};
+
+const char *pl_rgb_saw_value(int i)
+{
+    return (i >= 0 && i < PL_RGB_SAW_N) ? RGB_SAW[i].v : "";
+}
+
+const char *pl_rgb_saw_label(int i)
+{
+    return (i >= 0 && i < PL_RGB_SAW_N) ? RGB_SAW[i].l : "";
+}
+
+const char *pl_rgb_saw_question(void)
+{
+    /* Names the pattern, because someone who does not know that vertical
+     * stripes are the target reads a striped screen as noise - and on this bus
+     * it also has to say that a moving or crooked picture is a good answer,
+     * not a failure to be reported as "nothing". */
+    return "Vertical colour stripes have been clocked out to the panel. "
+           "Anything on the glass counts, even if it moves, is crooked or is "
+           "the wrong colour - which of these is it?";
+}
+
+bool pl_rgb_correct(pl_rgb_timing_t *t, pl_rgb_saw_t saw, int attempt,
+                    const char **what)
+{
+    const char *why = NULL;
+    if (!t || attempt < 0 || attempt >= PL_RGB_CORRECTIONS) {
+        if (what) *what = "";
+        return false;
+    }
+    switch (saw) {
+    case PL_RGB_SAW_ROLLING:
+        /* A picture that will not hold still means the panel is not agreeing
+         * with us about where a frame starts. Three possibilities and they are
+         * enumerable rather than searchable: vsync, hsync, or both. */
+        if (attempt == 0) {
+            t->vsync_idle_low = !t->vsync_idle_low;
+            why = "vsync polarity flipped";
+        } else if (attempt == 1) {
+            t->vsync_idle_low = !t->vsync_idle_low;      /* back */
+            t->hsync_idle_low = !t->hsync_idle_low;
+            why = "hsync polarity flipped instead";
+        } else {
+            t->vsync_idle_low = !t->vsync_idle_low;
+            why = "both sync polarities flipped";
+        }
+        break;
+    case PL_RGB_SAW_SHIFTED:
+        /* Offset or wrapped is the back porch: the panel starts its line
+         * before or after we start sending one. The seed is deliberately at
+         * minimal blanking, so the ladder goes upward. */
+        if (attempt == 0) {
+            t->hsync_back_porch += 40;
+            t->vsync_back_porch += 12;
+            why = "back porches lengthened";
+        } else if (attempt == 1) {
+            t->hsync_back_porch += 48;
+            t->hsync_front_porch += 40;
+            why = "back porches lengthened again, and the front ones with them";
+        } else {
+            t->hsync_back_porch = 4;
+            t->vsync_back_porch = 4;
+            t->hsync_front_porch = 4;
+            t->vsync_front_porch = 4;
+            why = "blanking cut to the minimum instead";
+        }
+        break;
+    case PL_RGB_SAW_TORN:
+        /* Torn or slanted is a line length disagreement, which on this bus is
+         * the active width: every line lands one step further along than the
+         * last, and the picture leans. The candidate's declared width is a
+         * corpus fact and may simply be the other member of a family - the
+         * corpus has 800x480 and 480x272 sharing a pinout - so the ladder
+         * tries the neighbouring shapes rather than nudging by pixels. */
+        if (attempt == 0) {
+            t->hsync_front_porch += 8;
+            why = "line lengthened by 8 pixels of front porch";
+        } else if (attempt == 1 && t->h_res == 800) {
+            t->h_res = 480; t->v_res = 272;
+            why = "retried as 480x272, the other panel this pinout ships with";
+        } else if (attempt == 1 && t->h_res == 480 && t->v_res == 272) {
+            t->h_res = 800; t->v_res = 480;
+            why = "retried as 800x480, the other panel this pinout ships with";
+        } else {
+            return false;       /* no neighbour to try, and nudging is not a
+                                 * search - a different map is the next move */
+        }
+        break;
+    case PL_RGB_SAW_FLICKER:
+        /* Visible flicker is the frame rate, which is the clock. Down first:
+         * too fast is the failure a PSRAM frame buffer actually produces,
+         * because the DMA cannot keep the line fed. */
+        if (attempt == 0) {
+            t->pclk_hz = t->pclk_hz / 2;
+            why = "pixel clock halved";
+        } else if (attempt == 1) {
+            t->pclk_hz = t->pclk_hz * 3;    /* 1.5x the original */
+            why = "pixel clock raised above where it started";
+        } else {
+            t->pclk_active_neg = !t->pclk_active_neg;
+            why = "data clocked out on the other edge";
+        }
+        if (t->pclk_hz > PL_RGB_PCLK_MAX_HZ) t->pclk_hz = PL_RGB_PCLK_MAX_HZ;
+        if (t->pclk_hz < PL_RGB_PCLK_MIN_HZ) t->pclk_hz = PL_RGB_PCLK_MIN_HZ;
+        break;
+    case PL_RGB_SAW_LIT_BLANK:
+        /* Lit and blank on an RGB panel is not the same as lit and blank on a
+         * controller, where it means the init sequence. Here there is no init
+         * to have failed: either DE is idling at the level that says "this
+         * line is not data", or the clock edge is putting the colour lines in
+         * the wrong place. Both are one bit. */
+        if (attempt == 0) {
+            t->de_idle_high = !t->de_idle_high;
+            why = "DE idle level flipped";
+        } else if (attempt == 1) {
+            t->de_idle_high = !t->de_idle_high;          /* back */
+            t->pclk_active_neg = !t->pclk_active_neg;
+            why = "data clocked out on the other edge instead";
+        } else {
+            t->de_idle_high = !t->de_idle_high;
+            why = "DE idle level and clock edge both flipped";
+        }
+        break;
+    default:
+        /* Wrong colours are a data-line order fault, which is a property of
+         * the map rather than of the timing - and it is already a verdict,
+         * because pixels are landing where they were addressed. Nothing here
+         * would improve it. */
+        return false;
+    }
+    if (what) {
+        *what = why;
+    }
+    return true;
+}
+
+int pl_rgb_pclk_alternatives(const signed char *sig, const signed char *data,
+                             int data_width, pl_chip_t chip, unsigned pkg_ver,
+                             const char *const *state, unsigned long long taken,
+                             const int *corpus_pins, const int *corpus_counts,
+                             int n_corpus, int *out, int max)
+{
+    int n = 0;
+    (void) corpus_counts;       /* the caller hands them in rank order */
+    if (!out || max <= 0) {
+        return 0;
+    }
+    for (int i = 0; i < n_corpus && n < max; i++) {
+        int p = corpus_pins[i];
+        if (p < 0 || p > 48) {
+            continue;
+        }
+        if (p == sig[3]) {
+            continue;           /* the one already tried */
+        }
+        if (pl_pin_reserved(chip, pkg_ver, p)) {
+            continue;
+        }
+        if ((taken >> p) & 1ULL) {
+            continue;           /* an answer or a scan claimed it */
+        }
+        /* A pin this map already uses for a colour line or a sync cannot also
+         * be its clock. This is what stops the retry proposing a "different"
+         * map that is really the same one with two signals shorted together. */
+        bool clash = false;
+        for (int k = 0; k < 7; k++) {
+            clash |= (sig[k] >= 0 && sig[k] == p);
+        }
+        for (int k = 0; k < data_width; k++) {
+            clash |= (data[k] >= 0 && data[k] == p);
+        }
+        if (clash) {
+            continue;
+        }
+        /* And never a pin something is actively driving. A pixel clock is a
+         * push-pull output at megahertz; putting one onto a line another
+         * driver is holding is a short, not a test.
+         *
+         * Two words mean that, and both have to be here. "active" is a pin
+         * that changed level while a pull was held; "unstable" is a pin whose
+         * two readings came back inverted, which nothing passive can do. */
+        if (state && state[p]
+            && (!strcmp(state[p], "active") || !strcmp(state[p], "unstable"))) {
+            continue;
+        }
+        bool dup = false;
+        for (int k = 0; k < n; k++) {
+            dup |= (out[k] == p);
+        }
+        if (!dup) {
+            out[n++] = p;
+        }
+    }
+    return n;
 }

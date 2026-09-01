@@ -18,6 +18,20 @@
  * it. Kept as an enum rather than an int so a mismatch is a compile error. */
 typedef enum { PL_BUS_UNKNOWN = 0, PL_BUS_SPI = 1, PL_BUS_I80 = 2, PL_BUS_RGB = 3 } pl_bus_t;
 
+/* Which silicon is asking. Declared here rather than beside pl_pin_reserved,
+ * where it started, because it is no longer only about which pins the chip
+ * keeps for itself: whether a bus can be driven at all is a fact about the
+ * die. PL_CHIP_S2_S3 was one value for two parts while the only question was
+ * flash and PSRAM pins, on which they agree. They do not agree about RGB - the
+ * S3 has an LCD_CAM peripheral and the S2 has only its i80 half - so the S3 is
+ * now named separately and everything pin-related still treats the two the
+ * same. */
+typedef enum {
+    PL_CHIP_ESP32 = 0,
+    PL_CHIP_S2_S3 = 1,      /* an S2, or an S3 nobody has distinguished */
+    PL_CHIP_S3    = 2,
+} pl_chip_t;
+
 /* Which slot of sig[] holds the backlight.
  *
  * sig is packed per bus - wr rd dc cs rst bl on i80, sck mosi miso cs dc rst
@@ -203,10 +217,10 @@ bool pl_backlight_admits(const char *state, int mv);
 /* ---------------------------------------------------------------------------
  * Which buses this build can put a pixel on, and what to do about the rest.
  *
- * The corpus is 62.5% SPI and 8.9% i80, which is what this build drives. The
- * other 28.6% - 42 RGB boards, 17 QSPI, 12 MIPI-DSI, 3 I2C - it cannot drive
- * at all, and until now that was expressed only as "those candidates score
- * -1". Scoring them out is right; what was wrong is what happened next.
+ * The corpus is 62.5% SPI and 8.9% i80. RGB is another 16.2% - 42 boards, and
+ * 82% of everything in the 160-400k pixel band - and until now this build
+ * could not drive one at all, which was expressed as "those candidates score
+ * -1". Scoring them out was right; what was wrong is what happened next.
  *
  * On the 7" board - an 800x480 RGB panel, matched by its own board file - the
  * RGB maps scored out, six SPI maps were left standing, all six were driven
@@ -215,14 +229,29 @@ bool pl_backlight_admits(const char *state, int mv);
  * reasonable and the answer was not merely wrong, it was *unreachable*: the
  * right answer was not in the set being ranked.
  *
+ * RGB is now in the set - on the silicon that has the peripheral, and only
+ * there. `SOC_LCD_RGB_SUPPORTED` is defined in soc/esp32s3/soc_caps.h and is
+ * absent for the classic ESP32, which has no LCD_CAM at all. So this is not a
+ * property of the image, it is a property of the die, and the answer has to
+ * depend on which chip is asking. On a classic ESP32 the refusal stands, and
+ * it now says the true thing - not "this build drives only spi and i80" but
+ * "this chip has no RGB peripheral to drive one with".
+ *
+ * QSPI, MIPI-DSI and I2C panels are still undrivable everywhere; the generator
+ * drops those from the candidate set before they reach here.
+ *
  * "The best of what is left" is only an answer when what is left contains the
  * answer. When the evidence says the bus is one this build cannot drive, the
- * honest output is a refusal that names the bus - which is a real finding, and
- * a shorter path to a working panel than six wrong SPI maps.
+ * honest output is still a refusal that names the bus.
  * ------------------------------------------------------------------------ */
 
-/* True for a bus this build can actually initialise and send a pixel on. */
-bool pl_bus_drivable(pl_bus_t bus);
+/* True for a bus this build can actually initialise and send a pixel on, on
+ * this chip. RGB needs the LCD_CAM peripheral, which only the S3 has here. */
+bool pl_bus_drivable(pl_bus_t bus, pl_chip_t chip);
+
+/* Why a bus is out of reach, for a refusal that says something true. NULL when
+ * the bus is drivable. */
+const char *pl_bus_undrivable_why(pl_bus_t bus, pl_chip_t chip);
 
 /* The name a report uses. Never NULL. */
 const char *pl_bus_name(pl_bus_t bus);
@@ -269,8 +298,6 @@ pl_agree_t pl_candidate_agrees(pl_bus_t cand_bus, int cand_w, int cand_h,
  * are decisions about numbers, so they belong here, where a board can be
  * described and the answer read off without a soldering iron.
  * ------------------------------------------------------------------------ */
-typedef enum { PL_CHIP_ESP32 = 0, PL_CHIP_S2_S3 = 1 } pl_chip_t;
-
 /* D2WD and PICO-D4 reach in-package flash through GPIO 16 and 17. Nothing
  * measurable says so - the pads are inside the package and read as free - so
  * the package version has to be passed in. Pass 0 when it is not known. */
@@ -347,3 +374,147 @@ bool pl_map_drivable(const signed char *sig, const signed char *data,
  * knows nothing about, eight at a time, and then holds the winner on
  * indefinitely. */
 bool pl_pin_boot_strap(pl_chip_t chip, int gpio);
+
+/* ---------------------------------------------------------------------------
+ * RGB: driving a shift register instead of a controller.
+ *
+ * An RGB panel has no controller and no frame buffer. It is a shift register
+ * with a row driver, and everything a controller would have remembered - where
+ * the line starts, how wide it is, when the frame restarts - is being restated
+ * by the host on every pixel. That changes what a wrong guess looks like, and
+ * the change is the whole reason this path can work without a lookup table.
+ *
+ * On SPI and i80 a wrong pin map is silent: the bus reports success and no
+ * pixel lands. On RGB almost every error is *visible*, and the failures sort
+ * themselves into a hierarchy sharp enough to search along:
+ *
+ *   pclk on the wrong pin      nothing at all. No clock, nothing shifted.
+ *   DE on the wrong pin        usually nothing.
+ *   sync polarity wrong        a picture, rolling
+ *   porches wrong              a picture, shifted, or wrapped with a seam
+ *   active size wrong          a picture, torn or slanted
+ *   pclk frequency wrong       a picture, flickering or stretched
+ *   data order wrong           a picture, in the wrong colours
+ *
+ * So pclk and DE are the whole game and everything below them degrades into
+ * something a person can describe. Two consequences run through this file:
+ *
+ *   - the question has to have those descriptions in it. "Bars / colours /
+ *     flash / nothing" cannot express "rolling" or "shifted", and on this bus
+ *     those are the answers carrying the most information. An honest answer
+ *     that is not on the list gets answered anyway, and answered wrongly.
+ *   - "nothing at all" is worth spending another attempt on, because it is the
+ *     signature of exactly one thing. The measured case: two boards in this
+ *     family differ in one pin - pclk 42 against pclk 0 - with DE, the syncs,
+ *     the backlight and all sixteen colour lines identical in the same order.
+ *     That is a two-candidate search and the difference between it is a black
+ *     screen and a working panel.
+ *
+ * Timing is generated, never looked up. Only 2 of the 42 RGB entries in the
+ * corpus say anything about timing at all, and both say it in prose. So the
+ * numbers here are a starting point per resolution and the operator's
+ * description is what corrects them - which is the same contract as everywhere
+ * else in this probe: measure, then let the panel be the judge.
+ * ------------------------------------------------------------------------ */
+typedef struct {
+    int pclk_hz;
+    int h_res, v_res;
+    int hsync_pulse_width, hsync_back_porch, hsync_front_porch;
+    int vsync_pulse_width, vsync_back_porch, vsync_front_porch;
+    /* The four flags esp_lcd_rgb_timing_t carries, kept as plain bools so this
+     * header stays free of ESP-IDF. Idle state, not pulse state: a sync that
+     * idles high pulses low, which is what almost every panel wants. */
+    bool hsync_idle_low, vsync_idle_low;
+    bool de_idle_high;
+    bool pclk_active_neg;
+} pl_rgb_timing_t;
+
+/* Where a starting timing came from, so a report can say. */
+typedef enum {
+    PL_RGB_TIMING_NONE = 0,   /* no resolution stated - nothing to seed from */
+    PL_RGB_TIMING_TABLE,      /* a widely-shipped configuration for this size */
+    PL_RGB_TIMING_COMPUTED,   /* minimal blanking and a refresh-rate clock */
+} pl_rgb_timing_src_t;
+
+/* A starting timing for a panel of this size. False when there is none to
+ * make, which is a real case: several corpus RGB entries state no resolution,
+ * and an RGB panel cannot be driven without one - there is no controller to
+ * ask. */
+pl_rgb_timing_src_t pl_rgb_timing(int w, int h, pl_rgb_timing_t *out);
+
+/* The ceiling this build will clock a panel at.
+ *
+ * The frame buffer lives in PSRAM and the DMA reads it there, so the pixel
+ * clock is bounded by what the octal PSRAM will sustain rather than by the
+ * panel. Past roughly this the line runs dry and the picture tears in a way
+ * that looks exactly like a timing error, which would make the operator's
+ * description mean the wrong thing. */
+#define PL_RGB_PCLK_MAX_HZ  (20 * 1000 * 1000)
+#define PL_RGB_PCLK_MIN_HZ  (4 * 1000 * 1000)
+
+/* What the operator can actually see on an RGB panel.
+ *
+ * Kept here rather than in discover.c for two reasons. It is the failure
+ * hierarchy written down, so the correction ladder below and the question can
+ * never drift apart; and it is a wire format - one JSON line, and a question
+ * that does not fit renders no controls on the flashing page - so its length
+ * has to be checkable without a board. See PROBING.md section 6, rule 6.
+ *
+ * The order is the answer index and it is load-bearing: the two lamp answers
+ * are last so that trimming them leaves every other index alone. */
+typedef enum {
+    PL_RGB_SAW_STRIPES = 0,   /* clean, steady, in the right colours */
+    PL_RGB_SAW_COLOURS,       /* stripes, wrong colours - the data order */
+    PL_RGB_SAW_ROLLING,       /* a picture that will not hold still - sync */
+    PL_RGB_SAW_SHIFTED,       /* offset, or wrapped with a seam - porches */
+    PL_RGB_SAW_TORN,          /* torn or slanted - the active size */
+    PL_RGB_SAW_FLICKER,       /* flickering or stretched - the clock rate */
+    PL_RGB_SAW_LIT_BLANK,     /* lit, and nothing on it */
+    PL_RGB_SAW_NOTHING,       /* the screen is as it was */
+    PL_RGB_SAW_AGAIN,         /* draw it again */
+    PL_RGB_SAW_STOP,
+    PL_RGB_SAW_DARK,          /* it went dark - a statement about the lamp */
+    PL_RGB_SAW_BACKLIGHT,     /* the lamp just came on */
+    PL_RGB_SAW_N,
+} pl_rgb_saw_t;
+
+/* Never NULL for an index below PL_RGB_SAW_N. */
+const char *pl_rgb_saw_value(int i);
+const char *pl_rgb_saw_label(int i);
+/* The question itself, so the length check has the whole line to measure. */
+const char *pl_rgb_saw_question(void);
+
+/* One correction, given what was seen and how many corrections this candidate
+ * has already had. Returns false when the ladder for that answer is spent, in
+ * which case the map has been given every chance this build knows how to give
+ * it. `what` gets a short phrase naming the change, for the report.
+ *
+ * The ladders are short on purpose. Each rung costs a question, and a question
+ * spends the operator's attention - which PROBING.md calls the scarcest thing
+ * the probe has. Three rungs is about as far as a description like "it rolls"
+ * can carry before the next thing to do is a different pin map. */
+#define PL_RGB_CORRECTIONS 3
+
+bool pl_rgb_correct(pl_rgb_timing_t *t, pl_rgb_saw_t saw, int attempt,
+                    const char **what);
+
+/* The pixel clock is the pin worth a second attempt, and the only one.
+ *
+ * Everything else in an RGB map fails visibly, so a wrong guess about it
+ * produces a description the ladder above can act on. pclk failing produces
+ * silence, which is indistinguishable from a wrong map, a dark panel or a dead
+ * board - and it is also, measurably, the pin that varies within a family.
+ * DE is the other silent one; it is not retried because the corpus's DE column
+ * is far more concentrated than its pclk column and because a second retried
+ * pin multiplies the questions rather than adding to them.
+ *
+ * Ranks a set of alternatives for the pixel clock: pins the corpus has used
+ * for one, minus the ones this map already uses for something else, minus the
+ * ones the chip or the run has claimed. Returns how many were written. */
+#define PL_RGB_PCLK_TRIES 3
+
+int pl_rgb_pclk_alternatives(const signed char *sig, const signed char *data,
+                             int data_width, pl_chip_t chip, unsigned pkg_ver,
+                             const char *const *state, unsigned long long taken,
+                             const int *corpus_pins, const int *corpus_counts,
+                             int n_corpus, int *out, int max);

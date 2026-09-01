@@ -27,6 +27,11 @@
 #include "esp_lcd_ili9488.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_st7789.h"
+#include "soc/soc_caps.h"
+#if SOC_LCD_RGB_SUPPORTED
+#include "esp_heap_caps.h"
+#include "esp_lcd_panel_rgb.h"
+#endif
 #include "esp_lcd_st7796.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
@@ -73,6 +78,33 @@ static int  s_driver_override;     /* 0 = the candidate's, 1 = 9341, 2 = 9488 */
  * edit, so we hand esp_lcd the halves the other way round, which is the same
  * thing by a different route. */
 static bool s_swap_data_halves;
+
+/* Whether a draw lands synchronously.
+ *
+ * On SPI and i80 esp_lcd_panel_draw_bitmap *queues*: the DMA reads the buffer
+ * after the call returns, which is why every draw here waits for one
+ * on_color_trans_done per strip before freeing it. An rgb panel has no panel_io
+ * and therefore no such callback - draw_bitmap is a memcpy into the frame
+ * buffer the refresh DMA is already scanning, and it has finished when it
+ * returns. Waiting for a semaphore nothing gives would cost a second per strip
+ * and 24 seconds for one 800x480 fill. */
+static bool s_sync_draw;
+
+/* The timing the next rgb panel is built with. Set by the caller because it is
+ * the thing the operator's description corrects, and correcting it means
+ * building the bus again. */
+static pl_rgb_timing_t s_rgb_timing;
+static bool s_rgb_timing_set;
+
+void probe_panel_rgb_timing(const pl_rgb_timing_t *t)
+{
+    if (t) {
+        s_rgb_timing = *t;
+        s_rgb_timing_set = true;
+    } else {
+        s_rgb_timing_set = false;
+    }
+}
 
 void probe_panel_swap_halves(bool on)
 {
@@ -158,7 +190,7 @@ static const probe_board_t *board_by_id(const char *id)
  * it is what disqualifies a file here. */
 bool probe_pins_known(const probe_board_t *b)
 {
-    if (!pl_bus_drivable((pl_bus_t) b->bus)) {
+    if (!pl_bus_drivable((pl_bus_t) b->bus, probe_chip_kind())) {
         return false;
     }
     for (int i = 0; i < 7; i++) {
@@ -347,12 +379,199 @@ void probe_panel_down(void)
             gpio_config(&off);
         }
     }
+    s_sync_draw = false;
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
     if (s_io)    { esp_lcd_panel_io_del(s_io);  s_io = NULL; }
     if (s_i80)   { esp_lcd_del_i80_bus(s_i80);  s_i80 = NULL; }
     if (s_spi_bus_up) { spi_bus_free(SPI2_HOST); s_spi_bus_up = false; }
     s_up = NULL;
 }
+
+/* ---- rgb: no controller, no frame buffer, no init sequence -------------
+ *
+ * Everything else this file drives is a controller. You send it commands, it
+ * remembers a window and a pixel format, and it refreshes its own glass from
+ * its own memory. An rgb panel is none of that: it is a shift register and a
+ * row driver, and the S3's LCD_CAM peripheral restates the entire frame
+ * geometry on every pixel, forever, out of a frame buffer in PSRAM.
+ *
+ * Three things follow, and they are why this is a separate function rather
+ * than a third branch of the one above.
+ *
+ *   - There is no init to fail and no command to be refused. If the pins are
+ *     right something appears; esp_lcd_new_rgb_panel returning ESP_OK means
+ *     the peripheral accepted the pins, not that a panel answered.
+ *   - Almost every error is *visible* rather than silent, which is the whole
+ *     reason a candidate can be judged here at all. The exception is the pixel
+ *     clock: on the wrong pin nothing is shifted and the screen stays as it
+ *     was, which looks exactly like a wrong map.
+ *   - It costs 750 kB of PSRAM at 800x480 and holds ~21 pins continuously,
+ *     which is a much larger commitment than a one-pin backlight test. The
+ *     caller asks first.
+ */
+#if SOC_LCD_RGB_SUPPORTED
+static bool rgb_panel_up(const probe_board_t *b)
+{
+    pl_rgb_timing_t t;
+    /* A timing set by the caller belongs to one candidate. Checking that its
+     * resolution is still this board's is what stops a correction made for the
+     * 800x480 map three trials ago being clocked into a 480x272 one - which
+     * would tear, and the operator would describe the tearing, and the ladder
+     * would start correcting a timing that was never seeded for this panel. */
+    if (s_rgb_timing_set && s_rgb_timing.h_res == b->width
+        && s_rgb_timing.v_res == b->height) {
+        t = s_rgb_timing;
+    } else if (s_rgb_timing_set && b->width <= 0 && b->height <= 0) {
+        t = s_rgb_timing;
+    } else if (pl_rgb_timing(b->width, b->height, &t) == PL_RGB_TIMING_NONE) {
+        /* An rgb panel has no controller to ask how big it is, so a corpus
+         * entry with no resolution cannot be driven - and driving 240x240 into
+         * an 800x480 shift register and asking what happened would be worse
+         * than saying so. */
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb\","
+                    "\"msg\":\"this map states no panel resolution, and an rgb "
+                    "panel has no controller to ask for one - the timing IS the "
+                    "driver, so there is nothing to send\"}", b->id);
+        return false;
+    }
+
+    /* The frame buffer, and where it has to live.
+     *
+     * 800x480 at 16 bpp is 750 kB. There is no version of that in the S3's
+     * 512 kB of internal SRAM, so this path exists only where PSRAM does, and
+     * checking here rather than reading ESP_ERR_NO_MEM out of the driver is
+     * the difference between a sentence and an error code. */
+    size_t fb = (size_t) t.h_res * t.v_res * 2;
+    size_t psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    if (psram < fb) {
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb\","
+                    "\"fb_bytes\":%u,\"psram_free\":%u,\"msg\":\"an rgb frame "
+                    "buffer is the whole panel at once - %ux%u at 16bpp is %u "
+                    "bytes - and this board has %u bytes of usable PSRAM. There "
+                    "is nowhere to put it, which is a fact about the board and "
+                    "not about the pin map\"}",
+                    b->id, (unsigned) fb, (unsigned) psram,
+                    (unsigned) t.h_res, (unsigned) t.v_res, (unsigned) fb,
+                    (unsigned) psram);
+        return false;
+    }
+
+    esp_lcd_rgb_panel_config_t cfg = {
+        .clk_src = LCD_CLK_SRC_DEFAULT,
+        .timings = {
+            .pclk_hz = (uint32_t) t.pclk_hz,
+            .h_res = (uint32_t) t.h_res,
+            .v_res = (uint32_t) t.v_res,
+            .hsync_pulse_width = (uint32_t) t.hsync_pulse_width,
+            .hsync_back_porch = (uint32_t) t.hsync_back_porch,
+            .hsync_front_porch = (uint32_t) t.hsync_front_porch,
+            .vsync_pulse_width = (uint32_t) t.vsync_pulse_width,
+            .vsync_back_porch = (uint32_t) t.vsync_back_porch,
+            .vsync_front_porch = (uint32_t) t.vsync_front_porch,
+            .flags = {
+                .hsync_idle_low = t.hsync_idle_low,
+                .vsync_idle_low = t.vsync_idle_low,
+                .de_idle_high = t.de_idle_high,
+                .pclk_active_neg = t.pclk_active_neg,
+            },
+        },
+        .data_width = 16,
+        .bits_per_pixel = 16,
+        /* One buffer, not two.
+         *
+         * Two would be 1.5 MB, which an 8 MB part has - the reason for one is
+         * not the memory. The probe draws static test patterns in horizontal
+         * strips, and with two buffers each draw_bitmap lands in whichever is
+         * the back one and is then swapped in; a pattern written as 24 strips
+         * would arrive as 24 half-frames alternating between two buffers, so
+         * the operator would be asked to describe a picture that never
+         * existed whole. Tearing is what double buffering is for, and nothing
+         * here moves. */
+        .num_fbs = 1,
+        .hsync_gpio_num = lcd_pin(b->sig[2]),
+        .vsync_gpio_num = lcd_pin(b->sig[1]),
+        .de_gpio_num = lcd_pin(b->sig[0]),
+        .pclk_gpio_num = lcd_pin(b->sig[3]),
+        .disp_gpio_num = -1,
+        .flags = { .fb_in_psram = 1 },
+    };
+    for (int i = 0; i < 16; i++) {
+        cfg.data_gpio_nums[i] = lcd_pin(b->data[i]);
+    }
+
+    esp_err_t err = esp_lcd_new_rgb_panel(&cfg, &s_panel);
+    if (err != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"the rgb peripheral refused these "
+                    "pins or this timing\",\"esp_err\":%d,\"id\":\"%s\"}",
+                    (int) err, b->id);
+        s_panel = NULL;
+        return false;
+    }
+    /* reset and init on an rgb panel start the refresh; there is no command
+     * sequence behind either, so a failure here is the peripheral and not the
+     * glass. */
+    esp_lcd_panel_reset(s_panel);
+    if (esp_lcd_panel_init(s_panel) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"the rgb panel would not start "
+                    "refreshing\",\"id\":\"%s\"}", b->id);
+        probe_panel_down();
+        return false;
+    }
+    /* Mirrors are a software transform on this bus and cost a full-frame copy
+     * per draw, so a refusal is worth reporting rather than hiding - but it is
+     * not a reason to stop, because an upside-down picture still answers the
+     * question this stage is asking. */
+    if (b->swap_xy || b->mirror_x || b->mirror_y) {
+        esp_err_t r = esp_lcd_panel_swap_xy(s_panel, b->swap_xy);
+        esp_err_t m = esp_lcd_panel_mirror(s_panel, b->mirror_x, b->mirror_y);
+        if (r != ESP_OK || m != ESP_OK) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"this rgb panel will not "
+                        "rotate or mirror in the driver - the picture may be "
+                        "flipped, which does not change whether pixels are "
+                        "landing\"}");
+        }
+    }
+    s_sync_draw = true;
+    backlight(b, true);
+    s_up = b;
+    s_last = b;
+
+    probe_emitf("{\"t\":\"roles\",\"bus\":\"rgb\",\"de\":%d,\"vsync\":%d,"
+                "\"hsync\":%d,\"pclk\":%d,\"backlight\":%d,\"data\":[%d,%d,%d,"
+                "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
+                b->sig[0], b->sig[1], b->sig[2], b->sig[3], b->sig[4],
+                b->data[0], b->data[1], b->data[2], b->data[3], b->data[4],
+                b->data[5], b->data[6], b->data[7], b->data[8], b->data[9],
+                b->data[10], b->data[11], b->data[12], b->data[13],
+                b->data[14], b->data[15]);
+    probe_emitf("{\"t\":\"rgb_timing\",\"pclk_hz\":%d,\"h_res\":%d,\"v_res\":%d,"
+                "\"hpw\":%d,\"hbp\":%d,\"hfp\":%d,\"vpw\":%d,\"vbp\":%d,"
+                "\"vfp\":%d,\"hsync_idle_low\":%s,\"vsync_idle_low\":%s,"
+                "\"de_idle_high\":%s,\"pclk_neg\":%s,\"fb_bytes\":%u}",
+                t.pclk_hz, t.h_res, t.v_res, t.hsync_pulse_width,
+                t.hsync_back_porch, t.hsync_front_porch, t.vsync_pulse_width,
+                t.vsync_back_porch, t.vsync_front_porch,
+                t.hsync_idle_low ? "true" : "false",
+                t.vsync_idle_low ? "true" : "false",
+                t.de_idle_high ? "true" : "false",
+                t.pclk_active_neg ? "true" : "false", (unsigned) fb);
+    probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
+                "\"bus\":\"rgb-16\",\"size\":\"%dx%d\",\"up\":true,"
+                "\"note\":\"no init sequence was sent - an rgb panel has no "
+                "controller to send one to, so this is the timing and the pins "
+                "alone\"}",
+                b->id, b->controller, t.h_res, t.v_res);
+    return true;
+}
+#else
+static bool rgb_panel_up(const probe_board_t *b)
+{
+    /* Unreachable: pl_bus_drivable already refused, above, with a sentence
+     * about this die. Present so the two builds compile the same call. */
+    (void) b;
+    return false;
+}
+#endif
 
 bool probe_panel_up(const probe_board_t *b)
 {
@@ -364,14 +583,19 @@ bool probe_panel_up(const probe_board_t *b)
      * i80 - so an RGB map, whose sig is de/vsync/hsync/pclk/bl, would have had
      * its DE line driven as a write strobe and its VSYNC as a chip select.
      * Nothing would have errored. Refusing here is the last gate before real
-     * pins move, and it belongs here rather than only in the caller. */
-    if (!pl_bus_drivable((pl_bus_t) b->bus)) {
+     * pins move, and it belongs here rather than only in the caller.
+     *
+     * The refusal has narrowed rather than gone: rgb is now driven where the
+     * silicon can drive it, and on a classic ESP32 - which has no LCD_CAM at
+     * all - this still stops, and now says which of the two it is. */
+    if (!pl_bus_drivable((pl_bus_t) b->bus, probe_chip_kind())) {
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"%s\","
-                    "\"msg\":\"this is a %s panel and this build drives only spi "
-                    "and i80 - its pins mean different things on that bus, so "
-                    "driving them would be a guess dressed as a test\"}",
+                    "\"msg\":\"this is a %s panel and %s. Its pins mean "
+                    "different things on that bus, so driving them would be a "
+                    "guess dressed as a test\"}",
                     b->id, pl_bus_name((pl_bus_t) b->bus),
-                    pl_bus_name((pl_bus_t) b->bus));
+                    pl_bus_name((pl_bus_t) b->bus),
+                    pl_bus_undrivable_why((pl_bus_t) b->bus, probe_chip_kind()));
         return false;
     }
 
@@ -380,6 +604,10 @@ bool probe_panel_up(const probe_board_t *b)
      * rather than in the caller because this is where the driving happens, and
      * every path to a lit pin comes through it. */
     probe_backlight_note_driven(b);
+
+    if (b->bus == BUS_RGB) {
+        return rgb_panel_up(b);
+    }
 
     if (b->bus == BUS_SPI) {
         /* sig is sck, mosi, miso, cs, dc, rst, backlight */
@@ -563,8 +791,10 @@ bool probe_fill(uint16_t colour)
             sent++;
         }
     }
-    /* Wait for every queued transfer before the buffer goes away. */
-    for (int i = 0; i < sent; i++) {
+    /* Wait for every queued transfer before the buffer goes away - unless the
+     * draws were synchronous, in which case there is no callback to wait for
+     * and this would be `sent` full timeouts of doing nothing. */
+    for (int i = 0; !s_sync_draw && i < sent; i++) {
         xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
     }
     free(buf);
@@ -603,7 +833,7 @@ bool probe_bars(void)
             sent++;
         }
     }
-    for (int i = 0; i < sent; i++) {
+    for (int i = 0; !s_sync_draw && i < sent; i++) {
         xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
     }
     free(buf);
@@ -979,7 +1209,7 @@ bool probe_mark_corner(int corner, uint16_t colour)
     int x = (corner == 1 || corner == 3) ? s_up->width - S : 0;
     int y = (corner >= 2) ? s_up->height - S : 0;
     esp_err_t err = esp_lcd_panel_draw_bitmap(s_panel, x, y, x + S, y + S, sq);
-    if (err == ESP_OK) {
+    if (err == ESP_OK && !s_sync_draw) {
         xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
     }
     free(sq);
@@ -1151,7 +1381,7 @@ bool probe_bit_stripes(void)
             sent++;
         }
     }
-    for (int i = 0; i < sent; i++) {
+    for (int i = 0; !s_sync_draw && i < sent; i++) {
         xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
     }
     free(buf);
