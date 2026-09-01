@@ -46,7 +46,10 @@ REG = ROOT / "requirements.yml"
 SCAN_DIRS = ["panel/main", "panel", "plugin", "plugin-host", "waveshare-ui/main", "ui-client/main", "waveshare-ui/tools",
              "ui-client/tools", "lumilang", "tools", "probe/main", "netconsole", "netscout/netscout",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
-             "mcp", "plugin-labs"]
+             "mcp", "plugin-labs", "k8s/esp32-lab"]
+# k8s/esp32-lab/ is where the esp32-lab project's code actually lives - the
+# registry has said so all along - but it sat outside the scan, so a
+# requirement whose implementation is a manifest could never be traced to it.
 # .js is here for one reason: the flashing page is the only capability in
 # this tree whose implementation is a string constant and whose test is a
 # JavaScript file, and leaving both outside the trace meant WEB-2 pointed
