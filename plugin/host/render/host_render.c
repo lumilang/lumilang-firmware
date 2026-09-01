@@ -68,6 +68,8 @@ static void *s_buf;
 /* Bring up a display of this size. Called once per geometry; LVGL itself is
  * initialised once, because lv_init/lv_deinit round trips are not what this
  * harness is testing and a leak there would be blamed on the plugin. */
+static const char *s_shape = "rect";
+
 static void display_open(int w, int h, int dpi)
 {
     free(s_rgb);
@@ -86,6 +88,12 @@ static void display_open(int w, int h, int dpi)
                            LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_default(s_disp);
     lumilang_set_dpi(dpi);
+    /* The one panel property that cannot be derived from the framebuffer, and
+     * the reason the `round` size class was dead code: 466x466 is a round
+     * AMOLED or a square one and only a person knows which. On a device
+     * nothing tells lumilang.c either - see lumilang.h. Here it is an argument,
+     * which is the point of the tier. */
+    lumilang_set_shape(s_shape);
 }
 
 /* The render hook plug.c calls. Same shape as app_render() in main.c. */
@@ -114,8 +122,9 @@ extern void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);
 static void usage(void)
 {
     fprintf(stderr,
-        "usage: render --size WxH[,WxH...] [--dpi N] [--app ID] [--png PREFIX]\n"
-        "              [--ticks N] [--emit VERB]... [--state JSON] [--no-tree]\n");
+        "usage: render --size WxH[,WxH...] [--dpi N] [--shape rect|round]\n"
+        "              [--app ID] [--png PREFIX] [--ticks N] [--emit VERB]...\n"
+        "              [--state JSON] [--no-tree]\n");
 }
 
 int main(int argc, char **argv)
@@ -131,6 +140,7 @@ int main(int argc, char **argv)
         const char *a = argv[i];
         if (!strcmp(a, "--size") && i + 1 < argc)       sizes = argv[++i];
         else if (!strcmp(a, "--dpi") && i + 1 < argc)   dpi = atoi(argv[++i]);
+        else if (!strcmp(a, "--shape") && i + 1 < argc) s_shape = argv[++i];
         else if (!strcmp(a, "--png") && i + 1 < argc)   png_prefix = argv[++i];
         else if (!strcmp(a, "--app") && i + 1 < argc)   app_id = argv[++i];
         else if (!strcmp(a, "--state") && i + 1 < argc) state = argv[++i];
@@ -159,7 +169,6 @@ int main(int argc, char **argv)
             return 2;
         }
         display_open(w, h, dpi);
-        printf("@@GEOM {\"w\":%d,\"h\":%d,\"dpi\":%d}\n", w, h, dpi);
 
         host_clock_set_us(0);
         hp_boot();
@@ -176,6 +185,8 @@ int main(int argc, char **argv)
 
         if (want_tree) {
             lumilang_dump_tree(lv_screen_active());
+        } else {
+            lumilang_dump_panel();
         }
         if (png_prefix) {
             char path[512];

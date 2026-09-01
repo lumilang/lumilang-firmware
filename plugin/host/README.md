@@ -110,6 +110,41 @@ and fails on any difference; `harness.py doctor` runs it. All 22 sets in the
 lab agreed on the same 109 options, which is why picking one as the witness is
 sound rather than lucky.
 
+## The dump is the product
+
+`harness.py render --dump PREFIX` writes `PREFIX-WxH.json` per geometry in the
+format `lumilang/TREEDUMP.md` defines: a `panel` object, the plugin's `manifest`,
+and the widgets in pre-order and z-order. `lumilang/uicheck.py` reads exactly
+that and grades the screen against `lumilang/TOUCH.md` with no renderer, no
+emulator and no board anywhere near it.
+
+Three fields the console stream did not carry before, all of them from
+`panel/main/lumilang_dump.c` and therefore in both producers at once:
+
+- `clickable`, without which a dump describes a screen with no touch targets
+  and passes every rule there is;
+- `emit` and `emit_change`, which separate a target from a blocker — LVGL
+  leaves the screen object clickable and it is an ancestor of everything, so
+  without the verbs every screen in the fleet fails over one object nobody
+  presses on purpose. The verb lives in the event callback's user data, so
+  `lumilang.c` reads it back through `lumilang_node_verbs()`; that also meant
+  splitting the tap and value-change callbacks, because LVGL publishes no
+  getter for an event descriptor's filter;
+- `@@PANEL {w, h, dpi, shape, classes}`, without which every millimetre in
+  `TOUCH.md` is a guess — and the guess is wrong by a factor of three between
+  panels this project already owns.
+
+`shape` is new to the renderer as well. It cannot be derived from a
+resolution, which is why the `round` size class had been declared, patchable
+by any document, and never activated by anything since size classes existed.
+`lumilang_set_shape()` now activates it; the host passes `--shape round`, and a
+real panel is still `rect` because `panel_config_t` carries a diagonal and no
+shape. That gap is in the board files, not here.
+
+The two producers were checked against each other on the same screen: 43
+widget records, byte-identical, and `uicheck.py` returns the same verdict —
+17 touch targets, 10 errors, 21 advisories — from either one.
+
 ## The fakes, and why the boundary test grew
 
 There is one fake per capability, in `plugin/host/fakes/`, named for the
