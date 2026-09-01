@@ -15,6 +15,7 @@ WEAK void fake_control_reset(void) {}
 WEAK void fake_tcp_reset(void)     {}
 WEAK void fake_https_reset(void)   {}
 WEAK void fake_store_reset(void)   {}
+WEAK void fake_keep_reset(void)    {}
 WEAK void fake_ssdp_reset(void)    {}
 WEAK void fake_tls_reset(void)     {}
 WEAK void fake_wasm_reset(void)    {}
@@ -27,6 +28,7 @@ void fake_reset_all(void)
     fake_tcp_reset();
     fake_https_reset();
     fake_store_reset();
+    fake_keep_reset();
     fake_ssdp_reset();
     fake_tls_reset();
     fake_wasm_reset();

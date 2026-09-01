@@ -51,7 +51,12 @@ CONTRACT = ROOT / "panel" / "components" / "plug" / "include" / "plug.h"
 # existing: it cannot be done without saying so here.
 EXPECTED_ENTRY_POINTS = 5
 
-INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)
+# Both spellings. Matching only the quoted form is how `#include <cap_tls.h>`
+# used to walk past statement 3 entirely: an angle bracket is a search-path
+# instruction to the compiler, not a statement about ownership, and a plugin
+# reaching for a header it was not granted is doing that whichever character
+# it types.
+INCLUDE = re.compile(r'^\s*#\s*include\s+[<"]([^>"]+)[>"]', re.M)
 # A function *definition* at the top level of a .c file: a return type, a
 # name, a parameter list that may run over several lines, and an opening
 # brace. Anything indented is inside a function and anything `static` is not
@@ -61,6 +66,33 @@ DEFN = re.compile(r'^(?!\s*static\b)(?!\s*typedef\b)'
                   r'\([^;{]*\)\s*\{', re.M)
 FUNC = re.compile(r'^\s*(?:const\s+)?[A-Za-z_][A-Za-z0-9_ \*]*?'
                   r'\b([a-z_][a-z0-9_]*)\s*\(', re.M)
+
+
+# --- statements 6 and 7 ---------------------------------------------------
+
+# Headers any plugin may include without asking. Two kinds and no third: the
+# C standard library, which is the language rather than the platform, and
+# esp_err.h, which is the type in every capability signature and would have to
+# be granted to every plugin that uses any capability at all.
+#
+# Derived from what the plugins in this tree actually include, and meant to
+# stay this short. Adding to it is a line in this file and therefore an
+# admission in a diff; the answer to "my plugin needs esp_timer.h" is a `uses`
+# entry in that plugin's own manifest, not a line here granting it to every
+# plugin in the fleet.
+BASE_HEADERS = {
+    "esp_err.h",
+    "stdarg.h", "stdbool.h", "stddef.h", "stdint.h",
+    "stdio.h", "stdlib.h", "string.h",
+}
+
+# Statement 7: a header a capability now covers, and the capability covering
+# it. Refused bare and refused in `uses`, so closing a hole is permanent
+# rather than something the next plugin reopens with a two-line exception.
+REPLACED = {
+    "nvs.h": "keep",
+    "nvs_flash.h": "keep",
+}
 
 
 def manifests(pattern, where):
@@ -125,31 +157,196 @@ def owned_headers():
     return owner
 
 
+def declared_caps(p):
+    """Header names of the capabilities (and library plugins) a manifest asks
+    for. Unchanged from statement 3, lifted out because statement 6 needs the
+    same set."""
+    out = set()
+    for need in p.get("requires", []):
+        for _, c in manifests("*/capability.json", CAPS):
+            if c["name"] == need["cap"]:
+                out.add(c["header"])
+        for _, q in manifests("*/plugin.json", PLUGINS):
+            for prov in q.get("provides", []):
+                if prov["cap"] == need["cap"]:
+                    out.add(prov["header"])
+    return out
+
+
 def check_plugin_includes(fail):
+    """Statements 3 and 6: a plugin reaches what it declared, and nothing else.
+
+    Four things can grant a header: the contract, the plugin's own directory,
+    a capability in `requires`, or an entry in `uses` with a reason written
+    beside it. Anything else fails.
+    """
     owner = owned_headers()
-    ok = 0
+    ok, exceptions = 0, {}
     for d, p in manifests("*/plugin.json", PLUGINS):
         allowed = {"plug.h"}
+        # include/ is what a plugin publishes to another component; a header
+        # sitting next to the .c is its own business and nobody else's. Both
+        # are the plugin's, so both are granted.
         allowed |= {h.name for h in (d / "include").glob("*.h")}
-        for need in p.get("requires", []):
-            for _, c in manifests("*/capability.json", CAPS):
-                if c["name"] == need["cap"]:
-                    allowed.add(c["header"])
-            for _, q in manifests("*/plugin.json", PLUGINS):
-                for prov in q.get("provides", []):
-                    if prov["cap"] == need["cap"]:
-                        allowed.add(prov["header"])
+        allowed |= {h.name for h in d.glob("*.h")}
+        allowed |= declared_caps(p)
+
+        uses, seen = {}, set()
+        for u in p.get("uses", []):
+            if not isinstance(u, dict) or not u.get("header") or not u.get("why"):
+                fail(f"{p['id']}: every entry in `uses` is an object with a "
+                     f"`header` and a `why`. An exception with no reason "
+                     f"written beside it is the thing this field exists to "
+                     f"prevent; got {u!r}.")
+                continue
+            uses[u["header"]] = u["why"]
+
+        for h, cap in sorted(REPLACED.items()):
+            if h in uses:
+                fail(f"{p['id']} declares `{h}` in `uses`, but the `{cap}` "
+                     f"capability covers it. That header is how a plugin used "
+                     f"to reach past the capability model, and it is not "
+                     f"available as an exception. Add "
+                     f'{{ "cap": "{cap}" }} to `requires`.')
+        for h in sorted(uses):
+            base = Path(h).name
+            if base in owner and owner[base][0] != "core":
+                kind, who = owner[base]
+                fail(f"{p['id']} lists `{h}` in `uses`, but it belongs to "
+                     f"{kind} '{who}'. `uses` is for the platform; something "
+                     f"this project owns goes in `requires`, where the "
+                     f"resolver can refuse an unsatisfiable set.")
+
         for src in sorted(d.glob("*.c")):
+            here = set(allowed)
+            if src.name.startswith("test_"):
+                # A plugin's host test is in no image: harness.py picks these
+                # up by name and links them against the fakes. It gets the
+                # harness's own two headers and nothing else, so statement 3
+                # still applies to it.
+                here |= {"fakes.h", "hostplug.h"}
             for inc in INCLUDE.findall(src.read_text()):
                 name = Path(inc).name
-                if name in allowed or name not in owner:
+                if name in here:
                     continue
-                kind, who = owner[name]
-                fail(f"{src.relative_to(ROOT)} includes {name}, which belongs to "
-                     f"{kind} '{who}'. {p['id']} did not declare it, so nothing "
-                     f"resolved it and nothing could have refused it.")
+                if name in owner:
+                    kind, who = owner[name]
+                    fail(f"{src.relative_to(ROOT)} includes {inc}, which "
+                         f"belongs to {kind} '{who}'. {p['id']} did not "
+                         f"declare it, so nothing resolved it and nothing "
+                         f"could have refused it.")
+                    continue
+                if inc in BASE_HEADERS or name in BASE_HEADERS:
+                    continue
+                if inc in uses:
+                    seen.add(inc)
+                    continue
+                if inc in REPLACED:
+                    fail(f"{src.relative_to(ROOT)} includes {inc} directly. "
+                         f"The `{REPLACED[inc]}` capability exists for exactly "
+                         f"this, and reaching around it is how a plugin ends "
+                         f"up able to open a namespace that is not its own. "
+                         f"Add it to `requires` and call the capability.")
+                else:
+                    fail(f"{src.relative_to(ROOT)} includes {inc}, which is "
+                         f"neither the standard library nor a capability "
+                         f"{p['id']} declared. Either it belongs behind a "
+                         f"capability - which is a boundary the whole fleet "
+                         f"gets - or it is an exception, and an exception is "
+                         f'written as {{ "header": "{inc}", "why": "..." }} '
+                         f"in `uses` in {p['id']}'s plugin.json, where a "
+                         f"reviewer sees it.")
             ok += 1
-    print(f"includes: {ok} plugin source(s) reach only what their manifest declares")
+
+        stale = set(uses) - seen
+        if stale:
+            fail(f"{p['id']} declares {sorted(stale)} in `uses` and no source "
+                 f"includes it. An exception that has outlived its reason is "
+                 f"a grant nobody meant to renew; delete it.")
+        if uses:
+            exceptions[p["id"]] = uses
+
+    print(f"includes: {ok} plugin source(s) reach only what their manifest "
+          f"declares")
+    # Printed every run, passing or not: the point of putting an exception in
+    # a manifest is that somebody sees it again.
+    if exceptions:
+        print(f"platform exceptions: {sum(len(v) for v in exceptions.values())}"
+              f" across {len(exceptions)} plugin(s)")
+        for pid in sorted(exceptions):
+            print(f"  {pid}: " + ", ".join(sorted(exceptions[pid])))
+
+
+def check_capability_only_headers(fail):
+    """Statement 7's other half: a header a capability now covers is that
+    capability's alone. Without this the rule would say "no plugin may include
+    nvs.h" and leave the door open for the next component in the tree that is
+    not a plugin."""
+    for d, c in manifests("*/capability.json", CAPS):
+        for src in sorted(d.glob("*.c")):
+            for inc in INCLUDE.findall(src.read_text()):
+                if inc in REPLACED and c["name"] != REPLACED[inc]:
+                    fail(f"{src.relative_to(ROOT)} includes {inc}, which "
+                         f"belongs to the `{REPLACED[inc]}` capability. Two "
+                         f"components writing one store is two quota "
+                         f"accountings and no boundary.")
+
+
+def check_keep_grants(fail):
+    """cap_keep files a plugin's keys under a namespace built from its id, and
+    the id arrives as CAP_KEEP_ID from the plugin's CMakeLists rather than as a
+    string in its C. Nothing at run time can check that - PLG-1 composes one
+    image with one address space, and the capability does not pretend
+    otherwise - so it is checked here, where the rest of this boundary is.
+
+    Three ways it could be wrong, all silent on the device: an id that is not
+    the plugin's, so it opens another plugin's drawer; an id set by a plugin
+    that was never granted the capability; and two granted ids that collide
+    once NVS truncates the namespace, which would put two plugins in one.
+    """
+    grants, secret_readers = {}, []
+    for d, p in manifests("*/plugin.json", PLUGINS):
+        wants = any(r["cap"] == "keep" for r in p.get("requires", []))
+        cmake = (d / "CMakeLists.txt").read_text()
+        m = re.search(r'CAP_KEEP_ID\s*=\s*"([^"]*)"', cmake)
+        if wants and not m:
+            fail(f"{p['id']} requires the `keep` capability but its "
+                 f"CMakeLists.txt does not set CAP_KEEP_ID. Add "
+                 f'target_compile_definitions(${{COMPONENT_LIB}} PRIVATE '
+                 f'CAP_KEEP_ID="{p["id"]}").')
+        if m and not wants:
+            fail(f"{p['id']} sets CAP_KEEP_ID but does not require the `keep` "
+                 f"capability. A namespace with no capability filing things "
+                 f"in it is a leftover.")
+        if m and wants:
+            if m.group(1) != p["id"]:
+                fail(f"{p['id']} sets CAP_KEEP_ID to \"{m.group(1)}\". A "
+                     f"plugin's keep is filed under its own id and nobody "
+                     f"else's; this is the one line that decides whose drawer "
+                     f"it opens.")
+            grants[p["id"]] = m.group(1)
+        srcs = "".join(f.read_text() for f in d.glob("*.c"))
+        if "cap_keep_get_secret" in srcs:
+            secret_readers.append(p["id"])
+
+    # NVS gives a namespace fifteen characters; cap_keep spends three on `kp.`.
+    short = {}
+    for pid in sorted(grants):
+        k = ("kp." + pid)[:15]
+        if k in short:
+            fail(f"'{pid}' and '{short[k]}' both become the NVS namespace "
+                 f"'{k}' once it is truncated, so each would read and "
+                 f"overwrite the other's keys. Shorten one before its twelfth "
+                 f"character.")
+        short[k] = pid
+
+    if grants:
+        print(f"keep: {len(grants)} plugin(s) granted a namespace "
+              f"({', '.join(sorted(grants))})")
+    # BIZ-4: the complete list of places a credential is read, every run.
+    print("credential reads: "
+          + (", ".join(sorted(secret_readers)) + " (cap_keep_get_secret)"
+             if secret_readers else "none"))
 
 
 def check_capability_surface(fail):
@@ -252,6 +449,8 @@ def main():
     check_contract(fail)
     check_core_has_no_plugin_names(fail)
     check_plugin_includes(fail)
+    check_capability_only_headers(fail)
+    check_keep_grants(fail)
     check_capability_surface(fail)
     check_host_fakes(fail)
     check_manifests(fail)

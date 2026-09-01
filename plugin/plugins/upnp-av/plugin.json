@@ -17,6 +17,12 @@
       "range": "^1.0"
     }
   ],
+  "uses": [
+    {
+      "header": "esp_log.h",
+      "why": "The tag and level for this plugin's own diagnostics. Declared rather than free because a log line is exactly where a credential leaks (BIZ-4), so the list of plugins that can write one is worth being able to read. A `log` capability carrying the redaction rule would retire this entry across the fleet."
+    }
+  ],
   "provides": [
     {
       "cap": "upnp.av",

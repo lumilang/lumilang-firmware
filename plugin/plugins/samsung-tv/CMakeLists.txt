@@ -5,13 +5,22 @@
 # messages, the replies, the token lifecycle - and the half that
 # plugin/test/test_samsung_proto.c compiles on a host with cc.
 #
-# nvs_flash and json are IDF components, not capabilities: the pairing of a
-# TV to this panel (its address, MAC, name, token and pinned certificate)
-# has to outlive a boot, and everything the TV says is JSON. Neither is a
-# network or hardware surface, which is what the capability list is for.
+# json is an IDF component rather than a capability because everything the TV
+# says is JSON and a parser is neither a network nor a hardware surface. It is
+# declared in plugin.json under `uses` all the same, so the reach is in the
+# manifest a reviewer reads rather than only in this file (PLG-25).
+#
+# What is NOT here any more is nvs_flash. The pairing has to outlive a boot,
+# and it now does that through cap_keep, which gives this plugin a namespace
+# out of the id below instead of letting it name one - including the panel's.
 idf_component_register(
     SRCS "samsung_tv.c" "samsung_proto.c"
     INCLUDE_DIRS "include"
-    REQUIRES plug cap_ssdp cap_https cap_tcp cap_wol cap_ws nvs_flash json
+    REQUIRES plug cap_ssdp cap_https cap_tcp cap_wol cap_ws cap_keep json
     EMBED_TXTFILES "samsung_tv.lumi.json"
 )
+
+# The namespace cap_keep will file this plugin's keys under. It is here, in
+# the build, rather than in the C, so the plugin does not carry a string it
+# could change; test_boundaries.py checks it against the `id` in plugin.json.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_KEEP_ID="samsung-tv")

@@ -9,8 +9,14 @@
   "symbol": "launcher_api",
   "summary": "The home screen: every app in this set, and the way back to it.",
   "requires": [],
+  "uses": [
+    {
+      "header": "esp_log.h",
+      "why": "The tag and level for this plugin's own diagnostics. Declared rather than free because a log line is exactly where a credential leaks (BIZ-4), so the list of plugins that can write one is worth being able to read. A `log` capability carrying the redaction rule would retire this entry across the fleet."
+    }
+  ],
   "provides": [],
-  "icon": "\uf015",
+  "icon": "",
   "designed_for": {
     "shape": "any",
     "class": "compact",

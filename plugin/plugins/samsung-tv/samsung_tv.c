@@ -50,12 +50,19 @@
  * a silent reconnect. Once a set has answered on :8002, the plaintext channel
  * is never tried for it again, so nothing on the segment can downgrade it.
  *
- * The token is a credential (BIZ-4). It lives in NVS under this plugin's
- * namespace and nowhere else: not in a log line, not in the @@ console
- * output, not in the state handed to the renderer. Nothing in this firmware
- * prints it. It is readable by code running on this device with NVS access,
- * and by anyone who can read the flash chip - NVS is plaintext unless flash
- * encryption is on, which is the panel's decision, not this plugin's.
+ * The token is a credential (BIZ-4). It goes through the `keep` capability
+ * as a secret and nowhere else: not in a log line, not in the @@ console
+ * output, not in the state handed to the renderer, and not through
+ * cap_keep_get, which refuses it. Nothing in this firmware prints it. The one
+ * call that can read it back is cap_keep_get_secret, which is why the list of
+ * places a credential is read in this project is a grep for one name and is
+ * printed by test_boundaries.py on every run.
+ *
+ * It is still readable by code running on this device - under PLG-1 the set
+ * is one image with one address space, and this capability makes the reach
+ * refusable at compose time, not impossible at run time - and by anyone who
+ * can read the flash chip, because NVS is plaintext unless flash encryption
+ * is on, which is the panel's decision and is currently off.
  *
  * Pairing is a flow, not a call
  * -----------------------------
@@ -99,9 +106,9 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "nvs.h"
 
 #include "cap_https.h"
+#include "cap_keep.h"
 #include "cap_ssdp.h"
 #include "cap_tcp.h"
 #include "cap_wol.h"
@@ -233,77 +240,150 @@ static int64_t  s_armed_us;
 
 static char s_state[1024];
 
-/* ------------------------------------------------------------- NVS ------- */
+/* ----------------------------------------------------------- keeping ----- */
 
 /* Where the TV was, what it is called, which apps it has, and the pairing:
  * the token the owner granted and the certificate that was on the wire when
- * they did. The token is written here and read here, and nowhere else. */
-#define NVS_NS "samsung"
+ * they did.
+ *
+ * This block used to include nvs.h and call ESP-IDF's key/value API with a
+ * namespace of its own choosing. That was not untidiness, it was a hole:
+ * nvs_open checks nothing it is handed, so the same three lines that keep a
+ * pairing token would have read the panel's Wi-Fi password out of the `wifi`
+ * namespace (panel/main/panel_wifi.c keeps it there, in the clear). The
+ * capability `keep` is the sanctioned version of what this needed all along -
+ * a namespace assigned from this plugin's id rather than named by it, a
+ * quota, and a marker that stops an ordinary read ever returning the token.
+ * PLG-25.
+ *
+ * `keep` stores text, so the two byte arrays are hex here. That is what a
+ * six-function surface asks for and it is the right way round: six bytes of
+ * MAC and thirty-two of digest cost a printf each, and a capability with a
+ * type system in it would have been a second NVS under a better name.
+ */
 
-static void nvs_load(void)
+/* The value buffer every conversion below borrows. The longest thing that
+ * goes through it is the pinned digest as hex, at sixty-four characters. */
+#define KEEPBUF 80
+
+static void hex_of(const uint8_t *b, size_t n, char *out)
 {
-    nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
-        return;               /* first boot: nothing to load is not a failure */
+    static const char D[] = "0123456789abcdef";
+    for (size_t i = 0; i < n; i++) {
+        out[i * 2]     = D[b[i] >> 4];
+        out[i * 2 + 1] = D[b[i] & 0x0f];
     }
-    size_t n = sizeof(s_tv.ip);
-    nvs_get_str(h, "ip", s_tv.ip, &n);
-    n = sizeof(s_tv.name);
-    nvs_get_str(h, "name", s_tv.name, &n);
-    n = sizeof(s_tv.mac);
-    if (nvs_get_blob(h, "mac", s_tv.mac, &n) == ESP_OK && n == 6) {
-        s_tv.has_mac = true;
-    }
-    uint16_t apps;
-    if (nvs_get_u16(h, "apps", &apps) == ESP_OK) {
-        s_tv.installed = apps;
-        s_tv.apps_known = true;
-    }
-    uint8_t chan;
-    if (nvs_get_u8(h, "chan", &chan) == ESP_OK) {
-        s_tv.chan = (chan_t) chan;
-    }
-    n = sizeof(s_cred.token);
-    if (nvs_get_str(h, "token", s_cred.token, &n) == ESP_OK && s_cred.token[0]) {
-        s_tv.pair = PAIR_OK;
-    }
-    n = sizeof(s_cred.pin);
-    if (nvs_get_blob(h, "pin", s_cred.pin, &n) == ESP_OK && n == sizeof(s_cred.pin)) {
-        s_cred.has_pin = true;
-    }
-    nvs_close(h);
+    out[n * 2] = '\0';
 }
 
-static void nvs_save(void)
+/* True only for exactly `n` bytes of hex. A short or corrupted entry is
+ * absent rather than a MAC with rubbish in the last two octets. */
+static bool un_hex(const char *s, uint8_t *b, size_t n)
 {
-    nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
-        /* A panel that cannot remember still works; it searches every boot
-         * and asks the owner to pair every boot. Say so once. */
-        ESP_LOGW(TAG, "NVS refused; the TV and the pairing will not survive a reboot");
-        return;
+    if (!s || strlen(s) != n * 2) {
+        return false;
     }
-    nvs_set_str(h, "ip", s_tv.ip);
-    nvs_set_str(h, "name", s_tv.name);
+    for (size_t i = 0; i < n * 2; i++) {
+        char c = s[i];
+        int v = (c >= '0' && c <= '9') ? c - '0'
+              : (c >= 'a' && c <= 'f') ? c - 'a' + 10
+              : (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
+        if (v < 0) {
+            return false;
+        }
+        if (i % 2 == 0) {
+            b[i / 2] = (uint8_t) (v << 4);
+        } else {
+            b[i / 2] |= (uint8_t) v;
+        }
+    }
+    return true;
+}
+
+static void keep_load(void)
+{
+    char v[KEEPBUF];
+
+    if (cap_keep_get(CAP_KEEP_ID, "ip", s_tv.ip, sizeof(s_tv.ip)) != ESP_OK) {
+        s_tv.ip[0] = '\0';        /* first boot: nothing kept is not a failure */
+    }
+    if (cap_keep_get(CAP_KEEP_ID, "name", s_tv.name, sizeof(s_tv.name)) != ESP_OK) {
+        s_tv.name[0] = '\0';
+    }
+    if (cap_keep_get(CAP_KEEP_ID, "mac", v, sizeof(v)) == ESP_OK) {
+        s_tv.has_mac = un_hex(v, s_tv.mac, sizeof(s_tv.mac));
+    }
+    if (cap_keep_get(CAP_KEEP_ID, "apps", v, sizeof(v)) == ESP_OK) {
+        s_tv.installed = (uint16_t) strtoul(v, NULL, 10);
+        s_tv.apps_known = true;
+    }
+    if (cap_keep_get(CAP_KEEP_ID, "chan", v, sizeof(v)) == ESP_OK) {
+        s_tv.chan = (chan_t) strtoul(v, NULL, 10);
+    }
+
+    /* The token is the credential, and this is the one call in the project
+     * that can produce one. Any failure at all - never written, refused, too
+     * long for the buffer - leaves this panel unpaired and asking the owner,
+     * which is the only safe reading of "I could not get the token".
+     *
+     * The pinned digest beside it is deliberately not a secret. It is the
+     * hash of a certificate the TV shows to anybody who connects, so keeping
+     * it write-only would buy nothing and would blunt the distinction in the
+     * one plugin that demonstrates it. */
+    if (cap_keep_get_secret(CAP_KEEP_ID, "token", s_cred.token,
+                            sizeof(s_cred.token)) == ESP_OK && s_cred.token[0]) {
+        s_tv.pair = PAIR_OK;
+    } else {
+        s_cred.token[0] = '\0';
+    }
+    if (cap_keep_get(CAP_KEEP_ID, "pin", v, sizeof(v)) == ESP_OK) {
+        s_cred.has_pin = un_hex(v, s_cred.pin, sizeof(s_cred.pin));
+    }
+}
+
+static void keep_save(void)
+{
+    char v[KEEPBUF];
+    esp_err_t err = ESP_OK, e;
+
+    e = cap_keep_set(CAP_KEEP_ID, "ip", s_tv.ip);
+    if (e != ESP_OK) { err = e; }
+    e = cap_keep_set(CAP_KEEP_ID, "name", s_tv.name);
+    if (e != ESP_OK) { err = e; }
+
     if (s_tv.has_mac) {
-        nvs_set_blob(h, "mac", s_tv.mac, 6);
+        hex_of(s_tv.mac, sizeof(s_tv.mac), v);
+        e = cap_keep_set(CAP_KEEP_ID, "mac", v);
+        if (e != ESP_OK) { err = e; }
     }
     if (s_tv.apps_known) {
-        nvs_set_u16(h, "apps", s_tv.installed);
+        snprintf(v, sizeof(v), "%u", (unsigned) s_tv.installed);
+        e = cap_keep_set(CAP_KEEP_ID, "apps", v);
+        if (e != ESP_OK) { err = e; }
     }
-    nvs_set_u8(h, "chan", (uint8_t) s_tv.chan);
-    if (s_cred.token[0]) {
-        nvs_set_str(h, "token", s_cred.token);
-    } else {
-        nvs_erase_key(h, "token");
-    }
+    snprintf(v, sizeof(v), "%u", (unsigned) s_tv.chan);
+    e = cap_keep_set(CAP_KEEP_ID, "chan", v);
+    if (e != ESP_OK) { err = e; }
+
+    e = s_cred.token[0] ? cap_keep_set_secret(CAP_KEEP_ID, "token", s_cred.token)
+                        : cap_keep_erase(CAP_KEEP_ID, "token");
+    if (e != ESP_OK) { err = e; }
+
     if (s_cred.has_pin) {
-        nvs_set_blob(h, "pin", s_cred.pin, sizeof(s_cred.pin));
+        hex_of(s_cred.pin, sizeof(s_cred.pin), v);
+        e = cap_keep_set(CAP_KEEP_ID, "pin", v);
     } else {
-        nvs_erase_key(h, "pin");
+        e = cap_keep_erase(CAP_KEEP_ID, "pin");
     }
-    nvs_commit(h);
-    nvs_close(h);
+    if (e != ESP_OK) { err = e; }
+
+    if (err != ESP_OK) {
+        /* A panel that cannot remember still works; it searches every boot
+         * and asks the owner to pair every boot. Say so, with the error's
+         * name and never a value - the token does not reach a log line. */
+        ESP_LOGW(TAG, "keep refused (%s); the TV and the pairing will not "
+                      "survive a reboot", esp_err_to_name(err));
+    }
 }
 
 /* ----------------------------------------------------------- helpers ----- */
@@ -342,7 +422,7 @@ static void set_chan(chan_t c)
     lock();
     s_tv.chan = c;
     unlock();
-    nvs_save();
+    keep_save();
 }
 
 /* ----------------------------------------------------------- the TV ------ */
@@ -444,7 +524,7 @@ static void probe_apps(void)
     s_tv.installed = mask;
     s_tv.apps_known = true;
     unlock();
-    nvs_save();
+    keep_save();
     s_dirty = true;
 }
 
@@ -479,7 +559,7 @@ static bool chan_hello(bool pairing, bool tls, const uint8_t seen[32])
         int n = cap_ws_recv(s_ws, msg, sizeof(msg), 1000);
         if (n < 0) {
             if (tv_pairing_apply(&s_cred, TV_OUTCOME_CLOSED, NULL, tls, NULL)) {
-                nvs_save();
+                keep_save();
             }
             note("the TV closed the connection before answering - pair again");
             set_pair(PAIR_REFUSED);
@@ -497,7 +577,7 @@ static bool chan_hello(bool pairing, bool tls, const uint8_t seen[32])
              * nothing else: what is logged is that it happened, not what
              * it is. */
             if (tv_pairing_apply(&s_cred, TV_OUTCOME_CONNECT, issued, tls, seen)) {
-                nvs_save();
+                keep_save();
                 ESP_LOGI(TAG, "paired: the TV issued a token (%s)",
                          tls ? "certificate pinned" : "plaintext channel");
                 note("paired with %s", s_tv.name);
@@ -506,7 +586,7 @@ static bool chan_hello(bool pairing, bool tls, const uint8_t seen[32])
             return true;
         case TV_HELLO_UNAUTHORIZED:
             if (tv_pairing_apply(&s_cred, TV_OUTCOME_UNAUTHORIZED, NULL, tls, NULL)) {
-                nvs_save();
+                keep_save();
             }
             set_pair(PAIR_REFUSED);
             note("the TV refused this panel - choose Allow on its screen and pair again");
@@ -519,7 +599,7 @@ static bool chan_hello(bool pairing, bool tls, const uint8_t seen[32])
     /* Thirty seconds of a prompt nobody answered: tv_pairing_apply says
      * what that does to the stored token, and why. */
     if (tv_pairing_apply(&s_cred, TV_OUTCOME_TIMEOUT, NULL, tls, NULL)) {
-        nvs_save();
+        keep_save();
     }
     set_pair(PAIR_REFUSED);
     note("no answer from the TV in 30 s - was the prompt accepted?");
@@ -658,7 +738,7 @@ static void go_online(void)
     s_tv.phase = PH_ONLINE;
     unlock();
     s_expect_off = false;
-    nvs_save();
+    keep_save();
     if (!s_tv.apps_known) {
         note("%s answered - checking which apps it has", s_tv.name);
         probe_apps();
@@ -766,7 +846,7 @@ static void handle(const cmd_t *c)
         /* Pairing again means forgetting (tv_pairing_apply says why): the
          * old token and the old pin go before the new prompt. */
         if (tv_pairing_apply(&s_cred, TV_OUTCOME_PAIR_AGAIN, NULL, false, NULL)) {
-            nvs_save();
+            keep_save();
         }
         set_pair(PAIR_WAITING);
         chan_open(true);        /* every outcome is a note of its own */
@@ -978,7 +1058,7 @@ static esp_err_t init(void)
     }
     s_tv.phase = PH_SEARCH;
     s_tv.pair = PAIR_NONE;
-    nvs_load();
+    keep_load();
     snprintf(s_tv.note, sizeof(s_tv.note), "looking for the TV");
     return ESP_OK;
 }

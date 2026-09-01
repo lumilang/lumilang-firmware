@@ -74,6 +74,19 @@ void fake_store_refuse_follow(const char *why);
 /* The URL the plugin asked this panel to follow, or NULL if it never did. */
 const char *fake_store_followed(void);
 
+/* ------------------------------------------------------------------- keep */
+
+/* Starts empty: every get misses, as it would on a panel that has never run
+ * this plugin. Seed it to test a panel that already remembers something. */
+void fake_keep_seed(const char *plugin, const char *key, const char *value);
+void fake_keep_seed_secret(const char *plugin, const char *key, const char *value);
+/* What the plugin kept, secrets included - so a test can assert both that a
+ * token was stored and that it was stored as a secret. NULL if absent. */
+const char *fake_keep_peek(const char *plugin, const char *key, bool *is_secret);
+/* Occupy the plugin's allowance down to `spare` bytes, to watch it be
+ * refused rather than reason about when it would be. */
+void fake_keep_fill(const char *plugin, size_t spare);
+
 /* ------------------------------------------------------------------- ssdp */
 
 /* Every hit a search will report, in order. */
