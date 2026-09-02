@@ -18,6 +18,52 @@
  * The quota is enforced here too, at the same number. A refusal a plugin
  * will meet on the device and never on the host is a refusal nobody writes
  * the handling for.
+ *
+ * @mirrors plugin/caps/cap_keep/cap_keep.c
+ *   refuse  an empty key, one over CAP_KEEP_KEY_MAX, or one beginning `!`
+ *                                     -> ESP_ERR_INVALID_ARG. The `!` is the
+ *                                        marker the capability puts in front
+ *                                        of a secret, so a caller must not be
+ *                                        able to write one itself
+ *   refuse  a NULL out, or n == 0     -> ESP_ERR_INVALID_ARG
+ *   refuse  a value over CAP_KEEP_VALUE_MAX
+ *                                     -> ESP_ERR_INVALID_SIZE
+ *   refuse  a buffer the value does not fit in, terminator included
+ *                                     -> ESP_ERR_INVALID_SIZE
+ *   answer  nothing kept under that key
+ *                                     -> ESP_ERR_NOT_FOUND, which a caller
+ *                                        may write over
+ *   refuse  an ordinary get of a secret
+ *                                     -> ESP_ERR_NOT_ALLOWED, out loud rather
+ *                                        than as an absence, because a caller
+ *                                        that gets NOT_FOUND may overwrite the
+ *                                        credential and one that gets
+ *                                        NOT_ALLOWED may not
+ *   answer  a secret get of an ordinary value
+ *                                     -> ESP_ERR_NOT_FOUND
+ *   refuse  set over an existing secret
+ *                                     -> ESP_ERR_NOT_ALLOWED; erasing it
+ *                                        deliberately is still cap_keep_erase
+ *   accept  set_secret over an ordinary value
+ *                                     -> promotes it, leaving no readable
+ *                                        copy behind
+ *   refuse  a write that would leave the plugin over CAP_KEEP_QUOTA
+ *                                     -> ESP_ERR_NO_MEM, counted the same way:
+ *                                        what the write leaves behind rather
+ *                                        than what is there now, so replacing
+ *                                        a value with a shorter one is never
+ *                                        refused, and a secret's key costs the
+ *                                        extra byte its `!` takes on the flash
+ *   accept  erase of a key that is not there
+ *                                     -> ESP_OK; already gone is not a failure
+ *
+ * The one refusal not reproduced: the real ns_of() rejects a plugin id
+ * holding anything but [a-z0-9_-] with ESP_ERR_INVALID_ARG, because that id
+ * becomes an NVS namespace. Here the id is a lookup key with no such
+ * alphabet, so a strange one is accepted. No plugin can reach that branch -
+ * the id is its manifest's, which test_boundaries.py already constrains - so
+ * it is a gap in the double rather than a hole in the boundary, and it is
+ * written down here rather than left to be discovered.
  */
 #include "cap_keep.h"
 

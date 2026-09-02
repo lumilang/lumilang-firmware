@@ -1,9 +1,12 @@
 /* @req PLG-21
  *
- * The four pieces of ESP-IDF a plugin's logic actually touches, on a host:
+ * The pieces of ESP-IDF a plugin's logic touches that are not capabilities:
  * an error-name table, a log level, a clock and a random source. Each one is
- * a place the host differs from the board, and each one is small enough that
- * the difference is visible in a page rather than buried in a port layer.
+ * a place the host differs from the board, and each is small enough that the
+ * difference is visible in a page rather than buried in a port layer.
+ *
+ * Tasks used to be here too. They are now host_tasks.c, because modelling
+ * them properly took a scheduler.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -17,7 +20,7 @@
 
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
-#include "freertos/task.h"
+#include "freertos/task.h"        /* for host_task_yield(); see the queue */
 
 /* ------------------------------------------------------------------ errors */
 
@@ -39,10 +42,19 @@ const char *esp_err_to_name(esp_err_t code)
     case ESP_ERR_INVALID_MAC:        return "ESP_ERR_INVALID_MAC";
     case ESP_ERR_NOT_FINISHED:       return "ESP_ERR_NOT_FINISHED";
     case ESP_ERR_NOT_ALLOWED:        return "ESP_ERR_NOT_ALLOWED";
+    /* esp_http_client's base. A plugin that distinguishes "could not connect"
+     * from "the store sent nonsense" is reading these, so a double that can
+     * inject one has to be able to name it. */
+    case 0x7000:                     return "ESP_ERR_HTTP_BASE";
+    case 0x7001:                     return "ESP_ERR_HTTP_MAX_REDIRECT";
+    case 0x7002:                     return "ESP_ERR_HTTP_CONNECT";
+    case 0x7003:                     return "ESP_ERR_HTTP_WRITE_DATA";
+    case 0x7004:                     return "ESP_ERR_HTTP_FETCH_HEADER";
+    case 0x7005:                     return "ESP_ERR_HTTP_INVALID_TRANSPORT";
+    case 0x7006:                     return "ESP_ERR_HTTP_CONNECTING";
+    case 0x7007:                     return "ESP_ERR_HTTP_EAGAIN";
     default:                         break;
     }
-    /* IDF answers "UNKNOWN ERROR" for a code it has no name for, and a test
-     * that prints an error should get the same word here. */
     return "UNKNOWN ERROR";
 }
 
@@ -80,30 +92,6 @@ uint32_t esp_random(void)
     return s_rng;
 }
 
-/* ------------------------------------------------------------------- tasks */
-
-static uint32_t s_max_stack;
-static char     s_last_name[32];
-
-BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack,
-                       void *arg, UBaseType_t prio, TaskHandle_t *out)
-{
-    (void) prio;
-    if (stack > s_max_stack) s_max_stack = stack;
-    snprintf(s_last_name, sizeof(s_last_name), "%s", name ? name : "");
-    if (out) *out = NULL;
-    if (!fn) return pdFAIL;
-    fn(arg);                          /* now, here, to completion */
-    return pdPASS;
-}
-
-void vTaskDelay(TickType_t ticks) { (void) ticks; }
-void vTaskDelete(TaskHandle_t t)  { (void) t; }
-
-uint32_t    host_task_max_stack(void) { return s_max_stack; }
-const char *host_task_last_name(void) { return s_last_name; }
-void        host_task_reset(void)     { s_max_stack = 0; s_last_name[0] = '\0'; }
-
 /* ------------------------------------------------------------------ queues */
 
 struct host_queue {
@@ -130,10 +118,30 @@ void vQueueDelete(QueueHandle_t q)
     free(q);
 }
 
+/* A blocking wait, spelled the only way this harness can spell one: give the
+ * baton back and look again when it comes round. Returns false once the
+ * caller has waited as long as it asked to, or at once when the caller is not
+ * a task and so has nothing to yield to. See task.h on host_task_yield(). */
+static bool queue_wait(TickType_t wait, int64_t *deadline_us)
+{
+    if (wait == 0) return false;
+    if (wait != portMAX_DELAY) {
+        if (*deadline_us < 0) {
+            *deadline_us = esp_timer_get_time() + (int64_t) wait * 1000;
+        } else if (esp_timer_get_time() >= *deadline_us) {
+            return false;
+        }
+    }
+    return host_task_yield();
+}
+
 BaseType_t xQueueSend(QueueHandle_t q, const void *item, TickType_t wait)
 {
-    (void) wait;                      /* nothing can drain it while we block */
-    if (!q || !item || q->count == q->len) return pdFALSE;
+    if (!q || !item) return pdFALSE;
+    int64_t deadline_us = -1;
+    while (q->count == q->len) {
+        if (!queue_wait(wait, &deadline_us)) return pdFALSE;
+    }
     UBaseType_t slot = (q->head + q->count) % q->len;
     memcpy(q->buf + (size_t) slot * q->item, item, q->item);
     q->count++;
@@ -142,8 +150,11 @@ BaseType_t xQueueSend(QueueHandle_t q, const void *item, TickType_t wait)
 
 BaseType_t xQueueReceive(QueueHandle_t q, void *out, TickType_t wait)
 {
-    (void) wait;                      /* nothing can fill it while we block */
-    if (!q || !out || q->count == 0) return pdFALSE;
+    if (!q || !out) return pdFALSE;
+    int64_t deadline_us = -1;
+    while (q->count == 0) {
+        if (!queue_wait(wait, &deadline_us)) return pdFALSE;
+    }
     memcpy(out, q->buf + (size_t) q->head * q->item, q->item);
     q->head = (q->head + 1) % q->len;
     q->count--;
@@ -165,7 +176,7 @@ void vSemaphoreDelete(SemaphoreHandle_t s) { free(s); }
 
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait)
 {
-    (void) wait;
+    (void) wait;                      /* a take never has to wait: see semphr.h */
     if (!s) return pdFALSE;
     s->depth++;
     return pdTRUE;

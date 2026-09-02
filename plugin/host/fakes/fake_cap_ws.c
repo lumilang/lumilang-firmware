@@ -12,6 +12,33 @@
  * behaviour about - with no pin the fingerprint is reported into `seen`, and
  * with a pin that does not match the queued certificate the open fails with
  * CAP_WS_PIN_MISMATCH before `path` (which carries the token) is used.
+ *
+ * @mirrors plugin/caps/cap_ws/cap_ws.c
+ *   refuse  nobody is listening there  -> NULL, and `why` is the reason a
+ *                                         test programmed, CAP_WS_UNREACHABLE
+ *                                         until it does
+ *   refuse  the pin does not match     -> NULL, CAP_WS_PIN_MISMATCH, decided
+ *                                         before `path` is used, so the token
+ *                                         in it never leaves the panel
+ *   accept  no pin was supplied        -> opens, and the peer's fingerprint is
+ *                                         written into `seen` for the plugin
+ *                                         to show and remember
+ *   ok      `why` on a successful open -> CAP_WS_OK, written rather than left
+ *                                         holding whatever the caller had
+ *   refuse  send or recv on a closed
+ *           or NULL connection         -> -1
+ *   answer  recv with nothing queued   -> 0, which is "nothing arrived in
+ *                                         time" and not an error; a plugin
+ *                                         that treats 0 as a failure would
+ *                                         drop the connection on every idle
+ *                                         poll
+ *   accept  close of NULL              -> ignored, and a second close is too
+ *
+ * What is deliberately not modelled: the upgrade handshake and the frame
+ * codec, which are ws_wire.c's and carry their own host test, and the TLS
+ * handshake. So CAP_WS_TLS_FAILED and CAP_WS_REFUSED are reachable here only
+ * by a test programming them through fake_ws_fail() - the double never
+ * decides them for itself, because it has nothing to decide them from.
  */
 #include "cap_ws.h"
 

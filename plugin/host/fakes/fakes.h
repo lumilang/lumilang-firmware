@@ -1,27 +1,44 @@
 #pragma once
 /* @req PLG-21
  *
- * Scripting the world a plugin runs in.
+ * Programmable test doubles for the capabilities.
  *
- * There is one fake per capability, in a file named for the capability's
- * component, and each one implements exactly the `exposes` list in that
- * capability's capability.json - no more and no less. That is not a
- * convention, it is checked: plugin/test/test_boundaries.py fails a fake that
- * has grown a function the capability does not publish, or lost one it does.
+ * Four properties, and the fourth is the one that makes the other three worth
+ * anything.
  *
- * The reason is the whole reason a boundary exists. A fake that quietly
- * offers a plugin something the real capability does not is a harness that
- * proves a plugin works against an API that will not be there, and the plugin
- * fails on the panel with a test suite that is green. The fakes are compiled
- * against the real headers, so a signature that drifts is a compile error;
- * the boundary test covers the other direction, where the *set* of functions
- * drifts.
+ *   scriptable      a test says what a call returns before it happens, from a
+ *                   literal or from a fixture on disk
+ *   recording       a test asserts what the plugin *did* - which URLs, in
+ *                   which order, with which headers, and above all with which
+ *                   body
+ *   fault-injecting a test can produce the answers nobody writes a happy path
+ *                   for: a response that does not fit, a refused connection, a
+ *                   timeout, a truncated document, a fault envelope, an empty
+ *                   body
+ *   faithful        the double refuses where the real capability refuses, with
+ *                   the same value, at the same boundary
  *
- * What each fake gives a test is below. The rule followed throughout: a fake
- * refuses by default. An unprogrammed HTTPS fetch fails, an unprogrammed TCP
- * port is closed, an unprogrammed discovery finds nothing. A test that means
- * to exercise a success path has to say so, which means the refusal paths -
- * the ones nobody writes a test for - are the ones running by default.
+ * The fourth is not a nicety. cap_https_get *refuses* a response larger than
+ * the caller's buffer - ESP_ERR_INVALID_SIZE, deliberately, because "a
+ * truncated XML document parses to nonsense and nobody notices for a week". A
+ * double that truncated where the real one refuses would make every plugin's
+ * overflow path pass on the host and fail on the device, and the harness would
+ * have become a machine for manufacturing false confidence. Each double
+ * carries a `@mirrors` block naming the file it copied its refusals from and
+ * listing them one by one; plugin/host/contract/cap_contract.c asserts them
+ * against whichever implementation it is linked to, doubles here and the real
+ * capabilities on the device.
+ *
+ * Two of the seven are not models at all. `control` and `store` are pure logic
+ * with the platform at the leaf, so the harness compiles
+ * plugin/caps/cap_control/cap_control.c and cap_store.c *unchanged* and
+ * replaces only what they delegate to. Their behaviour under test is not a
+ * model of the capability, it is the capability.
+ *
+ * Everything refuses by default. An unprogrammed fetch fails, an unprogrammed
+ * port is closed, an unprogrammed search finds nothing. A test that means to
+ * exercise a success path has to say so, which leaves the refusal paths -
+ * the ones nobody writes a test for - running by default.
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -29,50 +46,97 @@
 
 #include "esp_err.h"
 
-/* Put every fake back to its refusing default. Call this between cases. */
+/* Put every double back to its refusing default, and forget every recording.
+ * Call it between cases. It does not clear cap_control's verb registry: the
+ * real capability has no way to unregister and neither does this. */
 void fake_reset_all(void);
 
-/* ---------------------------------------------------------------- control */
+/* One capability at a time, for a test - or a contract case - that wants to
+ * rearrange the world without disturbing the rest of it. Each is weak, so a
+ * set that does not carry the capability still links. */
+void fake_control_reset(void);
+void fake_tcp_reset(void);
+void fake_https_reset(void);
+void fake_store_reset(void);
+void fake_ssdp_reset(void);
+void fake_tls_reset(void);
+void fake_wasm_reset(void);
 
-/* Everything the plugin wrote to the console strip, in order. */
+/* Where fake_*_fixture() looks. Defaults to $FIXTURES, then to
+ * plugin/host/fixtures. A test that hands a double a captured SOAP response
+ * is what makes "tested against the reference implementation" executable
+ * rather than aspirational (PLG-20). */
+void fake_fixture_root(const char *dir);
+const char *fake_fixture_dir(void);
+
+/* ------------------------------------------------------- control (the real
+ * capability, with the console recorded)                                    */
+
 int         fake_control_note_count(void);
 const char *fake_control_note_at(int i);
 const char *fake_control_last_note(void);
-/* Every prefix the plugin registered a handler for. */
-int         fake_control_handler_count(void);
-const char *fake_control_handler_at(int i);
-/* Push a control line in, as the device's control channel would. Returns
- * whether a registered handler claimed it. */
+void        fake_control_forget_notes(void);
+/* Push a line in, as the device's control channel does. Returns whether a
+ * registered handler claimed it - which is the same prefix rule the real
+ * capability applies, because it is the real capability applying it. */
 bool        fake_control_feed(const char *line);
 
-/* -------------------------------------------------------------------- tcp */
+/* ---------------------------------------------- store (the real capability,
+ * with a scriptable panel behind it)                                        */
 
-void fake_tcp_set_up(esp_err_t err);      /* ESP_OK, or the failure to report */
-/* Declare a host:port reachable. Everything else is refused. */
-void fake_tcp_listen(const char *host, int port);
-int  fake_tcp_probe_count(void);
-int  fake_tcp_connect_count(void);
-int  fake_tcp_open_fds(void);             /* connects that were never closed */
-
-/* ------------------------------------------------------------------ https */
-
-/* Answer any URL containing `url_substr` with `body`. Later rules win, so a
- * test can set a general answer and then override one URL. */
-void fake_https_reply(const char *url_substr, const char *body);
-void fake_https_fail(const char *url_substr, esp_err_t err);
-int  fake_https_get_count(void);
-const char *fake_https_last_url(void);
-const char *fake_https_last_post_body(void);
-
-/* ------------------------------------------------------------------ store */
-
+/* By default nothing is registered, which is what an image composed with the
+ * store capability and an application that forgot to call cap_store_provide()
+ * actually looks like: an empty origin and a refused follow. Call this to be
+ * the application. */
+void fake_store_provide_defaults(void);
 void fake_store_set_origin(const char *url);
 void fake_store_set_channel(const char *channel);
 void fake_store_set_set(const char *set_id);
 /* Refuse the next follow with this reason, as store_url.c's rules would. */
 void fake_store_refuse_follow(const char *why);
-/* The URL the plugin asked this panel to follow, or NULL if it never did. */
 const char *fake_store_followed(void);
+int         fake_store_follow_count(void);
+
+/* -------------------------------------------------------------------- tcp */
+
+void fake_tcp_set_up(esp_err_t err);      /* ESP_OK, or the failure to report */
+void fake_tcp_listen(const char *host, int port);
+/* How long a probe of this host:port takes to answer, in milliseconds. The
+ * real capability returns the measured round trip, and a plugin that averages
+ * it needs more than zero to average. */
+void fake_tcp_latency(int ms);
+int  fake_tcp_probe_count(void);
+int  fake_tcp_connect_count(void);
+int  fake_tcp_open_fds(void);             /* connects that were never closed */
+const char *fake_tcp_last_host(void);
+int  fake_tcp_last_port(void);
+
+/* ------------------------------------------------------------------ https */
+
+/* Answer any URL containing `match`. Later rules win, so a test can set a
+ * general answer and then override one URL. */
+void fake_https_reply(const char *match, const char *body);
+/* The same, from a file under the fixture root. */
+void fake_https_fixture(const char *match, const char *file);
+/* Fail with this code. ESP_ERR_HTTP_CONNECT for a refused connection,
+ * ESP_ERR_TIMEOUT for silence, ESP_FAIL for a read that died mid-response. */
+void fake_https_fail(const char *match, esp_err_t err);
+/* Answer with a body of `n` bytes of 'x'. The way to drive a caller's buffer
+ * over its edge without writing the bytes out in a test. */
+void fake_https_reply_of_size(const char *match, size_t n);
+
+int         fake_https_call_count(void);
+const char *fake_https_url_at(int i);      /* in the order they were asked */
+const char *fake_https_last_url(void);
+const char *fake_https_last_method(void);  /* "GET" or "POST" */
+const char *fake_https_last_content_type(void);
+const char *fake_https_last_header(void);  /* the one extra header, verbatim */
+/* What the plugin actually sent. cap_https shipped for months posting every
+ * body with Content-Length: 0, and it was a double that read this that found
+ * it. A test that asserts on a request without asserting on its body is a
+ * test that would have passed all the way through that bug. */
+const char *fake_https_last_body(void);
+size_t      fake_https_last_body_len(void);
 
 /* ------------------------------------------------------------------- keep */
 
@@ -89,22 +153,31 @@ void fake_keep_fill(const char *plugin, size_t spare);
 
 /* ------------------------------------------------------------------- ssdp */
 
-/* Every hit a search will report, in order. */
 void fake_ssdp_add_hit(const char *location, const char *usn);
+/* A responder whose reply carries no LOCATION header. The real capability
+ * skips it entirely - it is not a hit and the callback never sees it. */
+void fake_ssdp_add_headerless(void);
+void fake_ssdp_fail(esp_err_t err);
 int  fake_ssdp_search_count(void);
 const char *fake_ssdp_last_st(void);
+int  fake_ssdp_last_timeout_ms(void);
 
 /* -------------------------------------------------------------------- tls */
 
 void fake_tls_allow(const char *host);
-void fake_tls_feed(const char *bytes);    /* what a read() will return */
-const char *fake_tls_written(void);       /* everything the plugin wrote */
+void fake_tls_feed(const char *bytes);     /* what reads will return, in order */
+void fake_tls_fail_write(void);            /* the next write returns -1 */
+const char *fake_tls_written(void);
+int  fake_tls_open_conns(void);
+int  fake_tls_last_port(void);
 
 /* ------------------------------------------------------------------- wasm */
 
 void fake_wasm_set_up(esp_err_t err);
 void fake_wasm_answer(const char *fn, int32_t result);
+void fake_wasm_trap(const char *fn);       /* the module faults in this call */
 int  fake_wasm_call_count(void);
+int  fake_wasm_open_apps(void);
 
 /* -------------------------------------------------------------------- wol */
 

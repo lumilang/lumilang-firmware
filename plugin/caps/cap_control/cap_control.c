@@ -35,7 +35,16 @@ __attribute__((weak)) void net_console_log(const char *fmt, ...) { (void) fmt; }
 
 bool cap_control_register(const char *prefix, cap_control_fn fn)
 {
-    if (!prefix || !fn || s_count >= MAX_VERBS) {
+    if (!prefix || !fn) {
+        /* Said as what it is. This used to report a full registry for a
+         * caller that passed a null prefix, which sends whoever reads it
+         * looking for a plugin that registered twenty-four verbs. Found by
+         * plugin/host/contract/cap_contract.c, which asks a capability every
+         * question its header implies and reads the answers. */
+        printf("@@ERR control register needs a prefix and a handler\n");
+        return false;
+    }
+    if (s_count >= MAX_VERBS) {
         printf("@@ERR control registry full at %d verbs\n", MAX_VERBS);
         return false;
     }

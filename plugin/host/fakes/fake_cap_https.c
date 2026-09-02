@@ -1,107 +1,254 @@
 /* @req PLG-21
- * A fake of the `https` capability. Exactly cap_https's exposes list.
  *
- * The refusal is the default. An unprogrammed URL answers ESP_ERR_NOT_FOUND
- * rather than an empty 200, because a plugin that treats "no answer" as "an
- * empty catalogue" is a bug this harness should find rather than hide.
+ * The `https` capability's double.
+ *
+ * @mirrors plugin/caps/cap_https/cap_https.c
+ *   refuse  the stack is not up            -> ESP_FAIL   (not the tcp error)
+ *   refuse  a response of `cap` bytes or   -> ESP_ERR_INVALID_SIZE, nothing
+ *           more                              written, connection closed
+ *   refuse  the read failed                -> ESP_FAIL
+ *   accept  a response of cap-1 bytes      -> ESP_OK, NUL-terminated,
+ *                                             *out_len = the byte count
+ *
+ * The size refusal is the one that matters and the reason this file is
+ * written the way it is. The real capability compares `len >= cap` *before*
+ * reading a byte and returns ESP_ERR_INVALID_SIZE, on the argument that a
+ * truncated XML document parses to nonsense and nobody notices for a week. A
+ * double that truncated instead would make every caller's overflow branch
+ * pass here and fail on the panel. So: `>=`, not `>`; nothing written to the
+ * caller's buffer; and plugin/host/contract/cap_contract.c pins the boundary
+ * at exactly cap-1 accepted and cap refused.
+ *
+ * Two things the real capability does that this cannot, both recorded rather
+ * than modelled. It talks to esp_http_client, so an HTTP status is not
+ * visible to a caller at all - a 404 arrives as a body, and neither the
+ * capability nor this double can report one. And its size refusal depends on
+ * Content-Length: a chunked response makes fetch_headers() answer -1, `-1 >=
+ * cap` is false, and the real capability then reads cap-1 bytes and truncates
+ * silently, which is the very outcome it was written to prevent. That is a
+ * gap in the capability, not in the double; it is in the report and there is
+ * no way to reproduce it here without pretending this file knows about
+ * chunked encoding.
  */
 #include "cap_https.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "cap_tcp.h"
 #include "fakes.h"
 
-#define MAX_R 8
+#define MAX_RULES  8
+#define MAX_CALLS  16
+#define BODY_MAX   65536
 
-static struct {
+typedef struct {
     char      match[128];
-    char      body[4096];
+    char     *body;                 /* owned */
+    size_t    len;
     esp_err_t err;
-} s_r[MAX_R];
-static int  s_nr;
-static int  s_gets;
-static char s_last_url[256];
-static char s_last_post[1024];
+} rule_t;
+
+static rule_t s_rule[MAX_RULES];
+static int    s_nrules;
+
+static char   s_url[MAX_CALLS][256];
+static int    s_ncalls;
+static char   s_method[8];
+static char   s_ctype[64];
+static char   s_header[128];
+static char  *s_body;
+static size_t s_body_len;
+
+static void drop_rules(void)
+{
+    for (int i = 0; i < s_nrules; i++) {
+        free(s_rule[i].body);
+    }
+    s_nrules = 0;
+}
 
 void fake_https_reset(void)
 {
-    s_nr = 0;
-    s_gets = 0;
-    s_last_url[0] = '\0';
-    s_last_post[0] = '\0';
+    drop_rules();
+    s_ncalls = 0;
+    s_method[0] = s_ctype[0] = s_header[0] = '\0';
+    free(s_body);
+    s_body = NULL;
+    s_body_len = 0;
 }
 
-static int find(const char *url)
+static rule_t *add(const char *match)
 {
-    for (int i = s_nr - 1; i >= 0; i--) {        /* later rules win */
-        if (url && strstr(url, s_r[i].match)) return i;
+    if (s_nrules >= MAX_RULES) {
+        return NULL;
     }
-    return -1;
+    rule_t *r = &s_rule[s_nrules++];
+    memset(r, 0, sizeof(*r));
+    snprintf(r->match, sizeof(r->match), "%s", match ? match : "");
+    return r;
 }
 
-static esp_err_t answer(const char *url, char *buf, size_t cap, size_t *out_len)
+static rule_t *find(const char *url)
 {
-    s_gets++;
-    snprintf(s_last_url, sizeof(s_last_url), "%s", url ? url : "");
-    int i = find(url);
-    if (i < 0) return ESP_ERR_NOT_FOUND;
-    if (s_r[i].err != ESP_OK) return s_r[i].err;
-    size_t n = strlen(s_r[i].body);
-    /* The real capability refuses a response that does not fit rather than
-     * truncating it, and so does this: a truncated JSON document parses to
-     * nonsense and nobody notices for a week. */
-    if (n + 1 > cap) return ESP_ERR_INVALID_SIZE;
-    memcpy(buf, s_r[i].body, n + 1);
-    if (out_len) *out_len = n;
+    for (int i = s_nrules - 1; i >= 0; i--) {      /* later rules win */
+        if (url && strstr(url, s_rule[i].match)) {
+            return &s_rule[i];
+        }
+    }
+    return NULL;
+}
+
+/* The whole of the transaction, shared by GET and POST because the real
+ * capability shares run() between them. */
+static esp_err_t transact(const char *method, const char *url,
+                          char *buf, size_t cap, size_t *out_len)
+{
+    /* First, exactly as the real one does: no stack, no request - and the
+     * answer is ESP_FAIL rather than whatever cap_tcp_up() said. */
+    if (cap_tcp_up() != ESP_OK) {
+        return ESP_FAIL;
+    }
+    snprintf(s_method, sizeof(s_method), "%s", method);
+    if (s_ncalls < MAX_CALLS) {
+        snprintf(s_url[s_ncalls], sizeof(s_url[0]), "%s", url ? url : "");
+    }
+    s_ncalls++;
+
+    rule_t *r = find(url);
+    if (!r) {
+        /* Nothing programmed. The real capability would try to connect and
+         * fail; ESP_ERR_HTTP_CONNECT is what that looks like to a caller. */
+        return 0x7002;
+    }
+    if (r->err != ESP_OK) {
+        return r->err;
+    }
+    if (r->len + 1 > cap) {
+        /* `len >= cap` in the real one, written the same way round: a body of
+         * cap-1 bytes fits with its terminator, a body of cap does not.
+         * Nothing is written to the caller's buffer. */
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (buf) {
+        memcpy(buf, r->body, r->len);
+        buf[r->len] = '\0';
+    }
+    if (out_len) {
+        *out_len = r->len;
+    }
     return ESP_OK;
 }
 
-/* --- the capability's own surface ------------------------------------- */
-
 esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
 {
-    return answer(url, buf, cap, out_len);
+    return transact("GET", url, buf, cap, out_len);
 }
 
 esp_err_t cap_https_post(const char *url, const char *content_type,
                          const char *extra_header, const char *body,
                          char *buf, size_t cap, size_t *out_len)
 {
-    (void) content_type;
-    (void) extra_header;
-    snprintf(s_last_post, sizeof(s_last_post), "%s", body ? body : "");
-    return answer(url, buf, cap, out_len);
+    snprintf(s_ctype, sizeof(s_ctype), "%s", content_type ? content_type : "");
+    snprintf(s_header, sizeof(s_header), "%s", extra_header ? extra_header : "");
+    free(s_body);
+    /* The real capability calls strlen(body) with no NULL check, so a plugin
+     * posting NULL crashes on the device. Recording it as a zero-length body
+     * here would hide that; the contract test asserts the double is not
+     * kinder than the capability. */
+    s_body_len = body ? strlen(body) : 0;
+    s_body = malloc(s_body_len + 1);
+    if (s_body) {
+        memcpy(s_body, body ? body : "", s_body_len);
+        s_body[s_body_len] = '\0';
+    }
+    return transact("POST", url, buf, cap, out_len);
 }
 
-/* --- what a test may ask it ------------------------------------------- */
+/* ------------------------------------------------------- what a test says */
 
-void fake_https_reply(const char *url_substr, const char *body)
+void fake_https_reply(const char *match, const char *body)
 {
-    if (s_nr >= MAX_R) return;
-    snprintf(s_r[s_nr].match, sizeof(s_r[s_nr].match), "%s", url_substr);
-    snprintf(s_r[s_nr].body, sizeof(s_r[s_nr].body), "%s", body ? body : "");
-    s_r[s_nr].err = ESP_OK;
-    s_nr++;
+    rule_t *r = add(match);
+    if (!r) {
+        return;
+    }
+    r->len = body ? strlen(body) : 0;
+    r->body = malloc(r->len + 1);
+    if (r->body) {
+        memcpy(r->body, body ? body : "", r->len + 1);
+    }
 }
 
-void fake_https_fail(const char *url_substr, esp_err_t err)
+void fake_https_fixture(const char *match, const char *file)
 {
-    if (s_nr >= MAX_R) return;
-    snprintf(s_r[s_nr].match, sizeof(s_r[s_nr].match), "%s", url_substr);
-    s_r[s_nr].body[0] = '\0';
-    s_r[s_nr].err = err ? err : ESP_FAIL;
-    s_nr++;
+    char path[512];
+    const char *root = fake_fixture_dir();
+    snprintf(path, sizeof(path), "%s/%s", root, file);
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        fprintf(stderr, "fake_https_fixture: no such fixture: %s\n", path);
+        fake_https_fail(match, ESP_ERR_NOT_FOUND);
+        return;
+    }
+    rule_t *r = add(match);
+    if (!r) {
+        fclose(f);
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n < 0 || n > BODY_MAX) {
+        n = 0;
+    }
+    r->body = malloc((size_t) n + 1);
+    r->len = r->body ? fread(r->body, 1, (size_t) n, f) : 0;
+    if (r->body) {
+        r->body[r->len] = '\0';
+    }
+    fclose(f);
 }
 
-int fake_https_get_count(void) { return s_gets; }
+void fake_https_fail(const char *match, esp_err_t err)
+{
+    rule_t *r = add(match);
+    if (r) {
+        r->err = err ? err : ESP_FAIL;
+    }
+}
+
+void fake_https_reply_of_size(const char *match, size_t n)
+{
+    rule_t *r = add(match);
+    if (!r || n > BODY_MAX) {
+        return;
+    }
+    r->body = malloc(n + 1);
+    if (!r->body) {
+        return;
+    }
+    memset(r->body, 'x', n);
+    r->body[n] = '\0';
+    r->len = n;
+}
+
+int fake_https_call_count(void) { return s_ncalls; }
+
+const char *fake_https_url_at(int i)
+{
+    return (i >= 0 && i < s_ncalls && i < MAX_CALLS) ? s_url[i] : NULL;
+}
 
 const char *fake_https_last_url(void)
 {
-    return s_last_url[0] ? s_last_url : NULL;
+    int i = (s_ncalls < MAX_CALLS ? s_ncalls : MAX_CALLS) - 1;
+    return i >= 0 ? s_url[i] : NULL;
 }
 
-const char *fake_https_last_post_body(void)
-{
-    return s_last_post[0] ? s_last_post : NULL;
-}
+const char *fake_https_last_method(void) { return s_method[0] ? s_method : NULL; }
+const char *fake_https_last_content_type(void) { return s_ctype[0] ? s_ctype : NULL; }
+const char *fake_https_last_header(void) { return s_header[0] ? s_header : NULL; }
+const char *fake_https_last_body(void) { return s_body; }
+size_t      fake_https_last_body_len(void) { return s_body_len; }

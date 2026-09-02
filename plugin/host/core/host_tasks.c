@@ -1,0 +1,278 @@
+/* @req PLG-21
+ *
+ * A scheduler with one runnable thread and no preemption.
+ *
+ * Real threads, because a task has a stack and a program counter and pretending
+ * otherwise would mean rewriting every plugin that has one. A baton, because
+ * two threads running at once is exactly the property that makes a test
+ * flaky - and a harness whose failures are not reproducible is a harness
+ * people learn to re-run instead of read.
+ *
+ * The rule: at most one thread is inside plugin code at any moment. Control
+ * changes hands only at
+ *
+ *     host_task_pump()   the test hands the baton to each task in turn
+ *     vTaskDelay()       a task hands it back and asks to be resumed later
+ *     the end of a task  it hands it back for good
+ *
+ * so the order of everything is a function of the test, not of the machine.
+ */
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "esp_timer.h"
+#include "freertos/task.h"
+
+/* Eight is more than any set in this tree starts, and a fixed table keeps the
+ * harness's own allocation out of the picture when a test is measuring a
+ * plugin's. */
+#define HOST_MAX_TASKS 8
+
+typedef enum { SLOT_FREE, SLOT_NEW, SLOT_READY, SLOT_DELAYED, SLOT_DONE } state_t;
+
+typedef struct {
+    state_t         state;
+    pthread_t       thread;
+    TaskFunction_t  fn;
+    void           *arg;
+    char            name[24];
+    uint32_t        stack;
+    int64_t         wake_us;        /* SLOT_DELAYED: when it may run again */
+    bool            running;        /* holds the baton right now */
+    pthread_cond_t  go;
+} slot_t;
+
+static slot_t s_slot[HOST_MAX_TASKS];
+static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  s_back = PTHREAD_COND_INITIALIZER;
+static __thread slot_t *s_self;      /* which task this thread is, if any */
+
+static uint32_t s_max_stack;
+static char     s_last_name[24];
+static int      s_refuse;
+
+/* ------------------------------------------------------------ the baton */
+
+/* Called with the lock held, from the pump: wake `s` and wait until it gives
+ * the baton back. */
+static void hand_over(slot_t *s)
+{
+    s->running = true;
+    pthread_cond_signal(&s->go);
+    while (s->running) {
+        pthread_cond_wait(&s_back, &s_lock);
+    }
+}
+
+/* Called with the lock held, from a task: give the baton back and (unless the
+ * task is finished) wait to be handed it again. */
+static void give_back(slot_t *s, bool forever)
+{
+    s->running = false;
+    pthread_cond_broadcast(&s_back);
+    if (forever) {
+        return;
+    }
+    while (!s->running) {
+        pthread_cond_wait(&s->go, &s_lock);
+    }
+}
+
+static void *trampoline(void *arg)
+{
+    slot_t *s = arg;
+    s_self = s;
+    pthread_mutex_lock(&s_lock);
+    while (!s->running) {                     /* created, not yet pumped */
+        pthread_cond_wait(&s->go, &s_lock);
+    }
+    pthread_mutex_unlock(&s_lock);
+
+    s->fn(s->arg);                            /* may end via vTaskDelete */
+
+    pthread_mutex_lock(&s_lock);
+    s->state = SLOT_DONE;
+    give_back(s, true);
+    pthread_mutex_unlock(&s_lock);
+    return NULL;
+}
+
+/* --------------------------------------------------------- the FreeRTOS API */
+
+BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack,
+                       void *arg, UBaseType_t prio, TaskHandle_t *out)
+{
+    (void) prio;                              /* recorded nowhere: see the header */
+    if (out) {
+        *out = NULL;
+    }
+    if (!fn) {
+        return pdFAIL;
+    }
+    pthread_mutex_lock(&s_lock);
+    if (s_refuse > 0) {
+        s_refuse--;
+        pthread_mutex_unlock(&s_lock);
+        return pdFAIL;
+    }
+    slot_t *s = NULL;
+    for (int i = 0; i < HOST_MAX_TASKS; i++) {
+        if (s_slot[i].state == SLOT_FREE) {
+            s = &s_slot[i];
+            break;
+        }
+    }
+    if (!s) {
+        pthread_mutex_unlock(&s_lock);
+        return pdFAIL;
+    }
+    memset(s, 0, sizeof(*s));
+    pthread_cond_init(&s->go, NULL);
+    s->state = SLOT_NEW;
+    s->fn = fn;
+    s->arg = arg;
+    s->stack = stack;
+    snprintf(s->name, sizeof(s->name), "%s", name ? name : "");
+    if (stack > s_max_stack) {
+        s_max_stack = stack;
+    }
+    snprintf(s_last_name, sizeof(s_last_name), "%s", name ? name : "");
+
+    /* A host thread with the stack the plugin asked for, floored at what glibc
+     * needs. Not enforcement - a host frame is wider than an Xtensa one and a
+     * task that fits 5120 bytes there may not here - but it keeps a plugin
+     * that asks for something absurd from being silently given 8 MB. */
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    size_t want = stack < 65536 ? 65536 : stack;
+    pthread_attr_setstacksize(&attr, want);
+    int err = pthread_create(&s->thread, &attr, trampoline, s);
+    pthread_attr_destroy(&attr);
+    if (err != 0) {
+        s->state = SLOT_FREE;
+        pthread_mutex_unlock(&s_lock);
+        return pdFAIL;
+    }
+    pthread_detach(s->thread);
+    s->state = SLOT_READY;
+    pthread_mutex_unlock(&s_lock);
+    if (out) {
+        *out = s;
+    }
+    return pdPASS;
+}
+
+void vTaskDelay(TickType_t ticks)
+{
+    slot_t *s = s_self;
+    if (!s) {
+        /* Called from the test's own thread, where there is nothing to yield
+         * to. Advancing the clock is the closest true statement. */
+        host_clock_advance_us((int64_t) ticks * 1000);
+        return;
+    }
+    pthread_mutex_lock(&s_lock);
+    s->state = SLOT_DELAYED;
+    s->wake_us = esp_timer_get_time() + (int64_t) ticks * 1000;
+    give_back(s, false);
+    s->state = SLOT_READY;
+    pthread_mutex_unlock(&s_lock);
+}
+
+bool host_task_yield(void)
+{
+    slot_t *s = s_self;
+    if (!s) {
+        return false;
+    }
+    pthread_mutex_lock(&s_lock);
+    /* Ready rather than delayed: the task wants to run again as soon as the
+     * test lets anything run, not after a span of harness time. */
+    give_back(s, false);
+    pthread_mutex_unlock(&s_lock);
+    return true;
+}
+
+void vTaskDelete(TaskHandle_t t)
+{
+    if (t && t != s_self) {
+        fprintf(stderr, "host harness: vTaskDelete of another task is not "
+                        "modelled; only vTaskDelete(NULL) is\n");
+        return;
+    }
+    slot_t *s = s_self;
+    if (!s) {
+        return;
+    }
+    pthread_mutex_lock(&s_lock);
+    s->state = SLOT_DONE;
+    give_back(s, true);
+    pthread_mutex_unlock(&s_lock);
+    pthread_exit(NULL);
+}
+
+/* ------------------------------------------------------------- the pump */
+
+int host_task_pump(void)
+{
+    int ran = 0;
+    pthread_mutex_lock(&s_lock);
+    int64_t now = esp_timer_get_time();
+    for (int i = 0; i < HOST_MAX_TASKS; i++) {
+        slot_t *s = &s_slot[i];
+        if (s->state == SLOT_DELAYED && now >= s->wake_us) {
+            s->state = SLOT_READY;
+        }
+        if (s->state == SLOT_READY) {
+            hand_over(s);
+            ran++;
+        }
+        if (s->state == SLOT_DONE) {
+            pthread_cond_destroy(&s->go);
+            s->state = SLOT_FREE;
+        }
+    }
+    pthread_mutex_unlock(&s_lock);
+    return ran;
+}
+
+int host_task_pending(void)
+{
+    int n = 0;
+    pthread_mutex_lock(&s_lock);
+    for (int i = 0; i < HOST_MAX_TASKS; i++) {
+        if (s_slot[i].state == SLOT_READY || s_slot[i].state == SLOT_DELAYED
+            || s_slot[i].state == SLOT_NEW) {
+            n++;
+        }
+    }
+    pthread_mutex_unlock(&s_lock);
+    return n;
+}
+
+void host_task_refuse(int n)
+{
+    pthread_mutex_lock(&s_lock);
+    s_refuse = n;
+    pthread_mutex_unlock(&s_lock);
+}
+
+uint32_t    host_task_max_stack(void) { return s_max_stack; }
+const char *host_task_last_name(void) { return s_last_name; }
+
+void host_task_reset(void)
+{
+    /* Only the bookkeeping. A task still holding the baton cannot be
+     * abandoned safely, and a test that resets with one in flight has a bug
+     * worth hearing about rather than papering over. */
+    if (host_task_pending() > 0) {
+        fprintf(stderr, "host harness: %d task(s) still in flight at reset; "
+                        "pump them or the test is asserting on a half-done "
+                        "world\n", host_task_pending());
+    }
+    s_max_stack = 0;
+    s_last_name[0] = '\0';
+    s_refuse = 0;
+}

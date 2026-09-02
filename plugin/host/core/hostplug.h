@@ -16,6 +16,7 @@
  */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "plug.h"
 
@@ -31,10 +32,49 @@ const plug_entry_t *hp_open(const char *id);
 const plug_entry_t *hp_home(void);
 
 /* A LumiLang emit from the document on screen, and one pass of the UI loop.
- * hp_tick() advances the harness clock by one LVGL refresh period first, so a
- * plugin that polls a deadline sees time move. */
+ * hp_tick() advances the harness clock by one LVGL refresh period and runs
+ * the plugin's tick(), which is the UI task and nothing else.
+ *
+ * It deliberately does *not* let the plugin's worker tasks run. The first
+ * version did, and it made every fetch instantaneous relative to the UI: the
+ * panel went from "idle" to "here is the answer" in one frame and the whole
+ * in-flight state - the second and a half a real TLS handshake takes, and
+ * every note the plugin shows during it - was unreachable from a test. A
+ * separate hp_pump() is what moves the workers, so a test decides how long
+ * the world takes to answer. */
 void hp_emit(const char *verb);
 void hp_tick(void);
+
+/* --------------------------------------------------------------- time, tasks
+
+   The two things a plugin cannot be tested without and the host does not have.
+
+   Time does not pass unless a test says so. A plugin that waits four seconds
+   for a store is not a plugin that makes a test take four seconds; it is a
+   plugin whose test writes hp_advance_ms(4000) and asserts what happened. And
+   a timestamp a test cannot predict is a timestamp no test ever asserts on,
+   which is how a whole class of output stops being checked. */
+void hp_advance_ms(int ms);
+int64_t hp_now_ms(void);
+
+/* Give every task the plugin started a turn, until each blocks in vTaskDelay()
+ * or ends. Returns how many ran. A test uses this to stand exactly where the
+ * panel does: after start_fetch() and before the answer. */
+int  hp_pump(void);
+
+/* Pump, advancing time, until nothing is left to run - or until `max_ms` of
+ * harness time has passed, which is a failure a test should assert on rather
+ * than a hang. Returns the milliseconds it took, or -1 if it gave up. */
+int  hp_settle(int max_ms);
+
+/* How many tasks exist and have not finished. Zero after a settle is a plugin
+ * that cleans up after itself. */
+int  hp_tasks_pending(void);
+
+/* Refuse the next `n` attempts to start a task. A device that has no room for
+ * another one is a real event - plugin-manager has a branch for it - and this
+ * is the only way to reach that branch without exhausting the host's memory. */
+void hp_refuse_next_task(int n);
 
 /* ---------------------------------------------------- what the plugin drew */
 

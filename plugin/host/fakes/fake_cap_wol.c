@@ -7,6 +7,25 @@
  * only way this capability can - by reporting that nothing was sent - so a
  * plugin that shows "on" because the send succeeded is not accidentally
  * handed a success it never earned.
+ *
+ * @mirrors plugin/caps/cap_wol/cap_wol.c
+ *   refuse  the IP stack is not up   -> whatever cap_tcp_up() said, passed
+ *                                       through unchanged, which is what the
+ *                                       default ESP_ERR_INVALID_STATE stands
+ *                                       for until a test says otherwise
+ *   fail    neither copy left        -> ESP_FAIL
+ *   ok      at least one copy left   -> ESP_OK
+ *   accept  a NULL last_ip           -> still sends; the broadcast copy is
+ *                                       the one that matters on a segment
+ *
+ * Where it differs, and why that is safe: the real capability returns before
+ * it builds a packet when the stack is down, while this one records the
+ * attempt and then reports the refusal. Nothing on the wire distinguishes
+ * them - there is no reply to a magic packet - and recording the attempt is
+ * what lets a test assert that the plugin tried and was refused, which is the
+ * branch a "could not wake it" message hangs off. The two copies are not
+ * modelled at all: which of them reached the NIC is a property of the link,
+ * not of the plugin, and the emulator is where that is checked.
  */
 #include "cap_wol.h"
 

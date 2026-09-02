@@ -12,6 +12,7 @@
 
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/task.h"
 
 /* The renderer, recording. On the panel this is lumilang_render() behind
  * app_render(); in tier 2 the same hook also calls the real renderer. */
@@ -67,6 +68,39 @@ void hp_tick(void)
      * where to look. */
     host_clock_advance_us(33 * 1000);
     plug_tick();
+}
+
+void hp_advance_ms(int ms)
+{
+    host_clock_advance_us((int64_t) ms * 1000);
+    host_task_pump();
+}
+
+int64_t hp_now_ms(void) { return esp_timer_get_time() / 1000; }
+
+int hp_pump(void) { return host_task_pump(); }
+
+int hp_tasks_pending(void) { return host_task_pending(); }
+
+void hp_refuse_next_task(int n) { host_task_refuse(n); }
+
+int hp_settle(int max_ms)
+{
+    /* A frame at a time, because that is the granularity a panel has. A test
+     * that needs finer control has hp_pump() and hp_advance_ms(); this is for
+     * "and then it finished", which is most of them. */
+    int waited = 0;
+    host_task_pump();
+    while (host_task_pending() > 0) {
+        if (waited >= max_ms) {
+            return -1;
+        }
+        host_clock_advance_us(33 * 1000);
+        waited += 33;
+        host_task_pump();
+        plug_tick();
+    }
+    return waited;
 }
 
 const char *hp_doc(void)

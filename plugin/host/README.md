@@ -59,13 +59,15 @@ plugin source with the *target* compiler, at 32 bits, with the real flags and
 `-Werror=all`, in under a second, and that is where a 32-bit type error will
 actually show up.
 
-**There is no scheduler.** `xTaskCreate` runs the task body to completion on
-the calling stack and returns. That makes the harness deterministic and makes a
-fetch's *result* testable, and it means no bug that exists because two things
-ran at once can fail here: a missing `volatile`, a torn read of a struct
-written by another task, a priority inversion, a deadlock, or a stack that was
-big enough on the host's 8 MB and is not at the 5120 bytes the plugin asked
-for. `vTaskDelay` returns immediately.
+**There is no scheduler.** Tasks are real threads handed a baton, so exactly
+one runs at a time and only at points a test chooses. That makes every run
+reproducible, and it means **no bug that exists because two things ran at once
+can fail here**: a missing `volatile`, a torn read of a struct written by
+another task, a lost wakeup, a priority inversion (priority is recorded and
+ignored), a deadlock between two real locks, or a stack that was big enough on
+the host's 8 MB and is not at the 5120 bytes the plugin asked for. A race the
+device can hit is a race the host will never see. That is the price of the
+determinism and it is not a small one.
 
 **There is no memory pressure.** glibc's `malloc` on a machine with gigabytes
 is not IDF's heap with 96 KB left after LVGL. An allocation that fails on a C3
@@ -144,6 +146,135 @@ shape. That gap is in the board files, not here.
 The two producers were checked against each other on the same screen: 43
 widget records, byte-identical, and `uicheck.py` returns the same verdict —
 17 touch targets, 10 errors, 21 advisories — from either one.
+
+## The doubles
+
+A stand-in that only lets `view()` run is enough to draw a screen and not
+enough to test a plugin. Each capability's double is now four things:
+
+**Scriptable.** A test says what a call returns before it happens, from a
+literal or from a file: `fake_https_reply("device.json", body)`,
+`fake_https_fixture("device.json", "store/device.json")`,
+`fake_tcp_listen("192.168.10.5", 80)`, `fake_ssdp_add_hit(location, usn)`. The
+fixture root is `plugin/host/fixtures`, overridable with `$FIXTURES` — which
+is how a checkout of the reference implementations gets used in place, and
+what makes PLG-20's "tested against the reference" executable rather than
+aspirational.
+
+**Recording.** `fake_https_last_url()`, `_last_method()`, `_last_body()`,
+`_last_content_type()`, `_last_header()`, `fake_https_url_at(i)` for order,
+`fake_tcp_probe_count()`, `fake_store_followed()`, `fake_tls_written()`.
+
+**Fault-injecting.** `fake_https_fail(url, ESP_ERR_HTTP_CONNECT)`,
+`fake_https_reply_of_size(url, n)` to drive a caller over its own buffer,
+`fake_tcp_set_up(err)` for a panel with no link, `fake_ssdp_fail(err)`,
+`fake_tls_fail_write()`, `fake_wasm_trap(fn)`, `hp_refuse_next_task(1)` for a
+device with no room for another task. Every double refuses by default, so the
+paths nobody writes a test for are the ones running unless a test says
+otherwise.
+
+**Faithful.** The one that the other three are worth nothing without.
+
+### How the fidelity is checked rather than claimed
+
+`cap_https_get` *refuses* a response larger than the caller's buffer —
+`ESP_ERR_INVALID_SIZE`, deliberately, because a truncated document parses to
+nonsense and nobody notices for a week. A double that truncated where the real
+one refuses would make every caller's overflow path pass here and fail on the
+panel, and the harness would have become a machine for manufacturing false
+confidence. Three things keep that from happening.
+
+**Two of the seven are not models.** `cap_control.c` and `cap_store.c` are
+pure logic with the platform at the leaf, so the harness compiles those files
+*unchanged* and supplies only what they delegate to — a recording console, and
+a scriptable application behind the store's four function pointers. Their
+behaviour under test is not a model of the capability, it is the capability. A
+double that says
+
+    @double-uses-real plugin/caps/cap_control/cap_control.c
+
+is checked differently by `test_boundaries.py`: the real file must define the
+whole surface, and the double must not redefine any of it, because half a
+delegation is a capability that behaves like the real one everywhere except
+where somebody quietly changed it.
+
+**The other five carry an `@mirrors` block** naming the file they copied and
+listing the refusals one by one. A model without one fails the boundary test:
+a double whose fidelity is not written down is one nobody can check.
+
+**And the contract is executed.** `plugin/host/contract/cap_contract.c` is
+written against the capability headers only and compiled twice — into this
+harness, where it runs against the doubles, and into
+`plugin/plugins/cap-contract`, a real firmware component that runs the same
+file against the real capabilities under QEMU:
+
+    python3 plugin/host/harness.py contract          # 35 cases, 0 failures
+    python3 plugin/plugc.py build cap-contract --name contract
+    espsim send CONTRACT                             # 25 run, 10 skipped, 0 failures
+
+That works because the interesting half of a capability's behaviour is the
+half that does not depend on the environment. "A response that does not fit is
+refused", "an unresolvable host yields NULL", "`*ok` is written before
+anything else can fail" — none needs a network to be true, which is exactly
+why they are the ones a double can be held to. The cases that *do* need a
+world only the host can arrange are compiled out on the device and **counted**,
+and both runs print `checks + skipped`, so a future divergence shows up as
+arithmetic rather than as a feeling.
+
+Writing the doubles against the implementations rather than against memory
+found four places the previous fakes lied:
+
+| the real capability | the fake said |
+|---|---|
+| `cap_control` holds 24 verbs and refuses a duplicate prefix | held 8, allowed duplicates |
+| dispatch matches a prefix only before a space or end of line | bare `strncmp`, so `PINGER` reached the `PING` handler |
+| `cap_ssdp_search` returns `ESP_ERR_NOT_FOUND` when nothing answered, and accepts a NULL callback | always `ESP_OK`; refused a NULL callback |
+| `cap_store` answers an empty origin and refuses a follow when the application never registered | invented a canned origin — a panel that cannot exist |
+
+Each of those would have let a plugin's branch pass here and misbehave on the
+panel.
+
+### What a double still cannot see
+
+It sits at the capability boundary, so it records what the plugin *passed*,
+not what went on the wire. `cap_https` shipped for months posting every body
+with `Content-Length: 0`; a double that reads `fake_https_last_body()` would
+have seen the body the plugin handed over and reported it correct, because the
+plugin was correct. That bug lived inside the capability's own transport, and
+only a mock **server** or the contract run against the real capability can
+reach it. Worth knowing before trusting a green POST assertion.
+
+## Time, and tasks
+
+**Time does not pass unless a test says so.** `hp_advance_ms()`,
+`hp_tick()` (one LVGL frame), `hp_now_ms()`. A plugin that waits four seconds
+for a store is not a plugin whose test takes four seconds. A timestamp a test
+cannot predict is a timestamp no test ever asserts on.
+
+**A task is created and runs nothing until the test pumps it.** The first
+version ran the body inline inside `xTaskCreate()`, which is fine for a task
+that finishes and a deadlock for the shape every other worker has —
+`for (;;) { ... vTaskDelay(...); }`. Rendering the Samsung TV plugin hung and
+had to be driven with `--ticks 0`. Now `hp_pump()` gives each task a turn
+until it blocks or ends, `hp_settle(ms)` runs until nothing is left, and
+`hp_tasks_pending()` says what is outstanding. Real threads handed a baton:
+exactly one is inside plugin code at a time, and control changes hands only at
+`hp_pump()`, `vTaskDelay()` and the end of a task, so the interleaving is the
+same on every run.
+
+`hp_tick()` deliberately does **not** pump the workers. The first version did,
+and it made every fetch instantaneous relative to the UI — the panel went from
+idle to answered in one frame and the whole in-flight state was unreachable
+from a test. Separating them is what makes "the fetch has not landed yet, and
+here is what the panel shows meanwhile" a state a test can stand in.
+
+`host_task_yield()` is the primitive any *blocking* shim needs. A queue shim
+that instead returns `pdFALSE` immediately on the grounds that nothing can
+arrive while its caller is blocked was true of the inline model and is not
+true of this one: another task can now make progress between pumps, and a
+worker blocked on a receive must give the baton back and re-check.
+`plugin/host/contract/host_selftest.c` keeps all of it true, including the
+case that used to hang.
 
 ## The fakes, and why the boundary test grew
 

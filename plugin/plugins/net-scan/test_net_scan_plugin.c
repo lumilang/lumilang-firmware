@@ -38,12 +38,28 @@ static void note_contains(const char *needle, const char *what)
 
 static void starting(void)
 {
-    hp_eq_int(fake_control_handler_count(), 4,
-              "init() registers one handler per verb");
-    hp_check(fake_control_feed("NONSENSE") == false,
-             "and claims nothing else on the control channel - a plugin that "
-             "answered every line would silently take over the console");
+    /* Asked the only way the device can ask it. cap_control has no way to
+     * enumerate what is registered - there is no such function in its header -
+     * so "init() registered its verbs" is checked by putting the verbs in and
+     * seeing them claimed. The double does not offer an enumeration either,
+     * on purpose: a double wider than the capability lets a test be written
+     * that the panel cannot pass.
+     *
+     * This is also the harness's real capability rather than a model of it.
+     * plugin/host/fakes/fake_cap_control.c compiles cap_control.c unchanged,
+     * so the prefix rule below is the panel's prefix rule. */
     hp_check(feed("SCOPE"), "SCOPE is claimed");
+    hp_check(feed("DISCOVER"), "so is DISCOVER");
+    hp_check(feed("PING 192.168.10.5"), "so is PING");
+    hp_check(feed("PORTSCAN 192.168.10.5"), "so is PORTSCAN");
+
+    hp_check(feed("NONSENSE") == false,
+             "and nothing else is - a plugin that answered every line would "
+             "silently take over the console");
+    hp_check(feed("PINGER") == false,
+             "including a longer word that merely starts with one of its "
+             "verbs: the match ends at a space or the end of the line");
+    hp_check(feed("SCOPES") == false, "and SCOPES is not SCOPE");
 }
 
 static void nothing_is_authorised_by_default(void)
