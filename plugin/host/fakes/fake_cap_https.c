@@ -3,7 +3,12 @@
  * The `https` capability's double.
  *
  * @mirrors plugin/caps/cap_https/cap_https.c
- *   refuse  the stack is not up            -> ESP_FAIL   (not the tcp error)
+ *   refuse  the stack is not up            -> whatever cap_tcp_up() said,
+ *                                             passed through, because "no
+ *                                             address yet" is the one failure
+ *                                             here worth waiting through and
+ *                                             a caller cannot wait for what
+ *                                             it cannot see
  *   refuse  a response of `cap` bytes or   -> ESP_ERR_INVALID_SIZE, nothing
  *           more                              written, connection closed
  *   refuse  the read failed                -> ESP_FAIL
@@ -48,6 +53,7 @@ typedef struct {
     char     *body;                 /* owned */
     size_t    len;
     esp_err_t err;
+    char      why[80];              /* what cap_https_why() answers after it */
 } rule_t;
 
 static rule_t s_rule[MAX_RULES];
@@ -60,6 +66,12 @@ static char   s_ctype[64];
 static char   s_header[128];
 static char  *s_body;
 static size_t s_body_len;
+static char   s_why[80];
+
+const char *cap_https_why(void)
+{
+    return s_why;
+}
 
 static void drop_rules(void)
 {
@@ -73,7 +85,7 @@ void fake_https_reset(void)
 {
     drop_rules();
     s_ncalls = 0;
-    s_method[0] = s_ctype[0] = s_header[0] = '\0';
+    s_method[0] = s_ctype[0] = s_header[0] = s_why[0] = '\0';
     free(s_body);
     s_body = NULL;
     s_body_len = 0;
@@ -106,9 +118,16 @@ static esp_err_t transact(const char *method, const char *url,
                           char *buf, size_t cap, size_t *out_len)
 {
     /* First, exactly as the real one does: no stack, no request - and the
-     * answer is ESP_FAIL rather than whatever cap_tcp_up() said. */
-    if (cap_tcp_up() != ESP_OK) {
-        return ESP_FAIL;
+     * answer is the one cap_tcp_up() gave, not ESP_FAIL. Flattening it was
+     * how "the panel has no address yet" and "the read broke" arrived at a
+     * caller as the same code. */
+    s_why[0] = '\0';
+    esp_err_t up = cap_tcp_up();
+    if (up != ESP_OK) {
+        snprintf(s_why, sizeof(s_why), "%s",
+                 up == ESP_ERR_INVALID_STATE ? "no interface holds an address"
+                                             : "the IP stack would not start");
+        return up;
     }
     snprintf(s_method, sizeof(s_method), "%s", method);
     if (s_ncalls < MAX_CALLS) {
@@ -118,11 +137,22 @@ static esp_err_t transact(const char *method, const char *url,
 
     rule_t *r = find(url);
     if (!r) {
-        /* Nothing programmed. The real capability would try to connect and
-         * fail; ESP_ERR_HTTP_CONNECT is what that looks like to a caller. */
-        return 0x7002;
+        /* Nothing programmed. The real capability would try to connect, fail,
+         * and then probe the host over plain TCP to find out how far it got;
+         * ESP_ERR_HTTP_CONNECT with the probe having failed too is what that
+         * looks like to a caller. */
+        snprintf(s_why, sizeof(s_why), "no tcp to host, errno 113");
+        return CAP_HTTPS_ERR_NO_CONNECTION;
     }
     if (r->err != ESP_OK) {
+        /* The measurements the real capability takes - elapsed milliseconds,
+         * the largest free block, the X.509 verify flags - have no meaning
+         * here, so the double does not invent them. A test that wants one
+         * says so with fake_https_fail_why(), and what it says is carried
+         * through verbatim. That is the honest shape: the double reproduces
+         * the *plumbing* of cap_https_why(), and the test supplies the
+         * content the device would have measured. */
+        snprintf(s_why, sizeof(s_why), "%s", r->why);
         return r->err;
     }
     if (r->len + 1 > cap) {
@@ -216,6 +246,15 @@ void fake_https_fail(const char *match, esp_err_t err)
     rule_t *r = add(match);
     if (r) {
         r->err = err ? err : ESP_FAIL;
+    }
+}
+
+void fake_https_fail_why(const char *match, esp_err_t err, const char *why)
+{
+    rule_t *r = add(match);
+    if (r) {
+        r->err = err ? err : ESP_FAIL;
+        snprintf(r->why, sizeof(r->why), "%s", why ? why : "");
     }
 }
 

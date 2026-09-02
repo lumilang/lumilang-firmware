@@ -1,5 +1,9 @@
 idf_component_register(
     SRCS "cap_https.c"
     INCLUDE_DIRS "include"
-    REQUIRES cap_tcp cap_tls esp_http_client esp-tls
+    # mbedtls is here for the MBEDTLS_X509_BADCERT_* flags and the two
+    # ALLOC_FAILED codes, which is how "the certificate was rejected" and "the
+    # handshake could not allocate" are told apart from each other and from a
+    # timeout - esp_http_client reports all three as ESP_ERR_HTTP_CONNECT.
+    REQUIRES cap_tcp cap_tls esp_http_client esp-tls mbedtls esp_timer
 )

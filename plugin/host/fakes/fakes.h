@@ -99,13 +99,24 @@ int         fake_store_follow_count(void);
 
 /* -------------------------------------------------------------------- tcp */
 
-void fake_tcp_set_up(esp_err_t err);      /* ESP_OK, or the failure to report */
+/* What cap_tcp_up() answers from now on. ESP_ERR_INVALID_STATE is the panel
+ * that has not associated yet; ESP_OK gives the link back. Not sticky in
+ * either direction, because the real one no longer latches. */
+void fake_tcp_set_up(esp_err_t err);
 void fake_tcp_listen(const char *host, int port);
+/* What a name resolves to. A host with a listener already resolves to itself,
+ * so this is only needed when a test cares that the name and the address are
+ * different things - which is the case a captive portal produces. */
+void fake_tcp_resolves(const char *host, const char *addr);
+int  fake_tcp_resolve_count(void);
 /* How long a probe of this host:port takes to answer, in milliseconds. The
  * real capability returns the measured round trip, and a plugin that averages
  * it needs more than zero to average. */
 void fake_tcp_latency(int ms);
 int  fake_tcp_probe_count(void);
+/* How many times the link was asked about. A caller that consults it once and
+ * remembers the answer is the bug this counts. */
+int  fake_tcp_up_count(void);
 int  fake_tcp_connect_count(void);
 int  fake_tcp_open_fds(void);             /* connects that were never closed */
 const char *fake_tcp_last_host(void);
@@ -118,9 +129,18 @@ int  fake_tcp_last_port(void);
 void fake_https_reply(const char *match, const char *body);
 /* The same, from a file under the fixture root. */
 void fake_https_fixture(const char *match, const char *file);
-/* Fail with this code. ESP_ERR_HTTP_CONNECT for a refused connection,
- * ESP_ERR_TIMEOUT for silence, ESP_FAIL for a read that died mid-response. */
+/* Fail with this code. The capability tells five failures apart that
+ * esp_http_client reports as one, so the code is the interesting part:
+ * ESP_ERR_NOT_FOUND for a name that does not resolve, ESP_ERR_HTTP_CONNECT
+ * for a TCP connection that never completed, ESP_ERR_TIMEOUT for a handshake
+ * that ran out of time, ESP_ERR_NO_MEM for one that could not allocate,
+ * ESP_ERR_NOT_ALLOWED for a certificate the bundle would not vouch for, and
+ * ESP_FAIL for a read that died mid-response. */
 void fake_https_fail(const char *match, esp_err_t err);
+/* The same, plus what cap_https_why() answers afterwards. The real capability
+ * measures that - milliseconds, free heap, verify flags - and a double cannot
+ * measure anything, so the test supplies what the device would have found. */
+void fake_https_fail_why(const char *match, esp_err_t err, const char *why);
 /* Answer with a body of `n` bytes of 'x'. The way to drive a caller's buffer
  * over its edge without writing the bytes out in a test. */
 void fake_https_reply_of_size(const char *match, size_t n);
