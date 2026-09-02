@@ -17,6 +17,7 @@ set(WASM_SRC ${HERE}/calc.c)
 set(LUMILANG_SRC ${HERE}/../calculator/calculator.lumi.json)
 set(DOC_H ${CMAKE_CURRENT_BINARY_DIR}/calc_doc.h)
 set(WASM_OUT ${CMAKE_CURRENT_BINARY_DIR}/calc.wasm)
+set(WASM_CHECK ${HERE}/../../wasmcheck.py)
 
 idf_component_register(
     SRCS "calculator_wasm.c"
@@ -39,24 +40,33 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         COMMAND $ENV{WASI_SDK}/bin/clang --target=wasm32 -Os -nostdlib
                 -I${CMAKE_CURRENT_BINARY_DIR}
                 -Wl,--no-entry -Wl,--strip-all
-                # One 64 KiB page, and a 4 KiB stack inside it. clang defaults
-                # the module's own stack to 64 KiB, which with a 6.6 KB data
-                # segment asks WAMR for two pages - and 128 KiB of contiguous
-                # internal RAM is not there on a C3 once LVGL has its buffers,
-                # so instantiate failed with "allocate linear memory failed".
+                # A 4 KiB stack inside the page. clang defaults the module's
+                # own stack to 64 KiB, which with a 6.6 KB data segment asks
+                # WAMR for two pages - and 128 KiB of contiguous internal RAM
+                # is not there on a C3 once LVGL has its buffers, so
+                # instantiate failed with "allocate linear memory failed".
                 # The module uses a few hundred bytes of stack and no malloc.
                 -Wl,-z,stack-size=4096
-                # Exactly one 64 KiB page. clang defaults the module's stack
-                # to 64 KiB, which with a 6.6 KB data segment asks for two
-                # pages, and 128 KiB of contiguous internal RAM is not there on
-                # a C3 once LVGL has its buffers. The module asks for no heap,
-                # so one page is the whole of its memory.
-                -Wl,--initial-memory=65536
+                # Exactly one 64 KiB page, and a maximum of one, so that the
+                # page is a declaration rather than an allocation. WAMR only
+                # instantiates the bytes below __heap_base when the module
+                # exports it alongside __data_end and cannot grow: 6.6 KB of
+                # data and the 4 KiB stack come to 12,288 bytes of linear
+                # memory instead of 65,536, and an open calculator costs
+                # 25,120 bytes rather than 90,244 (plugin/plugins/wasm-bench,
+                # written up in cap_wasm.c). __stack_pointer is exported so
+                # that the runtime's shared execution environment can be told
+                # where this module's stack is without allocating one to ask.
+                # wasmcheck.py refuses a module that leaves any of this out.
+                -Wl,--initial-memory=65536 -Wl,--max-memory=65536
+                -Wl,--export=__heap_base -Wl,--export=__data_end
+                -Wl,--export=__stack_pointer
                 -Wl,--export=plug_init -Wl,--export=plug_view
                 -Wl,--export=plug_event -Wl,--export=plug_stop
                 -Wl,--export=plug_tick
                 -o ${WASM_OUT} ${WASM_SRC}
-        DEPENDS ${WASM_SRC} ${DOC_H}
+        COMMAND python3 ${WASM_CHECK} ${WASM_OUT}
+        DEPENDS ${WASM_SRC} ${DOC_H} ${WASM_CHECK}
         COMMENT "wasi-sdk: calc.c -> calc.wasm"
         VERBATIM)
     add_custom_target(calc_wasm_module DEPENDS ${WASM_OUT})

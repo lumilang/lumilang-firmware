@@ -11,8 +11,12 @@ if(NOT DEFINED ENV{WASI_SDK})
         "(https://github.com/WebAssembly/wasi-sdk/releases).")
 endif()
 
-set(WASM_SRC ${CMAKE_CURRENT_LIST_DIR}/add.c)
+# REALPATH because a set is composed of symlinks and the checker lives two
+# directories up from the plugin's real home, not from the link.
+get_filename_component(HERE "${CMAKE_CURRENT_LIST_DIR}" REALPATH)
+set(WASM_SRC ${HERE}/add.c)
 set(WASM_OUT ${CMAKE_CURRENT_BINARY_DIR}/add.wasm)
+set(WASM_CHECK ${HERE}/../../wasmcheck.py)
 
 idf_component_register(
     SRCS "wasm_add.c"
@@ -31,8 +35,20 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         # a host API.
         COMMAND $ENV{WASI_SDK}/bin/clang --target=wasm32 -Os -nostdlib
                 -Wl,--no-entry -Wl,--export=add -Wl,--strip-all
+                # The memory line every hosted module carries, and the reason
+                # this one costs 5,556 bytes open rather than 72,852. One
+                # page, fixed, and the three globals exported that let WAMR
+                # allocate only what is below __heap_base: with a 2 KiB stack
+                # and no data that is 4 KiB, the runtime's own page size,
+                # instead of the 64 KiB the page declares. wasmcheck.py
+                # refuses a module that leaves any of this out.
+                -Wl,-z,stack-size=2048
+                -Wl,--initial-memory=65536 -Wl,--max-memory=65536
+                -Wl,--export=__heap_base -Wl,--export=__data_end
+                -Wl,--export=__stack_pointer
                 -o ${WASM_OUT} ${WASM_SRC}
-        DEPENDS ${WASM_SRC}
+        COMMAND python3 ${WASM_CHECK} ${WASM_OUT}
+        DEPENDS ${WASM_SRC} ${WASM_CHECK}
         COMMENT "wasi-sdk: add.c -> add.wasm"
         VERBATIM)
     add_custom_target(wasm_add_module DEPENDS ${WASM_OUT})
