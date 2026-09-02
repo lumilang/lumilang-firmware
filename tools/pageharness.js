@@ -464,16 +464,44 @@ class ProbeSim {
 //
 // Generated, then run. Generating it here rather than reading a checked-in
 // copy is what makes this a test of tools/mksite.py.
+
+/* The smallest thing mksite.py will accept as an application image: the 0xE9
+ * image magic, one segment header, and an esp_app_desc_t at 0x20 carrying a
+ * version. Layout is mksite.py's APP_DESC_OFFSET/APP_DESC_MAGIC and the field
+ * offsets beside them; if that file's constants move, this moves with them and
+ * the suite says so rather than a page silently losing its version. */
+function standInImage(version = '0.1.0+testpage', project = 'panel') {
+  const buf = Buffer.alloc(0x100, 0);
+  buf.writeUInt8(0xE9, 0);                 // image magic
+  buf.writeUInt8(1, 1);                    // one segment
+  buf.writeUInt32LE(0xABCD5432, 0x20);     // esp_app_desc_t magic
+  buf.write(version, 0x20 + 16, 32, 'utf8');
+  buf.write(project, 0x20 + 48, 32, 'utf8');
+  return buf;
+}
+
 function generatePage(builds) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pageharness-'));
   // The page's "is there a next image for this chip at all?" branch is
   // generated from the images that exist, so a site built with none of them
-  // tests a different page from the one CI publishes. Stand-ins are enough:
-  // nothing here flashes anything, and the file names are the contract.
+  // tests a different page from the one CI publishes.
+  //
+  // The stand-ins used to be empty files, on the grounds that nothing here
+  // flashes anything and the file names were the whole contract. That stopped
+  // being true when mksite.py began reading the published version out of the
+  // image's own esp_app_desc_t rather than being told it: an empty file has no
+  // descriptor, so page generation threw and this suite reported 25 failures
+  // with no check having run.
+  //
+  // So a stand-in now carries the twelve bytes that make it an app image and
+  // the descriptor mksite.py reads. That keeps the test on the real path -
+  // mksite.py still *refuses* an image it cannot read a version from, which is
+  // the check that stops an uncomposed binary reaching the flashing page, and
+  // faking that refusal away here would have removed the point of it.
   fs.mkdirSync(path.join(dir, 'firmware'), {recursive: true});
   for (const f of builds || ['probe-esp32.bin', 'probe-esp32s3.bin',
                              'panel-esp32s3.bin', 'panel-ota-esp32s3.bin']) {
-    fs.writeFileSync(path.join(dir, 'firmware', f), '');
+    fs.writeFileSync(path.join(dir, 'firmware', f), standInImage());
   }
   execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir], {stdio: 'pipe'});
   const html = fs.readFileSync(path.join(dir, 'cvsfl', 'index.html'), 'utf8');
