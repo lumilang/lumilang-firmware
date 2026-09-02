@@ -33,14 +33,14 @@
   "t": "col",
   "w": "fill",
   "h": "fill",
-  "pad": 3,
-  "gap": 13,
+  "pad": "0.4mm",
+  "gap": "2mm",
   "children": [
    {
     "t": "row",
     "w": "fill",
     "h": "7mm",
-    "gap": 13,
+    "gap": "2mm",
     "when": {
      "regular": {
       "h": "9mm"
@@ -50,27 +50,6 @@
      }
     },
     "children": [
-     {
-      "t": "button",
-      "id": "home",
-      "s": "key",
-      "text": "",
-      "on": {
-       "tap": {
-        "emit": "home"
-       }
-      },
-      "w": "7mm",
-      "h": "fill",
-      "when": {
-       "regular": {
-        "w": "9mm"
-       },
-       "wide": {
-        "w": "9mm"
-       }
-      }
-     },
      {
       "t": "label",
       "id": "status",
@@ -115,7 +94,7 @@
     "id": "keys",
     "w": "fill",
     "h": "fill",
-    "gap": 13,
+    "gap": "2mm",
     "hidden": {
      "$": "pk",
      "eq": 0
@@ -125,7 +104,7 @@
       "t": "row",
       "w": "fill",
       "h": "7mm",
-      "gap": 13,
+      "gap": "2mm",
       "when": {
        "regular": {
         "h": "9mm"
@@ -186,7 +165,7 @@
       "t": "row",
       "w": "fill",
       "h": "7mm",
-      "gap": 13,
+      "gap": "2mm",
       "when": {
        "regular": {
         "h": "9mm"
@@ -249,7 +228,7 @@
       "t": "row",
       "w": "fill",
       "h": "7mm",
-      "gap": 13,
+      "gap": "2mm",
       "when": {
        "regular": {
         "h": "9mm"
@@ -315,7 +294,7 @@
     "id": "nav",
     "w": "fill",
     "h": "fill",
-    "gap": 13,
+    "gap": "2mm",
     "hidden": {
      "$": "pn",
      "eq": 0
@@ -325,7 +304,7 @@
       "t": "row",
       "w": "fill",
       "h": "7mm",
-      "gap": 13,
+      "gap": "2mm",
       "when": {
        "regular": {
         "h": "9mm"
@@ -386,7 +365,7 @@
       "t": "row",
       "w": "fill",
       "h": "7mm",
-      "gap": 13,
+      "gap": "2mm",
       "when": {
        "regular": {
         "h": "9mm"
@@ -447,7 +426,7 @@
       "t": "row",
       "w": "fill",
       "h": "7mm",
-      "gap": 13,
+      "gap": "2mm",
       "when": {
        "regular": {
         "h": "9mm"
@@ -511,7 +490,7 @@
     "id": "apps",
     "w": "fill",
     "h": "fill",
-    "gap": 13,
+    "gap": "2mm",
     "hidden": {
      "$": "pa",
      "eq": 0
@@ -521,7 +500,7 @@
       "t": "row",
       "w": "fill",
       "h": "7mm",
-      "gap": 13,
+      "gap": "2mm",
       "when": {
        "regular": {
         "h": "9mm"
@@ -600,7 +579,7 @@
       "t": "row",
       "w": "fill",
       "h": "7mm",
-      "gap": 13,
+      "gap": "2mm",
       "when": {
        "regular": {
         "h": "9mm"
@@ -679,7 +658,7 @@
       "t": "row",
       "w": "fill",
       "h": "7mm",
-      "gap": 13,
+      "gap": "2mm",
       "when": {
        "regular": {
         "h": "9mm",
@@ -764,7 +743,7 @@
     "id": "pairing",
     "w": "fill",
     "h": "fill",
-    "gap": 13,
+    "gap": "2mm",
     "hidden": {
      "$": "pp",
      "eq": 0
@@ -774,7 +753,7 @@
       "t": "row",
       "w": "fill",
       "h": "9mm",
-      "gap": 13,
+      "gap": "2mm",
       "when": {
        "regular": {
         "h": "10mm"
@@ -821,7 +800,7 @@
     "id": "offline",
     "w": "fill",
     "h": "fill",
-    "gap": 13,
+    "gap": "2mm",
     "hidden": {
      "$": "online",
      "eq": 1
@@ -831,7 +810,7 @@
       "t": "row",
       "w": "fill",
       "h": "9mm",
-      "gap": 13,
+      "gap": "2mm",
       "when": {
        "regular": {
         "h": "10mm"

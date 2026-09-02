@@ -7,25 +7,19 @@
     "sub":   { "font": "sm", "color": "muted" },
     "note":  { "font": "xs", "color": "accent" },
     "art":   { "font": "xs", "color": "muted" },
-    "key":   { "bg": "surface", "radius": 8, "pad": 4, "font": "lg", "color": "fg" },
-    "quiet": { "bg": "surface", "radius": 8, "pad": 4, "font": "md", "color": "muted" }
+    "key":   { "bg": "surface", "radius": "1.2mm", "pad": "0.6mm", "font": "lg", "color": "fg" }
   },
   "root": {
-    "t": "col", "w": "fill", "h": "fill", "pad": 3, "gap": 2,
+    "t": "col", "w": "fill", "h": "fill", "pad": "0.4mm", "gap": "0.3mm",
     "children": [
-      { "t": "row", "w": "fill", "h": "hug", "min_h": "7mm", "gap": 13, "align": "center",
-        "children": [
-          { "t": "label", "id": "sonos_title", "text": { "$": "zone" }, "s": "zone", "w": "fill" },
-          { "t": "button", "id": "sonos_home", "w": "12mm", "h": "7mm", "s": "quiet",
-            "text": "", "on": { "tap": { "emit": "home" } } }
-        ] },
+      { "t": "label", "id": "sonos_title", "text": { "$": "zone" }, "s": "zone", "w": "fill", "h": 22 },
       { "t": "label", "id": "sonos_track", "text": { "$": "track" }, "s": "track", "w": "fill", "h": 22 },
       { "t": "label", "id": "sonos_artist", "text": { "$": "artist" }, "s": "sub", "w": "fill", "h": 16 },
       { "t": "label", "id": "sonos_note", "text": { "$": "note" }, "s": "note", "w": "fill", "h": 16 },
       { "t": "label", "id": "sonos_art", "text": { "$": "art" }, "s": "art", "w": "fill", "h": 16 },
-      { "t": "col", "w": "fill", "h": "fill", "gap": 13,
+      { "t": "col", "w": "fill", "h": "fill", "gap": "2mm",
         "children": [
-        { "t": "row", "w": "fill", "h": "hug", "min_h": "7mm", "gap": 13, "align": "center",
+        { "t": "row", "w": "fill", "h": "hug", "min_h": "7mm", "gap": "2mm", "align": "center",
           "children": [
             { "t": "button", "id": "btn_vol_down", "w": "11mm", "h": "7mm", "s": "key",
               "text": "", "on": { "tap": { "emit": "vol_down" } } },
@@ -35,7 +29,7 @@
             { "t": "button", "id": "btn_vol_up", "w": "11mm", "h": "7mm", "s": "key",
               "text": "", "on": { "tap": { "emit": "vol_up" } } }
           ] },
-        { "t": "row", "w": "fill", "h": "fill", "min_h": "7mm", "max_h": "24mm", "gap": 13,
+        { "t": "row", "w": "fill", "h": "fill", "min_h": "7mm", "max_h": "24mm", "gap": "2mm",
           "children": [
             { "t": "button", "id": "btn_prev", "w": "fill", "h": "fill", "s": "key",
               "text": "", "on": { "tap": { "emit": "prev" } } },

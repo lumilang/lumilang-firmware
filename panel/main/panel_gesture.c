@@ -378,6 +378,25 @@ static void do_back(void)
     }
 }
 
+/* The navigation bar's keys arrive here as verbs and leave as the same
+ * pending action a gesture would have left, so buttons and strips are one
+ * path with one set of rules - the double-back escape, "already home", the
+ * settings sheet unwinding first - rather than two that drift. Deferred to
+ * the service pass for the same reason gestures are: the emit is delivered
+ * from inside an LVGL click event, and replacing the screen under a widget
+ * that is still handling its own click is not a thing to do. */
+bool panel_gesture_verb(const char *verb)
+{
+    if (!verb) {
+        return false;
+    }
+    if (!strcmp(verb, "sys.back"))          s_pending = GEST_BACK;
+    else if (!strcmp(verb, "sys.home"))     s_pending = GEST_HOME;
+    else if (!strcmp(verb, "sys.settings")) s_pending = GEST_SETTINGS;
+    else return false;
+    return true;
+}
+
 void panel_gesture_service(void)
 {
     if (!s_started) {

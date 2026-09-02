@@ -7,7 +7,7 @@
   },
   "root": {
     "t": "col", "w": "fill", "h": "fill", "justify": "center",
-    "align": "center", "gap": 4,
+    "align": "center", "gap": "0.6mm",
     "children": [
       { "t": "label", "id": "clock_time", "text": "--:--", "s": "big" },
       { "t": "label", "id": "clock_note", "text": "no time source", "s": "sub" }

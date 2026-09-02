@@ -13,23 +13,23 @@
       "font": "sm",
       "color": "accent",
       "bg": "surface",
-      "radius": 6
+      "radius": "0.9mm"
     },
     "key": {
       "bg": "surface",
-      "radius": 6,
+      "radius": "0.9mm",
       "font": "lg",
       "color": "fg"
     },
     "op": {
       "bg": "surface",
-      "radius": 6,
+      "radius": "0.9mm",
       "font": "lg",
       "color": "accent"
     },
     "clear": {
       "bg": "surface",
-      "radius": 6,
+      "radius": "0.9mm",
       "font": "lg",
       "color": "warn"
     }
@@ -45,7 +45,7 @@
         "w": "fill",
         "h": "fill",
         "align": "center",
-        "gap": 3,
+        "gap": "0.4mm",
         "children": [
           {
             "t": "label",
@@ -59,20 +59,6 @@
           {
             "t": "spacer",
             "h": "fill"
-          },
-          {
-            "t": "button",
-            "id": "calc_home",
-            "w": 64,
-            "h": "fill",
-            "s": "act",
-            "text": "home",
-            "on": {
-              "tap": {
-                "emit": "home"
-              }
-            },
-            "min_h": "7mm"
           }
         ],
         "min_h": "7mm"
@@ -82,7 +68,7 @@
         "w": "fill",
         "h": "fill",
         "align": "center",
-        "gap": 3,
+        "gap": "0.4mm",
         "children": [
           {
             "t": "button",
@@ -144,7 +130,7 @@
         "w": "fill",
         "h": "fill",
         "align": "center",
-        "gap": 3,
+        "gap": "0.4mm",
         "children": [
           {
             "t": "button",
@@ -206,7 +192,7 @@
         "w": "fill",
         "h": "fill",
         "align": "center",
-        "gap": 3,
+        "gap": "0.4mm",
         "children": [
           {
             "t": "button",
@@ -268,7 +254,7 @@
         "w": "fill",
         "h": "fill",
         "align": "center",
-        "gap": 3,
+        "gap": "0.4mm",
         "children": [
           {
             "t": "button",
@@ -326,7 +312,7 @@
         "min_h": "7mm"
       }
     ],
-    "gap": 2,
-    "pad": 4
+    "gap": "0.3mm",
+    "pad": "0.6mm"
   }
 }

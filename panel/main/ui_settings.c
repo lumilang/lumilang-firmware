@@ -37,12 +37,13 @@
 #include "lvgl.h"
 
 #include "lumilang.h"
+#include "navbar.h"
 #include "panel.h"
 #include "plug.h"
 
 static const char *TAG = "settings";
 
-#define VIEW_MAX 2560
+#define VIEW_MAX 3072
 static char s_view[VIEW_MAX];
 static lv_obj_t *s_sheet;
 static bool s_light = true;
@@ -65,6 +66,7 @@ static bool s_handed_off;
 #define V_WIFI    "sys.wifi"
 #define V_LIGHT   "sys.light"
 #define V_RESTART "sys.restart"
+#define V_NAV     "sys.nav"
 
 static void build(void)
 {
@@ -153,6 +155,23 @@ static void build(void)
         "{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_net\",\"text\":\"%s\",\"s\":\"k\"}]}]},",
         net);
+
+    /* How the person gets around: swipe from the edges, a bar of buttons, or
+     * a tab at the bottom edge (navbar.h). One row that cycles, because three
+     * radio rows would push the restart button below the glass on the 2.4"
+     * board - the same budget argument the backlight row makes below. The
+     * choice is stored apart from the panel configuration so a re-probe cannot
+     * lose it (panel_pref_nav_store). */
+    n += snprintf(s_view + n, VIEW_MAX - n,
+        "{\"t\":\"button\",\"id\":\"set_nav\",\"w\":\"fill\",\"h\":\"7mm\","
+        "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_NAV "\"}},"
+        "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
+        "\"gap\":6,\"children\":["
+        "{\"t\":\"label\",\"text\":\"Navigation\",\"s\":\"v\"},"
+        "{\"t\":\"spacer\"},"
+        "{\"t\":\"label\",\"id\":\"set_navv\",\"text\":\"%s\","
+        "\"s\":\"k\"}]}]},",
+        navbar_mode_name(navbar_mode()));
 
 #if !PANEL_SIM
     /* A control only where there is something to control. */
@@ -262,6 +281,7 @@ void ui_settings_show(void)
     }
     lv_obj_remove_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_sheet);
+    navbar_raise();                         /* the bar stays above the sheet */
     printf("@@SETTINGS {\"open\":true}\n");
     fflush(stdout);
 }
@@ -295,6 +315,19 @@ bool ui_settings_event(const char *verb)
         panel_display_backlight(s_light);
         ui_settings_show();                 /* redraw, so the row says the new state */
 #endif
+        return true;
+    }
+    if (!strcmp(verb, V_NAV)) {
+        /* gesture -> buttons -> edge -> gesture. Applied at once so the person
+         * sees what they chose while the sheet is still open, and stored so it
+         * survives the restart button two rows down. On a round panel the
+         * buttons step is refused by navbar_apply and lands on edge, so the
+         * cycle is two long there; the row says what was actually applied. */
+        static const nav_mode_t next[] = { NAV_BUTTONS, NAV_EDGE, NAV_GESTURE };
+        nav_mode_t m = next[navbar_mode()];
+        navbar_apply(m, !strcmp(lumilang_shape(), "round"));
+        panel_pref_nav_store(navbar_mode_name(navbar_mode()));
+        ui_settings_show();                 /* redraw, so the row says the new state */
         return true;
     }
     if (!strcmp(verb, V_RESTART)) {

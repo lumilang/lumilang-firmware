@@ -10,6 +10,7 @@
  * keeping it is a better bet than rolling back.
  */
 #include <stdio.h>
+#include <string.h>
 
 #include "esp_app_desc.h"
 #include "esp_log.h"
@@ -21,6 +22,7 @@
 
 #include "lumilang.h"
 #include "panel.h"
+#include "navbar.h"
 #include "panel_gesture.h"
 #include "plug.h"
 
@@ -66,10 +68,27 @@ static void on_emit(const char *verb, const char *from)
      * checked in one place, and plugin/test/test_boundaries.py refuses a
      * plugin document that emits one. Tracking the surface would mean this
      * function had to know what was on the top layer. */
-    if (verb && !strncmp(verb, "sys.", 4) && ui_settings_event(verb)) {
+    if (verb && !strncmp(verb, "sys.", 4)) {
+        /* The bar first, so a choice made on the transient bar retracts it
+         * before it is acted on; then the sheet's own verbs; then the three
+         * navigation verbs, which go where the gestures go. */
+        if (navbar_event(verb) || ui_settings_event(verb) || panel_gesture_verb(verb)) {
+            return;
+        }
+        ESP_LOGW(TAG, "system verb %s has no handler", verb);
         return;
     }
     plug_dispatch(verb);
+}
+
+/* Which navigation the person chose, applied. The mode is a preference in
+ * NVS (panel_config.c); the shape is the panel's; the bar is what the two
+ * make together. */
+static void apply_nav(void)
+{
+    char mode[8];
+    panel_pref_nav_load(mode, sizeof(mode));
+    navbar_apply(navbar_mode_from(mode), !strcmp(lumilang_shape(), "round"));
 }
 
 /* Shown when a set contains no app plugin at all. A library-only image is a
@@ -147,6 +166,7 @@ static void lvgl_task(void *arg)
                         lv_display_get_vertical_resolution(NULL),
                         lumilang_dpi(), false);
     lumilang_set_safe_inset(panel_gesture_inset());
+    apply_nav();
 
     if (!plug_home()) {
         /* No app to hand the screen to: a set of libraries only, or an image
@@ -198,6 +218,7 @@ static void lvgl_task(void *arg)
                         lv_display_get_vertical_resolution(NULL),
                         lumilang_dpi(), false);
     lumilang_set_safe_inset(panel_gesture_inset());
+    apply_nav();
     plug_home();
     panel_gesture_enable(true);
 #endif
