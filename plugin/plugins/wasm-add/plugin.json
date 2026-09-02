@@ -10,7 +10,7 @@
   "requires": [
     {
       "cap": "wasm",
-      "range": "^0.1"
+      "range": "^0.2"
     }
   ],
   "uses": [

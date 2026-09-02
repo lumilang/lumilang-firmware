@@ -8,8 +8,8 @@
  * capability by name and version, and the composer either satisfies that at
  * build time or refuses the build.
  *
- * Four entry points, deliberately. PLUG_API_ENTRY_POINTS below is asserted
- * against the struct by plugin/test/test_boundaries.py, so a fifth costs an
+ * Five entry points, deliberately. PLUG_API_ENTRY_POINTS below is asserted
+ * against the struct by plugin/test/test_boundaries.py, so a sixth costs an
  * edit to a test's expected number: the integration surface can still grow,
  * but only by someone saying out loud in a diff that it is growing. That is
  * the difference between an architecture and an intention.
@@ -35,9 +35,27 @@ typedef struct {
     esp_err_t (*init)(void);
 
     /* The LumiLang document this plugin puts on screen, or NULL for a library
-     * plugin that only publishes a capability. The core does not own the
-     * pointer: a plugin ships its view as a compiled-in constant, which is
-     * what makes a view free at runtime. */
+     * plugin that only publishes a capability.
+     *
+     * The core does not own the pointer and must never free it. What it may
+     * assume about how long the pointer lives is the part that had to change
+     * when a plugin stopped necessarily being compiled in: it is valid until
+     * the next call into this same plugin, and no longer. Every caller in the
+     * tree already obeys that without knowing it - the document goes straight
+     * into lumilang_render() and is not kept - so this weakens a promise nothing
+     * was relying on.
+     *
+     * It used to say the pointer was a compiled-in constant, "which is what
+     * makes a view free at runtime". That is still true of a linked plugin and
+     * is still the reason this returns a pointer rather than filling a buffer.
+     * It is not true of a module. A module's document lives in its linear
+     * memory, which the core does not own, cannot free, and must not hold:
+     * WAMR relocates that memory when it grows, so an address inside it is
+     * valid only until the next thing that allocates. So for a module the
+     * pointer is to a copy the wasm capability took at the moment view() was
+     * called, bounded by CAP_WASM_TEXT_MAX and owned by the open app. Free at
+     * runtime for one kind of plugin, one bounded copy per call for the other,
+     * and the same rule stated for both. */
     const char *(*view)(void);
 
     /* A LumiLang `emit` from this plugin's own view, carrying the verb the

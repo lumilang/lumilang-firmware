@@ -20,6 +20,14 @@
 
 #include "plug.h"
 
+/* The harness clock, which hp_tick() moves on by one refresh period.
+ * plugin/host/shim/esp_timer.h declares this too, for the host build that
+ * defines it in host_shim.c. It is declared here as well so that
+ * host_plug.c compiles unchanged against a real esp_timer.h - on a device
+ * time advances by itself and the definition is empty.
+ */
+void host_clock_advance_us(int64_t us);
+
 /* ------------------------------------------------------------- the runtime */
 
 /* Register the recording renderer and start every plugin in the set, exactly
@@ -103,6 +111,11 @@ const char *hp_state_str(const char *key);
 void hp_check(bool cond, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 void hp_eq_str(const char *got, const char *want, const char *what);
 void hp_eq_int(long got, long want, const char *what);
+
+/* Forget the running tally. A host test is one process and one suite, so
+ * nothing there needs this; the on-device conformance run puts two suites
+ * through the same image and wants each one's own numbers. */
+void hp_tally_reset(void);
 
 /* Print the tally and return the process exit code. */
 int  hp_done(const char *suite);

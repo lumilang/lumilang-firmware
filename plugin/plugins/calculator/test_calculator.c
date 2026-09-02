@@ -21,6 +21,15 @@
 #include "fakes.h"
 #include "hostplug.h"
 
+/* Which calculator is under test. The checks below never name an entry
+ * point, so they are equally a description of the native plugin and of the
+ * WebAssembly module that replaces it - and running the same file against
+ * both is what "indistinguishable" is allowed to mean. plugin/plugins/
+ * calculator-wasm includes this source with CALC_ID set to its own id. */
+#ifndef CALC_ID
+#define CALC_ID "calculator"
+#endif
+
 static void readout(const char *want, const char *what)
 {
     hp_eq_str(hp_state_str("readout"), want, what);
@@ -37,7 +46,7 @@ static void opening(void)
 {
     const plug_entry_t *app = hp_home();
     hp_check(app != NULL, "the set has an app to open");
-    hp_eq_str(hp_active_id(), "calculator", "and it is the calculator");
+    hp_eq_str(hp_active_id(), CALC_ID, "and it is the calculator");
     hp_check(hp_doc() != NULL && strstr(hp_doc(), "\"lumilang\"") != NULL,
              "its view is a LumiLang document, embedded in the image rather than "
              "built at runtime");
@@ -163,5 +172,5 @@ int main(void)
     bounds();
     redrawing();
     going_home();
-    return hp_done("calculator");
+    return hp_done(CALC_ID);
 }
