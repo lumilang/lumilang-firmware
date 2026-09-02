@@ -58,6 +58,7 @@ void fake_control_reset(void);
 void fake_tcp_reset(void);
 void fake_https_reset(void);
 void fake_store_reset(void);
+void fake_captime_reset(void);
 void fake_ssdp_reset(void);
 void fake_tls_reset(void);
 void fake_wasm_reset(void);
@@ -96,6 +97,24 @@ void fake_store_set_set(const char *set_id);
 void fake_store_refuse_follow(const char *why);
 const char *fake_store_followed(void);
 int         fake_store_follow_count(void);
+
+/* ----------------------------------------------- time (the real capability,
+ * with a scriptable panel behind it)                                        */
+
+/* By default nothing is registered, which is what an image composed with the
+ * time capability and an application that forgot to call cap_time_provide()
+ * looks like: CAP_TIME_UNASKED, a refused cap_time_now(), an empty
+ * cap_time_format() and ESP_ERR_INVALID_STATE from cap_time_sync(). These
+ * three are how a test stops being in that state, one per state of the
+ * capability.
+ *
+ * `fake_captime_` and not `fake_time_`, because plugin/host/platform/
+ * fake_time.c already owns that prefix for the OS tier's clock and both are
+ * linked into an OS-tier build carrying this capability. */
+void fake_captime_provide_defaults(void);   /* registered, has not asked */
+void fake_captime_waiting(void);            /* asked, no answer */
+void fake_captime_answers(int64_t unix_seconds);   /* answered, at this instant */
+int  fake_captime_sync_count(void);
 
 /* -------------------------------------------------------------------- tcp */
 

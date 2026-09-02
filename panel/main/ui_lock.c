@@ -29,7 +29,6 @@
  */
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
 
 #include "esp_log.h"
 #include "lvgl.h"
@@ -37,6 +36,7 @@
 #include "lumilang.h"
 #include "panel.h"
 #include "panel_gesture.h"
+#include "panel_time.h"
 
 static const char *TAG = "ui.lock";
 
@@ -166,19 +166,19 @@ static void gone(lv_event_t *e)
 
 static void build_state(void)
 {
-    time_t now = time(NULL);
-    struct tm tm;
-    localtime_r(&now, &tm);
-
     char hhmm[16], date[24];
     /* Before SNTP has answered the clock is 1970, and showing 00:14 as though
-     * it were the time is worse than admitting there is no time yet. */
-    if (tm.tm_year < 120) {
+     * it were the time is worse than admitting there is no time yet. That
+     * judgement is unchanged and it is why the date line is replaced as well
+     * as the digits; what changed is who makes it. The test used to be
+     * `tm.tm_year < 120` here, and the identical test in ui_clock.c, and the
+     * identical test in ui_settings.c. It is panel_time.c's now, once, and
+     * this screen draws `--:--` because it was told to. */
+    if (!panel_time_format(hhmm, sizeof(hhmm), "%H:%M")) {
         snprintf(hhmm, sizeof(hhmm), "--:--");
         snprintf(date, sizeof(date), "waiting for the network");
     } else {
-        strftime(hhmm, sizeof(hhmm), "%H:%M", &tm);
-        strftime(date, sizeof(date), "%a %d %b", &tm);
+        panel_time_format(date, sizeof(date), "%a %d %b");
     }
 
     char ssid[33] = "";

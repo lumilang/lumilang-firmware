@@ -1,0 +1,75 @@
+#pragma once
+/* @req PLG-35
+ *
+ * The panel's clock, and whether anything set it.
+ *
+ * One implementation, because the panel is allowed exactly one opinion about
+ * whether it knows the time. Before this file there were three: ui_lock.c,
+ * ui_clock.c and ui_settings.c each ran `tm.tm_year < 120` on the result of
+ * localtime_r() and each decided for itself. The third one arrived with a
+ * comment saying it had to stay the same test as the other two "or the panel
+ * would have two opinions about whether it knows the time" - which is a rule
+ * held in a comment, and a rule held in a comment is a rule until somebody
+ * writes the fourth screen.
+ *
+ * The same comment named the better question and said it could not be asked:
+ * the SNTP client "knows the difference between never asked, asked and
+ * waiting, and answered", and there was no way to put that from panel/main
+ * that the host tier could also answer. This file is that question, asked in
+ * a form both tiers answer, because the answer is kept here rather than
+ * fetched out of lwIP: what SNTP reports through its own sync callback is
+ * recorded on the way past, and the callback is a field of the config struct
+ * that plugin/host/shim/esp_netif_sntp.h already declares.
+ *
+ * `time` the capability (plugin/caps/cap_time/) is this file, published. It
+ * holds no clock of its own; it forwards to what panel_time_provide_to_cap()
+ * registers, so a plugin and the settings sheet cannot disagree.
+ *
+ * Not a monotonic clock. Uptime, intervals and timeouts are
+ * esp_timer_get_time(), which does not step when SNTP answers; this is the
+ * wall clock, which does.
+ */
+#include <stdbool.h>
+#include <stddef.h>
+#include <time.h>
+
+#include "esp_err.h"
+
+typedef enum {
+    PANEL_TIME_UNASKED = 0,   /* nothing has asked the network */
+    PANEL_TIME_WAITING,       /* asked; no answer */
+    PANEL_TIME_SYNCED,        /* answered */
+} panel_time_state_t;
+
+/* Set the zone and start the SNTP client. Idempotent: the second call is
+ * ESP_OK having done nothing.
+ *
+ * Called from app_main once, and again from the Wi-Fi association callback -
+ * see panel_time.c for why the boot call is the one that matters and the
+ * association call is now only a nudge. */
+esp_err_t panel_time_sync(void);
+
+panel_time_state_t panel_time_state(void);
+
+/* Has anything asked? The `asked` half of the tri-state, for cap_time. */
+bool panel_time_asked(void);
+
+/* The wall clock, or false with `out` untouched when there is not one to
+ * have. The single place the "is this real?" test lives. */
+bool panel_time_now(time_t *out);
+
+/* The board's clock whatever its state, for the one caller that wants to show
+ * an unsynced reading rather than hide it: `01 Jan 1970 00:04` explains
+ * itself to somebody standing at the glass in a way "not synced" does not.
+ * Anything that means the *time* wants panel_time_now(). */
+time_t panel_time_clock(void);
+
+/* strftime(3) in the panel's zone, or 0 having written "" when the time is
+ * not trustworthy. Every screen that draws a clock goes through this, so
+ * `--:--` is drawn because this returned 0 and never because a caller did
+ * arithmetic on a year. */
+size_t panel_time_format(char *out, size_t n, const char *fmt);
+
+/* Hand this clock to the `time` capability, if this image was composed with
+ * one. Called once from app_main; a no-op in an image without it. */
+void panel_time_publish(void);

@@ -41,6 +41,7 @@
 #include "lumilang.h"
 #include "navbar.h"
 #include "panel.h"
+#include "panel_time.h"
 #include "plug.h"
 
 static const char *TAG = "settings";
@@ -137,14 +138,19 @@ static void build(void)
      * reads this row as evidence for it will lose a day. It is recorded here
      * because that day has already been spent once.
      *
-     * What the row is still for: a panel with no time is a panel whose link
-     * never came up the way the firmware expected, because SNTP is started
-     * from the Wi-Fi association callback rather than from having a route -
-     * so `no answer` on a board that plainly has a network is a real and
-     * specific signal about how it got that network. Everything that reads
-     * wall-clock time is downstream of the same answer, the clock plugin
-     * first among them, and until now there was nowhere on the panel to
-     * ask.
+     * What the row is still for: everything that reads wall-clock time is
+     * downstream of one answer - the clock plugin first among them, through
+     * the `time` capability - and this is where a person standing at the
+     * glass can see what that answer currently is.
+     *
+     * When this row was written the interesting case was `no answer` on a
+     * board that plainly had a network, because SNTP was started from the
+     * Wi-Fi association callback rather than from having a route, so the
+     * answer said as much about which kind of link the board had as about the
+     * network. That is fixed: the request now goes out at boot on every board
+     * (panel/main/panel_time.c). The row survived the fix because the states
+     * it reports are still the states, and there are three of them now rather
+     * than two.
      *
      * The actual time, not a tick. `01 Jan 1970 00:04` explains itself to
      * somebody standing in front of the glass in a way "not synced" does not,
@@ -157,25 +163,31 @@ static void build(void)
      * UI-13's policy with it, and on a reflective panel a ticking clock in a
      * sheet nobody has open is a full refresh a second for nobody. The sheet
      * is opened, read and closed, and reopening it is the refresh. */
-    time_t now = time(NULL);
+    /* panel_time_clock() and not panel_time_now(), and this is the one
+     * caller in the tree that wants the difference: the row shows the board's
+     * reading whether or not it means anything, because `01 Jan 1970 00:04`
+     * is the diagnostic. Everything that means the *time* uses the other
+     * one. */
+    time_t now = panel_time_clock();
     struct tm tm;
     localtime_r(&now, &tm);
     char when[32];
     strftime(when, sizeof(when), "%d %b %Y   %H:%M", &tm);
 
-    /* The same test ui_lock.c and ui_clock.c already decide their `--:--` on,
-     * and it has to stay the same one or the panel would have two opinions
-     * about whether it knows the time. tm_year < 120 is "before 2020", which
-     * is a year no board reaches by counting up from its own boot.
+    /* This row used to run `tm.tm_year >= 120` itself, with a comment saying
+     * it had to stay the same test ui_lock.c and ui_clock.c decide their
+     * `--:--` on "or the panel would have two opinions about whether it knows
+     * the time" - a rule held in a comment across three files.
      *
-     * Asking the SNTP client directly would be the better question - it knows
-     * the difference between never asked, asked and waiting, and answered -
-     * and there is no way to put it from here that the host tier can also
-     * answer: plugin/host/shim/esp_netif_sntp.h declares esp_netif_sntp_init
-     * and nothing else, and panel/main is not allowed to know which tier it
-     * is compiled for. So the clock is its own evidence, which is what the
-     * row shows a person anyway. */
-    bool synced = tm.tm_year >= 120;
+     * The same comment said what it wanted instead: "asking the SNTP client
+     * directly would be the better question - it knows the difference between
+     * never asked, asked and waiting, and answered - and there is no way to
+     * put it from here that the host tier can also answer". There is now.
+     * panel_time.c records what the SNTP client reports through the sync
+     * callback that plugin/host/shim/esp_netif_sntp.h already declares, so
+     * the question is asked in a form both tiers answer and panel/main still
+     * does not know which tier it was compiled for. */
+    panel_time_state_t tstate = panel_time_state();
 
     /* How long this board has been up, which is what makes the line above
      * mean something. Synced, it bounds when the answer came: a panel up four
@@ -201,9 +213,16 @@ static void build(void)
         snprintf(uptime, sizeof(uptime), "%d d", (int) (up_s / 86400));
     }
 
+    /* Three states, three sentences. `no answer in 3 d` and `nothing asked
+     * in 3 d` are different faults with different owners - one is a network
+     * with no route out, the other is an image whose clock was never
+     * published - and folding them into one line was the loss the boolean
+     * caused. */
     char sntp[40];
-    snprintf(sntp, sizeof(sntp), synced ? "answered, up %s" : "no answer in %s",
-             uptime);
+    const char *shape = tstate == PANEL_TIME_SYNCED  ? "answered, up %s"
+                      : tstate == PANEL_TIME_WAITING ? "no answer in %s"
+                                                     : "nothing asked, up %s";
+    snprintf(sntp, sizeof(sntp), shape, uptime);
 
 
 #if PANEL_SIM

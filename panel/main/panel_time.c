@@ -1,0 +1,204 @@
+/* @req PLG-35
+ * @req UI-10
+ *
+ * The panel's one clock.
+ *
+ * Two things live here and they were previously in four places between them:
+ * starting the SNTP client, which was the last four lines of ui_clock.c, and
+ * deciding whether the resulting time means anything, which was the same
+ * `tm_year < 120` written out in ui_lock.c, ui_clock.c and ui_settings.c.
+ *
+ * When the request goes out, and why that changed
+ * -----------------------------------------------
+ * It used to go out from the Wi-Fi association callback:
+ * ui_clock_sync_time() had exactly one caller, on_wifi() in main.c, reached
+ * only through panel_wifi_start(), which is inside `#if !PANEL_SIM`. So the
+ * clock was a function of *being associated to Wi-Fi* rather than of *having
+ * a route*. A board composed with a non-Wi-Fi link gets an address and never
+ * asks; the emulator, which always has a route and never has Wi-Fi, never
+ * asked at all. A capability whose whole purpose is to report sync state
+ * cannot be built on that, because its answer on a perfectly connected board
+ * would be `waiting` for a reason that has nothing to do with the network.
+ *
+ * So the request now goes out at boot, from app_main, on every board and on
+ * the bench, and the association callback is left as a nudge rather than the
+ * trigger. The reason that is safe and not merely convenient is that lwIP's
+ * SNTP client is already written for a route that is not there yet: a request
+ * that gets no answer is retried on a backoff that doubles to a cap of tens
+ * of seconds, indefinitely, so a link that comes up two minutes into a boot
+ * is picked up within a minute of doing so. Making the start conditional on
+ * an event was re-implementing that badly, and getting it wrong for every
+ * link that does not post the one event it watched.
+ *
+ * esp_netif_init() is called here rather than assumed, for the same reason
+ * cap_tcp_up() calls it: it is idempotent, and lwIP's core has to be up
+ * before sntp_init() can create a socket. An image whose set asked for no
+ * network capability still pays for it - one lwIP task - and that is the
+ * honest cost of a panel that has a clock on its lock screen in every image.
+ * It is RAM and not flash: ui_clock.c has referenced esp_netif_sntp_init()
+ * from an unconditionally compiled file since it was written, so lwIP has
+ * been linked into every panel image all along.
+ *
+ * How "answered" is known
+ * -----------------------
+ * Two signals, and the first is the real one.
+ *
+ *   1. The SNTP client's own sync callback. `sync_cb` is a field of
+ *      esp_sntp_config_t, which plugin/host/shim/esp_netif_sntp.h already
+ *      declares, so this is a question both tiers can answer - which the
+ *      comment in ui_settings.c said was the thing standing between the panel
+ *      and a real answer. It fires when a server's reply is applied.
+ *
+ *   2. A clock that is already plausible. `tm_year >= 120` - 2020, a year no
+ *      board reaches by counting up from its own boot - covers the case where
+ *      something other than this file set the time, and it is the *only*
+ *      surviving copy of that arithmetic in the tree. It is kept because the
+ *      callback cannot fire for a step this file did not make, and it is kept
+ *      here so that the day somebody adds an RTC there is one line to change.
+ *
+ * Neither can be unlearned. A synced panel that loses its network keeps the
+ * clock it was given and keeps saying so, which is true: the time is still
+ * approximately right, and drift is not what this state is about.
+ */
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include <time.h>
+
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_netif_sntp.h"
+
+#include "panel_time.h"
+
+static const char *TAG = "panel.time";
+
+/* Central European time with the EU's daylight rule, as ui_clock.c set it.
+ * A panel that could be anywhere wants this from its configuration and not
+ * from a #define; that is a separate change and it is not this one. */
+#define PANEL_TZ  "CET-1CEST,M3.5.0,M10.5.0/3"
+
+#define PANEL_NTP "pool.ntp.org"
+
+/* 2020, as tm_year counts it. The last copy of this number in the tree. */
+#define PANEL_TIME_PLAUSIBLE_YEAR 120
+
+static bool          s_asked;
+static volatile bool s_answered;
+
+/* Called by the SNTP client on the lwIP task when a reply is applied. It does
+ * one store and nothing else: this runs on somebody else's task, and a flag
+ * a reader polls is the whole of the crossing. */
+static void on_sync(struct timeval *tv)
+{
+    (void) tv;
+    s_answered = true;
+}
+
+esp_err_t panel_time_sync(void)
+{
+    if (s_asked) {
+        return ESP_OK;
+    }
+
+    /* The zone first, so that a reply landing between these two lines is
+     * converted with the rule already in place. */
+    setenv("TZ", PANEL_TZ, 1);
+    tzset();
+
+    esp_err_t err = esp_netif_init();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(TAG, "no network stack (%s); this panel will not learn the time",
+                 esp_err_to_name(err));
+        return err;
+    }
+
+    esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG(PANEL_NTP);
+    cfg.sync_cb = on_sync;
+    /* The default config asks for a sync semaphore. Nothing here ever waits
+     * on one - a panel draws `--:--` and carries on rather than blocking a
+     * boot on a server that may not be reachable - so it is an allocation
+     * with no reader. */
+    cfg.wait_for_sync = false;
+
+    err = esp_netif_sntp_init(&cfg);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "the time request did not start (%s)", esp_err_to_name(err));
+        return err;
+    }
+
+    s_asked = true;
+    ESP_LOGI(TAG, "asking %s what time it is", PANEL_NTP);
+    return ESP_OK;
+}
+
+bool panel_time_asked(void)
+{
+    return s_asked;
+}
+
+time_t panel_time_clock(void)
+{
+    return time(NULL);
+}
+
+bool panel_time_now(time_t *out)
+{
+    time_t now = time(NULL);
+
+    if (!s_answered) {
+        struct tm tm;
+        localtime_r(&now, &tm);
+        if (tm.tm_year < PANEL_TIME_PLAUSIBLE_YEAR) {
+            return false;
+        }
+    }
+    if (out) {
+        *out = now;
+    }
+    return true;
+}
+
+panel_time_state_t panel_time_state(void)
+{
+    time_t t;
+    if (panel_time_now(&t)) {
+        return PANEL_TIME_SYNCED;
+    }
+    return s_asked ? PANEL_TIME_WAITING : PANEL_TIME_UNASKED;
+}
+
+size_t panel_time_format(char *out, size_t n, const char *fmt)
+{
+    time_t now;
+    if (!out || n == 0) {
+        return 0;
+    }
+    out[0] = '\0';
+    if (!panel_time_now(&now)) {
+        return 0;
+    }
+    struct tm tm;
+    localtime_r(&now, &tm);
+    return strftime(out, n, fmt, &tm);
+}
+
+/* Defined by cap_time, when a set asked for the `time` capability. Declared
+ * here rather than included because the header ships with the capability and
+ * is absent from an image composed without it; weak so this compiles and
+ * links either way. The same shape as cap_store_provide() in main.c, and none
+ * of the four arguments names a type from that header - which is why the
+ * tri-state is composed on the capability's side out of `now` and `asked`. */
+__attribute__((weak)) void cap_time_provide(
+    bool (*now)(time_t *),
+    bool (*asked)(void),
+    size_t (*format)(char *, size_t, const char *),
+    esp_err_t (*sync)(void));
+
+void panel_time_publish(void)
+{
+    if (cap_time_provide) {
+        cap_time_provide(panel_time_now, panel_time_asked,
+                         panel_time_format, panel_time_sync);
+    }
+}
