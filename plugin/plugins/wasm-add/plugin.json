@@ -8,7 +8,24 @@
   "symbol": "wasm_add_api",
   "summary": "Phase 1 of the WebAssembly path: load a module the firmware did not compile, run it, and give the memory back.",
   "requires": [
-    { "cap": "wasm", "range": "^0.1" }
+    {
+      "cap": "wasm",
+      "range": "^0.1"
+    }
+  ],
+  "uses": [
+    {
+      "header": "esp_heap_caps.h",
+      "why": "The WASM runtime needs its linear memory out of PSRAM specifically, which malloc cannot be told to do. A capability for one allocation flag would be a boundary with one caller."
+    },
+    {
+      "header": "esp_log.h",
+      "why": "The tag and level for this plugin's own diagnostics. Declared rather than free because a log line is exactly where a credential leaks (BIZ-4), so the list of plugins that can write one is worth being able to read. A `log` capability carrying the redaction rule would retire this entry across the fleet."
+    },
+    {
+      "header": "esp_system.h",
+      "why": "esp_get_free_heap_size(), reported next to the module the runtime loaded so a large allocation that succeeded can be seen to have."
+    }
   ],
   "provides": []
 }

@@ -29,6 +29,52 @@
       "range": "^1.0"
     }
   ],
+  "uses": [
+    {
+      "header": "arpa/inet.h",
+      "why": "getaddrinfo() and inet_ntoa() for the `dns` verb, which exists to answer 'what does this name resolve to from where the panel is standing'. cap_tcp resolves names privately inside connect() and publishes no way to ask."
+    },
+    {
+      "header": "esp_log.h",
+      "why": "The tag and level for this plugin's own diagnostics. Declared rather than free because a log line is exactly where a credential leaks (BIZ-4), so the list of plugins that can write one is worth being able to read. A `log` capability carrying the redaction rule would retire this entry across the fleet."
+    },
+    {
+      "header": "esp_netif.h",
+      "why": "esp_netif_get_ip_info() and the DNS servers in use, for the same `net` verb. Read-only in what it uses; the same header can reconfigure the interface. Belongs with esp_wifi.h behind the same unwritten capability."
+    },
+    {
+      "header": "esp_wifi.h",
+      "why": "esp_wifi_sta_get_ap_info() for the `net` verb's report of which access point the panel is associated with and how strong the signal is. This is the widest exception in the tree and the one that should not survive: the same header configures and disconnects the radio, so a plugin holding it can take the panel off the network of the house it is hanging in. It wants a read-only `radio` capability - four fields and no setter - which nothing has written yet."
+    },
+    {
+      "header": "freertos/FreeRTOS.h",
+      "why": "This plugin owns a worker task, because the work it does blocks for longer than a UI tick. There is no capability for the scheduler and there should not be: under PLG-1 a plugin is linked into the image, so it runs on the panel's own FreeRTOS rather than on one handed to it."
+    },
+    {
+      "header": "freertos/task.h",
+      "why": "This plugin owns a worker task, because the work it does blocks for longer than a UI tick. There is no capability for the scheduler and there should not be: under PLG-1 a plugin is linked into the image, so it runs on the panel's own FreeRTOS rather than on one handed to it."
+    },
+    {
+      "header": "mbedtls/base64.h",
+      "why": "IDF's base64 codec, for the same reason as a JSON parser: it transforms bytes the plugin already holds and reaches nothing."
+    },
+    {
+      "header": "netdb.h",
+      "why": "getaddrinfo() and inet_ntoa() for the `dns` verb, which exists to answer 'what does this name resolve to from where the panel is standing'. cap_tcp resolves names privately inside connect() and publishes no way to ask."
+    },
+    {
+      "header": "netinet/in.h",
+      "why": "cap_tcp_connect() returns a raw file descriptor, so send(), recv() and close() on that descriptor are inside the capability's real boundary even though its header is four functions wide. That is a flaw in cap_tcp, not a licence taken by this plugin, and the fix is to make the handle opaque and publish send/recv - which retires this entry and the two beside it. This plugin also opens a UDP socket of its own, which cap_tcp has no verb for at all."
+    },
+    {
+      "header": "sys/socket.h",
+      "why": "cap_tcp_connect() returns a raw file descriptor, so send(), recv() and close() on that descriptor are inside the capability's real boundary even though its header is four functions wide. That is a flaw in cap_tcp, not a licence taken by this plugin, and the fix is to make the handle opaque and publish send/recv - which retires this entry and the two beside it. This plugin also opens a UDP socket of its own, which cap_tcp has no verb for at all."
+    },
+    {
+      "header": "unistd.h",
+      "why": "cap_tcp_connect() returns a raw file descriptor, so send(), recv() and close() on that descriptor are inside the capability's real boundary even though its header is four functions wide. That is a flaw in cap_tcp, not a licence taken by this plugin, and the fix is to make the handle opaque and publish send/recv - which retires this entry and the two beside it. This plugin also opens a UDP socket of its own, which cap_tcp has no verb for at all."
+    }
+  ],
   "provides": [],
   "provenance": {
     "origin": "generated",
@@ -40,5 +86,5 @@
     "note": "Written in this lab against NET-4. The request it was generated from was not captured at the time, and BIZ-9 is explicit that provenance is recorded at creation rather than reconstructed later - so this says unrecorded instead of guessing."
   },
   "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime.",
-  "icon": "\uf0c1"
+  "icon": ""
 }

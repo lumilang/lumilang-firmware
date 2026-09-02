@@ -34,6 +34,15 @@ run test_wol_frame
 $CC -o "$OUT/test_ws_wire" test_ws_wire.c ../caps/cap_ws/ws_wire.c -I../caps/cap_ws
 run test_ws_wire
 
+# The `keep` capability has two implementations that have to agree - NVS on
+# the device, a table in memory here - and this pins the four rules both
+# follow. It links the fake, because the fake is what a plugin under
+# development actually meets.
+$CC -o "$OUT/test_cap_keep" test_cap_keep.c ../host/fakes/fake_cap_keep.c \
+    ../host/fakes/fake_reset.c \
+    -I../caps/cap_keep/include -I../host/shim -I../host/fakes
+run test_cap_keep
+
 CJSON="${CJSON_DIR:-${IDF_PATH:-}/components/json/cJSON}"
 if [ ! -f "$CJSON/cJSON.c" ]; then
     echo "test_samsung_proto needs cJSON: set IDF_PATH or CJSON_DIR" >&2
