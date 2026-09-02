@@ -25,6 +25,13 @@
  *
  * That asymmetry is why this is not one implementation with a flag bolted on.
  * See freertos/task.h for the same argument about blocking shims generally.
+ *
+ * Worth knowing before comparing this file to ESP-IDF's: on the device these
+ * are macros over the queue API, not functions. FreeRTOS has no
+ * xSemaphoreTake symbol to link against - it has xQueueSemaphoreTake and a
+ * #define. So the strongest true statement available is that the names exist
+ * there and mean what this file says they mean; the shapes are not comparable
+ * because one side is not code.
  */
 #include "freertos/FreeRTOS.h"
 
