@@ -333,16 +333,21 @@ static void handle_line(char *line)
         /* The LVGL pool, not the ESP heap INFO already reports: CAP-1 and
          * UI-15 are both about what lumilang.c's widgets cost, which on this
          * target is a slab lv_mem_monitor() owns, not the general allocator.
-         * Same shape as host_render.c's own @@MEM, so one number is read the
-         * same way whether it came from a QEMU boot or a host render. */
+         * Same field names as host_render.c's own @@MEM, so one number is
+         * read the same way whether it came from a QEMU boot or a host
+         * render - plus the two node-count budget figures CAP-1's ceiling
+         * and CI-6's fit check are actually stated in, which a byte count
+         * alone cannot answer for a caller deciding whether to evict. */
         lv_mem_monitor_t m;
         lv_mem_monitor(&m);
         reply("@@MEM {\"used\":%u,\"free\":%u,\"max_used\":%u,"
-              "\"biggest\":%u,\"total\":%u,\"frag_pct\":%u,\"used_cnt\":%u}\n",
+              "\"biggest\":%u,\"total\":%u,\"frag_pct\":%u,\"used_cnt\":%u,"
+              "\"max_nodes\":%d,\"fit_nodes\":%d}\n",
               (unsigned) (m.total_size - m.free_size), (unsigned) m.free_size,
               (unsigned) m.max_used, (unsigned) m.free_biggest_size,
               (unsigned) m.total_size, (unsigned) m.frag_pct,
-              (unsigned) m.used_cnt);
+              (unsigned) m.used_cnt,
+              lumilang_max_nodes(), lumilang_fit_nodes());
     /* Verbs a plugin claimed. They print their own replies, so there is
      * nothing to do here but stop looking - and nothing in this file names
      * any of them. */
