@@ -1,0 +1,258 @@
+# The whole product, once, as a person would use it.
+#
+# A scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+# a plugin is linked, not loaded, so installing swaps the whole image:
+# @req PLG-1
+# down the update path the panel already had:
+# @req OTA-3
+# a document that does not fit the pool is refused rather than clipped:
+# @req CAP-1
+# and no step may leave the glass blank:
+# @req DEV-9
+# this scenario is what the CI job runs:
+# @req CI-5
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/first-run.yml \
+#                                       --out /tmp/first-run
+#
+# plugin/host/scenarios/README.md is the vocabulary. This file is the argument.
+#
+# What "install" means here
+# -------------------------
+# Not what it means on a phone, and a scenario that pretended otherwise would
+# be testing a machine we do not have. Under PLG-1 a plugin is compiled into an
+# image, so what a store offers is composed images and following one writes a
+# single URL (cap_store_follow). The panel's once-a-minute manifest check then
+# finds a newer image on that channel and installs it down the path it already
+# had, with OTA-2's probation and OTA-4's rollback, because it *is* that path.
+#
+# So this scenario carries two images, the panel is running the first, and the
+# middle of it is the swap - not a module arriving on a running system. That is
+# where PLG-28's bundles are going and the host side of it does not exist yet.
+
+scenario: first-run
+title: Boot, install the calculator, and open the Samsung remote
+
+panel:
+  # Not the 320x240 bench board, and the reason is a finding rather than a
+  # preference: at 320x240 with the button bar, the content box is 144 px high
+  # and the plugin store's second row is laid out 1 px past its bottom edge.
+  # LVGL's hit test descends only into a parent the point is inside, so that
+  # row is drawn, is visible, and cannot be tapped. This scenario is about the
+  # loop, not about that; 480x320 is where the documents in this tree fit.
+  size: 480x320
+  shape: rect
+  # The system bar rather than gestures, because back has to be something a
+  # finger can be aimed at for this tier to deliver it as a coordinate. A back
+  # *stroke* is a pure function of a stroke and has its own suite in
+  # panel/test/test_gesture.c.
+  nav: buttons
+
+time:
+  tick: 33             # ms of harness clock per frame
+  settle: 3000         # after app_main() returns, before the first step
+
+wifi:
+  join: true           # the OTA watch task only looks when the panel has a network
+
+store:
+  # Ids, titles and states, and no URLs. plugin_manager.c builds each row's
+  # channel out of cap_store_origin(), which is the origin compiled into the
+  # image, so a catalogue that carried URLs too would be a second answer to
+  # where the store is - and the one that is wrong when they disagree.
+  #
+  # This is what the store served, which is an input to the scenario and not a
+  # claim about what is published. `remote` is a set plugin/store/store.json
+  # offers today, with these three plugins; `desk` is not - offering it for
+  # real is one entry in that file, and BIZ-10 makes that somebody's decision
+  # rather than a side effect of writing a test.
+  catalogue:
+    - id: remote
+      title: Remote
+      state: published
+    - id: desk
+      title: Desk
+      state: published
+    - id: wip
+      title: Work in progress
+      state: draft      # unpublished: no channel, no image, and so no button
+
+images:
+  # The panel as it comes off the shelf: a launcher, the store, and a TV remote.
+  - name: remote
+    store_id: remote
+    set: [launcher, plugin-manager, samsung-tv]
+    version: 0.1.0
+    boots: true
+  # And the set that carries the calculator. Following the `desk` row is the
+  # whole act of installing it.
+  - name: desk
+    store_id: desk
+    set: [launcher, plugin-manager, calculator, samsung-tv]
+    version: 0.2.0
+
+steps:
+  - name: launcher
+    do: shot
+    expect:
+      image: remote
+      open: launcher
+      at_home: true
+      present: [home_title, open_plugin-manager, open_samsung-tv, nav_back, nav_home]
+      absent: [open_calculator]
+      # One known error: the tiles are 6 px apart and TOUCH-3 wants 2 mm. It is
+      # a number rather than `true` so that the day launcher.c's gap changes,
+      # this line fails and somebody decides on purpose - and so that fixing it
+      # does not fail the suite for being an improvement.
+      uicheck: 1
+
+  - name: plugins
+    do: tap
+    target: open_plugin-manager
+    after_ms: 2000            # the catalogue is fetched on a task, as on a panel
+    expect:
+      hit: open_plugin-manager
+      verb: open.plugin-manager
+      open: plugin-manager
+      at_home: false
+      present: [pm_title, pm_note, set_remote, set_desk]
+      absent: [set_wip]       # a draft set has no channel, so it offers no button
+      uicheck: 5
+
+  - name: follow
+    do: tap
+    target: set_desk
+    expect:
+      hit: set_desk
+      verb: follow.1
+      open: plugin-manager
+      follows: sets/desk/firmware.json
+      text:
+        # Deliberately not "installing": nothing is being installed yet, and a
+        # note that said so would describe a progress bar that does not exist.
+        pm_note: following desk
+      ota: {installs: 0, restarts: 0}
+      uicheck: 5
+
+  - name: install
+    do: wait
+    ms: 70000                 # OTA-3's minute on the harness clock: 0.1 s of real time
+    expect:
+      ota: {installs: 1, restarts: 1, state: pending_verify}
+      follows: sets/desk/firmware.json
+
+  # --- the panel restarted into the image that channel named -----------------
+
+  - name: restarted
+    do: shot
+    expect:
+      image: desk
+      open: launcher
+      at_home: true
+      present: [open_calculator, open_plugin-manager, open_samsung-tv]
+      follows: sets/desk/firmware.json
+      uicheck: 2
+
+  - name: calculator
+    do: tap
+    target: open_calculator
+    expect:
+      hit: open_calculator
+      verb: open.calculator
+      open: calculator
+      at_home: false
+      present: [calc_readout, k7, k8, kadd, keq]
+      uicheck: 2
+
+  - name: sum
+    do: tap
+    taps: [k7, kadd, k8, keq]
+    expect:
+      hit: keq
+      verb: eq                # every key reached the widget and carried its verb
+      open: calculator
+      # And this is what the panel actually does with them, which is the thing
+      # this scenario was written to find out. Each key press reaches the
+      # plugin, the plugin computes, and plug_refresh() is refused: lumilang.c
+      # builds the replacement screen before deleting the one on the glass, so
+      # a redraw needs the document twice over - about 32,000 bytes against
+      # 31,864 free with the keypad already up, on a 64 KB LV_MEM pool. The
+      # readout therefore never changes. CAP-1 keeps the keypad on screen
+      # instead of clipping it, which is why this reads as a calculator that
+      # ignores you rather than as a crash.
+      #
+      # It is pinned as `""` rather than left out: the day the pool or the
+      # rebuild changes, this line fails and somebody reads the sentence above.
+      text:
+        calc_readout: ""
+      uicheck: 2
+
+  - name: undo
+    do: tap
+    target: nav_back
+    expect:
+      hit: nav_back
+      verb: sys.back
+      # The app is asked before the runtime acts (UI-3), and a calculator with
+      # something entered treats back as "undo that". So this one does not
+      # leave the app, and that is the mechanism working rather than a stuck
+      # panel: plug_back() asks, it does not obey.
+      open: calculator
+      at_home: false
+      present: [k7, keq]
+
+  - name: closed
+    do: tap
+    target: nav_back
+    expect:
+      hit: nav_back
+      verb: sys.back
+      # The step a screenshot cannot grade. "The calculator is closed" is not
+      # something a picture of the launcher can say - the launcher looks the
+      # same whether the app behind it was torn down or is still holding the
+      # screen - so it is asserted from the runtime's own answer and from the
+      # absence of the app's nodes from the tree.
+      open: launcher
+      at_home: true
+      absent: [calc_readout, k7, keq]
+      present: [open_calculator, open_samsung-tv]
+      min_nodes: 6
+
+  - name: back-at-home
+    do: tap
+    target: nav_back
+    expect:
+      hit: nav_back
+      # Back from the home screen has nowhere to go, and what it must not do is
+      # leave an empty screen behind. @req DEV-9
+      at_home: true
+      open: launcher
+      present: [home_title, open_calculator, open_plugin-manager, open_samsung-tv]
+      min_nodes: 6
+      uicheck: 2
+
+  - name: remote
+    do: tap
+    target: open_samsung-tv
+    expect:
+      hit: open_samsung-tv
+      verb: open.samsung-tv
+      open: samsung-tv
+      at_home: false
+      # And the second finding, pinned the same way. The remote's first screen
+      # is 52 document nodes and 83 widgets; a 64 KB LV_MEM pool gives a
+      # ceiling of 76 (lumilang.c budgets 800 bytes a node), so the document is
+      # refused at every geometry - including tier 2 with an empty pool, which
+      # is how we know it is the plugin and not the OS around it. The runtime
+      # opens the app, the renderer refuses the document, and CAP-1 leaves the
+      # launcher on the glass: the person taps Samsung TV and nothing happens.
+      #
+      # #28 asks this step to show the remote's keys. It cannot today, and the
+      # gap is recorded against CI-5 rather than papered over here. When the
+      # document fits, `absent` below fails and becomes `present`.
+      absent: [k_power, k_ok, k_volup]
+      present: [open_samsung-tv, open_calculator]
+      min_nodes: 6
