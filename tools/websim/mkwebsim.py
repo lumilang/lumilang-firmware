@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Assemble the browser panel simulator: the renderer as wasm, plus a page.
+
+What this produces is a directory that is served as static files and nothing
+else - no server, no worker on the other end, no npm. It contains:
+
+    render.wasm    tools/wasmsim's module, stripped. The panel's renderer:
+                   panel/main/lumilang.c, the theme, and all 459 LVGL sources,
+                   compiled for wasm32-wasip1.
+    wasi.js        the fifteen WASI calls that module imports, implemented
+                   against a Map of Uint8Arrays. See its header.
+    sim.js         the page: pick a document, pick a panel, run the module,
+                   put the PNG it wrote on the glass.
+    docs.json      what the picker offers, generated from the tree.
+    docs/          the documents themselves, copied verbatim.
+
+The module is the same artefact `wasmsim.py check` holds against the native
+build - byte-identical PNGs over 125 renders - so a screen on this page is the
+screen the panel draws, and not a second renderer's opinion of it. That
+property is the entire point and it is the thing to protect: nothing here
+parses a LumiLang document or lays anything out in JavaScript.
+
+    tools/websim/mkwebsim.py [OUTDIR]        (default tools/websim/build/sim)
+    tools/websim/mkwebsim.py --no-build      reuse tools/wasmsim/build/render.wasm
+
+@req CI-3
+@req WEB-1
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+
+# The module and how it is built are wasmsim's, not this file's. Importing it
+# rather than repeating its compiler flags is the same bargain wasmsim itself
+# makes with harness.py: one build, re-pointed, never a second one that can
+# drift. Nothing in wasmsim.py runs on import.
+sys.path.insert(0, str(HERE.parent / "wasmsim"))
+
+
+def geometries():
+    """The panels, read out of lumilang/TOUCH.md section 13.
+
+    TOUCH.md is the design authority - UI-1 in the register makes it binding -
+    so the table there is the list, and this parses it rather than carrying a
+    copy that goes stale the day a sixth panel is added. Rows that name the
+    same glass twice (the bench and the small panel are both 320x240) become
+    one entry with both names, because they are one thing to look at.
+    """
+    text = (ROOT / "lumilang" / "TOUCH.md").read_text()
+    body = text.split("## 13. The panels we design for", 1)
+    if len(body) != 2:
+        raise SystemExit("TOUCH.md has no section 13 - this tool reads the "
+                         "panel table out of it")
+    rows, seen = [], {}
+    for line in body[1].splitlines():
+        if not line.startswith("|"):
+            if rows:
+                break
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 6:
+            continue
+        name = re.sub(r"[*★]", "", cells[0]).strip()
+        m = re.match(r"^(\d+)x(\d+)$", cells[1])
+        if not m:
+            continue
+        w, h = int(m.group(1)), int(m.group(2))
+        shape = cells[5]
+        key = (w, h, shape)
+        if key in seen:
+            seen[key]["name"] += f" / {name}"
+            continue
+        entry = {"id": f"{w}x{h}", "w": w, "h": h, "shape": shape,
+                 "dpi": int(cells[3]), "diagonal": cells[2],
+                 "name": name, "starred": "★" in cells[0]}
+        seen[key] = entry
+        rows.append(entry)
+    if not rows:
+        raise SystemExit("section 13's table did not parse - see geometries()")
+
+    # The cross-check that makes reading a table safe: wasmsim renders a fixed
+    # set of geometries in CI, and a page offering a panel that set does not
+    # cover would be showing screens nothing verifies. If the two ever
+    # disagree, that is a real disagreement and it stops here.
+    import wasmsim
+    a = {(g, s) for g, s in wasmsim.SHIPPED}
+    b = {(r["id"], r["shape"]) for r in rows}
+    if a != b:
+        raise SystemExit(
+            "TOUCH.md section 13 and wasmsim.SHIPPED name different panels:\n"
+            f"  only in wasmsim: {sorted(a - b)}\n"
+            f"  only in TOUCH.md: {sorted(b - a)}\n"
+            "One of them has moved. Fix that before publishing a page that "
+            "offers a geometry CI does not render.")
+    return rows
+
+
+# Where a document comes from, and what to call that group on the page. The
+# fixtures are first because they are the ones written to exercise layout.
+GROUPS = (("lumilang/fixtures", "Layout fixtures"),
+          ("lumilang", "Screens"),
+          ("plugin/plugins", "Plugin documents"))
+
+
+def documents():
+    """Every LumiLang document in the tree, with its sibling state if it has one.
+
+    The same three globs wasmsim.documents() renders in CI, so the picker
+    cannot offer a document the check does not cover.
+    """
+    import wasmsim
+    out = []
+    for path in wasmsim.documents():
+        relative = path.relative_to(ROOT)
+        group = next((label for prefix, label in GROUPS
+                      if str(relative).startswith(prefix)), "Other")
+        state = path.with_name(path.name.replace(".lumi.json", ".state.json"))
+        out.append({
+            "id": str(relative),
+            # `--state` takes the JSON itself on the command line, not a path,
+            # so the state travels in this index rather than as a file.
+            "state": state.read_text() if state.exists() else None,
+            "group": group,
+            "name": path.name.replace(".lumi.json", ""),
+            "file": str(relative).replace("/", "__"),
+            "bytes": path.stat().st_size,
+        })
+    return out
+
+
+def build_wasm(rebuild=True):
+    import wasmsim
+    if rebuild:
+        wasmsim.build_module(mapfile=False)
+    src = wasmsim.BUILD / "render.wasm"
+    if not src.exists():
+        raise SystemExit(f"no module at {src} - drop --no-build, or run "
+                         "tools/wasmsim/wasmsim.py build")
+    # Stripped, because the name and debug sections are a third of the file
+    # and a browser reads none of them. wasmsim.py size prints the figures.
+    out = wasmsim.BUILD / "render.web.wasm"
+    strip = wasmsim.WASI / "bin" / "llvm-strip"
+    if strip.exists():
+        subprocess.run([str(strip), "-o", str(out), str(src)], check=True)
+        return out
+    print("no llvm-strip here; publishing the unstripped module", file=sys.stderr)
+    return src
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out", nargs="?", default=str(HERE / "build" / "sim"))
+    ap.add_argument("--no-build", action="store_true",
+                    help="reuse the module already in tools/wasmsim/build")
+    a = ap.parse_args()
+
+    out = Path(a.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "docs").mkdir(exist_ok=True)
+
+    wasm = build_wasm(rebuild=not a.no_build)
+    shutil.copy2(wasm, out / "render.wasm")
+    for name in ("index.html", "sim.js", "wasi.js"):
+        shutil.copy2(HERE / name, out / name)
+
+    docs = documents()
+    for d in docs:
+        shutil.copy2(ROOT / d["id"], out / "docs" / d["file"])
+
+    geos = geometries()
+    index = {
+        "commit": os.environ.get("GITHUB_SHA", "")[:7],
+        "wasm_bytes": (out / "render.wasm").stat().st_size,
+        "geometries": geos,
+        "documents": docs,
+    }
+    (out / "docs.json").write_text(json.dumps(index, indent=1) + "\n")
+
+    total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
+    print(f"wrote {out} - {len(docs)} documents, {len(geos)} panels, "
+          f"{(out / 'render.wasm').stat().st_size:,} B of renderer, "
+          f"{total:,} B in all")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
