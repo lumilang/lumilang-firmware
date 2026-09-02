@@ -30,6 +30,15 @@
  * prove that a plugin's switch statement works and nothing at all about the
  * screen, which is the part that breaks.
  *
+ * One step is deliberately not a coordinate, and it is worth saying why here
+ * rather than only where it is implemented. `scroll_to` names a widget and
+ * puts it on the glass by moving its scrollable ancestors directly, because
+ * getting a row onto the screen so that the next step can touch it is setup
+ * and not the thing under test. Expressed as a stroke it would be a pixel
+ * count that has to be retuned every time the document above it grows, which
+ * is what stroke-precedence.yml did four times in a day. The steps that assert
+ * something about scrolling still scroll by dragging, with a real distance.
+ *
  * And no wall-clock time is spent or waited for (LAB-7). Every `ms` in a
  * scenario is on the harness's own clock, advanced a frame at a time by this
  * loop: the OTA watch task's minute costs 123 ms of real time and produces
@@ -271,6 +280,119 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
     *out_x = sx + dx;
     *out_y = sy + dy;
     return 0;
+}
+
+/* One widget, put where a finger can reach it - and no arithmetic anywhere.
+ *
+ * @req LAB-1
+ * @req LAB-6
+ *
+ * A step that wanted to touch something below the fold used to say how far to
+ * drag, and that number was a fact about the document's current height rather
+ * than about the step. stroke-precedence.yml's was retuned four times in one
+ * day - 60, 78, 128, 188 - once per row the settings sheet grew, and each
+ * retune cost a dump, a subtraction and a run. None of that is what the step
+ * meant. It meant "put set_light on the glass", which is what this says.
+ *
+ * It is deliberately not a synthesised gesture. A helper that computed a drag
+ * distance would have moved the arithmetic rather than removed it, and would
+ * go on answering a question about the layout by way of the input stack.
+ * lv_obj_scroll_to_view_recursive() is the renderer's own answer and moves
+ * every scrollable ancestor exactly as far as it must - the same primitive
+ * plugin/host/render/host_render.c reaches for behind `--scroll ID=PX` and
+ * sim_control.c behind `SCROLL`, so this is a third caller of one mechanism
+ * and not a third mechanism.
+ *
+ * Then it checks, because a scroll that reveals nothing is exactly the failure
+ * being replaced. The test is that the point a tap would press - the widget's
+ * centre, the same point deliver_tap() computes, not some other point - lands
+ * inside the part of the widget LVGL says is visible once every ancestor has
+ * clipped it. lv_obj_area_is_visible() is that answer and it is the
+ * renderer's, for the reason pressed_obj() gives at length: a second opinion
+ * computed in this file would disagree with the product precisely in the cases
+ * worth catching.
+ *
+ * What it does not assert is that the widget can be *hit*, and that is not an
+ * omission. Whether something covers it is what the next step's `hit:` says,
+ * read out of LV_STATE_PRESSED after a real press - so a scenario that scrolls
+ * to a row in order to tap it makes that claim one line later, by naming it.
+ *
+ * Returns 0; 1 if no widget carries that id; 2 if it cannot be brought into
+ * view, filling `why` with the geometry - a row that genuinely does not fit is
+ * a finding about the document, and silently scrolling to nothing is the thing
+ * this exists to stop.
+ */
+static int reveal(const char *id, int32_t gap,
+                  char *scrolled, size_t scrn, char *why, size_t whyn,
+                  int32_t *out_x, int32_t *out_y)
+{
+    lv_obj_t *t = find_target(id);
+    if (!t) {
+        return 1;
+    }
+
+    /* Which view moved, remembered rather than deduced afterwards: the scroll
+     * is recursive and any ancestor may have been the one with room. Innermost
+     * first, so the name reported is the view a person would say scrolled. */
+    lv_obj_t *chain[16];
+    int32_t   was_y[16], was_x[16];
+    int       n = 0;
+    for (lv_obj_t *p = lv_obj_get_parent(t); p && n < 16;
+         p = lv_obj_get_parent(p)) {
+        chain[n] = p;
+        was_y[n] = lv_obj_get_scroll_y(p);
+        was_x[n] = lv_obj_get_scroll_x(p);
+        n++;
+    }
+
+    lv_obj_scroll_to_view_recursive(t, LV_ANIM_OFF);
+    pump_ms(gap);
+
+    for (int i = 0; i < n; i++) {
+        if (lv_obj_get_scroll_y(chain[i]) != was_y[i] ||
+            lv_obj_get_scroll_x(chain[i]) != was_x[i]) {
+            const char *nm = (const char *) lv_obj_get_user_data(chain[i]);
+            snprintf(scrolled, scrn, "%s", nm ? nm : "?");
+            break;
+        }
+    }
+
+    lv_area_t a;
+    lv_obj_get_coords(t, &a);
+    int32_t cx = (int32_t) ((a.x1 + a.x2) / 2);
+    int32_t cy = (int32_t) ((a.y1 + a.y2) / 2);
+    *out_x = cx;
+    *out_y = cy;
+
+    lv_area_t vis = a;
+    bool any = lv_obj_area_is_visible(t, &vis);
+    if (any && cx >= vis.x1 && cx <= vis.x2 && cy >= vis.y1 && cy <= vis.y2) {
+        return 0;
+    }
+
+    lv_obj_t *sc = n ? chain[0] : NULL;
+    const char *nm = sc ? (const char *) lv_obj_get_user_data(sc) : NULL;
+    if (any) {
+        snprintf(why, whyn,
+                 "'%s' is at y %d..%d, and the centre a tap would press "
+                 "(%d,%d) is outside the %d..%d of it that is not clipped "
+                 "away. Its scroller %s is at scroll_y %d with %d px still "
+                 "below it.",
+                 id, (int) a.y1, (int) a.y2, (int) cx, (int) cy,
+                 (int) vis.y1, (int) vis.y2, nm ? nm : "(unnamed)",
+                 sc ? (int) lv_obj_get_scroll_y(sc) : 0,
+                 sc ? (int) lv_obj_get_scroll_bottom(sc) : 0);
+    } else {
+        snprintf(why, whyn,
+                 "'%s' is at y %d..%d and no part of it is on the glass after "
+                 "scrolling as far as its ancestors go - it is hidden, or "
+                 "behind something that clips it away entirely. Its scroller "
+                 "%s is at scroll_y %d with %d px still below it.",
+                 id, (int) a.y1, (int) a.y2, nm ? nm : "(unnamed)",
+                 sc ? (int) lv_obj_get_scroll_y(sc) : 0,
+                 sc ? (int) lv_obj_get_scroll_bottom(sc) : 0);
+    }
+    return 2;
 }
 
 /* ------------------------------------------------------------- the record */
@@ -656,6 +778,31 @@ int main(int argc, char **argv)
                 fprintf(stderr, "scenario: step %d (%s) drags from '%s', "
                                 "which is not on this screen.\n",
                         (int) index, name, target);
+                rc = 3;
+                break;
+            }
+            snprintf(target_seen, sizeof(target_seen), "%s", target);
+        } else if (!strcmp(action, "scroll_to")) {
+            /* Setup, stated as what it is for. The steps either side of this
+             * one name their target; before this existed, the step that got
+             * that target onto the glass could only name a pixel count. */
+            char why[512] = "";
+            int rv = reveal(target, after, scrolled, sizeof(scrolled),
+                            why, sizeof(why), &x, &y);
+            if (rv == 1) {
+                fprintf(stderr, "scenario: step %d (%s) scrolls to '%s', "
+                                "which is not in this tree at all. The dump "
+                                "of the step before it says what is - and a "
+                                "row a virtualised `each` has not realised is "
+                                "not in it either (UI-15).\n",
+                        (int) index, name, target);
+                rc = 3;
+                break;
+            }
+            if (rv == 2) {
+                fprintf(stderr, "scenario: step %d (%s) cannot bring '%s' "
+                                "into view. %s\n",
+                        (int) index, name, target, why);
                 rc = 3;
                 break;
             }
