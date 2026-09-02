@@ -280,6 +280,18 @@ static void handle_line(char *line)
         reply("@@INFO {\"w\":%d,\"h\":%d,\"heap\":%u}\n",
                BOARD_LCD_H_RES, BOARD_LCD_V_RES,
                (unsigned) esp_get_free_heap_size());
+    } else if (strncmp(line, "MEM", 3) == 0) {
+        /* LVGL's pool, not the C heap INFO already reports - the two are
+         * separate allocators (lumilang.h, budget_check()) and CI-6/CAP-1 are
+         * about this one. A harness point rather than a debug print: the
+         * numbers this answers with are what a screenshot cannot show. */
+        lv_mem_monitor_t m;
+        lv_mem_monitor(&m);
+        reply("@@MEM {\"total_size\":%u,\"free_size\":%u,\"used_pct\":%u,"
+              "\"free_biggest_size\":%u,\"max_nodes\":%d,\"fit_nodes\":%d}\n",
+              (unsigned) m.total_size, (unsigned) m.free_size,
+              (unsigned) m.used_pct, (unsigned) m.free_biggest_size,
+              lumilang_max_nodes(), lumilang_fit_nodes());
     /* Verbs a plugin claimed. They print their own replies, so there is
      * nothing to do here but stop looking - and nothing in this file names
      * any of them. */
