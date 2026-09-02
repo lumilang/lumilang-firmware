@@ -9,6 +9,7 @@
 #include "cap_ssdp.h"
 #include "cap_store.h"
 #include "cap_tcp.h"
+#include "cap_time.h"
 #include "cap_tls.h"
 #include "cap_wasm.h"
 
@@ -233,6 +234,67 @@ static void contract_store(void)
 #endif
 }
 
+/* ------------------------------------------------------------------ time */
+
+static void contract_time(void)
+{
+    /* On a panel this runs against a capability the application has already
+     * registered, so the only thing assertable everywhere is the shape of the
+     * answer: whatever state the board is in, a time it will not vouch for is
+     * never handed out as though it were one.
+     *
+     * That is the whole contract in one line. There is no value of time_t
+     * that means "I do not know", so a capability that let an untrustworthy
+     * instant through would be indistinguishable, at the call site, from one
+     * that worked - and the caller would draw 1970 believing it. */
+    time_t t = 4242;
+    char buf[16];
+    bool have = cap_time_now(&t);
+
+    memset(buf, 'A', sizeof(buf));
+    size_t n = cap_time_format(buf, sizeof(buf), "%H:%M");
+
+    check("time", "the state is one of the three and never anything else",
+          cap_time_state() == CAP_TIME_UNASKED
+          || cap_time_state() == CAP_TIME_WAITING
+          || cap_time_state() == CAP_TIME_SYNCED);
+    check("time", "a time is offered exactly when the state says it is synced",
+          have == (cap_time_state() == CAP_TIME_SYNCED));
+    check("time", "and the two answers agree: text where there is a time, an "
+                  "empty string where there is not",
+          (n > 0) == have);
+    check("time", "the buffer is terminated either way, so a caller that "
+                  "ignores the length prints nothing rather than the stack",
+          memchr(buf, '\0', sizeof(buf)) != NULL);
+    check("time", "an unsynced clock leaves the caller's variable alone "
+                  "rather than filling it with 1970",
+          have || t == 4242);
+
+#ifdef CAP_CONTRACT_HOST
+    /* An image composed with this capability whose application never called
+     * cap_time_provide(). Only reachable on the host: on a panel the
+     * application has registered by the time anything runs, and there is no
+     * way to un-register without breaking the panel under test. */
+    cap_time_provide(NULL, NULL, NULL, NULL);
+    check("time", "with nothing provided the state is UNASKED",
+          cap_time_state() == CAP_TIME_UNASKED);
+    check("time", "and there is no time to be had",
+          cap_time_now(NULL) == false);
+
+    memset(buf, 'A', sizeof(buf));
+    check("time", "and the format empties the buffer rather than leaving it "
+                  "as it was",
+          cap_time_format(buf, sizeof(buf), "%H:%M") == 0 && buf[0] == '\0');
+    check("time", "and a sync is refused with ESP_ERR_INVALID_STATE rather "
+                  "than reported as done",
+          cap_time_sync() == ESP_ERR_INVALID_STATE);
+
+    /* Put the harness's scripted panel back, so a suite that runs this before
+     * something else does not leave the capability empty. */
+    fake_captime_waiting();
+#endif
+}
+
 /* ------------------------------------------------------------------ ssdp */
 
 static bool never_called(const char *loc, const char *usn, void *user)
@@ -298,6 +360,7 @@ int cap_contract_run(cap_contract_report_t report)
     contract_https();
     contract_control();
     contract_store();
+    contract_time();
     contract_ssdp();
     contract_tls();
     contract_wasm();

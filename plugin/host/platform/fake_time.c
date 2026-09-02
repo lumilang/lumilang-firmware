@@ -54,6 +54,14 @@ static bool      s_have_answer;
 static esp_err_t s_init_err;
 static int       s_inits;
 static char      s_server[64];
+/* The callback the OS handed in. It is a field of esp_sntp_config_t rather
+ * than a call of its own, which is why panel_time.c can ask "did an answer
+ * land?" in a form this tier answers too - and why this double has to
+ * actually make the call. A double that took the callback and never invoked
+ * it would leave the panel's sync state permanently `waiting` on the host
+ * while the device reported `answered`, which is the one difference between
+ * the tiers that this whole binding exists to not have. */
+static esp_sntp_time_cb_t s_sync_cb;
 
 /* The host's time(), taken over. panel/main calls time(NULL) directly - it is
  * C, not IDF - so the seam is the libc symbol and not an IDF one. */
@@ -66,6 +74,19 @@ time_t time(time_t *t)
     return v;
 }
 
+/* Apply a scripted answer and tell whoever asked, exactly as a reply landing
+ * on the device does. Split out because an answer can be scripted before the
+ * client starts or after it - a panel whose route appears two minutes into a
+ * boot is the second - and both have to reach the callback. */
+static void deliver(void)
+{
+    s_now = s_answer;
+    if (s_sync_cb) {
+        struct timeval tv = { .tv_sec = (time_t) s_now, .tv_usec = 0 };
+        s_sync_cb(&tv);
+    }
+}
+
 esp_err_t esp_netif_sntp_init(const esp_sntp_config_t *config)
 {
     s_inits++;
@@ -75,8 +96,9 @@ esp_err_t esp_netif_sntp_init(const esp_sntp_config_t *config)
     if (s_init_err != ESP_OK) {
         return s_init_err;
     }
+    s_sync_cb = config ? config->sync_cb : NULL;
     if (s_have_answer) {
-        s_now = s_answer;
+        deliver();
     }
     return ESP_OK;
 }
@@ -91,6 +113,7 @@ void fake_time_reset(void)
     s_init_err = ESP_OK;
     s_inits = 0;
     s_server[0] = '\0';
+    s_sync_cb = NULL;
 }
 
 void fake_time_set(int64_t unix_seconds) { s_now = unix_seconds; }
@@ -100,6 +123,11 @@ void fake_sntp_answers(int64_t unix_seconds)
 {
     s_answer = unix_seconds;
     s_have_answer = true;
+    if (s_inits > 0 && s_init_err == ESP_OK) {
+        /* The client is already running, so this is a reply arriving rather
+         * than one scripted in advance. Same path, same callback. */
+        deliver();
+    }
 }
 
 void fake_sntp_fail(esp_err_t err) { s_init_err = err; }

@@ -19,15 +19,14 @@
  */
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
 
 #include "esp_log.h"
-#include "esp_netif_sntp.h"
 #include "lvgl.h"
 
 #include "lumilang.h"
 #include "panel.h"
 #include "panel_gesture.h"
+#include "panel_time.h"
 
 static const char *TAG = "ui.clock";
 
@@ -154,14 +153,14 @@ static void gone(lv_event_t *e)
 
 static void build_state(void)
 {
-    time_t now = time(NULL);
-    struct tm tm;
-    localtime_r(&now, &tm);
+    /* `--:--:--` because panel_time.c said there is no trustworthy time,
+     * not because this file did arithmetic on a year. It used to be the
+     * second: `tm.tm_year < 120`, written out here and again in ui_lock.c and
+     * again in ui_settings.c, three screens each deciding for themselves
+     * whether the panel knows what time it is. */
     char hhmmss[16];
-    if (tm.tm_year < 120) {
+    if (!panel_time_format(hhmmss, sizeof(hhmmss), "%H:%M:%S")) {
         snprintf(hhmmss, sizeof(hhmmss), "--:--:--");
-    } else {
-        strftime(hhmmss, sizeof(hhmmss), "%H:%M:%S", &tm);
     }
 
     char ver[64], msg[96];
@@ -251,14 +250,8 @@ bool ui_clock_event(const char *verb)
     return false;
 }
 
-/* SNTP, started once there is a network. The panel is useless as a clock until
- * this lands, and useful as one for years afterwards. */
-void ui_clock_sync_time(void)
-{
-    esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-    if (esp_netif_sntp_init(&cfg) == ESP_OK) {
-        ESP_LOGI(TAG, "asking the network what time it is");
-    }
-    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
-    tzset();
-}
+/* The SNTP client used to be started from four lines here, called from the
+ * Wi-Fi association callback and from nowhere else. It is panel_time.c now:
+ * the clock, the zone and the answer to "has anything set it?" are one thing
+ * and belong in one file, and this screen is a consumer of it like any
+ * other. `time` the capability publishes the same file to a plugin. */

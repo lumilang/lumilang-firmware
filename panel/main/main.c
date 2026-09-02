@@ -24,6 +24,7 @@
 #include "panel.h"
 #include "navbar.h"
 #include "panel_gesture.h"
+#include "panel_time.h"
 #include "plug.h"
 
 #if PANEL_SIM
@@ -160,7 +161,6 @@ void app_show_next(void)
 }
 #endif
 
-void ui_clock_sync_time(void);
 void panel_ota_confirm(void);
 
 static volatile bool s_net_up;
@@ -174,18 +174,23 @@ static void on_wifi(bool connected)
     if (!connected) {
         return;
     }
-    ui_clock_sync_time();
+    /* A nudge, not the trigger. panel_time_sync() is idempotent and the
+     * application already made this call at boot - which is the point: the
+     * time request used to happen here and only here, so a board whose link
+     * is not Wi-Fi got an address and never asked, and the bench, where this
+     * whole callback is compiled out, never asked at all. It is kept because
+     * an association is a real change in this panel's ability to reach a
+     * server, and an image whose boot-time attempt was refused by a stack
+     * that was not up yet gets a second chance from it. */
+    panel_time_sync();
 
     /* The debug log sink, if this image was built with a broker.
      *
-     * Here rather than at boot because it needs a route, and beside
-     * ui_clock_sync_time() because both are things that can only happen once
-     * the link exists. Inert on any image built without one, which is every
-     * image that was not made for debugging.
-     *
-     * Deliberately after the clock: a log stream whose lines are all stamped
-     * 1970 is materially harder to read against a server-side timeline, and
-     * the SNTP step is two small UDP round trips. */
+     * Here rather than at boot because it needs a route - panel_time_sync()
+     * no longer gates this, it runs independently from app_main() now and
+     * may already have an answer by the time the link comes up. Inert on any
+     * image built without a broker, which is every image not made for
+     * debugging. */
 #if !PANEL_SIM
     /* Guarded because the file is: panel_mqtt_log.c is in the hardware branch
      * of PANEL_SRCS, so on the host and simulator tiers this symbol does not
@@ -194,7 +199,6 @@ static void on_wifi(bool connected)
      * asymmetry this whole file exists to close for the board. */
     panel_mqtt_log_start(NULL);
 #endif
-
     /* Started on the first connection and never again: the watch task handles
      * losing the network by itself, and a second one would double the polling
      * every time a router hiccups. */
@@ -538,6 +542,24 @@ void app_main(void)
         cap_store_provide(panel_store_origin, panel_store_channel,
                           panel_store_set, panel_store_follow);
     }
+
+    /* And the clock, the same way and for the same reason. Before
+     * plug_start_all(), so a plugin that asks the time in init() is asking a
+     * capability that already has one behind it. */
+    panel_time_publish();
+
+    /* Ask the network what time it is, here, once, on every board and on the
+     * bench.
+     *
+     * This line is outside every `#if` on purpose and that is the change.
+     * The request used to be made from on_wifi(), which is reached only
+     * through panel_wifi_start() below, which is inside `#if !PANEL_SIM` - so
+     * the clock was a function of associating to Wi-Fi rather than of having
+     * a route. A board with any other kind of link never asked; the emulator,
+     * which always has a route and never has Wi-Fi, never asked at all. lwIP's
+     * SNTP client already retries on a bounded backoff, so it does not need
+     * the network to exist yet, and panel_time.c says so at length. */
+    panel_time_sync();
 
     plug_start_all();
 
