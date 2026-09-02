@@ -8,9 +8,19 @@
  *
  * This is the plugin the harness was worth building for. It fetches over
  * HTTPS on a task it starts itself, parses a document somebody else wrote,
- * and has five different ways to fail - and until now not one of those paths
- * had ever been executed anywhere, because reaching them meant standing up a
- * store that returns the wrong thing on purpose.
+ * and has a dozen different ways to fail - and until now not one of those
+ * paths had ever been executed anywhere, because reaching them meant standing
+ * up a store that returns the wrong thing on purpose.
+ *
+ * Six of those ways used to be one. esp_http_client_open() answers
+ * ESP_ERR_HTTP_CONNECT for a name that does not resolve, a connection that is
+ * never made, a TLS handshake that runs out of time, one that cannot allocate
+ * and one whose certificate the bundle will not vouch for - and cap_https
+ * passed that single code up, so the panel printed the same four words for all
+ * five, plus a sixth case where there was no network to begin with. Those are
+ * six different things to go and do something about. The cases below are what
+ * holds them apart, and each one asserts the sentence rather than the code,
+ * because the sentence is the product.
  *
  * Three things make it testable here. The double answers what the test says
  * and refuses everything else, so a wrong URL is a failed test rather than a
@@ -22,6 +32,7 @@
  */
 #include <string.h>
 
+#include "cap_https.h"
 #include "fakes.h"
 #include "hostplug.h"
 
@@ -150,21 +161,153 @@ static void when_the_store_refuses(void)
  * argument: the paths nobody exercises are where the bugs are.
  */
 
-static void when_the_store_is_unreachable(void)
+/* One helper for the shape all of these share: arrange a store, arrange a
+ * failure, reload, and read the sentence off the panel. */
+static void store_fails_with(esp_err_t err, const char *why)
 {
     fake_reset_all();
     fake_store_provide_defaults();
     fake_store_set_origin("https://store.example/");
-    fake_https_fail("device.json", 0x7002);        /* ESP_ERR_HTTP_CONNECT */
+    fake_https_fail_why("device.json", err, why);
 
     hp_emit("reload");
     ask();
     hp_settle(5000);
     hp_tick();
-    note_has("store unreachable",
+}
+
+/* ---------------------------------------------------------- five failures
+ *
+ * These five arrived as one code and one sentence until now, because
+ * esp_http_client_open() answers ESP_ERR_HTTP_CONNECT for all of them and
+ * cap_https passed that straight on. They are here as five cases rather than
+ * one parameterised loop on purpose: what is being asserted is that a person
+ * standing at the panel is told something different in each, and the
+ * difference is the words, so the words have to appear in the file.
+ *
+ * The measurements each case programs are what the capability would have taken
+ * on the device - milliseconds, the largest free block, the verify flags. The
+ * double cannot measure, so the test supplies them; what is under test here is
+ * that the plugin puts them on the screen next to a sentence that matches.
+ */
+
+static void when_there_is_no_network_yet(void)
+{
+    fake_reset_all();
+    fake_store_provide_defaults();
+    fake_store_set_origin("https://store.example/");
+    fake_https_reply("device.json", CATALOGUE);
+    /* Not a failure of the store at all: the panel has not associated. This
+     * is the state every boot passes through - plug_start_all() runs before
+     * the Wi-Fi is started and the association callback lands later still -
+     * and the capability used to answer ESP_OK right through it. */
+    fake_tcp_set_up(ESP_ERR_INVALID_STATE);
+
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+    note_has("no network yet",
+             "a panel with no address says so, rather than blaming a store it "
+             "never managed to ask");
+    hp_check(strstr(note(), "store") == NULL,
+             "and does not name the store at all, because the store is not "
+             "the thing that is wrong");
+    hp_eq_int(fake_https_call_count(), 0,
+              "and nothing was fetched, because there was nowhere to fetch "
+              "from - the capability refused before the request");
+}
+
+static void when_the_link_comes_back(void)
+{
+    /* The other half, and the one a latching cap_tcp_up() fails. The link was
+     * refused a moment ago; nothing about this plugin or the capability may
+     * remember that. */
+    fake_tcp_set_up(ESP_OK);
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+    note_has("2 sets",
+             "a link that arrives after the first attempt is used - the answer "
+             "to 'is there a network' is asked again, not remembered");
+}
+
+static void when_the_name_does_not_resolve(void)
+{
+    store_fails_with(ESP_ERR_NOT_FOUND, "name did not resolve, 4021ms");
+    note_has("does not resolve",
+             "a name that DNS will not answer for is a DNS problem, and saying "
+             "'unreachable' sends whoever reads it to look at the wrong thing");
+}
+
+static void when_the_connection_never_completes(void)
+{
+    store_fails_with(CAP_HTTPS_ERR_NO_CONNECTION,
+                     "no tcp to host, errno 113, 4021ms");
+    note_has("cannot reach the store",
+             "a TCP connection that never completed is the one failure that "
+             "really is 'unreachable'");
+    note_has("no tcp",
+             "and the capability's own finding is carried through: it probed "
+             "the host over plain TCP after the request failed, and that did "
+             "not complete either, so nothing above TCP was ever reached");
+}
+
+static void when_the_handshake_runs_out_of_time(void)
+{
+    store_fails_with(ESP_ERR_TIMEOUT, "tcp ok, TLS timed out at 12000ms, 88k block");
+    note_has("ran out of time",
+             "a handshake that did not finish in the budget is a different "
+             "problem from a connection that was never made");
+    note_has("tcp ok",
+             "and the panel says the TCP connection did complete, which is the "
+             "line that separates 'the network is broken' from 'TLS is slow'");
+}
+
+static void when_the_handshake_cannot_allocate(void)
+{
+    store_fails_with(ESP_ERR_NO_MEM, "no heap: 34k free, 9k block");
+    note_has("memory",
+             "mbedTLS needs a large contiguous allocation and a panel with a "
+             "framebuffer and a plugin set may not have one - which arrives as "
+             "the same ESP_ERR_HTTP_CONNECT as a timeout and is not one");
+    note_has("9k block",
+             "and the number is on the screen, because 'not enough memory' "
+             "without a figure cannot be acted on");
+}
+
+static void when_the_certificate_is_refused(void)
+{
+    store_fails_with(ESP_ERR_NOT_ALLOWED, "cert not trusted (0x8)");
+    note_has("certificate",
+             "a chain the bundle will not vouch for is named as such - it is "
+             "the one of these five that no amount of waiting or retrying "
+             "fixes");
+}
+
+static void when_the_store_is_unreachable(void)
+{
+    /* Kept, because it is the case the panel actually reported from real
+     * hardware and the one this whole change started from. What it asserts
+     * now is that ESP_ERR_HTTP_CONNECT no longer stands for everything. */
+    fake_reset_all();
+    fake_store_provide_defaults();
+    fake_store_set_origin("https://store.example/");
+    fake_https_fail("device.json", CAP_HTTPS_ERR_NO_CONNECTION);
+
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+    note_has("cannot reach the store",
              "an unreachable store is named as one, and distinguished from a "
              "store that answered badly - only one of the two is fixed by "
              "waiting");
+    hp_check(strstr(note(), "unreachable") == NULL,
+             "and not with the word 'unreachable', which described the panel's "
+             "ignorance rather than the store's state and covered four "
+             "different faults with four different fixes");
 }
 
 static void when_the_catalogue_is_too_large(void)
@@ -283,7 +426,8 @@ static void when_the_image_has_no_store(void)
     hp_eq_str(fake_https_last_url(), "device.json",
               "an image whose application forgot to provide the store asks for "
               "a URL with no origin");
-    note_has("unreachable", "and reports the failure rather than crashing");
+    note_has("cannot reach the store",
+             "and reports the failure rather than crashing");
 }
 
 static void a_fixture_from_disk(void)
@@ -314,7 +458,14 @@ int main(void)
     following_one();
     when_the_store_refuses();
 
+    when_there_is_no_network_yet();
+    when_the_link_comes_back();
     when_the_store_is_unreachable();
+    when_the_name_does_not_resolve();
+    when_the_connection_never_completes();
+    when_the_handshake_runs_out_of_time();
+    when_the_handshake_cannot_allocate();
+    when_the_certificate_is_refused();
     when_the_catalogue_is_too_large();
     when_the_catalogue_is_nonsense();
     when_the_store_is_empty();

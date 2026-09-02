@@ -147,6 +147,32 @@ static void parse(void)
     s_job.phase = READY;
 }
 
+/* One sentence per thing that can go wrong, and they are different sentences
+ * because they have different answers.
+ *
+ * The order below is the order of the questions a person would ask: is there
+ * a network, does the name work, does the connection work, does the security
+ * work. Nothing here says "unreachable", because that word describes the
+ * panel's ignorance rather than the store's state.
+ *
+ * Kept to what fits: the note is 96 bytes, the label under the title is xs on
+ * a 320 px panel and wraps to three lines, and a sentence that runs past that
+ * is a sentence nobody finishes reading. */
+static const char *trouble(esp_err_t err)
+{
+    switch (err) {
+    case ESP_ERR_INVALID_STATE:  return "no network yet";
+    case ESP_ERR_NOT_FOUND:      return "the store's name does not resolve";
+    case CAP_HTTPS_ERR_NO_CONNECTION:
+                                 return "cannot reach the store";
+    case ESP_ERR_TIMEOUT:        return "the store ran out of time";
+    case ESP_ERR_NO_MEM:         return "not enough memory to talk to the store";
+    case ESP_ERR_NOT_ALLOWED:    return "the store's certificate was refused";
+    case ESP_ERR_INVALID_SIZE:   return "catalogue too large";
+    default:                     return "the store did not answer";
+    }
+}
+
 static void fetch_job(void *arg)
 {
     (void) arg;
@@ -160,14 +186,25 @@ static void fetch_job(void *arg)
     size_t got = 0;
     esp_err_t err = cap_https_get(url, s_cat, sizeof(s_cat), &got);
     if (err != ESP_OK) {
-        /* Named, not swallowed. "the store is unreachable" and "the store sent
-         * something too big" are different problems for whoever is standing at
-         * the panel, and only one of them is fixed by waiting. */
-        snprintf(s_job.note, sizeof(s_job.note), "%s: %s",
-                 err == ESP_ERR_INVALID_SIZE ? "catalogue too large"
-                                             : "store unreachable",
-                 esp_err_to_name(err));
-        ESP_LOGW(TAG, "%s (%s)", s_job.note, url);
+        /* Named, not swallowed - and the naming goes further than it used to.
+         * "the store is unreachable" and "the store sent something too big"
+         * were already different problems for whoever is standing at the
+         * panel, and only one of them was fixed by waiting. But "unreachable"
+         * was still four problems wearing one coat: no address yet, a name
+         * that does not resolve, a TCP connection that never completed, and a
+         * TLS handshake that ran out of time, out of heap or out of trust.
+         * They have different fixes - wait, check DNS, check the network,
+         * check the clock and the certificate - and a panel that says the same
+         * six words for all of them has told nobody anything.
+         *
+         * The sentence is built here and the measurements come from the
+         * capability, because only this plugin knows the host at the other end
+         * is "the store" and only the capability knows what the handshake had
+         * to work with. */
+        const char *why = cap_https_why();
+        snprintf(s_job.note, sizeof(s_job.note), "%s%s%.52s",
+                 trouble(err), why[0] ? " - " : "", why);
+        ESP_LOGW(TAG, "%s [%s] (%s)", s_job.note, esp_err_to_name(err), url);
         s_job.phase = FAILED;
     } else {
         s_cat[got < CAT_MAX ? got : CAT_MAX - 1] = '\0';
@@ -228,9 +265,17 @@ static void build(void)
                   "\"on\":{\"tap\":{\"emit\":\"reload\"}}}]},");
 
     /* The note is bound rather than baked in, so a state-only refresh can
-     * change "asking the store..." to a result without rebuilding the list. */
+     * change "asking the store..." to a result without rebuilding the list.
+     *
+     * Filled and wrapped, which it was not. A hug-width label is as wide as
+     * its text and never overflows - it just runs off the panel - and that was
+     * survivable while every note was three words. A note that names which of
+     * five failures happened is a sentence, and a sentence that leaves the
+     * screen on the right is worse than the four words it replaced. Three
+     * lines of xs is 96 bytes with room to spare. */
     n += snprintf(s_view + n, VIEW_MAX - n,
-                  "{\"t\":\"label\",\"id\":\"pm_note\","
+                  "{\"t\":\"label\",\"id\":\"pm_note\",\"w\":\"fill\","
+                  "\"lines\":3,\"overflow\":\"wrap\","
                   "\"text\":{\"$\":\"note\"},\"s\":\"note\"},");
 
     for (int i = 0; i < s_ui.nsets && n < VIEW_MAX - 256; i++) {

@@ -3,7 +3,11 @@
  * The `tcp` capability's double.
  *
  * @mirrors plugin/caps/cap_tcp/cap_tcp.c
- *   cap_tcp_up       idempotent; once it has answered ESP_OK it keeps doing so
+ *   cap_tcp_up       asked every time, never latched: ESP_OK while a link
+ *                    exists, ESP_ERR_INVALID_STATE when none does, and
+ *                    whatever the stack said if it would not start. A yes
+ *                    that becomes a no is the case that matters and the one
+ *                    the real capability used to get wrong
  *   cap_tcp_connect  brings the stack up itself; -1 for every failure -
  *                    unresolvable name, no socket, refused connection - and a
  *                    non-negative descriptor otherwise
@@ -36,8 +40,7 @@
 static struct { char host[64]; int port; } s_listen[MAX_LISTEN];
 static int  s_nlisten;
 static esp_err_t s_up_err = ESP_OK;
-static bool s_up;
-static int  s_probes, s_connects, s_open, s_latency;
+static int  s_probes, s_connects, s_open, s_latency, s_ups;
 static char s_last_host[64];
 static int  s_last_port;
 
@@ -45,8 +48,7 @@ void fake_tcp_reset(void)
 {
     s_nlisten = 0;
     s_up_err = ESP_OK;
-    s_up = false;
-    s_probes = s_connects = s_open = 0;
+    s_probes = s_connects = s_open = s_ups = 0;
     s_latency = 0;
     s_last_host[0] = '\0';
     s_last_port = -1;
@@ -71,14 +73,15 @@ static void record(const char *host, int port)
 
 esp_err_t cap_tcp_up(void)
 {
-    if (s_up) {
-        return ESP_OK;                 /* idempotent, as the real one is */
-    }
-    if (s_up_err != ESP_OK) {
-        return s_up_err;
-    }
-    s_up = true;
-    return ESP_OK;
+    /* No latch, because the real one no longer has one. It used to cache the
+     * first ESP_OK for the life of the process, which modelled the capability
+     * faithfully and modelled the bug faithfully with it: on silicon the real
+     * function set its flag after esp_netif_init() and then answered ESP_OK
+     * for the rest of the boot on a board that had never associated. A double
+     * that keeps the latch makes every test of "the link went away" pass here
+     * and fail on a panel. */
+    s_ups++;
+    return s_up_err;
 }
 
 int cap_tcp_connect(const char *host, int port, int timeout_ms)
@@ -116,13 +119,17 @@ void cap_tcp_close(int fd)
 
 /* ------------------------------------------------------- what a test says */
 
+/* Set it to ESP_ERR_INVALID_STATE for a panel that has not associated yet -
+ * which is what a real one looks like for the first seconds of every boot,
+ * and, if nobody ever types a password, forever. Set it back to ESP_OK for
+ * the link arriving; the double does not remember the refusal, so a test can
+ * take the network away and give it back in either order. */
 void fake_tcp_set_up(esp_err_t err)
 {
     s_up_err = err;
-    if (err != ESP_OK) {
-        s_up = false;               /* a link that was up and is now refused */
-    }
 }
+
+int fake_tcp_up_count(void) { return s_ups; }
 
 void fake_tcp_listen(const char *host, int port)
 {

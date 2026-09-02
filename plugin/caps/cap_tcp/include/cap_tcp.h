@@ -11,8 +11,31 @@
 
 #include "esp_err.h"
 
-/* Bring the stack up. Idempotent; every capability that needs a socket calls
- * it rather than assuming the application did. */
+/* Is there a network? Every capability that needs a socket calls this rather
+ * than assuming the application did, and it brings the stack up on the way if
+ * nobody has yet.
+ *
+ * Idempotent, but not latching, and the difference is the whole of it. It used
+ * to answer ESP_OK once esp_netif_init() had returned and then keep saying so
+ * for the rest of the boot - on a board with no association, no lease and no
+ * address. What a caller got back was a socket with no route, reported as
+ * whatever the layer above made of it. It now checks, every time, that some
+ * interface actually holds a non-zero address.
+ *
+ *   ESP_OK                 an interface holds an address; a socket has
+ *                          somewhere to go.
+ *   ESP_ERR_INVALID_STATE  the stack is running and nothing has an address
+ *                          yet. This is what a panel looks like between boot
+ *                          and association, and it is the one answer here
+ *                          that is worth waiting through rather than
+ *                          reporting as a fault.
+ *   anything else          the stack itself would not start. Waiting does not
+ *                          fix it; the code is whatever esp_netif_init() or
+ *                          esp_event_loop_create_default() said.
+ *
+ * Callers that only need yes/no keep working unchanged, because everything but
+ * ESP_OK is still not ESP_OK. The three codes exist so that the ones which
+ * show a person a sentence can show a different one. */
 esp_err_t cap_tcp_up(void);
 
 /* Connect to host:port. Returns a socket descriptor or -1. */

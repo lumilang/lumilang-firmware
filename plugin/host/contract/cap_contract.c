@@ -38,11 +38,33 @@ static void check(const char *cap, const char *what, bool ok)
 
 static void contract_tcp(void)
 {
-    /* Idempotent. A plugin that calls it on every request - and net-scan
-     * does, through probe - must not get a different answer the second time. */
+    /* Stable while nothing changed. A plugin that calls it on every request -
+     * and net-scan does, through probe - must not get a different answer the
+     * second time for no reason.
+     *
+     * Which is a weaker claim than the one this used to make. "Idempotent" was
+     * read as "latching", and latching is what the capability actually did: it
+     * cached the first ESP_OK and answered it for the rest of the boot, on a
+     * board that had never associated. Same answer to the same conditions is
+     * the contract; same answer forever is the bug. */
     esp_err_t a = cap_tcp_up();
     esp_err_t b = cap_tcp_up();
-    check("tcp", "cap_tcp_up is idempotent", a == b);
+    check("tcp", "cap_tcp_up gives the same answer twice running", a == b);
+
+#ifdef CAP_CONTRACT_HOST
+    /* And the other half of it, which needs a link somebody can take away.
+     * On the device there is no way to unplug the network from inside a test;
+     * on the host the double can, and this is the case that fails against a
+     * capability that remembers its yes. */
+    fake_tcp_set_up(ESP_ERR_INVALID_STATE);
+    check("tcp", "a link that goes away is reported, not remembered",
+          cap_tcp_up() == ESP_ERR_INVALID_STATE);
+    fake_tcp_set_up(ESP_OK);
+    check("tcp", "and a link that comes back is noticed",
+          cap_tcp_up() == ESP_OK);
+#else
+    s_skipped += 2;
+#endif
 
     /* Every failure is -1 and they are not told apart. TEST-NET-1 is
      * reserved by RFC 5737 and answers nowhere, on any machine. */
@@ -73,7 +95,7 @@ static void contract_https(void)
     check("https", "a request that cannot be made is not ESP_OK", err != ESP_OK);
 
 #ifndef CAP_CONTRACT_HOST
-    s_skipped += 5;   /* the five https cases below */
+    s_skipped += 7;   /* the seven https cases below */
 #else
     /* The refusal this capability exists for, pinned at the exact boundary.
      * `cap` includes the terminator, so a body of cap-1 is the largest that
@@ -103,12 +125,21 @@ static void contract_https(void)
           cap_https_get("http://h/over", small, sizeof(small), NULL)
           == ESP_ERR_INVALID_SIZE);
 
-    /* With no link there is no request, and the answer is flattened to
-     * ESP_FAIL rather than passing the tcp error through. */
-    fake_tcp_set_up(ESP_ERR_TIMEOUT);
-    check("https", "with the stack down the answer is ESP_FAIL",
-          cap_https_get("http://h/fits", small, sizeof(small), NULL) == ESP_FAIL);
+    /* With no link there is no request, and the tcp error passes through
+     * rather than being flattened. "The panel has no address yet" is the only
+     * failure in this capability that fixes itself, so it is the one a caller
+     * most needs to be able to see - and it used to arrive as the same
+     * ESP_FAIL as a read that died halfway. */
+    fake_tcp_set_up(ESP_ERR_INVALID_STATE);
+    check("https", "with no address the tcp code passes through",
+          cap_https_get("http://h/fits", small, sizeof(small), NULL)
+          == ESP_ERR_INVALID_STATE);
+    check("https", "and cap_https_why says which of the two it was",
+          strstr(cap_https_why(), "address") != NULL);
     fake_tcp_set_up(ESP_OK);
+    check("https", "cap_https_why is empty after a call that worked",
+          cap_https_get("http://h/fits", small, sizeof(small), NULL) == ESP_OK
+          && cap_https_why()[0] == '\0');
 #endif
 }
 
