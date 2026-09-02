@@ -52,11 +52,28 @@ static const char *TAG = "ui.lock";
  * Tokens only, never a hex literal: a document that names roles is re-themed
  * by the token model for free, and one that names colours has to be rewritten.
  *
- * The whole face is the unlock target, because a lock screen with a small
- * target is a lock screen people press four times. The Wi-Fi button is inside
- * it rather than beside it - a nested target, which is what LVGL's hit test
- * and uicheck's `check_overlap` both already understand - so the two do not
- * race the way a gesture sharing the face with a tap would. */
+ * The face is the unlock target and takes everything that is left, because a
+ * lock screen with a small target is a lock screen people press four times.
+ *
+ * The Wi-Fi button used to be *inside* it - a nested target, which LVGL's hit
+ * test and uicheck's `check_overlap` both understand - and that is retired,
+ * because what separated the two was never a distance. It was the height of
+ * the face: nesting puts the small target at the bottom of the big one, so
+ * how far a finger aimed at the middle of the face lands from the Wi-Fi
+ * button is half the face's height, and that is a different number on every
+ * panel. On the 1.43" round it is 16 mm and nobody noticed. On the 1.28"
+ * round - 240x240, the smallest glass in TOUCH.md's table - the face is
+ * 22.7 mm across, so the gap is 3.0 mm, and an 8 mm contact aimed at the
+ * middle of the lock screen reaches the button that opens network setup.
+ * TOUCH-3, at that panel and no other.
+ *
+ * So they are siblings now with 2 mm between them, which is TOUCH.md rule 3's
+ * floor written as the distance it is. The face grows into whatever is left
+ * after one 7 mm row, so it is still the target that matters at every
+ * geometry, and the separation is the same 2 mm on all six panels rather than
+ * whatever the diameter happened to leave. It also retires the standing
+ * "a touch target inside a touch target" advice, which was the same fact
+ * arriving as a suggestion. */
 static const char DOC[] =
     "{\"lumilang\":1,\"id\":\"lock\","
     "\"styles\":{"
@@ -76,16 +93,27 @@ static const char DOC[] =
      * number twice over: 2 mm is 12 px at the bench's 150 dpi and 36 px on the
      * 1.43" panel, while the inset the curve actually demands is
      * (1 - 1/sqrt2)/2 of the diameter - 15% - whatever the density is. So the
-     * face takes 70% of the box on a round panel, which is TOUCH.md rule 13's
+     * body takes 70% of the box on a round panel, which is TOUCH.md rule 13's
      * inscribed square stated as the proportion it is, and the root centres
-     * it. Nothing here is a pixel count and nothing here is a corner. */
+     * it. Nothing here is a pixel count and nothing here is a corner.
+     *
+     * The body carries it rather than the face, because there are two things
+     * inside the circle now and they have to be inset together. */
     "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
       "\"justify\":\"center\",\"align\":\"center\",\"children\":["
+      "{\"t\":\"col\",\"id\":\"lock_body\",\"w\":\"fill\",\"h\":\"fill\","
+       "\"when\":{\"round\":{\"w\":\"70%\",\"h\":\"70%\"}},"
+       "\"gap\":\"2mm\",\"children\":["
       "{\"t\":\"button\",\"id\":\"lock_face\",\"w\":\"fill\","
-      "\"h\":\"fill\",\"when\":{\"round\":{\"w\":\"70%\",\"h\":\"70%\"}},"
+      "\"h\":\"fill\","
       "\"s\":\"face\",\"pad\":\"1mm\","
       "\"on\":{\"tap\":{\"emit\":\"" V_UNLOCK "\"}},\"children\":["
-      "{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"justify\":\"between\","
+      /* `center` rather than `between`, because this column has two children
+       * now and not three: with the network row moved out from under it,
+       * `between` would pin the hint to the top of the face and the clock to
+       * the bottom of it and leave the middle - the part of a lock screen a
+       * person actually looks at - empty. */
+      "{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"justify\":\"center\","
        "\"align\":\"center\",\"gap\":\"1mm\",\"children\":["
         "{\"t\":\"label\",\"id\":\"lock_hint\",\"text\":\"touch to unlock\","
          "\"s\":\"hint\",\"w\":\"fill\",\"text_align\":\"center\"},"
@@ -104,14 +132,17 @@ static const char DOC[] =
           "{\"t\":\"label\",\"id\":\"lock_time\",\"text\":{\"$\":\"time\"},"
            "\"s\":\"clock\",\"w\":\"fill\",\"text_align\":\"center\"},"
           "{\"t\":\"label\",\"id\":\"lock_date\",\"text\":{\"$\":\"date\"},"
-           "\"s\":\"sub\",\"w\":\"fill\",\"text_align\":\"center\"}]},"
+           "\"s\":\"sub\",\"w\":\"fill\",\"text_align\":\"center\"}]}]}]},"
+        /* Beside the face, not inside it, and 2 mm away from it - the body's
+         * gap. Its own height is the 7 mm floor, so the face gets the whole
+         * of the rest at every geometry and nothing here is a placement. */
         "{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\",\"gap\":\"2mm\","
          "\"children\":["
           "{\"t\":\"label\",\"id\":\"lock_net\",\"text\":{\"$\":\"net\"},"
            "\"s\":\"sub\",\"w\":\"fill\"},"
           "{\"t\":\"button\",\"id\":\"lock_wifi\",\"w\":\"12mm\",\"h\":\"7mm\","
            "\"s\":\"go\",\"text\":\"" LV_SYMBOL_WIFI "\","
-           "\"on\":{\"tap\":{\"emit\":\"" V_NETSETUP "\"}}}]}]}]}]}}";
+           "\"on\":{\"tap\":{\"emit\":\"" V_NETSETUP "\"}}}]}]}]}}";
 
 #define STATE_MAX 224
 static char s_state[STATE_MAX];
