@@ -131,7 +131,23 @@ static void build(void)
         "\"info\":{\"bg\":\"surface\",\"radius\":6,\"pad\":2},"
         "\"go\":{\"bg\":\"accent\",\"radius\":6,\"color\":\"bg\"},"
         "\"warn\":{\"bg\":\"surface\",\"radius\":6,\"color\":\"warn\"}},"
-        "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"pad\":3,"
+        /* The one scrolling view in this application, and the sheet is the
+         * right place for it: it is the screen that grows as a board gains
+         * things worth setting, and it is already at the four comfortable
+         * controls a 2.4" panel has room for. Without this, a fifth row is a
+         * row nobody can reach.
+         *
+         * It needs an id because lumilang.c keeps a scrolling view's position by
+         * id across a re-render, and this sheet re-renders on every choice
+         * made in it - a row that scrolled back to the top each time somebody
+         * changed the navigation mode would be a row you cannot use twice.
+         *
+         * What it costs is a stroke: a press that travels 2 mm on this sheet
+         * is a scroll and not a tap, which is `SCROLL_LIMIT_MM` in lumilang.c
+         * and the third layer of the stroke precedence in lumilang/TOUCH.md.
+         * @req UI-5 */
+        "\"root\":{\"t\":\"col\",\"id\":\"set_sheet\",\"w\":\"fill\","
+        "\"h\":\"fill\",\"pad\":3,\"scroll\":\"y\","
         "\"gap\":\"2mm\",\"children\":[");
 
     /* Title, and the way out. Rule 18: the sheet draws a visible control that

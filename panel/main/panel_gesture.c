@@ -3,6 +3,7 @@
  *
  * @req UI-3
  * @req UI-4
+ * @req UI-13
  * @req DEV-9
  */
 #include "panel_gesture.h"
@@ -25,6 +26,25 @@ static lv_indev_t     *s_indev;
 static lv_indev_read_cb_t s_inner;         /* the board's own read callback */
 static bool            s_on = true;
 static bool            s_started;
+
+/* The display timeout, and the rule that the touch which ends it is consumed.
+ * @req UI-13
+ *
+ * `s_applied` is what the panel was last *told* to do, kept apart from
+ * wake_state() because the two legitimately disagree for part of a frame: a
+ * touch clears the state to active inside the read callback, and the service
+ * pass below is what has to notice that and put the light back on. Comparing
+ * against the state rather than against what was applied would miss exactly
+ * that transition - the one a person is standing there waiting for. */
+static wake_t          s_w;
+static panel_present_t s_applied = PANEL_PRESENT_ACTIVE;
+static bool            s_darkens;
+
+/* A board with no backlight has no code to drive one: panel_display.c is left
+ * out of an image built for the emulated panel, so this symbol is simply
+ * absent there. Weak, and checked before it is called, which is the same
+ * shape main.c uses for a capability a set did not ask for. */
+__attribute__((weak)) void panel_display_backlight(bool on);
 
 /* What the read callback leaves for the service pass. `volatile` because the
  * two run at different points in the same loop and the compiler has no way to
@@ -95,6 +115,15 @@ static bool excluded_at(lv_obj_t *obj, int32_t x, int32_t y)
 
 /* Hold every scrolling view still for the length of one stroke. @req UI-5
  *
+ * Both layers, and the second one is not belt and braces: the settings sheet
+ * and the navigation bar are on lv_layer_top() (panel_gesture.h says why),
+ * and the sheet is the only scrolling view this application has. A walk that
+ * covered the active screen alone therefore pinned nothing that could move,
+ * and the rule this function exists to enforce - that a stroke starting in
+ * the bottom strip belongs to the gesture layer and not to the scroll layer -
+ * was true only because nothing scrolled. It was found by writing the
+ * precedence down (lumilang/TOUCH.md) and then testing each boundary.
+ *
  * gesture.c decides *whether* (gest_scroll_allowed); this is the whole of
  * *how*. LVGL picks the object a stroke will scroll on the first sample that
  * exceeds the drag threshold, by walking up from the widget under the finger
@@ -150,13 +179,35 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     if (s_inner) {
         s_inner(indev, data);
     }
+
+    bool pressed = (data->state == LV_INDEV_STATE_PRESSED);
+    uint32_t t = data->timestamp ? data->timestamp : now_ms();
+
+    /* The display timeout, first of everything and above the recogniser.
+     * @req UI-13
+     *
+     * Before the `s_on` check below, and that is not an ordering accident: the
+     * escapes are switched off while a screen the core owns is coming up, and
+     * a panel asleep behind one of those still must not be pressed by the
+     * touch that wakes it. Waking is not a gesture; it is what happens to
+     * every touch before anything decides what kind of touch it was.
+     *
+     * The sample is rewritten rather than dropped by returning early. LVGL is
+     * about to route whatever `data` holds, so a swallowed press has to leave
+     * here as a release - return early with the press still in the struct and
+     * the widget under the finger gets it, which is the bug this exists to
+     * prevent. Nothing below runs either, so gest_feed() never sees the
+     * stroke and no detector is left holding half of one. */
+    if (!wake_input(&s_w, pressed, t)) {
+        data->state = LV_INDEV_STATE_RELEASED;
+        return;
+    }
+
     if (!s_on) {
         return;
     }
 
-    bool pressed = (data->state == LV_INDEV_STATE_PRESSED);
     int32_t x = data->point.x, y = data->point.y;
-    uint32_t t = data->timestamp ? data->timestamp : now_ms();
 
     /* The exclusion question is only worth asking on the press sample, and
      * only when the press is actually in a strip - otherwise this would walk
@@ -173,8 +224,10 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
      * the 2 mm scroll threshold has already been crossed. @req UI-5 */
     if (press_edge && !gest_scroll_allowed(&s_g, x, y)) {
         pin_scrollables(lv_screen_active());
+        pin_scrollables(lv_layer_top());
     } else if (!pressed && s_g.down) {
         unpin_scrollables(lv_screen_active());
+        unpin_scrollables(lv_layer_top());
     }
 
     gest_phase_t before = s_g.phase;
@@ -227,6 +280,7 @@ void panel_gesture_enable(bool on)
          * abandoned here never sees its release sample, and a list that stayed
          * pinned would read as a list that had stopped working. @req UI-5 */
         unpin_scrollables(lv_screen_active());
+        unpin_scrollables(lv_layer_top());
     }
 }
 
@@ -397,10 +451,99 @@ bool panel_gesture_verb(const char *verb)
     return true;
 }
 
+/* ------------------------------------------------------- the display timeout */
+
+void panel_idle_start(uint32_t dim_ms, uint32_t off_ms, bool darkens)
+{
+    s_darkens = darkens;
+    s_applied = PANEL_PRESENT_ACTIVE;
+    wake_init(&s_w, dim_ms, off_ms, now_ms());
+    printf("@@PRESENT {\"state\":\"active\",\"dim_ms\":%u,\"off_ms\":%u,"
+           "\"off\":\"%s\"}\n", (unsigned) dim_ms, (unsigned) off_ms,
+           darkens ? "dark" : "held");
+    fflush(stdout);
+}
+
+panel_present_t panel_present(void)
+{
+    return wake_state(&s_w);
+}
+
+bool panel_updating(void)
+{
+    return wake_state(&s_w) != PANEL_PRESENT_OFF;
+}
+
+/* What a state costs this panel, which is a property of the panel and not a
+ * constant. @req UI-13
+ *
+ * On a backlit LCD "off" is the light going out. On a reflective panel the
+ * image is still there without power, so off is *stop updating* and nothing
+ * else - and a timeout implemented as "turn the backlight off" would do
+ * nothing at all on one while looking perfectly correct in code. So both are
+ * done, each guarded by what the board actually has: the refresh timer is
+ * paused on every panel, and the light is switched only on a panel that has
+ * one to switch. panel_darkens() is where that answer comes from, and where
+ * #41's `emission` axis lands when it exists.
+ *
+ * Dim is a state and not yet a level, and that is stated rather than hidden:
+ * setting a level needs a board that can say whether it dims at all, which is
+ * #50's brightness half and is not built. What dim does today is be reported,
+ * be reached on the clock, and be cleared by a touch that still counts as a
+ * touch - the panel is legible, so a person aiming at something is aiming at
+ * it. The moment a board can answer, the level is set here and nothing else
+ * moves. */
+static void present_apply(panel_present_t p)
+{
+    lv_display_t *d = lv_display_get_default();
+    lv_timer_t *refr = d ? lv_display_get_refr_timer(d) : NULL;
+
+    if (p == PANEL_PRESENT_OFF) {
+        if (refr) {
+            lv_timer_pause(refr);
+        }
+        if (s_darkens && panel_display_backlight) {
+            panel_display_backlight(false);
+        }
+        /* And whatever the recogniser was half-way through is dropped rather
+         * than left waiting for a release that is now going to be eaten. Same
+         * argument as panel_gesture_enable(false) makes. */
+        gest_feed(&s_g, 0, 0, false, now_ms(), false);
+        s_pending = GEST_NONE;
+    } else {
+        /* Drawing first and light second, so what comes up is a frame this
+         * panel drew rather than the one it stopped on. */
+        if (refr) {
+            lv_timer_resume(refr);
+        }
+        if (lv_screen_active()) {
+            lv_obj_invalidate(lv_screen_active());
+        }
+        if (s_darkens && panel_display_backlight) {
+            panel_display_backlight(true);
+        }
+    }
+
+    /* Machine-readable for the same reason @@GEST is: a panel that has decided
+     * to stop showing anything should say so where a person reading a boot log
+     * and a harness reading a stream can both see it. */
+    printf("@@PRESENT {\"state\":\"%s\",\"off\":\"%s\"}\n",
+           wake_present_name(p), s_darkens ? "dark" : "held");
+    fflush(stdout);
+    ESP_LOGI(TAG, "panel is %s", wake_present_name(p));
+}
+
 void panel_gesture_service(void)
 {
     if (!s_started) {
         return;
+    }
+
+    /* The timeout, before anything is drawn or acted on. @req UI-13 */
+    panel_present_t now = wake_tick(&s_w, now_ms());
+    if (now != s_applied) {
+        s_applied = now;
+        present_apply(now);
     }
 
     if (s_said_until && now_ms() >= s_said_until) {

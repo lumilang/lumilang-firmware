@@ -43,6 +43,8 @@
 
 #include "lvgl.h"
 
+#include "gesture.h"
+
 /* Start recognising on this pointer. Geometry and density are the panel's own,
  * the same numbers lumilang_set_dpi() is given, because a gesture threshold in
  * millimetres is worth no more than the density it is converted with. */
@@ -70,3 +72,37 @@ bool panel_gesture_verb(const char *verb);
 /* The strip width in device pixels: what a document has to stay out of, and
  * what lumilang.c insets every root by. Zero before panel_gesture_start(). */
 int panel_gesture_inset(void);
+
+/* ---------------------------------------------------------- the display timeout
+ *
+ * @req UI-13
+ *
+ * Three states - active, dim, off - and the rule that the touch which ends
+ * `off` is consumed entirely. gesture.h argues both and holds the machine;
+ * this is where it meets a panel.
+ *
+ * It lives behind the same wrapper as the gestures because it is the same
+ * chokepoint: the read callback panel_gesture_start() installs is the one
+ * place every touch passes through before any widget is offered it, so
+ * "waking presses nothing" lands once and cannot be forgotten by a plugin, a
+ * screen or the navigation bar. It sits *above* the recogniser rather than
+ * inside it - a consumed stroke is never fed to gest_feed() at all, so the
+ * edge and back detectors are never left holding half of one.
+ */
+
+/* Started from app_main() beside the density, because it decides nothing that
+ * needs a screen. `dim_ms` and `off_ms` are 0 for never; `darkens` is what
+ * the board says "off" costs it - true when the glass goes dark, false when
+ * the image simply stops being updated (panel_darkens()). */
+void panel_idle_start(uint32_t dim_ms, uint32_t off_ms, bool darkens);
+
+/* What the panel is doing right now. Read by the harness
+ * (plugin/host/os/host_scenario.c), so a scenario can assert a timeout it
+ * never has to sit and wait for. */
+panel_present_t panel_present(void);
+
+/* Whether anything drawn now would reach the glass at all. False while the
+ * panel is off, and the one screen in this tree that redraws itself on a
+ * timer asks before it does (ui_lock.c) - otherwise "off means stop updating"
+ * would be false on exactly the panel it was written for. */
+bool panel_updating(void);

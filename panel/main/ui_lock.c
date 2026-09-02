@@ -36,6 +36,7 @@
 
 #include "lumilang.h"
 #include "panel.h"
+#include "panel_gesture.h"
 
 static const char *TAG = "ui.lock";
 
@@ -190,6 +191,19 @@ static void tick(lv_timer_t *t)
     (void) t;
     if (!s_scr || s_scr != lv_screen_active()) {
         return;                  /* somebody else has the glass; see gone() */
+    }
+    /* And not at all while the panel is off. @req UI-13
+     *
+     * This is the one screen in the tree that redraws itself on a timer, so
+     * it is the one that decides whether "off means stop updating" is true.
+     * On a backlit panel the cost of ignoring this is a minute's work an hour
+     * behind a dark screen; on a reflective one, where off is *only* the
+     * updates stopping, a clock that kept ticking would mean the panel never
+     * went off at all - it would go on refreshing the glass, visibly, for as
+     * long as it had power. The state is the panel's own answer rather than a
+     * second timer of this file's, so there is one timeout and not two. */
+    if (!panel_updating()) {
+        return;
     }
     build_state();
     draw();

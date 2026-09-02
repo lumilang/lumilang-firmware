@@ -228,3 +228,101 @@ gest_action_t gest_edge_action(gest_edge_t e);
  * in panel/test/test_gesture.c.
  */
 bool gest_scroll_allowed(const gest_t *g, int32_t x, int32_t y);
+
+/*
+ * ---------------------------------------------------------- the display timeout
+ *
+ * @req UI-13
+ *
+ * The other pure function of a stroke, and the reason it is in this file
+ * rather than beside the wiring: it has to be asked *before* the recogniser
+ * is fed, and keeping the two in one file with no LVGL in it is what lets
+ * panel/test/test_gesture.c ask them together, with cc, in a millisecond.
+ *
+ * What a panel does when nobody has touched it for a while is three states
+ * and not two:
+ *
+ *   ACTIVE  ordinary.
+ *   DIM     left alone for a while. Still legible, so a touch here is an
+ *           ordinary touch: it reaches whatever is under it, and it is what
+ *           brings the panel back. Consuming it would be indefensible on a
+ *           board that cannot dim, where a dim panel looks exactly like an
+ *           active one and every press would need a second press for a reason
+ *           nobody could see.
+ *   OFF     the panel is showing nothing anybody could have aimed at, so the
+ *           touch that ends it is consumed entirely and reaches nothing.
+ *
+ * `off` is deliberately not "the backlight goes out". A backlit LCD goes
+ * dark; a reflective panel keeps its image without power, so off there means
+ * *stop updating* and nothing else, and a timeout written as "turn the
+ * backlight off" would do nothing at all on one while looking correct in
+ * code. This machine says which state the panel is in; panel_gesture.c asks
+ * the board what that state costs it.
+ *
+ * ------------------------------------------------------- and waking is not a press
+ *
+ * These panels drive a Samsung television, Sonos zones and Wake-on-LAN. A
+ * brush past a sleeping one must not turn the television on, so the touch
+ * that wakes the panel is consumed **entirely** - and "entirely" is the
+ * load-bearing word, because swallowing only the press is the classic wrong
+ * implementation:
+ *
+ *   - swallow the press and the release still lands, so a button fires on
+ *     lift;
+ *   - swallow press and release and a drag still becomes a swipe, so waking
+ *     with a sideways brush navigates.
+ *
+ * So from the waking touch until the glass is clear again, every sample is
+ * discarded - and discarded *here*, above the recogniser, rather than
+ * recognised and then thrown away. A swallowed stroke that had been fed to
+ * gest_feed() would leave the edge and back detectors holding half a stroke.
+ * The next fresh touch is the first one the panel acts on.
+ */
+typedef enum {
+    PANEL_PRESENT_ACTIVE = 0,
+    PANEL_PRESENT_DIM,
+    PANEL_PRESENT_OFF,
+} panel_present_t;
+
+typedef struct {
+    /* Both in milliseconds, and 0 means never - an always-on panel is a
+     * legitimate answer and is what a picture frame wants. Where they
+     * overlap, off wins: it is checked first. */
+    uint32_t dim_ms;
+    uint32_t off_ms;
+
+    panel_present_t state;
+    uint32_t seen_ms;      /* when a finger was last on the glass */
+    bool     down;         /* and whether one is on it now */
+    /* ...and whether that finger is the one that woke the panel, in which
+     * case nothing it does counts, including letting go. */
+    bool     eating;
+} wake_t;
+
+/* `ms` is the same monotonic millisecond clock gest_feed() takes, and is the
+ * moment the panel starts counting from: a board nobody touches after a boot
+ * dims and goes off on the same timers as one nobody touches after a tap. */
+void wake_init(wake_t *w, uint32_t dim_ms, uint32_t off_ms, uint32_t ms);
+
+/* The clock moved. Returns the state the panel is now in; call it every pass
+ * of the UI loop and act on a change. */
+panel_present_t wake_tick(wake_t *w, uint32_t ms);
+
+/*
+ * One sample of the pointer, before anything else sees it.
+ *
+ * Returns whether the sample is to be delivered - to LVGL, and to the
+ * recogniser. False means this touch is being consumed: it woke the panel,
+ * and it will go on being consumed until it lifts.
+ */
+bool wake_input(wake_t *w, bool pressed, uint32_t ms);
+
+panel_present_t wake_state(const wake_t *w);
+
+/* Whether a stroke is being consumed right now. For the tree dump and the
+ * log: a panel that is eating input should be able to say so. */
+bool wake_eating(const wake_t *w);
+
+/* "active", "dim", "off" - one spelling, shared by the log, the @@ protocol
+ * and a scenario's expectations, so nothing has to translate. */
+const char *wake_present_name(panel_present_t p);

@@ -415,6 +415,189 @@ static void the_bottom_strip_never_scrolls(void)
        "and the row above it, wherever that is");
 }
 
+/* ------------------------------------------ the display timeout, and waking
+ *
+ * @req UI-13
+ *
+ * The timers first, and then the rule they exist for: a touch that wakes the
+ * panel is consumed entirely. These panels drive a real television and real
+ * speakers, so a brush past a sleeping one that turns the television on is
+ * not a cosmetic bug - and it is invisible in an emulator, because on a panel
+ * that is awake by the time anybody looks at it the wrong implementation and
+ * the right one are the same screenshot.
+ *
+ * The numbers are milliseconds and are written out here rather than taken
+ * from panel_config.c's defaults, for the reason the top of this file gives:
+ * a test that reads its expectations out of the code proves that C is
+ * deterministic.
+ */
+
+/* The wiring, in four lines. panel_gesture.c's read callback asks the gate
+ * first and feeds the recogniser only what the gate delivers, so that is what
+ * this asks too - a test that fed gest_feed() directly would be testing a
+ * panel nobody built, and the whole point of the rule is that the recogniser
+ * never sees a swallowed stroke at all. Returns whether the sample was
+ * delivered. */
+static bool sample(wake_t *w, gest_t *g, int32_t x, int32_t y, bool pressed,
+                   uint32_t ms)
+{
+    if (!wake_input(w, pressed, ms)) {
+        return false;
+    }
+    gest_feed(g, x, y, pressed, ms, false);
+    return true;
+}
+
+static void the_timers(void)
+{
+    wake_t w;
+    wake_init(&w, 60000, 180000, 0);
+
+    ok(wake_tick(&w, 0) == PANEL_PRESENT_ACTIVE, "a panel just touched is on");
+    ok(wake_tick(&w, 59999) == PANEL_PRESENT_ACTIVE,
+       "and is still on a millisecond before it dims");
+    ok(wake_tick(&w, 60000) == PANEL_PRESENT_DIM, "a minute alone and it dims");
+    ok(wake_tick(&w, 179999) == PANEL_PRESENT_DIM, "and stays dim until off");
+    ok(wake_tick(&w, 180000) == PANEL_PRESENT_OFF, "three minutes and it is off");
+    ok(wake_tick(&w, 900000) == PANEL_PRESENT_OFF, "and stays off");
+
+    /* Three states and not two, which is the whole of #50's first half: a
+     * panel that went straight from on to off would have no warning in it. */
+    wake_t d;
+    wake_init(&d, 0, 180000, 0);
+    ok(wake_tick(&d, 60000) == PANEL_PRESENT_ACTIVE,
+       "dim 0 means a panel that never dims");
+    ok(wake_tick(&d, 180000) == PANEL_PRESENT_OFF, "and still goes off");
+
+    /* An always-on panel is a legitimate answer - a picture frame wants it -
+     * so 0 is never rather than immediately. */
+    wake_t always;
+    wake_init(&always, 0, 0, 0);
+    ok(wake_tick(&always, 86400000u) == PANEL_PRESENT_ACTIVE,
+       "off 0 means a panel that is never off, a day later");
+
+    /* The clock wraps every 49 days and a panel is meant to run for years. */
+    wake_t late;
+    wake_init(&late, 60000, 180000, 0xFFFFF000u);
+    ok(wake_tick(&late, 0xFFFFF000u + 180000u) == PANEL_PRESENT_OFF,
+       "and the timers survive the millisecond clock wrapping");
+}
+
+static void a_finger_holds_the_panel_awake(void)
+{
+    gest_t g;
+    wake_t w;
+    gest_init(&g, &BENCH);
+    wake_init(&w, 60000, 180000, 0);
+
+    /* Somebody holding a button down is somebody at the panel. A panel that
+     * went dark under a long press would be measuring the wrong thing. */
+    sample(&w, &g, 160, 120, true, 1000);
+    ok(wake_tick(&w, 200000) == PANEL_PRESENT_ACTIVE,
+       "nothing times out while a finger is on the glass");
+    sample(&w, &g, 160, 120, false, 200000);
+    ok(wake_tick(&w, 380000) == PANEL_PRESENT_OFF,
+       "and the timeout runs from the moment it lifts");
+}
+
+static void a_dim_panel_still_takes_a_touch(void)
+{
+    gest_t g;
+    wake_t w;
+    gest_init(&g, &BENCH);
+    wake_init(&w, 60000, 180000, 0);
+
+    ok(wake_tick(&w, 60000) == PANEL_PRESENT_DIM, "dim");
+    /* Legible, so a person aiming at something is aiming at it. And on a
+     * board that cannot dim - which is half the fleet until a board can say
+     * whether it dims at all - a dim panel looks exactly like an active one,
+     * so swallowing this touch would cost every press a second press for a
+     * reason nobody could see. */
+    ok(sample(&w, &g, 160, 120, true, 60000),
+       "a touch on a dim panel is delivered, not eaten");
+    ok(wake_state(&w) == PANEL_PRESENT_ACTIVE, "and brings the panel back");
+    ok(sample(&w, &g, 160, 120, false, 60100), "and so is letting go of it");
+}
+
+static void waking_consumes_the_whole_gesture(void)
+{
+    gest_t g;
+    wake_t w;
+    gest_init(&g, &BENCH);
+    wake_init(&w, 60000, 180000, 0);
+    ok(wake_tick(&w, 180000) == PANEL_PRESENT_OFF, "the panel is off");
+
+    /* The press. */
+    ok(!sample(&w, &g, 160, 120, true, 180000),
+       "the touch that wakes the panel is not delivered");
+    ok(wake_state(&w) == PANEL_PRESENT_ACTIVE, "but it does wake it");
+    ok(wake_eating(&w), "and the panel says it is eating this stroke");
+
+    /* The release, which is the half a naive implementation drops. Swallow
+     * only the press and the release still lands, so a button fires on lift -
+     * on a panel whose buttons switch a television on. */
+    ok(!sample(&w, &g, 160, 120, false, 180200),
+       "and neither is letting go of it, or a button fires on lift");
+    ok(!wake_eating(&w), "the stroke ends with the finger");
+
+    /* The next fresh touch is the first one the panel acts on. */
+    ok(sample(&w, &g, 160, 120, true, 181000),
+       "the touch after the waking one is delivered normally");
+    ok(sample(&w, &g, 160, 120, false, 181200), "and so is its release");
+}
+
+static void a_drag_that_wakes_is_not_a_gesture(void)
+{
+    gest_t g;
+    wake_t w;
+    gest_init(&g, &BENCH);
+    wake_init(&w, 60000, 180000, 0);
+    wake_tick(&w, 180000);
+
+    /* Up from the bottom edge, far enough and fast enough to be home twice
+     * over: 100 px against a 79 px commit. Waking with a sideways brush
+     * navigating is the second wrong implementation - swallow the press and
+     * the release and a *drag* still becomes a swipe. */
+    uint32_t t = 180000;
+    bool any = false;
+    any |= sample(&w, &g, 160, 239, true, t);
+    for (int32_t dy = 10; dy <= 100; dy += 10) {
+        t += 10;
+        any |= sample(&w, &g, 160, 239 - dy, true, t);
+    }
+    any |= sample(&w, &g, 160, 139, false, t + 10);
+
+    ok(!any, "not one sample of a stroke that wakes the panel is delivered");
+    ok(g.phase == GEST_PHASE_IDLE,
+       "so the recogniser never saw it - it is not fed and then discarded, "
+       "or the edge detectors keep half a stroke");
+    ok(gest_action(&g) == GEST_NONE, "and no gesture comes out of it: no back, "
+       "no home, no scroll");
+    ok(!g.down, "the recogniser does not even think a finger is down");
+
+    /* The same stroke on a panel that is awake is home, which is what says
+     * the assertions above are about the gate and not about the stroke. */
+    t += 1000;
+    sample(&w, &g, 160, 239, true, t);
+    for (int32_t dy = 10; dy <= 100; dy += 10) {
+        t += 10;
+        sample(&w, &g, 160, 239 - dy, true, t);
+    }
+    sample(&w, &g, 160, 139, false, t + 10);
+    ok(gest_action(&g) == GEST_HOME,
+       "and the very same stroke on a woken panel is home");
+}
+
+/* One spelling of each state, shared by the log, the @@PRESENT marker, the
+ * step record and a scenario's `display:` expectation. Pinned here because
+ * three files agreeing by accident is three files that stop agreeing. */
+static void the_states_are_spelled_one_way(void)
+{
+    ok(!strcmp(wake_present_name(PANEL_PRESENT_ACTIVE), "active"), "active");
+    ok(!strcmp(wake_present_name(PANEL_PRESENT_DIM), "dim"), "dim");
+    ok(!strcmp(wake_present_name(PANEL_PRESENT_OFF), "off"), "off");
+}
+
 int main(void)
 {
     thresholds();
@@ -428,6 +611,12 @@ int main(void)
     exclusion_is_bounded();
     the_bottom_strip_never_scrolls();
     progress_for_the_overlay();
+    the_timers();
+    a_finger_holds_the_panel_awake();
+    a_dim_panel_still_takes_a_touch();
+    waking_consumes_the_whole_gesture();
+    a_drag_that_wakes_is_not_a_gesture();
+    the_states_are_spelled_one_way();
     printf("system gestures: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }
