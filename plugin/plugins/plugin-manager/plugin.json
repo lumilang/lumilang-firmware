@@ -28,6 +28,14 @@
     }
   ],
   "provides": [],
+  "designed_for": {
+    "shape": "any",
+    "class": "compact",
+    "min": [
+      240,
+      240
+    ]
+  },
   "provenance": {
     "origin": "generated",
     "request": "give the panel plugin support: a plugin manager that reads the store from GitHub Pages, a launcher that can open app plugins, and a calculator",

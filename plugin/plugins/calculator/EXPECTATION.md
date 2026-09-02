@@ -20,22 +20,43 @@ geometry; the two that name a pixel say so.
 
 A dark, warm off-black screen in **two parts and only two**: a single line of
 value across the top, and a keypad filling everything below it. There is no
-title, no application chrome, no back control drawn on the glass, and nothing
-that scrolls. A person can see the whole calculator without moving anything.
+title, no application chrome and no back control drawn on the glass. At this
+geometry a person can see the whole calculator without moving anything.
 
-**The keypad dominates.** It takes roughly four fifths of the height: four rows
-of four keys, edge to edge, with a hairline of background between them and a
-thin rule separating the whole block from the value above. Each key is a
-rounded, slightly lifted slab a little lighter than the screen behind it — dark
-on dark, distinguished by shape rather than by contrast, so nothing on this
-screen glows.
+**The keypad dominates.** It takes roughly four fifths of the height, and it is
+one wrapping flow of sixteen keys rather than a grid. What the document states
+is a key: a physical size in millimetres — 9 x 7 mm on a compact panel, 9.5 x
+8 mm on a regular one, 18 x 11 mm on a wide one — with 2 mm of background
+between neighbours, which is the separation `TOUCH.md` rule 3 asks for. How
+many go on a line is the container's answer and is written down nowhere: at
+320x240 it is four rows of four, on a 480x320 or an 800x480 it is six, six and
+four, and on the 1.28" round panel it is two a line. Each key is a rounded,
+slightly lifted slab a little lighter than the screen behind it — dark on dark,
+distinguished by shape rather than by contrast, so nothing on this screen
+glows.
 
-**The keys read as a calculator at a glance**, from their arrangement rather
-than from any label. Three columns of digits in the order a calculator uses and
-a telephone does not — `7 8 9` on the top row, `0` at the bottom left — and a
-fourth column down the right-hand edge that is the arithmetic: divide,
-multiply, minus, plus, top to bottom. The bottom row is the only one that
-breaks the grid's logic: `0`, then clear, then equals, then plus.
+**At the bench geometry the keys read as a calculator at a glance**, from their
+arrangement rather than from any label. Three columns of digits in the order a
+calculator uses and a telephone does not — `7 8 9` on the top row, `0` at the
+bottom left — and a fourth column down the right-hand edge that is the
+arithmetic: divide, multiply, minus, plus, top to bottom. The bottom row is the
+only one that breaks the grid's logic: `0`, then clear, then equals, then plus.
+
+**That reading is a property of the panel and not of the document**, and saying
+so is the point of the flow. The order of the keys never changes — `7` is
+always first and `+` is always last — so wherever the columns survive they mean
+what they meant here, and where the glass is a different shape they are simply
+not there to be read.
+
+**On a round panel the keypad is the inscribed square.** The body takes 70% of
+the diameter and is centred, because the corners of a round display are not
+there to put a key in (`TOUCH.md` rule 13). On the 1.43" round that still holds
+all sixteen keys, four to a line. On the 1.28" round — 23 mm of usable glass,
+three 7 mm targets across at most — it does not, so the keypad scrolls: the
+keys below the fold are one drag away rather than gone, and the scrollbar says
+so. That is the one geometry where the sentence above about seeing the whole
+calculator at once is false, and it is false because the panel is smaller than
+sixteen touchable keys, not because the layout chose it.
 
 **Colour carries the grouping, and nothing else does.** Digits are the plain
 warm white the rest of the interface uses. The five operator keys — the four
@@ -51,7 +72,8 @@ has, with clear air around it.
 
 **Nothing moves.** No cursor, no blink, no animation, no transition on a key
 press other than the key's own press state. Two photographs of the same
-calculator state are the same photograph.
+calculator state are the same photograph. The keypad can be dragged where it
+does not fit, and that is the only thing on this screen a finger can move.
 
 ## Fresh, before anything is pressed
 
