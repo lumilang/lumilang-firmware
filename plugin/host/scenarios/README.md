@@ -57,9 +57,13 @@ images:                       # every image this panel can be running
 
 steps:
   - name: launcher
-    do: shot | tap | wait
+    do: shot | tap | drag | wait
     target: open_calculator   # a node id, resolved in the laid-out tree
     taps: [k7, kadd, k8, keq] # several taps, one picture
+    x: 160                    # `drag` only: start from a bare coordinate
+    y: 236                    #   instead of a node's centre
+    dx: 0                     # `drag` only: how far the finger travels,
+    dy: -150                  #   in device pixels
     ms: 70000                 # `wait` only
     after_ms: 500             # frames run after the step, before the picture
     hold_ms: 120              # how long the finger is down
@@ -86,6 +90,22 @@ top of it rather than the thing the scenario meant.
 The system bar is on the top layer and is found the same way, so `nav_back` is
 tapped exactly as `open_calculator` is.
 
+## Drags
+
+A `drag` is the same pointer, moved while it is down: press at the start
+point, ten samples to `start + (dx, dy)`, then lift. That is the only
+difference between a tap and a stroke as far as this panel is concerned, and
+it is what every layer that can claim a stroke decides on — waking, a system
+edge gesture, a scroll, or the tap it would otherwise have been
+(`lumilang/TOUCH.md` rule 23). A step that called an event handler could not tell
+those four apart.
+
+It starts at a node's centre, like a tap, or at a bare `x:`/`y:` when the
+point matters more than the node — a system edge gesture starts in the 4 mm
+strip at the very rim of the glass, which is not the centre of anything, and
+the interesting question about it is what happens when a control is under that
+strip.
+
 ## Expectations
 
 One line each, checked against the step's record and its tree dump. An
@@ -97,11 +117,12 @@ because an assertion that silently passes is worse than one nobody wrote.
 | `image: NAME` | the set id running is that image's |
 | `open: ID` | the runtime last handed the screen to that app (`@@OPEN`, from plug.c) |
 | `at_home: BOOL` | `plug_at_home()` says so |
-| `present: [ID...]` | those nodes are in the tree |
-| `absent: [ID...]` | they are not |
+| `present: [ID...]` | those nodes are in the tree and a person can see them |
+| `absent: [ID...]` | they are not, or nothing visible is left of them |
 | `text: {ID: STRING}` | that node's text is exactly that |
 | `min_nodes: N` | the screen layer holds at least N widgets — what "not blank" is, from here (DEV-9) |
 | `hit: ID` | the tap reached that widget |
+| `scrolled: ID` | LVGL turned this stroke into a scroll of that view — and `""` says it turned it into no scroll at all |
 | `verb: VERB` | carrying that verb |
 | `dispatched: [VERB...]` | the panel dispatched exactly those verbs during this step, in order — and `[]` is the assertion that it dispatched none |
 | `display: active \| dim \| off` | what the panel is doing: the display timeout's own state (UI-13), which is not the same question as what its backlight is doing |
@@ -118,6 +139,19 @@ panel, so the panel says it: `main.c` prints `@@VERB` for each verb it routes,
 which is the single place all of them pass through, and the runner reads them
 out of the stream the way it reads `open` out of `@@OPEN`. A waking touch that
 presses something fails `dispatched: []` and is named in the failure.
+
+`present` and `absent` are about what is visible, not about what exists.
+`hidden` is a property of one widget and not of its children, so a container
+that has been hidden — which is how the settings sheet closes, and how
+anything on the top layer goes away without being deleted — leaves a subtree
+in the dump that no eye can reach. The runner walks the ordered dump and skips
+everything under a hidden row, because "is it on the screen" is what somebody
+writing a scenario means by both words.
+
+`scrolled` is read from the input device's own scroll object rather than
+measured out of the tree. The distinction is the point: a view that happened
+to move a pixel and a stroke that LVGL decided *is* a scroll are different
+facts, and only the second one cancels the tap underneath it.
 
 `display` is the panel's own answer and not the backlight's. On a backlit LCD
 `off` is the light going out; on a reflective panel the image stays without

@@ -245,9 +245,9 @@ def read_document(path):
 # verb that did.
 KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "verb", "uicheck",
-                "dispatched", "display"}
+                "dispatched", "display", "scrolled"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
-              "x", "y", "expect"}
+              "x", "y", "dx", "dy", "expect"}
 OTA_STATES = {"valid": 1, "pending_verify": 1, "undefined": 0}
 
 
@@ -275,9 +275,20 @@ def check(scn, path):
             raise Refused(f"{path}: step {n} ({st.get('name')}) has "
                           f"{', '.join(sorted(unknown))}, which no step means. "
                           f"Steps take: {', '.join(sorted(KNOWN_STEP))}")
-        if st.get("do") not in ("tap", "wait", "shot"):
+        if st.get("do") not in ("tap", "drag", "wait", "shot"):
             raise Refused(f"{path}: step {n} ({st.get('name')}) does "
-                          f"`{st.get('do')}`; a step taps, waits or shoots")
+                          f"`{st.get('do')}`; a step taps, drags, waits or "
+                          f"shoots")
+        if st.get("do") == "drag":
+            if not (st.get("dx") or st.get("dy")):
+                raise Refused(f"{path}: step {n} ({st.get('name')}) drags "
+                              f"nowhere - a drag needs `dx:` or `dy:`, in "
+                              f"device pixels")
+            if not st.get("target") and (st.get("x") is None or
+                                         st.get("y") is None):
+                raise Refused(f"{path}: step {n} ({st.get('name')}) drags "
+                              f"from nowhere - name a `target:` or give both "
+                              f"`x:` and `y:`")
         unknown = set(st.get("expect") or {}) - KNOWN_EXPECT
         if unknown:
             raise Refused(
@@ -345,12 +356,40 @@ def handover(stdout):
 # the judge
 # --------------------------------------------------------------------------
 
+def visible(widgets):
+    """The widgets a person can actually see, out of the ordered dump.
+
+    `hidden` is a property of one widget and not of its children, so a
+    container that has been hidden - which is how the settings sheet closes,
+    and how anything on the top layer goes away without being deleted - leaves
+    a subtree in the dump that no eye can reach. Reading the flag alone made
+    `present:` and `absent:` mean "is in the tree", which is not what anybody
+    writing a scenario means by them, and made a step that asserts a sheet
+    closed unwritable.
+
+    The dump is depth-first with a depth on every row, so hiding a subtree is
+    "skip every row deeper than the hidden one until the depth comes back" -
+    no tree to rebuild, and it resets by itself at the start of each layer."""
+    out, hide_at = [], None
+    for w in widgets:
+        if hide_at is not None:
+            if w["depth"] > hide_at:
+                continue
+            hide_at = None
+        if w.get("hidden"):
+            hide_at = w["depth"]
+            continue
+        out.append(w)
+    return out
+
+
 def grade(step, want, ctx):
     """One step against its `expect`. Returns a list of sentences, each of
     which is a reason this run is not green."""
     bad = []
-    names = {w["name"] for w in step["widgets"] if w["name"]}
-    on_screen = [w for w in step["widgets"] if w["layer"] == "screen"]
+    seen = visible(step["widgets"])
+    names = {w["name"] for w in seen if w["name"]}
+    on_screen = [w for w in seen if w["layer"] == "screen"]
 
     def say(what, got, expected):
         bad.append(f"{what}: expected {expected!r}, got {got!r}")
@@ -370,6 +409,22 @@ def grade(step, want, ctx):
                    f"something is on top of it or it is not where it was drawn")
     if "verb" in want and step["verb"] != want["verb"]:
         say("the verb the widget carried", step["verb"], want["verb"])
+    if "scrolled" in want:
+        got = step.get("scrolled") or ""
+        wanted = want["scrolled"] or ""
+        if got != wanted:
+            if not wanted:
+                bad.append(f"the stroke scrolled {got!r}, and this step "
+                           f"expects it to scroll nothing - either it moved "
+                           f"less than the scroll threshold and is still a "
+                           f"tap, or a layer above the scroll (a system "
+                           f"gesture, or waking the panel) should have taken "
+                           f"it first. lumilang/TOUCH.md rule 23.")
+            else:
+                bad.append(f"the stroke scrolled {got or 'nothing'!r}, not "
+                           f"{wanted!r} - LVGL converts a press into a scroll "
+                           f"only when a scrollable view under it can "
+                           f"actually move")
     if "display" in want and step.get("display") != want["display"]:
         say("what the panel is doing", step.get("display"), want["display"])
     if "dispatched" in want:
@@ -394,7 +449,7 @@ def grade(step, want, ctx):
         if wanted in names:
             bad.append(f"{wanted!r} is still on the screen")
     for node, text in (want.get("text") or {}).items():
-        got = [w["text"] for w in step["widgets"] if w["name"] == node]
+        got = [w["text"] for w in seen if w["name"] == node]
         if not got:
             bad.append(f"{node!r} is not on the screen, so it has no text")
         elif got[0] != str(text):
@@ -515,6 +570,10 @@ def run(harness, path, outdir):
                        "target": s.get("target", ""),
                        "taps": s.get("taps") or [],
                        "ms": s.get("ms", 1000),
+                       "x": s.get("x", -1),
+                       "y": s.get("y", -1),
+                       "dx": s.get("dx", 0),
+                       "dy": s.get("dy", 0),
                        "after_ms": s.get("after_ms", 500),
                        "hold_ms": s.get("hold_ms", 120)}
                       for n, s in enumerate(todo)],

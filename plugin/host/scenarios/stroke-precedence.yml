@@ -1,0 +1,165 @@
+# Four layers can claim one stroke, and each cancels the ones below it.
+#
+# the stack itself, written down in lumilang/TOUCH.md:
+# @req UI-3
+# the bottom strip belongs to the gesture layer and not to the scroll layer:
+# @req UI-5
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/stroke-precedence.yml \
+#                                       --out /tmp/stroke-precedence
+#
+# What this is for
+# ----------------
+# lumilang/TOUCH.md states the precedence: wake, then system gesture, then
+# scroll, then tap, and a layer that claims a stroke cancels every layer below
+# it. Every boundary in that sentence is true today by construction rather
+# than by test - `lumilang.c` binds a tap to LV_EVENT_CLICKED and not to
+# LV_EVENT_RELEASED, so LVGL suppresses the click when it has turned the press
+# into a scroll, and one word changed in that line would make every scroll
+# fire whatever it started on, silently.
+#
+# So each boundary gets a step. The one that would otherwise be missing is the
+# opposite failure and it is the worse one to ship: a press that moves a pixel
+# or two must still be a tap. A threshold set too low gives a panel where half
+# the presses do nothing, and nobody reports that as a bug - they stop using
+# it.
+#
+# The wake layer is not here; it has a scenario of its own
+# (wake-timeout.yml), because five minutes of virtual time does not belong in
+# the middle of six strokes.
+
+scenario: stroke-precedence
+title: Which layer takes the stroke, and what that cancels
+
+panel:
+  # Small, because the settings sheet has to overflow for there to be
+  # anything to scroll: at 320x240 it is 320x192 of view holding 329 px of
+  # rows. On a larger panel the same sheet fits and this scenario would be
+  # testing a list that cannot move.
+  size: 320x240
+  shape: rect
+  # No button bar, deliberately. The bar is a bleed document on the top layer
+  # and its keys sit *over* the bottom gesture strip, which is a boundary
+  # worth its own test one day; here it would only put a widget between the
+  # strip and the sheet under it.
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: precedence
+    set: [launcher, plugin-manager, calculator]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: home
+    do: shot
+    expect:
+      open: launcher
+      at_home: true
+      display: active
+      dispatched: []
+
+  - name: pull-down
+    # Layer 2 opening the sheet: a stroke down from the top strip. The strip
+    # is 4 mm, which is 24 px at this panel's 150 dpi, so y: 2 is inside it
+    # and 150 px of travel is twice the 12 mm commit.
+    do: drag
+    x: 160
+    y: 2
+    dy: 150
+    expect:
+      # The gesture layer does not dispatch a verb: back, home and settings
+      # are things the runtime does to itself, and only the navigation bar's
+      # keys turn them into verbs. So the sheet opening with nothing
+      # dispatched is what the gesture layer looks like from here.
+      dispatched: []
+      scrolled: ""
+      present: [set_wifi, set_nav, set_close]
+
+  - name: drag-a-row
+    # Layer 3 cancelling layer 4, which is the rule this scenario was written
+    # for. The Wi-Fi row is the honest one to drag: tapping it hands the whole
+    # screen to the provisioning picker, so a scroll that fired it would take
+    # a person somewhere they did not ask to go, and `present` below is how
+    # that is asserted rather than assumed.
+    do: drag
+    target: set_wifi
+    dy: -60
+    expect:
+      # LVGL decided this press was a scroll, and it names the view it moved.
+      scrolled: set_sheet
+      # It reached the row - the row is not covered by anything, and a scroll
+      # is not a miss.
+      hit: set_wifi
+      verb: sys.wifi
+      # And the row did not fire. This is the whole requirement.
+      dispatched: []
+      present: [set_wifi, set_nav]
+
+  - name: home-from-the-strip
+    # Layer 2 cancelling layer 3, which is the case UI-5 exists for and which
+    # nothing in this tree could reach until the sheet above became its first
+    # scrolling view. A stroke that starts in the bottom strip belongs to the
+    # gesture layer: the scroll threshold is 2 mm and the gesture claim is 4,
+    # so if the strip did not belong to one recogniser the scroll would win on
+    # the numbers and the panel's only guaranteed way home would be swallowed
+    # by whatever list happened to be at the bottom of the screen.
+    #
+    # The step before it is what makes this reachable: 54 px of scroll puts
+    # `set_restart` at y 233, so a press at 236 lands on a real control inside
+    # the strip - and `set_restart` is the honest one to land on, because a
+    # stroke that reached it would reboot the board. `ota: {restarts: 0}` is
+    # that assertion, and it is not rhetorical.
+    do: drag
+    x: 160
+    y: 236
+    dy: -150
+    expect:
+      hit: set_restart
+      # Nothing scrolled: the view was held still for the length of the
+      # stroke - panel_gesture.c's pin_scrollables(), which walks the top
+      # layer as well as the screen because this sheet is on the top layer.
+      scrolled: ""
+      dispatched: []
+      ota: {restarts: 0}
+      # And home happened: the sheet is hidden and the launcher has the glass.
+      absent: [set_wifi, set_nav, set_restart]
+      at_home: true
+      open: launcher
+
+  - name: pull-down-again
+    do: drag
+    x: 160
+    y: 2
+    dy: 150
+    expect:
+      dispatched: []
+      present: [set_wifi, set_light]
+
+  - name: a-twitch-is-still-a-tap
+    # The opposite failure, and the one that makes a panel feel broken rather
+    # than surprising. 3 px is well under lumilang.c's 2 mm scroll threshold,
+    # which is 12 px at this panel's 150 dpi, so this is a press with a wobble
+    # in it and it has to still be the tap it was meant to be. A threshold set
+    # too low gives a panel where half the presses do nothing, and nobody
+    # reports that as a bug - they stop using it.
+    do: drag
+    target: set_light
+    dy: -3
+    expect:
+      scrolled: ""
+      hit: set_light
+      dispatched: [sys.light]
+      present: [set_wifi, set_nav]

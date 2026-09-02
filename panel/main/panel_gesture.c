@@ -115,6 +115,15 @@ static bool excluded_at(lv_obj_t *obj, int32_t x, int32_t y)
 
 /* Hold every scrolling view still for the length of one stroke. @req UI-5
  *
+ * Both layers, and the second one is not belt and braces: the settings sheet
+ * and the navigation bar are on lv_layer_top() (panel_gesture.h says why),
+ * and the sheet is the only scrolling view this application has. A walk that
+ * covered the active screen alone therefore pinned nothing that could move,
+ * and the rule this function exists to enforce - that a stroke starting in
+ * the bottom strip belongs to the gesture layer and not to the scroll layer -
+ * was true only because nothing scrolled. It was found by writing the
+ * precedence down (lumilang/TOUCH.md) and then testing each boundary.
+ *
  * gesture.c decides *whether* (gest_scroll_allowed); this is the whole of
  * *how*. LVGL picks the object a stroke will scroll on the first sample that
  * exceeds the drag threshold, by walking up from the widget under the finger
@@ -215,8 +224,10 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
      * the 2 mm scroll threshold has already been crossed. @req UI-5 */
     if (press_edge && !gest_scroll_allowed(&s_g, x, y)) {
         pin_scrollables(lv_screen_active());
+        pin_scrollables(lv_layer_top());
     } else if (!pressed && s_g.down) {
         unpin_scrollables(lv_screen_active());
+        unpin_scrollables(lv_layer_top());
     }
 
     gest_phase_t before = s_g.phase;
@@ -269,6 +280,7 @@ void panel_gesture_enable(bool on)
          * abandoned here never sees its release sample, and a list that stayed
          * pinned would read as a list that had stopped working. @req UI-5 */
         unpin_scrollables(lv_screen_active());
+        unpin_scrollables(lv_layer_top());
     }
 }
 

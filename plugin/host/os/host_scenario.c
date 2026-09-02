@@ -195,6 +195,84 @@ static int deliver_tap(const char *id, int32_t hold, int32_t gap,
     return 0;
 }
 
+/* One stroke, delivered the way a finger delivers one.
+ *
+ * @req UI-5
+ *
+ * The same pointer a tap is written into, moved while it is down, because
+ * that is the only difference between the two as far as this panel is
+ * concerned - and every layer that can claim a stroke claims it on the
+ * strength of that movement. panel_gesture.c sees the samples first and may
+ * take the stroke away from LVGL entirely; LVGL may convert it into a scroll
+ * and then send the widget no click; and if neither happens the press becomes
+ * an ordinary tap on release. A test that called an event handler could not
+ * tell any of those three apart, which is the whole reason a step is a
+ * coordinate here.
+ *
+ * `scrolled` comes back as the name of the view LVGL moved, read from the
+ * input device's own scroll object rather than measured from the tree. The
+ * distinction matters: a list that happened to move a pixel and a stroke that
+ * LVGL decided *is* a scroll are different facts, and only the second one
+ * suppresses the click.
+ */
+static int deliver_drag(const char *id, int32_t sx, int32_t sy,
+                        int32_t dx, int32_t dy, int32_t gap,
+                        char *hit, size_t hitn, char *verb, size_t verbn,
+                        char *scrolled, size_t scrn,
+                        int32_t *out_x, int32_t *out_y)
+{
+    if (id && id[0]) {
+        lv_obj_t *o = find_target(id);
+        if (!o) {
+            return 1;
+        }
+        lv_area_t a;
+        lv_obj_get_coords(o, &a);
+        sx = (int32_t) ((a.x1 + a.x2) / 2);
+        sy = (int32_t) ((a.y1 + a.y2) / 2);
+    }
+
+    g_board_pointer.x = sx;
+    g_board_pointer.y = sy;
+    g_board_pointer.pressed = true;
+    pump_ms(s_tick_ms * 3);
+
+    lv_obj_t *p = pressed_obj(lv_screen_active());
+    if (!p) {
+        p = pressed_obj(lv_layer_top());
+    }
+    if (p) {
+        const char *n = (const char *) lv_obj_get_user_data(p);
+        const char *tap = NULL, *change = NULL;
+        lumilang_node_verbs(p, &tap, &change);
+        snprintf(hit, hitn, "%s", n ? n : "");
+        snprintf(verb, verbn, "%s", tap ? tap : "");
+    }
+
+    /* Ten samples, because a finger is not a teleport: a stroke delivered as
+     * one jump would cross every threshold in one read and tell us nothing
+     * about which layer claims it first. */
+    for (int i = 1; i <= 10; i++) {
+        g_board_pointer.x = sx + dx * i / 10;
+        g_board_pointer.y = sy + dy * i / 10;
+        pump_ms(s_tick_ms * 2);
+        if (!scrolled[0]) {
+            lv_indev_t *indev = lv_indev_get_next(NULL);
+            lv_obj_t *s = indev ? lv_indev_get_scroll_obj(indev) : NULL;
+            if (s) {
+                const char *n = (const char *) lv_obj_get_user_data(s);
+                snprintf(scrolled, scrn, "%s", n ? n : "?");
+            }
+        }
+    }
+
+    g_board_pointer.pressed = false;
+    pump_ms(gap);
+    *out_x = sx + dx;
+    *out_y = sy + dy;
+    return 0;
+}
+
 /* ------------------------------------------------------------- the record */
 
 static void json_escape(const char *in, char *out, size_t cap)
@@ -230,26 +308,30 @@ static void json_escape(const char *in, char *out, size_t cap)
  * down is a marker the harness cannot rely on. */
 static void step_record(int32_t index, const char *file, const char *name,
                         const char *action, const char *target,
-                        const char *hit, const char *verb, int32_t x, int32_t y)
+                        const char *hit, const char *verb, const char *scrolled,
+                        int32_t x, int32_t y)
 {
     const char *follow = fake_nvs_get_str("ota", "url");
     char e_name[96], e_file[128], e_target[96], e_hit[96], e_verb[96], e_follow[384];
+    char e_scrolled[96];
     json_escape(name, e_name, sizeof(e_name));
     json_escape(file, e_file, sizeof(e_file));
     json_escape(target, e_target, sizeof(e_target));
     json_escape(hit, e_hit, sizeof(e_hit));
     json_escape(verb, e_verb, sizeof(e_verb));
+    json_escape(scrolled, e_scrolled, sizeof(e_scrolled));
     json_escape(follow ? follow : "", e_follow, sizeof(e_follow));
 
     printf("@@STEP {\"i\":%d,\"file\":\"%s\",\"name\":\"%s\",\"do\":\"%s\","
-           "\"target\":\"%s\",\"hit\":\"%s\",\"verb\":\"%s\",\"x\":%d,\"y\":%d,"
+           "\"target\":\"%s\",\"hit\":\"%s\",\"verb\":\"%s\","
+           "\"scrolled\":\"%s\",\"x\":%d,\"y\":%d,"
            "\"at_home\":%s,\"set\":\"%s\",\"apps\":%d,\"ms\":%lld,"
            "\"follow\":\"%s\",\"restarts\":%d,\"installs\":%d,\"aborts\":%d,"
            "\"ota_state\":%d,\"ota_confirmed\":%s,\"ota_fetches\":%d,"
            "\"store_calls\":%d,\"backlight\":%s,\"display\":\"%s\","
            "\"lv_used_pct\":%d}\n",
            (int) index, e_file, e_name, action, e_target, e_hit, e_verb,
-           (int) x, (int) y,
+           e_scrolled, (int) x, (int) y,
            plug_at_home() ? "true" : "false", g_plug_set_id, (int) g_plug_count,
            (long long) (esp_timer_get_time() / 1000), e_follow,
            fake_restart_count(), fake_ota_install_count(), fake_ota_abort_count(),
@@ -510,6 +592,7 @@ int main(int argc, char **argv)
         int32_t hold = num(st, "hold_ms", 120);
         int32_t index = num(st, "i", s_step_now);
         char hit_name[96] = "", verb_name[96] = "", target_seen[96] = "";
+        char scrolled[96] = "";
         int32_t x = -1, y = -1;
 
         s_step_now = index;
@@ -559,6 +642,24 @@ int main(int argc, char **argv)
             deliver_tap(target, hold, after, hit_name, sizeof(hit_name),
                         verb_name, sizeof(verb_name), &x, &y);
             snprintf(target_seen, sizeof(target_seen), "%s", target);
+        } else if (!strcmp(action, "drag")) {
+            /* A stroke, from a node's centre or from a bare coordinate. The
+             * coordinate form is not a convenience: a system edge gesture
+             * starts in the strip at the very edge of the glass, which is not
+             * the centre of anything, and the interesting question about it
+             * is what happens when the strip is on top of a key. */
+            if (deliver_drag(target, num(st, "x", -1), num(st, "y", -1),
+                             num(st, "dx", 0), num(st, "dy", 0), after,
+                             hit_name, sizeof(hit_name),
+                             verb_name, sizeof(verb_name),
+                             scrolled, sizeof(scrolled), &x, &y) != 0) {
+                fprintf(stderr, "scenario: step %d (%s) drags from '%s', "
+                                "which is not on this screen.\n",
+                        (int) index, name, target);
+                rc = 3;
+                break;
+            }
+            snprintf(target_seen, sizeof(target_seen), "%s", target);
         } else if (!strcmp(action, "wait")) {
             pump_ms(num(st, "ms", 1000));
         } else if (!strcmp(action, "shot")) {
@@ -573,7 +674,7 @@ int main(int argc, char **argv)
         lv_refr_now(NULL);
         step_record(index, file, name, action,
                     target_seen[0] ? target_seen : target,
-                    hit_name, verb_name, x, y);
+                    hit_name, verb_name, scrolled, x, y);
         lumilang_dump_tree(lv_screen_active());
         rc = shoot(file);
         if (rc) {
