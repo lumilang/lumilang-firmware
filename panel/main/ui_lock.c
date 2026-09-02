@@ -80,12 +80,15 @@ static const char DOC[] =
         "{\"t\":\"label\",\"id\":\"lock_hint\",\"text\":\"touch to unlock\","
          "\"s\":\"hint\",\"w\":\"fill\",\"text_align\":\"center\"},"
         /* `w: fill` and `text_align`, not `align: center` on the column.
-         * `align` reaches LVGL's per-item cross placement and not its track
-         * placement, so a column of hugging labels is centred *within the
-         * widest of them* and the group of them sits at the left edge - which
-         * is what this said before, and it read as a layout bug in the
-         * document. Two labels that span the column and centre their own text
-         * say the same thing in a way the renderer cannot read two ways. */
+         * This was written when `align` reached LVGL's per-item cross
+         * placement and not its track placement, so a column of hugging
+         * labels was centred *within the widest of them* and the group sat at
+         * the left edge - a renderer bug that read as a layout bug in the
+         * document. `align` now drives both (see lumilang.c), so the column form
+         * would work; this one is kept because two labels that span the
+         * column and centre their own text say the same thing in a way the
+         * renderer cannot read two ways, and changing it would move a screen
+         * that is already right. */
         "{\"t\":\"col\",\"w\":\"fill\",\"gap\":\"1mm\","
          "\"children\":["
           "{\"t\":\"label\",\"id\":\"lock_time\",\"text\":{\"$\":\"time\"},"
