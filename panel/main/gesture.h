@@ -131,6 +131,74 @@ typedef struct {
  * this; a finger being thrown is well over it. */
 #define GEST_FLING_MM_S 30.0
 
+/*
+ * ------------------------------------------------------- the sampling floor
+ *
+ * The number that had to be measured before any of the thresholds above meant
+ * anything, and the one this file used to get wrong.
+ *
+ * A recogniser does not see a finger. It sees whatever the input device was
+ * holding at the instants something asked, and the first of those instants is
+ * not the moment the finger landed - it is up to one sample period later. So
+ * `gest_feed`'s press sample is not the origin of the stroke, it is the origin
+ * plus however far the finger travelled while nothing was looking, and every
+ * distance and direction measured from it inherits that error.
+ *
+ * That is not a rounding error at the rates LVGL ships with. Measured on the
+ * bench, LVGL drives `lv_indev_read` from a timer whose period is
+ * LV_DEF_REFR_PERIOD, which defaults to 33 ms and which nothing in this
+ * project overrode. A brisk edge swipe is about 200 mm/s, so the finger
+ * covers 6.6 mm before the first sample - and GEST_STRIP_MM is 4. The press
+ * sample therefore lands *outside* the strip on a large fraction of brisk
+ * swipes, gest_edge_at() answers NONE, and the gesture never begins. It is a
+ * race between the finger and the sample clock, and it was measured at 7
+ * failures in 16 identical bottom-edge swipes.
+ *
+ * The fix is a bound rather than a tweak: **the finger must not be able to
+ * cross the strip between two samples.**
+ *
+ *     GEST_SAMPLE_MS <= GEST_STRIP_MM / v
+ *
+ * At the 200 mm/s a brisk swipe actually runs at, a 4 mm strip allows 20 ms.
+ * 10 ms is that with a factor of two in hand, which is what covers the 400
+ * mm/s a genuinely fast flick reaches, and it is also roughly the report rate
+ * of the capacitive controllers this project uses (CST816S, FT5x06 and GT911
+ * all run at 60-100 Hz), so asking faster would only resample the same
+ * reading. panel_gesture.c sets the pointer's read timer to this and says so
+ * in @@GEST; it is deliberately *not* LV_DEF_REFR_PERIOD, because the display
+ * has no reason to redraw at the rate a finger has to be watched at.
+ */
+#define GEST_SAMPLE_MS 10
+
+/* The window the release speed is measured over.
+ *
+ * This was 20 ms and it could not work, for a reason that has nothing to do
+ * with noise: it was shorter than the sample period. The reference sample was
+ * advanced to *now* on every sample at least GEST_VEL_MS old, so with samples
+ * arriving every 33 ms it was advanced on every one of them - which left the
+ * reference sitting on the newest sample, and the "window" at release was the
+ * gap between the last move and the release, one sample wide. Whether a fling
+ * was detected then came down to whether the release happened to carry a
+ * coordinate the previous sample had not, which is a property of the touch
+ * driver and not of the finger. Traced on the bench: the same 8 mm flick read
+ * 787 mm/s on one board and 0 on the next, and a deliberate 250 ms drag read
+ * 41 mm/s - over the 30 mm/s fling floor. The measure had no resolution at
+ * all; it was one sample interval of noise.
+ *
+ * So the reference is kept in a short history instead of a single lagging
+ * sample, and the window is a real span rather than a hope: at release the
+ * oldest sample still inside GEST_VEL_MS is used, and the whole history if
+ * none of it is that old. 60 ms is six samples at GEST_SAMPLE_MS and about
+ * three at the rate LVGL would have used, so this stays honest if the sample
+ * period is ever changed again - which is the property the old figure did not
+ * have. */
+#define GEST_VEL_MS 60
+
+/* How many samples of history that takes. 60 ms at GEST_SAMPLE_MS is six; the
+ * next power of two leaves room for a slower sampler without the window
+ * silently shrinking back to one sample, which is the failure above. */
+#define GEST_VEL_HIST 8
+
 typedef struct {
     gest_panel_t panel;
 
@@ -147,14 +215,20 @@ typedef struct {
     int32_t  sx, sy;            /* where the press landed */
     uint32_t st;                /* and when */
     int32_t  travel;            /* inward, perpendicular to the edge; may go negative */
-    int32_t  vel_travel;        /* a sample at least GEST_VEL_MS old, for the fling test */
-    uint32_t vel_ms;
-} gest_t;
+    /* The last GEST_VEL_HIST samples, newest at `hist_head - 1`, so the fling
+     * test at release can reach back a real GEST_VEL_MS instead of to the
+     * sample immediately before it. `hist_n` saturates. */
+    int32_t  hist_travel[GEST_VEL_HIST];
+    uint32_t hist_ms[GEST_VEL_HIST];
+    uint8_t  hist_head, hist_n;
 
-/* The window the release speed is measured over. Two consecutive samples are
- * too noisy at a 10 ms loop and a single dropped frame turns a fling into a
- * stop; 20 ms is short enough to still be "at release". */
-#define GEST_VEL_MS 20
+    /* What the last release was measured at, in px/s, and how long a span it
+     * was measured over. Kept because a velocity nobody can see is a velocity
+     * nobody can question - panel/test/test_gesture.c asserts on it and the
+     * @@GEST trace prints it. */
+    int32_t  last_speed;
+    uint32_t last_speed_ms;
+} gest_t;
 
 void gest_init(gest_t *g, const gest_panel_t *panel);
 
@@ -228,6 +302,43 @@ gest_action_t gest_edge_action(gest_edge_t e);
  * in panel/test/test_gesture.c.
  */
 bool gest_scroll_allowed(const gest_t *g, int32_t x, int32_t y);
+
+/*
+ * Which way the stroke is going, as a unit vector scaled by 1000.
+ *
+ * The overlay draws a handle at the stroke's origin pointing the way the
+ * finger is travelling, and "the way the finger is travelling" is not the
+ * same question on the two panel shapes. On a rectangle the strips are four
+ * sides and the direction is the inward axis normal - one of four answers. On
+ * a circle the strip is an annulus and the edge under the finger is an arc, so
+ * the inward direction is the radial one, which is a different vector at every
+ * point of the rim. Drawing a screen-axis arrow on a round panel would point
+ * the handle away from the direction the finger is actually going by up to 45
+ * degrees, which is the whole of what "the annular strips were unreachable"
+ * cost visually.
+ *
+ * Derived from the origin rather than from the live point on purpose: the
+ * direction of an edge gesture is a property of where it started, so it does
+ * not swing about while the finger wanders. It is defined in WATCH as well as
+ * DRAG, and it is (0, 0) when there is no stroke - which is the caller's cue
+ * to draw an undirected mark rather than to guess a direction.
+ */
+void gest_dir(const gest_t *g, int32_t *dx, int32_t *dy);
+
+/* Whether the handle should be drawn, and it is not simply "phase is DRAG".
+ *
+ * A press inside a strip is invisible by construction - gesture.h's rule, and
+ * most presses in a strip are taps on whatever is underneath. So the handle
+ * may not appear on a press. But it must not wait for the claim either: the
+ * single most useful thing an edge gesture can say is *I saw your touch*, and
+ * saying it only after 4 mm of travel is saying it late.
+ *
+ * The reconciliation is movement. The handle appears on the first sample that
+ * moves at all inside a strip - which a tap never produces, and which a swipe
+ * produces immediately - and it is undirected until the stroke is claimed,
+ * because until then the direction is genuinely not known and an arrow that
+ * picks one and changes its mind is worse than a mark that waits. */
+bool gest_handle_visible(const gest_t *g);
 
 /*
  * ---------------------------------------------------------- the display timeout

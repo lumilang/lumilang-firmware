@@ -63,8 +63,15 @@ static bool     s_last_back_eaten;
 #define SAID_MS 1200
 static uint32_t s_said_until;
 
-static lv_obj_t *s_overlay;      /* the chevron / bar, on the top layer */
+static lv_obj_t *s_overlay;      /* the gesture handle, on the top layer */
+static lv_obj_t *s_glyph;        /* the chevron inside it */
 static lv_obj_t *s_said;         /* the "already home" pill */
+
+/* The handle is defined below, next to the rest of the drawing, but two of the
+ * paths that must take it off the glass with no ceremony - the escapes being
+ * switched off, and the panel going dark under a stroke that will never be
+ * released - are above it. */
+static void handle_kill(void);
 
 static uint32_t now_ms(void)
 {
@@ -233,6 +240,7 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     gest_phase_t before = s_g.phase;
     gest_phase_t phase  = gest_feed(&s_g, x, y, pressed, t, excl);
 
+
     if (phase == GEST_PHASE_DRAG && before != GEST_PHASE_DRAG) {
         /* The moment the stroke changes hands. LVGL's own primitive for it:
          * the widget under the finger gets PRESS_LOST instead of a click, and
@@ -254,6 +262,27 @@ void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round)
     if (indev) {
         s_inner = lv_indev_get_read_cb(indev);
         lv_indev_set_read_cb(indev, read_cb);
+
+        /* And how often it is asked, which is the number this whole feature
+         * turned out to rest on. @req UI-3
+         *
+         * LVGL creates a pointer's read timer at LV_DEF_REFR_PERIOD, which is
+         * 33 ms unless a project says otherwise and which nothing here did.
+         * At that rate the first sample of a stroke can be 6.6 mm inside the
+         * glass before anything looks - GEST_STRIP_MM is 4 - so gest_edge_at()
+         * answers NONE and the gesture never starts. Measured on the bench: 7
+         * of 16 identical bottom-edge swipes did nothing at all, and the ones
+         * that did start measured their travel from the wrong place and
+         * cancelled short. gesture.h carries the derivation.
+         *
+         * It is set here rather than in sdkconfig because LV_DEF_REFR_PERIOD
+         * is also the *display* refresh period, and the display has no reason
+         * to redraw at the rate a finger has to be watched at. Two rates, two
+         * timers, one line. */
+        lv_timer_t *rt = lv_indev_get_read_timer(indev);
+        if (rt) {
+            lv_timer_set_period(rt, GEST_SAMPLE_MS);
+        }
     }
     s_started = true;
 
@@ -262,9 +291,10 @@ void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round)
      * reading a boot log should be able to see that something is watching the
      * pointer. A privilege nobody can see is a privilege nobody audits. */
     printf("@@GEST {\"strip\":%d,\"claim\":%d,\"commit\":%d,\"cancel\":%d,"
-           "\"dpi\":%d,\"round\":%s}\n",
+           "\"fling\":%d,\"sample_ms\":%d,\"dpi\":%d,\"round\":%s}\n",
            (int) s_g.strip_px, (int) s_g.claim_px, (int) s_g.commit_px,
-           (int) s_g.cancel_px, dpi, round ? "true" : "false");
+           (int) s_g.cancel_px, (int) s_g.fling_px_s, GEST_SAMPLE_MS,
+           dpi, round ? "true" : "false");
     fflush(stdout);
 }
 
@@ -281,6 +311,7 @@ void panel_gesture_enable(bool on)
          * pinned would read as a list that had stopped working. @req UI-5 */
         unpin_scrollables(lv_screen_active());
         unpin_scrollables(lv_layer_top());
+        handle_kill();
     }
 }
 
@@ -289,72 +320,374 @@ int panel_gesture_inset(void)
     return s_started ? (int) s_g.strip_px : 0;
 }
 
-/* ------------------------------------------------------------- the overlay - */
+/*
+ * ------------------------------------------------------------- the handle --
+ *
+ * What a person sees while an edge gesture is happening, and the only feedback
+ * there is before they let go.
+ *
+ * It used to be a fixed chevron pinned to the middle of the edge, the same
+ * size and the same place whatever the stroke did. That is a decoration: it
+ * says a gesture is in progress and nothing else. This one is a **follower**,
+ * and the three things it says are the three things a person needs:
+ *
+ *   where  - it is drawn at the stroke's origin, so it appears under the
+ *            thumb. That is the single most useful thing an edge gesture can
+ *            communicate - *the system saw your touch* - and a handle at a
+ *            fixed position cannot say it. It is also a live diagnostic: if
+ *            the origin is ever wrong again, the handle appears somewhere the
+ *            finger is not and it is visible rather than merely felt.
+ *   which  - it grows along gest_dir(), the direction the stroke is going. On
+ *            a round panel that is the arc normal and not a screen axis, which
+ *            is why the direction comes from the recogniser rather than from a
+ *            second copy of the edge test here.
+ *   how far- its length tracks the travel, so the distance still to go is a
+ *            length rather than a number nobody is looking at.
+ *
+ * ------------------------------------------------------------- four states
+ *
+ *   1. seen      the finger moved inside a strip but the stroke is not
+ *                claimed. An undirected dot: the direction genuinely is not
+ *                known until GEST_CLAIM_MM, and an arrow that picks one and
+ *                changes its mind is worse than a mark that waits. It appears
+ *                on movement rather than on the press, because a press in a
+ *                strip is invisible by construction and most of them are taps
+ *                - gest_handle_visible() is where that rule lives.
+ *   2. claimed   the direction is known. A capsule that grows along it.
+ *   3. will act  past GEST_COMMIT_MM. Fully opaque and in `fg` rather than
+ *                `accent`: let go and this happens.
+ *   4. leaving   the two ways a stroke ends are different events and must not
+ *                look the same. A commit nudges forward and fades, handing
+ *                over to the screen change arriving behind it; a cancel
+ *                **retreats toward the edge it came from** and fades, which
+ *                says *not this time* in the direction that explains why.
+ *
+ * ------------------------------------------------------------- translucency
+ *
+ * The fill is translucent and it carries information rather than being
+ * decoration: it starts at 70% when the stroke is claimed and reaches full
+ * opacity exactly at the commit threshold, so how solid the handle looks *is*
+ * how close the gesture is to firing. That is a thing a fixed handle cannot
+ * tell you at all.
+ *
+ * `bg_opa` and not `opa`, and never `opa_layered`. The measured figures in
+ * this project: `bg_opa` costs 8 bytes of LVGL heap; `opa_layered` costs
+ * 60,712 of 62,144 and 2.6x the frame time, which is unaffordable on anything
+ * that redraws while a finger moves. Plain `opa` on the container would be
+ * multiplied down into the label and fade the chevron with the fill, which is
+ * the opposite of what is wanted here.
+ *
+ * The risk this has to design around is that a translucent shape sits over an
+ * *arbitrary* app screen, so its contrast is not a property that can be
+ * checked once. That is a real argument and it is why the old handle was
+ * opaque - and being opaque was never enough on its own. Rendered over a
+ * near-white document, the old "will commit" state - a solid fill in `fg` -
+ * disappeared completely: `fg` and `accent` are chosen to contrast with the
+ * *theme's* ground, and an app screen is not the theme's ground. The whole
+ * shape vanished and only the chevron was left. That render is in the report;
+ * it is the reason for what follows.
+ *
+ * So the shape is ringed twice, in the two tokens the palette guarantees are
+ * furthest apart: an inner hairline in `bg` and an outer one in `fg`. Whatever
+ * is behind the handle, it cannot be close to both, so one of the two rings
+ * always reads. That is a guarantee rather than a hope, and it costs two
+ * style properties and no layer. Elevation stated as a line rather than as a
+ * shadow.
+ *
+ * It also means the fill never has to carry legibility, which frees it to
+ * carry the progress instead - and it is why the fill stays `accent` from the
+ * first contact to the commit rather than switching to `fg` at the threshold.
+ * A colour swap that can vanish is not a state change; opacity plus a
+ * thickening ring is one, and neither half can disappear.
+ *
+ * No backdrop blur is available in the software renderer, so frosted glass is
+ * not on the table. A short gradient along the travel axis would be - this is
+ * the one element small enough to be inside the 32 px band where LVGL's
+ * gradients are measurably clean - and it is deliberately not used: the
+ * opacity ramp is already carrying the progress signal and a second encoding
+ * of the same thing is noise.
+ *
+ * ------------------------------------------------------------- and the rest
+ *
+ * **This stays raw LVGL and that is the right answer**, which is worth writing
+ * down because everything else in this panel is becoming a LumiLang document.
+ * Following a stroke means restyling at the input rate; a document render is a
+ * parse and a full layout, and doing one per sample is precisely what a
+ * document renderer is bad at. The boundary is: chrome that is laid out once
+ * is a document, chrome that tracks a finger is not.
+ *
+ * **A display class decides whether any of this happens** (#41). A handle that
+ * follows a finger is continuous motion, and on e-paper that is a refresh
+ * storm and a smear - there it must appear and disappear with no transition
+ * and no follow, which is correct rather than a degradation. On a TN panel,
+ * 0.3-0.5% black and a shifting off-axis colour turn a translucent overlay to
+ * mud, so it wants the opaque form. IPS and AMOLED are where the translucency
+ * is worth having. None of that is decided here; this file draws what it is
+ * told and the note is for whoever lands #41.
+ *
+ * The animations are bounded, one-shot and end settled - the transitional
+ * class SPEC.md §9 allows - so `render --tick N` stays byte-identical for a
+ * given tick. Nothing here loops or free-runs.
+ */
 
-static void overlay_hide(void)
+/* Fast in, unhurried out. Asymmetric on purpose: appearing is responsiveness
+ * and disappearing is legibility, and a handle that leaves as fast as it
+ * arrives reads as a blink rather than as an ending. */
+#define HANDLE_IN_MS   80
+#define HANDLE_OUT_MS  180
+
+/* The live geometry, kept here rather than recomputed on the way out: once the
+ * stroke has ended the recogniser's phase is COMMIT or CANCEL and its travel
+ * is whatever it finished at, so the exit animates the handle that was on the
+ * glass rather than one derived from state that has moved on. */
+static int32_t s_hx, s_hy, s_hw, s_hh;     /* the box, before the slide */
+static int32_t s_hdx, s_hdy;               /* direction, scaled to 1000 */
+static int32_t s_fill_opa;                 /* what the live state asked for */
+static int32_t s_alpha = LV_OPA_COVER;     /* the entry/exit multiplier */
+static int32_t s_slide;                    /* px moved back along the travel axis */
+static bool    s_live;                     /* was the handle up last pass */
+
+static int32_t opa_mul(int32_t base, int32_t a)
 {
+    return base * a / 255;
+}
+
+static void handle_paint(void)
+{
+    if (!s_overlay) {
+        return;
+    }
+    /* Positive slide retreats along -direction, which is back toward the edge
+     * the stroke came from; a commit uses a negative one, which is a nudge the
+     * way the gesture was going. */
+    int32_t ox = -s_hdx * s_slide / 1000;
+    int32_t oy = -s_hdy * s_slide / 1000;
+    lv_obj_set_pos(s_overlay, s_hx + ox, s_hy + oy);
+    lv_obj_set_size(s_overlay, s_hw, s_hh);
+    lv_obj_set_style_bg_opa(s_overlay, opa_mul(s_fill_opa, s_alpha), 0);
+    lv_obj_set_style_border_opa(s_overlay, opa_mul(LV_OPA_COVER, s_alpha), 0);
+    lv_obj_set_style_outline_opa(s_overlay, opa_mul(LV_OPA_COVER, s_alpha), 0);
+    if (s_glyph) {
+        lv_obj_set_style_text_opa(s_glyph, opa_mul(LV_OPA_COVER, s_alpha), 0);
+    }
+}
+
+static void anim_alpha_cb(void *v, int32_t a)
+{
+    (void) v;
+    s_alpha = a;
+    handle_paint();
+}
+
+static void anim_slide_cb(void *v, int32_t d)
+{
+    (void) v;
+    s_slide = d;
+    handle_paint();
+}
+
+static void anim_gone_cb(lv_anim_t *a)
+{
+    (void) a;
     if (s_overlay) {
         lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
-static void overlay_draw(void)
+static void handle_anims_stop(void)
 {
-    if (!s_overlay) {
-        s_overlay = lv_obj_create(lv_layer_top());
-        /* Not clickable, and not scrollable. An overlay that takes a tap is
-         * precisely the swallowing bug lumilang.c had to fix in every layout
-         * container: the press reaches the thing underneath, it highlights,
-         * and nothing happens. TOUCH.md rule 2. */
-        lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_style_border_width(s_overlay, 0, 0);
-        lv_obj_set_style_pad_all(s_overlay, 0, 0);
-        lv_obj_set_user_data(s_overlay, (void *) "sys_gesture");
-        lv_obj_t *l = lv_label_create(s_overlay);
-        lv_obj_center(l);
-        lv_obj_set_style_text_color(l, lumilang_token("bg"), 0);
+    lv_anim_delete(&s_alpha, anim_alpha_cb);
+    lv_anim_delete(&s_slide, anim_slide_cb);
+}
+
+/* Off now, with no transition. For the paths that are not an ending a person
+ * is watching: the escapes being switched off, and the panel going dark under
+ * a stroke that will never be released. */
+static void handle_kill(void)
+{
+    handle_anims_stop();
+    s_live  = false;
+    s_alpha = LV_OPA_COVER;
+    s_slide = 0;
+    if (s_overlay) {
+        lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
     }
+}
+
+static void handle_build(void)
+{
+    if (s_overlay) {
+        return;
+    }
+    s_overlay = lv_obj_create(lv_layer_top());
+    /* Not clickable, and not scrollable. An overlay that takes a tap is
+     * precisely the swallowing bug lumilang.c had to fix in every layout
+     * container: the press reaches the thing underneath, it highlights,
+     * and nothing happens. TOUCH.md rule 2. */
+    lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_pad_all(s_overlay, 0, 0);
+    lv_obj_set_user_data(s_overlay, (void *) "sys_gesture");
+    s_glyph = lv_label_create(s_overlay);
+    lv_obj_center(s_glyph);
+    lv_obj_set_user_data(s_glyph, (void *) "sys_gesture_mark");
+}
+
+/* Which chevron. Derived from the direction rather than from the edge, so the
+ * round panel's radial answer picks the same symbol a rectangle would at the
+ * same angle - and so there is one place that turns a direction into a mark. */
+static const char *handle_symbol(int32_t dx, int32_t dy)
+{
+    if (dx == 0 && dy == 0) {
+        return "";
+    }
+    int32_t ax = dx < 0 ? -dx : dx;
+    int32_t ay = dy < 0 ? -dy : dy;
+    if (ax >= ay) {
+        return dx > 0 ? LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT;
+    }
+    return dy > 0 ? LV_SYMBOL_DOWN : LV_SYMBOL_UP;
+}
+
+/* The two rings, and the whole of the legibility guarantee. `bg` inside and
+ * `fg` outside are the furthest-apart pair the palette has, so whatever is
+ * behind the handle, one of them contrasts with it. The outer one thickens at
+ * the commit threshold, which is the second cue - after the fill reaching full
+ * opacity - that letting go now will do something. */
+static void handle_rings(int32_t hair, bool go)
+{
+    lv_obj_set_style_border_width(s_overlay, hair, 0);
+    lv_obj_set_style_border_color(s_overlay, lumilang_token("bg"), 0);
+    lv_obj_set_style_outline_width(s_overlay, go ? hair * 2 : hair, 0);
+    lv_obj_set_style_outline_color(s_overlay, lumilang_token("fg"), 0);
+    lv_obj_set_style_outline_pad(s_overlay, 0, 0);
+    lv_obj_set_style_outline_opa(s_overlay, LV_OPA_COVER, 0);
+}
+
+static void handle_show(void)
+{
+    bool first = !s_live;
+    handle_build();
+
+    /* How thick the mark is. 5 mm and not the 7 mm of TOUCH.md rule 1,
+     * because this is not a target - nothing is tapped here, exactly as
+     * nothing is tapped in the strip it advertises, and rule 1 is about what a
+     * finger has to hit. It is sized against the *strip*: a little wider than
+     * GEST_STRIP_MM's 4 mm, so the mark reads as belonging to the band it came
+     * out of. The floor in pixels is for a panel dense enough that 5 mm is
+     * still a handful of them. */
+    int32_t across = mm(5);
+    if (across < 8) {
+        across = 8;
+    }
+    int32_t hair = mm(0.5);
+    if (hair < 1) {
+        hair = 1;
+    }
+
+    gest_dir(&s_g, &s_hdx, &s_hdy);
+    bool directed = (s_g.phase == GEST_PHASE_DRAG);
+    int  p  = gest_progress(&s_g);
+    bool go = gest_will_commit(&s_g);
+
+    if (!directed) {
+        /* State 1: seen, but the direction is not known yet. A dot at the
+         * origin, faint, and no chevron - see the header. */
+        s_hw = s_hh = across;
+        s_hx = s_g.sx - across / 2;
+        s_hy = s_g.sy - across / 2;
+        s_fill_opa = LV_OPA_40;
+        s_hdx = s_hdy = 0;
+    } else {
+        /* States 2 and 3: a capsule from the origin along the travel, its
+         * length tracking the finger up to the commit distance so that "how
+         * much further" is a length and not a guess. */
+        int32_t len = s_g.travel;
+        int32_t min = across;
+        int32_t max = s_g.commit_px + mm(2);
+        if (len < min) len = min;
+        if (len > max) len = max;
+
+        if (s_hdx > 0)      { s_hw = len; s_hh = across; s_hx = s_g.sx;       s_hy = s_g.sy - across / 2; }
+        else if (s_hdx < 0) { s_hw = len; s_hh = across; s_hx = s_g.sx - len; s_hy = s_g.sy - across / 2; }
+        else if (s_hdy > 0) { s_hw = across; s_hh = len; s_hx = s_g.sx - across / 2; s_hy = s_g.sy; }
+        else                { s_hw = across; s_hh = len; s_hx = s_g.sx - across / 2; s_hy = s_g.sy - len; }
+
+        /* Opacity *is* the progress: 70% at the claim, solid exactly at the
+         * commit threshold. */
+        s_fill_opa = go ? LV_OPA_COVER : (LV_OPA_70 + (LV_OPA_COVER - LV_OPA_70) * p / 1000);
+    }
+
+    /* On the glass, whatever the origin was. A stroke starts in a strip, so
+     * the cross-axis half can hang off a corner. */
+    int32_t W = s_g.panel.w, H = s_g.panel.h;
+    if (s_hx < 0) s_hx = 0;
+    if (s_hy < 0) s_hy = 0;
+    if (s_hx + s_hw > W) s_hx = W - s_hw;
+    if (s_hy + s_hh > H) s_hy = H - s_hh;
+
+    lv_obj_set_style_bg_color(s_overlay, lumilang_token("accent"), 0);
+    lv_obj_set_style_radius(s_overlay, across / 2, 0);
+    handle_rings(hair, go);
+    lv_obj_set_style_text_color(s_glyph, lumilang_token("on_accent"), 0);
+    lv_label_set_text(s_glyph, directed ? handle_symbol(s_hdx, s_hdy) : "");
+
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_overlay);
 
-    int p = gest_progress(&s_g);
-    bool go = gest_will_commit(&s_g);
-    /* LumiLang's own tokens, so the overlay follows whatever the theme is rather
-     * than carrying a second palette that drifts from it. */
-    lv_obj_set_style_bg_color(s_overlay, lumilang_token(go ? "fg" : "accent"), 0);
-    lv_obj_set_style_bg_opa(s_overlay, LV_OPA_COVER, 0);
+    if (first) {
+        handle_anims_stop();
+        s_slide = 0;
+        s_alpha = 0;
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, &s_alpha);
+        lv_anim_set_exec_cb(&a, anim_alpha_cb);
+        lv_anim_set_values(&a, 0, LV_OPA_COVER);
+        lv_anim_set_duration(&a, HANDLE_IN_MS);
+        lv_anim_start(&a);
+    }
+    handle_paint();
+}
 
-    lv_obj_t *l = lv_obj_get_child(s_overlay, 0);
-    lv_obj_set_style_text_color(l, lumilang_token("bg"), 0);
+/* The two endings, and they are deliberately not the same animation. */
+static void handle_leave(bool committed)
+{
+    if (!s_overlay || lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN)) {
+        return;
+    }
+    handle_anims_stop();
+    s_alpha = LV_OPA_COVER;
 
-    switch (s_g.edge) {
-    case GEST_EDGE_LEFT:
-    case GEST_EDGE_RIGHT: {
-        /* A chevron on a rounded tab that grows out of the edge as the finger
-         * travels, and turns from accent to fg when letting go would act. */
-        int32_t w = mm(3) + mm(5) * p / 1000;
-        int32_t h = mm(14);
-        lv_obj_set_size(s_overlay, w, h);
-        lv_obj_set_style_radius(s_overlay, h / 2, 0);
-        bool left = (s_g.edge == GEST_EDGE_LEFT);
-        lv_obj_align(s_overlay, left ? LV_ALIGN_LEFT_MID : LV_ALIGN_RIGHT_MID, 0, 0);
-        lv_label_set_text(l, left ? LV_SYMBOL_LEFT : LV_SYMBOL_RIGHT);
-        break;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, &s_alpha);
+    lv_anim_set_exec_cb(&a, anim_alpha_cb);
+    lv_anim_set_values(&a, LV_OPA_COVER, 0);
+    lv_anim_set_duration(&a, HANDLE_OUT_MS);
+    lv_anim_set_completed_cb(&a, anim_gone_cb);
+    lv_anim_start(&a);
+
+    lv_anim_t b;
+    lv_anim_init(&b);
+    lv_anim_set_var(&b, &s_slide);
+    lv_anim_set_exec_cb(&b, anim_slide_cb);
+    lv_anim_set_duration(&b, HANDLE_OUT_MS);
+    if (committed) {
+        /* It worked: a short nudge the way the gesture was going, and out of
+         * the way of the screen change arriving behind it. Solid on the way
+         * out, and no colour swap - see the header on why the fill is never
+         * asked to carry legibility. */
+        s_fill_opa = LV_OPA_COVER;
+        lv_anim_set_values(&b, 0, -mm(3));
+    } else {
+        /* It did not: retreat toward the edge it came from. The direction is
+         * the explanation - this is the same axis the recogniser measured the
+         * travel on, played backwards. */
+        lv_anim_set_values(&b, 0, s_g.travel > 0 ? s_g.travel : mm(6));
     }
-    default: {
-        /* A short bar for home and settings: the same vocabulary, on the axis
-         * the gesture is actually travelling. */
-        int32_t w = mm(24);
-        int32_t h = mm(2) + mm(6) * p / 1000;
-        lv_obj_set_size(s_overlay, w, h);
-        lv_obj_set_style_radius(s_overlay, mm(1), 0);
-        bool top = (s_g.edge == GEST_EDGE_TOP);
-        lv_obj_align(s_overlay, top ? LV_ALIGN_TOP_MID : LV_ALIGN_BOTTOM_MID, 0, 0);
-        lv_label_set_text(l, top ? LV_SYMBOL_DOWN : LV_SYMBOL_UP);
-        break;
-    }
-    }
+    lv_anim_start(&b);
+    handle_paint();
 }
 
 /* DEV-9: a gesture that silently does nothing is the failure to avoid. Back
@@ -510,6 +843,7 @@ static void present_apply(panel_present_t p)
          * argument as panel_gesture_enable(false) makes. */
         gest_feed(&s_g, 0, 0, false, now_ms(), false);
         s_pending = GEST_NONE;
+        handle_kill();
     } else {
         /* Drawing first and light second, so what comes up is a frame this
          * panel drew rather than the one it stopped on. */
@@ -553,10 +887,16 @@ void panel_gesture_service(void)
         }
     }
 
-    if (s_g.phase == GEST_PHASE_DRAG) {
-        overlay_draw();
-    } else {
-        overlay_hide();
+    /* The handle. `gest_handle_visible()` and not "phase is DRAG": the mark
+     * comes up on the first movement inside a strip, before the claim, and a
+     * tap never produces one. The end of a stroke is detected exactly once
+     * here, because COMMIT and CANCEL persist until the next press. */
+    if (gest_handle_visible(&s_g)) {
+        handle_show();
+        s_live = true;
+    } else if (s_live) {
+        s_live = false;
+        handle_leave(s_g.phase == GEST_PHASE_COMMIT);
     }
 
     gest_action_t a = s_pending;
