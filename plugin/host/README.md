@@ -464,7 +464,7 @@ neither says anything about what a server would have answered.
 "There is no memory pressure" is true of the C heap and **false of LVGL's**.
 `CONFIG_LV_MEM_SIZE_KILOBYTES` comes out of the target's own `sdkconfig`
 through `plugin/host/lvconf.py`, so LVGL allocates from a pool of exactly the
-size it has on the panel - 64 KB on this project - and a screen that does not
+size it has on the panel - 192 KB on this project - and a screen that does not
 fit there does not fit here either. `harness.py os` reports the pool's state
 on every run.
 

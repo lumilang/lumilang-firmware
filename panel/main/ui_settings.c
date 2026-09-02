@@ -471,6 +471,25 @@ void ui_settings_hide(void)
     }
 }
 
+/* Registered with lumilang.c (lumilang_register_evictable()) so a document that
+ * is otherwise too big to fit the pool can reclaim this sheet's widgets
+ * before the panel refuses it. Only acts while the sheet is hidden: visible
+ * means it is what the user is looking at right now, and evicting that would
+ * trade one DEV-9 failure (a blank instead of the last thing that worked) for
+ * another. It is also, incidentally, why this is safe to call while the
+ * sheet is rendering its own document - lumilang_render_into() has already
+ * emptied the container before budget_check() can call this, so there is
+ * nothing left for a hidden check to find even in that case; a currently
+ * visible sheet is skipped regardless. lv_obj_clean() rather than
+ * lv_obj_delete(): the container stays, so the next ui_settings_show() does
+ * not have to redo the one-time setup below. */
+static void evict_sheet(void)
+{
+    if (s_sheet && lv_obj_has_flag(s_sheet, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_clean(s_sheet);
+    }
+}
+
 void ui_settings_show(void)
 {
     if (!s_sheet) {
@@ -491,6 +510,7 @@ void ui_settings_show(void)
         lv_obj_set_size(s_sheet, lv_pct(100), lv_pct(100));
         lv_obj_align(s_sheet, LV_ALIGN_TOP_MID, 0, 0);
         lv_obj_set_user_data(s_sheet, (void *) "sys_settings");
+        lumilang_register_evictable("settings-sheet", evict_sheet);
     }
 
     build();
