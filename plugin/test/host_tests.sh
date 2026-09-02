@@ -11,8 +11,12 @@
 # test_samsung_proto.c parses with cJSON, which is IDF's single file: point
 # IDF_PATH at an ESP-IDF checkout (the lab has one; so does the build
 # container) or CJSON_DIR at any directory holding cJSON.c and cJSON.h.
+#
+# test_wasm_bundle.py needs wasi-sdk: set WASI_SDK to an unpacked release (a
+# lab has it mounted at /opt/wasi-sdk/sdk).
 # @req PLG-19
 # @req PLG-21
+# @req PLG-28
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 OUT=$(mktemp -d)
@@ -51,3 +55,10 @@ fi
 $CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-tv/samsung_proto.c \
     "$CJSON/cJSON.c" -I../plugins/samsung-tv/include -I"$CJSON"
 run test_samsung_proto
+
+# The composer's bundle - N plugins in one module - read back as bytes and
+# checked against the contract: every export under its plugin's id, nothing
+# leaked, the data laid out where the host will read it. Builds the modules
+# with wasi-sdk, needs no device, and cleans up after itself.
+echo "== test_wasm_bundle"
+python3 test_wasm_bundle.py
