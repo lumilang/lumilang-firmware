@@ -186,7 +186,14 @@ static void on_wifi(bool connected)
      * Deliberately after the clock: a log stream whose lines are all stamped
      * 1970 is materially harder to read against a server-side timeline, and
      * the SNTP step is two small UDP round trips. */
+#if !PANEL_SIM
+    /* Guarded because the file is: panel_mqtt_log.c is in the hardware branch
+     * of PANEL_SRCS, so on the host and simulator tiers this symbol does not
+     * exist and an unguarded call is a link error. The emulator needs none of
+     * it - it already has a record stream and a control channel, which is the
+     * asymmetry this whole file exists to close for the board. */
     panel_mqtt_log_start(NULL);
+#endif
 
     /* Started on the first connection and never again: the watch task handles
      * losing the network by itself, and a second one would double the polling
