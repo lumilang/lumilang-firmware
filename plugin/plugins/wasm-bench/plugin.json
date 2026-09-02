@@ -1,0 +1,22 @@
+{
+  "plugin": 1,
+  "id": "wasm-bench",
+  "version": "0.1.0",
+  "title": "wasm bench",
+  "kind": "library",
+  "component": "wasm_bench",
+  "symbol": "wasm_bench_api",
+  "summary": "Opens the modules it is composed with until the heap refuses, closes them out of order, and prints what each step cost in bytes and microseconds.",
+  "requires": [
+    { "cap": "wasm", "range": "^0.2" }
+  ],
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "reduce the RAM a WASM module costs while open and find how many can be resident at once",
+    "source": "plugin/plugins/wasm-bench",
+    "tested_against": ["plugin/test/test_boundaries.py"],
+    "note": "Exists because the numbers PLG-12 records were measured one module at a time, by hand, and a lever that helps one instance can hurt the tenth. This puts the measurement in the image so that every change to cap_wasm or a module's link line is a re-run rather than a re-derivation. It reads the wasm-add and calculator-wasm modules straight out of their own components, so it has to be composed with both."
+  },
+  "runtime_bounds": "test-only. A library plugin with no view that, at init, opens modules until cap_wasm_open() returns NULL. Composing it into a shipping image would run the heap to exhaustion at boot."
+}
