@@ -164,9 +164,12 @@ Three fields the console stream did not carry before, all of them from
 `shape` is new to the renderer as well. It cannot be derived from a
 resolution, which is why the `round` size class had been declared, patchable
 by any document, and never activated by anything since size classes existed.
-`lumilang_set_shape()` now activates it; the host passes `--shape round`, and a
-real panel is still `rect` because `panel_config_t` carries a diagonal and no
-shape. That gap is in the board files, not here.
+`lumilang_set_shape()` activates it, and it is now the board's own fact rather
+than the host's: `panel.shape` in a board file reaches `panel_config_t`
+through `boardgen.py` and the probe's handover, and `panel_display_start()`
+hands it to the renderer before the first layout (`HW-11`). The host's
+`--shape round` still stands where a scenario's board says nothing, which is
+what makes a round document viewable here at all.
 
 The two producers were checked against each other on the same screen: 43
 widget records, byte-identical, and `uicheck.py` returns the same verdict —
@@ -380,13 +383,18 @@ probation check had never been executed anywhere but on a board.
   `panel-setup-2234` and the portal serves its page. It is the screen that
   never appears. Same design question as the heap, and not fixed here either.
 
-- **`panel_config_t.diagonal_mm` is written by nothing and read by nothing.**
-  `panel_dpi()` is built around it, `panel.h` says it comes from the board
-  file or from WEB-3's flashing page, and `panel_config_store()` never writes
-  it while `panel_config_load()` never reads it. So every board on the
-  hardware path lays out at the stated 150 dpi default, and every millimetre
-  in `lumilang/TOUCH.md` is off by whatever that board's real density is. Only
-  the bench sets it, from `BOARD_DIAGONAL_MM`. Recorded rather than fixed.
+- ~~**`panel_config_t.diagonal_mm` is written by nothing and read by
+  nothing.**~~ Fixed under `HW-11`. It was true and it was fleet-wide: every
+  board on the hardware path laid out at the 150 dpi default while the two
+  panels this project owns are 165 and 167, so every millimetre in
+  `lumilang/TOUCH.md` was off in the same direction with nothing on screen that
+  looked wrong. A board file now states `panel.shape` and either
+  `panel.width_mm`/`height_mm` or `panel.diagonal_mm`; `boardgen.py` generates
+  them, the probe's handover carries them, `panel_config_store()` writes them
+  and `panel_config_load()` reads them. A board that states none of it still
+  gets the 150 default and now says so on the console. The finding is kept
+  rather than deleted because the shape of it is the point: an unused field
+  with a plausible comment is the most expensive kind of half-built.
 
 - **`panel_wifi.c` and `panel_ota.c` call `esp_restart()` without declaring
   it.** They get the declaration through `freertos/FreeRTOS.h`, which on the

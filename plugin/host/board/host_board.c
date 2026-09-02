@@ -163,12 +163,33 @@ esp_err_t panel_display_start(const panel_config_t *c)
                  c->height);
         return err;
     }
+    /* @req HW-11
+     *
+     * The same call panel_display.c makes at the same point, with one
+     * difference that is the whole point of this tier: `--shape round` is how
+     * a document drawn for a round panel can be looked at at all, and there is
+     * no board here to contradict it. So a board that states a shape wins -
+     * that is a fact about a panel - and where a scenario's board says
+     * nothing, the shape the harness was asked for stands rather than being
+     * overwritten with an assumed "rect".
+     *
+     * bring_up() has already applied the harness's shape; this only replaces
+     * it when the configuration is carrying a real one. */
+    if (c->shape[0]) {
+        lumilang_set_shape(c->shape);
+    }
     /* Dark until there is something to show, which is what panel_display.c
      * does and what makes the first backlight change observable. */
     panel_display_backlight(false);
     board_touch_init(NULL);
-    ESP_LOGI(TAG, "%s: %dx%d over %d mm, in memory", c->id, c->width, c->height,
-             c->diagonal_mm);
+    if (c->width_mm > 0 && c->height_mm > 0) {
+        ESP_LOGI(TAG, "%s: %dx%d over %dx%d mm, %s, in memory", c->id,
+                 c->width, c->height, c->width_mm, c->height_mm,
+                 lumilang_shape());
+    } else {
+        ESP_LOGI(TAG, "%s: %dx%d over %d mm of diagonal, %s, in memory", c->id,
+                 c->width, c->height, c->diagonal_mm, lumilang_shape());
+    }
     return ESP_OK;
 }
 

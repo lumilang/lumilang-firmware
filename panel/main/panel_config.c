@@ -54,6 +54,16 @@ static void fallback(panel_config_t *c)
     c->bgr = true;
     c->touch_sda = 38;
     c->touch_scl = 39;
+    /* @req HW-11. The physics, transcribed from boards/dlc35010r.yml the same
+     * way every pin above it was: 88.9 mm of diagonal - 3.5 in, the vendor's
+     * own product name - rounded to whole millimetres, and a rectangular TFT.
+     * 480x320 over 89 mm is 165 dpi, so a board that comes up on the
+     * compiled-in configuration lays out at the density it actually has
+     * rather than at the 150 fallback. tools/test_boards.py checks this pair
+     * against the board file, because a hand-copied fact is a fact that can
+     * drift. */
+    c->diagonal_mm = 89;
+    strlcpy(c->shape, "rect", sizeof(c->shape));
     c->from_nvs = false;
 }
 
@@ -141,6 +151,18 @@ esp_err_t panel_config_load(panel_config_t *out)
     out->invert     = get_bool(h, "invert");
     get_i32(h, "tsda", &out->touch_sda, -1);
     get_i32(h, "tscl", &out->touch_scl, -1);
+    /* @req HW-11. A stored configuration written before these existed simply
+     * has none of them, which reads back as 0 and "" - a board that says
+     * nothing, which panel_dpi() and panel_shape() already handle out loud.
+     * That is the whole migration: an older board in a drawer does not become
+     * unreadable, it becomes a board with no stated physics. */
+    get_i32(h, "wmm", &out->width_mm, 0);
+    get_i32(h, "hmm", &out->height_mm, 0);
+    get_i32(h, "dmm", &out->diagonal_mm, 0);
+    n = sizeof(out->shape);
+    if (nvs_get_str(h, "shape", out->shape, &n) != ESP_OK) {
+        out->shape[0] = '\0';
+    }
     n = sizeof(out->touch_controller);
     if (nvs_get_str(h, "tctrl", out->touch_controller, &n) != ESP_OK) {
         out->touch_controller[0] = '\0';
@@ -245,6 +267,10 @@ esp_err_t panel_config_store(const panel_config_t *c)
     put_bool(h, "invert", c->invert);
     put_i32(h, "tsda", c->touch_sda);
     put_i32(h, "tscl", c->touch_scl);
+    put_i32(h, "wmm", c->width_mm);          /* @req HW-11 */
+    put_i32(h, "hmm", c->height_mm);
+    put_i32(h, "dmm", c->diagonal_mm);
+    nvs_set_str(h, "shape", c->shape);
     nvs_set_str(h, "tctrl", c->touch_controller);
     put_i32(h, "rpclk", c->rgb.pclk_hz);
     put_i32(h, "rhpw", c->rgb.hpw);
@@ -339,16 +365,30 @@ void panel_config_report(const panel_config_t *c)
              c->swap_xy, c->mirror_x, c->mirror_y, c->bgr, c->swap_bytes);
     ESP_LOGI(TAG, "  touch %s",
              c->touch_sda >= 0 ? "on the I2C bus the probe found" : "none");
+    /* @req HW-11. Printed beside the pin map rather than only when a density
+     * is asked for, because "what does this board think it is" is one
+     * question and the answer is incomplete without its physics. */
+    if (c->width_mm > 0 && c->height_mm > 0) {
+        ESP_LOGI(TAG, "  %dx%d mm of glass, %s", c->width_mm, c->height_mm,
+                 c->shape[0] ? c->shape : "shape not stated");
+    } else if (c->diagonal_mm > 0) {
+        ESP_LOGI(TAG, "  %d mm of diagonal, %s", c->diagonal_mm,
+                 c->shape[0] ? c->shape : "shape not stated");
+    } else {
+        ESP_LOGW(TAG, "  no physical size stated, so every millimetre in "
+                      "lumilang/TOUCH.md is converted at a guess");
+    }
 }
 
-/* @req UI-1
+/* @req UI-1 @req HW-11
  *
  * Density, which is the unit lumilang/TOUCH.md is written in.
  *
  * A touch target is a property of the finger and not of the framebuffer, so
  * the guide states sizes in millimetres and something has to convert them. The
  * arithmetic is the diagonal in pixels over the diagonal in inches; the only
- * interesting part is what happens when the board never said how big it is.
+ * interesting part is where the diagonal in inches comes from, and what
+ * happens when the board never said how big it is.
  *
  * 150 is mid-range for the rectangular boards this project owns - they measure
  * 167, 165 and 133 - so a panel that was never told still lays out sensibly.
@@ -356,33 +396,96 @@ void panel_config_report(const panel_config_t *c)
  * is logged rather than assumed quietly: on a 1.43" AMOLED the true density is
  * 461, and a target sized against 150 comes out at a quarter of a fingertip.
  */
+
+/* The physical diagonal in millimetres, from whichever statement the board
+ * made, and 0 from a board that made none.
+ *
+ * The width-and-height pair wins where it exists, because it is the stronger
+ * statement: a diagonal has to be combined with the resolution to get a
+ * density, and doing that assumes the pixels are square. Deriving the
+ * diagonal back out of the pair is not the same assumption - it is Pythagoras
+ * on two measured lengths - and it keeps one density for the panel, which is
+ * what lumilang_set_dpi() takes and what a millimetre in TOUCH.md means in
+ * either axis. */
+static double physical_diag_mm(const panel_config_t *c)
+{
+    if (c->width_mm > 0 && c->height_mm > 0) {
+        return sqrt((double) c->width_mm * c->width_mm +
+                    (double) c->height_mm * c->height_mm);
+    }
+    return c->diagonal_mm > 0 ? (double) c->diagonal_mm : 0.0;
+}
+
 int panel_dpi(const panel_config_t *c)
 {
     static bool said;
 
-    if (!c || c->diagonal_mm <= 0 || c->width <= 0 || c->height <= 0) {
+    double mm = c ? physical_diag_mm(c) : 0.0;
+    if (!c || mm <= 0 || c->width <= 0 || c->height <= 0) {
         if (!said) {
             said = true;
             ESP_LOGW(TAG, "no physical size for this panel, so density is a "
                           "guess: assuming %d dpi. Touch targets asked for in "
                           "millimetres will be wrong in proportion - badly so "
-                          "on a small dense panel. The board file's "
-                          "diagonal_inch, or the flashing page, is where this "
-                          "comes from.", PANEL_DPI_DEFAULT);
+                          "on a small dense panel. boards/*.yml is where this "
+                          "comes from: panel.width_mm and panel.height_mm, or "
+                          "panel.diagonal_mm. The flashing page can carry them "
+                          "too.", PANEL_DPI_DEFAULT);
         }
         return PANEL_DPI_DEFAULT;
     }
 
     double diag_px = sqrt((double) c->width * c->width +
                           (double) c->height * c->height);
-    double diag_in = c->diagonal_mm / 25.4;
+    double diag_in = mm / 25.4;
     int dpi = (int) ((diag_px / diag_in) + 0.5);
 
     if (!said) {
         said = true;
-        ESP_LOGI(TAG, "panel is %dx%d over %d mm: %d dpi, so 7 mm is %d px",
-                 c->width, c->height, c->diagonal_mm, dpi,
-                 (int) ((7.0 * dpi / 25.4) + 0.5));
+        if (c->width_mm > 0 && c->height_mm > 0) {
+            ESP_LOGI(TAG, "panel is %dx%d over %dx%d mm: %d dpi, so 7 mm is "
+                          "%d px", c->width, c->height, c->width_mm,
+                     c->height_mm, dpi, (int) ((7.0 * dpi / 25.4) + 0.5));
+        } else {
+            ESP_LOGI(TAG, "panel is %dx%d over %d mm of diagonal: %d dpi, so "
+                          "7 mm is %d px (a diagonal assumes square pixels; "
+                          "a board that publishes its active area should "
+                          "state width_mm and height_mm instead)",
+                     c->width, c->height, c->diagonal_mm, dpi,
+                     (int) ((7.0 * dpi / 25.4) + 0.5));
+        }
     }
     return dpi;
+}
+
+/* @req HW-11
+ *
+ * Shape, which nothing can derive.
+ *
+ * Every other size class lumilang.c resolves comes out of the resolution. This
+ * one cannot: 240x240 is a 1.28" round panel or a 2.4" square one, and the
+ * framebuffer is identical. So `round` sat first in CLASS_ORDER from the day
+ * size classes existed with nothing on a device able to turn it on, and a
+ * document that patches on it was unreachable on hardware.
+ *
+ * "rect" is the assumption for a board that says nothing, and it is announced
+ * for the same reason the density is: it is right for almost every panel and
+ * wrong in a way nothing downstream can notice. A round panel silently
+ * treated as rectangular puts its navigation in corners that are not there.
+ */
+const char *panel_shape(const panel_config_t *c)
+{
+    static bool said;
+
+    if (c && c->shape[0]) {
+        return c->shape;
+    }
+    if (!said) {
+        said = true;
+        ESP_LOGW(TAG, "this board does not say what shape it is, so rect is "
+                      "assumed. On a round panel that puts widgets in corners "
+                      "the glass does not have. boards/*.yml is where this "
+                      "comes from: panel.shape, rect or round.");
+    }
+    return "rect";
 }
