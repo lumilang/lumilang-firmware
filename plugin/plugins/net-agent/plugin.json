@@ -78,5 +78,5 @@
     "note": "Written in this lab against NET-4. The request it was generated from was not captured at the time, and BIZ-9 is explicit that provenance is recorded at creation rather than reconstructed later - so this says unrecorded instead of guessing."
   },
   "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime.",
-  "icon": ""
+  "icon": ""
 }

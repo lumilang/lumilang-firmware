@@ -42,5 +42,5 @@
     "note": "Written on request against NET-1/NET-2/NET-3. The scope model and the audit record shape are ported from netscout so that a device record and a companion record describe the same authorisation the same way; netscout itself is this repository's own code, not a third party's."
   },
   "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). The scope bounds the network work this code chooses to do; nothing bounds the code.",
-  "icon": ""
+  "icon": ""
 }

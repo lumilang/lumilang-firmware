@@ -19,5 +19,5 @@
     "note": "The reference app plugin, written in this lab. Same unrecorded request as net-agent, for the same reason."
   },
   "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime.",
-  "icon": "\uf017"
+  "icon": ""
 }
