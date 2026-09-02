@@ -25,6 +25,10 @@
     {
       "header": "esp_log.h",
       "why": "The tag and level for this plugin's own diagnostics. Declared rather than free because a log line is exactly where a credential leaks (BIZ-4), so the list of plugins that can write one is worth being able to read. A `log` capability carrying the redaction rule would retire this entry across the fleet."
+    },
+    {
+      "header": "sdkconfig.h",
+      "why": "CONFIG_IDF_TARGET, to refuse a catalogue entry composed for a different chip before it is ever offered as a button (OTA-3). Not a network or hardware surface - it is a build-time string this component was compiled with, the same way store_url.c's PANEL_STORE_ORIGIN is a compiled-in constant - so there is nothing here for a capability to mediate."
     }
   ],
   "provides": [],

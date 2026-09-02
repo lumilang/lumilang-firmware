@@ -96,13 +96,16 @@ steps:
     # that is asserted rather than assumed.
     do: drag
     target: set_wifi
-    # 128 px, which scrolls 122 once the 2 mm drag threshold is taken off it.
+    # 188 px, which scrolls 182 once the 2 mm drag threshold is taken off it.
     # The figure is chosen by the step after this one - it is what puts
     # `set_restart` inside the bottom strip - and it was 60 until the sheet
     # grew a row for the set id, then 78 until it grew the two-line clock
-    # block under the Wi-Fi row. Any drag past the threshold proves what this
-    # step is about; the length is the next step's business.
-    dy: -128
+    # block under the Wi-Fi row, then 128 until it grew the OTA row (#54) -
+    # `set_restart`'s own document position moved from 349 to 409, measured
+    # from a real dump rather than estimated. Any drag past the threshold
+    # proves what this step is about; the length is the next step's
+    # business.
+    dy: -188
     expect:
       # LVGL decided this press was a scroll, and it names the view it moved.
       scrolled: set_sheet
@@ -123,7 +126,7 @@ steps:
     # the numbers and the panel's only guaranteed way home would be swallowed
     # by whatever list happened to be at the bottom of the screen.
     #
-    # The step before it is what makes this reachable: 122 px of scroll puts
+    # The step before it is what makes this reachable: 182 px of scroll puts
     # `set_restart` at y 227, so a press at 236 lands on a real control inside
     # the strip - and `set_restart` is the honest one to land on, because a
     # stroke that reached it would reboot the board. `ota: {restarts: 0}` is
@@ -162,6 +165,20 @@ steps:
     dy: 150
     expect:
       dispatched: []
+      present: [set_wifi, set_light]
+
+  - name: scroll-to-light
+    # The OTA row (#54) pushed set_light past the 240 px fold on a freshly
+    # opened sheet (y 269, viewport 240) - present in the tree per the step
+    # above, but nothing is drawn there to tap. Opening further does not
+    # scroll the content (tried; the two gestures are independent), so this
+    # is the same content-drag drag-a-row already uses, just enough to bring
+    # set_light on screen for the twitch-tap step that follows.
+    do: drag
+    target: set_wifi
+    dy: -80
+    expect:
+      scrolled: set_sheet
       present: [set_wifi, set_light]
 
   - name: a-twitch-is-still-a-tap
