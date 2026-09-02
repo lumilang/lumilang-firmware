@@ -72,6 +72,83 @@ This list is the price of the speed, and it is not short. A green run here is
 evidence about a plugin's logic and its layout. It is not evidence that the
 plugin works.
 
+### The matrix
+
+The list below this table is descriptive and it stays, because the reasoning
+is the useful part. What was missing was the second column. A limit written
+down as *uncovered* is a decision; a limit merely described is a surprise
+waiting for whoever meets it next. So: for every limit, what closes it, or
+nothing does and here is why.
+
+Read "nothing, deliberately" as a decision this project has taken and is
+prepared to defend, and "nothing, open" as a hole with an issue number.
+
+| # | What gets past this harness | What catches it | Where |
+|---|---|---|---|
+| 1 | **Word size.** A struct laid out from pointers, a buffer sized from `sizeof`, a ceiling derived from an allocator's pointer-sized control words | `tools/wasmsim/wasmsim.py check` — the renderer and all 459 LVGL sources compiled for wasm32, where a pointer, a `long` and a `size_t` are 4 bytes as on xtensa and riscv32, and every document rendered both ways | `os-e2e`, every push |
+| 2 | **The rest of the target ABI.** `uint32_t` is `unsigned int` here *and on wasm32*, and `long unsigned int` on both ESP compilers — which is exactly the escape in `24f08f4` | `plugc size`, by hand before pushing anything generated. `wasmsim.py abi` prints the table so the gap is visible rather than remembered | nothing on a push — **open, #55** |
+| 3 | **Concurrency.** A missing `volatile`, a torn read, a lost wakeup, a priority inversion, a deadlock, a stack that fits 8 MB and not 5120 bytes | nothing, deliberately. Tier 3 can hit a race by luck and cannot be made to. The determinism is what makes every other answer here reproducible, and this is its price | — |
+| 4 | **C-heap pressure.** An allocation that fails on a C3 and succeeds here; the failure path nobody tests | nothing, deliberately — PLG-15 is not testable at this tier. **LVGL's pool is the exception**: it is the target's own `CONFIG_LV_MEM_SIZE_KILOBYTES` and a screen that does not fit there does not fit here | board, tier 3 |
+| 5 | **Flash budget.** A host object is not a target object | `plugc size`, and the real cross build | `panel`, `probe` jobs |
+| 6 | **Capability fidelity.** A double that lies about what the real capability does | `harness.py contract` — one file, compiled into this harness against the doubles and into `plugin/plugins/cap-contract` against the real capabilities under QEMU; `test_boundaries.py` for the surface | `os-e2e` (host half) and tier 3 (device half) |
+| 7 | **Protocol conformance** against a real device — TLS, real HTTP, a real SSDP packet | nothing, **open — PLG-20**. A double sits at the capability boundary and records what the plugin passed, not what went on the wire | — |
+| 8 | **Real time and real entropy** | nothing, deliberately. The clock does not move and the seed repeats so that output carrying a timestamp can be asserted on | — |
+| 9 | **The link.** A symbol that resolves here and not there — fonts did exactly this, `ccebd57` | the real cross link | `panel` job, tier 3 |
+| 10 | **LVGL's configuration going stale** against the set it was copied from | `lvconf.py check`, run by `harness.py doctor` | `os-e2e`, every push |
+| 11 | **Bit-exact pixels.** The compiler, the optimisation level and the word size can move a rounded division by a pixel | nothing, deliberately — treat a screenshot as evidence about layout. Since #56 the *word size* half is covered: `wasmsim check` requires the PNGs to be identical byte for byte between 64-bit and 32-bit | `os-e2e` |
+| 12 | **NVS as a medium.** Wear, a power cut between commit and boot, page compaction, a truncated partition | nothing, deliberately. A scenario can ask for the state; none of it can happen on its own | board |
+| 13 | **The partition table and the bootloader.** No second slot, no ota_data, no offsets; OTA-2's signing does not exist here | tier 3 for the boot, the board for the rest. Signing: nothing, **open — OTA-2** | — |
+| 14 | **The radio.** An authmode this build cannot negotiate, a wedged driver, a router that answers ARP and drops TLS | nothing, deliberately — a test that wanted a real radio would need a radio | board |
+| 15 | **Everything below `board.h`.** A backlight on the wrong pin, a frame shifted by a pixel clock, an i80 map under RGB names | tier 3 for the bench machine only; the two boards this project owns are the bench's, and neither is checked | board — **open** |
+| 16 | **The console as a wire.** Baud, framing, the driver's ring, and a log line sharing the UART with a protocol line | nothing, deliberately | board |
+| 17 | **The second core.** `xTaskCreatePinnedToCore` records the core and ignores it; `portENTER_CRITICAL` is a no-op, so every bug `net_console.c`'s spinlocks exist to prevent is unreachable | nothing, deliberately — same decision as row 3 | — |
+
+### Three classes that were not on this list at all
+
+They are the reason issue #56 exists: in one day the tiers above stayed green
+while a user found two faults on a board, CI found a third and an agent found
+a fourth. Sorting the escapes produced four classes, and only one of them was
+already written down here.
+
+| # | The class | What catches it | Where |
+|---|---|---|---|
+| A | **This harness proves determinism, not correctness.** `render` writes a PNG and a tree dump, and two runs are compared *to each other*. Nothing compares a render to a reference. Tofu is byte-identical between runs; so is a screen that regressed three merges ago | partly. `lumilang/glyphcheck.py` closes the tofu instance by arithmetic — every codepoint a document names must be in the cmap of the face its role resolves to. `uicheck` grades a dump against `TOUCH.md`, and since #56 **the panel's own three screens are graded on every push at every geometry in TOUCH.md section 13**. But no image is compared to a reference image: **LAB-5 is open**, and it is the largest single piece of coverage this tree is missing | `validate`, `os-e2e` |
+| B | **This harness tests a set it composed, not the artifact that ships.** The scenario composes a set in the harness and drives it, so the *loop* is proven; nothing asks whether the image a person flashes is that thing. The published firmware once contained no plugins at all | partly. `8bbf83a` reads `g_plug_set_id` and `g_plug_count` out of the published binary, which closes that instance. The general form — every claim a check makes about a set is a claim about the harness's set — **is not closed, and nothing is watching it** | `pages` job, for one property |
+| C′ | **A tool that stands in for the build is as wrong as a host that stands in for the target.** This is row 1 one level out, and it is the sharper statement of the two. `plugc size` compiles every source with the target compiler and *without the component's own `target_compile_definitions`*, so it reports a broken build for a plugin that builds (#55). The flashing page's test harness wrote zero-byte firmware stand-ins and broke the day validity grew to include a version descriptor (`f8f3e68`) | the second instance is fixed and has a test. The first is **open, #55**. Nothing checks a stand-in against the thing it stands in for, in general, and there are at least four stand-ins in this tree: `plugc size`, `tools/pageharness.js`, this harness, and `tools/wasmsim` | — |
+| D | **Nothing here asserts about absence.** `dlna-renderer` made two SOAP round trips on the UI thread out of `event()`; a tap froze the panel for an HTTP timeout. It was found by migrating the plugin, not by a check, because no check asks "did anything block here" | partly. `@@VERB` lets a scenario say "no verb was dispatched". "Nothing blocked in `event()`" and "no allocation happened on this path" have no expression at all — **open**. A suite that can only assert that things happened cannot see a bug whose fault *is* the extra thing that happened | — |
+
+### The rule the second row is about
+
+> A check that runs against something the harness built proves **the harness**.
+> A check that runs against the artifact we publish proves **the product**.
+
+Both are worth having and they answer different questions, so neither replaces
+the other. Only the second one should be allowed to gate a release. Everything
+in this file is the first kind, which is why tier 3 and the `pages` job's
+read-back of the published binary are not optional and never become so however
+green this gets.
+
+### What the new checks do not cover either
+
+Written here on the day they were added, because a check's own limits go stale
+fastest:
+
+- **The OS screens are graded at five geometries and one density.** `harness.py
+  os` takes `--size` and `--shape` and has no `--dpi`, so every dump says 150
+  dpi — while the 466x466 panel is 461 and the 240x240 round one is 265. The
+  rules that do not convert millimetres (TOUCH-13's corners, UI-11's contrast)
+  are graded correctly; every rule that does (TOUCH-16, the target-size rules
+  in section 13) is being graded against a density no panel in the table has.
+  Closing it is a `--dpi` on `harness.py os` and a fourth column in the loop.
+- **`wasmsim check` is not the target's compiler.** Row 2 above. It is a
+  second 32-bit ABI that agrees with the targets on the three widths that
+  matter most and disagrees on stdint's spellings; `wasmsim.py abi` prints
+  exactly where.
+- **The graded screens are the OS's.** A plugin's own screens are still graded
+  only when somebody runs `harness.py render --dump` and looks.
+
+### The same list, in words
+
 **The host is 64-bit.** Every target in `plugin/targets.json` is 32-bit. A
 pointer is 8 bytes here and 4 there, `long` is 8 here and 4 there, `size_t` and
 `ptrdiff_t` with them. So: a struct's size and its field offsets differ, a
@@ -79,10 +156,35 @@ buffer sized from `sizeof` differs, an overflow that wraps a 32-bit `long` does
 not wrap here, and a `%ld` that is correct here is wrong there. Building the
 harness `-m32` would remove most of this and `harness.py doctor` checks whether
 that is possible; on this lab it is not, because there is no 32-bit libc
-installed. **Use `plugc size` for the cross-compile check** — it compiles every
-plugin source with the *target* compiler, at 32 bits, with the real flags and
-`-Werror=all`, in under a second, and that is where a 32-bit type error will
-actually show up.
+installed.
+
+Two things now stand where `-m32` would have. **`tools/wasmsim/wasmsim.py
+check` runs on every push** and compiles the renderer, the theme and all 459
+LVGL sources for `wasm32-wasip1`, where a pointer, a `long` and a `size_t` are
+four bytes exactly as they are on xtensa and riscv32 — then renders every
+document in the tree at every geometry both ways and requires the tree dumps
+and the PNGs to be identical. That is the arithmetic half, and it is a build
+failure rather than a warning in a README. It already found one real
+divergence: `lumilang_max_nodes()` derives the document ceiling from the pool the
+build actually has, and TLSF's control structures are pointer-sized, so this
+host reports 63,080 bytes and a ceiling of 77 where the wasm32 build reports
+64,156 and 79 (measured in `dd11c47`). **79 is the number a board enforces**,
+and 77 is an artefact of this machine being wide.
+
+And **`plugc size` is still the cross-compile check**, because wasm32 is a
+*different* 32-bit ABI rather than the target's: it spells `uint32_t`
+`unsigned int`, as this host does, where both ESP compilers spell it `long
+unsigned int` — which is precisely the escape in `24f08f4`. `plugc size`
+compiles every plugin source with the *target* compiler, at 32 bits, with the
+real flags and `-Werror=all`, in under a second, and that is where a 32-bit
+*type* error will actually show up. `wasmsim.py abi` prints the two facts side
+by side so nobody has to hold them in their head:
+
+                       ptr  long  size_t          uint32_t
+    host (cc)            8     8       8      unsigned int
+    wasm32-wasip1        4     4       4      unsigned int
+    esp32s3 (xtensa)     4     4       4 long unsigned int
+    esp32c3 (riscv32)    4     4       4 long unsigned int
 
 **There is no scheduler.** Tasks are real threads handed a baton, so exactly
 one runs at a time and only at points a test chooses. That makes every run
@@ -174,6 +276,26 @@ what makes a round document viewable here at all.
 The two producers were checked against each other on the same screen: 43
 widget records, byte-identical, and `uicheck.py` returns the same verdict —
 17 touch targets, 10 errors, 21 advisories — from either one.
+
+### And the grading runs on a push now
+
+`harness.py os --screen lock|clock|wifi` puts one of the panel's own screens
+on the glass and writes its dump. Until #56 those dumps were produced on
+demand and a person read them, which is how the regression in #45 — buttons
+whose corners fall off a round panel, and a primary button whose label sits
+below the contrast floor — reached `main` and stayed for three merges.
+
+The `os-e2e` job now renders all three screens at all five panels in
+`lumilang/TOUCH.md` section 13, both shapes, and puts the fifteen dumps through
+`lumilang/uicheck.py`. Fifteen renders, about ten seconds warm, and the PNGs and
+dumps upload as an artefact from a red run as well as a green one. It is not a
+golden-image check — LAB-5 is still open and still the right answer to class A
+— but it grades every rule in `TOUCH.md` that survives without a reference
+image, which is most of them, and a failure names the widget and the rule
+rather than a pixel count.
+
+Its own limits are in the matrix above: one density for five geometries, and
+the OS's screens only.
 
 ## The doubles
 

@@ -21,10 +21,16 @@
 # initContainer gives for keeping its build tree out of /wamr.
 #
 #   ./wamr-reftypes.sh          builds it, prints the path to use as $WAMR_HOST
+#
+# $WAMR_SRC and $WAMR_REF exist so that the same recipe serves CI, where there
+# is no /seed and where the build must land somewhere a cache can carry it.
+# CI clones the upstream tag rather than the Espressif component; that is the
+# same difference the os-e2e job's header already names for `conform`, and it
+# is why this script takes the source as an input rather than finding one.
 set -euo pipefail
 SRC=${WAMR_SRC:-/seed/panel/managed_components/espressif__wasm-micro-runtime}
 OUT=${WAMR_REF:-/tmp/wamr-ref}
-B=/tmp/wamr-ref-build
+B=${WAMR_REF_BUILD:-/tmp/wamr-ref-build}
 
 [ -d "$SRC/core/iwasm" ] || { echo "no WAMR source at $SRC" >&2; exit 1; }
 if [ -f "$OUT/lib/libvmlib.a" ]; then echo "$OUT"; exit 0; fi
@@ -55,7 +61,12 @@ set(CMAKE_BUILD_TYPE Release)
 include(\${WAMR_ROOT_DIR}/build-scripts/runtime_lib.cmake)
 add_library(vmlib STATIC \${WAMR_RUNTIME_LIB_SOURCE})
 CMEOF
-( cd "$B/proj" && "$CM" -S . -B build -G Ninja >"$B/conf.log" 2>&1 \
+# Ninja where there is one, make where there is not: a GitHub runner is not
+# a lab image and this must not fail on a generator.
+GEN=${WAMR_CMAKE_GEN:-}
+[ -n "$GEN" ] || { command -v ninja >/dev/null 2>&1 && GEN=Ninja || GEN="Unix Makefiles"; }
+
+( cd "$B/proj" && "$CM" -S . -B build -G "$GEN" >"$B/conf.log" 2>&1 \
   && "$CM" --build build -j "$(nproc)" >"$B/build.log" 2>&1 ) || {
     echo "wamr(ref-types) build failed" >&2; tail -25 "$B"/conf.log "$B"/build.log >&2; exit 1; }
 
