@@ -166,7 +166,7 @@ static void lvgl_task(void *arg)
     panel_gesture_start(lv_indev_get_next(NULL),
                         lv_display_get_horizontal_resolution(NULL),
                         lv_display_get_vertical_resolution(NULL),
-                        lumilang_dpi(), false);
+                        lumilang_dpi(), !strcmp(lumilang_shape(), "round"));
     lumilang_set_safe_inset(panel_gesture_inset());
     apply_nav();
 
@@ -210,7 +210,7 @@ static void lvgl_task(void *arg)
     panel_gesture_start(lv_indev_get_next(NULL),
                         lv_display_get_horizontal_resolution(NULL),
                         lv_display_get_vertical_resolution(NULL),
-                        lumilang_dpi(), false);
+                        lumilang_dpi(), !strcmp(lumilang_shape(), "round"));
     lumilang_set_safe_inset(panel_gesture_inset());
     apply_nav();
 
