@@ -93,14 +93,31 @@ static void apply_nav(void)
     navbar_apply(navbar_mode_from(mode), !strcmp(lumilang_shape(), "round"));
 }
 
-/* Shown when a set contains no app plugin at all. A library-only image is a
- * legitimate thing to compose and must not look like a crash. */
+/* Shown when a set contains no app plugin at all.
+ *
+ * Two situations reach this view and only one of them is meant. A library-only
+ * set is a legitimate thing to compose and must not look like a crash; an
+ * image nobody composed at all - a plain `idf.py build` of panel/, which links
+ * plug_empty.c - is what #51 found on the flashing page, and for as long as
+ * this said "no app plugin" in muted grey it read as a product with an empty
+ * home screen rather than as a mistake. Both are the same tree, so the text
+ * cannot tell them apart; what it can do is name the situation instead of
+ * describing the tree, in the colour the design language keeps for something
+ * being wrong. Which image this is, and therefore which of the two situations
+ * it is, is on the settings sheet: PLG-5 put the set identifier in the version
+ * string exactly so a panel can answer that without being asked. */
 static const char *EMPTY_VIEW =
     "{\"lumilang\":1,\"id\":\"empty\",\"root\":{\"t\":\"col\",\"w\":\"fill\","
-    "\"h\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
-    "{\"t\":\"label\",\"id\":\"empty_title\",\"text\":\"no app plugin\","
-    "\"s\":\"big\"}]},"
-    "\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"muted\"}}}";
+    "\"h\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"pad\":4,"
+    "\"gap\":2,\"children\":["
+    "{\"t\":\"label\",\"id\":\"empty_title\",\"text\":\"no apps in this image\","
+    "\"s\":\"big\"},"
+    "{\"t\":\"label\",\"id\":\"empty_why\",\"w\":\"fill\",\"lines\":4,"
+    "\"overflow\":\"wrap\",\"text_align\":\"center\",\"text\":\"no home "
+    "screen and nothing to open: this firmware carries no app plugin. "
+    "Settings names the image it is.\",\"s\":\"why\"}]},"
+    "\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"warn\"},"
+    "\"why\":{\"font\":\"sm\",\"color\":\"muted\"}}}";
 
 /* The one place a view reaches the screen. plug.c calls this on every open,
  * every close and every refresh, so there is exactly one path from a document
