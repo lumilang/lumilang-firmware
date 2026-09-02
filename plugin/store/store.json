@@ -73,6 +73,19 @@
       "app": "panel"
     },
     {
+      "name": "shipped",
+      "title": "Home (shipped)",
+      "summary": "The set the build composes and the flashing page hands out: a home screen, the store, a calculator and a clock, on the medium board. It is the same four plugins as Home with clock-face added and esp32s3 rather than the bench target, and it is listed here for a reason that is not decoration - a panel fresh off the flashing page looks up its own set identifier in this catalogue, and a store that does not name the composition CI ships is a store where the first thing a new panel sees is every set except its own. The pages job passes the identifier it read out of the published image to mkstore.py --require-set, so if this row and that composition ever drift apart the publish fails instead of the panel.",
+      "plugins": [
+        "launcher",
+        "plugin-manager",
+        "calculator",
+        "clock-face"
+      ],
+      "target": "esp32s3",
+      "app": "panel"
+    },
+    {
       "name": "remote",
       "title": "Samsung TV remote",
       "summary": "A launcher, the store, and the Samsung TV remote: keys over the TV's paired channel with its certificate pinned at pairing, apps and volume over plain HTTP, and a magic packet to switch it on. The store stays in the image so a panel that followed this set can follow another. Tested against the reference's mock television only - the first-contact list is in the plugin.",
