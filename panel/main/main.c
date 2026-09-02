@@ -192,41 +192,92 @@ static void lvgl_task(void *arg)
     printf("@@READY\n");
     fflush(stdout);
 #else
-    /* A board with no credentials comes up on the screen that fixes that.
-     * Reading NVS rather than waiting for the radio is what lets this be
-     * decided here, before panel_wifi_start() has been called - and it is the
-     * same question that decides whether the access point goes up, so the two
-     * routes cannot disagree about whether this board is provisioned. */
-    if (panel_wifi_have_creds()) {
-        ui_lock_show();
-    } else {
-        ui_wifi_show();
-    }
-    panel_display_backlight(true);
-
-    /* The set owns the screen from here. The provisioning screen above is
-     * what a board shows before it is a panel; once it is one, what is on it
-     * is the composed set's business - which is the whole claim of this
-     * project, applied to its own application.
+    /* The escapes and the insets come up before the first screen does, not
+     * after it.
      *
-     * Exactly one screen was built above, and plug_home() deletes it on its
-     * way to the app's view. That is the difference this file used to hide:
-     * three screens were created here and only one of them was ever loaded,
-     * so two survived every render for the life of the board. They are
-     * documents now (@req UI-10), so there is nothing to create and nothing
-     * to leak, and the pool a plugin gets is the pool CAP-1 says it gets. */
-    /* Unguarded, unlike the bench above. A set with no app leaves the lock
-     * screen on the glass, which is content - the time, the network and the
-     * image - and better than the empty view's "no app plugin". It is safe to
-     * leave it now for a reason it was not before: nothing here holds a
-     * pointer into it, and if it is replaced it is re-rendered from state. */
+     * This block used to sit below, after a provisioning screen had already
+     * been rendered, and it cost nothing while that screen lasted zero
+     * frames. It costs something now. lumilang_set_safe_inset() is what keeps a
+     * document off the curve of a round panel, and a screen built before the
+     * inset is known is built to the bounding box: on a 466x466 round panel
+     * the picker's first frame put "Not now" at 239,406, with its far corner
+     * outside the glass, and the re-render that follows the first scan moved
+     * it to 239,382. Correct a second and a half later is not the same as
+     * correct, and a target that moves once while somebody is aiming at it is
+     * worse than either position. Same order as the bench above, and for the
+     * reason the bench gives - there is no window in which a screen is up and
+     * the escapes are not. @req UI-3 */
     panel_gesture_start(lv_indev_get_next(NULL),
                         lv_display_get_horizontal_resolution(NULL),
                         lv_display_get_vertical_resolution(NULL),
                         lumilang_dpi(), false);
     lumilang_set_safe_inset(panel_gesture_inset());
     apply_nav();
-    plug_home();
+
+    /* A board with no credentials comes up on the screen that fixes that.
+     * Reading NVS rather than waiting for the radio is what lets this be
+     * decided here, before panel_wifi_start() has been called - and it is the
+     * same question that decides whether the access point goes up, so the two
+     * routes cannot disagree about whether this board is provisioned.
+     * @req PROV-1 */
+    bool provisioned = panel_wifi_have_creds();
+    lv_obj_t *before = lv_screen_active();
+    if (provisioned) {
+        ui_lock_show();
+    } else {
+        ui_wifi_show();
+    }
+    panel_display_backlight(true);
+
+    /* The set owns the screen once this board is a panel, and not before.
+     *
+     * A board with credentials is one, so plug_home() takes the glass on its
+     * way to the app's view. Drawing the lock screen first is still worth the
+     * render: plug_home() answers a set with no app by returning without
+     * rendering anything, and what is then left on the glass is the time, the
+     * network and the image rather than the empty view's "no app plugin". It
+     * is safe to leave for a reason it was not before - nothing here holds a
+     * pointer into it, and if it is replaced it is re-rendered from state.
+     *
+     * A board without credentials is not a panel yet, and that is what this
+     * file used to lose in the next line. plug_home() was called
+     * unconditionally, in the same breath as ui_wifi_show() and with no pump
+     * between them, and lumilang_render() deletes the screen it replaces - so
+     * the network picker was on the glass for zero frames and what a person
+     * actually saw was the set's home screen. That is the opposite of the
+     * paragraph above and of what PROV-1 asks for. The set is started either
+     * way, because plug_start_all() ran in app_main(); it simply does not get
+     * the screen until this board has somewhere to connect, or until the
+     * person says so - "Not now" on the picker goes to the lock screen, and
+     * back or home from here reach the set through panel_gesture.c exactly as
+     * they would from anywhere else.
+     *
+     * The second half of the condition is DEV-9's, and it is the one thing
+     * this change could have broken. lumilang_render() refuses a document that
+     * does not fit the pool (@req CAP-1) and leaves the screen that was up
+     * still up - which at this point in a boot is nothing at all. Comparing
+     * the active screen is how that is noticed here without keeping a second
+     * copy of the rule: a render that succeeded loaded a new screen, a render
+     * that was refused did not. So a picker that could not be drawn hands the
+     * glass to the set rather than leaving somebody looking at a lit blank. */
+    if (provisioned || lv_screen_active() == before) {
+        plug_home();
+    }
+
+    /* And the last resort, which the bench above has had all along and this
+     * path never did. Nothing so far is guaranteed to have drawn: a panel
+     * screen that did not fit the pool, a set with no app for plug_home() to
+     * enter, an app whose own view was refused - each of those ends here with
+     * the glass exactly as panel_display_start() left it, which is LVGL's
+     * unthemed default screen with the backlight now on. DEV-9 does not allow
+     * that, and the view that says so is already written. It is not a
+     * guarantee, only the last thing worth trying: this view is two nodes and
+     * a pool with room for fewer refuses it too, and then all a board can do
+     * is say so in the log, which lumilang.c does. */
+    if (lv_screen_active() == before) {
+        render(NULL, NULL);
+    }
+
     panel_gesture_enable(true);
 #endif
 
