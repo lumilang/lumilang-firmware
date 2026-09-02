@@ -25,6 +25,7 @@
 /* @req PLG-2 */
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "cap_wasm.h"
 #include "esp_log.h"
@@ -46,11 +47,56 @@ extern const uint8_t calc_wasm_end[]   asm("_binary_calc_wasm_end");
 static cap_wasm_app_t *s_app;
 static bool            s_broken;   /* it faulted, or it would not open */
 
-/* The outward half of plug.h, as the two functions this module imports. They
- * are plain C and take a string the runtime has already bounds-checked; the
- * module never sees an address of ours and we never see one of its. */
-static void h_refresh(const char *state_json) { plug_refresh(state_json); }
-static void h_home(void)                      { plug_home(); }
+/* The outward half of plug.h, as the two functions this module imports - and
+ * the one place where hosting a plugin is genuinely different from linking it.
+ *
+ * These do not run on the thread that called into the module. cap_wasm owns a
+ * worker thread and marshals every call onto it, because IDF's pthread_self()
+ * asserts on a task it did not create and WAMR calls it on every entry; that
+ * is written up in cap_wasm.c. The consequence is that an import executes on
+ * the worker while the UI task sits in the semaphore waiting for it - so an
+ * import that calls plug_refresh() drives LumiLang, and therefore LVGL, from the
+ * wrong thread. LVGL is single-threaded, and what that looks like on a panel
+ * is not a warning: the draw loop stops. The control channel still answers
+ * PING, the emulator still reports the firmware as booted, and the widget tree
+ * comes back empty forever.
+ *
+ * It is invisible to the conformance run, which is worth knowing about the
+ * conformance run: hp_boot()'s renderer records a string and never touches
+ * LVGL, so all twenty checks pass either way. This was found by cycling apps
+ * on the emulator, not by testing behaviour.
+ *
+ * So an import records what was asked for and nothing else. flush() below
+ * happens on the caller's own thread once the module has returned, which is
+ * the UI task in every case that matters. The rule for anything added here is
+ * therefore: a host import may compute, and may not call the core. */
+static char s_note[512];
+static bool s_want_refresh;
+static bool s_want_home;
+
+static void h_refresh(const char *state_json)
+{
+    snprintf(s_note, sizeof(s_note), "%s", state_json ? state_json : "");
+    s_want_refresh = true;
+}
+
+static void h_home(void) { s_want_home = true; }
+
+/* Back on the calling task. Order matters and matches the native plugin: a
+ * verb that redraws redraws, and a verb that goes home goes home; the original
+ * never does both for one verb, so neither does this. */
+static void flush(void)
+{
+    if (s_want_refresh) {
+        s_want_refresh = false;
+        plug_refresh(s_note);
+    }
+    if (s_want_home) {
+        s_want_home = false;
+        /* This can close us, through stop(). Nothing below may touch s_app. */
+        plug_home();
+    }
+}
 
 static const cap_wasm_host_t HOSTS[] = {
     { "plug_refresh", CAP_WASM_HOST_S, (void *) h_refresh },
@@ -123,6 +169,10 @@ static const char *view(void)
     if (!ensure()) {
         return BROKEN_VIEW;
     }
+    /* Deliberately no flush() here: view() is called from inside the render
+     * path, so calling plug_refresh() would re-enter it. A module that asks to
+     * redraw while being asked for its document gets that redraw on its next
+     * tick, which is one frame later and is the only safe answer. */
     const char *doc = cap_wasm_call_text(s_app, "plug_view");
     if (!doc) {
         /* Either it trapped or it pointed outside itself; ensure() will have
@@ -138,6 +188,7 @@ static void event(const char *verb)
         return;
     }
     cap_wasm_call_with_text(s_app, "plug_event", verb);
+    flush();
 }
 
 static void stop(void)
@@ -163,6 +214,7 @@ static void tick(void)
         return;
     }
     cap_wasm_call_void(s_app, "plug_tick");
+    flush();
 }
 
 const plug_api_t calculator_wasm_api = {

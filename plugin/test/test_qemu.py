@@ -68,6 +68,10 @@ CASES = {
     "wasm": {
         "set": ["wasm-add"],
         "serial": [r'@@WASM \{"add":5,"ok":true',
+                   # A module that traps is contained: the call ends, the app is
+                   # marked, the next call into it is refused, and the panel goes
+                   # on to render. PLG-16 asked for this to be demonstrated.
+                   r'@@WASMTRAP \{"trapped":true,"faulted":true,"refused_after":true',
                    r'@@WASMMEM \{.*"leaked":0\}'],
         "widgets": ["wasm_result"],
         # The label is built by the plugin from what the module returned, so

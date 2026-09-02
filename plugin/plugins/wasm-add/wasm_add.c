@@ -64,6 +64,24 @@ static esp_err_t init(void)
            (int) sum, ok && sum == 5 ? "true" : "false",
            (unsigned) (add_wasm_end - add_wasm_start));
 
+    /* Now break it on purpose, and keep going. A trap inside a module is
+     * caught by the runtime, ends the call, and marks the app; the panel does
+     * not reboot, this task does not die, and the memory below still comes
+     * back. That is the whole of what "contained" is worth, and it is asserted
+     * on the emulator by plugin/test/test_qemu.py rather than assumed. */
+    bool trap_ok = true;
+    (void) cap_wasm_call_i32(app, "boom", 1, 0, &trap_ok);
+    bool faulted = cap_wasm_faulted(app);
+    /* And a second call into a faulted app is refused rather than attempted,
+     * because a module that stopped half way through changing its own state
+     * has nothing useful left to say. */
+    bool again_ok = true;
+    (void) cap_wasm_call_i32(app, "add", 2, 3, &again_ok);
+    printf("@@WASMTRAP {\"trapped\":%s,\"faulted\":%s,\"refused_after\":%s,"
+           "\"panel_alive\":true}\n",
+           trap_ok ? "false" : "true", faulted ? "true" : "false",
+           again_ok ? "false" : "true");
+
     cap_wasm_close(app);
     size_t closed = esp_get_free_heap_size();
 
