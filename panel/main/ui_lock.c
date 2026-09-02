@@ -16,8 +16,37 @@
 
 static lv_obj_t *s_screen, *s_time, *s_date, *s_status;
 
+/* The screen this file owns can be deleted by somebody else, and until now
+ * nothing here noticed.
+ *
+ * lumilang_render() replaces the active screen and deletes the one it replaced,
+ * which is right: a document owns the screen while it is on it. What was
+ * missing is the other half. These provisioning screens are built once at
+ * boot and then handed over to the set - main.c calls ui_lock_show() and then
+ * plug_home() - so the first plugin view deletes whichever of them was
+ * showing, while this file still holds pointers into it. Its lv_timer keeps
+ * firing and writes a label that is not there any more.
+ *
+ * On the bench it never happened: PANEL_SIM boots straight into the set and
+ * none of these screens is ever created. On hardware it happens on every boot
+ * of a provisioned board, about a second in, and the failure is a read of
+ * freed memory - so it is a crash on a good day and a wrong pixel on a bad
+ * one. Found by `harness.py os` (PLG-30), which is the first thing that ever
+ * ran this path outside a panel.
+ *
+ * @req PLG-30 */
+static void forget(lv_event_t *e)
+{
+    (void) e;
+    s_screen = s_time = s_date = s_status = NULL;
+}
+
 static void redraw(lv_timer_t *t)
 {
+    (void) t;
+    if (!s_screen) {
+        return;                 /* the set has the screen; see forget() */
+    }
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
@@ -96,6 +125,8 @@ void *ui_lock_create(void)
      * lock screen people press four times. */
     lv_obj_add_flag(s_screen, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(s_screen, unlock, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_add_event_cb(s_screen, forget, LV_EVENT_DELETE, NULL);
 
     lv_timer_create(redraw, 1000, NULL);
     redraw(NULL);
