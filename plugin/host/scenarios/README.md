@@ -57,8 +57,9 @@ images:                       # every image this panel can be running
 
 steps:
   - name: launcher
-    do: shot | tap | drag | wait
+    do: shot | tap | drag | scroll_to | wait
     target: open_calculator   # a node id, resolved in the laid-out tree
+                              #   (`scroll_to` takes this and nothing else)
     taps: [k7, kadd, k8, keq] # several taps, one picture
     x: 160                    # `drag` only: start from a bare coordinate
     y: 236                    #   instead of a node's centre
@@ -105,6 +106,63 @@ point matters more than the node — a system edge gesture starts in the 4 mm
 strip at the very rim of the glass, which is not the centre of anything, and
 the interesting question about it is what happens when a control is under that
 strip.
+
+## Getting a widget on screen: `scroll_to`
+
+```yaml
+  - name: reveal-the-light-row
+    do: scroll_to
+    target: set_light
+```
+
+A step whose only job is bringing something into view so the next step can
+touch it. It names the widget, and that is the entire step — the reader
+**refuses** an `x:`, `y:`, `dx:` or `dy:` on it, because a distance here would
+be the magic number back with a nicer name on it.
+
+It is the one step that is not a coordinate, and the reason is that this is
+setup rather than the thing under test. Before it existed, "put `set_light` on
+the glass" could only be written as "drag 188 px" — a fact about how tall the
+document happens to be today, and `stroke-precedence.yml` retuned its copy of
+that fact four times in one day, once per row the settings sheet grew. Each
+retune cost a render, a subtraction off a dump, and a run.
+
+So it moves the scrollable ancestors directly, with LVGL's own
+`lv_obj_scroll_to_view_recursive()` — the same mechanism behind
+`harness.py render --scroll ID=PX` and `sim_control.c`'s `SCROLL id px` on the
+bench, so this is another caller and not another mechanism. Nothing about it is
+a gesture: a helper that computed a drag distance internally would have moved
+the arithmetic rather than removed it.
+
+A booted panel has the same problem and now the same answer:
+`espsim send "SCROLLTO set_restart"` scrolls whatever contains the row and
+replies with where it landed and whether the point a `TAP` would press is on
+the visible part of it — `@@ERR` when it is not. Scenarios themselves still run
+on the host tier only; what lives on both tiers is the mechanism under them.
+
+**It asserts, and a scenario stops if it cannot.** After scrolling, the point a
+tap would press — the widget's centre, the same point a `tap` step computes —
+has to land inside the part of the widget `lv_obj_area_is_visible()` says
+survives every ancestor's clipping. If it does not, the run fails with where
+the widget is, how much of it is visible, and where its scroller stands: a row
+that genuinely does not fit is a finding about the document, and scrolling to
+nothing in silence is exactly the failure this replaces. A target that is not
+in the tree at all fails the same way — including a row a virtualised `each`
+has not realised (UI-15), which `scroll_to` cannot reach and does not pretend
+to.
+
+What it does **not** claim is that the widget can be hit; whether something
+covers it is what the next step's `hit:` says, out of a real press. That is why
+`scroll_to` is nearly always followed by a step that names the same widget.
+
+The record still reports `scrolled`, which is the view that actually moved —
+useful in the log, but think before asserting it, since a document that grows
+or shrinks until the widget is already on screen makes the honest answer `""`.
+`present:` and the following step's `hit:` are the durable assertions.
+
+A step that scrolls in order to prove something *about* scrolling is still a
+`drag`, with a real distance and a real threshold to cross. Both live in
+`stroke-precedence.yml`, one above the other.
 
 ## Expectations
 

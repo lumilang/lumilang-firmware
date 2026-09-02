@@ -275,10 +275,27 @@ def check(scn, path):
             raise Refused(f"{path}: step {n} ({st.get('name')}) has "
                           f"{', '.join(sorted(unknown))}, which no step means. "
                           f"Steps take: {', '.join(sorted(KNOWN_STEP))}")
-        if st.get("do") not in ("tap", "drag", "wait", "shot"):
+        if st.get("do") not in ("tap", "drag", "scroll_to", "wait", "shot"):
             raise Refused(f"{path}: step {n} ({st.get('name')}) does "
-                          f"`{st.get('do')}`; a step taps, drags, waits or "
-                          f"shoots")
+                          f"`{st.get('do')}`; a step taps, drags, scrolls to "
+                          f"a widget, waits or shoots")
+        if st.get("do") == "scroll_to":
+            if not st.get("target"):
+                raise Refused(f"{path}: step {n} ({st.get('name')}) scrolls to "
+                              f"nothing - `scroll_to` names the widget to put "
+                              f"on the glass, and that is all it takes")
+            # The whole point, enforced rather than described: a distance on
+            # this step would be the magic number back with an extra step
+            # around it, and a scenario carrying one would be indistinguishable
+            # from the drag it replaced.
+            extra = [k for k in ("x", "y", "dx", "dy") if st.get(k) is not None]
+            if extra:
+                raise Refused(
+                    f"{path}: step {n} ({st.get('name')}) gives "
+                    f"{', '.join(extra)} to a `scroll_to`, which takes a "
+                    f"`target:` and nothing else. A pixel distance is what "
+                    f"this step exists to remove - if the distance is the "
+                    f"point, the step is a `drag`.")
         if st.get("do") == "drag":
             if not (st.get("dx") or st.get("dy")):
                 raise Refused(f"{path}: step {n} ({st.get('name')}) drags "

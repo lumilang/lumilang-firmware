@@ -107,6 +107,18 @@ static char s_scroll_id[64];
 static int32_t s_scroll_px;
 static volatile bool s_scroll_pending;
 
+/* SCROLLTO ID: the same mechanism aimed at a widget instead of at an offset -
+ * scroll whatever contains it until it is on the glass, and say whether it
+ * got there. SCROLL above asks "what does this container look like at 120 px",
+ * which is a question about a viewport; this asks "put set_light where a
+ * finger can reach it", which is what somebody driving a booted panel actually
+ * wants, and the offset that answers it is a fact about how tall the document
+ * is today. The host tier's scenario runner grew the same step for the same
+ * reason (plugin/host/os/host_scenario.c, `scroll_to`), and both call LVGL's
+ * own lv_obj_scroll_to_view_recursive() rather than either of them working out
+ * a distance. @req LAB-1 @req UI-15 */
+static volatile bool s_scroll_to_view;
+
 /* Set while handling a "!"-prefixed command. */
 static bool s_quiet;
 
@@ -199,13 +211,54 @@ static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
 static void run_scroll(void)
 {
     s_scroll_pending = false;
+    /* The screen, then the top layer - the same order host_scenario.c's
+     * find_target() looks in and for the same reason: the settings sheet and
+     * the navigation bar live on the top layer (panel_gesture.h says why), and
+     * the sheet is the one scrolling view this panel has. An id on the screen
+     * resolves exactly as it did before. */
     lv_obj_t *o = find_by_id(lv_screen_active(), s_scroll_id);
+    if (!o) {
+        o = find_by_id(lv_layer_top(), s_scroll_id);
+    }
     if (!o) {
         printf("@@ERR no node with id %s\n", s_scroll_id);
         fflush(stdout);
         return;
     }
-    lv_obj_scroll_to_y(o, s_scroll_px, LV_ANIM_OFF);
+    if (!s_scroll_to_view) {
+        lv_obj_scroll_to_y(o, s_scroll_px, LV_ANIM_OFF);
+        fflush(stdout);
+        return;
+    }
+
+    /* SCROLLTO: move whatever contains it, then say whether it arrived.
+     * Reporting "visible" rather than assuming it is the whole value of the
+     * command - a scroll that reveals nothing looks identical to a scroll that
+     * worked, from the other end of a UART. The test is the point a TAP would
+     * press: the widget's centre, against the part of it lv_obj_area_is_visible()
+     * says survives every ancestor's clipping. */
+    lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
+    lv_obj_update_layout(o);
+
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    int32_t cx = (int32_t) ((a.x1 + a.x2) / 2);
+    int32_t cy = (int32_t) ((a.y1 + a.y2) / 2);
+    lv_area_t vis = a;
+    bool ok = lv_obj_area_is_visible(o, &vis);
+    ok = ok && cx >= vis.x1 && cx <= vis.x2 && cy >= vis.y1 && cy <= vis.y2;
+
+    printf("@@SCROLLTO {\"id\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
+           "\"tap_x\":%d,\"tap_y\":%d,\"visible\":%s}\n",
+           s_scroll_id, (int) a.x1, (int) a.y1,
+           (int) (a.x2 - a.x1 + 1), (int) (a.y2 - a.y1 + 1),
+           (int) cx, (int) cy, ok ? "true" : "false");
+    if (!ok) {
+        printf("@@ERR %s cannot be brought into view: it is at y %d..%d and "
+               "the centre a tap would press (%d,%d) is not on the visible "
+               "part of it\n",
+               s_scroll_id, (int) a.y1, (int) a.y2, (int) cx, (int) cy);
+    }
     fflush(stdout);
 }
 
@@ -304,8 +357,14 @@ static void handle_line(char *line)
         reply("@@OK NEXTAPP\n");
     } else if (strncmp(line, "TREE", 4) == 0) {
         s_tree_requested = true;
+    } else if (sscanf(line, "SCROLLTO %63s", s_scroll_id) == 1) {
+        /* Before SCROLL, because the one is a prefix of the other. */
+        s_scroll_to_view = true;
+        s_scroll_pending = true;
+        reply("@@OK SCROLLTO %s\n", s_scroll_id);
     } else if (sscanf(line, "SCROLL %63s %d", s_scroll_id, &x) == 2) {
         s_scroll_px = x;
+        s_scroll_to_view = false;
         s_scroll_pending = true;
         reply("@@OK SCROLL %s %d\n", s_scroll_id, x);
     } else if (strncmp(line, "DEBUG ", 6) == 0) {

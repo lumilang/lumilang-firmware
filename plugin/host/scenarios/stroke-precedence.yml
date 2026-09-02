@@ -37,9 +37,10 @@ title: Which layer takes the stroke, and what that cancels
 
 panel:
   # Small, because the settings sheet has to overflow for there to be
-  # anything to scroll: at 320x240 it is 320x240 of view holding 347 px of
-  # rows. On a larger panel the same sheet fits and this scenario would be
-  # testing a list that cannot move.
+  # anything to scroll: at 320x240 the sheet is a viewport 240 px tall
+  # holding rows that run well past the bottom of it, and further past with
+  # every row the sheet gains. On a larger panel the same sheet fits and this
+  # scenario would be testing a list that cannot move.
   size: 320x240
   shape: rect
   # No button bar, deliberately. The bar is a bleed document on the top layer
@@ -96,16 +97,14 @@ steps:
     # that is asserted rather than assumed.
     do: drag
     target: set_wifi
-    # 188 px, which scrolls 182 once the 2 mm drag threshold is taken off it.
-    # The figure is chosen by the step after this one - it is what puts
-    # `set_restart` inside the bottom strip - and it was 60 until the sheet
-    # grew a row for the set id, then 78 until it grew the two-line clock
-    # block under the Wi-Fi row, then 128 until it grew the OTA row (#54) -
-    # `set_restart`'s own document position moved from 349 to 409, measured
-    # from a real dump rather than estimated. Any drag past the threshold
-    # proves what this step is about; the length is the next step's
-    # business.
-    dy: -188
+    # 60 px, which is 48 of scroll once the 2 mm threshold is taken off it,
+    # and any distance past that threshold would prove the same thing. The
+    # figure used to be the next step's business as well as this one's - it
+    # had to leave `set_restart` inside the bottom strip - and it was retuned
+    # four times in a day for that, once per row the sheet grew. It is nobody
+    # else's business now: the step that needs `set_restart` on screen says
+    # so by name.
+    dy: -60
     expect:
       # LVGL decided this press was a scroll, and it names the view it moved.
       scrolled: set_sheet
@@ -117,6 +116,27 @@ steps:
       dispatched: []
       present: [set_wifi, set_nav]
 
+  - name: reveal-the-restart-button
+    # Setup for the step below, and nothing else: it has to press a real
+    # control that sits inside the bottom strip, and `set_restart` is the last
+    # row of a sheet that is taller than the glass. Saying which widget has to
+    # be on screen is the whole step - the harness moves the sheet exactly as
+    # far as it must and refuses the run if the row cannot be reached at all.
+    #
+    # This is what used to be encoded as a distance in the step above, and the
+    # reason it moved here: a scroll length is a fact about how tall the sheet
+    # is today, and it was retuned four times in a day. A widget's name is not.
+    do: scroll_to
+    target: set_restart
+    expect:
+      # Nothing was touched, so nothing can have fired. `scrolled` is
+      # deliberately not asserted: a sheet short enough to already show the
+      # row would honestly report that it moved nothing, and that is not a
+      # regression. The step below asserts what this one was for, by pressing
+      # a coordinate in the strip and naming what it reached.
+      dispatched: []
+      present: [set_restart]
+
   - name: home-from-the-strip
     # Layer 2 cancelling layer 3, which is the case UI-5 exists for and which
     # nothing in this tree could reach until the sheet above became its first
@@ -126,24 +146,26 @@ steps:
     # the numbers and the panel's only guaranteed way home would be swallowed
     # by whatever list happened to be at the bottom of the screen.
     #
-    # The step before it is what makes this reachable: 182 px of scroll puts
-    # `set_restart` at y 227, so a press at 236 lands on a real control inside
-    # the strip - and `set_restart` is the honest one to land on, because a
-    # stroke that reached it would reboot the board. `ota: {restarts: 0}` is
-    # that assertion, and it is not rhetorical.
+    # The step before it is what makes this reachable, and it says so by
+    # naming `set_restart` rather than by counting pixels: LVGL scrolls the
+    # sheet the minimum that brings the row into view, which leaves it at the
+    # bottom of the viewport - which is where the bottom strip is. So a press
+    # inside that strip lands on a real control rather than on empty sheet.
+    # `set_restart` is the honest one to land on, because a stroke that
+    # reached it would reboot the board; `ota: {restarts: 0}` is that
+    # assertion, and it is not rhetorical.
     #
-    # The scroll above was 54 px until the sheet gained a row: the set id is
-    # read out here now rather than shown as the home screen's title, and an
-    # 18 px row above the restart button pushes it 18 px further down than
-    # the glass is tall. It is 122 now for the same reason again - the clock
-    # and the SNTP line under the Wi-Fi row are 50 px between them, and the
-    # restart button is 50 px further down than it was. This pair of numbers
-    # has to be maintained by hand, which is the cost of a step that asserts
-    # what a *strip* claims rather than what a widget is - the steps either
-    # side of it name their target and did not move.
+    # The two numbers left here are both facts about the strip and not about
+    # the sheet: 228 is the middle of the bottom 4 mm, which is 24 px at this
+    # panel's 150 dpi, and 150 px of travel is past the 4 mm gesture claim.
+    # Neither moves when the sheet grows a row, which is the difference
+    # between this file today and this file yesterday. The middle of the strip
+    # rather than its inner edge because that is where a row scrolled flush to
+    # the bottom of the viewport is thickest under it - the edge is a pixel or
+    # two from the end of the row, and the middle is not.
     do: drag
     x: 160
-    y: 236
+    y: 228
     dy: -150
     expect:
       hit: set_restart
@@ -168,17 +190,17 @@ steps:
       present: [set_wifi, set_light]
 
   - name: scroll-to-light
-    # The OTA row (#54) pushed set_light past the 240 px fold on a freshly
-    # opened sheet (y 269, viewport 240) - present in the tree per the step
-    # above, but nothing is drawn there to tap. Opening further does not
-    # scroll the content (tried; the two gestures are independent), so this
-    # is the same content-drag drag-a-row already uses, just enough to bring
-    # set_light on screen for the twitch-tap step that follows.
-    do: drag
-    target: set_wifi
-    dy: -80
+    # `set_light` is below the fold on a freshly opened sheet - present in the
+    # tree per the step above, but with nothing drawn where a finger could
+    # reach it. This step's only job is putting it on the glass for the
+    # twitch-tap below, which is setup, so it names the widget instead of a
+    # distance. It was `dy: -80` for one day, chosen by rendering a dump and
+    # subtracting, and it would have needed choosing again the next time the
+    # sheet grew a row.
+    do: scroll_to
+    target: set_light
     expect:
-      scrolled: set_sheet
+      dispatched: []
       present: [set_wifi, set_light]
 
   - name: a-twitch-is-still-a-tap
