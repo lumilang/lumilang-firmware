@@ -37,11 +37,20 @@ static const char *TAG = "calc.wasm";
 extern const uint8_t calc_wasm_start[] asm("_binary_calc_wasm_start");
 extern const uint8_t calc_wasm_end[]   asm("_binary_calc_wasm_end");
 
-/* The interpreter's own stack. No app heap at all: the module allocates
- * nothing, and a verb arrives in a buffer the module names rather than one the
- * host allocates inside it - which is what lets this run in a single 64 KiB
- * linear memory. */
-#define MODULE_STACK 8192
+/* The interpreter's own stack: the operand stack and call frames WAMR keeps in
+ * native RAM while a call is running, nothing to do with the module's stack
+ * inside its linear memory. Swept with calc-conformance in the QEMU lab: 512
+ * bytes passes 20/20, 384 overflows in plug_event, 256 in plug_tick and 128 in
+ * plug_view, so the deepest call the suite reaches needs between 385 and 512
+ * bytes and 1024 is a two-times margin. It used to be 8192, which was a guess.
+ * Since cap_wasm shares one execution environment between every open app and
+ * sizes it to the largest stack asked for, this number is what every resident
+ * module costs while one of them is open, not what this one costs by itself.
+ *
+ * No app heap at all: the module allocates nothing, and a verb arrives in a
+ * buffer the module names rather than one the host allocates inside it -
+ * which is what lets this run in a single page of linear memory. */
+#define MODULE_STACK 1024
 #define MODULE_HEAP  0
 
 static cap_wasm_app_t *s_app;
