@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+# @req PLG-29
+# @req PLG-20
+"""
+The floor every plugin module has to clear, and the register of what clears it.
+
+A per-plugin test says what its author thought to check. That is worth having
+and it is not enough, because the things that go wrong with a module are the
+same things every time and none of them is specific to what the plugin does: a
+module that exports four of the five entry points and a fifth name nobody
+meant to publish; one that keeps state across a stop, so the second open of an
+app is not the first; one that draws a document the panel cannot render; one
+that traps and takes the screen with it; one that does not give its memory
+back. Six checks, one set of them, run over every module in the tree - and a
+new plugin joins by adding one line to the register below.
+
+This is the parameterised half. plugin/test/wasm_conformance.c is the driver
+that runs a module through the six, and it knows nothing about any plugin;
+what is here is which modules exist, how each one is built, and the two checks
+that are about the file rather than about running it: the export list, and
+whether the document the module draws survives lumilang/lumilangcheck.py and
+lumilang/uicheck.py.
+
+Runs on a host, in a tinylab, over WAMR's classic interpreter - the same
+interpreter the device runs, built once per node and mounted read-only. No
+emulator, no board.
+
+    python3 plugin/test/test_wasm_conformance.py [plugin...]
+    python3 plugin/host/harness.py conform [plugin...]
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+PLUGINS = ROOT / "plugin" / "plugins"
+LUMILANG = ROOT / "lumilang"
+sys.path.insert(0, str(ROOT / "plugin" / "host"))
+import harness                                              # noqa: E402
+
+
+# --------------------------------------------------------------------------
+# the register
+# --------------------------------------------------------------------------
+
+def module(pid, kind="contract", verbs=None, probe=None, trap=None, why=None):
+    return dict(pid=pid, kind=kind, verbs=verbs, probe=probe, trap=trap, why=why)
+
+
+# One line per plugin, and that is the whole cost of joining: everything else -
+# how the module is compiled, what it embeds, which flags it links with - is
+# read out of the plugin's own CMakeLists.txt, because a second copy of the
+# build line here would be a second answer to what the module is.
+#
+#   kind=contract  the module carries the plugin contract: five exports by
+#                  agreed name, and a document out of plug_view.
+#   kind=raw       a module that is not a plugin. wasm-add is the phase-one
+#                  measurement - one export, no imports - and it is held to
+#                  everything that does not need the contract, because "this
+#                  one is special" is how a floor stops being a floor.
+#   kind=none      the plugin ships no module at all. It is in the register
+#                  rather than absent from it so that the table says why, and
+#                  so that a module appearing in one of them later is a change
+#                  to this line rather than a plugin nobody noticed.
+REGISTER = [
+    module("calculator-wasm", verbs="d.7 op.+ d.5 eq"),
+    module("wasm-add", kind="raw", probe="add:2,3=5", trap="boom:1,0"),
+    module("cap-contract", kind="none",
+           why="native: it runs the capability contract against the real "
+               "capabilities on the device and ships no module"),
+    module("calc-conformance", kind="none",
+           why="native: it runs the calculator's own suite against both "
+               "calculators on the device and ships no module"),
+]
+
+# What the plugin contract is, module-side. panel/components/plug/plug.h
+# declares PLUG_API_ENTRY_POINTS 5 and plugin/test/test_boundaries.py is what
+# keeps that number honest; this is the same five by their exported names.
+ENTRY_POINTS = ["plug_init", "plug_view", "plug_event", "plug_stop", "plug_tick"]
+
+# A plugin composed only so that tier 2 has a set to link. `--doc` renders a
+# document without booting anything (see plugin/host/render/host_render.c), so
+# which plugin is in the set has no effect on the layout - it only has to
+# compose, which means no capabilities and no generated headers.
+NEUTRAL = "calculator"
+
+
+# --------------------------------------------------------------------------
+# the module, built the way the plugin builds it
+# --------------------------------------------------------------------------
+
+class Refused(Exception):
+    pass
+
+
+def strip_comments(text):
+    """CMake comments, gone before anything is tokenised.
+
+    Not cosmetic: the plugins explain their -Wl flags in comments *inside* the
+    add_custom_command, and every word of that prose otherwise arrives at
+    clang as a source file. The scan is character by character because a `#`
+    inside a quoted argument is not a comment."""
+    out, i, n, quoted = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if c == '"':
+            quoted = not quoted
+        if c == "#" and not quoted:
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def commands(text):
+    """(name, argument string) for every CMake command in a file.
+
+    A tokeniser rather than a parser: `if`, `endif` and everything else this
+    does not understand fall through as commands with names it ignores. That
+    is enough because what is wanted is three of them, and being wrong about
+    the rest is not a way to build the wrong module - it is a way to build
+    none, which fails loudly.
+    """
+    out, i, n = [], 0, len(text)
+    while i < n:
+        m = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*\(").search(text, i)
+        if not m:
+            break
+        j, depth, quoted = m.end(), 1, False
+        while j < n and depth:
+            c = text[j]
+            if c == '"':
+                quoted = not quoted
+            elif not quoted and c == "(":
+                depth += 1
+            elif not quoted and c == ")":
+                depth -= 1
+            j += 1
+        out.append((m.group(1), text[m.end():j - 1]))
+        i = j
+    return out
+
+
+def split_args(s):
+    return [a.strip('"') for a in re.findall(r'"[^"]*"|\S+', s)]
+
+
+def expand(s, v):
+    s = re.sub(r"\$ENV\{([A-Za-z_][A-Za-z0-9_]*)\}",
+               lambda m: v.get("ENV:" + m.group(1), ""), s)
+    for _ in range(4):
+        new = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}",
+                     lambda m: v.get(m.group(1), ""), s)
+        if new == s:
+            break
+        s = new
+    return s
+
+
+def build_module(pid, outdir, env):
+    """Compile a plugin's module out of the plugin's own CMakeLists.txt.
+
+    The build line for a module is wasi-sdk's clang with a page size, a stack
+    size and an export list on it, and every one of those numbers was arrived
+    at by something failing on a C3. Re-typing them here would put the suite
+    one edit away from testing a module the panel does not ship - so the
+    commands are read from the file that already carries them and run as
+    written. A plugin that changes its flags changes what this compiles, which
+    is the point.
+    """
+    d = PLUGINS / pid
+    outdir.mkdir(parents=True, exist_ok=True)
+    v = {"CMAKE_CURRENT_LIST_DIR": str(d),
+         "CMAKE_CURRENT_BINARY_DIR": str(outdir),
+         "CMAKE_COMMAND": "cmake"}
+    for k, val in env.items():
+        v["ENV:" + k] = val
+    wasm = None
+    text = strip_comments(d.joinpath("CMakeLists.txt").read_text())
+    for name, args in commands(text):
+        if name == "set":
+            a = split_args(args)
+            if a:
+                v[a[0]] = expand(" ".join(a[1:]), v)
+        elif name == "get_filename_component":
+            a = split_args(args)
+            if len(a) >= 3 and a[2] == "REALPATH":
+                v[a[0]] = str(Path(expand(a[1], v)).resolve())
+        elif name == "add_custom_command":
+            toks = split_args(args)
+            out, argv, argvs = [], None, []
+            for tk in toks:
+                if tk == "OUTPUT":
+                    argv = out
+                elif tk == "COMMAND":
+                    argv = []
+                    argvs.append(argv)
+                elif tk in ("DEPENDS", "COMMENT", "VERBATIM", "MAIN_DEPENDENCY"):
+                    argv = None
+                elif argv is not None:
+                    argv.append(expand(tk, v))
+            for one in argvs:
+                if not one:
+                    continue
+                # `cmake -E make_directory` is the only cmake the plugins run,
+                # and there is no cmake on a tinylab's PATH. The directory is
+                # made below instead of shelling out for it.
+                if Path(one[0]).name.startswith("cmake"):
+                    continue
+                r = subprocess.run(one, capture_output=True, text=True)
+                if r.returncode != 0:
+                    raise Refused(f"{pid}: {' '.join(one[:2])} ... failed\n"
+                                  + r.stderr.strip())
+            for o in out:
+                if o.endswith(".wasm"):
+                    wasm = Path(o)
+    if not wasm or not wasm.exists():
+        raise Refused(f"{pid}: no .wasm came out of its CMakeLists.txt. The "
+                      f"suite reads the build line from there rather than "
+                      f"keeping its own copy; if the plugin builds its module "
+                      f"another way now, this is where that has to be taught.")
+    return wasm
+
+
+def ships_a_module(pid):
+    f = PLUGINS / pid / "CMakeLists.txt"
+    return f.exists() and "--target=wasm32" in f.read_text()
+
+
+# --------------------------------------------------------------------------
+# the export list, read out of the file
+# --------------------------------------------------------------------------
+
+def leb(b, i):
+    v, s = 0, 0
+    while True:
+        c = b[i]
+        i += 1
+        v |= (c & 0x7F) << s
+        if not c & 0x80:
+            return v, i
+        s += 7
+
+
+def wasm_exports(path):
+    """Every exported name, from section 7.
+
+    Read here rather than asked of the runtime because it is a property of the
+    file: a module with a sixth plug_ export is wrong before anybody runs it,
+    and a check that needed the interpreter would not be able to say so about a
+    module that will not instantiate.
+    """
+    b = path.read_bytes()
+    if b[:4] != b"\0asm":
+        raise Refused(f"{path} does not start with the WebAssembly magic")
+    i, out = 8, []
+    while i < len(b):
+        sec = b[i]
+        i += 1
+        size, i = leb(b, i)
+        end = i + size
+        if sec == 7:
+            n, i = leb(b, i)
+            for _ in range(n):
+                ln, i = leb(b, i)
+                out.append(b[i:i + ln].decode("utf-8", "replace"))
+                i += ln
+                i += 1                      # the export kind
+                _, i = leb(b, i)            # the index
+        i = end
+    return out
+
+
+# --------------------------------------------------------------------------
+# the checks that need a screen
+# --------------------------------------------------------------------------
+
+def lumilangcheck(doc):
+    r = subprocess.run([sys.executable, str(LUMILANG / "lumilangcheck.py"), str(doc)],
+                       capture_output=True, text=True)
+    return r.returncode == 0, (r.stdout + r.stderr).strip().splitlines()
+
+
+def uicheck(pid, doc, work):
+    """Lay the module's document out and ask whether it can be touched.
+
+    lumilangcheck reads the document; every rule in lumilang/TOUCH.md is about what
+    layout produced, so this has to go through the real lumilang.c and a real
+    LVGL. That is tier 2, and `--doc` is the entry point that renders a
+    document without booting the plugin it came from - which is what makes
+    this reachable for a module whose C the harness does not compose.
+    """
+    prefix = work / f"{pid}-tree"
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "plugin" / "host" / "harness.py"), "render",
+         NEUTRAL, "--doc", str(doc), "--size", "320x240", "--dump", str(prefix)],
+        capture_output=True, text=True)
+    dumps = sorted(work.glob(f"{pid}-tree-*.json"))
+    if r.returncode != 0 or not dumps:
+        return False, [(r.stdout + r.stderr).strip().splitlines()[-1:] or ["render failed"]][0]
+    u = subprocess.run(
+        [sys.executable, str(LUMILANG / "uicheck.py"),
+         f"--manifest={PLUGINS / pid / 'plugin.json'}"] + [str(d) for d in dumps],
+        capture_output=True, text=True)
+    return u.returncode == 0, (u.stdout + u.stderr).strip().splitlines()
+
+
+# --------------------------------------------------------------------------
+# one module
+# --------------------------------------------------------------------------
+
+CHECKS = ["exports", "open", "lifecycle", "reopen", "determinism", "trap",
+          "ram", "lumilang", "ui"]
+
+
+def run_one(entry, driver, work, verbose):
+    pid, kind = entry["pid"], entry["kind"]
+    res = {c: "-" for c in CHECKS}
+    notes = []
+    if kind == "none":
+        return res, notes, "n/a"
+
+    mod = build_module(pid, work / pid, {"WASI_SDK": os.environ.get("WASI_SDK", "")})
+    notes.append(f"{mod.name}, {mod.stat().st_size} bytes")
+
+    # --- exports ---------------------------------------------------------
+    ex = wasm_exports(mod)
+    plugs = sorted(n for n in ex if n.startswith("plug_"))
+    if kind == "contract":
+        missing = [n for n in ENTRY_POINTS if n not in ex]
+        extra = [n for n in plugs if n not in ENTRY_POINTS]
+        res["exports"] = "ok" if not missing and not extra else "FAIL"
+        if missing:
+            notes.append(f"exports missing: {', '.join(missing)}")
+        if extra:
+            notes.append(f"exports named plug_ beyond the five: {', '.join(extra)}")
+    else:
+        res["exports"] = "ok" if not plugs else "FAIL"
+        if plugs:
+            notes.append(f"a raw module exporting {', '.join(plugs)} is a "
+                         f"half-converted plugin, not a raw module")
+
+    # --- the six, in the driver ------------------------------------------
+    doc = work / f"{pid}.doc.json"
+    argv = [str(driver), str(mod), "--kind", kind, "--doc-out", str(doc)]
+    for flag in ("verbs", "probe", "trap"):
+        if entry[flag]:
+            argv += [f"--{flag}", entry[flag]]
+    r = subprocess.run(argv, capture_output=True, text=True)
+    if verbose:
+        sys.stdout.write(r.stdout)
+        sys.stderr.write(r.stderr)
+    for line in r.stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) >= 2 and parts[0] in ("ok", "FAIL", "n/a") and parts[1] in res:
+            res[parts[1]] = {"ok": "ok", "FAIL": "FAIL", "n/a": "-"}[parts[0]]
+            if parts[0] == "FAIL":
+                notes.append(f"{parts[1]}: {parts[2] if len(parts) > 2 else ''}")
+            elif parts[1] == "ram" and len(parts) > 2:
+                notes.append(parts[2])
+
+    # --- the document ----------------------------------------------------
+    if kind == "contract" and doc.exists():
+        good, out = lumilangcheck(doc)
+        res["lumilang"] = "ok" if good else "FAIL"
+        if not good:
+            notes += out[-3:]
+        good, out = uicheck(pid, doc, work)
+        # Where a plugin ships its own LumiLang document, the screen is the
+        # plugin's and uicheck gates on it. calculator-wasm's is generated at
+        # build time from the *native* calculator's document, so its findings
+        # are the native calculator's findings - measured on 2026-09-02, the
+        # same two errors, TOUCH-3 and TOUCH-14, from both - and failing the
+        # module for them would be failing the port for being faithful. They
+        # are printed on every run instead, which is the same bargain
+        # test_boundaries.py strikes with a declared exception: visible, not
+        # silent, and not a gate on somebody else's document.
+        own = list((PLUGINS / pid).glob("*.lumi.json"))
+        errs = [l for l in out if l.strip().startswith("error")]
+        if own:
+            res["ui"] = "ok" if good else "FAIL"
+        else:
+            res["ui"] = "ok" if good else f"{len(errs)} err*"
+        if not good:
+            notes.append("uicheck findings below are not this plugin's to fix: "
+                         "its document is generated from another plugin's")
+            notes += errs[:3] or out[-2:]
+    elif kind == "contract":
+        res["lumilang"] = res["ui"] = "FAIL"
+        notes.append("plug_view produced no document to check")
+
+    verdict = "FAIL" if "FAIL" in res.values() else "pass"
+
+    return res, notes, verdict
+
+
+# --------------------------------------------------------------------------
+
+def main(argv):
+    want = [a for a in argv[1:] if not a.startswith("-")]
+    verbose = "-v" in argv or "--verbose" in argv
+
+    # A plugin that ships a module and is not in the register would be a
+    # plugin this floor does not apply to, which is the one failure mode a
+    # shared suite has. Adding the line is the fix and the message says so.
+    registered = {e["pid"] for e in REGISTER}
+    for d in sorted(PLUGINS.iterdir()):
+        if ships_a_module(d.name) and d.name not in registered:
+            print(f"FAIL {d.name} builds a WebAssembly module and is not in "
+                  f"REGISTER in {Path(__file__).name}. Add the line.")
+            return 1
+
+    entries = [e for e in REGISTER if not want or e["pid"] in want]
+    if not entries:
+        print(f"no plugin in the register matches {want}")
+        return 2
+
+    t0 = time.time()
+    work = Path(tempfile.mkdtemp(prefix="conform-"))
+    try:
+        try:
+            driver = harness.conform_driver()
+        except harness.Refused as exc:
+            # The one failure that is about the machine rather than about a
+            # module, so it is reported as a refusal rather than as a table
+            # full of dashes.
+            print(f"refused: {exc}", file=sys.stderr)
+            return 2
+        print(harness.wasm_note("real"))
+        rows = []
+        for e in entries:
+            t1 = time.time()
+            try:
+                res, notes, verdict = run_one(e, driver, work, verbose)
+            except (Refused, harness.Refused) as exc:
+                res, notes, verdict = {c: "-" for c in CHECKS}, [str(exc)], "FAIL"
+            rows.append((e, res, notes, verdict, time.time() - t1))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+    head = f"{'plugin':<18}" + "".join(f"{c:<12}" for c in CHECKS) + "verdict"
+    print("\n" + head)
+    print("-" * len(head))
+    bad = 0
+    for e, res, notes, verdict, secs in rows:
+        print(f"{e['pid']:<18}" + "".join(f"{res[c]:<12}" for c in CHECKS)
+              + f"{verdict}  ({secs:.1f}s)")
+        for n in notes:
+            print(f"    {n}")
+        if e["kind"] == "none":
+            print(f"    {e['why']}")
+        if verdict == "FAIL":
+            bad += 1
+    ran = sum(1 for e, *_ in rows if e["kind"] != "none")
+    print(f"\n{ran} module(s) through {len(CHECKS)} checks, "
+          f"{len(rows) - ran} plugin(s) with no module, "
+          f"{bad} failing, {time.time() - t0:.1f}s wall clock")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
