@@ -1,5 +1,5 @@
 /*
- * The `wasm` capability, over WAMR's classic interpreter.
+ * The `wasm` capability, over WAMR's interpreter.
  *
  * Interpreter and not AOT, deliberately. AOT is several times faster and needs
  * memory the MMU will execute, which is the problem this whole approach was
@@ -7,20 +7,55 @@
  * executable, the relocation and W^X questions come straight back. An
  * interpreter never asks for that, so a module is data all the way down.
  *
+ * Which interpreter is a Kconfig choice the component makes for us, and it
+ * decides more than speed. WAMR has two: the classic one walks the bytecode
+ * as shipped, and the fast one compiles each function into its own operand
+ * layout at load time. The component defaults to fast, and every number in
+ * this file was measured that way (CONFIG_WAMR_INTERP_FAST=y in the composed
+ * set's sdkconfig). The difference that matters here is what the loader does
+ * to the image. The classic loader rewrites bytecode in place - EXT_OP_BLOCK,
+ * EXT_OP_GET_LOCAL_FAST, WASM_OP_DROP_64 are all written under
+ * WASM_ENABLE_FAST_INTERP == 0 in wasm_loader.c - so it needs the image in
+ * RAM, and this file used to copy every image at open for that reason. The
+ * fast loader does not rewrite code, but it still writes: by default it
+ * NUL-terminates every import and export name in place, one byte back over
+ * the LEB length that precedes it (wasm_const_str_list_insert, "move string
+ * 1 byte backward and then append '\0'"). The first attempt to load straight
+ * from flash on the C3 died there, in b_memmove_s, with a store access
+ * fault, which is at least a clean answer. LoadArgs.wasm_binary_freeable is
+ * the switch that stops it: the loader then copies the names it needs into
+ * its own list and clones the data segments instead of pointing at them, so
+ * nothing refers to the image once load returns. Measured on the calculator
+ * (8,589-byte image, 6,729 bytes of data) that turns a load costing 13,420
+ * bytes of heap into one costing 11,912: the image copy goes, a clone of the
+ * data segment stays. For a module whose bytes are mostly code the saving
+ * is most of the image; for one that is mostly data it is the difference
+ * between the image and its data. Under the classic interpreter the copy
+ * comes back, because no flag stops that loader writing opcodes.
+ *
  * Two things about WAMR's ESP-IDF port cost real time to find, and both are
  * absorbed here so that no plugin has to know about them:
  *
- * 1. The loader writes into the module image while parsing it, so a module
- *    cannot be executed out of flash. cap_wasm_open() copies it into RAM,
- *    which means a module is resident at its full size for as long as it is
- *    open, on top of the instance and its linear memory.
- *
- * 2. os_self_thread() is pthread_self(), and IDF's pthread_self() asserts on
+ * 1. os_self_thread() is pthread_self(), and IDF's pthread_self() asserts on
  *    a task it did not create. Calling into the runtime from app_main aborts
  *    with "Failed to find current thread ID!". So the runtime gets one worker
  *    thread created with pthread_create, and every entry point here marshals
  *    onto it. That also makes the runtime single-threaded by construction,
  *    which is the right default for something running untrusted modules.
+ *
+ * 2. The linear memory does not come through the allocator handed to
+ *    wasm_runtime_full_init(). It goes through os_mmap(), which on ESP-IDF is
+ *    heap_caps_malloc(), and the two disagree about its size: the bound the
+ *    interpreter checks against is the module's memory rounded up to
+ *    os_getpagesize() (4096 on this port), while the block actually allocated
+ *    is the unrounded size (wasm_memory.c, wasm_allocate_linear_memory:
+ *    map_size against *memory_data_size). For a 64 KiB memory the two agree.
+ *    For the shrunk memory below they do not, and a module could read or
+ *    write up to 4095 bytes past its own allocation without the runtime
+ *    noticing. WASM_MEM_ALLOC_WITH_USAGE routes the linear memory through the
+ *    allocator too, with the rounded size, which closes that gap and is also
+ *    what lets every byte a module costs be attributed. The define is set for
+ *    the whole build from CMakeLists.txt, next to the component that needs it.
  *
  * A third belongs with them now that entry points carry strings. A pointer
  * into a module's linear memory is not a pointer the host may keep: WAMR
@@ -40,19 +75,85 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "sdkconfig.h"
 #include "wasm_export.h"
 
 static const char *TAG = "cap.wasm";
 
+/* Whether the loader needs a writable image: see the header comment. A build
+ * that configures the classic interpreter gets the copy back. */
+#ifndef CAP_WASM_COPY_IMAGE
+#ifdef CONFIG_WAMR_INTERP_CLASSIC
+#define CAP_WASM_COPY_IMAGE 1
+#else
+#define CAP_WASM_COPY_IMAGE 0
+#endif
+#endif
+
+/* Whether the interpreter stack is per app or shared by all of them. The
+ * runtime is single-threaded by construction, so at most one module executes
+ * at any moment, and a stack per resident instance is a stack nobody is using
+ * N-1 times over: 9,036 bytes for the calculator and 4,640 for wasm-add
+ * with the 8 KiB and 4 KiB stacks they used to ask for, measured. So there
+ * is one execution environment for the whole runtime,
+ * sized for the largest stack any open app has asked for, and it is pointed
+ * at the app being called. WAMR does the pointing itself, through the public
+ * wasm_runtime_set_module_inst(), when a start function of one instance runs
+ * on another instance's environment (execute_post_instantiate_functions in
+ * wasm_runtime.c), so the pattern is the runtime's own. What that call does
+ * not carry across is the module's auxiliary-stack bounds: the environment
+ * remembers where the module's own stack lives in its linear memory and
+ * refuses a stack pointer outside it (WASM_OP_SET_GLOBAL_AUX_STACK), and the
+ * two fields are set once, at creation, from the module. They are struct
+ * members and not API, which is why this file includes wasm_exec_env.h and
+ * why the version of the component is pinned. Each app learns its bounds at
+ * open - from its own exported globals when it has them, otherwise from an
+ * environment that exists only long enough to be read - so an app that
+ * cannot be given a stack fails at open rather than at its first call.
+ *
+ * Where an app's stack lives is public when the module says so. The loader
+ * finds it from three globals (wasm_loader.c, "Resolve aux stack top
+ * global"): the bottom is the initial value of __stack_pointer, the boundary
+ * is __data_end rounded up to 16, and nothing at all is checked when
+ * __heap_base and __data_end are not exported. A module linked with all three
+ * exported - the link line every module in the repository now carries - lets
+ * this file read the same numbers through wasm_runtime_get_export_global_inst
+ * right after instantiation, before anything has moved the stack pointer.
+ * One that exports less gets its bounds from an environment created at open
+ * for long enough to be read, which is exact for any module and costs a
+ * transient allocation of its stack size; with nine instances resident that
+ * transient is what decided whether a tenth opened, so exporting the
+ * pointer is worth the four bytes of export name.
+ *
+ * Two policies were measured on the way here. Creating the environment at
+ * every call cost 600 us per call (340 us -> 914 us for add) and, with
+ * eleven instances resident, left four of them uncallable because the heap
+ * no longer had a hole the size of their stack. Keeping one environment and
+ * moving it between apps by destroy-and-create had the same second problem.
+ * Sharing one that only ever grows has neither: the stack is allocated once,
+ * before the instances that would have fragmented around it, and released
+ * when the last app closes so that a closed runtime costs what it did before
+ * the first open. */
+#ifndef CAP_WASM_ENV_SHARED
+#define CAP_WASM_ENV_SHARED 1
+#endif
+#if CAP_WASM_ENV_SHARED
+#include "wasm_exec_env.h"   /* WASMExecEnv's aux_stack_bottom/boundary */
+#endif
+
 struct cap_wasm_app {
     wasm_module_t      module;
     wasm_module_inst_t inst;
-    wasm_exec_env_t    env;
-    uint8_t           *image;   /* our writable copy of the module */
-    char              *text;    /* the last document copied out, ours to free */
+    wasm_exec_env_t    env;      /* its own, or NULL when the shared one serves */
+    uint32_t           stack;
+    uintptr_t          aux_bottom, aux_boundary;   /* where its stack lives */
+    uint8_t           *image;    /* our writable copy, or NULL when loaded from flash */
+    char              *text;     /* the last document copied out, ours to free */
     uint32_t           text_cap;
     bool               faulted;
 };
@@ -88,6 +189,91 @@ static void on_worker(void (*fn)(void *), void *arg)
     xSemaphoreGive(s_job);
     xSemaphoreTake(s_done, portMAX_DELAY);
     xSemaphoreGive(s_lock);
+}
+
+/* ---- the allocator ---------------------------------------------------- */
+
+/* Everything the runtime allocates comes through here, and is counted on the
+ * way in and the way out. The count is the block the heap actually handed
+ * over (heap_caps_get_allocated_size), not the size that was asked for, so
+ * that it agrees with esp_get_free_heap_size() rather than under-reporting
+ * by the allocator's rounding. Two counters, because the question "what does
+ * a module cost" has two halves: the runtime's own structures, and the linear
+ * memory - and WAMR tells the two apart on every call once
+ * WASM_MEM_ALLOC_WITH_USAGE is on.
+ *
+ * The linear memory is handed out 8-byte aligned because WAMR's own mmap
+ * shim on this port goes to some trouble to make it so; the interpreter does
+ * not need it on the C3, but the assumption is in wasm_memory.c and it is
+ * cheaper to honour than to argue with. */
+static size_t s_live_runtime;   /* bytes held by the runtime's structures */
+static size_t s_live_linmem;    /* bytes held as linear memory */
+
+/* Where a linear memory goes. On a board with PSRAM it goes there: it is the
+ * one allocation the interpreter only ever reads and writes as bytes, it is
+ * the largest thing a module owns, and internal RAM is what LVGL's buffers
+ * and every other component compete for. The runtime's own structures stay
+ * internal - they hold function pointers and are walked on every call, and
+ * the cache miss would land in the call latency. If PSRAM is full the memory
+ * falls back to internal rather than failing, so a module still opens; it
+ * just costs what it costs on a C3. This branch is only compiled in on a
+ * chip that has the option (an S3 with CONFIG_SPIRAM), so the C3 path is
+ * byte-for-byte the one measured below. It has been built for the S3 and not
+ * measured: QEMU's S3 has no PSRAM to put anything in. */
+static void *linmem_alloc(unsigned int n)
+{
+#ifdef CONFIG_SPIRAM
+    void *p = heap_caps_aligned_alloc(8, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (p) {
+        return p;
+    }
+#endif
+    return heap_caps_aligned_alloc(8, n, MALLOC_CAP_8BIT);
+}
+
+static void *acct_malloc(mem_alloc_usage_t usage, unsigned int n)
+{
+    void *p = usage == Alloc_For_LinearMemory ? linmem_alloc(n) : malloc(n);
+    if (p) {
+        size_t got = heap_caps_get_allocated_size(p);
+        if (usage == Alloc_For_LinearMemory) {
+            s_live_linmem += got;
+        } else {
+            s_live_runtime += got;
+        }
+    }
+    return p;
+}
+
+static void *acct_realloc(mem_alloc_usage_t usage, void *p, unsigned int n)
+{
+    size_t had = p ? heap_caps_get_allocated_size(p) : 0;
+    /* A linear memory only grows through here, and none of the modules this
+     * capability runs can grow one (the shrunk-memory path below refuses a
+     * module that could). Plain realloc is enough for what remains. */
+    void *q = realloc(p, n);
+    if (q) {
+        size_t got = heap_caps_get_allocated_size(q);
+        if (usage == Alloc_For_LinearMemory) {
+            s_live_linmem += got - had;
+        } else {
+            s_live_runtime += got - had;
+        }
+    }
+    return q;
+}
+
+static void acct_free(mem_alloc_usage_t usage, void *p)
+{
+    if (p) {
+        size_t had = heap_caps_get_allocated_size(p);
+        if (usage == Alloc_For_LinearMemory) {
+            s_live_linmem -= had;
+        } else {
+            s_live_runtime -= had;
+        }
+    }
+    free(p);
 }
 
 /* ---- imports ---------------------------------------------------------- */
@@ -224,13 +410,13 @@ esp_err_t cap_wasm_up(void)
      * bounded arena is the safer production answer — a module asking for more
      * than it should would then fail inside its own region instead of taking
      * the display's draw buffer with it — but a pool hides exactly the numbers
-     * this phase exists to learn. Recorded as PLG-13 rather than built. */
+     * this phase exists to learn. Recorded under PLG-12 rather than built. */
     RuntimeInitArgs args;
     memset(&args, 0, sizeof(args));
     args.mem_alloc_type = Alloc_With_Allocator;
-    args.mem_alloc_option.allocator.malloc_func = (void *) malloc;
-    args.mem_alloc_option.allocator.realloc_func = (void *) realloc;
-    args.mem_alloc_option.allocator.free_func = (void *) free;
+    args.mem_alloc_option.allocator.malloc_func = (void *) acct_malloc;
+    args.mem_alloc_option.allocator.realloc_func = (void *) acct_realloc;
+    args.mem_alloc_option.allocator.free_func = (void *) acct_free;
 
     if (!wasm_runtime_full_init(&args)) {
         ESP_LOGE(TAG, "the runtime would not initialise");
@@ -255,6 +441,58 @@ esp_err_t cap_wasm_up(void)
     return ESP_OK;
 }
 
+/* ---- the shared execution environment --------------------------------- */
+
+#if CAP_WASM_ENV_SHARED
+static wasm_exec_env_t s_env;
+static uint32_t        s_env_stack;
+static unsigned        s_open;      /* apps open; the env goes with the last */
+
+static void env_drop(void)
+{
+    if (s_env) {
+        wasm_runtime_destroy_exec_env(s_env);
+        s_env = NULL;
+        s_env_stack = 0;
+    }
+}
+
+static bool global_i32(wasm_module_inst_t inst, const char *name, uint32_t *out)
+{
+    wasm_global_inst_t g;
+    if (!wasm_runtime_get_export_global_inst(inst, name, &g)
+        || g.kind != WASM_I32 || !g.global_data) {
+        return false;
+    }
+    *out = *(const uint32_t *) g.global_data;
+    return true;
+}
+
+/* The bounds the interpreter will hold this app's stack pointer to: see
+ * CAP_WASM_ENV_SHARED for where they come from and why there are two ways. */
+static bool aux_bounds(cap_wasm_app_t *app)
+{
+    uint32_t sp, data_end, heap_base;
+    if (global_i32(app->inst, "__stack_pointer", &sp)
+        && global_i32(app->inst, "__data_end", &data_end)
+        && global_i32(app->inst, "__heap_base", &heap_base)
+        && data_end <= heap_base && sp <= heap_base) {
+        data_end = (data_end + 15) & ~15u;
+        app->aux_bottom = sp;
+        app->aux_boundary = sp > data_end ? data_end : 0;
+        return true;
+    }
+    wasm_exec_env_t probe = wasm_runtime_create_exec_env(app->inst, app->stack);
+    if (!probe) {
+        return false;
+    }
+    app->aux_bottom = probe->aux_stack_bottom;
+    app->aux_boundary = probe->aux_stack_boundary;
+    wasm_runtime_destroy_exec_env(probe);
+    return true;
+}
+#endif
+
 /* ---- open ------------------------------------------------------------- */
 
 typedef struct {
@@ -265,29 +503,89 @@ typedef struct {
     cap_wasm_app_t *out;
 } open_job_t;
 
+/* One line per open, with the cost split three ways and timed, because "an
+ * instance is 77 KB" was the number that started this and it turned out to be
+ * four different numbers with four different remedies. `heap` is what
+ * esp_get_free_heap_size() lost across each step and is the figure that
+ * matters; `rt` and `lin` are the runtime-structure and linear-memory bytes
+ * the allocator counted inside it, so what is left over is whatever bypassed
+ * the allocator. Printed rather than asserted, like every other @@ line. */
+typedef struct {
+    size_t heap, rt, lin;
+    int64_t us;
+} mark_t;
+
+static mark_t mark(void)
+{
+    mark_t m = { esp_get_free_heap_size(), s_live_runtime, s_live_linmem,
+                 esp_timer_get_time() };
+    return m;
+}
+
+static void report_open(size_t len, const mark_t *t0, const mark_t *t1,
+                        const mark_t *t2, const mark_t *t3)
+{
+    printf("@@WASMOPEN {\"module\":%u,"
+           "\"load\":{\"heap\":%d,\"rt\":%d,\"us\":%d},"
+           "\"inst\":{\"heap\":%d,\"rt\":%d,\"lin\":%d,\"us\":%d},"
+           "\"env\":{\"heap\":%d,\"rt\":%d,\"us\":%d},"
+           "\"total\":%d}\n",
+           (unsigned) len,
+           (int) (t0->heap - t1->heap), (int) (t1->rt - t0->rt), (int) (t1->us - t0->us),
+           (int) (t1->heap - t2->heap), (int) (t2->rt - t1->rt), (int) (t2->lin - t1->lin),
+           (int) (t2->us - t1->us),
+           (int) (t2->heap - t3->heap), (int) (t3->rt - t2->rt), (int) (t3->us - t2->us),
+           (int) (t0->heap - t3->heap));
+}
+
 static void do_open(void *arg)
 {
     open_job_t *j = arg;
     char err[128] = {0};
+    mark_t t0, t1, t2, t3;
 
     cap_wasm_app_t *app = calloc(1, sizeof(*app));
     if (!app) {
         return;
     }
+    app->stack = j->stack;
+    t0 = mark();
+#if CAP_WASM_COPY_IMAGE
+    /* The copy is bytes the interpreter reads, so it can live in PSRAM on
+     * the same terms as a linear memory; the classic interpreter is the only
+     * build that makes one, and this port does not. */
+#ifdef CONFIG_SPIRAM
+    app->image = heap_caps_malloc(j->len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!app->image) {
+        app->image = malloc(j->len);
+    }
+#else
     app->image = malloc(j->len);
+#endif
     if (!app->image) {
         free(app);
         return;
     }
     memcpy(app->image, j->module, j->len);
-
     app->module = wasm_runtime_load(app->image, (uint32_t) j->len, err, sizeof(err));
+#else
+    /* Straight from flash. wasm_binary_freeable is the promise that makes it
+     * legal - see the header - and the cast is because the loader's signature
+     * is written for the interpreter that does write through it. */
+    LoadArgs la;
+    memset(&la, 0, sizeof(la));
+    la.name = "";
+    la.wasm_binary_freeable = true;
+    app->module = wasm_runtime_load_ex((uint8_t *) j->module, (uint32_t) j->len,
+                                       &la, err, sizeof(err));
+#endif
     if (!app->module) {
         ESP_LOGE(TAG, "load: %s", err);
         free(app->image);
         free(app);
         return;
     }
+    t1 = mark();
     app->inst = wasm_runtime_instantiate(app->module, j->stack, j->heap,
                                          err, sizeof(err));
     if (!app->inst) {
@@ -297,6 +595,19 @@ static void do_open(void *arg)
         free(app);
         return;
     }
+    t2 = mark();
+#if CAP_WASM_ENV_SHARED
+    if (!aux_bounds(app)) {
+        ESP_LOGE(TAG, "no execution environment (%u bytes of stack)",
+                 (unsigned) j->stack);
+        wasm_runtime_deinstantiate(app->inst);
+        wasm_runtime_unload(app->module);
+        free(app->image);
+        free(app);
+        return;
+    }
+    s_open++;
+#else
     app->env = wasm_runtime_create_exec_env(app->inst, j->stack);
     if (!app->env) {
         ESP_LOGE(TAG, "no execution environment");
@@ -306,6 +617,9 @@ static void do_open(void *arg)
         free(app);
         return;
     }
+#endif
+    t3 = mark();
+    report_open(j->len, &t0, &t1, &t2, &t3);
     j->out = app;
 }
 
@@ -338,6 +652,37 @@ static void fault(cap_wasm_app_t *app, const char *fn)
              fn, ex ? ex : "(no exception recorded)");
     app->faulted = true;
     wasm_runtime_clear_exception(app->inst);
+#if CAP_WASM_ENV_SHARED
+    /* A trap unwinds the interpreter's frames, but the environment that held
+     * them is shared with every other app; starting the next call from a
+     * fresh one costs a malloc once per fault and removes the question. */
+    env_drop();
+#endif
+}
+
+/* The execution environment for this call. Shared, it is grown to the app's
+ * stack if it has to be and pointed at the app; per app, it is the one
+ * created at open. Either way every call goes through here. */
+static wasm_exec_env_t env_enter(cap_wasm_app_t *app)
+{
+#if CAP_WASM_ENV_SHARED
+    if (!s_env || s_env_stack < app->stack) {
+        env_drop();
+        s_env = wasm_runtime_create_exec_env(app->inst, app->stack);
+        if (!s_env) {
+            ESP_LOGE(TAG, "no execution environment (%u bytes of stack)",
+                     (unsigned) app->stack);
+            return NULL;
+        }
+        s_env_stack = app->stack;
+    }
+    wasm_runtime_set_module_inst(s_env, app->inst);
+    s_env->aux_stack_bottom = app->aux_bottom;
+    s_env->aux_stack_boundary = app->aux_boundary;
+    return s_env;
+#else
+    return app->env;
+#endif
 }
 
 typedef struct {
@@ -355,11 +700,15 @@ static void do_call(void *arg)
         ESP_LOGE(TAG, "the module exports no '%s'", j->fn);
         return;
     }
-    if (!wasm_runtime_call_wasm(j->app->env, f, 2, j->argv)) {
-        fault(j->app, j->fn);
+    wasm_exec_env_t env = env_enter(j->app);
+    if (!env) {
         return;
     }
-    j->ok = true;
+    if (!wasm_runtime_call_wasm(env, f, 2, j->argv)) {
+        fault(j->app, j->fn);
+    } else {
+        j->ok = true;
+    }
 }
 
 int32_t cap_wasm_call_i32(cap_wasm_app_t *app, const char *fn,
@@ -399,13 +748,17 @@ static void do_typed(void *arg)
         ESP_LOGE(TAG, "the module exports no '%s'", j->fn);
         return;
     }
-    if (!wasm_runtime_call_wasm_a(j->app->env, f, j->n_res,
+    wasm_exec_env_t env = env_enter(j->app);
+    if (!env) {
+        return;
+    }
+    if (!wasm_runtime_call_wasm_a(env, f, j->n_res,
                                   j->n_res ? &j->res : NULL,
                                   j->n_arg, j->n_arg ? j->arg : NULL)) {
         fault(j->app, j->fn);
-        return;
+    } else {
+        j->ok = true;
     }
-    j->ok = true;
 }
 
 bool cap_wasm_call_void(cap_wasm_app_t *app, const char *fn)
@@ -516,9 +869,20 @@ bool cap_wasm_call_with_text(cap_wasm_app_t *app, const char *fn,
 static void do_close(void *arg)
 {
     cap_wasm_app_t *app = arg;
+#if CAP_WASM_ENV_SHARED
+    /* The shared environment outlives every app; only its pointer to this
+     * one must not. It is re-pointed before it is next used. */
+    if (s_env && wasm_runtime_get_module_inst(s_env) == app->inst) {
+        wasm_runtime_set_module_inst(s_env, NULL);
+    }
+    if (app->inst && --s_open == 0) {
+        env_drop();
+    }
+#else
     if (app->env) {
         wasm_runtime_destroy_exec_env(app->env);
     }
+#endif
     if (app->inst) {
         wasm_runtime_deinstantiate(app->inst);
     }

@@ -36,7 +36,12 @@ extern const uint8_t add_wasm_end[]   asm("_binary_add_wasm_end");
  * header at the end of a memory this module barely has, and instantiate
  * refused with "heap init struct buf not 8-byte aligned". Zero is both correct
  * and the honest floor for what an app costs. */
-#define APP_STACK 4096
+/* The interpreter stack is the same 1024 the calculator settled on. add() is
+ * one frame deep and would run in a tenth of that, but cap_wasm keeps one
+ * execution environment for every open app and grows it to the largest stack
+ * any of them asked for; asking for less than the calculator saves nothing
+ * and asking for more would cost every module the difference. */
+#define APP_STACK 1024
 #define APP_HEAP  0
 
 static char s_view[512];

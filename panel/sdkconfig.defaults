@@ -51,3 +51,26 @@ CONFIG_LV_FONT_MONTSERRAT_14=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
+
+# WAMR is composed in only when a set carries the wasm capability, and these
+# lines are inert otherwise. The component defaults its pthread library on,
+# which pulls in the thread manager, and the thread manager is not a no-op
+# for a runtime that never spawns a thread: it hangs a cluster (a mutex and
+# four reserved stack slots) on every execution environment, and it divides
+# a module's own stack by five to reserve four fifths of it for threads that
+# will never exist - a calculator linked with a 4 KiB stack was running on
+# 816 bytes of it. It also refuses a module whose stack sits at its data end,
+# which is what wasm-ld emits for a module with no data at all. Off, an
+# execution environment is a struct and a stack and a module's stack is the
+# size it was linked with. Measured in plugin/plugins/wasm-bench and written
+# up in plugin/caps/cap_wasm/cap_wasm.c.
+CONFIG_WAMR_ENABLE_LIB_PTHREAD=n
+# The rest of what the component defaults on and nothing here uses: an AOT
+# loader for images this design refuses to run, a WASI libc no module imports
+# and an application framework with its own module manager. None of them is
+# charged per instance, so they are off for the flash they cost and for the
+# 256-byte argument buffer AOT hangs on every execution environment, and not
+# for anything larger; the numbers are in the same write-up.
+CONFIG_WAMR_ENABLE_AOT=n
+CONFIG_WAMR_ENABLE_LIBC_WASI=n
+CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
