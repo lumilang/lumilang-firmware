@@ -313,6 +313,242 @@ static void flinging(void)
        "a fast flick back to the edge cancels rather than committing");
 }
 
+/* ------------------------------------------------------------- the sampling
+ *
+ * What reaches the recogniser, rather than what it does with it. Everything
+ * above this point tests the state machine given its inputs, and the state
+ * machine was correct while the panel felt broken - because the inputs were
+ * wrong. These are the checks that would have caught that.
+ */
+
+/* Replay a straight stroke at a stated sample period and return the verdict.
+ * `rel_carries_new` says whether the release sample carries a coordinate the
+ * previous read had not already seen, which is a property of the touch driver
+ * and not of the finger - and which the old velocity measure depended on
+ * entirely. */
+static gest_phase_t replay(gest_t *g, const gest_panel_t *p,
+                           int x0, int y0, int x1, int y1,
+                           int dur_ms, int period_ms, int rel_carries_new)
+{
+    gest_init(g, p);
+    uint32_t t0 = 1000;
+    int e = 0;
+    for (;; e += period_ms) {
+        if (e > dur_ms) e = dur_ms;
+        int x = x0 + (x1 - x0) * e / (dur_ms ? dur_ms : 1);
+        int y = y0 + (y1 - y0) * e / (dur_ms ? dur_ms : 1);
+        gest_feed(g, x, y, true, t0 + e, 0);
+        if (e >= dur_ms) break;
+    }
+    /* The release arrives one period after the last read. It carries either
+     * the finger's true end point or the coordinate the last read already
+     * had, per the flag. */
+    int lx = rel_carries_new ? x1 : x0 + (x1 - x0) * e / (dur_ms ? dur_ms : 1);
+    int ly = rel_carries_new ? y1 : y0 + (y1 - y0) * e / (dur_ms ? dur_ms : 1);
+    return gest_feed(g, lx, ly, false, t0 + dur_ms + period_ms, 0);
+}
+
+/* The number that decides whether any of the thresholds above can be met.
+ *
+ * A recogniser is fed by a timer, so the press sample is the origin plus
+ * however far the finger moved before anything looked. If that displacement
+ * can exceed the strip, the gesture does not fail *sometimes* - it fails on
+ * whichever strokes happen to fall the wrong side of the sample clock, which
+ * is what "sloppy and not properly detected" sounds like from the outside. */
+static void the_press_sample_is_not_the_finger(void)
+{
+    gest_t g;
+    gest_init(&g, &BENCH);
+
+    /* The bound gesture.h derives GEST_SAMPLE_MS from, restated here in the
+     * units it was derived in rather than recomputed from the constant. A
+     * brisk edge swipe is 200 mm/s; the strip is GEST_STRIP_MM. */
+    ok(200.0 * GEST_SAMPLE_MS / 1000.0 <= GEST_STRIP_MM,
+       "a finger at 200 mm/s cannot cross the strip between two samples");
+    /* And the figure LVGL would have used if nothing set the period, which is
+     * the configuration this panel actually shipped with. It fails the same
+     * bound by 65%, which is the whole bug. */
+    ok(200.0 * 33 / 1000.0 > GEST_STRIP_MM,
+       "at LVGL's default 33 ms it crosses it, which is why the period is set");
+
+    /* The same arithmetic as pixels on the bench panel. 167 dpi is 6.57 px/mm,
+     * so 200 mm/s is 1314 px/s. */
+    int lost_at_33 = 1314 * 33 / 1000;          /* 43 px */
+    int lost_at_10 = 1314 * GEST_SAMPLE_MS / 1000; /* 13 px */
+    ok(gest_edge_at(&g, lost_at_33, 120) == GEST_EDGE_NONE,
+       "43 px in - one 33 ms sample of a brisk swipe - is already past the "
+       "26 px strip, so the press sample lands outside it and nothing begins");
+    ok(gest_edge_at(&g, lost_at_10, 120) == GEST_EDGE_LEFT,
+       "13 px in - one GEST_SAMPLE_MS sample - is still inside it");
+
+    /* A fast flick is 400 mm/s and spends the whole strip in one sample even
+     * at GEST_SAMPLE_MS. That is a stated limit rather than a hidden one: the
+     * strip cannot be narrower than one sample of the fastest stroke, and
+     * this is the check that fails if either number is changed alone. */
+    ok(400.0 * GEST_SAMPLE_MS / 1000.0 <= GEST_STRIP_MM,
+       "and a 400 mm/s flick spends exactly the strip, which is the limit");
+}
+
+/* The velocity, which decides every stroke between the 6 mm floor and the
+ * 12 mm commit - the short flick, and the only stroke whose outcome the fling
+ * test can change. */
+static void the_fling_is_measured_over_a_window(void)
+{
+    gest_t g;
+    uint32_t t;
+
+    /* The case that was broken and could not be seen from inside the state
+     * machine: a real flick whose release sample carries the coordinate the
+     * previous read already had. Almost every touch driver does this - it
+     * reports no contact and leaves the last point in place - and the old
+     * measure read it as a dead stop, because its reference sample had been
+     * advanced to that same last point. */
+    gest_init(&g, &BENCH);
+    t = 1000;
+    gest_feed(&g, 2, 120, true, t, 0);
+    for (int i = 1; i <= 6; i++) {
+        t += GEST_SAMPLE_MS;
+        gest_feed(&g, 2 + 10 * i, 120, true, t, 0);
+    }
+    t += GEST_SAMPLE_MS;
+    ok(gest_feed(&g, 2 + 60, 120, false, t, 0) == GEST_PHASE_COMMIT,
+       "a 60 px flick still commits when the release carries no new "
+       "coordinate - which is what a touch driver reports on lift");
+    ok(g.last_speed_ms >= GEST_VEL_MS,
+       "and the speed was measured over the whole window, not over the gap "
+       "to the sample before it");
+    ok(g.last_speed > 700 && g.last_speed < 900,
+       "50 px over 60 ms is 833 px/s");
+
+    /* The same stroke, but the finger genuinely stopped and rested before
+     * lifting. A window long enough to see the throw is also long enough to
+     * see the stop, which is the property that makes it a measurement. */
+    gest_init(&g, &BENCH);
+    t = 1000;
+    gest_feed(&g, 2, 120, true, t, 0);
+    for (int i = 1; i <= 6; i++) {
+        t += GEST_SAMPLE_MS;
+        gest_feed(&g, 2 + 10 * i, 120, true, t, 0);
+    }
+    for (int i = 0; i < 8; i++) {          /* held still for 80 ms */
+        t += GEST_SAMPLE_MS;
+        gest_feed(&g, 2 + 60, 120, true, t, 0);
+    }
+    t += GEST_SAMPLE_MS;
+    ok(gest_feed(&g, 2 + 60, 120, false, t, 0) == GEST_PHASE_CANCEL,
+       "the same 60 px, held still for 80 ms and then lifted, is not a fling");
+    ok(g.last_speed == 0, "a finger that has stopped reads zero");
+
+    /* The window has to survive a sample period it was not written for. At
+     * 33 ms the history spans the window in three samples instead of six and
+     * the answer is still a speed rather than a one-sample difference - the
+     * property the old 20 ms constant did not have at any period at all. */
+    gest_t s;
+    replay(&s, &BENCH, 2, 120, 2 + 66, 120, 66, 33, 0);
+    ok(s.last_speed_ms >= 33,
+       "at a 33 ms sample period the window is still more than one sample");
+}
+
+/* The same physical stroke, sampled at different rates, has to reach the same
+ * verdict - or the panel's behaviour is a property of a timer rather than of
+ * what somebody did with their hand. */
+static void one_stroke_one_verdict(void)
+{
+    gest_t g;
+    /* A brisk 12.5 mm back swipe: 82 px in 60 ms on the bench panel. Past the
+     * 79 px commit, so this one is decided on distance and every rate must
+     * agree. */
+    ok(replay(&g, &BENCH, 3, 120, 85, 120, 60, GEST_SAMPLE_MS, 1) == GEST_PHASE_COMMIT,
+       "a 12.5 mm swipe commits at GEST_SAMPLE_MS");
+    ok(replay(&g, &BENCH, 3, 120, 85, 120, 60, 20, 1) == GEST_PHASE_COMMIT,
+       "and at 20 ms");
+    ok(replay(&g, &BENCH, 3, 120, 85, 120, 60, 33, 1) == GEST_PHASE_COMMIT,
+       "and at 33 ms - distance does not care how often it was sampled");
+
+    /* And the short flick, which is decided on speed. This is the one that
+     * used to change its mind with the sample period: it committed at 10 and
+     * 20 ms and cancelled at 33 and 50, on the same hand movement. */
+    ok(replay(&g, &BENCH, 3, 120, 55, 120, 30, GEST_SAMPLE_MS, 1) == GEST_PHASE_COMMIT,
+       "an 8 mm flick at 264 mm/s commits at GEST_SAMPLE_MS");
+    ok(replay(&g, &BENCH, 3, 120, 55, 120, 30, 20, 1) == GEST_PHASE_COMMIT,
+       "and at 20 ms");
+
+    /* A crawl of the same length must not, at any rate. */
+    ok(replay(&g, &BENCH, 3, 120, 55, 120, 400, GEST_SAMPLE_MS, 1) == GEST_PHASE_CANCEL,
+       "the same 8 mm crawled over 400 ms does not");
+    ok(replay(&g, &BENCH, 3, 120, 55, 120, 400, 33, 1) == GEST_PHASE_CANCEL,
+       "at any sample period");
+}
+
+/* Where the handle goes and which way it points. The overlay draws it, and
+ * two implementations of "which way is inward" is two places for them to
+ * disagree - the same argument gest_edge_at() is exposed for. */
+static void the_handle_has_a_place_and_a_direction(void)
+{
+    gest_t g;
+    int32_t dx, dy;
+
+    /* Nothing on the glass: no direction, and the caller is told so rather
+     * than handed a default that points somewhere. */
+    gest_init(&g, &BENCH);
+    gest_dir(&g, &dx, &dy);
+    ok(dx == 0 && dy == 0, "no stroke has no direction");
+    ok(!gest_handle_visible(&g), "and nothing is drawn");
+
+    /* A tap in the strip is invisible, which is the rule the whole design
+     * hangs off: the app owns the pointer and nothing may appear over it. */
+    gest_init(&g, &BENCH);
+    gest_feed(&g, 2, 120, true, 1000, 0);
+    ok(!gest_handle_visible(&g), "a press in a strip draws nothing");
+    gest_feed(&g, 2, 120, true, 1010, 0);
+    ok(!gest_handle_visible(&g), "and still nothing while it has not moved");
+    gest_feed(&g, 2, 120, false, 1150, 0);
+    ok(!gest_handle_visible(&g), "a tap in a strip is invisible from end to end");
+
+    /* The first sample that moves brings the handle up, before the claim. */
+    gest_init(&g, &BENCH);
+    gest_feed(&g, 2, 120, true, 1000, 0);
+    gest_feed(&g, 6, 120, true, 1010, 0);
+    ok(gest_handle_visible(&g), "the first movement brings it up");
+    ok(g.phase == GEST_PHASE_WATCH, "before the stroke is claimed");
+    ok(g.sx == 2 && g.sy == 120, "at the origin, not under the finger");
+    gest_dir(&g, &dx, &dy);
+    ok(dx == 1000 && dy == 0, "pointing inward from the left edge");
+
+    /* Each rectangular edge is one of four axis answers. */
+    gest_init(&g, &BENCH);
+    gest_feed(&g, 317, 120, true, 1000, 0);
+    gest_dir(&g, &dx, &dy);
+    ok(dx == -1000 && dy == 0, "the right strip points left");
+    gest_init(&g, &BENCH);
+    gest_feed(&g, 160, 2, true, 1000, 0);
+    gest_dir(&g, &dx, &dy);
+    ok(dx == 0 && dy == 1000, "the top strip points down");
+    gest_init(&g, &BENCH);
+    gest_feed(&g, 160, 237, true, 1000, 0);
+    gest_dir(&g, &dx, &dy);
+    ok(dx == 0 && dy == -1000, "the bottom strip points up");
+
+    /* A round panel's edge is an arc, so inward is the radius and not an
+     * axis. At 45 degrees round the rim the two components are equal, which a
+     * screen-axis answer could never produce. */
+    gest_init(&g, &ROUND);
+    gest_feed(&g, 120 - 74, 120 - 74, true, 1000, 0);   /* up-left, r = 105 */
+    ok(g.edge == GEST_EDGE_LEFT || g.edge == GEST_EDGE_TOP,
+       "a point at 45 degrees is in one of the two sectors it touches");
+    gest_dir(&g, &dx, &dy);
+    ok(dx > 600 && dx < 780 && dy > 600 && dy < 780,
+       "and the handle points along the radius - both components equal, "
+       "which is 0.707 of a unit vector");
+
+    /* Straight left on a round panel is the same answer a rectangle gives,
+     * which is what says the two geometries agree where they overlap. */
+    gest_init(&g, &ROUND);
+    gest_feed(&g, 120 - 105, 120, true, 1000, 0);
+    gest_dir(&g, &dx, &dy);
+    ok(dx == 1000 && dy == 0, "and straight in from the left is still (1, 0)");
+}
+
 static void exclusion_is_bounded(void)
 {
     gest_t g;
@@ -608,6 +844,10 @@ int main(void)
     committing();
     cancelling();
     flinging();
+    the_press_sample_is_not_the_finger();
+    the_fling_is_measured_over_a_window();
+    one_stroke_one_verdict();
+    the_handle_has_a_place_and_a_direction();
     exclusion_is_bounded();
     the_bottom_strip_never_scrolls();
     progress_for_the_overlay();

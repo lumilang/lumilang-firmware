@@ -195,6 +195,123 @@ bool gest_will_commit(const gest_t *g)
     return g->phase == GEST_PHASE_DRAG && g->travel >= g->commit_px;
 }
 
+/* ------------------------------------------------------------- the velocity
+ *
+ * A ring of the last GEST_VEL_HIST samples. gesture.h says why this is a
+ * history and not the single lagging sample it replaced; the short version is
+ * that a window shorter than the sample period is not a window.
+ */
+static void vel_push(gest_t *g, int32_t travel, uint32_t ms)
+{
+    g->hist_travel[g->hist_head] = travel;
+    g->hist_ms[g->hist_head]     = ms;
+    g->hist_head = (uint8_t) ((g->hist_head + 1) % GEST_VEL_HIST);
+    if (g->hist_n < GEST_VEL_HIST) {
+        g->hist_n++;
+    }
+}
+
+/* Speed in px/s from `ms`/`travel` back to the oldest sample still inside
+ * GEST_VEL_MS - or to the oldest sample there is, when the history does not
+ * span the window. `*span` reports which it was, in ms, so a caller (and a
+ * test) can tell a measurement over 60 ms from one over 12.
+ *
+ * Reaching for the *oldest* rather than the newest sample in the window is
+ * the deliberate half. The newest is one sample away and reproduces exactly
+ * the defect this replaced; the oldest gives the longest baseline the window
+ * allows, which is what makes the answer a speed rather than a difference. */
+static long vel_speed(const gest_t *g, int32_t travel, uint32_t ms,
+                      uint32_t *span)
+{
+    int32_t  ref_travel = travel;
+    uint32_t ref_ms     = ms;
+    bool     found      = false;
+
+    /* Walk oldest to newest and stop at the first sample inside the window.
+     * `hist_n` may be short of the ring, so start from the oldest slot the
+     * ring actually holds. */
+    for (uint8_t i = 0; i < g->hist_n; i++) {
+        uint8_t slot = (uint8_t) ((g->hist_head + GEST_VEL_HIST - g->hist_n + i)
+                                  % GEST_VEL_HIST);
+        uint32_t age = ms - g->hist_ms[slot];
+        if (age <= GEST_VEL_MS) {
+            ref_travel = g->hist_travel[slot];
+            ref_ms     = g->hist_ms[slot];
+            found      = true;
+            break;
+        }
+    }
+    if (!found && g->hist_n) {
+        /* Everything is older than the window, which means the samples are
+         * further apart than GEST_VEL_MS - the case the old code turned into
+         * a one-sample difference. Use the newest of them: it is the closest
+         * thing to the window there is, and its span is reported so nobody
+         * has to guess. */
+        uint8_t slot = (uint8_t) ((g->hist_head + GEST_VEL_HIST - 1) % GEST_VEL_HIST);
+        ref_travel = g->hist_travel[slot];
+        ref_ms     = g->hist_ms[slot];
+    }
+
+    uint32_t dt = ms - ref_ms;
+    if (span) {
+        *span = dt;
+    }
+    if (dt == 0) {
+        return 0;
+    }
+    return (long) (travel - ref_travel) * 1000 / (long) dt;
+}
+
+/* ---------------------------------------------------------- the handle ---- */
+
+void gest_dir(const gest_t *g, int32_t *dx, int32_t *dy)
+{
+    int32_t ox = 0, oy = 0;
+    if (g->down && g->edge != GEST_EDGE_NONE) {
+        if (g->panel.round) {
+            /* The arc normal: inward along the radius through the origin.
+             * Scaled to 1000 with an integer square root, so this stays a
+             * pure function with no libm behind it. */
+            int32_t cx = g->panel.w / 2, cy = g->panel.h / 2;
+            int32_t vx = cx - g->sx, vy = cy - g->sy;
+            int64_t r2 = (int64_t) vx * vx + (int64_t) vy * vy;
+            int64_t r  = 0;
+            /* isqrt by bit-halving; r2 fits comfortably in 32 bits for any
+             * panel this project can have. */
+            for (int64_t b = 1LL << 30; b; b >>= 2) {
+                int64_t t = r + b;
+                r >>= 1;
+                if (r2 >= t) { r2 -= t; r += b; }
+            }
+            if (r > 0) {
+                ox = (int32_t) ((int64_t) vx * 1000 / r);
+                oy = (int32_t) ((int64_t) vy * 1000 / r);
+            }
+        } else {
+            switch (g->edge) {
+            case GEST_EDGE_LEFT:   ox =  1000; break;
+            case GEST_EDGE_RIGHT:  ox = -1000; break;
+            case GEST_EDGE_TOP:    oy =  1000; break;
+            case GEST_EDGE_BOTTOM: oy = -1000; break;
+            default: break;
+            }
+        }
+    }
+    if (dx) *dx = ox;
+    if (dy) *dy = oy;
+}
+
+bool gest_handle_visible(const gest_t *g)
+{
+    if (g->phase == GEST_PHASE_DRAG) {
+        return true;
+    }
+    /* WATCH, and only once the finger has actually moved: a tap in a strip
+     * produces no travel and must stay invisible. gesture.h says why this is
+     * movement rather than the press itself. */
+    return g->phase == GEST_PHASE_WATCH && g->travel != 0;
+}
+
 gest_phase_t gest_feed(gest_t *g, int32_t x, int32_t y, bool pressed,
                        uint32_t ms, bool excluded)
 {
@@ -202,14 +319,14 @@ gest_phase_t gest_feed(gest_t *g, int32_t x, int32_t y, bool pressed,
     if (!pressed) {
         if (g->phase == GEST_PHASE_DRAG) {
             int32_t travel = inward(g->edge, x - g->sx, y - g->sy);
-            uint32_t dt = ms - g->vel_ms;
-            /* px per second over the velocity window. An unmoved or
+            /* px per second over a real GEST_VEL_MS of history rather than
+             * over the gap to the previous sample. An unmoved or
              * zero-duration sample is not a fling, which is the safe way for
              * this to be wrong. */
-            long speed = 0;
-            if (dt > 0) {
-                speed = (long) (travel - g->vel_travel) * 1000 / (long) dt;
-            }
+            uint32_t dt = 0;
+            long speed = vel_speed(g, travel, ms, &dt);
+            g->last_speed = (int32_t) speed;
+            g->last_speed_ms = dt;
 
             g->travel = travel;
             if (travel >= g->commit_px) {
@@ -240,8 +357,11 @@ gest_phase_t gest_feed(gest_t *g, int32_t x, int32_t y, bool pressed,
         g->sy     = y;
         g->st     = ms;
         g->travel = 0;
-        g->vel_travel = 0;
-        g->vel_ms = ms;
+        g->hist_head = 0;
+        g->hist_n    = 0;
+        g->last_speed = 0;
+        g->last_speed_ms = 0;
+        vel_push(g, 0, ms);
         g->edge   = gest_edge_at(g, x, y);
         /* The bound on exclusion, and it is deliberately here rather than in
          * the caller: an app may claim back the strips that carry `back`,
@@ -263,10 +383,7 @@ gest_phase_t gest_feed(gest_t *g, int32_t x, int32_t y, bool pressed,
     int32_t dx = x - g->sx, dy = y - g->sy;
     int32_t t  = inward(g->edge, dx, dy);
     g->travel  = t;
-    if (ms - g->vel_ms >= GEST_VEL_MS) {
-        g->vel_travel = t;
-        g->vel_ms     = ms;
-    }
+    vel_push(g, t, ms);
 
     if (g->phase == GEST_PHASE_WATCH) {
         if (ms - g->st > GEST_CLAIM_MS) {
