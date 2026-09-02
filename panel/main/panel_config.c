@@ -281,6 +281,44 @@ esp_err_t panel_config_forget(void)
 }
 /* @req end */
 
+/* Preferences live in their own namespace, and that is the whole reason this
+ * pair exists rather than two more fields on panel_config_t: the probe writes
+ * "panelcfg" whole, erase-all first, every time a board is re-measured, and a
+ * navigation preference stored beside the pin numbers would be lost with them.
+ * A person who chose the button bar because they cannot land a swipe should
+ * not find it gone after a re-flash. "prefs" is written one key at a time and
+ * nobody erases it. */
+#define PREFS_NS "prefs"
+
+void panel_pref_nav_load(char *out, size_t n)
+{
+    nvs_handle_t h;
+    strlcpy(out, "gesture", n);
+    if (nvs_open(PREFS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    size_t len = n;
+    if (nvs_get_str(h, "nav", out, &len) != ESP_OK) {
+        strlcpy(out, "gesture", n);
+    }
+    nvs_close(h);
+}
+
+esp_err_t panel_pref_nav_store(const char *mode)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(PREFS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_set_str(h, "nav", mode);
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    return err;
+}
+
 void panel_config_report(const panel_config_t *c)
 {
     ESP_LOGI(TAG, "%s (%s) %dx%d %s, %s",

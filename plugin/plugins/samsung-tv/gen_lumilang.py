@@ -5,7 +5,7 @@
 # eighteen keys drifts.
 #
 # Sizes come from lumilang/TOUCH.md: 7 mm floor on the bench (compact), 9 mm
-# once there is room, 12 mm on wide screens; 13 px gaps at 167 dpi = 2 mm.
+# once there is room, 12 mm on wide screens; gaps are 2 mm (14 px at 167 dpi).
 import json
 
 bigger = {"regular": {"h": "9mm"}, "wide": {"h": "12mm"}}
@@ -22,7 +22,7 @@ def grid_btn(id, text, verb, s="key", **kw):
 
 
 def row(children, **kw):
-    r = {"t": "row", "w": "fill", "h": "7mm", "gap": 13, "when": dict(bigger),
+    r = {"t": "row", "w": "fill", "h": "7mm", "gap": "2mm", "when": dict(bigger),
          "children": children}
     r.update(kw)
     return r
@@ -50,15 +50,17 @@ def app_row(n0, hidden_compact=False):
 
 
 def page(id, flag, rows):
-    return {"t": "col", "id": id, "w": "fill", "h": "fill", "gap": 13,
+    return {"t": "col", "id": id, "w": "fill", "h": "fill", "gap": "2mm",
             "hidden": {"$": flag, "eq": 0}, "children": rows}
 
 
 # The status line carries the volume, so the header has no separate level
-# label; the page button names where a tap goes.
+# label; the page button names where a tap goes. There is no home key: the
+# way out of an app is the system's (TOUCH.md rule 18), and a home button
+# here was the first thing uicheck failed once that was the rule. The TV's
+# own Home key, `tvhome` on the nav page, is a key on the remote, not a way
+# out of this app, and stays.
 header = row([
-    btn("home", "", "home", w="7mm", h="fill",
-        when={"regular": {"w": "9mm"}, "wide": {"w": "9mm"}}),
     {"t": "label", "id": "status", "s": "status", "grow": 1, "text": {"$": "status"}},
     btn("page", {"$": "next"}, "page", w="12mm", h="fill",
         hidden={"$": "online", "eq": 0},
@@ -94,7 +96,7 @@ apps_page = page("apps", "pa", [app_row(1), app_row(4), app_row(7, hidden_compac
 # panel. The button is 9 mm because it is the one thing to do here; it goes
 # away while the countdown runs so a second tap cannot restart the prompt.
 pair_page = page("pairing", "pp", [
-    {"t": "row", "w": "fill", "h": "9mm", "gap": 13,
+    {"t": "row", "w": "fill", "h": "9mm", "gap": "2mm",
      "when": {"regular": {"h": "10mm"}, "wide": {"h": "10mm"}},
      "children": [
          grid_btn("pair", "Pair with the TV", "pair", s="wake",
@@ -103,10 +105,10 @@ pair_page = page("pairing", "pp", [
     {"t": "label", "id": "pairwhy", "s": "note", "w": "fill", "text": {"$": "pairwhy"}},
 ])
 
-offline_page = {"t": "col", "id": "offline", "w": "fill", "h": "fill", "gap": 13,
+offline_page = {"t": "col", "id": "offline", "w": "fill", "h": "fill", "gap": "2mm",
                 "hidden": {"$": "online", "eq": 1},
                 "children": [
-                    {"t": "row", "w": "fill", "h": "9mm", "gap": 13,
+                    {"t": "row", "w": "fill", "h": "9mm", "gap": "2mm",
                      "when": {"regular": {"h": "10mm"}, "wide": {"h": "10mm"}},
                      "children": [
                          grid_btn("wake", "Wake the TV", "wake", s="wake",
@@ -126,7 +128,7 @@ doc = {
         "status": {"color": "fg", "font": "md"},
         "note":   {"color": "muted", "font": "sm"},
     },
-    "root": {"t": "col", "w": "fill", "h": "fill", "pad": 3, "gap": 13,
+    "root": {"t": "col", "w": "fill", "h": "fill", "pad": "0.4mm", "gap": "2mm",
              "children": [header, keys_page, nav_page, apps_page, pair_page, offline_page]},
 }
 open("samsung_tv.lumi.json", "w").write(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")

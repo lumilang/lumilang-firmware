@@ -62,6 +62,11 @@ void panel_gesture_service(void);
  * `home` on a board that has not been provisioned yet has nowhere to go. */
 void panel_gesture_enable(bool on);
 
+/* A system verb from the navigation bar (navbar.h): sys.back, sys.home or
+ * sys.settings. Queued as the matching gesture's action and acted on in the
+ * next service pass. Returns false for any other verb. */
+bool panel_gesture_verb(const char *verb);
+
 /* The strip width in device pixels: what a document has to stay out of, and
  * what lumilang.c insets every root by. Zero before panel_gesture_start(). */
 int panel_gesture_inset(void);

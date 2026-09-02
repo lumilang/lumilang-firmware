@@ -209,10 +209,7 @@ static void build(void)
                   "{\"t\":\"spacer\"},"
                   "{\"t\":\"button\",\"id\":\"pm_reload\",\"w\":56,\"h\":36,"
                   "\"s\":\"act\",\"text\":\"reload\","
-                  "\"on\":{\"tap\":{\"emit\":\"reload\"}}},"
-                  "{\"t\":\"button\",\"id\":\"pm_home\",\"w\":52,\"h\":36,"
-                  "\"s\":\"act\",\"text\":\"home\","
-                  "\"on\":{\"tap\":{\"emit\":\"home\"}}}]},");
+                  "\"on\":{\"tap\":{\"emit\":\"reload\"}}}]},");
 
     /* The note is bound rather than baked in, so a state-only refresh can
      * change "asking the store..." to a result without rebuilding the list. */

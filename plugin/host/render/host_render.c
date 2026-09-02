@@ -23,6 +23,7 @@
 #include "lvgl.h"
 
 #include "lumilang.h"
+#include "navbar.h"
 #include "lumilang_dump.h"
 #include "hostplug.h"
 #include "png_write.h"
@@ -69,6 +70,8 @@ static void *s_buf;
  * initialised once, because lv_init/lv_deinit round trips are not what this
  * harness is testing and a leak there would be blamed on the plugin. */
 static const char *s_shape = "rect";
+static const char *s_nav = "gesture";
+static float s_scale = 1.0f;
 
 static void display_open(int w, int h, int dpi)
 {
@@ -94,6 +97,11 @@ static void display_open(int w, int h, int dpi)
      * nothing tells lumilang.c either - see lumilang.h. Here it is an argument,
      * which is the point of the tier. */
     lumilang_set_shape(s_shape);
+    lumilang_set_scale(s_scale);
+    /* After the display, because the bar lives on its top layer - and the
+     * mode is applied with the shape, so a round panel asked for buttons
+     * gets what a device would give it. */
+    navbar_apply(navbar_mode_from(s_nav), !strcmp(s_shape, "round"));
 }
 
 /* The render hook plug.c calls. Same shape as app_render() in main.c. */
@@ -108,8 +116,11 @@ static void draw(const plug_entry_t *app, const char *state_json)
         return;
     }
     printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"build_us\":0,"
-           "\"classes\":\"%s\",\"unknown_types\":%d,\"ids\":[",
-           rep.nodes, rep.classes, rep.unknown_types);
+           "\"classes\":\"%s\",\"unknown_types\":%d,\"ignored_props\":%d,"
+           "\"motion_declared\":%d,"
+           "\"layers\":%d,\"truncated\":%d,\"ids\":[",
+           rep.nodes, rep.classes, rep.unknown_types, rep.ignored_props,
+           rep.motion_declared, rep.layers, rep.truncated);
     for (int i = 0; i < rep.n_ids; i++) printf("%s\"%s\"", i ? "," : "", rep.ids[i]);
     printf("]}\n");
     fflush(stdout);
@@ -163,7 +174,9 @@ static void usage(void)
 {
     fprintf(stderr,
         "usage: render --size WxH[,WxH...] [--dpi N] [--shape rect|round]\n"
+        "              [--nav gesture|buttons|edge] [--scale F]\n"
         "              [--app ID] [--png PREFIX] [--ticks N] [--emit VERB]...\n"
+        "              [--tick MS] [--seed N]\n"
         "              [--state JSON] [--no-tree] [--doc FILE] [--scroll ID=PX]\n"
         "              [--again] [--again-state JSON]\n");
 }
@@ -181,16 +194,31 @@ int main(int argc, char **argv)
     const char *scrolls[8];
     int n_scrolls = 0;
     int n_emits = 0, dpi = 150, ticks = 2, want_tree = 1;
+    /* SPEC.md section 9: the picture is taken at a tick, not "after a
+     * while". `--tick` is the millisecond on the LVGL clock at which it is
+     * taken, with every transition advanced deterministically to that point.
+     * The default is settled: 1000 ms, past the end of any transition a
+     * document may declare (the schema caps `ms` at 1000), which is what
+     * uicheck grades - a target that is still easing into place is not yet
+     * where a finger will find it. `--seed` fixes the renderer's PRNG so an
+     * ambient `motion`, once one is drawn, gives the same frame at the same
+     * tick on every run. @req UI-9 */
+    int tick_ms = 1000;
+    unsigned seed = 1;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (!strcmp(a, "--size") && i + 1 < argc)       sizes = argv[++i];
         else if (!strcmp(a, "--dpi") && i + 1 < argc)   dpi = atoi(argv[++i]);
         else if (!strcmp(a, "--shape") && i + 1 < argc) s_shape = argv[++i];
+        else if (!strcmp(a, "--nav") && i + 1 < argc)   s_nav = argv[++i];
+        else if (!strcmp(a, "--scale") && i + 1 < argc) s_scale = (float) atof(argv[++i]);
         else if (!strcmp(a, "--png") && i + 1 < argc)   png_prefix = argv[++i];
         else if (!strcmp(a, "--app") && i + 1 < argc)   app_id = argv[++i];
         else if (!strcmp(a, "--state") && i + 1 < argc) state = argv[++i];
         else if (!strcmp(a, "--ticks") && i + 1 < argc) ticks = atoi(argv[++i]);
+        else if (!strcmp(a, "--tick") && i + 1 < argc)  tick_ms = atoi(argv[++i]);
+        else if (!strcmp(a, "--seed") && i + 1 < argc)  seed = (unsigned) strtoul(argv[++i], NULL, 10);
         else if (!strcmp(a, "--no-tree"))               want_tree = 0;
         else if (!strcmp(a, "--doc") && i + 1 < argc)   doc_path = argv[++i];
         else if (!strcmp(a, "--again"))                 again = 1;
@@ -223,6 +251,7 @@ int main(int argc, char **argv)
             return 2;
         }
         display_open(w, h, dpi);
+        lumilang_set_seed(seed);
 
         host_clock_set_us(0);
         if (doc_path) {
@@ -235,8 +264,11 @@ int main(int argc, char **argv)
                 fprintf(stderr, "lumilang_render: %s\n", esp_err_to_name(err));
                 return 3;
             }
-            printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"classes\":\"%s\"}\n",
-                   rep.nodes, rep.classes);
+            printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"classes\":\"%s\","
+                   "\"unknown_types\":%d,\"ignored_props\":%d,\"layers\":%d,"
+                   "\"truncated\":%d,\"motion_declared\":%d}\n",
+                   rep.nodes, rep.classes, rep.unknown_types, rep.ignored_props,
+                   rep.layers, rep.truncated, rep.motion_declared);
         } else {
             hp_boot();
             const plug_entry_t *app = app_id ? hp_open(app_id) : hp_home();
@@ -287,6 +319,21 @@ int main(int argc, char **argv)
                    again_state ? "true" : "false");
         }
 
+        /* Advance the clock to the requested tick in refresh-sized steps,
+         * running LVGL's timers at each: an animation stepped once by 1000
+         * ms and one stepped sixty times by 16 ms end at the same value,
+         * but only the second passes through the frames a device would
+         * draw, and a path callback that clamps per step would differ. The
+         * plugin path has already moved the clock by hp_tick(); the tick is
+         * absolute, so a document is not asked to travel backwards. */
+        {
+            int64_t now_ms = esp_timer_get_time() / 1000;
+            for (int64_t t = now_ms; t < tick_ms; t += 16) {
+                host_clock_set_us((t + 16 < tick_ms ? t + 16 : tick_ms) * 1000);
+                lv_timer_handler();
+            }
+            printf("@@TICK {\"ms\":%d,\"seed\":%u}\n", tick_ms, seed);
+        }
         lv_refr_now(s_disp);
 
         if (want_tree) {
