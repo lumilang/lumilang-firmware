@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # @req PLG-2
+# @req PLAB-16
 """
 Checks that the plugin boundary is still where the design says it is.
 
@@ -41,10 +42,26 @@ something that fails:
      possible there is no fidelity risk at all, because there is nothing to
      keep in step. (PLG-21)
 
+  6. The OS's platform doubles are the same width as the bindings they stand
+     in for. plugin/host/platform/ lets panel/main/ - the operating system,
+     not a plugin - boot on a developer's machine against stand-in NVS, Wi-Fi,
+     OTA and time. The argument is statement 5's, one level down and with more
+     at stake, because the OS is what every plugin runs inside: a double that
+     offers a function ESP-IDF does not is a harness that proves the product
+     works against an API that will not be there.
+
+     plugin/host/platform/bindings.json is the written-down surface, the way
+     capability.json is for a capability, and it is checked three ways: the
+     double defines exactly what it lists, the shim headers declare exactly
+     what it lists, and - where an ESP-IDF checkout is present - every name in
+     it is a name IDF actually declares. That last one is what turns
+     "faithful" from a claim into a program. (PLG-30, PLAB-16)
+
 Runs on a host in milliseconds. No toolchain, no device.
 """
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -55,6 +72,10 @@ PLUGINS = ROOT / "plugin" / "plugins"
 CORE = [ROOT / "panel" / "main",
         ROOT / "panel" / "components" / "plug"]
 FAKES = ROOT / "plugin" / "host" / "fakes"
+PLATFORM = ROOT / "plugin" / "host" / "platform"
+SHIM = ROOT / "plugin" / "host" / "shim"
+PANEL_MAIN = ROOT / "panel" / "main"
+IDF = Path(os.environ.get("IDF_PATH", "/opt/esp/idf"))
 CONTRACT = ROOT / "panel" / "components" / "plug" / "include" / "plug.h"
 
 # The size of the integration surface. Changing this number is the point of it
@@ -71,6 +92,13 @@ DEFN = re.compile(r'^(?!\s*static\b)(?!\s*typedef\b)'
                   r'\([^;{]*\)\s*\{', re.M)
 FUNC = re.compile(r'^\s*(?:const\s+)?[A-Za-z_][A-Za-z0-9_ \*]*?'
                   r'\b([a-z_][a-z0-9_]*)\s*\(', re.M)
+# The same thing without the assumption that a name is lower case. The
+# capability headers in this tree are all snake_case and FUNC is written for
+# them; FreeRTOS is not, and xSemaphoreTake is a declaration in
+# plugin/host/shim/freertos/semphr.h that FUNC cannot see. Used only for the
+# platform shims, so the capability checks keep the tighter pattern.
+DECL = re.compile(r'^\s*(?:const\s+)?[A-Za-z_][A-Za-z0-9_ \*]*?'
+                  r'\b([A-Za-z_][A-Za-z0-9_]*)\s*\(', re.M)
 
 
 def manifests(pattern, where):
@@ -286,6 +314,182 @@ def check_host_fakes(fail):
             f"{n} {verb} {w}" for n, w, verb in sorted(widths)))
 
 
+def check_platform_doubles(fail):
+    """Statement 6: the OS's platform boundary is exactly what it says it is.
+
+    Three directions, and the third is the one that could not be checked at
+    all before an IDF checkout was in the picture.
+
+    A double that has *grown* a function lets panel/main be written against a
+    binding the device does not offer: it links here and fails there, and
+    every test written in between is evidence about a program that does not
+    exist. A double that has *lost* one means the OS reached for something new
+    and nothing on the host noticed, so the new call is untested by
+    construction. And a name that is in bindings.json and in the double and in
+    the shim, but is not in ESP-IDF at all, is the same failure wearing a
+    disguise - three copies of an invention agreeing with each other.
+
+    The shim headers are checked as tightly as the doubles, because a shim
+    that declares more than the doubles implement is a place for the OS to
+    grow a dependency that compiles and does not link, and the compile is
+    where a person is looking.
+    """
+    if not PLATFORM.exists():
+        fail(f"plugin/host/platform/ is missing. PLG-30 boots panel/main on "
+             f"the host, and it cannot without doubles for the platform "
+             f"bindings the OS reaches.")
+        return
+    manifest = PLATFORM / "bindings.json"
+    if not manifest.exists():
+        fail(f"{manifest.relative_to(ROOT)} is missing. Without it there is no "
+             f"statement of what the OS tier stands in for, so nothing to "
+             f"check a double against - which is the state plugin/host/fakes/ "
+             f"was deliberately taken out of.")
+        return
+    binds = json.loads(manifest.read_text())["list"]
+
+    named = {b["double"] for b in binds}
+    on_disk = {f.name for f in PLATFORM.glob("*.c")}
+    for extra in sorted(on_disk - named):
+        fail(f"plugin/host/platform/{extra} stands in for something "
+             f"bindings.json does not name. An undeclared double is a piece "
+             f"of the platform nobody is checking the width of.")
+    for gone in sorted(named - on_disk):
+        fail(f"bindings.json names {gone}, which is not in this tree.")
+
+    widths, idf_seen = [], 0
+    for b in binds:
+        src = PLATFORM / b["double"]
+        if not src.exists():
+            continue
+        text = src.read_text()
+        want = set(b["exposes"])
+
+        # ---- the double defines exactly the surface
+        defined = set(DEFN.findall(strip_c(text)))
+        surface = {n for n in defined if not n.startswith("fake_")}
+        extra, gone = surface - want, want - surface
+        if extra:
+            fail(f"the double of '{b['binding']}' defines {sorted(extra)}, "
+                 f"which bindings.json does not list. The OS could be written "
+                 f"against it here and would not link on the panel. (Helpers "
+                 f"a scenario drives the double with are named fake_*.)")
+        if gone:
+            fail(f"the double of '{b['binding']}' does not implement "
+                 f"{sorted(gone)}. bindings.json says the OS may call it, so "
+                 f"any boot that does will not link.")
+
+        # ---- it says what it copied, one @mirrors line per header
+        for m in b["mirrors"]:
+            if f"@mirrors {m}" not in text:
+                fail(f"the double of '{b['binding']}' does not carry "
+                     f"`@mirrors {m}`. A double whose fidelity is not written "
+                     f"down is one nobody can check against the same source "
+                     f"twice.")
+
+        # ---- the shim declares exactly the surface, no wider
+        declared = set()
+        for h in b["shims"]:
+            hdr = SHIM / h
+            if not hdr.exists():
+                fail(f"'{b['binding']}' names the shim header {h}, which is "
+                     f"not in plugin/host/shim/.")
+                continue
+            htext = re.sub(r"^\s*(typedef|#).*$", "",
+                           strip_c(hdr.read_text()), flags=re.M)
+            declared |= set(DECL.findall(htext))
+        libc = set(b.get("libc") or [])
+        loose = declared - want
+        if loose:
+            fail(f"the shim headers for '{b['binding']}' declare "
+                 f"{sorted(loose)}, which no double implements. A header that "
+                 f"is wider than its double is a call that compiles and does "
+                 f"not link, discovered by whoever writes it rather than by "
+                 f"this test.")
+        undeclared = want - declared - libc
+        if undeclared:
+            fail(f"the shim headers for '{b['binding']}' do not declare "
+                 f"{sorted(undeclared)}, which its double defines. panel/main "
+                 f"would be calling it without a prototype, which compiles on "
+                 f"one side of the seam and means nothing on the other.")
+
+        # ---- and it is a name ESP-IDF actually has
+        if IDF.exists():
+            idf_names, idf_text = set(), ""
+            for m in b["mirrors"]:
+                real = IDF / m
+                if not real.exists():
+                    fail(f"'{b['binding']}' says it mirrors {m}, which is not "
+                         f"in {IDF}. A mirror nobody can open is a claim.")
+                    continue
+                raw = real.read_text()
+                idf_text += raw
+                rtext = re.sub(r"^\s*(typedef|#).*$", "",
+                               strip_c(raw), flags=re.M)
+                idf_names |= set(DECL.findall(rtext))
+            # A name IDF publishes as a macro has no prototype to compare, so
+            # what is checked is that it is there and spelled this way. That
+            # is weaker than the function check and it is the strongest true
+            # statement available: xSemaphoreTake is a #define over the queue
+            # API and there is no symbol of that name to link against on
+            # either side.
+            for name in (b.get("macros") or []):
+                if re.search(r"\b" + re.escape(name) + r"\b", idf_text):
+                    idf_names.add(name)
+                else:
+                    fail(f"'{b['binding']}' lists {name} as an ESP-IDF macro, "
+                         f"and none of the headers it mirrors mentions it.")
+            invented = want - idf_names - libc
+            if invented:
+                fail(f"the double of '{b['binding']}' implements "
+                     f"{sorted(invented)}, which none of the ESP-IDF headers "
+                     f"it mirrors declares. The OS can be written against it "
+                     f"here and there is nothing to link on the device.")
+            idf_seen += 1
+
+        # ---- a binding whose logic is the OS's own file, not a model
+        for rel in (b.get("uses_real") or []):
+            real = ROOT / rel
+            if not real.exists():
+                fail(f"'{b['binding']}' says it uses {rel}, which is not in "
+                     f"this tree.")
+                continue
+            if real.parent != PANEL_MAIN:
+                fail(f"'{b['binding']}' claims to use {rel}, which does not "
+                     f"belong to panel/main. Delegating to somebody else's "
+                     f"implementation is not reuse.")
+                continue
+            real_surface = set(DEFN.findall(strip_c(real.read_text())))
+            shadow = surface & real_surface
+            if shadow:
+                fail(f"the double of '{b['binding']}' redefines "
+                     f"{sorted(shadow)} as well as compiling {rel} unchanged. "
+                     f"Half a delegation is a binding that behaves like the "
+                     f"real one everywhere except where somebody quietly "
+                     f"changed it.")
+        widths.append((b["binding"], len(want)))
+
+    # ---- and the OS itself has no host conditional in it
+    #
+    # PLG-30 says the seam is board.h and the shim headers. A #ifdef HOST in
+    # panel/main would mean the sources this tier compiles are not the
+    # sources the panel runs, which is the one way a harness can be green and
+    # worthless at the same time.
+    guilty = [f.name for f in sorted(PANEL_MAIN.glob("*.[ch]"))
+              if re.search(r"#\s*if(n?def)?\s+.*\bHOST\b", f.read_text())]
+    if guilty:
+        fail(f"{', '.join(guilty)} in panel/main carries a HOST conditional. "
+             f"PLG-30's seam is board.h and the shim headers; a conditional "
+             f"here means the host tier compiles something the panel does "
+             f"not run.")
+
+    if widths:
+        print("platform doubles: " + ", ".join(f"{n} answers {w}"
+                                               for n, w in sorted(widths))
+              + (f"; {idf_seen} checked against {IDF}"
+                 if idf_seen else "; no IDF here to check them against"))
+
+
 def check_manifests(fail):
     for d, p in manifests("*/plugin.json", PLUGINS):
         srcs = "".join(f.read_text() for f in d.glob("*.c"))
@@ -310,6 +514,7 @@ def main():
     check_plugin_includes(fail)
     check_capability_surface(fail)
     check_host_fakes(fail)
+    check_platform_doubles(fail)
     check_manifests(fail)
 
     for msg in bad:

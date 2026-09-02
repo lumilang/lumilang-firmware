@@ -28,6 +28,19 @@
  */
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
+
+/* @req PLG-30
+ *
+ * esp_system.h, because on the target it arrives here too - through
+ * freertos/portmacro.h, which every FreeRTOS.h on every port includes. That
+ * is not a convenience, it is load-bearing: panel_wifi.c and panel_ota.c both
+ * call esp_restart() and neither includes esp_system.h, so this include is
+ * the only reason either of them compiles. Left implicit here, both files
+ * would build with an implicit declaration, link against the shim by luck of
+ * a matching signature, and be one gcc version away from an error nobody
+ * could explain. Written down instead. */
+#include "esp_system.h"
 
 typedef int BaseType_t;
 typedef unsigned int UBaseType_t;
@@ -42,3 +55,25 @@ typedef uint32_t TickType_t;
 #define portMAX_DELAY      ((TickType_t) 0xffffffffU)
 #define pdMS_TO_TICKS(ms)  ((TickType_t) (ms))
 #define configMAX_PRIORITIES 25
+
+/* @req PLG-30
+ *
+ * A spinlock, on a harness where exactly one thread runs at a time.
+ *
+ * net_console.c guards its ring with one, because on a device the console is
+ * written from whichever task answered a control verb and drawn on the LVGL
+ * task. Here the baton already guarantees what the spinlock is for - control
+ * changes hands only at points a person can name - so entering one is a
+ * no-op, and saying that out loud is better than a wrapper that looks like a
+ * lock and is not one.
+ *
+ * What it costs is stated where it will be read: no bug that exists because
+ * two things ran at once can fail on this harness, and that includes every
+ * bug this spinlock was put there to prevent.
+ */
+typedef int portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(mux)  ((void) (mux))
+#define portEXIT_CRITICAL(mux)   ((void) (mux))
+#define portENTER_CRITICAL_ISR(mux) ((void) (mux))
+#define portEXIT_CRITICAL_ISR(mux)  ((void) (mux))

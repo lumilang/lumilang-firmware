@@ -17,6 +17,15 @@ BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack,
  * milliseconds. A task that polls a flag with a delay therefore does not spin
  * the harness: it gives control back, the test advances time or changes the
  * world, and the task resumes. */
+/* The same thing with a core number, which this harness records and ignores
+ * for the same reason it records and ignores priority: there is one baton and
+ * no second core to pin anything to. main.c pins the LVGL task to core 0 on a
+ * dual-core part, and that decision is real - it is simply not a decision
+ * this tier can execute or check. */
+BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name,
+                                   uint32_t stack, void *arg, UBaseType_t prio,
+                                   TaskHandle_t *out, BaseType_t core);
+
 void vTaskDelay(TickType_t ticks);
 
 /* Ends the calling task when `t` is NULL, which is how every task in this

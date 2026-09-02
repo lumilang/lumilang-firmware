@@ -1,0 +1,193 @@
+{
+  "bindings": 1,
+  "note": "The OS's platform boundary. plugin/caps/*/capability.json says what a plugin may reach; this says what panel/main/ may reach, which is a lower and wider line - NVS, the radio, the update path and the clock. Each entry pins one double's surface so plugin/test/test_boundaries.py can fail it in both directions: a double that grew a function lets the OS be written against something the device does not offer, and one that lost a function means the binding grew and nothing noticed. `mirrors` names the ESP-IDF headers the double was written from; where an IDF checkout is present the same test re-reads them and refuses a name IDF does not declare, which is what turns 'faithful' from a claim into a program. A binding may also list `macros`: names ESP-IDF publishes as preprocessor macros rather than as functions. Those are still the double's surface and are still checked against the shim, but on the IDF side the check is that the name is there at all, because a macro has no prototype to compare.",
+  "list": [
+    {
+      "binding": "nvs_flash",
+      "double": "fake_nvs.c",
+      "summary": "A namespace, a key that is absent, a value that does not fit, and a store that survives a simulated restart but not a run.",
+      "shims": [
+        "nvs.h",
+        "nvs_flash.h"
+      ],
+      "mirrors": [
+        "components/nvs_flash/include/nvs.h",
+        "components/nvs_flash/include/nvs_flash.h"
+      ],
+      "uses_real": [
+        "panel/main/panel_config.c"
+      ],
+      "exposes": [
+        "nvs_close",
+        "nvs_commit",
+        "nvs_erase_all",
+        "nvs_erase_key",
+        "nvs_flash_erase",
+        "nvs_flash_init",
+        "nvs_get_i32",
+        "nvs_get_str",
+        "nvs_get_u8",
+        "nvs_open",
+        "nvs_set_i32",
+        "nvs_set_str",
+        "nvs_set_u8"
+      ]
+    },
+    {
+      "binding": "esp_wifi",
+      "double": "fake_wifi.c",
+      "summary": "A scan that returns a scripted list, a join that succeeds, a join that fails, a disconnect after N ms, and the event order main.c depends on. Covers esp_netif, esp_event and esp_mac, which are one boundary in practice: panel_wifi.c cannot use any of them without all of them.",
+      "shims": [
+        "esp_wifi.h",
+        "esp_netif.h",
+        "esp_event.h",
+        "esp_mac.h"
+      ],
+      "mirrors": [
+        "components/esp_wifi/include/esp_wifi.h",
+        "components/esp_wifi/include/esp_wifi_default.h",
+        "components/esp_netif/include/esp_netif.h",
+        "components/esp_event/include/esp_event.h",
+        "components/esp_hw_support/include/esp_mac.h"
+      ],
+      "exposes": [
+        "esp_event_handler_instance_register",
+        "esp_event_loop_create_default",
+        "esp_netif_create_default_wifi_ap",
+        "esp_netif_create_default_wifi_sta",
+        "esp_netif_init",
+        "esp_read_mac",
+        "esp_wifi_connect",
+        "esp_wifi_init",
+        "esp_wifi_scan_get_ap_records",
+        "esp_wifi_scan_start",
+        "esp_wifi_set_config",
+        "esp_wifi_set_mode",
+        "esp_wifi_start"
+      ]
+    },
+    {
+      "binding": "esp_http_server",
+      "double": "fake_httpd.c",
+      "summary": "The provisioning portal's one page, delivered to the handler the OS registered, with no socket under it. Not in PLAB-16's table and required by it anyway: panel_wifi.c's unprovisioned path does not compile without it, which is a finding rather than a decision.",
+      "shims": [
+        "esp_http_server.h"
+      ],
+      "mirrors": [
+        "components/esp_http_server/include/esp_http_server.h"
+      ],
+      "exposes": [
+        "httpd_query_key_value",
+        "httpd_register_uri_handler",
+        "httpd_req_recv",
+        "httpd_resp_send",
+        "httpd_resp_send_500",
+        "httpd_resp_set_type",
+        "httpd_start"
+      ]
+    },
+    {
+      "binding": "esp_https_ota",
+      "double": "fake_ota.c",
+      "summary": "A manifest with a version, the version already running, a download that fails, and probation/rollback (OTA-2, OTA-4). Covers esp_app_desc, esp_ota_ops, esp_http_client and the certificate bundle, because panel_ota.c's one decision path crosses all five.",
+      "shims": [
+        "esp_https_ota.h",
+        "esp_app_desc.h",
+        "esp_ota_ops.h",
+        "esp_http_client.h",
+        "esp_crt_bundle.h"
+      ],
+      "mirrors": [
+        "components/esp_https_ota/include/esp_https_ota.h",
+        "components/esp_app_format/include/esp_app_desc.h",
+        "components/app_update/include/esp_ota_ops.h",
+        "components/esp_http_client/include/esp_http_client.h",
+        "components/mbedtls/esp_crt_bundle/include/esp_crt_bundle.h"
+      ],
+      "exposes": [
+        "esp_app_get_description",
+        "esp_crt_bundle_attach",
+        "esp_http_client_cleanup",
+        "esp_http_client_close",
+        "esp_http_client_fetch_headers",
+        "esp_http_client_get_status_code",
+        "esp_http_client_init",
+        "esp_http_client_open",
+        "esp_http_client_read",
+        "esp_https_ota_abort",
+        "esp_https_ota_begin",
+        "esp_https_ota_finish",
+        "esp_https_ota_get_image_len_read",
+        "esp_https_ota_get_image_size",
+        "esp_https_ota_is_complete_data_received",
+        "esp_https_ota_perform",
+        "esp_ota_get_running_partition",
+        "esp_ota_get_state_partition",
+        "esp_ota_mark_app_valid_cancel_rollback"
+      ]
+    },
+    {
+      "binding": "sntp",
+      "double": "fake_time.c",
+      "summary": "Frozen unless a test moves it, which is what makes ui_clock's output assertable.",
+      "shims": [
+        "esp_netif_sntp.h"
+      ],
+      "libc": [
+        "time"
+      ],
+      "mirrors": [
+        "components/esp_netif/include/esp_netif_sntp.h"
+      ],
+      "exposes": [
+        "esp_netif_sntp_init",
+        "time"
+      ]
+    },
+    {
+      "binding": "setup_console",
+      "double": "fake_uart.c",
+      "summary": "WEB-3's console: the UART a configuration arrives on, the chip identity announced beside it, and the binary semaphore the boot waits on. Not in PLAB-16's table; panel_setup.c does not compile without it.",
+      "shims": [
+        "driver/uart.h",
+        "esp_chip_info.h",
+        "freertos/semphr.h"
+      ],
+      "mirrors": [
+        "components/esp_driver_uart/include/driver/uart.h",
+        "components/esp_hw_support/include/esp_chip_info.h",
+        "components/freertos/FreeRTOS-Kernel/include/freertos/semphr.h"
+      ],
+      "exposes": [
+        "esp_chip_info",
+        "uart_driver_install",
+        "uart_read_bytes",
+        "vSemaphoreDelete",
+        "xSemaphoreCreateBinary",
+        "xSemaphoreGive",
+        "xSemaphoreTake"
+      ],
+      "macros": [
+        "vSemaphoreDelete",
+        "xSemaphoreCreateBinary",
+        "xSemaphoreGive",
+        "xSemaphoreTake"
+      ],
+      "macros_note": "On the device these four are macros over the queue API, not functions - FreeRTOS has no xSemaphoreTake symbol to link against, it has xQueueSemaphoreTake and a #define. So the double defines them as functions and the check on the IDF side looks for the name rather than for a prototype, which is the strongest true statement available: the names exist there and mean what this file says they mean, and the shapes are not comparable because one side is not code."
+    },
+    {
+      "binding": "esp_system",
+      "double": "fake_platform_reset.c",
+      "summary": "A device restart, recorded rather than performed, and the one call that puts every other double back to refusing.",
+      "shims": [
+        "esp_system.h"
+      ],
+      "mirrors": [
+        "components/esp_system/include/esp_system.h"
+      ],
+      "exposes": [
+        "esp_restart"
+      ]
+    }
+  ]
+}

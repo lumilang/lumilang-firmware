@@ -1,0 +1,201 @@
+/* @req PLG-30
+ *
+ * The panel, as a lump of memory.
+ *
+ * panel/main/panel_display.c and panel/main/board_qemu.c are *replaced* by
+ * this file rather than shimmed, and the difference matters. A shim would
+ * mean keeping esp_lcd, two touch controllers, an RGB bus and a DMA-capable
+ * heap answering on a host, all of it in service of a driver whose whole
+ * output is "these pixels, at this size". board.h already draws the line the
+ * project wants drawn - everything above it is portable application code -
+ * so the honest thing on a host is to answer board.h and stop.
+ *
+ * What that buys is the same thing tier 2 bought: the geometry is an argument.
+ * A real board has one panel and the only way to see a second is to build a
+ * second image. Here `panel_config_t` arrives from panel_config_load(), which
+ * reads a store a scenario wrote, so the size, the diagonal and therefore the
+ * density are all things the caller chose - and the OS goes through its own
+ * panel_dpi() to convert them, which is the arithmetic that would otherwise
+ * only ever run on hardware.
+ *
+ * What it costs is every fact about a display bus. No pin is driven, no
+ * controller is initialised, nothing is sent over SPI, i80 or RGB, and a
+ * configuration that would put the backlight on the wrong pin or shift a
+ * whole frame by one pixel clock is a configuration this file accepts without
+ * comment. panel_display.c is 397 lines and none of them run here.
+ * plugin/host/README.md says so again where it will be read.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "lvgl.h"
+
+#include "board.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "lumilang.h"
+#include "host_board.h"
+#include "panel.h"
+
+static const char *TAG = "board";
+
+board_pointer_t g_board_pointer;
+
+static uint8_t     *s_rgb;
+static void        *s_draw;
+static int          s_w, s_h;
+static lv_display_t *s_disp;
+static lv_indev_t   *s_indev;
+static bool          s_backlight;
+static int           s_bl_changes;
+static char          s_shape[8] = "rect";
+
+/* LVGL hands back whatever LV_COLOR_DEPTH says, and on this project that is
+ * 16. Converted here rather than configuring the host for 32, for the reason
+ * plugin/host/render/host_render.c gives: a host rendering at a colour depth
+ * the panel does not have rounds every gradient differently and quietly
+ * invalidates the screenshots. This is the same conversion, deliberately -
+ * two flush callbacks that disagreed would make an OS screenshot and a plugin
+ * screenshot incomparable. */
+static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
+{
+    int aw = (int) lv_area_get_width(area);
+    for (int y = area->y1; y <= area->y2; y++) {
+        const uint16_t *src = (const uint16_t *) px + (size_t) (y - area->y1) * aw;
+        for (int x = area->x1; x <= area->x2; x++) {
+            uint16_t v = src[x - area->x1];
+            uint8_t r = (uint8_t) ((v >> 11) & 0x1f);
+            uint8_t g = (uint8_t) ((v >> 5) & 0x3f);
+            uint8_t b = (uint8_t) (v & 0x1f);
+            uint8_t *o = s_rgb + ((size_t) y * s_w + x) * 3;
+            o[0] = (uint8_t) ((r << 3) | (r >> 2));
+            o[1] = (uint8_t) ((g << 2) | (g >> 4));
+            o[2] = (uint8_t) ((b << 3) | (b >> 2));
+        }
+    }
+    lv_display_flush_ready(disp);
+}
+
+static uint32_t tick_cb(void)
+{
+    return (uint32_t) (esp_timer_get_time() / 1000);
+}
+
+/* The pointer LVGL reads. g_board_pointer is written by whichever touch
+ * source a board has; on this one that source is a test. */
+static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void) indev;
+    data->point.x = g_board_pointer.x;
+    data->point.y = g_board_pointer.y;
+    data->state = g_board_pointer.pressed ? LV_INDEV_STATE_PRESSED
+                                          : LV_INDEV_STATE_RELEASED;
+}
+
+static esp_err_t bring_up(int w, int h)
+{
+    if (w < 32 || h < 32) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    free(s_rgb);
+    free(s_draw);
+    s_w = w;
+    s_h = h;
+    s_rgb = calloc((size_t) w * h, 3);
+    s_draw = malloc((size_t) w * h * 2);
+    if (!s_rgb || !s_draw) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    /* lv_init() lives here because it lives in panel_display.c on the device:
+     * on the hardware path main.c never calls it, the display driver does.
+     * Moving it would be a change to the OS's boot order, which is the thing
+     * this tier exists to run unchanged. */
+    lv_init();
+    lv_tick_set_cb(tick_cb);
+
+    s_disp = lv_display_create(w, h);
+    lv_display_set_flush_cb(s_disp, flush_cb);
+    lv_display_set_buffers(s_disp, s_draw, NULL, (uint32_t) w * h * 2,
+                           LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_default(s_disp);
+    lumilang_set_shape(s_shape);
+    return ESP_OK;
+}
+
+/* ------------------------------------------------------------- board.h */
+
+esp_err_t board_display_init(lv_display_t **out_disp)
+{
+    esp_err_t err = bring_up(BOARD_LCD_H_RES, BOARD_LCD_V_RES);
+    if (err == ESP_OK && out_disp) {
+        *out_disp = s_disp;
+    }
+    return err;
+}
+
+esp_err_t board_touch_init(lv_indev_t **out_indev)
+{
+    if (!s_disp) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_indev = lv_indev_create();
+    lv_indev_set_type(s_indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(s_indev, touch_read);
+    lv_indev_set_display(s_indev, s_disp);
+    if (out_indev) {
+        *out_indev = s_indev;
+    }
+    return ESP_OK;
+}
+
+/* --------------------------------------- panel.h, the hardware boot path */
+
+esp_err_t panel_display_start(const panel_config_t *c)
+{
+    if (!c) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t err = bring_up(c->width, c->height);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "%dx%d is not a panel this harness can make", c->width,
+                 c->height);
+        return err;
+    }
+    /* Dark until there is something to show, which is what panel_display.c
+     * does and what makes the first backlight change observable. */
+    panel_display_backlight(false);
+    board_touch_init(NULL);
+    ESP_LOGI(TAG, "%s: %dx%d over %d mm, in memory", c->id, c->width, c->height,
+             c->diagonal_mm);
+    return ESP_OK;
+}
+
+void panel_display_backlight(bool on)
+{
+    if (on != s_backlight) {
+        s_bl_changes++;
+    }
+    s_backlight = on;
+}
+
+/* ----------------------------------------------------- what the driver reads */
+
+const uint8_t *host_board_rgb(void)     { return s_rgb; }
+int host_board_width(void)              { return s_w; }
+int host_board_height(void)             { return s_h; }
+int host_board_backlight_changes(void)  { return s_bl_changes; }
+bool host_board_backlight(void)         { return s_backlight; }
+
+void host_board_set_shape(const char *shape)
+{
+    snprintf(s_shape, sizeof(s_shape), "%s", shape ? shape : "rect");
+}
+
+void host_board_reset(void)
+{
+    s_backlight = false;
+    s_bl_changes = 0;
+    memset(&g_board_pointer, 0, sizeof(g_board_pointer));
+}

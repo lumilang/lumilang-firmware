@@ -10,6 +10,7 @@
  */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_err.h"
@@ -85,4 +86,29 @@ uint32_t esp_random(void)
     s_rng ^= s_rng >> 17;
     s_rng ^= s_rng << 5;
     return s_rng;
+}
+
+/* ------------------------------------------------- ESP_ERROR_CHECK, failing
+ *
+ * @req PLG-30
+ *
+ * On a device this aborts and the board reboots into the last image that
+ * worked. Aborting here too is the faithful thing and the useful one: the
+ * lines after a failed ESP_ERROR_CHECK are unreachable on hardware, and a
+ * harness that logged and carried on would run them and call the result a
+ * boot. panel/main uses the macro exactly where it has no answer - the netif
+ * stack, the radio, the NVS bring-up - so reaching this is a scenario that
+ * refused something the OS cannot proceed without, which is worth a name and
+ * a line number rather than a stack trace.
+ */
+void host_error_check_failed(esp_err_t rc, const char *expr,
+                             const char *file, int line)
+{
+    fflush(stdout);
+    fprintf(stderr, "\nESP_ERROR_CHECK failed: %s (%s) at %s:%d\n"
+                    "  On a board this aborts and the bootloader rolls back.\n"
+                    "  Here it means a platform double refused something the\n"
+                    "  OS has no branch for - script it, or expect this.\n",
+            expr, esp_err_to_name(rc), file, line);
+    abort();
 }
