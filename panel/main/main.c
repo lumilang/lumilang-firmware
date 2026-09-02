@@ -184,21 +184,6 @@ static void on_wifi(bool connected)
      * that was not up yet gets a second chance from it. */
     panel_time_sync();
 
-    /* The debug log sink, if this image was built with a broker.
-     *
-     * Here rather than at boot because it needs a route - panel_time_sync()
-     * no longer gates this, it runs independently from app_main() now and
-     * may already have an answer by the time the link comes up. Inert on any
-     * image built without a broker, which is every image not made for
-     * debugging. */
-#if !PANEL_SIM
-    /* Guarded because the file is: panel_mqtt_log.c is in the hardware branch
-     * of PANEL_SRCS, so on the host and simulator tiers this symbol does not
-     * exist and an unguarded call is a link error. The emulator needs none of
-     * it - it already has a record stream and a control channel, which is the
-     * asymmetry this whole file exists to close for the board. */
-    panel_mqtt_log_start(NULL);
-#endif
     /* Started on the first connection and never again: the watch task handles
      * losing the network by itself, and a second one would double the polling
      * every time a router hiccups. */
@@ -560,6 +545,18 @@ void app_main(void)
      * SNTP client already retries on a bounded backoff, so it does not need
      * the network to exist yet, and panel_time.c says so at length. */
     panel_time_sync();
+
+    /* The debug log sink, if this image was built with a broker - and, with
+     * it, the dn/ota trigger. Outside every `#if` for the same reason
+     * panel_time_sync() just moved out here: esp-mqtt has its own bounded
+     * reconnect backoff, so it does not need a route to already exist any
+     * more than SNTP does, and gating this on a Wi-Fi association callback
+     * meant it never ran at all on a board whose link is not Wi-Fi - which
+     * is every board in this lab. Inert on any image built without a
+     * broker, which is every image not made for debugging.
+     * `ui_ota_progress` is what a trigger over MQTT drives on the screen -
+     * the same callback a button or the watch task would. */
+    panel_mqtt_log_start(NULL, ui_ota_progress);
 
     plug_start_all();
 
