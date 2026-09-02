@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_app_desc.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -36,6 +37,34 @@ void host_task_unpark_all(void);
  * built against the capability headers only and carries no plugin runtime at
  * all, so the include did not merely add nothing: it stopped that build
  * compiling. The clock lives with the clock. */
+
+/* --------------------------------------------------------------- app desc */
+
+/* What this image says it is, on the tiers that carry no OTA double.
+ *
+ * `weak`, and that is the whole design: the OS tier links
+ * plugin/host/platform/fake_ota.c, which is where a *scenario* decides the
+ * version and project name an image reports, and a strong definition there
+ * takes precedence over this one at link time. The tiers below it - a
+ * plugin's own logic, and tier 2's headless render - have no scenario and no
+ * OTA, and until something read this they had no reason to link one either.
+ *
+ * The launcher's title is what reads it. `date` and `time` are the build's
+ * `__DATE__` and `__TIME__` on a device, and this harness's here, which is
+ * the same statement about the same thing. `version` is deliberately left
+ * empty rather than invented: nothing may conclude from this tier which set
+ * an image is, and a made-up version string is exactly how something would.
+ */
+const esp_app_desc_t *__attribute__((weak)) esp_app_get_description(void)
+{
+    static esp_app_desc_t d;
+    if (!d.magic_word) {
+        d.magic_word = ESP_APP_DESC_MAGIC_WORD;
+        snprintf(d.date, sizeof(d.date), "%s", __DATE__);
+        snprintf(d.time, sizeof(d.time), "%s", __TIME__);
+    }
+    return &d;
+}
 
 /* ------------------------------------------------------------------ errors */
 

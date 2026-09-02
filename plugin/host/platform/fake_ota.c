@@ -317,6 +317,15 @@ void fake_app_desc(const char *version, const char *project_name)
     snprintf(s_desc.version, sizeof(s_desc.version), "%s", version ? version : "");
     snprintf(s_desc.project_name, sizeof(s_desc.project_name), "%s",
              project_name ? project_name : "");
+    /* The real descriptor's `date` and `time` are `__DATE__` and `__TIME__`
+     * from the build that produced the image; here they are this harness's,
+     * which is the same statement about the same thing - "when was the code
+     * that is running compiled". A scenario does not say them because there is
+     * nothing for a scenario to decide: leaving them zeroed left a caller that
+     * reads them (the launcher's title) with an empty string on the one tier
+     * that can photograph it. */
+    snprintf(s_desc.date, sizeof(s_desc.date), "%s", __DATE__);
+    snprintf(s_desc.time, sizeof(s_desc.time), "%s", __TIME__);
     s_have_desc = true;
 }
 

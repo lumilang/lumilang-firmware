@@ -103,11 +103,15 @@ steps:
       at_home: true
       present: [home_title, open_plugin-manager, open_samsung-tv, nav_back, nav_home]
       absent: [open_calculator]
-      # One known error: the tiles are 6 px apart and TOUCH-3 wants 2 mm. It is
-      # a number rather than `true` so that the day launcher.c's gap changes,
-      # this line fails and somebody decides on purpose - and so that fixing it
-      # does not fail the suite for being an improvement.
-      uicheck: 1
+      # Zero, and the day it was one is worth keeping in view: the tiles were
+      # 6 px apart where TOUCH-3 wants 2 mm, because the launcher's document
+      # wrote its gaps in device pixels. #59 was the same fault seen from the
+      # other end - a third tile off the bottom of a container that did not
+      # scroll - and the fix was `wrap`, millimetres and `scroll: y`, so the
+      # gap is a distance now and the count is nobody's to write down. This
+      # is a ceiling: it fails on a regression and lets an improvement
+      # through, so tightening it is a hand edit and this is that edit.
+      uicheck: 0
 
   - name: plugins
     do: tap
@@ -154,7 +158,9 @@ steps:
       at_home: true
       present: [open_calculator, open_plugin-manager, open_samsung-tv]
       follows: sets/desk/firmware.json
-      uicheck: 2
+      # Was 2: the two the launcher's own document owned. Both are gone with
+      # the reflow, and a fourth app in this set no longer adds one.
+      uicheck: 0
 
   - name: calculator
     do: tap
@@ -236,7 +242,12 @@ steps:
       open: launcher
       present: [home_title, open_calculator, open_plugin-manager, open_samsung-tv]
       min_nodes: 6
-      uicheck: 2
+      # Was 2, and one of them was the launcher's. What is left is the console
+      # strip drawing `sys_said` in #212121 on #211c18 - Lc 0.0, invisible
+      # rather than merely dim - which is panel/main/net_console.c's colour to
+      # answer and not this screen's layout. It is a ceiling, so it holds the
+      # line at one until somebody fixes that.
+      uicheck: 1
 
   - name: remote
     do: tap

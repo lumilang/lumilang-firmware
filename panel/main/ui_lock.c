@@ -69,12 +69,21 @@ static const char DOC[] =
      * one node more than "the root is the button", and it is what lets the
      * face be pulled in on a round panel: the corners of a circle are not
      * there, and a target that fills a bounding box is describing pixels the
-     * glass does not have (TOUCH.md rule 13). `pad` on the root moves the
-     * face; `pad` on the face would only have moved its contents. */
+     * glass does not have (TOUCH.md rule 13).
+     *
+     * The inset on a round panel is a *share* of the glass and not a distance
+     * across it. This asked for `pad: 2mm` and that was the wrong kind of
+     * number twice over: 2 mm is 12 px at the bench's 150 dpi and 36 px on the
+     * 1.43" panel, while the inset the curve actually demands is
+     * (1 - 1/sqrt2)/2 of the diameter - 15% - whatever the density is. So the
+     * face takes 70% of the box on a round panel, which is TOUCH.md rule 13's
+     * inscribed square stated as the proportion it is, and the root centres
+     * it. Nothing here is a pixel count and nothing here is a corner. */
     "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
-      "\"when\":{\"round\":{\"pad\":\"2mm\"}},\"children\":["
+      "\"justify\":\"center\",\"align\":\"center\",\"children\":["
       "{\"t\":\"button\",\"id\":\"lock_face\",\"w\":\"fill\","
-      "\"h\":\"fill\",\"s\":\"face\",\"pad\":\"1mm\","
+      "\"h\":\"fill\",\"when\":{\"round\":{\"w\":\"70%\",\"h\":\"70%\"}},"
+      "\"s\":\"face\",\"pad\":\"1mm\","
       "\"on\":{\"tap\":{\"emit\":\"" V_UNLOCK "\"}},\"children\":["
       "{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"justify\":\"between\","
        "\"align\":\"center\",\"gap\":\"1mm\",\"children\":["

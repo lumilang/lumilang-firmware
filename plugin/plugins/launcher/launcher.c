@@ -35,6 +35,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "esp_app_desc.h"
 #include "esp_log.h"
 
 #include "plug.h"
@@ -49,7 +50,27 @@ static const char *TAG = "launcher";
  * It is still bounded and still says so when it truncates, because a home
  * screen that silently drops the last app is a home screen that makes a
  * plugin look like it failed to compose. */
-#define VIEW_MAX 2048
+#define VIEW_MAX 4096
+
+/* The most one tile can cost, and it is a bound rather than an estimate: 335
+ * bytes of fixed JSON, plus two copies of an id, a title and an icon glyph.
+ *
+ * It has to be written down because the loop below stops on it, and the loop
+ * has to stop on it because `snprintf(s_view + n, VIEW_MAX - n, ...)` returns
+ * the length it *would* have written. One tile past the end and `n` exceeds
+ * VIEW_MAX, `VIEW_MAX - n` goes negative, and the next call converts that to
+ * a size_t of four billion. The old guard was 256 against a 242-byte tile,
+ * which held by nine bytes and by nobody's intent; the tile is 335 bytes now
+ * and the same guard would have been an overrun. This is the arithmetic that
+ * has to be true, stated where the number it constrains is.
+ *
+ * The buffer doubled with it, so the capacity did not fall: 2048 held four
+ * tiles of the old shape and would have held two of this one. It is still
+ * bounded and it still says so when it truncates - a home screen that
+ * silently drops the last app is a home screen that makes a plugin look like
+ * it failed to compose - and #52's thirty apps will need a different answer
+ * than a bigger buffer. */
+#define TILE_MAX 512
 static char s_view[VIEW_MAX];
 
 /* Emitted verbs are "open.<id>". The prefix exists so the launcher can tell an
@@ -58,6 +79,47 @@ static char s_view[VIEW_MAX];
  * than a verb. */
 #define OPEN_PREFIX "open."
 
+/* What the first line of the first screen says.
+ *
+ * It used to be `g_plug_set_id` - `d95d80fb`, a hash, shown to a person
+ * standing in front of a panel. The id is load-bearing and has not gone
+ * anywhere: PLG-5 carries it in the version string, mkstore.py matches store
+ * channels on it and panel_ota.c compares it once a minute, so nothing about
+ * what this image *is* changes here. What changed is who the home screen is
+ * addressed to. The id now has a row in the settings sheet, where somebody
+ * diagnosing a panel looks; the home screen says when the image was built,
+ * which is the thing a person can actually check against what they were told.
+ *
+ * `esp_app_desc_t` already carries it - `date` and `time` are `__DATE__` and
+ * `__TIME__` from the build - so there is nothing to plumb and nothing new in
+ * the image. It can be trusted because .github/workflows/build.yml keeps
+ * `time_macros` *out* of ccache's sloppiness list on purpose: a cached object
+ * may not carry another build's `__DATE__` when that object goes into an
+ * image whose descriptor a panel in the field reports.
+ *
+ * Two things about the format. It is the *builder's* clock - UTC on a CI
+ * runner, whatever the desk is set to otherwise - so it says "built" rather
+ * than printing a bare time that a panel on a wall in Germany invites somebody
+ * to read as local. And `__DATE__` is "Sep  2 2026", with a padding space and
+ * a year nobody reads across a room, so it is reassembled as "2 Sep 14:32"
+ * rather than printed raw.
+ *
+ * The set id is the fallback rather than a blank, because a descriptor this
+ * cannot read is exactly when somebody needs to know which image this is.
+ * Every byte written here comes from a month name, a digit or a colon, so it
+ * needs no JSON escaping - unlike an SSID or a plugin title. */
+static void build_stamp(char *out, size_t n)
+{
+    const esp_app_desc_t *d = esp_app_get_description();
+    char mon[4] = "";
+    int day = 0;
+    if (d && sscanf(d->date, "%3s %d", mon, &day) == 2 && strlen(d->time) >= 5) {
+        snprintf(out, n, "built %d %s %.5s", day, mon, d->time);
+        return;
+    }
+    snprintf(out, n, "%s", g_plug_set_id);
+}
+
 static void build(void)
 {
     int n = 0;
@@ -65,19 +127,63 @@ static void build(void)
                   "{\"lumilang\":1,\"id\":\"launcher\","
                   "\"styles\":{"
                   "\"title\":{\"font\":\"sm\",\"color\":\"muted\"},"
-                  "\"tile\":{\"bg\":\"surface\",\"radius\":6,\"pad\":6},"
+                  "\"tile\":{\"bg\":\"surface\",\"radius\":\"1.5mm\","
+                  "\"color\":\"fg\"},"
                   "\"icon\":{\"font\":\"md\",\"color\":\"accent\"},"
                   "\"name\":{\"font\":\"md\",\"color\":\"fg\"},"
                   "\"none\":{\"font\":\"md\",\"color\":\"muted\"}},"
+                  /* The root centres one body, and the body is what knows
+                   * the panel is round. On a circle the usable area is the
+                   * inscribed square - 70% of the diameter, TOUCH.md rule 13
+                   * - and that is a share of the glass rather than a distance
+                   * across it, so it is written as one: a millimetre inset
+                   * would be right at one density and wrong at the next, and
+                   * the two round panels this project targets are the two
+                   * densest it has. The same three lines are in ui_lock.c,
+                   * ui_clock.c and ui_wifi.c, for the same reason. */
                   "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
-                  "\"pad\":8,\"gap\":6,\"children\":[");
+                  "\"pad\":\"2mm\",\"justify\":\"center\",\"align\":\"center\","
+                  "\"children\":[{\"t\":\"col\",\"id\":\"home_body\","
+                  "\"w\":\"fill\",\"h\":\"fill\",\"gap\":\"2mm\","
+                  /* `%%`, because this document is a format string: every
+                   * one of these snprintf calls would otherwise read the `%`
+                   * as a conversion and emit something that is not JSON. */
+                  "\"when\":{\"round\":{\"w\":\"70%%\",\"h\":\"70%%\"}},"
+                  "\"children\":[");
 
+    char stamp[32];
+    build_stamp(stamp, sizeof(stamp));
     n += snprintf(s_view + n, VIEW_MAX - n,
                   "{\"t\":\"label\",\"id\":\"home_title\",\"text\":\"%s\","
-                  "\"s\":\"title\"},", g_plug_set_id);
+                  "\"s\":\"title\"},", stamp);
+
+    /* One wrapped, scrolling flow, and no statement anywhere about how many
+     * tiles are on a line or where the last one ends.
+     *
+     * This was a plain column of full-width tiles, which is a layout that
+     * works exactly as long as the space it was written against does not
+     * change. Turning navigation to `buttons` takes a bar's height off the
+     * bottom - 53 px on the 2.4" board - and the third tile of the shipped
+     * three landed outside this container: drawn, off the glass, and
+     * untappable at its own coordinates. Nothing scrolled, so the app that
+     * installs other apps was gone, and `buttons` is the accessibility
+     * default and the e-paper default. #59.
+     *
+     * The fix is the one the Samsung remote's three key pages were retired
+     * for, and it is two properties rather than a number. `wrap` lets the
+     * flow put as many tiles on a line as the glass holds - one on a 1.28"
+     * round, three on an 800x480 - and `scroll` makes whatever still does
+     * not fit reachable instead of absent, which is what a set of thirty
+     * apps needs and what three apps on a short panel needs today.
+     * SPEC.md section 6: a document declares its items and the container
+     * fills the space it has. */
+    n += snprintf(s_view + n, VIEW_MAX - n,
+                  "{\"t\":\"row\",\"id\":\"home_apps\",\"w\":\"fill\","
+                  "\"h\":\"fill\",\"wrap\":true,\"gap\":\"2mm\","
+                  "\"scroll\":\"y\",\"align\":\"start\",\"children\":[");
 
     int shown = 0;
-    for (size_t i = 0; i < g_plug_count && n < VIEW_MAX - 256; i++) {
+    for (size_t i = 0; i < g_plug_count && n <= VIEW_MAX - TILE_MAX; i++) {
         const plug_entry_t *p = &g_plug_set[i];
         /* Libraries have no view, and the home screen is not an app you launch
          * from the home screen. */
@@ -89,20 +195,51 @@ static void build(void)
          * names no icon renders a title at the same left edge as one that
          * does - a ragged list is what concatenation would give. */
         n += snprintf(s_view + n, VIEW_MAX - n,
-                      /* 7 mm, converted by the panel's own density. The
-                       * tiles were sized by their contents and came out 28 px
-                       * on the bench - 4.3 mm, well under the floor in
-                       * TOUCH.md rule 1 - which uicheck reported the first
-                       * time it was pointed at a real screen instead of a
-                       * fixture. A home screen is the one screen every person
-                       * touches. */
+                      /* Millimetres, converted by the panel's own density,
+                       * for every measurement a finger meets. The tiles were
+                       * once sized by their contents and came out 28 px on
+                       * the bench - 4.3 mm, well under the floor in TOUCH.md
+                       * rule 1 - which uicheck reported the first time it was
+                       * pointed at a real screen instead of a fixture. A home
+                       * screen is the one screen every person touches.
+                       *
+                       * `w: fill` and a millimetre floor under it are what
+                       * make the wrap decide the count: the flow gives every
+                       * tile an equal share of a line, and `min_w` is the
+                       * width below which a name stops being readable, so the
+                       * line takes as many as it can hold at that width and
+                       * the rest start the next one. The document does not
+                       * know, and must not know, whether that is one or four.
+                       *
+                       * The gaps were 6 and 10 device pixels - 1.0 mm and
+                       * 1.7 mm on the bench, 0.3 mm and 0.6 mm on the 1.43"
+                       * round. TOUCH.md rule 3 asks for 2 mm between two
+                       * tappable edges and that is a distance, so it is
+                       * written as one. */
                       "{\"t\":\"button\",\"id\":\"open_%s\",\"w\":\"fill\","
-                      "\"h\":\"7mm\","
+                      "\"h\":\"7mm\",\"min_w\":\"12mm\",\"min_h\":\"7mm\","
+                      /* 12 mm is the width below which the name beside the
+                       * icon stops being a name, so it is what decides how
+                       * many tiles a line holds - not a count. A round panel
+                       * gets 7 mm instead, and that is the one place a class
+                       * patch is doing real work rather than tidying: the
+                       * inscribed square of a 1.28" panel is 13 mm across, so
+                       * a 12 mm floor and a 2 mm gap cannot both be honoured
+                       * and LVGL resolves that by giving the tile no width at
+                       * all. 7 mm is TOUCH.md rule 1's floor, which is the
+                       * honest answer for a panel that holds one tile a line
+                       * whatever we ask for. `round` sorts before the size
+                       * classes and nothing here patches a size class, so it
+                       * survives to the round panels that need it. */
+                      "\"when\":{\"round\":{\"min_w\":\"7mm\"}},"
+                      "\"pad\":\"1mm\","
                       "\"s\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s\"}},"
                       "\"children\":[{\"t\":\"row\",\"w\":\"fill\","
-                      "\"align\":\"center\",\"gap\":10,\"children\":["
-                      "{\"t\":\"label\",\"text\":\"%s\",\"w\":18,\"s\":\"icon\"},"
-                      "{\"t\":\"label\",\"text\":\"%s\",\"s\":\"name\"}]}]},",
+                      "\"align\":\"center\",\"gap\":\"1.5mm\",\"children\":["
+                      "{\"t\":\"label\",\"text\":\"%s\",\"w\":\"3mm\","
+                      "\"s\":\"icon\"},"
+                      "{\"t\":\"label\",\"text\":\"%s\",\"w\":\"fill\","
+                      "\"s\":\"name\"}]}]},",
                       p->id, p->id, p->icon ? p->icon : "", p->title);
         shown++;
     }
@@ -112,7 +249,9 @@ static void build(void)
     if (!shown) {
         n += snprintf(s_view + n, VIEW_MAX - n,
                       "{\"t\":\"label\",\"id\":\"home_empty\","
-                      "\"text\":\"no apps in this set\",\"s\":\"none\"},");
+                      "\"text\":\"No apps in this set. Settings names the "
+                      "image it is.\",\"w\":\"fill\",\"lines\":3,"
+                      "\"s\":\"none\"},");
     }
 
     /* Trim the trailing comma rather than tracking whether each child is the
@@ -120,9 +259,11 @@ static void build(void)
     if (n > 0 && s_view[n - 1] == ',') {
         n--;
     }
-    snprintf(s_view + n, VIEW_MAX - n, "]}}");
+    /* Closing the flow, then the body, then the root column, then the
+     * document. */
+    snprintf(s_view + n, VIEW_MAX - n, "]}]}]}}");
 
-    if (n >= VIEW_MAX - 256) {
+    if (n > VIEW_MAX - TILE_MAX) {
         ESP_LOGW(TAG, "the set has more apps than the home screen can draw - "
                       "the list is truncated, not the image");
     }

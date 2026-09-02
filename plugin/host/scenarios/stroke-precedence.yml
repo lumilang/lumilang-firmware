@@ -37,7 +37,7 @@ title: Which layer takes the stroke, and what that cancels
 
 panel:
   # Small, because the settings sheet has to overflow for there to be
-  # anything to scroll: at 320x240 it is 320x192 of view holding 329 px of
+  # anything to scroll: at 320x240 it is 320x240 of view holding 347 px of
   # rows. On a larger panel the same sheet fits and this scenario would be
   # testing a list that cannot move.
   size: 320x240
@@ -96,7 +96,12 @@ steps:
     # that is asserted rather than assumed.
     do: drag
     target: set_wifi
-    dy: -60
+    # 78 px, which scrolls 72 once the 2 mm drag threshold is taken off it.
+    # The figure is chosen by the step after this one - it is what puts
+    # `set_restart` inside the bottom strip - and it was 60 until the sheet
+    # grew a row for the set id. Any drag past the threshold proves what this
+    # step is about; the length is the next step's business.
+    dy: -78
     expect:
       # LVGL decided this press was a scroll, and it names the view it moved.
       scrolled: set_sheet
@@ -117,11 +122,19 @@ steps:
     # the numbers and the panel's only guaranteed way home would be swallowed
     # by whatever list happened to be at the bottom of the screen.
     #
-    # The step before it is what makes this reachable: 54 px of scroll puts
+    # The step before it is what makes this reachable: 72 px of scroll puts
     # `set_restart` at y 233, so a press at 236 lands on a real control inside
     # the strip - and `set_restart` is the honest one to land on, because a
     # stroke that reached it would reboot the board. `ota: {restarts: 0}` is
     # that assertion, and it is not rhetorical.
+    #
+    # The scroll above was 54 px until the sheet gained a row: the set id is
+    # read out here now rather than shown as the home screen's title, and an
+    # 18 px row above the restart button pushes it 18 px further down than
+    # the glass is tall. This pair of numbers has to be maintained by hand,
+    # which is the cost of a step that asserts what a *strip* claims rather
+    # than what a widget is - the steps either side of it name their target
+    # and did not move.
     do: drag
     x: 160
     y: 236

@@ -127,10 +127,29 @@ static void build(void)
         "\"h\":{\"font\":\"lg\",\"color\":\"fg\"},"
         "\"k\":{\"font\":\"sm\",\"color\":\"muted\"},"
         "\"v\":{\"font\":\"sm\",\"color\":\"fg\"},"
-        "\"row\":{\"bg\":\"surface\",\"radius\":6,\"pad\":4},"
-        "\"info\":{\"bg\":\"surface\",\"radius\":6,\"pad\":2},"
-        "\"go\":{\"bg\":\"accent\",\"radius\":6,\"color\":\"bg\"},"
-        "\"warn\":{\"bg\":\"surface\",\"radius\":6,\"color\":\"warn\"}},"
+        "\"row\":{\"bg\":\"surface\",\"radius\":\"1mm\",\"pad\":4},"
+        "\"info\":{\"bg\":\"surface\",\"radius\":\"1mm\",\"pad\":2},"
+        /* `on_accent`, not `bg`: the token the theme *derives* to be legible
+         * on the accent, rather than the ground a page is painted on. `bg`
+         * measured Lc 66.6 here against a floor of 75.
+         *
+         * And Restart is `fg` on a surface with a `danger` *outline*, rather
+         * than `warn` text. Four of the sixteen tokens exist to be read - fg,
+         * muted, on_accent, on_accent_container - and the model states a
+         * floor for each of them against each ground. The other twelve are
+         * marks, and a mark held up as body text is held to the body role's
+         * 75 wherever it is put: `warn` on a surface measured Lc 71, and
+         * moving it to the page ground only reached 72. `fg/surface1` is the
+         * pair the theme derives for exactly this and is never below Lc 86 in
+         * any direction, mode or display class. A border carries no text, so
+         * `danger` says "this one reboots the board" where a mark is allowed
+         * to speak - and TOUCH.md rule 8's real defence here was always the
+         * distance, not the colour. Nothing below moves a floor; the floors
+         * and the tokens are right and these styles were naming pairs that
+         * were never graded until `hearth` landed the check. UI-11. */
+        "\"go\":{\"bg\":\"accent\",\"radius\":\"1mm\",\"color\":\"on_accent\"},"
+        "\"warn\":{\"bg\":\"surface\",\"radius\":\"1mm\",\"color\":\"fg\","
+        "\"border\":\"danger\",\"border_w\":\"0.4mm\"}},"
         /* The one scrolling view in this application, and the sheet is the
          * right place for it: it is the screen that grows as a board gains
          * things worth setting, and it is already at the four comfortable
@@ -147,14 +166,20 @@ static void build(void)
          * and the third layer of the stroke precedence in lumilang/TOUCH.md.
          * @req UI-5 */
         "\"root\":{\"t\":\"col\",\"id\":\"set_sheet\",\"w\":\"fill\","
-        "\"h\":\"fill\",\"pad\":3,\"scroll\":\"y\","
+        /* Millimetres, for the reason every other measurement in this tree
+         * is one: a bare number is device pixels, and `pad: 3` is 0.5 mm on
+         * the bench and 0.17 mm on the 1.43" round - the same document laid
+         * out to two different designs. The values below are the ones that
+         * come out at the pixel counts this sheet already had at 150 dpi, so
+         * nothing moves on the bench and everything scales off it. */
+        "\"h\":\"fill\",\"pad\":\"0.5mm\",\"scroll\":\"y\","
         "\"gap\":\"2mm\",\"children\":[");
 
     /* Title, and the way out. Rule 18: the sheet draws a visible control that
      * leaves it. The gesture that opened it is a shortcut, never the only
      * route - see rule 5, which is why this button exists at all. */
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\",\"gap\":6,"
+        "{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\",\"gap\":\"1mm\","
         "\"children\":["
         "{\"t\":\"label\",\"id\":\"set_title\",\"text\":\"Device\",\"s\":\"h\"},"
         "{\"t\":\"spacer\"},"
@@ -166,7 +191,7 @@ static void build(void)
         "{\"t\":\"button\",\"id\":\"set_wifi\",\"w\":\"fill\",\"h\":\"7mm\","
         "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_WIFI "\"}},"
         "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
-        "\"gap\":6,\"children\":["
+        "\"gap\":\"1mm\",\"children\":["
         "{\"t\":\"label\",\"text\":\"Wi-Fi\",\"s\":\"v\"},"
         "{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_net\",\"text\":\"%s\",\"s\":\"k\"}]}]},",
@@ -182,7 +207,7 @@ static void build(void)
         "{\"t\":\"button\",\"id\":\"set_nav\",\"w\":\"fill\",\"h\":\"7mm\","
         "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_NAV "\"}},"
         "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
-        "\"gap\":6,\"children\":["
+        "\"gap\":\"1mm\",\"children\":["
         "{\"t\":\"label\",\"text\":\"Navigation\",\"s\":\"v\"},"
         "{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_navv\",\"text\":\"%s\","
@@ -195,7 +220,7 @@ static void build(void)
         "{\"t\":\"button\",\"id\":\"set_light\",\"w\":\"fill\",\"h\":\"7mm\","
         "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_LIGHT "\"}},"
         "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
-        "\"gap\":6,\"children\":["
+        "\"gap\":\"1mm\",\"children\":["
         "{\"t\":\"label\",\"text\":\"Backlight\",\"s\":\"v\"},"
         "{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\","
@@ -216,17 +241,28 @@ static void build(void)
      * four comfortable controls a 2.4" panel has room for, which is TOUCH.md
      * rule 1's corollary rather than a coincidence. */
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"col\",\"w\":\"fill\",\"s\":\"info\",\"gap\":2,\"children\":["
-        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":6,\"children\":["
+        "{\"t\":\"col\",\"w\":\"fill\",\"s\":\"info\",\"gap\":\"0.3mm\",\"children\":["
+        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
         "{\"t\":\"label\",\"text\":\"image\",\"s\":\"k\"},{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_ver\",\"text\":\"%s\",\"s\":\"v\"}]},"
-        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":6,\"children\":["
+        /* The set id, in a place somebody diagnosing a panel will look for
+         * it. It used to be the home screen's title - a hash shown to a
+         * person who had not asked a question - and this is where the
+         * question gets asked. Nothing about the id itself changes: PLG-5
+         * still carries it in the version string above, mkstore.py still
+         * matches channels on it and panel_ota.c still compares it - this is
+         * the same figure, in the one place a person can read it back.
+         * @req PLG-5 */
+        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
+        "{\"t\":\"label\",\"text\":\"set\",\"s\":\"k\"},{\"t\":\"spacer\"},"
+        "{\"t\":\"label\",\"id\":\"set_setid\",\"text\":\"%s\",\"s\":\"v\"}]},"
+        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
         "{\"t\":\"label\",\"text\":\"store\",\"s\":\"k\"},{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_store\",\"text\":\"%s\",\"s\":\"v\"}]},"
-        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":6,\"children\":["
+        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
         "{\"t\":\"label\",\"text\":\"light\",\"s\":\"k\"},{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\",\"s\":\"v\"}]}]},",
-        ver, origin, light);
+        ver, g_plug_set_id, origin, light);
 
     /* Restart is the only destructive thing here, so it sits at the far end of
      * the sheet from the rows people actually touch - TOUCH.md rule 8,

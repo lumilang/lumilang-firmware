@@ -44,14 +44,35 @@ static const char DOC[] =
     "\"styles\":{"
       "\"clock\":{\"font\":\"xl\",\"color\":\"fg\"},"
       "\"sub\":{\"font\":\"sm\",\"color\":\"muted\"},"
-      "\"go\":{\"bg\":\"accent\",\"radius\":\"1.5mm\",\"color\":\"bg\"},"
+      /* `on_accent` and not `bg`. The two are near-black in a dark theme and
+       * the difference is invisible in a screenshot, but only one of them is
+       * *chosen* against the accent: lumilang_theme.c decides `on_accent` per
+       * direction, mode and display so that `on_accent/accent` clears the
+       * floor the theme states for it, and `bg` is the ground a page is
+       * painted on and is graded against `fg` and `muted`. Naming `bg` here
+       * asked for a foreground on a surface it does not belong to, and it
+       * measured Lc 66.6 against a floor of 75 - a whole class of primary
+       * button that was legible against the hard-coded tokens this predates
+       * and is not against Hearth's. UI-11. */
+      "\"go\":{\"bg\":\"accent\",\"radius\":\"1.5mm\",\"color\":\"on_accent\"},"
       "\"alt\":{\"bg\":\"surface\",\"radius\":\"1.5mm\",\"color\":\"fg\"}},"
     /* The extra inset on a round panel is the inscribed square: about 70% of
      * the diameter is the budget, not the bounding box, and the two buttons
      * along the bottom are exactly what falls off the curve without it.
-     * TOUCH.md rule 13. */
+     * TOUCH.md rule 13.
+     *
+     * This said `pad: 3mm` and the comment above it was already right about
+     * the geometry - which is how it went unnoticed that a millimetre cannot
+     * express it. The inscribed square is a *share* of the diameter, the same
+     * share on every panel; 3 mm is 18 px on the bench and 54 px on the 1.43"
+     * round, and what the curve wants there is 68. So the body takes 70% of
+     * the box when the panel is round and the root centres it, which is the
+     * proportion rule 13 states, at any density. The body is one node and it
+     * exists so that no child of it has to know the shape of the glass. */
     "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"pad\":\"1mm\","
-      "\"when\":{\"round\":{\"pad\":\"3mm\"}},"
+      "\"justify\":\"center\",\"align\":\"center\",\"children\":["
+      "{\"t\":\"col\",\"id\":\"clk_body\",\"w\":\"fill\",\"h\":\"fill\","
+      "\"when\":{\"round\":{\"w\":\"70%\",\"h\":\"70%\"}},"
       "\"gap\":\"1mm\",\"align\":\"center\",\"children\":["
       "{\"t\":\"label\",\"id\":\"clk_time\",\"text\":{\"$\":\"time\"},"
        "\"s\":\"clock\"},"
@@ -71,7 +92,7 @@ static const char DOC[] =
          "\"on\":{\"tap\":{\"emit\":\"" V_UPDATE "\"}}},"
         "{\"t\":\"button\",\"id\":\"clk_lock\",\"w\":\"fill\",\"h\":\"7mm\","
          "\"s\":\"alt\",\"text\":\"" LV_SYMBOL_EYE_CLOSE "  Lock\","
-         "\"on\":{\"tap\":{\"emit\":\"" V_LOCK "\"}}}]}]}}";
+         "\"on\":{\"tap\":{\"emit\":\"" V_LOCK "\"}}}]}]}]}}";
 
 #define STATE_MAX 256
 static char s_state[STATE_MAX];

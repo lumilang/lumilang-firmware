@@ -13,10 +13,14 @@
     {
       "header": "esp_log.h",
       "why": "The tag and level for this plugin's own diagnostics. Declared rather than free because a log line is exactly where a credential leaks (BIZ-4), so the list of plugins that can write one is worth being able to read. A `log` capability carrying the redaction rule would retire this entry across the fleet."
+    },
+    {
+      "header": "esp_app_desc.h",
+      "why": "The home screen's first line is when this image was built, and esp_app_desc_t is where the build already records it - `date` and `time`, from __DATE__ and __TIME__. Declared rather than free because it is the descriptor a panel reports about itself (PLG-5, OTA-3) and the list of plugins that read it is worth being able to read. Nothing here writes it and nothing here reads `version`, which stays the core's answer to which set this is."
     }
   ],
   "provides": [],
-  "icon": "",
+  "icon": "\uf015",
   "designed_for": {
     "shape": "any",
     "class": "compact",
