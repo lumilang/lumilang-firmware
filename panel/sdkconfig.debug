@@ -1,0 +1,29 @@
+# What a board has to be built with before it can tell you anything.
+#
+# Composed as an extra fragment, never into sdkconfig.defaults: everything
+# here costs flash, costs time, and changes the timing of the thing it is
+# measuring. A shipped image must not carry it.
+#
+#   SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.debug'
+#
+# CONFIG_LOG_MAXIMUM_LEVEL is the one people miss. It defaults to the default
+# level, and it is a COMPILE-time ceiling: at INFO, every ESP_LOGD and
+# ESP_LOGV in IDF and in this tree is compiled out of the binary entirely, so
+# esp_log_level_set("*", ESP_LOG_VERBOSE) at runtime silently does nothing.
+# Raising the ceiling is what makes the runtime knob work at all; the default
+# level stays INFO so a board is quiet until something asks it not to be.
+CONFIG_LOG_MAXIMUM_LEVEL_VERBOSE=y
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# The handshake, step by step. This is the flag for the store failure:
+# esp_http_client_open() collapses DNS failure, TCP refusal and a TLS
+# handshake that ran out of time into one ESP_ERR_HTTP_CONNECT, and mbedTLS's
+# own trace is the only thing that says which of them happened and how far it
+# got before it stopped.
+CONFIG_MBEDTLS_DEBUG=y
+CONFIG_MBEDTLS_DEBUG_LEVEL_VERBOSE=y
+
+# Names the panic, and survives it. A backtrace decoded on the board beats one
+# reconstructed from addresses afterwards, and the reboot is what usually
+# erases the evidence.
+CONFIG_ESP_SYSTEM_PANIC_PRINT_HALT=y

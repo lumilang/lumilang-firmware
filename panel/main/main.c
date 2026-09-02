@@ -175,6 +175,19 @@ static void on_wifi(bool connected)
         return;
     }
     ui_clock_sync_time();
+
+    /* The debug log sink, if this image was built with a broker.
+     *
+     * Here rather than at boot because it needs a route, and beside
+     * ui_clock_sync_time() because both are things that can only happen once
+     * the link exists. Inert on any image built without one, which is every
+     * image that was not made for debugging.
+     *
+     * Deliberately after the clock: a log stream whose lines are all stamped
+     * 1970 is materially harder to read against a server-side timeline, and
+     * the SNTP step is two small UDP round trips. */
+    panel_mqtt_log_start(NULL);
+
     /* Started on the first connection and never again: the watch task handles
      * losing the network by itself, and a second one would double the polling
      * every time a router hiccups. */

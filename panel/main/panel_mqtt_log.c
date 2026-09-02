@@ -1,0 +1,199 @@
+/*
+ * Every log line the panel writes, published to a broker.
+ *
+ * This exists because the capability network stack has never been observed
+ * completing a connection on real silicon. The one attempt anybody has made -
+ * the plugin manager's store fetch - fails with ESP_ERR_HTTP_CONNECT, a single
+ * code that covers DNS failure, TCP refusal and a TLS handshake that ran out
+ * of time. The board has a screen and ESP_LOG over a UART; the emulator has a
+ * structured record stream, a control channel and a tree dump. The tier that
+ * needs the instrument least is the one that has it.
+ *
+ * So: a wire off the board that carries what it is thinking.
+ *
+ * The transport is deliberately plaintext MQTT, which is a constraint this
+ * tree otherwise refuses - mosquitto's own config says "no plaintext listener
+ * at all", and it is right for a shipped fleet. It is wrong for this job.
+ * Debugging a TLS handshake failure over a transport that is itself TLS makes
+ * the instrument share a failure mode with the thing being measured, and a
+ * silent instrument is worse than none. The broker still demands credentials
+ * and still confines a device to its own disp/<id>/up/ subtree, so what is
+ * given up is confidentiality on the wire, not access control.
+ *
+ * None of this belongs in an image a person is asked to trust. It is off
+ * unless a build turns it on, which is what the empty default below is for.
+ */
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+
+#include "esp_log.h"
+#include "mqtt_client.h"
+
+#include "panel.h"
+
+static const char *TAG = "mqttlog";
+
+/* Supplied at build time or not at all.
+ *
+ * The password is not in this file and must never be: this repository is
+ * public - it serves the store from GitHub Pages - so a credential committed
+ * here is a credential published, and the broker's authentication would be
+ * decoration. panel/main/CMakeLists.txt passes these through from the
+ * environment, the same shape PANEL_STORE_ORIGIN already uses for the bench.
+ *
+ * With no URI compiled in, everything below is inert and says so once. That
+ * is the state every image is in unless somebody deliberately built one for
+ * debugging. */
+#ifndef PANEL_MQTT_URI
+#define PANEL_MQTT_URI ""
+#endif
+#ifndef PANEL_MQTT_USER
+#define PANEL_MQTT_USER ""
+#endif
+#ifndef PANEL_MQTT_PASS
+#define PANEL_MQTT_PASS ""
+#endif
+
+/* One line, and the queue that holds them.
+ *
+ * 160 bytes takes a log line with its tag and timestamp; the few that are
+ * longer are truncated rather than split, because a truncated line is still
+ * readable and a split one interleaves with whatever another task wrote next.
+ *
+ * 48 of them is about a second of a chatty boot. The queue is the back
+ * pressure: when it is full the hook drops the line and never blocks. A log
+ * call that waits on a network is a log call that changes the timing of the
+ * thing it is measuring, and the whole point here is to watch a race between
+ * an association callback and a fetch. Dropping is visible - the drop counter
+ * goes out with the next line - and stalling would not be. */
+#define LINE_MAX 160
+#define QUEUE_LEN 48
+
+typedef struct { char s[LINE_MAX]; } line_t;
+
+static QueueHandle_t          s_q;
+static esp_mqtt_client_handle_t s_cli;
+static TaskHandle_t           s_pub;
+static vprintf_like_t         s_prev;
+static volatile uint32_t      s_dropped;
+static char                   s_topic[64];
+static volatile bool          s_connected;
+
+/* The hook. Runs on whatever task called ESP_LOGx.
+ *
+ * It always calls the previous writer first, so the UART keeps working
+ * exactly as before - this is an addition to the console, not a replacement
+ * for it. A board being debugged over a wire is often also plugged in, and
+ * the bring-up page's serial console reads the same stream.
+ *
+ * The guard is the important part. esp-mqtt logs, and it logs from the task
+ * that publishes; without this, publishing a line would produce a line, which
+ * would be published. Comparing task handles rather than setting a flag is
+ * what makes that safe with several tasks logging at once: only the publisher
+ * is muted, and only while it is the one talking. */
+static int hook(const char *fmt, va_list ap)
+{
+    int n = s_prev ? s_prev(fmt, ap) : 0;
+
+    if (!s_q || xTaskGetCurrentTaskHandle() == s_pub) {
+        return n;
+    }
+    line_t l;
+    va_list cp;
+    va_copy(cp, ap);
+    vsnprintf(l.s, sizeof(l.s), fmt, cp);
+    va_end(cp);
+
+    if (xQueueSend(s_q, &l, 0) != pdTRUE) {
+        s_dropped++;
+    }
+    return n;
+}
+
+static void pub_task(void *arg)
+{
+    (void) arg;
+    line_t l;
+    for (;;) {
+        if (xQueueReceive(s_q, &l, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        if (!s_connected) {
+            continue;           /* nothing to do with it; the UART still had it */
+        }
+        /* Report what was lost, beside a line that survived, so a gap in the
+         * stream is stated rather than inferred from a jump in timestamps. */
+        uint32_t d = s_dropped;
+        if (d) {
+            s_dropped -= d;
+            char note[64];
+            int m = snprintf(note, sizeof(note), "[mqttlog dropped %u lines]\n",
+                             (unsigned) d);
+            esp_mqtt_client_publish(s_cli, s_topic, note, m, 0, 0);
+        }
+        esp_mqtt_client_publish(s_cli, s_topic, l.s, (int) strlen(l.s), 0, 0);
+    }
+}
+
+static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void) arg; (void) base; (void) data;
+    switch ((esp_mqtt_event_id_t) id) {
+    case MQTT_EVENT_CONNECTED:    s_connected = true;  break;
+    case MQTT_EVENT_DISCONNECTED: s_connected = false; break;
+    default: break;
+    }
+}
+
+void panel_mqtt_log_start(const char *device_id)
+{
+    if (s_cli) {
+        return;
+    }
+    if (PANEL_MQTT_URI[0] == '\0') {
+        ESP_LOGI(TAG, "no broker compiled in; logs stay on the console");
+        return;
+    }
+    /* The username is the device id and the ACL enforces that: the broker
+     * substitutes %u into disp/%u/up/#, so a device cannot name another
+     * device's topic even by accident. Publishing under a topic built from a
+     * different string than the one we authenticated with would simply be
+     * refused, so the two are taken from the same place. */
+    const char *id = (device_id && device_id[0]) ? device_id : PANEL_MQTT_USER;
+    snprintf(s_topic, sizeof(s_topic), "disp/%s/up/log", id);
+
+    s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));
+    if (!s_q) {
+        ESP_LOGW(TAG, "no room for the queue; logs stay on the console");
+        return;
+    }
+    esp_mqtt_client_config_t cfg = {
+        .broker.address.uri = PANEL_MQTT_URI,
+        .credentials = {
+            .username = PANEL_MQTT_USER,
+            .authentication.password = PANEL_MQTT_PASS,
+            .client_id = id,
+        },
+    };
+    s_cli = esp_mqtt_client_init(&cfg);
+    if (!s_cli) {
+        ESP_LOGW(TAG, "client would not init; logs stay on the console");
+        return;
+    }
+    esp_mqtt_client_register_event(s_cli, ESP_EVENT_ANY_ID, on_mqtt, NULL);
+    esp_mqtt_client_start(s_cli);
+
+    /* 4 KB, and started before the hook is installed so there is a consumer
+     * for the first line the hook produces. */
+    if (xTaskCreate(pub_task, "mqttlog", 4096, NULL, 3, &s_pub) != pdPASS) {
+        ESP_LOGW(TAG, "no room for the task; logs stay on the console");
+        return;
+    }
+    s_prev = esp_log_set_vprintf(hook);
+    ESP_LOGI(TAG, "publishing this panel's log to %s", s_topic);
+}
