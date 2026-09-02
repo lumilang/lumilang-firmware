@@ -12,6 +12,17 @@
   "handles": [
     "sys.back"
   ],
+  "defects": [
+    {
+      "rule": "arithmetic",
+      "what": "integer only: 10 / 4 is 2, and there is no decimal point on the keypad. calculator.c states the choice in its own header.",
+      "why": "It was the right call while this plugin was evidence that a tap could reach code and come back through the renderer, and it stopped being right when the calculator shipped (#51): it is one of four apps in the published image and the first one most people will open. It still ships, because a calculator that adds is worth more than a hole where an app was - but it ships tagged. No rule in this tree states what a calculator must compute, and no checker can see this, which is why it is written down instead of measured.",
+      "severity": "degrades",
+      "check": "manual",
+      "issue": 62,
+      "since": "2026-09-02"
+    }
+  ],
   "provenance": {
     "origin": "generated",
     "request": "give the panel plugin support: a plugin manager that reads the store from GitHub Pages, a launcher that can open app plugins, and a calculator",

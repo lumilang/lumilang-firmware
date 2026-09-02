@@ -8,7 +8,21 @@
   "symbol": "legacy_cast_api",
   "summary": "An older plugin, written against an SSDP interface that no longer exists.",
   "requires": [
-    { "cap": "ssdp", "range": "^2.0" }
+    {
+      "cap": "ssdp",
+      "range": "^2.0"
+    }
   ],
-  "provides": []
+  "provides": [],
+  "defects": [
+    {
+      "rule": "PLG-4",
+      "what": "requires ssdp ^2.0 and this tree publishes 1.3.0, so the composer refuses every set containing it and no image can carry it.",
+      "why": "The plugin is kept as the worked example of a withdrawal: plugin/store/store.json lists it under `withdrawn` because a catalogue that simply stops mentioning something cannot answer \"where did it go\" (BIZ-11). Deleting it would take the example with it. It is not shipped, and this entry is what stops the refusal reading as a surprise.",
+      "severity": "blocks",
+      "check": "compose",
+      "issue": 74,
+      "since": "2026-09-02"
+    }
+  ]
 }

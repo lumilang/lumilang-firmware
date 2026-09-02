@@ -1,0 +1,243 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/OWNER/lumilang/plugin/plugin.schema.json",
+  "title": "plugin.json",
+  "description": "A plugin manifest: what the composer resolves, and what the store tells a person before they install anything.",
+  "note": [
+    "Prose here is an array of lines, the way plugin/store/store.json writes its own;",
+    "`description` stays a single string, the way lumilang/lumilang.schema.json writes its.",
+    "Both conventions were already in the tree and neither is worth a third.",
+    "",
+    "THE MANIFEST STATES FACTS. THE STORE SHOWS TAGS, AND EVERY TAG IS DERIVED:",
+    "",
+    "  broken     this plugin has a `defects` entry with severity `blocks`",
+    "  flawed     this plugin has a `defects` entry with severity `degrades`",
+    "  untrusted  this plugin requires a capability that can address something",
+    "             outside the panel - derived from `requires` against plugc.py's",
+    "             REACH table, and never written here. See the `untrusted`",
+    "             property below, which exists only to refuse it.",
+    "",
+    "Deriving rather than declaring is the whole design. A fact a tool computes from",
+    "data it already enforces cannot be forgotten when the code changes, cannot drift",
+    "from what the image actually links, and cannot be understated by an author who",
+    "would rather not carry the badge. A fact a person types can be all three, and a",
+    "flag that can be wrong in the reassuring direction is worse than no flag.",
+    "",
+    "`defects` is the opposite case and is declared for the opposite reason: nothing",
+    "can compute that a shipped calculator ought to do decimals. What can be computed",
+    "is checked (see `check`), and what cannot is dated and given an issue."
+  ],
+  "type": "object",
+  "required": ["plugin", "id", "version", "title", "kind", "component",
+               "symbol", "summary", "requires", "provides"],
+  "additionalProperties": false,
+  "properties": {
+
+    "plugin": {"const": 1, "description": "Manifest format version."},
+
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$",
+           "description": "The plugin's name everywhere: its directory, its store row, its set member."},
+
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+
+    "title": {"type": "string", "minLength": 1,
+              "description": "What a person sees. Not the id."},
+
+    "kind": {"enum": ["app", "library"],
+             "description": "An app has a screen and can be opened; a library only publishes capabilities to other plugins."},
+
+    "component": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$",
+                  "description": "The IDF component directory name."},
+
+    "symbol": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$",
+               "description": "The plug_api_t a source in this directory defines; test_boundaries.py checks it exists."},
+
+    "summary": {"type": "string", "minLength": 1},
+
+    "icon": {"type": "string",
+             "description": "One codepoint, in a face this project ships. glyphcheck.py is what makes that safe to claim."},
+
+    "home": {"type": "boolean",
+             "description": "This app is the home screen. At most one per set."},
+
+    "shape": {"enum": ["rect", "round", "any"]},
+
+    "handles": {"type": "array", "items": {"type": "string", "pattern": "^sys\\."},
+                "description": "System verbs this plugin consumes. A plugin may handle one and may never emit one (test_boundaries.py statement 7)."},
+
+    "designed_for": {
+      "type": "object",
+      "description": "The panels this was drawn for (lumilang/TOUCH.md rule 14); uicheck grades a render against it.",
+      "additionalProperties": false,
+      "properties": {
+        "shape": {"enum": ["rect", "round", "any"]},
+        "class": {"type": "string"},
+        "min": {
+          "description": "The smallest panel this was drawn for. Two spellings are in the tree - \"320x240\" and [320, 240] - and both are accepted rather than pretending one is not.",
+          "oneOf": [
+            {"type": "string", "pattern": "^[0-9]+x[0-9]+$"},
+            {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}
+          ]
+        }
+      }
+    },
+
+    "requires": {
+      "type": "array",
+      "description": "The capabilities this plugin needs, by name and range.",
+      "note": [
+        "Three consumers of one list, which is why it is worth keeping honest and why",
+        "nothing else has to be: the composer resolves it, test_boundaries.py refuses",
+        "an include it does not cover, and the `untrusted` tag is computed from it."
+      ],
+      "items": {
+        "type": "object",
+        "required": ["cap", "range"],
+        "additionalProperties": false,
+        "properties": {
+          "cap": {"type": "string"},
+          "range": {"type": "string", "pattern": "^[\\^~]?[0-9]+\\.[0-9]+(\\.[0-9]+)?$"}
+        }
+      }
+    },
+
+    "provides": {
+      "type": "array",
+      "description": "Capabilities this plugin publishes to others. A library plugin's reason to exist.",
+      "items": {
+        "type": "object",
+        "required": ["cap", "version", "header", "exposes"],
+        "additionalProperties": false,
+        "properties": {
+          "cap": {"type": "string"},
+          "version": {"type": "string"},
+          "header": {"type": "string"},
+          "exposes": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+
+    "uses": {
+      "type": "array",
+      "description": "Headers this plugin includes that no capability covers, each with the argument for why it is not a boundary.",
+      "items": {
+        "type": "object",
+        "required": ["header", "why"],
+        "additionalProperties": false,
+        "properties": {"header": {"type": "string"}, "why": {"type": "string", "minLength": 20}}
+      }
+    },
+
+    "defects": {
+      "type": "array",
+      "description": "What is knowingly wrong with this plugin: one entry per defect, each naming a rule, an argument, an issue and a date.",
+      "note": [
+        "WHAT BELONGS HERE. The line that keeps this from becoming a dumping ground is",
+        "not the wording of the entries, it is which facts are allowed to be entries at",
+        "all: a defect goes in this file only when NOTHING IN THIS TREE RE-EVALUATES IT",
+        "ON EVERY RUN. If uicheck measures it, it stays in the document as a `note`",
+        "(lumilang/TOUCH.md rule 17), where it is re-measured on every render and",
+        "therefore cannot go stale. If lumilangcheck refuses it, likewise. Copying such a",
+        "fact here would replace a computation with a recollection, and a recollection",
+        "is exactly what goes out of date.",
+        "",
+        "So the entries that belong are whole-plugin facts nothing computes. Two shapes",
+        "in this tree today: it cannot be composed into any image at all, and it works",
+        "but is wrong in a way no rule anywhere states.",
+        "",
+        "WHY SEVEN REQUIRED FIELDS. Friction, deliberately. An entry costs a rule, a",
+        "measurement, an argument, an issue and a date - about as much work as fixing a",
+        "small defect - so the cheap path stays fixing it. A one-line `broken: true`",
+        "would cost nothing and would therefore be everywhere within a month, at which",
+        "point the checks are advisory and the count means nothing. requirements.yml's",
+        "`gap` status carries the same weight for the same reason, and PLAB-4's budget",
+        "argument is the same argument about a number.",
+        "",
+        "WHY A SEVERITY RATHER THAN TWO LISTS. `blocks` and `degrades` differ in exactly",
+        "one consequence - whether the default composed set skips the plugin - and in",
+        "nothing else: same evidence, same issue, same date, same staleness question,",
+        "same count, same schema. Two lists would duplicate all of that to express one",
+        "boolean, and would put the boundary between them in two places that can",
+        "disagree. One list, one enum, one greppable word."
+      ],
+      "items": {
+        "type": "object",
+        "required": ["rule", "what", "why", "severity", "check", "issue", "since"],
+        "additionalProperties": false,
+        "properties": {
+          "rule": {
+            "type": "string", "minLength": 2,
+            "description": "The constraint broken, by id where one exists (PLG-4, TOUCH-1, NET-3) and by a short slug where none does. A defect that cannot name what it breaks is usually a preference."
+          },
+          "what": {
+            "type": "string", "minLength": 20,
+            "description": "What is actually wrong, with the numbers: `ssdp ^2.0 against 1.3.0`, not `a dependency problem`. Somebody re-reading in six months has only this sentence."
+          },
+          "why": {
+            "type": "string", "minLength": 20,
+            "description": "Why it is tolerated rather than fixed. This is what makes the entry a decision instead of a note, and it is the first field to read when asking whether the entry should still exist."
+          },
+          "severity": {
+            "enum": ["blocks", "degrades"],
+            "description": "`blocks`: it does not work - the store tags it broken and the default set skips it, because a tile that does nothing is worse than one fewer tile. `degrades`: it works and is knowingly wrong - it still ships, because a flaw somebody decided about and wrote down is not a product that fails."
+          },
+          "check": {
+            "type": "string",
+            "description": "How this entry is re-verified. A name in test_boundaries.py's CHECKS is re-run every time that suite runs and the entry fails once the plugin stops breaking it; `manual` means nothing here can re-run it, and then the tracking issue is the only oracle - which is why `issue` is required and why `plugc trust --issues` fails an entry whose issue has closed. Growing CHECKS is how a manual entry becomes a checked one."
+          },
+          "issue": {
+            "type": "integer", "minimum": 1,
+            "description": "The issue tracking this, so it lives somewhere that can be closed. An entry with no issue is a defect nobody owns, and a count of those could only ever go up."
+          },
+          "since": {
+            "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "When this was accepted. An entry that has sat for six months should be visible as one, and a date is the only thing that makes age readable."
+          }
+        }
+      }
+    },
+
+    "untrusted": {
+      "not": {},
+      "description": "NEVER WRITTEN. Present in this schema only so that writing it is refused with a reason rather than by additionalProperties.",
+      "note": [
+        "Whether a plugin can reach the network is derived from `requires` against",
+        "plugc.py's REACH table; `plugc trust` prints it and mkstore.py carries it into",
+        "the catalogue. `requires` is data the composer already resolves and the",
+        "boundary check already holds a plugin's own includes against, so a tag",
+        "computed from it moves when the code moves.",
+        "",
+        "A hand-written one would not. It could be omitted on the plugin that gained a",
+        "socket, left behind on the plugin that lost one, and set to the flattering",
+        "value by anyone who preferred it - and a security tag that can be wrong in the",
+        "reassuring direction is worse than none, because it is believed."
+      ]
+    },
+
+    "provenance": {
+      "type": "object",
+      "description": "Where this came from and what it was checked against (BIZ-9). A plugin without it is not admitted to the store.",
+      "properties": {
+        "origin": {"type": "string"},
+        "request": {"type": "string"},
+        "source": {"type": "string"},
+        "derived_from": {"type": "array", "items": {"type": "string"}},
+        "tested_against": {"type": "array", "items": {"type": "string"}},
+        "conformance": {"type": "object"},
+        "recording": {"type": ["object", "string"]},
+        "expectation": {"type": "string"},
+        "note": {"type": "string"}
+      }
+    },
+
+    "runtime_bounds": {
+      "type": "string",
+      "description": "What bounds this plugin while it runs (BIZ-10). Under PLG-1 the honest answer is almost always \"nothing\", and it is stated rather than inferred."
+    },
+
+    "cost": {
+      "type": "object",
+      "description": "Measured size, written back by `plugc measure --record`. Not hand-written."
+    }
+  }
+}
