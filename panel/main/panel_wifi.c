@@ -86,7 +86,34 @@ void panel_wifi_forget(void)
     }
 }
 
+#if PANEL_SIM
+/* The emulator has no Wi-Fi peripheral, so panel_wifi_start() below - the
+ * only place that ever moves s_connected off its default - is never called
+ * for this build (see main.c) and the field above would read false for the
+ * life of the board. The bench's own network is real: an OpenCores MAC
+ * behind lwIP, brought up on demand by whichever capability first needs one
+ * (cap_tcp_up(), plugin/caps/cap_tcp/cap_tcp.c) rather than announced by an
+ * event this file could listen for. So this asks the netif directly instead
+ * of trusting a flag nothing in a sim build would ever set - the same "ask
+ * every time, do not cache" answer cap_tcp_up() itself gives, for the same
+ * reason: a lease can come and go, and answering honestly is what lets
+ * panel_ota.c's watch and manual check (OTA-3) mean something on the bench
+ * rather than reporting "no network yet" on every boot regardless of what is
+ * actually reachable. A set composed with no networking capability has no
+ * netif to ask at all, which is reported as not connected rather than
+ * dereferencing a null handle. */
+bool panel_wifi_is_connected(void)
+{
+    esp_netif_t *eth = esp_netif_get_handle_from_ifkey("ETH_DEF");
+    if (!eth) {
+        return false;
+    }
+    esp_netif_ip_info_t ip;
+    return esp_netif_get_ip_info(eth, &ip) == ESP_OK && ip.ip.addr != 0;
+}
+#else
 bool panel_wifi_is_connected(void) { return s_connected; }
+#endif
 
 bool panel_wifi_have_creds(void)
 {

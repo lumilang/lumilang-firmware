@@ -48,6 +48,7 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "sdkconfig.h"
 
 #include "cJSON.h"
 #include "cap_https.h"
@@ -117,11 +118,25 @@ static void parse(void)
         cJSON *sid = cJSON_GetObjectItem(it, "id");
         cJSON *ttl = cJSON_GetObjectItem(it, "title");
         cJSON *st  = cJSON_GetObjectItem(it, "state");
+        cJSON *tgt = cJSON_GetObjectItem(it, "target");
         /* Only what a panel can actually follow. A set the store lists as
          * unpublished has no channel and no image; offering it would be
          * offering a button that cannot work. */
         if (!cJSON_IsString(sid) ||
             !(cJSON_IsString(st) && !strcmp(st->valuestring, "published"))) {
+            continue;
+        }
+        /* And only what this board could run. A set is composed for one chip
+         * - the identifier hashes the target, so the C3 and the S3 builds of
+         * the same plugins are different sets with different images - and an
+         * image for another chip is refused by the bootloader's own header
+         * check after it has been downloaded and written. Refusing it here
+         * means the set is never offered, rather than offered and then
+         * failing as an update nobody watched. A catalogue entry that names
+         * no target is let through: that is every catalogue published before
+         * this field existed, and refusing those would empty the list. */
+        if (cJSON_IsString(tgt) && *tgt->valuestring &&
+            strcmp(tgt->valuestring, CONFIG_IDF_TARGET) != 0) {
             continue;
         }
         set_row_t *r = &s_job.sets[s_job.nsets++];

@@ -105,11 +105,30 @@ static void apps(void)
        "nothing to compare against is not a reason to refuse");
 }
 
+static void targets(void)
+{
+    ok(store_target_ok("esp32c3", "esp32c3"), "an image built for this chip");
+    ok(!store_target_ok("esp32s3", "esp32c3"),
+       "an image built for a different chip is refused: esp_https_ota only "
+       "checks image format, not chip identity, and the bootloader's own "
+       "header check catches the mismatch only after it has been downloaded "
+       "and written - refusing it here means it is never downloaded at all");
+    ok(!store_target_ok("esp32c3", "esp32s3"), "and the same in reverse");
+    ok(store_target_ok(NULL, "esp32c3"),
+       "a manifest that names no target is accepted - that is every "
+       "manifest published before the field existed, and refusing them "
+       "would stop the fleet updating at all");
+    ok(store_target_ok("", "esp32c3"), "an empty one is the same case");
+    ok(store_target_ok("esp32c3", NULL),
+       "nothing to compare against is not a reason to refuse");
+}
+
 int main(void)
 {
     urls();
     sets();
     apps();
+    targets();
     printf("panel store urls: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

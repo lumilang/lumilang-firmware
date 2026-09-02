@@ -33,9 +33,11 @@
 #include "esp_https_ota.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "sdkconfig.h"
 
 #include "panel.h"
 #include "store_url.h"
@@ -56,6 +58,22 @@ static const char *TAG = "ota";
 static volatile bool s_running;
 static panel_ota_cb_t s_cb;
 
+/* When the manifest was last actually fetched - successfully or not. -1 means
+ * never this boot, which is honest on a board that has not reached Wi-Fi yet:
+ * watch_task() only starts once the network first comes up. The uptime field
+ * a few files over (ui_settings.c) already computes an elapsed time fresh on
+ * every read from esp_timer_get_time() rather than keeping a running clock;
+ * this is the same idea applied to "when did we last ask", because that is
+ * what this state actually is - a repeating action that either has run at
+ * least once or has not, with every run (found something or not, reached the
+ * page or not) updating the same one answer. */
+static int64_t s_last_check_us = -1;
+
+static void note_checked(void)
+{
+    s_last_check_us = esp_timer_get_time();
+}
+
 static void manifest_url(char *out, size_t n);
 
 static void report(int pct, const char *state)
@@ -73,6 +91,14 @@ const char *panel_ota_running_version(void)
 }
 
 bool panel_ota_in_progress(void) { return s_running; }
+
+int64_t panel_ota_seconds_since_check(void)
+{
+    if (s_last_check_us < 0) {
+        return -1;
+    }
+    return (esp_timer_get_time() - s_last_check_us) / 1000000;
+}
 
 /* Called once the app has proved it works. Until this runs, a new image is on
  * probation and the next reset undoes it. */
@@ -157,6 +183,20 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
                  * every manifest published before this field existed. */
                 cJSON *app = cJSON_GetObjectItem(j, "app");
                 const esp_app_desc_t *me = esp_app_get_description();
+                /* Which chip this image was built for. A set is composed for
+                 * one target (PLG-1), so the c3 and s3 builds of the same
+                 * plugins are different images published on different
+                 * channels - and esp_https_ota checks image format, never
+                 * chip identity, so a mismatch downloads and writes
+                 * successfully. The bootloader's own header check catches it
+                 * only afterward, by falling back to the last-known-good slot
+                 * without ever running app_main() on the bad image - which
+                 * means this device never reaches panel_ota_confirm(), never
+                 * logs anything of its own, and simply reboots back into what
+                 * it already had. Refusing here, before anything is
+                 * downloaded, is what makes that a logged refusal instead of
+                 * a silent no-op forever. */
+                cJSON *tgt = cJSON_GetObjectItem(j, "target");
                 if (cJSON_IsString(app)
                     && !store_app_ok(app->valuestring,
                                      me ? me->project_name : NULL)) {
@@ -166,6 +206,16 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
                                   "application.",
                              url, app->valuestring,
                              me ? me->project_name : "?");
+                } else if (cJSON_IsString(tgt)
+                           && !store_target_ok(tgt->valuestring,
+                                               CONFIG_IDF_TARGET)) {
+                    ESP_LOGW(TAG, "%s publishes an image for '%s' and this "
+                                  "device is '%s' - not installing it. That "
+                                  "image would be downloaded, written, and "
+                                  "then refused by the bootloader on the next "
+                                  "boot without this device ever running it "
+                                  "or saying why; refusing it here instead.",
+                             url, tgt->valuestring, CONFIG_IDF_TARGET);
                 } else if (cJSON_IsString(v) && cJSON_IsString(u)) {
                     strlcpy(version, v->valuestring, vn);
                     resolve(url, u->valuestring, bin, bn);
@@ -234,7 +284,9 @@ static bool check(bool announce_no_change)
     if (announce_no_change) {
         report(0, "checking");
     }
-    if (!fetch_manifest(murl, version, sizeof(version), bin, sizeof(bin))) {
+    bool got = fetch_manifest(murl, version, sizeof(version), bin, sizeof(bin));
+    note_checked();
+    if (!got) {
         if (announce_no_change) {
             report(0, "could not reach the update page");
         }
@@ -288,7 +340,9 @@ static void watch_task(void *arg)
         s_running = true;
         char murl[256], version[48] = "", bin[320];
         manifest_url(murl, sizeof(murl));
-        if (!fetch_manifest(murl, version, sizeof(version), bin, sizeof(bin))) {
+        bool got = fetch_manifest(murl, version, sizeof(version), bin, sizeof(bin));
+        note_checked();
+        if (!got) {
             if (failures++ == 0) {
                 ESP_LOGW(TAG, "update page unreachable - will keep trying "
                               "quietly");

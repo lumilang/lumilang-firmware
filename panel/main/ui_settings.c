@@ -86,6 +86,7 @@ static bool s_handed_off;
 #define V_LIGHT   "sys.light"
 #define V_RESTART "sys.restart"
 #define V_NAV     "sys.nav"
+#define V_OTA     "sys.ota_check"
 
 static void build(void)
 {
@@ -122,6 +123,30 @@ static void build(void)
 
     const esp_app_desc_t *d = esp_app_get_description();
     const char *ver = d && d->version[0] ? d->version : "?";
+
+    /* When this board last actually asked the update page, in the same
+     * s/min/h/d shape the uptime line below already uses - a plain elapsed
+     * time off esp_timer_get_time(), computed fresh here rather than kept
+     * running, because that is what "when did we last check" is: one answer
+     * that every check (found something or not, reached the page or not)
+     * updates, not a one-shot wait for an external event. See panel_ota.c. */
+    char checked[24];
+    if (panel_ota_in_progress()) {
+        snprintf(checked, sizeof(checked), "checking...");
+    } else {
+        int64_t since = panel_ota_seconds_since_check();
+        if (since < 0) {
+            snprintf(checked, sizeof(checked), "never");
+        } else if (since < 90) {
+            snprintf(checked, sizeof(checked), "%d s ago", (int) since);
+        } else if (since < 60 * 90) {
+            snprintf(checked, sizeof(checked), "%d min ago", (int) (since / 60));
+        } else if (since < 48 * 3600) {
+            snprintf(checked, sizeof(checked), "%d h ago", (int) (since / 3600));
+        } else {
+            snprintf(checked, sizeof(checked), "%d d ago", (int) (since / 86400));
+        }
+    }
 
     /* The clock, and whether anything set it.
      *
@@ -373,6 +398,22 @@ static void build(void)
         "\"s\":\"k\"}]}]},",
         navbar_mode_name(navbar_mode()));
 
+    /* Same idiom as Wi-Fi and Navigation above: a row that is a button,
+     * value on the right. The tap starts an asynchronous check - the row
+     * cannot claim it finished before it has, which is why this reflects
+     * panel_ota_in_progress() and panel_ota_seconds_since_check() rather than
+     * a state this file keeps of its own. @req OTA-3 */
+    n += snprintf(s_view + n, VIEW_MAX - n,
+        "{\"t\":\"button\",\"id\":\"set_ota\",\"w\":\"fill\",\"h\":\"7mm\","
+        "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_OTA "\"}},"
+        "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
+        "\"gap\":\"1mm\",\"children\":["
+        "{\"t\":\"label\",\"text\":\"Check for updates\",\"s\":\"v\"},"
+        "{\"t\":\"spacer\"},"
+        "{\"t\":\"label\",\"id\":\"set_otav\",\"text\":\"%s\","
+        "\"s\":\"k\"}]}]},",
+        checked);
+
 #if !PANEL_SIM
     /* A control only where there is something to control. */
     n += snprintf(s_view + n, VIEW_MAX - n,
@@ -540,6 +581,19 @@ bool ui_settings_event(const char *verb)
         panel_display_backlight(s_light);
         ui_settings_show();                 /* redraw, so the row says the new state */
 #endif
+        return true;
+    }
+    if (!strcmp(verb, V_OTA)) {
+        /* Same call ui_clock.c's own manual "check for updates" button makes
+         * (panel_ota_start()) - one OTA path, asked from two screens. No
+         * callback: this sheet has no progress bar, and reopening it (or the
+         * `checking...` text this row already shows while
+         * panel_ota_in_progress() is true) is the redraw. Unlike V_LIGHT and
+         * V_NAV below, this does not call ui_settings_show() again
+         * immediately after - a synchronous change is safe to claim finished
+         * on the spot; a check that has only just been started is not. */
+        ESP_LOGI(TAG, "checking for an update from the settings sheet");
+        panel_ota_start(NULL);
         return true;
     }
     if (!strcmp(verb, V_NAV)) {

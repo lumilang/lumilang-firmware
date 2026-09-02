@@ -89,3 +89,14 @@ bool store_app_ok(const char *manifest_app, const char *running_app)
     }
     return strcmp(manifest_app, running_app) == 0;
 }
+
+bool store_target_ok(const char *manifest_target, const char *running_target)
+{
+    if (!manifest_target || !*manifest_target) {
+        return true;    /* every manifest published before the field existed */
+    }
+    if (!running_target || !*running_target) {
+        return true;    /* nothing to compare against; not a reason to refuse */
+    }
+    return strcmp(manifest_target, running_target) == 0;
+}

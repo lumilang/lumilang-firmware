@@ -81,3 +81,24 @@ bool store_url_set_id(const char *version, char *out, size_t n);
  * those would stop the fleet updating at all.
  */
 bool store_app_ok(const char *manifest_app, const char *running_app);
+
+/* May an image built for `manifest_target` run on a device whose own chip is
+ * `running_target`?
+ *
+ * A set is composed for one chip - the c3 and s3 builds of the same plugins
+ * are different sets with different images - and esp_https_ota only checks
+ * image *format*, not chip identity: it will download and write an image for
+ * the wrong chip without complaint. The bootloader's own header check catches
+ * that afterward and falls back to the last-known-good slot without ever
+ * running app_main() on the bad image - which means panel_ota_confirm() is
+ * never reached, no probation logic runs, and the panel just reboots back
+ * into what it was already running. From outside that looks like nothing
+ * happened, forever. Refusing here, before anything is downloaded, is what
+ * turns that into a logged refusal instead of a silent no-op.
+ *
+ * Same shape as store_app_ok(): a manifest that names no target is let
+ * through, because that is every manifest published before this field
+ * existed, and refusing those would stop the fleet updating at all.
+ */
+bool store_target_ok(const char *manifest_target, const char *running_target);
+
