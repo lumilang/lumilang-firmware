@@ -69,10 +69,26 @@ static const char DOC[] =
      * the box when the panel is round and the root centres it, which is the
      * proportion rule 13 states, at any density. The body is one node and it
      * exists so that no child of it has to know the shape of the glass. */
+    /* And the body scrolls, which is the other half of the same statement.
+     * Fitting the inscribed square is not a promise this screen can make: at
+     * 240x240 the square is 21 mm across and what is in here is a clock, a
+     * version line, a message, a progress bar and two buttons at the 7 mm
+     * floor. It came to 136 px of content in 126 px of box, so the Update and
+     * Lock buttons were laid out 4 px past the bottom and clipped there -
+     * drawn, short of the floor, and never reachable, because a pinned
+     * container shows what fits and loses the rest.
+     *
+     * `scroll: "y"` makes the overflow a drag away instead of gone, which is
+     * the answer SPEC.md section 6 gives and the one ui_settings.c's sheet
+     * already takes. On every other panel there is nothing to scroll and
+     * nothing changes. The id is what makes it safe on this screen
+     * in particular: lumilang.c keeps a scrolling view's offset by id across a
+     * re-render, and this one re-renders every second, so without it a person
+     * reaching for Lock would be scrolled back to the top a tick later. */
     "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"pad\":\"1mm\","
       "\"justify\":\"center\",\"align\":\"center\",\"children\":["
       "{\"t\":\"col\",\"id\":\"clk_body\",\"w\":\"fill\",\"h\":\"fill\","
-      "\"when\":{\"round\":{\"w\":\"70%\",\"h\":\"70%\"}},"
+      "\"when\":{\"round\":{\"w\":\"70%\",\"h\":\"70%\"}},\"scroll\":\"y\","
       "\"gap\":\"1mm\",\"align\":\"center\",\"children\":["
       "{\"t\":\"label\",\"id\":\"clk_time\",\"text\":{\"$\":\"time\"},"
        "\"s\":\"clock\"},"
