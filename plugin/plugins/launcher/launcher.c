@@ -89,7 +89,15 @@ static void build(void)
          * names no icon renders a title at the same left edge as one that
          * does - a ragged list is what concatenation would give. */
         n += snprintf(s_view + n, VIEW_MAX - n,
+                      /* 7 mm, converted by the panel's own density. The
+                       * tiles were sized by their contents and came out 28 px
+                       * on the bench - 4.3 mm, well under the floor in
+                       * TOUCH.md rule 1 - which uicheck reported the first
+                       * time it was pointed at a real screen instead of a
+                       * fixture. A home screen is the one screen every person
+                       * touches. */
                       "{\"t\":\"button\",\"id\":\"open_%s\",\"w\":\"fill\","
+                      "\"h\":\"7mm\","
                       "\"s\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s\"}},"
                       "\"children\":[{\"t\":\"row\",\"w\":\"fill\","
                       "\"align\":\"center\",\"gap\":10,\"children\":["

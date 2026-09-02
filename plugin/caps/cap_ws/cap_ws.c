@@ -14,7 +14,7 @@
  * connection rather than waited on, because a client that has lost frame
  * alignment can never recover it.
  */
-/* @req PLG-21 */
+/* @req PLG-22 */
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>

@@ -115,6 +115,27 @@ static void event(const char *verb)
         return;
     }
 
+    /* The system back gesture, offered to this app before the runtime acts on
+     * it - the same shape as Android's onBackPressed. @req UI-3
+     *
+     * A calculator with something entered treats back as "undo that", which is
+     * what a person swiping back in the middle of a sum almost certainly
+     * means. With nothing entered there is nothing to undo, so it is *not*
+     * consumed and the runtime does the navigating: back out of the app.
+     *
+     * That asymmetry is the whole point of the mechanism. An app that
+     * consumed back unconditionally would be an app you could never leave by
+     * swiping, which is why the runtime only asks - it does not obey - and why
+     * a second back inside 1.5 s arrives with the ask skipped entirely. */
+    if (!strcmp(verb, PLUG_VERB_BACK)) {
+        if (s_error || s_op || s_cur != 0 || !s_fresh) {
+            reset();
+            redraw();
+            plug_back_consumed();
+        }
+        return;
+    }
+
     if (!strcmp(verb, "clear")) {
         reset();
         redraw();

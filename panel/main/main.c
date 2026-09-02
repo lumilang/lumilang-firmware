@@ -21,6 +21,7 @@
 
 #include "lumilang.h"
 #include "panel.h"
+#include "panel_gesture.h"
 #include "plug.h"
 
 #if PANEL_SIM
@@ -57,6 +58,17 @@ __attribute__((weak)) void cap_store_provide(
 static void on_emit(const char *verb, const char *from)
 {
     (void) from;
+    /* `sys.` is the runtime's, everywhere. @req UI-3
+     *
+     * The settings sheet is drawn by the same renderer as an app's view, so
+     * something has to say where an emit belongs, and the verb is a better
+     * answer than tracking which surface produced it: one reserved prefix,
+     * checked in one place, and plugin/test/test_boundaries.py refuses a
+     * plugin document that emits one. Tracking the surface would mean this
+     * function had to know what was on the top layer. */
+    if (verb && !strncmp(verb, "sys.", 4) && ui_settings_event(verb)) {
+        return;
+    }
     plug_dispatch(verb);
 }
 
@@ -128,6 +140,14 @@ static void lvgl_task(void *arg)
     /* The bench boots straight into the set. Provisioning screens want a radio
      * and a person standing at the glass, and the emulator models neither -
      * showing a lock screen no key can open would just be scenery. */
+    /* The pointer is wrapped before anything is drawn on it, so there is no
+     * window in which a screen is up and the escapes are not. @req UI-3 */
+    panel_gesture_start(lv_indev_get_next(NULL),
+                        lv_display_get_horizontal_resolution(NULL),
+                        lv_display_get_vertical_resolution(NULL),
+                        lumilang_dpi(), false);
+    lumilang_set_safe_inset(panel_gesture_inset());
+
     if (!plug_home()) {
         /* No app to hand the screen to: a set of libraries only, or an image
          * nobody composed a set into. Both are legitimate compositions and
@@ -137,6 +157,11 @@ static void lvgl_task(void *arg)
          * provisioning UI underneath it here. */
         render(NULL, NULL);
     }
+
+    /* On once there is something on the glass. An image with no set still
+     * gets them: back and home say "already home", and settings is the one
+     * screen an uncomposed panel genuinely has. */
+    panel_gesture_enable(true);
 
     /* The harness's boot-complete marker, and protocol rather than
      * diagnostics: anything the host parses goes through printf, because a log
@@ -168,7 +193,13 @@ static void lvgl_task(void *arg)
      * that is already on the glass, which is content and not a blank; and the
      * empty view would take the screen away from ui_lock/ui_wifi, which hold
      * theirs in a static and would be left pointing at a deleted object. */
+    panel_gesture_start(lv_indev_get_next(NULL),
+                        lv_display_get_horizontal_resolution(NULL),
+                        lv_display_get_vertical_resolution(NULL),
+                        lumilang_dpi(), false);
+    lumilang_set_safe_inset(panel_gesture_inset());
     plug_home();
+    panel_gesture_enable(true);
 #endif
 
     /* What has to be true before an image is kept.
@@ -201,6 +232,12 @@ static void lvgl_task(void *arg)
         /* The active plugin's chance to notice work that finished on another
          * task. On the UI thread by construction, which is the whole point. */
         plug_tick();
+        /* Gestures are recognised inside lv_timer_handler(), on the pointer's
+         * read callback; this is where what they decided is drawn and acted
+         * on. Acting from the callback would mean loading a screen part-way
+         * through LVGL's own input processing, which deletes widgets the call
+         * stack above is still holding. @req UI-3 */
+        panel_gesture_service();
 #if PANEL_SIM
         sim_control_service();
         /* 10 ms on the bench, not 100.
