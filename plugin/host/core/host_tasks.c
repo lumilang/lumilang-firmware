@@ -30,7 +30,14 @@
  * plugin's. */
 #define HOST_MAX_TASKS 8
 
-typedef enum { SLOT_FREE, SLOT_NEW, SLOT_READY, SLOT_DELAYED, SLOT_DONE } state_t;
+/* SLOT_BLOCKED is a task waiting with no deadline - xQueueReceive() with
+ * portMAX_DELAY, which is how the plugin runtime's worker parks between jobs
+ * (PLG-31). It is deliberately not runnable and deliberately not pending: the
+ * pump has nothing to hand it until somebody sends, and a test that settles
+ * must not be held open forever by a pool that is doing nothing. Waking it is
+ * host_task_unpark_all(), which xQueueSend() calls. */
+typedef enum { SLOT_FREE, SLOT_NEW, SLOT_READY, SLOT_DELAYED, SLOT_BLOCKED,
+               SLOT_DONE } state_t;
 
 typedef struct {
     state_t         state;
@@ -52,6 +59,31 @@ static __thread slot_t *s_self;      /* which task this thread is, if any */
 static uint32_t s_max_stack;
 static char     s_last_name[24];
 static int      s_refuse;
+
+/* What this run spent on task stacks. @req PLG-31
+ *
+ * PLG-31's last acceptance line asks for this to be measured on a composed set
+ * rather than asserted from the declared numbers, and the arithmetic is
+ * exactly what it warns against: what a set pays depends on which plugins it
+ * carries and on *when* each task is created, and a task nobody ever creates
+ * costs nothing. So this counts the ones that were actually created, with the
+ * stack each actually asked for, and prints the total once at exit - which
+ * makes every harness run its own measurement instead of a separate exercise.
+ *
+ * It is what the run requested, not what it touched: a high-water mark needs a
+ * painted stack and the target's frame sizes, and this harness has neither.
+ * Requested is the number a device allocates, which is the number PLG-15's
+ * budget is spent in. */
+static int      s_created;
+static uint64_t s_total_stack;
+
+static void stacks_report(void)
+{
+    printf("@@STACKS {\"tasks\":%d,\"bytes\":%llu,\"largest\":%u}\n",
+           s_created, (unsigned long long) s_total_stack,
+           (unsigned) s_max_stack);
+    fflush(stdout);
+}
 
 /* ------------------------------------------------------------ the baton */
 
@@ -138,6 +170,10 @@ BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack,
     if (stack > s_max_stack) {
         s_max_stack = stack;
     }
+    if (s_created++ == 0) {
+        atexit(stacks_report);
+    }
+    s_total_stack += stack;
     snprintf(s_last_name, sizeof(s_last_name), "%s", name ? name : "");
 
     /* A host thread with the stack the plugin asked for, floored at what glibc
@@ -194,6 +230,33 @@ void vTaskDelay(TickType_t ticks)
     s->wake_us = esp_timer_get_time() + (int64_t) ticks * 1000;
     give_back(s, false);
     s->state = SLOT_READY;
+    pthread_mutex_unlock(&s_lock);
+}
+
+/* Park until somebody sends. Answers false from the driver's own thread,
+ * where there is nothing to yield to and nothing could ever unpark it. */
+bool host_task_park(void)
+{
+    slot_t *s = s_self;
+    if (!s) {
+        return false;
+    }
+    pthread_mutex_lock(&s_lock);
+    s->state = SLOT_BLOCKED;
+    give_back(s, false);
+    s->state = SLOT_READY;
+    pthread_mutex_unlock(&s_lock);
+    return true;
+}
+
+void host_task_unpark_all(void)
+{
+    pthread_mutex_lock(&s_lock);
+    for (int i = 0; i < HOST_MAX_TASKS; i++) {
+        if (s_slot[i].state == SLOT_BLOCKED) {
+            s_slot[i].state = SLOT_READY;
+        }
+    }
     pthread_mutex_unlock(&s_lock);
 }
 
@@ -259,6 +322,7 @@ int host_task_pending(void)
     int n = 0;
     pthread_mutex_lock(&s_lock);
     for (int i = 0; i < HOST_MAX_TASKS; i++) {
+        /* SLOT_BLOCKED is not counted: see the state_t comment. */
         if (s_slot[i].state == SLOT_READY || s_slot[i].state == SLOT_DELAYED
             || s_slot[i].state == SLOT_NEW) {
             n++;
@@ -291,4 +355,7 @@ void host_task_reset(void)
     s_max_stack = 0;
     s_last_name[0] = '\0';
     s_refuse = 0;
+    /* s_created and s_total_stack are deliberately not reset: they are what
+     * this process spent, and a suite that resets between cases is still one
+     * run of one composed set. */
 }
