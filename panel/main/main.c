@@ -72,7 +72,9 @@ static void on_emit(const char *verb, const char *from)
         /* The bar first, so a choice made on the transient bar retracts it
          * before it is acted on; then the sheet's own verbs; then the three
          * navigation verbs, which go where the gestures go. */
-        if (navbar_event(verb) || ui_settings_event(verb) || panel_gesture_verb(verb)) {
+        if (navbar_event(verb) || ui_settings_event(verb) ||
+            ui_lock_event(verb) || ui_clock_event(verb) ||
+            ui_wifi_event(verb) || panel_gesture_verb(verb)) {
             return;
         }
         ESP_LOGW(TAG, "system verb %s has no handler", verb);
@@ -190,9 +192,6 @@ static void lvgl_task(void *arg)
     printf("@@READY\n");
     fflush(stdout);
 #else
-    ui_clock_create();
-    ui_lock_create();
-    ui_wifi_create();
     /* A board with no credentials comes up on the screen that fixes that.
      * Reading NVS rather than waiting for the radio is what lets this be
      * decided here, before panel_wifi_start() has been called - and it is the
@@ -205,14 +204,22 @@ static void lvgl_task(void *arg)
     }
     panel_display_backlight(true);
 
-    /* The set owns the screen from here. The provisioning screens above are
+    /* The set owns the screen from here. The provisioning screen above is
      * what a board shows before it is a panel; once it is one, what is on it
      * is the composed set's business - which is the whole claim of this
-     * project, applied to its own application. */
-    /* Unguarded, unlike the bench above. A set with no app leaves the screen
-     * that is already on the glass, which is content and not a blank; and the
-     * empty view would take the screen away from ui_lock/ui_wifi, which hold
-     * theirs in a static and would be left pointing at a deleted object. */
+     * project, applied to its own application.
+     *
+     * Exactly one screen was built above, and plug_home() deletes it on its
+     * way to the app's view. That is the difference this file used to hide:
+     * three screens were created here and only one of them was ever loaded,
+     * so two survived every render for the life of the board. They are
+     * documents now (@req UI-10), so there is nothing to create and nothing
+     * to leak, and the pool a plugin gets is the pool CAP-1 says it gets. */
+    /* Unguarded, unlike the bench above. A set with no app leaves the lock
+     * screen on the glass, which is content - the time, the network and the
+     * image - and better than the empty view's "no app plugin". It is safe to
+     * leave it now for a reason it was not before: nothing here holds a
+     * pointer into it, and if it is replaced it is re-rendered from state. */
     panel_gesture_start(lv_indev_get_next(NULL),
                         lv_display_get_horizontal_resolution(NULL),
                         lv_display_get_vertical_resolution(NULL),

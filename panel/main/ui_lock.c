@@ -1,4 +1,5 @@
 /* @req HW-1
+ * @req UI-10
  *
  * The lock screen - what a panel shows when nobody is using it.
  *
@@ -6,137 +7,213 @@
  * decides what the product looks like. Big time, small everything else, and
  * nothing that moves unless it has to: a panel that animates while idle is a
  * panel someone turns off.
+ *
+ * It is a LumiLang document, and that is a lifecycle decision before it is a
+ * design one. The version of this file that hand-built LVGL widgets kept its
+ * screen in a file static from boot until power-off, and so did ui_clock.c
+ * and ui_wifi.c: three screens resident for the lifetime of the board, about
+ * 40% of LVGL's 64 KB pool, held by screens nobody was looking at. The
+ * keypad of the app on top of them then did not fit, and LVGL halted inside
+ * LV_ASSERT_MALLOC's `while (1)`. lumilang_render() has always done the right
+ * thing for a plugin's view - one screen per render, and the screen it
+ * replaced is deleted - and the only reason these three escaped it was that
+ * they were not documents. Now they are, so "one screen alive at a time" is
+ * true of the whole panel rather than of the part of it a plugin owns.
+ *
+ * What replaces a retained widget pointer is a state document. The time is
+ * not written into a label that has to still exist; it is a value in the
+ * state, and a second later the screen is re-rendered from the same document
+ * and a new state. When the state has not changed lumilang_render() recognises
+ * that and does nothing at all, so an idle lock screen costs one snprintf and
+ * two string compares a second and builds no widgets. @req CAP-1
  */
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
+#include "esp_log.h"
 #include "lvgl.h"
+
+#include "lumilang.h"
 #include "panel.h"
 
-static lv_obj_t *s_screen, *s_time, *s_date, *s_status;
+static const char *TAG = "ui.lock";
 
-/* The screen this file owns can be deleted by somebody else, and until now
- * nothing here noticed.
+/* `sys.` is the runtime's, everywhere - main.c routes an emit by its prefix
+ * rather than by tracking which surface produced it, and
+ * plugin/test/test_boundaries.py refuses a plugin document that emits one.
+ * These are the panel's own screens, so they are on the system's side of that
+ * line. */
+#define V_UNLOCK   "sys.unlock"
+#define V_NETSETUP "sys.netsetup"
+
+/* Laid out against the smallest panel this project ships (TOUCH.md rule 15).
+ * Tokens only, never a hex literal: a document that names roles is re-themed
+ * by the token model for free, and one that names colours has to be rewritten.
  *
- * lumilang_render() replaces the active screen and deletes the one it replaced,
- * which is right: a document owns the screen while it is on it. What was
- * missing is the other half. These provisioning screens are built once at
- * boot and then handed over to the set - main.c calls ui_lock_show() and then
- * plug_home() - so the first plugin view deletes whichever of them was
- * showing, while this file still holds pointers into it. Its lv_timer keeps
- * firing and writes a label that is not there any more.
+ * The whole face is the unlock target, because a lock screen with a small
+ * target is a lock screen people press four times. The Wi-Fi button is inside
+ * it rather than beside it - a nested target, which is what LVGL's hit test
+ * and uicheck's `check_overlap` both already understand - so the two do not
+ * race the way a gesture sharing the face with a tap would. */
+static const char DOC[] =
+    "{\"lumilang\":1,\"id\":\"lock\","
+    "\"styles\":{"
+      "\"clock\":{\"font\":\"xl\",\"color\":\"fg\"},"
+      "\"sub\":{\"font\":\"sm\",\"color\":\"muted\"},"
+      "\"hint\":{\"font\":\"xs\",\"color\":\"muted\"},"
+      "\"face\":{\"bg\":\"bg\"},"
+      "\"go\":{\"bg\":\"surface\",\"radius\":\"1.5mm\",\"color\":\"fg\"}},"
+    /* The root is structure, and the face inside it is the target. That is
+     * one node more than "the root is the button", and it is what lets the
+     * face be pulled in on a round panel: the corners of a circle are not
+     * there, and a target that fills a bounding box is describing pixels the
+     * glass does not have (TOUCH.md rule 13). `pad` on the root moves the
+     * face; `pad` on the face would only have moved its contents. */
+    "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
+      "\"when\":{\"round\":{\"pad\":\"2mm\"}},\"children\":["
+      "{\"t\":\"button\",\"id\":\"lock_face\",\"w\":\"fill\","
+      "\"h\":\"fill\",\"s\":\"face\",\"pad\":\"1mm\","
+      "\"on\":{\"tap\":{\"emit\":\"" V_UNLOCK "\"}},\"children\":["
+      "{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"justify\":\"between\","
+       "\"align\":\"center\",\"gap\":\"1mm\",\"children\":["
+        "{\"t\":\"label\",\"id\":\"lock_hint\",\"text\":\"touch to unlock\","
+         "\"s\":\"hint\",\"w\":\"fill\",\"text_align\":\"center\"},"
+        /* `w: fill` and `text_align`, not `align: center` on the column.
+         * `align` reaches LVGL's per-item cross placement and not its track
+         * placement, so a column of hugging labels is centred *within the
+         * widest of them* and the group of them sits at the left edge - which
+         * is what this said before, and it read as a layout bug in the
+         * document. Two labels that span the column and centre their own text
+         * say the same thing in a way the renderer cannot read two ways. */
+        "{\"t\":\"col\",\"w\":\"fill\",\"gap\":\"1mm\","
+         "\"children\":["
+          "{\"t\":\"label\",\"id\":\"lock_time\",\"text\":{\"$\":\"time\"},"
+           "\"s\":\"clock\",\"w\":\"fill\",\"text_align\":\"center\"},"
+          "{\"t\":\"label\",\"id\":\"lock_date\",\"text\":{\"$\":\"date\"},"
+           "\"s\":\"sub\",\"w\":\"fill\",\"text_align\":\"center\"}]},"
+        "{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\",\"gap\":\"2mm\","
+         "\"children\":["
+          "{\"t\":\"label\",\"id\":\"lock_net\",\"text\":{\"$\":\"net\"},"
+           "\"s\":\"sub\",\"w\":\"fill\"},"
+          "{\"t\":\"button\",\"id\":\"lock_wifi\",\"w\":\"12mm\",\"h\":\"7mm\","
+           "\"s\":\"go\",\"text\":\"" LV_SYMBOL_WIFI "\","
+           "\"on\":{\"tap\":{\"emit\":\"" V_NETSETUP "\"}}}]}]}]}]}}";
+
+#define STATE_MAX 224
+static char s_state[STATE_MAX];
+
+/* The screen our last render produced, or NULL once somebody else has taken
+ * the glass.
  *
- * On the bench it never happened: PANEL_SIM boots straight into the set and
- * none of these screens is ever created. On hardware it happens on every boot
- * of a provisioned board, about a second in, and the failure is a read of
- * freed memory - so it is a crash on a good day and a wrong pixel on a bad
- * one. Found by `harness.py os` (PLG-30), which is the first thing that ever
- * ran this path outside a panel.
- *
+ * This is the whole of what used to be four widget pointers and a forget()
+ * callback. A screen belongs to whoever rendered it last: when a plugin's
+ * view goes up, lumilang_render() deletes this one and the callback below says
+ * so, and the tick stops re-rendering. Nothing here holds a pointer into a
+ * tree it does not own, because it holds no pointers into the tree at all.
  * @req PLG-30 */
-static void forget(lv_event_t *e)
+static lv_obj_t *s_scr;
+
+static void gone(lv_event_t *e)
 {
     (void) e;
-    s_screen = s_time = s_date = s_status = NULL;
+    s_scr = NULL;
 }
 
-static void redraw(lv_timer_t *t)
+static void build_state(void)
 {
-    (void) t;
-    if (!s_screen) {
-        return;                 /* the set has the screen; see forget() */
-    }
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
 
-    char buf[16];
+    char hhmm[16], date[24];
     /* Before SNTP has answered the clock is 1970, and showing 00:14 as though
      * it were the time is worse than admitting there is no time yet. */
     if (tm.tm_year < 120) {
-        lv_label_set_text(s_time, "--:--");
-        lv_label_set_text(s_date, "waiting for the network");
+        snprintf(hhmm, sizeof(hhmm), "--:--");
+        snprintf(date, sizeof(date), "waiting for the network");
     } else {
-        strftime(buf, sizeof(buf), "%H:%M", &tm);
-        lv_label_set_text(s_time, buf);
-        strftime(buf, sizeof(buf), "%a %d %b", &tm);
-        lv_label_set_text(s_date, buf);
+        strftime(hhmm, sizeof(hhmm), "%H:%M", &tm);
+        strftime(date, sizeof(date), "%a %d %b", &tm);
     }
 
     char ssid[33] = "";
     panel_wifi_ssid(ssid, sizeof(ssid));
-    lv_label_set_text_fmt(s_status, "%s  %s  %s",
-                          panel_wifi_is_connected() ? LV_SYMBOL_WIFI : LV_SYMBOL_WARNING,
-                          ssid[0] ? ssid : "no network - tap " LV_SYMBOL_WIFI,
-                          panel_ota_running_version());
+    char net[96], esc[80];
+    snprintf(net, sizeof(net), "%s  %s  %s",
+             panel_wifi_is_connected() ? LV_SYMBOL_WIFI : LV_SYMBOL_WARNING,
+             ssid[0] ? ssid : "no network",
+             panel_ota_running_version());
+    /* An SSID is whatever a router broadcast and a version string is whatever
+     * was compiled in; both land inside a JSON string, so both are escaped
+     * rather than trusted. A quote in an SSID used to be a label; here it
+     * would be a document that does not parse and a screen that does not
+     * render, which DEV-9 forbids. */
+    lumilang_json_escape(esc, sizeof(esc), net);
+
+    snprintf(s_state, sizeof(s_state),
+             "{\"time\":\"%s\",\"date\":\"%s\",\"net\":\"%s\"}",
+             hhmm, date, esc);
 }
 
-static void unlock(lv_event_t *e)
+/* Render, and remember which screen came out.
+ *
+ * The event callback is added only when the screen object actually changed.
+ * lumilang_render() answers an unchanged document and state by leaving the
+ * screen it already built on the glass, and adding a delete callback on every
+ * tick to a screen that lives for hours would be a list that grows once a
+ * second - the shape of leak this file was rewritten to remove. */
+static void draw(void)
 {
-    (void) e;
-    ui_clock_show();
+    lumilang_report_t rep;
+    esp_err_t err = lumilang_render(DOC, s_state, &rep);
+    if (err != ESP_OK) {
+        /* DEV-9: whatever is on the glass stays on it. A refused render is
+         * not a reason to show a person a black rectangle. */
+        ESP_LOGE(TAG, "the lock screen did not render (%s) - leaving what is "
+                      "on the glass", esp_err_to_name(err));
+        return;
+    }
+    lv_obj_t *now = lv_screen_active();
+    if (now != s_scr) {
+        s_scr = now;
+        lv_obj_add_event_cb(now, gone, LV_EVENT_DELETE, NULL);
+    }
 }
 
-static void open_wifi(lv_event_t *e)
+/* Once a second, and free when nothing moved. */
+static void tick(lv_timer_t *t)
 {
-    (void) e;
-    ui_wifi_show();
-}
-
-void *ui_lock_create(void)
-{
-    s_screen = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(s_screen, lv_color_hex(0x0b0d12), 0);
-    lv_obj_remove_flag(s_screen, LV_OBJ_FLAG_SCROLLABLE);
-
-    s_time = lv_label_create(s_screen);
-    lv_obj_set_style_text_font(s_time, &lv_font_montserrat_48, 0);
-    lv_obj_set_style_text_color(s_time, lv_color_hex(0xf2f4f8), 0);
-    lv_obj_align(s_time, LV_ALIGN_CENTER, 0, -24);
-
-    s_date = lv_label_create(s_screen);
-    lv_obj_set_style_text_color(s_date, lv_color_hex(0x8b95a7), 0);
-    lv_obj_align_to(s_date, s_time, LV_ALIGN_OUT_BOTTOM_MID, 0, 8);
-
-    s_status = lv_label_create(s_screen);
-    lv_obj_set_style_text_color(s_status, lv_color_hex(0x5b6577), 0);
-    lv_obj_align(s_status, LV_ALIGN_BOTTOM_MID, 0, -10);
-
-    /* The way back to Wi-Fi setup. It has to be a target of its own rather
-     * than a gesture on the status line: the whole screen is the unlock
-     * button, so anything sharing it would be a race between two handlers. */
-    lv_obj_t *wifi = lv_button_create(s_screen);
-    lv_obj_set_style_bg_color(wifi, lv_color_hex(0x161a22), 0);
-    lv_obj_set_style_border_width(wifi, 0, 0);
-    lv_obj_align(wifi, LV_ALIGN_BOTTOM_RIGHT, -8, -8);
-    lv_obj_t *wl = lv_label_create(wifi);
-    lv_label_set_text(wl, LV_SYMBOL_WIFI);
-    lv_obj_set_style_text_color(wl, lv_color_hex(0x8b95a7), 0);
-    lv_obj_center(wl);
-    lv_obj_add_event_cb(wifi, open_wifi, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *hint = lv_label_create(s_screen);
-    lv_label_set_text(hint, "touch to unlock");
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x3d4757), 0);
-    lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 12);
-
-    /* The whole screen is the button. A lock screen with a small target is a
-     * lock screen people press four times. */
-    lv_obj_add_flag(s_screen, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(s_screen, unlock, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_add_event_cb(s_screen, forget, LV_EVENT_DELETE, NULL);
-
-    lv_timer_create(redraw, 1000, NULL);
-    redraw(NULL);
-    return s_screen;
+    (void) t;
+    if (!s_scr || s_scr != lv_screen_active()) {
+        return;                  /* somebody else has the glass; see gone() */
+    }
+    build_state();
+    draw();
 }
 
 void ui_lock_show(void)
 {
-    if (!s_screen) {
-        ui_lock_create();
+    static lv_timer_t *s_tick;
+    build_state();
+    draw();
+    if (!s_tick) {
+        s_tick = lv_timer_create(tick, 1000, NULL);
     }
-    lv_screen_load(s_screen);
+}
+
+bool ui_lock_event(const char *verb)
+{
+    if (!verb) {
+        return false;
+    }
+    if (!strcmp(verb, V_UNLOCK)) {
+        ui_clock_show();
+        return true;
+    }
+    if (!strcmp(verb, V_NETSETUP)) {
+        ui_wifi_show();
+        return true;
+    }
+    return false;
 }

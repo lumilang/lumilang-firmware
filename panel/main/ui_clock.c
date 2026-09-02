@@ -1,7 +1,21 @@
 /* @req HW-1
+ * @req UI-10
  *
  * The screen behind the lock screen: the clock, and the things you would want
  * to reach on a panel that is otherwise just showing the time.
+ *
+ * A LumiLang document, for the reason ui_lock.c's header gives: this screen used
+ * to be created once at boot and kept in a file static for the life of the
+ * board, which is a third of LVGL's pool spent on a screen nobody was
+ * looking at. It is now built from a document when it is shown and deleted by
+ * lumilang_render() when something else takes the glass. @req CAP-1
+ *
+ * The OTA progress that used to be written into a retained bar and a retained
+ * label is a value in the state document. panel_ota.c calls
+ * ui_ota_progress() from its own task; that still only stashes the value, and
+ * the tick below picks it up on the LVGL task, which is the same crossing the
+ * old code made for the same reason. What changed is what happens on this
+ * side of it: a state key, not a widget pointer.
  */
 #include <stdio.h>
 #include <string.h>
@@ -10,72 +24,71 @@
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
 #include "lvgl.h"
+
+#include "lumilang.h"
 #include "panel.h"
 
-static const char *TAG = "ui";
+static const char *TAG = "ui.clock";
 
-static lv_obj_t *s_screen, *s_time, *s_msg, *s_bar, *s_update_btn;
+#define V_LOCK   "sys.lock"
+#define V_UPDATE "sys.update"
 
-/* The screen this file owns can be deleted by somebody else, and until now
- * nothing here noticed.
- *
- * lumilang_render() replaces the active screen and deletes the one it replaced,
- * which is right: a document owns the screen while it is on it. What was
- * missing is the other half. These provisioning screens are built once at
- * boot and then handed over to the set - main.c calls ui_lock_show() and then
- * plug_home() - so the first plugin view deletes whichever of them was
- * showing, while this file still holds pointers into it. Its lv_timer keeps
- * firing and writes a label that is not there any more.
- *
- * On the bench it never happened: PANEL_SIM boots straight into the set and
- * none of these screens is ever created. On hardware it happens on every boot
- * of a provisioned board, about a second in, and the failure is a read of
- * freed memory - so it is a crash on a good day and a wrong pixel on a bad
- * one. Found by `harness.py os` (PLG-30), which is the first thing that ever
- * ran this path outside a panel.
- *
- * @req PLG-30 */
-static void forget(lv_event_t *e)
-{
-    (void) e;
-    s_screen = s_time = s_msg = s_bar = s_update_btn = NULL;
-}
+/* Tokens only. The bar and the message are in the document whether or not
+ * there is an update running - `hidden` is a binding on the state, so an
+ * update starting is a state change and not a different document. That is
+ * what keeps the two renders comparable: same document, same size class,
+ * different state, and SPEC.md section 9's determinism rule still holds. */
+static const char DOC[] =
+    "{\"lumilang\":1,\"id\":\"clock\","
+    "\"styles\":{"
+      "\"clock\":{\"font\":\"xl\",\"color\":\"fg\"},"
+      "\"sub\":{\"font\":\"sm\",\"color\":\"muted\"},"
+      "\"go\":{\"bg\":\"accent\",\"radius\":\"1.5mm\",\"color\":\"bg\"},"
+      "\"alt\":{\"bg\":\"surface\",\"radius\":\"1.5mm\",\"color\":\"fg\"}},"
+    /* The extra inset on a round panel is the inscribed square: about 70% of
+     * the diameter is the budget, not the bounding box, and the two buttons
+     * along the bottom are exactly what falls off the curve without it.
+     * TOUCH.md rule 13. */
+    "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"pad\":\"1mm\","
+      "\"when\":{\"round\":{\"pad\":\"3mm\"}},"
+      "\"gap\":\"1mm\",\"align\":\"center\",\"children\":["
+      "{\"t\":\"label\",\"id\":\"clk_time\",\"text\":{\"$\":\"time\"},"
+       "\"s\":\"clock\"},"
+      "{\"t\":\"label\",\"id\":\"clk_ver\",\"text\":{\"$\":\"ver\"},"
+       "\"s\":\"sub\"},"
+      "{\"t\":\"spacer\"},"
+      "{\"t\":\"label\",\"id\":\"clk_msg\",\"text\":{\"$\":\"msg\"},"
+       "\"s\":\"sub\",\"w\":\"fill\",\"lines\":2,\"text_align\":\"center\"},"
+      "{\"t\":\"bar\",\"id\":\"clk_bar\",\"w\":\"fill\",\"h\":8,"
+       "\"hidden\":{\"$\":\"shown\",\"eq\":0},"
+       "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}},"
+      "{\"t\":\"spacer\"},"
+      "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"2mm\",\"children\":["
+        "{\"t\":\"button\",\"id\":\"clk_update\",\"w\":\"fill\",\"h\":\"7mm\","
+         "\"s\":\"go\",\"text\":\"" LV_SYMBOL_DOWNLOAD "  Update\","
+         "\"disabled\":{\"$\":\"busy\",\"eq\":1},"
+         "\"on\":{\"tap\":{\"emit\":\"" V_UPDATE "\"}}},"
+        "{\"t\":\"button\",\"id\":\"clk_lock\",\"w\":\"fill\",\"h\":\"7mm\","
+         "\"s\":\"alt\",\"text\":\"" LV_SYMBOL_EYE_CLOSE "  Lock\","
+         "\"on\":{\"tap\":{\"emit\":\"" V_LOCK "\"}}}]}]}}";
 
-static void redraw(lv_timer_t *t)
-{
-    (void) t;
-    if (!s_screen) {
-        return;                 /* the set has the screen; see forget() */
-    }
-    time_t now = time(NULL);
-    struct tm tm;
-    localtime_r(&now, &tm);
-    char buf[16];
-    if (tm.tm_year < 120) {
-        lv_label_set_text(s_time, "--:--:--");
-    } else {
-        strftime(buf, sizeof(buf), "%H:%M:%S", &tm);
-        lv_label_set_text(s_time, buf);
-    }
-}
+#define STATE_MAX 256
+static char s_state[STATE_MAX];
 
-void ui_notify(const char *text)
-{
-    if (s_msg) {
-        lv_label_set_text(s_msg, text);
-    }
-}
+static lv_obj_t *s_scr;
 
 /* Progress arrives from the OTA task, not the LVGL one. LVGL is not thread
  * safe, so the value is stashed and the UI picks it up on its own timer -
- * cheaper and less error-prone than a lock around every widget. */
+ * cheaper and less error-prone than a lock around every widget. Unchanged
+ * from the version of this file that drew widgets by hand; what changed is
+ * that the pickup writes a state key rather than a label. */
 static volatile int s_pct = -1;
-static char s_state[48];
+static char s_msg[64];
 
 static void ota_progress(int pct, const char *state)
 {
     s_pct = pct;
-    strlcpy(s_state, state, sizeof(s_state));
+    strlcpy(s_msg, state, sizeof(s_msg));
 }
 
 /* The same sink, reachable from outside, so an update nobody asked for still
@@ -86,86 +99,107 @@ void ui_ota_progress(int pct, const char *state)
     ota_progress(pct, state);
 }
 
-static void poll_ota(lv_timer_t *t)
+/* A note from anywhere in the application. It has nowhere to go while this
+ * screen is not up, which is honest: the old version wrote it into a label on
+ * a screen that might not be on the glass, and nobody saw it either. */
+void ui_notify(const char *text)
 {
-    (void) t;
-    if (!s_screen || s_pct < 0) {
+    s_pct = s_pct < 0 ? 0 : s_pct;
+    strlcpy(s_msg, text, sizeof(s_msg));
+}
+
+static void gone(lv_event_t *e)
+{
+    (void) e;
+    s_scr = NULL;
+}
+
+static void build_state(void)
+{
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    char hhmmss[16];
+    if (tm.tm_year < 120) {
+        snprintf(hhmmss, sizeof(hhmmss), "--:--:--");
+    } else {
+        strftime(hhmmss, sizeof(hhmmss), "%H:%M:%S", &tm);
+    }
+
+    char ver[64], msg[96];
+    lumilang_json_escape(ver, sizeof(ver), panel_ota_running_version());
+    lumilang_json_escape(msg, sizeof(msg), s_msg);
+
+    snprintf(s_state, sizeof(s_state),
+             "{\"time\":\"%s\",\"ver\":\"firmware %s\",\"msg\":\"%s\","
+             "\"pct\":%d,\"shown\":%d,\"busy\":%d}",
+             hhmmss, ver, msg, s_pct < 0 ? 0 : s_pct, s_pct >= 0 ? 1 : 0,
+             panel_ota_in_progress() ? 1 : 0);
+}
+
+static void draw(void)
+{
+    lumilang_report_t rep;
+    esp_err_t err = lumilang_render(DOC, s_state, &rep);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "the clock screen did not render (%s) - leaving what is "
+                      "on the glass", esp_err_to_name(err));
         return;
     }
-    lv_label_set_text(s_msg, s_state);
-    lv_bar_set_value(s_bar, s_pct, LV_ANIM_OFF);
-    lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
-    if (!panel_ota_in_progress()) {
-        lv_obj_remove_state(s_update_btn, LV_STATE_DISABLED);
+    lv_obj_t *now = lv_screen_active();
+    if (now != s_scr) {
+        s_scr = now;
+        lv_obj_add_event_cb(now, gone, LV_EVENT_DELETE, NULL);
     }
 }
 
-static void on_update(lv_event_t *e)
+/* Every half second, so a seconds hand is never more than half a second
+ * stale, and skipped entirely while a finger is down.
+ *
+ * That skip is the one thing a document-per-tick screen has to get right. A
+ * re-render replaces the screen and deletes the old one, so a press whose
+ * target is deleted between the finger going down and coming up is a press
+ * that does nothing - and on a screen showing seconds, a fifth of all presses
+ * would span a rebuild. Waiting for the finger costs at most one late second
+ * and is the difference between a clock and a clock with two buttons that
+ * sometimes ignore you. TOUCH.md rule 6. */
+static void tick(lv_timer_t *t)
 {
-    lv_obj_add_state(s_update_btn, LV_STATE_DISABLED);
-    ui_notify("checking for an update");
-    panel_ota_start(ota_progress);
-}
-
-static void on_lock(lv_event_t *e)
-{
-    ui_lock_show();
-}
-
-void *ui_clock_create(void)
-{
-    s_screen = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(s_screen, lv_color_hex(0x11151d), 0);
-    lv_obj_remove_flag(s_screen, LV_OBJ_FLAG_SCROLLABLE);
-
-    s_time = lv_label_create(s_screen);
-    lv_obj_set_style_text_font(s_time, &lv_font_montserrat_48, 0);
-    lv_obj_set_style_text_color(s_time, lv_color_hex(0xeaf0f8), 0);
-    lv_obj_align(s_time, LV_ALIGN_TOP_MID, 0, 24);
-
-    lv_obj_t *ver = lv_label_create(s_screen);
-    lv_label_set_text_fmt(ver, "firmware %s", panel_ota_running_version());
-    lv_obj_set_style_text_color(ver, lv_color_hex(0x5b6577), 0);
-    lv_obj_align(ver, LV_ALIGN_TOP_MID, 0, 84);
-
-    s_msg = lv_label_create(s_screen);
-    lv_label_set_text(s_msg, "");
-    lv_obj_set_style_text_color(s_msg, lv_color_hex(0x8b95a7), 0);
-    lv_obj_align(s_msg, LV_ALIGN_CENTER, 0, 10);
-
-    s_bar = lv_bar_create(s_screen);
-    lv_obj_set_size(s_bar, 220, 8);
-    lv_bar_set_range(s_bar, 0, 100);
-    lv_obj_align(s_bar, LV_ALIGN_CENTER, 0, 40);
-    lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
-
-    s_update_btn = lv_button_create(s_screen);
-    lv_obj_align(s_update_btn, LV_ALIGN_BOTTOM_MID, -70, -16);
-    lv_obj_add_event_cb(s_update_btn, on_update, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(s_update_btn);
-    lv_label_set_text(l, LV_SYMBOL_DOWNLOAD "  Update");
-    lv_obj_center(l);
-
-    lv_obj_t *lock = lv_button_create(s_screen);
-    lv_obj_align(lock, LV_ALIGN_BOTTOM_MID, 70, -16);
-    lv_obj_add_event_cb(lock, on_lock, LV_EVENT_CLICKED, NULL);
-    l = lv_label_create(lock);
-    lv_label_set_text(l, LV_SYMBOL_EYE_CLOSE "  Lock");
-    lv_obj_center(l);
-
-    lv_obj_add_event_cb(s_screen, forget, LV_EVENT_DELETE, NULL);
-
-    lv_timer_create(redraw, 500, NULL);
-    lv_timer_create(poll_ota, 200, NULL);
-    return s_screen;
+    (void) t;
+    if (!s_scr || s_scr != lv_screen_active() || lumilang_touch_down()) {
+        return;
+    }
+    build_state();
+    draw();
 }
 
 void ui_clock_show(void)
 {
-    if (!s_screen) {
-        ui_clock_create();
+    static lv_timer_t *s_tick;
+    build_state();
+    draw();
+    if (!s_tick) {
+        s_tick = lv_timer_create(tick, 500, NULL);
     }
-    lv_screen_load(s_screen);
+}
+
+bool ui_clock_event(const char *verb)
+{
+    if (!verb) {
+        return false;
+    }
+    if (!strcmp(verb, V_LOCK)) {
+        ui_lock_show();
+        return true;
+    }
+    if (!strcmp(verb, V_UPDATE)) {
+        ui_notify("checking for an update");
+        panel_ota_start(ota_progress);
+        build_state();
+        draw();                       /* say so now, not on the next tick */
+        return true;
+    }
+    return false;
 }
 
 /* SNTP, started once there is a network. The panel is useless as a clock until

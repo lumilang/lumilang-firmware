@@ -136,6 +136,8 @@ static void usage(void)
 {
     fprintf(stderr,
         "usage: os --size WxH [--shape rect|round] [--app ID] [--png PATH]\n"
+        "          [--screen lock|clock|wifi] [--ap SSID[:RSSI[:open]]]\n"
+        "          [--max-nodes N]\n"
         "          [--version V] [--project NAME] [--settle MS] [--no-tree]\n"
         "          [--fresh] [--no-creds] [--ssid S] [--join|--no-join]\n"
         "          [--watchdog SECONDS]\n"
@@ -152,6 +154,35 @@ int main(int argc, char **argv)
     const char *project = "panel";
     const char *ssid = "workshop";
     const char *manifest = NULL;
+    /* Which of the panel's own screens to leave on the glass. @req UI-10
+     *
+     * Without this the OS tier could photograph exactly one screen: whatever
+     * plug_home() put up, because the boot ends by handing the glass to the
+     * set. The provisioning screens were unphotographable and therefore
+     * ungradeable - lumilang/uicheck.py takes a tree dump and there was no way
+     * to produce one of a lock screen - which is a large part of why they
+     * were still hand-built LVGL long after everything else was a document.
+     *
+     * It is a scenario like the others, not a debug hook: "the person tapped
+     * through to the clock" is a state the panel is genuinely in, and the
+     * screen it produces is the same one a finger would have produced,
+     * rendered by the same call. */
+    const char *screen = NULL;
+    const char *aps[16];
+    int n_aps = 0;
+    /* The stated widget ceiling, as a scenario rather than as a constant.
+     * @req CAP-1
+     *
+     * lumilang.c derives one from the pool when nothing says otherwise, which is
+     * the right default and is also a number too large to reach on purpose -
+     * so the refusal path, which is the half of CAP-1 that was still owed,
+     * would have no test. Setting it here makes "this document does not fit
+     * this device" a state a scenario can be in, and what a person sees when
+     * it happens - the screen that was already up, unchanged, and a line
+     * saying which document was too big - is the thing DEV-9 is asking for.
+     * A board will eventually carry its own number for the same reason a
+     * board carries its own pin map; this is where that number would arrive. */
+    int max_nodes = 0;
     bool provisioned = true, creds = true, join = false, probation = false;
 
     for (int i = 1; i < argc; i++) {
@@ -169,6 +200,25 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--project") && i + 1 < argc) project = argv[++i];
         else if (!strcmp(a, "--ssid") && i + 1 < argc)    ssid = argv[++i];
         else if (!strcmp(a, "--manifest") && i + 1 < argc) manifest = argv[++i];
+        else if (!strcmp(a, "--screen") && i + 1 < argc)   screen = argv[++i];
+        else if (!strcmp(a, "--max-nodes") && i + 1 < argc) max_nodes = atoi(argv[++i]);
+        else if (!strcmp(a, "--ap") && i + 1 < argc) {
+            /* A network the radio can see: SSID[:RSSI[:open]]. Repeatable,
+             * because what the network picker looks like is a question about
+             * how many networks answered - one row and eight rows are
+             * different screens, and only one of them can be graded for a
+             * scrolling list. Scripted rather than measured for the reason
+             * every other double here is: an unscripted outcome is a refusal,
+             * and esp_wifi_scan_start() with nothing added answers
+             * ESP_ERR_NOT_FOUND rather than an empty list. */
+            if (n_aps < (int) (sizeof(aps) / sizeof(aps[0]))) {
+                aps[n_aps++] = argv[++i];
+            } else {
+                fprintf(stderr, "at most %d --ap\n",
+                        (int) (sizeof(aps) / sizeof(aps[0])));
+                return 2;
+            }
+        }
         else if (!strcmp(a, "--settle") && i + 1 < argc)  settle_ms = atoi(argv[++i]);
         else if (!strcmp(a, "--watchdog") && i + 1 < argc) watchdog_s = atoi(argv[++i]);
         else if (!strcmp(a, "--fresh"))                   provisioned = false;
@@ -188,6 +238,7 @@ int main(int argc, char **argv)
     host_board_set_shape(shape);
     host_clock_set_us(0);
 
+    lumilang_set_max_nodes(max_nodes);
     fake_app_desc(version, project);
     if (probation) {
         /* An image the bootloader has not been told about yet - OTA-4's
@@ -204,6 +255,26 @@ int main(int argc, char **argv)
     }
     if (join) {
         fake_wifi_join_succeeds(0x0A00A8C0u);      /* 192.168.0.10 */
+    }
+    /* After the reset, not while the arguments are read: reset_all() empties
+     * the scan list, so a network added during parsing would be a network the
+     * radio then could not see. */
+    for (int i = 0; i < n_aps; i++) {
+        char buf[80];
+        snprintf(buf, sizeof(buf), "%s", aps[i]);
+        char *r = strchr(buf, ':');
+        int rssi = -55;
+        bool open = false;
+        if (r) {
+            *r++ = '\0';
+            char *o = strchr(r, ':');
+            if (o) {
+                *o++ = '\0';
+                open = !strcmp(o, "open") || !strcmp(o, "1");
+            }
+            rssi = atoi(r);
+        }
+        fake_wifi_add_ap(buf, (int8_t) rssi, open);
     }
     if (manifest) {
         char buf[512];
@@ -267,6 +338,29 @@ int main(int argc, char **argv)
         host_task_pump();
     }
 
+    /* After the set has had the glass, because that is the order a person
+     * meets these screens in: the panel boots into its app, and the lock
+     * screen is what they come back to. Rendering it before plug_home() would
+     * photograph a screen the next call was about to delete. */
+    if (screen) {
+        if (!strcmp(screen, "lock"))       ui_lock_show();
+        else if (!strcmp(screen, "clock")) ui_clock_show();
+        else if (!strcmp(screen, "wifi"))  ui_wifi_show();
+        else {
+            fprintf(stderr, "no screen '%s': lock, clock or wifi\n", screen);
+            return 3;
+        }
+        /* Long enough for the screens that ask the radio something - the
+         * network picker starts its first scan a second and a half in, and a
+         * picture of it taken before that is a picture of "Looking for
+         * networks..." and nothing else. */
+        int64_t at = esp_timer_get_time() / 1000;
+        while (esp_timer_get_time() / 1000 - at < 2500) {
+            host_task_pump();
+            host_clock_advance_us(33 * 1000);
+        }
+    }
+
     if (!host_board_rgb()) {
         fprintf(stderr, "os: the OS never brought a panel up - nothing to "
                         "draw. panel_config_load() found no configuration it "
@@ -296,9 +390,9 @@ int main(int argc, char **argv)
            "\"apps\":%d,\"dpi\":%d,\"restarts\":%d,"
            "\"wifi_starts\":%d,\"wifi_connects\":%d,\"ota_state\":%d,"
            "\"ota_confirmed\":%s,\"sntp\":%d,\"nvs_entries\":%d,"
-           "\"tasks\":%d,\"lv_used_pct\":%d,\"lv_free_biggest\":%u,"
+           "\"tasks\":%d,\"max_nodes\":%d,\"lv_used_pct\":%d,\"lv_free_biggest\":%u,"
            "\"lv_total\":%u,\"portal\":%s,\"ap_ssid\":\"%s\","
-           "\"sta_ssid\":\"%s\"}\n",
+           "\"sta_ssid\":\"%s\",\"screen\":\"%s\"}\n",
            frames, (long long) (esp_timer_get_time() / 1000),
            host_board_backlight() ? "true" : "false",
            host_board_backlight_changes(), g_plug_set_id,
@@ -306,10 +400,10 @@ int main(int argc, char **argv)
            fake_wifi_start_count(), fake_wifi_connect_count(),
            fake_ota_state(), fake_ota_confirmed() ? "true" : "false",
            fake_sntp_init_count(), fake_nvs_entry_count(),
-           host_task_pending(), (int) mon.used_pct,
+           host_task_pending(), lumilang_max_nodes(), (int) mon.used_pct,
            (unsigned) mon.free_biggest_size, (unsigned) mon.total_size,
            fake_httpd_running() ? "true" : "false", fake_wifi_ap_ssid(),
-           fake_wifi_sta_ssid());
+           fake_wifi_sta_ssid(), screen ? screen : "");
     fflush(stdout);
 
     if (want_tree) {
