@@ -128,11 +128,17 @@ that fact four times in one day, once per row the settings sheet grew. Each
 retune cost a render, a subtraction off a dump, and a run.
 
 So it moves the scrollable ancestors directly, with LVGL's own
-`lv_obj_scroll_to_view_recursive()` — the same primitive behind
+`lv_obj_scroll_to_view_recursive()` — the same mechanism behind
 `harness.py render --scroll ID=PX` and `sim_control.c`'s `SCROLL id px` on the
-bench, so this is a third caller and not a third mechanism. Nothing about it is
+bench, so this is another caller and not another mechanism. Nothing about it is
 a gesture: a helper that computed a drag distance internally would have moved
 the arithmetic rather than removed it.
+
+A booted panel has the same problem and now the same answer:
+`espsim send "SCROLLTO set_restart"` scrolls whatever contains the row and
+replies with where it landed and whether the point a `TAP` would press is on
+the visible part of it — `@@ERR` when it is not. Scenarios themselves still run
+on the host tier only; what lives on both tiers is the mechanism under them.
 
 **It asserts, and a scenario stops if it cannot.** After scrolling, the point a
 tap would press — the widget's centre, the same point a `tap` step computes —
