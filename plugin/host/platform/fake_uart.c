@@ -137,7 +137,11 @@ void fake_uart_reset(void)
     s_installed = false;
     s_install_err = ESP_OK;
     s_model = 0;
-    memset(s_sem, 0, sizeof(s_sem));
+    /* The semaphores are not reset here and are not this file s to reset.
+     * They moved to plugin/host/core/host_shim.c beside the tasks and the
+     * queues, because a semaphore is a shim primitive and not a platform
+     * binding - there is no ESP-IDF header behind it to be faithful to, which
+     * is exactly the test bindings.json applies. */
 }
 
 void fake_uart_feed(const char *text)

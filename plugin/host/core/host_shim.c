@@ -21,7 +21,14 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"        /* for host_task_yield(); see the queue */
-#include "hostplug.h"             /* host_clock_advance_us(), for a binary take */
+
+/* Not hostplug.h. The merge that brought the queues in reached for it to get
+ * host_clock_advance_us() for a binary take, and that function is declared in
+ * esp_timer.h above - hostplug.h is the *test* harness s seam and drags in
+ * plug.h behind it. This file is linked into harness.py contract, which is
+ * built against the capability headers only and carries no plugin runtime at
+ * all, so the include did not merely add nothing: it stopped that build
+ * compiling. The clock lives with the clock. */
 
 /* ------------------------------------------------------------------ errors */
 
