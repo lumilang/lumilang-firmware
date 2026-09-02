@@ -355,7 +355,8 @@ int main(int argc, char **argv)
            "\"apps\":%d,\"dpi\":%d,\"restarts\":%d,"
            "\"wifi_starts\":%d,\"wifi_connects\":%d,\"ota_state\":%d,"
            "\"ota_confirmed\":%s,\"sntp\":%d,\"nvs_entries\":%d,"
-           "\"tasks\":%d,\"max_nodes\":%d,\"lv_used_pct\":%d,\"lv_free_biggest\":%u,"
+           "\"tasks\":%d,\"max_nodes\":%d,\"fit_nodes\":%d,"
+           "\"lv_used_pct\":%d,\"lv_free_biggest\":%u,"
            "\"lv_total\":%u,\"portal\":%s,\"ap_ssid\":\"%s\","
            "\"sta_ssid\":\"%s\",\"screen\":\"%s\"}\n",
            frames, (long long) (esp_timer_get_time() / 1000),
@@ -365,7 +366,8 @@ int main(int argc, char **argv)
            fake_wifi_start_count(), fake_wifi_connect_count(),
            fake_ota_state(), fake_ota_confirmed() ? "true" : "false",
            fake_sntp_init_count(), fake_nvs_entry_count(),
-           host_task_pending(), lumilang_max_nodes(), (int) mon.used_pct,
+           host_task_pending(), lumilang_max_nodes(), lumilang_fit_nodes(),
+           (int) mon.used_pct,
            (unsigned) mon.free_biggest_size, (unsigned) mon.total_size,
            fake_httpd_running() ? "true" : "false", fake_wifi_ap_ssid(),
            fake_wifi_sta_ssid(), screen ? screen : "");
