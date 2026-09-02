@@ -47,7 +47,7 @@ CONFIG_LV_USE_PERF_MONITOR=n
 # eviction path in lumilang.c's budget_check() is what actually buys headroom,
 # by freeing panel/main/ui_settings.c's cached-but-hidden settings sheet
 # before falling back to refusal. See requirements.yml CAP-1.
-CONFIG_LV_MEM_SIZE_KILOBYTES=192
+CONFIG_LV_MEM_SIZE_KILOBYTES=128
 # The faces lumilang.c maps its font roles onto. Roles are the only thing a
 # document may ask for (xs/sm/md -> 14, lg -> 20, xl -> 28), so every one of
 # them has to exist or the renderer does not link - which is how the hardware
