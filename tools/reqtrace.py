@@ -46,13 +46,16 @@ REG = ROOT / "requirements.yml"
 SCAN_DIRS = ["panel/main", "panel", "plugin", "plugin-host", "waveshare-ui/main", "ui-client/main", "waveshare-ui/tools",
              "ui-client/tools", "lumilang", "tools", "probe/main", "netconsole", "netscout/netscout",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
-             "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills"]
+             "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android"]
 # .claude/skills is here for the same reason k8s/esp32-lab is: a skill is not
 # documentation about the code, it is the procedure the code is built by, and
 # the plugin skill's redact.py and compare.py implement PLAB-7's recording,
 # PLAB-9's mock and BIZ-4's redaction as much as any .c does. They carried
 # @req markers into a directory the scan never opened, which reads as
 # "requirement satisfied" to a person and as nothing at all to the check.
+# android/ is here for the same reason again: it compiles panel/main's own
+# sources against Bionic, so a requirement it satisfies is satisfied by code
+# in this tree, not by a description of it.
 # k8s/esp32-lab/ is where the esp32-lab project's code actually lives - the
 # registry has said so all along - but it sat outside the scan, so a
 # requirement whose implementation is a manifest could never be traced to it.
