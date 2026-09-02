@@ -1,10 +1,27 @@
 /* @req PLG-21
  * A fake of the `wasm` capability. Exactly cap_wasm's exposes list.
  *
- * It does not interpret WebAssembly. A plugin that ships a module and calls
- * into it is testable here only as far as "it asked for this function with
- * these arguments"; whether the module computes the right answer is a
- * question for the real interpreter, on the emulator.
+ * It does not interpret WebAssembly, and that bound is worth stating precisely
+ * because it decides what a host test of a module-backed plugin is worth. What
+ * can be checked here is the shim: that it opened a module, that it called the
+ * agreed export, with the arguments it should have, in the order it should
+ * have, and that it does something sensible when a call fails. What cannot be
+ * checked here is the module. Whether the module computes the right answer is
+ * a question for the real interpreter, and the answer is on the emulator -
+ * plugin/plugins/calc-conformance runs the calculator's own test against both
+ * the native plugin and the module on the device for exactly this reason.
+ *
+ * This models plugin/caps/cap_wasm/cap_wasm.c, and the refusals are the ones
+ * that file actually has: a call into a NULL or faulted app fails with `ok`
+ * written false before anything else can go wrong, an unprogrammed export is a
+ * missing export and fails, and a trap marks the app so every later call
+ * refuses too.
+ *
+ * cap_wasm_call_i32 used to ignore `a` and `b` entirely and answer on the
+ * function name alone, which made it unable to tell add(2,3) from add(99,-1) -
+ * a double that cannot distinguish those cannot stand in for anything that
+ * computes. It records them now, and fake_wasm_compute() lets a test give an
+ * export real behaviour instead of a constant.
  */
 #include "cap_wasm.h"
 
@@ -13,15 +30,30 @@
 
 #include "fakes.h"
 
-struct cap_wasm_app { int open; };
+struct cap_wasm_app { int open; int faulted; };
 
-#define MAX_FN 8
+#define MAX_FN   8
+#define MAX_TEXT 512
 
-static struct { char fn[32]; int32_t result; } s_fn[MAX_FN];
+static struct {
+    char     fn[32];
+    int32_t  result;
+    char     text[MAX_TEXT];
+    int      has_text;
+    int      trap;
+    int32_t (*compute)(int32_t, int32_t);
+} s_fn[MAX_FN];
 static int s_nfn;
+
 static esp_err_t s_up = ESP_OK;
 static int s_calls;
 static struct cap_wasm_app s_app;
+
+/* The last thing a plugin sent inwards, and the last pair of integers it sent,
+ * so a test can assert on what was asked rather than only on what came back. */
+static char    s_last_text[MAX_TEXT];
+static int32_t s_last_a, s_last_b;
+static size_t  s_imports;
 
 void fake_wasm_reset(void)
 {
@@ -29,11 +61,37 @@ void fake_wasm_reset(void)
     s_up = ESP_OK;
     s_calls = 0;
     s_app.open = 0;
+    s_app.faulted = 0;
+    s_last_text[0] = '\0';
+    s_last_a = s_last_b = 0;
+    s_imports = 0;
+    memset(s_fn, 0, sizeof(s_fn));
+}
+
+static int find(const char *fn)
+{
+    for (int i = 0; i < s_nfn; i++) {
+        if (!strcmp(s_fn[i].fn, fn)) return i;
+    }
+    return -1;
 }
 
 /* --- the capability's own surface ------------------------------------- */
 
 esp_err_t cap_wasm_up(void) { return s_up; }
+
+esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n)
+{
+    if (!tab || n > 16) return ESP_ERR_INVALID_ARG;
+    for (size_t i = 0; i < n; i++) {
+        if (!tab[i].name || !tab[i].fn) return ESP_ERR_INVALID_ARG;
+    }
+    if (s_up != ESP_OK) return ESP_FAIL;
+    /* The real one adds cap_wasm_text to whatever it was handed, so a test
+     * counting the import surface sees the same number here. */
+    s_imports = n + 1;
+    return ESP_OK;
+}
 
 cap_wasm_app_t *cap_wasm_open(const uint8_t *module, size_t len,
                               uint32_t stack_bytes, uint32_t heap_bytes)
@@ -45,27 +103,68 @@ cap_wasm_app_t *cap_wasm_open(const uint8_t *module, size_t len,
      * something that is not a module is a bug the fake can still find. */
     if (memcmp(module, "\0asm", 4) != 0) return NULL;
     s_app.open = 1;
+    s_app.faulted = 0;
     return &s_app;
+}
+
+/* Every call goes through here, so the refusal order is stated once. */
+static int enter(cap_wasm_app_t *app, const char *fn)
+{
+    if (!app || !app->open || app->faulted || !fn) return -1;
+    s_calls++;
+    int i = find(fn);
+    if (i < 0) return -1;               /* a missing export */
+    if (s_fn[i].trap) {
+        app->faulted = 1;               /* and it stays faulted */
+        return -1;
+    }
+    return i;
 }
 
 int32_t cap_wasm_call_i32(cap_wasm_app_t *app, const char *fn,
                           int32_t a, int32_t b, bool *ok)
 {
-    (void) a;
-    (void) b;
-    s_calls++;
-    if (!app || !app->open || !fn) {
-        if (ok) *ok = false;
-        return 0;
-    }
-    for (int i = 0; i < s_nfn; i++) {
-        if (!strcmp(s_fn[i].fn, fn)) {
-            if (ok) *ok = true;
-            return s_fn[i].result;
-        }
-    }
     if (ok) *ok = false;
-    return 0;
+    s_last_a = a;
+    s_last_b = b;
+    int i = enter(app, fn);
+    if (i < 0) return 0;
+    if (ok) *ok = true;
+    return s_fn[i].compute ? s_fn[i].compute(a, b) : s_fn[i].result;
+}
+
+bool cap_wasm_call_void(cap_wasm_app_t *app, const char *fn)
+{
+    return enter(app, fn) >= 0;
+}
+
+int32_t cap_wasm_call_int(cap_wasm_app_t *app, const char *fn, bool *ok)
+{
+    if (ok) *ok = false;
+    int i = enter(app, fn);
+    if (i < 0) return 0;
+    if (ok) *ok = true;
+    return s_fn[i].result;
+}
+
+const char *cap_wasm_call_text(cap_wasm_app_t *app, const char *fn)
+{
+    int i = enter(app, fn);
+    if (i < 0 || !s_fn[i].has_text) return NULL;
+    return s_fn[i].text;
+}
+
+bool cap_wasm_call_with_text(cap_wasm_app_t *app, const char *fn,
+                             const char *text)
+{
+    if (!text) return false;
+    snprintf(s_last_text, sizeof(s_last_text), "%s", text);
+    return enter(app, fn) >= 0;
+}
+
+bool cap_wasm_faulted(const cap_wasm_app_t *app)
+{
+    return app ? (app->faulted != 0) : true;
 }
 
 void cap_wasm_close(cap_wasm_app_t *app)
@@ -77,12 +176,45 @@ void cap_wasm_close(cap_wasm_app_t *app)
 
 void fake_wasm_set_up(esp_err_t err) { s_up = err; }
 
-void fake_wasm_answer(const char *fn, int32_t result)
+static int slot(const char *fn)
 {
-    if (s_nfn >= MAX_FN) return;
-    snprintf(s_fn[s_nfn].fn, sizeof(s_fn[0].fn), "%s", fn ? fn : "");
-    s_fn[s_nfn].result = result;
-    s_nfn++;
+    int i = find(fn ? fn : "");
+    if (i >= 0) return i;
+    if (s_nfn >= MAX_FN) return -1;
+    i = s_nfn++;
+    memset(&s_fn[i], 0, sizeof(s_fn[i]));
+    snprintf(s_fn[i].fn, sizeof(s_fn[0].fn), "%s", fn ? fn : "");
+    return i;
 }
 
-int fake_wasm_call_count(void) { return s_calls; }
+void fake_wasm_answer(const char *fn, int32_t result)
+{
+    int i = slot(fn);
+    if (i >= 0) s_fn[i].result = result;
+}
+
+void fake_wasm_text(const char *fn, const char *text)
+{
+    int i = slot(fn);
+    if (i < 0) return;
+    snprintf(s_fn[i].text, sizeof(s_fn[0].text), "%s", text ? text : "");
+    s_fn[i].has_text = 1;
+}
+
+void fake_wasm_compute(const char *fn, int32_t (*f)(int32_t, int32_t))
+{
+    int i = slot(fn);
+    if (i >= 0) s_fn[i].compute = f;
+}
+
+void fake_wasm_trap(const char *fn)
+{
+    int i = slot(fn);
+    if (i >= 0) s_fn[i].trap = 1;
+}
+
+int         fake_wasm_call_count(void) { return s_calls; }
+const char *fake_wasm_last_text(void)  { return s_last_text[0] ? s_last_text : NULL; }
+int32_t     fake_wasm_last_a(void)     { return s_last_a; }
+int32_t     fake_wasm_last_b(void)     { return s_last_b; }
+int         fake_wasm_imports(void)    { return (int) s_imports; }

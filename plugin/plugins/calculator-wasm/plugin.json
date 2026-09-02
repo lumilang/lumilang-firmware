@@ -1,0 +1,27 @@
+{
+  "plugin": 1,
+  "id": "calculator-wasm",
+  "version": "0.1.0",
+  "title": "Calculator (module)",
+  "kind": "app",
+  "component": "calculator_wasm",
+  "symbol": "calculator_wasm_api",
+  "icon": "",
+  "shape": "rect",
+  "summary": "The calculator as a WebAssembly module: the same document, the same verbs and the same arithmetic, run under WAMR instead of linked in.",
+  "requires": [
+    { "cap": "wasm", "range": "^0.2" }
+  ],
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "start the WebAssembly conversion: extend cap_wasm to carry the plugin contract and port the calculator",
+    "source": "plugin/plugins/calculator-wasm",
+    "tested_against": [
+      "plugin/plugins/calculator/test_calculator.c",
+      "plugin/test/test_boundaries.py"
+    ],
+    "note": "The first plugin whose logic the firmware did not compile. It is held to the native calculator's own test rather than to a new one: plugin/plugins/calculator/test_calculator.c drives a plugin only through hostplug.h and never names an entry point, so the same twenty checks run against both and the module is accepted only if it answers exactly as the plugin it replaces does. The LumiLang document is generated from the native plugin's calculator.lumi.json at build time, so 'the same document' is true by construction rather than by inspection."
+  },
+  "runtime_bounds": "linear memory of MODULE_HEAP + the module's own data, held only between the first view() and stop(). The module imports exactly two host functions, plug_refresh and plug_home, and can reach nothing else: no libc, no WASI, no capabilities."
+}

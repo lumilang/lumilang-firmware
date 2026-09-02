@@ -90,8 +90,15 @@ const char *fake_tls_written(void);       /* everything the plugin wrote */
 /* ------------------------------------------------------------------- wasm */
 
 void fake_wasm_set_up(esp_err_t err);
-void fake_wasm_answer(const char *fn, int32_t result);
+void fake_wasm_answer(const char *fn, int32_t result);   /* an i32 export's result */
+void fake_wasm_text(const char *fn, const char *text);   /* what view() hands back */
+void fake_wasm_compute(const char *fn, int32_t (*f)(int32_t, int32_t));
+void fake_wasm_trap(const char *fn);      /* calling it faults the app, for good */
 int  fake_wasm_call_count(void);
+const char *fake_wasm_last_text(void);    /* the last verb sent in, or NULL */
+int32_t fake_wasm_last_a(void);           /* and the last two integers, because a */
+int32_t fake_wasm_last_b(void);           /* double that ignores them models nothing */
+int  fake_wasm_imports(void);             /* how wide the import surface was made */
 
 /* -------------------------------------------------------------------- wol */
 

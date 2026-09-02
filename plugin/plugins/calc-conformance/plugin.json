@@ -1,0 +1,20 @@
+{
+  "plugin": 1,
+  "id": "calc-conformance",
+  "version": "0.1.0",
+  "title": "Calculator conformance",
+  "kind": "library",
+  "component": "calc_conformance",
+  "symbol": "calc_conformance_api",
+  "summary": "Runs the calculator's own twenty checks against both the native plugin and the module, in one boot, and prints the verdict.",
+  "requires": [],
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "prove the ported calculator module is indistinguishable from the native plugin",
+    "source": "plugin/plugins/calc-conformance",
+    "tested_against": ["plugin/plugins/calculator/test_calculator.c"],
+    "note": "Exists because tier 1 cannot answer this question: the host harness links a model of the wasm capability, not an interpreter, so a module cannot execute there. This runs the identical test source on the device against both calculators and reports whether both pass."
+  },
+  "runtime_bounds": "test-only. It is a library plugin with no view, and composing it into a shipping image would run a test suite at boot."
+}
