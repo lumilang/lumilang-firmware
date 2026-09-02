@@ -1,15 +1,25 @@
 /*
- * Every log line the panel writes, published to a broker.
+ * Every log line the panel writes, published to a broker - and one thing the
+ * broker can say back: check for an update now.
  *
- * This exists because the capability network stack has never been observed
- * completing a connection on real silicon. The one attempt anybody has made -
- * the plugin manager's store fetch - fails with ESP_ERR_HTTP_CONNECT, a single
- * code that covers DNS failure, TCP refusal and a TLS handshake that ran out
- * of time. The board has a screen and ESP_LOG over a UART; the emulator has a
- * structured record stream, a control channel and a tree dump. The tier that
- * needs the instrument least is the one that has it.
+ * The log direction exists because the capability network stack has never
+ * been observed completing a connection on real silicon. The one attempt
+ * anybody has made - the plugin manager's store fetch - fails with
+ * ESP_ERR_HTTP_CONNECT, a single code that covers DNS failure, TCP refusal
+ * and a TLS handshake that ran out of time. The board has a screen and
+ * ESP_LOG over a UART; the emulator has a structured record stream, a control
+ * channel and a tree dump. The tier that needs the instrument least is the
+ * one that has it.
  *
- * So: a wire off the board that carries what it is thinking.
+ * So: a wire off the board that carries what it is thinking - and, since the
+ * wire is already open and already authenticated, a downlink for a person
+ * testing on metal to say "now" instead of waiting up to a minute for
+ * panel_ota.c's own timer. It is a trigger, not a second update path: the
+ * subscriber below does nothing but call panel_ota_start(), the same
+ * TLS-verified, probation-and-rollback install a button press or the watch
+ * task would run. A compromised or spoofed publish to this topic can make a
+ * board check for an update early - it cannot make it install anything that
+ * check would not already have accepted.
  *
  * The transport is deliberately plaintext MQTT, which is a constraint this
  * tree otherwise refuses - mosquitto's own config says "no plaintext listener
@@ -17,8 +27,9 @@
  * Debugging a TLS handshake failure over a transport that is itself TLS makes
  * the instrument share a failure mode with the thing being measured, and a
  * silent instrument is worse than none. The broker still demands credentials
- * and still confines a device to its own disp/<id>/up/ subtree, so what is
- * given up is confidentiality on the wire, not access control.
+ * and still confines a device to its own disp/<id>/ subtree - up/ to publish,
+ * dn/ to read - so what is given up is confidentiality on the wire, not
+ * access control.
  *
  * None of this belongs in an image a person is asked to trust. It is off
  * unless a build turns it on, which is what the empty default below is for.
@@ -99,6 +110,29 @@ static volatile uint32_t      s_dropped;
 static char                   s_topic[64];
 static volatile bool          s_connected;
 
+/* The downlink. One topic, one verb: "check now". */
+static char                   s_ota_topic[64];
+static panel_ota_cb_t         s_ui_cb;   /* whatever the caller wants driven on the glass */
+
+/* What panel_ota_start() is handed for a trigger fired over MQTT.
+ *
+ * Every state panel_ota.c reaches through its own install/check path already
+ * calls ESP_LOGI before it calls back here, so this line usually repeats
+ * one the hook just queued - accepted, because the one path that does not
+ * go through report() first is panel_ota_start()'s own early exit when
+ * Wi-Fi is not up, which calls a progress callback directly and nothing
+ * else. That is exactly the answer this trigger most needs to be able to
+ * show on the wire - proof the check ran, now, not in a minute - so relaying
+ * unconditionally here is what keeps it from going out silently, without
+ * this file needing to know which of panel_ota.c's paths it came from. */
+static void ota_relay(int pct, const char *state)
+{
+    ESP_LOGI(TAG, "%s (%d%%)", state, pct);
+    if (s_ui_cb) {
+        s_ui_cb(pct, state);
+    }
+}
+
 /* The hook. Runs on whatever task called ESP_LOGx.
  *
  * It always calls the previous writer first, so the UART keeps working
@@ -157,15 +191,37 @@ static void pub_task(void *arg)
 
 static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    (void) arg; (void) base; (void) data;
+    (void) arg; (void) base;
+    esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t) data;
     switch ((esp_mqtt_event_id_t) id) {
-    case MQTT_EVENT_CONNECTED:    s_connected = true;  break;
-    case MQTT_EVENT_DISCONNECTED: s_connected = false; break;
+    case MQTT_EVENT_CONNECTED:
+        s_connected = true;
+        /* QoS 0: a dropped trigger costs nothing the watch task's own
+         * timer does not already cover within the next minute, and this
+         * exists so a person does not have to wait that minute - not so a
+         * publish is guaranteed delivery. */
+        esp_mqtt_client_subscribe(s_cli, s_ota_topic, 0);
+        break;
+    case MQTT_EVENT_DISCONNECTED:
+        s_connected = false;
+        break;
+    case MQTT_EVENT_DATA:
+        /* ev->topic is not NUL-terminated - it points into esp-mqtt's own
+         * receive buffer, sized to this one message - so the comparison is
+         * length-bounded rather than a strcmp. Payload is not inspected:
+         * arriving on this topic, authenticated as this device's downlink,
+         * is the whole message. There is only one verb. */
+        if (ev && ev->topic && ev->topic_len == (int) strlen(s_ota_topic)
+            && !memcmp(ev->topic, s_ota_topic, ev->topic_len)) {
+            ESP_LOGI(TAG, "ota check requested over mqtt");
+            panel_ota_start(ota_relay);
+        }
+        break;
     default: break;
     }
 }
 
-void panel_mqtt_log_start(const char *device_id)
+void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
 {
     if (s_cli) {
         return;
@@ -175,12 +231,15 @@ void panel_mqtt_log_start(const char *device_id)
         return;
     }
     /* The username is the device id and the ACL enforces that: the broker
-     * substitutes %u into disp/%u/up/#, so a device cannot name another
-     * device's topic even by accident. Publishing under a topic built from a
-     * different string than the one we authenticated with would simply be
-     * refused, so the two are taken from the same place. */
+     * substitutes %u into disp/%u/up/# and disp/%u/dn/#, so a device cannot
+     * name another device's topic even by accident. Publishing or
+     * subscribing under a topic built from a different string than the one
+     * we authenticated with would simply be refused, so both are taken from
+     * the same place. */
     const char *id = (device_id && device_id[0]) ? device_id : PANEL_MQTT_USER;
     snprintf(s_topic, sizeof(s_topic), "disp/%s/up/log", id);
+    snprintf(s_ota_topic, sizeof(s_ota_topic), "disp/%s/dn/ota", id);
+    s_ui_cb = progress;
 
     s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));
     if (!s_q) {
@@ -218,9 +277,10 @@ void panel_mqtt_log_start(const char *device_id)
 /* The host tier has no broker and no need of one: it is a process on a
  * workstation with a console already attached. The stub exists so the single
  * call in main.c links on every tier. */
-void panel_mqtt_log_start(const char *device_id)
+void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
 {
     (void) device_id;
+    (void) progress;
 }
 
 #endif /* ESP_PLATFORM */
