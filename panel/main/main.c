@@ -563,7 +563,15 @@ void app_main(void)
 
     plug_start_all();
 
-    xTaskCreatePinnedToCore(lvgl_task, "lvgl", 8192, NULL, 5, NULL, 0);
+    /* 8192 -> 12288 (@req UI-15): a virtualised `each` container rebuilds
+     * its realised window from inside LVGL's own scroll-event dispatch - a
+     * live drag, not just the deterministic render --scroll path - which is
+     * deeper on this task's stack than a render ever was. Measured on the
+     * QEMU C3 target: 8192 overflowed within the first live scroll of a
+     * document with one virtualised list, taking the panel down in a reboot
+     * loop; 12288 held through repeated drags to both ends of the same
+     * list. */
+    xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, NULL, 0);
 
 #if !PANEL_SIM
     /* Started after the UI exists, so the first connection callback has

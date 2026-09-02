@@ -95,6 +95,18 @@ static char s_doc[SIM_LINE_MAX];
 static char s_state_json[1024];
 static volatile bool s_doc_ready;
 
+/* SCROLL ID PX: put a named scrolling container at a pixel offset, the same
+ * thing plugin/host/render/host_render.c's `--scroll ID=PX` does for the
+ * host tier - so a virtualised container's window can be driven to a
+ * specific offset on a real boot the same deterministic way it is in the
+ * harness, rather than through touch/gesture arbitration this channel does
+ * not otherwise need to model. Deferred to sim_control_service() like TREE
+ * and LUMILANG above it: this line is read on the UART task and LVGL is not
+ * thread-safe from there. @req UI-15 */
+static char s_scroll_id[64];
+static int32_t s_scroll_px;
+static volatile bool s_scroll_pending;
+
 /* Set while handling a "!"-prefixed command. */
 static bool s_quiet;
 
@@ -168,6 +180,35 @@ static void run_lumilang(void)
     fflush(stdout);
 }
 
+/* Depth-first search by the name build() gave the node - the same lookup
+ * host_render.c's find_by_id() does, kept here rather than shared because
+ * one is a handful of lines against lv_screen_active() and the other
+ * against a caller-supplied root. */
+static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
+{
+    const char *name = (const char *) lv_obj_get_user_data(o);
+    if (name && !strcmp(name, id)) return o;
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *hit = find_by_id(lv_obj_get_child(o, i), id);
+        if (hit) return hit;
+    }
+    return NULL;
+}
+
+static void run_scroll(void)
+{
+    s_scroll_pending = false;
+    lv_obj_t *o = find_by_id(lv_screen_active(), s_scroll_id);
+    if (!o) {
+        printf("@@ERR no node with id %s\n", s_scroll_id);
+        fflush(stdout);
+        return;
+    }
+    lv_obj_scroll_to_y(o, s_scroll_px, LV_ANIM_OFF);
+    fflush(stdout);
+}
+
 void sim_control_service(void)
 {
     /* Here rather than in whoever wrote the line, because this is the LVGL
@@ -182,6 +223,10 @@ void sim_control_service(void)
     if (s_next_app) {
         s_next_app = false;
         app_show_next();
+    }
+
+    if (s_scroll_pending) {
+        run_scroll();
     }
 
     if (!s_tree_requested) {
@@ -259,6 +304,10 @@ static void handle_line(char *line)
         reply("@@OK NEXTAPP\n");
     } else if (strncmp(line, "TREE", 4) == 0) {
         s_tree_requested = true;
+    } else if (sscanf(line, "SCROLL %63s %d", s_scroll_id, &x) == 2) {
+        s_scroll_px = x;
+        s_scroll_pending = true;
+        reply("@@OK SCROLL %s %d\n", s_scroll_id, x);
     } else if (strncmp(line, "DEBUG ", 6) == 0) {
         /* The console carries data as well as diagnostics, so it starts quiet
          * and this is how somebody turns it up. A channel concern, not a
@@ -280,6 +329,20 @@ static void handle_line(char *line)
         reply("@@INFO {\"w\":%d,\"h\":%d,\"heap\":%u}\n",
                BOARD_LCD_H_RES, BOARD_LCD_V_RES,
                (unsigned) esp_get_free_heap_size());
+    } else if (strncmp(line, "MEM", 3) == 0) {
+        /* The LVGL pool, not the ESP heap INFO already reports: CAP-1 and
+         * UI-15 are both about what lumilang.c's widgets cost, which on this
+         * target is a slab lv_mem_monitor() owns, not the general allocator.
+         * Same shape as host_render.c's own @@MEM, so one number is read the
+         * same way whether it came from a QEMU boot or a host render. */
+        lv_mem_monitor_t m;
+        lv_mem_monitor(&m);
+        reply("@@MEM {\"used\":%u,\"free\":%u,\"max_used\":%u,"
+              "\"biggest\":%u,\"total\":%u,\"frag_pct\":%u,\"used_cnt\":%u}\n",
+              (unsigned) (m.total_size - m.free_size), (unsigned) m.free_size,
+              (unsigned) m.max_used, (unsigned) m.free_biggest_size,
+              (unsigned) m.total_size, (unsigned) m.frag_pct,
+              (unsigned) m.used_cnt);
     /* Verbs a plugin claimed. They print their own replies, so there is
      * nothing to do here but stop looking - and nothing in this file names
      * any of them. */
