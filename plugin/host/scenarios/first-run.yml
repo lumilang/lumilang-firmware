@@ -174,20 +174,24 @@ steps:
       hit: keq
       verb: eq                # every key reached the widget and carried its verb
       open: calculator
-      # And this is what the panel actually does with them, which is the thing
-      # this scenario was written to find out. Each key press reaches the
-      # plugin, the plugin computes, and plug_refresh() is refused: lumilang.c
-      # builds the replacement screen before deleting the one on the glass, so
-      # a redraw needs the document twice over - about 32,000 bytes against
-      # 31,864 free with the keypad already up, on a 64 KB LV_MEM pool. The
-      # readout therefore never changes. CAP-1 keeps the keypad on screen
-      # instead of clipping it, which is why this reads as a calculator that
-      # ignores you rather than as a crash.
+      # And this is what the panel does with them, which is the thing this
+      # scenario was written to find out: 7 + 8 = 15, drawn by the same
+      # renderer that drew the keypad, on a panel that already has the keypad
+      # up. It read `""` here until #47, because plug_refresh() was refused:
+      # lumilang.c builds the replacement screen before deleting the one on the
+      # glass - which is what makes a refusal survivable - so a redraw is
+      # charged against a pool that still holds a copy of the screen. On top
+      # of that the charge itself was one flat 800 bytes for every widget,
+      # about twice what these keys cost, and 40 widgets came to 32,000 bytes
+      # against 31,864 free. The arithmetic refused it, not the pool: the
+      # keypad's widgets come to about 21,000 bytes.
       #
-      # It is pinned as `""` rather than left out: the day the pool or the
-      # rebuild changes, this line fails and somebody reads the sentence above.
+      # So this line is the effective ceiling under test. A 40-widget document
+      # opens *and* redraws itself here; the measurement behind that number is
+      # in the budget block of panel/main/lumilang.c. The day the pool, the cost
+      # table or the rebuild changes, this line fails and somebody reads it.
       text:
-        calc_readout: ""
+        calc_readout: "15"
       uicheck: 2
 
   - name: undo

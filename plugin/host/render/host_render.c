@@ -168,6 +168,27 @@ static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
     return NULL;
 }
 
+/* The pool at a named moment, so a document's real cost can be read off
+ * instead of estimated.
+ *
+ * `max_used` is LVGL's own high-water mark and is the only honest way to see
+ * a *peak* from outside the allocator: replacing a screen holds two of them
+ * for the length of one call, and nothing sampled before or after the call
+ * can show that. Every figure is bytes of LV_MEM, which on this tier is the
+ * target's pool size out of the same sdkconfig the firmware uses. */
+static void mem_at(const char *tag)
+{
+    lv_mem_monitor_t m;
+    lv_mem_monitor(&m);
+    printf("@@MEM {\"tag\":\"%s\",\"used\":%u,\"free\":%u,\"max_used\":%u,"
+           "\"biggest\":%u,\"total\":%u,\"frag_pct\":%u,\"used_cnt\":%u}\n",
+           tag, (unsigned) (m.total_size - m.free_size), (unsigned) m.free_size,
+           (unsigned) m.max_used, (unsigned) m.free_biggest_size,
+           (unsigned) m.total_size, (unsigned) m.frag_pct,
+           (unsigned) m.used_cnt);
+    fflush(stdout);
+}
+
 /* ---------------------------------------------------------------- driver */
 
 static void usage(void)
@@ -178,7 +199,7 @@ static void usage(void)
         "              [--app ID] [--png PREFIX] [--ticks N] [--emit VERB]...\n"
         "              [--tick MS] [--seed N]\n"
         "              [--state JSON] [--no-tree] [--doc FILE] [--scroll ID=PX]\n"
-        "              [--again] [--again-state JSON]\n");
+        "              [--again] [--again-state JSON] [--again-doc FILE]\n");
 }
 
 int main(int argc, char **argv)
@@ -190,6 +211,7 @@ int main(int argc, char **argv)
     const char *emits[16];
     const char *doc_path = NULL;
     const char *again_state = NULL;
+    const char *again_doc = NULL;
     int again = 0;
     const char *scrolls[8];
     int n_scrolls = 0;
@@ -226,6 +248,10 @@ int main(int argc, char **argv)
             again_state = argv[++i];
             again = 1;
         }
+        else if (!strcmp(a, "--again-doc") && i + 1 < argc) {
+            again_doc = argv[++i];
+            again = 1;
+        }
         else if (!strcmp(a, "--scroll") && i + 1 < argc && n_scrolls < 8)
             scrolls[n_scrolls++] = argv[++i];
         else if (!strcmp(a, "--emit") && i + 1 < argc && n_emits < 16)
@@ -252,6 +278,7 @@ int main(int argc, char **argv)
         }
         display_open(w, h, dpi);
         lumilang_set_seed(seed);
+        mem_at("boot");
 
         host_clock_set_us(0);
         if (doc_path) {
@@ -269,6 +296,7 @@ int main(int argc, char **argv)
                    "\"truncated\":%d,\"motion_declared\":%d}\n",
                    rep.nodes, rep.classes, rep.unknown_types, rep.ignored_props,
                    rep.layers, rep.truncated, rep.motion_declared);
+            mem_at("open");
         } else {
             hp_boot();
             const plug_entry_t *app = app_id ? hp_open(app_id) : hp_home();
@@ -279,6 +307,7 @@ int main(int argc, char **argv)
             for (int i = 0; i < ticks; i++) hp_tick();
             for (int i = 0; i < n_emits; i++) { hp_emit(emits[i]); hp_tick(); }
             if (state) plug_refresh(state);
+            mem_at("open");
         }
 
         for (int i = 0; i < n_scrolls; i++) {
@@ -305,18 +334,34 @@ int main(int argc, char **argv)
          * a list that was scrolled stayed where the person left it. */
         if (again && doc_path) {
             lv_obj_t *before = lv_screen_active();
-            char *doc = slurp(doc_path);
-            if (!doc) { fprintf(stderr, "cannot read %s\n", doc_path); return 3; }
+            /* `--again-doc` is a *different* document for the second render,
+             * and it exists for one question: what is left on the glass when
+             * the second one is refused. A refusal has to leave the first
+             * document up - its widgets and the layers it declared - and
+             * nothing at tier 2 could ask that before, because the second
+             * render was always the same document as the first and a document
+             * that opened would open again. So a refusal here is a result and
+             * not an error: it is reported and the tree is dumped, which is
+             * what the answer is read out of. @req CAP-1 @req DEV-9 */
+            const char *second = again_doc ? again_doc : doc_path;
+            char *doc = slurp(second);
+            if (!doc) { fprintf(stderr, "cannot read %s\n", second); return 3; }
             lumilang_report_t rep;
             esp_err_t err = lumilang_render(doc, again_state ? again_state : state, &rep);
             free(doc);
             if (err != ESP_OK) {
                 fprintf(stderr, "lumilang_render (again): %s\n", esp_err_to_name(err));
-                return 3;
+                if (!again_doc) return 3;
+                printf("@@AGAIN {\"rebuilt\":%s,\"refused\":\"%s\"}\n",
+                       lv_screen_active() == before ? "false" : "true",
+                       esp_err_to_name(err));
+                mem_at("refused");
+            } else {
+                printf("@@AGAIN {\"rebuilt\":%s,\"state_changed\":%s}\n",
+                       lv_screen_active() == before ? "false" : "true",
+                       again_state ? "true" : "false");
+                mem_at("again");
             }
-            printf("@@AGAIN {\"rebuilt\":%s,\"state_changed\":%s}\n",
-                   lv_screen_active() == before ? "false" : "true",
-                   again_state ? "true" : "false");
         }
 
         /* Advance the clock to the requested tick in refresh-sized steps,
@@ -335,6 +380,7 @@ int main(int argc, char **argv)
             printf("@@TICK {\"ms\":%d,\"seed\":%u}\n", tick_ms, seed);
         }
         lv_refr_now(s_disp);
+        mem_at("drawn");
 
         if (want_tree) {
             lumilang_dump_tree(lv_screen_active());
