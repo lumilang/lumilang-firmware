@@ -50,7 +50,7 @@ static void keys(void)
         { "up",     "KEY_UP"     }, { "down",    "KEY_DOWN"    },
         { "left",   "KEY_LEFT"   }, { "right",   "KEY_RIGHT"   },
         { "ok",     "KEY_ENTER"  }, { "back",    "KEY_RETURN"  },
-        { "tvhome", "KEY_HOME"   }, { "exit",    "KEY_EXIT"    },
+        { "tvhome", "KEY_HOME"   }, { "tvexit",  "KEY_EXIT"    },
         { "info",   "KEY_INFO"   }, { "guide",   "KEY_GUIDE"   },
         { "source", "KEY_SOURCE" }, { "menu",    "KEY_MENU"    },
     };

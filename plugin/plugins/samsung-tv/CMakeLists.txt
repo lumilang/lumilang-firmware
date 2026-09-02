@@ -1,5 +1,11 @@
-# The remote is data, not code: the same LumiLang document lumilang/lumilangcheck.py
+# The remote is data, not code: the same LumiLang documents lumilang/lumilangcheck.py
 # validates in CI, embedded rather than pasted into a C string.
+#
+# Three of them, one per state, because view() picks one on every render
+# instead of handing the renderer all five pages and asking it to hide four
+# (#46). gen_lumilang.py writes them; the file names here are also the asm symbols
+# samsung_tv.c reaches for, because both IDF's EMBED_TXTFILES and the host
+# harness's .incbin stub derive `_binary_<name>_start` from the file name.
 #
 # samsung_proto.c is the half with no socket in it - key names, the wire
 # messages, the replies, the token lifecycle - and the half that
@@ -17,7 +23,9 @@ idf_component_register(
     SRCS "samsung_tv.c" "samsung_proto.c"
     INCLUDE_DIRS "include"
     REQUIRES plug cap_ssdp cap_https cap_tcp cap_wol cap_ws cap_keep json
-    EMBED_TXTFILES "samsung_tv.lumi.json"
+    EMBED_TXTFILES "samsung_tv_keys.lumi.json"
+                   "samsung_tv_pairing.lumi.json"
+                   "samsung_tv_offline.lumi.json"
 )
 
 # The namespace cap_keep will file this plugin's keys under. It is here, in

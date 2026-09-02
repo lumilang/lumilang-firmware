@@ -132,7 +132,15 @@
 
 static const char *TAG = "samsung";
 
-extern const char tv_view_start[] asm("_binary_samsung_tv_lumi_json_start");
+/* One document per state, and which_page() picks. They used to be one file
+ * carrying all five pages with four of them `hidden`, which built every page
+ * on every render: 83 widgets against a ceiling of 76, and the remote could
+ * not be opened at all (#46). The names are the ones CMakeLists.txt embeds -
+ * IDF's EMBED_TXTFILES and the host harness's .incbin stub derive these
+ * symbols from the file names, so the three move together. */
+extern const char tv_keys_start[]    asm("_binary_samsung_tv_keys_lumi_json_start");
+extern const char tv_pairing_start[] asm("_binary_samsung_tv_pairing_lumi_json_start");
+extern const char tv_offline_start[] asm("_binary_samsung_tv_offline_lumi_json_start");
 
 /* Where the TV's services live. Fixed by Samsung, verified by the reference
  * against a real set and reproduced by its mock. */
@@ -253,12 +261,16 @@ static int   s_pend_n;
 static tv_pairing_t s_cred;
 static cap_ws_t    *s_ws;
 
-/* UI-only: which of the three pages of keys is showing, and which key, if
- * any, is waiting for its second tap. KEYS.md: Power and Source "ruin
- * someone's evening if a rotary encoder brushes them", so on a 7 mm key
- * they take two taps within ARM_MS - the first turns the key into a
- * question, the second answers it. Anything else on the grid is harmless. */
-static int      s_page;
+/* UI-only: which key, if any, is waiting for its second tap. KEYS.md: Power
+ * and Source "ruin someone's evening if a rotary encoder brushes them", so on
+ * a 7 mm key they take two taps within ARM_MS - the first turns the key into a
+ * question, the second answers it. Anything else on the grid is harmless.
+ *
+ * There is no s_page any more. The three key pages were one grid of
+ * twenty-seven keys cut into screenfuls because the screen is small, and they
+ * are now one wrapped, scrolling flow that fills whatever glass it is on. What
+ * is left is two genuine states - pairing and offline - and which_page()
+ * decides between them from the TV, not from a button somebody tapped. */
 static int      s_armed = -1;
 static int64_t  s_armed_us;
 #define ARM_MS 4000
@@ -967,10 +979,26 @@ static void job(void *arg)
 
 /* ---------------------------------------------------------------- UI ----- */
 
-/* The three pages the header button cycles through; its label names the
- * page a tap goes to, not the one showing. */
-enum { PAGE_KEYS, PAGE_NAV, PAGE_APPS, N_PAGES };
-static const char *PAGE_NEXT[N_PAGES] = { "Nav", "Apps", "Keys" };
+/* Which document is the screen, right now.
+ *
+ * These are the same three facts redraw() has always turned into state; the
+ * difference is that the renderer used to be handed all of them and told to
+ * hide four pages out of five. Now it is handed one. view() is called on every
+ * render - plug.h says the pointer is good until the next call into this
+ * plugin, and main.c's render() asks for it on every open and every refresh -
+ * so the choice belongs here, where the facts are, and costs nothing.
+ *
+ * Read straight off s_ui with no lock: view(), like redraw(), runs on the UI
+ * task, and s_ui is the UI task's own copy of what the jobs have published. */
+static const char *which_page(void)
+{
+    /* Nothing to press: keys and apps both need the set to be reachable. */
+    if (s_ui.phase != PH_ONLINE) return tv_offline_start;
+    /* Keys need the TV's permission; launching an app does not, so the
+     * pairing document carries the app slots as well. */
+    if (s_ui.pair != PAIR_OK)    return tv_pairing_start;
+    return tv_keys_start;
+}
 
 static void redraw(void)
 {
@@ -1003,8 +1031,8 @@ static void redraw(void)
                  : "Wake sends a magic packet to the TV's MAC; Search asks the network again.");
     }
 
-    /* Why the keys are not there, when they are not. Apps need no pairing,
-     * so that page never shows this. */
+    /* Why the keys are not there, when they are not. This is the pairing
+     * document's own text, so it is read only on the screen it explains. */
     const char *pairwhy =
         t.pair == PAIR_CERT_CHANGED
             ? "The TV's certificate is not the one it had when this panel was paired. If the TV was reset or replaced, pair again; if not, do not."
@@ -1014,23 +1042,20 @@ static void redraw(void)
             ? "Look at the TV: it is asking whether to allow this panel. Choose Allow with the TV remote."
             : "Keys need the TV's permission once. Tap Pair, then choose Allow on the TV screen.";
 
-    bool online = t.phase == PH_ONLINE;
-    bool paired = t.pair == PAIR_OK;
-    bool keys_page = s_page != PAGE_APPS;
     bool armed = s_armed >= 0 && esp_timer_get_time() - s_armed_us < (int64_t) ARM_MS * 1000;
     const char *pw = armed && !strcmp(TV_KEYS[s_armed].verb, "power")  ? "Off?"    : "Power";
     const char *sw = armed && !strcmp(TV_KEYS[s_armed].verb, "source") ? "Switch?" : "Source";
 
+    /* `next`, `online`, `pk`, `pn`, `pa` and `pp` are gone. Five of the
+     * thirteen keys in this state existed only to tell the renderer which
+     * page to show and which four to hide; which_page() answers that in one
+     * place now, from the same facts, and the document it returns has no
+     * hidden pages to switch between. */
     int n = snprintf(s_state, sizeof(s_state),
-                     "{\"status\":\"%s\",\"next\":\"%s\",\"online\":%d,"
-                     "\"pk\":%d,\"pn\":%d,\"pa\":%d,\"pp\":%d,\"pairing\":%d,"
+                     "{\"status\":\"%s\",\"pairing\":%d,"
                      "\"pairwhy\":\"%s\",\"canwake\":%d,\"why\":\"%s\","
                      "\"pw\":\"%s\",\"sw\":\"%s\"",
-                     status, PAGE_NEXT[s_page], online ? 1 : 0,
-                     online && paired && s_page == PAGE_KEYS ? 1 : 0,
-                     online && paired && s_page == PAGE_NAV ? 1 : 0,
-                     online && s_page == PAGE_APPS ? 1 : 0,
-                     online && !paired && keys_page ? 1 : 0,
+                     status,
                      t.pair == PAIR_WAITING ? 1 : 0,
                      pairwhy, t.has_mac ? 1 : 0, why, pw, sw);
     /* Installed apps take the slots in catalogue order, so the first row is
@@ -1120,16 +1145,13 @@ static esp_err_t init(void)
 
 static const char *view(void)
 {
-    return tv_view_start;
+    return which_page();
 }
 
 static void event(const char *verb)
 {
     if (!strcmp(verb, "home")) {
         plug_home();
-    } else if (!strcmp(verb, "page")) {
-        s_page = (s_page + 1) % N_PAGES;
-        redraw();
     } else if (!strcmp(verb, "pair")) {
         post(CMD_PAIR, 0);
     } else if (!strcmp(verb, "wake")) {
