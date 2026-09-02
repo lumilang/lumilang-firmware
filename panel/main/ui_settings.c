@@ -125,14 +125,26 @@ static void build(void)
     /* The clock, and whether anything set it.
      *
      * This is here as a diagnostic and not because a settings sheet wants a
-     * clock on it. Every HTTPS fetch this panel makes is verified against the
-     * certificate bundle cap_https attaches, and at 1970 every certificate on
-     * earth is not yet valid - so a panel whose time never arrived cannot
-     * reach the store, cannot check for an update, and says
-     * ESP_ERR_HTTP_CONNECT, which is the first thing to fail after something
-     * upstream already has and means six different things. Whether the clock
-     * was ever set is the one question that separates them, and until now
-     * there was nowhere on the panel to ask it.
+     * clock on it.
+     *
+     * Not, it turns out, because a wrong clock breaks TLS. It was written
+     * believing that, and a booted panel then fetched the store over real
+     * HTTPS with its clock at exactly 1970: CONFIG_MBEDTLS_HAVE_TIME_DATE is
+     * unset, as it is by default in ESP-IDF and as nothing in our sdkconfig
+     * fragments changes, so X.509 validity dates are never checked on this
+     * build at all. The chain no clock -> certificate not yet valid -> store
+     * unreachable is not a failure mode this firmware has, and anyone who
+     * reads this row as evidence for it will lose a day. It is recorded here
+     * because that day has already been spent once.
+     *
+     * What the row is still for: a panel with no time is a panel whose link
+     * never came up the way the firmware expected, because SNTP is started
+     * from the Wi-Fi association callback rather than from having a route -
+     * so `no answer` on a board that plainly has a network is a real and
+     * specific signal about how it got that network. Everything that reads
+     * wall-clock time is downstream of the same answer, the clock plugin
+     * first among them, and until now there was nowhere on the panel to
+     * ask.
      *
      * The actual time, not a tick. `01 Jan 1970 00:04` explains itself to
      * somebody standing in front of the glass in a way "not synced" does not,
