@@ -344,10 +344,14 @@ esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
     /* Tolerated, not checked, and cap_tcp.c:115 makes the same allowance for
      * the same reason: the default event loop is process-wide and whoever
      * reaches it first creates it. plug_start_all() runs fifteen lines above
-     * this call, so any plugin whose init() brings the network up - net-scan
-     * does, at net_scan.c:424 - has already created the loop by the time the
-     * panel starts Wi-Fi. ESP_ERROR_CHECK on the second call aborts, and the
-     * board reboot-loops before it draws anything.
+     * this call, so a set whose plugins bring the network up in init() has
+     * already created the loop by the time the panel starts Wi-Fi.
+     * ESP_ERROR_CHECK on the second call aborts, and the board reboot-loops
+     * before it draws anything.
+     *
+     * Which plugins those are is deliberately not stated here: the core walks
+     * a generated table and does not know what is in it. That it can happen
+     * at all is a property of the ordering above, not of any one set.
      *
      * Invisible on the bench, which is why it survived: the whole of
      * panel_wifi_start() is inside #if !PANEL_SIM, so the emulator never runs
