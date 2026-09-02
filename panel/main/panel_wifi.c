@@ -341,7 +341,22 @@ esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
 {
     s_cb = on_change;
     ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    /* Tolerated, not checked, and cap_tcp.c:115 makes the same allowance for
+     * the same reason: the default event loop is process-wide and whoever
+     * reaches it first creates it. plug_start_all() runs fifteen lines above
+     * this call, so any plugin whose init() brings the network up - net-scan
+     * does, at net_scan.c:424 - has already created the loop by the time the
+     * panel starts Wi-Fi. ESP_ERROR_CHECK on the second call aborts, and the
+     * board reboot-loops before it draws anything.
+     *
+     * Invisible on the bench, which is why it survived: the whole of
+     * panel_wifi_start() is inside #if !PANEL_SIM, so the emulator never runs
+     * this line and the ordering never bites. Only a set composed for silicon
+     * that carries a network plugin hits it, and it hits every time. */
+    esp_err_t loop = esp_event_loop_create_default();
+    if (loop != ESP_OK && loop != ESP_ERR_INVALID_STATE) {
+        ESP_ERROR_CHECK(loop);
+    }
     wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&ic));
     ESP_ERROR_CHECK(esp_event_handler_instance_register(
