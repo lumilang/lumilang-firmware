@@ -71,6 +71,12 @@ typedef struct {
     /* Called on the UI task while this plugin owns the screen, once per LVGL
      * pass. Optional, and most plugins leave it NULL.
      *
+     * Or, for a library plugin, when a wakeup it armed with plug_every() /
+     * plug_after() is due, or when a job it submitted has published something.
+     * A library never owns the screen and is never ticked unless it asks to
+     * be - and asking is how one does work that blocks without owning a task,
+     * which PLG-31 does not allow it to do.
+     *
      * It is here because the alternative was worse. LVGL is single-threaded
      * and a plugin that fetches something cannot render the answer from the
      * task it fetched on; without a point where the UI task calls back into

@@ -257,6 +257,31 @@ def check_plugin_includes(fail):
                 continue
             uses[u["header"]] = u["why"]
 
+        # The runtime owns concurrency, and a plugin that declares otherwise
+        # fails the build. @req PLG-31
+        #
+        # This is the enforceable half of PLG-31: `plug.h` offers plug_submit,
+        # plug_every and plug_publish, and there is no longer a reason for a
+        # plugin to name a scheduler. Five plugins used to, each dragging a
+        # different corner of FreeRTOS into the host tiers to be modelled -
+        # which is how samsung-tv came to be renderable on a host and
+        # sonos-remote did not, the whole difference being that one author
+        # reached for a mutex and the other for a binary semaphore.
+        #
+        # Checked here rather than only in the includes pass below, because
+        # the manifest is the claim: a plugin whose manifest says it owns a
+        # task has already lost the argument, whatever its sources do.
+        for h in sorted(uses):
+            if h.startswith("freertos/"):
+                fail(f"{p['id']} declares `{h}` in `uses`. The runtime owns "
+                     f"concurrency (PLG-31): a plugin never creates a task and "
+                     f"never blocks the UI thread. plug.h has plug_submit() "
+                     f"for work that blocks, plug_every()/plug_after() for "
+                     f"wakeups delivered as tick(), and plug_publish()/"
+                     f"plug_take() for handing a result back - which is a "
+                     f"worker, a wakeup, a lock and a dirty flag, owned once "
+                     f"by the runtime instead of five times by the plugins.")
+
         for h, cap in sorted(REPLACED.items()):
             if h in uses:
                 fail(f"{p['id']} declares `{h}` in `uses`, but the `{cap}` "

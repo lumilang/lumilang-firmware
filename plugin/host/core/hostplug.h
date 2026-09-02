@@ -79,6 +79,18 @@ int  hp_settle(int max_ms);
  * that cleans up after itself. */
 int  hp_tasks_pending(void);
 
+/* What this run has spent on task stacks: how many tasks were created and the
+ * total stack they asked for. @req PLG-31
+ *
+ * The same numbers host_tasks.c prints as @@STACKS at exit, reachable from a
+ * test so that "a composed set of four apps creates one task, not four" is an
+ * assertion with a number in it rather than a line somebody reads. Requested,
+ * not high-water: a high-water mark needs a painted stack and the target's
+ * frame sizes, and neither exists here. Requested is what a device allocates
+ * and what PLG-15's budget is spent in. */
+int      hp_tasks_created(void);
+uint64_t hp_task_stack_bytes(void);
+
 /* Refuse the next `n` attempts to start a task. A device that has no room for
  * another one is a real event - plugin-manager has a branch for it - and this
  * is the only way to reach that branch without exhausting the host's memory. */

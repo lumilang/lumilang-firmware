@@ -21,11 +21,25 @@
  *
  * Reads are pushed, not polled. `RECV` costs a round trip per frame, which
  * makes a stream as slow as the round trip rather than as fast as the link;
- * `STREAM <id> on` hands the connection to a task that emits frames as they
+ * `STREAM <id> on` puts the connection into a pump that emits frames as they
  * arrive. Frames carry a sequence number so the host can prove it lost
- * nothing, and there is no ring buffer on purpose: the task writes straight to
+ * nothing, and there is no ring buffer on purpose: the pump writes straight to
  * the console, so a host that cannot keep up backpressures the console, which
  * backpressures TCP. Nothing is dropped because nothing is buffered to drop.
+ *
+ * The pump used to be a task this plugin created and never stopped: 4 KB of
+ * stack held for the life of the image after the first STREAM, spinning at
+ * 20 Hz with nothing to do whenever nothing was streaming. Under PLG-31 a
+ * plugin creates no task, so it is a job the runtime's worker runs - one
+ * round-robin pass, then it returns - re-submitted from a wakeup. That is the
+ * whole change: 4 KB back, an idle stream costs a tick that reads four flags,
+ * and the pass itself is the same code it always was.
+ *
+ * A library plugin has no screen and so is never ticked for one, which is why
+ * plug.h's tick() also carries an armed wakeup for a library. init() arms it
+ * because init() is the one moment this plugin runs on the UI task: its verbs
+ * are answered on the console reader's task, and nothing there may reach into
+ * the runtime.
  *
  * Everything is built on the capabilities. There is no socket code here that
  * cap_tcp, cap_tls, cap_https or cap_ssdp does not already own, because a
@@ -44,8 +58,6 @@
 #include <netdb.h>
 #include <unistd.h>
 
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
@@ -88,7 +100,12 @@ typedef struct {
     int id;
     int fd;                 /* plain TCP, or -1 */
     cap_tls_conn_t *tls;    /* TLS, or NULL */
-    bool streaming;
+    /* Written by the console reader's task in STREAM and CLOSE, read by the
+     * pump job, and read again on the UI task to decide whether to submit one.
+     * A single flag with a single writer at a time; the reader has been the
+     * pump since STREAM existed, and the tick that submits it is a third
+     * reader of the same word rather than a new kind of sharing. */
+    volatile bool streaming;
     uint32_t seq;
     uint32_t rx;
     char peer[176];
@@ -96,7 +113,6 @@ typedef struct {
 
 static conn_t s_conns[MAX_CONNS];
 static int s_next_id = 1;
-static TaskHandle_t s_pump;
 
 static conn_t *conn_find(int id)
 {
@@ -238,34 +254,68 @@ static void emit(conn_t *c, const unsigned char *buf, int got, bool pushed)
     }
 }
 
-/* The pump. One task for every streaming connection, round-robin, because
- * with four of them the fairness of select() is not worth the code - and TLS
- * has no fd to select on anyway, only a read with a timeout. */
-static void pump_task(void *arg)
+/* How often the UI task looks to see whether there is anything to pump. The
+ * same 50 ms the pump task used to sleep for when nothing was streaming, and
+ * it costs four flag reads rather than a context switch. While something *is*
+ * streaming the cadence is not this: a pass that moved bytes publishes, which
+ * brings the next tick at once, so passes follow each other as fast as the UI
+ * loop comes round. */
+#define PUMP_MS 50
+
+/* One round-robin pass over the streaming connections, on the runtime's
+ * worker. Round-robin because with four of them the fairness of select() is
+ * not worth the code - and TLS has no fd to select on anyway, only a read with
+ * a timeout, which is what paces this.
+ *
+ * It returns rather than looping, so no plugin holds the shared worker: a
+ * stream that ran forever inside one job would be this plugin owning the pool,
+ * which is the thing a bounded submit exists to prevent. @req PLG-31 */
+static void pump_job(void *arg)
 {
     (void) arg;
     static unsigned char buf[IO_CAP];
-    for (;;) {
-        bool any = false;
-        for (int i = 0; i < MAX_CONNS; i++) {
-            conn_t *c = &s_conns[i];
-            if (!c->id || !c->streaming) {
-                continue;
-            }
-            any = true;
-            int got = c->tls ? cap_tls_read(c->tls, buf, sizeof(buf))
-                             : (int) recv(c->fd, buf, sizeof(buf), 0);
-            if (got > 0) {
-                emit(c, buf, got, true);
-            } else if (got == 0) {
-                emit(c, NULL, 0, true);    /* peer closed */
-                c->streaming = false;
-            }
-            /* got < 0 is the read timeout: nothing waiting, not an error. */
+    uint32_t moved = 0;
+    for (int i = 0; i < MAX_CONNS; i++) {
+        conn_t *c = &s_conns[i];
+        if (!c->id || !c->streaming) {
+            continue;
         }
-        if (!any) {
-            vTaskDelay(pdMS_TO_TICKS(50));
+        int got = c->tls ? cap_tls_read(c->tls, buf, sizeof(buf))
+                         : (int) recv(c->fd, buf, sizeof(buf), 0);
+        if (got > 0) {
+            emit(c, buf, got, true);
+            moved++;
+        } else if (got == 0) {
+            emit(c, NULL, 0, true);    /* peer closed */
+            c->streaming = false;
         }
+        /* got < 0 is the read timeout: nothing waiting, not an error. */
+    }
+    /* Published so the UI task is ticked now rather than in PUMP_MS: a pass
+     * that found bytes is a pass that should be followed by another one. */
+    plug_publish(&moved, sizeof(moved));
+}
+
+/* Is there anything to pump? Read on the UI task, in tick(). */
+static bool streaming_now(void)
+{
+    for (int i = 0; i < MAX_CONNS; i++) {
+        if (s_conns[i].id && s_conns[i].streaming) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The whole of this plugin's UI task time. @req PLG-31 */
+static void tick(void)
+{
+    size_t n = 0;
+    (void) plug_take(&n);          /* the payload is only ever a wakeup */
+    if (streaming_now()) {
+        /* Refused while a pass is in flight, which is exactly the bound that
+         * keeps one streaming connection from becoming this plugin's task. */
+        plug_submit(pump_job, NULL);
     }
 }
 
@@ -279,9 +329,6 @@ static void stream_set(conn_t *c, bool on)
         setsockopt(c->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     }
     c->streaming = on;
-    if (on && !s_pump) {
-        xTaskCreate(pump_task, "net_pump", 4096, NULL, 4, &s_pump);
-    }
     printf("@@STREAM {\"id\":%d,\"on\":%s,\"seq\":%u}\n",
            c->id, on ? "true" : "false", (unsigned) c->seq);
 }
@@ -615,6 +662,12 @@ static esp_err_t init(void)
     }
     printf("@@AGENT {\"verbs\":%u,\"io_cap\":%u}\n",
            (unsigned) (sizeof(VERBS) / sizeof(VERBS[0])), (unsigned) IO_CAP);
+    /* Here rather than in STREAM, because this is the one moment this plugin
+     * runs on the UI task - a verb is answered on the console reader's task,
+     * and the runtime's calls belong to the UI task. An armed wakeup that
+     * finds nothing to do is four flag reads; the task it replaces was 4 KB
+     * of stack held for the life of the image. */
+    plug_every(PUMP_MS);
     return ESP_OK;
 }
 
@@ -623,4 +676,7 @@ static esp_err_t init(void)
  * app is not allowed to own that. */
 const plug_api_t net_agent_api = {
     .init = init,
+    /* A library with a tick, which is unusual and is the point: it owns no
+     * screen and asks for no pass unless it armed a wakeup. See plug.h. */
+    .tick = tick,
 };

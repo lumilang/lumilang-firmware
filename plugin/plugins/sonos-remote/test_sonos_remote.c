@@ -20,6 +20,7 @@
  * waits to be asked again. Every assertion below is about the shape of the
  * concurrency rather than about Sonos.
  */
+#include <stdio.h>
 #include <string.h>
 
 #include "fakes.h"
@@ -49,6 +50,17 @@ static void drain(void)
         }
     }
     hp_check(false, "the remote never stopped submitting work");
+}
+
+/* What a freshly opened remote says, and the only thing it may say when the
+ * previous job's answer was dropped. */
+static void status_starting(void)
+{
+    const char *n = hp_state_str("note");
+    hp_check(n && !strcmp(n, "starting"),
+             "a reopened remote starts from \"starting\" and asks again, "
+             "rather than being handed the answer to a question somebody "
+             "stopped asking (the panel said: %s)", n ? n : "(nothing)");
 }
 
 static void note_has(const char *needle, const char *what)
@@ -153,6 +165,59 @@ static void one_job_at_a_time_and_the_second_tap_is_not_lost(void)
     hp_eq_int(hp_tasks_pending(), 0, "and the worker is parked again");
 }
 
+/* The result of a cancelled job is dropped, not delivered. @req PLG-31
+ *
+ * This one needs a second app in the set, because stop() is what handing the
+ * screen to another app calls and a set of one has nowhere to hand it:
+ *
+ *     python3 plugin/host/harness.py test sonos-remote --with calculator
+ *
+ * Run without it the case says so and passes over, rather than quietly
+ * asserting nothing.
+ */
+static void a_stopped_plugins_job_delivers_nothing(void)
+{
+    fake_reset_all();
+    if (!hp_open("calculator")) {
+        printf("  (skipped: compose with --with calculator to reach stop())\n");
+        return;
+    }
+
+    hp_open("sonos-remote");
+    hp_tick();                          /* submits the first poll */
+    hp_eq_int(hp_tasks_pending(), 1, "a job is in flight");
+    int before = fake_ssdp_search_count();
+
+    /* Leave. This is the moment the bug class lives in: the job is on the
+     * worker, the app is off the screen, and the answer is still coming. */
+    hp_open("calculator");
+    hp_eq_str(hp_active_id(), "calculator", "the calculator has the screen");
+
+    drain();
+    hp_eq_str(hp_active_id(), "calculator",
+              "and it still has it: a job finishing does not put the app that "
+              "submitted it back on the glass");
+    hp_check(hp_state_str("track") == NULL,
+              "and nothing of the remote's is on the screen - the state the "
+              "calculator is drawing carries no track, because the result was "
+              "dropped rather than delivered into an app that had left");
+
+    hp_eq_int(fake_ssdp_search_count(), before + 1,
+              "the job was not killed - it searched, because a job runs to "
+              "completion and killing one inside a socket call is how a "
+              "socket is leaked - but it spent one round instead of three: "
+              "plug_publish() answering false is how it learned that nobody "
+              "was waiting for it");
+
+    /* And the answer is not sitting there waiting to be handed over the next
+     * time this app is opened, which would be the same bug arriving late. */
+    hp_open("sonos-remote");
+    for (int i = 0; i < 200; i++) {     /* 6.6 s: three armed wakeups */
+        hp_tick();
+    }
+    status_starting();
+}
+
 int main(void)
 {
     opening_it_starts_work_without_starting_a_task();
@@ -160,5 +225,6 @@ int main(void)
     a_dark_segment_is_not_asked_every_two_seconds();
     a_tap_is_submitted_rather_than_signalled();
     one_job_at_a_time_and_the_second_tap_is_not_lost();
+    a_stopped_plugins_job_delivers_nothing();
     return hp_done("sonos-remote");
 }

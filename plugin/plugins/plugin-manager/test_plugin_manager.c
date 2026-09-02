@@ -234,7 +234,17 @@ static void when_a_set_is_a_zero_length_body(void)
              "an empty body is not an empty catalogue");
 }
 
-static void when_the_task_cannot_start(void)
+/* Runs first, and has to. @req PLG-31
+ *
+ * The task this refuses is no longer this plugin's: under PLG-31 the runtime
+ * owns one shared worker, created on the first submit anywhere in the image
+ * and never before. So the only moment a refused xTaskCreate can reach this
+ * plugin is the first submit of the process, and this case is what makes it
+ * that. The failure it covers is the same one and is now larger than it was -
+ * a device with no room for the pool has no plugin that can do work at all -
+ * which is a reason for the branch to keep existing rather than to delete it.
+ */
+static void when_the_worker_cannot_start(void)
 {
     fake_reset_all();
     fake_store_provide_defaults();
@@ -244,10 +254,15 @@ static void when_the_task_cannot_start(void)
     hp_emit("reload");
     ask();
     note_has("could not start the fetch",
-             "a device with no room for another task says so instead of "
-             "waiting forever for a fetch that never began");
+             "a device with no room for the runtime's worker says so instead "
+             "of waiting forever for a fetch that never began");
     hp_eq_int(hp_tasks_pending(), 0, "and there is no task");
     hp_eq_int(fake_https_call_count(), 0, "and nothing was fetched");
+
+    /* Put the panel back where the next case expects it. A failed fetch leaves
+     * the phase FAILED, which is correct - it does not retry on its own - and
+     * reload is what a person standing at the panel does about that. */
+    hp_emit("reload");
 }
 
 static void when_the_image_has_no_store(void)
@@ -292,6 +307,7 @@ int main(void)
     fake_reset_all();
     hp_boot();
 
+    when_the_worker_cannot_start();
     a_fetch_that_is_still_in_flight();
     what_it_asked_for();
     what_it_read();
@@ -303,7 +319,6 @@ int main(void)
     when_the_catalogue_is_nonsense();
     when_the_store_is_empty();
     when_a_set_is_a_zero_length_body();
-    when_the_task_cannot_start();
     when_the_image_has_no_store();
     a_fixture_from_disk();
 

@@ -54,6 +54,8 @@ static const plug_entry_t *current_entry(void)
  * places the lifecycle touches it. @req PLG-31 */
 static void plug_conc_stopped(const plug_entry_t *p);
 static bool plug_conc_due(const plug_entry_t *p);
+static bool plug_conc_wanted(const plug_entry_t *p);
+static bool plug_conc_any_library_armed(void);
 
 void plug_start_all(void)
 {
@@ -290,6 +292,28 @@ void plug_refresh(const char *state_json)
 
 void plug_tick(void)
 {
+    /* A library plugin never owns the screen and so is never s_active - but it
+     * may still have work that blocks, and PLG-31 says it may not own a task
+     * to do that work on. So a wakeup a library armed is delivered here too,
+     * on the same UI task and through the same entry point, and it is the only
+     * reason a library is ticked at all: an unarmed one is never called.
+     *
+     * The loop is skipped entirely unless some library has armed something,
+     * which no set in this tree does until one starts streaming. @req PLG-31 */
+    if (plug_conc_any_library_armed()) {
+        for (size_t i = 0; i < g_plug_count; i++) {
+            const plug_entry_t *p = &g_plug_set[i];
+            if (p->kind != PLUG_LIBRARY || !p->api->tick) {
+                continue;
+            }
+            if (plug_conc_wanted(p)) {
+                s_starting = p;          /* whose call we are inside */
+                p->api->tick();
+                s_starting = NULL;
+            }
+        }
+    }
+
     /* A plugin that armed no wakeup is ticked every pass, exactly as before.
      * One that armed a plug_every()/plug_after() is ticked when it is due, or
      * when a job it submitted has published something it has not taken - so a
@@ -504,26 +528,51 @@ bool plug_working(void)
 
 /* -------------------------------------------------------------- the wakeup */
 
-void plug_every(uint32_t ms)
+/* Whether any library plugin is asking to be woken, so plug_tick() can skip
+ * the walk entirely in the sets that are not - which is every set until one
+ * starts streaming. Recomputed when a wakeup is armed or disarmed, never per
+ * pass. */
+static bool s_lib_armed;
+
+static void relist_libraries(void)
 {
-    slot_t *s = slot_of(current_entry());
-    if (!s) {
+    s_lib_armed = false;
+    if (!s_slot) {
         return;
     }
-    s->period_ms = ms;
-    s->oneshot = false;
-    s->due_us = ms ? esp_timer_get_time() + (int64_t) ms * 1000 : 0;
+    for (size_t i = 0; i < s_slots && i < g_plug_count; i++) {
+        if (g_plug_set[i].kind == PLUG_LIBRARY && s_slot[i].period_ms) {
+            s_lib_armed = true;
+            return;
+        }
+    }
 }
 
-void plug_after(uint32_t ms)
+static bool plug_conc_any_library_armed(void) { return s_lib_armed; }
+
+static void arm(uint32_t ms, bool oneshot)
 {
     slot_t *s = slot_of(current_entry());
     if (!s) {
         return;
     }
     s->period_ms = ms;
-    s->oneshot = true;
+    s->oneshot = oneshot;
     s->due_us = ms ? esp_timer_get_time() + (int64_t) ms * 1000 : 0;
+    relist_libraries();
+}
+
+void plug_every(uint32_t ms) { arm(ms, false); }
+void plug_after(uint32_t ms) { arm(ms, true); }
+
+/* Is an armed wakeup due, or a result waiting? Unlike plug_conc_due() this
+ * answers false for a plugin that armed nothing, which is what a library
+ * needs: an app that armed nothing gets every pass, a library that armed
+ * nothing gets nothing at all. */
+static bool plug_conc_wanted(const plug_entry_t *p)
+{
+    slot_t *s = slot_of(p);
+    return s && s->period_ms != 0 && plug_conc_due(p);
 }
 
 static bool plug_conc_due(const plug_entry_t *p)
@@ -630,6 +679,7 @@ static void plug_conc_stopped(const plug_entry_t *p)
     s->period_ms = 0;
     s->oneshot = false;
     s->due_us = 0;
+    relist_libraries();
     taskENTER_CRITICAL(&s_mux);
     s->fresh = false;             /* anything published and not taken is gone */
     taskEXIT_CRITICAL(&s_mux);

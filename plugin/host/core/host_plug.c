@@ -82,6 +82,11 @@ int hp_pump(void) { return host_task_pump(); }
 
 int hp_tasks_pending(void) { return host_task_pending(); }
 
+int      host_task_created(void);
+uint64_t host_task_stack_bytes(void);
+int      hp_tasks_created(void)     { return host_task_created(); }
+uint64_t hp_task_stack_bytes(void)  { return host_task_stack_bytes(); }
+
 void hp_refuse_next_task(int n) { host_task_refuse(n); }
 
 int hp_settle(int max_ms)

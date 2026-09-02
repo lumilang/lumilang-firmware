@@ -51,22 +51,6 @@
     {
       "header": "esp_timer.h",
       "why": "esp_timer_get_time() for a monotonic microsecond clock, to age a cached reading and to time out a wait. It reads a counter and changes nothing."
-    },
-    {
-      "header": "freertos/FreeRTOS.h",
-      "why": "This plugin owns a worker task, because the work it does blocks for longer than a UI tick. There is no capability for the scheduler and there should not be: under PLG-1 a plugin is linked into the image, so it runs on the panel's own FreeRTOS rather than on one handed to it."
-    },
-    {
-      "header": "freertos/queue.h",
-      "why": "This plugin owns a worker task, because the work it does blocks for longer than a UI tick. There is no capability for the scheduler and there should not be: under PLG-1 a plugin is linked into the image, so it runs on the panel's own FreeRTOS rather than on one handed to it."
-    },
-    {
-      "header": "freertos/semphr.h",
-      "why": "This plugin owns a worker task, because the work it does blocks for longer than a UI tick. There is no capability for the scheduler and there should not be: under PLG-1 a plugin is linked into the image, so it runs on the panel's own FreeRTOS rather than on one handed to it."
-    },
-    {
-      "header": "freertos/task.h",
-      "why": "This plugin owns a worker task, because the work it does blocks for longer than a UI tick. There is no capability for the scheduler and there should not be: under PLG-1 a plugin is linked into the image, so it runs on the panel's own FreeRTOS rather than on one handed to it."
     }
   ],
   "provides": [],

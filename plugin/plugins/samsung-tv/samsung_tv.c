@@ -86,10 +86,28 @@
  * never refuses a pairing (it has no "Deny"), and it drops KEY_POWER on the
  * floor where a TV goes dark. Each of those is on the first-contact list.
  *
- * Nothing here runs on the UI task. Every socket lives on one worker; the UI
- * task reads a snapshot under a mutex and redraws when told. A TV that is off,
- * unplugged or moved to another network is a note on the status line, never a
- * crash and never a screen that stops updating.
+ * Nothing here runs on the UI task. Every socket lives inside a job the
+ * runtime runs on its own worker (PLG-31); the UI task takes a published
+ * snapshot and redraws. A TV that is off, unplugged or moved to another
+ * network is a note on the status line, never a crash and never a screen that
+ * stops updating.
+ *
+ * This plugin used to own the most operating system of the five: a task, a
+ * mutex, an eight-deep command queue and a dirty flag. None of them are here.
+ * The mutex went because s_tv is written only inside a job and read only from
+ * a published copy, so there are two owners and no sharing. The queue went to
+ * the UI task, where it needs no lock at all - it was never a cross-thread
+ * queue by necessity, it was a list of taps waiting their turn, and that is
+ * what it still is. The task went to the runtime.
+ *
+ * One behaviour did change and is worth stating rather than discovering. The
+ * worker used to keep polling while this app was off screen, so a TV somebody
+ * switched on with its own remote was already known about by the time you came
+ * back. Wakeups now reach the app that owns the screen, so polling stops when
+ * you leave and the first tick after you return asks again. What that costs is
+ * one poll cycle of staleness on re-entry, against a radio that is quiet while
+ * nobody is looking; the screen says how old a reading is either way (PLG-16),
+ * which is why the trade is affordable.
  */
 /* @req PLG-19 */
 /* @req PLG-21 */
@@ -102,10 +120,6 @@
 
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
-#include "freertos/semphr.h"
-#include "freertos/task.h"
 
 #include "cap_https.h"
 #include "cap_keep.h"
@@ -196,8 +210,11 @@ typedef enum {
 } cmd_kind_t;
 typedef struct { cmd_kind_t kind; int arg; } cmd_t;
 
-/* Everything the screen shows, owned by the worker and copied out under the
- * lock by tick(). Kept small because plug_refresh() takes a static buffer. */
+/* Everything the screen shows. There are two of these and they are not a
+ * lock: s_tv is written only inside a job, s_ui only on the UI task, and the
+ * only thing that crosses is one plug_publish() the runtime copies. Kept small
+ * because plug_refresh() takes a static buffer - and because it is now copied
+ * across a boundary rather than read through a mutex. */
 typedef struct {
     phase_t  phase;
     char     name[32];
@@ -214,14 +231,22 @@ typedef struct {
     char     note[96];       /* the status line: what happened last */
 } tv_t;
 
-static tv_t              s_tv;
-static SemaphoreHandle_t s_lock;
-static QueueHandle_t     s_cmds;
-static TaskHandle_t      s_worker;
-static volatile bool     s_dirty;     /* the worker changed s_tv */
-static volatile bool     s_open;      /* this app owns the screen */
-static int64_t           s_wake_started_us;
-static bool              s_expect_off;    /* KEY_POWER went out; silence is success */
+static tv_t     s_tv;                 /* the job's */
+static tv_t     s_ui;                 /* the UI task's */
+static bool     s_open;               /* this app owns the screen */
+static int64_t  s_wake_started_us;
+static bool     s_expect_off;         /* KEY_POWER went out; silence is success */
+
+/* Taps waiting their turn, on the UI task and touched by nothing else.
+ * This is the old eight-deep command queue, in the one place that needs no
+ * lock to hold it. A tap is submitted when the worker is free and lands here
+ * when it is not; the tick that a published result brings offers the next one.
+ * Eight, as before, and a ninth is dropped and said out loud - a remote whose
+ * buttons silently queue for a minute is worse than one that says it is
+ * behind. */
+#define PEND_MAX 8
+static void *s_pend[PEND_MAX];
+static int   s_pend_n;
 
 /* Worker-only: the credential and the open channel. Deliberately outside
  * tv_t so that the snapshot the UI copies never carries them. */
@@ -388,10 +413,18 @@ static void keep_save(void)
 
 /* ----------------------------------------------------------- helpers ----- */
 
-static void lock(void)   { xSemaphoreTake(s_lock, portMAX_DELAY); }
-static void unlock(void) { xSemaphoreGive(s_lock); }
+/* Hand the snapshot over. Called from inside a job and from nowhere else; the
+ * runtime copies it, and drops it if this app has left the screen since the
+ * job was submitted. What used to be `s_dirty = true` under a mutex.
+ *
+ * s_cred and s_ws are deliberately outside tv_t, so the token cannot reach the
+ * UI task, a log line or the renderer by travelling in a snapshot. */
+static void tell(void)
+{
+    plug_publish(&s_tv, sizeof(s_tv));
+}
 
-/* Set the status line and ask the UI task to redraw. Called on the worker.
+/* Set the status line and hand it over. Called on the worker.
  * Nothing that reaches this function may carry the token. */
 static void note(const char *fmt, ...)
 {
@@ -400,18 +433,14 @@ static void note(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    lock();
     memcpy(s_tv.note, buf, sizeof(buf));
-    unlock();
-    s_dirty = true;
+    tell();
 }
 
 static void set_pair(pair_t p)
 {
-    lock();
     s_tv.pair = p;
-    unlock();
-    s_dirty = true;
+    tell();
 }
 
 static void set_chan(chan_t c)
@@ -419,9 +448,7 @@ static void set_chan(chan_t c)
     if (s_tv.chan == c) {
         return;
     }
-    lock();
     s_tv.chan = c;
-    unlock();
     keep_save();
 }
 
@@ -443,7 +470,6 @@ static bool tv_info(const char *ip)
     if (!tv_parse_device(body, &dev)) {
         return false;
     }
-    lock();
     snprintf(s_tv.name, sizeof(s_tv.name), "%s", dev.name);
     if (dev.has_mac) {
         memcpy(s_tv.mac, dev.mac, sizeof(s_tv.mac));
@@ -454,7 +480,6 @@ static bool tv_info(const char *ip)
     if (dev.on) {
         s_tv.seen_us = esp_timer_get_time();
     }
-    unlock();
     return dev.on;
 }
 
@@ -495,12 +520,10 @@ static bool poll_state(void)
     if (!soap("GetMute", "CurrentMute", &mute)) {
         return false;
     }
-    lock();
     s_tv.volume = vol;
     s_tv.muted = mute != 0;
     s_tv.seen_us = esp_timer_get_time();
-    unlock();
-    s_dirty = true;
+    tell();
     return true;
 }
 
@@ -520,12 +543,10 @@ static void probe_apps(void)
             mask |= (uint16_t) (1u << i);
         }
     }
-    lock();
     s_tv.installed = mask;
     s_tv.apps_known = true;
-    unlock();
     keep_save();
-    s_dirty = true;
+    tell();
 }
 
 /* ------------------------------------------------------ the channel ------ */
@@ -734,9 +755,7 @@ static bool on_hit(const char *location, const char *usn, void *user)
 
 static void go_online(void)
 {
-    lock();
     s_tv.phase = PH_ONLINE;
-    unlock();
     s_expect_off = false;
     keep_save();
     if (!s_tv.apps_known) {
@@ -750,9 +769,7 @@ static void go_online(void)
 static void go_offline(const char *why)
 {
     chan_close();
-    lock();
     s_tv.phase = PH_OFFLINE;
-    unlock();
     note("%s", why);
 }
 
@@ -774,9 +791,7 @@ static void find_tv(void)
             continue;
         }
         if (tv_info(h.hosts[i])) {
-            lock();
             snprintf(s_tv.ip, sizeof(s_tv.ip), "%s", h.hosts[i]);
-            unlock();
             go_online();
             return;
         }
@@ -864,17 +879,13 @@ static void handle(const cmd_t *c)
             return;
         }
         s_wake_started_us = esp_timer_get_time();
-        lock();
         s_tv.phase = PH_WAKING;
-        unlock();
         note("magic packet sent - waiting for the TV to answer");
         return;
     }
     case CMD_SEARCH:
         chan_close();
-        lock();
         s_tv.phase = PH_SEARCH;
-        unlock();
         find_tv();
         return;
     }
@@ -922,22 +933,36 @@ static void periodic(void)
     }
 }
 
-static void worker(void *arg)
+/* A command packed into the void* a job carries, so nothing has to be shared
+ * to deliver one. Zero is the periodic pass, which is what the worker's
+ * `xQueueReceive` timing out used to mean. @req PLG-31 */
+#define JOB_PERIODIC ((void *) 0)
+
+static void *packed(cmd_kind_t kind, int arg)
 {
-    (void) arg;
-    find_tv();
-    for (;;) {
-        int wait_ms = s_tv.phase == PH_ONLINE  ? POLL_MS
-                    : s_tv.phase == PH_WAKING  ? WAKE_POLL_MS
-                    : s_tv.phase == PH_OFFLINE ? (s_tv.ip[0] ? POLL_MS * 3 : RESEARCH_MS)
-                    : RESEARCH_MS;
-        cmd_t c;
-        if (xQueueReceive(s_cmds, &c, pdMS_TO_TICKS(wait_ms))) {
-            handle(&c);
-        } else {
-            periodic();
-        }
+    return (void *) (uintptr_t) ((((uintptr_t) kind + 1) << 16)
+                                 | ((uintptr_t) arg & 0xffffu));
+}
+
+/* One pass, on the runtime's worker. This is the body of what used to be a
+ * for(;;) around a queue receive, with the loop and the queue taken out: a
+ * tick submits the next one, so the cadence is plug_every()'s and the wakeup
+ * is the runtime's. Everything inside still blocks and still reads top to
+ * bottom - a TLS handshake, a pairing the owner has thirty seconds to accept,
+ * nine HTTP probes of the app catalogue. */
+static void job(void *arg)
+{
+    uintptr_t v = (uintptr_t) arg;
+    if (v == 0) {
+        periodic();
+    } else {
+        cmd_t c = { .kind = (cmd_kind_t) ((v >> 16) - 1),
+                    .arg  = (int) (v & 0xffffu) };
+        handle(&c);
     }
+    /* Always, even when nothing changed: it is what brings the UI task a tick
+     * promptly, which is where the next queued tap goes out from. */
+    tell();
 }
 
 /* ---------------------------------------------------------------- UI ----- */
@@ -949,10 +974,7 @@ static const char *PAGE_NEXT[N_PAGES] = { "Nav", "Apps", "Keys" };
 
 static void redraw(void)
 {
-    tv_t t;
-    lock();
-    t = s_tv;
-    unlock();
+    const tv_t t = s_ui;
 
     /* The status line carries the level while it is live. Once the TV stops
      * answering the number moves down into the note with its age (PLG-16:
@@ -1033,7 +1055,7 @@ static int slot_to_app(int slot)
 {
     int seen = 0;
     for (size_t i = 0; i < N_APPS; i++) {
-        if (!(s_tv.installed & (1u << i))) continue;
+        if (!(s_ui.installed & (1u << i))) continue;
         if (++seen == slot) return (int) i;
     }
     return -1;
@@ -1041,25 +1063,58 @@ static int slot_to_app(int slot)
 
 static void post(cmd_kind_t kind, int arg)
 {
-    cmd_t c = { .kind = kind, .arg = arg };
-    if (xQueueSend(s_cmds, &c, 0) != pdTRUE) {
-        /* A full queue means the worker is stuck on a slow TV; dropping the
-         * tap is better than blocking the UI task behind it. */
-        ESP_LOGW(TAG, "tap dropped: worker busy");
+    void *v = packed(kind, arg);
+    if (s_pend_n == 0 && plug_submit(job, v)) {
+        return;
     }
+    if (s_pend_n == PEND_MAX) {
+        /* A full list means the worker is stuck on a slow TV; dropping the tap
+         * is better than blocking the UI task behind it. */
+        ESP_LOGW(TAG, "tap dropped: worker busy");
+        return;
+    }
+    s_pend[s_pend_n++] = v;
+}
+
+/* Offer the next waiting tap. Called from tick() when a job has published,
+ * which is the moment the worker became free. */
+static void drain(void)
+{
+    if (s_pend_n == 0 || !plug_submit(job, s_pend[0])) {
+        return;
+    }
+    s_pend_n--;
+    memmove(&s_pend[0], &s_pend[1], sizeof(s_pend[0]) * (size_t) s_pend_n);
+}
+
+/* How often to look, which is the whole of what the worker's wait_ms was.
+ * Read off the published phase, so the UI task decides the cadence from what
+ * it was last told rather than from a word two threads share. */
+static uint32_t cadence(void)
+{
+    uint32_t ms = s_ui.phase == PH_ONLINE  ? POLL_MS
+                : s_ui.phase == PH_WAKING  ? WAKE_POLL_MS
+                : s_ui.phase == PH_OFFLINE ? (s_ui.ip[0] ? POLL_MS * 3 : RESEARCH_MS)
+                : RESEARCH_MS;
+    /* A guarded key that has been turned into a question has to stop being one
+     * within ARM_MS even while the TV is being searched for at half-minute
+     * intervals, so the wakeup comes forward while one is armed. */
+    if (s_armed >= 0 && (uint32_t) ARM_MS < ms) {
+        ms = (uint32_t) ARM_MS;
+    }
+    return ms;
 }
 
 static esp_err_t init(void)
 {
-    s_lock = xSemaphoreCreateMutex();
-    s_cmds = xQueueCreate(8, sizeof(cmd_t));
-    if (!s_lock || !s_cmds) {
-        return ESP_ERR_NO_MEM;
-    }
     s_tv.phase = PH_SEARCH;
     s_tv.pair = PAIR_NONE;
     keep_load();
     snprintf(s_tv.note, sizeof(s_tv.note), "looking for the TV");
+    /* Both copies start where keep_load() left this one. init() runs on the UI
+     * task before any job exists, so this is the one moment the two may be
+     * written from the same place. */
+    s_ui = s_tv;
     return ESP_OK;
 }
 
@@ -1074,7 +1129,7 @@ static void event(const char *verb)
         plug_home();
     } else if (!strcmp(verb, "page")) {
         s_page = (s_page + 1) % N_PAGES;
-        s_dirty = true;
+        redraw();
     } else if (!strcmp(verb, "pair")) {
         post(CMD_PAIR, 0);
     } else if (!strcmp(verb, "wake")) {
@@ -1096,7 +1151,8 @@ static void event(const char *verb)
             if (s_armed != i || now - s_armed_us > (int64_t) ARM_MS * 1000) {
                 s_armed = i;
                 s_armed_us = now;
-                s_dirty = true;     /* the key becomes a question */
+                redraw();           /* the key becomes a question */
+                plug_every(cadence());  /* and stops being one on time */
                 return;
             }
             s_armed = -1;
@@ -1106,11 +1162,11 @@ static void event(const char *verb)
          * within the same command. */
         int level = tv_key_level(i);
         if (level) {
-            lock();
-            if (level > 0 && s_tv.volume < 100) s_tv.volume++;
-            if (level < 0 && s_tv.volume > 0)   s_tv.volume--;
-            unlock();
-            s_dirty = true;
+            /* The UI task's own copy, drawn immediately; the read-back
+             * corrects it within the same command. */
+            if (level > 0 && s_ui.volume < 100) s_ui.volume++;
+            if (level < 0 && s_ui.volume > 0)   s_ui.volume--;
+            redraw();
         }
         post(CMD_KEY, i);
     }
@@ -1118,32 +1174,48 @@ static void event(const char *verb)
 
 static void stop(void)
 {
-    /* The worker keeps running: it is the thing that notices the TV coming
-     * back, and a stop() that killed it mid-request would leave a socket
-     * half-open. It only draws while s_open is set. */
+    /* A job in flight is left to finish - killing one mid-request would leave
+     * a socket half-open - and the runtime drops what it publishes, so nothing
+     * lands on the app that took the screen. The taps nobody will send now go
+     * with it: a queue of keys for a TV you have walked away from is not a
+     * queue anybody wants played back when you return. */
     s_open = false;
+    s_pend_n = 0;
 }
 
 static void tick(void)
 {
     if (!s_open) {
-        /* First tick after view(): the worker starts here rather than in
-         * init() so a set that never opens this app never runs its search.
-         * 8 KiB of stack: the TLS handshake for the channel happens on it. */
+        /* First tick after view(): the work starts here rather than in init()
+         * so a set that never opens this app never runs its search, and the
+         * runtime's worker is not created for an app nobody looked at. */
         s_open = true;
-        if (!s_worker) {
-            xTaskCreate(worker, "samsung", 8192, NULL, 4, &s_worker);
-        }
+        s_pend_n = 0;
+        plug_every(cadence());
         redraw();
+        plug_submit(job, JOB_PERIODIC);
         return;
     }
     if (s_armed >= 0 && esp_timer_get_time() - s_armed_us >= (int64_t) ARM_MS * 1000) {
         s_armed = -1;       /* the question expired unanswered */
-        s_dirty = true;
-    }
-    if (s_dirty) {
-        s_dirty = false;
         redraw();
+    }
+
+    size_t n = 0;
+    const tv_t *got = plug_take(&n);
+    if (got && n == sizeof(*got)) {
+        s_ui = *got;
+        plug_every(cadence());   /* the phase may have changed the cadence */
+        redraw();
+        drain();                 /* the worker is free: send the next tap */
+        return;
+    }
+
+    /* A wakeup, and nothing waiting to be drawn: time to look again. */
+    if (s_pend_n) {
+        drain();
+    } else {
+        plug_submit(job, JOB_PERIODIC);
     }
 }
 

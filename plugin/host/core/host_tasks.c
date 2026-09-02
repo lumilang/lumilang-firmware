@@ -174,6 +174,12 @@ BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack,
         atexit(stacks_report);
     }
     s_total_stack += stack;
+    /* One line per task as it is created, so the total at exit can be read
+     * back to the things that asked for it rather than taken on trust. Which
+     * tasks a set creates, and when, is the whole of PLG-31's RAM argument. */
+    printf("@@TASK {\"name\":\"%s\",\"stack\":%u}\n",
+           s->name, (unsigned) stack);
+    fflush(stdout);
     snprintf(s_last_name, sizeof(s_last_name), "%s", name ? name : "");
 
     /* A host thread with the stack the plugin asked for, floored at what glibc
@@ -339,6 +345,8 @@ void host_task_refuse(int n)
     pthread_mutex_unlock(&s_lock);
 }
 
+int         host_task_created(void)   { return s_created; }
+uint64_t    host_task_stack_bytes(void) { return s_total_stack; }
 uint32_t    host_task_max_stack(void) { return s_max_stack; }
 const char *host_task_last_name(void) { return s_last_name; }
 

@@ -47,14 +47,6 @@
       "why": "esp_wifi_sta_get_ap_info() for the `net` verb's report of which access point the panel is associated with and how strong the signal is. This is the widest exception in the tree and the one that should not survive: the same header configures and disconnects the radio, so a plugin holding it can take the panel off the network of the house it is hanging in. It wants a read-only `radio` capability - four fields and no setter - which nothing has written yet."
     },
     {
-      "header": "freertos/FreeRTOS.h",
-      "why": "This plugin owns a worker task, because the work it does blocks for longer than a UI tick. There is no capability for the scheduler and there should not be: under PLG-1 a plugin is linked into the image, so it runs on the panel's own FreeRTOS rather than on one handed to it."
-    },
-    {
-      "header": "freertos/task.h",
-      "why": "This plugin owns a worker task, because the work it does blocks for longer than a UI tick. There is no capability for the scheduler and there should not be: under PLG-1 a plugin is linked into the image, so it runs on the panel's own FreeRTOS rather than on one handed to it."
-    },
-    {
       "header": "mbedtls/base64.h",
       "why": "IDF's base64 codec, for the same reason as a JSON parser: it transforms bytes the plugin already holds and reaches nothing."
     },

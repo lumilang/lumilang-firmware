@@ -17,14 +17,6 @@
     {
       "header": "esp_log.h",
       "why": "The tag and level for this plugin's own diagnostics. Declared rather than free because a log line is exactly where a credential leaks (BIZ-4), so the list of plugins that can write one is worth being able to read. A `log` capability carrying the redaction rule would retire this entry across the fleet."
-    },
-    {
-      "header": "freertos/FreeRTOS.h",
-      "why": "This plugin owns a worker task, because the work it does blocks for longer than a UI tick. There is no capability for the scheduler and there should not be: under PLG-1 a plugin is linked into the image, so it runs on the panel's own FreeRTOS rather than on one handed to it."
-    },
-    {
-      "header": "freertos/task.h",
-      "why": "This plugin owns a worker task, because the work it does blocks for longer than a UI tick. There is no capability for the scheduler and there should not be: under PLG-1 a plugin is linked into the image, so it runs on the panel's own FreeRTOS rather than on one handed to it."
     }
   ],
   "provides": [],
