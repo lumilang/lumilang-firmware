@@ -30,10 +30,12 @@
  */
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "lvgl.h"
 
 #include "lumilang.h"
@@ -43,7 +45,23 @@
 
 static const char *TAG = "settings";
 
-#define VIEW_MAX 3072
+/* The whole document, built in one pass. Measured rather than guessed, on the
+ * hardware path - the branch with the backlight row in it, which is the one
+ * this number has to hold: 2418 bytes before the clock block below and 2966
+ * with it, against a 3072 that had never been checked against either.
+ *
+ * 106 bytes of headroom is not headroom. Three of the values in this document
+ * are runtime strings and the longest of them is the SSID, which is up to 32
+ * characters and is JSON-escaped on the way in, so a network named with a
+ * quote in it can be four times its own length here. The margin this sheet
+ * actually had was closer to fifteen bytes, and what is on the other side of
+ * it is not a short sheet: snprintf truncates mid-key, lumilang refuses a
+ * document that does not parse, and DEV-9 correctly leaves the app on the
+ * glass - so the panel has a settings sheet that does nothing when you pull
+ * it down, on one network and not on another. Hence the size, and hence the
+ * check at the end of build(): the failure is cheap to state and expensive to
+ * find. The cost is 1 KB of .bss on a board with 320. */
+#define VIEW_MAX 4096
 static char s_view[VIEW_MAX];
 static lv_obj_t *s_sheet;
 static bool s_light = true;
@@ -103,6 +121,78 @@ static void build(void)
 
     const esp_app_desc_t *d = esp_app_get_description();
     const char *ver = d && d->version[0] ? d->version : "?";
+
+    /* The clock, and whether anything set it.
+     *
+     * This is here as a diagnostic and not because a settings sheet wants a
+     * clock on it. Every HTTPS fetch this panel makes is verified against the
+     * certificate bundle cap_https attaches, and at 1970 every certificate on
+     * earth is not yet valid - so a panel whose time never arrived cannot
+     * reach the store, cannot check for an update, and says
+     * ESP_ERR_HTTP_CONNECT, which is the first thing to fail after something
+     * upstream already has and means six different things. Whether the clock
+     * was ever set is the one question that separates them, and until now
+     * there was nowhere on the panel to ask it.
+     *
+     * The actual time, not a tick. `01 Jan 1970 00:04` explains itself to
+     * somebody standing in front of the glass in a way "not synced" does not,
+     * and one format is used for both cases deliberately: a person reads the
+     * year and knows, where two formats would be a second thing to trust.
+     *
+     * Read once, when the sheet is built, like every other row here - see the
+     * header. No timer, and the minute rather than the second is the same
+     * decision: this is an always-on wall panel, an ambient redraw carries
+     * UI-13's policy with it, and on a reflective panel a ticking clock in a
+     * sheet nobody has open is a full refresh a second for nobody. The sheet
+     * is opened, read and closed, and reopening it is the refresh. */
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    char when[32];
+    strftime(when, sizeof(when), "%d %b %Y   %H:%M", &tm);
+
+    /* The same test ui_lock.c and ui_clock.c already decide their `--:--` on,
+     * and it has to stay the same one or the panel would have two opinions
+     * about whether it knows the time. tm_year < 120 is "before 2020", which
+     * is a year no board reaches by counting up from its own boot.
+     *
+     * Asking the SNTP client directly would be the better question - it knows
+     * the difference between never asked, asked and waiting, and answered -
+     * and there is no way to put it from here that the host tier can also
+     * answer: plugin/host/shim/esp_netif_sntp.h declares esp_netif_sntp_init
+     * and nothing else, and panel/main is not allowed to know which tier it
+     * is compiled for. So the clock is its own evidence, which is what the
+     * row shows a person anyway. */
+    bool synced = tm.tm_year >= 120;
+
+    /* How long this board has been up, which is what makes the line above
+     * mean something. Synced, it bounds when the answer came: a panel up four
+     * minutes with a good clock got its time inside those four minutes.
+     * Unsynced, it is the fault's age - "no answer in 3 d" is a panel that is
+     * never going to get one, and "no answer in 8 s" is a panel that has not
+     * finished booting, and those want opposite reactions from whoever is
+     * standing there.
+     *
+     * The sync instant itself is not recoverable after the fact. The clock is
+     * stepped rather than slewed, so nothing on the board remembers the
+     * uptime at which it jumped, and deriving it from the offset gives the
+     * wall time of the boot and not of the step. */
+    int64_t up_s = esp_timer_get_time() / 1000000;
+    char uptime[16];
+    if (up_s < 90) {
+        snprintf(uptime, sizeof(uptime), "%d s", (int) up_s);
+    } else if (up_s < 60 * 90) {
+        snprintf(uptime, sizeof(uptime), "%d min", (int) (up_s / 60));
+    } else if (up_s < 48 * 3600) {
+        snprintf(uptime, sizeof(uptime), "%d h", (int) (up_s / 3600));
+    } else {
+        snprintf(uptime, sizeof(uptime), "%d d", (int) (up_s / 86400));
+    }
+
+    char sntp[40];
+    snprintf(sntp, sizeof(sntp), synced ? "answered, up %s" : "no answer in %s",
+             uptime);
+
 
 #if PANEL_SIM
     const char *light = "none on this board";
@@ -197,6 +287,44 @@ static void build(void)
         "{\"t\":\"label\",\"id\":\"set_net\",\"text\":\"%s\",\"s\":\"k\"}]}]},",
         net);
 
+    /* Directly under the Wi-Fi row, and there are two lines here rather than
+     * three because of what that row already says.
+     *
+     * "No time" and "no network" are different faults with the same symptom,
+     * so a person reading this has to be able to tell them apart - which is
+     * the third thing this block was going to state, until it turned out to
+     * be stated 50 px above it. `set_net` is the Wi-Fi row's value and it is
+     * already the SSID, "not connected" or "no network set up", read from the
+     * same `panel_wifi_is_connected()` that panel_wifi.c sets on
+     * IP_EVENT_STA_GOT_IP and clears on disconnect. That is a station with an
+     * address, which is exactly the question. Saying it twice on a sheet with
+     * room for four comfortable controls would cost a row to tell somebody
+     * something they can already see, so the three facts are three
+     * consecutive lines - network, time, whether anything set it - and only
+     * two of them are new.
+     *
+     * Text and not controls, in the same `info` shape the image block at the
+     * bottom of this sheet uses. It adds no touch target to a sheet already
+     * at its budget (TOUCH.md rule 1), and nothing here is tappable because
+     * there is nothing to do about it from here: the row above is where a
+     * network gets fixed, and SNTP either answers or does not.
+     *
+     * No escaping, unlike the SSID in that row. Both of these are built here
+     * from a fixed format and a bounded set of words - strftime in the C
+     * locale, an integer, and one of two literals - so no quote can reach the
+     * document. The SSID is escaped because it is whatever a router
+     * broadcast; these are not. */
+    n += snprintf(s_view + n, VIEW_MAX - n,
+        "{\"t\":\"col\",\"w\":\"fill\",\"s\":\"info\",\"gap\":\"0.3mm\","
+        "\"children\":["
+        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
+        "{\"t\":\"label\",\"text\":\"time\",\"s\":\"k\"},{\"t\":\"spacer\"},"
+        "{\"t\":\"label\",\"id\":\"set_time\",\"text\":\"%s\",\"s\":\"v\"}]},"
+        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
+        "{\"t\":\"label\",\"text\":\"sntp\",\"s\":\"k\"},{\"t\":\"spacer\"},"
+        "{\"t\":\"label\",\"id\":\"set_sntp\",\"text\":\"%s\",\"s\":\"v\"}]}]},",
+        when, sntp);
+
     /* How the person gets around: swipe from the edges, a bar of buttons, or
      * a tab at the bottom edge (navbar.h). One row that cycles, because three
      * radio rows would push the restart button below the glass on the 2.4"
@@ -273,7 +401,21 @@ static void build(void)
         "\"s\":\"warn\",\"text\":\"Restart\","
         "\"on\":{\"tap\":{\"emit\":\"" V_RESTART "\"}}}");
 
-    snprintf(s_view + n, VIEW_MAX - n, "]}}");
+    n += snprintf(s_view + n, VIEW_MAX - n, "]}}");
+
+    /* snprintf reports what it *would* have written, so this is the one place
+     * that can tell a full document from a truncated one - after which the
+     * evidence is gone and all anybody has is JSON that stops mid-key. Worth
+     * a line because the failure it names is invisible: lumilang_render_into()
+     * below would refuse the document, DEV-9 would correctly leave the app on
+     * the glass, and the panel would have a settings sheet that does nothing
+     * when you pull it down. Not a truncation guard - the buffer is sized for
+     * the sheet - a statement of which of the two failures happened. */
+    if (n >= VIEW_MAX) {
+        ESP_LOGE(TAG, "the settings sheet needs %d bytes and VIEW_MAX is %d - "
+                      "what follows is a truncated document and it will not "
+                      "parse", n + 1, VIEW_MAX);
+    }
 }
 
 bool ui_settings_visible(void)
