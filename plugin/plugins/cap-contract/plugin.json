@@ -8,15 +8,47 @@
   "symbol": "cap_contract_api",
   "summary": "Runs the capability contract against the real capabilities, on the device, so the host harness's doubles can be held to the same answers.",
   "requires": [
-    { "cap": "control", "range": "^1.0" },
-    { "cap": "https", "range": "^1.0" },
-    { "cap": "ssdp", "range": "^1.0" },
-    { "cap": "store", "range": "^1.0" },
-    { "cap": "tcp", "range": "^1.0" },
-    { "cap": "tls", "range": "^1.0" },
-    { "cap": "wasm", "range": "^0.1" }
+    {
+      "cap": "control",
+      "range": "^1.0"
+    },
+    {
+      "cap": "https",
+      "range": "^1.0"
+    },
+    {
+      "cap": "ssdp",
+      "range": "^1.0"
+    },
+    {
+      "cap": "store",
+      "range": "^1.0"
+    },
+    {
+      "cap": "tcp",
+      "range": "^1.0"
+    },
+    {
+      "cap": "tls",
+      "range": "^1.0"
+    },
+    {
+      "cap": "wasm",
+      "range": "^0.1"
+    }
   ],
   "provides": [],
+  "defects": [
+    {
+      "rule": "PLG-4",
+      "what": "requires wasm ^0.1 and this tree publishes 0.2.0, so the composer refuses it. `plugin/host/README.md` still documents `plugc build cap-contract --name contract`, which cannot work.",
+      "why": "Not a decision - a regression. adc48ab moved the wasm capability to 0.2 and did not move this range with it, and nothing asked, because a plugin in no set is never resolved. Declared rather than fixed here because bumping the range is a claim about whether the contract cases still compile against the 0.2 surface, and that has not been linked.",
+      "severity": "blocks",
+      "check": "compose",
+      "issue": 74,
+      "since": "2026-09-02"
+    }
+  ],
   "uses": [
     {
       "header": "cap_contract.h",

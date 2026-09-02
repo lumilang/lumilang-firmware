@@ -68,6 +68,32 @@ something that fails:
      must declare in its manifest that it does. It may never *emit* one: a
      document that could forge `sys.back` could make the panel navigate on a
      tap, which is the one thing the reserved prefix exists to prevent.
+  8. A plugin that breaks a rule says so, and a plugin that says so still
+     breaks it. `plugin.json` carries `defects` - what is knowingly wrong, the
+     rule it breaks, why it is tolerated, the issue tracking it and the date.
+     Three things follow, and the third is what stops the list becoming a
+     dumping ground: an *undeclared* violation still fails, because the field
+     is for things somebody decided about and never a way to silence a check;
+     a declaration is well-formed against plugin/plugin.schema.json, which is
+     where the argument for the whole design is written; and a declaration for
+     a rule the plugin no longer breaks fails too, because a stale entry is
+     the reason nobody looks again.
+
+     The count is printed on every run, the way PLAB-4 prints an image size: a
+     number nobody prints is a number nobody defends, so it can only fall
+     deliberately.
+
+     What *cannot* go in that field matters as much. A defect uicheck measures
+     on every render belongs in the document as a `note` (lumilang/TOUCH.md rule
+     17), where it is re-measured rather than remembered; copying it here
+     would replace a computation with a recollection. This field is for
+     whole-plugin facts nothing computes.
+
+     The other half of the same question - whether a plugin can reach the
+     user's network - is *derived* from `requires` and may not be written at
+     all. plugin/plugc.py's REACH table says what each capability lets a
+     plugin address, this file refuses a capability that is not in it, and
+     `plugc trust` prints the result. (PLG-34)
 Runs on a host in milliseconds. No toolchain, no device.
 """
 
@@ -843,6 +869,126 @@ def check_manifests(fail):
     print(f"manifests: {len(manifests('*/plugin.json', PLUGINS))} plugin(s) well-formed")
 
 
+# --- statement 8 ----------------------------------------------------------
+# @req PLG-34
+
+SCHEMA = ROOT / "plugin" / "plugin.schema.json"
+
+sys.path.insert(0, str(ROOT / "plugin"))
+import plugc  # noqa: E402  - the composer is the authority on what a set is
+
+
+def recheck_compose(pid):
+    """Is this plugin still un-composable? The refusal, or None.
+
+    The only automatic re-check in the tree today, and the shape every future
+    one takes: a function of a plugin id that returns why it is broken, or
+    None. It costs nothing - resolution is arithmetic over manifests - and it
+    answers the question nothing else asks, because `plugc resolve` is only
+    ever run against sets somebody chose. A plugin in no set was never
+    resolved, which is how two of them came to name capability versions this
+    tree does not publish and stay green for weeks (#74).
+    """
+    try:
+        plugc.resolve([pid])
+        return None
+    except plugc.Refused as e:
+        return str(e)
+
+
+# A `defects` entry's `check` field names one of these, or `manual`. Growing
+# this dict is how a manual entry becomes a checked one - the node ceiling and
+# the touch floor are both mechanical enough to land here, once each has one
+# home for its constant and a way to be asked per plugin without a render.
+CHECKS = {"compose": recheck_compose}
+
+
+def check_trust(fail):
+    """The declaration is honest: complete, well-formed, and still true.
+
+    Three failures, and the third is the one that keeps this from becoming a
+    dumping ground:
+
+      an undeclared violation still fails      - the flag is for things
+                                                 somebody decided about, never
+                                                 a way to silence a check
+      a declaration is well-formed             - a rule, a measurement, an
+                                                 argument, an issue and a date,
+                                                 enforced by the schema
+      a declaration that is no longer true fails - a stale entry is worse than
+                                                 none, because it is the reason
+                                                 nobody looks again
+    """
+    caps, plugins, index = plugc.load()
+
+    # The manifest schema, applied. It is where the argument for this design is
+    # written, and a schema nothing validates against is a document.
+    try:
+        import jsonschema
+    except ImportError:
+        print("manifests: SCHEMA NOT CHECKED - jsonschema is not installed "
+              "here. lumilangcheck needs it too, so this is a broken environment "
+              "rather than an optional extra.")
+    else:
+        schema = json.loads(SCHEMA.read_text())
+        jsonschema.Draft7Validator.check_schema(schema)
+        v = jsonschema.Draft7Validator(schema)
+        for d, p in manifests("*/plugin.json", PLUGINS):
+            for e in sorted(v.iter_errors(p), key=lambda e: list(e.path)):
+                where = "/".join(str(x) for x in e.path) or "(root)"
+                fail(f"{d.name}/plugin.json is not a valid manifest at "
+                     f"{where}: {e.message}")
+
+    # Every capability is classified, so that a new one costs a decision. An
+    # unclassified capability would read as `none` - the answer that needs the
+    # least thought and is wrong most expensively.
+    missing = plugc.unclassified(index, plugins)
+    if missing:
+        fail("no reach is classified for " + ", ".join(missing)
+             + ". Add it to plugin/plugc.py REACH with the argument, or the "
+               "store will tell a person this plugin reaches nothing.")
+
+    for pid in sorted(plugins):
+        p = plugins[pid]
+        declared = {}
+        for d in p.get("defects", []):
+            if d["check"] != "manual" and d["check"] not in CHECKS:
+                fail(f"{pid} declares a defect checked by {d['check']!r}, "
+                     f"which is not one of {sorted(CHECKS)} or 'manual'. An "
+                     f"invented check name is an entry nothing re-runs.")
+            declared.setdefault(d["check"], []).append(d)
+
+        for name, run in sorted(CHECKS.items()):
+            why = run(pid)
+            if why and name not in declared:
+                fail(f"{pid} fails the {name} check and declares nothing: "
+                     f"{why}\n     A violation nobody decided about is not "
+                     f"tolerated, it is unnoticed. Fix it, or declare it in "
+                     f"{pid}/plugin.json under `defects` with an issue and a "
+                     f"date.")
+            if not why and name in declared:
+                fail(f"{pid} declares a defect checked by {name} "
+                     f"(#{declared[name][0]['issue']}, since "
+                     f"{declared[name][0]['since']}) and no longer fails that "
+                     f"check. Remove the entry and close the issue; a stale "
+                     f"declaration is worse than none, because it is the "
+                     f"reason nobody looks again.")
+
+    # The count, printed on every run. A budget nobody prints is a budget
+    # nobody defends (PLAB-4), and a count of known defects is the same thing:
+    # printed here it can only fall deliberately, and a diff that raises it has
+    # to say so out loud.
+    blocks = sum(len(plugc.defects(p, "blocks")) for p in plugins.values())
+    degrades = sum(len(plugc.defects(p, "degrades")) for p in plugins.values())
+    unchecked = sum(1 for p in plugins.values()
+                    for d in p.get("defects", []) if d["check"] == "manual")
+    un = [pid for pid in sorted(plugins) if plugc.untrusted(pid, plugins, index)]
+    print(f"trust: {blocks + degrades} declared defect(s) in {len(plugins)} "
+          f"plugins - {blocks} blocking, {degrades} degrading, {unchecked} "
+          f"with no automatic re-check; {len(un)} plugin(s) can reach a "
+          f"network ({', '.join(un)})")
+
+
 def main():
     bad = []
 
@@ -859,6 +1005,7 @@ def main():
     check_system_verbs(fail)
     check_platform_doubles(fail)
     check_manifests(fail)
+    check_trust(fail)
 
     for msg in bad:
         print("\nFAIL " + msg)
