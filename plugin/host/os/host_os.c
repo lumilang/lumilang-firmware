@@ -38,48 +38,13 @@
 #include "lumilang_dump.h"
 #include "freertos/task.h"
 #include "host_board.h"
+#include "host_os_env.h"
 #include "panel.h"
 #include "platform.h"
 #include "plug.h"
 #include "png_write.h"
 
 void app_main(void);
-
-/* ----------------------------------------------------------- the scenario */
-
-/* A board the probe has measured. Every key is the one panel_config.c reads,
- * written from here rather than through panel_config_store() on purpose: a
- * scenario that had to go through the OS's own writer could only ever
- * describe boards the OS's own writer can produce, and the interesting cases
- * - a namespace with no `id`, an rgb map with no pixel clock, a width of
- * zero - are exactly the ones it cannot. */
-static void store_board(int w, int h, const char *id)
-{
-    fake_nvs_put_str("panelcfg", "id", id);
-    fake_nvs_put_str("panelcfg", "ctrl", "ILI9488");
-    fake_nvs_put_i32("panelcfg", "bus", (int32_t) PANEL_BUS_I80);
-    fake_nvs_put_i32("panelcfg", "w", w);
-    fake_nvs_put_i32("panelcfg", "h", h);
-    fake_nvs_put_i32("panelcfg", "dw", 16);
-    static const int sig[7] = {18, 48, 45, -1, -1, 46, -1};
-    for (int i = 0; i < 7; i++) {
-        char k[8];
-        snprintf(k, sizeof(k), "s%d", i);
-        fake_nvs_put_i32("panelcfg", k, sig[i]);
-    }
-    static const int data[16] = {47, 21, 14, 13, 12, 11, 10, 9,
-                                 3, 8, 16, 15, 7, 6, 5, 4};
-    for (int i = 0; i < 16; i++) {
-        char k[8];
-        snprintf(k, sizeof(k), "d%d", i);
-        fake_nvs_put_i32("panelcfg", k, data[i]);
-    }
-    fake_nvs_put_u8("panelcfg", "swap_xy", 1);
-    fake_nvs_put_u8("panelcfg", "mirror_y", 1);
-    fake_nvs_put_u8("panelcfg", "bgr", 1);
-    fake_nvs_put_i32("panelcfg", "tsda", 38);
-    fake_nvs_put_i32("panelcfg", "tscl", 39);
-}
 
 /* ------------------------------------------------------- the watchdog
  *
@@ -247,7 +212,7 @@ int main(int argc, char **argv)
         fake_ota_set_state(1 /* ESP_OTA_IMG_PENDING_VERIFY */);
     }
     if (provisioned) {
-        store_board(w, h, "dlc35010r");
+        host_os_store_board(w, h, "dlc35010r");
     }
     if (creds) {
         fake_nvs_put_str("wifi", "ssid", ssid);
