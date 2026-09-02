@@ -273,6 +273,19 @@ const char *probe_pin_observe_ex(int gpio, int *out_mv,
                                  probe_pin_reading_t *out);
 void probe_pins_observe_all(void);
 
+/* Characterise a pin rather than name it: how stiff the external network is
+ * (the digital comparator, every GPIO), what it is made of (the ADC, where
+ * the chip has one), and how big it is (RC timing, every GPIO). -1 sweeps
+ * every pin the chip does not reserve; a board file, where one is known,
+ * annotates each record with the role it claims for that pin so a recorded
+ * run can be scored against a netlist. Drives nothing: internal pulls only.
+ * @req HW-12 */
+void probe_pins_characterise(int only_gpio, const probe_board_t *board);
+/* Why an internal pull must not be left on this pin in this direction, or
+ * NULL when it is safe. Straps only - a pull left on one across a reset
+ * changes the next boot rather than the current measurement. @req HW-12 */
+const char *pinchar_pull_hazard(int gpio, bool pull_down);
+
 /* Find an I2C touch bus nobody wrote down: narrow to externally pulled-up
  * pins by measurement, then confirm by scanning them for a controller that
  * answers. probe_find_touch_int needs a finger, so it asks for one. */

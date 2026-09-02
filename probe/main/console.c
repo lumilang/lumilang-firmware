@@ -425,6 +425,7 @@ static const char *HELP[] = {
     "touch [seconds]   draw a target and check where taps land",
     "pins <role> [brd] propose a pin for a role, eliminating those in use",
     "observe [pin]     measure what is holding a pin, or sweep them all",
+    "charac [pin]      characterise pins: stiffness, impedance class, capacitance",
     "findtouch         find an I2C touch bus by its pull-ups, then confirm it",
     "findint [seconds] find the touch INT line by what moves under a finger",
     "match [sda] [scl] name every board known to use that touch bus",
@@ -578,6 +579,19 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
                         "touch_sda touch_scl touch_int\"}");
         } else {
             probe_pins_suggest(arg, b);
+        }
+    } else if (strcmp(buf, "charac") == 0) {
+        /* @req HW-12. The board file, when one matched, rides along so every
+         * record carries the role a human traced from a schematic beside the
+         * class this measured. That is what makes a pasted transcript a
+         * score against a netlist rather than a list of numbers. */
+        int n;
+        char *p2 = arg;
+        const probe_board_t *b = probe_pin_matched_file();
+        if (next_int(&p2, &n)) {
+            probe_pins_characterise(n, b);
+        } else {
+            probe_pins_characterise(-1, b);
         }
     } else if (strcmp(buf, "observe") == 0) {
         int n;
