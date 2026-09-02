@@ -16,8 +16,37 @@ static const char *TAG = "ui";
 
 static lv_obj_t *s_screen, *s_time, *s_msg, *s_bar, *s_update_btn;
 
+/* The screen this file owns can be deleted by somebody else, and until now
+ * nothing here noticed.
+ *
+ * lumilang_render() replaces the active screen and deletes the one it replaced,
+ * which is right: a document owns the screen while it is on it. What was
+ * missing is the other half. These provisioning screens are built once at
+ * boot and then handed over to the set - main.c calls ui_lock_show() and then
+ * plug_home() - so the first plugin view deletes whichever of them was
+ * showing, while this file still holds pointers into it. Its lv_timer keeps
+ * firing and writes a label that is not there any more.
+ *
+ * On the bench it never happened: PANEL_SIM boots straight into the set and
+ * none of these screens is ever created. On hardware it happens on every boot
+ * of a provisioned board, about a second in, and the failure is a read of
+ * freed memory - so it is a crash on a good day and a wrong pixel on a bad
+ * one. Found by `harness.py os` (PLG-30), which is the first thing that ever
+ * ran this path outside a panel.
+ *
+ * @req PLG-30 */
+static void forget(lv_event_t *e)
+{
+    (void) e;
+    s_screen = s_time = s_msg = s_bar = s_update_btn = NULL;
+}
+
 static void redraw(lv_timer_t *t)
 {
+    (void) t;
+    if (!s_screen) {
+        return;                 /* the set has the screen; see forget() */
+    }
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
@@ -59,7 +88,8 @@ void ui_ota_progress(int pct, const char *state)
 
 static void poll_ota(lv_timer_t *t)
 {
-    if (s_pct < 0) {
+    (void) t;
+    if (!s_screen || s_pct < 0) {
         return;
     }
     lv_label_set_text(s_msg, s_state);
@@ -122,6 +152,8 @@ void *ui_clock_create(void)
     l = lv_label_create(lock);
     lv_label_set_text(l, LV_SYMBOL_EYE_CLOSE "  Lock");
     lv_obj_center(l);
+
+    lv_obj_add_event_cb(s_screen, forget, LV_EVENT_DELETE, NULL);
 
     lv_timer_create(redraw, 500, NULL);
     lv_timer_create(poll_ota, 200, NULL);

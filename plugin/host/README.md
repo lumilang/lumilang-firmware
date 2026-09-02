@@ -1,12 +1,16 @@
 # The host plugin harness
 
 <!-- @req PLG-21 -->
+<!-- @req PLG-30 -->
 
 A plugin, built and run on the machine you are editing it on, in the time it
 takes to notice you pressed a key.
 
     python3 plugin/host/harness.py test calculator
     python3 plugin/host/harness.py render calculator --size 320x240,466x466 --png /tmp/calc
+    python3 plugin/host/harness.py os --size 320x240 --png /tmp/os --dump /tmp/os
+
+And, since PLG-30, the operating system with it.
 
 The emulator remains the only thing that can say a set links for the target,
 fits the flash budget, boots, and drives real capabilities. It is a poor place
@@ -37,6 +41,27 @@ renders one document at 320x240, 480x320 and a round 466x466 and dumps all
 three trees. That is not a faster version of something the emulator does; the
 emulator has one machine with one panel, and a second geometry is a second
 image.
+
+**Tier 2b — the operating system.** `harness.py os`. `panel/main/*.c`
+compiled unchanged - the same thirteen sources the firmware builds, minus the
+two a host replaces - against the same shims, the platform doubles in
+`plugin/host/platform/`, and a `plugin/host/board/host_board.c` answering
+`board.h` out of the harness framebuffer. `app_main()` runs, in its own order:
+`panel_config_load()` reads a store a scenario wrote, `panel_setup_start()`
+opens the console WEB-3's configuration arrives on, `panel_display_start()`
+brings the panel up, the set starts, and `plug_home()` puts a view on the
+screen. Out come the same PNG and the same `@@W` tree dump `render` writes.
+Measured on the lab: **7.2 s cold** including the one-off host LVGL build of
+459 objects, **0.39 s warm** and 0.85 s warm after an edit to `main.c`, with
+23-41 ms to run.
+
+A scenario is the state of the doubles at the moment `app_main()` is called,
+and that is the whole of it: a fresh board is an empty store, an image on
+probation is an OTA state, a network that never answers is a join nobody
+scripted. So `--fresh` boots the path that waits thirty seconds on the console
+for a pin map rather than driving one it is guessing at - thirty seconds of
+harness time, which is no wall time at all - and `--no-creds` boots the one
+that brings up an access point and serves the provisioning page.
 
 **Tier 3 — the emulator.** Unchanged, and still the only tier whose answer is
 about the product.
@@ -243,6 +268,195 @@ have seen the body the plugin handed over and reported it correct, because the
 plugin was correct. That bug lived inside the capability's own transport, and
 only a mock **server** or the contract run against the real capability can
 reach it. Worth knowing before trusting a green POST assertion.
+
+
+## What the OS tier cannot see
+
+Everything in "What this cannot catch" above still applies, unchanged: the
+host is 64-bit, there is no scheduler, the linker is not the target's, and
+LVGL is configured from the target's configuration without being the target
+build. Booting the operating system rather than a plugin adds these.
+
+**There is no flash.** NVS is a table in memory. A key written here is written
+instantly, cannot fail for wear, cannot be lost between `nvs_commit()` and the
+next boot, and cannot be corrupted by a power cut halfway through. The double
+models a restart - `fake_nvs_restart()` keeps the store and drops the handles,
+which is the difference NVS exists for - and models nothing about the medium.
+Page compaction, encryption, a partition that has run out of free pages
+because it was truncated: all of those are answers a scenario can *ask* for
+and none of them can happen on their own.
+
+**There is no partition table and no bootloader.** `esp_ota_get_running_partition()`
+returns a handle the OS never looks inside, because on this tier there is
+nothing to look at: no second app slot, no ota_data, no offsets, no
+`esp_partition` at all. Probation and rollback are modelled as the state
+machine the bootloader would have left behind, not as one - so
+`panel_ota_confirm()` can be watched deciding, and an image that would not
+boot is an image this tier calls installed. OTA-2's signing does not exist
+here and neither does the writing of an app slot; what runs is the decision
+code around the download, which was the point.
+
+**There is no radio.** A scan answers a list a scenario wrote and a join
+succeeds because a scenario said so. Nothing here can see an authmode this
+build cannot negotiate, a driver that wedges, a router that answers ARP and
+drops TLS, a channel that is busy, or the several seconds a real association
+takes. The host's own network is never touched - no `nmcli`, no `iw`, nothing
+under `/sys/class/net`, and no listening socket - which is a rule rather than
+an omission: a test that wanted a real radio would need a radio, and a harness
+that bound port 80 would fail on a machine where something else already had
+it.
+
+**There is no panel.** `panel_display.c` is 397 lines of esp_lcd, two touch
+controllers, an RGB bus and a DMA-capable heap, and none of them run.
+A configuration that would put the backlight on the wrong pin, shift a frame
+by one pixel clock, or drive an i80 map under RGB names is a configuration
+this tier accepts without comment. What is checked above `board.h` is the
+application; what is below it is tier 3's and the bench's.
+
+**There is no console and no UART.** `panel_setup.c`'s reader is fed bytes by
+a scenario, so its line assembly and its parser run for real - including
+WEB-3's refusal of a configuration addressed to a different board - but baud
+rates, framing errors and the driver's own ring do not exist. On a board this
+UART also carries `ESP_LOGx`, so a log line and a protocol line share a wire
+there and do not here.
+
+**There is no second core and no preemption.** `xTaskCreatePinnedToCore()`
+records the core and ignores it, exactly as priority is recorded and ignored.
+main.c pins the LVGL task to core 0 and that is a real decision about keeping
+the draw loop off the core the radio's tasks live on; it is simply not a
+decision this tier can execute or check. `portENTER_CRITICAL` is a no-op,
+which means every bug the spinlocks in `net_console.c` were put there to
+prevent is a bug this tier cannot have.
+
+**A double sits at the binding.** It records what the OS *passed*, not what
+went out - the same limit `cap_https`'s double has, and for the same reason.
+`fake_ota_last_url()` says which URL the OS asked for and
+`fake_ota_last_verified()` says whether it attached a certificate bundle;
+neither says anything about what a server would have answered.
+
+### One thing it *can* see, which the list above would have you doubt
+
+"There is no memory pressure" is true of the C heap and **false of LVGL's**.
+`CONFIG_LV_MEM_SIZE_KILOBYTES` comes out of the target's own `sdkconfig`
+through `plugin/host/lvconf.py`, so LVGL allocates from a pool of exactly the
+size it has on the panel - 64 KB on this project - and a screen that does not
+fit there does not fit here either. `harness.py os` reports the pool's state
+on every run.
+
+That mattered on the first day. LVGL halts rather than returning NULL when its
+pool runs out (`LV_ASSERT_MALLOC` is `LV_ASSERT_HANDLER` is `while(1);`, which
+is the right default on a panel and a hang here), so the harness carries a
+wall-clock watchdog and reports the heap instead of appearing not to finish.
+
+## What the OS tier found on its first day
+
+Both of these are on paths `PANEL_SIM` never takes, which is the argument for
+the tier: the emulator boots straight into the composed set, so
+`panel_config_load()`, `panel_setup_start()`, the provisioning screens and the
+probation check had never been executed anywhere but on a board.
+
+- **A use-after-free on every boot of a provisioned board.** `main.c` builds
+  `ui_clock`, `ui_lock` and `ui_wifi`, shows one, and then calls `plug_home()`.
+  `lumilang_render()` deletes the screen it replaces - correctly; a document owns
+  the screen while it is on it - and the deleted screen's `lv_timer` keeps
+  firing into freed labels about a second later. Fixed here, minimally: each
+  screen forgets its widgets on `LV_EVENT_DELETE` and its timers check before
+  drawing.
+
+- **The OS exhausts LVGL's heap before a plugin can draw.** The three
+  provisioning screens hold about 40% of the 64 KB pool for the life of the
+  boot. Opening the calculator's keypad on a 320x240 panel takes the rest:
+  100% used, 0 bytes in the largest free block, and LVGL halts. On a wall that
+  is a frozen panel with no message. Not fixed - whether `main.c` may keep
+  three screens resident is a question about the product - and it is why
+  PLG-30 is `gap`.
+
+- **The provisioning screens are unreachable at boot.** `main.c` shows
+  `ui_lock` or `ui_wifi` and then calls `plug_home()` with nothing in between,
+  and `lumilang_render()` deletes the screen it replaces - so the screen a board
+  "comes up on" is on for no frames at all. A board with no credentials shows
+  the set's home screen, not the one that fixes that. The rest of that path
+  does work, and the doubles show it: the access point goes up as
+  `panel-setup-2234` and the portal serves its page. It is the screen that
+  never appears. Same design question as the heap, and not fixed here either.
+
+- **`panel_config_t.diagonal_mm` is written by nothing and read by nothing.**
+  `panel_dpi()` is built around it, `panel.h` says it comes from the board
+  file or from WEB-3's flashing page, and `panel_config_store()` never writes
+  it while `panel_config_load()` never reads it. So every board on the
+  hardware path lays out at the stated 150 dpi default, and every millimetre
+  in `lumilang/TOUCH.md` is off by whatever that board's real density is. Only
+  the bench sets it, from `BOARD_DIAGONAL_MM`. Recorded rather than fixed.
+
+- **`panel_wifi.c` and `panel_ota.c` call `esp_restart()` without declaring
+  it.** They get the declaration through `freertos/FreeRTOS.h`, which on the
+  target includes `esp_system.h` by way of `portmacro.h`. The shim now mirrors
+  that include deliberately and says why; left implicit, both files would
+  build against an implicit declaration and be one compiler version away from
+  an error nobody could explain.
+
+## The platform doubles
+
+<!-- @req PLAB-16 -->
+
+`plugin/host/fakes/` stands between a *plugin* and the device.
+`plugin/host/platform/` stands between the *operating system* and the device,
+which is a lower and wider line: NVS, the radio, the update path, the clock,
+the provisioning server and the setup console. Seven bindings, 62 functions,
+listed in `plugin/host/platform/bindings.json`.
+
+They are held to the same four properties, and the register is what makes the
+fourth checkable. A capability's surface is its `capability.json`; a platform
+binding's is an ESP-IDF header, which is in the lab, so `test_boundaries.py`
+reads it. Three directions come out of that:
+
+- a double that has **grown** a function lets the OS be written against a
+  binding the device does not offer;
+- a double that has **lost** one means the binding grew and nothing noticed;
+- a name that is in the double, in the shim and in the register but **not in
+  ESP-IDF** is three copies of an invention agreeing with each other. That
+  third one could not be checked at all for the capability doubles, because
+  there is no external original to check them against.
+
+The shim headers are checked as tightly as the doubles: a header wider than
+its double is a call that compiles and does not link, and the compile is where
+a person is looking.
+
+**Refusal is the default, and its shape is not uniform.** An outcome nobody
+scripted - a scan, a join, a manifest, a time sync - is a refusal, so the
+paths nobody writes a test for are the ones running unless a test says
+otherwise. A scan with nothing scripted answers `ESP_ERR_NOT_FOUND` and not an
+empty list, because "there are no networks here" is a different fact and the
+OS shows a different screen for each. A *configuration* call is not refused:
+`esp_wifi_init()` and `esp_netif_init()` report the absence of hardware on a
+device by aborting rather than by returning something a caller routes around,
+so a double that refused them would be testing `ESP_ERROR_CHECK` rather than
+the OS. Each of those carries a fault injector instead, so the refusal stays
+reachable.
+
+**One binding is not a model.** `panel_config.c` is 350 lines of key names,
+defaults and validation over `nvs_get_*` - pure logic with the platform at the
+leaf - so `fake_nvs.c` declares
+
+    @double-uses-real panel/main/panel_config.c
+
+and the harness compiles that file unchanged. `store_url.c` needs no double at
+all: it has no platform under it, which is why it already had a host test
+before any of this existed.
+
+**And two of the seven bindings are not in PLAB-16's table.** They are
+required by it anyway: `panel_wifi.c`'s unprovisioned path does not compile
+without `esp_http_server`, and `panel_setup.c` does not compile without a
+UART, a chip identity and a binary semaphore. That is a finding about the
+issue rather than a decision about the harness, and it is recorded in
+`bindings.json` where the next person will meet it.
+
+One fidelity limit worth stating where it will be read: FreeRTOS publishes
+`xSemaphoreTake` and its three neighbours as macros over the queue API, not as
+functions, so there is no prototype to compare. The register lists them under
+`macros` and the check on the IDF side is that the name is there and spelled
+this way - weaker than the function check, and the strongest true statement
+available.
 
 ## Time, and tasks
 

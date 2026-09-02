@@ -1,0 +1,36 @@
+#pragma once
+/* @req PLG-30
+ *
+ * What the OS driver may ask the host board for.
+ *
+ * board.h is the seam the panel is behind, and this is the other side of it.
+ * Everything the OS knows about its display it learns through board.h and
+ * panel_display_start(); everything the harness knows about what was drawn it
+ * learns here.
+ */
+#include <stdint.h>
+
+/* The framebuffer, w*h*3, top row first - the same layout tier 2's
+ * host_render.c keeps, so plugin/host/render/png_write.c writes both. NULL
+ * before panel_display_start() has been called, which is a state a test can
+ * assert on: an OS that draws before it has a panel has got its boot order
+ * wrong. */
+const uint8_t *host_board_rgb(void);
+int host_board_width(void);
+int host_board_height(void);
+
+/* Whether the OS turned the backlight on, and how many times it changed its
+ * mind. main.c's boot order says the panel comes up before Wi-Fi is thought
+ * about, "because a board that shows nothing while it thinks about Wi-Fi
+ * looks broken" - and this is the only place that claim is checkable without
+ * a person looking at a board. */
+int  host_board_backlight_changes(void);
+bool host_board_backlight(void);
+
+/* The shape the panel is, which no framebuffer can say and no panel_config_t
+ * carries. Same argument as tier 2's --shape: 466x466 is a round AMOLED or a
+ * square one and only a person knows which. */
+void host_board_set_shape(const char *shape);
+
+/* Forget everything, for a driver that boots the OS more than once. */
+void host_board_reset(void);

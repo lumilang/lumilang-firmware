@@ -37,6 +37,36 @@ static char s_ssid[33];
 static panel_wifi_ap_t s_aps[PANEL_WIFI_SCAN_MAX];
 static int             s_aps_n;
 
+/* The screen this file owns can be deleted by somebody else, and until now
+ * nothing here noticed.
+ *
+ * lumilang_render() replaces the active screen and deletes the one it replaced,
+ * which is right: a document owns the screen while it is on it. What was
+ * missing is the other half. These provisioning screens are built once at
+ * boot and then handed over to the set - main.c calls ui_lock_show() and then
+ * plug_home() - so the first plugin view deletes whichever of them was
+ * showing, while this file still holds pointers into it. Its lv_timer keeps
+ * firing and writes a label that is not there any more.
+ *
+ * On the bench it never happened: PANEL_SIM boots straight into the set and
+ * none of these screens is ever created. On hardware it happens on every boot
+ * of a provisioned board, about a second in, and the failure is a read of
+ * freed memory - so it is a crash on a good day and a wrong pixel on a bad
+ * one. Found by `harness.py os` (PLG-30), which is the first thing that ever
+ * ran this path outside a panel.
+ *
+ * @req PLG-30 */
+static void forget(lv_event_t *e)
+{
+    (void) e;
+    s_screen = s_pick = s_enter = NULL;
+    s_list = s_status = s_ta = s_who = s_msg = s_scan_btn = NULL;
+    /* The poll timer is not deleted here. It is deleted by poll_scan() when
+     * the scan it is waiting for finishes, and a scan that is in flight is
+     * still in flight - what changes is only that there is nowhere to put the
+     * answer, which fill_list() now checks. */
+}
+
 /* ------------------------------------------------------------ the two pages */
 
 static void show_pick(void)
@@ -95,6 +125,9 @@ static void on_pick(lv_event_t *e)
 
 static void fill_list(void)
 {
+    if (!s_screen) {
+        return;                 /* the set has the screen; see forget() */
+    }
     s_aps_n = panel_wifi_scan_result(s_aps, PANEL_WIFI_SCAN_MAX);
 
     lv_obj_clean(s_list);
@@ -142,6 +175,9 @@ static void poll_scan(lv_timer_t *t)
 
 static void start_scan(void)
 {
+    if (!s_screen) {
+        return;                 /* the set has the screen; see forget() */
+    }
     lv_label_set_text(s_status, "Looking for networks...");
     lv_obj_add_state(s_scan_btn, LV_STATE_DISABLED);
     if (!panel_wifi_scan_start()) {
@@ -288,6 +324,8 @@ void *ui_wifi_create(void)
     lv_keyboard_set_textarea(kb, s_ta);
     /* The tick on a keyboard means "done", and people press it. */
     lv_obj_add_event_cb(kb, on_join, LV_EVENT_READY, NULL);
+
+    lv_obj_add_event_cb(s_screen, forget, LV_EVENT_DELETE, NULL);
 
     lv_timer_create(first_scan, 1500, NULL);
     return s_screen;

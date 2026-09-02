@@ -164,6 +164,22 @@ BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack,
     return pdPASS;
 }
 
+/* @req PLG-30
+ *
+ * The same thing with a core number. main.c pins the LVGL task to core 0,
+ * which on a dual-core part is a real decision - it keeps the draw loop off
+ * the core the radio's tasks live on - and on this harness there is one baton
+ * and no second core, so the number is recorded nowhere and ignored, exactly
+ * as priority is. A harness that pretended to honour it would be claiming to
+ * test the one property it cannot have. */
+BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name,
+                                   uint32_t stack, void *arg, UBaseType_t prio,
+                                   TaskHandle_t *out, BaseType_t core)
+{
+    (void) core;
+    return xTaskCreate(fn, name, stack, arg, prio, out);
+}
+
 void vTaskDelay(TickType_t ticks)
 {
     slot_t *s = s_self;

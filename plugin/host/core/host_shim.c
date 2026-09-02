@@ -21,6 +21,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"        /* for host_task_yield(); see the queue */
+#include "hostplug.h"             /* host_clock_advance_us(), for a binary take */
 
 /* ------------------------------------------------------------------ errors */
 
@@ -165,28 +166,89 @@ UBaseType_t uxQueueMessagesWaiting(QueueHandle_t q) { return q ? q->count : 0; }
 
 /* -------------------------------------------------------------- semaphores */
 
-struct host_sem { int depth; };
+enum { SEM_MUTEX, SEM_BINARY };
+struct host_sem { int kind; int depth; bool given; };
 
 SemaphoreHandle_t xSemaphoreCreateMutex(void)
 {
-    return calloc(1, sizeof(struct host_sem));
+    return calloc(1, sizeof(struct host_sem));     /* SEM_MUTEX is 0 */
+}
+
+SemaphoreHandle_t xSemaphoreCreateBinary(void)
+{
+    struct host_sem *s = calloc(1, sizeof(struct host_sem));
+    if (s) s->kind = SEM_BINARY;
+    return s;
 }
 
 void vSemaphoreDelete(SemaphoreHandle_t s) { free(s); }
 
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait)
 {
-    (void) wait;                      /* a take never has to wait: see semphr.h */
     if (!s) return pdFALSE;
-    s->depth++;
-    return pdTRUE;
+    if (s->kind == SEM_MUTEX) {
+        (void) wait;                  /* a take never has to wait: see semphr.h */
+        s->depth++;
+        return pdTRUE;
+    }
+    /* A binary semaphore is a wait, spelled the way this harness spells one:
+     * give the baton back and look again when it comes round. */
+    int64_t deadline = esp_timer_get_time() + (int64_t) wait * 1000;
+    for (;;) {
+        if (s->given) {
+            s->given = false;
+            return pdTRUE;
+        }
+        if (esp_timer_get_time() >= deadline) {
+            return pdFALSE;
+        }
+        if (!host_task_yield()) {
+            /* The driver's own thread. Nothing else can run, so nothing can
+             * give it; spend the wait and say so. */
+            host_clock_advance_us((int64_t) wait * 1000);
+            return pdFALSE;
+        }
+        vTaskDelay(20);
+    }
 }
 
 BaseType_t xSemaphoreGive(SemaphoreHandle_t s)
 {
-    if (!s || s->depth == 0) return pdFALSE;
+    if (!s) return pdFALSE;
+    if (s->kind == SEM_BINARY) {
+        s->given = true;
+        return pdTRUE;
+    }
+    if (s->depth == 0) return pdFALSE;
     s->depth--;
     return pdTRUE;
 }
 
-int host_sem_depth(SemaphoreHandle_t s) { return s ? s->depth : 0; }
+int host_sem_depth(SemaphoreHandle_t s)
+{
+    return (s && s->kind == SEM_MUTEX) ? s->depth : 0;
+}
+/* ------------------------------------------------- ESP_ERROR_CHECK, failing
+ *
+ * @req PLG-30
+ *
+ * On a device this aborts and the board reboots into the last image that
+ * worked. Aborting here too is the faithful thing and the useful one: the
+ * lines after a failed ESP_ERROR_CHECK are unreachable on hardware, and a
+ * harness that logged and carried on would run them and call the result a
+ * boot. panel/main uses the macro exactly where it has no answer - the netif
+ * stack, the radio, the NVS bring-up - so reaching this is a scenario that
+ * refused something the OS cannot proceed without, which is worth a name and
+ * a line number rather than a stack trace.
+ */
+void host_error_check_failed(esp_err_t rc, const char *expr,
+                             const char *file, int line)
+{
+    fflush(stdout);
+    fprintf(stderr, "\nESP_ERROR_CHECK failed: %s (%s) at %s:%d\n"
+                    "  On a board this aborts and the bootloader rolls back.\n"
+                    "  Here it means a platform double refused something the\n"
+                    "  OS has no branch for - script it, or expect this.\n",
+            expr, esp_err_to_name(rc), file, line);
+    abort();
+}
