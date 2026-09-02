@@ -27,6 +27,7 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 
+#include "lumilang.h"
 #include "panel.h"
 
 static const char *TAG = "disp";
@@ -215,6 +216,17 @@ static esp_err_t start_rgb(const panel_config_t *c)
 esp_err_t panel_display_start(const panel_config_t *c)
 {
     s_cfg = *c;
+
+    /* @req HW-11
+     *
+     * The board's shape reaching the renderer, at the moment the board comes
+     * up and before anything is laid out. It goes here rather than beside
+     * lumilang_set_dpi() in main.c because a shape is a property of the display
+     * being started, and because the host tier (plugin/host/board/) answers
+     * the same entry point - so both paths get it from one place instead of
+     * two that can disagree. panel_shape() says so on the console when the
+     * board did not state one. */
+    lumilang_set_shape(panel_shape(c));
 
     int bl = c->sig[panel_backlight_slot(c->bus)];
     if (bl >= 0) {

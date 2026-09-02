@@ -119,6 +119,19 @@ bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
     put_i32(h, "tsda", touch_sda);
     put_i32(h, "tscl", touch_scl);
     nvs_set_str(h, "tctrl", probe_last_i2c_chip());
+    /* @req HW-11
+     *
+     * The panel's physics, carried across with the pin map because it is the
+     * same kind of fact and has the same one source. The probe does not
+     * measure these - no sequence of GPIO drives yields a diagonal - so they
+     * are the board file's, reaching the application through the run that
+     * identified which board file applies. A board this run could not name
+     * carries zeroes and an empty shape, which panel_dpi() and panel_shape()
+     * announce rather than assume. */
+    put_i32(h, "wmm", b->width_mm);
+    put_i32(h, "hmm", b->height_mm);
+    put_i32(h, "dmm", b->diagonal_mm);
+    nvs_set_str(h, "shape", b->shape ? b->shape : "");
     /* On an rgb bus the timing is the driver, so a pin map without it is not
      * a configuration. Writing the pins and not the numbers would leave a
      * store the panel loads, checks, refuses and replaces with its fallback -

@@ -51,6 +51,37 @@ def c_str(v):
     return '"%s"' % str(v).replace('\\', '\\\\').replace('"', '\\"')
 
 
+# @req HW-11
+#
+# A panel's physics. Millimetres because that is the unit lumilang/TOUCH.md is
+# written in, whole millimetres because panel_config_t is the contract with the
+# probe and is made of int32s, and rounded here rather than in the board file
+# because 88.9 is what 3.5 inches actually is and a board file should say the
+# true thing. The rounding moves a density by under a fifth of a percent - far
+# inside the transcription error it is protecting against.
+def mm(v):
+    """A physical dimension: a positive number of millimetres, or absent."""
+    if v is None:
+        return 0
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise SystemExit(f"a size in mm must be a number, got {v!r}")
+    if v <= 0:
+        raise SystemExit(f"a size in mm must be positive, got {v!r}")
+    return int(round(v))
+
+
+def shape_of(v):
+    """rect, round, or nothing said. Refused rather than defaulted: a typo
+    that silently becomes `rect` is a round panel laying out in corners it
+    does not have, and this generator is the last place it can be caught
+    before the value is in a board's NVS."""
+    if v is None:
+        return ""
+    if v not in ("rect", "round"):
+        raise SystemExit(f"panel.shape must be rect or round, got {v!r}")
+    return v
+
+
 def emit_pins(names, src):
     return ", ".join(str(pin(src.get(n))) for n in names)
 
@@ -148,6 +179,10 @@ def main():
             "sig": sig,
             "data": dpins,
             "dwidth": dwidth,
+            "width_mm": mm(panel.get("width_mm")),
+            "height_mm": mm(panel.get("height_mm")),
+            "diagonal_mm": mm(panel.get("diagonal_mm")),
+            "shape": shape_of(panel.get("shape")),
             "bl_active_low": bool(ppins.get("backlight_active") == "low"),
             "rot": panel.get("rotation", {}) or {},
             "touch_ctrl": touch.get("controller", "unknown"),
@@ -178,6 +213,16 @@ def main():
     a("    probe_bus_t bus;")
     a("    const char *controller;")
     a("    int width, height;")
+    a("    /* The panel's physics, which nothing can derive from the pixel")
+    a("     * count above: width_mm/height_mm are the active area and win")
+    a("     * where they are stated, diagonal_mm is what a board whose glass")
+    a("     * nobody documents can honestly say, and shape is \"rect\",")
+    a("     * \"round\" or \"\" for a board that never said. 0 and \"\" travel")
+    a("     * to panel_config_t as a board with no stated physics, which")
+    a("     * panel_dpi() and panel_shape() announce rather than assume. */")
+    a("    /* @req HW-11 */")
+    a("    int width_mm, height_mm, diagonal_mm;")
+    a("    const char *shape;")
     a("    /* SPI: sck mosi miso cs dc rst bl | I80: wr rd dc cs rst bl")
     a("     * RGB: de vsync hsync pclk bl                                */")
     a("    int sig[7];")
@@ -205,6 +250,9 @@ def main():
         a("        .id = %s, .name = %s," % (c_str(b["id"]), c_str(b["name"])))
         a("        .bus = %s, .controller = %s," % (bus, c_str(b["controller"])))
         a("        .width = %d, .height = %d," % (b["w"], b["h"]))
+        a("        .width_mm = %d, .height_mm = %d, .diagonal_mm = %d," % (
+            b["width_mm"], b["height_mm"], b["diagonal_mm"]))
+        a("        .shape = %s," % c_str(b["shape"]))
         a("        .sig = {%s}," % sig)
         a("        .data = {%s}," % ", ".join(str(x) for x in b["data"]))
         a("        .data_width = %d," % b["dwidth"])

@@ -118,6 +118,197 @@ def check_detect():
     print(f"detect: {seen} entries, {n} checks, kinds known, sources pinned")
 
 
+# @req HW-11
+#
+# A board's stated physics, against its own resolution.
+#
+# These are the same rule as the rotation and backlight checks below: a board
+# file is evidence (BIZ-1), and evidence that contradicts the rest of the file
+# is a transcription error rather than an unusual panel. What makes this one
+# worth failing on rather than reviewing is its blast radius. lumilang/TOUCH.md is
+# written in millimetres and the layout engine converts them with this number,
+# so a size that is wrong here is not one wrong board - it is every touch
+# target on that board, wrong in the same direction, with nothing on screen
+# that looks unusual.
+#
+# The specific mistakes being caught, each of which has an obvious symptom
+# here and none anywhere else: a diagonal transcribed in inches into a field
+# that says mm (out of range by 25x), a width and height swapped or one of
+# them read off the enclosure (the two axes disagree), a diagonal and a
+# width/height pair that describe different panels, and a round panel whose
+# resolution is not square.
+SHAPES = {"rect", "round"}
+
+# The range lumilang_set_dpi() accepts, and it is refused there for the same
+# reason: 60 dpi is a television and 700 is a phone nobody is holding at arm's
+# length. A board file outside it is not a panel, it is a units mistake.
+DPI_MIN, DPI_MAX = 60, 700
+
+# One panel has one density, so its two axes have to agree. 3% is loose enough
+# for whole-millimetre rounding on a small panel and tight enough that nothing
+# a person actually gets wrong survives it.
+AXIS_TOL = 0.03
+# Two statements of the same size - a diagonal beside a width and height, or a
+# diagonal beside the vendor's inches at the top of the file - agree to 2%.
+SAME_TOL = 0.02
+
+
+def dpi_of(w_px, h_px, diag_mm):
+    return (w_px ** 2 + h_px ** 2) ** 0.5 / (diag_mm / 25.4)
+
+
+def profiles(text):
+    """The generated PROBE_BOARDS rows, by id, for the physics fields only."""
+    if "PROBE_BOARDS[] = {" not in text:
+        return {}
+    body = text.split("PROBE_BOARDS[] = {", 1)[1].split("\n};", 1)[0]
+    out = {}
+    for blk in body.split("\n    {")[1:]:
+        m = re.search(r'\.id = "([^"]+)"', blk)
+        if not m:
+            continue
+        row = {}
+        for k in ("width_mm", "height_mm", "diagonal_mm"):
+            g = re.search(r"\.%s = (-?\d+)" % k, blk)
+            row[k] = int(g.group(1)) if g else None
+        g = re.search(r'\.shape = "([^"]*)"', blk)
+        row["shape"] = g.group(1) if g else None
+        out[m.group(1)] = row
+    return out
+
+
+def compiled_fallback():
+    """What panel/main/panel_config.c comes up on when NVS is empty.
+
+    It is a hand-written copy of one board file - deliberately, because a
+    fallback that half works is harder to diagnose than one that fails
+    cleanly - and a hand-written copy of a fact is a fact that can drift. It
+    names the board it is copying, so the copy is checkable, so it is checked.
+    """
+    src = (ROOT / "panel" / "main" / "panel_config.c").read_text()
+    if "static void fallback(" not in src:
+        return None
+    body = src.split("static void fallback(", 1)[1].split("\n}", 1)[0]
+    m = re.search(r'strlcpy\(c->id, "([^"]+)"', body)
+    if not m:
+        return None
+    out = {"id": m.group(1)}
+    for k in ("width_mm", "height_mm", "diagonal_mm"):
+        g = re.search(r"c->%s = (\d+);" % k, body)
+        out[k] = int(g.group(1)) if g else 0
+    g = re.search(r'strlcpy\(c->shape, "([^"]*)"', body)
+    out["shape"] = g.group(1) if g else ""
+    return out
+
+
+def check_physics(text):
+    gen = profiles(text)
+    silent, n = [], 0
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        b = yaml.safe_load(path.read_text())
+        if not b or not b.get("id"):
+            continue
+        who = b["id"]
+        p = b.get("panel", {}) or {}
+        w, h = p.get("width"), p.get("height")
+        wm, hm, dm, shape = (p.get("width_mm"), p.get("height_mm"),
+                             p.get("diagonal_mm"), p.get("shape"))
+        n += 1
+
+        # Shape is required, because nothing can derive it and because the
+        # cost of the wrong answer is not symmetric: a round panel silently
+        # treated as rectangular lays out into corners that are not there.
+        check(shape in SHAPES,
+              f"{who}: panel.shape is {shape!r}, and a board file has to say "
+              f"rect or round - nothing downstream can work it out")
+        if shape == "round":
+            check(w == h,
+                  f"{who}: panel.shape is round and the resolution is {w}x{h} "
+                  f"- a round panel's framebuffer is square")
+
+        if not (w and h):
+            continue
+
+        if (wm is None) != (hm is None):
+            check(False, f"{who}: panel states {'width_mm' if wm else 'height_mm'} "
+                         f"and not the other - one axis is not a size")
+        elif wm is not None:
+            dpi_x = w / (wm / 25.4)
+            dpi_y = h / (hm / 25.4)
+            mean = (dpi_x + dpi_y) / 2
+            check(abs(dpi_x - dpi_y) / mean <= AXIS_TOL,
+                  f"{who}: {w}x{h} over {wm}x{hm} mm is {dpi_x:.0f} dpi across "
+                  f"and {dpi_y:.0f} dpi down - one panel has one density, so "
+                  f"one of those numbers is not this panel's")
+            check(DPI_MIN <= mean <= DPI_MAX,
+                  f"{who}: {w}x{h} over {wm}x{hm} mm is {mean:.0f} dpi, which "
+                  f"is outside {DPI_MIN}-{DPI_MAX} and is a units mistake "
+                  f"rather than a panel")
+
+        if dm is not None:
+            dpi = dpi_of(w, h, dm)
+            check(DPI_MIN <= dpi <= DPI_MAX,
+                  f"{who}: {w}x{h} over {dm} mm of diagonal is {dpi:.0f} dpi, "
+                  f"which is outside {DPI_MIN}-{DPI_MAX} - an inch figure in a "
+                  f"millimetre field reads exactly like this")
+            if wm is not None and hm is not None:
+                pair = (wm ** 2 + hm ** 2) ** 0.5
+                check(abs(pair - dm) / dm <= SAME_TOL,
+                      f"{who}: {wm}x{hm} mm has a diagonal of {pair:.1f} mm and "
+                      f"the file states {dm} - two statements of one size")
+            inch = b.get("diagonal_inch")
+            if isinstance(inch, (int, float)):
+                check(abs(inch * 25.4 - dm) / dm <= SAME_TOL,
+                      f"{who}: diagonal_inch {inch} is {inch * 25.4:.1f} mm and "
+                      f"panel.diagonal_mm is {dm} - the same fact twice, "
+                      f"disagreeing")
+
+        if wm is None and dm is None:
+            silent.append(who)
+
+        # The board file's fact has to survive into the generated header, the
+        # same way the rotation and the backlight slot do below. Rounded,
+        # because panel_config_t is int millimetres and a board file states
+        # what is true (88.9), not what fits.
+        g = gen.get(who)
+        if g:
+            for k, v in (("width_mm", wm), ("height_mm", hm),
+                         ("diagonal_mm", dm)):
+                want = 0 if v is None else int(round(v))
+                check(g[k] == want,
+                      f"{who}: {k} is {want} in the board file and {g[k]} in "
+                      f"the generated header")
+            check(g["shape"] == (shape or ""),
+                  f"{who}: shape is {shape!r} in the board file and "
+                  f"{g['shape']!r} in the generated header")
+
+    fb = compiled_fallback()
+    if fb:
+        path = ROOT / "boards" / f"{fb['id']}.yml"
+        if not path.exists():
+            check(False, f"panel_config.c falls back to {fb['id']}, which is "
+                         f"not a board file")
+        else:
+            p = (yaml.safe_load(path.read_text()).get("panel") or {})
+            for k in ("width_mm", "height_mm", "diagonal_mm"):
+                want = int(round(p[k])) if p.get(k) is not None else 0
+                check(fb[k] == want,
+                      f"the compiled-in fallback says {k} {fb[k]} and "
+                      f"{fb['id']}.yml says {want}")
+            check(fb["shape"] == (p.get("shape") or ""),
+                  f"the compiled-in fallback says shape {fb['shape']!r} and "
+                  f"{fb['id']}.yml says {(p.get('shape') or '')!r}")
+
+    said = ""
+    if silent:
+        # Not a failure. A board whose glass nobody has published a size for
+        # is a real state, and it lays out at 150 dpi with panel_dpi() saying
+        # so on the console. It is surfaced here so that "nobody has looked
+        # yet" and "there is nothing to look up" stay distinguishable.
+        said = f", {len(silent)} stating no physical size ({', '.join(silent)})"
+    print(f"physics: {n} live board(s) checked{said}")
+
+
 # @req HW-4
 def check_rgb_control(text):
     """The four pins that make an RGB panel scan, against the corpus they came
@@ -267,6 +458,7 @@ def main():
 
     check_detect()
     check_rgb_control(text)
+    check_physics(text)
 
     if fails:
         print(f"{len(fails)} problem(s):")

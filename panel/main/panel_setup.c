@@ -241,6 +241,29 @@ static void cmd_setup(char *args)
     v = field(work, "tctrl");
     strlcpy(c.touch_controller, v ? v : "", sizeof(c.touch_controller));
 
+    /* @req HW-11
+     *
+     * The panel's physics. Optional in the way every other field here is not:
+     * a configuration missing `w` is not a configuration, and one missing
+     * `wmm` is a board whose glass nobody has published a size for - which is
+     * a real state, is most boards, and is announced by panel_dpi() rather
+     * than refused here. A sender that predates these simply sends none, and
+     * lands as a board with no stated physics. An unrecognised shape is
+     * dropped rather than stored: rect is the assumption everything else
+     * already makes, and a typo that survives into NVS is a panel laying out
+     * for a shape it does not have until somebody re-probes it. */
+    strlcpy(work, args, sizeof(work));
+    c.width_mm = int_field(work, "wmm", 0);
+    strlcpy(work, args, sizeof(work));
+    c.height_mm = int_field(work, "hmm", 0);
+    strlcpy(work, args, sizeof(work));
+    c.diagonal_mm = int_field(work, "dmm", 0);
+    strlcpy(work, args, sizeof(work));
+    v = field(work, "shape");
+    if (v && (strcmp(v, "rect") == 0 || strcmp(v, "round") == 0)) {
+        strlcpy(c.shape, v, sizeof(c.shape));
+    }
+
     /* The rgb timing, as one list for the same reason sig and data are lists:
      * eight numbers that are meaningless apart and that must arrive together
      * or not at all. The last is a bit set, because four flags with four

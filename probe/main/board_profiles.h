@@ -17,6 +17,16 @@ typedef struct probe_board_s {
     probe_bus_t bus;
     const char *controller;
     int width, height;
+    /* The panel's physics, which nothing can derive from the pixel
+     * count above: width_mm/height_mm are the active area and win
+     * where they are stated, diagonal_mm is what a board whose glass
+     * nobody documents can honestly say, and shape is "rect",
+     * "round" or "" for a board that never said. 0 and "" travel
+     * to panel_config_t as a board with no stated physics, which
+     * panel_dpi() and panel_shape() announce rather than assume. */
+    /* @req HW-11 */
+    int width_mm, height_mm, diagonal_mm;
+    const char *shape;
     /* SPI: sck mosi miso cs dc rst bl | I80: wr rd dc cs rst bl
      * RGB: de vsync hsync pclk bl                                */
     int sig[7];
@@ -36,6 +46,8 @@ static const probe_board_t PROBE_BOARDS[] = {
         .id = "dlc35010r", .name = "Elecrow CrowPanel ESP32 Terminal 3.5\"",
         .bus = BUS_I80, .controller = "ILI9488",
         .width = 480, .height = 320,
+        .width_mm = 0, .height_mm = 0, .diagonal_mm = 89,
+        .shape = "rect",
         .sig = {18, 48, 45, -2, -2, 46, -1},
         .data = {47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4},
         .data_width = 16,
