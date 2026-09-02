@@ -218,6 +218,215 @@ static void a_stopped_plugins_job_delivers_nothing(void)
     status_starting();
 }
 
+/* ------------------------------------------------------------------------ *
+ * Driven by the recording.
+ * @req PLAB-7
+ *
+ * Everything above is about the shape of the concurrency and needs no fixture.
+ * These two are the other half: the plugin driven by what a real speaker
+ * actually said, replayed through the doubles out of
+ * plugin/host/fixtures/sonos-remote/ - the redacted copy of the captures
+ * OWNER/reference-implementations took off a SYMFONISK Bookshelf at
+ * 958d3a0, with the five devices, their addresses and the room names mapped
+ * consistently by .claude/skills/plugin/redact.py.
+ *
+ * Not one expected value is written in this file. Each is read back out of the
+ * recording that produced it, so the assertion is "the panel concluded what
+ * the speaker said" and not "the panel said Zöne 1". That distinction is what
+ * `redact.py reredact` exists to enforce: it maps the committed fixtures onto
+ * a second, different mapping, and a test tuned to the placeholder values
+ * fails there while a test tuned to the structure does not.
+ */
+
+/* Read one value out of a fixture, between two literal markers. The DIDL
+ * inside <TrackMetaData> is escaped, so its markers are the escaped ones -
+ * which is the double escaping this plugin exists to get right. */
+static bool fixture_between(const char *file, const char *open_tag,
+                            const char *close_tag, char *out, size_t n)
+{
+    static char buf[16384];
+    char path[512];
+    snprintf(path, sizeof(path), "%s/sonos-remote/%s", fake_fixture_dir(), file);
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return false;
+    }
+    size_t got = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[got] = '\0';
+
+    const char *a = strstr(buf, open_tag);
+    if (!a) {
+        return false;
+    }
+    a += strlen(open_tag);
+    const char *b = strstr(a, close_tag);
+    if (!b) {
+        return false;
+    }
+    size_t len = (size_t) (b - a);
+    if (len >= n) {
+        len = n - 1;
+    }
+    memcpy(out, a, len);
+    out[len] = '\0';
+    return true;
+}
+
+static bool fixture_tag(const char *file, const char *tag, char *out, size_t n)
+{
+    char o[64], c[64];
+    snprintf(o, sizeof(o), "<%s>", tag);
+    snprintf(c, sizeof(c), "</%s>", tag);
+    return fixture_between(file, o, c, out, n);
+}
+
+/* Point the doubles at the recording and hand the plugin the SSDP hit a
+ * speaker would have answered with.
+ *
+ * The address and the UUID come out of the description rather than out of this
+ * file: on a Sonos <friendlyName> is "<address> - <model> - <uuid>", so the
+ * recording states where it was taken and this scripts the search from that.
+ *
+ * `transport` is which capture answers /AVTransport/Control, because that is
+ * the difference between the two cases below.
+ *
+ * What is NOT here is a recorded SSDP response, because there is none - not in
+ * this tree and not in the reference. capture_fixtures.py records SOAP and the
+ * description; ssdp_probe.py measures which zones answer and keeps no reply.
+ * So discovery is *scripted* here, not replayed, and that is said out loud
+ * rather than dressed up: fake_ssdp_add_hit() is a test writing a hit, and the
+ * only honest way to change that is to run an M-SEARCH against a real speaker
+ * and keep the datagram.
+ */
+static void from_the_recording(const char *transport)
+{
+    char udn[96], friendly[160], addr[64], loc[256], usn[192];
+
+    hp_check(fixture_tag("device_description.xml", "UDN", udn, sizeof(udn)),
+             "the recording carries a device description with a UDN");
+    hp_check(fixture_tag("device_description.xml", "friendlyName",
+                         friendly, sizeof(friendly)),
+             "and the description names the device");
+    snprintf(addr, sizeof(addr), "%.*s", (int) strcspn(friendly, " "), friendly);
+    snprintf(loc, sizeof(loc), "http://%s:1400/xml/device_description.xml", addr);
+    snprintf(usn, sizeof(usn), "%s::%s", udn, ZONEPLAYER_ST);
+
+    fake_ssdp_add_hit(loc, usn);
+    fake_https_fixture("/xml/device_description.xml",
+                       "sonos-remote/device_description.xml");
+    fake_https_fixture("/DeviceProperties/Control",
+                       "sonos-remote/DeviceProperties.GetZoneAttributes.xml");
+    fake_https_fixture("/ZoneGroupTopology/Control",
+                       "sonos-remote/ZoneGroupTopology.GetZoneGroupState.xml");
+    fake_https_fixture("/RenderingControl/Control",
+                       "sonos-remote/RenderingControl.GetVolume.xml");
+    fake_https_fixture("/AVTransport/Control", transport);
+}
+
+static void a_recorded_speaker_is_found_named_and_playing(void)
+{
+    /* The segment above was dark and the remote stopped asking. Now something
+     * answers, and a tap is how a person says "look again" - which is the
+     * same path this suite already established and the reason no re-open is
+     * needed to get here. */
+    fake_reset_all();
+    from_the_recording("sonos-remote/AVTransport.GetPositionInfo.xml");
+
+    hp_emit("play");
+    drain();
+
+    hp_eq_int(fake_ssdp_search_count(), 1,
+              "one search round, not three: a speaker that answers is found "
+              "in the first, and the three-round retry is the dark segment's "
+              "path rather than everybody's");
+
+    char want[128];
+    hp_check(fixture_tag("DeviceProperties.GetZoneAttributes.xml",
+                         "CurrentZoneName", want, sizeof(want)),
+             "the recording says what the zone is called");
+    hp_eq_str(hp_state_str("zone"), want,
+              "and the panel shows that room name - which is the point of "
+              "GetZoneAttributes over friendlyName, because the description's "
+              "friendly name is an address and a model number");
+
+    hp_check(fixture_between("AVTransport.GetPositionInfo.xml",
+                             "&lt;dc:title&gt;", "&lt;/dc:title&gt;",
+                             want, sizeof(want)),
+             "the recording carries a track title, escaped inside the DIDL "
+             "that is itself escaped inside <TrackMetaData>");
+    hp_eq_str(hp_state_str("track"), want,
+              "and the panel shows it, which means both levels of escaping "
+              "were undone in the right order");
+
+    hp_check(fixture_tag("RenderingControl.GetVolume.xml", "CurrentVolume",
+                         want, sizeof(want)),
+             "the recording carries the volume the speaker reported");
+    hp_eq_str(hp_state_str("voltxt"), want,
+              "and the panel shows that number");
+
+    /* What this case deliberately does not assert, and why it cannot.
+     *
+     * A Sonos puts GetPositionInfo, GetTransportInfo and GetMediaInfo on one
+     * control URL, and GetVolume and GetMute on another; the action is in the
+     * SOAPACTION header. fake_cap_https matches on the URL alone
+     * (strstr(url, rule->match)), so GetTransportInfo here is answered with
+     * GetPositionInfo's capture and GetMute with GetVolume's - a mock handing
+     * back a recording for a request that was never made, which is exactly
+     * what PLAB-8 exists to forbid.
+     *
+     * It happens to be harmless in this direction: the plugin looks for
+     * <CurrentTransportState> and <CurrentMute>, does not find them in the
+     * wrong reply, and leaves both values alone. That is luck, not design, and
+     * it is why "playing" and "muted" are not asserted here. The double
+     * already records the header (fake_https_last_header()); matching on it is
+     * what would make these assertable.
+     */
+    hp_check(fake_https_last_header() != NULL,
+             "the double did record the SOAPACTION the plugin sent, so the key "
+             "a request-matching mock would need is already in its hands");
+}
+
+/* A refusal that a real speaker actually produced (PLAB-10).
+ *
+ * fault.SetVolume.xml is what the speaker answered when the reference's
+ * capture script asked it for volume 999: HTTP 500 carrying a UPnP 402. It is
+ * the hardest kind of fixture to invent honestly and the easiest to leave out
+ * of a recording, and PLAB-8 is explicit that a recording that kept only the
+ * successful exchanges has recorded a service that does not exist.
+ */
+static void a_recorded_refusal_reaches_the_glass(void)
+{
+    /* Same speaker, same recording, and every transport call now answered
+     * with what it said when it refused. */
+    fake_reset_all();
+    from_the_recording("sonos-remote/fault.SetVolume.xml");
+
+    hp_emit("play");
+    drain();
+
+    char code[32], want[128];
+    hp_check(fixture_tag("fault.SetVolume.xml", "errorCode", code, sizeof(code)),
+             "the recorded refusal carries a UPnP error code");
+    snprintf(want, sizeof(want), "UPnP %s", code);
+    note_has(want,
+             "and the panel says which refusal it was, in the words PLG-16 "
+             "asks for: a remote that goes blank on a fault tells the person "
+             "in front of it nothing");
+
+    hp_check(fixture_tag("DeviceProperties.GetZoneAttributes.xml",
+                         "CurrentZoneName", want, sizeof(want)),
+             "the recording says what the zone is called");
+    hp_eq_str(hp_state_str("zone"), want,
+              "and the remote is still up with the zone it found: a speaker "
+              "that refuses everything is reachable, and the screen that "
+              "reports the refusal is not an error screen");
+
+    hp_eq_int(hp_tasks_pending(), 0,
+              "with the worker parked, because a fault is an answer and not a "
+              "job that never finished");
+}
+
 int main(void)
 {
     opening_it_starts_work_without_starting_a_task();
@@ -226,5 +435,7 @@ int main(void)
     a_tap_is_submitted_rather_than_signalled();
     one_job_at_a_time_and_the_second_tap_is_not_lost();
     a_stopped_plugins_job_delivers_nothing();
+    a_recorded_speaker_is_found_named_and_playing();
+    a_recorded_refusal_reaches_the_glass();
     return hp_done("sonos-remote");
 }
