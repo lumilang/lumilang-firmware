@@ -1,0 +1,28 @@
+{
+  "plugin": 1,
+  "id": "grid-demo",
+  "version": "0.1.0",
+  "title": "Grid",
+  "kind": "app",
+  "component": "grid_demo",
+  "symbol": "grid_demo_api",
+  "summary": "A keypad whose column count is stated rather than computed.",
+  "requires": [],
+  "provides": [],
+  "designed_for": {
+    "shape": "rect",
+    "min": "320x240"
+  },
+  "provenance": {
+    "origin": "generated",
+    "request": "the layout language could benefit from a grid, a column count might also be nice",
+    "source": "plugin/plugins/grid-demo",
+    "tested_against": [
+      "lumilang/test_layout.py",
+      "tools/wasmsim/wasmsim.py"
+    ],
+    "note": "Written to boot lumilang/fixtures/grid.lumi.json under the emulator, because a language change that has only been rendered in a tinylab has not been verified against the product (CI-6). It carries no logic and answers no verb. designed_for: Four 7 mm columns need 34 mm of glass and four rows another 34. Every rectangular panel here has the width; the round panels do not, and `when: round` states two columns rather than letting the glass decide."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). It requires no capability and reaches nothing.",
+  "icon": ""
+}
