@@ -8,11 +8,21 @@ is a change to the product and needs the user's approval, and changing the
 screen without changing this file is the drift this file exists to make
 visible.
 
-Written against the bench geometry — 320x240, rectangular, 150 dpi,
-`hearth-dark`, gesture navigation. Sentences about *proportion* hold at every
-geometry; the two that name a pixel say so.
+Written against the bench geometry — 320x240, rectangular, **167 dpi**
+(`TOUCH.md` §13; the bench is a 2.4" panel and its density is a property of
+the glass, not a default), `hearth-dark`, gesture navigation. Sentences about
+*proportion* hold at every geometry; the ones that name a millimetre or a
+pixel say so.
 
-    python3 .claude/skills/plugin/compare.py calculator --size 320x240
+    python3 plugin/host/harness.py render calculator --size 320x240 --dpi 167 \
+        --png /tmp/calc --dump /tmp/calc
+
+**Say the density, every time.** `compare.py` and `harness.py os` cannot be
+told one and render at the 150 dpi default, which is not the density of any
+panel in `TOUCH.md` §13. A screen graded at 150 dpi is a screen graded on a
+panel this project does not own, and that is exactly how a keypad that was
+three across on the bench, six across on the 3.5" board and four across
+nowhere passed every check for a day.
 
 ---
 
@@ -21,42 +31,64 @@ geometry; the two that name a pixel say so.
 A dark, warm off-black screen in **two parts and only two**: a single line of
 value across the top, and a keypad filling everything below it. There is no
 title, no application chrome and no back control drawn on the glass. At this
-geometry a person can see the whole calculator without moving anything.
+geometry a person can see the whole calculator without moving anything —
+except at the bench's own density, where the last row is a drag away; the
+paragraph on the vertical budget below says why.
 
-**The keypad dominates.** It takes roughly four fifths of the height, and it is
-one wrapping flow of sixteen keys rather than a grid. What the document states
-is a key: a physical size in millimetres — 9 x 7 mm on a compact panel, 9.5 x
-8 mm on a regular one, 18 x 11 mm on a wide one — with 2 mm of background
-between neighbours, which is the separation `TOUCH.md` rule 3 asks for. How
-many go on a line is the container's answer and is written down nowhere: at
-320x240 it is four rows of four, on a 480x320 or an 800x480 it is six, six and
-four, and on the 1.28" round panel it is two a line. Each key is a rounded,
-slightly lifted slab a little lighter than the screen behind it — dark on dark,
-distinguished by shape rather than by contrast, so nothing on this screen
-glows.
+**The keypad dominates**, taking the whole of the panel below the value line.
+It is **four columns of four keys**, and that is what the document says, in
+structure: the keypad is a column of four rows, each row holds four keys, and
+each key takes a quarter of its row. The column count is therefore a fact
+about the document and not about the panel — it is four on a 320x240 bench, on
+a 480x320 board and on an 800x480 dashboard, and it does not move when the
+glass changes. What a key *measures* is what is left over: its share of the
+row and of the keypad's height, with 2 mm of background between neighbours
+(`TOUCH.md` rule 3) and a floor of 7 mm on each side (rule 1) that it may not
+be shrunk below. So a key is about 9.6 x 7 mm on the bench, 16 x 9 mm on the
+3.5" board and 35 x 19 mm on the 7" one: bigger panel, bigger target, same
+keypad. Each key is a rounded, slightly lifted slab a little lighter than the
+screen behind it — dark on dark, distinguished by shape rather than by
+contrast, so nothing on this screen glows.
 
-**At the bench geometry the keys read as a calculator at a glance**, from their
-arrangement rather than from any label. Three columns of digits in the order a
-calculator uses and a telephone does not — `7 8 9` on the top row, `0` at the
-bottom left — and a fourth column down the right-hand edge that is the
-arithmetic: divide, multiply, minus, plus, top to bottom. The bottom row is the
-only one that breaks the grid's logic: `0`, then clear, then equals, then plus.
+**The keys read as a calculator at a glance**, from their arrangement rather
+than from any label, and now at every geometry rather than at one. Three
+columns of digits in the order a calculator uses and a telephone does not —
+`7 8 9` on the top row, `0` at the bottom left — and a fourth column down the
+right-hand edge that is the arithmetic: divide, multiply, minus, plus, top to
+bottom. The bottom row is the only one that breaks the grid's logic: `0`, then
+clear, then equals, then plus.
 
-**That reading is a property of the panel and not of the document**, and saying
-so is the point of the flow. The order of the keys never changes — `7` is
-always first and `+` is always last — so wherever the columns survive they mean
-what they meant here, and where the glass is a different shape they are simply
-not there to be read.
+**That reading is now a property of the document, and that is the change.**
+It used to be a property of the panel: sixteen keys of a stated width flowed
+into as many columns as the width happened to allow, so the same document was
+five across on a host render of the bench, three across once a booted bench
+took 4 mm a side for its gesture strips, six across on the 3.5" board and one
+across on either round panel — and the arithmetic column existed only where
+the flow happened to put it. The order of the keys is unchanged — `7` is always first
+and `+` is always last — but the columns they fall into are now stated rather
+than emergent.
 
-**On a round panel the keypad is the inscribed square.** The body takes 70% of
-the diameter and is centred, because the corners of a round display are not
-there to put a key in (`TOUCH.md` rule 13). On the 1.43" round that still holds
-all sixteen keys, four to a line. On the 1.28" round — 23 mm of usable glass,
-three 7 mm targets across at most — it does not, so the keypad scrolls: the
-keys below the fold are one drag away rather than gone, and the scrollbar says
-so. That is the one geometry where the sentence above about seeing the whole
-calculator at once is false, and it is false because the panel is smaller than
-sixteen touchable keys, not because the layout chose it.
+**Where four targets do not fit, the calculator does not fit.** Four keys at
+the 7 mm floor with 2 mm between them need 34 mm of glass across. Both round
+panels have less — the 1.28" round has 23 mm of glass and about 16 mm of
+inscribed square — so on those the keys overflow the panel and are clipped,
+and `uicheck` reports it: `TOUCH-16` for the clipping and `TOUCH-1` for every
+target the clip takes below the floor. That is the intended answer and not a
+regression. A keypad that quietly became one column a line was not a
+calculator that worked on a round panel; it was a different keypad that
+reported nothing. The manifest's `designed_for` now says `rect` for the same
+reason: the panel may still run this document — scaled into the inscribed
+square, at whatever target size that leaves (`TOUCH.md` rule 14) — but the
+store and the home screen may say that it was not drawn for that glass.
+
+**The vertical budget is the bench's problem, and it is arithmetic.** Four
+rows at the 7 mm floor with 2 mm between them are 34 mm tall, and the value
+line, the gap under it and the body's padding are about 6 mm more. The bench
+is 240 px at 167 dpi — 36.5 mm — so the whole of it does not fit by about
+22 px, and the bottom row (`0 C = +`) sits below the fold. The keypad scrolls,
+so that row is one drag away rather than gone, and the scrollbar says so. On
+the 3.5" board, the 7" board and anything larger the four rows fit with room
+to spare and nothing scrolls.
 
 **Colour carries the grouping, and nothing else does.** Digits are the plain
 warm white the rest of the interface uses. The five operator keys — the four
@@ -145,6 +177,19 @@ places a spacer after the label rather than before it, which is a choice
 somebody made. It is written down here so that it is a choice somebody made
 *on purpose*.
 
+**4. The bench cannot show all sixteen keys at the touch floor** (found
+2026-09-02, with the columns fix). The arithmetic is in the vertical-budget
+paragraph above: 240 px at 167 dpi is 36.5 mm, and a value line plus four rows
+of 7 mm keys is about 40 mm. Nothing in the document causes this and no
+rearrangement inside it can fix it — it is a panel 3.5 mm too short for what
+this screen is. Today the bottom row is below the fold and reachable by a drag.
+The decision owed is whether that is right, or whether the bench takes a
+rule 17 exemption instead — a `note` on the key rows and a target under the
+floor, so that all sixteen keys are visible on the smallest panel we own. Both
+answers are defensible; the current one is the one that never puts a target
+under 7 mm, and rule 17 is explicit that the exemption is for the case where
+"the function would otherwise not fit".
+
 ---
 
 ## How a finding here becomes a gate
@@ -160,3 +205,12 @@ any key label's.** That belongs in `lumilang/uicheck.py`, beside the touch rules
 where it becomes a gate over every plugin's screen rather than a sentence about
 this one — because "the thing the screen is about is bigger than the controls"
 is not a fact about calculators.
+
+There is a second one now, and it is about this file's own subject. **The
+column count of a keypad is checkable**: four rows of four is a shape a tree
+dump states, and a document that says it in structure can be asserted against.
+Nothing checks it today, which is why three different keypads passed. Until
+the layout language can say `cols: 4` outright — the design call taken on
+2026-09-02 — the structure here is the statement, and the cheapest gate is a
+per-plugin one: the keypad's rows all hold the same number of targets, and
+that number does not change with the geometry.
