@@ -52,7 +52,7 @@ static const char *TAG = "launcher";
  * plugin look like it failed to compose. */
 #define VIEW_MAX 4096
 
-/* The most one tile can cost, and it is a bound rather than an estimate: 335
+/* The most one tile can cost, and it is a bound rather than an estimate: 353
  * bytes of fixed JSON, plus two copies of an id, a title and an icon glyph.
  *
  * It has to be written down because the loop below stops on it, and the loop
@@ -233,14 +233,71 @@ static void build(void)
                        * survives to the round panels that need it. */
                       "\"when\":{\"round\":{\"min_w\":\"7mm\"}},"
                       "\"pad\":\"1mm\","
+                      /* `h: fill` is what puts the label on the button's
+                       * middle line, and it is load-bearing rather than
+                       * tidy. `button` is the one container type lumilang.c
+                       * builds with no flow at all - it is a container, so
+                       * its children are built, but `lv_obj_set_flex_align`
+                       * is never reached for it - so a button lays nothing
+                       * out and a child of one lands at the top-left of the
+                       * content box. A button that carries `text` escapes
+                       * that because lumilang.c makes the label itself and
+                       * calls `lv_obj_center` on it; every other button in
+                       * this tree takes that path, and the tiles here are
+                       * the only buttons in the project built from
+                       * `children`, which is why they are the only ones
+                       * that came out uncentred. With no flow on the parent
+                       * neither axis is "main", so `h: fill` resolves as
+                       * 100% of the button's content height rather than as
+                       * flex-grow, the row becomes the full 32 px instead of
+                       * the 20 px its text needs, and `align: center` -
+                       * already here, and until now centring a row inside
+                       * its own height - finally has slack to centre in.
+                       * The label's centre was 6 px above the button's at
+                       * 480x320 and 165 dpi before this - y 58 in a button
+                       * whose centre is y 64. */
                       "\"s\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s\"}},"
-                      "\"children\":[{\"t\":\"row\",\"w\":\"fill\","
-                      "\"align\":\"center\",\"gap\":\"1.5mm\",\"children\":["
-                      "{\"t\":\"label\",\"text\":\"%s\",\"w\":\"3mm\","
-                      "\"s\":\"icon\"},"
-                      "{\"t\":\"label\",\"text\":\"%s\",\"w\":\"fill\","
-                      "\"s\":\"name\"}]}]},",
-                      p->id, p->id, p->icon ? p->icon : "", p->title);
+                      "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"h\":\"fill\","
+                      /* And `justify: center` for the other axis. The name
+                       * used to be `w: fill`, which in a row is flex-grow -
+                       * so the label box ran to the tile's right edge and
+                       * the text sat flush against its left, while the tile
+                       * itself was stretched to an equal share of the line.
+                       * The surplus therefore all landed on the right, by an
+                       * amount that depended on the length of the word.
+                       * Measured on one row of three at 480x320 and 165 dpi:
+                       * "Calculator" 8 px right of its button's centre,
+                       * "Clock" 10 px left of its, "Plugins" 3 px left - an
+                       * 18 px spread across three tiles that are all the
+                       * same size. Text that is off-centre by a
+                       * different distance in every button is what a person
+                       * standing in front of the panel reads as "not
+                       * centred", and it is why this is a distance rather
+                       * than an alignment property - LumiLang has no text
+                       * alignment to set. The name hugs its text now and the
+                       * row centres it. */
+                      "\"justify\":\"center\",\"align\":\"center\","
+                      "\"gap\":\"1.5mm\",\"children\":[",
+                      p->id, p->id);
+        /* The glyph is emitted only when the plugin names one.
+         *
+         * It used to be an unconditional 3 mm box holding "" - deliberately,
+         * because while the row was flush left a fixed slot was exactly what
+         * made a plugin with no icon put its title at the same x as one with
+         * an icon. That reasoning does not survive centring: an empty 3 mm
+         * box and its 1.5 mm gap are 4.5 mm of content like any other, so a
+         * centred group would have put the *name* 2.25 mm right of the
+         * button's centre - on every plugin that names no icon, which is
+         * most of them and all three in the set this was measured on. A
+         * ragged left edge is not a thing a centred row has. */
+        if (p->icon && p->icon[0]) {
+            n += snprintf(s_view + n, VIEW_MAX - n,
+                          "{\"t\":\"label\",\"text\":\"%s\","
+                          "\"s\":\"icon\"},", p->icon);
+        }
+        n += snprintf(s_view + n, VIEW_MAX - n,
+                      "{\"t\":\"label\",\"text\":\"%s\","
+                      "\"s\":\"name\"}]}]},", p->title);
         shown++;
     }
 
