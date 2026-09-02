@@ -212,6 +212,27 @@ static void host_of(const char *url, char *out, size_t cap, int *port)
     }
 }
 
+/* What an X.509 magnitude means, for the two that actually happen.
+ *
+ * 0x3000 is MBEDTLS_ERR_X509_FATAL_ERROR, and on a panel it does not mean what
+ * its name suggests: mbedtls's chain walker turns any non-zero return from the
+ * verify callback into this one code, and the callback here is
+ * esp_crt_bundle's, which returns non-zero when it holds no root for the chain
+ * the peer presented. So this is "the bundle would not vouch for it", which is
+ * the single most useful thing a panel can say about a store it cannot reach -
+ * and it is the one failure on this list that no amount of waiting fixes.
+ * Observed on a booted panel against a self-signed origin; see the report. */
+static const char *x509_why(unsigned mag)
+{
+    switch (mag) {
+    case 0x3000: return "no trusted root for it";
+    case 0x2700: return "it did not verify";
+    case 0x2400: return "its dates are wrong";
+    case 0x2480: return "its signature is bad";
+    default:     return "x509";
+    }
+}
+
 static const char *cert_flag(int flags)
 {
     if (flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED) {
@@ -246,9 +267,19 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
     int       tls_code = d->got_tls ? d->tls.esp_tls_error_code : 0;
     int       flags = d->got_tls ? d->tls.esp_tls_flags : 0;
 
-    ESP_LOGW(TAG, "net open=fail ms=%u err=%s tls=0x%x code=-0x%x flags=0x%x",
-             ms, esp_err_to_name(err), (unsigned) tls_err,
-             (unsigned) -tls_code, (unsigned) flags);
+    /* esp-tls captures the mbedTLS return *negated* - esp_tls_mbedtls.c:323
+     * passes `-ret` to the tracker - so what arrives here is a positive
+     * magnitude, not the negative constant the headers define. Comparing it
+     * against MBEDTLS_ERR_SSL_ALLOC_FAILED as written matched nothing, which
+     * meant the out-of-heap verdict could never fire and every allocation
+     * failure would have been reported as a timeout: the exact confusion this
+     * whole classification exists to end. Found by booting it. Normalised once,
+     * here, and tolerant of the sign in case that ever changes. */
+    unsigned mag = (unsigned) (tls_code < 0 ? -tls_code : tls_code);
+
+    ESP_LOGW(TAG, "net open=fail ms=%u err=%s tls=0x%x code=0x%x flags=0x%x",
+             ms, esp_err_to_name(err), (unsigned) tls_err, mag,
+             (unsigned) flags);
 
     if (tls_err == ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME) {
         snprintf(s_why, sizeof(s_why), "name did not resolve, %ums", ms);
@@ -256,30 +287,49 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
         return ESP_ERR_NOT_FOUND;
     }
 
-    /* A certificate verdict is definite: the handshake got far enough to see a
-     * chain and the bundle would not vouch for it. Nothing below can be true
-     * at the same time, so it is answered before the probe is worth paying
-     * for. */
-    if (flags != 0) {
-        snprintf(s_why, sizeof(s_why), "%s (0x%x)", cert_flag(flags),
-                 (unsigned) flags);
-        ESP_LOGW(TAG, "net verdict=cert why=\"%s\"", s_why);
-        return ESP_ERR_NOT_ALLOWED;
-    }
-
     /* mbedTLS reports an allocation it could not make as its own return code,
      * and esp-tls has no distinct esp_err_t for it - so without this it
      * arrives as a plain handshake failure and looks exactly like a timeout.
      * The heap figures are the ones sampled before the connect, which is what
-     * the handshake actually had to work with. */
-    if (tls_code == MBEDTLS_ERR_SSL_ALLOC_FAILED
-        || tls_code == MBEDTLS_ERR_X509_ALLOC_FAILED
+     * the handshake actually had to work with.
+     *
+     * Asked before the certificate, because X509_ALLOC_FAILED sits inside the
+     * X.509 range the certificate test uses and is a memory problem, not a
+     * trust one. */
+    if (mag == (unsigned) -MBEDTLS_ERR_SSL_ALLOC_FAILED
+        || mag == (unsigned) -MBEDTLS_ERR_X509_ALLOC_FAILED
         || tls_err == ESP_ERR_NO_MEM) {
         snprintf(s_why, sizeof(s_why), "no heap: %uk free, %uk block",
                  d->heap_free / 1024, d->heap_block / 1024);
         ESP_LOGW(TAG, "net verdict=no-heap why=\"%s\" free=%u blk=%u",
                  s_why, d->heap_free, d->heap_block);
         return ESP_ERR_NO_MEM;
+    }
+
+    /* A certificate verdict is definite: the handshake got far enough to see a
+     * chain and the bundle would not vouch for it. Nothing below can be true at
+     * the same time, so it is answered before the probe is worth paying for.
+     *
+     * Two ways to see it, and the second is the one that happens. esp-tls fills
+     * esp_tls_flags only when the peer sent a chain *and*
+     * mbedtls_ssl_get_verify_result() is non-zero; when the bundle's own verify
+     * callback rejects the chain, the walker returns before that and the flags
+     * stay zero. What is left is the mbedTLS code, and the whole X.509 range
+     * means the certificate. Against a self-signed origin on a booted panel the
+     * flags were 0x0 and the code was 0x3000, so a flags-only test - which is
+     * what this was - would have called it "cannot reach the store". */
+    if (flags != 0) {
+        snprintf(s_why, sizeof(s_why), "%s (0x%x)", cert_flag(flags),
+                 (unsigned) flags);
+        ESP_LOGW(TAG, "net verdict=cert why=\"%s\" flags=0x%x", s_why,
+                 (unsigned) flags);
+        return ESP_ERR_NOT_ALLOWED;
+    }
+    if (mag >= (unsigned) -MBEDTLS_ERR_X509_FEATURE_UNAVAILABLE
+        && mag <= (unsigned) -MBEDTLS_ERR_X509_FATAL_ERROR) {
+        snprintf(s_why, sizeof(s_why), "%s (0x%x)", x509_why(mag), mag);
+        ESP_LOGW(TAG, "net verdict=cert why=\"%s\" code=0x%x", s_why, mag);
+        return ESP_ERR_NOT_ALLOWED;
     }
 
     /* The rung that answers "has this ever worked here". A plain TCP connect
@@ -333,8 +383,8 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
         return ESP_ERR_TIMEOUT;
     }
 
-    snprintf(s_why, sizeof(s_why), "tcp ok, TLS failed %d in %ums, %uk block",
-             tls_code, ms, d->heap_block / 1024);
+    snprintf(s_why, sizeof(s_why), "tcp ok, TLS failed 0x%x in %ums, %uk block",
+             mag, ms, d->heap_block / 1024);
     ESP_LOGW(TAG, "net verdict=tls-failed why=\"%s\"", s_why);
     return err;
 }
