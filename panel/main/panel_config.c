@@ -345,6 +345,93 @@ esp_err_t panel_pref_nav_store(const char *mode)
     return err;
 }
 
+/* ------------------------------------------------------- the display timeout
+ *
+ * @req UI-13
+ *
+ * The same shape as the navigation preference above, because it is the same
+ * kind of thing: something a person chose, in the preferences namespace, kept
+ * away from what the probe measured so that re-flashing a pin map cannot take
+ * it away.
+ *
+ * The defaults are a wall panel's, and they are a decision rather than a
+ * rounding. A minute of stillness is long enough that reading the clock from
+ * across the room does not make the panel change under you, and three minutes
+ * is short enough that a panel left alone overnight is not showing the same
+ * pixels for nine hours - which is the burn-in the always-on design already
+ * promises to mitigate. A picture frame and a light switch by the door want
+ * opposite answers to both, and the role presets are where that difference
+ * belongs; these are what a board with no role gets.
+ */
+#define PREF_DIM_S_DEFAULT  60
+#define PREF_OFF_S_DEFAULT 180
+
+void panel_pref_timeout_load(int *dim_s, int *off_s)
+{
+    int dim = PREF_DIM_S_DEFAULT, off = PREF_OFF_S_DEFAULT;
+    nvs_handle_t h;
+
+    if (nvs_open(PREFS_NS, NVS_READONLY, &h) == ESP_OK) {
+        int32_t v;
+        if (nvs_get_i32(h, "dim_s", &v) == ESP_OK) {
+            dim = (int) v;
+        }
+        if (nvs_get_i32(h, "off_s", &v) == ESP_OK) {
+            off = (int) v;
+        }
+        nvs_close(h);
+    }
+
+    if (dim < 0) {
+        dim = 0;
+    }
+    if (off < 0) {
+        off = 0;
+    }
+    /* Off wins where the two overlap, so a dim that starts at or after it is
+     * a state nothing can ever be in. Dropping it says out loud that this
+     * panel has two states rather than pretending it has three. */
+    if (off && dim >= off) {
+        ESP_LOGW(TAG, "dim at %ds is not before off at %ds, so this panel "
+                      "does not dim at all", dim, off);
+        dim = 0;
+    }
+    *dim_s = dim;
+    *off_s = off;
+}
+
+esp_err_t panel_pref_timeout_store(int dim_s, int off_s)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(PREFS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_set_i32(h, "dim_s", (int32_t) (dim_s < 0 ? 0 : dim_s));
+    if (err == ESP_OK) {
+        err = nvs_set_i32(h, "off_s", (int32_t) (off_s < 0 ? 0 : off_s));
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    return err;
+}
+
+/* @req UI-13
+ *
+ * What "off" means on this board, from the one physical fact the board data
+ * already states. panel.h carries the argument and the seam; this is the
+ * whole of the answer, and it is one line so that replacing it with #41's
+ * `emission` is one line.
+ *
+ * A pin of -1 is how every optional signal in this struct says it is absent,
+ * and the emulated panel says it for all seven. */
+bool panel_darkens(const panel_config_t *c)
+{
+    return c && c->sig[panel_backlight_slot(c->bus)] >= 0;
+}
+
 void panel_config_report(const panel_config_t *c)
 {
     ESP_LOGI(TAG, "%s (%s) %dx%d %s, %s",

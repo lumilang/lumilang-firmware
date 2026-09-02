@@ -292,3 +292,105 @@ gest_phase_t gest_feed(gest_t *g, int32_t x, int32_t y, bool pressed,
     }
     return g->phase;
 }
+
+/* ------------------------------------------------------- the display timeout
+ *
+ * @req UI-13
+ *
+ * gesture.h states the rule; this is it as a state machine, and it is short
+ * enough to read in one sitting on purpose. Everything that makes the timeout
+ * hard - what "off" costs this particular panel, which timer to pause, what
+ * NVS said - is in the wiring, because none of it changes what the machine
+ * decides.
+ */
+
+void wake_init(wake_t *w, uint32_t dim_ms, uint32_t off_ms, uint32_t ms)
+{
+    wake_t z = {0};
+    *w = z;
+    w->dim_ms  = dim_ms;
+    w->off_ms  = off_ms;
+    w->state   = PANEL_PRESENT_ACTIVE;
+    w->seen_ms = ms;
+}
+
+panel_present_t wake_tick(wake_t *w, uint32_t ms)
+{
+    /* A finger on the glass is a person at the panel. Nothing times out under
+     * one, which matters for the long press an app may be receiving: a panel
+     * that went dark half-way through somebody holding a button would be
+     * measuring the wrong thing entirely. */
+    if (w->down) {
+        w->seen_ms = ms;
+    }
+
+    /* Unsigned, so this is still the elapsed time across the 49-day wrap of a
+     * millisecond clock. */
+    uint32_t idle = ms - w->seen_ms;
+
+    /* Off first: where the two timers overlap the panel is off, not dim.
+     * Deriving the state from one elapsed time rather than stepping through
+     * the states means there is no ratchet to get stuck in - a panel that was
+     * off is active again the moment something is seen, without a path
+     * through dim on the way back. */
+    if (w->off_ms && idle >= w->off_ms) {
+        w->state = PANEL_PRESENT_OFF;
+    } else if (w->dim_ms && idle >= w->dim_ms) {
+        w->state = PANEL_PRESENT_DIM;
+    } else {
+        w->state = PANEL_PRESENT_ACTIVE;
+    }
+    return w->state;
+}
+
+bool wake_input(wake_t *w, bool pressed, uint32_t ms)
+{
+    if (pressed && !w->down) {
+        /* The press sample, and the only place a stroke is condemned. Whether
+         * it is depends on what the panel was showing at the instant it
+         * arrived: a person aiming at something they could see is aiming at
+         * something, and a person touching a panel that is off is not. */
+        w->down    = true;
+        w->seen_ms = ms;
+        if (w->state == PANEL_PRESENT_OFF) {
+            w->eating = true;
+        }
+        w->state = PANEL_PRESENT_ACTIVE;
+        return !w->eating;
+    }
+    if (pressed) {
+        w->seen_ms = ms;
+        return !w->eating;
+    }
+
+    /* The release. It is the last sample of the stroke, so it is the last one
+     * swallowed - this is the half that a naive "swallow the press" drops,
+     * and dropping it is how a button fires on lift from a panel that was
+     * asleep. The stroke ends here and the next one starts clean. */
+    bool deliver = !w->eating;
+    if (w->down) {
+        w->seen_ms = ms;               /* letting go is the last thing seen */
+    }
+    w->down   = false;
+    w->eating = false;
+    return deliver;
+}
+
+panel_present_t wake_state(const wake_t *w)
+{
+    return w->state;
+}
+
+bool wake_eating(const wake_t *w)
+{
+    return w->eating;
+}
+
+const char *wake_present_name(panel_present_t p)
+{
+    switch (p) {
+    case PANEL_PRESENT_DIM: return "dim";
+    case PANEL_PRESENT_OFF: return "off";
+    default:                return "active";
+    }
+}

@@ -68,6 +68,20 @@ static void on_emit(const char *verb, const char *from)
      * checked in one place, and plugin/test/test_boundaries.py refuses a
      * plugin document that emits one. Tracking the surface would mean this
      * function had to know what was on the top layer. */
+    /* Every verb this panel dispatches, said out loud once, in the same @@
+     * protocol as @@OPEN and @@READY and for the same reason: what the panel
+     * did is a fact a harness has to be able to read out of the product's own
+     * stream rather than out of an accessor added for a test.
+     *
+     * It is here because this is the one place every verb passes through -
+     * the sheet's, the bar's, the gestures' and a plugin's alike - so a
+     * scenario can assert the thing that matters most about waking a sleeping
+     * panel: that it dispatched *nothing*. @req UI-13 */
+    char said[96];
+    lumilang_json_escape(said, sizeof(said), verb ? verb : "");
+    printf("@@VERB {\"v\":\"%s\"}\n", said);
+    fflush(stdout);
+
     if (verb && !strncmp(verb, "sys.", 4)) {
         /* The bar first, so a choice made on the transient bar retracts it
          * before it is acted on; then the sheet's own verbs; then the three
@@ -356,6 +370,28 @@ static void lvgl_task(void *arg)
     }
 }
 
+/* The display timeout, started from the preference and from the board.
+ * @req UI-13
+ *
+ * Both halves come from somewhere a person can change: how long is a
+ * preference in NVS, and what "off" costs this panel is a property of the
+ * board - the light going out on a backlit LCD, nothing but the updates
+ * stopping on a panel that holds its image without power. Neither is a
+ * constant in this file, which is the whole point of the requirement: a
+ * timeout written as "turn the backlight off" is a timeout that does nothing
+ * on half the fleet.
+ *
+ * Started here rather than in lvgl_task() because it decides nothing that
+ * needs a screen; the first transition it can cause is a minute of virtual or
+ * real time later, in the service pass. */
+static void panel_idle_begin(const panel_config_t *c)
+{
+    int dim_s = 0, off_s = 0;
+    panel_pref_timeout_load(&dim_s, &off_s);
+    panel_idle_start((uint32_t) dim_s * 1000, (uint32_t) off_s * 1000,
+                     panel_darkens(c));
+}
+
 void app_main(void)
 {
 #if PANEL_SIM
@@ -438,11 +474,18 @@ void app_main(void)
             .width = BOARD_LCD_H_RES,
             .height = BOARD_LCD_V_RES,
             .diagonal_mm = BOARD_DIAGONAL_MM,
+            /* No backlight pin, because the emulated panel has none - it is a
+             * virtual framebuffer and there is nothing to switch. Written out
+             * rather than left zero: slot 0 of a zeroed pin map is GPIO 0,
+             * which is a pin, and panel_darkens() would believe it. */
+            .sig = { -1, -1, -1, -1, -1, -1, -1 },
         };
         lumilang_set_dpi(panel_dpi(&bench));
+        panel_idle_begin(&bench);
     }
 #else
     lumilang_set_dpi(panel_dpi(&cfg));
+    panel_idle_begin(&cfg);
 #endif
 
     lumilang_set_emit_cb(on_emit);

@@ -27,6 +27,7 @@
 
 #include "lumilang.h"
 #include "panel.h"
+#include "panel_gesture.h"
 
 static const char *TAG = "ui.clock";
 
@@ -167,6 +168,17 @@ static void tick(lv_timer_t *t)
 {
     (void) t;
     if (!s_scr || s_scr != lv_screen_active() || lumilang_touch_down()) {
+        return;
+    }
+    /* And not while the panel is off. @req UI-13
+     *
+     * The same guard ui_lock.c carries and for the same reason, which this
+     * screen makes even plainer: it rebuilds itself twice a second, so a
+     * panel whose off means *stop updating* - a reflective one - would go on
+     * refreshing the glass for as long as it had power and never actually be
+     * off. Asking the panel rather than keeping a second timer here means
+     * there is one timeout in this application and not three. */
+    if (!panel_updating()) {
         return;
     }
     build_state();

@@ -1,0 +1,153 @@
+# A panel left alone, and the touch that brings it back.
+#
+# the timeout, its three states, and waking as a thing that presses nothing:
+# @req UI-13
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+# and no step may leave the glass blank:
+# @req DEV-9
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/wake-timeout.yml \
+#                                       --out /tmp/wake-timeout
+#
+# plugin/host/scenarios/README.md is the vocabulary. This file is the argument.
+#
+# Why this is a scenario and not a session at a bench
+# ---------------------------------------------------
+# Because the thing being tested is five minutes long and the interesting
+# assertion is about something that did *not* happen. Watching a panel for five
+# minutes proves it went dark; it cannot prove that the touch which brought it
+# back reached nothing, because a panel that swallowed the touch and a panel
+# that delivered it look identical a quarter of a second later - by which time
+# the television is on. So: virtual time for the five minutes, and
+# `dispatched: []` for the part no screenshot can grade.
+#
+# These panels drive a Samsung television, Sonos zones and Wake-on-LAN. That is
+# the whole reason the rule exists, and it is why the middle step below is the
+# point of this file.
+
+scenario: wake-timeout
+title: It dims, it goes off, and waking it presses nothing
+
+panel:
+  # 480x320, for the reason first-run.yml gives at length: the documents in
+  # this tree fit there.
+  size: 480x320
+  shape: rect
+  # No button bar. Nothing here is aimed at one, and a bar would only put more
+  # widgets on the top layer for the wake step to be judged against.
+  nav: gesture
+
+time:
+  tick: 33             # ms of harness clock per frame
+  settle: 3000         # after app_main() returns, before the first step
+
+wifi:
+  creds: true          # provisioned, so this boots as a panel and not a picker
+  join: false          # nothing here needs a network, and the OTA watch task
+                       # only looks when there is one
+
+images:
+  # The assertions need exactly two things: a screen with something tappable
+  # on it, and a second screen to still be on when the panel wakes. The store
+  # is the third for a reason that is the harness's and not the panel's -
+  # plugin/host/os/host_scenario.c reports the store's call count on every
+  # step, so `fake_cap_https` has to be linked, and it is linked only when a
+  # plugin in the set asks for that capability. A set of two here does not
+  # link at all.
+  - name: wake
+    set: [launcher, plugin-manager, calculator]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: home
+    do: shot
+    expect:
+      image: wake
+      open: launcher
+      at_home: true
+      # The defaults panel_config.c ships: dim at 60 s, off at 180 s. The
+      # scenario does not state them, so it is testing what a board actually
+      # comes up with - and the day somebody changes either, these three
+      # `display:` lines are what says so.
+      display: active
+      present: [open_calculator]
+      dispatched: []
+      uicheck: 1
+
+  - name: dim
+    do: wait
+    ms: 90000            # a minute and a half of harness time: ~0.3 s of real
+    expect:
+      display: dim
+      open: launcher
+      # Nothing happened, and nothing is what a panel dimming has to dispatch.
+      dispatched: []
+
+  - name: still-yours
+    do: tap
+    target: open_calculator
+    expect:
+      # A dim panel is legible, so a touch on one is an ordinary touch: it
+      # reaches what it was aimed at and the panel comes back. This is the
+      # asymmetry the design turns on - `dim` is delivered, `off` is eaten -
+      # and on a board that cannot dim it is the difference between a panel
+      # that works and one that needs every press twice for a reason nobody
+      # can see.
+      hit: open_calculator
+      verb: open.calculator
+      dispatched: [open.calculator]
+      display: active
+      open: calculator
+      present: [k7]
+      uicheck: 2
+
+  - name: off
+    do: wait
+    ms: 300000           # five minutes, and about a second of real time
+    expect:
+      # "Off" is what this panel does about it, not what its backlight does.
+      # On this board (dlc35010r, backlight on GPIO 46) the light goes out; on
+      # a reflective panel the same state is the updates stopping and nothing
+      # else. panel_darkens() is the one place that difference is decided, so
+      # this line means the same thing on both.
+      display: off
+      open: calculator
+      dispatched: []
+
+  - name: wake
+    do: tap
+    target: k7
+    expect:
+      # The step this file exists for, and it asserts three things that did
+      # not happen. The panel is awake: the touch was not ignored.
+      display: active
+      # Nothing was dispatched: the calculator did not get a 7, and on a
+      # sonos-remote or a samsung-tv nothing was switched on.
+      dispatched: []
+      # And nothing was pressed - `hit` is read out of LV_STATE_PRESSED by the
+      # driver, so an empty one is the tree dump saying no widget ever took
+      # the press. That is the difference between swallowing the touch and
+      # letting it land on a widget that happens to ignore it.
+      hit: ""
+      verb: ""
+      # The screen is exactly where it was left. Waking is not navigation.
+      open: calculator
+      present: [k7]
+      uicheck: 2
+
+  - name: press
+    do: tap
+    target: k7
+    expect:
+      # And the next fresh touch is the first one the panel acts on, which is
+      # the half of the rule that keeps it from being "the panel ignores you".
+      hit: k7
+      verb: d.7
+      dispatched: [d.7]
+      display: active
+      open: calculator
+      uicheck: 2

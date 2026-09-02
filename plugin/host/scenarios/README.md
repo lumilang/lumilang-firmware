@@ -103,9 +103,27 @@ because an assertion that silently passes is worse than one nobody wrote.
 | `min_nodes: N` | the screen layer holds at least N widgets — what "not blank" is, from here (DEV-9) |
 | `hit: ID` | the tap reached that widget |
 | `verb: VERB` | carrying that verb |
+| `dispatched: [VERB...]` | the panel dispatched exactly those verbs during this step, in order — and `[]` is the assertion that it dispatched none |
+| `display: active \| dim \| off` | what the panel is doing: the display timeout's own state (UI-13), which is not the same question as what its backlight is doing |
 | `follows: SUFFIX` | the channel in NVS ends with it |
 | `ota: {installs, restarts, fetches, aborts, state, confirmed}` | the OTA doubles counted that |
 | `uicheck: N` | `lumilang/uicheck.py` finds at most N errors on this screen |
+
+`dispatched` is the one that asserts a thing did **not** happen, which is why
+it is not `verb`. `verb` is what the widget under the finger *carried*, read
+out of the document at the moment of the press — and a panel that swallows a
+touch and one that delivers it put the same widget under the same finger with
+the same verb written on it. What was actually dispatched is a fact about the
+panel, so the panel says it: `main.c` prints `@@VERB` for each verb it routes,
+which is the single place all of them pass through, and the runner reads them
+out of the stream the way it reads `open` out of `@@OPEN`. A waking touch that
+presses something fails `dispatched: []` and is named in the failure.
+
+`display` is the panel's own answer and not the backlight's. On a backlit LCD
+`off` is the light going out; on a reflective panel the image stays without
+power, so `off` there is the updates stopping and the backlight never moves.
+A scenario asserts the state, and `panel_darkens()` is what decides which of
+the two it costs this board.
 
 `uicheck` runs on every step whether or not a step asks about it, and its
 findings are in the log either way. The value is a ceiling rather than a

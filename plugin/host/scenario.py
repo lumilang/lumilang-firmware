@@ -227,8 +227,25 @@ def read_document(path):
 # the scenario
 # --------------------------------------------------------------------------
 
+# `dispatched` and `display` are the two the timeout scenario needed and the
+# vocabulary could not say, and the first of them is the interesting one.
+#
+# `verb` was already here and looks like it answers the question. It does not:
+# it is the verb the widget under the finger *carried*, read out of the
+# document at the moment of the press, and a panel that swallows a touch and a
+# panel that delivers it produce the same widget with the same verb on it. What
+# a scenario has to be able to assert about waking a sleeping panel is that
+# nothing was dispatched - a claim about what the panel did, not about what was
+# under the finger, and one no screenshot and no tree dump can make.
+#
+# So the panel says it: main.c prints `@@VERB` for every verb it routes, which
+# is the one place they all pass through, and this reads them out of the
+# stream the way `open` is read out of `@@OPEN`. `dispatched: []` is then a
+# real assertion that a thing did not happen, and it fails loudly with the
+# verb that did.
 KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
-                "min_nodes", "follows", "ota", "hit", "verb", "uicheck"}
+                "min_nodes", "follows", "ota", "hit", "verb", "uicheck",
+                "dispatched", "display"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "expect"}
 OTA_STATES = {"valid": 1, "pending_verify": 1, "undefined": 0}
@@ -283,6 +300,7 @@ def segment(stdout):
     accessor nobody would have added except for this. That is the difference
     between observing the product and instrumenting it."""
     steps, cur, last_open, panel, widgets = [], None, None, None, []
+    verbs = []
 
     def flush():
         if cur is not None:
@@ -294,10 +312,18 @@ def segment(stdout):
     for line in stdout.splitlines():
         if line.startswith("@@OPEN "):
             last_open = json.loads(line[7:])["id"]
+        elif line.startswith("@@VERB "):
+            verbs.append(json.loads(line[7:])["v"])
         elif line.startswith("@@STEP "):
             flush()
             cur = json.loads(line[7:])
             cur["open_at_step"] = last_open
+            # Everything the panel dispatched since the last step's record.
+            # The driver prints a step's record *after* performing it, so
+            # these lines arrive before the @@STEP they belong to - the same
+            # ordering @@OPEN has, for the same reason.
+            cur["verbs"] = verbs
+            verbs = []
             panel, widgets = None, []
         elif line.startswith("@@PANEL ") and cur is not None:
             panel = json.loads(line[8:])
@@ -344,6 +370,23 @@ def grade(step, want, ctx):
                    f"something is on top of it or it is not where it was drawn")
     if "verb" in want and step["verb"] != want["verb"]:
         say("the verb the widget carried", step["verb"], want["verb"])
+    if "display" in want and step.get("display") != want["display"]:
+        say("what the panel is doing", step.get("display"), want["display"])
+    if "dispatched" in want:
+        got = step.get("verbs") or []
+        wanted = want["dispatched"]
+        wanted = [] if wanted is None else (
+            wanted if isinstance(wanted, list) else [wanted])
+        wanted = [str(v) for v in wanted]
+        if got != wanted:
+            if not wanted:
+                # The assertion this vocabulary was extended for, so it says
+                # what it means rather than printing two lists.
+                bad.append(f"the panel dispatched {', '.join(got)} and this "
+                           f"step expects it to dispatch nothing at all - a "
+                           f"touch reached something it should not have")
+            else:
+                say("the verbs the panel dispatched", got, wanted)
     for wanted in want.get("present") or []:
         if wanted not in names:
             bad.append(f"{wanted!r} is not on the screen")
