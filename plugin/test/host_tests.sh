@@ -62,3 +62,11 @@ run test_samsung_proto
 # with wasi-sdk, needs no device, and cleans up after itself.
 echo "== test_wasm_bundle"
 python3 test_wasm_bundle.py
+
+# Every plugin module through one contract: the exports it publishes, the
+# lifecycle, the document, what a trap leaves behind, and whether the RAM
+# comes back. This one executes the modules - WAMR's classic interpreter,
+# built for this machine and mounted read-only, the same interpreter the
+# device runs - which is what nothing else here does. @req PLG-29
+echo "== test_wasm_conformance"
+python3 test_wasm_conformance.py

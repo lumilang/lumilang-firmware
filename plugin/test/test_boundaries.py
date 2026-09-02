@@ -40,6 +40,14 @@ something that fails:
      surface, and the double must not redefine any of it. Where that is
      possible there is no fidelity risk at all, because there is nothing to
      keep in step. (PLG-21)
+
+     A capability may also have a *real* host implementation beside the
+     double, in plugin/host/real/, for the case where the thing underneath it
+     exists off the device too - cap_wasm over WAMR is the first. It is held
+     to the same width and the same written-down fidelity as a double, and
+     for a sharper reason: it is the one a module is actually executed by, so
+     a surface that had drifted from the header would be a green run against
+     an API the panel does not have. (PLG-29)
   6. The `sys.` verb namespace belongs to the runtime. A plugin may *handle* a
      system verb the runtime delivers - `sys.back` is the only one today - and
      must declare in its manifest that it does. It may never *emit* one: a
@@ -60,6 +68,7 @@ PLUGINS = ROOT / "plugin" / "plugins"
 CORE = [ROOT / "panel" / "main",
         ROOT / "panel" / "components" / "plug"]
 FAKES = ROOT / "plugin" / "host" / "fakes"
+REALS = ROOT / "plugin" / "host" / "real"
 CONTRACT = ROOT / "panel" / "components" / "plug" / "include" / "plug.h"
 
 # The size of the integration surface. Changing this number is the point of it
@@ -492,6 +501,55 @@ def check_host_fakes(fail):
     if widths:
         print("host doubles: " + ", ".join(
             f"{n} {verb} {w}" for n, w, verb in sorted(widths)))
+    check_host_reals(fail)
+
+
+def check_host_reals(fail):
+    """Statement 5 again, for the implementations that are not doubles.
+
+    plugin/host/real/real_<component>.c is a capability implemented on the
+    host over the same thing the device uses - WAMR's classic interpreter, for
+    cap_wasm. It is optional: a capability without one simply cannot be
+    exercised for real off the board. Where there is one it carries more
+    weight than a fake rather than less, because a test written against it is
+    a module that actually ran, so it is held to the identical three rules -
+    exactly the capability's surface, compiled against the capability's own
+    header, and an `@mirrors` block saying which of the real one's refusals it
+    reproduces and which it cannot. (PLG-29)
+    """
+    if not REALS.exists():
+        return
+    found = []
+    for d, c in manifests("*/capability.json", CAPS):
+        src = REALS / f"real_{c['component']}.c"
+        if not src.exists():
+            continue
+        text = src.read_text()
+        if f'#include "{c["header"]}"' not in text:
+            fail(f"{src.relative_to(ROOT)} does not include {c['header']}. An "
+                 f"implementation compiled without the real declarations can "
+                 f"drift in signature as well as in name.")
+        want = set(c["exposes"])
+        surface = {n for n in DEFN.findall(strip_c(text))
+                   if not n.startswith(("__wrap_", "__real_"))}
+        extra, gone = surface - want, want - surface
+        if extra:
+            fail(f"the host implementation of '{c['name']}' defines "
+                 f"{sorted(extra)}, which the capability does not publish. It "
+                 f"is the capability off the device, not a superset of it.")
+        if gone:
+            fail(f"the host implementation of '{c['name']}' does not implement "
+                 f"{sorted(gone)}. A plugin may call it, so any set that does "
+                 f"will not link on the host.")
+        if "@mirrors" not in text:
+            fail(f"the host implementation of '{c['name']}' does not say what "
+                 f"it mirrors. Add an `@mirrors <file>` block listing the "
+                 f"refusals it reproduces and the ones it cannot - it is the "
+                 f"only place a reader can check the two against each other.")
+        found.append((c["name"], len(surface)))
+    if found:
+        print("host implementations: " + ", ".join(
+            f"{n} is {w} (plugin/host/real/)" for n, w in sorted(found)))
 
 
 def check_system_verbs(fail):
