@@ -22,6 +22,7 @@
 /* @req PLG-2 */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 
@@ -244,3 +245,92 @@ void plug_refresh(const char *state_json);
 /* Give the active app its tick, if it asked for one. Called by the application
  * from the UI loop; plugins do not call this. */
 void plug_tick(void);
+
+/* -------------------------------------------------------------- concurrency
+ *
+ * Work that may block, wakeups, and handing a result back. @req PLG-31
+ *
+ * A plugin never blocks the UI thread and never creates a task. That is a
+ * design rule rather than a guideline, and these six calls are what makes it
+ * a rule somebody can follow: everything the five task-owning plugins used to
+ * hand-roll - a worker, a way to be woken early, a lock around a snapshot, and
+ * a dirty flag tick() reads - is here, once, owned by the runtime.
+ *
+ * The reasoning the manifests used to carry ("there is no capability for the
+ * scheduler and there should not be") was right about the first half and wrong
+ * about the conclusion. A plugin must not block the UI thread; it does not
+ * follow that each plugin should own a scheduler-shaped piece of the operating
+ * system. The runtime already owns the screen, the navigation stack, the
+ * capability table and the app lifecycle. Concurrency belongs in the same
+ * place, and once it is there a `freertos` header leaves every plugin's `uses` list -
+ * which is what plugin/test/test_boundaries.py can then hold them to.
+ *
+ * Whose call is this? The runtime knows which plugin it is inside: init(),
+ * view(), event(), stop() and tick() all run on the UI task with exactly one
+ * plugin current, and a job runs with the plugin that submitted it current.
+ * So none of these take an id, and a plugin cannot name another one.
+ */
+
+/* Work that may block. The runtime owns the worker; the plugin owns the work.
+ *
+ * Straight-line blocking code stays straight-line blocking code inside `fn`:
+ * that is the point. A four-second HTTP timeout, a TLS handshake and three
+ * rounds of SSDP are written the way they read, and no plugin is rewritten
+ * into a callback state machine.
+ *
+ * Refused - returning false, changing nothing - if this plugin already has a
+ * job in flight. That is what bounds the pool, and it is what makes "one
+ * plugin cannot starve another" a checkable claim rather than an intention.
+ * `arg` is passed through untouched and is not copied, so it must outlive the
+ * job; a small value cast to void* is the usual answer.
+ *
+ * A job runs to completion. stop() does not kill it - killing a task inside a
+ * TLS handshake is how a socket is leaked - it marks it cancelled, and the
+ * runtime then drops its result rather than delivering it into an app that has
+ * left the screen. That is the bug class the s_run/s_alive pairs existed for.
+ *
+ * Called on the UI task, from init(), view(), event(), stop() or tick(). */
+typedef void (*plug_work_fn)(void *arg);
+bool plug_submit(plug_work_fn fn, void *arg);
+
+/* Whether this plugin has a job queued or running. The answer plug_submit()
+ * would give, without submitting anything. */
+bool plug_working(void);
+
+/* Wakeups, delivered as tick() on the UI thread. No sleeping, no semaphores,
+ * nothing to give: `plug_every(2000)` is the whole of a poll loop.
+ *
+ * Arming a wakeup changes *when* tick() is delivered to this plugin, and
+ * nothing else. A plugin that arms nothing is ticked once per LVGL pass,
+ * exactly as before. A plugin that arms one is ticked when
+ *
+ *   - the wakeup is due, or
+ *   - a job it submitted has published a result it has not taken yet.
+ *
+ * Those two are worth being able to tell apart and cost no third call to do
+ * it: on a wakeup plug_take() answers NULL, and on a published result it does
+ * not. A poll loop is then "take a result, or submit the next poll", which is
+ * the whole of what a worker's while() loop was doing.
+ *
+ * A published result is delivered promptly rather than at the next period, so
+ * a two-second poll does not become a two-second delay on the screen. Armed
+ * wakeups are dropped when the plugin's view is replaced; a plugin arms its
+ * own on the first tick after it is opened. */
+void plug_every(uint32_t ms);   /* periodic; 0 stops it and restores per-pass */
+void plug_after(uint32_t ms);   /* one-shot */
+
+/* Handing a result back across the boundary. The runtime owns the handoff, so
+ * no plugin needs a lock and no plugin invents a dirty flag.
+ *
+ * plug_publish() copies `n` bytes and is called from a job. It answers false
+ * when the result was dropped - the plugin was stopped while the job ran -
+ * which is also a job's only way to learn that nobody is waiting for it.
+ *
+ * plug_take() is called from tick(), on the UI task, and answers NULL when
+ * nothing new has been published since the last take. The pointer is the
+ * runtime's, is valid until the next call into this plugin, and a job may not
+ * write through it: copy what you need out of it, the way view()'s document is
+ * handed over. Publishing twice before a take keeps the later one; a snapshot
+ * is a snapshot, not a queue. */
+bool        plug_publish(const void *state, size_t n);
+const void *plug_take(size_t *n);

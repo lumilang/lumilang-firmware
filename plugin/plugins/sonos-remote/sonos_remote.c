@@ -24,10 +24,20 @@
  *   SOF marker and named, not drawn. The panel has no image node, so no kind
  *   is drawn yet; saying which kind it was is what keeps that honest.
  *
- * Shape: a worker task talks to the speaker; tick(), on the UI task, copies
- * the worker's latest snapshot and redraws when it changed. Nothing on the
- * UI task ever waits on a socket. That is the whole reason there is a task,
- * and the reason the panel keeps drawing while a speaker is unplugged.
+ * Shape: the runtime's worker talks to the speaker; tick(), on the UI task,
+ * takes the latest snapshot and redraws when it changed. Nothing on the UI
+ * task ever waits on a socket, which is the reason the panel keeps drawing
+ * while a speaker is unplugged.
+ *
+ * There is no task here, no semaphore and no dirty flag (PLG-31). What used to
+ * be a worker loop with a binary semaphore somebody could give to cut its
+ * sleep short is now three lines of plug.h: plug_every(POLL_MS) for the
+ * cadence, plug_submit() for one poll, plug_publish()/plug_take() for the
+ * snapshot. A tap does not wake anything - there is nothing asleep - it is
+ * simply submitted, and refused if a poll is already in flight, in which case
+ * the UI holds it and offers it again the moment that poll lands. The blocking
+ * code inside a job is unchanged and still reads top to bottom: that is what
+ * the primitives are for.
  *
  * Failure is a phase, not an exception (PLG-16): a speaker that does not
  * answer leaves the last values on screen with their age; a SOAP fault names
@@ -49,9 +59,6 @@
 #include "cap_https.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
-#include "freertos/task.h"
 #include "plug.h"
 #include "sonos_parse.h"
 #include "upnp_av.h"
@@ -74,7 +81,16 @@ extern const char sonos_view_start[] asm("_binary_sonos_lumi_json_start");
  * for one 320 px line at the fonts used, so the cut happens once here rather
  * than as a wrapped line that steals its height from the transport row; the
  * document fixes each text line's height as the second line of defence. */
+typedef enum { IDLE, SEARCHING, LIVE, NOSPEAKER, OFFLINE } phase_t;
+typedef enum { CMD_NONE, CMD_PLAY, CMD_PAUSE, CMD_TOGGLE, CMD_NEXT, CMD_PREV,
+               CMD_VOL_UP, CMD_VOL_DOWN, CMD_RETRY } cmd_t;
+
 typedef struct {
+    /* The phase travels in the snapshot rather than in a word of its own:
+     * it is part of what the screen shows and it is decided by the same job
+     * that decides everything else here, so a separate volatile copy was one
+     * more thing that could disagree with the rest. */
+    phase_t phase;
     char zone[32];
     char title[28];      /* 26 chars of lg is one 320 px line */
     char artist[64];     /* "artist - album"; the label is one fixed line and
@@ -87,20 +103,23 @@ typedef struct {
     bool reachable;
 } snap_t;
 
-typedef enum { IDLE, SEARCHING, LIVE, NOSPEAKER, OFFLINE } phase_t;
-typedef enum { CMD_NONE, CMD_PLAY, CMD_PAUSE, CMD_TOGGLE, CMD_NEXT, CMD_PREV,
-               CMD_VOL_UP, CMD_VOL_DOWN, CMD_RETRY } cmd_t;
-
-/* Everything the worker needs, allocated when it starts and freed when it
- * exits. Two device records and a reply buffer are 5 KB; PLG-15 caps a
- * plugin's statics at 4 KB, and there is no reason for them to exist while
- * the calculator is on screen. */
+/* Everything the jobs need, allocated by the first one and freed when this app
+ * leaves the screen. Two device records and a reply buffer are 5 KB; PLG-15
+ * caps a plugin's statics at 4 KB, and there is no reason for them to exist
+ * while the calculator is on screen.
+ *
+ * Only a job ever touches this. It outlives one job because the discovered
+ * device does - re-searching every two seconds would be absurd - and the
+ * runtime guarantees only one job at a time, so "job-owned" is a real
+ * exclusion and not a hope. */
 typedef struct {
     upnp_av_device_t dev;     /* the zone this remote controls */
     upnp_av_device_t coord;   /* its group coordinator, when it has one */
     char reply[REPLY_CAP];
     char meta[1024];          /* the DIDL document out of a reply */
     char last_art[192];       /* art URL already sniffed, so once per track */
+    int64_t last_ok_us;       /* when the speaker last answered */
+    bool cancelled;           /* the app left the screen while this job ran */
     snap_t snap;
 } ctx_t;
 
@@ -130,44 +149,44 @@ static void complete_services(upnp_av_device_t *d, const char *const *wanted)
     }
 }
 
-/* Shared between the worker and the UI task. `s_front` is written under
- * the critical section only; everything else is a single word with one
- * writer. */
-static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-static snap_t s_front;
-static volatile bool s_dirty;
-static volatile phase_t s_phase;
-static volatile cmd_t s_cmd;            /* one slot; a remote is not a queue */
-static volatile bool s_run;             /* the worker keeps going while true */
-static volatile bool s_alive;           /* the worker task exists */
-static SemaphoreHandle_t s_kick;        /* wakes the worker before its poll */
-static int64_t s_last_ok_us;            /* when the speaker last answered */
-static char s_state[960];               /* the state document for redraw(): every
-                                         * field at its escaped worst still fits */
+/* Nothing here is shared between two threads, which is the point of PLG-31.
+ *
+ * s_ctx is the job's world and only a job reads or writes it - except stop(),
+ * which is allowed to free it precisely when the runtime says no job is in
+ * flight. Everything else below is the UI task's and only the UI task's:
+ * there is no lock, no critical section, no volatile and no dirty flag,
+ * because there is no second writer for any of it. */
+static ctx_t *volatile s_ctx;   /* volatile only because the job clears it */
+static snap_t s_ui;             /* what is on the glass */
+static bool   s_open;           /* this app owns the screen */
+static cmd_t  s_pending;        /* a tap that arrived mid-poll, waiting its turn */
+static char s_state[960];       /* the state document for redraw(): every
+                                 * field at its escaped worst still fits */
 
 /* ------------------------------------------------------------ small tools */
 
-/* Only real changes reach the screen.
+/* Hand the snapshot to the runtime, and notice when nobody is listening.
  *
- * A refresh is not an update, it is a new screen: panel/main/lumilang.c builds a
- * fresh widget tree from the document and deletes the old one. So a press and
- * the release that completes it can land on two different objects, and the tap
- * is lost - which is what a poll that republished an identical snapshot every
- * two seconds was doing to roughly one tap in ten on the bench, and would do
- * to a finger. Comparing first costs a memcmp of 300 bytes and takes the
- * window away except when something genuinely changed. */
-static void publish(const snap_t *s)
+ * A false answer means this app left the screen while the job was working, so
+ * the runtime dropped the result rather than delivering it into an app that is
+ * no longer there. That is also this job's only way to learn it was cancelled,
+ * which is what the s_run/s_alive pair used to be for; the loops below check
+ * it so a search does not spend its remaining rounds on a dark segment.
+ *
+ * Only real changes reach the screen, and that decision now lives in tick()
+ * where the comparison is against what is actually drawn. A refresh is not an
+ * update, it is a new screen: panel/main/lumilang.c builds a fresh widget tree
+ * from the document and deletes the old one. So a press and the release that
+ * completes it can land on two different objects, and the tap is lost - which
+ * is what a poll that republished an identical snapshot every two seconds was
+ * doing to roughly one tap in ten on the bench, and would do to a finger. */
+static bool tell(ctx_t *c)
 {
-    bool changed;
-    taskENTER_CRITICAL(&s_mux);
-    changed = memcmp(&s_front, s, sizeof(*s)) != 0;
-    if (changed) {
-        s_front = *s;
+    if (plug_publish(&c->snap, sizeof(c->snap))) {
+        return true;
     }
-    taskEXIT_CRITICAL(&s_mux);
-    if (changed) {
-        s_dirty = true;
-    }
+    c->cancelled = true;
+    return false;
 }
 
 static void note(ctx_t *c, const char *fmt, ...)
@@ -217,7 +236,7 @@ static int jstr(char *out, size_t cap, const char *s)
 static void mark_reachable(ctx_t *c, bool ok)
 {
     if (ok) {
-        s_last_ok_us = esp_timer_get_time();
+        c->last_ok_us = esp_timer_get_time();
     }
     c->snap.reachable = ok;
 }
@@ -444,9 +463,9 @@ static bool discover(ctx_t *c)
 {
     char location[192];
     esp_err_t err = ESP_ERR_NOT_FOUND;
-    for (int round = 0; round < SEARCH_ROUNDS && s_run; round++) {
+    for (int round = 0; round < SEARCH_ROUNDS && !c->cancelled; round++) {
         note(c, "looking for a Sonos, round %d of %d", round + 1, SEARCH_ROUNDS);
-        publish(&c->snap);
+        tell(c);
         err = upnp_av_search(ZONEPLAYER_ST, SEARCH_ROUND_MS, location,
                              sizeof(location));
         if (err == ESP_OK) {
@@ -477,81 +496,95 @@ static bool discover(ctx_t *c)
     return true;
 }
 
-static void worker(void *arg)
+/* One poll of the speaker, on the runtime's worker. @req PLG-31
+ *
+ * This is the body of what used to be a while(s_run) loop, with the loop, the
+ * sleep and the semaphore taken out: the runtime submits it, waits for nothing
+ * and drops its result if the app has gone. Everything inside still blocks -
+ * three SSDP rounds, a description fetch, four SOAP calls and an art sniff -
+ * and still reads top to bottom, which is the whole reason a job is a function
+ * and not a state machine.
+ *
+ * `arg` is the command a tap asked for, or CMD_NONE for the periodic poll.
+ */
+static void job(void *arg)
 {
-    (void) arg;
-    ctx_t *c = calloc(1, sizeof(*c));
+    cmd_t cmd = (cmd_t) (intptr_t) arg;
+    ctx_t *c = s_ctx;
+
     if (!c) {
-        /* Stated behaviour (PLG-14): the screen says so and stays. */
-        snap_t s = { .note = "no memory for the remote; try again later" };
-        publish(&s);
-        report("no memory for the remote", "free heap when the app opens", 0);
-        s_phase = NOSPEAKER;
-        s_alive = false;
-        vTaskDelete(NULL);
-        return;
+        c = calloc(1, sizeof(*c));
+        if (!c) {
+            /* Stated behaviour (PLG-14): the screen says so and stays. */
+            snap_t s;
+            memset(&s, 0, sizeof(s));
+            s.phase = NOSPEAKER;
+            snprintf(s.zone, sizeof(s.zone), "Sonos");
+            snprintf(s.note, sizeof(s.note),
+                     "no memory for the remote; try again later");
+            plug_publish(&s, sizeof(s));
+            report("no memory for the remote", "free heap when the app opens", 0);
+            return;
+        }
+        s_ctx = c;
+        c->snap.phase = SEARCHING;
+        snprintf(c->snap.zone, sizeof(c->snap.zone), "Sonos");
+        snprintf(c->snap.title, sizeof(c->snap.title), "...");
     }
-    snprintf(c->snap.zone, sizeof(c->snap.zone), "Sonos");
-    snprintf(c->snap.title, sizeof(c->snap.title), "...");
 
-    while (s_run) {
-        if (!c->dev.found) {
-            s_phase = SEARCHING;
-            if (discover(c)) {
-                s_phase = LIVE;
-                note(c, "found %s", c->snap.zone);
-            } else {
-                s_phase = NOSPEAKER;
-                publish(&c->snap);
-                /* Wait for a retry tap; a search that never answers is not
-                 * worth repeating every two seconds against a dark segment. */
-                while (s_run && s_cmd != CMD_RETRY) {
-                    xSemaphoreTake(s_kick, pdMS_TO_TICKS(500));
-                }
-                s_cmd = CMD_NONE;
-                continue;
-            }
-        }
-
-        cmd_t cmd = s_cmd;
-        s_cmd = CMD_NONE;
-        if (cmd != CMD_NONE && cmd != CMD_RETRY) {
-            command(c, cmd);
-        }
-        poll(c);
-
-        if (c->snap.reachable) {
-            s_phase = LIVE;
+    if (!c->dev.found) {
+        c->snap.phase = SEARCHING;
+        if (discover(c)) {
+            c->snap.phase = LIVE;
+            note(c, "found %s", c->snap.zone);
         } else {
-            int age = (int) ((esp_timer_get_time() - s_last_ok_us) / 1000000);
-            if (s_phase != OFFLINE) {
-                report("speaker stopped answering",
-                       "the speaker back on the network; the remote keeps polling",
-                       0);
-            }
-            s_phase = OFFLINE;
-            note(c, "unreachable %d s - showing last known", age);
+            /* No speaker. tick() stops asking until somebody taps: a search
+             * that never answers is not worth repeating every two seconds
+             * against a dark segment. */
+            c->snap.phase = NOSPEAKER;
+            goto done;
         }
-        publish(&c->snap);
-        xSemaphoreTake(s_kick, pdMS_TO_TICKS(POLL_MS));
     }
-    free(c);
-    /* IDLE before not-alive: tick() starts a worker on exactly that pair,
-     * and the other order would let it start one while this one still owns
-     * the context. */
-    s_phase = IDLE;
-    s_alive = false;
-    vTaskDelete(NULL);
+
+    if (cmd != CMD_NONE && cmd != CMD_RETRY) {
+        command(c, cmd);
+    }
+    poll(c);
+
+    if (c->snap.reachable) {
+        c->snap.phase = LIVE;
+    } else {
+        int age = (int) ((esp_timer_get_time() - c->last_ok_us) / 1000000);
+        if (c->snap.phase != OFFLINE) {
+            report("speaker stopped answering",
+                   "the speaker back on the network; the remote keeps polling",
+                   0);
+        }
+        c->snap.phase = OFFLINE;
+        note(c, "unreachable %d s - showing last known", age);
+    }
+
+done:
+    tell(c);
+    if (c->cancelled) {
+        /* Cancelled: stop() saw a job in flight and left the world to this
+         * job to release, because freeing it from the UI task while a socket
+         * call was reading into it is the one thing neither side may do.
+         *
+         * The narrow case stop() cannot cover is a stop that lands between
+         * this publish and this return: neither side frees, and the block
+         * stays until the app is opened again, which reuses it rather than
+         * searching afresh. Held, never lost, and never freed twice. */
+        s_ctx = NULL;
+        free(c);
+    }
 }
 
 /* ------------------------------------------------------------ the plugin */
 
 static void redraw(void)
 {
-    snap_t s;
-    taskENTER_CRITICAL(&s_mux);
-    s = s_front;
-    taskEXIT_CRITICAL(&s_mux);
+    const snap_t s = s_ui;
 
     char zone[80], title[112], artist[144], nt[240], art[144];
     jstr(zone, sizeof(zone), s.zone);
@@ -575,8 +608,7 @@ static esp_err_t init(void)
      * one, and the emulator test compares them. */
     printf("@@USES {\"id\":\"sonos-remote\",\"cap\":\"upnp.av\",\"shared\":\"%p\"}\n",
            upnp_av_shared());
-    s_kick = xSemaphoreCreateBinary();
-    return s_kick ? ESP_OK : ESP_ERR_NO_MEM;
+    return ESP_OK;
 }
 
 static const char *view(void)
@@ -605,27 +637,55 @@ static const char *view(void)
     return sonos_view_start;
 }
 
+/* The UI task's whole share of this plugin. @req PLG-31
+ *
+ * Three cases, and the runtime tells them apart without a fourth call: the
+ * first tick after the app is opened, a published result (plug_take answers
+ * something), and an armed wakeup (it answers NULL). What used to be a
+ * while() loop in a task of its own is the last two lines of the second and
+ * third case.
+ */
 static void tick(void)
 {
-    if (s_phase == IDLE && !s_alive) {
-        s_run = true;
-        s_alive = true;
-        s_phase = SEARCHING;
-        snap_t s = { .zone = "Sonos", .title = "...", .note = "starting" };
-        publish(&s);
-        /* 6 KB: TLS is not in play against a speaker, but the description
-         * fetch and a topology fetch each hold an HTTP client on this stack. */
-        if (xTaskCreate(worker, "sonos", 6144, NULL, 4, NULL) != pdPASS) {
-            s_alive = false;
-            s_phase = NOSPEAKER;
-            snprintf(s.note, sizeof(s.note), "could not start the remote");
-            publish(&s);
+    if (!s_open) {
+        s_open = true;
+        s_pending = CMD_NONE;
+        memset(&s_ui, 0, sizeof(s_ui));
+        s_ui.phase = SEARCHING;
+        snprintf(s_ui.zone, sizeof(s_ui.zone), "Sonos");
+        snprintf(s_ui.title, sizeof(s_ui.title), "...");
+        snprintf(s_ui.note, sizeof(s_ui.note), "starting");
+        redraw();
+        /* The poll cadence, and nothing else in this plugin knows the time. */
+        plug_every(POLL_MS);
+        plug_submit(job, (void *) (intptr_t) CMD_NONE);
+        return;
+    }
+
+    size_t n = 0;
+    const snap_t *s = plug_take(&n);
+    if (s && n == sizeof(*s)) {
+        /* Compare before redrawing: an identical snapshot every two seconds
+         * would rebuild the widget tree under somebody's finger. */
+        if (memcmp(s, &s_ui, sizeof(s_ui)) != 0) {
+            s_ui = *s;
+            redraw();
+        }
+        /* A result landed, so the worker is free: a tap that was refused
+         * while it was busy goes now rather than waiting for the period. */
+        if (s_pending != CMD_NONE
+            && plug_submit(job, (void *) (intptr_t) s_pending)) {
+            s_pending = CMD_NONE;
         }
         return;
     }
-    if (s_dirty) {
-        s_dirty = false;
-        redraw();
+
+    /* A wakeup. Nothing to give and nobody asleep: submit the next poll. */
+    if (s_ui.phase == NOSPEAKER && s_pending == CMD_NONE) {
+        return;         /* nothing answered; wait for a tap rather than ask */
+    }
+    if (plug_submit(job, (void *) (intptr_t) s_pending)) {
+        s_pending = CMD_NONE;
     }
 }
 
@@ -649,35 +709,40 @@ static void event(const char *verb)
     if (cmd == CMD_NONE) {
         return;
     }
-    if (s_phase == NOSPEAKER) {
+    if (s_ui.phase == NOSPEAKER) {
         /* Any tap on a remote with no speaker is a request to look again. */
         cmd = CMD_RETRY;
         saying = "looking again...";
     }
     /* Feedback before the network answers: the note changes on the tap, the
      * values change when the speaker has spoken. TOUCH.md asks for a visible
-     * response to every touch and a socket round trip is not one. */
-    taskENTER_CRITICAL(&s_mux);
-    snprintf(s_front.note, sizeof(s_front.note), "%s", saying);
-    taskEXIT_CRITICAL(&s_mux);
-    s_dirty = true;
-    s_cmd = cmd;
-    if (s_kick) {
-        xSemaphoreGive(s_kick);
+     * response to every touch and a socket round trip is not one. This is the
+     * UI task writing what the UI task draws, so it needs no lock. */
+    snprintf(s_ui.note, sizeof(s_ui.note), "%s", saying);
+    redraw();
+    /* Refused while a poll is in flight, which is where the old one-slot
+     * s_cmd went: the tap is held here and offered again the moment that poll
+     * publishes. One slot, as before - a remote is not a queue. */
+    if (!plug_submit(job, (void *) (intptr_t) cmd)) {
+        s_pending = cmd;
     }
 }
 
 static void stop(void)
 {
-    /* Tell the worker to leave and do not wait for it: it may be inside a
-     * 4 s HTTP timeout, and the UI task must not stand still for that. It
-     * frees its own memory on the way out; tick() will not start another
-     * until it has (s_alive). */
-    s_run = false;
-    s_phase = IDLE;
-    s_dirty = false;
-    if (s_kick) {
-        xSemaphoreGive(s_kick);
+    /* Do not wait for the job: it may be four seconds into an HTTP timeout,
+     * and the UI task must not stand still for that. The runtime cancels it
+     * and drops its result; what is left here is the memory.
+     *
+     * Freed only when the runtime says no job is in flight, because a job may
+     * be reading a reply into it right now. When one is, the job frees it on
+     * the way out - it learns it was cancelled from plug_publish(). */
+    s_open = false;
+    s_pending = CMD_NONE;
+    if (!plug_working() && s_ctx) {
+        ctx_t *c = s_ctx;
+        s_ctx = NULL;
+        free(c);
     }
 }
 

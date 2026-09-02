@@ -22,6 +22,13 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"        /* for host_task_yield(); see the queue */
 
+/* The other two halves of the same mechanism, declared here rather than in
+ * the shim header: they exist for this file and for host_tasks.c, which is
+ * where they are defined and explained. A queue wait with no deadline parks
+ * the task; a send wakes whatever parked. @req PLG-31 */
+bool host_task_park(void);
+void host_task_unpark_all(void);
+
 /* Not hostplug.h. The merge that brought the queues in reached for it to get
  * host_clock_advance_us() for a binary take, and that function is declared in
  * esp_timer.h above - hostplug.h is the *test* harness s seam and drags in
@@ -133,7 +140,14 @@ void vQueueDelete(QueueHandle_t q)
 static bool queue_wait(TickType_t wait, int64_t *deadline_us)
 {
     if (wait == 0) return false;
-    if (wait != portMAX_DELAY) {
+    if (wait == portMAX_DELAY) {
+        /* No deadline at all: park rather than spin. Yielding here would leave
+         * the task runnable forever, and one runnable-forever task is a suite
+         * that never settles - which is what the plugin runtime's parked
+         * worker would have become. See host_tasks.c on SLOT_BLOCKED. */
+        return host_task_park();
+    }
+    {
         if (*deadline_us < 0) {
             *deadline_us = esp_timer_get_time() + (int64_t) wait * 1000;
         } else if (esp_timer_get_time() >= *deadline_us) {
@@ -153,6 +167,8 @@ BaseType_t xQueueSend(QueueHandle_t q, const void *item, TickType_t wait)
     UBaseType_t slot = (q->head + q->count) % q->len;
     memcpy(q->buf + (size_t) slot * q->item, item, q->item);
     q->count++;
+    /* Whatever was parked on an empty queue is runnable again. */
+    host_task_unpark_all();
     return pdTRUE;
 }
 

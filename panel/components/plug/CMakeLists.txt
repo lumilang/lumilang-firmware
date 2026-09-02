@@ -14,7 +14,11 @@ if(NOT "plugin_set" IN_LIST plug_build_components)
     message(STATUS "plug: no composed set in this build — the image carries no plugins")
 endif()
 
+# esp_timer, because the runtime owns the wakeups now (PLG-31) and a wakeup
+# needs a monotonic clock. It is the only thing this component asks for beyond
+# the common requirements; FreeRTOS is one of those already.
 idf_component_register(
     SRCS ${PLUG_SRCS}
     INCLUDE_DIRS "include"
+    REQUIRES esp_timer
 )

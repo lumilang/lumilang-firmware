@@ -17,9 +17,14 @@
 #include "plug.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
 
 static const char *TAG = "plug";
 
@@ -32,6 +37,24 @@ static const plug_entry_t *s_active;
  * cycling path above is written before it. */
 static const plug_entry_t *enter(const plug_entry_t *next);
 
+/* Whose call the runtime is currently inside, on the UI task. @req PLG-31
+ *
+ * It is the active app for view(), event(), stop() and tick(), and it is the
+ * plugin being started for init() - which is the one moment there is no active
+ * app and a plugin may still submit work. plug_conc.c asks this instead of
+ * taking an id, which is why nothing in plug.h names a plugin. */
+static const plug_entry_t *s_starting;
+
+static const plug_entry_t *current_entry(void)
+{
+    return s_starting ? s_starting : s_active;
+}
+
+/* The concurrency runtime at the foot of this file, reached from the two
+ * places the lifecycle touches it. @req PLG-31 */
+static void plug_conc_stopped(const plug_entry_t *p);
+static bool plug_conc_due(const plug_entry_t *p);
+
 void plug_start_all(void)
 {
     /* One machine-readable line per plugin, so the emulator harness can assert
@@ -41,7 +64,9 @@ void plug_start_all(void)
 
     for (size_t i = 0; i < g_plug_count; i++) {
         const plug_entry_t *p = &g_plug_set[i];
+        s_starting = p;
         esp_err_t err = p->api->init ? p->api->init() : ESP_OK;
+        s_starting = NULL;
         printf("@@PLUG {\"id\":\"%s\",\"version\":\"%s\",\"kind\":\"%s\","
                "\"started\":%s,\"err\":\"%s\"}\n",
                p->id, p->version, p->kind == PLUG_LIBRARY ? "library" : "app",
@@ -114,8 +139,16 @@ static const plug_entry_t *enter(const plug_entry_t *next)
     if (!next) {
         return NULL;
     }
-    if (s_active && s_active != next && s_active->api->stop) {
-        s_active->api->stop();
+    if (s_active && s_active != next) {
+        if (s_active->api->stop) {
+            s_active->api->stop();
+        }
+        /* After the plugin's own stop(), so that stop() still sees a truthful
+         * plug_working() and can take back anything it lent the job. From here
+         * the job is cancelled: it runs to completion and its result is
+         * dropped rather than delivered into an app that has left the screen.
+         * @req PLG-31 */
+        plug_conc_stopped(s_active);
     }
     s_active = next;
     printf("@@OPEN {\"id\":\"%s\"}\n", next->id);
@@ -257,7 +290,357 @@ void plug_refresh(const char *state_json)
 
 void plug_tick(void)
 {
-    if (s_active && s_active->api->tick) {
+    /* A plugin that armed no wakeup is ticked every pass, exactly as before.
+     * One that armed a plug_every()/plug_after() is ticked when it is due, or
+     * when a job it submitted has published something it has not taken - so a
+     * two-second poll is not a two-second delay on the screen. @req PLG-31 */
+    if (s_active && s_active->api->tick && plug_conc_due(s_active)) {
         s_active->api->tick();
+    }
+}
+
+/* ------------------------------------------------------- concurrency
+ *
+ * The runtime's concurrency: one shared worker, wakeups, and a snapshot
+ * handoff. @req PLG-31
+ *
+ * This file is the answer to five plugins having written the same four things
+ * five slightly different ways. It is allowed to include freertos/ precisely
+ * because it is the runtime: the rule PLG-31 states is that a *plugin* never
+ * creates a task and never blocks the UI thread, and the only way to keep that
+ * rule affordable is for the thing underneath the plugins to do it once, well,
+ * and in one place a reader can check.
+ *
+ * Three decisions worth stating, because each replaces something that used to
+ * be a per-plugin judgement call:
+ *
+ * The pool is one worker, created on the first submit and never before. A set
+ * whose apps are never opened pays nothing; a set that opens one pays one
+ * stack instead of one per plugin. Sizing it to the largest job rather than
+ * summing the plugins is the whole RAM argument, and PLUG_WORKER_STACK is the
+ * single number to argue with. Growing the pool is a constant and a second
+ * handle, not a redesign - what bounds it today is that a plugin may have only
+ * one job in flight, so a set of N plugins can have at most N queued.
+ *
+ * Refusal, not queueing per plugin. plug_submit() answers false while this
+ * plugin already has a job, and every caller in the tree treats that the way
+ * they used to treat a full command queue: the tap is remembered on the UI
+ * side and offered again on the next tick. That keeps "one plugin cannot
+ * starve another" a property of the runtime rather than of everyone's manners.
+ *
+ * The handoff is double-buffered rather than locked. A job fills the back
+ * buffer, the swap is one pointer exchange under the runtime's own spinlock,
+ * and tick() reads the front. So the pointer plug_take() hands back stays
+ * valid while the job carries on into its next publish, and no plugin holds a
+ * lock it could get wrong.
+ */
+
+/* Sized to the largest job in the tree rather than to the sum of the plugins.
+ * The tallest thing anything does on a worker is a TLS handshake with an HTTP
+ * client on the same stack, which is the 8 KB the tallest of the task-owning
+ * plugins asked for on its own; the rest asked for less and now share this.
+ * One number to argue with, in the runtime, instead of one per plugin. */
+#define PLUG_WORKER_STACK 8192
+#define PLUG_WORKER_PRIO  4
+
+/* At most one job per plugin, so the queue can never need more slots than the
+ * set has plugins. Eight is more than any set in this tree composes and the
+ * cost of being wrong is a refused submit, not a lost one. */
+#define PLUG_JOB_QUEUE 8
+
+typedef struct {
+    void  *p;
+    size_t cap, len;
+} buf_t;
+
+typedef struct {
+    /* The job. `fn` non-NULL means queued or running, which is exactly what
+     * plug_working() answers and what plug_submit() refuses on. */
+    plug_work_fn volatile fn;
+    void        *arg;
+    volatile bool cancelled;   /* stop() happened while this job was in flight */
+
+    /* The wakeup. period 0 means none armed, which is a plugin that gets a
+     * tick every pass. */
+    uint32_t period_ms;
+    bool     oneshot;
+    int64_t  due_us;
+
+    /* The handoff. */
+    buf_t  a, b;
+    buf_t *front, *back;
+    volatile bool fresh;
+} slot_t;
+
+static slot_t *s_slot;
+static size_t  s_slots;
+
+/* The runtime's own spinlock, held for a pointer swap and a flag and never
+ * across anything that can block. A plugin never sees it, which is the
+ * difference between this and the four copies it replaces. */
+static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static QueueHandle_t s_jobq;
+static TaskHandle_t  s_worker;
+
+/* Which slot the worker is inside, so plug_publish() knows whose result it is
+ * holding without the plugin having to say. One worker, so one word. */
+static slot_t *s_running;
+
+/* ------------------------------------------------------------------ slots */
+
+static slot_t *slots(void)
+{
+    if (s_slot || g_plug_count == 0) {
+        return s_slot;
+    }
+    s_slot = calloc(g_plug_count, sizeof(*s_slot));
+    if (!s_slot) {
+        ESP_LOGE(TAG, "no memory for the concurrency table; no plugin in this "
+                      "image can submit work");
+        return NULL;
+    }
+    s_slots = g_plug_count;
+    for (size_t i = 0; i < s_slots; i++) {
+        s_slot[i].front = &s_slot[i].a;
+        s_slot[i].back  = &s_slot[i].b;
+    }
+    return s_slot;
+}
+
+static slot_t *slot_of(const plug_entry_t *p)
+{
+    if (!p || !slots()) {
+        return NULL;
+    }
+    size_t i = (size_t) (p - g_plug_set);
+    return i < s_slots ? &s_slot[i] : NULL;
+}
+
+/* --------------------------------------------------------------- the pool */
+
+static void worker(void *arg)
+{
+    (void) arg;
+    for (;;) {
+        size_t idx = 0;
+        /* Parked, not spinning: a worker with nothing to do costs a blocked
+         * task and no CPU. The host harness models this as blocked too, which
+         * is why an idle pool does not stop a test from settling. */
+        if (xQueueReceive(s_jobq, &idx, portMAX_DELAY) != pdTRUE || idx >= s_slots) {
+            continue;
+        }
+        slot_t *s = &s_slot[idx];
+        s_running = s;
+        if (s->fn) {
+            s->fn(s->arg);
+        }
+        s_running = NULL;
+        /* Cleared last, and after the publish the job may have made: a plugin
+         * asking plug_working() must not see false while the job is still
+         * touching what it owns. */
+        s->arg = NULL;
+        s->fn = NULL;
+    }
+}
+
+static bool pool_up(void)
+{
+    if (!s_jobq) {
+        s_jobq = xQueueCreate(PLUG_JOB_QUEUE, sizeof(size_t));
+        if (!s_jobq) {
+            ESP_LOGE(TAG, "no memory for the job queue");
+            return false;
+        }
+    }
+    if (!s_worker) {
+        if (xTaskCreate(worker, "plug", PLUG_WORKER_STACK, NULL,
+                        PLUG_WORKER_PRIO, &s_worker) != pdPASS) {
+            /* Said out loud. A device with no room for the pool runs every
+             * plugin's screen and none of their work, and a panel that has
+             * quietly stopped fetching is the failure PLG-16 is about. */
+            ESP_LOGE(TAG, "could not start the worker; no plugin can do work "
+                          "that blocks until there is room for one");
+            s_worker = NULL;
+            return false;
+        }
+        printf("@@POOL {\"workers\":1,\"stack\":%d}\n", PLUG_WORKER_STACK);
+        fflush(stdout);
+    }
+    return true;
+}
+
+bool plug_submit(plug_work_fn fn, void *arg)
+{
+    slot_t *s = slot_of(current_entry());
+    if (!fn || !s || s->fn) {
+        return false;               /* already has one: this is the bound */
+    }
+    if (!pool_up()) {
+        return false;
+    }
+    s->fn = fn;
+    s->arg = arg;
+    s->cancelled = false;
+    size_t idx = (size_t) (s - s_slot);
+    if (xQueueSend(s_jobq, &idx, 0) != pdTRUE) {
+        s->fn = NULL;
+        s->arg = NULL;
+        return false;
+    }
+    return true;
+}
+
+bool plug_working(void)
+{
+    /* Asked on the UI task, about the plugin whose call we are inside - never
+     * about whichever job the worker happens to be running. Those are two
+     * different plugins as often as not, and answering the second question
+     * when the first was asked is how a stop() frees something a job is still
+     * holding. */
+    slot_t *s = slot_of(current_entry());
+    return s && s->fn != NULL;
+}
+
+/* -------------------------------------------------------------- the wakeup */
+
+void plug_every(uint32_t ms)
+{
+    slot_t *s = slot_of(current_entry());
+    if (!s) {
+        return;
+    }
+    s->period_ms = ms;
+    s->oneshot = false;
+    s->due_us = ms ? esp_timer_get_time() + (int64_t) ms * 1000 : 0;
+}
+
+void plug_after(uint32_t ms)
+{
+    slot_t *s = slot_of(current_entry());
+    if (!s) {
+        return;
+    }
+    s->period_ms = ms;
+    s->oneshot = true;
+    s->due_us = ms ? esp_timer_get_time() + (int64_t) ms * 1000 : 0;
+}
+
+static bool plug_conc_due(const plug_entry_t *p)
+{
+    slot_t *s = slot_of(p);
+    if (!s) {
+        return true;              /* no table: behave exactly as before */
+    }
+    if (s->fresh) {
+        return true;              /* a result is waiting; do not make it wait */
+    }
+    if (!s->period_ms) {
+        return true;              /* nothing armed: a tick every pass */
+    }
+    if (esp_timer_get_time() < s->due_us) {
+        return false;
+    }
+    if (s->oneshot) {
+        s->period_ms = 0;
+        s->due_us = 0;
+    } else {
+        s->due_us = esp_timer_get_time() + (int64_t) s->period_ms * 1000;
+    }
+    return true;
+}
+
+/* ------------------------------------------------------------- the handoff */
+
+static bool fit(buf_t *b, size_t n)
+{
+    if (b->cap >= n) {
+        return true;
+    }
+    void *p = realloc(b->p, n);
+    if (!p) {
+        return false;
+    }
+    b->p = p;
+    b->cap = n;
+    return true;
+}
+
+bool plug_publish(const void *state, size_t n)
+{
+    slot_t *s = s_running;
+    if (!s || !state || !n) {
+        return false;
+    }
+    if (s->cancelled) {
+        /* The app left the screen while this job ran. Dropping the result here
+         * rather than delivering it is the whole of what the s_run/s_alive
+         * pairs were for, and the false the job gets back is its one chance to
+         * let go of anything it was holding for the UI. */
+        return false;
+    }
+    if (!fit(s->back, n)) {
+        ESP_LOGW(TAG, "no memory to publish %u bytes", (unsigned) n);
+        return false;
+    }
+    memcpy(s->back->p, state, n);
+    s->back->len = n;
+    taskENTER_CRITICAL(&s_mux);
+    buf_t *t = s->front;
+    s->front = s->back;
+    s->back = t;
+    s->fresh = true;
+    taskEXIT_CRITICAL(&s_mux);
+    return true;
+}
+
+const void *plug_take(size_t *n)
+{
+    slot_t *s = slot_of(current_entry());
+    if (!s) {
+        return NULL;
+    }
+    const void *p = NULL;
+    size_t len = 0;
+    taskENTER_CRITICAL(&s_mux);
+    if (s->fresh) {
+        s->fresh = false;
+        p = s->front->p;
+        len = s->front->len;
+    }
+    taskEXIT_CRITICAL(&s_mux);
+    if (n) {
+        *n = len;
+    }
+    return p;
+}
+
+/* ------------------------------------------------------------------- stop */
+
+static void plug_conc_stopped(const plug_entry_t *p)
+{
+    slot_t *s = slot_of(p);
+    if (!s) {
+        return;
+    }
+    /* The job is not killed. It is marked, so that its publish - whenever it
+     * gets there, possibly four seconds into an HTTP timeout - is dropped
+     * instead of landing on an app that is no longer on screen. */
+    s->cancelled = true;
+    s->period_ms = 0;
+    s->oneshot = false;
+    s->due_us = 0;
+    taskENTER_CRITICAL(&s_mux);
+    s->fresh = false;             /* anything published and not taken is gone */
+    taskEXIT_CRITICAL(&s_mux);
+    if (!s->fn) {
+        /* Idle, so nothing can be inside these. A plugin that is opened again
+         * publishes again and they come back at the size it needs. */
+        free(s->a.p);
+        free(s->b.p);
+        memset(&s->a, 0, sizeof(s->a));
+        memset(&s->b, 0, sizeof(s->b));
+        s->front = &s->a;
+        s->back = &s->b;
     }
 }
