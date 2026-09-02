@@ -40,6 +40,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <netdb.h>
+#include <arpa/inet.h>
 #include <unistd.h>
 
 #include <stdio.h>
@@ -57,12 +58,39 @@
 
 static const char *TAG = "cap.tcp";
 
+/* ---------------------------------------------------------- the net record
+ *
+ * One line per step of getting a byte off this board, written so that a person
+ * reading a serial log and a program reading an MQTT topic can both use it:
+ *
+ *     net <step>=<outcome> [key=value ...]
+ *
+ * Grep for " net " and every one of them is there, in order, with the elapsed
+ * milliseconds of the step that produced it. The reason they exist is narrow
+ * and worth writing down: nothing in this capability layer said anything at
+ * all on a board. cap_https.c had one log line and cap_tcp.c had two, one of
+ * which is inside the openeth block and so never runs on silicon. A panel that
+ * could not reach the store emitted a single collapsed sentence, which is
+ * exactly the ambiguity these records exist to break.
+ *
+ * They are ESP_LOGI/W rather than printf on purpose, because a log transport
+ * hooks esp_log_set_vprintf() and never sees a printf. @@LINK stays a printf
+ * for the opposite reason: the harness parses it and a log level must not be
+ * able to switch it off. The two overlap by one fact and that is acceptable.
+ *
+ * Not behind a flag. The board that has to talk is the one that is failing,
+ * and nobody gets to rebuild it first.
+ */
+
 /* Two flags, not one, and that is the whole fix. s_stack is the part that is
  * genuinely once; s_announced only keeps the @@LINK marker from repeating.
  * Neither of them caches the answer to "is there a link", which is the
  * question that used to latch. */
 static bool s_stack;
 static bool s_announced;
+/* -1 until the first answer, so the first observation is always recorded -
+ * including "there is no link", which is the interesting one at boot. */
+static int  s_reported = -1;
 #ifdef CAP_TCP_LINK_OPENETH
 static bool s_link;
 #endif
@@ -147,9 +175,10 @@ static bool any_address(void)
      * is later than the old openeth-only site and true on silicon as well - so
      * a serial log from a real panel says when the link arrived. */
     if (!s_announced && esp_netif_get_ip_info(netif, &ip) == ESP_OK) {
+        const char *who = esp_netif_get_desc(netif);
         s_announced = true;
         printf("@@LINK " IPSTR " gw " IPSTR " on %s\n",
-               IP2STR(&ip.ip), IP2STR(&ip.gw), esp_netif_get_desc(netif));
+               IP2STR(&ip.ip), IP2STR(&ip.gw), who ? who : "?");
     }
     return true;
 }
@@ -201,11 +230,61 @@ esp_err_t cap_tcp_up(void)
      * an AP goes away, a lease expires - and a capability that remembers the
      * yes hands the next caller a socket with no route and no way to tell why.
      */
-    if (!any_address()) {
-        ESP_LOGD(TAG, "no interface holds an address yet");
-        return ESP_ERR_INVALID_STATE;
+    bool up = any_address();
+
+    /* Recorded on change rather than on every call. cap_tcp_connect() and
+     * cap_tcp_probe() both come through here, and net-scan sweeping sixty
+     * addresses would otherwise write sixty identical lines and bury the one
+     * that matters. What a reader wants is the transition and its timestamp -
+     * "at 41 s this board had no address and at 47 s it had 192.168.1.34" is
+     * the whole question of whether the panel was ever on the network. */
+    if ((int) up != s_reported) {
+        s_reported = up;
+        if (up) {
+            esp_netif_ip_info_t ip = {0};
+            esp_netif_t *n = esp_netif_find_if(holds_an_address, NULL);
+            if (n && esp_netif_get_ip_info(n, &ip) == ESP_OK) {
+                const char *who = esp_netif_get_desc(n);
+                ESP_LOGI(TAG, "net link=up addr=" IPSTR " gw=" IPSTR " if=%s",
+                         IP2STR(&ip.ip), IP2STR(&ip.gw), who ? who : "?");
+            }
+        } else {
+            ESP_LOGW(TAG, "net link=none addr=0.0.0.0");
+        }
     }
-    return ESP_OK;
+    return up ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
+/* The name, on its own, because "the name does not resolve" and "the address
+ * it resolves to is not one this network can reach" are different faults and
+ * a capability that only ever resolves-and-connects can report neither.
+ *
+ * It is one function and it is here rather than in cap_https because resolving
+ * a name is a tcp-stack question; a second getaddrinfo() somewhere else is how
+ * the two drift. Also the one thing that makes a bad DNS answer visible: the
+ * address is in the record, so a resolver handing back a captive-portal IP
+ * reads as exactly that instead of as a mysterious refusal. */
+esp_err_t cap_tcp_resolve(const char *host, char *out, size_t cap)
+{
+    if (out && cap) {
+        out[0] = '\0';
+    }
+    if (!host || !out || cap < 16) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t up = cap_tcp_up();
+    if (up != ESP_OK) {
+        return up;
+    }
+    struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM };
+    struct addrinfo *res = NULL;
+    if (getaddrinfo(host, NULL, &hints, &res) != 0 || !res) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    struct sockaddr_in *sin = (struct sockaddr_in *) res->ai_addr;
+    inet_ntop(AF_INET, &sin->sin_addr, out, (socklen_t) cap);
+    freeaddrinfo(res);
+    return out[0] ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
 int cap_tcp_connect(const char *host, int port, int timeout_ms)

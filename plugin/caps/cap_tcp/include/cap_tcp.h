@@ -8,6 +8,7 @@
  * that needs setsockopt has to argue for widening this header, in a diff.
  */
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "esp_err.h"
 
@@ -37,6 +38,19 @@
  * ESP_OK is still not ESP_OK. The three codes exist so that the ones which
  * show a person a sentence can show a different one. */
 esp_err_t cap_tcp_up(void);
+
+/* Resolve `host` to a dotted-quad address in `out`.
+ *
+ * ESP_OK with the address written, ESP_ERR_NOT_FOUND when the name does not
+ * resolve, or whatever cap_tcp_up() said if there is no link to resolve over.
+ * `cap` must be at least 16 bytes.
+ *
+ * Separate from connect because "no such name" and "a name that resolves to
+ * somewhere unreachable" are different faults with different fixes, and a
+ * capability that only ever does both at once can report neither. What it is
+ * really for is the record: with the address in the log, a resolver handing
+ * back a captive-portal address reads as exactly that. */
+esp_err_t cap_tcp_resolve(const char *host, char *out, size_t cap);
 
 /* Connect to host:port. Returns a socket descriptor or -1. */
 int cap_tcp_connect(const char *host, int port, int timeout_ms);

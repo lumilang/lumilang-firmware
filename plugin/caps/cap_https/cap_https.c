@@ -52,6 +52,37 @@
 
 static const char *TAG = "cap.https";
 
+/* The net record. One line per step, same grammar cap_tcp.c documents:
+ *
+ *     net <step>=<outcome> [key=value ...]
+ *
+ * The steps this file writes, in the order they happen:
+ *
+ *   net req host=H port=P tls=0|1 to=MS      every request, before anything
+ *   net open=begin heap=B blk=B              the byte before connect+handshake
+ *   net open=ok ms=N                         connected and the headers went out
+ *   net http=STATUS len=N ms=N               the answer, and how long it all took
+ *   net done=ok ms=N | net done=<code> ms=N  the outcome a caller sees
+ *   net open=fail ms=N err=0x.. tls=0x.. code=-0x.. flags=0x..
+ *   net dns=ok addr=A ms=N | net dns=fail ms=N        only after a failure
+ *   net tcp=ok ms=N | net tcp=fail ms=N               only after a failure
+ *   net verdict=<name> why="<sentence>"
+ *
+ * `open=begin` carries the heap because that is the moment mbedTLS asks for
+ * its buffers, and an allocation it could not make and a handshake that ran
+ * out of time are the same ESP_ERR_HTTP_CONNECT to everybody above.
+ *
+ * The dns and tcp steps run only on the failure path, and that is a decision
+ * rather than an omission: doing them up front would resolve every name twice
+ * and open every connection twice, on a device that polls a speaker every few
+ * seconds. They cost nothing until something is wrong, and when something is
+ * wrong they are the whole answer.
+ *
+ * Derived once. The same walk fills these records and the sentence
+ * cap_https_why() hands the panel; they are one finding rendered for two
+ * readers, and there is no second copy of the reasoning to drift.
+ */
+
 /* cap_https.h publishes this code so a caller does not have to include
  * esp_http_client.h to read it. Here is where the two are held together. */
 _Static_assert(CAP_HTTPS_ERR_NO_CONNECTION == ESP_ERR_HTTP_CONNECT,
@@ -77,7 +108,24 @@ _Static_assert(CAP_HTTPS_ERR_NO_CONNECTION == ESP_ERR_HTTP_CONNECT,
  * inside the time a person would take to reach for the reload button. A
  * larger number buys handshakes nobody should be waiting for anyway.
  */
-#define CAP_HTTPS_TIMEOUT_MS  12000
+#define CAP_HTTPS_TLS_TIMEOUT_MS    12000
+
+/* And four stays four for a request with no handshake in it.
+ *
+ * The whole of the increase above is the handshake's, and most plain-HTTP
+ * calls in this tree are to a device on the same segment - a Sonos player on
+ * :1400, a TV on :8001 - polled repeatedly while a screen is open. Giving
+ * those the TLS budget would make one powered-off speaker cost three times as
+ * much of the shared worker per poll as it does today, in exchange for
+ * covering a handshake they do not have. A timeout is a statement about what
+ * the call has to do; these two calls do different things. */
+#define CAP_HTTPS_PLAIN_TIMEOUT_MS   4000
+
+static int timeout_for(const char *url)
+{
+    return (url && strncmp(url, "https:", 6) == 0) ? CAP_HTTPS_TLS_TIMEOUT_MS
+                                                   : CAP_HTTPS_PLAIN_TIMEOUT_MS;
+}
 
 /* How long to spend proving a plain TCP connection to the same host once the
  * request has already failed. Short on purpose: this runs only on the failure
@@ -113,6 +161,16 @@ typedef struct {
     unsigned             heap_free;    /* at the moment before the connect */
     unsigned             heap_block;   /* ...and the largest run of it */
 } diag_t;
+
+/* Elapsed milliseconds since `t0`, from the monotonic clock and not the wall
+ * clock. esp_timer_get_time() counts since boot and SNTP cannot step it;
+ * gettimeofday() can, and does, on exactly the boards these records are for -
+ * a panel that sets its clock mid-fetch would otherwise report a handshake
+ * that took fifty-six years. */
+static unsigned since(int64_t t0)
+{
+    return (unsigned) ((esp_timer_get_time() - t0) / 1000);
+}
 
 /* esp_http_client hands HTTP_EVENT_ERROR the transport's esp-tls error handle
  * (esp_http_client.c dispatches esp_transport_get_error_handle(client->transport)
@@ -188,8 +246,13 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
     int       tls_code = d->got_tls ? d->tls.esp_tls_error_code : 0;
     int       flags = d->got_tls ? d->tls.esp_tls_flags : 0;
 
+    ESP_LOGW(TAG, "net open=fail ms=%u err=%s tls=0x%x code=-0x%x flags=0x%x",
+             ms, esp_err_to_name(err), (unsigned) tls_err,
+             (unsigned) -tls_code, (unsigned) flags);
+
     if (tls_err == ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME) {
         snprintf(s_why, sizeof(s_why), "name did not resolve, %ums", ms);
+        ESP_LOGW(TAG, "net verdict=no-name why=\"%s\"", s_why);
         return ESP_ERR_NOT_FOUND;
     }
 
@@ -200,6 +263,7 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
     if (flags != 0) {
         snprintf(s_why, sizeof(s_why), "%s (0x%x)", cert_flag(flags),
                  (unsigned) flags);
+        ESP_LOGW(TAG, "net verdict=cert why=\"%s\"", s_why);
         return ESP_ERR_NOT_ALLOWED;
     }
 
@@ -213,6 +277,8 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
         || tls_err == ESP_ERR_NO_MEM) {
         snprintf(s_why, sizeof(s_why), "no heap: %uk free, %uk block",
                  d->heap_free / 1024, d->heap_block / 1024);
+        ESP_LOGW(TAG, "net verdict=no-heap why=\"%s\" free=%u blk=%u",
+                 s_why, d->heap_free, d->heap_block);
         return ESP_ERR_NO_MEM;
     }
 
@@ -228,11 +294,30 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
     char host[64];
     int  port = 0;
     host_of(url, host, sizeof(host), &port);
-    bool tcp_ok = host[0] && cap_tcp_probe(host, port, CAP_HTTPS_PROBE_MS) >= 0;
+
+    char addr[20] = "";
+    int64_t t = esp_timer_get_time();
+    esp_err_t dns = host[0] ? cap_tcp_resolve(host, addr, sizeof(addr))
+                            : ESP_ERR_INVALID_ARG;
+    unsigned dns_ms = since(t);
+    if (dns == ESP_OK) {
+        ESP_LOGI(TAG, "net dns=ok addr=%s ms=%u", addr, dns_ms);
+    } else {
+        ESP_LOGW(TAG, "net dns=fail ms=%u err=%s", dns_ms, esp_err_to_name(dns));
+        snprintf(s_why, sizeof(s_why), "name did not resolve, %ums", ms);
+        ESP_LOGW(TAG, "net verdict=no-name why=\"%s\"", s_why);
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    t = esp_timer_get_time();
+    bool tcp_ok = cap_tcp_probe(host, port, CAP_HTTPS_PROBE_MS) >= 0;
+    unsigned tcp_ms = since(t);
+    ESP_LOGW(TAG, "net tcp=%s ms=%u", tcp_ok ? "ok" : "fail", tcp_ms);
 
     if (!tcp_ok) {
         int e = esp_http_client_get_errno(cli);
         snprintf(s_why, sizeof(s_why), "no tcp to host, errno %d, %ums", e, ms);
+        ESP_LOGW(TAG, "net verdict=no-tcp why=\"%s\"", s_why);
         return CAP_HTTPS_ERR_NO_CONNECTION;
     }
 
@@ -241,14 +326,16 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
      * budget ran out of it, and one that failed in a fraction of it was
      * refused by the peer. */
     if (tls_err == ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT
-        || ms >= CAP_HTTPS_TIMEOUT_MS) {
+        || ms + 250 >= (unsigned) timeout_for(url)) {
         snprintf(s_why, sizeof(s_why), "tcp ok, TLS timed out at %ums, %uk block",
                  ms, d->heap_block / 1024);
+        ESP_LOGW(TAG, "net verdict=tls-timeout why=\"%s\"", s_why);
         return ESP_ERR_TIMEOUT;
     }
 
     snprintf(s_why, sizeof(s_why), "tcp ok, TLS failed %d in %ums, %uk block",
              tls_code, ms, d->heap_block / 1024);
+    ESP_LOGW(TAG, "net verdict=tls-failed why=\"%s\"", s_why);
     return err;
 }
 
@@ -269,25 +356,43 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
      * it; nothing before it had ever needed a POST body to arrive. */
     int blen = body ? (int) strlen(body) : 0;
 
+    char host[64];
+    int  port = 0;
+    host_of(url, host, sizeof(host), &port);
+    ESP_LOGI(TAG, "net req host=%s port=%d tls=%d to=%d",
+             host, port, timeout_for(url) == CAP_HTTPS_TLS_TIMEOUT_MS,
+             timeout_for(url));
+
+    /* Sampled here and not inside the handshake, because here is the last
+     * moment anything in this tree can see. esp_http_client_open() resolves,
+     * connects and completes the TLS handshake without returning, and the
+     * allocation mbedTLS cannot make happens in the middle of that. */
     d->heap_free  = (unsigned) heap_caps_get_free_size(MALLOC_CAP_8BIT);
     d->heap_block = (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-    int64_t t0 = esp_timer_get_time();
+    ESP_LOGI(TAG, "net open=begin heap=%u blk=%u", d->heap_free, d->heap_block);
 
+    int64_t t0 = esp_timer_get_time();
     esp_err_t err = esp_http_client_open(cli, blen);
     if (err != ESP_OK) {
-        unsigned ms = (unsigned) ((esp_timer_get_time() - t0) / 1000);
-        return classify(cli, url, err, ms, d);
+        return classify(cli, url, err, since(t0), d);
     }
+    ESP_LOGI(TAG, "net open=ok ms=%u", since(t0));
+
     if (blen > 0 && esp_http_client_write(cli, body, blen) != blen) {
         esp_http_client_close(cli);
         snprintf(s_why, sizeof(s_why), "the request body was not sent");
+        ESP_LOGW(TAG, "net done=body-unsent ms=%u", since(t0));
         return ESP_FAIL;
     }
     int64_t len = esp_http_client_fetch_headers(cli);
+    int status = esp_http_client_get_status_code(cli);
+    ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
+             since(t0));
     if (len >= (int64_t) cap) {
         ESP_LOGW(TAG, "response is %lld bytes, buffer is %u — refusing",
                  (long long) len, (unsigned) cap);
         esp_http_client_close(cli);
+        ESP_LOGW(TAG, "net done=too-large ms=%u", since(t0));
         return ESP_ERR_INVALID_SIZE;
     }
     int got = esp_http_client_read_response(cli, buf, (int) cap - 1);
@@ -295,12 +400,14 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
     if (got < 0) {
         snprintf(s_why, sizeof(s_why), "the answer stopped part way, errno %d",
                  esp_http_client_get_errno(cli));
+        ESP_LOGW(TAG, "net done=truncated ms=%u", since(t0));
         return ESP_FAIL;
     }
     buf[got] = '\0';
     if (out_len) {
         *out_len = (size_t) got;
     }
+    ESP_LOGI(TAG, "net done=ok bytes=%d ms=%u", got, since(t0));
     return ESP_OK;
 }
 
@@ -318,9 +425,11 @@ static esp_err_t gate(void)
     esp_err_t err = cap_tcp_up();
     if (err == ESP_ERR_INVALID_STATE) {
         snprintf(s_why, sizeof(s_why), "no interface holds an address");
+        ESP_LOGW(TAG, "net verdict=no-link why=\"%s\"", s_why);
     } else if (err != ESP_OK) {
         snprintf(s_why, sizeof(s_why), "the IP stack would not start (%s)",
                  esp_err_to_name(err));
+        ESP_LOGW(TAG, "net verdict=no-stack why=\"%s\"", s_why);
     }
     return err;
 }
@@ -335,7 +444,7 @@ esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
     esp_http_client_config_t cfg = {
         .url = url,
         .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = CAP_HTTPS_TIMEOUT_MS,
+        .timeout_ms = timeout_for(url),
         .event_handler = on_http_event,
         .user_data = &d,
     };
@@ -362,7 +471,7 @@ esp_err_t cap_https_post(const char *url, const char *content_type,
         .url = url,
         .method = HTTP_METHOD_POST,
         .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = CAP_HTTPS_TIMEOUT_MS,
+        .timeout_ms = timeout_for(url),
         .event_handler = on_http_event,
         .user_data = &d,
     };

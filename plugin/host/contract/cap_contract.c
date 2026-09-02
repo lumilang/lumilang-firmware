@@ -75,6 +75,18 @@ static void contract_tcp(void)
     check("tcp", "a name that does not resolve is -1, not a crash",
           cap_tcp_connect("no-such-host.invalid", 80, 50) == -1);
 
+    /* Resolution, separately from connecting, because the two failures are
+     * different: this must answer with an address or say the name is not
+     * there, and it must not write into a buffer too small to hold one. */
+    char addr[20] = "xx";
+    check("tcp", "a name that does not resolve is ESP_ERR_NOT_FOUND",
+          cap_tcp_resolve("no-such-host.invalid", addr, sizeof(addr))
+          == ESP_ERR_NOT_FOUND);
+    check("tcp", "and nothing is left in the caller's buffer to mistake for one",
+          addr[0] == '\0');
+    check("tcp", "a buffer too small for an address is refused, not filled",
+          cap_tcp_resolve("localhost", addr, 4) == ESP_ERR_INVALID_ARG);
+
     /* The one call that is allowed to be handed rubbish. */
     cap_tcp_close(-1);
     check("tcp", "closing -1 is ignored rather than fatal", true);

@@ -104,6 +104,11 @@ int         fake_store_follow_count(void);
  * either direction, because the real one no longer latches. */
 void fake_tcp_set_up(esp_err_t err);
 void fake_tcp_listen(const char *host, int port);
+/* What a name resolves to. A host with a listener already resolves to itself,
+ * so this is only needed when a test cares that the name and the address are
+ * different things - which is the case a captive portal produces. */
+void fake_tcp_resolves(const char *host, const char *addr);
+int  fake_tcp_resolve_count(void);
 /* How long a probe of this host:port takes to answer, in milliseconds. The
  * real capability returns the measured round trip, and a plugin that averages
  * it needs more than zero to average. */

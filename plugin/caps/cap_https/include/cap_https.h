@@ -56,6 +56,9 @@ const char *cap_https_why(void);
  *                          a plain TCP connection to the host did not
  *                          complete either. Nothing above TCP was reached.
  *   ESP_ERR_TIMEOUT        TCP completed and the handshake ran out of time.
+ *                          The budget is 12 s for https and 4 s for plain
+ *                          http, because the difference between them is a
+ *                          TLS handshake and nothing else.
  *   ESP_ERR_NO_MEM         TCP completed and the handshake could not
  *                          allocate.
  *   ESP_ERR_NOT_ALLOWED    the certificate was rejected - expired, or not
