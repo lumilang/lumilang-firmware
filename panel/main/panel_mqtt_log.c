@@ -23,6 +23,23 @@
  * None of this belongs in an image a person is asked to trust. It is off
  * unless a build turns it on, which is what the empty default below is for.
  */
+#include "panel.h"
+
+/* ESP_PLATFORM, not PANEL_SIM.
+ *
+ * The host tier compiles this file even though CMakeLists puts it in the
+ * hardware branch: harness.py parses PANEL_SRCS by pulling every quoted name
+ * out of the set(), and it cannot see the if/else around them - which is what
+ * the "nothing but quoted names" note above that set() is really telling you.
+ * PANEL_SIM is no help either, because the host tier leaves it undefined, so
+ * a !PANEL_SIM guard is *true* there.
+ *
+ * ESP_PLATFORM is the honest question: it is defined by the IDF toolchain and
+ * by nothing else, and mqtt_client.h exists exactly when it is. On the host
+ * the file becomes the stub at the bottom, which keeps the one call site
+ * linking without asking main.c to know which tier it is on. */
+#ifdef ESP_PLATFORM
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -33,8 +50,6 @@
 
 #include "esp_log.h"
 #include "mqtt_client.h"
-
-#include "panel.h"
 
 static const char *TAG = "mqttlog";
 
@@ -197,3 +212,15 @@ void panel_mqtt_log_start(const char *device_id)
     s_prev = esp_log_set_vprintf(hook);
     ESP_LOGI(TAG, "publishing this panel's log to %s", s_topic);
 }
+
+#else  /* !ESP_PLATFORM */
+
+/* The host tier has no broker and no need of one: it is a process on a
+ * workstation with a console already attached. The stub exists so the single
+ * call in main.c links on every tier. */
+void panel_mqtt_log_start(const char *device_id)
+{
+    (void) device_id;
+}
+
+#endif /* ESP_PLATFORM */
