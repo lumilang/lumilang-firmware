@@ -122,6 +122,25 @@ static int s_chunk_align;
 static volatile int s_chunks_left;
 static bool s_chunk_warned;
 
+/* @req HW-15
+ *
+ * Two internal-RAM buffers a chunk is copied through on its way to the bus,
+ * used alternately. Observed on the board, 2026-09-03, image 0.1.1+7c0eacd6:
+ * a transfer whose source is PSRAM does not hand its descriptor back even
+ * when it is one aligned descriptor long (`lli full ... need=1 avail=0`,
+ * once per chunk, one chunk in ten lost), and a transfer whose source is
+ * internal RAM always does - every command the driver sends, and the draw
+ * buffers this board was brought up with. So the source is internal RAM
+ * again, four lines at a time, and LVGL keeps rendering into PSRAM. Why the
+ * PSRAM path behaves so is a hypothesis in the register, not a fact here.
+ *
+ * Two, not one: chunk k+1 is copied while chunk k's DMA is still reading,
+ * and the driver's CASET for k+1 waits for k to finish before k+2 reuses
+ * k's buffer. */
+#define BOUNCE_BYTES 4096       /* >= the largest cut dma_chunk_lines() makes */
+static uint8_t *s_bounce[2];
+static int s_bounce_next;
+
 static void note_worst(uint32_t *worst, uint32_t v)
 {
     if (v > *worst) {
@@ -223,9 +242,15 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
             s_chunks_left = (h + n - 1) / n;
             for (int y = 0; y < h; y += n) {
                 int rows = h - y < n ? h - y : n;
+                uint8_t *src = px + (size_t) y * line;
+                if (s_bounce[0]) {
+                    uint8_t *b = s_bounce[s_bounce_next];
+                    s_bounce_next ^= 1;
+                    memcpy(b, src, (size_t) rows * line);
+                    src = b;
+                }
                 esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1 + y, a->x2 + 1,
-                                          a->y1 + y + rows,
-                                          px + (size_t) y * line);
+                                          a->y1 + y + rows, src);
             }
             return;
         }
@@ -898,10 +923,32 @@ esp_err_t panel_display_start(const panel_config_t *c)
         s_chunk_align = PSRAM_DMA_ALIGN;
         lv_display_add_event_cb(s_lv_disp, round_area, LV_EVENT_INVALIDATE_AREA,
                                 NULL);
+        /* The bounce pair is small enough for the internal pool HW-14 found
+         * exhausted at 76,800 bytes: 8 KB. Without it the chunks go straight
+         * from PSRAM, which the board showed loses one in ten. */
+        for (int i = 0; i < 2; i++) {
+            s_bounce[i] = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, BOUNCE_BYTES,
+                                                  MALLOC_CAP_DMA
+                                                  | MALLOC_CAP_INTERNAL);
+        }
+        if (!s_bounce[0] || !s_bounce[1]) {
+            ESP_LOGW(TAG, "no internal RAM for the bounce buffers (%u free "
+                          "internal DMA); chunks go straight from PSRAM and "
+                          "some will be lost (HW-15)",
+                     (unsigned) heap_caps_get_free_size(MALLOC_CAP_DMA
+                                                        | MALLOC_CAP_INTERNAL));
+            /* One may have succeeded; the fallback uses neither, so free
+             * whichever did rather than stranding it for the run. */
+            for (int i = 0; i < 2; i++) {
+                heap_caps_free(s_bounce[i]);
+                s_bounce[i] = NULL;
+            }
+        }
         ESP_LOGI(TAG, "draw buffers in PSRAM: each flush goes to the i80 bus "
-                      "in %d-line transfers of one descriptor, areas rounded "
-                      "to %d-pixel spans (HW-15)",
+                      "in %d-line transfers of one descriptor%s, areas "
+                      "rounded to %d-pixel spans (HW-15)",
                  dma_chunk_lines(c->width, DRAW_BYTES_PER_PIXEL, PSRAM_DMA_ALIGN),
+                 s_bounce[0] ? " through internal RAM" : "",
                  PSRAM_DMA_ALIGN / DRAW_BYTES_PER_PIXEL);
     }
     lv_display_set_color_format(s_lv_disp, LV_COLOR_FORMAT_RGB565);
