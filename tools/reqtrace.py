@@ -22,6 +22,15 @@ and not others. `requirements.yml` names the projects once and every
 requirement says which it binds, so "what is this project actually under?" is
 a question with an answer instead of a reading exercise.
 
+The register is one file to read and several to open (REG-1).
+`requirements.yml` carries each entry's metadata, title and `accepts`; the
+entry's `need` and `note` live in the markdown file its `text:` names,
+`requirements/<ID>.md`, which `show` renders inline. A register file may
+`include:` child register files, so a project's requirements can sit beside
+its code; an incident that produced a requirement is a lesson in `lessons/`,
+naming the entry in its header, and `show` lists them. `tools/reqsplit.py`
+performs the split and refuses unless the result reads back identically.
+
 Commands:
     check            every requirement traced, every marker resolvable,
                      every reference between requirements resolvable, every
@@ -29,8 +38,13 @@ Commands:
                      requirements reported with what still uses them, and
                      `done` requirements traced into a source no lab
                      compiles listed when they carry no `glass:` evidence;
-                     open hypotheses listed
-    show   <ID>      one requirement with its code regions
+                     open hypotheses listed; and the register's own
+                     structure: an include that cycles or is missing, a
+                     `text:` that does not resolve, a prose file nothing
+                     links or whose heading names another entry, a lesson
+                     naming a requirement that does not exist
+    show   <ID>      one requirement with its prose, its lessons and its
+                     code regions
     impact <ID>      what to revisit if this requirement is retired
     cost             measured penalties, per requirement
     map              the whole matrix
@@ -159,8 +173,41 @@ MARK_END = re.compile(r"@req\s+end")
 
 # --- a deliberately small YAML reader: the register's shape is fixed, and a
 # --- dependency here would be one more thing to install in every environment.
-def load_register():
-    """The register as a list of dicts.
+#
+# @req REG-1
+# The register is several files, not one, and the reader is where that shows.
+# A register file carries entries whose `need` and `note` live in the markdown
+# file its `text:` names, and may `include:` child register files; the loader
+# folds all of it back into the flat list of dicts every command has always
+# read, so nothing downstream knows the file was ever split. What the loader
+# cannot resolve - an include that cycles or is missing, a `text:` that does
+# not exist, a prose file whose heading names another entry - goes to FAULTS,
+# and `check` reports it; a reader that silently dropped an entry would be
+# the one failure this file exists to make impossible.
+
+# The sections a prose file may carry, in the order `reqsplit` writes them.
+PROSE_SECTIONS = ("need", "note")
+LESSONS = ROOT / "lessons"
+LESSON_TEMPLATE = "TEMPLATE.md"
+
+# Filled by load_register(): what could not be resolved, in words, and which
+# file each entry came from. Module state rather than a return value so the
+# one loader call in main() feeds every command the same way it always has.
+FAULTS = []
+ORIGIN = {}          # id -> (relative path, line)
+LOADED = []          # every register file read, root first, as Paths
+
+
+def rel(p):
+    """A path as the register writes it - relative to the tree, posix."""
+    try:
+        return Path(p).resolve().relative_to(ROOT).as_posix()
+    except ValueError:
+        return Path(p).as_posix()
+
+
+def parse_entries(text):
+    """One register file's text -> (entries, includes, origins).
 
     One level of nesting is read, and only where a four-space key carries no
     value on its own line: what follows decides what it is. `      - item`
@@ -169,8 +216,13 @@ def load_register():
     mapping-shaped field today; it is read this way rather than as an inline
     `{a: b}` because its values are sentences, and sentences contain commas
     and colons that the inline form splits on.
+
+    `include:` at column zero is the one top-level key read here: a list of
+    child register files, relative to this one, either inline `[a, b]` or as
+    `  - path` lines. Everything else at column zero is left to load_block().
     """
     reqs, cur, key, buf, nest, pending = [], None, None, [], None, None
+    includes, origins, inc = [], {}, False
 
     def flush():
         nonlocal key, buf
@@ -179,14 +231,31 @@ def load_register():
                 x.strip() for x in buf).strip()
         key, buf = None, []
 
-    for raw in REG.read_text().splitlines():
+    for n, raw in enumerate(text.splitlines(), 1):
         if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        if raw and not raw[0].isspace():
+            # A top-level key. `include:` is read; any other ends the entry
+            # in progress, which is how the requirements list ends today.
+            flush()
+            cur, nest, pending = None, None, None
+            m = re.match(r"include:\s*(.*)$", raw)
+            inc = bool(m)
+            if m and m.group(1).strip().startswith("["):
+                includes += [x.strip() for x in
+                             m.group(1).strip().strip("[]").split(",")
+                             if x.strip()]
+                inc = False
             continue
         if raw.startswith("  - id:"):
             flush()
-            nest = pending = None
+            inc, nest, pending = False, None, None
             cur = {"id": raw.split(":", 1)[1].strip()}
             reqs.append(cur)
+            origins.setdefault(cur["id"], n)
+            continue
+        if inc and raw.startswith("  - "):
+            includes.append(raw.split("- ", 1)[1].strip().strip('"'))
             continue
         if cur is None:
             continue
@@ -234,7 +303,174 @@ def load_register():
         elif key:
             buf.append(raw)
     flush()
+    return reqs, includes, origins
+
+
+def read_prose(path):
+    """A prose file -> (heading id, heading title, {section: text}).
+
+    The file is markdown with a fixed skeleton: `# <ID> — <title>` first, then
+    `## need` and `## note` sections. A section's value is its non-blank lines
+    stripped and joined with single spaces - exactly what the register reader
+    makes of a `>` block - so a value reads the same whichever file it is in.
+    A blank line is a paragraph to a person and nothing to the tool, as
+    before. A line starting with `#` inside a section is content: the inline
+    reader dropped such lines as comments, and this reader does not, which is
+    the one place the two deliberately differ (PLG-12's need had lost a
+    sentence to it)."""
+    rid, title, out, cur, buf = None, "", {}, None, []
+
+    def flush():
+        if cur is not None:
+            out[cur] = " ".join(x.strip() for x in buf if x.strip()).strip()
+
+    for raw in path.read_text().splitlines():
+        m = re.match(r"^## (\w+)\s*$", raw)
+        if m:
+            flush()
+            cur, buf = m.group(1), []
+            continue
+        if cur is None:
+            h = re.match(r"^# (\S+)(?:\s+[—-]+\s+(.*))?\s*$", raw)
+            if h and rid is None:
+                rid, title = h.group(1), (h.group(2) or "").strip()
+            continue
+        buf.append(raw)
+    flush()
+    return rid, title, out
+
+
+def load_register(path=None, _stack=None):
+    """The register as a list of dicts - the root file, every file it
+    includes, and every entry's prose folded back in from its `text:` file.
+
+    Includes are followed depth first, in order, so `map` and `project` list
+    a child's entries where its `include:` line sits. A cycle is refused by
+    name rather than by recursion depth, because the message is the point:
+    the file that closes the loop is the one to fix.
+    """
+    path = Path(path or REG)
+    top = _stack is None
+    if top:
+        FAULTS.clear()
+        ORIGIN.clear()
+        LOADED.clear()
+        _stack = []
+    key = path.resolve()
+    if key in _stack:
+        loop = [rel(p) for p in _stack[_stack.index(key):]] + [rel(key)]
+        FAULTS.append(f"include cycle: {' -> '.join(loop)}")
+        return []
+    if not path.is_file():
+        FAULTS.append(f"{rel(path)}: no such register file")
+        return []
+    LOADED.append(path)
+    reqs, includes, origins = parse_entries(path.read_text())
+    for r in reqs:
+        ORIGIN.setdefault(r["id"], (rel(path), origins[r["id"]]))
+        t = r.get("text")
+        if not isinstance(t, str) or not t:
+            continue
+        f = path.parent / t
+        if not f.is_file():
+            FAULTS.append(f"{r['id']:<8} text: {t} — no such file "
+                          f"(from {rel(path)})")
+            continue
+        try:
+            rid, title, sections = read_prose(f)
+        except (OSError, UnicodeDecodeError) as e:
+            FAULTS.append(f"{r['id']:<8} text: {t} — unreadable ({e})")
+            continue
+        if rid != r["id"]:
+            FAULTS.append(f"{r['id']:<8} text: {t} — its heading names "
+                          f"{rid or 'nothing'}, not {r['id']}")
+        elif title != r.get("title", ""):
+            FAULTS.append(f"{r['id']:<8} text: {t} — heading title differs "
+                          f"from the register's; `reqsplit.py apply` "
+                          f"re-syncs it")
+        for s, v in sections.items():
+            if s not in PROSE_SECTIONS:
+                FAULTS.append(f"{r['id']:<8} text: {t} — section `## {s}` "
+                              f"is not one of {', '.join(PROSE_SECTIONS)}")
+                continue
+            if s in r:
+                FAULTS.append(f"{r['id']:<8} {s}: written inline and in "
+                              f"{t} — the file wins; `reqsplit.py apply` "
+                              f"moves the inline one")
+            r[s] = v
+    for child in includes:
+        reqs += load_register(path.parent / child, _stack + [key])
     return reqs
+
+
+def linked_prose():
+    """Every prose file an entry links, resolved, so `check` can list the
+    ones nothing links: a file with no entry is an argument nobody can
+    reach, which is the failure the `text:` link is meant to make visible."""
+    out = set()
+    for p in LOADED:
+        for r, _inc, _o in [parse_entries(p.read_text())]:
+            for e in r:
+                t = e.get("text")
+                if isinstance(t, str) and t:
+                    out.add((p.parent / t).resolve())
+    return out
+
+
+def orphan_prose():
+    """`requirements/*.md` beside a loaded register file that no entry in
+    any loaded file links."""
+    linked = linked_prose()
+    out = []
+    for p in LOADED:
+        d = p.parent / "requirements"
+        if d.is_dir():
+            out += [rel(f) for f in sorted(d.glob("*.md"))
+                    if f.resolve() not in linked]
+    return out
+
+
+def load_lessons():
+    """`lessons/*.md` -> [(relative path, {title, requirements, ...})].
+
+    A lesson is an incident record: what happened, and which requirements it
+    produced or changed. The file is markdown with a header block - `# title`
+    first, then `key: value` lines up to the first blank line - and the one
+    key the tool reads is `requirements`, a list of ids, which is the link
+    from the record to the register. The register does not link back: one
+    side owning the relation is what keeps it from drifting, and `show` reads
+    it in the other direction. TEMPLATE.md is the shape, not a record."""
+    out = []
+    if not LESSONS.is_dir():
+        return out
+    for f in sorted(LESSONS.glob("*.md")):
+        if f.name == LESSON_TEMPLATE:
+            continue
+        rec, header = {"title": "", "requirements": []}, False
+        for raw in f.read_text().splitlines():
+            if not rec["title"] and raw.startswith("# "):
+                rec["title"] = raw[2:].strip()
+                header = True
+                continue
+            if header and not raw.strip():
+                if any(k != "title" for k in rec if rec[k]):
+                    break           # the header block ends at its first gap
+                continue
+            m = re.match(r"^([a-z_]+):\s*(.*)$", raw)
+            if header and m:
+                k, v = m.group(1), m.group(2).strip()
+                rec[k] = ([x.strip() for x in v.strip("[]").split(",")
+                           if x.strip()] if k == "requirements" else v)
+            elif header and raw.startswith("## "):
+                break
+        out.append((rel(f), rec))
+    return out
+
+
+def lessons_of(rid, lessons=None):
+    return [(p, l) for p, l in (lessons if lessons is not None
+                                else load_lessons())
+            if rid in l.get("requirements", [])]
 
 
 def load_block(name):
@@ -375,6 +611,7 @@ def projects_of(req, registry):
 def scan_code():
     """Every @req marker in the tree -> {req_id: [(path, line, kind, text)]}"""
     hits = {}
+    loaded = {p.resolve() for p in LOADED}
     for d in SCAN_DIRS:
         base = ROOT / d
         if not base.exists():
@@ -384,6 +621,8 @@ def scan_code():
                 continue
             if f.resolve() == Path(__file__).resolve():
                 continue          # the scanner must not trace its own examples
+            if f.resolve() in loaded:
+                continue          # a child register file is not code
             lines = f.read_text(errors="replace").splitlines()
             open_at = None
             for n, line in enumerate(lines, 1):
@@ -426,11 +665,14 @@ def stray_markers():
     except (OSError, subprocess.SubprocessError):
         return []
     scanned = tuple(d + "/" for d in SCAN_DIRS)
+    loaded = {p.resolve() for p in LOADED}
     out = []
     for rel in r.stdout.splitlines():
         if not rel or rel.startswith(scanned) or rel == "requirements.yml":
             continue
         f = ROOT / rel
+        if f.resolve() in loaded:
+            continue
         if not scannable(f):
             continue
         for n, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
@@ -460,6 +702,28 @@ def cmd_check(reqs, hits, _):
                          f"only the first is ever found")
         seen.add(r["id"])
     report("the same id is used twice:", dupes)
+
+    # The register's own shape, now that it is several files (REG-1). These
+    # come first because everything below assumes the loader saw the whole
+    # register: an include that failed is entries nobody checked, and a
+    # `text:` that does not resolve is an argument nobody can read.
+    report("the register's own structure — includes, text: links, prose "
+           "files (reqsplit.py apply fixes the inline ones):",
+           list(FAULTS))
+    report("prose files no entry links — an argument nobody can reach:",
+           orphan_prose())
+    lessons = load_lessons()
+    lfaults = []
+    for p, l in lessons:
+        if not l.get("title"):
+            lfaults.append(f"{p}: no `# title` line")
+        if not l.get("requirements"):
+            lfaults.append(f"{p}: names no requirement — a lesson that "
+                           f"produced nothing is a diary entry")
+        for x in l.get("requirements", []):
+            if x not in ids:
+                lfaults.append(f"{p}: requirements: {x} — no such requirement")
+    report("lessons that do not resolve (see lessons/TEMPLATE.md):", lfaults)
 
     report("markers pointing at requirements that do not exist:",
            [f"{p}:{n}  @req {u}"
@@ -666,6 +930,11 @@ def find(reqs, rid):
 def cmd_show(reqs, hits, a):
     r = find(reqs, a.id)
     print(f"{r['id']}  {r.get('title', '')}   [{r.get('status', '?')}]")
+    if r.get("text"):
+        # Rendered below, from the file, so one command still reads the whole
+        # entry; the path is here for whoever is about to edit it.
+        src = ORIGIN.get(r["id"], ("requirements.yml", 0))[0]
+        print(f"  prose        {Path(src).parent.joinpath(r['text']).as_posix()}")
     if r.get("need"):
         print("\n  need")
         for line in wrap(r["need"]):
@@ -717,6 +986,13 @@ def cmd_show(reqs, hits, a):
         print("\n  measured cost")
         for k, v in r["costs"].items():
             print(f"    {k:<22} {v}")
+    ls = lessons_of(r["id"])
+    if ls:
+        # The history that made somebody write this - what was wrong before,
+        # on which tier it was seen. One command away, or it is invisible.
+        print("\n  lessons — what happened, and produced this")
+        for p, l in ls:
+            print(f"    {p:<38} {l.get('title', '')[:60]}")
     print("\n  in the code")
     for p, n, kind, text in hits.get(r["id"], []):
         print(f"    {str(p) + ':' + str(n):<38} {text}")
@@ -1107,7 +1383,11 @@ def main():
     s = sub.add_parser("show"); s.add_argument("id"); s.set_defaults(fn=cmd_show)
     s = sub.add_parser("impact"); s.add_argument("id"); s.set_defaults(fn=cmd_impact)
     a = p.parse_args()
-    sys.exit(a.fn(load_register(), scan_code(), a) or 0)
+    reqs = load_register()
+    if FAULTS and a.cmd != "check":
+        print(f"reqtrace: {len(FAULTS)} structural fault(s) in the register; "
+              f"`reqtrace check` lists them", file=sys.stderr)
+    sys.exit(a.fn(reqs, scan_code(), a) or 0)
 
 
 if __name__ == "__main__":

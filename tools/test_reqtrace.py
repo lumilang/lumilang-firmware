@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""
+The register's reader and its splitter, held to REG-1 on a tree built for
+the purpose: an include is followed, a cycle is refused by name, a `text:`
+that resolves to nothing is a fault, a prose file nobody links is an orphan,
+a lesson names what it produced, and `reqsplit apply` moves prose out of a
+register and proves it reads back the same - then does nothing on a second
+run. Plain asserts, no pytest, runs in a tinylab: `python3 tools/test_reqtrace.py`.
+
+@req REG-1
+"""
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import reqtrace  # noqa: E402
+import reqsplit  # noqa: E402
+
+ROOT_HEAD = """meta:
+  project: t
+  stage: proof of concept
+
+projects:
+
+  one:
+    is: a project
+    code: one/
+
+drivers:
+
+  why:
+    is: because
+
+"""
+
+MONO = ROOT_HEAD + """requirements:
+
+  # a comment between entries stays where it is
+
+  - id: T-1
+    projects: [one]
+    kind: constraint
+    title: The first
+    need: >
+      First paragraph of the argument, folded
+      over two lines.
+
+      #25's number opens this line, and the inline reader dropped it.
+      Second paragraph.
+    accepts:
+      - "something observable"
+    depends_on: [T-2]
+    status: next
+    note: >
+      A note.
+
+  - id: T-2
+    projects: [one]
+    kind: capability
+    title: The second
+    need: >
+      Short.
+    accepts:
+      - "another thing"
+    status: done
+    costs: {bytes: 12}
+"""
+
+checks = 0
+
+
+def ok(cond, what):
+    global checks
+    assert cond, what
+    checks += 1
+
+
+def tree():
+    return Path(tempfile.mkdtemp(prefix="test-reqtrace-"))
+
+
+def test_split_and_prove():
+    d = tree()
+    reg = d / "requirements.yml"
+    reg.write_text(MONO)
+    before = reqtrace.parse_entries(MONO)[0]
+    files = reqsplit.register_files(reg)
+    ok(files == [reg], "one file, no includes")
+    new, prose, notes = reqsplit.split_file(reg, MONO, {})
+    ok(set(p.name for p in prose) == {"T-1.md", "T-2.md"}, "two prose files")
+    ok("    text: requirements/T-1.md" in new and "    need:" not in new
+       and "    note:" not in new, "links in, prose out")
+    ok("  # a comment between entries stays where it is" in new,
+       "comments survive")
+    ok("    costs: {bytes: 12}" in new, "an inline map is untouched")
+    okk, lines = reqsplit.prove(files, {reg: new, **prose}, reg)
+    ok(okk, "the split proves equivalent: " + "\n".join(lines))
+    ok(any("restored" in l and "T-1" in l for l in lines),
+       "the `#` line is named as restored")
+    # write it, load it, compare field by field against the inline view
+    for p, t in {reg: new, **prose}.items():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(t)
+    after = reqtrace.load_register(reg)
+    ok(not reqtrace.FAULTS, f"no faults: {reqtrace.FAULTS}")
+    ok([r["id"] for r in after] == ["T-1", "T-2"], "same ids, same order")
+    for b, a in zip(before, after):
+        for k in b:
+            if b["id"] == "T-1" and k == "need":
+                ok(a[k] == b[k].replace("over two lines. Second",
+                                        "over two lines. #25's number opens "
+                                        "this line, and the inline reader "
+                                        "dropped it. Second"),
+                   "T-1 need is the old value plus the restored line")
+            else:
+                ok(a[k] == b[k], f"{b['id']} {k} unchanged")
+    ok(after[0]["text"] == "requirements/T-1.md", "text: is the link")
+    md = (d / "requirements" / "T-1.md").read_text()
+    ok(md.startswith("# T-1 — The first\n\n## need\n\nFirst paragraph"),
+       "prose file shape")
+    ok("\n\n#25's number" in md, "paragraph breaks are kept for a reader")
+    ok("## note\n\nA note." in md, "note section")
+    # a second run has nothing to do
+    new2, prose2, _n = reqsplit.split_file(reg, reg.read_text(),
+                                           {p.resolve(): p.read_text()
+                                            for p in prose})
+    ok(new2 == reg.read_text() and not prose2, "idempotent")
+    # a title edit re-syncs the heading; an inline need beside text: merges
+    edited = reg.read_text().replace("title: The first", "title: The first, renamed")
+    edited = edited.replace("    accepts:\n      - \"something observable\"",
+                            "    need: >\n      Rewritten inline after the split.\n"
+                            "    accepts:\n      - \"something observable\"")
+    new3, prose3, notes3 = reqsplit.split_file(reg, edited,
+                                               {p.resolve(): p.read_text()
+                                                for p in prose})
+    ok("    need:" not in new3 and new3.count("text: requirements/T-1.md") == 1,
+       "the inline need is moved, the link is not duplicated")
+    t1 = next(t for p, t in prose3.items() if p.name == "T-1.md")
+    ok(t1.startswith("# T-1 — The first, renamed") and
+       "Rewritten inline after the split." in t1 and "## note\n\nA note." in t1,
+       "heading re-synced, need replaced, note kept")
+    ok(any("replaces the section" in n for n in notes3), "the merge is said")
+
+
+def test_include_cycle_and_faults():
+    d = tree()
+    (d / "child").mkdir()
+    (d / "requirements.yml").write_text(
+        ROOT_HEAD + "include:\n  - child/requirements.yml\n\nrequirements:\n\n"
+        "  - id: R-1\n    projects: [one]\n    kind: constraint\n"
+        "    title: Root\n    text: requirements/R-1.md\n"
+        "    accepts:\n      - \"x\"\n    status: next\n")
+    (d / "requirements").mkdir()
+    (d / "requirements" / "R-1.md").write_text(
+        "# R-1 — Root\n\n## need\n\nWhy.\n\n## note\n\nA note.\n")
+    (d / "requirements" / "orphan.md").write_text("# X-9 — nobody\n")
+    (d / "child" / "requirements.yml").write_text(
+        "requirements:\n\n  - id: C-1\n    projects: [one]\n"
+        "    kind: capability\n    title: Child\n    text: requirements/C-1.md\n"
+        "    accepts:\n      - \"y\"\n    status: next\n    depends_on: [R-1]\n")
+    (d / "child" / "requirements").mkdir()
+    (d / "child" / "requirements" / "C-1.md").write_text(
+        "# C-1 — Child\n\n## need\n\nBecause.\n")
+    reqs = reqtrace.load_register(d / "requirements.yml")
+    ok([r["id"] for r in reqs] == ["R-1", "C-1"], "root first, then child")
+    ok(not reqtrace.FAULTS, f"clean include: {reqtrace.FAULTS}")
+    ok(reqs[0]["need"] == "Why." and reqs[0]["note"] == "A note."
+       and reqs[1]["need"] == "Because.", "prose folded in from both files")
+    ok(reqtrace.ORIGIN["C-1"][0].endswith("child/requirements.yml"),
+       "origin names the child file")
+    ok(reqtrace.orphan_prose() == [reqtrace.rel(d / "requirements" / "orphan.md")],
+       f"the orphan is listed: {reqtrace.orphan_prose()}")
+    # a cycle: the child includes the root
+    (d / "child" / "requirements.yml").write_text(
+        "include: [../requirements.yml]\n"
+        + (d / "child" / "requirements.yml").read_text())
+    reqs = reqtrace.load_register(d / "requirements.yml")
+    ok([r["id"] for r in reqs] == ["R-1", "C-1"], "a cycle still loads once")
+    ok(any(f.startswith("include cycle:") and "->" in f for f in reqtrace.FAULTS),
+       f"the cycle is named: {reqtrace.FAULTS}")
+    # a missing include, a dangling text, a wrong heading, an unknown section
+    (d / "requirements.yml").write_text(
+        ROOT_HEAD + "include: [nowhere.yml]\n\nrequirements:\n\n"
+        "  - id: R-1\n    projects: [one]\n    kind: constraint\n"
+        "    title: Root\n    text: requirements/gone.md\n"
+        "    accepts:\n      - \"x\"\n    status: next\n"
+        "  - id: R-2\n    projects: [one]\n    kind: constraint\n"
+        "    title: Two\n    text: requirements/R-1.md\n"
+        "    need: >\n      inline too\n"
+        "    accepts:\n      - \"x\"\n    status: next\n")
+    (d / "requirements" / "R-1.md").write_text(
+        "# R-1 — Root\n\n## need\n\nWhy.\n\n## story\n\nno\n")
+    reqtrace.load_register(d / "requirements.yml")
+    f = "\n".join(reqtrace.FAULTS)
+    ok("nowhere.yml: no such register file" in f, "missing include: " + f)
+    ok("text: requirements/gone.md — no such file" in f, "dangling text: " + f)
+    ok("its heading names R-1, not R-2" in f, "wrong heading: " + f)
+    ok("section `## story` is not one of need, note" in f, "unknown section: " + f)
+    ok("need: written inline and in requirements/R-1.md" in f, "conflict: " + f)
+
+
+def test_lessons():
+    d = tree()
+    (d / "lessons").mkdir()
+    (d / "lessons" / "TEMPLATE.md").write_text("# <title>\n\nrequirements: [<ID>]\n")
+    (d / "lessons" / "twice-wrong.md").write_text(
+        "# A mechanism written before it was seen was wrong twice\n\n"
+        "requirements: [HW-15, HW-14]\ndate: 2026-09-01\n\n"
+        "## what happened\n\nrequirements: [not-a-header]\n")
+    saved = reqtrace.LESSONS
+    try:
+        reqtrace.LESSONS = d / "lessons"
+        ls = reqtrace.load_lessons()
+        ok(len(ls) == 1, "the template is not a lesson")
+        p, l = ls[0]
+        ok(l["requirements"] == ["HW-15", "HW-14"] and l["date"] == "2026-09-01",
+           f"header read: {l}")
+        ok(l["title"].startswith("A mechanism"), "title read")
+        ok([x for x, _ in reqtrace.lessons_of("HW-14", ls)] == [p], "reverse index")
+        ok(reqtrace.lessons_of("HW-1", ls) == [], "no false match")
+    finally:
+        reqtrace.LESSONS = saved
+
+
+def main():
+    test_split_and_prove()
+    test_include_cycle_and_faults()
+    test_lessons()
+    print(f"ok — {checks} checks")
+
+
+if __name__ == "__main__":
+    main()

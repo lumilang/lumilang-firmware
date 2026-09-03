@@ -116,11 +116,14 @@ def load_record(path):
 
 
 def register_ids():
+    """Every id the register defines - through reqtrace's loader, because the
+    register is several files and only the loader knows which (REG-1); a
+    scan of the root file's `- id:` lines would miss an included one."""
     if not REG.exists():
         return None
-    return {m.group(1) for m in
-            (re.match(r"^  - id:\s*(\S+)", line) for line in REG.read_text().splitlines())
-            if m}
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import reqtrace
+    return {r["id"] for r in reqtrace.load_register()}
 
 
 def values(rec):
