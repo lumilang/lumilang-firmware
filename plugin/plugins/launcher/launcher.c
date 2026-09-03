@@ -187,7 +187,13 @@ static void build(void)
         const plug_entry_t *p = &g_plug_set[i];
         /* Libraries have no view, and the home screen is not an app you launch
          * from the home screen. */
-        if (p->kind != PLUG_APP || !p->api->view || p->home) {
+        /* plug_state(): an app the runtime has stopped is not offered.
+         * Opening it would be refused and a tile that does nothing is
+         * the least useful way to report anything, which is the
+         * argument plug.c already makes about an app this set does not
+         * carry. @req PLG-37 */
+        if (p->kind != PLUG_APP || !p->api->view || p->home ||
+            plug_state(p) != PLUG_RUNNING) {
             continue;
         }
         /* A row inside the tile: glyph, then title. The icon is its own label

@@ -28,6 +28,7 @@
 #include "lumilang.h"
 #include "lumilang_dump.h"
 #include "net_console.h"
+#include "plug.h"
 #include "sim_control.h"
 
 #include <stdarg.h>
@@ -151,6 +152,23 @@ static struct {
 } s_swipe;
 static volatile bool s_tree_requested;
 static volatile bool s_next_app;
+
+/* PLUGSTART/PLUGSTOP, deferred the way TREE and SCROLLTO are. @req PLG-37
+ *
+ * Not because they are slow but because of what they touch: stopping the app
+ * that holds the glass hands the screen back to home, which renders, and a
+ * plugin's init() and stop() are documented to run on the UI task with exactly
+ * one plugin current. A line read on a transport's task is not that task.
+ *
+ * The id is copied rather than pointed at: the line a transport fed is valid
+ * for the length of the feed and this outlives it by one LVGL pass. 47 is the
+ * manifest id pattern's practical ceiling with room to spare, and an id longer
+ * than the buffer simply matches nothing, which is the same answer a typo
+ * gets. */
+#define CTRL_PLUG_ID_MAX 48
+static char s_plug_id[CTRL_PLUG_ID_MAX];
+enum { CTRL_PLUG_NONE = 0, CTRL_PLUG_START, CTRL_PLUG_STOP };
+static volatile int s_plug_op;
 
 /* SCROLL ID PX: put a named scrolling container at a pixel offset, the same
  * thing plugin/host/render/host_render.c's `--scroll ID=PX` does for the
@@ -317,6 +335,114 @@ static void run_scroll(void)
     fflush(stdout);
 }
 
+/* ------------------------------------------------------------ the plugin set
+ *
+ * What this image carries and what the runtime is doing about each of it, as
+ * one record per plugin and a summary, the shape TREE already uses. @req PLG-37
+ *
+ * Here rather than in a plugin, and it is worth saying why once. This channel
+ * lets a composed set add verbs (cap_control_register), and a plugin that knew
+ * about plugins is the obvious home for these. It is the wrong one: `espsim`,
+ * the QEMU tests and CI's own PANEL_SIM job all build panel/ uncomposed, where
+ * the set is empty, and a verb living in a library would answer "unknown
+ * command" on every one of them. The vocabulary would then need a second
+ * implementation for the bench, which is the thing this channel exists not to
+ * have. On an uncomposed image these verbs are present and answer for a set of
+ * nothing, which is the truth about that image.
+ *
+ * Synchronous, unlike the two verbs below it. It reads the generated table, a
+ * byte of state per row and one pointer; it touches no widget, so there is
+ * nothing to defer it for and a listing arrives in the same round trip the
+ * command did.
+ */
+static void run_plug_list(void)
+{
+    unsigned run = 0;
+    for (size_t i = 0; i < g_plug_count; i++) {
+        const plug_entry_t *e = &g_plug_set[i];
+        plug_state_t st = plug_state(e);
+        if (st == PLUG_RUNNING) {
+            run++;
+        }
+        /* `home` is what the manifest declared; `stoppable` is what the
+         * runtime would actually refuse, which is not the same question - a
+         * set that declares no home still has a floor, and this reports the
+         * floor rather than the declaration. */
+        printf("@@PLUGLIST {\"id\":\"%s\",\"version\":\"%s\",\"title\":\"%s\","
+               "\"kind\":\"%s\",\"state\":\"%s\",\"origin\":\"%s\","
+               "\"home\":%s,\"active\":%s,\"stoppable\":%s}\n",
+               e->id, e->version, e->title,
+               e->kind == PLUG_LIBRARY ? "library" : "app",
+               plug_state_name(st), plug_origin(e),
+               e->home ? "true" : "false",
+               e == plug_active() ? "true" : "false",
+               plug_stoppable(e) ? "true" : "false");
+    }
+    printf("@@PLUGLIST_END {\"set\":\"%s\",\"count\":%u,\"running\":%u}\n",
+           g_plug_set_id, (unsigned) g_plug_count, run);
+    fflush(stdout);
+}
+
+/* PLUGRM: answered as what it is, rather than as a stop wearing a stronger
+ * word. @req PLG-37 @req PLG-12
+ *
+ * Under PLG-1 a set is resolved and linked at build time, so the code of every
+ * plugin in this image is in flash and nothing a runtime does removes it. The
+ * removal that is real is a different composed set arriving down the update
+ * path, and a verb that quietly did a stop instead would be a device reporting
+ * a state it is not in. So this reports the refusal as a record a fleet tool
+ * can act on - which set this is, where the plugin came from, and whether it
+ * is currently stopped - and `removed` is the field that becomes true the day
+ * a plugin is something the panel fetched rather than something the linker
+ * placed. It changes nothing on the device on purpose: an operator who wants
+ * it out of the running set asks for that in the word that means it.
+ */
+static void run_plug_rm(void)
+{
+    const plug_entry_t *e = plug_find(s_plug_id);
+    if (!e) {
+        reply("@@ERR no plugin with id %s in this set\n", s_plug_id);
+        return;
+    }
+    reply("@@PLUGRM {\"id\":\"%s\",\"origin\":\"%s\",\"removed\":false,"
+          "\"stopped\":%s,\"set\":\"%s\",\"why\":\"composed into this image; "
+          "removing its code is a different set over the update path\"}\n",
+          e->id, plug_origin(e),
+          plug_state(e) == PLUG_STOPPED ? "true" : "false", g_plug_set_id);
+}
+
+/* PLUGSTART/PLUGSTOP, on the LVGL task. @req PLG-37
+ *
+ * The runtime answers in esp_err_t and this is where that becomes a sentence.
+ * Each refusal is its own line because they are different situations for
+ * whoever is driving: a guard that will never lift, a state that already holds,
+ * and a plugin that refused to start - and an operator reading one line of a
+ * broker's output should not have to look up which. */
+static void run_plug_op(void)
+{
+    int op = s_plug_op;
+    s_plug_op = CTRL_PLUG_NONE;
+
+    const plug_entry_t *e = plug_find(s_plug_id);
+    if (!e) {
+        printf("@@ERR no plugin with id %s in this set\n", s_plug_id);
+        fflush(stdout);
+        return;
+    }
+
+    esp_err_t err = (op == CTRL_PLUG_START) ? plug_start(e) : plug_stop(e);
+    if (err == ESP_ERR_NOT_ALLOWED) {
+        printf("@@ERR %s is where this set falls back to: stopping it would "
+               "leave the panel with no screen to return to\n", e->id);
+    } else if (err == ESP_ERR_INVALID_STATE) {
+        printf("@@ERR %s is already %s\n", e->id,
+               plug_state_name(plug_state(e)));
+    } else if (err != ESP_OK) {
+        printf("@@ERR %s refused to start: %s\n", e->id, esp_err_to_name(err));
+    }
+    fflush(stdout);
+}
+
 void ctrl_service(void)
 {
     /* Here rather than in whoever wrote the line, because this is the LVGL
@@ -331,7 +457,7 @@ void ctrl_service(void)
 
     sim_control_service();
 
-    if (!s_next_app && !s_scroll_pending && !s_tree_requested) {
+    if (!s_next_app && !s_scroll_pending && !s_tree_requested && !s_plug_op) {
         return;
     }
 
@@ -344,6 +470,10 @@ void ctrl_service(void)
     FILE *save = stdout;
     if (s_deferred_sink) {
         stdout = s_deferred_sink;
+    }
+
+    if (s_plug_op) {
+        run_plug_op();
     }
 
     if (s_next_app) {
@@ -425,8 +555,17 @@ bool ctrl_health(char *out, size_t n)
 
 /* ---------- command parsing ---------- */
 
-/* Arm a verb that has to run on the LVGL task, and hand it this line's tag and
- * reply sink so its answer goes where the command came from. */
+/* Hand this line's tag and reply sink to the LVGL task, so a verb that runs
+ * there answers where the command came from.
+ *
+ * Call this BEFORE arming the flag the verb is waiting on, never after. The
+ * LVGL task is already running: it polls those flags every pass, so a flag
+ * armed first can be picked up in the window before the sink is published, and
+ * the verb then answers a console nobody is reading. Measured, on a broker -
+ * a PLUGSTOP whose reply publish preempted the feeding task lost its
+ * @@PLUGSTATE and its @@DONE about a third of the time, while the same verb
+ * over a console was always right, because a console is where the answer was
+ * going anyway. Every verb below arms last for this reason. @req LAB-13 */
 static void defer(void)
 {
     s_deferred_sink = cap_control_sink();
@@ -507,24 +646,40 @@ static void handle_line(char *line)
     } else if (strncmp(line, "NEXTAPP", 7) == 0) {
         /* Apps are opened and closed, so the harness needs a way to open the
          * next one and check that the screen changed hands completely. */
-        s_next_app = true;
         reply("@@OK NEXTAPP\n");
         defer();
+        s_next_app = true;              /* armed last: see defer() */
     } else if (strncmp(line, "TREE", 4) == 0) {
-        s_tree_requested = true;
         defer();
+        s_tree_requested = true;        /* armed last: see defer() */
     } else if (sscanf(line, "SCROLLTO %63s", s_scroll_id) == 1) {
         /* Before SCROLL, because the one is a prefix of the other. */
         s_scroll_to_view = true;
-        s_scroll_pending = true;
         reply("@@OK SCROLLTO %s\n", s_scroll_id);
         defer();
+        s_scroll_pending = true;        /* armed last: see defer() */
     } else if (sscanf(line, "SCROLL %63s %d", s_scroll_id, &x) == 2) {
         s_scroll_px = x;
         s_scroll_to_view = false;
-        s_scroll_pending = true;
         reply("@@OK SCROLL %s %d\n", s_scroll_id, x);
         defer();
+        s_scroll_pending = true;        /* armed last: see defer() */
+    } else if (strncmp(line, "PLUGLIST", 8) == 0) {
+        /* Before the three that take an argument, and none of them is a prefix
+         * of another. A composed set may claim its own verb prefix, and the
+         * core is asked first, so a set claiming "PLUG" shadows nothing here -
+         * cap_control_register() reports the collision at registration. */
+        run_plug_list();
+    } else if (sscanf(line, "PLUGSTART %47s", s_plug_id) == 1) {
+        reply("@@OK PLUGSTART %s\n", s_plug_id);
+        defer();
+        s_plug_op = CTRL_PLUG_START;    /* armed last: see defer() */
+    } else if (sscanf(line, "PLUGSTOP %47s", s_plug_id) == 1) {
+        reply("@@OK PLUGSTOP %s\n", s_plug_id);
+        defer();
+        s_plug_op = CTRL_PLUG_STOP;     /* armed last: see defer() */
+    } else if (sscanf(line, "PLUGRM %47s", s_plug_id) == 1) {
+        run_plug_rm();
     } else if (strncmp(line, "DEBUG ", 6) == 0) {
         /* The console carries data as well as diagnostics, so it starts quiet
          * and this is how somebody turns it up. A channel concern, not a

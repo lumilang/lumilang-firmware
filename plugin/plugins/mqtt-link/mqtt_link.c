@@ -93,11 +93,24 @@ static bool s_connected;
 
 /* One `@@` line the device said while answering, on its way back to whoever
  * asked. Called from inside the printf that produced it, on the task that ran
- * the verb - which is this plugin's own MQTT task, so the publish is on the
- * task that owns the client. */
+ * the verb - which is this plugin's own MQTT task for a synchronous verb, and
+ * the LVGL task for one the channel deferred and carried the sink across. */
 static void on_reply(const char *line, void *ctx)
 {
     (void) ctx;
+    /* The client may already be gone. A reply is produced by a printf the
+     * runtime made, and the runtime does not know this plugin exists, so it
+     * cannot know that this plugin has just been stopped - which is exactly
+     * what happens when the command being answered is the one that stopped it.
+     * Measured before this line existed: PLUGSTOP of this plugin, over this
+     * plugin, panicked the board with an instruction access fault, because the
+     * verb's own answer was published on a client the same call had torn down.
+     * plug.h already states the rule this restores - a plugin's stop() takes
+     * back everything it lent the runtime - and a reply sink is lent.
+     * @req PLG-37 */
+    if (!s_client) {
+        return;
+    }
     /* Replies only. The panel's log shares this stream and always has - it is
      * why replies are prefixed - and a broker is a worse place for it than a
      * UART: every log line would be fleet traffic, and the parser on the other
@@ -269,8 +282,18 @@ static esp_err_t init(void)
 
 static void stop(void)
 {
-    if (s_client) {
-        esp_mqtt_client_stop(s_client);
+    /* Cleared before the teardown rather than after, because on_reply() above
+     * reads it and the two can be the same call stack. Destroyed rather than
+     * stopped: a stopped client that is never started again is a task, an
+     * outbox and a TLS context held for nothing, and this plugin can now be
+     * started again - which builds a fresh client, and would leak the old one.
+     * s_bound goes with it so the next start rebinds the sink. @req PLG-37 */
+    esp_mqtt_client_handle_t c = s_client;
+    s_client = NULL;
+    s_connected = false;
+    s_bound = false;
+    if (c) {
+        esp_mqtt_client_destroy(c);
     }
 }
 

@@ -50,6 +50,103 @@ static const plug_entry_t *current_entry(void)
     return s_starting ? s_starting : s_active;
 }
 
+/* ---------------------------------------------------------------- lifecycle
+ *
+ * Which plugins the runtime is calling, and what it does when it is told to
+ * stop calling one. @req PLG-37
+ *
+ * PLUG_RUNNING is zero, and that is load-bearing rather than tidy: a set
+ * nobody has touched is running, and so is a set larger than this array, so
+ * every gap in the tracking degrades to the behaviour every image had before
+ * this existed rather than to a plugin nobody can start.
+ *
+ * No allocation and no flash. The state is one boot's worth of RAM, which is
+ * what makes "a reboot restores the composed set" true by construction instead
+ * of by a routine somebody has to remember to write - and it is why none of
+ * this can be spent against a write budget.
+ */
+static uint8_t s_state[PLUG_SET_MAX];
+
+static bool tracked(const plug_entry_t *p, size_t *idx)
+{
+    if (!p) {
+        return false;
+    }
+    size_t i = (size_t) (p - g_plug_set);
+    if (i >= g_plug_count || i >= PLUG_SET_MAX) {
+        return false;
+    }
+    *idx = i;
+    return true;
+}
+
+plug_state_t plug_state(const plug_entry_t *p)
+{
+    size_t i;
+    return tracked(p, &i) ? (plug_state_t) s_state[i] : PLUG_RUNNING;
+}
+
+const char *plug_state_name(plug_state_t s)
+{
+    switch (s) {
+    case PLUG_STOPPED: return "stopped";
+    case PLUG_FAILED:  return "failed";
+    default:           return "running";
+    }
+}
+
+const char *plug_origin(const plug_entry_t *p)
+{
+    (void) p;
+    /* Every row of the generated table was placed by a linker, because that is
+     * what composing a set is. The day one of them is something the panel
+     * fetched instead, this function is where that becomes visible to every
+     * caller at once - and until then "image" is a fact rather than a
+     * placeholder. */
+    return "image";
+}
+
+static void set_state(const plug_entry_t *p, plug_state_t st)
+{
+    size_t i;
+    if (tracked(p, &i)) {
+        s_state[i] = (uint8_t) st;
+    }
+}
+
+static bool running(const plug_entry_t *p)
+{
+    return plug_state(p) == PLUG_RUNNING;
+}
+
+/* An app the runtime may put on screen. Three conditions in one place because
+ * they were written out in four, and the third of them is new: this file has
+ * always announced that a plugin whose init() failed is dropped from the
+ * running set, and until there was somewhere to record that, every path that
+ * opens an app opened it anyway. */
+static bool openable(const plug_entry_t *p)
+{
+    return p->kind == PLUG_APP && p->api->view && running(p);
+}
+
+const plug_entry_t *plug_find(const char *id)
+{
+    if (!id) {
+        return NULL;
+    }
+    for (size_t i = 0; i < g_plug_count; i++) {
+        if (!strcmp(g_plug_set[i].id, id)) {
+            return &g_plug_set[i];
+        }
+    }
+    return NULL;
+}
+
+const plug_entry_t *plug_active(void)
+{
+    return s_active;
+}
+
 /* The concurrency runtime at the foot of this file, reached from the two
  * places the lifecycle touches it. @req PLG-31 */
 static void plug_conc_stopped(const plug_entry_t *p);
@@ -69,6 +166,8 @@ void plug_start_all(void)
         s_starting = p;
         esp_err_t err = p->api->init ? p->api->init() : ESP_OK;
         s_starting = NULL;
+        /* Recorded, not only announced. @req PLG-37 */
+        set_state(p, err == ESP_OK ? PLUG_RUNNING : PLUG_FAILED);
         printf("@@PLUG {\"id\":\"%s\",\"version\":\"%s\",\"kind\":\"%s\","
                "\"started\":%s,\"err\":\"%s\"}\n",
                p->id, p->version, p->kind == PLUG_LIBRARY ? "library" : "app",
@@ -84,7 +183,7 @@ void plug_start_all(void)
 const plug_entry_t *plug_first_app(void)
 {
     for (size_t i = 0; i < g_plug_count; i++) {
-        if (g_plug_set[i].kind == PLUG_APP && g_plug_set[i].api->view) {
+        if (openable(&g_plug_set[i])) {
             s_active = &g_plug_set[i];
             return s_active;
         }
@@ -102,7 +201,7 @@ const plug_entry_t *plug_next_app(void)
     size_t start = s_active ? (size_t) (s_active - g_plug_set) + 1 : 0;
     for (size_t n = 0; n < g_plug_count; n++) {
         const plug_entry_t *p = &g_plug_set[(start + n) % g_plug_count];
-        if (p->kind == PLUG_APP && p->api->view) {
+        if (openable(p)) {
             return enter(p);
         }
     }
@@ -111,7 +210,7 @@ const plug_entry_t *plug_next_app(void)
 
 void plug_dispatch(const char *verb)
 {
-    if (s_active && s_active->api->event) {
+    if (s_active && running(s_active) && s_active->api->event) {
         s_active->api->event(verb);
     }
 }
@@ -193,7 +292,7 @@ const plug_entry_t *plug_open(const char *id)
     }
     for (size_t i = 0; i < g_plug_count; i++) {
         const plug_entry_t *p = &g_plug_set[i];
-        if (p->kind == PLUG_APP && p->api->view && !strcmp(p->id, id)) {
+        if (openable(p) && !strcmp(p->id, id)) {
             if (s_active && s_active != p) {
                 nav_push(s_active);
             }
@@ -214,7 +313,7 @@ static const plug_entry_t *find_home(void)
     const plug_entry_t *first = NULL;
     for (size_t i = 0; i < g_plug_count; i++) {
         const plug_entry_t *p = &g_plug_set[i];
-        if (p->kind != PLUG_APP || !p->api->view) {
+        if (!openable(p)) {
             continue;
         }
         if (p->home) {
@@ -243,6 +342,109 @@ bool plug_at_home(void)
 {
     const plug_entry_t *h = find_home();
     return h != NULL && s_active == h;
+}
+
+/* ------------------------------------------------------- stopping and starting
+ *
+ * The guard, stated once so that what may not be stopped and what reports what
+ * may not be stopped cannot disagree. @req PLG-37
+ *
+ * Structural rather than declared: it is the same find_home() every other path
+ * in this file falls back to, so the floor is derived from the set that was
+ * composed rather than from a plugin's opinion of its own importance. Because
+ * find_home() skips what is not running, stopping apps one at a time walks the
+ * floor forward and always leaves one standing; a set with no app at all has
+ * no home and nothing to protect.
+ */
+bool plug_stoppable(const plug_entry_t *p)
+{
+    const plug_entry_t *h = find_home();
+    return p != NULL && (h == NULL || p != h);
+}
+
+esp_err_t plug_stop(const plug_entry_t *p)
+{
+    if (!p) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!running(p)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!plug_stoppable(p)) {
+        return ESP_ERR_NOT_ALLOWED;
+    }
+
+    /* The history first. Nothing may navigate back into a view whose plugin
+     * has been torn down, and a back gesture is the one route that reaches an
+     * app without going through plug_open(). */
+    int keep = 0;
+    for (int i = 0; i < s_nav_depth; i++) {
+        if (s_nav[i] != p) {
+            s_nav[keep++] = s_nav[i];
+        }
+    }
+    s_nav_depth = keep;
+
+    /* Marked before the screen moves, so the enter() below cannot choose it
+     * again: find_home() and openable() both read this. */
+    set_state(p, PLUG_STOPPED);
+
+    if (s_active == p) {
+        /* enter() runs its stop() and cancels its jobs on the way out, which
+         * is exactly the teardown an ordinary app switch does. One path, so a
+         * plugin cannot be torn down two different ways. */
+        plug_home();
+    } else {
+        if (p->api->stop) {
+            s_starting = p;          /* whose call the runtime is inside */
+            p->api->stop();
+            s_starting = NULL;
+        }
+        plug_conc_stopped(p);
+
+    /* If the app the set falls back to is what is on screen, then what is on
+     * screen is a picture of the set, and the set has just changed. Redrawn so
+     * a listing and the glass cannot disagree - which is the whole complaint
+     * LAB-13 is written about. Only then: every other app's document is about
+     * something other than the set, and would lose the state it is holding to
+     * a refresh it did not ask for. @req PLG-37 */
+    if (plug_at_home()) {
+        plug_refresh(NULL);
+    }
+    }
+
+    printf("@@PLUGSTATE {\"id\":\"%s\",\"state\":\"stopped\"}\n", p->id);
+    fflush(stdout);
+    return ESP_OK;
+}
+
+esp_err_t plug_start(const plug_entry_t *p)
+{
+    if (!p) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (running(p)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_starting = p;
+    esp_err_t err = p->api->init ? p->api->init() : ESP_OK;
+    s_starting = NULL;
+    set_state(p, err == ESP_OK ? PLUG_RUNNING : PLUG_FAILED);
+
+    /* If the app the set falls back to is what is on screen, then what is on
+     * screen is a picture of the set, and the set has just changed. Redrawn so
+     * a listing and the glass cannot disagree - which is the whole complaint
+     * LAB-13 is written about. Only then: every other app's document is about
+     * something other than the set, and would lose the state it is holding to
+     * a refresh it did not ask for. @req PLG-37 */
+    if (plug_at_home()) {
+        plug_refresh(NULL);
+    }
+
+    printf("@@PLUGSTATE {\"id\":\"%s\",\"state\":\"%s\",\"err\":\"%s\"}\n",
+           p->id, err == ESP_OK ? "running" : "failed", esp_err_to_name(err));
+    fflush(stdout);
+    return err;
 }
 
 /* Set only while a back is being delivered, so a plugin cannot arm it early
@@ -303,7 +505,7 @@ void plug_tick(void)
     if (plug_conc_any_library_armed()) {
         for (size_t i = 0; i < g_plug_count; i++) {
             const plug_entry_t *p = &g_plug_set[i];
-            if (p->kind != PLUG_LIBRARY || !p->api->tick) {
+            if (p->kind != PLUG_LIBRARY || !p->api->tick || !running(p)) {
                 continue;
             }
             if (plug_conc_wanted(p)) {
@@ -318,7 +520,8 @@ void plug_tick(void)
      * One that armed a plug_every()/plug_after() is ticked when it is due, or
      * when a job it submitted has published something it has not taken - so a
      * two-second poll is not a two-second delay on the screen. @req PLG-31 */
-    if (s_active && s_active->api->tick && plug_conc_due(s_active)) {
+    if (s_active && running(s_active) && s_active->api->tick &&
+        plug_conc_due(s_active)) {
         s_active->api->tick();
     }
 }

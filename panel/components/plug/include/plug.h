@@ -252,6 +252,113 @@ void plug_refresh(const char *state_json);
  * from the UI loop; plugins do not call this. */
 void plug_tick(void);
 
+/* ---------------------------------------------------------------- lifecycle
+ *
+ * Which plugins in this image are running, and turning one off and on again
+ * without reflashing the board. @req PLG-37
+ *
+ * This is not a sixth entry point and the contract above is unchanged. It is
+ * the runtime deciding whether to make the five calls it already makes: a
+ * stopped plugin is not opened, not ticked, not dispatched to, not offered as
+ * home and not listed by a home screen, and a stopped app that held the glass
+ * hands it back first, so no view is left on screen whose plugin has been torn
+ * down.
+ *
+ * Three things it deliberately is not, each of which a verb could have been
+ * written to imply.
+ *
+ * It is not installation. Under PLG-1 a set is resolved and linked at build
+ * time, so nothing here can put code on a panel that the image did not already
+ * carry. PLG-12 is the architecture where a plugin arrives without a build,
+ * and it is a gap; until it is not, "install a plugin" means a different
+ * composed set delivered down the update path this project already has.
+ *
+ * It is not removal, for the same reason from the other side. A stopped
+ * plugin's code is still in flash and its footprint is unchanged; what changed
+ * is whether the runtime calls it.
+ *
+ * It is not persistent, and that is the guard rather than an omission. Nothing
+ * here writes to flash, so a reboot restores the composed set exactly as the
+ * image defines it and no sequence of remote commands leaves a panel
+ * permanently altered - which also means none of it can be spent against the
+ * write budget PLG-36 governs, on a path an operator can drive in a loop.
+ */
+
+/* The largest set this runtime tracks lifecycle for. A fixed array rather than
+ * an allocation, the same shape as PLUG_NAV_MAX and PLUG_JOB_QUEUE, and more
+ * than twice the largest set anything in this tree composes. A plugin past the
+ * end reads as running and refuses to be stopped: erring towards the image as
+ * composed is the safe direction, and how many plugins a set has is a fact the
+ * composer can see long before a panel does. */
+#define PLUG_SET_MAX 32
+
+typedef enum {
+    PLUG_RUNNING,    /* init() answered ESP_OK and nothing has stopped it */
+    PLUG_STOPPED,    /* stopped after it ran; plug_start() puts it back */
+    PLUG_FAILED,     /* init() refused, so it never joined the running set */
+} plug_state_t;
+
+/* What the runtime is doing about this plugin, and that state as a word.
+ *
+ * One producer for the word, because a state read off a console and one read
+ * off a broker have to be the same word - the same argument ctrl_health() is
+ * built on. */
+plug_state_t plug_state(const plug_entry_t *p);
+const char  *plug_state_name(plug_state_t s);
+
+/* Where this plugin came from, as one word. "image" for everything today: a
+ * set is resolved by the composer and linked, so every entry in the table was
+ * placed by a linker. It is asked rather than assumed so that the day a plugin
+ * is something the panel fetched (PLG-12) the answer changes in one function
+ * instead of in every caller that had hard-coded it. */
+const char *plug_origin(const plug_entry_t *p);
+
+/* The entry carrying this id, of either kind, or NULL.
+ *
+ * By identity rather than by position, deliberately. An index into the
+ * generated table is a fact about one build - it moves when a set gains a
+ * plugin - so a vocabulary built on one would have to be replaced rather than
+ * extended the day a plugin is loaded rather than linked. An id survives that.
+ */
+const plug_entry_t *plug_find(const char *id);
+
+/* The plugin whose view is on screen, or NULL. */
+const plug_entry_t *plug_active(void);
+
+/* Whether plug_stop() would refuse this one on the guard below. Asked by
+ * anything that wants to report what is possible before attempting it, so the
+ * guard is stated once and read from one place. */
+bool plug_stoppable(const plug_entry_t *p);
+
+/* Take a plugin out of the running set until the next boot.
+ *
+ * The screen first, then the plugin's own stop(), then its jobs - an app that
+ * holds the glass gives it back to home through the same enter() an ordinary
+ * app switch uses, so a plugin cannot be torn down two different ways. It is
+ * purged from the back stack, because nothing may navigate into a view whose
+ * plugin has stopped.
+ *
+ * ESP_ERR_NOT_ALLOWED for the set's home app. Home is the floor the runtime
+ * falls back to: plug_back() ends there and plug_open() of an app this set
+ * does not carry leaves you there, so a set whose home is stopped is a panel
+ * with nowhere to be. It is refused structurally, from the same find_home()
+ * every other path uses, rather than from any plugin's own claim about itself
+ * - a plugin that could declare itself unstoppable is a flag that can be set
+ * to the flattering value by whoever would rather carry it, which is the
+ * failure plugin/plugin.schema.json refuses `untrusted` for.
+ *
+ * ESP_ERR_INVALID_STATE if it is not running; ESP_ERR_INVALID_ARG for NULL. */
+esp_err_t plug_stop(const plug_entry_t *p);
+
+/* Put one back. init() runs again, on the UI task, with this plugin current -
+ * the same call plug_start_all() makes at boot, so a plugin cannot tell being
+ * started late from being started early. Whatever init() answers becomes the
+ * plugin's state, so one that refuses twice reads as failed twice rather than
+ * as running.
+ *
+ * ESP_ERR_INVALID_STATE if it is already running. */
+esp_err_t plug_start(const plug_entry_t *p);
+
 /* -------------------------------------------------------------- concurrency
  *
  * Work that may block, wakeups, and handing a result back. @req PLG-31
