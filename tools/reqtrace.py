@@ -34,6 +34,11 @@ Commands:
     projects         the projects, and where they couple
     project <name>   one project's whole constraint set
     driver <name>    one driver, and every requirement serving it
+    revisit [phase]  decisions taken under an assumption that expires
+    release-check <phase>
+                     stand in front of a release and be told what must be
+                     resolved first. 0 nothing blocks, 1 something does,
+                     2 the question could not be asked
 """
 import argparse
 import re
@@ -101,6 +106,26 @@ STATUSES = ("done", "next", "open", "gap", "parked", "obsolete")
 # them had drifted into being statuses in disguise (`kind: parked`).
 KINDS = ("constraint", "capability", "budget")
 
+# The phases a `provisional` entry may name, and the ladder `meta.stage` moves
+# along. Deliberately two: a phase vocabulary long enough to argue about is a
+# phase vocabulary nobody fills in the same way twice.
+PHASES = ("proof of concept", "production")
+
+# `provisional` is a mapping and this is all of it. `revisit` is required and
+# at least one trigger must be present, because an entry naming no trigger is
+# a decision that has been marked and still forgotten - which is the failure
+# this field exists to prevent, so it must not be spellable.
+PROVISIONAL_KEYS = ("phase", "when", "release", "overrides", "revisit")
+PROVISIONAL_TRIGGERS = ("phase", "when")
+
+# What a provisional decision does to a release, said by whoever wrote the
+# entry rather than worked out by the tool. Not everything provisional stops a
+# product going out: trading away rollback on a 4 MB board is a decision
+# somebody has to re-affirm, and a deliberately plaintext transport reaching a
+# stranger's wall is a different order of thing. Required, and with no default,
+# because a default is the tool inferring the judgement it was told not to.
+RELEASES = ("blocks", "reconsider")
+
 # `projects: all` binds every project in the registry. Written out rather than
 # implied by an empty field, because binding everything is a claim.
 ALL = "all"
@@ -113,12 +138,23 @@ MARK_END = re.compile(r"@req\s+end")
 # --- a deliberately small YAML reader: the register's shape is fixed, and a
 # --- dependency here would be one more thing to install in every environment.
 def load_register():
-    reqs, cur, key, buf = [], None, None, []
+    """The register as a list of dicts.
+
+    One level of nesting is read, and only where a four-space key carries no
+    value on its own line: what follows decides what it is. `      - item`
+    lines make a list, `      name: value` lines make a mapping, and nothing
+    at all leaves the empty list it started as. `provisional` is the only
+    mapping-shaped field today; it is read this way rather than as an inline
+    `{a: b}` because its values are sentences, and sentences contain commas
+    and colons that the inline form splits on.
+    """
+    reqs, cur, key, buf, nest, pending = [], None, None, [], None, None
 
     def flush():
         nonlocal key, buf
         if cur is not None and key and buf:
-            cur[key] = " ".join(x.strip() for x in buf).strip()
+            (cur if nest is None else nest)[key] = " ".join(
+                x.strip() for x in buf).strip()
         key, buf = None, []
 
     for raw in REG.read_text().splitlines():
@@ -126,6 +162,7 @@ def load_register():
             continue
         if raw.startswith("  - id:"):
             flush()
+            nest = pending = None
             cur = {"id": raw.split(":", 1)[1].strip()}
             reqs.append(cur)
             continue
@@ -134,6 +171,7 @@ def load_register():
         m = re.match(r"    (\w+):\s*(.*)$", raw)
         if m:
             flush()
+            nest = pending = None
             k, v = m.group(1), m.group(2).strip()
             if v in (">", "|"):
                 key = k
@@ -147,8 +185,30 @@ def load_register():
                 cur[k] = v
             else:
                 cur[k] = []
-        elif raw.startswith("      - ") and isinstance(cur.get(list(cur)[-1]), list):
-            cur[list(cur)[-1]].append(raw.split("- ", 1)[1].strip().strip('"'))
+                pending = k
+            continue
+        nested = re.match(r"      (\w+):\s*(.*)$", raw)
+        if (pending is not None and raw.startswith("      - ")
+                and isinstance(cur[pending], list)):
+            flush()
+            nest = None
+            cur[pending].append(raw.split("- ", 1)[1].strip().strip('"'))
+        elif pending is not None and nested:
+            # A mapping, decided by the first indented line under the key. The
+            # value goes through buf like any block scalar so a sentence may
+            # wrap, which is the whole reason this is not an inline dict.
+            flush()
+            if not isinstance(cur[pending], dict):
+                cur[pending] = {}
+            nest = cur[pending]
+            k, v = nested.group(1), nested.group(2).strip()
+            if v.startswith("["):
+                nest[k] = [x.strip()
+                           for x in v.strip("[]").split(",") if x.strip()]
+                key, buf = None, []
+            else:
+                key = k
+                buf = [] if v in ("", ">", "|") else [v]
         elif key:
             buf.append(raw)
     flush()
@@ -207,6 +267,76 @@ def serves_of(req):
     if isinstance(v, str):
         return {v} if v else set()
     return set(v or ())
+
+
+def provisional_of(req):
+    """The provisional entry, or None. A requirement may be built, traced and
+    satisfied and still rest on something that expires - which is why this is
+    a field and not a status. `parked` says a constraint is not being built;
+    this says one is, on an assumption with a shelf life."""
+    v = req.get("provisional")
+    return v if isinstance(v, dict) and v else None
+
+
+def overrides_of(req):
+    """The requirements a provisional decision knowingly contradicts.
+
+    DEV-12 said "an override of the fleet's own rule, taken knowingly" and did
+    not say which rule, which is what made the override uncheckable: a person
+    had to know the register well enough to guess. Naming ids makes the
+    relation readable from both ends - forwards in `show`, and backwards in
+    `impact`, the same way an obsolete requirement's markers are read."""
+    v = provisional_of(req)
+    if not v:
+        return []
+    o = v.get("overrides")
+    if isinstance(o, str):
+        return [o] if o else []
+    return list(o or ())
+
+
+def release_phrase(v):
+    """`release` as a sentence rather than a token. The field is one word so
+    it can be checked; the reader gets the word in a clause that says what it
+    means for the release in front of them."""
+    return {"blocks": "blocks a release at that phase",
+            "reconsider": "must be reconsidered at a release, and does not "
+                          "by itself stop one"}.get(
+        v.get("release"), "says nothing about a release")
+
+
+def provisional_faults(req):
+    """What is wrong with a requirement's `provisional`, in words. Empty when
+    there is nothing wrong or nothing there."""
+    v = req.get("provisional")
+    if v is None:
+        return []
+    if not isinstance(v, dict) or not v:
+        return ["provisional is not a mapping of "
+                f"{'/'.join(PROVISIONAL_KEYS)}"]
+    out = []
+    for k in sorted(set(v) - set(PROVISIONAL_KEYS)):
+        out.append(f"provisional: {k} — not one of "
+                   f"{', '.join(PROVISIONAL_KEYS)}")
+    if not v.get("revisit"):
+        out.append("provisional: no revisit — a marker with nothing to "
+                   "re-examine is a flag, and a flag gets ignored")
+    if not any(v.get(k) for k in PROVISIONAL_TRIGGERS):
+        out.append("provisional: neither phase nor when — nothing would ever "
+                   "make it due")
+    if v.get("phase") and v["phase"] not in PHASES:
+        out.append(f"provisional: phase: {v['phase']} — not one of "
+                   f"{', '.join(PHASES)}")
+    if not v.get("release"):
+        out.append("provisional: no release — say whether this blocks a "
+                   "release or is to be reconsidered at one")
+    elif v["release"] not in RELEASES:
+        out.append(f"provisional: release: {v['release']} — not one of "
+                   f"{', '.join(RELEASES)}")
+    o = v.get("overrides")
+    if o is not None and not isinstance(o, (list, str)):
+        out.append("provisional: overrides is not a list of requirement ids")
+    return out
 
 
 def projects_of(req, registry):
@@ -331,9 +461,14 @@ def cmd_check(reqs, hits, _):
     for r in reqs:
         for field, target in ([("superseded_by", r["superseded_by"])]
                               if r.get("superseded_by") else []) + \
-                             [("depends_on", d) for d in (r.get("depends_on") or [])]:
+                             [("depends_on", d) for d in (r.get("depends_on") or [])] + \
+                             [("provisional: overrides", o)
+                              for o in overrides_of(r)]:
             if target not in ids:
                 dangling.append(f"{r['id']:<8} {field}: {target} — no such requirement")
+            elif target == r["id"]:
+                dangling.append(f"{r['id']:<8} {field}: {target} — a "
+                                f"requirement cannot override itself")
     report("references between requirements that resolve to nothing:", dangling)
 
     report(f"status outside the documented vocabulary "
@@ -345,6 +480,14 @@ def cmd_check(reqs, hits, _):
            f"({', '.join(KINDS)}):",
            [f"{r['id']:<8} kind: {r.get('kind', '(missing)')}"
             for r in reqs if r.get("kind") not in KINDS])
+
+    # A provisional decision that names no trigger, or nothing to re-examine,
+    # is worse than none: it reads as "handled" and does nothing. The field is
+    # only worth its weight if the malformed version is refused rather than
+    # silently skipped.
+    report("provisional decisions that would never come due:",
+           [f"{r['id']:<8} {fault}"
+            for r in reqs for fault in provisional_faults(r)])
 
     # --- which project is this a constraint on?
     #
@@ -430,9 +573,27 @@ def cmd_check(reqs, hits, _):
             if live:
                 print(f"           still depended on by {', '.join(live)}")
 
+    # Not a failure either, and for the same reason as the block above: a
+    # provisional decision is a work list, and a work list nobody is shown is
+    # a work list nobody does.
+    prov = [r for r in reqs if provisional_of(r)]
+    if prov:
+        print(("\n" if bad or retiring else "")
+              + "provisional — built on an assumption that expires:")
+        for r in prov:
+            v = provisional_of(r)
+            due = (f"at {v['phase']}" if v.get("phase") else "on a condition")
+            over = overrides_of(r)
+            print(f"  {r['id']:<8} {v.get('release', '?'):<11} {due:<20} "
+                  f"{r.get('title', '')[:34]}")
+            if over:
+                print(f"           overrides {', '.join(over)}")
+        print("           — reqtrace revisit, reqtrace release-check <phase>")
+
     if not bad:
-        print(f"{chr(10) if retiring else ''}ok — {len(reqs)} requirements, "
-              f"{sum(len(v) for v in hits.values())} markers, all resolvable")
+        print(f"{chr(10) if retiring or prov else ''}ok — {len(reqs)} "
+              f"requirements, {sum(len(v) for v in hits.values())} markers, "
+              f"all resolvable")
     return 1 if bad else 0
 
 
@@ -460,6 +621,27 @@ def cmd_show(reqs, hits, a):
         print(f"  superseded by {r['superseded_by']}")
     if r.get("issue"):
         print(f"  issue        #{r['issue']}")
+    v = provisional_of(r)
+    if v:
+        # Reading a requirement has to reveal that part of it is on loan.
+        # Anyone who gets as far as `show` and not as far as `revisit` is
+        # exactly the reader this field was added for.
+        print("\n  provisional — right today, on an assumption that expires")
+        if v.get("phase"):
+            print(f"    due at   {v['phase']}")
+        if v.get("when"):
+            label = "or when" if v.get("phase") else "when"
+            for i, line in enumerate(wrap(v["when"], 62)):
+                print(f"    {label if not i else '':<8} {line}")
+        if v.get("release"):
+            for i, line in enumerate(wrap(release_phrase(v), 62)):
+                print(f"    {'release' if not i else '':<8} {line}")
+        for o in overrides_of(r):
+            t = next((x for x in reqs if x["id"] == o), None)
+            print(f"    overrides {o} — {t.get('title', '') if t else '?'}"
+                  f"  [{t.get('status', '?') if t else 'no such requirement'}]")
+        for i, line in enumerate(wrap(v.get("revisit", ""), 62)):
+            print(f"    {'revisit' if not i else '':<8} {line}")
     if r.get("note"):
         print("\n  note")
         for line in wrap(r["note"]):
@@ -494,6 +676,21 @@ def cmd_impact(reqs, hits, a):
               f"re-examining:")
         for d in dependents:
             print(f"    {d:<8} {find(reqs, d).get('title', '')}")
+    overriders = [x for x in reqs if a.id in overrides_of(x)]
+    if overriders:
+        # The same reading as the removal backlog one level up: an obsolete
+        # requirement's markers are what still has to go, and a policy
+        # requirement's overriders are what is standing on it right now.
+        print(f"\n  {len(overriders)} provisional decision(s) currently "
+              f"override it:")
+        for x in overriders:
+            v = provisional_of(x)
+            due = (f"due at {v['phase']}" if v.get("phase")
+                   else "due on a condition")
+            verdict = ("blocks a release" if v.get("release") == "blocks"
+                       else "to reconsider at a release")
+            print(f"    {x['id']:<8} {due}, {verdict}"
+                  f"   — reqtrace show {x['id']}")
     if r.get("costs"):
         print("\n  reclaimed:")
         for k, v in r["costs"].items():
@@ -582,6 +779,156 @@ def cmd_driver(reqs, hits, a):
     return 0
 
 
+def cmd_revisit(reqs, hits, a):
+    """Every decision taken under an assumption that expires, grouped by what
+    would make it due.
+
+    `impact` answers "what did this constraint put in the tree" for a
+    constraint that has stopped being true. This answers the question one step
+    before it: which constraints are still true only because of where the
+    project is, and what has to be looked at again when it moves. Without it
+    the answer lives in the prose of a dozen `need` blocks, which is to say
+    nobody has it.
+    """
+    rows = [r for r in reqs if provisional_of(r)]
+    if getattr(a, "phase", None):
+        if a.phase not in PHASES:
+            print(f"no such phase: {a.phase}\n"
+                  f"registered: {', '.join(PHASES)}")
+            return 2
+        rows = [r for r in rows if provisional_of(r).get("phase") == a.phase]
+
+    stage = current_stage()
+    if stage:
+        print(f"the register's stage today is {stage}.")
+    if not rows:
+        print("nothing is recorded as provisional.")
+        return 0
+    print(f"\n{len(rows)} provisional decision(s) — each right today, and "
+          f"resting on something that expires.")
+
+    groups = []
+    for phase in PHASES:
+        g = [r for r in rows if provisional_of(r).get("phase") == phase]
+        if g:
+            groups.append((f"due at {phase}", g))
+    cond = [r for r in rows if not provisional_of(r).get("phase")]
+    if cond:
+        groups.append(("due on a condition, at no particular phase", cond))
+
+    for heading, g in groups:
+        print(f"\n=== {heading} ===")
+        for r in g:
+            v = provisional_of(r)
+            n = len(hits.get(r["id"], []))
+            print(f"  {r['id']:<8} {r.get('status', '?'):<9} "
+                  f"{r.get('title', '')}")
+            for o in overrides_of(r):
+                t = next((x for x in reqs if x["id"] == o), None)
+                print(f"           {'overrides':<9} {o} — "
+                      f"{t.get('title', '') if t else '(no such requirement)'}"
+                      f"  [{t.get('status', '?') if t else '?'}]")
+            for i, line in enumerate(wrap(release_phrase(v), 58)):
+                print(f"           {'release' if not i else '':<9} {line}")
+            if v.get("when"):
+                label = "or when" if v.get("phase") else "when"
+                for i, line in enumerate(wrap(v["when"], 58)):
+                    print(f"           {label if not i else '':<9} {line}")
+            for i, line in enumerate(wrap(v["revisit"], 58)):
+                print(f"           {'revisit' if not i else '':<9} {line}")
+            print(f"           {'in code':<9} {n} traced site(s)")
+    return 0
+
+
+def cmd_release_check(reqs, hits, a):
+    """Stand in front of a release and be told what has to be resolved first.
+
+    `revisit` lists what is provisional. This answers the narrower question a
+    release asks: of the things due at the phase I am about to move into,
+    which ones must be settled, and which ones must a person look at and say
+    yes to. A provisional entry is unresolved by definition - resolving one
+    means editing the register, either re-arguing the decision and deleting
+    the block or changing the decision itself - so there is no second place
+    for a "resolved" flag to rot in.
+
+    Exit status copies tools/idfcheck.py for the reason idfcheck gives:
+    0 nothing due at that phase blocks, 1 something does, 2 the question could
+    not be asked. 2 is deliberately not 0 - the case that earns it here is a
+    blocking decision whose trigger is a condition about the world that no
+    tool in this repository can evaluate, and reporting that as a pass would
+    be exactly the lie the three-valued codes exist to prevent.
+    """
+    if not reqs:
+        print("release-check: the register parsed to no requirements at all, "
+              "so nothing was checked.", file=sys.stderr)
+        return 2
+    if a.phase not in PHASES:
+        print(f"release-check: no such phase: {a.phase}\n"
+              f"  registered: {', '.join(PHASES)}", file=sys.stderr)
+        return 2
+
+    prov = [(r, provisional_of(r)) for r in reqs if provisional_of(r)]
+    due = [(r, v) for r, v in prov if v.get("phase") == a.phase]
+    cond = [(r, v) for r, v in prov if not v.get("phase")]
+
+    blocking = [(r, v) for r, v in due if v.get("release") == "blocks"]
+    advisory = [(r, v) for r, v in due if v.get("release") == "reconsider"]
+    unaskable = [(r, v) for r, v in cond if v.get("release") == "blocks"]
+    cond_adv = [(r, v) for r, v in cond if v.get("release") == "reconsider"]
+
+    stage = current_stage()
+    print(f"release-check {a.phase}"
+          + (f" — the register says the project is at {stage} today." if stage
+             else ""))
+
+    def block(heading, rows):
+        if not rows:
+            return
+        print(f"\n{heading}")
+        for r, v in rows:
+            print(f"  {r['id']:<8} {r.get('status', '?'):<9} "
+                  f"{r.get('title', '')}")
+            for o in overrides_of(r):
+                t = next((x for x in reqs if x["id"] == o), None)
+                print(f"           overrides {o} — "
+                      f"{t.get('title', '') if t else '(no such requirement)'}"
+                      f"  [{t.get('status', '?') if t else '?'}]")
+            if v.get("when"):
+                for i, line in enumerate(wrap(v["when"], 58)):
+                    print(f"           {'when' if not i else '':<9} {line}")
+            # The first sentence and a pointer, not the whole argument. A gate
+            # is read standing up; `revisit` and `show` are read sitting down,
+            # and printing the paragraph here buries the list under it.
+            for i, line in enumerate(wrap(opening(v.get("revisit", "")), 58)):
+                print(f"           {'revisit' if not i else '':<9} {line}")
+            print(f"           {'':<9} — reqtrace show {r['id']}")
+
+    block(f"must be RESOLVED before a {a.phase} release "
+          f"({len(blocking)}):", blocking)
+    block(f"must be RECONSIDERED, and somebody has to say yes "
+          f"({len(advisory)}):", advisory)
+    block(f"BLOCKS a release and is due on a condition this tool cannot "
+          f"evaluate ({len(unaskable)}):", unaskable)
+    block(f"to reconsider, due on a condition rather than on this phase "
+          f"({len(cond_adv)}):", cond_adv)
+
+    if not (blocking or advisory or unaskable or cond_adv):
+        print(f"\nnothing provisional is due at {a.phase}.")
+
+    if blocking:
+        print(f"\nrelease-check {a.phase}: {len(blocking)} must be resolved, "
+              f"{len(advisory)} to reconsider — not ready.")
+        return 1
+    if unaskable:
+        print(f"\nrelease-check {a.phase}: {len(unaskable)} blocking "
+              f"decision(s) hang on a condition about the world that this "
+              f"tool cannot check. Not a pass.")
+        return 2
+    print(f"\nrelease-check {a.phase}: nothing blocks, "
+          f"{len(advisory) + len(cond_adv)} to reconsider.")
+    return 0
+
+
 def cmd_project(reqs, hits, a):
     """One project's whole constraint set — the point of the exercise, because
     "these constraints apply to that project" is only true if somebody can ask
@@ -619,6 +966,41 @@ def cmd_project(reqs, hits, a):
     return 0
 
 
+def current_stage():
+    """`meta.stage` — where the project says it is. Read so `revisit` can put
+    what is owed next to where we are, rather than leaving the reader to
+    remember. Best effort: the field is prose, not a gate."""
+    inside = False
+    for raw in REG.read_text().splitlines():
+        if raw.startswith("#"):
+            continue
+        if raw and not raw[0].isspace():
+            if raw.rstrip() == "meta:":
+                inside = True
+                continue
+            if inside:
+                break
+        elif inside:
+            m = re.match(r"  stage:\s*(.+)$", raw)
+            if m:
+                return m.group(1).strip()
+    return ""
+
+
+def opening(text, limit=240):
+    """The first sentence of an argument, for the places that need the gist
+    and not the paragraph. Abbreviations are not worth handling: the register
+    writes prose, and a wrong split costs a reader one clause."""
+    out = ""
+    for part in text.replace("? ", ". ").split(". "):
+        if out and len(out) + len(part) > limit:
+            break
+        out = f"{out}. {part}".strip(". ") if out else part
+        if len(out) >= 60:
+            break
+    return (out + ".") if out and not out.endswith(".") else out
+
+
 def wrap(text, width=72):
     words, line, out = text.split(), "", []
     for w in words:
@@ -644,6 +1026,14 @@ def main():
     s = sub.add_parser("driver", help="one driver, and what serves it")
     s.add_argument("name")
     s.set_defaults(fn=cmd_driver)
+    s = sub.add_parser("revisit",
+                       help="decisions taken under an assumption that expires")
+    s.add_argument("phase", nargs="?")
+    s.set_defaults(fn=cmd_revisit)
+    s = sub.add_parser("release-check",
+                       help="what must be resolved before a release at a phase")
+    s.add_argument("phase")
+    s.set_defaults(fn=cmd_release_check)
     s = sub.add_parser("project", help="one project's whole constraint set")
     s.add_argument("name")
     s.set_defaults(fn=cmd_project)
