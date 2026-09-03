@@ -347,6 +347,61 @@ static void tick(void *arg)
     lv_tick_inc(2);
 }
 
+/* How many lines one LVGL draw buffer holds - the number both the bus's DMA
+ * descriptor pool and the actual buffer allocation have to agree on, and
+ * which used to be two unconnected copies of the literal 40. @req HW-15 */
+#define DRAW_BUFFER_LINES 40
+
+/* How many of those buffers' transfers may genuinely be in flight to
+ * hardware at once - the number esp_lcd_i80_bus_config_t.max_transfer_bytes
+ * and esp_lcd_panel_io_spi_config_t's SPI bus max_transfer_sz must be sized
+ * against, and were not.
+ *
+ * esp_lcd_new_i80_bus()/spi_bus_initialize() size their DMA descriptor pool
+ * from max_transfer_bytes alone, once, at bus creation -
+ * esp_dma_calculate_node_count(max_transfer_bytes, alignment, 4095),
+ * ceil-divided. A pool sized for one draw buffer is a pool sized for the case
+ * where transfers are effectively serial: the whole point of two buffers
+ * (HW-14's comment above panel_display_start's allocation) is that LVGL
+ * renders into the second while the first is still in flight, and HW-13 made
+ * the flush genuinely asynchronous rather than blocking until the transfer
+ * that owns the buffer finishes - so both buffers' transfers can be queued to
+ * hardware at once, needing both buffers' worth of descriptors at once.
+ *
+ * Found on the user's own board straight after HW-14 landed: PSRAM's higher
+ * access latency was what actually exposed it, widening the window in which
+ * a second flush is submitted before the first has drained through a
+ * ten-descriptor pool sized for exactly one 480-wide, 40-line buffer. But the
+ * pool was undersized for the pipeline before that, on internal RAM too -
+ * PSRAM did not create this, it only made it observable, because internal
+ * RAM's shorter transfer time had always closed the window before two
+ * transfers were ever in flight together. The result was `gdma-link: ... lli
+ * full ... avail=0`, forever, from the first real render onward - once every
+ * descriptor was consumed by a transfer still in flight, nothing, not even a
+ * one-descriptor command write, could get one back, which is why the visible
+ * result was stripes rather than a single stalled frame.
+ *
+ * 2 is the fix: enough descriptors for both buffers' transfers to be
+ * genuinely in flight at once, which is the case the pipeline was built for
+ * and the only case this bus needs to survive. @req HW-15 */
+#define DRAW_BUFFER_CONCURRENT 2
+
+/* Not quite as simple as multiplying max_transfer_bytes by
+ * DRAW_BUFFER_CONCURRENT and stopping there. esp_dma_calculate_node_count()
+ * takes one combined byte count and ceil-divides it once - but
+ * gdma_link_mount_buffers() sizes each buffer's own descriptor need
+ * separately, ceil-dividing per buffer. Those disagree whenever one buffer's
+ * bytes are not an exact multiple of the node size: two 38,400-byte buffers
+ * against a 4,064-byte node need 10 each, 20 together, but
+ * ceil(2*38400/4064) is 19 - one short, because the second ceiling absorbed
+ * into the first found four fewer stray bytes to round up than two separate
+ * ceilings would have. A margin of one full descriptor closes that gap
+ * regardless of the true node size, which this file cannot know at compile
+ * time - it comes from gdma_get_alignment_constraints() at bus creation, not
+ * from anything visible here. 4095 is the descriptor length field's own
+ * hardware limit (12 bits), so it is the largest that gap could ever be. */
+#define DRAW_BUFFER_DESCRIPTOR_MARGIN 4095
+
 static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io)
 {
     if (c->bus == PANEL_BUS_I80) {
@@ -366,7 +421,9 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
             .dc_gpio_num = c->sig[2],
             .wr_gpio_num = c->sig[0],
             .bus_width = c->data_width,
-            .max_transfer_bytes = c->width * 40 * sizeof(uint16_t),
+            .max_transfer_bytes = DRAW_BUFFER_CONCURRENT * c->width
+                                 * DRAW_BUFFER_LINES * sizeof(uint16_t)
+                                 + DRAW_BUFFER_DESCRIPTOR_MARGIN,
         };
         for (int i = 0; i < c->data_width; i++) {
             bus.data_gpio_nums[i] = c->data[i];
@@ -402,7 +459,14 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
         .miso_io_num = c->sig[2],
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
-        .max_transfer_sz = c->width * 40 * sizeof(uint16_t),
+        /* @req HW-15. Same pool-sizing rule as the i80 bus above, and the
+         * same reasoning - argued from the driver's shared DMA mechanism
+         * rather than reproduced on an SPI+PSRAM board, since none has hit
+         * this yet. Not sizing it the same way here would leave the next one
+         * to find this the same way the i80 board just did. */
+        .max_transfer_sz = DRAW_BUFFER_CONCURRENT * c->width
+                          * DRAW_BUFFER_LINES * sizeof(uint16_t)
+                          + DRAW_BUFFER_DESCRIPTOR_MARGIN,
     };
     ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO));
     esp_lcd_panel_io_spi_config_t iocfg = {
@@ -580,7 +644,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
         .flags.reset_active_high = false,
     };
         if (strstr(c->controller, "9488")) {
-            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9488(io, &dev, c->width * 40,
+            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9488(io, &dev, c->width * DRAW_BUFFER_LINES,
                                                       &s_panel));
         } else {
             ESP_ERROR_CHECK(esp_lcd_new_panel_ili9341(io, &dev, &s_panel));
@@ -672,7 +736,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
      * over-aligned buffer still satisfies a smaller true requirement. If that
      * bound is ever wrong, the failure mode is the loud one above, not a
      * silent one. */
-    size_t px = (size_t) c->width * 40;
+    size_t px = (size_t) c->width * DRAW_BUFFER_LINES;
     uint32_t caps = MALLOC_CAP_DMA;
     if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 0) {
         caps |= MALLOC_CAP_SPIRAM;
