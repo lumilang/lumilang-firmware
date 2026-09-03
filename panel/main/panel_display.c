@@ -352,55 +352,61 @@ static void tick(void *arg)
  * which used to be two unconnected copies of the literal 40. @req HW-15 */
 #define DRAW_BUFFER_LINES 40
 
-/* How many of those buffers' transfers may genuinely be in flight to
- * hardware at once - the number esp_lcd_i80_bus_config_t.max_transfer_bytes
- * and esp_lcd_panel_io_spi_config_t's SPI bus max_transfer_sz must be sized
- * against, and were not.
+/* What one pixel actually costs on the wire, which is not what it costs in
+ * the draw buffer.
  *
- * esp_lcd_new_i80_bus()/spi_bus_initialize() size their DMA descriptor pool
- * from max_transfer_bytes alone, once, at bus creation -
- * esp_dma_calculate_node_count(max_transfer_bytes, alignment, 4095),
- * ceil-divided. A pool sized for one draw buffer is a pool sized for the case
- * where transfers are effectively serial: the whole point of two buffers
- * (HW-14's comment above panel_display_start's allocation) is that LVGL
- * renders into the second while the first is still in flight, and HW-13 made
- * the flush genuinely asynchronous rather than blocking until the transfer
- * that owns the buffer finishes - so both buffers' transfers can be queued to
- * hardware at once, needing both buffers' worth of descriptors at once.
+ * LVGL renders RGB565, two bytes a pixel, and this file sized the bus from
+ * `sizeof(uint16_t)` accordingly. But the ILI9488 in 18-bit mode does not
+ * transmit what LVGL rendered: `esp_lcd_ili9488.c`'s draw_bitmap converts
+ * RGB565 to RGB666 into a staging buffer of its own and sends
+ * `color_data_len * 3`. Three bytes reach the bus for every two the draw
+ * buffer holds, so every figure derived from `sizeof(uint16_t)` here was
+ * short by half again - including the one the DMA descriptor pool is
+ * computed from.
  *
- * Found on the user's own board straight after HW-14 landed: PSRAM's higher
- * access latency was what actually exposed it, widening the window in which
- * a second flush is submitted before the first has drained through a
- * ten-descriptor pool sized for exactly one 480-wide, 40-line buffer. But the
- * pool was undersized for the pipeline before that, on internal RAM too -
- * PSRAM did not create this, it only made it observable, because internal
- * RAM's shorter transfer time had always closed the window before two
- * transfers were ever in flight together. The result was `gdma-link: ... lli
- * full ... avail=0`, forever, from the first real render onward - once every
- * descriptor was consumed by a transfer still in flight, nothing, not even a
- * one-descriptor command write, could get one back, which is why the visible
- * result was stripes rather than a single stalled frame.
- *
- * 2 is the fix: enough descriptors for both buffers' transfers to be
- * genuinely in flight at once, which is the case the pipeline was built for
- * and the only case this bus needs to survive. @req HW-15 */
-#define DRAW_BUFFER_CONCURRENT 2
+ * 3 is the worst case across the controllers this file drives; an ILI9341
+ * sends its 16 bits through unconverted. Assuming the worst everywhere costs
+ * a handful of descriptors - a few hundred bytes of internal RAM - and is
+ * worth more than a per-controller table that the next controller would be
+ * added without. @req HW-15 */
+#define WIRE_BYTES_PER_PIXEL 3
 
-/* Not quite as simple as multiplying max_transfer_bytes by
- * DRAW_BUFFER_CONCURRENT and stopping there. esp_dma_calculate_node_count()
- * takes one combined byte count and ceil-divides it once - but
- * gdma_link_mount_buffers() sizes each buffer's own descriptor need
- * separately, ceil-dividing per buffer. Those disagree whenever one buffer's
- * bytes are not an exact multiple of the node size: two 38,400-byte buffers
- * against a 4,064-byte node need 10 each, 20 together, but
- * ceil(2*38400/4064) is 19 - one short, because the second ceiling absorbed
- * into the first found four fewer stray bytes to round up than two separate
- * ceilings would have. A margin of one full descriptor closes that gap
- * regardless of the true node size, which this file cannot know at compile
- * time - it comes from gdma_get_alignment_constraints() at bus creation, not
- * from anything visible here. 4095 is the descriptor length field's own
- * hardware limit (12 bits), so it is the largest that gap could ever be. */
-#define DRAW_BUFFER_DESCRIPTOR_MARGIN 4095
+/* The largest a single GDMA descriptor can ever describe: the length field is
+ * twelve bits. One of these buys at least one descriptor from
+ * esp_dma_calculate_node_count() whatever the run-time node size turns out to
+ * be, which is what makes it usable as a unit of headroom from a file that
+ * cannot see that size. @req HW-15 */
+#define GDMA_DESCRIPTOR_MAX_BYTES 4095
+
+/* Headroom the colour data does not account for, in descriptors.
+ *
+ * Two of them are CASET and RASET. Every `draw_bitmap` is bracketed by that
+ * pair - `esp_lcd_ili9488.c` sends the column and row windows immediately
+ * before the pixels - and those commands mount into the *same* descriptor
+ * pool as the colour data between them. A pool sized for the colour transfer
+ * alone therefore has exactly nothing left for the two commands that must
+ * accompany it, which is the whole fault: on a 480-wide, 40-line buffer the
+ * pool held ten descriptors and the colour transfer wanted all ten, so CASET
+ * found none and the panel got a window it never set followed by pixels it
+ * had nowhere to put. `gdma-link: ... lli full ... need=10 avail=0` and
+ * `need=1 avail=0`, alternating, are those two failures - the colour data and
+ * the commands - and they are one cause, not two.
+ *
+ * The third covers the gap between how the pool is sized and how it is spent:
+ * esp_dma_calculate_node_count() ceil-divides one combined byte count once,
+ * while gdma_link_mount_buffers() ceil-divides each mount separately, and
+ * those disagree whenever a transfer is not an exact multiple of the node
+ * size.
+ *
+ * Nothing here is reported. `esp_lcd_ili9488.c` discards the return value of
+ * both its `esp_lcd_panel_io_tx_color()` calls and returns ESP_OK
+ * regardless, so a refused transfer is indistinguishable from a sent one all
+ * the way up through `flush()`. The completion callback never fires, HW-13's
+ * `flushes` counter never moves, and the only evidence a person gets is the
+ * glass. That is why this arrived as stripes rather than as an error, and it
+ * is the reason to keep the headroom honest here rather than rely on being
+ * told when it runs out. @req HW-15 */
+#define POOL_SPARE_DESCRIPTORS 3
 
 static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io)
 {
@@ -421,9 +427,10 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
             .dc_gpio_num = c->sig[2],
             .wr_gpio_num = c->sig[0],
             .bus_width = c->data_width,
-            .max_transfer_bytes = DRAW_BUFFER_CONCURRENT * c->width
-                                 * DRAW_BUFFER_LINES * sizeof(uint16_t)
-                                 + DRAW_BUFFER_DESCRIPTOR_MARGIN,
+            .max_transfer_bytes = c->width * DRAW_BUFFER_LINES
+                                    * WIRE_BYTES_PER_PIXEL
+                                 + POOL_SPARE_DESCRIPTORS
+                                    * GDMA_DESCRIPTOR_MAX_BYTES,
         };
         for (int i = 0; i < c->data_width; i++) {
             bus.data_gpio_nums[i] = c->data[i];
@@ -464,9 +471,10 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
          * rather than reproduced on an SPI+PSRAM board, since none has hit
          * this yet. Not sizing it the same way here would leave the next one
          * to find this the same way the i80 board just did. */
-        .max_transfer_sz = DRAW_BUFFER_CONCURRENT * c->width
-                          * DRAW_BUFFER_LINES * sizeof(uint16_t)
-                          + DRAW_BUFFER_DESCRIPTOR_MARGIN,
+        .max_transfer_sz = c->width * DRAW_BUFFER_LINES
+                             * WIRE_BYTES_PER_PIXEL
+                          + POOL_SPARE_DESCRIPTORS
+                             * GDMA_DESCRIPTOR_MAX_BYTES,
     };
     ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO));
     esp_lcd_panel_io_spi_config_t iocfg = {
