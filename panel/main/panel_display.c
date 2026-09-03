@@ -640,14 +640,51 @@ esp_err_t panel_display_start(const panel_config_t *c)
     lv_display_add_event_cb(s_lv_disp, on_refr_start, LV_EVENT_REFR_START, NULL);
     lv_display_add_event_cb(s_lv_disp, on_refr_ready, LV_EVENT_REFR_READY, NULL);
 
-    /* Two partial buffers, forty lines each. Enough that LVGL can render one
-     * while the other is in flight, small enough to live in internal RAM on a
-     * board whose PSRAM the probe could not find. */
+    /* @req HW-14
+     *
+     * Two partial buffers, forty lines each. Enough that LVGL can render one
+     * while the other is in flight - the width was chosen for a board with no
+     * PSRAM, where MALLOC_CAP_DMA can only be internal RAM.
+     *
+     * On a board that has PSRAM it is the wrong choice of memory rather than
+     * the wrong size: with octal PSRAM active, IDF reserves only a small pool
+     * of internal RAM for MALLOC_CAP_DMA (32 KB measured on dlc35010r, a
+     * 480-wide i80 panel, where two 40-line buffers need 76,800 bytes) - and
+     * every byte of it is claimed before this ever asks. Found on real
+     * hardware, 2026-09-03: this path had never booted outside PANEL_SIM,
+     * which models neither the display nor the PSRAM allocator, so nothing
+     * before a physical board could have caught it. `esp_lcd_panel_io_i80.c`
+     * allocates its own transaction buffers the same way when PSRAM is
+     * present - `MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA` - so
+     * this is the combination IDF's own driver already trusts for this bus,
+     * not a guess. Falls back to internal-only where PSRAM is absent, which
+     * is the board this sizing was originally written for.
+     *
+     * 64-byte alignment rather than heap_caps_malloc's default: an i80 bus
+     * built over PSRAM derives its own DMA alignment from the GDMA channel
+     * (esp_lcd_new_i80_bus -> gdma_get_alignment_constraints, stored as
+     * bus->ext_mem_align) and esp_lcd_panel_io_i80.c refuses a color buffer
+     * that undershoots it before ever touching the wire - loudly
+     * (ESP_ERR_INVALID_ARG on the first flush), not by corrupting the panel.
+     * Nothing here can read that private field, so 64 is used as a same
+     * order-of-magnitude bound: ESP32-S3's GDMA-to-PSRAM alignment is a cache
+     * line, 32 or 64 bytes depending on cache configuration, and an
+     * over-aligned buffer still satisfies a smaller true requirement. If that
+     * bound is ever wrong, the failure mode is the loud one above, not a
+     * silent one. */
     size_t px = (size_t) c->width * 40;
-    void *b1 = heap_caps_malloc(px * 2, MALLOC_CAP_DMA);
-    void *b2 = heap_caps_malloc(px * 2, MALLOC_CAP_DMA);
+    uint32_t caps = MALLOC_CAP_DMA;
+    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 0) {
+        caps |= MALLOC_CAP_SPIRAM;
+    }
+    void *b1 = heap_caps_aligned_alloc(64, px * 2, caps);
+    void *b2 = heap_caps_aligned_alloc(64, px * 2, caps);
     if (!b1 || !b2) {
-        ESP_LOGE(TAG, "no DMA memory for the draw buffers");
+        ESP_LOGE(TAG, "no DMA memory for the draw buffers (%u bytes each, "
+                      "caps=0x%x, %u free internal DMA, %u free PSRAM)",
+                 (unsigned) (px * 2), (unsigned) caps,
+                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_DMA),
+                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         return ESP_ERR_NO_MEM;
     }
     lv_display_set_buffers(s_lv_disp, b1, b2, px * 2,
