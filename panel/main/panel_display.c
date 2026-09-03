@@ -665,7 +665,11 @@ static esp_err_t start_rgb(const panel_config_t *c)
             },
         },
         .data_width = 16,
-        .bits_per_pixel = 16,
+        /* ESP-IDF 6.0 replaced bits_per_pixel with a color format; RGB565
+         * is still what this bus carries. See probe/main/display.c's copy
+         * of this same struct for the longer version of this note. */
+        .in_color_format = ESP_COLOR_FOURCC_RGB16,
+        .out_color_format = ESP_COLOR_FOURCC_RGB16,
         /* Two buffers here, where the probe uses one. The probe draws static
          * strips and double buffering would show it half-frames; an
          * application animates, and tearing is what the second buffer is for.

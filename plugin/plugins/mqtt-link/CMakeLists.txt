@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS "mqtt_link.c"
-    REQUIRES plug cap_control cap_tcp mqtt
+    REQUIRES plug cap_control cap_tcp
 )
 
 # The broker, the identity and the secret are arguments to a build, not

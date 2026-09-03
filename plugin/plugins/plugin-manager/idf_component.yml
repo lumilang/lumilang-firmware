@@ -1,0 +1,5 @@
+# cJSON is a managed component since ESP-IDF 6.0 (it used to be the built-in
+# `json` component). The component manager adds it to this component's
+# requirements; the header and the API are unchanged.
+dependencies:
+  espressif/cjson: "^1.7.19"

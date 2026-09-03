@@ -96,11 +96,16 @@ static const char *TAG = "mqttlog";
  * call that waits on a network is a log call that changes the timing of the
  * thing it is measuring, and the whole point here is to watch a race between
  * an association callback and a fetch. Dropping is visible - the drop counter
- * goes out with the next line - and stalling would not be. */
-#define LINE_MAX 160
+ * goes out with the next line - and stalling would not be.
+ *
+ * Not LINE_MAX: <limits.h> already owns that name, and something newly
+ * pulled in transitively now defines it before this file's own #define
+ * gets a chance to - a redefinition error under -Werror since ESP-IDF 6.1's
+ * toolchain, on a name that was never this file's to take. */
+#define MQTT_LOG_LINE_MAX 160
 #define QUEUE_LEN 48
 
-typedef struct { char s[LINE_MAX]; } line_t;
+typedef struct { char s[MQTT_LOG_LINE_MAX]; } line_t;
 
 static QueueHandle_t          s_q;
 static esp_mqtt_client_handle_t s_cli;

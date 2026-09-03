@@ -507,7 +507,12 @@ static bool rgb_panel_up(const probe_board_t *b)
             },
         },
         .data_width = 16,
-        .bits_per_pixel = 16,
+        /* ESP-IDF 6.0 replaced bits_per_pixel with a color format the
+         * driver can also read the byte order from; RGB565 is still what
+         * this bus carries and .out_color_format is the frame buffer's
+         * own depth, which .in_color_format defaults to when they match. */
+        .in_color_format = ESP_COLOR_FOURCC_RGB16,
+        .out_color_format = ESP_COLOR_FOURCC_RGB16,
         /* One buffer, not two.
          *
          * Two would be 1.5 MB, which an 8 MB part has - the reason for one is
