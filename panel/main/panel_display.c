@@ -17,6 +17,7 @@
 #include "esp_lcd_ili9488.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
+#include "esp_lcd_touch.h"
 #include "esp_lcd_touch_ft5x06.h"
 #include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
@@ -541,6 +542,14 @@ static void tick(void *arg)
 
 static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io)
 {
+    /* @req UI-18. The wider of the two dimensions, not c->width: a live
+     * 90/270 rotation makes the other one the logical width, and everything
+     * sized below is sized once, here, at boot, and never revisited. Sizing
+     * from width alone would be correct until the first quarter turn and
+     * short by the aspect ratio afterwards. A board that never turns pays
+     * nothing it would not already have paid if its height exceeded its
+     * width. */
+    int span = c->width > c->height ? c->width : c->height;
     if (c->bus == PANEL_BUS_I80) {
 #if !SOC_LCD_I80_SUPPORTED
         /* The same shape as the rgb refusal below, and for the same reason:
@@ -558,7 +567,7 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
             .dc_gpio_num = c->sig[2],
             .wr_gpio_num = c->sig[0],
             .bus_width = c->data_width,
-            .max_transfer_bytes = c->width * DRAW_BUFFER_LINES
+            .max_transfer_bytes = span * DRAW_BUFFER_LINES
                                     * WIRE_BYTES_PER_PIXEL
                                  + POOL_SPARE_DESCRIPTORS
                                     * GDMA_DESCRIPTOR_MAX_BYTES,
@@ -602,7 +611,7 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
          * rather than reproduced on an SPI+PSRAM board, since none has hit
          * this yet. Not sizing it the same way here would leave the next one
          * to find this the same way the i80 board just did. */
-        .max_transfer_sz = c->width * DRAW_BUFFER_LINES
+        .max_transfer_sz = span * DRAW_BUFFER_LINES
                              * WIRE_BYTES_PER_PIXEL
                           + POOL_SPARE_DESCRIPTORS
                              * GDMA_DESCRIPTOR_MAX_BYTES,
@@ -706,6 +715,12 @@ esp_err_t panel_display_start(const panel_config_t *c)
 {
     s_cfg = *c;
 
+    /* @req UI-18. See open_bus()'s own copy of this comment: the wider
+     * dimension, because a live 90/270 rotation can make either one the
+     * logical width and every buffer below is sized once, here, for the
+     * life of the board. */
+    int span = c->width > c->height ? c->width : c->height;
+
     /* Settles #77/#52's open premise on the one bench that matters: no lab
      * boots this chip's real octal PSRAM, so every widget-pool ceiling this
      * project has measured so far (41/45/60/66 widgets, the CAP-1 costs
@@ -787,7 +802,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
         .flags.reset_active_high = false,
     };
         if (strstr(c->controller, "9488")) {
-            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9488(io, &dev, c->width * DRAW_BUFFER_LINES,
+            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9488(io, &dev, span * DRAW_BUFFER_LINES,
                                                       &s_panel));
         } else {
             ESP_ERROR_CHECK(esp_lcd_new_panel_ili9341(io, &dev, &s_panel));
@@ -879,7 +894,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
      * over-aligned buffer still satisfies a smaller true requirement. If that
      * bound is ever wrong, the failure mode is the loud one above, not a
      * silent one. */
-    size_t px = (size_t) c->width * DRAW_BUFFER_LINES;
+    size_t px = (size_t) span * DRAW_BUFFER_LINES;
     uint32_t caps = MALLOC_CAP_DMA;
     if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 0) {
         /* @req HW-15. PSRAM only where a transfer out of it can be cut to
@@ -951,7 +966,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
         ESP_LOGI(TAG, "draw buffers in PSRAM: each flush goes to the i80 bus "
                       "in %d-line transfers of one descriptor%s, areas "
                       "rounded to %d-pixel spans (HW-15)",
-                 dma_chunk_lines(c->width, DRAW_BYTES_PER_PIXEL, PSRAM_DMA_ALIGN),
+                 dma_chunk_lines(span, DRAW_BYTES_PER_PIXEL, PSRAM_DMA_ALIGN),
                  s_bounce[0] ? " through internal RAM" : "",
                  PSRAM_DMA_ALIGN / DRAW_BYTES_PER_PIXEL);
     }
@@ -1059,4 +1074,149 @@ esp_err_t panel_display_start(const panel_config_t *c)
     ESP_LOGI(TAG, "panel up: %dx%d, touch %s", c->width, c->height,
              s_touch ? "yes" : "no");
     return ESP_OK;
+}
+
+/* @req UI-18
+ *
+ * Whether this board can change orientation without a restart. Derived from
+ * the bus rather than probed against the vtable at the point of asking,
+ * because the bus IS the fact that decides it: an rgb panel has no command
+ * channel - "nothing is sent to it" is start_rgb()'s own comment above - so
+ * there is no MADCTL to write live regardless of what any function pointer
+ * says. Every other bus this project targets drives esp_lcd_ili9341 or
+ * esp_lcd_ili9488, and reading both sources confirms swap_xy/mirror are
+ * plain LCD_CMD_MADCTL writes, valid any time after esp_lcd_panel_init() -
+ * which the boot sequence above already proves by calling them live, once,
+ * right after init.
+ *
+ * One answer for the whole four-state cycle rather than one per rotation:
+ * nothing in this project makes any of 0/90/180/270 available where another
+ * is not. The display side is the same MADCTL write regardless of which
+ * bits it carries; the touch side (below) always accepts a live change,
+ * hardware setter or software fallback; the draw-buffer and bus sizing
+ * this file computes at boot (span, above) is sized for whichever dimension
+ * is larger from the start; and HW-15's PSRAM cut reads LVGL's live
+ * resolution at flush time and checks both dimensions at boot, so it
+ * follows a rotation on its own. */
+bool panel_orient_live_capable(const panel_config_t *c)
+{
+    return c && c->bus != PANEL_BUS_RGB;
+}
+
+/* @req UI-18
+ *
+ * The panel driver, the touch controller and (when swap_xy changes) LVGL's
+ * own notion of the display's resolution all change together, in one call
+ * path, so nothing downstream can observe a state where only some of them
+ * have moved.
+ *
+ * Touch: esp_lcd_touch_set_swap_xy()/_mirror_x()/_mirror_y() are read from
+ * esp_lcd_touch.c (not assumed) to always return ESP_OK and take effect -
+ * every touch controller this project uses (GT911, FT5x06) implements none
+ * of the three as a hardware register, so esp_lcd_touch's own software path
+ * applies the flag to the next sample instead, which is exactly the
+ * "runtime, no rebuild" property this needs. What that software path reads
+ * to do the mirror step is `x_max`/`y_max`, applied to the raw sample
+ * *before* the swap - and those two fields are `esp_lcd_touch_config_t`
+ * construction-time-only, with no live setter of their own. This function
+ * never touches them: they were set once, in panel_display_start(), from
+ * this board's physical wiring, and stay correct through every live
+ * orientation change for exactly that reason - "set them once from the
+ * true native range and leave them alone" is not a workaround, it is what
+ * not calling a setter that does not exist already does.
+ *
+ * s_panel, s_touch and s_lv_disp are panel_display_start()'s own statics,
+ * which is exactly the scope this belongs in: nothing outside this file has
+ * ever had a live handle to any of them. */
+esp_err_t panel_orient_apply_live(bool swap_xy, bool mirror_x, bool mirror_y)
+{
+    if (!panel_orient_live_capable(&s_cfg)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    esp_err_t derr = ESP_OK;
+    if (swap_xy != s_cfg.swap_xy) {
+        derr = esp_lcd_panel_swap_xy(s_panel, swap_xy);
+    }
+    if (derr == ESP_OK) {
+        esp_err_t mrr = esp_lcd_panel_mirror(s_panel, mirror_x, mirror_y);
+        derr = (mrr != ESP_OK) ? mrr : derr;
+    }
+    esp_err_t terr = ESP_OK;
+    if (s_touch) {
+        esp_err_t t1 = (swap_xy == s_cfg.swap_xy) ? ESP_OK
+                      : esp_lcd_touch_set_swap_xy(s_touch, swap_xy);
+        esp_err_t t2 = esp_lcd_touch_set_mirror_x(s_touch, mirror_x);
+        esp_err_t t3 = esp_lcd_touch_set_mirror_y(s_touch, mirror_y);
+        terr = (t1 != ESP_OK) ? t1 : (t2 != ESP_OK) ? t2 : t3;
+    }
+    if (derr != ESP_OK || terr != ESP_OK) {
+        ESP_LOGE(TAG, "live orientation change refused (display %s, touch "
+                      "%s) - the config on disk is unchanged",
+                 esp_err_to_name(derr), esp_err_to_name(terr));
+        return (derr != ESP_OK) ? derr : terr;
+    }
+    /* LVGL's own idea of the display's shape, only when it actually changed
+     * - a 180-degree change swaps nothing here, and calling this
+     * unconditionally would ask LVGL to invalidate and re-lay-out the whole
+     * tree for a resolution that did not move. c->width/c->height are the
+     * fixed, probe-measured logical dimensions and never change themselves;
+     * only which of the two is "horizontal" does, so the new resolution is
+     * read directly off the new swap_xy rather than off the direction of
+     * the change - swapped is (height, width), not swapped is (width,
+     * height), regardless of which one this call is undoing. HW-15's
+     * round_area and flush chunking read this resolution live, so they
+     * follow it without being told. */
+    if (swap_xy != s_cfg.swap_xy) {
+        if (swap_xy) {
+            lv_display_set_resolution(s_lv_disp, s_cfg.height, s_cfg.width);
+        } else {
+            lv_display_set_resolution(s_lv_disp, s_cfg.width, s_cfg.height);
+        }
+    }
+    /* s_cfg moves first and unconditionally, because it is the record of
+     * what the hardware is actually doing, and the hardware has already
+     * done it. A store that fails must not be able to make this file
+     * believe the panel is still in the orientation it just left - the next
+     * quarter turn is computed from here (panel_orient_current), and
+     * computing it from a stale triple would turn the wrong way. */
+    s_cfg.swap_xy  = swap_xy;
+    s_cfg.mirror_x = mirror_x;
+    s_cfg.mirror_y = mirror_y;
+
+    esp_err_t serr = panel_config_store(&s_cfg);
+    if (serr != ESP_OK) {
+        /* The change is applied and visible and can be tapped again; what
+         * it is not is remembered. Saying so is the whole of what can be
+         * done here: un-applying it would need the same driver calls that
+         * have just been shown to be the reliable half of this pair, and
+         * would leave the glass disagreeing with both the disk and the
+         * person. The failure direction is the safe one - the next boot
+         * comes up in the last orientation that did persist. */
+        ESP_LOGE(TAG, "orientation applied but not stored (%s): the panel is "
+                      "turned now and will come back in its previous "
+                      "orientation after a restart",
+                 esp_err_to_name(serr));
+        return serr;
+    }
+    ESP_LOGI(TAG, "orientation changed live: swap_xy %d mirror_x %d "
+                  "mirror_y %d", swap_xy, mirror_x, mirror_y);
+    return ESP_OK;
+}
+
+/* @req UI-18. The live triple, from the one place that knows it. */
+bool panel_orient_current(bool *swap_xy, bool *mirror_x, bool *mirror_y)
+{
+    if (!s_panel) {
+        return false;
+    }
+    if (swap_xy) {
+        *swap_xy = s_cfg.swap_xy;
+    }
+    if (mirror_x) {
+        *mirror_x = s_cfg.mirror_x;
+    }
+    if (mirror_y) {
+        *mirror_y = s_cfg.mirror_y;
+    }
+    return true;
 }

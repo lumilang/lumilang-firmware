@@ -87,9 +87,17 @@ static bool s_handed_off;
 #define V_RESTART "sys.restart"
 #define V_NAV     "sys.nav"
 #define V_OTA     "sys.ota_check"
+#define V_ORIENT  "sys.orient"
 
 static void build(void)
 {
+    /* @req UI-18. Read once, like everything else this sheet shows - the
+     * capability is a property of the board and does not change between
+     * one open of the sheet and the next. */
+    panel_config_t cfg;
+    panel_config_load(&cfg);
+    bool orient_live = panel_orient_live_capable(&cfg);
+
     char ssid[33] = "";
     bool up = panel_wifi_is_connected();
     if (up) {
@@ -405,6 +413,36 @@ static void build(void)
         "\"s\":\"k\"}]}]},",
         navbar_mode_name(navbar_mode()));
 
+    /* Same row idiom as Navigation above - a button, value on the right,
+     * applied at once and the row redrawn to say so. @req UI-18
+     *
+     * Present only where panel_orient_live_capable() says yes. Not
+     * greyed-out on a board that cannot: a control that appears and then
+     * does nothing is worse than one that was never there, and the absence
+     * is itself the honest answer on this board's hardware rather than a
+     * gap to explain.
+     *
+     * "Rotate", not a degree: each tap advances one quarter turn through
+     * all four states and returns to the start on the fourth, and while
+     * that is always a genuine rotation (never a mirror reflection - see
+     * V_ORIENT below for the arithmetic that guarantees it), which of the
+     * two swap_xy states is clockwise and which is counterclockwise is a
+     * controller-specific MADCTL fact this project has no second board to
+     * confirm (panel.h). Naming a degree here would be a claim this row
+     * cannot back up; a live, restartless change makes a wrong guess about
+     * direction cheap to correct - tap again. */
+    if (orient_live) {
+        n += snprintf(s_view + n, VIEW_MAX - n,
+            "{\"t\":\"button\",\"id\":\"set_orient\",\"w\":\"fill\",\"h\":\"7mm\","
+            "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_ORIENT "\"}},"
+            "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
+            "\"gap\":\"1mm\",\"children\":["
+            "{\"t\":\"label\",\"text\":\"Rotate\",\"s\":\"v\"},"
+            "{\"t\":\"spacer\"},"
+            "{\"t\":\"label\",\"id\":\"set_orientv\","
+            "\"text\":\"tap to turn\",\"s\":\"k\"}]}]},");
+    }
+
     /* Same idiom as Wi-Fi and Navigation above: a row that is a button,
      * value on the right. The tap starts an asynchronous check - the row
      * cannot claim it finished before it has, which is why this reflects
@@ -621,6 +659,57 @@ bool ui_settings_event(const char *verb)
          * on the spot; a check that has only just been started is not. */
         ESP_LOGI(TAG, "checking for an update from the settings sheet");
         panel_ota_start(NULL);
+        return true;
+    }
+    if (!strcmp(verb, V_ORIENT)) {
+        /* Applied at once, live - the same immediate-apply idiom V_NAV uses
+         * below, and for the same reason: a person sees what they chose
+         * while the sheet is still open. No restart, because
+         * panel_orient_live_capable() is what decided whether this row
+         * exists at all (build(), above); a tap only ever reaches this
+         * handler on a board that already said yes. @req UI-18
+         *
+         * One quarter turn forward from whatever is on the glass now,
+         * computed from the current live state rather than from a
+         * remembered starting point, which is what makes this stateless:
+         * apply it four times and swap_xy, mirror_x and mirror_y are all
+         * back where they started. The step is the fixed transform that
+         * keeps every state a genuine rotation - never a mirror reflection,
+         * which flipping the "wrong" one of the three bits would produce
+         * instead: toggle swap_xy, and toggle exactly one mirror bit each
+         * time, alternating which one. From (sx=0,mx=b,my=c) that visits
+         * (1,b,!c) -> (0,!b,!c) -> (1,!b,c) -> (0,b,c), and the second stop
+         * is always a true 180-degree point reflection of the first,
+         * regardless of what b and c started as - the one fact this project
+         * can state about the cycle with full confidence without a second
+         * board to check the other two stops against (panel.h). */
+        /* Asked of the live panel, not of storage. panel_config_load()
+         * would answer this question wrongly and quietly on a board whose
+         * NVS read fails: it fills in the compiled-in fallback board's
+         * triple and returns an error, so a tap would turn a quarter from
+         * an orientation this panel is not in, and then persist it.
+         * panel_orient_current() either knows or says it does not. */
+        bool sx, mx, my;
+        if (!panel_orient_current(&sx, &mx, &my)) {
+            ESP_LOGE(TAG, "cannot read the orientation on the glass, so "
+                          "there is no next quarter turn to compute - "
+                          "leaving the panel as it is");
+            ui_settings_show();
+            return true;
+        }
+        bool new_sx = !sx;
+        bool new_mx = sx ? !mx : mx;
+        bool new_my = sx ? my  : !my;
+        esp_err_t err = panel_orient_apply_live(new_sx, new_mx, new_my);
+        if (err != ESP_OK) {
+            /* Two different failures, and the log says which: refused
+             * outright (nothing moved) or applied-but-not-stored (the glass
+             * turned and a restart will undo it). panel_display.c has said
+             * which of the two it was; this is the tap that caused it. */
+            ESP_LOGE(TAG, "orientation change did not fully succeed (%s)",
+                     esp_err_to_name(err));
+        }
+        ui_settings_show();                 /* redraw either way */
         return true;
     }
     if (!strcmp(verb, V_NAV)) {

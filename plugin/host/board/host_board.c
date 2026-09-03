@@ -194,6 +194,35 @@ esp_err_t panel_display_start(const panel_config_t *c)
     return ESP_OK;
 }
 
+/* @req UI-18
+ *
+ * A fixed virtual framebuffer, same as board_qemu.c's rgb-bus case and for
+ * the identical reason: nothing here ever reads swap_xy/mirror_x/mirror_y or
+ * sends a MADCTL-shaped command to anything, so there is no live path to
+ * offer and no live orientation to report. This tier boots straight into
+ * whatever the scenario's board fixed at start, same as the bench. */
+bool panel_orient_live_capable(const panel_config_t *c)
+{
+    (void) c;
+    return false;
+}
+
+esp_err_t panel_orient_apply_live(bool swap_xy, bool mirror_x, bool mirror_y)
+{
+    (void) swap_xy;
+    (void) mirror_x;
+    (void) mirror_y;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+bool panel_orient_current(bool *swap_xy, bool *mirror_x, bool *mirror_y)
+{
+    (void) swap_xy;
+    (void) mirror_x;
+    (void) mirror_y;
+    return false;
+}
+
 void panel_display_backlight(bool on)
 {
     if (on != s_backlight) {

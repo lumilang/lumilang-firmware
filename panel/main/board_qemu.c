@@ -13,6 +13,8 @@
 #include "esp_lcd_qemu_rgb.h"
 #include "esp_log.h"
 
+#include "panel.h"
+
 static const char *TAG = "board.qemu";
 
 /* g_board_pointer used to be defined here, and that was the quiet reason a
@@ -122,4 +124,39 @@ esp_err_t board_touch_init(lv_indev_t **out_indev)
     ESP_LOGI(TAG, "virtual touch registered (driven by the sim control channel)");
     *out_indev = indev;
     return ESP_OK;
+}
+
+/* @req UI-18
+ *
+ * The emulated panel is a fixed virtual framebuffer over esp_lcd_qemu_rgb -
+ * the rgb-bus case panel.h's own comment describes, and for the identical
+ * reason: nothing here ever reads swap_xy/mirror_x/mirror_y or sends a
+ * MADCTL-shaped command to anything, so there is no live path to offer.
+ * Correctly never offering the control on the bench is the point, not a
+ * gap - PANEL_SIM boots straight into whatever board.h fixed at build
+ * time and always has. */
+bool panel_orient_live_capable(const panel_config_t *c)
+{
+    (void) c;
+    return false;
+}
+
+esp_err_t panel_orient_apply_live(bool swap_xy, bool mirror_x, bool mirror_y)
+{
+    (void) swap_xy;
+    (void) mirror_x;
+    (void) mirror_y;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+/* Nothing on this backend is configured from a swap_xy/mirror triple at all,
+ * so there is no live orientation to report - which is the honest answer
+ * here, and the one that stops a caller computing a next rotation from a
+ * number this board never had. @req UI-18 */
+bool panel_orient_current(bool *swap_xy, bool *mirror_x, bool *mirror_y)
+{
+    (void) swap_xy;
+    (void) mirror_x;
+    (void) mirror_y;
+    return false;
 }
