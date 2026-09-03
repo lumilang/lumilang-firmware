@@ -215,17 +215,57 @@ static void host_of(const char *url, char *out, size_t cap, int *port)
 /* What an X.509 magnitude means, for the two that actually happen.
  *
  * 0x3000 is MBEDTLS_ERR_X509_FATAL_ERROR, and on a panel it does not mean what
- * its name suggests: mbedtls's chain walker turns any non-zero return from the
- * verify callback into this one code, and the callback here is
- * esp_crt_bundle's, which returns non-zero when it holds no root for the chain
- * the peer presented. So this is "the bundle would not vouch for it", which is
- * the single most useful thing a panel can say about a store it cannot reach -
- * and it is the one failure on this list that no amount of waiting fixes.
- * Observed on a booted panel against a self-signed origin; see the report. */
+ * its name suggests. It also does not mean "no trusted root", which is what
+ * this line said until the two mechanisms behind it were read rather than
+ * inferred - and both are worth writing down, because the panel prints this
+ * sentence to somebody who is going to act on it.
+ *
+ * mbedtls rewrites the code on the way out. x509_crt.c, at the end of
+ * mbedtls_x509_crt_verify_restartable_ca_cb():
+ *
+ *     if (ret == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) {
+ *         ret = MBEDTLS_ERR_X509_FATAL_ERROR;
+ *     }
+ *
+ * deliberately, so that a verify callback's refusal cannot be swallowed by the
+ * SSL module under authmode optional. Every non-zero return from the callback
+ * therefore arrives here as 0x3000, whatever the callback said.
+ *
+ * And the callback - esp_crt_bundle.c's esp_crt_verify_callback() - refuses
+ * for three different reasons and reports them all the same way:
+ *
+ *   - the bundle is not attached at all (s_crt_bundle == NULL), which is a
+ *     build or an init problem and not a trust one;
+ *   - no certificate in the bundle matches the issuer of the chain the peer
+ *     sent, which is the "no trusted root" this used to claim;
+ *   - a root *was* matched and esp_crt_check_signature() failed - and that
+ *     function discards its own mbedTLS return, so a public key that would not
+ *     parse, an unsuitable key type, an unknown digest, and an allocation
+ *     mbedTLS could not make all come back as the same refusal.
+ *
+ * The last one is why the no-heap test above cannot catch this path: the
+ * allocation failure never reaches esp-tls to be recognised. A board short of
+ * heap during the chain check reports a certificate problem, and it did not
+ * have one.
+ *
+ * So the honest sentence is that the bundle would not vouch for the chain,
+ * which is true of all three, and the panel does not get to say which. The
+ * board already can: esp_crt_bundle logs the discriminator itself at INFO and
+ * ERROR under the tag `esp-x509-crt-bundle` - "No certificates in bundle", "No
+ * matching trusted root certificate found", "Certificate matched but signature
+ * verification failed", and "PK parse/verify failed with error 0x..", which
+ * carries the real mbedTLS code. Nothing needs a debug build to see them; a
+ * console, or DEV-12's uplink for a board on a wall, is enough.
+ *
+ * Read from primary source at ESP-IDF v5.5.5-585-gfd0b33dfda0 / mbedtls
+ * 3.6.7-14-g2b96dd8eeb, the image the labs run (LAB-12). The mbedTLS rewrite
+ * has been there since 2017, and esp_crt_bundle returned 0x3000 directly
+ * before it returned it indirectly, so this reading does not depend on which
+ * side of that image the board is on. */
 static const char *x509_why(unsigned mag)
 {
     switch (mag) {
-    case 0x3000: return "no trusted root for it";
+    case 0x3000: return "the bundle would not vouch for it";
     case 0x2700: return "it did not verify";
     case 0x2400: return "its dates are wrong";
     case 0x2480: return "its signature is bad";
@@ -328,7 +368,13 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
     if (mag >= (unsigned) -MBEDTLS_ERR_X509_FEATURE_UNAVAILABLE
         && mag <= (unsigned) -MBEDTLS_ERR_X509_FATAL_ERROR) {
         snprintf(s_why, sizeof(s_why), "%s (0x%x)", x509_why(mag), mag);
-        ESP_LOGW(TAG, "net verdict=cert why=\"%s\" code=0x%x", s_why, mag);
+        /* The heap goes on this line too, and only on this one, because 0x3000
+         * is the code an allocation failure inside the bundle's own signature
+         * check comes back as - see x509_why(). Without the figures here, the
+         * one record that could separate "short of memory" from "not trusted"
+         * is the record that does not have them. */
+        ESP_LOGW(TAG, "net verdict=cert why=\"%s\" code=0x%x free=%u blk=%u",
+                 s_why, mag, d->heap_free, d->heap_block);
         return ESP_ERR_NOT_ALLOWED;
     }
 
