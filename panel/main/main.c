@@ -364,9 +364,21 @@ static void lvgl_task(void *arg)
          * A synthesised tap is held for 120 ms and has to outlive two LVGL
          * input reads to register as press-then-release; at a 100 ms ceiling
          * the loop can read it once and espsim waits for a @@TAPEND that
-         * never comes. The hardware panel has a real touch controller
-         * interrupting it and does not need the loop to spin this fast, which
-         * is why this is the emulator's number and not the panel's. */
+         * never comes.
+         *
+         * This used to say the hardware panel could afford the slower ceiling
+         * because "a real touch controller interrupts it", and that was never
+         * true of any board in this fleet: `boards/dlc35010r.yml` marks the
+         * FT6236 `poll_only` because its INT reaches GPIO0 only through an
+         * unfitted resistor, which is why `int_gpio_num` is -1 in
+         * panel_display.c. Nothing interrupts anything. The ceiling below is
+         * kept, for a reason that survives: `lv_timer_handler()` returns the
+         * time until the next due timer, and the pointer's read timer is on a
+         * GEST_SAMPLE_MS period (UI-3), so on a board with a touchscreen the
+         * value is already 10 or less and the ceiling almost never binds. It
+         * binds only on a board whose touch controller did not answer, where
+         * there is no finger to sample anyway - and since UI-17 the finger is
+         * sampled by a task of its own regardless of what this loop does. */
         if (wait > 10) {
             wait = 10;
         }

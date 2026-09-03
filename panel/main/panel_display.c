@@ -25,9 +25,12 @@
 #include "esp_lcd_panel_rgb.h"
 #endif
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "lvgl.h"
 
 #include "lumilang.h"
+#include "gesture.h"
 #include "panel.h"
 
 static const char *TAG = "disp";
@@ -36,6 +39,15 @@ static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_touch_handle_t s_touch;
 static lv_display_t          *s_lv_disp;
 static panel_config_t         s_cfg;
+/* Kept because the transfer-done callback is registered on it, and because
+ * whether there is one at all is what tells a queued bus apart from a
+ * framebuffer. NULL on an rgb bus, which has no command channel. */
+static esp_lcd_panel_io_handle_t s_io;
+
+static uint32_t now_ms(void)
+{
+    return (uint32_t) (esp_timer_get_time() / 1000);
+}
 
 void panel_display_backlight(bool on)
 {
@@ -46,31 +58,286 @@ void panel_display_backlight(bool on)
     gpio_set_level(pin, s_cfg.backlight_active_low ? !on : on);
 }
 
-/* LVGL hands us a rectangle and a buffer; esp_lcd wants the same thing with
- * an exclusive upper bound. The +1 is the whole adaptation. */
+/* -------------------------------------------------------- the instrument ---
+ *
+ * @req UI-17
+ *
+ * Three watermarks and three counters, because the board this was written for
+ * is the only machine that can say whether any of it worked: the emulator
+ * builds `board_qemu.c` and has neither this panel nor this touch controller,
+ * so no lab reproduces the fault and none can confirm the fix. Rather than ask
+ * for another diagnostic flash, the shipping image carries the measurement.
+ *
+ * What each one answers:
+ *   poll_gap  the longest a finger went unsampled. This is the number the fix
+ *             is about, and after it, it should stay at the poll period even
+ *             while the numbers below spike.
+ *   read_gap  the longest LVGL went without asking us for a sample. Before the
+ *             fix this and poll_gap were the same number by construction.
+ *   refr      the longest single refresh cycle, start to finish, which is what
+ *             used to open the window read_gap measures.
+ *   flushes   how many transfers the hardware has reported finished. A number
+ *             that stays at zero on a panel that is visibly drawing means the
+ *             completion callback is not arriving and the display is running
+ *             on the fallback, which is the one failure of the flush fix that
+ *             would otherwise be invisible.
+ *
+ * The cost is two `esp_timer_get_time()` calls per touch poll (100 a second),
+ * two per refresh cycle, one per LVGL read and an increment per transfer: on
+ * an S3 that is a few microseconds a second and about forty bytes of BSS. The
+ * report is one line every INSTR_REPORT_MS, and only when a watermark actually
+ * moved, so a panel nobody is touching prints it once and then goes quiet. */
+#define INSTR_REPORT_MS 30000
+
+static uint32_t s_worst_poll_gap, s_worst_read_gap, s_worst_refr;
+static uint32_t s_edges_queued, s_edges_dropped;
+static uint32_t s_refr_begin;
+static volatile uint32_t s_flushes;      /* written from the transfer ISR */
+
+static void note_worst(uint32_t *worst, uint32_t v)
+{
+    if (v > *worst) {
+        *worst = v;
+    }
+}
+
+static void on_refr_start(lv_event_t *e)
+{
+    (void) e;
+    s_refr_begin = now_ms();
+}
+
+static void on_refr_ready(lv_event_t *e)
+{
+    (void) e;
+    note_worst(&s_worst_refr, now_ms() - s_refr_begin);
+}
+
+/* ------------------------------------------------------------- the flush ---
+ *
+ * @req HW-13 begin
+ *
+ * LVGL hands us a rectangle and a buffer; esp_lcd wants the same thing with
+ * an exclusive upper bound. The +1 is the whole adaptation.
+ *
+ * What is not an adaptation is when the buffer is given back. On a queued bus
+ * `esp_lcd_panel_draw_bitmap()` fills a transaction descriptor, puts it on a
+ * queue ten deep and returns; the DMA engine reads *this* buffer afterwards,
+ * at its own pace. Calling `lv_display_flush_ready()` here would say the
+ * buffer is free while the hardware is still reading it, and LVGL takes that
+ * literally: it renders the next chunk into the buffer being transmitted. It
+ * also flattens the pipeline the two buffers exist for - LVGL renders ahead
+ * into the other buffer and then waits in `wait_for_flushing()` before
+ * flushing it, so a display that is always already-flushed never overlaps
+ * anything and the comment at the allocation below describes a thing that
+ * cannot happen.
+ *
+ * So the answer comes from the one place that knows it. `flush_done()` is
+ * registered on the panel IO as `on_color_trans_done` and runs from the i80
+ * (or SPI) transfer-complete ISR. `lv_display_flush_ready()` is a single store
+ * to a `volatile int` that LVGL's own header documents as clearable from an
+ * IRQ, so there is nothing here that ISR context forbids - no logging, no
+ * allocation, no blocking call. The return value is FreeRTOS's "did you wake a
+ * higher priority task", and this wakes none.
+ *
+ * An rgb panel is the exception, and it is why `s_flush_async` is a flag
+ * rather than a compile-time branch. That bus has no command channel and no
+ * panel IO to register anything on; `draw_bitmap` is a copy into a framebuffer
+ * the peripheral is already scanning, and it is finished when it returns. The
+ * immediate answer is the true one there. The same fallback covers a panel IO
+ * that refuses the registration: better a display that tears than one whose
+ * renderer waits forever for a callback that will never come. */
+static bool flush_done(esp_lcd_panel_io_handle_t io,
+                       esp_lcd_panel_io_event_data_t *ev, void *ctx)
+{
+    (void) io;
+    (void) ev;
+    s_flushes++;
+    lv_display_flush_ready((lv_display_t *) ctx);
+    return false;
+}
+
+static bool s_flush_async;
+
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
-    lv_display_flush_ready(d);
+    if (!s_flush_async) {
+        lv_display_flush_ready(d);
+    }
+}
+/* @req end */
+
+/* ------------------------------------------------------------- the touch ---
+ *
+ * @req UI-17 begin
+ *
+ * This controller has no usable interrupt. `boards/dlc35010r.yml` records why
+ * - INT reaches GPIO0 only through R35, which is not fitted - so the part is
+ * marked `poll_only` and `int_gpio_num` is -1 on purpose. Something has to ask
+ * it, on a clock, and the question is which thread does the asking.
+ *
+ * It used to be LVGL's. `touch_read()` was the indev read callback, so the
+ * controller was read from inside `lv_timer_handler()` - the same call that
+ * renders every dirty area of a redraw and blocks on every flush. A refresh
+ * that takes 200 ms is 200 ms in which the read timer, however short its
+ * period, is not run and the controller is not asked anything at all. A tap
+ * whose press and release both land in that window leaves no trace: by the
+ * time anyone looks, the finger is gone and the FT6236 reports no contact.
+ * That is the missed tap, and the same window is the lag.
+ *
+ * So the sampling moves off the UI thread onto a task of its own, at a higher
+ * priority and on the other core, and what it finds is *latched*. The press
+ * and release edges go into a small ring; the read callback drains the ring
+ * before it reports anything live. A tap that happened entirely inside a
+ * redraw is therefore still delivered - as a press at the point and a release
+ * after it, in that order, which is what the recogniser in `gesture.c`
+ * requires and what LVGL needs to raise a click.
+ *
+ * Three things this is deliberately not:
+ *
+ *  - **Not an interrupt.** There is no wire. Any design that leans on one is
+ *    a design for a board other than this one.
+ *  - **Not a second reader.** `esp_lcd_touch_read_data()` is called from this
+ *    task and from nowhere else. The read callback touches only the ring, so
+ *    `s_touch` and the I2C bus under it have exactly one driver, which is a
+ *    stronger guarantee than the code had before.
+ *  - **Not a queue of samples.** Only the *edges* are buffered, eight of them,
+ *    not the whole stroke. Replaying a stroke's worth of intermediate points
+ *    into a recogniser after the fact would let a stale drag act on a screen
+ *    that has since changed, and an unbounded queue is a backlog that outlives
+ *    the gesture that made it. Motion is read live instead, which means a drag
+ *    that spans a redraw arrives as a jump rather than a curve - the same as
+ *    before this change, and a limit worth stating rather than hiding. What is
+ *    fixed is the thing that was actually lost: the edges.
+ *
+ * Delivering the backlog uses LVGL's own `continue_reading`, which exists for
+ * exactly this - a driver with buffered events asking to be read again in the
+ * same pass. So a latched tap becomes press-then-release inside one
+ * `lv_indev_read()` rather than a press now and a release one period later,
+ * and a press is never left standing long enough to become a long press.
+ *
+ * `data->timestamp` is deliberately left at zero for LVGL to fill in. It looks
+ * like the right place to hand over the sample's true time, and it is not:
+ * `panel_gesture.c` reads that field and falls back to an `esp_timer` clock,
+ * while LVGL's own press timing is against `lv_tick_get()`, and those two
+ * differ by however long this board took to reach `lv_init()`. Filling it in
+ * would make one of the two wrong by seconds. */
+#define TOUCH_RING 8
+
+typedef struct {
+    int32_t  x, y;
+    bool     down;
+} touch_edge_t;
+
+static portMUX_TYPE  s_latch = portMUX_INITIALIZER_UNLOCKED;
+static touch_edge_t  s_ring[TOUCH_RING];
+static uint8_t       s_ring_head, s_ring_tail;
+static int32_t       s_live_x, s_live_y;
+static bool          s_live_down;
+
+static void touch_task(void *arg)
+{
+    (void) arg;
+    TickType_t next = xTaskGetTickCount();
+    uint32_t last = now_ms(), last_report = last;
+    uint32_t seen[6] = {0};
+
+    for (;;) {
+        xTaskDelayUntil(&next, pdMS_TO_TICKS(GEST_SAMPLE_MS));
+
+        uint16_t x[1], y[1];
+        uint8_t  count = 0;
+        esp_lcd_touch_read_data(s_touch);
+        bool down = esp_lcd_touch_get_coordinates(s_touch, x, y, NULL, &count, 1)
+                    && count;
+
+        uint32_t t = now_ms();
+        note_worst(&s_worst_poll_gap, t - last);
+        last = t;
+
+        taskENTER_CRITICAL(&s_latch);
+        if (down != s_live_down) {
+            uint8_t next_head = (uint8_t) ((s_ring_head + 1) % TOUCH_RING);
+            if (next_head == s_ring_tail) {
+                s_edges_dropped++;      /* the ring is full: nobody read it */
+            } else {
+                s_ring[s_ring_head].x    = down ? x[0] : s_live_x;
+                s_ring[s_ring_head].y    = down ? y[0] : s_live_y;
+                s_ring[s_ring_head].down = down;
+                s_ring_head = next_head;
+                s_edges_queued++;
+            }
+        }
+        if (down) {
+            s_live_x = x[0];
+            s_live_y = y[0];
+        }
+        s_live_down = down;
+        taskEXIT_CRITICAL(&s_latch);
+
+        /* One line, and only when something moved. @req UI-17 */
+        if (t - last_report < INSTR_REPORT_MS) {
+            continue;
+        }
+        last_report = t;
+        uint32_t now[6] = {s_worst_poll_gap, s_worst_read_gap, s_worst_refr,
+                           s_flushes, s_edges_queued, s_edges_dropped};
+        if (!memcmp(now, seen, sizeof now)) {
+            continue;
+        }
+        memcpy(seen, now, sizeof now);
+        ESP_LOGI(TAG, "input: polled every %u ms at worst (asked for %d), "
+                      "lvgl read it every %u ms at worst, longest redraw %u "
+                      "ms, %u transfers reported done, %u edges latched, "
+                      "%u dropped",
+                 (unsigned) now[0], GEST_SAMPLE_MS, (unsigned) now[1],
+                 (unsigned) now[2], (unsigned) now[3], (unsigned) now[4],
+                 (unsigned) now[5]);
+    }
 }
 
 static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
-    uint16_t x[1], y[1];
-    uint8_t count = 0;
+    (void) indev;
     if (!s_touch) {
         data->state = LV_INDEV_STATE_RELEASED;
         return;
     }
-    esp_lcd_touch_read_data(s_touch);
-    if (esp_lcd_touch_get_coordinates(s_touch, x, y, NULL, &count, 1) && count) {
-        data->point.x = x[0];
-        data->point.y = y[0];
-        data->state = LV_INDEV_STATE_PRESSED;
-    } else {
-        data->state = LV_INDEV_STATE_RELEASED;
+
+    static uint32_t last_read;
+    uint32_t t = now_ms();
+    if (last_read) {
+        note_worst(&s_worst_read_gap, t - last_read);
     }
+    last_read = t;
+
+    int32_t x, y;
+    bool    down, buffered;
+
+    taskENTER_CRITICAL(&s_latch);
+    buffered = s_ring_tail != s_ring_head;
+    if (buffered) {
+        x    = s_ring[s_ring_tail].x;
+        y    = s_ring[s_ring_tail].y;
+        down = s_ring[s_ring_tail].down;
+        s_ring_tail = (uint8_t) ((s_ring_tail + 1) % TOUCH_RING);
+    } else {
+        x    = s_live_x;
+        y    = s_live_y;
+        down = s_live_down;
+    }
+    taskEXIT_CRITICAL(&s_latch);
+
+    data->point.x = x;
+    data->point.y = y;
+    data->state   = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    /* Come back for the rest of the backlog, and once more after it for the
+     * live state - which is what ends the loop, because that read finds the
+     * ring empty and asks for nothing further. */
+    data->continue_reading = buffered;
 }
+/* @req end */
 
 static void tick(void *arg)
 {
@@ -252,6 +519,9 @@ esp_err_t panel_display_start(const panel_config_t *c)
     } else {
         esp_lcd_panel_io_handle_t io = NULL;
         ESP_ERROR_CHECK(open_bus(c, &io));
+        /* Kept for the transfer-done callback, which cannot be registered
+         * until LVGL has a display to be told about. @req HW-13 */
+        s_io = io;
 
         esp_lcd_panel_dev_config_t dev = {
         .reset_gpio_num = c->sig[c->bus == PANEL_BUS_SPI ? 5 : 4],
@@ -299,6 +569,27 @@ esp_err_t panel_display_start(const panel_config_t *c)
     lv_init();
     s_lv_disp = lv_display_create(c->width, c->height);
     lv_display_set_flush_cb(s_lv_disp, flush);
+
+    /* @req HW-13
+     *
+     * Now that there is a display to hand back, the bus is asked to say when a
+     * transfer has actually finished. An rgb panel has no `s_io` to ask, and
+     * an IO that refuses keeps the immediate answer - see flush() for why both
+     * of those are correct rather than merely tolerated. */
+    if (s_io) {
+        esp_lcd_panel_io_callbacks_t cbs = {.on_color_trans_done = flush_done};
+        esp_err_t cb = esp_lcd_panel_io_register_event_callbacks(s_io, &cbs,
+                                                                 s_lv_disp);
+        s_flush_async = (cb == ESP_OK);
+        if (!s_flush_async) {
+            ESP_LOGW(TAG, "this bus will not report a finished transfer (%s), "
+                          "so the draw buffer is handed back before the DMA "
+                          "has read it - expect tearing", esp_err_to_name(cb));
+        }
+    }
+    /* @req UI-17. What a redraw costs, measured where LVGL brackets one. */
+    lv_display_add_event_cb(s_lv_disp, on_refr_start, LV_EVENT_REFR_START, NULL);
+    lv_display_add_event_cb(s_lv_disp, on_refr_ready, LV_EVENT_REFR_READY, NULL);
 
     /* Two partial buffers, forty lines each. Enough that LVGL can render one
      * while the other is in flight, small enough to live in internal RAM on a
@@ -396,6 +687,16 @@ esp_err_t panel_display_start(const panel_config_t *c)
         lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
         lv_indev_set_read_cb(indev, touch_read);
         lv_indev_set_display(indev, s_lv_disp);
+
+        /* @req UI-17
+         *
+         * Above the LVGL task's priority 5 and pinned to the other core, which
+         * are two ways of saying the same thing and both are wanted: priority
+         * is what preempts a redraw, and the core split is what keeps the
+         * sampler off the one that is busy rendering. 3 kB is the I2C
+         * transaction and this function's own frame - it calls nothing deep,
+         * logs once every thirty seconds, and never allocates. */
+        xTaskCreatePinnedToCore(touch_task, "touch", 3072, NULL, 6, NULL, 1);
     }
 
     const esp_timer_create_args_t ta = {.callback = tick, .name = "lv_tick"};
