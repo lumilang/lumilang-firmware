@@ -21,6 +21,9 @@
 #include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
 #include "soc/soc_caps.h"
+#if CONFIG_SPIRAM
+#include "esp_psram.h"
+#endif
 #if SOC_LCD_RGB_SUPPORTED
 #include "esp_lcd_panel_rgb.h"
 #endif
@@ -495,6 +498,40 @@ static esp_err_t start_rgb(const panel_config_t *c)
 esp_err_t panel_display_start(const panel_config_t *c)
 {
     s_cfg = *c;
+
+    /* Settles #77/#52's open premise on the one bench that matters: no lab
+     * boots this chip's real octal PSRAM, so every widget-pool ceiling this
+     * project has measured so far (41/45/60/66 widgets, the CAP-1 costs
+     * table, #77's 192 KB target) was measured against CONFIG_LV_MEM_SIZE_
+     * KILOBYTES - LVGL's own Kconfig default, never deliberately set here -
+     * on a board boards/dlc35010r.yml says has 8 MB of PSRAM behind an
+     * efuse read nobody has confirmed with a boot. esp_psram_get_size()
+     * returns 0 both when this build has no SPIRAM support compiled in and
+     * when the chip answered nothing in the mode asked - probe/main/
+     * probe_main.c hit the same ambiguity and the fix is the same: print the
+     * mode and the efuse-derived expectation alongside the measurement
+     * rather than trusting a bare zero. Nothing here decides whether the
+     * pool should move into PSRAM - it only tells the next reader whether
+     * that question is still worth asking on this board. */
+    ESP_LOGI(TAG, "psram: %u KB free of %u KB total (mode=%s), "
+                  "lv pool CONFIG_LV_MEM_SIZE_KILOBYTES=%d KB",
+             (unsigned) (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
+#if CONFIG_SPIRAM
+             (unsigned) (esp_psram_get_size() / 1024),
+#if CONFIG_SPIRAM_MODE_OCT
+             "oct",
+#else
+             "quad",
+#endif
+#else
+             0u, "disabled",
+#endif
+#ifdef CONFIG_LV_MEM_SIZE_KILOBYTES
+             CONFIG_LV_MEM_SIZE_KILOBYTES
+#else
+             -1
+#endif
+             );
 
     /* @req HW-11
      *
