@@ -206,7 +206,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
  * QoS 0, so a lost sample is a gap in a series and not a queue. A leak is
  * visible across hundreds of samples; delivering yesterday's to a board that
  * came back would be worse than losing one. */
-static void tick(void)
+static void publish_health(void)
 {
     static char json[256];
     if (!s_connected || !cap_control_health(json, sizeof(json))) {
@@ -215,22 +215,11 @@ static void tick(void)
     esp_mqtt_client_publish(s_client, s_health, json, 0, 0, /* retain */ 1);
 }
 
-static esp_err_t init(void)
+/* The client, built and started. Everything that needs an address is in here
+ * rather than in init(), so the same code runs whether the link was there
+ * when the plugin started or arrived later - see wait_for_link() below. */
+static esp_err_t start_client(void)
 {
-    if (MQTT_LINK_URI[0] == '\0') {
-        /* Composed in with nowhere to dial. Refusing is the honest answer:
-         * a plugin that half-starts is a panel nobody can tell is unreachable. */
-        ESP_LOGE(TAG, "no broker: build with MQTT_LINK_URI set");
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    /* The stack, not a socket. Every capability that needs one calls this
-     * rather than assuming the application did. */
-    esp_err_t err = cap_tcp_up();
-    if (err != ESP_OK) {
-        return err;
-    }
-
     snprintf(s_dn, sizeof(s_dn), "disp/%s/dn/ctrl", MQTT_LINK_ID);
     snprintf(s_up, sizeof(s_up), "disp/%s/up/ctrl", MQTT_LINK_ID);
     /* Under up/, so mosquitto's `pattern write disp/%u/up/#` already covers it
@@ -241,7 +230,17 @@ static esp_err_t init(void)
     esp_mqtt_client_config_t cfg = {
         .broker = {
             .address.uri = MQTT_LINK_URI,
-            .verification.certificate = broker_ca_pem_start,
+            /* The CA is handed to the client only for a TLS scheme. A plaintext
+             * mqtt:// URI has nothing to verify, and setting the field anyway
+             * makes esp-mqtt stand up an esp-tls transport and its buffers for
+             * a connection that never uses them - which warns ("SSL related
+             * configs set, but the URI scheme specifies a non-SSL scheme") and,
+             * on a tight heap, fails the whole client with ESP_ERR_NO_MEM. This
+             * is the runtime half of the CMakeLists bargain (DEV-13), where a
+             * plaintext or absent URI embeds a stub CA rather than a real one:
+             * the stub exists so the symbol links, and this is what keeps it
+             * from being mistaken for a request to verify against it. Set below
+             * for an mqtts:// URI, where broker_ca_pem_start is the real CA. */
         },
         .credentials = {
             .username = MQTT_LINK_ID,
@@ -264,20 +263,131 @@ static esp_err_t init(void)
         },
     };
 
+    if (strncmp(MQTT_LINK_URI, "mqtts://", 8) == 0) {
+        cfg.broker.verification.certificate = broker_ca_pem_start;
+    }
+
     s_client = esp_mqtt_client_init(&cfg);
     if (!s_client) {
         return ESP_ERR_NO_MEM;
     }
-    err = esp_mqtt_client_register_event(s_client, ESP_EVENT_ANY_ID,
-                                         on_event, NULL);
+    esp_err_t err = esp_mqtt_client_register_event(s_client, ESP_EVENT_ANY_ID,
+                                                   on_event, NULL);
     if (err != ESP_OK) {
+        /* Known-bad, not started: destroyed rather than left in s_client,
+         * which would otherwise hold a half-registered client no caller can
+         * reach (stop() is the only thing that destroys one, and a client
+         * that never started is not what a person retries). */
+        esp_mqtt_client_destroy(s_client);
+        s_client = NULL;
         return err;
     }
     esp_err_t started = esp_mqtt_client_start(s_client);
-    if (started == ESP_OK && MQTT_LINK_HEALTH_S > 0) {
-        plug_every(MQTT_LINK_HEALTH_S * 1000);
+    if (started == ESP_OK) {
+        /* From here on the wakeup is the health interval, or nothing. This
+         * also retires the link poll when the client was started from tick(). */
+        plug_every(MQTT_LINK_HEALTH_S > 0 ? MQTT_LINK_HEALTH_S * 1000 : 0);
+    } else {
+        esp_mqtt_client_destroy(s_client);
+        s_client = NULL;
     }
     return started;
+}
+
+/* The link the boot did not have. @req DEV-13
+ *
+ * On a board, plug_start_all() runs before the radio has associated - the
+ * order in main.c, and the order cap_tcp_up()'s own comment names - so the
+ * first thing this plugin ever learned was ESP_ERR_INVALID_STATE, "nothing
+ * holds an address yet". It used to return that from init(), and PLG-37 then
+ * did what it says: dropped the plugin from the running set for the rest of
+ * the boot. The log sink survived the same boot only because esp-mqtt retries
+ * on its own; the one plugin that exists to reach a board on a wall was the
+ * one thing on the board that gave up on the network for being a few seconds
+ * late. Seen on dlc35010r, 2026-09-03: `@@PLUG {"id":"mqtt-link",
+ * "started":false,"err":"ESP_ERR_INVALID_STATE"}` and, a moment later,
+ * `wifi: joined`.
+ *
+ * cap_tcp.h is explicit that this one code is "worth waiting through rather
+ * than reporting as a fault", so that is what happens: init() reports started,
+ * arms a wakeup, and tick() asks again until an address exists. The ask is
+ * cheap - on silicon cap_tcp_up() is a walk over the netif list; on the bench
+ * the openeth driver is installed on the first call and cached, and later
+ * calls are the same walk - so a second is a reasonable cadence: the connect
+ * follows the lease within a second and the UI task spends microseconds a
+ * second finding out. Any other error from cap_tcp_up() is the stack itself
+ * refusing to start, which waiting does not fix, and is still refused. */
+#ifndef MQTT_LINK_WAIT_MS
+#define MQTT_LINK_WAIT_MS 1000
+#endif
+static bool s_waiting;
+
+static bool wait_for_link(void)
+{
+    esp_err_t link = cap_tcp_up();
+    if (link == ESP_ERR_INVALID_STATE) {
+        return true;                 /* still waiting */
+    }
+    s_waiting = false;
+    if (link != ESP_OK) {
+        /* Not the "no address yet" case - the stack itself refused to start,
+         * which another second will not fix. Said once, same as a client that
+         * would not start below, and the wakeup dropped rather than spun
+         * forever on an answer that will not change. */
+        ESP_LOGE(TAG, "network stack would not start (%s)", esp_err_to_name(link));
+        cap_control_note("mqtt  failed: %s", esp_err_to_name(link));
+        plug_every(0);
+        return false;
+    }
+    esp_err_t err = start_client();
+    if (err != ESP_OK) {
+        /* The link arrived and the client did not: memory, most likely. Said
+         * on the glass and on the console, and the wakeup is dropped rather
+         * than left retrying a start that allocates. A person can PLUGSTART
+         * this plugin again once whatever ate the heap is gone. */
+        ESP_LOGE(TAG, "link is up but the client would not start (%s)",
+                 esp_err_to_name(err));
+        cap_control_note("mqtt  failed: %s", esp_err_to_name(err));
+        plug_every(0);
+    }
+    return false;
+}
+
+static void tick(void)
+{
+    if (s_waiting) {
+        wait_for_link();
+        return;
+    }
+    publish_health();
+}
+
+static esp_err_t init(void)
+{
+    if (MQTT_LINK_URI[0] == '\0') {
+        /* Composed in with nowhere to dial. Refusing is the honest answer:
+         * a plugin that half-starts is a panel nobody can tell is unreachable. */
+        ESP_LOGE(TAG, "no broker: build with MQTT_LINK_URI set");
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    /* The stack, not a socket. Every capability that needs one calls this
+     * rather than assuming the application did. */
+    esp_err_t err = cap_tcp_up();
+    if (err == ESP_ERR_INVALID_STATE) {
+        /* No address yet - see wait_for_link(). Started, and waiting, is
+         * what a person looking at the panel is told (NET-3), so a panel that
+         * never connects reads as "waiting for a link" and not as nothing. */
+        s_waiting = true;
+        ESP_LOGI(TAG, "no address yet; connecting when one arrives");
+        cap_control_note("mqtt  waiting for a link");
+        plug_every(MQTT_LINK_WAIT_MS);
+        return ESP_OK;
+    }
+    if (err != ESP_OK) {
+        return err;
+    }
+    return start_client();
 }
 
 static void stop(void)
@@ -292,6 +402,7 @@ static void stop(void)
     s_client = NULL;
     s_connected = false;
     s_bound = false;
+    s_waiting = false;
     if (c) {
         esp_mqtt_client_destroy(c);
     }
