@@ -536,8 +536,14 @@ def run(harness, path, outdir):
         exe, build_s, built, res = harness.build_os(
             ids, "scn-" + name, driver="host_scenario.c")
         sid = plugc.set_id(res, plugc.DEFAULT_TARGET)
-        images[name] = dict(im, exe=exe, set_id=sid, ids=ids,
-                            version=f"{im.get('version', '0.1.0')}+{sid}")
+        # `build:` puts OTA-5's build after the set - `dev` is the one that
+        # holds. Absent, the version is the older base+set form, which
+        # follows, so every scenario written before the build existed still
+        # installs.
+        version = f"{im.get('version', '0.1.0')}+{sid}"
+        if im.get("build"):
+            version += f".{im['build']}"
+        images[name] = dict(im, exe=exe, set_id=sid, ids=ids, version=version)
         built_total += built
         print(f"image {name}: {'+'.join(ids)} -> set {sid}, "
               f"build {build_s:.2f}s ({built} compiled)")

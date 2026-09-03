@@ -52,6 +52,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "tools" / "testdata"
 MKSITE = ROOT / "tools" / "mksite.py"
+sys.path.insert(0, str(ROOT / "tools"))
+import mksite  # noqa: E402 - the reader under test, imported for image_facts
 
 FLASH_BYTES = 0x800000
 NVS_OFF, NVS_LEN = 0x9000, 0x6000
@@ -134,7 +136,7 @@ def parts_dir(root, name="panel-esp32s3", files=None, drop=()):
     return d
 
 
-def site(root, with_parts=True, **kw):
+def site(root, with_parts=True, version="0.1.0+testpage", **kw):
     """The firmware directory CI assembles, in the shape the pages job leaves it.
 
     The merged `panel-esp32s3.bin` is published too - a bench still wants one
@@ -143,7 +145,7 @@ def site(root, with_parts=True, **kw):
     """
     fw = root / "firmware"
     fw.mkdir(parents=True, exist_ok=True)
-    (fw / "panel-ota-esp32s3.bin").write_bytes(app_image())
+    (fw / "panel-ota-esp32s3.bin").write_bytes(app_image(version))
     (fw / "probe-esp32.bin").write_bytes(app_image(project="probe"))
     if with_parts:
         d = parts_dir(root, **kw)
@@ -427,9 +429,54 @@ def test_a_missing_part_is_refused():
               if r.returncode != 0 else "it was published")
 
 
+def test_the_version_carries_the_build():
+    """OTA-5: the set is the part before the dot, the build the part after it,
+    and both the page and the manifest name the version the image names."""
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t)
+        cases = {
+            "0.1.1+7c0eacd6.4dfa0c7": ("7c0eacd6", "4dfa0c7"),
+            "0.1.1+7c0eacd6.dev": ("7c0eacd6", "dev"),
+            "0.1.0+1cb10bdc": ("1cb10bdc", None),
+        }
+        for version, (sid, build) in cases.items():
+            (d / "img.bin").write_bytes(app_image(version))
+            f = mksite.image_facts(d / "img.bin")
+            check(f"{version}: set {sid}, build {build}",
+                  (f["set_id"], f["build"]) == (sid, build),
+                  f"got set {f['set_id']!r}, build {f['build']!r}")
+        (d / "img.bin").write_bytes(app_image("0.1.0+uncomposed.dev"))
+        refused = False
+        try:
+            mksite.refuse_uncomposed(mksite.image_facts(d / "img.bin"))
+        except SystemExit:
+            refused = True
+        check("an uncomposed hand build is still refused for publishing",
+              refused)
+
+        version = "0.1.1+7c0eacd6.4dfa0c7"
+        root = site(d / "site", version=version)
+        r = run_mksite(root)
+        check("mksite.py publishes an image whose version carries a build",
+              r.returncode == 0, r.stderr.strip()[-200:])
+        if r.returncode != 0:
+            return
+        hidden = root / "cvsfl"
+        ota = json.loads((hidden / "firmware" / "firmware.json").read_text())
+        check("firmware.json names the version read out of the image, build "
+              "included", ota["version"] == version, ota["version"])
+        pm = json.loads((hidden / "panel-manifest.json").read_text())
+        check("the installer's manifest carries it, so the flash dialog "
+              "shows it", pm["version"] == version, pm["version"])
+        page = (hidden / "index.html").read_text()
+        check("the flashing page shows it beside the button",
+              version in page)
+
+
 def main():
     for fn in (test_partition_table_matches_the_layout,
                test_panel_is_published_as_parts,
+               test_the_version_carries_the_build,
                test_the_old_shape_destroys_what_the_new_one_keeps,
                test_a_blank_board_still_comes_up,
                test_a_flash_that_would_erase_nvs_is_refused,

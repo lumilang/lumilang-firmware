@@ -1,6 +1,7 @@
 /* @req HW-1
  * @req OTA-1
  * @req OTA-3
+ * @req OTA-5
  *
  * Pulling firmware from a web page.
  *
@@ -75,6 +76,63 @@ static void note_checked(void)
 }
 
 static void manifest_url(char *out, size_t n);
+
+/* The hold. @req OTA-5
+ *
+ * Once the version carries the build, a hand-built image always differs from
+ * the store's, and the watch below would replace it a minute after it reached
+ * Wi-Fi - which is what made two days of board reports untrustworthy. So a
+ * `.dev` build holds: the watch keeps fetching and keeps logging, and does not
+ * install. Resolved from the running version on first use rather than at
+ * watch start, so FOLLOW can answer before the network is up; kept in RAM
+ * only, so a reboot returns to the rule. */
+static int s_hold = -1;             /* -1: not yet read off the version */
+static bool s_hold_said;
+
+static bool held(void)
+{
+    if (s_hold < 0) {
+        s_hold = store_url_dev_build(panel_ota_running_version()) ? 1 : 0;
+    }
+    return s_hold == 1;
+}
+
+/* True, and said once, when a differing `published` version is not to be
+ * installed over this image. */
+static bool holding(const char *published)
+{
+    if (!held()) {
+        return false;
+    }
+    if (!s_hold_said) {
+        s_hold_said = true;
+        ESP_LOGW(TAG, "holding: the channel publishes %s and this image is %s "
+                      "(%s) - not installing it. FOLLOW RELEASE on the control "
+                      "channel lets it through until the next boot",
+                 published, panel_ota_running_version(),
+                 store_url_dev_build(panel_ota_running_version())
+                     ? "a hand build, .dev" : "held from the console");
+    }
+    return true;
+}
+
+bool panel_ota_held(void)
+{
+    return held();
+}
+
+void panel_ota_hold(bool hold)
+{
+    s_hold = hold ? 1 : 0;
+    s_hold_said = false;
+    if (hold) {
+        ESP_LOGW(TAG, "holding: %s will not be replaced by the channel until "
+                      "FOLLOW RELEASE or a reboot", panel_ota_running_version());
+    } else {
+        ESP_LOGW(TAG, "released: %s follows the channel again until a reboot",
+                 panel_ota_running_version());
+    }
+}
 
 static void report(int pct, const char *state)
 {
@@ -298,6 +356,12 @@ static bool check(bool announce_no_change)
         }
         return false;
     }
+    if (holding(version)) {
+        if (announce_no_change) {
+            report(100, "held - not installing");
+        }
+        return false;
+    }
     install(version, bin);
     return true;
 }
@@ -355,7 +419,8 @@ static void watch_task(void *arg)
                      failures);
             failures = 0;
         }
-        if (!strcmp(version, panel_ota_running_version())) {
+        if (!strcmp(version, panel_ota_running_version())
+            || holding(version)) {
             s_running = false;
             continue;
         }
@@ -373,8 +438,10 @@ void panel_ota_watch_start(panel_ota_cb_t progress)
         s_cb = progress;
     }
     xTaskCreate(watch_task, "ota_watch", 8192, NULL, 3, NULL);
-    ESP_LOGI(TAG, "running %s, checking for a newer one every minute",
-             panel_ota_running_version());
+    ESP_LOGI(TAG, "running %s, checking for a newer one every minute%s",
+             panel_ota_running_version(),
+             held() ? " - holding: a hand build is not replaced by the store"
+                    : "");
 }
 
 void panel_ota_start(panel_ota_cb_t progress)

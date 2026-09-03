@@ -13,10 +13,15 @@ cmake_minimum_required(VERSION 3.16)
 # 0.1.0+uncomposed while the manifest beside it names a commit is an image
 # every panel in the field downloads again, every minute, forever. Whoever
 # names a version explicitly means it; the default is only a default.
+#
+# `.dev` after the set is OTA-5's mark of a hand build, and an uncomposed
+# image is one by definition: mksite.py refuses to publish it, so the only
+# place it runs is a bench, where the store replacing it a minute after it
+# boots is the thing that requirement exists to stop. @req OTA-5
 if(DEFINED ENV{PLUG_SET_VERSION})
     set(PROJECT_VER "$ENV{PLUG_SET_VERSION}")
 elseif(NOT PROJECT_VER)
-    set(PROJECT_VER "0.1.0+uncomposed")
+    set(PROJECT_VER "0.1.0+uncomposed.dev")
 endif()
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

@@ -420,7 +420,8 @@ static void cmd_wifi(char *args)
  * update path this firmware already had.
  *
  * @req PLG-1
- * @req PLG-5 */
+ * @req PLG-5
+ * @req OTA-5 - `held` in the status, because the flashing page reads this. */
 static void cmd_follow(char *args)
 {
     while (*args == ' ') {
@@ -434,12 +435,14 @@ static void cmd_follow(char *args)
         panel_store_channel(url, sizeof(url));
         bool composed = panel_store_set(set, sizeof(set));
         emit("{\"t\":\"store\",\"following\":\"%s\",\"store\":%s,"
-             "\"app\":\"%s\",\"version\":\"%s\",\"set\":%s%s%s,"
+             "\"app\":\"%s\",\"version\":\"%s\",\"held\":%s,"
+             "\"set\":%s%s%s,"
              "\"note\":\"installing a plugin here is following a different "
              "manifest. The image is composed on a build machine and arrives "
              "down the update path this panel already has.\"}",
              url, panel_store_following_store() ? "true" : "false",
              app ? app->project_name : "?", app ? app->version : "?",
+             panel_ota_held() ? "true" : "false",
              composed ? "\"" : "null", composed ? set : "",
              composed ? "\"" : "");
         return;

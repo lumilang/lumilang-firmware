@@ -123,6 +123,13 @@ static void build(void)
 
     const esp_app_desc_t *d = esp_app_get_description();
     const char *ver = d && d->version[0] ? d->version : "?";
+    /* `held` beside the version while the watch is holding: a hand build
+     * that the store will not replace, or a hold set from the console. It is
+     * the one word that tells a person looking at a panel why the version
+     * here is not the one the page publishes. @req OTA-5 */
+    char verline[48];
+    snprintf(verline, sizeof(verline), "%s%s", ver,
+             panel_ota_held() ? " held" : "");
 
     /* When this board last actually asked the update page, in the same
      * s/min/h/d shape the uptime line below already uses - a plain elapsed
@@ -462,7 +469,7 @@ static void build(void)
         "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
         "{\"t\":\"label\",\"text\":\"light\",\"s\":\"k\"},{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\",\"s\":\"v\"}]}]},",
-        ver, g_plug_set_id, origin, light);
+        verline, g_plug_set_id, origin, light);
 
     /* Restart is the only destructive thing here, so it sits at the far end of
      * the sheet from the rows people actually touch - TOUCH.md rule 8,

@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+# @req OTA-5
+# @req PLG-5
+"""
+What the store publishes about an image, checked against the image.
+
+tools/mkstore.py writes a channel per composed set, and panel_ota.c strcmps
+the channel's `version` against esp_app_desc_t.version once a minute. Since
+OTA-5 that string carries the build after the set - `<base>+<set>.<sha7>` from
+CI, `.dev` from anywhere else - so the store has two ways to be wrong that a
+green publish would hide: naming the arithmetic version (base+set) beside an
+image that says more, which is every panel downloading the same image forever;
+and filing the image under `<set>.<build>` instead of `<set>`, which is a
+panel that cannot see itself in the catalogue.
+
+Both are asked here with stand-in images, in a second, with no toolchain:
+
+    python3 tools/test_store.py
+
+The image is the smallest thing mksite.py's reader accepts (tools/test_mksite.py
+owns that fixture), and the set is the first one plugin/store/store.json
+offers that resolves, hashed by the composer itself - so the id under test is
+the id CI would compute, not one written down here.
+"""
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "plugin"))
+import plugc  # noqa: E402
+import mkstore  # noqa: E402
+from test_mksite import app_image  # noqa: E402
+
+failures = []
+
+
+def check(name, ok, detail=""):
+    print(f"  {'ok  ' if ok else 'FAIL'}  {name}" + (f"  - {detail}" if detail else ""))
+    if not ok:
+        failures.append(name)
+
+
+def first_resolvable_set():
+    spec = json.loads(mkstore.STORE.read_text())
+    for s in spec["sets"]:
+        try:
+            res = plugc.resolve(s["plugins"])
+        except plugc.Refused:
+            continue
+        return s["name"], plugc.set_id(res, s["target"])
+    raise SystemExit("no set in plugin/store/store.json resolves")
+
+
+def publish(images, require=None):
+    with tempfile.TemporaryDirectory() as t:
+        img = Path(t) / "img"
+        img.mkdir()
+        for name, version in images.items():
+            (img / f"set-{name}.bin").write_bytes(app_image(version))
+        out = Path(t) / "site"
+        cmd = [sys.executable, str(ROOT / "tools" / "mkstore.py"), str(out),
+               "--images", str(img)]
+        if require:
+            cmd += ["--require-set", require]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        channels = {}
+        for f in (out / mkstore.SLUG / "sets").glob("*/firmware.json") \
+                if (out / mkstore.SLUG / "sets").exists() else []:
+            channels[f.parent.name] = json.loads(f.read_text())
+        return r, channels
+
+
+def test_the_channel_names_what_the_image_says():
+    name, sid = first_resolvable_set()
+    base = plugc.base_version()
+    for build in ("4dfa0c7", "dev"):
+        version = f"{base}+{sid}.{build}"
+        r, channels = publish({sid: version}, require=sid)
+        check(f"a store with a .{build} image of {name} ({sid}) publishes",
+              r.returncode == 0,
+              "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[-300:])
+        if r.returncode != 0:
+            continue
+        check(f"the channel names the image's own version, build included "
+              f"({version})", channels.get(sid, {}).get("version") == version,
+              str(channels.get(sid, {}).get("version")))
+        check("and the channel is filed under the set alone",
+              sid in channels and f"{sid}.{build}" not in channels,
+              ", ".join(sorted(channels)))
+
+
+def test_an_image_of_another_set_is_refused():
+    name, sid = first_resolvable_set()
+    r, _ = publish({sid: f"{plugc.base_version()}+deadbeef.4dfa0c7"},
+                   require=sid)
+    check("an image composed as a different set is refused under this one",
+          r.returncode != 0 and "deadbeef" in (r.stderr + r.stdout),
+          (r.stderr or r.stdout).strip()[-200:])
+
+
+def main():
+    for fn in (test_the_channel_names_what_the_image_says,
+               test_an_image_of_another_set_is_refused):
+        print(f"{fn.__name__}:")
+        fn()
+    print()
+    if failures:
+        print(f"FAILED: {len(failures)}")
+        for f in failures:
+            print(f"  {f}")
+        return 1
+    print("ok - the store says what the image says, and files it under the set")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

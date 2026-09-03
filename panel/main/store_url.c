@@ -1,6 +1,7 @@
 /* @req PLG-1
  * @req PLG-5
  * @req OTA-3
+ * @req OTA-5
  *
  * The three decisions behind following a store channel, with nothing else in
  * them. See store_url.h for why they are separated out.
@@ -72,11 +73,40 @@ bool store_url_set_id(const char *version, char *out, size_t n)
         return false;
     }
     const char *plus = strrchr(version, '+');
-    if (!plus || !plus[1]) {
+    if (!plus || !plus[1] || plus[1] == '.') {
         return false;
     }
-    snprintf(out, n, "%s", plus + 1);
+    const char *dot = strchr(plus + 1, '.');
+    size_t len = dot ? (size_t) (dot - (plus + 1)) : strlen(plus + 1);
+    snprintf(out, n, "%.*s", (int) len, plus + 1);
     return true;
+}
+
+bool store_url_build(const char *version, char *out, size_t n)
+{
+    if (out && n) {
+        out[0] = '\0';
+    }
+    if (!version) {
+        return false;
+    }
+    const char *plus = strrchr(version, '+');
+    if (!plus) {
+        return false;
+    }
+    const char *dot = strchr(plus + 1, '.');
+    if (!dot || !dot[1]) {
+        return false;
+    }
+    snprintf(out, n, "%s", dot + 1);
+    return true;
+}
+
+bool store_url_dev_build(const char *version)
+{
+    char build[16];
+    return store_url_build(version, build, sizeof(build))
+        && strcmp(build, "dev") == 0;
 }
 
 bool store_app_ok(const char *manifest_app, const char *running_app)

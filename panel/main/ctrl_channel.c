@@ -28,8 +28,10 @@
 #include "lumilang.h"
 #include "lumilang_dump.h"
 #include "net_console.h"
+#include "panel.h"
 #include "plug.h"
 #include "sim_control.h"
+#include "store_url.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -706,6 +708,34 @@ static void handle_line(char *line)
                (int) lv_display_get_horizontal_resolution(NULL),
                (int) lv_display_get_vertical_resolution(NULL),
                (unsigned) esp_get_free_heap_size());
+    } else if (strncmp(line, "FOLLOW", 6) == 0) {
+        /* The hold on the OTA watch, moved at runtime. @req OTA-5
+         *
+         * Here rather than in panel_setup.c's console, because this is the
+         * one parser every way in shares - the bench UART, a broker
+         * transport, the emulator - and a hold that could only be released
+         * over a cable is a hold on a panel on a wall. `dev` is the fact the
+         * default was read from, reported beside the state so a reader can
+         * tell a hand build holding by rule from a CI image held by hand. */
+        const char *arg = line + 6;
+        while (*arg == ' ') {
+            arg++;
+        }
+        bool answer = true;
+        if (!strcasecmp(arg, "HOLD")) {
+            panel_ota_hold(true);
+        } else if (!strcasecmp(arg, "RELEASE")) {
+            panel_ota_hold(false);
+        } else if (*arg) {
+            answer = false;
+            reply("@@ERR FOLLOW takes HOLD, RELEASE or nothing: %s\n", arg);
+        }
+        if (answer) {
+            const char *v = panel_ota_running_version();
+            reply("@@FOLLOW {\"version\":\"%s\",\"held\":%s,\"dev\":%s}\n",
+                  v, panel_ota_held() ? "true" : "false",
+                  store_url_dev_build(v) ? "true" : "false");
+        }
     } else if (strncmp(line, "HEALTH", 6) == 0) {
         /* Before MEM, which is a prefix of nothing but reads like one. The
          * same JSON a periodic publisher sends, from the same function, so a
@@ -803,6 +833,6 @@ esp_err_t ctrl_init(void)
         ESP_LOGW(TAG, "no pointer device: TAP/SWIPE will move nothing");
     }
     ESP_LOGI(TAG, "control channel ready "
-                  "(PING/TAP/SWIPE/DOWN/MOVE/UP/TREE/SCROLLTO/INFO/MEM/HEALTH)");
+                  "(PING/TAP/SWIPE/DOWN/MOVE/UP/TREE/SCROLLTO/INFO/MEM/HEALTH/FOLLOW)");
     return ESP_OK;
 }

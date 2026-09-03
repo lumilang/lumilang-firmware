@@ -53,6 +53,9 @@ images:                       # every image this panel can be running
     store_id: remote          # the channel it is published on
     set: [launcher, plugin-manager, samsung-tv]
     version: 0.1.0
+    build: dev                # optional: the build after the set (OTA-5).
+                              #   `dev` is a hand build, and holds; absent,
+                              #   the version is base+set and follows
     boots: true               # exactly one image starts
 
 steps:

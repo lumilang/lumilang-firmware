@@ -16,6 +16,7 @@
 /* @req PLG-1 */
 /* @req PLG-5 */
 /* @req OTA-3 */
+/* @req OTA-5 */
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -63,11 +64,23 @@ bool store_url_ok(const char *url, char *why, size_t whyn);
 
 /* The set identifier out of an app version string.
  *
- * PLG-5 puts it there: the version is "<base>+<setid>", so a panel already
- * knows which set it is running and does not need to be told. Returns false
- * for a version with no set in it, which is what a firmware built outside the
- * composer looks like - the panel application itself, today. */
+ * PLG-5 puts it there: the version is "<base>+<setid>", and since OTA-5
+ * "<base>+<setid>.<build>" - the set stops at the dot, so the store's channels
+ * and the plugin manager's "on <set>" key on the set alone and never on the
+ * build. Returns false for a version with no set in it, which is what a
+ * firmware built outside the composer looks like. */
 bool store_url_set_id(const char *version, char *out, size_t n);
+
+/* The build out of a version string: what follows the dot after the set. The
+ * short commit sha CI composed the image from, or "dev" for anything composed
+ * without one. False, and an empty `out`, for the older form with no build.
+ * @req OTA-5 */
+bool store_url_build(const char *version, char *out, size_t n);
+
+/* Is this a hand build? True exactly when the build is "dev" - the form every
+ * image composed outside CI carries, including a bare `idf.py build` - and the
+ * form panel_ota.c holds for by default. @req OTA-5 */
+bool store_url_dev_build(const char *version);
 
 /* May an image belonging to `manifest_app` be installed on a device running
  * `running_app`?

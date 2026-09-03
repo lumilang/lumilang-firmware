@@ -22,6 +22,7 @@
 
 #include "lumilang.h"
 #include "panel.h"
+#include "store_url.h"
 #include "navbar.h"
 #include "panel_gesture.h"
 #include "panel_time.h"
@@ -517,9 +518,14 @@ void app_main(void)
 
     /* What this image is, and which set it is. PLG-5 puts the set identifier
      * in the version string, so a panel can say what it is running without
-     * being asked and the store can tell whether it is current. */
+     * being asked and the store can tell whether it is current; OTA-5 puts
+     * the build after it, so this line names the commit - or says it is a
+     * hand build, which is the one that holds. @req OTA-5 */
     const esp_app_desc_t *d = esp_app_get_description();
-    ESP_LOGI(TAG, "image %s, plugin set %s", d ? d->version : "?", g_plug_set_id);
+    ESP_LOGI(TAG, "image %s, plugin set %s%s", d ? d->version : "?",
+             g_plug_set_id,
+             store_url_dev_build(d ? d->version : "")
+                 ? " - a hand build, holding against the store" : "");
 
     /* The density every document is laid out against. Set before the first
      * render, because a view built at the wrong scale is not corrected by a

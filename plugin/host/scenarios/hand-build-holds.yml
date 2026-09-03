@@ -1,0 +1,119 @@
+# A hand-built image follows the store, fetches the manifest, and installs
+# nothing over itself.
+#
+# the version carries the build, and a hand build holds:
+# @req OTA-5
+# down the update path the panel already had:
+# @req OTA-3
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/hand-build-holds.yml \
+#                                       --out /tmp/hand-build-holds
+#
+# plugin/host/scenarios/README.md is the vocabulary. This file is the argument.
+#
+# Why this is a scenario
+# ----------------------
+# first-run.yml is the loop working: follow a set, wait the minute, restart
+# into it. This is the same loop on an image whose build is `dev`, and the
+# interesting assertion is about something that does not happen. Before OTA-5
+# every hand-built diagnostic image was replaced by the store's within a
+# minute of reaching Wi-Fi, silently, and the report that came back from the
+# board was about an image nobody had chosen. So: the same tap, the same
+# minute, and `installs: 0` - twice, because "it did not install yet" and "it
+# holds" look identical after one tick.
+#
+# What this cannot show, said here rather than left to be assumed: FOLLOW
+# RELEASE. The host tier feeds no control channel, so the verb that lifts the
+# hold is exercised on the emulator (`espsim send FOLLOW`), and the hold's own
+# log line goes to stderr here - run this with HOST_LOG=warn to read it.
+
+scenario: hand-build-holds
+title: A hand-built image is not replaced by the store
+
+panel:
+  size: 480x320        # where the documents in this tree fit - see first-run.yml
+  shape: rect
+  nav: buttons         # back has to be a coordinate for this tier
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  join: true           # the OTA watch task only looks when the panel has a network
+
+store:
+  catalogue:
+    - id: bench
+      title: Bench
+      state: published
+    - id: desk
+      title: Desk
+      state: published
+
+images:
+  # What somebody composed on a bench and flashed over USB: the same shape as
+  # the shipped set, and `.dev` after the set because no PLUG_BUILD was set.
+  - name: bench
+    store_id: bench
+    set: [launcher, plugin-manager, calculator]
+    version: 0.1.0
+    build: dev
+    boots: true
+  # What the store publishes on the channel the person is about to follow. A
+  # different set and a different base, so it differs from the running image
+  # in every way the watch compares.
+  - name: desk
+    store_id: desk
+    set: [launcher, plugin-manager, calculator, samsung-tv]
+    version: 0.2.0
+
+steps:
+  - name: launcher
+    do: shot
+    expect:
+      image: bench
+      open: launcher
+      at_home: true
+      present: [home_title, open_plugin-manager, open_calculator]
+
+  - name: plugins
+    do: tap
+    target: open_plugin-manager
+    after_ms: 4000            # the catalogue is fetched on a task, as on a panel
+    expect:
+      hit: open_plugin-manager
+      open: plugin-manager
+      present: [pm_title, set_bench, set_desk]
+
+  - name: follow
+    do: tap
+    target: set_desk
+    expect:
+      hit: set_desk
+      verb: follow.1
+      follows: sets/desk/firmware.json
+      ota: {installs: 0, restarts: 0}
+
+  # OTA-3's minute. The watch fetches the manifest, sees a different version,
+  # and - because this image is a hand build - does not install it.
+  - name: held
+    do: wait
+    ms: 70000
+    expect:
+      image: bench
+      follows: sets/desk/firmware.json
+      ota: {fetches: 1, installs: 0, restarts: 0, state: valid}
+
+  # And again, because one tick cannot tell "not yet" from "holds".
+  - name: still-held
+    do: wait
+    ms: 60000
+    expect:
+      image: bench
+      open: plugin-manager
+      ota: {fetches: 2, installs: 0, restarts: 0}

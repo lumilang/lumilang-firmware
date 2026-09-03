@@ -1,5 +1,6 @@
 /* @req PLG-1
  * @req PLG-5
+ * @req OTA-5
  *
  * What a panel will and will not follow.
  *
@@ -87,6 +88,56 @@ static void sets(void)
     ok(!store_url_set_id("0.1.0+", id, sizeof(id)),
        "a trailing plus with nothing after it is not a set identifier");
     ok(!store_url_set_id(NULL, id, sizeof(id)), "and neither is nothing");
+
+    /* OTA-5 appends the build after a dot. The set is still the set: the
+     * store keys its channels on it, and mkstore.py files the image under it,
+     * so a parser that returned "7c0eacd6.4dfa0c7" here would put every
+     * CI-published panel in a store with no channel for it. */
+    ok(store_url_set_id("0.1.1+7c0eacd6.4dfa0c7", id, sizeof(id))
+       && !strcmp(id, "7c0eacd6"),
+       "with a build attached the set is the part before the dot");
+    ok(store_url_set_id("0.1.1+7c0eacd6.dev", id, sizeof(id))
+       && !strcmp(id, "7c0eacd6"),
+       "and the same for a hand build");
+    ok(!store_url_set_id("0.1.1+.dev", id, sizeof(id)) && id[0] == '\0',
+       "a build with no set in front of it is not a set");
+}
+
+static void builds(void)
+{
+    char b[16];
+
+    ok(store_url_build("0.1.1+7c0eacd6.4dfa0c7", b, sizeof(b))
+       && !strcmp(b, "4dfa0c7"),
+       "the build is what follows the dot - the commit CI composed it from");
+    ok(store_url_build("0.1.1+7c0eacd6.dev", b, sizeof(b)) && !strcmp(b, "dev"),
+       "or dev, for anything composed without one");
+    ok(!store_url_build("0.1.0+1cb10bdc", b, sizeof(b)) && b[0] == '\0',
+       "the older form has no build, and says so rather than inventing one");
+    ok(!store_url_build("0.1.1+7c0eacd6.", b, sizeof(b)),
+       "a trailing dot with nothing after it is not a build");
+    ok(!store_url_build("4dfa0c7", b, sizeof(b)), "no set, no build");
+    ok(!store_url_build(NULL, b, sizeof(b)), "and neither is nothing");
+
+    /* The rule the hold rests on: dev holds, a CI build follows, the older
+     * form follows (it is what every image before OTA-5 says about itself),
+     * and dev is the whole word. */
+    ok(store_url_dev_build("0.1.1+7c0eacd6.dev"), "a hand build holds");
+    ok(store_url_dev_build("0.1.0+uncomposed.dev"),
+       "a bare idf.py build is a hand build too");
+    ok(!store_url_dev_build("0.1.1+7c0eacd6.4dfa0c7"),
+       "a CI-published image never holds by itself");
+    ok(!store_url_dev_build("0.1.0+1cb10bdc"),
+       "an image from before the build was stamped follows, as it always did");
+    ok(!store_url_dev_build("0.1.1+7c0eacd6.devel"), "dev is the whole word");
+    ok(!store_url_dev_build(NULL), "nothing is not a hand build");
+
+    /* esp_app_desc_t.version is 32 bytes including the NUL. The longest form
+     * the composer produces is base + '+' + eight hex + '.' + seven hex, and
+     * plugc.py refuses one that does not fit; this is the same arithmetic
+     * on the string a panel actually compares. */
+    ok(strlen("10.10.10+7c0eacd6.4dfa0c7") <= 31,
+       "the longest version the composer stamps fits the descriptor");
 }
 
 static void apps(void)
@@ -127,6 +178,7 @@ int main(void)
 {
     urls();
     sets();
+    builds();
     apps();
     targets();
     printf("panel store urls: %d checks, %d failures\n", checks, fails);
