@@ -22,6 +22,27 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 CONFIG_FREERTOS_HZ=1000
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 
+# @req DEV-13
+# Seen on dlc35010r, 2026-09-03, on the v6.1 image's first boot - before any
+# app code ran, a few seconds after WiFi's own <ba-add> block-ack setup:
+#   ESP_ERROR_CHECK failed: esp_err_t 0x101 (ESP_ERR_NO_MEM)
+#   file: esp_phy/src/phy_common.c line 126, func: phy_track_pll_init
+#   expression: esp_timer_create(&phy_track_pll_timer_args, ...)
+#   abort() was called ... Rebooting...
+# and again ~24 s into the second boot. phy_track_pll_init() creates one
+# periodic esp_timer to keep WiFi/BT PLL parameters synchronised over time
+# and temperature; on this board it is failing to allocate that timer from
+# internal RAM at the exact moment WiFi's own post-association buffers peak,
+# and ESP-IDF treats that as fatal rather than skipping the feature.
+# CONFIG_ESP_PHY_DISABLE_PLL_TRACK removes phy_track_pll_init() from the
+# build entirely - the one call site that aborts the board - at the cost of
+# PLL drift no longer being tracked, which matters far less than a periodic
+# hard reboot. This is a hypothesis about the trigger (internal-RAM pressure
+# at WiFi association), not a measurement: ctrl_channel.c's new `heap_int`
+# figure is what would confirm or rule it out, and this setting is the
+# mitigation regardless of which it turns out to be.
+CONFIG_ESP_PHY_DISABLE_PLL_TRACK=y
+
 # The PSRAM block that used to live here is now in sdkconfig.defaults.esp32s3,
 # because it describes the S3 board's package and not every part this project
 # builds for. IDF reads sdkconfig.defaults.<target> alongside this file, so the

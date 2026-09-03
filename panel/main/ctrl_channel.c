@@ -510,8 +510,8 @@ void ctrl_service(void)
  *
  * What is in it, and why each one rather than a list somebody liked:
  *
- * - `heap_min` before `heap`. The current free heap bounces with whatever is on
- *   screen, so a sample of it says almost nothing; esp_get_minimum_free_heap_size()
+ * - `heap_min` alongside `heap`. The current free heap bounces with whatever
+ *   is on screen, so a sample of it says almost nothing; esp_get_minimum_free_heap_size()
  *   is a monotonic low-water mark and is the thing a slow leak actually moves.
  *   Both are published because the floor is the diagnosis and the current value
  *   is the context that makes it readable.
@@ -519,6 +519,15 @@ void ctrl_service(void)
  *   failures with different fixes, and this project has already been bitten by
  *   treating them alike - cap_https samples exactly these two at open=begin for
  *   that reason.
+ * - `heap_int` beside `heap`, for the same reason one arena over: `heap` is
+ *   MALLOC_CAP_DEFAULT, which HW-14 folded 8 MB of PSRAM into, so a board can
+ *   read "megabytes free" while the pool a FreeRTOS task stack or an
+ *   esp_timer control block actually needs - MALLOC_CAP_INTERNAL, PSRAM
+ *   cannot back either - is the one running out. Seen on dlc35010r,
+ *   2026-09-03: `esp_timer_create` aborting the whole board from inside
+ *   ESP-IDF's own PHY driver, and a composed transport's client task
+ *   failing to start, both right as WiFi's post-association buffers peak -
+ *   a question `heap` alone cannot answer and `heap_int` might. @req DEV-13
  * - the LVGL pool separately. It is a different arena: lumilang.c's widgets come
  *   out of a slab lv_mem_monitor() owns, not the general allocator, so a leak
  *   there looks nothing like a heap leak and is invisible in the numbers above.
@@ -543,16 +552,44 @@ bool ctrl_health(char *out, size_t n)
     int wrote = snprintf(
         out, n,
         "{\"up_ms\":%lld,\"reset\":%d,"
-        "\"heap\":%u,\"heap_min\":%u,\"heap_big\":%u,"
+        "\"heap\":%u,\"heap_min\":%u,\"heap_big\":%u,\"heap_int\":%u,"
         "\"lv_used\":%u,\"lv_free\":%u,\"lv_big\":%u,\"lv_frag_pct\":%u}",
         (long long) (esp_timer_get_time() / 1000),
         (int) esp_reset_reason(),
         (unsigned) esp_get_free_heap_size(),
         (unsigned) esp_get_minimum_free_heap_size(),
         (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT),
+        (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
         (unsigned) (m.total_size - m.free_size), (unsigned) m.free_size,
         (unsigned) m.free_biggest_size, (unsigned) m.frag_pct);
     return wrote > 0 && (size_t) wrote < n;
+}
+
+/* The same line, said on the console whether or not anyone asked HEALTH and
+ * whether or not MQTT is even composed in. @req DEV-12 @req DEV-13
+ *
+ * DEV-12's own reasoning above already named the gap this closes: "a board
+ * that has been up for three days is the only thing that can say whether it
+ * is leaking, and until now it had no way to say so". HEALTH and up/health
+ * both answer only when asked; this is what makes the answer show up in a
+ * boot log nobody had to request in advance - which is exactly the log a
+ * crash review reads after the fact, as it did for the internal-RAM
+ * hypothesis behind the CONFIG_ESP_PHY_DISABLE_PLL_TRACK note in
+ * sdkconfig.defaults. One esp_timer, created once here at boot before
+ * anything is under memory pressure, same as tap_release and swipe_step
+ * above it. */
+#ifndef CTRL_HEALTH_LOG_MS
+#define CTRL_HEALTH_LOG_MS (30 * 1000)
+#endif
+static esp_timer_handle_t s_health_log_timer;
+
+static void health_log_cb(void *arg)
+{
+    (void) arg;
+    char line[192];
+    if (ctrl_health(line, sizeof(line))) {
+        ESP_LOGI(TAG, "%s", line);
+    }
 }
 
 /* ---------- command parsing ---------- */
@@ -818,6 +855,19 @@ esp_err_t ctrl_init(void)
         .name = "swipe_step",
     };
     err = esp_timer_create(&sargs, &s_swipe_timer);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    const esp_timer_create_args_t hargs = {
+        .callback = health_log_cb,
+        .name = "health_log",
+    };
+    err = esp_timer_create(&hargs, &s_health_log_timer);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = esp_timer_start_periodic(s_health_log_timer, CTRL_HEALTH_LOG_MS * 1000ULL);
     if (err != ESP_OK) {
         return err;
     }

@@ -320,36 +320,73 @@ static esp_err_t start_client(void)
 #ifndef MQTT_LINK_WAIT_MS
 #define MQTT_LINK_WAIT_MS 1000
 #endif
+/* How many times start_client() may fail before this plugin stops trying and
+ * waits for a person. @req DEV-13
+ *
+ * Seen on dlc35010r, 2026-09-03, on the first boot of the v6.1 image:
+ * `E mqtt_client: Error create mqtt task` / `mqtt-link: link is up but the
+ * client would not start (ESP_FAIL)`, landing in the same second the boot
+ * log shows WiFi's own post-association buffer churn (`<ba-add>` events,
+ * DHCP) - not a broker or credential problem, a timing collision over
+ * internal RAM that a plugin retrying at the same 1 s cadence it already
+ * waits at should simply out-wait. Before this, one collision cost the
+ * panel MQTT for the rest of the boot - the exact failure DEV-13's
+ * "waits for the link" fix exists to avoid, just one step later. This is a
+ * hypothesis about the collision, not yet a measurement of free heap at the
+ * moment of failure; a fix that needs one is a report under ~/research/,
+ * not this comment. */
+#ifndef MQTT_LINK_START_RETRY_MAX
+#define MQTT_LINK_START_RETRY_MAX 5
+#endif
 static bool s_waiting;
+static int s_start_retries;
 
 static bool wait_for_link(void)
 {
     esp_err_t link = cap_tcp_up();
     if (link == ESP_ERR_INVALID_STATE) {
-        return true;                 /* still waiting */
+        return true;                 /* still waiting for an address */
     }
-    s_waiting = false;
     if (link != ESP_OK) {
         /* Not the "no address yet" case - the stack itself refused to start,
-         * which another second will not fix. Said once, same as a client that
-         * would not start below, and the wakeup dropped rather than spun
-         * forever on an answer that will not change. */
+         * which another second will not fix. Said once, and the wakeup
+         * dropped rather than spun forever on an answer that will not
+         * change. */
+        s_waiting = false;
         ESP_LOGE(TAG, "network stack would not start (%s)", esp_err_to_name(link));
         cap_control_note("mqtt  failed: %s", esp_err_to_name(link));
         plug_every(0);
         return false;
     }
     esp_err_t err = start_client();
-    if (err != ESP_OK) {
-        /* The link arrived and the client did not: memory, most likely. Said
-         * on the glass and on the console, and the wakeup is dropped rather
-         * than left retrying a start that allocates. A person can PLUGSTART
-         * this plugin again once whatever ate the heap is gone. */
-        ESP_LOGE(TAG, "link is up but the client would not start (%s)",
-                 esp_err_to_name(err));
-        cap_control_note("mqtt  failed: %s", esp_err_to_name(err));
-        plug_every(0);
+    if (err == ESP_OK) {
+        s_waiting = false;
+        return false;
     }
+    s_start_retries++;
+    if (s_start_retries < MQTT_LINK_START_RETRY_MAX) {
+        /* Still waiting: tick() calls back at the same MQTT_LINK_WAIT_MS
+         * cadence init() already armed, no re-arm needed here. The console
+         * note still said "waiting for a link" from init() - true when it
+         * was written, wrong from here on: the link is up and it is the
+         * client that would not start. NET-3 is what a person standing at
+         * the panel reads, so the retry gets its own line rather than
+         * leaving the stale one. */
+        ESP_LOGW(TAG, "client would not start (%s), retrying (%d/%d)",
+                 esp_err_to_name(err), s_start_retries, MQTT_LINK_START_RETRY_MAX);
+        cap_control_note("mqtt  retrying (%d/%d): %s",
+                          s_start_retries, MQTT_LINK_START_RETRY_MAX,
+                          esp_err_to_name(err));
+        return true;
+    }
+    /* Retries spent: whatever this is, a second is not fixing it. Said on
+     * the glass and on the console, and the wakeup dropped. A person can
+     * PLUGSTART this plugin again once whatever ate the heap is gone. */
+    s_waiting = false;
+    ESP_LOGE(TAG, "client would not start after %d tries (%s)",
+             MQTT_LINK_START_RETRY_MAX, esp_err_to_name(err));
+    cap_control_note("mqtt  failed: %s", esp_err_to_name(err));
+    plug_every(0);
     return false;
 }
 
@@ -371,23 +408,19 @@ static esp_err_t init(void)
         return ESP_ERR_INVALID_STATE;
     }
 
-    /* The stack, not a socket. Every capability that needs one calls this
-     * rather than assuming the application did. */
-    esp_err_t err = cap_tcp_up();
-    if (err == ESP_ERR_INVALID_STATE) {
-        /* No address yet - see wait_for_link(). Started, and waiting, is
-         * what a person looking at the panel is told (NET-3), so a panel that
-         * never connects reads as "waiting for a link" and not as nothing. */
-        s_waiting = true;
-        ESP_LOGI(TAG, "no address yet; connecting when one arrives");
-        cap_control_note("mqtt  waiting for a link");
-        plug_every(MQTT_LINK_WAIT_MS);
-        return ESP_OK;
-    }
-    if (err != ESP_OK) {
-        return err;
-    }
-    return start_client();
+    /* Always defer to wait_for_link(), even when cap_tcp_up() would already
+     * answer ESP_OK: that path used to call start_client() here directly and
+     * propagate a failure to plug_start_all(), which PLG-37 then drops the
+     * plugin for - the same loss DEV-13 exists to avoid, just from the other
+     * starting condition. One shared retry path costs at most
+     * MQTT_LINK_WAIT_MS of extra latency on the already-up case, which
+     * DEV-13's own reasoning already called a reasonable cadence. */
+    s_waiting = true;
+    s_start_retries = 0;
+    ESP_LOGI(TAG, "connecting when the link is up");
+    cap_control_note("mqtt  waiting for a link");
+    plug_every(MQTT_LINK_WAIT_MS);
+    return ESP_OK;
 }
 
 static void stop(void)
