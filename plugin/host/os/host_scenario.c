@@ -286,6 +286,7 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
  *
  * @req LAB-1
  * @req LAB-6
+ * @req LAB-13
  *
  * A step that wanted to touch something below the fold used to say how far to
  * drag, and that number was a fact about the document's current height rather

@@ -116,7 +116,7 @@ static volatile bool s_scroll_pending;
  * is today. The host tier's scenario runner grew the same step for the same
  * reason (plugin/host/os/host_scenario.c, `scroll_to`), and both call LVGL's
  * own lv_obj_scroll_to_view_recursive() rather than either of them working out
- * a distance. @req LAB-1 @req UI-15 */
+ * a distance. @req LAB-1 @req UI-15 @req LAB-13 */
 static volatile bool s_scroll_to_view;
 
 /* Set while handling a "!"-prefixed command. */
