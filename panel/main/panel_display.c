@@ -347,6 +347,17 @@ static void tick(void *arg)
 static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io)
 {
     if (c->bus == PANEL_BUS_I80) {
+#if !SOC_LCD_I80_SUPPORTED
+        /* The same shape as the rgb refusal below, and for the same reason:
+         * a part without the peripheral has nothing here to enable. The C3
+         * has no i80 LCD unit at all, so esp_lcd_i80_bus_config_t does not
+         * exist in its headers and this file did not compile for it - which
+         * is why the only C3 build that has ever existed is the emulator's,
+         * where panel_display.c is left out entirely. */
+        ESP_LOGE(TAG, "this configuration is an i80 panel and this chip has "
+                      "no i80 lcd peripheral to drive one with");
+        return ESP_ERR_NOT_SUPPORTED;
+#else
         esp_lcd_i80_bus_config_t bus = {
             .clk_src = LCD_CLK_SRC_DEFAULT,
             .dc_gpio_num = c->sig[2],
@@ -379,6 +390,7 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
                           .dc_dummy_level = 0, .dc_data_level = 1},
         };
         return esp_lcd_new_panel_io_i80(h, &iocfg, io);
+#endif
     }
 
     spi_bus_config_t bus = {

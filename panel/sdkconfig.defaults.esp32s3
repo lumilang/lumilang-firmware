@@ -1,0 +1,31 @@
+# The S3 board's PSRAM, and only the S3's. IDF reads sdkconfig.defaults.<target>
+# after sdkconfig.defaults for whatever IDF_TARGET is being built, so these
+# lines reach the S3 exactly as they did when they sat in the shared file, and
+# reach no other part.
+#
+# They were in the shared file, and that was a bug with a measurable cost. On
+# the classic ESP32 CONFIG_SPIRAM=y links esp_psram's initialisation into IRAM,
+# and that part's iram0_0_seg is 128 KiB against a Wi-Fi stack that already
+# wants 36 KiB of it: the panel overflowed iram0_0_seg by 5,620 bytes and could
+# not be linked for IDF_TARGET=esp32 at all. Turning PSRAM off is worth exactly
+# those 5,620 bytes and clears it. CONFIG_SPIRAM_MODE_OCT is not even a symbol
+# outside the S3 and the C3, so every non-S3 build also printed
+# "unknown kconfig symbol 'SPIRAM_MODE_OCT' assigned to 'y'" and carried on -
+# a configuration line that looked applied and was not.
+#
+# The 3.5" board's efuse says psram_cap 8M, vendor AP_3v3 - eight megabytes of
+# PSRAM inside the package. Every build before this asked the wrong way and
+# reported it missing:
+#
+#   E quad_psram: PSRAM chip is not connected, or wrong PSRAM line mode
+#
+# which is what a quad build says about an octal part, because the mode is a
+# compile-time choice and each is invisible to the other. An 8 MB in-package
+# part on an S3 is octal.
+#
+# IGNORE_NOTFOUND because the same image should still boot on an S3 board that
+# genuinely has none: absent PSRAM is a smaller display buffer, not a failure.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
