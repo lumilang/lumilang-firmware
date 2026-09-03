@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""What a flash actually writes, asserted on the files mksite.py produces.
+
+@req WEB-4
+@req PROV-1
+
+The defect: flashing a panel over USB erased its Wi-Fi credentials. The storage
+was never at fault - panel_wifi.c puts `ssid` and `pass` in NVS and they
+survive a reboot and an OTA update. The merged image the flashing page served
+was written from offset 0 with every gap between its parts filled 0xFF, `nvs`
+sits at 0x9000 in one of those gaps, and 0xFF is erased flash.
+
+So this suite does not check that a manifest looks multi-part. It runs both
+flash sequences into a flash image that has real credentials in it and asserts
+what is left afterwards, because that is the only form of this claim that can
+fail honestly. The old sequence is kept and asserted to destroy exactly what
+the new one keeps: a harness in which both arms pass is a harness that has
+stopped measuring anything.
+
+What is faked, and what is not:
+
+  * The write is modelled as "bytes appear at their offset". That is what
+    esptool-js does for each entry of writeFlash's fileArray, and esp-web-tools
+    10.4.0 passes eraseAll: false, so no sector outside a part is touched.
+  * The partition table is the real one for panel/partitions.csv, built by
+    ESP-IDF, and test_partition_table_matches_the_layout checks it still says
+    what that file says rather than letting a checked-in binary drift.
+  * testdata/nvs-fixture.bin is a real NVS partition made by ESP-IDF's
+    nvs_partition_gen.py from testdata/nvs-fixture.csv. Its `pass` value is the
+    string "flash-must-not-erase-me", which is the assertion rather than a
+    credential.
+  * The bootloader and app stand-ins are the smallest thing that carries an
+    esp_image_header_t and (for the app) the esp_app_desc_t mksite.py reads.
+    Nothing here needs them to be real code; the offsets and the header bytes
+    that carry flash mode, size and frequency are what is under test.
+
+The whole thing was first run against the artefacts of a real esp32s3 panel
+build, with the merged image produced by `esptool merge_bin @flash_args` and
+the NVS read back by ESP-IDF's nvs_tool.py. It agreed with this, which is why
+this is allowed to be the fast version that runs on every push.
+"""
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "tools" / "testdata"
+MKSITE = ROOT / "tools" / "mksite.py"
+
+FLASH_BYTES = 0x800000
+NVS_OFF, NVS_LEN = 0x9000, 0x6000
+OTA_OFF, OTA_LEN = 0xf000, 0x2000
+SSID = b"THIS-IS-A-TEST-FIXTURE"
+PASS = b"flash-must-not-erase-me"
+HANDOFF = b"dlc35010r"
+
+# esp_image_header_t byte 2 is the SPI flash mode and byte 3 packs size and
+# frequency. dio / 16 MB / 80 MHz is what panel/sdkconfig produces and what
+# `esptool merge_bin` was baking into the merged image's own header.
+FLASH_MODE, FLASH_SIZE_FREQ = 0x02, 0x4F
+
+failures = []
+
+
+def check(name, ok, detail=""):
+    print(f"  {'ok  ' if ok else 'FAIL'}  {name}" + (f"  — {detail}" if detail else ""))
+    if not ok:
+        failures.append(name)
+
+
+# --------------------------------------------------------------- stand-in bits
+
+def app_image(version="0.1.0+testpage", project="panel", pad=0x400):
+    """The smallest thing mksite.py accepts as an application image."""
+    b = bytearray(b"\0" * pad)
+    b[0] = 0xE9
+    b[1] = 1
+    b[2] = FLASH_MODE
+    b[3] = FLASH_SIZE_FREQ
+    struct.pack_into("<I", b, 0x20, 0xABCD5432)
+    b[0x20 + 16:0x20 + 16 + len(version)] = version.encode()
+    b[0x20 + 48:0x20 + 48 + len(project)] = project.encode()
+    return bytes(b)
+
+
+def bootloader_image(pad=0x4000):
+    b = bytearray(b"\0" * pad)
+    b[0] = 0xE9
+    b[1] = 1
+    b[2] = FLASH_MODE
+    b[3] = FLASH_SIZE_FREQ
+    return bytes(b)
+
+
+def flasher_args(files):
+    return json.dumps({
+        "write_flash_args": ["--flash_mode", "dio", "--flash_size", "16MB",
+                             "--flash_freq", "80m"],
+        "flash_settings": {"flash_mode": "dio", "flash_size": "16MB",
+                           "flash_freq": "80m"},
+        "flash_files": files,
+    }, indent=2)
+
+
+def parts_dir(root, name="panel-esp32s3", files=None, drop=()):
+    """A published multi-part flash, in the layout ESP-IDF names it in."""
+    files = files or {
+        "0x0": "bootloader/bootloader.bin",
+        "0x8000": "partition_table/partition-table.bin",
+        "0xf000": "ota_data_initial.bin",
+        "0x20000": "panel.bin",
+    }
+    d = root / "firmware" / name
+    (d / "bootloader").mkdir(parents=True, exist_ok=True)
+    (d / "partition_table").mkdir(parents=True, exist_ok=True)
+    (d / "flasher_args.json").write_text(flasher_args(files))
+    content = {
+        "bootloader/bootloader.bin": bootloader_image(),
+        "partition_table/partition-table.bin":
+            (DATA / "panel-partition-table.bin").read_bytes(),
+        "ota_data_initial.bin": b"\xff" * OTA_LEN,
+        "panel.bin": app_image(),
+    }
+    for rel in set(files.values()):
+        if rel in drop:
+            continue
+        (d / rel).write_bytes(content[rel])
+    return d
+
+
+def site(root, with_parts=True, **kw):
+    """The firmware directory CI assembles, in the shape the pages job leaves it.
+
+    The merged `panel-esp32s3.bin` is published too - a bench still wants one
+    for `esptool write_flash 0x0` - so this fixture carries both shapes for one
+    chip family, which is the case the page has to resolve the right way round.
+    """
+    fw = root / "firmware"
+    fw.mkdir(parents=True, exist_ok=True)
+    (fw / "panel-ota-esp32s3.bin").write_bytes(app_image())
+    (fw / "probe-esp32.bin").write_bytes(app_image(project="probe"))
+    if with_parts:
+        d = parts_dir(root, **kw)
+        (fw / "panel-esp32s3.bin").write_bytes(
+            merged_from([{"path": rel, "offset": int(off, 16)}
+                         for off, rel in json.loads(
+                             (d / "flasher_args.json").read_text())
+                         ["flash_files"].items()], d))
+    return root
+
+
+def run_mksite(root):
+    return subprocess.run([sys.executable, str(MKSITE), str(root)],
+                          capture_output=True, text=True)
+
+
+# ------------------------------------------------------------- the flash model
+
+def ota_data_entry(slot):
+    """One ota_data sector selecting `slot`, as esp_ota_set_boot_partition writes it."""
+    seq = (slot + 1).to_bytes(4, "little")
+    crc = (zlib.crc32(seq, 0xFFFFFFFF) & 0xFFFFFFFF).to_bytes(4, "little")
+    return seq + b"\xff" * 20 + (0xFFFFFFFF).to_bytes(4, "little") + crc
+
+
+def booted_slot(flash):
+    """Which app slot this ota_data sends the bootloader to."""
+    best = None
+    for base in (OTA_OFF, OTA_OFF + 0x1000):
+        e = bytes(flash[base:base + 32])
+        seq = int.from_bytes(e[0:4], "little")
+        if seq == 0xFFFFFFFF:
+            continue
+        if int.from_bytes(e[28:32], "little") != \
+                (zlib.crc32(e[0:4], 0xFFFFFFFF) & 0xFFFFFFFF):
+            continue
+        best = seq if best is None else max(best, seq)
+    return 0 if best is None else (best - 1) % 2
+
+
+def board_in_the_field():
+    """Erased flash, credentials in NVS, and running out of ota_1."""
+    f = bytearray(b"\xff" * FLASH_BYTES)
+    f[NVS_OFF:NVS_OFF + NVS_LEN] = (DATA / "nvs-fixture.bin").read_bytes()
+    f[OTA_OFF:OTA_OFF + 32] = ota_data_entry(1)
+    return f
+
+
+def apply_parts(flash, manifest_dir, build):
+    """Write a manifest's parts the way esptool-js writes writeFlash's fileArray."""
+    for p in build["parts"]:
+        blob = (manifest_dir / p["path"]).read_bytes()
+        flash[p["offset"]:p["offset"] + len(blob)] = blob
+    return flash
+
+
+def merged_from(parts, manifest_dir):
+    """What `esptool merge_bin` produces: one blob, gaps filled 0xFF."""
+    end = max(p["offset"] + (manifest_dir / p["path"]).stat().st_size
+              for p in parts)
+    blob = bytearray(b"\xff" * end)
+    for p in parts:
+        b = (manifest_dir / p["path"]).read_bytes()
+        blob[p["offset"]:p["offset"] + len(b)] = b
+    return bytes(blob)
+
+
+def nvs_of(flash):
+    return bytes(flash[NVS_OFF:NVS_OFF + NVS_LEN])
+
+
+# -------------------------------------------------------------------- the tests
+
+def test_partition_table_matches_the_layout():
+    """The checked-in table still says what panel/partitions.csv says.
+
+    A binary fixture that has drifted from the file it was built from would let
+    every offset assertion below pass while testing the wrong board.
+    """
+    sys.path.insert(0, str(ROOT / "tools"))
+    import mksite
+    table = {label: (off, size) for label, _t, _s, off, size
+             in mksite.partition_table(
+                 (DATA / "panel-partition-table.bin").read_bytes())}
+    csv = {}
+    for line in (ROOT / "panel" / "partitions.csv").read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        f = [c.strip() for c in line.split(",")]
+        if len(f) >= 5 and f[0] and not f[0].lower().startswith("name"):
+            csv[f[0]] = (int(f[3], 0), int(f[4], 0))
+    check("the fixture partition table is panel/partitions.csv",
+          table == csv, f"{len(table)} entries")
+    check("nvs is where the defect said it was",
+          table.get("nvs") == (0x9000, 0x6000), str(table.get("nvs")))
+
+
+def test_panel_is_published_as_parts():
+    with tempfile.TemporaryDirectory() as t:
+        root = site(Path(t))
+        r = run_mksite(root)
+        check("mksite.py accepts a parts directory", r.returncode == 0,
+              r.stderr.strip()[-200:])
+        if r.returncode != 0:
+            return
+        hidden = root / "cvsfl"
+        m = json.loads((hidden / "panel-manifest.json").read_text())
+        if not m["builds"]:
+            check("the panel is offered at all", False, "no builds in the manifest")
+            return
+        build = m["builds"][0]
+        offs = [p["offset"] for p in build["parts"]]
+        check("the panel manifest is multi-part", len(build["parts"]) == 4,
+              f"{len(build['parts'])} part(s)")
+        check("the parts are at the offsets flasher_args.json named",
+              offs == [0x0, 0x8000, 0xf000, 0x20000],
+              ", ".join(hex(o) for o in offs))
+        check("no part starts at 0 and runs past the partition table",
+              build["parts"][0]["offset"] + (hidden / build["parts"][0]["path"])
+              .stat().st_size <= 0x8000)
+        check("every part it names was published beside it",
+              all((hidden / p["path"]).is_file() for p in build["parts"]))
+        check("the deliberate wipe is still on offer",
+              m["new_install_prompt_erase"] is True)
+        # The merged image is published beside the parts. Only one of them may
+        # be offered for a chip family, and it has to be the parts: esp-web-
+        # tools takes the first build matching the chip and would otherwise
+        # flash the blob that started all this.
+        check("one build per chip family, even with both shapes published",
+              len(m["builds"]) == 1, f"{len(m['builds'])} build(s)")
+        check("the parts win over the merged image published beside them",
+              all(p["path"].startswith("firmware/panel-esp32s3/")
+                  for p in build["parts"]))
+        # The probe keeps the old shape on purpose: nothing on the chip is
+        # worth keeping when it is the first thing flashed onto a board.
+        pm = json.loads((hidden / "probe-manifest.json").read_text())
+        check("the probe is still published merged, from offset 0",
+              [p["offset"] for p in pm["builds"][0]["parts"]] == [0])
+        return hidden, build
+
+
+def test_the_old_shape_destroys_what_the_new_one_keeps():
+    """Both sequences, on one board, with the credentials actually in NVS."""
+    with tempfile.TemporaryDirectory() as t:
+        root = site(Path(t))
+        r = run_mksite(root)
+        if r.returncode != 0:
+            check("mksite.py ran", False, r.stderr.strip()[-200:])
+            return
+        hidden = root / "cvsfl"
+        builds = json.loads((hidden / "panel-manifest.json").read_text())["builds"]
+        if not builds:
+            check("the panel is offered at all", False, "no builds in the manifest")
+            return
+        build = builds[0]
+
+        before = board_in_the_field()
+        check("the board under test has credentials to lose",
+              SSID in nvs_of(before) and PASS in nvs_of(before)
+              and HANDOFF in nvs_of(before))
+        check("...and is running the other app slot",
+              booted_slot(before) == 1)
+
+        # OLD — one merged blob at offset 0, which is what the page served.
+        merged = (hidden / "firmware" / "panel-esp32s3.bin").read_bytes()
+        old = board_in_the_field()
+        old[0:len(merged)] = merged
+        check("OLD: a merged image spans the nvs partition",
+              len(merged) > NVS_OFF + NVS_LEN, f"{len(merged)} bytes")
+        check("OLD: it is 0xFF over the whole of nvs",
+              all(b == 0xFF for b in merged[NVS_OFF:NVS_OFF + NVS_LEN]))
+        check("OLD: the credentials are gone after it is written",
+              PASS not in nvs_of(old) and SSID not in nvs_of(old))
+        check("OLD: the probe's handoff is gone with them",
+              HANDOFF not in nvs_of(old))
+
+        # NEW — each part at its own offset.
+        new = apply_parts(board_in_the_field(), hidden, build)
+        check("NEW: nvs is byte-identical to what was there before",
+              nvs_of(new) == nvs_of(before))
+        check("NEW: the credentials survive the flash",
+              SSID in nvs_of(new) and PASS in nvs_of(new))
+        check("NEW: so does the probe's handoff",
+              HANDOFF in nvs_of(new))
+        check("NEW: the app was written where the table puts ota_0",
+              bytes(new[0x20000:0x20001]) == b"\xe9")
+        check("NEW: the flash mode, size and frequency are the merged image's",
+              bytes(new[2:4]) == bytes(merged[2:4])
+              == bytes([FLASH_MODE, FLASH_SIZE_FREQ]))
+
+        # otadata is the trap in the other direction, so it is asserted in the
+        # only way that can fail: by taking it out and watching the board keep
+        # booting the slot the flash did not write.
+        check("NEW: otadata is written, so the board boots the slot just flashed",
+              booted_slot(new) == 0)
+        without = apply_parts(board_in_the_field(), hidden,
+                              {"parts": [p for p in build["parts"]
+                                         if p["offset"] != OTA_OFF]})
+        check("...and without it the board would keep booting ota_1, "
+              "which is what a flash that appears to do nothing looks like",
+              booted_slot(without) == 1)
+
+
+def test_a_blank_board_still_comes_up():
+    with tempfile.TemporaryDirectory() as t:
+        root = site(Path(t))
+        r = run_mksite(root)
+        if r.returncode != 0:
+            check("mksite.py ran", False, r.stderr.strip()[-200:])
+            return
+        hidden = root / "cvsfl"
+        builds = json.loads((hidden / "panel-manifest.json").read_text())["builds"]
+        if not builds:
+            check("the panel is offered at all", False, "no builds in the manifest")
+            return
+        build = builds[0]
+        blank = bytearray(b"\xff" * FLASH_BYTES)
+        f = apply_parts(blank, hidden, build)
+        check("a blank board gets a bootloader at 0x0",
+              bytes(f[0:1]) == b"\xe9")
+        check("...a partition table at 0x8000",
+              bytes(f[0x8000:0x8002]) == b"\xaa\x50")
+        check("...an app in ota_0", bytes(f[0x20000:0x20001]) == b"\xe9")
+        check("...and boots it, because otadata was written",
+              booted_slot(f) == 0)
+        check("...with nvs left erased, which is what provisioning expects",
+              all(b == 0xFF for b in nvs_of(f)))
+
+
+def test_a_flash_that_would_erase_nvs_is_refused():
+    """The check has to be able to fail, so it is shown failing."""
+    with tempfile.TemporaryDirectory() as t:
+        root = Path(t)
+        site(root, with_parts=False)
+        # The old shape, expressed as a parts directory: the app moved down to
+        # 0x8000 so that writing it covers nvs. This is the manifest the page
+        # served for months, and it must not be publishable now.
+        d = parts_dir(root, files={"0x0": "bootloader/bootloader.bin",
+                                   "0x8000": "panel.bin",
+                                   "0xf000": "ota_data_initial.bin"})
+        (d / "panel.bin").write_bytes(app_image(pad=0x40000))
+        (d / "partition_table" / "partition-table.bin").write_bytes(
+            (DATA / "panel-partition-table.bin").read_bytes())
+        r = run_mksite(root)
+        check("a manifest whose parts cover nvs is refused",
+              r.returncode != 0 and "nvs" in (r.stdout + r.stderr),
+              (r.stdout + r.stderr).strip().splitlines()[-1][:120]
+              if r.returncode != 0 else "it was published")
+
+
+def test_a_flash_that_skips_otadata_is_refused():
+    with tempfile.TemporaryDirectory() as t:
+        root = Path(t)
+        site(root, with_parts=False)
+        parts_dir(root, files={"0x0": "bootloader/bootloader.bin",
+                               "0x8000": "partition_table/partition-table.bin",
+                               "0x20000": "panel.bin"})
+        r = run_mksite(root)
+        check("a manifest that writes no otadata is refused",
+              r.returncode != 0 and "otadata" in (r.stdout + r.stderr),
+              (r.stdout + r.stderr).strip().splitlines()[-1][:120]
+              if r.returncode != 0 else "it was published")
+
+
+def test_a_missing_part_is_refused():
+    with tempfile.TemporaryDirectory() as t:
+        root = Path(t)
+        site(root, with_parts=False)
+        parts_dir(root, drop=("ota_data_initial.bin",))
+        r = run_mksite(root)
+        # The message matters, not only the exit code: with a zero-length part
+        # the otadata check below refuses this too, and "it was refused for
+        # some reason" would let the guard that names the actual fault rot
+        # away unnoticed.
+        check("a part named but not published is refused, and named",
+              r.returncode != 0
+              and "not published beside it" in (r.stdout + r.stderr)
+              and "ota_data_initial.bin" in (r.stdout + r.stderr),
+              (r.stdout + r.stderr).strip().splitlines()[-1][:120]
+              if r.returncode != 0 else "it was published")
+
+
+def main():
+    for fn in (test_partition_table_matches_the_layout,
+               test_panel_is_published_as_parts,
+               test_the_old_shape_destroys_what_the_new_one_keeps,
+               test_a_blank_board_still_comes_up,
+               test_a_flash_that_would_erase_nvs_is_refused,
+               test_a_flash_that_skips_otadata_is_refused,
+               test_a_missing_part_is_refused):
+        print(f"{fn.__name__}:")
+        fn()
+    print()
+    if failures:
+        print(f"FAILED: {len(failures)}")
+        for f in failures:
+            print(f"  {f}")
+        return 1
+    print("ok — the flash writes four spans and nvs is not one of them")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
