@@ -1,0 +1,283 @@
+/*
+ * mqtt-link — the control channel, carried over a broker.
+ *
+ * There is no second protocol here and that is the whole point. The panel
+ * already speaks a line protocol that espsim, the test harness and the MCP
+ * server all parse; this plugin moves those same lines over MQTT instead of
+ * over the console UART. A command arrives as the payload of one message and
+ * goes into the same parser the UART reader feeds; every `@@` line the device
+ * says while answering comes back out as one message on the reply topic. An
+ * agent cannot tell which transport answered, because nothing above the
+ * transport changed.
+ *
+ * Two topics, from the layout mosquitto's ACL already freezes:
+ *
+ *     disp/<id>/dn/ctrl   server -> panel, one control line per message
+ *     disp/<id>/up/ctrl   panel -> server, one `@@` reply line per message
+ *
+ * `%u` in that ACL is the authenticated username, which is the device id, so a
+ * panel physically cannot write another panel's topic and cannot write its own
+ * `dn/` - it can be driven, and it cannot forge being driven.
+ *
+ * Why a plugin and not the core: the console UART is a property of the board -
+ * it exists whether anyone asks for it and it reaches only somebody already
+ * holding the panel. Dialing out to a named broker with a credential is not a
+ * property of the board, it is a decision about who may drive this panel, and
+ * that is exactly the kind of decision this tree composes rather than
+ * configures. A set composed without this plugin carries no MQTT client, no
+ * broker address, no credential and no CA, and the core names none of them.
+ * What stays core is the channel itself and the console strip that shows it
+ * being used (NET-3) - a plugin may add a way in, and may not remove the
+ * window onto it.
+ */
+/* @req DEV-11 */
+/* @req NET-3 */
+/* @req PLG-13 */
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_err.h"
+#include "esp_log.h"
+#include "mqtt_client.h"
+
+#include "cap_control.h"
+#include "cap_tcp.h"
+#include "plug.h"
+
+static const char *TAG = "mqtt-link";
+
+/* Composed in, never typed here. The broker, the identity and the secret are
+ * arguments to a build, so the same source produces a panel that dials a
+ * customer's broker and a panel that dials nothing. */
+#ifndef MQTT_LINK_URI
+#define MQTT_LINK_URI  ""
+#endif
+#ifndef MQTT_LINK_ID
+#define MQTT_LINK_ID   "panel"
+#endif
+#ifndef MQTT_LINK_PASS
+#define MQTT_LINK_PASS ""
+#endif
+/* The longest line the channel carries, which is a property of the device and
+ * not of this transport: plugc derives it from the target and hands the same
+ * number to the core's UART reader. Matching it here is what keeps "the same
+ * protocol over either wire" true at the edge where it is easiest to lose. */
+#ifndef MQTT_LINK_LINE_MAX
+#define MQTT_LINK_LINE_MAX 6144
+#endif
+/* How often the panel says what it has left, in seconds; 0 turns it off.
+ *
+ * Sixty is a justified default rather than a round number. The thing this is
+ * for is a leak that takes hours or days to show, and the signal published is
+ * a monotonic low-water mark, so a sample rate far below the rate of change
+ * costs nothing in diagnosis: a day is 1,440 samples of about 200 bytes, which
+ * is 288 KB per panel per day on a broker that shares a node with everything
+ * else in this cluster. A second would be 86,400 of them and would not answer
+ * a question the minute samples do not. @req DEV-12 */
+#ifndef MQTT_LINK_HEALTH_S
+#define MQTT_LINK_HEALTH_S 60
+#endif
+
+/* The broker's CA, embedded by CMakeLists.txt from the file MQTT_LINK_CA
+ * names. A private CA the fleet pins rather than a public root: the broker is
+ * ours, so trusting every CA on the internet to vouch for it would be strictly
+ * worse than trusting the one that actually issued its certificate. */
+extern const char broker_ca_pem_start[] asm("_binary_broker_ca_pem_start");
+
+static esp_mqtt_client_handle_t s_client;
+static char s_up[96];
+static char s_dn[96];
+static char s_health[96];
+static bool s_bound;
+static bool s_connected;
+
+/* One `@@` line the device said while answering, on its way back to whoever
+ * asked. Called from inside the printf that produced it, on the task that ran
+ * the verb - which is this plugin's own MQTT task, so the publish is on the
+ * task that owns the client. */
+static void on_reply(const char *line, void *ctx)
+{
+    (void) ctx;
+    /* Replies only. The panel's log shares this stream and always has - it is
+     * why replies are prefixed - and a broker is a worse place for it than a
+     * UART: every log line would be fleet traffic, and the parser on the other
+     * end discards them anyway. The UART still carries both. */
+    if (strncmp(line, "@@", 2) != 0) {
+        return;
+    }
+    esp_mqtt_client_publish(s_client, s_up, line, 0, 0, 0);
+}
+
+static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void) arg;
+    (void) base;
+    esp_mqtt_event_handle_t e = data;
+
+    switch ((esp_mqtt_event_id_t) id) {
+    case MQTT_EVENT_CONNECTED:
+        s_connected = true;
+        esp_mqtt_client_subscribe(s_client, s_dn, 0);
+        /* NET-3: a person standing at the panel sees that it is reachable, and
+         * by whom, before anything is driven through it - not afterwards in a
+         * log they would have to go and read. */
+        cap_control_note("mqtt  up as %s", MQTT_LINK_ID);
+        printf("@@MQTT {\"up\":true,\"id\":\"%s\",\"dn\":\"%s\",\"up_topic\":"
+               "\"%s\"}\n", MQTT_LINK_ID, s_dn, s_up);
+        fflush(stdout);
+        break;
+
+    case MQTT_EVENT_DISCONNECTED:
+        s_connected = false;
+        cap_control_note("mqtt  down");
+        break;
+
+    case MQTT_EVENT_DATA: {
+        /* The payload is one control line. Copied because it is not
+         * terminated and the parser wants a C string, and bounded because a
+         * broker is somebody else's memory: a message longer than the channel
+         * can carry is refused here rather than truncated into a shorter
+         * command, which for a base64 payload would be a shorter payload. */
+        static char line[MQTT_LINK_LINE_MAX];
+        if ((size_t) e->data_len >= sizeof(line)) {
+            printf("@@ERR line over %d characters, discarded\n",
+                   (int) sizeof(line) - 1);
+            fflush(stdout);
+            break;
+        }
+        memcpy(line, e->data, e->data_len);
+        line[e->data_len] = '\0';
+
+        /* Bound on this task, once. Everything the verb prints while it runs -
+         * the core's replies and the plugin's alike, none of which know this
+         * transport exists - lands in on_reply() and goes back over the
+         * broker. This is what makes "no second protocol" true rather than
+         * aspirational: nothing that produces a reply was changed. */
+        if (!s_bound) {
+            s_bound = cap_control_replies_to(on_reply, NULL);
+            if (!s_bound) {
+                ESP_LOGE(TAG, "could not bind replies; commands would be "
+                              "answered onto the UART and nowhere else");
+                break;
+            }
+        }
+        cap_control_note("mqtt  %.20s", line);
+        cap_control_feed(line);
+        break;
+    }
+
+    case MQTT_EVENT_ERROR:
+        ESP_LOGW(TAG, "transport error (esp-tls 0x%x)",
+                 e->error_handle ? e->error_handle->esp_tls_last_esp_err : 0);
+        break;
+
+    default:
+        break;
+    }
+}
+
+/* The health publish. @req DEV-12
+ *
+ * On the UI task, because plug_every() is the only wakeup a plugin may have -
+ * PLG-31 does not let one own a task - and because what it publishes is a
+ * snapshot rather than work. It allocates nothing: one static buffer, one
+ * cap_control_health(), one QoS 0 publish. An instrument for finding a leak
+ * that itself allocates per sample is an instrument that changes what it
+ * measures, which is the same trap DEV-12 already names about logging.
+ *
+ * Retained, and for the reason the retained up/state has: a subscriber that
+ * connects after the panel did should learn what the panel last said rather
+ * than wait a minute to find out it is alive. Retention also means the broker
+ * holds exactly one of these per panel, not a backlog.
+ *
+ * QoS 0, so a lost sample is a gap in a series and not a queue. A leak is
+ * visible across hundreds of samples; delivering yesterday's to a board that
+ * came back would be worse than losing one. */
+static void tick(void)
+{
+    static char json[256];
+    if (!s_connected || !cap_control_health(json, sizeof(json))) {
+        return;
+    }
+    esp_mqtt_client_publish(s_client, s_health, json, 0, 0, /* retain */ 1);
+}
+
+static esp_err_t init(void)
+{
+    if (MQTT_LINK_URI[0] == '\0') {
+        /* Composed in with nowhere to dial. Refusing is the honest answer:
+         * a plugin that half-starts is a panel nobody can tell is unreachable. */
+        ESP_LOGE(TAG, "no broker: build with MQTT_LINK_URI set");
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    /* The stack, not a socket. Every capability that needs one calls this
+     * rather than assuming the application did. */
+    esp_err_t err = cap_tcp_up();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    snprintf(s_dn, sizeof(s_dn), "disp/%s/dn/ctrl", MQTT_LINK_ID);
+    snprintf(s_up, sizeof(s_up), "disp/%s/up/ctrl", MQTT_LINK_ID);
+    /* Under up/, so mosquitto's `pattern write disp/%u/up/#` already covers it
+     * and no ACL changes - a deployed fleet cannot be renamed, which is what
+     * that rule exists to make true. */
+    snprintf(s_health, sizeof(s_health), "disp/%s/up/health", MQTT_LINK_ID);
+
+    esp_mqtt_client_config_t cfg = {
+        .broker = {
+            .address.uri = MQTT_LINK_URI,
+            .verification.certificate = broker_ca_pem_start,
+        },
+        .credentials = {
+            .username = MQTT_LINK_ID,
+            .client_id = MQTT_LINK_ID,
+            .authentication.password = MQTT_LINK_PASS,
+        },
+        .session = {
+            /* A control verb runs to completion on this client's task, and
+             * one that goes to the network may take as long as the network
+             * does. A keepalive shorter than the longest verb would have the
+             * broker drop a panel for being busy answering it. */
+            .keepalive = 300,
+        },
+        .task = {
+            /* Measured the hard way once already, in sim_control.c: the
+             * network verbs call into lwIP on whichever stack runs them, and
+             * 6 KB - which is this client's default - overflowed on the first
+             * TCPOPEN. The verbs now run here, so the number moves here. */
+            .stack_size = 12288,
+        },
+    };
+
+    s_client = esp_mqtt_client_init(&cfg);
+    if (!s_client) {
+        return ESP_ERR_NO_MEM;
+    }
+    err = esp_mqtt_client_register_event(s_client, ESP_EVENT_ANY_ID,
+                                         on_event, NULL);
+    if (err != ESP_OK) {
+        return err;
+    }
+    esp_err_t started = esp_mqtt_client_start(s_client);
+    if (started == ESP_OK && MQTT_LINK_HEALTH_S > 0) {
+        plug_every(MQTT_LINK_HEALTH_S * 1000);
+    }
+    return started;
+}
+
+static void stop(void)
+{
+    if (s_client) {
+        esp_mqtt_client_stop(s_client);
+    }
+}
+
+const plug_api_t mqtt_link_api = {
+    .init  = init,
+    .view  = NULL,
+    .event = NULL,
+    .stop  = stop,
+    .tick  = tick,
+};

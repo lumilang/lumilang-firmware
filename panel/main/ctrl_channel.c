@@ -1,0 +1,653 @@
+/*
+ * The control channel: one line in, `@@` lines out.
+ *
+ * Everything here was the top half of sim_control.c and moved for one reason,
+ * which ctrl_channel.h states: it was compiled only under PANEL_SIM, and
+ * PANEL_SIM chooses the board backend. A Waveshare panel therefore had no
+ * parser, no tree dump and no way to be asked anything — and LAB-13's third
+ * acceptance line is written so that such an image fails rather than passing
+ * by being out of scope. @req LAB-13
+ *
+ * Nothing in this file opens a wire. It is fed: by the console reader on the
+ * bench (sim_control.c) and by a composed transport plugin on a board, which
+ * arrives through cap_control_feed(). That asymmetry is the whole design. The
+ * verbs are a property of the device — what a screen is, where a widget went —
+ * and a way in with a credential is a decision about who may drive this panel,
+ * which this tree composes rather than configures.
+ *
+ * Replies are prefixed with "@@" so a reader can pick them out of the log
+ * stream that shares the console. A command prefixed with "!" is answered
+ * silently — the VNC pointer bridge sends a MOVE every 20 ms while dragging,
+ * and acknowledging those would bury the log.
+ */
+/* @req LAB-1 */
+#include "ctrl_channel.h"
+
+#include "app.h"
+#include "board.h"
+#include "lumilang.h"
+#include "lumilang_dump.h"
+#include "net_console.h"
+#include "sim_control.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "lvgl.h"
+
+static const char *TAG = "ctrl";
+
+/* Whoever a composed set gave the spare verbs to. Weak, so an image with no
+ * such plugin still links and simply has a smaller control channel: the core
+ * offers a line it does not recognise to the registry, and knows nothing at
+ * all about who might be on the other side. */
+__attribute__((weak)) bool cap_control_dispatch(const char *line)
+{
+    (void) line;
+    return false;
+}
+
+/* Where the replies of the task that fed this line are going, if a transport
+ * bound a sink to it (cap_control_replies_to()). Weak for the same reason.
+ *
+ * This exists because of a hole the transport spike measured rather than
+ * guessed: TREE and SCROLLTO defer their work to the LVGL task, and a sink
+ * bound to the *feeding* task never sees what another task prints. So over a
+ * broker every synchronous verb answered and the one verb this whole
+ * requirement is about answered nothing. The fix is to carry the sink with the
+ * deferral rather than to make the tee global — a global tee would cross two
+ * drivers' traffic, which is the misattribution the tags below exist to
+ * prevent. @req LAB-13 */
+__attribute__((weak)) FILE *cap_control_sink(void)
+{
+    return NULL;
+}
+
+/* The bench's own verbs — LUMILANG and FSTATE, which push a whole LumiLang document
+ * in. Weak, so a hardware image has neither them nor their two 6 KB buffers;
+ * strong in sim_control.c, which main.c pulls into the link under PANEL_SIM. */
+__attribute__((weak)) bool sim_control_verb(const char *line)
+{
+    (void) line;
+    return false;
+}
+
+/* Deferred work those two verbs leave behind, run on the LVGL task. Weak for
+ * the same reason and pulled in the same way. */
+__attribute__((weak)) void sim_control_service(void)
+{
+}
+
+/* The synthetic pointer.
+ *
+ * Defined here rather than in board_qemu.c, which is where it used to live:
+ * a pointer somebody drives from a wire is a property of the channel, not of
+ * the emulated framebuffer, and leaving the definition on the bench backend is
+ * exactly why TAP could not exist on a board. board.h still declares it and
+ * board_qemu.c still reads it, unchanged. */
+board_pointer_t g_board_pointer = { .x = 0, .y = 0, .pressed = false };
+
+/* How the channel gets its finger onto whatever input device the board made.
+ *
+ * The same wrapping panel_gesture.c does, for the same reason and with the
+ * same shape: take the read callback that is there, keep it, and answer over
+ * the top of it. On the bench the callback underneath reads g_board_pointer
+ * and this changes nothing; on a board it reads a CST816S over I2C and a real
+ * finger keeps working, because the override only fires while the channel is
+ * actually pressing. No board backend is touched, which matters — the
+ * alternative was a second lv_indev, and two pointer devices delivering the
+ * same press is two presses. */
+static lv_indev_read_cb_t s_inner;
+
+static void ctrl_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    if (s_inner) {
+        s_inner(indev, data);
+    } else {
+        data->state = LV_INDEV_STATE_RELEASED;
+    }
+    if (g_board_pointer.pressed) {
+        data->point.x = g_board_pointer.x;
+        data->point.y = g_board_pointer.y;
+        data->state = LV_INDEV_STATE_PRESSED;
+    }
+}
+
+/* How long a TAP holds the pointer down. LVGL samples the input device on its
+ * own timer (~30 ms), so the press has to outlive at least two reads for the
+ * click to register as press-then-release. */
+#define TAP_HOLD_MS     150
+
+static esp_timer_handle_t s_release_timer;
+
+/* A stroke, stepped on the device's own clock. @req UI-3
+ *
+ * DOWN/MOVE/UP already exist and can draw a line, but the time between them is
+ * host latency plus a round trip - anywhere from a millisecond to a second,
+ * decided by something outside the image. A gesture is a decision about
+ * *speed*: it claims a stroke only inside a 300 ms window and commits short
+ * only on a fling. Driving one over three round trips does not test the
+ * recogniser, it tests the network, and it fails differently on a loaded node.
+ * So the harness says where the finger goes and how long it takes, and the
+ * device does the stepping. @req UI-2 */
+#define SWIPE_STEP_MS 20
+static esp_timer_handle_t s_swipe_timer;
+static struct {
+    int x0, y0, x1, y1;
+    int steps, at;
+    /* Hold at the far end before releasing. A gesture in progress cannot be
+     * photographed otherwise: the overlay exists only between the claim and
+     * the release, and a swipe fast enough to be claimed - 4 mm inward inside
+     * 300 ms - is over long before a screenshot comes back. Holding is also
+     * the honest way to test the threshold, because it separates "how far"
+     * from "how fast", which are two different decisions in gesture.c. */
+    int hold_ms;
+} s_swipe;
+static volatile bool s_tree_requested;
+static volatile bool s_next_app;
+
+/* SCROLL ID PX: put a named scrolling container at a pixel offset, the same
+ * thing plugin/host/render/host_render.c's `--scroll ID=PX` does for the
+ * host tier - so a virtualised container's window can be driven to a
+ * specific offset on a real boot the same deterministic way it is in the
+ * harness, rather than through touch/gesture arbitration this channel does
+ * not otherwise need to model. Deferred to ctrl_service() like TREE: this
+ * line is read on whatever task fed it and LVGL is not thread-safe from
+ * there. @req UI-15 */
+static char s_scroll_id[64];
+static int32_t s_scroll_px;
+static volatile bool s_scroll_pending;
+
+/* SCROLLTO ID: the same mechanism aimed at a widget instead of at an offset -
+ * scroll whatever contains it until it is on the glass, and say whether it
+ * got there. SCROLL above asks "what does this container look like at 120 px",
+ * which is a question about a viewport; this asks "put set_light where a
+ * finger can reach it", which is what somebody driving a booted panel actually
+ * wants, and the offset that answers it is a fact about how tall the document
+ * is today. The host tier's scenario runner grew the same step for the same
+ * reason (plugin/host/os/host_scenario.c, `scroll_to`), and both call LVGL's
+ * own lv_obj_scroll_to_view_recursive() rather than either of them working out
+ * a distance. @req LAB-1 @req UI-15 @req LAB-13 */
+static volatile bool s_scroll_to_view;
+
+/* Set while handling a "!"-prefixed command. */
+static bool s_quiet;
+
+/* Correlation, for a transport that is not a stream. @req LAB-13
+ *
+ * A console needs no tags: bytes come back in the order the verbs printed
+ * them and nothing else is talking. A broker is not a stream — a reply that
+ * arrives after its command's deadline is indistinguishable from the answer
+ * to the *next* command, and attributing one to the other is precisely the
+ * class of silent misattribution this requirement exists to prevent.
+ *
+ * So a command may carry a `#<tag> ` prefix the way it may carry `!`, and the
+ * whole reply block comes back bracketed. No verb changes and nothing that
+ * prints knows this exists; a caller that sends no tag sees the stream it
+ * always saw, which is why espsim and the harness needed no change. The tag
+ * travels with a deferred verb too, so `@@DONE` on a TREE arrives after the
+ * last `@@W` rather than before it. */
+#define CTRL_TAG_MAX 24
+static char s_tag[CTRL_TAG_MAX];        /* the line being handled */
+static char s_deferred_tag[CTRL_TAG_MAX]; /* one handed to the LVGL task */
+static FILE *s_deferred_sink;
+
+static void reply(const char *fmt, ...)
+{
+    if (s_quiet) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+}
+
+static bool s_tap_quiet;
+
+/* @req LAB-9 */
+static void release_cb(void *arg)
+{
+    (void) arg;
+    g_board_pointer.pressed = false;
+    if (!s_tap_quiet) {
+        printf("@@TAPEND\n");
+        fflush(stdout);
+    }
+}
+
+static void swipe_cb(void *arg)
+{
+    (void) arg;
+    s_swipe.at++;
+    if (s_swipe.at > s_swipe.steps) {
+        if (s_swipe.hold_ms > 0) {
+            int hold = s_swipe.hold_ms;
+            s_swipe.hold_ms = 0;
+            printf("@@SWIPEHOLD\n");
+            fflush(stdout);
+            esp_timer_start_once(s_swipe_timer, (uint64_t) hold * 1000);
+            return;
+        }
+        g_board_pointer.pressed = false;
+        printf("@@SWIPEEND\n");
+        fflush(stdout);
+        return;
+    }
+    g_board_pointer.x = s_swipe.x0 +
+        (s_swipe.x1 - s_swipe.x0) * s_swipe.at / s_swipe.steps;
+    g_board_pointer.y = s_swipe.y0 +
+        (s_swipe.y1 - s_swipe.y0) * s_swipe.at / s_swipe.steps;
+    esp_timer_start_once(s_swipe_timer, SWIPE_STEP_MS * 1000);
+}
+
+/* Depth-first search by the name build() gave the node - the same lookup
+ * host_render.c's find_by_id() does, kept here rather than shared because
+ * one is a handful of lines against lv_screen_active() and the other
+ * against a caller-supplied root. */
+static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
+{
+    const char *name = (const char *) lv_obj_get_user_data(o);
+    if (name && !strcmp(name, id)) return o;
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *hit = find_by_id(lv_obj_get_child(o, i), id);
+        if (hit) return hit;
+    }
+    return NULL;
+}
+
+static void run_scroll(void)
+{
+    s_scroll_pending = false;
+    /* The screen, then the top layer - the same order host_scenario.c's
+     * find_target() looks in and for the same reason: the settings sheet and
+     * the navigation bar live on the top layer (panel_gesture.h says why), and
+     * the sheet is the one scrolling view this panel has. An id on the screen
+     * resolves exactly as it did before. */
+    lv_obj_t *o = find_by_id(lv_screen_active(), s_scroll_id);
+    if (!o) {
+        o = find_by_id(lv_layer_top(), s_scroll_id);
+    }
+    if (!o) {
+        printf("@@ERR no node with id %s\n", s_scroll_id);
+        fflush(stdout);
+        return;
+    }
+    if (!s_scroll_to_view) {
+        lv_obj_scroll_to_y(o, s_scroll_px, LV_ANIM_OFF);
+        fflush(stdout);
+        return;
+    }
+
+    /* SCROLLTO: move whatever contains it, then say whether it arrived.
+     * Reporting "visible" rather than assuming it is the whole value of the
+     * command - a scroll that reveals nothing looks identical to a scroll that
+     * worked, from the other end of a wire. The test is the point a TAP would
+     * press: the widget's centre, against the part of it lv_obj_area_is_visible()
+     * says survives every ancestor's clipping. */
+    lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
+    lv_obj_update_layout(o);
+
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    int32_t cx = (int32_t) ((a.x1 + a.x2) / 2);
+    int32_t cy = (int32_t) ((a.y1 + a.y2) / 2);
+    lv_area_t vis = a;
+    bool ok = lv_obj_area_is_visible(o, &vis);
+    ok = ok && cx >= vis.x1 && cx <= vis.x2 && cy >= vis.y1 && cy <= vis.y2;
+
+    printf("@@SCROLLTO {\"id\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
+           "\"tap_x\":%d,\"tap_y\":%d,\"visible\":%s}\n",
+           s_scroll_id, (int) a.x1, (int) a.y1,
+           (int) (a.x2 - a.x1 + 1), (int) (a.y2 - a.y1 + 1),
+           (int) cx, (int) cy, ok ? "true" : "false");
+    if (!ok) {
+        printf("@@ERR %s cannot be brought into view: it is at y %d..%d and "
+               "the centre a tap would press (%d,%d) is not on the visible "
+               "part of it\n",
+               s_scroll_id, (int) a.y1, (int) a.y2, (int) cx, (int) cy);
+    }
+    fflush(stdout);
+}
+
+void ctrl_service(void)
+{
+    /* Here rather than in whoever wrote the line, because this is the LVGL
+     * task and a plugin's code is not. Nothing that draws may be called from
+     * there.
+     *
+     * Outside every guard, which is a fix that came free with the move: the
+     * console strip NET-3 requires was serviced only from the PANEL_SIM branch
+     * of this function, so on a board the one window onto what a remote
+     * operator is doing never advanced. */
+    net_console_service();
+
+    sim_control_service();
+
+    if (!s_next_app && !s_scroll_pending && !s_tree_requested) {
+        return;
+    }
+
+    /* Answer where the command came from, not where this task's stdout goes.
+     * newlib gives every task its own stdout pointer, which is what makes
+     * cap_control_replies_to() a per-transport thing at all; borrowing the
+     * feeding task's sink for the length of the deferred work is how a TREE
+     * reaches the driver that asked for one. Restored unconditionally, so a
+     * sink that outlives its transport cannot capture the LVGL task. */
+    FILE *save = stdout;
+    if (s_deferred_sink) {
+        stdout = s_deferred_sink;
+    }
+
+    if (s_next_app) {
+        s_next_app = false;
+        app_show_next();
+    }
+
+    if (s_scroll_pending) {
+        run_scroll();
+    }
+
+    if (s_tree_requested) {
+        s_tree_requested = false;
+        lumilang_dump_tree(lv_screen_active());
+    }
+
+    if (s_deferred_tag[0]) {
+        printf("@@DONE %s\n", s_deferred_tag);
+        fflush(stdout);
+        s_deferred_tag[0] = '\0';
+    }
+    stdout = save;
+    s_deferred_sink = NULL;
+}
+
+/* ---------------------------------------------------------------- health
+ *
+ * A board that has been up for three days is the only thing that can say
+ * whether it is leaking, and until now it had no way to say so: ESP_LOG over a
+ * UART nobody is holding. This is DEV-12's argument applied to memory rather
+ * than to a log. @req DEV-12
+ *
+ * What is in it, and why each one rather than a list somebody liked:
+ *
+ * - `heap_min` before `heap`. The current free heap bounces with whatever is on
+ *   screen, so a sample of it says almost nothing; esp_get_minimum_free_heap_size()
+ *   is a monotonic low-water mark and is the thing a slow leak actually moves.
+ *   Both are published because the floor is the diagnosis and the current value
+ *   is the context that makes it readable.
+ * - `heap_big` beside `heap`. Fragmentation and exhaustion are different
+ *   failures with different fixes, and this project has already been bitten by
+ *   treating them alike - cap_https samples exactly these two at open=begin for
+ *   that reason.
+ * - the LVGL pool separately. It is a different arena: lumilang.c's widgets come
+ *   out of a slab lv_mem_monitor() owns, not the general allocator, so a leak
+ *   there looks nothing like a heap leak and is invisible in the numbers above.
+ * - `reset`, and deliberately no reboot counter. esp_reset_reason() costs
+ *   nothing, needs no storage and answers a different question - *why* it
+ *   restarted, not how often. A count of restarts would have to survive one,
+ *   which means an NVS write on every boot, a bench-versus-board divergence in
+ *   when NVS is even up, and a "could not read it" value to represent
+ *   honestly - all to re-derive something the stream already shows. A
+ *   subscriber watching this topic sees `up_ms` drop back to near zero, and
+ *   that *is* the reboot. An instrument that writes to flash to rediscover
+ *   what is already in its own data is an instrument that has become a
+ *   liability.
+ *
+ * One static buffer, one snprintf, no allocation on this path at all. An
+ * instrument for finding a leak must not be able to be the leak.
+ */
+bool ctrl_health(char *out, size_t n)
+{
+    lv_mem_monitor_t m;
+    lv_mem_monitor(&m);
+    int wrote = snprintf(
+        out, n,
+        "{\"up_ms\":%lld,\"reset\":%d,"
+        "\"heap\":%u,\"heap_min\":%u,\"heap_big\":%u,"
+        "\"lv_used\":%u,\"lv_free\":%u,\"lv_big\":%u,\"lv_frag_pct\":%u}",
+        (long long) (esp_timer_get_time() / 1000),
+        (int) esp_reset_reason(),
+        (unsigned) esp_get_free_heap_size(),
+        (unsigned) esp_get_minimum_free_heap_size(),
+        (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT),
+        (unsigned) (m.total_size - m.free_size), (unsigned) m.free_size,
+        (unsigned) m.free_biggest_size, (unsigned) m.frag_pct);
+    return wrote > 0 && (size_t) wrote < n;
+}
+
+/* ---------- command parsing ---------- */
+
+/* Arm a verb that has to run on the LVGL task, and hand it this line's tag and
+ * reply sink so its answer goes where the command came from. */
+static void defer(void)
+{
+    s_deferred_sink = cap_control_sink();
+    memcpy(s_deferred_tag, s_tag, sizeof(s_deferred_tag));
+    s_tag[0] = '\0';    /* the bracket closes in ctrl_service(), not here */
+}
+
+static void handle_line(char *line)
+{
+    int x = 0, y = 0;
+
+    s_tag[0] = '\0';
+    if (line[0] == '#') {
+        const char *from = line + 1;
+        char *sp = strchr(line, ' ');
+        size_t n = sp ? (size_t) (sp - from) : strlen(from);
+        if (n >= sizeof(s_tag)) {
+            n = sizeof(s_tag) - 1;
+        }
+        memcpy(s_tag, from, n);
+        s_tag[n] = '\0';
+        line = sp ? sp + 1 : line + strlen(line);
+    }
+
+    s_quiet = (line[0] == '!');
+    if (s_quiet) {
+        line++;
+    }
+
+    if (s_tag[0]) {
+        printf("@@BEGIN %s\n", s_tag);
+    }
+
+    if (strncmp(line, "PING", 4) == 0) {
+        reply("@@PONG\n");
+    } else if (sscanf(line, "TAP %d %d", &x, &y) == 2) {
+        g_board_pointer.x = x;
+        g_board_pointer.y = y;
+        g_board_pointer.pressed = true;
+        s_tap_quiet = s_quiet;
+        esp_timer_stop(s_release_timer);
+        esp_timer_start_once(s_release_timer, TAP_HOLD_MS * 1000);
+        reply("@@OK TAP %d %d\n", x, y);
+    } else if (sscanf(line, "DOWN %d %d", &x, &y) == 2) {
+        g_board_pointer.x = x;
+        g_board_pointer.y = y;
+        g_board_pointer.pressed = true;
+        reply("@@OK DOWN %d %d\n", x, y);
+    } else if (sscanf(line, "MOVE %d %d", &x, &y) == 2) {
+        g_board_pointer.x = x;
+        g_board_pointer.y = y;
+        reply("@@OK MOVE %d %d\n", x, y);
+    } else if (sscanf(line, "SWIPE %d %d %d %d %d %d",
+                      &x, &y, &s_swipe.x1, &s_swipe.y1, &s_swipe.steps,
+                      &s_swipe.hold_ms) >= 5) {
+        /* SWIPE x0 y0 x1 y1 ms [hold_ms] */
+        if (sscanf(line, "SWIPE %d %d %d %d %d %d", &x, &y, &s_swipe.x1,
+                   &s_swipe.y1, &s_swipe.steps, &s_swipe.hold_ms) == 5) {
+            s_swipe.hold_ms = 0;
+        }
+        s_swipe.x0 = x; s_swipe.y0 = y;
+        int ms = s_swipe.steps;
+        s_swipe.steps = ms / SWIPE_STEP_MS;
+        if (s_swipe.steps < 2) {
+            s_swipe.steps = 2;
+        }
+        s_swipe.at = 0;
+        g_board_pointer.x = x;
+        g_board_pointer.y = y;
+        g_board_pointer.pressed = true;
+        esp_timer_stop(s_swipe_timer);
+        esp_timer_start_once(s_swipe_timer, SWIPE_STEP_MS * 1000);
+        reply("@@OK SWIPE %d %d %d %d %d %d\n", x, y, s_swipe.x1, s_swipe.y1,
+              ms, s_swipe.hold_ms);
+    } else if (strncmp(line, "UP", 2) == 0) {
+        g_board_pointer.pressed = false;
+        reply("@@OK UP\n");
+    } else if (strncmp(line, "NEXTAPP", 7) == 0) {
+        /* Apps are opened and closed, so the harness needs a way to open the
+         * next one and check that the screen changed hands completely. */
+        s_next_app = true;
+        reply("@@OK NEXTAPP\n");
+        defer();
+    } else if (strncmp(line, "TREE", 4) == 0) {
+        s_tree_requested = true;
+        defer();
+    } else if (sscanf(line, "SCROLLTO %63s", s_scroll_id) == 1) {
+        /* Before SCROLL, because the one is a prefix of the other. */
+        s_scroll_to_view = true;
+        s_scroll_pending = true;
+        reply("@@OK SCROLLTO %s\n", s_scroll_id);
+        defer();
+    } else if (sscanf(line, "SCROLL %63s %d", s_scroll_id, &x) == 2) {
+        s_scroll_px = x;
+        s_scroll_to_view = false;
+        s_scroll_pending = true;
+        reply("@@OK SCROLL %s %d\n", s_scroll_id, x);
+        defer();
+    } else if (strncmp(line, "DEBUG ", 6) == 0) {
+        /* The console carries data as well as diagnostics, so it starts quiet
+         * and this is how somebody turns it up. A channel concern, not a
+         * plugin's: an image with no network still has a log level. */
+        const char *lvl = line + 6;
+        esp_log_level_t l = ESP_LOG_WARN;
+        if (!strcasecmp(lvl, "on") || !strcasecmp(lvl, "debug")) {
+            l = ESP_LOG_DEBUG;
+        } else if (!strcasecmp(lvl, "info")) {
+            l = ESP_LOG_INFO;
+        } else if (!strcasecmp(lvl, "verbose")) {
+            l = ESP_LOG_VERBOSE;
+        } else if (!strcasecmp(lvl, "none")) {
+            l = ESP_LOG_NONE;
+        }
+        esp_log_level_set("*", l);
+        reply("@@DEBUG {\"level\":\"%s\"}\n", lvl);
+    } else if (strncmp(line, "INFO", 4) == 0) {
+        /* The display's own resolution rather than BOARD_LCD_*_RES, which is
+         * the bench's geometry written down twice. A board reads its panel out
+         * of the probe handover and can be any of five sizes; answering with a
+         * constant would make INFO a fact about the source tree. */
+        reply("@@INFO {\"w\":%d,\"h\":%d,\"heap\":%u}\n",
+               (int) lv_display_get_horizontal_resolution(NULL),
+               (int) lv_display_get_vertical_resolution(NULL),
+               (unsigned) esp_get_free_heap_size());
+    } else if (strncmp(line, "HEALTH", 6) == 0) {
+        /* Before MEM, which is a prefix of nothing but reads like one. The
+         * same JSON a periodic publisher sends, from the same function, so a
+         * number off a broker and a number off the console cannot disagree. */
+        char h[224];
+        if (ctrl_health(h, sizeof(h))) {
+            reply("@@HEALTH %s\n", h);
+        } else {
+            reply("@@ERR health does not fit %d characters\n", (int) sizeof(h));
+        }
+    } else if (strncmp(line, "MEM", 3) == 0) {
+        /* The LVGL pool, not the ESP heap INFO already reports: CAP-1 and
+         * UI-15 are both about what lumilang.c's widgets cost, which on this
+         * target is a slab lv_mem_monitor() owns, not the general allocator.
+         * Same field names as host_render.c's own @@MEM, so one number is
+         * read the same way whether it came from a QEMU boot or a host
+         * render - plus the two node-count budget figures CAP-1's ceiling
+         * and CI-6's fit check are actually stated in, which a byte count
+         * alone cannot answer for a caller deciding whether to evict. */
+        lv_mem_monitor_t m;
+        lv_mem_monitor(&m);
+        reply("@@MEM {\"used\":%u,\"free\":%u,\"max_used\":%u,"
+              "\"biggest\":%u,\"total\":%u,\"frag_pct\":%u,\"used_cnt\":%u,"
+              "\"max_nodes\":%d,\"fit_nodes\":%d}\n",
+              (unsigned) (m.total_size - m.free_size), (unsigned) m.free_size,
+              (unsigned) m.max_used, (unsigned) m.free_biggest_size,
+              (unsigned) m.total_size, (unsigned) m.frag_pct,
+              (unsigned) m.used_cnt,
+              lumilang_max_nodes(), lumilang_fit_nodes());
+    /* The bench's document verbs, then the verbs a plugin claimed. Both print
+     * their own replies, so there is nothing to do here but stop looking - and
+     * nothing in this file names any of them. */
+    } else if (sim_control_verb(line)) {
+    } else if (cap_control_dispatch(line)) {
+    } else if (line[0] != '\0') {
+        reply("@@ERR unknown command: %s\n", line);
+    }
+
+    if (s_tag[0]) {
+        printf("@@DONE %s\n", s_tag);
+        s_tag[0] = '\0';
+    }
+    if (!s_quiet) {
+        fflush(stdout);
+    }
+}
+
+void ctrl_feed(const char *line)
+{
+    /* handle_line() reads its argument and never writes to it - the one place
+     * it looks like it might, `line++` past a '!', moves the pointer and not
+     * the bytes. So a transport that already holds a terminated line pays
+     * nothing to feed it, which matters when the line is 6 KB and the caller
+     * is a task with a modest stack. */
+    handle_line((char *) line);
+}
+
+/* The name cap_control calls. Its header declares this weak and answers
+ * "@@ERR this image has no control channel to feed" when nothing defines it;
+ * this is the definition that makes a composed transport useful, and it is in
+ * the core on every backend rather than on the bench alone. @req LAB-13 */
+void sim_control_feed(const char *line)
+{
+    ctrl_feed(line);
+}
+
+esp_err_t ctrl_init(void)
+{
+    const esp_timer_create_args_t targs = {
+        .callback = release_cb,
+        .name = "tap_release",
+    };
+    esp_err_t err = esp_timer_create(&targs, &s_release_timer);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    const esp_timer_create_args_t sargs = {
+        .callback = swipe_cb,
+        .name = "swipe_step",
+    };
+    err = esp_timer_create(&sargs, &s_swipe_timer);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    lv_indev_t *indev = lv_indev_get_next(NULL);
+    if (indev) {
+        s_inner = lv_indev_get_read_cb(indev);
+        lv_indev_set_read_cb(indev, ctrl_read_cb);
+    } else {
+        /* Said rather than assumed. Every other verb still works; TAP, SWIPE
+         * and the stroke verbs have nowhere to put a finger, and a channel
+         * that accepted them silently would report a press nothing received. */
+        ESP_LOGW(TAG, "no pointer device: TAP/SWIPE will move nothing");
+    }
+    ESP_LOGI(TAG, "control channel ready "
+                  "(PING/TAP/SWIPE/DOWN/MOVE/UP/TREE/SCROLLTO/INFO/MEM/HEALTH)");
+    return ESP_OK;
+}

@@ -34,6 +34,7 @@
 #include "board.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "ctrl_channel.h"
 #include "lumilang.h"
 #include "host_board.h"
 #include "panel.h"
@@ -219,4 +220,25 @@ void host_board_reset(void)
     s_backlight = false;
     s_bl_changes = 0;
     memset(&g_board_pointer, 0, sizeof(g_board_pointer));
+}
+
+/* ------------------------------------------- the control channel, on a host
+ *
+ * panel/main/ctrl_channel.c is the channel on both device backends, and this
+ * tier replaces it for the reason harness.py's OS_REPLACED gives: it defines
+ * g_board_pointer, and so does this file, because the host tier is its own
+ * board. What the host has instead is host_scenario.c, which writes that same
+ * struct and reads the same tree dump - a drive surface, not a wire.
+ *
+ * So the two calls main.c makes are answered here and do nothing. Not stubbed
+ * out with an #ifdef in main.c: the point of LAB-13 is that the channel stops
+ * being conditional, and a tier that answers a call it does not need is a
+ * smaller lie than a core that has to know which tier it is on. @req LAB-13 */
+esp_err_t ctrl_init(void)
+{
+    return ESP_OK;
+}
+
+void ctrl_service(void)
+{
 }

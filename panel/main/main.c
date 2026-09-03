@@ -27,8 +27,17 @@
 #include "panel_time.h"
 #include "plug.h"
 
-#if PANEL_SIM
+/* Outside the guard, and that is the change LAB-13 asks for: the control
+ * channel is no longer a property of the emulated board. ctrl_channel.c
+ * carries the verbs on every backend and opens nothing; a way in is either
+ * composed into the set as a transport, or, on the bench, the console reader
+ * below.
+ * @req LAB-13 */
+#include "ctrl_channel.h"
+
 #include "app.h"
+
+#if PANEL_SIM
 #include "board.h"
 #include "sim_control.h"
 #endif
@@ -148,16 +157,22 @@ static void render(const plug_entry_t *app, const char *state_json)
     }
 }
 
+/* The harness walks the set; a person uses the home screen.
+ *
+ * Outside the guard now. It was inside one because NEXTAPP could only be asked
+ * from the bench, which was true of the whole channel and is the thing LAB-13
+ * is about: a board that can be driven can be asked to open the next app, and
+ * an image where that verb exists but its implementation does not is an image
+ * that answers a command by failing to link. @req LAB-13 */
+void app_show_next(void)
+{
+    plug_next_app();
+}
+
 #if PANEL_SIM
 static uint32_t lvgl_tick_cb(void)
 {
     return (uint32_t) (esp_timer_get_time() / 1000);
-}
-
-/* The harness walks the set; a person uses the home screen. */
-void app_show_next(void)
-{
-    plug_next_app();
 }
 #endif
 
@@ -357,8 +372,12 @@ static void lvgl_task(void *arg)
          * through LVGL's own input processing, which deletes widgets the call
          * stack above is still holding. @req UI-3 */
         panel_gesture_service();
+        /* Unconditional. The deferred half of the channel - TREE, SCROLLTO,
+         * NEXTAPP - and net_console_service(), which used to be reached only
+         * from here under PANEL_SIM and so never advanced the NET-3 console
+         * strip on a board. @req LAB-13 */
+        ctrl_service();
 #if PANEL_SIM
-        sim_control_service();
         /* 10 ms on the bench, not 100.
          *
          * A synthesised tap is held for 120 ms and has to outlive two LVGL
@@ -456,7 +475,6 @@ void app_main(void)
     lv_indev_t *indev = NULL;
     ESP_ERROR_CHECK(board_display_init(&disp));
     ESP_ERROR_CHECK(board_touch_init(&indev));
-    ESP_ERROR_CHECK(sim_control_init());
 #else
     panel_config_t cfg;
     esp_err_t got = panel_config_load(&cfg);
@@ -528,6 +546,24 @@ void app_main(void)
 
     lumilang_set_emit_cb(on_emit);
     plug_set_render(render);
+
+    /* The control channel, on every backend, before the LVGL task exists.
+     *
+     * Before, because it wraps the pointer and has to sit *inside*
+     * panel_gesture.c's wrapper, which is installed at the top of lvgl_task:
+     * a synthesised swipe the gesture recogniser cannot see would test the
+     * network rather than the recogniser. It opens no wire - see
+     * ctrl_channel.h - so this costs a board two esp_timers and a read
+     * callback, and gives it something for a composed transport to feed.
+     * @req LAB-13 */
+    ESP_ERROR_CHECK(ctrl_init());
+
+#if PANEL_SIM
+    /* And the bench's way into it. After ctrl_init(), not before: the reader
+     * feeds the parser, and a command that arrived while the tap timer did not
+     * yet exist would be answered by a null timer handle. */
+    ESP_ERROR_CHECK(sim_control_init());
+#endif
 
     /* Hand the store to the capability that publishes it, if this image was
      * composed with one.

@@ -15,7 +15,11 @@
 
 static const char *TAG = "board.qemu";
 
-board_pointer_t g_board_pointer = { .x = 0, .y = 0, .pressed = false };
+/* g_board_pointer used to be defined here, and that was the quiet reason a
+ * real board could not be tapped: the pointer a wire drives is a property of
+ * the control channel, not of the emulated framebuffer. It now lives in
+ * ctrl_channel.c, which every backend compiles. This file still reads it, so
+ * nothing about the bench changed. */
 
 static esp_lcd_panel_handle_t s_panel;
 

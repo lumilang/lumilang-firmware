@@ -1,0 +1,42 @@
+{
+  "plugin": 1,
+  "id": "mqtt-link",
+  "version": "0.2.0",
+  "title": "MQTT control link",
+  "kind": "library",
+  "component": "mqtt_link",
+  "symbol": "mqtt_link_api",
+  "summary": "Carries the device's existing control channel over an MQTT broker, so a panel can be driven from somewhere that is not next to it, and publishes what it has left on a timer so a leak on a board nobody is holding can be seen.",
+  "requires": [
+    {
+      "cap": "control",
+      "range": "^1.3"
+    },
+    {
+      "cap": "tcp",
+      "range": "^1.0"
+    }
+  ],
+  "uses": [
+    {
+      "header": "mqtt_client.h",
+      "why": "The MQTT client itself, which is the entire point of this plugin. It is declared rather than wrapped in a capability because there is one consumer and a capability with one consumer is a guess about the second; the moment a plugin wants to publish telemetry over the same broker, this becomes cap_mqtt and this entry retires. What that capability would own is the part worth owning: one connection, one credential, and a topic namespace nobody outside it can name."
+    },
+    {
+      "header": "esp_log.h",
+      "why": "The tag and level for this plugin's own diagnostics. Declared rather than free because a log line is exactly where a credential leaks (BIZ-4), and this plugin holds one - so the list of plugins that can write a log line is worth being able to read."
+    }
+  ],
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "DEV-11 and LAB-13: reach a panel that is not on the same desk, over the broker the fleet already has, without inventing a second protocol - and, since LAB-13, on a real board rather than only on the bench. Approvals and policy were explicitly deferred by the requester; TLS, a per-panel credential and the NET-3 console were not.",
+    "source": "plugin/plugins/mqtt-link",
+    "tested_against": [
+      "mcp/test_mqtt_link.py"
+    ],
+    "note": "Landed from a spike. What changed since: the core carries the channel on every backend (panel/main/ctrl_channel.c), so this plugin now has real verbs to feed on a hardware image rather than the weak refusal, and cap_control 1.2 lets a deferred verb answer the task that asked - measured, because TREE and SCROLLTO defer to the LVGL task and the spike saw them answer nothing over the broker. What has not changed and is still wrong for anything shipped: the credential is a compile define, so it is in every copy of the image and in whatever build log echoed the command, and it belongs in NVS beside the Wi-Fi credentials cap_keep already reaches. There is no approval gate between an arriving command and the parser; what makes the traffic visible meanwhile is NET-3's on-glass console strip, which this plugin writes to on connect and on every command."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). What does bound it is composition: a set without this plugin has no MQTT client, no broker address, no credential and no CA in the image at all.",
+  "icon": ""
+}
