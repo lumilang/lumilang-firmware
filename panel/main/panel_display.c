@@ -20,6 +20,7 @@
 #include "esp_lcd_touch_ft5x06.h"
 #include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
+#include "esp_memory_utils.h"
 #include "soc/soc_caps.h"
 #if CONFIG_SPIRAM
 #include "esp_psram.h"
@@ -32,6 +33,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 
+#include "dma_chunk.h"
 #include "lumilang.h"
 #include "gesture.h"
 #include "panel.h"
@@ -97,6 +99,29 @@ static uint32_t s_edges_queued, s_edges_dropped;
 static uint32_t s_refr_begin;
 static volatile uint32_t s_flushes;      /* written from the transfer ISR */
 
+/* @req HW-15
+ *
+ * What one pixel costs in the draw buffer: LVGL renders RGB565 here. Every
+ * offset into a draw buffer is a multiple of this, so it is what the chunk
+ * arithmetic below reasons in. */
+#define DRAW_BYTES_PER_PIXEL 2
+
+/* The alignment a DMA transfer out of PSRAM has to keep, at both ends. On the
+ * ESP32-S3 the GDMA reaches PSRAM through the data cache, and the bus derives
+ * its requirement from the cache line: 32 or 64 bytes depending on
+ * configuration, and never more. 64 satisfies either, which is why HW-14
+ * allocates the buffers to it and why every transfer is cut to it here. */
+#define PSRAM_DMA_ALIGN 64
+
+/* Non-zero once the draw buffers are known to live in PSRAM behind an i80
+ * bus - the one combination this IDF cannot be trusted to cut a transfer for
+ * (see dma_chunk.h). Zero leaves a flush as it always was: one transfer. */
+static int s_chunk_align;
+/* Transfers of the flush in progress that the bus has yet to report done.
+ * Written by flush() before the first is queued, counted down in the ISR. */
+static volatile int s_chunks_left;
+static bool s_chunk_warned;
+
 static void note_worst(uint32_t *worst, uint32_t v)
 {
     if (v > *worst) {
@@ -156,18 +181,95 @@ static bool flush_done(esp_lcd_panel_io_handle_t io,
     (void) io;
     (void) ev;
     s_flushes++;
+    /* @req HW-15. A flush cut into several transfers is finished when the
+     * last of them is, not the first. The bus completes them in order - the
+     * driver's CASET for transfer k+1 waits for transfer k's done - so a
+     * plain countdown is enough, and nothing else touches it while a flush
+     * is in flight. */
+    if (s_chunks_left > 1) {
+        s_chunks_left--;
+        return false;
+    }
+    s_chunks_left = 0;
     lv_display_flush_ready((lv_display_t *) ctx);
     return false;
 }
 
 static bool s_flush_async;
 
+/* @req HW-15
+ *
+ * Whether a flush can go to the bus in transfers that each fit a single DMA
+ * descriptor and start and end on PSRAM's alignment - see dma_chunk.h for why
+ * that is the only shape this IDF's i80 driver sends correctly out of PSRAM.
+ * `*lines` is how many rows each transfer carries when it can. */
+static bool cut_fits(int w, int h, int *lines)
+{
+    size_t line = (size_t) w * DRAW_BYTES_PER_PIXEL;
+    int n = dma_chunk_lines(w, DRAW_BYTES_PER_PIXEL, s_chunk_align);
+    *lines = n;
+    /* Every transfer begins at a multiple of `n` lines and the last one ends
+     * at `h`; if both of those are aligned so is everything between. */
+    return n > 0 && dma_chunk_ok(line * (size_t) n, line * (size_t) h,
+                                 s_chunk_align);
+}
+
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
+    if (s_flush_async && s_chunk_align) {
+        int w = lv_area_get_width(a), h = lv_area_get_height(a), n;
+        if (cut_fits(w, h, &n)) {
+            size_t line = (size_t) w * DRAW_BYTES_PER_PIXEL;
+            s_chunks_left = (h + n - 1) / n;
+            for (int y = 0; y < h; y += n) {
+                int rows = h - y < n ? h - y : n;
+                esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1 + y, a->x2 + 1,
+                                          a->y1 + y + rows,
+                                          px + (size_t) y * line);
+            }
+            return;
+        }
+        /* round_area() exists so this cannot happen; if it has, the choice
+         * is HW-13's: a transfer the driver may refuse and a torn rectangle,
+         * over a renderer that waits forever for a completion that will not
+         * come. Said once, because it will recur every frame if it recurs. */
+        if (!s_chunk_warned) {
+            s_chunk_warned = true;
+            ESP_LOGW(TAG, "a %dx%d flush cannot be cut into aligned transfers; "
+                          "sent whole, handed back at once (HW-15)", w, h);
+        }
+        esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1,
+                                  px);
+        lv_display_flush_ready(d);
+        return;
+    }
     esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
     if (!s_flush_async) {
         lv_display_flush_ready(d);
     }
+}
+
+/* @req HW-15
+ *
+ * LVGL asks before it invalidates, and this widens the rectangle so that the
+ * flush it later produces cuts clean: edges out to whole aligned spans of
+ * pixels, and rows to match where the panel's own right edge leaves a span
+ * ragged. It costs a few more pixels rendered per update and is what makes
+ * cut_fits() a certainty rather than a hope. Registered only when the draw
+ * buffers turned out to be in PSRAM - a panel drawing from internal RAM has
+ * no alignment to keep. */
+static void round_area(lv_event_t *e)
+{
+    lv_area_t *a = lv_event_get_param(e);
+    int x1 = a->x1, y1 = a->y1, x2 = a->x2, y2 = a->y2;
+    dma_chunk_round(&x1, &y1, &x2, &y2,
+                    lv_display_get_horizontal_resolution(s_lv_disp),
+                    lv_display_get_vertical_resolution(s_lv_disp),
+                    DRAW_BYTES_PER_PIXEL, s_chunk_align);
+    a->x1 = x1;
+    a->y1 = y1;
+    a->x2 = x2;
+    a->y2 = y2;
 }
 /* @req end */
 
@@ -365,10 +467,14 @@ static void tick(void *arg)
  * computed from.
  *
  * 3 is the worst case across the controllers this file drives; an ILI9341
- * sends its 16 bits through unconverted. Assuming the worst everywhere costs
- * a handful of descriptors - a few hundred bytes of internal RAM - and is
- * worth more than a per-controller table that the next controller would be
- * added without. @req HW-15 */
+ * sends its 16 bits through unconverted, and so does the ILI9488 when it is
+ * opened at 16 bits a pixel, as this file opens it - `dlc35010r`'s log proved
+ * that: `need=10` is 38,400 bytes, two a pixel, not three. Assuming the worst
+ * everywhere costs a handful of descriptors - a few hundred bytes of internal
+ * RAM - and is worth more than a per-controller table that the next
+ * controller would be added without. What it does not do is fix anything:
+ * the pool was never the reason this board showed stripes (see dma_chunk.h),
+ * and the register's HW-15 records how that was believed twice. @req HW-15 */
 #define WIRE_BYTES_PER_PIXEL 3
 
 /* The largest a single GDMA descriptor can ever describe: the length field is
@@ -747,20 +853,57 @@ esp_err_t panel_display_start(const panel_config_t *c)
     size_t px = (size_t) c->width * DRAW_BUFFER_LINES;
     uint32_t caps = MALLOC_CAP_DMA;
     if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 0) {
-        caps |= MALLOC_CAP_SPIRAM;
+        /* @req HW-15. PSRAM only where a transfer out of it can be cut to
+         * the alignment (dma_chunk_possible: a width whose ragged edge needs
+         * more rows than fit one descriptor cannot be), in either
+         * orientation. A panel that fails this is narrow, and narrow is
+         * small: its two buffers are the size internal RAM can still hold. */
+        if (c->bus == PANEL_BUS_I80
+            && !(dma_chunk_possible(c->width, DRAW_BYTES_PER_PIXEL, PSRAM_DMA_ALIGN)
+                 && dma_chunk_possible(c->height, DRAW_BYTES_PER_PIXEL,
+                                       PSRAM_DMA_ALIGN))) {
+            ESP_LOGW(TAG, "a %dx%d panel cannot be cut into aligned "
+                          "single-descriptor transfers out of PSRAM, so the "
+                          "draw buffers stay in internal RAM (HW-15)",
+                     c->width, c->height);
+        } else {
+            caps |= MALLOC_CAP_SPIRAM;
+        }
     }
-    void *b1 = heap_caps_aligned_alloc(64, px * 2, caps);
-    void *b2 = heap_caps_aligned_alloc(64, px * 2, caps);
+    void *b1 = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, px * DRAW_BYTES_PER_PIXEL,
+                                       caps);
+    void *b2 = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, px * DRAW_BYTES_PER_PIXEL,
+                                       caps);
     if (!b1 || !b2) {
         ESP_LOGE(TAG, "no DMA memory for the draw buffers (%u bytes each, "
                       "caps=0x%x, %u free internal DMA, %u free PSRAM)",
-                 (unsigned) (px * 2), (unsigned) caps,
+                 (unsigned) (px * DRAW_BYTES_PER_PIXEL), (unsigned) caps,
                  (unsigned) heap_caps_get_free_size(MALLOC_CAP_DMA),
                  (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         return ESP_ERR_NO_MEM;
     }
-    lv_display_set_buffers(s_lv_disp, b1, b2, px * 2,
+    lv_display_set_buffers(s_lv_disp, b1, b2, px * DRAW_BYTES_PER_PIXEL,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
+
+    /* @req HW-15
+     *
+     * Where the buffers landed decides how a flush leaves. Behind an i80 bus
+     * a PSRAM buffer goes out in transfers this file cuts itself, each one
+     * descriptor long and on the cache line at both ends, because the i80
+     * driver in this IDF does not cut a PSRAM buffer that way and a transfer
+     * cut wrongly never completes - dma_chunk.h has the whole of it. The
+     * line below is the one to look for in a boot log: it says the cut is in
+     * effect and what it is, on the board that showed stripes without it. */
+    if (c->bus == PANEL_BUS_I80 && esp_ptr_external_ram(b1)) {
+        s_chunk_align = PSRAM_DMA_ALIGN;
+        lv_display_add_event_cb(s_lv_disp, round_area, LV_EVENT_INVALIDATE_AREA,
+                                NULL);
+        ESP_LOGI(TAG, "draw buffers in PSRAM: each flush goes to the i80 bus "
+                      "in %d-line transfers of one descriptor, areas rounded "
+                      "to %d-pixel spans (HW-15)",
+                 dma_chunk_lines(c->width, DRAW_BYTES_PER_PIXEL, PSRAM_DMA_ALIGN),
+                 PSRAM_DMA_ALIGN / DRAW_BYTES_PER_PIXEL);
+    }
     lv_display_set_color_format(s_lv_disp, LV_COLOR_FORMAT_RGB565);
     if (c->swap_bytes) {
         lv_display_set_color_format(s_lv_disp, LV_COLOR_FORMAT_RGB565_SWAPPED);
