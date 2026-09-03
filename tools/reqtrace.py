@@ -46,7 +46,8 @@ REG = ROOT / "requirements.yml"
 SCAN_DIRS = ["panel/main", "panel", "plugin", "plugin-host", "waveshare-ui/main", "ui-client/main", "waveshare-ui/tools",
              "ui-client/tools", "lumilang", "tools", "probe/main", "netconsole", "netscout/netscout",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
-             "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android"]
+             "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android",
+             "benchmarks"]
 # .claude/skills is here for the same reason k8s/esp32-lab is: a skill is not
 # documentation about the code, it is the procedure the code is built by, and
 # the plugin skill's redact.py and compare.py implement PLAB-7's recording,
@@ -59,6 +60,12 @@ SCAN_DIRS = ["panel/main", "panel", "plugin", "plugin-host", "waveshare-ui/main"
 # k8s/esp32-lab/ is where the esp32-lab project's code actually lives - the
 # registry has said so all along - but it sat outside the scan, so a
 # requirement whose implementation is a manifest could never be traced to it.
+# benchmarks/ is here for the same reason once more, and it is the clearest
+# case of it: a benchmark record is not documentation about a measurement, it
+# is the measurement - the artefact MEA-1 requires to exist, and the thing a
+# requirement's figure is supposed to point at. Left outside the scan its
+# markers were invisible and MEA-1 could only ever trace to the checker, never
+# to a record the checker passed.
 # .js is here for one reason: the flashing page is the only capability in
 # this tree whose implementation is a string constant and whose test is a
 # JavaScript file, and leaving both outside the trace meant WEB-2 pointed
