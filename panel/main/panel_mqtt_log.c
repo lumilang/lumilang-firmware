@@ -246,12 +246,24 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
         ESP_LOGW(TAG, "no room for the queue; logs stay on the console");
         return;
     }
+    /* Two clients, one credential. DEV-13 composes a control transport into
+     * the same image - a plugin this file does not know by name - and it
+     * authenticates as this same device with the device id as its client
+     * identifier. A broker keys sessions on the client identifier, not the
+     * username: a second CONNECT with the same one must drop the first
+     * [MQTT-3.1.4-2], so two reconnecting clients would drop each other for
+     * ever, once a second. This one takes a suffix. The username stays the
+     * device id, because that is what the ACL substitutes into disp/%u/... -
+     * the suffix is in the session name only, never in a topic.
+     * @req DEV-13 */
+    static char client_id[48];
+    snprintf(client_id, sizeof(client_id), "%s-log", id);
     esp_mqtt_client_config_t cfg = {
         .broker.address.uri = PANEL_MQTT_URI,
         .credentials = {
             .username = PANEL_MQTT_USER,
             .authentication.password = PANEL_MQTT_PASS,
-            .client_id = id,
+            .client_id = client_id,
         },
     };
     s_cli = esp_mqtt_client_init(&cfg);

@@ -41,14 +41,28 @@ endif()
 # The broker's CA, embedded from wherever MQTT_LINK_CA points. Copied to a
 # fixed name first so the symbol the C file declares does not depend on what
 # the file was called on the machine that built it.
+#
+# @req DEV-13
+# A plaintext broker has nothing to verify, and a build that names no broker
+# has nothing to dial; neither has a certificate to embed, and demanding one
+# anyway produced placeholder CAs in people's build directories, which is worse
+# than an honest stub. So a `mqtt://` URI, or no URI at all, links a one-line
+# stub where the certificate would be - the C file's symbol still resolves,
+# esp-mqtt never reads it on a TCP transport, and `strings` on the image says
+# what it is. An `mqtts://` URI without a CA still refuses, because that is the
+# case the refusal was written for.
+set(_broker_ca "${CMAKE_CURRENT_BINARY_DIR}/broker_ca.pem")
 if(DEFINED ENV{MQTT_LINK_CA})
-    configure_file("$ENV{MQTT_LINK_CA}"
-                   "${CMAKE_CURRENT_BINARY_DIR}/broker_ca.pem" COPYONLY)
-    target_add_binary_data(${COMPONENT_LIB}
-                           "${CMAKE_CURRENT_BINARY_DIR}/broker_ca.pem" TEXT)
+    configure_file("$ENV{MQTT_LINK_CA}" "${_broker_ca}" COPYONLY)
+    target_add_binary_data(${COMPONENT_LIB} "${_broker_ca}" TEXT)
+elseif(NOT DEFINED ENV{MQTT_LINK_URI} OR "$ENV{MQTT_LINK_URI}" MATCHES "^mqtt://")
+    file(WRITE "${_broker_ca}"
+         "# mqtt-link: no broker CA embedded - plaintext or no broker (DEV-13)\n")
+    target_add_binary_data(${COMPONENT_LIB} "${_broker_ca}" TEXT)
+    message(STATUS "mqtt-link: plaintext or no broker URI, no CA embedded (DEV-13)")
 else()
     message(FATAL_ERROR
             "mqtt-link: set MQTT_LINK_CA to the broker's CA certificate. "
-            "There is no build that skips verification: a panel that trusts "
-            "any certificate is a panel anyone on the path can drive.")
+            "There is no TLS build that skips verification: a panel that "
+            "trusts any certificate is a panel anyone on the path can drive.")
 endif()
