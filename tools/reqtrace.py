@@ -26,7 +26,10 @@ Commands:
     check            every requirement traced, every marker resolvable,
                      every reference between requirements resolvable, every
                      requirement naming projects that exist, and obsolete
-                     requirements reported with what still uses them
+                     requirements reported with what still uses them, and
+                     `done` requirements traced into a source no lab
+                     compiles listed when they carry no `glass:` evidence;
+                     open hypotheses listed
     show   <ID>      one requirement with its code regions
     impact <ID>      what to revisit if this requirement is retired
     cost             measured penalties, per requirement
@@ -76,6 +79,25 @@ SCAN_DIRS = ["panel/main", "panel", "plugin", "plugin-host", "waveshare-ui/main"
 # JavaScript file, and leaving both outside the trace meant WEB-2 pointed
 # at the generator and at nothing that checks it.
 SCAN_EXT = {".c", ".h", ".py", ".sh", ".yml", ".js"}
+# Sources no lab compiles. panel/main/CMakeLists.txt swaps panel_display.c out
+# under PANEL_SIM, so the only tier that runs it is a board. A `done` traced
+# here with no `glass:` line has been read and built and not observed; `check`
+# lists those rather than failing, because nothing in CI can yet produce the
+# evidence that would clear them. An entry may name a file or a directory;
+# matching is by path segment (see hardware_only()).
+HARDWARE_ONLY = ("panel/main/panel_display.c",)
+
+
+def hardware_only(p):
+    """Is this traced path one no lab compiles?
+
+    Compared segment by segment against HARDWARE_ONLY rather than as text:
+    the paths come from `Path.relative_to(ROOT)`, whose str() carries the
+    running platform's separator, and an entry naming a directory should
+    cover what is under it."""
+    parts = Path(p).parts
+    return any(parts[:len(e)] == e
+               for e in (tuple(Path(h).parts) for h in HARDWARE_ONLY))
 
 
 def scannable(f):
@@ -590,9 +612,46 @@ def cmd_check(reqs, hits, _):
                 print(f"           overrides {', '.join(over)}")
         print("           — reqtrace revisit, reqtrace release-check <phase>")
 
+    # Not a failure, for the same reason the provisional list is not: a
+    # `done` traced into a source no lab compiles is, for that part, a claim
+    # waiting for evidence, and this list is where that evidence is asked
+    # for. Partly is enough — a requirement with lab-compilable code as well
+    # still has a hardware-only region nothing has run.
+    hw = [r for r in reqs
+          if r.get("status") == "done" and not r.get("glass")
+          and any(hardware_only(p) for p, _n, _k, _t in hits.get(r["id"], []))]
+    if hw:
+        print(("\n" if bad or retiring or prov else "")
+              + "done by reading — traced into sources no lab compiles, and "
+                "no glass: evidence:")
+        for r in hw:
+            files = sorted({Path(p).as_posix()
+                            for p, _n, _k, _t in hits[r["id"]]
+                            if hardware_only(p)})
+            print(f"  {r['id']:<8} {r.get('title', '')[:44]:<44} "
+                  f"{', '.join(files)}")
+        print("           — add glass: board, image version, date, what was "
+              "seen, where the capture is")
+
+    # Also not a failure: a hypothesis is the honest form of a mechanism that
+    # nothing has shown yet. What is worth a line is a `done` still carrying
+    # one, because `done` says the accepts lines are met and the entry says
+    # the mechanism is unobserved.
+    hyp = [r for r in reqs if r.get("hypothesis")]
+    if hyp:
+        print(("\n" if bad or retiring or prov or hw else "")
+              + "hypotheses — mechanisms not yet observed on the tier that "
+                "can see them:")
+        for r in hyp:
+            flag = ("  done with an unobserved mechanism — show it, or "
+                    "make it next" if r.get("status") == "done" else "")
+            print(f"  {r['id']:<8} [{r.get('status', '?')}] "
+                  f"{r.get('title', '')[:44]}{flag}")
+
     if not bad:
-        print(f"{chr(10) if retiring or prov else ''}ok — {len(reqs)} "
-              f"requirements, {sum(len(v) for v in hits.values())} markers, "
+        print(f"{chr(10) if retiring or prov or hw or hyp else ''}ok — "
+              f"{len(reqs)} requirements, "
+              f"{sum(len(v) for v in hits.values())} markers, "
               f"all resolvable")
     return 1 if bad else 0
 
@@ -645,6 +704,14 @@ def cmd_show(reqs, hits, a):
     if r.get("note"):
         print("\n  note")
         for line in wrap(r["note"]):
+            print(f"    {line}")
+    if r.get("glass"):
+        print("\n  on glass")
+        for line in wrap(r["glass"]):
+            print(f"    {line}")
+    if r.get("hypothesis"):
+        print("\n  hypothesis — not yet observed on the tier that can see it")
+        for line in wrap(r["hypothesis"]):
             print(f"    {line}")
     if r.get("costs"):
         print("\n  measured cost")
