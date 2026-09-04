@@ -118,11 +118,9 @@ static void draw(const plug_entry_t *app, const char *state_json)
     printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"build_us\":0,"
            "\"classes\":\"%s\",\"unknown_types\":%d,\"ignored_props\":%d,"
            "\"motion_declared\":%d,"
-           "\"layers\":%d,\"truncated\":%d,\"ids\":[",
+           "\"layers\":%d,\"truncated\":%d}\n",
            rep.nodes, rep.classes, rep.unknown_types, rep.ignored_props,
            rep.motion_declared, rep.layers, rep.truncated);
-    for (int i = 0; i < rep.n_ids; i++) printf("%s\"%s\"", i ? "," : "", rep.ids[i]);
-    printf("]}\n");
     fflush(stdout);
 }
 

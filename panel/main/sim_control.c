@@ -71,10 +71,8 @@ static void run_lumilang(void)
         return;
     }
     printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"build_us\":%lld,"
-           "\"classes\":\"%s\",\"unknown_types\":%d,\"ids\":[",
+           "\"classes\":\"%s\",\"unknown_types\":%d}\n",
            r.nodes, (long long) us, r.classes, r.unknown_types);
-    for (int i = 0; i < r.n_ids; i++) printf("%s\"%s\"", i ? "," : "", r.ids[i]);
-    printf("]}\n");
     fflush(stdout);
 }
 
