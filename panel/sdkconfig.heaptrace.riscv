@@ -1,0 +1,25 @@
+# The RISC-V half of the heap-trace fragment. @req MEA-2
+#
+# Applied by tools/heaptrace.py on a riscv32 target only (esp32c3 here), and
+# on no other, because the symbol below does not exist on Xtensa: its choice
+# is `depends on IDF_TARGET_ARCH_RISCV` in components/esp_system/Kconfig.
+#
+# Without it the trace is not merely less useful, it is wrong in a way that
+# reads as right. components/heap/include/heap_trace.inc has two
+# get_call_stack() implementations. The Xtensa one walks
+# __builtin_return_address(). The RISC-V one, when no frame pointer register
+# is reserved, writes `callers[0] = (void *) __builtin_frame_address(0)` - a
+# stack address, not a return address. Feed that to addr2line and it resolves
+# to whatever happens to sit at that offset in the text segment, or to nothing,
+# and either way it looks like an answer. ESP-IDF guards the trap itself:
+# CONFIG_HEAP_TRACING_STACK_DEPTH is pinned to `range 0 0` on RISC-V without a
+# frame pointer, so the honest outcome of forgetting this file is a trace with
+# no call stacks at all rather than a plausible wrong one. heaptrace.py checks
+# the depth it got back from the build for exactly that reason.
+#
+# The cost is real and is the reason this is not on anywhere else: register s0
+# is reserved as the frame pointer, so every function is bigger and slightly
+# slower than the shipping image's.
+
+# CONFIG_ESP_SYSTEM_NO_BACKTRACE is not set
+CONFIG_ESP_SYSTEM_USE_FRAME_POINTER=y

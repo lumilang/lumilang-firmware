@@ -44,6 +44,15 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 
+#if defined(CONFIG_HEAP_TRACING_STANDALONE) && CONFIG_HEAP_TRACING_STANDALONE
+#include <stdlib.h>
+#include "esp_app_desc.h"
+#include "esp_heap_trace.h"
+#endif
+#if defined(CONFIG_HEAP_TASK_TRACKING) && CONFIG_HEAP_TASK_TRACKING
+#include "esp_heap_task_info.h"
+#endif
+
 static const char *TAG = "ctrl";
 
 /* Whoever a composed set gave the spare verbs to. Weak, so an image with no
@@ -612,6 +621,183 @@ static void defer(void)
     s_tag[0] = '\0';    /* the bracket closes in ctrl_service(), not here */
 }
 
+#if defined(CONFIG_HEAP_TRACING_STANDALONE) && CONFIG_HEAP_TRACING_STANDALONE
+/* HEAPTRACE — the verb behind `tools/heaptrace.py`. @req MEA-2
+ *
+ * It is a verb in this file rather than a file of its own for one mechanical
+ * reason: `panel/main/CMakeLists.txt` says the host harness reads PANEL_SRCS
+ * to decide what the OS tier compiles, so a new source file would have joined
+ * a tier that has no ESP-IDF heap in it at all. Everything here is behind the
+ * Kconfig symbol only `panel/sdkconfig.heaptrace` sets, so a shipped image
+ * carries no record buffer, no verb and no branch.
+ *
+ * Why the buffer is taken before the window opens rather than declared
+ * statically: static would be internal RAM in every tracing build whatever
+ * the window is, and the count that fits is a property of the run - a boot
+ * window and a bracket around one render want very different numbers. Taking
+ * it while tracing is stopped also keeps the instrument out of its own trace.
+ *
+ * The record buffer is what makes this instrument fail quietly if nobody
+ * looks: when it fills, ESP-IDF drops records and sets a flag, and a dump of
+ * a full buffer looks exactly like a dump of a complete one. So SUMMARY
+ * reports `capacity`, `high_water` and `overflowed`, and heaptrace.py refuses
+ * to rank a trace that overflowed. What the addresses in a dump mean, and why
+ * a RISC-V target without a frame pointer records a frame pointer instead of
+ * a return address, is in `tools/heaptrace.py`'s header and in
+ * `~/research/heap-trace-tooling.md` - not here, where it would outlive its
+ * truth. */
+#ifndef PANEL_HEAPTRACE_RECORDS
+#define PANEL_HEAPTRACE_RECORDS 384
+#endif
+
+static heap_trace_record_t *s_ht_buf;
+static size_t s_ht_records;
+static size_t s_ht_free_at_open;
+
+static bool heaptrace_arm(size_t n, heap_trace_mode_t mode)
+{
+    if (n == 0) {
+        n = PANEL_HEAPTRACE_RECORDS;
+    }
+    /* The new buffer before the old trace is touched, and not the other way
+     * round. Tearing the trace down first and then failing to allocate leaves
+     * ESP-IDF's record list pointing into memory that has been freed, and a
+     * dump of it prints whatever is still lying there - which is a trace that
+     * looks fine. Asked for more records than the largest free block, this
+     * refuses and the window that was already open keeps running. */
+    heap_trace_record_t *buf =
+        heap_caps_malloc(n * sizeof(heap_trace_record_t),
+                         MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (buf == NULL) {
+        return false;
+    }
+    heap_trace_stop();
+    heap_trace_init_standalone(NULL, 0);
+    free(s_ht_buf);
+    s_ht_buf = buf;
+    if (heap_trace_init_standalone(s_ht_buf, n) != ESP_OK) {
+        free(s_ht_buf);
+        s_ht_buf = NULL;
+        s_ht_records = 0;
+        return false;
+    }
+    s_ht_records = n;
+    s_ht_free_at_open = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    if (heap_trace_start(mode) != ESP_OK) {
+        return false;
+    }
+    return true;
+}
+
+static void heaptrace_state(const char *state)
+{
+    /* The image's own identity, beside the numbers rather than in a boot
+     * banner. A dump symbolised against the wrong ELF gives plausible file
+     * names and line numbers and no error at all, so the report has to be
+     * able to refuse - and it can only refuse if the identity travels with
+     * the dump. `esp_app_get_elf_sha256()` returns the same digest the boot
+     * banner prints, which means this works where a banner cannot: over a
+     * transport, on a board that was not watched from reset. */
+    char sha[17] = {0};
+    esp_app_get_elf_sha256(sha, sizeof(sha));
+    printf("@@HEAPTRACE {\"state\":\"%s\",\"elf_sha256\":\"%s\","
+           "\"records\":%u,\"rec_bytes\":%u,"
+           "\"buf_bytes\":%u,\"depth\":%d,\"free_at_open\":%u,\"free\":%u,"
+           "\"largest_free\":%u}\n",
+           state, sha, (unsigned) s_ht_records,
+           (unsigned) sizeof(heap_trace_record_t),
+           (unsigned) (s_ht_records * sizeof(heap_trace_record_t)),
+           CONFIG_HEAP_TRACING_STACK_DEPTH,
+           (unsigned) s_ht_free_at_open,
+           (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+           (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    fflush(stdout);
+}
+
+void ctrl_heaptrace_boot(void)
+{
+    if (!heaptrace_arm(0, HEAP_TRACE_LEAKS)) {
+        ESP_LOGE(TAG, "heap trace did not arm at boot: %u records would not fit",
+                 (unsigned) PANEL_HEAPTRACE_RECORDS);
+        printf("@@HEAPTRACE {\"state\":\"refused\",\"where\":\"app_main\"}\n");
+        fflush(stdout);
+        return;
+    }
+    heaptrace_state("armed");
+}
+
+static void heaptrace_verb(const char *arg)
+{
+    while (*arg == ' ') {
+        arg++;
+    }
+    if (strncmp(arg, "START", 5) == 0) {
+        char *end = NULL;
+        size_t n = (size_t) strtoul(arg + 5, &end, 10);
+        const char *p = end ? end : arg + 5;
+        while (*p == ' ') {
+            p++;
+        }
+        heap_trace_mode_t mode = (strncasecmp(p, "ALL", 3) == 0)
+                                 ? HEAP_TRACE_ALL : HEAP_TRACE_LEAKS;
+        if (!heaptrace_arm(n, mode)) {
+            reply("@@ERR heap trace could not arm: %u records is %u bytes and "
+                  "the largest free internal block is %u\n",
+                  (unsigned) (n ? n : PANEL_HEAPTRACE_RECORDS),
+                  (unsigned) ((n ? n : PANEL_HEAPTRACE_RECORDS)
+                              * sizeof(heap_trace_record_t)),
+                  (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+            return;
+        }
+        heaptrace_state(mode == HEAP_TRACE_ALL ? "started-all" : "started-leaks");
+    } else if (strncmp(arg, "STOP", 4) == 0) {
+        esp_err_t err = heap_trace_stop();
+        if (err != ESP_OK) {
+            reply("@@ERR heap trace was not running: %s\n", esp_err_to_name(err));
+            return;
+        }
+        heaptrace_state("stopped");
+    } else if (strncmp(arg, "SUMMARY", 7) == 0) {
+        heap_trace_summary_t s;
+        if (heap_trace_summary(&s) != ESP_OK) {
+            reply("@@ERR heap trace was never initialised\n");
+            return;
+        }
+        char sha[17] = {0};
+        esp_app_get_elf_sha256(sha, sizeof(sha));
+        reply("@@HEAPTRACE {\"state\":\"summary\",\"elf_sha256\":\"%s\","
+              "\"mode\":\"%s\","
+              "\"count\":%u,\"capacity\":%u,\"high_water\":%u,"
+              "\"overflowed\":%s,\"allocations\":%u,\"frees\":%u,"
+              "\"depth\":%d,\"free_at_open\":%u,\"free\":%u,"
+              "\"largest_free\":%u,\"min_free\":%u}\n",
+              sha, s.mode == HEAP_TRACE_ALL ? "all" : "leaks",
+              (unsigned) s.count, (unsigned) s.capacity,
+              (unsigned) s.high_water_mark,
+              s.has_overflowed ? "true" : "false",
+              (unsigned) s.total_allocations, (unsigned) s.total_frees,
+              CONFIG_HEAP_TRACING_STACK_DEPTH,
+              (unsigned) s_ht_free_at_open,
+              (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+              (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+              (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+    } else if (strncmp(arg, "DUMP", 4) == 0) {
+        /* heap_trace_dump() writes through esp_rom_printf, which does not go
+         * through stdout's buffer, so the brackets have to be flushed on both
+         * sides or they arrive on the wrong side of the records they bracket. */
+        fflush(stdout);
+        printf("@@HEAPTRACE_DUMP begin\n");
+        fflush(stdout);
+        heap_trace_dump();
+        printf("@@HEAPTRACE_DUMP end\n");
+        fflush(stdout);
+    } else {
+        reply("@@ERR HEAPTRACE takes START [records] [ALL|LEAKS], STOP, "
+              "SUMMARY or DUMP: %s\n", arg);
+    }
+}
+#endif /* CONFIG_HEAP_TRACING_STANDALONE */
+
 static void handle_line(char *line)
 {
     int x = 0, y = 0;
@@ -802,6 +988,24 @@ static void handle_line(char *line)
               (unsigned) m.total_size, (unsigned) m.frag_pct,
               (unsigned) m.used_cnt,
               lumilang_max_nodes(), lumilang_fit_nodes());
+#if defined(CONFIG_HEAP_TASK_TRACKING) && CONFIG_HEAP_TASK_TRACKING
+    /* Before HEAPTRACE, which is not a prefix of it but reads like one to a
+     * person. The coarse lens beside the fine one: the trace says which line
+     * asked, this says which task is holding, and a task that holds a lot
+     * without any one line standing out is a different problem. @req MEA-2 */
+    } else if (strncmp(line, "HEAPTASKS", 9) == 0) {
+        fflush(stdout);
+        printf("@@HEAPTASKS begin\n");
+        fflush(stdout);
+        heap_caps_print_all_task_stat_overview(stdout);
+        fflush(stdout);
+        printf("@@HEAPTASKS end\n");
+        fflush(stdout);
+#endif
+#if defined(CONFIG_HEAP_TRACING_STANDALONE) && CONFIG_HEAP_TRACING_STANDALONE
+    } else if (strncmp(line, "HEAPTRACE", 9) == 0) {
+        heaptrace_verb(line + 9);
+#endif
     /* The bench's document verbs, then the verbs a plugin claimed. Both print
      * their own replies, so there is nothing to do here but stop looking - and
      * nothing in this file names any of them. */

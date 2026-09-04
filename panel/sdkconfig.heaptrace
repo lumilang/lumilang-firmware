@@ -1,0 +1,43 @@
+# Heap tracing, for tools/heaptrace.py. @req MEA-2
+#
+# NOT a fragment any shipped build reads. plugc.py names sdkconfig.defaults,
+# sdkconfig.qemu and sdkconfig.openeth by hand and nothing else, so this file
+# reaches a build only when tools/heaptrace.py appends it to a composed set's
+# own sdkconfig - and that tool reads every option below back out of the
+# sdkconfig the build produced before it believes a single number.
+#
+# It is a separate file because tracing is not free. It wraps every
+# malloc/free, it costs IRAM, and the record buffer it needs is internal RAM -
+# the scarce thing this instrument exists to account for. An image that ships
+# with this on would be measuring itself measuring itself.
+
+# CONFIG_HEAP_TRACING_OFF is not set
+CONFIG_HEAP_TRACING_STANDALONE=y
+CONFIG_HEAP_TRACING=y
+
+# How many frames each record keeps. Every frame is 4 bytes in each of the two
+# call-stack arrays, so a record costs 8 bytes per frame on top of its 16-byte
+# head and its list links. Six is chosen, not inherited: on RISC-V the first
+# three frames of every record are ESP-IDF's own wrappers (get_call_stack,
+# trace_malloc, __wrap_heap_caps_malloc_base) because that arch's unwinder
+# skips nothing, and a caller reached through calloc/strdup/realloc spends one
+# or two more. Six leaves two or three frames of the code that actually asked.
+CONFIG_HEAP_TRACING_STACK_DEPTH=6
+
+# A list-only trace makes every free() walk the list, which on a boot-length
+# window is thousands of walks over hundreds of records. The hash map is 8
+# bytes an entry.
+CONFIG_HEAP_TRACE_HASH_MAP=y
+CONFIG_HEAP_TRACE_HASH_MAP_SIZE=512
+
+# The coarse lens beside the fine one: every allocation also carries the task
+# that made it, which `HEAPTASKS` prints as one table. It answers a different
+# question from the trace - the trace names the line, this names the holder -
+# and it is the cheaper of the two to leave on for a long soak.
+CONFIG_HEAP_TASK_TRACKING=y
+
+# ...and a task that has exited keeps its row. Without this, `main_task`
+# vanishes from the table the moment app_main returns - and main_task is the
+# task that created every other task's stack, which is the largest thing in
+# the table it just disappeared from.
+CONFIG_HEAP_TRACK_DELETED_TASKS=y

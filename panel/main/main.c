@@ -452,6 +452,11 @@ static void panel_idle_begin(const panel_config_t *c)
 
 void app_main(void)
 {
+    /* Before anything else allocates, in a build that asked for it. Compiles
+     * to nothing in every other build - ctrl_channel.h says why the position
+     * matters and what is still outside the window. @req MEA-2 */
+    ctrl_heaptrace_boot();
+
 #if PANEL_SIM
     /* The bench target. There is no probe, no pin map and nobody at a console
      * holding one: the machine's panel is a fixed virtual framebuffer, so the

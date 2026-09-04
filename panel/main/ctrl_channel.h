@@ -37,6 +37,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+
 #include "esp_err.h"
 
 /* Bring the channel up: the tap and swipe timers, and the pointer wrapper.
@@ -65,3 +69,25 @@ void ctrl_service(void);
  * allocation-free, because a periodic instrument that allocates is exactly the
  * wrong instrument for finding a leak. */
 bool ctrl_health(char *out, size_t n);
+
+/* Open the heap-trace window, from the first line of app_main(). @req MEA-2
+ *
+ * A build that has not turned `CONFIG_HEAP_TRACING_STANDALONE` on compiles
+ * this to nothing at all - not a call, not a symbol - and that is the point
+ * rather than tidiness: the instrument's own record buffer is internal RAM,
+ * which is the scarce thing it exists to account for, so it may not have a
+ * presence in an image nobody is measuring. `panel/sdkconfig.heaptrace` is
+ * the only fragment in the tree that sets the symbol and no shipped build
+ * reads it; `tools/heaptrace.py` applies it and reads it back.
+ *
+ * It is called this early because everything a panel allocates before the
+ * window opens is invisible to the trace, and the display buffers, NVS and
+ * the composed plugin set are all allocated inside app_main(). What is
+ * allocated *before* app_main - ESP-IDF's own startup and the main task's
+ * stack - is outside it either way, so the verb reports the free-heap reading
+ * it opened at and the report says what it could not see. */
+#if defined(CONFIG_HEAP_TRACING_STANDALONE) && CONFIG_HEAP_TRACING_STANDALONE
+void ctrl_heaptrace_boot(void);
+#else
+#define ctrl_heaptrace_boot() ((void) 0)
+#endif
