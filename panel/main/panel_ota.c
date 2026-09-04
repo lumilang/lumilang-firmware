@@ -165,12 +165,23 @@ bool panel_ota_in_progress(void) { return s_running; }
  * writers interleaved into one partition, which esp_ota_write() cannot
  * detect and the SHA-256 at the end would only notice after a megabyte.
  *
- * So the flag gets a test-and-set. Nothing about the HTTPS path changes:
- * check() and watch_task() still set and clear s_running exactly where they
- * did, and this pair is what a caller outside this file uses instead of
- * reading the flag and hoping. A spinlock rather than a mutex because the
- * critical section is two instructions and one of the callers is esp-mqtt's
- * event task, which must not block. */
+ * So the flag gets a test-and-set, and this pair is the only way to take it
+ * or give it back. Not only for callers outside this file: the writers in
+ * here race each other too, and did before DEV-14 existed. watch_task() is
+ * its own task, panel_ota_start() is called from the UI task (ui_clock.c,
+ * ui_settings.c) and from the MQTT subscriber (panel_mqtt_log.c), so an
+ * `if (s_running)` followed a few lines later by `s_running = true` is the
+ * same gap this pair was introduced to close - a spinlock held on one side
+ * of a race is not a fix. Every writer below therefore goes through
+ * panel_ota_claim() / panel_ota_release(); s_running is written nowhere else.
+ *
+ * The one rule that comes with that: a successful claim must be released on
+ * every path out, including the ones that fail early, or the partition stays
+ * taken for the rest of the boot and no update runs again.
+ *
+ * A spinlock rather than a mutex because the critical section is two
+ * instructions and one of the callers is esp-mqtt's event task, which must
+ * not block. */
 static portMUX_TYPE s_claim = portMUX_INITIALIZER_UNLOCKED;
 
 bool panel_ota_claim(void)
@@ -417,7 +428,7 @@ static bool check(bool announce_no_change)
 static void ota_task(void *arg)
 {
     check(true);
-    s_running = false;
+    panel_ota_release();
     vTaskDelete(NULL);
 }
 
@@ -446,10 +457,12 @@ static void watch_task(void *arg)
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(60000));
-        if (s_running || !panel_wifi_is_connected()) {
+        /* Wi-Fi first because it takes nothing back: the claim is what has to
+         * be released again, so it is taken last and only once this pass is
+         * actually going to use the partition. */
+        if (!panel_wifi_is_connected() || !panel_ota_claim()) {
             continue;
         }
-        s_running = true;
         char murl[256], version[48] = "", bin[320];
         manifest_url(murl, sizeof(murl));
         bool got = fetch_manifest(murl, version, sizeof(version), bin, sizeof(bin));
@@ -459,7 +472,7 @@ static void watch_task(void *arg)
                 ESP_LOGW(TAG, "update page unreachable - will keep trying "
                               "quietly");
             }
-            s_running = false;
+            panel_ota_release();
             continue;
         }
         if (failures) {
@@ -469,14 +482,14 @@ static void watch_task(void *arg)
         }
         if (!strcmp(version, panel_ota_running_version())
             || holding(version)) {
-            s_running = false;
+            panel_ota_release();
             continue;
         }
         ESP_LOGI(TAG, "a newer firmware is published (%s, running %s) - "
                       "installing it", version, panel_ota_running_version());
         report(0, "updating");
         install(version, bin);      /* reboots, or leaves the board untouched */
-        s_running = false;
+        panel_ota_release();
     }
 }
 
@@ -494,18 +507,26 @@ void panel_ota_watch_start(panel_ota_cb_t progress)
 
 void panel_ota_start(panel_ota_cb_t progress)
 {
-    if (s_running) {
-        return;
-    }
+    /* Same order as the watch: the network check first, because failing it
+     * costs nothing, then the claim, which has to be given back on every path
+     * that does not reach ota_task(). */
     if (!panel_wifi_is_connected()) {
         if (progress) {
             progress(0, "no network yet");
         }
         return;
     }
+    if (!panel_ota_claim()) {
+        return;
+    }
     s_cb = progress;
-    s_running = true;
     /* Its own task, and a generous stack: TLS needs several kilobytes and an
      * update that crashes the UI task is worse than no update. */
-    xTaskCreate(ota_task, "ota", 8192, NULL, 4, NULL);
+    if (xTaskCreate(ota_task, "ota", 8192, NULL, 4, NULL) != pdPASS) {
+        /* Nothing will run, so nothing will release it. A claim leaked here
+         * would stop every later update on this boot, including the watch. */
+        ESP_LOGE(TAG, "could not start the update task");
+        panel_ota_release();
+        report(0, "could not start the update");
+    }
 }
