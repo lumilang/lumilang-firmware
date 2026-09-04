@@ -172,10 +172,11 @@ static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
  * instead of estimated.
  *
  * `max_used` is LVGL's own high-water mark and is the only honest way to see
- * a *peak* from outside the allocator: replacing a screen holds two of them
- * for the length of one call, and nothing sampled before or after the call
- * can show that. Every figure is bytes of LV_MEM, which on this tier is the
- * target's pool size out of the same sdkconfig the firmware uses. */
+ * a *peak* from outside the allocator: what a render holds for the length of
+ * one call - both trees, when it replaces a screen it cannot put back - is
+ * gone by the time anything after the call can sample it. Every figure is
+ * bytes of LV_MEM, which on this tier is the target's pool size out of the
+ * same sdkconfig the firmware uses. */
 static void mem_at(const char *tag)
 {
     lv_mem_monitor_t m;
@@ -213,6 +214,7 @@ int main(int argc, char **argv)
     const char *again_state = NULL;
     const char *again_doc = NULL;
     int again = 0;
+    int first_nodes = -1;        /* what the first --doc render put up */
     const char *scrolls[8];
     int n_scrolls = 0;
     int n_emits = 0, dpi = 150, ticks = 2, want_tree = 1;
@@ -291,6 +293,7 @@ int main(int argc, char **argv)
                 fprintf(stderr, "lumilang_render: %s\n", esp_err_to_name(err));
                 return 3;
             }
+            first_nodes = rep.nodes;
             printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"classes\":\"%s\","
                    "\"unknown_types\":%d,\"ignored_props\":%d,\"layers\":%d,"
                    "\"truncated\":%d,\"motion_declared\":%d}\n",
@@ -352,9 +355,20 @@ int main(int argc, char **argv)
             if (err != ESP_OK) {
                 fprintf(stderr, "lumilang_render (again): %s\n", esp_err_to_name(err));
                 if (!again_doc) return 3;
-                printf("@@AGAIN {\"rebuilt\":%s,\"refused\":\"%s\"}\n",
+                /* `rebuilt` is the screen object's identity and is no longer
+                 * the answer to DEV-9's question: lumilang_render() deletes a
+                 * screen it can put back before building the replacement,
+                 * so a refusal now comes back on a *new* screen object that
+                 * carries the *first* document. `restored` is that document
+                 * being what the renderer reports on the glass; the tree
+                 * dump that follows is the proof. */
+                const lumilang_report_t *now = lumilang_last_report();
+                printf("@@AGAIN {\"rebuilt\":%s,\"refused\":\"%s\","
+                       "\"restored\":%s,\"nodes_now\":%d}\n",
                        lv_screen_active() == before ? "false" : "true",
-                       esp_err_to_name(err));
+                       esp_err_to_name(err),
+                       now && now->nodes == first_nodes ? "true" : "false",
+                       now ? now->nodes : -1);
                 mem_at("refused");
             } else {
                 printf("@@AGAIN {\"rebuilt\":%s,\"state_changed\":%s}\n",
