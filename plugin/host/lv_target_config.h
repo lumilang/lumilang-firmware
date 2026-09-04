@@ -7,9 +7,9 @@
  * sdkconfig so the host build of LVGL goes down the same #if branches
  * the firmware did. Nothing here is a choice; every line is a copy.
  *
- * source: panel/sets/esp32c3/90a92c6b/sdkconfig
- * digest: d494f1596632b418
- * options: 109
+ * source: panel/sets/esp32s3/spanoff/sdkconfig
+ * digest: b01b7a644890e9d3
+ * options: 107
  *
  * Stale? `plugin/host/lvconf.py check` re-derives it from the most
  * recently built set and fails on any difference.
@@ -103,8 +103,6 @@
 #define CONFIG_LV_USE_ROLLER 1
 #define CONFIG_LV_USE_SCALE 1
 #define CONFIG_LV_USE_SLIDER 1
-#define CONFIG_LV_USE_SPAN 1
-#define CONFIG_LV_SPAN_SNIPPET_STACK_SIZE 64
 #define CONFIG_LV_USE_SPINBOX 1
 #define CONFIG_LV_USE_SPINNER 1
 #define CONFIG_LV_USE_SWITCH 1

@@ -102,6 +102,17 @@ CONFIG_LV_FONT_MONTSERRAT_20=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
 
+# @req CAP-1
+# lv_init() calls lv_span_stack_init() unconditionally whenever LV_USE_SPAN
+# is on, lv_malloc()-ing a fixed LV_SPAN_SNIPPET_STACK_SIZE array (1,796
+# bytes on esp32s3, gdb-measured) out of the LVGL pool at boot - not the
+# widget's own weight, its Kconfig default. `grep -rn 'lv_span_create\|
+# lv_spangroup_create'` over panel/ and plugin/ is zero hits; the only
+# "span" property in any .lumi.json is the grid layout's own column-span
+# (lumilang/fixtures/layout_grid.lumi.json), unrelated to this widget. See
+# ~/research/lvgl-nonwidget-audit.md #4.3 for the measurement this repeats.
+CONFIG_LV_USE_SPAN=n
+
 # WAMR is composed in only when a set carries the wasm capability, and these
 # lines are inert otherwise. The component defaults its pthread library on,
 # which pulls in the thread manager, and the thread manager is not a no-op
