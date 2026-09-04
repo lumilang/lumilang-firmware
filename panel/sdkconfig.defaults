@@ -79,6 +79,44 @@ CONFIG_SPI_FLASH_SUPPORT_GD_CHIP=y
 CONFIG_ESP_PHY_DEBUG=y
 CONFIG_ESP_PHY_DISABLE_PLL_TRACK=y
 
+# HW-20, referenced for the reader only. This is deliberately not a
+# reqtrace marker: tools/reqtrace.py scans {.c,.h,.py,.sh,.yml,.js}
+# (SCAN_EXT) and never walks *.defaults, so an in-file trace marker here
+# would be invisible to `reqtrace check` while looking like a trace.
+# ESP-IDF keeps a few of its own function groups in internal RAM for one
+# reason: so they can still run in the windows when the flash cache is
+# switched off - every flash write and erase, so every OTA and every
+# nvs_commit. On the S3 that memory is the same pool the data segment is cut
+# from, so each of those bytes is a byte of heap that does not exist. Nothing
+# in this application can run in such a window: IRAM_ATTR, DRAM_ATTR and
+# ESP_INTR_FLAG_IRAM appear zero times across the sources composed into this
+# image (panel/main and plugin/, vendor managed_components' own examples and
+# test apps aside - those are not built), the tree carries no linker fragment
+# of its own, and every IDF option that would register a cache-safe interrupt
+# on a path this image uses is off - the i80 panel driver has no such option
+# at all, LCD_RGB_ISR_IRAM_SAFE and UART_ISR_IN_IRAM are unset. So these four
+# lines hand that memory back and lose nothing this code can reach. Two of
+# them switch a further option off by implication rather than by a line here,
+# which is the part a map file would
+# otherwise disclose much later: HEAP_PLACE_FUNCTION_INTO_FLASH is the other
+# half of a `depends on` and silently turns SPI_MASTER_ISR_IN_IRAM off (no
+# board in this fleet drives its panel over SPI), and dropping
+# SPI_SLAVE_ISR_IN_IRAM releases the `select` that held GDMA_CTRL_FUNC_IN_IRAM
+# on - GDMA_ISR_HANDLER_IN_IRAM is `default y` in its own right and stays.
+# The measured figures, the per-archive attribution, the interrupt audit and
+# the option this deliberately does not take (silent assertions, worth another
+# 7,379 bytes and the file, line and expression of the next crash - this
+# project reads faults out of boot logs) are in requirements.yml HW-20,
+# ~/research/esp32-memory-model.md and
+# ~/research/flash-placement-bundle-fix.md.
+# HW-20 is `next`: this is a real link, not a boot. The risk it takes lives
+# inside the cache-disabled window, and only a board doing an actual OTA
+# exercises one.
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_ISR_FUNCTIONS_INTO_FLASH=y
+CONFIG_LIBC_LOCKS_PLACE_IN_IRAM=n
+CONFIG_SPI_SLAVE_ISR_IN_IRAM=n
+
 # The PSRAM block that used to live here is now in sdkconfig.defaults.esp32s3,
 # because it describes the S3 board's package and not every part this project
 # builds for. IDF reads sdkconfig.defaults.<target> alongside this file, so the
