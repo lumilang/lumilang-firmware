@@ -1,0 +1,291 @@
+#pragma once
+/*
+ * LVGL's API surface, faked, so panel/main/lumilang.c's own decisions can be
+ * asked about directly.
+ * @req CAP-1
+ * @req DEV-9
+ *
+ * This is the same move plugin/host/shim/freertos/ makes for FreeRTOS and
+ * plugin/host/board/host_board.c makes for board.h: a real application file
+ * is compiled unchanged against a stand-in for the dependency, and the
+ * stand-in carries a `lvmock_*` control surface the test drives. It sits
+ * beside those rather than beyond them - this header declares the API, and
+ * lv_mock.h declares what a test may do to it.
+ *
+ * What is NOT here, on purpose: layout, drawing, fonts, the style cascade,
+ * anything that produces pixels. Those are what the *other* lumilang suite is
+ * for - lumilang/test_layout.py's 45 recorded dumps and lumilang/uicheck.py grade
+ * a tree that real host-compiled LVGL actually laid out, and no mock can or
+ * should replace that. This one answers what that tier cannot ask cheaply:
+ * what does lumilang.c charge a document, what does it resolve a cascade to,
+ * what does it delete before it builds, and in what order.
+ *
+ * Deliberately not lifted from LVGL's headers. The constants that have to
+ * agree with the real thing for lumilang.c to compile and mean the same thing
+ * are here (the coordinate encodings, LV_GRID_*, the flags); nothing else
+ * pretends to be LVGL's, and lv_mock.h states the boundary.
+ */
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* --------------------------------------------------------------- coords --- */
+/* LVGL 9's own encoding, because lumilang.c builds static const int32_t track
+ * tables out of LV_GRID_FR()/LV_GRID_CONTENT/LV_GRID_TEMPLATE_LAST and those
+ * have to be integer constant expressions with distinct values. */
+#define LV_COORD_TYPE_SHIFT   29
+#define LV_COORD_TYPE_SPEC    (1 << LV_COORD_TYPE_SHIFT)
+#define LV_COORD_MAX          ((1 << LV_COORD_TYPE_SHIFT) - 1)
+#define LV_COORD_SET_SPEC(x)  ((int32_t) ((x) | LV_COORD_TYPE_SPEC))
+
+#define LV_SIZE_CONTENT       LV_COORD_SET_SPEC(2001)
+#define LV_GRID_CONTENT       LV_COORD_SET_SPEC(2001)
+#define LV_GRID_TEMPLATE_LAST ((int32_t) LV_COORD_MAX)
+#define LV_GRID_FR(x)         LV_COORD_SET_SPEC(100 + (x))
+#define LV_PCT(x)             ((int32_t) ((x) < 0 ? LV_COORD_SET_SPEC(1000 - (x)) \
+                                                  : LV_COORD_SET_SPEC(x)))
+#define LV_RADIUS_CIRCLE      0x7FFF
+
+/* ---------------------------------------------------------------- types --- */
+typedef struct { uint32_t hex; } lv_color_t;
+typedef uint8_t  lv_opa_t;
+typedef uint8_t  lv_dir_t;
+typedef uint16_t lv_style_prop_t;
+typedef uint32_t lv_style_selector_t;
+typedef uint32_t lv_state_t;
+typedef uint32_t lv_obj_flag_t;
+
+typedef struct { const char *name; int32_t line_height; } lv_font_t;
+int32_t lv_font_get_line_height(const lv_font_t *f);
+
+typedef struct lv_obj_class_t { const char *name; } lv_obj_class_t;
+extern const lv_obj_class_t lv_label_class;
+
+typedef struct lv_obj_t lv_obj_t;
+typedef struct lv_event_t lv_event_t;
+typedef struct lv_event_dsc_t lv_event_dsc_t;
+typedef struct lv_indev_t lv_indev_t;
+typedef struct lv_display_t lv_display_t;
+typedef struct lv_anim_t lv_anim_t;
+
+typedef void (*lv_event_cb_t)(lv_event_t *e);
+typedef int32_t (*lv_anim_path_cb_t)(const lv_anim_t *a);
+int32_t lv_anim_path_ease_out(const lv_anim_t *a);
+
+typedef struct {
+    const lv_style_prop_t *props;
+    uint32_t time, delay;
+    lv_anim_path_cb_t path_cb;
+    void *user_data;
+} lv_style_transition_dsc_t;
+
+typedef struct {
+    size_t total_size, free_size, free_biggest_size;
+    uint32_t free_cnt, used_cnt, max_used;
+    uint8_t used_pct, frag_pct;
+} lv_mem_monitor_t;
+
+typedef enum { LV_ALIGN_TOP_MID = 1, LV_ALIGN_CENTER, LV_ALIGN_BOTTOM_MID } lv_align_t;
+typedef enum { LV_TEXT_ALIGN_LEFT = 1, LV_TEXT_ALIGN_CENTER, LV_TEXT_ALIGN_RIGHT } lv_text_align_t;
+typedef enum {
+    LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
+    LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_SPACE_AROUND, LV_FLEX_ALIGN_SPACE_BETWEEN
+} lv_flex_align_t;
+typedef enum {
+    LV_FLEX_FLOW_ROW, LV_FLEX_FLOW_COLUMN, LV_FLEX_FLOW_ROW_WRAP,
+    LV_FLEX_FLOW_COLUMN_WRAP
+} lv_flex_flow_t;
+typedef enum {
+    LV_GRID_ALIGN_START, LV_GRID_ALIGN_CENTER, LV_GRID_ALIGN_END, LV_GRID_ALIGN_STRETCH
+} lv_grid_align_t;
+typedef enum {
+    LV_LABEL_LONG_MODE_WRAP, LV_LABEL_LONG_MODE_DOTS, LV_LABEL_LONG_MODE_CLIP
+} lv_label_long_mode_t;
+#define LV_LABEL_LONG_WRAP LV_LABEL_LONG_MODE_WRAP
+typedef enum { LV_SCROLLBAR_MODE_OFF, LV_SCROLLBAR_MODE_ON, LV_SCROLLBAR_MODE_AUTO } lv_scrollbar_mode_t;
+typedef enum { LV_SCROLL_SNAP_NONE, LV_SCROLL_SNAP_START } lv_scroll_snap_t;
+typedef enum { LV_INDEV_TYPE_NONE, LV_INDEV_TYPE_POINTER, LV_INDEV_TYPE_KEYPAD } lv_indev_type_t;
+typedef enum { LV_INDEV_STATE_RELEASED, LV_INDEV_STATE_PRESSED } lv_indev_state_t;
+
+typedef enum {
+    LV_EVENT_ALL = 0,
+    LV_EVENT_CLICKED = 1, LV_EVENT_LONG_PRESSED, LV_EVENT_VALUE_CHANGED,
+    LV_EVENT_SCROLL, LV_EVENT_DELETE
+} lv_event_code_t;
+
+/* Style properties: only the four a lumilang document may put in a transition. */
+#define LV_STYLE_BG_COLOR      1
+#define LV_STYLE_TEXT_COLOR    2
+#define LV_STYLE_OPA           3
+#define LV_STYLE_BORDER_COLOR  4
+
+#define LV_PART_MAIN        0x000000u
+#define LV_PART_SCROLLBAR   0x010000u
+#define LV_PART_INDICATOR   0x020000u
+#define LV_PART_KNOB        0x030000u
+
+#define LV_STATE_DEFAULT   0x0000u
+#define LV_STATE_CHECKED   0x0001u
+#define LV_STATE_PRESSED   0x0020u
+#define LV_STATE_DISABLED  0x0080u
+
+#define LV_OPA_TRANSP  0
+#define LV_OPA_60      153
+#define LV_OPA_70      178
+#define LV_OPA_COVER   255
+
+#define LV_DIR_HOR  0x03
+#define LV_DIR_VER  0x0C
+
+#define LV_OBJ_FLAG_HIDDEN          (1u << 0)
+#define LV_OBJ_FLAG_CLICKABLE       (1u << 1)
+#define LV_OBJ_FLAG_SCROLLABLE      (1u << 4)
+#define LV_OBJ_FLAG_SCROLL_ELASTIC  (1u << 5)
+#define LV_OBJ_FLAG_SCROLL_MOMENTUM (1u << 6)
+#define LV_OBJ_FLAG_SCROLL_ONE      (1u << 7)
+#define LV_OBJ_FLAG_SCROLL_CHAIN    (1u << 8)
+#define LV_OBJ_FLAG_IGNORE_LAYOUT   (1u << 10)
+#define LV_OBJ_FLAG_USER_1          (1u << 19)
+#define LV_OBJ_FLAG_USER_2          (1u << 20)
+
+#define LV_ANIM_OFF 0
+
+/* A face this build "carries". lv_mock.c defines every one lumilang.c names. */
+#define LV_FONT_DECLARE(f) extern const lv_font_t f;
+
+/* Real LVGL spins here forever when the pool is out. Nothing in the mock
+ * allocates from the accounted pool, so this is unreachable; it is defined
+ * because lumilang.c's own header quotes it as the failure it exists to avoid. */
+#define LV_ASSERT_MALLOC(p) do { (void) (p); } while (0)
+
+/* ------------------------------------------------------------ functions --- */
+lv_color_t lv_color_hex(uint32_t c);
+int32_t    lv_pct(int32_t x);
+
+void lv_mem_monitor(lv_mem_monitor_t *m);
+
+int32_t lv_display_get_horizontal_resolution(lv_display_t *d);
+int32_t lv_display_get_vertical_resolution(lv_display_t *d);
+
+lv_obj_t *lv_obj_create(lv_obj_t *parent);
+lv_obj_t *lv_label_create(lv_obj_t *parent);
+lv_obj_t *lv_button_create(lv_obj_t *parent);
+lv_obj_t *lv_bar_create(lv_obj_t *parent);
+lv_obj_t *lv_arc_create(lv_obj_t *parent);
+lv_obj_t *lv_slider_create(lv_obj_t *parent);
+lv_obj_t *lv_switch_create(lv_obj_t *parent);
+
+void lv_obj_delete(lv_obj_t *o);
+void lv_obj_clean(lv_obj_t *o);
+void lv_obj_remove_style_all(lv_obj_t *o);
+void lv_obj_update_layout(lv_obj_t *o);
+
+lv_obj_t *lv_screen_active(void);
+void      lv_screen_load(lv_obj_t *scr);
+lv_obj_t *lv_layer_top(void);
+lv_obj_t *lv_obj_get_screen(lv_obj_t *o);
+
+uint32_t  lv_obj_get_child_count(const lv_obj_t *o);
+lv_obj_t *lv_obj_get_child(const lv_obj_t *o, int32_t i);
+bool      lv_obj_check_type(const lv_obj_t *o, const lv_obj_class_t *cls);
+
+void  lv_obj_set_user_data(lv_obj_t *o, void *d);
+void *lv_obj_get_user_data(const lv_obj_t *o);
+
+void lv_obj_add_flag(lv_obj_t *o, lv_obj_flag_t f);
+void lv_obj_remove_flag(lv_obj_t *o, lv_obj_flag_t f);
+bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f);
+void lv_obj_add_state(lv_obj_t *o, lv_state_t s);
+
+void lv_obj_set_size(lv_obj_t *o, int32_t w, int32_t h);
+void lv_obj_set_width(lv_obj_t *o, int32_t w);
+void lv_obj_set_pos(lv_obj_t *o, int32_t x, int32_t y);
+void lv_obj_align(lv_obj_t *o, lv_align_t a, int32_t x, int32_t y);
+void lv_obj_center(lv_obj_t *o);
+int32_t lv_obj_get_width(const lv_obj_t *o);
+int32_t lv_obj_get_height(const lv_obj_t *o);
+int32_t lv_obj_get_content_width(const lv_obj_t *o);
+int32_t lv_obj_get_content_height(const lv_obj_t *o);
+
+void lv_obj_set_flex_flow(lv_obj_t *o, lv_flex_flow_t f);
+void lv_obj_set_flex_align(lv_obj_t *o, lv_flex_align_t m, lv_flex_align_t c, lv_flex_align_t t);
+void lv_obj_set_flex_grow(lv_obj_t *o, uint8_t g);
+void lv_obj_set_grid_cell(lv_obj_t *o, lv_grid_align_t xa, int32_t col, int32_t colspan,
+                          lv_grid_align_t ya, int32_t row, int32_t rowspan);
+void lv_obj_set_grid_dsc_array(lv_obj_t *o, const int32_t *cols, const int32_t *rows);
+void lv_obj_set_style_grid_column_dsc_array(lv_obj_t *o, const int32_t *cols, lv_style_selector_t s);
+
+void lv_obj_set_scroll_dir(lv_obj_t *o, lv_dir_t d);
+void lv_obj_set_scrollbar_mode(lv_obj_t *o, lv_scrollbar_mode_t m);
+void lv_obj_set_scroll_snap_x(lv_obj_t *o, lv_scroll_snap_t s);
+void lv_obj_set_scroll_snap_y(lv_obj_t *o, lv_scroll_snap_t s);
+void lv_obj_scroll_to_x(lv_obj_t *o, int32_t x, bool anim);
+void lv_obj_scroll_to_y(lv_obj_t *o, int32_t y, bool anim);
+int32_t lv_obj_get_scroll_x(const lv_obj_t *o);
+int32_t lv_obj_get_scroll_y(const lv_obj_t *o);
+int32_t lv_obj_get_scroll_bottom(lv_obj_t *o);
+lv_dir_t lv_obj_get_scroll_dir(const lv_obj_t *o);
+
+void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
+void lv_obj_set_style_bg_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s);
+void lv_obj_set_style_text_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
+void lv_obj_set_style_text_font(lv_obj_t *o, const lv_font_t *f, lv_style_selector_t s);
+void lv_obj_set_style_text_align(lv_obj_t *o, lv_text_align_t a, lv_style_selector_t s);
+void lv_obj_set_style_border_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
+void lv_obj_set_style_border_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s);
+void lv_obj_set_style_border_width(lv_obj_t *o, int32_t w, lv_style_selector_t s);
+void lv_obj_set_style_arc_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
+void lv_obj_set_style_arc_rounded(lv_obj_t *o, bool r, lv_style_selector_t s);
+void lv_obj_set_style_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s);
+void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s);
+void lv_obj_set_style_shadow_width(lv_obj_t *o, int32_t w, lv_style_selector_t s);
+void lv_obj_set_style_pad_all(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_pad_bottom(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_pad_right(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_pad_row(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_pad_column(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_width(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_height(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_min_width(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_min_height(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_max_width(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_max_height(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_transition(lv_obj_t *o, const lv_style_transition_dsc_t *d, lv_style_selector_t s);
+
+int32_t lv_obj_get_style_border_width(const lv_obj_t *o, lv_style_selector_t s);
+int32_t lv_obj_get_style_pad_top(const lv_obj_t *o, lv_style_selector_t s);
+int32_t lv_obj_get_style_pad_bottom(const lv_obj_t *o, lv_style_selector_t s);
+int32_t lv_obj_get_style_pad_right(const lv_obj_t *o, lv_style_selector_t s);
+int32_t lv_obj_get_style_pad_row(const lv_obj_t *o, lv_style_selector_t s);
+int32_t lv_obj_get_style_text_line_space(const lv_obj_t *o, lv_style_selector_t s);
+const lv_font_t *lv_obj_get_style_text_font(const lv_obj_t *o, lv_style_selector_t s);
+
+void lv_style_transition_dsc_init(lv_style_transition_dsc_t *d, const lv_style_prop_t *props,
+                                  lv_anim_path_cb_t path, uint32_t time, uint32_t delay,
+                                  void *user_data);
+
+void lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t code, void *user_data);
+uint32_t        lv_obj_get_event_count(lv_obj_t *o);
+lv_event_dsc_t *lv_obj_get_event_dsc(lv_obj_t *o, uint32_t i);
+lv_event_cb_t   lv_event_dsc_get_cb(lv_event_dsc_t *d);
+void           *lv_event_dsc_get_user_data(lv_event_dsc_t *d);
+void      *lv_event_get_target(lv_event_t *e);
+lv_obj_t  *lv_event_get_target_obj(lv_event_t *e);
+void      *lv_event_get_user_data(lv_event_t *e);
+
+void lv_label_set_text(lv_obj_t *o, const char *t);
+void lv_label_set_text_fmt(lv_obj_t *o, const char *fmt, ...);
+void lv_label_set_long_mode(lv_obj_t *o, lv_label_long_mode_t m);
+
+void lv_bar_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
+void lv_bar_set_value(lv_obj_t *o, int32_t v, bool anim);
+void lv_arc_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
+void lv_arc_set_value(lv_obj_t *o, int32_t v);
+void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
+void lv_slider_set_value(lv_obj_t *o, int32_t v, bool anim);
+
+lv_indev_t      *lv_indev_get_next(lv_indev_t *d);
+lv_indev_type_t  lv_indev_get_type(lv_indev_t *d);
+lv_indev_state_t lv_indev_get_state(lv_indev_t *d);
+void             lv_indev_set_scroll_limit(lv_indev_t *d, uint8_t px);

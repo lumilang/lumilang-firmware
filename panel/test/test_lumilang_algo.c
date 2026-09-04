@@ -1,0 +1,893 @@
+/* @req CAP-1
+ * @req DEV-9
+ * @req UI-5
+ *
+ * What panel/main/lumilang.c decides, asked directly, with LVGL faked away.
+ *
+ *     python3 panel/test/test_lumilang_algo.py          (finds cJSON, builds, runs)
+ *
+ * There is already a lumilang suite and this is not a second copy of it.
+ * lumilang/test_layout.py's 45 recorded dumps, lumilang/test_uicheck.py and
+ * lumilang/test_lumilang.py render through *real* host-compiled LVGL and grade what
+ * comes out - the laid-out tree, in pixels and millimetres. That is the only
+ * way to know a screen is right, and nothing here replaces it.
+ *
+ * What that tier is a poor place to ask is the arithmetic. `budget_check()`
+ * refusing a document is a decision taken before a single widget exists, out
+ * of a byte count and a free figure; `P()` resolving a size-class cascade is a
+ * lookup; the DEV-9 restore path is an ordering. None of the three is legible
+ * in a rendered dump, all three are cheap to get subtly wrong, and two of them
+ * have been wrong in this tree already - CAP-1's note records a charge that
+ * was "wrong in both directions at once", and the ordering DEV-9 turns on was
+ * only found by probing inside a render (~/research/lumilang-lvgl-efficiency.md
+ * section 2). So: the same file, compiled against panel/test/lvmock/, asked
+ * about its own decisions.
+ *
+ * ---------------------------------------------------------------------------
+ * Where the numbers come from
+ *
+ * Every byte figure asserted below is measured on real LVGL by somebody else,
+ * and is cited where it is used. None of it is derived from the mock, which
+ * charges a round 256 bytes a widget precisely so that it cannot be mistaken
+ * for evidence (panel/test/lvmock/lv_mock.h says this at length). The two
+ * sources are:
+ *
+ *   - the per-widget table in lumilang.c's own node_bytes() header, measured on
+ *     the host tier at 480x320 with `--nav buttons`, and repeated in CAP-1;
+ *   - ~/research/lumilang-render-double-tree-fix.md sections 2.4 and 2.5, which
+ *     forced two synthetic documents through the real renderer and quoted what
+ *     it charged them: 269,728 bytes for 301 nodes and 99,488 for 111.
+ *
+ * The estimate itself is file-static and not callable. It is read back through
+ * the decision instead - budget_check() admits exactly when
+ * `need + LUMILANG_POOL_RESERVE <= free`, so bisecting the free figure for the
+ * smallest value that admits a document reads `need` straight out of the
+ * behaviour. need_of() below is that bisection, and it means every byte
+ * assertion here is a black-box one: nothing is #included that lumilang.c did not
+ * choose to publish.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_log.h"
+#include "lumilang.h"
+#include "lv_mock.h"
+
+static int fails, checks;
+
+static void ok(int cond, const char *what)
+{
+    checks++;
+    if (!cond) {
+        fails++;
+        printf("  FAIL  %s\n", what);
+    }
+}
+
+static void ok_eq(long got, long want, const char *what)
+{
+    checks++;
+    if (got != want) {
+        fails++;
+        printf("  FAIL  %s: got %ld, want %ld\n", what, got, want);
+    }
+}
+
+static void ok_str(const char *got, const char *want, const char *what)
+{
+    checks++;
+    if (!got || strcmp(got, want)) {
+        fails++;
+        printf("  FAIL  %s: got \"%s\", want \"%s\"\n", what, got ? got : "(null)", want);
+    }
+}
+
+/* The measured pool of the panel every figure below was taken on:
+ * lv_mem_monitor().total_size = 127,168 on an idle 128 KB-pool build
+ * (~/research/lumilang-lvgl-efficiency.md section 1.0). */
+#define POOL_TOTAL 127168
+
+/* --------------------------------------------------------------- probes --- */
+
+/* A container to render into. lumilang_render_into() cleans it first, so it can
+ * be used over and over without the screen bookkeeping lumilang_render() does -
+ * which is what makes it the right probe for the arithmetic and the wrong one
+ * for DEV-9's orderings, which are about the screen. */
+static lv_obj_t *probe;
+
+static void world(int32_t w, int32_t h, int dpi, const char *shape)
+{
+    lvmock_boot(w, h);
+    lumilang_set_dpi(dpi);
+    lumilang_set_shape(shape);
+    lumilang_set_scale(1.0f);
+    lumilang_set_safe_inset(0);
+    lumilang_set_bar_inset(0);
+    probe = lv_obj_create(lv_screen_active());
+}
+
+/* What lumilang.c charges `doc`, read out of the admit/refuse boundary.
+ * Returns (size_t) -1 if no free figure at all admits it - which is what a
+ * document over the node ceiling does, since that refusal does not depend on
+ * the pool. */
+static size_t need_of(const char *doc)
+{
+    lumilang_report_t rep;
+    size_t lo = 0, hi = 4u * 1024 * 1024;
+
+    /* A bisection refuses a document about twenty times on the way to the
+     * answer and lumilang.c logs every refusal at ERROR, correctly. Twenty
+     * expected refusals a document would bury the one line that says a check
+     * failed, so the level goes down for the search and back up after it. */
+    esp_log_level_set(NULL, ESP_LOG_NONE);
+    lvmock_free_report(hi);
+    if (lumilang_render_into(probe, doc, NULL, &rep) != ESP_OK) {
+        lvmock_free_measured();
+        esp_log_level_set(NULL, ESP_LOG_WARN);
+        return (size_t) -1;
+    }
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        lvmock_free_report(mid);
+        if (lumilang_render_into(probe, doc, NULL, &rep) == ESP_OK) hi = mid;
+        else lo = mid + 1;
+    }
+    lvmock_free_measured();
+    esp_log_level_set(NULL, ESP_LOG_WARN);
+    return lo - LUMILANG_POOL_RESERVE;
+}
+
+/* The document a bisection is run against: one root node, spelled out. */
+static char docbuf[1 << 16];
+
+static const char *root(const char *node_json)
+{
+    snprintf(docbuf, sizeof(docbuf), "{\"lumilang\":1,\"root\":%s}", node_json);
+    return docbuf;
+}
+
+/* A column of `n` children of one kind - the shape both synthetic documents in
+ * ~/research/lumilang-render-double-tree-fix.md are. */
+static const char *column_of(int n, const char *child)
+{
+    int at = snprintf(docbuf, sizeof(docbuf),
+                      "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":[");
+    for (int i = 0; i < n; i++)
+        at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "%s%s",
+                       i ? "," : "", child);
+    snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "]}}");
+    return docbuf;
+}
+
+/* The class of the widget the root node built, after a render into `probe`. */
+static const char *built_class(const char *doc)
+{
+    lumilang_report_t rep;
+    lvmock_free_measured();
+    if (lumilang_render_into(probe, doc, NULL, &rep) != ESP_OK) return "(refused)";
+    return lvmock_class(lv_obj_get_child(probe, 0));
+}
+
+/* ================================================================ ceiling == */
+
+/* CAP-1's first accepts line: the maximum widgets per screen is a stated
+ * number. It is derived from the pool this build has, once, and kept. */
+static void the_stated_ceiling(void)
+{
+    world(480, 320, 150, "rect");
+
+    /* 127,168 / LUMILANG_NODE_BYTES_MIN. The cheapest widget sets the bound, so
+     * the number means what CAP-1 says it means: the maximum widgets a screen
+     * can hold, whatever they are. 331 is the figure
+     * ~/research/lumilang-render-double-tree-fix.md section 2.4 quotes as "the
+     * stated ceiling of 331" while forcing the pool refusal past it. */
+    ok_eq(lumilang_max_nodes(), 331, "331 widgets is the ceiling a 127,168-byte pool states");
+
+    /* And it does not move afterwards. lv_mem_monitor()'s total_size is the
+     * sum of the allocator's blocks and shrinks as the pool fills; re-deriving
+     * gave a ceiling that wandered between 79 and 71 while nothing about the
+     * board changed (CAP-1's note, and finding 12 of
+     * ~/research/lumilang-lvgl-efficiency.md). Derived once and kept is the fix,
+     * and this is the check that it stayed fixed. */
+    lvmock_pool(64u * 1024, 256);
+    ok_eq(lumilang_max_nodes(), 331, "the ceiling is derived once and kept, not re-read");
+    lvmock_pool(POOL_TOTAL, 256);
+
+    lumilang_set_max_nodes(60);
+    ok_eq(lumilang_max_nodes(), 60, "a stated ceiling overrides the derived one");
+    lumilang_set_max_nodes(0);
+    ok_eq(lumilang_max_nodes(), 331, "and zero hands it back");
+
+    /* Over the ceiling is refused whatever is free, because it is over the
+     * ceiling on an empty panel too. 332 nodes: a col plus 331 sliders. */
+    ok(need_of(column_of(331, "{\"t\":\"slider\"}")) == (size_t) -1,
+       "a 332-node document is refused however much pool is free");
+    /* One under it is not. */
+    ok(need_of(column_of(330, "{\"t\":\"slider\"}")) != (size_t) -1,
+       "a 331-node document is not refused by the ceiling");
+}
+
+/* lumilang_fit_nodes() is the effective ceiling: what is free right now, less the
+ * draw's reserve, over the average widget in this tree. The two figures below
+ * are the pool as it was measured on both sides of the double-tree fix -
+ * probe C (both trees resident) and probe E (old one deleted) of
+ * ~/research/lumilang-lvgl-efficiency.md section 2. */
+static void what_fits_right_now(void)
+{
+    world(480, 320, 150, "rect");
+
+    lvmock_free_report(71408);
+    ok_eq(lumilang_fit_nodes(), 120, "71,408 free - a redraw holding two trees - is 120 more widgets");
+    lvmock_free_report(92888);
+    ok_eq(lumilang_fit_nodes(), 157, "92,888 free - the old tree deleted first - is 157");
+
+    /* Under the reserve there is room for nothing, and it says zero rather
+     * than a small positive number taken out of the draw's own bytes. */
+    lvmock_free_report(LUMILANG_POOL_RESERVE);
+    ok_eq(lumilang_fit_nodes(), 0, "the reserve is not available to widgets");
+    lvmock_free_report(0);
+    ok_eq(lumilang_fit_nodes(), 0, "and an empty pool fits nothing");
+    lvmock_free_measured();
+}
+
+/* ================================================================= charge == */
+
+/* The per-kind table in lumilang.c's node_bytes() header. Each entry is asserted
+ * twice: the charge itself, and the property the header claims for it - that
+ * the charge is over the measured cost, because over-estimating refuses a
+ * render that would have fitted and under-estimating halts the panel in
+ * LV_ASSERT_MALLOC's `while (1)`.
+ *
+ * LUMILANG_SCREEN_BYTES is on every figure: cost_doc() charges the screen the
+ * document is built on before it walks the root. */
+static void what_a_widget_is_charged(void)
+{
+    world(480, 320, 150, "rect");
+
+    struct { const char *type; long charged; long measured; } tbl[] = {
+        { "spacer", 384, 328 },
+        { "box",    416, 312 },
+        { "row",    416, 360 },
+        { "col",    416, 360 },
+        { "label",  512, 448 },
+        { "button", 640, 565 },
+        { "bar",    704, 615 },
+        { "arc",    736, 668 },
+        { "toggle", 800, 735 },
+        { "slider", 896, 804 },
+    };
+    for (unsigned i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
+        char node[64];
+        snprintf(node, sizeof(node), "{\"t\":\"%s\"}", tbl[i].type);
+        long got = (long) need_of(root(node)) - LUMILANG_SCREEN_BYTES;
+        ok_eq(got, tbl[i].charged, tbl[i].type);
+        ok(tbl[i].charged > tbl[i].measured,
+           "the charge is over the measured cost, which is the safe direction");
+    }
+
+    /* A type this build has never heard of is charged the dearest widget, not
+     * the 24x24 placeholder it will actually fall back to building: a document
+     * written against a newer renderer is exactly where guessing low is
+     * unaffordable, and over-charging by 584 bytes is the affordable half. */
+    ok_eq((long) need_of(root(
+              "{\"t\":\"col\",\"children\":[{\"t\":\"hologram\"}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 896, "an unknown type is charged the dearest widget");
+    ok_eq((long) need_of(root(
+              "{\"t\":\"col\",\"children\":[{}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 896, "and so is a node with no type at all");
+
+    /* Both are still counted for the caller. The placeholder is built and
+     * named, and it is deliberately not counted as a node - which has a
+     * consequence at the root that nothing else in the tree has: a document
+     * whose ROOT is an unknown type builds a placeholder, reports no nodes at
+     * all, and is refused by "refuse to show nothing" rather than showing the
+     * placeholder. Recorded here because it is the forward-compatibility path
+     * (a newer document meeting an older panel) reaching the one refusal it
+     * was written to avoid; ~/research/lumilang-algorithm-test-suite.md puts it
+     * to the orchestrator. */
+    lumilang_report_t rep;
+    lvmock_free_measured();
+    ok_eq(lumilang_render_into(probe, root(
+              "{\"t\":\"col\",\"children\":[{\"t\":\"hologram\"}]}"), NULL, &rep), ESP_OK,
+          "an unknown type inside a document renders");
+    ok_eq(rep.unknown_types, 1, "and is named in the report");
+    ok_eq(rep.nodes, 1, "though the placeholder itself is not counted a node");
+    ok_eq(lumilang_render_into(probe, root("{\"t\":\"hologram\"}"), NULL, &rep),
+          ESP_ERR_INVALID_RESPONSE,
+          "so a document that is nothing but an unknown type shows nothing, and is refused");
+}
+
+/* A label copies its text into the pool, so the string is part of the charge -
+ * and a binding is charged a line's worth, because what it will resolve to is
+ * not known here and a ceiling that depended on the state would not be a
+ * ceiling. */
+static void what_a_label_s_text_is_charged(void)
+{
+    world(480, 320, 150, "rect");
+
+    long bare = (long) need_of(root("{\"t\":\"label\"}"));
+    ok_eq(bare - LUMILANG_SCREEN_BYTES, 512, "a label with no text is the widget alone");
+    ok_eq((long) need_of(root("{\"t\":\"label\",\"text\":\"AC\"}")) - bare, 3,
+          "and two characters cost three bytes: the string and its terminator");
+    ok_eq((long) need_of(root("{\"t\":\"label\",\"text\":{\"$\":\"total\"}}")) - bare, 64,
+          "a bound text is charged a line, because its value is not known yet");
+
+    /* A button or an arc carrying text is two widgets: build() centres a label
+     * inside it. Counting it as one under-counted the densest screen in this
+     * tree by 67% - CAP-1's note - so this is the regression test for the
+     * number that was wrong. */
+    long button = (long) need_of(root("{\"t\":\"button\"}"));
+    ok_eq((long) need_of(root("{\"t\":\"button\",\"text\":\"7\"}")) - button, 514,
+          "a button with text is charged its own label as well");
+    long arc = (long) need_of(root("{\"t\":\"arc\"}"));
+    ok_eq((long) need_of(root("{\"t\":\"arc\",\"text\":\"42\"}")) - arc, 515,
+          "and so is an arc with a reading in it");
+    /* A slider with text is not: build() centres a label in a button and an
+     * arc, and in nothing else. */
+    long slider = (long) need_of(root("{\"t\":\"slider\"}"));
+    ok_eq((long) need_of(root("{\"t\":\"slider\",\"text\":\"x\"}")) - slider, 0,
+          "a slider's text buys it no second widget");
+}
+
+/* A grid cell is not a widget - lv_obj_set_grid_cell() creates nothing - but
+ * it writes six local style properties on a child that is already there, and
+ * lumilang.c charges 64 bytes for them rather than letting them come quietly out
+ * of the table's headroom. Measured at 47 bytes on the 64-bit host and 36 on a
+ * 32-bit target; the header has the arithmetic. */
+static void what_a_grid_cell_is_charged(void)
+{
+    world(480, 320, 150, "rect");
+
+    long flat = (long) need_of(root(
+        "{\"t\":\"row\",\"children\":[{\"t\":\"label\"},{\"t\":\"label\"}]}"));
+    long grid = (long) need_of(root(
+        "{\"t\":\"row\",\"cols\":2,\"children\":[{\"t\":\"label\"},{\"t\":\"label\"}]}"));
+    ok_eq(flat - LUMILANG_SCREEN_BYTES, 416 + 2 * 512, "a row of two labels");
+    ok_eq(grid - flat, 2 * 64, "declaring columns costs 64 bytes a child");
+
+    /* The cell is charged off the document's own `cols`, not off the resolved
+     * size class, for the reason the header gives: a ceiling that moved with
+     * the geometry would not be a ceiling anybody could state. So a `cols` that
+     * only a `when` patch introduces is not charged - see
+     * the_charge_is_read_off_the_document below, which is where that stops
+     * being a nicety. */
+}
+
+/* `each` is charged its stated maximum, not the length of the array the state
+ * happens to carry - the same argument again: a ceiling that moved with the
+ * state would not be a ceiling. */
+static void what_a_list_is_charged(void)
+{
+    world(480, 320, 150, "rect");
+
+    ok_eq((long) need_of(root(
+              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\",\"max\":5},"
+              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 5 * 512, "an each of max 5 labels is charged five of them");
+    ok_eq((long) need_of(root(
+              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\"},"
+              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 16 * 512, "and an each with no stated max is charged sixteen");
+}
+
+/* The two documents ~/research/lumilang-render-double-tree-fix.md forced through
+ * the real renderer, and the bytes the real renderer charged them. These are
+ * the end-to-end check on everything above: the table, the screen, the walk. */
+static void what_the_measured_documents_are_charged(void)
+{
+    world(480, 320, 150, "rect");
+
+    /* Section 2.4: "a col of 300 sliders - 301 nodes, under the stated ceiling
+     * of 331 (so it is the pool refusal, not the node-count one) and charged
+     * 269,728 bytes, which fits no 128 KB pool." */
+    ok_eq((long) need_of(column_of(300, "{\"t\":\"slider\"}")), 269728,
+          "300 sliders in a column are charged 269,728 bytes");
+
+    /* Section 2.5: "110 sliders, 111 nodes, charged 99,488 bytes", refused
+     * against the 92,600 free the old ordering left and admitted against the
+     * 114,088 the new one does. Both figures are quoted from the same run. */
+    const char *fits110 = column_of(110, "{\"t\":\"slider\"}");
+    ok_eq((long) need_of(fits110), 99488, "110 sliders are charged 99,488");
+
+    lumilang_report_t rep;
+    lvmock_free_report(92600);
+    ok_eq(lumilang_render_into(probe, fits110, NULL, &rep), ESP_ERR_NO_MEM,
+          "and 92,600 free - what a redraw used to see - refuses it");
+    lvmock_free_report(114088);
+    ok_eq(lumilang_render_into(probe, fits110, NULL, &rep), ESP_OK,
+          "while 114,088 - what it sees now - opens it");
+    lvmock_free_measured();
+}
+
+/* The reserve is not padding: the render returns with the widgets built and
+ * the frame not yet drawn, and the draw takes pool too. A document admitted
+ * with nothing at all to spare would build and then halt in the draw. */
+static void the_reserve_is_held_back(void)
+{
+    world(480, 320, 150, "rect");
+
+    const char *doc = root("{\"t\":\"label\",\"text\":\"hello\"}");
+    long need = (long) need_of(doc);
+    lumilang_report_t rep;
+
+    lvmock_free_report((size_t) need + LUMILANG_POOL_RESERVE);
+    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_OK,
+          "the document plus the reserve exactly fits");
+    lvmock_free_report((size_t) need + LUMILANG_POOL_RESERVE - 1);
+    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_ERR_NO_MEM,
+          "one byte under it does not");
+    lvmock_free_measured();
+}
+
+/* ================================================================= finger == */
+
+/* The drag threshold is stated in millimetres and pushed onto every pointer
+ * device the moment a document declares a scrolling node. @req UI-5
+ *
+ * LVGL's own is a fixed 10 device pixels, which is 1.5 mm on the bench and
+ * 0.55 mm on the densest round panel here - a finger's own tremor - and a
+ * press that wobbles becomes a scroll, after which LVGL suppresses the click
+ * and the button reads as dead. 2 mm is the number; what a panel gets is that
+ * number through its own density, and this is where that arithmetic can be
+ * seen at all: nothing about it is visible in a screenshot. */
+static void the_drag_threshold_is_millimetres(void)
+{
+    lumilang_report_t rep;
+    const char *scroller = root("{\"t\":\"col\",\"scroll\":\"y\",\"id\":\"list\","
+                                "\"children\":[{\"t\":\"label\",\"text\":\"row\"}]}");
+    struct { int dpi; int px; } tbl[] = {
+        { 133, 11 },   /* the widest panel: 800x480 */
+        { 150, 12 },   /* the stated default */
+        { 167, 14 },   /* the bench, and the board this project owns */
+        { 265, 21 },   /* the 1.28" round panel */
+        { 461, 37 },   /* the 1.43" round panel, the densest here */
+    };
+    for (unsigned i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
+        world(480, 320, tbl[i].dpi, "rect");
+        lvmock_add_pointer(false);
+        lvmock_free_measured();
+        ok_eq(lumilang_render_into(probe, scroller, NULL, &rep), ESP_OK, "the scroller rendered");
+        ok_eq(lvmock_scroll_limit(0), tbl[i].px, "2 mm, in this panel's pixels");
+    }
+
+    /* A panel whose touch controller never came up has no pointer to tell,
+     * and the renderer walks an empty list rather than assuming one. */
+    world(480, 320, 167, "rect");
+    lvmock_free_measured();
+    ok_eq(lumilang_render_into(probe, scroller, NULL, &rep), ESP_OK,
+          "a document with a scroller renders on a panel with no pointer at all");
+
+    /* lumilang_touch_down() is how the rest of the panel asks whether a finger is
+     * on the glass, and it is a question about the devices, not the tree. */
+    world(480, 320, 167, "rect");
+    ok(!lumilang_touch_down(), "no pointer, no finger");
+    lvmock_add_pointer(false);
+    ok(!lumilang_touch_down(), "a pointer that is not pressed is not a finger");
+    lvmock_add_pointer(true);
+    ok(lumilang_touch_down(), "and one that is, is");
+}
+
+/* ================================================================ classes == */
+
+/* resolve_classes(): which size classes a panel is in. Every geometry below is
+ * a board in the fleet or a boundary between two of them, and the expected
+ * string is the one lumilang_report_t.classes carries into the tree dump. */
+static void the_classes_a_panel_resolves(void)
+{
+    lumilang_report_t rep;
+    const char *doc = root("{\"t\":\"box\"}");
+    struct { int32_t w, h; int dpi; const char *shape, *want; } tbl[] = {
+        /* The bench, and the board this project owns. */
+        { 480, 320, 150, "rect",  "regular,landscape" },
+        { 320, 240, 167, "rect",  "compact,landscape" },
+        /* Round panels. `round` is not a function of the resolution, which is
+         * why a 466x466 panel used to come out as regular,landscape. */
+        { 466, 466, 461, "round", "round,compact,landscape" },
+        { 240, 240, 265, "round", "round,compact,landscape" },
+        /* The widest panel in lumilang/TOUCH.md section 13. */
+        { 800, 480, 133, "rect",  "regular,wide,landscape" },
+        /* The same glass stood up. */
+        { 320, 480, 150, "rect",  "regular,portrait" },
+        /* 42 mm is the compact boundary, and at 150 dpi it lands between 248
+         * and 249 device pixels: 248 px is 41.99 mm and 249 px is 42.16. */
+        { 480, 248, 150, "rect",  "compact,landscape" },
+        { 480, 249, 150, "rect",  "regular,landscape" },
+    };
+    for (unsigned i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
+        world(tbl[i].w, tbl[i].h, tbl[i].dpi, tbl[i].shape);
+        lvmock_free_measured();
+        ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_OK, "the probe rendered");
+        ok_str(rep.classes, tbl[i].want, tbl[i].want);
+    }
+
+    /* A panel that was told no density is graded against 150 dpi, and that
+     * default costs the two boards here nothing: both land on the same side of
+     * the boundary as their measured density does. */
+    world(320, 240, 150, "rect");
+    lvmock_free_measured();
+    lumilang_render_into(probe, doc, NULL, &rep);
+    ok_str(rep.classes, "compact,landscape", "the 150 dpi default puts the small board where 167 does");
+}
+
+/* ================================================================ cascade == */
+
+/* P(): a node's effective property is the last ACTIVE size-class patch that
+ * defines it, otherwise the node's own value. "Last" is by CLASS_ORDER -
+ * round, compact, regular, wide, portrait, landscape - not by the order the
+ * document wrote them in.
+ *
+ * Read through `t`, because `t` decides which widget is created, so the answer
+ * is an object that exists rather than a value nobody can see. The table is
+ * the extension point: when the style-classes work adds levels to this cascade
+ * (a class's `when` patch, then a class's own property - see
+ * ~/research/lumilang-style-classes.md section 6.2), a new level is new rows here
+ * and a `styles` column, not a new test. */
+static void the_cascade_a_node_resolves(void)
+{
+    /* 800x480 at 133 dpi is regular + wide + landscape: three active classes,
+     * two of which a document may patch on in a defined order. */
+    world(800, 480, 133, "rect");
+
+    ok_str(built_class(root("{\"t\":\"label\"}")), "label",
+           "with no when block, the node's own value stands");
+    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"regular\":{\"t\":\"button\"}}}")),
+           "button", "an active class's patch wins over the node's own value");
+    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"compact\":{\"t\":\"button\"}}}")),
+           "label", "an inactive class's patch is not read");
+    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"regular\":{\"t\":\"button\"},"
+                            "\"wide\":{\"t\":\"slider\"}}}")),
+           "slider", "of two active classes, the later one in the ladder wins");
+    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"wide\":{\"t\":\"slider\"},"
+                            "\"landscape\":{\"t\":\"bar\"}}}")),
+           "bar", "and landscape is later than wide, whatever order they are written in");
+    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"landscape\":{\"t\":\"bar\"},"
+                            "\"wide\":{\"t\":\"slider\"}}}")),
+           "bar", "written the other way round, the same class still wins");
+    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"wide\":{\"w\":\"fill\"}}}")),
+           "label", "a patch that says nothing about this key falls through to the node");
+
+    /* `round` is first in the ladder, so a round panel's own patch is the one
+     * every other active class overrides - which is the right way round: the
+     * shape is the coarsest statement about a panel and the geometry is the
+     * finer one. */
+    world(466, 466, 461, "round");
+    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"round\":{\"t\":\"arc\"}}}")),
+           "arc", "a round panel reads the round patch");
+    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"round\":{\"t\":\"arc\"},"
+                            "\"compact\":{\"t\":\"bar\"}}}")),
+           "bar", "and compact, being later in the ladder, overrides it");
+    world(480, 320, 150, "rect");
+    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"round\":{\"t\":\"arc\"}}}")),
+           "label", "a rectangular panel does not");
+}
+
+/* The one place the two halves of CAP-1 do not agree, recorded rather than
+ * endorsed.
+ *
+ * cost_walk() reads a node's type with cJSON_GetObjectItem() - the document's
+ * own `t` - while build() reads it through P(). So a `when` patch that
+ * promotes a node to a dearer widget is built at the dearer cost and charged
+ * at the cheaper one. The same is true of `cols`, and there the header states
+ * it and gives a reason: a ceiling that moved with the geometry would not be a
+ * ceiling anybody could state. For `t` nothing states it, and the direction is
+ * the unsafe one - under-charging is what CAP-1's note calls the failure this
+ * arithmetic exists to prevent.
+ *
+ * This test asserts what the code does today so that a change to it is a
+ * decision somebody takes, and it is written up as an open question for the
+ * orchestrator in ~/research/lumilang-algorithm-test-suite.md. It is also the
+ * exact seam the style-classes work has to widen: layout properties reached
+ * through a class would be a third path P() knows about and cost_walk() does
+ * not (~/research/lumilang-style-classes.md section 6.2). */
+static void the_charge_is_read_off_the_document(void)
+{
+    world(800, 480, 133, "rect");   /* regular, wide, landscape */
+
+    const char *promoted = root("{\"t\":\"spacer\",\"when\":{\"wide\":{\"t\":\"slider\"}}}");
+    ok_str(built_class(promoted), "slider", "a when patch promotes a spacer to a slider");
+    ok_eq((long) need_of(promoted) - LUMILANG_SCREEN_BYTES, 384,
+          "but it is still charged a spacer's 384 bytes, not a slider's 896");
+
+    const char *gridded = root(
+        "{\"t\":\"row\",\"when\":{\"wide\":{\"cols\":2}},"
+        "\"children\":[{\"t\":\"label\"},{\"t\":\"label\"}]}");
+    ok_eq((long) need_of(gridded) - LUMILANG_SCREEN_BYTES, 416 + 2 * 512,
+          "and a when-introduced grid is charged no cells");
+}
+
+/* ================================================================== DEV-9 == */
+
+static const char *DOC_A =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"label\",\"text\":\"alpha\"},{\"t\":\"label\",\"text\":\"beta\"},"
+    "{\"t\":\"button\",\"text\":\"go\"}]}}";
+static const char *DOC_B =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"label\",\"text\":\"gamma\"},{\"t\":\"label\",\"text\":\"delta\"}]}}";
+
+static char trace_line[32];
+
+static const char *del(int serial)
+{
+    snprintf(trace_line, sizeof(trace_line), "delete #%d", serial);
+    return trace_line;
+}
+
+/* The first render of a run replaces a screen lumilang.c did not build - LVGL's
+ * default at boot. It cannot put that screen back if the replacement is
+ * refused, so it builds beside it and deletes it only once the new one has
+ * loaded. main.c's boot-time DEV-9 check reads the screen's identity across a
+ * render, and this ordering is what preserves it. */
+static void the_first_render_builds_beside_what_it_replaces(void)
+{
+    world(480, 320, 150, "rect");
+    lvmock_free_measured();
+    int boot_scr = lvmock_serial(lv_screen_active());
+
+    lumilang_report_t rep;
+    lvmock_trace_reset();
+    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "the first document renders");
+
+    int deleted = lvmock_find(del(boot_scr), 0);
+    /* The screen object itself is the first create of the render; the first
+     * label is the first widget of the document. */
+    int first_widget = lvmock_find_prefix("create label", 0);
+    int loaded = lvmock_find_prefix("load ", 0);
+    ok(deleted >= 0, "the boot screen was deleted");
+    ok(first_widget >= 0 && first_widget < deleted,
+       "the replacement was built before the screen it replaces went");
+    ok(loaded >= 0 && loaded < deleted,
+       "and the new screen was loaded before the old one was deleted");
+    if (!(first_widget >= 0 && loaded >= 0 && first_widget < deleted && loaded < deleted))
+        lvmock_trace_dump();   /* which came first IS the question */
+}
+
+/* Every render after it replaces a screen lumilang.c did build, and still holds
+ * the text it was built from. So it deletes that screen FIRST and builds the
+ * replacement into a pool that no longer holds it. That is the change
+ * ~/research/lumilang-render-double-tree-fix.md measured: a 38-node keypad
+ * redrawing itself peaked at 51,096 bytes of pool against a finished screen of
+ * 31,872, and 32,168 afterwards. */
+static void a_redraw_deletes_first(void)
+{
+    lumilang_report_t rep;
+    world(480, 320, 150, "rect");
+    lvmock_free_measured();
+    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "the first document renders");
+
+    int old_scr = lvmock_serial(lv_screen_active());
+    size_t resident = lvmock_pool_used();
+    lvmock_reset_peak();
+    lvmock_trace_reset();
+
+    ok_eq(lumilang_render(DOC_B, NULL, &rep), ESP_OK, "and the second replaces it");
+
+    int deleted = lvmock_find(del(old_scr), 0);
+    int first_widget = lvmock_find_prefix("create label", 0);
+    ok(deleted >= 0 && first_widget >= 0, "both the delete and the rebuild happened");
+    ok(deleted < first_widget,
+       "the outgoing tree went before the replacement was built");
+    if (!(deleted >= 0 && first_widget > deleted)) lvmock_trace_dump();
+
+    /* The consequence, which is the reason the ordering was changed: the pool
+     * never holds two documents. The old tree was `resident` bytes; the peak
+     * across the redraw stays within one screen object of it rather than
+     * approaching twice it. */
+    ok(lvmock_pool_peak() <= resident + 2 * lvmock_obj_bytes(),
+       "so the peak across a redraw is one tree, not two");
+}
+
+/* DEV-9's guarantee on the retry path. The screen has been deleted, the
+ * replacement is refused, and the previous document goes back up from the text
+ * lumilang.c kept on the system heap. What is on the glass is still the last
+ * thing that worked - and the screen OBJECT is new, which is why the harness
+ * reports `restored` separately from `rebuilt`. */
+static void a_refused_redraw_puts_the_previous_document_back(void)
+{
+    lumilang_report_t rep;
+    world(480, 320, 150, "rect");
+    lvmock_free_measured();
+    lumilang_render(DOC_A, NULL, &rep);
+
+    int nodes_before = rep.nodes;
+    int scr_before = lvmock_serial(lv_screen_active());
+    int live_before = lvmock_subtree(lv_screen_active());
+    char text_before[512];
+    snprintf(text_before, sizeof(text_before), "%s", lvmock_all_text(lv_screen_active()));
+
+    /* 300 sliders: charged 269,728 bytes, which fits no 128 KB pool. */
+    lvmock_trace_reset();
+    ok_eq(lumilang_render(column_of(300, "{\"t\":\"slider\"}"), NULL, &rep), ESP_ERR_NO_MEM,
+          "a document that fits no pool is refused");
+
+    ok_eq(lvmock_subtree(lv_screen_active()), live_before,
+          "and the previous document is back up, widget for widget");
+    ok_str(lvmock_all_text(lv_screen_active()), text_before,
+           "with the same text on it");
+    ok_eq(lumilang_last_report()->nodes, nodes_before,
+          "and the report describes the screen that is actually up");
+    ok(lvmock_serial(lv_screen_active()) != scr_before,
+       "the screen object is new: DEV-9 is about the content, not the identity");
+
+    /* The caller still gets the refusal for the document it sent. */
+    lvmock_free_measured();
+    ok_eq(lumilang_render(DOC_B, NULL, &rep), ESP_OK,
+          "and the panel takes the next document that does fit");
+}
+
+/* The floor under DEV-9, which no other tier has ever executed: the screen is
+ * gone, the replacement was refused, and the previous document will not go
+ * back up either. Two objects and a legible sentence, rather than a blank -
+ * "a blank panel is indistinguishable from a dead device". */
+static void a_refusal_that_cannot_be_undone_says_so(void)
+{
+    lumilang_report_t rep;
+    world(480, 320, 150, "rect");
+    lvmock_free_measured();
+    lumilang_render(DOC_A, NULL, &rep);
+
+    /* The pool reports empty from here on, so the replacement is refused and
+     * so is the rebuild of the document that was up. */
+    lvmock_free_report(0);
+    ok_eq(lumilang_render(DOC_B, NULL, &rep), ESP_ERR_NO_MEM, "the replacement is refused");
+
+    lv_obj_t *scr = lv_screen_active();
+    ok_eq(lvmock_subtree(scr), 2, "what is on the glass is a screen and one label");
+    const char *said = lvmock_all_text(scr);
+    ok(said && strstr(said, "Screen refused: ESP_ERR_NO_MEM") != NULL,
+       "which names the error the document was refused with");
+    ok(said && strstr(said, "Previous screen not restored: ESP_ERR_NO_MEM") != NULL,
+       "and the error the restore failed with");
+
+    /* The held text no longer describes a screen that fits and the report no
+     * longer describes the glass, so neither is used again: the next render of
+     * the document that was up is a real render, not the skip. */
+    lvmock_free_measured();
+    lvmock_trace_reset();
+    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "and the panel recovers");
+    ok(lvmock_find_prefix("create label", 0) >= 0,
+       "by building the document again rather than trusting a stale report");
+}
+
+/* Nothing changed, so nothing is built. The geometry and the density are part
+ * of the comparison because they are not properties of the document. */
+static void an_unchanged_document_is_not_rebuilt(void)
+{
+    lumilang_report_t rep;
+    world(480, 320, 150, "rect");
+    lvmock_free_measured();
+    lumilang_render(DOC_A, NULL, &rep);
+    int nodes = rep.nodes;
+
+    lvmock_trace_reset();
+    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "the same document again");
+    ok_eq(lvmock_created(), 0, "builds nothing at all");
+    ok_eq(rep.nodes, nodes, "and answers with the report of the screen that is up");
+
+    /* The same document at a different density is a different screen. */
+    lumilang_set_dpi(265);
+    lvmock_trace_reset();
+    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "the same document at another density");
+    ok(lvmock_created() > 0, "is built again, because the layout is not the same");
+    lumilang_set_dpi(150);
+}
+
+/* =============================================================== evictors == */
+
+/* Registered evictors are asked once, in a bounded amount of work, and only
+ * when the document is tight - not on every render.
+ *
+ * This runs last on purpose: lumilang_register_evictable() has no unregister, so
+ * the four slots this fills stay filled for the rest of the process. */
+static int evicted[5];
+static bool evictor_frees;
+
+static void ev0(void) { evicted[0]++; if (evictor_frees) lvmock_free_report(400000); }
+static void ev1(void) { evicted[1]++; }
+static void ev2(void) { evicted[2]++; }
+static void ev3(void) { evicted[3]++; }
+static void ev4(void) { evicted[4]++; }
+
+static void the_evictors(void)
+{
+    lumilang_report_t rep;
+    world(480, 320, 150, "rect");
+    const char *doc = root("{\"t\":\"label\",\"text\":\"hello\"}");
+    size_t need = need_of(doc);
+
+    lumilang_register_evictable("first", ev0);
+    lumilang_register_evictable("second", ev1);
+
+    /* Comfortably inside the pool: nobody is asked for anything. */
+    memset(evicted, 0, sizeof(evicted));
+    evictor_frees = false;
+    lvmock_free_report(need + LUMILANG_POOL_RESERVE + 10000);
+    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_OK, "a document that fits");
+    ok_eq(evicted[0] + evicted[1], 0, "asks no evictor for anything");
+
+    /* One byte short: both are asked, once each, and the document is still
+     * refused because neither gave anything back. Once each and not in a loop:
+     * an evictor that cannot help this document will not start helping on a
+     * second call, and a refusal has to stay a bounded amount of work. */
+    memset(evicted, 0, sizeof(evicted));
+    lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
+    int monitors = lvmock_mem_calls();
+    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_ERR_NO_MEM,
+          "a document one byte over is refused");
+    ok_eq(evicted[0], 1, "the first evictor was asked exactly once");
+    ok_eq(evicted[1], 1, "and so was the second");
+    /* Three, and the three are named: the pool is measured, the evictors are
+     * asked, the pool is measured again - once, not in a loop, because an
+     * evictor that cannot help this document will not start helping on a
+     * second call - and then the refusal's own log line asks
+     * lumilang_fit_nodes() what would fit. The ceiling costs no fourth, because
+     * lumilang_max_nodes() derives it once and keeps it. Bounded is the property
+     * budget_check()'s comment claims; this is the check on it. */
+    ok_eq(lvmock_mem_calls() - monitors, 3,
+          "and the pool was measured a bounded number of times, not in a loop");
+
+    /* An evictor that does free something: the pool is measured once more and
+     * the document goes up. */
+    memset(evicted, 0, sizeof(evicted));
+    evictor_frees = true;
+    lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
+    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_OK,
+          "an evictor that frees enough gets the document admitted");
+    ok_eq(evicted[0], 1, "on one call, not a loop");
+    evictor_frees = false;
+    lvmock_free_measured();
+
+    /* Registering the same callback again takes no second slot, so it is not
+     * asked twice. */
+    lumilang_register_evictable("first, again", ev0);
+    memset(evicted, 0, sizeof(evicted));
+    lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
+    lumilang_render_into(probe, doc, NULL, &rep);
+    ok_eq(evicted[0], 1, "a callback registered twice is still asked once");
+
+    /* Four slots is the bound, and the fifth registration is refused rather
+     * than overwriting one. */
+    lumilang_register_evictable("third", ev2);
+    lumilang_register_evictable("fourth", ev3);
+    lumilang_register_evictable("fifth", ev4);
+    memset(evicted, 0, sizeof(evicted));
+    lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
+    lumilang_render_into(probe, doc, NULL, &rep);
+    ok_eq(evicted[0] + evicted[1] + evicted[2] + evicted[3], 4,
+          "four evictors are asked");
+    ok_eq(evicted[4], 0, "and the fifth registration was refused, not silently kept");
+    lvmock_free_measured();
+}
+
+/* =================================================================== main == */
+
+int main(void)
+{
+    /* The pool every figure in this file was measured against, set before the
+     * first lumilang_* call: lumilang_max_nodes() derives its ceiling from whatever
+     * lv_mem_monitor() reports the first time it is asked and then keeps it,
+     * which the_stated_ceiling() asserts and the rest of the suite depends on. */
+    lvmock_pool(POOL_TOTAL, 256);
+
+    the_stated_ceiling();
+    what_fits_right_now();
+    what_a_widget_is_charged();
+    what_a_label_s_text_is_charged();
+    what_a_grid_cell_is_charged();
+    what_a_list_is_charged();
+    what_the_measured_documents_are_charged();
+    the_reserve_is_held_back();
+    the_drag_threshold_is_millimetres();
+    the_classes_a_panel_resolves();
+    the_cascade_a_node_resolves();
+    the_charge_is_read_off_the_document();
+    the_first_render_builds_beside_what_it_replaces();
+    a_redraw_deletes_first();
+    a_refused_redraw_puts_the_previous_document_back();
+    a_refusal_that_cannot_be_undone_says_so();
+    an_unchanged_document_is_not_rebuilt();
+    the_evictors();
+
+    printf("lumilang algorithms: %d checks, %d failures\n", checks, fails);
+    return fails ? 1 : 0;
+}

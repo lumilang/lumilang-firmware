@@ -1,0 +1,579 @@
+/*
+ * The fake LVGL itself.
+ * @req CAP-1
+ * @req DEV-9
+ *
+ * Object identity, parentage, user data, flags, the handful of style values
+ * lumilang.c reads back, event descriptors, and a pool account. Nothing else -
+ * lv_mock.h's header says where the boundary is and why it is there.
+ *
+ * The object model is real enough to be worth asserting on: a delete takes
+ * its subtree with it and returns its charge to the pool, a clean takes the
+ * children and leaves the parent, and a screen knows whether it is loaded.
+ * Those three are exactly the operations lumilang_render()'s two orderings are
+ * made of, so they are the three that had to be modelled properly rather than
+ * recorded and dropped.
+ */
+#include "lv_mock.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define LVM_MAX_EV     8
+#define LVM_MAX_TRACE  4096
+#define LVM_MAX_TEXT   96
+#define LVM_MAX_INDEV  4
+
+typedef struct { lv_event_cb_t cb; lv_event_code_t code; void *user_data; } ev_t;
+
+struct lv_obj_t {
+    struct lv_obj_t *parent;
+    struct lv_obj_t **kids;
+    uint32_t n_kids, cap_kids;
+    const char *cls;
+    void *user_data;
+    uint32_t flags;
+    lv_state_t state;
+    int32_t w, h, x, y;
+    int32_t border_width, pad_top, pad_bottom, pad_right, pad_row, line_space;
+    const lv_font_t *font;
+    lv_dir_t scroll_dir;
+    int32_t scroll_x, scroll_y;
+    ev_t ev[LVM_MAX_EV];
+    uint32_t n_ev;
+    char text[LVM_MAX_TEXT];
+    int serial;
+};
+
+struct lv_indev_t { lv_indev_type_t type; lv_indev_state_t state; uint8_t scroll_limit; };
+
+/* ------------------------------------------------------------- the world -- */
+
+static lv_obj_t *s_active;
+static lv_obj_t *s_top;
+static int32_t   s_disp_w = 480, s_disp_h = 320;
+static int       s_serial;
+static int       s_created;
+
+static struct lv_indev_t s_indev[LVM_MAX_INDEV];
+static int s_n_indev;
+
+static size_t s_total = 127168, s_per = 256, s_used, s_peak;
+static size_t s_free_forced;
+static bool   s_free_is_forced;
+static int    s_mem_calls;
+
+/* Every object with no parent - the screens and the top layer. lvmock_boot()
+ * deletes these, which is what takes every subtree with them. */
+#define LVM_MAX_ROOTS 64
+static lv_obj_t *s_roots[LVM_MAX_ROOTS];
+static int s_n_roots;
+
+static char s_trace[LVM_MAX_TRACE][48];
+static int  s_n_trace;
+
+const lv_obj_class_t lv_label_class = { "label" };
+
+/* ---------------------------------------------------------------- trace --- */
+
+static void trace(const char *fmt, ...)
+{
+    if (s_n_trace >= LVM_MAX_TRACE) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(s_trace[s_n_trace], sizeof(s_trace[0]), fmt, ap);
+    va_end(ap);
+    s_n_trace++;
+}
+
+int lvmock_find(const char *line, int from)
+{
+    for (int i = from < 0 ? 0 : from; i < s_n_trace; i++)
+        if (!strcmp(s_trace[i], line)) return i;
+    return -1;
+}
+
+int lvmock_find_prefix(const char *prefix, int from)
+{
+    size_t n = strlen(prefix);
+    for (int i = from < 0 ? 0 : from; i < s_n_trace; i++)
+        if (!strncmp(s_trace[i], prefix, n)) return i;
+    return -1;
+}
+
+void lvmock_trace_reset(void) { s_n_trace = 0; s_created = 0; }
+
+void lvmock_trace_dump(void)
+{
+    for (int i = 0; i < s_n_trace; i++) fprintf(stderr, "  %3d  %s\n", i, s_trace[i]);
+}
+
+/* ----------------------------------------------------------------- pool --- */
+
+static void charge(size_t bytes)
+{
+    s_used += bytes;
+    if (s_used > s_peak) s_peak = s_used;
+}
+
+static void refund(size_t bytes)
+{
+    s_used = s_used > bytes ? s_used - bytes : 0;
+}
+
+void lvmock_pool(size_t total, size_t per_widget)
+{
+    s_total = total;
+    s_per = per_widget;
+    s_used = s_peak = 0;
+}
+
+size_t lvmock_obj_bytes(void) { return s_per; }
+size_t lvmock_pool_used(void) { return s_used; }
+size_t lvmock_pool_peak(void) { return s_peak; }
+void   lvmock_reset_peak(void) { s_peak = s_used; }
+
+void lvmock_free_report(size_t bytes) { s_free_forced = bytes; s_free_is_forced = true; }
+void lvmock_free_measured(void)       { s_free_is_forced = false; }
+int  lvmock_mem_calls(void)           { return s_mem_calls; }
+
+void lv_mem_monitor(lv_mem_monitor_t *m)
+{
+    trace("monitor");
+    s_mem_calls++;
+    memset(m, 0, sizeof(*m));
+    size_t used = s_used > s_total ? s_total : s_used;
+    size_t total = s_total, freed = s_total - used;
+    if (s_free_is_forced) {
+        freed = s_free_forced;
+        /* A forced figure may be larger than the pool this build was told it
+         * has, and the monitor stays self-consistent rather than clamping:
+         * bisecting a document's charge has to be able to walk past the total.
+         * lumilang_max_nodes() has long since cached its ceiling from the real
+         * total by then, which the_stated_ceiling() is the check on. */
+        if (freed > total) total = freed;
+        used = total - freed;
+    }
+    m->total_size = total;
+    m->free_size = freed;
+    /* One free block: the mock does not model fragmentation, and says so
+     * rather than inventing a plausible number. budget_check() decides on
+     * free_size and only reports free_biggest_size. */
+    m->free_biggest_size = freed;
+    m->used_cnt = (uint32_t) (s_per ? used / s_per : 0);
+    m->max_used = (uint32_t) s_peak;
+    m->used_pct = (uint8_t) (total ? (used * 100) / total : 0);
+    m->frag_pct = 0;
+}
+
+/* -------------------------------------------------------------- objects --- */
+
+static lv_obj_t *make(lv_obj_t *parent, const char *cls)
+{
+    lv_obj_t *o = calloc(1, sizeof(*o));
+    if (!o) { fprintf(stderr, "lvmock: out of host memory\n"); abort(); }
+    o->cls = cls;
+    o->serial = ++s_serial;
+    o->font = NULL;
+    o->w = o->h = 0;
+    s_created++;
+    charge(s_per);
+    if (!parent) {
+        if (s_n_roots >= LVM_MAX_ROOTS) { fprintf(stderr, "lvmock: too many screens\n"); abort(); }
+        s_roots[s_n_roots++] = o;
+    }
+    if (parent) {
+        if (parent->n_kids == parent->cap_kids) {
+            parent->cap_kids = parent->cap_kids ? parent->cap_kids * 2 : 8;
+            parent->kids = realloc(parent->kids, parent->cap_kids * sizeof(*parent->kids));
+            if (!parent->kids) { fprintf(stderr, "lvmock: out of host memory\n"); abort(); }
+        }
+        parent->kids[parent->n_kids++] = o;
+        o->parent = parent;
+    }
+    trace("create %s#%d", cls, o->serial);
+    return o;
+}
+
+lv_obj_t *lv_obj_create(lv_obj_t *p)    { return make(p, "obj"); }
+lv_obj_t *lv_label_create(lv_obj_t *p)  { return make(p, "label"); }
+lv_obj_t *lv_button_create(lv_obj_t *p) { return make(p, "button"); }
+lv_obj_t *lv_bar_create(lv_obj_t *p)    { return make(p, "bar"); }
+lv_obj_t *lv_arc_create(lv_obj_t *p)    { return make(p, "arc"); }
+lv_obj_t *lv_slider_create(lv_obj_t *p) { return make(p, "slider"); }
+lv_obj_t *lv_switch_create(lv_obj_t *p) { return make(p, "switch"); }
+
+/* LVGL sends LV_EVENT_DELETE to an object before it goes, and lumilang.c leans
+ * on that in three places: on_screen_deleted(), on_layer_deleted() and
+ * free_transition(). A mock that skipped it would leak the transition
+ * descriptors and, worse, would never clear lumilang.c's screen tracking - so
+ * the delete-first ordering would look like it worked for the wrong reason. */
+static void fire_delete(lv_obj_t *o)
+{
+    for (uint32_t i = 0; i < o->n_ev; i++) {
+        if (o->ev[i].code == LV_EVENT_DELETE && o->ev[i].cb) {
+            struct lv_event_t { lv_obj_t *target; void *user_data; } e = { o, o->ev[i].user_data };
+            o->ev[i].cb((lv_event_t *) &e);
+        }
+    }
+}
+
+static void destroy(lv_obj_t *o)
+{
+    fire_delete(o);
+    for (uint32_t i = 0; i < o->n_kids; i++) destroy(o->kids[i]);
+    free(o->kids);
+    refund(s_per);
+    if (s_active == o) s_active = NULL;
+    if (s_top == o) s_top = NULL;
+    for (int i = 0; i < s_n_roots; i++) {
+        if (s_roots[i] == o) {
+            memmove(&s_roots[i], &s_roots[i + 1], (size_t) (s_n_roots - i - 1) * sizeof(*s_roots));
+            s_n_roots--;
+            break;
+        }
+    }
+    free(o);
+}
+
+static void unlink_from_parent(lv_obj_t *o)
+{
+    lv_obj_t *p = o->parent;
+    if (!p) return;
+    for (uint32_t i = 0; i < p->n_kids; i++) {
+        if (p->kids[i] == o) {
+            memmove(&p->kids[i], &p->kids[i + 1], (p->n_kids - i - 1) * sizeof(*p->kids));
+            p->n_kids--;
+            break;
+        }
+    }
+    o->parent = NULL;
+}
+
+void lv_obj_delete(lv_obj_t *o)
+{
+    if (!o) return;
+    trace("delete #%d", o->serial);
+    unlink_from_parent(o);
+    destroy(o);
+}
+
+void lv_obj_clean(lv_obj_t *o)
+{
+    if (!o) return;
+    trace("clean #%d", o->serial);
+    for (uint32_t i = 0; i < o->n_kids; i++) destroy(o->kids[i]);
+    o->n_kids = 0;
+}
+
+void lv_obj_remove_style_all(lv_obj_t *o) { (void) o; }
+
+void lv_obj_update_layout(lv_obj_t *o)
+{
+    trace("layout #%d", o ? o->serial : 0);
+}
+
+/* ------------------------------------------------------- screens, layers -- */
+
+void lvmock_boot(int32_t w, int32_t h)
+{
+    /* Deleted, not dropped - lv_mock.h says why this has to fire the events.
+     * Roots go from the back, because a delete removes its own entry. */
+    s_free_is_forced = false;
+    while (s_n_roots > 0) lv_obj_delete(s_roots[s_n_roots - 1]);
+    s_active = s_top = NULL;
+    s_serial = s_created = 0;
+    s_n_indev = 0;
+    s_n_trace = 0;
+    s_mem_calls = 0;
+    s_disp_w = w;
+    s_disp_h = h;
+    lvmock_pool(s_total, s_per);
+    /* LVGL creates a default screen at boot and loads it. lumilang.c has not
+     * built it, so the first render of a run cannot restore it - which is
+     * the whole reason it exists here. */
+    s_top = make(NULL, "obj");
+    s_active = make(NULL, "obj");
+    s_n_trace = 0;
+    s_created = 0;
+}
+
+lv_obj_t *lv_screen_active(void) { return s_active; }
+
+void lv_screen_load(lv_obj_t *scr)
+{
+    trace("load #%d", scr ? scr->serial : 0);
+    s_active = scr;
+}
+
+lv_obj_t *lv_layer_top(void) { return s_top; }
+
+lv_obj_t *lv_obj_get_screen(lv_obj_t *o)
+{
+    while (o && o->parent) o = o->parent;
+    return o;
+}
+
+int32_t lv_display_get_horizontal_resolution(lv_display_t *d) { (void) d; return s_disp_w; }
+int32_t lv_display_get_vertical_resolution(lv_display_t *d)   { (void) d; return s_disp_h; }
+
+/* --------------------------------------------------------------- access --- */
+
+uint32_t lv_obj_get_child_count(const lv_obj_t *o) { return o ? o->n_kids : 0; }
+
+lv_obj_t *lv_obj_get_child(const lv_obj_t *o, int32_t i)
+{
+    if (!o || i < 0 || (uint32_t) i >= o->n_kids) return NULL;
+    return o->kids[i];
+}
+
+bool lv_obj_check_type(const lv_obj_t *o, const lv_obj_class_t *cls)
+{
+    return o && cls && cls->name && !strcmp(o->cls, cls->name);
+}
+
+void  lv_obj_set_user_data(lv_obj_t *o, void *d) { if (o) o->user_data = d; }
+void *lv_obj_get_user_data(const lv_obj_t *o)    { return o ? o->user_data : NULL; }
+
+void lv_obj_add_flag(lv_obj_t *o, lv_obj_flag_t f)    { if (o) o->flags |= f; }
+void lv_obj_remove_flag(lv_obj_t *o, lv_obj_flag_t f) { if (o) o->flags &= ~f; }
+bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f) { return o && (o->flags & f) == f; }
+void lv_obj_add_state(lv_obj_t *o, lv_state_t s)      { if (o) o->state |= s; }
+
+void lv_obj_set_size(lv_obj_t *o, int32_t w, int32_t h) { if (o) { o->w = w; o->h = h; } }
+void lv_obj_set_width(lv_obj_t *o, int32_t w) { if (o) o->w = w; }
+void lv_obj_set_pos(lv_obj_t *o, int32_t x, int32_t y) { if (o) { o->x = x; o->y = y; } }
+void lv_obj_align(lv_obj_t *o, lv_align_t a, int32_t x, int32_t y) { (void) a; (void) x; (void) y; (void) o; }
+void lv_obj_center(lv_obj_t *o) { (void) o; }
+
+/* No layout runs here, so a size is what was set and a content box is that
+ * size. Anything reading these for a real number is in the wrong suite. */
+int32_t lv_obj_get_width(const lv_obj_t *o)  { return o ? o->w : 0; }
+int32_t lv_obj_get_height(const lv_obj_t *o) { return o ? o->h : 0; }
+int32_t lv_obj_get_content_width(const lv_obj_t *o)  { return o ? o->w : 0; }
+int32_t lv_obj_get_content_height(const lv_obj_t *o) { return o ? o->h : 0; }
+
+void lv_obj_set_flex_flow(lv_obj_t *o, lv_flex_flow_t f) { (void) o; (void) f; }
+void lv_obj_set_flex_align(lv_obj_t *o, lv_flex_align_t m, lv_flex_align_t c, lv_flex_align_t t)
+{ (void) o; (void) m; (void) c; (void) t; }
+void lv_obj_set_flex_grow(lv_obj_t *o, uint8_t g) { (void) o; (void) g; }
+void lv_obj_set_grid_cell(lv_obj_t *o, lv_grid_align_t xa, int32_t col, int32_t colspan,
+                          lv_grid_align_t ya, int32_t row, int32_t rowspan)
+{ (void) o; (void) xa; (void) col; (void) colspan; (void) ya; (void) row; (void) rowspan; }
+void lv_obj_set_grid_dsc_array(lv_obj_t *o, const int32_t *c, const int32_t *r)
+{ (void) o; (void) c; (void) r; }
+void lv_obj_set_style_grid_column_dsc_array(lv_obj_t *o, const int32_t *c, lv_style_selector_t s)
+{ (void) o; (void) c; (void) s; }
+
+void lv_obj_set_scroll_dir(lv_obj_t *o, lv_dir_t d) { if (o) o->scroll_dir = d; }
+void lv_obj_set_scrollbar_mode(lv_obj_t *o, lv_scrollbar_mode_t m) { (void) o; (void) m; }
+void lv_obj_set_scroll_snap_x(lv_obj_t *o, lv_scroll_snap_t s) { (void) o; (void) s; }
+void lv_obj_set_scroll_snap_y(lv_obj_t *o, lv_scroll_snap_t s) { (void) o; (void) s; }
+void lv_obj_scroll_to_x(lv_obj_t *o, int32_t x, bool a) { (void) a; if (o) o->scroll_x = x; }
+void lv_obj_scroll_to_y(lv_obj_t *o, int32_t y, bool a) { (void) a; if (o) o->scroll_y = y; }
+int32_t lv_obj_get_scroll_x(const lv_obj_t *o) { return o ? o->scroll_x : 0; }
+int32_t lv_obj_get_scroll_y(const lv_obj_t *o) { return o ? o->scroll_y : 0; }
+int32_t lv_obj_get_scroll_bottom(lv_obj_t *o) { (void) o; return 0; }
+lv_dir_t lv_obj_get_scroll_dir(const lv_obj_t *o) { return o ? o->scroll_dir : 0; }
+
+/* ---------------------------------------------------------------- style --- */
+/* Written and dropped, except the six values lumilang.c reads back. Which those
+ * are is not arbitrary: they are the ones the label overflow arithmetic at
+ * lumilang.c's `lines`/`overflow` block needs, and that arithmetic is the only
+ * place in the file that computes with a style it set earlier. */
+
+void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void) o; (void) c; (void) s; }
+void lv_obj_set_style_bg_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+void lv_obj_set_style_text_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void) o; (void) c; (void) s; }
+void lv_obj_set_style_text_align(lv_obj_t *o, lv_text_align_t a, lv_style_selector_t s) { (void) o; (void) a; (void) s; }
+void lv_obj_set_style_border_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void) o; (void) c; (void) s; }
+void lv_obj_set_style_border_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+void lv_obj_set_style_arc_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void) o; (void) c; (void) s; }
+void lv_obj_set_style_arc_rounded(lv_obj_t *o, bool r, lv_style_selector_t s) { (void) o; (void) r; (void) s; }
+void lv_obj_set_style_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s) { (void) o; (void) r; (void) s; }
+void lv_obj_set_style_shadow_width(lv_obj_t *o, int32_t w, lv_style_selector_t s) { (void) o; (void) w; (void) s; }
+void lv_obj_set_style_pad_column(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+void lv_obj_set_style_width(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) s; if (o) o->w = v; }
+void lv_obj_set_style_height(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) s; if (o) o->h = v; }
+void lv_obj_set_style_min_width(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+void lv_obj_set_style_min_height(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+void lv_obj_set_style_max_width(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+void lv_obj_set_style_max_height(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+void lv_obj_set_style_transition(lv_obj_t *o, const lv_style_transition_dsc_t *d, lv_style_selector_t s)
+{ (void) o; (void) d; (void) s; }
+
+void lv_obj_set_style_border_width(lv_obj_t *o, int32_t w, lv_style_selector_t s)
+{ if (o && s == LV_PART_MAIN) o->border_width = w; }
+void lv_obj_set_style_pad_all(lv_obj_t *o, int32_t v, lv_style_selector_t s)
+{ if (o && s == LV_PART_MAIN) { o->pad_top = o->pad_bottom = o->pad_right = v; } }
+void lv_obj_set_style_pad_bottom(lv_obj_t *o, int32_t v, lv_style_selector_t s)
+{ if (o && s == LV_PART_MAIN) o->pad_bottom = v; }
+void lv_obj_set_style_pad_right(lv_obj_t *o, int32_t v, lv_style_selector_t s)
+{ if (o && s == LV_PART_MAIN) o->pad_right = v; }
+void lv_obj_set_style_pad_row(lv_obj_t *o, int32_t v, lv_style_selector_t s)
+{ if (o && s == LV_PART_MAIN) o->pad_row = v; }
+void lv_obj_set_style_text_font(lv_obj_t *o, const lv_font_t *f, lv_style_selector_t s)
+{ if (o && s == LV_PART_MAIN) o->font = f; }
+
+int32_t lv_obj_get_style_border_width(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->border_width : 0; }
+int32_t lv_obj_get_style_pad_top(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_top : 0; }
+int32_t lv_obj_get_style_pad_bottom(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_bottom : 0; }
+int32_t lv_obj_get_style_pad_right(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_right : 0; }
+int32_t lv_obj_get_style_pad_row(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_row : 0; }
+int32_t lv_obj_get_style_text_line_space(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->line_space : 0; }
+
+/* A label with no font of its own inherits one, the way LVGL's cascade does.
+ * The floor is the body face rather than NULL, because the overflow
+ * arithmetic in lumilang.c calls lv_font_get_line_height() on whatever comes
+ * back and a NULL there would be the mock inventing a crash. Declared here
+ * rather than by including theme/lumilang_fonts.h: the faces are the stub in
+ * lumilang_fonts_stub.c and this file has no other business with the theme. */
+extern lv_font_t lumilang_body_17;
+const lv_font_t *lv_obj_get_style_text_font(const lv_obj_t *o, lv_style_selector_t s)
+{
+    (void) s;
+    if (o && o->font) return o->font;
+    for (const lv_obj_t *p = o ? o->parent : NULL; p; p = p->parent)
+        if (p->font) return p->font;
+    return &lumilang_body_17;
+}
+
+void lv_style_transition_dsc_init(lv_style_transition_dsc_t *d, const lv_style_prop_t *props,
+                                  lv_anim_path_cb_t path, uint32_t time, uint32_t delay,
+                                  void *user_data)
+{
+    if (!d) return;
+    d->props = props;
+    d->path_cb = path;
+    d->time = time;
+    d->delay = delay;
+    d->user_data = user_data;
+}
+
+int32_t lv_anim_path_ease_out(const lv_anim_t *a) { (void) a; return 0; }
+
+/* --------------------------------------------------------------- events --- */
+
+void lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t code, void *user_data)
+{
+    if (!o) return;
+    if (o->n_ev >= LVM_MAX_EV) {
+        fprintf(stderr, "lvmock: more than %d event callbacks on one object\n", LVM_MAX_EV);
+        abort();
+    }
+    o->ev[o->n_ev].cb = cb;
+    o->ev[o->n_ev].code = code;
+    o->ev[o->n_ev].user_data = user_data;
+    o->n_ev++;
+}
+
+uint32_t lv_obj_get_event_count(lv_obj_t *o) { return o ? o->n_ev : 0; }
+
+lv_event_dsc_t *lv_obj_get_event_dsc(lv_obj_t *o, uint32_t i)
+{
+    if (!o || i >= o->n_ev) return NULL;
+    return (lv_event_dsc_t *) &o->ev[i];
+}
+
+lv_event_cb_t lv_event_dsc_get_cb(lv_event_dsc_t *d) { return d ? ((ev_t *) d)->cb : NULL; }
+void *lv_event_dsc_get_user_data(lv_event_dsc_t *d) { return d ? ((ev_t *) d)->user_data : NULL; }
+
+struct lv_event_t { lv_obj_t *target; void *user_data; };
+void     *lv_event_get_target(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->target : NULL; }
+lv_obj_t *lv_event_get_target_obj(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->target : NULL; }
+void     *lv_event_get_user_data(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->user_data : NULL; }
+
+/* --------------------------------------------------------------- labels --- */
+
+void lv_label_set_text(lv_obj_t *o, const char *t)
+{
+    if (o) snprintf(o->text, sizeof(o->text), "%s", t ? t : "");
+}
+
+void lv_label_set_text_fmt(lv_obj_t *o, const char *fmt, ...)
+{
+    if (!o) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(o->text, sizeof(o->text), fmt, ap);
+    va_end(ap);
+}
+
+void lv_label_set_long_mode(lv_obj_t *o, lv_label_long_mode_t m) { (void) o; (void) m; }
+
+void lv_bar_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
+void lv_bar_set_value(lv_obj_t *o, int32_t v, bool a) { (void) o; (void) v; (void) a; }
+void lv_arc_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
+void lv_arc_set_value(lv_obj_t *o, int32_t v) { (void) o; (void) v; }
+void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
+void lv_slider_set_value(lv_obj_t *o, int32_t v, bool a) { (void) o; (void) v; (void) a; }
+
+/* ---------------------------------------------------------------- indev --- */
+
+void lvmock_add_pointer(bool pressed)
+{
+    if (s_n_indev >= LVM_MAX_INDEV) return;
+    s_indev[s_n_indev].type = LV_INDEV_TYPE_POINTER;
+    s_indev[s_n_indev].state = pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    s_indev[s_n_indev].scroll_limit = 0;
+    s_n_indev++;
+}
+
+lv_indev_t *lv_indev_get_next(lv_indev_t *d)
+{
+    if (s_n_indev == 0) return NULL;
+    if (!d) return &s_indev[0];
+    int i = (int) (d - s_indev);
+    return (i + 1 < s_n_indev) ? &s_indev[i + 1] : NULL;
+}
+
+lv_indev_type_t  lv_indev_get_type(lv_indev_t *d)  { return d ? d->type : LV_INDEV_TYPE_NONE; }
+lv_indev_state_t lv_indev_get_state(lv_indev_t *d) { return d ? d->state : LV_INDEV_STATE_RELEASED; }
+void lv_indev_set_scroll_limit(lv_indev_t *d, uint8_t px) { if (d) d->scroll_limit = px; }
+
+int lvmock_scroll_limit(int i)
+{
+    return (i >= 0 && i < s_n_indev) ? s_indev[i].scroll_limit : -1;
+}
+
+/* ---------------------------------------------------------------- misc ---- */
+
+lv_color_t lv_color_hex(uint32_t c) { lv_color_t r = { c }; return r; }
+int32_t    lv_pct(int32_t x) { return LV_PCT(x); }
+int32_t    lv_font_get_line_height(const lv_font_t *f) { return f ? f->line_height : 17; }
+
+/* ------------------------------------------------------------ questions --- */
+
+static int count(lv_obj_t *o)
+{
+    if (!o) return 0;
+    int n = 1;
+    for (uint32_t i = 0; i < o->n_kids; i++) n += count(o->kids[i]);
+    return n;
+}
+
+int lvmock_subtree(lv_obj_t *root) { return count(root); }
+int lvmock_created(void) { return s_created; }
+int lvmock_serial(const lv_obj_t *o) { return o ? o->serial : 0; }
+const char *lvmock_class(const lv_obj_t *o) { return o ? o->cls : NULL; }
+
+static char s_alltext[2048];
+
+static void gather(lv_obj_t *o)
+{
+    if (!o) return;
+    if (o->text[0]) {
+        size_t at = strlen(s_alltext);
+        snprintf(s_alltext + at, sizeof(s_alltext) - at, "%s%s", at ? "\n" : "", o->text);
+    }
+    for (uint32_t i = 0; i < o->n_kids; i++) gather(o->kids[i]);
+}
+
+const char *lvmock_all_text(lv_obj_t *root)
+{
+    s_alltext[0] = '\0';
+    gather(root);
+    return s_alltext;
+}
