@@ -41,6 +41,25 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 # at WiFi association), not a measurement: ctrl_channel.c's new `heap_int`
 # figure is what would confirm or rule it out, and this setting is the
 # mitigation regardless of which it turns out to be.
+#
+# 2026-09-03, deep-debug investigation (~/research/sdkconfig-staleness.md):
+# this line alone never took effect, on any build, stale sdkconfig or fresh.
+# ESP-IDF's components/esp_phy/Kconfig has ESP_PHY_DISABLE_PLL_TRACK
+# `depends on ESP_PHY_DEBUG`, which this file never set; kconfgen logs the
+# option as "not visible (disabled dependency)" at NOTE level and falls back
+# to its own `default n`, so CONFIG_ESP_PHY_DISABLE_PLL_TRACK never reached
+# sdkconfig.h and phy_track_pll_init() stayed in libesp_phy.a regardless of
+# this file. CONFIG_ESP_PHY_DEBUG is a plain Kconfig gate - a `menuconfig`
+# container with no direct code reference anywhere under esp_phy/ - that
+# exists only to make its children (this option, and two unrelated PLL
+# temperature-debug knobs this file does not set) selectable; each child
+# still defaults to n on its own, so turning this parent on adds no runtime
+# PHY debug logging or other behaviour by itself. Confirmed by relinking:
+# with CONFIG_ESP_PHY_DEBUG=y added, phy_track_pll_init disappears from
+# libesp_phy.a and the option no longer reports "not visible". Still `next`
+# in the register until a board boots this and confirms the abort is gone -
+# a link-time absence is not a glass claim.
+CONFIG_ESP_PHY_DEBUG=y
 CONFIG_ESP_PHY_DISABLE_PLL_TRACK=y
 
 # The PSRAM block that used to live here is now in sdkconfig.defaults.esp32s3,

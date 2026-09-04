@@ -58,12 +58,32 @@ static const char *TAG = "mqtt-link";
 #ifndef MQTT_LINK_PASS
 #define MQTT_LINK_PASS ""
 #endif
-/* The longest line the channel carries, which is a property of the device and
- * not of this transport: plugc derives it from the target and hands the same
- * number to the core's UART reader. Matching it here is what keeps "the same
- * protocol over either wire" true at the edge where it is easiest to lose. */
+/* The longest line this transport actually has to carry - not the bench's.
+ * This used to mirror SIM_LINE_MAX (plugc's per-target agent_io_bytes figure,
+ * 21,912 bytes on esp32s3), on the theory that a command that fits over the
+ * console UART should fit over MQTT too. That theory does not hold here:
+ * sim_control.c's LUMILANG/FSTATE verbs are the only reason SIM_LINE_MAX is
+ * that large (a whole LumiLang document), and sim_control.c is PANEL_SIM-only -
+ * it is not part of a hardware image, so those verbs never reach this
+ * plugin. On a real board mqtt-link is the *only* inbound channel
+ * (ctrl_channel.h; sim_control.c's UART reader does not link), and none of
+ * the plugins mqtt-link is actually shipped with (calculator, clock-face,
+ * launcher, plugin-manager - the CI-published set) call
+ * cap_control_register(), so every line that reaches this buffer goes
+ * through ctrl_channel.c's own fixed verb table. Its longest line is
+ * SCROLL, "SCROLL " + a 63-char id + " " + a signed int - 82 bytes - behind
+ * an optional `#<tag>` correlator (up to 23 chars, ctrl_channel.c's
+ * CTRL_TAG_MAX) and an optional leading `!`: about 108 bytes worst case,
+ * measured by reading ctrl_channel.c's handle_line(), not guessed. 512
+ * keeps roughly 4x headroom over that for a verb this project adds later,
+ * without paying 21,912 bytes for a payload class (whole-document dumps)
+ * this transport never carries. A set that composes a capability
+ * registering its own, larger cap_control verb has to raise this constant
+ * to match - the refusal below is silent-failure-safe (an over-length line
+ * is refused, never truncated into a shorter command) but still a refusal.
+ * @req DEV-13 */
 #ifndef MQTT_LINK_LINE_MAX
-#define MQTT_LINK_LINE_MAX 6144
+#define MQTT_LINK_LINE_MAX 512
 #endif
 /* How often the panel says what it has left, in seconds; 0 turns it off.
  *

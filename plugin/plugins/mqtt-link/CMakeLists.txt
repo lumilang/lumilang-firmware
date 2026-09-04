@@ -20,13 +20,13 @@ foreach(var MQTT_LINK_URI MQTT_LINK_ID MQTT_LINK_PASS)
     endif()
 endforeach()
 
-# The channel's line length is the device's, decided by the target and handed
-# to the core's UART reader by plugc. This transport reads it from the same
-# place rather than keeping a second idea of how long a command may be.
-if(SIM_LINE_MAX)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE
-                               MQTT_LINK_LINE_MAX=${SIM_LINE_MAX})
-endif()
+# The channel's line length used to be plugc's per-target SIM_LINE_MAX - the
+# bench console's figure, sized for sim_control.c's whole-LumiLang-document
+# verbs (PANEL_SIM-only, never linked into a hardware image). That put a
+# 21,912-byte buffer on esp32s3 for a transport that, on real hardware,
+# never carries anything past ctrl_channel.c's built-in verbs. mqtt_link.c
+# now sizes MQTT_LINK_LINE_MAX itself, from what this transport actually
+# has to carry; see the comment there. Nothing here overrides it.
 
 # How often the panel publishes what it has left, in seconds; 0 turns it off.
 # A build argument rather than a constant because the right interval is a
