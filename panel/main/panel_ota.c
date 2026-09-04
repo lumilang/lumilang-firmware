@@ -150,6 +150,48 @@ const char *panel_ota_running_version(void)
 
 bool panel_ota_in_progress(void) { return s_running; }
 
+/* Who owns the update partition right now. @req DEV-14
+ *
+ * PROD-BLOCKER — the other holder of this flag is DEV-14's binary push, on
+ * images built with PANEL_MQTT_OTA and on boards that publish approved in
+ * their up/health. Neither gate is here: this pair is about two writers of
+ * one partition, and it would be needed even if every board were approved.
+ *
+ * s_running was a flag this file set and read on its own tasks, and reading
+ * it through panel_ota_in_progress() before starting something else is a
+ * check with a gap in the middle: the watch task's own `if (s_running)` runs
+ * a minute after whatever asked. Once a second writer of the same OTA
+ * partition exists - a firmware push arriving over MQTT - that gap is two
+ * writers interleaved into one partition, which esp_ota_write() cannot
+ * detect and the SHA-256 at the end would only notice after a megabyte.
+ *
+ * So the flag gets a test-and-set. Nothing about the HTTPS path changes:
+ * check() and watch_task() still set and clear s_running exactly where they
+ * did, and this pair is what a caller outside this file uses instead of
+ * reading the flag and hoping. A spinlock rather than a mutex because the
+ * critical section is two instructions and one of the callers is esp-mqtt's
+ * event task, which must not block. */
+static portMUX_TYPE s_claim = portMUX_INITIALIZER_UNLOCKED;
+
+bool panel_ota_claim(void)
+{
+    bool mine = false;
+    portENTER_CRITICAL(&s_claim);
+    if (!s_running) {
+        s_running = true;
+        mine = true;
+    }
+    portEXIT_CRITICAL(&s_claim);
+    return mine;
+}
+
+void panel_ota_release(void)
+{
+    portENTER_CRITICAL(&s_claim);
+    s_running = false;
+    portEXIT_CRITICAL(&s_claim);
+}
+
 int64_t panel_ota_seconds_since_check(void)
 {
     if (s_last_check_us < 0) {
@@ -176,6 +218,12 @@ void panel_ota_manifest_url(char *out, size_t n)
     manifest_url(out, n);
 }
 
+/* The "ota" namespace has a second key on a development image: DEV-14's
+ * panel_ota_mqtt.c keeps "push_ok" beside this "url", the per-board approval
+ * that says whether firmware may be pushed at this board over the broker.
+ * One namespace for one subsystem's persistent state, so there is one place
+ * to look and one to erase. That file owns it; this one only says it is
+ * there. PROD-BLOCKER, @req DEV-14 */
 static void manifest_url(char *out, size_t n)
 {
     nvs_handle_t h;

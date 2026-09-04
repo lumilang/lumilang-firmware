@@ -35,6 +35,7 @@
  * unless a build turns it on, which is what the empty default below is for.
  */
 #include "panel.h"
+#include "panel_ota_mqtt.h"
 
 /* ESP_PLATFORM, not PANEL_SIM.
  *
@@ -118,6 +119,36 @@ static volatile bool          s_connected;
 /* The downlink. One topic, one verb: "check now". */
 static char                   s_ota_topic[64];
 static panel_ota_cb_t         s_ui_cb;   /* whatever the caller wants driven on the glass */
+
+/* Where DEV-14's binary push answers. @req DEV-14
+ *
+ * PROD-BLOCKER — this is the channel a firmware push reports on.
+ *
+ * Empty on any image that did not compile the push in, which is every image
+ * but a bench one: panel_ota_mqtt.c's stubs answer `available()` false and
+ * hand back an empty filter, so nothing below subscribes and nothing here
+ * publishes. The receiver owns the protocol; this file owns the one broker
+ * session it borrows.
+ *
+ * Everything the receiver decides comes out here, and that includes the two
+ * refusals a board can now give without a transfer ever opening: that this
+ * board is not an approved deployment target, and that an approve named
+ * somebody else. A refusal nobody can read is the same as a push nobody
+ * answered, which is bug #54. */
+static char                   s_push_up[64];
+
+/* QoS 0, and it has to be. This runs on esp-mqtt's own task - the event
+ * handler is dispatched by esp_event_loop_run() from inside mqtt_task - so a
+ * QoS 1 publish here would wait for a PUBACK that the same task has to read
+ * off the socket. The log sink above makes the same choice for a different
+ * reason and the note there says so. */
+static void push_say(void *ctx, const char *line)
+{
+    (void) ctx;
+    if (s_cli && s_push_up[0]) {
+        esp_mqtt_client_publish(s_cli, s_push_up, line, (int) strlen(line), 0, 0);
+    }
+}
 
 /* What panel_ota_start() is handed for a trigger fired over MQTT.
  *
@@ -206,9 +237,24 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
          * exists so a person does not have to wait that minute - not so a
          * publish is guaranteed delivery. */
         esp_mqtt_client_subscribe(s_cli, s_ota_topic, 0);
+        /* One more filter, and only on an image that asked for it:
+         * disp/<id>/dn/ota/+ , which is begin, data and end in one
+         * subscription and stays inside the `pattern read disp/%u/dn/#` the
+         * broker's ACL already grants. QoS 1 here, unlike the trigger above:
+         * a dropped trigger costs a minute, a dropped chunk costs the whole
+         * image - and the receiver refuses a chunk that does not start where
+         * the last one ended rather than papering over the hole. @req DEV-14 */
+        if (panel_ota_mqtt_available()) {
+            esp_mqtt_client_subscribe(s_cli, panel_ota_mqtt_filter(), 1);
+        }
         break;
     case MQTT_EVENT_DISCONNECTED:
         s_connected = false;
+        /* A transfer in flight cannot survive the session it arrived on: the
+         * publisher's next chunk would land after a gap nothing can fill, and
+         * an esp_ota handle left open holds the update partition and
+         * panel_ota.c's in-progress flag until the next reboot. @req DEV-14 */
+        panel_ota_mqtt_reset("the broker session dropped");
         break;
     case MQTT_EVENT_DATA:
         /* ev->topic is not NUL-terminated - it points into esp-mqtt's own
@@ -220,6 +266,17 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
             && !memcmp(ev->topic, s_ota_topic, ev->topic_len)) {
             ESP_LOGI(TAG, "ota check requested over mqtt");
             panel_ota_start(ota_relay);
+            break;
+        }
+        /* Everything else this client is subscribed to belongs to the push
+         * receiver, fragments and all - including the continuation events,
+         * which carry no topic at all and which it routes by remembering
+         * what the first one was. It says so itself if the topic is not one
+         * of its three. @req DEV-14 */
+        if (ev) {
+            panel_ota_mqtt_data(ev->topic, ev->topic_len, ev->data,
+                                ev->data_len, ev->current_data_offset,
+                                ev->total_data_len);
         }
         break;
     default: break;
@@ -244,7 +301,17 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
     const char *id = (device_id && device_id[0]) ? device_id : PANEL_MQTT_USER;
     snprintf(s_topic, sizeof(s_topic), "disp/%s/up/log", id);
     snprintf(s_ota_topic, sizeof(s_ota_topic), "disp/%s/dn/ota", id);
+    snprintf(s_push_up, sizeof(s_push_up), "disp/%s/up/ota", id);
     s_ui_cb = progress;
+
+    /* @req DEV-14 — PROD-BLOCKER. Inert, and silent, unless the image was
+     * built with PANEL_MQTT_OTA; when it was, the receiver logs one line
+     * naming itself, what it costs, and whether this board has been approved
+     * as a deployment target. Bound before the client starts so the first
+     * CONNECTED already has a filter to subscribe - which is one filter for
+     * begin/data/end and for approve/revoke alike, because the verb is the
+     * last topic segment and the ACL grant is the same. */
+    panel_ota_mqtt_bind(id, push_say, NULL);
 
     s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));
     if (!s_q) {

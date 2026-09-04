@@ -278,7 +278,15 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
  * came back would be worse than losing one. */
 static void publish_health(void)
 {
-    static char json[256];
+    /* 256 -> 288 -> 320, +64 bytes of .bss over where this started, because
+     * ctrl_health() now leads with the running firmware version, the chip
+     * target and whether this board is an approved deployment target for a
+     * pushed image (@req DEV-14). Sized to the line rather than rounded up:
+     * cap_control_health() returns false rather than truncating, so a buffer
+     * a few bytes short does not publish a short message, it publishes
+     * nothing - and this is a retained topic, so what a late subscriber would
+     * then read is whatever was retained before the field was added. */
+    static char json[320];
     if (!s_connected || !cap_control_health(json, sizeof(json))) {
         return;
     }

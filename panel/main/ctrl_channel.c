@@ -29,6 +29,7 @@
 #include "lumilang_dump.h"
 #include "net_console.h"
 #include "panel.h"
+#include "panel_ota_mqtt.h"
 #include "plug.h"
 #include "sim_control.h"
 #include "store_url.h"
@@ -549,21 +550,74 @@ void ctrl_service(void)
  *   subscriber watching this topic sees `up_ms` drop back to near zero, and
  *   that *is* the reboot. An instrument that writes to flash to rediscover
  *   what is already in its own data is an instrument that has become a
- *   liability.
+ *   liability. That claim was false until 2026-09-04 and is now true: see
+ *   s_started_us at ctrl_init(), and DEV-14, which needed it.
+ *
+ * - `version` and `target`, first, and they are not metrics. @req DEV-14
+ *   This line already said everything about a board except *which board
+ *   software it is*, and every reading taken off it was therefore a number
+ *   with no image attached: "the heap fell after the update" and "the heap
+ *   fell and the update never landed" produced identical evidence. It is
+ *   also the keystone of the one-command flash - `tools/otaflash.py` reads
+ *   the retained health message to learn which chip to compose for, and
+ *   reads it again after the reboot to decide whether the board actually
+ *   came back on the image it just sent, rather than merely came back.
+ *   `version` is esp_app_desc_t's, which plugc.py writes as
+ *   <base>+<set>.<build>, so it names the composition as well as the tree.
+ *
+ * - `ota_push`, which is not a metric either. @req DEV-14
+ *   PROD-BLOCKER. Three words, one field: "absent" when this image carries no
+ *   MQTT push receiver at all - which is every image built without
+ *   PANEL_MQTT_OTA, and the only thing a production build can say -
+ *   "unapproved" when it carries one and this board has not been enrolled as
+ *   a deployment target, and "approved" when it has. The middle two come out
+ *   of NVS, so this is the board reporting persistent state about itself
+ *   rather than a constant the build baked in.
+ *
+ *   It is here rather than nowhere because the alternative way to find out
+ *   whether a board will accept a push is to push to it and read the
+ *   refusal, and a fleet of five to ten bench boards is exactly the size
+ *   where "which of these did I approve" stops being memorable. It is on
+ *   this line rather than on a line of its own because the question is
+ *   always asked about a particular board at a particular moment, which is
+ *   what this retained message already is. panel_ota_mqtt.c owns the answer,
+ *   including in builds where the file compiles to stubs; this file does not
+ *   keep a second opinion about it.
  *
  * One static buffer, one snprintf, no allocation on this path at all. An
  * instrument for finding a leak must not be able to be the leak.
  */
+/* When this image started running, so `up_ms` can mean that. @req DEV-14
+ *
+ * esp_timer_get_time() is not it, and the difference is the whole reason this
+ * exists. On a software restart - which is what an OTA install does - the
+ * systimer is not reset: measured 2026-09-04 on the QEMU C3, a panel that had
+ * just rebooted into a freshly pushed image reported up_ms 717,400 with
+ * esp_reset_reason() ESP_RST_SW, while its own ESP_LOG timestamps had
+ * restarted from zero. So the field this file's own comment describes as
+ * "up_ms drops back to near zero, and that *is* the reboot" did not drop, and
+ * a reboot loop after an update would have been invisible on the one topic
+ * whose job is to show it.
+ *
+ * Taken here rather than at the first health call so that it is the image's
+ * start and not the first reader's arrival, and kept as a plain int64 because
+ * the correction is a subtraction and not a state machine. */
+static int64_t s_started_us;
+
 bool ctrl_health(char *out, size_t n)
 {
     lv_mem_monitor_t m;
     lv_mem_monitor(&m);
     int wrote = snprintf(
         out, n,
-        "{\"up_ms\":%lld,\"reset\":%d,"
+        "{\"version\":\"%s\",\"target\":\"%s\",\"ota_push\":\"%s\","
+        "\"up_ms\":%lld,\"reset\":%d,"
         "\"heap\":%u,\"heap_min\":%u,\"heap_big\":%u,\"heap_int\":%u,"
         "\"lv_used\":%u,\"lv_free\":%u,\"lv_big\":%u,\"lv_frag_pct\":%u}",
-        (long long) (esp_timer_get_time() / 1000),
+        panel_ota_running_version(),
+        PANEL_TARGET ? PANEL_TARGET : "",
+        panel_ota_mqtt_approval(),
+        (long long) ((esp_timer_get_time() - s_started_us) / 1000),
         (int) esp_reset_reason(),
         (unsigned) esp_get_free_heap_size(),
         (unsigned) esp_get_minimum_free_heap_size(),
@@ -595,7 +649,13 @@ static esp_timer_handle_t s_health_log_timer;
 static void health_log_cb(void *arg)
 {
     (void) arg;
-    char line[192];
+    /* 192 -> 288 -> 320: `version` is up to 31 characters and `target` up to
+     * 8, `ota_push` up to 10, and the numeric half of this line already
+     * reached ~180 on a board with PSRAM. A health line that does not fit is
+     * a health line that is not printed at all - ctrl_health() returns false
+     * rather than truncating - so the buffer moves with the payload.
+     * @req DEV-14 */
+    char line[320];
     if (ctrl_health(line, sizeof(line))) {
         ESP_LOGI(TAG, "%s", line);
     }
@@ -963,7 +1023,7 @@ static void handle_line(char *line)
         /* Before MEM, which is a prefix of nothing but reads like one. The
          * same JSON a periodic publisher sends, from the same function, so a
          * number off a broker and a number off the console cannot disagree. */
-        char h[224];
+        char h[320];    /* with the payload; see health_log_cb(). @req DEV-14 */
         if (ctrl_health(h, sizeof(h))) {
             reply("@@HEALTH %s\n", h);
         } else {
@@ -1045,6 +1105,8 @@ void sim_control_feed(const char *line)
 
 esp_err_t ctrl_init(void)
 {
+    s_started_us = esp_timer_get_time();
+
     const esp_timer_create_args_t targs = {
         .callback = release_cb,
         .name = "tap_release",
