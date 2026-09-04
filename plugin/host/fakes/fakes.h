@@ -62,6 +62,7 @@ void fake_captime_reset(void);
 void fake_ssdp_reset(void);
 void fake_tls_reset(void);
 void fake_wasm_reset(void);
+void fake_mqtt_reset(void);
 
 /* Where fake_*_fixture() looks. Defaults to $FIXTURES, then to
  * plugin/host/fixtures. A test that hands a double a captured SOAP response
@@ -254,3 +255,45 @@ int  fake_ws_sent_count(void);
 const char *fake_ws_sent_at(int i);
 const char *fake_ws_last_sent(void);
 #endif
+
+/* -------------------------------------------------------------------- mqtt
+ *
+ * Not a capability - mqtt-link declares `mqtt_client.h` directly in its
+ * `uses` list, and its own manifest says why: one consumer, and cap_mqtt is
+ * what the day a second one shows up would be called. So this double lives
+ * one level down, the way PLAB-16's platform doubles do: a real header
+ * (plugin/host/shim/mqtt_client.h) a plugin includes unchanged, with the
+ * double behind it in plugin/host/fakes/fake_esp_mqtt.c. Linked in only when
+ * a set composes mqtt-link (harness.py's component_parts()), the same as
+ * cJSON.c for a `json`-requiring plugin. */
+
+void fake_mqtt_init_fail(bool fail);          /* esp_mqtt_client_init() -> NULL */
+void fake_mqtt_register_fail(esp_err_t err);  /* esp_mqtt_client_register_event() */
+/* The next `times` esp_mqtt_client_start() calls fail with `err`
+ * (ESP_OK is treated as ESP_FAIL - a "successful failure" is not a case a
+ * caller can act on); 0 stops failing. This is what lets a test drive
+ * DEV-13's wait_for_link() retry loop the way the incident that wrote it
+ * needed to: a link that is up but a client that will not start. */
+void fake_mqtt_start_fail(int times, esp_err_t err);
+
+int  fake_mqtt_init_calls(void);
+int  fake_mqtt_start_calls(void);
+int  fake_mqtt_register_calls(void);
+int  fake_mqtt_destroy_calls(void);
+int  fake_mqtt_live_clients(void);            /* nonzero: a client leaked */
+const char *fake_mqtt_last_uri(void);         /* what the last client dialled */
+
+int  fake_mqtt_publish_count(void);
+const char *fake_mqtt_last_publish_topic(void);
+const char *fake_mqtt_last_publish_payload(void);
+int  fake_mqtt_last_publish_qos(void);
+int  fake_mqtt_last_publish_retain(void);
+
+int  fake_mqtt_subscribe_count(void);
+const char *fake_mqtt_last_subscribe_topic(void);
+
+/* Deliver a broker event to whatever mqtt_link.c registered, synchronously -
+ * see fake_esp_mqtt.c's header comment for why. */
+void fake_mqtt_connect(void);                          /* MQTT_EVENT_CONNECTED */
+void fake_mqtt_disconnect(void);                       /* MQTT_EVENT_DISCONNECTED */
+void fake_mqtt_deliver(const char *topic, const char *payload); /* MQTT_EVENT_DATA */

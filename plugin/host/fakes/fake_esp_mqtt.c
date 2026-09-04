@@ -1,0 +1,278 @@
+/* @req PLAB-20
+ *
+ * The double behind `mqtt_client.h` - not a `caps/` capability (mqtt-link's
+ * own manifest says why: one consumer), so this follows the same shape one
+ * level down, the way `plugin/host/shim/mqtt_client.h` next to this file
+ * does. Four properties, same as every double in this directory: scriptable,
+ * recording, fault-injecting, and faithful to what mqtt_link.c actually
+ * calls (fakes.h's header explains the fourth at length; nothing here
+ * repeats it).
+ *
+ * What this is a double *for*: the broker, not the network. cap_tcp's own
+ * double already answers "is the link up" (fake_tcp_set_up); this double
+ * starts from "the link is up" and answers what esp-mqtt's client object
+ * would do once it exists - connect, disconnect, receive, publish, and fail
+ * to start at all. Nothing here opens a socket.
+ *
+ * Every client is a real allocation, freed on esp_mqtt_client_destroy() -
+ * mqtt_link.c's own retry loop (wait_for_link() in mqtt_link.c, DEV-13) goes
+ * through init()/register_event()/start()/destroy() once per attempt, so a
+ * double that reused one static handle across retries would not notice a
+ * leaked or double-freed client the way this one can (fake_mqtt_leaks()).
+ */
+#include "mqtt_client.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "fakes.h"
+
+struct esp_mqtt_client {
+    esp_event_handler_t handler;
+    void                *handler_arg;
+    bool                 started;
+    char                 uri[160];
+    char                 username[64];
+    char                 client_id[64];
+};
+
+/* What a test says before the call happens. */
+static bool      s_init_fail;
+static esp_err_t s_register_fail = ESP_OK;
+static int       s_start_fail_times;
+static esp_err_t s_start_fail_err = ESP_FAIL;
+
+/* What actually happened, for a test to assert on. */
+static int  s_init_calls, s_start_calls, s_register_calls;
+static int  s_destroy_calls, s_live_clients;
+static int  s_publish_count, s_subscribe_count;
+static char s_last_publish_topic[128];
+static char s_last_publish_payload[256];
+static int  s_last_publish_qos, s_last_publish_retain;
+static char s_last_subscribe_topic[128];
+static int  s_last_subscribe_qos;
+
+/* The most recently created *live* client - fake_mqtt_connect() and friends
+ * need a target, and mqtt_link.c never has more than one at a time (a fresh
+ * one per retry, the old one already destroyed). Cleared in destroy() so
+ * nothing here ever dereferences a client after esp_mqtt_client_destroy()
+ * has freed it. */
+static esp_mqtt_client_handle_t s_current;
+
+/* The URI of the most recently *configured* client, live or not - a copy,
+ * not a pointer into the (possibly already-freed) client struct, so
+ * fake_mqtt_last_uri() can answer for an attempt that failed and was
+ * destroyed, same as one still running. */
+static char s_last_uri[160];
+
+void fake_mqtt_reset(void)
+{
+    s_init_fail = false;
+    s_register_fail = ESP_OK;
+    s_start_fail_times = 0;
+    s_start_fail_err = ESP_FAIL;
+    s_init_calls = s_start_calls = s_register_calls = 0;
+    s_destroy_calls = s_live_clients = 0;
+    s_publish_count = s_subscribe_count = 0;
+    s_last_publish_topic[0] = s_last_publish_payload[0] = '\0';
+    s_last_publish_qos = s_last_publish_retain = 0;
+    s_last_subscribe_topic[0] = '\0';
+    s_last_subscribe_qos = 0;
+    s_current = NULL;
+    s_last_uri[0] = '\0';
+}
+
+esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *config)
+{
+    s_init_calls++;
+    if (s_init_fail || !config) {
+        return NULL;
+    }
+    struct esp_mqtt_client *c = calloc(1, sizeof(*c));
+    if (!c) {
+        return NULL;
+    }
+    snprintf(c->uri, sizeof(c->uri), "%s", config->broker.address.uri ?
+             config->broker.address.uri : "");
+    snprintf(c->username, sizeof(c->username), "%s", config->credentials.username ?
+             config->credentials.username : "");
+    snprintf(c->client_id, sizeof(c->client_id), "%s", config->credentials.client_id ?
+             config->credentials.client_id : "");
+    snprintf(s_last_uri, sizeof(s_last_uri), "%s", c->uri);
+    s_live_clients++;
+    s_current = c;
+    return c;
+}
+
+esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t client,
+                                         esp_mqtt_event_id_t event,
+                                         esp_event_handler_t event_handler,
+                                         void *event_handler_arg)
+{
+    (void) event;   /* mqtt_link.c always registers ESP_EVENT_ANY_ID */
+    s_register_calls++;
+    if (!client) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s_register_fail != ESP_OK) {
+        return s_register_fail;
+    }
+    client->handler = event_handler;
+    client->handler_arg = event_handler_arg;
+    return ESP_OK;
+}
+
+esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t client)
+{
+    s_start_calls++;
+    if (!client) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s_start_fail_times > 0) {
+        s_start_fail_times--;
+        return s_start_fail_err;
+    }
+    client->started = true;
+    return ESP_OK;
+}
+
+esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t client)
+{
+    if (!client) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    client->started = false;
+    return ESP_OK;
+}
+
+esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client)
+{
+    if (!client) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    s_destroy_calls++;
+    s_live_clients--;
+    if (client == s_current) {
+        /* s_last_uri already holds a copy of what this client was
+         * configured with (taken at init()), so fake_mqtt_last_uri() can
+         * still answer for the attempt that just failed - without keeping a
+         * pointer into the memory this call is about to free. */
+        s_current = NULL;
+    }
+    free(client);
+    return ESP_OK;
+}
+
+int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t client,
+                              const char *topic, int qos)
+{
+    if (!client || !client->started) {
+        return -1;
+    }
+    s_subscribe_count++;
+    snprintf(s_last_subscribe_topic, sizeof(s_last_subscribe_topic), "%s",
+             topic ? topic : "");
+    s_last_subscribe_qos = qos;
+    return s_subscribe_count;
+}
+
+int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic,
+                            const char *data, int len, int qos, int retain)
+{
+    if (!client || !client->started) {
+        return -1;
+    }
+    s_publish_count++;
+    snprintf(s_last_publish_topic, sizeof(s_last_publish_topic), "%s",
+             topic ? topic : "");
+    int n = (len > 0) ? len : (data ? (int) strlen(data) : 0);
+    if (n >= (int) sizeof(s_last_publish_payload)) {
+        n = sizeof(s_last_publish_payload) - 1;
+    }
+    if (data && n > 0) {
+        memcpy(s_last_publish_payload, data, n);
+    }
+    s_last_publish_payload[n < 0 ? 0 : n] = '\0';
+    s_last_publish_qos = qos;
+    s_last_publish_retain = retain;
+    return s_publish_count;
+}
+
+/* ------------------------------------------------------- what a test says */
+
+void fake_mqtt_init_fail(bool fail)        { s_init_fail = fail; }
+void fake_mqtt_register_fail(esp_err_t err) { s_register_fail = err; }
+
+void fake_mqtt_start_fail(int times, esp_err_t err)
+{
+    s_start_fail_times = times;
+    s_start_fail_err = (err == ESP_OK) ? ESP_FAIL : err;
+}
+
+/* ------------------------------------------------- what a test reads back */
+
+int fake_mqtt_init_calls(void)     { return s_init_calls; }
+int fake_mqtt_start_calls(void)    { return s_start_calls; }
+int fake_mqtt_register_calls(void) { return s_register_calls; }
+int fake_mqtt_destroy_calls(void)  { return s_destroy_calls; }
+
+/* Nonzero means a client was created and never destroyed - a leak on every
+ * path that returns without tearing down what init() just handed back. */
+int fake_mqtt_live_clients(void) { return s_live_clients; }
+
+const char *fake_mqtt_last_uri(void)
+{
+    return s_last_uri[0] ? s_last_uri : NULL;
+}
+
+int  fake_mqtt_publish_count(void)          { return s_publish_count; }
+const char *fake_mqtt_last_publish_topic(void)   { return s_last_publish_topic; }
+const char *fake_mqtt_last_publish_payload(void) { return s_last_publish_payload; }
+int  fake_mqtt_last_publish_qos(void)       { return s_last_publish_qos; }
+int  fake_mqtt_last_publish_retain(void)    { return s_last_publish_retain; }
+
+int  fake_mqtt_subscribe_count(void)        { return s_subscribe_count; }
+const char *fake_mqtt_last_subscribe_topic(void) { return s_last_subscribe_topic; }
+
+/* ------------------------------------------------ delivering broker events
+ *
+ * Synchronous, like every other double's callbacks in this tree
+ * (fake_control_feed() calls a registered handler inline too): esp-mqtt
+ * calls the handler from its own task on a device, and the harness has no
+ * second task to call it from that a test could wait on predictably. A test
+ * that wants to see mqtt_link.c mid-event does so by what it does inside
+ * this call, not by scheduling.
+ */
+
+static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_len)
+{
+    if (!s_current || !s_current->handler) {
+        return;   /* nothing registered - the same as a device with no listener */
+    }
+    esp_mqtt_event_t e = {
+        .event_id = id,
+        .client = s_current,
+        .data = data,
+        .data_len = data_len,
+        .topic = topic,
+        .topic_len = topic ? (int) strlen(topic) : 0,
+    };
+    s_current->handler(s_current->handler_arg, "mqtt_events", (int32_t) id, &e);
+}
+
+void fake_mqtt_connect(void)
+{
+    deliver(MQTT_EVENT_CONNECTED, NULL, NULL, 0);
+}
+
+void fake_mqtt_disconnect(void)
+{
+    deliver(MQTT_EVENT_DISCONNECTED, NULL, NULL, 0);
+}
+
+void fake_mqtt_deliver(const char *topic, const char *payload)
+{
+    deliver(MQTT_EVENT_DATA, (char *) topic, (char *) payload,
+            payload ? (int) strlen(payload) : 0);
+}

@@ -1,0 +1,154 @@
+/* @req PLAB-20
+ * @req DEV-13
+ * @req DEV-12
+ *
+ * mqtt-link's connect/retry/publish logic, host-tested for the first time.
+ *
+ *     python3 plugin/host/harness.py test mqtt-link
+ *
+ * Before PLAB-20 no host double existed for `mqtt_client.h`, so `harness.py
+ * test mqtt-link` refused to compose at all - the one plugin behind two real
+ * incidents on 2026-09-03 (a retry loop nobody could exercise before it met
+ * a board, and a HEALTH publish under the same task-creation pressure) had
+ * zero coverage at the tier everyone reaches for first. `fake_esp_mqtt.c`
+ * closes that; this is the test the DEV-13 incident itself asked for -
+ * `wait_for_link()`'s retry loop, driven from a host process instead of a
+ * board on a wall. `test_mqtt_link_giveup.c` next door is the other half:
+ * what happens when the retries run out.
+ *
+ * One boot, one continuous story, matching the order these things actually
+ * happen in: no address yet, then a link that is up but a client that will
+ * not start twice, then one that does, then a connection and what crosses
+ * it. `harness.py` composes this plugin with a host-only MQTT_LINK_URI/ID
+ * (HOST_ONLY_DEFS in harness.py - never a default in the real build, see its
+ * comment there) so init() reaches wait_for_link() instead of refusing
+ * outright for having no broker configured; that refusal is exercised in
+ * the emulator instead (panel/tools/espsim.py: `launcher mqtt-link` boots
+ * and shows exactly this refusal for a hand build with no broker set).
+ */
+#include <string.h>
+
+#include "cap_control.h"
+#include "fakes.h"
+#include "hostplug.h"
+
+#define ID   "host-test"
+#define DN   "disp/" ID "/dn/ctrl"
+#define UP   "disp/" ID "/up/ctrl"
+#define HLTH "disp/" ID "/up/health"
+
+static void note_contains(const char *needle, const char *what)
+{
+    const char *n = fake_control_last_note();
+    hp_check(n && strstr(n, needle), "%s (note was: %s)", what, n ? n : "(none)");
+}
+
+/* One tick at the cadence mqtt_link.c itself arms (MQTT_LINK_WAIT_MS,
+ * 1000ms default): fast-forward the harness clock past the interval, then
+ * run one UI-task pass so plug_tick() sees it due. hp_tick() alone only
+ * moves 33ms at a time - a real LVGL refresh period - which is not what
+ * this plugin waits on. */
+static void wait_tick(void)
+{
+    hp_advance_ms(1000);
+    hp_tick();
+}
+
+int main(void)
+{
+    fake_reset_all();
+    fake_tcp_set_up(ESP_ERR_INVALID_STATE);   /* no address yet - a real
+                                                  boot's first seconds,
+                                                  cap_tcp.h's own documented
+                                                  case */
+    /* Two failures, then esp-mqtt (or whatever ate the heap that night)
+     * lets go - the transient-collision hypothesis DEV-13's own comment
+     * names, and what a retry outlasting a WiFi association's buffer churn
+     * looks like from this plugin's side. */
+    fake_mqtt_start_fail(2, ESP_FAIL);
+
+    hp_boot();
+    note_contains("waiting for a link",
+                  "init() says on the console strip that it is waiting, not "
+                  "that it failed");
+
+    for (int i = 0; i < 3; i++) {
+        wait_tick();
+        hp_eq_int(fake_mqtt_init_calls(), 0,
+                  "no client is created while cap_tcp_up() still says "
+                  "ESP_ERR_INVALID_STATE - DEV-13's whole point is that this "
+                  "case is worth waiting through rather than trying and "
+                  "failing");
+    }
+
+    fake_tcp_set_up(ESP_OK);                  /* the radio just associated */
+
+    wait_tick();
+    hp_eq_int(fake_mqtt_start_calls(), 1, "first attempt, once the link is up");
+    hp_eq_int(fake_mqtt_live_clients(), 0,
+              "and it fails and is destroyed, not leaked - start_client() "
+              "allocates a fresh client on every attempt (esp_mqtt_client_"
+              "init() again), and this is the check a leaked one would fail");
+
+    wait_tick();
+    hp_eq_int(fake_mqtt_start_calls(), 2, "second attempt fails too");
+    hp_eq_int(fake_mqtt_live_clients(), 0, "still no leak");
+
+    wait_tick();
+    hp_eq_int(fake_mqtt_start_calls(), 3, "third attempt is the one that starts");
+    hp_eq_int(fake_mqtt_live_clients(), 1, "and this client lives");
+    hp_eq_str(fake_mqtt_last_uri(), "mqtt://host-test.invalid:1883",
+              "dialling the URI harness.py composed this set with "
+              "(HOST_ONLY_DEFS, never a default in a real build)");
+
+    /* Not connected yet: esp_mqtt_client_start() returning ESP_OK only means
+     * the task is running, same as on a device. */
+    fake_mqtt_connect();
+    hp_eq_int(fake_mqtt_subscribe_count(), 1, "connecting subscribes exactly once");
+    hp_eq_str(fake_mqtt_last_subscribe_topic(), DN,
+              "to this device's own down-topic, nothing wider");
+    note_contains("up as " ID, "and the console says the panel is reachable");
+
+    /* cap_control_feed() is cap_control.c unchanged (control is one of the
+     * two "not models at all" capabilities, fakes.h says so), and
+     * cap_control.c's own cap_control_feed() is a pass-through to a WEAK
+     * sim_control_feed() that answers every line with one fixed refusal
+     * unless something links a real one in - which here is
+     * panel/main/ctrl_channel.c, not part of this set. So what crosses the
+     * wire for a line nothing in this composition can parse is that
+     * refusal, not silence - and that is exactly the property worth
+     * checking: on_reply()'s sink is bound and the transport carries
+     * whatever the core says back, rather than staying quiet or crashing on
+     * an unrecognised command. */
+    int before = fake_mqtt_publish_count();
+    fake_mqtt_deliver(DN, "NONSENSE-NOBODY-REGISTERED");
+    hp_eq_int(fake_mqtt_publish_count(), before + 1,
+              "the console's fixed refusal for an unparsed line crosses the "
+              "broker like any other @@ reply, rather than being swallowed");
+    hp_eq_str(fake_mqtt_last_publish_topic(), UP,
+              "replies go out on this device's own up-topic");
+
+    /* DEV-12's HEALTH publish depends on cap_control_health(), which is
+     * itself a pass-through to a WEAK ctrl_health() that only
+     * panel/main/ctrl_channel.c answers for real - not part of this
+     * composition, and not something this task's mqtt_client.h double
+     * stands in for. So the honest, current behaviour at this tier is that
+     * publish_health() finds nothing to report and stays quiet; a real
+     * HEALTH payload is only observable where ctrl_channel.c compiles,
+     * which is tier 3 (panel/tools/espsim.py) today. Asserting silence
+     * here, truthfully, is better than asserting a payload that tier 1
+     * cannot produce. */
+    before = fake_mqtt_publish_count();
+    hp_advance_ms(60000);              /* MQTT_LINK_HEALTH_S default */
+    hp_tick();
+    hp_eq_int(fake_mqtt_publish_count(), before,
+              "no HEALTH publish at this tier - cap_control_health() has "
+              "nothing to report without ctrl_channel.c, and mqtt_link.c's "
+              "own guard (`if (!cap_control_health(...)) return;`) is what "
+              "keeps that honest instead of publishing an empty payload");
+
+    fake_mqtt_disconnect();
+    note_contains("down", "and disconnecting says so too");
+
+    return hp_done("mqtt-link (plugin)");
+}
