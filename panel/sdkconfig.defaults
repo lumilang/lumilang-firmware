@@ -22,6 +22,23 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 CONFIG_FREERTOS_HZ=1000
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 
+# @req HW-16
+# ESP-IDF registers a chip driver for every flash vendor it knows and probes
+# them in order; this fleet has one vendor. boards/dlc35010r.yml records a
+# GigaDevice part and the emulator's flash answers as one, so GD stays on -
+# the driver a board actually selects is unchanged by this block - and the
+# five vendors nothing here carries come out. A board with one of those parts
+# still boots: esp_flash_chip_generic is always linked as the catch-all and
+# the boot log names the driver in use, so a different part on a hardware
+# revision is a line to read rather than a silent substitution. Measured on a
+# real esp32s3 link, per target, in ~/research/spi-flash-trim-fix.md.
+CONFIG_SPI_FLASH_SUPPORT_GD_CHIP=y
+# CONFIG_SPI_FLASH_SUPPORT_ISSI_CHIP is not set
+# CONFIG_SPI_FLASH_SUPPORT_MXIC_CHIP is not set
+# CONFIG_SPI_FLASH_SUPPORT_WINBOND_CHIP is not set
+# CONFIG_SPI_FLASH_SUPPORT_BOYA_CHIP is not set
+# CONFIG_SPI_FLASH_SUPPORT_TH_CHIP is not set
+
 # @req DEV-13
 # Seen on dlc35010r, 2026-09-03, on the v6.1 image's first boot - before any
 # app code ran, a few seconds after WiFi's own <ba-add> block-ack setup:

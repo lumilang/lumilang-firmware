@@ -29,3 +29,13 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
+# @req HW-16
+# The octal-flash MXIC driver: the largest of the seven, and the only one that
+# is an option on the S3 alone. This board's flash is quad DIO; the octal part
+# in its package is the PSRAM configured above, which is a different
+# component, and no build here sets CONFIG_ESPTOOLPY_OCT_FLASH. It sits in
+# this file rather than the shared one for the reason this file exists: off
+# the S3 the symbol does not exist, and a defaults line naming a symbol a
+# target does not have is a configuration that looks applied and is not.
+# CONFIG_SPI_FLASH_SUPPORT_MXIC_OPI_CHIP is not set
