@@ -447,11 +447,13 @@ there and do not here.
 
 **There is no second core and no preemption.** `xTaskCreatePinnedToCore()`
 records the core and ignores it, exactly as priority is recorded and ignored.
-main.c pins the LVGL task to core 0 and that is a real decision about keeping
-the draw loop off the core the radio's tasks live on; it is simply not a
-decision this tier can execute or check. `portENTER_CRITICAL` is a no-op,
-which means every bug the spinlocks in `net_console.c` were put there to
-prevent is a bug this tier cannot have.
+main.c pins the LVGL task to core 0 and touch to core 1, but core 0 is also
+where Wi-Fi, esp_timer and the system event loop run by IDF default - the
+pin does not put the draw loop off the radio's core, and what actually
+protects a touch sample from a redraw is priority, not this split; neither
+is something this tier can execute or check. `portENTER_CRITICAL` is a
+no-op, which means every bug the spinlocks in `net_console.c` were put there
+to prevent is a bug this tier cannot have.
 
 **A double sits at the binding.** It records what the OS *passed*, not what
 went out - the same limit `cap_https`'s double has, and for the same reason.

@@ -208,12 +208,14 @@ BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack,
 
 /* @req PLG-30
  *
- * The same thing with a core number. main.c pins the LVGL task to core 0,
- * which on a dual-core part is a real decision - it keeps the draw loop off
- * the core the radio's tasks live on - and on this harness there is one baton
- * and no second core, so the number is recorded nowhere and ignored, exactly
- * as priority is. A harness that pretended to honour it would be claiming to
- * test the one property it cannot have. */
+ * The same thing with a core number. main.c pins the LVGL task to core 0 -
+ * not to keep it off the radio's core, since Wi-Fi, esp_timer and the
+ * system event loop are pinned to core 0 too by IDF default; the draw loop
+ * shares a core with the radio. What keeps a touch sample safe from a
+ * redraw is priority, not the core pin. On this harness there is one baton
+ * and no second core, so the number is recorded nowhere and ignored,
+ * exactly as priority is. A harness that pretended to honour it would be
+ * claiming to test the one property it cannot have. */
 BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name,
                                    uint32_t stack, void *arg, UBaseType_t prio,
                                    TaskHandle_t *out, BaseType_t core)
