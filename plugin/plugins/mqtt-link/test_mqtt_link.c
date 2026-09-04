@@ -101,6 +101,21 @@ int main(void)
               "dialling the URI harness.py composed this set with "
               "(HOST_ONLY_DEFS, never a default in a real build)");
 
+    /* The two buffers esp_mqtt_client_init() mallocs from internal RAM on a
+     * device, asked for by name rather than left on esp-mqtt's 1,024-byte
+     * default for each. The numbers are mqtt_link.c's own derivation from
+     * what this transport carries (MQTT_LINK_LINE_MAX plus a worst-case
+     * header and topic inbound; a whole CONNECT outbound) - written out
+     * here rather than referenced so that changing the constant without
+     * revisiting the reasoning fails a test instead of passing silently.
+     * @req DEV-13 */
+    hp_eq_int(fake_mqtt_buffer_size(), 640,
+              "the input buffer is sized to one whole control line plus its "
+              "header and topic, not to esp-mqtt's generic 1024");
+    hp_eq_int(fake_mqtt_out_buffer_size(), 512,
+              "and the output buffer to a whole CONNECT, esp-mqtt fragmenting "
+              "any publish that does not fit");
+
     /* Not connected yet: esp_mqtt_client_start() returning ESP_OK only means
      * the task is running, same as on a device. */
     fake_mqtt_connect();
@@ -127,6 +142,25 @@ int main(void)
               "broker like any other @@ reply, rather than being swallowed");
     hp_eq_str(fake_mqtt_last_publish_topic(), UP,
               "replies go out on this device's own up-topic");
+
+    /* A message too big for the input buffer arrives as several
+     * MQTT_EVENT_DATA events. Fed piece by piece, one long line would
+     * become several short ones, each looking like a command in its own
+     * right - so mqtt_link.c refuses the whole message on its first piece
+     * and drops the rest. Without that guard this delivers
+     * "SCROLL fragment-one" to the parser and the reply below is the
+     * console's refusal for an unparsed line instead. @req DEV-13 */
+    before = fake_mqtt_publish_count();
+    fake_mqtt_deliver_fragment(DN, "SCROLL fragment-one", 4096, 0);
+    hp_eq_int(fake_mqtt_publish_count(), before + 1,
+              "the first piece of an over-long message is answered, once");
+    hp_check(strstr(fake_mqtt_last_publish_payload(), "line over") != NULL,
+             "and answered by refusing the whole message, not by parsing the "
+             "piece (payload was: %s)", fake_mqtt_last_publish_payload());
+    before = fake_mqtt_publish_count();
+    fake_mqtt_deliver_fragment(DN, "-and-fragment-two", 4096, 19);
+    hp_eq_int(fake_mqtt_publish_count(), before,
+              "and the later pieces of that same message say nothing further");
 
     /* DEV-12's HEALTH publish depends on cap_control_health(), which is
      * itself a pass-through to a WEAK ctrl_health() that only

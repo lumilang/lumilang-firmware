@@ -85,6 +85,44 @@ static const char *TAG = "mqtt-link";
 #ifndef MQTT_LINK_LINE_MAX
 #define MQTT_LINK_LINE_MAX 512
 #endif
+/* The client's own two buffers, sized to what this transport carries rather
+ * than left on esp-mqtt's generic 1,024-byte default for each. @req DEV-13
+ *
+ * Neither shows up in any link-time table: both are heap_caps_malloc'd from
+ * internal RAM inside esp_mqtt_client_init(), which is the same pool and the
+ * same moment as the task stack below - so they are part of the collision
+ * this plugin's retry loop exists for, not free because nothing static
+ * counts them.
+ *
+ * The inbound buffer has to hold one whole PUBLISH - fixed header, topic and
+ * the control line - because esp-mqtt splits a message it cannot hold across
+ * several MQTT_EVENT_DATA events, and on_event() below refuses a split
+ * message rather than handing the parser half a command. 128 bytes over the
+ * line covers the worst-case header and topic (s_dn bounds the topic at 95
+ * characters). The outbound buffer only has to hold a whole CONNECT, which
+ * is the one packet esp-mqtt cannot fragment; a publish that does not fit is
+ * fragmented for us, which is correct at QoS 0 and QoS 0 is all this plugin
+ * sends. 512 keeps the health sample and every ordinary reply in one write
+ * and still asserts below that the credential fits.
+ *
+ * Together 896 bytes of internal RAM back, derived from esp-mqtt v1.1.0
+ * (commit 1a1e5788) rather than assumed - see
+ * ~/research/mqtt-link-ram-consolidation.md. */
+#ifndef MQTT_LINK_IN_BUFFER
+#define MQTT_LINK_IN_BUFFER  (MQTT_LINK_LINE_MAX + 128)
+#endif
+#ifndef MQTT_LINK_OUT_BUFFER
+#define MQTT_LINK_OUT_BUFFER 512
+#endif
+/* A CONNECT is 5 bytes of fixed header, 10 of variable header, and a
+ * length-prefixed client id, username and password - and the client id and
+ * the username are both MQTT_LINK_ID. It fails whole if it does not fit, and
+ * the credential comes from the build environment, so a build that would not
+ * connect is caught here rather than on a wall. @req DEV-13 */
+_Static_assert(18 + 2 * sizeof(MQTT_LINK_ID) + sizeof(MQTT_LINK_PASS)
+               <= MQTT_LINK_OUT_BUFFER,
+               "MQTT_LINK_OUT_BUFFER cannot hold this build's CONNECT: "
+               "raise it to fit MQTT_LINK_ID and MQTT_LINK_PASS");
 /* How often the panel says what it has left, in seconds; 0 turns it off.
  *
  * Sixty is a justified default rather than a round number. The thing this is
@@ -172,7 +210,19 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
          * can carry is refused here rather than truncated into a shorter
          * command, which for a base64 payload would be a shorter payload. */
         static char line[MQTT_LINK_LINE_MAX];
-        if ((size_t) e->data_len >= sizeof(line)) {
+        /* One event, one whole message, or nothing. esp-mqtt delivers a
+         * PUBLISH larger than MQTT_LINK_IN_BUFFER as several
+         * MQTT_EVENT_DATA events, and each piece read as a command in its
+         * own right is one long line silently becoming two short ones -
+         * which for a base64 payload is two shorter payloads, the same
+         * failure the bound below was written to avoid, arriving by a
+         * route the bound cannot see. The later pieces are dropped without
+         * a second complaint about one message. @req DEV-13 */
+        if (e->current_data_offset != 0) {
+            break;
+        }
+        if (e->data_len != e->total_data_len ||
+            (size_t) e->data_len >= sizeof(line)) {
             printf("@@ERR line over %d characters, discarded\n",
                    (int) sizeof(line) - 1);
             fflush(stdout);
@@ -280,6 +330,11 @@ static esp_err_t start_client(void)
              * 6 KB - which is this client's default - overflowed on the first
              * TCPOPEN. The verbs now run here, so the number moves here. */
             .stack_size = 12288,
+        },
+        .buffer = {
+            /* Both derived above, not esp-mqtt's 1,024-byte default. */
+            .size     = MQTT_LINK_IN_BUFFER,
+            .out_size = MQTT_LINK_OUT_BUFFER,
         },
     };
 

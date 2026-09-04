@@ -13,11 +13,11 @@
  * Field names, the event struct and the function signatures match the real
  * header exactly, so mqtt_link.c does not know it is talking to a double.
  * What is deliberately thin: every `esp_mqtt_client_config_t` member
- * mqtt_link.c never reads (LWT, buffer sizing, the outbox, the transport
- * override, ...) is omitted rather than stubbed, the same way a fake
- * capability implements exactly what a plugin's `uses`/`requires` list
- * names and no more - a wider double would let a plugin be written against
- * a field the device does not offer either.
+ * mqtt_link.c never sets (LWT, the outbox, the transport override, ...) is
+ * omitted rather than stubbed, the same way a fake capability implements
+ * exactly what a plugin's `uses`/`requires` list names and no more - a wider
+ * double would let a plugin be written against a field the device does not
+ * offer either.
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -59,10 +59,12 @@ typedef struct esp_mqtt_error_codes {
 } esp_mqtt_error_codes_t;
 
 /* @mirrors espressif/mqtt mqtt_client.h: esp_mqtt_event_t. Field order and
- * types match; fields mqtt_link.c never reads (total_data_len,
- * current_data_offset, msg_id, session_present, retain, qos, dup) are kept
- * so a future caller reading more of the event still gets the real shape,
- * rather than a struct that only grows the day someone needs the next field. */
+ * types match; fields mqtt_link.c never reads (msg_id, session_present,
+ * retain, qos, dup) are kept so a future caller reading more of the event
+ * still gets the real shape, rather than a struct that only grows the day
+ * someone needs the next field - which is what total_data_len and
+ * current_data_offset were until mqtt_link.c started telling a whole
+ * message from one piece of one. */
 typedef struct esp_mqtt_event_t {
     esp_mqtt_event_id_t      event_id;
     esp_mqtt_client_handle_t client;
@@ -85,7 +87,7 @@ typedef esp_mqtt_event_t *esp_mqtt_event_handle_t;
 /* @mirrors espressif/mqtt mqtt_client.h: esp_mqtt_client_config_t. Only the
  * branches mqtt_link.c sets: broker.address.uri, broker.verification.
  * certificate, credentials.{username,client_id,authentication.password},
- * session.keepalive, task.stack_size. */
+ * session.keepalive, task.stack_size, buffer.{size,out_size}. */
 typedef struct esp_mqtt_client_config_t {
     struct {
         struct {
@@ -108,6 +110,14 @@ typedef struct esp_mqtt_client_config_t {
     struct {
         int stack_size;
     } task;
+    /* Real esp-mqtt names these `size` and `out_size` and mallocs one
+     * internal-RAM buffer each at esp_mqtt_client_init(); a device that
+     * ignored what mqtt_link.c asks for here would be a device whose RAM
+     * cost no host test could see. */
+    struct {
+        int size;
+        int out_size;
+    } buffer;
 } esp_mqtt_client_config_t;
 
 /* @mirrors espressif/mqtt mqtt_client.h: the six functions mqtt_link.c

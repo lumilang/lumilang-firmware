@@ -52,6 +52,11 @@ static char s_last_publish_payload[256];
 static int  s_last_publish_qos, s_last_publish_retain;
 static char s_last_subscribe_topic[128];
 static int  s_last_subscribe_qos;
+/* What the last client was asked to size its two buffers to. Recorded
+ * because on a device these are two internal-RAM allocations made inside
+ * esp_mqtt_client_init(), and this is the only tier that can check what
+ * mqtt_link.c asks for without a board on the other end. */
+static int  s_last_buffer_size, s_last_out_buffer_size;
 
 /* The most recently created *live* client - fake_mqtt_connect() and friends
  * need a target, and mqtt_link.c never has more than one at a time (a fresh
@@ -79,6 +84,7 @@ void fake_mqtt_reset(void)
     s_last_publish_qos = s_last_publish_retain = 0;
     s_last_subscribe_topic[0] = '\0';
     s_last_subscribe_qos = 0;
+    s_last_buffer_size = s_last_out_buffer_size = 0;
     s_current = NULL;
     s_last_uri[0] = '\0';
 }
@@ -100,6 +106,8 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
     snprintf(c->client_id, sizeof(c->client_id), "%s", config->credentials.client_id ?
              config->credentials.client_id : "");
     snprintf(s_last_uri, sizeof(s_last_uri), "%s", c->uri);
+    s_last_buffer_size = config->buffer.size;
+    s_last_out_buffer_size = config->buffer.out_size;
     s_live_clients++;
     s_current = c;
     return c;
@@ -235,6 +243,9 @@ int  fake_mqtt_last_publish_retain(void)    { return s_last_publish_retain; }
 int  fake_mqtt_subscribe_count(void)        { return s_subscribe_count; }
 const char *fake_mqtt_last_subscribe_topic(void) { return s_last_subscribe_topic; }
 
+int  fake_mqtt_buffer_size(void)            { return s_last_buffer_size; }
+int  fake_mqtt_out_buffer_size(void)        { return s_last_out_buffer_size; }
+
 /* ------------------------------------------------ delivering broker events
  *
  * Synchronous, like every other double's callbacks in this tree
@@ -245,7 +256,8 @@ const char *fake_mqtt_last_subscribe_topic(void) { return s_last_subscribe_topic
  * this call, not by scheduling.
  */
 
-static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_len)
+static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_len,
+                    int total_data_len, int offset)
 {
     if (!s_current || !s_current->handler) {
         return;   /* nothing registered - the same as a device with no listener */
@@ -255,6 +267,8 @@ static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_le
         .client = s_current,
         .data = data,
         .data_len = data_len,
+        .total_data_len = total_data_len,
+        .current_data_offset = offset,
         .topic = topic,
         .topic_len = topic ? (int) strlen(topic) : 0,
     };
@@ -263,16 +277,34 @@ static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_le
 
 void fake_mqtt_connect(void)
 {
-    deliver(MQTT_EVENT_CONNECTED, NULL, NULL, 0);
+    deliver(MQTT_EVENT_CONNECTED, NULL, NULL, 0, 0, 0);
 }
 
 void fake_mqtt_disconnect(void)
 {
-    deliver(MQTT_EVENT_DISCONNECTED, NULL, NULL, 0);
+    deliver(MQTT_EVENT_DISCONNECTED, NULL, NULL, 0, 0, 0);
 }
 
+/* A whole message: total_data_len equals data_len and the offset is zero,
+ * which is what real esp-mqtt reports for a PUBLISH that fitted its input
+ * buffer (deliver_publish() in mqtt_client.c computes total_data_len as
+ * data_len plus whatever is still unread, and for a complete read that is
+ * nothing). Before this double said so, both fields were left zero, and a
+ * caller that distinguished a whole message from a piece of one - which
+ * mqtt_link.c now does - could not have been tested here at all. */
 void fake_mqtt_deliver(const char *topic, const char *payload)
 {
-    deliver(MQTT_EVENT_DATA, (char *) topic, (char *) payload,
-            payload ? (int) strlen(payload) : 0);
+    int len = payload ? (int) strlen(payload) : 0;
+    deliver(MQTT_EVENT_DATA, (char *) topic, (char *) payload, len, len, 0);
+}
+
+/* One piece of a message too big for the client's input buffer. Real
+ * esp-mqtt splits such a PUBLISH into several MQTT_EVENT_DATA events, the
+ * first carrying the topic and offset 0, the rest carrying data only and a
+ * rising offset, every one of them naming the same total_data_len. */
+void fake_mqtt_deliver_fragment(const char *topic, const char *piece,
+                                int total_len, int offset)
+{
+    deliver(MQTT_EVENT_DATA, (char *) topic, (char *) piece,
+            piece ? (int) strlen(piece) : 0, total_len, offset);
 }

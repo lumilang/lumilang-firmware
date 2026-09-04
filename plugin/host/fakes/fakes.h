@@ -292,8 +292,14 @@ int  fake_mqtt_last_publish_retain(void);
 int  fake_mqtt_subscribe_count(void);
 const char *fake_mqtt_last_subscribe_topic(void);
 
+int  fake_mqtt_buffer_size(void);             /* config->buffer.size */
+int  fake_mqtt_out_buffer_size(void);         /* config->buffer.out_size */
+
 /* Deliver a broker event to whatever mqtt_link.c registered, synchronously -
  * see fake_esp_mqtt.c's header comment for why. */
 void fake_mqtt_connect(void);                          /* MQTT_EVENT_CONNECTED */
 void fake_mqtt_disconnect(void);                       /* MQTT_EVENT_DISCONNECTED */
 void fake_mqtt_deliver(const char *topic, const char *payload); /* MQTT_EVENT_DATA */
+/* One piece of a message the client's input buffer could not hold whole */
+void fake_mqtt_deliver_fragment(const char *topic, const char *piece,
+                                int total_len, int offset);
