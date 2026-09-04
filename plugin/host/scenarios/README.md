@@ -180,6 +180,7 @@ because an assertion that silently passes is worse than one nobody wrote.
 | `at_home: BOOL` | `plug_at_home()` says so |
 | `present: [ID...]` | those nodes are in the tree and a person can see them |
 | `absent: [ID...]` | they are not, or nothing visible is left of them |
+| `resident: [ID...]` | those nodes are in the tree, whether or not a person can see them - the assertion that something hidden has not been *evicted* (CAP-1) |
 | `text: {ID: STRING}` | that node's text is exactly that |
 | `min_nodes: N` | the screen layer holds at least N widgets — what "not blank" is, from here (DEV-9) |
 | `hit: ID` | the tap reached that widget |

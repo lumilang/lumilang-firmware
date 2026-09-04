@@ -7,8 +7,8 @@
  * sdkconfig so the host build of LVGL goes down the same #if branches
  * the firmware did. Nothing here is a choice; every line is a copy.
  *
- * source: panel/sets/esp32s3/spanoff/sdkconfig
- * digest: b01b7a644890e9d3
+ * source: panel/sets/esp32s3/ship/sdkconfig
+ * digest: daac2c5d5479f9ce
  * options: 107
  *
  * Stale? `plugin/host/lvconf.py check` re-derives it from the most
@@ -21,7 +21,7 @@
 #define CONFIG_LV_USE_BUILTIN_MALLOC 1
 #define CONFIG_LV_USE_BUILTIN_STRING 1
 #define CONFIG_LV_USE_BUILTIN_SPRINTF 1
-#define CONFIG_LV_MEM_SIZE_KILOBYTES 128
+#define CONFIG_LV_MEM_SIZE_KILOBYTES 96
 #define CONFIG_LV_MEM_POOL_EXPAND_SIZE_KILOBYTES 0
 #define CONFIG_LV_MEM_ADR 0x0
 #define CONFIG_LV_DEF_REFR_PERIOD 33

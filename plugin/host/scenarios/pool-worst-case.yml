@@ -1,0 +1,191 @@
+# The busiest state this panel can be driven into, so the pool has a floor.
+#
+# the widget ceiling is the pool, and the pool's floor is measured here:
+# @req CAP-1
+# a document that does not fit is refused rather than clipped, and the screen
+# that is up stays up:
+# @req DEV-9
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+# and this scenario is a CI job:
+# @req CI-5
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/pool-worst-case.yml \
+#                                       --out /tmp/pool-worst-case
+#
+# What this is for
+# ----------------
+# `first-run.yml` is the product as a person uses it. This is the product with
+# everything that can be resident at once actually resident, which is a
+# different question and the one issue #77 lost. #77 hung the panel in
+# `LV_ASSERT_MALLOC`'s `while (1)` because `main.c` kept three hand-built
+# provisioning screens alive for the life of a boot and a keypad would not fit
+# on top of them. UI-10 ended that shape - the panel's own screens are
+# documents now, and one screen is alive at a time - so the literal #77
+# scenario cannot recur. What survives it is this:
+#
+#   * the settings sheet, built on `lv_layer_top()` and only ever hidden
+#     (`ui_settings.c`), which is the one thing in this tree registered as
+#     evictable and the only widget tree that outlives a screen change - 20 KB
+#     of pool nobody can see;
+#   * the navigation bar, which is why this runs on `nav: buttons` - the bar's
+#     two containers are chrome that never goes away, so the bar is the nav
+#     mode that costs pool rather than the one that saves it;
+#   * a screen replacing itself, which is where the pool has always peaked.
+#
+# All three at once is the peak, and it is the number CAP-1 states: measured
+# 55,832 bytes of the configured 96 KB pool (LVGL reports total 96,288 bytes). It runs intact down to 66 KB and fails at 64,
+# which is where the shipped 96 KB comes from.
+#
+# The two assertions that make this a test rather than a walk
+# ----------------------------------------------------------
+# `text: calc_readout: "15"` is the redraw. A calculator that opens and cannot
+# redraw itself still looks right in a photograph; the readout is where a
+# refusal shows.
+#
+# `resident: [set_wifi, set_nav, set_close]` is the eviction. The settings
+# sheet closes by being hidden, so an evicted sheet and a closed one look
+# identical to `present:`/`absent:` - and a sweep down the pool sizes reported
+# no unmet expectation at every size where `budget_check()` was tearing the
+# sheet down on every app open, until this line existed. It is the assertion
+# that the pool is not living off its own emergency mechanism. It is also the
+# line that fails first now, at 64 KB.
+
+scenario: pool-worst-case
+title: The settings sheet resident, the densest app open over it, and that app redrawing
+
+panel:
+  # The board `boards/dlc35010r.yml` describes. 800x480 was measured too and
+  # is not worse: the documents are responsive, so a larger panel lays the same
+  # widget count out bigger rather than laying more of them out.
+  size: 480x320
+  shape: rect
+  nav: buttons
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: true
+
+images:
+  # Five apps, which is one more than the composed set CI publishes: the point
+  # is the pool, and every app in the set costs launcher tiles and a `plug`
+  # entry whether or not it is open.
+  - name: everything
+    set: [launcher, plugin-manager, calculator, samsung-tv, clock-face]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: home
+    do: shot
+    expect:
+      open: launcher
+      at_home: true
+      present: [open_calculator, open_samsung-tv]
+
+  - name: pull-down
+    # The system edge gesture, from inside the 4 mm top strip - 24 px at this
+    # panel's 150 dpi, so y: 2 is in it - travelling twice the 12 mm commit.
+    # Same stroke as stroke-precedence.yml's, and this is the step that builds
+    # the sheet.
+    do: drag
+    x: 240
+    y: 2
+    dy: 150
+    expect:
+      present: [set_wifi, set_nav, set_close]
+
+  - name: close-sheet
+    # Closed, not deleted. From here on the sheet is 20 KB of pool nobody can
+    # see, which is exactly the residency #77 was about.
+    do: tap
+    target: set_close
+    expect:
+      at_home: true
+      open: launcher
+      absent: [set_close]
+      resident: [set_wifi, set_nav, set_close]
+
+  - name: calculator
+    do: tap
+    target: open_calculator
+    expect:
+      open: calculator
+      present: [calc_readout, k7, keq]
+      resident: [set_wifi, set_nav, set_close]
+
+  - name: sum
+    # The redraw, and the assertion the whole scenario turns on: 7 + 8 = 15,
+    # drawn by a `lumilang_render()` replacing the keypad it is standing on, on
+    # top of a sheet that is still resident.
+    do: tap
+    taps: [k7, kadd, k8, keq]
+    expect:
+      open: calculator
+      text:
+        calc_readout: "15"
+      resident: [set_wifi, set_nav, set_close]
+
+  - name: sum-again
+    # Twice, because the second replacement is the one that has to find its
+    # widgets in whatever the first one left behind.
+    do: tap
+    taps: [k9, kadd, k9, keq]
+    expect:
+      open: calculator
+      text:
+        calc_readout: "18"
+      resident: [set_wifi, set_nav, set_close]
+
+  - name: undo
+    do: tap
+    target: nav_back
+    expect:
+      open: calculator
+
+  - name: home-again
+    do: tap
+    target: nav_back
+    expect:
+      open: launcher
+      at_home: true
+      present: [open_calculator, open_samsung-tv]
+      resident: [set_wifi, set_nav, set_close]
+
+  - name: remote
+    # The other dense document in this tree, and the one whose keys were once
+    # refused outright. There is no television on this bench, so what opens is
+    # the offline page; what is asserted is that the sheet survived the switch.
+    do: tap
+    target: open_samsung-tv
+    expect:
+      open: samsung-tv
+      present: [status, offline, search]
+      resident: [set_wifi, set_nav, set_close]
+
+  - name: remote-key
+    do: tap
+    target: search
+    after_ms: 4000
+    expect:
+      open: samsung-tv
+      present: [status, offline, search]
+      resident: [set_wifi, set_nav, set_close]
+
+  - name: sheet-again
+    # And it still opens. An evicted sheet rebuilds on the next pull-down, so
+    # this step passing is not evidence the sheet survived - `resident:` above
+    # is. What this asserts is the other half: that after all of the above
+    # there is still room to build it.
+    do: drag
+    x: 240
+    y: 2
+    dy: 150
+    expect:
+      present: [set_wifi, set_nav, set_close]

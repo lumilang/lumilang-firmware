@@ -86,12 +86,28 @@ CONFIG_ESP_PHY_DISABLE_PLL_TRACK=y
 
 CONFIG_LV_COLOR_DEPTH_16=y
 CONFIG_LV_USE_PERF_MONITOR=n
-# Tripled from LVGL's own 64 KB default (issue #77). Tripling the pool alone
-# just moves the wall the hard while(1) in LV_ASSERT_MALLOC sits behind - the
-# eviction path in lumilang.c's budget_check() is what actually buys headroom,
-# by freeing panel/main/ui_settings.c's cached-but-hidden settings sheet
-# before falling back to refusal. See requirements.yml CAP-1.
-CONFIG_LV_MEM_SIZE_KILOBYTES=128
+# 96 KB, bisected against the busiest state this panel can be driven into
+# (plugin/host/scenarios/pool-worst-case.yml) rather than picked as a multiple
+# of LVGL's own 64 KB default, which is what 64, 192 and 128 all were. That
+# scenario peaks at 55,832 bytes of pool; it runs intact down to 66 KB and
+# fails at 64. 96 KB is 1.45x that floor, it leaves the worst case at 60% of
+# the pool, and its worst-case largest free block (33,808) still clears
+# LVGL's own largest possible single allocation, LV_DRAW_LAYER_SIMPLE_BUF_SIZE
+# at 24,576 - which nothing in LumiLang v1 can trigger today, and which a
+# `transform` or `opa_layered` node property would make live.
+#
+# Two things this size does not depend on. It is not sized to #144's ordering:
+# 96 KB was measured holding the *pre-#144* worst case too, the one where
+# lumilang_render() held two whole widget trees and peaked at 75,248, so nothing
+# here rests on a peak reduction no board has run yet. And it is not sized to
+# the eviction path: budget_check() still frees ui_settings.c's hidden sheet
+# before refusing, and at 96 KB it never has to - the scenario asserts that
+# with `resident:`, which is how every pool size below the floor was caught
+# reporting no unmet expectation while the sheet was torn down on every open.
+#
+# The record of how this number got wrong twice, and what each tier proved,
+# is requirements.yml CAP-1 and ~/research/lvgl-pool-safe-floor.md.
+CONFIG_LV_MEM_SIZE_KILOBYTES=96
 # The faces lumilang.c maps its font roles onto. Roles are the only thing a
 # document may ask for (xs/sm/md -> 14, lg -> 20, xl -> 28), so every one of
 # them has to exist or the renderer does not link - which is how the hardware

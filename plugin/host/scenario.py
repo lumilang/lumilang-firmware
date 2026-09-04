@@ -245,7 +245,7 @@ def read_document(path):
 # verb that did.
 KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "verb", "uicheck",
-                "dispatched", "display", "scrolled"}
+                "dispatched", "display", "scrolled", "resident"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "dx", "dy", "expect"}
 OTA_STATES = {"valid": 1, "pending_verify": 1, "undefined": 0}
@@ -408,6 +408,16 @@ def grade(step, want, ctx):
     names = {w["name"] for w in seen if w["name"]}
     on_screen = [w for w in seen if w["layer"] == "screen"]
 
+    # `resident:` is `present:` with the eye taken out of it: the widget is in
+    # the tree, whether or not anything can see it. It exists for one thing
+    # `present:`/`absent:` structurally cannot say, and CAP-1's pool floor
+    # turns on it - the settings sheet closes by being hidden, so a pool small
+    # enough that `budget_check()` evicts the sheet under ordinary use looks
+    # exactly like a pool that merely closed it, and a sweep down the pool
+    # sizes reported no unmet expectation at every size where the eviction
+    # was firing on every app open. @req CAP-1
+    resident = {w["name"] for w in step["widgets"] if w["name"]}
+
     def say(what, got, expected):
         bad.append(f"{what}: expected {expected!r}, got {got!r}")
 
@@ -465,6 +475,12 @@ def grade(step, want, ctx):
     for wanted in want.get("absent") or []:
         if wanted in names:
             bad.append(f"{wanted!r} is still on the screen")
+    for wanted in want.get("resident") or []:
+        if wanted not in resident:
+            bad.append(f"{wanted!r} is not in the tree at all - it was never "
+                       f"built, or something tore it down. A widget a person "
+                       f"cannot see is still resident; this is the assertion "
+                       f"that it has not been evicted (CAP-1)")
     for node, text in (want.get("text") or {}).items():
         got = [w["text"] for w in seen if w["name"] == node]
         if not got:
