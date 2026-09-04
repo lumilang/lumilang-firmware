@@ -333,6 +333,12 @@ own boundary. A RAM figure carrying no boundary is exactly as undefendable.
 
 ## See also
 
+- `~/research/memory-optimization-reference.md` — **what has already been
+  measured.** This file is the method; that one is the map: what has shipped,
+  what is open in a draft PR, what is measured and unactioned, what turned out
+  to be a measured *zero*, and every trap the 2026-09-03/04 investigation hit.
+  Read it before taking a figure, so you find out whether somebody already
+  has. `.claude/agents/memory-analysis.md` is the role that works from both.
 - `MEASURING.md` / `MEA-1` — the doctrine every one of these figures has to
   fit into once a decision leans on it.
 - `~/research/mqtt-memory-fit.md` — the full worked static method (1 and 2)
