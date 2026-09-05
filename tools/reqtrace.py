@@ -65,8 +65,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REG = ROOT / "requirements.yml"
-SCAN_DIRS = ["panel/main", "panel", "plugin", "plugin-host", "waveshare-ui/main", "ui-client/main", "waveshare-ui/tools",
-             "ui-client/tools", "lumilang", "tools", "probe/main", "netconsole", "netscout/netscout",
+SCAN_DIRS = ["panel/main", "panel", "plugin", "plugin-host",
+             "lumilang", "tools", "probe/main", "netconsole", "netscout/netscout",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
              "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android",
              "benchmarks"]

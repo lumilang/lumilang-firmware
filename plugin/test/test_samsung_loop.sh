@@ -157,7 +157,12 @@ make_cert || { echo "  FAIL could not make the TV's certificate"; exit 1; }
 cd "$ROOT"
 
 echo "== the other ends: SSDP responders and a Wake-on-LAN listener"
-espsim ssdp start >/dev/null 2>&1 || { echo "  FAIL ssdp responders"; exit 1; }
+# `espsim ssdp` does not exist. It was waveshare-ui/tools/espsim.py's verb;
+# PLAB-20 repointed PATH at panel/tools/espsim.py, which never had it, and the
+# tree and its ssdpmock fixture were deleted on 2026-09-04. This line has
+# therefore been failing since 2026-09-03, and there is no longer a tool to
+# repoint it at - restoring it is LAB-11, which is `next`.
+espsim ssdp start >/dev/null 2>&1 || { echo "  FAIL ssdp responders (see LAB-11: the mock was deleted)"; exit 1; }
 python3 plugin/test/wol_listener.py 9 >"$RUN/wol.log" 2>&1 &
 WOL=$!
 sleep 1

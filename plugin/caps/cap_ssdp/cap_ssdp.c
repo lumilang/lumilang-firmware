@@ -15,9 +15,12 @@
  * that fails - but this client never joins the group either. It sends, and it
  * reads unicast replies on its own ephemeral port, which means the address is
  * doing nothing here but addressing. A set composed with CAP_SSDP_ADDR pointed
- * at SLIRP's host address runs every line below unchanged against the mock in
- * tools/ssdpmock. Unsolicited NOTIFY and IGMP membership are not reachable that
- * way and are not tested anywhere; LAB-11 says so in those words.
+ * at SLIRP's host address runs every line below unchanged - but there is
+ * nothing at that address any more. The mock it ran against, waveshare-ui's
+ * tools/ssdpmock, was deleted with that tree on 2026-09-04, so nothing in this
+ * repository answers an M-SEARCH and none of this is exercised anywhere.
+ * LAB-11 is `next` and carries what restoring it costs. Unsolicited NOTIFY and
+ * IGMP membership were never reachable that way and were never tested either.
  */
 /* @req PLG-3 */
 #include "cap_ssdp.h"

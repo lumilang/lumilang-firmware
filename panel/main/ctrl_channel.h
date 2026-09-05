@@ -25,6 +25,11 @@
  *                   duplicates the product's own path is bench convenience;
  *                   TREE, TAP, SWIPE and SCROLLTO have no other route at all.
  *
+ * That split is DEV-10: this header is the port, and nothing above it names a
+ * transport. Swapping the implementation underneath - console UART on the
+ * bench, a composed transport plugin on a board - changes no line of any verb.
+ * @req DEV-10
+ *
  * A way *in* is still composed rather than configured. This file answers lines
  * and opens nothing: on the bench sim_control.c's reader feeds it, and on a
  * board a transport plugin does, reached through

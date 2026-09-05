@@ -19,6 +19,11 @@
  * buffers below exist only for these two verbs and were 12,288 of the old
  * channel's measured 13,353 bytes of .bss. @req LAB-13
  *
+ * The reader is also the emulator's half of DEV-10: the verbs above it do not
+ * know a UART exists, so this file is one implementation of the link and a
+ * composed transport plugin is another, with nothing above ctrl_channel.h
+ * changing between them. @req DEV-10
+ *
  * QEMU gives the host the display (via QMP screendump) but no way to poke the
  * touch panel — there is no emulated touch controller. So the firmware exposes
  * the line protocol on the console UART: the host writes commands, the
@@ -57,6 +62,12 @@ static char s_doc[SIM_LINE_MAX];
 static char s_state_json[1024];
 static volatile bool s_doc_ready;
 
+/* Push a document in and render it, timing the build. The reply names what
+ * was built - node count, size classes, and the types it did not understand -
+ * which is the report half of DEV-5; it does not name the widgets themselves,
+ * which is the half that is not met.
+ * @req DEV-2
+ * @req DEV-5 */
 static void run_lumilang(void)
 {
     s_doc_ready = false;
