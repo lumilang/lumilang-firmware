@@ -39,6 +39,7 @@ struct lv_obj_t {
     int32_t border_width, pad_top, pad_bottom, pad_right, pad_row, line_space;
     const lv_font_t *font;
     lv_dir_t scroll_dir;
+    int32_t value;
     int32_t scroll_x, scroll_y;
     ev_t ev[LVM_MAX_EV];
     uint32_t n_ev;
@@ -355,6 +356,12 @@ void lv_obj_add_flag(lv_obj_t *o, lv_obj_flag_t f)    { if (o) o->flags |= f; }
 void lv_obj_remove_flag(lv_obj_t *o, lv_obj_flag_t f) { if (o) o->flags &= ~f; }
 bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f) { return o && (o->flags & f) == f; }
 void lv_obj_add_state(lv_obj_t *o, lv_state_t s)      { if (o) o->state |= s; }
+void lv_obj_remove_state(lv_obj_t *o, lv_state_t s)   { if (o) o->state &= ~s; }
+void lv_obj_set_state(lv_obj_t *o, lv_state_t s, bool v)
+{
+    if (v) lv_obj_add_state(o, s); else lv_obj_remove_state(o, s);
+}
+bool lv_obj_has_state(const lv_obj_t *o, lv_state_t s) { return o && (o->state & s) == s; }
 
 void lv_obj_set_size(lv_obj_t *o, int32_t w, int32_t h) { if (o) { o->w = w; o->h = h; } }
 void lv_obj_set_width(lv_obj_t *o, int32_t w) { if (o) o->w = w; }
@@ -529,12 +536,24 @@ void lv_label_set_text_fmt(lv_obj_t *o, const char *fmt, ...)
 
 void lv_label_set_long_mode(lv_obj_t *o, lv_label_long_mode_t m) { (void) o; (void) m; }
 
+char *lv_label_get_text(const lv_obj_t *o)
+{
+    return (char *) (o ? o->text : "");
+}
+
+/* The range is recorded and not applied: a range is a claim about real
+ * LVGL's clamping, which lv_mock.h's header says this file does not model.
+ * The value is kept because the patch path reads it back to decide whether a
+ * setter has to be called at all, and that decision is lumilang.c's. */
 void lv_bar_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
-void lv_bar_set_value(lv_obj_t *o, int32_t v, bool a) { (void) o; (void) v; (void) a; }
+void lv_bar_set_value(lv_obj_t *o, int32_t v, bool a) { (void) a; if (o) o->value = v; }
 void lv_arc_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
-void lv_arc_set_value(lv_obj_t *o, int32_t v) { (void) o; (void) v; }
+void lv_arc_set_value(lv_obj_t *o, int32_t v) { if (o) o->value = v; }
 void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
-void lv_slider_set_value(lv_obj_t *o, int32_t v, bool a) { (void) o; (void) v; (void) a; }
+void lv_slider_set_value(lv_obj_t *o, int32_t v, bool a) { (void) a; if (o) o->value = v; }
+int32_t lv_bar_get_value(const lv_obj_t *o)    { return o ? o->value : 0; }
+int32_t lv_arc_get_value(const lv_obj_t *o)    { return o ? o->value : 0; }
+int32_t lv_slider_get_value(const lv_obj_t *o) { return o ? o->value : 0; }
 
 /* ---------------------------------------------------------------- indev --- */
 

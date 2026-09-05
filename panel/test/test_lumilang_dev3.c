@@ -1,0 +1,385 @@
+/*
+ * DEV-3, kept true: "updating a subject redraws only the widgets bound to it".
+ * @req DEV-3
+ *
+ *     python3 panel/test/test_lumilang_dev3.py
+ *
+ * This suite exists because that acceptance line was FALSE for as long as
+ * lumilang_render() has worked the way it did, and nothing went red. DEV-3 is
+ * `status: done` and its only traced site was ui-client/, the reference
+ * firmware; panel/ answered every named-state change by re-parsing the
+ * document, deleting the screen and rebuilding every widget. `reqtrace check`
+ * did not and cannot notice, because it verifies that a marker RESOLVES, not
+ * that an `accepts` line is MET.
+ *
+ * So a requirement being implemented is not a requirement going away. This is
+ * the check that keeps DEV-3 true: a later change that reintroduces a full
+ * rebuild on a state change fails here, by name, with a sentence saying which
+ * requirement it broke.
+ *
+ * What this is NOT
+ *
+ * It is not a performance test and it must not become one. There is no
+ * instruction count, no timer and no budget in this file. A budget answers
+ * "is it fast" and can stay green while the behaviour regresses subtly - a
+ * patch path that quietly stopped patching one property kind, say - and a
+ * behavioural assertion answers "is DEV-3 still true", which is the different
+ * question this file is for. The instruction counts that say what it is worth
+ * are host-tier, against real LVGL, in ~/research/lumilang-fastpath.md, and the
+ * budget belongs to whoever owns that.
+ *
+ * Both directions, because one alone is worthless
+ *
+ * A suite that only asserted "a state change does not rebuild" would go green
+ * on a renderer that patches nothing and shows a stale screen, which is worse
+ * than the defect it replaced. So every case here asserts three things
+ * together: whether the tree was rebuilt, whether the widgets bound to the
+ * state are showing the new values, and - for a change that alters the tree's
+ * SHAPE - that the renderer fell back to the full rebuild rather than patching
+ * something it cannot patch.
+ *
+ * The fake LVGL (panel/test/lvmock/) is the right instrument for exactly this:
+ * `lvmock_created()` answers "did this build any widgets" and the screen
+ * object's serial answers "is this the same screen", which together are the
+ * whole of what "redraws only the widgets bound to it" means at this tier.
+ * lv_mock.h's header says what else it will and will not answer.
+ */
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "lumilang.h"
+#include "lvmock/lv_mock.h"
+
+/* The measured pool of the panel these figures were taken on, set before the
+ * first lumilang_* call because lumilang_max_nodes() derives its ceiling from
+ * whatever lv_mem_monitor() first reports and then keeps it. */
+#define POOL_TOTAL 127168
+
+static int checks, fails;
+
+/* The check in progress, or NULL between them - and it is cleared as each one
+ * reports, not merely set as each one begins. That is load-bearing, because
+ * every test here renders its fixture BEFORE it names what it is about to
+ * assert:
+ *
+ *     render_t r = render(DOC, S_HIDDEN, &rep);      <- can fail
+ *     start("a conditional flipping falls back to a rebuild");
+ *
+ * so a setup render that lumilang_render() refuses reports with no check in
+ * progress. Printing `current` unconditionally then gave `FAIL (null)` on the
+ * first test and, on every later one, the name of the PREVIOUS check - which
+ * blames a promise that had already been kept. A file whose entire claim is
+ * that a failure names the requirement in a sentence must not name the wrong
+ * requirement, and must not print "(null)" at the moment somebody is meeting
+ * it for the first time. */
+static const char *current;
+
+static void start(const char *what)
+{
+    current = what;
+    checks++;
+}
+
+/* A failure names the requirement and says what happened in a sentence, not a
+ * count. Somebody meets this file for the first time when it goes red, and at
+ * that moment the useful thing is which promise broke, not which integer -
+ * or, when nothing was being checked yet, that the fixture broke and none of
+ * what follows means anything. */
+static void broke(const char *fmt, ...)
+{
+    va_list ap;
+    fails++;
+    if (current) {
+        printf("  FAIL  %s\n", current);
+    } else {
+        printf("  FAIL  setting up, before any check had started - the "
+               "fixture broke, not a promise\n");
+    }
+    printf("        ");
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf("\n");
+    current = NULL;
+}
+
+static void passed(void)
+{
+    printf("  ok    %s\n", current);
+    current = NULL;
+}
+
+/* ---------------------------------------------------------------- world --- */
+
+static void world(void)
+{
+    lvmock_boot(480, 320);
+    lumilang_set_dpi(150);
+    lumilang_set_shape("rect");
+    lumilang_set_scale(1.0f);
+    lumilang_set_safe_inset(0);
+    lumilang_set_bar_inset(0);
+}
+
+static lv_obj_t *by_id(lv_obj_t *o, const char *id)
+{
+    const char *u = (const char *) lv_obj_get_user_data(o);
+    if (u && !strcmp(u, id)) return o;
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *f = by_id(lv_obj_get_child(o, i), id);
+        if (f) return f;
+    }
+    return NULL;
+}
+
+/* --------------------------------------------------------------- inputs --- */
+
+/* Every kind of binding a state can reach, on one screen: a label's text, a
+ * bar's reading, a button's disabled state, and one conditional (`hidden`)
+ * that a state can flip - which is the structural case. */
+static const char *DOC =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
+    "{\"t\":\"bar\",\"id\":\"bar\",\"w\":\"fill\",\"h\":8,"
+      "\"hidden\":{\"$\":\"shown\",\"eq\":0},"
+      "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}},"
+    "{\"t\":\"button\",\"id\":\"btn\",\"text\":\"Go\","
+      "\"disabled\":{\"$\":\"busy\",\"eq\":1}}]}}";
+
+/* The same document with one literal changed, for the changed-document case.
+ * The tree is the same shape, so nothing but the text tells them apart - which
+ * is the point: the renderer must not decide they are the same document. */
+static const char *DOC_EDITED =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
+    "{\"t\":\"bar\",\"id\":\"bar\",\"w\":\"fill\",\"h\":8,"
+      "\"hidden\":{\"$\":\"shown\",\"eq\":0},"
+      "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}},"
+    "{\"t\":\"button\",\"id\":\"btn\",\"text\":\"Stop\","
+      "\"disabled\":{\"$\":\"busy\",\"eq\":1}}]}}";
+
+static const char *DOC_LIST =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
+    "{\"t\":\"col\",\"id\":\"list\",\"each\":{\"$\":\"rows\"},\"children\":["
+      "{\"t\":\"label\",\"id\":\"row\",\"text\":{\"$\":\".name\"}}]}]}}";
+
+#define S_A "{\"time\":\"10:20:30\",\"pct\":40,\"shown\":1,\"busy\":0}"
+/* Only bound VALUES move: the text, the reading and the disabled state. */
+#define S_B "{\"time\":\"10:20:31\",\"pct\":41,\"shown\":1,\"busy\":1}"
+/* `shown` flips, which decides whether the bar exists at all. */
+#define S_HIDDEN "{\"time\":\"10:20:31\",\"pct\":41,\"shown\":0,\"busy\":1}"
+
+#define L_TWO   "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"}]}"
+#define L_THREE "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"},{\"name\":\"c\"}]}"
+
+/* ------------------------------------------------------ the observation --- */
+
+/* What a render did to the tree, which is the only thing this file measures. */
+typedef struct {
+    int  created;        /* widgets built by this render                 */
+    int  screen_before;  /* the screen object's serial, either side      */
+    int  screen_after;
+} render_t;
+
+static render_t render(const char *doc, const char *state, lumilang_report_t *rep)
+{
+    render_t r;
+    r.screen_before = lvmock_serial(lv_screen_active());
+    lvmock_trace_reset();
+    lvmock_free_measured();
+    if (lumilang_render(doc, state, rep) != ESP_OK) {
+        /* Named, because "the setup broke" is only useful with the stage in
+         * it: this says which of the fixture renders was refused. */
+        broke("lumilang_render() refused a document this check depends on - "
+              "doc \"%.40s%s\", state \"%.40s%s\". Nothing below this line "
+              "means anything.",
+              doc, strlen(doc) > 40 ? "..." : "",
+              state ? state : "(none)",
+              state && strlen(state) > 40 ? "..." : "");
+    }
+    r.created = lvmock_created();
+    r.screen_after = lvmock_serial(lv_screen_active());
+    return r;
+}
+
+static bool rebuilt(const render_t *r)
+{
+    return r->created > 0 || r->screen_after != r->screen_before;
+}
+
+/* ================================================== the fast path holds === */
+
+static void a_state_only_change_does_not_rebuild_the_tree(void)
+{
+    lumilang_report_t rep;
+    world();
+    lumilang_render(DOC, S_A, &rep);
+    int nodes = rep.nodes;
+
+    render_t r = render(DOC, S_B, &rep);
+
+    start("a state-only change does not rebuild the tree");
+    if (rebuilt(&r)) {
+        broke("a state-only change rebuilt the tree: %d widget(s) were built "
+              "and the screen object went #%d -> #%d. DEV-3 requires that "
+              "updating a subject redraws only the widgets bound to it; this "
+              "redrew all %d.",
+              r.created, r.screen_before, r.screen_after, nodes);
+    } else {
+        passed();
+    }
+
+    start("and answers with the report of the screen that is up");
+    if (rep.nodes != nodes) {
+        broke("the report says %d node(s) where the screen on the glass has "
+              "%d. A patched render describes the screen that is up.",
+              rep.nodes, nodes);
+    } else {
+        passed();
+    }
+}
+
+/* The other half, and without it the first check is worthless: a renderer that
+ * patches nothing at all would pass "did not rebuild" and show a stale screen,
+ * which is worse than the rebuild it replaced. */
+static void a_state_only_change_updates_the_widgets_bound_to_it(void)
+{
+    lumilang_report_t rep;
+    world();
+    lumilang_render(DOC, S_A, &rep);
+    lumilang_render(DOC, S_B, &rep);
+    lv_obj_t *scr = lv_screen_active();
+
+    start("a state-only change updates the widgets bound to it");
+    const char *txt = lv_label_get_text(by_id(scr, "txt"));
+    int32_t bar = lv_bar_get_value(by_id(scr, "bar"));
+    bool off = lv_obj_has_state(by_id(scr, "btn"), LV_STATE_DISABLED);
+    if (strcmp(txt, "10:20:31") || bar != 41 || !off) {
+        broke("a state-only change left the glass stale: text \"%s\" (want "
+              "\"10:20:31\"), bar %d (want 41), disabled %s (want true). "
+              "DEV-3 requires that updating a subject DOES redraw the widgets "
+              "bound to it - not rebuilding is only half of it.",
+              txt, (int) bar, off ? "true" : "false");
+    } else {
+        passed();
+    }
+
+    /* And back, because a rebuild used to get this for free: a `disabled` that
+     * goes false has to take the state off, not merely fail to add it. */
+    lumilang_render(DOC, S_A, &rep);
+    start("and moves them back when the state moves back");
+    if (lv_obj_has_state(by_id(lv_screen_active(), "btn"), LV_STATE_DISABLED) ||
+        lv_bar_get_value(by_id(lv_screen_active(), "bar")) != 40) {
+        broke("the state went back and the widgets did not: a patched value "
+              "must be able to move in both directions.");
+    } else {
+        passed();
+    }
+}
+
+/* ================================================== the fallback holds ==== */
+
+/* The correctness half of DEV-3. "Only the widgets bound to it" is a promise
+ * about a tree that stays the same shape; a change that alters the shape must
+ * take the full rebuild, or the screen on the glass stops being the screen the
+ * document and state describe. */
+static void a_conditional_flipping_falls_back_to_a_rebuild(void)
+{
+    lumilang_report_t rep;
+    world();
+    lumilang_render(DOC, S_A, &rep);
+    int with_bar = rep.nodes;
+
+    render_t r = render(DOC, S_HIDDEN, &rep);
+
+    start("a conditional flipping falls back to a rebuild");
+    if (!rebuilt(&r)) {
+        broke("a state change that flips a `hidden` conditional was patched "
+              "instead of rebuilt: no widget was built and the screen object "
+              "is unchanged, so the tree on the glass is not the tree this "
+              "document and state describe. Anything structural must fall "
+              "back.");
+    } else if (by_id(lv_screen_active(), "bar") != NULL) {
+        broke("the bar's `hidden` now resolves true and the bar is still on "
+              "the screen. A fallback that rebuilds the wrong tree is not a "
+              "fallback.");
+    } else if (rep.nodes != with_bar - 1) {
+        broke("the rebuild reports %d node(s); hiding one node of %d should "
+              "leave %d.", rep.nodes, with_bar, with_bar - 1);
+    } else {
+        passed();
+    }
+}
+
+static void an_each_changing_length_falls_back_to_a_rebuild(void)
+{
+    lumilang_report_t rep;
+    world();
+    lumilang_render(DOC_LIST, L_TWO, &rep);
+
+    render_t r = render(DOC_LIST, L_THREE, &rep);
+
+    start("an `each` array changing length falls back to a rebuild");
+    if (!rebuilt(&r)) {
+        broke("a list grew from two items to three and the renderer patched "
+              "instead of rebuilding: no widget was built and the screen "
+              "object is unchanged. A list's items are realised and recycled "
+              "outside build(), so a list must take the full rebuild.");
+    } else {
+        passed();
+    }
+}
+
+static void a_changed_document_falls_back_to_a_rebuild(void)
+{
+    lumilang_report_t rep;
+    world();
+    lumilang_render(DOC, S_A, &rep);
+
+    /* Same state, same geometry, same shape of tree - only the document text
+     * differs, in one string literal. */
+    render_t r = render(DOC_EDITED, S_A, &rep);
+
+    start("a changed document falls back to a rebuild");
+    if (!rebuilt(&r)) {
+        broke("the document text changed and the renderer patched instead of "
+              "rebuilding: no widget was built and the screen object is "
+              "unchanged. Every recorded binding points into the retained "
+              "document, so a different document is a different screen.");
+    } else if (!strstr(lvmock_all_text(lv_screen_active()), "Stop")) {
+        broke("the document changed its button's label to \"Stop\" and the "
+              "screen does not show it.");
+    } else {
+        passed();
+    }
+}
+
+/* ========================================================================== */
+
+int main(void)
+{
+    lvmock_pool(POOL_TOTAL, 256);
+
+    printf("DEV-3 — \"updating a subject redraws only the widgets bound to "
+           "it\"\n\n");
+
+    a_state_only_change_does_not_rebuild_the_tree();
+    a_state_only_change_updates_the_widgets_bound_to_it();
+    a_conditional_flipping_falls_back_to_a_rebuild();
+    an_each_changing_length_falls_back_to_a_rebuild();
+    a_changed_document_falls_back_to_a_rebuild();
+
+    printf("\nDEV-3: %d check(s), %d failure(s)\n", checks, fails);
+    if (fails) {
+        printf("\nDEV-3 is `done` in requirements.yml. A `done` requirement "
+               "that stops being true\nis the defect this file exists to "
+               "catch; `reqtrace check` cannot see it, because it\nverifies "
+               "that markers resolve and not that `accepts` lines are met.\n"
+               "~/research/lumilang-fastpath.md is what the behaviour is and why."
+               "\n");
+    }
+    return fails ? 1 : 0;
+}

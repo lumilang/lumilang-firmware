@@ -832,6 +832,43 @@ static void an_unchanged_document_is_not_rebuilt(void)
     lumilang_set_dpi(150);
 }
 
+/* ============================================= a state change is patched == */
+
+/* lumilang.c patches a structure-stable state change into the widgets that are
+ * already up rather than rebuilding the tree. That is DEV-3's business and
+ * panel/test/test_lumilang_dev3.c is where it is asserted, by name, with the
+ * fallbacks that make it safe.
+ *
+ * What belongs HERE is the pool consequence, which is CAP-1's: a render that
+ * builds nothing must charge the pool nothing. The old path deleted a screen
+ * and built a replacement, so a redraw moved the account even when the picture
+ * barely changed; this one must leave both the resident figure and the
+ * high-water mark exactly where it found them. @req CAP-1 */
+static const char *DOC_S =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"label\",\"id\":\"t\",\"text\":{\"$\":\"time\"}},"
+    "{\"t\":\"bar\",\"id\":\"b\",\"w\":\"fill\",\"h\":8,"
+      "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}}]}}";
+
+static void a_patched_render_charges_the_pool_nothing(void)
+{
+    lumilang_report_t rep;
+    world(480, 320, 150, "rect");
+    lvmock_free_measured();
+    ok_eq(lumilang_render(DOC_S, "{\"time\":\"10:20:30\",\"pct\":40}", &rep),
+          ESP_OK, "a document with two bound properties renders");
+
+    size_t resident = lvmock_pool_used();
+    lvmock_reset_peak();
+    ok_eq(lumilang_render(DOC_S, "{\"time\":\"10:20:31\",\"pct\":41}", &rep),
+          ESP_OK, "and the same document with a moved state renders again");
+
+    ok_eq((long) lvmock_pool_used(), (long) resident,
+          "leaving the pool holding exactly what it held before");
+    ok_eq((long) lvmock_pool_peak(), (long) resident,
+          "and never peaking above it - no screen was made to peak with");
+}
+
 /* =============================================================== evictors == */
 
 /* Registered evictors are asked once, in a bounded amount of work, and only
@@ -1007,6 +1044,7 @@ int main(void)
     a_refusal_that_cannot_be_undone_says_so();
     an_unchanged_document_is_not_rebuilt();
     the_style_refresh_switch_is_left_on();
+    a_patched_render_charges_the_pool_nothing();
     the_evictors();
 
     printf("lumilang algorithms: %d checks, %d failures\n", checks, fails);

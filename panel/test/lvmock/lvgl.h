@@ -210,6 +210,13 @@ void lv_obj_add_flag(lv_obj_t *o, lv_obj_flag_t f);
 void lv_obj_remove_flag(lv_obj_t *o, lv_obj_flag_t f);
 bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f);
 void lv_obj_add_state(lv_obj_t *o, lv_state_t s);
+/* The other half of the state API, which lumilang.c needs since a state change
+ * may be patched into a widget that is already up rather than rebuilt: a
+ * `disabled` binding that goes false has to take LV_STATE_DISABLED off, and
+ * a rebuild used to do that by making a new widget. */
+void lv_obj_remove_state(lv_obj_t *o, lv_state_t s);
+void lv_obj_set_state(lv_obj_t *o, lv_state_t s, bool v);
+bool lv_obj_has_state(const lv_obj_t *o, lv_state_t s);
 
 void lv_obj_set_size(lv_obj_t *o, int32_t w, int32_t h);
 void lv_obj_set_width(lv_obj_t *o, int32_t w);
@@ -290,6 +297,11 @@ void      *lv_event_get_user_data(lv_event_t *e);
 void lv_label_set_text(lv_obj_t *o, const char *t);
 void lv_label_set_text_fmt(lv_obj_t *o, const char *fmt, ...);
 void lv_label_set_long_mode(lv_obj_t *o, lv_label_long_mode_t m);
+/* Read back, because the patch path compares what a binding now resolves to
+ * against what the widget is showing and calls the setter only when they
+ * differ. Real LVGL returns a non-const pointer from a const object; so does
+ * this. */
+char *lv_label_get_text(const lv_obj_t *o);
 
 void lv_bar_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
 void lv_bar_set_value(lv_obj_t *o, int32_t v, bool anim);
@@ -297,6 +309,12 @@ void lv_arc_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
 void lv_arc_set_value(lv_obj_t *o, int32_t v);
 void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
 void lv_slider_set_value(lv_obj_t *o, int32_t v, bool anim);
+/* The value the last setter left, for the same comparison. The mock keeps
+ * one number per object: a bar, an arc and a slider are three widgets here,
+ * never one object being all three. */
+int32_t lv_bar_get_value(const lv_obj_t *o);
+int32_t lv_arc_get_value(const lv_obj_t *o);
+int32_t lv_slider_get_value(const lv_obj_t *o);
 
 lv_indev_t      *lv_indev_get_next(lv_indev_t *d);
 lv_indev_type_t  lv_indev_get_type(lv_indev_t *d);
