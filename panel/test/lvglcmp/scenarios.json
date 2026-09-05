@@ -12,11 +12,11 @@
     "answer 'what does the abstraction cost', and the suite wants both.",
     "",
     "`hoist` draws the same screen with its repeated SHAPE properties moved off",
-    "every node and into the style class - what UI-19 (#158) makes expressible.",
-    "The flat/hoisted pair is the measurement: after #158 they must draw",
-    "byte-identical framebuffers, and the difference between them in heap and",
-    "ram_peak is what #158 actually buys. Before #158 they do not match, and",
-    "that failure IS the demonstration rather than a harness fault.",
+    "every node and into the style class - what UI-19 makes expressible. The",
+    "flat/hoisted pair is the measurement: they must draw byte-identical",
+    "framebuffers, and the difference between them in heap and ram_peak is what",
+    "hoisting a document actually buys. These three carried a `pending` marker",
+    "until UI-19 landed; the markers are gone and the assertions now bite.",
     "",
     "`pending` names the change that will make a scenario's arms agree. While",
     "it is set, a mismatch is reported and does not fail the run - so a",
@@ -48,8 +48,7 @@
         "lumilang",
         "raw"
       ],
-      "why": "the clock screen with `gap` and `w` hoisted into its classes. Before UI-19 (#158) a class cannot carry shape: lumilangcheck REFUSES this document outright (`styles/page: Additional properties are not allowed ('gap' was unexpected)`) and the renderer, if you bypass the validator, silently drops the properties and lays out differently. The identity assertion failing here is the point.",
-      "pending": "#158 (UI-19)"
+      "why": "the clock screen with `gap` and `w` hoisted into its classes. Before UI-19 a class could not carry shape: lumilangcheck refused this document outright (`styles/page: Additional properties are not allowed ('gap' was unexpected)`) and the renderer, if you bypassed the validator, silently dropped the properties and laid the screen out differently. It now draws the flat screen's framebuffer exactly, which is what the identity assertion says."
     },
     {
       "id": "clock-change",
@@ -85,8 +84,7 @@
         "lumilang",
         "raw"
       ],
-      "why": "24 keys with `w`/`h` hoisted off every key and into the `key` class - the exact shape #158's headline -24,096 B was measured on, but taken here against the flat document as this suite actually renders it rather than against a fixture.",
-      "pending": "#158 (UI-19)"
+      "why": "24 keys with `w`/`h` hoisted off every key and into the `key` class - the shape UI-19's document saving was measured on, taken here against the flat document as this suite actually renders it rather than against a fixture."
     },
     {
       "id": "keypad-change",
@@ -122,8 +120,7 @@
         "lumilang",
         "raw"
       ],
-      "why": "the row template's `w`/`h` hoisted into the `row` class. A list is the case where hoisting removes the most repetition per document byte, because the template is written once but the class is read once per realised item.",
-      "pending": "#158 (UI-19)"
+      "why": "the row template's `w`/`h` hoisted into the `row` class. A list is the case where hoisting removes the most repetition per document byte, because the template is written once but the class is read once per realised item."
     },
     {
       "id": "list-scroll",

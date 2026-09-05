@@ -447,6 +447,16 @@ void lv_obj_set_style_pad_right(lv_obj_t *o, int32_t v, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) o->pad_right = v; }
 void lv_obj_set_style_pad_row(lv_obj_t *o, int32_t v, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) o->pad_row = v; }
+/* The setter beside its getter, which had none.
+ *
+ * Nothing in the host build was broken by the gap - net_console.c is the only
+ * caller of the setter and it is not compiled against this mock, so the link
+ * was and is green. It is here because a recorded property with a getter and
+ * no setter is a trap set for whoever adds the next caller: the getter would
+ * keep answering 0 and the arithmetic in lumilang.c that reads line space would
+ * be silently measuring a label LVGL would draw taller. */
+void lv_obj_set_style_text_line_space(lv_obj_t *o, int32_t v, lv_style_selector_t s)
+{ if (o && s == LV_PART_MAIN) o->line_space = v; }
 void lv_obj_set_style_text_font(lv_obj_t *o, const lv_font_t *f, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) o->font = f; }
 

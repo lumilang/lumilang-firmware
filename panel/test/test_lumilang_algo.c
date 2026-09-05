@@ -354,12 +354,13 @@ static void what_a_grid_cell_is_charged(void)
     ok_eq(flat - LUMILANG_SCREEN_BYTES, 416 + 2 * 512, "a row of two labels");
     ok_eq(grid - flat, 2 * 64, "declaring columns costs 64 bytes a child");
 
-    /* The cell is charged off the document's own `cols`, not off the resolved
-     * size class, for the reason the header gives: a ceiling that moved with
-     * the geometry would not be a ceiling anybody could state. So a `cols` that
-     * only a `when` patch introduces is not charged - see
-     * the_charge_is_read_off_the_document below, which is where that stops
-     * being a nicety. */
+    /* The cell is charged off the document, not off the resolved size class,
+     * for the reason the header gives: a ceiling that moved with the geometry
+     * would not be a ceiling anybody could state. "Off the document" now means
+     * every place the document could state `cols` - its own key, any of its
+     * `when` patches, and any class it names - and not the one the panel this
+     * run happens to be resolves to. See the_charge_is_read_off_the_document
+     * below, which is where that stops being a nicety. */
 }
 
 /* `each` is charged the smaller of its stated maximum and the realised window,
@@ -636,18 +637,24 @@ static void the_cascade_a_node_resolves(void)
  * cost_walk() reads a node's type with cJSON_GetObjectItem() - the document's
  * own `t` - while build() reads it through P(). So a `when` patch that
  * promotes a node to a dearer widget is built at the dearer cost and charged
- * at the cheaper one. The same is true of `cols`, and there the header states
- * it and gives a reason: a ceiling that moved with the geometry would not be a
- * ceiling anybody could state. For `t` nothing states it, and the direction is
- * the unsafe one - under-charging is what CAP-1's note calls the failure this
- * arithmetic exists to prevent.
+ * at the cheaper one. Nothing states that, and the direction is the unsafe one
+ * - under-charging is what CAP-1's note calls the failure this arithmetic
+ * exists to prevent. This test asserts what the code does today so that a
+ * change to it is a decision somebody takes, and it is written up as an open
+ * question for the orchestrator in ~/research/lumilang-algorithm-test-suite.md.
  *
- * This test asserts what the code does today so that a change to it is a
- * decision somebody takes, and it is written up as an open question for the
- * orchestrator in ~/research/lumilang-algorithm-test-suite.md. It is also the
- * exact seam the style-classes work has to widen: layout properties reached
- * through a class would be a third path P() knows about and cost_walk() does
- * not (~/research/lumilang-style-classes.md section 6.2). */
+ * `cols` used to sit on the same seam and no longer does. UI-19 made `cols` a
+ * key a class may carry, so a charge that read the node's own `cols` alone
+ * would count a four-column grid's cells as nothing the moment a document
+ * moved `cols` into a class - the unsafe direction again. lumilang.c's
+ * states_cols()/cost_cols() answer the question over the whole declaration
+ * instead: the node's key, any of its `when` patches, and any class it names,
+ * whatever size class the panel resolves to. The ceiling is still the
+ * document's and still does not move with the geometry; there is just more of
+ * the document in it. The two assertions below are that rule, and the first
+ * of them is the one that used to read "a when-introduced grid is charged no
+ * cells" - closing what lumilang.c's own header calls a quiet under-charge that
+ * predates classes. @req CAP-1 @req UI-19 */
 static void the_charge_is_read_off_the_document(void)
 {
     world(800, 480, 133, "rect");   /* regular, wide, landscape */
@@ -660,8 +667,148 @@ static void the_charge_is_read_off_the_document(void)
     const char *gridded = root(
         "{\"t\":\"row\",\"when\":{\"wide\":{\"cols\":2}},"
         "\"children\":[{\"t\":\"label\"},{\"t\":\"label\"}]}");
-    ok_eq((long) need_of(gridded) - LUMILANG_SCREEN_BYTES, 416 + 2 * 512,
-          "and a when-introduced grid is charged no cells");
+    ok_eq((long) need_of(gridded) - LUMILANG_SCREEN_BYTES, 416 + 2 * 512 + 2 * 64,
+          "a grid a `when` patch introduces is charged its cells");
+
+    /* And so is one a class carries, which is the case UI-19 created. The
+     * `when` here is `compact`, which this 800x480 panel is NOT in, so the
+     * cells are charged for a grid this run will not even lay out - which is
+     * the point: the charge is the document's, not this panel's. */
+    snprintf(docbuf, sizeof(docbuf),
+             "{\"lumilang\":1,\"styles\":{\"grid2\":{\"when\":{\"compact\":{\"cols\":2}}}},"
+             "\"root\":{\"t\":\"row\",\"s\":\"grid2\","
+             "\"children\":[{\"t\":\"label\"},{\"t\":\"label\"}]}}");
+    ok_eq((long) need_of(docbuf) - LUMILANG_SCREEN_BYTES, 416 + 2 * 512 + 2 * 64,
+          "and so is one reached only through a class the node names");
+
+    /* `wrap` is the other key UI-15 reads off the document to decide whether a
+     * virtualised list keeps its `max` charge, and UI-19 made it class-carried
+     * too. A wrapping list is charged `max` rather than the realised window,
+     * so a `wrap` the charge could not see would price 40 items as 12. */
+    snprintf(docbuf, sizeof(docbuf),
+             "{\"lumilang\":1,\"styles\":{\"wrapping\":{\"wrap\":true}},"
+             "\"root\":{\"t\":\"row\",\"s\":\"wrapping\","
+             "\"each\":{\"$\":\"xs\",\"max\":40},"
+             "\"children\":[{\"t\":\"label\"}]}}");
+    long wrapped = (long) need_of(docbuf) - LUMILANG_SCREEN_BYTES;
+    snprintf(docbuf, sizeof(docbuf),
+             "{\"lumilang\":1,\"styles\":{\"wrapping\":{\"wrap\":true}},"
+             "\"root\":{\"t\":\"row\","
+             "\"each\":{\"$\":\"xs\",\"max\":40},"
+             "\"children\":[{\"t\":\"label\"}]}}");
+    long unwrapped = (long) need_of(docbuf) - LUMILANG_SCREEN_BYTES;
+    ok(wrapped > unwrapped,
+       "a `wrap` a class carries takes the list off the virtualised charge, "
+       "the way one written on the node does");
+}
+
+/* ============================================================ UI-19 cascade == */
+
+/* The width the root node came out, after a render into `probe`. Pixels, so
+ * that what is asserted is the value the cascade chose and not what a
+ * percentage resolved to. */
+static int32_t built_w(const char *doc)
+{
+    lumilang_report_t rep;
+    lvmock_free_measured();
+    if (lumilang_render_into(probe, doc, NULL, &rep) != ESP_OK) return -1;
+    return lv_obj_get_width(lv_obj_get_child(probe, 0));
+}
+
+/* SPEC.md section 5's four levels, one assertion each and one for every
+ * ordering rule between them. This is the whole of what UI-19 adds to the
+ * format, and it is stated in the spec before it is implemented precisely so
+ * that a renderer cannot quietly answer a different question. @req UI-19 */
+static void the_cascade_a_class_takes_part_in(void)
+{
+    world(800, 480, 133, "rect");   /* regular, wide, landscape */
+
+    ok_eq(built_w("{\"lumilang\":1,\"styles\":{\"k\":{\"w\":40}},"
+                  "\"root\":{\"t\":\"box\",\"s\":\"k\"}}"), 40,
+          "a class carries `w` and the node it names it on is that wide");
+
+    ok_eq(built_w("{\"lumilang\":1,\"styles\":{\"k\":{\"w\":40}},"
+                  "\"root\":{\"t\":\"box\",\"s\":\"k\",\"w\":20}}"), 20,
+          "the node's own value beats every class it names");
+
+    ok_eq(built_w("{\"lumilang\":1,\"styles\":{\"a\":{\"w\":40},\"b\":{\"w\":60}},"
+                  "\"root\":{\"t\":\"box\",\"s\":[\"a\",\"b\"]}}"), 60,
+          "of two classes, the later one in the `s` list wins");
+
+    ok_eq(built_w("{\"lumilang\":1,"
+                  "\"styles\":{\"a\":{\"when\":{\"wide\":{\"w\":40}}},"
+                              "\"b\":{\"w\":60}},"
+                  "\"root\":{\"t\":\"box\",\"s\":[\"a\",\"b\"]}}"), 60,
+          "and it still wins against an earlier class's active breakpoint - a "
+          "`when` refines the declaration it sits in, not the ones beside it");
+
+    ok_eq(built_w("{\"lumilang\":1,"
+                  "\"styles\":{\"k\":{\"w\":40,\"when\":{\"wide\":{\"w\":70}}}},"
+                  "\"root\":{\"t\":\"box\",\"s\":\"k\"}}"), 70,
+          "inside one class, an active size class's patch beats its own value");
+
+    ok_eq(built_w("{\"lumilang\":1,"
+                  "\"styles\":{\"k\":{\"w\":40,\"when\":{\"compact\":{\"w\":70}}}},"
+                  "\"root\":{\"t\":\"box\",\"s\":\"k\"}}"), 40,
+          "and an inactive one is not read, exactly as on a node");
+
+    ok_eq(built_w("{\"lumilang\":1,\"styles\":{\"k\":{\"w\":40}},"
+                  "\"root\":{\"t\":\"box\",\"s\":\"k\","
+                  "\"when\":{\"wide\":{\"w\":90}}}}"), 90,
+          "the node's own `when` patch beats the class outright");
+
+    /* `t` is not a class key and must stay unreadable through one: the widget
+     * budget counts a document's structure without resolving any class, so a
+     * class that could change `t` would make a document's cost unknowable
+     * from the document. The schema refuses this; the renderer has to as
+     * well, because lumilangcheck is not on the wire. */
+    ok_str(built_class("{\"lumilang\":1,\"styles\":{\"k\":{\"t\":\"slider\"}},"
+                       "\"root\":{\"t\":\"box\",\"s\":\"k\"}}"),
+           "obj", "a class cannot change what a node IS");
+}
+
+/* SPEC section 10: a document is told what the device dropped. `styles` was
+ * the one place nothing was - eight keys were read and anything else fell off
+ * the end silently, which is exactly what a document hoisting `w` into a class
+ * would meet on a renderer too old to read it. @req UI-19 */
+static void an_unread_style_key_is_counted(void)
+{
+    world(800, 480, 133, "rect");
+    lumilang_report_t rep;
+
+    lvmock_free_measured();
+    ok_eq(lumilang_render_into(probe,
+              "{\"lumilang\":1,\"styles\":{\"k\":{\"bg\":\"surface1\",\"w\":40}},"
+              "\"root\":{\"t\":\"box\",\"s\":\"k\"}}", NULL, &rep), ESP_OK,
+          "a class of paint and layout renders");
+    ok_eq(rep.ignored_props, 0, "and nothing in it is reported unread");
+
+    lvmock_free_measured();
+    ok_eq(lumilang_render_into(probe,
+              "{\"lumilang\":1,\"styles\":{\"k\":{\"bg\":\"surface1\",\"glow\":3}},"
+              "\"root\":{\"t\":\"box\",\"s\":\"k\"}}", NULL, &rep), ESP_OK,
+          "a class with a key this renderer does not read still renders");
+    ok_eq(rep.ignored_props, 1, "and the key is counted");
+
+    /* Once per map, not once per reference: a class forty nodes name says the
+     * same wrong thing once. */
+    lvmock_free_measured();
+    ok_eq(lumilang_render_into(probe,
+              "{\"lumilang\":1,\"styles\":{\"k\":{\"glow\":3}},"
+              "\"root\":{\"t\":\"col\",\"children\":["
+              "{\"t\":\"box\",\"s\":\"k\"},{\"t\":\"box\",\"s\":\"k\"},"
+              "{\"t\":\"box\",\"s\":\"k\"}]}}", NULL, &rep), ESP_OK,
+          "three nodes naming the same unreadable class render");
+    ok_eq(rep.ignored_props, 1, "and it is counted once, not three times");
+
+    /* Inside a class's own `when` as well, which is the half a checker that
+     * only walked the top level would miss. */
+    lvmock_free_measured();
+    ok_eq(lumilang_render_into(probe,
+              "{\"lumilang\":1,\"styles\":{\"k\":{\"when\":{\"wide\":{\"glow\":3}}}},"
+              "\"root\":{\"t\":\"box\",\"s\":\"k\"}}", NULL, &rep), ESP_OK,
+          "a class whose breakpoint says something unreadable renders");
+    ok_eq(rep.ignored_props, 1, "and that is counted too");
 }
 
 /* ================================================================== DEV-9 == */
@@ -1124,6 +1271,8 @@ int main(void)
     the_classes_a_panel_resolves();
     the_cascade_a_node_resolves();
     the_charge_is_read_off_the_document();
+    the_cascade_a_class_takes_part_in();
+    an_unread_style_key_is_counted();
     the_first_render_builds_beside_what_it_replaces();
     a_redraw_deletes_first();
     a_refused_redraw_puts_the_previous_document_back();

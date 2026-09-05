@@ -264,6 +264,7 @@ void lv_obj_set_style_pad_all(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_obj_set_style_pad_bottom(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_obj_set_style_pad_right(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_obj_set_style_pad_row(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_text_line_space(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_obj_set_style_pad_column(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_obj_set_style_width(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_obj_set_style_height(lv_obj_t *o, int32_t v, lv_style_selector_t s);

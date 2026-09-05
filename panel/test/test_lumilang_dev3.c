@@ -172,6 +172,20 @@ static const char *DOC_LIST =
 /* `shown` flips, which decides whether the bar exists at all. */
 #define S_HIDDEN "{\"time\":\"10:20:31\",\"pct\":41,\"shown\":0,\"busy\":1}"
 
+/* A conditional style reference, and two classes that differ in SHAPE rather
+ * than in paint. Before UI-19 a class could only repaint a node, so the worst
+ * a mis-patched conditional `s` could do was leave the wrong colour up; now it
+ * can leave the wrong geometry up, which is the same bug with a bigger blast
+ * radius. The two widths are far apart so that a stale one is unmistakable. */
+#define DOC_SCLASS \
+    "{\"lumilang\":1," \
+     "\"styles\":{\"wide_k\":{\"w\":80},\"narrow_k\":{\"w\":20}}," \
+     "\"root\":{\"t\":\"col\",\"children\":[" \
+     "{\"t\":\"box\",\"id\":\"k\"," \
+       "\"s\":{\"$\":\"big\",\"eq\":1,\"then\":\"wide_k\",\"else\":\"narrow_k\"}}]}}"
+#define S_BIG    "{\"big\":1}"
+#define S_SMALL  "{\"big\":0}"
+
 #define L_TWO   "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"}]}"
 #define L_THREE "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"},{\"name\":\"c\"}]}"
 
@@ -314,6 +328,42 @@ static void a_conditional_flipping_falls_back_to_a_rebuild(void)
     }
 }
 
+/* The same rule for a conditional that picks a CLASS rather than a `hidden`.
+ *
+ * fast_patch() refuses when any recorded LUMIP_COND resolves differently, and a
+ * conditional `s` is recorded as one. That was already true when a class was
+ * paint alone; UI-19 is why it now has to be tested, because a class carries
+ * `w` and a patch that left the old class attached would leave the node the
+ * old size - a stale screen rather than a stale colour. @req UI-19 @req DEV-3 */
+static void a_conditional_style_class_falls_back_to_a_rebuild(void)
+{
+    lumilang_report_t rep;
+    world();
+    lumilang_render(DOC_SCLASS, S_BIG, &rep);
+    lv_obj_t *before = by_id(lv_screen_active(), "k");
+    int32_t wide = before ? lv_obj_get_width(before) : -1;
+
+    render_t r = render(DOC_SCLASS, S_SMALL, &rep);
+
+    start("a conditional style class falls back to a rebuild");
+    lv_obj_t *after = by_id(lv_screen_active(), "k");
+    int32_t narrow = after ? lv_obj_get_width(after) : -1;
+    if (wide != 80) {
+        broke("the setup is wrong: the node should be 80 px wide under "
+              "`wide_k` and it is %d.", (int) wide);
+    } else if (!rebuilt(&r)) {
+        broke("a state change that flips which CLASS a node names was patched "
+              "instead of rebuilt. Since UI-19 a class carries `w`, so the "
+              "node is still the shape the branch that went out gave it.");
+    } else if (narrow != 20) {
+        broke("after the rebuild the node is %d px wide; `narrow_k` says 20. "
+              "A fallback that rebuilds the wrong tree is not a fallback.",
+              (int) narrow);
+    } else {
+        passed();
+    }
+}
+
 static void an_each_changing_length_falls_back_to_a_rebuild(void)
 {
     lumilang_report_t rep;
@@ -369,6 +419,7 @@ int main(void)
     a_state_only_change_does_not_rebuild_the_tree();
     a_state_only_change_updates_the_widgets_bound_to_it();
     a_conditional_flipping_falls_back_to_a_rebuild();
+    a_conditional_style_class_falls_back_to_a_rebuild();
     an_each_changing_length_falls_back_to_a_rebuild();
     a_changed_document_falls_back_to_a_rebuild();
 
