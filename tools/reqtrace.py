@@ -69,7 +69,7 @@ SCAN_DIRS = ["panel/main", "panel", "plugin",
              "lumilang", "tools", "probe/main", "netscout/netscout",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
              "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android",
-             "benchmarks"]
+             "benchmarks", "ci"]
 # .claude/skills is here for the same reason k8s/esp32-lab is: a skill is not
 # documentation about the code, it is the procedure the code is built by, and
 # the plugin skill's redact.py and compare.py implement PLAB-7's recording,
@@ -82,6 +82,10 @@ SCAN_DIRS = ["panel/main", "panel", "plugin",
 # k8s/esp32-lab/ is where the esp32-lab project's code actually lives - the
 # registry has said so all along - but it sat outside the scan, so a
 # requirement whose implementation is a manifest could never be traced to it.
+# ci/ is the same case once more: it runs .github/workflows/build.yml's own
+# jobs in the cluster, which is code satisfying CI-8 rather than prose about
+# it. The check reported the marker as unreachable the first time one was
+# written there, which is the mechanism working.
 # benchmarks/ is here for the same reason once more, and it is the clearest
 # case of it: a benchmark record is not documentation about a measurement, it
 # is the measurement - the artefact MEA-1 requires to exist, and the thing a

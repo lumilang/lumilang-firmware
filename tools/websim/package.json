@@ -1,0 +1,6 @@
+{
+  "name": "websim",
+  "private": true,
+  "type": "module",
+  "description": "Declares what the three .js files here already are: ES modules. index.html loads sim.js and wasi.js as type=module, so the browser was never in doubt; node was, and only test_websim.js is run by node. Without this line node reads a .js file as CommonJS and refuses its `import` statements outright - unless it is new enough to guess, which is a default only from Node 22.7. So `node tools/websim/test_websim.js` passed on GitHub for the incidental reason that ubuntu-latest ships a recent node, and failed the moment it ran anywhere pinned to an older one (Ubuntu 24.04 packages 18.19.1). That is an unpinned dependency on a runner's contents rather than on anything this tree states, which is the same shape as the four toolchain breakages CI-6 was written for. mkwebsim.py copies index.html, sim.js and wasi.js by name, so this file is not published to the site."
+}
