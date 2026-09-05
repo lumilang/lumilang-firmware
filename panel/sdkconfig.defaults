@@ -10,6 +10,48 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_ESP_TLS_INSECURE=n
 
+# HW-19, referenced for the reader only. This is deliberately not a
+# reqtrace marker: tools/reqtrace.py scans {.c,.h,.py,.sh,.yml,.js}
+# (SCAN_EXT) and never walks *.defaults, so an in-file trace marker here
+# would be invisible to `reqtrace check` while looking like a trace.
+# A TLS session holds its record buffers for as long as the connection is
+# open, sized for a maximum-length record whether or not a byte is moving:
+# they are the largest thing this firmware asks a heap for, and between the
+# once-a-minute manifest polls they are holding internal DRAM to do nothing.
+# CONFIG_MBEDTLS_DYNAMIC_BUFFER makes mbedTLS allocate them per record and
+# release them again - a small cache buffer at rest, a right-sized RX buffer
+# while a record is being read - so what mbedtls_ssl_setup() takes falls by
+# more than an order of magnitude. Measured on a booted target against a
+# control built without it, both arms read back out of their own post-build
+# sdkconfig, in ~/research/mbedtls-psram-flag-and-dynbuf.md.
+#
+# Deliberately not in sdkconfig.psram. This one needs no external RAM and its
+# saving is in internal DRAM on every board, which makes it the mbedTLS lever
+# for the no-PSRAM tier - the tier this project is currently trying to fit.
+#
+# What it does NOT do, stated here because the published case study invites
+# the opposite reading: it does not lower an OTA download's peak. The RX
+# buffer is right-sized per record, and the server this fleet updates from
+# sends a firmware image as ~101 back-to-back records of the full 16,384
+# plaintext bytes - measured off the wire in
+# ~/research/mbedtls-psram-offload-fix.md - so for the length of a download
+# "right-sized" is "full-sized", over and over. What it buys is the at-rest
+# cost: the idle time between polls, the TX buffer once the GET has gone out,
+# the handshake peak, and above all a persistent mqtts:// link, which
+# mqtt-link can already open and which would otherwise hold an OTA-sized
+# record buffer for messages a few hundred bytes long.
+#
+# FREE_CONFIG_DATA frees the key and DHM data once the handshake is done.
+# CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT arrives on its own `default y` behind
+# it and is the one hazard here: esp_mbedtls_set_global_ca_store() returns
+# ESP_FAIL when it is set. Every TLS user in this tree attaches the
+# certificate bundle instead (panel_ota.c, plugin/caps/cap_tls,
+# plugin/caps/cap_https), so none of them takes that path - but anyone
+# reaching for use_global_ca_store later would find TLS refusing to start,
+# and that is the line to search for when they do.
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
+
 # The console is on UART0 and this says so rather than inheriting it. The
 # S3 boards in this fleet bridge USB through a UART chip, so that is the port
 # the cable is on and the port the flashing page talks to; the native
@@ -117,10 +159,20 @@ CONFIG_RINGBUF_PLACE_ISR_FUNCTIONS_INTO_FLASH=y
 CONFIG_LIBC_LOCKS_PLACE_IN_IRAM=n
 CONFIG_SPI_SLAVE_ISR_IN_IRAM=n
 
-# The PSRAM block that used to live here is now in sdkconfig.defaults.esp32s3,
-# because it describes the S3 board's package and not every part this project
-# builds for. IDF reads sdkconfig.defaults.<target> alongside this file, so the
-# S3 gets exactly what it got before and nothing else does.
+# HW-18, referenced for the reader only. This is deliberately not a
+# reqtrace marker: tools/reqtrace.py scans {.c,.h,.py,.sh,.yml,.js}
+# (SCAN_EXT) and never walks *.defaults, so an in-file trace marker here
+# would be invisible to `reqtrace check` while looking like a trace.
+# The PSRAM block that used to live here is now panel/sdkconfig.psram, and it
+# reaches a build only when PANEL_PSRAM says so - plugc.py appends it to
+# SDKCONFIG_DEFAULTS, defaulting from the target's psram_bytes. It went first
+# to sdkconfig.defaults.esp32s3, on the reasoning that it described the S3
+# board's package; the two board tiers settled on 2026-09-04 are what makes
+# that not quite true, because an S3 with the part unpopulated is now a
+# product configuration and not just a tolerance. Everything only worth having
+# where external RAM exists - the SPIRAM lines, and mbedTLS's allocator choice
+# - is in that one file, so a no-PSRAM build is this file plus the per-target
+# one and nothing else.
 
 CONFIG_LV_COLOR_DEPTH_16=y
 CONFIG_LV_USE_PERF_MONITOR=n

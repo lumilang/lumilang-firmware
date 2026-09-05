@@ -1,41 +1,30 @@
-# The S3 board's PSRAM, and only the S3's. IDF reads sdkconfig.defaults.<target>
-# after sdkconfig.defaults for whatever IDF_TARGET is being built, so these
-# lines reach the S3 exactly as they did when they sat in the shared file, and
-# reach no other part.
+# The S3's own package, and only the S3's. IDF reads sdkconfig.defaults.<target>
+# after sdkconfig.defaults for whatever IDF_TARGET is being built, so a line
+# here reaches the S3 and reaches no other part.
 #
-# They were in the shared file, and that was a bug with a measurable cost. On
-# the classic ESP32 CONFIG_SPIRAM=y links esp_psram's initialisation into IRAM,
-# and that part's iram0_0_seg is 128 KiB against a Wi-Fi stack that already
-# wants 36 KiB of it: the panel overflowed iram0_0_seg by 5,620 bytes and could
-# not be linked for IDF_TARGET=esp32 at all. Turning PSRAM off is worth exactly
-# those 5,620 bytes and clears it. CONFIG_SPIRAM_MODE_OCT is not even a symbol
-# outside the S3 and the C3, so every non-S3 build also printed
-# "unknown kconfig symbol 'SPIRAM_MODE_OCT' assigned to 'y'" and carried on -
-# a configuration line that looked applied and was not.
+# @req HW-18
+# The PSRAM block that used to be the whole of this file is now
+# panel/sdkconfig.psram, and it is selected by PANEL_PSRAM rather than by the
+# target. It sat here because "an S3" and "a board with PSRAM" were the same
+# statement in this tree, and since the two board tiers were settled
+# (2026-09-04) they are not: an S3 with the part unpopulated is a real
+# configuration this project now has to be able to build. What is a property
+# of the S3's package stays here; what is a property of the tier moved.
 #
-# The 3.5" board's efuse says psram_cap 8M, vendor AP_3v3 - eight megabytes of
-# PSRAM inside the package. Every build before this asked the wrong way and
-# reported it missing:
-#
-#   E quad_psram: PSRAM chip is not connected, or wrong PSRAM line mode
-#
-# which is what a quad build says about an octal part, because the mode is a
-# compile-time choice and each is invisible to the other. An 8 MB in-package
-# part on an S3 is octal.
-#
-# IGNORE_NOTFOUND because the same image should still boot on an S3 board that
-# genuinely has none: absent PSRAM is a smaller display buffer, not a failure.
-CONFIG_SPIRAM=y
-CONFIG_SPIRAM_MODE_OCT=y
-CONFIG_SPIRAM_SPEED_80M=y
-CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# A consequence worth stating rather than discovering: a plain
+# `idf.py -C panel -DIDF_TARGET=esp32s3 build`, which reads this file by IDF's
+# own convention and knows nothing about PANEL_PSRAM, now builds the no-PSRAM
+# tier. The image a board is flashed with is composed by plugc.py, which does
+# know, so the shipped path is unchanged - but a hand build is not the shipped
+# path any more unless it says PANEL_PSRAM=1.
 
 # @req HW-16
 # The octal-flash MXIC driver: the largest of the seven, and the only one that
 # is an option on the S3 alone. This board's flash is quad DIO; the octal part
-# in its package is the PSRAM configured above, which is a different
-# component, and no build here sets CONFIG_ESPTOOLPY_OCT_FLASH. It sits in
-# this file rather than the shared one for the reason this file exists: off
-# the S3 the symbol does not exist, and a defaults line naming a symbol a
-# target does not have is a configuration that looks applied and is not.
+# in its package is the PSRAM configured in sdkconfig.psram, which is a
+# different component, and no build here sets CONFIG_ESPTOOLPY_OCT_FLASH. It
+# sits in this file rather than the shared one for the reason this file
+# exists: off the S3 the symbol does not exist, and a defaults line naming a
+# symbol a target does not have is a configuration that looks applied and is
+# not.
 # CONFIG_SPI_FLASH_SUPPORT_MXIC_OPI_CHIP is not set
