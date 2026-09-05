@@ -140,6 +140,41 @@ TOGGLE = {"build": "bench_build", "update": "bench_update",
 CG = re.compile(r"^\s*([\d,]+)\s")
 
 
+NEED = ("valgrind", "callgrind_annotate")
+
+
+def need_valgrind():
+    """Say what is missing, once, instead of dying in a traceback per scenario.
+
+    A fresh tinylab has no valgrind: #175 mounts one at /opt/labtools, and the
+    labctl on PATH predates it, so the mount does not happen. Until that is
+    fixed this is the line that saves the next person the twenty minutes it
+    has cost the last three.
+
+    Both halves are checked, not just the interpreter: `instructions()` runs
+    the scenario under `valgrind --tool=callgrind` and then reads the profile
+    back with `callgrind_annotate`. They are separate files on PATH, so a
+    partial mount at /opt/labtools can supply one without the other - and if
+    this gate looked only at `valgrind`, the missing half would surface as a
+    per-scenario failure with `ir` absent instead of the one clear message
+    this function exists to print. Name whichever is actually missing.
+    """
+    missing = [t for t in NEED
+               if subprocess.run(["sh", "-c", "command -v " + t],
+                                 capture_output=True).returncode != 0]
+    if not missing:
+        return
+    sys.exit(
+        "lvglcmp needs valgrind and callgrind_annotate for the instruction "
+        "counts; this lab is missing " + " and ".join(missing) + ".\n"
+        "  apt-get install -y --no-install-recommends valgrind\n"
+        "They are supposed to be mounted at /opt/labtools by #175; if that "
+        "directory\n"
+        "is absent, the labctl on PATH predates the manifests in the "
+        "checkout -\n"
+        "`labctl install --check` reports the drift.")
+
+
 def instructions(sc, binary, tmp):
     outf = f"{tmp}/cg.out"
     argv = (["valgrind", "--tool=callgrind",
@@ -224,6 +259,7 @@ def run(bindir, quick=False):
     if quick:
         plan = plan[:4]
 
+    need_valgrind()
     have = [a for a in ("lumilang", "raw", "fastpath")
             if (bindir / f"cmp.{a}.os").exists()]
     for a in have:
@@ -332,6 +368,9 @@ def main():
                          "baseline. A deliberate act with a diff, which is "
                          "what makes moving a number reviewable.")
     ap.add_argument("--out", help="markdown: write here instead of stdout")
+    ap.add_argument("--note", help="markdown: a file of prose to place under "
+                                   "the header — what this run is comparable "
+                                   "with, and what it is not")
     ap.add_argument("--sha", help="run: the commit this was taken at, for the "
                                   "results file's header")
     ap.add_argument("--quick", action="store_true",
@@ -343,7 +382,8 @@ def main():
         return 0
 
     if a.mode == "markdown":
-        md = markdown(json.loads(Path(a.arg).read_text()))
+        md = markdown(json.loads(Path(a.arg).read_text()),
+                      Path(a.note).read_text() if a.note else None)
         if a.out:
             Path(a.out).write_text(md)
             # stderr, not stdout: --out says "write here instead of stdout",
@@ -425,7 +465,7 @@ def record(res):
         n=len(f))
 
 
-def markdown(res):
+def markdown(res, note=None):
     """The whole run as one committable table.
 
     Emitted rather than written by hand for the reason MEASURING.md spends its
@@ -446,6 +486,13 @@ def markdown(res):
              "is one the ratchet tracks, so a diff between two of these files "
              "is a diff of what a change cost.")
     L.append("")
+    if note:
+        # Prose only, injected from a file, and it cannot touch a figure: this
+        # renders an already-taken results JSON. A results file that needs a
+        # paragraph explaining what it is comparable with should carry that
+        # paragraph, not leave a reader to reconstruct it.
+        L.append(note.rstrip())
+        L.append("")
     L.append("**Tiers.** Every number below is **host tier** — x86-64, real "
              "LVGL at the target's own `CONFIG_LV_*` block, `-Os`. "
              "Instructions are callgrind `Ir` for the named operation and are "

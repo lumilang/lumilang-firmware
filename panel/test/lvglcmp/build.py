@@ -28,8 +28,11 @@ Variants:
          callgrind's call graph are pointed at.
 """
 import os
+import re
 import subprocess
 import sys
+import tarfile
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -174,6 +177,50 @@ def build(arm, variant, outdir, cj, lib):
     return out
 
 
+def ensure_cjson():
+    """Resolve cJSON, fetching the pinned tag if the lab has none.
+
+    A fresh tinylab has host LVGL mounted and no cJSON: the copy the firmware
+    compiles is a managed component, and nothing in a tinylab ever runs the
+    component manager. So every agent who has pointed this suite at a new lab
+    has hit the same wall and worked around it by hand - three of them so far,
+    about twenty minutes each. The tarball is 2.3 MB and one second; composing
+    a plugin set to obtain the same file is 160 s and half a gigabyte, and is
+    the trap panel/test/lumilangprof/quickrun.py already exists to stop people
+    walking into. This is that function, for this suite.
+
+    Order matters: a lab that HAS the firmware's own copy uses it, so what is
+    compiled here is what the panel ships, and the fetch is the last resort
+    rather than the default.
+    """
+    for c in (ROOT / "panel" / "managed_components" / "espressif__cjson" / "cJSON",
+              Path(os.environ.get("IDF_PATH", "/opt/esp/idf")) / "components" / "json" / "cJSON",
+              Path(os.environ.get("CJSON_DIR", "/nonexistent"))):
+        if (c / "cJSON.c").exists():
+            return c, "already here"
+    m = re.search(r"espressif/cjson:\s*\"?\^?([0-9.]+)",
+                  (ROOT / "panel" / "main" / "idf_component.yml").read_text())
+    tag = "v" + m.group(1) if m else "v1.7.19"
+    cache = Path(os.environ.get("LVGLCMP_CACHE", "/tmp/lvglcmp-cjson"))
+    d = cache / f"cJSON-{tag.lstrip('v')}"
+    if not (d / "cJSON.c").exists():
+        cache.mkdir(parents=True, exist_ok=True)
+        tgz = cache / "cjson.tar.gz"
+        urllib.request.urlretrieve(
+            f"https://github.com/DaveGamble/cJSON/archive/refs/tags/{tag}.tar.gz",
+            tgz)
+        # filter="data" refuses members that would escape the destination and
+        # strips links, devices and setuid bits. A GitHub release tarball has
+        # never carried any of those, and "the archive is trusted" is exactly
+        # the assumption that turns an extractall into a foothold.
+        with tarfile.open(tgz) as t:
+            t.extractall(cache, filter="data")
+    if not (d / "cJSON.c").exists():
+        sys.exit(f"fetched {tag} but {d}/cJSON.c is not there")
+    os.environ["CJSON_DIR"] = str(d)
+    return d, f"fetched {tag}"
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -181,13 +228,10 @@ def main():
     outdir = Path(sys.argv[1])
     outdir.mkdir(parents=True, exist_ok=True)
     want = sys.argv[2:] or list(VARIANTS)
-    cj = Path(harness.CJSON)
-    if not (cj / "cJSON.c").exists():
-        sys.exit(f"cJSON is not where harness.py resolves it ({cj}); "
-                 f"set $CJSON_DIR")
+    cj, how = ensure_cjson()
     lib = harness.build_lvgl(quiet=True)
     print(f"cc     {harness.CC}")
-    print(f"cJSON  {cj}")
+    print(f"cJSON  {cj}  ({how})")
     print(f"lvgl   {lib}")
     for v in want:
         for arm in ARMS:
