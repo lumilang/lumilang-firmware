@@ -1,0 +1,492 @@
+#!/usr/bin/env python3
+"""The lvglcmp suite: one command, a stable output, and a ratchet.
+
+    python3 panel/test/lvglcmp/suite.py run   <bindir> [--json OUT]
+    python3 panel/test/lvglcmp/suite.py check <bindir> [--baseline F] [--update]
+    python3 panel/test/lvglcmp/suite.py record <results.json>
+
+`run` measures every scenario in scenarios.json for every arm that scenario
+names and prints one JSON document. `check` does the same and then holds the
+result against the committed baseline, exiting non-zero when a figure has got
+worse by more than its threshold - which is what makes this a suite rather
+than a report. `record` renders a benchmarks/*.yml in the shape MEASURING.md
+asks for.
+
+WHAT IS MEASURED, AND THE BOUNDARY OF EACH FIGURE
+
+  ir          instructions for the one operation, from callgrind with
+              --toggle-collect on a named noinline wrapper. Exact,
+              deterministic, and NOT a time: an x86-64 instruction is not an
+              esp32 instruction and neither is a cycle. Host tier.
+  ram_live    bytes this arm's own code holds when the operation is over.
+              cmp_heap.c wraps the allocator, so this is counted rather than
+              sampled. EXCLUDES LVGL's pool (a shared object, unwrapped) and
+              the harness's own scratch (allocated outside the account).
+  ram_peak    the high-water of the same, DURING the operation. Different from
+              ram_live and it is the number that sizes a product: a render
+              parses the incoming document before it releases the outgoing
+              one, so the endpoint is not the maximum.
+  pool_used   LVGL's pool when the operation is over, from lv_mem_monitor().
+  pool_max    its high-water mark. Internal DRAM on the target, 96 KB.
+  bss, data   the arm's own static internal DRAM, from `size -A` over its
+              objects. Per arm, not per scenario.
+
+WHAT IS NOT MEASURED HERE
+
+  No wall-clock and no frame rate. Host instructions are not cycles; the seam
+  for a QEMU cycle count is `--icount` at that tier and it is deliberately not
+  built now. MEASURING.md's rule is that a figure carries what it counted, and
+  a time taken here would carry a lie.
+
+DETERMINISM
+
+  All 164 figures were identical across four consecutive runs, including one
+  after a full recompile and relink: zero movement, not "within noise". The
+  thresholds below are therefore not a noise floor - they are how much a real
+  change is allowed to cost before somebody has to argue for it. They carry an
+  absolute floor as well as a relative one because allocator placement is the
+  one thing that could move a byte figure on a different machine or libc, and
+  it has not been observed to here.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent.parent
+SCENARIOS = HERE / "scenarios.json"
+BASELINE = HERE / "baseline.json"
+
+# How much worse a figure may get before `check` fails, per metric.
+#
+# Instructions are exact, so 2% is not noise - it is a real regression that is
+# small. The byte figures move by tens of bytes on a relink (allocator
+# placement), so their floor is absolute as well as relative: a change has to
+# beat BOTH to count.
+THRESHOLDS = {
+    "ir":        {"rel": 0.02, "abs": 0},
+    "ram_live":  {"rel": 0.02, "abs": 64},
+    "ram_peak":  {"rel": 0.02, "abs": 64},
+    "pool_used": {"rel": 0.02, "abs": 128},
+    "pool_max":  {"rel": 0.02, "abs": 128},
+    "bss":       {"rel": 0.01, "abs": 16},
+    "data":      {"rel": 0.01, "abs": 16},
+}
+
+
+def sh(argv):
+    r = subprocess.run(argv, capture_output=True, text=True)
+    return r.stdout, r.stderr, r.returncode
+
+
+def at(lines, tag):
+    out = []
+    for ln in lines.splitlines():
+        if ln.startswith("@@" + tag + " "):
+            out.append(json.loads(ln[len(tag) + 3:]))
+    return out
+
+
+def refuse_the_mock(binary):
+    """No figure below this line is taken until the binary is real LVGL.
+
+    build.py refuses at compile and link time; this covers a binary somebody
+    built by hand and dropped in the directory. A share against
+    panel/test/lvmock has a denominator that does not exist - cJSON reads 3.3%
+    against real LVGL and 28.5% against the mock, at the same absolute cost -
+    so this is an exit, not a warning.
+    """
+    out, _, rc = sh(["nm", "-C", str(binary)])
+    if rc:
+        sys.exit(f"{binary}: cannot read symbols; refusing to measure")
+    if any("lvmock_" in ln for ln in out.splitlines()):
+        sys.exit(f"{binary} is linked against panel/test/lvmock. Refusing to "
+                 f"measure: the mock fakes away the layout and the style "
+                 f"cascade, which are most of a render.")
+
+
+def argv_for(sc, binary, tmp, fb=None):
+    a = [str(binary), "--screen", sc["screen"], "--n", str(sc.get("n", 1)),
+         "--op", sc["op"]]
+    if "scroll" in sc:
+        a += ["--scroll", str(sc["scroll"])]
+    if "cycles" in sc:
+        a += ["--cycles", str(sc["cycles"])]
+    if sc["op"] == "swap":
+        a += ["--swap-to", sc.get("swap_to", "grid"),
+              "--swap-n", str(sc.get("swap_n", 24))]
+    if "doc" in sc:
+        a += ["--doc", str(ROOT / sc["doc"])]
+        if "state" in sc:
+            p = Path(tmp) / (sc["id"] + ".state")
+            p.write_text(sc["state"])
+            a += ["--state-file", str(p)]
+    if fb:
+        a += ["--fb", fb]
+    return a
+
+
+TOGGLE = {"build": "bench_build", "update": "bench_update",
+          "scroll": "bench_scroll", "swap": "bench_swap",
+          "cycle": "bench_build"}
+CG = re.compile(r"^\s*([\d,]+)\s")
+
+
+def instructions(sc, binary, tmp):
+    outf = f"{tmp}/cg.out"
+    argv = (["valgrind", "--tool=callgrind",
+             f"--toggle-collect={TOGGLE[sc['op']]}",
+             f"--callgrind-out-file={outf}", "--quiet"] +
+            argv_for(sc, binary, tmp))
+    _, _, rc = sh(argv)
+    if rc:
+        return None
+    ann, _, rc = sh(["callgrind_annotate", "--threshold=0", outf])
+    if rc:
+        return None
+    for ln in ann.splitlines():
+        if "PROGRAM TOTALS" in ln:
+            m = CG.match(ln)
+            if m:
+                return int(m.group(1).replace(",", ""))
+    return None
+
+
+def measure(sc, arm, bindir, tmp):
+    binary = bindir / f"cmp.{arm}.os"
+    fb = f"{tmp}/{sc['id']}.{arm}.fb"
+    out, err, rc = sh(argv_for(sc, binary, tmp, fb))
+    if rc:
+        return {"error": (err.strip()[-300:] or f"exit {rc}")}
+    ram = at(out, "RAM")
+    pool = at(out, "POOL")
+    row = {
+        "fb": hashlib.sha256(Path(fb).read_bytes()).hexdigest()[:16],
+        "ram_live": ram[-1]["live"] if ram else None,
+        "ram_peak": max(r["peak"] for r in ram) if ram else None,
+        "allocs": ram[-1]["allocs"] if ram else None,
+        "pool_used": pool[-1]["used"] if pool else None,
+        "pool_max": max(p["max_used"] for p in pool) if pool else None,
+        "pool_frag": pool[-1]["frag_pct"] if pool else None,
+        "pool_biggest": pool[-1]["biggest"] if pool else None,
+        "refused": bool(at(out, "REFUSED")),
+    }
+    row["ir"] = instructions(sc, binary, tmp)
+    return row
+
+
+def sections(bindir, arm):
+    """Static internal DRAM, per arm, from the arm's own objects.
+
+    `.data.rel.ro` is excluded: it exists only because the host build is
+    position-independent, and those tables are const and land in flash on the
+    target. Counting it would put a host artefact in a DRAM column.
+    """
+    objdir = bindir / f"obj.{arm}.os"
+    own = {"bss": 0, "data": 0, "text": 0}
+    shared = {"cmp_main", "cmp_stub", "cmp_tree", "cmp_heap", "png_write"}
+    for o in sorted(objdir.glob("*.o")):
+        if o.stem in shared or o.stem.startswith("hearth_") \
+                or o.stem.startswith("icons_"):
+            continue
+        out, _, rc = sh(["size", "-A", str(o)])
+        if rc:
+            continue
+        for ln in out.splitlines():
+            p = ln.split()
+            if len(p) < 2 or not p[0].startswith("."):
+                continue
+            try:
+                n = int(p[1])
+            except ValueError:
+                continue
+            if p[0] == ".bss":
+                own["bss"] += n
+            elif p[0] in (".data", ".data.rel"):
+                own["data"] += n
+            elif p[0] == ".text":
+                own["text"] += n
+    return own
+
+
+def run(bindir, quick=False):
+    tmp = "/tmp/lvglcmp-suite"
+    Path(tmp).mkdir(parents=True, exist_ok=True)
+    plan = json.loads(SCENARIOS.read_text())["scenarios"]
+    if quick:
+        plan = plan[:4]
+
+    have = [a for a in ("lumilang", "raw", "fastpath")
+            if (bindir / f"cmp.{a}.os").exists()]
+    for a in have:
+        refuse_the_mock(bindir / f"cmp.{a}.os")
+
+    res = {
+        "taken": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "tier": "host x86-64, real LVGL at the target's CONFIG_LV_* block "
+                "(96 KB pool, LV_COLOR_DEPTH 16), -Os",
+        "arms": have,
+        "sections": {a: sections(bindir, a) for a in have},
+        "scenarios": {},
+        "identity": [],
+    }
+    for sc in plan:
+        arms = [a for a in sc["arms"] if a in have]
+        if not arms:
+            continue
+        row = {a: measure(sc, a, bindir, tmp) for a in arms}
+        res["scenarios"][sc["id"]] = {"why": sc["why"], "arms": row}
+
+        # The premise. Two or more arms drawing one screen must produce one
+        # framebuffer; a scenario that says otherwise says why, in data.
+        if len(arms) > 1 and sc.get("expect_identical", True):
+            seen = {}
+            for a in arms:
+                fb = row[a].get("fb")
+                if fb:
+                    seen.setdefault(fb, []).append(a)
+            if len(seen) > 1:
+                res["identity"].append(
+                    sc["id"] + ": " +
+                    ", ".join(f"{'+'.join(v)}={k}" for k, v in seen.items()))
+        print(f"  {sc['id']}", file=sys.stderr)
+    return res
+
+
+def flatten(res):
+    """One flat {key: number} view, which is what a ratchet can diff."""
+    flat = {}
+    for arm, sec in res["sections"].items():
+        for k, v in sec.items():
+            flat[f"section/{arm}/{k}"] = v
+    for sid, sc in res["scenarios"].items():
+        for arm, row in sc["arms"].items():
+            for k in ("ir", "ram_live", "ram_peak", "pool_used", "pool_max"):
+                v = row.get(k)
+                if isinstance(v, int):
+                    flat[f"{sid}/{arm}/{k}"] = v
+    return flat
+
+
+def check(res, baseline):
+    """Worse by more than its threshold is a failure; better is reported.
+
+    A missing key is reported and not failed - adding a scenario should not
+    go red - but a key that used to exist and does not any more IS a failure,
+    because that is how a suite quietly stops covering something.
+    """
+    now, was = flatten(res), baseline["figures"]
+    regressed, improved, gone, new = [], [], [], []
+    for k, old in was.items():
+        if k not in now:
+            gone.append(k)
+            continue
+        cur = now[k]
+        metric = k.rsplit("/", 1)[-1]
+        t = THRESHOLDS.get(metric, {"rel": 0.02, "abs": 0})
+        slack = max(old * t["rel"], t["abs"])
+        if cur > old + slack:
+            regressed.append(f"{k}: {old:,} -> {cur:,} "
+                             f"(+{cur - old:,}, +{100 * (cur - old) / max(old, 1):.1f}%)")
+        elif cur < old - slack:
+            improved.append(f"{k}: {old:,} -> {cur:,} "
+                            f"({cur - old:,}, {100 * (cur - old) / max(old, 1):.1f}%)")
+    for k in now:
+        if k not in was:
+            new.append(k)
+    return regressed, improved, gone, new
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("mode", choices=("run", "check", "record"))
+    ap.add_argument("arg", help="the build directory, or for `record` a "
+                                "results JSON")
+    ap.add_argument("--json", help="write the results here as well as stdout")
+    ap.add_argument("--baseline", default=str(BASELINE))
+    ap.add_argument("--update", action="store_true",
+                    help="check: write the measured figures back as the new "
+                         "baseline. A deliberate act with a diff, which is "
+                         "what makes moving a number reviewable.")
+    ap.add_argument("--quick", action="store_true",
+                    help="the first four scenarios only")
+    a = ap.parse_args()
+
+    if a.mode == "record":
+        print(record(json.loads(Path(a.arg).read_text())))
+        return 0
+
+    res = run(Path(a.arg), a.quick)
+    if a.json:
+        Path(a.json).write_text(json.dumps(res, indent=1) + "\n")
+
+    if a.mode == "run":
+        print(json.dumps(res, indent=1))
+        if res["identity"]:
+            sys.stderr.write("\nFRAMEBUFFERS DIFFER where the scenario said "
+                             "they must not:\n  " +
+                             "\n  ".join(res["identity"]) + "\n")
+            return 1
+        return 0
+
+    if a.update:
+        Path(a.baseline).write_text(json.dumps(
+            {"taken": res["taken"], "tier": res["tier"],
+             "figures": flatten(res)}, indent=1, sort_keys=True) + "\n")
+        print(f"baseline written: {a.baseline}")
+        return 0
+
+    base = json.loads(Path(a.baseline).read_text())
+    regressed, improved, gone, new = check(res, base)
+    for label, rows in (("REGRESSED", regressed), ("improved", improved),
+                        ("no longer measured", gone), ("new", new)):
+        if rows:
+            print(f"\n{label}:")
+            for r in rows:
+                print(f"  {r}")
+    if res["identity"]:
+        print("\nFRAMEBUFFERS DIFFER:")
+        for r in res["identity"]:
+            print(f"  {r}")
+    bad = bool(regressed or gone or res["identity"])
+    print(f"\n{len(flatten(res))} figures, {len(regressed)} regressed, "
+          f"{len(improved)} improved, {len(gone)} no longer measured — "
+          f"{'FAIL' if bad else 'ok'}")
+    return 1 if bad else 0
+
+
+def record(res):
+    """The results, in the shape MEASURING.md asks a committed record to take.
+
+    Rendered rather than hand-written so that the figures in the record and
+    the figures in the run cannot drift apart - which is the failure that file
+    spends its first case on.
+    """
+    f = flatten(res)
+    return RECORD.format(
+        taken=res["taken"][:10],
+        keypad_ir=f.get("keypad-build/lumilang/ir", 0),
+        keypad_raw=f.get("keypad-build/raw/ir", 0),
+        swap_peak=f.get("screen-swap/lumilang/ram_peak", 0),
+        swap_live=f.get("screen-swap/lumilang/ram_live", 0),
+        bss=f.get("section/lumilang/bss", 0),
+        n=len(f))
+
+
+RECORD = """id: lvglcmp-suite
+title: What a LumiLang document costs against the same screen written by hand
+taken: {taken}
+by: the lvglcmp suite (panel/test/lvglcmp/suite.py), for the lumilang cost question
+
+why: >
+  Whether a screen should be sent as a document or compiled in is a per-screen
+  decision nobody could make with a number, because no number existed. This is
+  that number, per screen and per operation, on the two scarce resources -
+  internal DRAM and the LVGL pool - plus instructions as the deterministic
+  backbone. The decision waiting on it is which screens stay hand-written.
+
+measured: >
+  Per scenario and per arm: instructions for one operation; bytes of system
+  heap held and peak during it; LVGL pool used and high-water; and per arm,
+  static .bss/.data. {n} figures.
+unit: instructions, and bytes
+
+boundary: >
+  Instructions are callgrind Ir for the named operation only, via
+  --toggle-collect on a noinline wrapper - not a process. Heap is counted, not
+  sampled: cmp_heap.c wraps malloc/free/realloc/calloc/strdup, so it is every
+  allocation in the objects the binary links - lumilang.c, cJSON, the theme, the
+  arm - and it EXCLUDES LVGL, which is a shared object and unwrapped, and the
+  harness's own scratch, which is allocated outside the account. LVGL's 96 KB
+  pool is reported separately from lv_mem_monitor(). .data excludes
+  .data.rel.ro, which exists only because the host build is
+  position-independent and is const, flash-resident, on the target. No time
+  and no frame rate is measured: host instructions are not cycles.
+
+outcome: measured
+value: >
+  keypad build {keypad_ir} Ir against {keypad_raw} hand-written; a screen swap
+  peaks at {swap_peak} bytes of heap against {swap_live} resting; {bss} bytes
+  of static .bss for the renderer. The full table is in the artifacts.
+unmeasurable_because: n/a
+
+baseline: >
+  Each figure's other end is the `raw` arm in the same scenario - the same
+  screen written by hand, drawing a byte-identical framebuffer. That identity
+  is asserted by the suite, not assumed: a scenario whose arms disagree fails
+  the run.
+
+where:
+  host: a tinylab (esp32-lab-*), host tier - no QEMU, no board
+  target: host x86-64, standing in for the panel; see doubt.error_sources
+  toolchain: cc (Ubuntu 13.3.0), LVGL 9.4.0 from panel/managed_components
+  tree: see artifacts; the suite records its own commit in the results JSON
+  config: plugin/host/lv_target_config.h - the target's own CONFIG_LV_* block,
+    96 KB pool, LV_COLOR_DEPTH 16 - compiled -Os
+  asserted: the LVGL configuration is read out of the generated header the
+    firmware's sdkconfig produced, not from flags; the binary is checked for
+    lvmock symbols before any figure is taken
+
+how: |
+  python3 panel/test/lvglcmp/build.py /prof/bin os
+  python3 panel/test/lvglcmp/suite.py run /prof/bin
+
+negative_control: >
+  Three, and each was run in both directions. Pointing -I at panel/test/lvmock
+  produces a compile error rather than a plausible number; a binary carrying
+  lvmock symbols is refused before measurement; and a scenario whose arms draw
+  different pixels fails the run - which it did, catching a real virt_resync()
+  bug rather than reporting a ratio off two different screens. The suite has
+  been seen red.
+
+doubt:
+  confidence: medium — exact and bit-reproducible, but host figures informing a decision about a 32-bit target
+  assumed: >
+    That instruction counts and byte counts carry between tiers where times do
+    not; and that the raw arm is what a competent person would write, which is
+    one person's judgement and the softest thing here.
+  not_controlled: >
+    Allocator placement, which can move byte figures by tens of bytes on a
+    relink - measured at zero movement across four runs including a full
+    rebuild, but not guaranteed on another machine or libc. And the host's
+    64-bit pointers, which inflate every heap figure against the target.
+  error_sources: >
+    The heap figures are 64-bit; on the target the same documents measured
+    7.9-8.1 bytes per document byte against 12-14 here, because sizeof(cJSON)
+    is 40 rather than 64. A measured region that stops in a different place in
+    two arms silently biases every ratio - that happened once already, with
+    LVGL's layout pass inside one arm's region and outside the other's, and it
+    is why the region now carries a postcondition. And the raw arm is one
+    person's idea of hand-written code; a better one would narrow every gap.
+
+invalidated_by: >
+  Any change to panel/main/lumilang.c, to LVGL, to CONFIG_LV_MEM_SIZE_KILOBYTES,
+  or to the optimisation level. The suite is the re-derivation, so the answer
+  to all of these is to run it.
+
+rederived_by: >
+  python3 panel/test/lvglcmp/suite.py check /prof/bin - which also fails when
+  a figure has got worse by more than its stated threshold.
+
+committed_because: >
+  The per-screen hand-write-or-send decision rests on these numbers and will
+  be argued about later; and the ratchet needs a committed baseline to be a
+  ratchet at all.
+
+cites: [DEV-3, CAP-1, UI-15]
+
+artifacts: >
+  ~/research/reports/bench-suite.md and the results JSON beside it;
+  panel/test/lvglcmp/baseline.json is the committed baseline the ratchet reads.
+"""
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,62 @@
+#pragma once
+/*
+ * The seam between the driver and the two arms.
+ *
+ * One driver, two arms, one framebuffer. `cmp_main.c` owns the display, the
+ * clock, the pool sampling and the dump; an arm owns nothing but "put this
+ * screen up". That split is what makes the comparison a comparison: every
+ * line outside the arm is identical in both binaries, so a difference in a
+ * figure is a difference in the arm.
+ *
+ * The arms are:
+ *   arm_lumilang.c  a LumiLang document, parsed and built by panel/main/lumilang.c
+ *   arm_raw.c    the same screen written by hand against the LVGL C API
+ *
+ * They are never linked together. Two binaries, because half the question is
+ * what each arm costs in .bss/.data/.text, and one binary carrying both
+ * cannot answer that.
+ */
+#include <stdbool.h>
+
+typedef enum { SCREEN_VALUE = 0, SCREEN_GRID, SCREEN_LIST } cmp_screen_t;
+
+/* Which arm this binary is, for the dump header. */
+const char *arm_name(void);
+
+/* One-time, before any screen. Fonts, styles a hand-written screen would
+ * build once, the theme. Outside every measured region on purpose: it is a
+ * fixed cost and the fixed/per-screen split is the report's whole point, so
+ * it is measured separately rather than smeared into the first build. */
+void arm_init(void);
+
+/* Everything that is not the render: generating the document text for the
+ * lumilang arm, filling the item table for the raw one. Outside the measured
+ * region, because on a panel the document arrives from the server and is not
+ * built by the device. */
+void arm_prepare(cmp_screen_t screen, int n);
+
+/* A shipped document and its state, off the disk, instead of a generated one.
+ * Only the lumilang arm answers this - there is no hand-written twin for
+ * `calculator.lumi.json` - so a scenario that uses it runs one arm and the
+ * identity check knows to skip it rather than pretend to compare. */
+void arm_set_files(const char *doc, const char *state);
+
+/* The three measured operations. */
+void arm_build(void);              /* first build: nothing on the glass yet */
+void arm_update(int step);         /* one state change */
+void arm_scroll(int px);           /* one scroll step, SCREEN_LIST only */
+
+/* One document replacing another, which is the case retained memory bites in:
+ * the outgoing screen's document is still held while the incoming one is
+ * parsed. Distinct from arm_build() because a first build has nothing to
+ * replace, and distinct from arm_update() because the document text changes,
+ * which takes every renderer off every fast path it has. */
+void arm_swap(cmp_screen_t to, int n);
+
+/* Put the screen down and release everything the arm holds for it, so the
+ * pool can be asked whether it came back. */
+void arm_teardown(void);
+
+/* How many widgets the arm believes it built, for the sanity check that the
+ * two arms built the same screen. -1 if the arm does not count. */
+int arm_nodes(void);

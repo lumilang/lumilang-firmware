@@ -1,0 +1,64 @@
+{
+  "_comment": [
+    "The suite, as data. Adding a scenario is an edit here, not a patch to C.",
+    "",
+    "`arms` names who runs it. Two arms means the framebuffers must hash",
+    "identically and suite.py fails if they do not; one arm means there is no",
+    "hand-written twin to compare against - which is true of every shipped",
+    "document - and the identity check knows to skip rather than pretend.",
+    "",
+    "`doc`/`state` take a scenario off the generated screens and onto a real",
+    "one. Those answer 'what does the product cost'; the synthetic screens",
+    "answer 'what does the abstraction cost', and the suite wants both."
+  ],
+  "scenarios": [
+    { "id": "clock-build",   "screen": "value", "n": 1,  "op": "build",
+      "arms": ["lumilang", "raw", "fastpath"],
+      "why": "first build of the state-render case - a label and a changing value" },
+
+    { "id": "clock-change",  "screen": "value", "n": 1,  "op": "update",
+      "arms": ["lumilang", "raw", "fastpath"],
+      "why": "the clock's twice-a-second state change, which is where main rebuilds a whole tree to move six characters" },
+
+    { "id": "keypad-build",  "screen": "grid",  "n": 24, "op": "build",
+      "arms": ["lumilang", "raw", "fastpath"],
+      "why": "the build case at the shipped keypad's order of magnitude" },
+
+    { "id": "keypad-change", "screen": "grid",  "n": 24, "op": "update",
+      "arms": ["lumilang", "raw", "fastpath"],
+      "why": "one key pressed: a readout moves and nothing else does" },
+
+    { "id": "list-build",    "screen": "list",  "n": 50, "op": "build",
+      "arms": ["lumilang", "raw", "fastpath"],
+      "why": "a virtualised each against a hand-written recycler - the same algorithm, interpreted against compiled" },
+
+    { "id": "list-scroll",   "screen": "list",  "n": 50, "op": "scroll",
+      "scroll": 120, "arms": ["lumilang", "raw", "fastpath"],
+      "expect_identical": false,
+      "why": "one scroll step. The arms do NOT agree here and that is a known lumilang bug, not a harness fault: virt_resync() lays its realised window out from the container's content origin, so a list longer than its window scrolls one prefetch margin wrong. The scenario is kept, and kept red, so the day it starts matching is visible." },
+
+    { "id": "screen-swap",   "screen": "grid",  "n": 24, "op": "swap",
+      "swap_to": "grid", "swap_n": 39, "arms": ["lumilang", "raw", "fastpath"],
+      "why": "one document replacing another. The case retained memory bites in: the outgoing document is still held while the incoming one is parsed, so the PEAK is what has to fit, not the endpoint." },
+
+    { "id": "app-open-close", "screen": "grid", "n": 24, "op": "cycle",
+      "cycles": 3, "arms": ["lumilang", "raw", "fastpath"],
+      "why": "open, close, open. Does the pool come back, and does anything creep across three of them" },
+
+    { "id": "pool-worst",    "screen": "grid",  "n": 60, "op": "build",
+      "arms": ["lumilang", "raw", "fastpath"],
+      "why": "the worst-case pool screen this panel can still put up - 63,544 of 96 KB. The next step up is refused by lumilang and a segfault in the raw arm." },
+
+    { "id": "shipped-clock", "screen": "value", "n": 1,  "op": "build",
+      "arms": ["lumilang", "fastpath"],
+      "doc": "plugin/plugins/clock-face/clock.lumi.json",
+      "state": "{\"time\":\"10:20\",\"note\":\"Tuesday\"}",
+      "why": "the document the fleet actually ships for the clock, not a synthetic stand-in" },
+
+    { "id": "shipped-keypad", "screen": "value", "n": 1, "op": "build",
+      "arms": ["lumilang", "fastpath"],
+      "doc": "plugin/plugins/calculator/calculator.lumi.json",
+      "state": "{\"readout\":\"0\"}",
+      "why": "the shipped calculator document, which is the screen every published figure about lumilang's cost has been taken on" }
+  ]
+}

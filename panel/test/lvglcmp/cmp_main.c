@@ -1,0 +1,374 @@
+/*
+ * lvglcmp — what does a server-driven screen cost against the same screen
+ * written by hand?
+ *
+ * Two binaries are built from this file. Both link the same real LVGL, at the
+ * target's own CONFIG_LV_* block, into the same lump-of-memory display, and
+ * both end by writing the same framebuffer out. The only difference is which
+ * arm is linked (see cmp_arm.h):
+ *
+ *   cmp.lumilang   panel/main/lumilang.c parses a LumiLang document and builds the tree
+ *   cmp.raw     the same tree, written out as lv_*() calls
+ *
+ * The rule the whole exercise rests on: **the framebuffers must be identical,
+ * byte for byte**. If a pixel differs the two arms did not draw the same
+ * screen and no ratio taken off them means anything. --fb writes the raw RGB
+ * so a hash can say so without a decoder in the loop; --png is for eyes.
+ *
+ * Everything here is deliberately shared between the arms, so that a
+ * difference in any figure is a difference in the arm and not in the harness.
+ */
+#include <malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "lvgl.h"
+
+/* NOT panel/test/lvmock. The mock is a unit-test fixture for lumilang.c's own
+ * arithmetic and it charges a flat 256 bytes a widget, does no layout and
+ * does no rasterisation - about 93% of a real render is simply absent from
+ * it. Measured, same code, same input: cJSON's lookups are 3.3% of a render
+ * against real LVGL and 28.5% against the mock, at the same absolute cost.
+ * One of those numbers sends you to the wrong file with a citation.
+ *
+ * Real LVGL's lvgl.h defines LVGL_VERSION_MAJOR (lv_version.h); the mock's
+ * does not, so an include path that resolved to the mock stops the build
+ * here rather than producing a plausible number. build.py and run.py carry
+ * the link-time and run-time halves of the same refusal. */
+#if !defined(LVGL_VERSION_MAJOR)
+#error "lvglcmp is linked against something that is not real LVGL (no LVGL_VERSION_MAJOR). \
+A benchmark against panel/test/lvmock has a fictional denominator: it fakes away the \
+layout and the style cascade, which are most of a render. Point -I at \
+panel/managed_components/lvgl__lvgl or $LVGL_DIR."
+#endif
+
+#include "cmp_arm.h"
+#include "cmp_heap.h"
+#include "esp_timer.h"
+#include "png_write.h"
+
+void cmp_dump_tree(void);
+
+/* ------------------------------------------------------------- display */
+
+static uint8_t *s_rgb;                 /* the "panel": w*h*3, top row first */
+static int s_w, s_h;
+static lv_display_t *s_disp;
+static void *s_buf;
+
+/* Byte-for-byte the conversion plugin/host/render/host_render.c does, so a
+ * frame off this harness and a frame off the tier-2 renderer are the same
+ * picture of the same screen. LVGL hands back LV_COLOR_DEPTH 16; the 5/6-bit
+ * to 8-bit expansion replicates the high bits, which is what a panel does. */
+static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
+{
+    int aw = (int) lv_area_get_width(area);
+    for (int y = area->y1; y <= area->y2; y++) {
+        const uint16_t *src = (const uint16_t *) px + (size_t) (y - area->y1) * aw;
+        for (int x = area->x1; x <= area->x2; x++) {
+            uint16_t v = src[x - area->x1];
+            uint8_t r = (uint8_t) ((v >> 11) & 0x1f);
+            uint8_t g = (uint8_t) ((v >> 5) & 0x3f);
+            uint8_t b = (uint8_t) (v & 0x1f);
+            uint8_t *o = s_rgb + ((size_t) y * s_w + x) * 3;
+            o[0] = (uint8_t) ((r << 3) | (r >> 2));
+            o[1] = (uint8_t) ((g << 2) | (g >> 4));
+            o[2] = (uint8_t) ((b << 3) | (b >> 2));
+        }
+    }
+    lv_display_flush_ready(disp);
+}
+
+static uint32_t tick_cb(void)
+{
+    return (uint32_t) (esp_timer_get_time() / 1000);
+}
+
+static void display_open(int w, int h)
+{
+    s_w = w;
+    s_h = h;
+    s_rgb = cmp_heap_untracked_zeroed((size_t) w * h, 3);
+    s_buf = cmp_heap_untracked((size_t) w * h * 2);
+    /* This harness exists partly to tell a clean refusal from a crash, so it
+     * must not be a source of crashes it cannot distinguish from an arm's.
+     * A NULL here is the harness failing, said in those words. */
+    if (!s_rgb || !s_buf) {
+        fprintf(stderr, "lvglcmp: no memory for a %dx%d framebuffer "
+                        "(this is the harness, not an arm)\n", w, h);
+        exit(5);
+    }
+    s_disp = lv_display_create(w, h);
+    lv_display_set_flush_cb(s_disp, flush_cb);
+    lv_display_set_buffers(s_disp, s_buf, NULL, (uint32_t) w * h * 2,
+                           LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_default(s_disp);
+}
+
+/* ---------------------------------------------------------------- pool */
+
+/* The LVGL pool is the second scarce thing on this board (96 KB of internal
+ * DRAM, CONFIG_LV_MEM_SIZE_KILOBYTES), and a single high-water number is the
+ * least interesting thing about it. Every sample carries the four figures
+ * lv_mem_monitor() has: what is used, what the high-water mark is, how
+ * fragmented the free space is, and how big the largest free block still is.
+ * A pool with 40 KB free and no contiguous 2 KB refuses a render anyway. */
+static void pool(const char *tag)
+{
+    lv_mem_monitor_t m;
+    lv_mem_monitor(&m);
+    printf("@@POOL {\"tag\":\"%s\",\"used\":%u,\"free\":%u,\"max_used\":%u,"
+           "\"biggest\":%u,\"total\":%u,\"frag_pct\":%u,\"used_cnt\":%u}\n",
+           tag, (unsigned) (m.total_size - m.free_size), (unsigned) m.free_size,
+           (unsigned) m.max_used, (unsigned) m.free_biggest_size,
+           (unsigned) m.total_size, (unsigned) m.frag_pct,
+           (unsigned) m.used_cnt);
+    fflush(stdout);
+}
+
+/* The system heap, which on the target is ESP internal DRAM and is where
+ * everything the pool does not hold lives: cJSON's parse tree, the document
+ * text lumilang.c retains so a refused render can be undone, whatever the raw
+ * arm keeps. glibc's mallinfo2 is a point sample of exactly that, in the
+ * process, with no tool under it - which is what makes it cheap enough to
+ * take at every step.
+ *
+ * BOTH counters, and this is not tidiness. `uordblks` is the main arena only:
+ * glibc serves anything past M_MMAP_THRESHOLD (128 KB by default) with mmap
+ * and counts it in `hblkhd` instead, so a figure that reported `uordblks`
+ * alone would be blind to exactly the large allocations a harness makes for
+ * itself. `total` is the sum and is what a delta should be taken on; the two
+ * are printed separately so a reader can see WHICH of them moved, and the
+ * report leans on that: the document-generation buffers this harness holds
+ * are mmap'd and constant, and `mmapped` staying flat across a render is the
+ * evidence for that rather than an assertion about it. */
+/* The exact figure, from cmp_heap.c's wrapped allocator: what this harness's
+ * own code holds right now, and the highest it went since the last mark. The
+ * peak is the number that sizes a product - a render parses a new document
+ * before it frees the old one, so the endpoint is not the maximum - and it is
+ * counted rather than sampled, so it cannot be missed by looking at the wrong
+ * moment. */
+static void heap(const char *tag)
+{
+    cmp_heap_t h;
+    cmp_heap_read(&h);
+    printf("@@RAM {\"tag\":\"%s\",\"live\":%zu,\"peak\":%zu,\"allocs\":%zu}\n",
+           tag, h.live, h.peak, h.calls);
+    struct mallinfo2 mi = mallinfo2();
+    printf("@@HEAP {\"tag\":\"%s\",\"used\":%zu,\"arena_used\":%zu,"
+           "\"mmapped\":%zu,\"blocks\":%zu,\"arena\":%zu}\n",
+           tag, (size_t) mi.uordblks + (size_t) mi.hblkhd,
+           (size_t) mi.uordblks, (size_t) mi.hblkhd,
+           (size_t) mi.hblks + (size_t) mi.ordblks, (size_t) mi.arena);
+    fflush(stdout);
+}
+
+/* ------------------------------------------------- the measured regions */
+
+/* Each of the three is its own named, never-inlined function so that
+ * callgrind's --toggle-collect can be pointed at one operation rather than at
+ * a process. The profiling skill asks for exactly this and it is the
+ * difference between "50 renders" and "50 renders plus a start-up". */
+__attribute__((noinline)) static void bench_build(void)
+{
+    arm_build();
+}
+
+__attribute__((noinline)) static void bench_update(int step)
+{
+    arm_update(step);
+}
+
+__attribute__((noinline)) static void bench_scroll(int px)
+{
+    arm_scroll(px);
+}
+
+__attribute__((noinline)) static void bench_swap(cmp_screen_t to, int n)
+{
+    arm_swap(to, n);
+}
+
+/* A frame, drawn. Separated from the build because they are different
+ * questions: building the tree is the arm's cost, drawing it is LVGL's, and
+ * the drawing is identical between the arms by construction (identical
+ * framebuffers is the premise). */
+__attribute__((noinline)) static void bench_draw(void)
+{
+    lv_refr_now(s_disp);
+}
+
+static void settle(int64_t to_ms)
+{
+    int64_t now_ms = esp_timer_get_time() / 1000;
+    for (int64_t t = now_ms; t < to_ms; t += 16) {
+        host_clock_set_us((t + 16 < to_ms ? t + 16 : to_ms) * 1000);
+        lv_timer_handler();
+    }
+}
+
+/* -------------------------------------------------------------- driver */
+
+static void usage(void)
+{
+    fprintf(stderr,
+        "usage: cmp --screen value|grid|list [--n N] [--size WxH]\n"
+        "           [--op build|update|scroll|swap|cycle|ladder] [--iters K]\n"
+        "           [--cycles K] [--scroll PX] [--fb FILE] [--png FILE] [--tree]\n"
+        "           [--swap-to value|grid|list] [--swap-n N]\n"
+        "           [--doc FILE] [--state-file FILE]\n");
+}
+
+static cmp_screen_t screen_of(const char *s)
+{
+    if (!strcmp(s, "value")) return SCREEN_VALUE;
+    if (!strcmp(s, "grid"))  return SCREEN_GRID;
+    if (!strcmp(s, "list"))  return SCREEN_LIST;
+    fprintf(stderr, "no screen '%s'\n", s);
+    exit(2);
+}
+
+int main(int argc, char **argv)
+{
+    const char *screen_s = "value", *fb = NULL, *png = NULL, *op = "build";
+    int n = 12, w = 480, h = 320, iters = 1, cycles = 10, scroll_px = 40, tree = 0;
+    const char *swap_to = "grid", *doc_file = NULL, *state_file = NULL;
+    int swap_n = 24;
+
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (!strcmp(a, "--screen") && i + 1 < argc)      screen_s = argv[++i];
+        else if (!strcmp(a, "--n") && i + 1 < argc)      n = atoi(argv[++i]);
+        else if (!strcmp(a, "--op") && i + 1 < argc)     op = argv[++i];
+        else if (!strcmp(a, "--iters") && i + 1 < argc)  iters = atoi(argv[++i]);
+        else if (!strcmp(a, "--cycles") && i + 1 < argc) cycles = atoi(argv[++i]);
+        else if (!strcmp(a, "--scroll") && i + 1 < argc) scroll_px = atoi(argv[++i]);
+        else if (!strcmp(a, "--fb") && i + 1 < argc)     fb = argv[++i];
+        else if (!strcmp(a, "--png") && i + 1 < argc)    png = argv[++i];
+        else if (!strcmp(a, "--tree"))                  tree = 1;
+        else if (!strcmp(a, "--swap-to") && i + 1 < argc) swap_to = argv[++i];
+        else if (!strcmp(a, "--swap-n") && i + 1 < argc)  swap_n = atoi(argv[++i]);
+        else if (!strcmp(a, "--doc") && i + 1 < argc)     doc_file = argv[++i];
+        else if (!strcmp(a, "--state-file") && i + 1 < argc) state_file = argv[++i];
+        else if (!strcmp(a, "--size") && i + 1 < argc) {
+            if (sscanf(argv[++i], "%dx%d", &w, &h) != 2) { usage(); return 2; }
+        } else { usage(); return 2; }
+    }
+    cmp_screen_t screen = screen_of(screen_s);
+
+    heap("pre_lv");
+    lv_init();
+    lv_tick_set_cb(tick_cb);
+    display_open(w, h);
+    host_clock_set_us(0);
+    pool("boot");
+    heap("boot");
+
+    /* The fixed cost, on its own. A hand-written screen sets up its styles
+     * once and a renderer initialises its fonts and theme once; both are paid
+     * before any screen exists and neither is a per-screen cost, so they are
+     * measured here rather than inside the first build. */
+    arm_init();
+    pool("init");
+    heap("init");
+
+    if (doc_file || state_file) arm_set_files(doc_file, state_file);
+    arm_prepare(screen, n);
+    heap("prepared");
+    /* From here the peak is this run's operations, not the fixture's. */
+    cmp_heap_mark();
+
+    printf("@@ARM {\"arm\":\"%s\",\"screen\":\"%s\",\"n\":%d,\"w\":%d,\"h\":%d,"
+           "\"op\":\"%s\",\"iters\":%d}\n", arm_name(), screen_s, n, w, h, op, iters);
+
+    if (!strcmp(op, "cycle")) {
+        /* Does the pool come back? Build, tear down, repeat. A mark that
+         * creeps across identical cycles is a leak into the pool, and it
+         * matters more than any instruction count. Fragmentation is sampled
+         * at the same points because that is the other thing that degrades
+         * with uptime and does not show in a used-bytes figure. */
+        for (int i = 0; i < cycles; i++) {
+            bench_build();
+            settle(1000);
+            bench_draw();
+            printf("@@CYCLE {\"i\":%d,\"phase\":\"up\"}\n", i);
+            pool("up");
+            heap("up");
+            arm_teardown();
+            /* A deleted object is not freed until LVGL's deleted-object list
+             * is processed, which happens in lv_timer_handler(). Without this
+             * the "down" sample would report the tree still resident and
+             * every cycle would look like a leak. */
+            settle((int64_t) (i + 2) * 1000);
+            printf("@@CYCLE {\"i\":%d,\"phase\":\"down\"}\n", i);
+            pool("down");
+            heap("down");
+        }
+    } else if (!strcmp(op, "ladder")) {
+        /* The practical ceiling: keep building the same screen at larger N
+         * until the arm cannot. Reported as the largest N that came up. */
+        for (int k = 1; k <= n; k++) {
+            arm_prepare(screen, k);
+            bench_build();
+            settle(1000);
+            bench_draw();
+            printf("@@LADDER {\"n\":%d,\"nodes\":%d}\n", k, arm_nodes());
+            pool("ladder");
+            arm_teardown();
+            settle((int64_t) (k + 2) * 1000);
+        }
+    } else {
+        bench_build();
+        settle(1000);
+        pool("built");
+        heap("built");
+        bench_draw();
+        pool("drawn");
+
+        if (!strcmp(op, "update")) {
+            for (int i = 0; i < iters; i++) bench_update(i + 1);
+            settle(2000);
+            pool("updated");
+            heap("updated");
+            bench_draw();
+        } else if (!strcmp(op, "swap")) {
+            /* The peak is reset immediately before, so what comes back is the
+             * high-water of the swap alone - which for a renderer that parses
+             * the incoming document before releasing the outgoing one is
+             * strictly higher than either screen's resting cost. */
+            cmp_heap_mark();
+            bench_swap(screen_of(swap_to), swap_n);
+            settle(2000);
+            pool("swapped");
+            heap("swapped");
+            bench_draw();
+        } else if (!strcmp(op, "scroll")) {
+            for (int i = 0; i < iters; i++) bench_scroll(scroll_px);
+            settle(2000);
+            pool("scrolled");
+            heap("scrolled");
+            bench_draw();
+        }
+        printf("@@NODES {\"nodes\":%d}\n", arm_nodes());
+    }
+
+    pool("end");
+    heap("end");
+    if (tree) cmp_dump_tree();
+
+    if (fb) {
+        FILE *f = fopen(fb, "wb");
+        if (!f) { fprintf(stderr, "cannot write %s\n", fb); return 4; }
+        fwrite(s_rgb, 3, (size_t) s_w * s_h, f);
+        fclose(f);
+        printf("@@FB {\"path\":\"%s\",\"bytes\":%zu}\n", fb,
+               (size_t) s_w * s_h * 3);
+    }
+    if (png && !png_write_rgb(png, s_rgb, s_w, s_h)) {
+        fprintf(stderr, "cannot write %s\n", png);
+        return 4;
+    }
+    fflush(stdout);
+    return 0;
+}

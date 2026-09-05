@@ -1,0 +1,131 @@
+/*
+ * Peak heap, counted rather than sampled.
+ *
+ * `mallinfo2()` is a point sample: it says what is held at the moment you ask.
+ * The number that sizes a product is a different one - the *peak during* an
+ * operation, which on this renderer is genuinely higher than the endpoint,
+ * because a render parses a whole cJSON tree and frees the previous one, and
+ * for a moment both exist. A sample taken after the operation cannot see that
+ * and a sample taken during it would have to be lucky.
+ *
+ * So the allocator is wrapped instead. `-Wl,--wrap=malloc` and friends
+ * redirect every call *in the objects this harness links* to the counters
+ * below; a running total and a high-water mark are then exact, deterministic
+ * and free.
+ *
+ * What that boundary includes and excludes, precisely, because it is the whole
+ * value of the figure:
+ *
+ *  - INCLUDED: lumilang.c, cJSON, the theme, and each arm's own allocations -
+ *    everything compiled into this binary. On the target these are the ESP
+ *    internal-DRAM heap.
+ *  - EXCLUDED: LVGL. It is linked as a shared object, so its internal calls
+ *    are not wrapped - including the one that allocates its own 96 KB pool.
+ *    That is deliberate and it is the right split: the pool is measured by
+ *    lv_mem_monitor() and reported separately, and counting it here would add
+ *    a constant to both arms and hide the thing being compared.
+ *  - EXCLUDED: glibc's own internals, which live in libc.so and are likewise
+ *    unwrapped.
+ *
+ * The header is 16 bytes so that what is returned keeps malloc's alignment.
+ * It is charged to neither arm: `bytes` is what the caller asked for.
+ */
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "cmp_heap.h"
+
+void  *__real_malloc(size_t n);
+void   __real_free(void *p);
+void  *__real_realloc(void *p, size_t n);
+void  *__real_calloc(size_t n, size_t m);
+
+typedef struct { size_t size; size_t guard; } hdr_t;
+#define GUARD ((size_t) 0x6c76676c636d7000ull)   /* "lvglcmp\0" */
+
+static cmp_heap_t s_h;
+
+static void took(size_t n)
+{
+    s_h.live += n;
+    s_h.calls++;
+    if (s_h.live > s_h.peak) s_h.peak = s_h.live;
+}
+
+void *__wrap_malloc(size_t n)
+{
+    hdr_t *h = __real_malloc(sizeof(hdr_t) + n);
+    if (!h) return NULL;
+    h->size = n;
+    h->guard = GUARD;
+    took(n);
+    return (void *) (h + 1);
+}
+
+void *__wrap_calloc(size_t n, size_t m)
+{
+    size_t want = n * m;
+    hdr_t *h = __real_malloc(sizeof(hdr_t) + want);
+    if (!h) return NULL;
+    memset(h + 1, 0, want);
+    h->size = want;
+    h->guard = GUARD;
+    took(want);
+    return (void *) (h + 1);
+}
+
+void __wrap_free(void *p)
+{
+    if (!p) return;
+    hdr_t *h = (hdr_t *) p - 1;
+    /* A block this harness did not hand out - anything that reached free()
+     * from an unwrapped translation unit - is passed straight through rather
+     * than decremented, because subtracting a size read out of somebody
+     * else's memory is how an accounting bug becomes a crash. */
+    if (h->guard != GUARD) { __real_free(p); return; }
+    s_h.live -= h->size;
+    h->guard = 0;
+    __real_free(h);
+}
+
+void *__wrap_realloc(void *p, size_t n)
+{
+    if (!p) return __wrap_malloc(n);
+    hdr_t *h = (hdr_t *) p - 1;
+    if (h->guard != GUARD) return __real_realloc(p, n);
+    size_t was = h->size;
+    hdr_t *nh = __real_realloc(h, sizeof(hdr_t) + n);
+    if (!nh) return NULL;
+    nh->size = n;
+    nh->guard = GUARD;
+    s_h.live -= was;
+    took(n);
+    return (void *) (nh + 1);
+}
+
+/* strdup is a libc function that returns a malloc'd block; wrapped so that
+ * what it hands back carries a header like everything else. Unwrapped, its
+ * result would reach __wrap_free() with no guard and be passed through - safe,
+ * but silently outside the account. */
+char *__wrap_strdup(const char *s)
+{
+    size_t n = strlen(s) + 1;
+    char *o = __wrap_malloc(n);
+    if (o) memcpy(o, s, n);
+    return o;
+}
+
+void *cmp_heap_untracked(size_t n) { return __real_malloc(n); }
+
+void *cmp_heap_untracked_zeroed(size_t n, size_t m)
+{
+    size_t want = n * m;
+    void *p = __real_malloc(want);
+    if (p) memset(p, 0, want);
+    return p;
+}
+
+void cmp_heap_read(cmp_heap_t *out) { *out = s_h; }
+
+void cmp_heap_mark(void) { s_h.peak = s_h.live; }

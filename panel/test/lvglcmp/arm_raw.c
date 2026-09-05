@@ -1,0 +1,461 @@
+/*
+ * The raw arm: the same three screens, written by hand against LVGL's C API.
+ *
+ * This is what the panel would carry if these screens were compiled in
+ * instead of sent. It links no renderer, no JSON parser and no theme: the
+ * colours are constants, the sizes are pixel counts a designer's millimetres
+ * were converted to once, at build time, and the state change is a call to
+ * lv_label_set_text() rather than a document.
+ *
+ * The constants below are the *same numbers* the lumilang arm resolves at run
+ * time - the palette dumped by arm_lumilang.c's @@TOKEN lines, and the
+ * millimetre sizes converted at the harness's 150 dpi with lumilang.c's own
+ * round-up rule. They are written out here because that is what hand-written
+ * code does with them, and because the framebuffers have to match byte for
+ * byte or the comparison means nothing.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "lvgl.h"
+
+#include "cmp_arm.h"
+#include "lumilang_fonts.h"          /* the generated faces only; not the theme */
+
+/* --------------------------------------------------------- the palette */
+/* Filled from arm_lumilang.c's @@TOKEN dump; see raw_palette.h. */
+#include "raw_palette.h"
+
+#define C(hex) lv_color_hex(hex)
+
+/* Millimetres, converted once at 150 dpi with the round-up rule in
+ * lumilang.c's mm_to_px(): px = ceil(mm * dpi / 25.4) past a 0.05 px slack. */
+#define PX_0_6MM   4
+#define PX_0_9MM   6
+#define PX_1MM     6
+#define PX_1_5MM   9
+#define PX_9MM    54
+#define PX_14MM   83
+
+static cmp_screen_t s_screen;
+static int s_n;
+static int s_nodes;
+
+/* What the arm keeps so a state change can be one call instead of a rebuild:
+ * the two labels the value screen updates, the grid's readout, and - for the
+ * list - a recycler's worth of row widgets. This is the raw arm's own
+ * bookkeeping and it is charged to it.
+ *
+ * The list holds **visible rows plus three**, not one widget per row. That is
+ * what a competent hand-written long list does (it is what RecyclerView does),
+ * and it is the arm lumilang deserves to be judged against: a naive
+ * one-widget-per-row list is not a fair opponent, it just runs out of pool.
+ * A slot renders whatever index it currently shows, so there is no per-row
+ * text array either - the text is regenerated from the index when a slot is
+ * rebound.
+ *
+ * 24 slots is the compile-time ceiling: a 7 mm row on the tallest panel in
+ * plugin/targets.json spans fewer than twenty rows, and three of prefetch on
+ * top of that is the whole window. It is a bound, not an allocation policy -
+ * only `s_win` of them are ever created. */
+#define RAW_WINDOW_MAX 24
+static lv_obj_t *s_time_lbl, *s_note_lbl, *s_read_lbl, *s_list;
+static lv_obj_t *s_slot[RAW_WINDOW_MAX], *s_slot_lbl[RAW_WINDOW_MAX];
+static char s_slot_txt[RAW_WINDOW_MAX][16];
+static int s_win, s_first = -1, s_rows;
+static char s_time_txt[16], s_read_txt[16];
+
+/* One row is 9 mm plus a 1 mm gap. Both arms lay the list out on this pitch;
+ * lumilang derives it by measuring a template copy, a hand-written screen knows
+ * it because it wrote the row. */
+#define ROW_PITCH (PX_9MM + PX_1MM)
+
+const char *arm_name(void) { return "raw"; }
+
+void arm_init(void)
+{
+    /* Nothing to resolve. The faces are the generated tables straight out of
+     * panel/main/theme/; only the ones these screens name are linked, which
+     * is the difference between a screen that knows its own fonts and a
+     * renderer that must be able to answer any role a document asks for. */
+}
+
+/* ------------------------------------------------- the shared scaffolding */
+
+/* lumilang.c's style_ground(): what a screen looks like before anything is on
+ * it. A hand-written panel writes this once too. */
+static void ground(lv_obj_t *o)
+{
+    lv_obj_set_style_bg_color(o, C(TOK_BG), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_text_color(o, C(TOK_FG), LV_PART_MAIN);
+    lv_obj_set_style_text_font(o, &hearth_body_17, LV_PART_MAIN);
+    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+}
+
+/* A layout container: LVGL's stock lv_obj is a scrollable card, which is
+ * never what a box used for arrangement wants. */
+static lv_obj_t *box(lv_obj_t *parent)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_text_color(o, C(TOK_FG), LV_PART_MAIN);
+    s_nodes++;
+    return o;
+}
+
+/* A one-line label that ellipsises, capped at one line height the way
+ * lumilang.c caps it, so the two arms agree about a label's box and not merely
+ * about its glyphs. */
+static void one_line(lv_obj_t *l)
+{
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    const lv_font_t *f = lv_obj_get_style_text_font(l, LV_PART_MAIN);
+    int32_t lh = lv_font_get_line_height(f) +
+                 lv_obj_get_style_text_line_space(l, LV_PART_MAIN);
+    int32_t chrome = lv_obj_get_style_pad_top(l, LV_PART_MAIN) +
+                     lv_obj_get_style_pad_bottom(l, LV_PART_MAIN) +
+                     2 * lv_obj_get_style_border_width(l, LV_PART_MAIN);
+    lv_obj_set_style_max_height(l, lh + chrome, LV_PART_MAIN);
+}
+
+static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
+                       uint32_t colour)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_remove_flag(l, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    lv_label_set_text(l, text);
+    s_nodes++;
+    return l;
+}
+
+/* ------------------------------------------------------------- screens */
+
+static lv_obj_t *build_value(lv_obj_t *scr, const char *time_s)
+{
+    lv_obj_t *col = box(scr);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(col, PX_0_6MM, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(col, PX_0_6MM, LV_PART_MAIN);
+    lv_obj_set_size(col, lv_pct(100), lv_pct(100));
+
+    s_time_lbl = label(col, time_s, &hearth_title_22, TOK_FG);
+    lv_obj_set_size(s_time_lbl, lv_pct(100), LV_SIZE_CONTENT);
+    one_line(s_time_lbl);
+    lv_obj_set_style_text_align(s_time_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+
+    s_note_lbl = label(col, "Tuesday", &hearth_label_14, TOK_MUTED);
+    lv_obj_set_size(s_note_lbl, lv_pct(100), LV_SIZE_CONTENT);
+    one_line(s_note_lbl);
+    lv_obj_set_style_text_align(s_note_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    return col;
+}
+
+/* One key. lv_button_create() brings LVGL's theme with it, so the parts the
+ * theme reaches - the pressed state, the shadow - are overwritten here, which
+ * is what a hand-written key has to do too. */
+static void build_key(lv_obj_t *row, int i)
+{
+    lv_obj_t *b = lv_button_create(row);
+    lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(b, C(TOK_SURFACE2), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_text_color(b, C(TOK_FG), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, C(TOK_SURFACE3), LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, PX_0_9MM, LV_PART_MAIN);
+    lv_obj_set_style_text_font(b, &hearth_title_22, LV_PART_MAIN);
+    lv_obj_set_size(b, PX_14MM, PX_9MM);
+    s_nodes++;
+
+    char t[8];
+    snprintf(t, sizeof(t), "%d", i % 10);
+    lv_obj_t *l = lv_label_create(b);
+    lv_obj_remove_flag(l, LV_OBJ_FLAG_SCROLLABLE);
+    lv_label_set_text(l, t);
+    lv_obj_center(l);
+    lv_obj_set_style_bg_color(l, C(TOK_SURFACE2), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(l, PX_0_9MM, LV_PART_MAIN);
+    lv_obj_set_style_text_font(l, &hearth_title_22, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, C(TOK_FG), LV_PART_MAIN);
+    s_nodes++;
+}
+
+static lv_obj_t *build_grid(lv_obj_t *scr, int keys, const char *readout)
+{
+    lv_obj_t *col = box(scr);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_column(col, PX_1MM, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(col, PX_1MM, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(col, PX_1MM, LV_PART_MAIN);
+    lv_obj_set_size(col, lv_pct(100), lv_pct(100));
+
+    s_read_lbl = label(col, readout, &hearth_title_22, TOK_FG);
+    lv_obj_set_size(s_read_lbl, lv_pct(100), LV_SIZE_CONTENT);
+    one_line(s_read_lbl);
+    lv_obj_set_style_text_align(s_read_lbl, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+
+    lv_obj_t *row = box(col);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_column(row, PX_1MM, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(row, PX_1MM, LV_PART_MAIN);
+    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(row, 1);
+
+    for (int i = 0; i < keys; i++) build_key(row, i);
+    return col;
+}
+
+/* The list, built the way somebody who has written a long list before writes
+ * one: a fixed window of row widgets, recycled as the view moves, and one
+ * invisible child at the true end so the container still scrolls the whole
+ * distance.
+ *
+ * This is deliberately the *good* hand-written implementation rather than the
+ * obvious one. The obvious one - a widget per row, held - is what most people
+ * write, and against it lumilang's virtualisation wins outright past a dozen
+ * rows; measuring against it would have flattered lumilang with a comparison it
+ * had not earned. Both arms now realise a window, so what is left in the
+ * difference is the renderer, which is the question.
+ */
+static void raw_bind_slot(int k, int item)
+{
+    lv_obj_t *r = s_slot[k];
+    if (item < 0 || item >= s_rows) {
+        lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_pos(r, 0, item * ROW_PITCH);
+    snprintf(s_slot_txt[k], sizeof(s_slot_txt[0]), "Item %d", item);
+    lv_label_set_text(s_slot_lbl[k], s_slot_txt[k]);
+}
+
+/* Which item the top slot shows, from the scroll offset. A slot is rebound
+ * only when the window actually moves, which is what makes a scroll step cost
+ * the rows that changed rather than the rows that exist. */
+static void raw_resync(void)
+{
+    int px = (int) lv_obj_get_scroll_y(s_list);
+    if (px < 0) px = -px;
+    int first = px / ROW_PITCH;
+    int last = s_rows - s_win;
+    if (last < 0) last = 0;
+    if (first > last) first = last;
+    if (first == s_first) return;
+    s_first = first;
+    for (int k = 0; k < s_win; k++) raw_bind_slot(k, first + k);
+}
+
+static void raw_scroll_cb(lv_event_t *e)
+{
+    (void) e;
+    raw_resync();
+}
+
+static lv_obj_t *build_list(lv_obj_t *scr, int rows, int step)
+{
+    (void) step;
+    lv_obj_t *col = box(scr);
+    lv_obj_set_style_pad_column(col, PX_1MM, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(col, PX_1MM, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(col, PX_1MM, LV_PART_MAIN);
+    lv_obj_set_size(col, lv_pct(100), lv_pct(100));
+
+    lv_obj_add_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(col, LV_DIR_VER);
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLL_MOMENTUM |
+                            LV_OBJ_FLAG_SCROLL_ELASTIC |
+                            LV_OBJ_FLAG_SCROLL_CHAIN);
+    lv_obj_set_scrollbar_mode(col, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_bg_color(col, C(TOK_MUTED), LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(col, LV_OPA_70, LV_PART_SCROLLBAR);
+    lv_obj_set_style_radius(col, LV_RADIUS_CIRCLE, LV_PART_SCROLLBAR);
+    lv_obj_set_style_width(col, PX_1_5MM, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_right(col, PX_1MM + PX_1_5MM + PX_1MM, LV_PART_MAIN);
+    s_list = col;
+    s_rows = rows;
+    s_first = -1;
+
+    /* The container needs a real height before "how many rows fit" has an
+     * answer, and it has one as soon as its parent is laid out. */
+    lv_obj_update_layout(col);
+    int viewport = (int) lv_obj_get_content_height(col);
+    if (viewport < 1) viewport = 1;
+    s_win = (viewport + ROW_PITCH - 1) / ROW_PITCH + 1 + 3;   /* visible + 3 */
+    if (s_win > RAW_WINDOW_MAX) s_win = RAW_WINDOW_MAX;
+    if (s_win > rows) s_win = rows;
+
+    /* One invisible child at the true end, so the container scrolls the whole
+     * list's distance rather than the window's. LVGL derives the scroll range
+     * from the children present, so this is the only way to say it. */
+    int extent = rows > 0 ? (rows - 1) * ROW_PITCH + PX_9MM : 0;
+    lv_obj_t *sizer = lv_obj_create(col);
+    lv_obj_remove_flag(sizer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(sizer, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_set_style_bg_opa(sizer, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(sizer, 0, LV_PART_MAIN);
+    lv_obj_set_size(sizer, 1, 1);
+    lv_obj_set_pos(sizer, 0, extent > 0 ? extent - 1 : 0);
+
+    for (int k = 0; k < s_win; k++) {
+        lv_obj_t *r = box(col);
+        lv_obj_add_flag(r, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_bg_color(r, C(TOK_SURFACE2), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_radius(r, PX_0_9MM, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(r, PX_1MM, LV_PART_MAIN);
+        lv_obj_set_size(r, lv_pct(100), PX_9MM);
+        s_slot[k] = r;
+
+        lv_obj_t *l = label(r, "", &hearth_body_17, TOK_FG);
+        lv_obj_set_size(l, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(l, 1);
+        one_line(l);
+        s_slot_lbl[k] = l;
+    }
+    lv_obj_add_event_cb(col, raw_scroll_cb, LV_EVENT_SCROLL, NULL);
+    raw_resync();
+    if (s_first != 0) { s_first = 0; for (int k = 0; k < s_win; k++) raw_bind_slot(k, k); }
+    return col;
+}
+
+/* ------------------------------------------------------------- the arm */
+
+void arm_prepare(cmp_screen_t screen, int n)
+{
+    s_screen = screen;
+    s_n = n;
+}
+
+/* Refused rather than ignored. There is no hand-written twin for a shipped
+ * document, and an arm that quietly drew something else would put a number in
+ * a table under the wrong name. */
+void arm_set_files(const char *doc, const char *state)
+{
+    (void) doc; (void) state;
+    fprintf(stderr, "lvglcmp: the raw arm has no hand-written twin for a "
+                    "document off the disk; run this scenario on the lumilang "
+                    "arm alone\n");
+    exit(2);
+}
+
+void arm_build(void)
+{
+    lv_obj_t *old = lv_screen_active();
+    lv_obj_t *scr = lv_obj_create(NULL);
+    ground(scr);
+    s_nodes = 0;
+    switch (s_screen) {
+    case SCREEN_VALUE:
+        snprintf(s_time_txt, sizeof(s_time_txt), "%02d:%02d:%02d", 12, 0, 0);
+        build_value(scr, s_time_txt);
+        break;
+    case SCREEN_GRID:
+        snprintf(s_read_txt, sizeof(s_read_txt), "%d", 1000);
+        build_grid(scr, s_n, s_read_txt);
+        break;
+    case SCREEN_LIST:
+        build_list(scr, s_n, 0);
+        break;
+    }
+    lv_screen_load(scr);
+    if (old && old != scr) lv_obj_delete(old);
+    /* Lay the tree out INSIDE the measured region, because lumilang does.
+     *
+     * This line is a correction, and the number it corrects was already
+     * quoted. lumilang_render() ends in lv_obj_update_layout() (build_screen),
+     * so LVGL's whole layout pass fell inside the toggled region for the
+     * lumilang arm and outside it - in the driver's untoggled settle() - for
+     * this one. Both arms lay the same tree out and both pay for it; only one
+     * of them was being charged, which made every build-instruction ratio in
+     * ~/research/reports/lumilang-vs-raw-lvgl.md an overstatement. Found by
+     * #183's differential profile, which is the measurement that supersedes
+     * the affected figures. */
+    lv_obj_update_layout(scr);
+}
+
+/* The whole point of a hand-written screen: a value changes, one widget is
+ * told, nothing is rebuilt and nothing is allocated. */
+void arm_update(int step)
+{
+    switch (s_screen) {
+    case SCREEN_VALUE:
+        snprintf(s_time_txt, sizeof(s_time_txt), "%02d:%02d:%02d",
+                 12, (step / 60) % 60, step % 60);
+        lv_label_set_text(s_time_lbl, s_time_txt);
+        break;
+    case SCREEN_GRID:
+        snprintf(s_read_txt, sizeof(s_read_txt), "%d", 1000 + step);
+        lv_label_set_text(s_read_lbl, s_read_txt);
+        break;
+    case SCREEN_LIST:
+        /* Item 0 changed. A recycler tells the slot that is showing it, if
+         * one is - which is the whole point of holding a window: the update
+         * is O(1) in the list's length either way. */
+        if (s_n > 0 && s_first == 0 && s_win > 0) {
+            snprintf(s_slot_txt[0], sizeof(s_slot_txt[0]), "Item 0%s",
+                     step ? "*" : "");
+            lv_label_set_text(s_slot_lbl[0], s_slot_txt[0]);
+        }
+        break;
+    }
+}
+
+void arm_scroll(int px)
+{
+    if (!s_list) return;
+    lv_obj_scroll_to_y(s_list, px, LV_ANIM_OFF);
+    /* Same correction as arm_build(): lumilang's virt_resync() ends in
+     * lv_obj_update_layout(), so the scroll comparison had one arm's layout
+     * inside the measured region and the other's outside it. */
+    lv_obj_update_layout(s_list);
+}
+
+void arm_swap(cmp_screen_t to, int n)
+{
+    /* A hand-written screen swap is what it always was: build the other
+     * screen and let the old one go. There is no document to re-parse and
+     * nothing retained from the outgoing screen, which is the whole of the
+     * difference this scenario exists to price. */
+    s_screen = to;
+    s_n = n;
+    arm_build();
+}
+
+void arm_teardown(void)
+{
+    lv_obj_t *old = lv_screen_active();
+    lv_obj_t *blank = lv_obj_create(NULL);
+    lv_screen_load(blank);
+    if (old && old != blank) lv_obj_delete(old);
+    s_time_lbl = s_note_lbl = s_read_lbl = s_list = NULL;
+    memset(s_slot, 0, sizeof(s_slot));
+    memset(s_slot_lbl, 0, sizeof(s_slot_lbl));
+    s_win = 0;
+    s_first = -1;
+}
+
+int arm_nodes(void) { return s_nodes; }
