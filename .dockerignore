@@ -5,10 +5,10 @@
 .git
 **/__pycache__
 **/build
-plugin-host/sets
-plugin-host/.sim
-plugin-host/managed_components
-plugin-host/dependencies.lock
+panel/sets
+panel/.sim
+panel/managed_components
+panel/dependencies.lock
 probe/build.esp32
 probe/build.esp32s3
 probe/managed_components

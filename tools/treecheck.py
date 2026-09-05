@@ -21,8 +21,16 @@ The reverse rots too, so it is checked in both directions: a classification
 naming a directory that is no longer there is a claim about nothing, and it is
 the kind of claim that survives a deletion PR and misleads the next reader.
 
-    treecheck check      every top-level directory is classified, and every
-                         classification names a directory that is there
+`projects:` rots the same way and nothing was watching it. Its `code:` fields
+name individual files as well as directories, and `reqtrace check` does not
+open them - three tools referenced there were deleted in a trial run and it
+stayed green, and `projects.esp32-lab` has claimed `tools/espsim.py` since the
+copy on PATH became `panel/tools/espsim.py`. A register that names code which
+is not there is the same failure one level down, so it is checked here.
+
+    treecheck check      every top-level directory is classified, every
+                         classification names a directory that is there, and
+                         every path a project claims as its code is there too
     treecheck show       the classification, by bucket
     treecheck selftest   break the classification the ways `check` claims to
                          catch, and confirm each one is caught
@@ -119,6 +127,22 @@ def names(field):
     return {x.strip() for x in v.split(",") if x.strip()}
 
 
+def code_paths(field):
+    """A project's `code:` -> the paths it claims, in order.
+
+    Every comma-separated path in the field is returned, because a project
+    routinely claims several — `projects.probe` names a directory and five
+    files. Only the FIRST word is used to detect the one special case:
+    `none yet` is a stated answer and not a path — `projects.server` uses it
+    to say the server owns no tree, which is a fact worth writing down rather
+    than an omission — and that first-word test is the same one `ships:`
+    applies to its own field."""
+    v = (field or "").strip()
+    if not v or v.split()[0].rstrip(",-").lower() == "none":
+        return []
+    return [x.strip().rstrip("/") for x in v.split(",") if x.strip()]
+
+
 def ships(project):
     """Does this project ship? The first word of its `ships:` field, or None
     when it does not have one — which is itself a fault."""
@@ -149,11 +173,19 @@ def tracked_dirs():
     return [d for d in here if d not in ignored]
 
 
-def faults(dirs, trees, projects):
+def faults(dirs, trees, projects, exists=None):
     """Every complaint, as text. One function, so `check` and `selftest` are
     the same code path over different inputs — a selftest that exercises a
-    copy of the checker proves something about the copy."""
+    copy of the checker proves something about the copy.
+
+    `exists` answers "is this path in the tree?" and defaults to asking the
+    filesystem. It is a parameter for the same reason `dirs` is one: the
+    controls below hand this function an invented register, and they should
+    not have to write files to do it."""
     bad = []
+    if exists is None:
+        def exists(rel):
+            return (ROOT / rel).exists()
 
     for name, p in sorted(projects.items()):
         s = ships(p)
@@ -164,6 +196,15 @@ def faults(dirs, trees, projects):
         elif s not in SHIPS_WORDS:
             bad.append(f"project {name}: ships: {s} — not one of "
                        f"{', '.join(SHIPS_WORDS)}")
+        if not (p.get("code") or "").strip():
+            bad.append(f"project {name}: no `code:` — a project that does not "
+                       f"say where its code lives cannot be checked against "
+                       f"the tree at all")
+        for rel in code_paths(p.get("code")):
+            if not exists(rel):
+                bad.append(f"project {name}: code: {rel} — not in the tree. "
+                           f"Either the path moved, or it was deleted and the "
+                           f"register still claims it")
 
     for d in dirs:
         if d not in trees:
@@ -336,6 +377,14 @@ def cmd_selftest(_a):
         n = sorted(p)[0]
         p[n] = {k: v for k, v in p[n].items() if k != "ships"}
 
+    def project_code_that_is_not_there(d, t, p):
+        n = sorted(p)[0]
+        p[n] = dict(p[n], code=p[n].get("code", "") + ", tools/gone.py")
+
+    def project_without_code(d, t, p):
+        n = sorted(p)[0]
+        p[n] = {k: v for k, v in p[n].items() if k != "code"}
+
     breaks = [
         ("a top-level directory in no classification", drop_entry),
         ("a classification naming a directory that is not there", stale_entry),
@@ -347,6 +396,10 @@ def cmd_selftest(_a):
         ("a `neither` that does not say what has to happen first",
          neither_without_retire),
         ("a project that does not say whether it ships", project_without_ships),
+        ("a project claiming code that is not in the tree",
+         project_code_that_is_not_there),
+        ("a project that does not say where its code lives",
+         project_without_code),
     ]
 
     dirs = tracked_dirs()
