@@ -353,9 +353,15 @@ static void what_a_grid_cell_is_charged(void)
      * being a nicety. */
 }
 
-/* `each` is charged its stated maximum, not the length of the array the state
- * happens to carry - the same argument again: a ceiling that moved with the
- * state would not be a ceiling. */
+/* `each` is charged the smaller of its stated maximum and the realised window,
+ * never the length of the array the state happens to carry - a ceiling that
+ * moved with the state would not be a ceiling.
+ *
+ * The window is virt_window(margin) in lumilang.c: fourteen items span a
+ * viewport, one more for the straddle, and `margin` either side. With the
+ * scroller's default margin of one that is 17. Below it nothing moved, which
+ * is the point of the min() and is why the first two cases here are the ones
+ * this test has always made. @req UI-15 @req CAP-1 */
 static void what_a_list_is_charged(void)
 {
     world(480, 320, 150, "rect");
@@ -368,6 +374,60 @@ static void what_a_list_is_charged(void)
               "{\"t\":\"col\",\"each\":{\"$\":\"rooms\"},"
               "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
           416 + 16 * 512, "and an each with no stated max is charged sixteen");
+
+    /* The change this test exists to pin: a list longer than the window is
+     * charged the window. Before this, `max` was charged whole, so a 200-room
+     * list cost 200 widgets and was refused - and virtualisation raised the
+     * longest renderable list from 35 to 35. */
+    ok_eq((long) need_of(root(
+              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\",\"max\":200},"
+              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 17 * 512, "an each of max 200 is charged the 17-item window");
+    ok_eq((long) need_of(root(
+              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\",\"max\":17},"
+              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 17 * 512, "a max of exactly the window is charged unchanged");
+
+    /* `margin` is the document's, so the window is too. A pager realises one
+     * page and no margin either side; a scroller told to keep three. */
+    ok_eq((long) need_of(root(
+              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\",\"max\":200,"
+              "\"overflow\":\"page\"},\"children\":[{\"t\":\"label\"}]}"))
+              - LUMILANG_SCREEN_BYTES,
+          416 + 15 * 512, "a pager keeps no margin, so its window is 15");
+    ok_eq((long) need_of(root(
+              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\",\"max\":200,"
+              "\"margin\":3},\"children\":[{\"t\":\"label\"}]}"))
+              - LUMILANG_SCREEN_BYTES,
+          416 + 21 * 512, "and a margin of three widens it to 21");
+
+    /* A wrapping container puts an unknown number of items on each line, so
+     * it is not bounded by the window and keeps the whole `max` charge -
+     * including when only a `when` patch would make it wrap, which is the
+     * safe direction here because it can only make the node dearer. */
+    ok_eq((long) need_of(root(
+              "{\"t\":\"row\",\"wrap\":true,\"each\":{\"$\":\"keys\",\"max\":40},"
+              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 40 * 512, "a wrapping each is still charged its whole max");
+    ok_eq((long) need_of(root(
+              "{\"t\":\"row\",\"when\":{\"wide\":{\"wrap\":true}},"
+              "\"each\":{\"$\":\"keys\",\"max\":40},"
+              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 40 * 512, "and so is one only a when patch would make wrap");
+
+    /* But saying `wrap: false` out loud is not saying `wrap`. The renderer
+     * resolves it with cJSON_IsTrue(), so a document that declares it does not
+     * wrap must get the window - charging it `max` for being explicit would
+     * refuse long lists for nothing. */
+    ok_eq((long) need_of(root(
+              "{\"t\":\"row\",\"wrap\":false,\"each\":{\"$\":\"keys\",\"max\":200},"
+              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 17 * 512, "an explicit wrap:false still gets the window");
+    ok_eq((long) need_of(root(
+              "{\"t\":\"row\",\"when\":{\"wide\":{\"wrap\":false}},"
+              "\"each\":{\"$\":\"keys\",\"max\":200},"
+              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 17 * 512, "and so does a when patch that turns wrapping off");
 }
 
 /* The two documents ~/research/lumilang-render-double-tree-fix.md forced through
