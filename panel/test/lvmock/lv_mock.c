@@ -55,6 +55,9 @@ static lv_obj_t *s_top;
 static int32_t   s_disp_w = 480, s_disp_h = 320;
 static int       s_serial;
 static int       s_created;
+/* The style-refresh switch and what it gated - see lvgl.h. */
+static bool      s_style_refresh = true;
+static int       s_style_refreshes;
 
 static struct lv_indev_t s_indev[LVM_MAX_INDEV];
 static int s_n_indev;
@@ -193,6 +196,12 @@ static lv_obj_t *make(lv_obj_t *parent, const char *cls)
         o->parent = parent;
     }
     trace("create %s#%d", cls, o->serial);
+    /* lv_obj_class_init_obj() ends with lv_obj_enable_style_refresh(true),
+     * unconditionally, and one refresh of the new object. Modelled because
+     * lumilang.c's batching has to re-arm after every create, and a mock that
+     * did not would make forgetting one invisible here. */
+    s_style_refresh = true;
+    s_style_refreshes++;
     return o;
 }
 
@@ -221,6 +230,9 @@ static void fire_delete(lv_obj_t *o)
 
 static void destroy(lv_obj_t *o)
 {
+    /* lv_obj_destructor() brackets its lv_obj_remove_style_all() with
+     * enable(false)/enable(true) and leaves it ON. Same reason as make(). */
+    s_style_refresh = true;
     fire_delete(o);
     for (uint32_t i = 0; i < o->n_kids; i++) destroy(o->kids[i]);
     free(o->kids);
@@ -284,6 +296,8 @@ void lvmock_boot(int32_t w, int32_t h)
     while (s_n_roots > 0) lv_obj_delete(s_roots[s_n_roots - 1]);
     s_active = s_top = NULL;
     s_serial = s_created = 0;
+    s_style_refresh = true;
+    s_style_refreshes = 0;
     s_n_indev = 0;
     s_n_trace = 0;
     s_mem_calls = 0;
@@ -297,6 +311,7 @@ void lvmock_boot(int32_t w, int32_t h)
     s_active = make(NULL, "obj");
     s_n_trace = 0;
     s_created = 0;
+    s_style_refreshes = 0;
 }
 
 lv_obj_t *lv_screen_active(void) { return s_active; }
@@ -382,6 +397,17 @@ lv_dir_t lv_obj_get_scroll_dir(const lv_obj_t *o) { return o ? o->scroll_dir : 0
  * are is not arbitrary: they are the ones the label overflow arithmetic at
  * lumilang.c's `lines`/`overflow` block needs, and that arithmetic is the only
  * place in the file that computes with a style it set earlier. */
+
+void lv_obj_enable_style_refresh(bool en) { s_style_refresh = en; }
+
+/* Real LVGL's first line is `if(!style_refr) return;`, and everything the
+ * refresh does hangs off that. Here the work is the counting. */
+void lv_obj_refresh_style(lv_obj_t *o, lv_style_selector_t part, lv_style_prop_t prop)
+{
+    (void) o; (void) part; (void) prop;
+    if (!s_style_refresh) return;
+    s_style_refreshes++;
+}
 
 void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void) o; (void) c; (void) s; }
 void lv_obj_set_style_bg_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
@@ -556,6 +582,9 @@ static int count(lv_obj_t *o)
 
 int lvmock_subtree(lv_obj_t *root) { return count(root); }
 int lvmock_created(void) { return s_created; }
+bool lvmock_style_refresh_enabled(void) { return s_style_refresh; }
+int lvmock_style_refreshes(void) { return s_style_refreshes; }
+void lvmock_style_refreshes_reset(void) { s_style_refreshes = 0; }
 int lvmock_serial(const lv_obj_t *o) { return o ? o->serial : 0; }
 const char *lvmock_class(const lv_obj_t *o) { return o ? o->cls : NULL; }
 

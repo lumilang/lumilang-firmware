@@ -848,6 +848,66 @@ static void ev2(void) { evicted[2]++; }
 static void ev3(void) { evicted[3]++; }
 static void ev4(void) { evicted[4]++; }
 
+/* ============================================== one refresh per object ===== */
+
+/* lumilang.c suppresses LVGL's per-write style refresh for the duration of a
+ * build and pays one refresh per object at the end - the same idiom
+ * lv_obj_class_init_obj() uses per constructor, moved out one level
+ * (~/research/lumilang-style-batch.md). Two claims a widget tree cannot carry,
+ * and this is the only tier that can assert either cheaply.
+ *
+ * The switch is one global bool in real LVGL, so leaving it off does not
+ * break this render; it breaks the NEXT thing in the process that writes a
+ * style - a plugin, the nav bar, LVGL's own theme. That is a fault with no
+ * failing render anywhere near it, which is exactly the kind this file
+ * exists to catch. */
+static void the_style_refresh_switch_is_left_on(void)
+{
+    lumilang_report_t rep;
+    world(480, 320, 150, "rect");
+    lvmock_free_measured();
+
+    lvmock_style_refreshes_reset();
+    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "a document renders");
+
+    ok(lvmock_style_refresh_enabled(),
+       "style refreshing is back on when lumilang_render() returns");
+
+    /* And the refreshes were actually delivered rather than suppressed and
+     * forgotten.
+     *
+     * The floor has to be TWO per object, not one, and the difference is the
+     * whole value of this assertion. Every object is refreshed once by its own
+     * construction - lv_obj_class_init_obj() ends in one, and lvmock counts it
+     * (lv_mock.c) exactly as LVGL does. So `>= objs` is satisfied by building
+     * the tree and is true with batch_finish() deleted: measured, a six-object
+     * document gives 12 refreshes with batch_finish() and 6 without, and a
+     * floor of `objs` passes both. `>= objs * 2` is the one that separates
+     * them - construction's refresh plus the one lumilang.c owes for the ~20
+     * style writes it suppressed while styling that object.
+     *
+     * This is the only check in the tree that can see a missed batch_finish()
+     * at all: a rendered framebuffer cannot, because at the host tier the
+     * extended draw size is refreshed by the layout pass anyway and lumilang.c
+     * writes no property that makes an LVGL layer - four arms over 131
+     * framebuffers, including one that never refreshes, are byte-identical
+     * (~/research/lumilang-style-batch.md §3). So if this floor is ever lowered,
+     * nothing else goes red. */
+    int objs = lvmock_subtree(lv_screen_active());
+    ok(lvmock_style_refreshes() >= objs * 2,
+       "every object built got its own style refresh, on top of the one its "
+       "construction already did");
+
+    /* A refused document takes the other path out of render_tree(), and it
+     * must leave the switch on too: whatever was built is about to be
+     * cleaned up by a caller that has its own styles to write. */
+    lvmock_style_refreshes_reset();
+    ok(lumilang_render("{\"lumilang\":1,\"root\":{\"nope\":1}}", NULL, &rep) != ESP_OK,
+       "a root node with no type builds nothing and is refused");
+    ok(lvmock_style_refresh_enabled(),
+       "...and style refreshing is back on after the refusal too");
+}
+
 static void the_evictors(void)
 {
     lumilang_report_t rep;
@@ -946,6 +1006,7 @@ int main(void)
     a_refused_redraw_puts_the_previous_document_back();
     a_refusal_that_cannot_be_undone_says_so();
     an_unchanged_document_is_not_rebuilt();
+    the_style_refresh_switch_is_left_on();
     the_evictors();
 
     printf("lumilang algorithms: %d checks, %d failures\n", checks, fails);

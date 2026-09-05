@@ -124,6 +124,8 @@ typedef enum {
 #define LV_PART_SCROLLBAR   0x010000u
 #define LV_PART_INDICATOR   0x020000u
 #define LV_PART_KNOB        0x030000u
+#define LV_PART_ANY         0x0F0000u
+#define LV_STYLE_PROP_ANY   0xFFu
 
 #define LV_STATE_DEFAULT   0x0000u
 #define LV_STATE_CHECKED   0x0001u
@@ -179,6 +181,17 @@ lv_obj_t *lv_switch_create(lv_obj_t *parent);
 void lv_obj_delete(lv_obj_t *o);
 void lv_obj_clean(lv_obj_t *o);
 void lv_obj_remove_style_all(lv_obj_t *o);
+
+/* The style-refresh switch. In real LVGL (9.4, lv_obj_style.c) this is one
+ * global bool that gates lv_obj_refresh_style(), and the two places that turn
+ * it back on unconditionally - lv_obj_class_init_obj() and lv_obj_destructor()
+ * - are modelled here too, in make() and destroy(). A mock that accepted the
+ * calls and forgot them would let lumilang.c pass with every re-arm removed,
+ * which is the trap ~/research/lumilang-build-architecture.md section 2c names
+ * one layer down. lvmock_style_refresh_enabled()/lvmock_style_refreshes() in
+ * lv_mock.h are how a test reads the account back. */
+void lv_obj_enable_style_refresh(bool en);
+void lv_obj_refresh_style(lv_obj_t *o, lv_style_selector_t part, lv_style_prop_t prop);
 void lv_obj_update_layout(lv_obj_t *o);
 
 lv_obj_t *lv_screen_active(void);

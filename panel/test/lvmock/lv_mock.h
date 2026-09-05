@@ -133,6 +133,27 @@ int lvmock_subtree(lv_obj_t *root);
 /* Objects created since the last lvmock_trace_reset(), ever - alive or not. */
 int lvmock_created(void);
 
+/* ------------------------------------------------------ the style switch -- */
+
+/* Is LVGL's global style-refresh switch on? lumilang.c turns it off for the
+ * duration of a build and pays one refresh per object at the end
+ * (~/research/lumilang-style-batch.md). Two things a test wants to know, and
+ * neither is visible in a widget tree:
+ *
+ *   - it must be back ON when a render returns. Left off, every subsequent
+ *     lv_obj_set_style_*() anywhere in the process - a plugin's, the nav
+ *     bar's, LVGL's own - silently stops notifying, and nothing renders
+ *     wrong until something needs a relayout.
+ *   - the refreshes must actually have happened. A build that suppressed
+ *     them and never refreshed would look identical in a tree dump.
+ *
+ * The count is refreshes DELIVERED: an lv_obj_refresh_style() made while the
+ * switch was off is not one, exactly as in LVGL. Object creation contributes
+ * one, as lv_obj_class_init_obj() does. */
+bool lvmock_style_refresh_enabled(void);
+int  lvmock_style_refreshes(void);
+void lvmock_style_refreshes_reset(void);
+
 /* The class name of an object ("obj", "label", "button", "bar", "arc",
  * "slider", "switch"), or NULL. */
 const char *lvmock_class(const lv_obj_t *o);
