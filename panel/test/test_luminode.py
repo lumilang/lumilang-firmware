@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Build and run test_luminode.c: luminode parses what cJSON parses.
+
+    python3 panel/test/test_luminode.py                 build and run
+    python3 panel/test/test_luminode.py --help          this text
+    python3 panel/test/test_luminode.py --where         the cc, the cJSON, the corpus
+    python3 panel/test/test_luminode.py --keep          keep the binary, and say where
+    python3 panel/test/test_luminode.py --no-gencheck   skip the staleness check on
+                                                     panel/main/generated/ (it
+                                                     needs gperf installed)
+
+`panel/main/luminode.c` turns jsmn's tokens into a flat array of typed nodes over
+the document text, with every key and every closed-vocabulary value already an
+integer, using the tables `tools/lumilanggen.py` generates from
+`lumilang/lumilang.schema.json`. This test says it holds the same document cJSON
+does, and nothing about what it costs - a cost claim gets measured once, with
+the suite, when there is one to make.
+
+The oracle is cJSON on this tree's own documents, so the suite grows when the
+tree does. Same build shape and the same cJSON resolution as test_fval.py next
+to it; CI does not run either.
+"""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+sys.path.insert(0, str(ROOT / "plugin" / "host"))
+
+import harness  # noqa: E402  - for CJSON and CC only
+
+SOURCES = [
+    HERE / "test_luminode.c",
+    ROOT / "panel" / "main" / "luminode.c",
+    ROOT / "panel" / "main" / "generated" / "lumilang_words.c",
+    ROOT / "panel" / "main" / "generated" / "lumilang_value.c",
+]
+
+INCLUDES = [
+    ROOT / "panel" / "main",
+    ROOT / "panel" / "main" / "generated",
+]
+
+# Every root is passed to the binary, which sweeps each one and one level
+# below it - enough for `lumilang/fixtures/` and `plugin/plugins/<id>/`, and not
+# so much that it wanders into a build tree.
+CORPUS = [
+    ROOT / "lumilang",
+    ROOT / "plugin" / "plugins",
+]
+
+WARN = ["-Wall", "-Wextra", "-Werror"]
+
+
+def cjson():
+    c = Path(harness.CJSON)
+    if (c / "cJSON.c").exists():
+        return c
+    sys.exit(
+        f"cJSON is not where harness.py resolves it ({c}).\n"
+        "This test compares against cJSON, so it cannot be built without it.\n"
+        "Either compose a plugin set in this lab (which fetches\n"
+        "espressif/cjson into panel/managed_components/), or point $CJSON_DIR\n"
+        "at a checkout of DaveGamble/cJSON."
+    )
+
+
+def generated_is_current():
+    """A stale table is a silent wrong answer, not a build error: the parser
+    would resolve a key the schema has since renamed. So the test refuses to
+    run against generated output the schema has moved past."""
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "lumilanggen.py"), "--check"],
+        capture_output=True, text=True)
+    if r.returncode:
+        sys.stdout.write(r.stdout)
+        sys.stderr.write(r.stderr)
+        sys.exit("panel/main/generated/ is stale - regenerate before testing")
+
+
+def main():
+    args = sys.argv[1:]
+    if "-h" in args or "--help" in args:
+        print(__doc__)
+        return 0
+    cj = cjson()
+    if "--where" in args:
+        print(f"cc     {harness.CC}")
+        print(f"cJSON  {cj}")
+        for s in SOURCES:
+            print(f"src    {s} ({'present' if s.exists() else 'MISSING'})")
+        for c in CORPUS:
+            print(f"docs   {c} ({'present' if c.exists() else 'MISSING'})")
+        return 0
+
+    if "--no-gencheck" not in args:
+        generated_is_current()
+
+    if "--keep" in args:
+        return build_and_run(tempfile.mkdtemp(prefix="luminode-"), cj, keep=True)
+    with tempfile.TemporaryDirectory(prefix="luminode-") as tmp:
+        return build_and_run(tmp, cj, keep=False)
+
+
+def build_and_run(tmp, cj, keep):
+    out = Path(tmp) / "test_luminode"
+    cmd = [harness.CC, *WARN, "-O1", "-o", str(out)]
+    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{cj}"]
+    cmd += [str(s) for s in SOURCES] + [str(cj / "cJSON.c"), "-lm"]
+    build = subprocess.run(cmd)
+    if build.returncode:
+        return build.returncode
+
+    run = subprocess.run([str(out)] + [str(c) for c in CORPUS if c.exists()])
+    if keep:
+        print(f"binary kept at {out}")
+    return run.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,524 @@
+/*
+ * luminode parses what cJSON parses.
+ *
+ * The oracle is cJSON itself, on this tree's own documents, walked in
+ * lockstep. It is the same discipline `panel/test/test_fval.c` uses and for
+ * the same reason: a representation is only interesting once you know it
+ * holds the same document, and "the same document" is a claim you make
+ * against a parser everyone already trusts rather than against a fixture
+ * somebody typed.
+ *
+ * This claims nothing about cost. No sizes are printed and nothing here is a
+ * measurement - when there is a cost claim to make it gets measured once,
+ * properly, with the suite.
+ */
+#include <ctype.h>
+#include <dirent.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "cJSON.h"
+#include "luminode.h"
+
+static int checks, failures;
+static const char *current;
+
+static void start(const char *name) { current = name; }
+
+static void ok(int cond, const char *fmt, ...)
+{
+    checks++;
+    if (cond) return;
+    failures++;
+    printf("  FAIL  [%s] ", current ? current : "(none)");
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf("\n");
+}
+
+/* ------------------------------------------------------ the lockstep walk */
+
+/* cJSON's type for a node, in luminode's vocabulary. LUMIN_INT and LUMIN_NUMBER are
+ * both cJSON's Number: luminode splits them so that the firmware never needs a
+ * double, and this test is the only place the two are put back together. */
+static int want_type(const cJSON *c)
+{
+    if (cJSON_IsObject(c)) return LUMIN_OBJECT;
+    if (cJSON_IsArray(c))  return LUMIN_ARRAY;
+    if (cJSON_IsString(c)) return LUMIN_STRING;
+    if (cJSON_IsNumber(c)) return LUMIN_INT;       /* or LUMIN_NUMBER; see below */
+    if (cJSON_IsTrue(c))   return LUMIN_TRUE;
+    if (cJSON_IsFalse(c))  return LUMIN_FALSE;
+    if (cJSON_IsNull(c))   return LUMIN_NULL;
+    return LUMIN_NONE;
+}
+
+static void same(const cJSON *c, const luminode_doc_t *d, uint16_t f, const char *where)
+{
+    char path[512];
+    int want = want_type(c), got = luminode_type(d, f);
+
+    if (want == LUMIN_INT && got == LUMIN_NUMBER) want = LUMIN_NUMBER;   /* not an integer */
+    ok(want == got, "%s: type %d against %d", where, want, got);
+    if (want != got) return;
+
+    /* The member's own name, as the DOCUMENT spelled it. For a key the schema
+     * knows this is a generated string and for one it does not it is a span
+     * into the text - and the test must not be able to tell, because SPEC.md
+     * section 10 promises a name either way. */
+    {
+        char kbuf[256];
+        const char *cname = c->string;
+        int kn = luminode_key_copy(d, f, kbuf, sizeof kbuf);
+        if (cname || kn >= 0) {
+            ok(cname && kn >= 0 && strlen(cname) == (size_t) kn
+               && !memcmp(cname, kbuf, (size_t) kn),
+               "%s: name \"%s\" against \"%s\"", where,
+               cname ? cname : "(null)", kn >= 0 ? kbuf : "(null)");
+        }
+        /* An UNescaped name must also be readable as a bare span - that is
+         * the common path and it must never need the copy. */
+        if (cname && !(luminode_at(d, f)->flags & LUMINODE_F_KEY_ESC)) {
+            unsigned fl = 0;
+            const char *fs = luminode_key_span(d, f, &fl);
+            ok(fs && strlen(cname) == fl && !memcmp(cname, fs, fl),
+               "%s: the raw key span disagrees with the name", where);
+        }
+    }
+
+    switch (want) {
+    case LUMIN_STRING: {
+        char buf[4096];
+        int n = luminode_str_copy(d, f, buf, sizeof buf);
+        const char *cs = c->valuestring;
+        ok(n >= 0, "%s: luminode_str_copy refused a string cJSON accepted", where);
+        if (n < 0) break;
+        ok(cs && (size_t) n == strlen(cs) && !memcmp(cs, buf, (size_t) n),
+           "%s: string \"%s\" against \"%s\"", where, cs ? cs : "(null)", buf);
+        /* An unescaped string must ALSO be readable as a bare span, with no
+         * copy at all - that is the property the representation is for. */
+        if (!(luminode_at(d, f)->flags & LUMINODE_F_ESCAPED)) {
+            unsigned sl = 0;
+            const char *sp = luminode_span(d, f, &sl);
+            ok(sp && sl == (unsigned) n && !memcmp(sp, buf, sl),
+               "%s: the raw span disagrees with the decoded string", where);
+            ok(sp >= d->text && sp + sl <= d->text + d->text_len,
+               "%s: a span points outside the document text", where);
+        }
+        break;
+    }
+    case LUMIN_INT: {
+        double cn = c->valuedouble;
+        ok(cn == (double) luminode_at(d, f)->v.num,
+           "%s: integer %.17g against %d", where, cn, luminode_at(d, f)->v.num);
+        break;
+    }
+    case LUMIN_NUMBER: {
+        unsigned sl = 0;
+        const char *sp = luminode_span(d, f, &sl);
+        char tmp[64];
+        ok(sp && sl < sizeof tmp, "%s: a number span is unreadable", where);
+        if (!sp || sl >= sizeof tmp) break;
+        memcpy(tmp, sp, sl); tmp[sl] = 0;
+        /* Exact, not epsilon: both ends run the same strtod over the same
+         * digits, so anything but bit-equality is a real difference. */
+        ok(c->valuedouble == strtod(tmp, NULL),
+           "%s: number %.17g against %s", where, c->valuedouble, tmp);
+        break;
+    }
+    case LUMIN_OBJECT:
+    case LUMIN_ARRAY: {
+        int cn = cJSON_GetArraySize(c);
+        unsigned fn = luminode_len(d, f);
+        ok((unsigned) cn == fn, "%s: %d children against %u", where, cn, fn);
+        if ((unsigned) cn != fn) break;
+
+        /* In order. lumilang's `children` and `each` both depend on document
+         * order, so a set-equal comparison would not see a reversal. */
+        int i = 0;
+        uint16_t fk = luminode_first(d, f);
+        for (const cJSON *ck = c->child; ck; ck = ck->next, fk = luminode_next(d, fk), i++) {
+            if (want == LUMIN_OBJECT && ck->string)
+                snprintf(path, sizeof path, "%s/%s", where, ck->string);
+            else
+                snprintf(path, sizeof path, "%s/%d", where, i);
+            same(ck, d, fk, path);
+        }
+        ok(fk == 0, "%s: luminode has more children than cJSON", where);
+
+        /* And the lookup path agrees with the walk. `luminode_get()` by key id
+         * is the operation this whole representation exists for, so agreeing
+         * "by walk" is not enough. */
+        if (want == LUMIN_OBJECT) {
+            i = 0;
+            for (const cJSON *ck = c->child; ck; ck = ck->next, i++) {
+                if (!ck->string) continue;
+                int id = lumilang_key_id(ck->string, (unsigned) strlen(ck->string));
+                if (id == LUMIK_UNKNOWN) continue;   /* every unknown shares one id */
+                /* Only for the FIRST member with this key: JSON permits a
+                 * duplicate and both sides resolve to the first. */
+                int first = 1;
+                for (const cJSON *e = c->child; e && e != ck; e = e->next)
+                    if (e->string && !strcmp(e->string, ck->string)) first = 0;
+                if (!first) continue;
+                uint16_t byid = luminode_get(d, f, id);
+                uint16_t bywalk = luminode_first(d, f);
+                for (int j = 0; j < i; j++) bywalk = luminode_next(d, bywalk);
+                ok(byid == bywalk, "%s: get(%s) reaches %u, not %u",
+                   where, ck->string, byid, bywalk);
+            }
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+/* Every span, at every depth, lies inside the text it was parsed from. That is
+ * the invariant "no string is ever copied" rests on. */
+static void spans_are_inside(const luminode_doc_t *d, uint16_t f)
+{
+    unsigned len = 0;
+    const char *s = luminode_span(d, f, &len);
+    if (s) ok(s >= d->text && s + len <= d->text + d->text_len,
+              "a span escapes the document text");
+    for (uint16_t k = luminode_first(d, f); k; k = luminode_next(d, k))
+        spans_are_inside(d, k);
+}
+
+/* A key the schema knows must resolve to an id, and that id must round-trip
+ * back to the same spelling. A key it does not know must be LUMIK_UNKNOWN and
+ * must still be reportable BY NAME - SPEC.md section 10. */
+static void keys_resolve(const luminode_doc_t *d, uint16_t f)
+{
+    for (uint16_t k = luminode_first(d, f); k; k = luminode_next(d, k)) {
+        int id = luminode_key(d, k);
+        if (id > LUMIK_UNKNOWN) {
+            const char *nm = lumilang_key_name(id);
+            ok(nm != NULL, "a known key id %d has no name", id);
+            ok(nm && lumilang_key_id(nm, (unsigned) strlen(nm)) == id,
+               "key \"%s\" does not round-trip to its own id", nm ? nm : "?");
+        } else if (id == LUMIK_UNKNOWN) {
+            unsigned l = 0;
+            const char *nm = luminode_key_span(d, k, &l);
+            ok(nm && l > 0, "an unknown member cannot be named, so section 10 "
+                            "cannot report it");
+        }
+        keys_resolve(d, k);
+    }
+}
+
+/* ---------------------------------------------------------- the corpus --- */
+
+static char *slurp(const char *path, size_t *len)
+{
+    FILE *fh = fopen(path, "rb");
+    if (!fh) return NULL;
+    fseek(fh, 0, SEEK_END);
+    long n = ftell(fh);
+    fseek(fh, 0, SEEK_SET);
+    if (n < 0) { fclose(fh); return NULL; }
+    char *buf = malloc((size_t) n + 1);
+    if (!buf) { fclose(fh); return NULL; }
+    size_t got = fread(buf, 1, (size_t) n, fh);
+    fclose(fh);
+    buf[got] = '\0';
+    if (len) *len = got;
+    return buf;
+}
+
+static int n_docs, n_skipped;
+
+static void one_document(const char *path)
+{
+    size_t len = 0;
+    char *text = slurp(path, &len);
+    if (!text) return;
+
+    cJSON *c = cJSON_Parse(text);
+    luminode_err_t err = LUMINODE_OK;
+    luminode_doc_t *d = luminode_parse(text, len, &err);
+
+    if (!c) {
+        /* Not a document this test can say anything about. */
+        if (d) luminode_free(d);
+        free(text);
+        return;
+    }
+    if (len > LUMINODE_MAX_TEXT) {
+        /* A documented limit, not a disagreement. */
+        n_skipped++;
+        cJSON_Delete(c);
+        if (d) luminode_free(d);
+        free(text);
+        return;
+    }
+
+    start(path);
+    ok(d != NULL, "cJSON parsed it and luminode did not: %s", luminode_strerror(err));
+    if (d) {
+        uint16_t root = luminode_root(d);
+        same(c, d, root, "$");
+        spans_are_inside(d, root);
+        keys_resolve(d, root);
+        luminode_free(d);
+        n_docs++;
+    }
+    cJSON_Delete(c);
+    free(text);
+}
+
+static int is_json(const char *n)
+{
+    size_t l = strlen(n);
+    return l > 5 && !strcmp(n + l - 5, ".json");
+}
+
+static int join(char *out, size_t n, const char *a, const char *b)
+{
+    int k = snprintf(out, n, "%s/%s", a, b);
+    return k > 0 && (size_t) k < n;
+}
+
+/* A harness whose job includes telling a clean refusal from a crash cannot
+ * itself dereference a failed allocation: an out-of-memory strdup here would
+ * put a NULL in `names[]` and the sort below would follow it. It is reported
+ * as a failure, which is the answer, rather than ignored. */
+static char *keep(const char *s)
+{
+    char *c = strdup(s);
+    if (!c) ok(0, "out of memory collecting the corpus: \"%s\"", s);
+    return c;
+}
+
+static void walk_dir(const char *dir)
+{
+    DIR *dh = opendir(dir);
+    if (!dh) return;
+    char path[512];
+    struct dirent *e;
+    char *names[512];
+    int n = 0;
+    while ((e = readdir(dh)) && n < 512) {
+        if (e->d_name[0] == '.') continue;
+        if (!join(path, sizeof path, dir, e->d_name)) continue;
+        if (is_json(e->d_name)) {
+            char *c = keep(path);
+            if (c) names[n++] = c;
+            continue;
+        }
+        DIR *sub = opendir(path);
+        if (!sub) continue;
+        struct dirent *se;
+        while ((se = readdir(sub)) && n < 512) {
+            if (se->d_name[0] == '.') continue;
+            if (!is_json(se->d_name)) continue;
+            char p2[512];
+            if (!join(p2, sizeof p2, path, se->d_name)) continue;
+            char *c = keep(p2);
+            if (c) names[n++] = c;
+        }
+        closedir(sub);
+    }
+    closedir(dh);
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            if (strcmp(names[i], names[j]) > 0) {
+                char *t = names[i]; names[i] = names[j]; names[j] = t;
+            }
+    for (int i = 0; i < n; i++) { one_document(names[i]); free(names[i]); }
+}
+
+/* ------------------------------------------------------- the hard cases --- */
+
+static void one_literal(const char *json, const char *note)
+{
+    start(note);
+    size_t len = strlen(json);
+    cJSON *c = cJSON_Parse(json);
+    luminode_err_t err = LUMINODE_OK;
+    luminode_doc_t *d = luminode_parse(json, len, &err);
+    if (c && d) { same(c, d, luminode_root(d), "$"); }
+    else if (c && !d) ok(0, "cJSON accepted \"%s\" and luminode did not (%s)",
+                         json, luminode_strerror(err));
+    else if (!c && d) printf("  note  luminode accepts \"%s\" and cJSON does not\n", json);
+    if (c) cJSON_Delete(c);
+    if (d) luminode_free(d);
+}
+
+static void escapes(void)
+{
+    /* No document in this tree has an escape, so the only way this path is
+     * ever exercised is here. */
+    static const char *const CASES[] = {
+        "{\"k\":\"a\\nb\"}", "{\"k\":\"a\\tb\"}", "{\"k\":\"q\\\"q\"}",
+        "{\"k\":\"back\\\\slash\"}", "{\"k\":\"sol\\/idus\"}",
+        "{\"k\":\"\\u0041\"}", "{\"k\":\"\\u00e9\"}", "{\"k\":\"\\u20ac\"}",
+        "{\"k\":\"\\ud83d\\ude00\"}",              /* a surrogate pair */
+        "{\"\\u006b\":1}",                          /* an escaped KEY */
+    };
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++)
+        one_literal(CASES[i], "escapes, which no document in this tree has");
+}
+
+static void shapes(void)
+{
+    static const char *const CASES[] = {
+        "{}", "[]", "{\"a\":{}}", "{\"a\":[]}", "[[[[1]]]]",
+        "{\"a\":-1}", "{\"a\":0}", "{\"a\":2147483647}", "{\"a\":-2147483648}",
+        "{\"a\":2147483648}",            /* one past int32: must be LUMIN_NUMBER */
+        "{\"a\":1.5}", "{\"a\":1e3}", "{\"a\":-0.0}",
+        "{\"a\":true,\"b\":false,\"c\":null}",
+        "{\"w\":\"fill\"}", "{\"w\":\"50%\"}", "{\"w\":\"14mm\"}", "{\"w\":\"100\"}",
+        "{\"bg\":\"#aabbcc\"}", "{\"bg\":\"surface\"}", "{\"bg\":\"#xyzzy1\"}",
+        "{\"w\":\"101%\"}",
+        "{\"wibble\":1}",                /* an unknown member */
+        "{\"a\":1,\"a\":2}",             /* a duplicate key */
+    };
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++)
+        one_literal(CASES[i], "shapes the corpus does not contain");
+}
+
+/* Every value syntax the schema states, and the near misses either side of
+ * it. This is what says the generated suffix table and the word table
+ * together recognise what the old per-key automaton recognised - the thing
+ * that has to hold after replacing a DFA with a table and a walker. */
+static void vocabularies(void)
+{
+    start("the generated word table and suffix table");
+    struct { const char *doc; int want; } C[] = {
+        /* words, under a key that admits them */
+        { "{\"w\":\"fill\"}",      LUMIVV_FILL },
+        { "{\"w\":\"hug\"}",       LUMIVV_HUG  },
+        { "{\"t\":\"col\"}",       LUMIVV_COL  },
+        { "{\"bg\":\"accent\"}",   LUMIVV_ACCENT },
+        { "{\"font\":\"lg\"}",     LUMIVV_LG },
+        { "{\"align\":\"center\"}",LUMIVV_CENTER },
+        /* ...and the near misses */
+        { "{\"w\":\"fillx\"}",     LUMIVV_FREE },
+        { "{\"w\":\"fil\"}",       LUMIVV_FREE },
+        { "{\"bg\":\"accentt\"}",  LUMIVV_FREE },
+        { "{\"w\":\"\"}",          LUMIVV_FREE },
+        /* a word this key does not admit is free text, not a colour */
+        { "{\"w\":\"accent\"}",    LUMIVV_FREE },
+        { "{\"bg\":\"fill\"}",     LUMIVV_FREE },
+        /* dimensions, from the generated suffix table */
+        { "{\"w\":\"50%\"}",       LUMIVV_PCT },
+        { "{\"w\":\"1%\"}",        LUMIVV_PCT },
+        { "{\"w\":\"100%\"}",      LUMIVV_PCT },
+        { "{\"w\":\"101%\"}",      LUMIVV_FREE },   /* the range is the regex's */
+        { "{\"w\":\"0%\"}",        LUMIVV_FREE },
+        { "{\"w\":\"14mm\"}",      LUMIVV_MM },
+        { "{\"w\":\"1.5mm\"}",     LUMIVV_MM },
+        { "{\"gap\":\"0.9mm\"}",   LUMIVV_MM },
+        { "{\"w\":\"1.mm\"}",      LUMIVV_FREE },
+        { "{\"w\":\"mm\"}",        LUMIVV_FREE },
+        { "{\"w\":\"14m\"}",       LUMIVV_FREE },
+        { "{\"w\":\"14mmm\"}",     LUMIVV_FREE },
+        { "{\"w\":\"1.5%\"}",      LUMIVV_FREE },   /* no fraction on per cent */
+        { "{\"w\":\"100\"}",       LUMIVV_PX },
+        { "{\"w\":\"12x\"}",       LUMIVV_FREE },
+        /* hex colour, from the generated digit count */
+        { "{\"bg\":\"#aabbcc\"}",  LUMIVV_HEX },
+        { "{\"bg\":\"#AABBCC\"}",  LUMIVV_HEX },
+        { "{\"bg\":\"#xyzzy1\"}",  LUMIVV_FREE },
+        { "{\"bg\":\"#aabbc\"}",   LUMIVV_FREE },
+        { "{\"bg\":\"#aabbccd\"}", LUMIVV_FREE },
+        { "{\"bg\":\"aabbcc\"}",   LUMIVV_FREE },
+        /* a dimension key does not admit a colour, and vice versa */
+        { "{\"w\":\"#aabbcc\"}",   LUMIVV_FREE },
+        { "{\"bg\":\"14mm\"}",     LUMIVV_FREE },
+        /* an unknown key classifies nothing */
+        { "{\"wibble\":\"fill\"}", LUMIVV_FREE },
+    };
+    for (size_t i = 0; i < sizeof C / sizeof *C; i++) {
+        luminode_doc_t *d = luminode_parse(C[i].doc, strlen(C[i].doc), NULL);
+        ok(d != NULL, "%s did not parse", C[i].doc);
+        if (!d) continue;
+        uint16_t m = luminode_first(d, luminode_root(d));
+        int v = luminode_vocab(d, m);
+        ok(v == C[i].want, "%s: vocabulary %d, wanted %d", C[i].doc, v, C[i].want);
+        luminode_free(d);
+    }
+}
+
+static void limits(void)
+{
+    start("the documented limits");
+    /* Deeper than LUMINODE_MAX_DEPTH must be REFUSED, not overflow the stack. */
+    size_t n = (LUMINODE_MAX_DEPTH + 4) * 2 + 1;
+    char *deep = malloc(n + 1);
+    size_t at = 0;
+    for (int i = 0; i < LUMINODE_MAX_DEPTH + 4; i++) deep[at++] = '[';
+    for (int i = 0; i < LUMINODE_MAX_DEPTH + 4; i++) deep[at++] = ']';
+    deep[at] = 0;
+    luminode_err_t err = LUMINODE_OK;
+    luminode_doc_t *d = luminode_parse(deep, at, &err);
+    ok(d == NULL && err == LUMINODE_E_TOO_DEEP,
+       "a document nested past LUMINODE_MAX_DEPTH was not refused (err=%d)", err);
+    if (d) luminode_free(d);
+    free(deep);
+
+    /* And one exactly at the limit must be accepted, so the boundary is a
+     * boundary and not a margin. */
+    at = 0;
+    deep = malloc((size_t) LUMINODE_MAX_DEPTH * 2 + 1);
+    for (int i = 0; i < LUMINODE_MAX_DEPTH; i++) deep[at++] = '[';
+    for (int i = 0; i < LUMINODE_MAX_DEPTH; i++) deep[at++] = ']';
+    deep[at] = 0;
+    d = luminode_parse(deep, at, &err);
+    ok(d != NULL, "a document at exactly LUMINODE_MAX_DEPTH was refused (err=%d)", err);
+    if (d) luminode_free(d);
+    free(deep);
+}
+
+static void the_generated_tables_match_the_schema(void)
+{
+    start("the generated tables");
+    ok(LUMILANG_N_KEYS > 0 && LUMIK__COUNT == LUMILANG_N_KEYS + 2,
+       "LUMIK__COUNT (%d) and LUMILANG_N_KEYS (%d) disagree", LUMIK__COUNT, LUMILANG_N_KEYS);
+    ok(LUMIVV__COUNT == LUMILANG_N_VALUES + LUMILANG_N_SYNTAXES + 1,
+       "LUMIVV__COUNT (%d) does not account for %d words and %d non-word syntaxes",
+       LUMIVV__COUNT, LUMILANG_N_VALUES, LUMILANG_N_SYNTAXES);
+    /* A value word must resolve as a value and, when it is also a key, as a
+     * key - the twelve overlapping words are why there is one table. */
+    ok(lumilang_value_id(LUMIK_W, "fill", 4) == LUMIVV_FILL, "a word did not resolve as a value");
+    ok(lumilang_key_id("wrap", 4) == LUMIK_WRAP, "\"wrap\" did not resolve as a key");
+    ok(lumilang_value_id(LUMIK_OVERFLOW, "wrap", 4) == LUMIVV_WRAP,
+       "\"wrap\" did not resolve as a value under a key that admits it");
+    ok(lumilang_key_id("children", 8) == LUMIK_CHILDREN, "a key the schema names is unknown");
+    ok(lumilang_key_id("nosuchkey", 9) == LUMIK_UNKNOWN, "a key the schema does not name resolved");
+    ok(lumilang_key_id("", 0) == LUMIK_UNKNOWN, "the empty key resolved");
+    /* Span-safety: the same bytes with more after them must still resolve, and
+     * a prefix must not. This is what makes gperf usable on a slice. */
+    ok(lumilang_key_id("childrenXXXX", 8) == LUMIK_CHILDREN, "gperf is not span-safe");
+    ok(lumilang_key_id("childre", 7) != LUMIK_CHILDREN, "a prefix resolved to the whole key");
+    for (int i = LUMIK_UNKNOWN + 1; i < LUMIK__COUNT; i++) {
+        const char *nm = lumilang_key_name(i);
+        ok(nm && lumilang_key_id(nm, (unsigned) strlen(nm)) == i,
+           "key id %d does not round-trip", i);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    the_generated_tables_match_the_schema();
+    limits();
+    vocabularies();
+    escapes();
+    shapes();
+
+    for (int i = 1; i < argc; i++) walk_dir(argv[i]);
+
+    printf("\nfnode against cJSON: %d document(s), %d check(s), %d failure(s)",
+           n_docs, checks, failures);
+    if (n_skipped) printf(", %d over a documented limit and skipped", n_skipped);
+    printf("\n");
+    return failures ? 1 : 0;
+}
