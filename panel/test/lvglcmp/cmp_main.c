@@ -217,7 +217,8 @@ static void usage(void)
         "           [--op build|update|scroll|swap|cycle|ladder] [--iters K]\n"
         "           [--cycles K] [--scroll PX] [--fb FILE] [--png FILE] [--tree]\n"
         "           [--swap-to value|grid|list] [--swap-n N]\n"
-        "           [--doc FILE] [--state-file FILE]\n");
+        "           [--doc FILE] [--state-file FILE] [--hoist]\n"
+        "           [--dump-doc FILE]\n");
 }
 
 static cmp_screen_t screen_of(const char *s)
@@ -234,7 +235,8 @@ int main(int argc, char **argv)
     const char *screen_s = "value", *fb = NULL, *png = NULL, *op = "build";
     int n = 12, w = 480, h = 320, iters = 1, cycles = 10, scroll_px = 40, tree = 0;
     const char *swap_to = "grid", *doc_file = NULL, *state_file = NULL;
-    int swap_n = 24;
+    int swap_n = 24, hoist = 0;
+    const char *dump_doc = NULL;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -251,6 +253,8 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--swap-n") && i + 1 < argc)  swap_n = atoi(argv[++i]);
         else if (!strcmp(a, "--doc") && i + 1 < argc)     doc_file = argv[++i];
         else if (!strcmp(a, "--state-file") && i + 1 < argc) state_file = argv[++i];
+        else if (!strcmp(a, "--hoist"))                  hoist = 1;
+        else if (!strcmp(a, "--dump-doc") && i + 1 < argc) dump_doc = argv[++i];
         else if (!strcmp(a, "--size") && i + 1 < argc) {
             if (sscanf(argv[++i], "%dx%d", &w, &h) != 2) { usage(); return 2; }
         } else { usage(); return 2; }
@@ -273,11 +277,22 @@ int main(int argc, char **argv)
     pool("init");
     heap("init");
 
+    arm_set_hoist(hoist != 0);
     if (doc_file || state_file) arm_set_files(doc_file, state_file);
     arm_prepare(screen, n);
     heap("prepared");
     /* From here the peak is this run's operations, not the fixture's. */
     cmp_heap_mark();
+
+    if (dump_doc) {
+        /* Written after arm_prepare() and before anything is built, so what
+         * lands on disk is exactly the bytes this run renders. */
+        const char *d = arm_document();
+        if (d) {
+            FILE *f = fopen(dump_doc, "w");
+            if (f) { fputs(d, f); fclose(f); }
+        }
+    }
 
     printf("@@ARM {\"arm\":\"%s\",\"screen\":\"%s\",\"n\":%d,\"w\":%d,\"h\":%d,"
            "\"op\":\"%s\",\"iters\":%d}\n", arm_name(), screen_s, n, w, h, op, iters);

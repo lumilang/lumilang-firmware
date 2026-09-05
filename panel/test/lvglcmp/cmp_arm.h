@@ -41,6 +41,19 @@ void arm_prepare(cmp_screen_t screen, int n);
  * identity check knows to skip it rather than pretend to compare. */
 void arm_set_files(const char *doc, const char *state);
 
+/* Draw the HOISTED form of the fixture: the same screen with its repeated
+ * shape properties moved off every node and into the style class, which is
+ * what UI-19 (#158) makes expressible. The flat and hoisted forms must draw
+ * byte-identical framebuffers - that is the acceptance bar for #158, and the
+ * suite's identity assertion is what holds it. */
+void arm_set_hoist(bool on);
+
+/* The document this arm is about to render, written out, so that the tree's
+ * own validator can be pointed at the suite's fixtures rather than only at
+ * documents somebody typed. Returns NULL for an arm that has no document -
+ * which is the hand-written one, and is the answer rather than an omission. */
+const char *arm_document(void);
+
 /* The three measured operations. */
 void arm_build(void);              /* first build: nothing on the glass yet */
 void arm_update(int step);         /* one state change */

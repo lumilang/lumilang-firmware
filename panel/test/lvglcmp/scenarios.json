@@ -9,56 +9,200 @@
     "",
     "`doc`/`state` take a scenario off the generated screens and onto a real",
     "one. Those answer 'what does the product cost'; the synthetic screens",
-    "answer 'what does the abstraction cost', and the suite wants both."
+    "answer 'what does the abstraction cost', and the suite wants both.",
+    "",
+    "`hoist` draws the same screen with its repeated SHAPE properties moved off",
+    "every node and into the style class - what UI-19 (#158) makes expressible.",
+    "The flat/hoisted pair is the measurement: after #158 they must draw",
+    "byte-identical framebuffers, and the difference between them in heap and",
+    "ram_peak is what #158 actually buys. Before #158 they do not match, and",
+    "that failure IS the demonstration rather than a harness fault.",
+    "",
+    "`pending` names the change that will make a scenario's arms agree. While",
+    "it is set, a mismatch is reported and does not fail the run - so a",
+    "requirement resting on `suite.py check` does not point at something red",
+    "for a reason everybody already knows. When the arms DO agree, the run",
+    "fails and says the marker is stale, which is the flip being deliberate",
+    "rather than silent."
   ],
   "scenarios": [
-    { "id": "clock-build",   "screen": "value", "n": 1,  "op": "build",
-      "arms": ["lumilang", "raw", "fastpath"],
-      "why": "first build of the state-render case - a label and a changing value" },
-
-    { "id": "clock-change",  "screen": "value", "n": 1,  "op": "update",
-      "arms": ["lumilang", "raw", "fastpath"],
-      "why": "the clock's twice-a-second state change, which is where main rebuilds a whole tree to move six characters" },
-
-    { "id": "keypad-build",  "screen": "grid",  "n": 24, "op": "build",
-      "arms": ["lumilang", "raw", "fastpath"],
-      "why": "the build case at the shipped keypad's order of magnitude" },
-
-    { "id": "keypad-change", "screen": "grid",  "n": 24, "op": "update",
-      "arms": ["lumilang", "raw", "fastpath"],
-      "why": "one key pressed: a readout moves and nothing else does" },
-
-    { "id": "list-build",    "screen": "list",  "n": 50, "op": "build",
-      "arms": ["lumilang", "raw", "fastpath"],
-      "why": "a virtualised each against a hand-written recycler - the same algorithm, interpreted against compiled" },
-
-    { "id": "list-scroll",   "screen": "list",  "n": 50, "op": "scroll",
-      "scroll": 120, "arms": ["lumilang", "raw", "fastpath"],
+    {
+      "id": "clock-build",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw",
+        "fastpath"
+      ],
+      "why": "first build of the state-render case - a label and a changing value"
+    },
+    {
+      "id": "clock-hoisted",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "hoist": true,
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "the clock screen with `gap` and `w` hoisted into its classes. Before UI-19 (#158) a class cannot carry shape: lumilangcheck REFUSES this document outright (`styles/page: Additional properties are not allowed ('gap' was unexpected)`) and the renderer, if you bypass the validator, silently drops the properties and lays out differently. The identity assertion failing here is the point.",
+      "pending": "#158 (UI-19)"
+    },
+    {
+      "id": "clock-change",
+      "screen": "value",
+      "n": 1,
+      "op": "update",
+      "arms": [
+        "lumilang",
+        "raw",
+        "fastpath"
+      ],
+      "why": "the clock's twice-a-second state change, which is where main rebuilds a whole tree to move six characters"
+    },
+    {
+      "id": "keypad-build",
+      "screen": "grid",
+      "n": 24,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw",
+        "fastpath"
+      ],
+      "why": "the build case at the shipped keypad's order of magnitude"
+    },
+    {
+      "id": "keypad-hoisted",
+      "screen": "grid",
+      "n": 24,
+      "op": "build",
+      "hoist": true,
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "24 keys with `w`/`h` hoisted off every key and into the `key` class - the exact shape #158's headline -24,096 B was measured on, but taken here against the flat document as this suite actually renders it rather than against a fixture.",
+      "pending": "#158 (UI-19)"
+    },
+    {
+      "id": "keypad-change",
+      "screen": "grid",
+      "n": 24,
+      "op": "update",
+      "arms": [
+        "lumilang",
+        "raw",
+        "fastpath"
+      ],
+      "why": "one key pressed: a readout moves and nothing else does"
+    },
+    {
+      "id": "list-build",
+      "screen": "list",
+      "n": 50,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw",
+        "fastpath"
+      ],
+      "why": "a virtualised each against a hand-written recycler - the same algorithm, interpreted against compiled"
+    },
+    {
+      "id": "list-hoisted",
+      "screen": "list",
+      "n": 50,
+      "op": "build",
+      "hoist": true,
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "the row template's `w`/`h` hoisted into the `row` class. A list is the case where hoisting removes the most repetition per document byte, because the template is written once but the class is read once per realised item.",
+      "pending": "#158 (UI-19)"
+    },
+    {
+      "id": "list-scroll",
+      "screen": "list",
+      "n": 50,
+      "op": "scroll",
+      "scroll": 120,
+      "arms": [
+        "lumilang",
+        "raw",
+        "fastpath"
+      ],
       "expect_identical": false,
-      "why": "one scroll step. The arms do NOT agree here and that is a known lumilang bug, not a harness fault: virt_resync() lays its realised window out from the container's content origin, so a list longer than its window scrolls one prefetch margin wrong. The scenario is kept, and kept red, so the day it starts matching is visible." },
-
-    { "id": "screen-swap",   "screen": "grid",  "n": 24, "op": "swap",
-      "swap_to": "grid", "swap_n": 39, "arms": ["lumilang", "raw", "fastpath"],
-      "why": "one document replacing another. The case retained memory bites in: the outgoing document is still held while the incoming one is parsed, so the PEAK is what has to fit, not the endpoint." },
-
-    { "id": "app-open-close", "screen": "grid", "n": 24, "op": "cycle",
-      "cycles": 3, "arms": ["lumilang", "raw", "fastpath"],
-      "why": "open, close, open. Does the pool come back, and does anything creep across three of them" },
-
-    { "id": "pool-worst",    "screen": "grid",  "n": 60, "op": "build",
-      "arms": ["lumilang", "raw", "fastpath"],
-      "why": "the worst-case pool screen this panel can still put up - 63,544 of 96 KB. The next step up is refused by lumilang and a segfault in the raw arm." },
-
-    { "id": "shipped-clock", "screen": "value", "n": 1,  "op": "build",
-      "arms": ["lumilang", "fastpath"],
+      "why": "one scroll step. The arms do NOT agree here and that is a known lumilang bug, not a harness fault: virt_resync() lays its realised window out from the container's content origin, so a list longer than its window scrolls one prefetch margin wrong. The scenario is kept, and kept red, so the day it starts matching is visible."
+    },
+    {
+      "id": "screen-swap",
+      "screen": "grid",
+      "n": 24,
+      "op": "swap",
+      "swap_to": "grid",
+      "swap_n": 39,
+      "arms": [
+        "lumilang",
+        "raw",
+        "fastpath"
+      ],
+      "why": "one document replacing another. The case retained memory bites in: the outgoing document is still held while the incoming one is parsed, so the PEAK is what has to fit, not the endpoint."
+    },
+    {
+      "id": "app-open-close",
+      "screen": "grid",
+      "n": 24,
+      "op": "cycle",
+      "cycles": 3,
+      "arms": [
+        "lumilang",
+        "raw",
+        "fastpath"
+      ],
+      "why": "open, close, open. Does the pool come back, and does anything creep across three of them"
+    },
+    {
+      "id": "pool-worst",
+      "screen": "grid",
+      "n": 60,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw",
+        "fastpath"
+      ],
+      "why": "the worst-case pool screen this panel can still put up - 63,544 of 96 KB. The next step up is refused by lumilang and a segfault in the raw arm."
+    },
+    {
+      "id": "shipped-clock",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "fastpath"
+      ],
       "doc": "plugin/plugins/clock-face/clock.lumi.json",
       "state": "{\"time\":\"10:20\",\"note\":\"Tuesday\"}",
-      "why": "the document the fleet actually ships for the clock, not a synthetic stand-in" },
-
-    { "id": "shipped-keypad", "screen": "value", "n": 1, "op": "build",
-      "arms": ["lumilang", "fastpath"],
+      "why": "the document the fleet actually ships for the clock, not a synthetic stand-in"
+    },
+    {
+      "id": "shipped-keypad",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "fastpath"
+      ],
       "doc": "plugin/plugins/calculator/calculator.lumi.json",
       "state": "{\"readout\":\"0\"}",
-      "why": "the shipped calculator document, which is the screen every published figure about lumilang's cost has been taken on" }
+      "why": "the shipped calculator document, which is the screen every published figure about lumilang's cost has been taken on"
+    }
   ]
 }

@@ -121,6 +121,8 @@ def argv_for(sc, binary, tmp, fb=None):
     if sc["op"] == "swap":
         a += ["--swap-to", sc.get("swap_to", "grid"),
               "--swap-n", str(sc.get("swap_n", 24))]
+    if sc.get("hoist"):
+        a += ["--hoist"]
     if "doc" in sc:
         a += ["--doc", str(ROOT / sc["doc"])]
         if "state" in sc:
@@ -235,6 +237,8 @@ def run(bindir, quick=False):
         "sections": {a: sections(bindir, a) for a in have},
         "scenarios": {},
         "identity": [],
+        "pending_diff": [],
+        "pending_done": [],
     }
     for sc in plan:
         arms = [a for a in sc["arms"] if a in have]
@@ -251,10 +255,22 @@ def run(bindir, quick=False):
                 fb = row[a].get("fb")
                 if fb:
                     seen.setdefault(fb, []).append(a)
-            if len(seen) > 1:
-                res["identity"].append(
-                    sc["id"] + ": " +
-                    ", ".join(f"{'+'.join(v)}={k}" for k, v in seen.items()))
+            row_txt = (sc["id"] + ": " +
+                       ", ".join(f"{'+'.join(v)}={k}" for k, v in seen.items()))
+            if len(seen) > 1 and sc.get("pending"):
+                # Expected to differ until the named change lands. Reported,
+                # never silent, and it does NOT fail the run - otherwise a
+                # requirement resting on this check points at something red
+                # for a reason everybody already knows.
+                res["pending_diff"].append(f"{row_txt}  [pending {sc['pending']}]")
+            elif len(seen) > 1:
+                res["identity"].append(row_txt)
+            elif sc.get("pending"):
+                # The useful direction: the thing we were waiting for has
+                # happened, and the marker is now a lie.
+                res["pending_done"].append(
+                    f"{sc['id']}: arms now agree — {sc['pending']} has landed, "
+                    f"remove `pending` from scenarios.json so the assertion bites")
         print(f"  {sc['id']}", file=sys.stderr)
     return res
 
@@ -306,7 +322,7 @@ def check(res, baseline):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=("run", "check", "record"))
+    ap.add_argument("mode", choices=("run", "check", "record", "markdown"))
     ap.add_argument("arg", help="the build directory, or for `record` a "
                                 "results JSON")
     ap.add_argument("--json", help="write the results here as well as stdout")
@@ -315,6 +331,9 @@ def main():
                     help="check: write the measured figures back as the new "
                          "baseline. A deliberate act with a diff, which is "
                          "what makes moving a number reviewable.")
+    ap.add_argument("--out", help="markdown: write here instead of stdout")
+    ap.add_argument("--sha", help="run: the commit this was taken at, for the "
+                                  "results file's header")
     ap.add_argument("--quick", action="store_true",
                     help="the first four scenarios only")
     a = ap.parse_args()
@@ -323,18 +342,36 @@ def main():
         print(record(json.loads(Path(a.arg).read_text())))
         return 0
 
+    if a.mode == "markdown":
+        md = markdown(json.loads(Path(a.arg).read_text()))
+        if a.out:
+            Path(a.out).write_text(md)
+            # stderr, not stdout: --out says "write here instead of stdout",
+            # and a status line on stdout would contradict that and corrupt
+            # any caller piping the markdown.
+            print(f"wrote {a.out}", file=sys.stderr)
+        else:
+            print(md)
+        return 0
+
     res = run(Path(a.arg), a.quick)
+    if a.sha:
+        res["sha"] = a.sha
     if a.json:
         Path(a.json).write_text(json.dumps(res, indent=1) + "\n")
 
     if a.mode == "run":
         print(json.dumps(res, indent=1))
+        for row in res.get("pending_diff", []):
+            sys.stderr.write(f"pending: {row}\n")
+        for row in res.get("pending_done", []):
+            sys.stderr.write(f"PENDING NOW PASSES: {row}\n")
         if res["identity"]:
             sys.stderr.write("\nFRAMEBUFFERS DIFFER where the scenario said "
                              "they must not:\n  " +
                              "\n  ".join(res["identity"]) + "\n")
             return 1
-        return 0
+        return 1 if res.get("pending_done") else 0
 
     if a.update:
         Path(a.baseline).write_text(json.dumps(
@@ -351,11 +388,19 @@ def main():
             print(f"\n{label}:")
             for r in rows:
                 print(f"  {r}")
+    if res.get("pending_diff"):
+        print("\npending (expected to differ until the named change lands):")
+        for r in res["pending_diff"]:
+            print(f"  {r}")
+    if res.get("pending_done"):
+        print("\nPENDING NOW PASSES — the marker is stale:")
+        for r in res["pending_done"]:
+            print(f"  {r}")
     if res["identity"]:
         print("\nFRAMEBUFFERS DIFFER:")
         for r in res["identity"]:
             print(f"  {r}")
-    bad = bool(regressed or gone or res["identity"])
+    bad = bool(regressed or gone or res["identity"] or res.get("pending_done"))
     print(f"\n{len(flatten(res))} figures, {len(regressed)} regressed, "
           f"{len(improved)} improved, {len(gone)} no longer measured — "
           f"{'FAIL' if bad else 'ok'}")
@@ -380,7 +425,140 @@ def record(res):
         n=len(f))
 
 
-RECORD = """id: lvglcmp-suite
+def markdown(res):
+    """The whole run as one committable table.
+
+    Emitted rather than written by hand for the reason MEASURING.md spends its
+    first case on: a figure and the run that produced it drift apart the
+    moment a person retypes one. Two of these files sitting side by side is
+    the before/after of a change, and `diff` is the tool.
+    """
+    L = []
+    A = res["arms"]
+    L.append(f"# lvglcmp results — `{res.get('sha', 'unknown')}`")
+    L.append("")
+    L.append(f"- **commit** `{res.get('sha', 'unknown')}`")
+    L.append(f"- **taken** {res['taken']}")
+    L.append(f"- **tier** {res['tier']}")
+    L.append(f"- **arms** {', '.join(A)}")
+    L.append("")
+    L.append("Generated by `suite.py markdown`; do not edit. Every figure here "
+             "is one the ratchet tracks, so a diff between two of these files "
+             "is a diff of what a change cost.")
+    L.append("")
+    L.append("**Tiers.** Every number below is **host tier** — x86-64, real "
+             "LVGL at the target's own `CONFIG_LV_*` block, `-Os`. "
+             "Instructions are callgrind `Ir` for the named operation and are "
+             "**not** cycles, times or frames per second. Bytes are counted, "
+             "not sampled. Nothing here is a target measurement.")
+    L.append("")
+
+    L.append("## Static, per arm (internal DRAM and flash)")
+    L.append("")
+    L.append("| arm | `.bss` | `.data` | `.text` |")
+    L.append("|---|---:|---:|---:|")
+    for arm in A:
+        s_ = res["sections"][arm]
+        L.append(f"| {arm} | {s_['bss']:,} | {s_['data']:,} | {s_['text']:,} |")
+    L.append("")
+    L.append("`.data` excludes `.data.rel.ro`, which exists only because the "
+             "host build is position-independent and is `const`, "
+             "flash-resident, on the target.")
+    L.append("")
+
+    for metric, title, note in (
+        ("ir", "Instructions per operation",
+         "callgrind `Ir`, host tier. Not a time."),
+        ("ram_live", "Internal DRAM held after the operation (bytes)",
+         "counted by a wrapped allocator; excludes LVGL's pool and the "
+         "harness's own scratch."),
+        ("ram_peak", "Internal DRAM peak DURING the operation (bytes)",
+         "the number that sizes a product — a render parses the incoming "
+         "document before releasing the outgoing one."),
+        ("pool_used", "LVGL pool after the operation (bytes)",
+         "`lv_mem_monitor()`; 96 KB pool."),
+        ("pool_max", "LVGL pool high-water (bytes)", "`lv_mem_monitor()`."),
+    ):
+        L.append(f"## {title}")
+        L.append("")
+        L.append(f"*{note}*")
+        L.append("")
+        L.append("| scenario | " + " | ".join(A) + " |")
+        L.append("|---" * (len(A) + 1) + "|")
+        for sid, sc in res["scenarios"].items():
+            cells = []
+            for arm in A:
+                r = sc["arms"].get(arm)
+                if not r:
+                    cells.append("—")
+                elif "error" in r:
+                    cells.append("**crashed**")
+                elif isinstance(r.get(metric), int):
+                    cells.append(f"{r[metric]:,}")
+                else:
+                    cells.append("—")
+            L.append(f"| `{sid}` | " + " | ".join(cells) + " |")
+        L.append("")
+
+    L.append("## Framebuffer identity")
+    L.append("")
+    if res.get("pending_diff"):
+        L.append("**Expected to differ until the named change lands** — the "
+                 "scenario says so in `scenarios.json`, with the reason:")
+        L.append("")
+        for row in res["pending_diff"]:
+            L.append(f"- {row}")
+        L.append("")
+        L.append("Figures for those scenarios describe a different screen per "
+                 "arm. They are recorded rather than omitted because the "
+                 "identity is the acceptance bar and its failure is evidence; "
+                 "they are not a comparison.")
+        L.append("")
+    if res.get("pending_done"):
+        L.append("**A pending marker is now stale** — the arms agree, so the "
+                 "marker should come out of `scenarios.json` and let the "
+                 "assertion bite:")
+        L.append("")
+        for row in res["pending_done"]:
+            L.append(f"- {row}")
+        L.append("")
+    if res["identity"]:
+        L.append("**The arms did not draw the same screen in these "
+                 "scenarios.** Where a scenario says that is expected, the "
+                 "reason is in `scenarios.json`; where it does not, no ratio "
+                 "taken off it means anything.")
+        L.append("")
+        for row in res["identity"]:
+            L.append(f"- {row}")
+        L.append("")
+        L.append("**Read every figure for those scenarios as describing a "
+                 "different screen per arm.** They are recorded rather than "
+                 "omitted because the identity is the acceptance bar and its "
+                 "failure is evidence; they are not a comparison.")
+    else:
+        L.append("Every scenario that asserts it: all arms byte-identical.")
+    L.append("")
+
+    L.append("## What each scenario is")
+    L.append("")
+    for sid, sc in res["scenarios"].items():
+        L.append(f"- **`{sid}`** — {sc['why']}")
+    L.append("")
+    return "\n".join(L)
+
+
+RECORD = """# GENERATED by `python3 panel/test/lvglcmp/suite.py record <results.json>`.
+# Edit the template in suite.py, not this file: a hand edit here is reverted,
+# silently, by the next person who regenerates it - which nearly happened to
+# the CAP-3 header and citation below.
+#
+# The figures CAP-3 bounds. The suite that took them is the check that
+# keeps them true: `suite.py check` is CAP-3's ratchet, and this record is
+# the committed statement of what it measured and under what premise.
+#
+# @req CAP-3
+
+id: lvglcmp-suite
 title: What a LumiLang document costs against the same screen written by hand
 taken: {taken}
 by: the lvglcmp suite (panel/test/lvglcmp/suite.py), for the lumilang cost question
@@ -394,8 +572,10 @@ why: >
 
 measured: >
   Per scenario and per arm: instructions for one operation; bytes of system
-  heap held and peak during it; LVGL pool used and high-water; and per arm,
-  static .bss/.data. {n} figures.
+  heap held and peak during it; LVGL pool used and high-water. And per arm,
+  once rather than per scenario: static .bss and .data, which are internal
+  DRAM on the target, and .text, which is flash. All three are recorded and
+  all three are in the figure count. {n} figures.
 unit: instructions, and bytes
 
 boundary: >
@@ -480,7 +660,7 @@ committed_because: >
   be argued about later; and the ratchet needs a committed baseline to be a
   ratchet at all.
 
-cites: [DEV-3, CAP-1, UI-15]
+cites: [DEV-3, CAP-1, UI-15, CAP-3]
 
 artifacts: >
   ~/research/reports/bench-suite.md and the results JSON beside it;

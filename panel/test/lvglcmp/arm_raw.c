@@ -32,6 +32,7 @@
 /* Millimetres, converted once at 150 dpi with the round-up rule in
  * lumilang.c's mm_to_px(): px = ceil(mm * dpi / 25.4) past a 0.05 px slack. */
 #define PX_0_6MM   4
+#define PX_0_5MM   3
 #define PX_0_9MM   6
 #define PX_1MM     6
 #define PX_1_5MM   9
@@ -152,11 +153,17 @@ static lv_obj_t *build_value(lv_obj_t *scr, const char *time_s)
     lv_obj_set_size(col, lv_pct(100), lv_pct(100));
 
     s_time_lbl = label(col, time_s, &hearth_title_22, TOK_FG);
+    lv_obj_set_style_radius(s_time_lbl, PX_0_5MM, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_time_lbl, 0, LV_PART_MAIN);
+    lv_obj_set_style_opa(s_time_lbl, 255, LV_PART_MAIN);
     lv_obj_set_size(s_time_lbl, lv_pct(100), LV_SIZE_CONTENT);
     one_line(s_time_lbl);
     lv_obj_set_style_text_align(s_time_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 
     s_note_lbl = label(col, "Tuesday", &hearth_label_14, TOK_MUTED);
+    lv_obj_set_style_radius(s_note_lbl, PX_0_5MM, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_note_lbl, 0, LV_PART_MAIN);
+    lv_obj_set_style_opa(s_note_lbl, 255, LV_PART_MAIN);
     lv_obj_set_size(s_note_lbl, lv_pct(100), LV_SIZE_CONTENT);
     one_line(s_note_lbl);
     lv_obj_set_style_text_align(s_note_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -175,9 +182,14 @@ static void build_key(lv_obj_t *row, int i)
     lv_obj_set_style_text_color(b, C(TOK_FG), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, C(TOK_SURFACE3), LV_PART_MAIN | LV_STATE_PRESSED);
-    lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(b, PX_0_9MM, LV_PART_MAIN);
+    /* The `key` class carries an outline as well as a fill. lumilang applies the
+     * class to the button and again to the label it makes for the button's
+     * text, so both carry it here too. */
+    lv_obj_set_style_border_color(b, C(TOK_OUTLINE), LV_PART_MAIN);
+    lv_obj_set_style_border_width(b, 1, LV_PART_MAIN);
+    lv_obj_set_style_opa(b, 255, LV_PART_MAIN);
     lv_obj_set_style_text_font(b, &hearth_title_22, LV_PART_MAIN);
     lv_obj_set_size(b, PX_14MM, PX_9MM);
     s_nodes++;
@@ -191,6 +203,9 @@ static void build_key(lv_obj_t *row, int i)
     lv_obj_set_style_bg_color(l, C(TOK_SURFACE2), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(l, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(l, PX_0_9MM, LV_PART_MAIN);
+    lv_obj_set_style_border_color(l, C(TOK_OUTLINE), LV_PART_MAIN);
+    lv_obj_set_style_border_width(l, 1, LV_PART_MAIN);
+    lv_obj_set_style_opa(l, 255, LV_PART_MAIN);
     lv_obj_set_style_text_font(l, &hearth_title_22, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, C(TOK_FG), LV_PART_MAIN);
     s_nodes++;
@@ -208,6 +223,9 @@ static lv_obj_t *build_grid(lv_obj_t *scr, int keys, const char *readout)
     lv_obj_set_size(col, lv_pct(100), lv_pct(100));
 
     s_read_lbl = label(col, readout, &hearth_title_22, TOK_FG);
+    lv_obj_set_style_radius(s_read_lbl, PX_0_5MM, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_read_lbl, 0, LV_PART_MAIN);
+    lv_obj_set_style_opa(s_read_lbl, 255, LV_PART_MAIN);
     lv_obj_set_size(s_read_lbl, lv_pct(100), LV_SIZE_CONTENT);
     one_line(s_read_lbl);
     lv_obj_set_style_text_align(s_read_lbl, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
@@ -326,6 +344,9 @@ static lv_obj_t *build_list(lv_obj_t *scr, int rows, int step)
         lv_obj_set_style_bg_color(r, C(TOK_SURFACE2), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_radius(r, PX_0_9MM, LV_PART_MAIN);
+        lv_obj_set_style_border_color(r, C(TOK_OUTLINE), LV_PART_MAIN);
+        lv_obj_set_style_border_width(r, 1, LV_PART_MAIN);
+        lv_obj_set_style_opa(r, 255, LV_PART_MAIN);
         lv_obj_set_style_pad_all(r, PX_1MM, LV_PART_MAIN);
         lv_obj_set_size(r, lv_pct(100), PX_9MM);
         s_slot[k] = r;
@@ -349,6 +370,11 @@ void arm_prepare(cmp_screen_t screen, int n)
     s_screen = screen;
     s_n = n;
 }
+
+/* A no-op, and that is the finding rather than an omission: hoisting is a
+ * property of documents, and hand-written code has none. Both forms of the
+ * lumilang fixture must draw the pixels this arm draws either way. */
+void arm_set_hoist(bool on) { (void) on; }
 
 /* Refused rather than ignored. There is no hand-written twin for a shipped
  * document, and an arm that quietly drew something else would put a number in
@@ -457,5 +483,8 @@ void arm_teardown(void)
     s_win = 0;
     s_first = -1;
 }
+
+/* None, and that is the comparison: this screen is code. */
+const char *arm_document(void) { return NULL; }
 
 int arm_nodes(void) { return s_nodes; }

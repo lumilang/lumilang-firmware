@@ -30,6 +30,11 @@ static char *s_doc;                 /* the document text, as it would arrive */
 static char s_state[512];
 static cmp_screen_t s_screen;
 static int s_n;
+static bool s_hoist;
+
+/* Which form of the fixture this run draws. The pair - flat and hoisted -
+ * is what prices UI-19; see the fixtures above. */
+void arm_set_hoist(bool on) { s_hoist = on; }
 static lumilang_report_t s_rep;
 
 const char *arm_name(void) { return "lumilang"; }
@@ -71,58 +76,102 @@ static void dump_tokens(void)
 
 #define DOC_MAX (256 * 1024)
 
-static void doc_value(char *p, size_t n)
+/* The fixtures, in two forms each, and the pair is the measurement.
+ *
+ * FLAT is what documents in this tree look like today: a class carries the
+ * LOOK - colour, font, radius, border - and every SHAPE property is repeated
+ * inline on each node. `"w":"14mm","h":"9mm"` on all twenty-four keys.
+ *
+ * HOISTED is the same screen with the repeated shape moved into the class,
+ * which is what UI-19 (#158) makes possible. Before that lands,
+ * apply_style_obj() reads bg, color, border, border_w, radius, pad, opa and
+ * font and nothing else, so a hoisted `w`/`h`/`gap` is silently dropped and
+ * the screen lays out differently. That is not a defect in the fixture: it is
+ * the demonstration, and the suite's framebuffer assertion is what states it.
+ *
+ * The classes are deliberately FAT rather than minimal. A shared style costs
+ * by entries, not properties - +6.8% per entry against +1.3% per property,
+ * about one entry per object - so a two-property class understates what a real
+ * document does and would make the hoisted variant look dearer than it is.
+ */
+static void doc_value(char *p, size_t n, bool hoist)
 {
     snprintf(p, n,
     "{\"lumilang\":1,\"id\":\"cmp_value\","
-     "\"styles\":{\"big\":{\"font\":\"xl\",\"color\":\"fg\"},"
-                 "\"sub\":{\"font\":\"sm\",\"color\":\"muted\"}},"
-     "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
-               "\"justify\":\"center\",\"align\":\"center\",\"gap\":\"0.6mm\","
+     "\"styles\":{"
+       "\"page\":{\"opa\":255,\"border_w\":0,\"radius\":0%s},"
+       "\"big\":{\"font\":\"xl\",\"color\":\"fg\",\"radius\":\"0.5mm\","
+                 "\"border_w\":0,\"opa\":255%s},"
+       "\"sub\":{\"font\":\"sm\",\"color\":\"muted\",\"radius\":\"0.5mm\","
+                 "\"border_w\":0,\"opa\":255%s}},"
+     "\"root\":{\"t\":\"col\",\"s\":\"page\",\"w\":\"fill\",\"h\":\"fill\","
+               "\"justify\":\"center\",\"align\":\"center\",%s"
       "\"children\":["
        "{\"t\":\"label\",\"id\":\"cmp_time\",\"text\":{\"$\":\"time\"},"
-         "\"s\":\"big\",\"w\":\"fill\",\"text_align\":\"center\"},"
+         "\"s\":\"big\",%s\"text_align\":\"center\"},"
        "{\"t\":\"label\",\"id\":\"cmp_note\",\"text\":{\"$\":\"note\"},"
-         "\"s\":\"sub\",\"w\":\"fill\",\"text_align\":\"center\"}]}}");
+         "\"s\":\"sub\",%s\"text_align\":\"center\"}]}}",
+    /* `gap` is the property that makes this pair observable. `w` on a label
+     * happens to draw the same pixels either way here - a centred label hugs
+     * to the same place - so hoisting only `w` would have made this scenario
+     * pass vacuously before #158 and prove nothing. `gap` moves the second
+     * label, so a class that cannot carry it is visible. */
+    hoist ? ",\"gap\":\"0.6mm\"" : "",
+    hoist ? ",\"w\":\"fill\"" : "",
+    hoist ? ",\"w\":\"fill\"" : "",
+    hoist ? "" : "\"gap\":\"0.6mm\",",
+    hoist ? "" : "\"w\":\"fill\",",
+    hoist ? "" : "\"w\":\"fill\",");
 }
 
-static void doc_grid(char *p, size_t n, int keys)
+static void doc_grid(char *p, size_t n, int keys, bool hoist)
 {
     size_t at = 0;
     at += (size_t) snprintf(p + at, n - at,
     "{\"lumilang\":1,\"id\":\"cmp_grid\","
-     "\"styles\":{\"read\":{\"font\":\"xl\",\"color\":\"fg\"},"
-                 "\"key\":{\"bg\":\"surface2\",\"radius\":\"0.9mm\","
-                           "\"font\":\"lg\",\"color\":\"fg\"}},"
+     "\"styles\":{"
+       "\"read\":{\"font\":\"xl\",\"color\":\"fg\",\"radius\":\"0.5mm\","
+                  "\"border_w\":0,\"opa\":255%s},"
+       "\"key\":{\"bg\":\"surface2\",\"radius\":\"0.9mm\",\"font\":\"lg\","
+                 "\"color\":\"fg\",\"border\":\"outline\",\"border_w\":1,"
+                 "\"opa\":255%s}},"
      "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"pad\":\"1mm\","
                "\"gap\":\"1mm\",\"children\":["
        "{\"t\":\"label\",\"id\":\"cmp_read\",\"text\":{\"$\":\"readout\"},"
-         "\"s\":\"read\",\"w\":\"fill\",\"text_align\":\"end\"},"
+         "\"s\":\"read\",%s\"text_align\":\"end\"},"
        "{\"t\":\"row\",\"id\":\"cmp_keys\",\"w\":\"fill\",\"h\":\"fill\","
-         "\"wrap\":true,\"gap\":\"1mm\",\"children\":[");
+         "\"wrap\":true,\"gap\":\"1mm\",\"children\":[",
+    hoist ? ",\"w\":\"fill\"" : "",
+    hoist ? ",\"w\":\"14mm\",\"h\":\"9mm\"" : "",
+    hoist ? "" : "\"w\":\"fill\",");
     for (int i = 0; i < keys; i++) {
         at += (size_t) snprintf(p + at, n - at,
             "%s{\"t\":\"button\",\"id\":\"cmp_k%d\",\"s\":\"key\","
-             "\"w\":\"14mm\",\"h\":\"9mm\",\"text\":\"%d\"}",
-            i ? "," : "", i, i % 10);
+             "%s\"text\":\"%d\"}",
+            i ? "," : "", i,
+            hoist ? "" : "\"w\":\"14mm\",\"h\":\"9mm\",", i % 10);
     }
     snprintf(p + at, n - at, "]}]}}");
 }
 
-static void doc_list(char *p, size_t n, int rows)
+static void doc_list(char *p, size_t n, int rows, bool hoist)
 {
     snprintf(p, n,
     "{\"lumilang\":1,\"id\":\"cmp_list\","
      "\"styles\":{\"row\":{\"bg\":\"surface2\",\"radius\":\"0.9mm\","
-                          "\"color\":\"fg\"}},"
+                          "\"color\":\"fg\",\"border\":\"outline\","
+                          "\"border_w\":1,\"opa\":255,\"pad\":\"1mm\"%s}},"
      "\"root\":{\"t\":\"col\",\"id\":\"cmp_rows\",\"w\":\"fill\",\"h\":\"fill\","
                "\"scroll\":\"y\",\"gap\":\"1mm\",\"pad\":\"1mm\","
                "\"each\":{\"$\":\"items\",\"max\":%d},\"children\":["
-       "{\"t\":\"row\",\"id\":\"cmp_row\",\"s\":\"row\",\"w\":\"fill\","
-         "\"h\":\"9mm\",\"align\":\"center\",\"pad\":\"1mm\","
+       "{\"t\":\"row\",\"id\":\"cmp_row\",\"s\":\"row\",%s"
+         "\"align\":\"center\","
         "\"children\":["
          "{\"t\":\"label\",\"id\":\"cmp_name\",\"text\":{\"$\":\".name\"},"
-           "\"w\":\"fill\"}]}]}}", rows);
+           "\"w\":\"fill\"}]}]}}",
+    hoist ? ",\"w\":\"fill\",\"h\":\"9mm\"" : "",
+    rows,
+    hoist ? "" : "\"w\":\"fill\",\"h\":\"9mm\",");
 }
 
 /* --------------------------------------------------------------- state */
@@ -233,9 +282,9 @@ void arm_prepare(cmp_screen_t screen, int n)
         exit(5);
     }
     switch (screen) {
-    case SCREEN_VALUE: doc_value(s_doc, DOC_MAX); state_value(0); break;
-    case SCREEN_GRID:  doc_grid(s_doc, DOC_MAX, n); state_grid(0); break;
-    case SCREEN_LIST:  doc_list(s_doc, DOC_MAX, n); state_list(n, 0); break;
+    case SCREEN_VALUE: doc_value(s_doc, DOC_MAX, s_hoist); state_value(0); break;
+    case SCREEN_GRID:  doc_grid(s_doc, DOC_MAX, n, s_hoist); state_grid(0); break;
+    case SCREEN_LIST:  doc_list(s_doc, DOC_MAX, n, s_hoist); state_list(n, 0); break;
     }
     printf("@@DOC {\"bytes\":%zu}\n",
            strlen(screen == SCREEN_LIST ? s_items : s_state) + strlen(s_doc));
@@ -316,5 +365,7 @@ void arm_teardown(void)
     lv_screen_load(blank);
     if (old && old != blank) lv_obj_delete(old);
 }
+
+const char *arm_document(void) { return s_doc; }
 
 int arm_nodes(void) { return s_rep.nodes; }
