@@ -41,6 +41,7 @@ LIST_NS = [10, 20, 50, 100, 200]
 
 
 MISMATCH = []
+LAYOUT_OWED = []
 
 
 def check_identity(key, row):
@@ -123,6 +124,10 @@ def one(binpath, tmp, screen, n, op, extra=()):
     argv = [binpath, "--screen", screen, "--n", str(n), "--op", op,
             "--fb", fb] + list(extra)
     out, err, rc = run(argv)
+    if rc == 6:
+        LAYOUT_OWED.append(f"{screen}/{n} [{op}] {Path(binpath).name}: "
+                           + (err.strip().splitlines() or ["layout owed"])[0])
+        return {"error": err.strip()[-400:]}
     if rc:
         return {"error": err.strip()[-400:] or f"exit {rc}"}
     return {
@@ -134,6 +139,7 @@ def one(binpath, tmp, screen, n, op, extra=()):
         "nodes": (lines(out, "NODES") or [{"nodes": None}])[0]["nodes"],
         "doc": (lines(out, "DOC") or [{"bytes": 0}])[0]["bytes"],
         "refused": lines(out, "REFUSED"),
+        "region": lines(out, "REGION"),
     }
 
 
@@ -291,6 +297,16 @@ def main():
         res["sections"][arm] = sections(bindir, arm)
 
     print(json.dumps(res, indent=1))
+    if LAYOUT_OWED:
+        sys.stderr.write(
+            "\nA MEASURED REGION LEFT LAYOUT OWING — the arms did not stop in "
+            "the same place, so the instruction counts above are counts of "
+            "different operations and no ratio between them means anything. "
+            "This is the failure that made an earlier report say lumilang costs "
+            "+37% to build when end to end it costs less; see "
+            "region_settled() in cmp_main.c:\n  " +
+            "\n  ".join(LAYOUT_OWED) + "\n")
+        return 1
     if MISMATCH:
         sys.stderr.write(
             "\nFRAMEBUFFERS DIFFER — the arms did not draw the same screen, "

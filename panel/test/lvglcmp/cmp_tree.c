@@ -11,6 +11,7 @@
  * answer differently - so that a difference in the dump is a difference in
  * the tree and never a difference in the dumper.
  */
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -55,4 +56,43 @@ void cmp_dump_tree(void)
     lv_obj_t *scr = lv_screen_active();
     if (scr) walk(scr, 0);
     fflush(stdout);
+}
+
+/* ------------------------------------------------------------------------ */
+
+/* Every object's laid-out rectangle, in tree order, as one number.
+ *
+ * The dump above answers "where did two screens stop being the same". This
+ * answers a narrower question, and it is a question about the *measurement*
+ * rather than about the screens: is the tree an arm just built the tree it is
+ * going to draw, or is there a layout pass still owing?
+ *
+ * Geometry only, and only geometry, because a layout pass is the one thing
+ * that can still move a rectangle after a build has returned. Colours, fonts
+ * and text are settled the moment they are written and would only add noise.
+ *
+ * FNV-1a over the four coordinates. It does not need to resist anything; it
+ * needs to differ when a rectangle differs, which it does.
+ */
+static void geom_walk(lv_obj_t *o, uint64_t *h)
+{
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    const int32_t v[4] = { a.x1, a.y1,
+                           lv_area_get_width(&a), lv_area_get_height(&a) };
+    const unsigned char *b = (const unsigned char *) v;
+    for (size_t i = 0; i < sizeof(v); i++) {
+        *h ^= b[i];
+        *h *= 1099511628211ull;
+    }
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++) geom_walk(lv_obj_get_child(o, i), h);
+}
+
+uint64_t cmp_tree_geometry(void)
+{
+    uint64_t h = 14695981039346656037ull;
+    lv_obj_t *scr = lv_screen_active();
+    if (scr) geom_walk(scr, &h);
+    return h;
 }

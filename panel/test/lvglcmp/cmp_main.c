@@ -19,6 +19,7 @@
  * difference in any figure is a difference in the arm and not in the harness.
  */
 #include <malloc.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +50,7 @@ panel/managed_components/lvgl__lvgl or $LVGL_DIR."
 #include "png_write.h"
 
 void cmp_dump_tree(void);
+uint64_t cmp_tree_geometry(void);
 
 /* ------------------------------------------------------------- display */
 
@@ -199,6 +201,88 @@ __attribute__((noinline)) static void bench_draw(void)
     lv_refr_now(s_disp);
 }
 
+/* ------------------------------------------------- the region postcondition */
+
+/* Did the region just measured leave a layout pass owing?
+ *
+ * This is the third guard in this file and it closes the same class of hole
+ * as the other two. The `#error` above stops a run whose renderer is a mock;
+ * run.py stops one whose framebuffers disagree. Both exist because a
+ * measurement that can silently compare two different things eventually
+ * will. This one stops a run whose arms did not stop in the same place.
+ *
+ * The hole it closes cost a report. `lumilang_render()` calls
+ * `lv_obj_update_layout()` before it returns, so LVGL's layout pass falls
+ * INSIDE the region `--toggle-collect` measures. An arm written by hand
+ * against the LVGL API never calls it - there is no reason to - and leaves
+ * the same pass to the first `lv_timer_handler()`, which happens in
+ * `settle()` below and is inside no region at all. The two arms then read
+ * 37% apart on a build while doing the same work, and *nothing in the output
+ * says so*: both framebuffers still match, both tree dumps still match,
+ * every other guard still passes. Measured at grid/60: 6,533,228 instructions
+ * on one side of the boundary and zero on the other, against a headline delta
+ * of 4,384,619.
+ *
+ * So the region carries its own postcondition, and it is this: **the tree an
+ * arm leaves behind is the tree it will draw.** Hash every rectangle, run the
+ * layout the arm may or may not already have run, hash again. If a rectangle
+ * moved, that arm deferred work past the boundary and every instruction count
+ * taken off that region is a count of a different operation from the other
+ * arm's.
+ *
+ * It is a refusal and not a warning, for the same reason the mock check is an
+ * `#error`: a plausible number nobody can see is wrong is worse than no
+ * number. An arm that trips this is fixed by finishing its layout before it
+ * returns - which is what a renderer does anyway, because the caller expects
+ * a screen it can measure.
+ *
+ * ---- What this guard does NOT see, and it has already cost two agents a day
+ *
+ * `layout_owed:0` is a claim about *geometry* and nothing else. It says every
+ * rectangle in the tree is where it will be drawn. It cannot see a deferred
+ * layout WALK that moves nothing: `lv_obj_update_layout()` can descend into
+ * `layout_update_core`, visit +52 objects, run their layout callbacks and
+ * leave every single coordinate unchanged - and this hashes coordinates, so
+ * both hashes match and the region reports settled.
+ *
+ * Two claims, and only the second is the one answered here:
+ *
+ *   "no layout ran after the region"            <- NOT what this says
+ *   "a layout ran and moved nothing"            <- what this says
+ *
+ * The instructions of that walk are real and they are outside the region. It
+ * does not bias a lumilang-vs-raw ratio, because the walk is identical in both
+ * arms - same tree, same widgets, same callbacks - so it cancels. What it
+ * does do is make "the region is settled" read as "the region contains all
+ * the layout work", which is a stronger statement than the hash supports, and
+ * two agents spent a day producing contradictory absolute figures before
+ * anyone noticed that was the gap.
+ *
+ * So: trust `layout_owed:0` for a ratio between the arms. Do not read it as a
+ * licence to quote an absolute Ir figure as "the whole cost of the operation"
+ * - for that, the object count either side of the boundary has to be checked
+ * too, and this does not check it.
+ */
+static void region_settled(const char *op)
+{
+    uint64_t before = cmp_tree_geometry();
+    lv_obj_t *scr = lv_screen_active();
+    if (scr) lv_obj_update_layout(scr);
+    uint64_t after = cmp_tree_geometry();
+    printf("@@REGION {\"op\":\"%s\",\"layout_owed\":%d}\n",
+           op, before != after ? 1 : 0);
+    fflush(stdout);
+    if (before == after) return;
+    fprintf(stderr,
+        "lvglcmp: the '%s' region left layout owing - a rectangle moved when\n"
+        "         lv_obj_update_layout() was run after it returned. The other\n"
+        "         arm may do that layout inside its region, in which case the\n"
+        "         two instruction counts are counts of different operations\n"
+        "         and no ratio between them means anything. Finish the layout\n"
+        "         inside %s before returning.\n", op, op);
+    exit(6);
+}
+
 static void settle(int64_t to_ms)
 {
     int64_t now_ms = esp_timer_get_time() / 1000;
@@ -305,6 +389,7 @@ int main(int argc, char **argv)
          * with uptime and does not show in a used-bytes figure. */
         for (int i = 0; i < cycles; i++) {
             bench_build();
+            region_settled("build");
             settle(1000);
             bench_draw();
             printf("@@CYCLE {\"i\":%d,\"phase\":\"up\"}\n", i);
@@ -335,6 +420,10 @@ int main(int argc, char **argv)
         }
     } else {
         bench_build();
+        /* Before settle(), and that ordering is the whole point: settle()
+         * runs lv_timer_handler(), which would do any owed layout and erase
+         * the evidence. */
+        region_settled("build");
         settle(1000);
         pool("built");
         heap("built");
@@ -343,6 +432,7 @@ int main(int argc, char **argv)
 
         if (!strcmp(op, "update")) {
             for (int i = 0; i < iters; i++) bench_update(i + 1);
+            region_settled("update");
             settle(2000);
             pool("updated");
             heap("updated");
@@ -360,6 +450,7 @@ int main(int argc, char **argv)
             bench_draw();
         } else if (!strcmp(op, "scroll")) {
             for (int i = 0; i < iters; i++) bench_scroll(scroll_px);
+            region_settled("scroll");
             settle(2000);
             pool("scrolled");
             heap("scrolled");
