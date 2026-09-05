@@ -2,6 +2,7 @@
  * @req OTA-1
  * @req OTA-3
  * @req OTA-5
+ * @req HW-21
  *
  * Pulling firmware from a web page.
  *
@@ -266,6 +267,12 @@ static void resolve(const char *base, const char *url, char *out, size_t n)
     strlcat(out, url, n);
 }
 
+/* @req HW-21 - this connection is the one that pins
+ * CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN at 16,384 bytes for the whole
+ * image: GitHub Pages/Fastly was measured serving full-ceiling TLS
+ * records for a firmware download and ignoring a max_fragment_length
+ * request outright, so the buffer cannot shrink while this call
+ * reaches that origin. */
 static bool fetch_manifest(const char *url, char *version, size_t vn,
                            char *bin, size_t bn)
 {
