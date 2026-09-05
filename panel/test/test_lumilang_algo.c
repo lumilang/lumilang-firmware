@@ -48,6 +48,15 @@
  */
 #include <stdio.h>
 #include <string.h>
+/* mallinfo2() is glibc 2.33 and later. The one check in this file that reads
+ * the system heap is compiled only where it exists; everything else here is
+ * about the pool and needs nothing. */
+#if defined(__GLIBC__) && defined(__GLIBC_PREREQ)
+#if __GLIBC_PREREQ(2, 33)
+#define HAVE_MALLINFO2 1
+#include <malloc.h>
+#endif
+#endif
 
 #include "esp_log.h"
 #include "lumilang.h"
@@ -898,6 +907,83 @@ static void ev4(void) { evicted[4]++; }
  * style - a plugin, the nav bar, LVGL's own theme. That is a fault with no
  * failing render anywhere near it, which is exactly the kind this file
  * exists to catch. */
+/* The retained set goes when the screen does.
+ *
+ * lumilang_render() owns the swap from one document to the next, but a screen
+ * this file built can also be taken down by somebody who is not a render -
+ * main.c loading a screen of its own, ui_wifi.c putting its hand-built
+ * password page up over an app - and that path used to release nothing at
+ * all. The live allocation set with no screen up was byte-identical to the
+ * set with the screen up: 3-37 KB of internal DRAM held for a screen nobody
+ * is looking at, measured in ~/research/reports/lumilang-heap-attribution.md.
+ *
+ * mallinfo2() is the instrument, because what is being asserted lives on the
+ * SYSTEM heap - the parsed document, the parsed state and the two retained
+ * texts - which is exactly why lvmock, which accounts for the pool, cannot
+ * see it. Directional and not a byte figure: what is asserted is that most of
+ * what the render took comes back, because glibc's own arena arithmetic is
+ * not this file's business and a byte assertion on it would be a test of
+ * glibc.
+ *
+ * The document is styles-heavy and widget-light on purpose. The mock's
+ * lv_obj_t is a few hundred bytes of the same glibc heap, so a document with
+ * many widgets would put the mock's own bookkeeping in the denominator and
+ * blunt the check; forty style values behind two widgets puts the parsed
+ * document there instead, which is the thing under test. */
+static void the_document_goes_when_the_screen_does(void)
+{
+#if defined(HAVE_MALLINFO2)
+    static const char *DOC_STYLED =
+        "{\"lumilang\":1,\"styles\":{"
+        "\"s0\":{\"bg\":\"surface1\",\"color\":\"fg\",\"radius\":\"1mm\",\"pad\":\"1mm\"},"
+        "\"s1\":{\"bg\":\"surface2\",\"color\":\"fg\",\"radius\":\"1mm\",\"pad\":\"1mm\"},"
+        "\"s2\":{\"bg\":\"surface3\",\"color\":\"fg\",\"radius\":\"1mm\",\"pad\":\"1mm\"},"
+        "\"s3\":{\"bg\":\"surface1\",\"color\":\"muted\",\"radius\":\"2mm\",\"pad\":\"1mm\"},"
+        "\"s4\":{\"bg\":\"surface2\",\"color\":\"muted\",\"radius\":\"2mm\",\"pad\":\"1mm\"},"
+        "\"s5\":{\"bg\":\"surface3\",\"color\":\"muted\",\"radius\":\"2mm\",\"pad\":\"1mm\"},"
+        "\"s6\":{\"bg\":\"accent\",\"color\":\"on_accent\",\"radius\":\"3mm\",\"pad\":\"2mm\"},"
+        "\"s7\":{\"bg\":\"outline\",\"color\":\"on_accent\",\"radius\":\"3mm\",\"pad\":\"2mm\"}"
+        "},\"root\":{\"t\":\"col\",\"children\":["
+        "{\"t\":\"label\",\"text\":\"alpha\",\"s\":\"s0\"}]}}";
+
+    lumilang_report_t rep;
+    world(480, 320, 150, "rect");
+    lvmock_free_measured();
+
+    size_t before = mallinfo2().uordblks;
+    ok_eq(lumilang_render(DOC_STYLED, NULL, &rep), ESP_OK, "a document renders");
+    size_t up = mallinfo2().uordblks;
+    ok(up > before, "and it took system heap to do it");
+
+    /* Deleted by somebody who is not a render, exactly as main.c and
+     * ui_wifi.c do it: load a screen of your own, then delete the one that
+     * was there. lumilang_render()'s own two orderings both clear s_scr before
+     * they delete, so neither of them reaches this path. */
+    lv_obj_t *old = lv_screen_active();
+    lv_obj_t *mine = lv_obj_create(NULL);
+    lv_screen_load(mine);
+    lv_obj_delete(old);
+
+    size_t down = mallinfo2().uordblks;
+    size_t took = up - before, left = down > before ? down - before : 0;
+    ok(left * 4 < took,
+       "and most of it came back when the screen was deleted by somebody else");
+    if (!(left * 4 < took))
+        printf("        the render took %zu bytes of system heap and %zu of "
+               "them are still held\n", took, left);
+
+    /* And the renderer is still usable afterwards, which is the half a memory
+     * fix can get wrong. The same document renders again, and it REBUILDS:
+     * the fast path's spec table points into the document that has just gone,
+     * so it must not fire. @req DEV-3 */
+    lvmock_trace_reset();
+    ok_eq(lumilang_render(DOC_STYLED, NULL, &rep), ESP_OK,
+          "the same document renders again afterwards");
+    ok(lvmock_created() > 0,
+       "and it rebuilt rather than patching against a document that is gone");
+#endif
+}
+
 static void the_style_refresh_switch_is_left_on(void)
 {
     lumilang_report_t rep;
@@ -1043,6 +1129,7 @@ int main(void)
     a_refused_redraw_puts_the_previous_document_back();
     a_refusal_that_cannot_be_undone_says_so();
     an_unchanged_document_is_not_rebuilt();
+    the_document_goes_when_the_screen_does();
     the_style_refresh_switch_is_left_on();
     a_patched_render_charges_the_pool_nothing();
     the_evictors();
