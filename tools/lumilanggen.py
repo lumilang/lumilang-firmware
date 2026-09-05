@@ -404,6 +404,12 @@ def emit_ids(keys, vals, pats, vocabs):
           " * whose spelling is the document's, not the schema's. */",
           "const char *lumilang_key_name(int id);",
           "",
+          "/* The schema's own spelling of a value id, for the two closed",
+          " * vocabularies the renderer hands on to another subsystem as a C",
+          " * string - a colour token and a font role. NULL for LUMIVV_FREE and",
+          " * for the non-word syntaxes. */",
+          "const char *lumilang_value_name(int id);",
+          "",
           "/* The word `p` as a VALUE of `key`, or LUMIVV_FREE. A word that the",
           " * schema does not admit under this key is free text, so",
           " * {\"w\": \"accent\"} does not resolve to a colour. */",
@@ -451,6 +457,17 @@ def emit_gperf(keys, vals, keyvoc, keycls, wordvoc):
     L += ['    [%s] = "%s",' % (cid(k, "LUMIK_"), k) for k in keys]
     L.append("};")
     L.append("")
+    L.append("/* The schema's own spelling of each value word. The renderer")
+    L.append(" * reaches a colour token and a font role through this rather than")
+    L.append(" * through the document's span: both are handed on to")
+    L.append(" * lumilang_theme_rgb()/font_role() as C strings, and a span into the")
+    L.append(" * document is not one - so without this table a value in a closed")
+    L.append(" * vocabulary would have to be copied out on the hot path of every")
+    L.append(" * style. It is flash, and it costs the renderer one index. */")
+    L.append("static const char *const lumilang_value_names[LUMIVV__COUNT] = {")
+    L += ['    [%s] = "%s",' % (cid(v, "LUMIVV_"), v) for v in vals]
+    L.append("};")
+    L.append("")
     L.append("/* Which vocabulary each key draws its words from. */")
     L.append("static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {")
     for k in keys:
@@ -486,6 +503,11 @@ int lumilang_key_id(const char *s, unsigned len)
 const char *lumilang_key_name(int id)
 {
     return (id > LUMIK_UNKNOWN && id < LUMIK__COUNT) ? lumilang_key_names[id] : 0;
+}
+
+const char *lumilang_value_name(int id)
+{
+    return (id > LUMIVV_FREE && id < LUMIVV__COUNT) ? lumilang_value_names[id] : 0;
 }
 
 unsigned lumilang_key_classes(int key)
@@ -531,9 +553,11 @@ def emit_value(pats, bare_int):
             sys.exit("lumilanggen: cannot read pattern as a dimension: %s" % pat)
         suf, frac, lo, hi = got
         rows.append((suf, {"LUMIC_PCT": "LUMIVV_PCT", "LUMIC_MM": "LUMIVV_MM"}[cls],
-                     frac, lo, hi, pat))
+                     frac, lo, hi, pat, cls))
     if bare_int:
-        rows.append(("", "LUMIVV_PX", False, 0, 0, "a bare integer alternative"))
+        # A bare integer is admitted wherever any dimension is, which is what
+        # `0` means here: no class bit is required of the key.
+        rows.append(("", "LUMIVV_PX", False, 0, 0, "a bare integer alternative", "0"))
     # longest suffix first, so "match the longest suffix" is a linear scan
     rows.sort(key=lambda r: -len(r[0]))
 
@@ -553,10 +577,12 @@ def emit_value(pats, bare_int):
          "    unsigned char  vid;    /* the LUMIVV_* this syntax produces */",
          "    unsigned char  frac;   /* a fractional part is allowed */",
          "    unsigned short lo, hi; /* range on the integer part; hi==0: none */",
+         "    unsigned char  cls;    /* the FC_* the KEY must admit; 0: any */",
          "} LUMIDIM_SUFFIX[] = {"]
-    for suf, vid, frac, lo, hi, why in rows:
-        L.append('    { "%s", %d, %-7s %d, %4d, %4d },   /* %s */'
-                 % (suf, len(suf), vid + ",", 1 if frac else 0, lo, hi, why))
+    for suf, vid, frac, lo, hi, why, cls in rows:
+        L.append('    { "%s", %d, %-7s %d, %4d, %4d, %-7s },   /* %s */'
+                 % (suf, len(suf), vid + ",", 1 if frac else 0, lo, hi,
+                    cls + ",", why))
     L += ["};", ""]
     if hexdigits:
         L += ["/* From /%s/. */" % next(x for x in pats if PATTERN_CLASS[x] == "LUMIC_HEX"),
@@ -571,7 +597,7 @@ def emit_value(pats, bare_int):
  * Every argument is a span into the document text - not NUL-terminated - and
  * nothing here reads past `len`.
  */
-static int scan_dim(const char *p, unsigned len)
+static int scan_dim(const char *p, unsigned len, unsigned cls)
 {
     unsigned i = 0, digits = 0, v = 0, frac = 0, k;
 
@@ -590,6 +616,14 @@ static int scan_dim(const char *p, unsigned len)
     }
 
     for (k = 0; k < sizeof LUMIDIM_SUFFIX / sizeof *LUMIDIM_SUFFIX; k++) {
+        /* The KEY has to admit this syntax, not merely admit some dimension.
+         * Without this line every key that takes millimetres also took a
+         * percentage, because the caller's gate is the union of the two -
+         * which is issue #65's mechanism, one line before it was needed:
+         * `pad` is $defs/length (integer or "Nmm", no `%`) and
+         * lumilang_classify(LUMIK_PAD, "50%") returned LUMIVV_PCT anyway. The renderer
+         * then read it as an LVGL coordinate and inset by 536,870,962 px. */
+        if (LUMIDIM_SUFFIX[k].cls && !(cls & LUMIDIM_SUFFIX[k].cls)) continue;
         if (len - i != LUMIDIM_SUFFIX[k].len) continue;
         if (LUMIDIM_SUFFIX[k].len
             && memcmp(p + i, LUMIDIM_SUFFIX[k].suf, LUMIDIM_SUFFIX[k].len) != 0) continue;
@@ -632,7 +666,7 @@ int lumilang_classify(int key, const char *p, unsigned len)
     int v = lumilang_value_id(key, p, len);
     if (v != LUMIVV_FREE) return v;
     cls = lumilang_key_classes(key);
-    if (cls & LUMIC_DIM) { v = scan_dim(p, len); if (v != LUMIVV_FREE) return v; }"""]
+    if (cls & LUMIC_DIM) { v = scan_dim(p, len, cls); if (v != LUMIVV_FREE) return v; }"""]
     if hexdigits:
         L.append("    if (cls & LUMIC_HEX) { v = scan_hex(p, len); if (v != LUMIVV_FREE) return v; }")
     L += ["    return LUMIVV_FREE;", "}"]
@@ -694,12 +728,28 @@ def with_tools(files, workdir):
     gp = run("gperf", [str(gp_path)], "lumilang_words.gperf")
     if gp is not None:
         files["lumilang_words.c"] = gp
-    return files
+        return files, set()
+    # gperf is not on this machine. That is not the same thing as the file
+    # being stale, and until FMT-2 nothing noticed the difference because
+    # nothing ran --check where gperf is absent: `do_check` saw a committed
+    # lumilang_words.c that `files` had no entry for and reported it as "no
+    # longer generated", so --check FAILED on every gperf-less machine. It
+    # went unseen because no CI job ran it; test_luminode.py runs it now, and it
+    # runs on a hosted runner.
+    #
+    # Name what could not be checked and carry on. Neither of the two wrong
+    # answers is taken: it does not pass silently (the name is printed, and
+    # do_check's caller repeats it), and it does not fail a machine for a
+    # missing build tool it was never asked to have.
+    return files, {"lumilang_words.c"}
 
 
-def do_check(out, files):
-    """Compare, touching nothing. Returns the list of stale file names."""
-    stale = []
+def do_check(out, files, unchecked=()):
+    """Compare, touching nothing. Returns (stale names, unchecked names).
+
+    `unchecked` are outputs whose generator is not installed here. They are
+    neither compared nor reported as stale - see with_tools()."""
+    stale, skipped = [], []
     for name, text in files.items():
         p = out / name
         if not p.exists():
@@ -707,9 +757,13 @@ def do_check(out, files):
         elif p.read_text() != text:
             stale.append(name)
     for p in sorted(out.glob("*")):
-        if p.name not in files:
+        if p.name in files:
+            continue
+        if p.name in unchecked:
+            skipped.append(p.name)
+        else:
             stale.append(p.name + " (no longer generated)")
-    return stale
+    return stale, skipped
 
 
 def selftest():
@@ -744,7 +798,16 @@ def selftest():
             sys.exit("selftest: could not generate a tree to test against:\n"
                      + r.stdout + r.stderr)
         names = sorted(p.name for p in d.glob("*"))
-        want(len(names) >= 4, "a generated tree has %d files" % len(names))
+        # Four with gperf, three without - lumilang_words.c is its output and the
+        # generator says so rather than failing. This asserted `>= 4` and so
+        # failed on every machine that does not have gperf, which is the same
+        # conflation of "the tool is absent" with "the tree is wrong" that the
+        # last two cases below are about. It was not seen because nothing in CI
+        # runs --selftest and a lab has gperf.
+        have_gperf = "lumilang_words.c" in names
+        want(len(names) >= (4 if have_gperf else 3),
+             "a generated tree has %d files (gperf %s)"
+             % (len(names), "here" if have_gperf else "not installed"))
 
         before = digest(d)
         rc, out = check(d)
@@ -779,6 +842,36 @@ def selftest():
 
         rc, out = check(d)
         want(rc == 0, "and the tree passes again once it is put back")
+
+        # A generator that is not installed is NOT a stale file, and the two
+        # were the same answer until FMT-2. `--check` reported gperf's output
+        # as "no longer generated" on every machine without gperf, and nothing
+        # noticed because no CI job ran --check where gperf is absent.
+        # test_luminode.py runs it now, on a hosted runner. Faked by putting an
+        # empty directory in front of gperf on PATH, which is what a machine
+        # without it looks like from here.
+        import os
+        fake = pathlib.Path(tmp) / "nogperf"
+        fake.mkdir(exist_ok=True)
+        env = dict(os.environ, PATH=str(fake))
+        # The file has to be THERE for the case to mean anything: what used to
+        # happen is that --check found a committed lumilang_words.c that its own
+        # `files` had no entry for and called it "no longer generated". On a
+        # machine that does have gperf the tree above already carries one; on
+        # one that does not, put the committed copy in so the case runs either
+        # way and asserts the same thing.
+        if not (d / "lumilang_words.c").exists():
+            (d / "lumilang_words.c").write_text(
+                (OUT / "lumilang_words.c").read_text())
+        r = subprocess.run(me + ["--check", "--out", str(d)],
+                           capture_output=True, text=True, env=env)
+        want(r.returncode == 0,
+             "a machine without gperf passes --check rather than calling the "
+             "committed table stale")
+        want("NOT checked" in (r.stdout + r.stderr),
+             "and says which file it could not check, so a pass is not read "
+             "as a full one")
+        (d / "lumilang_words.c").unlink()
 
     print("\nlumilanggen selftest: %d failure(s)" % len(fails))
     return 1 if fails else 0
@@ -815,18 +908,23 @@ def main():
         # read-only checkout and must never repair what it is inspecting.
         import tempfile
         with tempfile.TemporaryDirectory(prefix="lumilanggen-check-") as tmp:
-            files = with_tools(files, tmp)
-        stale = do_check(OUT, files)
+            files, unchecked = with_tools(files, tmp)
+        stale, skipped = do_check(OUT, files, unchecked)
         if stale:
             sys.exit("lumilanggen: STALE, regenerate with `python3 tools/lumilanggen.py`:\n  "
                      + "\n  ".join(stale))
+        if skipped:
+            print("lumilanggen: ok - committed output matches the schema, except "
+                  + ", ".join(skipped) + ", which was NOT checked because its "
+                  "generator is not installed here")
+            return 0
         print("lumilanggen: ok - committed output matches the schema")
         return 0
 
     OUT.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
         (OUT / name).write_text(text)
-    files = with_tools(files, OUT)
+    files, _ = with_tools(files, OUT)
     for name, text in files.items():
         (OUT / name).write_text(text)
 

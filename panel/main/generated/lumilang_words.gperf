@@ -230,6 +230,89 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_KIND] = "kind",
 };
 
+/* The schema's own spelling of each value word. The renderer
+ * reaches a colour token and a font role through this rather than
+ * through the document's span: both are handed on to
+ * lumilang_theme_rgb()/font_role() as C strings, and a span into the
+ * document is not one - so without this table a value in a closed
+ * vocabulary would have to be copied out on the hot path of every
+ * style. It is flash, and it costs the renderer one index. */
+static const char *const lumilang_value_names[LUMIVV__COUNT] = {
+    [LUMIVV_TOP] = "top",
+    [LUMIVV_BOTTOM] = "bottom",
+    [LUMIVV_CENTER] = "center",
+    [LUMIVV_FILL] = "fill",
+    [LUMIVV_TAP_OUTSIDE] = "tap-outside",
+    [LUMIVV_BUTTON] = "button",
+    [LUMIVV_NONE] = "none",
+    [LUMIVV_HUG] = "hug",
+    [LUMIVV_BG] = "bg",
+    [LUMIVV_SURFACE1] = "surface1",
+    [LUMIVV_SURFACE2] = "surface2",
+    [LUMIVV_SURFACE3] = "surface3",
+    [LUMIVV_OUTLINE] = "outline",
+    [LUMIVV_MUTED] = "muted",
+    [LUMIVV_FG] = "fg",
+    [LUMIVV_ACCENT] = "accent",
+    [LUMIVV_ON_ACCENT] = "on_accent",
+    [LUMIVV_ACCENT_CONTAINER] = "accent_container",
+    [LUMIVV_ON_ACCENT_CONTAINER] = "on_accent_container",
+    [LUMIVV_OK] = "ok",
+    [LUMIVV_WARN] = "warn",
+    [LUMIVV_DANGER] = "danger",
+    [LUMIVV_HEAT] = "heat",
+    [LUMIVV_COOL] = "cool",
+    [LUMIVV_SURFACE] = "surface",
+    [LUMIVV_STATE_ON] = "state_on",
+    [LUMIVV_STATE_OFF] = "state_off",
+    [LUMIVV_STATE_UNAVAILABLE] = "state_unavailable",
+    [LUMIVV_STATE_HEATING] = "state_heating",
+    [LUMIVV_STATE_COOLING] = "state_cooling",
+    [LUMIVV_CAPTION] = "caption",
+    [LUMIVV_LABEL] = "label",
+    [LUMIVV_BODY] = "body",
+    [LUMIVV_TITLE] = "title",
+    [LUMIVV_NUMERAL] = "numeral",
+    [LUMIVV_DISPLAY] = "display",
+    [LUMIVV_ICON] = "icon",
+    [LUMIVV_ICON_FILL] = "icon_fill",
+    [LUMIVV_XS] = "xs",
+    [LUMIVV_SM] = "sm",
+    [LUMIVV_MD] = "md",
+    [LUMIVV_LG] = "lg",
+    [LUMIVV_XL] = "xl",
+    [LUMIVV_START] = "start",
+    [LUMIVV_END] = "end",
+    [LUMIVV_BETWEEN] = "between",
+    [LUMIVV_CLIP] = "clip",
+    [LUMIVV_ELLIPSIS] = "ellipsis",
+    [LUMIVV_WRAP] = "wrap",
+    [LUMIVV_X] = "x",
+    [LUMIVV_Y] = "y",
+    [LUMIVV_XY] = "xy",
+    [LUMIVV_CHILD] = "child",
+    [LUMIVV_BOX] = "box",
+    [LUMIVV_ROW] = "row",
+    [LUMIVV_COL] = "col",
+    [LUMIVV_SPACER] = "spacer",
+    [LUMIVV_ARC] = "arc",
+    [LUMIVV_BAR] = "bar",
+    [LUMIVV_SLIDER] = "slider",
+    [LUMIVV_TOGGLE] = "toggle",
+    [LUMIVV_EXCLUDE] = "exclude",
+    [LUMIVV_ROUND] = "round",
+    [LUMIVV_COMPACT] = "compact",
+    [LUMIVV_REGULAR] = "regular",
+    [LUMIVV_WIDE] = "wide",
+    [LUMIVV_PORTRAIT] = "portrait",
+    [LUMIVV_LANDSCAPE] = "landscape",
+    [LUMIVV_SCROLL] = "scroll",
+    [LUMIVV_PAGE] = "page",
+    [LUMIVV_COLOR] = "color",
+    [LUMIVV_OPA] = "opa",
+    [LUMIVV_BORDER] = "border",
+};
+
 /* Which vocabulary each key draws its words from. */
 static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_LUMILANG] = 0,
@@ -352,6 +435,11 @@ int lumilang_key_id(const char *s, unsigned len)
 const char *lumilang_key_name(int id)
 {
     return (id > LUMIK_UNKNOWN && id < LUMIK__COUNT) ? lumilang_key_names[id] : 0;
+}
+
+const char *lumilang_value_name(int id)
+{
+    return (id > LUMIVV_FREE && id < LUMIVV__COUNT) ? lumilang_value_names[id] : 0;
 }
 
 unsigned lumilang_key_classes(int key)

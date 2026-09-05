@@ -811,6 +811,86 @@ static void an_unread_style_key_is_counted(void)
     ok_eq(rep.ignored_props, 1, "and that is counted too");
 }
 
+/* ================================================================ issue 65 == */
+
+/* A percentage where a LENGTH belongs is refused, named, and counted.
+ *
+ * This is issue #65's whole shape, and it is worth stating what used to
+ * happen because the number is what makes it a bug rather than a nuisance:
+ * `size_of()` returned an LVGL *coordinate*, `lv_pct(50)` is
+ * `50 | (1 << LV_COORD_TYPE_SHIFT)`, LV_COORD_TYPE_SHIFT is 29, and LVGL
+ * decodes those bits for width and height and NOT for padding. So
+ * `{"pad": "50%"}` was a **536,870,962-pixel** inset: the content box was
+ * nowhere, every laid-out number was internally consistent, and uicheck could
+ * not see it.
+ *
+ * The schema has always refused it - `pad` is `$defs/length`, an integer or
+ * `"Nmm"`, no `%` - so a document that went through `lumilangcheck` never
+ * carried one. What was missing is the renderer's own refusal, for a document
+ * that did not: a plugin composing one at runtime, or an OTA push.
+ *
+ * Two mechanisms close it and this exercises both. The parser will not
+ * classify `"50%"` as a percentage under a key whose schema class does not
+ * admit one, so it arrives as free text; and `length_of()` admits only what a
+ * length may be and says which node and which property it refused.
+ *
+ * The `w` case is here for the other direction. Making the renderer stricter
+ * is only correct if the domain that DOES take a percentage still does.
+ * @req UI-7 */
+static void a_percentage_where_a_length_belongs(void)
+{
+    world(800, 480, 133, "rect");
+    lumilang_report_t rep;
+
+    lvmock_free_measured();
+    ok_eq(lumilang_render_into(probe,
+              "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"pad\":\"50%\"}}", NULL, &rep),
+          ESP_OK, "a document with a percentage pad still renders");
+    ok_eq(rep.ignored_props, 1, "and the pad is counted as ignored");
+    ok_eq(lv_obj_get_style_pad_right(lv_obj_get_child(probe, 0), LV_PART_MAIN), 0,
+          "and the inset is 0, not 536,870,962");
+
+    lvmock_free_measured();
+    ok_eq(lumilang_render_into(probe,
+              "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"gap\":\"50%\"}}", NULL, &rep),
+          ESP_OK, "the same for a percentage gap");
+    ok_eq(rep.ignored_props, 1, "which is counted");
+    ok_eq(lv_obj_get_style_pad_row(lv_obj_get_child(probe, 0), LV_PART_MAIN), 0,
+          "and leaves no half-billion-pixel row gap");
+
+    /* The three style lengths, which had the same two return domains. */
+    lvmock_free_measured();
+    ok_eq(lumilang_render_into(probe,
+              "{\"lumilang\":1,\"styles\":{\"k\":{\"border_w\":\"50%\"}},"
+              "\"root\":{\"t\":\"box\",\"s\":\"k\"}}", NULL, &rep),
+          ESP_OK, "a style with a percentage border width renders");
+    ok_eq(rep.ignored_props, 1, "and it is counted");
+    ok_eq(lv_obj_get_style_border_width(lv_obj_get_child(probe, 0), LV_PART_MAIN), 0,
+          "and the border is 0");
+
+    /* Millimetres are what a length may be besides pixels, and they still
+     * work: 7 mm at 133 dpi is 36.65 px, which rounds up to 37 (TOUCH.md
+     * rule 1's table). A refusal that also refused the legal unit would pass
+     * the three checks above and be useless. */
+    lvmock_free_measured();
+    ok_eq(lumilang_render_into(probe,
+              "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"pad\":\"7mm\"}}", NULL, &rep),
+          ESP_OK, "a millimetre pad renders");
+    ok_eq(rep.ignored_props, 0, "and is not counted as ignored");
+    ok_eq(lv_obj_get_style_pad_right(lv_obj_get_child(probe, 0), LV_PART_MAIN), 37,
+          "and is 37 px at 133 dpi");
+
+    /* And a bare number is still device pixels, which is what every document
+     * in the tree writes. */
+    lvmock_free_measured();
+    ok_eq(lumilang_render_into(probe,
+              "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"pad\":8}}", NULL, &rep),
+          ESP_OK, "a plain number pad renders");
+    ok_eq(rep.ignored_props, 0, "and is not counted");
+    ok_eq(lv_obj_get_style_pad_right(lv_obj_get_child(probe, 0), LV_PART_MAIN), 8,
+          "and is 8 px");
+}
+
 /* ================================================================== DEV-9 == */
 
 static const char *DOC_A =
@@ -1273,6 +1353,7 @@ int main(void)
     the_charge_is_read_off_the_document();
     the_cascade_a_class_takes_part_in();
     an_unread_style_key_is_counted();
+    a_percentage_where_a_length_belongs();
     the_first_render_builds_beside_what_it_replaces();
     a_redraw_deletes_first();
     a_refused_redraw_puts_the_previous_document_back();

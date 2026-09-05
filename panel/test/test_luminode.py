@@ -17,8 +17,11 @@ does, and nothing about what it costs - a cost claim gets measured once, with
 the suite, when there is one to make.
 
 The oracle is cJSON on this tree's own documents, so the suite grows when the
-tree does. Same build shape and the same cJSON resolution as test_fval.py next
-to it; CI does not run either.
+tree does, and this is now the ONLY host test that links cJSON at all -
+lumilang.c reads its document through luminode, so test_lumilang_algo.py and
+test_lumilang_dev3.py no longer need it. CI runs this in `os-e2e`, which is the
+job that already fetches cJSON at the version panel/main/idf_component.yml
+pins, as the one step there that still links it.
 """
 import subprocess
 import sys

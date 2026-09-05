@@ -45,6 +45,11 @@ SOURCES = [
     HERE / "lvmock" / "lumilang_fonts_stub.c",
     HERE / "lvmock" / "esp_stub.c",
     ROOT / "panel" / "main" / "lumilang.c",
+    # lumilang.c reads its document through luminode now (FMT-2), so the
+    # parser and the two generated tables build with it.
+    ROOT / "panel" / "main" / "luminode.c",
+    ROOT / "panel" / "main" / "generated" / "lumilang_words.c",
+    ROOT / "panel" / "main" / "generated" / "lumilang_value.c",
     ROOT / "panel" / "main" / "theme" / "lumilang_theme.c",
 ]
 
@@ -58,17 +63,16 @@ INCLUDES = [
 WARN = ["-Wall", "-Wextra", "-Werror"]
 
 
-def cjson():
-    c = Path(harness.CJSON)
-    if (c / "cJSON.c").exists():
-        return c
-    sys.exit(
-        f"cJSON is not where harness.py resolves it ({c}).\n"
-        "lumilang.c parses JSON, so this test cannot be built without it. Either\n"
-        "compose a plugin set in this lab (which fetches espressif/cjson into\n"
-        "panel/managed_components/), or point $CJSON_DIR at a checkout of\n"
-        "DaveGamble/cJSON at the tag panel/main/idf_component.yml pins."
-    )
+# No cJSON here any more, and that is the point of FMT-2 landing.
+#
+# lumilang.c used to parse its document with cJSON, so this test - which is about
+# lumilang.c's own arithmetic and has never had an opinion about JSON - could not
+# be built in a lab that had not composed a plugin set, because that is what
+# fetches espressif/cjson. It reads its document through panel/main/luminode.c
+# now, which is in this tree, so the test builds anywhere `cc` does. The
+# escape hatch this file used to document ($CJSON_DIR, which CI's os-e2e job
+# sets) is no longer needed by this test; cJSON is still in the image for
+# panel_ota.c and the rest, so the variable still means something elsewhere.
 
 
 def main():
@@ -76,18 +80,16 @@ def main():
     if "-h" in args or "--help" in args:
         print(__doc__)
         return 0
-    cj = cjson()
     if "--where" in args:
         print(f"cc     {harness.CC}")
-        print(f"cJSON  {cj}")
         for s in SOURCES:
             print(f"src    {s}")
         return 0
 
     out = Path(tempfile.mkdtemp(prefix="lumilangdev3-")) / "test_lumilang_dev3"
     cmd = [harness.CC, *WARN, "-O1", "-o", str(out)]
-    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{cj}"]
-    cmd += [str(s) for s in SOURCES] + [str(cj / "cJSON.c"), "-lm"]
+    cmd += [f"-I{p}" for p in INCLUDES]
+    cmd += [str(s) for s in SOURCES] + ["-lm"]
     build = subprocess.run(cmd)
     if build.returncode:
         return build.returncode

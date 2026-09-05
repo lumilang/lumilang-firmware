@@ -83,15 +83,36 @@ RAW_FONTS = [THEME / f"{n}.c" for n in
 # report says which sha it was taken from; nothing is vendored here.
 FASTPATH = os.environ.get("LUMILANG_FASTPATH_DIR")
 
+# lumilang.c reads its document through luminode (FMT-2), so the arm links the parser
+# and the two generated tables - and no longer links cJSON at all.
+#
+# Dropping cJSON from this arm moves `section/lumilang/text`, so say why it is the
+# right figure rather than a flattering one. What this arm measures is what
+# lumilang costs, and lumilang does not call cJSON any more: leaving 30 KB of
+# unreachable library in the account would make every `.text` comparison here
+# a comparison of the wrong thing. The FIRMWARE still links cJSON, for
+# panel_ota.c, panel_ota_mqtt.c, plugin_manager.c and samsung_proto.c, so
+# there is no flash saving on the board - that is a separate figure, taken
+# from a real esp32s3 link, and it is in the PR that made this change.
+#
+# A `fastpath` arm is an older checkout by construction, so it keeps cJSON and
+# takes luminode only if that checkout has it.
+def _luminode(d):
+    d = Path(d)
+    return [d / "luminode.c", d / "generated" / "lumilang_words.c",
+            d / "generated" / "lumilang_value.c"]
+
+
 ARMS = {
     "lumilang": lambda cj: [HERE / "arm_lumilang.c", MAIN / "lumilang.c",
-                         THEME / "lumilang_theme.c", cj / "cJSON.c"] + LUMILANG_FONTS,
+                         THEME / "lumilang_theme.c"] + _luminode(MAIN) + LUMILANG_FONTS,
     "raw":   lambda cj: [HERE / "arm_raw.c"] + RAW_FONTS,
 }
 if FASTPATH:
     ARMS["fastpath"] = (lambda cj: [HERE / "arm_lumilang.c",
                                     Path(FASTPATH) / "lumilang.c",
                                     THEME / "lumilang_theme.c", cj / "cJSON.c"]
+                        + ([f for f in _luminode(FASTPATH) if f.exists()])
                         + LUMILANG_FONTS)
 
 VARIANTS = {

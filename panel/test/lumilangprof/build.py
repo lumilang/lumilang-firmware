@@ -45,6 +45,13 @@ SOURCES = [
     TEST / "lvmock" / "lumilang_fonts_stub.c",
     TEST / "lvmock" / "esp_stub.c",
     ROOT / "panel" / "main" / "lumilang.c",
+    # lumilang.c's parser from FMT-2 onwards. Instrumented with lumilang.c below,
+    # because it is where the question this file was written to ask - what
+    # does reading a document cost - is about to be answered. It is the
+    # successor to the cJSON hypothesis, not an addition to it.
+    ROOT / "panel" / "main" / "luminode.c",
+    ROOT / "panel" / "main" / "generated" / "lumilang_words.c",
+    ROOT / "panel" / "main" / "generated" / "lumilang_value.c",
     ROOT / "panel" / "main" / "theme" / "lumilang_theme.c",
 ]
 
@@ -59,7 +66,8 @@ INCLUDES = [
 # left out - it is not the program, it is the hole where LVGL was, and tracing
 # its 256-bytes-a-widget bookkeeping would put a fake function at the top of a
 # real table.
-INSTRUMENTED = {"lumilang.c", "lumilang_theme.c", "cJSON.c"}
+INSTRUMENTED = {"lumilang.c", "lumilang_theme.c", "cJSON.c",
+                "luminode.c", "lumilang_words.c", "lumilang_value.c"}
 
 VARIANTS = {
     "os":    (["-Os"], []),

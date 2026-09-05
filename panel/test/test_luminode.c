@@ -2,8 +2,9 @@
  * luminode parses what cJSON parses.
  *
  * The oracle is cJSON itself, on this tree's own documents, walked in
- * lockstep. It is the same discipline `panel/test/test_fval.c` uses and for
- * the same reason: a representation is only interesting once you know it
+ * lockstep. It is the same discipline `panel/test/test_fval.c` used - that
+ * file is deleted now, and this is what replaced it - and for the same
+ * reason: a representation is only interesting once you know it
  * holds the same document, and "the same document" is a claim you make
  * against a parser everyone already trusts rather than against a fixture
  * somebody typed.
@@ -436,6 +437,32 @@ static void vocabularies(void)
         { "{\"bg\":\"14mm\"}",     LUMIVV_FREE },
         /* an unknown key classifies nothing */
         { "{\"wibble\":\"fill\"}", LUMIVV_FREE },
+        /* A SYNTAX A KEY DOES NOT ADMIT IS FREE TEXT. This is issue #65's
+         * first half, and it is a per-key question rather than a per-syntax
+         * one: `pad`, `gap`, `radius`, `border_w`, `min_w` and the rest are
+         * `$defs/length` - an integer or "Nmm", no per cent - while `w` and
+         * `h` are `$defs/size`, which is the one domain that takes one. The
+         * generated table carries the FC_* each pattern came from, so the
+         * schema decides this and no list in lumilang.c does.
+         *
+         * Without it, `{"pad": "50%"}` classified as LUMIVV_PCT, the renderer
+         * read the result as an LVGL coordinate, and the inset was
+         * 536,870,962 pixels. Issue #65. */
+        { "{\"pad\":\"50%\"}",      LUMIVV_FREE },
+        { "{\"gap\":\"50%\"}",      LUMIVV_FREE },
+        { "{\"radius\":\"50%\"}",   LUMIVV_FREE },
+        { "{\"border_w\":\"50%\"}", LUMIVV_FREE },
+        { "{\"min_w\":\"50%\"}",    LUMIVV_FREE },
+        { "{\"max_h\":\"50%\"}",    LUMIVV_FREE },
+        /* ...and every one of them still takes the unit it does admit, which
+         * is the half a gate that simply refused `%` everywhere would break */
+        { "{\"pad\":\"7mm\"}",      LUMIVV_MM },
+        { "{\"gap\":\"2mm\"}",      LUMIVV_MM },
+        { "{\"radius\":\"3mm\"}",   LUMIVV_MM },
+        { "{\"border_w\":\"1mm\"}", LUMIVV_MM },
+        { "{\"min_w\":\"9mm\"}",    LUMIVV_MM },
+        /* and `w`/`h`, the one domain a per cent belongs to, are untouched */
+        { "{\"h\":\"50%\"}",        LUMIVV_PCT },
     };
     for (size_t i = 0; i < sizeof C / sizeof *C; i++) {
         luminode_doc_t *d = luminode_parse(C[i].doc, strlen(C[i].doc), NULL);

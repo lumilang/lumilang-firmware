@@ -629,9 +629,10 @@ boundary: >
   Instructions are callgrind Ir for the named operation only, via
   --toggle-collect on a noinline wrapper - not a process. Heap is counted, not
   sampled: cmp_heap.c wraps malloc/free/realloc/calloc/strdup, so it is every
-  allocation in the objects the binary links - lumilang.c, cJSON, the theme, the
-  arm - and it EXCLUDES LVGL, which is a shared object and unwrapped, and the
-  harness's own scratch, which is allocated outside the account. LVGL's 96 KB
+  allocation in the objects the binary links - lumilang.c, luminode.c and its
+  generated tables, the theme, the arm - and it EXCLUDES LVGL, which is a
+  shared object and unwrapped, and the harness's own scratch, which is
+  allocated outside the account. LVGL's 96 KB
   pool is reported separately from lv_mem_monitor(). .data excludes
   .data.rel.ro, which exists only because the host build is
   position-independent and is const, flash-resident, on the target. No time
@@ -685,9 +686,17 @@ doubt:
     rebuild, but not guaranteed on another machine or libc. And the host's
     64-bit pointers, which inflate every heap figure against the target.
   error_sources: >
-    The heap figures are 64-bit; on the target the same documents measured
-    7.9-8.1 bytes per document byte against 12-14 here, because sizeof(cJSON)
-    is 40 rather than 64. A measured region that stops in a different place in
+    The heap figures are 64-bit, and the direction of the error is known but
+    its size is not re-measured. When the renderer parsed with cJSON the same
+    documents measured 7.9-8.1 bytes of heap per document byte on the target
+    against 12-14 here, because sizeof(cJSON) is 40 rather than 64. That
+    ratio does not carry over: an luminode value is 12 bytes on BOTH, since it
+    holds two 16-bit indices and a 4-byte union rather than four pointers, so
+    the host figure is expected to be much closer to the target's than it was
+    - and no board has been asked, so this stays an argument from the struct
+    and not a measurement.
+
+    A measured region that stops in a different place in
     two arms silently biases every ratio - that happened once already, with
     LVGL's layout pass inside one arm's region and outside the other's, and it
     is why the region now carries a postcondition. And the raw arm is one
