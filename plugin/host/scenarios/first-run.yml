@@ -318,11 +318,26 @@ steps:
   #
   #     which renders the document, then renders it again with the readout a
   #     guarded key press would produce (Power -> "Off?", KEYS.md rule 5) and
-  #     reports whether the screen rebuilt. Measured 2026-09-02: `pairing` (25
-  #     widgets) and `offline` (10) rebuild; `keys` (58) is refused - it wants
-  #     46400 bytes of pool and 21240 are free with itself already on the
-  #     glass. The remote opens and its keys do not yet redraw, and that is
-  #     #47's doubling rather than this plugin's size.
+  #     reports whether the screen rebuilt.
+  #
+  #     Measured 2026-09-02, and NO LONGER TRUE: `keys` (58 widgets) was
+  #     refused, wanting 46400 bytes of pool against 21240 free with itself
+  #     already on the glass. Both halves of that have since moved. The pool
+  #     went 64 KB -> 96 KB (#77, bisected in CAP-1), the flat 800-bytes-a-
+  #     widget charge became a per-kind table, and #144 made lumilang_render()
+  #     delete the screen it can put back BEFORE building the replacement, so
+  #     a redraw is no longer charged against a pool still holding a copy of
+  #     itself - which was #47's doubling.
+  #
+  #     Re-measured 2026-09-06 on current main, and it now fits with room to
+  #     spare. `keys` in the state that builds every widget it has - all nine
+  #     app shortcuts visible, which is the 58-widget worst case - opens at a
+  #     pool high-water of 35,448 bytes of the ~91,200 usable, and redrawing
+  #     it does not raise that high-water by one byte. The figures are held
+  #     by panel/test/lvglcmp `shipped-remote` and `shipped-remote-redraw`,
+  #     so this is a ratchet rather than a note: the day the document, the
+  #     pool or the cost table stops admitting it, that suite fails. Host
+  #     tier - x86-64, real LVGL at the target's own CONFIG_LV_* block.
   #
   # Giving this scenario a television is the fix, and it is a change to the
   # runner rather than to this file: `store:` and `wifi:` are blocks here
