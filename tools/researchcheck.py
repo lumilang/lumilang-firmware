@@ -207,10 +207,10 @@ def cmd_check(_args):
         sites = [c for c in citations if c.filename == filename]
         cited_at = ", ".join(f"{c.path}:{c.line}" for c in sites)
         print(f"  {filename}: {reason} (cited at {cited_at})")
-    print(f"\n  A citation to research/<name> needs a committed copy at "
-          f"that path before it merges —\n  see research/README.md and "
-          f"CLAUDE.md's \"same rule applies to a narrative finding\"\n  "
-          f"paragraph (MEA-1's trigger, extended to reports).")
+    print("\n  A citation to research/<name> needs a committed copy at "
+          "that path before it merges —\n  see research/README.md and "
+          "CLAUDE.md's \"same rule applies to a narrative finding\"\n  "
+          "paragraph (MEA-1's trigger, extended to reports).")
     return 1
 
 
