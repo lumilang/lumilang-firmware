@@ -48,7 +48,8 @@ able to tell them apart. Here that distinction carries more than usual, because
 every way this check can be prevented from asking - no network, no token, a
 diff GitHub declined to render - looks exactly like a clean tree if it is
 allowed to return 0. A collision this cannot see is the collision it exists
-for.
+for. Not knowing which branch this is counts as one of those ways: see
+`identify`, and REG-3's note on why it refuses rather than guesses.
 
 @req REG-3
 """
@@ -215,14 +216,19 @@ def api(path):
 
 
 def open_prs():
-    """[(number, head_ref, title)] for every open pull request."""
+    """[(number, head_ref, head_sha, title)] for every open pull request.
+
+    The head sha is carried because it is the one way to recognise this
+    branch's own pull request that needs nothing from the environment - see
+    `mine_too`."""
     out, page = [], 1
     while True:
         batch = api(f"/repos/{slug()}/pulls?state=open&per_page=100&page={page}")
         if not isinstance(batch, list):
             raise CannotAsk(f"the pull request list came back as "
                             f"{type(batch).__name__}, not a list")
-        out += [(p["number"], p["head"]["ref"], p["title"]) for p in batch]
+        out += [(p["number"], p["head"]["ref"], p["head"]["sha"], p["title"])
+                for p in batch]
         if len(batch) < 100:
             return out
         page += 1
@@ -260,38 +266,113 @@ def added_by(number):
         page += 1
 
 
-def elsewhere(my_ref, my_pr):
-    """{id: [what claims it]} for every id anyone else is adding, plus the
-    trunk's own. This branch's own pull request is excluded - by head ref and
-    by number - so that a branch does not collide with itself."""
-    claims = {}
+def mine_too(me, number, head, sha):
+    """Is that open pull request this branch's own?
+
+    Three independent ways to be sure, and any one of them is enough. Head ref
+    and number come from the environment; the head sha comes from git and from
+    the API and needs nothing to be told to it, so it still recognises this
+    branch in a checkout that has no name at all."""
+    my_ref, my_pr, my_sha = me
+    return bool((my_ref and head == my_ref)
+                or (my_pr and number == my_pr)
+                or (my_sha and sha == my_sha))
+
+
+def elsewhere(me):
+    """({id: [what claims it]}, did anything recognise this branch).
+
+    Every id anyone else is adding, plus the trunk's own. This branch's own
+    pull request is excluded so that a branch does not collide with itself.
+    The second value says whether that exclusion actually fired: "nobody
+    matched" and "I could not tell who I am" have to be distinguishable, or
+    the second one silently becomes a verdict."""
+    claims, recognised = {}, False
     for i in ids_on(trunk_ref()):
         claims.setdefault(i, []).append(f"{TRUNK}")
-    for number, head, _title in open_prs():
-        if (my_ref and head == my_ref) or (my_pr and number == my_pr):
+    for number, head, sha, _title in open_prs():
+        if mine_too(me, number, head, sha):
+            recognised = True
             continue
         for i in added_by(number):
             claims.setdefault(i, []).append(f"PR #{number} ({head})")
-    return claims
+    return claims, recognised
 
 
-def whoami():
+def branch_name(rev_parse_output):
+    """The branch `git rev-parse --abbrev-ref HEAD` names, or "" for none.
+
+    On a DETACHED HEAD that command prints the literal string "HEAD", which is
+    not a branch and must never be treated as one - it is a plausible-looking
+    answer to a question git was unable to answer."""
+    b = rev_parse_output.strip()
+    return "" if b in ("", "HEAD") else b
+
+
+def identify(env, branch):
     """(this branch's head ref, this branch's pull request number).
 
     A branch must not collide with its own pull request - it adds exactly the
-    same ids, so every one of them would be reported - and on a pull_request
-    event HEAD is DETACHED, at refs/pull/N/merge, so `git rev-parse
-    --abbrev-ref HEAD` says "HEAD" and identifies nothing. The environment is
-    the only thing that knows: GITHUB_HEAD_REF carries the PR's source branch
-    and GITHUB_REF carries refs/pull/N/merge. Both are excluded, by name and
-    by number, because a branch can also be checked out normally while its PR
-    is open and then only the name is available."""
-    ref = os.environ.get("GITHUB_HEAD_REF", "").strip()
+    same ids, so every one of them would be reported. Three things can name
+    the branch, and they are consulted in this order:
+
+    1. GITHUB_HEAD_REF. A real `pull_request` event sets it, and it is the
+       forge's own statement of which branch the pull request is from. Nothing
+       here is better informed than that, so it goes first.
+    2. CI_HEAD_REF. The cluster runner derives the same fact in `ci/run.sh`
+       and threads it down to the deferred step, which runs in a throwaway
+       DETACHED worktree where neither GITHUB_HEAD_REF nor git can supply it.
+       Second because it is derived from the commit rather than given by the
+       forge, and can come back empty when no local ref points at the sha.
+    3. The checked-out branch. Last, and only when HEAD is actually on one.
+       This is the source that produced the bug this ordering exists to end:
+       in a detached worktree it answered "HEAD", which named nothing, and the
+       check then compared a pull request's ids against that same pull
+       request and called it a collision. A source that cannot tell must say
+       so rather than return something that parses.
+
+    GITHUB_REF carries refs/pull/N/merge on a real event, which gives the
+    number as well; both are used, because a branch can also be checked out
+    normally while its pull request is open and then only the name exists.
+    """
+    ref = env.get("GITHUB_HEAD_REF", "").strip()
     if not ref:
-        b = git("rev-parse", "--abbrev-ref", "HEAD", check=False).strip()
-        ref = "" if b in ("", "HEAD") else b
-    m = re.match(r"refs/pull/(\d+)/", os.environ.get("GITHUB_REF", ""))
+        ref = env.get("CI_HEAD_REF", "").strip()
+    if not ref:
+        ref = branch
+    m = re.match(r"refs/pull/(\d+)/", env.get("GITHUB_REF", ""))
     return (ref or None), (int(m.group(1)) if m else None)
+
+
+def whoami():
+    """(head ref, pull request number, head sha) - see `identify`."""
+    ref, pr = identify(
+        os.environ,
+        branch_name(git("rev-parse", "--abbrev-ref", "HEAD", check=False)))
+    return ref, pr, (git("rev-parse", "HEAD", check=False).strip() or None)
+
+
+def unidentified(mine, me, recognised):
+    """Can this run not tell its own pull request from somebody else's?
+
+    Only a problem when this tree adds ids at all - with nothing to allocate
+    there is nothing to mistake for a collision. When it does add them and
+    nothing named this branch and no open pull request sits on this very
+    commit, the honest answer is that the question could not be asked. The
+    alternative is what CI did to PR #246: report the branch's own id, added
+    by the branch's own pull request, as an allocation clash with itself."""
+    my_ref, my_pr, _sha = me
+    return bool(mine) and not my_ref and not my_pr and not recognised
+
+
+CANNOT_IDENTIFY = (
+    "this tree adds requirement id(s) but nothing here says which branch or "
+    "pull request they belong to: GITHUB_HEAD_REF and CI_HEAD_REF are both "
+    "empty, HEAD is detached so it names no branch, and no open pull request "
+    "is at this commit. Every id added here would be compared against the "
+    "pull request that added it and reported as a collision with itself, so "
+    "this is a refusal rather than a verdict. Set CI_HEAD_REF (or "
+    "GITHUB_HEAD_REF) to the branch these commits are on and run it again.")
 
 
 # --- the check ------------------------------------------------------------
@@ -328,7 +409,10 @@ def crossed(claims, mine):
 def cmd_check(_args):
     try:
         mine, base = added_here()
-        claims = elsewhere(*whoami())
+        me = whoami()
+        claims, recognised = elsewhere(me)
+        if unidentified(mine, me, recognised):
+            raise CannotAsk(CANNOT_IDENTIFY)
     except CannotAsk as e:
         print(f"reqidcheck: could not ask — {e}")
         return 2
@@ -362,17 +446,81 @@ def cmd_check(_args):
 def cmd_show(_args):
     try:
         mine, base = added_here()
-        claims = elsewhere(*whoami())
+        me = whoami()
+        claims, recognised = elsewhere(me)
     except CannotAsk as e:
         print(f"reqidcheck: could not ask — {e}")
         return 2
     print(f"base: {base}")
+    if unidentified(mine, me, recognised):
+        # `show` reports rather than fails, but it must not present a list it
+        # knows includes this branch's own pull request as if it did not.
+        print(f"WARNING: {CANNOT_IDENTIFY}")
     print(f"this tree adds: {', '.join(sorted(mine)) or '(nothing)'}")
     print("claimed elsewhere:")
     for i, who in sorted(claims.items()):
         if who != [TRUNK]:
             print(f"  {i}: {', '.join(who)}")
     return 0
+
+
+def identity_controls():
+    """[(what was broken, does the code catch it)] for knowing whose branch
+    this is - the half of the rule that `faults` assumes and cannot check.
+
+    `faults` is only correct if `claims` excluded this branch's own pull
+    request, and on 2026-09-05 that exclusion silently stopped working: CI
+    runs the deferred `reqidcheck` step in a throwaway DETACHED worktree,
+    where GITHUB_HEAD_REF is empty and `git rev-parse --abbrev-ref HEAD`
+    answers the literal string "HEAD". Nothing named the branch, its own pull
+    request stayed in the list, and PR #246 - which was correct - was failed
+    on UI-22, the id it had itself added. These controls are that commit's
+    environment, written down, and they need no network to run."""
+    sha = "b78305cc4fe59de44072cb4fa6d44a7285c7437e"
+
+    def detached_and_unnamed():
+        """Nothing names the branch: it must refuse, not answer."""
+        env = {"GITHUB_REF": "refs/pull/local/head"}
+        me = (*identify(env, branch_name("HEAD")), sha)
+        # No open pull request at this commit either, so nothing recognised us.
+        return me[0] is None and unidentified({"UI-23"}, me, False)
+
+    def only_ci_head_ref():
+        """The cluster runner's own name for the branch is enough."""
+        env = {"CI_HEAD_REF": "recycler", "GITHUB_REF": "refs/pull/local/head"}
+        me = (*identify(env, branch_name("HEAD")), sha)
+        return (me[0] == "recycler"
+                and mine_too(me, 247, "recycler", sha)
+                and not unidentified({"UI-23"}, me, True))
+
+    def the_event_outranks_the_runner():
+        """GITHUB_HEAD_REF is the forge's own answer, so it goes first."""
+        env = {"GITHUB_HEAD_REF": "from-the-event",
+               "CI_HEAD_REF": "from-the-runner"}
+        return identify(env, "some-local-branch")[0] == "from-the-event"
+
+    def head_is_not_a_branch():
+        """"HEAD" parses as a name and is not one."""
+        return (branch_name("HEAD") == ""
+                and branch_name("recycler") == "recycler")
+
+    def its_own_pr_is_never_a_claimant():
+        """Named or not, a pull request on this very commit is this branch."""
+        me = (*identify({}, branch_name("HEAD")), sha)
+        return me[0] is None and mine_too(me, 247, "recycler", sha)
+
+    return [
+        ("a detached worktree with nothing naming the branch, answered "
+         "instead of refused", detached_and_unnamed),
+        ("no GITHUB_HEAD_REF, the branch named only by CI_HEAD_REF",
+         only_ci_head_ref),
+        ("CI_HEAD_REF disagreeing with the event's own GITHUB_HEAD_REF",
+         the_event_outranks_the_runner),
+        ("`git rev-parse --abbrev-ref HEAD` answering \"HEAD\", taken for a "
+         "branch called HEAD", head_is_not_a_branch),
+        ("this branch's own pull request offered as a claimant of the id it "
+         "added", its_own_pr_is_never_a_claimant),
+    ]
 
 
 def cmd_selftest(_args):
@@ -453,11 +601,20 @@ def cmd_selftest(_args):
         print("  ok    `could not ask` is an exception, so it cannot be "
               "returned as agreement")
 
+    identity = identity_controls()
+    for what, fn in identity:
+        if fn():
+            print(f"  ok    caught: {what}")
+        else:
+            bad += 1
+            print(f"  FAIL  not caught: {what}")
+
     if bad:
         print(f"\n{bad} control(s) failed — a pass from `check` means nothing "
               f"until this is green")
         return 1
-    print(f"\nok — {len(breaks) + 2} deliberate breaks, all caught")
+    print(f"\nok — {len(breaks) + len(identity) + 2} deliberate breaks, "
+          f"all caught")
     return 0
 
 
