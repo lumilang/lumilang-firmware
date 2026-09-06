@@ -176,6 +176,29 @@
       "why": "the worst-case pool screen this panel can still put up - 63,544 of 96 KB. The next step up is refused by lumilang and a segfault in the raw arm."
     },
     {
+      "id": "each-below-crossover",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/fixtures/short_each.lumi.json",
+      "state": "{\"rooms\":[{\"name\":\"Kitchen\",\"temp\":\"21.5\"},{\"name\":\"Living room\",\"temp\":\"22.0\"},{\"name\":\"Bedroom\",\"temp\":\"18.5\"},{\"name\":\"Office\",\"temp\":\"20.0\"}]}",
+      "why": "SPEC.md section 13 rule 4, the bad form: four rows written as an `each`. Virtualisation does not pay below six, and this scenario is what makes that a run rather than a citation - read it against literal-below-crossover, which draws the same four rows. The pool figure is the one to watch: an `each` keeps a hidden, never-shown copy of the row resident for the life of the screen."
+    },
+    {
+      "id": "literal-below-crossover",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/fixtures/short_literal.lumi.json",
+      "why": "The same four rows, written out. The pair is the whole demonstration: the document is bigger and costs more general heap, the pool is smaller, and only this form can take the state fast path at all - an `each` is fallback 4 in lumilang.c, so every state change on its twin rebuilds the tree."
+    },
+    {
       "id": "shipped-clock",
       "screen": "value",
       "n": 1,

@@ -127,8 +127,16 @@ static void build(void)
                   "{\"lumilang\":1,\"id\":\"launcher\","
                   "\"styles\":{"
                   "\"title\":{\"font\":\"sm\",\"color\":\"muted\"},"
+                  /* `pad` is in the class and not on the tile, which is
+                   * the whole of what a class is for. It was written out on
+                   * every tile, and a tile per app meant a copy of it per
+                   * app in the parsed document for as long as the home
+                   * screen is up - for a property that is identical on all
+                   * of them and always will be, because it is what the tile
+                   * *is*. `lumilangcheck`'s style-duplication rule reports
+                   * exactly this and is why it was noticed. */
                   "\"tile\":{\"bg\":\"surface\",\"radius\":\"1.5mm\","
-                  "\"color\":\"fg\"},"
+                  "\"color\":\"fg\",\"pad\":\"1mm\"},"
                   "\"icon\":{\"font\":\"md\",\"color\":\"accent\"},"
                   "\"name\":{\"font\":\"md\",\"color\":\"fg\"},"
                   "\"none\":{\"font\":\"md\",\"color\":\"muted\"}},"
@@ -238,7 +246,6 @@ static void build(void)
                        * classes and nothing here patches a size class, so it
                        * survives to the round panels that need it. */
                       "\"when\":{\"round\":{\"min_w\":\"7mm\"}},"
-                      "\"pad\":\"1mm\","
                       /* `h: fill` is what puts the label on the button's
                        * middle line, and it is load-bearing rather than
                        * tidy. `button` is the one container type lumilang.c
