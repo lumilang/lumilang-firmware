@@ -242,7 +242,7 @@ def owned_headers():
     for d, p in manifests("*/plugin.json", PLUGINS):
         for h in (d / "include").glob("*.h"):
             owner[h.name] = ("plugin", p["id"])
-    for d, c in manifests("*/capability.json", CAPS):
+    for _d, c in manifests("*/capability.json", CAPS):
         owner[c["header"]] = ("capability", c["name"])
     for d in CORE:
         for h in d.rglob("*.h"):
@@ -511,9 +511,9 @@ def check_host_fakes(fail):
     `exposes` or be static.
     """
     if not FAKES.exists():
-        fail(f"plugin/host/fakes/ is missing. PLG-21's harness stands in for "
-             f"every capability a plugin can reach; without it there is "
-             f"nothing to check.")
+        fail("plugin/host/fakes/ is missing. PLG-21's harness stands in for "
+             "every capability a plugin can reach; without it there is "
+             "nothing to check.")
         return
     widths = []
     for d, c in manifests("*/capability.json", CAPS):
@@ -608,7 +608,7 @@ def check_host_reals(fail):
     if not REALS.exists():
         return
     found = []
-    for d, c in manifests("*/capability.json", CAPS):
+    for _d, c in manifests("*/capability.json", CAPS):
         src = REALS / f"real_{c['component']}.c"
         if not src.exists():
             continue
@@ -712,9 +712,9 @@ def check_platform_doubles(fail):
     where a person is looking.
     """
     if not PLATFORM.exists():
-        fail(f"plugin/host/platform/ is missing. PLG-30 boots panel/main on "
-             f"the host, and it cannot without doubles for the platform "
-             f"bindings the OS reaches.")
+        fail("plugin/host/platform/ is missing. PLG-30 boots panel/main on "
+             "the host, and it cannot without doubles for the platform "
+             "bindings the OS reaches.")
         return
     manifest = PLATFORM / "bindings.json"
     if not manifest.exists():

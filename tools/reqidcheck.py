@@ -102,7 +102,7 @@ def git(*args, check=True):
         r = subprocess.run(["git", "-C", str(ROOT), *args],
                            capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
-        raise CannotAsk(f"git could not run: {e}")
+        raise CannotAsk(f"git could not run: {e}") from e
     if check and r.returncode != 0:
         raise CannotAsk(f"git {' '.join(args)} failed: "
                         f"{r.stderr.strip() or r.returncode}")
@@ -211,7 +211,7 @@ def api(path):
         with urllib.request.urlopen(req, timeout=60) as fh:
             return json.loads(fh.read().decode())
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise CannotAsk(f"cannot reach the GitHub API: {e}. `gh` said: {err}")
+        raise CannotAsk(f"cannot reach the GitHub API: {e}. `gh` said: {err}") from e
 
 
 def open_prs():
@@ -267,7 +267,7 @@ def elsewhere(my_ref, my_pr):
     claims = {}
     for i in ids_on(trunk_ref()):
         claims.setdefault(i, []).append(f"{TRUNK}")
-    for number, head, title in open_prs():
+    for number, head, _title in open_prs():
         if (my_ref and head == my_ref) or (my_pr and number == my_pr):
             continue
         for i in added_by(number):

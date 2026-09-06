@@ -575,7 +575,7 @@ def run(harness, path, outdir):
                   if im.get("store_id")}
 
     steps = scn["steps"]
-    todo, index, records, docs = list(steps), 0, [], []
+    todo, index, records = list(steps), 0, []
     current = [name for name, im in images.items() if im.get("boots")][0]
     follow, probation, run_s = "", False, 0.0
 

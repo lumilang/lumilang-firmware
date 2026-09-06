@@ -189,7 +189,7 @@ def check_record(path, rec, ids, is_template):
                        "`unmeasurable_because` — say what was in the way")
 
     conf = str(rec.get("doubt", {}).get("confidence", "")).strip()
-    head = re.split(r"[\s,;:—-]", conf, 1)[0].lower()
+    head = re.split(r"[\s,;:—-]", conf, maxsplit=1)[0].lower()
     if head not in CONFIDENCE:
         bad.append(f"`doubt.confidence` opens with {head!r}; it is a verdict, "
                    f"one of {', '.join(CONFIDENCE)}, followed by the reason")

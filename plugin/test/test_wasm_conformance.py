@@ -29,7 +29,6 @@ emulator, no board.
     python3 plugin/host/harness.py conform [plugin...]
 """
 
-import json
 import os
 import re
 import shutil

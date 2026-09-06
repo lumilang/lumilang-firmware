@@ -40,8 +40,6 @@ the NVS read back by ESP-IDF's nvs_tool.py. It agreed with this, which is why
 this is allowed to be the fast version that runs on every push.
 """
 import json
-import os
-import shutil
 import struct
 import subprocess
 import sys

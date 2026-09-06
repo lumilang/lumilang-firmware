@@ -27,7 +27,6 @@ for bench_lumilang.c: the same lumilang.c, the same fake LVGL, the same real
 lumilang_theme.c, and cJSON resolved the same way (through harness.py, because
 where cJSON lives differs per machine - see that file's docstring).
 """
-import os
 import subprocess
 import sys
 from pathlib import Path

@@ -1,0 +1,61 @@
+# ruff — the Python scanner, configured to a set this tree can hold at zero.
+#
+# WHY THIS TOOL AND NOT ANOTHER. It was picked by running every candidate
+# against defects this repository actually shipped and fixed on 2026-09-05
+# (~/research/reports/quality-scanner.md has the table). Of eleven, ruff is
+# the only scanner that caught one: `panel/test/lvglcmp/run.py` at 878a9f4e
+# took an `env` argument and never passed it to `subprocess.run`, which is
+# ARG001 exactly. shellcheck caught none of the two it was expected to;
+# cppcheck, gcc -fanalyzer and clang-tidy's analyzer caught none at all.
+#
+# THE SELECTION IS THE WHOLE DESIGN. `ruff check` with no config selects
+# E4,E7,E9,F and reports 112 findings here, of which 89 are `l` as a variable
+# name and semicolons - a count nobody will drive to zero, and a check nobody
+# drives to zero is a check that gets switched off. What is selected below is
+# the part that says something about behaviour:
+#
+#   F     pyflakes: unused imports, unused locals, f-strings with no
+#         placeholder, undefined names. 23 findings on this tree, every one
+#         true, every one a two-line deletion.
+#   E9    syntax and IO errors only. The rest of pycodestyle is layout, and
+#         layout is not what this check is for.
+#   B     flake8-bugbear. 27 findings. The five worth reading are B023 in
+#         lumilang/glyphcheck.py - lambdas that capture `rel` and `sinks` from the
+#         enclosing loop. NONE OF THEM IS WRONG: walk_doc() invokes each one
+#         inside the same iteration. They are one refactor from being wrong,
+#         which is the case for binding them explicitly and is NOT the case
+#         for calling them bugs. Nothing in this fifty is a live bug; say so
+#         plainly, because a check sold as a bug-finder is a check that gets
+#         resented the first time it costs someone an afternoon for a tidy.
+#
+# WHAT IS DELIBERATELY NOT SELECTED, and why, so the next person does not
+# have to rediscover it:
+#
+#   ARG   is the rule that caught the defect that justified the tool, and it
+#         is still not on. 68 findings, and about sixty of them are uniform
+#         dispatch signatures - tools/treecheck.py's rules all take (d, p),
+#         panel/tools/espsim.py's commands all take (a), ci/lib/workflow.py's
+#         step handlers all take (step, ctx) - where an unused parameter is
+#         the interface, not an oversight. Turning ARG on is worth doing and
+#         is its own change: rename those parameters to `_d`, `_p`, `_a` so
+#         the rule sees what the reader already knows, and the eight real
+#         ones are then visible. Do not turn it on before that lands.
+#   ALL   17 findings on a 112-line test file, most of them missing docstrings
+#         and type annotations for a tree that has neither by choice.
+#   S     bandit's rules, via ruff. Every subprocess call in this tree is
+#         S603, and this tree is almost entirely subprocess calls.
+#
+# HOW IT IS KEPT AT ZERO. It is not baselined and there is no suppression
+# file: fifty findings is small enough to fix outright, and a ratchet with a
+# number in it is a place for the number to go up. `ruff check` exits
+# non-zero on any finding, which is the whole enforcement. A finding that is
+# genuinely wrong gets `# noqa: <code>` on the line WITH A REASON beside it -
+# the same rule the rest of this tree applies to a suppression.
+
+line-length = 100          # not enforced (E5 is not selected); this is for `ruff format` if it is ever used
+
+[lint]
+select = ["F", "E9", "B"]
+
+[lint.per-file-ignores]
+# Nothing yet. When something lands here it carries a reason on the line.

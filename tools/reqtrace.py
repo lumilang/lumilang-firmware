@@ -1003,7 +1003,7 @@ def cmd_show(reqs, hits, a):
         for p, l in ls:
             print(f"    {p:<38} {l.get('title', '')[:60]}")
     print("\n  in the code")
-    for p, n, kind, text in hits.get(r["id"], []):
+    for p, n, _kind, text in hits.get(r["id"], []):
         print(f"    {str(p) + ':' + str(n):<38} {text}")
     if r["id"] not in hits:
         print("    (nothing yet)")
@@ -1019,7 +1019,7 @@ def cmd_impact(reqs, hits, a):
         print(f"  superseded by {r['superseded_by']} — "
               f"the sites below are what is left to remove\n")
     print(f"  {len(regions)} code region(s) exist only to satisfy it —")
-    for p, n, kind, text in regions:
+    for p, n, _kind, text in regions:
         print(f"    {str(p) + ':' + str(n):<38} {text}")
     if not regions:
         print("    (none traced — either not built, or not annotated)")

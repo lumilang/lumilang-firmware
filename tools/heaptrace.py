@@ -404,7 +404,6 @@ def build_report(recs, syms, include_freed=False, by_site=False):
             key = ("<allocator only>", "??", "?")
         else:
             key = site
-        site_key = key
         if not by_site:
             key = (key, tuple((c[1], c[2], c[3]) for c in chain))
         row = rows[key]
@@ -645,7 +644,7 @@ def cmd_run(a):
     # options are not in it. Three passes is the ceiling: a fragment that will
     # not stick after two applications is a real problem and verify_config
     # says which option lost.
-    for attempt in range(3):
+    for _attempt in range(3):
         if not sdk.exists():
             print(f"heaptrace: composing {name} ({' '.join(ids)}) for {a.target}"
                   f" - first pass, no tracing yet")
