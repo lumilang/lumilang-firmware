@@ -28,6 +28,7 @@
     }
   ],
   "provides": [],
+  "reachability": "remote-control-link",
   "provenance": {
     "origin": "generated",
     "request": "DEV-11 and LAB-13: reach a panel that is not on the same desk, over the broker the fleet already has, without inventing a second protocol - and, since LAB-13, on a real board rather than only on the bench. Approvals and policy were explicitly deferred by the requester; TLS, a per-panel credential and the NET-3 console were not.",

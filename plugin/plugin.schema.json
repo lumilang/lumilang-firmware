@@ -197,6 +197,34 @@
       }
     },
 
+    "reachability": {
+      "type": "string",
+      "enum": ["remote-control-link"],
+      "description": "This plugin carries the device's control channel to somewhere off the board, so an image containing it can still be reached and re-flashed by the fleet. plugin/flashable.json's minimum flashable set is stated in terms of this, and tools/otaflash.py refuses an image that has none.",
+      "note": [
+        "Declared, and not derived like `untrusted` above, because there is no datum",
+        "here to derive it from. A plugin that answers verbs on the channel and a",
+        "plugin that carries the channel off the board declare exactly the same",
+        "`requires`: cap-contract, net-agent and net-scan all ask for `control` and a",
+        "transport, and none of them is a way back to a board. The difference is which",
+        "side of cap_control they use - `cap_control_feed` is the one that supplies the",
+        "channel with lines from another transport, and only mqtt-link calls it - and",
+        "that is not visible in any file the composer resolves.",
+        "",
+        "This is also the opposite risk from `untrusted`. That one could be understated",
+        "by an author who would rather not carry the badge; this one grants no",
+        "privilege and no flattery - it makes the plugin load-bearing for a floor",
+        "somebody else's board depends on. A false claim is still a claim, so the",
+        "floor pairs it with the capability requirements the composer does enforce:",
+        "a plugin that declares this and requires no transport does not satisfy it.",
+        "",
+        "See ~/research/plugin-lifecycle.md on declaring a class rather than inferring",
+        "it: inferring a plugin's lifecycle class from `kind` misclassified three of",
+        "seven libraries, and this would be the same guess in a place where being",
+        "wrong strands a board."
+      ]
+    },
+
     "untrusted": {
       "not": {},
       "description": "NEVER WRITTEN. Present in this schema only so that writing it is refused with a reason rather than by additionalProperties.",

@@ -1,0 +1,42 @@
+{
+  "comment": [
+    "The minimum a composed image must contain to be installable on a board",
+    "nobody can touch. Here rather than in the tool that enforces it, for the",
+    "reason targets.json gives about partition geometry: this is an input to",
+    "composition and deployment, not a constant inside one program. A floor",
+    "spelled out in a Python constant is the same mistake one layer along.",
+    "",
+    "It is stated as a role and capabilities, never as plugin ids. Which",
+    "plugin carries the control channel off the board is a fact about this",
+    "tree today - mqtt-link - and that name is younger than the rule. A tool",
+    "reads this and then asks each plugin's own manifest, so the answer",
+    "follows the manifests rather than a list somebody must remember.",
+    "",
+    "Two halves, and each covers the other's weakness. `declares` is the",
+    "manifest's `reachability` field: declared, because a plugin that answers",
+    "verbs on the channel and a plugin that carries it off the board require",
+    "exactly the same capabilities - cap-contract, net-agent and net-scan all",
+    "ask for control and a transport, and none of them is a way back to a",
+    "board - so inferring it from `requires` alone passes images that strand",
+    "one. That is the finding in ~/research/plugin-lifecycle.md arrived at the",
+    "expensive way: inferring a plugin's class from `kind` misclassified three",
+    "of seven libraries. `all_of`/`any_of` are the composer-enforced half, and",
+    "they bound a wrong declaration: a plugin claiming the role while",
+    "requiring no transport does not satisfy this floor.",
+    "",
+    "Why this floor and not a longer one: what has to survive an install is",
+    "the ability to come back and install again. That is a control channel",
+    "the fleet can reach - the same channel `up/health`, the log and the",
+    "`dn/ota` receiver all travel over. Everything above it is somebody's",
+    "product decision; below it, the board is gone until a person is standing",
+    "next to it. disp/admin spent 2026-09-05 below it. @req DEV-14"
+  ],
+  "min_flashable_set": {
+    "bridge": {
+      "declares": "remote-control-link",
+      "all_of": ["control"],
+      "any_of": ["tcp", "tls", "https"],
+      "why": "One plugin in the image has to take the control channel off the board - declaring `reachability: remote-control-link`, and requiring the control capability and at least one network transport. An image with a control channel and no transport can only be spoken to over a cable; one with a transport and no control channel has nothing to say; and one with both, used only to answer verbs, never carries the channel anywhere (cap_control_feed is the function that does, and a plugin that calls it is what this role names)."
+    }
+  }
+}
