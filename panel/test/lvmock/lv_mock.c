@@ -40,6 +40,11 @@ struct lv_obj_t {
     const lv_font_t *font;
     lv_dir_t scroll_dir;
     int32_t value;
+    /* An arc's sweep, seeded to LVGL's own 135..45 in lv_arc_create(): the
+     * renderer reads one end back when a class states only the other, so a
+     * mock that started them at zero would answer a question wrong rather
+     * than not answer it. */
+    int32_t arc_from, arc_to, arc_rot, arc_mode;
     int32_t scroll_x, scroll_y;
     ev_t ev[LVM_MAX_EV];
     uint32_t n_ev;
@@ -78,6 +83,7 @@ static char s_trace[LVM_MAX_TRACE][48];
 static int  s_n_trace;
 
 const lv_obj_class_t lv_label_class = { "label" };
+const lv_obj_class_t lv_arc_class   = { "arc" };
 
 /* ---------------------------------------------------------------- trace --- */
 
@@ -210,7 +216,12 @@ lv_obj_t *lv_obj_create(lv_obj_t *p)    { return make(p, "obj"); }
 lv_obj_t *lv_label_create(lv_obj_t *p)  { return make(p, "label"); }
 lv_obj_t *lv_button_create(lv_obj_t *p) { return make(p, "button"); }
 lv_obj_t *lv_bar_create(lv_obj_t *p)    { return make(p, "bar"); }
-lv_obj_t *lv_arc_create(lv_obj_t *p)    { return make(p, "arc"); }
+lv_obj_t *lv_arc_create(lv_obj_t *p)
+{
+    lv_obj_t *o = make(p, "arc");
+    if (o) { o->arc_from = 135; o->arc_to = 45; }
+    return o;
+}
 lv_obj_t *lv_slider_create(lv_obj_t *p) { return make(p, "slider"); }
 lv_obj_t *lv_switch_create(lv_obj_t *p) { return make(p, "switch"); }
 
@@ -424,6 +435,7 @@ void lv_obj_set_style_border_color(lv_obj_t *o, lv_color_t c, lv_style_selector_
 void lv_obj_set_style_border_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_obj_set_style_arc_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void) o; (void) c; (void) s; }
 void lv_obj_set_style_arc_rounded(lv_obj_t *o, bool r, lv_style_selector_t s) { (void) o; (void) r; (void) s; }
+void lv_obj_set_style_arc_width(lv_obj_t *o, int32_t w, lv_style_selector_t s) { (void) o; (void) w; (void) s; }
 void lv_obj_set_style_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s) { (void) o; (void) r; (void) s; }
 void lv_obj_set_style_shadow_width(lv_obj_t *o, int32_t w, lv_style_selector_t s) { (void) o; (void) w; (void) s; }
@@ -558,6 +570,14 @@ char *lv_label_get_text(const lv_obj_t *o)
 void lv_bar_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
 void lv_bar_set_value(lv_obj_t *o, int32_t v, bool a) { (void) a; if (o) o->value = v; }
 void lv_arc_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
+/* The two background angles ARE state a test asks about: `arc_from`/`arc_to`
+ * are read back off the widget when a class states only one of them. */
+void lv_arc_set_bg_angles(lv_obj_t *o, int32_t start, int32_t end)
+{ if (o) { o->arc_from = start; o->arc_to = end; } }
+void lv_arc_set_rotation(lv_obj_t *o, int32_t r) { if (o) o->arc_rot = r; }
+void lv_arc_set_mode(lv_obj_t *o, lv_arc_mode_t m) { if (o) o->arc_mode = (int) m; }
+int32_t lv_arc_get_bg_angle_start(lv_obj_t *o) { return o ? o->arc_from : 135; }
+int32_t lv_arc_get_bg_angle_end(lv_obj_t *o)   { return o ? o->arc_to : 45; }
 void lv_arc_set_value(lv_obj_t *o, int32_t v) { if (o) o->value = v; }
 void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
 void lv_slider_set_value(lv_obj_t *o, int32_t v, bool a) { (void) a; if (o) o->value = v; }
@@ -615,6 +635,11 @@ bool lvmock_style_refresh_enabled(void) { return s_style_refresh; }
 int lvmock_style_refreshes(void) { return s_style_refreshes; }
 void lvmock_style_refreshes_reset(void) { s_style_refreshes = 0; }
 int lvmock_serial(const lv_obj_t *o) { return o ? o->serial : 0; }
+int32_t lvmock_arc_from(const lv_obj_t *o) { return o ? o->arc_from : 0; }
+int32_t lvmock_arc_to(const lv_obj_t *o)   { return o ? o->arc_to : 0; }
+int32_t lvmock_arc_rot(const lv_obj_t *o)  { return o ? o->arc_rot : 0; }
+int32_t lvmock_arc_mode(const lv_obj_t *o) { return o ? o->arc_mode : 0; }
+
 const char *lvmock_class(const lv_obj_t *o) { return o ? o->cls : NULL; }
 
 static char s_alltext[2048];

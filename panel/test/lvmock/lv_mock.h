@@ -154,6 +154,15 @@ bool lvmock_style_refresh_enabled(void);
 int  lvmock_style_refreshes(void);
 void lvmock_style_refreshes_reset(void);
 
+/* An arc's background sweep, its rotation and its mode, as the renderer left
+ * them. Not derivable from the tree: `arc_from`/`arc_to` are a widget's own
+ * state and the equal-angle spelling of a full circle is a rotation plus a
+ * 0..360 sweep, which is exactly the translation a test has to see. */
+int32_t lvmock_arc_from(const lv_obj_t *o);
+int32_t lvmock_arc_to(const lv_obj_t *o);
+int32_t lvmock_arc_rot(const lv_obj_t *o);
+int32_t lvmock_arc_mode(const lv_obj_t *o);
+
 /* The class name of an object ("obj", "label", "button", "bar", "arc",
  * "slider", "switch"), or NULL. */
 const char *lvmock_class(const lv_obj_t *o);

@@ -61,6 +61,7 @@ int32_t lv_font_get_line_height(const lv_font_t *f);
 
 typedef struct lv_obj_class_t { const char *name; } lv_obj_class_t;
 extern const lv_obj_class_t lv_label_class;
+extern const lv_obj_class_t lv_arc_class;
 
 typedef struct lv_obj_t lv_obj_t;
 typedef struct lv_event_t lv_event_t;
@@ -257,6 +258,7 @@ void lv_obj_set_style_border_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s)
 void lv_obj_set_style_border_width(lv_obj_t *o, int32_t w, lv_style_selector_t s);
 void lv_obj_set_style_arc_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
 void lv_obj_set_style_arc_rounded(lv_obj_t *o, bool r, lv_style_selector_t s);
+void lv_obj_set_style_arc_width(lv_obj_t *o, int32_t w, lv_style_selector_t s);
 void lv_obj_set_style_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s);
 void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s);
 void lv_obj_set_style_shadow_width(lv_obj_t *o, int32_t w, lv_style_selector_t s);
@@ -306,7 +308,14 @@ char *lv_label_get_text(const lv_obj_t *o);
 
 void lv_bar_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
 void lv_bar_set_value(lv_obj_t *o, int32_t v, bool anim);
+typedef enum { LV_ARC_MODE_NORMAL, LV_ARC_MODE_SYMMETRICAL,
+               LV_ARC_MODE_REVERSE } lv_arc_mode_t;
 void lv_arc_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
+void lv_arc_set_bg_angles(lv_obj_t *o, int32_t start, int32_t end);
+void lv_arc_set_rotation(lv_obj_t *o, int32_t rotation);
+void lv_arc_set_mode(lv_obj_t *o, lv_arc_mode_t mode);
+int32_t lv_arc_get_bg_angle_start(lv_obj_t *o);
+int32_t lv_arc_get_bg_angle_end(lv_obj_t *o);
 void lv_arc_set_value(lv_obj_t *o, int32_t v);
 void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
 void lv_slider_set_value(lv_obj_t *o, int32_t v, bool anim);
