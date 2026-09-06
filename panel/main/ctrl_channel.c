@@ -33,6 +33,7 @@
 #include "plug.h"
 #include "sim_control.h"
 #include "store_url.h"
+#include "ui_recycler.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -188,6 +189,7 @@ static struct {
 } s_swipe;
 static volatile bool s_tree_requested;
 static volatile bool s_next_app;
+static volatile bool s_recycler;
 
 /* PLUGSTART/PLUGSTOP, deferred the way TREE and SCROLLTO are. @req PLG-37
  *
@@ -493,7 +495,8 @@ void ctrl_service(void)
 
     sim_control_service();
 
-    if (!s_next_app && !s_scroll_pending && !s_tree_requested && !s_plug_op) {
+    if (!s_next_app && !s_scroll_pending && !s_tree_requested && !s_plug_op &&
+        !s_recycler) {
         return;
     }
 
@@ -515,6 +518,11 @@ void ctrl_service(void)
     if (s_next_app) {
         s_next_app = false;
         app_show_next();
+    }
+
+    if (s_recycler) {
+        s_recycler = false;
+        ui_recycler_open();
     }
 
     if (s_scroll_pending) {
@@ -774,6 +782,47 @@ static void defer(void)
     s_deferred_sink = cap_control_sink();
     memcpy(s_deferred_tag, s_tag, sizeof(s_deferred_tag));
     s_tag[0] = '\0';    /* the bracket closes in ctrl_service(), not here */
+}
+
+/* The verbs that take no argument and are answered on the UI task, as a table.
+ *
+ * A row rather than a branch, because handle_line() is the most-baselined
+ * function in this file and every verb that arrives adds to it: three
+ * `else if` arms became one, so RECYCLER cost the chain less than nothing.
+ * Order is the chain's order and matters for the same reason it always did -
+ * no word here may be a prefix of another, and none is.
+ *
+ * TREE replies nothing: its answer IS the dump, and an @@OK in front of it
+ * would be a second thing for a reader to skip. @req LAB-13 */
+static const struct {
+    const char   *word;
+    size_t        n;
+    volatile bool *flag;
+    const char   *ok;
+} DEFERRED_VERBS[] = {
+    /* Apps are opened and closed, so the harness needs a way to open the next
+     * one and check that the screen changed hands completely. */
+    { "NEXTAPP",  7, &s_next_app,       "@@OK NEXTAPP\n"  },
+    /* The swipe strip (UI-23), which nothing else in this image opens. A verb
+     * rather than a home screen, a gesture or a setting because `disp/admin`
+     * follows `main` and self-updates within the minute: a new screen that
+     * boots by default is a fleet-wide change the moment it merges, and this
+     * one is new. Ask for it and you get it; do nothing and the panel is
+     * exactly the panel it was. @req UI-23 */
+    { "RECYCLER", 8, &s_recycler,       "@@OK RECYCLER\n" },
+    { "TREE",     4, &s_tree_requested, NULL              },
+};
+
+static bool deferred_verb(const char *line)
+{
+    for (size_t i = 0; i < sizeof(DEFERRED_VERBS) / sizeof(DEFERRED_VERBS[0]); i++) {
+        if (strncmp(line, DEFERRED_VERBS[i].word, DEFERRED_VERBS[i].n)) continue;
+        if (DEFERRED_VERBS[i].ok) reply("%s", DEFERRED_VERBS[i].ok);
+        defer();
+        *DEFERRED_VERBS[i].flag = true;   /* armed last: see defer() */
+        return true;
+    }
+    return false;
 }
 
 #if defined(CONFIG_HEAP_TRACING_STANDALONE) && CONFIG_HEAP_TRACING_STANDALONE
@@ -1221,15 +1270,8 @@ static void handle_line(char *line)
     } else if (strncmp(line, "UP", 2) == 0) {
         g_board_pointer.pressed = false;
         reply("@@OK UP\n");
-    } else if (strncmp(line, "NEXTAPP", 7) == 0) {
-        /* Apps are opened and closed, so the harness needs a way to open the
-         * next one and check that the screen changed hands completely. */
-        reply("@@OK NEXTAPP\n");
-        defer();
-        s_next_app = true;              /* armed last: see defer() */
-    } else if (strncmp(line, "TREE", 4) == 0) {
-        defer();
-        s_tree_requested = true;        /* armed last: see defer() */
+    } else if (deferred_verb(line)) {
+        /* NEXTAPP, RECYCLER, TREE - answered and armed by the table above. */
     } else if (sscanf(line, "SCROLLTO %63s", s_scroll_id) == 1) {
         /* Before SCROLL, because the one is a prefix of the other. */
         s_scroll_to_view = true;
