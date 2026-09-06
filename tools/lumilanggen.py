@@ -169,7 +169,6 @@ def class_chars(spec):
 def language(aa, cap=4096):
     """Every string the atoms accept, or None if that is not a finite set this
     understands. Used only to read a numeric range off an alternation."""
-    parts, cur = [[]], [[]]
     branches = [[]]
     for kind, text, q in aa:
         if kind == "alt":
@@ -542,7 +541,7 @@ def emit_value(pats, bare_int):
         cls = PATTERN_CLASS[pat]
         if cls == "LUMIC_HEX":
             f = atoms(pat[1:-1] if pat.startswith("^") else pat)
-            for kind, text, q in (f or []):
+            for kind, _text, q in (f or []):
                 if kind == "cls" and q.startswith("{"):
                     hexdigits = int(q.strip("{}").split(",")[0])
             continue
@@ -773,7 +772,7 @@ def selftest():
     every way it can fail into a test, and - because the bug it is protecting
     against was `--check` writing before it compared - it also asserts that a
     check leaves every byte of the tree exactly as it found it."""
-    import shutil, hashlib, tempfile, os
+    import hashlib, tempfile, os
     me = [sys.executable, str(pathlib.Path(__file__).resolve())]
 
     def check(d):
