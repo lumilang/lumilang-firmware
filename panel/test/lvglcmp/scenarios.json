@@ -235,7 +235,7 @@
       ],
       "doc": "plugin/plugins/samsung-tv/samsung_tv_keys.lumi.json",
       "state": "{\"a1\":1,\"a2\":1,\"a3\":1,\"a4\":1,\"a5\":1,\"a6\":1,\"a7\":1,\"a8\":1,\"a9\":1,\"app1\":\"Netflix\",\"app2\":\"YouTube\",\"app3\":\"Prime Video\",\"app4\":\"Disney+\",\"app5\":\"Plex\",\"app6\":\"Spotify\",\"app7\":\"iPlayer\",\"app8\":\"ARD Mediathek\",\"app9\":\"ZDF Mediathek\",\"pw\":\"Power\",\"sw\":\"Source\",\"status\":\"Living room TV - on\"}",
-      "why": "the shipped Samsung remote's key document, in the state that builds every widget it has. The nine app shortcuts carry `hidden: {\"$\": \"a1\", \"eq\": 0}`, so a panel that has not yet asked the television what is installed draws 40 widgets and one that has draws 58 - and 58 is the number a budget has to be written against. This is the document #46 and #47 were about, and the figures here are what settles both: it opens, and its pool high-water is what the redraw below is charged against."
+      "why": "the shipped Samsung remote's key document, in the state that builds every widget it has. The nine app shortcuts carry `hidden: {\"$\": \"a1\", \"eq\": 0}`, so a panel that has not yet asked the television what is installed draws 40 widgets and one that has draws 58 - and 58 is the number a budget has to be written against. This is the document #46 and #47 were about. It is hoisted (UI-19): every key's shape lives in the `key` or `app` class, so the pool figures here are a CAP-1 result and the ram figures are a CAP-2 one, and they moved in opposite ways - the pool not at all, the arena by half."
     },
     {
       "id": "shipped-remote-redraw",
@@ -251,7 +251,7 @@
       "why": "the remote redrawing itself - plug_refresh(), which is what every interaction on this panel is. #47's finding was that a document needs twice its size to replace itself, because lumilang_render() built the replacement before deleting the original; #144 made it delete first. The figure that matters is pool_max: it must not exceed the build's, because the old tree is gone before the new one is charged."
     },
     {
-      "id": "shipped-remote-hoisted",
+      "id": "shipped-remote-multiclass",
       "screen": "value",
       "n": 1,
       "op": "build",
@@ -260,7 +260,7 @@
       ],
       "doc": "lumilang/fixtures/samsung_keys_hoisted.lumi.json",
       "state": "{\"a1\":1,\"a2\":1,\"a3\":1,\"a4\":1,\"a5\":1,\"a6\":1,\"a7\":1,\"a8\":1,\"a9\":1,\"app1\":\"Netflix\",\"app2\":\"YouTube\",\"app3\":\"Prime Video\",\"app4\":\"Disney+\",\"app5\":\"Plex\",\"app6\":\"Spotify\",\"app7\":\"iPlayer\",\"app8\":\"ARD Mediathek\",\"app9\":\"ZDF Mediathek\",\"pw\":\"Power\",\"sw\":\"Source\",\"status\":\"Living room TV - on\"}",
-      "why": "the same remote with its repeated shape hoisted into the `key` and `app` classes (UI-19). Read it against shipped-remote, and read the two kinds of figure separately, because they answer differently. The POOL figures are byte-identical: a class is expanded per node at build time and no shared lv_style_t is carried (results/158-after.md says why), so hoisting cannot move a CAP-1 ceiling by even one byte. The RAM figures are where it pays - CAP-2's arena, the parsed document held for as long as its widgets are up."
+      "why": "the same screen hoisted the other way: shape in `key_box`/`app_box` *beside* the paint classes, so a key names two classes and an app key three, where the shipped document merges shape into `key`/`app` and every button names one. Same 58 widgets, same framebuffer, and it is the control for rule 5's second half - a class costs the style read path by entries, not by properties (+6.8% per extra name in `s` against +1.3% per extra property), so the fat-class form should win on `ir` and on values while the pool stays flat across all three. Kept because that is the only place the entries-versus-properties choice is measured on a real document rather than a synthetic one."
     }
   ]
 }

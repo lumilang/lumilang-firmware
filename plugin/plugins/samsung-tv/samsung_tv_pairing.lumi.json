@@ -2,17 +2,27 @@
  "lumilang": 1,
  "id": "samsung_tv_pairing",
  "styles": {
-  "key": {
-   "bg": "surface",
-   "color": "fg",
-   "radius": 8,
-   "font": "md"
-  },
   "app": {
    "bg": "accent",
    "color": "on_accent",
    "radius": 8,
-   "font": "md"
+   "font": "md",
+   "w": "24mm",
+   "h": "7mm",
+   "min_w": "7mm",
+   "min_h": "7mm",
+   "when": {
+    "regular": {
+     "w": "26mm",
+     "h": "9mm",
+     "min_h": "9mm"
+    },
+    "wide": {
+     "w": "30mm",
+     "h": "12mm",
+     "min_h": "12mm"
+    }
+   }
   },
   "wake": {
    "bg": "accent",
@@ -82,10 +92,10 @@
         "emit": "pair"
        }
       },
-      "w": "fill",
-      "h": "9mm",
       "min_w": "7mm",
       "min_h": "9mm",
+      "w": "fill",
+      "h": "9mm",
       "when": {
        "regular": {
         "h": "10mm",
@@ -122,22 +132,6 @@
         "emit": "launch.1"
        }
       },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
-      },
       "hidden": {
        "$": "a1",
        "eq": 0
@@ -153,22 +147,6 @@
       "on": {
        "tap": {
         "emit": "launch.2"
-       }
-      },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       },
       "hidden": {
@@ -188,22 +166,6 @@
         "emit": "launch.3"
        }
       },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
-      },
       "hidden": {
        "$": "a3",
        "eq": 0
@@ -219,22 +181,6 @@
       "on": {
        "tap": {
         "emit": "launch.4"
-       }
-      },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       },
       "hidden": {
@@ -254,22 +200,6 @@
         "emit": "launch.5"
        }
       },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
-      },
       "hidden": {
        "$": "a5",
        "eq": 0
@@ -285,22 +215,6 @@
       "on": {
        "tap": {
         "emit": "launch.6"
-       }
-      },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       },
       "hidden": {
@@ -320,22 +234,6 @@
         "emit": "launch.7"
        }
       },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
-      },
       "hidden": {
        "$": "a7",
        "eq": 0
@@ -353,22 +251,6 @@
         "emit": "launch.8"
        }
       },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
-      },
       "hidden": {
        "$": "a8",
        "eq": 0
@@ -384,22 +266,6 @@
       "on": {
        "tap": {
         "emit": "launch.9"
-       }
-      },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       },
       "hidden": {

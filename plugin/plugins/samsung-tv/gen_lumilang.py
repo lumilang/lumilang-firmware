@@ -100,11 +100,26 @@ APP_KEY_SIZE = sizes("24mm", "26mm", "30mm")
 
 
 def key(id, text, verb, s="key", size=None, **kw):
+    """A button. `size` is for a key whose shape its class does NOT carry.
+
+    The twenty-seven keys take their shape from `key`/`app` (see STYLES), so
+    they pass no `size` and write no shape at all - which is the whole of the
+    document saving. `size` stays for the three `wake` buttons, which are one
+    of a kind each and have nothing to share a class with: rule 5 does not
+    hoist a bundle that appears once.
+    """
     d = {"t": "button", "id": id, "s": s, "text": text, "on": {"tap": {"emit": verb}}}
-    size = TV_KEY_SIZE if size is None else size
-    d.update({k: (dict(v) if isinstance(v, dict) else v) for k, v in size.items()})
+    for k, v in (size or {}).items():
+        d[k] = dict(v) if isinstance(v, dict) else v
     d.update(kw)
     return d
+
+
+# The touch floor, for a button sized by hand rather than by its class
+# (TOUCH.md rule 1: 7 mm is the smallest a finger may be asked to hit). It was
+# previously inherited from TV_KEY_SIZE by every caller that only wanted the
+# floor, which read as if those buttons were TV-key-sized and they never were.
+TOUCH_FLOOR = {"min_w": "7mm", "min_h": "7mm"}
 
 
 def flow(id, children):
@@ -172,32 +187,69 @@ TV_KEYS = [
 # hidden child takes no line - so a TV with three apps installed shows three
 # keys and no gaps, where the old fixed grid left two empty rows.
 APPS = [key(f"app{n}", {"$": f"app{n}"}, f"launch.{n}", s="app",
-            size=APP_KEY_SIZE, hidden={"$": f"a{n}", "eq": 0})
+            hidden={"$": f"a{n}", "eq": 0})
         for n in range(1, 10)]
 
 TV_BUTTONS = [key(f"k_{v}", text, f"key.{v}") for v, text in TV_KEYS]
 
+# A class carries shape as well as paint (UI-19), so a key's size is written
+# once here rather than on each of the twenty-seven keys. SPEC.md section 13's
+# rule 5 is the authoring rule and `~/research`-free: the saving is the
+# *document arena* - the parsed document held on the ESP heap for as long as
+# the screen is up - and it is **zero** in the LVGL pool, because a class is
+# expanded onto each node at build time and no shared `lv_style_t` exists.
+#
+# The shape goes INTO `key` and `app` rather than into `key_box`/`app_box`
+# beside them, and that is rule 5's other half rather than a preference: a
+# class costs the style *read* path by entries, not by properties (+6.8% for
+# one more name in `s`, +1.3% for one more property in a class already there),
+# so one fat class beats two thin ones. Every button here names exactly one
+# class, which is what the flat document did too - so this buys the document
+# saving without paying anything back on the read.
 STYLES = {
-    "key":    {"bg": "surface", "color": "fg", "radius": 8, "font": "md"},
+    "key":    {"bg": "surface", "color": "fg", "radius": 8, "font": "md",
+               **TV_KEY_SIZE},
     # `on_accent`, not `bg`. The theme carries a token for text on accent and
     # this named the ground colour instead: #181008 on #ffa66b is APCA Lc 66.6,
     # under the 75 the body role needs, on every app key at every geometry
     # (UI-11). It has always been wrong and nothing caught it, because grading
     # a laid-out app key needed `--doc` plus a state and nobody had run one.
-    "app":    {"bg": "accent", "color": "on_accent", "radius": 8, "font": "md"},
+    "app":    {"bg": "accent", "color": "on_accent", "radius": 8, "font": "md",
+               **APP_KEY_SIZE},
     "wake":   {"bg": "accent", "color": "on_accent", "radius": 8, "font": "lg"},
     "status": {"color": "fg", "font": "md"},
     "note":   {"color": "muted", "font": "sm"},
 }
 
 
+def referenced(node, out):
+    """Every class name reachable from this node, `s` being a name or a list."""
+    s = node.get("s")
+    if isinstance(s, str):
+        out.add(s)
+    elif isinstance(s, list):
+        out.update(s)
+    for k in node.get("children", []):
+        referenced(k, out)
+    return out
+
+
 def doc(name, body):
+    # Only the classes this document actually names. `styles` used to be all
+    # five on all three documents, which cost nothing worth counting while a
+    # class was four paint properties - and would now, since `key` and `app`
+    # carry shape too, make `offline` (which references neither) pay about
+    # thirty values for two declarations nothing reads. A declaration is
+    # document arena like any other value; rule 1's ~8 bytes of internal DRAM
+    # per document byte applies to it exactly as it does to a node.
+    root = {"t": "col", "w": "fill", "h": "fill", "pad": "0.4mm", "gap": "2mm",
+            "children": [header()] + body}
+    used = referenced(root, set())
     return {
         "lumilang": 1,
         "id": f"samsung_tv_{name}",
-        "styles": dict(STYLES),
-        "root": {"t": "col", "w": "fill", "h": "fill", "pad": "0.4mm", "gap": "2mm",
-                 "children": [header()] + body},
+        "styles": {k: v for k, v in STYLES.items() if k in used},
+        "root": root,
     }
 
 
@@ -225,8 +277,8 @@ keys_doc = doc("keys", [flow("keys", TV_BUTTONS + APPS)])
 # the TV is asking.
 pairing_doc = doc("pairing", [
     flow("apps", [
-        key("pair", "Pair with the TV", "pair", s="wake", w="fill", h="9mm",
-            min_h="9mm", when={"regular": {"h": "10mm", "min_h": "10mm"},
+        key("pair", "Pair with the TV", "pair", s="wake", size=TOUCH_FLOOR,
+            w="fill", h="9mm", min_h="9mm", when={"regular": {"h": "10mm", "min_h": "10mm"},
                                "wide": {"h": "10mm", "min_h": "10mm"}},
             hidden={"$": "pairing", "eq": 1}),
         {"t": "label", "id": "pairwhy", "s": "note", "w": "fill",
@@ -242,11 +294,11 @@ offline_doc = doc("offline", [
         {"t": "row", "w": "fill", "h": "9mm", "gap": "2mm",
          "when": {"regular": {"h": "10mm"}, "wide": {"h": "10mm"}},
          "children": [
-             key("wake", "Wake the TV", "wake", s="wake", w="fill", grow=1,
-                 h="fill", when={"regular": {}, "wide": {}},
+             key("wake", "Wake the TV", "wake", s="wake", size=TOUCH_FLOOR,
+                 w="fill", grow=1, h="fill", when={"regular": {}, "wide": {}},
                  hidden={"$": "canwake", "eq": 0}),
-             key("search", "Search again", "search", s="wake", w="fill", grow=1,
-                 h="fill", when={"regular": {}, "wide": {}}),
+             key("search", "Search again", "search", s="wake", size=TOUCH_FLOOR,
+                 w="fill", grow=1, h="fill", when={"regular": {}, "wide": {}}),
          ]},
         {"t": "label", "id": "why", "s": "note", "w": "fill", "text": {"$": "why"}},
     ]},

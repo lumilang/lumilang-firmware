@@ -6,27 +6,49 @@
    "bg": "surface",
    "color": "fg",
    "radius": 8,
-   "font": "md"
+   "font": "md",
+   "w": "14mm",
+   "h": "7mm",
+   "min_w": "7mm",
+   "min_h": "7mm",
+   "when": {
+    "regular": {
+     "w": "16mm",
+     "h": "9mm",
+     "min_h": "9mm"
+    },
+    "wide": {
+     "w": "18mm",
+     "h": "12mm",
+     "min_h": "12mm"
+    }
+   }
   },
   "app": {
    "bg": "accent",
    "color": "on_accent",
    "radius": 8,
-   "font": "md"
-  },
-  "wake": {
-   "bg": "accent",
-   "color": "on_accent",
-   "radius": 8,
-   "font": "lg"
+   "font": "md",
+   "w": "24mm",
+   "h": "7mm",
+   "min_w": "7mm",
+   "min_h": "7mm",
+   "when": {
+    "regular": {
+     "w": "26mm",
+     "h": "9mm",
+     "min_h": "9mm"
+    },
+    "wide": {
+     "w": "30mm",
+     "h": "12mm",
+     "min_h": "12mm"
+    }
+   }
   },
   "status": {
    "color": "fg",
    "font": "md"
-  },
-  "note": {
-   "color": "muted",
-   "font": "sm"
   }
  },
  "root": {
@@ -81,22 +103,6 @@
        "tap": {
         "emit": "key.voldown"
        }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
       }
      },
      {
@@ -107,22 +113,6 @@
       "on": {
        "tap": {
         "emit": "key.volup"
-       }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       }
      },
@@ -135,22 +125,6 @@
        "tap": {
         "emit": "key.mute"
        }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
       }
      },
      {
@@ -162,22 +136,6 @@
        "tap": {
         "emit": "key.chdown"
        }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
       }
      },
      {
@@ -188,22 +146,6 @@
       "on": {
        "tap": {
         "emit": "key.chup"
-       }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       }
      },
@@ -218,22 +160,6 @@
        "tap": {
         "emit": "key.power"
        }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
       }
      },
      {
@@ -247,22 +173,6 @@
        "tap": {
         "emit": "key.source"
        }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
       }
      },
      {
@@ -273,22 +183,6 @@
       "on": {
        "tap": {
         "emit": "key.info"
-       }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       }
      },
@@ -301,22 +195,6 @@
        "tap": {
         "emit": "key.guide"
        }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
       }
      },
      {
@@ -327,22 +205,6 @@
       "on": {
        "tap": {
         "emit": "key.menu"
-       }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       }
      },
@@ -355,22 +217,6 @@
        "tap": {
         "emit": "key.up"
        }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
       }
      },
      {
@@ -381,22 +227,6 @@
       "on": {
        "tap": {
         "emit": "key.left"
-       }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       }
      },
@@ -409,22 +239,6 @@
        "tap": {
         "emit": "key.ok"
        }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
       }
      },
      {
@@ -435,22 +249,6 @@
       "on": {
        "tap": {
         "emit": "key.right"
-       }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       }
      },
@@ -463,22 +261,6 @@
        "tap": {
         "emit": "key.down"
        }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
       }
      },
      {
@@ -489,22 +271,6 @@
       "on": {
        "tap": {
         "emit": "key.back"
-       }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       }
      },
@@ -517,22 +283,6 @@
        "tap": {
         "emit": "key.tvexit"
        }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
       }
      },
      {
@@ -543,22 +293,6 @@
       "on": {
        "tap": {
         "emit": "key.tvhome"
-       }
-      },
-      "w": "14mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "16mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "18mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       }
      },
@@ -572,22 +306,6 @@
       "on": {
        "tap": {
         "emit": "launch.1"
-       }
-      },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       },
       "hidden": {
@@ -607,22 +325,6 @@
         "emit": "launch.2"
        }
       },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
-      },
       "hidden": {
        "$": "a2",
        "eq": 0
@@ -638,22 +340,6 @@
       "on": {
        "tap": {
         "emit": "launch.3"
-       }
-      },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       },
       "hidden": {
@@ -673,22 +359,6 @@
         "emit": "launch.4"
        }
       },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
-      },
       "hidden": {
        "$": "a4",
        "eq": 0
@@ -704,22 +374,6 @@
       "on": {
        "tap": {
         "emit": "launch.5"
-       }
-      },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       },
       "hidden": {
@@ -739,22 +393,6 @@
         "emit": "launch.6"
        }
       },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
-      },
       "hidden": {
        "$": "a6",
        "eq": 0
@@ -770,22 +408,6 @@
       "on": {
        "tap": {
         "emit": "launch.7"
-       }
-      },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       },
       "hidden": {
@@ -805,22 +427,6 @@
         "emit": "launch.8"
        }
       },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
-       }
-      },
       "hidden": {
        "$": "a8",
        "eq": 0
@@ -836,22 +442,6 @@
       "on": {
        "tap": {
         "emit": "launch.9"
-       }
-      },
-      "w": "24mm",
-      "h": "7mm",
-      "min_w": "7mm",
-      "min_h": "7mm",
-      "when": {
-       "regular": {
-        "w": "26mm",
-        "h": "9mm",
-        "min_h": "9mm"
-       },
-       "wide": {
-        "w": "30mm",
-        "h": "12mm",
-        "min_h": "12mm"
        }
       },
       "hidden": {

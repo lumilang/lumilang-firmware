@@ -2,18 +2,6 @@
  "lumilang": 1,
  "id": "samsung_tv_offline",
  "styles": {
-  "key": {
-   "bg": "surface",
-   "color": "fg",
-   "radius": 8,
-   "font": "md"
-  },
-  "app": {
-   "bg": "accent",
-   "color": "on_accent",
-   "radius": 8,
-   "font": "md"
-  },
   "wake": {
    "bg": "accent",
    "color": "on_accent",
@@ -93,15 +81,15 @@
           "emit": "wake"
          }
         },
-        "w": "fill",
-        "h": "fill",
         "min_w": "7mm",
         "min_h": "7mm",
+        "w": "fill",
+        "grow": 1,
+        "h": "fill",
         "when": {
          "regular": {},
          "wide": {}
         },
-        "grow": 1,
         "hidden": {
          "$": "canwake",
          "eq": 0
@@ -117,15 +105,15 @@
           "emit": "search"
          }
         },
-        "w": "fill",
-        "h": "fill",
         "min_w": "7mm",
         "min_h": "7mm",
+        "w": "fill",
+        "grow": 1,
+        "h": "fill",
         "when": {
          "regular": {},
          "wide": {}
-        },
-        "grow": 1
+        }
        }
       ]
      },
