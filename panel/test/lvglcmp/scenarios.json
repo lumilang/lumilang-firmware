@@ -137,6 +137,30 @@
       "why": "one scroll step. The arms do NOT agree here and that is a known lumilang bug, not a harness fault: virt_resync() lays its realised window out from the container's content origin, so a list longer than its window scrolls one prefetch margin wrong. The scenario is kept, and kept red, so the day it starts matching is visible."
     },
     {
+      "id": "sheet-scroll-over-app",
+      "screen": "list",
+      "n": 50,
+      "op": "sheet",
+      "scroll": 120,
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "one frame of a scroll on a full-screen opaque sheet sitting on lv_layer_top(), with a 50-row app screen underneath it - which is the settings sheet's shape and the shipped panel's fault. LVGL asks lv_refr_get_top_obj() about the ACTIVE SCREEN only and then draws the top layer unconditionally (v9.4.0 src/core/lv_refr.c), so the app is rendered again for every invalid area however opaque the sheet is, and a scroll makes the whole viewport invalid. This is the before figure; sheet-scroll-app-hidden is the after, and the difference between the two IS the second render. list-scroll cannot stand in for either: it toggles on the arm moving a container, and a scroll never re-enters tree building, so all of this happens outside its region."
+    },
+    {
+      "id": "sheet-scroll-app-hidden",
+      "screen": "list",
+      "n": 50,
+      "op": "sheet-covered",
+      "scroll": 120,
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "why": "the same frame with the app's widgets hidden, which is what UI-22 does while the sheet is up. THE SCREEN'S CHILDREN, not the screen: un-hiding a screen is a NULL dereference in LVGL v9.4.0, so a pair that hid the screen would measure a saving the panel cannot safely have. lv_obj_refr() returns on the flag before it draws, so the app's tree is skipped and what is left of it is the screen's own background - one rectangle, which lv_refr_get_top_obj() still finds opaque and covering. Held here rather than only in the panel because the mechanism is LVGL's, not ours: an LVGL upgrade that changed the occlusion rule would close this gap or reopen it, and this pair is what would say so. Note what it does NOT guard - ui_settings.c is not linked into either arm, so reverting the panel's own fix leaves these two figures exactly where they are, and it did not catch the segfault that shipping this taught us about."
+    },
+    {
       "id": "screen-swap",
       "screen": "grid",
       "n": 24,

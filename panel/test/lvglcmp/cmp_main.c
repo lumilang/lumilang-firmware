@@ -201,6 +201,83 @@ __attribute__((noinline)) static void bench_draw(void)
     lv_refr_now(s_disp);
 }
 
+/* A second, separately named wrapper around the same call, for the one
+ * scenario whose measurement IS the draw. @req UI-22
+ *
+ * It is not a duplicate for want of a parameter. `--toggle-collect` names a
+ * function, and callgrind sums every entry into it, so pointing the toggle at
+ * `bench_draw` in an op that also draws once after the build would charge the
+ * build's full-screen frame to the scroll frame being measured. One name per
+ * region is the only way to keep a region a region - the same reason
+ * `bench_build`, `bench_update` and `bench_scroll` are three functions with
+ * one line each.
+ *
+ * `noipa` on top of `noinline`, and it is not belt and braces. This body is
+ * byte-identical to bench_draw()'s, so -Os folds the two into one address
+ * (`-fipa-icf`) and `--toggle-collect=bench_overlay_draw` then names a symbol
+ * that no longer exists as a distinct function: callgrind collects nothing and
+ * reports a region of zero, silently. Measured here on 2026-09-06 - both
+ * symbols at 0x9275 in `nm` output, and a PROGRAM TOTALS line with a `.` in
+ * it. `noipa` keeps them apart. A one-line wrapper whose whole job is to be a
+ * name has to be allowed to keep its name. */
+__attribute__((noinline, noipa)) static void bench_overlay_draw(void)
+{
+    lv_refr_now(s_disp);
+}
+
+/* ------------------------------------------------------ the sheet shape ---
+ *
+ * @req UI-22
+ *
+ * What the settings sheet is, reduced to the four properties that decide what
+ * a frame of it costs: full-screen, fully opaque, on **lv_layer_top()**, and
+ * scrollable with more content than fits. `panel/main/ui_settings.c` builds
+ * exactly this and then renders a LumiLang document into it.
+ *
+ * It is built here, in the file both arms carry identically, rather than in
+ * either arm: this scenario is not about what a renderer costs. It is about
+ * what LVGL does with a top-layer overlay, which is to draw the active screen
+ * underneath it for every invalid area however opaque the overlay is -
+ * `lv_refr_get_top_obj()` is asked about the active screen alone and the top
+ * layer is then drawn unconditionally (LVGL v9.4.0, `src/core/lv_refr.c`).
+ * The two scenarios that use this differ in one flag and the difference
+ * between their instruction counts is that second render.
+ *
+ * `list-scroll` does not answer this and cannot: it toggles on `bench_scroll`,
+ * which is the arm moving a container, and a scroll never re-enters a
+ * renderer's tree building at all. The cost being hunted here is entirely
+ * inside `lv_refr_now()`. */
+#define SHEET_ROWS   13         /* what the shipped settings document has */
+#define SHEET_ROW_H  40
+
+static lv_obj_t *sheet_build(void)
+{
+    lv_obj_t *o = lv_obj_create(lv_layer_top());
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(o, lv_pct(100), lv_pct(100));
+    lv_obj_align(o, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_style_border_width(o, 0, 0);
+    lv_obj_set_style_radius(o, 0, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(o, lv_color_hex(0x11161c), LV_PART_MAIN);
+    lv_obj_set_style_pad_all(o, 6, 0);
+    lv_obj_set_style_pad_row(o, 6, 0);
+    lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(o, LV_DIR_VER);
+
+    for (int i = 0; i < SHEET_ROWS; i++) {
+        lv_obj_t *row = lv_obj_create(o);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_size(row, lv_pct(100), SHEET_ROW_H);
+        lv_obj_set_style_border_width(row, 0, 0);
+        lv_obj_set_style_radius(row, 4, 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(row, lv_color_hex(0x1c2430), LV_PART_MAIN);
+    }
+    return o;
+}
+
 /* ------------------------------------------------- the region postcondition */
 
 /* Did the region just measured leave a layout pass owing?
@@ -298,7 +375,8 @@ static void usage(void)
 {
     fprintf(stderr,
         "usage: cmp --screen value|grid|list [--n N] [--size WxH]\n"
-        "           [--op build|update|scroll|swap|cycle|ladder] [--iters K]\n"
+        "           [--op build|update|scroll|swap|cycle|ladder|sheet|\n"
+        "                 sheet-covered] [--iters K]\n"
         "           [--cycles K] [--scroll PX] [--fb FILE] [--png FILE] [--tree]\n"
         "           [--swap-to value|grid|list] [--swap-n N]\n"
         "           [--doc FILE] [--state-file FILE] [--hoist]\n"
@@ -312,6 +390,97 @@ static cmp_screen_t screen_of(const char *s)
     if (!strcmp(s, "list"))  return SCREEN_LIST;
     fprintf(stderr, "no screen '%s'\n", s);
     exit(2);
+}
+
+/* ------------------------------------------ the operations, one per name ---
+ *
+ * An `--op` whose body is more than a call is a function of its own rather
+ * than another arm of one `if` chain inside main(). That chain was 164 lines
+ * at CCN 52 before UI-22 needed a sixth operation in it, which is a shape
+ * that only ever grows: every new question this harness learns to ask is
+ * charged to the one function everybody reads first. The bodies below are
+ * moved, not rewritten. */
+static void run_cycle(int cycles)
+{
+    /* Does the pool come back? Build, tear down, repeat. A mark that creeps
+     * across identical cycles is a leak into the pool, and it matters more
+     * than any instruction count. Fragmentation is sampled at the same points
+     * because that is the other thing that degrades with uptime and does not
+     * show in a used-bytes figure. */
+    for (int i = 0; i < cycles; i++) {
+        bench_build();
+        region_settled("build");
+        settle(1000);
+        bench_draw();
+        printf("@@CYCLE {\"i\":%d,\"phase\":\"up\"}\n", i);
+        pool("up");
+        heap("up");
+        arm_teardown();
+        /* A deleted object is not freed until LVGL's deleted-object list is
+         * processed, which happens in lv_timer_handler(). Without this the
+         * "down" sample would report the tree still resident and every cycle
+         * would look like a leak. */
+        settle((int64_t) (i + 2) * 1000);
+        printf("@@CYCLE {\"i\":%d,\"phase\":\"down\"}\n", i);
+        pool("down");
+        heap("down");
+    }
+}
+
+static void run_ladder(cmp_screen_t screen, int n)
+{
+    /* The practical ceiling: keep building the same screen at larger N until
+     * the arm cannot. Reported as the largest N that came up. */
+    for (int k = 1; k <= n; k++) {
+        arm_prepare(screen, k);
+        bench_build();
+        settle(1000);
+        bench_draw();
+        printf("@@LADDER {\"n\":%d,\"nodes\":%d}\n", k, arm_nodes());
+        pool("ladder");
+        arm_teardown();
+        settle((int64_t) (k + 2) * 1000);
+    }
+}
+
+/* One frame of a scroll on a full-screen opaque overlay, with the app
+ * underneath either drawn or hidden. @req UI-22
+ *
+ * The screen the caller built is the app; sheet_build() is the sheet over it.
+ * Everything is drawn once and settled, so the invalid list is empty and the
+ * frame that follows is one frame and not a backlog. Then the sheet is
+ * scrolled - a real scroll of a real scrollable, which is what makes the whole
+ * viewport dirty - and bench_overlay_draw() renders exactly that.
+ *
+ * Nothing is settled between the scroll and the draw, and that is deliberate:
+ * settle() runs lv_timer_handler(), which would draw the frame outside the
+ * region and leave the region measuring an empty invalid list. lv_refr_now()
+ * runs the owed layout itself.
+ *
+ * `cover` hides THE SCREEN'S CHILDREN and not the screen, because that is what
+ * panel/main/ui_settings.c is able to do: un-hiding a screen dereferences NULL
+ * in LVGL v9.4.0 (lv_obj_remove_flag -> lv_obj_mark_layout_as_dirty on a
+ * parentless object). A pair that modelled a mechanism the panel cannot use
+ * would be measuring a saving nobody can have. */
+static void run_sheet(int scroll_px, int cover)
+{
+    lv_obj_t *sheet = sheet_build();
+    settle(2000);
+    pool("sheet");
+    heap("sheet");
+    bench_draw();
+    if (cover) {
+        lv_obj_t *scr = lv_screen_active();
+        uint32_t kids = lv_obj_get_child_count(scr);
+        for (uint32_t i = 0; i < kids; i++) {
+            lv_obj_add_flag(lv_obj_get_child(scr, (int32_t) i),
+                            LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    lv_obj_scroll_by(sheet, 0, -scroll_px, LV_ANIM_OFF);
+    bench_overlay_draw();
+    pool("scrolled");
+    heap("scrolled");
 }
 
 int main(int argc, char **argv)
@@ -382,42 +551,9 @@ int main(int argc, char **argv)
            "\"op\":\"%s\",\"iters\":%d}\n", arm_name(), screen_s, n, w, h, op, iters);
 
     if (!strcmp(op, "cycle")) {
-        /* Does the pool come back? Build, tear down, repeat. A mark that
-         * creeps across identical cycles is a leak into the pool, and it
-         * matters more than any instruction count. Fragmentation is sampled
-         * at the same points because that is the other thing that degrades
-         * with uptime and does not show in a used-bytes figure. */
-        for (int i = 0; i < cycles; i++) {
-            bench_build();
-            region_settled("build");
-            settle(1000);
-            bench_draw();
-            printf("@@CYCLE {\"i\":%d,\"phase\":\"up\"}\n", i);
-            pool("up");
-            heap("up");
-            arm_teardown();
-            /* A deleted object is not freed until LVGL's deleted-object list
-             * is processed, which happens in lv_timer_handler(). Without this
-             * the "down" sample would report the tree still resident and
-             * every cycle would look like a leak. */
-            settle((int64_t) (i + 2) * 1000);
-            printf("@@CYCLE {\"i\":%d,\"phase\":\"down\"}\n", i);
-            pool("down");
-            heap("down");
-        }
+        run_cycle(cycles);
     } else if (!strcmp(op, "ladder")) {
-        /* The practical ceiling: keep building the same screen at larger N
-         * until the arm cannot. Reported as the largest N that came up. */
-        for (int k = 1; k <= n; k++) {
-            arm_prepare(screen, k);
-            bench_build();
-            settle(1000);
-            bench_draw();
-            printf("@@LADDER {\"n\":%d,\"nodes\":%d}\n", k, arm_nodes());
-            pool("ladder");
-            arm_teardown();
-            settle((int64_t) (k + 2) * 1000);
-        }
+        run_ladder(screen, n);
     } else {
         bench_build();
         /* Before settle(), and that ordering is the whole point: settle()
@@ -455,6 +591,8 @@ int main(int argc, char **argv)
             pool("scrolled");
             heap("scrolled");
             bench_draw();
+        } else if (!strncmp(op, "sheet", 5)) {
+            run_sheet(scroll_px, !strcmp(op, "sheet-covered"));
         }
         printf("@@NODES {\"nodes\":%d}\n", arm_nodes());
     }

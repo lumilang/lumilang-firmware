@@ -122,6 +122,8 @@ def argv_for(sc, binary, tmp, fb=None):
               "--swap-n", str(sc.get("swap_n", 24))]
     if sc.get("hoist"):
         a += ["--hoist"]
+    if sc.get("cover"):
+        a += ["--cover"]
     if "doc" in sc:
         a += ["--doc", str(ROOT / sc["doc"])]
         if "state" in sc:
@@ -133,9 +135,13 @@ def argv_for(sc, binary, tmp, fb=None):
     return a
 
 
+# One name per measured region. The two `sheet` ops are the only ones whose
+# region is the DRAW rather than the arm's own work, so they toggle on a
+# wrapper of their own - see cmp_main.c for why it may not share bench_draw().
 TOGGLE = {"build": "bench_build", "update": "bench_update",
           "scroll": "bench_scroll", "swap": "bench_swap",
-          "cycle": "bench_build"}
+          "cycle": "bench_build", "sheet": "bench_overlay_draw",
+          "sheet-covered": "bench_overlay_draw"}
 CG = re.compile(r"^\s*([\d,]+)\s")
 
 

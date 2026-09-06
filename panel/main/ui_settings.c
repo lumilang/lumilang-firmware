@@ -14,7 +14,15 @@
  *
  *  - it survives lv_screen_load(), so pulling it down over an app does not
  *    disturb the app, and closing it puts the app back untouched. Nothing is
- *    re-rendered and no plugin is stopped.
+ *    re-rendered and no plugin is stopped. What that never bought, and was
+ *    read for years as though it did, is a skipped draw: LVGL applies its
+ *    occlusion optimisation to the active screen and draws the top layer
+ *    unconditionally, so until UI-22 the app underneath was rendered again
+ *    for every invalid area of every frame this sheet dirtied - and this is
+ *    the one scrolling view in the application, so a scroll dirties all of
+ *    it. The sheet still does not move; the app's widgets beneath it are
+ *    hidden while it is up. See cover_app() - which explains why it is the
+ *    screen's children and never the screen - and research/settings-scroll.md.
  *  - it is one more LumiLang document, so it is laid out by the same renderer,
  *    themed by the same tokens, and reported by the same tree dump that
  *    lumilang/uicheck.py reads. A settings screen hand-built out of LVGL calls
@@ -69,6 +77,24 @@ static const char *TAG = "settings";
 static char s_view[VIEW_MAX];
 static lv_obj_t *s_sheet;
 static bool s_light = true;
+
+/* The app screen this sheet is standing on, hidden for as long as it stands
+ * there, and NULL when nothing is hidden. @req UI-22
+ *
+ * The pointer is kept rather than re-derived because the screen that has to
+ * be put back is the one that was taken away: lumilang.c replaces the active
+ * screen with a new object and deletes the old one, so `lv_screen_active()`
+ * at close time is not reliably the same object it was at open time. It is
+ * cleared from a delete callback rather than validated on use, which is the
+ * pattern ui_clock.c already uses for the same hazard - a screen that goes
+ * away under an open sheet must not leave a pointer here to un-hide. */
+static lv_obj_t *s_covered;
+/* The children of that screen this file hid, so that only those are put back.
+ * Bounded, because an unbounded record here would be a heap allocation on the
+ * path DEV-9 exists to keep working; cover_app() says what the bound buys. */
+#define COVER_MAX 8
+static lv_obj_t *s_hidden[COVER_MAX];
+static uint8_t   s_hidden_n;
 
 /* Set when this sheet handed the whole screen to one of the panel's own
  * screens - today only the provisioning one. The set is still the active
@@ -595,6 +621,148 @@ static void build(void)
     }
 }
 
+/* ------------------------------------------------- the app underneath -----
+ *
+ * @req UI-22
+ *
+ * Why the app is hidden rather than left alone, when the sheet is opaque and
+ * covers all of it: LVGL's occlusion optimisation does not apply here.
+ * `refr_configured_layer()` asks `lv_refr_get_top_obj()` which object fully
+ * covers an invalid area, and it asks it about the ACTIVE SCREEN only; the
+ * top and sys layers are then drawn with the comment "Also refresh top and
+ * sys layer unconditionally". This sheet is on the top layer. So the app
+ * beneath it was rendered for every invalid area of every frame, however
+ * opaque the sheet - and the sheet is the one scrolling view in this
+ * application, which means the whole viewport is dirty on every scroll frame,
+ * twice, into PSRAM draw buffers, flushed in bounced chunks. Opacity was
+ * buying a correct picture and never a skipped draw. Read in LVGL v9.4.0's
+ * `src/core/lv_refr.c`; the report is `research/settings-scroll.md`.
+ *
+ * Hiding is what turns that off, and it turns off more than the draw.
+ * `lv_obj_area_is_visible()` refuses an invalidation whose object or any
+ * parent is hidden, so an app that repaints under an open sheet - the clock's
+ * twice-a-second tick, above all - no longer even marks the display dirty,
+ * and the refresh that used to follow does not happen. `lv_obj_refr()` checks
+ * the flag before it draws anything, so the app's whole tree is skipped.
+ *
+ * THE SCREEN'S CHILDREN, AND NOT THE SCREEN, and this is not a style
+ * preference - it is a crash. `lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN)`
+ * in LVGL v9.4.0 ends with
+ *
+ *     lv_obj_invalidate(obj);
+ *     lv_obj_mark_layout_as_dirty(lv_obj_get_parent(obj));
+ *     lv_obj_mark_layout_as_dirty(obj);
+ *
+ * unconditionally, and `lv_obj_mark_layout_as_dirty()` opens with a bare
+ * `obj->layout_inv = 1`. A screen has no parent, so un-hiding one dereferences
+ * NULL. `lv_obj_add_flag()` reaches the same pair only behind
+ * `was_on_layout != lv_obj_is_layout_positioned(obj)`, which is false either
+ * way for a parentless object - so hiding a screen works and un-hiding it
+ * segfaults, and a change that only ever hid one would look correct. This one
+ * did: it took a SIGSEGV in `close-sheet` under
+ * `plugin/host/scenarios/pool-worst-case.yml` to find, on 2026-09-06, with
+ * every framebuffer digest and the whole lvglcmp suite green either side of
+ * it, because neither of those ever closes a sheet.
+ *
+ * So every object this file passes to `lv_obj_remove_flag()` has a parent, by
+ * construction. What is left drawn is the screen's own background - one
+ * rectangle, against the app's whole tree - because `lv_refr_get_top_obj()`
+ * still finds the screen opaque and covering once its children are gone.
+ * Measured at the host tier: see the two `sheet-scroll-*` scenarios.
+ *
+ * What was NOT done, and why. Moving the sheet onto the active screen is the
+ * shorter fix and it is wrong: lumilang.c builds a new screen object and deletes
+ * the old one on every full re-render, so a sheet parented to the screen dies
+ * with it. That is precisely what "it survives lv_screen_load()" at the top
+ * of this file is worth, and this change keeps it - the sheet does not move.
+ * Neither does anything else about the layering: the navbar is on the top
+ * layer above the sheet and still is, panel_gesture.c walks the screen and
+ * the top layer separately and still finds both, and ctrl_channel.c's
+ * SCROLL/SCROLLTO look the id up on the screen and then on the top layer and
+ * still find it where they always did.
+ *
+ * One behaviour does change, and it is a fix rather than a cost. This sheet
+ * is deliberately not clickable (see ui_settings_show()), and LVGL's hit
+ * search walks the sys layer, then the top layer, then the active screen - so
+ * a press landing on the sheet's padding, where nothing on the top layer
+ * answers, used to fall through to whatever app widget was underneath. A
+ * hidden object is skipped by `lv_indev_search_obj()`, so it cannot any more.
+ * Nobody could have been aiming at that widget: it was not on the glass.
+ *
+ * The bound exists so that this can never be the thing that fails. A screen
+ * with more direct children than the record holds is left alone and draws as
+ * it always did - a panel that is slower than it could be, rather than a
+ * panel with a settings sheet that is not safe to close. Every screen this
+ * renderer builds has exactly one: lumilang.c's build_screen() renders a single
+ * root into it. */
+static void covered_gone(lv_event_t *e)
+{
+    (void) e;
+    /* The screen took its children with it, so there is nothing left to put
+     * back and nothing here still points at anything. */
+    s_covered = NULL;
+    s_hidden_n = 0;
+}
+
+static void uncover_app(void)
+{
+    for (uint8_t i = 0; i < s_hidden_n; i++) {
+        lv_obj_remove_flag(s_hidden[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    s_hidden_n = 0;
+    if (s_covered) {
+        lv_obj_remove_event_cb(s_covered, covered_gone);
+        s_covered = NULL;
+    }
+}
+
+static void cover_app(void)
+{
+    lv_obj_t *scr = lv_screen_active();
+    if (!scr || scr == s_covered) {
+        return;
+    }
+    uncover_app();
+    uint32_t n = lv_obj_get_child_count(scr);
+    if (n > COVER_MAX) {
+        return;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *child = lv_obj_get_child(scr, (int32_t) i);
+        /* Only what this file hid is what this file puts back. A child the
+         * app hid for its own reasons stays hidden when the sheet closes. */
+        if (lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN)) {
+            continue;
+        }
+        lv_obj_add_flag(child, LV_OBJ_FLAG_HIDDEN);
+        s_hidden[s_hidden_n++] = child;
+    }
+    lv_obj_add_event_cb(scr, covered_gone, LV_EVENT_DELETE, NULL);
+    s_covered = scr;
+}
+
+/* Called once per pass of the UI loop, and it is the reason the accept line
+ * can say "while the sheet is up" rather than "when the sheet was opened".
+ * @req UI-22
+ *
+ * ui_settings_show() covers the screen it found and ui_settings_hide()
+ * uncovers it, which is the whole story for as long as the app underneath
+ * keeps the same screen object. It does not always: lumilang.c falls back from
+ * its patch path to a full rebuild whenever a `when` changes the shape of the
+ * tree, and a rebuild is a new screen - visible, because nothing has hidden
+ * it yet - so without this the app quietly starts drawing under the sheet
+ * again and nothing says so. Two pointer comparisons per pass is a cheaper
+ * way to hold an invariant than a reader's memory of which paths can swap a
+ * screen. */
+void ui_settings_service(void)
+{
+    if (!ui_settings_visible()) {
+        uncover_app();
+        return;
+    }
+    cover_app();
+}
+
 bool ui_settings_visible(void)
 {
     return s_sheet && !lv_obj_has_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
@@ -615,6 +783,11 @@ void ui_settings_hide(void)
     if (s_sheet) {
         lv_obj_add_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
     }
+    /* Here rather than only in the service pass, so the app is back on the
+     * glass in the same frame the sheet leaves it - and so that the one caller
+     * that hands the screen on (V_WIFI, below) un-hides before ui_wifi.c loads
+     * a screen of its own. @req UI-22 */
+    uncover_app();
 }
 
 /* Registered with lumilang.c (lumilang_register_evictable()) so a document that
@@ -668,11 +841,18 @@ void ui_settings_show(void)
         /* DEV-9: never leave a blank. If the sheet cannot be drawn, do not
          * put an empty black rectangle over the app - leave the app alone. */
         lv_obj_add_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
+        /* And the app is left visible, which is the whole of DEV-9 here: a
+         * re-open that fails must not hide the screen a previous open hid.
+         * @req UI-22 */
+        uncover_app();
         return;
     }
     lv_obj_remove_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_sheet);
     navbar_raise();                         /* the bar stays above the sheet */
+    /* After the render succeeded and not before it, so the failure path above
+     * is reached with the app still on the glass. @req UI-22 */
+    cover_app();
     printf("@@SETTINGS {\"open\":true}\n");
     fflush(stdout);
 }
