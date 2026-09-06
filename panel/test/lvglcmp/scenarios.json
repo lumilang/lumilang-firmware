@@ -222,7 +222,20 @@
       ],
       "doc": "plugin/plugins/calculator/calculator.lumi.json",
       "state": "{\"readout\":\"0\"}",
-      "why": "the shipped calculator document, which is the screen every published figure about lumilang's cost has been taken on"
+      "why": "the shipped calculator document, which is the screen every published figure about lumilang's cost has been taken on. It is hoisted (UI-19): the 7 mm touch floor TOUCH.md rule 1 puts under every key lives in the `key`/`op`/`clear` classes rather than on all sixteen buttons, so - as on the remote - the pool figures here are a CAP-1 result, the ram figures a CAP-2 one, and only the second moved."
+    },
+    {
+      "id": "shipped-keypad-redraw",
+      "screen": "value",
+      "n": 1,
+      "op": "update",
+      "arms": [
+        "lumilang",
+        "fastpath"
+      ],
+      "doc": "plugin/plugins/calculator/calculator.lumi.json",
+      "state": "{\"readout\":\"0\"}",
+      "why": "the calculator redrawing itself, which is what pressing a key on it is. This is the operation #47 was opened about - the calculator opened and then could not redraw, 32,000 bytes wanted against 31,864 free - and until now nothing tracked it, so the answer had to be re-derived from the issue's arithmetic every time somebody asked. #77 took the pool 64 KB -> 96 KB, the flat 800-bytes-a-widget charge became a per-kind table, and #144 made lumilang_render() delete the old screen before building its replacement. pool_max is the figure that settles it and it must not exceed the build's: the doubling #47 measured is gone, and this fails if it comes back."
     },
     {
       "id": "shipped-remote",

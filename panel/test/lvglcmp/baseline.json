@@ -141,11 +141,16 @@
   "shipped-clock/lumilang/pool_used": 7888,
   "shipped-clock/lumilang/ram_live": 2326,
   "shipped-clock/lumilang/ram_peak": 3164,
-  "shipped-keypad/lumilang/ir": 6625257,
+  "shipped-keypad-redraw/lumilang/ir": 117271,
+  "shipped-keypad-redraw/lumilang/pool_max": 26496,
+  "shipped-keypad-redraw/lumilang/pool_used": 25552,
+  "shipped-keypad-redraw/lumilang/ram_live": 14895,
+  "shipped-keypad-redraw/lumilang/ram_peak": 20720,
+  "shipped-keypad/lumilang/ir": 6566909,
   "shipped-keypad/lumilang/pool_max": 26496,
   "shipped-keypad/lumilang/pool_used": 25552,
-  "shipped-keypad/lumilang/ram_live": 17274,
-  "shipped-keypad/lumilang/ram_peak": 24142,
+  "shipped-keypad/lumilang/ram_live": 14844,
+  "shipped-keypad/lumilang/ram_peak": 20720,
   "shipped-remote-multiclass/lumilang/ir": 9878411,
   "shipped-remote-multiclass/lumilang/pool_max": 35448,
   "shipped-remote-multiclass/lumilang/pool_used": 34664,
@@ -162,6 +167,6 @@
   "shipped-remote/lumilang/ram_live": 24924,
   "shipped-remote/lumilang/ram_peak": 33621
  },
- "taken": "2026-09-06T09:32:27Z",
+ "taken": "2026-09-06T11:52:38Z",
  "tier": "host x86-64, real LVGL at the target's CONFIG_LV_* block (96 KB pool, LV_COLOR_DEPTH 16), -Os"
 }
