@@ -1152,6 +1152,15 @@ static void ev4(void) { evicted[4]++; }
  * not this file's business and a byte assertion on it would be a test of
  * glibc.
  *
+ * IT NEEDS THE ALLOCATOR'S THREAD CACHE OFF, and test_lumilang_algo.py runs it
+ * that way. mallinfo2() walks the arena's bins; a chunk in the per-thread
+ * tcache is in none of them, so glibc reports memory this file has already
+ * freed as still in use. With the cache on, this check read 224 bytes held
+ * against 2,576 taken on the tree of 2026-09-06 and passed - and reading
+ * 944 against 1,776 after a change that freed 816 bytes MORE is what showed
+ * that the margin was tcache residue rather than the renderer. With it off
+ * both readings are 0 held, which is the claim.
+ *
  * The document is styles-heavy and widget-light on purpose. The mock's
  * lv_obj_t is a few hundred bytes of the same glibc heap, so a document with
  * many widgets would put the mock's own bookkeeping in the denominator and

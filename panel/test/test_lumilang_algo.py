@@ -95,7 +95,14 @@ def main():
     if build.returncode:
         return build.returncode
 
-    run = subprocess.run([str(out)])
+    # the_document_goes_when_the_screen_does() reads mallinfo2(), which walks
+    # the arena's bins and cannot see the per-thread tcache - so a chunk this
+    # test has freed reads as still in use. Turning the cache off is what
+    # makes that check measure the renderer instead of glibc; see the comment
+    # above it. Ignored by any other libc, and nothing else here depends on
+    # the allocator's shape.
+    env = dict(os.environ, GLIBC_TUNABLES="glibc.malloc.tcache_count=0")
+    run = subprocess.run([str(out)], env=env)
     if "--keep" in args:
         print(f"binary kept at {out}")
     elif out.exists():
