@@ -417,8 +417,8 @@
    190
   ],
   "plugin/plugc.py::build": [
-   19,
-   196
+   18,
+   189
   ],
   "plugin/plugc.py::cmd_closure": [
    22,
@@ -893,6 +893,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 3743,
+ "measured": 3746,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
