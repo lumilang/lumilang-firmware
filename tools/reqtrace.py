@@ -96,7 +96,12 @@ SCAN_DIRS = ["panel/main", "panel", "plugin",
 # this tree whose implementation is a string constant and whose test is a
 # JavaScript file, and leaving both outside the trace meant WEB-2 pointed
 # at the generator and at nothing that checks it.
-SCAN_EXT = {".c", ".h", ".py", ".sh", ".yml", ".js"}
+# .inc is here because panel/main/lumilang.c is an amalgamation: its domain parts
+# are lumilang_*.inc, #included by lumilang.c and compiled only as part of it, and
+# they carry 104 of this register's markers. On the extension rule alone every
+# one of those would have gone invisible the day lumilang.c was split, and `check`
+# would have gone on saying ok with twenty entries quietly untraced.
+SCAN_EXT = {".c", ".h", ".inc", ".py", ".sh", ".yml", ".js"}
 # Sources no lab compiles. panel/main/CMakeLists.txt swaps panel_display.c out
 # under PANEL_SIM, so the only tier that runs it is a board. A `done` traced
 # here with no `glass:` line has been read and built and not observed; `check`

@@ -209,20 +209,31 @@ def check_core_has_no_plugin_names(fail):
     for _, p in manifests("*/plugin.json", PLUGINS):
         words |= {p["id"], p["component"], p["symbol"]}
         words |= {p["id"].replace("-", "_")}
+    # ONE list, iterated and counted. The count used to be a second expression
+    # over the same directories with a different extension set and no is_file()
+    # - so the line saying what had been scanned described something else, and
+    # would have gone on being printed while the scan itself narrowed. That is
+    # the same failure `.inc` had just found twice elsewhere: reqtrace printed
+    # `ok` having dropped 104 @req markers, glyphcheck went 617 -> 579
+    # codepoints, both silently. A coverage line that is derived rather than
+    # restated cannot drift from the coverage.
+    #
+    # .inc is in the set because lumilang.c is an amalgamation and most of the
+    # renderer lives in the lumilang_*.inc parts it #includes; on .c/.h alone this
+    # scan would have lost 3,200 lines of core the day that split landed.
+    sources = [f for d in CORE for f in sorted(d.rglob("*"))
+               if f.suffix in (".c", ".h", ".inc") and f.is_file()]
     hits = 0
-    for d in CORE:
-        for f in sorted(d.rglob("*")):
-            if f.suffix not in (".c", ".h") or not f.is_file():
-                continue
-            text = f.read_text()
-            for w in sorted(words):
-                if re.search(r"\b" + re.escape(w) + r"\b", text):
-                    fail(f"{f.relative_to(ROOT)} names the plugin '{w}'. The core "
-                         f"walks a generated table; it does not know what is in it.")
-                    hits += 1
+    for f in sources:
+        text = f.read_text()
+        for w in sorted(words):
+            if re.search(r"\b" + re.escape(w) + r"\b", text):
+                fail(f"{f.relative_to(ROOT)} names the plugin '{w}'. The core "
+                     f"walks a generated table; it does not know what is in it.")
+                hits += 1
     if not hits:
-        print(f"core: no plugin identifier in {sum(1 for d in CORE for _ in d.rglob('*.c'))}"
-              f" core sources ({len(words)} identifiers checked)")
+        print(f"core: no plugin identifier in {len(sources)} core sources "
+              f"({len(words)} identifiers checked)")
 
 
 def owned_headers():
@@ -841,7 +852,9 @@ def check_platform_doubles(fail):
     # panel/main would mean the sources this tier compiles are not the
     # sources the panel runs, which is the one way a harness can be green and
     # worthless at the same time.
-    guilty = [f.name for f in sorted(PANEL_MAIN.glob("*.[ch]"))
+    guilty = [f.name for f in sorted(PANEL_MAIN.glob("*"))
+              if f.suffix in (".c", ".h", ".inc")
+              if f.is_file()
               if re.search(r"#\s*if(n?def)?\s+.*\bHOST\b", f.read_text())]
     if guilty:
         fail(f"{', '.join(guilty)} in panel/main carries a HOST conditional. "
