@@ -1,0 +1,898 @@
+{
+ "functions": {
+  ".claude/skills/plugin/compare.py::reading": [
+   24,
+   72
+  ],
+  ".claude/skills/plugin/redact.py::check_one": [
+   66,
+   137
+  ],
+  ".claude/skills/plugin/redact.py::cmd_apply": [
+   19,
+   55
+  ],
+  "ci/lib/compile.py::main": [
+   17,
+   84
+  ],
+  "ci/lib/wfexpr.py::lookup": [
+   17,
+   44
+  ],
+  "ci/lib/workflow.py::_emit_prelude": [
+   1,
+   113
+  ],
+  "ci/lib/workflow.py::_matrix_combinations": [
+   19,
+   30
+  ],
+  "lumilang/displaysim.py::_profiles": [
+   1,
+   323
+  ],
+  "lumilang/displaysim.py::cmd_seq": [
+   31,
+   141
+  ],
+  "lumilang/displaysim.py::cmd_tokens": [
+   16,
+   58
+  ],
+  "lumilang/displaysim.py::read_png": [
+   21,
+   40
+  ],
+  "lumilang/lumilangcheck.py::_grid_findings": [
+   16,
+   72
+  ],
+  "lumilang/lumilangcheck.py::check_bindings": [
+   22,
+   33
+  ],
+  "lumilang/lumilangcheck.py::check_capability": [
+   25,
+   80
+  ],
+  "lumilang/lumilangcheck.py::check_each_shape": [
+   16,
+   85
+  ],
+  "lumilang/lumilangcheck.py::check_grid": [
+   16,
+   42
+  ],
+  "lumilang/lumilangcheck.py::check_style_dup": [
+   34,
+   169
+  ],
+  "lumilang/glyphcheck.py::parse_font": [
+   17,
+   42
+  ],
+  "lumilang/test_lumilang.py::test_fastpath_rule": [
+   16,
+   40
+  ],
+  "lumilang/test_lumilang.py::test_style_dup_rule": [
+   29,
+   91
+  ],
+  "lumilang/test_layout.py::compare": [
+   24,
+   46
+  ],
+  "lumilang/test_layout.py::main": [
+   26,
+   87
+  ],
+  "lumilang/test_render_boundary.py::check": [
+   37,
+   126
+  ],
+  "lumilang/test_uicheck.py::test_contrast": [
+   20,
+   91
+  ],
+  "lumilang/test_uicheck.py::test_hit_model": [
+   16,
+   34
+  ],
+  "lumilang/test_uicheck.py::test_virtualised": [
+   17,
+   46
+  ],
+  "lumilang/theme.py::_colour_tokens": [
+   18,
+   106
+  ],
+  "lumilang/theme.py::cmd_check": [
+   18,
+   27
+  ],
+  "lumilang/theme.py::header": [
+   23,
+   157
+  ],
+  "lumilang/uicheck.py::__init__": [
+   13,
+   117
+  ],
+  "lumilang/uicheck.py::check_content_overflow": [
+   21,
+   39
+  ],
+  "lumilang/uicheck.py::check_contrast": [
+   27,
+   59
+  ],
+  "lumilang/uicheck.py::check_gesture_strips": [
+   16,
+   67
+  ],
+  "lumilang/uicheck.py::check_hit_spread": [
+   26,
+   102
+  ],
+  "lumilang/uicheck.py::check_reachable": [
+   21,
+   58
+  ],
+  "lumilang/uicheck.py::check_virtualised": [
+   36,
+   146
+  ],
+  "lumilang/uicheck.py::main": [
+   16,
+   38
+  ],
+  "lumilang/uicheck.py::run_extremes": [
+   23,
+   84
+  ],
+  "lumilang/vivid/analyse.py::read_png": [
+   21,
+   36
+  ],
+  "lumilang/vivid/vividbench.c::main": [
+   18,
+   88
+  ],
+  "mcp/device.py::ask": [
+   16,
+   45
+  ],
+  "netscout/netscout/mdns.py::_parse": [
+   16,
+   44
+  ],
+  "netscout/netscout/mdns.py::browse": [
+   20,
+   103
+  ],
+  "netscout/netscout/ops.py::ping": [
+   22,
+   120
+  ],
+  "netscout/netscout/probe.py::_http_exchange": [
+   16,
+   48
+  ],
+  "netscout/netscout/probe.py::icmp_echo": [
+   19,
+   63
+  ],
+  "netscout/netscout/probe.py::identify": [
+   33,
+   128
+  ],
+  "panel/main/ctrl_channel.c::handle_line": [
+   53,
+   232
+  ],
+  "panel/main/ctrl_channel.c::heaptrace_verb": [
+   17,
+   70
+  ],
+  "panel/main/lumilang.c::lumilang_render": [
+   43,
+   177
+  ],
+  "panel/main/lumilang.c::fast_patch": [
+   22,
+   83
+  ],
+  "panel/main/lumilang_budget.inc::cost_walk": [
+   19,
+   59
+  ],
+  "panel/main/lumilang_build.inc::apply_motion": [
+   18,
+   49
+  ],
+  "panel/main/lumilang_build.inc::build": [
+   133,
+   443
+  ],
+  "panel/main/lumilang_dump.c::dump_obj": [
+   32,
+   180
+  ],
+  "panel/main/lumilang_dump.c::dump_template": [
+   21,
+   70
+  ],
+  "panel/main/lumilang_layer.inc::build_layers": [
+   19,
+   111
+  ],
+  "panel/main/lumilang_virt.inc::virt_measure": [
+   25,
+   104
+  ],
+  "panel/main/lumilang_virt.inc::virt_resync": [
+   30,
+   95
+  ],
+  "panel/main/luminode.c::conv": [
+   28,
+   95
+  ],
+  "panel/main/luminode.c::decode": [
+   27,
+   52
+  ],
+  "panel/main/gesture.c::gest_edge_at": [
+   19,
+   67
+  ],
+  "panel/main/gesture.c::gest_feed": [
+   17,
+   97
+  ],
+  "panel/main/main.c::app_main": [
+   14,
+   193
+  ],
+  "panel/main/main.c::lvgl_task": [
+   19,
+   216
+  ],
+  "panel/main/panel_config.c::panel_config_load": [
+   14,
+   107
+  ],
+  "panel/main/panel_display.c::panel_display_start": [
+   49,
+   364
+  ],
+  "panel/main/panel_gesture.c::handle_show": [
+   16,
+   85
+  ],
+  "panel/main/panel_ota_mqtt.c::do_begin": [
+   23,
+   132
+  ],
+  "panel/main/panel_ota_mqtt.c::panel_ota_mqtt_data": [
+   29,
+   88
+  ],
+  "panel/main/panel_setup.c::cmd_setup": [
+   30,
+   184
+  ],
+  "panel/main/panel_setup.c::dispatch": [
+   16,
+   56
+  ],
+  "panel/main/ui_settings.c::build": [
+   25,
+   445
+  ],
+  "panel/main/ui_settings.c::ui_settings_event": [
+   14,
+   115
+  ],
+  "panel/test/lumilangprof/bench_lumilang.c::main": [
+   25,
+   77
+  ],
+  "panel/test/lvglcmp/cmp_main.c::main": [
+   52,
+   164
+  ],
+  "panel/test/lvglcmp/run.py::main": [
+   25,
+   109
+  ],
+  "panel/test/lvglcmp/suite.py::main": [
+   27,
+   90
+  ],
+  "panel/test/lvglcmp/suite.py::markdown": [
+   16,
+   127
+  ],
+  "panel/test/lvglcmp/suite.py::run": [
+   20,
+   57
+  ],
+  "panel/test/test_dma_chunk.c::property": [
+   20,
+   79
+  ],
+  "panel/test/test_luminode.c::same": [
+   45,
+   121
+  ],
+  "panel/test/test_luminode.c::walk_dir": [
+   19,
+   37
+  ],
+  "panel/tools/espsim.py::cmd_bridge": [
+   19,
+   58
+  ],
+  "panel/tools/espsim.py::cmd_start": [
+   16,
+   63
+  ],
+  "plugin-labs/verify.py::main": [
+   11,
+   155
+  ],
+  "plugin/caps/cap_https/cap_https.c::classify": [
+   18,
+   134
+  ],
+  "plugin/caps/cap_tcp/cap_tcp.c::cap_tcp_up": [
+   17,
+   71
+  ],
+  "plugin/caps/cap_ws/cap_ws.c::cap_ws_open": [
+   21,
+   82
+  ],
+  "plugin/caps/cap_ws/cap_ws.c::upgrade": [
+   21,
+   97
+  ],
+  "plugin/host/core/host_plug.c::hp_state_str": [
+   16,
+   28
+  ],
+  "plugin/host/core/host_shim.c::esp_err_to_name": [
+   24,
+   33
+  ],
+  "plugin/host/harness.py::cmd_doctor": [
+   25,
+   88
+  ],
+  "plugin/host/harness.py::cmd_os": [
+   31,
+   97
+  ],
+  "plugin/host/harness.py::cmd_render": [
+   19,
+   79
+  ],
+  "plugin/host/harness.py::cmd_test": [
+   19,
+   66
+  ],
+  "plugin/host/harness.py::main": [
+   3,
+   154
+  ],
+  "plugin/host/os/host_os.c::main": [
+   66,
+   284
+  ],
+  "plugin/host/os/host_scenario.c::main": [
+   41,
+   304
+  ],
+  "plugin/host/os/host_scenario.c::reveal": [
+   22,
+   72
+  ],
+  "plugin/host/render/host_render.c::main": [
+   73,
+   211
+  ],
+  "plugin/host/scenario.py::check": [
+   24,
+   63
+  ],
+  "plugin/host/scenario.py::grade": [
+   62,
+   121
+  ],
+  "plugin/host/scenario.py::run": [
+   43,
+   190
+  ],
+  "plugin/plugc.py::build": [
+   19,
+   196
+  ],
+  "plugin/plugc.py::cmd_closure": [
+   22,
+   62
+  ],
+  "plugin/plugc.py::cmd_trust": [
+   34,
+   94
+  ],
+  "plugin/plugc.py::module_recipe": [
+   17,
+   53
+  ],
+  "plugin/plugc.py::plugin_own_size": [
+   39,
+   129
+  ],
+  "plugin/plugc.py::resolve": [
+   25,
+   90
+  ],
+  "plugin/plugins/calculator/calculator.c::event": [
+   18,
+   87
+  ],
+  "plugin/plugins/launcher/launcher.c::build": [
+   13,
+   218
+  ],
+  "plugin/plugins/mqtt-link/test_mqtt_link.c::main": [
+   2,
+   132
+  ],
+  "plugin/plugins/net-agent/net_agent.c::handle": [
+   21,
+   54
+  ],
+  "plugin/plugins/samsung-tv/samsung_tv.c::event": [
+   17,
+   45
+  ],
+  "plugin/plugins/samsung-tv/samsung_tv.c::handle": [
+   22,
+   85
+  ],
+  "plugin/plugins/samsung-tv/samsung_tv.c::redraw": [
+   21,
+   74
+  ],
+  "plugin/plugins/sonos-remote/sonos_parse.c::sonos_now_playing": [
+   17,
+   38
+  ],
+  "plugin/plugins/sonos-remote/sonos_remote.c::command": [
+   23,
+   49
+  ],
+  "plugin/plugins/sonos-remote/sonos_remote.c::poll": [
+   17,
+   56
+  ],
+  "plugin/plugins/upnp-av/upnp_av.c::upnp_av_describe": [
+   19,
+   84
+  ],
+  "plugin/plugins/wasm-bench/wasm_bench.c::fill": [
+   19,
+   64
+  ],
+  "plugin/test/test_boundaries.py::check_host_fakes": [
+   18,
+   94
+  ],
+  "plugin/test/test_boundaries.py::check_keep_grants": [
+   16,
+   55
+  ],
+  "plugin/test/test_boundaries.py::check_platform_doubles": [
+   40,
+   176
+  ],
+  "plugin/test/test_boundaries.py::check_plugin_includes": [
+   29,
+   127
+  ],
+  "plugin/test/test_boundaries.py::check_trust": [
+   23,
+   84
+  ],
+  "plugin/test/test_qemu.py::check": [
+   22,
+   57
+  ],
+  "plugin/test/test_qemu.py::pixel_at": [
+   18,
+   50
+  ],
+  "plugin/test/test_samsung_proto.c::device": [
+   17,
+   35
+  ],
+  "plugin/test/test_samsung_proto.c::lifecycle": [
+   20,
+   81
+  ],
+  "plugin/test/test_wasm_bundle.py::check_bundle": [
+   45,
+   69
+  ],
+  "plugin/test/test_wasm_conformance.py::build_module": [
+   22,
+   63
+  ],
+  "plugin/test/test_wasm_conformance.py::main": [
+   26,
+   60
+  ],
+  "plugin/test/test_wasm_conformance.py::run_one": [
+   40,
+   79
+  ],
+  "plugin/test/test_ws_wire.c::frames": [
+   27,
+   76
+  ],
+  "plugin/test/wasm_conformance.c::main": [
+   74,
+   237
+  ],
+  "plugin/wasmcheck.py::main": [
+   16,
+   44
+  ],
+  "plugin/wasmcheck.py::scan_code": [
+   16,
+   34
+  ],
+  "probe/main/console.c::console_ask": [
+   23,
+   109
+  ],
+  "probe/main/console.c::probe_console_dispatch": [
+   65,
+   193
+  ],
+  "probe/main/discover.c::ctl_ask": [
+   27,
+   167
+  ],
+  "probe/main/discover.c::find_backlight": [
+   35,
+   168
+  ],
+  "probe/main/discover.c::probe_backlight_note_driven": [
+   18,
+   22
+  ],
+  "probe/main/discover.c::probe_backlight_retry": [
+   23,
+   112
+  ],
+  "probe/main/discover.c::probe_discover": [
+   213,
+   1287
+  ],
+  "probe/main/discover.c::try_rgb": [
+   55,
+   415
+  ],
+  "probe/main/display.c::ask_what_colour": [
+   21,
+   119
+  ],
+  "probe/main/display.c::probe_panel_up": [
+   24,
+   196
+  ],
+  "probe/main/display.c::probe_touch_test": [
+   23,
+   100
+  ],
+  "probe/main/display.c::rgb_panel_up": [
+   23,
+   171
+  ],
+  "probe/main/flow.c::fix_orientation": [
+   18,
+   77
+  ],
+  "probe/main/flow.c::fix_touch": [
+   22,
+   86
+  ],
+  "probe/main/flow.c::probe_flow_run": [
+   27,
+   165
+  ],
+  "probe/main/logic.c::pl_map_drivable": [
+   18,
+   55
+  ],
+  "probe/main/logic.c::pl_pin_reserved": [
+   23,
+   31
+  ],
+  "probe/main/logic.c::pl_rgb_control_check": [
+   23,
+   50
+  ],
+  "probe/main/logic.c::pl_rgb_control_split": [
+   28,
+   66
+  ],
+  "probe/main/logic.c::pl_rgb_correct": [
+   30,
+   131
+  ],
+  "probe/main/logic.c::pl_rgb_pclk_alternatives": [
+   21,
+   59
+  ],
+  "probe/main/logic.c::score_impl": [
+   21,
+   63
+  ],
+  "probe/main/pinchar.c::probe_pins_characterise": [
+   62,
+   283
+  ],
+  "probe/main/pins.c::probe_find_touch_bus": [
+   21,
+   69
+  ],
+  "probe/main/pins.c::probe_match_boards_by_pins": [
+   21,
+   95
+  ],
+  "probe/main/pins.c::probe_pin_observe_ex": [
+   19,
+   74
+  ],
+  "probe/main/pins.c::probe_pins_suggest": [
+   16,
+   68
+  ],
+  "probe/main/probe_main.c::probe_scan_i2c_pins_collect": [
+   31,
+   132
+  ],
+  "probe/main/refine.c::probe_diagnose_bus": [
+   27,
+   115
+  ],
+  "probe/main/refine.c::probe_find_reset": [
+   19,
+   88
+  ],
+  "probe/main/refine.c::probe_refine": [
+   33,
+   174
+  ],
+  "probe/main/refine.c::probe_rescue_white": [
+   34,
+   159
+  ],
+  "probe/test/test_replay.py::check_run": [
+   179,
+   331
+  ],
+  "probe/test/test_simulate.c::backlight_tiers": [
+   18,
+   28
+  ],
+  "probe/test/test_simulate.c::sweep": [
+   14,
+   119
+  ],
+  "probe/test/test_simulate.c::sweep_control": [
+   32,
+   167
+  ],
+  "probe/test/test_simulate.c::sweep_one": [
+   35,
+   133
+  ],
+  "probe/test/test_simulate.c::synthesize": [
+   19,
+   46
+  ],
+  "tools/benchcheck.py::check_record": [
+   32,
+   74
+  ],
+  "tools/boardgen.py::collect_used": [
+   22,
+   31
+  ],
+  "tools/boardgen.py::main": [
+   135,
+   424
+  ],
+  "tools/lumilanggen.py::atoms": [
+   19,
+   39
+  ],
+  "tools/lumilanggen.py::collect": [
+   13,
+   104
+  ],
+  "tools/lumilanggen.py::collect.walk": [
+   18,
+   25
+  ],
+  "tools/lumilanggen.py::emit_gperf": [
+   13,
+   107
+  ],
+  "tools/lumilanggen.py::emit_value": [
+   18,
+   138
+  ],
+  "tools/lumilanggen.py::selftest": [
+   12,
+   109
+  ],
+  "tools/heaptrace.py::_report": [
+   25,
+   80
+  ],
+  "tools/heaptrace.py::cmd_run": [
+   28,
+   118
+  ],
+  "tools/heaptrace.py::cmd_selftest": [
+   17,
+   85
+  ],
+  "tools/heaptrace.py::parse_dump": [
+   26,
+   66
+  ],
+  "tools/heaptrace.py::print_report": [
+   20,
+   78
+  ],
+  "tools/idfcheck.py::cmd_pods": [
+   32,
+   106
+  ],
+  "tools/mksite.py::main": [
+   20,
+   104
+  ],
+  "tools/mkstore.py::build": [
+   17,
+   99
+  ],
+  "tools/mkstore.py::verify": [
+   22,
+   123
+  ],
+  "tools/otaflash.py::main": [
+   80,
+   442
+  ],
+  "tools/otaflash.py::set_verdict": [
+   20,
+   95
+  ],
+  "tools/pageharness.js::loadPage": [
+   7,
+   161
+  ],
+  "tools/pageharness.js::set innerHTML": [
+   3,
+   556
+  ],
+  "tools/reqsplit.py::cmd_apply": [
+   22,
+   48
+  ],
+  "tools/reqsplit.py::compare": [
+   26,
+   44
+  ],
+  "tools/reqsplit.py::split_file": [
+   25,
+   63
+  ],
+  "tools/reqtrace.py::cmd_check": [
+   96,
+   236
+  ],
+  "tools/reqtrace.py::cmd_impact": [
+   17,
+   38
+  ],
+  "tools/reqtrace.py::cmd_projects": [
+   19,
+   29
+  ],
+  "tools/reqtrace.py::cmd_release_check": [
+   24,
+   87
+  ],
+  "tools/reqtrace.py::cmd_revisit": [
+   31,
+   59
+  ],
+  "tools/reqtrace.py::cmd_show": [
+   37,
+   71
+  ],
+  "tools/reqtrace.py::load_lessons": [
+   19,
+   35
+  ],
+  "tools/reqtrace.py::load_register": [
+   18,
+   61
+  ],
+  "tools/reqtrace.py::parse_entries": [
+   34,
+   98
+  ],
+  "tools/reqtrace.py::scan_code": [
+   17,
+   41
+  ],
+  "tools/test_boards.py::check_physics": [
+   29,
+   106
+  ],
+  "tools/test_boards.py::check_rgb_control": [
+   23,
+   74
+  ],
+  "tools/test_boards.py::main": [
+   27,
+   81
+  ],
+  "tools/test_reqtrace.py::test_split_and_prove": [
+   21,
+   61
+  ],
+  "tools/treecheck.py::cmd_check": [
+   21,
+   50
+  ],
+  "tools/treecheck.py::faults": [
+   29,
+   69
+  ],
+  "tools/wasmsim/wasmrun.c::main": [
+   19,
+   69
+  ],
+  "tools/wasmsim/wasmsim.py::cmd_abi": [
+   25,
+   39
+  ],
+  "tools/wasmsim/wasmsim.py::cmd_check": [
+   20,
+   82
+  ],
+  "tools/wasmsim/wasmsim.py::diff_doc": [
+   18,
+   67
+  ]
+ },
+ "gate": {
+  "ccn": 15,
+  "length": 100
+ },
+ "measured": 3735,
+ "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
+}
