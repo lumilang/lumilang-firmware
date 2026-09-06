@@ -43,6 +43,8 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "lvgl.h"
 
 #if defined(CONFIG_HEAP_TRACING_STANDALONE) && CONFIG_HEAP_TRACING_STANDALONE
@@ -858,6 +860,204 @@ static void heaptrace_verb(const char *arg)
 }
 #endif /* CONFIG_HEAP_TRACING_STANDALONE */
 
+/* ------------------------------------------------------------- RESTART
+ *
+ * The one verb that ends the conversation. @req OTA-6
+ *
+ * A panel on a wall had no remote reboot. `restart` exists on the serial
+ * setup console (panel_setup.c) and reaches only somebody already holding the
+ * board, so the only thing that rebooted a panel from a distance was
+ * committing an OTA install - flashing an image to achieve a reset. This is
+ * that reset, on the channel every tier already speaks, with three things
+ * around it that the console's one-word `restart` does not need and this
+ * does.
+ *
+ * 1. It names the board. The precedent is tools/otaflash.py and
+ *    panel_ota_mqtt.c's do_approve(), which take the board's own id "so a
+ *    mistyped device id enrols nobody instead of enrolling somebody else" -
+ *    and the same argument is stronger here, because the only thing deciding
+ *    which panel a command reaches is an id typed into a topic. A typo in
+ *    `disp/<id>/dn/ctrl` is not an error anybody sees: it lands on another
+ *    panel, which would have rebooted on the strength of one word. Naming
+ *    the board turns that into a refusal on the wrong panel's up/ctrl, which
+ *    is a thing a person reads. The refusal says which board it reached, for
+ *    the reason do_approve() does: an operator who can address this topic
+ *    already knows the name, so withholding it buys nothing and costs a
+ *    round trip.
+ *
+ * 2. It refuses while the running image is on probation. A reset in that
+ *    state is not a reboot - the bootloader boots the slot this image
+ *    replaced, and the image running now is gone (OTA-1, OTA-4). So a plain
+ *    reboot verb is also a remote *rollback* trigger, and a board rolled
+ *    back by accident is the class of incident whose recovery needs somebody
+ *    physically present. panel_ota_unconfirmed() is the same predicate
+ *    panel_ota_confirm() cancels, asked rather than duplicated.
+ *
+ * 3. The override is a sentence, not a flag, and it is the same sentence
+ *    tools/otaflash.py uses for the same hazard from the other direction (an
+ *    install that strands a board, against a reboot that strands one). It is
+ *    not a way to skip the check; it is a way to accept it, so the reply
+ *    still says what is being given up.
+ *
+ * The acknowledgement goes out first and is flushed, and then this task
+ * waits before esp_restart(). panel_setup.c's `restart` waits 100 ms, which
+ * is a UART's worth: the bytes are already in a FIFO the CPU is draining.
+ * A reply over MQTT has to reach a broker across a radio that the reset
+ * turns off, and 100 ms was never sized for that. The figure here is 1500 ms
+ * and it is not invented - it is the one this tree already restarts on after
+ * answering over this same broker, in panel_ota.c ("installed - restarting")
+ * and panel_ota_mqtt.c ("installed ... restarting into it, on probation"),
+ * both of which say "let the publish and the log drain" and both of which
+ * are the paths tools/otaflash.py waits on and reads. Against a round trip
+ * LAB-13 measured at 10-30 ms over the broker, it is roughly fifty times the
+ * observed cost of getting a line out. A reboot whose acknowledgement never
+ * arrives is indistinguishable from a crash, and this is the one verb where
+ * nothing can be asked afterwards.
+ *
+ * It waits on the feeding task rather than arming a timer and returning,
+ * which is panel_setup.c's shape and, more to the point, is what the two
+ * install paths above already do from inside esp-mqtt's own callback. The
+ * reply is a QoS 0 publish and the sink is unbuffered
+ * (cap_control_replies_to), so it is written on the way through rather than
+ * queued for a task that is about to stop being scheduled.
+ */
+#define RESTART_SETTLE_MS 1500
+#define RESTART_OVERRIDE  "I-CAN-POWER-CYCLE-THIS-BOARD"
+
+/* Who this board is, to somebody about to reboot it. Resolved once at
+ * ctrl_init() rather than per command: it reads NVS, and the command path is
+ * a task with a modest stack that a panel_config_t would sit 250 bytes into.
+ *
+ * The broker username first, because that is the name in the hand of whoever
+ * is driving this panel: the core's own log sink builds this device's topics
+ * out of it (panel_mqtt_log.c), a composed transport builds the topic it
+ * subscribes on out of the same string, and one build secret sets both. This
+ * file names no plugin and asks none - it reads the same define the core
+ * already reads - but naming a *transport's* idea of identity here is still
+ * a departure from ctrl_channel.h's rule, and it is deliberate: the guard is
+ * only worth having if the word it asks for is the word an operator already
+ * typed to reach this board at all.
+ *
+ * The stored configuration id is the fallback, and it is a fallback rather
+ * than the answer because panel_config.c hands every unconfigured board the
+ * same compiled-in "dlc35010r" - an id two boards can share is a guard
+ * against a typo and not against the wrong panel. A build with no broker in
+ * it has no remote way in either, so on that image this is the console's own
+ * name for the console's own use. */
+#ifndef PANEL_MQTT_USER
+#define PANEL_MQTT_USER ""
+#endif
+static char s_board_name[32];
+
+static void resolve_board_name(void)
+{
+    if (PANEL_MQTT_USER[0]) {
+        snprintf(s_board_name, sizeof(s_board_name), "%s", PANEL_MQTT_USER);
+        return;
+    }
+    panel_config_t c;
+    panel_config_load(&c);
+    snprintf(s_board_name, sizeof(s_board_name), "%s", c.id);
+}
+
+/* Everything RESTART says, said whether or not the line was quiet.
+ *
+ * "!" exists so the VNC bridge's 20 ms MOVE flood does not bury the log, and
+ * a silenced acknowledgement there costs nothing. Silencing this one would
+ * produce a board that reboots and never says why, which is the exact
+ * signature of the crash a reader would otherwise be hunting. */
+static void restart_say(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    fflush(stdout);
+}
+
+static void restart_verb(const char *args)
+{
+    while (*args == ' ') {
+        args++;
+    }
+    /* %39s stops at whitespace, so a trailing newline or a stray space from
+     * somebody publishing by hand from a shell is not part of the word -
+     * do_approve() trims for the same reason and this is the same hand.
+     *
+     * Three words are read where the verb takes two, and the third is a
+     * refusal rather than something ignored. A parser that stopped at two
+     * would accept `RESTART <id> <override> and-anything-at-all`, which
+     * makes the override a prefix somebody can arrive at by pasting rather
+     * than a sentence they had to mean - and this is the verb where the
+     * cost of a line that was not read as written is a rollback. Found by
+     * Copilot on #221. */
+    char given[40] = "";
+    char rest[40] = "";
+    char extra[40] = "";
+    sscanf(args, "%39s %39s %39s", given, rest, extra);
+
+    if (!given[0]) {
+        restart_say("@@ERR RESTART names the board it reboots, and nothing "
+                    "else reboots it: RESTART %s\n", s_board_name);
+        return;
+    }
+    if (strcmp(given, s_board_name) != 0) {
+        restart_say("@@ERR RESTART names the board it reboots; this one names "
+                    "'%.24s' and this board is '%s'. Nothing was "
+                    "restarted.\n", given, s_board_name);
+        return;
+    }
+
+    bool override = (strcmp(rest, RESTART_OVERRIDE) == 0);
+    if ((rest[0] && !override) || extra[0]) {
+        restart_say("@@ERR RESTART takes this board's id and, to reboot an "
+                    "image that has not confirmed itself, %s - and nothing "
+                    "after it. It does not take '%.24s'.\n",
+                    RESTART_OVERRIDE, extra[0] ? extra : rest);
+        return;
+    }
+
+    bool probation = panel_ota_unconfirmed();
+    if (probation && !override) {
+        restart_say("@@ERR this image (%s) has not confirmed itself, so a "
+                    "restart is a rollback: the bootloader would boot the "
+                    "slot it replaced and this image would be gone. Let it "
+                    "confirm - it needs the network and about a minute of "
+                    "the screen running - or say RESTART %s %s to do it on "
+                    "purpose.\n",
+                    panel_ota_running_version(), s_board_name,
+                    RESTART_OVERRIDE);
+        return;
+    }
+
+    /* What is being given up, said before it is given up - report_verdict()
+     * in tools/otaflash.py prints the same thing for the same reason. An
+     * override on a confirmed image gives up nothing and says so, rather
+     * than being refused: somebody who typed the sentence has already
+     * accepted the worse case. */
+    restart_say("@@OK RESTART %s\n", s_board_name);
+    restart_say("@@RESTART {\"id\":\"%s\",\"in_ms\":%d,\"version\":\"%s\","
+                "\"rolls_back\":%s,\"why\":\"%s\"}\n",
+                s_board_name, RESTART_SETTLE_MS, panel_ota_running_version(),
+                probation ? "true" : "false",
+                probation ? "asked on the control channel, with the override, "
+                            "while this image is unconfirmed - it rolls back"
+                          : "asked on the control channel");
+    if (s_tag[0]) {
+        /* The bracket this line arrived in, closed here: handle_line() will
+         * not get to close it, and a caller waiting for @@DONE would wait out
+         * its deadline on a board that answered correctly. */
+        printf("@@DONE %s\n", s_tag);
+        s_tag[0] = '\0';
+        fflush(stdout);
+    }
+    ESP_LOGW(TAG, "restarting on request from the control channel%s",
+             probation ? " - this image is unconfirmed and will roll back"
+                       : "");
+    vTaskDelay(pdMS_TO_TICKS(RESTART_SETTLE_MS));
+    esp_restart();
+}
+
 static void handle_line(char *line)
 {
     int x = 0, y = 0;
@@ -1019,6 +1219,13 @@ static void handle_line(char *line)
                   v, panel_ota_held() ? "true" : "false",
                   store_url_dev_build(v) ? "true" : "false");
         }
+    } else if (strncmp(line, "RESTART", 7) == 0
+               && (line[7] == '\0' || line[7] == ' ')) {
+        /* The whole word, not a prefix: every other verb here is matched by
+         * strncmp alone, and this is the one where also matching RESTARTED
+         * would reboot a panel. cap_control_dispatch() draws the same line
+         * for a plugin's verb and this copies it. @req OTA-6 */
+        restart_verb(line + 7);
     } else if (strncmp(line, "HEALTH", 6) == 0) {
         /* Before MEM, which is a prefix of nothing but reads like one. The
          * same JSON a periodic publisher sends, from the same function, so a
@@ -1148,7 +1355,9 @@ esp_err_t ctrl_init(void)
          * that accepted them silently would report a press nothing received. */
         ESP_LOGW(TAG, "no pointer device: TAP/SWIPE will move nothing");
     }
-    ESP_LOGI(TAG, "control channel ready "
-                  "(PING/TAP/SWIPE/DOWN/MOVE/UP/TREE/SCROLLTO/INFO/MEM/HEALTH/FOLLOW)");
+    resolve_board_name();
+    ESP_LOGI(TAG, "control channel ready as '%s' "
+                  "(PING/TAP/SWIPE/DOWN/MOVE/UP/TREE/SCROLLTO/INFO/MEM/HEALTH/"
+                  "FOLLOW/RESTART)", s_board_name);
     return ESP_OK;
 }

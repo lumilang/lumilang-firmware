@@ -212,14 +212,34 @@ int64_t panel_ota_seconds_since_check(void)
     return (esp_timer_get_time() - s_last_check_us) / 1000000;
 }
 
+/* Is the image now running the one the bootloader is still holding a rollback
+ * over? @req OTA-4 @req OTA-6
+ *
+ * Exactly the state panel_ota_confirm() below cancels, asked rather than
+ * acted on, because it is no longer only this file's business. A reset while
+ * this is true is not a reboot: the bootloader boots the other slot and the
+ * running image is gone. That makes it a precondition of anything that
+ * *causes* a reset from a distance - panel/main/ctrl_channel.c's RESTART verb
+ * is the first - and a predicate written twice is a predicate that can
+ * disagree with itself about whether a board is about to be rolled back.
+ *
+ * Anything other than ESP_OTA_IMG_PENDING_VERIFY, an error included, is
+ * false. That is not leniency: the state is what the bootloader will read, so
+ * a partition it cannot answer for is a partition it will not roll back
+ * either, and a reset there is an ordinary reboot. */
+bool panel_ota_unconfirmed(void)
+{
+    const esp_partition_t *p = esp_ota_get_running_partition();
+    esp_ota_img_states_t st;
+    return esp_ota_get_state_partition(p, &st) == ESP_OK
+           && st == ESP_OTA_IMG_PENDING_VERIFY;
+}
+
 /* Called once the app has proved it works. Until this runs, a new image is on
  * probation and the next reset undoes it. */
 void panel_ota_confirm(void)
 {
-    const esp_partition_t *p = esp_ota_get_running_partition();
-    esp_ota_img_states_t st;
-    if (esp_ota_get_state_partition(p, &st) == ESP_OK
-        && st == ESP_OTA_IMG_PENDING_VERIFY) {
+    if (panel_ota_unconfirmed()) {
         ESP_LOGI(TAG, "this image works - cancelling the rollback");
         esp_ota_mark_app_valid_cancel_rollback();
     }
