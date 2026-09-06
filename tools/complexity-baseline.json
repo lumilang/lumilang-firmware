@@ -89,8 +89,8 @@
    87
   ],
   "lumilang/test_render_boundary.py::check": [
-   37,
-   126
+   33,
+   104
   ],
   "lumilang/test_uicheck.py::test_contrast": [
    20,
@@ -189,8 +189,8 @@
    128
   ],
   "panel/main/ctrl_channel.c::handle_line": [
-   53,
-   232
+   52,
+   225
   ],
   "panel/main/ctrl_channel.c::heaptrace_verb": [
    17,
@@ -301,8 +301,8 @@
    77
   ],
   "panel/test/lvglcmp/cmp_main.c::main": [
-   52,
-   164
+   51,
+   133
   ],
   "panel/test/lvglcmp/run.py::main": [
    25,
@@ -369,8 +369,8 @@
    33
   ],
   "plugin/host/harness.py::cmd_doctor": [
-   25,
-   88
+   18,
+   72
   ],
   "plugin/host/harness.py::cmd_os": [
    31,
@@ -497,8 +497,8 @@
    55
   ],
   "plugin/test/test_boundaries.py::check_platform_doubles": [
-   40,
-   176
+   35,
+   160
   ],
   "plugin/test/test_boundaries.py::check_plugin_includes": [
    29,
@@ -893,6 +893,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 3746,
+ "measured": 3819,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
