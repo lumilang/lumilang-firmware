@@ -59,6 +59,27 @@ CASES = {
         # place on any panel whose colour is known without reading a layout.
         "pixels": [(4, 4, "#11161d"), (315, 235, "#11161d")],
     },
+    # The clock the shipped set actually carries. Four faces on one plugin,
+    # and the boot has to reach the first of them: the tap target that owns
+    # the whole body, the dial, and the centre column inside it - which only
+    # exists because an arc hosts children (UI-26).
+    #
+    # NOT `time`, and that is the point rather than an omission: the emulator
+    # has no time server, so a booted panel sits in CAP_TIME_WAITING and the
+    # digits are hidden with the sentence in their place. Asserting on either
+    # one would be asserting on whether this lab has a route to an NTP server.
+    # The three below are there in every state.
+    #
+    # `clock_time` is clock-face's own label id and is absent, which is what
+    # says the swap happened rather than that both clocks are in the image.
+    # @req UI-24
+    "clockfaces": {
+        "set": ["clock-faces"],
+        "serial": [r'"count":1', r'"id":"clock-faces".*"started":true'],
+        "widgets": ["face", "sweep", "centre"],
+        "absent": ["clock_time", "sonos_title"],
+        "pixels": [(4, 4, "#11161d"), (315, 235, "#11161d")],
+    },
     # Phase 1 of the WebAssembly path, and its kill criterion. A module the
     # firmware did not compile has to load, run, and return a right answer;
     # then it has to give its memory back when it is closed, because if it does

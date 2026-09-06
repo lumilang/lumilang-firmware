@@ -21,6 +21,7 @@
     "net-scan",
     "net-agent",
     "clock-face",
+    "clock-faces",
     "launcher",
     "plugin-manager",
     "calculator",
@@ -53,9 +54,9 @@
     {
       "name": "clock",
       "title": "Clock",
-      "summary": "A set with no networking in it at all. It is here as the contrast: the capability a set does not ask for is not in its image, and the size difference is the evidence.",
+      "summary": "A set with no networking in it at all. It is here as the contrast: the capability a set does not ask for is not in its image, and the size difference is the evidence. It followed clock-face until the four-faced clock replaced it; the contrast is the same one, because clock-faces asks for `time` and nothing else either.",
       "plugins": [
-        "clock-face"
+        "clock-faces"
       ],
       "target": "esp32c3",
       "app": "panel"
@@ -75,12 +76,12 @@
     {
       "name": "shipped",
       "title": "Home (shipped)",
-      "summary": "The set the build composes and the flashing page hands out: a home screen, the store, a calculator, a clock and the fleet's control link, on the medium board. It is the same four plugins as Home with clock-face and mqtt-link added and esp32s3 rather than the bench target, and it is listed here for a reason that is not decoration - a panel fresh off the flashing page looks up its own set identifier in this catalogue, and a store that does not name the composition CI ships is a store where the first thing a new panel sees is every set except its own. The pages job passes the identifier it read out of the published image to mkstore.py --require-set, so if this row and that composition ever drift apart the publish fails instead of the panel. mqtt-link is here for DEV-13: the shipped image is the only image a board keeps, so a way to reach the board has to be in it; the link is inert unless the build named a broker.",
+      "summary": "The set the build composes and the flashing page hands out: a home screen, the store, a calculator, a clock and the fleet's control link, on the medium board. It is the same four plugins as Home with clock-faces and mqtt-link added and esp32s3 rather than the bench target, and it is listed here for a reason that is not decoration - a panel fresh off the flashing page looks up its own set identifier in this catalogue, and a store that does not name the composition CI ships is a store where the first thing a new panel sees is every set except its own. The pages job passes the identifier it read out of the published image to mkstore.py --require-set, so if this row and that composition ever drift apart the publish fails instead of the panel. mqtt-link is here for DEV-13: the shipped image is the only image a board keeps, so a way to reach the board has to be in it; the link is inert unless the build named a broker.",
       "plugins": [
         "launcher",
         "plugin-manager",
         "calculator",
-        "clock-face",
+        "clock-faces",
         "mqtt-link"
       ],
       "target": "esp32s3",

@@ -63,11 +63,20 @@ static char s_state_json[1024];
 static volatile bool s_doc_ready;
 
 /* Push a document in and render it, timing the build. The reply names what
- * was built - node count, size classes, and the types it did not understand -
- * which is the report half of DEV-5; it does not name the widgets themselves,
- * which is the half that is not met.
+ * was built - node count, size classes, and the properties and types it did
+ * not understand - which is the report half of DEV-5; it does not name the
+ * widgets themselves, which is the half that is not met.
+ *
+ * `ignored_props` is here because an old firmware does not REFUSE a document
+ * written against a newer style vocabulary - it ignores the keys it has never
+ * heard of and draws something plausible. A face styled with UI-26's arc keys
+ * on an image built before them comes out as a grey default gauge that still
+ * looks like a clock, and no picture and no widget tree says so. This counter
+ * is the only thing that does, and the host render tier has always printed
+ * it; without it here the one tier that actually boots could not ask.
  * @req DEV-2
- * @req DEV-5 */
+ * @req DEV-5
+ * @req UI-26 */
 static void run_lumilang(void)
 {
     s_doc_ready = false;
@@ -82,8 +91,9 @@ static void run_lumilang(void)
         return;
     }
     printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"build_us\":%lld,"
-           "\"classes\":\"%s\",\"unknown_types\":%d}\n",
-           r.nodes, (long long) us, r.classes, r.unknown_types);
+           "\"classes\":\"%s\",\"unknown_types\":%d,\"ignored_props\":%d}\n",
+           r.nodes, (long long) us, r.classes, r.unknown_types,
+           r.ignored_props);
     fflush(stdout);
 }
 
