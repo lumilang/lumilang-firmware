@@ -116,6 +116,13 @@ PANEL_MAIN = ROOT / "panel" / "main"
 IDF = Path(os.environ.get("IDF_PATH", "/opt/esp/idf"))
 CONTRACT = ROOT / "panel" / "components" / "plug" / "include" / "plug.h"
 
+# PLG-30's file list and expression, shared with plugin/host/harness.py so
+# that one rule has one answer. host_seam.py is stdlib-only and imports
+# nothing from this tree, which is why the dependency runs this way round:
+# this test must keep running everywhere it runs today.
+sys.path.insert(0, str(ROOT / "plugin"))
+import host_seam                                            # noqa: E402
+
 # The size of the integration surface. Changing this number is the point of it
 # existing: it cannot be done without saying so here.
 EXPECTED_ENTRY_POINTS = 5
@@ -846,27 +853,53 @@ def check_platform_doubles(fail):
                      f"changed it.")
         widths.append((b["binding"], len(want)))
 
-    # ---- and the OS itself has no host conditional in it
-    #
-    # PLG-30 says the seam is board.h and the shim headers. A #ifdef HOST in
-    # panel/main would mean the sources this tier compiles are not the
-    # sources the panel runs, which is the one way a harness can be green and
-    # worthless at the same time.
-    guilty = [f.name for f in sorted(PANEL_MAIN.glob("*"))
-              if f.suffix in (".c", ".h", ".inc")
-              if f.is_file()
-              if re.search(r"#\s*if(n?def)?\s+.*\bHOST\b", f.read_text())]
-    if guilty:
-        fail(f"{', '.join(guilty)} in panel/main carries a HOST conditional. "
-             f"PLG-30's seam is board.h and the shim headers; a conditional "
-             f"here means the host tier compiles something the panel does "
-             f"not run.")
-
     if widths:
         print("platform doubles: " + ", ".join(f"{n} answers {w}"
                                                for n, w in sorted(widths))
               + (f"; {idf_seen} checked against {IDF}"
                  if idf_seen else "; no IDF here to check them against"))
+
+
+def check_os_seam(fail):
+    """PLG-30: the OS itself carries no host conditional.
+
+    The seam is board.h and the shim headers. A host conditional in
+    panel/main would mean the sources this tier compiles are not the sources
+    the panel runs, which is the one way a harness can be green and worthless
+    at the same time.
+
+    Its own function rather than a tail of check_platform_doubles(), where it
+    sat behind a `# ----` divider: it is a different question about a
+    different directory, and lifting it is what let both halves of it move
+    into plugin/host_seam.py without that 176-line function growing.
+
+    The list and the expression are host_seam.py's, and harness.py's doctor
+    calls the same two functions - so the build's answer and the harness's
+    report cannot differ. They did, in both halves, until #234. ONE list,
+    iterated and counted, as check_core_has_no_plugin_names does: a scan that
+    says nothing when it passes would go on saying nothing if it narrowed.
+    """
+    # The predicate proves it still distinguishes before it is trusted, the
+    # way glyphcheck refuses a pass when its probe codepoint reads as present.
+    # panel/main carries no host conditional at all, so this check passes on
+    # an empty set either way: a green run says nothing about whether the
+    # expression still catches `#if defined(HOST)` unless something asks it.
+    if host_seam.selftest() != 0:
+        fail("plugin/host_seam.py's selftest does not pass, so the expression "
+             "this check enforces is not the one that file documents. A scan "
+             "over 53 files with a predicate nobody verified is the shape of "
+             "#215, one level in.")
+        return
+    os_srcs = host_seam.sources()
+    guilty = [f.name for f in host_seam.offenders(os_srcs)]
+    if guilty:
+        fail(f"{', '.join(guilty)} in panel/main carries a host conditional. "
+             f"PLG-30's seam is board.h and the shim headers; a conditional "
+             f"here means the host tier compiles something the panel does "
+             f"not run.")
+        return
+    print(f"os seam: no host conditional in {len(os_srcs)} panel/main "
+          f".c/.h/.inc source(s) (PLG-30, plugin/host_seam.py)")
 
 
 def check_manifests(fail):
@@ -1017,6 +1050,7 @@ def main():
     check_host_fakes(fail)
     check_system_verbs(fail)
     check_platform_doubles(fail)
+    check_os_seam(fail)
     check_manifests(fail)
     check_trust(fail)
 
