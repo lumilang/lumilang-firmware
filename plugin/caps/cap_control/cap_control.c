@@ -265,3 +265,64 @@ void cap_control_note(const char *fmt, ...)
     va_end(ap);
     net_console_log("%s", line);
 }
+
+/* Long enough for the longest thing a transport has to say and short enough
+ * to read on the narrowest panel this project ships: "mqtt retrying (5/5):
+ * ESP_ERR_INVALID_STATE" is 41 characters, and the composed device id in
+ * "mqtt up as <id>" is bounded by what a broker will accept as a topic
+ * component. Not the 64 above - that one is a console line and this one is a
+ * settings row's value, which shares 320 pixels with its label. @req NET-3 */
+#define LINK_MAX 48
+
+/* Empty rather than a flag: this is the "nothing has been said" state, and
+ * cap_control_link_get() answers NULL for it. */
+static char s_link[LINK_MAX];
+
+void cap_control_link_set(const char *fmt, ...)
+{
+    /* Formatted and reduced HERE, in a local, and only then published. The
+     * writer is a transport's own task and the reader is the LVGL task
+     * building the settings sheet, so the two genuinely race; formatting
+     * straight into s_link left a window in which a `"` or a `\` had been
+     * written and the loop below had not yet reached it, and ui_settings.c
+     * splices this value into a LumiLang document with a bare "%s". A reader
+     * landing in that window gets a document that does not parse, which is
+     * the failure the paragraph below is about - reintroduced by the timing
+     * of the very guard meant to prevent it. Publishing a finished string
+     * means a racing reader can only ever see a mixture of two ALREADY
+     * reduced values: still torn, never unparseable. Zero-filled so the copy
+     * carries no stack bytes into .bss, and copied whole so the last byte
+     * written is always the terminator. No lock: the property this needs is
+     * that every byte a reader can see is safe, not that it sees one
+     * generation, and a mutex in a cap that a plugin's task calls and the
+     * host tier compiles unchanged is more machinery than a torn status
+     * line justifies. */
+    char next[LINK_MAX] = {0};
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(next, sizeof(next), fmt, ap);
+    va_end(ap);
+
+    /* Reduced to printable ASCII, minus the two bytes that end a JSON string.
+     * The panel builds its settings sheet as a LumiLang document with snprintf
+     * (panel/main/ui_settings.c), and this value crosses that boundary having
+     * been formatted by whichever plugin a set composed - so it is the one
+     * string on that sheet whose bytes this tree does not choose. A document
+     * that does not parse is a settings sheet that does nothing when it is
+     * pulled down (DEV-9), which is an expensive failure to trace back to a
+     * quote in a device id. Bounded here, once, rather than escaped at each
+     * reader: this is a status line and not a name, so a byte that cannot be
+     * shown has nothing to preserve. */
+    for (char *c = next; *c; c++) {
+        if (*c < 0x20 || *c > 0x7e || *c == '"' || *c == '\\') {
+            *c = '.';
+        }
+    }
+
+    memcpy(s_link, next, sizeof(next));
+}
+
+const char *cap_control_link_get(void)
+{
+    return s_link[0] ? s_link : NULL;
+}

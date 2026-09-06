@@ -38,6 +38,7 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 
+#include "ctrl_channel.h"
 #include "lumilang.h"
 #include "navbar.h"
 #include "panel.h"
@@ -51,8 +52,10 @@ static const char *TAG = "settings";
  * this number has to hold: 2418 bytes before the clock block below and 2966
  * with it, against a 3072 that had never been checked against either.
  *
- * 106 bytes of headroom is not headroom. Three of the values in this document
- * are runtime strings and the longest of them is the SSID, which is up to 32
+ * 106 bytes of headroom is not headroom. Four of the values in this document
+ * are runtime strings - and a fifth, the `control` row, is a whole row that
+ * is present only in an image whose set composed a transport, worth at most
+ * another 182 bytes - and the longest of them is the SSID, which is up to 32
  * characters and is JSON-escaped on the way in, so a network named with a
  * quote in it can be four times its own length here. The margin this sheet
  * actually had was closer to fifteen bytes, and what is on the other side of
@@ -485,6 +488,35 @@ static void build(void)
      * saying there is nothing to press. It also keeps this sheet inside the
      * four comfortable controls a 2.4" panel has room for, which is TOUCH.md
      * rule 1's corollary rather than a coincidence. */
+    /* Where the way in has got to, when this image has a way in at all.
+     *
+     * A whole row rather than a value, because the row itself is the honest
+     * part: an image composed with no transport plugin has no link to report,
+     * and a `control` line reading `-` would be a fact invented for the sake
+     * of a fixed layout. ctrl_link_state() answers NULL for that case and the
+     * row is simply not built.
+     *
+     * This is the state a transport used to write onto the console strip with
+     * cap_control_note(), which drew it over whatever app was showing for as
+     * long as the link was down - and a board that cannot reach what it dials
+     * is exactly the board that shows it longest. NET-3 puts the strip there for
+     * what is being done to a network *through* this panel; where the panel's
+     * own transport has got to is read here instead, which is where somebody
+     * asking the question already is. The strip still carries the control
+     * lines that arrive over that transport, which is the half of it the
+     * requirement is actually about. @req NET-3
+     *
+     * Read once, at build time, like every other row on this sheet - the
+     * header says why, and a link that comes up while the sheet is open is
+     * one more reason to close it and pull it down again rather than one more
+     * timer on an always-on panel.
+     *
+     * Not escaped, and it does not need to be: cap_control_link_set() reduces
+     * whatever a plugin formatted to printable ASCII without a quote or a
+     * backslash in it, precisely because this is the one value on this sheet
+     * whose bytes come from a composed set rather than from this file. */
+    const char *link = ctrl_link_state();
+
     n += snprintf(s_view + n, VIEW_MAX - n,
         "{\"t\":\"col\",\"w\":\"fill\",\"s\":\"info\",\"gap\":\"0.3mm\",\"children\":["
         "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
@@ -503,11 +535,39 @@ static void build(void)
         "{\"t\":\"label\",\"id\":\"set_setid\",\"text\":\"%s\",\"s\":\"v\"}]},"
         "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
         "{\"t\":\"label\",\"text\":\"store\",\"s\":\"k\"},{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_store\",\"text\":\"%s\",\"s\":\"v\"}]},"
+        "{\"t\":\"label\",\"id\":\"set_store\",\"text\":\"%s\",\"s\":\"v\"}]},",
+        verline, g_plug_set_id, origin);
+
+    /* Beside `store` because they are the same question asked in the two
+     * directions - where this panel fetches from, and how it is reached - and
+     * below every control on the sheet rather than up beside Wi-Fi, so a row
+     * that only some compositions carry can never push a button a person needs
+     * off the bottom of a 2.4" panel.
+     *
+     * A guarded append of the row's own literal, the way `set_orient` and the
+     * OTA row above are written - not a `%s` in the enclosing literal fed a
+     * pre-formatted buffer. That distinction is not style: glyphcheck.py
+     * reconstructs this document by concatenating these literals in source
+     * order and parsing the result, and a `%s` standing in for a whole object
+     * reconstructs as a bare `X` between two rows, which is not JSON. The
+     * check then refuses - it cannot grade what it cannot read - and no row on
+     * this sheet gets its glyphs checked at all. Written this way the row is
+     * part of the document the check parses, so `control` is graded against
+     * the face that draws it like every other key on the sheet. */
+    if (link) {
+        n += snprintf(s_view + n, VIEW_MAX - n,
+            "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
+            "{\"t\":\"label\",\"text\":\"control\",\"s\":\"k\"},"
+            "{\"t\":\"spacer\"},"
+            "{\"t\":\"label\",\"id\":\"set_link\",\"text\":\"%s\",\"s\":\"v\"}]},",
+            link);
+    }
+
+    n += snprintf(s_view + n, VIEW_MAX - n,
         "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
         "{\"t\":\"label\",\"text\":\"light\",\"s\":\"k\"},{\"t\":\"spacer\"},"
         "{\"t\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\",\"s\":\"v\"}]}]},",
-        verline, g_plug_set_id, origin, light);
+        light);
 
     /* Restart is the only destructive thing here, so it sits at the far end of
      * the sheet from the rows people actually touch - TOUCH.md rule 8,

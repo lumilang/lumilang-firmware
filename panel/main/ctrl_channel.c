@@ -84,6 +84,28 @@ __attribute__((weak)) FILE *cap_control_sink(void)
     return NULL;
 }
 
+/* Where a composed transport's link has got to, if the set carries one at all.
+ * Weak for the same reason as the two above: an image with no such plugin
+ * still links, and answers what is true of it - nothing has a link, so there
+ * is nothing to say about one.
+ *
+ * Read by the settings sheet rather than painted on the console strip. A
+ * transport used to write its whole lifecycle to the strip through
+ * cap_control_note(), which put a four-line panel over whatever app was
+ * showing for as long as a board could not reach whatever it dials. NET-3
+ * puts the strip there for what is being done to a network *through* this
+ * panel; a transport dialling out is the panel's own plumbing, and it is read
+ * where a person goes to look. @req NET-3 */
+__attribute__((weak)) const char *cap_control_link_get(void)
+{
+    return NULL;
+}
+
+const char *ctrl_link_state(void)
+{
+    return cap_control_link_get();
+}
+
 /* The bench's own verbs — LUMILANG and FSTATE, which push a whole LumiLang document
  * in. Weak, so a hardware image has neither them nor their two 6 KB buffers;
  * strong in sim_control.c, which main.c pulls into the link under PANEL_SIM. */

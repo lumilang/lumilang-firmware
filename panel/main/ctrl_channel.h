@@ -75,6 +75,23 @@ void ctrl_service(void);
  * wrong instrument for finding a leak. */
 bool ctrl_health(char *out, size_t n);
 
+/* Where the way in has got to, or NULL when this image has no transport in it
+ * or none has said anything yet. @req NET-3
+ *
+ * The one thing the core knows about a composed drive channel, and it knows it
+ * without knowing what a broker is: a transport plugin records a line through
+ * cap_control_link_set() and this hands it on. Here rather than in
+ * ui_settings.c because the weak declaration that makes an image with no
+ * transport link belongs beside the other two (cap_control_dispatch,
+ * cap_control_sink), and because a settings sheet that declared a capability's
+ * symbol itself would be a second place for the two to disagree about the
+ * signature.
+ *
+ * Not on the console strip. That is NET-3's window onto what is being done to
+ * a network through this panel, and a transport's own dialling is not that -
+ * see the entry's note. */
+const char *ctrl_link_state(void);
+
 /* Open the heap-trace window, from the first line of app_main(). @req MEA-2
  *
  * A build that has not turned `CONFIG_HEAP_TRACING_STANDALONE` on compiles

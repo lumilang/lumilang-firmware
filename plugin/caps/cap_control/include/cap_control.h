@@ -106,3 +106,32 @@ bool cap_control_health(char *out, size_t n);
  * an app that could replace it could remove it, and NET-3 exists to stop
  * that - so this is a plugin's way to write to it, not to own it. */
 void cap_control_note(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+/* ------------------------------------------- where the way in has got to
+ *
+ * A transport's own link state, as one line a person reads in the settings
+ * sheet. Recorded, not painted.
+ *
+ * Deliberately not cap_control_note(). That strip sits on LVGL's top layer
+ * over whatever app is showing, and NET-3 puts it there for what is being
+ * done to a network *through* this panel - an operator connected, a scan
+ * running - so that being worked through cannot be covert. A transport
+ * dialling, retrying and redialling a broker is not that. It says nothing
+ * about who is using the device, and on a board that cannot reach its broker
+ * it is a permanent four-line panel over the app repeating so. What the
+ * transport is *carrying* still belongs on the strip; where its link has got
+ * to belongs where a person goes to look. @req NET-3
+ *
+ * Last writer wins, because a link has one state and this is the latest thing
+ * known about it rather than a history - the strip is the thing with a ring
+ * in it. The words are the transport's own: it is the half that knows whether
+ * "retrying (3/5)" or "no broker configured" is the true thing to say, and
+ * the sheet supplies only the label. */
+void cap_control_link_set(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+/* What the last cap_control_link_set() said, or NULL if nothing ever called
+ * it. NULL and not "" so the sheet can tell "no transport in this image" from
+ * "a transport with nothing to say" and show no row at all for the first,
+ * rather than a row with a blank beside it. The string is this capability's
+ * and stays valid until the next set. */
+const char *cap_control_link_get(void);

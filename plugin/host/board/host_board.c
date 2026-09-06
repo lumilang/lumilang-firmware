@@ -271,3 +271,25 @@ esp_err_t ctrl_init(void)
 void ctrl_service(void)
 {
 }
+
+/* And the third call, which is not the channel at all - which is why it is
+ * answered for real here rather than emptied like the two above.
+ *
+ * ui_settings.c reads it to decide whether this image has a way in worth
+ * showing a `control` row for, and the answer is a composed transport's own
+ * recorded line, not anything a wire does. So this is ctrl_channel.c's
+ * definition copied rather than stubbed: weak, so an OS-tier set that
+ * composed no transport still links and answers NULL, and real, so one that
+ * composed mqtt-link renders the same row here that a board renders. A stub
+ * returning NULL would have made this the one tier where that row can never
+ * appear, which is the shape of lie this file's comment above argues
+ * against. @req NET-3 */
+__attribute__((weak)) const char *cap_control_link_get(void)
+{
+    return NULL;
+}
+
+const char *ctrl_link_state(void)
+{
+    return cap_control_link_get();
+}

@@ -37,6 +37,28 @@
 #define UP   "disp/" ID "/up/ctrl"
 #define HLTH "disp/" ID "/up/health"
 
+/* What the settings sheet would show. cap_control.c is compiled into this
+ * tier unchanged (fakes.h: control is one of the two capabilities that are
+ * "not models at all"), so cap_control_link_get() here is the same storage
+ * panel/main/ui_settings.c reads through ctrl_link_state() on a board - not a
+ * recorder standing in for it. @req NET-3 */
+static void link_contains(const char *needle, const char *what)
+{
+    const char *n = cap_control_link_get();
+    hp_check(n && strstr(n, needle), "%s (link state was: %s)",
+             what, n ? n : "(none)");
+}
+
+/* And what it would paint over the app. The whole point of the change these
+ * assertions came out of is that these two are different surfaces, so every
+ * one of them checks both: a state that is recorded AND painted has only had
+ * a line added to it. @req NET-3 */
+static void nothing_painted(const char *what)
+{
+    hp_check(fake_control_note_count() == 0, "%s (last note was: %s)", what,
+             fake_control_last_note() ? fake_control_last_note() : "(none)");
+}
+
 static void note_contains(const char *needle, const char *what)
 {
     const char *n = fake_control_last_note();
@@ -68,9 +90,15 @@ int main(void)
     fake_mqtt_start_fail(2, ESP_FAIL);
 
     hp_boot();
-    note_contains("waiting for a link",
-                  "init() says on the console strip that it is waiting, not "
-                  "that it failed");
+    link_contains("waiting for a link",
+                  "init() records that it is waiting, not that it failed - "
+                  "DEV-13's own acceptance clause, now read in the settings "
+                  "sheet rather than painted over the app");
+    nothing_painted("and nothing is painted on the console strip for it: a "
+                    "board that cannot reach its broker would otherwise hold "
+                    "a four-line panel over whatever app is showing, for as "
+                    "long as it cannot, saying something about the panel "
+                    "rather than about anybody using it (NET-3)");
 
     for (int i = 0; i < 3; i++) {
         wait_tick();
@@ -122,7 +150,12 @@ int main(void)
     hp_eq_int(fake_mqtt_subscribe_count(), 1, "connecting subscribes exactly once");
     hp_eq_str(fake_mqtt_last_subscribe_topic(), DN,
               "to this device's own down-topic, nothing wider");
-    note_contains("up as " ID, "and the console says the panel is reachable");
+    link_contains("up as " ID,
+                  "and the settings sheet says the panel is reachable");
+    nothing_painted("connecting is still not something to paint over the app "
+                    "- the name in that line is this panel's own identity, "
+                    "not an operator's, and NET-3's strip is for who is "
+                    "connected and what is running");
 
     /* cap_control_feed() is cap_control.c unchanged (control is one of the
      * two "not models at all" capabilities, fakes.h says so), and
@@ -137,6 +170,14 @@ int main(void)
      * an unrecognised command. */
     int before = fake_mqtt_publish_count();
     fake_mqtt_deliver(DN, "NONSENSE-NOBODY-REGISTERED");
+    /* The one note this plugin does still paint, and the one NET-3 is
+     * actually about: a line arriving over the broker is somebody working
+     * this panel from somewhere else, and the strip is what stops that being
+     * covert. @req NET-3 */
+    note_contains("NONSENSE",
+                  "a control line that arrived over the broker IS painted on "
+                  "the strip - remote driving is the thing NET-3 exists to "
+                  "make visible, and it is what survived the move");
     hp_eq_int(fake_mqtt_publish_count(), before + 1,
               "the console's fixed refusal for an unparsed line crosses the "
               "broker like any other @@ reply, rather than being swallowed");
@@ -182,7 +223,19 @@ int main(void)
               "keeps that honest instead of publishing an empty payload");
 
     fake_mqtt_disconnect();
-    note_contains("down", "and disconnecting says so too");
+    link_contains("down", "and disconnecting is recorded, replacing what the "
+                          "sheet said rather than being appended to it - a "
+                          "link has one state and this is the latest thing "
+                          "known about it");
+
+    /* Nothing has painted the strip since the fed line above, which is the
+     * property worth stating as a count rather than as a last-note check:
+     * the whole connect/retry/connect/disconnect story this test walks
+     * through contributed exactly one note, and it is the one somebody sent.
+     * @req NET-3 */
+    hp_eq_int(fake_control_note_count(), 1,
+              "one note for one whole boot: the arriving control line, and "
+              "nothing from the transport's own lifecycle");
 
     return hp_done("mqtt-link (plugin)");
 }

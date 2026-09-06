@@ -189,10 +189,17 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     case MQTT_EVENT_CONNECTED:
         s_connected = true;
         esp_mqtt_client_subscribe(s_client, s_dn, 0);
-        /* NET-3: a person standing at the panel sees that it is reachable, and
-         * by whom, before anything is driven through it - not afterwards in a
-         * log they would have to go and read. */
-        cap_control_note("mqtt  up as %s", MQTT_LINK_ID);
+        /* In the settings sheet, not on the console strip. This used to be a
+         * cap_control_note() with NET-3 named over it, on the argument that a
+         * person at the panel should see it is reachable "before anything is
+         * driven through it". The requirement is narrower than that argument
+         * was: it asks who is connected and what is running, and this line is
+         * neither - the name in it is the panel's own identity, not an
+         * operator's, and nobody may be driving anything. What NET-3 is
+         * actually about here is the MQTT_EVENT_DATA note below, which is a
+         * line somebody sent. So this one is recorded where a person goes to
+         * ask, and the strip is left to the traffic. @req NET-3 */
+        cap_control_link_set("mqtt up as %s", MQTT_LINK_ID);
         printf("@@MQTT {\"up\":true,\"id\":\"%s\",\"dn\":\"%s\",\"up_topic\":"
                "\"%s\"}\n", MQTT_LINK_ID, s_dn, s_up);
         fflush(stdout);
@@ -200,7 +207,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
     case MQTT_EVENT_DISCONNECTED:
         s_connected = false;
-        cap_control_note("mqtt  down");
+        cap_control_link_set("mqtt down");
         break;
 
     case MQTT_EVENT_DATA: {
@@ -244,6 +251,13 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                 break;
             }
         }
+        /* The one note this plugin still paints, and the only one NET-3
+         * ever asked for: a control line that arrived over the broker is
+         * somebody working this panel from somewhere else, and the strip
+         * exists so that cannot happen covertly. Truncated to 20 characters
+         * because what matters at a glance is that a command arrived and
+         * roughly which - the whole of it is on `up/log` for anyone who
+         * needs it. @req NET-3 */
         cap_control_note("mqtt  %.20s", line);
         cap_control_feed(line);
         break;
@@ -437,7 +451,7 @@ static bool wait_for_link(void)
          * change. */
         s_waiting = false;
         ESP_LOGE(TAG, "network stack would not start (%s)", esp_err_to_name(link));
-        cap_control_note("mqtt  failed: %s", esp_err_to_name(link));
+        cap_control_link_set("mqtt failed: %s", esp_err_to_name(link));
         plug_every(0);
         return false;
     }
@@ -449,26 +463,35 @@ static bool wait_for_link(void)
     s_start_retries++;
     if (s_start_retries < MQTT_LINK_START_RETRY_MAX) {
         /* Still waiting: tick() calls back at the same MQTT_LINK_WAIT_MS
-         * cadence init() already armed, no re-arm needed here. The console
-         * note still said "waiting for a link" from init() - true when it
+         * cadence init() already armed, no re-arm needed here. The recorded
+         * state still said "waiting for a link" from init() - true when it
          * was written, wrong from here on: the link is up and it is the
-         * client that would not start. NET-3 is what a person standing at
-         * the panel reads, so the retry gets its own line rather than
-         * leaving the stale one. */
+         * client that would not start. The retry therefore overwrites it
+         * rather than leaving the stale one, which is why this is a
+         * last-writer-wins line and not a ring: a person opening settings
+         * wants where the link is now, and the sequence that got it there
+         * is on `up/log` above. */
         ESP_LOGW(TAG, "client would not start (%s), retrying (%d/%d)",
                  esp_err_to_name(err), s_start_retries, MQTT_LINK_START_RETRY_MAX);
-        cap_control_note("mqtt  retrying (%d/%d): %s",
-                          s_start_retries, MQTT_LINK_START_RETRY_MAX,
-                          esp_err_to_name(err));
+        cap_control_link_set("mqtt retrying (%d/%d): %s",
+                             s_start_retries, MQTT_LINK_START_RETRY_MAX,
+                             esp_err_to_name(err));
         return true;
     }
-    /* Retries spent: whatever this is, a second is not fixing it. Said on
-     * the glass and on the console, and the wakeup dropped. A person can
-     * PLUGSTART this plugin again once whatever ate the heap is gone. */
+    /* Retries spent: whatever this is, a second is not fixing it. Recorded
+     * for the settings sheet and said on the console, and the wakeup
+     * dropped. A person can PLUGSTART this plugin again once whatever ate
+     * the heap is gone. */
     s_waiting = false;
     ESP_LOGE(TAG, "client would not start after %d tries (%s)",
              MQTT_LINK_START_RETRY_MAX, esp_err_to_name(err));
-    cap_control_note("mqtt  failed: %s", esp_err_to_name(err));
+    /* With the count, unlike the other `failed` above: this is the end of a
+     * story that took MQTT_LINK_START_RETRY_MAX wakeups, and the retry line
+     * carrying the count has just been overwritten by this one. "gave up
+     * after five tries" and "refused once" want different reactions from
+     * whoever is standing there, and the settings sheet is one line. */
+    cap_control_link_set("mqtt failed (%d tries): %s",
+                         MQTT_LINK_START_RETRY_MAX, esp_err_to_name(err));
     plug_every(0);
     return false;
 }
@@ -501,7 +524,7 @@ static esp_err_t init(void)
     s_waiting = true;
     s_start_retries = 0;
     ESP_LOGI(TAG, "connecting when the link is up");
-    cap_control_note("mqtt  waiting for a link");
+    cap_control_link_set("mqtt waiting for a link");
     plug_every(MQTT_LINK_WAIT_MS);
     return ESP_OK;
 }
@@ -519,6 +542,17 @@ static void stop(void)
     s_connected = false;
     s_bound = false;
     s_waiting = false;
+    /* And the settings sheet stops claiming a link this plugin no longer has.
+     * Without this, PLUGSTOP on a connected transport leaves `mqtt up as
+     * <id>` in the sheet for the rest of the boot - a panel saying something
+     * true of a state it is no longer in. That is PLG-37's own clause, "say
+     * ... what the runtime is doing about each of it", and not DEV-9: DEV-9
+     * is about a panel that goes blank or illegible, and a stale row is
+     * neither.
+     * Stopped and not blank: somebody stopped this deliberately, most likely
+     * from the plugin manager two screens away, and that is worth reading
+     * back. @req PLG-37 */
+    cap_control_link_set("mqtt stopped");
     if (c) {
         esp_mqtt_client_destroy(c);
     }
