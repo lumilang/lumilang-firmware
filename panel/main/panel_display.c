@@ -161,6 +161,20 @@ static void on_refr_ready(lv_event_t *e)
     note_worst(&s_worst_refr, now_ms() - s_refr_begin);
 }
 
+/* @req UI-21. The same four numbers the log line below prints, handed to a
+ * caller that is not reading a UART. See panel.h for why this is a snapshot
+ * and why nothing here resets anything. */
+void panel_perf_read(panel_perf_t *out)
+{
+    if (!out) {
+        return;
+    }
+    out->refr_ms     = s_worst_refr;
+    out->poll_gap_ms = s_worst_poll_gap;
+    out->read_gap_ms = s_worst_read_gap;
+    out->flushes     = s_flushes;
+}
+
 /* ------------------------------------------------------------- the flush ---
  *
  * @req HW-13 begin

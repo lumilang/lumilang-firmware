@@ -608,6 +608,34 @@ void ctrl_service(void)
  *   including in builds where the file compiles to stubs; this file does not
  *   keep a second opinion about it.
  *
+ * - `refr`, `poll_gap`, `read_gap` and `flushes`, which are not about memory
+ *   at all and are here anyway. @req UI-21
+ *   UI-17 already measures them; until now the only way out was one ESP_LOGI
+ *   inside the touch task, printed only when a watermark moved and therefore
+ *   only while a finger was on the glass, over a UART nobody a room away is
+ *   holding. A board could measure its own redraw and had no way to say what
+ *   it measured. `refr` is the one that settles an argument about drawing -
+ *   open a sheet, scroll it, read the difference - and `flushes` is the one
+ *   whose *zero* is the finding, because a panel that is visibly drawing and
+ *   has reported no finished transfer is running on the fallback in
+ *   panel_display.c's flush(), which is otherwise invisible.
+ *
+ *   They are on this line rather than behind a `PERF` verb of their own for
+ *   the reason `ota_push` gives two paragraphs up: the question is always
+ *   asked about a particular board at a particular moment, and that is what
+ *   this retained message already is. A second verb would also be a second
+ *   thing to publish on a timer before anybody could watch a redraw drift
+ *   over an afternoon. Added rather than substituted - every field that was
+ *   here is still here, in the same order, because tools/otaflash.py and the
+ *   fleet's own subscribers parse this payload - and appended rather than
+ *   interpolated, so that a caller whose buffer was sized to yesterday's
+ *   payload still gets yesterday's complete line instead of nothing. The
+ *   function body says why that distinction is the whole safety of adding a
+ *   field to a retained topic.
+ *
+ *   Monotonic, and nothing resets them - see panel.h. Two reads a scroll
+ *   apart are the measurement, exactly as `heap_min` is read on this line.
+ *
  * One static buffer, one snprintf, no allocation on this path at all. An
  * instrument for finding a leak must not be able to be the leak.
  */
@@ -637,7 +665,7 @@ bool ctrl_health(char *out, size_t n)
         "{\"version\":\"%s\",\"target\":\"%s\",\"ota_push\":\"%s\","
         "\"up_ms\":%lld,\"reset\":%d,"
         "\"heap\":%u,\"heap_min\":%u,\"heap_big\":%u,\"heap_int\":%u,"
-        "\"lv_used\":%u,\"lv_free\":%u,\"lv_big\":%u,\"lv_frag_pct\":%u}",
+        "\"lv_used\":%u,\"lv_free\":%u,\"lv_big\":%u,\"lv_frag_pct\":%u",
         panel_ota_running_version(),
         PANEL_TARGET ? PANEL_TARGET : "",
         panel_ota_mqtt_approval(),
@@ -649,7 +677,47 @@ bool ctrl_health(char *out, size_t n)
         (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
         (unsigned) (m.total_size - m.free_size), (unsigned) m.free_size,
         (unsigned) m.free_biggest_size, (unsigned) m.frag_pct);
-    return wrote > 0 && (size_t) wrote < n;
+    if (wrote <= 0 || (size_t) wrote + 2 > n) {
+        return false;
+    }
+
+    /* The watermarks ride along, and are dropped rather than allowed to
+     * refuse the line. @req UI-21
+     *
+     * Every caller of this function owns its own buffer and each one sized it
+     * to the payload of the day - two here, and one in a plugin this tree
+     * composes but does not build in lockstep with the panel. A field added
+     * to the line above therefore turns "the buffer is a few bytes short"
+     * into "this board publishes nothing at all", on a retained topic, which
+     * leaves a late subscriber reading whatever was retained before the field
+     * existed. panel/CLAUDE.md names that as a trap and DEV-14 already paid
+     * it once, in three places at once.
+     *
+     * So the four are appended and not interpolated. A buffer that can hold
+     * everything DEV-12, DEV-13 and DEV-14 put on this line still gets a
+     * complete, valid line, exactly as long as it did before UI-21 - the
+     * object is closed where the core ended - and a buffer with 88 characters
+     * to spare gets the watermarks too. Nothing that published before stops
+     * publishing because of this change, which is the only property that
+     * makes adding a field to a retained topic safe.
+     *
+     * The `HEALTH` verb and the console line below both size their buffers to
+     * the full payload, so the path a person actually reads a redraw off
+     * always carries them; a subscriber that finds them absent is looking at
+     * a caller with a smaller buffer, not at a board that stopped measuring.
+     * snprintf truncates and terminates, so a failed append leaves a partial
+     * line behind - closing the object at `wrote` overwrites it. */
+    panel_perf_t perf;
+    panel_perf_read(&perf);
+    int more = snprintf(out + wrote, n - (size_t) wrote,
+                        ",\"refr\":%u,\"poll_gap\":%u,\"read_gap\":%u,"
+                        "\"flushes\":%u}",
+                        (unsigned) perf.refr_ms, (unsigned) perf.poll_gap_ms,
+                        (unsigned) perf.read_gap_ms, (unsigned) perf.flushes);
+    if (more > 0 && (size_t) more < n - (size_t) wrote) {
+        return true;
+    }
+    return snprintf(out + wrote, n - (size_t) wrote, "}") == 1;
 }
 
 /* The same line, said on the console whether or not anyone asked HEALTH and
@@ -673,13 +741,16 @@ static esp_timer_handle_t s_health_log_timer;
 static void health_log_cb(void *arg)
 {
     (void) arg;
-    /* 192 -> 288 -> 320: `version` is up to 31 characters and `target` up to
-     * 8, `ota_push` up to 10, and the numeric half of this line already
+    /* 192 -> 288 -> 320 -> 416: `version` is up to 31 characters and `target`
+     * up to 8, `ota_push` up to 10, and the numeric half of this line already
      * reached ~180 on a board with PSRAM. A health line that does not fit is
      * a health line that is not printed at all - ctrl_health() returns false
-     * rather than truncating - so the buffer moves with the payload.
-     * @req DEV-14 */
-    char line[320];
+     * rather than truncating - so the buffer moves with the payload. The last
+     * step is UI-21's four watermarks: four names and four uint32 at their
+     * full width is 88 characters, and 320 had about 130 spare on the widest
+     * line observed, which is not enough to be sure of.
+     * @req DEV-14 @req UI-21 */
+    char line[416];
     if (ctrl_health(line, sizeof(line))) {
         ESP_LOGI(TAG, "%s", line);
     }
@@ -1252,7 +1323,7 @@ static void handle_line(char *line)
         /* Before MEM, which is a prefix of nothing but reads like one. The
          * same JSON a periodic publisher sends, from the same function, so a
          * number off a broker and a number off the console cannot disagree. */
-        char h[320];    /* with the payload; see health_log_cb(). @req DEV-14 */
+        char h[416];    /* with the payload; see health_log_cb(). @req DEV-14 */
         if (ctrl_health(h, sizeof(h))) {
             reply("@@HEALTH %s\n", h);
         } else {

@@ -12,6 +12,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_qemu_rgb.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #include "panel.h"
 
@@ -24,6 +25,62 @@ static const char *TAG = "board.qemu";
  * nothing about the bench changed. */
 
 static esp_lcd_panel_handle_t s_panel;
+
+/* @req UI-21
+ *
+ * The bench's half of UI-17's instrument. Two of the four watermarks exist
+ * here and two do not, and which is which is a property of this backend
+ * rather than of the measurement:
+ *
+ *  - `refr_ms` is LVGL's own bracket around a refresh cycle. It is display
+ *    code, not panel code - the same two events on the same display object
+ *    panel_display.c hooks - so the emulator measures the identical thing,
+ *    and it is the one number that makes a redraw change visible below glass.
+ *    A QEMU refresh is not an ESP32 refresh and no figure taken here may be
+ *    quoted as one; what it can settle is whether a change moved the amount
+ *    of work in a frame at all, which is the question a lab is for.
+ *  - `flushes` counts presents. In DIRECT mode that is one per frame, and it
+ *    is a real transfer to a real (virtual) panel, so the count means the
+ *    same thing it means on a board.
+ *  - the two touch gaps stay zero. There is no controller here to poll and
+ *    no task polling one: the pointer is written straight into
+ *    g_board_pointer by the control channel. Reporting zero rather than
+ *    inventing a number is the honest answer, and panel.h says so beside the
+ *    struct so a reader of the health line knows which zero this is. */
+static uint32_t s_worst_refr;
+static uint32_t s_refr_begin;
+static uint32_t s_flushes;
+
+static uint32_t now_ms(void)
+{
+    return (uint32_t) (esp_timer_get_time() / 1000);
+}
+
+static void on_refr_start(lv_event_t *e)
+{
+    (void) e;
+    s_refr_begin = now_ms();
+}
+
+static void on_refr_ready(lv_event_t *e)
+{
+    (void) e;
+    uint32_t took = now_ms() - s_refr_begin;
+    if (took > s_worst_refr) {
+        s_worst_refr = took;
+    }
+}
+
+void panel_perf_read(panel_perf_t *out)
+{
+    if (!out) {
+        return;
+    }
+    out->refr_ms     = s_worst_refr;
+    out->poll_gap_ms = 0;
+    out->read_gap_ms = 0;
+    out->flushes     = s_flushes;
+}
 
 /* How LVGL hands pixels to the panel.
  *
@@ -57,11 +114,13 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
      * has to ask the emulator to present it. */
     if (lv_display_flush_is_last(disp)) {
         esp_lcd_rgb_qemu_refresh(s_panel);
+        s_flushes++;                        /* @req UI-21 */
     }
 #else
     /* esp_lcd's draw_bitmap end coordinates are exclusive; LVGL's are inclusive. */
     esp_lcd_panel_draw_bitmap(s_panel, area->x1, area->y1,
                               area->x2 + 1, area->y2 + 1, px_map);
+    s_flushes++;                            /* @req UI-21 */
 #endif
     lv_display_flush_ready(disp);
 }
@@ -102,6 +161,10 @@ esp_err_t board_display_init(lv_display_t **out_disp)
 #endif
 
     lv_display_set_flush_cb(disp, flush_cb);
+    /* @req UI-21. What a redraw costs, measured where LVGL brackets one -
+     * the same pair panel_display.c registers, on the same events. */
+    lv_display_add_event_cb(disp, on_refr_start, LV_EVENT_REFR_START, NULL);
+    lv_display_add_event_cb(disp, on_refr_ready, LV_EVENT_REFR_READY, NULL);
     *out_disp = disp;
     return ESP_OK;
 }
