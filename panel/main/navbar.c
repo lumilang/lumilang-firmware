@@ -16,6 +16,7 @@
 
 #include "esp_log.h"
 #include "lumilang.h"
+#include "lvgl.h"
 
 static const char *TAG = "navbar";
 

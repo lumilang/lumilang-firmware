@@ -26,7 +26,6 @@
  * file's.
  */
 #include <stdbool.h>
-#include "lvgl.h"
 
 typedef enum {
     NAV_GESTURE = 0,
