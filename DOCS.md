@@ -1,0 +1,43 @@
+# Docs — link, don't duplicate
+
+How agent-facing docs in this repo get written, so a later agent can trust
+what it finds instead of reading the same fact twice, once true and once
+stale. `MEASURING.md` and `TESTING.md` are this doctrine applied to numbers
+and to checks; this is the general case they're both instances of.
+
+## Link, don't duplicate
+
+A fact, a number or a procedure lives in exactly one document — its natural
+owner — and everywhere else links to it plus at most one line saying what it
+is. `RAM-MEASURING.md` does this right: it opens "This is `MEASURING.md`'s
+doctrine (MEA-1) applied to..." and states only the RAM-specific method,
+rather than re-deriving MEASURING.md's `boundary`/`negative_control`
+argument again. A paragraph that could be "see X for Y" and instead restates
+X is the mistake.
+
+## Single source of truth per fact
+
+Two docs stating the same fact is a defect to fix, not a style choice — pick
+the owner, make the other one link to it. This file's own `CLAUDE.md`
+carried one until this PR: its "Writing" section and its "Notes" section
+both stated `~/research/decisions.md`'s shape (≤150 words, dated, linking a
+report); only "Notes" states it now. #200 is the same failure one level
+down, in code: two `lumilang.c` comments disagreeing about one number, written
+the same day.
+
+## Stay current, not just small
+
+A wrong doc is worse than a verbose one. When a fact changes, the document
+that owns it is updated in the same PR as the change — not left for
+whoever next notices it disagrees with the code. `MEASURING.md`'s WAMR case
+is what happens when this doesn't hold: four records across this tree state
+the runtime's flash cost, and they disagree by a factor of 3.3, because
+nothing forced any of them to be reconciled when the next one was written.
+`tools/reqtrace.py check` and `tools/researchcheck.py check` catch one
+mechanical proxy for this — an `@req` marker or a `research/` citation that
+no longer resolves — not staleness in what a resolving link says.
+
+## Practice what it states
+
+This page is linked from `CLAUDE.md`'s "Writing" section in one line, not
+restated there — the same rule this file argues for, applied to itself.
