@@ -50,7 +50,38 @@
 
 #include "fakes.h"
 
-struct cap_wasm_app { int open; int faulted; };
+/* PLG-38: the same two-slot registry the real capability and its double
+ * carry, so a plugin's shim links and behaves the same way against every
+ * tier - see cap_wasm.h's own comment on cap_wasm_track() for the bound. */
+struct cap_wasm_app {
+    int open;
+    int faulted;
+    struct {
+        void                *resource;
+        cap_wasm_release_fn  release;
+    } res[CAP_WASM_MAX_RESOURCES];
+};
+
+/* Not cleared to NULL between calls, unlike the real capability and its
+ * WAMR-backed double: this fake never actually runs a module, so there is no
+ * background task racing to read it after the call that mattered has ended,
+ * and a test using this tier for resource tracking cares which app called
+ * last, not the tighter "only during a call" guarantee those tiers give. */
+static cap_wasm_app_t *s_current_app;
+
+static void release_resources(cap_wasm_app_t *app)
+{
+    for (int i = 0; i < CAP_WASM_MAX_RESOURCES; i++) {
+        cap_wasm_release_fn fn = app->res[i].release;
+        if (!fn) {
+            continue;
+        }
+        void *resource = app->res[i].resource;
+        app->res[i].release = NULL;
+        app->res[i].resource = NULL;
+        fn(resource);
+    }
+}
 
 #define MAX_FN   8
 #define MAX_TEXT 512
@@ -142,11 +173,13 @@ cap_wasm_app_t *cap_wasm_open(const uint8_t *module, size_t len,
 static int enter(cap_wasm_app_t *app, const char *fn)
 {
     if (!app || !app->open || app->faulted || !fn) return -1;
+    s_current_app = app;   /* PLG-38: for the length of this call, as on every tier */
     s_calls++;
     int i = find(fn);
     if (i < 0) return -1;               /* a missing export */
     if (s_fn[i].trap) {
         app->faulted = 1;               /* and it stays faulted */
+        release_resources(app);         /* PLG-38: same as the real fault() */
         return -1;
     }
     return i;
@@ -201,9 +234,45 @@ bool cap_wasm_faulted(const cap_wasm_app_t *app)
 void cap_wasm_close(cap_wasm_app_t *app)
 {
     if (app && app->open) {
+        release_resources(app);
         app->open = 0;
         s_open--;
     }
+}
+
+esp_err_t cap_wasm_track(cap_wasm_app_t *app, void *resource,
+                         cap_wasm_release_fn release)
+{
+    if (!app || !release) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (int i = 0; i < CAP_WASM_MAX_RESOURCES; i++) {
+        if (!app->res[i].release) {
+            app->res[i].resource = resource;
+            app->res[i].release = release;
+            return ESP_OK;
+        }
+    }
+    return ESP_ERR_NO_MEM;
+}
+
+void cap_wasm_untrack(cap_wasm_app_t *app, void *resource)
+{
+    if (!app) {
+        return;
+    }
+    for (int i = 0; i < CAP_WASM_MAX_RESOURCES; i++) {
+        if (app->res[i].release && app->res[i].resource == resource) {
+            app->res[i].release = NULL;
+            app->res[i].resource = NULL;
+            return;
+        }
+    }
+}
+
+cap_wasm_app_t *cap_wasm_current_app(void)
+{
+    return s_current_app;
 }
 
 /* --- what a test may ask it ------------------------------------------- */

@@ -16,6 +16,9 @@
     "cap_wasm_call_int",
     "cap_wasm_call_text",
     "cap_wasm_call_with_text",
-    "cap_wasm_faulted"
+    "cap_wasm_faulted",
+    "cap_wasm_track",
+    "cap_wasm_untrack",
+    "cap_wasm_current_app"
   ]
 }

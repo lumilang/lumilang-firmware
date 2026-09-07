@@ -69,6 +69,7 @@
  */
 /* @req PLG-12 */
 /* @req PLG-16 */
+/* @req PLG-38 */
 #include "cap_wasm.h"
 
 #include <pthread.h>
@@ -156,6 +157,13 @@ struct cap_wasm_app {
     char              *text;     /* the last document copied out, ours to free */
     uint32_t           text_cap;
     bool               faulted;
+    /* PLG-38: native resources a capability opened on this app's behalf,
+     * released by release_resources() - see cap_wasm.h's own comment on
+     * cap_wasm_track() for why there are exactly two slots. */
+    struct {
+        void                *resource;
+        cap_wasm_release_fn  release;
+    } res[CAP_WASM_MAX_RESOURCES];
 };
 
 /* ---- the worker ------------------------------------------------------- */
@@ -299,6 +307,12 @@ static size_t       s_natives_n;
  */
 static const char *s_pending;
 
+/* The app whose export is executing right now, for the same one-call-in-flight
+ * reason s_pending exists: cap_wasm_current_app(). Set by do_call()/do_typed()
+ * around the one call WAMR is making, cleared after - a host function that
+ * opens a resource reads it to know which app to track it against. */
+static cap_wasm_app_t *s_current_app;
+
 /* cap_wasm_text(buf, cap) -> length. The one import every module gets whether
  * it asked or not, because it is how a string travels inwards.
  *
@@ -349,6 +363,39 @@ static void h_s(wasm_exec_env_t env, const char *s)
     }
 }
 
+/* The three value-returning shapes PLG-38 adds. Each is the same trampoline
+ * pattern as h_v/h_s above - look the caller's function up in the
+ * attachment, call it, and this time hand the i32 it returns straight back
+ * to the module - so a capability call can answer with a status, a handle or
+ * a result rather than only ever succeeding silently. */
+static int32_t h_i(wasm_exec_env_t env)
+{
+    cap_wasm_host_i_fn f = (cap_wasm_host_i_fn) wasm_runtime_get_function_attachment(env);
+    return f ? f() : 0;
+}
+
+/* Same string bound-check as h_s; the module owns `s` and there is no
+ * arithmetic on it here either. */
+static int32_t h_si(wasm_exec_env_t env, const char *s)
+{
+    cap_wasm_host_si_fn f = (cap_wasm_host_si_fn) wasm_runtime_get_function_attachment(env);
+    return f ? f(s ? s : "") : 0;
+}
+
+/* h_text's own shape, reused per named verb instead of the one universal
+ * "pending text" import: `buf` is checked against the module's memory by
+ * WAMR's `*~` signature before this runs, exactly as it is for
+ * cap_wasm_text, so the attachment fills a buffer it never held a pointer
+ * into beyond this one call and this trampoline never allocates. */
+static int32_t h_buf(wasm_exec_env_t env, char *buf, uint32_t cap)
+{
+    cap_wasm_host_buf_fn f = (cap_wasm_host_buf_fn) wasm_runtime_get_function_attachment(env);
+    if (!f || !buf || cap == 0) {
+        return 0;
+    }
+    return f(buf, cap);
+}
+
 esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n)
 {
     if (!tab || n > MAX_HOST) {
@@ -371,6 +418,18 @@ esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n)
         case CAP_WASM_HOST_S:
             s_natives[i].func_ptr = (void *) h_s;
             s_natives[i].signature = "($)";
+            break;
+        case CAP_WASM_HOST_I:
+            s_natives[i].func_ptr = (void *) h_i;
+            s_natives[i].signature = "()i";
+            break;
+        case CAP_WASM_HOST_SI:
+            s_natives[i].func_ptr = (void *) h_si;
+            s_natives[i].signature = "($)i";
+            break;
+        case CAP_WASM_HOST_BUF:
+            s_natives[i].func_ptr = (void *) h_buf;
+            s_natives[i].signature = "(*~)i";
             break;
         default:
             return ESP_ERR_INVALID_ARG;
@@ -641,6 +700,64 @@ bool cap_wasm_faulted(const cap_wasm_app_t *app)
     return app ? app->faulted : true;
 }
 
+/* ---- resources (PLG-38) ------------------------------------------------ */
+
+esp_err_t cap_wasm_track(cap_wasm_app_t *app, void *resource,
+                         cap_wasm_release_fn release)
+{
+    if (!app || !release) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (int i = 0; i < CAP_WASM_MAX_RESOURCES; i++) {
+        if (!app->res[i].release) {
+            app->res[i].resource = resource;
+            app->res[i].release = release;
+            return ESP_OK;
+        }
+    }
+    return ESP_ERR_NO_MEM;
+}
+
+void cap_wasm_untrack(cap_wasm_app_t *app, void *resource)
+{
+    if (!app) {
+        return;
+    }
+    for (int i = 0; i < CAP_WASM_MAX_RESOURCES; i++) {
+        if (app->res[i].release && app->res[i].resource == resource) {
+            app->res[i].release = NULL;
+            app->res[i].resource = NULL;
+            return;
+        }
+    }
+}
+
+cap_wasm_app_t *cap_wasm_current_app(void)
+{
+    return s_current_app;
+}
+
+/* One place decides a resource outlives its app - the same discipline fault()
+ * below already uses for whether the app itself is finished. Called from
+ * fault() the instant a trap says the module cannot be trusted to release
+ * anything itself, and from do_close() on the ordinary path, so a resource a
+ * module forgot - or never got the chance - to release is still released
+ * either way. Cleared before release() runs so a release() that reenters
+ * cap_wasm (unlikely, not trusted) cannot double-release. */
+static void release_resources(cap_wasm_app_t *app)
+{
+    for (int i = 0; i < CAP_WASM_MAX_RESOURCES; i++) {
+        cap_wasm_release_fn fn = app->res[i].release;
+        if (!fn) {
+            continue;
+        }
+        void *resource = app->res[i].resource;
+        app->res[i].release = NULL;
+        app->res[i].resource = NULL;
+        fn(resource);
+    }
+}
+
 /* One place decides that an app is finished, so that every entry point agrees
  * about it. The exception is cleared off the instance because leaving it set
  * makes WAMR refuse the teardown path too, and this app is going to be closed
@@ -652,6 +769,9 @@ static void fault(cap_wasm_app_t *app, const char *fn)
              fn, ex ? ex : "(no exception recorded)");
     app->faulted = true;
     wasm_runtime_clear_exception(app->inst);
+    /* PLG-16 extended from a screen to a resource: a module that faulted
+     * cannot be asked to close what it opened, so this closes it instead. */
+    release_resources(app);
 #if CAP_WASM_ENV_SHARED
     /* A trap unwinds the interpreter's frames, but the environment that held
      * them is shared with every other app; starting the next call from a
@@ -704,11 +824,13 @@ static void do_call(void *arg)
     if (!env) {
         return;
     }
+    s_current_app = j->app;
     if (!wasm_runtime_call_wasm(env, f, 2, j->argv)) {
         fault(j->app, j->fn);
     } else {
         j->ok = true;
     }
+    s_current_app = NULL;
 }
 
 int32_t cap_wasm_call_i32(cap_wasm_app_t *app, const char *fn,
@@ -752,6 +874,7 @@ static void do_typed(void *arg)
     if (!env) {
         return;
     }
+    s_current_app = j->app;
     if (!wasm_runtime_call_wasm_a(env, f, j->n_res,
                                   j->n_res ? &j->res : NULL,
                                   j->n_arg, j->n_arg ? j->arg : NULL)) {
@@ -759,6 +882,7 @@ static void do_typed(void *arg)
     } else {
         j->ok = true;
     }
+    s_current_app = NULL;
 }
 
 bool cap_wasm_call_void(cap_wasm_app_t *app, const char *fn)
@@ -869,6 +993,12 @@ bool cap_wasm_call_with_text(cap_wasm_app_t *app, const char *fn,
 static void do_close(void *arg)
 {
     cap_wasm_app_t *app = arg;
+    /* The ordinary path to the same release fault() uses: a resource a
+     * well-behaved module already released itself is already untracked and
+     * this finds nothing; one it forgot, or never got the chance to (the
+     * screen moved on while a connection was still open), is still released
+     * here rather than leaked. */
+    release_resources(app);
 #if CAP_WASM_ENV_SHARED
     /* The shared environment outlives every app; only its pointer to this
      * one must not. It is re-pointed before it is next used. */

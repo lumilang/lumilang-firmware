@@ -52,19 +52,48 @@ esp_err_t cap_wasm_up(void);
  * module built against a name this table does not carry does not degrade, it
  * fails to instantiate, which is the intended loud failure.
  *
- * Two shapes, because that is what the outward half of plug.h needs — one
- * that takes a string and one that takes nothing. A host function is plain C
- * and never sees an execution environment or a module handle; the runtime
- * bounds-checks the string against the module's memory before this is reached
- * and passes it as an ordinary pointer, so a module cannot use an import to
- * hand the host an address outside itself.
- */
-typedef void (*cap_wasm_host_v_fn)(void);
-typedef void (*cap_wasm_host_s_fn)(const char *s);
+ * Five shapes, not two. The first pair is what plug.h's outward half needed to
+ * get calculator-wasm working at all — one that takes a string and one that
+ * takes nothing, both void-returning. Neither can answer a capability call,
+ * because a capability answers with a status, a handle or a result and a
+ * void-returning import cannot hand one back — which is the whole of the gap
+ * PLG-38 names: a module could declare `requires: [time, tcp, ...]` in its
+ * manifest and still reach none of it, for want of a way to return anything.
+ * The other three close that:
+ *
+ *   CAP_WASM_HOST_I    a status or tri-state query with nothing to send -
+ *                      cap_time_state()'s shape.
+ *   CAP_WASM_HOST_SI   a one-shot verb that reports success, a handle or a
+ *                      result code - cap_wol_wake() or cap_tcp_probe()'s
+ *                      shape, with more than one parameter carried as one
+ *                      string the way plug_refresh's state already is.
+ *   CAP_WASM_HOST_BUF  a named, per-verb read-out. This is cap_wasm_text's
+ *                      own shape - the module supplies the buffer and WAMR
+ *                      bounds-checks it before the trampoline runs, so the
+ *                      host still never allocates in the module and never
+ *                      holds a pointer into it past the call - generalised
+ *                      from the one universal "pending text" verb to
+ *                      whatever a plugin's own shim wants to name.
+ *
+ * A host function is still plain C and never sees an execution environment or
+ * a module handle; the runtime bounds-checks every string and buffer against
+ * the module's own memory before any of these five is reached, so a module
+ * cannot use an import to hand the host an address outside itself. Every one
+ * is still a concrete, named entry in the same ≤16-slot table
+ * cap_wasm_host() publishes below - this widens what a call can say, not
+ * what a module may call. */
+typedef void    (*cap_wasm_host_v_fn)(void);
+typedef void    (*cap_wasm_host_s_fn)(const char *s);
+typedef int32_t (*cap_wasm_host_i_fn)(void);
+typedef int32_t (*cap_wasm_host_si_fn)(const char *s);
+typedef int32_t (*cap_wasm_host_buf_fn)(char *buf, uint32_t cap);
 
 typedef enum {
-    CAP_WASM_HOST_V,   /* void f(void)             */
-    CAP_WASM_HOST_S,   /* void f(const char *text) */
+    CAP_WASM_HOST_V,     /* void  f(void)                        */
+    CAP_WASM_HOST_S,     /* void  f(const char *text)             */
+    CAP_WASM_HOST_I,     /* int32 f(void)                          */
+    CAP_WASM_HOST_SI,    /* int32 f(const char *text)               */
+    CAP_WASM_HOST_BUF,   /* int32 f(char *buf, uint32_t cap) -> len  */
 } cap_wasm_host_kind_t;
 
 /* The table published here is not quite the whole import surface: the runtime
@@ -75,7 +104,7 @@ typedef enum {
 typedef struct {
     const char          *name;   /* the name a module imports it by */
     cap_wasm_host_kind_t kind;
-    void                *fn;     /* cap_wasm_host_v_fn or cap_wasm_host_s_fn */
+    void                *fn;     /* the cap_wasm_host_*_fn matching `kind` */
 } cap_wasm_host_t;
 
 /* Publish the import table. Call once, before opening anything; the table
@@ -151,3 +180,47 @@ bool cap_wasm_call_with_text(cap_wasm_app_t *app, const char *fn,
  * refuses, because a module that faulted mid-way through changing its own
  * state is a module whose next answer means nothing. */
 bool cap_wasm_faulted(const cap_wasm_app_t *app);
+
+/* ---------------------------------------------------------------- resources
+ *
+ * A module cannot write its own stop(): a linked plugin frees what it holds
+ * by hand (samsung_tv.c's stop() calls cap_ws_close() itself), and a module
+ * that has just trapped cannot be asked to do the equivalent, because it is
+ * exactly the thing PLG-16 says may not be trusted to run another
+ * instruction. So the host runs it instead - the same "one place decides"
+ * discipline fault() already uses for whether an app is finished at all,
+ * extended from a screen to whatever native resource a capability opened on
+ * the module's behalf: a socket a bridge (cap_wasm_async.h) is polling, a
+ * websocket a shim tracked directly. cap_wasm_track() records it against the
+ * app that caused it to open; release() runs exactly once, the moment the
+ * app is done - by cap_wasm_close() when a module closes cleanly, by
+ * fault() the instant a trap says it cannot be trusted to.
+ *
+ * Two slots, not a general table: one persistent connection (a websocket)
+ * and one in-flight one-shot call (an https request) is the most any of
+ * PLG-38's four target plugins holds open at once, and cap_wasm's own worker
+ * is single-threaded by construction, so a third can never arrive while
+ * those two are still open. */
+#define CAP_WASM_MAX_RESOURCES 2
+
+typedef void (*cap_wasm_release_fn)(void *resource);
+
+/* Register `resource`, to be released by `release` when this app closes or
+ * faults - whichever comes first. ESP_ERR_NO_MEM if the app already holds
+ * CAP_WASM_MAX_RESOURCES; ESP_ERR_INVALID_ARG for a NULL app or release. */
+esp_err_t cap_wasm_track(cap_wasm_app_t *app, void *resource,
+                         cap_wasm_release_fn release);
+
+/* Forget a resource its own owner already released normally (matched by
+ * pointer against what cap_wasm_track() was given), so the app's teardown
+ * does not call release() a second time on it. A no-op if it is not
+ * tracked. */
+void cap_wasm_untrack(cap_wasm_app_t *app, void *resource);
+
+/* The app whose export is currently executing, for the length of that call -
+ * the same "one call in flight" guarantee cap_wasm_call_with_text's pending
+ * text already relies on. A host function that opens a resource on the
+ * module's behalf calls this to learn which app to track it against, rather
+ * than every host function signature growing an app parameter. NULL outside
+ * a call. */
+cap_wasm_app_t *cap_wasm_current_app(void);

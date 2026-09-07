@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # @req PLG-29
 # @req PLG-20
+# @req PLG-38
 """
 The floor every plugin module has to clear, and the register of what clears it.
 
@@ -68,9 +69,16 @@ def module(pid, kind="contract", verbs=None, probe=None, trap=None, why=None):
 #                  rather than absent from it so that the table says why, and
 #                  so that a module appearing in one of them later is a change
 #                  to this line rather than a plugin nobody noticed.
+#   kind=resource  a raw module (held to the same exports/trap/ram checks)
+#                  that additionally opens a native resource through
+#                  cap_wasm_async.h and traps before closing it - the
+#                  "resource" column, gated on this kind, is what checks
+#                  cap_wasm's fault() released it instead of leaking it.
 REGISTER = [
     module("calculator-wasm", verbs="d.7 op.+ d.5 eq"),
     module("wasm-add", kind="raw", probe="add:2,3=5", trap="boom:1,0"),
+    module("wasm-caps-probe", kind="raw", probe="probe_sum:0,0=227"),
+    module("wasm-caps-resource", kind="resource", trap="boom:1,0"),
     module("cap-contract", kind="none",
            why="native: it runs the capability contract against the real "
                "capabilities on the device and ships no module"),
@@ -318,7 +326,7 @@ def uicheck(pid, doc, work):
 # --------------------------------------------------------------------------
 
 CHECKS = ["exports", "open", "lifecycle", "reopen", "determinism", "trap",
-          "ram", "lumilang", "ui"]
+          "ram", "lumilang", "ui", "resource"]
 
 
 def run_one(entry, driver, work, verbose):

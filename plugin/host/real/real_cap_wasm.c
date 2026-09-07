@@ -1,5 +1,6 @@
 /* @req PLG-21
  * @req PLG-29
+ * @req PLG-38
  * The `wasm` capability on the host, over the same interpreter the device runs.
  *
  * plugin/host/fakes/fake_cap_wasm.c states the bound this file exists to
@@ -29,8 +30,10 @@
  *                          ESP_ERR_INVALID_ARG; ESP_FAIL when the runtime is
  *                          not up. Publishes cap_wasm_text alongside whatever
  *                          it was handed, under the module name "env", with
- *                          the same three WAMR signatures - "()", "($)" and
- *                          "(*~)i"
+ *                          the same five WAMR signatures - "()", "($)",
+ *                          "()i", "($)i" and "(*~)i" (PLG-38's three
+ *                          value-returning shapes are the last three; the
+ *                          first two are calculator-wasm's original pair)
  *   cap_wasm_open          brings the runtime up itself, copies the image
  *                          because the loader writes into it, and answers
  *                          NULL for anything that does not load, does not
@@ -77,6 +80,12 @@ struct cap_wasm_app {
     char              *text;    /* the last document copied out, ours to free */
     uint32_t           text_cap;
     bool               faulted;
+    /* PLG-38: mirrors cap_wasm.c's own field - see cap_wasm.h's comment on
+     * cap_wasm_track() for the two-slot bound. */
+    struct {
+        void                *resource;
+        cap_wasm_release_fn  release;
+    } res[CAP_WASM_MAX_RESOURCES];
 };
 
 static bool s_up;
@@ -91,6 +100,9 @@ static NativeSymbol s_natives[MAX_HOST + 1];   /* +1 for cap_wasm_text */
  * flight, and here that is true because a host test is one thread rather than
  * because a worker enforces it. */
 static const char *s_pending;
+
+/* Mirrors cap_wasm.c's s_current_app: cap_wasm_current_app(). */
+static cap_wasm_app_t *s_current_app;
 
 static int32_t h_text(wasm_exec_env_t env, char *buf, uint32_t cap)
 {
@@ -121,6 +133,30 @@ static void h_s(wasm_exec_env_t env, const char *s)
     if (f) {
         f(s ? s : "");
     }
+}
+
+/* PLG-38's three value-returning shapes; see cap_wasm.c's own copy of these
+ * for why they exist. Mirrored rather than shared because this whole file is
+ * the host's copy of the device's WAMR glue, not a shared source. */
+static int32_t h_i(wasm_exec_env_t env)
+{
+    cap_wasm_host_i_fn f = (cap_wasm_host_i_fn) wasm_runtime_get_function_attachment(env);
+    return f ? f() : 0;
+}
+
+static int32_t h_si(wasm_exec_env_t env, const char *s)
+{
+    cap_wasm_host_si_fn f = (cap_wasm_host_si_fn) wasm_runtime_get_function_attachment(env);
+    return f ? f(s ? s : "") : 0;
+}
+
+static int32_t h_buf(wasm_exec_env_t env, char *buf, uint32_t cap)
+{
+    cap_wasm_host_buf_fn f = (cap_wasm_host_buf_fn) wasm_runtime_get_function_attachment(env);
+    if (!f || !buf || cap == 0) {
+        return 0;
+    }
+    return f(buf, cap);
 }
 
 /* ---- up --------------------------------------------------------------- */
@@ -171,6 +207,18 @@ esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n)
         case CAP_WASM_HOST_S:
             s_natives[i].func_ptr = (void *) h_s;
             s_natives[i].signature = "($)";
+            break;
+        case CAP_WASM_HOST_I:
+            s_natives[i].func_ptr = (void *) h_i;
+            s_natives[i].signature = "()i";
+            break;
+        case CAP_WASM_HOST_SI:
+            s_natives[i].func_ptr = (void *) h_si;
+            s_natives[i].signature = "($)i";
+            break;
+        case CAP_WASM_HOST_BUF:
+            s_natives[i].func_ptr = (void *) h_buf;
+            s_natives[i].signature = "(*~)i";
             break;
         default:
             return ESP_ERR_INVALID_ARG;
@@ -249,6 +297,57 @@ bool cap_wasm_faulted(const cap_wasm_app_t *app)
     return app ? app->faulted : true;
 }
 
+/* ---- resources (PLG-38) - mirrors cap_wasm.c's own copy ----------------- */
+
+esp_err_t cap_wasm_track(cap_wasm_app_t *app, void *resource,
+                         cap_wasm_release_fn release)
+{
+    if (!app || !release) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (int i = 0; i < CAP_WASM_MAX_RESOURCES; i++) {
+        if (!app->res[i].release) {
+            app->res[i].resource = resource;
+            app->res[i].release = release;
+            return ESP_OK;
+        }
+    }
+    return ESP_ERR_NO_MEM;
+}
+
+void cap_wasm_untrack(cap_wasm_app_t *app, void *resource)
+{
+    if (!app) {
+        return;
+    }
+    for (int i = 0; i < CAP_WASM_MAX_RESOURCES; i++) {
+        if (app->res[i].release && app->res[i].resource == resource) {
+            app->res[i].release = NULL;
+            app->res[i].resource = NULL;
+            return;
+        }
+    }
+}
+
+cap_wasm_app_t *cap_wasm_current_app(void)
+{
+    return s_current_app;
+}
+
+static void release_resources(cap_wasm_app_t *app)
+{
+    for (int i = 0; i < CAP_WASM_MAX_RESOURCES; i++) {
+        cap_wasm_release_fn fn = app->res[i].release;
+        if (!fn) {
+            continue;
+        }
+        void *resource = app->res[i].resource;
+        app->res[i].release = NULL;
+        app->res[i].resource = NULL;
+        fn(resource);
+    }
+}
+
 /* One place decides that an app is finished, so every entry point agrees about
  * it. The exception is cleared off the instance because leaving it set makes
  * WAMR refuse the teardown path too; the flag stays, so nothing calls into it
@@ -260,6 +359,7 @@ static void fault(cap_wasm_app_t *app, const char *fn)
             "the panel is not\n", fn, ex ? ex : "(no exception recorded)");
     app->faulted = true;
     wasm_runtime_clear_exception(app->inst);
+    release_resources(app);
 }
 
 static wasm_function_inst_t entry(cap_wasm_app_t *app, const char *fn)
@@ -285,10 +385,13 @@ int32_t cap_wasm_call_i32(cap_wasm_app_t *app, const char *fn,
         return 0;
     }
     uint32_t argv[2] = { (uint32_t) a, (uint32_t) b };
+    s_current_app = app;
     if (!wasm_runtime_call_wasm(app->env, f, 2, argv)) {
         fault(app, fn);
+        s_current_app = NULL;
         return 0;
     }
+    s_current_app = NULL;
     if (ok) {
         *ok = true;
     }
@@ -304,10 +407,13 @@ static bool typed(cap_wasm_app_t *app, const char *fn, uint32_t n_res,
     if (!f) {
         return false;
     }
+    s_current_app = app;
     if (!wasm_runtime_call_wasm_a(app->env, f, n_res, n_res ? res : NULL, 0, NULL)) {
         fault(app, fn);
+        s_current_app = NULL;
         return false;
     }
+    s_current_app = NULL;
     return true;
 }
 
@@ -395,6 +501,7 @@ void cap_wasm_close(cap_wasm_app_t *app)
     if (!app) {
         return;
     }
+    release_resources(app);
     if (app->env) {
         wasm_runtime_destroy_exec_env(app->env);
     }

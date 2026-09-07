@@ -1,4 +1,4 @@
-idf_component_register(SRCS "cap_wasm.c" INCLUDE_DIRS "include"
+idf_component_register(SRCS "cap_wasm.c" "cap_wasm_async.c" INCLUDE_DIRS "include"
                        REQUIRES espressif__wasm-micro-runtime pthread esp_timer)
 
 # Make WAMR say what an allocation is for. Without this the linear memory
