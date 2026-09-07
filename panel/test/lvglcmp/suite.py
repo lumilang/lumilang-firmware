@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The lvglcmp suite: one command, a stable output, and a ratchet.
 
-    python3 panel/test/lvglcmp/suite.py run   <bindir> [--json OUT]
-    python3 panel/test/lvglcmp/suite.py check <bindir> [--baseline F] [--update]
+    python3 panel/test/lvglcmp/suite.py run   <bindir> [--json OUT] [--no-ir]
+    python3 panel/test/lvglcmp/suite.py check <bindir> [--baseline F] [--update] [--no-ir]
     python3 panel/test/lvglcmp/suite.py record <results.json>
 
 `run` measures every scenario in scenarios.json for every arm that scenario
@@ -11,6 +11,18 @@ result against the committed baseline, exiting non-zero when a figure has got
 worse by more than its threshold - which is what makes this a suite rather
 than a report. `record` renders a benchmarks/*.yml in the shape MEASURING.md
 asks for.
+
+`--no-ir` skips the one metric that needs valgrind. Everything CAP-3 actually
+bounds - the framebuffer digest identity and ram_peak/ram_live/pool_used/
+pool_max - comes from running the binary directly (see `measure()`) and never
+touches valgrind; only `ir`, a separate instruction-count profile, does. CI's
+`lvglcmp ratchet (CAP-3)` job (.github/workflows/build.yml) runs with this
+flag because neither runner pool has valgrind installed (checked on the live
+pods, 2026-09-07 - it is mounted into lab pods from a PVC, not into a CI
+runner or ci/lib/pod.yml). This is a real, permanent narrowing of what that
+job attests, not a placeholder: it does not check CAP-3's instruction-count
+bounds, only its byte bounds and the digest identity. A full run, ir included,
+still needs a lab (`labctl tools rebuild` mounts /opt/labtools).
 
 WHAT IS MEASURED, AND THE BOUNDARY OF EACH FIGURE
 
@@ -200,7 +212,7 @@ def instructions(sc, binary, tmp):
     return None
 
 
-def measure(sc, arm, bindir, tmp):
+def measure(sc, arm, bindir, tmp, no_ir=False):
     binary = bindir / f"cmp.{arm}.os"
     fb = f"{tmp}/{sc['id']}.{arm}.fb"
     out, err, rc = sh(argv_for(sc, binary, tmp, fb))
@@ -219,7 +231,12 @@ def measure(sc, arm, bindir, tmp):
         "pool_biggest": pool[-1]["biggest"] if pool else None,
         "refused": bool(at(out, "REFUSED")),
     }
-    row["ir"] = instructions(sc, binary, tmp)
+    # None, not omitted: flatten() only keeps int values, so a skipped ir
+    # simply does not appear in this run's figures. check() is what has to
+    # know why - see its own no_ir argument - because a key baseline has and
+    # this run does not is normally "no longer measured", the real regression
+    # #269's own diagnosis is about, and --no-ir must not be misread as that.
+    row["ir"] = None if no_ir else instructions(sc, binary, tmp)
     return row
 
 
@@ -257,14 +274,26 @@ def sections(bindir, arm):
     return own
 
 
-def run(bindir, quick=False):
+def need_valgrind_unless_no_ir(no_ir):
+    """The one branch --no-ir adds to run() - pulled out so run() itself
+    stays at its baselined complexity (tools/complexity-baseline.json)."""
+    if no_ir:
+        sys.stderr.write(
+            "lvglcmp: --no-ir set, instruction counts are not measured this "
+            "run (no valgrind here) - digest identity and ram_peak/ram_live/"
+            "pool_used/pool_max, which is what CAP-3 bounds, still are.\n")
+    else:
+        need_valgrind()
+
+
+def run(bindir, quick=False, no_ir=False):
     tmp = "/tmp/lvglcmp-suite"
     Path(tmp).mkdir(parents=True, exist_ok=True)
     plan = json.loads(SCENARIOS.read_text())["scenarios"]
     if quick:
         plan = plan[:4]
 
-    need_valgrind()
+    need_valgrind_unless_no_ir(no_ir)
     have = [a for a in ("lumilang", "raw", "fastpath")
             if (bindir / f"cmp.{a}.os").exists()]
     for a in have:
@@ -285,7 +314,7 @@ def run(bindir, quick=False):
         arms = [a for a in sc["arms"] if a in have]
         if not arms:
             continue
-        row = {a: measure(sc, a, bindir, tmp) for a in arms}
+        row = {a: measure(sc, a, bindir, tmp, no_ir) for a in arms}
         res["scenarios"][sc["id"]] = {"why": sc["why"], "arms": row}
 
         # The premise. Two or more arms drawing one screen must produce one
@@ -331,14 +360,24 @@ def flatten(res):
     return flat
 
 
-def check(res, baseline):
+def check(res, baseline, no_ir=False):
     """Worse by more than its threshold is a failure; better is reported.
 
     A missing key is reported and not failed - adding a scenario should not
     go red - but a key that used to exist and does not any more IS a failure,
     because that is how a suite quietly stops covering something.
+
+    `no_ir` is the one deliberate exception: every `ir` key IS in the
+    baseline and is NOT in this run, on purpose, because nothing measured it
+    (see `run()`). Without this the two would be indistinguishable and every
+    --no-ir run would fail on 24+ figures it was never asked to keep -
+    exactly the "gone missing" signature #269 is about, produced by the
+    wrong cause. The baseline itself is untouched; a run with valgrind still
+    checks `ir` against the very same file.
     """
     now, was = flatten(res), baseline["figures"]
+    if no_ir:
+        was = {k: v for k, v in was.items() if not k.endswith("/ir")}
     regressed, improved, gone, new = [], [], [], []
     for k, old in was.items():
         if k not in now:
@@ -360,7 +399,21 @@ def check(res, baseline):
     return regressed, improved, gone, new
 
 
-def main():
+def refuse_update_with_no_ir(no_ir):
+    """The one branch --no-ir adds to main() - pulled out for the same
+    reason as need_valgrind_unless_no_ir: main() stays at its baselined
+    complexity. --update with --no-ir would write a baseline missing every
+    ir figure, silently deleting them for anyone who runs with valgrind."""
+    if no_ir:
+        sys.exit("--update with --no-ir would write a baseline missing "
+                  "every ir figure, silently deleting them for anyone "
+                  "who runs with valgrind. Record from a run that has "
+                  "valgrind, not from CI's --no-ir run.")
+
+
+def build_argparser():
+    """Pulled out of main() so an added flag's help text is not, itself, a
+    line count main() has to spend against tools/complexity-baseline.json."""
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mode", choices=("run", "check", "record", "markdown"))
@@ -380,7 +433,16 @@ def main():
                                   "results file's header")
     ap.add_argument("--quick", action="store_true",
                     help="the first four scenarios only")
-    a = ap.parse_args()
+    ap.add_argument("--no-ir", action="store_true",
+                    help="run/check: skip the valgrind-dependent instruction "
+                         "count. Everything CAP-3 bounds - the digest "
+                         "identity and the byte figures - does not need "
+                         "valgrind; see the module docstring.")
+    return ap
+
+
+def main():
+    a = build_argparser().parse_args()
 
     if a.mode == "record":
         print(record(json.loads(Path(a.arg).read_text())))
@@ -399,7 +461,7 @@ def main():
             print(md)
         return 0
 
-    res = run(Path(a.arg), a.quick)
+    res = run(Path(a.arg), a.quick, a.no_ir)
     if a.sha:
         res["sha"] = a.sha
     if a.json:
@@ -419,6 +481,7 @@ def main():
         return 1 if res.get("pending_done") else 0
 
     if a.update:
+        refuse_update_with_no_ir(a.no_ir)
         Path(a.baseline).write_text(json.dumps(
             {"taken": res["taken"], "tier": res["tier"],
              "figures": flatten(res)}, indent=1, sort_keys=True) + "\n")
@@ -426,7 +489,7 @@ def main():
         return 0
 
     base = json.loads(Path(a.baseline).read_text())
-    regressed, improved, gone, new = check(res, base)
+    regressed, improved, gone, new = check(res, base, a.no_ir)
     for label, rows in (("REGRESSED", regressed), ("improved", improved),
                         ("no longer measured", gone), ("new", new)):
         if rows:
