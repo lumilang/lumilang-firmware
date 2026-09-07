@@ -12,7 +12,22 @@
 
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+
+/* On the host, plugin/host/shim/freertos/task.h declares these five; a
+ * real target's freertos/task.h is the genuine FreeRTOS header and knows
+ * nothing about them. Declared here so this file compiles against either
+ * one - plugin/plugins/calc-conformance/host_tasks_device.c is where the
+ * device side gets a body (issue #264 class of break, calc-conformance's
+ * own: FreeRTOS.h/task.h ordering was the first thing stopping this file
+ * from compiling on-target; these five were the second, masked by it).
+ */
+int      host_task_pump(void);
+int      host_task_pending(void);
+void     host_task_refuse(int n);
+int      host_task_created(void);
+uint64_t host_task_stack_bytes(void);
 
 /* The renderer, recording. On the panel this is lumilang_render() behind
  * app_render(); in tier 2 the same hook also calls the real renderer. */
@@ -82,8 +97,6 @@ int hp_pump(void) { return host_task_pump(); }
 
 int hp_tasks_pending(void) { return host_task_pending(); }
 
-int      host_task_created(void);
-uint64_t host_task_stack_bytes(void);
 int      hp_tasks_created(void)     { return host_task_created(); }
 uint64_t hp_task_stack_bytes(void)  { return host_task_stack_bytes(); }
 

@@ -11,6 +11,7 @@ set(HOSTCORE "${HERE}/../../host/core")
 
 idf_component_register(
     SRCS "conformance.c" "conf_native.c" "conf_wasm.c" "host_clock.c"
+         "host_tasks_device.c"
          "${HOSTCORE}/host_plug.c"
     INCLUDE_DIRS "." "${HOSTCORE}"
     REQUIRES plug esp_timer)
