@@ -37,6 +37,7 @@
 #include "ctrl_channel.h"
 
 #include "app.h"
+#include "pluginfs_esp_selftest.h"
 
 #if PANEL_SIM
 #include "board.h"
@@ -520,6 +521,10 @@ void app_main(void)
         return;
     }
 #endif
+
+    /* A no-op call in every build but one - see pluginfs_esp_selftest.h.
+     * @req PLG-44 */
+    pluginfs_esp_selftest_run();
 
     /* What this image is, and which set it is. PLG-5 puts the set identifier
      * in the version string, so a panel can say what it is running without

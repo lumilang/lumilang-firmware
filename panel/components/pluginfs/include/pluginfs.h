@@ -365,7 +365,10 @@ extern "C" {
  * gets to use as it sees fit (e.g. mbedtls_sha256_context, ~100 bytes; the
  * host test's non-cryptographic mock digest uses far less). Sized with
  * headroom for a real SHA-256 context so a future real digest_ops swaps in
- * with no struct change here. */
+ * with no struct change here - true for mbedtls_sha256_context, not for
+ * this pinned IDF's larger tf-psa-crypto psa_hash_operation_t (PLG-44's
+ * panel/main/pluginfs_esp_selftest.c hits this and stores a heap-allocated
+ * operation's pointer here instead). */
 #define PLUGINFS_DIGEST_STATE_LEN 128u
 
 #define PLUGINFS_FLAG_OCCUPIED           (1u << 0)
@@ -431,11 +434,23 @@ typedef struct {
  * panel/test/'s mock uses a small, deterministic non-cryptographic hash -
  * enough to prove the allocator's own logic without a crypto dependency in
  * a host-only test. `state` is caller-allocated (PLUGINFS_DIGEST_STATE_LEN
- * bytes, zeroed or not - `init` must not assume either). */
+ * bytes, zeroed or not - `init` must not assume either).
+ *
+ * `abort` is optional (NULL is fine) cleanup for a session that closes
+ * *without* ever calling `final()` - pluginfs_write_abort() and
+ * pluginfs_write_end()'s short-write rejection are both this shape: `init`
+ * already ran, so any resource it acquired (the PSA-backed ops this
+ * project's own ESP self-test wires in heap-allocates a
+ * `psa_hash_operation_t`, since it does not fit PLUGINFS_DIGEST_STATE_LEN
+ * in this pinned IDF - see pluginfs_esp_selftest.c) needs releasing exactly
+ * as `final()` would, just without producing a digest. An implementation
+ * with nothing to release (the host mock; a fixed-size in-place context)
+ * leaves this NULL. */
 typedef struct {
     void (*init)(uint8_t state[PLUGINFS_DIGEST_STATE_LEN]);
     void (*update)(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], const void *data, size_t len);
     void (*final)(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], uint8_t out[PLUGINFS_SHA256_LEN]);
+    void (*abort)(uint8_t state[PLUGINFS_DIGEST_STATE_LEN]);
 } pluginfs_digest_ops_t;
 
 /* The stand-in for "stop every running plugin instance before we move
@@ -527,7 +542,13 @@ pluginfs_err_t pluginfs_write_begin(pluginfs_t *fs, const char *plugin_id, const
  * (total_length - written)`, which cannot itself overflow, deliberately not
  * `written + len > total_length` (which can, for a large enough len). Lazily
  * erases whichever blocks this chunk newly reaches, then writes it and folds
- * it into the running digest. */
+ * it into the running digest.
+ *
+ * PLUGINFS_ERR_IO (the backend's erase or write failed) leaves the session
+ * open, unlike every other error this file returns - the caller must call
+ * pluginfs_write_abort() to release it (panel/main/pluginfs_esp_selftest.c's
+ * phase0_install() does exactly this); otherwise fs->busy and the open
+ * digest state stay held until the device reboots. */
 pluginfs_err_t pluginfs_write_chunk(pluginfs_t *fs, pluginfs_write_handle_t *handle, const void *buf, uint32_t len);
 
 /* Finalizes the session: rejects (leaving the dirty entry on flash for the

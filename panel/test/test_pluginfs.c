@@ -532,6 +532,65 @@ static void test_checksum_mismatch_rejected(void) {
     pluginfs_mock_free(&m);
 }
 
+/* A digest_ops with a `.abort` op, so pluginfs.c's digest_release() calls
+ * are actually exercised somewhere in this host suite - pluginfs_mock_digest
+ * itself has nothing to release and leaves `.abort` NULL (by its own
+ * documented contract), so without this spy the non-NULL branch of every
+ * `if (digest->abort != NULL)` in pluginfs.c would be covered by nothing
+ * but a real ESP32 boot. init/update/final just delegate to the mock's own
+ * (state layout-compatible) implementation; only abort is new. */
+static int g_spy_abort_calls = 0;
+
+static void spy_digest_abort(uint8_t state[PLUGINFS_DIGEST_STATE_LEN]) {
+    (void) state;
+    g_spy_abort_calls++;
+}
+
+static pluginfs_digest_ops_t g_spy_digest;
+
+static void init_spy_digest(void) {
+    g_spy_digest = pluginfs_mock_digest;
+    g_spy_digest.abort = spy_digest_abort;
+}
+
+static void test_digest_abort_called_on_write_abort_and_short_write(void) {
+    init_spy_digest();
+
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    pluginfs_mock_init(&m, TEST_TOTAL_BLOCKS);
+    pluginfs_mock_backend(&m);
+    CHECK_EQ(pluginfs_format(&m.backend, TEST_TOTAL_BLOCKS), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_mount(&fs, &m.backend, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &g_spy_digest), PLUGINFS_OK);
+
+    uint8_t data[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(data, sizeof(data), 40);
+
+    /* pluginfs_write_abort() must call digest->abort(). */
+    pluginfs_write_handle_t *h = NULL;
+    g_spy_abort_calls = 0;
+    CHECK_EQ(pluginfs_write_begin(&fs, "a", "a.bin", sizeof(data), "1", NULL, NULL, NULL, &h), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_chunk(&fs, h, data, 100), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_abort(&fs, h), PLUGINFS_OK);
+    CHECK_EQ(g_spy_abort_calls, 1);
+
+    /* pluginfs_write_end()'s short-write rejection must also call it - the
+     * session ends here without ever reaching final(), same as abort. */
+    g_spy_abort_calls = 0;
+    CHECK_EQ(pluginfs_write_begin(&fs, "b", "b.bin", sizeof(data), "1", NULL, NULL, NULL, &h), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_chunk(&fs, h, data, 100), PLUGINFS_OK); /* short of sizeof(data) on purpose */
+    CHECK_EQ(pluginfs_write_end(&fs, h), PLUGINFS_ERR_INVALID);
+    CHECK_EQ(g_spy_abort_calls, 1);
+
+    /* A normal, fully-written session reaches final() instead - abort must
+     * NOT also fire there. */
+    g_spy_abort_calls = 0;
+    CHECK_EQ(write_whole(&fs, "c", "c.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(g_spy_abort_calls, 0);
+
+    pluginfs_mock_free(&m);
+}
+
 static void test_write_abort_frees_immediately(void) {
     pluginfs_mock_t m;
     pluginfs_t fs;
@@ -941,6 +1000,7 @@ int main(void) {
     test_chunk_size_independence();
     test_length_mismatch_rejected();
     test_checksum_mismatch_rejected();
+    test_digest_abort_called_on_write_abort_and_short_write();
     test_write_abort_frees_immediately();
     test_write_begin_rejected_while_session_open();
     test_busy_rejects_other_mutating_calls();

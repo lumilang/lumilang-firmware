@@ -720,12 +720,24 @@ pluginfs_err_t pluginfs_write_chunk(pluginfs_t *fs, pluginfs_write_handle_t *han
     return PLUGINFS_OK;
 }
 
+/* Shared by pluginfs_write_end()'s short-write rejection and
+ * pluginfs_write_abort() - both close a session that never reaches
+ * final(), so whatever init() acquired needs releasing the same way
+ * final() would (see pluginfs.h's comment on pluginfs_digest_ops_t.abort).
+ * A no-op for a digest_ops with nothing to release (abort == NULL). */
+static void digest_release(const pluginfs_digest_ops_t *digest, uint8_t state[PLUGINFS_DIGEST_STATE_LEN]) {
+    if (digest->abort != NULL) {
+        digest->abort(state);
+    }
+}
+
 pluginfs_err_t pluginfs_write_end(pluginfs_t *fs, pluginfs_write_handle_t *handle) {
     if (fs == NULL || handle != &fs->session || !fs->busy) {
         return PLUGINFS_ERR_INVALID;
     }
     pluginfs_write_handle_t *h = &fs->session;
     if (h->written != h->total_length) {
+        digest_release(fs->digest, h->digest_state);
         fs->busy = false;
         return PLUGINFS_ERR_INVALID; /* short write; dirty entry left for the mount reclaim scan */
     }
@@ -773,6 +785,7 @@ pluginfs_err_t pluginfs_write_abort(pluginfs_t *fs, pluginfs_write_handle_t *han
     if (fs == NULL || handle != &fs->session || !fs->busy) {
         return PLUGINFS_ERR_INVALID;
     }
+    digest_release(fs->digest, fs->session.digest_state);
     pluginfs_err_t err = commit_without_index(fs, fs->session.new_idx); /* best-effort immediate reclaim */
     fs->busy = false;
     return err; /* even on failure, busy is cleared - the next mount's reclaim scan finishes the job */
