@@ -46,6 +46,25 @@ evidence instead of following the rule, for no operational gain. State the
 rule plainly; the incident, the report and the numbers belong in
 `decisions.md` or a report, not in the instruction that acts on them.
 
+## Write it lean, not just cleaned up later
+
+The rules above have so far been applied as a cleanup pass, after content
+already grew (PRs #308, #312, #313; `.claude/skills/doc-diet/SKILL.md` is
+that procedure, for when debt has already piled up). Apply them when writing
+new prose instead, and there is less to clean up next time:
+
+- **Enumerable content is a table or a list, not a paragraph.** A new
+  `SKILL.md` section, a `CLAUDE.md` paragraph, a constraint list — if it's a
+  key, a value or a constraint, write it as a table or list from the start;
+  don't draft prose and compact it afterward.
+- **A figure that will drift states the trend, not the exact number** —
+  "roughly halves," "an order of magnitude" — unless a decision is sized
+  against it (a RAM/byte budget, a node-count threshold), which stays exact.
+- **Grep before restating.** Before writing a fact down, check whether it's
+  already stated elsewhere in the tree; link to it instead of writing it a
+  second time — "Link, don't duplicate" above, applied while writing rather
+  than while auditing.
+
 ## Practice what it states
 
 This page is linked from `CLAUDE.md`'s "Writing" section in one line, not
