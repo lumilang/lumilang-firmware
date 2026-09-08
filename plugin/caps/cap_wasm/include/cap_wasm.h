@@ -119,7 +119,14 @@ esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n);
  * NULL if it does not load, does not instantiate, or does not fit.
  * `heap_bytes` may be 0, and for the plugin contract it should be: a module
  * needs no heap of its own, because a string travelling inwards lands in a
- * buffer the module supplies rather than one the host allocates. */
+ * buffer the module supplies rather than one the host allocates.
+ *
+ * Where the bytes live is not this function's business - flash, or a buffer
+ * somebody filled - but *what* they are is: anything not starting with the
+ * eight-byte WebAssembly header is refused here, by name, before the runtime
+ * is asked. And a module whose stack bounds cannot be established is refused
+ * too, at open rather than at its first call. Both refusals matter more the
+ * less the caller knows about where the bytes came from. */
 cap_wasm_app_t *cap_wasm_open(const uint8_t *module, size_t len,
                               uint32_t stack_bytes, uint32_t heap_bytes);
 

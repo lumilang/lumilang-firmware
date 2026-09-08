@@ -16,11 +16,17 @@
  * order. Only the clock differs, and only because on a device it advances by
  * itself.
  *
- * Both suites are the same file - plugin/plugins/calculator/test_calculator.c -
- * included twice with CALC_ID set differently. Neither copy knows which kind of
- * plugin it is driving, because the checks reach a plugin only through
+ * Every suite is the same file - plugin/plugins/calculator/test_calculator.c -
+ * included once per arm with CALC_ID set differently. No copy knows which kind
+ * of plugin it is driving, because the checks reach a plugin only through
  * hostplug.h and never name an entry point. That is what lets "the module is
  * indistinguishable from the plugin it replaces" be a thing a machine decides.
+ *
+ * The wasm-host image runs the suite twice: once against the module the image
+ * carries (calc_suite_host, the ordinary boot path) and once against a heap
+ * buffer this test copies the same bytes into and hands to wasm_host_module()
+ * (calc_suite_pushed, conf_pushed.c) - the byte-provider seam PLG-12's own PR
+ * left with no caller and no test.
  *
  * It runs from init(), before anything is on screen, and re-enters
  * plug_start_all() through hp_boot(); the guard below is what stops that being
@@ -37,6 +43,8 @@
 
 int calc_suite_native(void);
 int calc_suite_wasm(void);
+int calc_suite_host(void);
+int calc_suite_pushed(void);
 
 static bool s_ran;
 
@@ -71,6 +79,20 @@ static esp_err_t init(void)
     if (composed_with("calculator-wasm")) {
         which = "calculator-wasm";
         rc = calc_suite_wasm();
+    } else if (composed_with("wasm-host")) {
+        which = "wasm-host";
+        rc = calc_suite_host();
+        /* wasm_host_module() has no other caller anywhere in the tree - this
+         * is the seam PLG-12's own PR left untested. calc_suite_pushed()
+         * resets the tally itself before it runs, so this suite's own
+         * @@CONF line counts its own twenty checks, not forty. */
+        int rc2 = calc_suite_pushed();
+        printf("@@CONF {\"id\":\"wasm-host-pushed\",\"failures\":%d,\"pass\":%s}\n",
+               rc2, rc2 == 0 ? "true" : "false");
+        /* Combine, don't overwrite: if both arms fail, the final @@CONF line
+         * below must still count the embedded arm's own failures rather than
+         * silently discarding them in favour of the pushed arm's count. */
+        rc += rc2;
     } else if (composed_with("calculator")) {
         which = "calculator";
         rc = calc_suite_native();

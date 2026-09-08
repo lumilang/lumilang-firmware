@@ -86,6 +86,11 @@
 
 static const char *TAG = "cap.wasm";
 
+/* WebAssembly's page, and therefore the size a linear memory takes when the
+ * module's link line left the runtime nothing to shrink. It is a reporting
+ * threshold here and not a limit: see do_open(). */
+#define WASM_PAGE_BYTES 65536
+
 /* Whether the loader needs a writable image: see the header comment. A build
  * that configures the classic interpreter gets the copy back. */
 #ifndef CAP_WASM_COPY_IMAGE
@@ -584,17 +589,25 @@ static mark_t mark(void)
 static void report_open(size_t len, const mark_t *t0, const mark_t *t1,
                         const mark_t *t2, const mark_t *t3)
 {
+    /* Linear memory actually allocated for this instantiate, against
+     * WASM_PAGE_BYTES: the same comparison the "did not shrink" warning
+     * above makes, carried here too as machine-readable fields so a caller
+     * (a test, a log scraper, the module host's own report) can read the
+     * verdict without parsing a log message. `shrunk` is true when the
+     * module's own link line left it smaller than a whole page. */
+    unsigned linmem = (unsigned) (t2->lin - t1->lin);
     printf("@@WASMOPEN {\"module\":%u,"
            "\"load\":{\"heap\":%d,\"rt\":%d,\"us\":%d},"
            "\"inst\":{\"heap\":%d,\"rt\":%d,\"lin\":%d,\"us\":%d},"
            "\"env\":{\"heap\":%d,\"rt\":%d,\"us\":%d},"
-           "\"total\":%d}\n",
+           "\"total\":%d,\"linmem\":%u,\"shrunk\":%s}\n",
            (unsigned) len,
            (int) (t0->heap - t1->heap), (int) (t1->rt - t0->rt), (int) (t1->us - t0->us),
-           (int) (t1->heap - t2->heap), (int) (t2->rt - t1->rt), (int) (t2->lin - t1->lin),
+           (int) (t1->heap - t2->heap), (int) (t2->rt - t1->rt), (int) linmem,
            (int) (t2->us - t1->us),
            (int) (t2->heap - t3->heap), (int) (t3->rt - t2->rt), (int) (t3->us - t2->us),
-           (int) (t0->heap - t3->heap));
+           (int) (t0->heap - t3->heap),
+           linmem, linmem < WASM_PAGE_BYTES ? "true" : "false");
 }
 
 static void do_open(void *arg)
@@ -655,6 +668,21 @@ static void do_open(void *arg)
         return;
     }
     t2 = mark();
+    /* Whether the module was linked so that its page is a declaration rather
+     * than an allocation, said out loud at the one moment the exact number
+     * exists. plugin/wasmcheck.py is a build-time gate and cannot see bytes
+     * that did not come through a build here; porting its opcode scan to the
+     * device would be real flash to buy a diagnosis whoever handed these bytes
+     * over already has. So this reports instead of validating: the penalty for
+     * getting the link line wrong is 53 KiB more than the module's neighbour,
+     * once, and the message names what would have to change (BIZ-2). */
+    if (t2.lin - t1.lin >= WASM_PAGE_BYTES) {
+        ESP_LOGW(TAG, "this module did not shrink: %u bytes of linear memory "
+                 "for a %u-byte module. Link it with --max-memory equal to "
+                 "--initial-memory and export __heap_base, __data_end and "
+                 "__stack_pointer (plugin/wasmcheck.py says which).",
+                 (unsigned) (t2.lin - t1.lin), (unsigned) j->len);
+    }
 #if CAP_WASM_ENV_SHARED
     if (!aux_bounds(app)) {
         ESP_LOGE(TAG, "no execution environment (%u bytes of stack)",
@@ -685,6 +713,24 @@ static void do_open(void *arg)
 cap_wasm_app_t *cap_wasm_open(const uint8_t *module, size_t len,
                               uint32_t stack_bytes, uint32_t heap_bytes)
 {
+    /* The eight bytes of header a WebAssembly module starts with, checked
+     * before anything is allocated or marshalled. WAMR checks them too and
+     * answers "magic header not detected"; what this adds is a refusal that
+     * names what it was actually handed, which stops mattering the day the
+     * bytes are a linker's and starts mattering the day they are a caller's. */
+    static const uint8_t HEADER[8] = { 0x00, 'a', 's', 'm', 0x01, 0x00, 0x00, 0x00 };
+    if (!module || len < sizeof(HEADER)
+        || memcmp(module, HEADER, sizeof(HEADER)) != 0) {
+        if (module && len >= 4) {
+            ESP_LOGE(TAG, "not a WebAssembly module: %u bytes starting "
+                     "%02x %02x %02x %02x", (unsigned) len,
+                     module[0], module[1], module[2], module[3]);
+        } else {
+            ESP_LOGE(TAG, "not a WebAssembly module: %u bytes at %p",
+                     (unsigned) len, (const void *) module);
+        }
+        return NULL;
+    }
     if (cap_wasm_up() != ESP_OK) {
         return NULL;
     }

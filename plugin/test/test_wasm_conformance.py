@@ -76,6 +76,12 @@ def module(pid, kind="contract", verbs=None, probe=None, trap=None, why=None):
 #                  cap_wasm's fault() released it instead of leaking it.
 REGISTER = [
     module("calculator-wasm", verbs="d.7 op.+ d.5 eq"),
+    # The generic host's module is the calculator's, built from the
+    # calculator's source with the calculator's link line, so it is held to
+    # exactly the same six checks. A difference here would mean the two had
+    # drifted into different modules, which is the one thing that would make
+    # "the host runs it identically" untestable.
+    module("wasm-host", verbs="d.7 op.+ d.5 eq"),
     module("wasm-add", kind="raw", probe="add:2,3=5", trap="boom:1,0"),
     module("wasm-caps-probe", kind="raw", probe="probe_sum:0,0=227"),
     module("wasm-caps-resource", kind="resource", trap="boom:1,0"),

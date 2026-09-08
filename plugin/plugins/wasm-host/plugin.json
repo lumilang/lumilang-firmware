@@ -1,0 +1,38 @@
+{
+  "plugin": 1,
+  "id": "wasm-host",
+  "version": "0.1.0",
+  "title": "Module host",
+  "kind": "app",
+  "component": "wasm_host",
+  "symbol": "wasm_host_api",
+  "icon": "",
+  "shape": "rect",
+  "summary": "Hosts a WebAssembly module whose bytes are an argument: the module this image carries by default, or a buffer a caller supplied.",
+  "requires": [
+    { "cap": "wasm", "range": "^0.2" }
+  ],
+  "provides": [],
+  "uses": [
+    {
+      "header": "esp_log.h",
+      "why": "The tag and level for this plugin's own diagnostics. Declared rather than free because a log line is exactly where a credential leaks (BIZ-4), so the list of plugins that can write one is worth being able to read. A `log` capability carrying the redaction rule would retire this entry across the fleet."
+    },
+    {
+      "header": "esp_system.h",
+      "why": "esp_get_free_heap_size(), read either side of opening and closing the module so that what an instance costs in RAM is a number in the log rather than an estimate. It is also what makes a pushed module's cost visible next to the composed one's, which is the comparison PLG-12's note asks for."
+    }
+  ],
+  "provenance": {
+    "origin": "generated",
+    "request": "generalise calculator_wasm.c into a module host with a byte-provider seam, so a module can come from the image or from a buffer somebody else filled",
+    "source": "plugin/plugins/wasm-host",
+    "tested_against": [
+      "plugin/plugins/calculator/test_calculator.c",
+      "plugin/test/test_wasm_conformance.py",
+      "plugin/test/test_boundaries.py"
+    ],
+    "note": "The shim is calculator-wasm's with the embedded blob replaced by a provider, so it is held to the same evidence: plugin/plugins/calc-conformance runs the native calculator's own twenty checks against this host on the device, and the module it carries is built from the calculator's source with the calculator's link line, so 'the same module' is true by construction rather than by inspection. What that does not cover is the provider being handed somebody else's bytes, because nothing in the tree has any yet: the default is the same call with a NULL, so there is no second code path, but the override itself is unexercised until a caller exists. Tier 1 cannot help - plugin/host/harness.py resolves EMBED_FILES by path and this plugin's module is a build product, so no host test can link this file today."
+  },
+  "runtime_bounds": "linear memory of the module's own data, held only between the first view() and stop(), plus a 512-byte note buffer. The module imports exactly two host functions, plug_refresh and plug_home, and can reach nothing else: no libc, no WASI, no capabilities - and that is true of a module the image carries and of one a caller supplied, because the import table does not depend on where the bytes came from."
+}
