@@ -27,10 +27,20 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "mbedtls/base64.h"
-#include "mbedtls/sha1.h"
-#include "mbedtls/sha256.h"
+/* IDF v6.1's mbedtls (v4, tf-psa-crypto) moved this public header under
+ * private/; mbedtls_sha256() itself is unchanged and still links - esp32s3's
+ * hardware-SHA config (esp_config.h) undefs MBEDTLS_SHA1_C but leaves
+ * MBEDTLS_SHA256_C alone. @req PLG-22 */
+#include "mbedtls/private/sha256.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
+/* SHA-1's legacy one-shot (mbedtls_sha1()) is compiled out entirely on a
+ * target with hardware SHA (esp_config.h undefs MBEDTLS_SHA1_C so the PSA
+ * accelerator driver is used instead) - psa_hash_compute() is the routed
+ * replacement; panel_ota_mqtt.c hit the same split for SHA-256 streaming
+ * and already established psa_crypto_init() runs at boot, no call needed
+ * here. @req PLG-22 */
+#include "psa/crypto.h"
 
 #include "cap_tcp.h"
 #include "cap_ws.h"
@@ -292,19 +302,19 @@ static bool upgrade(cap_ws_t *ws, const char *host, int port, const char *path,
         return false;
     }
 
-    /* Expected accept value: base64(sha1(key + GUID)). */
+    /* Expected accept value: base64(sha1(key + GUID)); `len` serves both calls below. */
     char cat[32 + sizeof(WS_GUID)];
     snprintf(cat, sizeof(cat), "%s%s", key, WS_GUID);
     uint8_t digest[20];
-    if (mbedtls_sha1((const unsigned char *) cat, strlen(cat), digest) != 0) {
+    size_t len = 0;
+    if (psa_hash_compute(PSA_ALG_SHA_1, (const uint8_t *) cat, strlen(cat), digest, sizeof(digest), &len) != PSA_SUCCESS) {
         return false;
     }
     char expect[40];
-    size_t elen = 0;
-    if (mbedtls_base64_encode((unsigned char *) expect, sizeof(expect), &elen, digest, 20) != 0) {
+    if (mbedtls_base64_encode((unsigned char *) expect, sizeof(expect), &len, digest, 20) != 0) {
         return false;
     }
-    expect[elen] = 0;
+    expect[len] = 0;
 
     /* Read the reply up to the blank line; whatever follows is frame data. */
     char *reply = malloc(HANDSHAKE_MAX + 1);
@@ -351,7 +361,7 @@ static bool upgrade(cap_ws_t *ws, const char *host, int port, const char *path,
                 while (*v == ' ' || *v == '\t') {
                     v++;
                 }
-                ok = strncmp(v, expect, elen) == 0;
+                ok = strncmp(v, expect, len) == 0;
                 break;
             }
             line = nl + 2;
