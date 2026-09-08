@@ -106,7 +106,63 @@ static void usage(void)
         "          [--version V] [--project NAME] [--settle MS] [--no-tree]\n"
         "          [--fresh] [--no-creds] [--ssid S] [--join|--no-join]\n"
         "          [--watchdog SECONDS]\n"
-        "          [--manifest URL=BODY] [--probation]\n");
+        "          [--manifest URL=BODY] [--probation] [--rotate]\n");
+}
+
+/* One frame's worth of forward motion: pump whatever the OS's own tasks are
+ * waiting on and advance the harness clock by one 30 fps tick. Every settle
+ * loop in this file wants exactly this. */
+static void pump_tick(void)
+{
+    host_task_pump();
+    host_clock_advance_us(33 * 1000);
+}
+
+/* `ms` milliseconds of pump_tick(), bounded by wall-clock time - the shape
+ * the boot settle loop below uses, minus that loop's own frame-count and
+ * heap-watermark bookkeeping, which nothing else in this file needs. */
+static void pump_ms(int ms)
+{
+    int64_t at = esp_timer_get_time() / 1000;
+    while (esp_timer_get_time() / 1000 - at < ms) {
+        pump_tick();
+    }
+}
+
+/* @req UI-18. What --rotate checks: the application-level half of a live
+ * rotation - lumilang's cached classification, whatever document is on the
+ * glass being told to lay out again - without a board (see the @@PANEL
+ * "classes" field before and after; ui_settings_event() calls
+ * plug_refresh() itself once the rotation is applied).
+ * The real entry point a finger reaches is ui_settings.c's "sys.orient"
+ * verb (the same string V_ORIENT names privately), not a hand-rolled call
+ * to panel_orient_apply_live(), so this is the shipped Rotate row's own
+ * code path, sheet or no sheet.
+ *
+ * Takes the flag and exits directly on failure, rather than being wrapped
+ * in `if (rotate)` with a `return 7` main() would have to check, so this
+ * one new flag costs main() no extra branch of its own - the same
+ * `_exit()`-on-failure idiom on_alarm() already uses above, for the same
+ * reason: nothing after the call in main() needs to run either way. */
+static void host_os_apply_rotate(bool rotate)
+{
+    if (!rotate) {
+        return;
+    }
+    if (!ui_settings_event("sys.orient")) {
+        fprintf(stderr, "--rotate: ui_settings_event(\"sys.orient\") "
+                        "said it has no handler for that verb\n");
+        exit(7);
+    }
+    /* Closed again, same as a person tapping out of settings: the app
+     * underneath is what this flag is actually asking about (UI-22 keeps it
+     * undrawn, not unchanged, while the sheet is up), and the sheet's own
+     * document redraws correctly regardless - it is one more
+     * lumilang_render_into() call, made on every settings action already. */
+    ui_settings_event("sys.close");
+    /* A second of settling, the same way the boot settle loop above does,
+     * so anything that ticks on its own gets the chance too. */
+    pump_ms(1000);
 }
 
 int main(int argc, char **argv)
@@ -149,6 +205,7 @@ int main(int argc, char **argv)
      * board carries its own pin map; this is where that number would arrive. */
     int max_nodes = 0;
     bool provisioned = true, creds = true, join = false, probation = false;
+    bool rotate = false;   /* @req UI-18; see host_os_apply_rotate() above. */
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -192,6 +249,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--no-join"))                 join = false;
         else if (!strcmp(a, "--probation"))               probation = true;
         else if (!strcmp(a, "--no-tree"))                 want_tree = 0;
+        else if (!strcmp(a, "--rotate"))                  rotate = true;
         else { usage(); return 2; }
     }
 
@@ -283,8 +341,7 @@ int main(int argc, char **argv)
         s_lv_biggest = (int) m.free_biggest_size;
         s_lv_total = (int) m.total_size;
         s_frame = frames;
-        host_task_pump();
-        host_clock_advance_us(33 * 1000);
+        pump_tick();
         frames++;
         if (frames > 100000) {
             fprintf(stderr, "os: the boot did not settle in %d frames\n", frames);
@@ -293,6 +350,8 @@ int main(int argc, char **argv)
     }
     host_task_pump();
     alarm(0);
+
+    host_os_apply_rotate(rotate);
 
     const plug_entry_t *app = app_id ? plug_open(app_id) : NULL;
     if (app_id && !app) {
@@ -319,11 +378,7 @@ int main(int argc, char **argv)
          * network picker starts its first scan a second and a half in, and a
          * picture of it taken before that is a picture of "Looking for
          * networks..." and nothing else. */
-        int64_t at = esp_timer_get_time() / 1000;
-        while (esp_timer_get_time() / 1000 - at < 2500) {
-            host_task_pump();
-            host_clock_advance_us(33 * 1000);
-        }
+        pump_ms(2500);
     }
 
     if (!host_board_rgb()) {

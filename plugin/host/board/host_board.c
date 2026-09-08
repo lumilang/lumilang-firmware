@@ -51,6 +51,15 @@ static lv_indev_t   *s_indev;
 static bool          s_backlight;
 static int           s_bl_changes;
 static char          s_shape[8] = "rect";
+/* @req UI-18. This tier's own live orientation, mirroring panel_display.c's
+ * s_cfg.swap_xy - there is no bus and no MADCTL here to be the fact instead,
+ * so this file has to be it. Exists so harness.py os --rotate can exercise
+ * panel_orient_apply_live() exactly as ui_settings.c's Rotate row does: the
+ * app-level consequences of a live rotation (lumilang's cached classification,
+ * whatever is on the glass being told to lay out again) are portable code
+ * and provable here; panel_display.c's own bus and DMA path is not, and nothing
+ * here claims otherwise. */
+static bool          s_swap_xy;
 
 /* LVGL hands back whatever LV_COLOR_DEPTH says, and on this project that is
  * 16. Converted here rather than configuring the host for 32, for the reason
@@ -196,31 +205,57 @@ esp_err_t panel_display_start(const panel_config_t *c)
 
 /* @req UI-18
  *
- * A fixed virtual framebuffer, same as board_qemu.c's rgb-bus case and for
- * the identical reason: nothing here ever reads swap_xy/mirror_x/mirror_y or
- * sends a MADCTL-shaped command to anything, so there is no live path to
- * offer and no live orientation to report. This tier boots straight into
- * whatever the scenario's board fixed at start, same as the bench. */
+ * True here, unlike board_qemu.c's rgb-bus refusal - and deliberately not
+ * mirroring it. There is no bus, no MADCTL and no touch controller on this
+ * tier, so the *driver* question board_qemu.c answers ("can this bus rotate
+ * live") does not apply to it either way. What this tier is for is the
+ * application-level half of UI-18: whether the app already on the glass, and
+ * anything it cached about the display's shape, gets told about a live
+ * resolution change - portable code, provable here with real host-compiled
+ * LVGL, and not the same claim as "this bus can rotate live" on either
+ * board_qemu.c or a real board. See harness.py os --rotate. */
 bool panel_orient_live_capable(const panel_config_t *c)
 {
     (void) c;
-    return false;
+    return true;
 }
 
 esp_err_t panel_orient_apply_live(bool swap_xy, bool mirror_x, bool mirror_y)
 {
-    (void) swap_xy;
     (void) mirror_x;
     (void) mirror_y;
-    return ESP_ERR_NOT_SUPPORTED;
+    /* Mirrors panel_display.c's own rule: LVGL's resolution moves only when
+     * swap_xy actually changes, and a 180-degree change (mirror bits only)
+     * touches none of this.
+     *
+     * s_w/s_h are kept in step with LVGL's own resolution here, unlike
+     * panel_display.c's real draw buffer (deliberately never resized - sized
+     * once at boot to the wider dimension, see its own comment on `span`) -
+     * but this needs no new allocation to do it: a width/height swap leaves
+     * the pixel count, and so s_rgb's byte size, unchanged. flush_cb() reads
+     * s_w fresh on every call, so swapping the two statics in place is the
+     * whole of it. */
+    if (swap_xy != s_swap_xy) {
+        int t = s_w;
+        s_w = s_h;
+        s_h = t;
+        lv_display_set_resolution(s_disp, s_w, s_h);
+    }
+    s_swap_xy = swap_xy;
+    return ESP_OK;
 }
 
 bool panel_orient_current(bool *swap_xy, bool *mirror_x, bool *mirror_y)
 {
-    (void) swap_xy;
-    (void) mirror_x;
-    (void) mirror_y;
-    return false;
+    /* mirror_x/mirror_y are always reported false: nothing in ui_settings.c's
+     * quarter-turn transform or in the finding this tier exists to check
+     * (lumilang's cached classification/layout after a resolution change) reads
+     * them, so tracking a second pair of statics here would be cost with no
+     * caller. */
+    if (swap_xy) *swap_xy = s_swap_xy;
+    if (mirror_x) *mirror_x = false;
+    if (mirror_y) *mirror_y = false;
+    return true;
 }
 
 void panel_display_backlight(bool on)
