@@ -4,5 +4,5 @@ idf_component_register(
     # One per face. Adding a fifth is a line here and a row in the table at
     # the top of clock_faces.c, and nothing else.
     EMBED_TXTFILES "halo.lumi.json" "orbit.lumi.json" "neonsweep.lumi.json"
-                   "classical.lumi.json"
+                   "recede.lumi.json" "classical.lumi.json"
 )

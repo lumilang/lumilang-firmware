@@ -38,6 +38,11 @@
 #define LV_COORD_TYPE_SPEC    (1 << LV_COORD_TYPE_SHIFT)
 #define LV_COORD_MAX          ((1 << LV_COORD_TYPE_SHIFT) - 1)
 #define LV_COORD_SET_SPEC(x)  ((int32_t) ((x) | LV_COORD_TYPE_SPEC))
+/* @req UI-29 - build_line_points() (lumilang_build.inc) reads this before
+ * treating `w`/`h` as pixels: real LVGL's own macro (lv_area.h), reproduced
+ * here for the same reason the rest of this block is - lumilang.c has to build
+ * against it. */
+#define LV_COORD_IS_SPEC(x)   (((x) & LV_COORD_TYPE_SPEC) != 0)
 
 #define LV_SIZE_CONTENT       LV_COORD_SET_SPEC(2001)
 #define LV_GRID_CONTENT       LV_COORD_SET_SPEC(2001)
@@ -62,6 +67,12 @@ int32_t lv_font_get_line_height(const lv_font_t *f);
 typedef struct lv_obj_class_t { const char *name; } lv_obj_class_t;
 extern const lv_obj_class_t lv_label_class;
 extern const lv_obj_class_t lv_arc_class;
+
+/* @req UI-29 - real LVGL's is float or int32_t depending on LV_USE_FLOAT;
+ * lumilang_build.inc only ever assigns it from an int, so either width types
+ * the calls the same. */
+typedef int32_t lv_value_precise_t;
+typedef struct { lv_value_precise_t x, y; } lv_point_precise_t;
 
 typedef struct lv_obj_t lv_obj_t;
 typedef struct lv_event_t lv_event_t;
@@ -141,8 +152,35 @@ typedef enum { LV_INDEV_STATE_RELEASED, LV_INDEV_STATE_PRESSED } lv_indev_state_
 typedef enum {
     LV_EVENT_ALL = 0,
     LV_EVENT_CLICKED = 1, LV_EVENT_LONG_PRESSED, LV_EVENT_VALUE_CHANGED,
-    LV_EVENT_SCROLL, LV_EVENT_DELETE
+    LV_EVENT_SCROLL, LV_EVENT_DELETE, LV_EVENT_DRAW_MAIN,
+    LV_EVENT_REFR_EXT_DRAW_SIZE
 } lv_event_code_t;
+
+lv_event_code_t lv_event_get_code(lv_event_t *e);
+/* @req UI-29 - line_draw_cb (lumilang_style.inc) reserves margin the same way
+ * lv_scale.c's own tick ring does (its own LV_EVENT_REFR_EXT_DRAW_SIZE
+ * handler): a stroke's rounded cap and clip-area rounding can paint a
+ * little outside the object's own declared box, and a plain lv_obj clips a
+ * custom draw to that box unless told otherwise. */
+void lv_event_set_ext_draw_size(lv_event_t *e, int32_t size);
+
+/* @req UI-29 - a `line` node draws itself directly (lumilang_build.inc's
+ * line_draw_cb, lumilang_style.inc), the same primitive LVGL's own lv_scale.c
+ * uses for its tick ring and lv_example_bar_6.c documents on a plain
+ * lv_obj: one lv_draw_line() per segment inside LV_EVENT_DRAW_MAIN, no
+ * custom lv_obj_class_t. `lv_layer_t` is opaque everywhere but inside
+ * LVGL's own draw code, so it stays opaque here too. */
+typedef struct lv_layer_t lv_layer_t;
+lv_layer_t *lv_event_get_layer(lv_event_t *e);
+
+typedef struct {
+    lv_point_precise_t p1, p2;
+    lv_color_t color;
+    int32_t width;
+    uint8_t round_start, round_end;
+} lv_draw_line_dsc_t;
+void lv_draw_line_dsc_init(lv_draw_line_dsc_t *dsc);
+void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 
 /* Style properties: only the four a lumilang document may put in a transition. */
 #define LV_STYLE_BG_COLOR      1
@@ -211,6 +249,7 @@ lv_obj_t *lv_switch_create(lv_obj_t *parent);
 void lv_obj_delete(lv_obj_t *o);
 void lv_obj_clean(lv_obj_t *o);
 void lv_obj_remove_style_all(lv_obj_t *o);
+void lv_obj_invalidate(lv_obj_t *o);
 
 /* The style-refresh switch. In real LVGL (9.4, lv_obj_style.c) this is one
  * global bool that gates lv_obj_refresh_style(), and the two places that turn
@@ -257,6 +296,13 @@ int32_t lv_obj_get_width(const lv_obj_t *o);
 int32_t lv_obj_get_height(const lv_obj_t *o);
 int32_t lv_obj_get_content_width(const lv_obj_t *o);
 int32_t lv_obj_get_content_height(const lv_obj_t *o);
+
+/* @req UI-29 - line_draw_cb (lumilang_style.inc) needs the object's LAYER-
+ * ABSOLUTE box: lv_draw_line() draws in the layer's own coordinate system,
+ * not the object's local one, the same fact lv_example_bar_6.c's
+ * lv_obj_get_coords(obj, &indic_area) call is there to get right. */
+typedef struct { int32_t x1, y1, x2, y2; } lv_area_t;
+void lv_obj_get_coords(const lv_obj_t *o, lv_area_t *coords);
 
 void lv_obj_set_flex_flow(lv_obj_t *o, lv_flex_flow_t f);
 void lv_obj_set_flex_align(lv_obj_t *o, lv_flex_align_t m, lv_flex_align_t c, lv_flex_align_t t);

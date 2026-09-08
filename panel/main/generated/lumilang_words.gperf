@@ -50,6 +50,8 @@ arc_from, LUMIK_ARC_FROM, LUMIVV_FREE, 0x00000000u
 arc_to, LUMIK_ARC_TO, LUMIVV_FREE, 0x00000000u
 arc_knob, LUMIK_ARC_KNOB, LUMIVV_FREE, 0x00000000u
 arc_mode, LUMIK_ARC_MODE, LUMIVV_FREE, 0x00000000u
+line_color, LUMIK_LINE_COLOR, LUMIVV_FREE, 0x00000000u
+line_w, LUMIK_LINE_W, LUMIVV_FREE, 0x00000000u
 w, LUMIK_W, LUMIVV_FREE, 0x00000000u
 h, LUMIK_H, LUMIVV_FREE, 0x00000000u
 min_w, LUMIK_MIN_W, LUMIVV_FREE, 0x00000000u
@@ -84,11 +86,23 @@ note, LUMIK_NOTE, LUMIVV_FREE, 0x00000000u
 gesture, LUMIK_GESTURE, LUMIVV_FREE, 0x00000000u
 text, LUMIK_TEXT, LUMIVV_FREE, 0x00000000u
 value, LUMIK_VALUE, LUMIVV_FREE, 0x00000000u
+points, LUMIK_POINTS, LUMIVV_FREE, 0x00000000u
+needle, LUMIK_NEEDLE, LUMIVV_FREE, 0x00000000u
+ticks, LUMIK_TICKS, LUMIVV_FREE, 0x00000000u
 disabled, LUMIK_DISABLED, LUMIVV_FREE, 0x00000000u
 children, LUMIK_CHILDREN, LUMIVV_FREE, 0x00000000u
 each, LUMIK_EACH, LUMIVV_FREE, 0x00000000u
 transition, LUMIK_TRANSITION, LUMIVV_FREE, 0x00000000u
 motion, LUMIK_MOTION, LUMIVV_FREE, 0x00000000u
+length, LUMIK_LENGTH, LUMIVV_FREE, 0x00000000u
+from, LUMIK_FROM, LUMIVV_FREE, 0x00000000u
+to, LUMIK_TO, LUMIVV_FREE, 0x00000000u
+nudge, LUMIK_NUDGE, LUMIVV_FREE, 0x00000000u
+within, LUMIK_WITHIN, LUMIVV_FREE, 0x00000000u
+shift, LUMIK_SHIFT, LUMIVV_FREE, 0x00000000u
+count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
+inner, LUMIK_INNER, LUMIVV_FREE, 0x00000000u
+outer, LUMIK_OUTER, LUMIVV_FREE, 0x00000000u
 tap, LUMIK_TAP, LUMIVV_FREE, 0x00000000u
 hold, LUMIK_HOLD, LUMIVV_FREE, 0x00000000u
 change, LUMIK_CHANGE, LUMIVV_FREE, 0x00000000u
@@ -160,6 +174,7 @@ arc, LUMIK_UNKNOWN, LUMIVV_ARC, 0x00008000u
 bar, LUMIK_UNKNOWN, LUMIVV_BAR, 0x00008000u
 slider, LUMIK_UNKNOWN, LUMIVV_SLIDER, 0x00008000u
 toggle, LUMIK_UNKNOWN, LUMIVV_TOGGLE, 0x00008000u
+line, LUMIK_UNKNOWN, LUMIVV_LINE, 0x00008000u
 exclude, LUMIK_UNKNOWN, LUMIVV_EXCLUDE, 0x00010000u
 page, LUMIK_UNKNOWN, LUMIVV_PAGE, 0x00001000u
 %%
@@ -197,6 +212,8 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_ARC_TO] = "arc_to",
     [LUMIK_ARC_KNOB] = "arc_knob",
     [LUMIK_ARC_MODE] = "arc_mode",
+    [LUMIK_LINE_COLOR] = "line_color",
+    [LUMIK_LINE_W] = "line_w",
     [LUMIK_W] = "w",
     [LUMIK_H] = "h",
     [LUMIK_MIN_W] = "min_w",
@@ -231,11 +248,23 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_GESTURE] = "gesture",
     [LUMIK_TEXT] = "text",
     [LUMIK_VALUE] = "value",
+    [LUMIK_POINTS] = "points",
+    [LUMIK_NEEDLE] = "needle",
+    [LUMIK_TICKS] = "ticks",
     [LUMIK_DISABLED] = "disabled",
     [LUMIK_CHILDREN] = "children",
     [LUMIK_EACH] = "each",
     [LUMIK_TRANSITION] = "transition",
     [LUMIK_MOTION] = "motion",
+    [LUMIK_LENGTH] = "length",
+    [LUMIK_FROM] = "from",
+    [LUMIK_TO] = "to",
+    [LUMIK_NUDGE] = "nudge",
+    [LUMIK_WITHIN] = "within",
+    [LUMIK_SHIFT] = "shift",
+    [LUMIK_COUNT] = "count",
+    [LUMIK_INNER] = "inner",
+    [LUMIK_OUTER] = "outer",
     [LUMIK_TAP] = "tap",
     [LUMIK_HOLD] = "hold",
     [LUMIK_CHANGE] = "change",
@@ -319,6 +348,7 @@ static const char *const lumilang_value_names[LUMIVV__COUNT] = {
     [LUMIVV_BAR] = "bar",
     [LUMIVV_SLIDER] = "slider",
     [LUMIVV_TOGGLE] = "toggle",
+    [LUMIVV_LINE] = "line",
     [LUMIVV_EXCLUDE] = "exclude",
     [LUMIVV_ROUND] = "round",
     [LUMIVV_COMPACT] = "compact",
@@ -367,6 +397,8 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_ARC_TO] = 0,
     [LUMIK_ARC_KNOB] = 0,
     [LUMIK_ARC_MODE] = 8,
+    [LUMIK_LINE_COLOR] = 5,
+    [LUMIK_LINE_W] = 6,
     [LUMIK_W] = 9,
     [LUMIK_H] = 9,
     [LUMIK_MIN_W] = 6,
@@ -401,11 +433,23 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_GESTURE] = 16,
     [LUMIK_TEXT] = 0,
     [LUMIK_VALUE] = 0,
+    [LUMIK_POINTS] = 0,
+    [LUMIK_NEEDLE] = 0,
+    [LUMIK_TICKS] = 0,
     [LUMIK_DISABLED] = 0,
     [LUMIK_CHILDREN] = 0,
     [LUMIK_EACH] = 0,
     [LUMIK_TRANSITION] = 0,
     [LUMIK_MOTION] = 0,
+    [LUMIK_LENGTH] = 0,
+    [LUMIK_FROM] = 0,
+    [LUMIK_TO] = 0,
+    [LUMIK_NUDGE] = 0,
+    [LUMIK_WITHIN] = 0,
+    [LUMIK_SHIFT] = 0,
+    [LUMIK_COUNT] = 0,
+    [LUMIK_INNER] = 0,
+    [LUMIK_OUTER] = 0,
     [LUMIK_TAP] = 0,
     [LUMIK_HOLD] = 0,
     [LUMIK_CHANGE] = 0,
@@ -430,6 +474,8 @@ static const unsigned char lumilang_cls_of_key[LUMIK__COUNT] = {
     [LUMIK_ARC_COLOR] = LUMIC_HEX,
     [LUMIK_ARC_BG] = LUMIC_HEX,
     [LUMIK_ARC_W] = LUMIC_MM,
+    [LUMIK_LINE_COLOR] = LUMIC_HEX,
+    [LUMIK_LINE_W] = LUMIC_MM,
     [LUMIK_W] = LUMIC_MM | LUMIC_PCT,
     [LUMIK_H] = LUMIC_MM | LUMIC_PCT,
     [LUMIK_MIN_W] = LUMIC_MM,

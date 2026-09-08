@@ -491,6 +491,213 @@ static void an_unread_property_is_counted_and_named(void)
     ok_eq(g_rep.ignored_props, 1, "and `span` outside a grid is reported by build()");
 }
 
+/* =============================================================== the lines == */
+
+/* @req UI-29 - a `line` draws itself onto a bare lv_obj (lumilang_build.inc's
+ * LUMIVV_LINE case), so there is no widget-level state a getter like
+ * lvmock_arc_from() could read - lvmock_fire_draw() asks the node's own
+ * LV_EVENT_DRAW_MAIN handler to run and lvmock_line_draw() is what it drew,
+ * the same "ask the callback, not the object" shape the verb tests above
+ * already use. */
+static void a_line_draws_its_points_and_style(void)
+{
+    world();
+
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
+                 "\"w\":40,\"h\":10,\"points\":[[0,50],[100,50]]}}", NULL),
+          ESP_OK, "a two-point line renders");
+    lv_obj_t *ln = by_id(probe, "ln");
+    lvmock_fire_draw(ln);
+    ok_eq(lvmock_line_draws(), 1, "two points is one segment");
+    const lv_draw_line_dsc_t *d0 = lvmock_line_draw(0);
+    ok(d0 && d0->p1.x == 0 && d0->p1.y == 5, "the first point is 0%,50% of a 40x10 box: (0,5)");
+    ok(d0 && d0->p2.x == 40 && d0->p2.y == 5, "the second is 100%,50%: (40,5)");
+    ok(d0 && d0->width == 2, "the default stroke width is 2px, unstyled");
+
+    ok_eq(render("{\"lumilang\":1,\"styles\":{\"thick\":{\"line_w\":9}},"
+                 "\"root\":{\"t\":\"line\",\"id\":\"ln\",\"s\":\"thick\","
+                 "\"w\":40,\"h\":10,\"points\":[[0,0],[50,50],[100,0]]}}", NULL),
+          ESP_OK, "a three-point styled line renders");
+    ln = by_id(probe, "ln");
+    lvmock_fire_draw(ln);
+    ok_eq(lvmock_line_draws(), 2, "three points is two segments");
+    const lv_draw_line_dsc_t *d1 = lvmock_line_draw(1);
+    ok(d1 && d1->width == 9, "line_w reaches the second segment too, not only the first");
+
+    /* `w`/`h` left as LVGL's fill/hug sentinel: build_line_points() must
+     * refuse rather than compute against the raw sentinel int. */
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+                 "{\"t\":\"line\",\"id\":\"ln\",\"w\":\"fill\",\"h\":10,"
+                 "\"points\":[[0,0],[100,100]]}]}}", NULL),
+          ESP_OK, "a line whose own width is 'fill' renders (the document, not the stroke)");
+    ln = by_id(probe, "ln");
+    lvmock_fire_draw(ln);
+    ok_eq(lvmock_line_draws(), 0, "and draws nothing rather than a garbage segment");
+    ok_eq(g_rep.ignored_props, 1, "reported, not silent");
+
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
+                 "\"w\":10,\"h\":10,\"points\":[[0,0]]}}", NULL), ESP_OK,
+          "a line with one point renders");
+    ln = by_id(probe, "ln");
+    lvmock_fire_draw(ln);
+    ok_eq(lvmock_line_draws(), 0, "one point is not a line, drawn or not");
+    ok_eq(g_rep.ignored_props, 1, "and is reported the same way");
+}
+
+/* @req UI-29 - a real regression: line_draw_cb() first drew ld->pt[] as
+ * lv_draw_line()'s own coordinates unchanged, which are LAYER-ABSOLUTE, not
+ * the object's local ones - a document percentage the way every other
+ * `line` fact in this file is. It happened to draw *something* for an
+ * object near the screen's own origin (nothing here caught it) and drew
+ * nothing at all for one placed anywhere else, which a document author
+ * only discovers by looking at a real screenshot (lumilang-line-node PR
+ * report). This is the check that would have failed: an object moved away
+ * from (0,0) must still draw at its OWN position, points added to it. */
+static void a_line_draws_at_its_own_position_not_the_origin(void)
+{
+    world();
+
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
+                 "\"w\":40,\"h\":10,\"points\":[[0,50],[100,50]]}}", NULL),
+          ESP_OK, "a line renders");
+    lv_obj_t *ln = by_id(probe, "ln");
+    lv_obj_set_pos(ln, 200, 80);
+    lvmock_fire_draw(ln);
+    const lv_draw_line_dsc_t *d = lvmock_line_draw(0);
+    ok(d && d->p1.x == 200 && d->p1.y == 85,
+       "moved to (200,80), the first point is the object's position plus "
+       "its own local (0,5), not (0,5) alone");
+    ok(d && d->p2.x == 240 && d->p2.y == 85,
+       "and the second is the position plus (40,5)");
+}
+
+/* @req UI-30 - a needle's own closed shape (lumilang.schema.json), the exact
+ * trig lv_scale_set_line_needle_value() computes (vendored lv_scale.c):
+ * pivot is the box centre, and 0/90/180 degrees are exact integers under
+ * cos/sin - chosen so this checks real arithmetic, not a rounding
+ * coincidence. On a 100x100 box, length 100 (so length_px = 50): value 0
+ * (angle 0 deg, three o'clock) -> tip (100,50); value 25 (angle 90 deg, six
+ * o'clock - screen y grows downward) -> tip (50,100); value 50 (angle 180
+ * deg, nine o'clock) -> tip (0,50). */
+static void a_needle_computes_lv_scale_s_own_trig(void)
+{
+    world();
+
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
+                 "\"w\":100,\"h\":100,\"needle\":{\"value\":0,"
+                 "\"length\":100,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
+          "a needle at value 0 renders");
+    lv_obj_t *ln = by_id(probe, "ln");
+    lvmock_fire_draw(ln);
+    ok_eq(lvmock_line_draws(), 1, "a needle is always one segment, pivot to tip");
+    const lv_draw_line_dsc_t *d = lvmock_line_draw(0);
+    ok(d && d->p1.x == 50 && d->p1.y == 50, "the pivot is the box centre");
+    ok(d && d->p2.x == 100 && d->p2.y == 50, "value 0 points at three o'clock");
+
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
+                 "\"w\":100,\"h\":100,\"needle\":{\"value\":25,"
+                 "\"length\":100,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
+          "a needle at value 25 renders");
+    lvmock_fire_draw(by_id(probe, "ln"));
+    d = lvmock_line_draw(0);
+    ok(d && d->p2.x == 50 && d->p2.y == 100, "a quarter turn points at six o'clock");
+
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
+                 "\"w\":100,\"h\":100,\"needle\":{\"value\":50,"
+                 "\"length\":100,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
+          "a needle at value 50 renders");
+    lvmock_fire_draw(by_id(probe, "ln"));
+    d = lvmock_line_draw(0);
+    ok(d && d->p2.x == 0 && d->p2.y == 50, "half a turn points at nine o'clock");
+}
+
+/* @req UI-30 - `from`/`to` wrap the same way arc's own do (SPEC.md,
+ * apply_arc_sweep()): equal values are the full circle starting there (a
+ * clock's 12-o'clock start, `from`/`to` both 270 - the same case, not a
+ * `to` past 360), and `to` below `from` wraps past 360 the plain way
+ * (arc's own documented example, 315 to 45 is the 90 degrees across the
+ * top). Neither needs `to` to exceed the schema's 0-360 range - re-derived
+ * against arc's real convention rather than widening the cap. */
+static void a_needle_s_from_to_wraps_the_way_arc_s_does(void)
+{
+    world();
+
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
+                 "\"w\":100,\"h\":100,\"needle\":{\"value\":0,"
+                 "\"length\":100,\"from\":270,\"to\":270}}}", NULL), ESP_OK,
+          "a needle whose from equals to (270, a clock's 12 o'clock) renders");
+    lvmock_fire_draw(by_id(probe, "ln"));
+    const lv_draw_line_dsc_t *d = lvmock_line_draw(0);
+    ok(d && d->p2.x == 50 && d->p2.y == 0,
+       "value at min points straight up - twelve o'clock, not clipped to a "
+       "zero-length sweep the way `to - from = 0` would give");
+
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
+                 "\"w\":100,\"h\":100,\"needle\":{\"value\":50,"
+                 "\"length\":100,\"from\":270,\"to\":270}}}", NULL), ESP_OK,
+          "the same needle at value 50 renders");
+    lvmock_fire_draw(by_id(probe, "ln"));
+    d = lvmock_line_draw(0);
+    ok(d && d->p2.x == 50 && d->p2.y == 100,
+       "halfway round a full circle from twelve o'clock is six o'clock");
+
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
+                 "\"w\":100,\"h\":100,\"needle\":{\"value\":50,"
+                 "\"length\":100,\"from\":315,\"to\":45}}}", NULL), ESP_OK,
+          "a needle whose to (45) is below its from (315) renders");
+    lvmock_fire_draw(by_id(probe, "ln"));
+    d = lvmock_line_draw(0);
+    ok(d && d->p2.x == 100 && d->p2.y == 50,
+       "arc's own documented 315-to-45 sweep (90 degrees across the top) "
+       "at its midpoint points at three o'clock");
+
+    /* lumilangcheck.py's own cited canonical gauge orientation ("LVGL's
+     * 135-to-45 gauge", check_arc()'s docstring) - `from` (135) numerically
+     * LARGER than `to` (45), the schema-legal shape an angle_range computed
+     * as a bare `to - from` goes negative on and freezes at `to` for every
+     * value (a real bug this exact case caught in review). The correct
+     * sweep is 270 degrees the LONG way around (arc's own "gap at the
+     * bottom" gauge, SPEC.md), not the 90-degree short path a naive
+     * sign-aware clamp on the negative bare difference would give instead -
+     * this is the one point on the sweep (v=50 of a 0-100 default range)
+     * where "270 the long way" and "90 the short way" would visibly
+     * disagree, so it is the value this test picks. */
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
+                 "\"w\":100,\"h\":100,\"needle\":{\"value\":50,"
+                 "\"length\":100,\"from\":135,\"to\":45}}}", NULL), ESP_OK,
+          "the 135-to-45 gauge (lumilangcheck.py's own cited canonical "
+          "orientation) at its midpoint renders");
+    lvmock_fire_draw(by_id(probe, "ln"));
+    d = lvmock_line_draw(0);
+    ok(d && d->p2.x == 50 && d->p2.y == 0,
+       "135 down to 45 the long way (270 degrees) puts the midpoint at "
+       "twelve o'clock, not frozen at 45 degrees and not the 90-degree "
+       "short path across the gap");
+}
+
+/* @req UI-30 - a bound needle reads the SAME value out of the state that a
+ * literal one is written with directly, and draws the identical geometry -
+ * the read half of the mechanism the animation bridge sweeps between. The
+ * PATCH half (a bound value moving without a rebuild, DEV-3's own claim)
+ * needs lumilang_render()'s screen-owning path to exercise at all -
+ * lumilang_render_into() (this file's own render(), a probe container) never
+ * records a patch table, the same reason arc's own patch behaviour is not
+ * independently re-tested here either; UI-28's arc_animate_to() this reuses
+ * byte-for-byte is the precedent this leans on for that half. */
+static void a_bound_needle_reads_the_state_like_a_literal_one(void)
+{
+    world();
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
+                 "\"w\":100,\"h\":100,\"needle\":{"
+                 "\"value\":{\"$\":\"v\",\"min\":0,\"max\":100},"
+                 "\"length\":100,\"from\":0,\"to\":360}}}", "{\"v\":25}"),
+          ESP_OK, "a needle bound to state renders");
+    lvmock_fire_draw(by_id(probe, "ln"));
+    const lv_draw_line_dsc_t *d = lvmock_line_draw(0);
+    ok(d && d->p2.x == 50 && d->p2.y == 100,
+       "state v=25 draws exactly where the literal value 25 case drew");
+}
+
 int main(void)
 {
     /* Set before the first lumilang_* call, as in test_lumilang_algo.c:
@@ -507,6 +714,11 @@ int main(void)
     a_bound_emit_is_the_state_s_string();
     a_name_is_stored_once();
     an_unread_property_is_counted_and_named();
+    a_line_draws_its_points_and_style();
+    a_line_draws_at_its_own_position_not_the_origin();
+    a_needle_computes_lv_scale_s_own_trig();
+    a_needle_s_from_to_wraps_the_way_arc_s_does();
+    a_bound_needle_reads_the_state_like_a_literal_one();
 
     printf("lumilang actions and names: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

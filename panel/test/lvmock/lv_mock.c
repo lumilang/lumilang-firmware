@@ -239,7 +239,13 @@ static void fire_delete(lv_obj_t *o)
 {
     for (uint32_t i = 0; i < o->n_ev; i++) {
         if (o->ev[i].code == LV_EVENT_DELETE && o->ev[i].cb) {
-            struct lv_event_t { lv_obj_t *target; void *user_data; } e = { o, o->ev[i].user_data };
+            /* Same layout as the canonical struct lv_event_t below (that one
+             * cannot be forward-referenced from here), not just the same
+             * first two fields - lv_event_get_layer()/get_code() must read
+             * something real if a delete handler ever calls them. */
+            struct lv_event_t {
+                lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code;
+            } e = { o, o->ev[i].user_data, NULL, LV_EVENT_DELETE };
             o->ev[i].cb((lv_event_t *) &e);
         }
     }
@@ -297,6 +303,7 @@ void lv_obj_clean(lv_obj_t *o)
 }
 
 void lv_obj_remove_style_all(lv_obj_t *o) { (void) o; }
+void lv_obj_invalidate(lv_obj_t *o) { (void) o; }
 
 void lv_obj_update_layout(lv_obj_t *o)
 {
@@ -391,6 +398,19 @@ int32_t lv_obj_get_width(const lv_obj_t *o)  { return o ? o->w : 0; }
 int32_t lv_obj_get_height(const lv_obj_t *o) { return o ? o->h : 0; }
 int32_t lv_obj_get_content_width(const lv_obj_t *o)  { return o ? o->w : 0; }
 int32_t lv_obj_get_content_height(const lv_obj_t *o) { return o ? o->h : 0; }
+
+/* No flex/grid runs here either, so x/y is whatever lv_obj_set_pos() left -
+ * 0 unless a test called it, which is also the honest answer for a line's
+ * host-level draw test: it asserts local offsets, and local-plus-zero is
+ * local. @req UI-29 */
+void lv_obj_get_coords(const lv_obj_t *o, lv_area_t *coords)
+{
+    if (!coords) return;
+    coords->x1 = o ? o->x : 0;
+    coords->y1 = o ? o->y : 0;
+    coords->x2 = coords->x1 + (o ? o->w : 0);
+    coords->y2 = coords->y1 + (o ? o->h : 0);
+}
 
 void lv_obj_set_flex_flow(lv_obj_t *o, lv_flex_flow_t f) { (void) o; (void) f; }
 void lv_obj_set_flex_align(lv_obj_t *o, lv_flex_align_t m, lv_flex_align_t c, lv_flex_align_t t)
@@ -557,10 +577,63 @@ lv_event_dsc_t *lv_obj_get_event_dsc(lv_obj_t *o, uint32_t i)
 lv_event_cb_t lv_event_dsc_get_cb(lv_event_dsc_t *d) { return d ? ((ev_t *) d)->cb : NULL; }
 void *lv_event_dsc_get_user_data(lv_event_dsc_t *d) { return d ? ((ev_t *) d)->user_data : NULL; }
 
-struct lv_event_t { lv_obj_t *target; void *user_data; };
+struct lv_event_t { lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code; };
 void     *lv_event_get_target(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->target : NULL; }
 lv_obj_t *lv_event_get_target_obj(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->target : NULL; }
 void     *lv_event_get_user_data(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->user_data : NULL; }
+lv_layer_t *lv_event_get_layer(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->layer : NULL; }
+lv_event_code_t lv_event_get_code(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->code : LV_EVENT_ALL; }
+/* Nothing here clips a draw, so there is nothing to widen - accepting the
+ * call is enough to let real-LVGL and mock code paths compile identically.
+ * @req UI-29 */
+void lv_event_set_ext_draw_size(lv_event_t *e, int32_t size) { (void) e; (void) size; }
+
+/* @req UI-29 - a `line` node's LV_EVENT_DRAW_MAIN handler is never fired by
+ * anything else here (nothing in this mock draws a frame), so a test that
+ * wants to see what a line drew asks for it directly - the same shape
+ * fire_delete() already is for LV_EVENT_DELETE, public rather than internal
+ * because a redraw is not implied by any other lvmock call the way a delete
+ * is implied by lv_obj_delete(). `layer` is a non-NULL opaque sentinel:
+ * line_draw_cb() (lumilang_build.inc) only ever forwards it to lv_draw_line(),
+ * never dereferences it, so a fake address is enough to prove the callback
+ * ran with the record below as the proof of what it drew. */
+#define LVM_MAX_LINE_DRAWS 64
+static lv_draw_line_dsc_t s_line_draws[LVM_MAX_LINE_DRAWS];
+static int s_n_line_draws;
+
+void lvmock_fire_draw(lv_obj_t *o)
+{
+    if (!o) return;
+    s_n_line_draws = 0;
+    lv_layer_t *fake_layer = (lv_layer_t *) (void *) (uintptr_t) 1;
+    for (uint32_t i = 0; i < o->n_ev; i++) {
+        if (o->ev[i].code == LV_EVENT_DRAW_MAIN && o->ev[i].cb) {
+            struct lv_event_t e = { o, o->ev[i].user_data, fake_layer, LV_EVENT_DRAW_MAIN };
+            o->ev[i].cb((lv_event_t *) &e);
+        }
+    }
+}
+
+int lvmock_line_draws(void) { return s_n_line_draws; }
+
+const lv_draw_line_dsc_t *lvmock_line_draw(int i)
+{
+    return (i >= 0 && i < s_n_line_draws) ? &s_line_draws[i] : NULL;
+}
+
+void lv_draw_line_dsc_init(lv_draw_line_dsc_t *dsc)
+{
+    if (!dsc) return;
+    memset(dsc, 0, sizeof(*dsc));
+    dsc->color = lv_color_hex(0);
+}
+
+void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc)
+{
+    (void) layer;
+    if (!dsc || s_n_line_draws >= LVM_MAX_LINE_DRAWS) return;
+    s_line_draws[s_n_line_draws++] = *dsc;
+}
 
 /* --------------------------------------------------------------- labels --- */
 

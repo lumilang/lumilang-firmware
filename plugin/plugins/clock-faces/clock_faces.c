@@ -135,7 +135,7 @@
 
 /* ------------------------------------------------------------- the faces
  *
- * One row per face, in the order a tap walks them. Adding a fifth is one
+ * One row per face, in the order a tap walks them. Adding a sixth is one
  * EMBED_TXTFILES entry in CMakeLists.txt, one extern, and one row here -
  * nothing else in this file knows how many there are, and the tap arithmetic
  * below is modulo the table rather than modulo a number written twice.
@@ -144,15 +144,29 @@
  * shipping, and because nothing persists the choice: face one is what a board
  * comes back on.
  *
- * Classical is the fourth and it is the odd one: it draws NO digits. Its hour
- * and minute are two dots travelling round a four-marker dial - an arc's knob
- * is the only thing in LumiLang that can be put at an arbitrary angle, so a
- * "hand" is a dot - and its only text is the UI-25 sentence. That is a
- * decision rather than a gap: bindable `arc_from`/`arc_to` would make a wedge
- * that moves, and the dots were chosen over adding them. */
+ * Recede is the fourth, added once the `line` node (UI-29), a value-bound
+ * `needle` (UI-30) and a `ticks` ring with a proximity nudge (UI-32) existed
+ * to build it from - real hour, minute and second hands, not the arc-knob
+ * dot Classical was built with before any of that existed. The second hand
+ * carries `needle.nudge`: as it sweeps past a tick, that tick's own mark
+ * shifts inward and back, recomputed fresh every frame from the ring's own
+ * stated shape (lumilang_style.inc's `line_nudge_ticks()`) rather than a second
+ * animation of its own. A distinct face from Classical rather than a
+ * replacement for it - the two demonstrate different primitives, and
+ * `plugin/plugins/clock-faces/` already hosts more than one look at the
+ * same idea (Halo/Orbit/Neonsweep all show the same digits three ways).
+ *
+ * Classical is the fifth and it is the odd one out: it draws NO digits.
+ * Its hour and minute are two dots travelling round a four-marker dial - an
+ * arc's knob was, at the time it was built, the only thing in LumiLang that
+ * could be put at an arbitrary angle, so a "hand" was a dot - and its only
+ * text is the UI-25 sentence. Left as it shipped rather than rebuilt on
+ * `needle`: a working, already-approved face gains nothing from a rewrite
+ * nobody asked for. */
 extern const char halo_start[]      asm("_binary_halo_lumi_json_start");
 extern const char orbit_start[]     asm("_binary_orbit_lumi_json_start");
 extern const char neonsweep_start[] asm("_binary_neonsweep_lumi_json_start");
+extern const char recede_start[]    asm("_binary_recede_lumi_json_start");
 extern const char classical_start[] asm("_binary_classical_lumi_json_start");
 
 typedef struct {
@@ -177,6 +191,7 @@ static const face_t s_faces[] = {
     { "halo",      halo_start,      true  },
     { "orbit",     orbit_start,     true  },
     { "neonsweep", neonsweep_start, true  },
+    { "recede",    recede_start,    true  },
     { "classical", classical_start, false },
 };
 

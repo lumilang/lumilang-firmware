@@ -64,7 +64,32 @@ minute goes round rather than three rings that happen to agree.
 Against Halo the difference is that the tube visibly *fills* rather than
 merely being lit.
 
-## Face 4 — Classical
+## Face 4 — Recede
+
+**Added after the other four, once real hands existed to build it with -
+awaiting the user's approval the same as every section on this page.** A
+classical three-hand dial: twelve dim marks ringing the edge, and three real
+hands — hour, minute and second — each a straight stroke from the centre,
+not a dot on an invisible ring the way Classical's are. The hour hand is
+short and heavy, the minute hand longer and lighter, the second hand longest
+and thinnest, in a bright accent colour against the other two — the one hand
+a person's eye follows.
+
+As the second hand sweeps past a mark, that mark visibly draws inward for a
+moment and returns once the hand has passed — the marks nearest the second
+hand's own tip at any instant, never more than one or two at once. It is a
+small, continuous motion, not a colour change or a highlight: the mark
+itself moves.
+
+The hour and minute hands creep the way a real clock's do — the hour hand
+sits between two marks at half past, not jumping between them on the hour.
+
+When there is no time, all three hands vanish outright, the same choice
+Classical's dots make for the same reason: a hand parked at twelve is a time
+somebody could believe, and indistinguishable from the same face working at
+noon.
+
+## Face 5 — Classical
 
 The only face with no digits on it at all, and the only one you read the way
 you read a wall clock. Four dim markers at twelve, three, six and nine — that
@@ -76,14 +101,18 @@ on.
 The hour dot creeps rather than jumping: at half past it sits between two
 markers, where an hour hand would.
 
-There are no hands and there will not be. An arc's stroke lies *at* a radius,
-so a narrow one is a tick at the rim and not a spoke from the centre, and the
-one thing in LumiLang that can be put at an arbitrary angle is an arc's knob —
-which is a dot. That was chosen over changing the renderer.
+There are no hands on THIS face. At the time it was built, an arc's stroke
+lying *at* a radius (a tick at the rim, not a spoke from the centre) left an
+arc's knob — a dot — as the only thing in LumiLang that could be put at an
+arbitrary angle, and a dot was chosen over changing the renderer. Recede
+(Face 4, added later) is what changing the renderer bought: real hands,
+built from `line`'s own `needle`. Classical is left as it shipped rather
+than rebuilt on the new primitive - a working, already-approved face gains
+nothing from a rewrite nobody asked for.
 
-It is also the cheapest face here by a wide margin, because it is the only one
-with no seconds on it: it is redrawn when the minute turns, not sixty times a
-minute.
+It is also the cheapest face here by a wide margin, because it is the only
+one with no seconds on it: it is redrawn when the minute turns, not sixty
+times a minute.
 
 ---
 

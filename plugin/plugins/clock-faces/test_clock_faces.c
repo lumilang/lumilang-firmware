@@ -4,7 +4,7 @@
  * @req UI-24
  * @req UI-25
  *
- * What the four-faced clock composes, what a tap does to it, and what it says
+ * What the five-faced clock composes, what a tap does to it, and what it says
  * when it has no time.
  *
  *     python3 plugin/host/harness.py test clock-faces
@@ -44,7 +44,7 @@
  * plugin so that adding a face is a visible edit in two places - which is the
  * point at which somebody has to decide whether the new one satisfies the
  * whole-set assertions below. */
-#define FACES 4
+#define FACES 5
 
 static const char *shown(const char *key)
 {
@@ -236,7 +236,7 @@ static void a_full_cycle_comes_back_to_the_first_face(void)
         hp_check(seen[i] != NULL, "face %d put a document on screen", i);
         for (int j = 0; j < i; j++) {
             hp_check(strcmp(seen[i], seen[j]) != 0,
-                     "face %d is not face %d - four faces the tap cannot tell "
+                     "face %d is not face %d - faces the tap cannot tell "
                      "apart would be one face with a counter", i, j);
         }
         hp_emit("face.next");
@@ -279,7 +279,7 @@ static void an_unknown_verb_changes_nothing(void)
 
 /* ------------------------------------------- every face, not just face one */
 
-/* The assertion that a fifth face cannot be added past.
+/* The assertion that a sixth face cannot be added past.
  *
  * It is structural - it reads the embedded documents rather than pixels - and
  * that is the honest limit of this tier: what it proves is that every face
@@ -302,11 +302,14 @@ static void every_face_can_say_which_kind_of_no_time_this_is(void)
         hp_check(doc && strstr(doc, "\"$\":\"note\"") != NULL,
                  "face %d draws the sentence, in a label of its own rather "
                  "than in the digits-only face any numerals would use", i);
-        /* The de-energised dial. Every face's `s` is a base class plus a
-         * conditional that swaps the colours for a class called `dead`. A
-         * face whose failure state was still warm is the one mistake the
-         * design record records catching. */
-        hp_check(doc && strstr(doc, "\"then\":\"dead") != NULL,
+        /* The de-energised dial, one of two mechanisms. Halo/Orbit/Neonsweep
+         * and Classical's dots swap to a class called `dead`; Recede's real
+         * hands are hidden outright instead (the same guard the digit
+         * faces' own label already uses) - both are "a face whose failure
+         * state was still warm is the one mistake the design record
+         * records catching", just built two different ways. */
+        hp_check(doc && (strstr(doc, "\"then\":\"dead") != NULL ||
+                         strstr(doc, "\"hidden\":{\"$\":\"lost\",\"ne\":0}") != NULL),
                  "face %d de-energises rather than staying lit with no time "
                  "behind it", i);
         hp_check(doc && strstr(doc, "\"emit\":\"face.next\"") != NULL,
@@ -314,27 +317,30 @@ static void every_face_can_say_which_kind_of_no_time_this_is(void)
                  "one of them", i);
         /* And nothing that could be read as a time survives the failure.
          *
-         * The three faces that write the time hide the label. Classical draws
-         * it instead, as two dots that are an arc's knob, and its dead classes
-         * take the knob off - which is why this is asserted per mechanism
-         * rather than as one substring. Two dots parked at zero would be a
-         * dial reading 12:00, a time somebody could believe, and it would be
-         * indistinguishable from the same face working at noon. */
-        if (doc && strstr(doc, "\"$\":\"h12m\"")) {
+         * Routed on the arc-knob mechanism specifically, not on whether a
+         * face binds `h12m`: Recede's hour hand binds it too, but is a real
+         * `needle` line hidden by the same `hidden` guard the digit faces
+         * use, not an arc's knob taken off by a `dead_*` class swap - one
+         * more reason the two mechanisms cannot share a branch on "does this
+         * face draw an hour geometrically" alone. Two dots (or a needle)
+         * parked at zero would be a dial reading 12:00, a time somebody
+         * could believe, and it would be indistinguishable from the same
+         * face working at noon. */
+        if (doc && strstr(doc, "\"arc_knob\":true")) {
             hp_check(class_has(doc, "\"dead_m\":{", "\"arc_knob\":false")
                      && class_has(doc, "\"dead_h\":{", "\"arc_knob\":false"),
                      "the dial's dead classes take the knob off, so its hands "
                      "are gone rather than parked at twelve");
         } else {
             hp_check(doc && strstr(doc, "\"hidden\":{\"$\":\"lost\",\"ne\":0}"),
-                     "face %d hides its digits when there is nothing behind "
-                     "them", i);
+                     "face %d hides its digits (or its needle hands) when "
+                     "there is nothing behind them", i);
         }
         hp_emit("face.next");
     }
 }
 
-/* The three faces that write the time, and the one that draws it. */
+/* The three faces that write the time, and the two that draw it. */
 static void a_face_either_writes_the_time_or_draws_it(void)
 {
     fake_reset_all();
@@ -348,17 +354,18 @@ static void a_face_either_writes_the_time_or_draws_it(void)
         bool dial = doc && strstr(doc, "\"$\":\"h12m\"") != NULL;
         hp_check(digits || dial,
                  "face %d puts the current time on the glass somehow - as "
-                 "digits, or as a dot on a dial. A face that does neither is "
-                 "not a clock", i);
+                 "digits, or as an hour bound to a dial. A face that does "
+                 "neither is not a clock", i);
         writes += digits;
         draws += dial;
         hp_emit("face.next");
     }
-    hp_eq_int(writes, FACES - 1, "three of the four write the time");
-    hp_eq_int(draws, 1,
-              "and one draws it: Classical's hour dot is bound to `h12m`, "
-              "minutes past twelve, so it creeps the way an hour hand creeps "
-              "rather than jumping between markers");
+    hp_eq_int(writes, FACES - 2, "three of the five write the time");
+    hp_eq_int(draws, 2,
+              "and two draw it: Classical's hour dot and Recede's hour "
+              "needle are both bound to `h12m`, minutes past twelve, so "
+              "each creeps the way a real hour hand creeps rather than "
+              "jumping between markers");
 }
 
 static void every_face_shows_the_sentence_it_was_given(void)
@@ -424,7 +431,7 @@ static void a_face_with_no_seconds_is_not_redrawn_for_them(void)
     hp_eq_int(hp_render_count(), 0,
               "twenty seconds pass under a face that draws no seconds and it "
               "asks for the screen not once. The state document still carries "
-              "`ss` - one shape serves all four faces - but the value it "
+              "`ss` - one shape serves all five faces - but the value it "
               "carries is a constant, so the guard finds the string unmoved");
 
     fake_captime_answers(AN_INSTANT + 60);
@@ -448,7 +455,7 @@ static void a_second_that_has_not_turned_costs_nothing(void)
     hp_eq_int(hp_render_count(), 0,
               "eight ticks against a clock that has not moved cost no "
               "renders. That is the guard still doing its job, and it is what "
-              "the fourth face - which may not sweep at all - will be free "
+              "the last face - which may not sweep at all - will be free "
               "on");
 }
 

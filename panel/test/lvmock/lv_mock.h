@@ -167,6 +167,17 @@ int32_t lvmock_arc_mode(const lv_obj_t *o);
  * "slider", "switch"), or NULL. */
 const char *lvmock_class(const lv_obj_t *o);
 
+/* @req UI-29 - a `line` node draws itself directly (lumilang_build.inc's
+ * line_draw_cb, LV_EVENT_DRAW_MAIN), so there is no widget-level getter the
+ * way lvmock_arc_from() above is one: nothing fires a redraw here on its
+ * own, and a test that wants to see what a line drew asks for it, the way
+ * lvmock_add_pointer() asks for an input event. lvmock_fire_draw() invokes
+ * every LV_EVENT_DRAW_MAIN handler on `o` and resets the record below;
+ * lvmock_line_draws()/lvmock_line_draw(i) are what it drew, in call order. */
+void lvmock_fire_draw(lv_obj_t *o);
+int  lvmock_line_draws(void);
+const lv_draw_line_dsc_t *lvmock_line_draw(int i);
+
 /* The serial an object was created with, which is what the trace names. */
 int lvmock_serial(const lv_obj_t *o);
 
