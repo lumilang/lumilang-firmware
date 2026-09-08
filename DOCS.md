@@ -37,6 +37,15 @@ nothing forced any of them to be reconciled when the next one was written.
 mechanical proxy for this — an `@req` marker or a `research/` citation that
 no longer resolves — not staleness in what a resolving link says.
 
+## Instructions state the rule, not the incident
+
+`CLAUDE.md`, `developer.md`, a skill file: an agent reads these to know
+what to do, not to research why. A citation inside instruction text — a PR
+number, a report name, a measured figure — invites the reader to go chase
+evidence instead of following the rule, for no operational gain. State the
+rule plainly; the incident, the report and the numbers belong in
+`decisions.md` or a report, not in the instruction that acts on them.
+
 ## Practice what it states
 
 This page is linked from `CLAUDE.md`'s "Writing" section in one line, not
