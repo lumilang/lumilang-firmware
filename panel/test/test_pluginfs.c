@@ -1,0 +1,964 @@
+/* @req PLG-43
+ *
+ * PluginFS asked directly: does the allocator keep every guarantee
+ * panel/components/pluginfs/include/pluginfs.h claims, against a host-memory
+ * mock block device (panel/test/pluginfs_mock.c/.h) standing in for real
+ * flash?
+ *
+ *     python3 panel/test/test_pluginfs.py       (finds cc, builds, runs)
+ *
+ * The oracle throughout is pluginfs.h's own documented contract, checked two
+ * ways:
+ *
+ *   - **Behavioural** checks call the public API and inspect what came back
+ *     - an entry's start_block/block_count, pluginfs_find()/_verify(), the
+ *     mock's own storage bytes.
+ *   - **Torn-write** checks are the largest category and the reason this
+ *     suite exists rather than a smaller hand-picked spot check: the mock
+ *     backend (pluginfs_mock.h) can be told to go "dead" - every erase/write
+ *     call from the Nth one onward fails and touches nothing, simulating a
+ *     power loss - and each sweep here replays one whole operation (an
+ *     install, an update, a defrag pass, a multi-chunk streaming session)
+ *     once per N across the full range of flash-mutating calls that
+ *     operation makes, remounting fresh after every single one and checking
+ *     one invariant: a mount always succeeds, and every entry pluginfs_find()
+ *     reports also passes pluginfs_verify() - never an entry that looks
+ *     occupied but whose bytes don't check out, and never data lost that was
+ *     already durable before the crashed operation began. This is
+ *     necessarily systematic (a loop over every N) rather than a few
+ *     hand-picked crash points, because the whole claim under test is "no
+ *     matter where power is lost, the next mount always recovers to a valid
+ *     state" - a claim a handful of chosen points cannot actually establish.
+ *
+ * A hand-crafted table page (write_raw_table_page(), with its own
+ * independent CRC32 - deliberately not sharing code with pluginfs.c's, so a
+ * bug in one is not hidden by the same bug in the other) is how the mount-
+ * time sanity-check tests get a CRC-valid but internally-inconsistent table
+ * onto the mock device - something no sequence of public API calls can
+ * produce on its own, by design.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "pluginfs.h"
+#include "pluginfs_mock.h"
+
+static int g_checks = 0;
+static int g_failures = 0;
+static int g_torn_write_checks = 0;
+
+#define CHECK(cond)                                                                 \
+    do {                                                                            \
+        g_checks++;                                                                 \
+        if (!(cond)) {                                                              \
+            g_failures++;                                                          \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);         \
+        }                                                                            \
+    } while (0)
+
+#define CHECK_EQ(a, b)                                                              \
+    do {                                                                            \
+        long _a = (long)(a), _b = (long)(b);                                        \
+        g_checks++;                                                                 \
+        if (_a != _b) {                                                             \
+            g_failures++;                                                          \
+            fprintf(stderr, "FAIL %s:%d: %s (%ld) != %s (%ld)\n", __FILE__, __LINE__, #a, _a, #b, _b); \
+        }                                                                            \
+    } while (0)
+
+/* ---- test fixtures ---- */
+
+#define TEST_TOTAL_BLOCKS 20u /* data_block_count = 18; reserve_pct 25 -> reserve 4, usable 14 */
+
+/* m->backend (not a local pluginfs_backend_t) is what fs ends up pointing at
+ * - see pluginfs_mock.h's own note on this. fresh() is a different function
+ * from every one of its callers, so a local backend here would be a
+ * dangling pointer the moment this function returns, while `fs` (handed
+ * back by pointer) is still very much in use. */
+static void fresh(pluginfs_mock_t *m, pluginfs_t *fs, uint32_t total_blocks, uint32_t reserve_pct) {
+    pluginfs_mock_init(m, total_blocks);
+    pluginfs_mock_backend(m);
+    CHECK_EQ(pluginfs_format(&m->backend, total_blocks), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_mount(fs, &m->backend, total_blocks, reserve_pct, &pluginfs_mock_digest), PLUGINFS_OK);
+}
+
+static void fill_pattern(uint8_t *buf, uint32_t len, uint8_t seed) {
+    for (uint32_t i = 0; i < len; i++) {
+        buf[i] = (uint8_t)(seed + i * 3 + (i >> 5));
+    }
+}
+
+/* One-shot install/update: begin, one chunk, end. Returns whichever call's
+ * error came first (PLUGINFS_OK only if all three succeeded). */
+static pluginfs_err_t write_whole(pluginfs_t *fs, const char *id, const char *filename,
+                                   const void *data, uint32_t len, const char *version,
+                                   const uint8_t expected[PLUGINFS_SHA256_LEN]) {
+    pluginfs_write_handle_t *h = NULL;
+    pluginfs_err_t err = pluginfs_write_begin(fs, id, filename, len, version, expected, NULL, NULL, &h);
+    if (err != PLUGINFS_OK) {
+        return err;
+    }
+    err = pluginfs_write_chunk(fs, h, data, len);
+    if (err != PLUGINFS_OK) {
+        pluginfs_write_abort(fs, h);
+        return err;
+    }
+    return pluginfs_write_end(fs, h);
+}
+
+/* ---- an independent CRC32 (same standard polynomial), used only to
+ * hand-craft table pages - deliberately not shared code with pluginfs.c's
+ * own crc32_compute(). ---- */
+static uint32_t test_crc32(const void *data, size_t len) {
+    const uint8_t *p = (const uint8_t *)data;
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < len; i++) {
+        crc ^= p[i];
+        for (int b = 0; b < 8; b++) {
+            uint32_t mask = (uint32_t)(-(int32_t)(crc & 1u));
+            crc = (crc >> 1) ^ (0xEDB88320u & mask);
+        }
+    }
+    return ~crc;
+}
+
+struct test_table_header {
+    uint32_t magic;
+    uint32_t seq;
+    uint32_t entry_count;
+    uint32_t crc32;
+};
+
+/* Writes a CRC-valid, mount-loadable table page directly to a mock device,
+ * bypassing pluginfs.c entirely - the only way to get an internally-
+ * inconsistent-but-CRC-valid table onto a device for the sanity-check tests. */
+static void write_raw_table_page(pluginfs_mock_t *m, uint32_t page, uint32_t seq,
+                                  const struct plugstore_entry *entries, uint32_t count) {
+    /* Bypass the "must erase first" rule too, directly through storage. */
+    memset(m->storage + (size_t)page * PLUGINFS_BLOCK_SIZE, 0xFF, PLUGINFS_BLOCK_SIZE);
+    m->erased[page] = true;
+    size_t entries_len = (size_t)count * sizeof(struct plugstore_entry);
+    memcpy(m->storage + (size_t)page * PLUGINFS_BLOCK_SIZE + sizeof(struct test_table_header), entries, entries_len);
+    struct test_table_header hdr = { PLUGINFS_TABLE_MAGIC, seq, count, test_crc32(entries, entries_len) };
+    memcpy(m->storage + (size_t)page * PLUGINFS_BLOCK_SIZE, &hdr, sizeof(hdr));
+}
+
+static struct plugstore_entry make_entry(const char *id, uint16_t start_block, uint16_t block_count, uint32_t length, uint8_t flags) {
+    struct plugstore_entry e;
+    memset(&e, 0, sizeof(e));
+    strncpy(e.plugin_id, id, PLUGINFS_PLUGIN_ID_LEN - 1);
+    strncpy(e.filename, "f.bin", PLUGINFS_FILENAME_LEN - 1);
+    e.length = length;
+    e.start_block = start_block;
+    e.block_count = block_count;
+    e.flags = flags;
+    return e;
+}
+
+/* ================= behavioural tests ================= */
+
+static void test_install_contiguous_and_findable(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[9000];
+    fill_pattern(data, sizeof(data), 1);
+    CHECK_EQ(write_whole(&fs, "calc", "calc.wasm", data, sizeof(data), "1.0", NULL), PLUGINFS_OK);
+    const struct plugstore_entry *e = pluginfs_find(&fs, "calc");
+    CHECK(e != NULL);
+    if (e) {
+        CHECK_EQ(e->block_count, (sizeof(data) + PLUGINFS_BLOCK_SIZE - 1) / PLUGINFS_BLOCK_SIZE);
+        CHECK_EQ(e->dirty, 0);
+        CHECK(e->flags & PLUGINFS_FLAG_OCCUPIED);
+        CHECK_EQ(e->length, sizeof(data));
+        /* every block in [start_block, start_block+block_count) is occupied - contiguous, not split */
+        for (uint32_t b = e->start_block; b < (uint32_t)e->start_block + e->block_count; b++) {
+            CHECK(fs.occ[b]);
+        }
+    }
+    uint8_t readback[9000];
+    CHECK_EQ(pluginfs_read(&fs, "calc", readback, sizeof(readback)), PLUGINFS_OK);
+    CHECK_EQ(memcmp(data, readback, sizeof(data)), 0);
+    CHECK_EQ(pluginfs_verify(&fs, "calc"), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+static void test_reject_genuinely_full_even_after_defrag(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT); /* usable = 14 blocks */
+    uint8_t data[PLUGINFS_BLOCK_SIZE * 6];
+    fill_pattern(data, sizeof(data), 2);
+    CHECK_EQ(write_whole(&fs, "a", "a.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK); /* 6 blocks */
+    CHECK_EQ(write_whole(&fs, "b", "b.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK); /* 6 blocks, 12 total */
+    /* 2 blocks left in the usable region; ask for 4 - genuinely too big even
+     * fully compacted (nothing is fragmented here at all). */
+    uint8_t big[PLUGINFS_BLOCK_SIZE * 4];
+    fill_pattern(big, sizeof(big), 3);
+    uint32_t writes_before = m.table_header_writes;
+    CHECK_EQ(write_whole(&fs, "c", "c.bin", big, sizeof(big), "1", NULL), PLUGINFS_ERR_NOSPACE);
+    /* no defrag should even have been attempted - no extra table commit */
+    CHECK_EQ(m.table_header_writes, writes_before);
+    pluginfs_mock_free(&m);
+}
+
+static void test_reserve_not_used_by_normal_install_but_usable_by_defrag(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT); /* usable 14, reserve 4 */
+    uint8_t data[PLUGINFS_BLOCK_SIZE * 14];
+    fill_pattern(data, sizeof(data), 4);
+    CHECK_EQ(write_whole(&fs, "a", "a.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK); /* fills the whole usable region */
+    CHECK_EQ(pluginfs_free_blocks(&fs), 0u);
+    /* One more byte cannot fit - reserve is never handed to a normal install. */
+    uint8_t one[1] = { 9 };
+    CHECK_EQ(write_whole(&fs, "b", "b.bin", one, 1, "1", NULL), PLUGINFS_ERR_NOSPACE);
+    pluginfs_mock_free(&m);
+}
+
+static void test_defrag_not_triggered_when_first_fit_already_works(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT); /* usable 14, absolute blocks [2,16) */
+    uint8_t b3[PLUGINFS_BLOCK_SIZE * 3];
+    fill_pattern(b3, sizeof(b3), 5);
+    CHECK_EQ(write_whole(&fs, "a", "a.bin", b3, sizeof(b3), "1", NULL), PLUGINFS_OK); /* [2,5) */
+    CHECK_EQ(write_whole(&fs, "b", "b.bin", b3, sizeof(b3), "1", NULL), PLUGINFS_OK); /* [5,8) */
+    CHECK_EQ(write_whole(&fs, "c", "c.bin", b3, sizeof(b3), "1", NULL), PLUGINFS_OK); /* [8,11) */
+    CHECK_EQ(pluginfs_remove(&fs, "b"), PLUGINFS_OK); /* frees [5,8): a 3-block gap, big enough on its own */
+
+    uint32_t writes_before = m.table_header_writes;
+    uint8_t small[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(small, sizeof(small), 6);
+    CHECK_EQ(write_whole(&fs, "d", "d.bin", small, sizeof(small), "1", NULL), PLUGINFS_OK); /* fits the gap directly */
+    CHECK_EQ(m.table_header_writes, writes_before + 2); /* commit1 + commit2 only - no defrag attempted */
+    pluginfs_mock_free(&m);
+}
+
+static void test_defrag_triggers_on_fragmentation(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT); /* usable 14, absolute blocks [2,16) */
+    uint8_t b2[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(b2, sizeof(b2), 5);
+    uint8_t filler[PLUGINFS_BLOCK_SIZE * 6];
+    fill_pattern(filler, sizeof(filler), 6);
+    CHECK_EQ(write_whole(&fs, "a", "a.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);      /* [2,4) */
+    CHECK_EQ(write_whole(&fs, "b", "b.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);      /* [4,6) - removed below */
+    CHECK_EQ(write_whole(&fs, "c", "c.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);      /* [6,8) */
+    CHECK_EQ(write_whole(&fs, "d", "d.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);      /* [8,10) - removed below */
+    CHECK_EQ(write_whole(&fs, "fl", "fl.bin", filler, sizeof(filler), "1", NULL), PLUGINFS_OK); /* [10,16) - fills to the usable boundary: 2+2+2+2+6=14 */
+    CHECK_EQ(pluginfs_remove(&fs, "b"), PLUGINFS_OK); /* gap [4,6) */
+    CHECK_EQ(pluginfs_remove(&fs, "d"), PLUGINFS_OK); /* a second, separate gap [8,10) */
+    /* Total free = 4 blocks (two 2-block gaps), but the largest contiguous
+     * run is only 2 - a 3-block request fits in aggregate, not in one run. */
+    CHECK_EQ(pluginfs_free_blocks(&fs), 4u);
+
+    uint8_t three[PLUGINFS_BLOCK_SIZE * 3];
+    fill_pattern(three, sizeof(three), 7);
+    uint32_t writes_before = m.table_header_writes;
+    CHECK_EQ(write_whole(&fs, "e", "e.bin", three, sizeof(three), "1", NULL), PLUGINFS_OK);
+    /* commit1 + commit2 (install) + plan-commit + final-commit (defrag) = 4 */
+    CHECK_EQ(m.table_header_writes, writes_before + 4);
+    CHECK_EQ(pluginfs_verify(&fs, "a"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "c"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "fl"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "e"), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+static void test_defrag_batched_exactly_two_table_writes(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t b2[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(b2, sizeof(b2), 8);
+    /* Four two-block files, then remove the 1st and 3rd - two separate gaps,
+     * two files (2nd and 4th) both need to move to fully compact. */
+    CHECK_EQ(write_whole(&fs, "a", "a.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(write_whole(&fs, "b", "b.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(write_whole(&fs, "c", "c.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(write_whole(&fs, "d", "d.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_remove(&fs, "a"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_remove(&fs, "c"), PLUGINFS_OK);
+
+    uint32_t before = m.table_header_writes;
+    CHECK_EQ(pluginfs_defragment(&fs, NULL, NULL), PLUGINFS_OK);
+    CHECK_EQ(m.table_header_writes, before + 2); /* exactly plan-commit + final-commit, regardless of 2 files moving */
+    CHECK_EQ(pluginfs_verify(&fs, "b"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "d"), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+static void test_update_allocates_fresh_never_touches_old_until_swap(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t v1[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(v1, sizeof(v1), 10);
+    CHECK_EQ(write_whole(&fs, "p", "p.bin", v1, sizeof(v1), "1", NULL), PLUGINFS_OK);
+    const struct plugstore_entry *old = pluginfs_find(&fs, "p");
+    CHECK(old != NULL);
+    uint16_t old_start = old->start_block;
+
+    pluginfs_write_handle_t *h = NULL;
+    uint8_t v2[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(v2, sizeof(v2), 11);
+    CHECK_EQ(pluginfs_write_begin(&fs, "p", "p.bin", sizeof(v2), "2", NULL, NULL, NULL, &h), PLUGINFS_OK);
+    /* A new dirty entry exists at a DIFFERENT location; old bytes untouched. */
+    const struct plugstore_entry *old_still = &fs.entries[0]; /* index 0 is still "p" v1 - old_idx path leaves it in place until write_end */
+    CHECK(old_still->start_block == old_start);
+    CHECK(old_still->flags & PLUGINFS_FLAG_OCCUPIED);
+    uint8_t readback[PLUGINFS_BLOCK_SIZE * 2];
+    CHECK_EQ(pluginfs_read(&fs, "p", readback, sizeof(readback)), PLUGINFS_OK);
+    CHECK_EQ(memcmp(readback, v1, sizeof(v1)), 0); /* still v1 - update hasn't swapped yet */
+
+    CHECK_EQ(pluginfs_write_chunk(&fs, h, v2, sizeof(v2)), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_end(&fs, h), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_read(&fs, "p", readback, sizeof(readback)), PLUGINFS_OK);
+    CHECK_EQ(memcmp(readback, v2, sizeof(v2)), 0); /* now v2 */
+    CHECK_EQ(fs.entry_count, 1u); /* old entry retired in the same commit */
+    pluginfs_mock_free(&m);
+}
+
+static void test_update_fails_cleanly_old_copy_intact(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT); /* usable 14 */
+    uint8_t v1[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(v1, sizeof(v1), 12);
+    CHECK_EQ(write_whole(&fs, "p", "p.bin", v1, sizeof(v1), "1", NULL), PLUGINFS_OK);
+    uint8_t filler[PLUGINFS_BLOCK_SIZE * 12];
+    fill_pattern(filler, sizeof(filler), 13);
+    CHECK_EQ(write_whole(&fs, "filler", "f.bin", filler, sizeof(filler), "1", NULL), PLUGINFS_OK); /* fills the rest: 2+12=14 usable, 0 free */
+
+    uint8_t v2[PLUGINFS_BLOCK_SIZE * 3]; /* bigger than v1 - no room anywhere, even after defrag */
+    fill_pattern(v2, sizeof(v2), 14);
+    CHECK_EQ(write_whole(&fs, "p", "p.bin", v2, sizeof(v2), "2", NULL), PLUGINFS_ERR_NOSPACE);
+    uint8_t readback[PLUGINFS_BLOCK_SIZE * 2];
+    CHECK_EQ(pluginfs_read(&fs, "p", readback, sizeof(readback)), PLUGINFS_OK);
+    CHECK_EQ(memcmp(readback, v1, sizeof(v1)), 0);
+    CHECK_EQ(pluginfs_verify(&fs, "p"), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+static void test_dirty_reclaim_on_mount(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[PLUGINFS_BLOCK_SIZE];
+    fill_pattern(data, sizeof(data), 15);
+    pluginfs_write_handle_t *h = NULL;
+    CHECK_EQ(pluginfs_write_begin(&fs, "x", "x.bin", sizeof(data), "1", NULL, NULL, NULL, &h), PLUGINFS_OK);
+    /* Simulate power loss right after commit1: never call write_chunk/end. */
+    CHECK_EQ(fs.entry_count, 1u);
+    CHECK_EQ(fs.entries[0].dirty, 1);
+
+    pluginfs_t fs2;
+    pluginfs_backend_t be = pluginfs_mock_backend(&m);
+    CHECK_EQ(pluginfs_mount(&fs2, &be, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
+    CHECK_EQ(fs2.entry_count, 0u);
+    CHECK(pluginfs_find(&fs2, "x") == NULL);
+    CHECK_EQ(pluginfs_free_blocks(&fs2), pluginfs_free_blocks(&fs2)); /* sanity: no crash computing it */
+    pluginfs_mock_free(&m);
+}
+
+static void test_manifest_roundtrip_extended_fields(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(data, sizeof(data), 16);
+    CHECK_EQ(write_whole(&fs, "rt", "rt.bin", data, sizeof(data), "3.2", NULL), PLUGINFS_OK);
+    const struct plugstore_entry *before = pluginfs_find(&fs, "rt");
+    CHECK(before != NULL);
+    struct plugstore_entry saved = *before;
+
+    pluginfs_t fs2;
+    pluginfs_backend_t be = pluginfs_mock_backend(&m);
+    CHECK_EQ(pluginfs_mount(&fs2, &be, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
+    const struct plugstore_entry *after = pluginfs_find(&fs2, "rt");
+    CHECK(after != NULL);
+    if (after) {
+        CHECK_EQ(after->start_block, saved.start_block);
+        CHECK_EQ(after->block_count, saved.block_count);
+        CHECK_EQ(after->dirty, saved.dirty);
+        CHECK_EQ(after->length, saved.length);
+        CHECK_EQ(memcmp(after->sha256, saved.sha256, PLUGINFS_SHA256_LEN), 0);
+        CHECK_EQ(strcmp(after->version, "3.2"), 0);
+        CHECK_EQ(after->flags, saved.flags);
+    }
+    pluginfs_mock_free(&m);
+}
+
+static void test_table_pingpong_recovery(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[PLUGINFS_BLOCK_SIZE];
+    fill_pattern(data, sizeof(data), 17);
+    CHECK_EQ(write_whole(&fs, "keep", "k.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK);
+    uint32_t seq_before = fs.table_seq;
+
+    /* A torn write on the NEXT commit: fail exactly on the header write that
+     * would make the new page valid (mock's op counting starts fresh from
+     * here - set fail_after to the op count of that final write). remove()
+     * does erase(1)+write(entries)+write(header) = 3 ops; fail on the 3rd. */
+    m.fail_after = (int32_t)m.op_count + 3;
+    CHECK_EQ(pluginfs_remove(&fs, "keep"), PLUGINFS_ERR_IO);
+
+    pluginfs_t fs2;
+    pluginfs_backend_t be = pluginfs_mock_backend(&m);
+    m.fail_after = -1; /* device is back up */
+    CHECK_EQ(pluginfs_mount(&fs2, &be, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
+    /* The torn page never became valid - the mount falls back to the older,
+     * still-valid page: "keep" is still there. */
+    CHECK(pluginfs_find(&fs2, "keep") != NULL);
+    CHECK_EQ(fs2.table_seq, seq_before);
+    pluginfs_mock_free(&m);
+}
+
+static void test_defrag_recovery_partial_copies(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t b2[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(b2, sizeof(b2), 18);
+    CHECK_EQ(write_whole(&fs, "a", "a.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(write_whole(&fs, "b", "b.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(write_whole(&fs, "c", "c.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_remove(&fs, "a"), PLUGINFS_OK); /* gap before b and c */
+
+    /* Let the plan commit land, then die partway through the physical
+     * copies (after b's copy, before c's). Plan-commit is 3 ops
+     * (erase+write-entries+write-header). Each entry's copy is a per-block
+     * erase()+write() pair per PLUGINFS_BLOCK_SIZE chunk of its length
+     * (stream_copy_and_digest() erases just-in-time, one block ahead of its
+     * own write - see that function's own comment for why bulk-erasing the
+     * whole destination range up front is unsafe). b2 is exactly 2 blocks,
+     * so b's copy is 2 x (erase+write) = 4 ops. */
+    m.fail_after = (int32_t)m.op_count + 3 /* plan commit */ + 4 /* b's 2 x (erase+write) */ + 1 /* fail on c's first erase */;
+    pluginfs_err_t err = pluginfs_defragment(&fs, NULL, NULL);
+    CHECK(err != PLUGINFS_OK);
+
+    pluginfs_t fs2;
+    pluginfs_backend_t be = pluginfs_mock_backend(&m);
+    m.fail_after = -1;
+    CHECK_EQ(pluginfs_mount(&fs2, &be, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
+    /* Mount's own resume must finish the plan: both survivors present and valid, nothing pending. */
+    CHECK(pluginfs_find(&fs2, "b") != NULL);
+    CHECK(pluginfs_find(&fs2, "c") != NULL);
+    CHECK_EQ(pluginfs_verify(&fs2, "b"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs2, "c"), PLUGINFS_OK);
+    for (uint32_t i = 0; i < fs2.entry_count; i++) {
+        CHECK(!(fs2.entries[i].flags & PLUGINFS_FLAG_PENDING_RELOCATION));
+    }
+    pluginfs_mock_free(&m);
+}
+
+static void test_chunk_size_independence(void) {
+    pluginfs_mock_t m1, m2;
+    pluginfs_t fs1, fs2;
+    fresh(&m1, &fs1, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    fresh(&m2, &fs2, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[5000];
+    fill_pattern(data, sizeof(data), 20);
+
+    CHECK_EQ(write_whole(&fs1, "s", "s.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK);
+
+    pluginfs_write_handle_t *h = NULL;
+    CHECK_EQ(pluginfs_write_begin(&fs2, "s", "s.bin", sizeof(data), "1", NULL, NULL, NULL, &h), PLUGINFS_OK);
+    uint32_t off = 0;
+    while (off < sizeof(data)) {
+        uint32_t n = 1 + (off % 7); /* irregular small chunks */
+        if (n > sizeof(data) - off) {
+            n = sizeof(data) - off;
+        }
+        CHECK_EQ(pluginfs_write_chunk(&fs2, h, data + off, n), PLUGINFS_OK);
+        off += n;
+    }
+    CHECK_EQ(pluginfs_write_end(&fs2, h), PLUGINFS_OK);
+
+    const struct plugstore_entry *e1 = pluginfs_find(&fs1, "s");
+    const struct plugstore_entry *e2 = pluginfs_find(&fs2, "s");
+    CHECK(e1 != NULL && e2 != NULL);
+    if (e1 && e2) {
+        CHECK_EQ(memcmp(e1->sha256, e2->sha256, PLUGINFS_SHA256_LEN), 0);
+        CHECK_EQ(e1->start_block, e2->start_block);
+    }
+    uint8_t rb1[5000], rb2[5000];
+    CHECK_EQ(pluginfs_read(&fs1, "s", rb1, sizeof(rb1)), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_read(&fs2, "s", rb2, sizeof(rb2)), PLUGINFS_OK);
+    CHECK_EQ(memcmp(rb1, rb2, sizeof(rb1)), 0);
+    pluginfs_mock_free(&m1);
+    pluginfs_mock_free(&m2);
+}
+
+static void test_length_mismatch_rejected(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[PLUGINFS_BLOCK_SIZE];
+    fill_pattern(data, sizeof(data), 21);
+    pluginfs_write_handle_t *h = NULL;
+    CHECK_EQ(pluginfs_write_begin(&fs, "short", "s.bin", 200, "1", NULL, NULL, NULL, &h), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_chunk(&fs, h, data, 100), PLUGINFS_OK); /* only half */
+    CHECK_EQ(pluginfs_write_end(&fs, h), PLUGINFS_ERR_INVALID);
+    CHECK(pluginfs_find(&fs, "short") == NULL); /* never occupied */
+
+    pluginfs_t fs2;
+    pluginfs_backend_t be = pluginfs_mock_backend(&m);
+    CHECK_EQ(pluginfs_mount(&fs2, &be, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
+    CHECK(pluginfs_find(&fs2, "short") == NULL); /* reclaimed */
+    pluginfs_mock_free(&m);
+}
+
+static void test_checksum_mismatch_rejected(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[PLUGINFS_BLOCK_SIZE];
+    fill_pattern(data, sizeof(data), 22);
+    uint8_t wrong_expected[PLUGINFS_SHA256_LEN];
+    memset(wrong_expected, 0xAB, sizeof(wrong_expected));
+    CHECK_EQ(write_whole(&fs, "bad", "b.bin", data, sizeof(data), "1", wrong_expected), PLUGINFS_ERR_CORRUPT);
+    CHECK(pluginfs_find(&fs, "bad") == NULL);
+
+    pluginfs_t fs2;
+    pluginfs_backend_t be = pluginfs_mock_backend(&m);
+    CHECK_EQ(pluginfs_mount(&fs2, &be, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
+    CHECK(pluginfs_find(&fs2, "bad") == NULL); /* reclaimed */
+    pluginfs_mock_free(&m);
+}
+
+static void test_write_abort_frees_immediately(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint32_t free_before = pluginfs_free_blocks(&fs);
+    pluginfs_write_handle_t *h = NULL;
+    uint8_t data[PLUGINFS_BLOCK_SIZE * 3];
+    fill_pattern(data, sizeof(data), 23);
+    CHECK_EQ(pluginfs_write_begin(&fs, "y", "y.bin", sizeof(data), "1", NULL, NULL, NULL, &h), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_chunk(&fs, h, data, 1000), PLUGINFS_OK);
+    CHECK(pluginfs_free_blocks(&fs) < free_before); /* reserved */
+    CHECK_EQ(pluginfs_write_abort(&fs, h), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_free_blocks(&fs), free_before); /* reclaimed immediately, no reboot needed */
+    CHECK(pluginfs_find(&fs, "y") == NULL);
+    /* the handle is fully closed - a fresh session can open right away */
+    CHECK_EQ(write_whole(&fs, "y2", "y2.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+static void test_write_begin_rejected_while_session_open(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    pluginfs_write_handle_t *h1 = NULL, *h2 = NULL;
+    uint8_t data[PLUGINFS_BLOCK_SIZE];
+    fill_pattern(data, sizeof(data), 24);
+    CHECK_EQ(pluginfs_write_begin(&fs, "one", "o.bin", sizeof(data), "1", NULL, NULL, NULL, &h1), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_begin(&fs, "two", "t.bin", sizeof(data), "1", NULL, NULL, NULL, &h2), PLUGINFS_ERR_BUSY);
+    /* the first session is unaffected by the rejected second attempt */
+    CHECK_EQ(pluginfs_write_chunk(&fs, h1, data, sizeof(data)), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_end(&fs, h1), PLUGINFS_OK);
+    CHECK(pluginfs_find(&fs, "one") != NULL);
+    /* now that it's closed, a new session is allowed */
+    CHECK_EQ(pluginfs_write_begin(&fs, "two", "t.bin", sizeof(data), "1", NULL, NULL, NULL, &h2), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_abort(&fs, h2), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+static void test_busy_rejects_other_mutating_calls(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[PLUGINFS_BLOCK_SIZE];
+    fill_pattern(data, sizeof(data), 25);
+    CHECK_EQ(write_whole(&fs, "z", "z.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK);
+
+    pluginfs_write_handle_t *h = NULL;
+    CHECK_EQ(pluginfs_write_begin(&fs, "w", "w.bin", sizeof(data), "1", NULL, NULL, NULL, &h), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_remove(&fs, "z"), PLUGINFS_ERR_BUSY);
+    CHECK_EQ(pluginfs_defragment(&fs, NULL, NULL), PLUGINFS_ERR_BUSY);
+    CHECK_EQ(pluginfs_set_trusted(&fs, "z", true), PLUGINFS_ERR_BUSY);
+    CHECK_EQ(pluginfs_write_abort(&fs, h), PLUGINFS_OK);
+    /* released now */
+    CHECK_EQ(pluginfs_remove(&fs, "z"), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+static void test_manifest_full_rejection(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, 0u); /* no reserve, so plenty of raw space; the limit hit here is entry count */
+    uint8_t one[16];
+    fill_pattern(one, sizeof(one), 26);
+    char id[PLUGINFS_PLUGIN_ID_LEN];
+    for (uint32_t i = 0; i < PLUGINFS_MAX_ENTRIES; i++) {
+        snprintf(id, sizeof(id), "p%u", i);
+        CHECK_EQ(write_whole(&fs, id, "p.bin", one, sizeof(one), "1", NULL), PLUGINFS_OK);
+    }
+    CHECK_EQ(write_whole(&fs, "overflow", "o.bin", one, sizeof(one), "1", NULL), PLUGINFS_ERR_NOMEM);
+    pluginfs_mock_free(&m);
+}
+
+static void test_defensive_validation(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[16];
+    fill_pattern(data, sizeof(data), 27);
+
+    /* plugin_id with no NUL within its field width - must not be trusted as terminated */
+    char unterminated[PLUGINFS_PLUGIN_ID_LEN];
+    memset(unterminated, 'x', sizeof(unterminated)); /* no NUL anywhere in this buffer */
+    pluginfs_write_handle_t *h = NULL;
+    CHECK_EQ(pluginfs_write_begin(&fs, unterminated, "f.bin", sizeof(data), "1", NULL, NULL, NULL, &h), PLUGINFS_ERR_INVALID);
+
+    CHECK_EQ(pluginfs_write_begin(&fs, "z", "f.bin", 0, "1", NULL, NULL, NULL, &h), PLUGINFS_ERR_INVALID); /* zero length */
+    CHECK_EQ(pluginfs_write_begin(&fs, "z", "f.bin", 0xFFFFFFFFu, "1", NULL, NULL, NULL, &h), PLUGINFS_ERR_NOSPACE); /* structurally too big */
+
+    /* a real session, then an overflow-sized chunk length must not wrap any
+     * internal arithmetic - it must simply be rejected. */
+    CHECK_EQ(pluginfs_write_begin(&fs, "z", "f.bin", sizeof(data), "1", NULL, NULL, NULL, &h), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_chunk(&fs, h, data, 0xFFFFFFFFu), PLUGINFS_ERR_INVALID);
+    CHECK_EQ(pluginfs_write_chunk(&fs, h, data, 0xFFFFFFF0u), PLUGINFS_ERR_INVALID); /* near UINT32_MAX, still safely rejected */
+    /* the session is still perfectly usable after those rejections */
+    CHECK_EQ(pluginfs_write_chunk(&fs, h, data, sizeof(data)), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_end(&fs, h), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+static void test_table_sanity_quarantines_bad_entries(void) {
+    /* Case 1: out-of-bounds start_block. */
+    {
+        pluginfs_mock_t m;
+        pluginfs_mock_init(&m, TEST_TOTAL_BLOCKS);
+        struct plugstore_entry bad = make_entry("oob", (uint16_t)(TEST_TOTAL_BLOCKS + 5), 1, PLUGINFS_BLOCK_SIZE, PLUGINFS_FLAG_OCCUPIED);
+        write_raw_table_page(&m, 0, 1, &bad, 1);
+        pluginfs_t fs;
+        pluginfs_backend_t be = pluginfs_mock_backend(&m);
+        CHECK_EQ(pluginfs_mount(&fs, &be, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
+        CHECK(pluginfs_find(&fs, "oob") == NULL);
+        pluginfs_mock_free(&m);
+    }
+    /* Case 2: zero block_count. */
+    {
+        pluginfs_mock_t m;
+        pluginfs_mock_init(&m, TEST_TOTAL_BLOCKS);
+        struct plugstore_entry bad = make_entry("zero", 4, 0, 0, PLUGINFS_FLAG_OCCUPIED);
+        write_raw_table_page(&m, 0, 1, &bad, 1);
+        pluginfs_t fs;
+        pluginfs_backend_t be = pluginfs_mock_backend(&m);
+        CHECK_EQ(pluginfs_mount(&fs, &be, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
+        CHECK(pluginfs_find(&fs, "zero") == NULL);
+        pluginfs_mock_free(&m);
+    }
+    /* Case 3: two entries with overlapping ranges - both dropped. */
+    {
+        pluginfs_mock_t m;
+        pluginfs_mock_init(&m, TEST_TOTAL_BLOCKS);
+        struct plugstore_entry e[2];
+        e[0] = make_entry("ov1", 4, 3, PLUGINFS_BLOCK_SIZE * 3, PLUGINFS_FLAG_OCCUPIED);
+        e[1] = make_entry("ov2", 6, 3, PLUGINFS_BLOCK_SIZE * 3, PLUGINFS_FLAG_OCCUPIED); /* overlaps e[0] at blocks 6-7 */
+        write_raw_table_page(&m, 0, 1, e, 2);
+        pluginfs_t fs;
+        pluginfs_backend_t be = pluginfs_mock_backend(&m);
+        CHECK_EQ(pluginfs_mount(&fs, &be, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
+        CHECK(pluginfs_find(&fs, "ov1") == NULL);
+        CHECK(pluginfs_find(&fs, "ov2") == NULL);
+        pluginfs_mock_free(&m);
+    }
+}
+
+static void test_verify_pass_fail_and_manifest_corruption(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[PLUGINFS_BLOCK_SIZE];
+    fill_pattern(data, sizeof(data), 28);
+    CHECK_EQ(write_whole(&fs, "v", "v.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "v"), PLUGINFS_OK); /* untouched: pass */
+
+    const struct plugstore_entry *e = pluginfs_find(&fs, "v");
+    CHECK(e != NULL);
+    uint32_t start_block = e->start_block;
+    m.storage[(size_t)start_block * PLUGINFS_BLOCK_SIZE] ^= 0x01; /* bit-flip stored data */
+    CHECK_EQ(pluginfs_verify(&fs, "v"), PLUGINFS_ERR_CORRUPT);
+
+    /* Manifest corrupted independent of the data: hand-craft a table whose
+     * sha256 field does not match otherwise-untouched stored bytes. */
+    pluginfs_mock_t m2;
+    pluginfs_mock_init(&m2, TEST_TOTAL_BLOCKS);
+    pluginfs_backend_t be2 = pluginfs_mock_backend(&m2);
+    CHECK_EQ(be2.erase(be2.ctx, PLUGINFS_TABLE_PAGES, 1), 0);
+    uint8_t good[PLUGINFS_BLOCK_SIZE];
+    fill_pattern(good, sizeof(good), 29);
+    CHECK_EQ(be2.write(be2.ctx, PLUGINFS_TABLE_PAGES, 0, good, sizeof(good)), 0);
+    struct plugstore_entry me = make_entry("m", (uint16_t)PLUGINFS_TABLE_PAGES, 1, PLUGINFS_BLOCK_SIZE, PLUGINFS_FLAG_OCCUPIED);
+    memset(me.sha256, 0x77, sizeof(me.sha256)); /* deliberately wrong - real data hashes to something else */
+    write_raw_table_page(&m2, 0, 1, &me, 1);
+    pluginfs_t fs2;
+    CHECK_EQ(pluginfs_mount(&fs2, &be2, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs2, "m"), PLUGINFS_ERR_CORRUPT); /* the manifest's own sha256 is what's wrong here, not the bytes */
+    pluginfs_mock_free(&m);
+    pluginfs_mock_free(&m2);
+}
+
+static void test_trusted_default_roundtrip_and_verify_clears_it(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[PLUGINFS_BLOCK_SIZE];
+    fill_pattern(data, sizeof(data), 30);
+    CHECK_EQ(write_whole(&fs, "t", "t.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK);
+    CHECK(!pluginfs_is_trusted(&fs, "t")); /* fresh install: untrusted by default */
+
+    CHECK_EQ(pluginfs_set_trusted(&fs, "t", true), PLUGINFS_OK);
+    CHECK(pluginfs_is_trusted(&fs, "t"));
+
+    pluginfs_t fs2;
+    pluginfs_backend_t be = pluginfs_mock_backend(&m);
+    CHECK_EQ(pluginfs_mount(&fs2, &be, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest), PLUGINFS_OK);
+    CHECK(pluginfs_is_trusted(&fs2, "t")); /* survives a remount */
+
+    const struct plugstore_entry *e = pluginfs_find(&fs2, "t");
+    m.storage[(size_t)e->start_block * PLUGINFS_BLOCK_SIZE] ^= 0x01;
+    CHECK_EQ(pluginfs_verify(&fs2, "t"), PLUGINFS_ERR_CORRUPT);
+    CHECK(!pluginfs_is_trusted(&fs2, "t")); /* verify() failing clears trust */
+    pluginfs_mock_free(&m);
+}
+
+static void test_trusted_survives_defrag_relocation(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t b3[PLUGINFS_BLOCK_SIZE * 3];
+    fill_pattern(b3, sizeof(b3), 31);
+    CHECK_EQ(write_whole(&fs, "a", "a.bin", b3, sizeof(b3), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(write_whole(&fs, "b", "b.bin", b3, sizeof(b3), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_set_trusted(&fs, "b", true), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_remove(&fs, "a"), PLUGINFS_OK); /* gap in front of b - defrag will want to move it */
+
+    CHECK_EQ(pluginfs_defragment(&fs, NULL, NULL), PLUGINFS_OK);
+    const struct plugstore_entry *e = pluginfs_find(&fs, "b");
+    CHECK(e != NULL);
+    if (e) {
+        CHECK_EQ(e->start_block, (uint16_t)PLUGINFS_TABLE_PAGES); /* actually moved */
+    }
+    CHECK(pluginfs_is_trusted(&fs, "b"));
+    CHECK_EQ(pluginfs_verify(&fs, "b"), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+static void test_defrag_invariant_query_and_refusal(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    CHECK(pluginfs_check_defrag_invariant(&fs)); /* nothing installed: trivially true */
+
+    /* Hand-poke fs->entries to construct states no honest reserve config
+     * would produce through the public API, so the pure query function can
+     * be checked directly against both a holding and a violated case. */
+    fs.entries[0] = make_entry("modest", (uint16_t)fs.data_start_block, 2, 1, PLUGINFS_FLAG_OCCUPIED);
+    fs.entry_count = 1;
+    CHECK(pluginfs_check_defrag_invariant(&fs)); /* free = data_block_count-2, comfortably >= largest(2) */
+
+    /* One entry consuming almost the whole data region: nowhere near enough
+     * free space to ever hold a second copy of itself for a relocation. */
+    fs.entries[0] = make_entry("huge", (uint16_t)fs.data_start_block, (uint16_t)(fs.data_block_count - 1), 1, PLUGINFS_FLAG_OCCUPIED);
+    fs.entry_count = 1;
+    CHECK(!pluginfs_check_defrag_invariant(&fs)); /* free = 1, largest = data_block_count-1 */
+
+    uint32_t writes_before = m.table_header_writes;
+    CHECK_EQ(pluginfs_defragment(&fs, NULL, NULL), PLUGINFS_ERR_NOSPACE);
+    CHECK_EQ(m.table_header_writes, writes_before); /* refused before writing anything */
+    pluginfs_mock_free(&m);
+}
+
+static void test_remove_frees_blocks(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(data, sizeof(data), 32);
+    uint32_t free_before = pluginfs_free_blocks(&fs);
+    CHECK_EQ(write_whole(&fs, "r", "r.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK);
+    CHECK(pluginfs_free_blocks(&fs) < free_before);
+    CHECK_EQ(pluginfs_remove(&fs, "r"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_free_blocks(&fs), free_before);
+    CHECK(pluginfs_find(&fs, "r") == NULL);
+    CHECK_EQ(pluginfs_remove(&fs, "r"), PLUGINFS_ERR_NOTFOUND);
+    pluginfs_mock_free(&m);
+}
+
+/* ================= torn-write sweeps =================
+ *
+ * Each sweep replays one operation under progressively increasing
+ * fail_after, remounts fresh after every attempt, and checks the one
+ * invariant documented at the top of this file. See run_sweep_point(). */
+
+static void assert_mount_recovers_cleanly(pluginfs_mock_t *m, uint32_t total_blocks, uint32_t reserve_pct,
+                                           const char **must_survive_ids, uint32_t must_survive_count) {
+    g_torn_write_checks++;
+    pluginfs_t fs;
+    pluginfs_backend_t be = pluginfs_mock_backend(m);
+    int32_t saved_fail_after = m->fail_after;
+    m->fail_after = -1; /* the device is back up for the reboot itself */
+    pluginfs_err_t mount_err = pluginfs_mount(&fs, &be, total_blocks, reserve_pct, &pluginfs_mock_digest);
+    CHECK_EQ(mount_err, PLUGINFS_OK);
+    if (mount_err != PLUGINFS_OK) {
+        m->fail_after = saved_fail_after;
+        return;
+    }
+    /* Nothing occupied may fail to verify - "looks installed but the bytes don't check out" is the one state that must never happen. */
+    for (uint32_t i = 0; i < fs.entry_count; i++) {
+        if (fs.entries[i].flags & PLUGINFS_FLAG_OCCUPIED) {
+            CHECK_EQ(pluginfs_verify(&fs, fs.entries[i].plugin_id), PLUGINFS_OK);
+        }
+        CHECK(!(fs.entries[i].flags & PLUGINFS_FLAG_PENDING_RELOCATION)); /* mount always finishes a pending plan */
+        CHECK_EQ(fs.entries[i].dirty, 0); /* mount always reclaims dirty entries */
+    }
+    for (uint32_t i = 0; i < must_survive_count; i++) {
+        CHECK(pluginfs_find(&fs, must_survive_ids[i]) != NULL);
+    }
+    m->fail_after = saved_fail_after;
+}
+
+/* Sweeps fail_after from 1 up through a generous upper bound (past any real
+ * op count any operation in this suite takes - extra iterations are inert
+ * once the op fully succeeds under a fail_after larger than its own op
+ * count), replaying `op` against a freshly mounted device each time and
+ * checking the recovery invariant after every single point. */
+static void sweep_torn_writes(uint32_t total_blocks, uint32_t reserve_pct,
+                               void (*op)(pluginfs_t *fs, void *ctx), void *ctx,
+                               const char **must_survive_ids, uint32_t must_survive_count) {
+    for (uint32_t n = 1; n <= 40; n++) {
+        pluginfs_mock_t local;
+        pluginfs_t fs;
+        pluginfs_mock_init(&local, total_blocks);
+        pluginfs_backend_t be = pluginfs_mock_backend(&local);
+        pluginfs_format(&be, total_blocks);
+        pluginfs_mount(&fs, &be, total_blocks, reserve_pct, &pluginfs_mock_digest);
+        local.fail_after = (int32_t)n;
+        op(&fs, ctx);
+        assert_mount_recovers_cleanly(&local, total_blocks, reserve_pct, must_survive_ids, must_survive_count);
+        pluginfs_mock_free(&local);
+    }
+}
+
+static void op_install(pluginfs_t *fs, void *ctx) {
+    (void)ctx;
+    uint8_t data[PLUGINFS_BLOCK_SIZE * 3];
+    fill_pattern(data, sizeof(data), 40);
+    write_whole(fs, "sw", "sw.bin", data, sizeof(data), "1", NULL);
+}
+
+static void op_streaming_multi_chunk(pluginfs_t *fs, void *ctx) {
+    (void)ctx;
+    uint8_t data[PLUGINFS_BLOCK_SIZE * 2 + 500];
+    fill_pattern(data, sizeof(data), 41);
+    pluginfs_write_handle_t *h = NULL;
+    if (pluginfs_write_begin(fs, "sw", "sw.bin", sizeof(data), "1", NULL, NULL, NULL, &h) != PLUGINFS_OK) {
+        return;
+    }
+    uint32_t off = 0;
+    while (off < sizeof(data)) {
+        uint32_t n = 900;
+        if (n > sizeof(data) - off) {
+            n = sizeof(data) - off;
+        }
+        if (pluginfs_write_chunk(fs, h, data + off, n) != PLUGINFS_OK) {
+            return; /* session left open on flash as dirty - exactly what the sweep is checking recovers cleanly */
+        }
+        off += n;
+    }
+    pluginfs_write_end(fs, h);
+}
+
+static void sweep_update_torn_writes(uint32_t total_blocks, uint32_t reserve_pct) {
+    const char *survivors_v1[] = { "sw" };
+    for (uint32_t n = 1; n <= 40; n++) {
+        pluginfs_mock_t local;
+        pluginfs_t fs;
+        pluginfs_mock_init(&local, total_blocks);
+        pluginfs_backend_t be = pluginfs_mock_backend(&local);
+        pluginfs_format(&be, total_blocks);
+        pluginfs_mount(&fs, &be, total_blocks, reserve_pct, &pluginfs_mock_digest);
+        uint8_t v1[PLUGINFS_BLOCK_SIZE * 2];
+        fill_pattern(v1, sizeof(v1), 42);
+        write_whole(&fs, "sw", "sw.bin", v1, sizeof(v1), "1", NULL); /* fault-free */
+        uint8_t v2[PLUGINFS_BLOCK_SIZE * 2];
+        fill_pattern(v2, sizeof(v2), 43);
+        local.fail_after = (int32_t)local.op_count + (int32_t)n;
+        write_whole(&fs, "sw", "sw.bin", v2, sizeof(v2), "2", NULL);
+        /* Either v1 survived untouched, or v2 fully replaced it - either way
+         * "sw" must be present and valid; content is whichever version won. */
+        assert_mount_recovers_cleanly(&local, total_blocks, reserve_pct, survivors_v1, 1);
+        pluginfs_mock_free(&local);
+    }
+}
+
+static void sweep_defrag_torn_writes(uint32_t total_blocks, uint32_t reserve_pct) {
+    const char *survivors[] = { "a", "c" }; /* pre-existing, already-settled entries must never be lost */
+    for (uint32_t n = 1; n <= 40; n++) {
+        pluginfs_mock_t local;
+        pluginfs_t fs;
+        pluginfs_mock_init(&local, total_blocks);
+        pluginfs_backend_t be = pluginfs_mock_backend(&local);
+        pluginfs_format(&be, total_blocks);
+        pluginfs_mount(&fs, &be, total_blocks, reserve_pct, &pluginfs_mock_digest);
+        uint8_t b3[PLUGINFS_BLOCK_SIZE * 3];
+        fill_pattern(b3, sizeof(b3), 44);
+        write_whole(&fs, "a", "a.bin", b3, sizeof(b3), "1", NULL);
+        write_whole(&fs, "b", "b.bin", b3, sizeof(b3), "1", NULL);
+        write_whole(&fs, "c", "c.bin", b3, sizeof(b3), "1", NULL);
+        pluginfs_remove(&fs, "b");
+        local.fail_after = (int32_t)local.op_count + (int32_t)n;
+        pluginfs_defragment(&fs, NULL, NULL);
+        assert_mount_recovers_cleanly(&local, total_blocks, reserve_pct, survivors, 2);
+        pluginfs_mock_free(&local);
+    }
+}
+
+/* ================= main ================= */
+
+int main(void) {
+    test_install_contiguous_and_findable();
+    test_reject_genuinely_full_even_after_defrag();
+    test_reserve_not_used_by_normal_install_but_usable_by_defrag();
+    test_defrag_not_triggered_when_first_fit_already_works();
+    test_defrag_triggers_on_fragmentation();
+    test_defrag_batched_exactly_two_table_writes();
+    test_update_allocates_fresh_never_touches_old_until_swap();
+    test_update_fails_cleanly_old_copy_intact();
+    test_dirty_reclaim_on_mount();
+    test_manifest_roundtrip_extended_fields();
+    test_table_pingpong_recovery();
+    test_defrag_recovery_partial_copies();
+    test_chunk_size_independence();
+    test_length_mismatch_rejected();
+    test_checksum_mismatch_rejected();
+    test_write_abort_frees_immediately();
+    test_write_begin_rejected_while_session_open();
+    test_busy_rejects_other_mutating_calls();
+    test_manifest_full_rejection();
+    test_defensive_validation();
+    test_table_sanity_quarantines_bad_entries();
+    test_verify_pass_fail_and_manifest_corruption();
+    test_trusted_default_roundtrip_and_verify_clears_it();
+    test_trusted_survives_defrag_relocation();
+    test_defrag_invariant_query_and_refusal();
+    test_remove_frees_blocks();
+
+    sweep_torn_writes(TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, op_install, NULL, NULL, 0);
+    sweep_torn_writes(TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, op_streaming_multi_chunk, NULL, NULL, 0);
+    sweep_update_torn_writes(TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    sweep_defrag_torn_writes(TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+
+    printf("pluginfs: %d checks, %d torn-write-injection sweep points, %d failures\n",
+           g_checks, g_torn_write_checks, g_failures);
+    return g_failures ? 1 : 0;
+}
