@@ -12,22 +12,6 @@
    19,
    55
   ],
-  "ci/lib/compile.py::main": [
-   17,
-   84
-  ],
-  "ci/lib/wfexpr.py::lookup": [
-   17,
-   44
-  ],
-  "ci/lib/workflow.py::_emit_prelude": [
-   1,
-   113
-  ],
-  "ci/lib/workflow.py::_matrix_combinations": [
-   19,
-   30
-  ],
   "lumilang/displaysim.py::_profiles": [
    1,
    323
@@ -310,7 +294,7 @@
   ],
   "panel/test/lvglcmp/suite.py::main": [
    27,
-   90
+   72
   ],
   "panel/test/lvglcmp/suite.py::markdown": [
    16,
@@ -545,8 +529,8 @@
    76
   ],
   "plugin/test/wasm_conformance.c::main": [
-   74,
-   237
+   20,
+   55
   ],
   "plugin/wasmcheck.py::main": [
    16,
@@ -893,6 +877,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 3819,
+ "measured": 3903,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

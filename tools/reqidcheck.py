@@ -319,11 +319,11 @@ def identify(env, branch):
     1. GITHUB_HEAD_REF. A real `pull_request` event sets it, and it is the
        forge's own statement of which branch the pull request is from. Nothing
        here is better informed than that, so it goes first.
-    2. CI_HEAD_REF. The cluster runner derives the same fact in `ci/run.sh`
-       and threads it down to the deferred step, which runs in a throwaway
-       DETACHED worktree where neither GITHUB_HEAD_REF nor git can supply it.
-       Second because it is derived from the commit rather than given by the
-       forge, and can come back empty when no local ref points at the sha.
+    2. CI_HEAD_REF. A manual escape hatch for whoever runs this from a
+       DETACHED worktree, where neither GITHUB_HEAD_REF nor git can supply a
+       branch name - set it to the branch these commits are on. Second
+       because it is asserted rather than given by the forge, and can come
+       back empty when nobody set it.
     3. The checked-out branch. Last, and only when HEAD is actually on one.
        This is the source that produced the bug this ordering exists to end:
        in a detached worktree it answered "HEAD", which named nothing, and the
