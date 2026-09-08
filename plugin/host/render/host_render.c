@@ -73,22 +73,38 @@ static const char *s_shape = "rect";
 static const char *s_nav = "gesture";
 static float s_scale = 1.0f;
 
+static int s_partial;
+static void *s_buf2;   /* --partial only: the second of two banded buffers */
+
 static void display_open(int w, int h, int dpi)
 {
     free(s_rgb);
     free(s_buf);
+    free(s_buf2);
+    s_buf2 = NULL;
     s_w = w;
     s_h = h;
     s_rgb = calloc((size_t) w * h, 3);
-    s_buf = malloc((size_t) w * h * 2);
+
+    /* panel_display.c's own DRAW_BUFFER_LINES: two 40-line bands,
+     * double-buffered, PARTIAL - not this rig's own FULL default (one
+     * buffer sized to the whole screen). Decided once, so there is one
+     * allocation per buffer rather than a full-screen one immediately
+     * replaced by the real (smaller) band buffer under --partial. */
+    enum { BAND_LINES = 40 };
+    size_t buf_bytes = s_partial ? (size_t) w * BAND_LINES * 2
+                                  : (size_t) w * h * 2;
+    s_buf = malloc(buf_bytes);
+    if (s_partial) s_buf2 = malloc(buf_bytes);
 
     if (s_disp) {
         lv_display_delete(s_disp);
     }
     s_disp = lv_display_create(w, h);
     lv_display_set_flush_cb(s_disp, flush_cb);
-    lv_display_set_buffers(s_disp, s_buf, NULL, (uint32_t) w * h * 2,
-                           LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_buffers(s_disp, s_buf, s_buf2, (uint32_t) buf_bytes,
+                           s_partial ? LV_DISPLAY_RENDER_MODE_PARTIAL
+                                     : LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_default(s_disp);
     lumilang_set_dpi(dpi);
     /* The one panel property that cannot be derived from the framebuffer, and
@@ -198,217 +214,421 @@ static void usage(void)
         "              [--app ID] [--png PREFIX] [--ticks N] [--emit VERB]...\n"
         "              [--tick MS] [--seed N]\n"
         "              [--state JSON] [--no-tree] [--doc FILE] [--scroll ID=PX]\n"
-        "              [--again] [--again-state JSON] [--again-doc FILE]\n");
+        "              [--again] [--again-state JSON] [--again-doc FILE]\n"
+        "              [--again2-state JSON --again2-ms N] [--anim-count]\n"
+        "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
+        "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
+        "                            two 40-line bands, instead of this rig's\n"
+        "                            default RENDER_MODE_FULL)\n");
+}
+
+/* Advance the simulated clock to `target_ms` (absolute, the same clock
+ * host_clock_set_us() sets) in 16ms steps, running LVGL's own timers at
+ * each - an animation stepped once by 1000ms and one stepped sixty times
+ * by 16ms end at the same value, but only the second passes through the
+ * frames a device would actually draw. The one place every caller in this
+ * file that drives time forward does it - the ordinary per-geometry tick
+ * loop, the mid-flight `--again2` retarget, and `tick_bracket()`'s own
+ * measurement window - used to each carry this loop separately. */
+static void pump_clock_ms(int64_t target_ms)
+{
+    int64_t now_ms = esp_timer_get_time() / 1000;
+    for (int64_t t = now_ms; t < target_ms; t += 16) {
+        host_clock_set_us((t + 16 < target_ms ? t + 16 : target_ms) * 1000);
+        lv_timer_handler();
+    }
+}
+
+/* Deliberately noinline and its own symbol, so `valgrind --tool=callgrind
+ * --toggle-collect=tick_bracket` counts exactly this - one re-render of the
+ * SAME document text (fast_patch(), never a build) plus the frames LVGL's
+ * own animation timer drives in the following `ms` - and nothing before or
+ * after it, including the first render's real widget-tree BUILD. */
+static void __attribute__((noinline))
+tick_bracket(const char *doc_text, const char *state_json, int ms)
+{
+    lumilang_report_t rep;
+    lumilang_render(doc_text, state_json, &rep);
+    pump_clock_ms(esp_timer_get_time() / 1000 + ms);
+}
+
+/* @req UI-28 - one struct instead of a dozen main() locals. Argument
+ * parsing and the "again" retarget logic below both need to reach most of
+ * these, and threading a struct through several small functions is what
+ * lets each one stay small enough for complexcheck's own gate - a single
+ * function carrying every flag and every branch could not. */
+typedef struct {
+    const char *sizes;
+    const char *png_prefix;
+    const char *app_id;
+    const char *state;
+    const char *emits[16];
+    int n_emits;
+    const char *doc_path;
+    const char *again_state;
+    const char *again_doc;
+    int again;
+    const char *again2_state;
+    int again2_ms;
+    int anim_count;
+    int bracket_ms;
+    int partial;
+    const char *scrolls[8];
+    int n_scrolls;
+    int dpi, ticks, want_tree;
+    int tick_ms;
+    unsigned seed;
+} render_opts_t;
+
+static void opts_defaults(render_opts_t *o)
+{
+    memset(o, 0, sizeof *o);
+    o->sizes = "320x240";
+    o->dpi = 150;
+    o->ticks = 2;
+    o->want_tree = 1;
+    o->again2_ms = -1;
+    o->bracket_ms = -1;
+    /* SPEC.md section 9: the picture is taken at a tick, not "after a
+     * while". `--tick` is the millisecond on the LVGL clock at which it is
+     * taken, with every transition advanced deterministically to that
+     * point. The default is settled: 1000 ms, past the end of any
+     * transition a document may declare (the schema caps `ms` at 1000),
+     * which is what uicheck grades. `--seed` fixes the renderer's PRNG so
+     * an ambient `motion` gives the same frame at the same tick on every
+     * run. @req UI-9 */
+    o->tick_ms = 1000;
+    o->seed = 1;
+}
+
+/* Six small dispatchers rather than one long chain: lizard (this tree's
+ * complexity gate, tools/complexcheck.py) counts each `&&` as its own
+ * branch, so the "does this flag take a value" check inside every
+ * `--foo VALUE` arm costs as much CCN as the flag itself. Splitting by
+ * group keeps every one of them well under GATE_CCN=15 for the same
+ * total behaviour - each still returns 1 the instant it recognises `a`,
+ * so the net effect is the same left-to-right "first match wins" as one
+ * chain would have been. */
+static int parse_geom_arg(int argc, char **argv, int *i, render_opts_t *o)
+{
+    const char *a = argv[*i];
+    if (!strcmp(a, "--size") && *i + 1 < argc)  { o->sizes = argv[++*i]; return 1; }
+    if (!strcmp(a, "--dpi") && *i + 1 < argc)   { o->dpi = atoi(argv[++*i]); return 1; }
+    if (!strcmp(a, "--shape") && *i + 1 < argc) { s_shape = argv[++*i]; return 1; }
+    if (!strcmp(a, "--nav") && *i + 1 < argc)   { s_nav = argv[++*i]; return 1; }
+    return 0;
+}
+
+static int parse_display_arg(int argc, char **argv, int *i, render_opts_t *o)
+{
+    const char *a = argv[*i];
+    if (!strcmp(a, "--scale") && *i + 1 < argc) { s_scale = (float) atof(argv[++*i]); return 1; }
+    if (!strcmp(a, "--png") && *i + 1 < argc)   { o->png_prefix = argv[++*i]; return 1; }
+    if (!strcmp(a, "--app") && *i + 1 < argc)   { o->app_id = argv[++*i]; return 1; }
+    if (!strcmp(a, "--state") && *i + 1 < argc) { o->state = argv[++*i]; return 1; }
+    return 0;
+}
+
+static int parse_run_arg(int argc, char **argv, int *i, render_opts_t *o)
+{
+    const char *a = argv[*i];
+    if (!strcmp(a, "--ticks") && *i + 1 < argc) { o->ticks = atoi(argv[++*i]); return 1; }
+    if (!strcmp(a, "--tick") && *i + 1 < argc)  { o->tick_ms = atoi(argv[++*i]); return 1; }
+    if (!strcmp(a, "--seed") && *i + 1 < argc)  { o->seed = (unsigned) strtoul(argv[++*i], NULL, 10); return 1; }
+    if (!strcmp(a, "--no-tree"))                { o->want_tree = 0; return 1; }
+    return 0;
+}
+
+static int parse_doc_arg(int argc, char **argv, int *i, render_opts_t *o)
+{
+    const char *a = argv[*i];
+    if (!strcmp(a, "--doc") && *i + 1 < argc) { o->doc_path = argv[++*i]; return 1; }
+    if (!strcmp(a, "--again")) { o->again = 1; return 1; }
+    if (!strcmp(a, "--again-state") && *i + 1 < argc) {
+        o->again_state = argv[++*i];
+        o->again = 1;
+        return 1;
+    }
+    if (!strcmp(a, "--again-doc") && *i + 1 < argc) {
+        o->again_doc = argv[++*i];
+        o->again = 1;
+        return 1;
+    }
+    return 0;
+}
+
+/* @req UI-28 - the retarget/measurement flags this requirement added. */
+static int parse_anim_arg(int argc, char **argv, int *i, render_opts_t *o)
+{
+    const char *a = argv[*i];
+    if (!strcmp(a, "--again2-state") && *i + 1 < argc) { o->again2_state = argv[++*i]; return 1; }
+    if (!strcmp(a, "--again2-ms") && *i + 1 < argc)    { o->again2_ms = atoi(argv[++*i]); return 1; }
+    if (!strcmp(a, "--anim-count"))                    { o->anim_count = 1; return 1; }
+    if (!strcmp(a, "--bracket-ms") && *i + 1 < argc)   { o->bracket_ms = atoi(argv[++*i]); return 1; }
+    return 0;
+}
+
+/* @req UI-28 - --partial alongside the two repeatable array flags, so
+ * every flag this requirement did not add stays in the four groups above
+ * unchanged. */
+static int parse_list_arg(int argc, char **argv, int *i, render_opts_t *o)
+{
+    const char *a = argv[*i];
+    if (!strcmp(a, "--partial")) { o->partial = 1; return 1; }
+    if (!strcmp(a, "--scroll") && *i + 1 < argc && o->n_scrolls < 8) {
+        o->scrolls[o->n_scrolls++] = argv[++*i];
+        return 1;
+    }
+    if (!strcmp(a, "--emit") && *i + 1 < argc && o->n_emits < 16) {
+        o->emits[o->n_emits++] = argv[++*i];
+        return 1;
+    }
+    return 0;
+}
+
+static int parse_args(int argc, char **argv, render_opts_t *o)
+{
+    for (int i = 1; i < argc; i++) {
+        if (parse_geom_arg(argc, argv, &i, o))    continue;
+        if (parse_display_arg(argc, argv, &i, o)) continue;
+        if (parse_run_arg(argc, argv, &i, o))     continue;
+        if (parse_doc_arg(argc, argv, &i, o))     continue;
+        if (parse_anim_arg(argc, argv, &i, o))    continue;
+        if (parse_list_arg(argc, argv, &i, o))    continue;
+        usage();
+        return 2;
+    }
+    return 0;
+}
+
+/* The `--bracket-ms` measurement shortcut: render once, bracket one
+ * retarget plus its frames, report, and this geometry is done - the
+ * ordinary scroll/again/tick/dump work below is not reached at all,
+ * which is `tick_bracket()`'s point (only the retarget is measured, not
+ * a screenshot of it). */
+static void run_bracket(const render_opts_t *o)
+{
+    char *doc2 = slurp(o->doc_path);
+    if (!doc2) { fprintf(stderr, "cannot read %s\n", o->doc_path); exit(3); }
+    tick_bracket(doc2, o->again_state, o->bracket_ms);
+    free(doc2);
+    printf("@@BRACKET {\"ms\":%d}\n", o->bracket_ms);
+}
+
+/* The first render of this geometry: either a document directly
+ * (`--doc`), or the plugin/set path (`hp_boot()`/`hp_open()`/ticks/
+ * emits). Returns the node count a `--doc` render put up (for
+ * `do_again()`'s `restored` check below), or -1 for the plugin path,
+ * which does not carry that question. Exits the process directly on any
+ * error, matching what main() always did for these two branches. */
+static int open_screen(render_opts_t *o)
+{
+    if (o->doc_path) {
+        char *doc = slurp(o->doc_path);
+        if (!doc) { fprintf(stderr, "cannot read %s\n", o->doc_path); exit(3); }
+        lumilang_report_t rep;
+        esp_err_t err = lumilang_render(doc, o->state, &rep);
+        free(doc);
+        if (err != ESP_OK) {
+            fprintf(stderr, "lumilang_render: %s\n", esp_err_to_name(err));
+            exit(3);
+        }
+        printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"classes\":\"%s\","
+               "\"unknown_types\":%d,\"ignored_props\":%d,\"layers\":%d,"
+               "\"truncated\":%d,\"motion_declared\":%d}\n",
+               rep.nodes, rep.classes, rep.unknown_types, rep.ignored_props,
+               rep.layers, rep.truncated, rep.motion_declared);
+        mem_at("open");
+        return rep.nodes;
+    }
+    hp_boot();
+    const plug_entry_t *app = o->app_id ? hp_open(o->app_id) : hp_home();
+    if (!app) {
+        fprintf(stderr, "no app %s in this set\n", o->app_id ? o->app_id : "(home)");
+        exit(3);
+    }
+    for (int i = 0; i < o->ticks; i++) hp_tick();
+    for (int i = 0; i < o->n_emits; i++) { hp_emit(o->emits[i]); hp_tick(); }
+    if (o->state) plug_refresh(o->state);
+    mem_at("open");
+    return -1;
+}
+
+/* `--scroll ID=PX`, one node at a time - a document is scrolled to where
+ * a test wants it before the second render below checks it stayed put. */
+static void do_scrolls(const render_opts_t *o)
+{
+    for (int i = 0; i < o->n_scrolls; i++) {
+        char id[64];
+        int px = 0;
+        const char *eq = strchr(o->scrolls[i], '=');
+        if (!eq || (size_t) (eq - o->scrolls[i]) >= sizeof(id)) {
+            fprintf(stderr, "not an ID=PX: %s\n", o->scrolls[i]);
+            exit(2);
+        }
+        snprintf(id, sizeof(id), "%.*s", (int) (eq - o->scrolls[i]), o->scrolls[i]);
+        px = atoi(eq + 1);
+        lv_obj_t *node = find_by_id(lv_screen_active(), id);
+        if (!node) { fprintf(stderr, "no node with id %s\n", id); exit(3); }
+        lv_obj_scroll_to_y(node, px, LV_ANIM_OFF);
+    }
+}
+
+/* The second retarget, `--again2-state`, applied mid-flight into the
+ * first's own 1000ms sweep rather than at the same instant - see the
+ * @req UI-28 comment on the CLI flags themselves for why that is the
+ * shape this needs. */
+static void do_again2(const render_opts_t *o, const char *doc_path)
+{
+    pump_clock_ms(esp_timer_get_time() / 1000
+                  + (o->again2_ms >= 0 ? o->again2_ms : 0));
+    char *doc2 = slurp(doc_path);
+    if (!doc2) { fprintf(stderr, "cannot read %s\n", doc_path); exit(3); }
+    lumilang_report_t rep2;
+    esp_err_t err2 = lumilang_render(doc2, o->again2_state, &rep2);
+    free(doc2);
+    if (err2 != ESP_OK) {
+        fprintf(stderr, "lumilang_render (again2): %s\n", esp_err_to_name(err2));
+        exit(3);
+    }
+    printf("@@AGAIN2 {\"ms\":%d}\n", o->again2_ms);
+    if (o->anim_count) {
+        printf("@@ANIM {\"after\":\"again2\",\"running\":%u}\n",
+               (unsigned) lv_anim_count_running());
+    }
+}
+
+/* Render the same document a second time, the way a plugin republishing
+ * on a timer does. `rebuilt` is the question the Sonos work asked: a
+ * rebuild between a press and its release loses the tap, so a refresh
+ * that changed nothing had better not be one. The screen object's
+ * identity is the honest test - a rebuild replaces it, a skip does not -
+ * and the tree dumped afterwards shows whether a list that was scrolled
+ * stayed where the person left it. Called only when `o->again &&
+ * o->doc_path`, which main() still checks - the condition is not
+ * repeated here. */
+static void do_again(const render_opts_t *o, int first_nodes)
+{
+    lv_obj_t *before = lv_screen_active();
+    /* `--again-doc` is a *different* document for the second render, and
+     * it exists for one question: what is left on the glass when the
+     * second one is refused. A refusal has to leave the first document
+     * up - its widgets and the layers it declared - and nothing at tier 2
+     * could ask that before, because the second render was always the
+     * same document as the first and a document that opened would open
+     * again. So a refusal here is a result and not an error: it is
+     * reported and the tree is dumped, which is what the answer is read
+     * out of. @req CAP-1 @req DEV-9 */
+    const char *second = o->again_doc ? o->again_doc : o->doc_path;
+    char *doc = slurp(second);
+    if (!doc) { fprintf(stderr, "cannot read %s\n", second); exit(3); }
+    lumilang_report_t rep;
+    esp_err_t err = lumilang_render(doc, o->again_state ? o->again_state : o->state, &rep);
+    free(doc);
+    if (err != ESP_OK) {
+        fprintf(stderr, "lumilang_render (again): %s\n", esp_err_to_name(err));
+        if (!o->again_doc) exit(3);
+        /* `rebuilt` is the screen object's identity and is no longer the
+         * answer to DEV-9's question: lumilang_render() deletes a screen it
+         * can put back before building the replacement, so a refusal now
+         * comes back on a *new* screen object that carries the *first*
+         * document. `restored` is that document being what the renderer
+         * reports on the glass; the tree dump that follows is the proof. */
+        const lumilang_report_t *now = lumilang_last_report();
+        printf("@@AGAIN {\"rebuilt\":%s,\"refused\":\"%s\","
+               "\"restored\":%s,\"nodes_now\":%d}\n",
+               lv_screen_active() == before ? "false" : "true",
+               esp_err_to_name(err),
+               now && now->nodes == first_nodes ? "true" : "false",
+               now ? now->nodes : -1);
+        mem_at("refused");
+        return;
+    }
+    printf("@@AGAIN {\"rebuilt\":%s,\"state_changed\":%s}\n",
+           lv_screen_active() == before ? "false" : "true",
+           o->again_state ? "true" : "false");
+    mem_at("again");
+    if (o->anim_count) {
+        printf("@@ANIM {\"after\":\"again\",\"running\":%u}\n",
+               (unsigned) lv_anim_count_running());
+    }
+    if (o->again2_state) do_again2(o, second);
+}
+
+/* Advance to `--tick`, draw, and dump the result - the same three steps
+ * for every geometry, regardless of which of the two `open_screen()`
+ * paths put the screen up. */
+static void draw_and_dump(const render_opts_t *o, int w, int h)
+{
+    /* An animation stepped once by 1000ms and one stepped sixty times by
+     * 16ms end at the same value, but only the second passes through the
+     * frames a device would draw, and a path callback that clamps per
+     * step would differ. The plugin path has already moved the clock by
+     * hp_tick(); the tick is absolute, so a document is not asked to
+     * travel backwards. */
+    pump_clock_ms(o->tick_ms);
+    printf("@@TICK {\"ms\":%d,\"seed\":%u}\n", o->tick_ms, o->seed);
+    lv_refr_now(s_disp);
+    mem_at("drawn");
+
+    if (o->want_tree) {
+        lumilang_dump_tree(lv_screen_active());
+    } else {
+        lumilang_dump_panel();
+    }
+    if (o->png_prefix) {
+        char path[512];
+        snprintf(path, sizeof(path), "%s-%dx%d.png", o->png_prefix, w, h);
+        if (!png_write_rgb(path, s_rgb, w, h)) {
+            fprintf(stderr, "could not write %s\n", path);
+            exit(4);
+        }
+        printf("@@PNG {\"path\":\"%s\",\"w\":%d,\"h\":%d}\n", path, w, h);
+    }
+    fflush(stdout);
 }
 
 int main(int argc, char **argv)
 {
-    const char *sizes = "320x240";
-    const char *png_prefix = NULL;
-    const char *app_id = NULL;
-    const char *state = NULL;
-    const char *emits[16];
-    const char *doc_path = NULL;
-    const char *again_state = NULL;
-    const char *again_doc = NULL;
-    int again = 0;
-    int first_nodes = -1;        /* what the first --doc render put up */
-    const char *scrolls[8];
-    int n_scrolls = 0;
-    int n_emits = 0, dpi = 150, ticks = 2, want_tree = 1;
-    /* SPEC.md section 9: the picture is taken at a tick, not "after a
-     * while". `--tick` is the millisecond on the LVGL clock at which it is
-     * taken, with every transition advanced deterministically to that point.
-     * The default is settled: 1000 ms, past the end of any transition a
-     * document may declare (the schema caps `ms` at 1000), which is what
-     * uicheck grades - a target that is still easing into place is not yet
-     * where a finger will find it. `--seed` fixes the renderer's PRNG so an
-     * ambient `motion`, once one is drawn, gives the same frame at the same
-     * tick on every run. @req UI-9 */
-    int tick_ms = 1000;
-    unsigned seed = 1;
+    render_opts_t o;
+    opts_defaults(&o);
+    int rc = parse_args(argc, argv, &o);
+    if (rc) return rc;
 
-    for (int i = 1; i < argc; i++) {
-        const char *a = argv[i];
-        if (!strcmp(a, "--size") && i + 1 < argc)       sizes = argv[++i];
-        else if (!strcmp(a, "--dpi") && i + 1 < argc)   dpi = atoi(argv[++i]);
-        else if (!strcmp(a, "--shape") && i + 1 < argc) s_shape = argv[++i];
-        else if (!strcmp(a, "--nav") && i + 1 < argc)   s_nav = argv[++i];
-        else if (!strcmp(a, "--scale") && i + 1 < argc) s_scale = (float) atof(argv[++i]);
-        else if (!strcmp(a, "--png") && i + 1 < argc)   png_prefix = argv[++i];
-        else if (!strcmp(a, "--app") && i + 1 < argc)   app_id = argv[++i];
-        else if (!strcmp(a, "--state") && i + 1 < argc) state = argv[++i];
-        else if (!strcmp(a, "--ticks") && i + 1 < argc) ticks = atoi(argv[++i]);
-        else if (!strcmp(a, "--tick") && i + 1 < argc)  tick_ms = atoi(argv[++i]);
-        else if (!strcmp(a, "--seed") && i + 1 < argc)  seed = (unsigned) strtoul(argv[++i], NULL, 10);
-        else if (!strcmp(a, "--no-tree"))               want_tree = 0;
-        else if (!strcmp(a, "--doc") && i + 1 < argc)   doc_path = argv[++i];
-        else if (!strcmp(a, "--again"))                 again = 1;
-        else if (!strcmp(a, "--again-state") && i + 1 < argc) {
-            again_state = argv[++i];
-            again = 1;
-        }
-        else if (!strcmp(a, "--again-doc") && i + 1 < argc) {
-            again_doc = argv[++i];
-            again = 1;
-        }
-        else if (!strcmp(a, "--scroll") && i + 1 < argc && n_scrolls < 8)
-            scrolls[n_scrolls++] = argv[++i];
-        else if (!strcmp(a, "--emit") && i + 1 < argc && n_emits < 16)
-            emits[n_emits++] = argv[++i];
-        else { usage(); return 2; }
-    }
-
+    s_partial = o.partial;
     lv_init();
     lv_tick_set_cb(tick_cb);
     hp_render_hook = draw;
 
-    /* Each geometry is a fresh boot of the same set: init() runs again, the
-     * plugin starts from whatever state it starts from on a panel, and the
-     * document is laid out for a display it has never seen. Reusing one boot
-     * across sizes would let the second render inherit the first's state and
-     * hide exactly the bug this is for. */
+    /* Each geometry is a fresh boot of the same set: init() runs again,
+     * the plugin starts from whatever state it starts from on a panel,
+     * and the document is laid out for a display it has never seen.
+     * Reusing one boot across sizes would let the second render inherit
+     * the first's state and hide exactly the bug this is for. */
     char list[256];
-    snprintf(list, sizeof(list), "%s", sizes);
+    snprintf(list, sizeof(list), "%s", o.sizes);
     for (char *tok = strtok(list, ","); tok; tok = strtok(NULL, ",")) {
         int w = 0, h = 0;
         if (sscanf(tok, "%dx%d", &w, &h) != 2 || w < 32 || h < 32) {
             fprintf(stderr, "not a geometry: %s\n", tok);
             return 2;
         }
-        display_open(w, h, dpi);
-        lumilang_set_seed(seed);
+        display_open(w, h, o.dpi);
+        lumilang_set_seed(o.seed);
         mem_at("boot");
 
         host_clock_set_us(0);
-        if (doc_path) {
-            char *doc = slurp(doc_path);
-            if (!doc) { fprintf(stderr, "cannot read %s\n", doc_path); return 3; }
-            lumilang_report_t rep;
-            esp_err_t err = lumilang_render(doc, state, &rep);
-            free(doc);
-            if (err != ESP_OK) {
-                fprintf(stderr, "lumilang_render: %s\n", esp_err_to_name(err));
-                return 3;
-            }
-            first_nodes = rep.nodes;
-            printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"classes\":\"%s\","
-                   "\"unknown_types\":%d,\"ignored_props\":%d,\"layers\":%d,"
-                   "\"truncated\":%d,\"motion_declared\":%d}\n",
-                   rep.nodes, rep.classes, rep.unknown_types, rep.ignored_props,
-                   rep.layers, rep.truncated, rep.motion_declared);
-            mem_at("open");
-        } else {
-            hp_boot();
-            const plug_entry_t *app = app_id ? hp_open(app_id) : hp_home();
-            if (!app) {
-                fprintf(stderr, "no app %s in this set\n", app_id ? app_id : "(home)");
-                return 3;
-            }
-            for (int i = 0; i < ticks; i++) hp_tick();
-            for (int i = 0; i < n_emits; i++) { hp_emit(emits[i]); hp_tick(); }
-            if (state) plug_refresh(state);
-            mem_at("open");
+        int first_nodes = open_screen(&o);
+        if (o.doc_path && o.bracket_ms >= 0 && o.again_state) {
+            run_bracket(&o);
+            return 0;
         }
 
-        for (int i = 0; i < n_scrolls; i++) {
-            char id[64];
-            int px = 0;
-            const char *eq = strchr(scrolls[i], '=');
-            if (!eq || (size_t) (eq - scrolls[i]) >= sizeof(id)) {
-                fprintf(stderr, "not an ID=PX: %s\n", scrolls[i]);
-                return 2;
-            }
-            snprintf(id, sizeof(id), "%.*s", (int) (eq - scrolls[i]), scrolls[i]);
-            px = atoi(eq + 1);
-            lv_obj_t *o = find_by_id(lv_screen_active(), id);
-            if (!o) { fprintf(stderr, "no node with id %s\n", id); return 3; }
-            lv_obj_scroll_to_y(o, px, LV_ANIM_OFF);
-        }
+        do_scrolls(&o);
 
-        /* Render the same document a second time, the way a plugin
-         * republishing on a timer does. `rebuilt` is the question the Sonos
-         * work asked: a rebuild between a press and its release loses the
-         * tap, so a refresh that changed nothing had better not be one. The
-         * screen object's identity is the honest test - a rebuild replaces
-         * it, a skip does not - and the tree dumped afterwards shows whether
-         * a list that was scrolled stayed where the person left it. */
-        if (again && doc_path) {
-            lv_obj_t *before = lv_screen_active();
-            /* `--again-doc` is a *different* document for the second render,
-             * and it exists for one question: what is left on the glass when
-             * the second one is refused. A refusal has to leave the first
-             * document up - its widgets and the layers it declared - and
-             * nothing at tier 2 could ask that before, because the second
-             * render was always the same document as the first and a document
-             * that opened would open again. So a refusal here is a result and
-             * not an error: it is reported and the tree is dumped, which is
-             * what the answer is read out of. @req CAP-1 @req DEV-9 */
-            const char *second = again_doc ? again_doc : doc_path;
-            char *doc = slurp(second);
-            if (!doc) { fprintf(stderr, "cannot read %s\n", second); return 3; }
-            lumilang_report_t rep;
-            esp_err_t err = lumilang_render(doc, again_state ? again_state : state, &rep);
-            free(doc);
-            if (err != ESP_OK) {
-                fprintf(stderr, "lumilang_render (again): %s\n", esp_err_to_name(err));
-                if (!again_doc) return 3;
-                /* `rebuilt` is the screen object's identity and is no longer
-                 * the answer to DEV-9's question: lumilang_render() deletes a
-                 * screen it can put back before building the replacement,
-                 * so a refusal now comes back on a *new* screen object that
-                 * carries the *first* document. `restored` is that document
-                 * being what the renderer reports on the glass; the tree
-                 * dump that follows is the proof. */
-                const lumilang_report_t *now = lumilang_last_report();
-                printf("@@AGAIN {\"rebuilt\":%s,\"refused\":\"%s\","
-                       "\"restored\":%s,\"nodes_now\":%d}\n",
-                       lv_screen_active() == before ? "false" : "true",
-                       esp_err_to_name(err),
-                       now && now->nodes == first_nodes ? "true" : "false",
-                       now ? now->nodes : -1);
-                mem_at("refused");
-            } else {
-                printf("@@AGAIN {\"rebuilt\":%s,\"state_changed\":%s}\n",
-                       lv_screen_active() == before ? "false" : "true",
-                       again_state ? "true" : "false");
-                mem_at("again");
-            }
-        }
+        if (o.again && o.doc_path) do_again(&o, first_nodes);
 
-        /* Advance the clock to the requested tick in refresh-sized steps,
-         * running LVGL's timers at each: an animation stepped once by 1000
-         * ms and one stepped sixty times by 16 ms end at the same value,
-         * but only the second passes through the frames a device would
-         * draw, and a path callback that clamps per step would differ. The
-         * plugin path has already moved the clock by hp_tick(); the tick is
-         * absolute, so a document is not asked to travel backwards. */
-        {
-            int64_t now_ms = esp_timer_get_time() / 1000;
-            for (int64_t t = now_ms; t < tick_ms; t += 16) {
-                host_clock_set_us((t + 16 < tick_ms ? t + 16 : tick_ms) * 1000);
-                lv_timer_handler();
-            }
-            printf("@@TICK {\"ms\":%d,\"seed\":%u}\n", tick_ms, seed);
-        }
-        lv_refr_now(s_disp);
-        mem_at("drawn");
-
-        if (want_tree) {
-            lumilang_dump_tree(lv_screen_active());
-        } else {
-            lumilang_dump_panel();
-        }
-        if (png_prefix) {
-            char path[512];
-            snprintf(path, sizeof(path), "%s-%dx%d.png", png_prefix, w, h);
-            if (!png_write_rgb(path, s_rgb, w, h)) {
-                fprintf(stderr, "could not write %s\n", path);
-                return 4;
-            }
-            printf("@@PNG {\"path\":\"%s\",\"w\":%d,\"h\":%d}\n", path, w, h);
-        }
-        fflush(stdout);
+        draw_and_dump(&o, w, h);
     }
     return 0;
 }

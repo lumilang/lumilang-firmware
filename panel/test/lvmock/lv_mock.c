@@ -45,6 +45,11 @@ struct lv_obj_t {
      * mock that started them at zero would answer a question wrong rather
      * than not answer it. */
     int32_t arc_from, arc_to, arc_rot, arc_mode;
+    /* @req UI-28 - an arc's value range, seeded to LVGL's own 0..100
+     * default. arc_range() (lumilang.c) reads these back at both ends of a
+     * sweep, so lv_arc_set_range() has to keep them - see lv_arc_set_range()
+     * below for why bar/slider's own range setters still do not. */
+    int32_t arc_min, arc_max;
     int32_t scroll_x, scroll_y;
     ev_t ev[LVM_MAX_EV];
     uint32_t n_ev;
@@ -219,7 +224,7 @@ lv_obj_t *lv_bar_create(lv_obj_t *p)    { return make(p, "bar"); }
 lv_obj_t *lv_arc_create(lv_obj_t *p)
 {
     lv_obj_t *o = make(p, "arc");
-    if (o) { o->arc_from = 135; o->arc_to = 45; }
+    if (o) { o->arc_from = 135; o->arc_to = 45; o->arc_min = 0; o->arc_max = 100; }
     return o;
 }
 lv_obj_t *lv_slider_create(lv_obj_t *p) { return make(p, "slider"); }
@@ -509,6 +514,23 @@ void lv_style_transition_dsc_init(lv_style_transition_dsc_t *d, const lv_style_p
 
 int32_t lv_anim_path_ease_out(const lv_anim_t *a) { (void) a; return 0; }
 
+/* @req UI-28 - real enough for arc_animate_to() (lumilang.c) to compile and run
+ * against, not a timer-driven reimplementation - see lvgl.h's own comment on
+ * lv_anim_t and lv_anim_start() for the boundary. */
+void lv_anim_init(lv_anim_t *a) { if (a) memset(a, 0, sizeof(*a)); }
+void lv_anim_set_var(lv_anim_t *a, void *var) { if (a) a->var = var; }
+void lv_anim_set_exec_cb(lv_anim_t *a, lv_anim_exec_xcb_t cb) { if (a) a->exec_cb = cb; }
+void lv_anim_set_values(lv_anim_t *a, int32_t start, int32_t end)
+{ if (a) { a->start_value = start; a->end_value = end; } }
+void lv_anim_set_duration(lv_anim_t *a, uint32_t duration) { if (a) a->duration = duration; }
+/* early_apply, and nothing past it: real LVGL calls exec_cb(var, start_value)
+ * the instant an animation starts, before its first tick, and no test here
+ * ever drives a tick forward to ask for more than that. */
+void lv_anim_start(lv_anim_t *a)
+{
+    if (a && a->exec_cb) a->exec_cb(a->var, a->start_value);
+}
+
 /* --------------------------------------------------------------- events --- */
 
 void lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t code, void *user_data)
@@ -563,13 +585,15 @@ char *lv_label_get_text(const lv_obj_t *o)
     return (char *) (o ? o->text : "");
 }
 
-/* The range is recorded and not applied: a range is a claim about real
- * LVGL's clamping, which lv_mock.h's header says this file does not model.
- * The value is kept because the patch path reads it back to decide whether a
- * setter has to be called at all, and that decision is lumilang.c's. */
+/* Bar and slider's range is recorded and not applied: a range is a claim
+ * about real LVGL's clamping, which lv_mock.h's header says this file does
+ * not model, and nothing here ever reads either back. An arc's range is
+ * different since @req UI-28: arc_range() (lumilang.c) reads it back at both
+ * ends of a sweep, so lv_arc_set_range() below keeps it instead. */
 void lv_bar_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
 void lv_bar_set_value(lv_obj_t *o, int32_t v, bool a) { (void) a; if (o) o->value = v; }
-void lv_arc_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
+void lv_arc_set_range(lv_obj_t *o, int32_t lo, int32_t hi)
+{ if (o) { o->arc_min = lo; o->arc_max = hi; } }
 /* The two background angles ARE state a test asks about: `arc_from`/`arc_to`
  * are read back off the widget when a class states only one of them. */
 void lv_arc_set_bg_angles(lv_obj_t *o, int32_t start, int32_t end)
@@ -578,6 +602,8 @@ void lv_arc_set_rotation(lv_obj_t *o, int32_t r) { if (o) o->arc_rot = r; }
 void lv_arc_set_mode(lv_obj_t *o, lv_arc_mode_t m) { if (o) o->arc_mode = (int) m; }
 int32_t lv_arc_get_bg_angle_start(lv_obj_t *o) { return o ? o->arc_from : 135; }
 int32_t lv_arc_get_bg_angle_end(lv_obj_t *o)   { return o ? o->arc_to : 45; }
+int32_t lv_arc_get_min_value(lv_obj_t *o) { return o ? o->arc_min : 0; }
+int32_t lv_arc_get_max_value(lv_obj_t *o) { return o ? o->arc_max : 100; }
 void lv_arc_set_value(lv_obj_t *o, int32_t v) { if (o) o->value = v; }
 void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
 void lv_slider_set_value(lv_obj_t *o, int32_t v, bool a) { (void) a; if (o) o->value = v; }

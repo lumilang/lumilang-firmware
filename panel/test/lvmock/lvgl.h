@@ -68,11 +68,40 @@ typedef struct lv_event_t lv_event_t;
 typedef struct lv_event_dsc_t lv_event_dsc_t;
 typedef struct lv_indev_t lv_indev_t;
 typedef struct lv_display_t lv_display_t;
-typedef struct lv_anim_t lv_anim_t;
 
 typedef void (*lv_event_cb_t)(lv_event_t *e);
+typedef void (*lv_anim_exec_xcb_t)(void *var, int32_t value);
+
+/* @req UI-28 - lumilang.c's arc_animate_to() declares one of these on its own
+ * stack (`lv_anim_t a;`), so its size has to be known here rather than left
+ * opaque the way lv_obj_t is - real LVGL's public header defines the struct
+ * in full for the same reason. Only the fields lumilang.c's own setter calls
+ * reach (lv_anim_set_var/exec_cb/values/duration): no playback, delay,
+ * ready/deleted callback or path callback - arc_animate_to never sets a
+ * path, so lv_anim_start()'s early-apply below needs none either. */
+typedef struct {
+    void *var;
+    lv_anim_exec_xcb_t exec_cb;
+    int32_t start_value, end_value;
+    uint32_t duration;
+} lv_anim_t;
+
 typedef int32_t (*lv_anim_path_cb_t)(const lv_anim_t *a);
 int32_t lv_anim_path_ease_out(const lv_anim_t *a);
+
+void lv_anim_init(lv_anim_t *a);
+void lv_anim_set_var(lv_anim_t *a, void *var);
+void lv_anim_set_exec_cb(lv_anim_t *a, lv_anim_exec_xcb_t exec_cb);
+void lv_anim_set_values(lv_anim_t *a, int32_t start, int32_t end);
+void lv_anim_set_duration(lv_anim_t *a, uint32_t duration);
+/* Real LVGL's early_apply (default on) calls exec_cb(var, start_value) the
+ * moment an animation starts, before any time has passed - so the widget is
+ * wherever the animation is ABOUT to leave from, never behind. Modelled
+ * exactly that far and no further: nothing here advances a clock or calls
+ * exec_cb a second time, because nothing in this suite asserts on an arc
+ * mid-sweep (test_lumilang_algo.c's own bound-value-patch case,
+ * a_patched_render_charges_the_pool_nothing(), moves a bar, not an arc). */
+void lv_anim_start(lv_anim_t *a);
 
 typedef struct {
     const lv_style_prop_t *props;
@@ -316,6 +345,14 @@ void lv_arc_set_rotation(lv_obj_t *o, int32_t rotation);
 void lv_arc_set_mode(lv_obj_t *o, lv_arc_mode_t mode);
 int32_t lv_arc_get_bg_angle_start(lv_obj_t *o);
 int32_t lv_arc_get_bg_angle_end(lv_obj_t *o);
+/* @req UI-28 - arc_range() (lumilang.c) reads these back at both ends of a
+ * sweep: the shorter-direction choice and the exec_cb's per-frame wrap.
+ * lv_arc_set_range() is what lumilang_build.inc's build() calls first, so the
+ * mock has to actually keep what it was given rather than discard it the
+ * way lv_bar_set_range()/lv_slider_set_range() still do - no @req here
+ * needs those two read back. */
+int32_t lv_arc_get_min_value(lv_obj_t *o);
+int32_t lv_arc_get_max_value(lv_obj_t *o);
 void lv_arc_set_value(lv_obj_t *o, int32_t v);
 void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
 void lv_slider_set_value(lv_obj_t *o, int32_t v, bool anim);
