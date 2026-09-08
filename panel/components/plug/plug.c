@@ -67,6 +67,16 @@ static const plug_entry_t *current_entry(void)
  */
 static uint8_t s_state[PLUG_SET_MAX];
 
+/* Which entries are running bytes handed to them at runtime, and the first
+ * 4 digest bytes offered for each - a display value only, never compared.
+ * @req PLG-41
+ *
+ * One bit per entry (PLUG_SET_MAX is 32, the same bound tracked() already
+ * enforces). Same shape as s_state; its own array rather than a third
+ * plug_state_t value, because origin and run state are independent. */
+static uint32_t s_pushed_mask;
+static uint8_t s_pushed_digest[PLUG_SET_MAX][4];
+
 static bool tracked(const plug_entry_t *p, size_t *idx)
 {
     if (!p) {
@@ -97,13 +107,60 @@ const char *plug_state_name(plug_state_t s)
 
 const char *plug_origin(const plug_entry_t *p)
 {
-    (void) p;
     /* Every row of the generated table was placed by a linker, because that is
-     * what composing a set is. The day one of them is something the panel
-     * fetched instead, this function is where that becomes visible to every
-     * caller at once - and until then "image" is a fact rather than a
-     * placeholder. */
+     * what composing a set is - unless plug_mark_pushed() has recorded that
+     * this particular row is running something else. @req PLG-41 */
+    size_t i;
+    if (tracked(p, &i) && (s_pushed_mask & (1u << i))) {
+        return "pushed";
+    }
     return "image";
+}
+
+void plug_mark_pushed(const plug_entry_t *p, const uint8_t *digest,
+                      size_t digest_len)
+{
+    size_t i;
+    if (!tracked(p, &i)) {
+        return;
+    }
+    s_pushed_mask |= (1u << i);
+    /* `digest` is only trusted for the first `digest_len` bytes, capped at
+     * the 4 we keep; a caller that passes a length with no buffer (or the
+     * other way around) gets a zero digest rather than a read off a NULL or
+     * short pointer. */
+    size_t copy = digest ? (digest_len < 4 ? digest_len : 4) : 0;
+    memset(s_pushed_digest[i], 0, sizeof(s_pushed_digest[i]));
+    if (copy) {
+        memcpy(s_pushed_digest[i], digest, copy);
+    }
+}
+
+void plug_override_summary(char *buf, size_t buf_len)
+{
+    if (buf_len) {
+        buf[0] = '\0';
+    }
+    if (!buf || !buf_len) {
+        return;
+    }
+    size_t pos = 0;
+    for (size_t i = 0; i < g_plug_count && i < PLUG_SET_MAX; i++) {
+        if (!(s_pushed_mask & (1u << i))) {
+            continue;
+        }
+        /* Truncate rather than overrun: a partial override list still
+         * closes as valid JSON, the same "report, don't refuse to fit"
+         * call ctrl_health()'s watermark fields already make. */
+        int n = snprintf(buf + pos, buf_len - pos, "%s%s:%02x%02x%02x%02x",
+                         pos ? ";" : "", g_plug_set[i].id,
+                         s_pushed_digest[i][0], s_pushed_digest[i][1],
+                         s_pushed_digest[i][2], s_pushed_digest[i][3]);
+        if (n < 0 || (size_t) n >= buf_len - pos) {
+            break;
+        }
+        pos += (size_t) n;
+    }
 }
 
 static void set_state(const plug_entry_t *p, plug_state_t st)

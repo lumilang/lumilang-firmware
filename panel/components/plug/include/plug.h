@@ -310,8 +310,31 @@ const char  *plug_state_name(plug_state_t s);
  * set is resolved by the composer and linked, so every entry in the table was
  * placed by a linker. It is asked rather than assumed so that the day a plugin
  * is something the panel fetched (PLG-12) the answer changes in one function
- * instead of in every caller that had hard-coded it. */
+ * instead of in every caller that had hard-coded it.
+ *
+ * That day is here for one entry at a time: plug_mark_pushed() below is how
+ * one becomes "pushed" rather than "image". @req PLG-41 */
 const char *plug_origin(const plug_entry_t *p);
+
+/* Record that this entry is now running bytes handed to it at runtime,
+ * rather than the module the composer linked in - pushed over MQTT today,
+ * whatever transport does it tomorrow; plug.c takes no transport-specific
+ * argument, so it stays free of its first caller (panel_plug_mqtt.c). @req
+ * PLG-41
+ *
+ * `digest` is truncated to its first 4 bytes (0 if NULL or digest_len 0),
+ * formatted "%02x%02x%02x%02x" like panel_ota_mqtt.c's own digest print - a
+ * display value, not compared for anything. Tracked like PLG-37's state: an
+ * index into g_plug_set, no allocation, dropped on reboot. See
+ * requirements/PLG-41.md for the full rationale. */
+void plug_mark_pushed(const plug_entry_t *p, const uint8_t *digest,
+                      size_t digest_len);
+
+/* Format every currently-overridden entry into `buf` as "<id>:<digest>"
+ * pairs joined by ';' (empty string if none), NUL-terminated within
+ * buf_len; safe with buf_len 0. Read by ctrl_health() for the
+ * `plug_override` field. @req PLG-41 */
+void plug_override_summary(char *buf, size_t buf_len);
 
 /* The entry carrying this id, of either kind, or NULL.
  *

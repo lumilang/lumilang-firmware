@@ -664,6 +664,21 @@ void ctrl_service(void)
  * the correction is a subtraction and not a state machine. */
 static int64_t s_started_us;
 
+/* Appends one printf-style field at *at, leaving *at unchanged if it would
+ * not fit - the bounds-check ctrl_health()'s own UI-21 comment explains,
+ * done once here instead of copied by hand at each field appended to a
+ * retained topic's line. @req PLG-41 */
+static void health_append(char *out, size_t n, size_t *at, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int len = vsnprintf(out + *at, n - *at, fmt, ap);
+    va_end(ap);
+    if (len > 0 && (size_t) len < n - *at) {
+        *at += (size_t) len;
+    }
+}
+
 bool ctrl_health(char *out, size_t n)
 {
     lv_mem_monitor_t m;
@@ -717,15 +732,21 @@ bool ctrl_health(char *out, size_t n)
      * line behind - closing the object at `wrote` overwrites it. */
     panel_perf_t perf;
     panel_perf_read(&perf);
-    int more = snprintf(out + wrote, n - (size_t) wrote,
-                        ",\"refr\":%u,\"poll_gap\":%u,\"read_gap\":%u,"
-                        "\"flushes\":%u}",
-                        (unsigned) perf.refr_ms, (unsigned) perf.poll_gap_ms,
-                        (unsigned) perf.read_gap_ms, (unsigned) perf.flushes);
-    if (more > 0 && (size_t) more < n - (size_t) wrote) {
-        return true;
-    }
-    return snprintf(out + wrote, n - (size_t) wrote, "}") == 1;
+    size_t at = (size_t) wrote;
+    health_append(out, n, &at,
+                  ",\"refr\":%u,\"poll_gap\":%u,\"read_gap\":%u,\"flushes\":%u",
+                  (unsigned) perf.refr_ms, (unsigned) perf.poll_gap_ms,
+                  (unsigned) perf.read_gap_ms, (unsigned) perf.flushes);
+
+    /* plug_override: absent-in-substance (an empty string) when nothing is
+     * overridden, otherwise the overridden plugin ids and a digest of the
+     * bytes each is running, from plug_override_summary() (plug.c). @req
+     * PLG-41 */
+    char ov[96];
+    plug_override_summary(ov, sizeof(ov));
+    health_append(out, n, &at, ",\"plug_override\":\"%s\"", ov);
+
+    return snprintf(out + at, n - at, "}") == 1;
 }
 
 /* The same line, said on the console whether or not anyone asked HEALTH and
