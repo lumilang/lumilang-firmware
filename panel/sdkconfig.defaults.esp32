@@ -1,0 +1,20 @@
+# The classic ESP32's own package, and only its. IDF reads
+# sdkconfig.defaults.<target> after sdkconfig.defaults for whatever
+# IDF_TARGET is being built (the same convention
+# sdkconfig.defaults.esp32s3 documents for HW-18), so a line here reaches
+# esp32 and reaches no other target.
+#
+# @req PLG-42
+# panel/sdkconfig.defaults points CONFIG_PARTITION_TABLE_CUSTOM_FILENAME at
+# panel/partitions.csv (7.04 MB) and CONFIG_ESPTOOLPY_FLASHSIZE at 16 MB -
+# both S3-shaped. Before this file existed, a plain esp32 build silently
+# compiled against that oversized table (proven: a real IDF_TARGET=esp32
+# build without this file links and reports "--flash-size 16MB" in its own
+# flash command, a table that overflows the small board's real 4 MB part by
+# more than 3 MB). This board's own 4 MB table is
+# panel/partitions.esp32-4mb.csv; see panel/PARTITIONS.md for its layout and
+# the margin arithmetic behind the slot sizes it declares.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.esp32-4mb.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"

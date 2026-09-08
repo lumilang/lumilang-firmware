@@ -21,12 +21,12 @@
     "esp32": {
       "chip": "esp32",
       "flash_bytes": 4194304,
-      "app_slot_bytes": 2031616,
+      "app_slot_bytes": 1900544,
       "psram_bytes": 0,
       "slots": 2,
-      "partition_table": "two OTA slots at 0x1F0000, no storage partition",
-      "base_app_bytes": 1496416,
-      "note": "The small board. 4 MB total: after nvs, otadata and phy_init the two app slots come out at 0x1F0000 each and there is no room left for a storage partition. panel/partitions.csv declares 7.04 MB and does not fit here at all - a 4 MB variant is PLG-7. base_app_bytes is the panel application as it stands, so the plugin budget on this board is about half a megabyte for the whole set at once.",
+      "partition_table": "two OTA slots at 0x1D0000 plus a 256 KiB pluginstore data partition (panel/partitions.esp32-4mb.csv, PLG-42)",
+      "base_app_bytes": 1643568,
+      "note": "The small board. 4 MB total, panel/partitions.esp32-4mb.csv (PLG-42): after nvs, otadata and phy_init the two app slots are trimmed to 0x1D0000 each, freeing 256 KiB combined for the pluginstore data partition. panel/partitions.csv (the S3-shaped 7.04 MB table) does not fit here at all. base_app_bytes and app_slot_bytes are real, measured figures (panel/PARTITIONS.md) - re-measure before trusting them again if panel/main grows meaningfully.",
       "agent_io_bytes": 4096
     },
     "esp32s3": {

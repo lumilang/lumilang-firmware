@@ -1,0 +1,36 @@
+# @req PLG-42
+# The 4 MB "small board" table. panel/partitions.csv (7.04 MB) does not fit
+# this part at all - plugin/targets.json's esp32 entry always described this
+# board's own layout in prose only; nothing in the tree built it until this
+# file. Selected for IDF_TARGET=esp32 by panel/sdkconfig.defaults.esp32
+# (CONFIG_PARTITION_TABLE_CUSTOM_FILENAME), the same per-chip-override
+# mechanism sdkconfig.defaults.esp32s3 already uses for HW-18.
+#
+# Mirrored A/B, like OTA-1's own table, trimmed from 0x1F0000 (2,031,616 B)
+# to 0x1D0000 (1,900,544 B) per slot - exactly 128 KiB off each side, 256 KiB
+# combined - to make room for one fixed-size data partition, pluginstore,
+# with no other change: 0x20000 + 2*0x1F0000 already summed to exactly
+# 0x400000 (4,194,304 B, the whole part) with the mirrored, untrimmed slots,
+# so freeing pluginstore's 256 KiB has to come out of the app slots
+# themselves, not out of any genuinely spare tail. See panel/PARTITIONS.md
+# for the margin arithmetic (real base_app_bytes vs. the trimmed slot).
+#
+# pluginstore is reserved for PluginFS (@req PLG-43,
+# panel/components/pluginfs/include/pluginfs.h), a raw contiguous-block
+# allocator - not a mounted filesystem. PLG-43 merged after this table was
+# first drafted and explicitly rejected LittleFS for this exact partition
+# (its own header: LittleFS's CTZ skip-list cannot guarantee a file's
+# contiguous placement, which a future esp_partition_mmap()-based zero-copy
+# backend needs). Subtype stays 0x83 (ESP-IDF's reserved LittleFS data
+# subtype) only to match the value
+# ~/research/plugin-persistent-install-design.md's revised S3 design uses
+# for its own `plugstore` row - the subtype carries no functional meaning
+# to PluginFS's own allocator, which does not call esp_littlefs.
+#
+# Name,        Type, SubType, Offset,   Size
+nvs,           data, nvs,     0x9000,   0x6000
+otadata,       data, ota,     0xf000,   0x2000
+phy_init,      data, phy,     0x11000,  0x1000
+ota_0,         app,  ota_0,   0x20000,  0x1D0000
+ota_1,         app,  ota_1,   0x1F0000, 0x1D0000
+pluginstore,   data, 0x83,    0x3C0000, 0x40000
