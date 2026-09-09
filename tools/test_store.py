@@ -21,8 +21,16 @@ The image is the smallest thing mksite.py's reader accepts (tools/test_mksite.py
 owns that fixture), and the set is the first one plugin/store/store.json
 offers that resolves, hashed by the composer itself - so the id under test is
 the id CI would compute, not one written down here.
+
+A third thing is asked directly against plugc, with no store in the loop at
+all: that composing one set twice with two different builds - which is what
+two commits differing only in panel/ look like to plugc, since it never reads
+panel/'s tree to make this decision - moves the version while the set id
+stays put (issue #54).
 """
+import functools
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -44,15 +52,27 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def first_resolvable_set():
+@functools.lru_cache(maxsize=1)
+def first_resolvable():
+    """Name, resolved composition and target of the first set that resolves.
+
+    Cached: three tests in this file now call it (directly or through
+    first_resolvable_set()), and re-parsing store.json and re-running
+    plugc.resolve() each time is repeated work for the same answer, not a
+    fresh check - the store's contents do not change mid-run."""
     spec = json.loads(mkstore.STORE.read_text())
     for s in spec["sets"]:
         try:
             res = plugc.resolve(s["plugins"])
         except plugc.Refused:
             continue
-        return s["name"], plugc.set_id(res, s["target"])
+        return s["name"], res, s["target"]
     raise SystemExit("no set in plugin/store/store.json resolves")
+
+
+def first_resolvable_set():
+    name, res, target = first_resolvable()
+    return name, plugc.set_id(res, target)
 
 
 def publish(images, require=None):
@@ -102,9 +122,45 @@ def test_an_image_of_another_set_is_refused():
           (r.stderr or r.stdout).strip()[-200:])
 
 
+def test_a_commit_that_only_touches_panel_moves_the_version():
+    """OTA-5 exists because a commit to panel/ alone left the version - base
+    plus set id - unchanged, so panel_ota.c's once-a-minute check saw
+    nothing to install (issue #54). The set id answers "which plugins";
+    PLUG_BUILD answers "which commit", and it is that second question the
+    version has to move on. plugc never reads panel/'s tree to decide the
+    build - only PLUG_BUILD, which CI sets from the commit sha - so two
+    different values of it are exactly two commits differing only in
+    panel/, as far as this code can tell."""
+    name, res, target = first_resolvable()
+    sid = plugc.set_id(res, target)
+    old = os.environ.get("PLUG_BUILD")
+    try:
+        os.environ["PLUG_BUILD"] = "aaa1111"
+        first = plugc.image_version(res, target)
+        second = plugc.image_version(res, target)
+        os.environ["PLUG_BUILD"] = "bbb2222"
+        third = plugc.image_version(res, target)
+    finally:
+        if old is None:
+            os.environ.pop("PLUG_BUILD", None)
+        else:
+            os.environ["PLUG_BUILD"] = old
+    check(f"composing {name} twice with the same build publishes the same "
+          "version - no false-positive churn", first == second,
+          f"{first!r} vs {second!r}")
+    check("a different build - standing in for a commit that only touched "
+          "panel/ - moves the version", first != third,
+          f"{first!r} == {third!r}")
+    check("but the set id the store keys channels on does not",
+          first.rsplit(".", 1)[0] == third.rsplit(".", 1)[0] ==
+          f"{plugc.base_version()}+{sid}",
+          f"{first} / {third} / set {sid}")
+
+
 def main():
     for fn in (test_the_channel_names_what_the_image_says,
-               test_an_image_of_another_set_is_refused):
+               test_an_image_of_another_set_is_refused,
+               test_a_commit_that_only_touches_panel_moves_the_version):
         print(f"{fn.__name__}:")
         fn()
     print()
