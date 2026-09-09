@@ -80,6 +80,83 @@
  */
 #include "panel_ota_mqtt.h"
 
+#include <stdint.h>
+#include <string.h>
+
+/* Compiled unconditionally - pure and portable, no ESP-IDF dependency - so
+ * panel_plug_mqtt.c (@req PLG-46, its own build flag) can decode a sha256
+ * header field the identical way this file already does, without requiring
+ * PANEL_MQTT_OTA to be compiled in. Hoisted out of the guarded body below
+ * for exactly that reason. */
+bool panel_ota_mqtt_hex32(const char *t, uint8_t out[32])
+{
+    for (int i = 0; i < 64; i++) {
+        char c = t[i];
+        int v;
+        if (c >= '0' && c <= '9')      { v = c - '0'; }
+        else if (c >= 'a' && c <= 'f') { v = c - 'a' + 10; }
+        else if (c >= 'A' && c <= 'F') { v = c - 'A' + 10; }
+        else                           { return false; }
+        if (i & 1) { out[i / 2] |= (uint8_t) v; }
+        else       { out[i / 2]  = (uint8_t) (v << 4); }
+    }
+    return t[64] == '\0';
+}
+
+/* Assembles a four-byte big-endian value across MQTT event fragments, into
+ * `pre`/`pren` (caller-owned; reset to {*, 0} by the caller when a new
+ * PUBLISH starts, off == 0). Consumes from *d and *n as needed; returns true
+ * once all four bytes are in hand, with *out holding the decoded value
+ * (recomputed harmlessly, from the same unchanged pre[], on every call
+ * after the first), and false while more fragments are still needed.
+ *
+ * Shared, not duplicated: panel_ota_mqtt.c's own chunk offset and
+ * panel_plug_mqtt.c's (PLG-46) are the identical mechanism - the
+ * sequential-write guard against QoS 1 reordering/duplication - against two
+ * different sinks (esp_ota_write(), pluginfs_write_chunk()). Compiled
+ * unconditionally for the same reason panel_ota_mqtt_hex32() is. */
+bool panel_ota_mqtt_read_prefix(uint8_t pre[4], int *pren, const char **d, int *n, uint32_t *out)
+{
+    while (*pren < 4 && *n > 0) {
+        pre[(*pren)++] = (uint8_t) **d;
+        (*d)++;
+        (*n)--;
+    }
+    if (*pren < 4) {
+        return false;
+    }
+    *out = ((uint32_t) pre[0] << 24) | ((uint32_t) pre[1] << 16)
+         | ((uint32_t) pre[2] << 8)  | (uint32_t) pre[3];
+    return true;
+}
+
+bool panel_ota_mqtt_rate_gate(int64_t *last_us, int64_t now_us, int64_t window_us)
+{
+    if (*last_us && now_us - *last_us < window_us) {
+        return false;
+    }
+    *last_us = now_us;
+    return true;
+}
+
+bool panel_ota_mqtt_assemble_text(char *buf, size_t buf_cap, int *textn, bool *over,
+                                   const char *data, int data_len, int offset, int total)
+{
+    if (total >= (int) buf_cap) {
+        *over = true;
+    } else if (data_len > 0 && *textn + data_len < (int) buf_cap) {
+        memcpy(buf + *textn, data, (size_t) data_len);
+        *textn += data_len;
+    }
+    if (offset + data_len < total) {
+        return false;                    /* more of it to come */
+    }
+    if (!*over) {
+        buf[*textn] = '\0';
+    }
+    return true;
+}
+
 /* ESP_PLATFORM for the same reason panel_mqtt_log.c gives: harness.py reads
  * PANEL_SRCS without seeing the if/else around it, so the host tier compiles
  * this file too, and esp_ota_ops.h exists exactly where the IDF toolchain
@@ -140,15 +217,6 @@ static const char *TAG = "otaflash";
  * that the up channel stays readable - about 37 lines for a 1.2 MB image.
  * @req DEV-14 */
 #define REPORT_EVERY 32768
-
-/* When a transfer nobody is driving stops holding the update partition.
- *
- * There is no task here and deliberately so: a watchdog task would cost a
- * stack out of the DRAM this path exists to conserve, to solve a problem a
- * timestamp solves for free. A publisher that dies without disconnecting
- * leaves a transfer open; the next `begin` supersedes it once it has been
- * silent this long, and refuses before that. */
-#define STALE_US (60 * 1000000LL)
 
 /* Where the approval lives.
  *
@@ -261,12 +329,9 @@ static void say(const char *fmt, ...)
  * gets lost. */
 static void complain(const char *what)
 {
-    int64_t now = esp_timer_get_time();
-    if (s.complained_us && now - s.complained_us < 2000000LL) {
-        return;
+    if (panel_ota_mqtt_rate_gate(&s.complained_us, esp_timer_get_time(), 2000000LL)) {
+        say("refused: %s", what);
     }
-    s.complained_us = now;
-    say("refused: %s", what);
 }
 
 /* ------------------------------------------------------------ the approval
@@ -484,21 +549,6 @@ static bool write_bytes(const char *d, int n)
 
 /* ---------------------------------------------------------------- the verbs */
 
-static bool hex32(const char *t, uint8_t *out)
-{
-    for (int i = 0; i < 64; i++) {
-        char c = t[i];
-        int v;
-        if (c >= '0' && c <= '9')      { v = c - '0'; }
-        else if (c >= 'a' && c <= 'f') { v = c - 'a' + 10; }
-        else if (c >= 'A' && c <= 'F') { v = c - 'A' + 10; }
-        else                           { return false; }
-        if (i & 1) { out[i / 2] |= (uint8_t) v; }
-        else       { out[i / 2]  = (uint8_t) (v << 4); }
-    }
-    return t[64] == '\0';
-}
-
 /* This device's own id, out of the topic prefix rather than out of a second
  * copy of it. base is "disp/<id>/dn/ota/", so the id starts 5 bytes in and
  * the 8 bytes of "/dn/ota/" follow it. */
@@ -597,7 +647,7 @@ static void do_begin(const char *json)
      * than needing a reboot to try again. Ours and live: two publishers, and
      * the second one is told so. */
     if (s.active) {
-        if (now - s.touched_us < STALE_US) {
+        if (now - s.touched_us < PANEL_MQTT_STALE_US) {
             say("refused: a push is already running (%u/%u bytes) - send "
                 "dn/ota/end with `abort` first",
                 (unsigned) s.written, (unsigned) s.declared);
@@ -631,7 +681,7 @@ static void do_begin(const char *json)
 
     if (!cJSON_IsNumber(jsize) || jsize->valuedouble <= 0) {
         why = "the header names no size";
-    } else if (!cJSON_IsString(jsha) || !hex32(jsha->valuestring, want)) {
+    } else if (!cJSON_IsString(jsha) || !panel_ota_mqtt_hex32(jsha->valuestring, want)) {
         why = "the header names no sha256, or not 64 hex characters of one";
     } else if (cJSON_IsString(jtgt)
                && !store_target_ok(jtgt->valuestring, PANEL_TARGET)) {
@@ -729,16 +779,11 @@ static void do_data(const char *d, int n, int off, int total)
         s.pren = 0;
         s.placed = false;
     }
-    while (s.pren < 4 && n > 0) {
-        s.pre[s.pren++] = (uint8_t) *d++;
-        n--;
-    }
-    if (s.pren < 4) {
+    uint32_t at;
+    if (!panel_ota_mqtt_read_prefix(s.pre, &s.pren, &d, &n, &at)) {
         return;                 /* still assembling the prefix; more to come */
     }
     if (!s.placed) {
-        uint32_t at = ((uint32_t) s.pre[0] << 24) | ((uint32_t) s.pre[1] << 16)
-                    | ((uint32_t) s.pre[2] << 8)  | (uint32_t) s.pre[3];
         if (at != s.written) {
             /* A gap or a repeat. esp_ota_write() is sequential-only, so
              * there is nothing sensible to do with either: writing it would
@@ -933,16 +978,11 @@ bool panel_ota_mqtt_data(const char *topic, int topic_len,
     case ST_END:
     case ST_APPROVE:
     case ST_REVOKE: {
-        /* All four are short texts. Assembled rather than assumed whole,
-         * because "it fits in one event" is a property of the receive buffer
-         * and of how long the device id is, not of the message. */
-        if (total >= HEADER_MAX) {
-            s.text_over = true;
-        } else if (data_len > 0 && s.textn + data_len < HEADER_MAX) {
-            memcpy(s.text + s.textn, data, (size_t) data_len);
-            s.textn += data_len;
-        }
-        if (offset + data_len < total) {
+        /* All four are short texts, assembled rather than assumed whole -
+         * "it fits in one event" is a property of the receive buffer and of
+         * how long the device id is, not of the message. */
+        if (!panel_ota_mqtt_assemble_text(s.text, sizeof(s.text), &s.textn,
+                                           &s.text_over, data, data_len, offset, total)) {
             return true;                    /* more of it to come */
         }
         if (s.text_over) {
@@ -951,7 +991,6 @@ bool panel_ota_mqtt_data(const char *topic, int topic_len,
             s.stream = ST_NONE;
             return true;
         }
-        s.text[s.textn] = '\0';
         switch (s.stream) {
         case ST_BEGIN:   do_begin(s.text);   break;
         case ST_APPROVE: do_approve(s.text); break;

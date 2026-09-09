@@ -1,0 +1,486 @@
+/*
+ * @req PLG-46
+ *
+ * A plugin module received over the debug broker, streamed into PluginFS.
+ * See panel_plug_mqtt.h for what this is, what it deliberately does not do,
+ * and the seam it leaves for a future loader.
+ */
+#include "panel_plug_mqtt.h"
+
+/* ESP_PLATFORM for the reason panel_ota_mqtt.c and panel_mqtt_log.c both
+ * give: harness.py reads PANEL_SRCS without seeing the if/else around it,
+ * so the host tier compiles this file too. PANEL_MQTT_PLUG is its own
+ * opt-in, separate from PANEL_MQTT_OTA at the preprocessor level even
+ * though it depends on PANEL_MQTT_OTA's approval at runtime (see
+ * panel_plug_mqtt_bind() below) - a board this file writes flash on must be
+ * absent from an image exactly the way panel_ota_mqtt.c's own receiver is,
+ * not merely refuse at runtime. */
+#if defined(ESP_PLATFORM) && defined(PANEL_MQTT_PLUG)
+
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "cJSON.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+
+#include "panel.h"
+#include "panel_ota_mqtt.h"
+#include "plug.h"
+#include "pluginfs.h"
+#include "pluginfs_esp.h"
+#include "pluginfs_esp_digest.h"
+
+static const char *TAG = "plugmqtt";
+
+/* A begin header ("id", "size", "sha256", "version") or an end verb -
+ * shorter than panel_ota_mqtt.c's own HEADER_MAX (256): this header carries
+ * no `target` field, so its worst case (a 15-character id and version, a
+ * 64-character sha256, and the surrounding JSON punctuation) is under 160
+ * bytes; 192 leaves margin and still refuses anything that is not one. */
+#define HEADER_MAX 192
+
+enum { ST_NONE = 0, ST_BEGIN, ST_DATA, ST_END };
+
+static struct {
+    bool   bound;
+    char   base[56];            /* "disp/<id>/dn/plug/" */
+    size_t basen;
+    char   filter[64];
+    panel_plug_mqtt_say_t say;
+    void  *ctx;
+
+    int    stream;
+
+    /* PluginFS, mounted once at bind() against the real backend. lumis_ready
+     * is false on a target with no `storage` partition (PLG-44) or espsim's
+     * QEMU boot (issue #412) - every begin is then refused, by name, rather
+     * than this file dereferencing an unmounted fs.
+     *
+     * Whether a transfer is in flight is fs.busy itself, not a second flag -
+     * PluginFS's own single-writer precondition (pluginfs.h) already refuses
+     * a second write_begin() with PLUGINFS_ERR_BUSY, and the one write
+     * session a mounted pluginfs_t ever holds open is always
+     * &fs.session, so tracking a duplicate "active"/handle pair here would
+     * only be able to disagree with the thing it mirrors. */
+    bool               lumis_ready;
+    pluginfs_t         fs;
+    pluginfs_backend_t dev;
+
+    char     plugin_id[PLUGINFS_PLUGIN_ID_LEN];
+    int64_t  touched_us;
+
+    /* The chunk now arriving: its four-byte offset prefix, assembled across
+     * fragments exactly as panel_ota_mqtt.c's do_data() already does. */
+    uint8_t  pre[4];
+    int      pren;
+    bool     placed;
+
+    char     text[HEADER_MAX];
+    int      textn;
+    bool     text_over;
+
+    int64_t  complained_us;
+} s;
+
+static const char *pfs_err_name(pluginfs_err_t rc)
+{
+    switch (rc) {
+    case PLUGINFS_OK:                return "ok";
+    case PLUGINFS_ERR_NOSPACE:       return "no room, even after defrag";
+    case PLUGINFS_ERR_IO:            return "a flash erase/write/read failed";
+    case PLUGINFS_ERR_CORRUPT:       return "the digest did not match";
+    case PLUGINFS_ERR_NOTFOUND:      return "no such plugin id";
+    case PLUGINFS_ERR_INVALID:       return "invalid argument, or out of sequence";
+    case PLUGINFS_ERR_NOMEM:         return "the manifest is full";
+    case PLUGINFS_ERR_TABLE_CORRUPT: return "the table has no valid page";
+    case PLUGINFS_ERR_BUSY:          return "a write session is already open";
+    default:                         return "unknown pluginfs error";
+    }
+}
+
+/* Everything this file decides is published on disp/<id>/up/plug and
+ * logged, the same discipline panel_ota_mqtt.c's say() uses and for the
+ * same reason: a refusal nobody can read is a push nobody answered. */
+static void say(const char *fmt, ...)
+{
+    char line[200];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    ESP_LOGW(TAG, "%s", line);
+    if (s.say) {
+        s.say(s.ctx, line);
+    }
+}
+
+/* Rate limited: a publisher mid-push against a receiver that has already
+ * given up produces a message per chunk, and a flood on up/plug is how the
+ * one line that says why gets lost. */
+static void complain(const char *what)
+{
+    if (panel_ota_mqtt_rate_gate(&s.complained_us, esp_timer_get_time(), 2000000LL)) {
+        say("refused: %s", what);
+    }
+}
+
+/* Gives up whatever write session PluginFS currently has open, if any.
+ * Safe to call whether or not one is: lumis_ready false means fs was never
+ * mounted (its `busy` reads false, the zeroed default), and
+ * pluginfs_write_abort() itself is a harmless no-op (PLUGINFS_ERR_INVALID)
+ * against a handle that is not the one open session. */
+static void drop_active(void)
+{
+    if (s.lumis_ready) {
+        pluginfs_write_abort(&s.fs, &s.fs.session);
+    }
+}
+
+/* Validates a begin header's "id"/"size"/"sha256"/"version" fields.
+ * On success, returns NULL with id_out, size_out, want and version all
+ * filled (version falls back to "1" if the header names none); on
+ * refusal, returns why, touching none of the outputs. */
+static const char *parse_begin_header(const cJSON *j, const char **id_out,
+                                       uint32_t *size_out, uint8_t want[32],
+                                       char *version, size_t version_len)
+{
+    const cJSON *jid   = cJSON_GetObjectItem(j, "id");
+    const cJSON *jsize = cJSON_GetObjectItem(j, "size");
+    const cJSON *jsha  = cJSON_GetObjectItem(j, "sha256");
+    const cJSON *jver  = cJSON_GetObjectItem(j, "version");
+
+    if (!cJSON_IsString(jid) || jid->valuestring[0] == '\0'
+        || strlen(jid->valuestring) >= PLUGINFS_PLUGIN_ID_LEN) {
+        return "the header names no plugin id, or one too long to store";
+    }
+    if (!cJSON_IsNumber(jsize) || jsize->valuedouble <= 0) {
+        return "the header names no size";
+    }
+    if (!cJSON_IsString(jsha) || !panel_ota_mqtt_hex32(jsha->valuestring, want)) {
+        return "the header names no sha256, or not 64 hex characters of one";
+    }
+    *id_out = jid->valuestring;
+    *size_out = (uint32_t) jsize->valuedouble;
+    snprintf(version, version_len, "%s", cJSON_IsString(jver) ? jver->valuestring : "1");
+    return NULL;
+}
+
+static void do_begin(const char *json)
+{
+    int64_t now = esp_timer_get_time();
+
+    /* Reuses panel_ota_mqtt.c's own per-board approval rather than a second
+     * enrollment step - see panel_plug_mqtt.h. Checked before anything is
+     * parsed or opened, the same order do_begin() in that file uses. */
+    if (strcmp(panel_ota_mqtt_approval(), "approved") != 0) {
+        say("refused: this board is not an approved deployment target. "
+            "Plugin push reuses firmware push's own approval - publish "
+            "this board's id to dn/ota/approve first.");
+        return;
+    }
+    if (!s.lumis_ready) {
+        say("refused: no persistent plugin storage on this target (no "
+            "`storage` partition, or a QEMU boot - issue #412)");
+        return;
+    }
+
+    if (s.fs.busy) {
+        if (now - s.touched_us < PANEL_MQTT_STALE_US) {
+            say("refused: a push for '%s' is already running (%u/%u bytes) - "
+                "send dn/plug/end with `abort` first",
+                s.plugin_id, (unsigned) s.fs.session.written,
+                (unsigned) s.fs.session.total_length);
+            return;
+        }
+        drop_active();
+        say("superseded: the previous push went quiet");
+    }
+
+    cJSON *j = cJSON_Parse(json);
+    if (!j) {
+        say("refused: the header is not JSON");
+        return;
+    }
+
+    const char *id = NULL;
+    uint32_t size = 0;
+    uint8_t want[32];
+    char version[PLUGINFS_VERSION_LEN];
+    const char *why = parse_begin_header(j, &id, &size, want, version, sizeof(version));
+    if (why) {
+        say("refused: %s", why);
+        cJSON_Delete(j);
+        return;
+    }
+
+    char filename[PLUGINFS_FILENAME_LEN];
+    snprintf(filename, sizeof(filename), "%s.wasm", id);
+
+    pluginfs_write_handle_t *wh = NULL;
+    pluginfs_err_t rc = pluginfs_write_begin(&s.fs, id, filename, size, version, want,
+                                              NULL, NULL, &wh);
+    if (rc != PLUGINFS_OK) {
+        say("refused: pluginfs would not open a write session for '%s' (%s)",
+            id, pfs_err_name(rc));
+        cJSON_Delete(j);
+        return;
+    }
+
+    snprintf(s.plugin_id, sizeof(s.plugin_id), "%s", id);
+    s.touched_us = now;
+    s.complained_us = 0;
+    s.pren = 0;
+    s.placed = false;
+
+    say("begin: %u bytes -> pluginfs '%s', version %s",
+        (unsigned) size, s.plugin_id, version);
+    cJSON_Delete(j);
+}
+
+static void do_data(const char *d, int n, int off, int total)
+{
+    if (!s.fs.busy) {
+        complain("no transfer open - publish dn/plug/begin first");
+        return;
+    }
+    s.touched_us = esp_timer_get_time();
+
+    if (total < 4) {
+        say("refused: a data message of %d bytes carries no offset", total);
+        drop_active();
+        return;
+    }
+
+    if (off == 0) {
+        s.pren = 0;
+        s.placed = false;
+    }
+    uint32_t at;
+    if (!panel_ota_mqtt_read_prefix(s.pre, &s.pren, &d, &n, &at)) {
+        return;                 /* still assembling the prefix; more to come */
+    }
+    if (!s.placed) {
+        if (at != s.fs.session.written) {
+            say("refused: chunk declares offset %u, expected %u",
+                (unsigned) at, (unsigned) s.fs.session.written);
+            drop_active();
+            return;
+        }
+        s.placed = true;
+    }
+    if (n > 0) {
+        /* pluginfs_write_chunk() leaves the session open on every error it
+         * returns (pluginfs.h's own comment on this call) - drop_active()
+         * always aborts, unlike panel_ota_mqtt.c's write_bytes() which only
+         * drops on esp_ota_write() failure, because esp_ota_write() closes
+         * its own handle on some of its own error paths and this call never
+         * does. */
+        pluginfs_err_t rc = pluginfs_write_chunk(&s.fs, &s.fs.session, d, (uint32_t) n);
+        if (rc != PLUGINFS_OK) {
+            say("refused: pluginfs write failed at %u (%s)",
+                (unsigned) s.fs.session.written, pfs_err_name(rc));
+            drop_active();
+        }
+    }
+}
+
+static void do_end(const char *verb)
+{
+    if (!s.fs.busy) {
+        complain("no transfer open");
+        return;
+    }
+    if (!strcmp(verb, "abort")) {
+        drop_active();
+        say("aborted: asked to");
+        return;
+    }
+
+    char id[PLUGINFS_PLUGIN_ID_LEN];
+    snprintf(id, sizeof(id), "%s", s.plugin_id);
+    uint32_t declared = s.fs.session.total_length;
+    /* pluginfs_write_end() closes the session itself on every path -
+     * success, a short write, a digest mismatch - so unlike do_data()'s
+     * failures, nothing here calls drop_active() after this line. */
+    pluginfs_err_t rc = pluginfs_write_end(&s.fs, &s.fs.session);
+    if (rc != PLUGINFS_OK) {
+        say("refused: pluginfs would not finalize '%s' (%s)", id, pfs_err_name(rc));
+        return;
+    }
+
+    const plug_entry_t *p = plug_find(id);
+    if (p != NULL) {
+        const struct plugstore_entry *e = pluginfs_find(&s.fs, id);
+        plug_mark_pushed(p, e ? e->sha256 : NULL, e ? sizeof(e->sha256) : 0);
+        panel_ota_hold(true);
+        say("installed: '%s' (%u bytes) is now recorded as running pushed "
+            "bytes; the OTA watch is held while any override is live",
+            id, (unsigned) declared);
+    } else {
+        say("installed: '%s' (%u bytes) written to pluginfs - not part of "
+            "this image's linked set, so no origin override to record",
+            id, (unsigned) declared);
+    }
+}
+
+/* --------------------------------------------------------------- the router */
+
+bool panel_plug_mqtt_available(void) { return true; }
+
+const char *panel_plug_mqtt_filter(void) { return s.filter; }
+
+void panel_plug_mqtt_bind(const char *device_id, panel_plug_mqtt_say_t answer, void *ctx)
+{
+    if (s.bound) {
+        return;
+    }
+    s.bound = true;
+    s.say = answer;
+    s.ctx = ctx;
+    snprintf(s.base, sizeof(s.base), "disp/%s/dn/plug/",
+             device_id ? device_id : "?");
+    s.basen = strlen(s.base);
+    snprintf(s.filter, sizeof(s.filter), "%s+", s.base);
+
+    uint32_t total_blocks = 0;
+    if (!pluginfs_esp_backend(&s.dev, &total_blocks)) {
+        ESP_LOGW(TAG, "no `storage` partition on this target; plugin push "
+                      "over mqtt subscribes on %s but will refuse every "
+                      "begin (PLG-46)", s.filter);
+        return;
+    }
+
+    pluginfs_err_t rc = pluginfs_mount(&s.fs, &s.dev, total_blocks,
+                                        PLUGINFS_RESERVE_PCT_DEFAULT,
+                                        pluginfs_esp_psa_digest_ops());
+    if (rc == PLUGINFS_ERR_TABLE_CORRUPT) {
+        /* No valid table page - a genuinely fresh partition, never
+         * formatted. pluginfs_mount() deliberately does not do this on its
+         * own (pluginfs.h); this bind() is the one caller-side policy that
+         * says "format once, on first use". */
+        rc = pluginfs_format(&s.dev, total_blocks);
+        if (rc == PLUGINFS_OK) {
+            rc = pluginfs_mount(&s.fs, &s.dev, total_blocks,
+                                 PLUGINFS_RESERVE_PCT_DEFAULT,
+                                 pluginfs_esp_psa_digest_ops());
+        }
+    }
+    if (rc != PLUGINFS_OK) {
+        ESP_LOGW(TAG, "pluginfs mount failed (%s); plugin push over mqtt "
+                      "subscribes on %s but will refuse every begin",
+                 pfs_err_name(rc), s.filter);
+        return;
+    }
+    s.lumis_ready = true;
+    ESP_LOGW(TAG, "plugin push over mqtt enabled (PLG-46) on %s, %u blocks "
+                  "(%u free). This board is %s",
+             s.filter, (unsigned) total_blocks,
+             (unsigned) pluginfs_free_blocks(&s.fs), panel_ota_mqtt_approval());
+}
+
+/* Which verb `verb`/`vn` (already known to be inside our own dn/plug/
+ * subtree) names, or ST_NONE if it is not one of our three. */
+static int match_verb(const char *verb, int vn)
+{
+    if (vn == 5 && !memcmp(verb, "begin", 5)) { return ST_BEGIN; }
+    if (vn == 4 && !memcmp(verb, "data", 4))  { return ST_DATA; }
+    if (vn == 3 && !memcmp(verb, "end", 3))   { return ST_END; }
+    return ST_NONE;
+}
+
+/* Handles one fragment of the begin/end (text) verbs: assembles it, and
+ * once complete either refuses (too long) or dispatches to
+ * do_begin()/do_end(). Always consumes the fragment - the caller returns
+ * true unconditionally after calling this. */
+static void handle_text_verb(const char *data, int data_len, int offset, int total)
+{
+    if (!panel_ota_mqtt_assemble_text(s.text, sizeof(s.text), &s.textn,
+                                       &s.text_over, data, data_len, offset, total)) {
+        return;                              /* more of it to come */
+    }
+    if (s.text_over) {
+        say("refused: a dn/plug/%s message over %d bytes",
+            s.stream == ST_BEGIN ? "begin" : "end", HEADER_MAX);
+        s.stream = ST_NONE;
+        return;
+    }
+    if (s.stream == ST_BEGIN) {
+        do_begin(s.text);
+    } else {
+        do_end(s.text);
+    }
+    s.stream = ST_NONE;
+}
+
+bool panel_plug_mqtt_data(const char *topic, int topic_len,
+                          const char *data, int data_len,
+                          int offset, int total)
+{
+    if (!s.bound) {
+        return false;
+    }
+    if (offset == 0) {
+        s.stream = ST_NONE;
+        if (!topic || topic_len <= (int) s.basen
+            || memcmp(topic, s.base, s.basen)) {
+            return false;
+        }
+        s.stream = match_verb(topic + s.basen, topic_len - (int) s.basen);
+        if (s.stream == ST_NONE) {
+            complain("unknown verb under dn/plug/");
+            return true;
+        }
+        if (s.stream == ST_BEGIN || s.stream == ST_END) {
+            s.textn = 0;
+            s.text_over = false;
+        }
+    }
+    switch (s.stream) {
+    case ST_DATA:
+        do_data(data, data_len, offset, total);
+        return true;
+
+    case ST_BEGIN:
+    case ST_END:
+        handle_text_verb(data, data_len, offset, total);
+        return true;
+
+    default:
+        return false;                       /* a continuation of not-ours */
+    }
+}
+
+void panel_plug_mqtt_reset(const char *why)
+{
+    if (s.fs.busy) {
+        drop_active();
+        say("aborted: %s", why ? why : "the link went away");
+    }
+    s.stream = ST_NONE;
+}
+
+#else  /* the path is not compiled in */
+
+bool panel_plug_mqtt_available(void) { return false; }
+const char *panel_plug_mqtt_filter(void) { return ""; }
+
+void panel_plug_mqtt_bind(const char *device_id, panel_plug_mqtt_say_t say, void *ctx)
+{
+    (void) device_id; (void) say; (void) ctx;
+}
+
+bool panel_plug_mqtt_data(const char *topic, int topic_len,
+                          const char *data, int data_len,
+                          int offset, int total)
+{
+    (void) topic; (void) topic_len; (void) data; (void) data_len;
+    (void) offset; (void) total;
+    return false;
+}
+
+void panel_plug_mqtt_reset(const char *why) { (void) why; }
+
+#endif

@@ -36,6 +36,7 @@
  */
 #include "panel.h"
 #include "panel_ota_mqtt.h"
+#include "panel_plug_mqtt.h"
 
 /* ESP_PLATFORM, not PANEL_SIM.
  *
@@ -137,18 +138,28 @@ static panel_ota_cb_t         s_ui_cb;   /* whatever the caller wants driven on 
  * answered, which is bug #54. */
 static char                   s_push_up[64];
 
+/* Where PLG-46's plugin-module receiver answers - up/plug beside up/ota,
+ * the same "empty means not compiled in" shape: panel_plug_mqtt.c's stubs
+ * answer available() false and hand back an empty filter when
+ * PANEL_MQTT_PLUG was not defined, so nothing below subscribes and nothing
+ * here publishes. @req PLG-46 */
+static char                   s_plug_up[64];
+
 /* QoS 0, and it has to be. This runs on esp-mqtt's own task - the event
  * handler is dispatched by esp_event_loop_run() from inside mqtt_task - so a
  * QoS 1 publish here would wait for a PUBACK that the same task has to read
  * off the socket. The log sink above makes the same choice for a different
- * reason and the note there says so. */
-static void push_say(void *ctx, const char *line)
+ * reason and the note there says so. Shared by both receivers' say()
+ * callbacks below - each just names which topic it answers on. */
+static void publish_line(const char *topic, const char *line)
 {
-    (void) ctx;
-    if (s_cli && s_push_up[0]) {
-        esp_mqtt_client_publish(s_cli, s_push_up, line, (int) strlen(line), 0, 0);
+    if (s_cli && topic[0]) {
+        esp_mqtt_client_publish(s_cli, topic, line, (int) strlen(line), 0, 0);
     }
 }
+
+static void push_say(void *ctx, const char *line) { (void) ctx; publish_line(s_push_up, line); }
+static void plug_say(void *ctx, const char *line) { (void) ctx; publish_line(s_plug_up, line); }
 
 /* What panel_ota_start() is handed for a trigger fired over MQTT.
  *
@@ -247,6 +258,12 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (panel_ota_mqtt_available()) {
             esp_mqtt_client_subscribe(s_cli, panel_ota_mqtt_filter(), 1);
         }
+        /* Same shape, one topic subtree over: disp/<id>/dn/plug/+ for a
+         * plugin module instead of a whole image. QoS 1 for the same reason
+         * - a dropped chunk costs the whole module. @req PLG-46 */
+        if (panel_plug_mqtt_available()) {
+            esp_mqtt_client_subscribe(s_cli, panel_plug_mqtt_filter(), 1);
+        }
         break;
     case MQTT_EVENT_DISCONNECTED:
         s_connected = false;
@@ -255,6 +272,9 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
          * an esp_ota handle left open holds the update partition and
          * panel_ota.c's in-progress flag until the next reboot. @req DEV-14 */
         panel_ota_mqtt_reset("the broker session dropped");
+        /* Same reason, PluginFS's write session in place of the OTA update
+         * partition. @req PLG-46 */
+        panel_plug_mqtt_reset("the broker session dropped");
         break;
     case MQTT_EVENT_DATA:
         /* ev->topic is not NUL-terminated - it points into esp-mqtt's own
@@ -268,15 +288,22 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
             panel_ota_start(ota_relay);
             break;
         }
-        /* Everything else this client is subscribed to belongs to the push
-         * receiver, fragments and all - including the continuation events,
-         * which carry no topic at all and which it routes by remembering
-         * what the first one was. It says so itself if the topic is not one
-         * of its three. @req DEV-14 */
+        /* Everything else this client is subscribed to belongs to one of the
+         * two push receivers, fragments and all - including the
+         * continuation events, which carry no topic at all and which each
+         * routes by remembering what its own first fragment was. Tried in a
+         * fixed order: each returns true only for a topic (or a
+         * continuation of one) inside its own subtree, so the second call
+         * only ever runs for an event the first one refused. @req DEV-14
+         * @req PLG-46 */
         if (ev) {
-            panel_ota_mqtt_data(ev->topic, ev->topic_len, ev->data,
-                                ev->data_len, ev->current_data_offset,
-                                ev->total_data_len);
+            if (!panel_ota_mqtt_data(ev->topic, ev->topic_len, ev->data,
+                                     ev->data_len, ev->current_data_offset,
+                                     ev->total_data_len)) {
+                panel_plug_mqtt_data(ev->topic, ev->topic_len, ev->data,
+                                     ev->data_len, ev->current_data_offset,
+                                     ev->total_data_len);
+            }
         }
         break;
     default: break;
@@ -302,6 +329,7 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
     snprintf(s_topic, sizeof(s_topic), "disp/%s/up/log", id);
     snprintf(s_ota_topic, sizeof(s_ota_topic), "disp/%s/dn/ota", id);
     snprintf(s_push_up, sizeof(s_push_up), "disp/%s/up/ota", id);
+    snprintf(s_plug_up, sizeof(s_plug_up), "disp/%s/up/plug", id);
     s_ui_cb = progress;
 
     /* @req DEV-14 — PROD-BLOCKER. Inert, and silent, unless the image was
@@ -312,6 +340,10 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
      * begin/data/end and for approve/revoke alike, because the verb is the
      * last topic segment and the ACL grant is the same. */
     panel_ota_mqtt_bind(id, push_say, NULL);
+    /* @req PLG-46. Inert unless PANEL_MQTT_PLUG was defined; when it was,
+     * mounts PluginFS against the real backend (or says why it could not)
+     * and reuses the approval panel_ota_mqtt_bind() above already reads. */
+    panel_plug_mqtt_bind(id, plug_say, NULL);
 
     s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));
     if (!s_q) {

@@ -13,93 +13,12 @@
 
 #include "pluginfs.h"
 #include "pluginfs_esp.h"
+#include "pluginfs_esp_digest.h"
 
 static const char *TAG = "pfs_selftest";
 
 #define NVS_NS  "pfs_selftest"
 #define NVS_KEY "phase"
-
-/* A PSA-backed digest_ops for this self-test only - not exposed beyond this
- * file, driving pluginfs_mount()/write_begin() with something real rather
- * than the host-only mock digest.
- *
- * This pinned IDF's psa_hash_operation_t does not fit
- * PLUGINFS_DIGEST_STATE_LEN (128 bytes, pluginfs.h) - confirmed by a real
- * esp32c3 _Static_assert failure before this indirection was added; see
- * ~/research/pluginfs-esp-partition-backend.md for the full account.
- * state_op() below stores just the heap pointer in the fixed buffer
- * instead. Widening PLUGINFS_DIGEST_STATE_LEN itself would remove the
- * indirection but is a pluginfs.c-wide change (PLG-43, merged separately
- * to main) out of scope here. */
-/* The state buffer stores nothing but this pointer (see the file-header
- * comment above) - shared by every op below instead of repeating the
- * memcpy-out at each one. */
-static psa_hash_operation_t *state_op(uint8_t state[PLUGINFS_DIGEST_STATE_LEN]) {
-    psa_hash_operation_t *op;
-    memcpy(&op, state, sizeof(op));
-    return op;
-}
-
-static void digest_init(uint8_t state[PLUGINFS_DIGEST_STATE_LEN]) {
-    psa_hash_operation_t *op = calloc(1, sizeof(*op));
-    if (op == NULL) {
-        ESP_LOGE(TAG, "PLUGINFS_ESP_SELFTEST: digest_init: out of memory");
-        memset(state, 0, PLUGINFS_DIGEST_STATE_LEN);
-        return;
-    }
-    *op = psa_hash_operation_init();
-    psa_hash_setup(op, PSA_ALG_SHA_256);
-    memcpy(state, &op, sizeof(op));
-}
-
-static void digest_update(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], const void *data, size_t len) {
-    psa_hash_operation_t *op = state_op(state);
-    if (op == NULL) {
-        return;
-    }
-    psa_hash_update(op, (const uint8_t *) data, len);
-}
-
-/* Shared by digest_final() and digest_abort() below - both release the
- * psa_hash_operation_t digest_init() calloc'd, whether or not a digest was
- * ever produced from it, and zero state afterward so a freed pointer never
- * sits there for a later reader to dereference. Tolerates op == NULL (the
- * digest_init() out-of-memory case). */
-static void release_op(uint8_t state[PLUGINFS_DIGEST_STATE_LEN]) {
-    psa_hash_operation_t *op = state_op(state);
-    if (op != NULL) {
-        psa_hash_abort(op);
-        free(op);
-    }
-    memset(state, 0, PLUGINFS_DIGEST_STATE_LEN);
-}
-
-static void digest_final(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], uint8_t out[PLUGINFS_SHA256_LEN]) {
-    psa_hash_operation_t *op = state_op(state);
-    if (op == NULL) {
-        memset(out, 0, PLUGINFS_SHA256_LEN);
-    } else {
-        size_t out_len = 0;
-        psa_hash_finish(op, out, PLUGINFS_SHA256_LEN, &out_len);
-    }
-    release_op(state);
-}
-
-/* Cleanup for a session that closes without ever reaching digest_final()
- * above - pluginfs_write_abort() and pluginfs_write_end()'s short-write
- * rejection are both this shape (pluginfs.h's pluginfs_digest_ops_t.abort
- * comment). Without this, every aborted/short install on real hardware
- * leaked the psa_hash_operation_t digest_init() calloc'd - internal DRAM is
- * this project's scarce resource, so a leak on a path a real install
- * caller is documented (this file's header comment) to hit on every
- * dropped connection or bad-length install is not theoretical. */
-static void digest_abort(uint8_t state[PLUGINFS_DIGEST_STATE_LEN]) {
-    release_op(state);
-}
-
-static const pluginfs_digest_ops_t k_digest = {
-    .init = digest_init, .update = digest_update, .final = digest_final, .abort = digest_abort,
-};
 
 static void sha256_whole(const void *data, size_t len, uint8_t out[PLUGINFS_SHA256_LEN]) {
     size_t out_len = 0;
@@ -131,7 +50,8 @@ static bool phase0_format_and_mount(const pluginfs_backend_t *dev, uint32_t tota
         ESP_LOGE(TAG, "PLUGINFS_ESP_SELFTEST: FAIL format");
         return false;
     }
-    if (pluginfs_mount(fs, dev, total_blocks, PLUGINFS_RESERVE_PCT_DEFAULT, &k_digest) != PLUGINFS_OK) {
+    if (pluginfs_mount(fs, dev, total_blocks, PLUGINFS_RESERVE_PCT_DEFAULT,
+                        pluginfs_esp_psa_digest_ops()) != PLUGINFS_OK) {
         ESP_LOGE(TAG, "PLUGINFS_ESP_SELFTEST: FAIL mount(after format)");
         return false;
     }
@@ -295,7 +215,8 @@ static bool run_phase0(const pluginfs_backend_t *dev, uint32_t total_blocks) {
  * RAM. */
 static bool run_phase1(const pluginfs_backend_t *dev, uint32_t total_blocks) {
     pluginfs_t fs;
-    if (pluginfs_mount(&fs, dev, total_blocks, PLUGINFS_RESERVE_PCT_DEFAULT, &k_digest) != PLUGINFS_OK) {
+    if (pluginfs_mount(&fs, dev, total_blocks, PLUGINFS_RESERVE_PCT_DEFAULT,
+                        pluginfs_esp_psa_digest_ops()) != PLUGINFS_OK) {
         ESP_LOGE(TAG, "PLUGINFS_ESP_SELFTEST: FAIL mount(after reboot)");
         return false;
     }

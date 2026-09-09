@@ -261,8 +261,8 @@
    132
   ],
   "panel/main/panel_ota_mqtt.c::panel_ota_mqtt_data": [
-   29,
-   88
+   26,
+   82
   ],
   "panel/main/panel_setup.c::cmd_setup": [
    30,
@@ -861,6 +861,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 4290,
+ "measured": 4311,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

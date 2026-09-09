@@ -44,6 +44,47 @@
  */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+
+/* Decodes 64 hex characters into 32 bytes, refusing anything shorter, longer
+ * or not hex. Compiled unconditionally (panel_ota_mqtt.c, outside the
+ * PANEL_MQTT_OTA guard) so a second sha256-bearing receiver - panel_plug_mqtt.c,
+ * @req PLG-46 - decodes a header field the same way without requiring this
+ * file's own concession to be compiled in too. */
+bool panel_ota_mqtt_hex32(const char *hex64, uint8_t out[32]);
+
+/* Assembles a four-byte big-endian value across MQTT event fragments - the
+ * sequential-write offset guard both this file and panel_plug_mqtt.c
+ * (@req PLG-46) need against QoS 1 reordering/duplication. See
+ * panel_ota_mqtt.c for the exact contract; compiled unconditionally like
+ * panel_ota_mqtt_hex32() above. */
+bool panel_ota_mqtt_read_prefix(uint8_t pre[4], int *pren, const char **d, int *n, uint32_t *out);
+
+/* A transfer nobody is driving stops holding whatever it opened (an OTA
+ * update partition here, a PluginFS write session in panel_plug_mqtt.c) -
+ * the same "no watchdog task, a timestamp does this for free" argument in
+ * both files, so the number lives once. */
+#define PANEL_MQTT_STALE_US (60 * 1000000LL)
+
+/* True at most once per `window_us`, updating `*last_us` when it returns
+ * true. `now_us` is the caller's own esp_timer_get_time() - this function
+ * stays pure/portable (no ESP-IDF call of its own) so it can be compiled
+ * unconditionally like the two above. Shared by both receivers'
+ * "say the same refusal at most this often" rate limit. */
+bool panel_ota_mqtt_rate_gate(int64_t *last_us, int64_t now_us, int64_t window_us);
+
+/* Assembles a NUL-terminated text message (a begin header or a bare verb)
+ * across MQTT event fragments into `buf` (buf_cap bytes of capacity,
+ * NUL included). `textn`/`over` are caller-owned, reset alongside the
+ * caller's own per-message state when a new PUBLISH of this kind starts.
+ * Returns true exactly once the message is complete (offset + data_len ==
+ * total): `*over` then says whether it fit (false, buf is NUL-terminated
+ * and ready to parse) or overran buf_cap (true, buf's contents are
+ * unspecified) - the caller's job to report, since the two receivers word
+ * that refusal differently. Returns false while more fragments are still
+ * needed. */
+bool panel_ota_mqtt_assemble_text(char *buf, size_t buf_cap, int *textn, bool *over,
+                                   const char *data, int data_len, int offset, int total);
 
 /* How the receiver answers. One line of text, already formatted, to be
  * published on this device's disp/<id>/up/ota. Every refusal goes through
