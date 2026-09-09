@@ -844,12 +844,9 @@ int main(int argc, char **argv)
     }
     alarm(0);
 
-    /* What the next image inherits. A restart is not modelled here - fake
-     * esp_restart() ends the calling task and does not re-enter app_main(),
-     * because a harness that did would be modelling a bootloader - so the
-     * handover is a fact printed for scenario.py to carry into the next
-     * process: the channel this panel is now following, and the slot state the
-     * bootloader would have left behind. */
+    /* What the next image inherits, printed for scenario.py to carry into the
+     * next process: the channel this panel is now following, and the slot
+     * state the bootloader would have left behind. */
     printf("@@HANDOVER {\"follow\":\"%s\",\"ota_state\":%d,\"restarts\":%d,"
            "\"installs\":%d,\"set\":\"%s\"}\n",
            fake_nvs_get_str("ota", "url") ? fake_nvs_get_str("ota", "url") : "",
