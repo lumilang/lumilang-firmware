@@ -911,6 +911,26 @@ static void dispatch_verb_orient(bool *refresh_app)
         ESP_LOGE(TAG, "orientation change did not fully succeed (%s)",
                  esp_err_to_name(err));
     }
+    if (err == ESP_OK) {
+        /* @req UI-18. lv_display_set_resolution() (inside
+         * panel_orient_apply_live()) resizes act_scr, top_layer, sys_layer
+         * and bottom_layer alike - its own update_resolution(),
+         * lv_display.c - but explicitly invalidates only sys_layer. Content
+         * on the other three is repainted against the new resolution only
+         * where some object's own layout recompute happens to move it far
+         * enough to self-invalidate; anything whose geometry does not
+         * change under that is left showing its pre-rotation pixels at a
+         * screen position the resize already moved past. new_sx above is
+         * always !sx, so this call always turns a quarter and gating on err
+         * alone is exactly gating on "the resolution moved". sys_layer is
+         * not repeated here - LVGL already invalidated it. This belongs
+         * here rather than in panel_display.c: that file is the port, whose
+         * LVGL surface is bringing the display up, not walking its object
+         * tree (lumilang/test_render_boundary.py). */
+        lv_obj_invalidate(lv_screen_active());
+        lv_obj_invalidate(lv_layer_top());
+        lv_obj_invalidate(lv_layer_bottom());
+    }
     /* The app underneath this sheet, not just the sheet itself, needs
      * telling - UI-22 keeps it undrawn while the sheet is up, but
      * "undrawn" is not "unchanged": it is a screen LVGL already resized in
