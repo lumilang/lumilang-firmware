@@ -1,0 +1,8 @@
+{
+  "name": "display-fleet-tools",
+  "private": true,
+  "description": "tools/copycheck.py's one dependency: jscpd, the copy/paste detector it wraps rather than reimplementing. Pinned exact (see tools/copycheck.py's docstring for why) and installed with `npm ci --prefix tools` - a version range here would let the index change what a commit's checks measure without a commit, the same reasoning tools/../.github/ci-requirements.txt gives for ruff and lizard.",
+  "devDependencies": {
+    "jscpd": "5.2.0"
+  }
+}

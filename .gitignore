@@ -38,6 +38,9 @@ shots/
 */.sim/
 __pycache__/
 *.pyc
+# tools/copycheck.py's one npm dependency (jscpd) - tools/package-lock.json is
+# the pin; `npm ci --prefix tools` restores this from it.
+tools/node_modules/
 
 # Never.
 *secret*.yml
