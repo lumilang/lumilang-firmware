@@ -135,22 +135,15 @@ def render_md(rid, title, sections):
     return "\n".join(out).rstrip("\n") + "\n"
 
 
-def parse_md(text):
+def parse_md(text, path):
     """A prose file -> (heading line, {section: [raw lines]}), for merging.
-    Mirrors reqtrace.read_prose but keeps the lines."""
-    heading, cur, out = "", None, {}
-    for raw in text.splitlines():
-        m = re.match(r"^## (\w+)\s*$", raw)
-        if m:
-            cur = m.group(1)
-            out[cur] = []
-            continue
-        if cur is None:
-            if raw.startswith("# ") and not heading:
-                heading = raw
-            continue
-        out[cur].append(raw)
-    return heading, out
+
+    `reqtrace.split_sections` does the reading, the refusing (content with
+    no heading, or a heading repeated in the file, raises rather than being
+    dropped or overwritten silently - the failure this whole tool's
+    self-check exists to catch), and the error's file context; `path` names
+    the file every caller here already has in hand."""
+    return reqtrace.split_sections(text, path)
 
 
 # --- the split of one file ------------------------------------------------
@@ -193,7 +186,7 @@ def split_file(path, text, existing):
         if not inline and text_line is None:
             continue
         old = existing.get(target.resolve())
-        heading, sections = parse_md(old) if old else ("", {})
+        heading, sections = parse_md(old, target) if old else ("", {})
         for k, (_i, _j, body) in inline.items():
             if k in sections:
                 notes.append(f"{rid:<8} {k}: inline text replaces the "
@@ -330,7 +323,7 @@ def prove(files, staged, root):
             f = at(src.parent / t) if src else None
             if not f or not f.is_file():
                 return None
-            _h, secs = parse_md(f.read_text())
+            _h, secs = parse_md(f.read_text(), f)
             return secs.get(k)
 
         problems, restored = compare(before, after, raw_of)
@@ -422,7 +415,7 @@ def cmd_verify(a):
                 if e["id"] == rid and isinstance(e.get("text"), str):
                     f = p.parent / e["text"]
                     if f.is_file():
-                        return parse_md(f.read_text())[1].get(k)
+                        return parse_md(f.read_text(), f)[1].get(k)
         return None
 
     problems, restored = compare(before, after, raw_of, allow_added=True)
@@ -456,7 +449,14 @@ def main():
     s.add_argument("old")
     s.set_defaults(fn=cmd_verify)
     a = p.parse_args()
-    sys.exit(a.fn(a) or 0)
+    try:
+        sys.exit(a.fn(a) or 0)
+    except reqtrace.ProseError as e:
+        # A prose file's shape refused parse_md/split_sections outright -
+        # the documented "1 ... or a prose file could not be parsed" exit,
+        # now reachable instead of the tool reading it lossily and moving on.
+        print(f"reqsplit: {e}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

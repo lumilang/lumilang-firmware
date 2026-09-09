@@ -201,6 +201,48 @@ def test_include_cycle_and_faults():
     ok("need: written inline and in requirements/R-1.md" in f, "conflict: " + f)
 
 
+def test_prose_reader_refuses_silent_loss():
+    """The bug this file exists to catch a repeat of: content with no
+    heading, or a heading repeated once, used to be dropped without a trace
+    (2026-09-07, requirements/UI-23.md and LAB-11.md on main). Both now
+    raise from the shared reader, in both the folding form (`read_prose`)
+    and the raw-lines form `reqsplit.parse_md` uses to merge."""
+    stray = "# X-1 — title\n\nprose with no heading at all\n\n## need\n\nBody.\n"
+    dup = "# X-1 — title\n\n## note\n\nFirst.\n\n## note\n\nSecond.\n"
+    for text, want in [(stray, "content before any"), (dup, "repeated")]:
+        try:
+            reqtrace.split_sections(text)
+            ok(False, f"should have raised for: {text!r}")
+        except reqtrace.ProseError as e:
+            ok(want in str(e), f"error names the problem: {e}")
+    d = tree()
+    (d / "requirements").mkdir()
+    f = d / "requirements" / "X-1.md"
+    f.write_text(stray)
+    try:
+        reqtrace.read_prose(f)
+        ok(False, "read_prose should have raised")
+    except reqtrace.ProseError as e:
+        ok("X-1.md" in str(e), f"read_prose names the file: {e}")
+    try:
+        reqsplit.parse_md(dup, f)
+        ok(False, "parse_md should have raised")
+    except reqtrace.ProseError as e:
+        ok("X-1.md" in str(e) and "repeated" in str(e),
+           f"parse_md names the file and the problem: {e}")
+    # load_register turns the same fault into a FAULTS entry rather than
+    # crashing the whole load - one bad file must not hide every other one.
+    (d / "requirements.yml").write_text(
+        ROOT_HEAD + "requirements:\n\n  - id: X-1\n    projects: [one]\n"
+        "    kind: constraint\n    title: title\n"
+        "    text: requirements/X-1.md\n    accepts:\n      - \"x\"\n"
+        "    status: next\n")
+    reqs = reqtrace.load_register(d / "requirements.yml")
+    ok([r["id"] for r in reqs] == ["X-1"], "the entry still loads")
+    ok(any("content before any" in flt for flt in reqtrace.FAULTS),
+       f"the loss is a fault, not silence: {reqtrace.FAULTS}")
+
+
 def test_lessons():
     d = tree()
     (d / "lessons").mkdir()
@@ -227,6 +269,7 @@ def test_lessons():
 def main():
     test_split_and_prove()
     test_include_cycle_and_faults()
+    test_prose_reader_refuses_silent_loss()
     test_lessons()
     print(f"ok — {checks} checks")
 

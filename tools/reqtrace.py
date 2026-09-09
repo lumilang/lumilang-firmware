@@ -190,9 +190,10 @@ MARK_END = re.compile(r"@req\s+end")
 # folds all of it back into the flat list of dicts every command has always
 # read, so nothing downstream knows the file was ever split. What the loader
 # cannot resolve - an include that cycles or is missing, a `text:` that does
-# not exist, a prose file whose heading names another entry - goes to FAULTS,
-# and `check` reports it; a reader that silently dropped an entry would be
-# the one failure this file exists to make impossible.
+# not exist, a prose file whose heading names another entry or whose shape
+# would lose content (`split_sections`) - goes to FAULTS, and `check` reports
+# it; a reader that silently dropped an entry, or part of one, would be the
+# one failure this file exists to make impossible.
 
 # The sections a prose file may carry, in the order `reqsplit` writes them.
 PROSE_SECTIONS = ("need", "note")
@@ -315,37 +316,68 @@ def parse_entries(text):
     return reqs, includes, origins
 
 
+class ProseError(Exception):
+    """A prose file's shape does not match the fixed skeleton - content that
+    `split_sections` would otherwise have to drop or overwrite to keep
+    reading. Callers turn this into a FAULTS entry, the same as a missing
+    `text:` file, so `check` reports it instead of the file going quietly
+    thin (`~/research/decisions.md`, 2026-09-07)."""
+
+
+def split_sections(text, path=None):
+    """A prose file's raw text -> (heading line, {section: [raw lines]}).
+
+    The file is markdown with a fixed skeleton: `# <ID> — <title>` first,
+    then one or more `## <word>` headings, each owning every line until the
+    next one. Two shapes raise `ProseError` naming the line (and `path`,
+    when given, the file), rather than being silently dropped or
+    overwritten: content before the first heading that is not the title
+    line, and a heading name repeated in the same file. Shared by
+    `read_prose` (folds each section to one string) and `reqsplit.py`'s
+    `parse_md` (keeps the raw lines to merge), so the strictness - and the
+    error's file context - lives in one place for both readers."""
+    heading, cur, out = "", None, {}
+    for n, raw in enumerate(text.splitlines(), 1):
+        m = re.match(r"^## (\w+)\s*$", raw)
+        if m:
+            name = m.group(1)
+            if name in out:
+                raise ProseError(f"{rel(path) + ': ' if path else ''}"
+                                  f"line {n}: `## {name}` repeated - only "
+                                  f"the last would ever be read")
+            cur, out[name] = name, []
+            continue
+        if cur is None:
+            if raw.startswith("# ") and not heading:
+                heading = raw
+                continue
+            if raw.strip():
+                raise ProseError(f"{rel(path) + ': ' if path else ''}"
+                                  f"line {n}: content before any `## "
+                                  f"heading` - it would never be read: "
+                                  f"{raw.strip()[:60]!r}")
+            continue
+        out[cur].append(raw)
+    return heading, out
+
+
 def read_prose(path):
     """A prose file -> (heading id, heading title, {section: text}).
 
-    The file is markdown with a fixed skeleton: `# <ID> — <title>` first, then
-    `## need` and `## note` sections. A section's value is its non-blank lines
-    stripped and joined with single spaces - exactly what the register reader
-    makes of a `>` block - so a value reads the same whichever file it is in.
-    A blank line is a paragraph to a person and nothing to the tool, as
-    before. A line starting with `#` inside a section is content: the inline
-    reader dropped such lines as comments, and this reader does not, which is
-    the one place the two deliberately differ (PLG-12's need had lost a
-    sentence to it)."""
-    rid, title, out, cur, buf = None, "", {}, None, []
-
-    def flush():
-        if cur is not None:
-            out[cur] = " ".join(x.strip() for x in buf if x.strip()).strip()
-
-    for raw in path.read_text().splitlines():
-        m = re.match(r"^## (\w+)\s*$", raw)
-        if m:
-            flush()
-            cur, buf = m.group(1), []
-            continue
-        if cur is None:
-            h = re.match(r"^# (\S+)(?:\s+[—-]+\s+(.*))?\s*$", raw)
-            if h and rid is None:
-                rid, title = h.group(1), (h.group(2) or "").strip()
-            continue
-        buf.append(raw)
-    flush()
+    A section's value is its non-blank lines stripped and joined with single
+    spaces - exactly what the register reader makes of a `>` block - so a
+    value reads the same whichever file it is in. A blank line is a
+    paragraph to a person and nothing to the tool. A line starting with `#`
+    inside a section is content: the inline reader dropped such lines as
+    comments, and this reader does not, which is the one place the two
+    deliberately differ (PLG-12's need had lost a sentence to it)."""
+    heading, sections = split_sections(path.read_text(), path)
+    rid, title = None, ""
+    h = re.match(r"^# (\S+)(?:\s+[—-]+\s+(.*))?\s*$", heading)
+    if h:
+        rid, title = h.group(1), (h.group(2) or "").strip()
+    out = {s: " ".join(x.strip() for x in lines if x.strip()).strip()
+           for s, lines in sections.items()}
     return rid, title, out
 
 
@@ -389,6 +421,9 @@ def load_register(path=None, _stack=None):
             rid, title, sections = read_prose(f)
         except (OSError, UnicodeDecodeError) as e:
             FAULTS.append(f"{r['id']:<8} text: {t} — unreadable ({e})")
+            continue
+        except ProseError as e:
+            FAULTS.append(f"{r['id']:<8} text: {e}")
             continue
         if rid != r["id"]:
             FAULTS.append(f"{r['id']:<8} text: {t} — its heading names "
