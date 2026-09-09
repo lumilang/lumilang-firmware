@@ -67,6 +67,7 @@ int32_t lv_font_get_line_height(const lv_font_t *f);
 typedef struct lv_obj_class_t { const char *name; } lv_obj_class_t;
 extern const lv_obj_class_t lv_label_class;
 extern const lv_obj_class_t lv_arc_class;
+extern const lv_obj_class_t lv_scale_class;
 
 /* @req UI-29 - real LVGL's is float or int32_t depending on LV_USE_FLOAT;
  * lumilang_build.inc only ever assigns it from an int, so either width types
@@ -192,6 +193,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_PART_SCROLLBAR   0x010000u
 #define LV_PART_INDICATOR   0x020000u
 #define LV_PART_KNOB        0x030000u
+#define LV_PART_ITEMS       0x040000u
 #define LV_PART_ANY         0x0F0000u
 #define LV_STYLE_PROP_ANY   0xFFu
 
@@ -245,6 +247,9 @@ lv_obj_t *lv_bar_create(lv_obj_t *parent);
 lv_obj_t *lv_arc_create(lv_obj_t *parent);
 lv_obj_t *lv_slider_create(lv_obj_t *parent);
 lv_obj_t *lv_switch_create(lv_obj_t *parent);
+/* @req UI-31 */
+lv_obj_t *lv_scale_create(lv_obj_t *parent);
+lv_obj_t *lv_line_create(lv_obj_t *parent);
 
 void lv_obj_delete(lv_obj_t *o);
 void lv_obj_clean(lv_obj_t *o);
@@ -270,6 +275,10 @@ lv_obj_t *lv_obj_get_screen(lv_obj_t *o);
 
 uint32_t  lv_obj_get_child_count(const lv_obj_t *o);
 lv_obj_t *lv_obj_get_child(const lv_obj_t *o, int32_t i);
+/* @req UI-31 - scale_needle_anim_exec_cb()/scale_needle_animate_to() (lumilang.c)
+ * find a needle's scale this way: a needle carries no pointer of its own back
+ * to it, the same as real LVGL's lv_line has none either. */
+lv_obj_t *lv_obj_get_parent(const lv_obj_t *o);
 bool      lv_obj_check_type(const lv_obj_t *o, const lv_obj_class_t *cls);
 
 void  lv_obj_set_user_data(lv_obj_t *o, void *d);
@@ -334,6 +343,18 @@ void lv_obj_set_style_border_width(lv_obj_t *o, int32_t w, lv_style_selector_t s
 void lv_obj_set_style_arc_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
 void lv_obj_set_style_arc_rounded(lv_obj_t *o, bool r, lv_style_selector_t s);
 void lv_obj_set_style_arc_width(lv_obj_t *o, int32_t w, lv_style_selector_t s);
+/* @req UI-31 - a scale's ring/ticks and a needle's own line, both painted
+ * through LVGL's generic line style props rather than arc's. */
+void lv_obj_set_style_line_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
+void lv_obj_set_style_line_width(lv_obj_t *o, int32_t w, lv_style_selector_t s);
+void lv_obj_set_style_line_rounded(lv_obj_t *o, bool r, lv_style_selector_t s);
+void lv_obj_set_style_length(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+/* @req UI-31 - scale_needle_anim_exec_cb() (lumilang.c) reads a needle's own
+ * length back through this, not `user_data` (lumilang_build.inc's own comment
+ * says why); kept, unlike most style setters here, because lumilang.c reads it
+ * back and a mock that dropped it would not catch the same class of bug the
+ * real crash was. */
+int32_t lv_obj_get_style_length(const lv_obj_t *o, lv_style_selector_t s);
 void lv_obj_set_style_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s);
 void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s);
 void lv_obj_set_style_shadow_width(lv_obj_t *o, int32_t w, lv_style_selector_t s);
@@ -400,6 +421,41 @@ int32_t lv_arc_get_bg_angle_end(lv_obj_t *o);
 int32_t lv_arc_get_min_value(lv_obj_t *o);
 int32_t lv_arc_get_max_value(lv_obj_t *o);
 void lv_arc_set_value(lv_obj_t *o, int32_t v);
+
+/* @req UI-31 - a scale's own range, kept for the same reason an arc's is:
+ * scale_range() (lumilang.c) reads it back to compute a needle sweep's
+ * shorter-direction wrap. Values match real LVGL's (lv_scale.h) exactly,
+ * though nothing here depends on the numbers - build() (lumilang_build.inc)
+ * always calls lv_scale_set_mode() itself, explicitly, so this mock's
+ * lv_scale_create() need not model real LVGL's own default. */
+typedef enum {
+    LV_SCALE_MODE_HORIZONTAL_TOP    = 0x00,
+    LV_SCALE_MODE_HORIZONTAL_BOTTOM = 0x01,
+    LV_SCALE_MODE_VERTICAL_LEFT     = 0x02,
+    LV_SCALE_MODE_VERTICAL_RIGHT    = 0x04,
+    LV_SCALE_MODE_ROUND_INNER       = 0x08,
+    LV_SCALE_MODE_ROUND_OUTER       = 0x10,
+} lv_scale_mode_t;
+void lv_scale_set_mode(lv_obj_t *o, lv_scale_mode_t mode);
+void lv_scale_set_label_show(lv_obj_t *o, bool show_label);
+lv_scale_mode_t lv_scale_get_mode(lv_obj_t *o);
+void lv_scale_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
+int32_t lv_scale_get_range_min_value(lv_obj_t *o);
+int32_t lv_scale_get_range_max_value(lv_obj_t *o);
+void lv_scale_set_total_tick_count(lv_obj_t *o, uint32_t n);
+void lv_scale_set_major_tick_every(lv_obj_t *o, uint32_t n);
+void lv_scale_set_angle_range(lv_obj_t *o, uint32_t angle);
+/* @req UI-31 - scale_is_circular() (lumilang.c) reads this back: a round scale
+ * whose angle span is under 360 has min and max at two different angles,
+ * same as a partial arc, and must not wrap a needle's sweep across the
+ * gap between them. */
+uint32_t lv_scale_get_angle_range(lv_obj_t *o);
+void lv_scale_set_rotation(lv_obj_t *o, int32_t rotation);
+/* No getter, on purpose: real LVGL has none either (a needle line's point
+ * array is all it keeps), which is exactly the constraint lumilang.c's
+ * scale_needle_animate_to() is written around - see its comment. */
+void lv_scale_set_line_needle_value(lv_obj_t *scale, lv_obj_t *needle,
+                                    int32_t needle_length, int32_t value);
 void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
 void lv_slider_set_value(lv_obj_t *o, int32_t v, bool anim);
 /* The value the last setter left, for the same comparison. The mock keeps

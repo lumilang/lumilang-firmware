@@ -31,7 +31,7 @@ carrying a "next" affordance would be a face with a button on it — and the
 consequence is that a person who has never been told cycles the faces by
 accident before they cycle them on purpose.
 
-The four faces are one clock, not four apps. Cycling changes what the ring
+The six faces are one clock, not six apps. Cycling changes what the ring
 looks like; it never changes what the panel is for, where the time is, or how
 it is read.
 
@@ -64,16 +64,38 @@ minute goes round rather than three rings that happen to agree.
 Against Halo the difference is that the tube visibly *fills* rather than
 merely being lit.
 
-## Face 4 — Recede
+## Face 4 — Greenglow
 
-**Added after the other four, once real hands existed to build it with -
-awaiting the user's approval the same as every section on this page.** A
-classical three-hand dial: twelve dim marks ringing the edge, and three real
-hands — hour, minute and second — each a straight stroke from the centre,
-not a dot on an invisible ring the way Classical's are. The hour hand is
-short and heavy, the minute hand longer and lighter, the second hand longest
-and thinnest, in a bright accent colour against the other two — the one hand
-a person's eye follows.
+The one face with real hands. A ring of sixty ticks, five-minute marks
+brighter than the minute marks between them, all in a bright glow-in-the-
+dark green against the dark field — nothing else on the dial is coloured.
+Three needles, hour, minute and second, radiate from the centre rather than
+sitting at the rim the way Classical's dots do: the hour needle short and
+thick, the minute needle longer and lighter, the second needle a thin line
+that reaches nearly to the ring itself. The digital time sits below the dial,
+small, in the same green.
+
+This is the face UI-31 exists for: `scale`, a new node wrapping LVGL's own
+tick-ring widget directly rather than the nested-arc dial every earlier face
+was built from, is what makes hands (as opposed to knobs sitting at a
+radius) possible without changing the renderer. Classical (below) keeps its
+own look on purpose - the new primitive does not retire the old technique,
+it adds a second one.
+
+The second hand sweeps continuously, the same as every other sweeping
+face's ring - not a once-a-second jump.
+
+## Face 5 — Recede
+
+The other answer to the same question Greenglow asks, built the other way:
+a classical three-hand dial, twelve dim marks ringing the edge, and three
+real hands — hour, minute and second — each a straight stroke from the
+centre, not a dot on an invisible ring the way Classical's are, and not a
+widget wrap the way Greenglow's are either (UI-29/UI-30/UI-32's `line` and
+`needle` nodes composed directly, not `scale`). The hour hand is short and
+heavy, the minute hand longer and lighter, the second hand longest and
+thinnest, in a bright accent colour against the other two — the one hand a
+person's eye follows.
 
 As the second hand sweeps past a mark, that mark visibly draws inward for a
 moment and returns once the hand has passed — the marks nearest the second
@@ -89,7 +111,7 @@ Classical's dots make for the same reason: a hand parked at twelve is a time
 somebody could believe, and indistinguishable from the same face working at
 noon.
 
-## Face 5 — Classical
+## Face 6 — Classical
 
 The only face with no digits on it at all, and the only one you read the way
 you read a wall clock. Four dim markers at twelve, three, six and nine — that
@@ -101,14 +123,16 @@ on.
 The hour dot creeps rather than jumping: at half past it sits between two
 markers, where an hour hand would.
 
-There are no hands on THIS face. At the time it was built, an arc's stroke
-lying *at* a radius (a tick at the rim, not a spoke from the centre) left an
-arc's knob — a dot — as the only thing in LumiLang that could be put at an
-arbitrary angle, and a dot was chosen over changing the renderer. Recede
-(Face 4, added later) is what changing the renderer bought: real hands,
-built from `line`'s own `needle`. Classical is left as it shipped rather
-than rebuilt on the new primitive - a working, already-approved face gains
-nothing from a rewrite nobody asked for.
+There are no hands on THIS face, unlike Greenglow's or Recede's, not for
+want of a renderer that can build them any more: at the time Classical was
+built, an arc's stroke lying *at* a radius (a tick at the rim, not a spoke
+from the centre) left an arc's knob — a dot — as the only thing in LumiLang
+that could be put at an arbitrary angle, and a dot was chosen over changing
+the renderer. Greenglow and Recede are the two different answers changing
+the renderer eventually bought: real hands, one a `scale` node's needles,
+the other `line`'s own `needle`. Classical is left as it shipped rather
+than rebuilt on either new primitive - a working, already-approved face
+gains nothing from a rewrite nobody asked for.
 
 It is also the cheapest face here by a wide margin, because it is the only
 one with no seconds on it: it is redrawn when the minute turns, not sixty

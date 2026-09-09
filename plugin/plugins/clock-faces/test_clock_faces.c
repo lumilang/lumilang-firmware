@@ -4,7 +4,7 @@
  * @req UI-24
  * @req UI-25
  *
- * What the five-faced clock composes, what a tap does to it, and what it says
+ * What the six-faced clock composes, what a tap does to it, and what it says
  * when it has no time.
  *
  *     python3 plugin/host/harness.py test clock-faces
@@ -44,7 +44,7 @@
  * plugin so that adding a face is a visible edit in two places - which is the
  * point at which somebody has to decide whether the new one satisfies the
  * whole-set assertions below. */
-#define FACES 5
+#define FACES 6
 
 static const char *shown(const char *key)
 {
@@ -360,7 +360,7 @@ static void a_face_either_writes_the_time_or_draws_it(void)
         draws += dial;
         hp_emit("face.next");
     }
-    hp_eq_int(writes, FACES - 2, "three of the five write the time");
+    hp_eq_int(writes, FACES - 2, "four of the six write the time");
     hp_eq_int(draws, 2,
               "and two draw it: Classical's hour dot and Recede's hour "
               "needle are both bound to `h12m`, minutes past twelve, so "
@@ -431,7 +431,7 @@ static void a_face_with_no_seconds_is_not_redrawn_for_them(void)
     hp_eq_int(hp_render_count(), 0,
               "twenty seconds pass under a face that draws no seconds and it "
               "asks for the screen not once. The state document still carries "
-              "`ss` - one shape serves all five faces - but the value it "
+              "`ss` - one shape serves all six faces - but the value it "
               "carries is a constant, so the guard finds the string unmoved");
 
     fake_captime_answers(AN_INSTANT + 60);

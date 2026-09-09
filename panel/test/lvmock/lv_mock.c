@@ -37,6 +37,9 @@ struct lv_obj_t {
     lv_state_t state;
     int32_t w, h, x, y;
     int32_t border_width, pad_top, pad_bottom, pad_right, pad_row, line_space;
+    /* @req UI-31 - a needle's own length, read back by
+     * scale_needle_anim_exec_cb() (lumilang.c). */
+    int32_t style_length;
     const lv_font_t *font;
     lv_dir_t scroll_dir;
     int32_t value;
@@ -50,6 +53,15 @@ struct lv_obj_t {
      * sweep, so lv_arc_set_range() has to keep them - see lv_arc_set_range()
      * below for why bar/slider's own range setters still do not. */
     int32_t arc_min, arc_max;
+    /* @req UI-31 - a scale's own range and angle span, real LVGL's own
+     * 0..100/360 defaults. scale_is_circular() (lumilang.c) reads angle_range
+     * back to tell a full-circle scale from a partial one (a speedometer),
+     * the same distinction arc_is_full_circle() makes for an arc. A needle
+     * (an `lv_line`) has no scale fields of its own; its length rides in a
+     * local LV_STYLE_LENGTH property (style_length below), not here. */
+    int32_t scale_min, scale_max;
+    uint32_t scale_angle_range;
+    int      scale_mode;
     int32_t scroll_x, scroll_y;
     ev_t ev[LVM_MAX_EV];
     uint32_t n_ev;
@@ -89,6 +101,7 @@ static int  s_n_trace;
 
 const lv_obj_class_t lv_label_class = { "label" };
 const lv_obj_class_t lv_arc_class   = { "arc" };
+const lv_obj_class_t lv_scale_class = { "scale" };
 
 /* ---------------------------------------------------------------- trace --- */
 
@@ -229,6 +242,14 @@ lv_obj_t *lv_arc_create(lv_obj_t *p)
 }
 lv_obj_t *lv_slider_create(lv_obj_t *p) { return make(p, "slider"); }
 lv_obj_t *lv_switch_create(lv_obj_t *p) { return make(p, "switch"); }
+/* @req UI-31 */
+lv_obj_t *lv_scale_create(lv_obj_t *p)
+{
+    lv_obj_t *o = make(p, "scale");
+    if (o) { o->scale_min = 0; o->scale_max = 100; o->scale_angle_range = 360; }
+    return o;
+}
+lv_obj_t *lv_line_create(lv_obj_t *p) { return make(p, "line"); }
 
 /* LVGL sends LV_EVENT_DELETE to an object before it goes, and lumilang.c leans
  * on that in three places: on_screen_deleted(), on_layer_deleted() and
@@ -372,6 +393,9 @@ bool lv_obj_check_type(const lv_obj_t *o, const lv_obj_class_t *cls)
     return o && cls && cls->name && !strcmp(o->cls, cls->name);
 }
 
+/* @req UI-31 */
+lv_obj_t *lv_obj_get_parent(const lv_obj_t *o) { return o ? o->parent : NULL; }
+
 void  lv_obj_set_user_data(lv_obj_t *o, void *d) { if (o) o->user_data = d; }
 void *lv_obj_get_user_data(const lv_obj_t *o)    { return o ? o->user_data : NULL; }
 
@@ -461,6 +485,13 @@ void lv_obj_set_style_border_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s)
 void lv_obj_set_style_arc_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void) o; (void) c; (void) s; }
 void lv_obj_set_style_arc_rounded(lv_obj_t *o, bool r, lv_style_selector_t s) { (void) o; (void) r; (void) s; }
 void lv_obj_set_style_arc_width(lv_obj_t *o, int32_t w, lv_style_selector_t s) { (void) o; (void) w; (void) s; }
+void lv_obj_set_style_line_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void) o; (void) c; (void) s; }
+void lv_obj_set_style_line_width(lv_obj_t *o, int32_t w, lv_style_selector_t s) { (void) o; (void) w; (void) s; }
+void lv_obj_set_style_line_rounded(lv_obj_t *o, bool r, lv_style_selector_t s) { (void) o; (void) r; (void) s; }
+void lv_obj_set_style_length(lv_obj_t *o, int32_t v, lv_style_selector_t s)
+{ (void) s; if (o) o->style_length = v; }
+int32_t lv_obj_get_style_length(const lv_obj_t *o, lv_style_selector_t s)
+{ (void) s; return o ? o->style_length : 0; }
 void lv_obj_set_style_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s) { (void) o; (void) r; (void) s; }
 void lv_obj_set_style_shadow_width(lv_obj_t *o, int32_t w, lv_style_selector_t s) { (void) o; (void) w; (void) s; }
@@ -683,6 +714,27 @@ void lv_slider_set_value(lv_obj_t *o, int32_t v, bool a) { (void) a; if (o) o->v
 int32_t lv_bar_get_value(const lv_obj_t *o)    { return o ? o->value : 0; }
 int32_t lv_arc_get_value(const lv_obj_t *o)    { return o ? o->value : 0; }
 int32_t lv_slider_get_value(const lv_obj_t *o) { return o ? o->value : 0; }
+
+/* @req UI-31 - a scale's range, kept for the same reason an arc's is: read
+ * back by scale_range() (lumilang.c) at both ends of a needle's sweep. Tick
+ * count/spacing/angle/rotation are written and dropped, like bar/slider's
+ * range above - nothing in lumilang.c ever reads any of them back. */
+void lv_scale_set_mode(lv_obj_t *o, lv_scale_mode_t m) { if (o) o->scale_mode = (int) m; }
+void lv_scale_set_label_show(lv_obj_t *o, bool show) { (void) o; (void) show; }
+lv_scale_mode_t lv_scale_get_mode(lv_obj_t *o)
+{ return o ? (lv_scale_mode_t) o->scale_mode : LV_SCALE_MODE_ROUND_INNER; }
+void lv_scale_set_range(lv_obj_t *o, int32_t lo, int32_t hi)
+{ if (o) { o->scale_min = lo; o->scale_max = hi; } }
+int32_t lv_scale_get_range_min_value(lv_obj_t *o) { return o ? o->scale_min : 0; }
+int32_t lv_scale_get_range_max_value(lv_obj_t *o) { return o ? o->scale_max : 100; }
+void lv_scale_set_total_tick_count(lv_obj_t *o, uint32_t n) { (void) o; (void) n; }
+void lv_scale_set_major_tick_every(lv_obj_t *o, uint32_t n) { (void) o; (void) n; }
+void lv_scale_set_angle_range(lv_obj_t *o, uint32_t a) { if (o) o->scale_angle_range = a; }
+uint32_t lv_scale_get_angle_range(lv_obj_t *o) { return o ? o->scale_angle_range : 360; }
+void lv_scale_set_rotation(lv_obj_t *o, int32_t r) { (void) o; (void) r; }
+void lv_scale_set_line_needle_value(lv_obj_t *scale, lv_obj_t *needle,
+                                    int32_t needle_length, int32_t v)
+{ (void) scale; (void) needle_length; if (needle) needle->value = v; }
 
 /* ---------------------------------------------------------------- indev --- */
 

@@ -35,14 +35,14 @@ eq, LUMIK_EQ, LUMIVV_FREE, 0x00000000u
 ne, LUMIK_NE, LUMIVV_FREE, 0x00000000u
 gt, LUMIK_GT, LUMIVV_FREE, 0x00000000u
 lt, LUMIK_LT, LUMIVV_FREE, 0x00000000u
-bg, LUMIK_BG, LUMIVV_BG, 0x00020020u
-color, LUMIK_COLOR, LUMIVV_COLOR, 0x00020000u
-border, LUMIK_BORDER, LUMIVV_BORDER, 0x00020000u
+bg, LUMIK_BG, LUMIVV_BG, 0x00040020u
+color, LUMIK_COLOR, LUMIVV_COLOR, 0x00040000u
+border, LUMIK_BORDER, LUMIVV_BORDER, 0x00040000u
 border_w, LUMIK_BORDER_W, LUMIVV_FREE, 0x00000000u
 radius, LUMIK_RADIUS, LUMIVV_FREE, 0x00000000u
 pad, LUMIK_PAD, LUMIVV_FREE, 0x00000000u
 font, LUMIK_FONT, LUMIVV_FREE, 0x00000000u
-opa, LUMIK_OPA, LUMIVV_OPA, 0x00020000u
+opa, LUMIK_OPA, LUMIVV_OPA, 0x00040000u
 arc_color, LUMIK_ARC_COLOR, LUMIVV_FREE, 0x00000000u
 arc_bg, LUMIK_ARC_BG, LUMIVV_FREE, 0x00000000u
 arc_w, LUMIK_ARC_W, LUMIVV_FREE, 0x00000000u
@@ -71,6 +71,9 @@ overflow, LUMIK_OVERFLOW, LUMIVV_FREE, 0x00000000u
 scroll, LUMIK_SCROLL, LUMIVV_SCROLL, 0x00001000u
 snap, LUMIK_SNAP, LUMIVV_FREE, 0x00000000u
 when, LUMIK_WHEN, LUMIVV_FREE, 0x00000000u
+scale_color, LUMIK_SCALE_COLOR, LUMIVV_FREE, 0x00000000u
+scale_w, LUMIK_SCALE_W, LUMIVV_FREE, 0x00000000u
+scale_tick_len, LUMIK_SCALE_TICK_LEN, LUMIVV_FREE, 0x00000000u
 round, LUMIK_ROUND, LUMIVV_ROUND, 0x00000000u
 compact, LUMIK_COMPACT, LUMIVV_COMPACT, 0x00000000u
 regular, LUMIK_REGULAR, LUMIVV_REGULAR, 0x00000000u
@@ -94,6 +97,15 @@ children, LUMIK_CHILDREN, LUMIVV_FREE, 0x00000000u
 each, LUMIK_EACH, LUMIVV_FREE, 0x00000000u
 transition, LUMIK_TRANSITION, LUMIVV_FREE, 0x00000000u
 motion, LUMIK_MOTION, LUMIVV_FREE, 0x00000000u
+scale_mode, LUMIK_SCALE_MODE, LUMIVV_FREE, 0x00000000u
+scale_labels, LUMIK_SCALE_LABELS, LUMIVV_FREE, 0x00000000u
+scale_min, LUMIK_SCALE_MIN, LUMIVV_FREE, 0x00000000u
+scale_max, LUMIK_SCALE_MAX, LUMIVV_FREE, 0x00000000u
+scale_ticks, LUMIK_SCALE_TICKS, LUMIVV_FREE, 0x00000000u
+scale_major_every, LUMIK_SCALE_MAJOR_EVERY, LUMIVV_FREE, 0x00000000u
+scale_angle, LUMIK_SCALE_ANGLE, LUMIVV_FREE, 0x00000000u
+scale_rotation, LUMIK_SCALE_ROTATION, LUMIVV_FREE, 0x00000000u
+scale_needles, LUMIK_SCALE_NEEDLES, LUMIVV_FREE, 0x00000000u
 length, LUMIK_LENGTH, LUMIVV_FREE, 0x00000000u
 from, LUMIK_FROM, LUMIVV_FREE, 0x00000000u
 to, LUMIK_TO, LUMIVV_FREE, 0x00000000u
@@ -107,6 +119,8 @@ tap, LUMIK_TAP, LUMIVV_FREE, 0x00000000u
 hold, LUMIK_HOLD, LUMIVV_FREE, 0x00000000u
 change, LUMIK_CHANGE, LUMIVV_FREE, 0x00000000u
 margin, LUMIK_MARGIN, LUMIVV_FREE, 0x00000000u
+width, LUMIK_WIDTH, LUMIVV_FREE, 0x00000000u
+rounded, LUMIK_ROUNDED, LUMIVV_FREE, 0x00000000u
 then, LUMIK_THEN, LUMIVV_FREE, 0x00000000u
 else, LUMIK_ELSE, LUMIVV_FREE, 0x00000000u
 prop, LUMIK_PROP, LUMIVV_FREE, 0x00000000u
@@ -174,9 +188,16 @@ arc, LUMIK_UNKNOWN, LUMIVV_ARC, 0x00008000u
 bar, LUMIK_UNKNOWN, LUMIVV_BAR, 0x00008000u
 slider, LUMIK_UNKNOWN, LUMIVV_SLIDER, 0x00008000u
 toggle, LUMIK_UNKNOWN, LUMIVV_TOGGLE, 0x00008000u
+scale, LUMIK_UNKNOWN, LUMIVV_SCALE, 0x00008000u
 line, LUMIK_UNKNOWN, LUMIVV_LINE, 0x00008000u
 exclude, LUMIK_UNKNOWN, LUMIVV_EXCLUDE, 0x00010000u
 page, LUMIK_UNKNOWN, LUMIVV_PAGE, 0x00001000u
+round_inner, LUMIK_UNKNOWN, LUMIVV_ROUND_INNER, 0x00020000u
+round_outer, LUMIK_UNKNOWN, LUMIVV_ROUND_OUTER, 0x00020000u
+horizontal_top, LUMIK_UNKNOWN, LUMIVV_HORIZONTAL_TOP, 0x00020000u
+horizontal_bottom, LUMIK_UNKNOWN, LUMIVV_HORIZONTAL_BOTTOM, 0x00020000u
+vertical_left, LUMIK_UNKNOWN, LUMIVV_VERTICAL_LEFT, 0x00020000u
+vertical_right, LUMIK_UNKNOWN, LUMIVV_VERTICAL_RIGHT, 0x00020000u
 %%
 
 static const char *const lumilang_key_names[LUMIK__COUNT] = {
@@ -233,6 +254,9 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_SCROLL] = "scroll",
     [LUMIK_SNAP] = "snap",
     [LUMIK_WHEN] = "when",
+    [LUMIK_SCALE_COLOR] = "scale_color",
+    [LUMIK_SCALE_W] = "scale_w",
+    [LUMIK_SCALE_TICK_LEN] = "scale_tick_len",
     [LUMIK_ROUND] = "round",
     [LUMIK_COMPACT] = "compact",
     [LUMIK_REGULAR] = "regular",
@@ -256,6 +280,15 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_EACH] = "each",
     [LUMIK_TRANSITION] = "transition",
     [LUMIK_MOTION] = "motion",
+    [LUMIK_SCALE_MODE] = "scale_mode",
+    [LUMIK_SCALE_LABELS] = "scale_labels",
+    [LUMIK_SCALE_MIN] = "scale_min",
+    [LUMIK_SCALE_MAX] = "scale_max",
+    [LUMIK_SCALE_TICKS] = "scale_ticks",
+    [LUMIK_SCALE_MAJOR_EVERY] = "scale_major_every",
+    [LUMIK_SCALE_ANGLE] = "scale_angle",
+    [LUMIK_SCALE_ROTATION] = "scale_rotation",
+    [LUMIK_SCALE_NEEDLES] = "scale_needles",
     [LUMIK_LENGTH] = "length",
     [LUMIK_FROM] = "from",
     [LUMIK_TO] = "to",
@@ -269,6 +302,8 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_HOLD] = "hold",
     [LUMIK_CHANGE] = "change",
     [LUMIK_MARGIN] = "margin",
+    [LUMIK_WIDTH] = "width",
+    [LUMIK_ROUNDED] = "rounded",
     [LUMIK_THEN] = "then",
     [LUMIK_ELSE] = "else",
     [LUMIK_PROP] = "prop",
@@ -348,6 +383,7 @@ static const char *const lumilang_value_names[LUMIVV__COUNT] = {
     [LUMIVV_BAR] = "bar",
     [LUMIVV_SLIDER] = "slider",
     [LUMIVV_TOGGLE] = "toggle",
+    [LUMIVV_SCALE] = "scale",
     [LUMIVV_LINE] = "line",
     [LUMIVV_EXCLUDE] = "exclude",
     [LUMIVV_ROUND] = "round",
@@ -358,6 +394,12 @@ static const char *const lumilang_value_names[LUMIVV__COUNT] = {
     [LUMIVV_LANDSCAPE] = "landscape",
     [LUMIVV_SCROLL] = "scroll",
     [LUMIVV_PAGE] = "page",
+    [LUMIVV_ROUND_INNER] = "round_inner",
+    [LUMIVV_ROUND_OUTER] = "round_outer",
+    [LUMIVV_HORIZONTAL_TOP] = "horizontal_top",
+    [LUMIVV_HORIZONTAL_BOTTOM] = "horizontal_bottom",
+    [LUMIVV_VERTICAL_LEFT] = "vertical_left",
+    [LUMIVV_VERTICAL_RIGHT] = "vertical_right",
     [LUMIVV_COLOR] = "color",
     [LUMIVV_OPA] = "opa",
     [LUMIVV_BORDER] = "border",
@@ -418,6 +460,9 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_SCROLL] = 13,
     [LUMIK_SNAP] = 14,
     [LUMIK_WHEN] = 0,
+    [LUMIK_SCALE_COLOR] = 5,
+    [LUMIK_SCALE_W] = 6,
+    [LUMIK_SCALE_TICK_LEN] = 6,
     [LUMIK_ROUND] = 0,
     [LUMIK_COMPACT] = 0,
     [LUMIK_REGULAR] = 0,
@@ -441,6 +486,15 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_EACH] = 0,
     [LUMIK_TRANSITION] = 0,
     [LUMIK_MOTION] = 0,
+    [LUMIK_SCALE_MODE] = 17,
+    [LUMIK_SCALE_LABELS] = 0,
+    [LUMIK_SCALE_MIN] = 0,
+    [LUMIK_SCALE_MAX] = 0,
+    [LUMIK_SCALE_TICKS] = 0,
+    [LUMIK_SCALE_MAJOR_EVERY] = 0,
+    [LUMIK_SCALE_ANGLE] = 0,
+    [LUMIK_SCALE_ROTATION] = 0,
+    [LUMIK_SCALE_NEEDLES] = 0,
     [LUMIK_LENGTH] = 0,
     [LUMIK_FROM] = 0,
     [LUMIK_TO] = 0,
@@ -454,11 +508,13 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_HOLD] = 0,
     [LUMIK_CHANGE] = 0,
     [LUMIK_MARGIN] = 0,
+    [LUMIK_WIDTH] = 0,
+    [LUMIK_ROUNDED] = 0,
     [LUMIK_THEN] = 1,
     [LUMIK_ELSE] = 1,
-    [LUMIK_PROP] = 17,
+    [LUMIK_PROP] = 18,
     [LUMIK_MS] = 0,
-    [LUMIK_KIND] = 18,
+    [LUMIK_KIND] = 19,
 };
 
 /* Which non-word value syntaxes each key admits. */
@@ -483,6 +539,9 @@ static const unsigned char lumilang_cls_of_key[LUMIK__COUNT] = {
     [LUMIK_MAX_W] = LUMIC_MM,
     [LUMIK_MAX_H] = LUMIC_MM,
     [LUMIK_GAP] = LUMIC_MM,
+    [LUMIK_SCALE_COLOR] = LUMIC_HEX,
+    [LUMIK_SCALE_W] = LUMIC_MM,
+    [LUMIK_SCALE_TICK_LEN] = LUMIC_MM,
     [LUMIK_NAV] = LUMIC_NAME,
     [LUMIK_S] = LUMIC_NAME,
     [LUMIK_THEN] = LUMIC_NAME,
