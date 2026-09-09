@@ -459,6 +459,43 @@ static void a_second_that_has_not_turned_costs_nothing(void)
               "on");
 }
 
+/* @req UI-28 - answers "what if plug_every() were armed faster than 1000ms"
+ * without actually rearming it: hp_tick() calls tick() directly, so this
+ * calls it at a ~33ms (30/s) cadence the way a faster plug_every() would,
+ * without needing a build with the constant changed.
+ *
+ * The prediction this checks: nothing, because build()'s guard compares the
+ * composed STRING against what was last drawn, and the string only moves
+ * when cap_time_format()'s answer does - once a second, no matter how often
+ * tick() runs. The sweep a person sees between seconds is already the arc's
+ * own lv_anim_t (panel/main/lumilang.c, @req UI-28), retargeted once per
+ * plug_refresh(); it is not driven by this plugin's own cadence. A faster
+ * tick() would add wakeups and build() calls with nothing behind them. */
+static void ticking_thirty_times_a_second_draws_no_more_often(void)
+{
+    fake_reset_all();
+    fake_captime_answers(AN_INSTANT);
+    open_and_tick();
+
+    hp_render_reset();
+    for (int i = 0; i < 30; i++) {
+        hp_tick();
+    }
+    hp_eq_int(hp_render_count(), 0,
+              "30 ticks in one second, at the cadence a plug_every(33) would "
+              "run, cost no renders - the same zero a single tick at today's "
+              "1000ms cadence costs, because the guard is on the composed "
+              "string and not on how often tick() itself is called");
+
+    fake_captime_answers(AN_INSTANT + 1);
+    hp_tick();
+    hp_eq_int(hp_render_count(), 1,
+              "the second's actual turn still costs exactly the one redraw a "
+              "1/s cadence already pays for - so ticking thirty times a "
+              "second reaches lumilang.c exactly as often as ticking once a "
+              "second does, for thirty times the wakeups");
+}
+
 int main(void)
 {
     an_image_whose_panel_registered_no_clock_says_so();
@@ -477,5 +514,6 @@ int main(void)
     the_face_asks_for_the_screen_once_a_second();
     a_face_with_no_seconds_is_not_redrawn_for_them();
     a_second_that_has_not_turned_costs_nothing();
+    ticking_thirty_times_a_second_draws_no_more_often();
     return hp_done("clock-faces");
 }
