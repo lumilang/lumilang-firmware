@@ -185,8 +185,8 @@
    177
   ],
   "panel/main/lumilang.c::fast_patch": [
-   22,
-   81
+   17,
+   57
   ],
   "panel/main/lumilang_budget.inc::cost_walk": [
    19,
@@ -197,8 +197,8 @@
    49
   ],
   "panel/main/lumilang_build.inc::build": [
-   134,
-   475
+   115,
+   438
   ],
   "panel/main/lumilang_dump.c::dump_obj": [
    32,
@@ -848,23 +848,23 @@
    19,
    69
   ],
+  "tools/wasmsim/wasmsim.py::_diff_one_geometry": [
+   17,
+   67
+  ],
   "tools/wasmsim/wasmsim.py::cmd_abi": [
    25,
    39
   ],
   "tools/wasmsim/wasmsim.py::cmd_check": [
    20,
-   82
-  ],
-  "tools/wasmsim/wasmsim.py::diff_doc": [
-   18,
-   67
+   81
   ]
  },
  "gate": {
   "ccn": 15,
   "length": 100
  },
- "measured": 4166,
+ "measured": 4261,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
