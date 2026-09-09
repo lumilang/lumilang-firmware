@@ -23,8 +23,8 @@ requirement says which it binds, so "what is this project actually under?" is
 a question with an answer instead of a reading exercise.
 
 The register is one file to read and several to open (REG-1).
-`requirements.yml` carries each entry's metadata, title and `accepts`; the
-entry's `need` and `note` live in the markdown file its `text:` names,
+`requirements.yml` carries each entry's metadata and title; the entry's
+`need`, `accepts` and `note` live in the markdown file its `text:` names,
 `requirements/<ID>.md`, which `show` renders inline. A register file may
 `include:` child register files, so a project's requirements can sit beside
 its code; an incident that produced a requirement is a lesson in `lessons/`,
@@ -196,7 +196,11 @@ MARK_END = re.compile(r"@req\s+end")
 # one failure this file exists to make impossible.
 
 # The sections a prose file may carry, in the order `reqsplit` writes them.
-PROSE_SECTIONS = ("need", "note")
+# `accepts` is read differently from the other two (see read_accepts_lines):
+# a list of criteria, not a folded paragraph, because that is its shape in
+# the register and folding it would lose the boundary between one accept
+# line and the next.
+PROSE_SECTIONS = ("need", "accepts", "note")
 LESSONS = ROOT / "lessons"
 LESSON_TEMPLATE = "TEMPLATE.md"
 
@@ -221,11 +225,12 @@ def parse_entries(text):
 
     One level of nesting is read, and only where a four-space key carries no
     value on its own line: what follows decides what it is. `      - item`
-    lines make a list, `      name: value` lines make a mapping, and nothing
-    at all leaves the empty list it started as. `provisional` is the only
-    mapping-shaped field today; it is read this way rather than as an inline
-    `{a: b}` because its values are sentences, and sentences contain commas
-    and colons that the inline form splits on.
+    lines make a list, and a wrap folds into the item still open, the same
+    way a `>` block scalar folds; `      name: value` lines make a mapping;
+    nothing at all leaves the empty list it started as. `provisional` is the
+    only mapping-shaped field today; it is read this way rather than as an
+    inline `{a: b}` because its values are sentences, and sentences contain
+    commas and colons that the inline form splits on.
 
     `include:` at column zero is the one top-level key read here: a list of
     child register files, relative to this one, either inline `[a, b]` or as
@@ -233,13 +238,19 @@ def parse_entries(text):
     """
     reqs, cur, key, buf, nest, pending = [], None, None, [], None, None
     includes, origins, inc = [], {}, False
+    list_field = None           # the list a still-open item under buf joins
 
     def flush():
-        nonlocal key, buf
+        nonlocal key, buf, list_field
         if cur is not None and key and buf:
-            (cur if nest is None else nest)[key] = " ".join(
-                x.strip() for x in buf).strip()
-        key, buf = None, []
+            joined = " ".join(x.strip() for x in buf).strip()
+            if list_field:
+                # A list item: buf holds its first line and every
+                # continuation line, appended whole rather than truncated.
+                cur[list_field].append(joined.strip('"'))
+            else:
+                (cur if nest is None else nest)[key] = joined
+        key, buf, list_field = None, [], None
 
     for n, raw in enumerate(text.splitlines(), 1):
         if not raw.strip() or raw.lstrip().startswith("#"):
@@ -293,11 +304,16 @@ def parse_entries(text):
                 and isinstance(cur[pending], list)):
             flush()
             nest = None
-            cur[pending].append(raw.split("- ", 1)[1].strip().strip('"'))
-        elif pending is not None and nested:
-            # A mapping, decided by the first indented line under the key. The
-            # value goes through buf like any block scalar so a sentence may
-            # wrap, which is the whole reason this is not an inline dict.
+            # list_field marks buf as building a list item; flush() appends
+            # to it instead of assigning. Left open so a continuation below
+            # folds in before it lands.
+            list_field, key, buf = pending, pending, [raw.split("- ", 1)[1]]
+        elif pending is not None and nested and list_field is None:
+            # A mapping, decided by the first indented line - but not while
+            # a list item is open, or a continuation shaped like `word:
+            # value` would read as the field switching shape and drop every
+            # item already in it. The value goes through buf like any block
+            # scalar so a sentence may wrap.
             flush()
             if not isinstance(cur[pending], dict):
                 cur[pending] = {}
@@ -361,23 +377,51 @@ def split_sections(text, path=None):
     return heading, out
 
 
-def read_prose(path):
-    """A prose file -> (heading id, heading title, {section: text}).
+def read_accepts_lines(lines, path=None):
+    """A `## accepts` section's raw lines -> a list of criteria.
 
-    A section's value is its non-blank lines stripped and joined with single
-    spaces - exactly what the register reader makes of a `>` block - so a
-    value reads the same whichever file it is in. A blank line is a
-    paragraph to a person and nothing to the tool. A line starting with `#`
-    inside a section is content: the inline reader dropped such lines as
-    comments, and this reader does not, which is the one place the two
-    deliberately differ (PLG-12's need had lost a sentence to it)."""
+    A `- ` line starts a criterion; a following non-blank line that does not
+    start one is a wrap, folded into the criterion still open - the same
+    shape a register `accepts:` item takes (parse_entries). Content before
+    the first `- ` is refused rather than dropped, the same discipline
+    split_sections already holds the rest of a prose file to."""
+    out = []
+    for raw in lines:
+        s = raw.strip()
+        if not s:
+            continue
+        m = re.match(r"^-\s+(.*)$", s)
+        if m:
+            out.append(m.group(1).strip())
+        elif out:
+            out[-1] = f"{out[-1]} {s}".strip()
+        else:
+            raise ProseError(f"{rel(path) + ': ' if path else ''}"
+                              f"`## accepts` has content before its first "
+                              f"`- ` item: {s[:60]!r}")
+    return out
+
+
+def read_prose(path):
+    """A prose file -> (heading id, heading title, {section: text or list}).
+
+    A `need`/`note` section's value is its non-blank lines stripped and
+    joined with single spaces - exactly what the register reader makes of a
+    `>` block - so a value reads the same whichever file it is in. A blank
+    line is a paragraph to a person and nothing to the tool. A line starting
+    with `#` inside a section is content: the inline reader dropped such
+    lines as comments, and this reader does not, which is the one place the
+    two deliberately differ (PLG-12's need had lost a sentence to it).
+    `accepts` is read as a list instead, by read_accepts_lines."""
     heading, sections = split_sections(path.read_text(), path)
     rid, title = None, ""
     h = re.match(r"^# (\S+)(?:\s+[—-]+\s+(.*))?\s*$", heading)
     if h:
         rid, title = h.group(1), (h.group(2) or "").strip()
-    out = {s: " ".join(x.strip() for x in lines if x.strip()).strip()
-           for s, lines in sections.items()}
+    out = {}
+    for s, lines in sections.items():
+        out[s] = (read_accepts_lines(lines, path) if s == "accepts" else
+                   " ".join(x.strip() for x in lines if x.strip()).strip())
     return rid, title, out
 
 

@@ -3,21 +3,24 @@
 reqsplit — move an entry's prose out of the register, and prove nothing moved.
 
 `requirements.yml` is what every agent reads first, and three quarters of it
-was `need` and `note` prose that matters only to whoever is working on that
-one entry. REG-1 splits the file by what a reader is doing: the register
-keeps the metadata, the title and the `accepts` contract; each entry's
-argument lives in `requirements/<ID>.md` beside the register file that holds
-the entry, linked by `text:`. `reqtrace show <ID>` folds it back in.
+was `need`, `accepts` and `note` - the argument for an entry and its
+contract, prose that matters only to whoever is working on that one entry.
+REG-1 splits the file by what a reader is doing: the register keeps the
+metadata and the title, enough to tell a requirement exists and roughly what
+it is; each entry's argument and its acceptance criteria live in
+`requirements/<ID>.md` beside the register file that holds the entry, linked
+by `text:`. `reqtrace show <ID>` folds it back in.
 
 This tool is the split, and it is meant to be run again rather than merged
-around. Write a new entry's `need:` and `note:` inline, as always, and run
-`apply`: every inline `need`/`note` in the root register and in every file it
-includes is moved into its prose file, the entry gets a `text:` line, and an
-entry that already has one gets its file's section replaced by the inline
-text (which is what a branch written before the split looks like after a
-rebase). Running it on a register with nothing inline changes nothing. The
-prose file's `# <ID> — <title>` heading is re-synced from the register's
-`title` on every run, so a title edit is one edit.
+around. Write a new entry's `need:`, `accepts:` and `note:` inline, as
+always, and run `apply`: every inline `need`/`accepts`/`note` in the root
+register and in every file it includes is moved into its prose file, the
+entry gets a `text:` line, and an entry that already has one gets its file's
+section replaced by the inline text (which is what a branch written before
+the split looks like after a rebase). Running it on a register with nothing
+inline changes nothing. The prose file's `# <ID> — <title>` heading is
+re-synced from the register's `title` on every run, so a title edit is one
+edit.
 
 Nothing is written unless the register the tool would produce loads, through
 `tools/reqtrace.py`'s own reader, to the same requirements in the same order
@@ -158,6 +161,9 @@ def split_file(path, text, existing):
     prose = {}
     notes = []
     edits = []                      # (start, end, replacement lines)
+    # `accepts` is a block list, not a `>` block scalar - read through
+    # parse_entries, which folds a wrapped item to one criterion.
+    parsed_by_id = {r["id"]: r for r in reqtrace.parse_entries(text)[0]}
     for rid, s, e in entry_spans(lines):
         title, text_line, inline = "", None, {}
         i = s + 1
@@ -172,9 +178,14 @@ def split_file(path, text, existing):
             elif k == "text":
                 text_line = i
             elif k in SECTIONS:
-                j = block_end(lines, i, e) if v in (">", "|", ">-", "|-") \
-                    else i + 1
-                body = dedent(lines[i + 1:j]) if j > i + 1 else [v]
+                if k == "accepts":
+                    j = block_end(lines, i, e)
+                    body = [f"- {item}" for item in
+                            parsed_by_id.get(rid, {}).get("accepts", [])]
+                else:
+                    j = block_end(lines, i, e) if v in (">", "|", ">-", "|-") \
+                        else i + 1
+                    body = dedent(lines[i + 1:j]) if j > i + 1 else [v]
                 inline[k] = (i, j, body)
                 i = j
                 continue
@@ -368,13 +379,13 @@ def cmd_apply(a):
         notes += n
         if new != text:
             staged[p] = new
-            moved += sum(1 for _ in re.finditer(r"(?m)^    (need|note): ",
+            moved += sum(1 for _ in re.finditer(r"(?m)^    (need|accepts|note):",
                                                text)) - \
-                sum(1 for _ in re.finditer(r"(?m)^    (need|note): ", new))
+                sum(1 for _ in re.finditer(r"(?m)^    (need|accepts|note):", new))
         staged.update(prose)
     if not staged:
-        print(f"nothing to do: no inline need/note in {len(files)} register "
-              f"file(s), every prose heading in sync")
+        print(f"nothing to do: no inline need/accepts/note in {len(files)} "
+              f"register file(s), every prose heading in sync")
         return 0
     ok, lines = prove(files, staged, root)
     for l in notes:
@@ -441,7 +452,8 @@ def main():
     p.add_argument("--file", default=str(reqtrace.REG),
                    help="the root register (default: requirements.yml)")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("apply", help="move inline need/note into prose files")
+    s = sub.add_parser("apply",
+                       help="move inline need/accepts/note into prose files")
     s.add_argument("--dry-run", action="store_true")
     s.set_defaults(fn=cmd_apply)
     s = sub.add_parser("verify", help="compare an old monolithic register "

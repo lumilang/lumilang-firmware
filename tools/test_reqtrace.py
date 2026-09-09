@@ -50,7 +50,8 @@ MONO = ROOT_HEAD + """requirements:
       #25's number opens this line, and the inline reader dropped it.
       Second paragraph.
     accepts:
-      - "something observable"
+      - "something observable, spelled out across two physical
+         lines"
     depends_on: [T-2]
     status: next
     note: >
@@ -86,12 +87,16 @@ def test_split_and_prove():
     reg = d / "requirements.yml"
     reg.write_text(MONO)
     before = reqtrace.parse_entries(MONO)[0]
+    ok(before[0]["accepts"] ==
+       ["something observable, spelled out across two physical lines"],
+       "a wrapped accepts item is not truncated to its first line")
     files = reqsplit.register_files(reg)
     ok(files == [reg], "one file, no includes")
     new, prose, notes = reqsplit.split_file(reg, MONO, {})
     ok(set(p.name for p in prose) == {"T-1.md", "T-2.md"}, "two prose files")
     ok("    text: requirements/T-1.md" in new and "    need:" not in new
-       and "    note:" not in new, "links in, prose out")
+       and "    accepts:" not in new and "    note:" not in new,
+       "links in, prose out")
     ok("  # a comment between entries stays where it is" in new,
        "comments survive")
     ok("    costs: {bytes: 12}" in new, "an inline map is untouched")
@@ -121,17 +126,21 @@ def test_split_and_prove():
     ok(md.startswith("# T-1 — The first\n\n## need\n\nFirst paragraph"),
        "prose file shape")
     ok("\n\n#25's number" in md, "paragraph breaks are kept for a reader")
+    ok("## accepts\n\n- something observable, spelled out across two "
+       "physical lines" in md,
+       "accepts section, a wrapped item folded to one line")
     ok("## note\n\nA note." in md, "note section")
     # a second run has nothing to do
     new2, prose2, _n = reqsplit.split_file(reg, reg.read_text(),
                                            {p.resolve(): p.read_text()
                                             for p in prose})
     ok(new2 == reg.read_text() and not prose2, "idempotent")
-    # a title edit re-syncs the heading; an inline need beside text: merges
+    # a title edit re-syncs the heading; an inline need beside an existing
+    # text: merges (accepts is already out by now, so the anchor is text:)
     edited = reg.read_text().replace("title: The first", "title: The first, renamed")
-    edited = edited.replace("    accepts:\n      - \"something observable\"",
+    edited = edited.replace("    text: requirements/T-1.md",
                             "    need: >\n      Rewritten inline after the split.\n"
-                            "    accepts:\n      - \"something observable\"")
+                            "    text: requirements/T-1.md")
     new3, prose3, notes3 = reqsplit.split_file(reg, edited,
                                                {p.resolve(): p.read_text()
                                                 for p in prose})
@@ -197,7 +206,8 @@ def test_include_cycle_and_faults():
     ok("nowhere.yml: no such register file" in f, "missing include: " + f)
     ok("text: requirements/gone.md — no such file" in f, "dangling text: " + f)
     ok("its heading names R-1, not R-2" in f, "wrong heading: " + f)
-    ok("section `## story` is not one of need, note" in f, "unknown section: " + f)
+    ok("section `## story` is not one of need, accepts, note" in f,
+       "unknown section: " + f)
     ok("need: written inline and in requirements/R-1.md" in f, "conflict: " + f)
 
 
@@ -243,6 +253,48 @@ def test_prose_reader_refuses_silent_loss():
        f"the loss is a fault, not silence: {reqtrace.FAULTS}")
 
 
+def test_accepts_reads_as_a_list():
+    """`## accepts` is read as a list of criteria, not folded into one
+    string like `need`/`note`: a wrapped criterion is joined back into one
+    item, and content before the first `- ` is refused rather than merged
+    into whatever item came before it or dropped."""
+    lines = ["- first criterion", "- second, wrapped", "  onto a second line"]
+    ok(reqtrace.read_accepts_lines(lines) ==
+       ["first criterion", "second, wrapped onto a second line"],
+       "a wrap joins into the item still open")
+    try:
+        reqtrace.read_accepts_lines(["stray text before any item"])
+        ok(False, "should have raised")
+    except reqtrace.ProseError as e:
+        ok("content before its first" in str(e), f"names the problem: {e}")
+
+
+def test_wrapped_item_not_mistaken_for_a_mapping():
+    """A wrapped register `accepts:` item whose continuation line happens to
+    look like `word: value` (a natural sentence to write; nothing forbids
+    a colon in one) must still fold into the open item, not be read as the
+    field switching shape from a list to a mapping - which would silently
+    replace every item already collected with a one-key dict."""
+    text = """requirements:
+
+  - id: T-1
+    projects: [one]
+    kind: constraint
+    title: t
+    accepts:
+      - "first item that wraps
+      onto: a continuation line shaped like a mapping key"
+      - "second item"
+    status: next
+"""
+    reqs = reqtrace.parse_entries(text)[0]
+    ok(reqs[0]["accepts"] == [
+        "first item that wraps onto: a continuation line shaped like a "
+        "mapping key",
+        "second item"],
+       f"accepts stays a list, both items intact: {reqs[0]['accepts']!r}")
+
+
 def test_lessons():
     d = tree()
     (d / "lessons").mkdir()
@@ -270,6 +322,8 @@ def main():
     test_split_and_prove()
     test_include_cycle_and_faults()
     test_prose_reader_refuses_silent_loss()
+    test_accepts_reads_as_a_list()
+    test_wrapped_item_not_mistaken_for_a_mapping()
     test_lessons()
     print(f"ok — {checks} checks")
 
