@@ -134,8 +134,6 @@ def argv_for(sc, binary, tmp, fb=None):
               "--swap-n", str(sc.get("swap_n", 24))]
     if sc.get("hoist"):
         a += ["--hoist"]
-    if sc.get("cover"):
-        a += ["--cover"]
     if "doc" in sc:
         a += ["--doc", str(ROOT / sc["doc"])]
         if "state" in sc:
