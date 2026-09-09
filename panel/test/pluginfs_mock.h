@@ -6,11 +6,9 @@
  * realistic enough to exercise pluginfs.c's own logic:
  *
  *   - a block must be erase()'d before write() will touch it (matches NOR
- *     flash's own erase-before-write rule; catches a real class of bug -
- *     see valid_string_field... no, see pluginfs.c's own erase-then-write
- *     ordering - if this file didn't enforce it, a bug that skipped an
- *     erase would go unnoticed on host tests and only surface on real
- *     flash);
+ *     flash's own erase-before-write rule; if this mock didn't enforce it,
+ *     a bug that skipped an erase in pluginfs.c would go unnoticed on host
+ *     tests and only surface on real flash);
  *   - erase() sets the affected bytes to 0xFF, the real NOR erased state;
  *   - a "dead device" fault: after `fail_after` erase()/write() calls
  *     (counting both in one sequence, 1-indexed), that call and every one

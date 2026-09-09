@@ -290,14 +290,12 @@
  *    (since it can write) - and cleared on that operation's completion. A
  *    second mutating call while one is already in flight is rejected
  *    cleanly with `PLUGINFS_ERR_BUSY`, the same way a second
- *    `write_begin()` is. This is not real concurrency control (there is
- *    still no locking, no queueing, no blocking-and-waiting) - it is a
- *    single flag that turns "two things happened to the same handle at
- *    once" from silent table corruption into an immediate, clean error,
- *    which is all a single-threaded allocator over a single-threaded flash
- *    bus needs; building more would be exactly the kind of code this
- *    repo's "less is more" rule prices rather than gives away for free.
- *    The guard is runtime-only, not persisted: after a reboot nothing is
+ *    `write_begin()` is. Not real concurrency control - no locking, no
+ *    queueing, no blocking-and-waiting - just a flag that turns "two things
+ *    happened to the same handle at once" from silent table corruption into
+ *    an immediate, clean error, which is what a single-threaded allocator
+ *    over a single-threaded flash bus needs. The guard is runtime-only, not
+ *    persisted: after a reboot nothing is
  *    busy in memory regardless of what is on flash, so a dirty entry left
  *    by an interrupted operation is still reclaimed by the normal mount
  *    scan exactly as before, and every operation is available again
