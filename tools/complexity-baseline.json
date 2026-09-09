@@ -370,7 +370,7 @@
   ],
   "plugin/host/os/host_scenario.c::main": [
    41,
-   304
+   301
   ],
   "plugin/host/os/host_scenario.c::reveal": [
    22,
@@ -390,7 +390,7 @@
   ],
   "plugin/plugc.py::build": [
    18,
-   189
+   185
   ],
   "plugin/plugc.py::cmd_closure": [
    22,
@@ -812,10 +812,6 @@
    19,
    64
   ],
-  "tools/reqtrace.py::parse_entries": [
-   35,
-   110
-  ],
   "tools/reqtrace.py::scan_code": [
    17,
    41
@@ -865,6 +861,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 4264,
+ "measured": 4290,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

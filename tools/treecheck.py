@@ -48,10 +48,14 @@ different answers and CI should be able to tell them apart.
 @req REG-2
 """
 import argparse
-import re
 import subprocess
 import sys
 from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import reqtrace  # noqa: E402 - collapse_whitespace
 
 ROOT = Path(__file__).resolve().parent.parent
 REG = ROOT / "requirements.yml"
@@ -79,43 +83,27 @@ SHIPS_WORDS = ("yes", "no")
 ALWAYS_SKIP = {".git"}
 
 
-# --- the same deliberately small YAML reader reqtrace.py, idfcheck.py and
-# --- benchcheck.py have, and for the same reason: nothing in this tree's
-# --- images ships PyYAML, and a check that cannot run in the lab it is about
-# --- is no check. This one differs from reqtrace's load_block in one way, and
-# --- it is the point: an entry name may start with a dot, because `.github`
-# --- and `.claude` are trees like any other and leaving them unclassifiable
-# --- would put the two directories that decide how everything is built
-# --- outside the only block that says what this repository is.
+# --- PyYAML now (~/research/decisions.md, 2026-09-09): a tinylab installs it
+# --- into the shared pylib the same way it already installed jsonschema
+# --- (k8s/esp32-lab/tiny-template.yml), so a check that cannot run in the lab
+# --- it is about is no longer the tradeoff a hand-rolled reader was buying.
 def load_block(text, name):
-    """A top-level `name:` block -> {entry: {field: str}}, in file order."""
-    out, cur, key, inside = {}, None, None, False
-    for raw in text.splitlines():
-        if raw.startswith("#"):
-            continue
-        if raw and not raw[0].isspace():
-            if raw.rstrip() == f"{name}:":
-                inside = True
-                continue
-            if inside:
-                break                       # the next top-level key ends it
-            continue
-        if not inside or not raw.strip():
-            continue
-        m = re.match(r"  ([A-Za-z0-9._][\w.-]*):\s*$", raw)
-        if m:
-            cur, key = {}, None
-            out[m.group(1)] = cur
-            continue
-        if cur is None:
-            continue
-        m = re.match(r"    (\w+):\s*(.*)$", raw)
-        if m:
-            key = m.group(1)
-            cur[key] = m.group(2).strip()
-        elif key:
-            cur[key] = f"{cur[key]} {raw.strip()}".strip()
-    return out
+    """A top-level `name:` block -> {entry: {field: str}}, in file order.
+
+    An entry name may start with a dot: `.github` and `.claude` are trees
+    like any other, and leaving them unclassifiable would put the two
+    directories that decide how everything is built outside the only block
+    that says what this repository is - real YAML raises no such question,
+    a plain scalar key is a plain scalar key, but it is why this stays its
+    own small wrapper around `yaml.load` rather than a straight call.
+    `collapse_whitespace` is reqtrace.py's - the identical walk over a
+    parsed document belongs in one place, not a second paste
+    `tools/copycheck.py` (CI-10) would catch."""
+    doc = yaml.load(text, Loader=yaml.BaseLoader) or {}
+    block = doc.get(name)
+    if not isinstance(block, dict):
+        return {}
+    return {k: reqtrace.collapse_whitespace(v) for k, v in block.items()}
 
 
 def names(field):

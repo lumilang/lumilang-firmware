@@ -161,8 +161,8 @@ def split_file(path, text, existing):
     prose = {}
     notes = []
     edits = []                      # (start, end, replacement lines)
-    # `accepts` is a block list, not a `>` block scalar - read through
-    # parse_entries, which folds a wrapped item to one criterion.
+    # `accepts`/`title` are read through parse_entries, which folds a
+    # wrapped one the way real YAML does - not this loop's own match, first line only.
     parsed_by_id = {r["id"]: r for r in reqtrace.parse_entries(text)[0]}
     for rid, s, e in entry_spans(lines):
         title, text_line, inline = "", None, {}
@@ -174,7 +174,7 @@ def split_file(path, text, existing):
                 continue
             k, v = m.group(1), m.group(2).strip()
             if k == "title":
-                title = v
+                title = parsed_by_id.get(rid, {}).get("title", v)
             elif k == "text":
                 text_line = i
             elif k in SECTIONS:

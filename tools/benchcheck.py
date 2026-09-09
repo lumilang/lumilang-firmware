@@ -42,6 +42,11 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import reqtrace  # noqa: E402 - collapse_whitespace and (lazily used) load_register
+
 ROOT = Path(__file__).resolve().parent.parent
 BENCH = ROOT / "benchmarks"
 TEMPLATE = BENCH / "TEMPLATE.yml"
@@ -67,52 +72,23 @@ MAY_BE_NONE = ("baseline", "rederived_by")
 PLACEHOLDER = "TODO"
 
 
-# --- the same deliberately small YAML reader reqtrace.py and idfcheck.py have,
-# --- for the same reason: nothing in this tree's images ships PyYAML, and a
-# --- check that cannot run in the lab it is about is no check.
+# --- PyYAML. Hand-rolled until 2026-09-09, for the reason the comment this
+# --- replaced gave: nothing in this tree's images shipped PyYAML then. Now
+# --- k8s/esp32-lab/tiny-template.yml installs it into the shared pylib the
+# --- same way it already installed jsonschema (~/research/decisions.md,
+# --- 2026-09-09), so a check that cannot run in the lab it is about is no
+# --- longer the tradeoff hand-rolling here was buying.
 def load_record(path):
-    """A record as {key: str} with the two nested blocks as {key: {sub: str}}."""
-    out, key, sub, buf, block = {}, None, None, [], None
+    """A record as {key: str} with the two nested blocks as {key: {sub: str}}.
 
-    def flush():
-        nonlocal key, sub, buf
-        if key and buf:
-            text = " ".join(x.strip() for x in buf).strip()
-            if sub:
-                out[key][sub] = text
-            else:
-                out[key] = text
-        buf = []
-
-    for raw in path.read_text().splitlines():
-        if raw.lstrip().startswith("#"):
-            continue
-        m = re.match(r"^([a-z_]+):\s*(.*)$", raw)
-        if m:                                     # a top-level key
-            flush()
-            key, sub, block = m.group(1), None, None
-            v = m.group(2).strip()
-            if key in BLOCKS and not v:
-                out[key], block = {}, key
-            elif v in (">", "|"):
-                out[key] = ""
-            elif v.startswith("["):
-                out[key] = [x.strip() for x in v.strip("[]").split(",") if x.strip()]
-            else:
-                out[key] = v
-            continue
-        if block and re.match(r"^  [a-z_]+:", raw):
-            flush()
-            sm = re.match(r"^  ([a-z_]+):\s*(.*)$", raw)
-            sub = sm.group(1)
-            v = sm.group(2).strip()
-            out[block][sub] = "" if v in (">", "|") else v
-            key = block
-            continue
-        if raw.strip() and key:                   # a folded continuation line
-            buf.append(raw)
-    flush()
-    return out
+    `yaml.BaseLoader` rather than `SafeLoader`: it runs no implicit-type
+    resolution at all, so `taken: 2026-09-03` and `value: 90912` come back
+    `str` rather than a `date`/`int` - the always-text model every caller
+    here already assumes, and the built-in loader for it. `collapse_whitespace`
+    is reqtrace.py's - the identical walk over a parsed document belongs in
+    one place, not a second paste `tools/copycheck.py` (CI-10) would catch."""
+    doc = yaml.load(path.read_text(), Loader=yaml.BaseLoader) or {}
+    return reqtrace.collapse_whitespace(doc)
 
 
 def register_ids():
@@ -121,8 +97,6 @@ def register_ids():
     scan of the root file's `- id:` lines would miss an included one."""
     if not REG.exists():
         return None
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import reqtrace
     return {r["id"] for r in reqtrace.load_register()}
 
 

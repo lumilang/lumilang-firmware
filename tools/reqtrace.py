@@ -63,6 +63,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
 REG = ROOT / "requirements.yml"
 SCAN_DIRS = ["panel/main", "panel", "plugin",
@@ -180,8 +182,15 @@ MARK_BEGIN = re.compile(r"@req\s+([A-Z]+-?\d*)\s+begin")
 MARK_END = re.compile(r"@req\s+end")
 
 
-# --- a deliberately small YAML reader: the register's shape is fixed, and a
-# --- dependency here would be one more thing to install in every environment.
+# --- PyYAML. Hand-rolled until 2026-09-09: requirements.yml was not actually
+# --- valid YAML then (a bare colon inside a `>` block anyone else's parser
+# --- would choke on), and the tinylab this runs in daily had no PyYAML on its
+# --- default `python3` either. Both are fixed now - the register is real
+# --- YAML (~/research/decisions.md, 2026-09-09) and k8s/esp32-lab/
+# --- tiny-template.yml installs pyyaml into the shared pylib the same way it
+# --- already installed jsonschema - so this is no longer the stated
+# --- hand-rolling exception CLAUDE.md's "Tools are your friend" names;
+# --- plugc.py's docstring is a separate, still-standing case.
 #
 # @req REG-1
 # The register is several files, not one, and the reader is where that shows.
@@ -220,116 +229,95 @@ def rel(p):
         return Path(p).as_posix()
 
 
+class _RegisterLoader(yaml.BaseLoader):
+    """Reads a register file exactly as the hand-rolled reader always did:
+    every field a string, unless it is itself a list or a mapping.
+    `yaml.SafeLoader` would resolve a bare `2026-09-03` to a `date`, a bare
+    `yes`/`no` to a `bool` and a bare `90912` to an `int`; `BaseLoader` runs
+    no implicit-type resolution at all, so every untagged scalar comes back
+    `str` - the one behaviour every caller of parse_entries already assumes,
+    and the built-in loader for it rather than a hand-cleared resolver table.
+
+    `add_constructor` on the mapping tag additionally stamps the 1-indexed
+    source line of every mapping that carries an `id` onto `self.req_lines`
+    - `safe_load()` does not expose node positions on its own, and REG-1's
+    error messages point at a file and a line. `req_lines` is set here,
+    not by each caller after construction, so `load_block()` can also
+    build one of these directly - it never reads `id:` fields, so the
+    dict just stays empty for it."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.req_lines = {}
+
+
+def _construct_mapping_with_line(loader, node, deep=False):
+    mapping = yaml.BaseLoader.construct_mapping(loader, node, deep=deep)
+    rid = mapping.get("id")
+    if isinstance(rid, str):
+        loader.req_lines.setdefault(rid, node.start_mark.line + 1)
+    return mapping
+
+
+_RegisterLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping_with_line)
+
+
+def collapse_whitespace(value):
+    """Every string leaf, `" ".join(value.split())` - the same flattening
+    flush() always applied. A real YAML folded (`>`) scalar keeps one
+    newline per blank line in the source and a quoted one keeps none; the
+    hand-rolled reader never distinguished either case; it joined every
+    line of a field with one space regardless. Re-flattening here, rather
+    than teaching every caller PyYAML's own folding, keeps every field the
+    single-spaced text callers and tests already compare against.
+
+    Not underscore-prefixed: benchcheck.py and treecheck.py both need the
+    identical walk over their own parsed YAML, and a third copy is what
+    tools/copycheck.py (CI-10) exists to catch - so it is imported, the
+    same way benchcheck.py already imports `load_register` from here."""
+    if isinstance(value, str):
+        return " ".join(value.split())
+    if isinstance(value, list):
+        return [collapse_whitespace(v) for v in value]
+    if isinstance(value, dict):
+        return {k: collapse_whitespace(v) for k, v in value.items()}
+    return value
+
+
 def parse_entries(text):
     """One register file's text -> (entries, includes, origins).
 
-    One level of nesting is read, and only where a four-space key carries no
-    value on its own line: what follows decides what it is. `      - item`
-    lines make a list, and a wrap folds into the item still open, the same
-    way a `>` block scalar folds; `      name: value` lines make a mapping;
-    nothing at all leaves the empty list it started as. `provisional` is the
-    only mapping-shaped field today; it is read this way rather than as an
-    inline `{a: b}` because its values are sentences, and sentences contain
-    commas and colons that the inline form splits on.
+    A real YAML parser reads the file; requirements.yml's own shape does
+    the rest. Entries are the `requirements:` list; `include:` is a
+    top-level key PyYAML already resolves as a list of strings whichever
+    way it is spelled, inline `[a, b]` or block `  - path`; everything else
+    at column zero (`meta:`, `projects:`, `trees:`, `drivers:`) is left to
+    load_block(), same as before.
 
-    `include:` at column zero is the one top-level key read here: a list of
-    child register files, relative to this one, either inline `[a, b]` or as
-    `  - path` lines. Everything else at column zero is left to load_block().
+    One line-for-line adjustment keeps this the same function callers have
+    always had: every line whose first non-space character is `#` is
+    blanked (not deleted, so origins still points at real file lines)
+    before parsing. The hand-rolled reader always dropped such a line as a
+    comment, including inside a `>` block - PLG-12's `need` lost a
+    sentence to exactly that - and `reqsplit.py apply` still routes a
+    freshly written inline `need`/`accepts`/`note` through this function
+    before `read_prose` (which does not have this quirk) ever sees it, so
+    test_split_and_prove pins the old behaviour rather than the correct
+    one. Fixing it belongs with read_prose's own fix, not smuggled in here.
     """
-    reqs, cur, key, buf, nest, pending = [], None, None, [], None, None
-    includes, origins, inc = [], {}, False
-    list_field = None           # the list a still-open item under buf joins
-
-    def flush():
-        nonlocal key, buf, list_field
-        if cur is not None and key and buf:
-            joined = " ".join(x.strip() for x in buf).strip()
-            if list_field:
-                # A list item: buf holds its first line and every
-                # continuation line, appended whole rather than truncated.
-                cur[list_field].append(joined.strip('"'))
-            else:
-                (cur if nest is None else nest)[key] = joined
-        key, buf, list_field = None, [], None
-
-    for n, raw in enumerate(text.splitlines(), 1):
-        if not raw.strip() or raw.lstrip().startswith("#"):
-            continue
-        if raw and not raw[0].isspace():
-            # A top-level key. `include:` is read; any other ends the entry
-            # in progress, which is how the requirements list ends today.
-            flush()
-            cur, nest, pending = None, None, None
-            m = re.match(r"include:\s*(.*)$", raw)
-            inc = bool(m)
-            if m and m.group(1).strip().startswith("["):
-                includes += [x.strip() for x in
-                             m.group(1).strip().strip("[]").split(",")
-                             if x.strip()]
-                inc = False
-            continue
-        if raw.startswith("  - id:"):
-            flush()
-            inc, nest, pending = False, None, None
-            cur = {"id": raw.split(":", 1)[1].strip()}
-            reqs.append(cur)
-            origins.setdefault(cur["id"], n)
-            continue
-        if inc and raw.startswith("  - "):
-            includes.append(raw.split("- ", 1)[1].strip().strip('"'))
-            continue
-        if cur is None:
-            continue
-        m = re.match(r"    (\w+):\s*(.*)$", raw)
-        if m:
-            flush()
-            nest = pending = None
-            k, v = m.group(1), m.group(2).strip()
-            if v in (">", "|"):
-                key = k
-            elif v.startswith("{"):
-                cur[k] = dict(
-                    (p.split(":")[0].strip(), p.split(":")[1].strip())
-                    for p in v.strip("{}").split(",") if ":" in p)
-            elif v.startswith("["):
-                cur[k] = [x.strip() for x in v.strip("[]").split(",") if x.strip()]
-            elif v:
-                cur[k] = v
-            else:
-                cur[k] = []
-                pending = k
-            continue
-        nested = re.match(r"      (\w+):\s*(.*)$", raw)
-        if (pending is not None and raw.startswith("      - ")
-                and isinstance(cur[pending], list)):
-            flush()
-            nest = None
-            # list_field marks buf as building a list item; flush() appends
-            # to it instead of assigning. Left open so a continuation below
-            # folds in before it lands.
-            list_field, key, buf = pending, pending, [raw.split("- ", 1)[1]]
-        elif pending is not None and nested and list_field is None:
-            # A mapping, decided by the first indented line - but not while
-            # a list item is open, or a continuation shaped like `word:
-            # value` would read as the field switching shape and drop every
-            # item already in it. The value goes through buf like any block
-            # scalar so a sentence may wrap.
-            flush()
-            if not isinstance(cur[pending], dict):
-                cur[pending] = {}
-            nest = cur[pending]
-            k, v = nested.group(1), nested.group(2).strip()
-            if v.startswith("["):
-                nest[k] = [x.strip()
-                           for x in v.strip("[]").split(",") if x.strip()]
-                key, buf = None, []
-            else:
-                key = k
-                buf = [] if v in ("", ">", "|") else [v]
-        elif key:
-            buf.append(raw)
-    flush()
-    return reqs, includes, origins
+    filtered = re.sub(r"(?m)^\s*#.*$", "", text)
+    loader = _RegisterLoader(filtered)
+    try:
+        doc = loader.get_single_data() or {}
+    finally:
+        loader.dispose()
+    reqs = collapse_whitespace(doc.get("requirements") or [])
+    includes = doc.get("include") or []
+    if isinstance(includes, str):
+        includes = [includes]
+    includes = collapse_whitespace(includes)
+    return reqs, includes, loader.req_lines
 
 
 class ProseError(Exception):
@@ -564,37 +552,17 @@ def lessons_of(rid, lessons=None):
 def load_block(name):
     """A top-level `name:` registry -> {entry: {field: text}}.
 
-    Same deliberately small reader as the register itself. The block sits
-    between `name:` at column zero and the next key at column zero, each entry
-    is a name at two spaces, and its fields are at four with continuations
-    further in. Both `projects:` and `drivers:` are this shape."""
-    out, cur, key, inside = {}, None, None, False
-    for raw in REG.read_text().splitlines():
-        if raw.startswith("#"):
-            continue
-        if raw and not raw[0].isspace():
-            if raw.rstrip() == f"{name}:":
-                inside = True
-                continue
-            if inside:
-                break                       # the next top-level key ends it
-            continue
-        if not inside or not raw.strip():
-            continue
-        m = re.match(r"  ([A-Za-z][\w-]*):\s*$", raw)
-        if m:
-            cur, key = {}, None
-            out[m.group(1)] = cur
-            continue
-        if cur is None:
-            continue
-        m = re.match(r"    (\w+):\s*(.*)$", raw)
-        if m:
-            key = m.group(1)
-            cur[key] = m.group(2).strip()
-        elif key:
-            cur[key] = f"{cur[key]} {raw.strip()}".strip()
-    return out
+    Used to be its own hand-rolled per-line scanner, the same shape as
+    parse_entries's old one; now it reads the same real-YAML document
+    parse_entries reads, one section up, rather than re-scanning
+    `REG.read_text()` a second way. requirements.yml's `is:`/`ships:`/
+    `why:`/`open:` fields already need to be `>`/`|` blocks wherever their
+    prose contains a `: ` or a ` #`, so real YAML can read the whole file
+    as one document (~/research/decisions.md, 2026-09-09); a hand-rolled
+    reader that could not fold `>` itself would have needed teaching that
+    indicator by hand a second time, so this one no longer tries."""
+    doc = yaml.load(REG.read_text(), Loader=_RegisterLoader) or {}
+    return collapse_whitespace(doc.get(name) or {})
 
 
 def load_projects():
