@@ -6,23 +6,21 @@
  * socket". `tcp` is the capability that owns that promise, and saying so is
  * what lets a set with no networking plugins be built without lwip at all.
  *
- * This has never run against a real Sonos. It compiles and builds a conformant
- * M-SEARCH, and it is exercised in the emulator against mock responders rather
- * than against silence.
+ * test_ssdp_wire.c (PLG-45) compiles this file unchanged and runs it against
+ * a real UDP responder on loopback: a spec-shaped reply parses correctly, a
+ * responder that drops all but the last of 3 retried M-SEARCHes is still
+ * found, and one that answers all 3 is reported once, not three times. It
+ * proves none of that against real hardware, an emulator, or a multicast
+ * path - QEMU's user-mode stack still carries no multicast, and LAB-11
+ * (`next`) is what restoring an emulator-level mock costs.
  *
- * The destination is a build-time constant so the lab can move it. QEMU's
- * user-mode stack carries no multicast, so a search sent to the group is a send
- * that fails - but this client never joins the group either. It sends, and it
- * reads unicast replies on its own ephemeral port, which means the address is
- * doing nothing here but addressing. A set composed with CAP_SSDP_ADDR pointed
- * at SLIRP's host address runs every line below unchanged - but there is
- * nothing at that address any more. The mock it ran against, waveshare-ui's
- * tools/ssdpmock, was deleted with that tree on 2026-09-04, so nothing in this
- * repository answers an M-SEARCH and none of this is exercised anywhere.
- * LAB-11 is `next` and carries what restoring it costs. Unsolicited NOTIFY and
- * IGMP membership were never reachable that way and were never tested either.
+ * The destination is a build-time constant so the lab and the test can move
+ * it. Unsolicited NOTIFY and IGMP membership are never reachable this way
+ * and are not tested either.
  */
-/* @req PLG-3 */
+/* @req PLG-3
+ * @req PLG-45
+ */
 #include "cap_ssdp.h"
 
 #include <string.h>
@@ -50,6 +48,19 @@ static const char *TAG = "cap.ssdp";
 #define SSDP_ADDR CAP_SSDP_ADDR
 #define SSDP_PORT CAP_SSDP_PORT
 
+/* Retries, and how many distinct responders one search remembers. Both are
+ * PLG-45: reference-implementations/sonos/README.md measured a real,
+ * actively-playing Sonos zone answering only 9 of 12 solo M-SEARCHes and
+ * found that raising the burst from 3 to 8 bought nothing further, and
+ * reference-implementations/samsung-tv/samsung.py - the reference client
+ * against a real Samsung TV - already sends 3 before it listens. A source
+ * past the SSDP_MAX_SOURCESth distinct one a search hears from is not
+ * deduped against - 32 stack-local entries (512 bytes) is well past any
+ * home network's device count, so this bounds a search's own stack rather
+ * than actually limiting anything a real network is expected to hit. */
+#define SSDP_SEND_ATTEMPTS 3
+#define SSDP_MAX_SOURCES 32
+
 /* Case-insensitive header lookup. SSDP responders disagree about the case of
  * "LOCATION" in practice, and a case-sensitive match silently finds nothing —
  * which looks exactly like an empty network. */
@@ -71,6 +82,24 @@ static bool header(const char *msg, const char *name, char *out, size_t cap)
         }
         if (!eol) break;
         p = eol + 1;
+    }
+    return false;
+}
+
+static bool same_source(const struct sockaddr_in *a, const struct sockaddr_in *b)
+{
+    return a->sin_addr.s_addr == b->sin_addr.s_addr
+        && a->sin_port == b->sin_port;
+}
+
+/* Has this source already answered somewhere earlier in the same search? */
+static bool already_seen(const struct sockaddr_in *seen, int nseen,
+                          const struct sockaddr_in *from)
+{
+    for (int i = 0; i < nseen; i++) {
+        if (same_source(&seen[i], from)) {
+            return true;
+        }
     }
     return false;
 }
@@ -105,7 +134,18 @@ esp_err_t cap_ssdp_search(const char *st, int timeout_ms, cap_ssdp_hit_t cb,
         .sin_port = htons(SSDP_PORT),
         .sin_addr.s_addr = inet_addr(SSDP_ADDR),
     };
-    if (sendto(fd, req, n, 0, (struct sockaddr *) &dst, sizeof(dst)) < 0) {
+
+    /* SSDP is UDP with no delivery guarantee; one send is a coin flip on a
+     * real network, not a hypothesis - see the PLG-45 register entry for the
+     * measured loss rate and the reference client's own burst count. Only a
+     * responder that answers none of the three is unreachable. */
+    bool any_sent = false;
+    for (int i = 0; i < SSDP_SEND_ATTEMPTS; i++) {
+        if (sendto(fd, req, n, 0, (struct sockaddr *) &dst, sizeof(dst)) >= 0) {
+            any_sent = true;
+        }
+    }
+    if (!any_sent) {
         ESP_LOGW(TAG, "M-SEARCH for %s could not be sent to %s — no route "
                       "(in the emulator, compose the set with SSDP_TARGET)",
                  st, SSDP_ADDR);
@@ -113,12 +153,26 @@ esp_err_t cap_ssdp_search(const char *st, int timeout_ms, cap_ssdp_hit_t cb,
         return ESP_ERR_INVALID_STATE;
     }
 
+    /* Retrying means the same responder can answer more than once; net-agent
+     * (the one caller that does not dedupe itself, by design) would report
+     * it that many times. Dedupe by source address across the whole search
+     * instead, so a caller sees each responder once regardless of how many
+     * of the three attempts it heard. */
+    struct sockaddr_in seen[SSDP_MAX_SOURCES];
+    int nseen = 0;
+
     char buf[768], location[192], usn[128];
     int64_t deadline = esp_timer_get_time() + (int64_t) timeout_ms * 1000;
     int hits = 0;
     while (esp_timer_get_time() < deadline) {
-        int got = recv(fd, buf, sizeof(buf) - 1, 0);
+        struct sockaddr_in from;
+        socklen_t fromlen = sizeof(from);
+        int got = recvfrom(fd, buf, sizeof(buf) - 1, 0,
+                            (struct sockaddr *) &from, &fromlen);
         if (got <= 0) {
+            continue;
+        }
+        if (already_seen(seen, nseen, &from)) {
             continue;
         }
         buf[got] = '\0';
@@ -127,6 +181,9 @@ esp_err_t cap_ssdp_search(const char *st, int timeout_ms, cap_ssdp_hit_t cb,
         }
         if (!header(buf, "USN", usn, sizeof(usn))) {
             usn[0] = '\0';
+        }
+        if (nseen < SSDP_MAX_SOURCES) {
+            seen[nseen++] = from;
         }
         hits++;
         if (cb && !cb(location, usn, user)) {

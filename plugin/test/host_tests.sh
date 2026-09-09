@@ -17,6 +17,7 @@
 # @req PLG-19
 # @req PLG-21
 # @req PLG-28
+# @req PLG-45
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 OUT=$(mktemp -d)
@@ -46,6 +47,26 @@ $CC -o "$OUT/test_cap_keep" test_cap_keep.c ../host/fakes/fake_cap_keep.c \
     ../host/fakes/fake_reset.c \
     -I../caps/cap_keep/include -I../host/shim -I../host/fakes
 run test_cap_keep
+
+# PLG-45: the `ssdp` capability, unfaked, against a real UDP responder on
+# loopback - a real reply's shape, a lossy responder recovered by retry, and
+# a responder answering every retry reported once, not three times.
+$CC -o "$OUT/test_ssdp_wire" test_ssdp_wire.c ../caps/cap_ssdp/cap_ssdp.c \
+    ../host/fakes/fake_cap_tcp.c \
+    -I../caps/cap_ssdp/include -I../caps/cap_tcp/include \
+    -I../host/shim -I../host/fakes \
+    -DCAP_SSDP_ADDR='"127.0.0.1"' -DCAP_SSDP_PORT=41900
+run test_ssdp_wire
+
+# The other half of PLG-45: refusing only once all 3 sends actually fail.
+# Broadcast with no SO_BROADCAST is EACCES on every attempt, deterministically
+# - see test_ssdp_send_fail.c for why that is the destination.
+$CC -o "$OUT/test_ssdp_send_fail" test_ssdp_send_fail.c ../caps/cap_ssdp/cap_ssdp.c \
+    ../host/fakes/fake_cap_tcp.c \
+    -I../caps/cap_ssdp/include -I../caps/cap_tcp/include \
+    -I../host/shim -I../host/fakes \
+    -DCAP_SSDP_ADDR='"255.255.255.255"' -DCAP_SSDP_PORT=41901
+run test_ssdp_send_fail
 
 CJSON="${CJSON_DIR:-${IDF_PATH:-}/components/json/cJSON}"
 if [ ! -f "$CJSON/cJSON.c" ]; then
