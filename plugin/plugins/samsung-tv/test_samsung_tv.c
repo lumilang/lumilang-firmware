@@ -15,9 +15,12 @@
  * thing that actually changed: what runs where, in what order, and what
  * happens to a tap that arrives while the worker is busy.
  *
- * The segment is dark on purpose. Nothing answers on 8001 and nothing answers
- * SSDP, which needs no fixture and is what a bench looks like. Every assertion
- * below is about the shape of the concurrency rather than about Samsung.
+ * The segment is dark on purpose for most of this file. Nothing answers on
+ * 8001 and nothing answers SSDP, which needs no fixture and is what a bench
+ * looks like; every assertion in that part is about the shape of the
+ * concurrency rather than about Samsung. One test near the end (PLG-19) is
+ * the exception on purpose: a real TV, once found, is a fixture worth
+ * scripting.
  */
 #include <stdio.h>
 #include <string.h>
@@ -223,6 +226,71 @@ static void control_channel_verbs(void)
               "first to find out whether a key is worth sending");
 }
 
+/* A real TV's `/api/v2/` answer - see PLG-19.md for the real measurement
+ * (1276 bytes) this 1264-byte fixture stands in for. Same shape as
+ * mock_tv.py's device_info(), plus the extra fields a real set's firmware
+ * carries and the mock's fixture never did (description, developerIP/Mode,
+ * udn, firmwareVersion, an isSupport blob). Every identifying value (MAC,
+ * UUIDs, address, name) is mock_tv.py's own placeholder convention or a
+ * documentation-range value, not the real board's - built to the right
+ * shape and size, not a capture. */
+static const char *const REAL_DEVICE_INFO =
+    "{\"device\": {\"FrameTVSupport\": \"false\", \"GamePadSupport\": \"true\", "
+    "\"ImeSyncedSupport\": \"true\", \"Language\": \"de_DE\", \"OS\": \"Tizen\", "
+    "\"PowerState\": \"on\", \"TokenAuthSupport\": \"true\", \"VoiceSupport\": \""
+    "true\", \"countryCode\": \"DE\", \"description\": \"Samsung DTV RCR\", \"dev"
+    "eloperIP\": \"0.0.0.0\", \"developerMode\": \"0\", \"duid\": \"uuid:mock0000"
+    "-0000-0000-0000-00000000mock\", \"firmwareVersion\": \"Unknown\", \"id\": \""
+    "uuid:mock0000-0000-0000-0000-00000000mock\", \"ip\": \"192.168.1.50\", \"mod"
+    "el\": \"20_KANTM_UHD\", \"modelName\": \"QE65Q80CATXZG\", \"name\": \"Fernse"
+    "her\", \"networkType\": \"wireless\", \"resolution\": \"3840x2160\", \"smart"
+    "HubAgreement\": \"true\", \"type\": \"Samsung SmartTV\", \"udn\": \"uuid:moc"
+    "k0000-0000-0000-0000-00000000mock\", \"wifiMac\": \"04:B9:E3:00:00:01\"}, \""
+    "id\": \"uuid:mock0000-0000-0000-0000-00000000mock\", \"isSupport\": \"{\\\"D"
+    "MP_DRM_PLAY\\\":\\\"false\\\",\\\"EDEN_available\\\":\\\"true\\\",\\\"FrameT"
+    "VSupport\\\":\\\"false\\\",\\\"ImeSyncedSupport\\\":\\\"true\\\",\\\"TokenAu"
+    "thSupport\\\":\\\"true\\\",\\\"remote_available\\\":\\\"true\\\",\\\"remote_"
+    "fourDirections\\\":\\\"true\\\",\\\"remote_touchPad\\\":\\\"true\\\",\\\"rem"
+    "ote_voiceControl\\\":\\\"true\\\",\\\"remote_shortcutId\\\":\\\"true\\\","
+    "\\\"remote_conciergeMode\\\":\\\"true\\\"}\", \"name\": \"Fernseher\", \"rem"
+    "ote\": \"1.0\", \"type\": \"Samsung SmartTV\", \"uri\": \"http://192.168.1.5"
+    "0:8001/api/v2/\", \"version\": \"2.0.25\"}";
+
+/* PLG-19's real bug: a real TV's `/api/v2/` answer is bigger than the mock's,
+ * and tv_info()'s buffer used to be sized to the mock. This is the segment
+ * lighting up for once - one scripted SSDP hit, one open port, one fixture -
+ * to prove the regression on the one path that actually broke, not just the
+ * buffer size in isolation. */
+static void a_real_tvs_answer_is_not_too_large_to_recognize(void)
+{
+    fake_reset_all();
+
+    /* on_hit() (samsung_tv.c) takes the host out of the LOCATION header up
+     * to ':' or '/'; the URN after it is never read. */
+    fake_ssdp_add_hit("http://192.168.1.50:9197/dmr",
+                       "uuid:mock0000-0000-0000-0000-00000000mock::"
+                       "urn:schemas-upnp-org:device:MediaRenderer:1");
+    fake_tcp_listen("192.168.1.50", 8001);
+    fake_https_reply("/api/v2/", REAL_DEVICE_INFO);
+    /* probe_apps() (go_online(), once apps_known is false) GETs this same
+     * host under /api/v2/applications/<id> for every catalogued app; a
+     * scripted 404 keeps it from reading "version" out of REAL_DEVICE_INFO's
+     * own top-level field and misreporting the whole catalogue as
+     * installed. "later rules win" (fake_cap_https.c) makes the more
+     * specific match here beat the plain "/api/v2/" one above. */
+    fake_https_reply("/api/v2/applications/", "{\"status\":404}");
+
+    hp_emit("search");
+    drain();
+
+    status_has("Fernseher is on",
+               "a real TV's ~1264-byte /api/v2/ response - bigger than the "
+               "1024-byte buffer this used to refuse as too-large, and "
+               "bigger than mock_tv.py's own ~727-byte fixture, which is "
+               "why this never failed before a real board hit it - is "
+               "parsed and the TV recognized as on");
+}
+
 /* What a composed set spends on task stacks. @req PLG-31
  *
  * PLG-31's last acceptance line asks for this to be measured on a composed set
@@ -281,6 +349,7 @@ int main(void)
     three_fast_taps_and_none_is_lost();
     waking_a_tv_it_has_never_met();
     control_channel_verbs();
+    a_real_tvs_answer_is_not_too_large_to_recognize();
     what_a_composed_set_spends_on_stacks();
     return hp_done("samsung-tv");
 }

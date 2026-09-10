@@ -501,10 +501,19 @@ static void set_chan(chan_t c)
 /* GET :8001/api/v2/ and take what the screen needs from it. This is also the
  * "is it a Samsung TV at all" test discovery applies to each candidate: a
  * device that answers on 8001 with a JSON `device` carrying a `modelName` is
- * one; anything else is not. Returns true when the TV answered and is on. */
+ * one; anything else is not. Returns true when the TV answered and is on.
+ *
+ * `body` was 1024 until a real board found a real set answering 1276 bytes,
+ * refused whole by cap_https_get() as "too-large" - see PLG-19.md for the
+ * numbers and the filed streaming-read follow-up (#456); 4096 is headroom
+ * over one measurement, not a guarantee against the next. Static rather
+ * than on this call's own frame: tick() runs this on lvgl_task, whose
+ * 12288-byte stack UI-15's own virtualised-scroll path already spends in
+ * full - not a budget a one-shot HTTP body should also draw 4 KB from. */
 static bool tv_info(const char *ip)
 {
-    char url[64], body[1024];
+    char url[64];
+    static char body[4096];
     size_t len = 0;
     snprintf(url, sizeof(url), "http://%s:%d/api/v2/", ip, PORT_INFO);
     if (cap_https_get(url, body, sizeof(body), &len) != ESP_OK) {
