@@ -7,7 +7,26 @@ CONFIG_FREERTOS_HZ=1000
 # QEMU has no real flash timing; keep the image small and boot fast.
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+
+# @req LAB-15
+#
+# CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE used to sit here: IDF's built-in
+# nvs/phy_init/factory-only table, with no data partition PluginFS (or
+# anything else) could ever target under a QEMU boot (issue #412, traced
+# and confirmed by decoding a real build's partition-table.bin). QEMU here
+# is qemu-system-riscv32 (panel/tools/espsim.py), which cannot execute the
+# esp32/esp32s3 (Xtensa) images panel/partitions.csv and
+# panel/partitions.esp32-4mb.csv are shaped for - a different instruction
+# set, not a config knob - so partitions.qemu.csv is a QEMU-shaped table of
+# its own rather than either of those two verbatim. It keeps the same
+# nvs/phy_init/factory layout SINGLE_APP_LARGE produced (unchanged boot
+# behavior for everything that isn't PluginFS) and adds one real `storage`
+# data partition after factory, inside the 4 MB flash size below, so
+# pluginfs_esp_backend() finds it the same way it finds the real boards'
+# own storage partitions - see panel/partitions.qemu.csv and
+# panel/PARTITIONS.md.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.qemu.csv"
 
 # The emulator has no watchdog petting from a real system; disable the
 # interrupt watchdog so single-step debugging in QEMU does not reset us.

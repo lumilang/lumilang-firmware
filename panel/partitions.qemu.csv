@@ -1,0 +1,28 @@
+# @req LAB-15
+# The QEMU bench's own partition table - esp32c3-shaped, not a reuse of
+# either real board's table (panel/PARTITIONS.md's esp32s3/esp32 rows).
+# qemu-system-riscv32 (panel/tools/espsim.py's QEMU_BIN) cannot execute an
+# Xtensa (esp32/esp32s3) image at all - a different instruction set, not a
+# config knob - so those two tables could never be booted here verbatim
+# regardless of flash size or partition-table choice.
+#
+# nvs/phy_init/factory match what CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE
+# produced before this file existed (panel/sdkconfig.qemu): unchanged boot
+# behavior, one app partition, no OTA pair, same as plugin/targets.json's
+# esp32c3 note already says ("the bench target ... not a board anyone
+# ships"). `storage` is new: a real data partition, type/subtype/label
+# matching the two real boards' own PluginFS partitions
+# (ESP_PARTITION_TYPE_DATA/ESP_PARTITION_SUBTYPE_DATA_SPIFFS, label
+# "storage"), so pluginfs_esp_backend() (panel/components/pluginfs_esp/)
+# finds it the same way under `espsim run` that it finds panel/partitions.csv's
+# `storage` on a real esp32s3 link - closing issue #412 for PLG-44/PLG-46/
+# PLG-41's QEMU tier. 256 KiB (64 blocks at PLUGINFS_BLOCK_SIZE,
+# panel/components/pluginfs/include/pluginfs.h) rather than the S3 table's
+# 1 MiB: this is the bench, not a board, and 256 KiB already exercises
+# multi-block writes, defrag and the torn-write-across-reboot self-test.
+#
+# Name,        Type, SubType,  Offset,   Size
+nvs,           data, nvs,      0x9000,   0x6000
+phy_init,      data, phy,      0xf000,   0x1000
+factory,       app,  factory,  0x10000,  1500K
+storage,       data, spiffs,   0x187000, 0x40000

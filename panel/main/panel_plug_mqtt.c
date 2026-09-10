@@ -77,9 +77,10 @@ static struct {
     int    stream;
 
     /* PluginFS, mounted once at bind() against the real backend. lumis_ready
-     * is false on a target with no `storage` partition (PLG-44) or espsim's
-     * QEMU boot (issue #412) - every begin is then refused, by name, rather
-     * than this file dereferencing an unmounted fs.
+     * is false on a target with no `storage` partition (PLG-44) - every
+     * begin is then refused, by name, rather than this file dereferencing
+     * an unmounted fs. True of every espsim QEMU boot before LAB-15 (issue
+     * #412); QEMU has had a real `storage` partition of its own since.
      *
      * Whether a transfer is in flight is fs.busy itself, not a second flag -
      * PluginFS's own single-writer precondition (pluginfs.h) already refuses
@@ -367,7 +368,7 @@ static void do_begin(const char *json)
     }
     if (!s.lumis_ready) {
         say("refused: no persistent plugin storage on this target (no "
-            "`storage` partition, or a QEMU boot - issue #412)");
+            "`storage` partition on this build)");
         return;
     }
 

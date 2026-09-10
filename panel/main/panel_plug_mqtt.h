@@ -73,11 +73,11 @@ const char *panel_plug_mqtt_filter(void);
  * `storage` partition if this target has one - formatting it on a first
  * boot with no valid table (pluginfs_mount() itself refuses to do that
  * silently; this is the one caller-side policy decision that answers it).
- * A target with no such partition, or espsim's QEMU boot (no real
- * partition table at all, issue #412), still subscribes and still answers
- * - every begin is refused, and says why, rather than the receiver
- * crashing or staying silent. Safe to call more than once; the second call
- * is ignored. */
+ * A target with no such partition still subscribes and still answers -
+ * every begin is refused, and says why, rather than the receiver crashing
+ * or staying silent. True of every espsim QEMU boot before LAB-15 (issue
+ * #412); QEMU has had a real `storage` partition of its own since. Safe to
+ * call more than once; the second call is ignored. */
 void panel_plug_mqtt_bind(const char *device_id, panel_plug_mqtt_say_t say, void *ctx);
 
 /* One MQTT_EVENT_DATA, fragments and all - see panel_ota_mqtt_data()'s own

@@ -13,7 +13,7 @@
       "app_slot_bytes": 1536000,
       "psram_bytes": 0,
       "slots": 1,
-      "partition_table": "SINGLE_APP_LARGE",
+      "partition_table": "one factory app slot, no OTA pair, plus a 256 KiB storage data partition (panel/partitions.qemu.csv, LAB-15)",
       "base_app_bytes": 0,
       "note": "The bench target. This is what the emulator runs, so it is where a composed image is actually booted; it is not a board anyone ships. One app slot, no OTA pair.",
       "agent_io_bytes": 4096
