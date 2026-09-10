@@ -1411,6 +1411,10 @@ static void restart_verb(const char *args)
     esp_restart();
 }
 
+/* ALIVE/@@HERE: a bare, hardcoded connectivity echo, no plugin required -
+ * was PING/@@PONG until it collided with a composed plugin's own real
+ * "PING <ip>" verb and shadowed it permanently. @req LAB-16,
+ * requirements/LAB-16.md */
 static void handle_line(char *line)
 {
     int x = 0, y = 0;
@@ -1437,8 +1441,8 @@ static void handle_line(char *line)
         printf("@@BEGIN %s\n", s_tag);
     }
 
-    if (strncmp(line, "PING", 4) == 0) {
-        reply("@@PONG\n");
+    if (strncmp(line, "ALIVE", 5) == 0) {
+        reply("@@HERE\n");
     } else if (sscanf(line, "TAP %d %d", &x, &y) == 2) {
         g_board_pointer.x = x;
         g_board_pointer.y = y;
@@ -1668,7 +1672,7 @@ esp_err_t ctrl_init(void)
     }
     resolve_board_name();
     ESP_LOGI(TAG, "control channel ready as '%s' "
-                  "(PING/TAP/SWIPE/DOWN/MOVE/UP/TREE/SCROLLTO/INFO/MEM/HEALTH/"
+                  "(ALIVE/TAP/SWIPE/DOWN/MOVE/UP/TREE/SCROLLTO/INFO/MEM/HEALTH/"
                   "FOLLOW/RESTART)", s_board_name);
     return ESP_OK;
 }

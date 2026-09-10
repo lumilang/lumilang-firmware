@@ -67,7 +67,7 @@ static bool            s_broken;   /* it faulted, or it would not open */
  * import that calls plug_refresh() drives LumiLang, and therefore LVGL, from the
  * wrong thread. LVGL is single-threaded, and what that looks like on a panel
  * is not a warning: the draw loop stops. The control channel still answers
- * PING, the emulator still reports the firmware as booted, and the widget tree
+ * ALIVE, the emulator still reports the firmware as booted, and the widget tree
  * comes back empty forever.
  *
  * It is invisible to the conformance run, which is worth knowing about the

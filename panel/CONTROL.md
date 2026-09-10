@@ -18,7 +18,7 @@ owns it, not its wire format.
 
 | verb | does |
 |---|---|
-| `PING` | `@@PONG` — a bench connectivity echo. Matches any line starting with `PING`, so it answers before a composed plugin's own `PING <arg>` verb (net-scan's) is ever reached |
+| `ALIVE` | `@@HERE` — a bare connectivity echo, no plugin required. Was `PING`/`@@PONG` until `@req LAB-16`: that name collided with net-scan's own registered `PING <ip>` (a real network probe) and, matched before `cap_control_dispatch()` ever ran, made net-scan's verb permanently unreachable whenever both were composed. Renamed so the two no longer share a name — `PING <ip>` now reaches net-scan below |
 | `TAP`/`DOWN`/`MOVE`/`UP`/`SWIPE` | drive the emulated touch input (`g_board_pointer`) — a synthetic finger for the bench and CI |
 | `NEXTAPP` | hand the screen to the next app in the composed set |
 | `RECYCLER` | open the swipe strip (`UI-23`) |
@@ -45,7 +45,7 @@ owns it, not its wire format.
 
 | prefix | owner | does |
 |---|---|---|
-| `SCOPE`, `DISCOVER`, `PING <ip>`, `PORTSCAN <ip>` | `plugin/plugins/net-scan/net_scan.c` | authorise a network scope and discover/ping/port-scan inside it (`NET-2`); shadowed by the core's own literal `PING` echo above when both are composed |
+| `SCOPE`, `DISCOVER`, `PING <ip>`, `PORTSCAN <ip>` | `plugin/plugins/net-scan/net_scan.c` | authorise a network scope and discover/ping/port-scan inside it (`NET-2`); reaches `cap_control_dispatch()` now that the core's own liveness echo above is `ALIVE`, not `PING` (`LAB-16`) |
 | `NET`, `DNS`, `SSDP`, `OPEN`, `SEND`, `STREAM`, `RECV`, `CLOSE`, `UDP`, `HTTPS` | `plugin/plugins/net-agent/net_agent.c` | raw network access for an MCP-driven agent (`PLG-13`'s worked example) |
 | `CONTRACT` | `plugin/plugins/cap-contract/cap_contract_plugin.c` | run every capability's contract test against the real device and print the verdicts |
 | `TV` | `plugin/plugins/samsung-tv/samsung_tv.c` | drive a paired Samsung TV — see below (`PLG-52`) |
