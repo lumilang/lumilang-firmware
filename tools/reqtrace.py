@@ -441,6 +441,9 @@ def load_register(path=None, _stack=None):
     reqs, includes, origins = parse_entries(path.read_text())
     for r in reqs:
         ORIGIN.setdefault(r["id"], (rel(path), origins[r["id"]]))
+        fault = accepts_shape(r.get("accepts"))
+        if fault:
+            FAULTS.append(f"{r['id']:<8} {fault}")
         t = r.get("text")
         if not isinstance(t, str) or not t:
             continue
@@ -651,6 +654,20 @@ def provisional_faults(req):
     if o is not None and not isinstance(o, (list, str)):
         out.append("provisional: overrides is not a list of requirement ids")
     return out
+
+
+def accepts_shape(value):
+    """None if `value` (an entry's raw `accepts`) is the list REG-1's own
+    schema requires; the reason otherwise. `accepts: |` (a block scalar) is
+    legal YAML but the wrong shape for this field, and parses through
+    parse_entries as one string, not a list - load_register's FAULTS check,
+    cmd_show's print guard and reqsplit.py's hard refuse all call this one
+    function rather than each keeping its own copy that can drift from the
+    others (found: reqsplit.py had one, cmd_show had none and silently
+    printed the string one character per bullet)."""
+    if value is None or isinstance(value, list):
+        return None
+    return "accepts: is a block scalar (one string), not a YAML list"
 
 
 def projects_of(req, registry):
@@ -983,6 +1000,21 @@ def find(reqs, rid):
     sys.exit(f"reqtrace: no requirement {rid!r}")
 
 
+def print_accepts(r):
+    """The `accepted when` section of `show` - a clean diagnostic line
+    instead of exploding a malformed accepts into one bullet per character,
+    via the one shared accepts_shape check. Pulled out of cmd_show itself:
+    the only section there with real internal branching, among many flat
+    `if r.get(X): print(...)` ones."""
+    print("\n  accepted when")
+    fault = accepts_shape(r["accepts"])
+    if fault:
+        print(f"    ! {fault}")
+    else:
+        for acc in r["accepts"]:
+            print(f"    - {acc}")
+
+
 def cmd_show(reqs, hits, a):
     r = find(reqs, a.id)
     print(f"{r['id']}  {r.get('title', '')}   [{r.get('status', '?')}]")
@@ -996,9 +1028,7 @@ def cmd_show(reqs, hits, a):
         for line in wrap(r["need"]):
             print(f"    {line}")
     if r.get("accepts"):
-        print("\n  accepted when")
-        for acc in r["accepts"]:
-            print(f"    - {acc}")
+        print_accepts(r)
     if r.get("depends_on"):
         print(f"\n  depends on   {', '.join(r['depends_on'])}")
     if r.get("superseded_by"):

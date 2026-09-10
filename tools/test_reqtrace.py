@@ -269,6 +269,61 @@ def test_accepts_reads_as_a_list():
         ok("content before its first" in str(e), f"names the problem: {e}")
 
 
+def _block_scalar_accepts_fixture():
+    """One entry, `accepts: |` instead of a list - the shape both
+    test_block_scalar_accepts_refused_clearly (reqsplit.py's path) and
+    test_accepts_shape_guards_every_reader (load_register's path) need to
+    trigger the same real regression, so they share one copy of it."""
+    return ROOT_HEAD + """requirements:
+
+  - id: T-1
+    projects: [one]
+    kind: constraint
+    title: t
+    accepts: |
+      first criterion
+      second criterion
+    status: next
+"""
+
+
+def test_block_scalar_accepts_refused_clearly():
+    """reqtrace.accepts_shape's docstring has the mechanism this guards
+    against; this is the regression case, not synthetic - hit for real by
+    three separate agents this session drafting CI-11's, PLG-47's and other
+    entries, worked around each time by rewriting accepts as a list rather
+    than the tool ever naming the real problem."""
+    text = _block_scalar_accepts_fixture()
+    try:
+        reqsplit.split_file(Path("requirements.yml"), text, {})
+        ok(False, "should have raised for a block-scalar accepts")
+    except reqtrace.ProseError as e:
+        msg = str(e)
+        ok("T-1" in msg and "block scalar" in msg and "YAML list" in msg,
+           f"names the entry and the actual problem, not a char-by-char "
+           f"diff: {msg}")
+
+
+def test_accepts_shape_guards_every_reader():
+    """reqtrace.accepts_shape is the one place this check lives - proving it
+    here at the unit level (list/None/string), then proving load_register
+    actually calls it (a FAULTS entry, not a crash or a garbled read) closes
+    the gap test_block_scalar_accepts_refused_clearly only proved for
+    reqsplit.py's own path."""
+    ok(reqtrace.accepts_shape(["a", "b"]) is None, "a real list passes")
+    ok(reqtrace.accepts_shape(None) is None, "no accepts at all passes")
+    fault = reqtrace.accepts_shape("one string, not a list")
+    ok(fault and "block scalar" in fault and "YAML list" in fault,
+       f"a string names the actual problem: {fault!r}")
+    d = tree()
+    (d / "requirements.yml").write_text(_block_scalar_accepts_fixture())
+    reqs = reqtrace.load_register(d / "requirements.yml")
+    ok([r["id"] for r in reqs] == ["T-1"], "the entry still loads")
+    ok(any("T-1" in f and "block scalar" in f for f in reqtrace.FAULTS),
+       f"load_register faults it rather than crashing or garbling: "
+       f"{reqtrace.FAULTS}")
+
+
 def test_wrapped_item_not_mistaken_for_a_mapping():
     """A wrapped register `accepts:` item whose continuation line happens to
     look like `word: value` (a natural sentence to write; nothing forbids
@@ -323,6 +378,8 @@ def main():
     test_include_cycle_and_faults()
     test_prose_reader_refuses_silent_loss()
     test_accepts_reads_as_a_list()
+    test_block_scalar_accepts_refused_clearly()
+    test_accepts_shape_guards_every_reader()
     test_wrapped_item_not_mistaken_for_a_mapping()
     test_lessons()
     print(f"ok — {checks} checks")

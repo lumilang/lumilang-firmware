@@ -151,6 +151,20 @@ def parse_md(text, path):
 
 # --- the split of one file ------------------------------------------------
 
+def accepts_body(path, rid, parsed_by_id):
+    """The accepts: section's body lines ("- item" per criterion), or raises
+    reqtrace.ProseError if the register's accepts: is a block scalar instead
+    of a list. reqtrace.accepts_shape is the one place that check lives,
+    shared with load_register's FAULTS and cmd_show's print guard - this is
+    just where split_file's own accepts handling calls it, pulled out since
+    it is the one branch here with real internal branching of its own."""
+    raw_accepts = parsed_by_id.get(rid, {}).get("accepts", [])
+    fault = reqtrace.accepts_shape(raw_accepts)
+    if fault:
+        raise reqtrace.ProseError(f"{reqtrace.rel(path)}: {rid} {fault}")
+    return [f"- {item}" for item in raw_accepts]
+
+
 def split_file(path, text, existing):
     """One register file -> (new text, {prose path: md text}, notes).
 
@@ -180,8 +194,7 @@ def split_file(path, text, existing):
             elif k in SECTIONS:
                 if k == "accepts":
                     j = block_end(lines, i, e)
-                    body = [f"- {item}" for item in
-                            parsed_by_id.get(rid, {}).get("accepts", [])]
+                    body = accepts_body(path, rid, parsed_by_id)
                 else:
                     j = block_end(lines, i, e) if v in (">", "|", ">-", "|-") \
                         else i + 1
