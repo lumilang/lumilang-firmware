@@ -951,19 +951,23 @@ static void dispatch_verb_orient(bool *refresh_app)
      * dispatch_verb()'s own header comment for how that "telling" is done,
      * and why in exactly one place.
      *
-     * Gated on success: a refusal that moved nothing (ESP_ERR_NOT_
-     * SUPPORTED, or a driver/touch call failing before
-     * lv_display_set_resolution() is ever reached) has nothing for the app
-     * to be told, and refreshing anyway is not free - lumilang_render() skips
-     * the actual rebuild when disp_w/disp_h did not move, but getting to
-     * that check still costs whatever the active plugin's own view() does,
-     * which is a real rebuild of its own document for at least one plugin
-     * composed into this tree's sets. Accepted narrowly: the one case this
-     * also skips that did move something is panel_config_store() failing
-     * *after* a real apply (err != ESP_OK there too) - already the case the
-     * log line above calls out as "applied but not stored", and already
-     * documented as surviving only until the next tap or restart. */
-    *refresh_app = (err == ESP_OK);
+     * Asked of the live panel, not of `err`: `err` conflates a refusal that
+     * moved nothing with a real apply whose *storage* failed afterwards
+     * (panel_orient_apply_live()'s own comment above panel_config_store()
+     * names both), and only the latter still owes the app a telling.
+     * `panel_orient_current()` reads `s_cfg.swap_xy`, which is updated
+     * unconditionally before storage is ever attempted - re-reading it
+     * tells the two failures apart where `err` alone cannot. Compared on
+     * `swap_xy` alone, not the full triple: it is the one bit a turn ever
+     * moves LVGL's resolution over (`180° never needs it` - the need
+     * section above), and `new_sx` is always `!sx` here, so this is "did
+     * the glass reach the resolution-relevant half of the turn just
+     * asked for". History and the regression this caught on the host
+     * tier's stubbed mirror-bit tracking: `requirements/UI-18.md`,
+     * 2026-09-10. @req UI-18 */
+    bool cur_sx;
+    *refresh_app = panel_orient_current(&cur_sx, NULL, NULL) &&
+                   cur_sx == new_sx;
     ui_settings_show();                     /* redraw either way */
 }
 
