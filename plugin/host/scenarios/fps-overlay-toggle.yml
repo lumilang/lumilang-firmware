@@ -1,0 +1,68 @@
+# The FPS chart settings row: off by default, flips on one tap.
+#
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+# and the row itself:
+# @req UI-33
+#
+#     python3 plugin/host/harness.py os --scenario \
+#         plugin/host/scenarios/fps-overlay-toggle.yml --out /tmp/fps-overlay-toggle
+
+scenario: fps-overlay-toggle
+title: The FPS chart settings row reads off by default and flips on one tap
+
+panel:
+  size: 320x240
+  shape: rect
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  join: true
+
+store:
+  catalogue:
+    - id: remote
+      title: Remote
+      state: published
+
+images:
+  - name: current
+    set: [launcher, plugin-manager, samsung-tv]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: home
+    do: shot
+    expect:
+      open: launcher
+      at_home: true
+
+  - name: pull-down
+    # The system edge gesture, from inside the 4 mm top strip - the same
+    # stroke pool-worst-case.yml's own pull-down step uses.
+    do: drag
+    x: 160
+    y: 2
+    dy: 150
+    expect:
+      present: [set_fps, set_fpsv]
+
+  - name: fps-off-by-default
+    do: shot
+    expect:
+      text:
+        set_fpsv: "off"
+
+  - name: tap-fps
+    do: tap
+    target: set_fps
+    expect:
+      text:
+        set_fpsv: "on"

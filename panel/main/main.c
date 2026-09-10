@@ -27,6 +27,7 @@
 #include "panel_gesture.h"
 #include "panel_time.h"
 #include "plug.h"
+#include "fps_overlay.h"
 
 /* Outside the guard, and that is the change LAB-13 asks for: the control
  * channel is no longer a property of the emulated board. ctrl_channel.c
@@ -117,6 +118,25 @@ static void apply_nav(void)
     char mode[8];
     panel_pref_nav_load(mode, sizeof(mode));
     navbar_apply(navbar_mode_from(mode), !strcmp(lumilang_shape(), "round"));
+}
+
+/* The debug FPS chart overlay's on/off choice, the same shape as apply_nav()
+ * above: a preference in NVS, applied to the widget that draws it.
+ * @req UI-33 */
+static void apply_fps_overlay(void)
+{
+    bool on;
+    panel_pref_fps_load(&on);
+    fps_overlay_set_enabled(on);
+}
+
+/* Every device preference lvgl_task() applies once, right after the
+ * escapes and the insets, on both boot paths - one call site each so
+ * neither grows past complexcheck's own gate. */
+static void apply_boot_prefs(void)
+{
+    apply_nav();
+    apply_fps_overlay();
 }
 
 /* Shown when a set contains no app plugin at all.
@@ -225,7 +245,7 @@ static void lvgl_task(void *arg)
                         lv_display_get_vertical_resolution(NULL),
                         lumilang_dpi(), !strcmp(lumilang_shape(), "round"));
     lumilang_set_safe_inset(panel_gesture_inset());
-    apply_nav();
+    apply_boot_prefs();
 
     if (!plug_home()) {
         /* No app to hand the screen to: a set of libraries only, or an image
@@ -269,7 +289,7 @@ static void lvgl_task(void *arg)
                         lv_display_get_vertical_resolution(NULL),
                         lumilang_dpi(), !strcmp(lumilang_shape(), "round"));
     lumilang_set_safe_inset(panel_gesture_inset());
-    apply_nav();
+    apply_boot_prefs();
 
     /* A board with no credentials comes up on the screen that fixes that.
      * Reading NVS rather than waiting for the radio is what lets this be

@@ -20,4 +20,10 @@ CONFIG_LV_USE_LOG=n
 CONFIG_LV_FONT_MONTSERRAT_14=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
-CONFIG_LV_USE_PERF_MONITOR=n
+# No override here any more (@req UI-33): this used to restate
+# sdkconfig.defaults' own CONFIG_LV_USE_PERF_MONITOR=n, and the merge order
+# (sdkconfig.defaults then sdkconfig.qemu) meant that restatement silently
+# stayed the deciding value once the default flipped to `y` - the bench
+# would have kept building without fps_overlay.c's lv_sysmon calls, the one
+# tier that can boot and show the chart moving. Removed rather than set to
+# `y` again here: one value, in one file, is the whole point of a default.

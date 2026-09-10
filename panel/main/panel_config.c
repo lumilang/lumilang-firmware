@@ -418,6 +418,38 @@ esp_err_t panel_pref_timeout_store(int dim_s, int off_s)
     return err;
 }
 
+/* The FPS chart overlay's on/off choice - same namespace, same shape as the
+ * pair above, and off (nothing stored) is also the shipped default: a board
+ * nobody has ever tapped the row on shows no chart. @req UI-33 */
+void panel_pref_fps_load(bool *out)
+{
+    *out = false;
+    nvs_handle_t h;
+    if (nvs_open(PREFS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    uint8_t v = 0;
+    if (nvs_get_u8(h, "fps", &v) == ESP_OK) {
+        *out = (v != 0);
+    }
+    nvs_close(h);
+}
+
+esp_err_t panel_pref_fps_store(bool on)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(PREFS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_set_u8(h, "fps", on ? 1 : 0);
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    return err;
+}
+
 /* @req UI-13
  *
  * What "off" means on this board, from the one physical fact the board data

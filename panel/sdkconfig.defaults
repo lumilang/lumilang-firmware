@@ -175,7 +175,16 @@ CONFIG_SPI_SLAVE_ISR_IN_IRAM=n
 # one and nothing else.
 
 CONFIG_LV_COLOR_DEPTH_16=y
-CONFIG_LV_USE_PERF_MONITOR=n
+# On, not for the built-in text label (LV_USE_PERF_MONITOR_LOG_MODE and
+# CONFIG_LV_PERF_MONITOR_* alignment stay at their defaults, unused) but for
+# the event hook, periodic timer and lv_subject_t lv_sysmon_show_performance()
+# wires - fps_overlay.c (@req UI-33) taps that same subject with its own
+# observer to feed a chart instead. Compiled in on every build so the
+# settings-sheet toggle needs no reflash to take effect; nothing in this
+# path runs until fps_overlay_set_enabled(true) is actually called, which the
+# toggle defaults to off.
+CONFIG_LV_USE_SYSMON=y
+CONFIG_LV_USE_PERF_MONITOR=y
 # 96 KB, bisected against the busiest state this panel can be driven into
 # (plugin/host/scenarios/pool-worst-case.yml) rather than picked as a multiple
 # of LVGL's own 64 KB default, which is what 64, 192 and 128 all were. That

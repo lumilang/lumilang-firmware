@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "lvgl.h"
+#include "lv_sysmon_neutralize.h"
 
 #include "lumilang.h"
 #include "navbar.h"
@@ -106,6 +107,14 @@ static void display_open(int w, int h, int dpi)
                            s_partial ? LV_DISPLAY_RENDER_MODE_PARTIAL
                                      : LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_default(s_disp);
+    /* lv_display_create() auto-shows lv_sysmon's own label whenever
+     * LV_USE_PERF_MONITOR is on (lv_sysmon_neutralize.h, @req UI-33) - its
+     * printed FPS/CPU digits depend on how many ticks this render took,
+     * which the host and WASI-WASM renderers being compared here do not
+     * take identically, so the label painted differing pixels into an
+     * otherwise pixel-identical pair (found the same way lvglcmp's own
+     * comparison broke - tools/wasmsim/wasmsim.py check). */
+    lv_sysmon_neutralize(s_disp);
     lumilang_set_dpi(dpi);
     /* The one panel property that cannot be derived from the framebuffer, and
      * the reason the `round` size class was dead code: 466x466 is a round

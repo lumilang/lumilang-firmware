@@ -48,6 +48,7 @@
 
 #include "ctrl_channel.h"
 #include "lumilang.h"
+#include "fps_overlay.h"
 #include "navbar.h"
 #include "panel.h"
 #include "panel_time.h"
@@ -117,6 +118,36 @@ static bool s_handed_off;
 #define V_NAV     "sys.nav"
 #define V_OTA     "sys.ota_check"
 #define V_ORIENT  "sys.orient"
+#define V_FPS     "sys.fps"
+
+/* "on"/"off", named rather than a ternary inline in build() - that function
+ * is already at complexcheck's own ceiling, and a branch belongs to the
+ * function it is written in whichever form it takes. One mapping, used
+ * here for the backlight row and by append_fps_row() below, rather than
+ * two sites independently deciding what a bool prints as. */
+static const char *onoff(bool v)
+{
+    return v ? "on" : "off";
+}
+
+/* Same row idiom as Navigation above. A debug tool, not a product setting -
+ * a small chart of the panel's own FPS, off by default and costing nothing
+ * while off (fps_overlay.c). Its own function rather than inline in
+ * build(), which is already at complexcheck's own length ceiling. @req
+ * UI-33 */
+static int append_fps_row(int n)
+{
+    return n + snprintf(s_view + n, VIEW_MAX - n,
+        "{\"t\":\"button\",\"id\":\"set_fps\",\"w\":\"fill\",\"h\":\"7mm\","
+        "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_FPS "\"}},"
+        "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
+        "\"gap\":\"1mm\",\"children\":["
+        "{\"t\":\"label\",\"text\":\"FPS chart\",\"s\":\"v\"},"
+        "{\"t\":\"spacer\"},"
+        "{\"t\":\"label\",\"id\":\"set_fpsv\",\"text\":\"%s\","
+        "\"s\":\"k\"}]}]},",
+        onoff(fps_overlay_enabled()));
+}
 
 static void build(void)
 {
@@ -297,7 +328,7 @@ static void build(void)
 #if PANEL_SIM
     const char *light = "none on this board";
 #else
-    const char *light = s_light ? "on" : "off";
+    const char *light = onoff(s_light);
 #endif
 
     /* Laid out against the smallest panel this project ships (TOUCH.md rule
@@ -441,7 +472,7 @@ static void build(void)
         "{\"t\":\"label\",\"id\":\"set_navv\",\"text\":\"%s\","
         "\"s\":\"k\"}]}]},",
         navbar_mode_name(navbar_mode()));
-
+    n = append_fps_row(n); /* @req UI-33 */
     /* Same row idiom as Navigation above - a button, value on the right,
      * applied at once and the row redrawn to say so. @req UI-18
      *
@@ -1001,6 +1032,13 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
          * UI-18's V_ORIENT above does, for the same reason: nothing here ever
          * told it. See dispatch_verb()'s header comment. */
         *refresh_app = true;
+        ui_settings_show();                 /* redraw, so the row says the new state */
+        return true;
+    }
+    if (!strcmp(verb, V_FPS)) {
+        bool on = !fps_overlay_enabled();
+        fps_overlay_set_enabled(on);
+        panel_pref_fps_store(on);
         ui_settings_show();                 /* redraw, so the row says the new state */
         return true;
     }
