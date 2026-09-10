@@ -28,6 +28,29 @@
  * this file wrote through pluginfs_find()/pluginfs_read() (or a real
  * esp_partition_mmap(), once one exists) and, for an id in the linked set,
  * plug_find(); none of those signatures changed to build this.
+ *
+ * @req PLG-47 closes the gap this file's own note used to name explicitly:
+ * "this receiver writes bytes into PluginFS with no dependency check of any
+ * kind". A begin header may now carry "requires" (plugin ids that must
+ * already be present - in this image's linked set, already installed on
+ * this device, or part of the very same push) and "set" (sibling members
+ * resolving one of those requires must install alongside this one) -
+ * refused, or admitted as one atomic unit via
+ * pluginfs_write_begin_set()/pluginfs_write_resume(), before a single
+ * `data` byte of any member is accepted. See panel_plug_mqtt.c's do_begin()
+ * for the exact checks and pluginfs.h for what the allocator-side calls
+ * guarantee.
+ *
+ * A sibling reserved by a "set" but not yet streamed relies on PluginFS's
+ * own boot-time reclaim scan if its own begin never arrives - it is an
+ * ordinary dirty entry, not tracked by this file's stale-session timeout
+ * (PANEL_MQTT_STALE_US), because no session is open for it until its own
+ * begin starts one. A device that reboots with one stranded reclaims it
+ * exactly like any other interrupted write; one that stays up with a
+ * never-followed-up reservation keeps that space held until it does. Worth
+ * knowing, not a defect this file fixes - the resolution side deciding
+ * *what* set to push already has to publish every member's begin promptly,
+ * the same way a normal single-file push does.
  */
 #include <stdbool.h>
 #include <stddef.h>

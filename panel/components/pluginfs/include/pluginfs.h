@@ -325,20 +325,47 @@
  * - Real `esp_partition_*` I/O. `pluginfs_backend_t` is the seam a real
  *   backend implements; `panel/test/` carries only a host-memory mock,
  *   mirroring how `plugin/host/board/host_board.c` mocks `board.h`.
- * - Wiring into the MQTT plugin receiver or any HTTP install/admission path.
- * - Enforcing precondition 2 above - that belongs to subtask B / the
- *   install-capability wiring, not to this allocator.
- * - A real "halt every running plugin instance" hook: `plug.c` and
- *   `cap_wasm.c` were both searched (reload/evict/unload/halt) and neither
- *   has one - `cap_wasm.c`'s own `wasm_runtime_unload()` calls tear down one
- *   already-loaded module's own runtime state, not "stop everything." Until
- *   a real hook exists, `pluginfs_halt_running_instances_stub()` is exactly
- *   what its name says: a stand-in PluginFS calls before its own internal
- *   defrag attempts, not a wired system call - flagged here so nobody
- *   mistakes the one for the other.
  * - Wiring `pluginfs_verify()` into the module loader. A recommended future
  *   integration point is `cap_wasm.c` calling it before `mmap`-ing a module
  *   for execution; not done here.
+ *
+ * What PLG-47 adds on top of this file
+ * -------------------------------------
+ * The two items this list used to carry - "wiring into the MQTT plugin
+ * receiver" and "a real halt every running plugin instance hook" - are
+ * PLG-47 (`plug.c` / `cap_wasm.c` were searched for reload/evict/unload/halt
+ * and neither had one; `pluginfs_halt_running_instances_stub()` was the
+ * stand-in until now). What PLG-47 actually builds, in the code below:
+ *
+ * - **A real per-entry halt hook.** `pluginfs_halt_running_instances_stub()`
+ *   and the `halt`/`halt_ctx` parameters on `pluginfs_write_begin()` /
+ *   `pluginfs_defragment()` are unchanged - a coarse, best-effort "stop
+ *   everything" called once before a defrag attempt even begins, still
+ *   useful as a first pass. What defrag's own relocation *decision* needs is
+ *   finer: a per-entry, result-bearing "get exclusive access to this one
+ *   plugin's blocks, or tell me you couldn't" - see
+ *   `pluginfs_halt_entry_fn`/`pluginfs_set_halt_entry_hook()` below.
+ *   `compute_defrag_plan()` calls it once for every entry its plan would
+ *   otherwise relocate; a refusal leaves that one entry exactly where it is
+ *   (a fixed obstacle the rest of the plan packs around) rather than failing
+ *   the whole pass - a busy plugin blocking a defrag it did not ask for is
+ *   not "no room", it is "not yet safe to move this one file".
+ * - **Enforcing precondition 2, for the multi-plugin-set case.** Precondition
+ *   2 still says the caller must not call `write_begin()`/`defragment()`
+ *   while a plugin the call might move is unaccounted for - true and
+ *   unchanged. What was missing for PLG-47's own "resolving requires can
+ *   mean installing more than one plugin as a unit" is a way to *place* such
+ *   a set atomically: `pluginfs_write_begin_set()` reserves every member
+ *   before any of them may stream a byte, refusing the whole set rather than
+ *   leaving a partially-satisfied one on flash; `pluginfs_write_resume()` is
+ *   how a caller later opens the actual streaming session for one already-
+ *   reserved member, once its own `data` bytes start arriving over whatever
+ *   transport is pushing them (`panel_plug_mqtt.c` today).
+ *
+ * A real MQTT `requires`/dependency check - which entry a `requires` field
+ * must be checked against, and how a begin header names a multi-member set -
+ * is `panel/main/panel_plug_mqtt.c`'s job, not this file's; PluginFS still
+ * knows nothing about MQTT, JSON, or plugin manifests.
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -460,6 +487,36 @@ typedef struct {
 void pluginfs_halt_running_instances_stub(void *ctx);
 typedef void (*pluginfs_halt_instances_fn)(void *ctx);
 
+/* The real per-entry gate @req PLG-47 builds: called by compute_defrag_plan()
+ * once for every occupied entry its plan would otherwise relocate, before
+ * that entry's blocks are copied anywhere. Returns true when it is now safe
+ * to move this entry's blocks - nothing holds a live mapping into them,
+ * whether because nothing was ever loaded from this plugin_id or because
+ * this call itself got exclusive access by stopping it - false to refuse
+ * relocating this one entry. A false leaves the entry exactly where it is;
+ * defrag packs everything else its plan covers around it as a fixed
+ * obstacle rather than failing the whole pass, and whether/how a stopped
+ * plugin restarts afterward is deliberately not this file's decision (see
+ * PLG-47's own `need`). NULL (the default after mount()) means "nothing in
+ * this image can ever hold such a mapping" - true until a real WAMR loader
+ * exists (PLG-12 is still a gap), and the same behavior every caller before
+ * PLG-47 already got. */
+typedef bool (*pluginfs_halt_entry_fn)(void *ctx, const char *plugin_id);
+
+/* One member of a multi-plugin set resolved together - @req PLG-47,
+ * "resolving requires can mean installing more than one plugin as a unit".
+ * Every pointer is borrowed only for the duration of the
+ * pluginfs_write_begin_set() call that takes an array of these; nothing
+ * keeps them after it returns. expected_sha256 may be NULL, exactly like
+ * pluginfs_write_begin()'s own parameter of the same name. */
+typedef struct {
+    const char    *plugin_id;
+    const char    *filename;
+    uint32_t       total_length;
+    const char    *version;
+    const uint8_t *expected_sha256; /* PLUGINFS_SHA256_LEN bytes, or NULL */
+} pluginfs_set_member_t;
+
 /* An in-flight write session - see "Streaming, not whole-buffer" above.
  * Fully defined here (not opaque) for the same reason pluginfs_t itself is:
  * this file does not hide its own state behind an API boundary anywhere
@@ -496,7 +553,16 @@ typedef struct {
     bool     occ[PLUGINFS_MAX_BLOCKS]; /* rebuilt from entries on every mount; index = absolute block */
     bool     busy;                     /* single-writer reentrancy assertion - see the file header, precondition 1 */
     pluginfs_write_handle_t session;   /* the one write session PluginFS allows open at a time - enforced, see precondition 1 */
+    pluginfs_halt_entry_fn  halt_entry_fn;  /* optional per-entry defrag-relocation gate - @req PLG-47, see pluginfs_set_halt_entry_hook() */
+    void                    *halt_entry_ctx;
 } pluginfs_t;
+
+/* Registers (or clears, with fn NULL) the pluginfs_halt_entry_fn hook -
+ * @req PLG-47. NULL (mount()'s own default, via its memset) is correct for
+ * every caller that has no live-mapping concept of its own, which is every
+ * caller before PLG-47. Not itself a mutating manifest operation: no table
+ * write, and it does not check/take fs->busy. */
+void pluginfs_set_halt_entry_hook(pluginfs_t *fs, pluginfs_halt_entry_fn fn, void *ctx);
 
 /* Erases the table region and writes an empty, valid table at seq 1. Call
  * once before the first pluginfs_mount() of a fresh (or wiped) partition;
@@ -533,6 +599,54 @@ pluginfs_err_t pluginfs_write_begin(pluginfs_t *fs, const char *plugin_id, const
                                      const uint8_t expected_sha256[PLUGINFS_SHA256_LEN],
                                      pluginfs_halt_instances_fn halt, void *halt_ctx,
                                      pluginfs_write_handle_t **out_handle);
+
+/* Reserves every member of `members` (n of them, n <= PLUGINFS_MAX_ENTRIES)
+ * as one atomic admission - @req PLG-47, "resolving requires can mean
+ * installing more than one plugin as a unit". A placement (a dirty manifest
+ * entry, allocated exactly the way pluginfs_write_begin() allocates one) is
+ * committed for every member before this call returns OK; if any member
+ * cannot be placed (even after alloc_run()'s own one-defrag-retry, per
+ * member, exactly as write_begin() would attempt), every reservation this
+ * call already made is rolled back and it returns that member's error -
+ * never a partially-reserved set left on flash.
+ *
+ * Every member here is a fresh install: a plugin_id already occupied, or
+ * named twice in the same `members` array, is rejected (PLUGINFS_ERR_INVALID)
+ * before anything is reserved. That is the case PLG-47 actually asks this
+ * for - a missing dependency installed alongside the one requested - not a
+ * general multi-item transaction API; an update mixed into a set goes
+ * through pluginfs_write_begin() on its own, as today.
+ *
+ * This call does not itself open a streaming session for any member - see
+ * pluginfs_write_resume() for that, once a given member's own `data` bytes
+ * start arriving. fs->busy is held only for the duration of this call, not
+ * across it: the reservations it leaves behind are ordinary dirty entries,
+ * reclaimed by the next mount's boot-time scan exactly like any other, if
+ * nothing ever resumes them. */
+pluginfs_err_t pluginfs_write_begin_set(pluginfs_t *fs, const pluginfs_set_member_t *members, size_t n,
+                                         pluginfs_halt_instances_fn halt, void *halt_ctx);
+
+/* An entry currently reserved (dirty, not yet occupied) for plugin_id - a
+ * pluginfs_write_begin_set() member not yet streamed - or NULL if none.
+ * Distinct from pluginfs_find(), which only ever returns a settled
+ * (occupied) entry; a caller uses this one to tell "already reserved,
+ * resume it" from "needs a fresh reservation". @req PLG-47 */
+const struct plugstore_entry *pluginfs_find_reserved(const pluginfs_t *fs, const char *plugin_id);
+
+/* Binds an already-reserved (dirty, from a prior pluginfs_write_begin_set())
+ * entry to a streaming session - the second half of pluginfs_write_begin(),
+ * with the allocation step already done and already committed. @req PLG-47
+ *
+ * PLUGINFS_ERR_NOTFOUND if plugin_id names no such reservation (see
+ * pluginfs_find_reserved()) - nothing to resume. Otherwise behaves exactly
+ * like a fresh pluginfs_write_begin(): PLUGINFS_ERR_BUSY if a session is
+ * already open, and on success `*out_handle` is a handle
+ * write_chunk()/write_end()/write_abort() accept exactly as they would one
+ * write_begin() produced. Always a fresh install (old_idx -1) - see
+ * pluginfs_write_begin_set()'s own comment on why every set member is one. */
+pluginfs_err_t pluginfs_write_resume(pluginfs_t *fs, const char *plugin_id,
+                                      const uint8_t expected_sha256[PLUGINFS_SHA256_LEN],
+                                      pluginfs_write_handle_t **out_handle);
 
 /* Appends `len` bytes at the session's current cursor. Rejects
  * (PLUGINFS_ERR_INVALID) rather than overflowing any internal arithmetic if

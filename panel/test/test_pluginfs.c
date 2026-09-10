@@ -107,6 +107,27 @@ static pluginfs_err_t write_whole(pluginfs_t *fs, const char *id, const char *fi
     return pluginfs_write_end(fs, h);
 }
 
+/* Builds the fragmentation shape three tests need (@req PLG-47's set/halt-
+ * entry-hook tests, all against TEST_TOTAL_BLOCKS/PLUGINFS_RESERVE_PCT_DEFAULT):
+ * a[2,4) b[4,6) c[6,8) d[8,10) fl[10,16), then removes b and d, leaving two
+ * separate 2-block gaps - the same shape
+ * test_defrag_triggers_on_fragmentation() already proves triggers a defrag
+ * for a 3-block request that neither gap alone can satisfy. */
+static void build_abcd_fl_fragmented(pluginfs_mock_t *m, pluginfs_t *fs) {
+    fresh(m, fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t b2[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(b2, sizeof(b2), 60);
+    uint8_t filler[PLUGINFS_BLOCK_SIZE * 6];
+    fill_pattern(filler, sizeof(filler), 61);
+    CHECK_EQ(write_whole(fs, "a", "a.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(write_whole(fs, "b", "b.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(write_whole(fs, "c", "c.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(write_whole(fs, "d", "d.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(write_whole(fs, "fl", "fl.bin", filler, sizeof(filler), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_remove(fs, "b"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_remove(fs, "d"), PLUGINFS_OK);
+}
+
 /* ---- an independent CRC32 (same standard polynomial), used only to
  * hand-craft table pages - deliberately not shared code with pluginfs.c's
  * own crc32_compute(). ---- */
@@ -812,6 +833,281 @@ static void test_trusted_survives_defrag_relocation(void) {
     pluginfs_mock_free(&m);
 }
 
+/* ================= PLG-47: multi-member sets and the live-mapping hook ================= */
+
+/* Streams a whole file into a session pluginfs_write_resume() already
+ * opened - the resume-side counterpart of write_whole() above, which always
+ * opens its own session via pluginfs_write_begin(). */
+static pluginfs_err_t stream_whole(pluginfs_t *fs, pluginfs_write_handle_t *h,
+                                    const void *data, uint32_t len) {
+    pluginfs_err_t err = pluginfs_write_chunk(fs, h, data, len);
+    if (err != PLUGINFS_OK) {
+        pluginfs_write_abort(fs, h);
+        return err;
+    }
+    return pluginfs_write_end(fs, h);
+}
+
+static void test_write_begin_set_reserves_every_member_before_any_streams(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT); /* usable 14 blocks */
+    uint8_t da[PLUGINFS_BLOCK_SIZE * 2], db[PLUGINFS_BLOCK_SIZE * 3];
+    fill_pattern(da, sizeof(da), 50);
+    fill_pattern(db, sizeof(db), 51);
+
+    pluginfs_set_member_t members[2] = {
+        { "dep-a", "dep-a.wasm", sizeof(da), "1", NULL },
+        { "dep-b", "dep-b.wasm", sizeof(db), "1", NULL },
+    };
+    uint32_t writes_before = m.table_header_writes;
+    CHECK_EQ(pluginfs_write_begin_set(&fs, members, 2, NULL, NULL), PLUGINFS_OK);
+    /* Exactly one table write reserves both members at once - not one per
+     * member. Nothing here is fragmented (a fresh partition), so this is
+     * the plain first-fit-stages-cleanly path with no defrag involved. */
+    CHECK_EQ(m.table_header_writes, writes_before + 1);
+    /* Not yet occupied, not yet found by the ordinary lookup - a
+     * reservation, not an install. */
+    CHECK(pluginfs_find(&fs, "dep-a") == NULL);
+    CHECK(pluginfs_find(&fs, "dep-b") == NULL);
+    CHECK(pluginfs_find_reserved(&fs, "dep-a") != NULL);
+    CHECK(pluginfs_find_reserved(&fs, "dep-b") != NULL);
+    /* Reservations do not overlap - two real, distinct block runs.
+     * ranges_overlap() itself is pluginfs.c-internal (static); this is the
+     * same a_start<b_end && b_start<a_end test written out locally. */
+    const struct plugstore_entry *ra = pluginfs_find_reserved(&fs, "dep-a");
+    const struct plugstore_entry *rb = pluginfs_find_reserved(&fs, "dep-b");
+    if (ra && rb) {
+        uint32_t a_start = ra->start_block, a_end = a_start + ra->block_count;
+        uint32_t b_start = rb->start_block, b_end = b_start + rb->block_count;
+        CHECK(!(a_start < b_end && b_start < a_end));
+    }
+
+    /* Streaming each member via resume() finishes the install exactly like
+     * an ordinary write_begin()/chunk/end session would. */
+    pluginfs_write_handle_t *ha = NULL, *hb = NULL;
+    CHECK_EQ(pluginfs_write_resume(&fs, "dep-a", NULL, &ha), PLUGINFS_OK);
+    CHECK_EQ(stream_whole(&fs, ha, da, sizeof(da)), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_resume(&fs, "dep-b", NULL, &hb), PLUGINFS_OK);
+    CHECK_EQ(stream_whole(&fs, hb, db, sizeof(db)), PLUGINFS_OK);
+
+    CHECK(pluginfs_find(&fs, "dep-a") != NULL);
+    CHECK(pluginfs_find(&fs, "dep-b") != NULL);
+    CHECK_EQ(pluginfs_verify(&fs, "dep-a"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "dep-b"), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+/* PLG-47's own accepted-when: "a set where only some members fit is refused
+ * as a whole, not partially applied." Constructs a real two-member set where
+ * the first member alone would fit comfortably and the second cannot fit at
+ * all (even after defrag, since there simply is not enough aggregate usable
+ * space), and checks that NEITHER member is left reserved afterward - the
+ * partial-application failure mode this call exists to prevent. */
+static void test_write_begin_set_all_or_nothing_on_partial_fit(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT); /* usable 14 blocks total */
+
+    pluginfs_set_member_t members[2] = {
+        { "small", "small.wasm", PLUGINFS_BLOCK_SIZE * 2, "1", NULL },   /* 2 blocks - fits alone, easily */
+        { "huge",  "huge.wasm",  PLUGINFS_BLOCK_SIZE * 20, "1", NULL },  /* 20 blocks - more than the whole usable region */
+    };
+    uint32_t writes_before = m.table_header_writes;
+    CHECK_EQ(pluginfs_write_begin_set(&fs, members, 2, NULL, NULL), PLUGINFS_ERR_NOSPACE);
+    /* "huge" alone could never fit (could_ever_fit()), refused in the
+     * up-front validation pass - before fs->busy is even taken, let alone
+     * anything staged or committed. Nothing reserved for either id. */
+    CHECK(pluginfs_find_reserved(&fs, "small") == NULL);
+    CHECK(pluginfs_find_reserved(&fs, "huge") == NULL);
+    CHECK(pluginfs_find(&fs, "small") == NULL);
+    CHECK(pluginfs_find(&fs, "huge") == NULL);
+    CHECK_EQ(pluginfs_free_blocks(&fs), 14u); /* exactly as before the call - nothing consumed */
+    /* Zero table writes - PLG-47's own admission check stages the whole
+     * batch in memory and commits at most once; a set refused this early
+     * never reaches even that one commit. */
+    CHECK_EQ(m.table_header_writes, writes_before);
+    /* fs is usable again immediately - not left busy or half-open. */
+    uint8_t one[1] = { 1 };
+    CHECK_EQ(write_whole(&fs, "after", "after.bin", one, 1, "1", NULL), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+/* Two members that would each individually fit somewhere, but not together -
+ * the true "genuinely out of aggregate space" refusal (mirrors
+ * test_reject_genuinely_full_even_after_defrag()'s single-item shape),
+ * refused with zero table writes and no defrag even attempted, since
+ * summing the need up front is cheaper than ever finding out the hard way. */
+static void test_write_begin_set_aggregate_shortage_refused_with_no_writes(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT); /* usable 14 blocks */
+
+    pluginfs_set_member_t members[2] = {
+        { "big-a", "big-a.wasm", PLUGINFS_BLOCK_SIZE * 8, "1", NULL }, /* 8 blocks - fits alone */
+        { "big-b", "big-b.wasm", PLUGINFS_BLOCK_SIZE * 8, "1", NULL }, /* 8 blocks - fits alone, but 8+8=16 > 14 usable */
+    };
+    uint32_t writes_before = m.table_header_writes;
+    CHECK_EQ(pluginfs_write_begin_set(&fs, members, 2, NULL, NULL), PLUGINFS_ERR_NOSPACE);
+    CHECK_EQ(m.table_header_writes, writes_before); /* no defrag attempted - genuinely too large in aggregate */
+    CHECK(pluginfs_find_reserved(&fs, "big-a") == NULL);
+    CHECK(pluginfs_find_reserved(&fs, "big-b") == NULL);
+    pluginfs_mock_free(&m);
+}
+
+/* The fragmentation-caused retry path: two gaps too small individually for
+ * what this batch needs, exactly the shape
+ * test_defrag_triggers_on_fragmentation() already proves triggers a single
+ * item's defrag, now driving pluginfs_write_begin_set()'s own one-defrag-
+ * and-retry-the-whole-batch-once path instead. */
+static void test_write_begin_set_defrags_once_then_succeeds(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    build_abcd_fl_fragmented(&m, &fs); /* two 2-block gaps; largest contiguous run is 2 */
+
+    /* member[0] needs 3 blocks - fits in neither 2-block gap alone, so
+     * staging fails on the very first member and a real defrag runs before
+     * anything is retried. */
+    pluginfs_set_member_t members[2] = {
+        { "e1", "e1.wasm", PLUGINFS_BLOCK_SIZE * 3, "1", NULL },
+        { "e2", "e2.wasm", PLUGINFS_BLOCK_SIZE * 1, "1", NULL },
+    };
+    uint32_t writes_before = m.table_header_writes;
+    CHECK_EQ(pluginfs_write_begin_set(&fs, members, 2, NULL, NULL), PLUGINFS_OK);
+    /* plan-commit + final-commit (the one real defrag pass) + the one
+     * reservation commit for both members at once = exactly 3, regardless
+     * of the batch having two members. */
+    CHECK_EQ(m.table_header_writes, writes_before + 3);
+    CHECK(pluginfs_find_reserved(&fs, "e1") != NULL);
+    CHECK(pluginfs_find_reserved(&fs, "e2") != NULL);
+    CHECK_EQ(pluginfs_verify(&fs, "a"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "c"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "fl"), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+static void test_write_begin_set_rejects_duplicate_or_already_occupied(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t one[1] = { 7 };
+    CHECK_EQ(write_whole(&fs, "existing", "e.bin", one, 1, "1", NULL), PLUGINFS_OK);
+
+    pluginfs_set_member_t dup[2] = {
+        { "x", "x.wasm", 1, "1", NULL },
+        { "x", "x.wasm", 1, "1", NULL }, /* same id twice */
+    };
+    uint32_t writes_before = m.table_header_writes;
+    CHECK_EQ(pluginfs_write_begin_set(&fs, dup, 2, NULL, NULL), PLUGINFS_ERR_INVALID);
+    CHECK_EQ(m.table_header_writes, writes_before); /* refused before anything was reserved */
+
+    pluginfs_set_member_t already[1] = {
+        { "existing", "e2.wasm", 1, "1", NULL }, /* already occupied - not a fresh install */
+    };
+    CHECK_EQ(pluginfs_write_begin_set(&fs, already, 1, NULL, NULL), PLUGINFS_ERR_INVALID);
+    CHECK_EQ(m.table_header_writes, writes_before);
+    pluginfs_mock_free(&m);
+}
+
+static void test_write_resume_rejects_unreserved_id(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    pluginfs_write_handle_t *h = NULL;
+    CHECK_EQ(pluginfs_write_resume(&fs, "nothing-reserved-this", NULL, &h), PLUGINFS_ERR_NOTFOUND);
+    pluginfs_mock_free(&m);
+}
+
+/* A halt-entry hook that refuses to let a named plugin id's blocks move -
+ * the host-tier stand-in for "something holds a live WAMR mapping into
+ * this", the same way this whole file stands in for real flash. */
+static bool refuse_one_ctx_id(void *ctx, const char *plugin_id) {
+    const char *refuse = (const char *) ctx;
+    return strcmp(plugin_id, refuse) != 0; /* true (movable) for everyone but the refused id */
+}
+
+static int g_halt_entry_calls;
+static bool counting_refuse_one(void *ctx, const char *plugin_id) {
+    g_halt_entry_calls++;
+    return refuse_one_ctx_id(ctx, plugin_id);
+}
+
+/* PLG-47's own accepted-when: "a plugin holding a live zero-copy mapping
+ * into a block defrag needs to relocate is stopped before that block moves;
+ * defrag never relocates a block still mapped." Builds the exact
+ * fragmentation shape test_defrag_triggers_on_fragmentation() already proves
+ * triggers a defrag and would normally free a contiguous 3-block run, then
+ * registers a hook that refuses to let "c" move. "c" sits between the two
+ * gaps this defrag would otherwise merge, so refusing it is not a free
+ * lunch: the installing write_begin() for "e" still fails with NOSPACE
+ * (the two gaps stay separate, never merging into the 3-block run "e"
+ * needs) - the honest consequence of "cannot get exclusive access", not a
+ * best-effort partial success. What the hook does buy: "c"'s blocks
+ * genuinely never move, even though "fl" (not refused) still does as part
+ * of the same attempted pass, and every entry's bytes stay intact either
+ * way - a refused relocation is not a corrupted one. */
+static void test_halt_entry_hook_stops_defrag_from_relocating_mapped_entry(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    build_abcd_fl_fragmented(&m, &fs);
+    uint16_t c_start_before = pluginfs_find(&fs, "c")->start_block;
+    g_halt_entry_calls = 0;
+    pluginfs_set_halt_entry_hook(&fs, counting_refuse_one, (void *) "c");
+
+    uint8_t three[PLUGINFS_BLOCK_SIZE * 3];
+    fill_pattern(three, sizeof(three), 62);
+    /* "c" pinned in between the two gaps means they can never merge into
+     * one 3-block run - the request genuinely cannot be satisfied, and
+     * says so, rather than moving "c" anyway to make it work. */
+    CHECK_EQ(write_whole(&fs, "e", "e.bin", three, sizeof(three), "1", NULL), PLUGINFS_ERR_NOSPACE);
+
+    CHECK(g_halt_entry_calls >= 1); /* the hook was actually consulted */
+    const struct plugstore_entry *c = pluginfs_find(&fs, "c");
+    CHECK(c != NULL);
+    if (c) {
+        CHECK_EQ(c->start_block, c_start_before); /* refused - never moved */
+    }
+    /* "fl" was not refused, and the plan still moved it as part of the same
+     * attempted pass even though the overall request ultimately failed -
+     * defrag is a real attempt, not a speculative dry run. Every entry's
+     * bytes stay intact regardless. */
+    const struct plugstore_entry *fl = pluginfs_find(&fs, "fl");
+    CHECK(fl != NULL);
+    if (fl) {
+        CHECK(fl->start_block != 10); /* moved, since fl was allowed to */
+    }
+    CHECK_EQ(pluginfs_verify(&fs, "a"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "c"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "fl"), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+/* The hook is optional and additive: registering one that allows every
+ * relocation reproduces test_defrag_triggers_on_fragmentation()'s own
+ * result exactly - "e" still installs by triggering a defrag that moves
+ * both fragmented entries, same as with no hook at all. */
+static bool allow_everyone(void *ctx, const char *plugin_id) {
+    (void) ctx; (void) plugin_id;
+    return true;
+}
+
+static void test_halt_entry_hook_allowing_everyone_matches_no_hook(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    build_abcd_fl_fragmented(&m, &fs);
+    pluginfs_set_halt_entry_hook(&fs, allow_everyone, NULL);
+
+    uint8_t three[PLUGINFS_BLOCK_SIZE * 3];
+    fill_pattern(three, sizeof(three), 72);
+    CHECK_EQ(write_whole(&fs, "e", "e.bin", three, sizeof(three), "1", NULL), PLUGINFS_OK);
+    /* "a" (2 blocks) was already exactly at the front and never needed to
+     * move; "c" compacts in right behind it - the same result the no-hook
+     * case (test_defrag_triggers_on_fragmentation()) produces, since
+     * allowing everyone is exactly the "no hook" default's own behavior. */
+    CHECK_EQ(pluginfs_find(&fs, "c")->start_block, (uint16_t) (PLUGINFS_TABLE_PAGES + 2));
+    pluginfs_mock_free(&m);
+}
+
 static void test_defrag_invariant_query_and_refusal(void) {
     pluginfs_mock_t m;
     pluginfs_t fs;
@@ -1012,6 +1308,15 @@ int main(void) {
     test_trusted_survives_defrag_relocation();
     test_defrag_invariant_query_and_refusal();
     test_remove_frees_blocks();
+
+    test_write_begin_set_reserves_every_member_before_any_streams();
+    test_write_begin_set_all_or_nothing_on_partial_fit();
+    test_write_begin_set_aggregate_shortage_refused_with_no_writes();
+    test_write_begin_set_defrags_once_then_succeeds();
+    test_write_begin_set_rejects_duplicate_or_already_occupied();
+    test_write_resume_rejects_unreserved_id();
+    test_halt_entry_hook_stops_defrag_from_relocating_mapped_entry();
+    test_halt_entry_hook_allowing_everyone_matches_no_hook();
 
     sweep_torn_writes(TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, op_install, NULL, NULL, 0);
     sweep_torn_writes(TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, op_streaming_multi_chunk, NULL, NULL, 0);
