@@ -119,9 +119,19 @@ def _jscpd_bin():
 
 
 def _run(root, files, out_dir, baseline=None, update_baseline=False):
-    """Run jscpd over `files` (relative to `root`); the JSON report, parsed."""
+    """Run jscpd over `files` (relative to `root`); the JSON report, parsed.
+
+    `--workers 1` is load-bearing, not a performance knob: jscpd's default
+    is "auto", sized off the running machine's core count, and which of
+    several occurrences sharing one fingerprint gets recorded as the
+    baseline's "first" varies with how many workers raced to find it -
+    confirmed directly: a tinylab (16 cores) and this CI's `ubuntu` runner
+    (500m CPU, ci-runners/ubuntu-runner.yml) produced two different clone
+    pairings, and therefore two different `record`s, for the identical
+    committed tree. One worker makes the scan (and so the baseline it
+    produces) reproducible regardless of which machine runs it."""
     cmd = [_jscpd_bin(), "--format", FORMATS, "--formats-exts", FORMATS_EXTS,
-           "-k", str(MIN_TOKENS), "-l", str(MIN_LINES),
+           "-k", str(MIN_TOKENS), "-l", str(MIN_LINES), "--workers", "1",
            "--reporters", "json", "-o", str(out_dir), "--silent"]
     if baseline is not None:
         cmd += ["--baseline", str(baseline)]

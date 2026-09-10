@@ -51,6 +51,16 @@ $CC -o "$OUT/test_cap_keep" test_cap_keep.c ../host/fakes/fake_cap_keep.c \
     -I../caps/cap_keep/include -I../host/shim -I../host/fakes
 run test_cap_keep
 
+# real_cap_keep.c: a real file per key under a sandboxed directory, in place
+# of NVS. Its own properties test_cap_keep.c cannot check against the fake -
+# a key is a path component here, so a traversal in one has to be refused,
+# and the quota arithmetic has to land on the same byte the fake and NVS
+# tiers do.
+$CC -o "$OUT/test_cap_keep_real" test_cap_keep_real.c \
+    ../host/real/real_cap_keep.c \
+    -I../caps/cap_keep/include -I../host/shim
+run test_cap_keep_real
+
 # PLG-45: the `ssdp` capability, unfaked, against a real UDP responder on
 # loopback - a real reply's shape, a lossy responder recovered by retry, and
 # a responder answering every retry reported once, not three times.
