@@ -27,7 +27,8 @@
     "calculator",
     "upnp-av",
     "sonos-remote",
-    "samsung-tv"
+    "samsung-tv",
+    "mqtt-link"
   ],
   "sets": [
     {

@@ -157,10 +157,69 @@ def test_a_commit_that_only_touches_panel_moves_the_version():
           f"{first} / {third} / set {sid}")
 
 
+def _write(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj))
+
+
+def _assert_duplicate_refused(name, dup_key, write_pair):
+    """Point plugc at a scratch tree, write_pair() a colliding manifest
+    pair into it, and check plugc.load() refuses naming `dup_key`. Shared
+    by both cases below so the PLUGINS/CAPS monkeypatch and its restore
+    live in exactly one place - two hand-written copies of this is how one
+    of them ends up restoring the wrong attribute unnoticed."""
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        old_plugins, old_caps = plugc.PLUGINS, plugc.CAPS
+        plugc.PLUGINS, plugc.CAPS = t / "plugins", t / "caps"
+        try:
+            write_pair(t)
+            plugc.load()
+            check(name, False, "load() returned instead of raising")
+        except plugc.Refused as e:
+            check(name, dup_key in str(e), str(e))
+        finally:
+            plugc.PLUGINS, plugc.CAPS = old_plugins, old_caps
+
+
+def test_a_duplicate_plugin_id_or_capability_name_is_refused():
+    """plugc.load() reads plugin/plugins/*/plugin.json and
+    plugin/caps/*/capability.json into dicts keyed by id and by name. Two
+    sources claiming the same key used to be decided by glob order, not by
+    anyone's intent, silently: the composer's own resolution, the generated
+    set plug_find() searches on a real board, and this file's own catalogue
+    would each have kept whichever manifest sorted last and dropped the
+    other with no signal. Built here rather than against the real tree -
+    the real tree has no duplicate to exercise, by construction, and should
+    not grow one just to be a fixture."""
+    def two_plugins(t):
+        _write(t / "plugins" / "a" / "plugin.json", {"id": "dup", "version": "0.1.0"})
+        _write(t / "plugins" / "b" / "plugin.json", {"id": "dup", "version": "0.1.0"})
+
+    def two_caps(t):
+        cap = {"name": "dup.cap", "version": "1.0.0", "component": "x",
+               "header": "x.h", "exposes": []}
+        _write(t / "caps" / "a" / "capability.json", cap)
+        _write(t / "caps" / "b" / "capability.json", cap)
+
+    _assert_duplicate_refused(
+        "two plugin.json files naming the same id are refused", "dup", two_plugins)
+    _assert_duplicate_refused(
+        "two capability.json files naming the same capability are refused",
+        "dup.cap", two_caps)
+
+    # And the real tree, unpatched, still loads clean - the point of the
+    # check above is a refusal on a deliberately broken fixture, not a
+    # standing refusal on this repo's own plugins.
+    plugc.load()
+    check("the real tree has no such collision", True)
+
+
 def main():
     for fn in (test_the_channel_names_what_the_image_says,
                test_an_image_of_another_set_is_refused,
-               test_a_commit_that_only_touches_panel_moves_the_version):
+               test_a_commit_that_only_touches_panel_moves_the_version,
+               test_a_duplicate_plugin_id_or_capability_name_is_refused):
         print(f"{fn.__name__}:")
         fn()
     print()
