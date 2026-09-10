@@ -1142,6 +1142,7 @@ bool panel_orient_live_capable(const panel_config_t *c)
  * s_panel, s_touch and s_lv_disp are panel_display_start()'s own statics,
  * which is exactly the scope this belongs in: nothing outside this file has
  * ever had a live handle to any of them. */
+/* @glass-hazard UI-18 prior:#302,#411,#413: this live-apply path (and round_area()/dma_chunk_lines() downstream of it) has produced a rotation bug on real glass through four prior "completed" attempts; every attempt was green on host/QEMU tests. See REG-6; retag or remove once a fix is glass-confirmed. */
 esp_err_t panel_orient_apply_live(bool swap_xy, bool mirror_x, bool mirror_y)
 {
     if (!panel_orient_live_capable(&s_cfg)) {

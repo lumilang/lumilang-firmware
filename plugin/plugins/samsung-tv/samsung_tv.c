@@ -510,6 +510,7 @@ static void set_chan(chan_t c)
  * than on this call's own frame: tick() runs this on lvgl_task, whose
  * 12288-byte stack UI-15's own virtualised-scroll path already spends in
  * full - not a budget a one-shot HTTP body should also draw 4 KB from. */
+/* @glass-hazard PLG-19: this 1024B body[] used to reject the real TV's 1276B reply, silent "no TVs found" - the host mock (mock_tv.py, hand-authored from one 2026-08-31 measurement, not a store/-or-sonos-remote/-style governed record/redact/check capture per plugin/host/fixtures/README.md) never caught it as the real device's response grew; fixed above (#459) by growing the buffer and citing the real numbers. See REG-6. */
 static bool tv_info(const char *ip)
 {
     char url[64];

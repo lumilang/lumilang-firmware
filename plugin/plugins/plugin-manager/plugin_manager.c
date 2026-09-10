@@ -199,6 +199,7 @@ static const char *trouble(esp_err_t err)
     }
 }
 
+/* @glass-hazard OTA-3: a failed refetch here used to never clear s_job.nsets/sets, so tick() copied stale, still-tappable rows onto a new failure note - found 2026-09-02, confirmed on the real board's up/log on 2026-09-10 and fixed the same day (PLG-20, #457); kept because host/QEMU tests missed it and only glass caught it. See REG-6. */
 static void fetch_job(void *arg)
 {
     (void) arg;
@@ -351,6 +352,7 @@ static esp_err_t init(void)
 
 /* Opened: ask the store, so the panel shows what is on offer without anyone
  * having to know there is a reload button. */
+/* @glass-hazard OTA-3: still an unconditional copy of fetch_job()'s snapshot, but no longer a stale one on a FAILED refetch now that fetch_job()'s nsets=0 fix (PLG-20, #457) runs first - same incident as fetch_job()'s marker, the other half of the same bug. See REG-6. */
 static void tick(void)
 {
     if (s_ui.phase == IDLE) {

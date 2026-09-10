@@ -914,6 +914,7 @@ void ui_settings_show(void)
  * open. No restart, because panel_orient_live_capable() is what decided
  * whether this row exists at all (build(), above); a tap only ever reaches
  * this handler on a board that already said yes. @req UI-18 */
+/* @glass-hazard UI-18 prior:#302,#411,#413: rotation still reproduces on real glass after four prior "completed" attempts (plug_refresh(NULL), two source-level investigations, a shipped invalidate-calls fix later reverted as confirmed not to fix it) - every one green on host/QEMU, none resolving on the board. See REG-6; retag or remove once a fix is glass-confirmed. */
 static void dispatch_verb_orient(bool *refresh_app)
 {
     /* Asked of the live panel, not of storage. panel_config_load() would
