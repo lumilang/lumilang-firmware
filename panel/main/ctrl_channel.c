@@ -191,6 +191,11 @@ static volatile bool s_tree_requested;
 static volatile bool s_next_app;
 static volatile bool s_recycler;
 
+/* Set by health_log_cb() (the esp_timer task), serviced by ctrl_service()
+ * on the LVGL task - the same deferral SCROLL's own comment below states
+ * the rule for. @req DEV-14 */
+static volatile bool s_health_log_due;
+
 /* PLUGSTART/PLUGSTOP, deferred the way TREE and SCROLLTO are. @req PLG-37
  *
  * Not because they are slow but because of what they touch: stopping the app
@@ -495,6 +500,29 @@ void ctrl_service(void)
 
     sim_control_service();
 
+    /* health_log_cb() (the esp_timer task) only sets the flag; the actual
+     * ctrl_health()/lv_mem_monitor() call happens here, on the LVGL task -
+     * see health_log_cb()'s own comment for why the split exists at all.
+     * Ahead of the early-return below: this flag is not part of that
+     * gate's deferred-verb bookkeeping. */
+    if (s_health_log_due) {
+        s_health_log_due = false;
+        /* 192 -> 288 -> 320 -> 416: `version` is up to 31 characters and
+         * `target` up to 8, `ota_push` up to 10, and the numeric half of
+         * this line already reached ~180 on a board with PSRAM. A health
+         * line that does not fit is a health line that is not printed at
+         * all - ctrl_health() returns false rather than truncating - so
+         * the buffer moves with the payload. The last step is UI-21's four
+         * watermarks: four names and four uint32 at their full width is 88
+         * characters, and 320 had about 130 spare on the widest line
+         * observed, which is not enough to be sure of.
+         * @req DEV-14 @req UI-21 */
+        char line[416];
+        if (ctrl_health(line, sizeof(line))) {
+            ESP_LOGI(TAG, "%s", line);
+        }
+    }
+
     if (!s_next_app && !s_scroll_pending && !s_tree_requested && !s_plug_op &&
         !s_recycler) {
         return;
@@ -767,22 +795,30 @@ bool ctrl_health(char *out, size_t n)
 #endif
 static esp_timer_handle_t s_health_log_timer;
 
+/* esp_timer_create() below names no dispatch_method, so this runs on
+ * ESP-IDF's own esp_timer service task - a task of its own, not the LVGL
+ * one. lv_mem_monitor() (inside ctrl_health()) walks LVGL's pool with no
+ * lock, the same way every other lv_* call in this file would if it were
+ * reached off the LVGL task; every verb that reaches one already defers to
+ * ctrl_service() for exactly that reason (see SCROLL's comment above
+ * s_scroll_pending: "LVGL is not thread-safe from there"). This callback
+ * used to call ctrl_health() straight from here - the one lv_* call site
+ * in the file that did not follow that rule.
+ *
+ * hypothesis: issue #383 (Guru Meditation, Load access fault inside
+ * tlsf_walk_pool, ~30-90s after boot) is this - an esp_timer-task walk of
+ * the tlsf pool racing the LVGL task's own concurrent alloc/free. Not
+ * confirmed by a reproduced crash + addr2line: an idle QEMU boot of the
+ * affected plugin set and one driven with continuous face-swipe churn (to
+ * force LVGL-side alloc/free during the walk) both ran 5+ minutes past the
+ * reported window with no crash in this lab session. Landing on the
+ * strength of the violation itself - it is real regardless of whether it
+ * is #383's cause, since it matches this file's own documented rule
+ * exactly - not on a confirmed repro. @req DEV-14 */
 static void health_log_cb(void *arg)
 {
     (void) arg;
-    /* 192 -> 288 -> 320 -> 416: `version` is up to 31 characters and `target`
-     * up to 8, `ota_push` up to 10, and the numeric half of this line already
-     * reached ~180 on a board with PSRAM. A health line that does not fit is
-     * a health line that is not printed at all - ctrl_health() returns false
-     * rather than truncating - so the buffer moves with the payload. The last
-     * step is UI-21's four watermarks: four names and four uint32 at their
-     * full width is 88 characters, and 320 had about 130 spare on the widest
-     * line observed, which is not enough to be sure of.
-     * @req DEV-14 @req UI-21 */
-    char line[416];
-    if (ctrl_health(line, sizeof(line))) {
-        ESP_LOGI(TAG, "%s", line);
-    }
+    s_health_log_due = true;
 }
 
 /* ---------- command parsing ---------- */
