@@ -22,6 +22,8 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include "freertos/FreeRTOS.h"
+
 /* Room for the verbs a real agent claims, with headroom for a second plugin
  * that wants a few. A fixed table because the alternative is a heap
  * allocation on a path that runs once per plugin at boot, and a device that
@@ -197,6 +199,18 @@ bool cap_control_replies_to(cap_control_reply_fn fn, void *ctx)
     if (!fn) {
         return false;
     }
+#if defined(__ANDROID__)
+    /* bionic has no fopencookie()/cookie_io_functions_t (a glibc/newlib
+     * extension, PLG-13's own comment above says so) - there is no portable
+     * per-task stdout tee to build this on here. The only caller PLG-52
+     * added reach for is mqtt-link, which the Android POC does not compose
+     * (android/mkapk.py's default set is launcher+calculator+samsung-tv+
+     * clock-faces), so this path is unreached on this build, not silently
+     * broken on it; false is the same "could not bind replies" outcome the
+     * caller already handles when calloc() fails on every other platform. */
+    (void) ctx;
+    return false;
+#else
     sink_t *s = calloc(1, sizeof(*s));
     if (!s) {
         return false;
@@ -227,6 +241,7 @@ bool cap_control_replies_to(cap_control_reply_fn fn, void *ctx)
         s_sinks[s_n_sinks++] = f;
     }
     return true;
+#endif
 }
 
 /* This task's sink, for the one thing the tee cannot see on its own.
@@ -272,11 +287,11 @@ void cap_control_note(const char *fmt, ...)
  * "mqtt up as <id>" is bounded by what a broker will accept as a topic
  * component. Not the 64 above - that one is a console line and this one is a
  * settings row's value, which shares 320 pixels with its label. @req NET-3 */
-#define LINK_MAX 48
+#define CAP_CONTROL_LINK_MAX 48
 
 /* Empty rather than a flag: this is the "nothing has been said" state, and
  * cap_control_link_get() answers NULL for it. */
-static char s_link[LINK_MAX];
+static char s_link[CAP_CONTROL_LINK_MAX];
 
 void cap_control_link_set(const char *fmt, ...)
 {
@@ -297,7 +312,7 @@ void cap_control_link_set(const char *fmt, ...)
      * generation, and a mutex in a cap that a plugin's task calls and the
      * host tier compiles unchanged is more machinery than a torn status
      * line justifies. */
-    char next[LINK_MAX] = {0};
+    char next[CAP_CONTROL_LINK_MAX] = {0};
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(next, sizeof(next), fmt, ap);
@@ -312,12 +327,9 @@ void cap_control_link_set(const char *fmt, ...)
      * pulled down (DEV-9), which is an expensive failure to trace back to a
      * quote in a device id. Bounded here, once, rather than escaped at each
      * reader: this is a status line and not a name, so a byte that cannot be
-     * shown has nothing to preserve. */
-    for (char *c = next; *c; c++) {
-        if (*c < 0x20 || *c > 0x7e || *c == '"' || *c == '\\') {
-            *c = '.';
-        }
-    }
+     * shown has nothing to preserve. In place: cap_control_json_safe() only
+     * ever reads the byte it is about to write. */
+    cap_control_json_safe(next, sizeof(next), next);
 
     memcpy(s_link, next, sizeof(next));
 }
@@ -325,4 +337,28 @@ void cap_control_link_set(const char *fmt, ...)
 const char *cap_control_link_get(void)
 {
     return s_link[0] ? s_link : NULL;
+}
+
+void cap_control_json_safe(char *out, size_t n, const char *in)
+{
+    size_t i = 0;
+    for (; in && in[i] && i + 1 < n; i++) {
+        char c = in[i];
+        out[i] = (c < 0x20 || c > 0x7e || c == '"' || c == '\\') ? '.' : c;
+    }
+    out[i] = '\0';
+}
+
+/* One mutex for every caller of the pair below - see cap_control.h's own
+ * comment for why one is enough. */
+static portMUX_TYPE s_critical_mux = portMUX_INITIALIZER_UNLOCKED;
+
+void cap_control_critical_enter(void)
+{
+    portENTER_CRITICAL(&s_critical_mux);
+}
+
+void cap_control_critical_exit(void)
+{
+    portEXIT_CRITICAL(&s_critical_mux);
 }

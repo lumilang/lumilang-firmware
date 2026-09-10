@@ -1,0 +1,68 @@
+# panel/ — the control-channel verb surface
+
+`@req PLG-13` (the mechanism), `@req LAB-13` (the channel is compiled in on
+every backend, not only the bench). One line in, `@@`-prefixed lines out,
+fed by the console UART on the bench (`sim_control.c`) or by a composed
+transport plugin on a board (`cap_control_feed()` — MQTT's `dn/ctrl` topic
+today, issue #437). This is the whole verb surface a set can offer; nothing
+here is specific to what is on screen, and nothing not composed in is
+present at all. No doc listed it before this file — grep the same call
+sites (`cap_control_register(` and `panel/main/ctrl_channel.c`'s own
+dispatch) if this has drifted.
+
+A verb's own reply shape is what its owning file prints (`@@<WORD> {...}`
+JSON, or a bare `@@OK`/`@@ERR`); this file names what a verb does and who
+owns it, not its wire format.
+
+## Core (`panel/main/ctrl_channel.c`, always present)
+
+| verb | does |
+|---|---|
+| `PING` | `@@PONG` — a bench connectivity echo. Matches any line starting with `PING`, so it answers before a composed plugin's own `PING <arg>` verb (net-scan's) is ever reached |
+| `TAP`/`DOWN`/`MOVE`/`UP`/`SWIPE` | drive the emulated touch input (`g_board_pointer`) — a synthetic finger for the bench and CI |
+| `NEXTAPP` | hand the screen to the next app in the composed set |
+| `RECYCLER` | open the swipe strip (`UI-23`) |
+| `TREE` | dump the widget tree on screen, with tap coordinates |
+| `SCROLLTO`/`SCROLL` | scroll a named widget into view, or by a pixel amount |
+| `PLUGLIST` | every plugin in this set plus what PluginFS holds beyond it, running or not |
+| `PLUGSTART <id>`/`PLUGSTOP <id>` | start or stop one plugin without reflashing (`PLG-37`) |
+| `PLUGRM <id>` | remove a plugin PluginFS holds (`PLG-12`) |
+| `DEBUG <level>` | set the log level (`none`/`info`/`debug`/`verbose`) |
+| `FOLLOW [HOLD\|RELEASE]` | report or change whether this image holds itself off the OTA manifest (`OTA-5`) |
+| `RESTART` | reboot; the whole word only, never a prefix |
+| `INFO`/`HEALTH`/`MEM` | device identity, heap/LVGL-pool health, and an `lv_mem_monitor()` dump (`DEV-12`) |
+| `HEAPTASKS` | per-task heap usage (`CONFIG_HEAP_TASK_TRACKING` builds only) |
+| `HEAPTRACE` | `tools/heaptrace.py`'s allocation trace (`MEA-2`; `CONFIG_HEAP_TRACING_STANDALONE` builds only) |
+
+## Bench only (`panel/main/sim_control.c`, `PANEL_SIM` builds)
+
+| verb | does |
+|---|---|
+| `LUMILANG <json>` | load a LumiLang document straight onto the screen, bypassing every plugin |
+| `FSTATE <json>` | set the state bound into whatever document is showing |
+
+## Plugins (composed in, absent otherwise)
+
+| prefix | owner | does |
+|---|---|---|
+| `SCOPE`, `DISCOVER`, `PING <ip>`, `PORTSCAN <ip>` | `plugin/plugins/net-scan/net_scan.c` | authorise a network scope and discover/ping/port-scan inside it (`NET-2`); shadowed by the core's own literal `PING` echo above when both are composed |
+| `NET`, `DNS`, `SSDP`, `OPEN`, `SEND`, `STREAM`, `RECV`, `CLOSE`, `UDP`, `HTTPS` | `plugin/plugins/net-agent/net_agent.c` | raw network access for an MCP-driven agent (`PLG-13`'s worked example) |
+| `CONTRACT` | `plugin/plugins/cap-contract/cap_contract_plugin.c` | run every capability's contract test against the real device and print the verdicts |
+| `TV` | `plugin/plugins/samsung-tv/samsung_tv.c` | drive a paired Samsung TV — see below (`PLG-52`) |
+
+### `TV` — the Samsung TV remote
+
+| verb | does |
+|---|---|
+| `TV STATUS` | whether this plugin has been opened, the TV's phase (`search`/`online`/`offline`/`waking`), pairing state, name, address, volume and mute — everything `samsung_tv.c` already tracks, read with no new state added to carry it |
+| `TV KEY <name>` | send one key (`samsung_tv_keys.lumi.json`'s names — `power`, `volup`, `ok`, ... — `tv_key_index()` in `samsung_proto.c` is the full list) |
+| `TV LAUNCH <id>` | launch one app by its catalogue id (`samsung_tv.c`'s `APPS[]`), not by the view's slot number |
+
+`TV KEY`/`TV LAUNCH` reach the same `post()`/`handle()` the view's own keys
+and app tiles use, refusing immediately (not silently, not queued) when the
+plugin has never been opened, when a key is sent unpaired, or when the TV is
+not answering. `KEY_POWER` and `KEY_SOURCE` skip the view's two-tap arm on
+this path by design: see `requirements/PLG-52.md`'s `need` for why. Sending
+an action only takes effect while this plugin is the one on screen — an
+"app"-kind plugin's job system runs only then (`PLG-31`); `TV STATUS` alone
+works regardless.

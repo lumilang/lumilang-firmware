@@ -15,6 +15,10 @@
   },
   "requires": [
     {
+      "cap": "control",
+      "range": "^1.0"
+    },
+    {
       "cap": "https",
       "range": "^1.0"
     },

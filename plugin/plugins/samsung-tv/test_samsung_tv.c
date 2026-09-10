@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "cap_control.h"
 #include "fakes.h"
 #include "hostplug.h"
 
@@ -61,6 +62,20 @@ static void opening_it_starts_no_task_of_its_own(void)
 {
     fake_reset_all();
     hp_boot();
+
+    /* The verb is claimed the instant init() runs - before this app has ever
+     * been opened, because cap_control_register() happens in init(), not in
+     * the first tick(). @req PLG-52 */
+    hp_check(fake_control_feed("TV STATUS"),
+              "TV STATUS is claimed before this plugin has ever been opened");
+    hp_eq_int(fake_control_note_count(), 0,
+              "and a fresh boot has nothing to say on the control strip yet");
+
+    fake_control_feed("TV KEY power");
+    hp_eq_int(fake_control_note_count(), 0,
+              "a key sent before the panel has ever been open is refused, "
+              "not queued - post()/plug_submit() are UI-task-only, and this "
+              "plugin has never had a tick() to be one on");
 
     hp_open("samsung-tv");
     hp_eq_int(hp_tasks_pending(), 0,
@@ -160,6 +175,54 @@ static void waking_a_tv_it_has_never_met(void)
     hp_eq_int(fake_wol_send_count(), 0, "and no magic packet was sent");
 }
 
+/* The control-channel verbs, open but never paired and never online - the
+ * state a bench with no mock TV is in for the rest of this suite. @req
+ * PLG-52
+ *
+ * What this cannot exercise: an actual key reaching send_key() (needs a
+ * paired, online TV, which needs the mock and lives in
+ * test_samsung_loop.sh) and the mailbox actually being drained by tick()
+ * (same reason). What it can, and what matters most about a line arriving
+ * off the panel, is that a bad request never gets that far and never
+ * crashes or hangs finding out. */
+static void control_channel_verbs(void)
+{
+    hp_check(fake_control_feed("TVX") == false,
+              "TVX is not TV: the match ends at a space or the end of the "
+              "line, the same rule every registered verb gets");
+    hp_check(fake_control_feed("TV BOGUS"),
+              "an unrecognised TV subcommand is still claimed - it gets a "
+              "usage line, not a fall-through to some other plugin's verb");
+
+    hp_check(fake_control_feed("TV KEY not-a-real-key"),
+              "an unknown key name does not crash looking it up");
+    hp_eq_int(fake_control_note_count(), 0, "and nothing was sent");
+
+    hp_check(fake_control_feed("TV LAUNCH not-a-real-app"),
+              "neither does an unknown catalogue id");
+    hp_eq_int(fake_control_note_count(), 0, "and nothing was launched");
+
+    /* Open (from the first test in this file) but never paired: KEY_POWER
+     * gets no special treatment here - see requirements/PLG-52.md for why a
+     * control-channel key skips the view's two-tap arm entirely, guarded or
+     * not. */
+    fake_control_feed("TV KEY power");
+    hp_eq_int(fake_control_note_count(), 0,
+              "a key still needs pairing first, whether or not it is one "
+              "KEYS.md marks as guarded on the view");
+
+    /* Offline (the earlier search found no TV): LAUNCH does not need
+     * pairing, but it does need a TV to answer. */
+    fake_control_feed("TV LAUNCH 3201907018807");   /* Netflix, from APPS[] */
+    hp_eq_int(fake_control_note_count(), 0,
+              "and launching an app while the TV is not answering is "
+              "refused the same way, not queued for when it might come back");
+
+    hp_check(fake_control_feed("TV STATUS"),
+              "STATUS itself never refuses - it is what a caller asks "
+              "first to find out whether a key is worth sending");
+}
+
 /* What a composed set spends on task stacks. @req PLG-31
  *
  * PLG-31's last acceptance line asks for this to be measured on a composed set
@@ -217,6 +280,7 @@ int main(void)
     a_tap_is_submitted_rather_than_queued_in_the_os();
     three_fast_taps_and_none_is_lost();
     waking_a_tv_it_has_never_met();
+    control_channel_verbs();
     what_a_composed_set_spends_on_stacks();
     return hp_done("samsung-tv");
 }

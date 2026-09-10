@@ -22,7 +22,7 @@
 idf_component_register(
     SRCS "samsung_tv.c" "samsung_proto.c"
     INCLUDE_DIRS "include"
-    REQUIRES plug cap_ssdp cap_https cap_tcp cap_wol cap_ws cap_keep
+    REQUIRES plug cap_ssdp cap_https cap_tcp cap_wol cap_ws cap_keep cap_control
     EMBED_TXTFILES "samsung_tv_keys.lumi.json"
                    "samsung_tv_pairing.lumi.json"
                    "samsung_tv_offline.lumi.json"

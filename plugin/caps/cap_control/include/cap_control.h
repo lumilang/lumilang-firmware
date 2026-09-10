@@ -135,3 +135,36 @@ void cap_control_link_set(const char *fmt, ...) __attribute__((format(printf, 1,
  * rather than a row with a blank beside it. The string is this capability's
  * and stays valid until the next set. */
 const char *cap_control_link_get(void);
+
+/* `in`, reduced to printable ASCII minus the two bytes that end a JSON
+ * string ('"', '\\') - the same rule cap_control_link_set() applies to a
+ * transport's own line before it reaches the settings sheet, exposed here
+ * because a plugin that splices a foreign string (a paired device's own
+ * name, say) into its own hand-built JSON/LumiLang document with a bare "%s"
+ * needs the identical reduction and this capability is already how it
+ * reaches shared control-channel machinery. `out` and `in` may be the same
+ * buffer - each byte is only ever read once, at the index it is written. */
+void cap_control_json_safe(char *out, size_t n, const char *in);
+
+/* ------------------------------------------------------- a lock to borrow
+ *
+ * A short critical section around the handful of stores or reads one task
+ * cannot let another tear - PLG-31's "a lock ... owned once by the runtime
+ * instead of five times by the plugins", for the one shape its own job
+ * primitives do not reach. plug_publish()/plug_take() resolve against
+ * whichever plugin the runtime's own dispatch has current (init/view/event/
+ * stop/tick, or a submitted job); a verb's handler runs on whichever task fed
+ * the line, which is none of those, the same reason post()/plug_submit() are
+ * unsafe to call from one (cap_control_replies_to() above). A plugin may not
+ * reach freertos/ directly to build this itself (PLG-31,
+ * test_boundaries.py), so it is exposed here instead of five plugins each
+ * hand-rolling a lock around a mailbox only this shape needs.
+ *
+ * One mutex shared by every caller, not one per plugin: what it protects is a
+ * few word-sized stores, held for a handful of instructions, so a plugin
+ * queued briefly behind an unrelated one costs nothing worth a table keyed by
+ * caller. Nest nothing inside it that can block - it disables interrupts on
+ * the core it runs on, the same as ESP-IDF's own portENTER_CRITICAL this
+ * wraps. */
+void cap_control_critical_enter(void);
+void cap_control_critical_exit(void);

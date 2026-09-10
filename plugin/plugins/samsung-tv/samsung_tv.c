@@ -121,6 +121,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 
+#include "cap_control.h"
 #include "cap_https.h"
 #include "cap_keep.h"
 #include "cap_ssdp.h"
@@ -274,6 +275,37 @@ static cap_ws_t    *s_ws;
 static int      s_armed = -1;
 static int64_t  s_armed_us;
 #define ARM_MS 4000
+
+/* The control channel's mailbox to the UI task. @req PLG-52
+ *
+ * A verb's handler (tv_ctrl_handle() below) runs on whichever task fed the
+ * line - the console reader, a transport plugin's own task, and a panel
+ * composing more than one transport (this plugin's whole reason to exist:
+ * "MQTT, a console ... can drive a paired TV") makes those genuinely two
+ * different tasks that can both reach here - never the UI task. post() and
+ * plug_submit() are documented as UI-task-only (plug.h): post() pushes
+ * s_pend[] with no lock, and plug_submit() resolves this plugin's job slot
+ * from whichever app plug.c currently has on screen. A second, uncoordinated
+ * caller of either would race the UI task's own queue or submit a job under
+ * a different app's slot. So a verb writes one command here instead, and
+ * tick() - already the UI task, already running every pass while this
+ * plugin is open - is what calls post().
+ *
+ * One slot rather than a queue, last write wins: the trade ctrl_channel.c's
+ * g_board_pointer already makes for MOVE, because two remote commands inside
+ * one LVGL pass (~30 ms) is not a case this panel needs to queue. "Last
+ * write wins" only holds, though, if the three fields below are written and
+ * read as one unit - three independent volatile stores are not that: two
+ * feeding tasks each mid-write (kind, then arg, then pending) can interleave
+ * into a kind from one call paired with the arg from the other, which is
+ * corruption, not the documented trade. cap_control_critical_enter()/_exit()
+ * close that window; a plugin may not reach freertos/ directly to do this
+ * itself (PLG-31, test_boundaries.py), so cap_control - already this file's
+ * dependency for PLG-52's verbs - exposes it the same way it exposes
+ * everything else a plugin needs from the core. */
+static volatile bool       s_ctrl_pending;
+static volatile cmd_kind_t s_ctrl_kind;
+static volatile int        s_ctrl_arg;
 
 static char s_state[1024];
 
@@ -1086,6 +1118,21 @@ static int slot_to_app(int slot)
     return -1;
 }
 
+/* Which catalogue entry carries this id - what TV LAUNCH takes, because a
+ * caller off the panel has no view slot to name (slot_to_app() above is a
+ * screen layout fact, not a fact about the TV). Installed or not: the
+ * catalogue is what the reference verified exists, not what this set has
+ * found installed yet. */
+static int app_index_by_id(const char *id)
+{
+    for (size_t i = 0; i < N_APPS; i++) {
+        if (!strcmp(APPS[i].id, id)) {
+            return (int) i;
+        }
+    }
+    return -1;
+}
+
 static void post(cmd_kind_t kind, int arg)
 {
     void *v = packed(kind, arg);
@@ -1130,6 +1177,146 @@ static uint32_t cadence(void)
     return ms;
 }
 
+/* ------------------------------------------------------ control channel -- */
+
+/* @req PLG-52
+ *
+ * The same actions the view's keys and app tiles reach, offered as verbs on
+ * the shared control channel (cap_control, PLG-13) so another UI - MQTT, a
+ * console, another plugin - can drive this TV without opening this plugin's
+ * own screen. See s_ctrl_pending above for why a verb hands tick() the
+ * command instead of posting it directly, and requirements/PLG-52.md for
+ * why that handoff, and therefore a verb's action, only takes effect while
+ * this plugin is open.
+ */
+
+static const char *phase_name(phase_t p)
+{
+    switch (p) {
+    case PH_SEARCH:  return "search";
+    case PH_ONLINE:  return "online";
+    case PH_OFFLINE: return "offline";
+    case PH_WAKING:  return "waking";
+    }
+    return "?";
+}
+
+static const char *pair_name(pair_t p)
+{
+    switch (p) {
+    case PAIR_NONE:         return "none";
+    case PAIR_WAITING:      return "waiting";
+    case PAIR_OK:           return "ok";
+    case PAIR_REFUSED:      return "refused";
+    case PAIR_CERT_CHANGED: return "cert_changed";
+    }
+    return "?";
+}
+
+static void tv_ctrl_status(void)
+{
+    /* Read straight off s_tv/s_cred with no lock, from whichever task fed
+     * the line - not the job that owns them. Every field here is a plain
+     * bool/int/enum or a NUL-terminated buffer no writer ever leaves
+     * mid-write short of its terminator, so a reader landing mid-update
+     * sees a stale-but-consistent value at worst, the same trade
+     * cap_control_link_set() documents for a value two tasks genuinely
+     * race on. A lock here would be machinery a status line does not earn. */
+    /* cap_control_json_safe(), not a local copy - the TV's own name arrives
+     * over the wire (tv_parse_device) and is spliced into @@TV with a bare
+     * %s below; without this it could hand a caller a reply that does not
+     * parse, the same reason cap_control_link_set() reduces a transport's
+     * line before it reaches ui_settings.c's LumiLang document. s_tv.ip is the
+     * same story: on_hit() takes a host out of another LAN device's own SSDP
+     * LOCATION header with no character allow-list beyond stopping at ':'
+     * or '/', so a device answering discovery with a crafted header can put
+     * a '"' or '\\' into it same as a crafted name could. */
+    char name[sizeof(s_tv.name)];
+    char ip[sizeof(s_tv.ip)];
+    cap_control_json_safe(name, sizeof(name), s_tv.name);
+    cap_control_json_safe(ip, sizeof(ip), s_tv.ip);
+    printf("@@TV {\"open\":%s,\"phase\":\"%s\",\"pair\":\"%s\",\"paired\":%s,"
+          "\"name\":\"%s\",\"ip\":\"%s\",\"volume\":%d,\"muted\":%s}\n",
+          s_open ? "true" : "false", phase_name(s_tv.phase),
+          pair_name(s_tv.pair), s_cred.token[0] ? "true" : "false",
+          name, ip, s_tv.volume, s_tv.muted ? "true" : "false");
+}
+
+static void tv_ctrl_key(const char *name)
+{
+    int idx = tv_key_index(name);
+    if (idx < 0) {
+        printf("@@ERR TV KEY: unknown key '%s'\n", name);
+        return;
+    }
+    if (!s_open) {
+        printf("@@ERR TV KEY %s: the panel is not open - open the Samsung TV "
+              "app once so it can reach the TV\n", name);
+        return;
+    }
+    if (!s_cred.token[0]) {
+        printf("@@ERR TV KEY %s: keys need pairing first - pair from the "
+              "panel\n", name);
+        return;
+    }
+    if (s_tv.phase != PH_ONLINE) {
+        printf("@@ERR TV KEY %s: the TV is not answering\n", name);
+        return;
+    }
+    /* KEYS.md's two-tap arm (s_armed, in event()) exists so a rotary
+     * encoder brushed by accident cannot switch the TV off or change its
+     * input on a 7 mm touch key. A control-channel line is not a finger
+     * near that key - it is a command composed on purpose, off the panel -
+     * so KEY_POWER and KEY_SOURCE go straight through here, with no arm. */
+    cap_control_critical_enter();
+    s_ctrl_kind = CMD_KEY;
+    s_ctrl_arg = idx;
+    s_ctrl_pending = true;
+    cap_control_critical_exit();
+    cap_control_note("TV KEY %s", name);
+    printf("@@OK TV KEY %s\n", name);
+}
+
+static void tv_ctrl_launch(const char *id)
+{
+    int idx = app_index_by_id(id);
+    if (idx < 0) {
+        printf("@@ERR TV LAUNCH: unknown app id '%s'\n", id);
+        return;
+    }
+    if (!s_open) {
+        printf("@@ERR TV LAUNCH %s: the panel is not open - open the "
+              "Samsung TV app once so it can reach the TV\n", id);
+        return;
+    }
+    if (s_tv.phase != PH_ONLINE) {
+        printf("@@ERR TV LAUNCH %s: the TV is not answering\n", id);
+        return;
+    }
+    cap_control_critical_enter();
+    s_ctrl_kind = CMD_LAUNCH;
+    s_ctrl_arg = idx;
+    s_ctrl_pending = true;
+    cap_control_critical_exit();
+    cap_control_note("TV LAUNCH %s", APPS[idx].label);
+    printf("@@OK TV LAUNCH %s\n", id);
+}
+
+static bool tv_ctrl_handle(const char *line)
+{
+    char arg[64];
+    if (!strcmp(line, "TV STATUS")) {
+        tv_ctrl_status();
+    } else if (sscanf(line, "TV KEY %63s", arg) == 1) {
+        tv_ctrl_key(arg);
+    } else if (sscanf(line, "TV LAUNCH %63s", arg) == 1) {
+        tv_ctrl_launch(arg);
+    } else {
+        printf("@@ERR samsung-tv: TV STATUS | TV KEY <name> | TV LAUNCH <id>\n");
+    }
+    return true;
+}
+
 static esp_err_t init(void)
 {
     s_tv.phase = PH_SEARCH;
@@ -1140,6 +1327,9 @@ static esp_err_t init(void)
      * task before any job exists, so this is the one moment the two may be
      * written from the same place. */
     s_ui = s_tv;
+    if (!cap_control_register("TV", tv_ctrl_handle)) {
+        return ESP_ERR_INVALID_STATE;
+    }
     return ESP_OK;
 }
 
@@ -1221,6 +1411,23 @@ static void tick(void)
     if (s_armed >= 0 && esp_timer_get_time() - s_armed_us >= (int64_t) ARM_MS * 1000) {
         s_armed = -1;       /* the question expired unanswered */
         redraw();
+    }
+
+    /* The control channel's one-slot mailbox: read and cleared here, on the
+     * UI task, which is the only place post()/plug_submit() may safely be
+     * called from. See s_ctrl_pending's own comment for why the read (like
+     * every write to these three fields) goes through the same critical
+     * section - a plain `if (s_ctrl_pending)` costs nothing outside it and
+     * only ever says "maybe", the same fast-path shape net_console_service()
+     * uses for its own dirty flag; the lock is what turns "maybe" into a
+     * kind+arg pair that actually belongs together. */
+    if (s_ctrl_pending) {
+        cap_control_critical_enter();
+        cmd_kind_t kind = (cmd_kind_t) s_ctrl_kind;
+        int arg = s_ctrl_arg;
+        s_ctrl_pending = false;
+        cap_control_critical_exit();
+        post(kind, arg);
     }
 
     size_t n = 0;
