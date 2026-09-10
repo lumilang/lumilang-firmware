@@ -138,6 +138,7 @@ static bool s_chunk_warned;
  * Two, not one: chunk k+1 is copied while chunk k's DMA is still reading,
  * and the driver's CASET for k+1 waits for k to finish before k+2 reuses
  * k's buffer. */
+/* @glass-hazard HW-15 prior:#97,#99,#102: this bounce pair is #106, sending each chunk from internal RAM because dma_chunk.c's own cut (#102, after #97 and #99) still lost one chunk in ten straight out of PSRAM; #106's PR title claims "seen on glass" but requirements/HW-15.md is explicit that the bounce itself has not been, and the register still carries HW-15 as next. See REG-6; retag or remove once glass-confirmed. */
 #define BOUNCE_BYTES 4096       /* >= the largest cut dma_chunk_lines() makes */
 static uint8_t *s_bounce[2];
 static int s_bounce_next;

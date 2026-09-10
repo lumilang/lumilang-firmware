@@ -11,6 +11,7 @@ static int gcd(int a, int b)
     return a;
 }
 
+/* @glass-hazard HW-15 prior:#97,#99,#102: this cut - one DMA descriptor per transfer, aligned at both ends - is what #102 introduced after #97 and #99 each resized the descriptor pool without reading gdma_link_mount_buffers() to learn what `avail` counts; #102's own cut still lost one chunk in ten on glass (`lli full ... avail=0`, once per chunk), which is what the bounce copy in panel_display.c (#106) exists to answer, and that answer is itself not yet glass-confirmed. See REG-6; retag or remove once glass-confirmed. */
 int dma_chunk_lines(int width, int bpp, int align)
 {
     if (width <= 0 || bpp <= 0 || align <= 0) {
