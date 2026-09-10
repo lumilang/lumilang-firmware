@@ -196,6 +196,16 @@ static volatile bool s_recycler;
  * the rule for. @req DEV-14 */
 static volatile bool s_health_log_due;
 
+/* INFO/HEALTH/MEM, deferred the way TREE is: each verb's answer IS the
+ * data (lv_display_get_*_resolution(), ctrl_health()'s lv_mem_monitor(),
+ * lv_mem_monitor() again), not a generic ack, and each used to call LVGL
+ * synchronously from whatever task fed the line - console or, over MQTT,
+ * a capability dispatch task, neither the LVGL task. test_lvgl_boundary.py
+ * (@req CI-11) is what caught this. @req CI-11 */
+static volatile bool s_info_requested;
+static volatile bool s_health_requested;
+static volatile bool s_mem_requested;
+
 /* PLUGSTART/PLUGSTOP, deferred the way TREE and SCROLLTO are. @req PLG-37
  *
  * Not because they are slow but because of what they touch: stopping the app
@@ -258,10 +268,30 @@ static bool s_quiet;
 static char s_tag[CTRL_TAG_MAX];        /* the line being handled */
 static char s_deferred_tag[CTRL_TAG_MAX]; /* one handed to the LVGL task */
 static FILE *s_deferred_sink;
+/* Captured the same way s_tap_quiet captures s_quiet for release_cb(): a
+ * data-bearing deferred verb (INFO/HEALTH/MEM) prints in ctrl_service(),
+ * on the LVGL task, by which point a later line may already have changed
+ * the live s_quiet - so it reads its own request's quietness, not
+ * whatever the flag happens to hold when it gets serviced. */
+static bool s_deferred_quiet;
 
 static void reply(const char *fmt, ...)
 {
     if (s_quiet) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+}
+
+/* reply(), for a deferred verb's answer: s_deferred_quiet, not the live
+ * s_quiet a later line may already have changed by the time ctrl_service()
+ * gets to print this one. */
+static void deferred_reply(const char *fmt, ...)
+{
+    if (s_deferred_quiet) {
         return;
     }
     va_list ap;
@@ -486,6 +516,72 @@ static void run_plug_op(void)
     fflush(stdout);
 }
 
+/* INFO/HEALTH/MEM, one function each, the same "each deferred verb gets its
+ * own run_*()" shape run_scroll()/run_plug_op() above already use - called
+ * from ctrl_service(), on the LVGL task, never from whichever task armed
+ * the flag. deferred_reply(), not reply(): a later line can change s_quiet
+ * before this pass runs, and this is still answering the line that armed
+ * it. @req CI-11 */
+
+static void run_info(void)
+{
+    /* The display's own resolution rather than BOARD_LCD_*_RES, which is
+     * the bench's geometry written down twice. A board reads its panel out
+     * of the probe handover and can be any of five sizes; answering with a
+     * constant would make INFO a fact about the source tree. */
+    deferred_reply("@@INFO {\"w\":%d,\"h\":%d,\"heap\":%u}\n",
+           (int) lv_display_get_horizontal_resolution(NULL),
+           (int) lv_display_get_vertical_resolution(NULL),
+           (unsigned) esp_get_free_heap_size());
+}
+
+static void run_health(void)
+{
+    /* The same JSON a periodic publisher sends, from the same function, so
+     * a number off a broker and a number off the console cannot disagree.
+     * @req DEV-14 */
+    char h[416];    /* with the payload; see health_log_cb(). */
+    if (ctrl_health(h, sizeof(h))) {
+        deferred_reply("@@HEALTH %s\n", h);
+    } else {
+        deferred_reply("@@ERR health does not fit %d characters\n", (int) sizeof(h));
+    }
+}
+
+static void run_mem(void)
+{
+    /* The LVGL pool, not the ESP heap INFO already reports: CAP-1 and UI-15
+     * are both about what lumilang.c's widgets cost, which on this target is a
+     * slab lv_mem_monitor() owns, not the general allocator. Same field
+     * names as host_render.c's own @@MEM, so one number is read the same
+     * way whether it came from a QEMU boot or a host render - plus the two
+     * node-count budget figures CAP-1's ceiling and CI-6's fit check are
+     * actually stated in, which a byte count alone cannot answer for a
+     * caller deciding whether to evict. */
+    lv_mem_monitor_t m;
+    lv_mem_monitor(&m);
+    deferred_reply("@@MEM {\"used\":%u,\"free\":%u,\"max_used\":%u,"
+          "\"biggest\":%u,\"total\":%u,\"frag_pct\":%u,\"used_cnt\":%u,"
+          "\"max_nodes\":%d,\"fit_nodes\":%d}\n",
+          (unsigned) (m.total_size - m.free_size), (unsigned) m.free_size,
+          (unsigned) m.max_used, (unsigned) m.free_biggest_size,
+          (unsigned) m.total_size, (unsigned) m.frag_pct,
+          (unsigned) m.used_cnt,
+          lumilang_max_nodes(), lumilang_fit_nodes());
+}
+
+/* Every flag ctrl_service() below polls for deferred work, collapsed to one
+ * name - split out so growing this list (INFO/HEALTH/MEM's own three joined
+ * it together) costs one line here, not three more && terms inline in
+ * ctrl_service()'s own early-return guard, where they'd count against its
+ * complexity for no reason tied to what the function actually does. */
+static bool deferred_work_pending(void)
+{
+    return s_next_app || s_scroll_pending || s_tree_requested || s_plug_op ||
+           s_recycler || s_info_requested || s_health_requested ||
+           s_mem_requested;
+}
+
 void ctrl_service(void)
 {
     /* Here rather than in whoever wrote the line, because this is the LVGL
@@ -523,8 +619,7 @@ void ctrl_service(void)
         }
     }
 
-    if (!s_next_app && !s_scroll_pending && !s_tree_requested && !s_plug_op &&
-        !s_recycler) {
+    if (!deferred_work_pending()) {
         return;
     }
 
@@ -560,6 +655,23 @@ void ctrl_service(void)
     if (s_tree_requested) {
         s_tree_requested = false;
         lumilang_dump_tree(lv_screen_active());
+    }
+
+    /* INFO/HEALTH/MEM: armed by deferred_verb() above, answered here on the
+     * LVGL task via run_info()/run_health()/run_mem() above. @req CI-11 */
+    if (s_info_requested) {
+        s_info_requested = false;
+        run_info();
+    }
+
+    if (s_health_requested) {
+        s_health_requested = false;
+        run_health();
+    }
+
+    if (s_mem_requested) {
+        s_mem_requested = false;
+        run_mem();
     }
 
     if (s_deferred_tag[0]) {
@@ -839,6 +951,7 @@ static void defer(void)
     s_deferred_sink = cap_control_sink();
     memcpy(s_deferred_tag, s_tag, sizeof(s_deferred_tag));
     s_tag[0] = '\0';    /* the bracket closes in ctrl_service(), not here */
+    s_deferred_quiet = s_quiet;
 }
 
 /* The verbs that take no argument and are answered on the UI task, as a table.
@@ -868,6 +981,12 @@ static const struct {
      * exactly the panel it was. @req UI-23 */
     { "RECYCLER", 8, &s_recycler,       "@@OK RECYCLER\n" },
     { "TREE",     4, &s_tree_requested, NULL              },
+    /* INFO/HEALTH/MEM: each verb's answer IS the data, the same shape as
+     * TREE, not a generic ack - the actual lv_* call happens in
+     * ctrl_service() on the LVGL task. @req CI-11 */
+    { "INFO",     4, &s_info_requested,   NULL            },
+    { "HEALTH",   6, &s_health_requested, NULL            },
+    { "MEM",      3, &s_mem_requested,    NULL            },
 };
 
 static bool deferred_verb(const char *line)
@@ -1374,15 +1493,6 @@ static void handle_line(char *line)
         }
         esp_log_level_set("*", l);
         reply("@@DEBUG {\"level\":\"%s\"}\n", lvl);
-    } else if (strncmp(line, "INFO", 4) == 0) {
-        /* The display's own resolution rather than BOARD_LCD_*_RES, which is
-         * the bench's geometry written down twice. A board reads its panel out
-         * of the probe handover and can be any of five sizes; answering with a
-         * constant would make INFO a fact about the source tree. */
-        reply("@@INFO {\"w\":%d,\"h\":%d,\"heap\":%u}\n",
-               (int) lv_display_get_horizontal_resolution(NULL),
-               (int) lv_display_get_vertical_resolution(NULL),
-               (unsigned) esp_get_free_heap_size());
     } else if (strncmp(line, "FOLLOW", 6) == 0) {
         /* The hold on the OTA watch, moved at runtime. @req OTA-5
          *
@@ -1418,35 +1528,9 @@ static void handle_line(char *line)
          * would reboot a panel. cap_control_dispatch() draws the same line
          * for a plugin's verb and this copies it. @req OTA-6 */
         restart_verb(line + 7);
-    } else if (strncmp(line, "HEALTH", 6) == 0) {
-        /* Before MEM, which is a prefix of nothing but reads like one. The
-         * same JSON a periodic publisher sends, from the same function, so a
-         * number off a broker and a number off the console cannot disagree. */
-        char h[416];    /* with the payload; see health_log_cb(). @req DEV-14 */
-        if (ctrl_health(h, sizeof(h))) {
-            reply("@@HEALTH %s\n", h);
-        } else {
-            reply("@@ERR health does not fit %d characters\n", (int) sizeof(h));
-        }
-    } else if (strncmp(line, "MEM", 3) == 0) {
-        /* The LVGL pool, not the ESP heap INFO already reports: CAP-1 and
-         * UI-15 are both about what lumilang.c's widgets cost, which on this
-         * target is a slab lv_mem_monitor() owns, not the general allocator.
-         * Same field names as host_render.c's own @@MEM, so one number is
-         * read the same way whether it came from a QEMU boot or a host
-         * render - plus the two node-count budget figures CAP-1's ceiling
-         * and CI-6's fit check are actually stated in, which a byte count
-         * alone cannot answer for a caller deciding whether to evict. */
-        lv_mem_monitor_t m;
-        lv_mem_monitor(&m);
-        reply("@@MEM {\"used\":%u,\"free\":%u,\"max_used\":%u,"
-              "\"biggest\":%u,\"total\":%u,\"frag_pct\":%u,\"used_cnt\":%u,"
-              "\"max_nodes\":%d,\"fit_nodes\":%d}\n",
-              (unsigned) (m.total_size - m.free_size), (unsigned) m.free_size,
-              (unsigned) m.max_used, (unsigned) m.free_biggest_size,
-              (unsigned) m.total_size, (unsigned) m.frag_pct,
-              (unsigned) m.used_cnt,
-              lumilang_max_nodes(), lumilang_fit_nodes());
+    /* HEALTH and MEM used to sit here, synchronous. Both are now in
+     * DEFERRED_VERBS[] above - the actual lv_mem_monitor() call happens in
+     * ctrl_service(), on the LVGL task. @req CI-11 */
 #if defined(CONFIG_HEAP_TASK_TRACKING) && CONFIG_HEAP_TASK_TRACKING
     /* Before HEAPTRACE, which is not a prefix of it but reads like one to a
      * person. The coarse lens beside the fine one: the trace says which line

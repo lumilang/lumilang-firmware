@@ -173,8 +173,8 @@
    128
   ],
   "panel/main/ctrl_channel.c::handle_line": [
-   52,
-   225
+   48,
+   190
   ],
   "panel/main/ctrl_channel.c::heaptrace_verb": [
    17,
@@ -861,6 +861,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 4323,
+ "measured": 4338,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
