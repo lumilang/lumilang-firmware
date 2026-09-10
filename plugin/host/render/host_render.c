@@ -220,7 +220,8 @@ static void usage(void)
     fprintf(stderr,
         "usage: render --size WxH[,WxH...] [--dpi N] [--shape rect|round]\n"
         "              [--nav gesture|buttons|edge] [--scale F]\n"
-        "              [--app ID] [--png PREFIX] [--ticks N] [--emit VERB]...\n"
+        "              [--app ID] [--png PREFIX] [--raw PREFIX] [--ticks N]\n"
+        "              [--emit VERB]...\n"
         "              [--tick MS] [--seed N]\n"
         "              [--state JSON] [--no-tree] [--doc FILE] [--scroll ID=PX]\n"
         "              [--again] [--again-state JSON] [--again-doc FILE]\n"
@@ -269,6 +270,7 @@ tick_bracket(const char *doc_text, const char *state_json, int ms)
 typedef struct {
     const char *sizes;
     const char *png_prefix;
+    const char *raw_prefix;
     const char *app_id;
     const char *state;
     const char *emits[16];
@@ -333,6 +335,7 @@ static int parse_display_arg(int argc, char **argv, int *i, render_opts_t *o)
     const char *a = argv[*i];
     if (!strcmp(a, "--scale") && *i + 1 < argc) { s_scale = (float) atof(argv[++*i]); return 1; }
     if (!strcmp(a, "--png") && *i + 1 < argc)   { o->png_prefix = argv[++*i]; return 1; }
+    if (!strcmp(a, "--raw") && *i + 1 < argc)   { o->raw_prefix = argv[++*i]; return 1; }
     if (!strcmp(a, "--app") && *i + 1 < argc)   { o->app_id = argv[++*i]; return 1; }
     if (!strcmp(a, "--state") && *i + 1 < argc) { o->state = argv[++*i]; return 1; }
     return 0;
@@ -593,6 +596,26 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
             exit(4);
         }
         printf("@@PNG {\"path\":\"%s\",\"w\":%d,\"h\":%d}\n", path, w, h);
+    }
+    /* @req UI-30 - a numeric regression check (test_needle_anim.py) needs
+     * the exact pixels a mid-sweep frame drew, not a human looking at a
+     * PNG: `--raw` dumps the same s_rgb buffer png_write_rgb() encodes,
+     * uninterpreted (w*h*3 bytes, top row first, RGB888) - a plain `open(...,
+     * "rb").read()` in Python reads it back with no image-format decoder
+     * (PNG or otherwise) needed on either end, the same reasoning
+     * CLAUDE.md's tools note gives for not adding a dependency this
+     * environment does not already carry (verified: no PIL/Pillow in a
+     * tinylab's python3). */
+    if (o->raw_prefix) {
+        char path[512];
+        snprintf(path, sizeof(path), "%s-%dx%d.rgb", o->raw_prefix, w, h);
+        FILE *f = fopen(path, "wb");
+        if (!f || fwrite(s_rgb, 1, (size_t) w * h * 3, f) != (size_t) w * h * 3) {
+            fprintf(stderr, "could not write %s\n", path);
+            exit(4);
+        }
+        fclose(f);
+        printf("@@RAW {\"path\":\"%s\",\"w\":%d,\"h\":%d}\n", path, w, h);
     }
     fflush(stdout);
 }

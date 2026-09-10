@@ -23,6 +23,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from render_test_util import clock_faces_render_binary  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
 HALO = ROOT / "plugin" / "plugins" / "clock-faces" / "halo.lumi.json"
 
@@ -40,17 +43,7 @@ def anim_lines(out):
 
 
 def main():
-    # Build (or reuse) tier 2's real-LVGL binary the ordinary way, so this
-    # test never drifts from what `harness.py render` itself links.
-    r = subprocess.run([sys.executable, str(ROOT / "plugin" / "host" / "harness.py"),
-                        "render", "clock-faces", "--size", "320x240", "--no-tree"],
-                       cwd=ROOT, capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit(f"harness.py render clock-faces: {r.returncode}\n{r.stdout}\n{r.stderr}")
-
-    exe = ROOT / "plugin" / "host" / "build" / "t2" / "t2-clock-faces" / "render"
-    if not exe.exists():
-        sys.exit(f"expected binary not found: {exe}")
+    exe = clock_faces_render_binary(ROOT, "320x240")
 
     r = subprocess.run([str(exe), "--size", "320x240", "--doc", str(HALO),
                         "--state", STATE0,
