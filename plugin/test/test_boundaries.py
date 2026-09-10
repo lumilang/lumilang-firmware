@@ -506,6 +506,10 @@ def strip_c(text):
 
 USES_REAL = re.compile(r"@double-uses-real\s+(\S+)")
 
+# A real host implementation split across files - PLG-55's tcp_posix.c,
+# shared with the device build, is the first case. See check_host_reals().
+SHARES_RE = re.compile(r"@shares\s+(\S+)")
+
 
 def check_host_fakes(fail):
     """Statement 5: every capability has a host double exactly its own width.
@@ -615,6 +619,16 @@ def check_host_reals(fail):
     exactly the capability's surface, compiled against the capability's own
     header, and an `@mirrors` block saying which of the real one's refusals it
     reproduces and which it cannot. (PLG-29)
+
+    A real implementation may be split across files - PLG-55's
+    plugin/caps/cap_tcp/tcp_posix.c carries the part with nothing
+    device-specific in it, shared with the device build rather than pasted
+    into real_cap_tcp.c a second time (that second-copy risk is exactly what
+    the split closed - see tcp_posix.c's own header). real_<component>.c
+    names any such file with an `@shares <path>` marker; this reads the
+    named file's own surface in too, rather than declaring "the host
+    implementation of tcp" incomplete because four of its five functions live
+    one file over.
     """
     if not REALS.exists():
         return
@@ -628,8 +642,10 @@ def check_host_reals(fail):
             fail(f"{src.relative_to(ROOT)} does not include {c['header']}. An "
                  f"implementation compiled without the real declarations can "
                  f"drift in signature as well as in name.")
+        shared_text = "".join((ROOT / p).read_text()
+                              for p in SHARES_RE.findall(text))
         want = set(c["exposes"])
-        surface = {n for n in DEFN.findall(strip_c(text))
+        surface = {n for n in DEFN.findall(strip_c(text + shared_text))
                    if not n.startswith(("__wrap_", "__real_"))}
         extra, gone = surface - want, want - surface
         if extra:

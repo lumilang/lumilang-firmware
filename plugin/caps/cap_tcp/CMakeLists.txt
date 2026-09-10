@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "cap_tcp.c"
+    SRCS "cap_tcp.c" "tcp_posix.c"
     INCLUDE_DIRS "include"
     REQUIRES lwip esp_netif esp_eth esp_event
 )

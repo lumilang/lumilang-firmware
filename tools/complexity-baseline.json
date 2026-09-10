@@ -361,7 +361,7 @@
    79
   ],
   "plugin/host/harness.py::cmd_test": [
-   19,
+   18,
    66
   ],
   "plugin/host/os/host_os.c::main": [
@@ -861,6 +861,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 4420,
+ "measured": 4437,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
