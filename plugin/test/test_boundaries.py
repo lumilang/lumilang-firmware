@@ -123,6 +123,9 @@ CONTRACT = ROOT / "panel" / "components" / "plug" / "include" / "plug.h"
 sys.path.insert(0, str(ROOT / "plugin"))
 import host_seam                                            # noqa: E402
 
+sys.path.insert(0, str(ROOT / "tools"))
+import csource  # noqa: E402  - blanks comments/strings; tools/csource.py
+
 # The size of the integration surface. Changing this number is the point of it
 # existing: it cannot be done without saying so here.
 EXPECTED_ENTRY_POINTS = 5
@@ -494,10 +497,10 @@ def check_capability_surface(fail):
 
 
 def strip_c(text):
-    """Comments and string literals gone, so neither can look like code."""
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    text = re.sub(r"//[^\n]*", "", text)
-    return re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', text)
+    """Comments and string literals gone, so neither can look like code.
+    csource.blank_c_comments_and_strings (tools/) - lizard's own tokenizer,
+    not a hand-rolled regex; see that module's docstring for why."""
+    return csource.blank_c_comments_and_strings(text)
 
 
 USES_REAL = re.compile(r"@double-uses-real\s+(\S+)")

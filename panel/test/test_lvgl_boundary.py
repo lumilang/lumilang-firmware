@@ -32,6 +32,9 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 PANEL_MAIN = ROOT / "panel" / "main"
 PLUGIN_DIRS = ROOT / "plugin" / "plugins"
 
+sys.path.insert(0, str(ROOT / "tools"))
+import csource  # noqa: E402  - see tools/csource.py
+
 # --- the entry-point registry --------------------------------------------
 # Every task body / esp_timer callback / plugin verb handler that does NOT
 # run on the LVGL task, by hand - the same "short list that grows rarely"
@@ -83,25 +86,11 @@ CALL_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
 # by matching `\bname\s*\(` treats a function name mentioned in prose -
 # "without ever running app_main() on the bad image", found for real in
 # panel_ota.c while building this - as a call, and follows it as if it
-# were code.
-#
-# A third near-identical copy of this triad: plugin/test/test_boundaries.py
-# (strip_c) and lumilang/test_render_boundary.py (strip_comments/strip_strings)
-# each have their own. This one is the most correct of the three (adds
-# char-literal handling, blanks to spaces rather than deleting, so offsets
-# survive) - a real consolidation candidate, deliberately not attempted
-# here since it would mean editing two other already-shipped files outside
-# this check's own scope.
-COMMENT_OR_STRING_RE = re.compile(
-    r"/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'",
-    re.DOTALL,
-)
-
-
-def blank_comments_and_strings(text):
-    def repl(m):
-        return "".join(c if c == "\n" else " " for c in m.group(0))
-    return COMMENT_OR_STRING_RE.sub(repl, text)
+# were code. csource.blank_c_comments_and_strings (tools/), not a fourth
+# hand-rolled copy - see that module's docstring for why: lizard's own
+# tokenizer, already a pinned dependency, is measurably more correct than
+# the regex this file used to carry here.
+blank_comments_and_strings = csource.blank_c_comments_and_strings
 
 
 def calls_in(body):
