@@ -211,6 +211,13 @@ esp_err_t wasm_host_module(const uint8_t *bytes, size_t len)
     if (bytes && len == 0) {
         return ESP_ERR_INVALID_ARG;
     }
+    /* Whatever s_bytes held before this line may be mid-open() on the
+     * render task's worker call right now - ensure() reads it with no lock
+     * a caller here shares, and a caller that frees a superseded buffer
+     * does so as soon as this returns (plug.h's reload() comment). Waiting
+     * out any in-flight worker call before superseding it is what makes
+     * that free safe rather than a race. @req PLG-50 */
+    cap_wasm_quiesce();
     s_bytes = bytes;
     s_len = len;
     s_swap = true;
@@ -274,9 +281,13 @@ static void tick(void)
 }
 
 const plug_api_t wasm_host_api = {
-    .init  = init,
-    .view  = view,
-    .event = event,
-    .stop  = stop,
-    .tick  = tick,
+    .init   = init,
+    .view   = view,
+    .event  = event,
+    .stop   = stop,
+    .tick   = tick,
+    /* wasm_host_module() already has exactly plug.h's reload signature and
+     * ownership contract - it is the function plug.h's comment describes,
+     * not a wrapper around it. @req PLG-50 */
+    .reload = wasm_host_module,
 };

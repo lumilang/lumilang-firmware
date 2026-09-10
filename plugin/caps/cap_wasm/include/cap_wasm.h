@@ -20,11 +20,15 @@
  * caller's hands.
  *
  * The signatures are the plugin contract's, and there are exactly as many as
- * plug_api_t has shapes. init() returns a code, view() returns a document,
- * event() takes a verb, and stop() and tick() take and return nothing; that is
- * four, plus the two-integer call the phase-one module still uses. A module
- * exports five functions by agreed name — plug_init, plug_view, plug_event,
- * plug_stop, plug_tick — and PLUG_API_ENTRY_POINTS stays 5.
+ * plug_api_t has shapes a module can implement. init() returns a code,
+ * view() returns a document, event() takes a verb, and stop() and tick()
+ * take and return nothing; that is four, plus the two-integer call the
+ * phase-one module still uses. A module exports five functions by agreed
+ * name — plug_init, plug_view, plug_event, plug_stop, plug_tick.
+ * PLUG_API_ENTRY_POINTS is 6, not 5, since @req PLG-50 added `reload` -
+ * host-side only, the module host's own C function, no sixth export a
+ * module could ever provide (it is the seam that hands a module its bytes
+ * in the first place, not a thing a module does to itself).
  *
  * Strings cross as (offset, length) into the module's linear memory. That is
  * the ordinary WebAssembly idiom and it is the only one available, because a
@@ -132,6 +136,18 @@ cap_wasm_app_t *cap_wasm_open(const uint8_t *module, size_t len,
 
 /* Tear the instance down and give its memory back. */
 void cap_wasm_close(cap_wasm_app_t *app);
+
+/* Blocks until whatever cap_wasm call is on the worker thread right now (if
+ * any) has returned, then returns itself. A no-op if the worker has never
+ * started (cap_wasm_up() never ran, so nothing could be reading anyone's
+ * buffer yet).
+ *
+ * For a caller handing `module` to cap_wasm_open() from one task while a
+ * second task is about to free that same buffer once it believes cap_wasm
+ * is done with it (@req PLG-50 - plug_api_t.reload()'s deferred-swap
+ * callers), "done with it" means this call has returned since the open
+ * that used it, not merely that the open call *started*. */
+void cap_wasm_quiesce(void);
 
 /* ------------------------------------------------------------------- calling
  *

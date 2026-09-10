@@ -18,6 +18,9 @@
 # @req PLG-21
 # @req PLG-28
 # @req PLG-45
+# @req PLG-48
+# @req PLG-49
+# @req PLG-50
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 OUT=$(mktemp -d)
@@ -91,3 +94,10 @@ python3 test_wasm_bundle.py
 # device runs - which is what nothing else here does. @req PLG-29
 echo "== test_wasm_conformance"
 python3 test_wasm_conformance.py
+
+# PLG-48/PLG-49/PLG-50: a module pushed and installed through PluginFS's own
+# allocator (mocked, real flash is ESP_PLATFORM-only), loaded and run through
+# the same real WAMR interpreter, then removed - cycled, with a leak check
+# across cycles.
+echo "== test_wasm_pushed_lifecycle"
+python3 test_wasm_pushed_lifecycle.py

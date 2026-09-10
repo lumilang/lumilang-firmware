@@ -20,11 +20,14 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cJSON.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #include "panel.h"
 #include "panel_ota_mqtt.h"
@@ -64,7 +67,7 @@ static const char *TAG = "plugmqtt";
 #define PLUG_MQTT_SET_MAX      (PLUGINFS_MAX_ENTRIES - 1)
 #define PLUG_MQTT_REQUIRES_MAX (PLUGINFS_MAX_ENTRIES - 1)
 
-enum { ST_NONE = 0, ST_BEGIN, ST_DATA, ST_END };
+enum { ST_NONE = 0, ST_BEGIN, ST_DATA, ST_END, ST_REMOVE };
 
 static struct {
     bool   bound;
@@ -91,6 +94,30 @@ static struct {
     bool               lumis_ready;
     pluginfs_t         fs;
     pluginfs_backend_t dev;
+
+    /* Taken around every touch of `fs`: panel_plug_mqtt_list() (@req PLG-49)
+     * is a different task's own read of it, and panel_plug_mqtt_data()
+     * takes the same lock around its own dispatch to begin/data/end/remove
+     * - those four run serialized against each other on the MQTT client's
+     * own callback, but that says nothing about a concurrent reader on
+     * another task, which is exactly what PLG-49 added. See
+     * panel_plug_mqtt.h's header. */
+    SemaphoreHandle_t  lock;
+
+    /* The buffer currently backing a plugin's runtime override, one per id
+     * that has ever been reload()ed - plug_api_t.reload's own contract
+     * ("on ESP_OK the callee now owns bytes and it must outlive the
+     * override") means this file cannot free a buffer the instant it hands
+     * it over, only when that id's override is superseded or dropped.
+     * Bounded by PLUGINFS_MAX_ENTRIES for the same reason every other array
+     * in this file is: PluginFS can never hold more ids than that. @req
+     * PLG-50 */
+    struct {
+        char     id[PLUGINFS_PLUGIN_ID_LEN];
+        uint8_t *buf;
+        uint32_t len;
+    } loaded[PLUGINFS_MAX_ENTRIES];
+    int n_loaded;
 
     char     plugin_id[PLUGINFS_PLUGIN_ID_LEN];
     int64_t  touched_us;
@@ -484,6 +511,53 @@ static void do_data(const char *d, int n, int off, int total)
     }
 }
 
+/* Frees and forgets whatever buffer `id` was last loaded from, if any - the
+ * counterpart to set_loaded() below. Used both when a reload() call itself
+ * refuses (this file, not the callee, still owns that buffer - see
+ * plug.h's own ownership contract) and when an id's override is dropped
+ * outright (PLG-48's remove, or a superseded push). @req PLG-50 */
+static void drop_loaded(const char *id)
+{
+    for (int i = 0; i < s.n_loaded; i++) {
+        if (!strncmp(s.loaded[i].id, id, PLUGINFS_PLUGIN_ID_LEN)) {
+            free(s.loaded[i].buf);
+            s.loaded[i] = s.loaded[s.n_loaded - 1];
+            s.n_loaded--;
+            return;
+        }
+    }
+}
+
+/* Records that `id`'s override now runs out of `buf` (already owned by
+ * whichever plugin's reload() just accepted it), freeing whatever buffer
+ * that id's own previous override held. This is the bound that keeps the
+ * same id pushed repeatedly from leaking one buffer's worth of RAM per
+ * push - plug_api_t.reload never frees the bytes it was handed, by design
+ * (wasm_host_module()'s own "nothing is owned" note), so somebody has to.
+ * @req PLG-50 */
+static void set_loaded(const char *id, uint8_t *buf, uint32_t len)
+{
+    for (int i = 0; i < s.n_loaded; i++) {
+        if (!strncmp(s.loaded[i].id, id, PLUGINFS_PLUGIN_ID_LEN)) {
+            free(s.loaded[i].buf);
+            s.loaded[i].buf = buf;
+            s.loaded[i].len = len;
+            return;
+        }
+    }
+    if (s.n_loaded >= PLUGINFS_MAX_ENTRIES) {
+        /* Cannot happen: PluginFS itself never holds more ids than this,
+         * and this table gains at most one entry per id PluginFS admits.
+         * Free rather than leak if that invariant is ever wrong. */
+        free(buf);
+        return;
+    }
+    snprintf(s.loaded[s.n_loaded].id, sizeof(s.loaded[s.n_loaded].id), "%s", id);
+    s.loaded[s.n_loaded].buf = buf;
+    s.loaded[s.n_loaded].len = len;
+    s.n_loaded++;
+}
+
 static void do_end(const char *verb)
 {
     if (!s.fs.busy) {
@@ -509,18 +583,112 @@ static void do_end(const char *verb)
     }
 
     const plug_entry_t *p = plug_find(id);
-    if (p != NULL) {
-        const struct plugstore_entry *e = pluginfs_find(&s.fs, id);
-        plug_mark_pushed(p, e ? e->sha256 : NULL, e ? sizeof(e->sha256) : 0);
-        panel_ota_hold(true);
-        say("installed: '%s' (%u bytes) is now recorded as running pushed "
-            "bytes; the OTA watch is held while any override is live",
-            id, (unsigned) declared);
-    } else {
+    if (p == NULL) {
         say("installed: '%s' (%u bytes) written to pluginfs - not part of "
             "this image's linked set, so no origin override to record",
             id, (unsigned) declared);
+        return;
     }
+
+    const struct plugstore_entry *e = pluginfs_find(&s.fs, id);
+    plug_mark_pushed(p, e ? e->sha256 : NULL, e ? sizeof(e->sha256) : 0);
+    panel_ota_hold(true);
+
+    /* @req PLG-50 - the loader. Every id in the linked set now has an
+     * origin override recorded regardless; whether it also actually runs
+     * depends on whether this specific plugin published a reload() at all
+     * (one plugin does today - plug.h's own comment on why). Reading
+     * the bytes straight back out of the write this call just finalized,
+     * rather than trusting `s.text`/a leftover pointer, is what lets this
+     * block not care whether the push that got here was a plain begin or
+     * a PLG-47 set admission. */
+    if (p->api != NULL && p->api->reload != NULL && e != NULL && e->length > 0) {
+        uint8_t *buf = malloc(e->length);
+        if (buf != NULL && pluginfs_read(&s.fs, id, buf, e->length) == PLUGINFS_OK
+            && p->api->reload(buf, e->length) == ESP_OK) {
+            set_loaded(id, buf, e->length);
+            say("loaded: '%s' (%u bytes) is now running the pushed bytes",
+                id, (unsigned) declared);
+            return;
+        }
+        /* reload() refused (or the read that fed it did): plug.h's own
+         * ownership contract says the callee kept nothing, so this file
+         * still owns `buf` and must free it - drop_loaded() would find
+         * nothing here since set_loaded() was never reached. */
+        free(buf);
+    }
+    say("installed: '%s' (%u bytes) is now recorded as running pushed "
+        "bytes; the OTA watch is held while any override is live",
+        id, (unsigned) declared);
+}
+
+/* dn/plug/remove: `{"id":"..."}`, no size/sha256/version - there is nothing
+ * to stream, just an id already on this board's persistent storage to drop.
+ * @req PLG-48
+ *
+ * Gated the same way do_begin() is (approval, lumis_ready) rather than loosely:
+ * a board that will not accept unsigned code over this broker should not
+ * take destructive instructions over it either, and one trust boundary is
+ * easier to reason about than two. Refused while a push is in flight
+ * (s.fs.busy) instead of racing it - PluginFS's own single-writer
+ * precondition would refuse the mutation anyway, but refusing here says
+ * why in the same sentence a begin/data/end refusal would. */
+static void do_remove(const char *json)
+{
+    if (strcmp(panel_ota_mqtt_approval(), "approved") != 0) {
+        say("refused: this board is not an approved deployment target - "
+            "plugin removal reuses firmware push's own approval");
+        return;
+    }
+    if (!s.lumis_ready) {
+        say("refused: no persistent plugin storage on this target");
+        return;
+    }
+    if (s.fs.busy) {
+        say("refused: a push is in progress - finish it or send "
+            "dn/plug/end abort first");
+        return;
+    }
+
+    cJSON *j = cJSON_Parse(json);
+    if (!j) {
+        say("refused: the remove body is not JSON");
+        return;
+    }
+    const cJSON *jid = cJSON_GetObjectItem(j, "id");
+    if (!cJSON_IsString(jid) || jid->valuestring[0] == '\0'
+        || strlen(jid->valuestring) >= PLUGINFS_PLUGIN_ID_LEN) {
+        say("refused: the remove body names no plugin id, or one too long to store");
+        cJSON_Delete(j);
+        return;
+    }
+    char id[PLUGINFS_PLUGIN_ID_LEN];
+    snprintf(id, sizeof(id), "%s", jid->valuestring);
+    cJSON_Delete(j);
+
+    /* If this id is currently the runtime override of a plugin that
+     * publishes reload(), put that plugin back on its own linked-in bytes
+     * before the bytes underneath the override are gone - reload(NULL, 0)
+     * is exactly wasm_host_module()'s own "NULL puts that module back".
+     * Best-effort: a refusal here does not stop the remove, because the
+     * bytes about to be deleted are the reason to try in the first place -
+     * leaving them mapped into a plugin that is about to lose its backing
+     * storage on the next defrag is worse than a plugin that keeps running
+     * whatever it already loaded until its own next stop(). @req PLG-50 */
+    const plug_entry_t *p = plug_find(id);
+    if (p != NULL && p->api != NULL && p->api->reload != NULL) {
+        if (p->api->reload(NULL, 0) == ESP_OK) {
+            drop_loaded(id);
+        }
+    }
+
+    pluginfs_err_t rc = pluginfs_remove(&s.fs, id);
+    if (rc != PLUGINFS_OK) {
+        say("refused: pluginfs would not remove '%s' (%s)", id, pfs_err_name(rc));
+        return;
+    }
+    say("removed: '%s' is no longer on this board's persistent plugin storage",
+        id);
 }
 
 /* --------------------------------------------------------------- the router */
@@ -576,22 +744,38 @@ void panel_plug_mqtt_bind(const char *device_id, panel_plug_mqtt_say_t answer, v
                   "(%u free). This board is %s",
              s.filter, (unsigned) total_blocks,
              (unsigned) pluginfs_free_blocks(&s.fs), panel_ota_mqtt_approval());
+
+    /* Created only once lumis_ready is true: panel_plug_mqtt_list() below
+     * checks lumis_ready first and never touches s.lock when it is false, so
+     * a target with no storage partition never needs one. @req PLG-49 */
+    s.lock = xSemaphoreCreateMutex();
 }
 
 /* Which verb `verb`/`vn` (already known to be inside our own dn/plug/
- * subtree) names, or ST_NONE if it is not one of our three. */
+ * subtree) names, or ST_NONE if it is not one of our four. @req PLG-48 */
 static int match_verb(const char *verb, int vn)
 {
-    if (vn == 5 && !memcmp(verb, "begin", 5)) { return ST_BEGIN; }
-    if (vn == 4 && !memcmp(verb, "data", 4))  { return ST_DATA; }
-    if (vn == 3 && !memcmp(verb, "end", 3))   { return ST_END; }
+    if (vn == 5 && !memcmp(verb, "begin", 5))  { return ST_BEGIN; }
+    if (vn == 4 && !memcmp(verb, "data", 4))   { return ST_DATA; }
+    if (vn == 3 && !memcmp(verb, "end", 3))    { return ST_END; }
+    if (vn == 6 && !memcmp(verb, "remove", 6)) { return ST_REMOVE; }
     return ST_NONE;
 }
 
-/* Handles one fragment of the begin/end (text) verbs: assembles it, and
- * once complete either refuses (too long) or dispatches to
- * do_begin()/do_end(). Always consumes the fragment - the caller returns
- * true unconditionally after calling this. */
+static const char *verb_name(int stream)
+{
+    switch (stream) {
+    case ST_BEGIN:  return "begin";
+    case ST_END:    return "end";
+    case ST_REMOVE: return "remove";
+    default:        return "?";
+    }
+}
+
+/* Handles one fragment of the begin/end/remove (text) verbs: assembles it,
+ * and once complete either refuses (too long) or dispatches to the verb's
+ * own handler. Always consumes the fragment - the caller returns true
+ * unconditionally after calling this. */
 static void handle_text_verb(const char *data, int data_len, int offset, int total)
 {
     if (!panel_ota_mqtt_assemble_text(s.text, sizeof(s.text), &s.textn,
@@ -600,16 +784,32 @@ static void handle_text_verb(const char *data, int data_len, int offset, int tot
     }
     if (s.text_over) {
         say("refused: a dn/plug/%s message over %d bytes",
-            s.stream == ST_BEGIN ? "begin" : "end", HEADER_MAX);
+            verb_name(s.stream), HEADER_MAX);
         s.stream = ST_NONE;
         return;
     }
-    if (s.stream == ST_BEGIN) {
-        do_begin(s.text);
-    } else {
-        do_end(s.text);
+    switch (s.stream) {
+    case ST_BEGIN:  do_begin(s.text); break;
+    case ST_END:    do_end(s.text); break;
+    case ST_REMOVE: do_remove(s.text); break;
+    default: break;
     }
     s.stream = ST_NONE;
+}
+
+/* Runs `fn` (do_data(), or handle_text_verb() for begin/end/remove) with
+ * s.lock held, so every touch of `fs` this file's MQTT-task side makes is
+ * serialized against panel_plug_mqtt_list()'s own cross-task read of it
+ * (@req PLG-49) - a lock only one side ever takes serializes nothing. NULL
+ * exactly when lumis_ready is false (bind()'s own order), the same case `fn`
+ * already refuses fs work in on its own, so skipping the take/give then is
+ * not a second check of the same thing - there is nothing to protect yet. */
+static void dispatch_locked(void (*fn)(const char *, int, int, int),
+                             const char *data, int data_len, int offset, int total)
+{
+    if (s.lock) { xSemaphoreTake(s.lock, portMAX_DELAY); }
+    fn(data, data_len, offset, total);
+    if (s.lock) { xSemaphoreGive(s.lock); }
 }
 
 bool panel_plug_mqtt_data(const char *topic, int topic_len,
@@ -630,19 +830,20 @@ bool panel_plug_mqtt_data(const char *topic, int topic_len,
             complain("unknown verb under dn/plug/");
             return true;
         }
-        if (s.stream == ST_BEGIN || s.stream == ST_END) {
+        if (s.stream == ST_BEGIN || s.stream == ST_END || s.stream == ST_REMOVE) {
             s.textn = 0;
             s.text_over = false;
         }
     }
     switch (s.stream) {
     case ST_DATA:
-        do_data(data, data_len, offset, total);
+        dispatch_locked(do_data, data, data_len, offset, total);
         return true;
 
     case ST_BEGIN:
     case ST_END:
-        handle_text_verb(data, data_len, offset, total);
+    case ST_REMOVE:
+        dispatch_locked(handle_text_verb, data, data_len, offset, total);
         return true;
 
     default:
@@ -657,6 +858,29 @@ void panel_plug_mqtt_reset(const char *why)
         say("aborted: %s", why ? why : "the link went away");
     }
     s.stream = ST_NONE;
+}
+
+size_t panel_plug_mqtt_list(panel_plug_mqtt_entry_t *out, size_t max)
+{
+    if (!s.lumis_ready || s.lock == NULL) {
+        return 0;
+    }
+    xSemaphoreTake(s.lock, portMAX_DELAY);
+    size_t n = 0;
+    for (uint32_t i = 0; i < s.fs.entry_count; i++) {
+        const struct plugstore_entry *e = &s.fs.entries[i];
+        if (!(e->flags & PLUGINFS_FLAG_OCCUPIED)) {
+            continue;
+        }
+        if (n < max) {
+            snprintf(out[n].id, sizeof(out[n].id), "%s", e->plugin_id);
+            snprintf(out[n].version, sizeof(out[n].version), "%s", e->version);
+            out[n].length = e->length;
+        }
+        n++;
+    }
+    xSemaphoreGive(s.lock);
+    return n;
 }
 
 #else  /* the path is not compiled in */
@@ -679,5 +903,11 @@ bool panel_plug_mqtt_data(const char *topic, int topic_len,
 }
 
 void panel_plug_mqtt_reset(const char *why) { (void) why; }
+
+size_t panel_plug_mqtt_list(panel_plug_mqtt_entry_t *out, size_t max)
+{
+    (void) out; (void) max;
+    return 0;               /* every board with no receiver has nothing installed */
+}
 
 #endif

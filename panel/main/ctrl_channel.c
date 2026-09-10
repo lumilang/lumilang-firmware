@@ -30,6 +30,7 @@
 #include "net_console.h"
 #include "panel.h"
 #include "panel_ota_mqtt.h"
+#include "panel_plug_mqtt.h"
 #include "plug.h"
 #include "sim_control.h"
 #include "store_url.h"
@@ -450,6 +451,40 @@ static void run_plug_list(void)
                e->home ? "true" : "false",
                e == plug_active() ? "true" : "false",
                plug_stoppable(e) ? "true" : "false");
+    }
+    /* @req PLG-49 - what this image's own composed set does not say: PLG-46's
+     * receiver writes an id the linked set does not carry to PluginFS too,
+     * for a future loader (its own header names this exact case). The loop
+     * above already reported every id that IS in g_plug_set, pushed or not
+     * (plug_origin() says which) - this reports only what PluginFS holds
+     * beyond that, so nothing appears twice. A board with no persistent
+     * plugin storage mounted (no `storage` partition, or a QEMU boot -
+     * issue #412) contributes nothing here, silently, same as every other
+     * PLG-46 read path on such a board. */
+    panel_plug_mqtt_entry_t installed[PANEL_PLUG_MQTT_LIST_MAX];
+    size_t n_installed = panel_plug_mqtt_list(installed, PANEL_PLUG_MQTT_LIST_MAX);
+    if (n_installed > PANEL_PLUG_MQTT_LIST_MAX) {
+        n_installed = PANEL_PLUG_MQTT_LIST_MAX;   /* PluginFS itself never exceeds this */
+    }
+    for (size_t i = 0; i < n_installed; i++) {
+        if (plug_find(installed[i].id) != NULL) {
+            continue;                        /* already reported above */
+        }
+        /* installed[i].id/.version came off the wire (PLG-46's begin
+         * header), validated for length and non-empty only - unlike
+         * g_plug_set's own id/version above, a `"` or `\` in either is
+         * exactly the pushed bytes, not this image's. Escaped the same way
+         * every other caller-supplied string reaches a @@ line
+         * (lumilang_json_escape, panel/main/lumilang_theme.inc). */
+        char esc_id[PLUGINFS_PLUGIN_ID_LEN * 6 + 1];
+        char esc_version[PLUGINFS_VERSION_LEN * 6 + 1];
+        lumilang_json_escape(esc_id, sizeof(esc_id), installed[i].id);
+        lumilang_json_escape(esc_version, sizeof(esc_version), installed[i].version);
+        printf("@@PLUGLIST {\"id\":\"%s\",\"version\":\"%s\",\"title\":\"\","
+               "\"kind\":\"module\",\"state\":\"installed\",\"origin\":\"pushed\","
+               "\"home\":false,\"active\":false,\"stoppable\":false,"
+               "\"length\":%u}\n",
+               esc_id, esc_version, (unsigned) installed[i].length);
     }
     printf("@@PLUGLIST_END {\"set\":\"%s\",\"count\":%u,\"running\":%u}\n",
            g_plug_set_id, (unsigned) g_plug_count, run);

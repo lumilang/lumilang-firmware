@@ -8,11 +8,12 @@
  * capability by name and version, and the composer either satisfies that at
  * build time or refuses the build.
  *
- * Five entry points, deliberately. PLUG_API_ENTRY_POINTS below is asserted
- * against the struct by plugin/test/test_boundaries.py, so a sixth costs an
- * edit to a test's expected number: the integration surface can still grow,
- * but only by someone saying out loud in a diff that it is growing. That is
- * the difference between an architecture and an intention.
+ * Six entry points, deliberately (five until @req PLG-50 added `reload`).
+ * PLUG_API_ENTRY_POINTS below is asserted against the struct by
+ * plugin/test/test_boundaries.py, so a seventh costs an edit to a test's
+ * expected number: the integration surface can still grow, but only by
+ * someone saying out loud in a diff that it is growing. That is the
+ * difference between an architecture and an intention.
  *
  * There are no plugin names in this file, and none anywhere else in the core.
  * What is in an image is a table generated from the manifests by
@@ -26,7 +27,7 @@
 
 #include "esp_err.h"
 
-#define PLUG_API_ENTRY_POINTS 5
+#define PLUG_API_ENTRY_POINTS 6
 
 typedef struct {
     /* Once, at boot, after every capability the manifest asked for has been
@@ -88,6 +89,32 @@ typedef struct {
      * Cheap by obligation: it runs in the draw loop, so a tick that blocks is
      * a panel that stops. Poll a flag, do not do work here. */
     void (*tick)(void);
+
+    /* Swap this plugin's running bytes, or NULL if this plugin has none to
+     * swap - which is every plugin except the one whose bytes are an
+     * argument rather than a symbol (PLG-12's module host). @req PLG-50
+     *
+     * This is the seam a receiver that writes plugin bytes to persistent
+     * storage (PLG-46) uses to hand a freshly-installed module to whichever
+     * plugin claims its id, without that receiver - core, so per this
+     * file's own header, naming no plugin - ever calling a plugin-specific
+     * function. The module host's own implementation of this field is the
+     * one function PLG-12 built for exactly this signature and ownership
+     * rule, not a wrapper written to fit it.
+     *
+     * `bytes`/`len` NULL/0 asks for whatever this plugin was linked with;
+     * otherwise the same ownership contract that function documents -
+     * on ESP_OK the callee now owns `bytes` and it must outlive the
+     * override, on any other return the caller still does and may free it.
+     * Nothing here copies.
+     *
+     * A caller may free a superseded `bytes` the instant a later call to
+     * this same function returns - so an implementation that defers its
+     * own consumption of `bytes` to another task, rather than reading it
+     * before returning here, must itself wait out whatever of that
+     * deferred consumption is still touching the buffer it is about to
+     * supersede. Not a convention this signature otherwise enforces. */
+    esp_err_t (*reload)(const uint8_t *bytes, size_t len);
 } plug_api_t;
 
 typedef enum { PLUG_APP, PLUG_LIBRARY } plug_kind_t;

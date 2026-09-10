@@ -610,16 +610,43 @@ static void report_open(size_t len, const mark_t *t0, const mark_t *t1,
            linmem, linmem < WASM_PAGE_BYTES ? "true" : "false");
 }
 
+/* The eight bytes of header a WebAssembly module starts with - checked
+ * before anything is allocated, and, since cap_wasm_quiesce() (@req PLG-50)
+ * only guarantees no *other* worker job is running, checked from do_open()
+ * rather than cap_wasm_open() before this job was even queued: a caller
+ * elsewhere freeing a buffer the instant cap_wasm_quiesce() returns must be
+ * able to trust that nothing touches `module` before that wait actually
+ * started. WAMR checks the magic too and answers "magic header not
+ * detected"; what this adds is a refusal that names what it was actually
+ * handed, which stops mattering the day the bytes are a linker's and
+ * starts mattering the day they are a caller's. */
+static bool bad_header(const uint8_t *module, size_t len)
+{
+    static const uint8_t HEADER[8] = { 0x00, 'a', 's', 'm', 0x01, 0x00, 0x00, 0x00 };
+    if (module && len >= sizeof(HEADER) && !memcmp(module, HEADER, sizeof(HEADER))) {
+        return false;
+    }
+    if (module && len >= 4) {
+        ESP_LOGE(TAG, "not a WebAssembly module: %u bytes starting "
+                 "%02x %02x %02x %02x", (unsigned) len,
+                 module[0], module[1], module[2], module[3]);
+    } else {
+        ESP_LOGE(TAG, "not a WebAssembly module: %u bytes at %p",
+                 (unsigned) len, (const void *) module);
+    }
+    return true;
+}
+
 static void do_open(void *arg)
 {
     open_job_t *j = arg;
+    if (bad_header(j->module, j->len)) {
+        return;                              /* j->out stays NULL */
+    }
     char err[128] = {0};
     mark_t t0, t1, t2, t3;
-
     cap_wasm_app_t *app = calloc(1, sizeof(*app));
-    if (!app) {
-        return;
-    }
+    if (!app) { return; }
     app->stack = j->stack;
     t0 = mark();
 #if CAP_WASM_COPY_IMAGE
@@ -713,24 +740,9 @@ static void do_open(void *arg)
 cap_wasm_app_t *cap_wasm_open(const uint8_t *module, size_t len,
                               uint32_t stack_bytes, uint32_t heap_bytes)
 {
-    /* The eight bytes of header a WebAssembly module starts with, checked
-     * before anything is allocated or marshalled. WAMR checks them too and
-     * answers "magic header not detected"; what this adds is a refusal that
-     * names what it was actually handed, which stops mattering the day the
-     * bytes are a linker's and starts mattering the day they are a caller's. */
-    static const uint8_t HEADER[8] = { 0x00, 'a', 's', 'm', 0x01, 0x00, 0x00, 0x00 };
-    if (!module || len < sizeof(HEADER)
-        || memcmp(module, HEADER, sizeof(HEADER)) != 0) {
-        if (module && len >= 4) {
-            ESP_LOGE(TAG, "not a WebAssembly module: %u bytes starting "
-                     "%02x %02x %02x %02x", (unsigned) len,
-                     module[0], module[1], module[2], module[3]);
-        } else {
-            ESP_LOGE(TAG, "not a WebAssembly module: %u bytes at %p",
-                     (unsigned) len, (const void *) module);
-        }
-        return NULL;
-    }
+    /* Every real touch of `module` - the header check included - happens in
+     * do_open(), on the worker, under the same lock cap_wasm_quiesce()
+     * waits on. Nothing here may read `*module`. */
     if (cap_wasm_up() != ESP_OK) {
         return NULL;
     }
@@ -1075,4 +1087,18 @@ void cap_wasm_close(cap_wasm_app_t *app)
     if (app) {
         on_worker(do_close, app);
     }
+}
+
+/* @req PLG-50 - takes and releases s_lock with no job queued, so this
+ * returns only once whatever on_worker() call was already running (an
+ * open() reading a caller's buffer, most plausibly) has finished. s_lock is
+ * NULL until the first cap_wasm_up(), which nothing can have raced ahead of
+ * without a module already open to be reading anything. */
+void cap_wasm_quiesce(void)
+{
+    if (!s_lock) {
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    xSemaphoreGive(s_lock);
 }

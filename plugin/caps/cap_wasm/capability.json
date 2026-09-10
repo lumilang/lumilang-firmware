@@ -11,6 +11,7 @@
     "cap_wasm_host",
     "cap_wasm_open",
     "cap_wasm_close",
+    "cap_wasm_quiesce",
     "cap_wasm_call_i32",
     "cap_wasm_call_void",
     "cap_wasm_call_int",

@@ -51,9 +51,38 @@
  * knowing, not a defect this file fixes - the resolution side deciding
  * *what* set to push already has to publish every member's begin promptly,
  * the same way a normal single-file push does.
+ *
+ * @req PLG-48 adds a fourth verb beside begin/data/end, on the same
+ * disp/<id>/dn/plug/ subtree rather than through the control channel
+ * (dn/ctrl, issue #437's own reachable-everywhere path): dn/ctrl is fed by
+ * whichever composed transport plugin carries it, which is not necessarily
+ * this file's own task, and PluginFS's `pluginfs_t` here has no lock - a
+ * second task calling into it while a push is mid-write would race on
+ * `fs->entries`/`fs->occ`. Every dn/plug/ verb, remove included, arrives
+ * through the same panel_mqtt_log.c callback begin/data/end already do, so
+ * the four verbs need no synchronization against each other.
+ *
+ * @req PLG-49's cross-task case is real, though: PLUGLIST (ctrl_channel.c,
+ * reachable over dn/ctrl on a different task) needs to read this file's
+ * manifest to show what is on persistent storage beyond this image's own
+ * composed set. panel_plug_mqtt_list() below is that seam, and a lock only
+ * the reader takes serializes nothing against the writer on the other task
+ * - panel_plug_mqtt_data() takes the same lock around every dn/plug/
+ * dispatch that touches `fs`, so this file has exactly one lock and both
+ * sides of the one real cross-task race take it.
+ *
+ * @req PLG-50 is the loader this file's own comment used to say did not
+ * exist: on a successful end for an id `plug_find()` resolves to a plugin
+ * whose `plug_api_t.reload` is non-NULL (plug.h), do_end() reads the bytes
+ * back out of PluginFS and hands them to that callback. This file still
+ * never calls a plugin-specific function or names a plugin id in code; it
+ * only ever calls through the generic seam plug.h already publishes.
  */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+
+#include "pluginfs.h"
 
 /* How the receiver answers. One line of text, already formatted, to be
  * published on this device's disp/<id>/up/plug. */
@@ -91,3 +120,28 @@ bool panel_plug_mqtt_data(const char *topic, int topic_len,
  * PluginFS write session left open holds fs->busy (and the update it was
  * writing dirty) until the next reboot's reclaim scan otherwise. */
 void panel_plug_mqtt_reset(const char *why);
+
+/* One PluginFS entry, copied out rather than pointed to - see
+ * panel_plug_mqtt_list()'s own comment on why a copy, not a pointer, is
+ * what crosses the task boundary this call exists for. @req PLG-49 */
+typedef struct {
+    char     id[PLUGINFS_PLUGIN_ID_LEN];
+    char     version[PLUGINFS_VERSION_LEN];
+    uint32_t length;
+} panel_plug_mqtt_entry_t;
+
+/* PLUGINFS_MAX_ENTRIES restated: a caller sizing an array for
+ * panel_plug_mqtt_list() has no other reason to include pluginfs.h at all,
+ * and every existing entry point of this file already takes that
+ * dependency on its behalf. @req PLG-49 */
+#define PANEL_PLUG_MQTT_LIST_MAX PLUGINFS_MAX_ENTRIES
+
+/* Copies every occupied PluginFS entry into `out` (room for `max`) and
+ * returns how many entries this board actually has - which may exceed
+ * `max`, the same "compare the return against what you gave it" contract
+ * `snprintf()` uses, so a caller sized to PANEL_PLUG_MQTT_LIST_MAX can never
+ * see a partial answer silently. Zero on a board with no persistent plugin
+ * storage mounted. The one call in this file a task other than the MQTT
+ * client's own makes - see this header's own note on the lock that makes
+ * that, and every dn/plug/ verb it can race, safe together. @req PLG-49 */
+size_t panel_plug_mqtt_list(panel_plug_mqtt_entry_t *out, size_t max);

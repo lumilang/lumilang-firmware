@@ -240,6 +240,10 @@ void cap_wasm_close(cap_wasm_app_t *app)
     }
 }
 
+/* No worker thread here - every call above runs synchronously on the
+ * caller's own stack, so there is never anything in flight to wait out. */
+void cap_wasm_quiesce(void) {}
+
 esp_err_t cap_wasm_track(cap_wasm_app_t *app, void *resource,
                          cap_wasm_release_fn release)
 {

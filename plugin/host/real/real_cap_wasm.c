@@ -515,3 +515,8 @@ void cap_wasm_close(cap_wasm_app_t *app)
     free(app->image);
     free(app);
 }
+
+/* This double calls WAMR straight from the caller's own stack - no worker
+ * thread the device's pthread_self() constraint (line 59) forces - so
+ * there is never a call in flight on another thread to wait out. */
+void cap_wasm_quiesce(void) {}

@@ -128,7 +128,8 @@ import csource  # noqa: E402  - blanks comments/strings; tools/csource.py
 
 # The size of the integration surface. Changing this number is the point of it
 # existing: it cannot be done without saying so here.
-EXPECTED_ENTRY_POINTS = 5
+EXPECTED_ENTRY_POINTS = 6  # PLG-50 added `reload`, optional, for a plugin
+                            # whose bytes are an argument rather than a symbol
 
 # Both spellings. Matching only the quoted form is how `#include <cap_tls.h>`
 # used to walk past statement 3 entirely: an angle bracket is a search-path
