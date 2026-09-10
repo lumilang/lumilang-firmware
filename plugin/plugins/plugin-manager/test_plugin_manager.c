@@ -408,6 +408,89 @@ static void when_the_worker_cannot_start(void)
     hp_emit("reload");
 }
 
+/* Found on a booted panel, not reasoned about:
+ * ~/research/verify-store-remote.md #1.4. A good fetch puts rows on screen;
+ * a later failed one used to leave those rows exactly as they were - still
+ * built, still tappable - under a note that said the fetch had just failed.
+ * Tapping one of them still committed cap_store_follow() to a channel from
+ * the catalogue the panel had just rejected. @req PLG-20 */
+static void when_a_fetch_fails_after_a_good_one(void)
+{
+    fake_reset_all();
+    fake_store_provide_defaults();
+    fake_store_set_origin("https://store.example/");
+    fake_https_reply("device.json", CATALOGUE);
+
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+    hp_check(strstr(hp_doc(), "Home screen") && strstr(hp_doc(), "Calculator"),
+              "sanity: the good fetch put both published sets on screen");
+
+    fake_https_fail("device.json", CAP_HTTPS_ERR_NO_CONNECTION);
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+
+    note_has("cannot reach the store",
+             "the failure is reported");
+    hp_check(strstr(hp_doc(), "Home screen") == NULL &&
+              strstr(hp_doc(), "Calculator") == NULL,
+              "and the previous fetch's rows do not survive the failure - a "
+              "note saying the store could not be reached must not sit above "
+              "a list of sets from before, still offered as though nothing "
+              "happened");
+
+    int before = fake_store_follow_count();
+    hp_emit("follow.0");
+    hp_eq_int(fake_store_follow_count(), before,
+              "and a tap where a row used to be follows nothing - the panel "
+              "must not commit an OTA channel change on the strength of a "
+              "catalogue it just rejected");
+}
+
+/* The other window the same hazard opens through: not a fetch that has
+ * already landed FAILED, but one still in flight. A reload tap must not
+ * leave the previous catalogue's rows up (and tappable) for the whole round
+ * trip while a new one is fetched. @req PLG-20 */
+static void when_reload_is_tapped_before_the_new_fetch_lands(void)
+{
+    fake_reset_all();
+    fake_store_provide_defaults();
+    fake_store_set_origin("https://store.example/");
+    fake_https_reply("device.json", CATALOGUE);
+
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+    hp_check(strstr(hp_doc(), "Home screen") && strstr(hp_doc(), "Calculator"),
+              "sanity: the good fetch put both published sets on screen");
+
+    hp_emit("reload");
+    hp_tick();
+    hp_eq_int(hp_tasks_pending(), 1,
+              "the new fetch is genuinely in flight, not already settled");
+    hp_check(strstr(hp_doc(), "Home screen") == NULL &&
+              strstr(hp_doc(), "Calculator") == NULL,
+              "and the previous fetch's rows are gone the moment reload is "
+              "tapped - they must not wait for the new fetch to land, good "
+              "or bad, before coming off screen");
+
+    int before = fake_store_follow_count();
+    hp_emit("follow.0");
+    hp_eq_int(fake_store_follow_count(), before,
+              "so a tap where a row used to be follows nothing while the "
+              "reload it started is still in flight");
+
+    hp_settle(5000);
+    hp_tick();
+    hp_check(strstr(hp_doc(), "Home screen") && strstr(hp_doc(), "Calculator"),
+              "and the new fetch still lands normally once it completes");
+}
+
 static void when_the_image_has_no_store(void)
 {
     fake_reset_all();                    /* nothing registered: no application */
@@ -469,6 +552,8 @@ int main(void)
     when_the_catalogue_is_too_large();
     when_the_catalogue_is_nonsense();
     when_the_store_is_empty();
+    when_a_fetch_fails_after_a_good_one();
+    when_reload_is_tapped_before_the_new_fetch_lands();
     when_a_set_is_a_zero_length_body();
     when_the_image_has_no_store();
     a_fixture_from_disk();

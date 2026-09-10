@@ -231,6 +231,13 @@ static void fetch_job(void *arg)
         snprintf(s_job.note, sizeof(s_job.note), "%s%s%.52s",
                  trouble(err), why[0] ? " - " : "", why);
         ESP_LOGW(TAG, "%s [%s] (%s)", s_job.note, esp_err_to_name(err), url);
+        /* A failed fetch is not "the old list, plus a warning": without this,
+         * FAILED publishes alongside whatever nsets/sets[] the last good
+         * parse() left, and event()'s follow.N bounds check would still
+         * accept a tap on a row nobody just offered. Found on a booted panel,
+         * tappable and committing cap_store_follow() to a rejected catalogue
+         * (~/research/verify-store-remote.md #1.4). @req PLG-20 */
+        s_job.nsets = 0;
         s_job.phase = FAILED;
     } else {
         s_cat[got < CAT_MAX ? got : CAT_MAX - 1] = '\0';
@@ -354,17 +361,13 @@ static void tick(void)
     const cat_t *got = plug_take(&n);
     if (got && n == sizeof(*got)) {
         s_ui = *got;
-        if (s_ui.phase == READY) {
-            /* The set list changed, so the document has to be rebuilt rather
-             * than restated - plug_refresh carries state, not structure. The
-             * redraw after it is not redundant: opening renders with no state,
-             * so the note would come back empty from its binding and the panel
-             * would show a list with nothing saying where it came from. */
-            plug_open("plugin-manager");
-            redraw();
-        } else {
-            redraw();
-        }
+        /* Rebuilt on every fresh catalogue, not only a READY one - the other
+         * half of fetch_job()'s nsets=0 fix (see its comment): build() is
+         * the only thing that removes a row's button, so restating state
+         * onto the old structure (redraw() alone) would leave a FAILED
+         * result's now-empty nsets still showing the old rows. @req PLG-20 */
+        plug_open("plugin-manager");
+        redraw();
     }
 }
 
@@ -379,6 +382,13 @@ static void event(const char *verb)
     }
     if (!strcmp(verb, "reload")) {
         s_ui.phase = IDLE;
+        /* Same hazard as fetch_job()/tick() above, reached a different way:
+         * the round trip a reload starts is exactly the window a stale row
+         * could still be tapped in, so it has to be cleared here too rather
+         * than only once a fetch lands. @req PLG-20 */
+        s_ui.nsets = 0;
+        plug_open("plugin-manager");
+        redraw();
         return;
     }
     if (!strncmp(verb, "follow.", 7)) {
