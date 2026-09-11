@@ -345,8 +345,8 @@
    33
   ],
   "plugin/host/harness.py::cmd_doctor": [
-   18,
-   72
+   17,
+   63
   ],
   "plugin/host/harness.py::cmd_os": [
    19,
