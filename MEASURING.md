@@ -129,8 +129,9 @@ default, inherited the way you inherit a compiler's warning level.
 What followed is what happens when a default is mistaken for a measurement:
 `73587e58` tripled the pool to 192 KB, `bb0f44e9` found that a static 192 KB
 slab does not fit the real target's internal DRAM, and `c8505ed6` corrected the
-record to the 128 KB that ships. Four commits chasing one number nobody had ever
-taken.
+record to 128 KB. Four commits chasing one number nobody had ever taken — and
+then `eb155aeb` took it: a sweep of the pool against the busiest state this panel
+can be driven into puts what ships at 96 KB (`CAP-1`).
 
 This is why `how` is a required field and why it must be an executable recipe
 rather than a source. "It is 64 KB" and "we ran this and got 64 KB" look the

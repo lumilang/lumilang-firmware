@@ -474,7 +474,7 @@ neither says anything about what a server would have answered.
 "There is no memory pressure" is true of the C heap and **false of LVGL's**.
 `CONFIG_LV_MEM_SIZE_KILOBYTES` comes out of the target's own `sdkconfig`
 through `plugin/host/lvconf.py`, so LVGL allocates from a pool of exactly the
-size it has on the panel - 128 KB on this project - and a screen that does not
+size it has on the panel - 96 KB on this project - and a screen that does not
 fit there does not fit here either. `harness.py os` reports the pool's state
 on every run.
 
@@ -504,8 +504,9 @@ probation check had never been executed anywhere but on a board.
   issue #77 tripled the pool. Re-based rather than re-measured (the
   provisioning screen is unreachable under `PANEL_SIM`, so only the host tier
   could re-run this and this note has not): unchanged in bytes, that is about
-  20% of the doubled 128 KB pool (192 KB was tried first and replaced after
-  it overflowed esp32s3's internal DRAM at link time - see CAP-1), not 40% -
+  27% of the 96 KB pool the panel has now (#77 tried 192 KB, overflowed
+  esp32s3's internal DRAM at link time, settled at 128 KB; #150 then bisected
+  that against a measured worst case and cut it to 96 - see CAP-1), not 40% -
   proportionally more room, not proportionally less, is what raising the
   ceiling without shrinking this fixed cost buys. Opening the calculator's
   keypad on a 320x240 panel took the rest at 64 KB:

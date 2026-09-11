@@ -33,8 +33,9 @@
 #include "lv_mock.h"
 
 /* The pool panel/test/test_lumilang_algo.c measures against: lv_mem_monitor()
- * .total_size = 127,168 on an idle 128 KB-pool build. Same number here so a
- * budget refusal in this driver means the same thing it means there. */
+ * .total_size = 127,168 on an idle 128 KB-pool build, which is a size the
+ * panel left behind in #150 - lv_mock.h has the standing reason. Same number
+ * here so a budget refusal in this driver means what it means there. */
 #define POOL_TOTAL 127168
 
 static char *slurp(const char *path)
@@ -157,7 +158,7 @@ int main(int argc, char **argv)
     if (quiet) esp_log_level_set(NULL, ESP_LOG_ERROR);
 
     /* A bigger pool than the panel has is only ever passed for the synthetic
-     * wide screen, which no 128 KB panel could hold - the point of it is the
+     * wide screen, which no 96 KB panel could hold - the point of it is the
      * shape of the lookup count against node count, not whether it fits. */
     lvmock_pool(pool, 256);
     lumilang_set_max_nodes(4000);

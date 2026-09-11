@@ -53,7 +53,8 @@
 
 /* The measured pool of the panel these figures were taken on, set before the
  * first lumilang_* call because lumilang_max_nodes() derives its ceiling from
- * whatever lv_mem_monitor() first reports and then keeps it. */
+ * whatever lv_mem_monitor() first reports and then keeps it. A 128 KB
+ * figure, not re-based since #150; lv_mock.h has the reason. */
 #define POOL_TOTAL 127168
 
 static int checks, fails;

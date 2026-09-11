@@ -93,7 +93,9 @@ static void ok_str(const char *got, const char *want, const char *what)
 
 /* The measured pool of the panel every figure below was taken on:
  * lv_mem_monitor().total_size = 127,168 on an idle 128 KB-pool build
- * (~/research/lumilang-lvgl-efficiency.md section 1.0). */
+ * (~/research/lumilang-lvgl-efficiency.md section 1.0). Not re-based since
+ * #150 cut the pool to 96 KB; panel/test/lvmock/lv_mock.h has the
+ * measurement and the reason. */
 #define POOL_TOTAL 127168
 
 /* --------------------------------------------------------------- probes --- */
@@ -991,7 +993,7 @@ static void a_refused_redraw_puts_the_previous_document_back(void)
     char text_before[512];
     snprintf(text_before, sizeof(text_before), "%s", lvmock_all_text(lv_screen_active()));
 
-    /* 300 sliders: charged 269,728 bytes, which fits no 128 KB pool. */
+    /* 300 sliders, charged the 269,728 bytes section 2.4 quotes above. */
     lvmock_trace_reset();
     ok_eq(lumilang_render(column_of(300, "{\"t\":\"slider\"}"), NULL, &rep), ESP_ERR_NO_MEM,
           "a document that fits no pool is refused");
