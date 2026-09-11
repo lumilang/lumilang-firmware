@@ -57,7 +57,13 @@ CASES = {
         "absent": ["sonos_title", "dlna_title"],
         # The document asks for the `bg` token, so the corners are the one
         # place on any panel whose colour is known without reading a layout.
-        "pixels": [(4, 4, "#11161d"), (315, 235, "#11161d")],
+        # #181008 is what `bg` resolves to: the default direction is
+        # LUMILANG_DIRS[0], `hearth`. This case said #11161d and failed; the
+        # three below still do, and #489 is correcting them against a boot
+        # each. This one is corrected here because `clockwasm` asserts the
+        # same two corners, and a port claiming to draw the same screen as
+        # this plugin is worth nothing if this plugin's case cannot run.
+        "pixels": [(4, 4, "#181008"), (315, 235, "#181008")],
     },
     # The clock the shipped set actually carries. Four faces on one plugin,
     # and the boot has to reach the first of them: the tap target that owns
@@ -119,6 +125,58 @@ CASES = {
         "widgets": ["calc_readout"],
         "texts": {"calc_readout": "0"},
         "absent": ["sonos_title", "clock_time"],
+        "pixels": [(4, 4, "#181008")],
+    },
+    # The first WASM-hosted plugin that reads a capability. `time` reaches
+    # the module as three imports published by the capability itself
+    # (plugin/caps/cap_time/include/cap_time_wasm.h). @@CLOCKWASM is the state
+    # document the module assembled inside the sandbox out of what those
+    # imports answered.
+    #
+    # Both branches of the regex are allowed because whether this emulator
+    # reaches a time server is not what is under test: digits mean
+    # cap_time_format's bytes came back, `--:--` plus a sentence means
+    # cap_time_state's tri-state did. The widgets are the `clock` case's, and
+    # so are the corners - the module draws clock-face's own clock.lumi.json,
+    # read at build time rather than copied, so the two have to be the same
+    # screen. `clock_stopped_title` absent is what says the panel is showing
+    # that screen and not the shim's fallback.
+    #
+    # #489 is why the three remaining cases below say #11161d.
+    "clockwasm": {
+        "set": ["clock-face-wasm"],
+        "serial": [r'@@PLUG \{"id":"clock-face-wasm".*"started":true',
+                   r'@@WASMOPEN',
+                   r'@@CLOCKMEM \{"module":\d+,"open":true',
+                   r'@@CLOCKWASM \{"time":"(--:--|\d\d:\d\d)",'
+                   r'"note":"[^"]+"\}'],
+        "widgets": ["clock_time", "clock_note"],
+        "absent": ["clock_stopped_title", "calc_readout", "sonos_title"],
+        "pixels": [(4, 4, "#181008"), (315, 235, "#181008")],
+    },
+    # Two WASM-hosted plugins in one image, which is the blocker PLG-62 names
+    # and does not fix: cap_wasm_host() REPLACES the published import table
+    # rather than composing one, and every shim calls it from its own init().
+    # Whichever runs last wins, and the other module's imports do not resolve.
+    #
+    # So this case asserts a failure rather than a success, on purpose. Every
+    # other WASM case here is a single-plugin set, which is the only reason
+    # the defect has never shown up in a boot. clock-face-wasm's table wins
+    # (it starts second) and calculator-wasm's module then cannot link
+    # plug_home, which WAMR reports and resolves to a stub that traps if it is
+    # ever called - so the panel still boots and the keypad's `home` is dead.
+    #
+    # When the table becomes per-app (#473 and the issue that follows #480),
+    # this case is rewritten to assert both modules reaching their own
+    # imports. Until then it is what keeps the blocker from being merely
+    # absent from the suite.
+    "twowasm": {
+        "set": ["calculator-wasm", "clock-face-wasm"],
+        "serial": [r'@@PLUG \{"id":"calculator-wasm".*"started":true',
+                   r'@@PLUG \{"id":"clock-face-wasm".*"started":true',
+                   r'failed to link import function \(env, plug_home\)'],
+        "widgets": ["calc_readout"],
+        "absent": ["clock_time"],
         "pixels": [(4, 4, "#181008")],
     },
     "sonos": {

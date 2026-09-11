@@ -255,6 +255,13 @@ def owned_headers():
             owner[h.name] = ("plugin", p["id"])
     for _d, c in manifests("*/capability.json", CAPS):
         owner[c["header"]] = ("capability", c["name"])
+        # A capability may also publish a module-facing header - the host
+        # functions a WASM-hosted plugin imports it by (PLG-62). It belongs to
+        # the same capability, so it is owned here and granted below by the
+        # same `requires` entry; a header nothing owns can be taken through
+        # `uses` without the resolver ever seeing the ask.
+        if c.get("wasm_header"):
+            owner[c["wasm_header"]] = ("capability", c["name"])
     for d in CORE:
         for h in d.rglob("*.h"):
             owner.setdefault(h.name, ("core", h.name))
@@ -270,6 +277,8 @@ def declared_caps(p):
         for _, c in manifests("*/capability.json", CAPS):
             if c["name"] == need["cap"]:
                 out.add(c["header"])
+                if c.get("wasm_header"):
+                    out.add(c["wasm_header"])
         for _, q in manifests("*/plugin.json", PLUGINS):
             for prov in q.get("provides", []):
                 if prov["cap"] == need["cap"]:

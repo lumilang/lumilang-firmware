@@ -82,6 +82,13 @@ REGISTER = [
     # drifted into different modules, which is the one thing that would make
     # "the host runs it identically" untestable.
     module("wasm-host", verbs="d.7 op.+ d.5 eq"),
+    # The first module in the tree whose imports include a capability.
+    # Nothing registers a clock on this tier, so cap_time answers UNASKED
+    # and the empty string, the face draws its own "no network yet", and
+    # the determinism check has something fixed to compare. The synced
+    # branch - cap_time_hhmm carrying real bytes back into a module - is
+    # not covered here; fake_cap_time.c can script it and nothing does.
+    module("clock-face-wasm"),
     module("wasm-add", kind="raw", probe="add:2,3=5", trap="boom:1,0"),
     module("wasm-caps-probe", kind="raw", probe="probe_sum:0,0=227"),
     module("wasm-caps-resource", kind="resource", trap="boom:1,0"),

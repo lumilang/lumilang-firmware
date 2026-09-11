@@ -299,7 +299,7 @@ static void acct_free(mem_alloc_usage_t usage, void *p)
  * wasm_runtime_get_function_attachment(). That is what lets this file publish
  * an import surface it knows nothing about: cap_wasm has never heard of
  * plug_refresh, and does not need to. */
-#define MAX_HOST 16
+#define MAX_HOST CAP_WASM_MAX_HOSTS
 static NativeSymbol s_natives[MAX_HOST + 1];   /* +1 for cap_wasm_text */
 static size_t       s_natives_n;
 

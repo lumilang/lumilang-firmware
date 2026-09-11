@@ -111,6 +111,18 @@ typedef struct {
     void                *fn;     /* the cap_wasm_host_*_fn matching `kind` */
 } cap_wasm_host_t;
 
+/* The most entries one table may carry, plus the implicit cap_wasm_text. A
+ * table assembled by concatenating a capability's own entries (cap_time_wasm.h
+ * and whatever follows it) is where this count is easiest to cross without
+ * noticing, so it is a number a shim can _Static_assert against rather than
+ * prose plus a runtime refusal.
+ *
+ * It is also a budget, and a tight one: `time` costs three of the sixteen, and
+ * a plugin needing eight capabilities on the same scale does not fit. Raising
+ * it is a decision about s_natives[] and not a constant to nudge - see PLG-62
+ * and the all-WAMR chain it belongs to. @req PLG-62 */
+#define CAP_WASM_MAX_HOSTS 16
+
 /* Publish the import table. Call once, before opening anything; the table
  * must outlive the runtime, so it wants to be static. Registering twice
  * replaces the first table rather than adding to it, because two tables would

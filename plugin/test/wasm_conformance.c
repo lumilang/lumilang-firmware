@@ -30,6 +30,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "cap_time_wasm.h"
 #include "cap_wasm.h"
 #include "cap_wasm_async.h"
 
@@ -166,7 +167,14 @@ static void h_res_close(void)
     s_res_job = NULL;
 }
 
+/* The probe verbs this driver invents, and - for a capability that has wired
+ * itself for modules - that capability's own entries, from the same header the
+ * shipped shim publishes them from. A module cleared by this floor and then
+ * refused on the panel for want of an import is the failure PLG-12's need
+ * names; a capability whose module-facing entries are written down once is how
+ * that stops being possible for that capability. @req PLG-62 */
 static const cap_wasm_host_t HOSTS[] = {
+    CAP_TIME_WASM_HOSTS,
     { "plug_refresh", CAP_WASM_HOST_S,   (void *) h_refresh   },
     { "plug_home",    CAP_WASM_HOST_V,   (void *) h_home      },
     { "probe_i",      CAP_WASM_HOST_I,   (void *) h_probe_i   },
