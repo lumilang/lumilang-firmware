@@ -41,6 +41,10 @@
     {
       "cap": "wol",
       "range": "^1.0"
+    },
+    {
+      "cap": "https.json",
+      "range": "^1.0"
     }
   ],
   "uses": [

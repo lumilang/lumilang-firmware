@@ -34,7 +34,8 @@
  * only evidence anyone had was one ESP_ERR_HTTP_CONNECT. The probe is how a
  * panel answers it without a debugger attached.
  */
-/* @req PLG-3 */
+/* @req PLG-3
+ * @req PLG-58 */
 #include "cap_https.h"
 
 #include <stdio.h>
@@ -507,6 +508,88 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
     return ESP_OK;
 }
 
+/* @req PLG-58, issue #456. Deliberately a separate function from run()
+ * rather than a branch folded into it: run()'s whole-buffer read is
+ * well-worn and this does not touch it, at the cost of repeating its
+ * open()/write()/fetch_headers() prologue (the part before the two read
+ * strategies actually diverge) rather than risk a shared refactor
+ * regressing the path every existing caller depends on. */
+#define CAP_HTTPS_STREAM_CHUNK 512
+
+static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
+                            const char *body, cap_https_sink_t sink, void *ctx,
+                            diag_t *d)
+{
+    int blen = body ? (int) strlen(body) : 0;
+
+    char host[64];
+    int  port = 0;
+    host_of(url, host, sizeof(host), &port);
+    ESP_LOGI(TAG, "net req host=%s port=%d tls=%d to=%d stream=1",
+             host, port, timeout_for(url) == CAP_HTTPS_TLS_TIMEOUT_MS,
+             timeout_for(url));
+
+    d->heap_free  = (unsigned) heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    d->heap_block = (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+    ESP_LOGI(TAG, "net open=begin heap=%u blk=%u", d->heap_free, d->heap_block);
+
+    int64_t t0 = esp_timer_get_time();
+    esp_err_t err = esp_http_client_open(cli, blen);
+    if (err != ESP_OK) {
+        return classify(cli, url, err, since(t0), d);
+    }
+    ESP_LOGI(TAG, "net open=ok ms=%u", since(t0));
+
+    if (blen > 0 && esp_http_client_write(cli, body, blen) != blen) {
+        esp_http_client_close(cli);
+        snprintf(s_why, sizeof(s_why), "the request body was not sent");
+        ESP_LOGW(TAG, "net done=body-unsent ms=%u", since(t0));
+        return ESP_FAIL;
+    }
+    int64_t len = esp_http_client_fetch_headers(cli);
+    int status = esp_http_client_get_status_code(cli);
+    ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
+             since(t0));
+
+    /* No size refusal here - that is the whole point of this entry point.
+     * `len` is read only for the log line above; a chunked response answers
+     * -1 for it (fake_cap_https.c's own header comment notes this is the
+     * one thing the double cannot model), and this path does not care
+     * either way, because it never needs the total up front. Read a fixed,
+     * small piece at a time - esp_http_client_read()'s own contract, the
+     * same primitive esp_http_client_read_response() loops over internally
+     * - and hand each to the sink as it arrives, regardless of what the
+     * far end claimed its total would be. */
+    char chunk[CAP_HTTPS_STREAM_CHUNK];
+    size_t total = 0;
+    bool stopped_by_sink = false;
+    for (;;) {
+        int got = esp_http_client_read(cli, chunk, sizeof(chunk));
+        if (got < 0) {
+            esp_http_client_close(cli);
+            snprintf(s_why, sizeof(s_why), "the answer stopped part way, errno %d",
+                     esp_http_client_get_errno(cli));
+            ESP_LOGW(TAG, "net done=truncated ms=%u", since(t0));
+            return ESP_FAIL;
+        }
+        if (got == 0) {
+            break;
+        }
+        total += (size_t) got;
+        if (!sink(chunk, (size_t) got, ctx)) {
+            stopped_by_sink = true;
+            break;
+        }
+    }
+    esp_http_client_close(cli);
+    ESP_LOGI(TAG, "net done=%s bytes=%u ms=%u",
+             stopped_by_sink ? "stopped-by-sink" : "ok",
+             (unsigned) total, since(t0));
+    /* A sink stopping itself is not a failure - see cap_https.h's own note
+     * on cap_https_sink_t. */
+    return ESP_OK;
+}
+
 /* The gate, and what it now says.
  *
  * cap_tcp_up() used to be consulted for a yes/no and its answer thrown away -
@@ -554,6 +637,28 @@ esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
     return err;
 }
 
+/* One header, split on the first colon. A general header API is the kind
+ * of surface that never shrinks again. Shared by every POST entry point
+ * (whole-buffer and streaming) rather than pasted at each - the parsing
+ * itself carries no run()/run_stream() risk asymmetry to justify a copy. */
+static void apply_extra_header(esp_http_client_handle_t cli, const char *extra_header)
+{
+    if (!extra_header) {
+        return;
+    }
+    const char *colon = strchr(extra_header, ':');
+    if (!colon) {
+        return;
+    }
+    char key[48];
+    size_t n = (size_t) (colon - extra_header);
+    if (n < sizeof(key)) {
+        memcpy(key, extra_header, n);
+        key[n] = '\0';
+        esp_http_client_set_header(cli, key, colon + 1);
+    }
+}
+
 esp_err_t cap_https_post(const char *url, const char *content_type,
                          const char *extra_header, const char *body,
                          char *buf, size_t cap, size_t *out_len)
@@ -577,21 +682,61 @@ esp_err_t cap_https_post(const char *url, const char *content_type,
         return ESP_ERR_NO_MEM;
     }
     esp_http_client_set_header(cli, "Content-Type", content_type);
-    if (extra_header) {
-        /* One header, split on the first colon. A general header API is the
-         * kind of surface that never shrinks again. */
-        const char *colon = strchr(extra_header, ':');
-        if (colon) {
-            char key[48];
-            size_t n = (size_t) (colon - extra_header);
-            if (n < sizeof(key)) {
-                memcpy(key, extra_header, n);
-                key[n] = '\0';
-                esp_http_client_set_header(cli, key, colon + 1);
-            }
-        }
-    }
+    apply_extra_header(cli, extra_header);
     err = run(cli, url, body, buf, cap, out_len, &d);
+    esp_http_client_cleanup(cli);
+    return err;
+}
+
+esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx)
+{
+    esp_err_t err = gate();
+    if (err != ESP_OK) {
+        return err;
+    }
+    diag_t d = {0};
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .timeout_ms = timeout_for(url),
+        .event_handler = on_http_event,
+        .user_data = &d,
+    };
+    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
+    if (!cli) {
+        snprintf(s_why, sizeof(s_why), "no memory for a client");
+        return ESP_ERR_NO_MEM;
+    }
+    err = run_stream(cli, url, NULL, sink, ctx, &d);
+    esp_http_client_cleanup(cli);
+    return err;
+}
+
+esp_err_t cap_https_post_stream(const char *url, const char *content_type,
+                                const char *extra_header, const char *body,
+                                cap_https_sink_t sink, void *ctx)
+{
+    esp_err_t err = gate();
+    if (err != ESP_OK) {
+        return err;
+    }
+    diag_t d = {0};
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .method = HTTP_METHOD_POST,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .timeout_ms = timeout_for(url),
+        .event_handler = on_http_event,
+        .user_data = &d,
+    };
+    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
+    if (!cli) {
+        snprintf(s_why, sizeof(s_why), "no memory for a client");
+        return ESP_ERR_NO_MEM;
+    }
+    esp_http_client_set_header(cli, "Content-Type", content_type);
+    apply_extra_header(cli, extra_header);
+    err = run_stream(cli, url, body, sink, ctx, &d);
     esp_http_client_cleanup(cli);
     return err;
 }

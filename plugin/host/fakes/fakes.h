@@ -164,6 +164,15 @@ void fake_https_fail_why(const char *match, esp_err_t err, const char *why);
 /* Answer with a body of `n` bytes of 'x'. The way to drive a caller's buffer
  * over its edge without writing the bytes out in a test. */
 void fake_https_reply_of_size(const char *match, size_t n);
+/* @req PLG-58. How many bytes cap_https_get_stream()/post_stream() hand the
+ * sink per call against this fake, from here until fake_https_reset() or
+ * the next call to this. 0 (the reset default) means the whole body in one
+ * call; a small number is how a test proves its own chunk-boundary handling
+ * without a real socket - json_stream_feed()'s own boundary-split cases are
+ * proven directly against jsonsl in plugin/test/test_json_stream.c, and this
+ * is what a caller composing cap_https with it (plugin/plugins/https-json)
+ * uses to prove the composition, not the parser, end to end. */
+void fake_https_stream_chunk_size(size_t n);
 
 int         fake_https_call_count(void);
 const char *fake_https_url_at(int i);      /* in the order they were asked */

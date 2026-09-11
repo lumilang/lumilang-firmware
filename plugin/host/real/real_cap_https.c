@@ -1,4 +1,5 @@
 /* @req PLG-54
+ * @req PLG-58
  *
  * The `https` capability on the host, over libcurl.
  *
@@ -117,14 +118,23 @@ static size_t on_write(char *data, size_t n, size_t nmemb, void *user)
 /* What a CURLcode means, in the same vocabulary cap_https.h's callers
  * already read off the ESP-IDF implementation. libcurl's own code already
  * carries the distinction cap_https.c has to reconstruct with a DNS lookup
- * and a TCP probe, so this is a table, not a second classifier. */
-static esp_err_t classify(CURLcode rc, sink_t *sink, CURL *cli)
+ * and a TCP probe, so this is a table, not a second classifier.
+ *
+ * `write_stopped`/`write_stopped_code` generalise what used to be a direct
+ * `sink->oversize` read: a write callback returning short is CURLE_WRITE_ERROR
+ * either way, but what it *means* differs by caller - the whole-buffer path
+ * (on_write()) means "too large, refused"; the streaming path (on_write_stream())
+ * means "the sink asked to stop", which is not a failure at all. Each caller
+ * says which it was and what that should come back as, rather than this
+ * function reaching into a struct shaped for only one of them. */
+static esp_err_t classify(CURLcode rc, bool write_stopped,
+                          esp_err_t write_stopped_code, CURL *cli)
 {
     if (rc == CURLE_OK) {
         return ESP_OK;
     }
-    if (rc == CURLE_WRITE_ERROR && sink->oversize) {
-        return ESP_ERR_INVALID_SIZE;
+    if (rc == CURLE_WRITE_ERROR && write_stopped) {
+        return write_stopped_code;
     }
     if (rc == CURLE_COULDNT_RESOLVE_HOST || rc == CURLE_COULDNT_RESOLVE_PROXY) {
         snprintf(s_why, sizeof(s_why), "name did not resolve");
@@ -185,35 +195,18 @@ static struct curl_slist *build_headers(const char *content_type,
     return headers;
 }
 
-static esp_err_t run(const char *method, const char *url,
-                     const char *content_type, const char *extra_header,
-                     const char *body, char *buf, size_t cap, size_t *out_len)
+/* Everything shared between the whole-buffer and streaming request paths:
+ * URL, headers, timeout, TLS pinning, the protocol allowlist, and the POST
+ * body. The one thing each caller still sets for itself is the write
+ * callback and its WRITEDATA (on_write()/sink_t vs on_write_stream()/
+ * stream_sink_t) - the one place the two paths actually differ. On
+ * failure, `headers` and `cli` are already cleaned up; the caller just
+ * returns what this handed back. */
+static esp_err_t build_easy(CURL *cli, const char *method, const char *url,
+                            struct curl_slist *headers, const char *body)
 {
-    s_why[0] = '\0';
-    esp_err_t up = cap_tcp_up();
-    if (up != ESP_OK) {
-        snprintf(s_why, sizeof(s_why), "%s",
-                 up == ESP_ERR_INVALID_STATE ? "no interface holds an address"
-                                             : "the IP stack would not start");
-        return up;
-    }
-    if (!cap) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    CURL *cli = curl_easy_init();
-    if (!cli) {
-        snprintf(s_why, sizeof(s_why), "no memory for a client");
-        return ESP_ERR_NO_MEM;
-    }
-
-    struct curl_slist *headers = build_headers(content_type, extra_header);
-
-    sink_t sink = { .buf = buf, .cap = cap };
     curl_easy_setopt(cli, CURLOPT_URL, url);
     curl_easy_setopt(cli, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(cli, CURLOPT_WRITEFUNCTION, on_write);
-    curl_easy_setopt(cli, CURLOPT_WRITEDATA, &sink);
     curl_easy_setopt(cli, CURLOPT_TIMEOUT_MS, (long) CAP_HTTPS_HOST_TIMEOUT_MS);
     curl_easy_setopt(cli, CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(cli, CURLOPT_SSL_VERIFYPEER, 1L);
@@ -249,9 +242,43 @@ static esp_err_t run(const char *method, const char *url,
         curl_easy_setopt(cli, CURLOPT_POSTFIELDSIZE_LARGE,
                          (curl_off_t) (body ? strlen(body) : 0));
     }
+    return ESP_OK;
+}
+
+static esp_err_t run(const char *method, const char *url,
+                     const char *content_type, const char *extra_header,
+                     const char *body, char *buf, size_t cap, size_t *out_len)
+{
+    s_why[0] = '\0';
+    esp_err_t up = cap_tcp_up();
+    if (up != ESP_OK) {
+        snprintf(s_why, sizeof(s_why), "%s",
+                 up == ESP_ERR_INVALID_STATE ? "no interface holds an address"
+                                             : "the IP stack would not start");
+        return up;
+    }
+    if (!cap) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    CURL *cli = curl_easy_init();
+    if (!cli) {
+        snprintf(s_why, sizeof(s_why), "no memory for a client");
+        return ESP_ERR_NO_MEM;
+    }
+
+    struct curl_slist *headers = build_headers(content_type, extra_header);
+
+    sink_t sink = { .buf = buf, .cap = cap };
+    curl_easy_setopt(cli, CURLOPT_WRITEFUNCTION, on_write);
+    curl_easy_setopt(cli, CURLOPT_WRITEDATA, &sink);
+    esp_err_t built = build_easy(cli, method, url, headers, body);
+    if (built != ESP_OK) {
+        return built;
+    }
 
     CURLcode rc = curl_easy_perform(cli);
-    esp_err_t err = classify(rc, &sink, cli);
+    esp_err_t err = classify(rc, sink.oversize, ESP_ERR_INVALID_SIZE, cli);
     curl_slist_free_all(headers);
     curl_easy_cleanup(cli);
 
@@ -275,4 +302,81 @@ esp_err_t cap_https_post(const char *url, const char *content_type,
 {
     return run("POST", url, content_type, extra_header, body, buf, cap,
                out_len);
+}
+
+/* @req PLG-58, issue #456.
+ *
+ * CURLOPT_WRITEFUNCTION is already how on_write() above receives the
+ * response - a genuine streaming callback, called by libcurl once per piece
+ * as it comes off the socket, not something reassembled from a buffer
+ * afterward. The whole-buffer path just chose, until now, to copy every
+ * piece into one caller buffer instead of handing each to something else.
+ * This is the same callback mechanism pointed at the caller's own sink
+ * instead. */
+typedef struct {
+    cap_https_sink_t sink;
+    void             *ctx;
+    bool             stopped;   /* the sink returned false */
+} stream_sink_t;
+
+static size_t on_write_stream(char *data, size_t n, size_t nmemb, void *user)
+{
+    stream_sink_t *s = user;
+    size_t total = n * nmemb;
+    if (!s->sink(data, total, s->ctx)) {
+        /* Returning short here is what makes curl_easy_perform() answer
+         * CURLE_WRITE_ERROR, same mechanism on_write()'s oversize path uses
+         * - classify() is told below which meaning this one carries. */
+        s->stopped = true;
+        return 0;
+    }
+    return total;
+}
+
+static esp_err_t run_stream(const char *method, const char *url,
+                            const char *content_type, const char *extra_header,
+                            const char *body, cap_https_sink_t sink, void *ctx)
+{
+    s_why[0] = '\0';
+    esp_err_t up = cap_tcp_up();
+    if (up != ESP_OK) {
+        snprintf(s_why, sizeof(s_why), "%s",
+                 up == ESP_ERR_INVALID_STATE ? "no interface holds an address"
+                                             : "the IP stack would not start");
+        return up;
+    }
+
+    CURL *cli = curl_easy_init();
+    if (!cli) {
+        snprintf(s_why, sizeof(s_why), "no memory for a client");
+        return ESP_ERR_NO_MEM;
+    }
+
+    struct curl_slist *headers = build_headers(content_type, extra_header);
+
+    stream_sink_t stream = { .sink = sink, .ctx = ctx };
+    curl_easy_setopt(cli, CURLOPT_WRITEFUNCTION, on_write_stream);
+    curl_easy_setopt(cli, CURLOPT_WRITEDATA, &stream);
+    esp_err_t built = build_easy(cli, method, url, headers, body);
+    if (built != ESP_OK) {
+        return built;
+    }
+
+    CURLcode rc = curl_easy_perform(cli);
+    esp_err_t err = classify(rc, stream.stopped, ESP_OK, cli);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(cli);
+    return err;
+}
+
+esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx)
+{
+    return run_stream("GET", url, NULL, NULL, NULL, sink, ctx);
+}
+
+esp_err_t cap_https_post_stream(const char *url, const char *content_type,
+                                const char *extra_header, const char *body,
+                                cap_https_sink_t sink, void *ctx)
+{
+    return run_stream("POST", url, content_type, extra_header, body, sink, ctx);
 }

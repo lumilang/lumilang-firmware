@@ -1,4 +1,5 @@
 /* @req PLG-21
+ * @req PLG-58
  *
  * The `https` capability's double.
  *
@@ -68,6 +69,13 @@ static char  *s_body;
 static size_t s_body_len;
 static char   s_why[80];
 
+/* @req PLG-58. 0 means "the whole body in one call", the default - a test
+ * that does not care about chunking should not have to ask for a
+ * particular shape. A test that does (json_stream_feed()'s own boundary
+ * cases, composed through this fake rather than a real socket) sets this
+ * once with fake_https_stream_chunk_size(). */
+static size_t s_stream_chunk;
+
 const char *cap_https_why(void)
 {
     return s_why;
@@ -89,6 +97,12 @@ void fake_https_reset(void)
     free(s_body);
     s_body = NULL;
     s_body_len = 0;
+    s_stream_chunk = 0;
+}
+
+void fake_https_stream_chunk_size(size_t n)
+{
+    s_stream_chunk = n;
 }
 
 static rule_t *add(const char *match)
@@ -171,28 +185,94 @@ static esp_err_t transact(const char *method, const char *url,
     return ESP_OK;
 }
 
+/* @req PLG-58. The streaming twin of transact(): same rule lookup, same
+ * network-down gate, but the matched body is handed to `sink` in
+ * `s_stream_chunk`-sized pieces (or one piece, the default) instead of
+ * copied into a caller buffer - and there is no size refusal, because a
+ * streamed fetch has no buffer to overflow. A sink that returns false stops
+ * the delivery and answers ESP_OK, the same as every real backend. */
+static esp_err_t transact_stream(const char *method, const char *url,
+                                 cap_https_sink_t sink, void *ctx)
+{
+    s_why[0] = '\0';
+    esp_err_t up = cap_tcp_up();
+    if (up != ESP_OK) {
+        snprintf(s_why, sizeof(s_why), "%s",
+                 up == ESP_ERR_INVALID_STATE ? "no interface holds an address"
+                                             : "the IP stack would not start");
+        return up;
+    }
+    snprintf(s_method, sizeof(s_method), "%s", method);
+    if (s_ncalls < MAX_CALLS) {
+        snprintf(s_url[s_ncalls], sizeof(s_url[0]), "%s", url ? url : "");
+    }
+    s_ncalls++;
+
+    rule_t *r = find(url);
+    if (!r) {
+        snprintf(s_why, sizeof(s_why), "no tcp to host, errno 113");
+        return CAP_HTTPS_ERR_NO_CONNECTION;
+    }
+    if (r->err != ESP_OK) {
+        snprintf(s_why, sizeof(s_why), "%s", r->why);
+        return r->err;
+    }
+    size_t chunk = s_stream_chunk ? s_stream_chunk : r->len;
+    if (chunk == 0) {
+        chunk = 1;   /* a zero-length body still needs a positive step size */
+    }
+    for (size_t off = 0; off < r->len; off += chunk) {
+        size_t take = r->len - off < chunk ? r->len - off : chunk;
+        if (!sink(r->body + off, take, ctx)) {
+            return ESP_OK;
+        }
+    }
+    return ESP_OK;
+}
+
 esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
 {
     return transact("GET", url, buf, cap, out_len);
 }
 
-esp_err_t cap_https_post(const char *url, const char *content_type,
-                         const char *extra_header, const char *body,
-                         char *buf, size_t cap, size_t *out_len)
+esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx)
+{
+    return transact_stream("GET", url, sink, ctx);
+}
+
+/* Records what a POST (whole-buffer or streaming - both call this
+ * identically) was called with, for `fake_https_last_*` to read back. The
+ * real capability calls strlen(body) with no NULL check, so a plugin
+ * posting NULL crashes on the device; recording it as a zero-length body
+ * here would hide that - the contract test asserts the double is not
+ * kinder than the capability. */
+static void record_post(const char *content_type, const char *extra_header,
+                        const char *body)
 {
     snprintf(s_ctype, sizeof(s_ctype), "%s", content_type ? content_type : "");
     snprintf(s_header, sizeof(s_header), "%s", extra_header ? extra_header : "");
     free(s_body);
-    /* The real capability calls strlen(body) with no NULL check, so a plugin
-     * posting NULL crashes on the device. Recording it as a zero-length body
-     * here would hide that; the contract test asserts the double is not
-     * kinder than the capability. */
     s_body_len = body ? strlen(body) : 0;
     s_body = malloc(s_body_len + 1);
     if (s_body) {
         memcpy(s_body, body ? body : "", s_body_len);
         s_body[s_body_len] = '\0';
     }
+}
+
+esp_err_t cap_https_post_stream(const char *url, const char *content_type,
+                                const char *extra_header, const char *body,
+                                cap_https_sink_t sink, void *ctx)
+{
+    record_post(content_type, extra_header, body);
+    return transact_stream("POST", url, sink, ctx);
+}
+
+esp_err_t cap_https_post(const char *url, const char *content_type,
+                         const char *extra_header, const char *body,
+                         char *buf, size_t cap, size_t *out_len)
+{
+    record_post(content_type, extra_header, body);
     return transact("POST", url, buf, cap, out_len);
 }
 

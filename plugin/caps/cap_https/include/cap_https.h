@@ -9,6 +9,7 @@
  * is refused rather than quietly truncated, because a truncated XML document
  * parses to nonsense and nobody notices for a week.
  */
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "esp_err.h"
@@ -73,3 +74,55 @@ esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
 esp_err_t cap_https_post(const char *url, const char *content_type,
                          const char *extra_header, const char *body,
                          char *buf, size_t cap, size_t *out_len);
+
+/* ------------------------------------------------------------ streaming
+ *
+ * @req PLG-58, issue #456. Everything above refuses a response that does not
+ * fit a caller's buffer, which is right for a caller that has to hold the
+ * whole thing - but it makes every caller bet on a size ceiling for a
+ * third-party API this project does not control (PLG-57). This is the same
+ * capability, still moving bytes for one HTTP(S) request and nothing else,
+ * with a mode that does not need that bet: the response is handed to a sink
+ * as it arrives, in pieces no larger than this capability's own internal
+ * read buffer, so a caller that only wants to look at what streams past -
+ * not hold it - never sizes a buffer to a guess about the far end.
+ *
+ * This stays deliberately ignorant of what the bytes mean. A caller that
+ * wants named fields out of a JSON reply composes this with
+ * plugin/plugins/json-stream's json_stream_feed() itself (see
+ * plugin/plugins/json-stream/include/json_stream.h) - that module has no
+ * idea this capability exists, and this capability has no idea json-stream
+ * exists either. Neither has to change for the other to gain a second kind
+ * of caller: an XML/SOAP reader, an MQTT-payload-shaped one, anything that
+ * can be fed bytes as they arrive. */
+
+/* One piece of the response body, in the order it arrived, with `ctx` as
+ * handed to cap_https_get_stream()/post_stream(). `data`/`len` are valid
+ * only for the duration of this call - copy out anything that needs to
+ * outlive it, the same rule cap_https_why()'s string carries.
+ *
+ * Return `true` to keep receiving; `false` to stop the transfer right here.
+ * Stopping this way is not a failure - it is how a caller that has already
+ * found everything it needs (json_stream_feed() reporting every path
+ * resolved, say) ends the fetch early rather than paying to receive bytes
+ * nobody will look at - and cap_https_get_stream()/post_stream() answer
+ * ESP_OK for it, the same as a transfer that ran to completion. A sink with
+ * its own failure to report should record that itself (its own `ctx`) and
+ * still return false; there is no way to tell "I stopped because I am done"
+ * from "I stopped because something broke on my side" from out here, and
+ * only the sink knows which one happened. */
+typedef bool (*cap_https_sink_t)(const void *data, size_t len, void *ctx);
+
+/* GET `url`, handing the body to `sink` as it arrives. Same gate, same
+ * timeout budgets, same distinguishable failure codes as cap_https_get() -
+ * everything about this capability's own contract is unchanged; only the
+ * destination for the body is different. There is no `ESP_ERR_INVALID_SIZE`
+ * here, because there is no buffer to overflow: a response of any size is
+ * accepted, a piece at a time. */
+esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx);
+
+/* POST, streamed the same way. Same arguments as cap_https_post() apart from
+ * the buffer. */
+esp_err_t cap_https_post_stream(const char *url, const char *content_type,
+                                const char *extra_header, const char *body,
+                                cap_https_sink_t sink, void *ctx);

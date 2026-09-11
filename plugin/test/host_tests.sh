@@ -21,6 +21,7 @@
 # @req PLG-48
 # @req PLG-49
 # @req PLG-50
+# @req PLG-59
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 OUT=$(mktemp -d)
@@ -80,6 +81,17 @@ $CC -o "$OUT/test_ssdp_send_fail" test_ssdp_send_fail.c ../caps/cap_ssdp/cap_ssd
     -I../host/shim -I../host/fakes \
     -DCAP_SSDP_ADDR='"255.255.255.255"' -DCAP_SSDP_PORT=41901
 run test_ssdp_send_fail
+
+# PLG-58: json-stream's jsonsl-based path-query engine, fed bytes one chunk
+# at a time through a deliberately poisoned buffer so a stale-pointer bug
+# would show garbage rather than silently pass - see json_stream.c's own
+# header for why one scratch span is enough regardless of how many paths
+# are tracked at once, and for the two real jsonsl bugs this test caught.
+$CC -o "$OUT/test_json_stream" test_json_stream.c \
+    ../plugins/json-stream/json_stream.c \
+    ../plugins/json-stream/third_party/jsonsl/jsonsl.c \
+    -I../plugins/json-stream/include -I../plugins/json-stream/third_party/jsonsl
+run test_json_stream
 
 CJSON="${CJSON_DIR:-${IDF_PATH:-}/components/json/cJSON}"
 if [ ! -f "$CJSON/cJSON.c" ]; then

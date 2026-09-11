@@ -128,6 +128,7 @@
 #include "cap_tcp.h"
 #include "cap_wol.h"
 #include "cap_ws.h"
+#include "https_json.h"
 #include "plug.h"
 #include "samsung_proto.h"
 
@@ -503,38 +504,62 @@ static void set_chan(chan_t c)
  * device that answers on 8001 with a JSON `device` carrying a `modelName` is
  * one; anything else is not. Returns true when the TV answered and is on.
  *
- * `body` was 1024 until a real board found a real set answering 1276 bytes,
- * refused whole by cap_https_get() as "too-large" - see PLG-19.md for the
- * numbers and the filed streaming-read follow-up (#456); 4096 is headroom
- * over one measurement, not a guarantee against the next. Static rather
- * than on this call's own frame: tick() runs this on lvgl_task, whose
- * 12288-byte stack UI-15's own virtualised-scroll path already spends in
- * full - not a budget a one-shot HTTP body should also draw 4 KB from. */
-/* @glass-hazard PLG-19: this 1024B body[] used to reject the real TV's 1276B reply, silent "no TVs found" - the host mock (mock_tv.py, hand-authored from one 2026-08-31 measurement, not a store/-or-sonos-remote/-style governed record/redact/check capture per plugin/host/fixtures/README.md) never caught it as the real device's response grew; fixed above (#459) by growing the buffer and citing the real numbers. See REG-6. */
+ * PLG-19's regression here (a real TV's 1276-byte reply refused whole by a
+ * 1024-byte buffer, "no TVs found") was fixed once already (#459, growing
+ * the buffer to 4096) and closed for real by #456/PLG-58/PLG-59: there is
+ * no buffer any more to be the wrong size for the *next* measurement -
+ * https_json_get() streams the reply through json-stream's path-query
+ * engine and only ever holds the four fields below, regardless of how
+ * large a future firmware's answer grows. The static 4096-byte `body[]`
+ * this function used to keep off lvgl_task's stack (UI-15's own
+ * virtualised-scroll path already spends the rest of its 12288 bytes) is
+ * gone with it - https_json_value_t's own buffers are HTTPS_JSON_VALUE_MAX
+ * (256 B) each, four of them on this call's own frame. */
 static bool tv_info(const char *ip)
 {
     char url[64];
-    static char body[4096];
-    size_t len = 0;
     snprintf(url, sizeof(url), "http://%s:%d/api/v2/", ip, PORT_INFO);
-    if (cap_https_get(url, body, sizeof(body), &len) != ESP_OK) {
+
+    static const char *const paths[] = {
+        "/device/modelName", "/device/name", "/device/wifiMac",
+        "/device/PowerState",
+    };
+    https_json_value_t out[4] = {0};
+    if (https_json_get(url, paths, out, 4) != ESP_OK) {
         return false;
     }
-    tv_device_t dev;
-    if (!tv_parse_device(body, &dev)) {
+    /* Same gate tv_parse_device() used to be: no modelName, not a TV. */
+    if (!out[0].found) {
         return false;
     }
-    snprintf(s_tv.name, sizeof(s_tv.name), "%s", dev.name);
-    if (dev.has_mac) {
-        memcpy(s_tv.mac, dev.mac, sizeof(s_tv.mac));
-        s_tv.has_mac = true;
+    const char *name = (out[1].found && out[1].len) ? out[1].buf : out[0].buf;
+    /* A bounded copy, not snprintf("%s", name): HTTPS_JSON_VALUE_MAX (256)
+     * is genuinely wider than s_tv.name (32) - unlike tv_device_t's own
+     * name[32] this replaces, which GCC could prove fit - so this is where
+     * that truncation, always possible in principle, actually gets bounded
+     * rather than warned about and ignored. */
+    size_t name_len = strlen(name);
+    if (name_len >= sizeof(s_tv.name)) {
+        name_len = sizeof(s_tv.name) - 1;
     }
-    /* A set in standby may keep 8001 open and still refuse everything
-     * else (reference finding 6), so "answered" is not "on". */
-    if (dev.on) {
+    memcpy(s_tv.name, name, name_len);
+    s_tv.name[name_len] = '\0';
+    if (out[2].found) {
+        uint8_t mac[6];
+        if (tv_parse_mac(out[2].buf, mac)) {
+            memcpy(s_tv.mac, mac, sizeof(s_tv.mac));
+            s_tv.has_mac = true;
+        }
+    }
+    /* A set in standby may keep 8001 open and still refuse everything else
+     * (reference finding 6), so "answered" is not "on"; a set too old to
+     * report PowerState answered only because it is on - the same reading
+     * tv_parse_device() gave this. */
+    bool on = !out[3].found || strcmp(out[3].buf, "on") == 0;
+    if (on) {
         s_tv.seen_us = esp_timer_get_time();
     }
-    return dev.on;
+    return on;
 }
 
 /* One SOAP call on :9197, the same envelope the reference's `upnp()` builds.
