@@ -552,10 +552,11 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
              since(t0));
 
     /* No size refusal here - that is the whole point of this entry point.
-     * `len` is read only for the log line above; a chunked response answers
-     * -1 for it (fake_cap_https.c's own header comment notes this is the
-     * one thing the double cannot model), and this path does not care
-     * either way, because it never needs the total up front. Read a fixed,
+     * `len` is read only for the log line above; a reply with no
+     * Content-Length answers 0 for it (fake_cap_https.c's own header comment
+     * notes this is the one thing the double cannot model), and this path
+     * does not care either way, because it never needs the total up front.
+     * Read a fixed,
      * small piece at a time - esp_http_client_read()'s own contract, the
      * same primitive esp_http_client_read_response() loops over internally
      * - and hand each to the sink as it arrives, regardless of what the
@@ -581,7 +582,22 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
             break;
         }
     }
+    /* got == 0 is "no more bytes", not "the body ended" - a peer that closes
+     * cleanly mid-response leaves this loop with no error ever raised, which
+     * is issue #488. Asked before close(), and skipped when the sink is the
+     * one that stopped, because then a short read is what was asked for.
+     * (esp_http_client answers this off chunk framing or Content-Length; a
+     * body framed by connection close is identity-until-EOF, which its FIN
+     * path completes explicitly, so that shape is not refused here.) */
+    bool whole = stopped_by_sink || esp_http_client_is_complete_data_received(cli);
     esp_http_client_close(cli);
+    if (!whole) {
+        snprintf(s_why, sizeof(s_why),
+                 "the answer stopped part way, %u bytes in", (unsigned) total);
+        ESP_LOGW(TAG, "net done=incomplete bytes=%u ms=%u",
+                 (unsigned) total, since(t0));
+        return ESP_FAIL;
+    }
     ESP_LOGI(TAG, "net done=%s bytes=%u ms=%u",
              stopped_by_sink ? "stopped-by-sink" : "ok",
              (unsigned) total, since(t0));

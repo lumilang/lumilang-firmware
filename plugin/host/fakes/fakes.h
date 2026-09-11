@@ -164,6 +164,13 @@ void fake_https_fail_why(const char *match, esp_err_t err, const char *why);
 /* Answer with a body of `n` bytes of 'x'. The way to drive a caller's buffer
  * over its edge without writing the bytes out in a test. */
 void fake_https_reply_of_size(const char *match, size_t n);
+/* issue #488. The peer closes the socket cleanly after `n` bytes of the rule
+ * just programmed (by any of the three calls above): a streaming sink is
+ * handed that prefix and the call then answers ESP_FAIL. Not
+ * fake_https_fail() - this is the case where nothing visibly goes wrong, and
+ * only the capability asking esp_http_client_is_complete_data_received()
+ * tells the two apart. `n` at or past the body's length is not a cut. */
+void fake_https_truncate_after(size_t n);
 /* @req PLG-58. How many bytes cap_https_get_stream()/post_stream() hand the
  * sink per call against this fake, from here until fake_https_reset() or
  * the next call to this. 0 (the reset default) means the whole body in one

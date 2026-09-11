@@ -72,7 +72,10 @@ typedef struct {
  *                           a fetch failure).
  *   ESP_ERR_INVALID_ARG    `n` is 0, over JSON_STREAM_MAX_PATHS, or `out`
  *                           is NULL.
- *   ESP_FAIL                the body was not valid JSON.
+ *   ESP_FAIL                the body was not valid JSON, or it ended before
+ *                           the document did - and the second is a failure
+ *                           even when every path asked for matched before
+ *                           the cut (issue #488).
  *   anything cap_https_get_stream() can answer (cap_https.h) - passed
  *                           straight through; https_json_why() carries the
  *                           same sentence cap_https_why() would. */

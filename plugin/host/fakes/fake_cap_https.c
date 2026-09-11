@@ -13,6 +13,9 @@
  *   refuse  a response of `cap` bytes or   -> ESP_ERR_INVALID_SIZE, nothing
  *           more                              written, connection closed
  *   refuse  the read failed                -> ESP_FAIL
+ *   refuse  the peer closed the socket     -> ESP_FAIL, with whatever
+ *           part way through the body         arrived already handed to a
+ *                                             streaming sink
  *   accept  a response of cap-1 bytes      -> ESP_OK, NUL-terminated,
  *                                             *out_len = the byte count
  *
@@ -35,6 +38,11 @@
  * gap in the capability, not in the double; it is in the report and there is
  * no way to reproduce it here without pretending this file knows about
  * chunked encoding.
+ *
+ * The cut-short refusal is modelled separately from fake_https_fail() because
+ * the prefix has to be delivered before the failure: a double that failed
+ * with nothing handed over would make the caller-side bug of #488 - a prefix
+ * that looked fine - unreachable here.
  */
 #include "cap_https.h"
 
@@ -53,6 +61,8 @@ typedef struct {
     char      match[128];
     char     *body;                 /* owned */
     size_t    len;
+    size_t    deliver;              /* bytes before the peer hangs up... */
+    bool      cut;                  /* ...and whether it does at all */
     esp_err_t err;
     char      why[80];              /* what cap_https_why() answers after it */
 } rule_t;
@@ -126,6 +136,15 @@ static rule_t *find(const char *url)
     return NULL;
 }
 
+/* One sentence for a response the peer cut short, and one place it is
+ * written: both transaction paths below reach it, with different numbers. */
+static esp_err_t cut_short(size_t got, size_t whole)
+{
+    snprintf(s_why, sizeof(s_why), "the answer stopped part way, %u of %u bytes",
+             (unsigned) got, (unsigned) whole);
+    return ESP_FAIL;
+}
+
 /* The whole of the transaction, shared by GET and POST because the real
  * capability shares run() between them. */
 static esp_err_t transact(const char *method, const char *url,
@@ -175,6 +194,13 @@ static esp_err_t transact(const char *method, const char *url,
          * Nothing is written to the caller's buffer. */
         return ESP_ERR_INVALID_SIZE;
     }
+    /* After the size refusal, because the real run() answers that one off
+     * the headers before it reads a byte and so never reaches its own
+     * truncation check. No sink here, so the prefix is simply lost - as the
+     * real run() loses it. */
+    if (r->cut) {
+        return cut_short(r->deliver, r->len);
+    }
     if (buf) {
         memcpy(buf, r->body, r->len);
         buf[r->len] = '\0';
@@ -217,15 +243,19 @@ static esp_err_t transact_stream(const char *method, const char *url,
         snprintf(s_why, sizeof(s_why), "%s", r->why);
         return r->err;
     }
-    size_t chunk = s_stream_chunk ? s_stream_chunk : r->len;
+    size_t have = r->cut ? r->deliver : r->len;
+    size_t chunk = s_stream_chunk ? s_stream_chunk : have;
     if (chunk == 0) {
         chunk = 1;   /* a zero-length body still needs a positive step size */
     }
-    for (size_t off = 0; off < r->len; off += chunk) {
-        size_t take = r->len - off < chunk ? r->len - off : chunk;
+    for (size_t off = 0; off < have; off += chunk) {
+        size_t take = have - off < chunk ? have - off : chunk;
         if (!sink(r->body + off, take, ctx)) {
             return ESP_OK;
         }
+    }
+    if (r->cut) {
+        return cut_short(have, r->len);
     }
     return ESP_OK;
 }
@@ -278,17 +308,23 @@ esp_err_t cap_https_post(const char *url, const char *content_type,
 
 /* ------------------------------------------------------- what a test says */
 
-void fake_https_reply(const char *match, const char *body)
+static rule_t *reply_rule(const char *match, const char *body)
 {
     rule_t *r = add(match);
     if (!r) {
-        return;
+        return NULL;
     }
     r->len = body ? strlen(body) : 0;
     r->body = malloc(r->len + 1);
     if (r->body) {
         memcpy(r->body, body ? body : "", r->len + 1);
     }
+    return r;
+}
+
+void fake_https_reply(const char *match, const char *body)
+{
+    reply_rule(match, body);
 }
 
 void fake_https_fixture(const char *match, const char *file)
@@ -336,6 +372,20 @@ void fake_https_fail_why(const char *match, esp_err_t err, const char *why)
         r->err = err ? err : ESP_FAIL;
         snprintf(r->why, sizeof(r->why), "%s", why ? why : "");
     }
+}
+
+/* issue #488. A modifier, not a fourth body constructor: it applies to the
+ * rule just programmed, whichever of the three made it, so a fixture cut
+ * mid-document - the realistic shape - is expressible too. `n` at or past
+ * the body's length is not a cut; the peer delivered all of it. */
+void fake_https_truncate_after(size_t n)
+{
+    if (s_nrules == 0) {
+        return;
+    }
+    rule_t *r = &s_rule[s_nrules - 1];
+    r->deliver = n;
+    r->cut = n < r->len;
 }
 
 void fake_https_reply_of_size(const char *match, size_t n)

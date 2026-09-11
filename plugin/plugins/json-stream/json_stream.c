@@ -77,6 +77,7 @@ struct json_stream {
     const char *chunk;
     size_t      chunk_len;
 
+    bool started;   /* some value, of any kind, has been pushed */
     bool error;
 };
 
@@ -122,6 +123,10 @@ static void on_push(jsonsl_t jsn, jsonsl_action_t action,
     json_stream_t *js = jsn->data;
     unsigned level = state->level;
     size_t off = (size_t) (at - js->chunk);
+
+    if (level == 1) {
+        js->started = true;      /* the document's own root push */
+    }
 
     if (state->type == JSONSL_T_HKEY) {
         begin_span(js, ROLE_KEY, off, true);
@@ -269,6 +274,28 @@ bool json_stream_feed(json_stream_t *js, const void *data, size_t len)
         size_t from = js->carried ? 0 : js->start_off;
         append_bounded(js, from, len);
         js->carried = true;
+    }
+    return !js->error;
+}
+
+bool json_stream_end(json_stream_t *js)
+{
+    if (!js) {
+        return false;
+    }
+    /* A root-level scalar (`123`, `true`) carries no closing delimiter, so
+     * jsonsl is still holding it open waiting for whatever comes next. One
+     * synthetic space is what comes next - and popping the token is also
+     * where jsonsl checks its spelling, so a body that stopped at `tru` or
+     * `1e` fails here instead of passing as a finished scalar. Trailing
+     * whitespace is legal after any document, so this is a no-op otherwise. */
+    if (!js->error && js->jsn->level == 1
+        && js->jsn->stack[1].type == JSONSL_T_SPECIAL) {
+        json_stream_feed(js, " ", 1);
+    }
+    /* Something opened, and everything that opened has closed. */
+    if (!js->started || js->jsn->level != 0) {
+        js->error = true;
     }
     return !js->error;
 }

@@ -16,6 +16,7 @@
       "exposes": [
         "json_stream_open",
         "json_stream_feed",
+        "json_stream_end",
         "json_stream_error",
         "json_stream_close"
       ]
@@ -30,6 +31,7 @@
       "third_party/jsonsl (mnunberg/jsonsl, MIT, commit 684b60f9af68b8c397422e74d0c2dd206de16a2c)"
     ],
     "tested_against": [
+      "plugin/test/test_https_json.c - the composed https-json/cap_https/json-stream path against the capability's double: every chunk boundary, a body cut mid-document at every offset, a truncated root scalar, and a transport failure keeping its own reason (issue #488)",
       "plugin/test/test_json_stream.c - a value and a key each deliberately split across every possible chunk boundary from 1 byte up to the whole document, fed through a buffer poisoned between calls; a wildcard array path resolving one value per element; a scratch buffer smaller than the real value, checked for the truncated flag; malformed JSON refused"
     ],
     "note": "Vendoring jsonsl surfaced two real bugs in jsonsl_jpr_match_state() itself (a memset sized with sizeof(int) against a size_t* array, and a slot-compaction step that forwarded the wrong path's index once compacted twice) - both fixed directly in third_party/jsonsl/jsonsl.c with a comment at each site, not reported upstream since the project has taken no commits since 2012-2015. Neither is visible tracking one path at a time, which is why they were not caught by json-streaming-eval.md's own single-path correctness tests."

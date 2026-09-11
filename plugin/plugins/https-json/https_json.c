@@ -70,13 +70,15 @@ static esp_err_t fetch(const char *url, bool is_post, const char *content_type,
                                 feed_sink, js)
         : cap_https_get_stream(url, feed_sink, js);
 
-    bool bad_json = json_stream_error(js);
-    json_stream_close(js);
-
     if (err != ESP_OK) {
+        /* The transport's own reason, which cap_https_why() still carries. */
+        json_stream_close(js);
         return err;
     }
-    return bad_json ? ESP_FAIL : ESP_OK;
+    /* json_stream_end(), not json_stream_error(): see json_stream.h. */
+    bool whole = json_stream_end(js);
+    json_stream_close(js);
+    return whole ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t https_json_get(const char *url, const char *const paths[],

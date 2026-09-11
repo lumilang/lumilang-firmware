@@ -122,8 +122,22 @@ json_stream_t *json_stream_open(const char *const paths[], size_t n_paths,
  * "fed nothing new to report yet". */
 bool json_stream_feed(json_stream_t *js, const void *data, size_t len);
 
-/* True once json_stream_feed() has refused the document. Latched: stays
- * true for the rest of this json_stream_t's life. */
+/* No more bytes are coming: was that a whole document? False, latching
+ * json_stream_error(), when the input ran out with a container, key, string
+ * or scalar still unfinished.
+ *
+ * This is a separate question from json_stream_feed()'s and it is the one
+ * issue #488 was: every byte of `{"a":1` is legal JSON, so a body cut short
+ * by a dropped connection raises nothing a lexer can see - only the missing
+ * end is the fault, and only an end-of-input call can notice it. Call it
+ * once, after the last feed, and only when the source really did end; a
+ * caller whose own sink stopped the fetch early has a prefix on purpose and
+ * nothing to ask. */
+bool json_stream_end(json_stream_t *js);
+
+/* True once json_stream_feed() has refused the document, or
+ * json_stream_end() found it unfinished. Latched: stays true for the rest
+ * of this json_stream_t's life. */
 bool json_stream_error(const json_stream_t *js);
 
 /* Free it. Safe to call with the answers already in hand or the document

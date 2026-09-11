@@ -118,7 +118,14 @@ typedef bool (*cap_https_sink_t)(const void *data, size_t len, void *ctx);
  * everything about this capability's own contract is unchanged; only the
  * destination for the body is different. There is no `ESP_ERR_INVALID_SIZE`
  * here, because there is no buffer to overflow: a response of any size is
- * accepted, a piece at a time. */
+ * accepted, a piece at a time - except on android, whose JNI fallback caps
+ * a streamed body at CAP_HTTPS_STREAM_FALLBACK_CAP
+ * (android/native/android_cap_https.c, which says why).
+ *
+ * `ESP_FAIL` still means the exchange broke after the headers, and since
+ * issue #488 that includes a peer that closed cleanly part way through the
+ * body: the sink keeps whatever arrived, and the call still fails, because
+ * bytes delivered is not the claim a caller needs. */
 esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx);
 
 /* POST, streamed the same way. Same arguments as cap_https_post() apart from

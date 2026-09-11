@@ -93,6 +93,22 @@ $CC -o "$OUT/test_json_stream" test_json_stream.c \
     -I../plugins/json-stream/include -I../plugins/json-stream/third_party/jsonsl
 run test_json_stream
 
+# PLG-58/issue #488: the composition itself - https-json over cap_https's
+# streaming read over json-stream - against the capability's double. Each
+# piece had a test; the seam had none. Also runs in CI's `logic` job, which
+# nothing else in this file does.
+$CC -o "$OUT/test_https_json" test_https_json.c \
+    ../plugins/https-json/https_json.c \
+    ../plugins/json-stream/json_stream.c \
+    ../plugins/json-stream/third_party/jsonsl/jsonsl.c \
+    ../host/fakes/fake_cap_https.c ../host/fakes/fake_cap_tcp.c \
+    ../host/fakes/fake_reset.c \
+    -I../plugins/https-json/include -I../plugins/json-stream/include \
+    -I../plugins/json-stream/third_party/jsonsl \
+    -I../caps/cap_https/include -I../caps/cap_tcp/include \
+    -I../host/shim -I../host/fakes
+run test_https_json
+
 CJSON="${CJSON_DIR:-${IDF_PATH:-}/components/json/cJSON}"
 if [ ! -f "$CJSON/cJSON.c" ]; then
     echo "test_samsung_proto needs cJSON: set IDF_PATH or CJSON_DIR" >&2
