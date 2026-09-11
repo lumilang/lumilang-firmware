@@ -288,25 +288,36 @@ static int64_t  s_armed_us;
  * s_pend[] with no lock, and plug_submit() resolves this plugin's job slot
  * from whichever app plug.c currently has on screen. A second, uncoordinated
  * caller of either would race the UI task's own queue or submit a job under
- * a different app's slot. So a verb writes one command here instead, and
+ * a different app's slot. So a verb writes a command here instead, and
  * tick() - already the UI task, already running every pass while this
  * plugin is open - is what calls post().
  *
- * One slot rather than a queue, last write wins: the trade ctrl_channel.c's
- * g_board_pointer already makes for MOVE, because two remote commands inside
- * one LVGL pass (~30 ms) is not a case this panel needs to queue. "Last
- * write wins" only holds, though, if the three fields below are written and
- * read as one unit - three independent volatile stores are not that: two
- * feeding tasks each mid-write (kind, then arg, then pending) can interleave
- * into a kind from one call paired with the arg from the other, which is
- * corruption, not the documented trade. cap_control_critical_enter()/_exit()
- * close that window; a plugin may not reach freertos/ directly to do this
- * itself (PLG-31, test_boundaries.py), so cap_control - already this file's
- * dependency for PLG-52's verbs - exposes it the same way it exposes
- * everything else a plugin needs from the core. */
-static volatile bool       s_ctrl_pending;
-static volatile cmd_kind_t s_ctrl_kind;
-static volatile int        s_ctrl_arg;
+ * A small bounded queue, not one slot: PLG-52 originally kept one slot,
+ * last-write-wins, the same trade ctrl_channel.c's g_board_pointer makes for
+ * MOVE. That held for a pointer where only the newest value is ever
+ * meaningful; it does not hold here, where two distinct commands (KEY
+ * VOLUP then KEY VOLDOWN, say) arriving in the same LVGL pass (~30 ms) - a
+ * plausible scripted burst over a control-channel transport, not only a
+ * hypothetical - silently dropped the first one. CTRL_MBOX_MAX gives it the
+ * same shape s_pend[] already has for locally-generated taps: bounded, and
+ * a command that would overflow it is refused loudly (@@ERR) rather than
+ * overwriting one still waiting to be drained, the same "say it is behind"
+ * choice post() already makes for s_pend[].
+ *
+ * The queue is still written and read as whole slots inside one critical
+ * section, for the reason the single-slot version needed one: two feeding
+ * tasks each mid-write could otherwise interleave a kind from one call with
+ * the arg from another, which is corruption, not a queueing trade.
+ * cap_control_critical_enter()/_exit() close that window; a plugin may not
+ * reach freertos/ directly to do this itself (PLG-31, test_boundaries.py),
+ * so cap_control - already this file's dependency for PLG-52's verbs -
+ * exposes it the same way it exposes everything else a plugin needs from
+ * the core. */
+#define CTRL_MBOX_MAX 4
+static volatile cmd_kind_t s_ctrl_kind[CTRL_MBOX_MAX];
+static volatile int        s_ctrl_arg[CTRL_MBOX_MAX];
+static volatile uint8_t    s_ctrl_head;   /* next slot tick() drains */
+static volatile uint8_t    s_ctrl_n;      /* how many are waiting */
 
 static char s_state[1024];
 
@@ -1219,7 +1230,7 @@ static uint32_t cadence(void)
  * The same actions the view's keys and app tiles reach, offered as verbs on
  * the shared control channel (cap_control, PLG-13) so another UI - MQTT, a
  * console, another plugin - can drive this TV without opening this plugin's
- * own screen. See s_ctrl_pending above for why a verb hands tick() the
+ * own screen. See the control mailbox above for why a verb hands tick() the
  * command instead of posting it directly, and requirements/PLG-52.md for
  * why that handoff, and therefore a verb's action, only takes effect while
  * this plugin is open.
@@ -1277,6 +1288,26 @@ static void tv_ctrl_status(void)
           name, ip, s_tv.volume, s_tv.muted ? "true" : "false");
 }
 
+/* Queue one command for tick() to post(), from whichever task fed a
+ * control-channel line. Returns false, having changed nothing, when the
+ * mailbox is already full - the caller names the command that was refused,
+ * because "dropped for lack of a slot" and "unknown key" want different
+ * words on the reply. */
+static bool ctrl_mbox_push(cmd_kind_t kind, int arg)
+{
+    bool ok;
+    cap_control_critical_enter();
+    ok = s_ctrl_n < CTRL_MBOX_MAX;
+    if (ok) {
+        uint8_t slot = (uint8_t) ((s_ctrl_head + s_ctrl_n) % CTRL_MBOX_MAX);
+        s_ctrl_kind[slot] = kind;
+        s_ctrl_arg[slot] = arg;
+        s_ctrl_n++;
+    }
+    cap_control_critical_exit();
+    return ok;
+}
+
 static void tv_ctrl_key(const char *name)
 {
     int idx = tv_key_index(name);
@@ -1303,11 +1334,10 @@ static void tv_ctrl_key(const char *name)
      * input on a 7 mm touch key. A control-channel line is not a finger
      * near that key - it is a command composed on purpose, off the panel -
      * so KEY_POWER and KEY_SOURCE go straight through here, with no arm. */
-    cap_control_critical_enter();
-    s_ctrl_kind = CMD_KEY;
-    s_ctrl_arg = idx;
-    s_ctrl_pending = true;
-    cap_control_critical_exit();
+    if (!ctrl_mbox_push(CMD_KEY, idx)) {
+        printf("@@ERR TV KEY %s: control mailbox full, dropped\n", name);
+        return;
+    }
     cap_control_note("TV KEY %s", name);
     printf("@@OK TV KEY %s\n", name);
 }
@@ -1328,11 +1358,10 @@ static void tv_ctrl_launch(const char *id)
         printf("@@ERR TV LAUNCH %s: the TV is not answering\n", id);
         return;
     }
-    cap_control_critical_enter();
-    s_ctrl_kind = CMD_LAUNCH;
-    s_ctrl_arg = idx;
-    s_ctrl_pending = true;
-    cap_control_critical_exit();
+    if (!ctrl_mbox_push(CMD_LAUNCH, idx)) {
+        printf("@@ERR TV LAUNCH %s: control mailbox full, dropped\n", id);
+        return;
+    }
     cap_control_note("TV LAUNCH %s", APPS[idx].label);
     printf("@@OK TV LAUNCH %s\n", id);
 }
@@ -1428,6 +1457,16 @@ static void stop(void)
      * queue anybody wants played back when you return. */
     s_open = false;
     s_pend_n = 0;
+
+    /* The same policy for the control mailbox, which it was missing: a
+     * command fed before this app closed has no "when you return" to land
+     * in, and draining it on the next open would fire a KEY/LAUNCH against
+     * whatever the TV is doing by then. Inside the lock because every other
+     * write to s_ctrl_n is - a bare reset can interleave with a feeding
+     * task's push(). @req PLG-52 */
+    cap_control_critical_enter();
+    s_ctrl_n = 0;
+    cap_control_critical_exit();
 }
 
 static void tick(void)
@@ -1448,19 +1487,29 @@ static void tick(void)
         redraw();
     }
 
-    /* The control channel's one-slot mailbox: read and cleared here, on the
-     * UI task, which is the only place post()/plug_submit() may safely be
-     * called from. See s_ctrl_pending's own comment for why the read (like
-     * every write to these three fields) goes through the same critical
-     * section - a plain `if (s_ctrl_pending)` costs nothing outside it and
-     * only ever says "maybe", the same fast-path shape net_console_service()
-     * uses for its own dirty flag; the lock is what turns "maybe" into a
-     * kind+arg pair that actually belongs together. */
-    if (s_ctrl_pending) {
+    /* The control channel's mailbox: drained here, on the UI task, which is
+     * the only place post()/plug_submit() may safely be called from. Every
+     * entry waiting is posted this pass, not just the newest one - see the
+     * mailbox's own comment for why one slot stopped being enough. A plain
+     * `if (s_ctrl_n)` costs nothing outside the lock and only ever says
+     * "maybe", the same fast-path shape net_console_service() uses for its
+     * own dirty flag; the lock is what turns "maybe" into a kind+arg pair
+     * that actually belongs together.
+     *
+     * This pass is not every LVGL frame once plug_every() is armed (it is,
+     * from this plugin's first tick onward): plug_tick() (plug.c, PLG-31)
+     * only calls s_active->api->tick() when plug_conc_due() says so, which
+     * for this plugin online is at most every POLL_MS (3 s), not ~30 ms.
+     * So a command can sit in the mailbox for up to a poll period, not one
+     * frame - found writing this fix's own test. The bound is still real
+     * (the mailbox holds it, doesn't drop it), just longer than PLG-52's
+     * original text said; see requirements/PLG-52.md's note. */
+    while (s_ctrl_n) {
         cap_control_critical_enter();
-        cmd_kind_t kind = (cmd_kind_t) s_ctrl_kind;
-        int arg = s_ctrl_arg;
-        s_ctrl_pending = false;
+        cmd_kind_t kind = s_ctrl_kind[s_ctrl_head];
+        int arg = s_ctrl_arg[s_ctrl_head];
+        s_ctrl_head = (uint8_t) ((s_ctrl_head + 1) % CTRL_MBOX_MAX);
+        s_ctrl_n--;
         cap_control_critical_exit();
         post(kind, arg);
     }

@@ -59,6 +59,17 @@ static void drain(void)
     hp_check(false, "the remote never stopped submitting work");
 }
 
+/* The control mailbox's own drain window (requirements/PLG-52.md's
+ * 2026-09-11 note): cadence() while online is POLL_MS, 3 s - not one LVGL
+ * pass - so a queued command waits that long before tick() ever looks at
+ * the mailbox. Shared by both mailbox tests below, which differ only in
+ * how many commands they queued first. */
+static void advance_past_cadence_and_drain(void)
+{
+    hp_advance_ms(3000);
+    drain();
+}
+
 /* ------------------------------------------------------------------------ */
 
 static void opening_it_starts_no_task_of_its_own(void)
@@ -291,6 +302,208 @@ static void a_real_tvs_answer_is_not_too_large_to_recognize(void)
                "parsed and the TV recognized as on");
 }
 
+/* PLG-52's 2026-09-11 fix: the control-channel mailbox went from one slot,
+ * last-write-wins, to a small bounded queue - see requirements/PLG-52.md's
+ * dated note for why. TV LAUNCH needs no pairing (unlike TV KEY), so this
+ * is the one control-channel command that can reach PH_ONLINE with fakes
+ * alone, no mock TV needed - the gap control_channel_verbs()'s own comment
+ * names ("the mailbox actually being drained by tick()... lives in
+ * test_samsung_loop.sh") turns out to be narrower than it read: true for a
+ * KEY, not for a LAUNCH.
+ *
+ * Deliberately run straight after a_real_tvs_answer_is_not_too_large_to_
+ * recognize() rather than re-driving the TV online itself: this plugin's
+ * offline-to-online transition is a one-way trip this suite already spends
+ * once, and re-emitting "search" against an already-online s_tv takes a
+ * different, untested path through periodic()/find_tv() that is not what
+ * this test is about. Reusing the state that test already proved online is
+ * the honest way to get there. */
+static void a_burst_of_control_commands_is_not_lost(void)
+{
+    status_has("Fernseher is on",
+               "still online from the previous test - this one adds no "
+               "state of its own, just a burst of commands");
+
+    int before = fake_https_call_count();
+
+    /* Two distinct commands, fed back to back - standing in for two lines
+     * arriving on a control-channel transport's own task inside one LVGL
+     * pass, before tick() has run once to drain either. Pre-fix, the
+     * second write silently clobbered the first in the single slot and
+     * only Netflix's launch would ever have reached the TV. */
+    hp_check(fake_control_feed("TV LAUNCH 3201907018807"),  /* Netflix */
+              "the first command is queued, not refused");
+    hp_check(fake_control_feed("TV LAUNCH 111299001912"),   /* YouTube */
+              "and so is the second - the mailbox has room for both");
+    hp_eq_int(fake_https_call_count(), before,
+              "neither has actually launched yet: queued, not executed, "
+              "until tick() drains the mailbox");
+
+    /* PLG-31's plug_conc_due() gates s_active->api->tick() on the armed
+     * cadence once a periodic wakeup exists (plug_every(), armed from this
+     * plugin's very first tick) - "tick() ... already running every pass"
+     * (PLG-52's own need text) turns out to hold only for a plugin that
+     * arms nothing. Found while writing this test: the drain a control-
+     * channel command actually waits for is bounded by cadence() (POLL_MS,
+     * 3 s while online), not by one LVGL pass - a real correction to
+     * PLG-52's own account, folded into its note. Advancing past it is
+     * what a real MQTT burst gets for free simply by outliving 3 s on a
+     * real clock; here it has to be said explicitly. */
+    advance_past_cadence_and_drain();
+
+    hp_eq_int(fake_https_call_count(), before + 2,
+              "both commands reached cap_https_post() - the bounded "
+              "mailbox kept both instead of the newer overwriting the "
+              "older, which is what PLG-52's fix actually bought");
+    const char *u0 = fake_https_url_at(before);
+    const char *u1 = fake_https_url_at(before + 1);
+    hp_check(u0 && strstr(u0, "3201907018807"),
+              "Netflix's own launch request went out (got: %s)",
+              u0 ? u0 : "(null)");
+    hp_check(u1 && strstr(u1, "111299001912"),
+              "and then YouTube's - in the order they were fed, not the "
+              "reverse and not just the last one (got: %s)",
+              u1 ? u1 : "(null)");
+}
+
+/* The other half of the same fix: CTRL_MBOX_MAX is 4, not unbounded, and a
+ * command that would overflow it is refused loudly rather than clobbering
+ * one still queued. The prior test proves 2 fit and drain in order; this
+ * one proves the boundary itself - exactly 4 fit, a 5th is turned away, and
+ * none of the 4 already queued is lost or corrupted by the attempt.
+ *
+ * fake_control_feed()'s bool only says the "TV" prefix was recognized, not
+ * that the command was queued - cap_control_dispatch() returns true for
+ * any well-formed TV line, refused or not (see fake_cap_control.c). The
+ * observable signal for a refusal is cap_control_note() never being called
+ * for it: tv_ctrl_launch() only notes a launch it actually queued, printing
+ * "@@ERR ... control mailbox full, dropped" instead for one it did not (no
+ * stdout capture exists at this tier, so the note count - already this
+ * suite's refusal signal, e.g. opening_it_starts_no_task_of_its_own() -
+ * stands in for reading that reply directly).
+ *
+ * fake_https_reset() up front, not a fresh "before" offset: MAX_CALLS (16)
+ * is a fixed log, not a ring, and the two tests above this one already
+ * spend several of its slots - nothing this test needs survives it, since
+ * TV-online is samsung_tv.c's own state, not the https fake's. */
+static void a_fifth_command_past_capacity_is_refused(void)
+{
+    fake_https_reset();
+    int https_before = fake_https_call_count();
+    int notes_before = fake_control_note_count();
+
+    /* Four distinct apps, filling CTRL_MBOX_MAX before tick() ever drains
+     * one - same "fed faster than drained" shape as the burst above, one
+     * command wider. */
+    hp_check(fake_control_feed("TV LAUNCH 3201910019365"), "1/4: Prime");
+    hp_check(fake_control_feed("TV LAUNCH 3201901017640"), "2/4: Disney+");
+    hp_check(fake_control_feed("TV LAUNCH 3201606009684"), "3/4: Spotify");
+    hp_check(fake_control_feed("TV LAUNCH 3201807016597"), "4/4: Apple TV");
+    hp_eq_int(fake_control_note_count(), notes_before + 4,
+              "all four were actually queued, not just recognized as a TV "
+              "line - each queued launch notes the control strip");
+
+    /* A fifth, before tick() has run once: the mailbox is already full. */
+    hp_check(fake_control_feed("TV LAUNCH 3201512006963"), /* Plex */
+              "still recognized as a TV line - refusal is ctrl_mbox_push's "
+              "job, not cap_control's dispatch");
+    hp_eq_int(fake_control_note_count(), notes_before + 4,
+              "but not queued: no fifth note, which is what "
+              "\"@@ERR TV LAUNCH ...: control mailbox full, dropped\" "
+              "means for a caller with no stdout to read");
+    hp_eq_int(fake_https_call_count(), https_before,
+              "and nothing has launched yet regardless - still queued, not "
+              "executed, until tick() drains");
+
+    advance_past_cadence_and_drain();
+
+    hp_eq_int(fake_https_call_count(), https_before + 4,
+              "exactly the four that fit reached cap_https_post() - not "
+              "five, and not fewer: the refused fifth cost nothing and the "
+              "four queued ones were not corrupted by the attempt");
+    hp_check(fake_https_url_at(https_before) &&
+              strstr(fake_https_url_at(https_before), "3201910019365"),
+              "Prime went out first");
+    hp_check(fake_https_url_at(https_before + 1) &&
+              strstr(fake_https_url_at(https_before + 1), "3201901017640"),
+              "then Disney+");
+    hp_check(fake_https_url_at(https_before + 2) &&
+              strstr(fake_https_url_at(https_before + 2), "3201606009684"),
+              "then Spotify");
+    hp_check(fake_https_url_at(https_before + 3) &&
+              strstr(fake_https_url_at(https_before + 3), "3201807016597"),
+              "then Apple TV, in the order they were queued");
+    for (int i = https_before; i < https_before + 4; i++) {
+        const char *u = fake_https_url_at(i);
+        hp_check(!(u && strstr(u, "3201512006963")),
+                  "and Plex, refused past capacity, never reached the TV "
+                  "at all (slot %d: %s)", i, u ? u : "(null)");
+    }
+}
+
+/* Found by /code-review on this PR: stop() clears s_pend[] (the comment
+ * right above it in samsung_tv.c: "a queue of keys for a TV you have
+ * walked away from is not a queue anybody wants played back when you
+ * return") but, before this fix, left the control mailbox out of that
+ * policy entirely - not a regression this PR introduced (the single-slot
+ * s_ctrl_pending it replaced was never cleared here either), but this PR
+ * does widen how much can now replay, 1 command to 4.
+ *
+ * Needs a second app to trigger stop() for real: plug.c's enter() only
+ * calls it on an actual app switch (re-opening the same id is a no-op for
+ * it), so this test degrades to a skip under CI's default `harness.py
+ * test` sweep, the same guard what_a_composed_set_spends_on_stacks() uses
+ * just above:
+ *
+ *     python3 plugin/host/harness.py test samsung-tv --with sonos-remote
+ *
+ * What it asserts is the mailbox's own occupancy, not a launch that
+ * reached the TV, and that choice is load-bearing: post() hands the
+ * command to the runtime's single shared worker (plug_submit(), or
+ * s_pend[] when that worker is busy), so whether a replayed command's
+ * https request actually goes out inside one test also depends on what
+ * the other composed app is doing with that worker - measured here, it
+ * did not, in both the fixed and the broken tree. Occupancy is the state
+ * the bug is actually about and it is synchronous: refill the mailbox to
+ * capacity and count how many fit. A stale entry that survived stop()
+ * takes one of the four slots, so only three of four fresh commands are
+ * accepted, and cap_control_note() (see a_fifth_command_past_capacity_is_
+ * refused above for why the note count is this suite's refusal signal)
+ * says so on the spot.
+ */
+static void a_command_left_queued_at_close_does_not_replay_on_reopen(void)
+{
+    if (!hp_open("sonos-remote")) {
+        printf("  (skipped: compose with --with sonos-remote to measure it)\n");
+        return;
+    }
+    hp_check(hp_open("samsung-tv") != NULL, "back on the TV app");
+    hp_tick();
+
+    hp_check(fake_control_feed("TV LAUNCH 3201512006963"), /* Plex */
+              "one command queued while the app is open, not yet drained");
+
+    hp_check(hp_open("sonos-remote") != NULL,
+              "switching away runs stop() - the queued command should go "
+              "with it, the same policy stop() already applies to s_pend[]");
+    hp_check(hp_open("samsung-tv") != NULL, "back on the TV app");
+    /* Exactly one tick, and no time advanced: tick()'s first pass after a
+     * reopen only re-arms (it returns before the drain loop), so the
+     * mailbox is probed below in the state stop() left it in, before
+     * anything can drain it. */
+    hp_tick();
+
+    int notes_before = fake_control_note_count();
+    fake_control_feed("TV LAUNCH 3201907018807");   /* Netflix  */
+    fake_control_feed("TV LAUNCH 111299001912");    /* YouTube  */
+    fake_control_feed("TV LAUNCH 3201910019365");   /* Prime    */
+    fake_control_feed("TV LAUNCH 3201901017640");   /* Disney+  */
+    hp_eq_int(fake_control_note_count(), notes_before + 4,
+              "all four fresh commands fit, so the mailbox was empty when "
+              "the app reopened - a Plex left over from before it closed "
+              "would have taken a slot and had the fourth refused");
+}
+
 /* What a composed set spends on task stacks. @req PLG-31
  *
  * PLG-31's last acceptance line asks for this to be measured on a composed set
@@ -350,6 +563,9 @@ int main(void)
     waking_a_tv_it_has_never_met();
     control_channel_verbs();
     a_real_tvs_answer_is_not_too_large_to_recognize();
+    a_burst_of_control_commands_is_not_lost();
+    a_fifth_command_past_capacity_is_refused();
+    a_command_left_queued_at_close_does_not_replay_on_reopen();
     what_a_composed_set_spends_on_stacks();
     return hp_done("samsung-tv");
 }
