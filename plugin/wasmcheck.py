@@ -83,6 +83,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import deque
 from pathlib import Path
 
 
@@ -161,14 +162,22 @@ def imports(body):
 
 
 def exports(body):
+    """(every exported name, {name: index} for the exported functions).
+
+    The index is the function index space's: imported functions first, then
+    the module's own.
+    """
     n, i = leb(body, 0)
-    names = set()
+    names, funcs = set(), {}
     for _ in range(n):
         name, i = wname(body, i)
         names.add(name)
-        i += 1                   # kind
-        _, i = leb(body, i)      # index
-    return names
+        kind = body[i]
+        i += 1
+        idx, i = leb(body, i)
+        if kind == 0:
+            funcs[name] = idx
+    return names, funcs
 
 
 def sleb_skip(buf, i):
@@ -221,9 +230,25 @@ def skip_imm(buf, i, spec):
     return i
 
 
+def record_op(body, i, op, fn, used):
+    """What one instruction says about the function it is in: (next index,
+    whether its immediates were consumed here)."""
+    if op == 0x3F:
+        used.add("memory.size")
+    elif op == 0x40:
+        used.add("memory.grow")
+    elif op == 0x11:                     # call_indirect: may reach anything
+        fn["indirect"] = True
+    elif op in (0x10, 0x23):             # call <funcidx> / global.get <idx>
+        v, i = leb(body, i)
+        fn["calls" if op == 0x10 else "reads"].add(v)
+        return i, True
+    return i, False
+
+
 def scan_code(body):
-    """The memory instructions a code section uses, or a problem string."""
-    used = set()
+    """(memory ops used, a record_op record per function, problem). @req PLG-65"""
+    used, bodies = set(), []
     n, i = leb(body, 0)
     for _ in range(n):
         size, i = leb(body, i)
@@ -232,29 +257,29 @@ def scan_code(body):
         for _ in range(nlocals):
             _, i = leb(body, i)
             i += 1
+        bodies.append(fn := {"calls": set(), "reads": set(),
+                             "indirect": False, "bytes": size})
         while i < end:
-            op = body[i]
-            i += 1
-            if op == 0x3F:
-                used.add("memory.size")
-            elif op == 0x40:
-                used.add("memory.grow")
+            op, i = body[i], i + 1
+            i, done = record_op(body, i, op, fn, used)
+            if done:
+                continue
             if op == 0xFC:
                 sub, i = leb(body, i)
                 if sub not in IMM_FC:
-                    return None, f"unknown 0xFC {sub} at code offset {i}"
+                    return None, None, f"unknown 0xFC {sub} at offset {i}"
                 i = skip_imm(body, i, IMM_FC[sub])
             elif op in (0xFD, 0xFE):
-                return None, f"opcode 0x{op:02X} at code offset {i}; SIMD and " \
-                             "atomics are not something this decoder knows"
+                return None, None, (f"opcode 0x{op:02X} at offset {i}; SIMD "
+                                    "and atomics this decoder does not know")
             elif op > 0xD2 or (0xC5 <= op < 0xD0) or 0x1D <= op < 0x20 \
                     or 0x12 <= op < 0x1A or 0x27 == op or 0x06 <= op < 0x0B:
-                return None, f"unknown opcode 0x{op:02X} at code offset {i}"
+                return None, None, f"unknown opcode 0x{op:02X} at code offset {i}"
             else:
                 i = skip_imm(body, i, IMM.get(op, ""))
         if i != end:
-            return None, f"function body misdecoded, ended at {i} not {end}"
-    return used, None
+            return None, None, f"body misdecoded, ended at {i} not {end}"
+    return used, bodies, None
 
 
 # ------------------------------------------------------------------- reach --
@@ -535,23 +560,31 @@ def reach(plugdirs, imported, caps=CAPS):
 
 # -------------------------------------------------------------------- check --
 
+class Module:
+    """One decoded module, as the rules below read it."""
+
+    def __init__(self):
+        self.mems, self.names, self.used = [], set(), set()
+        self.imps, self.problems = [], []
+        self.exported, self.bodies = {}, []
+
+
 def decode(buf):
-    """What the file says: (memories, export names, memory ops, imports) and
-    whatever could not be decoded on the way."""
-    mems, names, used, imps, problems = [], set(), set(), [], []
+    """What the file says, and whatever could not be decoded on the way."""
+    m = Module()
     for sid, body in sections(buf):
         if sid == 2:
-            imps = imports(body)
+            m.imps = imports(body)
         elif sid == 5:
-            mems = memories(body)
+            m.mems = memories(body)
         elif sid == 7:
-            names = exports(body)
+            m.names, m.exported = exports(body)
         elif sid == 10:
-            used, err = scan_code(body)
+            m.used, m.bodies, err = scan_code(body)
             if err:
-                problems.append(f"code could not be decoded: {err}")
-                used = set()
-    return mems, names, used, imps, problems
+                m.problems.append(f"code could not be decoded: {err}")
+                m.used, m.bodies = set(), []
+    return m
 
 
 def memory_problems(mems, names, used):
@@ -609,23 +642,306 @@ def imported_names(imps):
     return problems, named
 
 
+# ----------------------------------------------------------------- PLG-65 --
+#
+# HOW AN INSTRUMENTED FUNCTION IS RECOGNISED, with no name section to read.
+# Asyncify instruments a function by making it consult a global holding its
+# state, and which global that is varies per module - so it is not guessed.
+# `asyncify_get_state` is an export the pass always adds and its whole body is
+# one `global.get`; read that, and the state global is known exactly. A
+# function that reads it is instrumented, and one that does not is not.
+#
+# Everything else here - why the bytes rather than the build's own record of
+# what it passed, and which misconfigurations this refuses - is
+# requirements/PLG-65.md. @req PLG-65
+ASYNCIFY_EXPORTS = ("asyncify_start_unwind", "asyncify_stop_unwind",
+                    "asyncify_start_rewind", "asyncify_stop_rewind",
+                    "asyncify_get_state")
+
+
+def asyncify_state(m, fns):
+    """(the global index asyncify keeps its state in, or None with a reason).
+
+    Every caller wants the same three things in the same order - how many
+    function imports there are, whether the module carries the pass's exports,
+    and which global holds the state - so they are asked once, here.
+    """
+    missing = [e for e in ASYNCIFY_EXPORTS if e not in m.exported]
+    if missing:
+        return None, (f"exports no {', '.join(missing)}"
+                      + (", so it was built without `wasm-opt --asyncify`"
+                         if len(missing) == len(ASYNCIFY_EXPORTS) else
+                         ", though it carries the rest of the pass's exports"))
+    n_imp = len(fns)
+    idx = m.exported.get("asyncify_get_state")
+    if idx is None or idx < n_imp or idx - n_imp >= len(m.bodies):
+        return None, "exports asyncify_get_state as something that is not one " \
+                     "of its own functions"
+    reads = m.bodies[idx - n_imp]["reads"]
+    if len(reads) != 1:
+        return None, (f"asyncify_get_state reads {len(reads)} global(s); it is "
+                      f"supposed to read exactly the one holding the state, so "
+                      f"this module was not produced by `wasm-opt --asyncify` "
+                      f"and nothing here can say which global to look for")
+    return next(iter(reads)), None
+
+
+INDIRECTLY = object()   # "in the set by calling indirectly", not a function
+
+
+def reaches_blocking(m, n_imp, blocking_idx):
+    """{function index: the path from it to a blocking import}, over every
+    defined function that can reach one.
+
+    Breadth-first from the imports outwards over reversed call edges, so the
+    path each function is reported with is a shortest one - the least amount
+    of chain a reader has to hold to see why their function is in the set.
+    """
+    callers = {}
+    for f, fn in enumerate(m.bodies):
+        for tgt in fn["calls"]:
+            callers.setdefault(tgt, set()).add(f + n_imp)
+    paths = {}
+    queue = deque((i, [i]) for i in sorted(blocking_idx))
+    while queue:
+        idx, path = queue.popleft()
+        for c in sorted(callers.get(idx, ())):
+            if c not in paths:
+                paths[c] = [c] + path
+                queue.append((c, paths[c]))
+    # A function that calls indirectly may reach anything, which is the
+    # assumption default asyncify makes and `ignore-indirect` removes. It is
+    # in the set for a different reason, so it is marked rather than given a
+    # path it has not got.
+    for f, fn in enumerate(m.bodies):
+        if fn["indirect"] and f + n_imp not in paths:
+            paths[f + n_imp] = [f + n_imp, INDIRECTLY]
+    return paths
+
+
+def imported_funcs(m):
+    """(module, name) for every imported FUNCTION, in order.
+
+    The function index space starts with these, so the order is the index and
+    the whole list is needed - including imports from a module other than
+    `env`, which imported_names() drops. It refuses those separately; this has
+    to be able to count them.
+    """
+    return [(mod, n) for mod, n, k in m.imps if k == 0]
+
+
+def named(m, fns, idx):
+    """An index a reader can act on: the export name if it has one, the
+    import it is otherwise, or the index."""
+    for name, i in m.exported.items():
+        if i == idx:
+            return f"`{name}` (function #{idx})"
+    if idx < len(fns):
+        return f"the import `{fns[idx][1]}`"
+    return f"function #{idx}"
+
+
+WRONG_ANSWER = ("Neither traps; the module returns a wrong answer. The build "
+                "derives the scope itself (PLG-64), so a module reaching this "
+                "was rewritten by something else.")
+
+
+def uninstrumented(m, fns, idx, path):
+    """One function that was not instrumented to suspend, as a sentence.
+
+    Two sentences, because the two ways to get here are different mistakes and
+    a reader can only act on the one they made. A path ending in the sentinel
+    reached the set by calling indirectly rather than by calling the import.
+    """
+    who = named(m, fns, idx)
+    if path[-1] is INDIRECTLY:
+        return (f"{who} calls indirectly and was not instrumented to suspend. "
+                f"asyncify instruments every `call_indirect` caller, because "
+                f"an indirect call may reach anything; only "
+                f"`asyncify-ignore-indirect` removes that. " + WRONG_ANSWER)
+    how = " -> ".join(named(m, fns, p) for p in path)
+    return (f"{who} reaches a verb that waits and was not instrumented to "
+            f"suspend: {how}. asyncify was given a scope that does not cover "
+            f"its callers - an `asyncify-onlylist` naming the blocking "
+            f"function and not the functions that call it. " + WRONG_ANSWER)
+
+
+def built_to_suspend(m, waits):
+    """The PLG-65 rules, against one decoded module and the blocking verbs it
+    imports. [] when it imports none, which is every module in the tree."""
+    if not waits:
+        return []
+    fns = imported_funcs(m)
+    g, why = asyncify_state(m, fns)
+    if g is None:
+        return [f"imports {', '.join('`' + w + '`' for w in waits)}, which "
+                f"{'waits' if len(waits) == 1 else 'wait'}, and {why}. It "
+                f"cannot suspend: the verb would answer synchronously with "
+                f"whatever it had (PLG-64)."]
+    blocking_idx = {i for i, (mod, n) in enumerate(fns)
+                    if mod == ENV and n in waits}
+    reach = sorted(reaches_blocking(m, len(fns), blocking_idx).items())
+    out = [(idx, path) for idx, path in reach
+           if g not in m.bodies[idx - len(fns)]["reads"]]
+    bad = [uninstrumented(m, fns, idx, path) for idx, path in out[:4]]
+    if len(out) > 4:
+        bad.append(f"and {len(out) - 4} more function(s) in the same state. "
+                   f"Four are named because a list nobody reads to the end is "
+                   f"a list, not a finding.")
+    return bad
+
+
+# ------------------------------------------------------------ the ratchet --
+#
+# What asyncify costs is decided by how much of the module it instrumented,
+# and inlining can raise that without the source changing: the scope the build
+# derives can be exactly right while the compiler folds the module into the
+# one function on the blocking path. research/asyncify-cost.md measured what
+# that does. Nobody can see it, so it is measured, baselined, and a rise is
+# refused - complexcheck.py's contract, applied to instrumented bytes.
+# @req PLG-65
+BASELINE = Path(__file__).resolve().parent / "asyncify-baseline.json"
+
+
+def overhead(module):
+    """(instrumented bytes, code bytes) for one built module.
+
+    The five functions the asyncify pass itself adds are excluded from both
+    halves: they are a fixed cost of asyncifying at all, so counting them
+    would move the number when Binaryen changes rather than when a plugin does.
+    """
+    m = decode(Path(module).read_bytes())
+    if m.problems:
+        raise Unreadable("; ".join(m.problems))
+    code = sum(b["bytes"] for b in m.bodies)
+    fns = imported_funcs(m)
+    g, _ = asyncify_state(m, fns)
+    if g is None:
+        return 0, code
+    own = {m.exported[e] - len(fns) for e in ASYNCIFY_EXPORTS}
+    mine = [b for i, b in enumerate(m.bodies) if i not in own]
+    return (sum(b["bytes"] for b in mine if g in b["reads"]),
+            sum(b["bytes"] for b in mine))
+
+
+def baseline():
+    """What the last `record` measured, or a refusal.
+
+    A missing file and an unreadable one are both refusals rather than an
+    empty dict, which is complexcheck.py's rule and matters more here: every
+    module but one measures zero, so an empty baseline would hold six of seven
+    modules to nothing and say it passed. A gate that disappears when its own
+    state file is corrupt is the failure this whole change exists to refuse.
+    """
+    if not BASELINE.exists():
+        raise Unreadable(f"no baseline at {BASELINE.name}. `record` writes "
+                         f"one; until it does, nothing here can say whether a "
+                         f"module's asyncify overhead has grown")
+    try:
+        return json.loads(BASELINE.read_text())
+    except (OSError, ValueError) as e:
+        raise Unreadable(f"{BASELINE.name} cannot be read ({e}), so the "
+                         f"ratchet has nothing to hold modules to") from None
+
+
+def overhead_problems(pid, module):
+    """The ratchet, for one module. [] when it has not got worse."""
+    inst, code = overhead(module)
+    now = inst / code if code else 0.0
+    was = baseline().get(pid)
+    if was is not None and not (isinstance(was, dict)
+                                and {"instrumented_bytes", "code_bytes"} <= set(was)):
+        raise Unreadable(f"{BASELINE.name}'s entry for {pid} is {was!r}, and "
+                         f"an entry is an object with instrumented_bytes and "
+                         f"code_bytes. A hand-edit or a merge left this file "
+                         f"in a shape nothing can compare against")
+    if was is None:
+        return [f"{pid}: {inst} of {code} code byte(s) ({now:.1%}) are "
+                f"instrumented for asyncify and {BASELINE.name} has no entry "
+                f"for it. A module whose overhead nobody wrote down cannot be "
+                f"seen to grow - including one at zero, which is how a module "
+                f"that starts suspending later gets noticed. `record` it."]
+    before = was["instrumented_bytes"] / was["code_bytes"] if was["code_bytes"] else 0.0
+    if inst > was["instrumented_bytes"] and now <= before:
+        # The fraction holds while the module grows in step, and the bytes and
+        # the per-call interpreter cost grow with it. The ratio is what catches
+        # scoped collapsing into bare; this is what catches it creeping.
+        return [f"{pid}: {inst} code byte(s) are instrumented for asyncify, "
+                f"against {was['instrumented_bytes']} recorded. The share of "
+                f"the module did not rise, so this is more asyncified code "
+                f"rather than a wider scope - each byte of it is interpreter "
+                f"cost on every call (research/asyncify-cost.md). `record` it "
+                f"with a reason if the module genuinely grew."]
+    if now <= before:
+        return []
+    return [f"{pid}: {now:.1%} of its code is instrumented for asyncify, "
+            f"against {before:.1%} recorded ({inst}/{code} bytes, was "
+            f"{was['instrumented_bytes']}/{was['code_bytes']}). Nothing in "
+            f"the scope the build derives can do that - inlining can, by "
+            f"folding code into a function that is on the blocking path, "
+            f"which is how scoped overhead becomes bare overhead with no "
+            f"source change (research/asyncify-cost.md). Either a helper "
+            f"wants __attribute__((noinline)), or say why in the pull request "
+            f"and `record` it."]
+
+
+def record_overhead(pairs):
+    """Rewrite the baseline for (plugin id, built module) pairs, keeping what
+    it already says about modules not measured this time. One owner for the
+    file's shape, because the conformance suite records it too - it is the
+    only thing that builds every module."""
+    rec = baseline() if BASELINE.exists() else {}
+    written = 0
+    for pid, module in pairs:
+        inst, code = overhead(module)
+        rec[pid] = {"instrumented_bytes": inst, "code_bytes": code}
+        written += 1
+    BASELINE.write_text(json.dumps(dict(sorted(rec.items())), indent=2) + "\n")
+    return written
+
+
+def cmd_overhead(a):
+    if len(a.module) != len(a.plugin_id):
+        print(f"wasmcheck: {len(a.module)} --module and {len(a.plugin_id)} "
+              f"--plugin-id; they pair up in order, so a mismatch would "
+              f"measure the shorter list and report the longer one",
+              file=sys.stderr)
+        return 2
+    if a.record:
+        print(f"wrote {BASELINE.name}: "
+              f"{record_overhead(zip(a.plugin_id, a.module))} module(s)")
+        return 0
+    bad = []
+    for pid, module in zip(a.plugin_id, a.module):
+        bad += overhead_problems(pid, module)
+    for b in bad:
+        print(f"  - {b}", file=sys.stderr)
+    if bad:
+        return 1
+    print(f"wasmcheck overhead: {len(a.module)} module(s), none worse")
+    return 0
+
+
 def check(module, plugdirs, caps=CAPS):
     """(problems, summary) for one module. No output, no exit.
 
     The summary is only ever printed on an empty `problems`, so it may assume
     what an empty list has already established.
     """
-    mems, names, used, imps, problems = decode(Path(module).read_bytes())
-    more, imported = imported_names(imps)
-    problems += more + memory_problems(mems, names, used)
+    m = decode(Path(module).read_bytes())
+    problems = list(m.problems)
+    more, imported = imported_names(m.imps)
+    problems += more + memory_problems(m.mems, m.names, m.used)
     try:
         more, said = reach(plugdirs, imported, caps)
+        problems += more + built_to_suspend(m, blocking_imports(plugdirs,
+                                                                imported, caps))
     except Unreadable as e:
-        more, said = [str(e)], ""
-    problems += more
+        problems += [str(e)]
+        said = ""
     if problems:
         return problems, ""
-    return [], (f"one fixed memory of {mems[0][0]} page(s), aux globals "
+    return [], (f"one fixed memory of {m.mems[0][0]} page(s), aux globals "
                 f"exported, no memory.grow; {said}")
 
 
@@ -712,10 +1028,10 @@ def asyncify(module, plugdirs, caps=CAPS):
     SystemExit would take the composer down mid-bundle instead of producing
     its own refusal.
     """
-    _, _, _, imps, problems = decode(Path(module).read_bytes())
-    if problems:
-        raise Unreadable("; ".join(problems))
-    more, imported = imported_names(imps)
+    m = decode(Path(module).read_bytes())
+    if m.problems:
+        raise Unreadable("; ".join(m.problems))
+    more, imported = imported_names(m.imps)
     if more:
         # Left to `check`, which runs next on the same file and says it
         # better. Nothing here can be derived from a module this malformed.
@@ -860,6 +1176,127 @@ static const cap_wasm_host_t HOSTS[] = {
 """
 
 
+# PLG-65's fixtures. Assembled byte by byte for the reason the memory ones
+# are: what has to be handed to this decoder is a module `wasm-opt` will not
+# produce on request - one instrumented in the wrong places - and the only way
+# to get one is to write it. The shapes below are the two silent
+# misconfigurations, reduced to the smallest module that has them.
+#
+# One import (`env.probe_wait`), four globals - the three aux ones every
+# module exports plus asyncify's state at index 3 - and whatever functions a
+# case asks for. Function index 0 is the import; the module's own start at 1.
+GET_STATE = b"\x23\x03\x0b"                 # global.get 3; end
+CHECKS_STATE = b"\x23\x03\x1a\x10\x00\x0b"  # global.get 3; drop; call 0; end
+CALLS_BLIND = b"\x10\x00\x0b"               # call 0; end - never reads it
+INDIRECT = b"\x41\x00\x11\x00\x00\x0b"     # i32.const 0; call_indirect
+CALLS_2 = b"\x10\x02\x0b"                   # call 2; end - one frame further up
+TWO_GLOBALS = b"\x23\x03\x1a\x23\x00\x1a\x0b"  # reads two: unidentifiable
+
+
+def _suspendmod(path, funcs, exports, imports=("probe_wait",), aux=True):
+    """A module with one import, four globals, and the bodies given.
+
+    `funcs` are code bodies in index order starting at function 1; `exports`
+    maps a name to a function index. The asyncify exports a case wants are
+    named in `exports` like any other - a module with none of them is how the
+    third failure (no --asyncify at all) is written.
+    """
+    parts = [_sec(1, _vec([b"\x60\x00\x00"]))]
+    parts.append(_sec(2, _vec([_name(ENV) + _name(n) + b"\x00" + _u(0)
+                               for n in imports])))
+    parts.append(_sec(3, _vec([_u(0)] * len(funcs))))
+    parts.append(_sec(5, _vec([b"\x01" + _u(1) + _u(1)])))
+    parts.append(_sec(6, _vec([b"\x7f\x01\x41\x00\x0b"] * 4)))
+    ex = [_name(e) + b"\x03" + _u(i) for i, e in enumerate(AUX)] if aux else []
+    ex += [_name(n) + b"\x00" + _u(i) for n, i in sorted(exports.items())]
+    parts.append(_sec(7, _vec(ex)))
+    parts.append(_sec(10, _vec([_u(len(_u(0) + b)) + _u(0) + b for b in funcs])))
+    path.write_bytes(b"\0asm\x01\0\0\0" + b"".join(parts))
+    return path
+
+
+def _async_exports(state_idx):
+    """The five asyncify exports, all pointed at `state_idx`. Only
+    asyncify_get_state's body is ever decoded; the other four have to exist
+    and nothing reads them."""
+    return {e: state_idx for e in ASYNCIFY_EXPORTS}
+
+
+def _suspend_checks(d):
+    """(name, passed) for the PLG-65 rules. Every case is the same module with
+    one thing changed, and each break is confirmed caught."""
+    caps, plug = _fixtures(d / "suspend", CAP_JSON, CAP_H)
+    _plugin(plug, '    { "probe_wait", CAP_WASM_HOST_SI | CAP_WASM_BLOCKS, '
+                  '(void *) h },\n')
+    out = []
+
+    def case(name, mod, want):
+        problems = _problems(mod, plug, caps)
+        out.append((name, any(want in p for p in problems) if want
+                    else not problems))
+
+    # 1 = asyncify_get_state, 2 = a function that calls the blocking import.
+    good = _suspendmod(d / "s-good.wasm", [GET_STATE, CHECKS_STATE],
+                       dict(_async_exports(1), probe_hello=2))
+    case("an instrumented caller of a blocking verb passes", good, None)
+
+    case("a caller that never reads the state global is caught",
+         _suspendmod(d / "s-onlylist.wasm", [GET_STATE, CALLS_BLIND],
+                     dict(_async_exports(1), probe_hello=2)),
+         "reaches a verb that waits and was not instrumented")
+
+    # The caller's caller: an onlylist naming one level and not the next. The
+    # want is the whole chain, because a report naming only the function that
+    # is wrong leaves the reader to find out why it is in the set at all.
+    case("an uninstrumented caller two frames up is caught, with the path",
+         _suspendmod(d / "s-deep.wasm", [GET_STATE, CHECKS_STATE, CALLS_2],
+                     dict(_async_exports(1), probe_hello=3)),
+         "function #2 -> the import `probe_wait`")
+
+    case("a call_indirect that reads no state global is caught",
+         _suspendmod(d / "s-indirect.wasm", [GET_STATE, CHECKS_STATE, INDIRECT],
+                     dict(_async_exports(1), probe_hello=2, dispatch=3)),
+         "call_indirect")
+
+    case("a module with no asyncify exports at all is caught",
+         _suspendmod(d / "s-none.wasm", [CALLS_BLIND], {"probe_hello": 1}),
+         "built without `wasm-opt --asyncify`")
+
+    # Four of the five is a different mistake from none of them, and saying
+    # "built without --asyncify" about it would send the reader the wrong way.
+    four = dict(_async_exports(1), probe_hello=2)
+    del four["asyncify_stop_rewind"]
+    case("a module missing one asyncify export says which, not that there are none",
+         _suspendmod(d / "s-four.wasm", [GET_STATE, CHECKS_STATE], four),
+         "though it carries the rest of the pass's exports")
+
+    case("an asyncify_get_state this cannot read refuses the module",
+         _suspendmod(d / "s-murky.wasm", [TWO_GLOBALS, CHECKS_STATE],
+                     dict(_async_exports(1), probe_hello=2)),
+         "supposed to read exactly the one holding the state")
+
+    # The ratchet measures the same modules the rules above refuse, so its
+    # cases are here rather than in a suite of their own: what it must not do
+    # is count asyncify's own five functions, because those are a fixed cost
+    # of the transform and would move the number when Binaryen changes.
+    inst, code = overhead(good)
+    out.append(("the ratchet counts an instrumented caller", inst > 0))
+    whole = sum(b["bytes"] for b in decode(good.read_bytes()).bodies)
+    out.append(("the ratchet counts asyncify's own functions in neither half",
+                inst < whole and code < whole))
+    plain = _suspendmod(d / "s-plain.wasm", [CALLS_BLIND], {"probe_hello": 1})
+    out.append(("a module that was never asyncified measures zero",
+                overhead(plain) == (0, decode(plain.read_bytes()).bodies[0]["bytes"])))
+
+    # And the case that keeps this from applying to the whole tree: a module
+    # importing a verb nobody declared blocking needs none of it.
+    _plugin(plug, '    { "probe_wait", CAP_WASM_HOST_SI, (void *) h },\n')
+    case("a module importing only verbs that answer now needs no asyncify",
+         _suspendmod(d / "s-sync.wasm", [CALLS_BLIND], {"probe_hello": 1}),
+         None)
+    return out
+
+
 def _fixtures(d, cap_json=CAP_JSON, cap_h=CAP_H):
     """A scratch tree: one capability that publishes a module-facing table,
     and one plugin directory whose shim and manifest each check rewrites.
@@ -982,6 +1419,7 @@ def _selftest_checks(d):
     # tree, because _fixtures writes the capability once.
     out += _capability_checks(d, clean)
     out += _blocking_checks(d)
+    out += _suspend_checks(d)
     return out
 
 
@@ -1008,7 +1446,7 @@ def _blocking_checks(d):
         caps, plug = _fixtures(d / f"blocking-{len(out)}", CAP_JSON, cap_h)
         _plugin(plug, table, requires)
         mod = _wasm(d / f"blocking-{len(out)}.wasm", imps=imports)
-        _, imported = imported_names(decode(mod.read_bytes())[3])
+        _, imported = imported_names(decode(mod.read_bytes()).imps)
         try:
             got = blocking_imports([plug], imported, caps)
         except Unreadable as e:                                 # noqa: BLE001
@@ -1107,6 +1545,14 @@ def main():
                    help="a plugin directory this module is built from; "
                         "repeat it for a bundle, whose one `env` is the union")
     y.set_defaults(fn=cmd_asyncify)
+    o = sub.add_parser("overhead", help="how much of a module asyncify "
+                                        "instrumented, against the baseline")
+    o.add_argument("--module", required=True, action="append")
+    o.add_argument("--plugin-id", required=True, action="append",
+                   help="the plugin each --module belongs to, in the same order")
+    o.add_argument("--record", action="store_true",
+                   help="rewrite the baseline from what was measured")
+    o.set_defaults(fn=cmd_overhead)
     s = sub.add_parser("selftest", help="break it, and confirm each break is caught")
     s.set_defaults(fn=cmd_selftest)
     a = ap.parse_args()

@@ -43,7 +43,9 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 PLUGINS = ROOT / "plugin" / "plugins"
 LUMILANG = ROOT / "lumilang"
 sys.path.insert(0, str(ROOT / "plugin" / "host"))
+sys.path.insert(0, str(ROOT / "plugin"))
 import harness                                              # noqa: E402
+import wasmcheck                                            # noqa: E402
 
 
 # --------------------------------------------------------------------------
@@ -264,11 +266,10 @@ def build_module(pid, outdir, env):
     return wasm
 
 
-# What a module's build line reads out of the environment. WASM_OPT_BIN as
-# well as WASI_SDK since PLG-64: a plugin whose module imports a verb declared
-# blocking runs `wasmcheck asyncify` on its own build line, and a suite that
-# built it without one would be testing a module that never suspends. Its
-# CMakeLists refuses by name rather than quietly skipping the step.
+# What a module's build line reads out of the environment. WASM_OPT_BIN since
+# PLG-64: a suite that built a module without one would be testing a module
+# that never suspends, and its CMakeLists refuses by name rather than skipping
+# the step quietly.
 def toolchain_env():
     return {k: os.environ.get(k, "") for k in ("WASI_SDK", "WASM_OPT_BIN")}
 
@@ -361,10 +362,46 @@ def uicheck(pid, doc, work):
 # --------------------------------------------------------------------------
 
 CHECKS = ["exports", "open", "lifecycle", "reopen", "determinism", "trap",
-          "ram", "lumilang", "ui", "resource", "suspend"]
+          "ram", "lumilang", "ui", "resource", "suspend", "overhead"]
 
 
-def run_one(entry, driver, work, verbose):
+def ratchet(pid, mod, record):
+    """(status, notes) for the asyncify overhead ratchet, or its recording.
+
+    Recording happens per module while the module still exists, because the
+    work directory goes at the end of the run. @req PLG-65
+    """
+    try:
+        if record:
+            wasmcheck.record_overhead([(pid, mod)])
+            return "rec", [f"recorded in {wasmcheck.BASELINE.name}; run "
+                           f"without --record-overhead to see it held"]
+        over = wasmcheck.overhead_problems(pid, mod)
+    except wasmcheck.Unreadable as e:
+        # One module's ratchet, not the run's. A baseline this cannot read is
+        # a refusal every module would raise, and a traceback out of the first
+        # one would leave the other six unchecked with no table at all.
+        return "FAIL", [str(e)]
+    return ("FAIL" if over else "ok"), over
+
+
+def check_exports(kind, ex):
+    """(status, notes) for the export list, read out of the file."""
+    plugs = sorted(n for n in ex if n.startswith("plug_"))
+    if kind != "contract":
+        return ("ok" if not plugs else "FAIL",
+                [] if not plugs else
+                [f"a raw module exporting {', '.join(plugs)} is a "
+                 f"half-converted plugin, not a raw module"])
+    missing = [n for n in ENTRY_POINTS if n not in ex]
+    extra = [n for n in plugs if n not in ENTRY_POINTS]
+    notes = ([f"exports missing: {', '.join(missing)}"] if missing else []) \
+        + ([f"exports named plug_ beyond the five: {', '.join(extra)}"]
+           if extra else [])
+    return ("ok" if not missing and not extra else "FAIL"), notes
+
+
+def run_one(entry, driver, work, verbose, record=False):
     pid, kind = entry["pid"], entry["kind"]
     res = {c: "-" for c in CHECKS}
     notes = []
@@ -373,23 +410,10 @@ def run_one(entry, driver, work, verbose):
 
     mod = build_module(pid, work / pid, toolchain_env())
     notes.append(f"{mod.name}, {mod.stat().st_size} bytes")
-
-    # --- exports ---------------------------------------------------------
-    ex = wasm_exports(mod)
-    plugs = sorted(n for n in ex if n.startswith("plug_"))
-    if kind == "contract":
-        missing = [n for n in ENTRY_POINTS if n not in ex]
-        extra = [n for n in plugs if n not in ENTRY_POINTS]
-        res["exports"] = "ok" if not missing and not extra else "FAIL"
-        if missing:
-            notes.append(f"exports missing: {', '.join(missing)}")
-        if extra:
-            notes.append(f"exports named plug_ beyond the five: {', '.join(extra)}")
-    else:
-        res["exports"] = "ok" if not plugs else "FAIL"
-        if plugs:
-            notes.append(f"a raw module exporting {', '.join(plugs)} is a "
-                         f"half-converted plugin, not a raw module")
+    res["overhead"], more = ratchet(pid, mod, record)
+    notes += more
+    res["exports"], more = check_exports(kind, wasm_exports(mod))
+    notes += more
 
     # --- the six, in the driver ------------------------------------------
     doc = work / f"{pid}.doc.json"
@@ -483,9 +507,12 @@ def uncovered():
     return None
 
 
+
+
 def main(argv):
     want = [a for a in argv[1:] if not a.startswith("-")]
     verbose = "-v" in argv or "--verbose" in argv
+    record = "--record-overhead" in argv
 
     gap = uncovered()
     if gap:
@@ -513,7 +540,7 @@ def main(argv):
         for e in entries:
             t1 = time.time()
             try:
-                res, notes, verdict = run_one(e, driver, work, verbose)
+                res, notes, verdict = run_one(e, driver, work, verbose, record)
             except (Refused, harness.Refused) as exc:
                 res, notes, verdict = {c: "-" for c in CHECKS}, [str(exc)], "FAIL"
             rows.append((e, res, notes, verdict, time.time() - t1))

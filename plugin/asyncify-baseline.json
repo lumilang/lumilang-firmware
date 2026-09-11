@@ -1,0 +1,30 @@
+{
+  "asyncify-probe": {
+    "instrumented_bytes": 419,
+    "code_bytes": 459
+  },
+  "calculator-wasm": {
+    "instrumented_bytes": 0,
+    "code_bytes": 1607
+  },
+  "clock-face-wasm": {
+    "instrumented_bytes": 0,
+    "code_bytes": 713
+  },
+  "wasm-add": {
+    "instrumented_bytes": 0,
+    "code_bytes": 14
+  },
+  "wasm-caps-probe": {
+    "instrumented_bytes": 0,
+    "code_bytes": 119
+  },
+  "wasm-caps-resource": {
+    "instrumented_bytes": 0,
+    "code_bytes": 79
+  },
+  "wasm-host": {
+    "instrumented_bytes": 0,
+    "code_bytes": 1607
+  }
+}
