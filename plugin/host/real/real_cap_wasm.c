@@ -54,6 +54,12 @@
  *                          written into the module and nothing makes it grow
  *   cap_wasm_faulted(NULL) true - no app is not a working app
  *   cap_wasm_close         ignores NULL, and gives the whole instance back
+ *   cap_wasm_suspend       unwinds the module out of the host function that
+ *                          is running, and answers false - having said which
+ *                          export is missing - when the module carries no
+ *                          asyncify_start_unwind (PLG-64)
+ *   cap_wasm_resumed       the other half, called when the same host function
+ *                          is re-entered during a rewind
  *
  * One thing is deliberately not mirrored, and it is the one difference worth
  * knowing about. The device runs every entry point on a single worker thread
@@ -199,7 +205,9 @@ esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n)
         }
         s_natives[i].symbol     = tab[i].name;
         s_natives[i].attachment = tab[i].fn;
-        switch (tab[i].kind) {
+        /* The shape, with PLG-64's CAP_WASM_BLOCKS taken off - cap_wasm.c
+         * does the same and for the same reason. @req PLG-64 */
+        switch (CAP_WASM_HOST_SHAPE(tab[i].kind)) {
         case CAP_WASM_HOST_V:
             s_natives[i].func_ptr = (void *) h_v;
             s_natives[i].signature = "()";
@@ -332,6 +340,47 @@ void cap_wasm_untrack(cap_wasm_app_t *app, void *resource)
 cap_wasm_app_t *cap_wasm_current_app(void)
 {
     return s_current_app;
+}
+
+/* ---- suspending a module --------------------------------------------- */
+/*
+ * cap_wasm.h carries the argument and cap_wasm.c carries why these two cannot
+ * go through the public call surface. What is local to this mirror: each app
+ * here owns its own execution environment, where the device shares one and
+ * grows it, so the environment a host function is running on is simply
+ * s_current_app->env and there is no second static to keep in step.
+ * @req PLG-64
+ */
+static bool call_here(const char *fn, uint32_t argc, uint32_t *argv)
+{
+    if (!s_current_app || !s_current_app->env) {
+        fprintf(stderr, "cap_wasm: %s outside a module call\n", fn);
+        return false;
+    }
+    wasm_function_inst_t f = wasm_runtime_lookup_function(s_current_app->inst, fn);
+    if (!f) {
+        fprintf(stderr, "cap_wasm: the module exports no '%s': it was built "
+                        "without --asyncify, so it cannot suspend\n", fn);
+        return false;
+    }
+    if (!wasm_runtime_call_wasm(s_current_app->env, f, argc, argv)) {
+        const char *ex = wasm_runtime_get_exception(s_current_app->inst);
+        fprintf(stderr, "cap_wasm: %s trapped: %s\n", fn, ex ? ex : "(none)");
+        wasm_runtime_clear_exception(s_current_app->inst);
+        return false;
+    }
+    return true;
+}
+
+bool cap_wasm_suspend(uint32_t data_addr)
+{
+    uint32_t argv[1] = { data_addr };
+    return call_here("asyncify_start_unwind", 1, argv);
+}
+
+bool cap_wasm_resumed(void)
+{
+    return call_here("asyncify_stop_rewind", 0, NULL);
 }
 
 static void release_resources(cap_wasm_app_t *app)

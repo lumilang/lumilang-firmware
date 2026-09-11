@@ -517,8 +517,8 @@
    76
   ],
   "plugin/test/wasm_conformance.c::main": [
-   20,
-   55
+   19,
+   53
   ],
   "plugin/wasmcheck.py::scan_code": [
    16,
@@ -857,6 +857,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 4610,
+ "measured": 4660,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

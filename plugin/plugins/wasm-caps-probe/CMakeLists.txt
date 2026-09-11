@@ -46,6 +46,13 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
                 -Wl,--export=__heap_base -Wl,--export=__data_end
                 -Wl,--export=__stack_pointer
                 -o ${WASM_OUT} ${WASM_SRC}
+        # Derive and apply this module's asyncify argument before the gate
+        # runs, because the module that ships is the rewritten one. A no-op
+        # for a module importing no verb declared blocking, which is every
+        # module in the tree today - the line is here so that the day one of
+        # its imports becomes blocking, this module is instrumented for it
+        # rather than silently not. @req PLG-64
+        COMMAND python3 ${WASM_CHECK} asyncify ${WASM_OUT} --plugin ${HERE}
         COMMAND python3 ${WASM_CHECK} check ${WASM_OUT} --plugin ${HERE}
         DEPENDS ${WASM_SRC} ${WASM_CHECK} ${WASM_REACH_IN}
         COMMENT "wasi-sdk: capsprobe.c -> capsprobe.wasm"

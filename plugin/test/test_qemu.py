@@ -154,6 +154,38 @@ CASES = {
         "absent": ["clock_stopped_title", "calc_readout", "sonos_title"],
         "pixels": [(4, 4, "#181008"), (315, 235, "#181008")],
     },
+    # A module that WAITS, and the reason #486 is not the end of the WASM path.
+    #
+    # probe_hello() is run twice from the same instance through the same call
+    # sites: once with the blocking verb answering immediately, once with it
+    # declining three times so the module unwinds and is rewound. `same: true`
+    # is the assertion - a mis-scoped asyncify does not trap, it returns a
+    # wrong number, so counting suspensions would pass while being wrong.
+    # 371 is restated here rather than derived, which is what a test is for.
+    #
+    # @@ASYNCIFYLIVE is the other half and it is the whole of #486: while the
+    # module sat logically blocked for three seconds, another export of the
+    # same instance answered every time it was asked, and the UI task was
+    # inside the module for a few milliseconds of it. A native plugin holding
+    # this wait holds cap_wasm's worker for the full three seconds.
+    #
+    # `settle` rather than a longer wait-boot: the evidence arrives after
+    # @@READY by construction, because the point is that the panel goes on
+    # running while the module waits. @req PLG-64
+    "asyncify": {
+        "set": ["asyncify-probe"],
+        "settle": 8,
+        "serial": [r'@@PLUG \{"id":"asyncify-probe".*"started":true',
+                   r'@@ASYNCIFYMEM \{"module":\d+,"open":true',
+                   r'@@ASYNCIFY \{"suspensions":3,"waits":3,"result":371,'
+                   r'"expect":371,"same":true,"unwind_buffer_peak":\d+,',
+                   r'@@ASYNCIFYLIVE \{"answered_while_suspended":([1-9]\d*),'
+                   r'"of":\1,'],
+        "widgets": ["async_result", "async_note"],
+        "texts": {"async_result": "371, suspended 3x"},
+        "absent": ["calc_readout", "clock_time", "sonos_title"],
+        "pixels": [(4, 4, "#181008"), (315, 235, "#181008")],
+    },
     # Two WASM-hosted plugins in one image, which is the blocker PLG-62 names
     # and does not fix: cap_wasm_host() REPLACES the published import table
     # rather than composing one, and every shim calls it from its own init().
@@ -242,7 +274,14 @@ def boot():
     return None
 
 
-def serial():
+def serial(settle=0):
+    """The boot log, after waiting `settle` seconds for evidence that is
+    produced after @@READY rather than during init().
+
+    Every case but one asserts on lines printed while the plugins start, so
+    the default is no wait at all and no case pays for another's. sleep(0) is
+    a no-op, which is why this is a parameter rather than a branch."""
+    time.sleep(settle)
     return espsim("logs -n 400").stdout
 
 
@@ -324,7 +363,7 @@ def check(name, case):
     if err:
         return [err], time.time() - t0
 
-    log = serial()
+    log = serial(case.get("settle", 0))
     for pattern in case["serial"]:
         if not re.search(pattern, log):
             fails.append(f"{name}: serial never matched /{pattern}/")

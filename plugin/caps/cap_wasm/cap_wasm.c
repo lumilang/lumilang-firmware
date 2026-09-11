@@ -318,6 +318,13 @@ static const char *s_pending;
  * opens a resource reads it to know which app to track it against. */
 static cap_wasm_app_t *s_current_app;
 
+/* The environment that call is running on, for the same one-call-in-flight
+ * reason. A host function is handed no runtime handle by design (cap_wasm.h's
+ * imports comment), so when it asks this capability to suspend the module -
+ * cap_wasm_suspend() - this is how the module's own asyncify_start_unwind is
+ * reached without the handle ever crossing the boundary. @req PLG-64 */
+static wasm_exec_env_t s_call_env;
+
 /* cap_wasm_text(buf, cap) -> length. The one import every module gets whether
  * it asked or not, because it is how a string travels inwards.
  *
@@ -415,7 +422,10 @@ esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n)
         }
         s_natives[i].symbol     = tab[i].name;
         s_natives[i].attachment = tab[i].fn;
-        switch (tab[i].kind) {
+        /* The shape, with PLG-64's CAP_WASM_BLOCKS taken off: whether a verb
+         * waits is read by the build, not here, and a table entry that says
+         * so must still resolve to one of the five. @req PLG-64 */
+        switch (CAP_WASM_HOST_SHAPE(tab[i].kind)) {
         case CAP_WASM_HOST_V:
             s_natives[i].func_ptr = (void *) h_v;
             s_natives[i].signature = "()";
@@ -795,6 +805,57 @@ cap_wasm_app_t *cap_wasm_current_app(void)
     return s_current_app;
 }
 
+/* ---- suspending a module --------------------------------------------- */
+/*
+ * @req PLG-64. cap_wasm.h carries the argument for why these two exist at all
+ * and nothing else here repeats it. What is local to this file:
+ *
+ * Both are called from inside a host function, which is already running on the
+ * worker - so neither may go through on_worker(), which takes s_lock and would
+ * deadlock against the call it is nested inside. They call WAMR directly on
+ * the environment the call in flight is using, which is what makes them
+ * reentrant and what makes them this file's business rather than a shim's.
+ *
+ * A failure here is reported and swallowed rather than raised: the caller is a
+ * capability verb part-way through declining to answer, and the honest result
+ * of "this module cannot suspend" is that the verb answers synchronously with
+ * whatever it has. An exception left on the instance would instead surface as
+ * a trap in the export the module is half-way through, blaming the plugin for
+ * a build argument.
+ */
+static bool call_here(const char *fn, uint32_t argc, uint32_t *argv)
+{
+    if (!s_current_app || !s_call_env) {
+        ESP_LOGE(TAG, "%s outside a module call; there is nothing to suspend", fn);
+        return false;
+    }
+    wasm_function_inst_t f = wasm_runtime_lookup_function(s_current_app->inst, fn);
+    if (!f) {
+        ESP_LOGE(TAG, "the module exports no '%s': it was built without "
+                      "--asyncify, so it cannot suspend and this verb has to "
+                      "answer now", fn);
+        return false;
+    }
+    if (!wasm_runtime_call_wasm(s_call_env, f, argc, argv)) {
+        const char *ex = wasm_runtime_get_exception(s_current_app->inst);
+        ESP_LOGE(TAG, "%s trapped: %s", fn, ex ? ex : "(no exception recorded)");
+        wasm_runtime_clear_exception(s_current_app->inst);
+        return false;
+    }
+    return true;
+}
+
+bool cap_wasm_suspend(uint32_t data_addr)
+{
+    uint32_t argv[1] = { data_addr };
+    return call_here("asyncify_start_unwind", 1, argv);
+}
+
+bool cap_wasm_resumed(void)
+{
+    return call_here("asyncify_stop_rewind", 0, NULL);
+}
+
 /* One place decides a resource outlives its app - the same discipline fault()
  * below already uses for whether the app itself is finished. Called from
  * fault() the instant a trap says the module cannot be trusted to release
@@ -883,12 +944,14 @@ static void do_call(void *arg)
         return;
     }
     s_current_app = j->app;
+    s_call_env = env;
     if (!wasm_runtime_call_wasm(env, f, 2, j->argv)) {
         fault(j->app, j->fn);
     } else {
         j->ok = true;
     }
     s_current_app = NULL;
+    s_call_env = NULL;
 }
 
 int32_t cap_wasm_call_i32(cap_wasm_app_t *app, const char *fn,
@@ -933,6 +996,7 @@ static void do_typed(void *arg)
         return;
     }
     s_current_app = j->app;
+    s_call_env = env;
     if (!wasm_runtime_call_wasm_a(env, f, j->n_res,
                                   j->n_res ? &j->res : NULL,
                                   j->n_arg, j->n_arg ? j->arg : NULL)) {
@@ -941,6 +1005,7 @@ static void do_typed(void *arg)
         j->ok = true;
     }
     s_current_app = NULL;
+    s_call_env = NULL;
 }
 
 bool cap_wasm_call_void(cap_wasm_app_t *app, const char *fn)

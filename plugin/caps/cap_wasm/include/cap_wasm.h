@@ -98,7 +98,32 @@ typedef enum {
     CAP_WASM_HOST_I,     /* int32 f(void)                          */
     CAP_WASM_HOST_SI,    /* int32 f(const char *text)               */
     CAP_WASM_HOST_BUF,   /* int32 f(char *buf, uint32_t cap) -> len  */
+
+    /* Or this into the shape to say the verb may WAIT: it can decline to
+     * answer now and suspend the module instead (cap_wasm_suspend() below,
+     * and the whole of PLG-64). Not a sixth shape - a verb that waits still
+     * has one of the five above, and this says something else about it.
+     *
+     * It rides on the shape rather than being a field of its own because a
+     * fourth member would have to be initialised by every entry in the tree -
+     * panel/CLAUDE.md's Traps carries why. What is wanted is that a verb has
+     * to say it waits and never has to say it does not, and a flag gives
+     * exactly that: absent means it answers now, and every existing entry is
+     * unchanged.
+     *
+     * NOTHING ON THE DEVICE READS IT except the mask below. It is read by the
+     * build - the module importing this verb is asyncified for it, and
+     * refused if it was not - and the build reads this declaration and no
+     * other. A verb is declared by whoever writes the waiting: a capability
+     * marks its own in its `wasm_header`, a plugin marks its own in its shim.
+     *
+     * "Waits" is not "calls back into the core"; a verb can be either, both
+     * or neither, and only the first is declared here.
+     * requirements/PLG-64.md has the worked example. @req PLG-64 */
+    CAP_WASM_BLOCKS = 0x100,
 } cap_wasm_host_kind_t;
+
+#define CAP_WASM_HOST_SHAPE(k) ((cap_wasm_host_kind_t) ((k) & 0xFF))
 
 /* The table published here is not quite the whole import surface: the runtime
  * adds `cap_wasm_text` so that a verb has a way in. A test counting a
@@ -107,7 +132,7 @@ typedef enum {
 
 typedef struct {
     const char          *name;   /* the name a module imports it by */
-    cap_wasm_host_kind_t kind;
+    cap_wasm_host_kind_t kind;   /* one shape, optionally | CAP_WASM_BLOCKS */
     void                *fn;     /* the cap_wasm_host_*_fn matching `kind` */
 } cap_wasm_host_t;
 
@@ -210,6 +235,56 @@ const char *cap_wasm_call_text(cap_wasm_app_t *app, const char *fn);
  * the export is missing or it trapped. */
 bool cap_wasm_call_with_text(cap_wasm_app_t *app, const char *fn,
                              const char *text);
+
+/* ---------------------------------------------------- suspending a module
+ *
+ * A module may not block: one interpreter, one shared execution environment,
+ * and on_worker()'s lock, so a module call that waits stalls every other task
+ * (#486). The answer is that the module suspends instead - Binaryen's
+ * asyncify rewrites it so a verb that is not ready can unwind the module's
+ * own stack into a buffer in its own linear memory, return, and be rewound
+ * later with every local intact. research/asyncify-cost.md has the
+ * measurements and the failure modes.
+ *
+ * Almost all of that protocol is already reachable from a plugin through the
+ * calls above: asyncify_get_state is a cap_wasm_call_int, asyncify_stop_unwind
+ * a cap_wasm_call_void, asyncify_start_rewind a cap_wasm_call_i32. The two
+ * below are the exception, and the reason is structural rather than
+ * incidental. Asyncify requires the module's own asyncify_start_unwind to be
+ * called FROM INSIDE the host function that is declining to answer, before
+ * that function returns - and the five host shapes above are plain C that
+ * deliberately never sees a wasm_exec_env_t (see the imports comment above:
+ * the whole guardrail is that a host function is handed no runtime handle).
+ * So a shim cannot make that call itself, and these two make it on its
+ * behalf, keeping the environment inside this capability where the guardrail
+ * puts it.
+ *
+ * Both are only meaningful from inside a host function this capability is
+ * running - there is exactly one call in flight, which is what lets them find
+ * the environment without one being passed. Outside one, both refuse.
+ *
+ * @req PLG-64 */
+
+/* Unwind the module out of this call. `data_addr` is an offset into the
+ * module's own linear memory holding asyncify's two-word descriptor - the
+ * current position and the end of the buffer the module set aside. The host
+ * function calls this and then RETURNS, with whatever value; the module never
+ * sees it, because the frames that would have read it are being unwound.
+ *
+ * False, having logged it, if the module carries no asyncify_start_unwind -
+ * which is a module that was not built to suspend. That is the one loud
+ * failure of the three research/asyncify-cost.md names; the other two are
+ * refused at build time by PLG-65, because nothing at run time can see them.
+ */
+bool cap_wasm_suspend(uint32_t data_addr);
+
+/* The other half, called from the same host function when it is reached again
+ * during a rewind - asyncify replays the call stack down to this call site, so
+ * the verb is entered a second time and this is how it knows. Call it, then
+ * return the answer the module has been waiting for; it arrives as the value
+ * of the original call. False outside a rewind or on a module with no
+ * asyncify_stop_rewind. */
+bool cap_wasm_resumed(void);
 
 /* Whether this app has trapped. Once true it stays true and every call above
  * refuses, because a module that faulted mid-way through changing its own

@@ -74,6 +74,11 @@ def module(pid, kind="contract", verbs=None, probe=None, trap=None, why=None):
 #                  cap_wasm_async.h and traps before closing it - the
 #                  "resource" column, gated on this kind, is what checks
 #                  cap_wasm's fault() released it instead of leaking it.
+#   kind=suspend   a raw module (same again) that additionally imports a verb
+#                  its plugin declared blocking, so the build asyncified it -
+#                  the "suspend" column, gated on this kind, is what checks it
+#                  unwinds, stays callable while suspended, and comes back
+#                  with every local intact.
 REGISTER = [
     module("calculator-wasm", verbs="d.7 op.+ d.5 eq"),
     # The generic host's module is the calculator's, built from the
@@ -92,6 +97,14 @@ REGISTER = [
     module("wasm-add", kind="raw", probe="add:2,3=5", trap="boom:1,0"),
     module("wasm-caps-probe", kind="raw", probe="probe_sum:0,0=227"),
     module("wasm-caps-resource", kind="resource", trap="boom:1,0"),
+    # The first module in the tree that WAITS. Held to everything a raw module
+    # is held to - it loads, runs, is deterministic, gives its memory back -
+    # and to one more, gated on this kind: run probe_hello twice from the same
+    # instance, once with the blocking verb answering and once with it
+    # declining three times, and check the totals match. That comparison is
+    # the check; counting suspensions is not, because a mis-scoped asyncify
+    # returns a wrong number rather than trapping. @req PLG-64
+    module("asyncify-probe", kind="suspend", probe="probe_hello:2,3=371"),
     module("cap-contract", kind="none",
            why="native: it runs the capability contract against the real "
                "capabilities on the device and ships no module"),
@@ -251,6 +264,15 @@ def build_module(pid, outdir, env):
     return wasm
 
 
+# What a module's build line reads out of the environment. WASM_OPT_BIN as
+# well as WASI_SDK since PLG-64: a plugin whose module imports a verb declared
+# blocking runs `wasmcheck asyncify` on its own build line, and a suite that
+# built it without one would be testing a module that never suspends. Its
+# CMakeLists refuses by name rather than quietly skipping the step.
+def toolchain_env():
+    return {k: os.environ.get(k, "") for k in ("WASI_SDK", "WASM_OPT_BIN")}
+
+
 def ships_a_module(pid):
     f = PLUGINS / pid / "CMakeLists.txt"
     return f.exists() and "--target=wasm32" in f.read_text()
@@ -339,7 +361,7 @@ def uicheck(pid, doc, work):
 # --------------------------------------------------------------------------
 
 CHECKS = ["exports", "open", "lifecycle", "reopen", "determinism", "trap",
-          "ram", "lumilang", "ui", "resource"]
+          "ram", "lumilang", "ui", "resource", "suspend"]
 
 
 def run_one(entry, driver, work, verbose):
@@ -349,7 +371,7 @@ def run_one(entry, driver, work, verbose):
     if kind == "none":
         return res, notes, "n/a"
 
-    mod = build_module(pid, work / pid, {"WASI_SDK": os.environ.get("WASI_SDK", "")})
+    mod = build_module(pid, work / pid, toolchain_env())
     notes.append(f"{mod.name}, {mod.stat().st_size} bytes")
 
     # --- exports ---------------------------------------------------------
@@ -428,10 +450,21 @@ def run_one(entry, driver, work, verbose):
 def uncovered():
     """The first plugin this floor would silently not apply to, as a sentence.
 
-    Two ways to fall out of it, both a line somebody has to add: shipping a
-    module and not being in REGISTER, and shipping a module whose build line
-    does not run the reach gate - a module nothing compares with its plugin's
-    import table, whose only symptom is a check that never ran. @req PLG-63
+    Three ways to fall out of it, each a line somebody has to add: shipping a
+    module and not being in REGISTER, shipping a module whose build line does
+    not run the reach gate - a module nothing compares with its plugin's
+    import table - and shipping one whose build line does not run the asyncify
+    step. All three have the same symptom, which is no symptom: a check that
+    never ran.
+
+    The third matters even though no capability declares a blocking verb yet,
+    and that is exactly why. The day one does, every module already importing
+    it builds un-asyncified unless its build line derives the flag; wasmcheck
+    passes it, because it is a well-formed module; and on the panel
+    cap_wasm_suspend() logs and the verb answers synchronously with whatever
+    it has. A wrong answer behind a green build, which is the class PLG-64
+    exists to close. The step is a no-op for a module that imports no blocking
+    verb, so it costs those nothing but the line. @req PLG-63 @req PLG-64
     """
     registered = {e["pid"] for e in REGISTER}
     for d in sorted(PLUGINS.iterdir()):
@@ -440,11 +473,13 @@ def uncovered():
         if d.name not in registered:
             return (f"{d.name} builds a WebAssembly module and is not in "
                     f"REGISTER in {Path(__file__).name}. Add the line.")
-        if "${WASM_CHECK} check" not in (d / "CMakeLists.txt").read_text():
-            return (f"{d.name} builds a module and its CMakeLists.txt does "
-                    f"not run wasmcheck. Add `COMMAND python3 ${{WASM_CHECK}} "
-                    f"check ${{WASM_OUT}} --plugin ${{HERE}}` to the command "
-                    f"that links it.")
+        cmake = (d / "CMakeLists.txt").read_text()
+        for step in ("asyncify", "check"):
+            if "${WASM_CHECK} " + step not in cmake:
+                return (f"{d.name} builds a module and its CMakeLists.txt "
+                        f"does not run `wasmcheck {step}`. Add `COMMAND "
+                        f"python3 ${{WASM_CHECK}} {step} ${{WASM_OUT}} "
+                        f"--plugin ${{HERE}}` to the command that links it.")
     return None
 
 

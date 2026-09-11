@@ -279,6 +279,20 @@ cap_wasm_app_t *cap_wasm_current_app(void)
     return s_current_app;
 }
 
+/* No module here to unwind, so a verb that asks to suspend is told it cannot -
+ * the same path a real module built without --asyncify takes, which makes this
+ * double the one to test a shim's refusal branch against. @req PLG-64 */
+bool cap_wasm_suspend(uint32_t data_addr)
+{
+    (void) data_addr;
+    return false;
+}
+
+bool cap_wasm_resumed(void)
+{
+    return false;
+}
+
 /* --- what a test may ask it ------------------------------------------- */
 
 void fake_wasm_set_up(esp_err_t err) { s_up = err; }

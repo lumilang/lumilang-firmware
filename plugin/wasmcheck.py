@@ -63,12 +63,24 @@ publishes, and every name that shim publishes is one the module imports.
 plugin may declare in the first place is a different question and is #482's;
 this refuses the undeclared, not the undecided.
 
+One thing here is not a refusal, and the file says so rather than leaving a
+reader to find out: `asyncify` REWRITES its input in place, because the
+argument that rewrite needs is derived from the same two declarations `check`
+already reads - what a module imports, and which of those verbs their
+publisher marked as waiting (PLG-64). Keeping the derivation beside the
+declarations is why it is here; that it also runs wasm-opt is the part that
+makes this file no longer side-effect-free.
+
     wasmcheck.py check MODULE.wasm --plugin plugin/plugins/<id>
+    wasmcheck.py asyncify MODULE.wasm --plugin plugin/plugins/<id>
     wasmcheck.py selftest
 """
 import argparse
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -283,9 +295,26 @@ AUX = ("__heap_base", "__data_end", "__stack_pointer")
 # string literals. It is replaced by spaces per line rather than per match so
 # that a comment cannot join a macro's continuation to the line after it.
 TABLE = re.compile(r"cap_wasm_host_t\s+\w+\s*\[\s*\]\s*=\s*\{(.*?)\}\s*;", re.S)
-ENTRY = re.compile(r'\{\s*"([A-Za-z_]\w*)"\s*,[^{}]*\}')
+ENTRY = re.compile(r'\{\s*"([A-Za-z_]\w*)"\s*,([^{}]*)\}')
 MACRO = re.compile(r"\bCAP_[A-Z0-9_]+_WASM_HOSTS\b")
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+
+# The flag a cap_wasm_host_t entry's shape carries to say the verb waits, and
+# the only thing anywhere that says so. cap_wasm.h's own comment is the
+# argument; what matters here is that it is read off the entry itself, so
+# there is no list that can come to disagree with the table. Absent - which is
+# how every entry in the tree is written - means the verb answers now.
+# @req PLG-64
+BLOCKS = "CAP_WASM_BLOCKS"
+
+
+def entries(text):
+    """[(name, blocks)] for every { "name", KIND, fn } in a table body."""
+    return [(m.group(1), BLOCKS in m.group(2)) for m in ENTRY.finditer(text)]
+
+
+def names_of(pairs):
+    return [n for n, _ in pairs]
 
 
 def uncomment(text):
@@ -343,7 +372,7 @@ def cap_hosts(caps=CAPS):
                                  f"and by `{out[m.group(1)][0]}`; a shim's "
                                  f"one line would then grant two capabilities "
                                  f"and name neither")
-            out[m.group(1)] = (c["name"], ENTRY.findall(m.group(2)))
+            out[m.group(1)] = (c["name"], entries(m.group(2)))
             found = True
         if not found:
             raise Unreadable(f"{h} defines no CAP_..._WASM_HOSTS macro, so "
@@ -378,7 +407,7 @@ def shim_table(plugdir):
                          + ", ".join(str(s.name) for s, _ in found)
                          + "); a module reaches one table, so there is one")
     src, body = found[0]
-    names = ENTRY.findall(body)
+    names = entries(body)
     macros = MACRO.findall(body)
     rest = MACRO.sub("", ENTRY.sub("", body)).replace(",", "").strip()
     if rest:
@@ -391,15 +420,21 @@ def shim_table(plugdir):
 
 
 def published_by(plugdir, pid, macros):
-    """(every name the plugin's table publishes, {capability: its names}).
+    """(names published, {capability: its names}, names declared blocking).
 
     The macros are resolved here, so a table naming one no capability defines
     refuses the module - the name would otherwise be attributed to nobody and
     the rules below would report it as reach from nowhere, which is a true
     statement about the wrong thing.
+
+    The blocking set is read off the entries themselves, wherever they were
+    written: a capability's own in its `wasm_header`, a plugin's own in its
+    shim. Both are cap_wasm_host_t entries and the fourth field is the
+    declaration in both, which is the point of putting it there. @req PLG-64
     """
     own, refs = shim_table(plugdir)
-    published, from_caps = set(own), {}
+    published, from_caps = set(names_of(own)), {}
+    blocking = {n for n, b in own if b}
     for m in refs:
         if m not in macros:
             known = ", ".join(sorted(macros)) or "none"
@@ -408,21 +443,23 @@ def published_by(plugdir, pid, macros):
                 f"it. A capability publishes its macro in the header its "
                 f"capability.json calls `wasm_header`; the ones that do "
                 f"today are {known}")
-        cap, names = macros[m]
+        cap, pairs = macros[m]
+        names = names_of(pairs)
         from_caps.setdefault(cap, []).extend(names)
         published |= set(names)
-    return published, from_caps
+        blocking |= {n for n, b in pairs if b}
+    return published, from_caps, blocking
 
 
 def declared(plugdirs, macros):
-    """(id, capabilities required, names published, {capability: its names})
-    for the plugins one module was built from.
+    """(id, capabilities required, names published, {capability: its names},
+    names declared blocking) for the plugins one module was built from.
 
     Several, when plugc.py's `bundle` put several into one module: they share
     one `env`, so what the module may reach is the union of what its members
     ask for and the union of what their tables publish.
     """
-    ids, required, published, from_caps = [], set(), set(), {}
+    ids, required, published, from_caps, blocking = [], set(), set(), {}, set()
     for d in plugdirs:
         man = Path(d) / "plugin.json"
         if not man.exists():
@@ -435,11 +472,12 @@ def declared(plugdirs, macros):
                 raise Unreadable(f"{man}: every `requires` entry is an object "
                                  f"with a `cap`; got {r!r}")
             required.add(r["cap"])
-        more, here = published_by(d, p["id"], macros)
+        more, here, waits = published_by(d, p["id"], macros)
         published |= more
+        blocking |= waits
         for cap, names in here.items():
             from_caps.setdefault(cap, []).extend(names)
-    return "+".join(ids), required, published, from_caps
+    return "+".join(ids), required, published, from_caps, blocking
 
 
 def reach(plugdirs, imported, caps=CAPS):
@@ -454,8 +492,8 @@ def reach(plugdirs, imported, caps=CAPS):
     Returns (problems, summary).
     """
     macros = cap_hosts(caps)
-    owner = {n: cap for cap, names in macros.values() for n in names}
-    pid, required, published, from_caps = declared(plugdirs, macros)
+    owner = {n: cap for cap, pairs in macros.values() for n in names_of(pairs)}
+    pid, required, published, from_caps, _ = declared(plugdirs, macros)
 
     problems = []
     for cap in sorted(from_caps):
@@ -589,6 +627,136 @@ def check(module, plugdirs, caps=CAPS):
         return problems, ""
     return [], (f"one fixed memory of {mems[0][0]} page(s), aux globals "
                 f"exported, no memory.grow; {said}")
+
+
+# ----------------------------------------------------------------- asyncify --
+#
+# A module may not block, and asyncify is how one suspends instead: #486,
+# measured in research/asyncify-cost.md. What that costs is decided by one
+# argument to wasm-opt, and the whole of PLG-64 is that no plugin author ever
+# writes it.
+#
+# WHY THE BUILD DERIVES IT. The author declares nothing, because there is
+# nothing for them to declare: which verbs wait is the capability author's
+# knowledge, written on the verb (cap_wasm_host_t's fourth field), and which
+# of those this module reaches is in the module's own import section. Both
+# halves are already here, so the argument is a fact about the build rather
+# than a line somebody keeps in step.
+#
+# WHY `asyncify-imports` AND NEVER `asyncify-onlylist`. Two reasons, and the
+# first one alone settles it:
+#
+#   - every module in this tree links -Wl,--strip-all, so there is no name
+#     section for an onlylist to match. wasm-opt answers "warning: Asyncify
+#     onlylist contained a non-existing function name: ..." and EXITS 0. The
+#     scope silently becomes empty, the module is instrumented nowhere, and
+#     it ships returning a wrong answer with a green build behind it.
+#   - an onlylist is a list of the CALLERS, so writing one means writing the
+#     transitive caller set by hand; naming only the blocking function
+#     mis-scopes it and fails exactly the same silent way.
+#     `asyncify-imports` names the imports and lets wasm-opt derive the
+#     callers, which is the same information from the side nobody can get
+#     wrong.
+#
+# WHY NOT `asyncify-ignore-indirect`. Because it is the third silent failure:
+# with it, a blocking call reached through a function pointer suspends zero
+# times, no trap and no log, and the module returns a wrong number
+# (measured in research/asyncify-cost.md). The default is right - asyncify
+# assumes any call_indirect may unwind and
+# instruments its caller, and a genuinely indirect blocking call then suspends
+# correctly. It is not passed here and PLG-65's gate refuses a module built
+# as if it had been.
+#
+# The scope argument is not an optimisation. Unscoped, asyncify instruments
+# every transitive caller of every import, which for a plugin module is most
+# of it: 3.5x the module's code and +117% interpreter time on every call,
+# against ~0 for both when the scope is right.
+#
+# @req PLG-64
+
+
+def wasm_opt():
+    """The wasm-opt this build uses, or a refusal naming what is missing."""
+    # WASM_OPT_BIN and not WASM_OPT, which Binaryen's own documentation uses:
+    # tools/wasmsim/wasmsim.py already reads WASM_OPT and means an
+    # optimisation flag by it. PLAB-23 has what that cost to find out.
+    exe = os.environ.get("WASM_OPT_BIN") or shutil.which("wasm-opt")
+    if not exe or not Path(exe).exists():
+        raise Unreadable(
+            "wasmcheck: this module imports a verb its capability declared "
+            "blocking, so it has to be asyncified, and there is no wasm-opt "
+            "to do it with. Set WASM_OPT_BIN to a Binaryen wasm-opt; a lab "
+            "and a CI runner both carry one (PLAB-23). Building it without "
+            "one would produce a module that loads, passes every check here, "
+            "boots, and returns a wrong answer, so this refuses instead.")
+    return exe
+
+
+def blocking_imports(plugdirs, imported, caps=CAPS):
+    """The names in `imported` whose publisher declared them blocking.
+
+    Both halves of the derivation in one place, and the only place either is
+    read: what waits comes off the table entry, what this module reaches comes
+    off its import section. Neither is a list anybody wrote down.
+    """
+    _, _, _, _, blocking = declared(plugdirs, cap_hosts(caps))
+    return sorted(imported & blocking)
+
+
+def asyncify(module, plugdirs, caps=CAPS):
+    """Rewrite `module` in place so its blocking imports can suspend it.
+
+    Returns what was done, as a sentence, and raises Unreadable on a refusal -
+    the same exception `check` already raises, because plugc.py's bundle path
+    calls both and catches one thing. A library function that called
+    SystemExit would take the composer down mid-bundle instead of producing
+    its own refusal.
+    """
+    _, _, _, imps, problems = decode(Path(module).read_bytes())
+    if problems:
+        raise Unreadable("; ".join(problems))
+    more, imported = imported_names(imps)
+    if more:
+        # Left to `check`, which runs next on the same file and says it
+        # better. Nothing here can be derived from a module this malformed.
+        return "not asyncified: the import section is refused by check"
+    try:
+        waits = blocking_imports(plugdirs, imported, caps)
+    except Unreadable:
+        # A declaration this cannot read is a refusal, and `check` - which runs
+        # next on the same file - makes it in its own words, with the name of
+        # the file and what was wrong with it. Making it twice, here, would
+        # only change which of the two the reader sees first.
+        return "not asyncified: the declarations are refused by check"
+    if not waits:
+        return "no blocking import; not asyncified"
+
+    out = Path(module).with_suffix(".asyncify.wasm")
+    argv = [wasm_opt(), "--asyncify",
+            "--pass-arg=asyncify-imports@"
+            + ",".join(f"{ENV}.{n}" for n in waits),
+            "-o", str(out), str(module)]
+    r = subprocess.run(argv, capture_output=True, text=True)
+    # wasm-opt reports a scope it could not resolve as a WARNING and exits 0
+    # (the onlylist trap above). This form cannot hit that - an import name
+    # either is in the section or the module does not import it - but a
+    # warning here would still mean the scope is not what was asked for, so
+    # it is a refusal rather than a line nobody reads.
+    if r.returncode != 0 or "warning" in r.stderr.lower():
+        out.unlink(missing_ok=True)
+        raise Unreadable(f"wasm-opt refused to asyncify {Path(module).name}:\n"
+                         "  " + " ".join(argv) + "\n  "
+                         + (r.stderr or r.stdout).strip().replace("\n", "\n  "))
+    before = Path(module).stat().st_size
+    out.replace(module)
+    after = Path(module).stat().st_size
+    return (f"asyncified for {', '.join(waits)}: {before} -> {after} bytes "
+            f"(+{after - before})")
+
+
+def cmd_asyncify(a):
+    print(f"wasmcheck: {a.module}: {asyncify(a.module, a.plugin)}")
+    return 0
 
 
 def cmd_check(a):
@@ -813,6 +981,63 @@ def _selftest_checks(d):
     # The capability half of the same discipline. Each needs its own scratch
     # tree, because _fixtures writes the capability once.
     out += _capability_checks(d, clean)
+    out += _blocking_checks(d)
+    return out
+
+
+# What the build asyncifies for, broken four ways. A gate is worth what it
+# refuses and a derivation is worth what it derives, so each of these is a
+# module and a table that differ in one thing, and what comes out is checked
+# against what should. Nothing here runs wasm-opt: what is under test is the
+# argument, and the argument is a property of the declarations and the import
+# section. That the rewrite itself works on a real module is
+# plugin/test/test_wasm_conformance.py's `suspend` check, on a real WAMR.
+# @req PLG-64
+CAP_H_BLOCKING = CAP_H.replace(
+    '{ "cap_fake_text", CAP_WASM_HOST_BUF, (void *) fake_text }',
+    '{ "cap_fake_text", CAP_WASM_HOST_BUF | CAP_WASM_BLOCKS, (void *) fake_text }')
+
+OWN_BLOCKING = ('    { "plug_refresh", CAP_WASM_HOST_S | CAP_WASM_BLOCKS, '
+                '(void *) h_refresh },\n')
+
+
+def _blocking_checks(d):
+    out = []
+
+    def derived(name, cap_h, table, imports, want, requires=("wasm",)):
+        caps, plug = _fixtures(d / f"blocking-{len(out)}", CAP_JSON, cap_h)
+        _plugin(plug, table, requires)
+        mod = _wasm(d / f"blocking-{len(out)}.wasm", imps=imports)
+        _, imported = imported_names(decode(mod.read_bytes())[3])
+        try:
+            got = blocking_imports([plug], imported, caps)
+        except Unreadable as e:                                 # noqa: BLE001
+            got = [f"{type(e).__name__}: {e}"]
+        out.append((name, got == want))
+
+    derived("a verb with no fourth field is not blocking", CAP_H, OWN,
+            ["plug_refresh", "cap_wasm_text"], [])
+    derived("a plugin's own entry marked CAP_WASM_BLOCKS is", CAP_H,
+            OWN_BLOCKING, ["plug_refresh", "cap_wasm_text"], ["plug_refresh"])
+    derived("a capability's entry marked CAP_WASM_BLOCKS is, through its macro",
+            CAP_H_BLOCKING, OWN + "    CAP_FAKE_WASM_HOSTS,\n",
+            ["plug_refresh", "cap_fake_now", "cap_fake_text", "cap_wasm_text"],
+            ["cap_fake_text"], requires=("wasm", "fake"))
+    # The half that stops this being a list: a verb can wait, and be published
+    # to this module, and the module still not import it - in which case
+    # instrumenting for it costs bytes for a call site that does not exist.
+    #
+    # The table has to GRANT the blocking verb for this to test anything. An
+    # earlier version of this case used a table that granted nothing, so the
+    # blocking set was empty before the intersection was ever reached and the
+    # case passed whether or not `imported` was consulted at all. Confirmed by
+    # mutation: with the table below, replacing `imported & blocking` with
+    # `blocking` in blocking_imports() turns this case red, and with the old
+    # one it did not.
+    derived("a blocking verb the module does not import is not derived for",
+            CAP_H_BLOCKING, OWN + "    CAP_FAKE_WASM_HOSTS,\n",
+            ["plug_refresh", "cap_fake_now", "cap_wasm_text"], [],
+            requires=("wasm", "fake"))
     return out
 
 
@@ -875,6 +1100,13 @@ def main():
                    help="a plugin directory this module is built from; "
                         "repeat it for a bundle, whose one `env` is the union")
     c.set_defaults(fn=cmd_check)
+    y = sub.add_parser("asyncify", help="rewrite a module so its blocking "
+                                        "imports suspend it instead")
+    y.add_argument("module")
+    y.add_argument("--plugin", required=True, action="append", metavar="DIR",
+                   help="a plugin directory this module is built from; "
+                        "repeat it for a bundle, whose one `env` is the union")
+    y.set_defaults(fn=cmd_asyncify)
     s = sub.add_parser("selftest", help="break it, and confirm each break is caught")
     s.set_defaults(fn=cmd_selftest)
     a = ap.parse_args()

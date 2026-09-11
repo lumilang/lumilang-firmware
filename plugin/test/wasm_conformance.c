@@ -122,6 +122,36 @@ static int32_t h_probe_buf(char *buf, uint32_t cap)
     return (int32_t) n;
 }
 
+/* asyncify-probe's one import, and the only entry in this table that waits.
+ *
+ * It is called twice per wait and the two calls are different halves of one
+ * thing: the first has no answer yet and suspends the module instead, the
+ * second happens while asyncify is replaying the call stack and returns the
+ * answer, which arrives in the module as the value of the original call.
+ * `s_wait_declines` is what makes the second pass of check_suspend different
+ * from the first, and it is the only difference between them. @req PLG-64 */
+static bool     s_wait_declines, s_wait_rewinding;
+static uint32_t s_wait_unwind;
+static int      s_wait_calls;
+static int32_t  s_wait_answer;
+
+static int32_t h_probe_wait(const char *what)
+{
+    (void) what;
+    if (s_wait_rewinding) {
+        s_wait_rewinding = false;
+        cap_wasm_resumed();
+        return s_wait_answer;
+    }
+    /* Three answers on a cycle, so a fresh instance asked the same question
+     * gets the same three - which is what the determinism check needs. */
+    s_wait_answer = 101 + (int32_t) (s_wait_calls++ % 3);
+    if (!s_wait_declines || !cap_wasm_suspend(s_wait_unwind)) {
+        return s_wait_answer;
+    }
+    return 0;                    /* never read: those frames are unwinding */
+}
+
 /* wasm-caps-resource's imports: a task-owned job (cap_wasm_async.h) holding
  * a real malloc'd resource for 50 ms of simulated work - long enough that
  * the "resource" check below can reliably trap the module while the job is
@@ -184,6 +214,7 @@ static const cap_wasm_host_t HOSTS[] = {
     { "res_poll",     CAP_WASM_HOST_I,   (void *) h_res_poll   },
     { "res_result",   CAP_WASM_HOST_BUF, (void *) h_res_result },
     { "res_close",    CAP_WASM_HOST_V,   (void *) h_res_close  },
+    { "probe_wait",   CAP_WASM_HOST_SI | CAP_WASM_BLOCKS, (void *) h_probe_wait },
 };
 
 /* --------------------------------------------------------------- the file */
@@ -647,6 +678,131 @@ static void check_resource(const uint8_t *img, size_t len)
     }
 }
 
+/* -------------------------------------------------------------- suspend --
+ *
+ * A module that waits, run twice from the same instance through the same call
+ * sites: once with the verb answering immediately, once with it declining. The
+ * two totals have to match, and that is the whole assertion - a mis-scoped
+ * asyncify does not trap, it returns a wrong number
+ * (research/asyncify-cost.md), so a check that only counted suspensions would
+ * pass while being wrong.
+ *
+ * The four calls here are the four a plugin writes: read the unwind
+ * descriptor at open, call the export, ask asyncify_get_state whether it
+ * returned or unwound, and asyncify_start_rewind before calling it again.
+ * @req PLG-64 */
+/* The verdict, split out of check_suspend below so that neither the drive
+ * loop nor the judgement has to be read through the other. `got` is what the
+ * suspended run answered and `control` what the same code answered with
+ * nothing suspended; every other argument is how it got there. */
+static void suspend_verdict(cap_wasm_app_t *app, int suspensions, int answered,
+                            int32_t got, int32_t control)
+{
+    if (got != control) {
+        bad("suspend", "suspended %d time(s) and answered %d where the same "
+            "code unsuspended answers %d - locals did not survive",
+            suspensions, (int) got, (int) control);
+        return;
+    }
+    if (suspensions == 0) {
+        bad("suspend", "answered %d without ever suspending: the module was "
+            "built without --asyncify, or the scope does not cover the "
+            "callers of probe_wait", (int) got);
+        return;
+    }
+    if (answered != suspensions) {
+        bad("suspend", "another export answered %d of %d times while the "
+            "module was suspended; a suspended instance is supposed to stay "
+            "callable", answered, suspensions);
+        return;
+    }
+    bool uok = false;
+    int32_t used = cap_wasm_call_int(app, "probe_unwind_used", &uok);
+    ok("suspend", "suspended %d time(s) and answered %d, the same as the "
+       "unsuspended run of the same code; another export answered every time "
+       "it was asked while suspended; the unwind buffer reached %d byte(s)",
+       suspensions, (int) got, uok ? (int) used : -1);
+}
+
+/* -------------------------------------------------------------- suspend --
+ *
+ * A module that waits, run twice from the same instance through the same call
+ * sites: once with the verb answering immediately, once with it declining.
+ * The two totals have to match, and that is the assertion - a mis-scoped
+ * asyncify does not trap, it returns a wrong number
+ * (research/asyncify-cost.md), so a check that only counted suspensions would
+ * pass while being wrong.
+ *
+ * The four calls here are the four a plugin writes: read the unwind
+ * descriptor at open, call the export, ask asyncify_get_state whether it
+ * returned or unwound, and asyncify_start_rewind before calling it again.
+ * @req PLG-64 */
+static void check_suspend(const uint8_t *img, size_t len)
+{
+    cap_wasm_app_t *app = cap_wasm_open(img, len, MODULE_STACK, MODULE_HEAP);
+    if (!app) {
+        bad("suspend", "the module did not open");
+        return;
+    }
+    bool rc = false;
+    uint32_t data = (uint32_t) cap_wasm_call_int(app, "probe_unwind_data", &rc);
+    s_wait_declines = false;
+    s_wait_calls = 0;
+    int32_t control = cap_wasm_call_i32(app, "probe_hello", 2, 3, &rc);
+    if (!rc || !data) {
+        bad("suspend", "the module published no unwind buffer, or would not "
+                       "run with nothing suspended");
+        cap_wasm_close(app);
+        return;
+    }
+
+    s_wait_declines = true;
+    s_wait_unwind = data;
+    s_wait_calls = 0;
+    int suspensions = 0, answered = 0;
+    int32_t got = 0;
+    bool finished = false;
+    /* Bounded rather than while(true): a module that neither finishes nor
+     * suspends would otherwise hang the suite instead of failing it. */
+    for (int guard = 0; guard < 16 && !finished; guard++) {
+        bool sok = false;
+        got = cap_wasm_call_i32(app, "probe_hello", 2, 3, &rc);
+        finished = !rc
+            || cap_wasm_call_int(app, "asyncify_get_state", &sok) != 1 || !sok;
+        if (finished) {
+            break;
+        }
+        cap_wasm_call_void(app, "asyncify_stop_unwind");
+        suspensions++;
+        /* The point of the exercise: the instance is logically blocked and
+         * still answers. */
+        bool lok = false;
+        answered += cap_wasm_call_int(app, "probe_live", &lok) == 4242 && lok;
+        cap_wasm_call_i32(app, "asyncify_start_rewind", (int32_t) data, 0, &rc);
+        s_wait_rewinding = rc;
+        finished = !rc;
+    }
+    s_wait_declines = false;
+    if (rc) {
+        suspend_verdict(app, suspensions, answered, got, control);
+    } else {
+        bad("suspend", "the module neither finished nor suspended cleanly "
+                       "after %d suspension(s)", suspensions);
+    }
+    cap_wasm_close(app);
+}
+
+/* The checks gated on one `kind`, so main() carries the argument parsing and
+ * the floor every module gets and not this as well. */
+static void check_by_kind(const char *kind, const uint8_t *img, size_t len)
+{
+    if (!strcmp(kind, "resource")) {
+        check_resource(img, len);
+    } else if (!strcmp(kind, "suspend")) {
+        check_suspend(img, len);
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char *path = NULL, *kind = "contract", *doc_out = NULL;
@@ -694,9 +850,7 @@ int main(int argc, char **argv)
     check_trap(img, len, contract, probe, trap_fn);
     check_ram(img, len, contract);
 
-    if (!strcmp(kind, "resource")) {
-        check_resource(img, len);
-    }
+    check_by_kind(kind, img, len);
 
     printf("\n%d passed, %d failed\n", s_pass, s_fail);
     free(img);
