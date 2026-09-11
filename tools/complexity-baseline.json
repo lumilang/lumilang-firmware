@@ -316,10 +316,6 @@
    19,
    58
   ],
-  "panel/tools/espsim.py::cmd_start": [
-   16,
-   63
-  ],
   "plugin-labs/verify.py::main": [
    11,
    155
@@ -857,6 +853,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 4660,
+ "measured": 4661,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
