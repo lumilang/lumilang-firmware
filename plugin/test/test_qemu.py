@@ -102,6 +102,25 @@ CASES = {
         "absent": ["sonos_title"],
         "pixels": [(4, 4, "#11161d")],
     },
+    # Phase 2 of the WebAssembly path. "wasm" above (PLG-16's kill
+    # criterion) proved the runtime itself boots and answers under QEMU with
+    # a minimal, capability-free module; this is the asymmetric half that
+    # was still missing - calculator-wasm is the more production-shaped
+    # plugin (it is held to the native calculator's own 20-check test suite,
+    # calculator-wasm/plugin.json's provenance note) and, unlike wasm-add,
+    # had never itself been seen booted below a one-off, unpushed
+    # measurement branch (`~/research/wasm-ram.md`). This closes that gap:
+    # the same document (generated at build time from the native plugin's
+    # own calculator.lumi.json), the same widget id, rendered under WAMR.
+    "calcwasm": {
+        "set": ["calculator-wasm"],
+        "serial": [r'@@PLUG \{"id":"calculator-wasm".*"started":true',
+                   r'@@WASMOPEN'],
+        "widgets": ["calc_readout"],
+        "texts": {"calc_readout": "0"},
+        "absent": ["sonos_title", "clock_time"],
+        "pixels": [(4, 4, "#181008")],
+    },
     "sonos": {
         "set": ["sonos-remote"],
         "serial": [r'"count":2', r'"id":"upnp-av".*"kind":"library"',
