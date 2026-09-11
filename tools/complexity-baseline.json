@@ -497,16 +497,16 @@
    81
   ],
   "plugin/test/test_wasm_bundle.py::check_bundle": [
-   45,
-   69
+   35,
+   59
   ],
   "plugin/test/test_wasm_conformance.py::build_module": [
    22,
    63
   ],
   "plugin/test/test_wasm_conformance.py::main": [
-   26,
-   60
+   23,
+   55
   ],
   "plugin/test/test_wasm_conformance.py::run_one": [
    40,
@@ -519,10 +519,6 @@
   "plugin/test/wasm_conformance.c::main": [
    20,
    55
-  ],
-  "plugin/wasmcheck.py::main": [
-   16,
-   44
   ],
   "plugin/wasmcheck.py::scan_code": [
    16,
@@ -861,6 +857,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 4485,
+ "measured": 4610,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

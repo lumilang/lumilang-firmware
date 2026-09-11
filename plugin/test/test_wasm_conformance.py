@@ -425,19 +425,37 @@ def run_one(entry, driver, work, verbose):
 
 # --------------------------------------------------------------------------
 
+def uncovered():
+    """The first plugin this floor would silently not apply to, as a sentence.
+
+    Two ways to fall out of it, both a line somebody has to add: shipping a
+    module and not being in REGISTER, and shipping a module whose build line
+    does not run the reach gate - a module nothing compares with its plugin's
+    import table, whose only symptom is a check that never ran. @req PLG-63
+    """
+    registered = {e["pid"] for e in REGISTER}
+    for d in sorted(PLUGINS.iterdir()):
+        if not ships_a_module(d.name):
+            continue
+        if d.name not in registered:
+            return (f"{d.name} builds a WebAssembly module and is not in "
+                    f"REGISTER in {Path(__file__).name}. Add the line.")
+        if "${WASM_CHECK} check" not in (d / "CMakeLists.txt").read_text():
+            return (f"{d.name} builds a module and its CMakeLists.txt does "
+                    f"not run wasmcheck. Add `COMMAND python3 ${{WASM_CHECK}} "
+                    f"check ${{WASM_OUT}} --plugin ${{HERE}}` to the command "
+                    f"that links it.")
+    return None
+
+
 def main(argv):
     want = [a for a in argv[1:] if not a.startswith("-")]
     verbose = "-v" in argv or "--verbose" in argv
 
-    # A plugin that ships a module and is not in the register would be a
-    # plugin this floor does not apply to, which is the one failure mode a
-    # shared suite has. Adding the line is the fix and the message says so.
-    registered = {e["pid"] for e in REGISTER}
-    for d in sorted(PLUGINS.iterdir()):
-        if ships_a_module(d.name) and d.name not in registered:
-            print(f"FAIL {d.name} builds a WebAssembly module and is not in "
-                  f"REGISTER in {Path(__file__).name}. Add the line.")
-            return 1
+    gap = uncovered()
+    if gap:
+        print(f"FAIL {gap}")
+        return 1
 
     entries = [e for e in REGISTER if not want or e["pid"] in want]
     if not entries:

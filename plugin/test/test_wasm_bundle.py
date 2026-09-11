@@ -13,8 +13,9 @@ read back, here, as bytes.
      plugin's id, and a plugin that carries any of the contract carries all
      five of it.
 
-  2. No name leaks. Nothing but `memory` is exported without an id in front
-     of it, and no plain plug_* survives.
+  2. No name leaks. Nothing but `memory` and the three aux globals WAMR
+     shrinks a memory by is exported without an id in front of it, and no
+     plain plug_* survives.
 
   3. The manifest is there, is the shape the contract's documents are, and
      says what the export section says.
@@ -44,6 +45,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "plugin"))
 import plugc  # noqa: E402
+import wasmcheck  # noqa: E402
 
 MEMBERS = ["wasm-add", "calculator-wasm"]
 EXPORT_NAME = re.compile(r'export_name\s*\(\s*"([^"]+)"\s*\)')
@@ -55,6 +57,11 @@ EXPORT_NAME = re.compile(r'export_name\s*\(\s*"([^"]+)"\s*\)')
 # toolchain.
 
 SECTION = {2: "import", 5: "memory", 7: "export", 11: "data"}
+
+# Not name leaks: __heap_base, __data_end and __stack_pointer are how the
+# runtime finds where a module's stack and data end, so they are exported by
+# agreed name or the memory is not shrunk. plugin/wasmcheck.py owns the rule.
+AUX = set(wasmcheck.AUX)
 
 
 def leb(b, i):
@@ -165,6 +172,27 @@ def standalone_exports(p):
     return {n for s in srcs for n in EXPORT_NAME.findall(s.read_text())}
 
 
+def check_exports(fail, mod, exports):
+    """Statement 2: every name the bundle publishes is somebody's.
+
+    `memory` and the three aux globals are the exceptions, and they are the
+    same exceptions for the same reason - the runtime addresses them by
+    agreed name, so they cannot carry a plugin id in front.
+    """
+    allowed = AUX | {"memory"}
+    bare = sorted(n for n in exports if ":" not in n and n not in allowed)
+    if bare:
+        fail("exported without a plugin id in front: " + ", ".join(bare))
+    for n, k, _ in mod["export"]:
+        if k != 0 and n not in allowed:
+            fail(f"unexpected non-function export {n!r}")
+    leaked = sorted(n for n in exports if n.startswith("plug_"))
+    if leaked:
+        fail("plain contract names leaked: " + ", ".join(leaked))
+    if "bundle:manifest" not in exports:
+        fail("no bundle:manifest export")
+
+
 def check_bundle(fail, plugins, mod, manifest_id):
     exports = {n for n, k, _ in mod["export"] if k == 0}
     contract = [e for e, _, _ in plugc.ENTRY_POINTS]
@@ -180,17 +208,7 @@ def check_bundle(fail, plugins, mod, manifest_id):
             fail(f"{p['id']} carries {len(has)} of the contract's "
                  f"{len(contract)} entry points: {', '.join(has)}")
 
-    bare = sorted(n for n in exports if ":" not in n)
-    if bare:
-        fail("exported without a plugin id in front: " + ", ".join(bare))
-    for n, k, _ in mod["export"]:
-        if k != 0 and n != "memory":
-            fail(f"unexpected non-function export {n!r}")
-    leaked = sorted(n for n in exports if n.startswith("plug_"))
-    if leaked:
-        fail("plain contract names leaked: " + ", ".join(leaked))
-    if "bundle:manifest" not in exports:
-        fail("no bundle:manifest export")
+    check_exports(fail, mod, exports)
 
     pages = mod["memory"][0][0] if mod["memory"] else 0
     if pages * 65536 != plugc.BUNDLE_MEMORY:

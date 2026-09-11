@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
+# @req PLG-63
+# @req PLG-62
 """
-Refuse a module whose linear memory can grow.
+Refuse a module whose memory can grow, or whose reach nobody declared.
 
+What a module may take: memory
+------------------------------
 Every module the panel hosts is linked to one fixed memory: as many pages as
 its data and stack need and not one more, with the maximum equal to the
 initial so that memory.grow has nothing to grow into. That is what lets WAMR
@@ -36,10 +40,38 @@ memory and reference types, which is everything clang emits for wasm32 at
 guessing, so a future extension shows up as a loud build error and a one-line
 addition here, never as a module that quietly got its 64 KiB.
 
-Usage: wasmcheck.py MODULE.wasm
+What a module may call: reach
+-----------------------------
+
+A module's import section is not a claim about its reach, it *is* its reach,
+and until now nothing compared it with anything. The import a module declares
+is one `__attribute__((import_name("...")))` in a source file: no #include,
+so plugin/test/test_boundaries.py cannot see it - that check reasons about
+header ownership, and this is not a header. No manifest entry, so the
+resolver never sees the ask. wasm-ld does not object, because an attributed
+import is a declared import.
+
+So a module can ask for a name its own plugin never publishes, and what
+happens next depends on what else is in the image: cap_wasm_host() REPLACES
+the published table rather than composing one, so another plugin's shim can
+be the thing that answers. That is reach acquired without anybody declaring
+it, and a green build either way.
+
+Hence the rule: every name a module imports is one its own plugin's shim
+publishes, and every name that shim publishes is one the module imports.
+`cap_wasm_text` is outside it - see ALWAYS. Which capabilities a hosted
+plugin may declare in the first place is a different question and is #482's;
+this refuses the undeclared, not the undecided.
+
+    wasmcheck.py check MODULE.wasm --plugin plugin/plugins/<id>
+    wasmcheck.py selftest
 """
 import argparse
+import json
+import re
 import sys
+import tempfile
+from pathlib import Path
 
 
 def leb(buf, i):
@@ -66,52 +98,62 @@ def sections(buf):
         i += size
 
 
+def wname(body, i):
+    """(name, next index) for a length-prefixed name."""
+    ln, i = leb(body, i)
+    return body[i:i + ln].decode("utf-8", "replace"), i + ln
+
+
+def limits(body, i):
+    """((initial, maximum or None), next index) for a limits record."""
+    flags = body[i]
+    lo, i = leb(body, i + 1)
+    hi = None
+    if flags & 1:
+        hi, i = leb(body, i)
+    return (lo, hi), i
+
+
 def memories(body):
     n, i = leb(body, 0)
     out = []
     for _ in range(n):
-        flags = body[i]
-        i += 1
-        lo, i = leb(body, i)
-        hi = None
-        if flags & 1:
-            hi, i = leb(body, i)
-        out.append((lo, hi))
+        lim, i = limits(body, i)
+        out.append(lim)
     return out
 
 
-def imports_memory(body):
+def imports(body):
+    """(module, name, kind) for every entry in section 2.
+
+    The whole vector is walked rather than stopped at the first memory,
+    because the function entries are the module's reach.
+    """
     n, i = leb(body, 0)
+    out = []
     for _ in range(n):
-        ln, i = leb(body, i)
-        i += ln
-        ln, i = leb(body, i)
-        i += ln
+        mod, i = wname(body, i)
+        name, i = wname(body, i)
         kind = body[i]
         i += 1
         if kind == 0:            # function: type index
             _, i = leb(body, i)
-        elif kind == 1:          # table: reftype, limits
-            i += 1
-            flags = body[i]
-            i += 1
-            _, i = leb(body, i)
-            if flags & 1:
-                _, i = leb(body, i)
-        elif kind == 2:          # memory
-            return True
+        elif kind == 1:          # table: reftype then limits
+            _, i = limits(body, i + 1)
+        elif kind == 2:          # memory: limits
+            _, i = limits(body, i)
         elif kind == 3:          # global: valtype, mut
             i += 2
-    return False
+        out.append((mod, name, kind))
+    return out
 
 
 def exports(body):
     n, i = leb(body, 0)
     names = set()
     for _ in range(n):
-        ln, i = leb(body, i)
-        names.add(body[i:i + ln].decode("utf-8", "replace"))
-        i += ln
+        name, i = wname(body, i)
+        names.add(name)
         i += 1                   # kind
         _, i = leb(body, i)      # index
     return names
@@ -203,18 +245,265 @@ def scan_code(body):
     return used, None
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("module")
-    a = ap.parse_args()
-    buf = open(a.module, "rb").read()
+# ------------------------------------------------------------------- reach --
+#
+# The tree the reach half reads: plugin/caps/*/capability.json for the
+# `wasm_header` PLG-62 added, and the plugin's own directory for its shim.
+CAPS = Path(__file__).resolve().parent / "caps"
+
+# cap_wasm.h: "the runtime adds `cap_wasm_text` so that a verb has a way in. A
+# test counting a module's imports should expect that one on top of what the
+# manifest declares." This is that test, and this is that one.
+ALWAYS = {"cap_wasm_text"}
+
+# The module every import must come from. WAMR registers the table under
+# `env`; an import from anywhere else is a module built against a runtime
+# this is not.
+ENV = "env"
+
+# The three globals wasmcheck has always insisted on, named once because both
+# the memory rule and the selftest's fixtures want the same list.
+AUX = ("__heap_base", "__data_end", "__stack_pointer")
+
+# A shim's table, in the two forms cap_wasm.h allows - its own named entries,
+# and one line per capability, that line being the CAP_<X>_WASM_HOSTS macro
+# the capability publishes beside its own header and names in its
+# capability.json `wasm_header` (PLG-62):
+#
+#     static const cap_wasm_host_t HOSTS[] = {
+#         { "plug_refresh", CAP_WASM_HOST_S, (void *) h_refresh },
+#         CAP_TIME_WASM_HOSTS,
+#     };
+#
+# Its body is entries and macros and nothing else, so the patterns are
+# anchored on that shape rather than on any capability's spelling.
+#
+# tools/csource.py is the tree's one C comment stripper (CI-10) and cannot be
+# used here: it blanks string literals too, and the names this extracts are
+# string literals. It is replaced by spaces per line rather than per match so
+# that a comment cannot join a macro's continuation to the line after it.
+TABLE = re.compile(r"cap_wasm_host_t\s+\w+\s*\[\s*\]\s*=\s*\{(.*?)\}\s*;", re.S)
+ENTRY = re.compile(r'\{\s*"([A-Za-z_]\w*)"\s*,[^{}]*\}')
+MACRO = re.compile(r"\bCAP_[A-Z0-9_]+_WASM_HOSTS\b")
+COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+
+
+def uncomment(text):
+    """C comments blanked, every newline kept where it was."""
+    return COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
+class Unreadable(Exception):
+    """Something this cannot parse. Refuses the module; never passes it."""
+
+
+def manifest(path, *want):
+    """A plugin.json or capability.json, with the fields this reads present.
+
+    A malformed one is refused in this file's own words. It would otherwise
+    leave a CMake custom command as a Python traceback, which is a refusal
+    nobody can act on - and the rule this file states is that a shape it
+    cannot read refuses the module *with an explanation*.
+    """
+    try:
+        m = json.loads(path.read_text())
+    except (OSError, ValueError) as e:
+        raise Unreadable(f"{path}: {e}") from None
+    for k in want:
+        if not isinstance(m.get(k), str):
+            raise Unreadable(f"{path} has no `{k}`, which this needs to say "
+                             f"whose reach it is talking about")
+    return m
+
+
+def cap_hosts(caps=CAPS):
+    """macro name -> (capability, [import names]), over every capability that
+    publishes a module-facing header.
+
+    The capability names its own header in capability.json; the macro is read
+    out of that header rather than out of a list here, so a capability that
+    adds a verb adds it in one place.
+    """
+    out = {}
+    for man in sorted(caps.glob("*/capability.json")):
+        c = manifest(man, "name")
+        wh = c.get("wasm_header")
+        if not wh:
+            continue
+        h = man.parent / "include" / wh
+        if not h.exists():
+            raise Unreadable(f"capability `{c['name']}` names {wh} as its "
+                             f"wasm_header and {h} does not exist")
+        text = uncomment(h.read_text())
+        found = False
+        for m in re.finditer(r"#\s*define\s+(CAP_[A-Z0-9_]+_WASM_HOSTS)\b"
+                             r"((?:[^\n\\]|\\\n|\\[^\n])*)", text):
+            if m.group(1) in out:
+                raise Unreadable(f"{m.group(1)} is defined by `{c['name']}` "
+                                 f"and by `{out[m.group(1)][0]}`; a shim's "
+                                 f"one line would then grant two capabilities "
+                                 f"and name neither")
+            out[m.group(1)] = (c["name"], ENTRY.findall(m.group(2)))
+            found = True
+        if not found:
+            raise Unreadable(f"{h} defines no CAP_..._WASM_HOSTS macro, so "
+                             f"nothing can say what `{c['name']}` grants a "
+                             f"module")
+    return out
+
+
+def shim_table(plugdir):
+    """(names, macros) the plugin's own sources publish; ([], []) if it
+    publishes no table at all, which is a plugin whose module imports nothing
+    beyond ALWAYS.
+
+    Every .c in the plugin is scanned rather than one named file: which source
+    is the shim and which is the module is the CMakeLists' business, and a
+    module source cannot carry a table anyway - it cannot include cap_wasm.h.
+    Two tables in one plugin is refused rather than merged, because "what can
+    a module reach" would then have two answers, which is the same objection
+    cap_wasm_host() makes to registering twice.
+    """
+    found = []
+    for src in sorted(Path(plugdir).glob("*.c")):
+        text = src.read_text()
+        if "cap_wasm_host_t" not in text:
+            continue
+        for body in TABLE.findall(uncomment(text)):
+            found.append((src, body))
+    if not found:
+        return [], []
+    if len(found) > 1:
+        raise Unreadable("publishes " + str(len(found)) + " import tables ("
+                         + ", ".join(str(s.name) for s, _ in found)
+                         + "); a module reaches one table, so there is one")
+    src, body = found[0]
+    names = ENTRY.findall(body)
+    macros = MACRO.findall(body)
+    rest = MACRO.sub("", ENTRY.sub("", body)).replace(",", "").strip()
+    if rest:
+        raise Unreadable(f"{src.name}'s import table has something in it this "
+                         f"cannot read: {rest[:60]!r}. An entry is "
+                         f'{{ "name", KIND, fn }} and a capability is one '
+                         f"CAP_..._WASM_HOSTS line; a table assembled any "
+                         f"other way is reach nothing here can account for")
+    return names, macros
+
+
+def published_by(plugdir, pid, macros):
+    """(every name the plugin's table publishes, {capability: its names}).
+
+    The macros are resolved here, so a table naming one no capability defines
+    refuses the module - the name would otherwise be attributed to nobody and
+    the rules below would report it as reach from nowhere, which is a true
+    statement about the wrong thing.
+    """
+    own, refs = shim_table(plugdir)
+    published, from_caps = set(own), {}
+    for m in refs:
+        if m not in macros:
+            known = ", ".join(sorted(macros)) or "none"
+            raise Unreadable(
+                f"{pid}'s import table names {m} and no capability defines "
+                f"it. A capability publishes its macro in the header its "
+                f"capability.json calls `wasm_header`; the ones that do "
+                f"today are {known}")
+        cap, names = macros[m]
+        from_caps.setdefault(cap, []).extend(names)
+        published |= set(names)
+    return published, from_caps
+
+
+def declared(plugdirs, macros):
+    """(id, capabilities required, names published, {capability: its names})
+    for the plugins one module was built from.
+
+    Several, when plugc.py's `bundle` put several into one module: they share
+    one `env`, so what the module may reach is the union of what its members
+    ask for and the union of what their tables publish.
+    """
+    ids, required, published, from_caps = [], set(), set(), {}
+    for d in plugdirs:
+        man = Path(d) / "plugin.json"
+        if not man.exists():
+            raise Unreadable(f"{man} does not exist; --plugin wants the "
+                             f"directory of a plugin this module is built from")
+        p = manifest(man, "id")
+        ids.append(p["id"])
+        for r in p.get("requires", []):
+            if not isinstance(r, dict) or not isinstance(r.get("cap"), str):
+                raise Unreadable(f"{man}: every `requires` entry is an object "
+                                 f"with a `cap`; got {r!r}")
+            required.add(r["cap"])
+        more, here = published_by(d, p["id"], macros)
+        published |= more
+        for cap, names in here.items():
+            from_caps.setdefault(cap, []).extend(names)
+    return "+".join(ids), required, published, from_caps
+
+
+def reach(plugdirs, imported, caps=CAPS):
+    """What the module asks for against what its plugin publishes.
+
+    `plugdirs` is one plugin directory, or several: plugc.py's `bundle` links
+    N plugins into one module with one `env`, so for a bundle both sides of
+    the comparison are the union over its members and the rules below are
+    unchanged. A standalone module is that with one member.
+
+    `imported` is the set of names from the module's own import section.
+    Returns (problems, summary).
+    """
+    macros = cap_hosts(caps)
+    owner = {n: cap for cap, names in macros.values() for n in names}
+    pid, required, published, from_caps = declared(plugdirs, macros)
+
     problems = []
-    mems = []
-    names = set()
-    used = set()
+    for cap in sorted(from_caps):
+        if cap not in required:
+            problems.append(
+                f"its import table grants `{cap}` ({', '.join(from_caps[cap])})"
+                f" and {pid}'s manifest does not require it. A capability "
+                f"a module can call is a capability the plugin asked for, "
+                f'where the resolver sees it: add {{ "cap": "{cap}" }} to '
+                f"`requires`.")
+
+    for name in sorted(imported - published - ALWAYS):
+        who = owner.get(name)
+        if who:
+            problems.append(
+                f"imports `{name}`, which belongs to the `{who}` capability "
+                f"and which nothing in {pid} publishes. It would resolve "
+                f"only against whatever other plugin's table registered last, "
+                f'which is reach by accident: add {{ "cap": "{who}" }} to '
+                f"`requires` and its CAP_..._WASM_HOSTS line to the table.")
+        else:
+            problems.append(
+                f"imports `{name}` and nothing publishes it. A module built "
+                f"against a name its host's table does not carry does not "
+                f"degrade, it fails to instantiate (PLG-12) - so this is a "
+                f"build error here rather than a blank screen on a panel.")
+
+    for name in sorted(published - imported):
+        problems.append(
+            f"is granted `{name}` and does not import it. The table is the "
+            f"permission model, so an entry no module calls is reach nobody "
+            f"meant to renew; drop it from {pid}'s table.")
+
+    n = len(imported)
+    detail = ", ".join(f"{len(v)} from `{k}`" for k, v in sorted(from_caps.items()))
+    return problems, (f"{n} import(s), all published by {pid}"
+                      + (f" ({detail})" if detail else ""))
+
+
+# -------------------------------------------------------------------- check --
+
+def decode(buf):
+    """What the file says: (memories, export names, memory ops, imports) and
+    whatever could not be decoded on the way."""
+    mems, names, used, imps, problems = [], set(), set(), [], []
     for sid, body in sections(buf):
-        if sid == 2 and imports_memory(body):
-            problems.append("imports its memory; a hosted module owns one")
+        if sid == 2:
+            imps = imports(body)
         elif sid == 5:
             mems = memories(body)
         elif sid == 7:
@@ -224,6 +513,12 @@ def main():
             if err:
                 problems.append(f"code could not be decoded: {err}")
                 used = set()
+    return mems, names, used, imps, problems
+
+
+def memory_problems(mems, names, used):
+    """The three memory rules, against one decoded module."""
+    problems = []
     if len(mems) != 1:
         problems.append(f"defines {len(mems)} memories; exactly one is expected")
     else:
@@ -234,19 +529,356 @@ def main():
         elif hi != lo:
             problems.append(f"memory may grow from {lo} to {hi} pages; "
                             "the maximum must equal the initial size")
-    for want in ("__heap_base", "__data_end", "__stack_pointer"):
+    for want in AUX:
         if want not in names:
             problems.append(f"does not export {want}; add -Wl,--export={want}")
     for op in sorted(used):
         problems.append(f"uses {op}; the runtime will not shrink a memory "
                         "the module can measure or grow")
+    return problems
+
+
+# The four things a WebAssembly import can be. A host publishes functions;
+# everything else on this list is a way for a module to be handed state the
+# import table cannot describe, so each is named rather than skipped.
+KINDS = {0: "function", 1: "table", 2: "memory", 3: "global"}
+
+
+def imported_names(imps):
+    """(problems, function names) — the import section before anyone asks
+    what it may contain.
+
+    A memory, a table, a global, or a function from an import module other
+    than `env` is wrong whatever the plugin declares, so all four are
+    answered here rather than in reach(). Only the `env` functions go on to
+    be compared with the table, because they are the only thing a table can
+    publish."""
+    problems, named = [], set()
+    for mod, name, kind in imps:
+        if kind == 2:
+            problems.append("imports its memory; a hosted module owns one")
+        elif kind != 0:
+            problems.append(
+                f"imports the {KINDS.get(kind, kind)} `{mod}.{name}`; "
+                f"cap_wasm_host() publishes functions and nothing else, so "
+                f"this is reach no table could have granted and no reader of "
+                f"the table would see")
+        elif mod != ENV:
+            problems.append(f"imports `{name}` from `{mod}`; the host "
+                            f"registers its table under `{ENV}`")
+        else:
+            named.add(name)
+    return problems, named
+
+
+def check(module, plugdirs, caps=CAPS):
+    """(problems, summary) for one module. No output, no exit.
+
+    The summary is only ever printed on an empty `problems`, so it may assume
+    what an empty list has already established.
+    """
+    mems, names, used, imps, problems = decode(Path(module).read_bytes())
+    more, imported = imported_names(imps)
+    problems += more + memory_problems(mems, names, used)
+    try:
+        more, said = reach(plugdirs, imported, caps)
+    except Unreadable as e:
+        more, said = [str(e)], ""
+    problems += more
+    if problems:
+        return problems, ""
+    return [], (f"one fixed memory of {mems[0][0]} page(s), aux globals "
+                f"exported, no memory.grow; {said}")
+
+
+def cmd_check(a):
+    problems, summary = check(a.module, a.plugin)
     if problems:
         print(f"wasmcheck: {a.module}", file=sys.stderr)
         for p in problems:
             print(f"  - {p}", file=sys.stderr)
-        sys.exit(1)
-    print(f"wasmcheck: {a.module}: one fixed memory of {mems[0][0]} page(s), "
-          f"aux globals exported, no memory.grow")
+        return 1
+    print(f"wasmcheck: {a.module}: {summary}")
+    return 0
+
+
+# ----------------------------------------------------------------- selftest --
+#
+# A gate is worth what it refuses, so each rule above is broken here and the
+# break is confirmed caught - the discipline tools/benchcheck.py states and
+# tools/treecheck.py and tools/hazardcheck.py repeat. It runs on scratch
+# fixtures rather than on the tree: a selftest that needed the six real
+# modules would need wasi-sdk to say anything, and a check nobody can run
+# without a toolchain is a check nobody runs.
+#
+# The modules are assembled byte by byte here rather than compiled, and that
+# is deliberate twice over. It keeps the selftest hermetic, and it is the only
+# way to hand this decoder inputs clang will not emit - an import from a
+# module other than `env`, a memory that grows - which are exactly the ones
+# worth proving it refuses. The six shipped modules are compiled by wasi-sdk
+# and run through `check` on every build and in CI (`harness.py conform`), so
+# the real inputs are covered there.
+
+
+def _u(n):
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        out.append(b | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def _vec(items):
+    return _u(len(items)) + b"".join(items)
+
+
+def _name(s):
+    return _u(len(s.encode())) + s.encode()
+
+
+def _sec(sid, payload):
+    return bytes([sid]) + _u(len(payload)) + payload
+
+
+END = b"\x0b"                                       # an empty function body
+GROW = b"\x41\x00\x40\x00\x1a\x0b"                  # i32.const 0; memory.grow
+
+
+def _wasm(path, imps=(), env=ENV, mem=(1, 1), exps=AUX, code=END,
+          import_mem=False, import_global=False):
+    """A structurally valid module with the sections `check` reads."""
+    parts = [_sec(1, _vec([b"\x60\x00\x00"]))]      # one type: () -> ()
+    imps = [_name(env) + _name(n) + b"\x00" + _u(0) for n in imps]
+    if import_mem:
+        imps.append(_name(env) + _name("memory") + b"\x02\x01" + _u(1) + _u(1))
+    if import_global:
+        imps.append(_name(env) + _name("borrowed") + b"\x03\x7f\x00")
+    if imps:
+        parts.append(_sec(2, _vec(imps)))
+    parts.append(_sec(3, _vec([_u(0)])))            # one function, type 0
+    if mem is not None:
+        lo, hi = mem
+        lim = b"\x01" + _u(lo) + _u(hi) if hi is not None else b"\x00" + _u(lo)
+        parts.append(_sec(5, _vec([lim])))
+    parts.append(_sec(6, _vec([b"\x7f\x01\x41\x00\x0b"] * 3)))   # three globals
+    parts.append(_sec(7, _vec([_name(e) + b"\x03" + _u(i)
+                               for i, e in enumerate(exps)])))
+    body = _u(0) + code
+    parts.append(_sec(10, _vec([_u(len(body)) + body])))
+    path.write_bytes(b"\0asm\x01\0\0\0" + b"".join(parts))
+    return path
+
+
+CAP_JSON = """{
+  "capability": 1, "name": "fake", "version": "1.0.0",
+  "component": "cap_fake", "header": "cap_fake.h",
+  "wasm_header": "cap_fake_wasm.h",
+  "summary": "a scratch capability", "requires": [], "exposes": []
+}
+"""
+
+CAP_H = """#pragma once
+/* what `fake` grants a module */
+#define CAP_FAKE_WASM_HOSTS                                    \\
+    { "cap_fake_now",  CAP_WASM_HOST_I,   (void *) fake_now }, \\
+    { "cap_fake_text", CAP_WASM_HOST_BUF, (void *) fake_text }
+"""
+
+SHIM = """#include "cap_wasm.h"
+static const cap_wasm_host_t HOSTS[] = {
+%s};
+"""
+
+
+def _fixtures(d, cap_json=CAP_JSON, cap_h=CAP_H):
+    """A scratch tree: one capability that publishes a module-facing table,
+    and one plugin directory whose shim and manifest each check rewrites.
+
+    The two texts are parameters so that a check can break the capability
+    half as easily as the plugin half - a capability that names a header it
+    does not have, or defines no macro, is a refusal like any other.
+    """
+    cap = d / "caps" / "cap_fake" / "include"
+    cap.mkdir(parents=True)
+    (cap.parent / "capability.json").write_text(cap_json)
+    if cap_h is not None:
+        (cap / "cap_fake_wasm.h").write_text(cap_h)
+    (d / "plug").mkdir()
+    return d / "caps", d / "plug"
+
+
+def _plugin(plug, table, requires=("wasm",)):
+    """Rewrite the fixture plugin: its shim's table body, and what it asks for."""
+    (plug / "plugin.json").write_text(json.dumps(
+        {"plugin": 1, "id": "scratch", "version": "0.1.0",
+         "requires": [{"cap": c, "range": "^1.0"} for c in requires]}))
+    (plug / "shim.c").write_text(SHIM % table)
+    return plug
+
+
+OWN = '    { "plug_refresh", CAP_WASM_HOST_S, (void *) h_refresh },\n'
+
+
+def _problems(mod, plug, caps):
+    """check()'s problems, with an escaped exception counted as one of them.
+
+    Every rule below is a refusal, and a refusal that arrives as a traceback
+    out of a CMake custom command is one nobody can act on - so a case whose
+    break turns into a crash has to read as a failing case here, not as a
+    selftest that stopped.
+    """
+    try:
+        return check(mod, [plug], caps)[0]
+    except Exception as e:                                  # noqa: BLE001
+        return [f"{type(e).__name__}: {e}"]
+
+
+def _selftest_checks(d):
+    """(name, passed) for every deliberate break, and the control that must
+    still pass. Split out of cmd_selftest so that function stays short."""
+    caps, plug = _fixtures(d)
+    out = []
+
+    def ran(name, mod, table, requires=("wasm",), want=None, second=None,
+            badjson=False):
+        _plugin(plug, table, requires)
+        (plug / "other.c").write_text(second or "/* no table here */\n")
+        if badjson:
+            (plug / "plugin.json").write_text("{ not json")
+        problems = _problems(mod, plug, caps)
+        out.append((name, any(want in p for p in problems) if want
+                    else not problems))
+
+    clean = _wasm(d / "clean.wasm", imps=["plug_refresh", "cap_wasm_text"])
+    ran("a module importing exactly its table passes", clean, OWN)
+    ran("cap_wasm_text needs no entry, as cap_wasm.h says",
+        _wasm(d / "textonly.wasm", imps=["cap_wasm_text"]), "")
+
+    ran("an import nothing publishes is caught",
+        _wasm(d / "stray.wasm", imps=["plug_refresh", "plug_home"]), OWN,
+        want="imports `plug_home` and nothing publishes it")
+    ran("an import a capability owns names that capability",
+        _wasm(d / "cap.wasm", imps=["plug_refresh", "cap_fake_now"]), OWN,
+        want="belongs to the `fake` capability")
+    granted = _wasm(d / "granted.wasm",
+                    imps=["plug_refresh", "cap_fake_now", "cap_fake_text"])
+    fake = OWN + "    CAP_FAKE_WASM_HOSTS,\n"
+    ran("a table granting a capability the manifest does not require is caught",
+        granted, fake, want="manifest does not require it")
+    ran("the same module and table pass once the manifest requires it",
+        granted, fake, requires=("wasm", "fake"))
+    ran("an entry no module imports is caught", clean,
+        OWN + '    { "plug_home", CAP_WASM_HOST_V, (void *) h_home },\n',
+        want="is granted `plug_home` and does not import it")
+    ran("a macro no capability defines refuses the module", clean,
+        OWN + "    CAP_TEA_WASM_HOSTS,\n",
+        want="no capability defines it")
+    ran("a table this cannot read refuses the module", clean,
+        OWN + "    host_entries_for(everything),\n",
+        want="something in it this cannot read")
+    ran("an import from a module other than `env` is caught",
+        _wasm(d / "wrongenv.wasm", imps=["plug_refresh"], env="wasi"), OWN,
+        want="from `wasi`")
+
+    ran("a memory that can grow is caught",
+        _wasm(d / "grows.wasm", imps=["plug_refresh"], mem=(1, 2)), OWN,
+        want="memory may grow from 1 to 2 pages")
+    ran("a memory with no maximum is caught",
+        _wasm(d / "nomax.wasm", imps=["plug_refresh"], mem=(1, None)), OWN,
+        want="memory has no maximum")
+    ran("a missing aux export is caught",
+        _wasm(d / "noheap.wasm", imps=["plug_refresh"], exps=AUX[1:]), OWN,
+        want="does not export __heap_base")
+    ran("memory.grow in the code is caught",
+        _wasm(d / "growop.wasm", imps=["plug_refresh"], code=GROW), OWN,
+        want="uses memory.grow")
+    ran("an import that is not a function is caught",
+        _wasm(d / "impglob.wasm", imps=["plug_refresh"], import_global=True),
+        OWN, want="imports the global `env.borrowed`")
+    ran("an imported memory is caught",
+        _wasm(d / "impmem.wasm", imps=["plug_refresh"], mem=None,
+              import_mem=True), OWN,
+        want="imports its memory")
+    ran("a module with no memory at all is caught",
+        _wasm(d / "nomem.wasm", imps=["plug_refresh"], mem=None), OWN,
+        want="defines 0 memories")
+    ran("a plugin publishing two tables refuses the module", clean, OWN,
+        second=SHIM % '    { "plug_home", CAP_WASM_HOST_V, (void *) h },\n',
+        want="publishes 2 import tables")
+    ran("a manifest this cannot read refuses the module", clean, OWN,
+        badjson=True, want="plugin.json:")
+
+    # The capability half of the same discipline. Each needs its own scratch
+    # tree, because _fixtures writes the capability once.
+    out += _capability_checks(d, clean)
+    return out
+
+
+BAD_CAPS = [
+    ("a wasm_header naming a file that is not there refuses the module",
+     CAP_JSON, None, "does not exist"),
+    ("a wasm_header defining no CAP_..._WASM_HOSTS refuses the module",
+     CAP_JSON, "#pragma once\n/* nothing here grants anything */\n",
+     "defines no CAP_..._WASM_HOSTS macro"),
+    ("a capability.json with no name refuses the module",
+     '{"capability": 1, "wasm_header": "cap_fake_wasm.h"}', CAP_H,
+     "has no `name`"),
+]
+
+
+def _capability_checks(d, mod):
+    """The refusals that are about the capability rather than the plugin."""
+    out = []
+    for i, (name, cap_json, cap_h, want) in enumerate(BAD_CAPS):
+        caps, plug = _fixtures(d / f"badcap{i}", cap_json, cap_h)
+        _plugin(plug, OWN)
+        problems = _problems(mod, plug, caps)
+        out.append((name, any(want in p for p in problems)))
+
+    # Two capabilities defining one macro: a shim's one line would then grant
+    # both and name neither, so it is refused rather than resolved to either.
+    caps, plug = _fixtures(d / "twocaps")
+    twin = caps / "cap_twin" / "include"
+    twin.mkdir(parents=True)
+    (twin.parent / "capability.json").write_text(
+        CAP_JSON.replace('"fake"', '"twin"').replace("cap_fake", "cap_twin"))
+    (twin / "cap_twin_wasm.h").write_text(CAP_H)
+    _plugin(plug, OWN)
+    out.append(("one macro defined by two capabilities refuses the module",
+                any("is defined by" in p
+                    for p in _problems(mod, plug, caps))))
+    return out
+
+
+def cmd_selftest(a):
+    with tempfile.TemporaryDirectory(prefix="wasmcheck-selftest-") as td:
+        checks = _selftest_checks(Path(td))
+    bad = 0
+    for name, ok in checks:
+        print(f"  {'ok  ' if ok else 'FAIL'}  {name}")
+        bad += not ok
+    print(f"wasmcheck selftest: {len(checks)} check(s), {bad} failing")
+    return 1 if bad else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check", help="one built module, against its plugin")
+    c.add_argument("module")
+    # Required, not optional. A module whose build line forgot to say which
+    # plugin it belongs to would otherwise get the memory rules and silently
+    # skip the reach ones, which is the shape of gate PLAB-20 is about.
+    c.add_argument("--plugin", required=True, action="append", metavar="DIR",
+                   help="a plugin directory this module is built from; "
+                        "repeat it for a bundle, whose one `env` is the union")
+    c.set_defaults(fn=cmd_check)
+    s = sub.add_parser("selftest", help="break it, and confirm each break is caught")
+    s.set_defaults(fn=cmd_selftest)
+    a = ap.parse_args()
+    sys.exit(a.fn(a))
 
 
 if __name__ == "__main__":

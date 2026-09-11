@@ -35,6 +35,15 @@ idf_component_register(
 # IDF runs every component's CMakeLists once in script mode to collect
 # requirements, and add_custom_command does not exist there.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+    # What wasmcheck reads besides the module (PLG-63). Without these,
+    # dropping an entry from the shim's import table leaves ${WASM_OUT} up to
+    # date, the command never re-runs, and the stale pass stands until the
+    # next clean build. A capability added after this glob ran is not in the
+    # list and does not need to be: it reaches a module only once a shim
+    # names its macro, and the shim is.
+    file(GLOB WASM_REACH_IN ${HERE}/plugin.json ${HERE}/*.c
+         ${HERE}/../../caps/*/capability.json
+         ${HERE}/../../caps/*/include/*_wasm.h)
     add_custom_command(
         OUTPUT ${DOC_H}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}
@@ -68,8 +77,8 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
                 -Wl,--export=plug_event -Wl,--export=plug_stop
                 -Wl,--export=plug_tick
                 -o ${WASM_OUT} ${WASM_SRC}
-        COMMAND python3 ${WASM_CHECK} ${WASM_OUT}
-        DEPENDS ${WASM_SRC} ${DOC_H} ${WASM_CHECK}
+        COMMAND python3 ${WASM_CHECK} check ${WASM_OUT} --plugin ${HERE}
+        DEPENDS ${WASM_SRC} ${DOC_H} ${WASM_CHECK} ${WASM_REACH_IN}
         COMMENT "wasi-sdk: clockmod.c -> clockmod.wasm"
         VERBATIM)
     add_custom_target(clock_face_wasm_module DEPENDS ${WASM_OUT})

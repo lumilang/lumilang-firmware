@@ -23,6 +23,15 @@ idf_component_register(
 # requirements, and add_custom_command does not exist there. Everything that
 # builds something has to sit behind this guard.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+    # What wasmcheck reads besides the module (PLG-63). Without these,
+    # dropping an entry from the shim's import table leaves ${WASM_OUT} up to
+    # date, the command never re-runs, and the stale pass stands until the
+    # next clean build. A capability added after this glob ran is not in the
+    # list and does not need to be: it reaches a module only once a shim
+    # names its macro, and the shim is.
+    file(GLOB WASM_REACH_IN ${HERE}/plugin.json ${HERE}/*.c
+         ${HERE}/../../caps/*/capability.json
+         ${HERE}/../../caps/*/include/*_wasm.h)
     add_custom_command(
         OUTPUT ${WASM_OUT}
         # --target=wasm32, -nostdlib: no libc, no WASI imports, no entry
@@ -37,8 +46,8 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
                 -Wl,--export=__heap_base -Wl,--export=__data_end
                 -Wl,--export=__stack_pointer
                 -o ${WASM_OUT} ${WASM_SRC}
-        COMMAND python3 ${WASM_CHECK} ${WASM_OUT}
-        DEPENDS ${WASM_SRC} ${WASM_CHECK}
+        COMMAND python3 ${WASM_CHECK} check ${WASM_OUT} --plugin ${HERE}
+        DEPENDS ${WASM_SRC} ${WASM_CHECK} ${WASM_REACH_IN}
         COMMENT "wasi-sdk: capsprobe.c -> capsprobe.wasm"
         VERBATIM)
     add_custom_target(wasm_caps_probe_module DEPENDS ${WASM_OUT})
