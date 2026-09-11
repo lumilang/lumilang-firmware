@@ -358,9 +358,17 @@ harness, where it runs against the doubles, and into
 `plugin/plugins/cap-contract`, a real firmware component that runs the same
 file against the real capabilities under QEMU:
 
-    python3 plugin/host/harness.py contract          # 35 cases, 0 failures
+    python3 plugin/host/harness.py contract          # 0 failures, total 51
     python3 plugin/plugc.py build cap-contract --name contract
-    espsim send CONTRACT                             # 25 run, 10 skipped, 0 failures
+    espsim send CONTRACT                             # 0 failures, total 51
+
+The two runs execute different subsets - the device cannot arrange a world the
+doubles can - so `checks` and `skipped` differ by construction and **`total`
+must not**. Two runs agreeing on the verdicts but not on the count are two
+different contracts, which is why both halves print the sum. Nothing compares
+them for you: the `time` block's skip count was simply missing and the device
+reported 47 against the host's 51, green on both sides, for as long as the
+device half would not compose at all. #493 is what would make that structural.
 
 That works because the interesting half of a capability's behaviour is the
 half that does not depend on the environment. "A response that does not fit is

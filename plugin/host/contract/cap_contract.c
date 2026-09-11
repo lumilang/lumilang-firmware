@@ -80,9 +80,29 @@ static void contract_tcp(void)
      * different: this must answer with an address or say the name is not
      * there, and it must not write into a buffer too small to hold one. */
     char addr[20] = "xx";
-    check("tcp", "a name that does not resolve is ESP_ERR_NOT_FOUND",
-          cap_tcp_resolve("no-such-host.invalid", addr, sizeof(addr))
-          == ESP_ERR_NOT_FOUND);
+    /* Two answers are correct here, and cap_tcp.h says so: ESP_ERR_NOT_FOUND
+     * when the name does not resolve, "or whatever cap_tcp_up() said if there
+     * is no link to resolve over". This asserted only the first, which is why
+     * it passed against the double - whose link is up by default - and failed
+     * on the first device that ever ran it: under QEMU there is no link at all
+     * (`cap.tcp: net link=none addr=0.0.0.0`), so tcp_posix.c:54-57 returns
+     * the link's own code, exactly as documented.
+     *
+     * The link selects between them rather than either being accepted: a
+     * capability that flattened a link fault into ESP_ERR_NOT_FOUND would pass
+     * an "either" assertion, and that flattening is what the https case below
+     * devotes a paragraph to catching. The cost is that cap_tcp_up() is read
+     * here and again inside cap_tcp_resolve(), so a board that associates
+     * between the two would fail a capability that behaved correctly. Neither
+     * tier can produce that - QEMU never has a link, and the double's link
+     * only changes when a case changes it - so it is recorded rather than
+     * designed around. */
+    esp_err_t link = cap_tcp_up();
+    esp_err_t resolved = cap_tcp_resolve("no-such-host.invalid", addr,
+                                         sizeof(addr));
+    check("tcp", "a name that does not resolve is ESP_ERR_NOT_FOUND, or the "
+                 "link's own code when there is no link to resolve over",
+          link == ESP_OK ? resolved == ESP_ERR_NOT_FOUND : resolved == link);
     check("tcp", "and nothing is left in the caller's buffer to mistake for one",
           addr[0] == '\0');
     check("tcp", "a buffer too small for an address is refused, not filled",
@@ -292,6 +312,8 @@ static void contract_time(void)
     /* Put the harness's scripted panel back, so a suite that runs this before
      * something else does not leave the capability empty. */
     fake_captime_waiting();
+#else
+    s_skipped += 4;   /* the four time cases above */
 #endif
 }
 
