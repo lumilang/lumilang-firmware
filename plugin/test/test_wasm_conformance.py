@@ -107,6 +107,16 @@ REGISTER = [
     # the check; counting suspensions is not, because a mis-scoped asyncify
     # returns a wrong number rather than trapping. @req PLG-64
     module("asyncify-probe", kind="suspend", probe="probe_hello:2,3=371"),
+    # The first module in the tree that waits on a CAPABILITY. It is `raw`
+    # rather than `suspend`: the suspend column drives the wait from the host
+    # side, and this module's two blocking verbs wait on a socket, which this
+    # tier has no peer for. What it is held to here is everything that does not
+    # need one - it loads, its exports are what its build line says, it is
+    # deterministic, it gives its memory back - plus the asyncify ratchet over
+    # its instrumented bytes, which is where a scope that quietly widened would
+    # show up. The waiting itself is asserted in test_qemu.py's `samsungwasm`,
+    # against a mock television on the other side of slirp. @req PLG-64
+    module("samsung-tv-wasm", kind="raw", probe="tv_alive:0,0=7301"),
     module("cap-contract", kind="none",
            why="native: it runs the capability contract against the real "
                "capabilities on the device and ships no module"),

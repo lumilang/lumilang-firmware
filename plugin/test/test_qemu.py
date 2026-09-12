@@ -211,6 +211,45 @@ CASES = {
         "absent": ["clock_time"],
         "pixels": [(4, 4, "#181008")],
     },
+    # samsung-tv's remote channel, hosted - and the first module in this tree
+    # that suspends on a REAL capability verb. `asyncify` above proved the
+    # mechanism against a probe whose blocking verb was a flag in the plugin;
+    # here the two verbs that wait are cap_ws_open and cap_ws_recv, declared
+    # blocking in cap_ws_wasm.h, and what they wait on is a socket.
+    #
+    # `helper` is a Samsung television, on the host side of slirp, which the
+    # guest reaches at 10.0.2.2. Nothing is served on :8002, on purpose: that
+    # is what puts the module through chan_open's TLS-to-plain downgrade, which
+    # is the decision the audit says cannot move into `websocket`. The set then
+    # says nothing for four seconds, the way one does while its owner is
+    # looking at the Allow prompt, so the module goes round its own
+    # thirty-second loop several times with nobody resident.
+    #
+    # The assertion is `result: 0` - paired - reached through more than one
+    # suspension, while every ask of tv_alive was answered. A native plugin
+    # holding this wait holds cap_wasm's worker, and therefore the UI task,
+    # for the whole of it. @req PLG-64
+    "samsungwasm": {
+        "set": ["samsung-tv-wasm"],
+        "link": "openeth",
+        "helper": ["plugin/test/mock_tv_chan.py", "--port", "8001",
+                   "--prompt", "4"],
+        "serial": [r'@@PLUG \{"id":"samsung-tv-wasm".*"started":true',
+                   r'@@TVWASMMEM \{"module":\d+,"open":true'],
+        "widgets": ["tvwasm_state", "tvwasm_note"],
+        "absent": ["calc_readout", "clock_time", "sonos_title"],
+        "pixels": [(4, 4, "#181008"), (315, 235, "#181008")],
+        "then": {
+            "send": "TVW OPEN 10.0.2.2",
+            "settle": 20,
+            "serial": [r'@@TVWASM \{"job":1,"result":0,'
+                       r'"report":\{"result":0,"chan":2,"opens":2,"recvs":\d+\},'
+                       r'"suspensions":([2-9]|\d\d+),'
+                       r'"answered_while_suspended":(\d+),"of":\2,'],
+            "widgets": ["tvwasm_state"],
+            "absent": ["calc_readout"],
+        },
+    },
     "sonos": {
         "set": ["sonos-remote"],
         "serial": [r'"count":2', r'"id":"upnp-av".*"kind":"library"',
@@ -256,8 +295,14 @@ def espsim(args, timeout=300):
     return sh(f"espsim {args}", timeout)
 
 
-def compose(name, ids):
-    r = sh(f"python3 {ROOT}/plugin/plugc.py build {' '.join(ids)} --name {name}")
+def compose(name, ids, link=None):
+    """Build the set. `link` is a case's PLUG_LINK, and it is a per-case choice
+    rather than the default because the OpenCores MAC is compiled in by it: a
+    case with nothing to talk to would carry the driver, the netif and lwIP's
+    DHCP client for no reason, and every case here but one has nothing to talk
+    to."""
+    pre = f"PLUG_LINK={link} " if link else ""
+    r = sh(f"{pre}python3 {ROOT}/plugin/plugc.py build {' '.join(ids)} --name {name}")
     if r.returncode != 0:
         return f"could not compose {name}: {r.stdout.strip()} {r.stderr.strip()}"
     return None
@@ -350,11 +395,66 @@ def near(got, want_hex):
     return all(abs(a - b) <= TOLERANCE for a, b in zip(got, want))
 
 
+def helper(case):
+    """The process a case needs on the host side of slirp, or None.
+
+    The guest reaches it at 10.0.2.2, which is what makes a case like
+    `samsungwasm` a real socket wait on a real peer rather than a timer the
+    test controls.
+    """
+    argv = case.get("helper")
+    if not argv:
+        return None
+    return subprocess.Popen([sys.executable, str(ROOT / argv[0])] + argv[1:],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+
+
 def check(name, case):
     fails = []
     t0 = time.time()
+    peer = helper(case)
+    try:
+        return _check(name, case, fails, t0)
+    finally:
+        if peer:
+            peer.terminate()
+            try:
+                peer.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                peer.kill()
+                peer.wait()
 
-    err = compose(name, case["set"])
+
+def _assert_screen(fails, name, log, serial_patterns, want_widgets, absent_widgets,
+                    then_send=None):
+    """The three checks a screen assertion always runs: serial, widgets
+    present, widgets absent. `then_send` is the command just sent, if this is
+    the post-`then` repeat of the same three checks - it only changes the
+    wording of a failure, not what is checked."""
+    prefix = f"after {then_send}, " if then_send else ""
+    for pattern in serial_patterns:
+        if not re.search(pattern, log):
+            fails.append(f"{name}: {prefix}serial never matched /{pattern}/")
+
+    names = {w.get("name") for w in tree()}
+    for want in want_widgets:
+        if want not in names:
+            if then_send:
+                fails.append(f"{name}: after {then_send}, no widget '{want}'")
+            else:
+                fails.append(f"{name}: no widget named '{want}' on screen")
+    for gone in absent_widgets:
+        if gone in names:
+            if then_send:
+                fails.append(f"{name}: after {then_send}, '{gone}' is still there")
+            else:
+                fails.append(f"{name}: '{gone}' is on screen and must not be")
+
+
+def _check(name, case, fails, t0):
+
+    err = compose(name, case["set"], case.get("link"))
     if err:
         return [err], time.time() - t0
     built = time.time()
@@ -364,17 +464,7 @@ def check(name, case):
         return [err], time.time() - t0
 
     log = serial(case.get("settle", 0))
-    for pattern in case["serial"]:
-        if not re.search(pattern, log):
-            fails.append(f"{name}: serial never matched /{pattern}/")
-
-    names = {w.get("name") for w in tree()}
-    for want in case["widgets"]:
-        if want not in names:
-            fails.append(f"{name}: no widget named '{want}' on screen")
-    for gone in case["absent"]:
-        if gone in names:
-            fails.append(f"{name}: '{gone}' is on screen and must not be")
+    _assert_screen(fails, name, log, case["serial"], case["widgets"], case["absent"])
 
     by_name = {w.get("name"): w.get("text", "") for w in tree()}
     for widget, want in case.get("texts", {}).items():
@@ -396,14 +486,13 @@ def check(name, case):
     then = case.get("then")
     if then:
         espsim(f"send {then['send']}")
-        time.sleep(1.5)
-        names = {w.get("name") for w in tree()}
-        for want in then["widgets"]:
-            if want not in names:
-                fails.append(f"{name}: after {then['send']}, no widget '{want}'")
-        for gone in then["absent"]:
-            if gone in names:
-                fails.append(f"{name}: after {then['send']}, '{gone}' is still there")
+        # `settle` here is the same idea as the case's own: the evidence a verb
+        # produces arrives after the verb is acknowledged, and for a case whose
+        # verb starts a wait, that is seconds later by construction.
+        time.sleep(then.get("settle", 1.5))
+        log = serial()
+        _assert_screen(fails, name, log, then.get("serial", []), then["widgets"],
+                       then["absent"], then_send=then["send"])
         espsim(f"shot {SHOTS / ('plug-' + name + '-next.png')}")
 
     return fails, (time.time() - t0, built - t0)

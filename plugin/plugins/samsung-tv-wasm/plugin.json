@@ -1,0 +1,55 @@
+{
+  "plugin": 1,
+  "id": "samsung-tv-wasm",
+  "version": "0.1.0",
+  "title": "TV channel",
+  "kind": "app",
+  "component": "samsung_tv_wasm",
+  "symbol": "samsung_tv_wasm_api",
+  "icon": "",
+  "summary": "samsung-tv's remote channel as a WebAssembly module: the first hosted plugin that suspends on a real capability verb instead of blocking the one interpreter every plugin shares.",
+  "requires": [
+    {
+      "cap": "wasm",
+      "range": "^0.2"
+    },
+    {
+      "cap": "websocket",
+      "range": "^1.0"
+    },
+    {
+      "cap": "control",
+      "range": "^1.0"
+    },
+    {
+      "cap": "samsung.proto",
+      "range": "^1.0"
+    }
+  ],
+  "provides": [],
+  "uses": [
+    {
+      "header": "esp_log.h",
+      "why": "The tag and level for this plugin's own diagnostics. Declared rather than free because a log line is exactly where a credential leaks (BIZ-4), so the list of plugins that can write one is worth being able to read. Nothing here logs a token or a channel path."
+    },
+    {
+      "header": "esp_system.h",
+      "why": "esp_get_free_heap_size(), read either side of opening the module so that what an asyncified module costs in RAM is a number in the log rather than an estimate carried over from a host-tier sweep (PLG-60)."
+    },
+    {
+      "header": "esp_timer.h",
+      "why": "esp_timer_get_time() for a monotonic microsecond clock. It is what separates the seconds the module was logically blocked waiting for the TV from the milliseconds the UI task was actually inside it, which is the whole claim #486 turns on. It reads a counter and changes nothing."
+    }
+  ],
+  "provenance": {
+    "origin": "generated",
+    "request": "#486 - drive samsung-tv to running as a WASM module on WAMR, starting from the three call sites research/samsung-tv-async-audit.md says must suspend",
+    "source": "plugin/plugins/samsung-tv-wasm",
+    "tested_against": [
+      "plugin/test/test_qemu.py",
+      "plugin/test/test_wasm_conformance.py"
+    ],
+    "note": "The module is samsung_tv.c's chan_open(), chan_hello() and send_key(), transcribed, and it is the audit's third bucket and nothing else: cap_ws_open at :8002 and :8001 and the cap_ws_recv inside the thirty-second pairing loop. WHAT IS NOT HERE, and why, because a partial port read as a whole one is the failure worth naming: discovery, the app catalogue, the volume read, wake-on-LAN, the reachability probe and the whole screen stay in the linked samsung-tv, because their capabilities have no module-facing header; `keep` has none either, so tv_pairing_apply runs on this side and the module reports the outcome rather than storing it; and tv_parse_hello runs on this side because it parses with cJSON and a module built --target=wasm32 -nostdlib has no libc for cJSON to be built against. The reason the rest cannot simply follow is arithmetic rather than effort: this channel alone is 8 of cap_wasm.h's 16 import slots, and the whole plugin's surface counted against the same five shapes is about 24. What it does not cover: a real television (no board is available), a certificate pin that changes mid-life, and two hosted plugins in one image, which PLG-62's last accept already records as not working."
+  },
+  "runtime_bounds": "linear memory of the module's own data - a 1 KiB message buffer, a 224-byte channel path and the 512-byte asyncify unwind buffer it declares itself - plus a 2 KiB module stack, held between the first tick() and stop(). It imports exactly eight host functions: six that are `websocket`'s, published by the capability itself, and two of this plugin's own. Two of the eight are declared blocking, so the module is asyncified for those two names and suspends across them; while it is suspended it holds its C shadow stack and its unwind buffer and nothing else, and the panel goes on rendering. The connection cap_ws opens on the module's behalf is handed to cap_wasm_track() the moment it exists, so cap_wasm's own teardown releases it when the module closes or traps - not the module, which cannot be trusted to close anything after a fault. That connection and the one call in flight are the two resources cap_wasm allows an app, which is why an open closes whatever was open before it starts."
+}

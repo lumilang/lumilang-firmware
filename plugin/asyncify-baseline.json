@@ -11,6 +11,10 @@
     "instrumented_bytes": 0,
     "code_bytes": 713
   },
+  "samsung-tv-wasm": {
+    "instrumented_bytes": 3194,
+    "code_bytes": 5094
+  },
   "wasm-add": {
     "instrumented_bytes": 0,
     "code_bytes": 14
