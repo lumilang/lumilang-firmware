@@ -24,10 +24,10 @@ findings in reviewdog's `-efm='%f:%l:%c: %m'`.
 THRESHOLDS: -l 2 -k 8 (minimum 2 lines, minimum 8 tokens).
 
 SCOPE: every `.c`/`.h`/`.inc`/`.py`/`.yaml`/`.yml` file `git ls-files`
-tracks, except `requirements/`/`research/` (prose, not code),
-`requirements.yml` (SKIP_FILES below says why a packed record file is a
-different exclusion from a prose tree) and `complexcheck.SKIP`'s
-vendored/generated directories, imported rather than retyped. `.inc` needs `--formats-exts` - jscpd's `c-header` format ships
+tracks, except `requirements/`/`research/` (prose, not code), the files in
+SKIP_FILES below (which says why) and `complexcheck.SKIP`'s
+vendored/generated directories, imported rather than retyped. `.inc` needs
+`--formats-exts` - jscpd's `c-header` format ships
 without it by default, confirmed by running jscpd on a `.inc` file with
 and without the mapping (the same gap `complexcheck.py` already records
 for lizard, same file split, #215).
@@ -75,19 +75,33 @@ SCOPE_EXTS = (".c", ".h", ".inc", ".py", ".yaml", ".yml")
 # so they don't belong in complexcheck.SKIP itself.
 SKIP = complexcheck.SKIP + ("requirements/", "research/")
 
-# Excluded by shape rather than by tree. The boundary here is record
-# PACKING, not file type. `requirements.yml` holds every register entry in
-# one file behind a fixed skeleton - `text:`, `depends_on:`, `status:`, a
-# blank line, the next `- id:` - so runs of two identical lines are produced
-# by the format and not by anybody pasting one. jscpd reports them as
-# duplicates correctly; they are simply not the thing CI-10 exists to catch,
-# and baselining each new one taught the ratchet to record duplication that
-# was never duplication (three register PRs in a row, #518).
+# Excluded per file, on shape AND churn - both halves are load-bearing, and
+# the obvious reading of either one alone is wrong.
 #
-# `benchmarks/*.yml` stays in scope and is the contrast that fixes the rule:
-# one record per file, so it never forms a run. A child register file added
-# under the register's `include:` is `requirements.yml`'s shape, not
-# benchmarks', and belongs in this tuple when one exists.
+# SHAPE: jscpd's yaml tokenizer compares STRUCTURE, not values. Two records
+# sharing a key skeleton match however different their scalars are -
+# `requirements.yml`'s `BIZ-4` at :562 pairs with `CI-4` at :1350 and
+# `REG-4` at :2753, with no two words in common. So a file holding more than
+# one record behind a fixed skeleton duplicates itself, and none of it is a
+# paste. The trap: checking a candidate file for repeated IDENTICAL lines
+# finds none and proves nothing.
+#
+# CHURN is why this is a tuple and not a rule about every packed file. The
+# tax falls on a PR that MOVES record boundaries, because that is what mints
+# new fingerprints and makes the ratchet demand a `record` - and each
+# `record` writes down duplication that was never duplication. Commits in 90
+# days: `requirements.yml` 256, `.github/workflows/build.yml` 76,
+# `boards/reference/esp32-display-pinmaps.yaml` 2, `benchmarks/*.yml` 1-2
+# each. Only the register is edited often enough for the cost to be
+# continuous - #518 is three consecutive register PRs paying it.
+#
+# The other packed files stay in scope deliberately. The pinmap's 761
+# self-pairs and benchmarks' 3 cross-file pairs were baselined once and sit
+# still. `build.yml`'s 99 are the ones worth keeping honest: a repeated CI
+# step block is exactly what CI-10 is for.
+#
+# A child register under the register's `include:` inherits its churn as
+# well as its shape, and belongs here.
 SKIP_FILES = ("requirements.yml",)
 
 MIN_LINES = 2
@@ -115,9 +129,9 @@ def _skipped(s, path_with_slash):
 
 
 def _in_scope(relpath):
-    p = "/" + relpath
     if relpath in SKIP_FILES:
         return False
+    p = "/" + relpath
     return relpath.endswith(SCOPE_EXTS) and not any(_skipped(s, p) for s in SKIP)
 
 
@@ -404,11 +418,12 @@ def _selftest_scope_excludes_prose_and_vendor():
             # longer segment name is not the `research/` prose tree.
             and _in_scope("unresearch/foo.py")
             and _in_scope("presearch/bar.py")
-            # SKIP_FILES, and the contrast that gives it its boundary: the
-            # register is excluded because it packs records, not because it
-            # is a .yml, so a one-record-per-file .yml stays in scope.
+            # SKIP_FILES is per file and does not follow from an
+            # extension: the register is out, and another packed .yml that
+            # is not in the tuple is still in scope.
             and not _in_scope("requirements.yml")
-            and _in_scope("benchmarks/wasm-closure-esp32c3.yml"))
+            and _in_scope("benchmarks/wasm-closure-esp32c3.yml")
+            and _in_scope("boards/reference/esp32-display-pinmaps.yaml"))
 
 
 def _selftest_extension_scope():
@@ -441,7 +456,7 @@ def cmd_selftest(_a):
          _selftest_efm_lines_parse_and_resolve),
         ("a baselined duplicate reduced to one copy", _selftest_catches_gone),
         ("requirements/, research/, requirements.yml and a vendored dir are "
-         "out of scope, and benchmarks/*.yml is not",
+         "out of scope; another packed .yml not in SKIP_FILES is not",
          _selftest_scope_excludes_prose_and_vendor),
         ("a non-scoped extension (.txt) is never in scope, .inc is",
          _selftest_extension_scope),
