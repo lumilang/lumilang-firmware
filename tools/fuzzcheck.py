@@ -19,7 +19,7 @@ their own checks rather than a file someone has to know to look for:
 
     luminode           panel/test/fuzz_luminode.py           panel/main/luminode.c -
                     the lumilang document parser (issue #258)
-    samsung_proto   plugin/test/fuzz_samsung_proto.py  plugin/plugins/samsung-tv/
+    samsung_proto   plugin/test/fuzz_samsung_proto.py  plugin/plugins/samsung-proto/
                     samsung_proto.c - bytes off a real network device
     ws_wire         plugin/test/fuzz_ws_wire.py         plugin/caps/cap_ws/ws_wire.c -
                     the websocket wire format test_ws_wire.c exercises

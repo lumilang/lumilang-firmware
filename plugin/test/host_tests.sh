@@ -114,8 +114,8 @@ if [ ! -f "$CJSON/cJSON.c" ]; then
     echo "test_samsung_proto needs cJSON: set IDF_PATH or CJSON_DIR" >&2
     exit 1
 fi
-$CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-tv/samsung_proto.c \
-    "$CJSON/cJSON.c" -I../plugins/samsung-tv/include -I"$CJSON"
+$CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-proto/samsung_proto.c \
+    "$CJSON/cJSON.c" -I../plugins/samsung-proto/include -I"$CJSON"
 run test_samsung_proto
 
 # The composer's bundle - N plugins in one module - read back as bytes and

@@ -9,7 +9,7 @@
 Also runnable, and preferred, through `tools/fuzzcheck.py`, the one entry
 point over this file and its two siblings - see that file for why.
 
-`plugin/plugins/samsung-tv/samsung_proto.c` is the file the plugin's own
+`plugin/plugins/samsung-proto/samsung_proto.c` is the file the plugin's own
 header calls out as parsing "bytes off a real network device" - a TV's
 websocket hello, its HTTP device-info body, and its SOAP volume/mute
 replies. It has a host correctness test (test_samsung_proto.c) but, before
@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT / "plugin" / "host"))
 
 import fuzz_seed  # noqa: E402
 
-PLUGIN_DIR = ROOT / "plugin" / "plugins" / "samsung-tv"
+PLUGIN_DIR = ROOT / "plugin" / "plugins" / "samsung-proto"
 SOURCES = [
     HERE / "fuzz_samsung_proto.c",
     PLUGIN_DIR / "samsung_proto.c",

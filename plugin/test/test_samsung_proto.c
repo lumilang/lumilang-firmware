@@ -13,9 +13,9 @@
  * IDF's own single file.
  *
  *     cc -Wall -Wextra -Werror -o test_samsung_proto test_samsung_proto.c \
- *        ../plugins/samsung-tv/samsung_proto.c \
+ *        ../plugins/samsung-proto/samsung_proto.c \
  *        $IDF_PATH/components/json/cJSON/cJSON.c \
- *        -I../plugins/samsung-tv/include -I$IDF_PATH/components/json/cJSON
+ *        -I../plugins/samsung-proto/include -I$IDF_PATH/components/json/cJSON
  *
  * What this does not prove: that the TV agrees. The key names are taken
  * from KEYS.md, the messages from samsung.py, and a TV that changed either

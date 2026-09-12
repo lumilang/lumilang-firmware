@@ -1,5 +1,5 @@
 /*
- * libFuzzer harness for samsung_proto.c - the Samsung TV plugin's decisions
+ * libFuzzer harness for samsung_proto.c - the Samsung protocol's decisions
  * about bytes that arrive from a real network device (the TV's websocket
  * "hello" messages, its HTTP device-info reply, and its SOAP volume/mute
  * replies).
