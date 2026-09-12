@@ -102,7 +102,13 @@ static esp_err_t link_start(void)
     phy_cfg.reset_gpio_num = -1;
 
     esp_eth_mac_t *mac = esp_eth_mac_new_openeth(&mac_cfg);
-    esp_eth_phy_t *phy = esp_eth_phy_new_dp83848(&phy_cfg);
+    /* Generic, not dp83848: ESP-IDF 6.0 moved the vendor PHY drivers to the
+     * Component Registry. PLUG_LINK=openeth is off by default, so naming one
+     * here broke only sets built WITH it - a compile error, not a link error -
+     * while ordinary builds stayed green and a set composed without it boots
+     * reporting `link=none addr=0.0.0.0`, which reads as an emulator with no
+     * network rather than as a capability that will not build. */
+    esp_eth_phy_t *phy = esp_eth_phy_new_generic(&phy_cfg);
     if (!mac || !phy) {
         return ESP_FAIL;
     }
