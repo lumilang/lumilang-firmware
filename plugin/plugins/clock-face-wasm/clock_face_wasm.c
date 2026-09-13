@@ -76,8 +76,6 @@ static const cap_wasm_host_t HOSTS[] = {
     { "plug_refresh", CAP_WASM_HOST_S, (void *) h_refresh },
     CAP_TIME_WASM_HOSTS,
 };
-_Static_assert(sizeof(HOSTS) / sizeof(HOSTS[0]) <= CAP_WASM_MAX_HOSTS,
-               "the import table is over cap_wasm's ceiling");
 
 /* Back on the calling task, once the module has returned. */
 static void flush(void)

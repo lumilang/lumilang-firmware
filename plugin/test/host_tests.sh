@@ -206,3 +206,11 @@ python3 test_wasm_conformance.py
 # across cycles.
 echo "== test_wasm_pushed_lifecycle"
 python3 test_wasm_pushed_lifecycle.py
+
+# PLG-62: cap_wasm_host()'s table is heap-allocated now, sized to the call
+# that built it, freed only once a later call has already registered its
+# replacement. Nothing above calls cap_wasm_host() more than once per
+# process; this does, three times, at three sizes, against the real
+# interpreter.
+echo "== test_cap_wasm_dynamic_hosts"
+python3 test_cap_wasm_dynamic_hosts.py

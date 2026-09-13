@@ -83,9 +83,9 @@ esp_err_t cap_wasm_up(void);
  * a module handle; the runtime bounds-checks every string and buffer against
  * the module's own memory before any of these five is reached, so a module
  * cannot use an import to hand the host an address outside itself. Every one
- * is still a concrete, named entry in the same ≤16-slot table
- * cap_wasm_host() publishes below - this widens what a call can say, not
- * what a module may call. */
+ * is still a concrete, named entry in the table cap_wasm_host() publishes
+ * below, sized to exactly what this call asks for - this widens what a call
+ * can say, not what a module may call. */
 typedef void    (*cap_wasm_host_v_fn)(void);
 typedef void    (*cap_wasm_host_s_fn)(const char *s);
 typedef int32_t (*cap_wasm_host_i_fn)(void);
@@ -136,22 +136,43 @@ typedef struct {
     void                *fn;     /* the cap_wasm_host_*_fn matching `kind` */
 } cap_wasm_host_t;
 
-/* The most entries one table may carry, plus the implicit cap_wasm_text. A
- * table assembled by concatenating a capability's own entries (cap_time_wasm.h
- * and whatever follows it) is where this count is easiest to cross without
- * noticing, so it is a number a shim can _Static_assert against rather than
- * prose plus a runtime refusal.
+/* A design-discipline threshold, not a limit anything refuses at: past this
+ * many entries (not counting the implicit cap_wasm_text), cap_wasm_host()
+ * logs a one-time warning rather than a refusal, naming the count and the
+ * first import; wasmcheck.py's build-time check reads this same number and
+ * warns the same way, naming which capability contributed how much. Both
+ * exist so a table this size is noticed before a real board, not so it is
+ * blocked - see cap_wasm_host()'s own comment for why nothing sizes an array
+ * against it any more.
  *
- * It is also a budget, and a tight one: `time` costs three of the sixteen, and
- * a plugin needing eight capabilities on the same scale does not fit. Raising
- * it is a decision about s_natives[] and not a constant to nudge - see PLG-62
- * and the all-WAMR chain it belongs to. @req PLG-62 */
-#define CAP_WASM_MAX_HOSTS 16
+ * Was a hard ceiling sizing a fixed s_natives[MAX_HOST + 1] until
+ * 2026-09-13, raised once already (16 -> 64, 2026-09-12) and still too
+ * tight for the same reason a second time: `time` (3) + `websocket` (6) +
+ * `keep` (6) + `wol` (1) + `ssdp` (3) + `https` (4) = 23, summed from the
+ * real CAP_*_WASM_HOSTS macros of every capability with a module-facing
+ * bridge merged or in review that date, plus a plugin's own verbs, already
+ * presses close to a fixed 64. A fixed array only postpones the same wall a
+ * second time; cap_wasm_host() now allocates exactly n + 1 NativeSymbol
+ * entries per call, so the table costs exactly what the registering
+ * plugin's own table needs and not a ceiling every image pays regardless of
+ * use. NativeSymbol is four pointers - `symbol`, `func_ptr`, `signature`,
+ * `attachment` (WAMR 2.4.0's lib_export.h) - 16 bytes on this 32-bit
+ * target, so what a table now costs is exactly `(n + 1) * 16` bytes rather
+ * than a fixed 1,040. 64 stays as real headroom over the 23-25 measured
+ * above - the point past which a plugin is asked to notice its own size,
+ * not a limit anything still enforces. @req PLG-62 */
+#define CAP_WASM_MAX_HOSTS 64
 
-/* Publish the import table. Call once, before opening anything; the table
- * must outlive the runtime, so it wants to be static. Registering twice
- * replaces the first table rather than adding to it, because two tables would
- * make "what can a module reach" a question with two answers. */
+/* Publish the import table. Call once, before opening anything.
+ * cap_wasm_host() allocates its own copy, sized to `n`, and this - not a
+ * static array - is what "must outlive the runtime" now means:
+ * wasm_export.h's own words are that once registered "the array is owned by
+ * the library" and "must be used forever", not copied, so the allocation is
+ * released only once superseded by a later one that registered
+ * successfully. Registering twice replaces the first table rather than
+ * adding to it, because two tables would make "what can a module reach" a
+ * question with two answers - in practice this runs once: one composed
+ * image registers one table. */
 esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n);
 
 /* ------------------------------------------------------------------ opening */

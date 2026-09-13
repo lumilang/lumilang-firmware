@@ -291,17 +291,20 @@ static void acct_free(mem_alloc_usage_t usage, void *p)
 
 /* ---- imports ---------------------------------------------------------- */
 
-/* The host functions a module may call, in WAMR's shape. The table has to
- * outlive every instance, so it is static rather than built per open.
+/* The host functions a module may call, in WAMR's shape. wasm_export.h is
+ * explicit that once wasm_runtime_register_natives() succeeds "the array is
+ * owned by the library" and "must be used forever" - not copied - so this
+ * cannot be a stack or per-call local. It used to be static, sized to a
+ * fixed CAP_WASM_MAX_HOSTS ceiling every image paid whether or not a plugin
+ * came near it; cap_wasm_host() now allocates it, sized to exactly what
+ * *this* call asks for (n + 1), and only cap_wasm_host() ever assigns it.
  *
  * There are two trampolines and not one per import, because the caller's
  * function travels in NativeSymbol's `attachment` and comes back out of
  * wasm_runtime_get_function_attachment(). That is what lets this file publish
  * an import surface it knows nothing about: cap_wasm has never heard of
  * plug_refresh, and does not need to. */
-#define MAX_HOST CAP_WASM_MAX_HOSTS
-static NativeSymbol s_natives[MAX_HOST + 1];   /* +1 for cap_wasm_text */
-static size_t       s_natives_n;
+static NativeSymbol *s_natives;      /* this plugin's own table, heap-owned */
 
 /* The verb being delivered, for the length of one call into a module.
  *
@@ -408,62 +411,121 @@ static int32_t h_buf(wasm_exec_env_t env, char *buf, uint32_t cap)
     return f(buf, cap);
 }
 
+/* Past CAP_WASM_MAX_HOSTS, name it once rather than on every call - a
+ * design-discipline signal, not a fault, so it does not want repeating. */
+static bool s_hosts_warned;
+
+/* One slot filled from `entry`'s own kind; false for a NULL name/fn or a
+ * kind not among the five cap_wasm_host_t supports. Split out of
+ * cap_wasm_host() so the switch's five cases - inherent to the shapes, not
+ * to the allocate/register/replace sequence around it - are not charged
+ * against that function's own complexity. */
+static bool fill_native(NativeSymbol *slot, const cap_wasm_host_t *entry)
+{
+    if (!entry->name || !entry->fn) {
+        return false;
+    }
+    slot->symbol     = entry->name;
+    slot->attachment = entry->fn;
+    /* The shape, with PLG-64's CAP_WASM_BLOCKS taken off: whether a verb
+     * waits is read by the build, not here, and a table entry that says so
+     * must still resolve to one of the five. @req PLG-64 */
+    switch (CAP_WASM_HOST_SHAPE(entry->kind)) {
+    case CAP_WASM_HOST_V:
+        slot->func_ptr = (void *) h_v;
+        slot->signature = "()";
+        return true;
+    case CAP_WASM_HOST_S:
+        slot->func_ptr = (void *) h_s;
+        slot->signature = "($)";
+        return true;
+    case CAP_WASM_HOST_I:
+        slot->func_ptr = (void *) h_i;
+        slot->signature = "()i";
+        return true;
+    case CAP_WASM_HOST_SI:
+        slot->func_ptr = (void *) h_si;
+        slot->signature = "($)i";
+        return true;
+    case CAP_WASM_HOST_BUF:
+        slot->func_ptr = (void *) h_buf;
+        slot->signature = "(*~)i";
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* n + 1 slots from `tab`, the last one always cap_wasm_text; false (leaving
+ * `fresh` to its caller to free) on the first entry fill_native() refuses. */
+static bool fill_natives(NativeSymbol *fresh, const cap_wasm_host_t *tab, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (!fill_native(&fresh[i], &tab[i])) {
+            return false;
+        }
+    }
+    fresh[n].symbol     = "cap_wasm_text";
+    fresh[n].func_ptr   = (void *) h_text;
+    fresh[n].signature  = "(*~)i";
+    fresh[n].attachment = NULL;
+    return true;
+}
+
 esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n)
 {
-    if (!tab || n > MAX_HOST) {
+    if (!tab) {
         return ESP_ERR_INVALID_ARG;
+    }
+    /* The only hard bound left: n + 1 has to fit the uint32_t
+     * wasm_runtime_register_natives() takes, which is tighter on every
+     * target this builds for than the size_t allocation below. Nothing
+     * plausible reaches it - CAP_WASM_MAX_HOSTS logs a warning at 64 - but a
+     * table so large it wraps refuses instead of allocating something
+     * smaller than it asked for. */
+    if (n > UINT32_MAX - 1) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (n > CAP_WASM_MAX_HOSTS && !s_hosts_warned) {
+        s_hosts_warned = true;
+        ESP_LOGW(TAG, "an import table asks for %u host verb(s) (first "
+                 "'%s'), over the %u CAP_WASM_MAX_HOSTS design threshold. "
+                 "Not refused - see cap_wasm.h - but a table this size is "
+                 "worth a second look.", (unsigned) n, tab[0].name ? tab[0].name : "?",
+                 (unsigned) CAP_WASM_MAX_HOSTS);
     }
     if (cap_wasm_up() != ESP_OK) {
         return ESP_FAIL;
     }
-    for (size_t i = 0; i < n; i++) {
-        if (!tab[i].name || !tab[i].fn) {
-            return ESP_ERR_INVALID_ARG;
-        }
-        s_natives[i].symbol     = tab[i].name;
-        s_natives[i].attachment = tab[i].fn;
-        /* The shape, with PLG-64's CAP_WASM_BLOCKS taken off: whether a verb
-         * waits is read by the build, not here, and a table entry that says
-         * so must still resolve to one of the five. @req PLG-64 */
-        switch (CAP_WASM_HOST_SHAPE(tab[i].kind)) {
-        case CAP_WASM_HOST_V:
-            s_natives[i].func_ptr = (void *) h_v;
-            s_natives[i].signature = "()";
-            break;
-        case CAP_WASM_HOST_S:
-            s_natives[i].func_ptr = (void *) h_s;
-            s_natives[i].signature = "($)";
-            break;
-        case CAP_WASM_HOST_I:
-            s_natives[i].func_ptr = (void *) h_i;
-            s_natives[i].signature = "()i";
-            break;
-        case CAP_WASM_HOST_SI:
-            s_natives[i].func_ptr = (void *) h_si;
-            s_natives[i].signature = "($)i";
-            break;
-        case CAP_WASM_HOST_BUF:
-            s_natives[i].func_ptr = (void *) h_buf;
-            s_natives[i].signature = "(*~)i";
-            break;
-        default:
-            return ESP_ERR_INVALID_ARG;
-        }
+    /* Sized to exactly what this call asks for - n entries plus the one
+     * cap_wasm_text below - not to a fixed ceiling every image paid for
+     * regardless of use. */
+    NativeSymbol *fresh = calloc(n + 1, sizeof(*fresh));
+    if (!fresh) {
+        return ESP_ERR_NO_MEM;
     }
-    s_natives[n].symbol     = "cap_wasm_text";
-    s_natives[n].func_ptr   = (void *) h_text;
-    s_natives[n].signature  = "(*~)i";
-    s_natives[n].attachment = NULL;
-    n++;
-    s_natives_n = n;
+    if (!fill_natives(fresh, tab, n)) {
+        free(fresh);
+        return ESP_ERR_INVALID_ARG;
+    }
+    size_t total = n + 1;
     /* "env" is the module name clang gives an undeclared import, so a module
      * writes `extern void plug_refresh(const char *);` and nothing else. */
-    if (!wasm_runtime_register_natives("env", s_natives, (uint32_t) n)) {
+    if (!wasm_runtime_register_natives("env", fresh, (uint32_t) total)) {
         ESP_LOGE(TAG, "the runtime refused the import table");
+        free(fresh);
         return ESP_FAIL;
     }
+    /* Registered: WAMR now owns `fresh` and will use it for as long as "env"
+     * stays registered - wasm_export.h's own words are "the array can be
+     * used forever". Only now, with a new table safely in place, is the
+     * previous one - already superseded, per this file's own "registering
+     * twice replaces" rule below - freed. In practice this never runs twice:
+     * one composed image registers one table, once. */
+    free(s_natives);
+    s_natives = fresh;
     ESP_LOGI(TAG, "%u host imports published (%u asked for, plus cap_wasm_text)",
-             (unsigned) n, (unsigned) (n - 1));
+             (unsigned) total, (unsigned) n);
     return ESP_OK;
 }
 

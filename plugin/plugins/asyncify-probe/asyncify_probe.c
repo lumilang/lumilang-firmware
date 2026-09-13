@@ -108,8 +108,6 @@ static int32_t h_wait(const char *what)
 static const cap_wasm_host_t HOSTS[] = {
     { "probe_wait", CAP_WASM_HOST_SI | CAP_WASM_BLOCKS, (void *) h_wait },
 };
-_Static_assert(sizeof(HOSTS) / sizeof(HOSTS[0]) <= CAP_WASM_MAX_HOSTS,
-               "the import table is over cap_wasm's ceiling");
 
 /* ---- the screen ------------------------------------------------------- */
 

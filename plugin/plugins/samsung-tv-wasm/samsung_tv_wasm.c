@@ -142,8 +142,6 @@ static const cap_wasm_host_t HOSTS[] = {
     { "cap_keep_set_secret",    CAP_WASM_HOST_SI,
       (void *) cap_keep_wasm_set_secret },
 };
-_Static_assert(sizeof(HOSTS) / sizeof(HOSTS[0]) <= CAP_WASM_MAX_HOSTS,
-               "the import table is over cap_wasm's ceiling");
 
 /* ------------------------------------------------------------- the screen */
 

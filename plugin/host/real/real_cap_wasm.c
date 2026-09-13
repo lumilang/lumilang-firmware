@@ -25,10 +25,12 @@
  * @mirrors plugin/caps/cap_wasm/cap_wasm.c
  *   cap_wasm_up            idempotent, and answers ESP_FAIL when the runtime
  *                          will not initialise
- *   cap_wasm_host          refuses a NULL table, a NULL name or fn in it, and
- *                          more than sixteen entries, with
- *                          ESP_ERR_INVALID_ARG; ESP_FAIL when the runtime is
- *                          not up. Publishes cap_wasm_text alongside whatever
+ *   cap_wasm_host          refuses a NULL table or a NULL name or fn in it
+ *                          with ESP_ERR_INVALID_ARG; ESP_FAIL when the
+ *                          runtime is not up. Over CAP_WASM_MAX_HOSTS
+ *                          entries logs a warning once and registers anyway
+ *                          - a design-discipline signal, not a refusal.
+ *                          Publishes cap_wasm_text alongside whatever
  *                          it was handed, under the module name "env", with
  *                          the same five WAMR signatures - "()", "($)",
  *                          "()i", "($)i" and "(*~)i" (PLG-38's three
@@ -98,8 +100,11 @@ static bool s_up;
 
 /* ---- imports ---------------------------------------------------------- */
 
-#define MAX_HOST 16
-static NativeSymbol s_natives[MAX_HOST + 1];   /* +1 for cap_wasm_text */
+/* Mirrors cap_wasm.c's own s_natives: heap-allocated by cap_wasm_host(),
+ * sized to exactly what that call asks for, rather than a fixed array a
+ * literal here would have to be kept in step with by hand. */
+static NativeSymbol *s_natives;
+static bool          s_hosts_warned;   /* cap_wasm.c's own "say it once" */
 
 /* The verb being delivered, for the length of one call into a module. A file
  * static for the same reason it is one on the device: there is one call in
@@ -191,56 +196,98 @@ esp_err_t cap_wasm_up(void)
     return ESP_OK;
 }
 
+/* One slot filled from `entry`'s own kind; false for a NULL name/fn or a
+ * kind not among the five cap_wasm_host_t supports. Split out of
+ * cap_wasm_host() - cap_wasm.c does the same and for the same reason - so
+ * the switch's five cases are not charged against that function's own
+ * complexity. */
+static bool fill_native(NativeSymbol *slot, const cap_wasm_host_t *entry)
+{
+    if (!entry->name || !entry->fn) {
+        return false;
+    }
+    slot->symbol     = entry->name;
+    slot->attachment = entry->fn;
+    /* The shape, with PLG-64's CAP_WASM_BLOCKS taken off - cap_wasm.c
+     * does the same and for the same reason. @req PLG-64 */
+    switch (CAP_WASM_HOST_SHAPE(entry->kind)) {
+    case CAP_WASM_HOST_V:
+        slot->func_ptr = (void *) h_v;
+        slot->signature = "()";
+        return true;
+    case CAP_WASM_HOST_S:
+        slot->func_ptr = (void *) h_s;
+        slot->signature = "($)";
+        return true;
+    case CAP_WASM_HOST_I:
+        slot->func_ptr = (void *) h_i;
+        slot->signature = "()i";
+        return true;
+    case CAP_WASM_HOST_SI:
+        slot->func_ptr = (void *) h_si;
+        slot->signature = "($)i";
+        return true;
+    case CAP_WASM_HOST_BUF:
+        slot->func_ptr = (void *) h_buf;
+        slot->signature = "(*~)i";
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* n + 1 slots from `tab`, the last one always cap_wasm_text; false (leaving
+ * `fresh` to its caller to free) on the first entry fill_native() refuses. */
+static bool fill_natives(NativeSymbol *fresh, const cap_wasm_host_t *tab, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (!fill_native(&fresh[i], &tab[i])) {
+            return false;
+        }
+    }
+    fresh[n].symbol     = "cap_wasm_text";
+    fresh[n].func_ptr   = (void *) h_text;
+    fresh[n].signature  = "(*~)i";
+    fresh[n].attachment = NULL;
+    return true;
+}
+
 esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n)
 {
-    if (!tab || n > MAX_HOST) {
+    if (!tab) {
         return ESP_ERR_INVALID_ARG;
+    }
+    if (n > UINT32_MAX - 1) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (n > CAP_WASM_MAX_HOSTS && !s_hosts_warned) {
+        s_hosts_warned = true;
+        fprintf(stderr, "cap.wasm: an import table asks for %u host verb(s) "
+                "(first '%s'), over the %u CAP_WASM_MAX_HOSTS design "
+                "threshold. Not refused - see cap_wasm.h.\n", (unsigned) n,
+                tab[0].name ? tab[0].name : "?", (unsigned) CAP_WASM_MAX_HOSTS);
     }
     if (cap_wasm_up() != ESP_OK) {
         return ESP_FAIL;
     }
-    for (size_t i = 0; i < n; i++) {
-        if (!tab[i].name || !tab[i].fn) {
-            return ESP_ERR_INVALID_ARG;
-        }
-        s_natives[i].symbol     = tab[i].name;
-        s_natives[i].attachment = tab[i].fn;
-        /* The shape, with PLG-64's CAP_WASM_BLOCKS taken off - cap_wasm.c
-         * does the same and for the same reason. @req PLG-64 */
-        switch (CAP_WASM_HOST_SHAPE(tab[i].kind)) {
-        case CAP_WASM_HOST_V:
-            s_natives[i].func_ptr = (void *) h_v;
-            s_natives[i].signature = "()";
-            break;
-        case CAP_WASM_HOST_S:
-            s_natives[i].func_ptr = (void *) h_s;
-            s_natives[i].signature = "($)";
-            break;
-        case CAP_WASM_HOST_I:
-            s_natives[i].func_ptr = (void *) h_i;
-            s_natives[i].signature = "()i";
-            break;
-        case CAP_WASM_HOST_SI:
-            s_natives[i].func_ptr = (void *) h_si;
-            s_natives[i].signature = "($)i";
-            break;
-        case CAP_WASM_HOST_BUF:
-            s_natives[i].func_ptr = (void *) h_buf;
-            s_natives[i].signature = "(*~)i";
-            break;
-        default:
-            return ESP_ERR_INVALID_ARG;
-        }
+    NativeSymbol *fresh = calloc(n + 1, sizeof(*fresh));
+    if (!fresh) {
+        return ESP_ERR_NO_MEM;
     }
-    s_natives[n].symbol     = "cap_wasm_text";
-    s_natives[n].func_ptr   = (void *) h_text;
-    s_natives[n].signature  = "(*~)i";
-    s_natives[n].attachment = NULL;
-    n++;
-    if (!wasm_runtime_register_natives("env", s_natives, (uint32_t) n)) {
+    if (!fill_natives(fresh, tab, n)) {
+        free(fresh);
+        return ESP_ERR_INVALID_ARG;
+    }
+    size_t total = n + 1;
+    if (!wasm_runtime_register_natives("env", fresh, (uint32_t) total)) {
         fprintf(stderr, "cap.wasm: the runtime refused the import table\n");
+        free(fresh);
         return ESP_FAIL;
     }
+    /* Registered: see cap_wasm.c's own comment for why the previous
+     * allocation, if any, is only freed now. */
+    free(s_natives);
+    s_natives = fresh;
     return ESP_OK;
 }
 

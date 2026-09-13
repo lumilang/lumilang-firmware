@@ -84,6 +84,7 @@ import subprocess
 import sys
 import tempfile
 from collections import deque
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -292,6 +293,24 @@ CAPS = Path(__file__).resolve().parent / "caps"
 # test counting a module's imports should expect that one on top of what the
 # manifest declares." This is that test, and this is that one.
 ALWAYS = {"cap_wasm_text"}
+
+# CAP_WASM_MAX_HOSTS itself. Read out of cap_wasm.h rather than repeated as a
+# second number here: a copy of the ceiling that has to be kept in step by
+# hand is exactly the class of bug this file exists to catch everywhere else.
+@lru_cache(maxsize=None)
+def max_hosts(caps=CAPS):
+    """CAP_WASM_MAX_HOSTS, read out of cap_wasm.h under `caps` - the same
+    root cap_hosts() reads capabilities from, so a fixture tree that
+    substitutes its own capabilities substitutes its own ceiling too rather
+    than silently checking against the real tree's. Cached: the header
+    cannot change within one run, and this is read once per module checked."""
+    path = Path(caps) / "cap_wasm" / "include" / "cap_wasm.h"
+    m = re.search(r"#\s*define\s+CAP_WASM_MAX_HOSTS\s+(\d+)",
+                 uncomment(path.read_text()))
+    if not m:
+        raise Unreadable(f"{path} defines no CAP_WASM_MAX_HOSTS, and that is "
+                         f"the number a table's size is checked against")
+    return int(m.group(1))
 
 # The module every import must come from. WAMR registers the table under
 # `env`; an import from anywhere else is a module built against a runtime
@@ -505,6 +524,34 @@ def declared(plugdirs, macros):
     return "+".join(ids), required, published, from_caps, blocking
 
 
+def _ceiling_warning(pid, published, from_caps, caps):
+    """[] or one warning: `published` over CAP_WASM_MAX_HOSTS, naming the
+    count, the plugin's own share, each contributing capability's, and by
+    how much the total is over. Split out of reach() so that function's own
+    branching stays legible - this is the one check in it that only warns.
+    """
+    ceiling = max_hosts(caps)
+    if len(published) <= ceiling:
+        return []
+    cap_owned = {n for names in from_caps.values() for n in names}
+    own = len(published - cap_owned)
+    counts = sorted(((cap, len(set(names))) for cap, names in from_caps.items()),
+                    key=lambda kv: -kv[1])
+    by_cap = ", ".join(f"{count} from `{cap}`" for cap, count in counts)
+    # A warning and not a problem: cap_wasm_host() no longer sizes a fixed
+    # array against CAP_WASM_MAX_HOSTS, so there is nothing left for a
+    # refusal here to protect - see cap_wasm.h. What stays is the same
+    # informational value, at the tier that runs before any board.
+    return [
+        f"{pid}'s import table publishes {len(published)} entries "
+        f"({own} its own" + (f", {by_cap}" if by_cap else "") + "), "
+        f"over CAP_WASM_MAX_HOSTS ({ceiling}) by "
+        f"{len(published) - ceiling}. Not refused - cap_wasm_host() "
+        f"allocates its table to fit rather than a fixed size - but a "
+        f"table this size is worth a second look: drop a capability "
+        f"this module does not need, or split it into two plugins."]
+
+
 def reach(plugdirs, imported, caps=CAPS):
     """What the module asks for against what its plugin publishes.
 
@@ -514,13 +561,16 @@ def reach(plugdirs, imported, caps=CAPS):
     unchanged. A standalone module is that with one member.
 
     `imported` is the set of names from the module's own import section.
-    Returns (problems, summary).
+    Returns (problems, warnings, summary): `problems` refuses the build,
+    `warnings` does not - see the CAP_WASM_MAX_HOSTS check below for the one
+    thing in this file that only warns.
     """
     macros = cap_hosts(caps)
     owner = {n: cap for cap, pairs in macros.values() for n in names_of(pairs)}
     pid, required, published, from_caps, _ = declared(plugdirs, macros)
 
     problems = []
+    warnings = []
     for cap in sorted(from_caps):
         if cap not in required:
             problems.append(
@@ -552,10 +602,12 @@ def reach(plugdirs, imported, caps=CAPS):
             f"permission model, so an entry no module calls is reach nobody "
             f"meant to renew; drop it from {pid}'s table.")
 
+    warnings += _ceiling_warning(pid, published, from_caps, caps)
+
     n = len(imported)
     detail = ", ".join(f"{len(v)} from `{k}`" for k, v in sorted(from_caps.items()))
-    return problems, (f"{n} import(s), all published by {pid}"
-                      + (f" ({detail})" if detail else ""))
+    return problems, warnings, (f"{n} import(s), all published by {pid}"
+                                + (f" ({detail})" if detail else ""))
 
 
 # -------------------------------------------------------------------- check --
@@ -923,26 +975,30 @@ def cmd_overhead(a):
 
 
 def check(module, plugdirs, caps=CAPS):
-    """(problems, summary) for one module. No output, no exit.
+    """(problems, warnings, summary) for one module. No output, no exit.
 
-    The summary is only ever printed on an empty `problems`, so it may assume
-    what an empty list has already established.
+    `problems` is what refuses the build; `warnings` is printed but never
+    refuses it - today that is only the CAP_WASM_MAX_HOSTS check inside
+    reach(). The summary is only ever printed on an empty `problems`, so it
+    may assume what an empty list has already established.
     """
     m = decode(Path(module).read_bytes())
     problems = list(m.problems)
+    warnings = []
     more, imported = imported_names(m.imps)
     problems += more + memory_problems(m.mems, m.names, m.used)
     try:
-        more, said = reach(plugdirs, imported, caps)
+        more, more_warn, said = reach(plugdirs, imported, caps)
         problems += more + built_to_suspend(m, blocking_imports(plugdirs,
                                                                 imported, caps))
+        warnings += more_warn
     except Unreadable as e:
         problems += [str(e)]
         said = ""
     if problems:
-        return problems, ""
-    return [], (f"one fixed memory of {m.mems[0][0]} page(s), aux globals "
-                f"exported, no memory.grow; {said}")
+        return problems, warnings, ""
+    return [], warnings, (f"one fixed memory of {m.mems[0][0]} page(s), aux "
+                          f"globals exported, no memory.grow; {said}")
 
 
 # ----------------------------------------------------------------- asyncify --
@@ -1076,7 +1132,9 @@ def cmd_asyncify(a):
 
 
 def cmd_check(a):
-    problems, summary = check(a.module, a.plugin)
+    problems, warnings, summary = check(a.module, a.plugin)
+    for w in warnings:
+        print(f"wasmcheck: {a.module}: warning: {w}", file=sys.stderr)
     if problems:
         print(f"wasmcheck: {a.module}", file=sys.stderr)
         for p in problems:
@@ -1154,6 +1212,9 @@ def _wasm(path, imps=(), env=ENV, mem=(1, 1), exps=AUX, code=END,
     path.write_bytes(b"\0asm\x01\0\0\0" + b"".join(parts))
     return path
 
+
+# Deliberately not the real tree's CAP_WASM_MAX_HOSTS - see _fixtures().
+FIXTURE_MAX_HOSTS = 8
 
 CAP_JSON = """{
   "capability": 1, "name": "fake", "version": "1.0.0",
@@ -1311,6 +1372,14 @@ def _fixtures(d, cap_json=CAP_JSON, cap_h=CAP_H):
     if cap_h is not None:
         (cap / "cap_fake_wasm.h").write_text(cap_h)
     (d / "plug").mkdir()
+    # A fixture-only CAP_WASM_MAX_HOSTS, deliberately not the real tree's:
+    # proves max_hosts(caps) actually reads under `caps` rather than always
+    # the real cap_wasm.h, the same way every other rule here is checked
+    # against a scratch capability rather than the real ones.
+    wasm_inc = d / "caps" / "cap_wasm" / "include"
+    wasm_inc.mkdir(parents=True)
+    (wasm_inc / "cap_wasm.h").write_text(
+        f"#define CAP_WASM_MAX_HOSTS {FIXTURE_MAX_HOSTS}\n")
     return d / "caps", d / "plug"
 
 
@@ -1334,10 +1403,26 @@ def _problems(mod, plug, caps):
     break turns into a crash has to read as a failing case here, not as a
     selftest that stopped.
     """
+    return _check_safe(mod, plug, caps)[0]
+
+
+def _warnings(mod, plug, caps):
+    """check()'s warnings - the CAP_WASM_MAX_HOSTS check's own list, which
+    passing modules may still carry. [] on an escaped exception: _problems()
+    is what turns that into a failing case."""
+    return _check_safe(mod, plug, caps)[1]
+
+
+def _check_safe(mod, plug, caps):
+    """(problems, warnings) for one check(), with an escaped exception
+    counted as a problem. The one place either _problems() or _warnings()
+    actually calls check() - a caller wanting both, like _ceiling_checks(),
+    takes this directly instead of running the same check() twice."""
     try:
-        return check(mod, [plug], caps)[0]
+        problems, warnings, _ = check(mod, [plug], caps)
+        return problems, warnings
     except Exception as e:                                  # noqa: BLE001
-        return [f"{type(e).__name__}: {e}"]
+        return [f"{type(e).__name__}: {e}"], []
 
 
 def _selftest_checks(d):
@@ -1420,6 +1505,51 @@ def _selftest_checks(d):
     out += _capability_checks(d, clean)
     out += _blocking_checks(d)
     out += _suspend_checks(d)
+    out += _ceiling_checks(d)
+    return out
+
+
+def _ceiling_checks(d):
+    """PLG-62's own soft ceiling: a table over CAP_WASM_MAX_HOSTS is named
+    here, at the count a plugin author can act on, but it is a warning
+    now and not a refusal - cap_wasm_host() allocates its table to fit
+    rather than sizing a fixed array against this number, so there is
+    nothing left for a build-time refusal to protect. The informational
+    value stays: which capabilities contributed how much."""
+    caps, plug = _fixtures(d / "ceiling", CAP_JSON, CAP_H)
+    ceiling = max_hosts(caps)
+    out = []
+
+    def table_and_imports(own, add_fake=False):
+        """`own` entries of this plugin's own, plus `fake`'s two if asked -
+        the caller states the own count directly rather than a total this
+        derived a count back out of."""
+        table = "".join(f'    {{ "h{i}", CAP_WASM_HOST_V, (void *) h }},\n'
+                        for i in range(own))
+        imps = [f"h{i}" for i in range(own)]
+        if add_fake:
+            table += "    CAP_FAKE_WASM_HOSTS,\n"
+            imps += ["cap_fake_now", "cap_fake_text"]
+        return table, imps
+
+    table, imps = table_and_imports(ceiling)
+    _plugin(plug, table, requires=("wasm",))
+    mod = _wasm(d / "at-ceiling.wasm", imps=imps + ["cap_wasm_text"])
+    problems, warnings = _check_safe(mod, plug, caps)
+    out.append(("a table at exactly the ceiling passes with no warning",
+               not problems and not warnings))
+
+    # ceiling + 1 total: `fake`'s two plus ceiling - 1 of this plugin's own.
+    table, imps = table_and_imports(ceiling - 1, add_fake=True)
+    _plugin(plug, table, requires=("wasm", "fake"))
+    mod = _wasm(d / "over-ceiling.wasm", imps=imps + ["cap_wasm_text"])
+    problems, warnings = _check_safe(mod, plug, caps)
+    out.append(("a table one over the ceiling still passes (a warning, not "
+               "a refusal)", not problems))
+    want = f"over CAP_WASM_MAX_HOSTS ({ceiling}) by 1"
+    out.append(("...and is named in a warning, with which capabilities "
+               "contributed",
+               any(want in w and "from `fake`" in w for w in warnings)))
     return out
 
 

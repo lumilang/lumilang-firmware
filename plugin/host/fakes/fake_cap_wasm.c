@@ -14,12 +14,14 @@
  * @mirrors plugin/caps/cap_wasm/cap_wasm.c
  *   cap_wasm_up            idempotent, and answers ESP_ERR_NO_MEM or ESP_FAIL
  *                          when the runtime will not come up
- *   cap_wasm_host          refuses a NULL table, a NULL name or fn in it, and
- *                          more than sixteen entries, with
- *                          ESP_ERR_INVALID_ARG; ESP_FAIL when the runtime is
- *                          not up. The count it reports is n + 1, because the
- *                          real one publishes cap_wasm_text alongside whatever
- *                          it was handed
+ *   cap_wasm_host          refuses a NULL table or a NULL name or fn in it
+ *                          with ESP_ERR_INVALID_ARG; ESP_FAIL when the
+ *                          runtime is not up. Over CAP_WASM_MAX_HOSTS
+ *                          entries is not refused either, matching the real
+ *                          capability's own design-discipline warning. The
+ *                          count it reports is n + 1, because the real one
+ *                          publishes cap_wasm_text alongside whatever it
+ *                          was handed
  *   cap_wasm_open          brings the runtime up itself, and answers NULL for
  *                          anything that does not load - here, anything that
  *                          is not four magic bytes and at least eight long
@@ -138,10 +140,14 @@ esp_err_t cap_wasm_up(void) { return s_up; }
 
 esp_err_t cap_wasm_host(const cap_wasm_host_t *tab, size_t n)
 {
-    if (!tab || n > 16) return ESP_ERR_INVALID_ARG;
+    if (!tab) return ESP_ERR_INVALID_ARG;
     for (size_t i = 0; i < n; i++) {
         if (!tab[i].name || !tab[i].fn) return ESP_ERR_INVALID_ARG;
     }
+    /* Over CAP_WASM_MAX_HOSTS is a warning on the real capability, not a
+     * refusal - matched here so a shim test does not see a table refused on
+     * this tier that the device would accept. Nothing here has a fixed
+     * array to size, so there is nothing else to change. */
     if (s_up != ESP_OK) return ESP_FAIL;
     /* The real one adds cap_wasm_text to whatever it was handed, so a test
      * counting the import surface sees the same number here. */
