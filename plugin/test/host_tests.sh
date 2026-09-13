@@ -21,6 +21,7 @@
 # @req PLG-48
 # @req PLG-49
 # @req PLG-50
+# @req PLG-54
 # @req PLG-59
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -125,6 +126,21 @@ $CC -o "$OUT/test_json_stream" test_json_stream.c \
     ../plugins/json-stream/third_party/jsonsl/jsonsl.c \
     -I../plugins/json-stream/include -I../plugins/json-stream/third_party/jsonsl
 run test_json_stream
+
+# PLG-54: the `https` capability's real (libcurl) implementation,
+# real_cap_https.c unchanged, against a real HTTP/1.1 responder on
+# loopback - a real GET's real body, a real POST's body proven round-tripped
+# (echoed back by the responder and compared, not just answered ESP_OK), and
+# an oversized real body refused with nothing written. Plain HTTP, not
+# HTTPS - see the test's own header for why, and
+# research/cap-https-verification.md for the separate, already-real
+# certificate-validation evidence this does not repeat.
+$CC -o "$OUT/test_cap_https_wire" test_cap_https_wire.c \
+    ../host/real/real_cap_https.c ../host/fakes/fake_cap_tcp.c \
+    -I../caps/cap_https/include -I../caps/cap_tcp/include \
+    -I../host/shim -I../host/fakes \
+    -lcurl
+run test_cap_https_wire
 
 # PLG-58/issue #488: the composition itself - https-json over cap_https's
 # streaming read over json-stream - against the capability's double. Each
