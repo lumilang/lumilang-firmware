@@ -327,10 +327,12 @@ NOTE=$(wait_text status "magic packet sent" 10)
 has "a wake is reported as sent, not as on" "$NOTE" "waiting for the TV"
 sleep 2
 # SLIRP rewrites the guest's source address, so the packet arrives from the
-# host's loopback; the MAC and the format are what identify it.
-grep -q "magic 04:b9:e3:00:00:01 from" "$RUN/wol.log" \
-    && ok "a well-formed magic packet for the TV's MAC reached its address" \
-    || bad "no magic packet at the listener: $(cat "$RUN/wol.log")"
+# host's loopback; the MAC and the format are what identify it. cap_wol
+# fires the unicast copy WOL_REPEATS (3) times back to back - a single UDP
+# send is what real-hardware testing found unreliable - so the listener
+# sees three lines, not one.
+check "the magic packet for the TV's MAC reached its address 3 times" \
+    "$(grep -c "magic 04:b9:e3:00:00:01 from" "$RUN/wol.log")" "3"
 lacks "nothing malformed was sent" "$(cat "$RUN/wol.log")" "MALFORMED"
 NOTE=$(espsim text status 2>/dev/null | tail -1)
 lacks "the screen does not claim the TV is on" "$NOTE" "is on"

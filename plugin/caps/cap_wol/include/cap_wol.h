@@ -22,6 +22,8 @@
 /* Send the magic packet for `mac`: broadcast to the local segment, plus a
  * unicast copy to `last_ip` when it is non-NULL (the address the device had
  * before it went to sleep - a switch that still holds its port mapping
- * delivers that copy where a broadcast might be filtered).
+ * delivers that copy where a broadcast might be filtered). Each destination
+ * gets several back-to-back sends, not one, because nothing acks a magic
+ * packet and a single UDP datagram is routinely dropped.
  * ESP_OK if at least one copy was sent. */
 esp_err_t cap_wol_wake(const uint8_t mac[6], const char *last_ip);

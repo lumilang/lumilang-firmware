@@ -15,6 +15,13 @@
  * hardware the unicast copy is at worst harmless and at best the one that
  * survives an access point that drops broadcasts.
  *
+ * Each copy is sent WOL_REPEATS times, back to back. There is no
+ * acknowledgement to a magic packet, so the only defence against a single
+ * dropped datagram - routine on Wi-Fi, and routine for a broadcast most of
+ * all - is sending it again; every mature sender (wakeonlan, etherwake, a
+ * router or NAS's own WoL button) fires a short burst rather than one
+ * packet.
+ *
  * Requiring `tcp` for a UDP send reads the same way cap_ssdp explains it: the
  * dependency is on "the IP stack is up", and `tcp` is the capability that
  * owns that promise.
@@ -36,7 +43,14 @@ static const char *TAG = "cap.wol";
 
 #define WOL_PORT 9
 
-static int send_to(int fd, const uint8_t *pkt, size_t n, const char *ip)
+/* Fire-and-forget UDP with no ack: three back-to-back sends per
+ * destination, the same count wakeonlan and etherwake use, and cheap
+ * enough that no delay between them is needed. */
+#define WOL_REPEATS 3
+
+/* Send `pkt` to `ip` WOL_REPEATS times back to back, one sockaddr built
+ * once rather than reparsed per attempt. Returns how many of them left. */
+static int send_repeated(int fd, const uint8_t *pkt, size_t n, const char *ip)
 {
     struct sockaddr_in dst = {
         .sin_family = AF_INET,
@@ -44,10 +58,15 @@ static int send_to(int fd, const uint8_t *pkt, size_t n, const char *ip)
         .sin_addr.s_addr = inet_addr(ip),
     };
     if (dst.sin_addr.s_addr == INADDR_NONE) {
-        return -1;
+        return 0;
     }
-    return sendto(fd, pkt, n, 0, (struct sockaddr *) &dst, sizeof(dst)) < 0
-           ? -1 : 0;
+    int ok = 0;
+    for (int i = 0; i < WOL_REPEATS; i++) {
+        if (sendto(fd, pkt, n, 0, (struct sockaddr *) &dst, sizeof(dst)) >= 0) {
+            ok++;
+        }
+    }
+    return ok;
 }
 
 esp_err_t cap_wol_wake(const uint8_t mac[6], const char *last_ip)
@@ -68,15 +87,14 @@ esp_err_t cap_wol_wake(const uint8_t mac[6], const char *last_ip)
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof(one));
 
-    int sent = 0;
-    if (send_to(fd, pkt, n, "255.255.255.255") == 0) {
-        sent++;
-    } else {
+    int bcast_sent = send_repeated(fd, pkt, n, "255.255.255.255");
+    if (!bcast_sent) {
         ESP_LOGW(TAG, "broadcast copy could not be sent (no broadcast "
                       "domain on this link - expected in the emulator)");
     }
-    if (last_ip && send_to(fd, pkt, n, last_ip) == 0) {
-        sent++;
+    int sent = bcast_sent;
+    if (last_ip) {
+        sent += send_repeated(fd, pkt, n, last_ip);
     }
     close(fd);
 
