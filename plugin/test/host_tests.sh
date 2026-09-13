@@ -142,6 +142,20 @@ $CC -o "$OUT/test_https_json" test_https_json.c \
     -I../host/shim -I../host/fakes
 run test_https_json
 
+# PLG-62/PLG-64: cap_https_wasm.h's four entries - get, post, body, why -
+# against fake_cap_https.c. cap_wasm_async.c is PLG-38's real task-owned
+# bridge (host-portable, pthreads); fake_cap_wasm.c's cap_wasm_suspend always
+# refuses, so get/post's work functions are driven directly rather than
+# through the suspending public entries - see the test file's own header for
+# why that is still an honest proof of what is local to this capability.
+$CC -o "$OUT/test_cap_https_wasm" test_cap_https_wasm.c \
+    ../caps/cap_wasm/cap_wasm_async.c \
+    ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_https.c \
+    ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
+    -I../caps/cap_https/include -I../caps/cap_wasm/include \
+    -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
+run test_cap_https_wasm
+
 CJSON="${CJSON_DIR:-${IDF_PATH:-}/components/json/cJSON}"
 if [ ! -f "$CJSON/cJSON.c" ]; then
     echo "test_samsung_proto needs cJSON: set IDF_PATH or CJSON_DIR" >&2
