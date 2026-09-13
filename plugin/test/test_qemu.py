@@ -273,6 +273,31 @@ CASES = {
                        r'"recvs":\d+\},"suspensions":1,'],
         },
     },
+    # The busy screen (PLG-72), caught mid-wait rather than after it settles:
+    # `--prompt 30` tells the mock never to answer within this case's own
+    # settle window, so at t=3s the module is still inside chan_hello's
+    # thirty-second loop - g_pairing is set from the first tick of a job that
+    # has never held a token, so chan_hello's very first iteration already
+    # calls tv_note(), well inside 3s. Everything about the TLS-to-plain
+    # downgrade and the socket this waits on is the `samsungwasm` case's own
+    # comment above; this case only differs in the settle and what it
+    # expects to find still on screen when it ends.
+    "samsungwasm_pairing": {
+        "set": ["samsung-tv-wasm"],
+        "link": "openeth",
+        "helper": ["plugin/test/mock_tv_chan.py", "--port", "8001",
+                   "--prompt", "30"],
+        "serial": [r'@@PLUG \{"id":"samsung-tv-wasm".*"started":true'],
+        "widgets": ["tvwasm_state", "tvwasm_note"],
+        "absent": ["calc_readout", "clock_time", "sonos_title"],
+        "pixels": [(4, 4, "#181008"), (315, 235, "#181008")],
+        "then": {
+            "send": "TVW OPEN 10.0.2.2",
+            "settle": 3,
+            "widgets": ["tvwasm_busy_state", "tvwasm_busy_note"],
+            "absent": ["tvwasm_state", "calc_readout"],
+        },
+    },
     "sonos": {
         "set": ["sonos-remote"],
         "serial": [r'"count":2', r'"id":"upnp-av".*"kind":"library"',

@@ -22,6 +22,7 @@
 /* @req PLG-64 */
 /* @req PLG-62 */
 /* @req PLG-52 */
+/* @req PLG-72 */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -97,11 +98,18 @@ static int s_chan;
 static char s_note[128];
 static bool s_want_note;
 
-/* The document below is 349 characters with an empty %s, and the escaped line
- * spliced into it is at most 127, so 477 is the ceiling and 512 is the
- * buffer. Written down because a document that snprintf truncated is not a
- * shorter screen, it is a parse error. */
-static char s_view[512];
+/* Two documents share this buffer - never both at once, so it is sized to
+ * the larger. DOC_FMT is 357 characters with its five %s empty. The status
+ * call adds "tvwasm_status" once and "tvwasm" twice (25) plus its longest
+ * state word ("Channel unavailable", 19) and a note that is either a fixed
+ * sentence (74 at most) or a settled job's s_note, escaped through
+ * assemble()'s 128-byte `safe[]` (127 plus the terminator) - 357 + 25 + 19
+ * + 127 = 528. The busy call adds "tvwasm_busy" three times (33) plus its
+ * state (20, "Connecting to the TV") and its note, always the same escaped
+ * s_note, for 357 + 33 + 20 + 127 = 537, the taller of the two. 640 leaves
+ * headroom above that true ceiling without being a guess: a document
+ * snprintf truncated is not a shorter screen, it is a parse error. */
+static char s_view[640];
 
 /* ------------------------------------------------------------ the imports */
 
@@ -143,24 +151,66 @@ static const cap_wasm_host_t HOSTS[] = {
       (void *) cap_keep_wasm_set_secret },
 };
 
-/* ------------------------------------------------------------- the screen */
+/* ------------------------------------------------------------- the screen
+ *
+ * Two documents, not one status line: `draw_status()` for whenever nothing
+ * is running - idle, a settled result, or the channel gone for good - and
+ * `draw_busy()` for whenever a job is in flight and the TV may be waiting on
+ * a person rather than on this panel. The old single template said the same
+ * thing whichever it was ("module stopped" and "allow this panel on the TV
+ * screen" read identically, one centred label each), which is the actual gap
+ * PLG-64 left for this PR to close - not a missing button, since neither
+ * screen has anything to wire up yet (samsung_tv_wasm.c's own provenance
+ * note: no wol/ssdp/https caps reach this module). "hosted under WAMR" is
+ * gone too - true, and of no use to whoever is looking at the panel.
+ */
 
-static void draw(const char *line)
+/* One template for both documents: the document id and the widget-id prefix
+ * are as much a parameter as the state word and the note, so a status
+ * document and a busy document are two callers rather than two near-
+ * identical strings to keep in step. */
+#define DOC_FMT \
+    "{\"lumilang\":1,\"id\":\"%s\"," \
+    "\"styles\":{\"state\":{\"font\":\"lg\",\"color\":\"fg\"}," \
+    "\"note\":{\"font\":\"sm\",\"color\":\"muted\"}}," \
+    "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\"," \
+    "\"pad\":\"4mm\",\"gap\":\"3mm\"," \
+    "\"justify\":\"center\",\"align\":\"center\"," \
+    "\"children\":[" \
+    "{\"t\":\"label\",\"id\":\"%s_state\",\"s\":\"state\"," \
+    "\"text\":\"%s\"}," \
+    "{\"t\":\"label\",\"id\":\"%s_note\",\"s\":\"note\"," \
+    "\"w\":\"fill\",\"lines\":3,\"text_align\":\"center\"," \
+    "\"text\":\"%s\"}]}}"
+
+/* `note` is a C literal this file wrote in most call sites and s_note - a
+ * line chan.c built out of its own literal fragments and a digit count (see
+ * chan_hello()), never TV-supplied text - in the rest. Escaped either way,
+ * the same defensive habit the single-template draw() this replaces already
+ * had: a fixed string escapes harmlessly, and the day chan.c's note stops
+ * being all-literal this does not have to be found first. */
+static void assemble(const char *doc_id, const char *prefix,
+                     const char *state, const char *note)
 {
     char safe[128];
-    cap_control_json_safe(safe, sizeof safe, line);
-    snprintf(s_view, sizeof s_view,
-             "{\"lumilang\":1,\"id\":\"tvwasm\","
-             "\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"fg\"},"
-             "\"sub\":{\"font\":\"sm\",\"color\":\"muted\"}},"
-             "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
-             "\"justify\":\"center\",\"align\":\"center\",\"gap\":6,"
-             "\"children\":["
-             "{\"t\":\"label\",\"id\":\"tvwasm_state\",\"text\":\"%s\","
-             "\"s\":\"big\"},"
-             "{\"t\":\"label\",\"id\":\"tvwasm_note\",\"text\":\"samsung-tv's "
-             "channel, hosted under WAMR\",\"s\":\"sub\"}]}}",
+    cap_control_json_safe(safe, sizeof safe, note);
+    snprintf(s_view, sizeof s_view, DOC_FMT, doc_id, prefix, state, prefix,
              safe);
+}
+
+static void draw_status(const char *state, const char *note)
+{
+    assemble("tvwasm_status", "tvwasm", state, note);
+}
+
+static void draw_busy(const char *state, const char *note)
+{
+    assemble("tvwasm_busy", "tvwasm_busy", state, note);
+}
+
+static const char *busy_state(job_t job)
+{
+    return job == JOB_KEY ? "Sending a key" : "Connecting to the TV";
 }
 
 /* ------------------------------------------------------------- the module */
@@ -182,7 +232,9 @@ static void finished(const char *why)
     }
     s_broken = true;
     s_running = JOB_NONE;
-    draw("module stopped");
+    draw_status("Channel unavailable",
+                "The channel is not available. Reopening or restarting "
+                "the panel may help.");
     plug_refresh(s_view);
 }
 
@@ -268,14 +320,14 @@ static tv_outcome_t outcome_for_result(int32_t result)
     return TV_OUTCOME_TIMEOUT;
 }
 
-/* The status line's four words: which job was running, and whether its
- * result (chan.c's R_* values, 0 is success) says it landed. */
+/* The status headline: which job was running, and whether its result
+ * (chan.c's R_* values, 0 is success) says it landed. */
 static const char *status_word(job_t job, int32_t result)
 {
     if (job == JOB_KEY) {
-        return result == 0 ? "key sent" : "key not sent";
+        return result == 0 ? "Key sent" : "Key not sent";
     }
-    return result == 0 ? "paired" : "not paired";
+    return result == 0 ? "Paired" : "Not paired";
 }
 
 /* The "only write what changed" half both a connect and a failure share:
@@ -292,6 +344,30 @@ static void sync_token_if_changed(bool changed)
     }
     cap_wasm_call_with_text(s_app, "tv_token_set", s_cred.token);
     cap_wasm_call_void(s_app, "tv_keep_persist_token");
+}
+
+/* The settled note: a channel fails only after chan_hello or
+ * chan_open_seq already called tv_note with the specific reason (chan.c:
+ * "the TV refused this panel...", "certificate changed...", "no answer
+ * from the TV in 30 s...") on every one of its non-R_PAIRED returns, so
+ * `s_note` is reliably about THIS failure and is the more useful line to
+ * show. A key is different: tv_key()'s empty-key-name return leaves with
+ * no tv_note call at all, so s_note there could still be an unrelated
+ * channel job's reason from earlier - a fixed line replaces it rather than
+ * risk showing a misleading one, the same as the success case already has
+ * to (a clean send calls no tv_note either). Written out of settled()
+ * itself to keep that function's own branching under complexcheck's gate. */
+static void settled_note(char *out, size_t cap, job_t job, int32_t result)
+{
+    if (job == JOB_KEY) {
+        snprintf(out, cap, "%s",
+                 result == 0 ? "Delivered to the TV."
+                             : "The channel to the TV is not open.");
+    } else if (result == 0) {
+        snprintf(out, cap, "%s", "This panel can now send keys to the TV.");
+    } else {
+        snprintf(out, cap, "%s", s_note);
+    }
 }
 
 /* What the module answered, turned back into the credential change and the
@@ -356,10 +432,11 @@ static void settled(int32_t result)
            s_cred.token[0] ? "true" : "false",
            (unsigned) (chan_wasm_end - chan_wasm_start));
     fflush(stdout);
-    char line[64];
-    snprintf(line, sizeof line, "%s (%d suspensions)",
-             status_word(s_running, result), s_suspensions);
-    draw(line);
+    /* The suspension count stays in the log line above; it is a fact about
+     * how this ran, not one a person looking at the panel needs. */
+    char note[128];
+    settled_note(note, sizeof note, s_running, result);
+    draw_status(status_word(s_running, result), note);
     plug_refresh(s_view);
     s_running = JOB_NONE;
 }
@@ -492,8 +569,17 @@ static void tick(void)
     if (s_want_note) {
         s_want_note = false;
         cap_control_note("%s", s_note);
-        draw(s_note);
-        plug_refresh(s_view);
+        /* A note only ever fires while a job is running (chan.c calls
+         * tv_note only from inside tv_channel/tv_key), but the note that
+         * decided a job's *outcome* fires moments before settled() runs in
+         * the same call - so by the time this flag is next seen, the job it
+         * was about may already have settled and drawn its own result
+         * screen. Redrawing busy here regardless would replace that result
+         * with a stale "connecting" a moment after it appeared. */
+        if (s_running != JOB_NONE) {
+            draw_busy(busy_state(s_running), s_note);
+            plug_refresh(s_view);
+        }
     }
     if (cap_ws_wasm_waiting()) {
         drive();
@@ -523,6 +609,16 @@ static void tick(void)
     s_peak = 0;
     s_in_module_us = 0;
     s_started_us = esp_timer_get_time();
+    /* Shown immediately, not left to the first note: a channel job almost
+     * always gets one within this same call (chan_hello's very first
+     * iteration, before it ever waits), but a key that sends cleanly never
+     * calls tv_note at all, and a person watching the panel is owed
+     * something within this tick either way (TOUCH.md rule 6). settled(),
+     * moments below if this job does not suspend, draws over it with the
+     * real result before this ever reaches the glass. */
+    draw_busy(busy_state(want),
+              want == JOB_KEY ? "Sending..." : "Opening the channel...");
+    plug_refresh(s_view);
     if (want == JOB_CHANNEL) {
         begin(ip);
     } else {
@@ -540,7 +636,7 @@ static const char *view(void)
 
 static esp_err_t init(void)
 {
-    draw("idle");
+    draw_status("Not connected", "Waiting to be told which TV to connect to.");
     cap_control_register("TVW", on_verb);
     return cap_wasm_host(HOSTS, sizeof HOSTS / sizeof HOSTS[0]);
 }

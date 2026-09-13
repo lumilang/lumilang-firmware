@@ -17,6 +17,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 
 #include "freertos/queue.h"
@@ -119,6 +120,28 @@ static int64_t s_now_us;
 int64_t esp_timer_get_time(void) { return s_now_us; }
 void host_clock_set_us(int64_t us) { s_now_us = us; }
 void host_clock_advance_us(int64_t us) { s_now_us += us; }
+
+/* -------------------------------------------------------------------- heap */
+
+/* A constant, not a model: the host has no internal-RAM budget to spend from,
+ * so there is nothing honest to subtract. First needed by PLG-60's
+ * before/after log line (samsung_tv_wasm.c, clock_face_wasm.c) once either
+ * plugin got a host test - a diagnostic read, changing nothing, so a fixed
+ * answer is exactly as truthful here as a moving one; the real figure is
+ * `plugc.py ram`'s job (RAM-MEASURING.md), on the target it is about.
+ *
+ * Weak: bindings.json's declared home for esp_system.h is
+ * plugin/host/platform/fake_platform_reset.c, which carries the same
+ * answer for tier 2b - and unlike every other file this tier and tier 1/2
+ * each pull from their own directory, host_shim.c and platform's doubles
+ * end up linked together, by compose_os() and by android/mkapk.py alike
+ * (found by CI, not by inspection - both build a duplicate-symbol link
+ * error the first time this file's copy was non-weak). Weak here means
+ * either tier alone still gets an answer, and a build that links both
+ * takes fake_platform_reset.c's - the same reason fake_reset.c in
+ * plugin/host/fakes/ marks its own resets weak. */
+__attribute__((weak))
+size_t esp_get_free_heap_size(void) { return 200000u; }
 
 /* ------------------------------------------------------------------ random */
 

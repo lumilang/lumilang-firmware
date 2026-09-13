@@ -70,12 +70,14 @@ const char *fake_restart_reason(void) { return s_reason; }
  * @mirrors components/esp_system/include/esp_system.h
  *   accept  esp_get_free_heap_size()  -> a fixed constant
  *
- * PLG-60 wants a before/after delta around cap_wasm_open() so what a
- * wasm-hosted plugin's asyncified module costs is a number in the log
- * rather than an estimate. A host has no module linear memory to allocate,
- * so there is nothing real to take a delta of; a fixed constant is honest
- * about that and lets the diagnostic line that reads it link and run. A
- * figure anyone means to read is taken on the device or QEMU, never here.
+ * The host has no internal-RAM budget to spend from, so there is nothing
+ * honest to subtract. A diagnostic read, changing nothing: the real figure
+ * is `plugc.py ram`'s job (RAM-MEASURING.md), on the target it is about.
+ * This is the strong definition; plugin/host/core/host_shim.c carries the
+ * same answer marked `__attribute__((weak))` for tier 1/2, which never
+ * links this file on its own - but compose_os() and android/mkapk.py link
+ * both directories together, and only one of the two copies may be
+ * non-weak or that link fails outright (found by CI, not by inspection).
  */
 size_t esp_get_free_heap_size(void) { return 200000; }
 

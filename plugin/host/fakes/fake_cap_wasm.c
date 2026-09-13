@@ -44,6 +44,15 @@
  * a double that cannot distinguish those cannot stand in for anything that
  * computes. It records them now, and fake_wasm_compute() lets a test give an
  * export real behaviour instead of a constant.
+ *
+ * cap_wasm_async.c is compiled in alongside this file (see fake_for() in
+ * plugin/host/harness.py) for a reason that is not this annotation's shape:
+ * it does not stand in for anything `wasm`'s own capability.json publishes,
+ * it is PLG-38's task bridge that a plugin using cap_ws_wasm.h (samsung-tv-
+ * wasm, first) calls directly. wasm_real_parts() already compiles the same
+ * file unchanged for --wasm=real; this is the fake path's copy of that,
+ * plain code rather than `@double-uses-real` because there is no capability
+ * surface here to check the real file against.
  */
 #include "cap_wasm.h"
 
