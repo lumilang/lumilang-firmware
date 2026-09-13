@@ -267,12 +267,24 @@ static const char *const REAL_DEVICE_INFO =
     "ote\": \"1.0\", \"type\": \"Samsung SmartTV\", \"uri\": \"http://192.168.1.5"
     "0:8001/api/v2/\", \"version\": \"2.0.25\"}";
 
-/* PLG-19's real bug: a real TV's `/api/v2/` answer is bigger than the mock's,
- * and tv_info()'s buffer used to be sized to the mock. This is the segment
- * lighting up for once - one scripted SSDP hit, one open port, one fixture -
- * to prove the regression on the one path that actually broke, not just the
- * buffer size in isolation. */
-static void a_real_tvs_answer_is_not_too_large_to_recognize(void)
+/* Shared by every test below that needs a real, online, unpaired TV rather
+ * than the dark segment the rest of this suite runs against - a_real_tvs_
+ * answer_is_not_too_large_to_recognize() below and a_second_queued_pair_tap_
+ * does_not_undo_the_first() further down both open with exactly this, and
+ * copycheck.py is right that a second paste is the wrong way to share it.
+ *
+ * Composed with another app (`--with sonos-remote`), a caller running after
+ * a test that leaves this plugin's own control mailbox non-empty (by design
+ * - a_command_left_queued_at_close_does_not_replay_on_reopen() above) hits
+ * PLG-52's own documented cadence gate: cadence() is POLL_MS (3 s) once
+ * online, so `search`'s own job can be left queued behind that stale
+ * mailbox until a full cadence period passes, found writing this test.
+ * advance_past_cadence_and_drain(), already this file's tool for exactly
+ * that gate, replaces the bare search-and-drain every caller here used to
+ * do inline - and needs `poll_state()` to have something to succeed
+ * against once online, so RenderingControl1 is mocked too; nothing here
+ * asserts on volume or mute. */
+static void bring_a_real_tv_online(void)
 {
     fake_reset_all();
 
@@ -290,9 +302,22 @@ static void a_real_tvs_answer_is_not_too_large_to_recognize(void)
      * installed. "later rules win" (fake_cap_https.c) makes the more
      * specific match here beat the plain "/api/v2/" one above. */
     fake_https_reply("/api/v2/applications/", "{\"status\":404}");
+    fake_https_reply("/upnp/control/RenderingControl1",
+                      "<CurrentVolume>10</CurrentVolume>"
+                      "<CurrentMute>0</CurrentMute>");
 
     hp_emit("search");
-    drain();
+    advance_past_cadence_and_drain();
+}
+
+/* PLG-19's real bug: a real TV's `/api/v2/` answer is bigger than the mock's,
+ * and tv_info()'s buffer used to be sized to the mock. This is the segment
+ * lighting up for once - one scripted SSDP hit, one open port, one fixture -
+ * to prove the regression on the one path that actually broke, not just the
+ * buffer size in isolation. */
+static void a_real_tvs_answer_is_not_too_large_to_recognize(void)
+{
+    bring_a_real_tv_online();
 
     status_has("Fernseher is on",
                "a real TV's ~1264-byte /api/v2/ response - bigger than the "
@@ -504,6 +529,41 @@ static void a_command_left_queued_at_close_does_not_replay_on_reopen(void)
               "would have taken a slot and had the fourth refused");
 }
 
+/* glass, 2026-09-12: a real-board pairing bug (see this PR's commit message
+ * and body for the mechanism - handle_pair()'s own comment in samsung_tv.c
+ * carries the short version). This reproduces the state-desync: a second
+ * "Pair" tap queued behind one that already succeeded must not discard the
+ * token it just won. */
+static void a_second_queued_pair_tap_does_not_undo_the_first(void)
+{
+    bring_a_real_tv_online();
+
+    /* The remote channel is reachable; no certificate pinned yet, same as a
+     * TV nobody has paired with before. */
+    fake_ws_listen("192.168.1.50", 8002);
+
+    /* Two "Pair" taps, back to back, before the worker has had a single
+     * turn - the same "none of them is lost" shape as
+     * three_fast_taps_and_none_is_lost() above, but for CMD_PAIR: the first
+     * is submitted to the worker, the second has nowhere to run yet and
+     * waits in s_pend[]. */
+    hp_emit("pair");
+    hp_emit("pair");
+
+    /* The TV accepts the first (and, in this fixture, only) channel open
+     * outright. */
+    fake_ws_feed("{\"event\":\"ms.channel.connect\","
+                 "\"data\":{\"token\":\"11111\"}}");
+
+    drain();
+
+    /* "paired with", not the weaker "pairing"==0 (which pre-fix PAIR_REFUSED
+     * also satisfies): this is the one text chan_hello() writes only on an
+     * actual TV_HELLO_CONNECT, so it is what actually discriminates the bug -
+     * found reviewing this test, not writing it. */
+    status_has("paired with", "the queued burst still ends up paired");
+}
+
 /* What a composed set spends on task stacks. @req PLG-31
  *
  * PLG-31's last acceptance line asks for this to be measured on a composed set
@@ -566,6 +626,7 @@ int main(void)
     a_burst_of_control_commands_is_not_lost();
     a_fifth_command_past_capacity_is_refused();
     a_command_left_queued_at_close_does_not_replay_on_reopen();
+    a_second_queued_pair_tap_does_not_undo_the_first();
     what_a_composed_set_spends_on_stacks();
     return hp_done("samsung-tv");
 }

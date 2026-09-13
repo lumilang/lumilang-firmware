@@ -895,6 +895,42 @@ static void find_tv(void)
 
 /* ------------------------------------------------------------ worker ----- */
 
+/* CMD_PAIR's own body, out of handle()'s switch: complexcheck.py's ratchet
+ * on handle() (baselined at the shape the other four cases already give it)
+ * has no room for the guard below, and the guard is the fix - splitting the
+ * case out, the same way go_online()/go_offline()/find_tv() already stand
+ * apart from handle(), costs nothing this file doesn't already spend. */
+static void handle_pair(void)
+{
+    if (s_tv.phase != PH_ONLINE) {
+        note("the TV is not answering");
+        return;
+    }
+    /* A tap queued behind one that already paired must not undo it.
+     * post()/s_pend[] hold a second "Pair" tap - a plausible impatient
+     * double-tap, since nothing on screen changes until the published
+     * PAIR_WAITING state round-trips back through tick() and the button
+     * hides - and the worker runs queued jobs one at a time, so by the
+     * time this one runs, an earlier tap in the same burst has already
+     * reached a terminal outcome. TV_OUTCOME_PAIR_AGAIN forgets the
+     * token unconditionally (samsung_proto.c); running it here anyway
+     * threw away a token an earlier queued tap had just been granted and
+     * reopened the channel, putting a fresh prompt on the TV for what
+     * the owner experienced as one Pair tap - glass, 2026-09-12: three
+     * TV-side prompts, accepted three times, for one pairing. */
+    if (s_tv.pair == PAIR_OK) {
+        note("already paired with %s", s_tv.name);
+        return;
+    }
+    /* Pairing again means forgetting (tv_pairing_apply says why): the
+     * old token and the old pin go before the new prompt. */
+    if (tv_pairing_apply(&s_cred, TV_OUTCOME_PAIR_AGAIN, NULL, false, NULL)) {
+        keep_save();
+    }
+    set_pair(PAIR_WAITING);
+    chan_open(true);        /* every outcome is a note of its own */
+}
+
 static void handle(const cmd_t *c)
 {
     switch (c->kind) {
@@ -943,20 +979,9 @@ static void handle(const cmd_t *c)
         }
         return;
     }
-    case CMD_PAIR: {
-        if (s_tv.phase != PH_ONLINE) {
-            note("the TV is not answering");
-            return;
-        }
-        /* Pairing again means forgetting (tv_pairing_apply says why): the
-         * old token and the old pin go before the new prompt. */
-        if (tv_pairing_apply(&s_cred, TV_OUTCOME_PAIR_AGAIN, NULL, false, NULL)) {
-            keep_save();
-        }
-        set_pair(PAIR_WAITING);
-        chan_open(true);        /* every outcome is a note of its own */
+    case CMD_PAIR:
+        handle_pair();
         return;
-    }
     case CMD_WAKE: {
         if (!s_tv.has_mac) {
             /* Legible, not silent: this is the one thing the panel cannot
