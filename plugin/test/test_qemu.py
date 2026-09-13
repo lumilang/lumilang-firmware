@@ -129,6 +129,37 @@ CASES = {
         "absent": ["sonos_title", "clock_time"],
         "pixels": [(4, 4, "#181008")],
     },
+    # The path: calculator-wasm composed alongside the same five real
+    # PANEL_SET members it ships with (build.yml, store.json's `shipped` set)
+    # rather than alone the way `calcwasm` above proves it - @req PLG-68's
+    # whole point, and the thing that had never been booted before it.
+    # launcher is `home`, so calculator-wasm is reached by tapping its tile
+    # (`open_calculator-wasm`) rather than booting straight onto it, the same
+    # as a person opening it from the real home screen would.
+    #
+    # `k2` then `k3` rather than a full sum: issue #555 is that NO operator,
+    # `=` or `C` key dispatches its tap at all, on native `calculator` too
+    # (confirmed the same session this case was written) - a pre-existing,
+    # shared-renderer defect this entry does not claim to have fixed. Two
+    # digit taps still prove what PLG-68 is about: the module opens under
+    # WAMR (@@WASMOPEN), and calc_readout answers a tap through the whole
+    # chain - LumiLang, the control channel, cap_wasm, the module, and back -
+    # the same way native calculator's own widget does.
+    "shipwasm": {
+        "set": ["launcher", "plugin-manager", "calculator-wasm", "clock-faces",
+                "mqtt-link", "samsung-tv"],
+        "serial": [r'"count":9', r'"id":"calculator-wasm".*"started":true'],
+        "widgets": ["home_title", "open_calculator-wasm"],
+        "absent": ["calc_readout"],
+        "pixels": [(4, 4, "#181008")],
+        "then": {
+            "clicks": ["open_calculator-wasm", "k2", "k3"],
+            "serial": [r'@@WASMOPEN'],
+            "widgets": ["calc_readout"],
+            "absent": ["home_title"],
+            "texts": {"calc_readout": "23"},
+        },
+    },
     # The first WASM-hosted plugin that reads a capability. `time` reaches
     # the module as three imports published by the capability itself
     # (plugin/caps/cap_time/include/cap_time_wasm.h). @@CLOCKWASM is the state
@@ -506,6 +537,60 @@ def _assert_screen(fails, name, log, serial_patterns, want_widgets, absent_widge
                 fails.append(f"{name}: '{gone}' is on screen and must not be")
 
 
+def _assert_texts(fails, name, prefix, texts):
+    """A widget's live text against what a case (or its `then` step) expects.
+    `prefix` is empty for the initial screen and "after <label>, " for a
+    `then` step - the same wording `_assert_screen` already uses for the
+    same reason."""
+    by_name = {w.get("name"): w.get("text", "") for w in tree()}
+    for widget, want in texts.items():
+        got = by_name.get(widget)
+        if got != want:
+            fails.append(f"{name}: {prefix}'{widget}' reads {got!r}, "
+                         f"expected {want!r}")
+
+
+def _check_then(name, then, fails):
+    """The one interaction step a case may take after its initial screen is
+    asserted: a sequence of taps by widget name (`clicks`) or a raw
+    control-channel command (`send` - NEXTAPP, a module's own verb, not a
+    widget tap at all), then the same three assertions `_check` already ran,
+    against what changed.
+
+    `clicks` re-reads the tree before every tap (espsim's own `click`), so a
+    step that changes screen (opening an app from its home tile) is safe to
+    follow with a tap on the new screen - unlike a coordinate computed once
+    up front, which a scroll or screen change can invalidate. """
+    clicks = then.get("clicks")
+    if clicks:
+        for widget in clicks:
+            r = espsim(f"click {widget}")
+            if r.returncode != 0:
+                fails.append(f"{name}: click {widget!r} failed: "
+                             f"{r.stdout.strip()} {r.stderr.strip()}")
+        label = ",".join(clicks)
+    else:
+        r = espsim(f"send {then['send']}")
+        if r.returncode != 0:
+            fails.append(f"{name}: send {then['send']!r} failed: "
+                         f"{r.stdout.strip()} {r.stderr.strip()}")
+        label = then["send"]
+    # `settle` here is the same idea as the case's own: the evidence a verb
+    # produces arrives after the verb is acknowledged, and for a case whose
+    # verb starts a wait, that is seconds later by construction.
+    time.sleep(then.get("settle", 1.5))
+    log = serial()
+    _assert_screen(fails, name, log, then.get("serial", []), then["widgets"],
+                   then["absent"], then_send=label)
+    # Guarded, unlike _check's own top-level texts check: every other `then`
+    # step in this file (tvwasm, pair) carries no `texts` at all, and this
+    # would otherwise spend one more tree() round-trip to QEMU on each of
+    # them for a loop that then does nothing.
+    if then.get("texts"):
+        _assert_texts(fails, name, f"after {label}, ", then["texts"])
+    espsim(f"shot {SHOTS / ('plug-' + name + '-next.png')}")
+
+
 def _check(name, case, fails, t0):
     # One function owns the whole helper-process lifecycle, spawn to stop:
     # the reboot phase below swaps it for a second instance mid-check, so
@@ -526,11 +611,7 @@ def _check(name, case, fails, t0):
         log = serial(case.get("settle", 0))
         _assert_screen(fails, name, log, case["serial"], case["widgets"], case["absent"])
 
-        by_name = {w.get("name"): w.get("text", "") for w in tree()}
-        for widget, want in case.get("texts", {}).items():
-            if by_name.get(widget) != want:
-                fails.append(f"{name}: '{widget}' reads {by_name.get(widget)!r}, "
-                             f"expected {want!r}")
+        _assert_texts(fails, name, "", case.get("texts", {}))
 
         SHOTS.mkdir(exist_ok=True)
         shot = SHOTS / f"plug-{name}.png"
@@ -545,16 +626,7 @@ def _check(name, case, fails, t0):
 
         then = case.get("then")
         if then:
-            espsim(f"send {then['send']}")
-            # `settle` here is the same idea as the case's own: the evidence a
-            # verb produces arrives after the verb is acknowledged, and for a
-            # case whose verb starts a wait, that is seconds later by
-            # construction.
-            time.sleep(then.get("settle", 1.5))
-            log = serial()
-            _assert_screen(fails, name, log, then.get("serial", []), then["widgets"],
-                           then["absent"], then_send=then["send"])
-            espsim(f"shot {SHOTS / ('plug-' + name + '-next.png')}")
+            _check_then(name, then, fails)
 
         reboot = case.get("reboot")
         if reboot:
