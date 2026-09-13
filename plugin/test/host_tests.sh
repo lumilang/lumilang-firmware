@@ -62,6 +62,15 @@ $CC -o "$OUT/test_cap_keep_real" test_cap_keep_real.c \
     -I../caps/cap_keep/include -I../host/shim
 run test_cap_keep_real
 
+# @req PLG-62: cap_keep_wasm.h's own six host functions, called directly
+# against the same fake - the select/read split and the negated esp_err_t
+# codes a module reaches `keep` through, not merely that the header compiles.
+$CC -o "$OUT/test_cap_keep_wasm" test_cap_keep_wasm.c \
+    ../host/fakes/fake_cap_keep.c ../host/fakes/fake_reset.c \
+    -I../caps/cap_keep/include -I../caps/cap_wasm/include \
+    -I../host/shim -I../host/fakes -DCAP_KEEP_ID='"test-plugin"'
+run test_cap_keep_wasm
+
 # PLG-45: the `ssdp` capability, unfaked, against a real UDP responder on
 # loopback - a real reply's shape, a lossy responder recovered by retry, and
 # a responder answering every retry reported once, not three times.
@@ -117,6 +126,26 @@ fi
 $CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-proto/samsung_proto.c \
     "$CJSON/cJSON.c" -I../plugins/samsung-proto/include -I"$CJSON"
 run test_samsung_proto
+
+# @req PLG-62/PLG-20: samsung-tv-wasm's settled() - what a finished channel
+# job does to the credential - reached by compiling this file as the same
+# translation unit (its own header explains why, and why not through
+# harness.py test, which this plugin's EMBED_FILES defeats).
+$CC -pthread -std=gnu17 -o "$OUT/test_samsung_tv_wasm_settled" \
+    test_samsung_tv_wasm_settled.c \
+    ../plugins/samsung-proto/samsung_proto.c \
+    ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_control.c \
+    ../caps/cap_control/cap_control.c ../host/fakes/fake_cap_keep.c \
+    ../host/fakes/fake_cap_ws.c ../caps/cap_wasm/cap_wasm_async.c \
+    ../host/core/host_shim.c ../host/core/host_tasks.c \
+    ../host/fakes/fake_reset.c ../host/platform/fake_platform_reset.c \
+    "$CJSON/cJSON.c" \
+    -I../plugins/samsung-tv-wasm -I../plugins/samsung-proto/include \
+    -I../caps/cap_wasm/include -I../caps/cap_control/include \
+    -I../caps/cap_ws/include -I../caps/cap_keep/include \
+    -I../../panel/components/plug/include \
+    -I../host/shim -I../host/core -I../host/fakes -I../host/platform -I"$CJSON"
+run test_samsung_tv_wasm_settled
 
 # The composer's bundle - N plugins in one module - read back as bytes and
 # checked against the contract: every export under its plugin's id, nothing

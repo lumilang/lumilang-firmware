@@ -65,6 +65,20 @@ void esp_restart(void)
 int         fake_restart_count(void)  { return s_restarts; }
 const char *fake_restart_reason(void) { return s_reason; }
 
+/* ------------------------------------------------------ esp_get_free_heap_size
+ *
+ * @mirrors components/esp_system/include/esp_system.h
+ *   accept  esp_get_free_heap_size()  -> a fixed constant
+ *
+ * PLG-60 wants a before/after delta around cap_wasm_open() so what a
+ * wasm-hosted plugin's asyncified module costs is a number in the log
+ * rather than an estimate. A host has no module linear memory to allocate,
+ * so there is nothing real to take a delta of; a fixed constant is honest
+ * about that and lets the diagnostic line that reads it link and run. A
+ * figure anyone means to read is taken on the device or QEMU, never here.
+ */
+size_t esp_get_free_heap_size(void) { return 200000; }
+
 /* ---------------------------------------------- cap_control's console notes
  *
  * On tiers 1 and 2 the leaf under cap_control is

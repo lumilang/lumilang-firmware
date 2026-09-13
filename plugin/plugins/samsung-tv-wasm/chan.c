@@ -47,6 +47,27 @@ extern int ws_msg(char *buf, int cap);
 __attribute__((import_module("env"), import_name("cap_ws_close")))
 extern int ws_close(void);
 
+/* `keep`, in the shapes cap_wasm.h's table can carry - select a key's value
+ * (ordinary or secret) and then read its bytes, the same two-verb split
+ * cap_ws_open/cap_ws_seen use for a thing one call cannot both take an
+ * argument for and answer. Only what samsung-tv-wasm's own ip+token slice
+ * needs: erase has no caller here, because nothing in this file's scope ever
+ * decides a credential should be forgotten. */
+__attribute__((import_module("env"), import_name("cap_keep_select")))
+extern int keep_select(const char *key);
+
+__attribute__((import_module("env"), import_name("cap_keep_select_secret")))
+extern int keep_select_secret(const char *key);
+
+__attribute__((import_module("env"), import_name("cap_keep_read")))
+extern int keep_read(char *buf, int cap);
+
+__attribute__((import_module("env"), import_name("cap_keep_set")))
+extern int keep_set(const char *args);
+
+__attribute__((import_module("env"), import_name("cap_keep_set_secret")))
+extern int keep_set_secret(const char *args);
+
 /* The plugin's own two. `tv_hello` is samsung_proto.c's tv_parse_hello, called
  * on the host side because it parses JSON with cJSON and a module has no libc
  * for cJSON to be built against. It is a pure byte reduction either way - what
@@ -427,21 +448,108 @@ int tv_key(int a, int b)
 
 /* "ip|token|pin-hex|chan|pairing", handed in by the shim with
  * cap_wasm_call_with_text and read back through the one import every module
- * has. */
+ * has. The token field arrives empty on every open before a fresh pairing has
+ * told the shim otherwise (the shim's own credential is RAM-only and starts
+ * at ""), so an empty field leaves g_token as tv_keep_restore() set it rather
+ * than erasing a restored token on the first command of every session. */
 __attribute__((export_name("tv_begin")))
 void tv_begin(void)
 {
     char cfg[400];
     char flag[8];
+    char token_in[sizeof g_token];
     host_text(cfg, (int) sizeof cfg);
     const char *p = cfg;
     p = field(p, g_ip, (int) sizeof g_ip);
-    p = field(p, g_token, (int) sizeof g_token);
+    p = field(p, token_in, (int) sizeof token_in);
+    if (token_in[0]) {
+        int w = put_str(g_token, (int) sizeof g_token, token_in);
+        g_token[w] = 0;
+    }
     p = field(p, g_pin, (int) sizeof g_pin);
     p = field(p, flag, (int) sizeof flag);
     g_chan = flag[0] - '0';
     field(p, flag, (int) sizeof flag);
-    g_pairing = flag[0] == '1';
+    /* Not the incoming flag: the shim computes it from s_cred.token, which
+     * is never itself restored from `keep` (only this module's own g_token
+     * is, by tv_keep_restore) - so right after a reboot the shim always
+     * believes pairing is still needed even when g_token just came back
+     * with a good value. g_token's own presence is the ground truth this
+     * module actually has; asking the shim to agree would mean restoring
+     * the same value a second time on that side for no reason. */
+    g_pairing = !g_token[0];
+}
+
+/* The other half of tv_begin's token field: the shim calls this with the
+ * credential it just decided is current - s_cred.token, after
+ * tv_pairing_apply() has run - because the freshly issued token is parsed by
+ * tv_hello() on the shim's side (cJSON has no wasm32 -nostdlib build to link
+ * against) and this module never otherwise learns its value. */
+__attribute__((export_name("tv_token_set")))
+void tv_token_set(void)
+{
+    host_text(g_token, (int) sizeof g_token);
+}
+
+/* Read back whatever `keep` holds for this TV: the ip a previous session
+ * paired at, and the token that pairing issued. Called once, right after the
+ * module opens and before any command reaches it - restoring g_token here is
+ * what lets a re-opened channel skip the owner's "Allow" prompt instead of
+ * asking for it every session. Only these two: the other five keys
+ * samsung_tv.c keeps (name, mac, apps, chan, pin) have no reader here, and
+ * neither does tv_pairing_apply() itself - both stay the shim's, unchanged,
+ * per samsung_tv_wasm.c's own provenance note. */
+__attribute__((export_name("tv_keep_restore")))
+void tv_keep_restore(void)
+{
+    int n = keep_select("ip");
+    if (n >= 0 && n < (int) sizeof g_ip) {
+        keep_read(g_ip, (int) sizeof g_ip);
+    }
+    n = keep_select_secret("token");
+    if (n >= 0 && n < (int) sizeof g_token) {
+        keep_read(g_token, (int) sizeof g_token);
+    }
+}
+
+/* "key|value" into `buf`, then the ordinary or secret write - the one shape
+ * both writes below share, differing only in which key, which value and
+ * which of keep_set/keep_set_secret answers for it. */
+static void keep_persist_one(char *buf, int cap, const char *key,
+                             const char *value, int secret)
+{
+    int w = put_str(buf, cap, key);
+    w += put_ch(buf + w, cap - w, '|');
+    w += put_str(buf + w, cap - w, value);
+    buf[w] = 0;
+    if (secret) {
+        keep_set_secret(buf);
+    } else {
+        keep_set(buf);
+    }
+}
+
+/* Two exports, not one: the shim calls this whenever a channel job pairs at
+ * all (a fresh ip is worth keeping even on an already-known token), but
+ * calls tv_keep_persist_token() only when tv_pairing_apply() says the
+ * credential itself changed - the same discipline native samsung_tv.c's own
+ * keep_save() already applies, so a TV that answers "still you" on every
+ * routine reconnect does not rewrite the same secret into NVS every time. */
+__attribute__((export_name("tv_keep_persist_ip")))
+void tv_keep_persist_ip(void)
+{
+    char args[8 + sizeof g_ip];
+    keep_persist_one(args, (int) sizeof args, "ip", g_ip, 0);
+}
+
+/* Called only once tv_token_set() has synced the token the shim decided on -
+ * calling it any earlier would persist whatever g_token held before that
+ * sync, which on a first pairing is nothing. */
+__attribute__((export_name("tv_keep_persist_token")))
+void tv_keep_persist_token(void)
+{
+    char sargs[8 + sizeof g_token];
+    keep_persist_one(sargs, (int) sizeof sargs, "token", g_token, 1);
 }
 
 /* What the shim reads back: the outcome, which channel answered, and the two

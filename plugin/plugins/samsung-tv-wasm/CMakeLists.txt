@@ -40,9 +40,16 @@ set(WASM_CHECK ${HERE}/../../wasmcheck.py)
 
 idf_component_register(
     SRCS "samsung_tv_wasm.c"
-    REQUIRES plug cap_wasm cap_ws cap_control samsung_proto
+    REQUIRES plug cap_wasm cap_ws cap_keep cap_control samsung_proto
              esp_system esp_timer
     EMBED_FILES "${WASM_OUT}")
+
+# The namespace cap_keep will file this plugin's keys under - its own, not
+# native samsung-tv's: the two are separate plugin ids and never composed
+# into the same image together, so a separate namespace costs nothing and
+# test_boundaries.py's check_keep_grants ties this string to plugin.json's id.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    CAP_KEEP_ID="samsung-tv-wasm")
 
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     # What wasmcheck reads besides the module (PLG-63), and what the asyncify
@@ -70,6 +77,9 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
                 -Wl,--export=tv_report -Wl,--export=tv_seen
                 -Wl,--export=tv_alive -Wl,--export=tv_chan
                 -Wl,--export=tv_unwind_data -Wl,--export=tv_unwind_used
+                -Wl,--export=tv_token_set -Wl,--export=tv_keep_restore
+                -Wl,--export=tv_keep_persist_ip
+                -Wl,--export=tv_keep_persist_token
                 -o ${WASM_OUT} ${WASM_SRC}
         COMMAND python3 ${WASM_CHECK} asyncify ${WASM_OUT} --plugin ${HERE}
         COMMAND python3 ${WASM_CHECK} check ${WASM_OUT} --plugin ${HERE}

@@ -28,6 +28,7 @@
 #include <string.h>
 
 #include "cap_control.h"
+#include "cap_keep_wasm.h"
 #include "cap_wasm.h"
 #include "cap_ws_wasm.h"
 #include "esp_log.h"
@@ -76,9 +77,13 @@ static int      s_alive_ok, s_alive_tries;
 static int      s_peak;
 static int64_t  s_started_us, s_in_module_us;
 
-/* The credential. tv_pairing_apply() runs here rather than in the module
- * because `keep` is not reachable from a module (there is no cap_keep_wasm.h),
- * so the module decides what each message MEANS and this side stores it. */
+/* The credential, in RAM for the length of this session. tv_pairing_apply()
+ * still runs here rather than in the module: it is samsung_proto.c's policy
+ * of what a hello outcome MEANS, and the module cannot even see the freshly
+ * issued token (h_hello parses it with cJSON, on this side). What changed
+ * with cap_keep_wasm.h is what happens to s_cred.token afterwards - it is
+ * synced into the module (tv_token_set) and persisted through `keep` by the
+ * module itself (tv_keep_persist), not read or written here directly. */
 static tv_pairing_t s_cred;
 
 /* Which channel this set has answered on, samsung_tv.c's chan_t as chan.c
@@ -116,11 +121,26 @@ static void h_note(const char *line)
     s_want_note = true;
 }
 
-/* The whole of this module's reach: `websocket`, and this plugin's own two. */
+/* The whole of this module's reach: `websocket`, five of `keep`'s six
+ * entries, and this plugin's own two. Not CAP_KEEP_WASM_HOSTS whole -
+ * chan.c never imports cap_keep_erase (nothing in this slice ever decides a
+ * credential should be forgotten), and wasmcheck.py refuses a table that
+ * grants an entry the module does not import: the table is the permission
+ * model, so an unused grant is reach nobody meant to renew. */
 static const cap_wasm_host_t HOSTS[] = {
     { "tv_hello", CAP_WASM_HOST_SI, (void *) h_hello },
     { "tv_note",  CAP_WASM_HOST_S,  (void *) h_note  },
     CAP_WS_WASM_HOSTS,
+    { "cap_keep_select",        CAP_WASM_HOST_SI,
+      (void *) cap_keep_wasm_select },
+    { "cap_keep_select_secret", CAP_WASM_HOST_SI,
+      (void *) cap_keep_wasm_select_secret },
+    { "cap_keep_read",          CAP_WASM_HOST_BUF,
+      (void *) cap_keep_wasm_read },
+    { "cap_keep_set",           CAP_WASM_HOST_SI,
+      (void *) cap_keep_wasm_set },
+    { "cap_keep_set_secret",    CAP_WASM_HOST_SI,
+      (void *) cap_keep_wasm_set_secret },
 };
 _Static_assert(sizeof(HOSTS) / sizeof(HOSTS[0]) <= CAP_WASM_MAX_HOSTS,
                "the import table is over cap_wasm's ceiling");
@@ -202,6 +222,11 @@ static bool ensure(void)
         return false;
     }
     cap_ws_wasm_unwind_at(s_unwind);
+    /* `keep` restored before anything else reaches the module: the ip and
+     * token a previous session paired with, if any. Module state does not
+     * survive cap_wasm_close(), so this runs on every open, not only the
+     * first ever one. */
+    cap_wasm_call_void(s_app, "tv_keep_restore");
     return true;
 }
 
@@ -255,6 +280,22 @@ static const char *status_word(job_t job, int32_t result)
     return result == 0 ? "paired" : "not paired";
 }
 
+/* The "only write what changed" half both a connect and a failure share:
+ * tv_pairing_apply()'s return says whether s_cred.token actually moved, and
+ * only then is it worth telling the module (tv_token_set) or `keep`
+ * (tv_keep_persist_token) - the same discipline native samsung_tv.c's own
+ * keep_save() applies on every outcome. One place for it, called from both
+ * branches below, so a later change to the sequence cannot land in only
+ * one of them the way this one, briefly, did. */
+static void sync_token_if_changed(bool changed)
+{
+    if (!changed) {
+        return;
+    }
+    cap_wasm_call_with_text(s_app, "tv_token_set", s_cred.token);
+    cap_wasm_call_void(s_app, "tv_keep_persist_token");
+}
+
 /* What the module answered, turned back into the credential change and the
  * line samsung_tv.c would have shown. chan.c's R_* values. */
 /* chan.c's R_* codes are tv_channel's. tv_key answers 0 delivered / -1 not,
@@ -289,9 +330,22 @@ static void settled(int32_t result)
         if (hex) {
             cap_ws_wasm_unhex(hex, seen, sizeof seen);
         }
-        tv_pairing_apply(&s_cred, TV_OUTCOME_CONNECT, s_issued, tls, seen);
+        /* The ip is worth keeping on every pairing, whether or not the
+         * credential itself moved - a reconnect to a new address on an
+         * already-known token still needs the new address to survive a
+         * reboot. sync_token_if_changed() is the token half, since chan.c
+         * never itself sees the issued bytes (tv_hello() parsed them on
+         * this side). */
+        cap_wasm_call_void(s_app, "tv_keep_persist_ip");
+        sync_token_if_changed(
+            tv_pairing_apply(&s_cred, TV_OUTCOME_CONNECT, s_issued, tls, seen));
     } else if (result == 5 || result == 6 || result == 7) {
-        tv_pairing_apply(&s_cred, outcome_for_result(result), NULL, tls, NULL);
+        /* The failure side of the same discipline, in the direction it
+         * matters most: a token the TV just revoked has to stop being
+         * resent and stop coming back after a reboot. */
+        sync_token_if_changed(
+            tv_pairing_apply(&s_cred, outcome_for_result(result), NULL, tls,
+                             NULL));
     }
     int64_t waited = esp_timer_get_time() - s_started_us;
     printf("@@TVWASM {\"job\":%d,\"result\":%d,\"report\":%s,"

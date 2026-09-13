@@ -165,7 +165,7 @@
     {
       "binding": "esp_system",
       "double": "fake_platform_reset.c",
-      "summary": "A device restart, recorded rather than performed, and the one call that puts every other double back to refusing.",
+      "summary": "A device restart, recorded rather than performed; the one call that puts every other double back to refusing; and a fixed heap-size constant a wasm-hosted plugin's own PLG-60 diagnostic reads.",
       "shims": [
         "esp_system.h"
       ],
@@ -173,7 +173,8 @@
         "components/esp_system/include/esp_system.h"
       ],
       "exposes": [
-        "esp_restart"
+        "esp_restart",
+        "esp_get_free_heap_size"
       ]
     }
   ]

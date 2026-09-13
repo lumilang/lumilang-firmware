@@ -249,6 +249,29 @@ CASES = {
             "widgets": ["tvwasm_state"],
             "absent": ["calc_readout"],
         },
+        # @req PLG-62: the token the `then` step above just paired, surviving
+        # a real reboot - the whole point of wiring cap_keep_wasm.h into this
+        # module rather than only probing it. `reboot` stops QEMU and starts
+        # it again on the SAME flash_image.bin (espsim never recreates it),
+        # so this is NVS across a cold boot, not a screen switch.
+        #
+        # mock_tv_chan.py decides its own wait from the request line, not from
+        # `--prompt` (see its `known = "token=" in line"): a fresh instance
+        # with no --prompt at all still answers instantly once the panel's
+        # own reconnect carries `token=`, which it only does if tv_begin's
+        # restored g_token (via tv_keep_restore, called the moment the module
+        # re-opens after reboot) made it into chan_path(). A module that lost
+        # the token instead sends no `token=`, and this same helper would then
+        # wait forever (no --prompt means the default 4s, but no `--outcome`
+        # override here - a stuck case reads as a timeout, not a false pass).
+        "reboot": {
+            "helper": ["plugin/test/mock_tv_chan.py", "--port", "8001"],
+            "send": "TVW OPEN 10.0.2.2",
+            "settle": 6,
+            "serial": [r'@@TVWASM \{"job":1,"result":0,'
+                       r'"report":\{"result":0,"chan":2,"opens":\d+,'
+                       r'"recvs":\d+\},"suspensions":1,'],
+        },
     },
     "sonos": {
         "set": ["sonos-remote"],
@@ -395,14 +418,13 @@ def near(got, want_hex):
     return all(abs(a - b) <= TOLERANCE for a, b in zip(got, want))
 
 
-def helper(case):
-    """The process a case needs on the host side of slirp, or None.
+def spawn_helper(argv):
+    """One helper process on the host side of slirp, from an argv list
+    (`case["helper"]` or `case["reboot"]["helper"]`), or None.
 
     The guest reaches it at 10.0.2.2, which is what makes a case like
     `samsungwasm` a real socket wait on a real peer rather than a timer the
-    test controls.
-    """
-    argv = case.get("helper")
+    test controls."""
     if not argv:
         return None
     return subprocess.Popen([sys.executable, str(ROOT / argv[0])] + argv[1:],
@@ -410,20 +432,21 @@ def helper(case):
                             stderr=subprocess.DEVNULL)
 
 
+def stop_helper(peer):
+    if not peer:
+        return
+    peer.terminate()
+    try:
+        peer.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        peer.kill()
+        peer.wait()
+
+
 def check(name, case):
     fails = []
     t0 = time.time()
-    peer = helper(case)
-    try:
-        return _check(name, case, fails, t0)
-    finally:
-        if peer:
-            peer.terminate()
-            try:
-                peer.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                peer.kill()
-                peer.wait()
+    return _check(name, case, fails, t0)
 
 
 def _assert_screen(fails, name, log, serial_patterns, want_widgets, absent_widgets,
@@ -453,49 +476,79 @@ def _assert_screen(fails, name, log, serial_patterns, want_widgets, absent_widge
 
 
 def _check(name, case, fails, t0):
+    # One function owns the whole helper-process lifecycle, spawn to stop:
+    # the reboot phase below swaps it for a second instance mid-check, so
+    # splitting "who starts it" from "who stops it" across two functions
+    # (as an earlier version of this did) left one of them stopping a peer
+    # the other had already replaced.
+    peer = spawn_helper(case.get("helper"))
+    try:
+        err = compose(name, case["set"], case.get("link"))
+        if err:
+            return [err], time.time() - t0
+        built = time.time()
 
-    err = compose(name, case["set"], case.get("link"))
-    if err:
-        return [err], time.time() - t0
-    built = time.time()
+        err = boot()
+        if err:
+            return [err], time.time() - t0
 
-    err = boot()
-    if err:
-        return [err], time.time() - t0
+        log = serial(case.get("settle", 0))
+        _assert_screen(fails, name, log, case["serial"], case["widgets"], case["absent"])
 
-    log = serial(case.get("settle", 0))
-    _assert_screen(fails, name, log, case["serial"], case["widgets"], case["absent"])
+        by_name = {w.get("name"): w.get("text", "") for w in tree()}
+        for widget, want in case.get("texts", {}).items():
+            if by_name.get(widget) != want:
+                fails.append(f"{name}: '{widget}' reads {by_name.get(widget)!r}, "
+                             f"expected {want!r}")
 
-    by_name = {w.get("name"): w.get("text", "") for w in tree()}
-    for widget, want in case.get("texts", {}).items():
-        if by_name.get(widget) != want:
-            fails.append(f"{name}: '{widget}' reads {by_name.get(widget)!r}, "
-                         f"expected {want!r}")
+        SHOTS.mkdir(exist_ok=True)
+        shot = SHOTS / f"plug-{name}.png"
+        if espsim(f"shot {shot}").returncode != 0:
+            fails.append(f"{name}: could not capture the framebuffer")
+        else:
+            for x, y, want in case["pixels"]:
+                got = pixel_at(shot, x, y)
+                if not near(got, want):
+                    fails.append(f"{name}: pixel ({x},{y}) is "
+                                 f"#{got[0]:02x}{got[1]:02x}{got[2]:02x}, expected {want}")
 
-    SHOTS.mkdir(exist_ok=True)
-    shot = SHOTS / f"plug-{name}.png"
-    if espsim(f"shot {shot}").returncode != 0:
-        fails.append(f"{name}: could not capture the framebuffer")
-    else:
-        for x, y, want in case["pixels"]:
-            got = pixel_at(shot, x, y)
-            if not near(got, want):
-                fails.append(f"{name}: pixel ({x},{y}) is "
-                             f"#{got[0]:02x}{got[1]:02x}{got[2]:02x}, expected {want}")
+        then = case.get("then")
+        if then:
+            espsim(f"send {then['send']}")
+            # `settle` here is the same idea as the case's own: the evidence a
+            # verb produces arrives after the verb is acknowledged, and for a
+            # case whose verb starts a wait, that is seconds later by
+            # construction.
+            time.sleep(then.get("settle", 1.5))
+            log = serial()
+            _assert_screen(fails, name, log, then.get("serial", []), then["widgets"],
+                           then["absent"], then_send=then["send"])
+            espsim(f"shot {SHOTS / ('plug-' + name + '-next.png')}")
 
-    then = case.get("then")
-    if then:
-        espsim(f"send {then['send']}")
-        # `settle` here is the same idea as the case's own: the evidence a verb
-        # produces arrives after the verb is acknowledged, and for a case whose
-        # verb starts a wait, that is seconds later by construction.
-        time.sleep(then.get("settle", 1.5))
-        log = serial()
-        _assert_screen(fails, name, log, then.get("serial", []), then["widgets"],
-                       then["absent"], then_send=then["send"])
-        espsim(f"shot {SHOTS / ('plug-' + name + '-next.png')}")
+        reboot = case.get("reboot")
+        if reboot:
+            # A real cold boot, not a screen switch: `boot()` neither
+            # recomposes nor recreates flash_image.bin, so whatever `keep`
+            # wrote to NVS during `then` above is still there. This is the
+            # only way to check that a value cap_keep_wasm.h persisted
+            # actually survives a reboot - switching plugins mid-image would
+            # only prove cap_wasm_close() and cap_wasm_open() again, not NVS
+            # across a power cycle.
+            stop_helper(peer)
+            peer = spawn_helper(reboot["helper"])
+            err = boot()
+            if err:
+                fails.append(f"{name}: reboot - {err}")
+            else:
+                espsim(f"send {reboot['send']}")
+                log = serial(reboot.get("settle", 0))
+                _assert_screen(fails, name, log, reboot["serial"],
+                               reboot.get("widgets", []), reboot.get("absent", []),
+                               then_send="reboot")
 
-    return fails, (time.time() - t0, built - t0)
+        return fails, (time.time() - t0, built - t0)
+    finally:
+        stop_helper(peer)
 
 
 def main():
