@@ -27,10 +27,12 @@ ones CI runs.
     python3 plugin/test/test_qemu.py clock      # one
 """
 
+import hashlib
 import json
 import os
 import re
 import subprocess
+import tempfile
 import zlib
 import sys
 import time
@@ -332,25 +334,28 @@ CASES = {
 }
 
 
-def sh(cmd, timeout=2400):
+
+
+def sh(cmd, timeout=2400, env=None):
     return subprocess.run(["bash", "-lc", cmd], cwd=str(HOST), capture_output=True,
                           text=True, timeout=timeout,
                           env=dict(os.environ, SIM_PROJECT=str(HOST),
-                                   SIM_DISPLAY=DISPLAY))
+                                   SIM_DISPLAY=DISPLAY, **(env or {})))
 
 
 def espsim(args, timeout=300):
     return sh(f"espsim {args}", timeout)
 
 
-def compose(name, ids, link=None):
+def compose(name, ids, link=None, env=None):
     """Build the set. `link` is a case's PLUG_LINK, and it is a per-case choice
     rather than the default because the OpenCores MAC is compiled in by it: a
     case with nothing to talk to would carry the driver, the netif and lwIP's
     DHCP client for no reason, and every case here but one has nothing to talk
-    to."""
+    to. `env` layers further overrides (e.g. PANEL_MQTT_* gates) on top of
+    whatever `link` already set, for a case that needs more than PLUG_LINK."""
     pre = f"PLUG_LINK={link} " if link else ""
-    r = sh(f"{pre}python3 {ROOT}/plugin/plugc.py build {' '.join(ids)} --name {name}")
+    r = sh(f"{pre}python3 {ROOT}/plugin/plugc.py build {' '.join(ids)} --name {name}", env=env)
     if r.returncode != 0:
         return f"could not compose {name}: {r.stdout.strip()} {r.stderr.strip()}"
     return None
@@ -576,14 +581,260 @@ def _check(name, case, fails, t0):
         stop_helper(peer)
 
 
+# ---------------------------------------------------------------- MQTT push
+#
+# Not a CASES entry, on purpose: every case above composes a self-contained
+# image and boots it with nothing outside the pod, and this one needs a live
+# MQTT broker reachable from this lab. `.claude/skills/lab/SKILL.md`'s "The
+# credentials a lab holds" is why that is a *full* lab's own lab.sh deriving
+# PANEL_MQTT_URI/_USER/_PASS/_OTA/_PLUG from the mosquitto-creds secret, and
+# not a tinylab or a CI pod (which carries no such secret at all, so this
+# case could never run there regardless). Absent, this case skips rather
+# than fails - the same distinction a missing WASI_SDK already makes for a
+# wasm case that cannot compose.
+#
+# @req PLG-46 @req PLG-50, issue #472's own concrete next step: build
+# wasm-host + PANEL_MQTT_PLUG, push a real .wasm module over
+# disp/<id>/dn/plug/{begin,data,end} for the id wasm-host claims, and
+# confirm reload() actually runs the pushed bytes rather than only that the
+# write session completed. plugin/test/mqtt_push_probe.c is built here with
+# wasi-sdk (the same toolchain plugin/plugins/calculator-wasm/CMakeLists.txt
+# uses) instead of composed into the image, because the bytes under test are
+# exactly the ones nothing in the booted image was built to carry.
+MQTT_PLUG_PROBE_C = ROOT / "plugin" / "test" / "mqtt_push_probe.c"
+MQTT_PLUG_SET = "mqttplug"
+
+
+def mqtt_env_missing():
+    """None when this lab can run the case; otherwise why not."""
+    need = ("MQTT_HOST", "MQTT_USERNAME", "MQTT_PASSWORD", "PANEL_MQTT_USER")
+    missing = [n for n in need if not os.environ.get(n)]
+    if missing:
+        return f"not a full lab with a broker (unset: {', '.join(missing)})"
+    return None
+
+
+def build_probe_wasm(out):
+    """None on success; otherwise why the module could not be built.
+
+    The flags are calculator-wasm/CMakeLists.txt's own - not re-derived, the
+    same module shape (five plug_* exports, one 64 KiB page, no imports) -
+    and wasi_sdk() is plugc.py's own toolchain discovery (a lab has it
+    mounted; nothing here should learn a second way to find it).
+
+    A real plugin's own module is instead built by
+    plugin/test/test_wasm_conformance.py's build_module(), which reads the
+    clang invocation out of that plugin's CMakeLists.txt at run time rather
+    than copying it, precisely so the two cannot drift. That path takes a
+    plugin id under plugin/plugins/ and this probe deliberately is not one -
+    the bytes under test stand in for an id nothing in the tree has ever
+    shipped, and giving it a CMakeLists.txt (or plugin.json, or any of the
+    plugin/CLAUDE.md four-artefact machinery that goes with one) to satisfy
+    a builder written for shipped plugins would be inventing a fixture to
+    fit the tool rather than the other way round. A stated exception, not a
+    licence to hand-roll flags generally - if calculator-wasm's own flags
+    move, this copy has to be re-checked by hand.
+    """
+    sys.path.insert(0, str(ROOT / "plugin"))
+    import plugc
+
+    wasi = plugc.wasi_sdk(dict(os.environ))
+    if not wasi:
+        return "WASI_SDK is unset and no wasi-sdk-* is mounted"
+    r = subprocess.run([
+        f"{wasi}/bin/clang", "--target=wasm32", "-Os", "-nostdlib",
+        "-Wl,--no-entry", "-Wl,--strip-all",
+        "-Wl,-z,stack-size=4096",
+        "-Wl,--initial-memory=65536", "-Wl,--max-memory=65536",
+        "-Wl,--export=__heap_base", "-Wl,--export=__data_end",
+        "-Wl,--export=__stack_pointer",
+        "-Wl,--export=plug_init", "-Wl,--export=plug_view",
+        "-Wl,--export=plug_event", "-Wl,--export=plug_stop",
+        "-Wl,--export=plug_tick",
+        "-o", str(out), str(MQTT_PLUG_PROBE_C),
+    ], capture_output=True, text=True)
+    if r.returncode != 0:
+        return f"wasi-sdk would not build the probe module: {r.stderr.strip()}"
+    return None
+
+
+def mqtt_push(device, blob, plugin_id, timeout=60):
+    """Approve `device` and push `blob` over dn/plug/{begin,data,end}.
+
+    Reuses tools/otaflash.py's own Conn and chunks() - same MQTT 3.1.1
+    client and wire format as a firmware push, same reason for both (no
+    paho on these pods, and a second offset-prefix encoder is a second place
+    to get the one arithmetic bug that never shows up at either end) -
+    authenticated as "server" (MQTT_HOST/MQTT_USERNAME/MQTT_PASSWORD), since
+    the broker's ACL refuses a device publishing to its own dn/.
+
+    Two phases, because only the first has to survive a race: the board's
+    own MQTT reconnect, after the OPEN command that brought its link up,
+    runs on a schedule nothing here controls, and `approve` is the one
+    message this device cannot yet be subscribed to receive. So `approve` is
+    retried alone until *something* comes back on up/ota or up/plug - proof
+    the board's session is up - and only then is begin/data/end sent, once,
+    with its own short retry against a genuinely dropped message rather than
+    against the same reconnect race.
+    """
+    sys.path.insert(0, str(ROOT / "tools"))
+    from otaflash import Conn, chunks  # the OTA pusher's client and wire format
+
+    host = os.environ["MQTT_HOST"]
+    port = int(os.environ.get("MQTT_PORT", "1883"))
+    c = Conn(host, port, os.environ["MQTT_USERNAME"], os.environ["MQTT_PASSWORD"],
+             f"testqemu-{os.getpid()}")
+    base = f"disp/{device}/dn/plug/"
+    replies = []
+    c.subscribe(f"disp/{device}/up/plug", f"disp/{device}/up/ota")
+
+    def sink(m):
+        # otaflash.Conn.pump() already decodes a PUBLISH payload to str.
+        replies.append(m[1])
+
+    end = time.time() + timeout
+    while not replies:
+        if time.time() > end:
+            return f"no reply at all after {timeout}s - is the board's own MQTT session ever up?"
+        c.publish(f"disp/{device}/dn/ota/approve", device.encode(), qos=1, sink=sink)
+        for m in c.pump(3.0):
+            sink(m)
+
+    digest = hashlib.sha256(blob).hexdigest()
+    header = ('{"id":"%s","size":%d,"sha256":"%s","version":"pushed-472"}'
+              % (plugin_id, len(blob), digest))
+    # Time-budgeted, not a fixed attempt count: do_end() runs
+    # pluginfs_write_end()'s digest check and, on success, a real
+    # cap_wasm_open()/plug_init() before it replies, all inside the same
+    # MQTT event callback that also has to get through the render loop's
+    # other work - so how long one round genuinely takes is not this file's
+    # to guess, and a short fixed wait was seen to time out a good push.
+    push_end = time.time() + 30.0
+    while time.time() < push_end:
+        replies.clear()
+        c.publish(base + "begin", header.encode(), qos=1, sink=sink)
+        for _, payload in chunks(blob, 512):
+            c.publish(base + "data", payload, qos=1, sink=sink)
+        c.publish(base + "end", b"", qos=1, sink=sink)
+        for m in c.pump(8.0):
+            sink(m)
+        # "pushed bytes" is in both do_end() success lines ("loaded: ... is
+        # now running THE pushed bytes" and "installed: ... is now recorded
+        # as running pushed bytes") and in neither of its failure lines -
+        # "installed:" alone also matches do_end()'s OTHER message, "written
+        # to pluginfs - not part of this image's linked set", which is what
+        # a plugin-id/compose regression would actually produce and is not a
+        # push this case may call successful. The two success lines differ
+        # by one word ("the"), so "pushed bytes" is what they share.
+        if any("pushed bytes" in r and "running" in r for r in replies):
+            c.close()
+            return None
+    c.close()
+    return f"no 'loaded'/'installed' reply on up/plug after 30s (replies seen: {replies!r})"
+
+
+def check_mqttplug():
+    """Same (fails, timing) shape check() returns - mqtt_env_missing() is
+    main()'s own gate, checked before this is ever called, so there is no
+    third "skip" status to thread through here."""
+    t0 = time.time()
+
+    with tempfile.TemporaryDirectory() as td:
+        wasm_path = Path(td) / "probe.wasm"
+        err = build_probe_wasm(wasm_path)
+        if err:
+            return [err], time.time() - t0
+        blob = wasm_path.read_bytes()
+
+    # PLUG_LINK=openeth: QEMU's OpenCores MAC is the only link there is
+    # (esp32-sim's own header). PANEL_MQTT_OTA=1 is PLG-46's own reused
+    # approval gate; PANEL_MQTT_PLUG=1 is the switch under test.
+    # PANEL_MQTT_URI/_USER/_PASS ride through unmodified - compose()'s env
+    # only overrides these three, and sh() already forwards os.environ
+    # underneath it (lab.sh set the rest).
+    err = compose(MQTT_PLUG_SET, ["wasm-host", "net-agent"],
+                  env={"PLUG_LINK": "openeth", "PANEL_MQTT_OTA": "1",
+                       "PANEL_MQTT_PLUG": "1"})
+    built = time.time()
+    if err:
+        return [err], built - t0
+
+    err = boot()
+    if err:
+        return [err], time.time() - t0
+
+    # Nothing in the composed set brings the emulator's link up on its own
+    # (cap_tcp.c's own header: bringing the stack up is asked for, not
+    # automatic) - net-agent's OPEN verb does, as a side effect of trying to
+    # connect. 10.0.2.2:8883 is `labctl new`'s own default bridge target
+    # (mosquitto's TLS port at the pod's loopback), so the TCP handshake
+    # itself succeeds even though nothing MQTT-shaped follows over it - only
+    # the link coming up is what this line is for. cmd_send() in espsim.py
+    # never fails its own exit code on a timeout - it prints "no reply" and
+    # returns 0 regardless - so the failure to check is that text, not the
+    # return code: a link that never comes up would otherwise surface only
+    # as an opaque MQTT timeout several steps later.
+    r = espsim("send \"OPEN tcp 10.0.2.2 8883\"")
+    if "no reply" in r.stdout:
+        return ([f"{MQTT_PLUG_SET}: OPEN tcp got no reply over the control "
+                 "channel - the emulator's link may never have come up"],
+                time.time() - t0)
+
+    device = os.environ["PANEL_MQTT_USER"]
+    err = mqtt_push(device, blob, "wasm-host")
+    if err:
+        return [f"{MQTT_PLUG_SET}: {err}"], time.time() - t0
+
+    # Same bar as the "wasm" case above: not just that the write session
+    # completed, but that reload() ran the pushed bytes. wasm_host.c's
+    # ensure() applies a pushed swap lazily, on the next tick() - so by now
+    # the module itself has already been reopened - but tick() alone never
+    # asks LumiLang to redraw, so the screen still shows whatever view() last
+    # returned. NEXTAPP, the same verb the "pair" case above drives, closes
+    # and reopens the one app in this set, and reopening is what calls
+    # view() again.
+    espsim("send NEXTAPP")
+    time.sleep(2.0)
+    fails = []
+    widgets = tree()
+    names = {w.get("name") for w in widgets}
+    if "pushed_472" not in names:
+        fails.append(f"{MQTT_PLUG_SET}: no widget named 'pushed_472' on screen "
+                     "- the pushed module never rendered")
+    by_name = {w.get("name"): w.get("text", "") for w in widgets}
+    if by_name.get("pushed_472") != "PUSHED 472 OK":
+        fails.append(f"{MQTT_PLUG_SET}: 'pushed_472' reads "
+                     f"{by_name.get('pushed_472')!r}, expected 'PUSHED 472 OK'")
+
+    SHOTS.mkdir(exist_ok=True)
+    shot = SHOTS / f"plug-{MQTT_PLUG_SET}.png"
+    if espsim(f"shot {shot}").returncode != 0:
+        fails.append(f"{MQTT_PLUG_SET}: could not capture the framebuffer")
+    else:
+        got = pixel_at(shot, 4, 4)
+        if not near(got, "#181008"):
+            fails.append(f"{MQTT_PLUG_SET}: corner pixel is "
+                         f"#{got[0]:02x}{got[1]:02x}{got[2]:02x}, expected #181008")
+
+    return fails, (time.time() - t0, built - t0)
+
+
 def main():
-    want = sys.argv[1:] or list(CASES)
+    known = list(CASES) + [MQTT_PLUG_SET]
+    want = sys.argv[1:] or known
     bad = 0
     for name in want:
-        if name not in CASES:
-            print(f"no such case: {name}; known: {', '.join(CASES)}")
+        if name not in known:
+            print(f"no such case: {name}; known: {', '.join(known)}")
             return 1
-        fails, timing = check(name, CASES[name])
+        if name == MQTT_PLUG_SET:
+            skip = mqtt_env_missing()
+            if skip:
+                print(f"{name}: skip ({skip})")
+                continue
+            fails, timing = check_mqttplug()
+        else:
+            fails, timing = check(name, CASES[name])
         total, build_s = timing if isinstance(timing, tuple) else (timing, 0)
         if fails:
             bad += 1
