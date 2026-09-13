@@ -34,6 +34,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "cap_wasm.h"
 #include "cap_wol.h"
@@ -71,7 +72,15 @@ static inline bool cap_wol_wasm_unhex(const char *s, uint8_t *out, size_t n)
 
 /* '|' is the separator, the same field() every multi-argument verb in this
  * tree uses (cap_ws_wasm_field's own idiom): `ip` is last, so an empty ip
- * field is unambiguous rather than a MAC that happened to run long. */
+ * field is unambiguous rather than a MAC that happened to run long.
+ *
+ * Zero-fills the rest of `out` rather than writing only the terminator at
+ * `out[w]`: cap_wol_wasm_unhex() below reads a fixed 12-character window
+ * of `mac_hex` regardless of where this terminator landed, so an `args`
+ * shorter than 12 hex characters used to leave the tail of `mac_hex`
+ * uninitialised stack memory for that read - real, found by clang-tidy's
+ * clang-analyzer-core.CallAndMessage under PLG-90 - rather than the
+ * intended "reads a `\0`, nib() refuses it" bound. */
 static inline const char *cap_wol_wasm_field(const char *s, char *out, size_t n)
 {
     size_t w = 0;
@@ -81,7 +90,7 @@ static inline const char *cap_wol_wasm_field(const char *s, char *out, size_t n)
         }
         s++;
     }
-    out[w] = 0;
+    memset(out + w, 0, n - w);
     return *s ? s + 1 : s;
 }
 

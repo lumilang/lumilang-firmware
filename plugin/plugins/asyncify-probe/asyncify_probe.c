@@ -88,7 +88,7 @@ static int32_t h_wait(const char *what)
     if (!s_declining) {
         return s_answer;              /* the control pass: same code, no wait */
     }
-    s_due_us = esp_timer_get_time() + WAIT_MS * 1000;
+    s_due_us = esp_timer_get_time() + (int64_t) WAIT_MS * 1000;
     if (!cap_wasm_suspend(s_unwind)) {
         /* The one failure of the three that is loud: a module built without
          * --asyncify has no asyncify_start_unwind, cap_wasm says so, and the

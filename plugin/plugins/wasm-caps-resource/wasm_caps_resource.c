@@ -9,6 +9,7 @@
  * which - like wasm-add and wasm-caps-probe - it is not.
  */
 /* @req PLG-38 */
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 

@@ -14,6 +14,12 @@
 #
 # test_wasm_bundle.py needs wasi-sdk: set WASI_SDK to an unpacked release (a
 # lab has it mounted at /opt/wasi-sdk/sdk).
+#
+# ASan+UBSan are on by default (PLG-91): a wrong-sized buffer or an
+# out-of-bounds write here crashes loud, in seconds, instead of shipping
+# quiet until a real device (or a fuzzer) finds it later. HOST_SANITIZE=0
+# turns them off - only for chasing a sanitizer-only false positive, never
+# to make a real failure go away.
 # @req PLG-19
 # @req PLG-21
 # @req PLG-28
@@ -23,11 +29,22 @@
 # @req PLG-50
 # @req PLG-54
 # @req PLG-59
+# @req PLG-91
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
-CC="${CC:-cc} -Wall -Wextra -Werror"
+SAN=""
+if [ "${HOST_SANITIZE:-1}" != "0" ]; then
+    SAN="-fsanitize=address,undefined -fno-omit-frame-pointer"
+    # One known, permanent, intentional allocation is suppressed by name
+    # (LSan's own mechanism) rather than left to read as a leak on every
+    # run that reaches it - see ../host/lsan-suppressions.txt for which
+    # one and why. Harmless to export even for a test this file does not
+    # itself reach: a suppression with nothing to match is a no-op.
+    export LSAN_OPTIONS="suppressions=$(pwd)/../host/lsan-suppressions.txt"
+fi
+CC="${CC:-cc} -Wall -Wextra -Werror $SAN"
 
 run() {
     echo "== $1"

@@ -52,6 +52,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "cap_wasm.h"
 #include "cap_wasm_async.h"
@@ -122,7 +123,15 @@ static int cap_ws_wasm_s_recv_ms;
 
 /* The verbs take one string, so several arguments arrive as one. '|' is the
  * separator and `path` is last, so a path holding anything - a base64 name, a
- * token - cannot be mistaken for another field. */
+ * token - cannot be mistaken for another field.
+ *
+ * Zero-fills the rest of `out` rather than writing only the terminator at
+ * `out[w]`: cap_ws_wasm_unhex() below reads a fixed-size window of `pin`
+ * regardless of where this terminator landed, so an `args` field shorter
+ * than that window used to leave the tail of `pin` uninitialised stack
+ * memory for that read - real, found by clang-tidy's
+ * clang-analyzer-core.CallAndMessage under PLG-90 - rather than the
+ * intended "reads a `\0`, nib() refuses it" bound. */
 static inline const char *cap_ws_wasm_field(const char *s, char *out, size_t n)
 {
     size_t w = 0;
@@ -132,7 +141,7 @@ static inline const char *cap_ws_wasm_field(const char *s, char *out, size_t n)
         }
         s++;
     }
-    out[w] = 0;
+    memset(out + w, 0, n - w);
     return *s ? s + 1 : s;
 }
 
