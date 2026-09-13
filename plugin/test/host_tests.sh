@@ -142,6 +142,23 @@ $CC -o "$OUT/test_https_json" test_https_json.c \
     -I../host/shim -I../host/fakes
 run test_https_json
 
+# @req PLG-58
+# The accept line test_json_stream.c/test_https_json.c above don't cover -
+# both feed a document small enough that the old, pre-PLG-58 whole-buffer
+# approach would have passed too. This one is real_cap_https.c
+# unchanged, against a real loopback responder, serving a body larger than
+# any fixed buffer this project has shipped (upnp_av.c's UPNP_AV_DESC_CAP,
+# 14336): the sink is proven to be called more than once, every byte is
+# accounted for and matches a known pattern, a sink that stops early gets
+# ESP_OK per cap_https.h's own contract, and the old whole-buffer
+# cap_https_get() is proven to refuse the identical oversized body outright.
+$CC -o "$OUT/test_cap_https_stream_wire" test_cap_https_stream_wire.c \
+    ../host/real/real_cap_https.c ../host/fakes/fake_cap_tcp.c \
+    -I../caps/cap_https/include -I../caps/cap_tcp/include \
+    -I../host/shim -I../host/fakes \
+    -lcurl
+run test_cap_https_stream_wire
+
 # PLG-62/PLG-64: cap_https_wasm.h's four entries - get, post, body, why -
 # against fake_cap_https.c. cap_wasm_async.c is PLG-38's real task-owned
 # bridge (host-portable, pthreads); fake_cap_wasm.c's cap_wasm_suspend always
