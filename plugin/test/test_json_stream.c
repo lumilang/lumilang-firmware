@@ -46,16 +46,31 @@ static const char *DOC =
     "\"wifiMac\":\"aa:bb:cc:dd:ee:ff\",\"PowerState\":\"on\"},"
     "\"items\":[{\"id\":1},{\"id\":22},{\"id\":333}]}";
 
+/* Every case in this file opens, feeds a whole document through
+ * feed_chunked() at one chunk size, and checks the result wasn't refused -
+ * the one shape every non-malformed-input case below shares. Pulled out
+ * once so that shape doesn't get re-pasted per case (it did, before this
+ * was factored out - copycheck (CI-10) caught it). */
+static json_stream_t *open_and_feed(const char *const paths[], size_t n_paths,
+                                    char *scratch, size_t scratch_cap,
+                                    json_stream_value_fn cb, void *ctx,
+                                    const char *doc, size_t chunk_size)
+{
+    json_stream_t *js = json_stream_open(paths, n_paths, scratch, scratch_cap,
+                                         cb, ctx);
+    CHECK(js != NULL);
+    feed_chunked(js, doc, chunk_size);
+    CHECK(!json_stream_error(js));
+    return js;
+}
+
 static void run_one(size_t chunk_size, const char *label)
 {
     const char *paths[] = {"/device/modelName", "/device/wifiMac", "/items/^/id"};
     rec_t recs[3] = {0};
     char scratch[64];
-    json_stream_t *js = json_stream_open(paths, 3, scratch, sizeof(scratch),
-                                         on_value, recs);
-    CHECK(js != NULL);
-    feed_chunked(js, DOC, chunk_size);
-    CHECK(!json_stream_error(js));
+    json_stream_t *js = open_and_feed(paths, 3, scratch, sizeof(scratch),
+                                      on_value, recs, DOC, chunk_size);
 
     CHECK(recs[0].hits == 1);
     CHECK(strcmp(recs[0].buf, "UE55AU7100KXXC-1234567890ABCDEF") == 0);
@@ -109,11 +124,8 @@ static void test_wildcard_each_value(void)
     const char *paths[] = {"/items/^/id"};
     wildcard_ctx_t ctx = {0};
     char scratch[32];
-    json_stream_t *js = json_stream_open(paths, 1, scratch, sizeof(scratch),
-                                         on_wildcard_value, &ctx);
-    CHECK(js != NULL);
-    feed_chunked(js, DOC, 5);
-    CHECK(!json_stream_error(js));
+    json_stream_t *js = open_and_feed(paths, 1, scratch, sizeof(scratch),
+                                      on_wildcard_value, &ctx, DOC, 5);
     CHECK(ctx.n == 3);
     CHECK(strcmp(ctx.seen[0], "1") == 0);
     CHECK(strcmp(ctx.seen[1], "22") == 0);
@@ -126,10 +138,8 @@ static void test_truncation_flagged(void)
     const char *paths[] = {"/device/modelName"};
     rec_t recs[1] = {0};
     char scratch[4];   /* far smaller than the real 32-byte model name */
-    json_stream_t *js = json_stream_open(paths, 1, scratch, sizeof(scratch),
-                                         on_value, recs);
-    CHECK(js != NULL);
-    feed_chunked(js, DOC, 3);
+    json_stream_t *js = open_and_feed(paths, 1, scratch, sizeof(scratch),
+                                      on_value, recs, DOC, 3);
     CHECK(recs[0].hits == 1);
     CHECK(recs[0].truncated);
     CHECK(recs[0].len == 4);   /* scratch_cap, not the real 32-byte value */
@@ -155,13 +165,133 @@ static void test_no_match_no_call(void)
     const char *paths[] = {"/nonexistent/field"};
     rec_t recs[1] = {0};
     char scratch[64];
-    json_stream_t *js = json_stream_open(paths, 1, scratch, sizeof(scratch),
-                                         on_value, recs);
-    CHECK(js != NULL);
-    feed_chunked(js, DOC, 9);
-    CHECK(!json_stream_error(js));
+    json_stream_t *js = open_and_feed(paths, 1, scratch, sizeof(scratch),
+                                      on_value, recs, DOC, 9);
     CHECK(recs[0].hits == 0);
     json_stream_close(js);
+}
+
+/* @req PLG-59
+ * ---- large-document / bounded-state case ----
+ *
+ * Every case above feeds the ~200-byte DOC. That proves chunk-boundary
+ * reassembly is correct; it does not stress PLG-59's actual design claim
+ * ("held state is bounded by the query... not by the document") because a
+ * 200-byte document would fit whole in a caller buffer too. The floor this
+ * case targets is 14336 bytes: plugin/plugins/upnp-av/upnp_av.c's
+ * UPNP_AV_DESC_CAP, the largest fixed single-reply buffer this codebase has
+ * ever used for one HTTP(S) reply, and the same figure sibling PR #557
+ * (PLG-58) used for its own streaming test at scale. json_stream.h exposes
+ * no accessor for json_stream_t's own heap footprint, so the caller-side
+ * proof available is: the same fixed paths and the same fixed 64-byte
+ * scratch buffer run_one() above uses, unresized, against two documents an
+ * order of magnitude apart in size (run_large_document() below is called at
+ * both) - if held state tracked the document at all, that gap is where it
+ * would show. */
+#define LARGE_DOC_MIN_BYTES 14336
+
+/* Stop building a document this far past its target floor, so the result
+ * sits unambiguously, comfortably over it rather than right on the line;
+ * the one-shot buffer is sized off this same margin, plus enough slack for
+ * the fixed prefix, one more item past the stop point, and the closing
+ * "]}" - a single derivation instead of two independently-picked numbers. */
+#define LARGE_DOC_STOP_MARGIN 2048
+#define LARGE_DOC_BUF_SLACK   256
+
+/* Builds an object with the same two small target fields near the front as
+ * DOC above (so they resolve before most of the document has arrived),
+ * followed by a several-hundred-plus-element "/items/^/id"-shaped array
+ * that supplies the bulk of the size - built with a loop, not one giant
+ * literal, stopping once at least `min_bytes` have been written. Caller
+ * frees the result and learns the element count through *out_count (the
+ * wildcard path's expected hit count, and its last value). */
+static char *build_large_doc(size_t min_bytes, size_t *out_len, int *out_count)
+{
+    size_t cap = min_bytes + LARGE_DOC_STOP_MARGIN + LARGE_DOC_BUF_SLACK;
+    char *buf = malloc(cap);
+    size_t len = 0;
+    len += (size_t) snprintf(buf + len, cap - len,
+        "{\"device\":{\"modelName\":\"BIGDOC-MODEL-0001\","
+        "\"wifiMac\":\"aa:bb:cc:dd:ee:ff\"},\"items\":[");
+    int n = 0;
+    while (len < min_bytes + LARGE_DOC_STOP_MARGIN) {
+        if (n) {
+            buf[len++] = ',';
+        }
+        len += (size_t) snprintf(buf + len, cap - len, "{\"id\":%d}", n);
+        n++;
+    }
+    len += (size_t) snprintf(buf + len, cap - len, "]}");
+    buf[len] = '\0';   /* feed_chunked() below finds the length via strlen() */
+    *out_len = len;
+    *out_count = n;
+    return buf;
+}
+
+/* Builds one document at `min_bytes` and feeds it through json_stream at
+ * each of `chunk_sizes`, reusing DOC's own `paths`/rec_t/on_value shape
+ * unchanged - the same generic per-index record run_one() above already
+ * uses, including the "only the last wildcard hit survives" behaviour its
+ * own comment names, which is exactly what checking the last item's id
+ * below relies on. No bespoke struct or callback needed for a document
+ * that differs from the small DOC only in size. */
+static void run_large_document(size_t min_bytes, const size_t *chunk_sizes,
+                               size_t n_chunks)
+{
+    size_t doc_len;
+    int item_count;
+    char *doc = build_large_doc(min_bytes, &doc_len, &item_count);
+    CHECK(doc != NULL);
+    CHECK(doc_len > min_bytes);
+
+    const char *paths[] = {"/device/modelName", "/device/wifiMac", "/items/^/id"};
+
+    for (size_t ci = 0; ci < n_chunks; ci++) {
+        rec_t recs[3] = {0};
+        char scratch[64];
+        json_stream_t *js = open_and_feed(paths, 3, scratch, sizeof(scratch),
+                                          on_value, recs, doc, chunk_sizes[ci]);
+
+        CHECK(recs[0].hits == 1);
+        CHECK(strcmp(recs[0].buf, "BIGDOC-MODEL-0001") == 0);
+        CHECK(!recs[0].truncated);
+
+        CHECK(recs[1].hits == 1);
+        CHECK(strcmp(recs[1].buf, "aa:bb:cc:dd:ee:ff") == 0);
+
+        char last_id[16];
+        snprintf(last_id, sizeof(last_id), "%d", item_count - 1);
+        CHECK(recs[2].hits == item_count);
+        CHECK(strcmp(recs[2].buf, last_id) == 0);
+
+        json_stream_close(js);
+        fprintf(stderr, "-- large document (%zu bytes, %d items), chunk=%zu: ok\n",
+                doc_len, item_count, chunk_sizes[ci]);
+    }
+
+    free(doc);
+}
+
+static void test_large_document_bounded_state(void)
+{
+    /* Only a handful of chunk sizes, not every offset the way
+     * test_boundary_split_every_offset sweeps the small DOC: at this scale
+     * a full 1-byte-up-to-whole-document sweep would run the feed loop tens
+     * of thousands of times over and would not prove anything about
+     * chunk-boundary reassembly the small-doc sweep hasn't already proven
+     * byte-for-byte - these cases are about scale, not re-covering that
+     * ground. */
+    static const size_t small_chunks[] = {7, 13, 512, 4096};
+    run_large_document(LARGE_DOC_MIN_BYTES, small_chunks,
+                       sizeof(small_chunks) / sizeof(small_chunks[0]));
+
+    /* The same fixed paths and 64-byte scratch buffer again, against a
+     * document an order of magnitude bigger still (~140 KB) - the real
+     * point of this second call. Fewer chunk sizes: re-sweeping isn't the
+     * goal, the size jump with nothing else changed is. */
+    static const size_t big_chunks[] = {13, 4096};
+    run_large_document(LARGE_DOC_MIN_BYTES * 10, big_chunks,
+                       sizeof(big_chunks) / sizeof(big_chunks[0]));
 }
 
 int main(void)
@@ -171,6 +301,7 @@ int main(void)
     test_truncation_flagged();
     test_malformed_json_refused();
     test_no_match_no_call();
+    test_large_document_bounded_state();
 
     fprintf(stderr, "%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
