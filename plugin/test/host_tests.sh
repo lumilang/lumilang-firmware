@@ -91,6 +91,20 @@ $CC -o "$OUT/test_ssdp_send_fail" test_ssdp_send_fail.c ../caps/cap_ssdp/cap_ssd
     -DCAP_SSDP_ADDR='"255.255.255.255"' -DCAP_SSDP_PORT=41901
 run test_ssdp_send_fail
 
+# PLG-62/PLG-64: cap_ssdp_wasm.h's three entries - search, select, location -
+# against fake_cap_ssdp.c. cap_wasm_async.c is PLG-38's real task-owned
+# bridge (host-portable, pthreads); fake_cap_wasm.c's cap_wasm_suspend always
+# refuses, so the search job is driven directly rather than through the
+# suspending entry point - see the test file's own header for why that is
+# still an honest proof of what is local to this capability.
+$CC -o "$OUT/test_cap_ssdp_wasm" test_cap_ssdp_wasm.c \
+    ../caps/cap_wasm/cap_wasm_async.c \
+    ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_ssdp.c \
+    ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
+    -I../caps/cap_ssdp/include -I../caps/cap_wasm/include \
+    -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
+run test_cap_ssdp_wasm
+
 # PLG-58: json-stream's jsonsl-based path-query engine, fed bytes one chunk
 # at a time through a deliberately poisoned buffer so a stale-pointer bug
 # would show garbage rather than silently pass - see json_stream.c's own
