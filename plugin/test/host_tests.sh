@@ -43,6 +43,16 @@ run test_wol_frame
 $CC -o "$OUT/test_ws_wire" test_ws_wire.c ../caps/cap_ws/ws_wire.c -I../caps/cap_ws
 run test_ws_wire
 
+# cap_wol_wasm.h's one import entry, against the fake `wol` a plugin under
+# development actually meets: the "mac_hex|ip" argument parses into the same
+# bytes cap_wol_wake() would get directly, and a malformed call is refused
+# before it is ever reached.
+$CC -o "$OUT/test_cap_wol_wasm" test_cap_wol_wasm.c \
+    ../host/fakes/fake_cap_wol.c ../host/fakes/fake_reset.c \
+    -I../caps/cap_wol/include -I../caps/cap_wasm/include \
+    -I../host/shim -I../host/fakes
+run test_cap_wol_wasm
+
 # The `keep` capability has two implementations that have to agree - NVS on
 # the device, a table in memory here - and this pins the four rules both
 # follow. It links the fake, because the fake is what a plugin under
