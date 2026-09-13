@@ -84,6 +84,15 @@ SKIP = (
                               # next to jsonsl_jpr_match_state()), but its
                               # complexity is upstream's shape, not this
                               # tree's to hold to GATE_CCN/GATE_LEN.
+    "plugin/plugins/calculator-wasm/third_party/printf/",  # vendored
+                              # mpaland/printf (MIT, #565/#588); same
+                              # reasoning as jsonsl above - a printf engine's
+                              # format-specifier dispatch (_vsnprintf,
+                              # _ntoa_format, _ftoa, _etoa) is inherently one
+                              # big switch over every conversion this project
+                              # never patches, so its CCN is upstream's shape
+                              # to carry, not this tree's to hold down or
+                              # baseline as if it were ours to pay off.
 )
 
 

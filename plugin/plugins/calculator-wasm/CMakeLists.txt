@@ -14,6 +14,12 @@ endif()
 # when the native calculator happened to be in the same set.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_DIR}" REALPATH)
 set(WASM_SRC ${HERE}/calc.c)
+# third_party/printf (issue #565): a real, freestanding snprintf - MIT,
+# vendored from mpaland/printf@d3b9846 (see third_party/printf/LICENSE),
+# the same convention json-stream/third_party/jsonsl follows. calc.c's own
+# header comment has the zero-import argument and the float/exponential/
+# long-long-disabled rationale below.
+set(PRINTF_SRC ${HERE}/third_party/printf/printf.c)
 set(LUMILANG_SRC ${HERE}/../calculator/calculator.lumi.json)
 set(DOC_H ${CMAKE_CURRENT_BINARY_DIR}/calc_doc.h)
 set(WASM_OUT ${CMAKE_CURRENT_BINARY_DIR}/calc.wasm)
@@ -46,7 +52,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         # -nostdlib and --target=wasm32: no libc, no WASI imports, no entry
         # point. The only imports are the two host functions, which is what
         # makes the import list countable.
-        COMMAND $ENV{WASI_SDK}/bin/clang --target=wasm32 -Os -nostdlib
+        COMMAND $ENV{WASI_SDK}/bin/clang --target=wasm32 -Os -nostdlib -flto
                 -I${CMAKE_CURRENT_BINARY_DIR}
                 -Wl,--no-entry -Wl,--strip-all
                 # A 4 KiB stack inside the page. clang defaults the module's
@@ -73,7 +79,22 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
                 -Wl,--export=plug_init -Wl,--export=plug_view
                 -Wl,--export=plug_event -Wl,--export=plug_stop
                 -Wl,--export=plug_tick
-                -o ${WASM_OUT} ${WASM_SRC}
+                -DPRINTF_DISABLE_SUPPORT_FLOAT
+                -DPRINTF_DISABLE_SUPPORT_EXPONENTIAL
+                -DPRINTF_DISABLE_SUPPORT_LONG_LONG
+                # -flto is load-bearing, not a size tweak: printf.c's engine
+                # always contains `out = _out_null;` (its own NULL-buffer
+                # probe path) next to the real `out(...)` calls, so without
+                # cross-TU inlining wasm-ld always emits a populated
+                # table+element section for the two function addresses -
+                # and this project's WAMR is built with WASM_BUILD_REF_TYPES=0
+                # (k8s/esp32-lab/tiny-template.yml, PLG-12), which refuses to
+                # load any module with one. -flto lets the compiler see calc.c
+                # only ever calls with a real, non-null static buffer, so it
+                # proves the branch dead, inlines through, and never takes
+                # either function's address - checked directly by diffing the
+                # section list with and without the flag.
+                -o ${WASM_OUT} ${WASM_SRC} ${PRINTF_SRC}
         # Derive and apply this module's asyncify argument before the gate
         # runs, because the module that ships is the rewritten one. A no-op
         # for a module importing no verb declared blocking, which is every
@@ -82,7 +103,8 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         # rather than silently not. @req PLG-64
         COMMAND python3 ${WASM_CHECK} asyncify ${WASM_OUT} --plugin ${HERE}
         COMMAND python3 ${WASM_CHECK} check ${WASM_OUT} --plugin ${HERE}
-        DEPENDS ${WASM_SRC} ${DOC_H} ${WASM_CHECK} ${WASM_REACH_IN}
+        DEPENDS ${WASM_SRC} ${PRINTF_SRC} ${HERE}/third_party/printf/printf.h
+                ${DOC_H} ${WASM_CHECK} ${WASM_REACH_IN}
         COMMENT "wasi-sdk: calc.c -> calc.wasm"
         VERBATIM)
     add_custom_target(calc_wasm_module DEPENDS ${WASM_OUT})

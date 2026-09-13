@@ -619,6 +619,7 @@ class Module:
         self.mems, self.names, self.used = [], set(), set()
         self.imps, self.problems = [], []
         self.exported, self.bodies = {}, []
+        self.elem_segments = 0
 
 
 def decode(buf):
@@ -631,6 +632,8 @@ def decode(buf):
             m.mems = memories(body)
         elif sid == 7:
             m.names, m.exported = exports(body)
+        elif sid == 9:
+            m.elem_segments, _ = leb(body, 0)
         elif sid == 10:
             m.used, m.bodies, err = scan_code(body)
             if err:
@@ -659,6 +662,29 @@ def memory_problems(mems, names, used):
         problems.append(f"uses {op}; the runtime will not shrink a memory "
                         "the module can measure or grow")
     return problems
+
+
+def table_problems(elem_segments):
+    """This tree's WAMR is built with WASM_BUILD_REF_TYPES=0
+    (tools/wasmsim/wamr-reftypes.sh, PLG-12) and refuses to load any module
+    whose table is populated by an element segment - checked directly: a
+    plain, MVP-encoded active segment still fails with "the module uses
+    reference types feature which is disabled in the runtime," regardless of
+    how legally it is encoded. A module gets one the moment any function's
+    address is taken anywhere in it - an internal function pointer, not just
+    an import - which a plain compile+link does not flag; only a real open
+    against this runtime did, until now. Caught here instead, at build time,
+    a wasi-sdk/clang bump or an edit that stops eliminating that address-of
+    (issue #588's -flto dependency) fails loud in CI rather than silently on
+    a device."""
+    if elem_segments:
+        return [f"populates {elem_segments} table element segment(s); this "
+                f"project's WAMR (WASM_BUILD_REF_TYPES=0) refuses to load "
+                f"any module carrying one - eliminate whatever function's "
+                f"address is being taken (often fixed by giving the "
+                f"compiler enough to prove the call site never varies, e.g. "
+                f"-flto across the translation units involved)"]
+    return []
 
 
 # The four things a WebAssembly import can be. A host publishes functions;
@@ -987,6 +1013,7 @@ def check(module, plugdirs, caps=CAPS):
     warnings = []
     more, imported = imported_names(m.imps)
     problems += more + memory_problems(m.mems, m.names, m.used)
+    problems += table_problems(m.elem_segments)
     try:
         more, more_warn, said = reach(plugdirs, imported, caps)
         problems += more + built_to_suspend(m, blocking_imports(plugdirs,

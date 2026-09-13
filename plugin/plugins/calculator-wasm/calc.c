@@ -12,14 +12,17 @@
  * worth reading.
  *
  * It is built with -nostdlib for wasm32, so there is no libc here and none in
- * the image: no snprintf, no strcmp, no malloc. The four small helpers below
- * are what the plugin actually used, and writing them is cheaper than the
- * alternative. Linking wasi-libc would make the module import
- * wasi_snapshot_preview1 functions the panel does not implement and would not
- * want to - a module that can call fd_write is a module that has a file
- * descriptor, and PLG-12's whole claim is that it cannot. With -nostdlib the
- * import list is exactly the two host functions declared below, which is a
- * number a test can count.
+ * the image: no real snprintf, no strcmp, no malloc. Linking wasi-libc would
+ * make the module import wasi_snapshot_preview1 functions the panel does not
+ * implement and would not want to. eq/eqn are still hand-rolled for that
+ * reason (#565); redraw()'s formatting is not, any more - third_party/printf
+ * (vendored, #565) is a real snprintf that is verified zero-import here: it
+ * never calls _putchar (only its printf()/vprintf() path would, and wasm-ld
+ * drops that path since only snprintf_ is reached), so linking it costs the
+ * import table nothing, unlike wasi-libc's snprintf. Float/exponential/
+ * long-long support is compiled out - this module's one signed long needs
+ * none of it. With -nostdlib the import list is exactly the two host
+ * functions declared below, which is a number a test can count.
  *
  * The five exports are the plugin contract, by agreed name. Strings cross as
  * (offset, length): plug_view returns both halves packed into one i64 because
@@ -31,6 +34,7 @@
 /* @req PLG-12 */
 /* @req PLG-2 */
 #include "calc_doc.h"
+#include "third_party/printf/printf.h"
 
 /* ------------------------------------------------------------- the imports
  *
@@ -65,26 +69,6 @@ static int eqn(const char *a, const char *b, int n)
     return 1;
 }
 
-/* Signed, because the readout goes negative and the original let it. */
-static int put_long(char *out, long v)
-{
-    char tmp[24];
-    int n = 0, w = 0;
-    unsigned long u;
-    if (v < 0) { out[w++] = '-'; u = (unsigned long) -(v + 1) + 1UL; }
-    else       { u = (unsigned long) v; }
-    do { tmp[n++] = (char) ('0' + (u % 10)); u /= 10; } while (u);
-    while (n) out[w++] = tmp[--n];
-    return w;
-}
-
-static int put_str(char *out, const char *s)
-{
-    int w = 0;
-    while (*s) out[w++] = *s++;
-    return w;
-}
-
 /* ------------------------------------------------------------- the plugin */
 
 static long s_acc;              /* the left-hand side, once an op is held */
@@ -98,11 +82,22 @@ static char s_state[64];
 
 static void redraw(void)
 {
-    int w = put_str(s_state, "{\"readout\":\"");
-    if (s_error) w += put_str(s_state + w, "cannot divide by 0");
-    else         w += put_long(s_state + w, s_cur);
-    w += put_str(s_state + w, "\"}");
-    s_state[w] = '\0';
+    if (s_error) {
+        snprintf_(s_state, sizeof s_state, "{\"readout\":\"cannot divide by 0\"}");
+    } else {
+        /* Not `"%ld", s_cur`: third_party/printf negates a negative value as
+         * `0 - value` (printf.c's %d/%ld path), undefined behavior in C for
+         * LONG_MIN - reachable here, since settle()'s multiply is unguarded
+         * the same way calculator.c's always was. put_long, what this
+         * replaced, used `-(v+1)+1UL` for exactly this reason. Recovering
+         * the magnitude with unsigned negation first sidesteps the signed
+         * overflow instead of patching the vendored source. */
+        int neg = s_cur < 0;
+        unsigned long mag = neg ? 0UL - (unsigned long) s_cur
+                                 : (unsigned long) s_cur;
+        if (neg) snprintf_(s_state, sizeof s_state, "{\"readout\":\"-%lu\"}", mag);
+        else     snprintf_(s_state, sizeof s_state, "{\"readout\":\"%lu\"}", mag);
+    }
     host_refresh(s_state);
 }
 

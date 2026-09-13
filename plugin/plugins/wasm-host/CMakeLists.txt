@@ -23,6 +23,10 @@ endif()
 # through the link first.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_DIR}" REALPATH)
 set(WASM_SRC ${HERE}/../calculator-wasm/calc.c)
+# Duplicated from calculator-wasm/CMakeLists.txt for the same reason the rest
+# of this build line is duplicated rather than shared (see header comment):
+# calc.c now needs third_party/printf/printf.c (issue #565) alongside it.
+set(PRINTF_SRC ${HERE}/../calculator-wasm/third_party/printf/printf.c)
 set(MKDOC ${HERE}/../calculator-wasm/mkdoc.py)
 set(LUMILANG_SRC ${HERE}/../calculator/calculator.lumi.json)
 set(DOC_H ${CMAKE_CURRENT_BINARY_DIR}/calc_doc.h)
@@ -57,7 +61,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         # -nostdlib and --target=wasm32: no libc, no WASI imports, no entry
         # point. The only imports are the two host functions wasm_host.c
         # publishes, which is what makes the import list countable.
-        COMMAND $ENV{WASI_SDK}/bin/clang --target=wasm32 -Os -nostdlib
+        COMMAND $ENV{WASI_SDK}/bin/clang --target=wasm32 -Os -nostdlib -flto
                 -I${CMAKE_CURRENT_BINARY_DIR}
                 -Wl,--no-entry -Wl,--strip-all
                 # A 4 KiB stack inside the page. clang defaults the module's
@@ -78,7 +82,10 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
                 -Wl,--export=plug_init -Wl,--export=plug_view
                 -Wl,--export=plug_event -Wl,--export=plug_stop
                 -Wl,--export=plug_tick
-                -o ${WASM_OUT} ${WASM_SRC}
+                -DPRINTF_DISABLE_SUPPORT_FLOAT
+                -DPRINTF_DISABLE_SUPPORT_EXPONENTIAL
+                -DPRINTF_DISABLE_SUPPORT_LONG_LONG
+                -o ${WASM_OUT} ${WASM_SRC} ${PRINTF_SRC}
         # Derive and apply this module's asyncify argument before the gate
         # runs, because the module that ships is the rewritten one. A no-op
         # for a module importing no verb declared blocking, which is every
@@ -87,7 +94,9 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         # rather than silently not. @req PLG-64
         COMMAND python3 ${WASM_CHECK} asyncify ${WASM_OUT} --plugin ${HERE}
         COMMAND python3 ${WASM_CHECK} check ${WASM_OUT} --plugin ${HERE}
-        DEPENDS ${WASM_SRC} ${DOC_H} ${WASM_CHECK} ${WASM_REACH_IN}
+        DEPENDS ${WASM_SRC} ${PRINTF_SRC}
+                ${HERE}/../calculator-wasm/third_party/printf/printf.h
+                ${DOC_H} ${WASM_CHECK} ${WASM_REACH_IN}
         COMMENT "wasi-sdk: calc.c -> module.wasm"
         VERBATIM)
     add_custom_target(wasm_host_module DEPENDS ${WASM_OUT})
