@@ -61,8 +61,8 @@ CASES = {
         # place on any panel whose colour is known without reading a layout.
         # #181008 is what `bg` resolves to: the default direction is
         # LUMILANG_DIRS[0], `hearth`. This case said #11161d and failed; the
-        # three below still do, and #489 is correcting them against a boot
-        # each. This one is corrected here because `clockwasm` asserts the
+        # three below did too, and #489 corrects them against a boot each,
+        # below. This one is corrected here because `clockwasm` asserts the
         # same two corners, and a port claiming to draw the same screen as
         # this plugin is worth nothing if this plugin's case cannot run.
         "pixels": [(4, 4, "#181008"), (315, 235, "#181008")],
@@ -108,7 +108,7 @@ CASES = {
         # chain rather than only that the module ran.
         "texts": {"wasm_result": "2 + 3 = 5"},
         "absent": ["sonos_title"],
-        "pixels": [(4, 4, "#11161d")],
+        "pixels": [(4, 4, "#181008")],
     },
     # Phase 2 of the WebAssembly path. "wasm" above (PLG-16's kill
     # criterion) proved the runtime itself boots and answers under QEMU with
@@ -144,7 +144,8 @@ CASES = {
     # screen. `clock_stopped_title` absent is what says the panel is showing
     # that screen and not the shim's fallback.
     #
-    # #489 is why the three remaining cases below say #11161d.
+    # #489 corrected wasm (above), sonos and pair (below) against a boot
+    # each; see clock's comment above for why #181008.
     "clockwasm": {
         "set": ["clock-face-wasm"],
         "serial": [r'@@PLUG \{"id":"clock-face-wasm".*"started":true',
@@ -306,7 +307,7 @@ CASES = {
                    r'@@USES.*"cap":"upnp.av"'],
         "widgets": ["sonos_title", "btn_play", "sonos_vol"],
         "absent": ["dlna_title", "clock_time"],
-        "pixels": [(4, 4, "#11161d")],
+        "pixels": [(4, 4, "#181008")],
     },
     "pair": {
         "set": ["sonos-remote", "dlna-renderer"],
@@ -322,7 +323,7 @@ CASES = {
         # rather than papered over here.
         "widgets": ["dlna_title", "btn_stop"],
         "absent": ["sonos_title", "btn_play"],
-        "pixels": [(4, 4, "#11161d")],
+        "pixels": [(4, 4, "#181008")],
         # Then open the next app and check the screen changed hands
         # completely, in both directions.
         "then": {
