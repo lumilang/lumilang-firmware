@@ -7,8 +7,10 @@
   "home": true,
   "component": "launcher",
   "symbol": "launcher_api",
-  "summary": "The home screen: every app in this set, and the way back to it.",
-  "requires": [],
+  "summary": "The home screen: every app this board can open, and the way back to it.",
+  "requires": [
+    { "cap": "plugins", "range": "^1.0" }
+  ],
   "uses": [
     {
       "header": "esp_log.h",
@@ -34,6 +36,7 @@
     "request": "give the panel plugin support: a plugin manager that reads the store from GitHub Pages, a launcher that can open app plugins, and a calculator",
     "source": "plugin/plugins/launcher",
     "tested_against": [
+      "plugin/plugins/launcher/test_launcher.c",
       "plugin/test/test_boundaries.py"
     ],
     "note": "Written against PLG-9, which asked for the app at boot to be chosen rather than sorted and for a defined screen to return to. It is the one plugin that builds its view instead of embedding it, because what it draws is the set it was composed into - see the note at the top of launcher.c for why that is not a licence for plugins generally."

@@ -25,8 +25,10 @@
  * a board boots.
  *
  * There is still no plugin name in here. It reads ids out of the table the
- * composer generated, exactly as the core does, which is why adding a plugin
- * to a set adds a button here and changes no file.
+ * composer generated, exactly as the core does, and out of the `plugins`
+ * capability for what the board's storage holds beyond the set (PLG-49) - so
+ * adding a plugin to a set, or pushing one to the board, adds a button here
+ * and changes no file.
  */
 /* @req PLG-2 */
 /* @req PLG-9 */
@@ -38,6 +40,7 @@
 #include "esp_app_desc.h"
 #include "esp_log.h"
 
+#include "cap_plugins.h"
 #include "plug.h"
 
 static const char *TAG = "launcher";
@@ -79,6 +82,8 @@ static char s_view[VIEW_MAX];
  * than a verb. */
 #define OPEN_PREFIX "open."
 
+#define PLAIN_ID "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
+
 /* What the first line of the first screen says.
  *
  * It used to be `g_plug_set_id` - `d95d80fb`, a hash, shown to a person
@@ -118,6 +123,45 @@ static void build_stamp(char *out, size_t n)
         return;
     }
     snprintf(out, n, "%s", g_plug_set_id);
+}
+
+/* Whether a running app in the set can take stored bytes (plug.h's store):
+ * without one, a stored tile could only be refused. @req PLG-49 */
+static bool can_open_stored(void)
+{
+    for (size_t i = 0; i < g_plug_count; i++) {
+        const plug_entry_t *p = &g_plug_set[i];
+        if (p->kind == PLUG_APP && p->api->view && p->api->reload &&
+            plug_state(p) == PLUG_RUNNING) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Entry `i` of what the home screen offers: the set's apps, then `stored`.
+ * False when that entry gets no tile. */
+static bool app_at(size_t i, const cap_plugins_entry_t *stored,
+                   const char **id, const char **icon, const char **title)
+{
+    if (i >= g_plug_count) {
+        *id = *title = stored[i - g_plug_count].id;
+        *icon = NULL;
+        return !plug_find(*id) && strspn(*id, PLAIN_ID) == strlen(*id);
+    }
+    const plug_entry_t *p = &g_plug_set[i];
+    *id = p->id;
+    *icon = p->icon;
+    *title = p->title;
+    /* Libraries have no view, and the home screen is not an app you launch
+     * from the home screen. */
+    /* plug_state(): an app the runtime has stopped is not offered.
+     * Opening it would be refused and a tile that does nothing is
+     * the least useful way to report anything, which is the
+     * argument plug.c already makes about an app this set does not
+     * carry. @req PLG-37 */
+    return p->kind == PLUG_APP && p->api->view && !p->home &&
+           plug_state(p) == PLUG_RUNNING;
 }
 
 static void build(void)
@@ -190,18 +234,16 @@ static void build(void)
                   "\"h\":\"fill\",\"wrap\":true,\"gap\":\"2mm\","
                   "\"scroll\":\"y\",\"align\":\"start\",\"children\":[");
 
+    /* After the set, what storage holds that the set does not: plug_open()
+     * opens those too. Titled by id (PLG-49's note), and skipped unless the id
+     * is plain enough to splice into this document unescaped. @req PLG-49 */
+    cap_plugins_entry_t stored[CAP_PLUGINS_MAX];
+    size_t held = can_open_stored() ? cap_plugins_installed(stored, CAP_PLUGINS_MAX) : 0;
+
     int shown = 0;
-    for (size_t i = 0; i < g_plug_count && n <= VIEW_MAX - TILE_MAX; i++) {
-        const plug_entry_t *p = &g_plug_set[i];
-        /* Libraries have no view, and the home screen is not an app you launch
-         * from the home screen. */
-        /* plug_state(): an app the runtime has stopped is not offered.
-         * Opening it would be refused and a tile that does nothing is
-         * the least useful way to report anything, which is the
-         * argument plug.c already makes about an app this set does not
-         * carry. @req PLG-37 */
-        if (p->kind != PLUG_APP || !p->api->view || p->home ||
-            plug_state(p) != PLUG_RUNNING) {
+    for (size_t i = 0; i < g_plug_count + held && n <= VIEW_MAX - TILE_MAX; i++) {
+        const char *id, *icon, *title;
+        if (!app_at(i, stored, &id, &icon, &title)) {
             continue;
         }
         /* A row inside the tile: glyph, then title. The icon is its own label
@@ -291,7 +333,7 @@ static void build(void)
                        * row centres it. */
                       "\"justify\":\"center\",\"align\":\"center\","
                       "\"gap\":\"1.5mm\",\"children\":[",
-                      p->id, p->id);
+                      id, id);
         /* The glyph is emitted only when the plugin names one.
          *
          * It used to be an unconditional 3 mm box holding "" - deliberately,
@@ -303,14 +345,14 @@ static void build(void)
          * button's centre - on every plugin that names no icon, which is
          * most of them and all three in the set this was measured on. A
          * ragged left edge is not a thing a centred row has. */
-        if (p->icon && p->icon[0]) {
+        if (icon && icon[0]) {
             n += snprintf(s_view + n, VIEW_MAX - n,
                           "{\"t\":\"label\",\"text\":\"%s\","
-                          "\"s\":\"icon\"},", p->icon);
+                          "\"s\":\"icon\"},", icon);
         }
         n += snprintf(s_view + n, VIEW_MAX - n,
                       "{\"t\":\"label\",\"text\":\"%s\","
-                      "\"s\":\"name\"}]}]},", p->title);
+                      "\"s\":\"name\"}]}]},", title);
         shown++;
     }
 

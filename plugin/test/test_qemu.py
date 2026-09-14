@@ -731,7 +731,19 @@ def build_probe_wasm(out):
     return None
 
 
-def mqtt_push(device, blob, plugin_id, timeout=60):
+def plug_conn(device, tag, *extra_topics):
+    """An otaflash Conn as "server", subscribed to this board's up/plug."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from otaflash import Conn  # the OTA pusher's client
+
+    c = Conn(os.environ["MQTT_HOST"], int(os.environ.get("MQTT_PORT", "1883")),
+             os.environ["MQTT_USERNAME"], os.environ["MQTT_PASSWORD"],
+             f"testqemu-{tag}-{os.getpid()}")
+    c.subscribe(f"disp/{device}/up/plug", *extra_topics)
+    return c
+
+
+def mqtt_push(device, blob, plugin_id, timeout=60, done=None):
     """Approve `device` and push `blob` over dn/plug/{begin,data,end}.
 
     Reuses tools/otaflash.py's own Conn and chunks() - same MQTT 3.1.1
@@ -750,16 +762,11 @@ def mqtt_push(device, blob, plugin_id, timeout=60):
     with its own short retry against a genuinely dropped message rather than
     against the same reconnect race.
     """
-    sys.path.insert(0, str(ROOT / "tools"))
-    from otaflash import Conn, chunks  # the OTA pusher's client and wire format
+    from otaflash import chunks  # the OTA pusher's wire format
 
-    host = os.environ["MQTT_HOST"]
-    port = int(os.environ.get("MQTT_PORT", "1883"))
-    c = Conn(host, port, os.environ["MQTT_USERNAME"], os.environ["MQTT_PASSWORD"],
-             f"testqemu-{os.getpid()}")
+    c = plug_conn(device, "push", f"disp/{device}/up/ota")
     base = f"disp/{device}/dn/plug/"
     replies = []
-    c.subscribe(f"disp/{device}/up/plug", f"disp/{device}/up/ota")
 
     def sink(m):
         # otaflash.Conn.pump() already decodes a PUBLISH payload to str.
@@ -776,6 +783,15 @@ def mqtt_push(device, blob, plugin_id, timeout=60):
     digest = hashlib.sha256(blob).hexdigest()
     header = ('{"id":"%s","size":%d,"sha256":"%s","version":"pushed-472"}'
               % (plugin_id, len(blob), digest))
+    # "pushed bytes" is in both do_end() success lines ("loaded: ... is
+    # now running THE pushed bytes" and "installed: ... is now recorded
+    # as running pushed bytes") and in neither of its failure lines -
+    # "installed:" alone also matches do_end()'s OTHER message, "written
+    # to pluginfs - not part of this image's linked set", which is what
+    # a plugin-id/compose regression would actually produce and is not a
+    # push this case may call successful. The two success lines differ
+    # by one word ("the"), so "pushed bytes" is what they share.
+    ok = done or (lambda r: "pushed bytes" in r and "running" in r)
     # Time-budgeted, not a fixed attempt count: do_end() runs
     # pluginfs_write_end()'s digest check and, on success, a real
     # cap_wasm_open()/plug_init() before it replies, all inside the same
@@ -791,19 +807,32 @@ def mqtt_push(device, blob, plugin_id, timeout=60):
         c.publish(base + "end", b"", qos=1, sink=sink)
         for m in c.pump(8.0):
             sink(m)
-        # "pushed bytes" is in both do_end() success lines ("loaded: ... is
-        # now running THE pushed bytes" and "installed: ... is now recorded
-        # as running pushed bytes") and in neither of its failure lines -
-        # "installed:" alone also matches do_end()'s OTHER message, "written
-        # to pluginfs - not part of this image's linked set", which is what
-        # a plugin-id/compose regression would actually produce and is not a
-        # push this case may call successful. The two success lines differ
-        # by one word ("the"), so "pushed bytes" is what they share.
-        if any("pushed bytes" in r and "running" in r for r in replies):
+        if any(ok(r) for r in replies):
             c.close()
             return None
     c.close()
-    return f"no 'loaded'/'installed' reply on up/plug after 30s (replies seen: {replies!r})"
+    return f"no matching reply on up/plug after 30s (replies seen: {replies!r})"
+
+
+def mqtt_remove(device, plugin_id, want, timeout=20):
+    """Publish dn/plug/remove for `plugin_id`; None once a reply on up/plug
+    contains `want`. The board was approved by the push before it."""
+    c = plug_conn(device, "rm")
+    replies = []
+
+    def sink(m):
+        replies.append(m[1])
+
+    end = time.time() + timeout
+    while time.time() < end:
+        c.publish(f"disp/{device}/dn/plug/remove", ('{"id":"%s"}' % plugin_id).encode(),
+                  qos=1, sink=sink)
+        replies += [m[1] for m in c.pump(4.0)]
+        if any(want in r for r in replies):
+            c.close()
+            return None
+    c.close()
+    return f"no reply containing {want!r} to removing '{plugin_id}' (replies: {replies!r})"
 
 
 def check_mqttplug():
@@ -892,20 +921,102 @@ def check_mqttplug():
     return fails, (time.time() - t0, built - t0)
 
 
+STORED_SET = "storedapp"
+STORED_ID = "probe"
+
+
+def check_storedapp():
+    """@req PLG-9 @req PLG-49 - a module pushed under an id the set does not
+    carry gets a home-screen tile, opens on the module host when tapped, cannot
+    be removed while open, and loses its tile once removed. Prints the RAM
+    lines the report quotes."""
+    t0 = time.time()
+    with tempfile.TemporaryDirectory() as td:
+        wasm_path = Path(td) / "probe.wasm"
+        err = build_probe_wasm(wasm_path)
+        if err:
+            return [err], time.time() - t0
+        blob = wasm_path.read_bytes()
+
+    err = compose(STORED_SET, ["launcher", "wasm-host", "net-agent"],
+                  env={"PLUG_LINK": "openeth", "PANEL_MQTT_OTA": "1",
+                       "PANEL_MQTT_PLUG": "1"})
+    built = time.time()
+    if err:
+        return [err], built - t0
+    err = boot()
+    if err:
+        return [err], time.time() - t0
+    if "no reply" in espsim("send \"OPEN tcp 10.0.2.2 8883\"").stdout:
+        return [f"{STORED_SET}: the emulator's link never came up"], time.time() - t0
+
+    device = os.environ["PANEL_MQTT_USER"]
+    err = mqtt_push(device, blob, STORED_ID,
+                    done=lambda r: "not part of this image's linked set" in r)
+    if err:
+        return [f"{STORED_SET}: {err}"], time.time() - t0
+
+    def names(want, timeout=8.0):
+        """Widget names on screen, polled until `want` appears or time runs out."""
+        end = time.time() + timeout
+        while True:
+            got = {w.get("name"): w.get("text", "") for w in tree()}
+            if want in got or time.time() > end:
+                return got
+            time.sleep(0.25)
+
+    def go_home(want):
+        # The bench navigates by gesture: home is a swipe up from the bottom edge.
+        espsim("send \"SWIPE 160 239 160 140 200\"")
+        return names(want)
+
+    def redrawn_home(want):
+        # The launcher reads storage when it is drawn, so leave and come back.
+        espsim("send NEXTAPP")
+        time.sleep(1.0)
+        return go_home(want)
+
+    fails = []
+    tile = f"open_{STORED_ID}"
+    if tile not in redrawn_home(tile):
+        return ([f"{STORED_SET}: no tile for the pushed app on the home screen"],
+                (time.time() - t0, built - t0))
+
+    espsim(f"click {tile}")
+    if names("pushed_472").get("pushed_472") != "PUSHED 472 OK":
+        fails.append(f"{STORED_SET}: tapping the tile did not run the stored module")
+    err = mqtt_remove(device, STORED_ID, "open on the panel")
+    if err:
+        fails.append(f"{STORED_SET}: removing the open app was not refused - {err}")
+
+    if tile not in go_home(tile):
+        fails.append(f"{STORED_SET}: going home did not show the tile again")
+    err = mqtt_remove(device, STORED_ID, "removed:")
+    if err:
+        fails.append(f"{STORED_SET}: {err}")
+    elif tile in redrawn_home("home_title"):
+        fails.append(f"{STORED_SET}: the removed app still has a tile")
+
+    for line in serial().splitlines():
+        if line.startswith(("@@STORED", "@@MODHOST", "@@WASMOPEN", "@@OPEN")):
+            print(f"    {line}")
+    return fails, (time.time() - t0, built - t0)
+
+
 def main():
-    known = list(CASES) + [MQTT_PLUG_SET]
+    known = list(CASES) + [MQTT_PLUG_SET, STORED_SET]
     want = sys.argv[1:] or known
     bad = 0
     for name in want:
         if name not in known:
             print(f"no such case: {name}; known: {', '.join(known)}")
             return 1
-        if name == MQTT_PLUG_SET:
+        if name in (MQTT_PLUG_SET, STORED_SET):
             skip = mqtt_env_missing()
             if skip:
                 print(f"{name}: skip ({skip})")
                 continue
-            fails, timing = check_mqttplug()
+            fails, timing = check_mqttplug() if name == MQTT_PLUG_SET else check_storedapp()
         else:
             fails, timing = check(name, CASES[name])
         total, build_s = timing if isinstance(timing, tuple) else (timing, 0)

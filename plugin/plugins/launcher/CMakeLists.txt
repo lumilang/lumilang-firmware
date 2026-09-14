@@ -11,6 +11,6 @@
 # it reached CI.
 idf_component_register(
     SRCS "launcher.c"
-    REQUIRES plug
+    REQUIRES plug cap_plugins
     PRIV_REQUIRES esp_app_format
 )
