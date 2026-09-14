@@ -116,6 +116,32 @@ static bool fix_orientation(const probe_board_t *b, bool *mx, bool *my)
             return false;
         }
         if (i == 0) {
+            /* The corner is only half of "correct": a square squashed onto
+             * fewer real lines than it was drawn for - the wrong frame
+             * geometry, not a mirror fault - still lands in the right corner
+             * and reads as a smear or a line rather than a square. Measured:
+             * a run that called orientation correct over exactly that shape,
+             * because nothing here had ever asked about the shape itself. */
+            static const probe_option_t SHAPE[] = {
+                {"square", "Yes - a clean, evenly-sized square"},
+                {"smear",  "No - it is smeared, a line, or the wrong shape"},
+            };
+            int shape = probe_ask("panel.shape",
+                                  "Look at the square itself, not just which "
+                                  "corner it is in. Is it a clean, "
+                                  "evenly-sized square?",
+                                  PROBE_UI_BUTTONS, SHAPE, 2, 120000);
+            if (shape != 0) {
+                /* A fact about the timing established earlier in the run,
+                 * not about which way up the glass is - so not this stage's
+                 * mirror flip to make. What is this stage's job is not
+                 * calling orientation "correct" over it. */
+                probe_emitf("{\"t\":\"note\",\"msg\":\"the square landed "
+                            "in the right corner but was not confirmed as a "
+                            "clean square - the frame geometry, not the "
+                            "orientation, may still be wrong\"}");
+                return false;
+            }
             probe_emitf("{\"t\":\"verdict\",\"orientation\":\"correct\","
                         "\"mirror_x\":%s,\"mirror_y\":%s}",
                         *mx ? "true" : "false", *my ? "true" : "false");

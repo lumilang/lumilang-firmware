@@ -512,21 +512,39 @@ bool pl_rgb_correct(pl_rgb_timing_t *t, pl_rgb_saw_t saw, int attempt,
  * What it means is sharp. Something is being clocked out and the panel is
  * displaying it, so pclk and hsync are on the right pins; a band that scrolls
  * rather than holding still is the panel and the host disagreeing about where
- * a FRAME starts. That is geometry before it is polarity, and the measured
- * case says so: the map declared 480x272 and the glass was 800x480.
+ * a FRAME starts. That is geometry before it is polarity - but geometry is
+ * two different faults with the same symptom, and the ladder used to test
+ * only one of them: a wrong resolution, never a right resolution with a wrong
+ * porch. The measured case that motivated the ladder happened to be the
+ * first kind (480x272 declared, 800x480 glass); a second board measured
+ * later produced the same "band" answer at its own declared size and the
+ * ladder had no rung that ever tried that size's own timing before giving up
+ * on it.
  *
- * So the ladder is resolution first, then the pins, then the polarities:
+ * So the ladder now tries the declared size's own timing first, then the
+ * resolution, then the pins, then the polarities:
  *
- *   0, 1   the next corpus resolution, most boards first. The corpus has five
+ *   0, 1   the vertical back porch lengthened, and then the front porch with
+ *          it, at the size the map already declares - mirroring
+ *          PL_RGB_SAW_SHIFTED's own two rungs of back-porch lengthening,
+ *          because a band and a shift are the same disagreement about where
+ *          a frame starts, described differently depending on whether it
+ *          scrolls through the picture or wraps past its edge.
+ *   2, 3   the next corpus resolution, most boards first. The corpus has five
  *          sizes across 39 complete rgb maps and 800x480 alone is 20 of them,
  *          so this is a two-rung walk rather than a search.
- *   2      DE and VSYNC swapped. Also measured: the corpus entry for this
+ *   4      DE and VSYNC swapped. Also measured: the corpus entry for this
  *          board says de 40 / vsync 41 and the schematic-derived file says de
  *          41 / vsync 40. With those two exchanged a panel still scans - both
  *          pins carry a real signal - which is exactly why this shows as a
  *          band rather than as nothing.
- *   3      sync idle levels, which is where a rolling picture goes and is the
+ *   5      sync idle levels, which is where a rolling picture goes and is the
  *          last thing left once the geometry and the pins are right.
+ *
+ * The porch rung is not routed through pl_rgb_correct, for the same reason
+ * the size rungs are not: this is the band ladder counting its own rungs, and
+ * pl_rgb_correct's own BAND case is what is left once this ladder is spent,
+ * not an alternative to it.
  *
  * The DE/VSYNC swap is a change to the PIN MAP and not to the timing, which is
  * why it cannot live in pl_rgb_correct. It is also why it is not a rung of the
@@ -535,15 +553,31 @@ bool pl_rgb_correct(pl_rgb_timing_t *t, pl_rgb_saw_t saw, int attempt,
  * discrimination. It belongs where a picture can be judged.
  * ------------------------------------------------------------------------ */
 typedef enum {
-    PL_RGB_BAND_SIZE = 0,     /* the next corpus resolution */
+    PL_RGB_BAND_PORCH = 0,    /* lengthen the declared size's own porches */
+    PL_RGB_BAND_SIZE,         /* the next corpus resolution */
     PL_RGB_BAND_DE_VSYNC,     /* exchange the DE and VSYNC pins */
     PL_RGB_BAND_SYNC,         /* sync idle levels */
     PL_RGB_BAND_SPENT,
 } pl_rgb_band_t;
 
-#define PL_RGB_BAND_RUNGS 4
+/* How many attempts each rung above spends, named rather than counted at the
+ * call site - discover.c has to translate a raw attempt index into "which
+ * porch step", "which size alternative" and "jump past the size rungs",
+ * and re-deriving those from bare numbers is exactly the class of bug the
+ * comment on pl_rgb_band_rung's DE/VSYNC case already names once. */
+#define PL_RGB_BAND_PORCH_RUNGS 2
+#define PL_RGB_BAND_SIZE_RUNGS  2
+#define PL_RGB_BAND_RUNGS 6
 
 pl_rgb_band_t pl_rgb_band_rung(int attempt);
+
+/* Lengthens the vertical porches at whatever size `t` already states -
+ * PL_RGB_SAW_SHIFTED's own two rungs of back-porch lengthening, applied here
+ * because the band ladder counts its rungs separately from pl_rgb_correct's
+ * (see the block comment above). `attempt` is 0 or 1, the two porch rungs
+ * above, not a raw discover.c counter. `what` gets a short phrase naming the
+ * change, the same contract pl_rgb_correct's callers already rely on. */
+void pl_rgb_band_porch(pl_rgb_timing_t *t, int attempt, const char **what);
 
 /* The corpus's rgb resolutions, most boards first, skipping the one being
  * tried. `attempt` walks that list. False when it is spent.

@@ -672,11 +672,48 @@ bool pl_rgb_other_size(int w, int h, int attempt, int *nw, int *nh)
 
 pl_rgb_band_t pl_rgb_band_rung(int attempt)
 {
-    switch (attempt) {
-    case 0: case 1: return PL_RGB_BAND_SIZE;
-    case 2:         return PL_RGB_BAND_DE_VSYNC;
-    case 3:         return PL_RGB_BAND_SYNC;
-    default:        return PL_RGB_BAND_SPENT;
+    /* Boundaries derived from the two named rung counts rather than spelled
+     * out as case labels a second time, so the two can never drift apart -
+     * see the comment beside PL_RGB_BAND_PORCH_RUNGS. */
+    const int size_start = PL_RGB_BAND_PORCH_RUNGS;
+    const int de_vsync_at = PL_RGB_BAND_PORCH_RUNGS + PL_RGB_BAND_SIZE_RUNGS;
+    const int sync_at = de_vsync_at + 1;
+    if (attempt < 0) {
+        return PL_RGB_BAND_SPENT;
+    }
+    if (attempt < size_start) {
+        return PL_RGB_BAND_PORCH;
+    }
+    if (attempt < de_vsync_at) {
+        return PL_RGB_BAND_SIZE;
+    }
+    if (attempt == de_vsync_at) {
+        return PL_RGB_BAND_DE_VSYNC;
+    }
+    if (attempt == sync_at) {
+        return PL_RGB_BAND_SYNC;
+    }
+    return PL_RGB_BAND_SPENT;
+}
+
+void pl_rgb_band_porch(pl_rgb_timing_t *t, int attempt, const char **what)
+{
+    const char *why;
+    if (!t) {
+        return;
+    }
+    if (attempt == 0) {
+        t->vsync_back_porch += 12;
+        why = "vertical back porch lengthened, at the size the map already "
+              "declares";
+    } else {
+        t->vsync_back_porch += 12;
+        t->vsync_front_porch += 8;
+        why = "vertical back porch lengthened again, and the front porch "
+              "with it";
+    }
+    if (what) {
+        *what = why;
     }
 }
 

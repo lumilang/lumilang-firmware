@@ -958,6 +958,105 @@ static const probe_board_t *matched_board_file(int sda, int scl, int *count)
     return (n == 1) ? first : NULL;
 }
 
+/* @req HW-4
+ *
+ * A touch bus can also name a candidate directly, through PROBE_REF rather
+ * than a board file - probe_match_boards() already reports this to the log
+ * as "source":"reference", but that was informational only: nothing
+ * downstream ever used it, so a candidate this exact measurement named could
+ * still lose a tie to one with no name at all, on nothing but which index it
+ * happens to occupy in the corpus array. Exactly one on purpose, the same
+ * rule this function applies above: two reference entries on the same touch
+ * bus disagree about something, and there is no name worth trusting in that
+ * case. */
+static const probe_ref_board_t *matched_ref_board(int sda, int scl, int *count)
+{
+    const probe_ref_board_t *first = NULL;
+    int n = 0;
+    if (sda >= 0) {
+        for (size_t i = 0; i < PROBE_REF_COUNT; i++) {
+            const probe_ref_board_t *r = &PROBE_REF[i];
+            if (r->sda != sda || r->scl != scl) {
+                continue;
+            }
+            if (!first) {
+                first = r;
+            }
+            n++;
+        }
+    }
+    if (count) {
+        *count = n;
+    }
+    return (n == 1) ? first : NULL;
+}
+
+/* Exact membership in a comma-separated alias list, trimming the space
+ * board_profiles.h always writes after each comma. A plain substring test
+ * let "esp32_8048s070" match inside "esp32_8048s070c" - a different board,
+ * one letter apart, one rgb resolution apart. */
+static bool alias_list_contains(const char *list, const char *needle)
+{
+    if (!list || !needle || !needle[0]) {
+        return false;
+    }
+    size_t need_len = strlen(needle);
+    const char *p = list;
+    while (*p) {
+        while (*p == ' ' || *p == ',') {
+            p++;
+        }
+        if (!*p) {
+            break;
+        }
+        const char *start = p;
+        while (*p && *p != ',') {
+            p++;
+        }
+        const char *end = p;
+        while (end > start && end[-1] == ' ') {
+            end--;
+        }
+        if ((size_t) (end - start) == need_len
+            && strncmp(start, needle, need_len) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Does the touch-bus reference match name this candidate - by its id, or by
+ * an alias either side already lists? Checked both ways, because which one
+ * happens to spell a given name is an accident of which corpus entry was
+ * harvested first. */
+static bool candidate_named_by_ref(const probe_candidate_t *c,
+                                   const probe_ref_board_t *ref)
+{
+    if (!ref) {
+        return false;
+    }
+    if (strcmp(ref->id, c->id) == 0 || alias_list_contains(ref->aliases, c->id)) {
+        return true;
+    }
+    return alias_list_contains(c->aliases, ref->id);
+}
+
+/* A tie is not a coin flip when the touch bus already named one side of it:
+ * esp32_4827s043c and esp32_4827s043 score identically from the pin
+ * inventory alone - the same control pins, the same sixteen colour lines in
+ * a different order - and the one an actual measurement named was ranked
+ * behind the one it did not, on nothing but array order. Only breaks an
+ * exact tie; a real score difference still wins on its own. */
+static bool rank_better(int score, int best_score, const probe_candidate_t *c,
+                        const probe_candidate_t *best,
+                        const probe_ref_board_t *ref)
+{
+    if (score != best_score) {
+        return score > best_score;
+    }
+    return candidate_named_by_ref(c, ref) && !candidate_named_by_ref(best, ref);
+}
+
 /* The board file's own configuration, so a refusal is still an answer. */
 static void report_board_file(const probe_board_t *b)
 {
@@ -1769,9 +1868,9 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
          *
          * Two counters rather than one, because there are two ladders and they
          * are spent independently: the generic one pl_rgb_correct walks, and
-         * the one a scrolling band gets, which starts with the resolution
-         * rather than with a polarity. A step that costs neither - the lamp
-         * detour - consumes no rung of either. */
+         * the one a scrolling band gets, which starts with the declared
+         * size's own timing rather than with a polarity. A step that costs
+         * neither - the lamp detour - consumes no rung of either. */
         int fix = 0, band = 0;
         for (int step = 0; step <= PL_RGB_CORRECTIONS + PL_RGB_BAND_RUNGS + 1;
              step++) {
@@ -1870,7 +1969,7 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
             const char *what = NULL;
 
             /* A band scrolling through a lit screen gets its own ladder, and
-             * it starts with the resolution.
+             * it starts with the declared size's own timing.
              *
              * Measured on the 7" board: the corpus map declares 480x272 and
              * the glass is 800x480, and what that looked like was a white
@@ -1879,12 +1978,33 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
              * frame geometry is wrong, which is a size before it is a
              * polarity. Going to the DE idle level first, which is what the
              * generic ladder does, is what produced that state and could not
-             * get out of it. */
+             * get out of it.
+             *
+             * But a band is also what the RIGHT resolution with a wrong
+             * porch looks like, and abandoning the declared size for an
+             * alternate one - without ever trying its own porches - never
+             * tested that theory. So the porches this map already declares
+             * get a real trial first, before the size itself is doubted. */
             if (saw == PL_RGB_SAW_BAND && band < PL_RGB_BAND_RUNGS) {
                 pl_rgb_band_t rung = pl_rgb_band_rung(band);
+                if (rung == PL_RGB_BAND_PORCH) {
+                    pl_rgb_band_porch(&t, band, &what);
+                    band++;
+                    trial.width = (int16_t) t.h_res;
+                    trial.height = (int16_t) t.v_res;
+                    probe_emitf("{\"t\":\"rgb_fix\",\"id\":\"%s\","
+                                "\"saw\":\"band\",\"attempt\":%d,"
+                                "\"did\":\"%s\",\"pclk_hz\":%d,"
+                                "\"size\":\"%dx%d\"}",
+                                c->id, band, what, t.pclk_hz, t.h_res,
+                                t.v_res);
+                    continue;
+                }
                 int nw = 0, nh = 0;
                 if (rung == PL_RGB_BAND_SIZE
-                    && pl_rgb_other_size(c->width, c->height, band, &nw, &nh)) {
+                    && pl_rgb_other_size(c->width, c->height,
+                                         band - PL_RGB_BAND_PORCH_RUNGS, &nw,
+                                         &nh)) {
                     /* Reseed from the new size rather than editing the porches
                      * of the old one: on this bus the resolution IS the driver,
                      * and 800x480 wants a different back porch from 480x272 -
@@ -1909,7 +2029,7 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                      * size - as an attempt index, not as the enum value, which
                      * are two different numbers and mixing them left the swap
                      * rung re-entering itself. */
-                    band = 2;
+                    band = PL_RGB_BAND_PORCH_RUNGS + PL_RGB_BAND_SIZE_RUNGS;
                     rung = pl_rgb_band_rung(band);
                 }
                 if (rung == PL_RGB_BAND_DE_VSYNC) {
@@ -2020,6 +2140,8 @@ bool probe_discover(void)
     int mb_sda = -1, mb_scl = -1, mb_count = 0;
     (void) probe_last_i2c_bus(&mb_sda, &mb_scl);
     const probe_board_t *matched = matched_board_file(mb_sda, mb_scl, &mb_count);
+    int ref_count = 0;
+    const probe_ref_board_t *ref = matched_ref_board(mb_sda, mb_scl, &ref_count);
     if (mb_count > 1) {
         probe_emitf("{\"t\":\"note\",\"msg\":\"%d board files share this touch "
                     "bus, so no single one of them is a fact about this board - "
@@ -2674,7 +2796,12 @@ rank_again:
             for (int j = 0; j < n; j++) {
                 taken |= (order[j] == (int) i);
             }
-            if (!taken && score[i] >= 0 && (best < 0 || score[i] > score[best])) {
+            if (taken || score[i] < 0) {
+                continue;
+            }
+            if (best < 0
+                || rank_better(score[i], score[best], &PROBE_CANDIDATES[i],
+                               &PROBE_CANDIDATES[best], ref)) {
                 best = (int) i;
             }
         }
