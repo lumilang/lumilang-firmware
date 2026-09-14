@@ -27,8 +27,8 @@
       "why": "esp_get_free_heap_size(), read either side of opening and closing the module so that what a WebAssembly instance costs in RAM is a number in the log rather than an estimate. PLG-14's whole argument about the runtime on a small board is made of measurements like this one."
     },
     {
-      "header": "third_party/printf/printf.h",
-      "why": "mpaland/printf (MIT), vendored unmodified in this component's own third_party/printf/ (issue #565), gives calc.c a real snprintf with none of wasi-libc's WASI-import cost - verified zero-import, and zero-table-element under -flto, against this project's WAMR (calc.c's own header comment and this component's CMakeLists.txt carry the evidence). Not a capability: it is compiled into the wasm32 module itself, not called across the host boundary."
+      "header": "printf.h",
+      "why": "mpaland/printf (MIT, issue #565), fetched unmodified at the commit deps/printf.json pins (REG-7), gives calc.c a real snprintf with none of wasi-libc's WASI-import cost - verified zero-import, and zero-table-element under -flto, against this project's WAMR (calc.c's own header comment and this component's CMakeLists.txt carry the evidence). Not a capability: it is compiled into the wasm32 module itself, not called across the host boundary."
     }
   ],
   "provenance": {

@@ -14,12 +14,13 @@ endif()
 # when the native calculator happened to be in the same set.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_DIR}" REALPATH)
 set(WASM_SRC ${HERE}/calc.c)
-# third_party/printf (issue #565): a real, freestanding snprintf - MIT,
-# vendored from mpaland/printf@d3b9846 (see third_party/printf/LICENSE),
-# the same convention json-stream/third_party/jsonsl follows. calc.c's own
-# header comment has the zero-import argument and the float/exponential/
-# long-long-disabled rationale below.
-set(PRINTF_SRC ${HERE}/third_party/printf/printf.c)
+# mpaland/printf (issue #565): a real, freestanding snprintf, fetched at the
+# commit deps/printf.json pins (REG-7). calc.c's own header comment has the
+# zero-import argument and the float/exponential/long-long-disabled rationale
+# below.
+include(${HERE}/../../../tools/fetchdep.cmake)
+fetchdep(${HERE}/deps/printf.json)
+set(PRINTF_SRC ${printf_SOURCE_DIR}/printf.c)
 set(LUMILANG_SRC ${HERE}/../calculator/calculator.lumi.json)
 set(DOC_H ${CMAKE_CURRENT_BINARY_DIR}/calc_doc.h)
 set(WASM_OUT ${CMAKE_CURRENT_BINARY_DIR}/calc.wasm)
@@ -53,7 +54,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         # point. The only imports are the two host functions, which is what
         # makes the import list countable.
         COMMAND $ENV{WASI_SDK}/bin/clang --target=wasm32 -Os -nostdlib -flto
-                -I${CMAKE_CURRENT_BINARY_DIR}
+                -I${CMAKE_CURRENT_BINARY_DIR} -I${printf_SOURCE_DIR}
                 -Wl,--no-entry -Wl,--strip-all
                 # A 4 KiB stack inside the page. clang defaults the module's
                 # own stack to 64 KiB, which with a 6.6 KB data segment asks
@@ -103,7 +104,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         # rather than silently not. @req PLG-64
         COMMAND python3 ${WASM_CHECK} asyncify ${WASM_OUT} --plugin ${HERE}
         COMMAND python3 ${WASM_CHECK} check ${WASM_OUT} --plugin ${HERE}
-        DEPENDS ${WASM_SRC} ${PRINTF_SRC} ${HERE}/third_party/printf/printf.h
+        DEPENDS ${WASM_SRC} ${PRINTF_SRC} ${printf_SOURCE_DIR}/printf.h
                 ${DOC_H} ${WASM_CHECK} ${WASM_REACH_IN}
         COMMENT "wasi-sdk: calc.c -> calc.wasm"
         VERBATIM)

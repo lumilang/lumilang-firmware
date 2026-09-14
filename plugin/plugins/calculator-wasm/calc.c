@@ -15,8 +15,8 @@
  * the image: no real snprintf, no strcmp, no malloc. Linking wasi-libc would
  * make the module import wasi_snapshot_preview1 functions the panel does not
  * implement and would not want to. eq/eqn are still hand-rolled for that
- * reason (#565); redraw()'s formatting is not, any more - third_party/printf
- * (vendored, #565) is a real snprintf that is verified zero-import here: it
+ * reason (#565); redraw()'s formatting is not, any more - mpaland/printf
+ * (#565, pinned in deps/printf.json) is a real snprintf that is verified zero-import here: it
  * never calls _putchar (only its printf()/vprintf() path would, and wasm-ld
  * drops that path since only snprintf_ is reached), so linking it costs the
  * import table nothing, unlike wasi-libc's snprintf. Float/exponential/
@@ -34,7 +34,7 @@
 /* @req PLG-12 */
 /* @req PLG-2 */
 #include "calc_doc.h"
-#include "third_party/printf/printf.h"
+#include "printf.h"
 
 /* ------------------------------------------------------------- the imports
  *
@@ -85,13 +85,13 @@ static void redraw(void)
     if (s_error) {
         snprintf_(s_state, sizeof s_state, "{\"readout\":\"cannot divide by 0\"}");
     } else {
-        /* Not `"%ld", s_cur`: third_party/printf negates a negative value as
+        /* Not `"%ld", s_cur`: mpaland/printf negates a negative value as
          * `0 - value` (printf.c's %d/%ld path), undefined behavior in C for
          * LONG_MIN - reachable here, since settle()'s multiply is unguarded
          * the same way calculator.c's always was. put_long, what this
          * replaced, used `-(v+1)+1UL` for exactly this reason. Recovering
          * the magnitude with unsigned negation first sidesteps the signed
-         * overflow instead of patching the vendored source. */
+         * overflow instead of carrying a patch to printf.c. */
         int neg = s_cur < 0;
         unsigned long mag = neg ? 0UL - (unsigned long) s_cur
                                  : (unsigned long) s_cur;

@@ -44,6 +44,8 @@ PLUGINS = ROOT / "plugin" / "plugins"
 LUMILANG = ROOT / "lumilang"
 sys.path.insert(0, str(ROOT / "plugin" / "host"))
 sys.path.insert(0, str(ROOT / "plugin"))
+sys.path.insert(0, str(ROOT / "tools"))
+import fetchdep                                             # noqa: E402
 import harness                                              # noqa: E402
 import wasmcheck                                            # noqa: E402
 
@@ -211,6 +213,22 @@ def expand(s, v):
     return s
 
 
+def custom_command(args, v):
+    """(OUTPUT paths, [COMMAND argv...]) of one add_custom_command."""
+    out, argv, argvs = [], None, []
+    for tk in split_args(args):
+        if tk == "OUTPUT":
+            argv = out
+        elif tk == "COMMAND":
+            argv = []
+            argvs.append(argv)
+        elif tk in ("DEPENDS", "COMMENT", "VERBATIM", "MAIN_DEPENDENCY"):
+            argv = None
+        elif argv is not None:
+            argv.append(expand(tk, v))
+    return out, argvs
+
+
 def build_module(pid, outdir, env):
     """Compile a plugin's module out of the plugin's own CMakeLists.txt.
 
@@ -230,7 +248,11 @@ def build_module(pid, outdir, env):
     for k, val in env.items():
         v["ENV:" + k] = val
     wasm = None
-    text = strip_comments(d.joinpath("CMakeLists.txt").read_text())
+    try:
+        text = fetchdep.expand_pins(d.joinpath("CMakeLists.txt").read_text(), d)
+    except fetchdep.FetchError as e:
+        raise Refused(f"{pid}: {e}") from None
+    text = strip_comments(text)
     for name, args in commands(text):
         if name == "set":
             a = split_args(args)
@@ -241,18 +263,7 @@ def build_module(pid, outdir, env):
             if len(a) >= 3 and a[2] == "REALPATH":
                 v[a[0]] = str(Path(expand(a[1], v)).resolve())
         elif name == "add_custom_command":
-            toks = split_args(args)
-            out, argv, argvs = [], None, []
-            for tk in toks:
-                if tk == "OUTPUT":
-                    argv = out
-                elif tk == "COMMAND":
-                    argv = []
-                    argvs.append(argv)
-                elif tk in ("DEPENDS", "COMMENT", "VERBATIM", "MAIN_DEPENDENCY"):
-                    argv = None
-                elif argv is not None:
-                    argv.append(expand(tk, v))
+            out, argvs = custom_command(args, v)
             for one in argvs:
                 if not one:
                     continue

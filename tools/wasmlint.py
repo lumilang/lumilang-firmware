@@ -223,7 +223,7 @@ def generate_doc_header(plugin_dir, scratch):
     than none at all."""
     plugc = _harness().plugc
     try:
-        _srcs, steps = plugc.module_recipe(
+        _srcs, steps, _flags = plugc.module_recipe(
             {"dir": plugin_dir, "id": plugin_dir.name}, scratch)
     except plugc.Refused:
         return None

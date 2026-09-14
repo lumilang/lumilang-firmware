@@ -168,7 +168,7 @@ def read_module(path):
 def standalone_exports(p):
     """What the plugin's own module exports, read from the same sources the
     bundle compiles. The bundle owes each of these under the plugin's id."""
-    srcs, _ = plugc.module_recipe(p, Path("/nonexistent"))
+    srcs, _, _ = plugc.module_recipe(p, Path("/nonexistent"))
     return {n for s in srcs for n in EXPORT_NAME.findall(s.read_text())}
 
 

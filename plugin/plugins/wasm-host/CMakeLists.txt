@@ -25,8 +25,10 @@ get_filename_component(HERE "${CMAKE_CURRENT_LIST_DIR}" REALPATH)
 set(WASM_SRC ${HERE}/../calculator-wasm/calc.c)
 # Duplicated from calculator-wasm/CMakeLists.txt for the same reason the rest
 # of this build line is duplicated rather than shared (see header comment):
-# calc.c now needs third_party/printf/printf.c (issue #565) alongside it.
-set(PRINTF_SRC ${HERE}/../calculator-wasm/third_party/printf/printf.c)
+# calc.c needs mpaland/printf (issue #565), at calculator-wasm's one pin.
+include(${HERE}/../../../tools/fetchdep.cmake)
+fetchdep(${HERE}/../calculator-wasm/deps/printf.json)
+set(PRINTF_SRC ${printf_SOURCE_DIR}/printf.c)
 set(MKDOC ${HERE}/../calculator-wasm/mkdoc.py)
 set(LUMILANG_SRC ${HERE}/../calculator/calculator.lumi.json)
 set(DOC_H ${CMAKE_CURRENT_BINARY_DIR}/calc_doc.h)
@@ -62,7 +64,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         # point. The only imports are the two host functions wasm_host.c
         # publishes, which is what makes the import list countable.
         COMMAND $ENV{WASI_SDK}/bin/clang --target=wasm32 -Os -nostdlib -flto
-                -I${CMAKE_CURRENT_BINARY_DIR}
+                -I${CMAKE_CURRENT_BINARY_DIR} -I${printf_SOURCE_DIR}
                 -Wl,--no-entry -Wl,--strip-all
                 # A 4 KiB stack inside the page. clang defaults the module's
                 # own stack to 64 KiB, which with a 6.6 KB data segment asks
@@ -94,8 +96,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         # rather than silently not. @req PLG-64
         COMMAND python3 ${WASM_CHECK} asyncify ${WASM_OUT} --plugin ${HERE}
         COMMAND python3 ${WASM_CHECK} check ${WASM_OUT} --plugin ${HERE}
-        DEPENDS ${WASM_SRC} ${PRINTF_SRC}
-                ${HERE}/../calculator-wasm/third_party/printf/printf.h
+        DEPENDS ${WASM_SRC} ${PRINTF_SRC} ${printf_SOURCE_DIR}/printf.h
                 ${DOC_H} ${WASM_CHECK} ${WASM_REACH_IN}
         COMMENT "wasi-sdk: calc.c -> module.wasm"
         VERBATIM)
