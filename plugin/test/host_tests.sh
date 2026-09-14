@@ -138,10 +138,10 @@ run test_cap_ssdp_wasm
 # would show garbage rather than silently pass - see json_stream.c's own
 # header for why one scratch span is enough regardless of how many paths
 # are tracked at once, and for the two real jsonsl bugs this test caught.
+JSONSL=$(python3 ../../tools/fetchdep.py ../plugins/json-stream/deps/jsonsl.json)
 $CC -o "$OUT/test_json_stream" test_json_stream.c \
-    ../plugins/json-stream/json_stream.c \
-    ../plugins/json-stream/third_party/jsonsl/jsonsl.c \
-    -I../plugins/json-stream/include -I../plugins/json-stream/third_party/jsonsl
+    ../plugins/json-stream/json_stream.c "$JSONSL/jsonsl.c" \
+    -I../plugins/json-stream/include -I"$JSONSL"
 run test_json_stream
 
 # PLG-54: the `https` capability's real (libcurl) implementation,
@@ -165,12 +165,11 @@ run test_cap_https_wire
 # nothing else in this file does.
 $CC -o "$OUT/test_https_json" test_https_json.c \
     ../plugins/https-json/https_json.c \
-    ../plugins/json-stream/json_stream.c \
-    ../plugins/json-stream/third_party/jsonsl/jsonsl.c \
+    ../plugins/json-stream/json_stream.c "$JSONSL/jsonsl.c" \
     ../host/fakes/fake_cap_https.c ../host/fakes/fake_cap_tcp.c \
     ../host/fakes/fake_reset.c \
     -I../plugins/https-json/include -I../plugins/json-stream/include \
-    -I../plugins/json-stream/third_party/jsonsl \
+    -I"$JSONSL" \
     -I../caps/cap_https/include -I../caps/cap_tcp/include \
     -I../host/shim -I../host/fakes
 run test_https_json

@@ -1,0 +1,31 @@
+From ba42336c0ce8c23eaa9c2184ffe83bc4c4b1d77a Mon Sep 17 00:00:00 2001
+From: LumiLang <noreply@anthropic.com>
+Date: Mon, 14 Sep 2026 06:21:04 +0000
+Subject: [PATCH 1/2] jsonsl_jpr_match_state_init: clear the jump table with
+ sizeof(size_t)
+
+jmptable is size_t*, so clearing it needs sizeof(size_t) per slot, not
+sizeof(int). On a 64-bit host that leaves half of slot 1 and all of slot 2
+onward holding stale bytes from a previous level the moment two or more
+JPRs are tracked at once (jpr_count >= 2). Silent on a 32-bit target, where
+int and size_t are both 4 bytes. Caught by LumiLang's
+plugin/test/test_json_stream.c (PLG-58), a multi-path host test.
+
+Not sent upstream: mnunberg/jsonsl has had no commits since 2017-11-03.
+---
+ jsonsl.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/jsonsl.c b/jsonsl.c
+index bfe3db1..b530b91 100644
+--- a/jsonsl.c
++++ b/jsonsl.c
+@@ -1210,7 +1210,7 @@ jsonsl_jpr_t jsonsl_jpr_match_state(jsonsl_t jsn,
+ 
+     *jmptable = 0;
+     ourjmpidx = 0;
+-    memset(jmptable, 0, sizeof(int) * jsn->jpr_count);
++    memset(jmptable, 0, sizeof(size_t) * jsn->jpr_count);
+ 
+     for (ii = 0; ii <  jsn->jpr_count; ii++) {
+         jmp_cur = pjmptable[ii];

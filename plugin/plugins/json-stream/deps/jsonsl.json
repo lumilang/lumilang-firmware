@@ -1,0 +1,8 @@
+{
+  "url": "https://github.com/mnunberg/jsonsl.git",
+  "commit": "684b60f9af68b8c397422e74d0c2dd206de16a2c",
+  "patches": [
+    "../patches/0001-jpr-match-state-init-memset-size-t.patch",
+    "../patches/0002-jpr-match-state-forward-jmp-cur.patch"
+  ]
+}

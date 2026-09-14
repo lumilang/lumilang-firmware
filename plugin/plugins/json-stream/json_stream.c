@@ -1,7 +1,7 @@
 /* @req PLG-59
  *
  * See json_stream.h for the shape and the two real jsonsl bugs this file's
- * own tests found (fixed in third_party/jsonsl/jsonsl.c, not here).
+ * own tests found (fixed in patches/, not here).
  *
  * The design in one paragraph: jsonsl hands this file a PUSH when a key or
  * a queried value starts and a POP when it ends, with a pointer into

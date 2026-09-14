@@ -24,7 +24,7 @@
  * at a time through a buffer poisoned between calls and check the answer is
  * still byte-exact.
  *
- * WHAT IT IS BUILT ON. `third_party/jsonsl/` is mnunberg/jsonsl (MIT,
+ * WHAT IT IS BUILT ON. mnunberg/jsonsl (MIT, pinned in deps/jsonsl.json,
  * unmaintained since 2017 but complete for this), chosen and measured in
  * `~/research/json-streaming-eval.md`: it does not buffer the document
  * itself (this file's own `span_t`-style reassembly is what makes a value
@@ -32,11 +32,10 @@
  * built-in JSONPointer-style matcher (`jsonsl_jpr_*`, gated
  * `#ifndef JSONSL_NO_JPR`, on by default) that fuses the streaming and the
  * field-selection halves of this problem into one library. Its own matching
- * routine had two real bugs, both found and fixed in the vendored copy
- * while building this file's own multi-path test (see the two comments in
- * `third_party/jsonsl/jsonsl.c` next to `jsonsl_jpr_match_state()`, not
- * reported upstream since the project has taken no commits since
- * 2012-2015): a `memset` sized with `sizeof(int)` against a `size_t*`
+ * routine had two real bugs, both found while building this file's own
+ * multi-path test and carried as `patches/0001-*` and `0002-*` over the
+ * pinned upstream commit (not reported upstream: no commits since
+ * 2017-11-03): a `memset` sized with `sizeof(int)` against a `size_t*`
  * array, silent on a 32-bit target but real on a 64-bit host the moment two
  * or more paths are tracked at once; and a slot-compaction step that
  * forwarded the wrong path's index once a match had been compacted twice,

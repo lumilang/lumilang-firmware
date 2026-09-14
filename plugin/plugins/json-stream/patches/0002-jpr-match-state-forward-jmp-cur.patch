@@ -1,0 +1,32 @@
+From a7025a23caf2d8cb5eedf52c987c7d2ca7f3ff3d Mon Sep 17 00:00:00 2001
+From: LumiLang <noreply@anthropic.com>
+Date: Mon, 14 Sep 2026 06:21:04 +0000
+Subject: [PATCH 2/2] jsonsl_jpr_match_state: forward the matched JPR index,
+ not the slot position
+
+Once a row has been compacted at least once, a slot's position (ii) and the
+1-based JPR index it holds (jmp_cur) diverge. Writing ii+1 forwards the
+wrong JPR to the next level as soon as two levels of compaction stack: a
+wildcard array path with a second JPR ahead of it in the query list
+resolved to NOMATCH against a real match, while a lone query hid it.
+jmp_cur, read two lines above, is already the correct index. Caught by
+LumiLang's plugin/test/test_json_stream.c (PLG-58).
+
+Not sent upstream: mnunberg/jsonsl has had no commits since 2017-11-03.
+---
+ jsonsl.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/jsonsl.c b/jsonsl.c
+index b530b91..40b24d9 100644
+--- a/jsonsl.c
++++ b/jsonsl.c
+@@ -1225,7 +1225,7 @@ jsonsl_jpr_t jsonsl_jpr_match_state(jsonsl_t jsn,
+                 *jmptable = 0;
+                 return ret;
+             } else if (*out == JSONSL_MATCH_POSSIBLE) {
+-                jmptable[ourjmpidx] = ii+1;
++                jmptable[ourjmpidx] = jmp_cur;
+                 ourjmpidx++;
+             }
+         } else {
