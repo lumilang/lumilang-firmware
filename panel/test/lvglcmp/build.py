@@ -129,7 +129,8 @@ def includes(cj, arm=None):
     # build a screen at all - and compiling that arm against `main`'s header
     # would be describing one program with another's declarations.
     head = [Path(FASTPATH)] if (arm == "fastpath" and FASTPATH) else []
-    return head + [HERE, MAIN, THEME, HOST / "shim", HOST / "render", cj]
+    return head + [HERE, MAIN, THEME, HOST / "shim", HOST / "render", cj,
+                   harness.jsmn_dir()]
 
 
 class Mocked(SystemExit):

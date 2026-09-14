@@ -110,7 +110,7 @@ def main():
 def build_and_run(tmp, cj, keep):
     out = Path(tmp) / "test_luminode"
     cmd = [harness.CC, *WARN, "-O1", "-o", str(out)]
-    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{cj}"]
+    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{cj}", f"-I{harness.jsmn_dir()}"]
     cmd += [str(s) for s in SOURCES] + [str(cj / "cJSON.c"), "-lm"]
     build = subprocess.run(cmd)
     if build.returncode:

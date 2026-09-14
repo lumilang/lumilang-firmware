@@ -9,7 +9,7 @@
  * for SSDP/SOAP - a `kind: "library"` plugin whose whole reason to exist is
  * the header it `provides`, built once and linked once into any image that
  * REQUIRES it (PLG-3), never vendored per consumer the way panel/main/jsmn
- * is (that header is private to the `main` IDF component and cannot be
+ * was (that header is private to the `main` IDF component and cannot be
  * reused outside it - the mistake this placement exists to not repeat).
  *
  * It knows nothing about HTTP, MQTT, OTA or any other source of bytes.

@@ -89,7 +89,7 @@ def main():
 
     out = Path(tempfile.mkdtemp(prefix="lumilangalgo-")) / "test_lumilang_algo"
     cmd = [harness.CC, *WARN, "-O1", "-o", str(out)]
-    cmd += [f"-I{p}" for p in INCLUDES]
+    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{harness.jsmn_dir()}"]
     cmd += [str(s) for s in SOURCES] + ["-lm"]
     build = subprocess.run(cmd)
     if build.returncode:

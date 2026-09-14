@@ -50,6 +50,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "plugin" / "host"))
+sys.path.insert(0, str(ROOT / "tools"))
+import fetchdep  # noqa: E402
 
 import fuzz_seed  # noqa: E402
 
@@ -154,6 +156,7 @@ def build_and_run(tmp, budget, corpus_dir=None):
     cc = clang()
     cmd = [cc, *WARN, *SANITIZE_FLAGS, "-g", "-O1", "-o", str(out)]
     cmd += [f"-I{p}" for p in INCLUDES]
+    cmd += [f"-I{fetchdep.source_dir(ROOT / 'panel' / 'main' / 'deps' / 'jsmn.json')}"]
     cmd += [str(s) for s in SOURCES]
     build = subprocess.run(cmd)
     if build.returncode:
