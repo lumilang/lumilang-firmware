@@ -25,6 +25,7 @@
 
 #include "cJSON.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -118,6 +119,11 @@ static struct {
         uint32_t len;
     } loaded[PLUGINFS_MAX_ENTRIES];
     int n_loaded;
+
+    /* The stored app on screen and the flash mapping it runs from. Its blocks
+     * are pinned while this is set - see pinned(). @req PLG-49 */
+    char     open_id[PLUGINFS_PLUGIN_ID_LEN];
+    uint32_t open_map;
 
     char     plugin_id[PLUGINFS_PLUGIN_ID_LEN];
     int64_t  touched_us;
@@ -380,6 +386,82 @@ static bool open_write_session(const char *id, const char *filename, uint32_t si
     return true;
 }
 
+/* ------------------------------------------------ stored apps @req PLG-49 */
+
+static bool pinned(const char *id)
+{
+    return s.open_id[0] != '\0' && !strncmp(s.open_id, id, sizeof(s.open_id));
+}
+
+/* pluginfs_halt_entry_fn: a defrag packs around an open stored app. Called
+ * from inside a PluginFS mutation, so s.lock is already held. */
+static bool movable(void *ctx, const char *plugin_id)
+{
+    (void) ctx;
+    return !pinned(plugin_id);
+}
+
+/* Registered by bind() only once storage is mounted and s.lock exists. */
+static const uint8_t *take_stored(const char *id, size_t *len, char *why, size_t whyn)
+{
+    xSemaphoreTake(s.lock, portMAX_DELAY);
+    const uint8_t *bytes = NULL;
+    int cost = 0;
+    const struct plugstore_entry *e = pluginfs_find(&s.fs, id);
+    if (e == NULL) {
+        snprintf(why, whyn, "not on this board's storage");
+    } else if (s.fs.busy && !strncmp(s.plugin_id, id, sizeof(s.plugin_id))) {
+        snprintf(why, whyn, "a push over it is in progress");
+    } else {
+        size_t before = esp_get_free_heap_size();
+        bytes = pluginfs_esp_map(&s.dev, e->start_block, e->length, &s.open_map);
+        cost = (int) before - (int) esp_get_free_heap_size();
+        if (bytes == NULL) {
+            snprintf(why, whyn, "its blocks could not be mapped");
+        } else {
+            snprintf(s.open_id, sizeof(s.open_id), "%s", id);
+            *len = e->length;
+        }
+    }
+    xSemaphoreGive(s.lock);
+    if (bytes != NULL) {
+        printf("@@STORED {\"id\":\"%s\",\"len\":%u,\"map_heap\":%d}\n", id,
+               (unsigned) *len, cost);
+    }
+    return bytes;
+}
+
+/* The index in s.loaded of `id`'s PLG-50 override, or -1. */
+static int find_loaded(const char *id)
+{
+    for (int i = 0; i < s.n_loaded; i++) {
+        if (!strncmp(s.loaded[i].id, id, PLUGINFS_PLUGIN_ID_LEN)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* The host gets back what it ran before the loan - a live PLG-50 override
+ * for its own id, else its linked bytes - and only then is the mapping
+ * dropped, since reload() waits out any call still reading it. The lock is
+ * held across reload() because it is what keeps the override buffer alive. */
+static void give_stored(const plug_entry_t *host)
+{
+    xSemaphoreTake(s.lock, portMAX_DELAY);
+    if (host != NULL && host->api->reload != NULL) {
+        int i = find_loaded(host->id);
+        host->api->reload(i < 0 ? NULL : s.loaded[i].buf, i < 0 ? 0 : s.loaded[i].len);
+    }
+    if (s.open_id[0] != '\0') {
+        pluginfs_esp_unmap(s.open_map);
+        s.open_id[0] = '\0';
+    }
+    xSemaphoreGive(s.lock);
+}
+
+static const plug_store_t STORE = { take_stored, give_stored };
+
 static void do_begin(const char *json)
 {
     int64_t now = esp_timer_get_time();
@@ -424,6 +506,11 @@ static void do_begin(const char *json)
     const char *why = parse_begin_header(j, &id, &size, want, version, sizeof(version));
     if (why) {
         say("refused: %s", why);
+        cJSON_Delete(j);
+        return;
+    }
+    if (pinned(id)) {
+        say("refused: '%s' is open on the panel - close it before replacing it", id);
         cJSON_Delete(j);
         return;
     }
@@ -518,13 +605,11 @@ static void do_data(const char *d, int n, int off, int total)
  * outright (PLG-48's remove, or a superseded push). @req PLG-50 */
 static void drop_loaded(const char *id)
 {
-    for (int i = 0; i < s.n_loaded; i++) {
-        if (!strncmp(s.loaded[i].id, id, PLUGINFS_PLUGIN_ID_LEN)) {
-            free(s.loaded[i].buf);
-            s.loaded[i] = s.loaded[s.n_loaded - 1];
-            s.n_loaded--;
-            return;
-        }
+    int i = find_loaded(id);
+    if (i >= 0) {
+        free(s.loaded[i].buf);
+        s.loaded[i] = s.loaded[s.n_loaded - 1];
+        s.n_loaded--;
     }
 }
 
@@ -537,13 +622,12 @@ static void drop_loaded(const char *id)
  * @req PLG-50 */
 static void set_loaded(const char *id, uint8_t *buf, uint32_t len)
 {
-    for (int i = 0; i < s.n_loaded; i++) {
-        if (!strncmp(s.loaded[i].id, id, PLUGINFS_PLUGIN_ID_LEN)) {
-            free(s.loaded[i].buf);
-            s.loaded[i].buf = buf;
-            s.loaded[i].len = len;
-            return;
-        }
+    int i = find_loaded(id);
+    if (i >= 0) {
+        free(s.loaded[i].buf);
+        s.loaded[i].buf = buf;
+        s.loaded[i].len = len;
+        return;
     }
     if (s.n_loaded >= PLUGINFS_MAX_ENTRIES) {
         /* Cannot happen: PluginFS itself never holds more ids than this,
@@ -655,6 +739,10 @@ static bool remove_id(const char *id, char *why, size_t whyn)
         snprintf(why, whyn, "a push is in progress - finish it or abort it first");
         return false;
     }
+    if (pinned(id)) {
+        snprintf(why, whyn, "'%s' is open on the panel - close it first", id);
+        return false;
+    }
 
     /* If this id is currently the runtime override of a plugin that
      * publishes reload(), put that plugin back on its own linked-in bytes
@@ -762,6 +850,7 @@ void panel_plug_mqtt_bind(const char *device_id, panel_plug_mqtt_say_t answer, v
         return;
     }
     s.lumis_ready = true;
+    pluginfs_set_halt_entry_hook(&s.fs, movable, NULL);
     ESP_LOGW(TAG, "plugin push over mqtt enabled (PLG-46) on %s, %u blocks "
                   "(%u free). This board is %s",
              s.filter, (unsigned) total_blocks,
@@ -771,6 +860,7 @@ void panel_plug_mqtt_bind(const char *device_id, panel_plug_mqtt_say_t answer, v
      * checks lumis_ready first and never touches s.lock when it is false, so
      * a target with no storage partition never needs one. @req PLG-49 */
     s.lock = xSemaphoreCreateMutex();
+    plug_set_store(&STORE);
 }
 
 /* Which verb `verb`/`vn` (already known to be inside our own dn/plug/

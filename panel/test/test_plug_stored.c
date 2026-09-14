@@ -1,0 +1,145 @@
+/* @req PLG-49
+ *
+ * plug_open() for an id the set does not carry: the loan of stored bytes to
+ * a host app, its end when the host leaves the screen, and the refusals.
+ * Real plug.c, a hand-written set and store; no PluginFS, no runtime.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "plug.h"
+
+static int s_fail, s_pass;
+
+#define CHECK(cond, ...) do {                                   \
+    if (cond) { s_pass++; }                                     \
+    else { s_fail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+           printf(__VA_ARGS__); printf("\n"); }                 \
+} while (0)
+
+static const char MOD[]  = "\0asm\1\0\0\0module";
+static const char JUNK[] = "#!lua";
+
+/* ---- a host that runs "modules" and records what it was lent */
+static const uint8_t *host_bytes;
+static int host_stops, host_reloads;
+
+static esp_err_t host_reload(const uint8_t *b, size_t n)
+{
+    if (b && (n < 4 || memcmp(b, "\0asm", 4))) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    host_reloads++;
+    host_bytes = b;
+    return ESP_OK;
+}
+static const char *doc(void) { return "{}"; }
+static void host_stop(void) { host_stops++; }
+
+static const plug_api_t APP = { .view = doc };
+static const plug_api_t HOST = { .view = doc, .stop = host_stop, .reload = host_reload };
+
+const plug_entry_t g_plug_set[] = {
+    { .id = "home",  .title = "Home",  .kind = PLUG_APP, .home = true, .api = &APP },
+    { .id = "host",  .title = "Host",  .kind = PLUG_APP, .api = &HOST },
+    { .id = "plain", .title = "Plain", .kind = PLUG_APP, .api = &APP },
+};
+const size_t g_plug_count = sizeof(g_plug_set) / sizeof(g_plug_set[0]);
+const char g_plug_set_id[] = "test";
+const char g_plug_set_canon[] = "home,host,plain";
+
+/* ---- a store with two entries, which pins what it hands out */
+static char pinned_id[32];
+static int gives;
+static const plug_entry_t *given_host;
+
+static const uint8_t *take(const char *id, size_t *len, char *why, size_t whyn)
+{
+    CHECK(pinned_id[0] == '\0', "take(%s) while '%s' is still pinned", id, pinned_id);
+    const char *b = !strcmp(id, "junk") ? JUNK : !strcmp(id, "gone") ? NULL : MOD;
+    if (!b) {
+        snprintf(why, whyn, "not on this board's storage");
+        return NULL;
+    }
+    *len = b == MOD ? sizeof(MOD) - 1 : sizeof(JUNK) - 1;
+    snprintf(pinned_id, sizeof(pinned_id), "%s", id);
+    return (const uint8_t *) b;
+}
+
+static void give(const plug_entry_t *host)
+{
+    gives++;
+    given_host = host;
+    CHECK(pinned_id[0] != '\0', "give() with nothing pinned");
+    if (host) {
+        host->api->reload(NULL, 0);
+    }
+    pinned_id[0] = '\0';
+}
+
+static const plug_store_t STORE = { take, give };
+
+static const plug_entry_t *entry(const char *id) { return plug_find(id); }
+
+int main(void)
+{
+    plug_home();
+    CHECK(plug_open("mod") == NULL, "no store registered: refused");
+    CHECK(plug_at_home(), "and still home");
+
+    plug_set_store(&STORE);
+
+    /* open, and the host is lent the stored bytes */
+    CHECK(plug_open("mod") == entry("host"), "stored module opens on the host");
+    CHECK(plug_active() == entry("host"), "host is on screen");
+    CHECK(host_bytes == (const uint8_t *) MOD, "host runs the stored bytes");
+    CHECK(!strcmp(pinned_id, "mod"), "stored bytes are pinned while open");
+
+    /* home ends the loan, after the host's stop() */
+    int stops = host_stops;
+    plug_home();
+    CHECK(host_stops == stops + 1, "host stopped on the way home");
+    CHECK(gives == 1 && given_host == entry("host"), "loan ended with the host");
+    CHECK(host_bytes == NULL, "host is back on its own bytes");
+    CHECK(pinned_id[0] == '\0', "unpinned once home");
+
+    /* refusals change nothing */
+    CHECK(plug_open("junk") == NULL, "bytes no host accepts are refused");
+    CHECK(gives == 2 && given_host == NULL, "and handed back with no host");
+    CHECK(plug_open("gone") == NULL, "an id the store lacks is refused");
+    CHECK(gives == 2, "nothing to give back for it");
+    CHECK(plug_at_home(), "screen unchanged by refusals");
+
+    /* another app ends the loan too, and back does not return to it */
+    plug_open("mod");
+    plug_open("plain");
+    CHECK(gives == 3 && host_bytes == NULL, "opening another app ends the loan");
+    CHECK(plug_back(true) == PLUG_BACK_POPPED && plug_at_home(),
+          "back skips the ended loan and lands home");
+
+    /* the host by its own id is not the loan */
+    plug_open("mod");
+    CHECK(plug_open("host") == entry("host"), "host by its own id opens");
+    CHECK(gives == 4 && host_bytes == NULL && pinned_id[0] == '\0',
+          "and runs its own bytes");
+
+    /* a stored open while one is on loan is refused and changes nothing */
+    plug_home();
+    plug_open("mod");
+    int g = gives;
+    CHECK(plug_open("other") == NULL, "second stored open refused");
+    CHECK(gives == g && !strcmp(pinned_id, "mod") && plug_active() == entry("host")
+          && host_bytes == (const uint8_t *) MOD, "and the open loan is untouched");
+    CHECK(plug_open("gone") == NULL && gives == g && host_bytes == (const uint8_t *) MOD,
+          "a refused id leaves the loan on screen");
+    plug_home();
+
+    /* an app in the set that is stopped is not reopened from storage */
+    CHECK(plug_stop(entry("plain")) == ESP_OK, "plain stopped");
+    g = gives;
+    CHECK(plug_open("plain") == NULL, "stopped set app refused, even with bytes stored");
+    CHECK(gives == g && pinned_id[0] == '\0' && plug_at_home(), "nothing taken");
+
+    printf("%d passed, %d failed\n", s_pass, s_fail);
+    return s_fail ? 1 : 0;
+}

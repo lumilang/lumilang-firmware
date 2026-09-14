@@ -211,6 +211,11 @@ esp_err_t wasm_host_module(const uint8_t *bytes, size_t len)
     if (bytes && len == 0) {
         return ESP_ERR_INVALID_ARG;
     }
+    /* Refused here, not at the next view, so a caller offering bytes to every
+     * host learns now that these are not a module. @req PLG-49 */
+    if (bytes && (len < 4 || memcmp(bytes, "\0asm", 4) != 0)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     /* Whatever s_bytes held before this line may be mid-open() on the
      * render task's worker call right now - ensure() reads it with no lock
      * a caller here shares, and a caller that frees a superseded buffer

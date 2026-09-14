@@ -200,14 +200,28 @@ typedef void (*plug_render_fn)(const plug_entry_t *app, const char *state_json);
 void plug_set_render(plug_render_fn fn);
 
 /* Hand the screen to a named app, tearing down the one that had it. Returns
- * NULL - and changes nothing - if no app in this set carries that id, which is
- * the honest answer for a home screen offering a plugin composed out of
- * the image it is running in.
+ * NULL - and changes nothing - if neither this set nor the store below carries
+ * that id, which is the honest answer for a home screen offering a plugin
+ * composed out of the image it is running in.
  *
  * This is how PLG-9 gets answered without a plugin id appearing in core code:
  * the id travels in from whichever app offered it, having been read out of
  * g_plug_set, and the core matches it against that same table. */
 const plug_entry_t *plug_open(const char *id);
+
+/* Where plug_open() looks when the set has no app by that id. @req PLG-49
+ *
+ * take() returns the stored bytes for `id` (or NULL with a sentence in `why`)
+ * and pins them. The runtime lends them to the first running app whose
+ * reload() accepts them and opens that app. give() ends the loan once that app
+ * has left the screen: it hands `host` its own bytes back and unpins what
+ * take() pinned. `host` is NULL when no app accepted the bytes. A refused open
+ * prints `@@OPEN {"id":...,"refused":...}`. Nothing here names a runtime. */
+typedef struct {
+    const uint8_t *(*take)(const char *id, size_t *len, char *why, size_t whyn);
+    void (*give)(const plug_entry_t *host);
+} plug_store_t;
+void plug_set_store(const plug_store_t *store);
 
 /* --------------------------------------------------------------- navigation
  *

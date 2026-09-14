@@ -287,6 +287,24 @@ void plug_set_render(plug_render_fn fn)
     s_render = fn;
 }
 
+/* A stored app on loan to a host app in the set. @req PLG-49 */
+static const plug_store_t *s_store;
+static const plug_entry_t *s_lent;
+
+void plug_set_store(const plug_store_t *store)
+{
+    s_store = store;
+}
+
+static void end_loan(void)
+{
+    if (s_lent) {
+        const plug_entry_t *host = s_lent;
+        s_lent = NULL;
+        s_store->give(host);
+    }
+}
+
 /* Swap the screen from whatever holds it to `next`, and announce it.
  *
  * The outgoing app's stop() runs before the incoming view is asked for, which
@@ -308,6 +326,8 @@ static const plug_entry_t *enter(const plug_entry_t *next)
          * @req PLG-31 */
         plug_conc_stopped(s_active);
     }
+    /* After stop(), so the host has let go of the loaned bytes. */
+    end_loan();
     s_active = next;
     printf("@@OPEN {\"id\":\"%s\"}\n", next->id);
     fflush(stdout);
@@ -328,7 +348,8 @@ static int s_nav_depth;
 
 static void nav_push(const plug_entry_t *p)
 {
-    if (!p) {
+    /* A loan is not a place to come back to: its bytes are given back. */
+    if (!p || p == s_lent) {
         return;
     }
     if (s_nav_depth == PLUG_NAV_MAX) {
@@ -340,6 +361,49 @@ static void nav_push(const plug_entry_t *p)
         s_nav_depth--;
     }
     s_nav[s_nav_depth++] = p;
+}
+
+static const plug_entry_t *refuse_open(const char *id, const char *why)
+{
+    printf("@@OPEN {\"id\":\"%s\",\"refused\":\"%s\"}\n", id, why);
+    fflush(stdout);
+    return NULL;
+}
+
+/* @req PLG-49. A refusal leaves the screen, and any loan on it, as it was. */
+static const plug_entry_t *open_stored(const char *id)
+{
+    if (plug_find(id)) {
+        return refuse_open(id, "it is in this set but not running");
+    }
+    if (!s_store) {
+        return refuse_open(id, "no app in this set carries it");
+    }
+    if (s_lent) {
+        return refuse_open(id, "a stored app is already open");
+    }
+    char why[96] = "";
+    size_t len = 0;
+    const uint8_t *bytes = s_store->take(id, &len, why, sizeof(why));
+    if (!bytes) {
+        return refuse_open(id, why);
+    }
+    for (size_t i = 0; i < g_plug_count; i++) {
+        const plug_entry_t *p = &g_plug_set[i];
+        if (!openable(p) || !p->api->reload || p->api->reload(bytes, len) != ESP_OK) {
+            continue;
+        }
+        if (s_active && s_active != p) {
+            nav_push(s_active);
+        }
+        enter(p);
+        s_lent = p;
+        printf("@@OPEN {\"id\":\"%s\",\"stored\":true,\"host\":\"%s\"}\n", id, p->id);
+        fflush(stdout);
+        return p;
+    }
+    s_store->give(NULL);
+    return refuse_open(id, "no app in this image runs its bytes");
 }
 
 const plug_entry_t *plug_open(const char *id)
@@ -356,11 +420,7 @@ const plug_entry_t *plug_open(const char *id)
             return enter(p);
         }
     }
-    /* Said out loud rather than silently ignored: a home screen offering an
-     * app that is not in this image is a composition mistake, and a tap that
-     * does nothing is the least useful way to report one. */
-    ESP_LOGW(TAG, "no app %s in this set", id);
-    return NULL;
+    return open_stored(id);
 }
 
 /* The home app, without entering it. Split out because three callers need to

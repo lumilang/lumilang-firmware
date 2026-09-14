@@ -31,3 +31,12 @@
  * both a build-time fact (partitions.csv), not something a caller can fix
  * at runtime, so this is a refusal to mount, not a retryable error. */
 bool pluginfs_esp_backend(pluginfs_backend_t *out, uint32_t *total_blocks_out);
+
+/* Maps `length` bytes starting at `start_block` of the partition `dev` is
+ * bound to, read-only, so a module runs straight off flash with no copy in
+ * RAM - the contiguity PluginFS exists for. NULL on failure. Valid until
+ * pluginfs_esp_unmap(*handle); the blocks must not be erased or rewritten
+ * meanwhile (pluginfs.h, precondition 2). @req PLG-49 */
+const uint8_t *pluginfs_esp_map(const pluginfs_backend_t *dev, uint32_t start_block,
+                                uint32_t length, uint32_t *handle);
+void pluginfs_esp_unmap(uint32_t handle);

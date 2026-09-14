@@ -47,3 +47,24 @@ bool pluginfs_esp_backend(pluginfs_backend_t *out, uint32_t *total_blocks_out) {
     }
     return true;
 }
+
+_Static_assert(sizeof(esp_partition_mmap_handle_t) == sizeof(uint32_t),
+               "pluginfs_esp.h carries the mmap handle as a uint32_t");
+
+const uint8_t *pluginfs_esp_map(const pluginfs_backend_t *dev, uint32_t start_block,
+                                uint32_t length, uint32_t *handle) {
+    const void *ptr = NULL;
+    esp_partition_mmap_handle_t h;
+    if (dev == NULL || dev->ctx == NULL || length == 0
+        || esp_partition_mmap((const esp_partition_t *) dev->ctx,
+                              (size_t) start_block * PLUGINFS_BLOCK_SIZE, length,
+                              ESP_PARTITION_MMAP_DATA, &ptr, &h) != ESP_OK) {
+        return NULL;
+    }
+    *handle = h;
+    return (const uint8_t *) ptr;
+}
+
+void pluginfs_esp_unmap(uint32_t handle) {
+    esp_partition_munmap((esp_partition_mmap_handle_t) handle);
+}
