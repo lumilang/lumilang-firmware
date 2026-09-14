@@ -1149,11 +1149,31 @@ STORED_SET = "storedapp"
 STORED_ID = "probe"
 
 
+def stored_app_pinned(device, blob, names):
+    """@req PLG-49 - check_storedapp()'s checks while the stored app is open."""
+    def running():
+        return names("pushed_472").get("pushed_472") == "PUSHED 472 OK"
+
+    fails = []
+    if not running():
+        fails.append(f"{STORED_SET}: tapping the tile did not run the stored module")
+    err = mqtt_remove(device, STORED_ID, "open on the panel")
+    if err:
+        fails.append(f"{STORED_SET}: removing the open app was not refused - {err}")
+    err = mqtt_push(device, blob, "wasm-host", done=lambda r: "open on the panel" in r)
+    if err:
+        fails.append(f"{STORED_SET}: pushing over the host of the open app was not refused - {err}")
+    if not running():
+        fails.append(f"{STORED_SET}: the stored app left the screen after the refused push")
+    return fails
+
+
 def check_storedapp():
     """@req PLG-9 @req PLG-49 - a module pushed under an id the set does not
     carry gets a home-screen tile, opens on the module host when tapped, cannot
-    be removed while open, and loses its tile once removed. Prints the RAM
-    lines the report quotes."""
+    be removed, nor its host pushed over, while open, and loses its tile once
+    removed. The host takes a push again once home. Prints the RAM lines the
+    report quotes."""
     t0 = time.time()
     with tempfile.TemporaryDirectory() as td:
         wasm_path = Path(td) / "probe.wasm"
@@ -1208,11 +1228,7 @@ def check_storedapp():
                 (time.time() - t0, built - t0))
 
     espsim(f"click {tile}")
-    if names("pushed_472").get("pushed_472") != "PUSHED 472 OK":
-        fails.append(f"{STORED_SET}: tapping the tile did not run the stored module")
-    err = mqtt_remove(device, STORED_ID, "open on the panel")
-    if err:
-        fails.append(f"{STORED_SET}: removing the open app was not refused - {err}")
+    fails += stored_app_pinned(device, blob, names)
 
     if tile not in go_home(tile):
         fails.append(f"{STORED_SET}: going home did not show the tile again")
@@ -1221,6 +1237,9 @@ def check_storedapp():
         fails.append(f"{STORED_SET}: {err}")
     elif tile in redrawn_home("home_title"):
         fails.append(f"{STORED_SET}: the removed app still has a tile")
+    err = mqtt_push(device, blob, "wasm-host") or mqtt_remove(device, "wasm-host", "removed:")
+    if err:
+        fails.append(f"{STORED_SET}: the host, with no loan open, {err}")
 
     for line in serial().splitlines():
         if line.startswith(("@@STORED", "@@MODHOST", "@@WASMOPEN", "@@OPEN")):

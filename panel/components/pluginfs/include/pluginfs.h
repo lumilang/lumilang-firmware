@@ -416,6 +416,7 @@ typedef enum {
     PLUGINFS_ERR_NOMEM,         /* manifest is at PLUGINFS_MAX_ENTRIES */
     PLUGINFS_ERR_TABLE_CORRUPT, /* mount found no page with a valid CRC - call pluginfs_format() first */
     PLUGINFS_ERR_BUSY,          /* a write session is already open - see precondition 1 in the file header */
+    PLUGINFS_ERR_PINNED,        /* the halt-entry hook refused this id: something runs its bytes (@req PLG-49) */
 } pluginfs_err_t;
 
 /* The manifest entry. Extends plugin-persistent-install-design.md §4's
@@ -500,7 +501,11 @@ typedef void (*pluginfs_halt_instances_fn)(void *ctx);
  * PLG-47's own `need`). NULL (the default after mount()) means "nothing in
  * this image can ever hold such a mapping" - true until a real WAMR loader
  * exists (PLG-12 is still a gap), and the same behavior every caller before
- * PLG-47 already got. */
+ * PLG-47 already got.
+ *
+ * write_begin(), write_begin_set(), write_resume() and remove() ask the
+ * same question of every id they would write or free, and return PLUGINFS_ERR_PINNED on false, so no writer
+ * can change bytes a running app depends on. @req PLG-49 */
 typedef bool (*pluginfs_halt_entry_fn)(void *ctx, const char *plugin_id);
 
 /* One member of a multi-plugin set resolved together - @req PLG-47,

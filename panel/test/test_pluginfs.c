@@ -1108,6 +1108,43 @@ static void test_halt_entry_hook_allowing_everyone_matches_no_hook(void) {
     pluginfs_mock_free(&m);
 }
 
+/* @req PLG-49 - a pinned entry's bytes must not change under the app running
+ * them, whoever the writer is: write_begin() and remove() consult the same
+ * hook defrag does. */
+static void test_halt_entry_hook_refuses_writers_of_a_pinned_id(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[PLUGINFS_BLOCK_SIZE * 2];
+    fill_pattern(data, sizeof(data), 91);
+    CHECK_EQ(write_whole(&fs, "lent", "lent.bin", data, sizeof(data), "1", NULL), PLUGINFS_OK);
+    uint16_t start = pluginfs_find(&fs, "lent")->start_block;
+    pluginfs_set_halt_entry_hook(&fs, refuse_one_ctx_id, (void *) "lent");
+
+    pluginfs_write_handle_t *wh = NULL;
+    CHECK_EQ(pluginfs_write_begin(&fs, "lent", "lent.bin", sizeof(data), "2", NULL, NULL, NULL, &wh), PLUGINFS_ERR_PINNED);
+    CHECK(!fs.busy);
+    CHECK_EQ(pluginfs_remove(&fs, "lent"), PLUGINFS_ERR_PINNED);
+    /* the hook also names an id nothing has stored yet: a host */
+    pluginfs_set_halt_entry_hook(&fs, refuse_one_ctx_id, (void *) "host");
+    CHECK_EQ(pluginfs_write_begin(&fs, "host", "host.bin", sizeof(data), "1", NULL, NULL, NULL, &wh), PLUGINFS_ERR_PINNED);
+    CHECK(!fs.busy);
+    CHECK_EQ(pluginfs_find(&fs, "lent")->start_block, start);
+    CHECK_EQ(pluginfs_verify(&fs, "lent"), PLUGINFS_OK);
+
+    pluginfs_set_member_t set[1] = {{ .plugin_id = "host", .filename = "host.bin", .total_length = sizeof(data), .version = "1" }};
+    CHECK_EQ(pluginfs_write_begin_set(&fs, set, 1, NULL, NULL), PLUGINFS_ERR_PINNED);
+    pluginfs_set_halt_entry_hook(&fs, allow_everyone, NULL);
+    CHECK_EQ(pluginfs_write_begin_set(&fs, set, 1, NULL, NULL), PLUGINFS_OK);
+    pluginfs_set_halt_entry_hook(&fs, refuse_one_ctx_id, (void *) "host");
+    CHECK_EQ(pluginfs_write_resume(&fs, "host", NULL, &wh), PLUGINFS_ERR_PINNED);
+    CHECK(!fs.busy);
+
+    pluginfs_set_halt_entry_hook(&fs, allow_everyone, NULL);
+    CHECK_EQ(pluginfs_remove(&fs, "lent"), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
 static void test_defrag_invariant_query_and_refusal(void) {
     pluginfs_mock_t m;
     pluginfs_t fs;
@@ -1317,6 +1354,7 @@ int main(void) {
     test_write_resume_rejects_unreserved_id();
     test_halt_entry_hook_stops_defrag_from_relocating_mapped_entry();
     test_halt_entry_hook_allowing_everyone_matches_no_hook();
+    test_halt_entry_hook_refuses_writers_of_a_pinned_id();
 
     sweep_torn_writes(TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, op_install, NULL, NULL, 0);
     sweep_torn_writes(TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, op_streaming_multi_chunk, NULL, NULL, 0);

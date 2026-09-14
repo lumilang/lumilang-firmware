@@ -202,6 +202,10 @@ static uint32_t collect_sorted_by_start(const struct plugstore_entry *entries, u
     return n;
 }
 
+static bool pinned(const pluginfs_t *fs, const char *plugin_id) {
+    return fs->halt_entry_fn != NULL && !fs->halt_entry_fn(fs->halt_entry_ctx, plugin_id);
+}
+
 /* @req PLG-47 - the packing loop below now treats an entry
  * fs->halt_entry_fn refuses to move as a fixed obstacle rather than
  * silently moving it anyway. Ascending start_block order (collect_sorted_by_
@@ -235,7 +239,7 @@ static void compute_defrag_plan(pluginfs_t *fs, struct plugstore_entry *proposed
             continue;
         }
 
-        bool can_move = fs->halt_entry_fn == NULL || fs->halt_entry_fn(fs->halt_entry_ctx, e->plugin_id);
+        bool can_move = !pinned(fs, e->plugin_id);
         if (!can_move) {
             uint32_t obstacle_end = original_start + e->block_count;
             if (obstacle_end > cursor) {
@@ -801,6 +805,9 @@ pluginfs_err_t pluginfs_write_begin(pluginfs_t *fs, const char *plugin_id, const
     if (fs->entry_count >= PLUGINFS_MAX_ENTRIES) {
         return PLUGINFS_ERR_NOMEM;
     }
+    if (pinned(fs, plugin_id)) {
+        return PLUGINFS_ERR_PINNED;
+    }
 
     fs->busy = true;
     int old_idx = find_index(fs, plugin_id);
@@ -891,6 +898,9 @@ static pluginfs_err_t validate_set_members(const pluginfs_t *fs, const pluginfs_
         if (find_index(fs, members[i].plugin_id) >= 0) {
             return PLUGINFS_ERR_INVALID;
         }
+        if (pinned(fs, members[i].plugin_id)) {
+            return PLUGINFS_ERR_PINNED;
+        }
         for (size_t j = 0; j < i; j++) {
             if (strncmp(members[i].plugin_id, members[j].plugin_id, PLUGINFS_PLUGIN_ID_LEN) == 0) {
                 return PLUGINFS_ERR_INVALID; /* the same id named twice in one set */
@@ -978,6 +988,9 @@ pluginfs_err_t pluginfs_write_resume(pluginfs_t *fs, const char *plugin_id,
     int idx = find_dirty_index(fs, plugin_id);
     if (idx < 0) {
         return PLUGINFS_ERR_NOTFOUND;
+    }
+    if (pinned(fs, plugin_id)) {
+        return PLUGINFS_ERR_PINNED;
     }
     fs->busy = true;
     const struct plugstore_entry *e = &fs->entries[idx];
@@ -1095,6 +1108,9 @@ pluginfs_err_t pluginfs_remove(pluginfs_t *fs, const char *plugin_id) {
     }
     if (fs->busy) {
         return PLUGINFS_ERR_BUSY;
+    }
+    if (pinned(fs, plugin_id)) {
+        return PLUGINFS_ERR_PINNED;
     }
     fs->busy = true;
     int idx = find_index(fs, plugin_id);

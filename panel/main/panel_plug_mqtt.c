@@ -121,8 +121,9 @@ static struct {
     } loaded[PLUGINFS_MAX_ENTRIES];
     int n_loaded;
 
-    /* The stored app on screen and the flash mapping it runs from. Its blocks
-     * are pinned while this is set - see pinned(). @req PLG-49 */
+    /* The stored app on screen and the flash mapping it runs from. Its id,
+     * and every app that could be hosting it, are pinned while this is set -
+     * see pinned(). @req PLG-49 */
     char     open_id[PLUGINFS_PLUGIN_ID_LEN];
     uint32_t open_map;
 
@@ -154,6 +155,7 @@ static const char *pfs_err_name(pluginfs_err_t rc)
     case PLUGINFS_ERR_NOMEM:         return "the manifest is full";
     case PLUGINFS_ERR_TABLE_CORRUPT: return "the table has no valid page";
     case PLUGINFS_ERR_BUSY:          return "a write session is already open";
+    case PLUGINFS_ERR_PINNED:        return "in use by the stored app open on the panel - close that app first";
     default:                         return "unknown pluginfs error";
     }
 }
@@ -400,14 +402,22 @@ static bool open_write_session(const char *id, const char *filename, uint32_t si
 
 /* ------------------------------------------------ stored apps @req PLG-49 */
 
+/* The lent id, and any set app with reload(): the host is chosen by plug.c
+ * after take_stored() returns, so this file cannot name it without a race,
+ * and replacing a host's bytes replaces the stored app it runs. */
 static bool pinned(const char *id)
 {
-    return s.open_id[0] != '\0' && !strncmp(s.open_id, id, sizeof(s.open_id));
+    if (s.open_id[0] == '\0') {
+        return false;
+    }
+    const plug_entry_t *p = plug_find(id);
+    return !strncmp(s.open_id, id, sizeof(s.open_id))
+        || (p != NULL && p->api != NULL && p->api->reload != NULL);
 }
 
-/* pluginfs_halt_entry_fn: a defrag packs around an open stored app. Called
- * from inside a PluginFS mutation, so s.lock is already held. */
-static bool movable(void *ctx, const char *plugin_id)
+/* pluginfs_halt_entry_fn: PluginFS refuses to move, replace or remove a
+ * pinned id. Called from inside a PluginFS call, so s.lock is already held. */
+static bool unpinned(void *ctx, const char *plugin_id)
 {
     (void) ctx;
     return !pinned(plugin_id);
@@ -422,8 +432,8 @@ static const uint8_t *take_stored(const char *id, size_t *len, char *why, size_t
     const struct plugstore_entry *e = pluginfs_find(&s.fs, id);
     if (e == NULL) {
         snprintf(why, whyn, "not on this board's storage");
-    } else if (s.fs.busy && !strncmp(s.plugin_id, id, sizeof(s.plugin_id))) {
-        snprintf(why, whyn, "a push over it is in progress");
+    } else if (s.fs.busy) {
+        snprintf(why, whyn, "a push is in progress");
     } else {
         size_t before = esp_get_free_heap_size();
         bytes = pluginfs_esp_map(&s.dev, e->start_block, e->length, &s.open_map);
@@ -521,12 +531,6 @@ static void do_begin(const char *json)
         cJSON_Delete(j);
         return;
     }
-    if (pinned(id)) {
-        say("refused: '%s' is open on the panel - close it before replacing it", id);
-        cJSON_Delete(j);
-        return;
-    }
-
     /* @req PLG-47 - "requires"/"set" are both optional; a begin with
      * neither is exactly today's PLG-46 shape, refused or accepted exactly
      * as before. */
@@ -751,31 +755,23 @@ static bool remove_id(const char *id, char *why, size_t whyn)
         snprintf(why, whyn, "a push is in progress - finish it or abort it first");
         return false;
     }
-    if (pinned(id)) {
-        snprintf(why, whyn, "'%s' is open on the panel - close it first", id);
+    pluginfs_err_t rc = pluginfs_remove(&s.fs, id);
+    if (rc != PLUGINFS_OK) {
+        snprintf(why, whyn, "pluginfs would not remove '%s' (%s)", id, pfs_err_name(rc));
         return false;
     }
 
-    /* If this id is currently the runtime override of a plugin that
-     * publishes reload(), put that plugin back on its own linked-in bytes
-     * before the bytes underneath the override are gone - reload(NULL, 0)
-     * is exactly wasm_host_module()'s own "NULL puts that module back".
-     * Best-effort: a refusal here does not stop the remove, because the
-     * bytes about to be deleted are the reason to try in the first place -
-     * leaving them mapped into a plugin that is about to lose its backing
-     * storage on the next defrag is worse than a plugin that keeps running
-     * whatever it already loaded until its own next stop(). @req PLG-50 */
+    /* If this id was the runtime override of a plugin that publishes
+     * reload(), put that plugin back on its own linked-in bytes -
+     * reload(NULL, 0) is wasm_host_module()'s "NULL puts that module back".
+     * The override runs a heap copy, so the removal above did not pull
+     * bytes from under it. Best-effort: a refusal leaves the plugin on what
+     * it already loaded until its own next stop(). @req PLG-50 */
     const plug_entry_t *p = plug_find(id);
     if (p != NULL && p->api != NULL && p->api->reload != NULL) {
         if (p->api->reload(NULL, 0) == ESP_OK) {
             drop_loaded(id);
         }
-    }
-
-    pluginfs_err_t rc = pluginfs_remove(&s.fs, id);
-    if (rc != PLUGINFS_OK) {
-        snprintf(why, whyn, "pluginfs would not remove '%s' (%s)", id, pfs_err_name(rc));
-        return false;
     }
     return true;
 }
@@ -862,7 +858,7 @@ void panel_plug_mqtt_bind(const char *device_id, panel_plug_mqtt_say_t answer, v
         return;
     }
     s.lumis_ready = true;
-    pluginfs_set_halt_entry_hook(&s.fs, movable, NULL);
+    pluginfs_set_halt_entry_hook(&s.fs, unpinned, NULL);
     ESP_LOGW(TAG, "plugin push over mqtt enabled (PLG-46) on %s, %u blocks "
                   "(%u free). This board is %s",
              s.filter, (unsigned) total_blocks,
