@@ -1,0 +1,7 @@
+# tools/vendorcheck.py's exceptions. Each entry is a decision, never a
+# convenience - requirements/REG-7.md says what counts as one.
+#
+#   allow:
+#     - path: some/dir/third_party/lib
+#       decision: research/why-lib-is-committed.md
+allow: []

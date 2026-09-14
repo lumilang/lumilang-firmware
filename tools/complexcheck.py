@@ -74,16 +74,7 @@ SKIP = (
     "/build/",               # build trees
     "node_modules/",
     "panel/main/theme/",     # lv_font_conv output; the `Opts:` line says so
-    "panel/main/jsmn/",      # vendored single-header parser, arrived with #203
     "panel/main/generated/", # tools/lumilanggen.py output, from lumilang.schema.json
-    "plugin/plugins/json-stream/third_party/jsonsl/",  # vendored jsonsl
-                              # (MIT, unmaintained since 2017); same
-                              # reasoning as panel/main/jsmn/ above - two
-                              # real bugs were found and fixed in the
-                              # vendored copy (see jsonsl.c's own comments
-                              # next to jsonsl_jpr_match_state()), but its
-                              # complexity is upstream's shape, not this
-                              # tree's to hold to GATE_CCN/GATE_LEN.
 )
 
 
