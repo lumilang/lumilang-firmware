@@ -25,6 +25,7 @@
 #include "store_url.h"
 #include "navbar.h"
 #include "panel_gesture.h"
+#include "panel_plug_req.h"
 #include "panel_time.h"
 #include "plug.h"
 #include "fps_overlay.h"
@@ -641,6 +642,8 @@ void app_main(void)
      * `ui_ota_progress` is what a trigger over MQTT drives on the screen -
      * the same callback a button or the watch task would. */
     panel_mqtt_log_start(NULL, ui_ota_progress);
+
+    panel_plug_req_publish();   /* and this board's plugin storage: @req PLG-77 */
 
     plug_start_all();
 

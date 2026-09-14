@@ -529,6 +529,339 @@ static void a_fixture_from_disk(void)
                      "implementation's own captures usable as evidence");
 }
 
+/* ---------------------------------------------------- what this board holds
+ *
+ * @req PLG-78. The store half above is a network and a document; this half is
+ * a board. The double is the real capability with a scriptable board behind it
+ * (plugin/host/fakes/fake_cap_plugins.c), so what these cases script is a
+ * panel that holds two modules, a push halfway through arriving, or a request
+ * nobody ever answered - each of which is a state a person will actually be
+ * standing in front of, and none of which a store can produce.
+ */
+
+static const char *doc_find(const char *needle)
+{
+    const char *d = hp_doc();
+    return (d && strstr(d, needle)) ? d : NULL;
+}
+
+static void doc_shows(const char *needle, const char *what)
+{
+    hp_check(doc_find(needle) != NULL, "%s (looked for %s)", what, needle);
+}
+
+static void doc_hides(const char *needle, const char *what)
+{
+    hp_check(doc_find(needle) == NULL, "%s (found %s)", what, needle);
+}
+
+/* Open with a board behind the capability and the store answering, so a case
+ * below can say what it is about rather than restating the setup. */
+static void a_board_holding(void)
+{
+    fake_store_provide_defaults();
+    fake_store_set_origin("https://store.example/");
+    fake_https_reply("device.json", CATALOGUE);
+    fake_plugins_provide_defaults();
+    /* reload first, for the reason when_the_image_has_no_store() does it: a
+     * case that follows another one inherits its phase, and only an IDLE
+     * screen re-reads the store and the board. Without this these cases would
+     * assert against whatever the previous one left up. */
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+}
+
+static void when_this_image_cannot_hold_plugins(void)
+{
+    fake_reset_all();
+    fake_store_provide_defaults();
+    fake_store_set_origin("https://store.example/");
+    fake_https_reply("device.json", CATALOGUE);
+    /* Deliberately no fake_plugins_provide_defaults(): an image composed with
+     * the capability on a panel whose build carries no plugin receiver. */
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+
+    doc_hides("on this board",
+              "a board that cannot hold a pushed plugin is not offered the "
+              "subject at all - the alternative is a section of controls that "
+              "each refuse");
+    doc_shows("Home screen", "and the store half is exactly as it was");
+}
+
+static void what_the_board_holds(void)
+{
+    fake_reset_all();
+    /* One module this image has no plugin for at all - PLG-49's own case, the
+     * one PLUGLIST had to be extended to see - and one that shares an id with
+     * a plugin the linker placed. */
+    fake_plugins_hold("clock-face", "0.3.0", 9000);
+    fake_plugins_hold("plugin-manager", "0.1.0", 4200);
+    a_board_holding();
+
+    doc_shows("on this board", "the board's own half is drawn");
+    doc_shows("pushed, not composed",
+              "bytes for an id this image has no plugin for say exactly that");
+    doc_shows("on storage, not running",
+              "and bytes for an id the image does link, which it is not "
+              "running, are a third thing again - not folded into either "
+              "neighbour");
+    doc_shows("\"emit\":\"rm.clock-face\"",
+              "each row carries its own removal, keyed by the plugin - a row "
+              "index moves when a push lands and would aim a destructive tap "
+              "at whatever took that row");
+    doc_shows("Home screen", "and the sets are still below it");
+}
+
+static void what_this_image_links(void)
+{
+    fake_reset_all();
+    fake_plugins_provide_defaults();      /* a board holding nothing at all */
+    a_board_holding();
+
+    doc_shows("in this image",
+              "a plugin the linker placed, with no bytes on storage, is "
+              "offered as something that could be asked for");
+    doc_shows("\"emit\":\"ask.plugin-manager\"",
+              "and its action is to ask, not to remove - there is nothing "
+              "here to remove");
+    doc_hides("\"emit\":\"rm.plugin-manager\"", "so no removal is offered for it");
+}
+
+static void asking_for_one(void)
+{
+    fake_reset_all();
+    fake_plugins_provide_defaults();
+    a_board_holding();
+
+    hp_emit("ask.plugin-manager");
+    hp_eq_int(fake_plugins_request_count(), 1, "the ask reached the board");
+    hp_eq_str(fake_plugins_last_request(), "plugin-manager",
+              "for the id on the row that was tapped");
+    note_has("waiting for somebody to push it",
+             "and the panel says what it is waiting for rather than "
+             "'installing' - nothing is arriving yet, and nothing in this "
+             "project answers a request on its own");
+    doc_shows("asked - waiting", "the row says so too");
+}
+
+static void a_push_that_is_arriving(void)
+{
+    fake_reset_all();
+    fake_plugins_provide_defaults();
+    a_board_holding();
+    hp_emit("ask.plugin-manager");
+
+    /* Somebody answered. The only figure this screen may show is the
+     * receiver's own written/total - there is no rate and no estimate
+     * anywhere in this path. */
+    fake_plugins_request_state("arriving", 4096, 10240);
+    hp_tick();
+    doc_shows("arriving 40%",
+              "a percentage, because the receiver genuinely has both numbers");
+
+    fake_plugins_request_state("arriving", 0, 0);
+    hp_tick();
+    doc_shows("arriving",
+              "and the bare word when it does not - rather than 0%, which "
+              "would be a measurement nobody took");
+}
+
+static void a_request_nobody_answered(void)
+{
+    fake_reset_all();
+    fake_plugins_provide_defaults();
+    a_board_holding();
+    hp_emit("ask.plugin-manager");
+
+    fake_plugins_request_state("unanswered", 0, 0);
+    hp_tick();
+    doc_shows("nobody answered",
+              "the wait running out is said out loud, not left as a spinner "
+              "that never stops");
+}
+
+static void when_the_board_refuses_an_ask(void)
+{
+    fake_reset_all();
+    fake_plugins_provide_defaults();
+    fake_plugins_refuse_request("already asking for one - wait for it, or "
+                                "give up on it first");
+    a_board_holding();
+
+    hp_emit("ask.plugin-manager");
+    note_has("refused: already asking",
+             "the board's own sentence reaches the panel, in the voice "
+             "trouble() uses for the store");
+}
+
+static void removing_one(void)
+{
+    fake_reset_all();
+    fake_plugins_hold("clock-face", "0.3.0", 9000);
+    fake_plugins_provide_defaults();
+    a_board_holding();
+
+    /* Nothing in this image runs clock-face, so there is nothing to be
+     * surprised by and the tap is the whole interaction. */
+    hp_emit("rm.clock-face");
+    hp_eq_int(fake_plugins_remove_count(), 1, "the removal reached the board");
+    hp_eq_str(fake_plugins_last_remove(), "clock-face", "for that id");
+    note_has("removed clock-face", "and says so");
+    doc_hides("pushed, not composed", "the row is gone with it");
+}
+
+static void removing_the_one_that_is_open(void)
+{
+    fake_reset_all();
+    /* plugin-manager itself, which is the app on screen: removing it is a
+     * thing a person should have meant. */
+    fake_plugins_hold("plugin-manager", "0.1.0", 4200);
+    fake_plugins_provide_defaults();
+    a_board_holding();
+
+    hp_emit("rm.plugin-manager");
+    hp_eq_int(fake_plugins_remove_count(), 0, "the first tap removes nothing");
+    note_has("tap again to remove it", "it asks first");
+    doc_shows("really?", "and the button says what the next tap does");
+
+    hp_emit("rm.plugin-manager");
+    hp_eq_int(fake_plugins_remove_count(), 1, "the second tap does it");
+
+    /* And a confirmation that is walked away from does not stay primed. */
+    fake_reset_all();
+    fake_plugins_hold("plugin-manager", "0.1.0", 4200);
+    fake_plugins_provide_defaults();
+    a_board_holding();
+    hp_emit("rm.plugin-manager");
+    hp_emit("reload");
+    hp_settle(5000);
+    hp_tick();
+    doc_hides("really?", "tapping anything else takes the confirmation back");
+}
+
+static void when_the_board_refuses_a_removal(void)
+{
+    fake_reset_all();
+    fake_plugins_hold("clock-face", "0.3.0", 9000);
+    fake_plugins_provide_defaults();
+    /* PluginFS has one writer, so a removal while a push is streaming is
+     * refused - by the board, in its own words, not by this screen guessing. */
+    fake_plugins_refuse_remove("a push is in progress - finish it or abort it first");
+    a_board_holding();
+
+    hp_emit("rm.clock-face");
+    note_has("refused: a push is in progress",
+             "the board's own sentence reaches the panel");
+    doc_shows("pushed, not composed",
+              "and the row is still there, because nothing was removed");
+}
+
+static void a_tap_on_a_row_that_has_moved(void)
+{
+    fake_reset_all();
+    fake_plugins_hold("clock-face", "0.3.0", 9000);
+    fake_plugins_provide_defaults();
+    a_board_holding();
+
+    /* The verb carries an id, so a tap that arrives after the list changed -
+     * which tick() can do with no tap involved, when a push lands - resolves
+     * to nothing rather than to whatever now sits at that row. Before the
+     * verbs were keyed by id this was a destructive action against the wrong
+     * plugin. */
+    hp_emit("rm.a-plugin-this-board-never-had");
+    hp_eq_int(fake_plugins_remove_count(), 0,
+              "an id that is not on the screen removes nothing at all");
+    doc_shows("pushed, not composed", "and the screen is untouched");
+}
+
+static void every_control_is_big_enough_to_hit(void)
+{
+    fake_reset_all();
+    fake_plugins_hold("clock-face", "0.3.0", 9000);
+    fake_plugins_provide_defaults();
+    a_board_holding();
+
+    /* lumilang/TOUCH.md rule 1: 7 mm, which is 46 px on both boards this project
+     * owns (320x240 at 167 dpi, 480x320 at 165 dpi). Asserted on the document
+     * rather than on a render, because the document is where the number is
+     * decided and a render can only agree with it. */
+    doc_shows("\"id\":\"pm_reload\",\"w\":64,\"h\":46",
+              "the reload button clears the floor - it was 56x36, which did "
+              "not");
+    doc_shows("\"id\":\"pm_rm_clock-face\",\"w\":72,\"h\":46",
+              "and so does a row's own action - named for the plugin rather "
+              "than the row, so a tree dump and a test can address it after "
+              "the board's contents change");
+}
+
+static void an_update_nobody_answered(void)
+{
+    fake_reset_all();
+    fake_plugins_hold("clock-face", "0.3.0", 9000);
+    fake_plugins_provide_defaults();
+    a_board_holding();
+    hp_emit("ask.clock-face");
+    doc_shows("asked - waiting", "the request row replaces the storage row");
+    doc_shows("\"emit\":\"rm.clock-face\"",
+              "and still offers removing the bytes the board holds for it");
+
+    fake_plugins_request_state("arriving", 4096, 10240);
+    hp_tick();
+    doc_hides("\"emit\":\"rm.clock-face\"",
+              "but not while the answering push is being written");
+
+    fake_plugins_request_state("unanswered", 0, 0);
+    hp_tick();
+    doc_shows("nobody answered", "a request that ran out");
+    doc_shows("\"emit\":\"rm.clock-face\"",
+              "offers removal again - it would otherwise last until the next ask");
+}
+
+/* Longest ids and titles the snapshot keeps (set_row_t), on a board holding
+ * the most rows this screen draws. */
+static const char FULL_CATALOGUE[] =
+    "{\"sets\":["
+    "{\"id\":\"set-aaaaaaaaaaaaaaaaaa0\",\"title\":\"Title aaaaaaaaaaaaaaaaaaaaaaaa0\",\"state\":\"published\"},"
+    "{\"id\":\"set-aaaaaaaaaaaaaaaaaa1\",\"title\":\"Title aaaaaaaaaaaaaaaaaaaaaaaa1\",\"state\":\"published\"},"
+    "{\"id\":\"set-aaaaaaaaaaaaaaaaaa2\",\"title\":\"Title aaaaaaaaaaaaaaaaaaaaaaaa2\",\"state\":\"published\"},"
+    "{\"id\":\"set-aaaaaaaaaaaaaaaaaa3\",\"title\":\"Title aaaaaaaaaaaaaaaaaaaaaaaa3\",\"state\":\"published\"},"
+    "{\"id\":\"set-aaaaaaaaaaaaaaaaaa4\",\"title\":\"Title aaaaaaaaaaaaaaaaaaaaaaaa4\",\"state\":\"published\"},"
+    "{\"id\":\"set-aaaaaaaaaaaaaaaaaa5\",\"title\":\"Title aaaaaaaaaaaaaaaaaaaaaaaa5\",\"state\":\"published\"},"
+    "{\"id\":\"set-aaaaaaaaaaaaaaaaaa6\",\"title\":\"Title aaaaaaaaaaaaaaaaaaaaaaaa6\",\"state\":\"published\"},"
+    "{\"id\":\"set-aaaaaaaaaaaaaaaaaa7\",\"title\":\"Title aaaaaaaaaaaaaaaaaaaaaaaa7\",\"state\":\"published\"}"
+    "]}";
+
+static void a_full_board_still_lists_every_set(void)
+{
+    hp_settle(5000);    /* the previous case can leave a fetch in flight */
+    hp_tick();
+    fake_reset_all();
+    static const char *const ids[] = {
+        "plugin-aaaaaa-0", "plugin-aaaaaa-1", "plugin-aaaaaa-2", "plugin-aaaaaa-3",
+        "plugin-aaaaaa-4", "plugin-aaaaaa-5", "plugin-aaaaaa-6", "plugin-aaaaaa-7",
+    };
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+        fake_plugins_hold(ids[i], "0.1.0-longest-v", 9000);
+    }
+    fake_store_provide_defaults();
+    fake_store_set_origin("https://store.example/");
+    fake_https_reply("device.json", FULL_CATALOGUE);
+    fake_plugins_provide_defaults();
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+    doc_shows("\"emit\":\"rm.plugin-aaaaaa-7\"", "every board row is drawn");
+    doc_shows("\"id\":\"set_set-aaaaaaaaaaaaaaaaaa7\"",
+              "and so is the last set - the board's half does not crowd the "
+              "sets out of the document");
+}
+
 int main(void)
 {
     fake_reset_all();
@@ -557,6 +890,21 @@ int main(void)
     when_a_set_is_a_zero_length_body();
     when_the_image_has_no_store();
     a_fixture_from_disk();
+
+    when_this_image_cannot_hold_plugins();
+    what_the_board_holds();
+    what_this_image_links();
+    asking_for_one();
+    a_push_that_is_arriving();
+    a_request_nobody_answered();
+    an_update_nobody_answered();
+    when_the_board_refuses_an_ask();
+    removing_one();
+    removing_the_one_that_is_open();
+    when_the_board_refuses_a_removal();
+    a_tap_on_a_row_that_has_moved();
+    every_control_is_big_enough_to_hit();
+    a_full_board_still_lists_every_set();
 
     return hp_done("plugin-manager");
 }

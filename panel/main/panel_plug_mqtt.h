@@ -146,6 +146,16 @@ typedef struct {
  * that, and every dn/plug/ verb it can race, safe together. @req PLG-49 */
 size_t panel_plug_mqtt_list(panel_plug_mqtt_entry_t *out, size_t max);
 
+/* One entry by id, without copying the other seven. `out` may be NULL when the
+ * question is only whether this board holds the id at all.
+ *
+ * Beside panel_plug_mqtt_list() rather than left to its callers, because
+ * PluginFS already answers this directly (pluginfs_find()) and every caller
+ * that open-coded it - the version a request reports as `have`, the "is it
+ * installed yet" a request's own state turns on - was paying eight entries and
+ * a 288-byte copy to read one. @req PLG-77 */
+bool panel_plug_mqtt_find(const char *id, panel_plug_mqtt_entry_t *out);
+
 /* Whether a push is streaming right now, and if so which id and how far it
  * has got: `written` of `total` bytes, both straight off the open PluginFS
  * write session. False, and the outputs untouched, when nothing is in flight.

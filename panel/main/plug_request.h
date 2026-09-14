@@ -70,6 +70,18 @@ typedef enum {
  * that value. The same idiom plug_state_name()/plug_origin() already use. */
 const char *plug_request_state_name(plug_request_state_t s);
 
+/* Is this a plugin id a device may write down at all: non-empty, short enough
+ * for PluginFS to store, and made only of [A-Za-z0-9._-]?
+ *
+ * Exported rather than kept private to plug_request_open() because the same
+ * question is asked in the other direction: panel_plug_mqtt.c's own begin
+ * header decides whether to *store* an id somebody pushed, and since @req
+ * PLG-78 that id is rendered into a LumiLang document and into a plugin's state
+ * JSON with a bare %s. One rule, one implementation, both directions - rather
+ * than a whitelist here and a length check there, which is what the tree had
+ * and is how a `"` in a begin header could make a whole screen unparseable. */
+bool plug_request_id_ok(const char *id);
+
 typedef struct {
     char     id[PLUG_REQUEST_ID_LEN];
     int64_t  asked_us;
@@ -120,8 +132,9 @@ size_t plug_request_line(char *out, size_t n, const char *id, const char *have,
  * A request already open and still live (WAITING or ARRIVING) refuses a second
  * one: the receiver has exactly one write session, so two outstanding asks
  * could only ever be answered one at a time anyway, and a queue here would be
- * a queue nothing drains. A request that has finished (INSTALLED) or run out
- * (UNANSWERED) is replaced without complaint. */
+ * a queue nothing drains. The refusal says what actually ends the wait rather
+ * than offering a way out that does not exist - see below. A request that has
+ * finished (INSTALLED) or run out (UNANSWERED) is replaced without complaint. */
 const char *plug_request_open(plug_request_t *r, const plug_request_world_t *w,
                               const char *id, int64_t now_us);
 

@@ -33,6 +33,7 @@
 #include "panel.h"
 #include "panel_ota_mqtt.h"
 #include "plug.h"
+#include "plug_request.h"       /* plug_request_id_ok() - one rule, both directions */
 #include "plug_requires.h"
 #include "pluginfs.h"
 #include "pluginfs_esp.h"
@@ -208,9 +209,20 @@ static const char *parse_begin_header(const cJSON *j, const char **id_out,
     const cJSON *jsha  = cJSON_GetObjectItem(j, "sha256");
     const cJSON *jver  = cJSON_GetObjectItem(j, "version");
 
-    if (!cJSON_IsString(jid) || jid->valuestring[0] == '\0'
-        || strlen(jid->valuestring) >= PLUGINFS_PLUGIN_ID_LEN) {
-        return "the header names no plugin id, or one too long to store";
+    if (!plug_request_id_ok(cJSON_IsString(jid) ? jid->valuestring : NULL)) {
+        /* Charset as well as length, since @req PLG-78: this id is not only
+         * stored, it is now rendered. A screen that lists what this board
+         * holds splices it into a LumiLang document and into its own state JSON
+         * with a bare %s, and ctrl_channel.c has been escaping it for
+         * @@PLUGLIST since PLG-49 precisely because nothing validated it here.
+         * One `"` in a begin header was enough to make that whole document
+         * unparseable - not the row, the document. Refused at the receiver
+         * rather than escaped at each of the places that read it, because an
+         * id that cannot be written down is not an id, and this is the one
+         * place one enters the device. plug_request.c owns the rule; both
+         * directions of the same subject now answer it the same way. */
+        return "the header names no plugin id, or one too long or too strange "
+               "to store (A-Z a-z 0-9 . _ - only)";
     }
     if (!cJSON_IsNumber(jsize) || jsize->valuedouble <= 0) {
         return "the header names no size";
@@ -995,6 +1007,26 @@ size_t panel_plug_mqtt_list(panel_plug_mqtt_entry_t *out, size_t max)
     return n;
 }
 
+bool panel_plug_mqtt_find(const char *id, panel_plug_mqtt_entry_t *out)
+{
+    if (!s.lumis_ready || s.lock == NULL || id == NULL) {
+        return false;
+    }
+    xSemaphoreTake(s.lock, portMAX_DELAY);
+    /* pluginfs_find() rather than a walk of the copy panel_plug_mqtt_list()
+     * makes: the primitive is one layer down and already does this, and a
+     * caller asking about one id should not pay for eight. Same lock, same
+     * cross-task reason. @req PLG-77 */
+    const struct plugstore_entry *e = pluginfs_find(&s.fs, id);
+    if (e != NULL && out != NULL) {
+        snprintf(out->id, sizeof(out->id), "%s", e->plugin_id);
+        snprintf(out->version, sizeof(out->version), "%s", e->version);
+        out->length = e->length;
+    }
+    xSemaphoreGive(s.lock);
+    return e != NULL;
+}
+
 bool panel_plug_mqtt_arriving(char *id, size_t idn, uint32_t *written,
                               uint32_t *total)
 {
@@ -1070,6 +1102,12 @@ bool panel_plug_mqtt_arriving(char *id, size_t idn, uint32_t *written,
 {
     (void) id; (void) idn; (void) written; (void) total;
     return false;           /* nothing can be arriving with no receiver to take it */
+}
+
+bool panel_plug_mqtt_find(const char *id, panel_plug_mqtt_entry_t *out)
+{
+    (void) id; (void) out;
+    return false;           /* and nothing is installed, for the same reason */
 }
 
 bool panel_plug_mqtt_remove(const char *id, char *why, size_t whyn)

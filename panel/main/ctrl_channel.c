@@ -471,9 +471,9 @@ static void run_plug_list(void)
             continue;                        /* already reported above */
         }
         /* installed[i].id/.version came off the wire (PLG-46's begin
-         * header), validated for length and non-empty only - unlike
-         * g_plug_set's own id/version above, a `"` or `\` in either is
-         * exactly the pushed bytes, not this image's. Escaped the same way
+         * header). The id is charset-checked there (plug_request_id_ok); the
+         * version is length-checked only, so a `"` or `\` in it is exactly
+         * the pushed bytes, not this image's. Both escaped the same way
          * every other caller-supplied string reaches a @@ line
          * (lumilang_json_escape, panel/main/lumilang_theme.inc). */
         char esc_id[PLUGINFS_PLUGIN_ID_LEN * 6 + 1];

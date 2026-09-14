@@ -6,7 +6,7 @@
   "kind": "app",
   "component": "plugin_manager",
   "symbol": "plugin_manager_api",
-  "summary": "The store, on the panel: what exists, what this image is running, and following a different set.",
+  "summary": "The store, on the panel: what exists, what this image is running, what this board actually holds beside it, following a different set, and asking for or dropping one plugin.",
   "requires": [
     {
       "cap": "https",
@@ -14,6 +14,10 @@
     },
     {
       "cap": "store",
+      "range": "^1.0"
+    },
+    {
+      "cap": "plugins",
       "range": "^1.0"
     }
   ],

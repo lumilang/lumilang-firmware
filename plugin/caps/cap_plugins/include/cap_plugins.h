@@ -49,8 +49,16 @@
 /* PLUGINFS_PLUGIN_ID_LEN / PLUGINFS_VERSION_LEN / PLUGINFS_MAX_ENTRIES as a
  * plugin sees them. Restated rather than included: pluginfs.h is a panel
  * component and a plugin reaches no core header (plugin/test/test_boundaries.py).
- * panel_plug_req.c, which is the one file that sees both, carries the
- * _Static_asserts that fail the build if they ever drift apart. */
+ *
+ * Nothing checks the three against their originals, and nothing can: the one
+ * file that sees both vocabularies (panel_plug_req.c) must not include this
+ * header, because it ships with the capability and is absent from an image
+ * composed without it. What makes that survivable rather than a silent
+ * truncation waiting to happen is the shape of the seam below - every buffer
+ * crosses it with its own length beside it, so a smaller value here shortens
+ * what a plugin is shown and can never overrun what the provider writes into.
+ * PLUGINFS_PLUGIN_ID_LEN growing would be the drift to notice, and the thing
+ * that notices it is a plugin id displayed with its tail missing. */
 #define CAP_PLUGINS_ID_LEN      16u
 #define CAP_PLUGINS_VERSION_LEN 16u
 #define CAP_PLUGINS_MAX          8u
@@ -145,9 +153,12 @@ esp_err_t cap_plugins_remove(const char *id, char *why, size_t whyn);
  * word cannot quietly come to mean a different enumerator the way a bare int
  * shared by two components that cannot include each other's headers can.
  *
- *   nth     entry `i` of persistent storage, or false when there is no such
- *           entry. One at a time rather than an array, so neither side has to
- *           agree with the other about a stride.
+ *   list    every entry of persistent storage, in one crossing, into three
+ *           caller-owned parallel arrays - `ids` and `versions` written at the
+ *           strides the caller also passes, so neither side has to agree with
+ *           the other about a layout. One call and not one per entry: the
+ *           provider holds a lock a flash write also holds, and asking it
+ *           eight times is eight chances to block the caller behind one.
  *   ask     publish the request; NULL from it means it went out, otherwise the
  *           sentence saying why not.
  *   drop    remove the id; same NULL/sentence contract.
@@ -155,8 +166,8 @@ esp_err_t cap_plugins_remove(const char *id, char *why, size_t whyn);
  *           the receiver's byte counters. False when nothing is outstanding.
  */
 void cap_plugins_provide(
-    bool (*nth)(size_t i, char *id, size_t idn, char *version, size_t vern,
-                uint32_t *length),
+    size_t (*list)(char *ids, size_t idn, char *versions, size_t vern,
+                   uint32_t *lengths, size_t max),
     const char *(*ask)(const char *id),
     const char *(*drop)(const char *id),
     bool (*asked)(char *id, size_t idn, char *state, size_t staten,

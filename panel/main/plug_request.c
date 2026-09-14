@@ -15,7 +15,7 @@ const char *plug_request_state_name(plug_request_state_t s)
     }
 }
 
-static bool id_ok(const char *id)
+bool plug_request_id_ok(const char *id)
 {
     if (id == NULL || id[0] == '\0' || strlen(id) >= PLUG_REQUEST_ID_LEN) {
         return false;
@@ -45,12 +45,12 @@ size_t plug_request_line(char *out, size_t n, const char *id, const char *have,
 const char *plug_request_open(plug_request_t *r, const plug_request_world_t *w,
                               const char *id, int64_t now_us)
 {
-    if (!id_ok(id)) {
+    if (!plug_request_id_ok(id)) {
         return "that is not a plugin id this board could ask for";
     }
     plug_request_state_t live = plug_request_state(r, w, now_us);
     if (live == PLUG_REQUEST_WAITING || live == PLUG_REQUEST_ARRIVING) {
-        return "already asking for one - wait for it, or give up on it first";
+        return "already asking for one - it gives up on its own after two minutes";
     }
     plug_request_clear(r);
     snprintf(r->id, sizeof(r->id), "%s", id);

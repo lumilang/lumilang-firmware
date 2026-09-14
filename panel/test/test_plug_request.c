@@ -278,16 +278,20 @@ static void test_state_names(void)
     CHECK(!strcmp(plug_request_state_name(PLUG_REQUEST_UNANSWERED), "unanswered"), "unanswered");
 }
 
-static void test_clear(void)
+/* The same rule the receiver now applies to a *pushed* id, not only to one
+ * this board asks for - panel_plug_mqtt.c's parse_begin_header() calls exactly
+ * this function. Asserted here as a published surface rather than only through
+ * plug_request_open(), because that is what it now is. @req PLG-78 */
+static void test_the_id_rule_is_shared(void)
 {
-    plug_request_t r = {0};
-    plug_request_world_t w = nothing();
-    plug_request_open(&r, &w, "clock-face", 0);
-    plug_request_clear(&r);
-    CHECK(plug_request_state(&r, &w, SECOND) == PLUG_REQUEST_NONE,
-          "a cleared request is not in any state");
-    CHECK(plug_request_open(&r, &w, "samsung-tv", SECOND) == NULL,
-          "and the next one opens");
+    CHECK(plug_request_id_ok("clock-face"), "an ordinary id");
+    CHECK(plug_request_id_ok("a"), "one byte is an id");
+    CHECK(!plug_request_id_ok(NULL), "NULL is not");
+    CHECK(!plug_request_id_ok(""), "nor empty");
+    CHECK(!plug_request_id_ok("0123456789abcdef"), "nor one PluginFS cannot store");
+    CHECK(!plug_request_id_ok("a\"b"), "nor one that would end a JSON string");
+    CHECK(!plug_request_id_ok("a\\b"), "nor one carrying an escape");
+    CHECK(!plug_request_id_ok("../x"), "nor one shaped like a path");
 }
 
 int main(void)
@@ -304,7 +308,7 @@ int main(void)
         { "ids that are refused",        test_ids_that_are_refused },
         { "the published line",          test_the_line },
         { "the state words",             test_state_names },
-        { "clear",                       test_clear },
+        { "the id rule is shared",       test_the_id_rule_is_shared },
     };
     for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
         printf("%s\n", tests[i].name);

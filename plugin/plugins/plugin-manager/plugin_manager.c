@@ -28,6 +28,33 @@
  * than unfinished: the update happens when the watch task next looks, the same
  * way every other update on this device happens.
  *
+ * @req PLG-78 - and since PLG-46..50 and PLG-77, that is no longer the whole
+ * subject. A board can hold plugin modules its composed image was never built
+ * with: received over the broker into PluginFS, loaded, enumerated, removed -
+ * and now asked for. So this screen has a second half, and the reason it is a
+ * second half rather than more rows in the first is that "installed" means two
+ * genuinely different things on the same board:
+ *
+ *   in this image              the linker placed it. Nothing at runtime put it
+ *                              there and nothing at runtime takes it away; a
+ *                              different composed set is what changes it.
+ *   on this board's storage    somebody pushed its bytes. They survive a
+ *                              reboot, they can be dropped, and they may or
+ *                              may not be what the plugin of that id is
+ *                              actually running.
+ *
+ * A row that collapsed those would be telling a person a comfortable thing
+ * this device does not know. So each row says which, and offers the one action
+ * that is real for it: `remove` for bytes on storage, `ask` for anything else.
+ *
+ * The ask is the one thing on this screen that does not complete. It publishes
+ * a request on this board's own up/plug/request and something has to answer -
+ * a person or a tool, since no service in this project watches that topic
+ * (requirements/PLG-77.md carries why, and why an HTTPS-direct install was
+ * not built instead). Nothing here retries and nothing here invents a
+ * progress figure: while bytes stream the row shows the receiver's own
+ * written/total, and while nothing is happening it says so in words.
+ *
  * Threading. The fetch is submitted rather than run, because an HTTPS round
  * trip on the UI thread is a panel that stops drawing for a second and a half.
  * The runtime owns the worker (PLG-31); the job publishes a catalogue and
@@ -43,6 +70,7 @@
 /* @req PLG-1 */
 /* @req PLG-2 */
 /* @req OTA-3 */
+/* @req PLG-78 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +80,7 @@
 
 #include "cJSON.h"
 #include "cap_https.h"
+#include "cap_plugins.h"
 #include "cap_store.h"
 #include "plug.h"
 
@@ -62,8 +91,20 @@ static const char *TAG = "plugins";
  * a response that does not fit instead of truncating it, because a truncated
  * JSON document parses to nonsense and nobody notices for a week. */
 #define CAT_MAX   2048
-#define VIEW_MAX  3072
+/* Sized to the worst case test_plugin_manager.c builds - PLUGS_MAX board rows
+ * and SETS_MAX sets, every id and title at its longest: 5125 bytes, plus the
+ * 256 the set loop keeps in hand. A document that runs out of buffer loses its
+ * trailing rows silently. 2304 bytes of static DRAM over the sets-only 3072
+ * (MEA-1). */
+#define VIEW_MAX  5376
 #define SETS_MAX  8
+
+/* How many plugin rows this screen will draw. PluginFS itself holds at most
+ * eight entries (PLUGINFS_MAX_ENTRIES, CAP_PLUGINS_MAX), so eight covers
+ * everything a board can be holding; what it can cut into is the tail of the
+ * linked set's own apps, which is why storage rows are filled first - what the
+ * board *has* outranks what it could be asked for. */
+#define PLUGS_MAX ((int) CAP_PLUGINS_MAX)
 
 static char s_view[VIEW_MAX];
 static char s_state[192];
@@ -96,7 +137,53 @@ static cat_t s_job;           /* the job's, written only inside a job */
 static cat_t s_ui;            /* the UI task's, written only on the UI task */
 static char  s_cat[CAT_MAX];  /* the raw document: job-owned, never shared */
 
+/* ------------------------------------------------------- what this board has
+ *
+ * Entirely UI-task state, unlike the catalogue above: every field comes from a
+ * capability call that returns immediately (cap_plugins.h - the list and the
+ * removal are local, and the ask is one publish), so there is no job, no
+ * snapshot and nothing to copy between threads. @req PLG-78
+ */
+typedef enum {
+    PM_IN_IMAGE = 0,      /* the linker placed it; no runtime bytes for it */
+    PM_PUSHED_RUNNING,    /* bytes on storage, and it is running them (PLG-41) */
+    PM_ON_STORAGE,        /* bytes on storage the plugin of that id is not running */
+    PM_NOT_COMPOSED,      /* bytes on storage for an id this image has no plugin for */
+    PM_ASKED,             /* a request is outstanding; s_asked carries the words */
+} pm_state_t;
+
+typedef struct {
+    char    id[CAP_PLUGINS_ID_LEN];
+    uint8_t state;            /* pm_state_t, one byte because eight of these live */
+} plug_row_t;
+
+/* Four of the five states are one fixed phrase, so they are an enum and a
+ * lookup rather than eight copies of a string: 8 x 28 bytes of DRAM held for
+ * the life of the image, to save a switch that costs nothing (the RAM-over-CPU
+ * rule in CLAUDE.md, at its smallest). The fifth changes as bytes arrive, and
+ * there is only ever one request, so it gets the one buffer. */
+static plug_row_t s_plugs[PLUGS_MAX];
+static int        s_nplugs;
+static char       s_asked[28];
+static bool       s_asked_held;   /* the request's id is also on storage */
+/* Which row's remove is one tap from happening, or -1. See needs_confirming()
+ * on why only some rows get this. */
+static int        s_confirm = -1;
+/* What cap_plugins_status() said when the rows were last built, so tick() can
+ * tell a push that has moved from a screen that is already right. The phrase
+ * and not the byte count: `written` moves with every MQTT fragment and the
+ * phrase changes at one percent, so comparing bytes would rebuild the whole
+ * document dozens of times to draw the same words. */
+static cap_plugins_req_t s_req_state;
+/* False until the board has actually been read once. view() runs before the
+ * first tick() - plug_open() renders immediately - so without this the first
+ * frame of this screen states "nothing has been pushed here" about a board
+ * nobody has asked yet, which is the one kind of sentence this file exists not
+ * to print. */
+static bool       s_read;
+
 static void redraw(void);
+static void rebuild(void);
 
 /* --------------------------------------------------------------- the fetch */
 
@@ -268,7 +355,236 @@ static void start_fetch(void)
     }
 }
 
+/* ------------------------------------------------- what this board has, read */
+
+static void add_row(const char *id, pm_state_t state)
+{
+    if (s_nplugs >= PLUGS_MAX) {
+        return;
+    }
+    plug_row_t *r = &s_plugs[s_nplugs++];
+    snprintf(r->id, sizeof(r->id), "%s", id);
+    r->state = (uint8_t) state;
+}
+
+/* Whether this board holds bytes it could drop for this row. The three
+ * storage states are; the request row is too when its id is also on storage
+ * (an update asked for), except while that push is arriving - PluginFS refuses
+ * a removal while it has a writer open. */
+static bool removable(const plug_row_t *r)
+{
+    if (r->state == PM_ASKED) {
+        return s_asked_held && s_req_state != CAP_PLUGINS_ARRIVING;
+    }
+    return r->state == PM_PUSHED_RUNNING || r->state == PM_ON_STORAGE
+           || r->state == PM_NOT_COMPOSED;
+}
+
+/* What a row says about itself, under its own name. One phrase per real case,
+ * and they are five different sentences because they are five different facts
+ * about the same board - the same reason trouble() above writes a sentence per
+ * failure instead of printing a code. */
+static const char *state_text(const plug_row_t *r)
+{
+    switch ((pm_state_t) r->state) {
+    case PM_PUSHED_RUNNING: return "pushed, running";
+    case PM_ON_STORAGE:     return "on storage, not running";
+    case PM_NOT_COMPOSED:   return "pushed, not composed";
+    case PM_ASKED:          return s_asked;
+    default:                return "in this image";
+    }
+}
+
+static int row_of(const char *id)
+{
+    for (int i = 0; i < s_nplugs; i++) {
+        if (!strcmp(s_plugs[i].id, id)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Write the outstanding request's phrase into s_asked, or return false when
+ * there is nothing to say. `arriving` is the only state with a number in it,
+ * and that number is the receiver's own written/total (cap_plugins.h): no
+ * rate, no estimate, and nothing at all while a request is merely waiting,
+ * because there is nothing measured to show. */
+static bool asked_phrase(const cap_plugins_status_t *st)
+{
+    switch (st->state) {
+    case CAP_PLUGINS_WAITING:
+        snprintf(s_asked, sizeof(s_asked), "asked - waiting");
+        return true;
+    case CAP_PLUGINS_ARRIVING:
+        if (st->total > 0) {
+            snprintf(s_asked, sizeof(s_asked), "arriving %u%%",
+                     (unsigned) ((uint64_t) st->written * 100u / st->total));
+        } else {
+            snprintf(s_asked, sizeof(s_asked), "arriving");
+        }
+        return true;
+    case CAP_PLUGINS_UNANSWERED:
+        snprintf(s_asked, sizeof(s_asked), "asked - nobody answered");
+        return true;
+    default:
+        return false;       /* NONE, and INSTALLED, which storage already says */
+    }
+}
+
+/* Rebuild the plugin half of the screen from what the board says right now.
+ *
+ * The outstanding request first, then storage, then this image's own apps.
+ * That order is the bound, and it is the order of how much would be lost by
+ * dropping a row: PLUGS_MAX is PluginFS's own ceiling, so a board holding the
+ * full eight plus a request outstanding is one row over - and the row that
+ * must not be the one to vanish is the one a person is standing there waiting
+ * for. What gets cut instead is the tail of a large composed set's list of
+ * things that could be asked for, which is still on offer a moment later. */
+static void refresh_plugs(void)
+{
+    s_nplugs = 0;
+    s_confirm = -1;
+    s_req_state = CAP_PLUGINS_NONE;
+    s_asked_held = false;
+    s_read = true;
+    if (!cap_plugins_available()) {
+        return;
+    }
+
+    cap_plugins_status_t st;
+    cap_plugins_status(&st);
+    s_req_state = st.state;
+    if (asked_phrase(&st)) {
+        add_row(st.id, PM_ASKED);
+    }
+
+    cap_plugins_entry_t held[CAP_PLUGINS_MAX];
+    size_t n = cap_plugins_installed(held, CAP_PLUGINS_MAX);
+    if (n > CAP_PLUGINS_MAX) {
+        /* The capability's contract: the count is the board's, the array is
+         * the caller's, and the first may exceed the second (snprintf's own
+         * shape). Reading past `held` is what this stops. */
+        n = CAP_PLUGINS_MAX;
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (row_of(held[i].id) >= 0) {
+            s_asked_held = true;    /* already carried above, as the request */
+            continue;
+        }
+        const plug_entry_t *p = plug_find(held[i].id);
+        pm_state_t state;
+        if (p == NULL) {
+            /* Bytes for an id this image has no plugin for at all - PLG-49's
+             * whole point, and the case PLUGLIST had to be extended to see. */
+            state = PM_NOT_COMPOSED;
+        } else if (!strcmp(plug_origin(p), "pushed")) {
+            state = PM_PUSHED_RUNNING;
+        } else {
+            /* On storage, and the plugin of that id is running the bytes the
+             * linker placed instead - a push that landed for a plugin with no
+             * reload(), or one that arrived before the last reboot. Not a
+             * fault, and not the same thing as either neighbour. */
+            state = PM_ON_STORAGE;
+        }
+        add_row(held[i].id, state);
+    }
+
+    /* And what this image links but has no runtime bytes for. The table
+     * directly, the way launcher.c walks it - plug_first_app()/plug_next_app()
+     * are navigation, not enumeration: they set the active app, so reading the
+     * set with them would change which screen the panel is on. */
+    for (size_t i = 0; i < g_plug_count && s_nplugs < PLUGS_MAX; i++) {
+        const plug_entry_t *p = &g_plug_set[i];
+        if (p->kind != PLUG_APP || row_of(p->id) >= 0) {
+            continue;       /* a library is not something a person picks off a list */
+        }
+        add_row(p->id, PM_IN_IMAGE);
+    }
+}
+
 /* ---------------------------------------------------------------- the view */
+
+/* The board's own half of the document, appended at `n`; returns where it
+ * left off. Its own function because build() crossed complexcheck.py's
+ * 100-line gate with it inlined, and because the two halves answer
+ * different questions - what images exist, and what this board holds.
+ * @req PLG-78 */
+static int build_plugs(int n)
+{
+    /* --------------------------------------------- what this board has
+     *
+     * Drawn only when there is a capability behind it. An image whose panel
+     * carries no plugin receiver cannot list, ask or remove anything, and the
+     * honest screen for that is the one this plugin has always had - not this
+     * one with every control refusing. @req PLG-78 */
+    if (cap_plugins_available()) {
+        n += snprintf(s_view + n, VIEW_MAX - n,
+                      "{\"t\":\"label\",\"w\":\"fill\",\"text\":\"on this board\","
+                      "\"s\":\"head\"},");
+        /* `s_read`, not just `!s_nplugs`: view() runs on plug_open(), which is
+         * before this screen's first tick(), so on the very first frame the
+         * list is empty because nobody has looked yet rather than because the
+         * board is. Saying so would be the exact shape of comfortable-but-
+         * false sentence this file's header is about. */
+        if (!s_nplugs && s_read) {
+            n += snprintf(s_view + n, VIEW_MAX - n,
+                          "{\"t\":\"label\",\"w\":\"fill\",\"lines\":2,"
+                          "\"overflow\":\"wrap\","
+                          "\"text\":\"this image composes no app, and nothing "
+                          "has been pushed here\",\"s\":\"sub\"},");
+        }
+        for (int i = 0; i < s_nplugs && n < VIEW_MAX - 320; i++) {
+            const plug_row_t *r = &s_plugs[i];
+            /* One row, one target. The name and its state are a label - a
+             * label is not a target (TOUCH.md rule 1) - and the button beside
+             * them is the whole of what can be tapped, at 72x46 on a board
+             * whose 7 mm floor is 46 px. `remove` is destructive, so it is
+             * coloured as such and asks first when the row is one this device
+             * is currently relying on. */
+            bool drop = removable(r);
+            const char *verb   = drop ? "rm" : "ask";
+            const char *label  = drop ? "remove" : "ask";
+            const char *style  = drop ? "danger" : "act";
+            if (i == s_confirm) {
+                label = "really?";
+            }
+            n += snprintf(s_view + n, VIEW_MAX - n,
+                          /* 58, not 46: the `row` style carries pad 6, so a
+                           * 46 px control inside a 46 px row is clipped to 34
+                           * by its own parent - uicheck.py's TOUCH-16, and the
+                           * same mistake the header row above made. The row is
+                           * sized from what it carries plus what the style
+                           * inserts. */
+                          "{\"t\":\"row\",\"w\":\"fill\",\"h\":58,"
+                          "\"align\":\"center\",\"gap\":6,\"s\":\"row\","
+                          "\"children\":["
+                          "{\"t\":\"col\",\"w\":\"fill\",\"children\":["
+                          "{\"t\":\"label\",\"w\":\"fill\",\"text\":\"%s\",\"s\":\"name\"},"
+                          "{\"t\":\"label\",\"w\":\"fill\",\"text\":\"%s\",\"s\":\"sub\"}]},"
+                          /* Both the widget name and the verb are keyed by the
+                           * plugin, never by the row index - the same shape
+                           * the set buttons below use. The index moves
+                           * whenever the board's contents do, and tick()
+                           * rebuilds this list when a push completes with no
+                           * tap involved: a verb carrying `2` can be
+                           * dispatched against a list where row 2 is no longer
+                           * the plugin whose button was drawn and pressed. On
+                           * `remove` that is the wrong plugin deleted. An id
+                           * cannot drift out from under the widget carrying
+                           * it. */
+                          "{\"t\":\"button\",\"id\":\"pm_%s_%s\",\"w\":72,\"h\":46,"
+                          "\"s\":\"%s\",\"text\":\"%s\","
+                          "\"on\":{\"tap\":{\"emit\":\"%s.%s\"}}}]},",
+                          r->id, state_text(r), verb, r->id, style, label, verb, r->id);
+        }
+        n += snprintf(s_view + n, VIEW_MAX - n,
+                      "{\"t\":\"label\",\"w\":\"fill\",\"text\":\"sets\","
+                      "\"s\":\"head\"},");
+    }
+
+    return n;
+}
 
 static void build(void)
 {
@@ -280,8 +596,30 @@ static void build(void)
                   "\"note\":{\"font\":\"xs\",\"color\":\"muted\"},"
                   "\"row\":{\"bg\":\"surface\",\"radius\":6,\"pad\":6},"
                   "\"name\":{\"font\":\"sm\",\"color\":\"fg\"},"
-                  "\"act\":{\"font\":\"xs\",\"color\":\"accent\"}},"
+                  /* Not bare `accent`: it is a mark, not a text token
+                   * (lumilang/SPEC.md, "Colour: a token is a name"), and reads at
+                   * APCA Lc 65.4 on this page, under a caption's 75. */
+                  "\"act\":{\"font\":\"xs\",\"color\":\"on_accent_container\","
+                  "\"bg\":\"accent_container\",\"radius\":6},"
+                  /* A section heading, so the two halves of this screen are
+                   * told apart by structure and not only by wording. */
+                  "\"head\":{\"font\":\"xs\",\"color\":\"muted\"},"
+                  /* What a row says about itself, under its own name. */
+                  "\"sub\":{\"font\":\"xs\",\"color\":\"muted\"},"
+                  /* Destructive, and deliberately not coloured `danger`: that
+                   * token is a mark, not a text colour, and a caption painted
+                   * in it is the same unreadable-at-night mistake as `accent`
+                   * above. What separates this control from its neighbour is
+                   * the word on it, a surface that is not the accent family's,
+                   * and the confirmation step - which is the part that
+                   * actually prevents the mistake. */
+                  "\"danger\":{\"font\":\"xs\",\"color\":\"fg\","
+                  "\"bg\":\"surface3\",\"radius\":6}},"
+                  /* Scrolls: sets plus plugins overflow a 320x240 panel, and
+                   * lumilang/SPEC.md scrolls nothing that does not say so - an
+                   * unscrolled row past the edge is drawn but untappable. */
                   "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
+                  "\"scroll\":\"y\","
                   "\"pad\":6,\"gap\":5,\"children\":[");
 
     n += snprintf(s_view + n, VIEW_MAX - n,
@@ -290,11 +628,14 @@ static void build(void)
                    * that draws its label and cannot be hit, which is the
                    * failure lumilang/TOUCH.md rule 1 is about. `text` on the
                    * button rather than a child label so the caption centres. */
-                  "{\"t\":\"row\",\"w\":\"fill\",\"h\":40,\"align\":\"center\","
+                  /* Taller than the 46 px button it carries, or the row clips
+                   * the target (TOUCH-16). */
+                  "{\"t\":\"row\",\"w\":\"fill\",\"h\":52,\"align\":\"center\","
                   "\"gap\":6,\"children\":["
                   "{\"t\":\"label\",\"id\":\"pm_title\",\"text\":\"Plugins\",\"s\":\"title\"},"
                   "{\"t\":\"spacer\"},"
-                  "{\"t\":\"button\",\"id\":\"pm_reload\",\"w\":56,\"h\":36,"
+                  /* 46 px: lumilang/TOUCH.md rule 1's 7 mm floor on both boards. */
+                  "{\"t\":\"button\",\"id\":\"pm_reload\",\"w\":64,\"h\":46,"
                   "\"s\":\"act\",\"text\":\"reload\","
                   "\"on\":{\"tap\":{\"emit\":\"reload\"}}}]},");
 
@@ -311,6 +652,8 @@ static void build(void)
                   "{\"t\":\"label\",\"id\":\"pm_note\",\"w\":\"fill\","
                   "\"lines\":3,\"overflow\":\"wrap\","
                   "\"text\":{\"$\":\"note\"},\"s\":\"note\"},");
+
+    n = build_plugs(n);
 
     for (int i = 0; i < s_ui.nsets && n < VIEW_MAX - 256; i++) {
         n += snprintf(s_view + n, VIEW_MAX - n,
@@ -350,15 +693,62 @@ static esp_err_t init(void)
     return ESP_OK;
 }
 
+/* Redraw when, and only when, something a person could see has changed.
+ *
+ * The two early-outs are the whole point, because everything past them takes
+ * the receiver's lock - the same lock the MQTT task holds across a PluginFS
+ * flash write - and this runs on every UI pass:
+ *
+ *   nothing outstanding   WAITING and ARRIVING are the only states that move
+ *                         on their own. NONE means nobody asked; INSTALLED and
+ *                         UNANSWERED are where a request stops until the next
+ *                         ask replaces it. A screen sitting in any of the
+ *                         three has nothing to watch for, which is the state
+ *                         this screen is in for nearly all of its life.
+ *   the words are the same  the comparison is the rendered phrase, not the
+ *                         byte count behind it: `written` moves with every
+ *                         MQTT fragment and the phrase changes at one percent,
+ *                         so comparing bytes would rebuild the whole document
+ *                         - and print an @@OPEN line - dozens of times to draw
+ *                         the identical row.
+ * @req PLG-78 */
+static void follow_the_push(void)
+{
+    if (s_req_state != CAP_PLUGINS_WAITING && s_req_state != CAP_PLUGINS_ARRIVING) {
+        return;
+    }
+    cap_plugins_status_t st;
+    cap_plugins_status(&st);
+    char before[sizeof(s_asked)];
+    snprintf(before, sizeof(before), "%s", s_asked);
+    if (st.state == s_req_state && asked_phrase(&st)
+        && !strcmp(before, s_asked)) {
+        return;
+    }
+    /* An arriving push that just finished changes the list, not only the
+     * phrase - the id moves from "asked" to something on storage - so this
+     * rebuilds rather than restating, the same reason tick() below calls
+     * plug_open() rather than redraw() alone on a fresh catalogue. */
+    rebuild();
+}
+
 /* Opened: ask the store, so the panel shows what is on offer without anyone
  * having to know there is a reload button. */
 /* @glass-hazard OTA-3: still an unconditional copy of fetch_job()'s snapshot, but no longer a stale one on a FAILED refetch now that fetch_job()'s nsets=0 fix (PLG-20, #457) runs first - same incident as fetch_job()'s marker, the other half of the same bug. See REG-6. */
 static void tick(void)
 {
     if (s_ui.phase == IDLE) {
+        /* Opening asks the board as well as the store, and asks it here
+         * rather than in init(): init() runs inside plug_start_all(), which
+         * can be before the application has registered the capability, and a
+         * screen built from "not available yet" would stay that way until
+         * somebody tapped reload. */
+        refresh_plugs();
+        plug_open("plugin-manager");    /* not rebuild(): start_fetch() redraws */
         start_fetch();
         return;
     }
+    follow_the_push();
     size_t n = 0;
     const cat_t *got = plug_take(&n);
     if (got && n == sizeof(*got)) {
@@ -373,16 +763,110 @@ static void tick(void)
     }
 }
 
+/* Does removing this row need asking first?
+ *
+ * Only where the answer could surprise somebody: the app currently on screen
+ * behind this one, and a plugin whose pushed bytes are what it is running
+ * right now (PLG-41's override - dropping those puts it back on the bytes the
+ * linker placed, which is a change a person should have meant). Everything
+ * else removes on the tap, because a confirmation on every action is a
+ * confirmation nobody reads and the two that matter would be lost in it.
+ * @req PLG-78 */
+static bool needs_confirming(const plug_row_t *r)
+{
+    const plug_entry_t *p = plug_find(r->id);
+    if (p == NULL) {
+        return false;                        /* nothing in this image runs it */
+    }
+    return p == plug_active() || !strcmp(plug_origin(p), "pushed");
+}
+
+/* Re-read the board, rebuild the document, and put the note back on it. The
+ * three go together everywhere the plugin half changes, and they are one call
+ * because they had begun to drift apart - one site was already omitting the
+ * redraw and another the reopen. */
+static void rebuild(void)
+{
+    refresh_plugs();
+    plug_open("plugin-manager");
+    redraw();
+}
+
+/* `ask.<id>` and `rm.<id>`: the two things this screen can do to the board
+ * itself. The verb carries the plugin id and not a row number - see the button
+ * in build_plugs() for why that matters on a destructive action.
+ *
+ * Both answer in the note, in the same voice trouble() uses for the store -
+ * the capability hands back a sentence rather than a code, because the
+ * sentence is the product and the panel is where it is read. */
+static void plug_act(bool removing, const char *id)
+{
+    int i = row_of(id);
+    if (i < 0) {
+        return;         /* the list moved out from under the tap; next redraw is right */
+    }
+    plug_row_t *r = &s_plugs[i];
+    char why[112] = {0};
+
+    if (removing && s_confirm != i && needs_confirming(r)) {
+        s_confirm = i;
+        snprintf(s_ui.note, sizeof(s_ui.note),
+                 "%.14s is running right now - tap again to remove it",
+                 r->id);
+        plug_open("plugin-manager");         /* the button reads "really?" now */
+        redraw();
+        return;
+    }
+
+    esp_err_t err = removing ? cap_plugins_remove(r->id, why, sizeof(why))
+                             : cap_plugins_request(r->id, why, sizeof(why));
+    if (err != ESP_OK) {
+        /* 80, not 96: the prefix has to be paid for out of the note, the same
+         * arithmetic the follow refusal below already does. */
+        snprintf(s_ui.note, sizeof(s_ui.note), "refused: %.80s",
+                 why[0] ? why : esp_err_to_name(err));
+    } else if (removing) {
+        snprintf(s_ui.note, sizeof(s_ui.note), "removed %.14s", r->id);
+    } else {
+        /* Deliberately not "installing", for the same reason following a set
+         * is not: nothing is arriving yet. Somebody has to see this request
+         * and answer it, and saying so is the difference between a screen a
+         * person can act on and one they wait at. */
+        snprintf(s_ui.note, sizeof(s_ui.note),
+                 "asked for %.14s - waiting for somebody to push it", r->id);
+    }
+    rebuild();
+}
+
 static void event(const char *verb)
 {
     if (!verb) {
         return;
     }
+    /* Any tap that is not the confirmation itself takes the confirmation back.
+     * Handled here rather than in each branch so a verb added later cannot
+     * leave a primed "really?" sitting on the screen. */
+    if (s_confirm >= 0 && strncmp(verb, "rm.", 3)) {
+        s_confirm = -1;
+    }
     if (!strcmp(verb, "home")) {
         plug_home();
         return;
     }
+    if (!strncmp(verb, "ask.", 4)) {
+        plug_act(false, verb + 4);
+        return;
+    }
+    if (!strncmp(verb, "rm.", 3)) {
+        plug_act(true, verb + 3);
+        return;
+    }
     if (!strcmp(verb, "reload")) {
+        /* A reload re-reads the board as well as the store. They are two
+         * different questions and the button says neither of them on purpose:
+         * "what is going on" is one thing a person wants, and splitting it
+         * into two buttons would be the screen's structure leaking out. */
+        refresh_plugs();
         s_ui.phase = IDLE;
         /* Same hazard as fetch_job()/tick() above, reached a different way:
          * the round trip a reload starts is exactly the window a stale row

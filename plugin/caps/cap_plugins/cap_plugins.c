@@ -20,20 +20,20 @@
 
 #include "cap_plugins.h"
 
-static bool (*s_nth)(size_t, char *, size_t, char *, size_t, uint32_t *);
+static size_t (*s_list)(char *, size_t, char *, size_t, uint32_t *, size_t);
 static const char *(*s_ask)(const char *);
 static const char *(*s_drop)(const char *);
 static bool (*s_asked)(char *, size_t, char *, size_t, uint32_t *, uint32_t *);
 
 void cap_plugins_provide(
-    bool (*nth)(size_t i, char *id, size_t idn, char *version, size_t vern,
-                uint32_t *length),
+    size_t (*list)(char *ids, size_t idn, char *versions, size_t vern,
+                   uint32_t *lengths, size_t max),
     const char *(*ask)(const char *id),
     const char *(*drop)(const char *id),
     bool (*asked)(char *id, size_t idn, char *state, size_t staten,
                   uint32_t *written, uint32_t *total))
 {
-    s_nth   = nth;
+    s_list  = list;
     s_ask   = ask;
     s_drop  = drop;
     s_asked = asked;
@@ -41,35 +41,47 @@ void cap_plugins_provide(
 
 bool cap_plugins_available(void)
 {
-    return s_nth != NULL;
+    return s_list != NULL;
 }
 
 size_t cap_plugins_installed(cap_plugins_entry_t *out, size_t max)
 {
-    if (!s_nth) {
+    if (!s_list) {
         return 0;
     }
-    size_t n = 0;
-    /* Bounded by CAP_PLUGINS_MAX rather than by `max`: the return has to be
-     * the board's real count even when the caller's array is smaller, which is
-     * the contract this call shares with snprintf(). The provider stops
-     * answering at its own ceiling, so this loop terminates on `nth` returning
-     * false; the bound is the belt for a provider that ever did not. */
-    for (size_t i = 0; i < CAP_PLUGINS_MAX; i++) {
-        char     id[CAP_PLUGINS_ID_LEN];
-        char     version[CAP_PLUGINS_VERSION_LEN];
-        uint32_t length = 0;
-        if (!s_nth(i, id, sizeof(id), version, sizeof(version), &length)) {
-            break;
-        }
-        if (n < max && out != NULL) {
-            snprintf(out[n].id, sizeof(out[n].id), "%s", id);
-            snprintf(out[n].version, sizeof(out[n].version), "%s", version);
-            out[n].length = length;
-        }
-        n++;
+    /* One crossing, into three flat arrays, then shaped into the struct a
+     * plugin was promised. The intermediate is what lets the seam stay free of
+     * a type neither side may name (cap_plugins.h) without either side
+     * guessing the other's layout - each array's stride travels with it.
+     *
+     * On this stack rather than static: it is live only for this call, the
+     * ceiling is eight, and a screen redrawing itself is the only caller. */
+    char     ids[CAP_PLUGINS_MAX][CAP_PLUGINS_ID_LEN];
+    char     versions[CAP_PLUGINS_MAX][CAP_PLUGINS_VERSION_LEN];
+    uint32_t lengths[CAP_PLUGINS_MAX];
+
+    size_t got = s_list(&ids[0][0], CAP_PLUGINS_ID_LEN,
+                        &versions[0][0], CAP_PLUGINS_VERSION_LEN,
+                        lengths, CAP_PLUGINS_MAX);
+    /* The provider's return may exceed what it was given room for - the
+     * contract this call passes on to its own caller. Only what fits was
+     * written, so only that much may be copied out. */
+    size_t have = got < CAP_PLUGINS_MAX ? got : CAP_PLUGINS_MAX;
+    for (size_t i = 0; i < have && i < max && out != NULL; i++) {
+        /* A precision, not a bare %s: the arrays and the struct fields are the
+         * same width, and gcc cannot see that a provider terminated what it
+         * wrote, so it reads the copy as up to a whole row into a field of one
+         * row and refuses (-Werror=format-truncation, on the target's
+         * 32-bit build - the host tier does not run this warning). Saying the
+         * bound out loud is also the honest thing: a provider that did not
+         * terminate is exactly the case this stops. */
+        snprintf(out[i].id, sizeof(out[i].id), "%.*s",
+                 (int) (CAP_PLUGINS_ID_LEN - 1), ids[i]);
+        snprintf(out[i].version, sizeof(out[i].version), "%.*s",
+                 (int) (CAP_PLUGINS_VERSION_LEN - 1), versions[i]);
+        out[i].length = lengths[i];
     }
-    return n;
+    return got;
 }
 
 /* The one translation. An unrecognised word is NONE rather than whichever
@@ -96,9 +108,10 @@ void cap_plugins_status(cap_plugins_status_t *out)
         out->state = state_of(word);
     }
     if (out->state != CAP_PLUGINS_ARRIVING) {
-        /* Said once, here, rather than trusted of every provider: bytes are
-         * the receiver's open session and there is no session in any other
-         * state. */
+        /* The single owner of "bytes mean nothing outside ARRIVING". A
+         * provider is not asked to enforce it too - two enforcement points
+         * for one rule is how a third state that should carry bytes gets
+         * added in one of them. */
         out->written = 0;
         out->total = 0;
     }

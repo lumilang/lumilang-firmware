@@ -7,5 +7,5 @@ idf_component_register(
     SRCS "plugin_manager.c"
     # `json` is IDF's cJSON, for parsing the catalogue. Named here rather
     # than inherited: a plugin reaches only what its manifest declares.
-    REQUIRES plug cap_https cap_store
+    REQUIRES plug cap_https cap_store cap_plugins
 )

@@ -44,16 +44,16 @@ static char s_last_ask[CAP_PLUGINS_ID_LEN];
 static char s_last_drop[CAP_PLUGINS_ID_LEN];
 static int  s_asks, s_drops;
 
-static bool p_nth(size_t i, char *id, size_t idn, char *version, size_t vern,
-                  uint32_t *length)
+static size_t p_list(char *ids, size_t idn, char *versions, size_t vern,
+                     uint32_t *lengths, size_t max)
 {
-    if (i >= s_n_held) {
-        return false;
+    for (size_t i = 0; i < s_n_held && i < max; i++) {
+        snprintf(ids + i * idn, idn, "%s", s_held[i].id);
+        snprintf(versions + i * vern, vern, "%s", s_held[i].version);
+        lengths[i] = s_held[i].length;
     }
-    snprintf(id, idn, "%s", s_held[i].id);
-    snprintf(version, vern, "%s", s_held[i].version);
-    *length = s_held[i].length;
-    return true;
+    /* The count, not what fitted - the contract a real provider keeps. */
+    return s_n_held;
 }
 
 static const char *p_ask(const char *id)
@@ -119,7 +119,7 @@ void fake_plugins_reset(void)
 
 void fake_plugins_provide_defaults(void)
 {
-    cap_plugins_provide(p_nth, p_ask, p_drop, p_asked);
+    cap_plugins_provide(p_list, p_ask, p_drop, p_asked);
 }
 
 void fake_plugins_hold(const char *id, const char *version, uint32_t length)

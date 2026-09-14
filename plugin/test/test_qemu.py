@@ -731,14 +731,48 @@ def build_probe_wasm(out):
     return None
 
 
-def plug_conn(device, tag, *extra_topics):
-    """An otaflash Conn as "server", subscribed to this board's up/plug."""
-    sys.path.insert(0, str(ROOT / "tools"))
-    from otaflash import Conn  # the OTA pusher's client
+def link_up(case):
+    """Bring the emulator's link up, or say why it did not. None on success.
 
-    c = Conn(os.environ["MQTT_HOST"], int(os.environ.get("MQTT_PORT", "1883")),
-             os.environ["MQTT_USERNAME"], os.environ["MQTT_PASSWORD"],
-             f"testqemu-{tag}-{os.getpid()}")
+    Nothing in a composed set brings the stack up on its own (cap_tcp.c's own
+    header: it is asked for, not automatic) - net-agent's OPEN verb does, as a
+    side effect of trying to connect. 10.0.2.2:8883 is `labctl new`'s own
+    default bridge target (mosquitto's TLS port at the pod's loopback), so the
+    TCP handshake succeeds even though nothing MQTT-shaped follows over it;
+    only the link coming up is what this is for.
+
+    The failure to check is the *text*, not the return code: cmd_send() in
+    espsim.py prints "no reply" and exits 0 regardless, so a link that never
+    came up would otherwise surface several steps later as an opaque MQTT
+    timeout.
+    """
+    r = espsim("send \"OPEN tcp 10.0.2.2 8883\"")
+    if "no reply" in r.stdout:
+        return (f"{case}: OPEN tcp got no reply over the control channel - "
+                "the emulator's link may never have come up")
+    return None
+
+
+def server_conn(tag):
+    """A broker connection authenticated as `server`, which is the credential a
+    lab holds and the one the ACL lets read a device's up/ and write its dn/.
+
+    tools/otaflash.py's own Conn, for the reason mqtt_push() states: a second
+    MQTT client in this file would be a second place for the one framing bug to
+    hide. `tag` only distinguishes the client identifiers, since a broker drops
+    the older session when two clients share one [MQTT-3.1.4-2].
+    """
+    sys.path.insert(0, str(ROOT / "tools"))
+    from otaflash import Conn
+
+    return Conn(os.environ["MQTT_HOST"], int(os.environ.get("MQTT_PORT", "1883")),
+                os.environ["MQTT_USERNAME"], os.environ["MQTT_PASSWORD"],
+                f"testqemu-{tag}-{os.getpid()}")
+
+
+def plug_conn(device, tag, *extra_topics):
+    """server_conn(), subscribed to this board's up/plug and any `extra_topics`."""
+    c = server_conn(tag)
     c.subscribe(f"disp/{device}/up/plug", *extra_topics)
     return c
 
@@ -762,6 +796,7 @@ def mqtt_push(device, blob, plugin_id, timeout=60, done=None):
     with its own short retry against a genuinely dropped message rather than
     against the same reconnect race.
     """
+    sys.path.insert(0, str(ROOT / "tools"))
     from otaflash import chunks  # the OTA pusher's wire format
 
     c = plug_conn(device, "push", f"disp/{device}/up/ota")
@@ -835,6 +870,206 @@ def mqtt_remove(device, plugin_id, want, timeout=20):
     return f"no reply containing {want!r} to removing '{plugin_id}' (replies: {replies!r})"
 
 
+PLUG_REQ_SET = "plugreq"
+PLUG_REQ_ID = "wasm-host"
+
+
+def open_screen(name, tries=6):
+    """Cycle NEXTAPP until the widget `name` is on screen, or say it never was.
+
+    NEXTAPP rather than a verb that opens one app by id, because there is no
+    such verb - plug.h's own openable-app cycling is what the control channel
+    exposes (panel/CONTROL.md), and a set of three apps is three taps at
+    worst. The tree is what says which app is up: a set's boot app is
+    whichever plugin declared `home`, and nothing in this file should encode
+    which of the composed plugins that turned out to be.
+    """
+    for _ in range(tries):
+        if any(w.get("name") == name for w in tree()):
+            return None
+        espsim("send NEXTAPP")
+        time.sleep(1.5)
+    return f"{name} never appeared on screen after {tries} NEXTAPPs"
+
+
+def watch_requests(device):
+    """Subscribe to disp/<id>/up/plug/request and return (conn, topic).
+
+    Opened *before* the tap that produces the message, not after: the request
+    is published at QoS 0 and is not retained (panel_mqtt_log.c's publish_line
+    - the only safe QoS from inside esp-mqtt's own event callback), so a
+    subscriber that arrives afterwards has missed it for good. Written as a
+    real failure of this test's first draft, which watched afterwards and
+    reported a board that had in fact published correctly.
+
+    The same `server`-authenticated Conn mqtt_push() uses, and the same
+    reason: the broker's ACL is what makes a device's up/ readable by somebody
+    who is not that device, and a second client implementation here would be a
+    second place for the one framing bug to hide. @req PLG-77
+    """
+    c = server_conn("req")
+    topic = f"disp/{device}/up/plug/request"
+    c.subscribe(topic)
+    return c, topic
+
+
+def next_request(c, topic, timeout=30):
+    """(payload, None), or (None, why). See watch_requests()."""
+    seen = []
+    end = time.time() + timeout
+    while time.time() < end:
+        for m in c.pump(3.0):
+            if m[0] == topic:
+                return m[1], None
+            seen.append(m[0])
+    return None, (f"nothing on {topic} after {timeout}s "
+                  f"(other topics seen: {sorted(set(seen))!r})")
+
+
+def check_plugreq():
+    """The round trip PLG-77 and PLG-78 are for, end to end on a booted board.
+
+    A tap on plugin-manager's own screen publishes a request; this test plays
+    the half of the loop a person plays, by answering with exactly the
+    dn/plug/ push check_mqttplug() above already proves; and the screen is
+    then read back to confirm the board's own state tracking followed it.
+
+    That the answering half is scripted here is the point rather than a
+    shortcut: nothing in this project answers a request automatically, and a
+    test that pretended otherwise would be asserting a loop that does not
+    exist (requirements/PLG-77.md).
+    """
+    t0 = time.time()
+
+    with tempfile.TemporaryDirectory() as td:
+        wasm_path = Path(td) / "probe.wasm"
+        err = build_probe_wasm(wasm_path)
+        if err:
+            return [err], time.time() - t0
+        blob = wasm_path.read_bytes()
+
+    # plugin-manager is the screen under test; wasm-host is the id it will ask
+    # for and the one plugin whose reload() can actually run what comes back;
+    # net-agent brings the emulator's link up, exactly as in check_mqttplug().
+    err = compose(PLUG_REQ_SET, ["plugin-manager", "wasm-host", "net-agent"],
+                  env={"PLUG_LINK": "openeth", "PANEL_MQTT_OTA": "1",
+                       "PANEL_MQTT_PLUG": "1"})
+    built = time.time()
+    if err:
+        return [err], (built - t0, built - t0)
+
+    err = boot()
+    if err:
+        return [err], (time.time() - t0, built - t0)
+
+    err = link_up(PLUG_REQ_SET)
+    if err:
+        return [err], (time.time() - t0, built - t0)
+
+    device = os.environ["PANEL_MQTT_USER"]
+    payload, err = plugreq_tap_ask(device)
+    if err:
+        return [f"{PLUG_REQ_SET}: {err}"], (time.time() - t0, built - t0)
+
+    fails = plugreq_read_request(payload)
+
+    # Now play the half a person plays - nothing in this project does it.
+    err = mqtt_push(device, blob, PLUG_REQ_ID)
+    if err:
+        return fails + [f"{PLUG_REQ_SET}: {err}"], (time.time() - t0, built - t0)
+
+    fails += plugreq_row_moved()
+
+    SHOTS.mkdir(exist_ok=True)
+    shot = SHOTS / f"plug-{PLUG_REQ_SET}.png"
+    if espsim(f"shot {shot}").returncode != 0:
+        fails.append(f"{PLUG_REQ_SET}: could not capture the framebuffer")
+
+    return fails, (time.time() - t0, built - t0)
+
+
+def pm_widgets():
+    """Every pm_* widget name on screen, for a failure that has to say what it
+    found instead of what it wanted."""
+    return sorted(w.get("name", "") for w in tree()
+                  if w.get("name", "").startswith("pm_"))
+
+
+def plugreq_tap_ask(device):
+    """Open plugin-manager, tap the ask for PLUG_REQ_ID, and return the
+    request that went out. (payload, None) or (None, why)."""
+    err = open_screen("pm_title")
+    if err:
+        return None, err
+
+    # Named for the plugin rather than the row, so this does not depend on
+    # where in the list wasm-host landed.
+    button = f"pm_ask_{PLUG_REQ_ID}"
+    if not any(w.get("name") == button for w in tree()):
+        return None, (f"no {button} on plugin-manager's screen "
+                      f"(pm_* widgets present: {pm_widgets()!r})")
+
+    # Scroll it into view before tapping it, because it genuinely is not in
+    # view: a board holding several plugins is a list longer than a 320x240
+    # panel, and `espsim click` taps the coordinates the tree reports whether
+    # or not anything is drawn there. Seen for real - the first row tapped
+    # fine, the second reported @@OK TAP with no @@FEV after it, which is
+    # exactly what a tap into empty space looks like.
+    espsim(f"send \"SCROLLTO {button}\"")
+    time.sleep(1.0)
+
+    watcher, topic = watch_requests(device)
+    try:
+        if espsim(f"click {button}").returncode != 0:
+            return None, f"could not tap {button}"
+        return next_request(watcher, topic)
+    finally:
+        watcher.close()
+
+
+def plugreq_read_request(payload):
+    """What the board asked for, checked field by field: everything a watcher
+    would otherwise have to ask back for. Plus the panel's own note, which is
+    the state a person stands in front of for as long as nobody answers."""
+    try:
+        asked = json.loads(payload)
+    except ValueError:
+        return [f"{PLUG_REQ_SET}: the request is not JSON: {payload!r}"]
+
+    fails = []
+    if asked.get("id") != PLUG_REQ_ID:
+        fails.append(f"{PLUG_REQ_SET}: asked for {asked.get('id')!r}, "
+                     f"expected {PLUG_REQ_ID!r}")
+    for field in ("have", "set", "target"):
+        if field not in asked:
+            fails.append(f"{PLUG_REQ_SET}: the request has no {field!r} - a "
+                         "watcher would have to ask back for it")
+    if asked.get("target") != "esp32c3":
+        fails.append(f"{PLUG_REQ_SET}: target is {asked.get('target')!r} on an "
+                     "esp32c3 boot")
+
+    texts = {w.get("name"): w.get("text", "") for w in tree()}
+    if "waiting" not in texts.get("pm_note", ""):
+        fails.append(f"{PLUG_REQ_SET}: the note reads "
+                     f"{texts.get('pm_note')!r} while nothing has answered")
+    return fails
+
+
+def plugreq_row_moved(timeout=20.0):
+    """The row for PLUG_REQ_ID becoming removable, on its own.
+
+    A wait rather than a NEXTAPP: plugin-manager's tick() follows the push with
+    nobody tapping anything, and the row moving by itself is what PLG-78 asked
+    for. Checking it after a reopen would prove the weaker thing."""
+    end = time.time() + timeout
+    while time.time() < end:
+        time.sleep(2.0)
+        if any(w.get("name") == f"pm_rm_{PLUG_REQ_ID}" for w in tree()):
+            return []
+    return [f"{PLUG_REQ_SET}: the row for {PLUG_REQ_ID} never became removable "
+            f"after the push landed (pm_* widgets: {pm_widgets()!r})"]
+
+
 def check_mqttplug():
     """Same (fails, timing) shape check() returns - mqtt_env_missing() is
     main()'s own gate, checked before this is ever called, so there is no
@@ -865,22 +1100,11 @@ def check_mqttplug():
     if err:
         return [err], time.time() - t0
 
-    # Nothing in the composed set brings the emulator's link up on its own
-    # (cap_tcp.c's own header: bringing the stack up is asked for, not
-    # automatic) - net-agent's OPEN verb does, as a side effect of trying to
-    # connect. 10.0.2.2:8883 is `labctl new`'s own default bridge target
-    # (mosquitto's TLS port at the pod's loopback), so the TCP handshake
-    # itself succeeds even though nothing MQTT-shaped follows over it - only
-    # the link coming up is what this line is for. cmd_send() in espsim.py
-    # never fails its own exit code on a timeout - it prints "no reply" and
-    # returns 0 regardless - so the failure to check is that text, not the
-    # return code: a link that never comes up would otherwise surface only
-    # as an opaque MQTT timeout several steps later.
-    r = espsim("send \"OPEN tcp 10.0.2.2 8883\"")
-    if "no reply" in r.stdout:
-        return ([f"{MQTT_PLUG_SET}: OPEN tcp got no reply over the control "
-                 "channel - the emulator's link may never have come up"],
-                time.time() - t0)
+    # See link_up(), which this and the plugreq case share - along with the
+    # reason the check is the reply text and not an exit code.
+    err = link_up(MQTT_PLUG_SET)
+    if err:
+        return [err], time.time() - t0
 
     device = os.environ["PANEL_MQTT_USER"]
     err = mqtt_push(device, blob, "wasm-host")
@@ -947,8 +1171,9 @@ def check_storedapp():
     err = boot()
     if err:
         return [err], time.time() - t0
-    if "no reply" in espsim("send \"OPEN tcp 10.0.2.2 8883\"").stdout:
-        return [f"{STORED_SET}: the emulator's link never came up"], time.time() - t0
+    err = link_up(STORED_SET)
+    if err:
+        return [err], time.time() - t0
 
     device = os.environ["PANEL_MQTT_USER"]
     err = mqtt_push(device, blob, STORED_ID,
@@ -1003,20 +1228,24 @@ def check_storedapp():
     return fails, (time.time() - t0, built - t0)
 
 
+MQTT_CASES = {MQTT_PLUG_SET: check_mqttplug, PLUG_REQ_SET: check_plugreq,
+              STORED_SET: check_storedapp}
+
+
 def main():
-    known = list(CASES) + [MQTT_PLUG_SET, STORED_SET]
+    known = list(CASES) + [MQTT_PLUG_SET, PLUG_REQ_SET, STORED_SET]
     want = sys.argv[1:] or known
     bad = 0
     for name in want:
         if name not in known:
             print(f"no such case: {name}; known: {', '.join(known)}")
             return 1
-        if name in (MQTT_PLUG_SET, STORED_SET):
+        if name in MQTT_CASES:
             skip = mqtt_env_missing()
             if skip:
                 print(f"{name}: skip ({skip})")
                 continue
-            fails, timing = check_mqttplug() if name == MQTT_PLUG_SET else check_storedapp()
+            fails, timing = MQTT_CASES[name]()
         else:
             fails, timing = check(name, CASES[name])
         total, build_s = timing if isinstance(timing, tuple) else (timing, 0)

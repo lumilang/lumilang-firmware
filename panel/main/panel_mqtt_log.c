@@ -356,11 +356,9 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
     panel_plug_mqtt_bind(id, plug_say, NULL);
     /* @req PLG-77. The other direction on the same subtree: the receiver above
      * takes a push, this takes the board's own ask for one out to whoever is
-     * watching. Bound here, after it, because it reads that receiver's storage
-     * and its open session to answer what state a request is in - and because
-     * this file is where the one broker session lives. It also registers the
-     * `plugins` capability, so a composed set that asked for it finds it live
-     * before plug_start_all() runs any plugin's init(). */
+     * watching. The sink only - which capability this application fills, and
+     * when relative to plug_start_all(), is main.c's to say
+     * (panel_plug_req_publish). */
     panel_plug_req_bind(plug_ask, NULL);
 
     s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));
