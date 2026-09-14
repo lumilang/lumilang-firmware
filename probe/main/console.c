@@ -75,7 +75,24 @@ static bool is_resync(const char *line)
  * its stored configuration on the MAC in it and a second, differently-built
  * line would be a second source of truth for the same fact. */
 static char s_last_board[320];
-static char s_ask_line[1024];
+/* 1280, not the 1024 this carried until rgb.saw grew two more options
+ * (worse/better - logic.h's PL_RGB_SAW_N). The bound this buffer is actually
+ * standing in for is not a real one: TX on this UART is unbuffered
+ * (`uart_driver_install`'s tx_buffer_size argument is 0, so a write blocks
+ * until it is on the wire rather than being size-limited), and the flashing
+ * page's read loop (`tools/mksite.py`, readLoop) accumulates into a plain JS
+ * string with no length cap of its own. So there was no wire or transport
+ * reason to hold this at 1024 - it was sized to "the questions this
+ * firmware happened to ask" and rgb.saw's new content just stopped fitting
+ * that comfortably, at 977 of the 992 bytes console_ask actually has to work
+ * with (1024 minus the 32-byte tail reserve below) - 15 bytes of headroom
+ * for the next label edit. 1280 leaves rgb.saw about 270 bytes of headroom
+ * instead, measured against its real content rather than rounded up on
+ * instinct - internal RAM on the real target is scarce enough
+ * (CLAUDE.md's "Internal RAM is scarce") that the fix for "too tight" is the
+ * smallest margin that stops being tight, not the largest one that feels
+ * safe. */
+static char s_ask_line[1280];
 static char s_ask_id[64];
 static bool s_ask_open;
 

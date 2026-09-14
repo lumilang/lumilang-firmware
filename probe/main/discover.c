@@ -1130,7 +1130,23 @@ static bool verdict_agrees(const probe_candidate_t *c, const probe_board_t *mb)
  */
 typedef enum {
     RGBT_DREW,      /* stripes, in the right colours - the map is the board */
-    RGBT_CLOSE,     /* pixels landed and something else is wrong - still a map */
+    RGBT_CLOSE,     /* colours only - pixels land and it is a real soft
+                     * success, not a guess: only the data-line order is left,
+                     * which is a property of the map rather than of the
+                     * timing */
+    /* The ladder ran out with a picture still there and no clean verdict -
+     * "gave up", not "converged". Used to share RGBT_CLOSE's value with the
+     * colours case above, which made a real weak guess indistinguishable
+     * from a confirmed soft success both in what discover.c did with it
+     * (accepted immediately, either way) and in what the run told the
+     * operator (nothing). */
+    RGBT_SPENT,
+    /* The same question, asked again about the same trial, got a different
+     * answer - see PL_RGB_REPEAT_OBSERVATIONS. The connection is what that
+     * says something about, not the timing, so this is not folded into
+     * RGBT_NOTHING or RGBT_SPENT; both of those are real findings about the
+     * map and this is a finding about the run itself. */
+    RGBT_UNSTABLE,
     RGBT_NOTHING,   /* nothing, after every pixel clock worth trying */
     RGBT_STOP,      /* the operator stopped */
     RGBT_REFUSED,   /* not driven, and the reason was named */
@@ -1140,6 +1156,27 @@ typedef enum {
 
 /* Consent for the rgb path, asked once a run. Reset by probe_discover. */
 static bool s_rgb_asked, s_rgb_allowed;
+/* The box/listing resolution, asked once a run - see pl_rgb_size_question.
+ * s_rgb_size_hint_w is 0 until a real answer parses, which is also how
+ * "asked, but nothing usable was said" is told apart from "not asked yet". */
+static bool s_rgb_size_asked;
+static int s_rgb_size_hint_w, s_rgb_size_hint_h;
+/* How many rgb candidates this whole run has actually driven pins for -
+ * REFUSED trials do not count, because nothing was asked or risked. See
+ * PL_RGB_CANDIDATE_BUDGET at the call site in probe_discover. */
+static int s_rgb_attempts;
+
+/* @req HW-22
+ * The whole run's rgb budget, not one candidate's ladder (PL_RGB_CORRECTIONS
+ * already bounds that). Real transcript evidence: rank 3 (esp32_4827s043)
+ * spent its own ladder and rank 4 (esp32_4827s043c - the NAMED match from
+ * the wiring-identity stage) was never tried at all, because the run
+ * accepted rank 3's unconfirmed guess the moment its ladder ran out. Three
+ * candidates is enough room for that not to happen again while still being a
+ * bounded number of ~20-pin trials on hardware nobody has identified yet -
+ * the same "a few rungs, not a search" reasoning PL_RGB_CORRECTIONS and
+ * PL_RGB_BAND_RUNGS already use. */
+#define PL_RGB_CANDIDATE_BUDGET 3
 
 /* Every pin one rgb map drives, in the order they are reported. */
 static int rgb_pins(const probe_candidate_t *c, int *out)
@@ -1265,6 +1302,155 @@ static bool rgb_consent(void)
                     "risk rather than a finding about the board\"}");
     }
     return s_rgb_allowed;
+}
+
+/* @req HW-22
+ * The box/listing resolution, asked once a run before the first rgb
+ * candidate is driven - see pl_rgb_size_question. Free text rather than a
+ * choice list, because "800x480" is a fact and a diagonal in inches is not
+ * reliably one; pl_rgb_size_parse only ever acts on an exact match, so a
+ * blank answer, a diagonal, or a typo all land the same way - no hint, not a
+ * wrong one. */
+static void rgb_size_hint(void)
+{
+    if (s_rgb_size_asked) {
+        return;
+    }
+    s_rgb_size_asked = true;
+    char line[96];
+    if (probe_ask_line("rgb.size", pl_rgb_size_question(), line, sizeof(line),
+                       120000) != 0) {
+        return;
+    }
+    int w, h;
+    if (pl_rgb_size_parse(line, &w, &h)) {
+        s_rgb_size_hint_w = w;
+        s_rgb_size_hint_h = h;
+        probe_emitf("{\"t\":\"note\",\"msg\":\"read %dx%d from that - every rgb "
+                    "candidate this run tries is seeded from it instead of from "
+                    "the map's own declared size, wherever the two disagree\"}",
+                    w, h);
+    }
+}
+
+/* @req HW-22
+ * Asks once (rgb_size_hint), then applies whatever hint that produced to
+ * this one candidate: the map's own declared size unless the hint disagrees
+ * with it, in which case the hint wins - a fact from the box or listing
+ * outranks a harvested project's guess. */
+static void rgb_seed_dims(const probe_candidate_t *c, int *seed_w, int *seed_h)
+{
+    rgb_size_hint();
+    *seed_w = c->width;
+    *seed_h = c->height;
+    if (!s_rgb_size_hint_w
+        || (s_rgb_size_hint_w == c->width && s_rgb_size_hint_h == c->height)) {
+        return;
+    }
+    *seed_w = s_rgb_size_hint_w;
+    *seed_h = s_rgb_size_hint_h;
+    probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"this map declares "
+                "%dx%d; the box/listing said %dx%d - seeding from that "
+                "instead of from the map's guess\"}", c->id, c->width,
+                c->height, *seed_w, *seed_h);
+}
+
+/* Not -1 (probe_ask's own "gave up") and not a valid pl_rgb_saw_t index, so
+ * it cannot be mistaken for either. Returned by rgb_ask_saw_confirmed below. */
+#define RGB_SAW_UNSTABLE (-2)
+
+/* @req HW-22
+ * Before an observed answer is trusted as the trigger for a correction, ask
+ * again about the exact same drawn state - see PL_RGB_REPEAT_OBSERVATIONS in
+ * logic.h. STOP, AGAIN and the two lamp answers pass through unrepeated:
+ * none of them is a claim about this map's timing, so asking them twice
+ * would spend the operator's attention on the apparatus rather than the
+ * board.
+ *
+ * Real evidence forced this in: two runs of the identical firmware against
+ * the identical board on 2026-09-14 produced two different failure shapes,
+ * which a design that acts on one observation has no way to tell apart from
+ * two different boards. */
+static int rgb_ask_saw_confirmed(const probe_option_t *saw_opts, size_t nsaw,
+                                 int first)
+{
+    if (first < 0 || first == PL_RGB_SAW_STOP || first == PL_RGB_SAW_AGAIN
+        || first == PL_RGB_SAW_DARK || first == PL_RGB_SAW_BACKLIGHT) {
+        return first;
+    }
+    for (int rep = 1; rep < PL_RGB_REPEAT_OBSERVATIONS; rep++) {
+        if (!probe_bars()) {
+            return first;    /* the redraw failed, not the operator - same as
+                              * the ordinary AGAIN-failed case below */
+        }
+        int again;
+        do {
+            again = probe_ask("rgb.saw", pl_rgb_saw_question(),
+                              PROBE_UI_BUTTONS, saw_opts, nsaw, 120000);
+            if (again == PL_RGB_SAW_AGAIN && !probe_bars()) {
+                break;
+            }
+        } while (again == PL_RGB_SAW_AGAIN);
+        if (again == PL_RGB_SAW_AGAIN) {
+            /* The redraw itself failed inside the loop above, not the
+             * operator disagreeing - propagated up as-is so the caller's own
+             * AGAIN handling covers it, the same as the very first ask's.
+             * Falling through to the disagreement check below would report a
+             * panel that stopped drawing as instability, which is a
+             * different and wrong finding. */
+            return PL_RGB_SAW_AGAIN;
+        }
+        if (again < 0 || again == PL_RGB_SAW_STOP) {
+            return again;
+        }
+        if (again != first) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"asked again about the exact "
+                        "same drawn state and got a different answer - %s the "
+                        "first time, %s this time. That disagreement is the "
+                        "finding: the connection is unstable, not that either "
+                        "answer names the right correction\"}",
+                        pl_rgb_saw_value(first), pl_rgb_saw_value(again));
+            return RGB_SAW_UNSTABLE;
+        }
+    }
+    return first;
+}
+
+/* @req HW-22
+ * Remembers the state a correction is about to move away from, so a later
+ * "worse" can put it back (rgb_revert_worse). One place rather than three,
+ * so "what counts as the state before this correction" cannot drift between
+ * the band ladder's two rungs and the generic one. */
+static void rgb_note_fix(pl_rgb_timing_t *last_fix_t,
+                         probe_candidate_t *last_fix_trial,
+                         bool *have_last_fix, const pl_rgb_timing_t *pre_t,
+                         const probe_candidate_t *pre_trial)
+{
+    *last_fix_t = *pre_t;
+    *last_fix_trial = *pre_trial;
+    *have_last_fix = true;
+}
+
+/* @req HW-22
+ * A confirmed regression outranks the ladder - see PL_RGB_SAW_WORSE in
+ * logic.h. One step of revert is enough: not a general undo stack, just the
+ * one correction actually implicated in what was just described as worse
+ * than what this same trial drew before it. Only ever called once the
+ * caller has confirmed there is a correction to undo - see its own
+ * `have_last_fix` check, which decides whether this trial's ladder has
+ * anything to revert at all rather than this function deciding it. */
+static void rgb_revert_worse(const char *id, pl_rgb_timing_t *t,
+                             probe_candidate_t *trial,
+                             const pl_rgb_timing_t *last_fix_t,
+                             const probe_candidate_t *last_fix_trial)
+{
+    *t = *last_fix_t;
+    *trial = *last_fix_trial;
+    probe_emitf("{\"t\":\"rgb_fix\",\"id\":\"%s\",\"saw\":\"worse\",\"did\":"
+                "\"reverted the last correction - a change that makes a bus "
+                "with real pixels landing worse is evidence against itself\","
+                "\"pclk_hz\":%d,\"size\":\"%dx%d\"}", id, t->pclk_hz,
+                t->h_res, t->v_res);
 }
 
 /* The one thing this phase assumes is that a 45 kOhm pull is enough to move a
@@ -1684,8 +1870,10 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                          probe_candidate_t *fitted)
 {
     *fitted = *c;
+    int seed_w, seed_h;
+    rgb_seed_dims(c, &seed_w, &seed_h);
     pl_rgb_timing_t t;
-    pl_rgb_timing_src_t src = pl_rgb_timing(c->width, c->height, &t);
+    pl_rgb_timing_src_t src = pl_rgb_timing(seed_w, seed_h, &t);
     if (src == PL_RGB_TIMING_NONE) {
         probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"this rgb map states "
                     "no panel resolution. On a bus with no controller the "
@@ -1833,6 +2021,8 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
     }
 
     probe_candidate_t trial = *c;
+    trial.width = (int16_t) t.h_res;
+    trial.height = (int16_t) t.v_res;
     /* One pass where the phase named the clock, the old ladder where it did
      * not run at all. */
     int k_lo = ctl_ran ? ctl_k : 0;
@@ -1840,13 +2030,15 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
     for (int k = k_lo; k <= k_hi; k++) {
         if (k > 0) {
             trial.sig[3] = (int8_t) alt[k - 1];
-            /* Back to the seed. Nothing appeared, so nothing was described and
-             * no correction was earned - but a lamp detour can have left the
-             * ladder part-way up, and carrying that into a different pin's
-             * trial would attribute one map's correction to another's clock. */
-            (void) pl_rgb_timing(c->width, c->height, &t);
-            trial.width = c->width;
-            trial.height = c->height;
+            /* Back to the seed (the box/listing hint if one was given, else
+             * the map's own declared size). Nothing appeared, so nothing was
+             * described and no correction was earned - but a lamp detour can
+             * have left the ladder part-way up, and carrying that into a
+             * different pin's trial would attribute one map's correction to
+             * another's clock. */
+            (void) pl_rgb_timing(seed_w, seed_h, &t);
+            trial.width = (int16_t) t.h_res;
+            trial.height = (int16_t) t.v_res;
             probe_emitf("{\"t\":\"rgb_pclk\",\"id\":\"%s\",\"msg\":\"%s GPIO "
                         "%d - the corpus's next most common pixel clock that "
                         "this map does not already use\",\"pclk\":%d,"
@@ -1872,6 +2064,21 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
          * size's own timing rather than with a polarity. A step that costs
          * neither - the lamp detour - consumes no rung of either. */
         int fix = 0, band = 0;
+        /* The state right before the most recently applied correction, so a
+         * "worse" answer can undo exactly that one step - not a general undo
+         * stack, just the one rung PROBING.md's evidence says is worth
+         * backing off. Unread until `have_last_fix` is set (rgb_note_fix,
+         * always together with it), so left uninitialised rather than
+         * copied from `t`/`trial` for no reason. `prev_saw` is what the
+         * operator last actually described (never WORSE/BETTER/AGAIN
+         * themselves), so "better" can mean something: keep climbing the
+         * same ladder rather than asking for a fresh word for the same
+         * picture. All three reset with `trial` at the top of each `k`
+         * (pclk) pass, same as `fix`/`band`. */
+        pl_rgb_timing_t last_fix_t;
+        probe_candidate_t last_fix_trial;
+        bool have_last_fix = false;
+        int prev_saw = -1;
         for (int step = 0; step <= PL_RGB_CORRECTIONS + PL_RGB_BAND_RUNGS + 1;
              step++) {
             probe_panel_rgb_timing(&t);
@@ -1903,10 +2110,25 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                             "on this map\"}", c->id);
                 return RGBT_REFUSED;
             }
+            /* Trusted as the trigger for whatever happens next only once it
+             * survives being asked again - see rgb_ask_saw_confirmed. */
+            saw = rgb_ask_saw_confirmed(saw_opts, nsaw, saw);
+            if (saw == PL_RGB_SAW_AGAIN) {
+                probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"the panel "
+                            "stopped accepting draws while confirming the last "
+                            "answer, so there is nothing to be described - not "
+                            "a judgement on this map\"}", c->id);
+                return RGBT_REFUSED;
+            }
+            if (saw == RGB_SAW_UNSTABLE) {
+                return RGBT_UNSTABLE;
+            }
+            if (saw < 0 || saw == PL_RGB_SAW_STOP) {
+                return RGBT_STOP;
+            }
             if (saw == PL_RGB_SAW_STRIPES) {
                 *fitted = trial;
-                *fitted = trial;
-            return RGBT_DREW;
+                return RGBT_DREW;
             }
             if (saw == PL_RGB_SAW_COLOURS) {
                 /* Pixels are landing where they were addressed, which settles
@@ -1916,8 +2138,40 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                  * disagree between sources for the same board. This is a
                  * verdict with a known cosmetic fault, not a failure. */
                 *fitted = trial;
+                return RGBT_CLOSE;
+            }
+            if (saw == PL_RGB_SAW_WORSE) {
+                /* Worse than what, though - on the very first question of a
+                 * trial no correction has been applied yet, and ending the
+                 * trial here would burn one of the whole run's few rgb
+                 * attempts (PL_RGB_CANDIDATE_BUDGET) for a misclick with zero
+                 * diagnostic value. Same shape as BETTER's own "nothing to
+                 * compare against yet" case just below: note it and keep
+                 * asking, rather than treat it as this candidate's answer. */
+                if (!have_last_fix) {
+                    probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"worse "
+                                "than what, though - no correction has been "
+                                "applied to this map yet this trial, so there "
+                                "is nothing to revert\"}", c->id);
+                    continue;
+                }
+                rgb_revert_worse(c->id, &t, &trial, &last_fix_t,
+                                 &last_fix_trial);
                 *fitted = trial;
-            return RGBT_CLOSE;
+                return RGBT_SPENT;
+            }
+            if (saw == PL_RGB_SAW_BETTER) {
+                /* Not a symptom of its own - a direction. Re-drive whatever
+                 * ladder was actually improving rather than asking the
+                 * operator to find a fresh word for the same picture. */
+                if (prev_saw < 0) {
+                    probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"better "
+                                "than what, though - nothing has been "
+                                "described about this map yet this trial\"}",
+                                c->id);
+                    continue;
+                }
+                saw = prev_saw;
             }
             if (saw == PL_RGB_SAW_DARK) {
                 int bp = c->sig[pl_backlight_slot(PL_BUS_RGB)];
@@ -1966,6 +2220,8 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
              * spi or i80 trial can prove short of a verdict: the clock is on
              * the right pin, DE is on the right pin, and sixteen colour lines
              * are landing somewhere. Correct what was described. */
+            prev_saw = saw;    /* a real description, not WORSE/BETTER itself -
+                                * what a later "better" re-drives */
             const char *what = NULL;
 
             /* A band scrolling through a lit screen gets its own ladder, and
@@ -1988,6 +2244,8 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
             if (saw == PL_RGB_SAW_BAND && band < PL_RGB_BAND_RUNGS) {
                 pl_rgb_band_t rung = pl_rgb_band_rung(band);
                 if (rung == PL_RGB_BAND_PORCH) {
+                    rgb_note_fix(&last_fix_t, &last_fix_trial, &have_last_fix,
+                                &t, &trial);
                     pl_rgb_band_porch(&t, band, &what);
                     band++;
                     trial.width = (int16_t) t.h_res;
@@ -2009,6 +2267,8 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                      * of the old one: on this bus the resolution IS the driver,
                      * and 800x480 wants a different back porch from 480x272 -
                      * which is a fact the seed table already carries. */
+                    rgb_note_fix(&last_fix_t, &last_fix_trial, &have_last_fix,
+                                &t, &trial);
                     band++;
                     (void) pl_rgb_timing(nw, nh, &t);
                     trial.width = (int16_t) t.h_res;
@@ -2041,6 +2301,8 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                      * a real signal - so this shows as a band and never as
                      * nothing, and it is the reason the four-pin scan phase
                      * cannot separate them either. */
+                    rgb_note_fix(&last_fix_t, &last_fix_trial, &have_last_fix,
+                                &t, &trial);
                     band++;
                     int8_t was_de = trial.sig[0];
                     trial.sig[0] = trial.sig[1];
@@ -2057,6 +2319,8 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                 band = PL_RGB_BAND_RUNGS;   /* on to the polarities, below */
             }
 
+            pl_rgb_timing_t pre_fix_t = t;
+            probe_candidate_t pre_fix_trial = trial;
             if (fix < PL_RGB_CORRECTIONS
                 && pl_rgb_correct(&t, (pl_rgb_saw_t) saw, fix, &what)) {
                 /* A correction may change the active size, and on this bus the
@@ -2065,6 +2329,8 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                  * an 800-pixel row into a 480-pixel buffer, which the driver
                  * clips, and the operator would then be describing a picture
                  * that was cropped by us rather than by the panel. */
+                rgb_note_fix(&last_fix_t, &last_fix_trial, &have_last_fix,
+                            &pre_fix_t, &pre_fix_trial);
                 trial.width = (int16_t) t.h_res;
                 trial.height = (int16_t) t.v_res;
                 fix++;
@@ -2079,7 +2345,9 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
              * finding, not a failure: the pin map is right and this build's
              * generic timing is not good enough for this glass. Reporting it
              * as "nothing fitted" would throw away the only hard fact the run
-             * has. */
+             * has - but it is a guess, not a verdict, which is why this is
+             * RGBT_SPENT and not RGBT_CLOSE: the caller falls through to the
+             * next candidate before accepting it, see probe_discover. */
             probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"saw\":\"%s\","
                         "\"msg\":\"pixels are reaching the panel and the timing "
                         "corrections this build knows have run out. The pin map "
@@ -2088,7 +2356,7 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                         "written down for this panel\"}",
                         c->id, pl_rgb_saw_value(saw));
             *fitted = trial;
-            return RGBT_CLOSE;
+            return RGBT_SPENT;
         }
         probe_panel_down();
     }
@@ -2114,6 +2382,101 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
     return RGBT_NOTHING;
 }
 
+/* @req HW-22
+ * RGBT_SPENT/RGBT_UNSTABLE: a real finding, not a verdict. Remembers the
+ * first candidate to run its ladder out with a real picture still on it
+ * (bounded by verdict_agrees, the same gate the real acceptance path uses),
+ * so probe_discover's last-resort fallback has something to accept if
+ * nothing stronger ever turns up - see the `rgb_gaveup_*` locals there. */
+static void rgb_note_gaveup(rgb_try_t r, const probe_candidate_t *c,
+                            const probe_candidate_t *fitted,
+                            const probe_board_t *matched, bool *have,
+                            probe_candidate_t *out_fitted,
+                            const probe_candidate_t **out_c)
+{
+    if (r == RGBT_SPENT && !*have && verdict_agrees(c, matched)) {
+        *have = true;
+        *out_fitted = *fitted;
+        *out_c = c;
+    }
+    probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"%s - not accepted "
+                "yet; trying the next ranked candidate before settling for a "
+                "guess\"}", c->id,
+                r == RGBT_SPENT
+                  ? "this map's correction ladder ran out with a picture "
+                    "still there"
+                  : "the same question, asked twice, got two different "
+                    "answers about this map");
+}
+
+/* @req HW-22
+ * Emits the verdict and boardfile lines for an rgb candidate the run is
+ * accepting - either a real one (stripes, or the colours-only soft success)
+ * or the run's last resort: every candidate the rgb budget allowed ran its
+ * ladder out without either, and this is the best guess any of them reached.
+ * Shared by both call sites in probe_discover so the same fields cannot end
+ * up described two different ways.
+ *
+ * `confirmed` is the whole point: an operator, and a future automated
+ * caller, can tell "verified working" apart from "gave up, best guess only"
+ * from this one field, which today's behaviour could not do at all - a
+ * candidate whose correction ladder simply ran out was accepted exactly like
+ * a confirmed one and both looked identical in the output. */
+static bool rgb_accept(const probe_candidate_t *c,
+                       const probe_candidate_t *fitted, bool exact,
+                       bool confirmed)
+{
+    probe_emitf("{\"t\":\"verdict\",\"found\":\"%s\",\"controller\":\"%s\","
+                "\"exact\":%s,\"confidence\":\"%s\",\"note\":\"%s\"}",
+                c->id, c->controller, exact ? "true" : "false",
+                confirmed ? "confirmed" : "weak",
+                !confirmed
+                  ? "the rgb discovery budget ran out before any candidate "
+                    "this run tried reached a confirmed picture - this is the "
+                    "best guess this run found, not a verified board, and it "
+                    "needs to be confirmed before it is trusted"
+                  : exact
+                    ? "the stripes are there and in the right colours - the "
+                      "pixel clock, DE, both syncs, the timing and the order "
+                      "of all sixteen colour lines are right, and on this "
+                      "bus every one of those would have shown a different "
+                      "fault"
+                    : "pixels are landing where they were addressed, so the "
+                      "pin map is the board - a wrong pixel clock or DE shows "
+                      "nothing at all. What is left is colour order or a "
+                      "timing number, neither of which is a wiring fault");
+    probe_emitf("{\"t\":\"boardfile\",\"id\":\"%s\",\"controller\":\"%s\","
+                "\"bus\":\"rgb\",\"also_known_as\":\"%s\",\"de\":%d,"
+                "\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,\"backlight\":%d,"
+                "\"data\":[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
+                c->id, c->controller, c->aliases, fitted->sig[0],
+                fitted->sig[1], fitted->sig[2], fitted->sig[3], fitted->sig[4],
+                fitted->data[0], fitted->data[1], fitted->data[2],
+                fitted->data[3], fitted->data[4], fitted->data[5],
+                fitted->data[6], fitted->data[7], fitted->data[8],
+                fitted->data[9], fitted->data[10], fitted->data[11],
+                fitted->data[12], fitted->data[13], fitted->data[14],
+                fitted->data[15]);
+    if (memcmp(fitted->sig, c->sig, sizeof(c->sig))
+        || fitted->width != c->width || fitted->height != c->height) {
+        probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"and the pin map "
+                    "above is not the one that was ranked: this run corrected "
+                    "it while driving it. The corpus says pclk %d, DE %d, "
+                    "vsync %d, %dx%d; what drew is pclk %d, DE %d, vsync %d, "
+                    "%dx%d. The corrected one is the board\","
+                    "\"corpus_pclk\":%d,\"pclk\":%d}",
+                    c->id, c->sig[3], c->sig[0], c->sig[1], c->width,
+                    c->height, fitted->sig[3], fitted->sig[0], fitted->sig[1],
+                    fitted->width, fitted->height, c->sig[3], fitted->sig[3]);
+    }
+    probe_emitf("{\"t\":\"note\",\"msg\":\"the timing above is this build's, "
+                "not this board's - it was seeded from the resolution and "
+                "corrected from what you described. Only 2 of the 42 rgb "
+                "boards in the reference set say anything about timing at "
+                "all, so it is worth writing down beside this pin map\"}");
+    return true;
+}
+
 bool probe_discover(void)
 {
     if (PROBE_CANDIDATE_COUNT == 0) {
@@ -2127,6 +2490,10 @@ bool probe_discover(void)
     s_rgb_asked = false;
     s_rgb_allowed = false;
     s_ctl_n = 0;
+    s_rgb_size_asked = false;
+    s_rgb_size_hint_w = 0;
+    s_rgb_size_hint_h = 0;
+    s_rgb_attempts = 0;
 
     /* Before anything is measured, driven or asked: does the run already know
      * what this is, and is it something this build cannot drive at all?
@@ -2943,6 +3310,16 @@ rank_again:
     bool bl_late = false, had_dark_trials = false;
     /* The corpus control-tuple sweep runs at most once a run. */
     bool swept = false;
+    /* The best rgb guess this whole run has found, if any - see RGBT_SPENT
+     * and PL_RGB_CANDIDATE_BUDGET. Declared before retry_lit so a guess found
+     * on an earlier pass survives a later one (the lamp found late, or the
+     * tuple sweep) finding nothing real either. First candidate to reach
+     * RGBT_SPENT wins it and later ones do not replace it - ranking is
+     * itself evidence here, same as everywhere else in this file, so the
+     * best-ranked guess is kept over a later one. */
+    bool rgb_gaveup_have = false;
+    probe_candidate_t rgb_gaveup_fitted;
+    const probe_candidate_t *rgb_gaveup_c = NULL;
 retry_lit:
     for (int i = 0; i < n; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[order[i]];
@@ -2958,9 +3335,20 @@ retry_lit:
              * and PROBING.md's rule 2 says what happens then: the honest answer
              * is not on the list, so it gets answered anyway and answered
              * wrongly. */
+            if (s_rgb_attempts >= PL_RGB_CANDIDATE_BUDGET) {
+                probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"this run's "
+                            "rgb discovery budget of %d candidates is already "
+                            "spent - not driving this map. A guess already in "
+                            "hand is safer than an unbounded number of blind "
+                            "~20-pin trials\"}", c->id, PL_RGB_CANDIDATE_BUDGET);
+                continue;
+            }
             static probe_candidate_t fitted;
             rgb_try_t r = try_rgb(c, state, chipkind, pkgver, spoken_for,
                                   &lamp_known, &bl_late, &fitted);
+            if (r != RGBT_REFUSED) {
+                s_rgb_attempts++;
+            }
             if (r == RGBT_STOP) {
                 probe_panel_down();
                 return false;
@@ -2977,59 +3365,20 @@ retry_lit:
                     probe_panel_down();
                     continue;
                 }
-                probe_emitf("{\"t\":\"verdict\",\"found\":\"%s\","
-                            "\"controller\":\"%s\",\"exact\":%s,"
-                            "\"note\":\"%s\"}",
-                            c->id, c->controller,
-                            r == RGBT_DREW ? "true" : "false",
-                            r == RGBT_DREW
-                              ? "the stripes are there and in the right colours "
-                                "- the pixel clock, DE, both syncs, the timing "
-                                "and the order of all sixteen colour lines are "
-                                "right, and on this bus every one of those "
-                                "would have shown a different fault"
-                              : "pixels are landing where they were addressed, "
-                                "so the pin map is the board - a wrong pixel "
-                                "clock or DE shows nothing at all. What is left "
-                                "is colour order or a timing number, neither of "
-                                "which is a wiring fault");
-                probe_emitf("{\"t\":\"boardfile\",\"id\":\"%s\","
-                            "\"controller\":\"%s\",\"bus\":\"rgb\","
-                            "\"also_known_as\":\"%s\",\"de\":%d,"
-                            "\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
-                            "\"backlight\":%d,\"data\":[%d,%d,%d,%d,%d,%d,%d,"
-                            "%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
-                            c->id, c->controller, c->aliases, fitted.sig[0],
-                            fitted.sig[1], fitted.sig[2], fitted.sig[3],
-                            fitted.sig[4],
-                            fitted.data[0], fitted.data[1], fitted.data[2],
-                            fitted.data[3], fitted.data[4], fitted.data[5],
-                            fitted.data[6], fitted.data[7], fitted.data[8],
-                            fitted.data[9], fitted.data[10], fitted.data[11],
-                            fitted.data[12], fitted.data[13], fitted.data[14],
-                            fitted.data[15]);
-                if (memcmp(fitted.sig, c->sig, sizeof(c->sig))
-                    || fitted.width != c->width
-                    || fitted.height != c->height) {
-                    probe_emitf("{\"t\":\"note\",\"id\":\"%s\","
-                                "\"msg\":\"and the pin map above is not the one "
-                                "that was ranked: this run corrected it while "
-                                "driving it. The corpus says pclk %d, DE %d, "
-                                "vsync %d, %dx%d; what drew is pclk %d, DE %d, "
-                                "vsync %d, %dx%d. The corrected one is the "
-                                "board\",\"corpus_pclk\":%d,\"pclk\":%d}",
-                                c->id, c->sig[3], c->sig[0], c->sig[1],
-                                c->width, c->height, fitted.sig[3],
-                                fitted.sig[0], fitted.sig[1], fitted.width,
-                                fitted.height, c->sig[3], fitted.sig[3]);
-                }
-                probe_emitf("{\"t\":\"note\",\"msg\":\"the timing above is "
-                            "this build's, not this board's - it was seeded from "
-                            "the resolution and corrected from what you "
-                            "described. Only 2 of the 42 rgb boards in the "
-                            "reference set say anything about timing at all, so "
-                            "it is worth writing down beside this pin map\"}");
-                return true;
+                return rgb_accept(c, &fitted, r == RGBT_DREW, true);
+            }
+            if (r == RGBT_SPENT || r == RGBT_UNSTABLE) {
+                /* Not accepted here even when it is the best thing this run
+                 * has found: esp32_4827s043c - the NAMED match, from the
+                 * wiring-identity stage - went untried in the real transcript
+                 * this landed against because rank 3 ran its ladder out and
+                 * the run accepted that guess on the spot instead of trying
+                 * rank 4. rgb_note_gaveup remembers it instead, in case
+                 * nothing stronger ever turns up. */
+                rgb_note_gaveup(r, c, &fitted, matched, &rgb_gaveup_have,
+                                &rgb_gaveup_fitted, &rgb_gaveup_c);
+                probe_panel_down();
+                continue;
             }
             /* Nothing, or a refusal that named itself. Either way this map has
              * not been judged if there was no lamp to judge it by. */
@@ -3384,6 +3733,21 @@ retry_lit:
                         "order, which the stripe pattern names in one draw once "
                         "somebody has the set\"}");
         }
+    }
+
+    /* The whole rgb discovery process's real stopping condition: every avenue
+     * above that could still reach a CONFIRMED picture - the backlight
+     * retry, the lit-panel second pass, the tuple sweep - has been tried,
+     * and none of them did. A guess that was never confirmed is still worth
+     * more than nothing, so it is accepted here rather than discarded - but
+     * rgb_accept's `confidence` field says plainly that this is that guess,
+     * not a verified board. */
+    if (rgb_gaveup_have) {
+        probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"the rgb discovery "
+                    "budget ran out without any candidate reaching a confirmed "
+                    "picture - accepting this one's best guess rather than "
+                    "trying further\"}", rgb_gaveup_c->id);
+        return rgb_accept(rgb_gaveup_c, &rgb_gaveup_fitted, false, false);
     }
 
     /* Out of candidates is not the end of the road - the best-scoring map may

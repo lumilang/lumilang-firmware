@@ -474,6 +474,17 @@ typedef enum {
     PL_RGB_SAW_NOTHING,       /* the screen is as it was */
     PL_RGB_SAW_AGAIN,         /* draw it again */
     PL_RGB_SAW_STOP,
+    /* @req HW-22
+     * Relative, not another isolated snapshot: a comparison to whatever this
+     * same trial last drew. Real bring-up evidence forced these two in -
+     * both live sessions on 2026-09-14 ran the identical firmware to the
+     * weakest terminal state without ever offering the operator a way to say
+     * "that correction just made it worse", so the ladder had no way to know
+     * it had stepped the wrong way and nothing to do differently if it had.
+     * Placed before the two lamp answers, not after, so trimming those two
+     * still leaves every index below them alone. */
+    PL_RGB_SAW_WORSE,         /* worse than the last thing this trial drew */
+    PL_RGB_SAW_BETTER,        /* better, but still not a picture worth naming */
     PL_RGB_SAW_DARK,          /* it went dark - a statement about the lamp */
     PL_RGB_SAW_BACKLIGHT,     /* the lamp just came on */
     PL_RGB_SAW_N,
@@ -484,6 +495,17 @@ const char *pl_rgb_saw_value(int i);
 const char *pl_rgb_saw_label(int i);
 /* The question itself, so the length check has the whole line to measure. */
 const char *pl_rgb_saw_question(void);
+
+/* @req HW-22
+ * How many times one trial's answer is asked for before it is trusted as the
+ * trigger for a correction - a redraw of the exact same timing, the exact
+ * same question, asked again. Real evidence forced this: two runs of the
+ * identical firmware against the identical board, on 2026-09-14, produced
+ * two different failure shapes from what a one-shot design can only read as
+ * two different boards. Bounded at two on purpose - this is "ask again and
+ * see if it agrees", not a statistical model, and a third question buys very
+ * little more confidence for a real cost: the operator's attention. */
+#define PL_RGB_REPEAT_OBSERVATIONS 2
 
 /* One correction, given what was seen and how many corrections this candidate
  * has already had. Returns false when the ladder for that answer is spent, in
@@ -587,6 +609,40 @@ void pl_rgb_band_porch(pl_rgb_timing_t *t, int attempt, const char **what);
  * in this corpus - and a map's declared resolution is a fact about whichever
  * one the harvested project happened to build for. */
 bool pl_rgb_other_size(int w, int h, int attempt, int *nw, int *nh);
+
+/* @req HW-22
+ * A rough shape the operator can supply before any pin is driven - a fact
+ * replacing a guess, rather than a symptom correcting one after the fact.
+ *
+ * The real 2026-09-14 session's worst failure traced to exactly this gap:
+ * the board file's declared resolution was wrong for the glass, and the only
+ * way this build had of finding that out was the band ladder - several
+ * questions deep, and it corrected wrongly. A person looking at the panel
+ * usually knows its rough size, or has the box or a product listing that
+ * states it outright (these boards are typically sold with the resolution in
+ * the listing title), which is a fact worth asking for before the guessing
+ * starts.
+ *
+ * Free text rather than a fixed choice, because "roughly 4 inches, square"
+ * and "800x480" are both real answers and neither is reliably folded into
+ * the other - two of the corpus's five sizes are both sold at "4.3 inch".
+ * What is trusted from it is narrow on purpose: only an exact "WxH" match
+ * against one of the corpus's five recorded rgb sizes (RGB_SIZES). Guessing
+ * a resolution from a diagonal alone risks seeding the wrong one, which is
+ * worse than not asking; matching only an exact stated resolution cannot do
+ * that - it either recognises the number the operator gave it, or
+ * contributes nothing. A matched size still goes through pl_rgb_timing the
+ * same as any candidate's own declared width/height would - four of the
+ * five have a real seed (PL_RGB_TIMING_TABLE); the fifth (376x960, one
+ * board in the corpus) gets the same computed fallback it would if a
+ * candidate's own map declared it, not a false table hit. */
+const char *pl_rgb_size_question(void);
+
+/* Parses free text for an exact "WxH" (or "W x H", "W times H") matching one
+ * of the corpus's five recorded rgb sizes (RGB_SIZES). False, leaving w and
+ * h untouched, for anything else - blank, a diagonal in inches, a size not
+ * in that list - which is read as "no fact was given", not as a wrong one. */
+bool pl_rgb_size_parse(const char *text, int *w, int *h);
 
 /* The pixel clock is the pin worth a second attempt, and the only one.
  *

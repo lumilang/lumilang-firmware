@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <string.h>
 /* @req HW-4 */
 #include "logic.h"
@@ -612,6 +613,13 @@ static const struct { const char *v, *l; } RGB_SAW[] = {
     [PL_RGB_SAW_NOTHING]   = {"nothing",  "Nothing - the screen is as it was"},
     [PL_RGB_SAW_AGAIN]     = {"again",    "Draw it again"},
     [PL_RGB_SAW_STOP]      = {"stop",     "Stop trying"},
+    /* @req HW-22
+     * A comparison rather than a fresh snapshot - see logic.h's PL_RGB_SAW_N
+     * comment for why these two exist. Both compare against whatever this
+     * same candidate last drew, which is why they mean nothing on the very
+     * first question of a trial and discover.c says so rather than guessing. */
+    [PL_RGB_SAW_WORSE]     = {"worse",    "Worse than what I just saw"},
+    [PL_RGB_SAW_BETTER]    = {"better",   "Better, but still not right"},
     [PL_RGB_SAW_DARK]      = {"dark",     "The screen went DARK"},
     [PL_RGB_SAW_BACKLIGHT] = {"backlight","The BACKLIGHT just came on"},
 };
@@ -666,6 +674,78 @@ bool pl_rgb_other_size(int w, int h, int attempt, int *nw, int *nh)
             *nh = RGB_SIZES[i].h;
             return true;
         }
+    }
+    return false;
+}
+
+const char *pl_rgb_size_question(void)
+{
+    return "Before any pin is driven: if you have the box or a product "
+           "listing for this panel, what resolution does it state (for "
+           "example 800x480)? Leave blank if you do not have one.";
+}
+
+/* @req HW-22
+ * Recognises only an exact "WxH" pair matching one of the five sizes
+ * RGB_SIZES lists (any separator, either order) - not a diagonal, and not a
+ * close guess. A diagonal alone cannot reliably choose between this corpus's
+ * two ~4.3" sizes anyway (800x480 and 480x272 are both sold at that
+ * diagonal), and seeding the wrong one from a fuzzy match would be worse
+ * than seeding nothing - so this only ever acts on a number that matches
+ * exactly, the way a box or listing actually states one. */
+/* strtol does the digit accumulation a hand-rolled loop would otherwise
+ * repeat twice over (mature-tool default, CLAUDE.md's "Tools are your
+ * friend") - it also keeps this function's branching down to the actual
+ * decision it is making (is there a WxH pair here, does it match), rather
+ * than reimplementing what libc already does correctly. */
+static bool rgb_size_match(long a, long b, int *w, int *h)
+{
+    for (size_t i = 0; i < sizeof(RGB_SIZES) / sizeof(RGB_SIZES[0]); i++) {
+        if ((RGB_SIZES[i].w == a && RGB_SIZES[i].h == b)
+            || (RGB_SIZES[i].w == b && RGB_SIZES[i].h == a)) {
+            *w = RGB_SIZES[i].w;
+            *h = RGB_SIZES[i].h;
+            return true;
+        }
+    }
+    return false;
+}
+
+static const char *rgb_skip_spaces(const char *s)
+{
+    while (*s == ' ') {
+        s++;
+    }
+    return s;
+}
+
+bool pl_rgb_size_parse(const char *text, int *w, int *h)
+{
+    if (!text || !w || !h) {
+        return false;
+    }
+    for (const char *p = text; *p; p++) {
+        if (*p < '0' || *p > '9') {
+            continue;
+        }
+        char *sep = NULL;
+        long a = strtol(p, &sep, 10);
+        sep = (char *) rgb_skip_spaces(sep);
+        if (*sep != 'x' && *sep != 'X' && *sep != '*') {
+            p = sep - 1;    /* not a pair here - resume just past this number */
+            continue;
+        }
+        sep = (char *) rgb_skip_spaces(sep + 1);
+        char *end = NULL;
+        long b = strtol(sep, &end, 10);
+        if (end == sep) {
+            p = sep - 1;
+            continue;
+        }
+        if (rgb_size_match(a, b, w, h)) {
+            return true;
+        }
+        p = end - 1;        /* resume scanning right after this unrecognised pair */
     }
     return false;
 }

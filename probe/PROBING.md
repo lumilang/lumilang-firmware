@@ -372,10 +372,18 @@ bars / colours / flash / nothing, and none of those is "it rolls", "it is
 shifted" or "it is torn" — which on this bus are the answers carrying the most
 information. Rule 2 of §6's questionnaire says what happens then: the honest
 answer is not on the list, so it is answered anyway and answered wrongly. RGB
-trials therefore ask `rgb.saw`, whose twelve options **are** the table above,
-and each answer maps to a correction that rebuilds the bus. Wrong colours are
-the exception and are not corrected: pixels are landing where they were
-addressed, so that is a verdict with a known cosmetic fault.
+trials therefore ask `rgb.saw`, whose fourteen options **are** the table
+above plus two relative ones — "worse than what I just saw" and "better, but
+still not right" — and each answer maps to a correction that rebuilds the
+bus. Wrong colours are the exception and are not corrected: pixels are
+landing where they were addressed, so that is a verdict with a known
+cosmetic fault. A confirmed "worse" answer is the one exception to "each
+answer maps to a correction": it reverts the correction just applied instead
+of applying a new one (HW-22) — real bring-up evidence forced this in, after
+two sessions of the same firmware on the same board gave two different
+failure shapes and the ladder had no way to notice either one was a
+regression. `rgb.saw` also asks the same question twice before trusting an
+answer that would trigger a correction, for the same reason.
 
 *"Nothing at all" is worth spending another attempt on*, because it is the
 signature of one thing. The measured case: two boards in one family differ in
@@ -765,9 +773,10 @@ two different facts, and the search goes the wrong way on one of them.
 | `bl.glow` | change | which half of the candidate set holds the pin |
 | `discover.go` | confirmation | consent before any pin is driven |
 | `rgb.go` | confirmation | consent for the RGB path — four pins first, and ~20 at a pixel clock only where those four prove out |
+| `rgb.size` | fact | the resolution a box or listing states, before any pin is driven — a fact replacing every candidate's own guess (HW-22, free text, exact match only) |
 | `rgb.scan` | change | whether the panel is **scanning at all**, from four driven pins with the colour lines pulled rather than driven. §6.2 |
 | `discover.saw` | observation | whether a candidate map put pixels on the glass |
-| `rgb.saw` | observation | *how* an RGB map is wrong — rolling, shifted, torn, flickering — because on that bus those are visible and are the answers that carry the most |
+| `rgb.saw` | observation | *how* an RGB map is wrong — rolling, shifted, torn, flickering, or worse/better than what this trial last drew — because on that bus those are visible and are the answers that carry the most. Asked twice before a correction acts on it (HW-22) |
 | `rescue.seen` | observation | whether one bus setting fixed a blank panel |
 | `refine.red` | observation | which colour fault, from how red was corrupted |
 | `refine.edges` | observation | offset or wrong resolution |

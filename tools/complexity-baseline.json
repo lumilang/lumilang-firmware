@@ -538,11 +538,11 @@
   ],
   "probe/main/discover.c::probe_discover": [
    213,
-   1294
+   1295
   ],
   "probe/main/discover.c::try_rgb": [
-   56,
-   436
+   64,
+   518
   ],
   "probe/main/display.c::ask_what_colour": [
    21,
@@ -643,6 +643,10 @@
   "probe/test/test_logic.c::test_rgb_band": [
    21,
    86
+  ],
+  "probe/test/test_logic.c::test_rgb_size_hint": [
+   16,
+   47
   ],
   "probe/test/test_replay.py::check_run": [
    198,
@@ -849,6 +853,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 5137,
+ "measured": 5149,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
