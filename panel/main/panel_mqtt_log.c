@@ -37,6 +37,7 @@
 #include "panel.h"
 #include "panel_ota_mqtt.h"
 #include "panel_plug_mqtt.h"
+#include "panel_plug_req.h"
 
 /* ESP_PLATFORM, not PANEL_SIM.
  *
@@ -145,21 +146,29 @@ static char                   s_push_up[64];
  * here publishes. @req PLG-46 */
 static char                   s_plug_up[64];
 
+/* Where this board asks for a plugin, as opposed to where the receiver reports
+ * on one: a child topic of up/plug rather than a second line on it, so a tool
+ * can subscribe to disp/+/up/plug/request alone and answer every board that is
+ * waiting, without filtering it back out of the receiver's own prose. The
+ * payload is one JSON object (panel/main/plug_request.c) and nothing else ever
+ * goes here. @req PLG-77 */
+static char                   s_plug_req_up[80];
+
 /* QoS 0, and it has to be. This runs on esp-mqtt's own task - the event
  * handler is dispatched by esp_event_loop_run() from inside mqtt_task - so a
  * QoS 1 publish here would wait for a PUBACK that the same task has to read
  * off the socket. The log sink above makes the same choice for a different
  * reason and the note there says so. Shared by both receivers' say()
  * callbacks below - each just names which topic it answers on. */
-static void publish_line(const char *topic, const char *line)
+static bool publish_line(const char *topic, const char *line)
 {
-    if (s_cli && topic[0]) {
-        esp_mqtt_client_publish(s_cli, topic, line, (int) strlen(line), 0, 0);
-    }
+    return s_cli && topic[0]
+           && esp_mqtt_client_publish(s_cli, topic, line, (int) strlen(line), 0, 0) >= 0;
 }
 
 static void push_say(void *ctx, const char *line) { (void) ctx; publish_line(s_push_up, line); }
 static void plug_say(void *ctx, const char *line) { (void) ctx; publish_line(s_plug_up, line); }
+static bool plug_ask(void *ctx, const char *line) { (void) ctx; return s_connected && publish_line(s_plug_req_up, line); }
 
 /* What panel_ota_start() is handed for a trigger fired over MQTT.
  *
@@ -330,6 +339,7 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
     snprintf(s_ota_topic, sizeof(s_ota_topic), "disp/%s/dn/ota", id);
     snprintf(s_push_up, sizeof(s_push_up), "disp/%s/up/ota", id);
     snprintf(s_plug_up, sizeof(s_plug_up), "disp/%s/up/plug", id);
+    snprintf(s_plug_req_up, sizeof(s_plug_req_up), "disp/%s/up/plug/request", id);
     s_ui_cb = progress;
 
     /* @req DEV-14 — PROD-BLOCKER. Inert, and silent, unless the image was
@@ -344,6 +354,14 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
      * mounts PluginFS against the real backend (or says why it could not)
      * and reuses the approval panel_ota_mqtt_bind() above already reads. */
     panel_plug_mqtt_bind(id, plug_say, NULL);
+    /* @req PLG-77. The other direction on the same subtree: the receiver above
+     * takes a push, this takes the board's own ask for one out to whoever is
+     * watching. Bound here, after it, because it reads that receiver's storage
+     * and its open session to answer what state a request is in - and because
+     * this file is where the one broker session lives. It also registers the
+     * `plugins` capability, so a composed set that asked for it finds it live
+     * before plug_start_all() runs any plugin's init(). */
+    panel_plug_req_bind(plug_ask, NULL);
 
     s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));
     if (!s_q) {

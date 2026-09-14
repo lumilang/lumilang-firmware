@@ -58,6 +58,7 @@ void fake_control_reset(void);
 void fake_tcp_reset(void);
 void fake_https_reset(void);
 void fake_store_reset(void);
+void fake_plugins_reset(void);
 void fake_captime_reset(void);
 void fake_ssdp_reset(void);
 void fake_tls_reset(void);
@@ -98,6 +99,27 @@ void fake_store_set_set(const char *set_id);
 void fake_store_refuse_follow(const char *why);
 const char *fake_store_followed(void);
 int         fake_store_follow_count(void);
+
+/* -------------------------------------------- plugins (the real capability,
+ * with a scriptable board behind it)                                        */
+
+/* By default nothing is registered, which is what an image composed with the
+ * `plugins` capability on a panel that carries no plugin-push receiver looks
+ * like: unavailable, an empty list, and a refusal with a sentence. Call this
+ * to be the board. @req PLG-77 */
+void fake_plugins_provide_defaults(void);
+/* Put a module on this board's persistent storage, as a push would have. */
+void fake_plugins_hold(const char *id, const char *version, uint32_t length);
+/* Move the outstanding request on: "waiting", "arriving" (with the receiver's
+ * byte counters), "installed", "unanswered" - the seam's own words, passed
+ * through unchecked so a test can hand a screen one it does not know. */
+void fake_plugins_request_state(const char *state, uint32_t written, uint32_t total);
+void fake_plugins_refuse_request(const char *why);
+void fake_plugins_refuse_remove(const char *why);
+const char *fake_plugins_last_request(void);
+const char *fake_plugins_last_remove(void);
+int         fake_plugins_request_count(void);
+int         fake_plugins_remove_count(void);
 
 /* ----------------------------------------------- time (the real capability,
  * with a scriptable panel behind it)                                        */

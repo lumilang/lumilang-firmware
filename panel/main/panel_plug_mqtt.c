@@ -633,38 +633,28 @@ static void do_end(const char *verb)
  * (s.fs.busy) instead of racing it - PluginFS's own single-writer
  * precondition would refuse the mutation anyway, but refusing here says
  * why in the same sentence a begin/data/end refusal would. */
-static void do_remove(const char *json)
+/* The removal itself, with no opinion about who asked for it - shared by the
+ * dn/plug/remove verb below and by panel_plug_mqtt_remove(), which is the same
+ * act reached from the panel's own screen instead of from the broker
+ * (@req PLG-77). Both callers hold s.lock.
+ *
+ * Returns true when the id is gone. On false, `why` says which of PluginFS's
+ * preconditions was not met - and they are preconditions rather than policy:
+ * no storage mounted, a writer already open (PluginFS has exactly one), or
+ * pluginfs_remove()'s own refusal, which is where "no such id" lands. Whether
+ * the *asker* may ask is decided by each caller, because the answer differs -
+ * see do_remove() for the broker's gate and panel_plug_mqtt_remove() for why a
+ * finger on the glass does not share it. */
+static bool remove_id(const char *id, char *why, size_t whyn)
 {
-    if (strcmp(panel_ota_mqtt_approval(), "approved") != 0) {
-        say("refused: this board is not an approved deployment target - "
-            "plugin removal reuses firmware push's own approval");
-        return;
-    }
     if (!s.lumis_ready) {
-        say("refused: no persistent plugin storage on this target");
-        return;
+        snprintf(why, whyn, "no persistent plugin storage on this target");
+        return false;
     }
     if (s.fs.busy) {
-        say("refused: a push is in progress - finish it or send "
-            "dn/plug/end abort first");
-        return;
+        snprintf(why, whyn, "a push is in progress - finish it or abort it first");
+        return false;
     }
-
-    cJSON *j = cJSON_Parse(json);
-    if (!j) {
-        say("refused: the remove body is not JSON");
-        return;
-    }
-    const cJSON *jid = cJSON_GetObjectItem(j, "id");
-    if (!cJSON_IsString(jid) || jid->valuestring[0] == '\0'
-        || strlen(jid->valuestring) >= PLUGINFS_PLUGIN_ID_LEN) {
-        say("refused: the remove body names no plugin id, or one too long to store");
-        cJSON_Delete(j);
-        return;
-    }
-    char id[PLUGINFS_PLUGIN_ID_LEN];
-    snprintf(id, sizeof(id), "%s", jid->valuestring);
-    cJSON_Delete(j);
 
     /* If this id is currently the runtime override of a plugin that
      * publishes reload(), put that plugin back on its own linked-in bytes
@@ -684,7 +674,39 @@ static void do_remove(const char *json)
 
     pluginfs_err_t rc = pluginfs_remove(&s.fs, id);
     if (rc != PLUGINFS_OK) {
-        say("refused: pluginfs would not remove '%s' (%s)", id, pfs_err_name(rc));
+        snprintf(why, whyn, "pluginfs would not remove '%s' (%s)", id, pfs_err_name(rc));
+        return false;
+    }
+    return true;
+}
+
+static void do_remove(const char *json)
+{
+    if (strcmp(panel_ota_mqtt_approval(), "approved") != 0) {
+        say("refused: this board is not an approved deployment target - "
+            "plugin removal reuses firmware push's own approval");
+        return;
+    }
+
+    cJSON *j = cJSON_Parse(json);
+    if (!j) {
+        say("refused: the remove body is not JSON");
+        return;
+    }
+    const cJSON *jid = cJSON_GetObjectItem(j, "id");
+    if (!cJSON_IsString(jid) || jid->valuestring[0] == '\0'
+        || strlen(jid->valuestring) >= PLUGINFS_PLUGIN_ID_LEN) {
+        say("refused: the remove body names no plugin id, or one too long to store");
+        cJSON_Delete(j);
+        return;
+    }
+    char id[PLUGINFS_PLUGIN_ID_LEN];
+    snprintf(id, sizeof(id), "%s", jid->valuestring);
+    cJSON_Delete(j);
+
+    char why[120];
+    if (!remove_id(id, why, sizeof(why))) {
+        say("refused: %s", why);
         return;
     }
     say("removed: '%s' is no longer on this board's persistent plugin storage",
@@ -883,7 +905,50 @@ size_t panel_plug_mqtt_list(panel_plug_mqtt_entry_t *out, size_t max)
     return n;
 }
 
+bool panel_plug_mqtt_arriving(char *id, size_t idn, uint32_t *written,
+                              uint32_t *total)
+{
+    if (!s.lumis_ready || s.lock == NULL) {
+        return false;
+    }
+    xSemaphoreTake(s.lock, portMAX_DELAY);
+    bool open = s.fs.busy;
+    if (open) {
+        snprintf(id, idn, "%s", s.plugin_id);
+        *written = s.fs.session.written;
+        *total   = s.fs.session.total_length;
+    }
+    xSemaphoreGive(s.lock);
+    return open;
+}
+
+bool panel_plug_mqtt_remove(const char *id, char *why, size_t whyn)
+{
+    if (id == NULL || id[0] == '\0' || strlen(id) >= PLUGINFS_PLUGIN_ID_LEN) {
+        snprintf(why, whyn, "that is not a plugin id this board could hold");
+        return false;
+    }
+    if (!s.lumis_ready || s.lock == NULL) {
+        snprintf(why, whyn, "no persistent plugin storage on this target");
+        return false;
+    }
+    xSemaphoreTake(s.lock, portMAX_DELAY);
+    bool gone = remove_id(id, why, whyn);
+    xSemaphoreGive(s.lock);
+    if (gone) {
+        /* On up/plug as well as on the screen: a plugin leaving this board is
+         * exactly the kind of change a fleet reading that topic should not have
+         * to infer from a later PLUGLIST. Said outside the lock - say()
+         * publishes, and nothing PluginFS holds is needed to write a sentence. */
+        say("removed: '%s' is no longer on this board's persistent plugin "
+            "storage - asked for on the panel itself", id);
+    }
+    return gone;
+}
+
 #else  /* the path is not compiled in */
+
+#include <stdio.h>          /* the stubs still have to say why, in a buffer */
 
 bool panel_plug_mqtt_available(void) { return false; }
 const char *panel_plug_mqtt_filter(void) { return ""; }
@@ -908,6 +973,20 @@ size_t panel_plug_mqtt_list(panel_plug_mqtt_entry_t *out, size_t max)
 {
     (void) out; (void) max;
     return 0;               /* every board with no receiver has nothing installed */
+}
+
+bool panel_plug_mqtt_arriving(char *id, size_t idn, uint32_t *written,
+                              uint32_t *total)
+{
+    (void) id; (void) idn; (void) written; (void) total;
+    return false;           /* nothing can be arriving with no receiver to take it */
+}
+
+bool panel_plug_mqtt_remove(const char *id, char *why, size_t whyn)
+{
+    (void) id;
+    snprintf(why, whyn, "this image carries no plugin storage");
+    return false;
 }
 
 #endif

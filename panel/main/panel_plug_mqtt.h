@@ -145,3 +145,32 @@ typedef struct {
  * client's own makes - see this header's own note on the lock that makes
  * that, and every dn/plug/ verb it can race, safe together. @req PLG-49 */
 size_t panel_plug_mqtt_list(panel_plug_mqtt_entry_t *out, size_t max);
+
+/* Whether a push is streaming right now, and if so which id and how far it
+ * has got: `written` of `total` bytes, both straight off the open PluginFS
+ * write session. False, and the outputs untouched, when nothing is in flight.
+ *
+ * The only interim progress this receiver has, and therefore the only interim
+ * progress anything above it may show. There is no per-chunk callback, no
+ * estimate and no rate here, because there is none in the protocol: a `data`
+ * message carries an offset and bytes, and what this call reports is where
+ * those bytes got to. A screen that drew a bar from anything else would be
+ * drawing a measurement nobody took. Takes the same lock
+ * panel_plug_mqtt_list() does, for the same cross-task reason. @req PLG-77 */
+bool panel_plug_mqtt_arriving(char *id, size_t idn, uint32_t *written,
+                              uint32_t *total);
+
+/* Remove `id` from persistent storage, asked for on the board itself rather
+ * than over the broker - the panel's own screen calling PLG-48's removal
+ * directly instead of publishing a dn/plug/remove to itself, which is a board
+ * talking to a broker it may not even be connected to in order to reach a
+ * function it is already linked against.
+ *
+ * Same code, same lock and the same reload(NULL, 0) handback as the verb.
+ * One gate differs, deliberately: this does not ask whether the board is an
+ * approved deployment target. That approval answers "will this board take
+ * instructions from the broker" (panel_ota_mqtt.h), and a finger on the glass
+ * is not the broker - while what it can reach is in any case only what an
+ * approved push once put there. True when the id is gone; on false, `why`
+ * carries the sentence to show. @req PLG-77 @req PLG-48 */
+bool panel_plug_mqtt_remove(const char *id, char *why, size_t whyn);
