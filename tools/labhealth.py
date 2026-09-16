@@ -3,6 +3,7 @@
 bug one of them was ever recur elsewhere it hasn't been checked.
 
     python3 tools/labhealth.py check       static config + structural check
+                                            # @req AGT-5
     python3 tools/labhealth.py check --json
     python3 tools/labhealth.py selftest
 
