@@ -20,8 +20,6 @@
 /* @req HW-4 begin */
 #include <string.h>
 
-#include <string.h>
-
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
