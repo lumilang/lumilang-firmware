@@ -520,27 +520,27 @@
    65,
    193
   ],
-  "probe/main/discover.c::ctl_ask": [
-   27,
-   167
-  ],
-  "probe/main/discover.c::find_backlight": [
-   35,
-   168
-  ],
-  "probe/main/discover.c::probe_backlight_note_driven": [
-   18,
-   22
-  ],
-  "probe/main/discover.c::probe_backlight_retry": [
-   23,
-   112
-  ],
   "probe/main/discover.c::probe_discover": [
    213,
    1295
   ],
-  "probe/main/discover.c::try_rgb": [
+  "probe/main/discover_backlight.inc::find_backlight": [
+   35,
+   168
+  ],
+  "probe/main/discover_backlight.inc::probe_backlight_note_driven": [
+   18,
+   22
+  ],
+  "probe/main/discover_backlight.inc::probe_backlight_retry": [
+   23,
+   112
+  ],
+  "probe/main/discover_rgb.inc::ctl_ask": [
+   27,
+   167
+  ],
+  "probe/main/discover_rgb.inc::try_rgb": [
    64,
    518
   ],
@@ -853,6 +853,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 5149,
+ "measured": 5236,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

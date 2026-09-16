@@ -854,13 +854,13 @@
   },
   "k8s/esp32-lab/lab-template.yml::2c28b33fdd": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 860,
+   "line": 864,
    "lines": 11,
    "words": 121
   },
   "k8s/esp32-lab/lab-template.yml::35d3e46b6a": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 756,
+   "line": 760,
    "lines": 20,
    "words": 200
   },
@@ -884,7 +884,7 @@
   },
   "k8s/esp32-lab/lab-template.yml::a5cfcf0c85": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 778,
+   "line": 782,
    "lines": 21,
    "words": 211
   },
@@ -902,13 +902,13 @@
   },
   "k8s/esp32-lab/lab-template.yml::fb974f8e2a": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 821,
+   "line": 825,
    "lines": 15,
    "words": 164
   },
   "k8s/esp32-lab/lab-template.yml::fef22e59a4": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 745,
+   "line": 749,
    "lines": 10,
    "words": 103
   },
@@ -968,7 +968,7 @@
   },
   "k8s/esp32-lab/tiny-template.yml::903302abdf": {
    "file": "k8s/esp32-lab/tiny-template.yml",
-   "line": 938,
+   "line": 943,
    "lines": 11,
    "words": 120
   },
@@ -5798,165 +5798,57 @@
   },
   "probe/main/discover.c::03aaaa11df": {
    "file": "probe/main/discover.c",
-   "line": 3691,
+   "line": 1277,
    "lines": 10,
    "words": 130
   },
-  "probe/main/discover.c::088d759a3e": {
-   "file": "probe/main/discover.c",
-   "line": 737,
-   "lines": 15,
-   "words": 179
-  },
   "probe/main/discover.c::0af20ec8d0": {
    "file": "probe/main/discover.c",
-   "line": 2858,
+   "line": 444,
    "lines": 15,
    "words": 182
   },
-  "probe/main/discover.c::0b020c3c89": {
-   "file": "probe/main/discover.c",
-   "line": 420,
-   "lines": 11,
-   "words": 140
-  },
-  "probe/main/discover.c::1aa6462848": {
-   "file": "probe/main/discover.c",
-   "line": 146,
-   "lines": 24,
-   "words": 292
-  },
   "probe/main/discover.c::1db61c406b": {
    "file": "probe/main/discover.c",
-   "line": 3202,
+   "line": 788,
    "lines": 11,
    "words": 141
   },
   "probe/main/discover.c::38fb59e1ab": {
    "file": "probe/main/discover.c",
-   "line": 2911,
+   "line": 497,
    "lines": 11,
    "words": 135
   },
-  "probe/main/discover.c::44b4e60527": {
-   "file": "probe/main/discover.c",
-   "line": 902,
-   "lines": 21,
-   "words": 219
-  },
-  "probe/main/discover.c::5127bd76b5": {
-   "file": "probe/main/discover.c",
-   "line": 1746,
-   "lines": 24,
-   "words": 285
-  },
-  "probe/main/discover.c::52807044e0": {
-   "file": "probe/main/discover.c",
-   "line": 574,
-   "lines": 17,
-   "words": 178
-  },
-  "probe/main/discover.c::54d79e7b45": {
-   "file": "probe/main/discover.c",
-   "line": 76,
-   "lines": 9,
-   "words": 103
-  },
-  "probe/main/discover.c::5d07f5518d": {
-   "file": "probe/main/discover.c",
-   "line": 1978,
-   "lines": 13,
-   "words": 157
-  },
   "probe/main/discover.c::5d8c6be0fa": {
    "file": "probe/main/discover.c",
-   "line": 2644,
+   "line": 230,
    "lines": 14,
    "words": 115
   },
   "probe/main/discover.c::639a535219": {
    "file": "probe/main/discover.c",
-   "line": 3520,
+   "line": 1106,
    "lines": 10,
    "words": 115
   },
-  "probe/main/discover.c::64c7d1963b": {
-   "file": "probe/main/discover.c",
-   "line": 961,
-   "lines": 11,
-   "words": 114
-  },
-  "probe/main/discover.c::67f691bc82": {
-   "file": "probe/main/discover.c",
-   "line": 830,
-   "lines": 10,
-   "words": 125
-  },
-  "probe/main/discover.c::6dfc9a2d91": {
-   "file": "probe/main/discover.c",
-   "line": 1198,
-   "lines": 22,
-   "words": 252
-  },
   "probe/main/discover.c::723a7800f7": {
    "file": "probe/main/discover.c",
-   "line": 2729,
+   "line": 315,
    "lines": 8,
    "words": 112
   },
-  "probe/main/discover.c::8269cc26e3": {
-   "file": "probe/main/discover.c",
-   "line": 1456,
-   "lines": 22,
-   "words": 270
-  },
   "probe/main/discover.c::8ad9c0b882": {
    "file": "probe/main/discover.c",
-   "line": 3118,
+   "line": 704,
    "lines": 9,
    "words": 111
   },
-  "probe/main/discover.c::934e4e106a": {
-   "file": "probe/main/discover.c",
-   "line": 1362,
-   "lines": 12,
-   "words": 116
-  },
-  "probe/main/discover.c::964c048533": {
-   "file": "probe/main/discover.c",
-   "line": 279,
-   "lines": 14,
-   "words": 180
-  },
   "probe/main/discover.c::9a2c0d6d45": {
    "file": "probe/main/discover.c",
-   "line": 2498,
+   "line": 84,
    "lines": 9,
    "words": 105
-  },
-  "probe/main/discover.c::9b78156442": {
-   "file": "probe/main/discover.c",
-   "line": 1100,
-   "lines": 31,
-   "words": 290
-  },
-  "probe/main/discover.c::9dbca1fec9": {
-   "file": "probe/main/discover.c",
-   "line": 2227,
-   "lines": 17,
-   "words": 176
-  },
-  "probe/main/discover.c::a74796a78f": {
-   "file": "probe/main/discover.c",
-   "line": 364,
-   "lines": 17,
-   "words": 171
-  },
-  "probe/main/discover.c::b0bac74b48": {
-   "file": "probe/main/discover.c",
-   "line": 2412,
-   "lines": 13,
-   "words": 144
   },
   "probe/main/discover.c::c31dda22ca": {
    "file": "probe/main/discover.c",
@@ -5964,41 +5856,149 @@
    "lines": 19,
    "words": 184
   },
-  "probe/main/discover.c::c8d5cd9f09": {
-   "file": "probe/main/discover.c",
-   "line": 64,
-   "lines": 12,
-   "words": 126
-  },
   "probe/main/discover.c::cd3717f37b": {
    "file": "probe/main/discover.c",
    "line": 41,
    "lines": 11,
    "words": 115
   },
-  "probe/main/discover.c::cde660c26a": {
+  "probe/main/discover.c::ea22eb18bc": {
    "file": "probe/main/discover.c",
-   "line": 1855,
+   "line": 520,
+   "lines": 10,
+   "words": 113
+  },
+  "probe/main/discover_backlight.inc::088d759a3e": {
+   "file": "probe/main/discover_backlight.inc",
+   "line": 382,
+   "lines": 15,
+   "words": 179
+  },
+  "probe/main/discover_backlight.inc::0b020c3c89": {
+   "file": "probe/main/discover_backlight.inc",
+   "line": 65,
+   "lines": 11,
+   "words": 140
+  },
+  "probe/main/discover_backlight.inc::52807044e0": {
+   "file": "probe/main/discover_backlight.inc",
+   "line": 219,
+   "lines": 17,
+   "words": 178
+  },
+  "probe/main/discover_backlight.inc::67f691bc82": {
+   "file": "probe/main/discover_backlight.inc",
+   "line": 475,
+   "lines": 10,
+   "words": 125
+  },
+  "probe/main/discover_backlight.inc::a74796a78f": {
+   "file": "probe/main/discover_backlight.inc",
+   "line": 9,
+   "lines": 17,
+   "words": 171
+  },
+  "probe/main/discover_boardfile.inc::44b4e60527": {
+   "file": "probe/main/discover_boardfile.inc",
+   "line": 9,
+   "lines": 21,
+   "words": 219
+  },
+  "probe/main/discover_boardfile.inc::64c7d1963b": {
+   "file": "probe/main/discover_boardfile.inc",
+   "line": 68,
+   "lines": 11,
+   "words": 114
+  },
+  "probe/main/discover_drive.inc::1aa6462848": {
+   "file": "probe/main/discover_drive.inc",
+   "line": 90,
+   "lines": 24,
+   "words": 292
+  },
+  "probe/main/discover_drive.inc::54d79e7b45": {
+   "file": "probe/main/discover_drive.inc",
+   "line": 23,
+   "lines": 9,
+   "words": 103
+  },
+  "probe/main/discover_drive.inc::964c048533": {
+   "file": "probe/main/discover_drive.inc",
+   "line": 223,
+   "lines": 14,
+   "words": 180
+  },
+  "probe/main/discover_drive.inc::c8d5cd9f09": {
+   "file": "probe/main/discover_drive.inc",
+   "line": 11,
+   "lines": 12,
+   "words": 126
+  },
+  "probe/main/discover_rgb.inc::5127bd76b5": {
+   "file": "probe/main/discover_rgb.inc",
+   "line": 652,
+   "lines": 24,
+   "words": 285
+  },
+  "probe/main/discover_rgb.inc::5d07f5518d": {
+   "file": "probe/main/discover_rgb.inc",
+   "line": 884,
+   "lines": 13,
+   "words": 157
+  },
+  "probe/main/discover_rgb.inc::6dfc9a2d91": {
+   "file": "probe/main/discover_rgb.inc",
+   "line": 104,
+   "lines": 22,
+   "words": 252
+  },
+  "probe/main/discover_rgb.inc::8269cc26e3": {
+   "file": "probe/main/discover_rgb.inc",
+   "line": 362,
+   "lines": 22,
+   "words": 270
+  },
+  "probe/main/discover_rgb.inc::934e4e106a": {
+   "file": "probe/main/discover_rgb.inc",
+   "line": 268,
+   "lines": 12,
+   "words": 116
+  },
+  "probe/main/discover_rgb.inc::9b78156442": {
+   "file": "probe/main/discover_rgb.inc",
+   "line": 6,
+   "lines": 31,
+   "words": 290
+  },
+  "probe/main/discover_rgb.inc::9dbca1fec9": {
+   "file": "probe/main/discover_rgb.inc",
+   "line": 1133,
+   "lines": 17,
+   "words": 176
+  },
+  "probe/main/discover_rgb.inc::b0bac74b48": {
+   "file": "probe/main/discover_rgb.inc",
+   "line": 1318,
+   "lines": 13,
+   "words": 144
+  },
+  "probe/main/discover_rgb.inc::cde660c26a": {
+   "file": "probe/main/discover_rgb.inc",
+   "line": 761,
    "lines": 11,
    "words": 142
   },
-  "probe/main/discover.c::d1ba52a75e": {
-   "file": "probe/main/discover.c",
-   "line": 1169,
+  "probe/main/discover_rgb.inc::d1ba52a75e": {
+   "file": "probe/main/discover_rgb.inc",
+   "line": 75,
    "lines": 10,
    "words": 108
   },
-  "probe/main/discover.c::d6f02695d5": {
-   "file": "probe/main/discover.c",
-   "line": 2067,
+  "probe/main/discover_rgb.inc::d6f02695d5": {
+   "file": "probe/main/discover_rgb.inc",
+   "line": 973,
    "lines": 11,
    "words": 117
-  },
-  "probe/main/discover.c::ea22eb18bc": {
-   "file": "probe/main/discover.c",
-   "line": 2934,
-   "lines": 10,
-   "words": 113
   },
   "probe/main/display.c::0aa6ed531f": {
    "file": "probe/main/display.c",
@@ -6536,7 +6536,7 @@
   },
   "requirements.yml::ca2c95471f": {
    "file": "requirements.yml",
-   "line": 461,
+   "line": 468,
    "lines": 14,
    "words": 153
   },
@@ -6746,6 +6746,6 @@
   }
  },
  "gate_words": 100,
- "measured": 4561,
+ "measured": 4565,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
