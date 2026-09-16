@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""copycheck — duplicate code and comment blocks, held to what's already known.
+"""copycheck — duplicate code, held to what's already known.
 
     python3 tools/copycheck.py check                against the committed baseline
     python3 tools/copycheck.py list [--min-lines N]  current duplicates, ranked by size
@@ -22,6 +22,18 @@ the baseline into this family's check/record/selftest shape, and printing
 findings in reviewdog's `-efm='%f:%l:%c: %m'`.
 
 THRESHOLDS: -l 2 -k 8 (minimum 2 lines, minimum 8 tokens).
+
+COMMENTS ARE SKIPPED (--skip-comments / --mode weak): jscpd's default
+tokenises comment text along with code, and at -k 8 -l 2 that means three
+lines of ordinary prose clear the bar. Measured on PR #527 (2026-09-12,
+~/research/copycheck-counts-comments.md): a 14-line comment explaining one
+identifier produced four new duplicate pairs, and all four counterpart
+locations were themselves inside unrelated comments, no pair sharing a line
+of code. A five-file sample found 56% of all flagged clones were
+comment-only (98 of 176). This trades away catching a copy-pasted
+explanation for not taxing every PR that writes one, in a tree whose own
+doctrine is that comments carry the why - see that report for the other two
+options weighed and why they lose to the mature tool doing this natively.
 
 SCOPE: every `.c`/`.h`/`.inc`/`.py`/`.yaml`/`.yml` file `git ls-files`
 tracks, except `requirements/`/`research/` (prose, not code), the files in
@@ -164,6 +176,7 @@ def _run(root, files, out_dir, baseline=None, update_baseline=False):
     produces) reproducible regardless of which machine runs it."""
     cmd = [_jscpd_bin(), "--format", FORMATS, "--formats-exts", FORMATS_EXTS,
            "-k", str(MIN_TOKENS), "-l", str(MIN_LINES), "--workers", "1",
+           "--skip-comments",
            "--reporters", "json", "-o", str(out_dir), "--silent"]
     if baseline is not None:
         cmd += ["--baseline", str(baseline)]
@@ -311,6 +324,11 @@ _PARA_OTHER = ("    # a completely different shared paragraph, added later\n"
                "    # fourth line finishing the other paragraph\n")
 _GUARD = ("    if w.realiser is not None:\n"
           "        continue  # graded once already, matches the shared template note\n")
+# A real-code duplicate distinct from _GUARD, for the checks below that must
+# inject a brand new pair after --skip-comments made _PARA_OTHER invisible
+# on purpose - two lines of code, not comment, so it still clears the floor.
+_CODE_OTHER = ("    for slot in w.pending:\n"
+               "        slot.mark(seen=True)  # matches the shared retry template\n")
 
 
 def _build_control(root):
@@ -326,9 +344,11 @@ def _py_files(root):
 
 
 def _selftest_finds_both_real_shapes():
-    """The control tree carries the two real shapes CI-10 exists for: a
-    4-line comment paragraph pasted once more (plugc.py's case) and a
-    2-line guard clause pasted into three functions (uicheck.py's case)."""
+    """--skip-comments makes this a check of the opposite of its old name:
+    the control tree's comment-paragraph pair (plugc.py's original case)
+    must now stay invisible on purpose, and the code guard-clause pair
+    (uicheck.py's case) must still be caught - proving the skip actually
+    narrows to code, not that it broke detection outright."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         _build_control(root)
@@ -337,7 +357,7 @@ def _selftest_finds_both_real_shapes():
         pairs = report["duplicates"]
         para = [d for d in pairs if "paragraph ONE" in d["fragment"]]
         guard = [d for d in pairs if "realiser" in d["fragment"]]
-        return len(para) == 1 and len(guard) >= 2
+        return len(para) == 0 and len(guard) >= 2
 
 
 @contextmanager
@@ -362,8 +382,8 @@ def _selftest_clean_after_record():
 
 def _selftest_catches_new_duplicate():
     with _recorded_control() as (root, baseline):
-        (root / "f.py").write_text("def zeta():\n" + _PARA_OTHER + "    return 6\n")
-        (root / "g.py").write_text("def eta():\n" + _PARA_OTHER + "    return 7\n")
+        (root / "f.py").write_text("def zeta():\n" + _CODE_OTHER + "    return 6\n")
+        (root / "g.py").write_text("def eta():\n" + _CODE_OTHER + "    return 7\n")
         new_pairs, _gone, _o, _n, _r = _diff_against_baseline(
             root, _py_files(root), baseline)
         return any(d["firstFile"]["name"].endswith(("f.py", "g.py"))
@@ -380,8 +400,8 @@ def _selftest_efm_lines_parse_and_resolve():
     only surface as a malformed line reviewdog silently drops in CI."""
     efm_re = re.compile(r"^(\S+):(\d+):(\d+): .+$")
     with _recorded_control() as (root, baseline):
-        (root / "f.py").write_text("def zeta():\n" + _PARA_OTHER + "    return 6\n")
-        (root / "g.py").write_text("def eta():\n" + _PARA_OTHER + "    return 7\n")
+        (root / "f.py").write_text("def zeta():\n" + _CODE_OTHER + "    return 6\n")
+        (root / "g.py").write_text("def eta():\n" + _CODE_OTHER + "    return 7\n")
         new_pairs, _gone, _o, _n, _r = _diff_against_baseline(
             root, _py_files(root), baseline)
         lines = ["%s:%d:1: %s" % occ for occ in _new_occurrence_lines(root, new_pairs)]
@@ -401,7 +421,10 @@ def _selftest_efm_lines_parse_and_resolve():
 
 def _selftest_catches_gone():
     with _recorded_control() as (root, baseline):
-        (root / "b.py").write_text("def beta():\n    return 2\n")
+        # b.py's pairing with a.py was the comment paragraph, invisible on
+        # purpose now - strip d.py's _GUARD (real code) instead, so a
+        # baselined code pair genuinely vanishes.
+        (root / "d.py").write_text("def delta():\n    return 4\n")
         _new_pairs, gone, _o, _n, _r = _diff_against_baseline(
             root, _py_files(root), baseline)
         return bool(gone)
