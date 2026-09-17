@@ -18,11 +18,11 @@ pool_max - comes from running the binary directly (see `measure()`) and never
 touches valgrind; only `ir`, a separate instruction-count profile, does. CI's
 `lvglcmp ratchet (CAP-3)` job (.github/workflows/build.yml) runs with this
 flag because neither runner pool has valgrind installed (checked on the live
-pods, 2026-09-07 - it is mounted into lab pods from a PVC, not into a CI
-runner or ci/lib/pod.yml). This is a real, permanent narrowing of what that
-job attests, not a placeholder: it does not check CAP-3's instruction-count
-bounds, only its byte bounds and the digest identity. A full run, ir included,
-still needs a lab (`labctl tools rebuild` mounts /opt/labtools).
+pods, 2026-09-07 - it is baked into the lab image, not into a CI runner or
+ci/lib/pod.yml). This is a real, permanent narrowing of what that job
+attests, not a placeholder: it does not check CAP-3's instruction-count
+bounds, only its byte bounds and the digest identity. A full run, ir
+included, still needs a lab - valgrind is just on `PATH` there.
 
 WHAT IS MEASURED, AND THE BOUNDARY OF EACH FIGURE
 
@@ -161,18 +161,18 @@ NEED = ("valgrind", "callgrind_annotate")
 def need_valgrind():
     """Say what is missing, once, instead of dying in a traceback per scenario.
 
-    A fresh tinylab has no valgrind: #175 mounts one at /opt/labtools, and the
-    labctl on PATH predates it, so the mount does not happen. Until that is
-    fixed this is the line that saves the next person the twenty minutes it
-    has cost the last three.
+    valgrind is baked into the lab image (k8s/esp32-lab/Dockerfile.lab) and
+    just on PATH since 2026-09-17 - a lab missing it is on a stale image, not
+    a stale mount. This is the line that says so instead of a per-scenario
+    traceback.
 
     Both halves are checked, not just the interpreter: `instructions()` runs
     the scenario under `valgrind --tool=callgrind` and then reads the profile
-    back with `callgrind_annotate`. They are separate files on PATH, so a
-    partial mount at /opt/labtools can supply one without the other - and if
-    this gate looked only at `valgrind`, the missing half would surface as a
-    per-scenario failure with `ir` absent instead of the one clear message
-    this function exists to print. Name whichever is actually missing.
+    back with `callgrind_annotate`. They are separate binaries, so one could
+    in principle go missing without the other - and if this gate looked only
+    at `valgrind`, the missing half would surface as a per-scenario failure
+    with `ir` absent instead of the one clear message this function exists to
+    print. Name whichever is actually missing.
     """
     missing = [t for t in NEED
                if subprocess.run(["sh", "-c", "command -v " + t],
@@ -182,12 +182,13 @@ def need_valgrind():
     sys.exit(
         "lvglcmp needs valgrind and callgrind_annotate for the instruction "
         "counts; this lab is missing " + " and ".join(missing) + ".\n"
-        "  apt-get install -y --no-install-recommends valgrind\n"
-        "They are supposed to be mounted at /opt/labtools by #175; if that "
-        "directory\n"
-        "is absent, the labctl on PATH predates the manifests in the "
-        "checkout -\n"
-        "`labctl install --check` reports the drift.")
+        "They ship baked into the lab image (k8s/esp32-lab/Dockerfile.lab); "
+        "a lab\n"
+        "missing them is most likely on a node holding a stale cached image "
+        "- try\n"
+        "a fresh lab, or `python3 tools/idfcheck.py check` to confirm which "
+        "image\n"
+        "this pod is actually running.")
 
 
 def instructions(sc, binary, tmp):

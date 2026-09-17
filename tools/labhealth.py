@@ -22,8 +22,10 @@ so checking the literal fix stayed applied is the whole of what there is to
 check. `check_seed_marker_gating()` is not that: the pyyaml bug's real shape
 - a completion marker written regardless of whether the fallible command
 before it actually succeeded - is a pattern this repo's seed pipeline uses
-FIVE times (`seed-shared`, `seed-wasi-sdk`, `seed-binaryen`, `seed-wamr`,
-`seed-labtools`, in both `tiny-template.yml` and `lab-template.yml`), and an
+FIVE times then (`seed-shared`, `seed-wasi-sdk`, `seed-binaryen`, `seed-wamr`,
+`seed-labtools` - the last since retired, 2026-09-17, when gdb/valgrind moved
+into the lab image itself), in both `tiny-template.yml` and
+`lab-template.yml`, and an
 earlier version of this file checked only the one container already known
 to have had it - explicitly declining, in its own comment, to look at the
 other four. That was the actual bug in this file, caught by a second read
@@ -85,10 +87,11 @@ def check_ccache_config(files=CCACHE_FILES):
 # The marker convention every seed-* init container in this repo actually
 # uses, confirmed by reading all five containers in both templates
 # 2026-09-16 (not assumed): a file named .ready under whatever directory
-# that container calls $C, either written directly or (seed-labtools)
-# written by an external script the container delegates to. If a future
-# container invents a different marker name, this needs extending - a
-# stated limit, not a silent one.
+# that container calls $C, either written directly or (seed-labtools, since
+# retired 2026-09-17) written by an external script the container delegates
+# to - EXTERNAL_SCRIPT_RE below still follows that shape if a future
+# container reintroduces it. If a future container invents a different
+# marker name, this needs extending - a stated limit, not a silent one.
 READY_WRITE_RE = re.compile(
     r'(?:>\s*"?\$C/\.ready|echo\s+"\$\w+"\s*>\s*"?\$C/\.ready|'
     r'mv\s+"?\$C/\.ready\.tmp"?\s+"?\$C/\.ready"?)')
@@ -135,9 +138,10 @@ def marker_gating(block, repo_root=".", skip_leading_fastpath_exit=True):
     use - or (b) the write line itself only executes conditionally (an `&&`
     guard) - the shape the fixed seed-shared now uses. A container with no
     direct marker write in its own text but a reference to an external .sh
-    is followed there once (the one real case today, seed-labtools ->
-    labtools-build.sh); its gating is reported as a nested result, not
-    assumed either way.
+    is followed there (the one real case that existed, seed-labtools ->
+    labtools-build.sh, retired 2026-09-17 - no current container takes this
+    path, but the follow-through stays for the next one that does); its
+    gating is reported as a nested result, not assumed either way.
     """
     after = block[_real_work_start(block):] if skip_leading_fastpath_exit else block
     writes = list(READY_WRITE_RE.finditer(after))

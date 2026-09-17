@@ -270,6 +270,12 @@
    "lines": 59,
    "words": 541
   },
+  ".github/workflows/build.yml::9eb525d054": {
+   "file": ".github/workflows/build.yml",
+   "line": 2154,
+   "lines": 41,
+   "words": 432
+  },
   ".github/workflows/build.yml::a52174aef6": {
    "file": ".github/workflows/build.yml",
    "line": 316,
@@ -281,12 +287,6 @@
    "line": 1362,
    "lines": 21,
    "words": 219
-  },
-  ".github/workflows/build.yml::b2ea2fa8dc": {
-   "file": ".github/workflows/build.yml",
-   "line": 2154,
-   "lines": 41,
-   "words": 433
   },
   ".github/workflows/build.yml::b35a75e1bb": {
    "file": ".github/workflows/build.yml",
@@ -762,18 +762,6 @@
    "lines": 11,
    "words": 125
   },
-  "k8s/esp32-lab/bin/labtools-build.sh::456229951c": {
-   "file": "k8s/esp32-lab/bin/labtools-build.sh",
-   "line": 136,
-   "lines": 11,
-   "words": 144
-  },
-  "k8s/esp32-lab/bin/labtools-build.sh::9f51e38bfc": {
-   "file": "k8s/esp32-lab/bin/labtools-build.sh",
-   "line": 1,
-   "lines": 48,
-   "words": 500
-  },
   "k8s/esp32-lab/build-image.yml::3051ca4f9f": {
    "file": "k8s/esp32-lab/build-image.yml",
    "line": 1,
@@ -800,7 +788,7 @@
   },
   "k8s/esp32-lab/idf-image.yml::4d02e640c1": {
    "file": "k8s/esp32-lab/idf-image.yml",
-   "line": 117,
+   "line": 99,
    "lines": 10,
    "words": 135
   },
@@ -810,51 +798,33 @@
    "lines": 34,
    "words": 398
   },
-  "k8s/esp32-lab/idf-image.yml::da8a60483d": {
-   "file": "k8s/esp32-lab/idf-image.yml",
-   "line": 72,
-   "lines": 10,
-   "words": 138
-  },
-  "k8s/esp32-lab/idf-image.yml::f48a4b40ca": {
-   "file": "k8s/esp32-lab/idf-image.yml",
-   "line": 89,
-   "lines": 23,
-   "words": 235
-  },
-  "k8s/esp32-lab/lab-template.yml::038b7dca1e": {
+  "k8s/esp32-lab/lab-template.yml::1a07642b1b": {
    "file": "k8s/esp32-lab/lab-template.yml",
    "line": 22,
    "lines": 10,
-   "words": 124
-  },
-  "k8s/esp32-lab/lab-template.yml::197c39443d": {
-   "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 337,
-   "lines": 17,
-   "words": 192
+   "words": 127
   },
   "k8s/esp32-lab/lab-template.yml::219748fa68": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 294,
+   "line": 293,
    "lines": 14,
    "words": 135
   },
   "k8s/esp32-lab/lab-template.yml::29ba757cb6": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 425,
+   "line": 338,
    "lines": 28,
    "words": 251
   },
   "k8s/esp32-lab/lab-template.yml::2c28b33fdd": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 864,
+   "line": 765,
    "lines": 11,
    "words": 121
   },
   "k8s/esp32-lab/lab-template.yml::35d3e46b6a": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 760,
+   "line": 662,
    "lines": 20,
    "words": 200
   },
@@ -878,7 +848,7 @@
   },
   "k8s/esp32-lab/lab-template.yml::a5cfcf0c85": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 782,
+   "line": 684,
    "lines": 21,
    "words": 211
   },
@@ -896,27 +866,15 @@
   },
   "k8s/esp32-lab/lab-template.yml::fb974f8e2a": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 825,
+   "line": 726,
    "lines": 15,
    "words": 164
   },
   "k8s/esp32-lab/lab-template.yml::fef22e59a4": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 749,
+   "line": 651,
    "lines": 10,
    "words": 103
-  },
-  "k8s/esp32-lab/labtools.yml::379318a4d7": {
-   "file": "k8s/esp32-lab/labtools.yml",
-   "line": 69,
-   "lines": 12,
-   "words": 131
-  },
-  "k8s/esp32-lab/labtools.yml::dabe7df7eb": {
-   "file": "k8s/esp32-lab/labtools.yml",
-   "line": 1,
-   "lines": 19,
-   "words": 213
   },
   "k8s/esp32-lab/reap-cronjob.yml::b3bf7c19a9": {
    "file": "k8s/esp32-lab/reap-cronjob.yml",
@@ -930,21 +888,21 @@
    "lines": 59,
    "words": 711
   },
-  "k8s/esp32-lab/tiny-template.yml::038b7dca1e": {
+  "k8s/esp32-lab/tiny-template.yml::1a07642b1b": {
    "file": "k8s/esp32-lab/tiny-template.yml",
    "line": 15,
    "lines": 10,
-   "words": 124
+   "words": 127
   },
   "k8s/esp32-lab/tiny-template.yml::219748fa68": {
    "file": "k8s/esp32-lab/tiny-template.yml",
-   "line": 385,
+   "line": 384,
    "lines": 14,
    "words": 135
   },
   "k8s/esp32-lab/tiny-template.yml::29ba757cb6": {
    "file": "k8s/esp32-lab/tiny-template.yml",
-   "line": 624,
+   "line": 555,
    "lines": 28,
    "words": 251
   },
@@ -956,13 +914,13 @@
   },
   "k8s/esp32-lab/tiny-template.yml::6f30f335c2": {
    "file": "k8s/esp32-lab/tiny-template.yml",
-   "line": 463,
+   "line": 462,
    "lines": 14,
    "words": 145
   },
   "k8s/esp32-lab/tiny-template.yml::903302abdf": {
    "file": "k8s/esp32-lab/tiny-template.yml",
-   "line": 943,
+   "line": 864,
    "lines": 11,
    "words": 120
   },
@@ -6588,15 +6546,9 @@
    "lines": 10,
    "words": 125
   },
-  "tools/idfcheck.py::5c5a22b3be": {
-   "file": "tools/idfcheck.py",
-   "line": 99,
-   "lines": 10,
-   "words": 110
-  },
   "tools/idfcheck.py::7ef33828e3": {
    "file": "tools/idfcheck.py",
-   "line": 480,
+   "line": 436,
    "lines": 19,
    "words": 217
   },
@@ -6740,6 +6692,6 @@
   }
  },
  "gate_words": 100,
- "measured": 4568,
+ "measured": 4547,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
