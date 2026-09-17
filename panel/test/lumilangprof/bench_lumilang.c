@@ -36,7 +36,7 @@
  * .total_size = 127,168 on an idle 128 KB-pool build, which is a size the
  * panel left behind in #150 - lv_mock.h has the standing reason. Same number
  * here so a budget refusal in this driver means what it means there. */
-#define POOL_TOTAL 127168
+#define POOL_TOTAL LVMOCK_POOL_TOTAL   /* the single measured figure now lives in lv_mock.h, issue #498 */
 
 static char *slurp(const char *path)
 {

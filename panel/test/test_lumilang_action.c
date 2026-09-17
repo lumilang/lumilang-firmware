@@ -111,7 +111,7 @@ static void ok_null(const char *got, const char *what)
  * budget - test_lumilang_algo.c owns that - so the figure only has to be large
  * enough that budget_check() never refuses; it is the same measured total that
  * file uses, so the two suites describe one panel and not two. */
-#define POOL_TOTAL 127168
+#define POOL_TOTAL LVMOCK_POOL_TOTAL   /* the single measured figure now lives in lv_mock.h, issue #498 */
 
 /* ---------------------------------------------------------------- probes -- */
 

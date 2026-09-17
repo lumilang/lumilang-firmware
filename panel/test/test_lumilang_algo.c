@@ -91,12 +91,9 @@ static void ok_str(const char *got, const char *want, const char *what)
     }
 }
 
-/* The measured pool of the panel every figure below was taken on:
- * lv_mem_monitor().total_size = 127,168 on an idle 128 KB-pool build
- * (~/research/lumilang-lvgl-efficiency.md section 1.0). Not re-based since
- * #150 cut the pool to 96 KB; panel/test/lvmock/lv_mock.h has the
- * measurement and the reason. */
-#define POOL_TOTAL 127168
+/* The measured pool of the panel every figure below was taken on -
+ * panel/test/lvmock/lv_mock.h has the measurement and the reason. */
+#define POOL_TOTAL LVMOCK_POOL_TOTAL
 
 /* --------------------------------------------------------------- probes --- */
 
@@ -187,12 +184,15 @@ static void the_stated_ceiling(void)
 {
     world(480, 320, 150, "rect");
 
-    /* 127,168 / LUMILANG_NODE_BYTES_MIN. The cheapest widget sets the bound, so
-     * the number means what CAP-1 says it means: the maximum widgets a screen
-     * can hold, whatever they are. 331 is the figure
-     * ~/research/lumilang-render-double-tree-fix.md section 2.4 quotes as "the
-     * stated ceiling of 331" while forcing the pool refusal past it. */
-    ok_eq(lumilang_max_nodes(), 331, "331 widgets is the ceiling a 127,168-byte pool states");
+    /* LVMOCK_POOL_TOTAL / LUMILANG_NODE_BYTES_MIN. The cheapest widget sets the
+     * bound, so the number means what CAP-1 says it means: the maximum
+     * widgets a screen can hold, whatever they are. This ceiling moved with
+     * issue #498's pool rebase (94,832 / 384 = 246, replacing the stale
+     * 128 KB-pool figure of 331 that
+     * ~/research/lumilang-render-double-tree-fix.md section 2.4 measured
+     * against and quotes verbatim - that citation now describes a pool this
+     * panel no longer ships, not this assertion). */
+    ok_eq(lumilang_max_nodes(), 246, "246 widgets is the ceiling a 94,832-byte pool states");
 
     /* And it does not move afterwards. lv_mem_monitor()'s total_size is the
      * sum of the allocator's blocks and shrinks as the pool fills; re-deriving
@@ -201,21 +201,21 @@ static void the_stated_ceiling(void)
      * ~/research/lumilang-lvgl-efficiency.md). Derived once and kept is the fix,
      * and this is the check that it stayed fixed. */
     lvmock_pool(64u * 1024, 256);
-    ok_eq(lumilang_max_nodes(), 331, "the ceiling is derived once and kept, not re-read");
+    ok_eq(lumilang_max_nodes(), 246, "the ceiling is derived once and kept, not re-read");
     lvmock_pool(POOL_TOTAL, 256);
 
     lumilang_set_max_nodes(60);
     ok_eq(lumilang_max_nodes(), 60, "a stated ceiling overrides the derived one");
     lumilang_set_max_nodes(0);
-    ok_eq(lumilang_max_nodes(), 331, "and zero hands it back");
+    ok_eq(lumilang_max_nodes(), 246, "and zero hands it back");
 
     /* Over the ceiling is refused whatever is free, because it is over the
-     * ceiling on an empty panel too. 332 nodes: a col plus 331 sliders. */
-    ok(need_of(column_of(331, "{\"t\":\"slider\"}")) == (size_t) -1,
-       "a 332-node document is refused however much pool is free");
+     * ceiling on an empty panel too. 247 nodes: a col plus 246 sliders. */
+    ok(need_of(column_of(246, "{\"t\":\"slider\"}")) == (size_t) -1,
+       "a 247-node document is refused however much pool is free");
     /* One under it is not. */
-    ok(need_of(column_of(330, "{\"t\":\"slider\"}")) != (size_t) -1,
-       "a 331-node document is not refused by the ceiling");
+    ok(need_of(column_of(245, "{\"t\":\"slider\"}")) != (size_t) -1,
+       "a 246-node document is not refused by the ceiling");
 }
 
 /* lumilang_fit_nodes() is the effective ceiling: what is free right now, less the
@@ -449,11 +449,17 @@ static void what_the_measured_documents_are_charged(void)
 {
     world(480, 320, 150, "rect");
 
-    /* Section 2.4: "a col of 300 sliders - 301 nodes, under the stated ceiling
-     * of 331 (so it is the pool refusal, not the node-count one) and charged
-     * 269,728 bytes, which fits no 128 KB pool." */
+    /* Section 2.4: "a col of 300 sliders - 301 nodes, under the stated
+     * ceiling of 331 ... charged 269,728 bytes." 301 is now OVER issue
+     * #498's rebased 246-node ceiling, so unforced this hits parse_doc()'s
+     * node-count refusal before reaching the byte budget this line checks -
+     * see the PR for why. lumilang_set_max_nodes() keeps this on the real
+     * prior measurement instead of an unmeasured substitute; the ceiling's
+     * own boundary is the_stated_ceiling()'s job. */
+    lumilang_set_max_nodes(301);
     ok_eq((long) need_of(column_of(300, "{\"t\":\"slider\"}")), 269728,
           "300 sliders in a column are charged 269,728 bytes");
+    lumilang_set_max_nodes(0);
 
     /* Section 2.5: "110 sliders, 111 nodes, charged 99,488 bytes", refused
      * against the 92,600 free the old ordering left and admitted against the
@@ -993,10 +999,18 @@ static void a_refused_redraw_puts_the_previous_document_back(void)
     char text_before[512];
     snprintf(text_before, sizeof(text_before), "%s", lvmock_all_text(lv_screen_active()));
 
-    /* 300 sliders, charged the 269,728 bytes section 2.4 quotes above. */
+    /* 300 sliders, charged the 269,728 bytes section 2.4 quotes above -
+     * over the current 246-node ceiling (issue #498), so left alone this
+     * would now be refused by parse_doc()'s node-count gate, which runs
+     * before lv_screen_active() is ever replaced - the opposite of what this
+     * test checks. lumilang_set_max_nodes() forces the same byte-budget
+     * refusal path budget_check() gives after a new screen object already
+     * exists, which is what "the screen object is new" below depends on. */
+    lumilang_set_max_nodes(301);
     lvmock_trace_reset();
     ok_eq(lumilang_render(column_of(300, "{\"t\":\"slider\"}"), NULL, &rep), ESP_ERR_NO_MEM,
           "a document that fits no pool is refused");
+    lumilang_set_max_nodes(0);
 
     ok_eq(lvmock_subtree(lv_screen_active()), live_before,
           "and the previous document is back up, widget for widget");

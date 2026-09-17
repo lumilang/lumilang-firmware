@@ -85,7 +85,7 @@ static int       s_style_refreshes;
 static struct lv_indev_t s_indev[LVM_MAX_INDEV];
 static int s_n_indev;
 
-static size_t s_total = 127168, s_per = 256, s_used, s_peak;
+static size_t s_total = LVMOCK_POOL_TOTAL, s_per = 256, s_used, s_peak;
 static size_t s_free_forced;
 static bool   s_free_is_forced;
 static int    s_mem_calls;

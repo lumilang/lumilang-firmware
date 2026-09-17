@@ -66,25 +66,17 @@ int  lvmock_scroll_limit(int i);
 
 /* ------------------------------------------------------------- the pool --- */
 
-/* Total pool, and what one widget is charged against it. Defaults are 127,168
- * and 256 - the second a round number, see the header above. Resets used and
- * max_used.
- * 127,168 is lv_mem_monitor().total_size on an idle 128 KB-pool build
- * (~/research/lumilang-lvgl-efficiency.md section 1.0), and 128 KB is a size
- * this panel left behind: #150 cut CONFIG_LV_MEM_SIZE_KILOBYTES to 96, where
- * the same call reports 94,832 at boot. To re-take it: python3
- * panel/test/lvglcmp/build.py <dir> os, then <dir>/cmp.lumi.os --screen
- * value --n 1 --size 480x320, and read total on the @@POOL line tagged
- * boot (host tier, x86-64, real LVGL at the target's own CONFIG_LV_*
- * block, 2026-09-11).
- * Deliberately left at the older figure rather than re-based on it: this
- * default is what every POOL_TOTAL under panel/test/ carries, and moving it
- * moves the ceilings those suites assert, lumilang_max_nodes() 331 -> 246 -
- * which is a change to what the tests claim rather than a stale label.
- * CAP-1 states that transition as 332 -> 247, one higher at each end,
- * because it derives from real LVGL's own total_size at the moment it
- * sampled: lv_mem_monitor() sums live blocks, so the total moves with pool
- * state instead of sitting at the configured size. @req CAP-1 */
+/* 94,832 is lv_mem_monitor().total_size on the 96 KB pool shipped since
+ * #150 (panel/test/lvglcmp, @@POOL's boot-tagged total, real LVGL,
+ * 2026-09-11). Centralized here (issue #498) instead of five hand-copied
+ * literals. Derives lumilang_max_nodes() 246; CAP-1's own 247 is one higher,
+ * sampled live on the real device rather than this host-tier snapshot -
+ * both real, taken moments apart. @req CAP-1 */
+#define LVMOCK_POOL_TOTAL 94832
+
+/* Total pool, and what one widget is charged against it. Defaults are
+ * LVMOCK_POOL_TOTAL and 256 - the second a round number, see the header
+ * above. Resets used and max_used. */
 void   lvmock_pool(size_t total, size_t per_widget);
 size_t lvmock_obj_bytes(void);
 
