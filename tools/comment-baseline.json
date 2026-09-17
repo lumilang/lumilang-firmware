@@ -396,12 +396,6 @@
    "lines": 20,
    "words": 231
   },
-  ".github/workflows/lab-image.yml::34dfbf0068": {
-   "file": ".github/workflows/lab-image.yml",
-   "line": 1,
-   "lines": 16,
-   "words": 148
-  },
   "android/native/android_cap_https.c::5ac60b79dc": {
    "file": "android/native/android_cap_https.c",
    "line": 1,
@@ -752,7 +746,7 @@
   },
   "k8s/ci-runners/ubuntu-runner.yml::13ace869f4": {
    "file": "k8s/ci-runners/ubuntu-runner.yml",
-   "line": 93,
+   "line": 102,
    "lines": 18,
    "words": 130
   },
@@ -764,7 +758,7 @@
   },
   "k8s/ci-runners/ubuntu-runner.yml::8609205572": {
    "file": "k8s/ci-runners/ubuntu-runner.yml",
-   "line": 70,
+   "line": 79,
    "lines": 11,
    "words": 125
   },
@@ -5798,55 +5792,55 @@
   },
   "probe/main/discover.c::03aaaa11df": {
    "file": "probe/main/discover.c",
-   "line": 1277,
+   "line": 1275,
    "lines": 10,
    "words": 130
   },
   "probe/main/discover.c::0af20ec8d0": {
    "file": "probe/main/discover.c",
-   "line": 444,
+   "line": 442,
    "lines": 15,
    "words": 182
   },
   "probe/main/discover.c::1db61c406b": {
    "file": "probe/main/discover.c",
-   "line": 788,
+   "line": 786,
    "lines": 11,
    "words": 141
   },
   "probe/main/discover.c::38fb59e1ab": {
    "file": "probe/main/discover.c",
-   "line": 497,
+   "line": 495,
    "lines": 11,
    "words": 135
   },
   "probe/main/discover.c::5d8c6be0fa": {
    "file": "probe/main/discover.c",
-   "line": 230,
+   "line": 228,
    "lines": 14,
    "words": 115
   },
   "probe/main/discover.c::639a535219": {
    "file": "probe/main/discover.c",
-   "line": 1106,
+   "line": 1104,
    "lines": 10,
    "words": 115
   },
   "probe/main/discover.c::723a7800f7": {
    "file": "probe/main/discover.c",
-   "line": 315,
+   "line": 313,
    "lines": 8,
    "words": 112
   },
   "probe/main/discover.c::8ad9c0b882": {
    "file": "probe/main/discover.c",
-   "line": 704,
+   "line": 702,
    "lines": 9,
    "words": 111
   },
   "probe/main/discover.c::9a2c0d6d45": {
    "file": "probe/main/discover.c",
-   "line": 84,
+   "line": 82,
    "lines": 9,
    "words": 105
   },
@@ -5858,13 +5852,13 @@
   },
   "probe/main/discover.c::cd3717f37b": {
    "file": "probe/main/discover.c",
-   "line": 41,
+   "line": 39,
    "lines": 11,
    "words": 115
   },
   "probe/main/discover.c::ea22eb18bc": {
    "file": "probe/main/discover.c",
-   "line": 520,
+   "line": 518,
    "lines": 10,
    "words": 113
   },
@@ -6656,7 +6650,7 @@
   },
   "tools/prgate.py::43e428dcd5": {
    "file": "tools/prgate.py",
-   "line": 909,
+   "line": 1002,
    "lines": 10,
    "words": 107
   },
@@ -6746,6 +6740,6 @@
   }
  },
  "gate_words": 100,
- "measured": 4565,
+ "measured": 4568,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
