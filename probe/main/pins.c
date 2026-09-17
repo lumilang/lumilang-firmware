@@ -719,33 +719,13 @@ void probe_match_boards(int sda, int scl)
 /* ---- naming the board from what is wired, when nothing answered -------- */
 
 /*
- * The identity stage used to have exactly one instrument, and a whole class of
- * board is invisible to it.
- *
- * A touch bus names a board because the reference set records which boards use
- * which. That needs an I2C device to answer, and a board with resistive touch
- * has none - the XPT2046 on the 2.4" is on SPI, and its own board file says
- * `sda: none`. So the stage was skipped, the file that states its controller
- * and its backlight pin was never opened, and the run went looking for both by
- * driving pins and asking a person.
- *
- * What is available instead is the pin inventory: every board file lists the
- * pins it claims, and the chip can be asked what is actually on each of them.
- * Two things follow from that, and they are different strengths of evidence:
- *
- *   - a file that claims a pin this chip does not have, or reserves for its
- *     own flash, cannot be this board. That is not a ranking, it is an
- *     impossibility, and it disposes of the two S3 board files on a classic
- *     ESP32 before anything else is considered.
- *
- *   - a file whose every claimed panel pin measures as connected to something,
- *     and whose declared backlight survives the tier check, is *consistent
- *     with* this board. That is weaker, and it is treated as weaker: it puts
- *     the file's map first in the trial order and nothing else. It does not
- *     become "the board file this run matched", so it cannot make a refusal
- *     and cannot withhold a verdict - HW-5 still rests only on a touch bus,
- *     which is the exact evidence it was built on. The cost of it being wrong
- *     is one extra trial.
+ * Matching by touch bus alone misses a resistive-touch board (e.g. the
+ * 2.4" board's XPT2046, `sda: none`). Fallback: ask the chip what's on
+ * each pin a board file claims. A file claiming a pin the chip reserves
+ * or lacks is impossible - disqualified outright; a file whose every
+ * claimed pin measures connected is only *consistent with* this board, so
+ * it orders the trial first and cannot refuse or withhold a verdict
+ * (HW-5 still rests only on a touch-bus match).
  *
  * @req HW-4
  */

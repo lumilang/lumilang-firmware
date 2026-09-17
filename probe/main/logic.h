@@ -104,80 +104,16 @@ bool pl_bisect_ask(pl_bisect_t *b, int *lo, int *hi);
 void pl_bisect_say(pl_bisect_t *b, bool responded);
 int  pl_bisect_result(const pl_bisect_t *b);
 
-/* ---------------------------------------------------------------------------
- * Can this pin be tried as a backlight?
+/* Can this pin be tried as a backlight? Excluded: an actively-driven pin,
+ * a mid-rail divider, or a pin tied hard to a rail (a gate pull-down also
+ * reads "analog" near 0 mV and is NOT excluded).
  *
- * The rule this replaced was written from what a backlight circuit ought to
- * measure. Real boards disagreed twice. Requiring "free" cut the list on a
- * 2.4" board to the 5 pins nothing was touching, and its backlight was not
- * among them. Guessing "held_low" next was also wrong: that board's GPIO4
- * measures analog at 0 mV, because a MOSFET gate behind a 10k pull-down damps
- * the pin rather than holding it anywhere.
- *
- * So the rule is stated as what must be excluded, which is short and does not
- * depend on guessing a circuit:
- *   - a pin something is actively driving, because driving against an output
- *     is a short rather than a test;
- *   - a pin sitting at mid-rail, which is a divider and cannot be a control
- *     line. The same boards give the counter-examples: 490 mV and 570 mV pins
- *     that are battery sense, not backlights;
- *   - a pin tied hard to either rail, where driving it is a short. "held_low"
- *     means exactly that: it did not lift under an internal pull-up. A gate
- *     pull-down does lift, and reads as "analog" near ground instead.
- * Everything else gets a turn. A wrong guess here costs one question; an
- * excluded pin costs the whole run.
- *
- * `mv` is -1 when no analogue reading was taken.
- *
- * ---------------------------------------------------------------------------
- * And the correction that cost two boards: exclusion and ordering are two
- * decisions, and this rule was making one of them do both jobs.
- *
- * The rule above refused "held_low" because a pin tied hard to ground is a
- * short. That is true, and the counter-example arrived from hardware twice:
- *
- *   - the 7" board's backlight is GPIO2, a 100R series resistor into a boost
- *     converter's ENABLE input. At rest it measured held_low, mv_up 0. It was
- *     refused, the search drove 19 other pins in both polarities and found
- *     nothing, and the panel lit later when a trial's pin map drove GPIO2.
- *   - the 2.4" board's backlight is GPIO27 through a 2N7002 gate with a 10k
- *     pull-down. Against our ~45k internal pull-up that divides to roughly
- *     600 mV, which is below the input threshold, so both digital reads are 0
- *     and it classifies held_low as well.
- *
- * The digital pair cannot separate those from a grounded pin, because
- * digitally they are the same reading. The analogue one can, and the probe
- * has been recording it all along: `mv_up` is the pin measured with the
- * ~45 kOhm internal pull-up applied, and it says how hard the line is held.
- *
- *   mv_up near the rail      nothing is fighting the pull-up. Driving it
- *                            sources current into a resistor, or into
- *                            nothing. Safest thing on the board.
- *   mv_up lifts partway      a passive pull-down. 10k against our 45k lands
- *                            near 600 mV; the 2.4" board's backlight gate
- *                            measured 1857. Safe, and this is the signature a
- *                            real backlight leaves.
- *   mv_up == -1              this pin has no ADC. No evidence either way, and
- *                            absent data must never be an exclusion: GPIO46
- *                            on the 3.5" board reads -1 and is its backlight.
- *   mv_up pinned at ground   the pull-up cannot move it. Either something is
- *                            driving it low, or a pull-down stiffer than
- *                            about 2k - the ADC saturates at the bottom the
- *                            same way it does at 3100 mV, so it cannot say
- *                            which. This is the risky one: driving it may put
- *                            two drivers in contention. Last, and announced.
- *
- * So the answer is not a boolean, it is an order - and the order is by how
- * safe the pin is to test, not by how likely it is to be the answer.
- * Likelihood ranks pins *within* a tier; safety chooses the tier.
- *
- * The safety argument the old rule made survives intact, because it was
- * always an argument about *how many at once*: "eight of those browns out the
- * regulator". The pinned-at-ground tier is driven PL_BL_LAST_RESORT_GROUP at
- * a time, at the weakest drive strength, only after every safer tier has
- * failed, and only after saying so. And a halving group must never mix tiers,
- * because the group is the unit of risk.
- * ------------------------------------------------------------------------ */
+ * Admission is a tier (pl_bl_tier_t below), not a boolean: "held_low"
+ * alone mis-excluded a real backlight (7" board GPIO2), digitally
+ * identical to a grounded pin. `mv_up` separates them - a passive
+ * pull-down lifts partway; -1 (no ADC) must never exclude. Safety picks
+ * the tier, likelihood only ranks within one. Numbers, derivation:
+ * ~/research/probe-logic-h-code-diet-2026-09-17.md#1. */
 typedef enum {
     PL_BL_NEVER   = 0,  /* an output that moves, a divider, or a rail */
     PL_BL_DRIVEN  = 1,  /* the pull-up cannot lift it: driver, or a stiff pull */
@@ -214,36 +150,13 @@ bool pl_backlight_admits(const char *state, int mv);
 #define PL_DIVIDER_FLOOR_MV 250
 #define PL_DIVIDER_CEIL_MV  2900
 
-/* ---------------------------------------------------------------------------
- * Which buses this build can put a pixel on, and what to do about the rest.
- *
- * The corpus is 62.5% SPI and 8.9% i80. RGB is another 16.2% - 42 boards, and
- * 82% of everything in the 160-400k pixel band - and until now this build
- * could not drive one at all, which was expressed as "those candidates score
- * -1". Scoring them out was right; what was wrong is what happened next.
- *
- * On the 7" board - an 800x480 RGB panel, matched by its own board file - the
- * RGB maps scored out, six SPI maps were left standing, all six were driven
- * with an ILI9488 init sequence whatever controller they claimed, and the run
- * ended declaring a 240x240 SPI panel. Every step of that was locally
- * reasonable and the answer was not merely wrong, it was *unreachable*: the
- * right answer was not in the set being ranked.
- *
- * RGB is now in the set - on the silicon that has the peripheral, and only
- * there. `SOC_LCD_RGB_SUPPORTED` is defined in soc/esp32s3/soc_caps.h and is
- * absent for the classic ESP32, which has no LCD_CAM at all. So this is not a
- * property of the image, it is a property of the die, and the answer has to
- * depend on which chip is asking. On a classic ESP32 the refusal stands, and
- * it now says the true thing - not "this build drives only spi and i80" but
- * "this chip has no RGB peripheral to drive one with".
- *
- * QSPI, MIPI-DSI and I2C panels are still undrivable everywhere; the generator
- * drops those from the candidate set before they reach here.
- *
- * "The best of what is left" is only an answer when what is left contains the
- * answer. When the evidence says the bus is one this build cannot drive, the
- * honest output is still a refusal that names the bus.
- * ------------------------------------------------------------------------ */
+/* Which buses this build can put a pixel on. RGB is a real corpus bus
+ * (16.2%, 42 boards) and must be scored, not excluded - excluding it once
+ * mis-ranked a real RGB panel as a wrong SPI one, since the right answer
+ * wasn't in the set being ranked. Drivability is a die property, not an
+ * image one: `SOC_LCD_RGB_SUPPORTED` (LCD_CAM) exists only on the S3, so
+ * a classic ESP32's refusal names the real reason. QSPI/MIPI-DSI/I2C stay
+ * undrivable everywhere. Incident: ~/research/probe-logic-h-code-diet-2026-09-17.md#2. */
 
 /* True for a bus this build can actually initialise and send a pixel on, on
  * this chip. RGB needs the LCD_CAM peripheral, which only the S3 has here. */
@@ -268,27 +181,13 @@ typedef enum {
 pl_agree_t pl_candidate_agrees(pl_bus_t cand_bus, int cand_w, int cand_h,
                                pl_bus_t file_bus, int file_w, int file_h);
 
-/* Can the ranking tell an off-bus board from an on-bus one? No - and the two
- * ways it cannot are worth recording, because both look plausible.
- *
- * Comparing raw scores fails because the layouts pack different numbers of
- * scored slots: rgb has five signal slots against i80's six and spi's seven,
- * but an i80 map commonly assigns only four of its six, so on the same board
- * an rgb map outscores the i80 map that is actually right - by one point, for
- * no reason but the packing. Measured on the corpus, that mis-ranked three
- * real boards.
- *
- * Comparing the fraction of each map's own pins that measured loaded fixes the
- * scale and breaks the other way: on an rgb board with 21 loaded pins, any
- * four-pin spi map whose pins happen to fall inside those 21 fits "100%".
- * Measured on the corpus, that is every one of the 22 complete rgb maps.
- *
- * There is no third statistic here, and the reason is the one PROBING.md
- * section 4 gives: a panel's inputs are high impedance, so loading ranks and
- * never decides. What the bus is cannot be measured from the pins. It can be
- * *looked up* - which is why the refusal that works is the exact one, against
- * a board file this run matched, and why an empty shortlist plus a complete
- * off-bus map is a statement about reach rather than about the corpus. */
+/* The ranking cannot tell an off-bus board from an on-bus one - two tried
+ * statistics both failed on the real corpus (raw score mis-ranked 3
+ * boards; loaded-pin fraction called every complete RGB map a 100% SPI
+ * fit) and no third exists: PROBING.md section 4 - a panel's inputs are
+ * high impedance, so loading ranks and never decides the bus. Only a
+ * matched board file can, so the refusal rests on that, never a ranking
+ * heuristic. Detail: ~/research/probe-logic-h-code-diet-2026-09-17.md#3. */
 
 /* ---------------------------------------------------------------------------
  * Which pins the chip will not let us have, and how well a map fits.
@@ -375,47 +274,14 @@ bool pl_map_drivable(const signed char *sig, const signed char *data,
  * indefinitely. */
 bool pl_pin_boot_strap(pl_chip_t chip, int gpio);
 
-/* ---------------------------------------------------------------------------
- * RGB: driving a shift register instead of a controller.
- *
- * An RGB panel has no controller and no frame buffer. It is a shift register
- * with a row driver, and everything a controller would have remembered - where
- * the line starts, how wide it is, when the frame restarts - is being restated
- * by the host on every pixel. That changes what a wrong guess looks like, and
- * the change is the whole reason this path can work without a lookup table.
- *
- * On SPI and i80 a wrong pin map is silent: the bus reports success and no
- * pixel lands. On RGB almost every error is *visible*, and the failures sort
- * themselves into a hierarchy sharp enough to search along:
- *
- *   pclk on the wrong pin      nothing at all. No clock, nothing shifted.
- *   DE on the wrong pin        usually nothing.
- *   sync polarity wrong        a picture, rolling
- *   porches wrong              a picture, shifted, or wrapped with a seam
- *   active size wrong          a picture, torn or slanted
- *   pclk frequency wrong       a picture, flickering or stretched
- *   data order wrong           a picture, in the wrong colours
- *
- * So pclk and DE are the whole game and everything below them degrades into
- * something a person can describe. Two consequences run through this file:
- *
- *   - the question has to have those descriptions in it. "Bars / colours /
- *     flash / nothing" cannot express "rolling" or "shifted", and on this bus
- *     those are the answers carrying the most information. An honest answer
- *     that is not on the list gets answered anyway, and answered wrongly.
- *   - "nothing at all" is worth spending another attempt on, because it is the
- *     signature of exactly one thing. The measured case: two boards in this
- *     family differ in one pin - pclk 42 against pclk 0 - with DE, the syncs,
- *     the backlight and all sixteen colour lines identical in the same order.
- *     That is a two-candidate search and the difference between it is a black
- *     screen and a working panel.
- *
- * Timing is generated, never looked up. Only 2 of the 42 RGB entries in the
- * corpus say anything about timing at all, and both say it in prose. So the
- * numbers here are a starting point per resolution and the operator's
- * description is what corrects them - which is the same contract as everywhere
- * else in this probe: measure, then let the panel be the judge.
- * ------------------------------------------------------------------------ */
+/* RGB drives a shift register, not a controller: the host restates frame
+ * geometry every pixel, so almost every wrong guess is *visible* (unlike
+ * SPI/i80), in the hierarchy pl_rgb_saw_t below names. Two boards in one
+ * family differ only in pclk pin, otherwise identical - only "nothing at
+ * all" distinguishes them, which is why the question vocabulary must carry
+ * exact descriptions, not generic "flash/nothing". Timing is generated,
+ * corrected from what the operator describes. Detail:
+ * ~/research/probe-logic-h-code-diet-2026-09-17.md#4. */
 typedef struct {
     int pclk_hz;
     int h_res, v_res;
@@ -521,59 +387,14 @@ const char *pl_rgb_saw_question(void);
 bool pl_rgb_correct(pl_rgb_timing_t *t, pl_rgb_saw_t saw, int attempt,
                     const char **what);
 
-/* ---------------------------------------------------------------------------
- * A band scrolling through a lit screen, and why it gets its own ladder.
- *
- * Observed on the 7" board, on real glass, and it is the most informative
- * answer this question can receive: a white field with a black/white band
- * scrolling top to bottom, repeating. Nothing in the vocabulary above fitted
- * it - "blank" says lit and nothing on it, "rolling" says a picture that
- * rolls and there is no picture - so the operator could not answer, which is
- * PROBING.md section 6 rule 2 happening live rather than in a comment.
- *
- * What it means is sharp. Something is being clocked out and the panel is
- * displaying it, so pclk and hsync are on the right pins; a band that scrolls
- * rather than holding still is the panel and the host disagreeing about where
- * a FRAME starts. That is geometry before it is polarity - but geometry is
- * two different faults with the same symptom, and the ladder used to test
- * only one of them: a wrong resolution, never a right resolution with a wrong
- * porch. The measured case that motivated the ladder happened to be the
- * first kind (480x272 declared, 800x480 glass); a second board measured
- * later produced the same "band" answer at its own declared size and the
- * ladder had no rung that ever tried that size's own timing before giving up
- * on it.
- *
- * So the ladder now tries the declared size's own timing first, then the
- * resolution, then the pins, then the polarities:
- *
- *   0, 1   the vertical back porch lengthened, and then the front porch with
- *          it, at the size the map already declares - mirroring
- *          PL_RGB_SAW_SHIFTED's own two rungs of back-porch lengthening,
- *          because a band and a shift are the same disagreement about where
- *          a frame starts, described differently depending on whether it
- *          scrolls through the picture or wraps past its edge.
- *   2, 3   the next corpus resolution, most boards first. The corpus has five
- *          sizes across 39 complete rgb maps and 800x480 alone is 20 of them,
- *          so this is a two-rung walk rather than a search.
- *   4      DE and VSYNC swapped. Also measured: the corpus entry for this
- *          board says de 40 / vsync 41 and the schematic-derived file says de
- *          41 / vsync 40. With those two exchanged a panel still scans - both
- *          pins carry a real signal - which is exactly why this shows as a
- *          band rather than as nothing.
- *   5      sync idle levels, which is where a rolling picture goes and is the
- *          last thing left once the geometry and the pins are right.
- *
- * The porch rung is not routed through pl_rgb_correct, for the same reason
- * the size rungs are not: this is the band ladder counting its own rungs, and
- * pl_rgb_correct's own BAND case is what is left once this ladder is spent,
- * not an alternative to it.
- *
- * The DE/VSYNC swap is a change to the PIN MAP and not to the timing, which is
- * why it cannot live in pl_rgb_correct. It is also why it is not a rung of the
- * four-pin scan phase: with the two exchanged the panel still scans, so the
- * scan test cannot tell them apart and asking would spend a question for no
- * discrimination. It belongs where a picture can be judged.
- * ------------------------------------------------------------------------ */
+/* @req HW-4 - a band (observed on real 7" glass) means the panel and host
+ * disagree where a FRAME starts: a wrong porch OR a wrong resolution, same
+ * symptom. Rungs below (pl_rgb_band_t) try the declared size's own porches
+ * first, then the resolution, then a DE/VSYNC swap (panel still scans -
+ * why this reads as a band, not nothing), then sync idle levels - counted
+ * separately from pl_rgb_correct's own rungs, since a DE/VSYNC swap is a
+ * pin-map change the scan phase can't discriminate. Incident and fix:
+ * ~/research/rgb-band-fix.md, ~/research/probe-logic-h-code-diet-2026-09-17.md#5. */
 typedef enum {
     PL_RGB_BAND_PORCH = 0,    /* lengthen the declared size's own porches */
     PL_RGB_BAND_SIZE,         /* the next corpus resolution */
@@ -610,32 +431,14 @@ void pl_rgb_band_porch(pl_rgb_timing_t *t, int attempt, const char **what);
  * one the harvested project happened to build for. */
 bool pl_rgb_other_size(int w, int h, int attempt, int *nw, int *nh);
 
-/* @req HW-22
- * A rough shape the operator can supply before any pin is driven - a fact
- * replacing a guess, rather than a symptom correcting one after the fact.
- *
- * The real 2026-09-14 session's worst failure traced to exactly this gap:
- * the board file's declared resolution was wrong for the glass, and the only
- * way this build had of finding that out was the band ladder - several
- * questions deep, and it corrected wrongly. A person looking at the panel
- * usually knows its rough size, or has the box or a product listing that
- * states it outright (these boards are typically sold with the resolution in
- * the listing title), which is a fact worth asking for before the guessing
- * starts.
- *
- * Free text rather than a fixed choice, because "roughly 4 inches, square"
- * and "800x480" are both real answers and neither is reliably folded into
- * the other - two of the corpus's five sizes are both sold at "4.3 inch".
- * What is trusted from it is narrow on purpose: only an exact "WxH" match
- * against one of the corpus's five recorded rgb sizes (RGB_SIZES). Guessing
- * a resolution from a diagonal alone risks seeding the wrong one, which is
- * worse than not asking; matching only an exact stated resolution cannot do
- * that - it either recognises the number the operator gave it, or
- * contributes nothing. A matched size still goes through pl_rgb_timing the
- * same as any candidate's own declared width/height would - four of the
- * five have a real seed (PL_RGB_TIMING_TABLE); the fifth (376x960, one
- * board in the corpus) gets the same computed fallback it would if a
- * candidate's own map declared it, not a false table hit. */
+/* @req HW-22 - a rough shape asked for before any pin is driven, a fact
+ * replacing a guess (real 2026-09-14 incident: a wrong declared resolution
+ * was found only several questions into the band ladder). Free text, not a
+ * fixed choice ("4 inches" and "800x480" are both real, non-interchangeable
+ * answers), trusted only as an exact "WxH" match against the corpus's five
+ * RGB_SIZES - a diagonal guess risks seeding the wrong size, an exact match
+ * either recognises the number or contributes nothing. Goes through
+ * pl_rgb_timing same as any candidate's own width/height. */
 const char *pl_rgb_size_question(void);
 
 /* Parses free text for an exact "WxH" (or "W x H", "W times H") matching one
@@ -665,41 +468,13 @@ int pl_rgb_pclk_alternatives(const signed char *sig, const signed char *data,
                              const int *corpus_pins, const int *corpus_counts,
                              int n_corpus, int *out, int max);
 
-/* ---------------------------------------------------------------------------
- * The four pins first, the sixteen after.
- *
- * An RGB panel is a shift register and a row driver. pclk, hsync, vsync and DE
- * are what make it scan; the sixteen colour lines only decide what appears
- * once it is scanning. So the search decomposes, and the two halves are
- * different problems:
- *
- *   - the four control pins are a *combination*, and a combination is either
- *     right or wrong as a whole. One question settles all four: is anything at
- *     all happening on the glass.
- *   - the sixteen colour lines are sixteen independent facts, and once the
- *     panel scans the stripe pattern names them in a single draw.
- *
- * That is worth doing for three reasons, and the third is the one that makes
- * it more than a tidy-up.
- *
- * It is smaller. The corpus records all four pins on all 42 of its RGB boards
- * and they make only 16 distinct tuples, four of which cover 30 boards. So
- * "which four pins scan this panel" is a bounded sweep even for a board the
- * corpus has never seen, where "which sixteen colour lines, in which order" is
- * not a search anybody can run.
- *
- * It is safer. Four outputs on unidentified hardware rather than twenty, for
- * as long as a question is open. PROBING.md calls the twenty-pin trial the
- * riskiest thing this probe does, and most maps now never reach it.
- *
- * And it works where the corpus does not. A board whose colour bus nobody has
- * written down can still have its four control pins found, and that is not a
- * consolation prize: 14 of the corpus's 15 tuples that have a colour bus at
- * all have a data *set* of exactly sixteen pins across every board that names
- * them - 34 of the 39 complete entries. Within a tuple the wiring varies in
- * the ORDER of the sixteen, which is what the stripe pattern reads off in one
- * draw. So the four pins very nearly hand you the sixteen.
- * ------------------------------------------------------------------------ */
+/* The four control pins are a *combination* (one question settles all
+ * four); the sixteen colour lines are independent facts a stripe pattern
+ * names in one draw once scanning. Doing the four first is smaller (only
+ * 16 distinct control tuples across 42 RGB boards), safer (4 outputs
+ * instead of 20), and works where the corpus doesn't: colour wiring
+ * within a tuple varies only in ORDER. Detail:
+ * ~/research/probe-logic-h-code-diet-2026-09-17.md#6. */
 
 /* Why a control tuple cannot be driven. Each names a fact about the chip, the
  * board or the evidence - never about this build. */
@@ -729,32 +504,14 @@ pl_rgb_ctl_t pl_rgb_control_check(const signed char *sig, int w, int h,
                                   const char *const *state,
                                   unsigned long long taken, int *bad_pin);
 
-/* The two halves of the colour bus, for the scan test.
- *
- * The test has to make a scanning panel look DIFFERENT from a dead one, and
- * the trap is that it easily does not: sixteen undriven inputs may settle at a
- * stable low, which paints a uniformly black screen - indistinguishable from
- * "not scanning", the exact question being asked. Worse in the other
- * direction, a panel with no signal at all commonly shows a bright white
- * screen, so a static all-ones test would call a dead panel alive.
- *
- * So the answer is not a level, it is a change: one byte of the bus pulled up
- * and the other pulled down, swapped about twice a second. Three properties
- * come out of that and each one closes a hole:
- *
- *   - it is a CHANGE question, which PROBING.md's rule 4 prefers, and a panel
- *     that is not scanning cannot change what is on it;
- *   - splitting at the byte makes the two phases 0x00FF and 0xFF00, which in
- *     RGB565 are a saturated blue and a yellow. A backlight can change how
- *     bright a screen is. It cannot change what colour it is;
- *   - a pull is an input with a ~45 kOhm resistor on it - about 73 uA, no
- *     output driver, and it loses to anything real. It cannot short anything.
- *
- * `data` is written in bus order, so 0-7 is the low byte and 8-15 the high
- * one. Pins past sixteen - a tuple's colour set is a union across boards and
- * one of them has twenty - alternate between the halves. Pins the chip
- * reserves, pins the run has claimed, pins something is driving and the four
- * control pins themselves are all left out. */
+/* Splits the colour bus in half for a scan test that answers a CHANGE
+ * question, not a level (PROBING.md rule 4 - a static level can't tell
+ * scanning from dead): one byte pulls up, the other down, swapped
+ * ~2x/sec. Split at the byte the two phases are 0x00FF/0xFF00 - saturated
+ * blue/yellow in RGB565, so a backlight (brightness) change can't be
+ * mistaken for this (colour); a ~45 kOhm pull can't short anything real.
+ * `data` is bus order; pins past sixteen alternate between halves.
+ * Detail: ~/research/probe-logic-h-code-diet-2026-09-17.md#7. */
 void pl_rgb_control_split(const signed char *data, int n_data,
                           const signed char *sig, pl_chip_t chip,
                           unsigned pkg_ver, const char *const *state,

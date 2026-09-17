@@ -208,17 +208,12 @@ static const probe_board_t *board_by_id(const char *id)
 }
 
 /* Is this board file complete enough to drive from, on a bus this build has?
- *
- * This used to answer "no" to everything that was not a 16-bit i80 map, with
- * the comment "only the i80 path is built so far" - which stopped being true
- * when probe_panel_up grew its SPI branch. The corpus is 62.5% SPI, so the
- * effect was that a schematic-verified SPI board file was treated as less
- * usable than a harvested SPI candidate, which is exactly backwards: a file
- * someone read off a schematic is the best evidence in the building.
- *
- * PIN_NONE (-2) is a fact - "sourced, not wired" - and passes to esp_lcd as
- * -1. PIN_UNKNOWN (-1) is an absence of evidence and must never be driven, so
- * it is what disqualifies a file here. */
+ * Must cover every bus this build can drive (62.5% of the corpus is SPI) -
+ * a schematic-verified board file is the best evidence available and must
+ * not be treated as less usable than a harvested candidate. PIN_NONE (-2)
+ * is a fact - "sourced, not wired" - and passes to esp_lcd as -1. PIN_UNKNOWN
+ * (-1) is an absence of evidence and must never be driven, so it is what
+ * disqualifies a file here. */
 bool probe_pins_known(const probe_board_t *b)
 {
     if (!pl_bus_drivable((pl_bus_t) b->bus, probe_chip_kind())) {
@@ -626,17 +621,12 @@ bool probe_panel_up(const probe_board_t *b)
 {
     probe_panel_down();
 
-    /* The bus, before anything is driven.
-     *
-     * This function used to branch on "is it SPI" and treat everything else as
-     * i80 - so an RGB map, whose sig is de/vsync/hsync/pclk/bl, would have had
-     * its DE line driven as a write strobe and its VSYNC as a chip select.
-     * Nothing would have errored. Refusing here is the last gate before real
-     * pins move, and it belongs here rather than only in the caller.
-     *
-     * The refusal has narrowed rather than gone: rgb is now driven where the
-     * silicon can drive it, and on a classic ESP32 - which has no LCD_CAM at
-     * all - this still stops, and now says which of the two it is. */
+    /* The bus, before anything is driven. Without this gate an RGB map
+     * (sig = de/vsync/hsync/pclk/bl) would silently have its DE line driven
+     * as an i80 write strobe and VSYNC as a chip select - nothing errors,
+     * it's just wrong. This is the last check before real pins move, so it
+     * belongs here and not only in the caller; on a classic ESP32 (no
+     * LCD_CAM) it still refuses and names why. */
     if (!pl_bus_drivable((pl_bus_t) b->bus, probe_chip_kind())) {
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"%s\","
                     "\"msg\":\"this is a %s panel and %s. Its pins mean "

@@ -1,38 +1,13 @@
 /* @req HW-1
  *
- * An offline guard rail for the probe's selection logic.
+ * Offline guard rail: proves the selection logic identifies a board it was
+ * never adjusted for, not just the two on the desk - 154 harvested pin
+ * maps nobody here has held (21 distinct rgb wirings among them).
  *
- * The question is not "do the two boards on the desk still work?" - a test
- * that only ever asks that will happily pass a probe tuned to those two. The
- * question is whether the logic identifies a board it has never been adjusted
- * for, and the corpus is full of those: 154 pin maps harvested from other
- * people's projects, none of which anyone here has held.
- *
- * So this runs in two parts.
- *
- * Part 1 states a measurement model - what a pin reads like given the job it
- * does on the board - and calibrates it against raw readings from real
- * hardware. The model is stated ONCE and per-role, never per-board, and the
- * calibration check fails if it disagrees with what a board actually
- * reported. That is what stops the model being quietly bent until the answer
- * comes out right.
- *
- * Part 2 applies that one model to every map in the corpus and asks, for each,
- * whether the probe's own scoring, backlight rule and search would find it.
- * The two desk boards are 2 of the 154 and get no special treatment.
- *
- * That includes the rgb maps now, and including them is the point of the last
- * change rather than a side effect of it. 21 distinct rgb wirings - standing
- * for 39 complete rgb entries in the corpus, deduplicated the way the ranking
- * deduplicates - used to be skipped here with the comment "a bus this build
- * cannot drive". They are swept exactly like the others, on the chip that can
- * drive them, and they are scored, backlight-searched and ranked by the same
- * functions the firmware calls. What that shows is two things at once: that
- * they now rank rather than being discarded, and that putting 21 more maps
- * into the pool did not push any spi or i80 board out of the shortlist.
- *
- * The decisions all come from logic.c, which is what the firmware calls.
- * Nothing here reimplements them.
+ * Part 1 calibrates a per-role measurement model against real hardware, so
+ * it can't be quietly bent until an answer comes out right. Part 2 applies
+ * it to every corpus map through the same functions the firmware calls -
+ * logic.c owns the decisions, nothing here reimplements them.
  */
 #include <stdarg.h>
 #include <stdio.h>

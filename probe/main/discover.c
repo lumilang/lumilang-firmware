@@ -100,13 +100,10 @@ bool probe_discover(void)
     }
     if (matched && file_states_pins(matched)
         && !pl_bus_drivable((pl_bus_t) matched->bus, probe_chip_kind())) {
-        /* The refusal has narrowed, and narrowing it is the whole change.
-         *
-         * It used to say "this build can only drive spi and i80", which was
-         * true when it was written and is now true only on a classic ESP32.
-         * What has not changed is when it fires: on exact evidence, a board
-         * file this run matched, never on a comparison of scores. What it says
-         * is now the reason this particular die cannot reach that bus. */
+        /* Fires only on exact evidence - a board file this run matched -
+         * never on a score comparison, and names the real reason this die
+         * cannot reach the bus (e.g. no LCD_CAM for RGB on a classic ESP32),
+         * not a generic "unsupported bus" claim. */
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"%s\","
                     "\"panel\":\"%dx%d\",\"controller\":\"%s\","
                     "\"msg\":\"this board matched its own board file, which "
@@ -134,12 +131,10 @@ bool probe_discover(void)
                 "before the first one - but it is still a guess made with a "
                 "soldering-iron-free hand on someone else's board design. Do "
                 "not run it on hardware you cannot afford to lose.\"}");
-    /* The strength claim used to be part of that sentence and is now its own,
-     * because it stopped being true of everything. The backlight search does
-     * drive at the weakest setting; an rgb trial hands twenty pins to the
-     * LCD_CAM peripheral, which drives them at the default and at a clock. A
-     * disclaimer that is inaccurate about the largest risk in the run is worse
-     * than one that names it, so the rgb path asks again on its own terms. */
+    /* Separate from the disclaimer above because it isn't true of the RGB
+     * path: the backlight search drives at the weakest setting, but an RGB
+     * trial hands ~20 pins to LCD_CAM at the default drive and a clock -
+     * the RGB path asks for its own consent rather than inherit this note. */
     probe_emitf("{\"t\":\"note\",\"msg\":\"the backlight search drives one pin "
                 "at a time, or a small group, at the weakest drive strength. An "
                 "rgb pin map is different in kind - about 20 pins held "
