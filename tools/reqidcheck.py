@@ -279,15 +279,21 @@ def mine_too(me, number, head, sha):
                 or (my_sha and sha == my_sha))
 
 
-def built_on(sha):
-    """Is that pull request's head in this branch's own history? A branch
-    stacked on an open pull request carries its commits and so re-adds every
-    id it adds - one allocation arriving through two refs, not two. The base
-    lands first, and this branch is then measured against a trunk that has
-    them."""
-    return bool(sha) and subprocess.call(
-        ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", sha, "HEAD"],
+def _ancestor(a, b):
+    return subprocess.call(
+        ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", a, b],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60) == 0
+
+
+def built_on(sha):
+    """Is that pull request on this branch's own line of history - in either
+    direction? A stack shares its commits: the branch below carries the ids of
+    everything above it and the branch above carries the ids of everything
+    below. Either way an id is arriving through two refs, not being allocated
+    twice, and whichever lands first the other is then measured against a
+    trunk that already has it. Two branches that merely share an ancestor are
+    NOT on one line and still collide, which is the case this check is for."""
+    return bool(sha) and (_ancestor(sha, "HEAD") or _ancestor("HEAD", sha))
 
 
 def elsewhere(me):
@@ -537,16 +543,29 @@ def identity_controls():
 
 
 def stacked_base_case():
-    """A stacked branch: the pull request it is built on is in its history and
-    must read as its base, not a rival. Uses the repo's own parent commit and
-    a sha nothing has. Returns the number of failures (0 or 1)."""
+    """A stack, from both ends: the pull request this branch is built on is in
+    its history, and the one built on this branch has this branch in ITS
+    history. Both are the same allocation seen twice. Uses the repo's own
+    commits - a parent, an unrelated empty-tree commit, and a sha nothing has.
+    Returns the number of failures."""
+    bad = 0
     parent = git("rev-parse", "HEAD~1", check=False).strip()
-    ok = bool(parent) and built_on(parent) and not built_on("0" * 40)
-    print("  ok    a pull request in this branch's history is its base, not "
-          "a rival" if ok else
-          "  FAIL  built_on() does not tell this branch's history from a "
-          "stranger's")
-    return 0 if ok else 1
+    if parent and built_on(parent):
+        print("  ok    a pull request this branch is built on is its base")
+    else:
+        bad += 1
+        print("  FAIL  a pull request in this branch's history read as a rival")
+    if built_on("HEAD"):
+        print("  ok    a pull request built on this branch is the same line too")
+    else:
+        bad += 1
+        print("  FAIL  a branch stacked ON this one read as a rival")
+    if built_on("0" * 40):
+        bad += 1
+        print("  FAIL  a sha this repository does not have read as this branch's own")
+    else:
+        print("  ok    a sha off this line of history is still a collision")
+    return bad
 
 
 def cmd_selftest(_args):
