@@ -219,13 +219,20 @@ bool probe_pins_known(const probe_board_t *b)
     if (!pl_bus_drivable((pl_bus_t) b->bus, probe_chip_kind())) {
         return false;
     }
+    /* Slots 0-6 (the bus's own required roles) must all be sourced.
+     * Slot 7 (busy) is deliberately excluded from this gate - it is
+     * EPD-only, PIN_UNKNOWN on every LCD board by construction, and a
+     * board file that never mentions it is not missing anything.
+     * @req HW-23 */
     for (int i = 0; i < 7; i++) {
         if (b->sig[i] == PIN_UNKNOWN) {
             return false;
         }
     }
-    signed char sig[7], data[16];
-    for (int i = 0; i < 7; i++) {
+    /* sig[] is copied in full (0-7), including the unchecked busy slot -
+     * pl_map_drivable()'s own degeneracy check reads all 8. */
+    signed char sig[8], data[16];
+    for (int i = 0; i < 8; i++) {
         sig[i] = (signed char) b->sig[i];
     }
     for (int i = 0; i < 16; i++) {
@@ -881,6 +888,50 @@ bool probe_bars(void)
 
 /* The one question the hardware cannot answer for itself. Every answer other
  * than "red" is a different, named fault - which is the point of asking. */
+/* HW-23: screen CLASS from the transition's BEHAVIOUR, asked before and
+ * independent of ask_what_colour()'s result-only diagnosis. LCD: instant,
+ * once. EPD: flashes/flickers before settling. No change: a third outcome
+ * (dead bus, or a BUSY wait cut short) - never read as either of the other
+ * two. Diagnostic, not face-value: a contradiction against the board
+ * profile is reported, per HW-5. @req HW-23 */
+static void ask_transition_behaviour(const probe_board_t *b)
+{
+    static const probe_option_t OPTS[] = {
+        {"instant", "Changed instantly, once, and stayed that way"},
+        {"flash",   "Flashed / flickered a few times before settling"},
+        {"none",    "No visible change at all, even after a few seconds"},
+    };
+    int i = probe_ask("panel.transition",
+                      "How did the screen behave just now, during and "
+                      "right after the write?",
+                      PROBE_UI_BUTTONS, OPTS, 3, 120000);
+    bool claims_busy = b && b->sig[7] != PIN_UNKNOWN;
+    if (i == 1) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"flash/flicker before "
+                    "settling is the EPD full-refresh signature - this "
+                    "looks like a write-only, BUSY-gated panel, not a "
+                    "continuous-tone LCD\"}");
+        if (!claims_busy) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"the board profile "
+                        "names no busy pin, so this cannot be corroborated "
+                        "against a known one - it stands on the operator's "
+                        "observation alone\"}");
+        }
+    } else if (i == 0 && claims_busy) {
+        probe_emitf("{\"t\":\"contradiction\",\"msg\":\"the board "
+                    "profile names a busy pin (BUSY-gated EPD), but the "
+                    "operator reports an instant, one-time change (LCD "
+                    "signature) - reporting the contradiction rather than "
+                    "picking a side\",\"id\":\"%s\"}", b->id);
+    } else if (i == 2) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no visible change does "
+                    "not by itself mean a dead bus - it is also what a "
+                    "BUSY-gated panel looks like if its wait was cut short. "
+                    "Re-ask or extend the wait before concluding either "
+                    "way\"}");
+    }
+}
+
 static void ask_what_colour(void)
 {
     static const probe_option_t OPTS[] = {
@@ -1051,6 +1102,7 @@ void probe_panel_test(const char *board_id)
     if (!probe_panel_up(b) || !probe_fill(0xF800 /* red, RGB565 */)) {
         return;
     }
+    ask_transition_behaviour(b);
     ask_what_colour();
 }
 
@@ -1202,6 +1254,7 @@ void probe_panel_offer(void)
     if (!probe_panel_up(b) || !probe_fill(0xF800 /* red, RGB565 */)) {
         return;
     }
+    ask_transition_behaviour(b);
     ask_what_colour();
 
     static const probe_option_t YN[] = {
@@ -1364,7 +1417,7 @@ bool probe_panel_rgb_control(const char *id, const signed char *sig,
     s_scratch.bus = BUS_RGB;
     s_scratch.width = (int16_t) width;
     s_scratch.height = (int16_t) height;
-    for (int i = 0; i < 7; i++)  { s_scratch.sig[i] = PIN_UNKNOWN; }
+    for (int i = 0; i < 8; i++)  { s_scratch.sig[i] = PIN_UNKNOWN; }
     for (int i = 0; i < 4; i++)  { s_scratch.sig[i] = sig[i]; }
     for (int i = 0; i < 16; i++) { s_scratch.data[i] = PIN_UNKNOWN; }
     s_scratch.data_width = 0;
@@ -1389,7 +1442,7 @@ bool probe_panel_up_candidate(const probe_candidate_t *c)
      * smaller test pattern rather than a failed test. */
     s_scratch.width  = c->width  ? c->width  : 240;
     s_scratch.height = c->height ? c->height : 240;
-    for (int i = 0; i < 7; i++)  { s_scratch.sig[i] = c->sig[i]; }
+    for (int i = 0; i < 8; i++)  { s_scratch.sig[i] = c->sig[i]; }
     for (int i = 0; i < 16; i++) { s_scratch.data[i] = c->data[i]; }
     s_scratch.data_width = c->data_width;
     /* The rotation a board file states is part of its pin map, not a

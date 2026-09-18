@@ -763,7 +763,7 @@ void probe_match_boards_by_pins(void)
 
         int claimed = 0, loaded = 0, impossible = 0, first_bad = -1;
         int pins[24], np = 0;
-        for (int k = 0; k < 7; k++) {
+        for (int k = 0; k < 8; k++) {
             if (b->sig[k] >= 0 && np < (int) (sizeof(pins) / sizeof(pins[0]))) {
                 pins[np++] = b->sig[k];
             }
@@ -887,6 +887,51 @@ void probe_release_one(int gpio)
     }
     gpio_config_t in = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT};
     gpio_config(&in);
+}
+
+/* HW-23: BUSY-gated bring-up. RockBase's own hardware test log measured a
+ * 2873ms BUSY-hold during a real NM-EPD-420 refresh (github.com/RockBase-iot/
+ * NM-EPD-420, README.md, the "[T1] BUSY self-check" line, fetched
+ * 2026-09-18) - this cap is sized off that real figure with real margin, not
+ * guessed. This is a PANEL-REFRESH wait on the panel's own clock, and must
+ * never be confused with probe_ask()'s 120000ms *human-response* timeout -
+ * different waits, on different clocks. Conflating them (an instant-redraw
+ * assumption carried over from LCD bring-up) is the exact mistake this
+ * requirement exists to correct. */
+#define PROBE_BUSY_WAIT_CAP_MS 8000
+#define PROBE_BUSY_POLL_MS     20
+
+/* Polls a BUSY pin until it deasserts. Returns true if it deasserted inside
+ * the cap; false if the wait was cut short - a false return is diagnostic
+ * (the panel may still genuinely be mid-refresh), never silently read as
+ * "the panel is broken". busy_gpio < 0 (no busy pin sourced, e.g. an LCD
+ * board) is a no-op success - there is nothing to wait on. @req HW-23 */
+bool probe_wait_busy_deassert(int busy_gpio, bool active_high)
+{
+    if (busy_gpio < 0) {
+        return true;
+    }
+    gpio_config_t in = {.pin_bit_mask = 1ULL << busy_gpio,
+                        .mode = GPIO_MODE_INPUT};
+    if (gpio_config(&in) != ESP_OK) {
+        return false;
+    }
+    int waited = 0;
+    int busy_level = active_high ? 1 : 0;
+    while (gpio_get_level(busy_gpio) == busy_level
+           && waited < PROBE_BUSY_WAIT_CAP_MS) {
+        vTaskDelay(pdMS_TO_TICKS(PROBE_BUSY_POLL_MS));
+        waited += PROBE_BUSY_POLL_MS;
+    }
+    bool deasserted = gpio_get_level(busy_gpio) != busy_level;
+    if (!deasserted) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"BUSY (GPIO %d) did not "
+                    "deassert within %dms - the panel may still be "
+                    "mid-refresh, not necessarily broken\",\"pin\":%d,"
+                    "\"waited_ms\":%d}", busy_gpio, PROBE_BUSY_WAIT_CAP_MS,
+                    busy_gpio, waited);
+    }
+    return deasserted;
 }
 
 bool probe_drive_checked(int gpio, int level)

@@ -362,7 +362,7 @@ static int score_impl(const signed char *sig, const signed char *data,
         w = PL_FIT_BUS_UNSUPPORTED;
         goto out;
     }
-    for (int k = 0; k < 7; k++) {
+    for (int k = 0; k < 8; k++) {
         int pin = sig[k];
         if (pin < 0 || pin > 48) {
             continue;
@@ -429,7 +429,7 @@ bool pl_map_drivable(const signed char *sig, const signed char *data,
 {
     /* A map whose assigned pins are all the same pin is a corpus entry
      * nobody filled in. One distinct value is the giveaway, not three. */
-    if (pl_signals_degenerate(sig, 7, 2)) {
+    if (pl_signals_degenerate(sig, 8, 2)) {
         return false;
     }
     if (bus == PL_BUS_SPI) {
@@ -958,7 +958,7 @@ int pl_rgb_pclk_alternatives(const signed char *sig, const signed char *data,
          * be its clock. This is what stops the retry proposing a "different"
          * map that is really the same one with two signals shorted together. */
         bool clash = false;
-        for (int k = 0; k < 7; k++) {
+        for (int k = 0; k < 8; k++) {
             clash |= (sig[k] >= 0 && sig[k] == p);
         }
         for (int k = 0; k < data_width; k++) {

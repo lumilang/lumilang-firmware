@@ -24,7 +24,7 @@ PIN_UNKNOWN = -1   # nobody has sourced it
 PIN_NONE = -2      # sourced, and deliberately not wired
 
 # Signals per bus type. Order matters for the data bus only.
-SPI_PINS = ["sck", "mosi", "miso", "cs", "dc", "rst", "backlight"]
+SPI_PINS = ["sck", "mosi", "miso", "cs", "dc", "rst", "backlight", "busy"]
 I80_PINS = ["wr", "rd", "dc", "cs", "rst", "backlight"]
 RGB_PINS = ["de", "vsync", "hsync", "pclk", "backlight"]
 TOUCH_PINS = ["sda", "scl", "int", "rst"]
@@ -223,9 +223,9 @@ def main():
     a("    /* @req HW-11 */")
     a("    int width_mm, height_mm, diagonal_mm;")
     a("    const char *shape;")
-    a("    /* SPI: sck mosi miso cs dc rst bl | I80: wr rd dc cs rst bl")
-    a("     * RGB: de vsync hsync pclk bl                                */")
-    a("    int sig[7];")
+    a("    /* SPI: sck mosi miso cs dc rst bl busy | I80: wr rd dc cs rst bl")
+    a("     * RGB: de vsync hsync pclk bl - busy is EPD-only, -1 elsewhere. @req HW-23 */")
+    a("    int sig[8];")
     a("    int data[16];")
     a("    int data_width;")
     a("    bool backlight_active_low;")
@@ -241,11 +241,11 @@ def main():
     for b in boards:
         bus = {"spi": "BUS_SPI", "i80": "BUS_I80", "parallel": "BUS_I80",
                "rgb": "BUS_RGB"}.get(b["bus"], "BUS_UNKNOWN")
-        sig = b["sig"] or ", ".join([str(PIN_UNKNOWN)] * 7)
-        # pad signal list to 7
+        sig = b["sig"] or ", ".join([str(PIN_UNKNOWN)] * 8)
+        # pad signal list to 8 (the 8th is busy, EPD-only - see @req HW-23)
         n = len(sig.split(","))
-        if n < 7:
-            sig += "".join([", %d" % PIN_UNKNOWN] * (7 - n))
+        if n < 8:
+            sig += "".join([", %d" % PIN_UNKNOWN] * (8 - n))
         a("    {")
         a("        .id = %s, .name = %s," % (c_str(b["id"]), c_str(b["name"])))
         a("        .bus = %s, .controller = %s," % (bus, c_str(b["controller"])))
@@ -473,7 +473,7 @@ def main():
     a("    const char *id, *aliases, *controller;")
     a("    uint8_t bus;")
     a("    int16_t width, height;")
-    a("    int8_t sig[7];      /* same layout as probe_board_t */")
+    a("    int8_t sig[8];      /* same layout as probe_board_t */")
     a("    int8_t data[16];")
     a("    uint8_t data_width;")
     a("    bool swap_xy, mirror_x, mirror_y;")
@@ -490,21 +490,21 @@ def main():
         if b["bus"] not in ("spi", "i80", "parallel", "rgb"):
             continue
         sig = [int(v) for v in (b["sig"] or "").split(",")] if b["sig"] else []
-        sig += [PIN_UNKNOWN] * (7 - len(sig))
+        sig += [PIN_UNKNOWN] * (8 - len(sig))
         a("    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d, %s, %s, %s}," % (
             c_str(b["id"]), c_str("verified from schematic"),
             c_str(b["controller"]),
             {"spi": "BUS_SPI", "i80": "BUS_I80", "parallel": "BUS_I80",
              "rgb": "BUS_RGB"}[b["bus"]],
             b["w"], b["h"],
-            ", ".join(str(v) for v in sig[:7]),
+            ", ".join(str(v) for v in sig[:8]),
             ", ".join(str(x) for x in b["data"]), b["dwidth"],
             *("true" if b["rot"].get(k) else "false"
               for k in ("swap_xy", "mirror_x", "mirror_y"))))
         norm = lambda v: -1 if v < 0 else v
         own_wirings.add((
             {"spi": "spi", "i80": "i80", "parallel": "i80", "rgb": "rgb"}[b["bus"]],
-            tuple(norm(v) for v in sig[:7]),
+            tuple(norm(v) for v in sig[:8]),
             tuple(x for x in b["data"] if x >= 0)))
         ncand += 1
     if ref_path.exists():
@@ -514,7 +514,7 @@ def main():
             bus = panel.get("bus")
             pn = rb.get("pins") or {}
             if bus == "spi":
-                order = ["sck", "mosi", "miso", "cs", "dc", "rst", "backlight"]
+                order = ["sck", "mosi", "miso", "cs", "dc", "rst", "backlight", "busy"]
             elif bus == "i80":
                 order = ["wr", "rd", "dc", "cs", "rst", "backlight"]
             elif bus == "rgb":
@@ -523,7 +523,7 @@ def main():
                 continue
             sig = [pin(pn.get(k)) if isinstance(pn.get(k), int) else PIN_UNKNOWN
                    for k in order]
-            sig += [PIN_UNKNOWN] * (7 - len(sig))
+            sig += [PIN_UNKNOWN] * (8 - len(sig))
             data = [pin(x) for x in (pn.get("data") or []) if isinstance(x, int)]
             data = [x for x in data if x >= 0]
             # A map with no signals at all cannot be tried.

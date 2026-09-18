@@ -402,7 +402,7 @@ def main():
     check(len(rows) > 50, f"expected a corpus, found {len(rows)} candidates")
 
     for c in rows:
-        check(len(c["sig"]) == 7, f"{c['id']}: sig must have 7 slots")
+        check(len(c["sig"]) == 8, f"{c['id']}: sig must have 8 slots")
         check(len(c["data"]) == 16, f"{c['id']}: data must have 16 slots")
         check(c["dw"] <= 16, f"{c['id']}: data_width {c['dw']} exceeds the array")
         # Every declared data line must be a real pin.

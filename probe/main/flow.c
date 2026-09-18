@@ -384,9 +384,9 @@ void probe_flow_run(void)
     if (b->bus == BUS_SPI) {
         probe_emitf("{\"t\":\"config\",\"pins\":{\"sck\":%d,\"mosi\":%d,"
                     "\"miso\":%d,\"cs\":%d,\"dc\":%d,\"rst\":%d,"
-                    "\"backlight\":%d}}",
+                    "\"backlight\":%d,\"busy\":%d}}",
                     b->sig[0], b->sig[1], b->sig[2], b->sig[3],
-                    b->sig[4], b->sig[5], b->sig[6]);
+                    b->sig[4], b->sig[5], b->sig[6], b->sig[7]);
     } else {
         char d[128] = "";
         for (int i = 0; i < b->data_width && strlen(d) < sizeof(d) - 8; i++) {

@@ -230,6 +230,11 @@ void probe_release_one(int gpio);
  * handed over rather than while they are running. */
 bool probe_drive_checked(int gpio, int level);
 bool probe_pin_struck(int gpio);
+
+/* Polls a BUSY pin until it deasserts (or the real, seconds-scale HW-23 cap
+ * runs out) - a panel-refresh wait on the panels own clock, never the
+ * probe_ask() human-response timeout. busy_gpio < 0 is a no-op success. */
+bool probe_wait_busy_deassert(int busy_gpio, bool active_high);
 int  probe_panel_width(void);
 int  probe_panel_height(void);
 const struct probe_board_s *probe_panel_board(void);

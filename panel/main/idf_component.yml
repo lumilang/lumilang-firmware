@@ -5,6 +5,12 @@ dependencies:
   espressif/esp_lcd_ili9341: "^2.0.2"
   espressif/esp_lcd_touch_ft5x06: "^1.1.1"
   espressif/esp_lcd_touch_gt911: "^1.2.1"
+  # EPD (e-paper) support, HW-23 - confirmed compatible with the SSD1683
+  # controller on NM-EPD-420 (near-identical command set to SSD1681, verified
+  # in practice; see requirements/HW-23.md). The driver-selection wiring in
+  # panel_display.c for this controller is real follow-on work, not done
+  # here - this entry only confirms the dependency resolves and links.
+  espressif/esp_lcd_ssd1681: "^0.1.0"
   # Both were ESP-IDF components until 6.0 moved them to the registry
   # (docs/en/migration-guides/release-6.x/6.0/protocols.rst). Same headers,
   # same API; only where they come from changed.

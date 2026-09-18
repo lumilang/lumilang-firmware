@@ -214,7 +214,7 @@ static void synthesize(const probe_candidate_t *c, pl_chip_t chip,
     int cs_slot  = (c->bus == BUS_RGB) ? -1 : 3;
     int rst_slot = (c->bus == BUS_RGB) ? -1
                  : (c->bus == BUS_SPI) ? 5 : 4;
-    for (int k = 0; k < 7; k++) {
+    for (int k = 0; k < 8; k++) {
         int pin = c->sig[k];
         if (pin < 0 || pin > 48) {
             continue;
@@ -495,7 +495,7 @@ static void sweep(role_t bl_role, const char *what, struct tally *t)
          * on the S3 branch and are driven, ranked and searched exactly as the
          * spi and i80 maps are. */
         bool ok_s3 = true, ok_32 = true;
-        for (int k = 0; k < 7; k++) {
+        for (int k = 0; k < 8; k++) {
             int p = c->sig[k];
             if (p < 0) continue;
             ok_s3 &= !pl_pin_reserved(PL_CHIP_S3, 0, p);

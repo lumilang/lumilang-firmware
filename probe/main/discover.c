@@ -1224,9 +1224,10 @@ retry_lit:
             probe_emitf("{\"t\":\"boardfile\",\"id\":\"%s\",\"controller\":\"%s\","
                         "\"bus\":\"spi\",\"also_known_as\":\"%s\",\"sck\":%d,"
                         "\"mosi\":%d,\"miso\":%d,\"cs\":%d,\"dc\":%d,\"rst\":%d,"
-                        "\"backlight\":%d}",
+                        "\"backlight\":%d,\"busy\":%d}",
                         c->id, c->controller, c->aliases, c->sig[0], c->sig[1],
-                        c->sig[2], c->sig[3], c->sig[4], c->sig[5], c->sig[6]);
+                        c->sig[2], c->sig[3], c->sig[4], c->sig[5], c->sig[6],
+                        c->sig[7]);
         } else {
             probe_emitf("{\"t\":\"boardfile\",\"id\":\"%s\",\"controller\":\"%s\","
                         "\"bus\":\"i80\",\"also_known_as\":\"%s\",\"wr\":%d,\"rd\":%d,"

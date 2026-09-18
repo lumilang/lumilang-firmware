@@ -131,7 +131,7 @@ esp_err_t panel_config_load(panel_config_t *out)
     get_i32(h, "h", &out->height, 0);
     get_i32(h, "dw", &out->data_width, 0);
 
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 8; i++) {
         char k[8];
         snprintf(k, sizeof(k), "s%d", i);
         get_i32(h, k, &out->sig[i], -1);
@@ -248,7 +248,7 @@ esp_err_t panel_config_store(const panel_config_t *c)
     put_i32(h, "w", c->width);
     put_i32(h, "h", c->height);
     put_i32(h, "dw", c->data_width);
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 8; i++) {
         char k[8];
         snprintf(k, sizeof(k), "s%d", i);
         put_i32(h, k, c->sig[i]);

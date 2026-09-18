@@ -99,7 +99,7 @@ bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
     put_i32(h, "w", b->width);
     put_i32(h, "h", b->height);
     put_i32(h, "dw", b->data_width);
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 8; i++) {
         char k[8];
         snprintf(k, sizeof(k), "s%d", i);
         put_i32(h, k, b->sig[i]);
