@@ -228,8 +228,13 @@ class FakePort {
     this.resets = 0;             // EN releases that actually restarted it
     this.downloadBoots = 0;      // ... with IO0 held low: into the ROM loader
     this.resetsAtHandover = 0;
+    // The cable is out, or the chip re-enumerated. A port in this state does
+    // not open and its stream in flight has already failed - which is the
+    // shape the page sees, in that order, before any event reaches it.
+    this.gone = false;
   }
   async open() {
+    if (this.gone) throw new Error('The device has been lost.');
     if (this.held) throw new Error('port is held by the installer');
     if (this.open_) throw new Error('already open');
     this.open_ = true;
@@ -252,6 +257,16 @@ class FakePort {
     });
   }
   async close() { this.open_ = false; this.sim.detach(); }
+  // The cable coming out, from the page's side of it. The read in flight
+  // fails rather than ending tidily: a stream that merely completes is a
+  // reader that was cancelled, which is what an orderly release looks like,
+  // and the page has to tell those two apart.
+  unplug() {
+    this.gone = true;
+    this.open_ = false;
+    try { if (this.ctl) this.ctl.error(new Error('The device has been lost.')); } catch (e) {}
+    this.sim.detach();
+  }
   getInfo() { return this.info; }
   // The circuit as it is actually drawn, rather than "RTS falling means
   // reset". EN is pulled low when RTS is asserted and DTR is not, IO0 when
@@ -273,6 +288,79 @@ class FakePort {
     if (this.dtr && !this.rts) { this.downloadBoots++; return; }
     this.sim.reset();
   }
+}
+
+// ------------------------------------- a navigator.serial that can lose a port
+//
+// getPorts() answers a list that changes, because that is the whole of what a
+// board going away and coming back looks like from a page: it leaves the list
+// and comes back to it as a DIFFERENT object with the same getInfo(). A page
+// that kept a reference and compared by identity finds nothing that matches.
+//
+// The three ways it goes are not one event. The cable coming out revokes the
+// port and raises `disconnect`; a board resetting on its own USB peripheral
+// drops the stream and re-enumerates with nothing revoked and no event at
+// all; a board entering download mode does the first while the chip is still
+// physically there. What they share is the read in flight failing - so a page
+// that listens only for the event handles one case of three, and `dropStream`
+// is the one that catches that.
+function makeSerial(clock, sim, port, opts) {
+  const ports = [port];
+  const listeners = {};
+  const fireSerial = (ev, p) => {
+    const e = {type: ev, port: p, target: p};
+    for (const fn of listeners[ev] || []) fn(e);
+  };
+  const forget = t => { const i = ports.indexOf(t); if (i >= 0) ports.splice(i, 1); };
+
+  // A browser without Web Serial is not a browser with a broken one: the
+  // property is simply absent, which is what Firefox and Safari look like.
+  const navigator = opts.noSerial ? {} : {
+    serial: {
+      getPorts: async () => (opts.noPorts ? [] : ports.slice()),
+      requestPort: async () => ports[0] || port,
+      addEventListener: (ev, fn) => {
+        (listeners[ev] = listeners[ev] || []).push(fn);
+      },
+      removeEventListener: (ev, fn) => {
+        listeners[ev] = (listeners[ev] || []).filter(f => f !== fn);
+      },
+    },
+  };
+
+  const link = {
+    // The cable comes out: the stream fails, the port stops opening, the
+    // browser drops it from getPorts() and only then raises `disconnect`.
+    async unplug(p) {
+      const t = p || port;
+      t.unplug();
+      forget(t);
+      await clock.advance(1);
+      fireSerial('disconnect', t);
+      await clock.advance(1);
+    },
+    // The same, with no event at all.
+    async dropStream(p) {
+      const t = p || port;
+      t.unplug();
+      forget(t);
+      await clock.advance(1);
+    },
+    // The board comes back. `same: true` is the same port object returning,
+    // which is what a board with a separate USB bridge does - the bridge
+    // never went away. The default is the harder and more common case.
+    async replug(o = {}) {
+      const p2 = o.same
+        ? Object.assign(port, {gone: false})
+        : new FakePort(sim, {info: o.info || port.info, autoReset: port.autoReset});
+      if (!ports.includes(p2)) ports.push(p2);
+      await clock.advance(1);
+      fireSerial('connect', p2);
+      await clock.advance(1);
+      return p2;
+    },
+  };
+  return {navigator, ports, fireSerial, link};
 }
 
 // ------------------------------------------------------------------ the probe
@@ -556,14 +644,7 @@ function loadPage(opts = {}) {
   const sim = opts.sim || new ProbeSim(clock, opts.probe || {});
   const port = new FakePort(sim, Object.assign({held: !!opts.portHeld},
                                                opts.port || {}));
-  // A browser without Web Serial is not a browser with a broken one: the
-  // property is simply absent, which is what Firefox and Safari look like.
-  const navigator = opts.noSerial ? {} : {
-    serial: {
-      getPorts: async () => (opts.noPorts ? [] : [port]),
-      requestPort: async () => port,
-    },
-  };
+  const {navigator, ports, fireSerial, link} = makeSerial(clock, sim, port, opts);
 
   const RealDate = Date;
   function FakeDate(...a) { return a.length ? new RealDate(...a) : new RealDate(clock.EPOCH + clock.now); }
@@ -633,6 +714,10 @@ function loadPage(opts = {}) {
     },
     click(id) { const el = $(id); if (!el) return false; el.click(); return true; },
     async attach() { $('justConnect').click(); await clock.advance(1); },
+
+    ports,
+    fireSerial,
+    ...link,
     // A whole install, in the order esp-web-tools 10.4.0 performs one: the
     // button is pressed, a dialog appears and takes the port, the write
     // finishes, the installer hard-resets the board over RTS and lets go, and

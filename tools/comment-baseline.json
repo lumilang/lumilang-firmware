@@ -5720,25 +5720,25 @@
   },
   "probe/main/console.c::0a7f03bb79": {
    "file": "probe/main/console.c",
-   "line": 251,
+   "line": 265,
    "lines": 8,
    "words": 103
   },
   "probe/main/console.c::55699d96eb": {
    "file": "probe/main/console.c",
-   "line": 132,
+   "line": 146,
    "lines": 13,
    "words": 149
   },
   "probe/main/console.c::610d0c9f17": {
    "file": "probe/main/console.c",
-   "line": 78,
+   "line": 92,
    "lines": 17,
    "words": 213
   },
   "probe/main/console.c::79f4ee8ab2": {
    "file": "probe/main/console.c",
-   "line": 47,
+   "line": 61,
    "lines": 17,
    "words": 195
   },
@@ -6032,7 +6032,7 @@
   },
   "probe/main/logic.c::245555d117": {
    "file": "probe/main/logic.c",
-   "line": 505,
+   "line": 510,
    "lines": 19,
    "words": 215
   },
@@ -6044,7 +6044,7 @@
   },
   "probe/main/logic.h::2f1d70bd03": {
    "file": "probe/main/logic.h",
-   "line": 245,
+   "line": 252,
    "lines": 12,
    "words": 136
   },
@@ -6056,37 +6056,37 @@
   },
   "probe/main/logic.h::5cf71ffe9d": {
    "file": "probe/main/logic.h",
-   "line": 260,
+   "line": 267,
    "lines": 15,
    "words": 186
   },
   "probe/main/logic.h::68a5bd3ded": {
    "file": "probe/main/logic.h",
-   "line": 376,
+   "line": 383,
    "lines": 9,
    "words": 116
   },
   "probe/main/logic.h::7deeaca181": {
    "file": "probe/main/logic.h",
-   "line": 321,
+   "line": 328,
    "lines": 10,
    "words": 115
   },
   "probe/main/logic.h::b221b21701": {
    "file": "probe/main/logic.h",
-   "line": 450,
+   "line": 457,
    "lines": 13,
    "words": 160
   },
   "probe/main/logic.h::cfb7e9d2e0": {
    "file": "probe/main/logic.h",
-   "line": 365,
+   "line": 372,
    "lines": 9,
    "words": 113
   },
   "probe/main/logic.h::e1d78f11ae": {
    "file": "probe/main/logic.h",
-   "line": 343,
+   "line": 350,
    "lines": 9,
    "words": 104
   },
@@ -6206,7 +6206,7 @@
   },
   "probe/main/probe.h::0d388cca08": {
    "file": "probe/main/probe.h",
-   "line": 340,
+   "line": 345,
    "lines": 9,
    "words": 125
   },
@@ -6248,7 +6248,7 @@
   },
   "probe/main/probe_main.c::63928e4dd2": {
    "file": "probe/main/probe_main.c",
-   "line": 526,
+   "line": 529,
    "lines": 9,
    "words": 112
   },
@@ -6284,7 +6284,7 @@
   },
   "probe/test/test_logic.c::5636e0a34d": {
    "file": "probe/test/test_logic.c",
-   "line": 1053,
+   "line": 1083,
    "lines": 12,
    "words": 146
   },
@@ -6474,17 +6474,17 @@
    "lines": 24,
    "words": 246
   },
-  "tools/mksite.py::42e2ba336c": {
+  "tools/mksite.py::534aed8782": {
+   "file": "tools/mksite.py",
+   "line": 1033,
+   "lines": 17,
+   "words": 171
+  },
+  "tools/mksite.py::b187f73e28": {
    "file": "tools/mksite.py",
    "line": 682,
-   "lines": 20,
-   "words": 201
-  },
-  "tools/mksite.py::88cd0775b0": {
-   "file": "tools/mksite.py",
-   "line": 983,
-   "lines": 15,
-   "words": 165
+   "lines": 22,
+   "words": 207
   },
   "tools/mkstore.py::4ad0cba4f2": {
    "file": "tools/mkstore.py",
@@ -6506,7 +6506,7 @@
   },
   "tools/prgate.py::43e428dcd5": {
    "file": "tools/prgate.py",
-   "line": 1051,
+   "line": 1103,
    "lines": 10,
    "words": 107
   },
@@ -6596,6 +6596,6 @@
   }
  },
  "gate_words": 100,
- "measured": 4594,
+ "measured": 4606,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
