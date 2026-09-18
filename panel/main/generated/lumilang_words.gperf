@@ -24,6 +24,7 @@ styles, LUMIK_STYLES, LUMIVV_FREE, 0x00000000u
 root, LUMIK_ROOT, LUMIVV_FREE, 0x00000000u
 bleed, LUMIK_BLEED, LUMIVV_FREE, 0x00000000u
 layers, LUMIK_LAYERS, LUMIVV_FREE, 0x00000000u
+still, LUMIK_STILL, LUMIVV_FREE, 0x00000000u
 anchor, LUMIK_ANCHOR, LUMIVV_FREE, 0x00000000u
 dismiss, LUMIK_DISMISS, LUMIVV_FREE, 0x00000000u
 hidden, LUMIK_HIDDEN, LUMIVV_FREE, 0x00000000u
@@ -39,7 +40,7 @@ bg, LUMIK_BG, LUMIVV_BG, 0x00040020u
 color, LUMIK_COLOR, LUMIVV_COLOR, 0x00040000u
 border, LUMIK_BORDER, LUMIVV_BORDER, 0x00040000u
 border_w, LUMIK_BORDER_W, LUMIVV_FREE, 0x00000000u
-radius, LUMIK_RADIUS, LUMIVV_FREE, 0x00000000u
+radius, LUMIK_RADIUS, LUMIVV_RADIUS, 0x00040000u
 pad, LUMIK_PAD, LUMIVV_FREE, 0x00000000u
 font, LUMIK_FONT, LUMIVV_FREE, 0x00000000u
 opa, LUMIK_OPA, LUMIVV_OPA, 0x00040000u
@@ -50,8 +51,8 @@ arc_from, LUMIK_ARC_FROM, LUMIVV_FREE, 0x00000000u
 arc_to, LUMIK_ARC_TO, LUMIVV_FREE, 0x00000000u
 arc_knob, LUMIK_ARC_KNOB, LUMIVV_FREE, 0x00000000u
 arc_mode, LUMIK_ARC_MODE, LUMIVV_FREE, 0x00000000u
-line_color, LUMIK_LINE_COLOR, LUMIVV_FREE, 0x00000000u
-line_w, LUMIK_LINE_W, LUMIVV_FREE, 0x00000000u
+line_color, LUMIK_LINE_COLOR, LUMIVV_LINE_COLOR, 0x00040000u
+line_w, LUMIK_LINE_W, LUMIVV_LINE_W, 0x00040000u
 w, LUMIK_W, LUMIVV_FREE, 0x00000000u
 h, LUMIK_H, LUMIVV_FREE, 0x00000000u
 min_w, LUMIK_MIN_W, LUMIVV_FREE, 0x00000000u
@@ -207,6 +208,7 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_ROOT] = "root",
     [LUMIK_BLEED] = "bleed",
     [LUMIK_LAYERS] = "layers",
+    [LUMIK_STILL] = "still",
     [LUMIK_ANCHOR] = "anchor",
     [LUMIK_DISMISS] = "dismiss",
     [LUMIK_HIDDEN] = "hidden",
@@ -403,6 +405,9 @@ static const char *const lumilang_value_names[LUMIVV__COUNT] = {
     [LUMIVV_COLOR] = "color",
     [LUMIVV_OPA] = "opa",
     [LUMIVV_BORDER] = "border",
+    [LUMIVV_RADIUS] = "radius",
+    [LUMIVV_LINE_COLOR] = "line_color",
+    [LUMIVV_LINE_W] = "line_w",
 };
 
 /* Which vocabulary each key draws its words from. */
@@ -413,6 +418,7 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_ROOT] = 0,
     [LUMIK_BLEED] = 0,
     [LUMIK_LAYERS] = 0,
+    [LUMIK_STILL] = 0,
     [LUMIK_ANCHOR] = 2,
     [LUMIK_DISMISS] = 3,
     [LUMIK_HIDDEN] = 0,

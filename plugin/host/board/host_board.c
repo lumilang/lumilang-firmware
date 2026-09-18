@@ -258,6 +258,13 @@ bool panel_orient_current(bool *swap_xy, bool *mirror_x, bool *mirror_y)
     return true;
 }
 
+/* A host window is never e-paper; the display class a render is held to
+ * comes from LUMILANG_THEME_DISPLAY (lumilang_theme.c), not from the port. */
+bool panel_display_is_epd(void)
+{
+    return false;
+}
+
 void panel_display_backlight(bool on)
 {
     if (on != s_backlight) {

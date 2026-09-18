@@ -493,6 +493,7 @@ void lv_obj_set_style_length(lv_obj_t *o, int32_t v, lv_style_selector_t s)
 int32_t lv_obj_get_style_length(const lv_obj_t *o, lv_style_selector_t s)
 { (void) s; return o ? o->style_length : 0; }
 void lv_obj_set_style_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+lv_opa_t lv_obj_get_style_opa(const lv_obj_t *o, lv_style_selector_t s) { (void) o; (void) s; return LV_OPA_COVER; }
 void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s) { (void) o; (void) r; (void) s; }
 void lv_obj_set_style_shadow_width(lv_obj_t *o, int32_t w, lv_style_selector_t s) { (void) o; (void) w; (void) s; }
 void lv_obj_set_style_pad_column(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
@@ -557,13 +558,23 @@ void lv_style_transition_dsc_init(lv_style_transition_dsc_t *d, const lv_style_p
 {
     if (!d) return;
     d->props = props;
-    d->path_cb = path;
+    d->path_xcb = path;
     d->time = time;
     d->delay = delay;
     d->user_data = user_data;
 }
 
+int32_t lv_anim_path_linear(const lv_anim_t *a) { (void) a; return 0; }
+int32_t lv_anim_path_ease_in(const lv_anim_t *a) { (void) a; return 0; }
 int32_t lv_anim_path_ease_out(const lv_anim_t *a) { (void) a; return 0; }
+int32_t lv_anim_path_ease_in_out(const lv_anim_t *a) { (void) a; return 0; }
+void lv_anim_set_path_cb(lv_anim_t *a, lv_anim_path_cb_t path_cb) { (void) a; (void) path_cb; }
+bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) exec_cb; return false; }
+lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) exec_cb; return NULL; }
+uint32_t lv_tick_get(void) { return 0; }
+void lv_anim_set_delay(lv_anim_t *a, uint32_t delay) { (void) a; (void) delay; }
+uint32_t lv_obj_get_index(const lv_obj_t *o) { (void) o; return 0; }
+int32_t lv_anim_path_step(const lv_anim_t *a) { (void) a; return 0; }
 
 /* @req UI-28 - real enough for arc_animate_to() (lumilang.c) to compile and run
  * against, not a timer-driven reimplementation - see lvgl.h's own comment on

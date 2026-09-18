@@ -51,6 +51,7 @@ SOURCES = [
     ROOT / "panel" / "main" / "generated" / "lumilang_words.c",
     ROOT / "panel" / "main" / "generated" / "lumilang_value.c",
     ROOT / "panel" / "main" / "theme" / "lumilang_theme.c",
+    ROOT / "panel" / "main" / "theme" / "lumilang_motion.c",
 ]
 
 INCLUDES = [

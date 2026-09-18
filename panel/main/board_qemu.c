@@ -223,3 +223,9 @@ bool panel_orient_current(bool *swap_xy, bool *mirror_x, bool *mirror_y)
     (void) mirror_y;
     return false;
 }
+
+/* The emulated panel is never an EPD. @req UI-35 */
+bool panel_display_is_epd(void)
+{
+    return false;
+}

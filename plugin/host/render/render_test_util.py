@@ -3,9 +3,13 @@ tier 2's real-LVGL `render` binary for `clock-faces` the ordinary way, so
 these tests never drift from what `harness.py render` itself links.
 Factored out once a second `test_*_anim.py` file needed the identical
 eight lines (test_arc_anim.py's own precedent for pulling out shared code
-once a second caller exists, applied to itself)."""
+once a second caller exists, applied to itself). The `--raw` framebuffer
+helpers moved here the same way, when a third test needed them."""
 import subprocess
 import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent.parent
 
 
 def clock_faces_render_binary(root, size):
@@ -22,3 +26,36 @@ def clock_faces_render_binary(root, size):
     if not exe.exists():
         sys.exit(f"expected binary not found: {exe}")
     return exe
+
+
+def read_rgb(path, w, h):
+    """The w*h*3 RGB888 bytes `--raw` wrote - plain file I/O, no PNG decoder
+    (a tinylab's python3 has no PIL)."""
+    data = path.read_bytes()
+    expect = w * h * 3
+    if len(data) != expect:
+        sys.exit(f"{path}: {len(data)} bytes, expected {expect}")
+    return data
+
+
+def render_raw(exe, tmp, name, doc, w, h, args):
+    """One `render --raw` of `doc` at w x h with `args` appended; the frame."""
+    prefix = Path(tmp) / name
+    cmd = [str(exe), "--size", f"{w}x{h}", "--doc", str(doc)] + list(args) \
+        + ["--raw", str(prefix), "--no-tree"]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"render --raw ({name}): exit {r.returncode}\n{r.stdout}\n{r.stderr}")
+    return read_rgb(Path(f"{prefix}-{w}x{h}.rgb"), w, h)
+
+
+def differing_pixels(a, b, w, h):
+    """(x,y) set where two same-size RGB888 buffers disagree."""
+    out = set()
+    for y in range(h):
+        row = y * w * 3
+        for x in range(w):
+            o = row + x * 3
+            if a[o:o + 3] != b[o:o + 3]:
+                out.add((x, y))
+    return out

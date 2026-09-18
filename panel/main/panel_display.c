@@ -254,6 +254,11 @@ static bool s_flush_async;
  * number: one true answer, asked in more than one place. */
 static bool s_is_epd;
 
+bool panel_display_is_epd(void)
+{
+    return s_is_epd;
+}
+
 /* @req HW-15
  *
  * Whether a flush can go to the bus in transfers that each fit a single DMA

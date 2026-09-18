@@ -94,18 +94,30 @@ typedef void (*lv_anim_exec_xcb_t)(void *var, int32_t value);
 typedef struct {
     void *var;
     lv_anim_exec_xcb_t exec_cb;
-    int32_t start_value, end_value;
+    int32_t start_value, end_value, current_value;
     uint32_t duration;
 } lv_anim_t;
 
 typedef int32_t (*lv_anim_path_cb_t)(const lv_anim_t *a);
+int32_t lv_anim_path_linear(const lv_anim_t *a);
+int32_t lv_anim_path_ease_in(const lv_anim_t *a);
 int32_t lv_anim_path_ease_out(const lv_anim_t *a);
+int32_t lv_anim_path_ease_in_out(const lv_anim_t *a);
 
 void lv_anim_init(lv_anim_t *a);
 void lv_anim_set_var(lv_anim_t *a, void *var);
 void lv_anim_set_exec_cb(lv_anim_t *a, lv_anim_exec_xcb_t exec_cb);
 void lv_anim_set_values(lv_anim_t *a, int32_t start, int32_t end);
 void lv_anim_set_duration(lv_anim_t *a, uint32_t duration);
+void lv_anim_set_path_cb(lv_anim_t *a, lv_anim_path_cb_t path_cb);
+/* Nothing here ever runs, so there is never one to delete: always false. */
+bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb);
+/* Nothing here ever runs, so there is never one to find: always NULL. */
+lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb);
+uint32_t lv_tick_get(void);
+void lv_anim_set_delay(lv_anim_t *a, uint32_t delay);
+uint32_t lv_obj_get_index(const lv_obj_t *o);
+int32_t lv_anim_path_step(const lv_anim_t *a);
 /* Real LVGL's early_apply (default on) calls exec_cb(var, start_value) the
  * moment an animation starts, before any time has passed - so the widget is
  * wherever the animation is ABOUT to leave from, never behind. Modelled
@@ -115,11 +127,13 @@ void lv_anim_set_duration(lv_anim_t *a, uint32_t duration);
  * a_patched_render_charges_the_pool_nothing(), moves a bar, not an arc). */
 void lv_anim_start(lv_anim_t *a);
 
+/* LVGL's own field order (lv_style.h), so a descriptor written as a constant
+ * initialiser in lumilang.c means the same thing here and on the target. */
 typedef struct {
     const lv_style_prop_t *props;
-    uint32_t time, delay;
-    lv_anim_path_cb_t path_cb;
     void *user_data;
+    lv_anim_path_cb_t path_xcb;
+    uint32_t time, delay;
 } lv_style_transition_dsc_t;
 
 typedef struct {
@@ -188,6 +202,9 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_STYLE_TEXT_COLOR    2
 #define LV_STYLE_OPA           3
 #define LV_STYLE_BORDER_COLOR  4
+#define LV_STYLE_RADIUS        5
+#define LV_STYLE_LINE_COLOR    6
+#define LV_STYLE_LINE_WIDTH    7
 
 #define LV_PART_MAIN        0x000000u
 #define LV_PART_SCROLLBAR   0x010000u
@@ -356,6 +373,7 @@ void lv_obj_set_style_length(lv_obj_t *o, int32_t v, lv_style_selector_t s);
  * real crash was. */
 int32_t lv_obj_get_style_length(const lv_obj_t *o, lv_style_selector_t s);
 void lv_obj_set_style_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s);
+lv_opa_t lv_obj_get_style_opa(const lv_obj_t *o, lv_style_selector_t s);
 void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s);
 void lv_obj_set_style_shadow_width(lv_obj_t *o, int32_t w, lv_style_selector_t s);
 void lv_obj_set_style_pad_all(lv_obj_t *o, int32_t v, lv_style_selector_t s);

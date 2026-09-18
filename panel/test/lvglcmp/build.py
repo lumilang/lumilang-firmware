@@ -105,13 +105,15 @@ def _luminode(d):
 
 ARMS = {
     "lumilang": lambda cj: [HERE / "arm_lumilang.c", MAIN / "lumilang.c",
-                         THEME / "lumilang_theme.c"] + _luminode(MAIN) + LUMILANG_FONTS,
+                         THEME / "lumilang_theme.c", THEME / "lumilang_motion.c"]
+                        + _luminode(MAIN) + LUMILANG_FONTS,
     "raw":   lambda cj: [HERE / "arm_raw.c"] + RAW_FONTS,
 }
 if FASTPATH:
     ARMS["fastpath"] = (lambda cj: [HERE / "arm_lumilang.c",
                                     Path(FASTPATH) / "lumilang.c",
-                                    THEME / "lumilang_theme.c", cj / "cJSON.c"]
+                                    THEME / "lumilang_theme.c", THEME / "lumilang_motion.c",
+                                    cj / "cJSON.c"]
                         + ([f for f in _luminode(FASTPATH) if f.exists()])
                         + LUMILANG_FONTS)
 

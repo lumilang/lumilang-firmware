@@ -155,3 +155,4 @@ plugin/host/build/
 
 # The os-e2e job writes about 6 MB of screenshots and dumps here.
 artifacts/
+.ruff_cache/

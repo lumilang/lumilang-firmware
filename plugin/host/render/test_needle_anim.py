@@ -34,15 +34,14 @@ shows the hand somewhere between those two positions, so its mid-sweep
 pixels must fall inside that envelope; the pre-fix bug put them at 6
 o'clock, nowhere near it.
 """
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from render_test_util import clock_faces_render_binary  # noqa: E402
+from render_test_util import (ROOT, clock_faces_render_binary,  # noqa: E402
+                              differing_pixels, render_raw)
 
-ROOT = Path(__file__).resolve().parent.parent.parent.parent
 RECEDE = ROOT / "plugin" / "plugins" / "clock-faces" / "recede.lumi.json"
 W, H = 320, 240
 MARGIN = 3  # px of anti-aliasing slack around the envelope
@@ -55,37 +54,15 @@ BLANK_STATE = ('{"time":"10:20","note":"","lost":1,"ss":59,"mm_n":20,'
                '"hh_n":10,"h12m":620}')
 
 
-def read_rgb(path):
-    data = path.read_bytes()
-    expect = W * H * 3
-    if len(data) != expect:
-        sys.exit(f"{path}: {len(data)} bytes, expected {expect}")
-    return data
-
-
-def render_raw(exe, tmp, name, state, again_state=None, tick=1):
-    prefix = Path(tmp) / name
-    args = [str(exe), "--size", f"{W}x{H}", "--doc", str(RECEDE),
-            "--state", state]
+def render_recede(exe, tmp, name, state, again_state=None, tick=1):
+    args = ["--state", state]
     if again_state is not None:
         args += ["--again", "--again-state", again_state]
-    args += ["--tick", str(tick), "--raw", str(prefix), "--no-tree"]
-    r = subprocess.run(args, capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit(f"render --raw ({name}): exit {r.returncode}\n{r.stdout}\n{r.stderr}")
-    return read_rgb(Path(f"{prefix}-{W}x{H}.rgb"))
+    return render_raw(exe, tmp, name, RECEDE, W, H, args + ["--tick", str(tick)])
 
 
-def differing_pixels(a, b):
-    """(x,y) set where two same-size RGB888 buffers disagree."""
-    out = set()
-    for y in range(H):
-        row = y * W * 3
-        for x in range(W):
-            o = row + x * 3
-            if a[o:o + 3] != b[o:o + 3]:
-                out.add((x, y))
-    return out
+def needle_pixels(blank, frame):
+    return differing_pixels(blank, frame, W, H)
 
 
 def dilate(pts, margin):
@@ -103,18 +80,18 @@ def main():
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
 
     with tempfile.TemporaryDirectory() as tmp:
-        blank = render_raw(exe, tmp, "blank", BLANK_STATE)
-        before = render_raw(exe, tmp, "before", BEFORE_STATE)
-        after = render_raw(exe, tmp, "after", AFTER_STATE)
+        blank = render_recede(exe, tmp, "blank", BLANK_STATE)
+        before = render_recede(exe, tmp, "before", BEFORE_STATE)
+        after = render_recede(exe, tmp, "after", AFTER_STATE)
         # The thing under test: the SAME transition, but reached by
         # retargeting the running sweep, sampled mid-flight and near the end.
-        mid = render_raw(exe, tmp, "mid", BEFORE_STATE, again_state=AFTER_STATE, tick=500)
-        settled = render_raw(exe, tmp, "settled", BEFORE_STATE, again_state=AFTER_STATE, tick=999)
+        mid = render_recede(exe, tmp, "mid", BEFORE_STATE, again_state=AFTER_STATE, tick=500)
+        settled = render_recede(exe, tmp, "settled", BEFORE_STATE, again_state=AFTER_STATE, tick=999)
 
     fails = 0
 
-    before_needle = differing_pixels(blank, before)
-    after_needle = differing_pixels(blank, after)
+    before_needle = needle_pixels(blank, before)
+    after_needle = needle_pixels(blank, after)
     if not before_needle or not after_needle:
         print("FAIL: hiding the hands (lost=1) changed nothing, or neither "
               "resting state drew a needle - this test's own fixtures are "
@@ -125,7 +102,7 @@ def main():
 
     sweep_frames = (("mid (t=500ms)", mid), ("settled (t=999ms)", settled))
     for label, frame in sweep_frames:
-        needle_now = differing_pixels(blank, frame)
+        needle_now = needle_pixels(blank, frame)
         outside = needle_now - envelope
         if outside:
             print(f"FAIL: the {label} frame draws the sechand needle at "

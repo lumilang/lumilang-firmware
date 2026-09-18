@@ -21,6 +21,7 @@
 #include "lvgl.h"
 
 #include "lumilang.h"
+#include "theme/lumilang_theme.h"
 #include "panel.h"
 #include "store_url.h"
 #include "navbar.h"
@@ -71,6 +72,25 @@ __attribute__((weak)) void cap_store_provide(
 /* LumiLang reports an emit; the core hands it to whichever plugin owns the
  * screen. The renderer stays ignorant of plugins and the plugin stays ignorant
  * of the renderer, which is the only reason either can be tested alone. */
+static void on_emit(const char *verb, const char *from);
+static void theme_for_glass(void);
+
+/* What the renderer needs from the panel once the display is up. */
+static void lumilang_hooks(void)
+{
+    lumilang_set_emit_cb(on_emit);
+    theme_for_glass();
+}
+
+/* An EPD refresh holds BUSY for seconds (HW-23): the grey class snaps every
+ * role and draws no ambient kind. @req UI-35 */
+static void theme_for_glass(void)
+{
+    if (!panel_display_is_epd()) return;
+    const lumilang_theme_cfg_t *tc = lumilang_theme_cfg();
+    lumilang_theme_set(tc->direction, tc->seed, tc->mode, LUMILANG_DISPLAY_GREY, tc->palette);
+}
+
 static void on_emit(const char *verb, const char *from)
 {
     (void) from;
@@ -581,7 +601,7 @@ void app_main(void)
     panel_idle_begin(&cfg);
 #endif
 
-    lumilang_set_emit_cb(on_emit);
+    lumilang_hooks();
     plug_set_render(render);
 
     /* The control channel, on every backend, before the LVGL task exists.
