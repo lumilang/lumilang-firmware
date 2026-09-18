@@ -336,6 +336,11 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply);
  * anything that asks a question can do so without racing the dispatcher for
  * the answer. NULL to just take commands. */
 void probe_console_start(void (*on_ready)(void));
+/* True once a complete line has been read off real UART0, this boot - see
+ * pl_native_usb_relaxed() in logic.h for why this matters. Never true on
+ * classic ESP32 builds by way of being irrelevant there (pl_pin_reserved()
+ * never reserved 19/20 on that chip in the first place). */
+bool probe_console_uart0_input_seen(void);
 
 /* Say where the run is and what it is waiting on, without changing either.
  *

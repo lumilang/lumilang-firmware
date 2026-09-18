@@ -208,6 +208,9 @@ bool probe_pin_is_dangerous(int gpio)
 #if CONFIG_IDF_TARGET_ESP32
     pkg = esp_efuse_get_pkg_ver();
 #endif
+    if (pl_native_usb_relaxed(probe_console_uart0_input_seen(), gpio)) {
+        return false;
+    }
     return pl_pin_reserved(probe_chip_kind(), pkg, gpio);
 }
 

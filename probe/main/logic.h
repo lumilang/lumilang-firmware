@@ -205,6 +205,13 @@ pl_agree_t pl_candidate_agrees(pl_bus_t cand_bus, int cand_w, int cand_h,
 
 bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio);
 
+/* Native USB D-/D+ (19/20) stay reserved chip-wide (pl_pin_reserved above)
+ * except for one narrow, session-scoped case: once real input has arrived
+ * over UART0 this boot, a bridge chip is proven to exist, so 19/20 no
+ * longer need protecting. Kept apart from pl_pin_reserved() so that stays
+ * pure over chip identity alone - PROBING.md 3.3 has the rest. */
+bool pl_native_usb_relaxed(bool uart0_input_seen, int gpio);
+
 /* Why a candidate cannot be this board. */
 typedef enum {
     PL_FIT_OK = 0,

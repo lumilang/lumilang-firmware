@@ -270,6 +270,11 @@ bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio)
     return false;
 }
 
+bool pl_native_usb_relaxed(bool uart0_input_seen, int gpio)
+{
+    return uart0_input_seen && (gpio == 19 || gpio == 20);
+}
+
 bool pl_measured_loaded(const char *state)
 {
     if (!state) {

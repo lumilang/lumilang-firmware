@@ -148,6 +148,34 @@ board's GT911-on-19/20 touch auto-identification (`dis08070h.yml`, currently
 INERT, not live in the active corpus) — a human can still record that pin
 map by hand, same as any other unconfirmed lead, per §3.4 below.
 
+Blocking the pins was only half of what a board like NM-EPD-420 needed:
+`console.c` read operator input from real UART0 alone (`uart_read_bytes
+(UART_NUM_0, ...)`), never from `usb_serial_jtag` - so a board with no
+UART bridge could see the probe's output over its one cable but never
+send it anything back, not even `!sync`. `console.c` now runs a second
+reader task on `usb_serial_jtag_read_bytes()` alongside the UART0 one,
+both feeding the same command queue. That also makes the 19/20
+reservation liftable for real, not just in theory: the first line ever
+read off UART0 this boot (`looks_typed()` - printable characters only,
+so noise on a floating, unconnected UART0 pin cannot pass for one) is
+hard, current-session proof a UART bridge genuinely exists, and
+`pl_native_usb_relaxed()` (`logic.h`) lets `probe_pin_is_dangerous()`
+stop refusing 19/20 for the rest of that session from that point on.
+Input over native USB instead proves the opposite and changes nothing -
+the chip-wide default holds. Real UART0 evidence never expires mid-
+session and is never presumed before it is observed: every reset starts
+back at reserved, because nothing survives a reset to say otherwise.
+
+**What is proven here and what is not.** `pl_native_usb_relaxed()`'s
+decision logic is host-tested (`test_logic.c`); the driver install and
+both reader tasks build clean for esp32 and esp32s3. Neither of those
+proves the read side works on real silicon - this project has no QEMU
+boot path for probe at all (`esp32-sim` covers panel/'s ESP32-C3 only),
+so whether `usb_serial_jtag_driver_install()` coexists cleanly with the
+existing secondary-console output path, and whether an operator's
+keystrokes actually arrive, is unverified until it runs on a real
+NM-EPD-420 or TRMNL-OG-75.
+
 ### 3.4 A finger is an instrument
 
 Any pin whose level changes while the panel is held is wired to the touch

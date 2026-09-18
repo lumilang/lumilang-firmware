@@ -28,6 +28,9 @@
 
 #include "driver/gpio.h"
 #include "driver/uart.h"
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "driver/usb_serial_jtag.h"
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -43,6 +46,17 @@
 #define MENU_TIMEOUT_MS 300000
 
 static QueueHandle_t s_lines;
+/* Set once, the first time a real line is read off UART0 - see
+ * probe_console_uart0_input_seen() below and pl_native_usb_relaxed() in
+ * logic.h for why. Never cleared: it answers "has this been proven true
+ * yet this boot", and a chip reset (the only way this process restarts)
+ * already zeroes it for free. */
+static bool s_uart0_input_seen = false;
+
+bool probe_console_uart0_input_seen(void)
+{
+    return s_uart0_input_seen;
+}
 
 /* The one word a host may send at any moment without it being mistaken for an
  * answer.
@@ -674,6 +688,51 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
 
 /* ---- the interaction loop ---------------------------------------------- */
 
+/* True for a line worth trusting as real UART0 evidence - see
+ * s_uart0_input_seen above. A floating RX pin (nothing physically wired to
+ * it, which is exactly the state UART0 is in on a native-USB-only board)
+ * can pick up noise and occasionally frame something that looks like a
+ * byte; requiring every character to be printable ASCII is cheap and makes
+ * that far less likely to pass for a real line than actual typed input,
+ * which always is. An empty line (bare Enter) still counts - that is
+ * deliberate operator action, not noise. */
+static bool looks_typed(const char *line)
+{
+    for (const char *p = line; *p; p++) {
+        if (!isprint((unsigned char) *p)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Shared by both reader tasks below - a UART0 byte and a native-USB byte
+ * differ only in which driver call fetched them and whether they count as
+ * UART0 evidence; assembling a line and deciding what to do with it is the
+ * same either way, which is what jscpd flagged as a straight copy when this
+ * was written out twice. */
+static void feed_byte(char *line, size_t *len, uint8_t ch, bool is_uart0)
+{
+    if (ch == '\r') {
+        return;
+    }
+    if (ch == '\n') {
+        line[*len] = '\0';
+        /* Trailing spaces are the difference between a command working and
+         * a baffling "unknown command" after a paste. */
+        while (*len && line[*len - 1] == ' ') {
+            line[--*len] = '\0';
+        }
+        if (is_uart0 && !s_uart0_input_seen && looks_typed(line)) {
+            s_uart0_input_seen = true;
+        }
+        xQueueSend(s_lines, line, 0);
+        *len = 0;
+    } else if (*len < PROBE_LINE_MAX - 1) {
+        line[(*len)++] = (char) ch;
+    }
+}
+
 static void reader_task(void *arg)
 {
     (void) arg;
@@ -682,26 +741,35 @@ static void reader_task(void *arg)
 
     for (;;) {
         uint8_t ch;
-        if (uart_read_bytes(CTRL_UART, &ch, 1, portMAX_DELAY) != 1) {
-            continue;
-        }
-        if (ch == '\r') {
-            continue;
-        }
-        if (ch == '\n') {
-            line[len] = '\0';
-            /* Trailing spaces are the difference between a command working and
-             * a baffling "unknown command" after a paste. */
-            while (len && line[len - 1] == ' ') {
-                line[--len] = '\0';
-            }
-            xQueueSend(s_lines, line, 0);
-            len = 0;
-        } else if (len < PROBE_LINE_MAX - 1) {
-            line[len++] = (char) ch;
+        if (uart_read_bytes(CTRL_UART, &ch, 1, portMAX_DELAY) == 1) {
+            feed_byte(line, &len, ch, true);
         }
     }
 }
+
+#if CONFIG_IDF_TARGET_ESP32S3
+/* The other channel - a board wired straight to the chip's native USB
+ * (NM-EPD-420, TRMNL-OG-75, no bridge chip on UART0 at all) has no other
+ * way for an operator to ever send this firmware anything. Feeds the same
+ * s_lines queue: the dispatcher does not care which physical wire a
+ * command arrived on. is_uart0 is always false here - input over this
+ * channel proves nothing about whether a UART bridge exists, so it must
+ * never relax the 19/20 reservation; only real UART0 evidence may do
+ * that. */
+static void reader_task_usb(void *arg)
+{
+    (void) arg;
+    static char line[PROBE_LINE_MAX];
+    size_t len = 0;
+
+    for (;;) {
+        uint8_t ch;
+        if (usb_serial_jtag_read_bytes(&ch, 1, portMAX_DELAY) == 1) {
+            feed_byte(line, &len, ch, false);
+        }
+    }
+}
+#endif
 
 static void interaction_task(void *arg)
 {
@@ -732,6 +800,22 @@ void probe_console_start(void (*on_ready)(void))
         return;
     }
     xTaskCreate(reader_task, "probe_rx", 3072, NULL, 5, NULL);
+#if CONFIG_IDF_TARGET_ESP32S3
+    /* Additive and allowed to fail quietly: UART0 above stays required,
+     * this is the read half a native-USB-only board (NM-EPD-420,
+     * TRMNL-OG-75) needs to be interactive at all - PROBING.md 3.3 has why
+     * nothing else installs this driver today and why checking first is
+     * free. */
+    usb_serial_jtag_driver_config_t usb_cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    if (usb_serial_jtag_is_driver_installed()
+        || usb_serial_jtag_driver_install(&usb_cfg) == ESP_OK) {
+        xTaskCreate(reader_task_usb, "probe_rx_usb", 3072, NULL, 5, NULL);
+    } else {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"native USB console input "
+                    "unavailable - the port still shows output, but "
+                    "commands must go over UART0\"}");
+    }
+#endif
     /* Discovery nests several frames deep - candidate scoring, then a stage,
      * then an ask - so this is sized for the whole chain rather than for the
      * loop itself. */
