@@ -81,11 +81,13 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"backlight", 4, 4},
     {"backlight", 14, 4},
     {"battery_sense", 17, 1},
+    {"busy", 13, 1},
+    {"busy", 25, 1},
     {"buzzer", 20, 1},
     {"crowtail_a", 19, 1},
     {"crowtail_d", 40, 1},
+    {"cs", 15, 28},
     {"cs", 5, 27},
-    {"cs", 15, 27},
     {"cs", 10, 16},
     {"cs", 9, 8},
     {"cs", 12, 6},
@@ -110,16 +112,16 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"data", 4, 23},
     {"dc", 2, 23},
     {"dc", 4, 12},
+    {"dc", 27, 10},
     {"dc", 21, 9},
-    {"dc", 27, 9},
     {"dc", 5, 6},
     {"dc", 7, 6},
     {"dc", 8, 6},
     {"dc", 15, 6},
     {"dc", 33, 6},
     {"dc", 13, 5},
+    {"dc", 14, 5},
     {"dc", 16, 5},
-    {"dc", 19, 5},
     {"de", 40, 6},
     {"de", 18, 5},
     {"de", 5, 3},
@@ -165,7 +167,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"miso", 7, 1},
     {"miso", 9, 1},
     {"mosi", 13, 22},
-    {"mosi", 23, 21},
+    {"mosi", 23, 22},
     {"mosi", 11, 13},
     {"mosi", 6, 12},
     {"mosi", 7, 7},
@@ -206,8 +208,8 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"rst", 1, 4},
     {"rst", 5, 4},
     {"rst", 18, 4},
-    {"rst", 34, 4},
-    {"sck", 18, 25},
+    {"rst", 26, 4},
+    {"sck", 18, 26},
     {"sck", 14, 21},
     {"sck", 12, 13},
     {"sck", 7, 10},
@@ -218,7 +220,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"sck", 10, 5},
     {"sck", 17, 5},
     {"sck", 15, 4},
-    {"sck", 21, 3},
+    {"sck", 13, 3},
     {"scl", 6, 1},
     {"scl", 26, 1},
     {"sd_cs", 1, 1},
@@ -321,7 +323,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"wr", 17, 1},
 };
 
-#define PROBE_PIN_FREQ_COUNT 251
+#define PROBE_PIN_FREQ_COUNT 253
 
 /* Reference boards identifiable from an I2C touch bus alone. */
 typedef struct {
@@ -568,7 +570,9 @@ static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"zx3d95ce01s_ar", "", "GC9503V", BUS_RGB, 480, 480, {13, 12, 11, 14, 45, -1, -1}, {2, 17, 16, 1, 15, 41, 46, 3, 42, 8, 18, 10, 9, 40, 20, 19}, 16, false, false, false},
     {"zx3d95ce01s_tr", "", "GC9503V", BUS_RGB, 480, 480, {40, 41, 42, 39, 5, -1, -1}, {18, 8, 3, 46, 10, 14, 13, 12, 11, 16, 17, 45, 48, 47, 0, 21}, 16, false, false, false},
     {"zx7d00ce01s", "", "unknown", BUS_RGB, 800, 480, {39, 38, 5, 9, 45, -1, -1}, {10, 11, 12, 13, 14, 21, 0, 46, 3, 8, 18, 17, 16, 15, 7, 6}, 16, false, false, false},
+    {"gooddisplay_esp32_l", "", "EPD (panel-specific; not named by this source - a development kit sold to pair with a customer's own panel choice)", BUS_SPI, 0, 0, {18, 23, -1, 27, 14, 12, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
+    {"waveshare_epaper_esp32_driver", "", "EPD (panel-specific; this driver board supports many raw Waveshare panels, not one fixed controller)", BUS_SPI, 0, 0, {13, 14, -1, 15, 27, 26, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
 };
 
-#define PROBE_CANDIDATE_COUNT 152
-#define PROBE_BOARD_SAMPLE   200
+#define PROBE_CANDIDATE_COUNT 154
+#define PROBE_BOARD_SAMPLE   202
