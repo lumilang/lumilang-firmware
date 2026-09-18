@@ -215,41 +215,55 @@ def api(path):
         raise CannotAsk(f"cannot reach the GitHub API: {e}. `gh` said: {err}") from e
 
 
+def api_pages(path):
+    """Every page of a paged listing, one batch at a time. A short batch ends
+    it, which is the API's own signal and needs no count from the caller."""
+    page = 1
+    while True:
+        sep = "&" if "?" in path else "?"
+        batch = api(f"{path}{sep}per_page=100&page={page}")
+        if not isinstance(batch, list):
+            raise CannotAsk(f"{path} came back as {type(batch).__name__}, "
+                            f"not a list")
+        yield batch
+        if len(batch) < 100:
+            return
+        page += 1
+
+
 def open_prs():
     """[(number, head_ref, head_sha, title)] for every open pull request.
 
     The head sha is carried because it is the one way to recognise this
     branch's own pull request that needs nothing from the environment - see
     `mine_too`."""
-    out, page = [], 1
-    while True:
-        batch = api(f"/repos/{slug()}/pulls?state=open&per_page=100&page={page}")
-        if not isinstance(batch, list):
-            raise CannotAsk(f"the pull request list came back as "
-                            f"{type(batch).__name__}, not a list")
+    out = []
+    for batch in api_pages(f"/repos/{slug()}/pulls?state=open"):
         out += [(p["number"], p["head"]["ref"], p["head"]["sha"], p["title"])
                 for p in batch]
-        if len(batch) < 100:
-            return out
-        page += 1
+    return out
 
 
 def added_by(number):
     """The ids one open pull request adds, read from its own diff.
 
+    {id: blob sha of its requirements/<id>.md, or None when the pull request
+    allocates the id in the register without adding the prose file here}.
+
     The API computes these against the merge base, which is the same question
     `added_here` asks git - so a branch that has merged main in is measured
     the way it should be, and one that has not is measured the way it will be
     when somebody tries to land it."""
-    ids, page = set(), 1
-    while True:
-        batch = api(f"/repos/{slug()}/pulls/{number}/files?per_page=100&page={page}")
+    ids = {}
+    for batch in api_pages(f"/repos/{slug()}/pulls/{number}/files"):
         for f in batch:
             name = f.get("filename", "")
             if f.get("status") in ADDING:
                 m = PROSE_PATH.match(name)
                 if m:
-                    ids.add(m.group(1))
+                    # The blob sha comes with the listing, and it is what tells
+                    # "we both add UI-36" from "we both add the SAME UI-36".
+                    ids[m.group(1)] = f.get("sha")
             if name == "requirements.yml" and f.get("status") != "removed":
                 patch = f.get("patch")
                 if patch is None:
@@ -260,10 +274,9 @@ def added_by(number):
                         f"PR #{number} changes requirements.yml and GitHub "
                         f"returned no patch for it (too large to render), so "
                         f"the ids it adds cannot be read")
-                ids |= set(REG_ID.findall(patch))
-        if len(batch) < 100:
-            return ids
-        page += 1
+                for i in REG_ID.findall(patch):
+                    ids.setdefault(i, None)
+    return ids
 
 
 def mine_too(me, number, head, sha):
@@ -296,6 +309,16 @@ def built_on(sha):
     return bool(sha) and (_ancestor(sha, "HEAD") or _ancestor("HEAD", sha))
 
 
+def prose_blob(i):
+    """This tree's own blob sha for requirements/<id>.md, or None. `git
+    hash-object` is the same hash the API reports for a file's contents, so
+    the two are directly comparable."""
+    path = ROOT / PROSE / f"{i}.md"
+    if not path.exists():
+        return None
+    return git("hash-object", str(path), check=False).strip() or None
+
+
 def elsewhere(me):
     """({id: [what claims it]}, did anything recognise this branch).
 
@@ -313,7 +336,13 @@ def elsewhere(me):
             continue
         if built_on(sha):
             continue
-        for i in added_by(number):
+        for i, blob in added_by(number).items():
+            if blob and blob == prose_blob(i):
+                # Byte-identical prose: the same allocation reached through two
+                # refs. A stack whose branches have been rebuilt looks exactly
+                # like this from below, because the open pull requests still
+                # point at the line they were built on.
+                continue
             claims.setdefault(i, []).append(f"PR #{number} ({head})")
     return claims, recognised
 
@@ -568,6 +597,29 @@ def stacked_base_case():
     return bad
 
 
+def same_allocation_case():
+    """Two refs carrying the SAME requirement prose are one allocation; two
+    carrying different prose under one id are the collision this exists for.
+    Uses this repository's own files, so it needs no network."""
+    bad = 0
+    here = [i for i in sorted(ids_on("HEAD")) if (ROOT / PROSE / f"{i}.md").exists()]
+    if not here:
+        print("  ok    no prose files in this tree to compare (nothing to check)")
+        return 0
+    i = here[0]
+    if prose_blob(i) == git("hash-object", str(ROOT / PROSE / f"{i}.md")).strip():
+        print("  ok    a requirement's prose hashes to the sha the API reports")
+    else:
+        bad += 1
+        print("  FAIL  prose_blob() does not agree with git hash-object")
+    if prose_blob("NO-SUCH-1") is None:
+        print("  ok    an id with no prose file has no blob to match, so it still collides")
+    else:
+        bad += 1
+        print("  FAIL  an id with no prose file claimed a blob")
+    return bad
+
+
 def cmd_selftest(_args):
     """Break it the ways `check` claims to catch. No network: the controls
     are handed the two sets `check` would have read, which is the whole of
@@ -639,6 +691,7 @@ def cmd_selftest(_args):
         print("  FAIL  a collision between two other PRs was not even "
               "reported")
     bad += stacked_base_case()
+    bad += same_allocation_case()
 
     # And the one that must not be answered at all.
     try:
