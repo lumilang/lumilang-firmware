@@ -183,6 +183,17 @@ typedef struct {
 void lv_draw_line_dsc_init(lv_draw_line_dsc_t *dsc);
 void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 
+/* @req UI-35 - a `line` node's own arrowhead (line_draw_arrow(),
+ * lumilang_style.inc), the same real LVGL primitive lv_draw_triangle() is -
+ * mocked the same shape as lv_draw_line() just above it. */
+typedef struct {
+    lv_point_precise_t p[3];
+    lv_color_t color;
+    lv_opa_t opa;
+} lv_draw_triangle_dsc_t;
+void lv_draw_triangle_dsc_init(lv_draw_triangle_dsc_t *dsc);
+void lv_draw_triangle(lv_layer_t *layer, const lv_draw_triangle_dsc_t *dsc);
+
 /* Style properties: only the four a lumilang document may put in a transition. */
 #define LV_STYLE_BG_COLOR      1
 #define LV_STYLE_TEXT_COLOR    2

@@ -92,6 +92,7 @@ value, LUMIK_VALUE, LUMIVV_FREE, 0x00000000u
 points, LUMIK_POINTS, LUMIVV_FREE, 0x00000000u
 needle, LUMIK_NEEDLE, LUMIVV_FREE, 0x00000000u
 ticks, LUMIK_TICKS, LUMIVV_FREE, 0x00000000u
+cap, LUMIK_CAP, LUMIVV_FREE, 0x00000000u
 disabled, LUMIK_DISABLED, LUMIVV_FREE, 0x00000000u
 children, LUMIK_CHILDREN, LUMIVV_FREE, 0x00000000u
 each, LUMIK_EACH, LUMIVV_FREE, 0x00000000u
@@ -115,6 +116,8 @@ shift, LUMIK_SHIFT, LUMIVV_FREE, 0x00000000u
 count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
 inner, LUMIK_INNER, LUMIVV_FREE, 0x00000000u
 outer, LUMIK_OUTER, LUMIVV_FREE, 0x00000000u
+start, LUMIK_START, LUMIVV_START, 0x00000c00u
+end, LUMIK_END, LUMIVV_END, 0x00000c00u
 tap, LUMIK_TAP, LUMIVV_FREE, 0x00000000u
 hold, LUMIK_HOLD, LUMIVV_FREE, 0x00000000u
 change, LUMIK_CHANGE, LUMIVV_FREE, 0x00000000u
@@ -171,8 +174,6 @@ xl, LUMIK_UNKNOWN, LUMIVV_XL, 0x00000080u
 normal, LUMIK_UNKNOWN, LUMIVV_NORMAL, 0x00000100u
 reverse, LUMIK_UNKNOWN, LUMIVV_REVERSE, 0x00000100u
 symmetrical, LUMIK_UNKNOWN, LUMIVV_SYMMETRICAL, 0x00000100u
-start, LUMIK_UNKNOWN, LUMIVV_START, 0x00000c00u
-end, LUMIK_UNKNOWN, LUMIVV_END, 0x00000c00u
 between, LUMIK_UNKNOWN, LUMIVV_BETWEEN, 0x00000800u
 clip, LUMIK_UNKNOWN, LUMIVV_CLIP, 0x00001000u
 ellipsis, LUMIK_UNKNOWN, LUMIVV_ELLIPSIS, 0x00001000u
@@ -275,6 +276,7 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_POINTS] = "points",
     [LUMIK_NEEDLE] = "needle",
     [LUMIK_TICKS] = "ticks",
+    [LUMIK_CAP] = "cap",
     [LUMIK_DISABLED] = "disabled",
     [LUMIK_CHILDREN] = "children",
     [LUMIK_EACH] = "each",
@@ -298,6 +300,8 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_COUNT] = "count",
     [LUMIK_INNER] = "inner",
     [LUMIK_OUTER] = "outer",
+    [LUMIK_START] = "start",
+    [LUMIK_END] = "end",
     [LUMIK_TAP] = "tap",
     [LUMIK_HOLD] = "hold",
     [LUMIK_CHANGE] = "change",
@@ -481,6 +485,7 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_POINTS] = 0,
     [LUMIK_NEEDLE] = 0,
     [LUMIK_TICKS] = 0,
+    [LUMIK_CAP] = 0,
     [LUMIK_DISABLED] = 0,
     [LUMIK_CHILDREN] = 0,
     [LUMIK_EACH] = 0,
@@ -504,6 +509,8 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_COUNT] = 0,
     [LUMIK_INNER] = 0,
     [LUMIK_OUTER] = 0,
+    [LUMIK_START] = 0,
+    [LUMIK_END] = 0,
     [LUMIK_TAP] = 0,
     [LUMIK_HOLD] = 0,
     [LUMIK_CHANGE] = 0,

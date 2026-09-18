@@ -631,11 +631,15 @@ void lv_event_set_ext_draw_size(lv_event_t *e, int32_t size) { (void) e; (void) 
 #define LVM_MAX_LINE_DRAWS 64
 static lv_draw_line_dsc_t s_line_draws[LVM_MAX_LINE_DRAWS];
 static int s_n_line_draws;
+#define LVM_MAX_TRIANGLE_DRAWS 64
+static lv_draw_triangle_dsc_t s_triangle_draws[LVM_MAX_TRIANGLE_DRAWS];
+static int s_n_triangle_draws;
 
 void lvmock_fire_draw(lv_obj_t *o)
 {
     if (!o) return;
     s_n_line_draws = 0;
+    s_n_triangle_draws = 0;
     lv_layer_t *fake_layer = (lv_layer_t *) (void *) (uintptr_t) 1;
     for (uint32_t i = 0; i < o->n_ev; i++) {
         if (o->ev[i].code == LV_EVENT_DRAW_MAIN && o->ev[i].cb) {
@@ -664,6 +668,30 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc)
     (void) layer;
     if (!dsc || s_n_line_draws >= LVM_MAX_LINE_DRAWS) return;
     s_line_draws[s_n_line_draws++] = *dsc;
+}
+
+/* @req UI-35 - lv_draw_line()'s own shape, one draw call per triangle
+ * recorded for a test to read back, the same way lvmock_line_draw() does. */
+int lvmock_triangle_draws(void) { return s_n_triangle_draws; }
+
+const lv_draw_triangle_dsc_t *lvmock_triangle_draw(int i)
+{
+    return (i >= 0 && i < s_n_triangle_draws) ? &s_triangle_draws[i] : NULL;
+}
+
+void lv_draw_triangle_dsc_init(lv_draw_triangle_dsc_t *dsc)
+{
+    if (!dsc) return;
+    memset(dsc, 0, sizeof(*dsc));
+    dsc->color = lv_color_hex(0);
+    dsc->opa = LV_OPA_COVER;
+}
+
+void lv_draw_triangle(lv_layer_t *layer, const lv_draw_triangle_dsc_t *dsc)
+{
+    (void) layer;
+    if (!dsc || s_n_triangle_draws >= LVM_MAX_TRIANGLE_DRAWS) return;
+    s_triangle_draws[s_n_triangle_draws++] = *dsc;
 }
 
 /* --------------------------------------------------------------- labels --- */
