@@ -39,6 +39,19 @@ static void announce_pull(const char *what, const int *up, int n_up,
                           const int *dn, int n_dn, int drove_up,
                           int drove_dn, int period_ms);
 
+/* Half a blink period, and how finely the task checks whether it should stop.
+ *
+ * Two numbers because they answer to different things - the period is what
+ * the eye needs, the tick is what blink_stop() needs. Sleeping a whole period
+ * in one vTaskDelay let the stop time out while the task was still alive, and
+ * the next blink_start() then refuses, which is a question asked about
+ * nothing. */
+#define BLINK_HALF_MS  400
+#define BLINK_TICK_MS   20
+/* Generous, because it is only ever spent when something has actually gone
+ * wrong: the ordinary stop returns inside one tick. */
+#define BLINK_STOP_MS 2000
+
 static void blink_task(void *arg)
 {
     (void) arg;
@@ -50,20 +63,28 @@ static void blink_task(void *arg)
         } else {
             release_group(s_blink.pins, s_blink.n);
         }
-        vTaskDelay(pdMS_TO_TICKS(400));
+        for (int i = 0; i < BLINK_HALF_MS / BLINK_TICK_MS && s_blink.run; i++) {
+            vTaskDelay(pdMS_TO_TICKS(BLINK_TICK_MS));
+        }
     }
     release_group(s_blink.pins, s_blink.n);
     s_blink_task = NULL;
     vTaskDelete(NULL);
 }
 
-static void blink_start(const int *pins, int n, int level)
+/* True when the group is now being driven and has been announced.
+ *
+ * A false return is the whole point: every caller asks a human what the panel
+ * just did, and there is no honest question to ask when nothing moved. It is
+ * reported rather than silently swallowed because the swallow is what shipped
+ * - see pl_bisect_undriven() in logic.h for the run it cost. */
+static bool blink_start(const int *pins, int n, int level)
 {
     if (probe_safe_mode()) {
-        return;
+        return false;
     }
     if (s_blink_task) {
-        return;
+        return false;
     }
     for (int i = 0; i < n && i < MAX_BL; i++) {
         s_blink.pins[i] = pins[i];
@@ -75,16 +96,29 @@ static void blink_start(const int *pins, int n, int level)
      * a second, and announcing each one buried the question under a scrolling
      * log while it was being read. */
     announce(s_drive_why, pins, n, level);
-    xTaskCreate(blink_task, "probe_blink", 2560, NULL, 3, &s_blink_task);
+    if (xTaskCreate(blink_task, "probe_blink", 2560, NULL, 3, &s_blink_task)
+            != pdPASS) {
+        /* The announcement has already gone out, so the release has to as
+         * well: a "driving" line with no "released" after it is what a
+         * transcript reads as a pin still being held. */
+        s_blink_task = NULL;
+        s_blink.run = false;
+        release_group(pins, n);
+        probe_emitf("{\"t\":\"released\"}");
+        return false;
+    }
+    return true;
 }
 
-static void blink_stop(void)
+/* True when the pins are provably back in the probe's hands. */
+static bool blink_stop(void)
 {
     s_blink.run = false;
     probe_emitf("{\"t\":\"released\"}");
-    for (int i = 0; i < 40 && s_blink_task; i++) {
+    for (int i = 0; i < BLINK_STOP_MS / 10 && s_blink_task; i++) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
+    return s_blink_task == NULL;
 }
 
 /* ---- the same idea, one order of magnitude cheaper ---------------------

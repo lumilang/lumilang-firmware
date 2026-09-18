@@ -88,6 +88,13 @@ bool pl_signals_degenerate(const signed char *sig, int n, int min_distinct);
  * ------------------------------------------------------------------------ */
 #define PL_BISECT_DEPTH 8
 
+/* How many times a slice may fail to be driven before the search gives up on
+ * it. Three, because the one real cause is a blink task from the previous
+ * question that has not finished letting go yet, and that clears in one
+ * period - a bound big enough to ride that out and small enough that a pin
+ * which genuinely cannot be driven does not stall the run. */
+#define PL_BISECT_DRIVE_TRIES 3
+
 typedef struct {
     int lo, hi;                                 /* window still in play */
     int tlo, thi;                               /* slice being driven now */
@@ -95,6 +102,8 @@ typedef struct {
     int nstack;
     int found;                                  /* index, or -1 */
     int asked;                                  /* questions spent */
+    int undriven;                               /* drives that never started */
+    bool stuck;                                 /* ...and gave up */
     bool exhausted;
 } pl_bisect_t;
 
@@ -102,6 +111,20 @@ void pl_bisect_begin(pl_bisect_t *b, int lo, int hi);
 /* The slice to drive next. False means the search is over - read the result. */
 bool pl_bisect_ask(pl_bisect_t *b, int *lo, int *hi);
 void pl_bisect_say(pl_bisect_t *b, bool responded);
+
+/* The slice pl_bisect_ask() handed out was never actually driven, so no
+ * question was asked about it and there is no answer to score.
+ *
+ * An unobserved slice re-enters the search instead of leaving it: the same
+ * slice is offered again, up to PL_BISECT_DRIVE_TRIES times, and after that
+ * the search is `stuck` rather than concluding an absence it never tested. */
+void pl_bisect_undriven(pl_bisect_t *b);
+
+/* True when the search ended because a slice could not be driven at all.
+ * Distinct from an ordinary -1: "nothing lit the panel" is a finding, and
+ * "this could not be tried" is not one. */
+bool pl_bisect_stuck(const pl_bisect_t *b);
+
 int  pl_bisect_result(const pl_bisect_t *b);
 
 /* Can this pin be tried as a backlight? Excluded: an actively-driven pin,

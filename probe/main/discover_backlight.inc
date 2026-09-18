@@ -6,22 +6,131 @@
 /* The rest state, asked once per run. -1 until it has been. */
 static int s_baseline = -1;
 
+/* Three answers and two controls, and the one thing the list itself does not
+ * show: "Permanently white" is a yes. The pin controls the panel and
+ * something holds it lit when we let go, so the search scores it exactly like
+ * a blink. Earlier versions offered finer distinctions and got worse answers
+ * - a question nobody can answer quickly is answered wrongly. */
+static const probe_option_t BL_CHANGED[] = {
+    {"blink", "Blinking"},
+    {"none",  "Not blinking"},
+    {"on",    "Permanently white"},
+    {"again", "Show me again"},
+    {"stop",  "Stop"},
+};
+enum { BL_BLINKING = 0, BL_NOTHING = 1, BL_STEADY_ON = 2,
+       BL_AGAIN = 3, BL_STOPPED = 4 };
+
+/* The LED trap, moved out of the options and into the question. A run was lost
+ * to GPIO2 - the onboard LED on most classic ESP32 modules - because
+ * "something blinked" was true and there was no way to say it was not the
+ * screen. Naming it here costs one clause and no extra button. */
+static const char BL_BLINK_Q[] =
+    "Watch the SCREEN - not any LED on the board. Is it blinking?";
+
+/* No question was put, because nothing was being driven to ask about. */
+#define BL_NOT_DRIVEN (-10)
+
+/*
+ * Drive a group, put the question, let go again.
+ *
+ * Returns the operator's answer, or BL_NOT_DRIVEN when the drive never
+ * started - the outcome that has to exist, because an answer about a group
+ * nobody was driving must never be scored. Both callers get that right here
+ * by construction rather than by remembering to check. "Show me again" is
+ * absorbed: it is the same group driven again.
+ */
+static int bl_drive_and_ask(const char *id, const int *pins, int n, int level)
+{
+    for (;;) {
+        if (!blink_start(pins, n, level)) {
+            return BL_NOT_DRIVEN;
+        }
+        int a = probe_ask(id, BL_BLINK_Q, PROBE_UI_BUTTONS, BL_CHANGED, 5,
+                          120000);
+        blink_stop();
+        if (a != BL_AGAIN) {
+            return a;
+        }
+    }
+}
+
+/* Nothing was driven, so nothing may be concluded and nothing may be asked.
+ * Waits for whatever is still holding the pins; `spent` says the caller has
+ * run out of attempts, and a false return means give up with no verdict -
+ * which is a firmware failure and stays worded apart from "nothing lit the
+ * panel", a finding about the board. */
+static bool bl_undriven_wait(bool spent)
+{
+    if (spent) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"the pins this question was "
+                    "about could not be driven, so the search is stopping with "
+                    "no verdict rather than reporting an absence it never "
+                    "tested\"}");
+        return false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(BLINK_HALF_MS));
+    return true;
+}
+
+/*
+ * Which polarity lights it, and which chunk answered.
+ *
+ * Both are tried because driving high alone would only ever find an
+ * active-high backlight. Chunking is forced by the drive cap rather than
+ * chosen, and costs nothing: a chunk that responds has already localised the
+ * pin to that chunk. Returns the level that lights the panel and sets the
+ * chunk bounds, or -1.
+ */
+static int bl_polarity(const int *pins, int n, int *found_lo, int *found_hi)
+{
+    for (int try_level = 1; try_level >= 0; try_level--) {
+        for (int base = 0; base < n; base += s_drive_cap) {
+            int len = (n - base > s_drive_cap) ? s_drive_cap : n - base;
+            int stalls = 0, a;
+            for (;;) {
+                a = bl_drive_and_ask("bl.polarity", &pins[base], len,
+                                     try_level);
+                if (a != BL_NOT_DRIVEN) {
+                    break;
+                }
+                if (!bl_undriven_wait(++stalls >= PL_BISECT_DRIVE_TRIES)) {
+                    return -1;
+                }
+            }
+            if (a == BL_STOPPED || a < 0) {
+                return -1;
+            }
+            if (a == BL_BLINKING || a == BL_STEADY_ON) {
+                *found_lo = base;
+                *found_hi = base + len;
+                /* Steady-on still means these pins control it - the release is
+                 * being overridden by a pull-up, which is a fact worth keeping
+                 * rather than a reason to look elsewhere. */
+                if (a == BL_STEADY_ON) {
+                    probe_emitf("{\"t\":\"note\",\"msg\":\"permanently white "
+                                "rather than blinking - the pin is in this "
+                                "group and something holds it lit when we let "
+                                "go, which is usually an external pull-up\"}");
+                }
+                return try_level;
+            }
+        }
+    }
+    probe_emitf("{\"t\":\"note\",\"msg\":\"neither polarity changed anything on "
+                "any candidate pin, so the backlight is not on one of them - "
+                "it may be always on, or behind an IO expander\"}");
+    return -1;
+}
+
 /*
  * Returns the backlight pin, or -1 if it could not be established.
  *
- * Two things have to be worked out before the search means anything, and
- * getting either wrong makes every answer noise.
- *
- * The rest state. If the panel is already lit - the pin floats high, or is
- * pulled up, or a previous bring-up left it driven - then "did it light up?"
- * answers yes whichever group was driven, and the search converges on
- * whatever happened to be in the first half. So ask what it is doing before
- * touching anything, and when it is already lit, look for it going dark.
- *
- * The polarity. Driving a pin high only finds an active-high backlight; an
- * active-low board stays put and gets written off. We do not know which this
- * is, so we find out - one probe against the whole candidate set settles it,
- * which costs a question once rather than a question per split.
+ * The rest state has to be settled first: a panel that is already lit answers
+ * "did it light up?" yes for whichever group was driven, so the search would
+ * converge on whatever sat in the first half. Ask before touching anything,
+ * and when it is already lit look for it going dark instead. Polarity is
+ * bl_polarity()'s job.
  */
 static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out)
 {
@@ -52,81 +161,9 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
     }
     *rest_lit = (base == 0);
 
-    /* Positive, negative, no-change - three outcomes, not two. Merging the
-     * last two loses a real distinction: a group that leaves the panel
-     * steadily lit contains the pin and something is holding it on, which is
-     * a different fact from a group that changes nothing at all. */
-    /* Every option says when it happened, because the answer that broke a
-     * real run did not. "It blinked, but it is dark now" was read as "I saw it
-     * blink at some point earlier", which is true of the previous test and not
-     * of this one - and a yes about the wrong group sends the search into the
-     * half that cannot contain the pin. So each option is anchored to this
-     * test, and the one that means "earlier" is now spelled out. */
-    /* Three answers and two controls. An earlier version had seven, each
-     * carefully worded to capture a distinction the search could use - when
-     * it blinked, whether it stayed on, whether the light was the panel at
-     * all. Every one of those distinctions was real. None of them survived
-     * contact with somebody looking at a screen and wanting to say what they
-     * saw, and a question nobody can answer quickly is answered wrongly.
-     *
-     * What the search actually needs is one bit: is the pin in this group or
-     * not. Permanently white is a yes - the pin controls the panel and
-     * something holds it on when we let go - and it is kept apart because it
-     * is a different thing to see, not because the search needs it. */
-    static const probe_option_t CHANGED[] = {
-        {"blink", "Blinking"},
-        {"none",  "Not blinking"},
-        {"on",    "Permanently white"},
-        {"again", "Show me again"},
-        {"stop",  "Stop"},
-    };
-    /* The LED trap, moved out of the options and into the question. A run
-     * was lost to GPIO2 - the onboard LED on most classic ESP32 modules -
-     * because "something blinked" was true and there was no way to say it was
-     * not the screen. Naming it here costs one clause and no extra button. */
-    const char *q = "Watch the SCREEN - not any LED on the board. Is it "
-                    "blinking?";
-
-    /* Polarity, in chunks no larger than the current cap. Chunking is forced
-     * by the cap rather than chosen, but it costs nothing: a chunk that
-     * responds has also localised the pin to that chunk, which is the first
-     * step of the search done for free. */
-    int level = -1, found_lo = 0, found_hi = n;
-    for (int try_level = 1; try_level >= 0 && level < 0; try_level--) {
-        for (int base = 0; base < n && level < 0; base += s_drive_cap) {
-            int len = (n - base > s_drive_cap) ? s_drive_cap : n - base;
-            for (;;) {
-                blink_start(&pins[base], len, try_level);
-                int a = probe_ask("bl.polarity", q, PROBE_UI_BUTTONS, CHANGED, 5, 120000);
-                blink_stop();
-                if (a == 3) {
-                    continue;               /* show it again, same group */
-                }
-                if (a == 4 || a < 0) {
-                    return -1;
-                }
-                if (a == 0 || a == 2) {     /* blinking, or held on */
-                    found_lo = base;
-                    found_hi = base + len;
-                /* Steady-on still means these pins control it - the release
-                 * is being overridden by a pull-up, which is a fact worth
-                 * keeping rather than a reason to look elsewhere. */
-                if (a == 2) {
-                    probe_emitf("{\"t\":\"note\",\"msg\":\"permanently white rather than "
-                                "blinking - the pin is in this group and "
-                                "something holds it lit when we let go, which "
-                                "is usually an external pull-up\"}");
-                }
-                    level = try_level;
-                }
-                break;
-            }
-        }
-    }
+    int found_lo = 0, found_hi = n;
+    int level = bl_polarity(pins, n, &found_lo, &found_hi);
     if (level < 0) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"neither polarity changed anything on "
-                    "any candidate pin, so the backlight is not on one of them - "
-                    "it may be always on, or behind an IO expander\"}");
         return -1;
     }
     *level_out = level;
@@ -169,18 +206,25 @@ static int find_backlight(const int *pins, int n, bool *rest_lit, int *level_out
             found_hi = rest_hi;
             continue;
         }
-        int a;
-        do {
-            blink_start(&pins[lo], hi - lo, level);
-            a = probe_ask(hi - lo == 1 ? "bl.confirm" : "bl.glow", q,
-                          PROBE_UI_BUTTONS, CHANGED, 5, 120000);
-            blink_stop();
-        } while (a == 3);                   /* "show me again" */
-        if (a == 4 || a < 0) {
+        int a = bl_drive_and_ask(hi - lo == 1 ? "bl.confirm" : "bl.glow",
+                                 &pins[lo], hi - lo, level);
+        if (a == BL_NOT_DRIVEN) {
+            /* No question was asked, so nothing may be concluded about these
+             * pins. Scoring the silence as "not blinking" is precisely the
+             * defect this guards: it eliminated the one pin that could have
+             * been the backlight, on a real board, because the pin was never
+             * driven. */
+            pl_bisect_undriven(&bs);
+            if (!bl_undriven_wait(pl_bisect_stuck(&bs))) {
+                return -1;
+            }
+            continue;
+        }
+        if (a == BL_STOPPED || a < 0) {
             return -1;
         }
         /* Blinking, having blinked, or steady on all mean the pin is here. */
-        pl_bisect_say(&bs, a == 0 || a == 2);
+        pl_bisect_say(&bs, a == BL_BLINKING || a == BL_STEADY_ON);
     }
     int idx = pl_bisect_result(&bs);
     if (idx < 0) {

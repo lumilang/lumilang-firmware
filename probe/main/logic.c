@@ -105,12 +105,21 @@ void pl_bisect_begin(pl_bisect_t *b, int lo, int hi)
     b->nstack = 0;
     b->found = -1;
     b->asked = 0;
+    b->undriven = 0;
+    b->stuck = false;
     b->exhausted = (hi - lo < 1);
+}
+
+/* The search is over, either way. Shared by ask/say/undriven so the guard is
+ * written once rather than pasted into each. */
+static bool bisect_done(const pl_bisect_t *b)
+{
+    return b->found >= 0 || b->exhausted;
 }
 
 bool pl_bisect_ask(pl_bisect_t *b, int *lo, int *hi)
 {
-    if (b->found >= 0 || b->exhausted) {
+    if (bisect_done(b)) {
         return false;
     }
     /* A window of one still gets driven. That question is the whole defence
@@ -124,11 +133,33 @@ bool pl_bisect_ask(pl_bisect_t *b, int *lo, int *hi)
     return true;
 }
 
-void pl_bisect_say(pl_bisect_t *b, bool responded)
+void pl_bisect_undriven(pl_bisect_t *b)
 {
-    if (b->found >= 0 || b->exhausted) {
+    if (bisect_done(b)) {
         return;
     }
+    /* Nothing about the window changes, so the next pl_bisect_ask() offers
+     * this same slice again - the whole mechanism is that no answer is
+     * recorded, not that the search moves on. */
+    if (++b->undriven >= PL_BISECT_DRIVE_TRIES) {
+        b->stuck = true;
+        b->exhausted = true;
+    }
+}
+
+bool pl_bisect_stuck(const pl_bisect_t *b)
+{
+    return b->stuck;
+}
+
+void pl_bisect_say(pl_bisect_t *b, bool responded)
+{
+    if (bisect_done(b)) {
+        return;
+    }
+    /* An answer arrived, so whatever was blocking the drive has cleared. The
+     * budget is for consecutive failures on one slice, not for the run. */
+    b->undriven = 0;
     if (b->hi - b->lo <= 1) {
         if (responded) {
             b->found = b->lo;

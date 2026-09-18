@@ -5796,12 +5796,6 @@
    "lines": 15,
    "words": 179
   },
-  "probe/main/discover_backlight.inc::0b020c3c89": {
-   "file": "probe/main/discover_backlight.inc",
-   "line": 65,
-   "lines": 11,
-   "words": 140
-  },
   "probe/main/discover_backlight.inc::52807044e0": {
    "file": "probe/main/discover_backlight.inc",
    "line": 219,
@@ -5813,12 +5807,6 @@
    "line": 475,
    "lines": 10,
    "words": 125
-  },
-  "probe/main/discover_backlight.inc::a74796a78f": {
-   "file": "probe/main/discover_backlight.inc",
-   "line": 9,
-   "lines": 17,
-   "words": 171
   },
   "probe/main/discover_boardfile.inc::44b4e60527": {
    "file": "probe/main/discover_boardfile.inc",
