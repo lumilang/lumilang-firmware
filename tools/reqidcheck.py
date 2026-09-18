@@ -279,6 +279,17 @@ def mine_too(me, number, head, sha):
                 or (my_sha and sha == my_sha))
 
 
+def built_on(sha):
+    """Is that pull request's head in this branch's own history? A branch
+    stacked on an open pull request carries its commits and so re-adds every
+    id it adds - one allocation arriving through two refs, not two. The base
+    lands first, and this branch is then measured against a trunk that has
+    them."""
+    return bool(sha) and subprocess.call(
+        ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", sha, "HEAD"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60) == 0
+
+
 def elsewhere(me):
     """({id: [what claims it]}, did anything recognise this branch).
 
@@ -293,6 +304,8 @@ def elsewhere(me):
     for number, head, sha, _title in open_prs():
         if mine_too(me, number, head, sha):
             recognised = True
+            continue
+        if built_on(sha):
             continue
         for i in added_by(number):
             claims.setdefault(i, []).append(f"PR #{number} ({head})")
@@ -523,6 +536,19 @@ def identity_controls():
     ]
 
 
+def stacked_base_case():
+    """A stacked branch: the pull request it is built on is in its history and
+    must read as its base, not a rival. Uses the repo's own parent commit and
+    a sha nothing has. Returns the number of failures (0 or 1)."""
+    parent = git("rev-parse", "HEAD~1", check=False).strip()
+    ok = bool(parent) and built_on(parent) and not built_on("0" * 40)
+    print("  ok    a pull request in this branch's history is its base, not "
+          "a rival" if ok else
+          "  FAIL  built_on() does not tell this branch's history from a "
+          "stranger's")
+    return 0 if ok else 1
+
+
 def cmd_selftest(_args):
     """Break it the ways `check` claims to catch. No network: the controls
     are handed the two sets `check` would have read, which is the whole of
@@ -593,6 +619,7 @@ def cmd_selftest(_args):
         bad += 1
         print("  FAIL  a collision between two other PRs was not even "
               "reported")
+    bad += stacked_base_case()
 
     # And the one that must not be answered at all.
     try:
