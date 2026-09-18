@@ -165,8 +165,10 @@ const char *probe_pin_caution(int gpio)
             case 0:  return "BOOT strap - held low at reset enters the bootloader";
             case 45: return "VDD_SPI strap - sets flash voltage at reset";
             case 46: return "boot strap - sampled at reset, input-only on some packages";
-            case 19:
-            case 20: return "native USB D-/D+ - driving these drops USB-Serial-JTAG";
+            /* 19/20 (native USB D-/D+) used to be named here rather than
+             * blocked - dead code now that pl_pin_reserved() refuses them
+             * outright (probe/main/logic.c). Never reaches this switch:
+             * every caller here checks probe_pin_is_dangerous() first. */
             default: break;
         }
     }

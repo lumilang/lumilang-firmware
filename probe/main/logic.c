@@ -257,6 +257,16 @@ bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio)
     if (gpio >= 22 && gpio <= 25) return true;      /* not bonded out on S3 */
     if (gpio > 48) return true;
     if (gpio == 43 || gpio == 44) return true;      /* console UART0 */
+    /* Native USB D-/D+, live on every S2/S3 build (CONFIG_ESP_CONSOLE_
+     * SECONDARY_USB_SERIAL_JTAG=y) and the ONLY channel on a board with no
+     * UART bridge (NM-EPD-420, TRMNL-OG-75). Reconfiguring either pin drops
+     * that link out from under whoever is running the probe - found live on
+     * NM-EPD-420, PROBING.md 3.3 has the full trace and the cost (the 7"
+     * board's now-unreachable GT911-on-19/20 touch ID, currently moot: that
+     * board file is INERT). Same conservative-when-uncertain call as 33-37
+     * above: the probe cannot gate this on a board file that does not exist
+     * yet on first contact. */
+    if (gpio == 19 || gpio == 20) return true;
     return false;
 }
 

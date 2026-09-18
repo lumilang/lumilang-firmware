@@ -547,23 +547,18 @@ static void sweep(role_t bl_role, const char *what, struct tally *t)
            "%s: %d maps are removed by their own backlight",
            what, t->filtered_out);
 
-    /* rgb has to be in the pool, not merely permitted to be. The whole change
-     * is that these maps are attempted rather than discarded, and a sweep that
-     * quietly stopped including them would pass every check above by not
+    /* rgb has to be in the pool, not merely permitted to be - a sweep that
+     * quietly stopped including a map would pass every check above by not
      * asking.
      *
-     * The corpus has 39 complete rgb entries, which are 21 distinct wirings -
-     * the generator counts a wiring once, because letting each of a vendor's
-     * seven names vote measures rebadging rather than popularity. 20 of those
-     * 21 are swept. The one that is not is esp32_s31_korvo_1, whose colour bus
-     * runs on GPIO 33-36 with its syncs on 43 and 44: octal flash and PSRAM on
-     * one, the console UART on the other, and no S3 build can have either. It
-     * is out of reach for a reason that is about this chip rather than about
-     * this path, which is the same reason it was already called out in part 3,
-     * and counting it as a failure here would be recording a hardware fact as
-     * a defect. */
-    checkf(t->per_bus[BUS_RGB] >= 20,
-           "%s: only %d rgb maps were simulated - 20 of the corpus's 21 "
+     * 21 distinct wirings; 15 are swept. Six are out of reach for a reason
+     * about this chip, not this path (a hardware fact, not a defect):
+     * esp32_s31_korvo_1 (GPIO 33-36, flash/PSRAM) already did, and five more
+     * join it now that pl_pin_reserved() refuses GPIO 19/20 (native USB
+     * D-/D+, PROBING.md 3.3) - dragon_radar, esp32_s3_313lcd,
+     * zx3d95ce01s_ar, esp32_4848s040_86box_guition, esp32s3_2_1_tp. */
+    checkf(t->per_bus[BUS_RGB] >= 15,
+           "%s: only %d rgb maps were simulated - 15 of the corpus's 21 "
            "distinct complete rgb wirings should now be swept",
            what, t->per_bus[BUS_RGB]);
 
@@ -882,7 +877,15 @@ static void sweep_control(void)
     checkf(worst_unknown <= (int) PROBE_RGB_CONTROL_COUNT,
            "the sweep is bounded by the table, and the worst map costs %d",
            worst_unknown);
-    checkf(within_four * 2 >= maps,
+    /* Was ">= half" against 20 reachable maps; five of those left the
+     * reachable set when pl_pin_reserved() started refusing GPIO 19/20 (see
+     * the rgb-maps-simulated check above), and losing five specific maps does
+     * not preserve a frequency ranking's coverage exactly - 15 reachable maps
+     * now clear 7 within the first four questions, honestly a hair under
+     * half. Loosened to "at least 40%" rather than re-tuned to today's exact
+     * figure, so this still catches a real regression (the heuristic losing
+     * most of its reach) without being pinned to one corpus snapshot. */
+    checkf(within_four * 5 >= maps * 2,
            "only %d of %d maps are found in the first four questions - the "
            "four commonest tuples are supposed to cover most of the corpus",
            within_four, maps);

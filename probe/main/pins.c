@@ -911,6 +911,12 @@ bool probe_wait_busy_deassert(int busy_gpio, bool active_high)
     if (busy_gpio < 0) {
         return true;
     }
+    /* Every other gpio_config() call site in this file checks this first;
+     * this one did not, and a bad match handing back 19/20 as "busy" would
+     * have driven native USB the same way the observation sweep once did. */
+    if (probe_pin_is_dangerous(busy_gpio)) {
+        return false;
+    }
     gpio_config_t in = {.pin_bit_mask = 1ULL << busy_gpio,
                         .mode = GPIO_MODE_INPUT};
     if (gpio_config(&in) != ESP_OK) {

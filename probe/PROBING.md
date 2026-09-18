@@ -122,13 +122,31 @@ flash. **Efuse describes the package, not the module.** It can confirm a
 reservation; it can never lift one. Five conservatively-reserved pins are
 cheaper than one board that stops booting.
 
-### 3.3 Cautions — named, not excluded
+### 3.3 Cautions — named, not excluded (except native USB, which is blocked)
 
 Refusing to drive a strapping pin would refuse real designs: this project's
 7" board drives the **pixel clock from GPIO0**, the BOOT strap. So straps
-(GPIO 0/45/46 on S3; 0/2/5/12/15 on classic) and native USB (19/20, which the
-7" board uses for I²C touch) are reported with their consequence rather than
-blocked. **The caution belongs in the report, not in the gate.**
+(GPIO 0/45/46 on S3; 0/2/5/12/15 on classic) are reported with their
+consequence rather than blocked. **The caution belongs in the report, not in
+the gate** — for straps.
+
+Native USB D-/D+ (GPIO 19/20 on S2/S3) is the one exception, and it is a real
+exception, not a relaxation of the rule above: `CONFIG_ESP_CONSOLE_SECONDARY_
+USB_SERIAL_JTAG=y` is baked into every S2/S3 probe build, so this link is
+live on every board this firmware runs on, and on a board with no separate
+UART bridge (NM-EPD-420, TRMNL-OG-75 — USB-C wired straight to these two
+pins) it is the operator's *only* channel. Driving either pin during
+discovery drops that link out from under whoever is running the probe —
+found live, on NM-EPD-420, as a self-inflicted, deterministic USB dropout on
+every reset. A board-file lookup cannot gate this: the probe cannot know
+which board it is on until it has already been running, and on first contact
+with an unidentified board the file naming it does not exist yet — that is
+the whole reason probe exists. So `pl_pin_reserved()` blocks 19/20 outright
+on S2/S3, unconditionally, the same conservative-when-uncertain call already
+made for 33-37 (octal PSRAM/flash) two paragraphs up. This costs the 7"
+board's GT911-on-19/20 touch auto-identification (`dis08070h.yml`, currently
+INERT, not live in the active corpus) — a human can still record that pin
+map by hand, same as any other unconfirmed lead, per §3.4 below.
 
 ### 3.4 A finger is an instrument
 

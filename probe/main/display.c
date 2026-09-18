@@ -279,7 +279,12 @@ static void backlight(const probe_board_t *b, bool on)
 {
     int active = 1;
     int pin = backlight_pin(b, &active);
-    if (pin < 0) {
+    /* A board file's sig[] is transcribed, human-authored data, not data
+     * this run's own elimination has vetted - unlike a suggested pin, which
+     * never reaches here without already surviving probe_pin_is_dangerous().
+     * Refuse rather than drive a claim that turned out to name flash, PSRAM,
+     * the console, or native USB. */
+    if (pin < 0 || probe_pin_is_dangerous(pin)) {
         return;
     }
     /* Latch the level *before* enabling the driver. Enabling first drives
@@ -727,7 +732,7 @@ bool probe_panel_up(const probe_board_t *b)
      * LovyanGFX keeps pin_rd in its own config and drives it by hand for the
      * same reason. Hold it high for the whole session. */
     int rd = lcd_pin(b->sig[1]);
-    if (rd >= 0) {
+    if (rd >= 0 && !probe_pin_is_dangerous(rd)) {
         gpio_set_level(rd, 1);
         gpio_config_t rdc = {.pin_bit_mask = 1ULL << rd, .mode = GPIO_MODE_OUTPUT};
         gpio_config(&rdc);
