@@ -741,15 +741,67 @@ static bool pin_is_loaded(const char *state)
 }
 
 static const probe_board_t *s_pin_matched;
+static const probe_board_t *s_pin_matched_list[PROBE_BOARD_COUNT];
+static int s_pin_matched_n;
 
 const probe_board_t *probe_pin_matched_file(void)
 {
     return s_pin_matched;
 }
 
+/* How many board files had every claimed pin measure as wired - see
+ * probe_match_boards_by_pins(). Can be more than one; that is what makes it
+ * different from probe_pin_matched_file() above, which only ever names one
+ * and goes NULL rather than guess between two. */
+int probe_pin_matched_count(void)
+{
+    return s_pin_matched_n;
+}
+
+/* The n-th such file, 0 <= n < probe_pin_matched_count(). */
+const probe_board_t *probe_pin_matched_at(int n)
+{
+    return (n >= 0 && n < s_pin_matched_n) ? s_pin_matched_list[n] : NULL;
+}
+
+/* The three shapes probe_match_boards_by_pins() can end in: nobody agreed,
+ * exactly one did (s_pin_matched names it, as before), or two-or-more did
+ * (s_pin_matched stays NULL - not a single name to hand back, but every one
+ * of them still earns a trial ahead of the corpus via
+ * probe_pin_matched_count()/_at()). */
+static void report_pin_match_outcome(int possible)
+{
+    if (s_pin_matched_n == 0) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"%d board file(s) are possible on "
+                    "this chip and none of them agrees with the measured pins "
+                    "closely enough to be tried first. The corpus ranking "
+                    "decides the order.\",\"possible\":%d}", possible, possible);
+        return;
+    }
+    if (s_pin_matched_n == 1) {
+        s_pin_matched = s_pin_matched_list[0];
+        probe_emitf("{\"t\":\"note\",\"msg\":\"%s is the only board file this chip "
+                    "could be running, and every pin it claims measures as wired to "
+                    "something - including its declared backlight on GPIO %d. That "
+                    "is not proof, so it does not withhold anything or refuse "
+                    "anything; it means this map is worth one trial before 154 "
+                    "harvested ones.\",\"id\":\"%s\"}",
+                    s_pin_matched->id,
+                    s_pin_matched->sig[pl_backlight_slot((pl_bus_t) s_pin_matched->bus)],
+                    s_pin_matched->id);
+        return;
+    }
+    probe_emitf("{\"t\":\"note\",\"msg\":\"%d board files this chip could be "
+                "running each have every claimed pin measuring as wired to "
+                "something. That is not proof for any one of them, so none is "
+                "named - but each is worth a trial before 154 harvested "
+                "ones.\",\"count\":%d}", s_pin_matched_n, s_pin_matched_n);
+}
+
 void probe_match_boards_by_pins(void)
 {
     s_pin_matched = NULL;
+    s_pin_matched_n = 0;
     int possible = 0;
 
     for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
@@ -814,33 +866,22 @@ void probe_match_boards_by_pins(void)
                     pl_bus_name((pl_bus_t) b->bus), loaded, claimed, bl,
                     pl_backlight_tier_name(bl_tier));
 
-        /* One file, every pin it claims measuring as wired to something, and a
-         * backlight the tier check does not refuse. Anything less than all of
-         * that is left as a line in the log rather than acted on: a partial
-         * agreement is a score, and a score across board files is the
-         * comparison PROBING.md section 4 says never to make. */
-        if (loaded == claimed && bl_tier != PL_BL_NEVER) {
-            s_pin_matched = b;
+        /* Every claimed pin wired, and a backlight the tier check accepts.
+         * Anything less is a log line, not an action - a partial agreement
+         * is a score, and PROBING.md section 4 forbids scoring board files
+         * against each other.
+         *
+         * More than one can pass at once (nm-epd-420, dlc35010r share GPIO
+         * 46). "possible" only means not-impossible; every file that
+         * agrees is kept, and the caller orders them. */
+        if (loaded == claimed && bl_tier != PL_BL_NEVER
+            && s_pin_matched_n < (int) (sizeof(s_pin_matched_list)
+                                        / sizeof(s_pin_matched_list[0]))) {
+            s_pin_matched_list[s_pin_matched_n++] = b;
         }
     }
 
-    if (possible != 1 || !s_pin_matched) {
-        s_pin_matched = NULL;
-        probe_emitf("{\"t\":\"note\",\"msg\":\"%d board file(s) are possible on "
-                    "this chip and none of them agrees with the measured pins "
-                    "closely enough to be tried first. The corpus ranking "
-                    "decides the order.\",\"possible\":%d}", possible, possible);
-        return;
-    }
-    probe_emitf("{\"t\":\"note\",\"msg\":\"%s is the only board file this chip "
-                "could be running, and every pin it claims measures as wired to "
-                "something - including its declared backlight on GPIO %d. That "
-                "is not proof, so it does not withhold anything or refuse "
-                "anything; it means this map is worth one trial before 154 "
-                "harvested ones.\",\"id\":\"%s\"}",
-                s_pin_matched->id,
-                s_pin_matched->sig[pl_backlight_slot((pl_bus_t) s_pin_matched->bus)],
-                s_pin_matched->id);
+    report_pin_match_outcome(possible);
 }
 
 

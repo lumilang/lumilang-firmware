@@ -311,6 +311,12 @@ void probe_match_boards_by_pins(void);
  * did. Weaker evidence than a touch-bus match on purpose: it decides what is
  * tried first and nothing else - no refusal and no verdict rests on it. */
 const struct probe_board_s *probe_pin_matched_file(void);
+/* How many board files had every claimed pin measure as wired - can be more
+ * than one, unlike probe_pin_matched_file() above which names one only when
+ * exactly one did. */
+int probe_pin_matched_count(void);
+/* The n-th such file, 0 <= n < probe_pin_matched_count(). */
+const struct probe_board_s *probe_pin_matched_at(int n);
 void probe_find_touch_int(int seconds);
 
 /* Pins that change while the panel is held are wired to touch, so they are

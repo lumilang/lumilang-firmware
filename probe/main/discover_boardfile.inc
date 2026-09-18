@@ -164,6 +164,48 @@ static bool rank_better(int score, int best_score, const probe_candidate_t *c,
     return candidate_named_by_ref(c, ref) && !candidate_named_by_ref(best, ref);
 }
 
+/* Carries every board file the pin inventory agreed with into `order[0..)`,
+ * in score order, and returns how many - see probe_match_boards_by_pins().
+ * A no-op (returns `n` unchanged) once a touch-bus match already won that
+ * slot; more than one file can agree at once (nm-epd-420, dlc35010r share a
+ * pin), and requiring exactly one used to bury both in score_impl()'s plain
+ * ranking. */
+static int promote_pin_matched(const int *score, int n, int *order)
+{
+    if (n != 0) {
+        return n;
+    }
+    int matched_idx[PROBE_BOARD_COUNT];
+    int n_matched = 0;
+    int pin_matched_count = probe_pin_matched_count();
+    for (int pm = 0; pm < pin_matched_count
+                     && n_matched < (int) (sizeof(matched_idx)
+                                           / sizeof(matched_idx[0]));
+         pm++) {
+        const probe_board_t *pf = probe_pin_matched_at(pm);
+        if (!pf || !file_states_pins(pf)) {
+            continue;
+        }
+        for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+            if (strcmp(PROBE_CANDIDATES[i].id, pf->id) == 0 && score[i] >= 0) {
+                matched_idx[n_matched++] = (int) i;
+                break;
+            }
+        }
+    }
+    int promoted = pl_promote_matched(matched_idx, n_matched, score, order,
+                                      TRY_LIMIT);
+    for (int k = 0; k < promoted; k++) {
+        const probe_candidate_t *c = &PROBE_CANDIDATES[order[k]];
+        probe_emitf("{\"t\":\"candidate\",\"rank\":%d,\"id\":\"%s\","
+                    "\"controller\":\"%s\",\"bus\":\"%s\",\"score\":%d,"
+                    "\"source\":\"pin inventory\",\"also_known_as\":\"%s\"}",
+                    k + 1, c->id, c->controller, pl_bus_name((pl_bus_t) c->bus),
+                    score[order[k]], c->aliases);
+    }
+    return promoted;
+}
+
 /* The board file's own configuration, so a refusal is still an answer. */
 static void report_board_file(const probe_board_t *b)
 {

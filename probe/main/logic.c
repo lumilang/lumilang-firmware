@@ -1194,3 +1194,33 @@ bool pl_rgb_scan_scanning(int i)
     return i == PL_RGB_SCAN_COLOURS || i == PL_RGB_SCAN_BRIGHT
         || i == PL_RGB_SCAN_NOISE;
 }
+
+int pl_promote_matched(const int *matched, int n_matched, const int *score,
+                       int *order, int max_order)
+{
+    int n = 0;
+    for (int i = 0; i < n_matched && n < max_order; i++) {
+        int idx = matched[i];
+        if (score[idx] < 0) {
+            continue;
+        }
+        bool dup = false;
+        for (int k = 0; k < n; k++) {
+            dup |= (order[k] == idx);
+        }
+        if (dup) {
+            continue;
+        }
+        /* Insertion sort: shift everything scoring lower than this entry
+         * right by one, then drop it in. n_matched is a handful of board
+         * files, never the corpus, so this is cheap. */
+        int pos = n;
+        while (pos > 0 && score[order[pos - 1]] < score[idx]) {
+            order[pos] = order[pos - 1];
+            pos--;
+        }
+        order[pos] = idx;
+        n++;
+    }
+    return n;
+}

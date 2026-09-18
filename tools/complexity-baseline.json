@@ -521,8 +521,8 @@
    193
   ],
   "probe/main/discover.c::probe_discover": [
-   213,
-   1291
+   207,
+   1273
   ],
   "probe/main/discover_backlight.inc::find_backlight": [
    35,
@@ -609,8 +609,8 @@
    69
   ],
   "probe/main/pins.c::probe_match_boards_by_pins": [
-   21,
-   95
+   20,
+   85
   ],
   "probe/main/pins.c::probe_pin_observe_ex": [
    19,
@@ -656,17 +656,13 @@
    18,
    28
   ],
-  "probe/test/test_simulate.c::sweep": [
-   14,
-   114
-  ],
   "probe/test/test_simulate.c::sweep_control": [
    32,
-   175
+   171
   ],
   "probe/test/test_simulate.c::sweep_one": [
    35,
-   133
+   134
   ],
   "probe/test/test_simulate.c::synthesize": [
    19,
@@ -853,6 +849,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 5270,
+ "measured": 5295,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

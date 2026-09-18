@@ -548,3 +548,15 @@ const char *pl_rgb_scan_label(int i);
 const char *pl_rgb_scan_question(void);
 /* True for the three answers that prove the four pins. */
 bool pl_rgb_scan_scanning(int i);
+
+/* Places every one of `matched`'s `n_matched` candidate indices at the front
+ * of `order`, best score first, and returns how many were placed (capped at
+ * `max_order`). An index whose own score is negative is skipped, and a
+ * repeated index is only placed once.
+ *
+ * The promotion a pin-inventory match earns: ahead of the harvested corpus,
+ * but only among themselves - `score` is untouched, and unranked entries
+ * still fall through to whatever ranks the rest. Ties keep `matched`'s own
+ * order. @req HW-4 */
+int pl_promote_matched(const int *matched, int n_matched, const int *score,
+                       int *order, int max_order);

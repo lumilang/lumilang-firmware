@@ -712,29 +712,11 @@ rank_again:
                     c->id, c->controller, pl_bus_name((pl_bus_t) c->bus),
                     score[matched_ci], c->aliases);
     }
-    /* No touch bus matched a file, but the pin inventory agreed with exactly
-     * one. Weaker evidence, and it buys exactly one thing: that map is tried
-     * before 154 harvested ones. Nothing is cut, nothing is withheld and no
-     * refusal rests on it - see probe_match_boards_by_pins(). */
-    if (n == 0) {
-        const probe_board_t *pf = probe_pin_matched_file();
-        if (pf && file_states_pins(pf)) {
-            for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
-                if (strcmp(PROBE_CANDIDATES[i].id, pf->id) != 0
-                    || score[i] < 0) {
-                    continue;
-                }
-                order[n++] = (int) i;
-                const probe_candidate_t *c = &PROBE_CANDIDATES[i];
-                probe_emitf("{\"t\":\"candidate\",\"rank\":1,\"id\":\"%s\","
-                            "\"controller\":\"%s\",\"bus\":\"%s\",\"score\":%d,"
-                            "\"source\":\"pin inventory\",\"also_known_as\":\"%s\"}",
-                            c->id, c->controller,
-                            pl_bus_name((pl_bus_t) c->bus), score[i], c->aliases);
-                break;
-            }
-        }
-    }
+    /* No touch bus matched a file, but the pin inventory may have - weaker
+     * evidence, worth one trial per file before 154 harvested ones, nothing
+     * cut or withheld. See promote_pin_matched() and
+     * probe_match_boards_by_pins(). */
+    n = promote_pin_matched(score, n, order);
     for (int slot = n; slot < TRY_LIMIT; slot++) {
         int best = -1;
         for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {

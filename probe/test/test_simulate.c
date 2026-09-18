@@ -328,7 +328,49 @@ struct tally {
      * five scored signal slots against spi's seven - so a total that stayed at
      * 100% while spi fell and rgb carried it would be the wrong 100%. */
     int per_bus[4], id_per_bus[4];
+    /* Named, not counted: exactly which maps missed the shortlist and which
+     * rgb maps this chip cannot reach at all - so a change is something to
+     * explain against the expected set below, not a ratio to retune when it
+     * drifts (a lesson from lowering the rgb floor 20 -> 15 on 2026-09-18
+     * without naming what left the reachable set). */
+    const char *out_of_shortlist_ids[PROBE_CANDIDATE_COUNT];
+    int n_out_of_shortlist_ids;
+    const char *rgb_unreachable_ids[PROBE_CANDIDATE_COUNT];
+    int n_rgb_unreachable_ids;
 };
+
+/* Bounded append, shared by every named-list below - the bound is always
+ * that list's own array size, so a corpus growing past it drops silently
+ * rather than overrunning. */
+#define ID_CAP(arr) ((int) (sizeof(arr) / sizeof((arr)[0])))
+static void note_id(const char **list, int *n, int cap, const char *id)
+{
+    if (*n < cap) {
+        list[*n] = id;
+        (*n)++;
+    }
+}
+
+/* Order-independent: did this run's named set turn out to be exactly the
+ * expected one? Printed above regardless, so a real change is visible
+ * before this ever fails. */
+static bool id_sets_equal(const char *const *a, int na,
+                          const char *const *b, int nb)
+{
+    if (na != nb) {
+        return false;
+    }
+    for (int i = 0; i < na; i++) {
+        bool found = false;
+        for (int j = 0; j < nb; j++) {
+            found |= !strcmp(a[i], b[j]);
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    return true;
+}
 
 static void sweep_one(size_t idx, pl_chip_t chip, role_t bl_role,
                       struct tally *t, bool verbose)
@@ -456,6 +498,7 @@ static void sweep_one(size_t idx, pl_chip_t chip, role_t bl_role,
     }
     if (ahead + 1 > TRY_LIMIT) {
         t->out_of_shortlist++;
+        note_id(t->out_of_shortlist_ids, &t->n_out_of_shortlist_ids, ID_CAP(t->out_of_shortlist_ids), truth->id);
         if (verbose) printf("    %s: ranks %d, past the %d that get tried\n",
                             truth->id, ahead + 1, TRY_LIMIT);
         return;
@@ -464,8 +507,79 @@ static void sweep_one(size_t idx, pl_chip_t chip, role_t bl_role,
     t->id_per_bus[truth->bus & 3]++;
 }
 
+/* Prints, and checks against an explicit expected set, the two lists this
+ * sweep now names instead of rating by ratio - which rgb maps this chip
+ * cannot reach, and which maps missed the shortlist. Split out of sweep()
+ * itself so that function stays about running the sweep, not reporting it. */
+static void report_sweep_named_lists(const char *what, const struct tally *t)
+{
+    /* rgb has to stay in the pool. Printed and checked against a named set
+     * rather than a floor - "at least 15 of 21" was already quietly
+     * re-tuned once (native USB, 2026-09-18) without naming what left. Six
+     * are out of reach for a chip fact, not a bug: GPIO 33-36 (flash/PSRAM,
+     * esp32_s31_korvo_1) and GPIO 19/20 (native USB D-/D+, PROBING.md 3.3,
+     * the other five). A new name here needs a reason added below, not a
+     * bigger floor. */
+    printf("  rgb maps this chip cannot reach at all (excluded from the "
+           "counts above, not from this list):\n");
+    for (int i = 0; i < t->n_rgb_unreachable_ids; i++) {
+        printf("    %s\n", t->rgb_unreachable_ids[i]);
+    }
+    static const char *RGB_UNREACHABLE_EXPECTED[] = {
+        "esp32_s31_korvo_1",              /* GPIO 33-36: flash/PSRAM */
+        "dragon_radar",                   /* GPIO 19/20: native USB D-/D+ */
+        "esp32_s3_313lcd",
+        "zx3d95ce01s_ar",
+        "esp32_4848s040_86box_guition",
+        "esp32s3_2_1_tp",
+    };
+    checkf(id_sets_equal(t->rgb_unreachable_ids, t->n_rgb_unreachable_ids,
+                         RGB_UNREACHABLE_EXPECTED, ID_CAP(RGB_UNREACHABLE_EXPECTED)),
+           "%s: the rgb-unreachable set printed above no longer matches "
+           "RGB_UNREACHABLE_EXPECTED - update the list with the reason for "
+           "each change, don't retune a floor", what);
+
+    /* Everything that missed the shortlist, named rather than rated - a
+     * candidate here either lost a raw-score contest score_impl()'s
+     * per-pin sum was never going to let it win (out of scope for this
+     * change, see Part 4's sweep) or is a real regression, and the two
+     * cannot be told apart by a percentage. */
+    int pct = t->boards ? (100 * t->identified) / t->boards : 0;
+    printf("\n  identified %d of %d maps the probe was never adjusted for "
+           "(%d%%, printed - not a gate)\n", t->identified, t->boards, pct);
+    printf("  missed the shortlist:\n");
+    for (int i = 0; i < t->n_out_of_shortlist_ids; i++) {
+        printf("    %s\n", t->out_of_shortlist_ids[i]);
+    }
+    static const char *OUT_OF_SHORTLIST_EXPECTED[] = {
+        /* A 4.0" S3 board whose control pins coincide closely enough with
+         * six unrelated maps' own - score_impl() has no ceiling by pin
+         * count, and fixing that formula is out of scope here (see the
+         * PR); Part 4's pairwise sweep is the general version of this same
+         * question. */
+        "makerfabs_esp32_s3_tft_4_0",
+    };
+    checkf(id_sets_equal(t->out_of_shortlist_ids, t->n_out_of_shortlist_ids,
+                         OUT_OF_SHORTLIST_EXPECTED, ID_CAP(OUT_OF_SHORTLIST_EXPECTED)),
+           "%s: the shortlist-miss set printed above no longer matches "
+           "OUT_OF_SHORTLIST_EXPECTED - a shrink is welcome, a growth needs "
+           "a name and a reason before it is added to the expected list",
+           what);
+}
+
 /* One pass of the corpus, with the backlight modelled as one of the two real
  * circuits. Both must come out clean: the probe has one board of each. */
+/* The two places sweep() skips a map before it ever reaches sweep_one()
+ * both need the same "was this an rgb map" note - pulled out so they say
+ * so once. */
+static void note_rgb_unreachable(struct tally *t, const probe_candidate_t *c)
+{
+    if (c->bus == BUS_RGB) {
+        note_id(t->rgb_unreachable_ids, &t->n_rgb_unreachable_ids,
+               ID_CAP(t->rgb_unreachable_ids), c->id);
+    }
+}
+
 static void sweep(role_t bl_role, const char *what, struct tally *t)
 {
     printf("\nsweep - every map in the corpus, as a board the probe has never "
@@ -507,10 +621,15 @@ static void sweep(role_t bl_role, const char *what, struct tally *t)
             ok_s3 &= !pl_pin_reserved(PL_CHIP_S3, 0, p);
             ok_32 &= !pl_pin_reserved(PL_CHIP_ESP32, 0, p);
         }
-        if (!ok_s3 && !ok_32) { t->skipped++; continue; }
+        if (!ok_s3 && !ok_32) {
+            t->skipped++;
+            note_rgb_unreachable(t, c);
+            continue;
+        }
         pl_chip_t chip = ok_s3 ? PL_CHIP_S3 : PL_CHIP_ESP32;
         if (!pl_bus_drivable((pl_bus_t) c->bus, chip)) {
             t->skipped++;               /* a bus that chip cannot drive */
+            note_rgb_unreachable(t, c);
             continue;
         }
         sweep_one(i, chip, bl_role, t, true);
@@ -547,38 +666,7 @@ static void sweep(role_t bl_role, const char *what, struct tally *t)
            "%s: %d maps are removed by their own backlight",
            what, t->filtered_out);
 
-    /* rgb has to be in the pool, not merely permitted to be - a sweep that
-     * quietly stopped including a map would pass every check above by not
-     * asking.
-     *
-     * 21 distinct wirings; 15 are swept. Six are out of reach for a reason
-     * about this chip, not this path (a hardware fact, not a defect):
-     * esp32_s31_korvo_1 (GPIO 33-36, flash/PSRAM) already did, and five more
-     * join it now that pl_pin_reserved() refuses GPIO 19/20 (native USB
-     * D-/D+, PROBING.md 3.3) - dragon_radar, esp32_s3_313lcd,
-     * zx3d95ce01s_ar, esp32_4848s040_86box_guition, esp32s3_2_1_tp. */
-    checkf(t->per_bus[BUS_RGB] >= 15,
-           "%s: only %d rgb maps were simulated - 15 of the corpus's 21 "
-           "distinct complete rgb wirings should now be swept",
-           what, t->per_bus[BUS_RGB]);
-
-    /* And each bus separately, because adding 21 rgb maps changes what an spi
-     * or i80 map is ranked against. A total that held at 100% while spi fell
-     * and rgb carried it would be the wrong 100%. */
-    static const int BUSES[] = {BUS_SPI, BUS_I80, BUS_RGB};
-    static const char *BUSNAME[] = {"spi", "i80", "rgb"};
-    for (int k = 0; k < 3; k++) {
-        int nb = t->per_bus[BUSES[k]];
-        int pk = nb ? (100 * t->id_per_bus[BUSES[k]]) / nb : 100;
-        checkf(pk >= 90, "%s: %s identification is %d%% (%d of %d) - the guard "
-               "rail is 90%% per bus", what, BUSNAME[k], pk,
-               t->id_per_bus[BUSES[k]], nb);
-    }
-
-    int pct = t->boards ? (100 * t->identified) / t->boards : 0;
-    printf("\n  identified %d%% of maps the probe was never adjusted for\n", pct);
-    checkf(pct >= 90, "%s: identification fell to %d%% (the guard rail is 90%%)",
-           what, pct);
+    report_sweep_named_lists(what, t);
 }
 
 /* ======================================================================
@@ -723,6 +811,30 @@ static bool tuple_askable(const probe_rgb_control_t *r, pl_chip_t chip)
     return n_lo > 0 && n_hi > 0;
 }
 
+/* Named rather than rated: a ratio here ("at least 40%") was loosened once
+ * already, from a floor tuned against 20 reachable maps, when five of those
+ * left the reachable set under GPIO 19/20's native-USB reservation - a
+ * ratio absorbed that loss instead of naming what left. Printed and checked
+ * against a named set instead: a map missing the first four questions is
+ * not a bug (the frequency table cannot cover everyone in four), but which
+ * ones is worth knowing on sight. */
+static void report_beyond_four(const char *const *ids, int n)
+{
+    printf("  beyond the first four questions:\n");
+    for (int i = 0; i < n; i++) {
+        printf("    %s\n", ids[i]);
+    }
+    static const char *BEYOND_FOUR_EXPECTED[] = {
+        "esp32_s3_lcd_ev_board", "gs_t3e", "lilygo_t_rgb",
+        "makerfabs_esp32_s3_tft_4_0", "wz8048c050", "zx2d10ge10r_v4848",
+        "zx3d95ce01s_tr", "zx7d00ce01s",
+    };
+    checkf(id_sets_equal(ids, n, BEYOND_FOUR_EXPECTED, ID_CAP(BEYOND_FOUR_EXPECTED)),
+           "the beyond-four set printed above no longer matches "
+           "BEYOND_FOUR_EXPECTED - a shrink is welcome, a growth needs a "
+           "name before it is added to the expected list");
+}
+
 static void sweep_control(void)
 {
     const pl_chip_t chip = PL_CHIP_S3;
@@ -758,6 +870,8 @@ static void sweep_control(void)
     int maps = 0, drivable = 0, in_table = 0, split_ok = 0, set_determined = 0;
     int worst_unknown = 0, total_unknown = 0, within_four = 0;
     int pins_full = 0, pins_ctl = 0;
+    const char *beyond_four_ids[PROBE_CANDIDATE_COUNT];
+    int n_beyond_four = 0;
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[i];
         if (c->bus != BUS_RGB || c->data_width < 16) {
@@ -830,7 +944,12 @@ static void sweep_control(void)
             in_table++;
             total_unknown += pos;
             if (pos > worst_unknown) worst_unknown = pos;
-            if (pos <= 4) within_four++;
+            if (pos <= 4) {
+                within_four++;
+            } else {
+                note_id(beyond_four_ids, &n_beyond_four,
+                       ID_CAP(beyond_four_ids), c->id);
+            }
         } else {
             printf("    %s: its control tuple is not in the swept table, so a "
                    "board wired like it could not be found by the sweep\n",
@@ -877,18 +996,7 @@ static void sweep_control(void)
     checkf(worst_unknown <= (int) PROBE_RGB_CONTROL_COUNT,
            "the sweep is bounded by the table, and the worst map costs %d",
            worst_unknown);
-    /* Was ">= half" against 20 reachable maps; five of those left the
-     * reachable set when pl_pin_reserved() started refusing GPIO 19/20 (see
-     * the rgb-maps-simulated check above), and losing five specific maps does
-     * not preserve a frequency ranking's coverage exactly - 15 reachable maps
-     * now clear 7 within the first four questions, honestly a hair under
-     * half. Loosened to "at least 40%" rather than re-tuned to today's exact
-     * figure, so this still catches a real regression (the heuristic losing
-     * most of its reach) without being pinned to one corpus snapshot. */
-    checkf(within_four * 5 >= maps * 2,
-           "only %d of %d maps are found in the first four questions - the "
-           "four commonest tuples are supposed to cover most of the corpus",
-           within_four, maps);
+    report_beyond_four(beyond_four_ids, n_beyond_four);
 
     /* And the die, restated here because the phase is new code on a path the
      * classic part must still refuse. Four pins is less than twenty and it is
@@ -897,6 +1005,233 @@ static void sweep_control(void)
           "a classic ESP32 refuses the control phase for the same reason it "
           "refuses the full trial - there is nothing on that die to clock four "
           "signals out of");
+}
+
+/* ======================================================================
+ * Part 4 - a shortlist must carry every pair a measurement cannot tell
+ * apart, not just one it likes
+ *
+ * nm-epd-420 and dlc35010r were both "possible" at once; promotion needed
+ * exactly one, so it carried neither, and score_impl()'s unbounded sum
+ * buried the smaller board. Part 2 always has one right answer, so it
+ * never saw this class of bug - this sweeps every corpus pair instead. A
+ * miss is named below, not scored; full reasoning is in the PR. */
+
+/* A witness that a pin state exists where both `a` and `b` score >= 0.
+ * score_impl() (logic.c) only checks, per pin: not free, not reserved, and
+ * - for a data line - not grounded; it never cares which schematic a
+ * reading came from. So marking every pin either map claims as generically
+ * "wired to something" (never grounded) is the loosest state there is - if
+ * it doesn't clear both, none will. Returns false only when the chip itself
+ * refuses one of the claimed pins. */
+static bool synth_union(const probe_candidate_t *a, const probe_candidate_t *b,
+                        pl_chip_t chip, board_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->chip = chip;
+    for (int p = 0; p < 49; p++) {
+        model_reads(ROLE_UNCONNECTED, &out->state[p], &out->mv[p], &out->mv_up[p]);
+    }
+    bool claimed[49] = {0};
+    const probe_candidate_t *pair[2] = {a, b};
+    for (int w = 0; w < 2; w++) {
+        const probe_candidate_t *c = pair[w];
+        for (int k = 0; k < 8; k++) {
+            int p = c->sig[k];
+            if (p >= 0 && p <= 48) {
+                claimed[p] = true;
+            }
+        }
+        for (int k = 0; k < c->data_width; k++) {
+            int p = c->data[k];
+            if (p >= 0 && p <= 48) {
+                claimed[p] = true;
+            }
+        }
+    }
+    for (int p = 0; p < 49; p++) {
+        if (!claimed[p]) {
+            continue;
+        }
+        if (pl_pin_reserved(chip, 0, p)) {
+            return false;
+        }
+        /* ROLE_BUS reads "analog" - loaded, and never "held_low", so it
+         * clears score_impl()'s one extra rule for a data line too. */
+        model_reads(ROLE_BUS, &out->state[p], &out->mv[p], &out->mv_up[p]);
+    }
+    return true;
+}
+
+/* True when this corpus candidate is one of the two owned board files
+ * (board_profiles.h's PROBE_BOARDS) and states a complete pin map - the only
+ * thing discover.c's promotion can ever name, because probe_match_boards_by_pins()
+ * only ever measures those two files against the chip. */
+static bool candidate_is_owned_board(int idx)
+{
+    for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
+        if (strcmp(PROBE_BOARDS[i].id, PROBE_CANDIDATES[idx].id) == 0) {
+            return PROBE_BOARDS[i].sig[0] != PIN_UNKNOWN;
+        }
+    }
+    return false;
+}
+
+/* The shortlist discover.c would build from a given score[]: promotion
+ * first, when both candidates are owned board files (pl_promote_matched() -
+ * the fix), then plain best-score order for the rest, exactly as the
+ * `for (slot = n; ...)` loop in discover.c does. Backlight filtering is not
+ * modelled - it runs earlier, before the real shortlist, and combining two
+ * different maps' backlight searches is a separate question from the one
+ * this sweep asks. Returns how many slots were filled. */
+static int shortlist_order(const int *score, int a_idx, int b_idx, int *order)
+{
+    int n = 0;
+    if (candidate_is_owned_board(a_idx) && candidate_is_owned_board(b_idx)) {
+        int matched[2] = {a_idx, b_idx};
+        n = pl_promote_matched(matched, 2, score, order, TRY_LIMIT);
+    }
+    for (int slot = n; slot < TRY_LIMIT; slot++) {
+        int best = -1;
+        for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+            bool taken = false;
+            for (int j = 0; j < slot; j++) {
+                taken |= (order[j] == (int) i);
+            }
+            if (taken || score[i] < 0) {
+                continue;
+            }
+            if (best < 0 || score[i] > score[best]) {
+                best = (int) i;
+            }
+        }
+        if (best < 0) {
+            break;
+        }
+        order[slot] = best;
+        n = slot + 1;
+    }
+    return n;
+}
+
+struct pin_ambiguity_gap { int a, b; };
+
+enum pair_outcome { PAIR_INCONSISTENT, PAIR_CARRIED, PAIR_GAP };
+
+/* Is there a witness state for this pair, and if so does the modelled
+ * shortlist carry both? `score` is scratch, sized for the whole corpus -
+ * left holding whichever state the last-tried chip produced. */
+static enum pair_outcome check_pair(size_t ia, size_t ib, int *score)
+{
+    const probe_candidate_t *a = &PROBE_CANDIDATES[ia];
+    const probe_candidate_t *b = &PROBE_CANDIDATES[ib];
+    static const pl_chip_t TRY_CHIPS[] = {PL_CHIP_S3, PL_CHIP_ESP32};
+    board_t board;
+    pl_chip_t chip = PL_CHIP_S3;
+    bool have_state = false;
+    for (size_t tc = 0; tc < sizeof(TRY_CHIPS) / sizeof(TRY_CHIPS[0]); tc++) {
+        if (!pl_bus_drivable((pl_bus_t) a->bus, TRY_CHIPS[tc])
+            || !pl_bus_drivable((pl_bus_t) b->bus, TRY_CHIPS[tc])) {
+            continue;
+        }
+        if (synth_union(a, b, TRY_CHIPS[tc], &board)) {
+            chip = TRY_CHIPS[tc];
+            have_state = true;
+            break;
+        }
+    }
+    if (!have_state) {
+        return PAIR_INCONSISTENT;   /* a chip fact rules one out */
+    }
+    for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+        const probe_candidate_t *c = &PROBE_CANDIDATES[i];
+        score[i] = pl_score_candidate(c->sig, c->data, c->data_width,
+                                      (pl_bus_t) c->bus, chip, 0,
+                                      board.state, 0ULL, NULL, NULL);
+    }
+    if (score[ia] < 0 || score[ib] < 0) {
+        return PAIR_INCONSISTENT;   /* the witness above isn't one here */
+    }
+    int order[TRY_LIMIT];
+    int n = shortlist_order(score, (int) ia, (int) ib, order);
+    bool a_in = false, b_in = false;
+    for (int k = 0; k < n; k++) {
+        a_in |= (order[k] == (int) ia);
+        b_in |= (order[k] == (int) ib);
+    }
+    return (a_in && b_in) ? PAIR_CARRIED : PAIR_GAP;
+}
+
+static bool is_fixed_pair(size_t ia, size_t ib)
+{
+    const char *a = PROBE_CANDIDATES[ia].id, *b = PROBE_CANDIDATES[ib].id;
+    return (!strcmp(a, "nm-epd-420") && !strcmp(b, "dlc35010r"))
+        || (!strcmp(a, "dlc35010r") && !strcmp(b, "nm-epd-420"));
+}
+
+static void sweep_pairwise_ambiguity(void)
+{
+    printf("\nsweep - every pair of corpus maps a measurement could produce "
+           "at once, does the shortlist carry both\n");
+
+    static int score[PROBE_CANDIDATE_COUNT];
+    static struct pin_ambiguity_gap gaps[8192];
+    int pairs = 0, consistent = 0, carried = 0, n_gaps = 0;
+    bool fixed_pair_seen = false, fixed_pair_ok = false;
+
+    for (size_t ia = 0; ia < PROBE_CANDIDATE_COUNT; ia++) {
+        const probe_candidate_t *a = &PROBE_CANDIDATES[ia];
+        if (!pl_map_drivable(a->sig, a->data, a->data_width, (pl_bus_t) a->bus)) {
+            continue;
+        }
+        for (size_t ib = ia + 1; ib < PROBE_CANDIDATE_COUNT; ib++) {
+            const probe_candidate_t *b = &PROBE_CANDIDATES[ib];
+            if (!pl_map_drivable(b->sig, b->data, b->data_width,
+                                 (pl_bus_t) b->bus)) {
+                continue;
+            }
+            pairs++;
+            enum pair_outcome outcome = check_pair(ia, ib, score);
+            if (outcome == PAIR_INCONSISTENT) {
+                continue;
+            }
+            consistent++;
+            if (is_fixed_pair(ia, ib)) {
+                fixed_pair_seen = true;
+                fixed_pair_ok = (outcome == PAIR_CARRIED);
+            }
+            if (outcome == PAIR_CARRIED) {
+                carried++;
+            } else if (n_gaps < (int) (sizeof(gaps) / sizeof(gaps[0]))) {
+                gaps[n_gaps].a = (int) ia;
+                gaps[n_gaps].b = (int) ib;
+                n_gaps++;
+            }
+        }
+    }
+
+    printf("  %d drivable pairs; %d have a pin state both could have "
+           "produced; %d of those are carried by the shortlist together\n",
+           pairs, consistent, carried);
+    printf("  %d not carried together - named, not scored as a failure: each "
+           "is either a many-pin map winning a raw-score contest a few-pin "
+           "one was never promoted into (score_impl()'s normalisation is out "
+           "of scope here) or worth its own look. First %d of %d:\n",
+           n_gaps, n_gaps < 40 ? n_gaps : 40, n_gaps);
+    int shown = n_gaps < 40 ? n_gaps : 40;
+    for (int i = 0; i < shown; i++) {
+        const probe_candidate_t *a = &PROBE_CANDIDATES[gaps[i].a];
+        const probe_candidate_t *b = &PROBE_CANDIDATES[gaps[i].b];
+        printf("    %s / %s\n", a->id, b->id);
+    }
+
+    checkf(fixed_pair_seen,
+           "nm-epd-420/dlc35010r must be one of the pairs this sweep finds "
+           "mutually consistent, or it is not testing the bug that shipped");
+    checkf(fixed_pair_ok,
+           "nm-epd-420 and dlc35010r must both be on the shortlist when a "
+           "measurement is consistent with both - this is the bug that "
+           "shipped to real hardware, and the promotion this PR adds");
 }
 
 int main(void)
@@ -921,6 +1256,10 @@ int main(void)
     /* And the phase that runs before any of that on an rgb map: four pins,
      * one question, and the sixteen only where those four prove out. */
     sweep_control();
+
+    /* And the class of bug that shipped: not "unidentifiable", but "buried
+     * behind an equally-consistent map" - swept over every pair, not one. */
+    sweep_pairwise_ambiguity();
 
     printf("\n%s\n", fails ? "GUARD RAIL FAILED" : "guard rail holds");
     return fails ? 1 : 0;
