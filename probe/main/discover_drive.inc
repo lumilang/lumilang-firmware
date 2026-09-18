@@ -182,18 +182,6 @@ static void pull_group(const int *pins, int n, int driven, bool up)
     }
 }
 
-static void pull_release(const int *pins, int n)
-{
-    for (int i = 0; i < n; i++) {
-        if (pins[i] < 0 || probe_pin_is_dangerous(pins[i])) {
-            continue;
-        }
-        gpio_config_t cfg = {.pin_bit_mask = 1ULL << pins[i],
-                             .mode = GPIO_MODE_INPUT};
-        gpio_config(&cfg);
-    }
-}
-
 static void pull_task(void *arg)
 {
     (void) arg;
@@ -204,11 +192,13 @@ static void pull_task(void *arg)
         pull_group(s_pull.hi, s_pull.n_hi, s_pull.drive_hi, !phase);
         vTaskDelay(pdMS_TO_TICKS(450));
     }
-    /* Releases the driven line too: pull_release() puts every pin back to a
-     * plain input, which is what a driven one needs even more than a pulled
-     * one. */
-    pull_release(s_pull.lo, s_pull.n_lo);
-    pull_release(s_pull.hi, s_pull.n_hi);
+    /* release_group(), the same one the blink uses - a pulled pin and a driven
+     * one are both handed back by putting them to a plain input and revoking
+     * the reservation, and escalate() can have turned one of these into a real
+     * output, so the driven line needs it even more than the pulled ones do.
+     * This used to be a pull_release() whose body had become identical. */
+    release_group(s_pull.lo, s_pull.n_lo);
+    release_group(s_pull.hi, s_pull.n_hi);
     s_pull_task = NULL;
     vTaskDelete(NULL);
 }

@@ -21,6 +21,9 @@
 
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
+/* esp_gpio_is_reserved(): no public wrapper exists, and this header is in
+ * esp_hw_support's public include directory - see rgb_panel_up(). */
+#include "esp_private/esp_gpio_reserve.h"
 #include "driver/spi_master.h"
 #include "esp_lcd_gc9a01.h"
 #include "esp_lcd_ili9341.h"
@@ -413,8 +416,10 @@ void probe_panel_down(void)
         bool have = probe_backlight_verdict(&known_pin, NULL);
         int bl = lcd_pin(s_up->sig[probe_backlight_slot(s_up)]);
         if (bl >= 0 && !(have && bl == known_pin)) {
-            gpio_config_t off = {.pin_bit_mask = 1ULL << bl, .mode = GPIO_MODE_INPUT};
-            gpio_config(&off);
+            /* Through probe_release_one(), not a bare input config: the
+             * backlight was a GPIO_MODE_OUTPUT a moment ago and that
+             * reservation has to be handed back with it. */
+            probe_release_one(bl);
         }
     }
     s_sync_draw = false;
@@ -447,7 +452,104 @@ void probe_panel_down(void)
  *     which is a much larger commitment than a one-pin backlight test. The
  *     caller asks first.
  */
+/* The three things every bus does once its panel is actually up. */
+static void panel_now_up(const probe_board_t *b)
+{
+    backlight(b, true);
+    s_up = b;
+    s_last = b;
+}
+
 #if SOC_LCD_RGB_SUPPORTED
+/* What came up, as data a viewer can draw and a transcript can be read back
+ * from. Separated from the bring-up itself because it is pure reporting: three
+ * lines about pins, timing and the panel, and nothing that can fail. */
+static void rgb_report_up(const probe_board_t *b, const pl_rgb_timing_t *tp,
+                          size_t fb)
+{
+    char data_list[96];
+    pl_join_ints(data_list, sizeof(data_list), b->data, 16);
+    probe_emitf("{\"t\":\"roles\",\"bus\":\"rgb\",\"de\":%d,\"vsync\":%d,"
+                "\"hsync\":%d,\"pclk\":%d,\"backlight\":%d,\"data\":[%s]}",
+                b->sig[0], b->sig[1], b->sig[2], b->sig[3], b->sig[4], data_list);
+    probe_emitf("{\"t\":\"rgb_timing\",\"pclk_hz\":%d,\"h_res\":%d,\"v_res\":%d,"
+                "\"hpw\":%d,\"hbp\":%d,\"hfp\":%d,\"vpw\":%d,\"vbp\":%d,"
+                "\"vfp\":%d,\"hsync_idle_low\":%s,\"vsync_idle_low\":%s,"
+                "\"de_idle_high\":%s,\"pclk_neg\":%s,\"fb_bytes\":%u}",
+                tp->pclk_hz, tp->h_res, tp->v_res, tp->hsync_pulse_width,
+                tp->hsync_back_porch, tp->hsync_front_porch, tp->vsync_pulse_width,
+                tp->vsync_back_porch, tp->vsync_front_porch,
+                tp->hsync_idle_low ? "true" : "false",
+                tp->vsync_idle_low ? "true" : "false",
+                tp->de_idle_high ? "true" : "false",
+                tp->pclk_active_neg ? "true" : "false", (unsigned) fb);
+    probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
+                "\"bus\":\"%s\",\"size\":\"%dx%d\",\"up\":true,"
+                "\"note\":\"%s\"}",
+                b->id, b->controller,
+                s_rgb_control_only ? "rgb-control" : "rgb-16",
+                tp->h_res, tp->v_res,
+                s_rgb_control_only
+                  ? "the four control pins only. Sixteen data_gpio_nums are -1, "
+                    "which the rgb driver skips rather than routes, so the "
+                    "peripheral clocks and syncs exactly as it would in a full "
+                    "trial and no colour line reaches a pad"
+                  : "no init sequence was sent - an rgb panel has no "
+                    "controller to send one to, so this is the timing and the "
+                    "pins alone");
+}
+
+/*
+ * Can this trial actually be driven? Asked before anything is claimed.
+ *
+ * Its own function because the answer is the operator-facing guarantee, not a
+ * detail of bring-up: a trial that could not be driven must never be
+ * presented as a trial. Returns false having said which pins and why.
+ */
+static bool rgb_pins_available(const probe_board_t *b,
+                               const esp_lcd_rgb_panel_config_t *cfgp)
+{
+    /* esp_lcd_new_rgb_panel() returns ESP_OK whether or not it got the pins
+     * it asked for - an unavailable pin is an ESP_LOGW and nothing the return
+     * value carries (esp_lcd/rgb/esp_lcd_panel_rgb.c, IDF v6.1), which is how
+     * a trial with sixteen refused colour lines still reached an operator. So
+     * the reservation table is read here instead. esp_gpio_is_reserved() has
+     * no public wrapper; its esp_private/ header is in a public include
+     * directory, so this needs no build change. @req HW-4 */
+    int need[20], n_need = 0;
+    need[n_need++] = cfgp->de_gpio_num;
+    need[n_need++] = cfgp->vsync_gpio_num;
+    need[n_need++] = cfgp->hsync_gpio_num;
+    need[n_need++] = cfgp->pclk_gpio_num;
+    for (int i = 0; i < 16; i++) {
+        need[n_need++] = cfgp->data_gpio_nums[i];
+    }
+    uint64_t reserved = 0;
+    for (int i = 0; i < n_need; i++) {
+        if (need[i] >= 0 && need[i] < 64
+            && esp_gpio_is_reserved(1ULL << need[i])) {
+            reserved |= 1ULL << need[i];
+        }
+    }
+    int blocked[20];
+    int n_blocked = pl_unusable_pins(need, n_need, reserved, blocked,
+                                     (int) (sizeof blocked / sizeof blocked[0]));
+    if (n_blocked > 0) {
+        char list[96];
+        pl_join_ints(list, sizeof(list), blocked, n_blocked);
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb\","
+                    "\"blocked\":[%s],\"msg\":\"%d of this map's pins are "
+                    "already reserved on this chip, so the rgb peripheral "
+                    "cannot route them and nothing this trial drove would "
+                    "reach the panel. Refused rather than run: an experiment "
+                    "that cannot happen must not be put to an operator as one, "
+                    "and what they saw during it says nothing about this pin "
+                    "map\"}", b->id, list, n_blocked);
+        return false;
+    }
+    return true;
+}
+
 static bool rgb_panel_up(const probe_board_t *b)
 {
     pl_rgb_timing_t t;
@@ -542,6 +644,10 @@ static bool rgb_panel_up(const probe_board_t *b)
         cfg.data_gpio_nums[i] = lcd_pin(b->data[i]);
     }
 
+    if (!rgb_pins_available(b, &cfg)) {
+        return false;                       /* refused, and said which pins */
+    }
+
     esp_err_t err = esp_lcd_new_rgb_panel(&cfg, &s_panel);
     if (err != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"the rgb peripheral refused these "
@@ -580,43 +686,9 @@ static bool rgb_panel_up(const probe_board_t *b)
         }
     }
     s_sync_draw = true;
-    backlight(b, true);
-    s_up = b;
-    s_last = b;
+    panel_now_up(b);
 
-    probe_emitf("{\"t\":\"roles\",\"bus\":\"rgb\",\"de\":%d,\"vsync\":%d,"
-                "\"hsync\":%d,\"pclk\":%d,\"backlight\":%d,\"data\":[%d,%d,%d,"
-                "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
-                b->sig[0], b->sig[1], b->sig[2], b->sig[3], b->sig[4],
-                b->data[0], b->data[1], b->data[2], b->data[3], b->data[4],
-                b->data[5], b->data[6], b->data[7], b->data[8], b->data[9],
-                b->data[10], b->data[11], b->data[12], b->data[13],
-                b->data[14], b->data[15]);
-    probe_emitf("{\"t\":\"rgb_timing\",\"pclk_hz\":%d,\"h_res\":%d,\"v_res\":%d,"
-                "\"hpw\":%d,\"hbp\":%d,\"hfp\":%d,\"vpw\":%d,\"vbp\":%d,"
-                "\"vfp\":%d,\"hsync_idle_low\":%s,\"vsync_idle_low\":%s,"
-                "\"de_idle_high\":%s,\"pclk_neg\":%s,\"fb_bytes\":%u}",
-                t.pclk_hz, t.h_res, t.v_res, t.hsync_pulse_width,
-                t.hsync_back_porch, t.hsync_front_porch, t.vsync_pulse_width,
-                t.vsync_back_porch, t.vsync_front_porch,
-                t.hsync_idle_low ? "true" : "false",
-                t.vsync_idle_low ? "true" : "false",
-                t.de_idle_high ? "true" : "false",
-                t.pclk_active_neg ? "true" : "false", (unsigned) fb);
-    probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
-                "\"bus\":\"%s\",\"size\":\"%dx%d\",\"up\":true,"
-                "\"note\":\"%s\"}",
-                b->id, b->controller,
-                s_rgb_control_only ? "rgb-control" : "rgb-16",
-                t.h_res, t.v_res,
-                s_rgb_control_only
-                  ? "the four control pins only. Sixteen data_gpio_nums are -1, "
-                    "which the rgb driver skips rather than routes, so the "
-                    "peripheral clocks and syncs exactly as it would in a full "
-                    "trial and no colour line reaches a pad"
-                  : "no init sequence was sent - an rgb panel has no "
-                    "controller to send one to, so this is the timing and the "
-                    "pins alone");
+    rgb_report_up(b, &t, fb);
     return true;
 }
 #else
@@ -710,9 +782,7 @@ bool probe_panel_up(const probe_board_t *b)
         esp_lcd_panel_swap_xy(s_panel, b->swap_xy);
         esp_lcd_panel_mirror(s_panel, b->mirror_x, b->mirror_y);
         esp_lcd_panel_disp_on_off(s_panel, true);
-        backlight(b, true);
-        s_up = b;
-        s_last = b;
+        panel_now_up(b);
         probe_emitf("{\"t\":\"roles\",\"bus\":\"spi\",\"sck\":%d,\"mosi\":%d,"
                     "\"miso\":%d,\"cs\":%d,\"dc\":%d,\"rst\":%d,\"backlight\":%d}",
                     b->sig[0], b->sig[1], b->sig[2], b->sig[3], b->sig[4],
@@ -800,19 +870,15 @@ bool probe_panel_up(const probe_board_t *b)
     esp_lcd_panel_swap_xy(s_panel, b->swap_xy);
     esp_lcd_panel_mirror(s_panel, b->mirror_x, b->mirror_y);
     esp_lcd_panel_disp_on_off(s_panel, true);
-    backlight(b, true);
-    s_up = b;
-    s_last = b;
+    panel_now_up(b);
     /* The roles this map assigns, as data - a viewer can label the pins with
      * it, and it is the clearest statement of what is being assumed. */
+    char i80_data[96];
+    pl_join_ints(i80_data, sizeof(i80_data), b->data, 16);
     probe_emitf("{\"t\":\"roles\",\"bus\":\"i80\",\"wr\":%d,\"rd\":%d,\"dc\":%d,"
-                "\"cs\":%d,\"rst\":%d,\"backlight\":%d,\"data\":[%d,%d,%d,%d,%d,"
-                "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
+                "\"cs\":%d,\"rst\":%d,\"backlight\":%d,\"data\":[%s]}",
                 b->sig[0], b->sig[1], b->sig[2], b->sig[3], b->sig[4], b->sig[5],
-                b->data[0], b->data[1], b->data[2], b->data[3], b->data[4],
-                b->data[5], b->data[6], b->data[7], b->data[8], b->data[9],
-                b->data[10], b->data[11], b->data[12], b->data[13], b->data[14],
-                b->data[15]);
+                i80_data);
     probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
                 "\"bus\":\"i80-%d\",\"rd\":%d,\"halves\":\"%s\","
                 "\"size\":\"%dx%d\",\"up\":true}",

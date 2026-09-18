@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 /* @req HW-4 */
@@ -77,6 +78,50 @@ bool pl_json_escape_fits(size_t n, const char *src)
         o += (src[i] == '"' || src[i] == '\\') ? 2 : 1;
     }
     return true;
+}
+
+int pl_join_ints(char *out, size_t n, const int *v, int count)
+{
+    if (!out || n == 0) {
+        return 0;
+    }
+    out[0] = '\0';
+    size_t o = 0;
+    int written = 0;
+    for (int i = 0; v && i < count; i++) {
+        char one[16];
+        int len = snprintf(one, sizeof(one), "%s%d", written ? "," : "", v[i]);
+        if (len < 0 || o + (size_t) len + 1 > n) {
+            break;
+        }
+        memcpy(out + o, one, (size_t) len + 1);
+        o += (size_t) len;
+        written++;
+    }
+    return written;
+}
+
+int pl_unusable_pins(const int *pins, int n, unsigned long long reserved,
+                     int *out, int max)
+{
+    unsigned long long seen = 0;
+    int count = 0;
+    for (int i = 0; i < n; i++) {
+        int p = pins[i];
+        if (p < 0 || p > 63) {
+            continue;
+        }
+        unsigned long long bit = 1ULL << p;
+        if (!(reserved & bit) || (seen & bit)) {
+            continue;
+        }
+        seen |= bit;
+        if (out && count < max) {
+            out[count] = p;
+        }
+        count++;
+    }
+    return count;
 }
 
 bool pl_signals_degenerate(const signed char *sig, int n, int min_distinct)

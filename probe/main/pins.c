@@ -239,8 +239,7 @@ const char *probe_pin_observe_ex(int gpio, int *out_mv,
         out->moved = moved;
     }
     /* Leave it as a plain input so observing costs nothing afterwards. */
-    gpio_config_t off = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT};
-    gpio_config(&off);
+    probe_release_one(gpio);
 
     if (pu < 0 || pd < 0) {
         return "unusable";
@@ -926,6 +925,15 @@ void probe_release_one(int gpio)
     if (gpio < 0 || probe_pin_is_dangerous(gpio)) {
         return;
     }
+    /* gpio_reset_pin() first, because putting a pin back to an input does not
+     * give back the reservation that making it an output took: ESP-IDF v6.1's
+     * gpio_config() calls esp_gpio_reserve() for any output mode and the
+     * input path has no matching revoke, so every pin this firmware drove
+     * stayed reserved for the rest of the boot. gpio_reset_pin() is the
+     * public API that does revoke. It also enables a pull-up and disables the
+     * input path, so the plain floating input is re-applied after it rather
+     * than in place of it. @req HW-8 */
+    gpio_reset_pin(gpio);
     gpio_config_t in = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT};
     gpio_config(&in);
 }

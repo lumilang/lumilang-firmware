@@ -67,6 +67,22 @@ const char *pl_json_escape(char *dst, size_t n, const char *src);
  * not after. */
 bool pl_json_escape_fits(size_t n, const char *src);
 
+/* Of the pins a trial needs, which ones can it not have?
+ *
+ * `reserved` is the chip's GPIO reservation mask. Fills `out` with up to
+ * `max` distinct blocked pins so a refusal can name them, and returns how
+ * many there were; a pin below zero is unassigned, not blocked. Zero is the
+ * only result that lets a trial be put to a human - what an operator saw
+ * during a trial that could not be driven is not evidence about the pin map.
+ */
+/* Comma-join integers into `out` for a JSON array body, e.g. "4,7,-1".
+ * Truncates rather than overruns and always NUL-terminates; returns how many
+ * were written, so a caller can notice it lost some. */
+int pl_join_ints(char *out, size_t n, const int *v, int count);
+
+int pl_unusable_pins(const int *pins, int n, unsigned long long reserved,
+                     int *out, int max);
+
 /* True when a candidate's signal set is too degenerate to be a real map -
  * fewer than `min_distinct` distinct assigned pins. Corpus placeholders whose
  * pins were never filled in report every signal as 0. */

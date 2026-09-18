@@ -253,6 +253,13 @@ static bool i2c_unstick(int sda, int scl)
     gpio_set_level(sda, 1);
     esp_rom_delay_us(5);
 
+    /* Both lines were open-drain *outputs* just now, so both carry a
+     * reservation that configuring them back to inputs would not return - see
+     * probe_release_one(). This is the first place in a run that drives
+     * anything, which is why "conflict found for GPIO[38]" started at the I2C
+     * sweep and never stopped. */
+    probe_release_one(scl);
+    probe_release_one(sda);
     gpio_config(&in);
     bool freed = gpio_get_level(sda);
     probe_emitf("{\"t\":\"note\",\"msg\":\"SDA was held low - clocked the bus to "
