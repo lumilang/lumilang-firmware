@@ -40,7 +40,7 @@ __pycache__/
 *.pyc
 # tools/copycheck.py's one npm dependency (jscpd) - tools/package-lock.json is
 # the pin; `npm ci --prefix tools` restores this from it.
-tools/node_modules/
+tools/node_modules
 
 # Never.
 *secret*.yml
@@ -135,6 +135,10 @@ panel/dependencies.lock
 /probe/test/test_logic
 /panel/test/test_gesture
 /panel/test/test_store_url
+/panel/test/test_dma_chunk
+/plugin/test/test_https_json
+/plugin/test/test_net_scan
+/plugin/test/test_sonos_parse
 
 # coverage runs over the host tests
 *.gcda
