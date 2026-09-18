@@ -184,8 +184,6 @@ const char *lvmock_class(const lv_obj_t *o);
 void lvmock_fire_draw(lv_obj_t *o);
 int  lvmock_line_draws(void);
 const lv_draw_line_dsc_t *lvmock_line_draw(int i);
-int lvmock_triangle_draws(void);
-const lv_draw_triangle_dsc_t *lvmock_triangle_draw(int i);
 
 /* The serial an object was created with, which is what the trace names. */
 int lvmock_serial(const lv_obj_t *o);
