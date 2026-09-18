@@ -249,8 +249,8 @@
    107
   ],
   "panel/main/panel_display.c::panel_display_start": [
-   49,
-   364
+   32,
+   228
   ],
   "panel/main/panel_gesture.c::handle_show": [
    16,
@@ -522,7 +522,7 @@
   ],
   "probe/main/discover.c::probe_discover": [
    213,
-   1295
+   1291
   ],
   "probe/main/discover_backlight.inc::find_backlight": [
    35,
@@ -550,7 +550,7 @@
   ],
   "probe/main/display.c::probe_panel_up": [
    24,
-   196
+   191
   ],
   "probe/main/display.c::probe_touch_test": [
    23,
@@ -853,6 +853,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 5236,
+ "measured": 5269,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

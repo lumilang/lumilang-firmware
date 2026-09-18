@@ -894,7 +894,7 @@ bool probe_bars(void)
  * (dead bus, or a BUSY wait cut short) - never read as either of the other
  * two. Diagnostic, not face-value: a contradiction against the board
  * profile is reported, per HW-5. @req HW-23 */
-static void ask_transition_behaviour(const probe_board_t *b)
+static int ask_transition_behaviour(const probe_board_t *b)
 {
     static const probe_option_t OPTS[] = {
         {"instant", "Changed instantly, once, and stayed that way"},
@@ -929,6 +929,91 @@ static void ask_transition_behaviour(const probe_board_t *b)
                     "BUSY-gated panel looks like if its wait was cut short. "
                     "Re-ask or extend the wait before concluding either "
                     "way\"}");
+    }
+    return i;
+}
+
+/* @req HW-23. Where ask_transition_behaviour()'s "flash" branch hands off -
+ * not ask_what_colour()'s vocabulary, built around a continuous RGB565 range
+ * (BGR swap, colour bars) this panel class lacks. Waits out the real
+ * BUSY-gated refresh rather than assuming instant. Sends a packed 1bpp
+ * top/bottom split (not probe_fill()'s RGB565 buffer, which draw_bitmap()
+ * here does not interpret as colour) - exact bit polarity is unverified
+ * until real hardware confirms it, so the question asks about the split
+ * being present and correctly oriented, not which half is which colour. */
+static void probe_epd_pattern(const probe_board_t *b)
+{
+    int w = s_up->width, h = s_up->height;
+    size_t stride = ((size_t) w + 7) / 8;
+    size_t buf_bytes = stride * (size_t) h;
+    uint8_t *buf = heap_caps_malloc(buf_bytes, MALLOC_CAP_8BIT);
+    if (!buf) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"no memory for the epaper test "
+                    "pattern (%u bytes)\"}", (unsigned) buf_bytes);
+        return;
+    }
+    memset(buf, 0x00, stride * (size_t) (h / 2));
+    memset(buf + stride * (size_t) (h / 2), 0xFF,
+          buf_bytes - stride * (size_t) (h / 2));
+    esp_err_t err = esp_lcd_panel_draw_bitmap(s_panel, 0, 0, w, h, buf);
+    free(buf);
+    if (err != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"the panel refused the epaper "
+                    "test pattern\",\"esp_err\":%d}", (int) err);
+        return;
+    }
+    int busy_gpio = (b && b->sig[7] != PIN_UNKNOWN) ? b->sig[7] : -1;
+    if (busy_gpio >= 0) {
+        /* HIGH while a refresh is in progress, per RockBase's own README
+         * for the one board this is verified against - requirements/HW-23.md
+         * cites the real measured hold time this cap is margined over. */
+        probe_wait_busy_deassert(busy_gpio, true);
+    } else {
+        /* No busy pin known - the profile said "flash/flicker" without one,
+         * or this is a fully unknown board. Wait the same real-measured
+         * order of magnitude blind rather than ask immediately into a
+         * refresh that has not settled. */
+        vTaskDelay(pdMS_TO_TICKS(3000));
+    }
+
+    static const probe_option_t OPTS[] = {
+        {"split",   "Top half one colour, bottom half the other - a clean split"},
+        {"inverted","A split, but the halves are swapped top/bottom"},
+        {"solid",   "One colour, no visible split"},
+        {"garbled", "Noise, partial pattern, or streaking"},
+        {"none",    "No visible change at all"},
+    };
+    int i = probe_ask("panel.epd_pattern",
+                      "A test pattern was sent and the panel given time to "
+                      "refresh. What does the panel show now?",
+                      PROBE_UI_BUTTONS, OPTS, 5, 120000);
+    const char *v = (i >= 0 && i < 5) ? OPTS[i].value : "none";
+    if (!strcmp(v, "split")) {
+        probe_emitf("{\"t\":\"verdict\",\"panel\":\"ok\",\"note\":\"a clean "
+                    "top/bottom split - the pin map, bus and BUSY wait are "
+                    "all correct for this panel\"}");
+    } else if (!strcmp(v, "inverted")) {
+        probe_emitf("{\"t\":\"verdict\",\"panel\":\"epd_row_order\",\"note\":"
+                    "\"the split is present but the halves are swapped - "
+                    "suspect the panel's row-scan direction (mirror_y) "
+                    "rather than the pin map, which a swapped colour order "
+                    "cannot explain here (there is no colour order)\"}");
+    } else if (!strcmp(v, "solid")) {
+        probe_emitf("{\"t\":\"verdict\",\"panel\":\"epd_no_pixels\",\"note\":"
+                    "\"no split reached the glass - command writes may be "
+                    "landing while pixel data is not; suspect the bus width "
+                    "or DC timing rather than the pin map\"}");
+    } else if (!strcmp(v, "garbled")) {
+        probe_emitf("{\"t\":\"verdict\",\"panel\":\"garbled\",\"note\":"
+                    "\"pixels are reaching the glass in the wrong places - "
+                    "suspect bus width or SPI clock rate\"}");
+    } else {
+        probe_emitf("{\"t\":\"verdict\",\"panel\":\"epd_no_change\",\"note\":"
+                    "\"no visible change after the wait - this is either a "
+                    "dead bus or a BUSY wait cut short before the refresh "
+                    "settled; re-ask with a longer wait before concluding "
+                    "either way, per ask_transition_behaviour's own "
+                    "caveat\"}");
     }
 }
 
@@ -1052,6 +1137,19 @@ static void ask_what_colour(void)
     }
 }
 
+/* @req HW-23. Both bring-up call sites route through here so the
+ * transition-behaviour question and its two result diagnostics stay one
+ * decision, not a second paste. */
+static void probe_screen_diagnostic(const probe_board_t *b)
+{
+    int transition = ask_transition_behaviour(b);
+    if (transition == 1) {
+        probe_epd_pattern(b);
+    } else {
+        ask_what_colour();
+    }
+}
+
 void probe_panel_test(const char *board_id)
 {
     const probe_board_t *b = NULL;
@@ -1102,8 +1200,7 @@ void probe_panel_test(const char *board_id)
     if (!probe_panel_up(b) || !probe_fill(0xF800 /* red, RGB565 */)) {
         return;
     }
-    ask_transition_behaviour(b);
-    ask_what_colour();
+    probe_screen_diagnostic(b);
 }
 
 void probe_touch_test(int seconds)
@@ -1254,8 +1351,7 @@ void probe_panel_offer(void)
     if (!probe_panel_up(b) || !probe_fill(0xF800 /* red, RGB565 */)) {
         return;
     }
-    ask_transition_behaviour(b);
-    ask_what_colour();
+    probe_screen_diagnostic(b);
 
     static const probe_option_t YN[] = {
         {"yes", "Yes, test touch"},

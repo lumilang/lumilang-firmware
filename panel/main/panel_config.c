@@ -87,10 +87,15 @@ static bool get_bool(nvs_handle_t h, const char *k)
 int panel_backlight_slot(panel_bus_t bus)
 {
     switch (bus) {
-    case PANEL_BUS_SPI: return 6;    /* sck mosi miso cs dc rst BL */
+    case PANEL_BUS_SPI: return 6;    /* sck mosi miso cs dc rst BL busy */
     case PANEL_BUS_RGB: return 4;    /* de vsync hsync pclk BL */
     default:            return 5;    /* wr rd dc cs rst BL */
     }
+}
+
+int panel_busy_slot(panel_bus_t bus)
+{
+    return bus == PANEL_BUS_SPI ? 7 : -1;
 }
 
 esp_err_t panel_config_load(panel_config_t *out)

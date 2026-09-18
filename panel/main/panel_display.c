@@ -17,6 +17,7 @@
 #include "esp_lcd_ili9488.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
+#include "esp_lcd_panel_ssd1681.h"
 #include "esp_lcd_touch.h"
 #include "esp_lcd_touch_ft5x06.h"
 #include "esp_lcd_touch_gt911.h"
@@ -230,7 +231,28 @@ static bool flush_done(esp_lcd_panel_io_handle_t io,
     return false;
 }
 
+/* @req HW-23. SSD1681's completion signal - flush_done()'s job, registered
+ * on the panel handle not the io handle: draw_bitmap() returns once SPI
+ * commands queue, seconds before the refresh (2873ms measured, HW-23.md)
+ * settles. isr context, same constraint as flush_done(). */
+static bool epd_refresh_done(esp_lcd_panel_handle_t panel, const void *edata,
+                             void *user_data)
+{
+    (void) panel;
+    (void) edata;
+    s_flushes++;
+    lv_display_flush_ready((lv_display_t *) user_data);
+    return false;
+}
+
 static bool s_flush_async;
+/* @req HW-23. Set once in panel_display_init() from c->controller, read
+ * again at flush-callback selection and at buffer/color-format setup -
+ * those two are far enough apart in this function that recomputing
+ * strstr(c->controller, "SSD1683") at each site risked exactly the drift
+ * panel_backlight_slot()'s own comment already warns about for a slot
+ * number: one true answer, asked in more than one place. */
+static bool s_is_epd;
 
 /* @req HW-15
  *
@@ -247,6 +269,14 @@ static bool cut_fits(int w, int h, int *lines)
      * at `h`; if both of those are aligned so is everything between. */
     return n > 0 && dma_chunk_ok(line * (size_t) n, line * (size_t) h,
                                  s_chunk_align);
+}
+
+static void flush_whole(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
+    if (!s_flush_async) {
+        lv_display_flush_ready(d);
+    }
 }
 
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
@@ -284,10 +314,22 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
         lv_display_flush_ready(d);
         return;
     }
-    esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
-    if (!s_flush_async) {
-        lv_display_flush_ready(d);
-    }
+    flush_whole(d, a, px);
+}
+
+/* @req HW-23. The EPD flush path, not the LCD one above: cut_fits()/DMA-chunk
+ * math exists for an i80/PSRAM alignment problem (HW-15) this SPI,
+ * single-buffer, full-refresh display does not have. LVGL runs
+ * LV_DISPLAY_RENDER_MODE_FULL for this controller, so this is called once
+ * per redraw, whole screen. draw_bitmap() triggers the refresh itself
+ * (esp_lcd_new_panel_ssd1681's own header); epd_refresh_done() - not this
+ * function - tells LVGL when it actually finished. */
+static void flush_epd(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    /* epaper_panel_register_event_callbacks() failing to register (see
+     * panel_display_init()) hits the same s_flush_async fallback flush()
+     * already uses via flush_whole(). */
+    flush_whole(d, a, px);
 }
 
 /* @req HW-15
@@ -726,6 +768,267 @@ static esp_err_t start_rgb(const panel_config_t *c)
 }
 #endif
 
+/* @req HW-23. Split out of panel_display_start(): a board's driver
+ * (SSD1681 vs the ili9341/9488 pair) is one self-contained decision, not
+ * inline weight in the function that also owns buffers and callbacks. Sets
+ * s_is_epd (file-static, read by all three). */
+static void start_panel_driver(const panel_config_t *c,
+                               esp_lcd_panel_io_handle_t io, int span)
+{
+    s_is_epd = c->bus == PANEL_BUS_SPI && strstr(c->controller, "SSD1683");
+    if (s_is_epd) {
+        /* @req HW-23. A separate esp_lcd_panel_dev_config_t, not the shared
+         * `dev` below plus vendor_config: rgb_ele_order/bits_per_pixel state
+         * facts about an RGB565 framebuffer this 1bpp BWR controller does
+         * not have. gpio_install_isr_service() is required first (the
+         * driver's own header); already-installed (ESP_ERR_INVALID_STATE,
+         * e.g. a touch IRQ got there first) is expected and swallowed,
+         * nothing else is. */
+        esp_err_t isr = gpio_install_isr_service(0);
+        if (isr != ESP_OK && isr != ESP_ERR_INVALID_STATE) {
+            ESP_ERROR_CHECK(isr);
+        }
+        esp_lcd_ssd1681_config_t vendor_cfg = {
+            .busy_gpio_num = c->sig[panel_busy_slot(c->bus)],
+            .non_copy_mode = false,
+        };
+        esp_lcd_panel_dev_config_t epd_dev = {
+            .reset_gpio_num = c->sig[5],
+            .vendor_config = &vendor_cfg,
+            .flags.reset_active_high = false,
+        };
+        ESP_ERROR_CHECK(esp_lcd_new_panel_ssd1681(io, &epd_dev, &s_panel));
+    } else {
+        esp_lcd_panel_dev_config_t dev = {
+            .reset_gpio_num = c->sig[c->bus == PANEL_BUS_SPI ? 5 : 4],
+            .rgb_ele_order = c->bgr ? LCD_RGB_ELEMENT_ORDER_BGR
+                                    : LCD_RGB_ELEMENT_ORDER_RGB,
+            .bits_per_pixel = 16,
+            .flags.reset_active_high = false,
+        };
+        if (strstr(c->controller, "9488")) {
+            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9488(io, &dev, span * DRAW_BUFFER_LINES,
+                                                      &s_panel));
+        } else {
+            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9341(io, &dev, &s_panel));
+        }
+    }
+}
+
+/* @req HW-13 @req HW-23. Ask the bus to say when a transfer finishes. rgb
+ * has no `s_io`; an IO that refuses keeps the immediate answer - see
+ * flush(). EPD has `s_io` (still SPI) but its completion is not
+ * `on_color_trans_done`, so it registers on the panel handle instead - see
+ * epd_refresh_done(). Split out of panel_display_start() as its own
+ * decision, same reasoning as start_panel_driver(). */
+static void register_flush_done_callbacks(void)
+{
+    if (s_is_epd) {
+        epaper_panel_callbacks_t cbs = {.on_epaper_refresh_done = epd_refresh_done};
+        esp_err_t cb = epaper_panel_register_event_callbacks(s_panel, &cbs,
+                                                              s_lv_disp);
+        s_flush_async = (cb == ESP_OK);
+        if (!s_flush_async) {
+            ESP_LOGW(TAG, "this epaper panel will not report a finished "
+                          "refresh (%s), so the draw buffer is handed back "
+                          "before the physical refresh has settled",
+                     esp_err_to_name(cb));
+        }
+    } else if (s_io) {
+        esp_lcd_panel_io_callbacks_t cbs = {.on_color_trans_done = flush_done};
+        esp_err_t cb = esp_lcd_panel_io_register_event_callbacks(s_io, &cbs,
+                                                                 s_lv_disp);
+        s_flush_async = (cb == ESP_OK);
+        if (!s_flush_async) {
+            ESP_LOGW(TAG, "this bus will not report a finished transfer (%s), "
+                          "so the draw buffer is handed back before the DMA "
+                          "has read it - expect tearing", esp_err_to_name(cb));
+        }
+    }
+}
+
+/* @req HW-14 @req HW-23. Split out of panel_display_start(): sizing,
+ * allocating and formatting the draw buffers is one self-contained
+ * decision (LCD DMA/PSRAM chunking vs EPD's single internal-RAM
+ * buffer), same reasoning as start_panel_driver(). Neither b1 nor b2
+ * is used past this point, so both stay local here rather than
+ * threaded back out through panel_display_start(). */
+/* @req HW-14 @req HW-15. The LCD half of start_draw_buffers()'s if/s_is_epd
+ * split, pulled out on its own: the PSRAM-vs-internal-RAM decision below
+ * has its own nesting independent of the EPD branch, and splitting them
+ * keeps each one readable alone rather than as two halves of one big
+ * function. */
+static esp_err_t alloc_lcd_buffers(const panel_config_t *c, int span,
+                                   void **b1_out, void **b2_out)
+{
+    size_t px = (size_t) span * DRAW_BUFFER_LINES;
+    uint32_t caps = MALLOC_CAP_DMA;
+    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 0) {
+        /* @req HW-15. PSRAM only where a transfer out of it can be cut to
+         * the alignment (dma_chunk_possible: a width whose ragged edge needs
+         * more rows than fit one descriptor cannot be), in either
+         * orientation. A panel that fails this is narrow, and narrow is
+         * small: its two buffers are the size internal RAM can still hold. */
+        if (c->bus == PANEL_BUS_I80
+            && !(dma_chunk_possible(c->width, DRAW_BYTES_PER_PIXEL, PSRAM_DMA_ALIGN)
+                 && dma_chunk_possible(c->height, DRAW_BYTES_PER_PIXEL,
+                                       PSRAM_DMA_ALIGN))) {
+            ESP_LOGW(TAG, "a %dx%d panel cannot be cut into aligned "
+                          "single-descriptor transfers out of PSRAM, so the "
+                          "draw buffers stay in internal RAM (HW-15)",
+                     c->width, c->height);
+        } else {
+            caps |= MALLOC_CAP_SPIRAM;
+        }
+    }
+    void *b1 = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, px * DRAW_BYTES_PER_PIXEL,
+                                       caps);
+    void *b2 = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, px * DRAW_BYTES_PER_PIXEL,
+                                       caps);
+    if (!b1 || !b2) {
+        ESP_LOGE(TAG, "no DMA memory for the draw buffers (%u bytes each, "
+                      "caps=0x%x, %u free internal DMA, %u free PSRAM)",
+                 (unsigned) (px * DRAW_BYTES_PER_PIXEL), (unsigned) caps,
+                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_DMA),
+                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+        return ESP_ERR_NO_MEM;
+    }
+    lv_display_set_buffers(s_lv_disp, b1, b2, px * DRAW_BYTES_PER_PIXEL,
+                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+    *b1_out = b1;
+    *b2_out = b2;
+    return ESP_OK;
+}
+
+/* @req HW-15. Split out of start_draw_buffers(): whether a flush needs
+ * cutting into aligned PSRAM transfers is a question about where b1 landed,
+ * answered and acted on in one place rather than inline in the function
+ * that also owns buffer sizing and color format. */
+static void setup_psram_chunking(const panel_config_t *c, int span, void *b1)
+{
+    /* @req HW-15
+     *
+     * Where the buffers landed decides how a flush leaves. Behind an i80 bus
+     * a PSRAM buffer goes out in transfers this file cuts itself, each one
+     * descriptor long and on the cache line at both ends, because the i80
+     * driver in this IDF does not cut a PSRAM buffer that way and a transfer
+     * cut wrongly never completes - dma_chunk.h has the whole of it. The
+     * line below is the one to look for in a boot log: it says the cut is in
+     * effect and what it is, on the board that showed stripes without it. */
+    if (c->bus == PANEL_BUS_I80 && esp_ptr_external_ram(b1)) {
+        s_chunk_align = PSRAM_DMA_ALIGN;
+        lv_display_add_event_cb(s_lv_disp, round_area, LV_EVENT_INVALIDATE_AREA,
+                                NULL);
+        /* The bounce pair is small enough for the internal pool HW-14 found
+         * exhausted at 76,800 bytes: 8 KB. Without it the chunks go straight
+         * from PSRAM, which the board showed loses one in ten. */
+        for (int i = 0; i < 2; i++) {
+            s_bounce[i] = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, BOUNCE_BYTES,
+                                                  MALLOC_CAP_DMA
+                                                  | MALLOC_CAP_INTERNAL);
+        }
+        if (!s_bounce[0] || !s_bounce[1]) {
+            ESP_LOGW(TAG, "no internal RAM for the bounce buffers (%u free "
+                          "internal DMA); chunks go straight from PSRAM and "
+                          "some will be lost (HW-15)",
+                     (unsigned) heap_caps_get_free_size(MALLOC_CAP_DMA
+                                                        | MALLOC_CAP_INTERNAL));
+            /* One may have succeeded; the fallback uses neither, so free
+             * whichever did rather than stranding it for the run. */
+            for (int i = 0; i < 2; i++) {
+                heap_caps_free(s_bounce[i]);
+                s_bounce[i] = NULL;
+            }
+        }
+        ESP_LOGI(TAG, "draw buffers in PSRAM: each flush goes to the i80 bus "
+                      "in %d-line transfers of one descriptor%s, areas "
+                      "rounded to %d-pixel spans (HW-15)",
+                 dma_chunk_lines(span, DRAW_BYTES_PER_PIXEL, PSRAM_DMA_ALIGN),
+                 s_bounce[0] ? " through internal RAM" : "",
+                 PSRAM_DMA_ALIGN / DRAW_BYTES_PER_PIXEL);
+    }
+}
+
+static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
+{
+    /* @req HW-14
+     *
+     * Two partial buffers, forty lines each. Enough that LVGL can render one
+     * while the other is in flight - the width was chosen for a board with no
+     * PSRAM, where MALLOC_CAP_DMA can only be internal RAM.
+     *
+     * On a board that has PSRAM it is the wrong choice of memory rather than
+     * the wrong size: with octal PSRAM active, IDF reserves only a small pool
+     * of internal RAM for MALLOC_CAP_DMA (32 KB measured on dlc35010r, a
+     * 480-wide i80 panel, where two 40-line buffers need 76,800 bytes) - and
+     * every byte of it is claimed before this ever asks. Found on real
+     * hardware, 2026-09-03: this path had never booted outside PANEL_SIM,
+     * which models neither the display nor the PSRAM allocator, so nothing
+     * before a physical board could have caught it. `esp_lcd_panel_io_i80.c`
+     * allocates its own transaction buffers the same way when PSRAM is
+     * present - `MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA` - so
+     * this is the combination IDF's own driver already trusts for this bus,
+     * not a guess. Falls back to internal-only where PSRAM is absent, which
+     * is the board this sizing was originally written for.
+     *
+     * 64-byte alignment rather than heap_caps_malloc's default: an i80 bus
+     * built over PSRAM derives its own DMA alignment from the GDMA channel
+     * (esp_lcd_new_i80_bus -> gdma_get_alignment_constraints, stored as
+     * bus->ext_mem_align) and esp_lcd_panel_io_i80.c refuses a color buffer
+     * that undershoots it before ever touching the wire - loudly
+     * (ESP_ERR_INVALID_ARG on the first flush), not by corrupting the panel.
+     * Nothing here can read that private field, so 64 is used as a same
+     * order-of-magnitude bound: ESP32-S3's GDMA-to-PSRAM alignment is a cache
+     * line, 32 or 64 bytes depending on cache configuration, and an
+     * over-aligned buffer still satisfies a smaller true requirement. If that
+     * bound is ever wrong, the failure mode is the loud one above, not a
+     * silent one. */
+    void *b1 = NULL, *b2 = NULL;
+    if (s_is_epd) {
+        /* @req HW-23. The DMA/PSRAM sizing below is an i80 alignment problem
+         * (HW-15) this SPI panel lacks. One internal-RAM whole-frame buffer:
+         * RAM over CPU (root CLAUDE.md), nothing to amortise a second one
+         * against. FULL mode: one flush per redraw, whole screen - never
+         * partial at LVGL's cadence anyway (the driver's own "refresh at
+         * most every few minutes" note). lv_draw_buf_width_to_stride() is
+         * LVGL's own I1 layout, not a hand-rolled guess. */
+        uint32_t stride = lv_draw_buf_width_to_stride((uint32_t) c->width,
+                                                       LV_COLOR_FORMAT_I1);
+        size_t buf_bytes = (size_t) stride * (size_t) c->height;
+        b1 = heap_caps_aligned_alloc(4, buf_bytes,
+                                     MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (!b1) {
+            ESP_LOGE(TAG, "no internal RAM for the epaper draw buffer (%u "
+                          "bytes, %u free internal)", (unsigned) buf_bytes,
+                     (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+            return ESP_ERR_NO_MEM;
+        }
+        lv_display_set_buffers(s_lv_disp, b1, NULL, buf_bytes,
+                               LV_DISPLAY_RENDER_MODE_FULL);
+    } else {
+        esp_err_t lerr = alloc_lcd_buffers(c, span, &b1, &b2);
+        if (lerr != ESP_OK) {
+            return lerr;
+        }
+    }
+
+    setup_psram_chunking(c, span, b1);
+    if (s_is_epd) {
+        /* @req HW-23. 1 bit per pixel - epaper_panel_set_bitmap_color()
+         * (not called here; SSD1681_EPAPER_BITMAP_BLACK is its own default)
+         * is how a document would later reach the red plane this panel
+         * also has; nothing in this tree draws to it yet. swap_bytes is an
+         * RGB565 byte-order concern and does not apply to a 1bpp format. */
+        lv_display_set_color_format(s_lv_disp, LV_COLOR_FORMAT_I1);
+    } else {
+    lv_display_set_color_format(s_lv_disp, LV_COLOR_FORMAT_RGB565);
+    if (c->swap_bytes) {
+        lv_display_set_color_format(s_lv_disp, LV_COLOR_FORMAT_RGB565_SWAPPED);
+    }
+    }
+    return ESP_OK;
+}
+
 esp_err_t panel_display_start(const panel_config_t *c)
 {
     s_cfg = *c;
@@ -809,19 +1112,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
          * until LVGL has a display to be told about. @req HW-13 */
         s_io = io;
 
-        esp_lcd_panel_dev_config_t dev = {
-        .reset_gpio_num = c->sig[c->bus == PANEL_BUS_SPI ? 5 : 4],
-        .rgb_ele_order = c->bgr ? LCD_RGB_ELEMENT_ORDER_BGR
-                                : LCD_RGB_ELEMENT_ORDER_RGB,
-        .bits_per_pixel = 16,
-        .flags.reset_active_high = false,
-    };
-        if (strstr(c->controller, "9488")) {
-            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9488(io, &dev, span * DRAW_BUFFER_LINES,
-                                                      &s_panel));
-        } else {
-            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9341(io, &dev, &s_panel));
-        }
+        start_panel_driver(c, io, span);
         ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
         ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
         if (c->invert) {
@@ -854,140 +1145,16 @@ esp_err_t panel_display_start(const panel_config_t *c)
 
     lv_init();
     s_lv_disp = lv_display_create(c->width, c->height);
-    lv_display_set_flush_cb(s_lv_disp, flush);
+    lv_display_set_flush_cb(s_lv_disp, s_is_epd ? flush_epd : flush);
 
-    /* @req HW-13
-     *
-     * Now that there is a display to hand back, the bus is asked to say when a
-     * transfer has actually finished. An rgb panel has no `s_io` to ask, and
-     * an IO that refuses keeps the immediate answer - see flush() for why both
-     * of those are correct rather than merely tolerated. */
-    if (s_io) {
-        esp_lcd_panel_io_callbacks_t cbs = {.on_color_trans_done = flush_done};
-        esp_err_t cb = esp_lcd_panel_io_register_event_callbacks(s_io, &cbs,
-                                                                 s_lv_disp);
-        s_flush_async = (cb == ESP_OK);
-        if (!s_flush_async) {
-            ESP_LOGW(TAG, "this bus will not report a finished transfer (%s), "
-                          "so the draw buffer is handed back before the DMA "
-                          "has read it - expect tearing", esp_err_to_name(cb));
-        }
-    }
+    register_flush_done_callbacks();
     /* @req UI-17. What a redraw costs, measured where LVGL brackets one. */
     lv_display_add_event_cb(s_lv_disp, on_refr_start, LV_EVENT_REFR_START, NULL);
     lv_display_add_event_cb(s_lv_disp, on_refr_ready, LV_EVENT_REFR_READY, NULL);
 
-    /* @req HW-14
-     *
-     * Two partial buffers, forty lines each. Enough that LVGL can render one
-     * while the other is in flight - the width was chosen for a board with no
-     * PSRAM, where MALLOC_CAP_DMA can only be internal RAM.
-     *
-     * On a board that has PSRAM it is the wrong choice of memory rather than
-     * the wrong size: with octal PSRAM active, IDF reserves only a small pool
-     * of internal RAM for MALLOC_CAP_DMA (32 KB measured on dlc35010r, a
-     * 480-wide i80 panel, where two 40-line buffers need 76,800 bytes) - and
-     * every byte of it is claimed before this ever asks. Found on real
-     * hardware, 2026-09-03: this path had never booted outside PANEL_SIM,
-     * which models neither the display nor the PSRAM allocator, so nothing
-     * before a physical board could have caught it. `esp_lcd_panel_io_i80.c`
-     * allocates its own transaction buffers the same way when PSRAM is
-     * present - `MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA` - so
-     * this is the combination IDF's own driver already trusts for this bus,
-     * not a guess. Falls back to internal-only where PSRAM is absent, which
-     * is the board this sizing was originally written for.
-     *
-     * 64-byte alignment rather than heap_caps_malloc's default: an i80 bus
-     * built over PSRAM derives its own DMA alignment from the GDMA channel
-     * (esp_lcd_new_i80_bus -> gdma_get_alignment_constraints, stored as
-     * bus->ext_mem_align) and esp_lcd_panel_io_i80.c refuses a color buffer
-     * that undershoots it before ever touching the wire - loudly
-     * (ESP_ERR_INVALID_ARG on the first flush), not by corrupting the panel.
-     * Nothing here can read that private field, so 64 is used as a same
-     * order-of-magnitude bound: ESP32-S3's GDMA-to-PSRAM alignment is a cache
-     * line, 32 or 64 bytes depending on cache configuration, and an
-     * over-aligned buffer still satisfies a smaller true requirement. If that
-     * bound is ever wrong, the failure mode is the loud one above, not a
-     * silent one. */
-    size_t px = (size_t) span * DRAW_BUFFER_LINES;
-    uint32_t caps = MALLOC_CAP_DMA;
-    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 0) {
-        /* @req HW-15. PSRAM only where a transfer out of it can be cut to
-         * the alignment (dma_chunk_possible: a width whose ragged edge needs
-         * more rows than fit one descriptor cannot be), in either
-         * orientation. A panel that fails this is narrow, and narrow is
-         * small: its two buffers are the size internal RAM can still hold. */
-        if (c->bus == PANEL_BUS_I80
-            && !(dma_chunk_possible(c->width, DRAW_BYTES_PER_PIXEL, PSRAM_DMA_ALIGN)
-                 && dma_chunk_possible(c->height, DRAW_BYTES_PER_PIXEL,
-                                       PSRAM_DMA_ALIGN))) {
-            ESP_LOGW(TAG, "a %dx%d panel cannot be cut into aligned "
-                          "single-descriptor transfers out of PSRAM, so the "
-                          "draw buffers stay in internal RAM (HW-15)",
-                     c->width, c->height);
-        } else {
-            caps |= MALLOC_CAP_SPIRAM;
-        }
-    }
-    void *b1 = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, px * DRAW_BYTES_PER_PIXEL,
-                                       caps);
-    void *b2 = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, px * DRAW_BYTES_PER_PIXEL,
-                                       caps);
-    if (!b1 || !b2) {
-        ESP_LOGE(TAG, "no DMA memory for the draw buffers (%u bytes each, "
-                      "caps=0x%x, %u free internal DMA, %u free PSRAM)",
-                 (unsigned) (px * DRAW_BYTES_PER_PIXEL), (unsigned) caps,
-                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_DMA),
-                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-        return ESP_ERR_NO_MEM;
-    }
-    lv_display_set_buffers(s_lv_disp, b1, b2, px * DRAW_BYTES_PER_PIXEL,
-                           LV_DISPLAY_RENDER_MODE_PARTIAL);
-
-    /* @req HW-15
-     *
-     * Where the buffers landed decides how a flush leaves. Behind an i80 bus
-     * a PSRAM buffer goes out in transfers this file cuts itself, each one
-     * descriptor long and on the cache line at both ends, because the i80
-     * driver in this IDF does not cut a PSRAM buffer that way and a transfer
-     * cut wrongly never completes - dma_chunk.h has the whole of it. The
-     * line below is the one to look for in a boot log: it says the cut is in
-     * effect and what it is, on the board that showed stripes without it. */
-    if (c->bus == PANEL_BUS_I80 && esp_ptr_external_ram(b1)) {
-        s_chunk_align = PSRAM_DMA_ALIGN;
-        lv_display_add_event_cb(s_lv_disp, round_area, LV_EVENT_INVALIDATE_AREA,
-                                NULL);
-        /* The bounce pair is small enough for the internal pool HW-14 found
-         * exhausted at 76,800 bytes: 8 KB. Without it the chunks go straight
-         * from PSRAM, which the board showed loses one in ten. */
-        for (int i = 0; i < 2; i++) {
-            s_bounce[i] = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, BOUNCE_BYTES,
-                                                  MALLOC_CAP_DMA
-                                                  | MALLOC_CAP_INTERNAL);
-        }
-        if (!s_bounce[0] || !s_bounce[1]) {
-            ESP_LOGW(TAG, "no internal RAM for the bounce buffers (%u free "
-                          "internal DMA); chunks go straight from PSRAM and "
-                          "some will be lost (HW-15)",
-                     (unsigned) heap_caps_get_free_size(MALLOC_CAP_DMA
-                                                        | MALLOC_CAP_INTERNAL));
-            /* One may have succeeded; the fallback uses neither, so free
-             * whichever did rather than stranding it for the run. */
-            for (int i = 0; i < 2; i++) {
-                heap_caps_free(s_bounce[i]);
-                s_bounce[i] = NULL;
-            }
-        }
-        ESP_LOGI(TAG, "draw buffers in PSRAM: each flush goes to the i80 bus "
-                      "in %d-line transfers of one descriptor%s, areas "
-                      "rounded to %d-pixel spans (HW-15)",
-                 dma_chunk_lines(span, DRAW_BYTES_PER_PIXEL, PSRAM_DMA_ALIGN),
-                 s_bounce[0] ? " through internal RAM" : "",
-                 PSRAM_DMA_ALIGN / DRAW_BYTES_PER_PIXEL);
-    }
-    lv_display_set_color_format(s_lv_disp, LV_COLOR_FORMAT_RGB565);
-    if (c->swap_bytes) {
-        lv_display_set_color_format(s_lv_disp, LV_COLOR_FORMAT_RGB565_SWAPPED);
+    esp_err_t berr = start_draw_buffers(c, span);
+    if (berr != ESP_OK) {
+        return berr;
     }
 
     if (c->touch_sda >= 0) {

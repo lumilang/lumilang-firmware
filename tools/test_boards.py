@@ -451,7 +451,7 @@ def main():
         # constant here was wrong twice.
         slot = {"BUS_SPI": 6, "BUS_RGB": 4}.get(c["bus"], 5)
         want = pins["backlight"]
-        want = -1 if want in ("none", None) else (-1 if want == "unknown" else want)
+        want = -2 if want == "none" else (-1 if want in ("unknown", None) else want)
         check(c["sig"][slot] == want,
               f"{b['id']}: backlight is {want} in the board file but "
               f"sig[{slot}] is {c['sig'][slot]}")

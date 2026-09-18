@@ -58,9 +58,25 @@ static const probe_board_t PROBE_BOARDS[] = {
         .in_use = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48},
         .in_use_n = 30,
     },
+    {
+        .id = "nm-epd-420", .name = "NM-EPD-420 E-Paper Board",
+        .bus = BUS_SPI, .controller = "SSD1683",
+        .width = 400, .height = 300,
+        .width_mm = 0, .height_mm = 0, .diagonal_mm = 107,
+        .shape = "rect",
+        .sig = {2, 1, -2, 46, 4, 5, -2, 6},
+        .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
+        .data_width = 0,
+        .backlight_active_low = false,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false,
+        .touch_controller = "unknown", .touch_addr = "0x00",
+        .touch = {-1, -1, -1, -1},
+        .in_use = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 43, 44, 46, 47},
+        .in_use_n = 18,
+    },
 };
 
-#define PROBE_BOARD_COUNT 1
+#define PROBE_BOARD_COUNT 2
 
 /* Pin frequency by role. Counted across the board files here plus the
  * harvested reference set, deduplicated by distinct wiring. The probe
@@ -68,6 +84,7 @@ static const probe_board_t PROBE_BOARDS[] = {
 typedef struct { const char *role; int pin; int count; } probe_pin_freq_t;
 
 static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
+    {"adc_en", 43, 1},
     {"backlight", 2, 13},
     {"backlight", 45, 13},
     {"backlight", 21, 9},
@@ -80,10 +97,13 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"backlight", 1, 4},
     {"backlight", 4, 4},
     {"backlight", 14, 4},
+    {"battery_adc", 3, 1},
     {"battery_sense", 17, 1},
+    {"busy", 6, 1},
     {"busy", 13, 1},
     {"busy", 25, 1},
     {"buzzer", 20, 1},
+    {"codec_en", 44, 1},
     {"crowtail_a", 19, 1},
     {"crowtail_d", 40, 1},
     {"cs", 15, 28},
@@ -111,7 +131,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"data", 11, 24},
     {"data", 4, 23},
     {"dc", 2, 23},
-    {"dc", 4, 12},
+    {"dc", 4, 13},
     {"dc", 27, 10},
     {"dc", 21, 9},
     {"dc", 5, 6},
@@ -154,6 +174,11 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"io3", 7, 1},
     {"io3", 10, 1},
     {"io3", 21, 1},
+    {"lora_busy", 13, 1},
+    {"lora_cs", 8, 1},
+    {"lora_dio1", 14, 1},
+    {"lora_en", 47, 1},
+    {"lora_rst", 12, 1},
     {"miso", 12, 20},
     {"miso", 19, 11},
     {"miso", 8, 5},
@@ -201,12 +226,12 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"rst", 14, 7},
     {"rst", 17, 6},
     {"rst", 33, 6},
+    {"rst", 5, 5},
     {"rst", 8, 5},
     {"rst", 15, 5},
     {"rst", 21, 5},
     {"rst", 48, 5},
     {"rst", 1, 4},
-    {"rst", 5, 4},
     {"rst", 18, 4},
     {"rst", 26, 4},
     {"sck", 18, 26},
@@ -224,8 +249,12 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"scl", 6, 1},
     {"scl", 26, 1},
     {"sd_cs", 1, 1},
+    {"sd_cs", 7, 1},
+    {"sd_miso", 11, 1},
     {"sd_miso", 41, 1},
     {"sd_mosi", 2, 1},
+    {"sd_mosi", 10, 1},
+    {"sd_sck", 9, 1},
     {"sd_sck", 42, 1},
     {"sda", 5, 1},
     {"sda", 25, 1},
@@ -323,7 +352,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"wr", 17, 1},
 };
 
-#define PROBE_PIN_FREQ_COUNT 253
+#define PROBE_PIN_FREQ_COUNT 266
 
 /* Reference boards identifiable from an I2C touch bus alone. */
 typedef struct {
@@ -419,6 +448,7 @@ typedef struct probe_candidate_s {
 
 static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"dlc35010r", "verified from schematic", "ILI9488", BUS_I80, 480, 320, {18, 48, 45, -2, -2, 46, -1, -1}, {47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4}, 16, true, false, true},
+    {"nm-epd-420", "verified from schematic", "SSD1683", BUS_SPI, 400, 300, {2, 1, -2, 46, 4, 5, -2, 6}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
     {"ad35_s3", "", "ST7796", BUS_I80, 0, 0, {10, -1, 45, -1, -1, -1, -1, -1}, {9, 4, 3, 8, 18, 17, 16, 15, -1, -1, -1, -1, -1, -1, -1, -1}, 8, false, false, false},
     {"adafruit_35_featherwing", "", "HX8357", BUS_SPI, 0, 0, {5, 18, -1, 15, 33, 4, 2, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
     {"adafruit_camera_esp32s3", "", "unknown", BUS_SPI, 0, 0, {-1, -1, -1, 39, 40, 38, 45, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
@@ -574,5 +604,5 @@ static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"waveshare_epaper_esp32_driver", "", "EPD (panel-specific; this driver board supports many raw Waveshare panels, not one fixed controller)", BUS_SPI, 0, 0, {13, 14, -1, 15, 27, 26, -1, 25}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, false, false, false},
 };
 
-#define PROBE_CANDIDATE_COUNT 154
-#define PROBE_BOARD_SAMPLE   202
+#define PROBE_CANDIDATE_COUNT 155
+#define PROBE_BOARD_SAMPLE   203
