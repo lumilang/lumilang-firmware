@@ -7,6 +7,10 @@ else - no server, no worker on the other end, no npm. It contains:
     render.wasm    tools/wasmsim's module, stripped. The panel's renderer:
                    panel/main/lumilang.c, the theme, and all 459 LVGL sources,
                    compiled for wasm32-wasip1.
+    render_ref32.wasm  the same sources at LV_COLOR_DEPTH=32 (no target this
+                   project ships is ever anything but 16) - docs/'s own
+                   colour-depth comparison toggle, never the module any
+                   fidelity claim above rests on. `--no-ref32` skips it.
     wasi.js        the fifteen WASI calls that module imports, implemented
                    against a Map of Uint8Arrays. See its header.
     sim.js         the page: pick a document, pick a panel, run the module,
@@ -18,10 +22,13 @@ The module is the same artefact `wasmsim.py check` holds against the native
 build - byte-identical PNGs over 125 renders - so a screen on this page is the
 screen the panel draws, and not a second renderer's opinion of it. That
 property is the entire point and it is the thing to protect: nothing here
-parses a LumiLang document or lays anything out in JavaScript.
+parses a LumiLang document or lays anything out in JavaScript. render_ref32.wasm
+carries no such check - it is a debug/comparison aid, built from the same
+sources at another depth, not a second opinion of what the panel shows.
 
     tools/websim/mkwebsim.py [OUTDIR]        (default tools/websim/build/sim)
     tools/websim/mkwebsim.py --no-build      reuse tools/wasmsim/build/render.wasm
+    tools/websim/mkwebsim.py --no-ref32      skip the colour-depth reference module
 
 @req CI-3
 @req WEB-1
@@ -138,17 +145,23 @@ def documents():
     return out
 
 
-def build_wasm(rebuild=True):
+def build_wasm(rebuild=True, depth=None):
+    """The real module, or - with `depth` - the full-colour-depth reference
+    twin docs/'s comparison toggle loads (docs/src/lib/lumilang.js's
+    REF32_WASM_URL). Same build, same stripping, a different LV_COLOR_DEPTH
+    (wasmsim.build_module()'s own `depth` argument)."""
     import wasmsim
     if rebuild:
-        wasmsim.build_module(mapfile=False)
-    src = wasmsim.BUILD / "render.wasm"
+        wasmsim.build_module(mapfile=False, depth=depth)
+    suffix = wasmsim.harness.depth_suffix(depth)
+    src = wasmsim.BUILD / f"render{suffix}.wasm"
     if not src.exists():
         raise SystemExit(f"no module at {src} - drop --no-build, or run "
-                         "tools/wasmsim/wasmsim.py build")
+                         f"tools/wasmsim/wasmsim.py build"
+                         + (f" --depth {depth}" if depth else ""))
     # Stripped, because the name and debug sections are a third of the file
     # and a browser reads none of them. wasmsim.py size prints the figures.
-    out = wasmsim.BUILD / "render.web.wasm"
+    out = wasmsim.BUILD / f"render{suffix}.web.wasm"
     strip = wasmsim.WASI / "bin" / "llvm-strip"
     if strip.exists():
         subprocess.run([str(strip), "-o", str(out), str(src)], check=True)
@@ -162,6 +175,8 @@ def main():
     ap.add_argument("out", nargs="?", default=str(HERE / "build" / "sim"))
     ap.add_argument("--no-build", action="store_true",
                     help="reuse the module already in tools/wasmsim/build")
+    ap.add_argument("--no-ref32", action="store_true",
+                    help="skip the full-colour-depth reference module")
     a = ap.parse_args()
 
     out = Path(a.out).resolve()
@@ -173,6 +188,24 @@ def main():
     for name in ("index.html", "sim.js", "wasi.js"):
         shutil.copy2(HERE / name, out / name)
 
+    ref32_bytes = None
+    if not a.no_ref32:
+        # Always rebuilt, --no-build notwithstanding: nothing upstream of
+        # this script has ever built the 32-bit twin, so there is nothing
+        # for --no-build to reuse it from. Failure here is not this script's
+        # main job failing - the docs site's comparison toggle already treats
+        # a missing render_ref32.wasm as "not offered" rather than broken
+        # (lumilang.js's own reachability caveat, same as render.wasm's), so a
+        # bad depth-32 build costs that one toggle, never the real module or
+        # the rest of what this script publishes.
+        try:
+            ref32 = build_wasm(rebuild=True, depth=32)
+            shutil.copy2(ref32, out / "render_ref32.wasm")
+            ref32_bytes = (out / "render_ref32.wasm").stat().st_size
+        except Exception as e:
+            print(f"mkwebsim: colour-depth reference module not built ({e}) - "
+                 "publishing without it", file=sys.stderr)
+
     docs = documents()
     for d in docs:
         shutil.copy2(ROOT / d["id"], out / "docs" / d["file"])
@@ -181,6 +214,7 @@ def main():
     index = {
         "commit": os.environ.get("GITHUB_SHA", "")[:7],
         "wasm_bytes": (out / "render.wasm").stat().st_size,
+        "wasm_ref32_bytes": ref32_bytes,
         "geometries": geos,
         "documents": docs,
     }
@@ -188,8 +222,9 @@ def main():
 
     total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(f"wrote {out} - {len(docs)} documents, {len(geos)} panels, "
-          f"{(out / 'render.wasm').stat().st_size:,} B of renderer, "
-          f"{total:,} B in all")
+          f"{(out / 'render.wasm').stat().st_size:,} B of renderer"
+          + (f", {ref32_bytes:,} B of colour-depth reference" if ref32_bytes else "")
+          + f", {total:,} B in all")
     return 0
 
 

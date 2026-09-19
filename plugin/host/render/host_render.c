@@ -55,27 +55,36 @@ static int s_w, s_h;
 static int s_resident;
 static int64_t s_tick_base_ms;
 
-/* LVGL hands back whatever LV_COLOR_DEPTH says, and on this project that is
- * 16. Converting here rather than configuring the host for 32 is deliberate:
- * a host rendering at a colour depth the panel does not have would round
- * every gradient differently and quietly invalidate the screenshots. */
+/* LVGL hands back whatever LV_COLOR_DEPTH says - 16 on every real target.
+ * Converting here rather than configuring the host for 32 is deliberate: a
+ * host rendering at another depth would round every gradient differently
+ * and quietly invalidate the screenshots. The LV_COLOR_DEPTH==32 arm below
+ * is the one deliberate exception - the docs site's full-colour-depth
+ * *reference* module (tools/wasmsim --depth 32) - and is dead code here. */
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
     int aw = (int) lv_area_get_width(area);
     for (int y = area->y1; y <= area->y2; y++) {
-        const uint16_t *src = (const uint16_t *) px + (size_t) (y - area->y1) * aw;
         for (int x = area->x1; x <= area->x2; x++) {
-            uint16_t v = src[x - area->x1];
+            size_t i = (size_t) (y - area->y1) * aw + (x - area->x1);
+            uint8_t *o = s_rgb + ((size_t) y * s_w + x) * 3;
+#if LV_COLOR_DEPTH == 32
+            const uint8_t *p = px + i * 4;   /* lv_color32_t: B,G,R,A */
+            o[0] = p[2];
+            o[1] = p[1];
+            o[2] = p[0];
+#else
+            uint16_t v = ((const uint16_t *) px)[i];
             uint8_t r = (uint8_t) ((v >> 11) & 0x1f);
             uint8_t g = (uint8_t) ((v >> 5) & 0x3f);
             uint8_t b = (uint8_t) (v & 0x1f);
-            uint8_t *o = s_rgb + ((size_t) y * s_w + x) * 3;
             /* 5/6-bit to 8-bit by replicating the high bits, which is what
              * a panel's own expansion does; a plain shift would darken every
              * screenshot by up to three levels. */
             o[0] = (uint8_t) ((r << 3) | (r >> 2));
             o[1] = (uint8_t) ((g << 2) | (g >> 4));
             o[2] = (uint8_t) ((b << 3) | (b >> 2));
+#endif
         }
     }
     lv_display_flush_ready(disp);
@@ -123,8 +132,9 @@ static void display_open(int w, int h, int dpi)
      * allocation per buffer rather than a full-screen one immediately
      * replaced by the real (smaller) band buffer under --partial. */
     enum { BAND_LINES = 40 };
-    size_t buf_bytes = s_partial ? (size_t) w * BAND_LINES * 2
-                                  : (size_t) w * h * 2;
+    size_t bpp = LV_COLOR_DEPTH / 8;
+    size_t buf_bytes = s_partial ? (size_t) w * BAND_LINES * bpp
+                                  : (size_t) w * h * bpp;
     s_buf = malloc(buf_bytes);
     if (s_partial) s_buf2 = malloc(buf_bytes);
 
