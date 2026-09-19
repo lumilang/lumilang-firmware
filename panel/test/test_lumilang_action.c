@@ -68,6 +68,7 @@
 #include "esp_log.h"
 #include "lumilang.h"
 #include "lv_mock.h"
+#include "theme/lumilang_route_data.h"   /* LUMILANG_ROUTE_CURVE_SEGMENTS */
 
 static int fails, checks;
 
@@ -726,13 +727,25 @@ static void flow_dots_are_spaced_by_length(void)
  * names nothing drops the route. The mock lays nothing out (both boxes sit
  * at the origin), so this proves the plumbing; the geometry is
  * lumilang/test_route.py's twins and plugin/host/render/test_route_layout.py. */
+/* The two boxes a route runs between and the line that connects them: one
+ * document, with `styles` and the line's own keys left to the case. */
+static esp_err_t render_route(const char *styles, const char *line_keys)
+{
+    char doc[512];
+    snprintf(doc, sizeof doc,
+             "{\"lumilang\":1,%s\"root\":{\"t\":\"row\",\"children\":["
+             "{\"t\":\"line\",\"id\":\"ab\",%s},"
+             "{\"t\":\"box\",\"id\":\"a\",\"w\":40,\"h\":20},"
+             "{\"t\":\"box\",\"id\":\"b\",\"w\":40,\"h\":20}]}}",
+             styles, line_keys);
+    return render(doc, NULL);
+}
+
 static void a_route_takes_its_points_from_the_layout(void)
 {
     world();
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"row\",\"children\":["
-                 "{\"t\":\"line\",\"id\":\"ab\",\"route\":{\"from\":\"a.e\",\"to\":\"b.w\",\"shape\":\"straight\"}},"
-                 "{\"t\":\"box\",\"id\":\"a\",\"w\":40,\"h\":20},"
-                 "{\"t\":\"box\",\"id\":\"b\",\"w\":40,\"h\":20}]}}", NULL), ESP_OK,
+    ok_eq(render_route("", "\"route\":{\"from\":\"a.e\",\"to\":\"b.w\","
+                           "\"shape\":\"straight\"}"), ESP_OK,
           "a routed line renders");
     lv_obj_t *l = by_id(probe, "ab");
     ok_eq(lv_obj_has_flag(l, LV_OBJ_FLAG_IGNORE_LAYOUT), 1, "the connector takes no flex cell");
@@ -753,6 +766,43 @@ static void a_route_takes_its_points_from_the_layout(void)
                  "{\"t\":\"box\",\"id\":\"a\",\"w\":40,\"h\":20}]}}", NULL), ESP_OK,
           "a route to a missing id still renders the rest");
     ok_eq(lumilang_route_refresh(), 0, "and that route is dropped, not drawn");
+}
+
+/* @req UI-37 - the router flattens a curve into LUMILANG_ROUTE_CURVE_SEGMENTS
+ * chords whatever the rail's size; route_take() thins them to the ones the
+ * stroke can tell apart. THE ASSERTION THAT MATTERS IS THE SEGMENT COUNT:
+ * thinning ld->pt[] without thinning ld->n leaves line_flow_point() and the
+ * draw loop walking a rewritten prefix plus a stale tail, which still draws a
+ * plausible rail - it was the first defect the investigation behind this hit
+ * (research/lvgl-polyline.md), and the count is where it shows. */
+static void a_route_is_simplified_to_its_own_stroke(void)
+{
+    world();
+    ok_eq(render_route("\"styles\":{\"rail\":{\"line_w\":12}},",
+                       "\"s\":\"rail\",\"route\":{\"from\":\"a.e\","
+                       "\"to\":\"b.w\",\"shape\":\"curve\"}"), ESP_OK,
+          "a curved route renders");
+    lv_obj_t *l = by_id(probe, "ab");
+    ok_eq(lumilang_route_refresh(), 1, "the curved rail is routed too");
+    lv_mock_refr();
+    lvmock_fire_draw(l);
+    const int drawn = lvmock_line_draws();
+    ok(drawn > 0 && drawn < LUMILANG_ROUTE_CURVE_SEGMENTS,
+       "the drawn segments are fewer than the chords the router flattened, so "
+       "ld->n was thinned with the points and not left behind");
+    const lv_draw_line_dsc_t *first = lvmock_line_draw(0);
+    const lv_draw_line_dsc_t *last = lvmock_line_draw(drawn - 1);
+    /* The path accessor answers in the node's own coordinates; a draw
+     * descriptor is in the layer's, which is the box's origin plus them. */
+    lv_area_t box;
+    lv_obj_get_coords(l, &box);
+    int32_t x = -1, y = -1;
+    ok(first && lumilang_line_flow_point(l, 0, &x, &y)
+       && first->p1.x == box.x1 + x && first->p1.y == box.y1 + y,
+       "the simplified rail still starts where the route starts");
+    ok(last && lumilang_line_flow_point(l, 1000, &x, &y)
+       && last->p2.x == box.x1 + x && last->p2.y == box.y1 + y,
+       "and still ends where it ends");
 }
 
 /* @req PLG-92 - a change carries its value to the plugin's second callback. */
@@ -852,6 +902,7 @@ int main(void)
     the_verbs_a_widget_carries();
     flow_dots_are_spaced_by_length();
     a_route_takes_its_points_from_the_layout();
+    a_route_is_simplified_to_its_own_stroke();
     a_trend_keeps_the_readings_and_draws_them();
     a_change_carries_its_value();
     a_hold_is_registered_once();
