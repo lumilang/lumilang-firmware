@@ -312,6 +312,14 @@ void probe_pins_characterise(int only_gpio, const probe_board_t *board);
  * changes the next boot rather than the current measurement. @req HW-12 */
 const char *pinchar_pull_hazard(int gpio, bool pull_down);
 
+/* Time every usable pin charging through an internal pull and then decaying
+ * through nothing, and log the raw counts beside what the inventory already
+ * concluded about that pin. Collects; it decides nothing and nothing reads it.
+ * `state` is the 49-entry array of observe() words to pair each record with,
+ * or NULL to observe each pin first. probe/test/pin_decay_replay.py turns a
+ * captured transcript into the comparison. @req HW-12 */
+void probe_pins_decay_sweep(const char **state, int float_cap_us, int trials);
+
 /* Find an I2C touch bus nobody wrote down: narrow to externally pulled-up
  * pins by measurement, then confirm by scanning them for a controller that
  * answers. probe_find_touch_int needs a finger, so it asks for one. */

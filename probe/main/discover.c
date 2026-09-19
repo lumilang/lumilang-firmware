@@ -463,6 +463,15 @@ bool probe_discover(void)
                 "are high-impedance, so this ranks candidates - it does not "
                 "decide them.\"}", loaded, freep);
 
+    /* And the same pins timed rather than classified, paired with the word
+     * above. Collected only: nothing downstream reads a decay record, no
+     * score moves on it and no question is asked about it, so it cannot
+     * change what this run concludes. It is here because the inventory's
+     * loaded/free bit is where sparse maps fail (DETECTION-STRATEGY.md S6),
+     * and whether a graded quantity does better than that bit is a question
+     * real transcripts answer and this file cannot. @req HW-12 */
+    probe_pins_decay_sweep(state, 0, 0);
+
     /* 2 - score. A candidate needing a pin the chip reserves is impossible;
      *     everything else is a matter of degree. */
     static int score[PROBE_CANDIDATE_COUNT];

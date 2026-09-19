@@ -550,11 +550,51 @@ static const char *HELP[] = {
     "pins <role> [brd] propose a pin for a role, eliminating those in use",
     "observe [pin]     measure what is holding a pin, or sweep them all",
     "charac [pin]      characterise pins: stiffness, impedance class, capacitance",
+    "decay [cap_us] [n] time every pin charging through a pull and decaying through none",
     "findtouch         find an I2C touch bus by its pull-ups, then confirm it",
     "findint [seconds] find the touch INT line by what moves under a finger",
     "match [sda] [scl] name every board known to use that touch bus",
     NULL,
 };
+
+
+/* Up to two optional integer arguments, each left at its default when absent.
+ * Returns how many were actually given, which is the distinction `observe`
+ * needs between "this pin" and "every pin". */
+static bool next_int(char **p, int *out);
+
+static int next_opt_ints(char *p, int *a, int *b)
+{
+    int got = 0;
+    if (a && next_int(&p, a)) {
+        got++;
+        if (b && next_int(&p, b)) {
+            got++;
+        }
+    }
+    return got;
+}
+
+/* The two pin-characterisation commands. @req HW-12
+ *
+ * `charac` carries the board file so every record has the role a human traced
+ * from a schematic beside the class this measured. `decay` is standalone, and
+ * its floating ceiling is an argument because that is the one parameter
+ * physics does not fix - leakage spans orders of magnitude and doubles per
+ * 10 C, so a board whose pins all time out wants a larger one and nobody
+ * should need a rebuild to try it. */
+static void cmd_pinchar(const char *cmd, char *arg)
+{
+    if (strcmp(cmd, "decay") == 0) {
+        int cap = 0, trials = 0;
+        next_opt_ints(arg, &cap, &trials);
+        probe_pins_decay_sweep(NULL, cap, trials);
+    } else {
+        int n = -1;
+        next_opt_ints(arg, &n, NULL);
+        probe_pins_characterise(n, probe_pin_matched_file());
+    }
+}
 
 static bool next_int(char **p, int *out)
 {
@@ -704,23 +744,11 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         } else {
             probe_pins_suggest(arg, b);
         }
-    } else if (strcmp(buf, "charac") == 0) {
-        /* @req HW-12. The board file, when one matched, rides along so every
-         * record carries the role a human traced from a schematic beside the
-         * class this measured. That is what makes a pasted transcript a
-         * score against a netlist rather than a list of numbers. */
-        int n;
-        char *p2 = arg;
-        const probe_board_t *b = probe_pin_matched_file();
-        if (next_int(&p2, &n)) {
-            probe_pins_characterise(n, b);
-        } else {
-            probe_pins_characterise(-1, b);
-        }
+    } else if (strcmp(buf, "charac") == 0 || strcmp(buf, "decay") == 0) {
+        cmd_pinchar(buf, arg);
     } else if (strcmp(buf, "observe") == 0) {
-        int n;
-        char *p = arg;
-        if (next_int(&p, &n)) {
+        int n = -1;
+        if (next_opt_ints(arg, &n, NULL)) {
             int mv = -1;
             const char *st = probe_pin_observe(n, &mv);
             probe_emitf("{\"t\":\"observe\",\"pin\":%d,\"state\":\"%s\",\"mv\":%d}",
