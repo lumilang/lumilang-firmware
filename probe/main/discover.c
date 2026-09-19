@@ -1186,7 +1186,12 @@ retry_lit:
                             "%d and that is not tried - a measurement outranks "
                             "a map's guess.\",\"pin\":%d}",
                             have_pin, have_level ? "high" : "low", bp, have_pin);
-            } else if (bp >= 0 && !probe_pin_is_dangerous(bp)) {
+            /* Nothing below this point runs once the lamp question is
+             * settled: with a verdict the branch above holds the pin
+             * that was measured, and on a lampless panel there is no
+             * pin to hold and no lit screen to ask about. @req HW-4 */
+            } else if (!probe_backlight_settled()
+                       && bp >= 0 && !probe_pin_is_dangerous(bp)) {
                 static const probe_option_t STAYS[] = {
                     {"yes",   "Yes - the picture is on the screen and staying"},
                     {"lit",   "The screen is LIT now, but there is no picture "
