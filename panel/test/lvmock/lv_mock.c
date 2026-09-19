@@ -415,6 +415,7 @@ bool lv_obj_has_state(const lv_obj_t *o, lv_state_t s) { return o && (o->state &
 
 void lv_obj_set_size(lv_obj_t *o, int32_t w, int32_t h) { if (o) { o->w = w; o->h = h; } }
 void lv_obj_set_width(lv_obj_t *o, int32_t w) { if (o) o->w = w; }
+void lv_obj_set_height(lv_obj_t *o, int32_t h) { if (o) o->h = h; }
 void lv_obj_set_pos(lv_obj_t *o, int32_t x, int32_t y) { if (o) { o->x = x; o->y = y; } }
 void lv_obj_align(lv_obj_t *o, lv_align_t a, int32_t x, int32_t y) { (void) a; (void) x; (void) y; (void) o; }
 void lv_obj_center(lv_obj_t *o) { (void) o; }

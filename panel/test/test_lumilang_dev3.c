@@ -190,6 +190,21 @@ static const char *DOC_LIST =
 #define L_TWO   "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"}]}"
 #define L_THREE "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"},{\"name\":\"c\"}]}"
 
+/* `h` is the one geometry property SPEC.md section 6 lets a binding reach -
+ * a shape change (the box stays a box), not a structural one. */
+static const char *DOC_HEIGHT =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"box\",\"id\":\"slat\",\"w\":40,\"h\":{\"$\":\"h\"}}]}}";
+#define S_H_A "{\"h\":40}"
+#define S_H_B "{\"h\":90}"
+
+/* Same binding, with a `min`: build() and the patch path must fall back to
+ * it the same way when the state has nothing for `h` to read. */
+static const char *DOC_HEIGHT_MIN =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"box\",\"id\":\"slat\",\"w\":40,\"h\":{\"$\":\"h\",\"min\":20}}]}}";
+#define S_H_MIN_ABSENT "{}"
+
 /* ------------------------------------------------------ the observation --- */
 
 /* What a render did to the tree, which is the only thing this file measures. */
@@ -408,6 +423,67 @@ static void a_changed_document_falls_back_to_a_rebuild(void)
     }
 }
 
+/* A bound `h` is a VALUE, not a COND: the box is always there, only its
+ * size moves, so it takes the same path as the bar and the label above. */
+static void a_bound_height_patches_without_rebuilding(void)
+{
+    lumilang_report_t rep;
+    world();
+    lumilang_render(DOC_HEIGHT, S_H_A, &rep);
+
+    render_t r = render(DOC_HEIGHT, S_H_B, &rep);
+
+    start("a bound height patches without rebuilding");
+    if (rebuilt(&r)) {
+        broke("a bound `h` rebuilt the tree: %d widget(s) were built and the "
+              "screen object went #%d -> #%d.",
+              r.created, r.screen_before, r.screen_after);
+    } else {
+        passed();
+    }
+
+    start("and moves the box to the new height");
+    int32_t h = lv_obj_get_height(by_id(lv_screen_active(), "slat"));
+    if (h != 90) {
+        broke("the box is %d px tall, want 90 - the state moved and the "
+              "widget did not.", (int) h);
+    } else {
+        passed();
+    }
+}
+
+/* build() and patch_one() resolve a bound `h` with separate code (the
+ * patch path calls lumilang.c's bound_value(), build() cannot - it runs before
+ * bound_value() is declared in the translation unit), so an absent state
+ * value is the one place they could disagree about the fallback. */
+static void a_bound_height_with_no_state_value_uses_min_both_times(void)
+{
+    lumilang_report_t rep;
+    world();
+    lumilang_render(DOC_HEIGHT_MIN, S_H_MIN_ABSENT, &rep);
+    int32_t built = lv_obj_get_height(by_id(lv_screen_active(), "slat"));
+
+    render_t r = render(DOC_HEIGHT_MIN, S_H_MIN_ABSENT, &rep);
+
+    start("a bound height with no state value uses `min` at build");
+    if (built != 20) {
+        broke("the box built at %d px, want 20 (the binding's own `min`).",
+              (int) built);
+    } else {
+        passed();
+    }
+
+    start("and the same absent value does not move it on a patch");
+    int32_t after = lv_obj_get_height(by_id(lv_screen_active(), "slat"));
+    if (rebuilt(&r) || after != 20) {
+        broke("re-rendering the identical state moved the box from 20 to "
+              "%d px - build() and patch_one() disagreed about the "
+              "fallback for an absent bound height.", (int) after);
+    } else {
+        passed();
+    }
+}
+
 /* ========================================================================== */
 
 int main(void)
@@ -423,6 +499,8 @@ int main(void)
     a_conditional_style_class_falls_back_to_a_rebuild();
     an_each_changing_length_falls_back_to_a_rebuild();
     a_changed_document_falls_back_to_a_rebuild();
+    a_bound_height_patches_without_rebuilding();
+    a_bound_height_with_no_state_value_uses_min_both_times();
 
     printf("\nDEV-3: %d check(s), %d failure(s)\n", checks, fails);
     if (fails) {
