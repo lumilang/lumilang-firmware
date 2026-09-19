@@ -1,0 +1,215 @@
+/* The standing instance, held against the cold boot it replaces.
+ *
+ * docs/ renders every frame through one instance of render.wasm
+ * (`lumilang_frame`) instead of one process per frame (`_start`). The frame is
+ * supposed to be the same frame: `lumilang_frame()` opens the display, sets the
+ * clock back to zero and builds the tree exactly as a process does, so a
+ * documentation page keeps showing what a device shows from cold.
+ *
+ * Nothing else would notice if it stopped being true. A renderer that drifts
+ * after a few hundred frames - a timer holding an absolute timestamp, a hook
+ * that went with a deleted display, a static that says it already ran - draws
+ * a plausible screen, and only a comparison against the boot it claims to
+ * reproduce catches it. So: every example, every frame, byte for byte.
+ *
+ *   node tools/websim/test_resident.js [--frames N] [--bench] [render.wasm]
+ *
+ * @req WEB-7
+ */
+import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { run, resident } from "./wasi.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, "..", "..");
+const args = process.argv.slice(2);
+const fi = args.indexOf("--frames");
+const FRAMES = fi >= 0 ? Number(args[fi + 1]) : 150;
+const wasm = resolve(args.filter((a, i) => !a.startsWith("--") && i !== fi + 1)[0]
+    || (existsSync(join(HERE, "build", "sim", "render.wasm"))
+        ? join(HERE, "build", "sim", "render.wasm")
+        : join(ROOT, "tools", "wasmsim", "build", "render.wasm")));
+
+function refuse(what, how) {
+    console.error(`test_resident: ${what}\n  ${how}`);
+    process.exit(2);
+}
+
+if (!existsSync(wasm))
+    refuse(`no renderer at ${wasm}`,
+           "build one: python3 tools/wasmsim/wasmsim.py build");
+
+const module_ = await WebAssembly.compile(readFileSync(wasm));
+const EXAMPLES = join(ROOT, "lumilang", "examples");
+const env = ["LUMILANG_THEME=hearth-dark"];
+const enc = new TextEncoder();
+
+/* The page's own loop: 30fps, replayed through a 4-second boot sweep
+ * (docs/src/components/LumiLangScreen.jsx). FRAMES of it is several cycles,
+ * which is the point - a first frame that matches proves nothing about the
+ * hundredth. */
+const STEP_MS = 33, BOOT_MS = 4000;
+
+const fail = [];
+const check = (ok, msg) => {
+    if (!ok) fail.push(msg);
+    console.log(`${ok ? "ok  " : "FAIL"} ${msg}`);
+};
+
+function argvFor(doc, state, size, tick) {
+    const a = ["--size", size, "--dpi", "150", "--shape", "rect",
+        "--nav", "gesture", "--scale", "1", "--tick", String(tick),
+        "--seed", "1", "--no-tree", "--partial",
+        "--doc", "/doc.lumi.json", "--raw", "/f"];
+    if (state) a.push("--state", state);
+    return a;
+}
+
+const frameOf = (files, size) => files.get(`f-${size}.rgb`);
+
+function differs(a, b) {
+    if (!a || !b) return "no frame";
+    if (a.length !== b.length) return `${a.length} bytes vs ${b.length}`;
+    let n = 0, first = -1;
+    for (let i = 0; i < a.length; i++) {
+        if (a[i] === b[i]) continue;
+        n++;
+        if (first < 0) first = i;
+    }
+    return n ? `${n} bytes differ, first at pixel ${Math.floor(first / 3)}` : null;
+}
+
+const docs = readdirSync(EXAMPLES)
+    .filter((d) => existsSync(join(EXAMPLES, d, `${d}.lumi.json`)))
+    .map((d) => ({
+        name: d,
+        doc: readFileSync(join(EXAMPLES, d, `${d}.lumi.json`)),
+        state: existsSync(join(EXAMPLES, d, `${d}.state.json`))
+            ? readFileSync(join(EXAMPLES, d, `${d}.state.json`), "utf8").trim() : null,
+    }));
+check(docs.length > 0, `${docs.length} examples to render`);
+
+/* -------------------------------------------- a frame is the cold frame --- */
+
+const SIZE = "320x240";
+for (const ex of docs) {
+    const inst = await resident(module_, { env, files: new Map() });
+    let bad = null;
+    let at = 0;
+    for (let i = 0; i < FRAMES && !bad; i++) {
+        const tick = (i * STEP_MS) % BOOT_MS;
+        const argv = argvFor(ex.doc, ex.state, SIZE, tick);
+
+        inst.files.set("doc.lumi.json", ex.doc);
+        inst.files.set("cmd", enc.encode(argv.join("\0")));
+        inst.files.delete(`f-${SIZE}.rgb`);
+        const warm = inst.call();
+
+        const cold = await run(module_, { args: ["render", ...argv], env,
+            files: new Map([["doc.lumi.json", ex.doc]]) });
+
+        bad = differs(frameOf(warm.files, SIZE), frameOf(cold.files, SIZE));
+        at = tick;
+        if (!bad && warm.code !== cold.code) bad = `exit ${warm.code} vs ${cold.code}`;
+    }
+    check(!bad, `${ex.name}: ${FRAMES} resident frames are the cold frames`
+        + `${bad ? ` - at tick ${at}, ${bad}` : ""}`);
+}
+
+/* ------------------------------------- and so is a second geometry's ---- */
+
+/* One process, two displays: the same question one instance asks of two
+ * frames, asked of the command line this page's renderer still is. The
+ * router's hook is registered on the display and a second `--size` deletes
+ * that display, which is how this check earned its place. */
+const MULTI = ["320x240", "480x320"];
+for (const ex of docs) {
+    const both = await run(module_, {
+        args: ["render", ...argvFor(ex.doc, ex.state, MULTI.join(","), 1000)],
+        env, files: new Map([["doc.lumi.json", ex.doc]]),
+    });
+    let bad = null;
+    for (const size of MULTI) {
+        const alone = await run(module_, {
+            args: ["render", ...argvFor(ex.doc, ex.state, size, 1000)],
+            env, files: new Map([["doc.lumi.json", ex.doc]]),
+        });
+        bad = bad || differs(frameOf(both.files, size), frameOf(alone.files, size));
+    }
+    check(!bad, `${ex.name}: ${MULTI.join(" then ")} in one process`
+        + `${bad ? ` - ${bad}` : ""}`);
+}
+
+/* ------------------------------------------ and a resumed frame settles --- */
+
+/* `--resume` is the other frame this module can draw: the tree stays up and
+ * the clock goes on, so a `state` transition has a value to ease from. Where
+ * it ends is the thing to hold it to - an eased value lands where a boot
+ * would have put it, or the easing is drawing something the device never
+ * shows. Documents carrying a `flow` are left out: ambient motion never
+ * settles, so "after the transition" is not a moment they have.
+ *
+ * This is the check that would notice if resuming silently stopped
+ * resuming - a mode nothing asserts is a mode that has already drifted. */
+for (const ex of docs.filter((e) => !String(e.doc).includes('"flow"'))) {
+    const inst = await resident(module_, { env, files: new Map() });
+    const first = argvFor(ex.doc, ex.state, SIZE, 1000);
+    inst.files.set("doc.lumi.json", ex.doc);
+    inst.files.set("cmd", enc.encode(first.join("\0")));
+    inst.call();
+
+    /* The same state again, resumed, with a second of clock: whatever was
+     * eased has arrived by then (the schema caps a transition at 1000 ms). */
+    inst.files.set("cmd", enc.encode([...first, "--resume"].join("\0")));
+    inst.files.delete(`f-${SIZE}.rgb`);
+    const resumed = inst.call();
+
+    const cold = await run(module_, { args: ["render", ...first], env,
+        files: new Map([["doc.lumi.json", ex.doc]]) });
+
+    const bad = differs(frameOf(resumed.files, SIZE), frameOf(cold.files, SIZE));
+    check(!bad, `${ex.name}: a resumed frame settles where a boot lands`
+        + `${bad ? ` - ${bad}` : ""}`);
+}
+
+console.log(fail.length ? `\n${fail.length} FAILED:\n  ${fail.join("\n  ")}`
+    : `\nall checks passed (${docs.length} examples, ${FRAMES} frames each)`);
+process.exitCode = fail.length ? 1 : 0;
+
+/* ------------------------------------------------------- what it saves --- */
+
+/* Not a check - a timing is a machine's and this one runs on whatever CI
+ * happens to be. It is here so the figures in
+ * benchmarks/lumilang-docs-resident-renderer.yml can be re-derived rather than
+ * remembered, with the same frames the checks above compared. */
+if (args.includes("--bench")) {
+    const N = 300, DROP = 20;                  /* JIT warm-up, dropped */
+    const p50 = (v) => v.sort((a, b) => a - b)[v.length >> 1];
+    console.log(`\np50 ms/frame at ${SIZE}, ${N - DROP} frames after ${DROP} `
+        + `of warm-up, node ${process.versions.node}:`);
+    for (const ex of docs) {
+        const t50 = {};
+        for (const mode of ["cold", "resident"]) {
+            const inst = mode === "resident"
+                ? await resident(module_, { env, files: new Map() }) : null;
+            const ms = [];
+            for (let i = 0; i < N; i++) {
+                const argv = argvFor(ex.doc, ex.state, SIZE, (i * STEP_MS) % BOOT_MS);
+                const t = performance.now();
+                if (inst) {
+                    inst.files.set("doc.lumi.json", ex.doc);
+                    inst.files.set("cmd", enc.encode(argv.join("\0")));
+                    inst.call();
+                } else {
+                    await run(module_, { args: ["render", ...argv], env,
+                        files: new Map([["doc.lumi.json", ex.doc]]) });
+                }
+                ms.push(performance.now() - t);
+            }
+            t50[mode] = p50(ms.slice(DROP));
+        }
+        console.log(`  ${ex.name.padEnd(14)} per frame ${t50.cold.toFixed(2)}`
+            + `   one instance ${t50.resident.toFixed(2)}`);
+    }
+}

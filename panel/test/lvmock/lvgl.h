@@ -510,6 +510,7 @@ void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_
 #define LV_EVENT_REFR_START 60
 lv_display_t *lv_display_get_default(void);
 void lv_display_add_event_cb(lv_display_t *d, lv_event_cb_t cb, lv_event_code_t filter, void *user_data);
+uint32_t lv_display_remove_event_cb_with_user_data(lv_display_t *d, lv_event_cb_t cb, void *user_data);
 void lv_mock_refr(void);
 
 /* Test-only: an event a test can hand to a callback it read off a widget. */

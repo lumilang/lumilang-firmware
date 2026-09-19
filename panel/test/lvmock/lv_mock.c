@@ -862,6 +862,18 @@ void lv_display_add_event_cb(lv_display_t *d, lv_event_cb_t cb, lv_event_code_t 
     s_refr_ud = user_data;
 }
 
+/* One hook, so removing the one that is there is all this has to do - the
+ * renderer removes before it adds so that a hook cannot be registered twice
+ * on one display. */
+uint32_t lv_display_remove_event_cb_with_user_data(lv_display_t *d, lv_event_cb_t cb, void *user_data)
+{
+    (void) d; (void) user_data;
+    if (s_refr_cb != cb) return 0;
+    s_refr_cb = NULL;
+    s_refr_ud = NULL;
+    return 1;
+}
+
 void lv_mock_refr(void)
 {
     (void) s_refr_ud;

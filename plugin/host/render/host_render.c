@@ -48,6 +48,13 @@ static void route_line(void)
 static uint8_t *s_rgb;                 /* the "panel": w*h*3, top row first */
 static int s_w, s_h;
 
+/* Zero for a command line: set by the resident entry point at the bottom of
+ * this file, which renders many frames from one instance. `s_tick_base_ms` is
+ * what `--tick` is measured from, which is zero unless a frame is resuming
+ * the one before it. */
+static int s_resident;
+static int64_t s_tick_base_ms;
+
 /* LVGL hands back whatever LV_COLOR_DEPTH says, and on this project that is
  * 16. Converting here rather than configuring the host for 32 is deliberate:
  * a host rendering at a colour depth the panel does not have would round
@@ -94,6 +101,14 @@ static void *s_buf2;   /* --partial only: the second of two banded buffers */
 
 static void display_open(int w, int h, int dpi)
 {
+    /* A tree deleted under a running animation can leave the animation
+     * behind - LVGL drops the ones whose `var` is the object being deleted,
+     * and a renderer's own animation carries something else. The next
+     * lv_timer_handler() then drives a callback at a freed widget. A process
+     * that opened one display and exited never met it; a second --size and
+     * every frame after the first of a resident instance do. */
+    if (s_disp) lv_anim_delete_all();
+
     free(s_rgb);
     free(s_buf);
     free(s_buf2);
@@ -175,7 +190,7 @@ extern void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);
  * is a tax on exactly the loop this harness exists to make cheap. So: --doc
  * renders a file through the same lumilang_render() the plugin path uses, with
  * the same dump and the same PNG out the other end. */
-static char *slurp(const char *path)
+static char *slurp_len(const char *path, long *len)
 {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
@@ -186,7 +201,13 @@ static char *slurp(const char *path)
     if (!buf || fread(buf, 1, (size_t) n, f) != (size_t) n) { free(buf); fclose(f); return NULL; }
     buf[n] = '\0';
     fclose(f);
+    if (len) *len = n;
     return buf;
+}
+
+static char *slurp(const char *path)
+{
+    return slurp_len(path, NULL);
 }
 
 /* --scroll ID=PX: put a named scrolling container at an offset before the
@@ -239,6 +260,9 @@ static void usage(void)
         "              [--emit VERB]...\n"
         "              [--tick MS] [--seed N]\n"
         "              [--state JSON] [--no-tree] [--doc FILE] [--scroll ID=PX]\n"
+        "              [--resume]   (resident hosts only: keep the tree and the\n"
+        "                            clock, so --tick is time since the last\n"
+        "                            frame and a `state` transition can ease)\n"
         "              [--again] [--again-state JSON] [--again-doc FILE]\n"
         "              [--again2-state JSON --again2-ms N] [--anim-count]\n"
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
@@ -299,6 +323,7 @@ typedef struct {
     int anim_count;
     int bracket_ms;
     int partial;
+    int resume;
     const char *scrolls[8];
     int n_scrolls;
     int dpi, ticks, want_tree;
@@ -363,6 +388,7 @@ static int parse_run_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (!strcmp(a, "--tick") && *i + 1 < argc)  { o->tick_ms = atoi(argv[++*i]); return 1; }
     if (!strcmp(a, "--seed") && *i + 1 < argc)  { o->seed = (unsigned) strtoul(argv[++*i], NULL, 10); return 1; }
     if (!strcmp(a, "--no-tree"))                { o->want_tree = 0; return 1; }
+    if (!strcmp(a, "--resume"))                 { o->resume = 1; return 1; }
     return 0;
 }
 
@@ -593,7 +619,7 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
      * step would differ. The plugin path has already moved the clock by
      * hp_tick(); the tick is absolute, so a document is not asked to
      * travel backwards. */
-    pump_clock_ms(o->tick_ms);
+    pump_clock_ms(s_tick_base_ms + o->tick_ms);
     printf("@@TICK {\"ms\":%d,\"seed\":%u}\n", o->tick_ms, o->seed);
     lv_refr_now(s_disp);
     mem_at("drawn");
@@ -636,7 +662,109 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
     fflush(stdout);
 }
 
-int main(int argc, char **argv)
+/* LVGL, the tick source and the render hook: once, and the only state this
+ * file keeps between renders that a fresh process would not have. @req WEB-7 */
+static int s_engine_up;
+
+static void engine_init(void)
+{
+    if (s_engine_up) return;
+    s_engine_up = 1;
+    lv_init();
+    lv_tick_set_cb(tick_cb);
+    hp_render_hook = draw;
+}
+
+/* Back to what a process holds before its first frame. LVGL schedules its
+ * timers and its animations against absolute tick values, so an instance that
+ * has already drawn carries timestamps a fresh one does not, and a frame drawn
+ * against them is a different frame. The order is the point: the display and
+ * the animations go first, so the rewind is absorbed by a lv_timer_handler()
+ * that has nothing left to drive with it. @req WEB-7 */
+static void engine_reset(void)
+{
+    lv_anim_delete_all();
+    if (s_disp) {
+        lv_display_delete(s_disp);
+        s_disp = NULL;
+    }
+    host_clock_set_us(0);
+    lv_timer_handler();
+}
+
+/* The display this frame draws on, and the clock `--tick` is measured from.
+ *
+ * `--resume` is the other kind of frame: the tree stays up and the clock goes
+ * on, so lumilang_render() patches what moved and `motion`'s `state` role has a
+ * value to ease FROM. A frame drawn from cold has no previous state, which is
+ * not a degraded transition but no transition at all. Only a resident instance
+ * can offer this, and only while the geometry holds. */
+static void open_stage(render_opts_t *o, int w, int h)
+{
+    if (s_resident && o->resume && s_disp && w == s_w && h == s_h) {
+        s_tick_base_ms = esp_timer_get_time() / 1000;
+        return;
+    }
+    if (s_resident) engine_reset();
+    display_open(w, h, o->dpi);
+    lumilang_set_seed(o->seed);
+    mem_at("boot");
+    host_clock_set_us(0);
+    s_tick_base_ms = 0;
+}
+
+/* One geometry, from the boot of its display to the frame it writes.
+ * `*done` says --bracket-ms has answered and nothing further is rendered. */
+static int render_geometry(render_opts_t *o, const char *tok, int *done)
+{
+    int w = 0, h = 0;
+    if (sscanf(tok, "%dx%d", &w, &h) != 2 || w < 32 || h < 32) {
+        fprintf(stderr, "not a geometry: %s\n", tok);
+        return 2;
+    }
+    open_stage(o, w, h);
+
+    /* The screen object's identity is the honest answer, the same one
+     * do_again() reads: lumilang_render() replaces it to rebuild and leaves it
+     * alone to patch. A document whose bindings are structural rebuilds on
+     * every frame however little changed, and then nothing can ease. */
+    lv_obj_t *before = lv_screen_active();
+    int first_nodes = open_screen(o);
+    printf("@@FRAME {\"rebuilt\":%s}\n",
+           before && lv_screen_active() == before ? "false" : "true");
+    if (o->doc_path && o->bracket_ms >= 0 && o->again_state) {
+        run_bracket(o);
+        *done = 1;
+        return 0;
+    }
+
+    do_scrolls(o);
+
+    if (o->again && o->doc_path) do_again(o, first_nodes);
+
+    draw_and_dump(o, w, h);
+    return 0;
+}
+
+/* Each geometry is a fresh boot of the same set: init() runs again,
+ * the plugin starts from whatever state it starts from on a panel,
+ * and the document is laid out for a display it has never seen.
+ * Reusing one boot across sizes would let the second render inherit
+ * the first's state and hide exactly the bug this is for. */
+static int render_all(render_opts_t *o)
+{
+    char list[256];
+    snprintf(list, sizeof(list), "%s", o->sizes);
+    for (char *tok = strtok(list, ","); tok; tok = strtok(NULL, ",")) {
+        int done = 0;
+        int rc = render_geometry(o, tok, &done);
+        if (rc || done) return rc;
+    }
+    return 0;
+}
+
+/* A command line, whichever entry point brought it. */
+static int render_cli(int argc, char **argv)
 {
     render_opts_t o;
     opts_defaults(&o);
@@ -644,39 +772,64 @@ int main(int argc, char **argv)
     if (rc) return rc;
 
     s_partial = o.partial;
-    lv_init();
-    lv_tick_set_cb(tick_cb);
-    hp_render_hook = draw;
+    engine_init();
+    return render_all(&o);
+}
 
-    /* Each geometry is a fresh boot of the same set: init() runs again,
-     * the plugin starts from whatever state it starts from on a panel,
-     * and the document is laid out for a display it has never seen.
-     * Reusing one boot across sizes would let the second render inherit
-     * the first's state and hide exactly the bug this is for. */
-    char list[256];
-    snprintf(list, sizeof(list), "%s", o.sizes);
-    for (char *tok = strtok(list, ","); tok; tok = strtok(NULL, ",")) {
-        int w = 0, h = 0;
-        if (sscanf(tok, "%dx%d", &w, &h) != 2 || w < 32 || h < 32) {
-            fprintf(stderr, "not a geometry: %s\n", tok);
+int main(int argc, char **argv)
+{
+    return render_cli(argc, argv);
+}
+
+#ifdef __WASMSIM__
+/* The resident entry point: one instance, a frame per call, rather than a
+ * wasip1 command that ends in proc_exit and buys LVGL, the theme, the fonts
+ * and the display again. Not a cheaper frame - the display opens, the clock
+ * winds back and the tree is built as a boot builds it. The command line
+ * arrives as a file because a host cannot rewrite argv. @req WEB-7 */
+enum { RES_ARGC_MAX = 64 };
+
+/* s_shape and s_nav point into it, and display_open() reads them, so the
+ * line outlives the call that brought it and goes when the next one does. */
+static char *s_res_line;
+
+__attribute__((export_name("lumilang_frame")))
+int lumilang_frame(void)
+{
+    /* parse_geom_arg() aliases these into whatever line supplied them, and
+     * only reassigns them when --shape/--nav are present on THIS call. A
+     * command line was always one process's own argv, alive for its whole
+     * life; a resident call's line is freed on the next call, so a caller
+     * that omits either flag here would otherwise read a stale pointer into
+     * memory this same function just freed. */
+    s_shape = "rect";
+    s_nav = "gesture";
+
+    long n = 0;
+    char *line = slurp_len("/cmd", &n);
+    if (!line) { fprintf(stderr, "no /cmd\n"); return 3; }
+    free(s_res_line);
+    s_res_line = line;
+
+    /* NUL-separated, and already NUL-terminated in place: a document or a
+     * state edited in a textarea carries newlines, an argument never carries
+     * a NUL. */
+    char *argv[RES_ARGC_MAX];
+    int argc = 0;
+    argv[argc++] = (char *) "render";
+    for (long i = 0; i < n; i++) {
+        if (argc >= RES_ARGC_MAX) {
+            fprintf(stderr, "lumilang_frame: /cmd has more than %d arguments\n",
+                    RES_ARGC_MAX - 1);
             return 2;
         }
-        display_open(w, h, o.dpi);
-        lumilang_set_seed(o.seed);
-        mem_at("boot");
-
-        host_clock_set_us(0);
-        int first_nodes = open_screen(&o);
-        if (o.doc_path && o.bracket_ms >= 0 && o.again_state) {
-            run_bracket(&o);
-            return 0;
-        }
-
-        do_scrolls(&o);
-
-        if (o.again && o.doc_path) do_again(&o, first_nodes);
-
-        draw_and_dump(&o, w, h);
+        argv[argc++] = line + i;
+        while (i < n && line[i]) i++;
     }
-    return 0;
+
+    s_resident = 1;
+    int rc = render_cli(argc, argv);
+    fflush(stdout);
+    return rc;
 }
+#endif

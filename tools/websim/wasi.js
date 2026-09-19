@@ -22,10 +22,14 @@
  * module, so there is nothing else on disk to find.
  *
  * A wasip1 *command* runs once - `_start` ends in `proc_exit` and the
- * instance's memory is spent - so each render instantiates the module again.
- * Compiling is the expensive half and it is done once; instantiation is
- * cheap, and it is also what makes every render start from the same zeroed
- * heap, which is what the native tool gets from a fresh process.
+ * instance's memory is spent - so `run()` instantiates the module for each
+ * render. Compiling is the expensive half and it is done once; instantiation
+ * is cheap, and it is also what makes every render start from the same
+ * zeroed heap, which is what the native tool gets from a fresh process.
+ *
+ * `resident()` below is the other way round: one instance, a frame per call,
+ * for a page that draws thirty a second. It is the same picture either way
+ * and test_resident.js is what holds it to that.
  */
 
 const ESUCCESS = 0, EBADF = 8, EINVAL = 28, ENOENT = 44, ENOTDIR = 54;
@@ -295,4 +299,59 @@ export async function run(module, { args = [], env = [], files = new Map() } = {
      * on exit, so this is belt and braces. */
     for (const [fd, f] of wasi.fds) wasi.files.set(f.name, f.bytes().slice());
     return { code, stdout, stderr, files: wasi.files };
+}
+
+/* Many renders, one instance.
+ *
+ * `run()` above is what a wasip1 command is: `_start` ends in proc_exit and
+ * that instance's memory is spent, so a page drawing at 30fps paid for a
+ * whole process - LVGL, the theme, the fonts, the display - thirty times a
+ * second. A module that exports `lumilang_frame` (plugin/host/render/host_render.c)
+ * is instantiated once here and called per frame instead. It renders the same
+ * frame either way: `lumilang_frame()` opens the display and sets the clock back
+ * to zero exactly as a boot does, and test_resident.js is what says so.
+ *
+ * Constructors are `_start`'s job in a command, so a host that never calls it
+ * runs them itself - which is why the module exports `__wasm_call_ctors`.
+ *
+ * `files` is the live filesystem: the caller writes the document and the
+ * command line into it between calls, which is the argv a command gets once
+ * and this one gets per frame. `call()` returns run()'s own shape. The
+ * module's error paths do call exit(), and an instance that has exited
+ * cannot be called again - it says so with `dead`, which is a caller's cue
+ * to fall back to run().
+ */
+export async function resident(module, { env = [], files = new Map() } = {}) {
+    let stdout = "", stderr = "";
+    const wasi = new Wasi({
+        args: ["render"], env, files,
+        stdout: (s) => { stdout += s; },
+        stderr: (s) => { stderr += s; },
+    });
+    const instance = await WebAssembly.instantiate(module, wasi.imports);
+    wasi.bind(instance);
+    if (typeof instance.exports.lumilang_frame !== "function")
+        throw new Error("this render.wasm has no lumilang_frame export");
+    instance.exports.__wasm_call_ctors?.();
+
+    const self = {
+        files: wasi.files,
+        dead: false,
+        call(name = "lumilang_frame") {
+            if (self.dead) throw new Error("instance has exited");
+            stdout = "";
+            stderr = "";
+            let code = 0;
+            try {
+                code = instance.exports[name]();
+            } catch (e) {
+                if (!(e instanceof Exit)) throw e;
+                code = e.code;
+                self.dead = true;
+            }
+            for (const [, f] of wasi.fds) wasi.files.set(f.name, f.bytes().slice());
+            return { code, stdout, stderr, files: wasi.files };
+        },
+    };
+    return self;
 }
