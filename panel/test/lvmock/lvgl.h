@@ -116,6 +116,8 @@ bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb);
 lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb);
 uint32_t lv_tick_get(void);
 void lv_anim_set_delay(lv_anim_t *a, uint32_t delay);
+#define LV_ANIM_REPEAT_INFINITE 0xFFFFu
+void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n);
 uint32_t lv_obj_get_index(const lv_obj_t *o);
 int32_t lv_anim_path_step(const lv_anim_t *a);
 /* Real LVGL's early_apply (default on) calls exec_cb(var, start_value) the
@@ -487,3 +489,9 @@ lv_indev_t      *lv_indev_get_next(lv_indev_t *d);
 lv_indev_type_t  lv_indev_get_type(lv_indev_t *d);
 lv_indev_state_t lv_indev_get_state(lv_indev_t *d);
 void             lv_indev_set_scroll_limit(lv_indev_t *d, uint8_t px);
+
+/* A flow dot is one filled circle - the three fields lumilang.c sets. */
+#define LV_RADIUS_CIRCLE 0x7FFF
+typedef struct { lv_color_t bg_color; lv_opa_t bg_opa; int32_t radius; } lv_draw_rect_dsc_t;
+void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d);
+void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a);

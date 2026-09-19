@@ -698,6 +698,29 @@ static void a_bound_needle_reads_the_state_like_a_literal_one(void)
        "state v=25 draws exactly where the literal value 25 case drew");
 }
 
+/* @req UI-36 - dots are spaced by path LENGTH: on a two-segment path whose
+ * legs are 3:1, the halfway dot sits two thirds along the long leg, not at
+ * the vertex. Exact values at 0, 1/2 and 1 of the way. */
+static void flow_dots_are_spaced_by_length(void)
+{
+    world();
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+                 "{\"t\":\"line\",\"id\":\"l\",\"w\":100,\"h\":100,"
+                 "\"points\":[[0,0],[60,0],[60,20]],"
+                 "\"motion\":{\"kind\":\"flow\",\"count\":2}}]}}", NULL), ESP_OK,
+          "a line with a flow renders");
+    lv_obj_t *l = by_id(probe, "l");
+    int32_t x = -1, y = -1;
+    ok_eq(lumilang_line_flow_point(l, 0, &x, &y) && x == 0 && y == 0, 1,
+          "the start of the path is its first point");
+    ok_eq(lumilang_line_flow_point(l, 500, &x, &y) && x == 40 && y == 0, 1,
+          "halfway by length is 40 along the 60-unit leg, not the vertex");
+    ok_eq(lumilang_line_flow_point(l, 1000, &x, &y) && x == 60 && y == 20, 1,
+          "the end of the path is its last point");
+    ok_eq(lumilang_line_flow_point(by_id(probe, "nope"), 500, &x, &y), 0,
+          "a node that is not a line has no path");
+}
+
 int main(void)
 {
     /* Set before the first lumilang_* call, as in test_lumilang_algo.c:
@@ -706,6 +729,7 @@ int main(void)
     lvmock_pool(POOL_TOTAL, 256);
 
     the_verbs_a_widget_carries();
+    flow_dots_are_spaced_by_length();
     a_hold_is_registered_once();
     a_note_travels_to_the_widget();
     a_nav_becomes_a_prefixed_verb();

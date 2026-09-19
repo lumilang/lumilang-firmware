@@ -573,6 +573,9 @@ bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) 
 lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) exec_cb; return NULL; }
 uint32_t lv_tick_get(void) { return 0; }
 void lv_anim_set_delay(lv_anim_t *a, uint32_t delay) { (void) a; (void) delay; }
+void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n) { (void) a; (void) n; }
+void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d) { memset(d, 0, sizeof *d); }
+void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a) { (void) layer; (void) d; (void) a; }
 uint32_t lv_obj_get_index(const lv_obj_t *o) { (void) o; return 0; }
 int32_t lv_anim_path_step(const lv_anim_t *a) { (void) a; return 0; }
 
