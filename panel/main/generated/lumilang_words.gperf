@@ -89,18 +89,19 @@ nav, LUMIK_NAV, LUMIVV_FREE, 0x00000000u
 set, LUMIK_SET, LUMIVV_FREE, 0x00000000u
 t, LUMIK_T, LUMIVV_FREE, 0x00000000u
 s, LUMIK_S, LUMIVV_FREE, 0x00000000u
+disabled, LUMIK_DISABLED, LUMIVV_FREE, 0x00000000u
 note, LUMIK_NOTE, LUMIVV_FREE, 0x00000000u
 gesture, LUMIK_GESTURE, LUMIVV_FREE, 0x00000000u
-text, LUMIK_TEXT, LUMIVV_FREE, 0x00000000u
-value, LUMIK_VALUE, LUMIVV_FREE, 0x00000000u
-points, LUMIK_POINTS, LUMIVV_FREE, 0x00000000u
-needle, LUMIK_NEEDLE, LUMIVV_FREE, 0x00000000u
-ticks, LUMIK_TICKS, LUMIVV_FREE, 0x00000000u
-disabled, LUMIK_DISABLED, LUMIVV_FREE, 0x00000000u
-children, LUMIK_CHILDREN, LUMIVV_FREE, 0x00000000u
-each, LUMIK_EACH, LUMIVV_FREE, 0x00000000u
 transition, LUMIK_TRANSITION, LUMIVV_FREE, 0x00000000u
 motion, LUMIK_MOTION, LUMIVV_FREE, 0x00000000u
+children, LUMIK_CHILDREN, LUMIVV_FREE, 0x00000000u
+each, LUMIK_EACH, LUMIVV_FREE, 0x00000000u
+tap, LUMIK_TAP, LUMIVV_FREE, 0x00000000u
+hold, LUMIK_HOLD, LUMIVV_FREE, 0x00000000u
+change, LUMIK_CHANGE, LUMIVV_FREE, 0x00000000u
+margin, LUMIK_MARGIN, LUMIVV_FREE, 0x00000000u
+text, LUMIK_TEXT, LUMIVV_FREE, 0x00000000u
+value, LUMIK_VALUE, LUMIVV_FREE, 0x00000000u
 scale_mode, LUMIK_SCALE_MODE, LUMIVV_FREE, 0x00000000u
 scale_labels, LUMIK_SCALE_LABELS, LUMIVV_FREE, 0x00000000u
 scale_min, LUMIK_SCALE_MIN, LUMIVV_FREE, 0x00000000u
@@ -110,9 +111,14 @@ scale_major_every, LUMIK_SCALE_MAJOR_EVERY, LUMIVV_FREE, 0x00000000u
 scale_angle, LUMIK_SCALE_ANGLE, LUMIVV_FREE, 0x00000000u
 scale_rotation, LUMIK_SCALE_ROTATION, LUMIVV_FREE, 0x00000000u
 scale_needles, LUMIK_SCALE_NEEDLES, LUMIVV_FREE, 0x00000000u
+length, LUMIK_LENGTH, LUMIVV_FREE, 0x00000000u
+width, LUMIK_WIDTH, LUMIVV_FREE, 0x00000000u
+rounded, LUMIK_ROUNDED, LUMIVV_FREE, 0x00000000u
+points, LUMIK_POINTS, LUMIVV_FREE, 0x00000000u
+needle, LUMIK_NEEDLE, LUMIVV_FREE, 0x00000000u
+ticks, LUMIK_TICKS, LUMIVV_FREE, 0x00000000u
 route, LUMIK_ROUTE, LUMIVV_FREE, 0x00000000u
 trend, LUMIK_TREND, LUMIVV_FREE, 0x00000000u
-length, LUMIK_LENGTH, LUMIVV_FREE, 0x00000000u
 from, LUMIK_FROM, LUMIVV_FREE, 0x00000000u
 to, LUMIK_TO, LUMIVV_FREE, 0x00000000u
 nudge, LUMIK_NUDGE, LUMIVV_FREE, 0x00000000u
@@ -121,12 +127,6 @@ shift, LUMIK_SHIFT, LUMIVV_FREE, 0x00000000u
 count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
 inner, LUMIK_INNER, LUMIVV_FREE, 0x00000000u
 outer, LUMIK_OUTER, LUMIVV_FREE, 0x00000000u
-tap, LUMIK_TAP, LUMIVV_FREE, 0x00000000u
-hold, LUMIK_HOLD, LUMIVV_FREE, 0x00000000u
-change, LUMIK_CHANGE, LUMIVV_FREE, 0x00000000u
-margin, LUMIK_MARGIN, LUMIVV_FREE, 0x00000000u
-width, LUMIK_WIDTH, LUMIVV_FREE, 0x00000000u
-rounded, LUMIK_ROUNDED, LUMIVV_FREE, 0x00000000u
 shape, LUMIK_SHAPE, LUMIVV_FREE, 0x00000000u
 then, LUMIK_THEN, LUMIVV_FREE, 0x00000000u
 else, LUMIK_ELSE, LUMIVV_FREE, 0x00000000u
@@ -189,6 +189,8 @@ y, LUMIK_UNKNOWN, LUMIVV_Y, 0x00004000u
 xy, LUMIK_UNKNOWN, LUMIVV_XY, 0x00004000u
 child, LUMIK_UNKNOWN, LUMIVV_CHILD, 0x00008000u
 box, LUMIK_UNKNOWN, LUMIVV_BOX, 0x00010000u
+exclude, LUMIK_UNKNOWN, LUMIVV_EXCLUDE, 0x00020000u
+page, LUMIK_UNKNOWN, LUMIVV_PAGE, 0x00002000u
 row, LUMIK_UNKNOWN, LUMIVV_ROW, 0x00010000u
 col, LUMIK_UNKNOWN, LUMIVV_COL, 0x00010000u
 spacer, LUMIK_UNKNOWN, LUMIVV_SPACER, 0x00010000u
@@ -197,15 +199,13 @@ bar, LUMIK_UNKNOWN, LUMIVV_BAR, 0x00010000u
 slider, LUMIK_UNKNOWN, LUMIVV_SLIDER, 0x00010000u
 toggle, LUMIK_UNKNOWN, LUMIVV_TOGGLE, 0x00010000u
 scale, LUMIK_UNKNOWN, LUMIVV_SCALE, 0x00010000u
-line, LUMIK_UNKNOWN, LUMIVV_LINE, 0x00010000u
-exclude, LUMIK_UNKNOWN, LUMIVV_EXCLUDE, 0x00020000u
-page, LUMIK_UNKNOWN, LUMIVV_PAGE, 0x00002000u
 round_inner, LUMIK_UNKNOWN, LUMIVV_ROUND_INNER, 0x00040000u
 round_outer, LUMIK_UNKNOWN, LUMIVV_ROUND_OUTER, 0x00040000u
 horizontal_top, LUMIK_UNKNOWN, LUMIVV_HORIZONTAL_TOP, 0x00040000u
 horizontal_bottom, LUMIK_UNKNOWN, LUMIVV_HORIZONTAL_BOTTOM, 0x00040000u
 vertical_left, LUMIK_UNKNOWN, LUMIVV_VERTICAL_LEFT, 0x00040000u
 vertical_right, LUMIK_UNKNOWN, LUMIVV_VERTICAL_RIGHT, 0x00040000u
+line, LUMIK_UNKNOWN, LUMIVV_LINE, 0x00010000u
 curve, LUMIK_UNKNOWN, LUMIVV_CURVE, 0x00080000u
 ortho, LUMIK_UNKNOWN, LUMIVV_ORTHO, 0x00080000u
 straight, LUMIK_UNKNOWN, LUMIVV_STRAIGHT, 0x00080000u
@@ -283,18 +283,19 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_SET] = "set",
     [LUMIK_T] = "t",
     [LUMIK_S] = "s",
+    [LUMIK_DISABLED] = "disabled",
     [LUMIK_NOTE] = "note",
     [LUMIK_GESTURE] = "gesture",
-    [LUMIK_TEXT] = "text",
-    [LUMIK_VALUE] = "value",
-    [LUMIK_POINTS] = "points",
-    [LUMIK_NEEDLE] = "needle",
-    [LUMIK_TICKS] = "ticks",
-    [LUMIK_DISABLED] = "disabled",
-    [LUMIK_CHILDREN] = "children",
-    [LUMIK_EACH] = "each",
     [LUMIK_TRANSITION] = "transition",
     [LUMIK_MOTION] = "motion",
+    [LUMIK_CHILDREN] = "children",
+    [LUMIK_EACH] = "each",
+    [LUMIK_TAP] = "tap",
+    [LUMIK_HOLD] = "hold",
+    [LUMIK_CHANGE] = "change",
+    [LUMIK_MARGIN] = "margin",
+    [LUMIK_TEXT] = "text",
+    [LUMIK_VALUE] = "value",
     [LUMIK_SCALE_MODE] = "scale_mode",
     [LUMIK_SCALE_LABELS] = "scale_labels",
     [LUMIK_SCALE_MIN] = "scale_min",
@@ -304,9 +305,14 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_SCALE_ANGLE] = "scale_angle",
     [LUMIK_SCALE_ROTATION] = "scale_rotation",
     [LUMIK_SCALE_NEEDLES] = "scale_needles",
+    [LUMIK_LENGTH] = "length",
+    [LUMIK_WIDTH] = "width",
+    [LUMIK_ROUNDED] = "rounded",
+    [LUMIK_POINTS] = "points",
+    [LUMIK_NEEDLE] = "needle",
+    [LUMIK_TICKS] = "ticks",
     [LUMIK_ROUTE] = "route",
     [LUMIK_TREND] = "trend",
-    [LUMIK_LENGTH] = "length",
     [LUMIK_FROM] = "from",
     [LUMIK_TO] = "to",
     [LUMIK_NUDGE] = "nudge",
@@ -315,12 +321,6 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_COUNT] = "count",
     [LUMIK_INNER] = "inner",
     [LUMIK_OUTER] = "outer",
-    [LUMIK_TAP] = "tap",
-    [LUMIK_HOLD] = "hold",
-    [LUMIK_CHANGE] = "change",
-    [LUMIK_MARGIN] = "margin",
-    [LUMIK_WIDTH] = "width",
-    [LUMIK_ROUNDED] = "rounded",
     [LUMIK_SHAPE] = "shape",
     [LUMIK_THEN] = "then",
     [LUMIK_ELSE] = "else",
@@ -396,6 +396,15 @@ static const char *const lumilang_value_names[LUMIVV__COUNT] = {
     [LUMIVV_XY] = "xy",
     [LUMIVV_CHILD] = "child",
     [LUMIVV_BOX] = "box",
+    [LUMIVV_ROUND] = "round",
+    [LUMIVV_COMPACT] = "compact",
+    [LUMIVV_REGULAR] = "regular",
+    [LUMIVV_WIDE] = "wide",
+    [LUMIVV_PORTRAIT] = "portrait",
+    [LUMIVV_LANDSCAPE] = "landscape",
+    [LUMIVV_EXCLUDE] = "exclude",
+    [LUMIVV_SCROLL] = "scroll",
+    [LUMIVV_PAGE] = "page",
     [LUMIVV_ROW] = "row",
     [LUMIVV_COL] = "col",
     [LUMIVV_SPACER] = "spacer",
@@ -404,22 +413,13 @@ static const char *const lumilang_value_names[LUMIVV__COUNT] = {
     [LUMIVV_SLIDER] = "slider",
     [LUMIVV_TOGGLE] = "toggle",
     [LUMIVV_SCALE] = "scale",
-    [LUMIVV_LINE] = "line",
-    [LUMIVV_EXCLUDE] = "exclude",
-    [LUMIVV_ROUND] = "round",
-    [LUMIVV_COMPACT] = "compact",
-    [LUMIVV_REGULAR] = "regular",
-    [LUMIVV_WIDE] = "wide",
-    [LUMIVV_PORTRAIT] = "portrait",
-    [LUMIVV_LANDSCAPE] = "landscape",
-    [LUMIVV_SCROLL] = "scroll",
-    [LUMIVV_PAGE] = "page",
     [LUMIVV_ROUND_INNER] = "round_inner",
     [LUMIVV_ROUND_OUTER] = "round_outer",
     [LUMIVV_HORIZONTAL_TOP] = "horizontal_top",
     [LUMIVV_HORIZONTAL_BOTTOM] = "horizontal_bottom",
     [LUMIVV_VERTICAL_LEFT] = "vertical_left",
     [LUMIVV_VERTICAL_RIGHT] = "vertical_right",
+    [LUMIVV_LINE] = "line",
     [LUMIVV_CURVE] = "curve",
     [LUMIVV_ORTHO] = "ortho",
     [LUMIVV_STRAIGHT] = "straight",
@@ -504,18 +504,19 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_SET] = 0,
     [LUMIK_T] = 16,
     [LUMIK_S] = 1,
+    [LUMIK_DISABLED] = 0,
     [LUMIK_NOTE] = 0,
     [LUMIK_GESTURE] = 17,
-    [LUMIK_TEXT] = 0,
-    [LUMIK_VALUE] = 0,
-    [LUMIK_POINTS] = 0,
-    [LUMIK_NEEDLE] = 0,
-    [LUMIK_TICKS] = 0,
-    [LUMIK_DISABLED] = 0,
-    [LUMIK_CHILDREN] = 0,
-    [LUMIK_EACH] = 0,
     [LUMIK_TRANSITION] = 0,
     [LUMIK_MOTION] = 0,
+    [LUMIK_CHILDREN] = 0,
+    [LUMIK_EACH] = 0,
+    [LUMIK_TAP] = 0,
+    [LUMIK_HOLD] = 0,
+    [LUMIK_CHANGE] = 0,
+    [LUMIK_MARGIN] = 0,
+    [LUMIK_TEXT] = 0,
+    [LUMIK_VALUE] = 0,
     [LUMIK_SCALE_MODE] = 18,
     [LUMIK_SCALE_LABELS] = 0,
     [LUMIK_SCALE_MIN] = 0,
@@ -525,9 +526,14 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_SCALE_ANGLE] = 0,
     [LUMIK_SCALE_ROTATION] = 0,
     [LUMIK_SCALE_NEEDLES] = 0,
+    [LUMIK_LENGTH] = 0,
+    [LUMIK_WIDTH] = 0,
+    [LUMIK_ROUNDED] = 0,
+    [LUMIK_POINTS] = 0,
+    [LUMIK_NEEDLE] = 0,
+    [LUMIK_TICKS] = 0,
     [LUMIK_ROUTE] = 0,
     [LUMIK_TREND] = 0,
-    [LUMIK_LENGTH] = 0,
     [LUMIK_FROM] = 1,
     [LUMIK_TO] = 1,
     [LUMIK_NUDGE] = 0,
@@ -536,12 +542,6 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_COUNT] = 0,
     [LUMIK_INNER] = 0,
     [LUMIK_OUTER] = 0,
-    [LUMIK_TAP] = 0,
-    [LUMIK_HOLD] = 0,
-    [LUMIK_CHANGE] = 0,
-    [LUMIK_MARGIN] = 0,
-    [LUMIK_WIDTH] = 0,
-    [LUMIK_ROUNDED] = 0,
     [LUMIK_SHAPE] = 19,
     [LUMIK_THEN] = 1,
     [LUMIK_ELSE] = 1,
