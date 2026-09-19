@@ -1,0 +1,155 @@
+{
+  "findings": {
+    "android/mkapk.py::py-run-status::62d10c75cd": {
+      "detector": "py-run-status",
+      "file": "android/mkapk.py",
+      "snippet": "r = subprocess.run([str(bt / \"apksigner\"), \"verify\", \"--print-certs\","
+    },
+    "k8s/ci-runners/ubuntu-runner.yml::sh-pipe-status::121237a760": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/ci-runners/ubuntu-runner.yml",
+      "snippet": "echo \"=== node $(node --version 2>/dev/null || echo MISSING), cmake $(cmake --version 2>/dev/null | head -1), python $(python3 -V 2>&1) ===\""
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::0c6a7c8eba": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "echo \"$(git branch --show-current 2>/dev/null) $(git rev-parse HEAD 2>/dev/null) $(git status --porcelain 2>/dev/null | wc -l)\"' 2>/dev/null) || info=\"\""
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::2d63dd67cc": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "ahead=$(git log --oneline --branches HEAD --not --remotes 2>/dev/null | wc -l)"
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::3b60984fa1": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "&& [ \"$(git log --oneline HEAD --not --remotes 2>/dev/null | wc -l)\" -gt 0 ]; then"
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::436dcc6db4": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "mb=$(kubectl -n \"$NS\" exec \"$pod\" -- du -sm /workspace 2>/dev/null | cut -f1 || echo \"\")"
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::6901cde7bc": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "echo \"!detached $(git rev-parse HEAD) $(git log --oneline HEAD --not --remotes | wc -l)\""
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::69202ef1fc": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "dirty=$(git status --porcelain 2>/dev/null | wc -l)"
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::6f7de21d7c": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "echo \" dirty: $(git status --porcelain 2>/dev/null | wc -l) file(s)\""
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::7e12faa6fe": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "\"dirty=$(git status --porcelain 2>/dev/null | wc -l)\" \\"
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::8d4db5e9db": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "[ \"$(git log --oneline \"$b\" --not --remotes 2>/dev/null | wc -l)\" -eq 0 ] || continue"
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::d0628671e9": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "before=$(kubectl -n \"$NS\" exec \"$pod\" -- du -sm /workspace 2>/dev/null | cut -f1 || echo \"?\")"
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::d82f201533": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "n=$(git log --oneline \"$b\" --not --remotes 2>/dev/null | wc -l)"
+    },
+    "k8s/esp32-lab/bin/labctl::sh-pipe-status::f46d53ccfc": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/bin/labctl",
+      "snippet": "after=$(kubectl -n \"$NS\" exec \"$pod\" -- du -sm /workspace 2>/dev/null | cut -f1 || echo \"?\")"
+    },
+    "k8s/esp32-lab/seed-template.yml::sh-pipe-status::e2e46a6795": {
+      "detector": "sh-pipe-status",
+      "file": "k8s/esp32-lab/seed-template.yml",
+      "snippet": "dirty=\"$(git -C /workspace status --porcelain 2>/dev/null | wc -l)\""
+    },
+    "panel/test/lvglcmp/build.py::py-run-status::19f8a58d9a": {
+      "detector": "py-run-status",
+      "file": "panel/test/lvglcmp/build.py",
+      "snippet": "out = subprocess.run([\"nm\", \"-C\", str(binary)], capture_output=True,"
+    },
+    "panel/test/lvglcmp/run.py::py-run-status::19f8a58d9a": {
+      "detector": "py-run-status",
+      "file": "panel/test/lvglcmp/run.py",
+      "snippet": "out = subprocess.run([\"nm\", \"-C\", str(binary)], capture_output=True,"
+    },
+    "panel/tools/espsim.py::py-run-status::2bf7b96fe5": {
+      "detector": "py-run-status",
+      "file": "panel/tools/espsim.py",
+      "snippet": "r = subprocess.run([\"xdpyinfo\", \"-display\", DISPLAY_NUM],"
+    },
+    "plugin/host/harness.py::py-run-status::5ba6392058": {
+      "detector": "py-run-status",
+      "file": "plugin/host/harness.py",
+      "snippet": "f\"{subprocess.run([CC, '--version'], capture_output=True, text=True).stdout.splitlines()[0]}\")"
+    },
+    "plugin/plugc.py::py-run-status::73d691d6c8": {
+      "detector": "py-run-status",
+      "file": "plugin/plugc.py",
+      "snippet": "r = subprocess.run([size_tool, \"-A\", str(archive)],"
+    },
+    "plugin/test/test_wasm_conformance.py::py-run-status::5ce45c42b1": {
+      "detector": "py-run-status",
+      "file": "plugin/test/test_wasm_conformance.py",
+      "snippet": "r = subprocess.run(argv, capture_output=True, text=True)"
+    },
+    "tools/mkstore.py::py-run-status::162577fb4a": {
+      "detector": "py-run-status",
+      "file": "tools/mkstore.py",
+      "snippet": "r = subprocess.run([\"git\", \"-C\", str(ROOT), \"rev-parse\", \"--short\", \"HEAD\"],"
+    },
+    "tools/prgate.py::py-run-status::3d0148ff60": {
+      "detector": "py-run-status",
+      "file": "tools/prgate.py",
+      "snippet": "local = subprocess.run([\"git\", \"-C\", root, \"rev-parse\", \"HEAD\"],"
+    },
+    "tools/prgate.py::py-run-status::e4c868cb1c": {
+      "detector": "py-run-status",
+      "file": "tools/prgate.py",
+      "snippet": "root = subprocess.run([\"git\", \"rev-parse\", \"--show-toplevel\"],"
+    },
+    "tools/treecheck.py::py-run-status::7c8ee3abe7": {
+      "detector": "py-run-status",
+      "file": "tools/treecheck.py",
+      "snippet": "r = subprocess.run([\"git\", \"-C\", str(ROOT), \"check-ignore\", \"--stdin\"],"
+    },
+    "tools/wasmlint.py::py-run-status::09fe8d1b7b": {
+      "detector": "py-run-status",
+      "file": "tools/wasmlint.py",
+      "snippet": "r = subprocess.run("
+    },
+    "tools/wasmlint.py::py-run-status::4f844fd54d": {
+      "detector": "py-run-status",
+      "file": "tools/wasmlint.py",
+      "snippet": "r = subprocess.run(_cppcheck_cmd(files, incs, defines),"
+    },
+    "tools/wasmlint.py::py-run-status::79ff814564": {
+      "detector": "py-run-status",
+      "file": "tools/wasmlint.py",
+      "snippet": "r = subprocess.run(_cppcheck_cmd(bridge_headers, incs, []),"
+    },
+    "tools/wasmsim/wasmsim.py::py-run-status::a166b5ea3c": {
+      "detector": "py-run-status",
+      "file": "tools/wasmsim/wasmsim.py",
+      "snippet": "w = subprocess.run("
+    },
+    "tools/wasmsim/wasmsim.py::py-run-status::e1b5415e35": {
+      "detector": "py-run-status",
+      "file": "tools/wasmsim/wasmsim.py",
+      "snippet": "h = subprocess.run("
+    }
+  },
+  "version": 1
+}
