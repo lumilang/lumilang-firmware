@@ -56,13 +56,13 @@
   },
   ".github/workflows/build.yml::06f0305de8": {
    "file": ".github/workflows/build.yml",
-   "line": 2123,
+   "line": 2133,
    "lines": 8,
    "words": 115
   },
   ".github/workflows/build.yml::06fab475a0": {
    "file": ".github/workflows/build.yml",
-   "line": 2026,
+   "line": 2036,
    "lines": 38,
    "words": 387
   },
@@ -86,7 +86,7 @@
   },
   ".github/workflows/build.yml::1b96363c27": {
    "file": ".github/workflows/build.yml",
-   "line": 2924,
+   "line": 2934,
    "lines": 18,
    "words": 167
   },
@@ -116,13 +116,13 @@
   },
   ".github/workflows/build.yml::36eabd1e9d": {
    "file": ".github/workflows/build.yml",
-   "line": 2848,
+   "line": 2858,
    "lines": 25,
    "words": 237
   },
   ".github/workflows/build.yml::38bcf821c3": {
    "file": ".github/workflows/build.yml",
-   "line": 2370,
+   "line": 2380,
    "lines": 65,
    "words": 769
   },
@@ -140,7 +140,7 @@
   },
   ".github/workflows/build.yml::445cac2778": {
    "file": ".github/workflows/build.yml",
-   "line": 2070,
+   "line": 2080,
    "lines": 15,
    "words": 148
   },
@@ -164,7 +164,7 @@
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 2325,
+   "line": 2335,
    "lines": 9,
    "words": 106
   },
@@ -182,7 +182,7 @@
   },
   ".github/workflows/build.yml::6f04456d64": {
    "file": ".github/workflows/build.yml",
-   "line": 2889,
+   "line": 2899,
    "lines": 10,
    "words": 108
   },
@@ -194,7 +194,7 @@
   },
   ".github/workflows/build.yml::768b25314e": {
    "file": ".github/workflows/build.yml",
-   "line": 2785,
+   "line": 2795,
    "lines": 15,
    "words": 137
   },
@@ -212,13 +212,13 @@
   },
   ".github/workflows/build.yml::81b869a480": {
    "file": ".github/workflows/build.yml",
-   "line": 2254,
+   "line": 2264,
    "lines": 12,
    "words": 141
   },
   ".github/workflows/build.yml::8e8bef5a72": {
    "file": ".github/workflows/build.yml",
-   "line": 2675,
+   "line": 2685,
    "lines": 25,
    "words": 294
   },
@@ -236,7 +236,7 @@
   },
   ".github/workflows/build.yml::924882cf9e": {
    "file": ".github/workflows/build.yml",
-   "line": 2157,
+   "line": 2167,
    "lines": 24,
    "words": 236
   },
@@ -248,7 +248,7 @@
   },
   ".github/workflows/build.yml::9b3cd8bfc9": {
    "file": ".github/workflows/build.yml",
-   "line": 2764,
+   "line": 2774,
    "lines": 20,
    "words": 213
   },
@@ -272,7 +272,7 @@
   },
   ".github/workflows/build.yml::9eb525d054": {
    "file": ".github/workflows/build.yml",
-   "line": 2210,
+   "line": 2220,
    "lines": 41,
    "words": 432
   },
@@ -308,7 +308,7 @@
   },
   ".github/workflows/build.yml::c2eaa506f7": {
    "file": ".github/workflows/build.yml",
-   "line": 2468,
+   "line": 2478,
    "lines": 14,
    "words": 181
   },
@@ -374,7 +374,7 @@
   },
   ".github/workflows/build.yml::f86a734b20": {
    "file": ".github/workflows/build.yml",
-   "line": 2518,
+   "line": 2528,
    "lines": 17,
    "words": 183
   },
@@ -530,7 +530,7 @@
   },
   "lumilang/lumilangcheck.py::21745ef2a4": {
    "file": "lumilang/lumilangcheck.py",
-   "line": 999,
+   "line": 1014,
    "lines": 31,
    "words": 340
   },
@@ -3858,81 +3858,69 @@
    "lines": 41,
    "words": 363
   },
-  "plugin/host/harness.py::08ae5adb37": {
-   "file": "plugin/host/harness.py",
-   "line": 79,
-   "lines": 7,
-   "words": 103
-  },
   "plugin/host/harness.py::3e192fa277": {
    "file": "plugin/host/harness.py",
-   "line": 495,
+   "line": 624,
    "lines": 13,
    "words": 149
   },
   "plugin/host/harness.py::50d46db654": {
    "file": "plugin/host/harness.py",
-   "line": 1118,
+   "line": 1327,
    "lines": 15,
-   "words": 172
-  },
-  "plugin/host/harness.py::592ae262c8": {
-   "file": "plugin/host/harness.py",
-   "line": 116,
-   "lines": 14,
    "words": 172
   },
   "plugin/host/harness.py::6862f45442": {
    "file": "plugin/host/harness.py",
-   "line": 580,
+   "line": 709,
    "lines": 18,
    "words": 139
   },
   "plugin/host/harness.py::71142dc547": {
    "file": "plugin/host/harness.py",
-   "line": 656,
+   "line": 785,
    "lines": 17,
    "words": 146
   },
   "plugin/host/harness.py::729f2daea4": {
    "file": "plugin/host/harness.py",
-   "line": 340,
+   "line": 469,
    "lines": 10,
    "words": 115
   },
   "plugin/host/harness.py::9130690ce8": {
    "file": "plugin/host/harness.py",
-   "line": 1466,
+   "line": 1675,
    "lines": 9,
    "words": 112
   },
   "plugin/host/harness.py::945e809fcd": {
    "file": "plugin/host/harness.py",
-   "line": 157,
+   "line": 285,
    "lines": 9,
    "words": 109
   },
   "plugin/host/harness.py::d526ca3b35": {
    "file": "plugin/host/harness.py",
-   "line": 431,
+   "line": 560,
    "lines": 17,
    "words": 188
   },
   "plugin/host/harness.py::e4718b84f1": {
    "file": "plugin/host/harness.py",
-   "line": 1136,
+   "line": 1345,
    "lines": 16,
    "words": 200
   },
   "plugin/host/harness.py::ed9dd5ce36": {
    "file": "plugin/host/harness.py",
-   "line": 418,
+   "line": 547,
    "lines": 11,
    "words": 114
   },
   "plugin/host/harness.py::f3e922dde5": {
    "file": "plugin/host/harness.py",
-   "line": 767,
+   "line": 896,
    "lines": 10,
    "words": 102
   },
@@ -6530,6 +6518,6 @@
   }
  },
  "gate_words": 100,
- "measured": 4850,
+ "measured": 4856,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
