@@ -530,13 +530,13 @@
   },
   "lumilang/lumilangcheck.py::21745ef2a4": {
    "file": "lumilang/lumilangcheck.py",
-   "line": 919,
+   "line": 996,
    "lines": 31,
    "words": 340
   },
   "lumilang/lumilangcheck.py::b0789b2621": {
    "file": "lumilang/lumilangcheck.py",
-   "line": 66,
+   "line": 67,
    "lines": 23,
    "words": 247
   },
@@ -554,19 +554,19 @@
   },
   "lumilang/render_harness/render_harness.c::810c8fae3a": {
    "file": "lumilang/render_harness/render_harness.c",
-   "line": 254,
+   "line": 257,
    "lines": 14,
    "words": 158
   },
   "lumilang/render_harness/render_harness.c::a7e2262cee": {
    "file": "lumilang/render_harness/render_harness.c",
-   "line": 235,
+   "line": 238,
    "lines": 15,
    "words": 185
   },
   "lumilang/render_harness/render_harness.c::b9b0a689d7": {
    "file": "lumilang/render_harness/render_harness.c",
-   "line": 276,
+   "line": 279,
    "lines": 38,
    "words": 377
   },
@@ -644,7 +644,7 @@
   },
   "lumilang/uicheck.py::0c4d7d8774": {
    "file": "lumilang/uicheck.py",
-   "line": 1776,
+   "line": 1792,
    "lines": 10,
    "words": 127
   },
@@ -656,7 +656,7 @@
   },
   "lumilang/uicheck.py::2a39f5877a": {
    "file": "lumilang/uicheck.py",
-   "line": 2004,
+   "line": 2020,
    "lines": 8,
    "words": 108
   },
@@ -668,19 +668,19 @@
   },
   "lumilang/uicheck.py::5c203b2408": {
    "file": "lumilang/uicheck.py",
-   "line": 1908,
+   "line": 1924,
    "lines": 12,
    "words": 156
   },
   "lumilang/uicheck.py::8fe9eb669e": {
    "file": "lumilang/uicheck.py",
-   "line": 1603,
+   "line": 1619,
    "lines": 14,
    "words": 191
   },
   "lumilang/uicheck.py::989818e8ef": {
    "file": "lumilang/uicheck.py",
-   "line": 1087,
+   "line": 1088,
    "lines": 15,
    "words": 169
   },
@@ -698,7 +698,7 @@
   },
   "lumilang/uicheck.py::de3e9dad71": {
    "file": "lumilang/uicheck.py",
-   "line": 1557,
+   "line": 1573,
    "lines": 18,
    "words": 214
   },
@@ -1352,85 +1352,85 @@
   },
   "panel/main/lumilang.c::4b01703586": {
    "file": "panel/main/lumilang.c",
-   "line": 24,
+   "line": 25,
    "lines": 10,
    "words": 122
   },
   "panel/main/lumilang.c::8144c5497c": {
    "file": "panel/main/lumilang.c",
-   "line": 332,
+   "line": 334,
    "lines": 46,
    "words": 512
   },
   "panel/main/lumilang.c::dd13c0002f": {
    "file": "panel/main/lumilang.c",
-   "line": 831,
+   "line": 839,
    "lines": 11,
    "words": 126
   },
   "panel/main/lumilang.c::f0b22afab8": {
    "file": "panel/main/lumilang.c",
-   "line": 410,
+   "line": 412,
    "lines": 9,
    "words": 106
   },
   "panel/main/lumilang.h::073cd232e4": {
    "file": "panel/main/lumilang.h",
-   "line": 261,
+   "line": 278,
    "lines": 12,
    "words": 161
   },
   "panel/main/lumilang.h::0871f5f8ec": {
    "file": "panel/main/lumilang.h",
-   "line": 108,
+   "line": 125,
    "lines": 10,
    "words": 137
   },
   "panel/main/lumilang.h::2547ba7e40": {
    "file": "panel/main/lumilang.h",
-   "line": 145,
+   "line": 162,
    "lines": 9,
    "words": 105
   },
   "panel/main/lumilang.h::271c35d08b": {
    "file": "panel/main/lumilang.h",
-   "line": 66,
+   "line": 83,
    "lines": 18,
    "words": 192
   },
   "panel/main/lumilang.h::44c88bdf82": {
    "file": "panel/main/lumilang.h",
-   "line": 275,
+   "line": 292,
    "lines": 9,
    "words": 109
   },
   "panel/main/lumilang.h::70845729ca": {
    "file": "panel/main/lumilang.h",
-   "line": 307,
+   "line": 324,
    "lines": 40,
    "words": 433
   },
   "panel/main/lumilang.h::79d3ad393c": {
    "file": "panel/main/lumilang.h",
-   "line": 95,
+   "line": 112,
    "lines": 8,
    "words": 101
   },
   "panel/main/lumilang.h::8f67783a77": {
    "file": "panel/main/lumilang.h",
-   "line": 209,
+   "line": 226,
    "lines": 43,
    "words": 509
   },
   "panel/main/lumilang.h::97531a2b3d": {
    "file": "panel/main/lumilang.h",
-   "line": 295,
+   "line": 312,
    "lines": 9,
    "words": 105
   },
   "panel/main/lumilang.h::f8f3f7cf88": {
    "file": "panel/main/lumilang.h",
-   "line": 50,
+   "line": 67,
    "lines": 13,
    "words": 141
   },
@@ -1442,19 +1442,19 @@
   },
   "panel/main/lumilang_build.inc::10ce4b3531": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 1149,
+   "line": 1225,
    "lines": 10,
    "words": 115
   },
   "panel/main/lumilang_build.inc::2a26fee84c": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 324,
+   "line": 351,
    "lines": 11,
    "words": 136
   },
   "panel/main/lumilang_build.inc::52100848ee": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 458,
+   "line": 485,
    "lines": 11,
    "words": 123
   },
@@ -1466,7 +1466,7 @@
   },
   "panel/main/lumilang_build.inc::a3ba954ddc": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 606,
+   "line": 683,
    "lines": 16,
    "words": 162
   },
@@ -1514,49 +1514,49 @@
   },
   "panel/main/lumilang_style.inc::098fdffda5": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 266,
+   "line": 297,
    "lines": 11,
    "words": 128
   },
   "panel/main/lumilang_style.inc::47db4f4c39": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 621,
+   "line": 1021,
    "lines": 22,
    "words": 187
   },
   "panel/main/lumilang_style.inc::5131464516": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 327,
+   "line": 358,
    "lines": 9,
    "words": 112
   },
   "panel/main/lumilang_style.inc::87647f894e": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 417,
+   "line": 803,
    "lines": 26,
    "words": 307
   },
   "panel/main/lumilang_style.inc::a201879043": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 244,
+   "line": 275,
    "lines": 9,
    "words": 117
   },
   "panel/main/lumilang_style.inc::c447a1e5f2": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 210,
+   "line": 221,
    "lines": 11,
    "words": 124
   },
   "panel/main/lumilang_style.inc::cee1b31f17": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 292,
+   "line": 323,
    "lines": 12,
    "words": 124
   },
   "panel/main/lumilang_style.inc::d3a52bc466": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 149,
+   "line": 160,
    "lines": 27,
    "words": 299
   },
@@ -2834,7 +2834,7 @@
   },
   "panel/test/lvmock/lv_mock.c::439d25126a": {
    "file": "panel/test/lvmock/lv_mock.c",
-   "line": 633,
+   "line": 636,
    "lines": 9,
    "words": 118
   },
@@ -2988,12 +2988,6 @@
    "lines": 24,
    "words": 246
   },
-  "panel/test/test_lumilang_algo.py::8a267c41fe": {
-   "file": "panel/test/test_lumilang_algo.py",
-   "line": 68,
-   "lines": 10,
-   "words": 128
-  },
   "panel/test/test_lumilang_dev3.c::d42a26e1bc": {
    "file": "panel/test/test_lumilang_dev3.c",
    "line": 1,
@@ -3005,12 +2999,6 @@
    "line": 62,
    "lines": 15,
    "words": 158
-  },
-  "panel/test/test_lumilang_dev3.py::8a267c41fe": {
-   "file": "panel/test/test_lumilang_dev3.py",
-   "line": 67,
-   "lines": 10,
-   "words": 128
   },
   "panel/test/test_luminode.c::3bd0529e79": {
    "file": "panel/test/test_luminode.c",
@@ -3890,7 +3878,7 @@
   },
   "plugin/host/harness.py::50d46db654": {
    "file": "plugin/host/harness.py",
-   "line": 1071,
+   "line": 1074,
    "lines": 15,
    "words": 172
   },
@@ -3920,7 +3908,7 @@
   },
   "plugin/host/harness.py::9130690ce8": {
    "file": "plugin/host/harness.py",
-   "line": 1419,
+   "line": 1422,
    "lines": 9,
    "words": 112
   },
@@ -3938,7 +3926,7 @@
   },
   "plugin/host/harness.py::e4718b84f1": {
    "file": "plugin/host/harness.py",
-   "line": 1089,
+   "line": 1092,
    "lines": 16,
    "words": 200
   },
@@ -4142,25 +4130,25 @@
   },
   "plugin/host/render/host_render.c::0b67ede4c5": {
    "file": "plugin/host/render/host_render.c",
-   "line": 194,
+   "line": 209,
    "lines": 9,
    "words": 106
   },
   "plugin/host/render/host_render.c::1f198daddc": {
    "file": "plugin/host/render/host_render.c",
-   "line": 154,
+   "line": 169,
    "lines": 9,
    "words": 117
   },
   "plugin/host/render/host_render.c::40b8cf2ca9": {
    "file": "plugin/host/render/host_render.c",
-   "line": 525,
+   "line": 540,
    "lines": 9,
    "words": 116
   },
   "plugin/host/render/host_render.c::902034fab4": {
    "file": "plugin/host/render/host_render.c",
-   "line": 513,
+   "line": 528,
    "lines": 9,
    "words": 109
   },
@@ -6554,6 +6542,6 @@
   }
  },
  "gate_words": 100,
- "measured": 4634,
+ "measured": 4653,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

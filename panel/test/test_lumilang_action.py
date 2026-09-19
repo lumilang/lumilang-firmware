@@ -30,72 +30,10 @@ harness.py is imported for the compiler and nothing else, as next door: lumilang
 has read its document through panel/main/luminode.c since FMT-2, so there is no
 cJSON to resolve and this builds anywhere `cc` does.
 """
-import os
-import subprocess
+
 import sys
-import tempfile
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
-sys.path.insert(0, str(ROOT / "plugin" / "host"))
-
-import harness  # noqa: E402  - for CC only; see the docstring
-
-SOURCES = [
-    HERE / "test_lumilang_action.c",
-    HERE / "lvmock" / "lv_mock.c",
-    HERE / "lvmock" / "lumilang_fonts_stub.c",
-    HERE / "lvmock" / "esp_stub.c",
-    ROOT / "panel" / "main" / "lumilang.c",
-    # lumilang.c reads its document through luminode (FMT-2), so the parser and the
-    # two generated tables build with it.
-    ROOT / "panel" / "main" / "luminode.c",
-    ROOT / "panel" / "main" / "generated" / "lumilang_words.c",
-    ROOT / "panel" / "main" / "generated" / "lumilang_value.c",
-    # The real thing, not a stub: theme/lumilang_theme.c is portable C with no
-    # LVGL in it, so lumilang_token() answers from the real UI-11 derivation.
-    ROOT / "panel" / "main" / "theme" / "lumilang_theme.c",
-    ROOT / "panel" / "main" / "theme" / "lumilang_motion.c",
-    ROOT / "panel" / "main" / "theme" / "lumilang_route.c",
-]
-
-INCLUDES = [
-    HERE / "lvmock",                    # lvgl.h, before anything else
-    ROOT / "panel" / "main",
-    ROOT / "plugin" / "host" / "shim",  # esp_err.h and esp_log.h, IDF's numbers
-]
-
-WARN = ["-Wall", "-Wextra", "-Werror"]
-
-
-def main():
-    args = sys.argv[1:]
-    if "-h" in args or "--help" in args:
-        print(__doc__)
-        return 0
-    if "--where" in args:
-        print(f"cc     {harness.CC}")
-        for s in SOURCES:
-            print(f"src    {s}")
-        return 0
-
-    out = Path(tempfile.mkdtemp(prefix="lumilangaction-")) / "test_lumilang_action"
-    cmd = [harness.CC, *WARN, "-O1", "-o", str(out)]
-    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{harness.jsmn_dir()}"]
-    cmd += [str(s) for s in SOURCES] + ["-lm"]
-    build = subprocess.run(cmd)
-    if build.returncode:
-        return build.returncode
-
-    run = subprocess.run([str(out)])
-    if "--keep" in args:
-        print(f"binary kept at {out}")
-    elif out.exists():
-        out.unlink()
-        os.rmdir(out.parent)
-    return run.returncode
-
+from lumilang_cc import run
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run("test_lumilang_action", __doc__))
