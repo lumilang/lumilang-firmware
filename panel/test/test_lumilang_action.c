@@ -755,6 +755,59 @@ static void a_route_takes_its_points_from_the_layout(void)
     ok_eq(lumilang_route_refresh(), 0, "and that route is dropped, not drawn");
 }
 
+/* @req PLG-92 - a change carries its value to the plugin's second callback. */
+static const char *s_val_verb, *s_val_from;
+static int32_t s_val_value;
+static int s_val_calls;
+
+static void remember_value(const char *verb, const char *from, int32_t value)
+{
+    s_val_verb = verb; s_val_from = from; s_val_value = value; s_val_calls++;
+}
+
+/* The on.change callback registered on a widget, found the way
+ * lumilang_node_verbs() finds its verb: by the user-data pointer it carries. */
+static lv_event_cb_t change_cb_of(lv_obj_t *o)
+{
+    const void *verb = change_of(o);
+    uint32_t n = lv_obj_get_event_count(o);
+    for (uint32_t i = 0; verb && i < n; i++) {
+        lv_event_dsc_t *d = lv_obj_get_event_dsc(o, i);
+        if (d && lv_event_dsc_get_user_data(d) == verb) return lv_event_dsc_get_cb(d);
+    }
+    return NULL;
+}
+
+static void a_change_carries_its_value(void)
+{
+    world();
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+                 "{\"t\":\"slider\",\"id\":\"dim\",\"value\":42,"
+                 "\"on\":{\"change\":{\"emit\":\"dim.set\"}}},"
+                 "{\"t\":\"bar\",\"id\":\"lvl\",\"value\":7},"
+                 "{\"t\":\"label\",\"id\":\"plain\",\"text\":\"x\"}]}}",
+                 NULL), ESP_OK, "a slider, a bar and a label render");
+    int32_t v = -1;
+    ok_eq(lumilang_node_value(by_id(probe, "dim"), &v) && v == 42, 1,
+          "a slider's value reads back");
+    ok_eq(lumilang_node_value(by_id(probe, "lvl"), &v) && v == 7, 1,
+          "a bar's value reads back");
+    ok_eq(lumilang_node_value(by_id(probe, "plain"), &v), 0,
+          "a label has no value to read");
+
+    lumilang_set_value_cb(remember_value);
+    s_val_calls = 0;
+    lv_obj_t *dim = by_id(probe, "dim");
+    lv_event_cb_t cb = change_cb_of(dim);
+    ok_eq(cb != NULL, 1, "the slider carries an on.change callback");
+    if (cb) cb(lv_mock_event(dim, (void *) change_of(dim), LV_EVENT_VALUE_CHANGED));
+    ok_eq(s_val_calls, 1, "firing it calls the value callback once");
+    ok_str(s_val_verb, "dim.set", "with the verb");
+    ok_str(s_val_from, "dim", "and the node id");
+    ok_eq(s_val_value, 42, "and the slider's own value");
+    lumilang_set_value_cb(NULL);
+}
+
 /* @req UI-38 - a trend keeps the readings and draws them against the live
  * box: 4 samples in a 100x100 line, 0..100, so the newest sample sits on the
  * right edge at the height its value maps to, and one patch shifts the ring
@@ -800,6 +853,7 @@ int main(void)
     flow_dots_are_spaced_by_length();
     a_route_takes_its_points_from_the_layout();
     a_trend_keeps_the_readings_and_draws_them();
+    a_change_carries_its_value();
     a_hold_is_registered_once();
     a_note_travels_to_the_widget();
     a_nav_becomes_a_prefixed_verb();

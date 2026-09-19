@@ -8,7 +8,8 @@
  * capability by name and version, and the composer either satisfies that at
  * build time or refuses the build.
  *
- * Six entry points, deliberately (five until @req PLG-50 added `reload`).
+ * Seven entry points, deliberately (five until @req PLG-50 added `reload`,
+ * six until @req PLG-92 added `event_value`).
  * PLUG_API_ENTRY_POINTS below is asserted against the struct by
  * plugin/test/test_boundaries.py, so a seventh costs an edit to a test's
  * expected number: the integration surface can still grow, but only by
@@ -27,7 +28,7 @@
 
 #include "esp_err.h"
 
-#define PLUG_API_ENTRY_POINTS 6
+#define PLUG_API_ENTRY_POINTS 7
 
 typedef struct {
     /* Once, at boot, after every capability the manifest asked for has been
@@ -64,6 +65,14 @@ typedef struct {
      * document chose. Actions are a closed vocabulary (lumilang/SPEC.md §7), so
      * this is the only way a document reaches code. */
     void (*event)(const char *verb);
+
+    /* `event`, plus the number a value-bearing control carried when its
+     * `on.change` fired - a slider's own position at that moment. Optional:
+     * NULL for a plugin that composes no such control, which is every plugin
+     * today (designated initializers, so none needed a source change). A
+     * plugin defines what a drag drives - which sibling, what geometry, how
+     * it moves - through the document it composes. @req PLG-92 */
+    void (*event_value)(const char *verb, int32_t value);
 
     /* Teardown, when the plugin's view is replaced. Present so a plugin that
      * holds a socket has somewhere to close it. */
@@ -181,6 +190,9 @@ const plug_entry_t *plug_next_app(void);
 
 /* Route a LumiLang emit to the plugin whose view is on screen. */
 void plug_dispatch(const char *verb);
+/* The same routing, to `event_value`; a no-op when the active plugin left it
+ * NULL. @req PLG-92 */
+void plug_dispatch_value(const char *verb, int32_t value);
 
 /* ---------------------------------------------------------------- rendering
  *

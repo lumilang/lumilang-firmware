@@ -272,6 +272,13 @@ void plug_dispatch(const char *verb)
     }
 }
 
+void plug_dispatch_value(const char *verb, int32_t value)
+{
+    if (s_active && running(s_active) && s_active->api->event_value) {
+        s_active->api->event_value(verb, value);
+    }
+}
+
 /* ---------------------------------------------------------------- rendering
  *
  * plug.c has never heard of LumiLang and still has not: the application hands it

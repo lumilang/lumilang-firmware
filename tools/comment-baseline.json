@@ -938,91 +938,91 @@
   },
   "panel/components/plug/include/plug.h::1d57617467": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 93,
+   "line": 102,
    "lines": 24,
    "words": 246
   },
   "panel/components/plug/include/plug.h::6258303a2d": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 360,
+   "line": 372,
    "lines": 11,
    "words": 107
   },
   "panel/components/plug/include/plug.h::6e39e139f0": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 426,
+   "line": 438,
    "lines": 24,
    "words": 261
   },
   "panel/components/plug/include/plug.h::7b7ab50ec8": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 139,
+   "line": 148,
    "lines": 9,
    "words": 108
   },
   "panel/components/plug/include/plug.h::7e9b40fc6f": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 477,
+   "line": 489,
    "lines": 19,
    "words": 203
   },
   "panel/components/plug/include/plug.h::83fc9990fa": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 499,
+   "line": 511,
    "lines": 13,
    "words": 157
   },
   "panel/components/plug/include/plug.h::8ebe109f58": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 296,
+   "line": 308,
    "lines": 31,
    "words": 313
   },
   "panel/components/plug/include/plug.h::b19a4abe99": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 256,
+   "line": 268,
    "lines": 13,
    "words": 149
   },
   "panel/components/plug/include/plug.h::b74fcf5258": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 451,
+   "line": 463,
    "lines": 19,
    "words": 209
   },
-  "panel/components/plug/include/plug.h::d9aacd1556": {
-   "file": "panel/components/plug/include/plug.h",
-   "line": 2,
-   "lines": 21,
-   "words": 189
-  },
   "panel/components/plug/include/plug.h::f0e6f81757": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 72,
+   "line": 81,
    "lines": 19,
    "words": 217
   },
   "panel/components/plug/include/plug.h::f32c8a1225": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 397,
+   "line": 409,
    "lines": 18,
    "words": 199
   },
   "panel/components/plug/include/plug.h::fc530c38cd": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 39,
+   "line": 40,
    "lines": 22,
    "words": 266
   },
+  "panel/components/plug/include/plug.h::fe05321df9": {
+   "file": "panel/components/plug/include/plug.h",
+   "line": 2,
+   "lines": 22,
+   "words": 196
+  },
   "panel/components/plug/plug.c::1b38236b24": {
    "file": "panel/components/plug/plug.c",
-   "line": 614,
+   "line": 621,
    "lines": 8,
    "words": 107
   },
   "panel/components/plug/plug.c::2032c597a0": {
    "file": "panel/components/plug/plug.c",
-   "line": 464,
+   "line": 471,
    "lines": 12,
    "words": 114
   },
@@ -1034,7 +1034,7 @@
   },
   "panel/components/plug/plug.c::6f54d5931e": {
    "file": "panel/components/plug/plug.c",
-   "line": 646,
+   "line": 653,
    "lines": 35,
    "words": 365
   },
@@ -1376,67 +1376,67 @@
   },
   "panel/main/lumilang.h::073cd232e4": {
    "file": "panel/main/lumilang.h",
-   "line": 278,
+   "line": 286,
    "lines": 12,
    "words": 161
   },
   "panel/main/lumilang.h::0871f5f8ec": {
    "file": "panel/main/lumilang.h",
-   "line": 125,
+   "line": 133,
    "lines": 10,
    "words": 137
   },
   "panel/main/lumilang.h::2547ba7e40": {
    "file": "panel/main/lumilang.h",
-   "line": 162,
+   "line": 170,
    "lines": 9,
    "words": 105
   },
   "panel/main/lumilang.h::271c35d08b": {
    "file": "panel/main/lumilang.h",
-   "line": 83,
+   "line": 91,
    "lines": 18,
    "words": 192
   },
   "panel/main/lumilang.h::44c88bdf82": {
    "file": "panel/main/lumilang.h",
-   "line": 292,
+   "line": 300,
    "lines": 9,
    "words": 109
   },
   "panel/main/lumilang.h::70845729ca": {
    "file": "panel/main/lumilang.h",
-   "line": 324,
+   "line": 332,
    "lines": 40,
    "words": 433
   },
   "panel/main/lumilang.h::79d3ad393c": {
    "file": "panel/main/lumilang.h",
-   "line": 112,
+   "line": 120,
    "lines": 8,
    "words": 101
   },
   "panel/main/lumilang.h::8f67783a77": {
    "file": "panel/main/lumilang.h",
-   "line": 226,
+   "line": 234,
    "lines": 43,
    "words": 509
   },
   "panel/main/lumilang.h::97531a2b3d": {
    "file": "panel/main/lumilang.h",
-   "line": 312,
+   "line": 320,
    "lines": 9,
    "words": 105
   },
   "panel/main/lumilang.h::f8f3f7cf88": {
    "file": "panel/main/lumilang.h",
-   "line": 67,
+   "line": 75,
    "lines": 13,
    "words": 141
   },
   "panel/main/lumilang_action.inc::ad0700ccd5": {
    "file": "panel/main/lumilang_action.inc",
-   "line": 243,
+   "line": 267,
    "lines": 14,
    "words": 169
   },
@@ -1676,73 +1676,73 @@
   },
   "panel/main/main.c::03336725f6": {
    "file": "panel/main/main.c",
-   "line": 235,
+   "line": 245,
    "lines": 8,
    "words": 109
   },
   "panel/main/main.c::03a83aa54b": {
    "file": "panel/main/main.c",
-   "line": 681,
+   "line": 691,
    "lines": 10,
    "words": 105
   },
   "panel/main/main.c::1348a0bcc6": {
    "file": "panel/main/main.c",
-   "line": 330,
+   "line": 340,
    "lines": 31,
    "words": 390
   },
   "panel/main/main.c::186cecfcd4": {
    "file": "panel/main/main.c",
-   "line": 654,
+   "line": 664,
    "lines": 10,
    "words": 132
   },
   "panel/main/main.c::4c976e65f9": {
    "file": "panel/main/main.c",
-   "line": 105,
+   "line": 115,
    "lines": 9,
    "words": 110
   },
   "panel/main/main.c::5f1f8f5cf9": {
    "file": "panel/main/main.c",
-   "line": 163,
+   "line": 173,
    "lines": 13,
    "words": 178
   },
   "panel/main/main.c::92fbf4af54": {
    "file": "panel/main/main.c",
-   "line": 424,
+   "line": 434,
    "lines": 20,
    "words": 214
   },
   "panel/main/main.c::ab72ba61df": {
    "file": "panel/main/main.c",
-   "line": 382,
+   "line": 392,
    "lines": 22,
    "words": 252
   },
   "panel/main/main.c::d12310156c": {
    "file": "panel/main/main.c",
-   "line": 473,
+   "line": 483,
    "lines": 14,
    "words": 145
   },
   "panel/main/main.c::d9a9a62e3e": {
    "file": "panel/main/main.c",
-   "line": 641,
+   "line": 651,
    "lines": 11,
    "words": 128
   },
   "panel/main/main.c::da0d1bedee": {
    "file": "panel/main/main.c",
-   "line": 365,
+   "line": 375,
    "lines": 10,
    "words": 142
   },
   "panel/main/main.c::fd3780bf52": {
    "file": "panel/main/main.c",
-   "line": 293,
+   "line": 303,
    "lines": 15,
    "words": 181
   },
@@ -2834,7 +2834,7 @@
   },
   "panel/test/lvmock/lv_mock.c::439d25126a": {
    "file": "panel/test/lvmock/lv_mock.c",
-   "line": 636,
+   "line": 644,
    "lines": 9,
    "words": 118
   },
@@ -5348,19 +5348,19 @@
   },
   "plugin/test/test_boundaries.py::66edeeec7a": {
    "file": "plugin/test/test_boundaries.py",
-   "line": 223,
+   "line": 225,
    "lines": 12,
    "words": 141
   },
   "plugin/test/test_boundaries.py::7cad6847be": {
    "file": "plugin/test/test_boundaries.py",
-   "line": 317,
+   "line": 319,
    "lines": 14,
    "words": 142
   },
   "plugin/test/test_boundaries.py::cf4525a7f1": {
    "file": "plugin/test/test_boundaries.py",
-   "line": 166,
+   "line": 168,
    "lines": 10,
    "words": 119
   },

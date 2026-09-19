@@ -67,6 +67,8 @@ int32_t lv_font_get_line_height(const lv_font_t *f);
 typedef struct lv_obj_class_t { const char *name; } lv_obj_class_t;
 extern const lv_obj_class_t lv_label_class;
 extern const lv_obj_class_t lv_arc_class;
+extern const lv_obj_class_t lv_slider_class;
+extern const lv_obj_class_t lv_bar_class;
 extern const lv_obj_class_t lv_scale_class;
 
 /* @req UI-29 - real LVGL's is float or int32_t depending on LV_USE_FLOAT;
@@ -503,3 +505,6 @@ void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_
 lv_display_t *lv_display_get_default(void);
 void lv_display_add_event_cb(lv_display_t *d, lv_event_cb_t cb, lv_event_code_t filter, void *user_data);
 void lv_mock_refr(void);
+
+/* Test-only: an event a test can hand to a callback it read off a widget. */
+lv_event_t *lv_mock_event(lv_obj_t *target, void *user_data, lv_event_code_t code);

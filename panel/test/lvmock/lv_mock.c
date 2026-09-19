@@ -101,6 +101,8 @@ static int  s_n_trace;
 
 const lv_obj_class_t lv_label_class = { "label" };
 const lv_obj_class_t lv_arc_class   = { "arc" };
+const lv_obj_class_t lv_slider_class = { "slider" };
+const lv_obj_class_t lv_bar_class   = { "bar" };
 const lv_obj_class_t lv_scale_class = { "scale" };
 
 /* ---------------------------------------------------------------- trace --- */
@@ -624,6 +626,12 @@ void *lv_event_dsc_get_user_data(lv_event_dsc_t *d) { return d ? ((ev_t *) d)->u
 
 struct lv_event_t { lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code; };
 void     *lv_event_get_target(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->target : NULL; }
+lv_event_t *lv_mock_event(lv_obj_t *target, void *user_data, lv_event_code_t code)
+{
+    static struct lv_event_t ev;
+    ev = (struct lv_event_t) { target, user_data, NULL, code };
+    return &ev;
+}
 lv_obj_t *lv_event_get_target_obj(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->target : NULL; }
 void     *lv_event_get_user_data(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->user_data : NULL; }
 lv_layer_t *lv_event_get_layer(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->layer : NULL; }
