@@ -254,6 +254,8 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 
 /* ------------------------------------------------------------ functions --- */
 lv_color_t lv_color_hex(uint32_t c);
+/* `mix` of c1 to 255-`mix` of c2, per channel, as LVGL's own does. */
+lv_color_t lv_color_mix(lv_color_t c1, lv_color_t c2, uint8_t mix);
 int32_t    lv_pct(int32_t x);
 
 void lv_mem_monitor(lv_mem_monitor_t *m);

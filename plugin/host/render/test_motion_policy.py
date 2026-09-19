@@ -58,7 +58,7 @@ FLOW = ('{"lumilang":1,"id":"fl","root":{"t":"col","pad":"3mm","children":['
 
 
 def flow_frames(exe, tmp, display):
-    """Two ticks a third of the 600 ms loop apart, and the settled frame."""
+    """Two ticks a fifth of the 1000 ms loop apart, and the settled frame."""
     os.environ["LUMILANG_THEME_DISPLAY"] = display
     doc = Path(tmp) / f"flow-{display}.lumi.json"
     doc.write_text(FLOW)

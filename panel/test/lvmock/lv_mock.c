@@ -789,6 +789,17 @@ int lvmock_scroll_limit(int i)
 /* ---------------------------------------------------------------- misc ---- */
 
 lv_color_t lv_color_hex(uint32_t c) { lv_color_t r = { c }; return r; }
+
+lv_color_t lv_color_mix(lv_color_t c1, lv_color_t c2, uint8_t mix)
+{
+    uint32_t out = 0;
+    for (int s = 0; s <= 16; s += 8) {
+        uint32_t a = (c1.hex >> s) & 0xFF, b = (c2.hex >> s) & 0xFF;
+        out |= ((a * mix + b * (255u - mix) + 127u) / 255u) << s;
+    }
+    return lv_color_hex(out);
+}
+
 int32_t    lv_pct(int32_t x) { return LV_PCT(x); }
 int32_t    lv_font_get_line_height(const lv_font_t *f) { return f ? f->line_height : 17; }
 
