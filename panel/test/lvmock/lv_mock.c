@@ -327,6 +327,7 @@ void lv_obj_clean(lv_obj_t *o)
 
 void lv_obj_remove_style_all(lv_obj_t *o) { (void) o; }
 void lv_obj_invalidate(lv_obj_t *o) { (void) o; }
+void lv_obj_invalidate_area(const lv_obj_t *o, const lv_area_t *a) { (void) o; (void) a; }
 
 void lv_obj_update_layout(lv_obj_t *o)
 {

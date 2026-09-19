@@ -335,6 +335,7 @@ int32_t lv_obj_get_content_height(const lv_obj_t *o);
  * lv_obj_get_coords(obj, &indic_area) call is there to get right. */
 typedef struct { int32_t x1, y1, x2, y2; } lv_area_t;
 void lv_obj_get_coords(const lv_obj_t *o, lv_area_t *coords);
+void lv_obj_invalidate_area(const lv_obj_t *o, const lv_area_t *a);
 
 void lv_obj_set_flex_flow(lv_obj_t *o, lv_flex_flow_t f);
 void lv_obj_set_flex_align(lv_obj_t *o, lv_flex_align_t m, lv_flex_align_t c, lv_flex_align_t t);
