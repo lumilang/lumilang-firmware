@@ -262,6 +262,90 @@ no voltage and fall back to the digital result. Readings are uncalibrated and
 saturate near 3100 mV, so any pull-up stronger than about 2 kΩ is
 indistinguishable from a driven pin.
 
+### 4.1 `decay` — timing a pin, and the controls a run needs
+
+`decay` times every usable pin charging through an internal pull and then
+decaying through none. It collects and interprets nothing;
+`python3 probe/test/pin_decay_replay.py <transcript>` is the analysis.
+
+    decay [cap_us] [trials] [pin=N] [order=up|down] [pullcap=US]
+
+The two positional arguments are unchanged — `decay 5` still means a 5 µs
+floating ceiling. Everything after them is `key=value`, which can never be
+mistaken for a positional integer and appears by name in the `begin` header,
+so a pasted transcript says what it was run with.
+
+| control | default | what it is for |
+|---|---|---|
+| `cap_us` | 20000 | the floating ceiling. Leakage spans orders of magnitude and doubles per 10 °C, so a board whose pins all time out wants a larger one |
+| `trials` | 3 | repeats per pin, 1–9 |
+| `pin=N` | every pin | one pin, so "one pin after a fresh reset, repeated" is one line. 0–48 |
+| `order=up\|down` | `up` | sweep 48→0 instead of 0→48 |
+| `pullcap=US` | 1000 | the pulled ceiling, 1–1000000. A pin near it reads `no_cross` and becomes indistinguishable from one an external pull holds |
+
+A value that is not a number in range is refused, with the offending token
+named — a control that silently does nothing is a run whose conditions are
+not what the operator thinks.
+
+Each ceiling is then clamped to a quarter of the watchdog its own phase can
+reach, because a phase polls without yielding. A floating phase runs with the
+scheduler up and starves the idle task, so the **task** watchdog bounds it —
+5 s here, so 1.25 s. A pulled phase runs with interrupts off, where the idle
+task never gets the chance and the **interrupt** watchdog fires first — 300 ms
+without PSRAM and 800 ms with it, so 75 ms or 200 ms. Both come from the
+build's own config, and the `begin` header states the ceilings the run
+actually used.
+
+**Why `order` exists.** The sweep runs in pin order, so pin number and
+measurement position are the same axis and a result that follows one cannot
+be told from a result that follows the other. Reversing the order separates
+them in a single run, and every record carries `seq`, its own 0-based place
+in this sweep, so the question can also be asked of a transcript already
+taken. `~/research/reports/pin-capacitance-probe.md` has the two confounds
+this is aimed at.
+
+**The outcome codes, which are measurements and not missing values.** Which
+column a code lands in is what keeps "never rose" and "never fell" apart, so
+they are never collapsed.
+
+| code | meaning |
+|---|---|
+| −1 `no_cross` | still at the starting level when this line's ceiling expired. An observation: an external 4.7–10 kΩ pull parks a pin short of the threshold, which is a louder signal than any capacitance here |
+| −2 `no_start` | the pull could not bring it to the starting level — compare `idle` |
+| −3 `declined` | a strap, a reserved pin, or a live panel |
+| −4 | retired 2026-09-19; transcripts taken before that date carry it for a float column that bounced |
+
+`unparked` counts the pins `probe_pin_is_dangerous()` refuses — flash, PSRAM,
+the console. They keep switching throughout, so isolation covers the pins this
+firmware may touch and not the whole package. `panel_driven` only says *this
+firmware* is not driving a panel; whether the panel's own supply rail is up
+cannot be read here, which is why both float directions are measured.
+
+**The `mv` columns are secondary, and their blind spot matters.** A powered
+display input is high-impedance with no DC path, so a static reading there
+returns whatever the internal pull set and says nothing about it. What `mv`
+does see is a resistive attachment — an I²C pull-up, a button, an LED string —
+and a connected-but-*unpowered* input, whose clamp diode into a dead rail
+conducts above ~0.6 V and pins the pin near 0.6 V against the pull-up where an
+unconnected pin sits near 3.3 V. **No `mv` anomaly is therefore not evidence a
+pin is unconnected.** The timing columns are primary and the only ones that
+reach a powered high-impedance input. `adc_pull_held` 1 means an internal pull
+survives into a conversion on this part and the `mv` columns are a real
+divider; 0 or −1 means they are a floating pad.
+
+**`temp_dc`** is die temperature in tenths of a degree at `begin` and at
+`done`, −32768 where the part has no sensor (the classic ESP32). A floating
+time is C/I and pad leakage roughly doubles per 10 °C, so without it two runs
+of one board cannot be told from two different boards.
+
+**What a float column is.** The first crossing, whatever happened after it. A
+slow analog ramp through an input buffer with no hysteresis bounces, so an
+edge count is a property of the threshold rather than of the net; `edges` and
+`at` travel with the reading and are what separate a driven pin from a
+high-impedance one picking up EMI. `unstable` is now the spread of
+first-crossing times across repeats, reported as `float_spread_pct` — which is
+−1, never a percentage, when no two repeats were comparable.
+
 ---
 
 ## 5. Why an ACK is not evidence
@@ -1002,6 +1086,14 @@ Kept because each was a plausible mistake and the corrections are the content.
   closing brace, so a viewer drops it and the fact it carried disappears with
   no error anywhere. Both now check before, and a line that will not fit is
   replaced by one that says so.
+- **A check that runs before, against a buffer nobody sized.** The fix above
+  is right and it was not enough: two of the `decay` header's three lines are
+  786 and 820 bytes against a 768-byte buffer, so every transcript ever taken
+  is missing them and the only trace is an error line an operator reads as
+  noise. Checking before turns a corrupt line into a lost one; it does not
+  make the line fit. `python3 tools/emitcheck.py check` measures every
+  `probe_emitf` format literal against the buffer size it reads out of
+  `console.c`, so the next one fails a build instead of a board.
 - **Ranking with the answer missing from the list.** The 7" board, above. The
   correction was §6, *"the answer has to be in the answer space"* — refusing
   rather than mis-identifying, which was right while there was no alternative.

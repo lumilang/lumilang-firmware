@@ -156,9 +156,16 @@ size_t probe_stack_headroom(void)
  * So the truncation is detected and the line is replaced with a valid one that
  * says what was lost. Dropping a line loudly is recoverable; corrupting one
  * quietly is the failure mode PROBING.md section 5 is about. */
+/* 1024. The longest format literal in probe/main/ is 706 bytes, and a literal
+ * may use at most 85% of this buffer because its own length is only a lower
+ * bound on what it prints - at 768 the ceiling would be 652 and that literal
+ * would be one long substitution from being dropped unprinted, which is how
+ * two decay header lines were lost from every transcript ever taken.
+ * `python3 tools/emitcheck.py check` enforces it and reads the size from here.
+ * @req HW-12 */
 void probe_emitf(const char *fmt, ...)
 {
-    char buf[768];
+    char buf[1024];
     va_list ap;
     va_start(ap, fmt);
     int need = vsnprintf(buf, sizeof(buf), fmt, ap);
@@ -550,7 +557,7 @@ static const char *HELP[] = {
     "pins <role> [brd] propose a pin for a role, eliminating those in use",
     "observe [pin]     measure what is holding a pin, or sweep them all",
     "charac [pin]      characterise pins: stiffness, impedance class, capacitance",
-    "decay [cap_us] [n] time every pin charging through a pull and decaying through none",
+    "decay [cap_us] [n] [pin=N] [order=up|down] [pullcap=us]   time every pin charging through a pull and decaying through none",
     "findtouch         find an I2C touch bus by its pull-ups, then confirm it",
     "findint [seconds] find the touch INT line by what moves under a finger",
     "match [sda] [scl] name every board known to use that touch bus",
@@ -583,12 +590,66 @@ static int next_opt_ints(char *p, int *a, int *b)
  * physics does not fix - leakage spans orders of magnitude and doubles per
  * 10 C, so a board whose pins all time out wants a larger one and nobody
  * should need a rebuild to try it. */
+/* `key=value` after the two positional integers. A key=value token can never
+ * parse as an integer, so `decay 5` still means cap = 5 us and every control
+ * added since is named in the transcript that carries it. Unknown keys are
+ * refused rather than ignored: a mistyped control that silently does nothing
+ * is a run whose conditions are not what the operator thinks. @req HW-12 */
+/* A whole value, in range, or the key is refused - which is what makes the
+ * refusal above real. `pin=` and `pin=x` both parse as 0 with a bare strtol,
+ * and the sweep then measures GPIO 0 alone and says so nowhere. 48 is the
+ * highest pin the sweep visits. */
+static bool decay_int(char *s, int *out, int lo, int hi)
+{
+    int v = 0;
+    if (!next_int(&s, &v) || *s || v < lo || v > hi) {
+        return false;
+    }
+    *out = v;
+    return true;
+}
+
+static bool decay_opt(char *tok, probe_decay_opts_t *o)
+{
+    char *eq = strchr(tok, '=');
+    if (!eq) {
+        return false;
+    }
+    *eq++ = '\0';
+    if (strcmp(tok, "pin") == 0) {
+        return decay_int(eq, &o->only_gpio, 0, 48);
+    }
+    if (strcmp(tok, "pullcap") == 0) {
+        return decay_int(eq, &o->pull_cap_us, 1, 1000000);
+    }
+    if (strcmp(tok, "order") == 0) {
+        o->descending = strcmp(eq, "down") == 0;
+        return o->descending || strcmp(eq, "up") == 0;
+    }
+    return false;
+}
+
+static void cmd_decay(char *arg)
+{
+    probe_decay_opts_t o = {.only_gpio = -1};
+    char *save = NULL;
+    next_opt_ints(arg, &o.float_cap_us, &o.trials);
+    for (char *tok = strtok_r(arg, " ", &save); tok;
+         tok = strtok_r(NULL, " ", &save)) {
+        if (strchr(tok, '=') && !decay_opt(tok, &o)) {
+            probe_emitf("{\"t\":\"err\",\"msg\":\"usage: decay [cap_us] "
+                        "[trials] [pin=N] [order=up|down] [pullcap=US]\","
+                        "\"bad\":\"%s\"}", tok);
+            return;
+        }
+    }
+    probe_pins_decay_sweep(NULL, &o);
+}
+
 static void cmd_pinchar(const char *cmd, char *arg)
 {
     if (strcmp(cmd, "decay") == 0) {
-        int cap = 0, trials = 0;
-        next_opt_ints(arg, &cap, &trials);
-        probe_pins_decay_sweep(NULL, cap, trials);
+        cmd_decay(arg);
     } else {
         int n = -1;
         next_opt_ints(arg, &n, NULL);

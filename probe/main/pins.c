@@ -160,34 +160,52 @@ static int read_with_pull(int gpio, gpio_pull_mode_t pull, bool *moved)
     return first;
 }
 
-/* Millivolts, or -1 if this pin has no ADC.
+/* The one owner of the ADC unit handles for the whole firmware.
  *
- * The unit handles are kept rather than made and destroyed per pin: a sweep
- * reads 49 pins, and 49 allocate/free cycles inside a driver is both slow and
- * a needless source of pressure in a call chain that has already overflowed
- * one stack. */
+ * adc_oneshot_new_unit() refuses a unit already in use, so a second acquirer
+ * anywhere reads -1 for the rest of the run; a refusal is remembered and
+ * announced once, or a caller in a loop retries per reading. The handles are
+ * kept rather than made and destroyed per pin: 49 allocate/free cycles inside
+ * a driver is both slow and needless pressure on a call chain that has
+ * already overflowed one stack. @req HW-12 */
 static adc_oneshot_unit_handle_t s_adc[2];
+static bool                      s_adc_refused[2];
 
+bool probe_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *out)
+{
+    int idx = (unit == ADC_UNIT_1) ? 0 : 1;
+    if (!s_adc[idx] && !s_adc_refused[idx]) {
+        adc_oneshot_unit_init_cfg_t ucfg = {.unit_id = unit};
+        if (adc_oneshot_new_unit(&ucfg, &s_adc[idx]) != ESP_OK) {
+            s_adc[idx] = NULL;
+            s_adc_refused[idx] = true;
+            probe_emitf("{\"t\":\"err\",\"msg\":\"ADC unit %d could not be "
+                        "acquired, so every mv column in this run is -1. "
+                        "Reported once; not retried\",\"unit\":%d}",
+                        idx + 1, idx + 1);
+        }
+    }
+    *out = s_adc[idx];
+    return s_adc[idx] != NULL;
+}
+
+/* Millivolts, or -1 if this pin has no ADC. */
 static int read_mv(int gpio)
 {
     adc_unit_t unit;
     adc_channel_t chan;
+    adc_oneshot_unit_handle_t h;
     if (adc_oneshot_io_to_channel(gpio, &unit, &chan) != ESP_OK) {
         return -1;
     }
-    int idx = (unit == ADC_UNIT_1) ? 0 : 1;
-    if (!s_adc[idx]) {
-        adc_oneshot_unit_init_cfg_t ucfg = {.unit_id = unit};
-        if (adc_oneshot_new_unit(&ucfg, &s_adc[idx]) != ESP_OK) {
-            s_adc[idx] = NULL;
-            return -1;
-        }
+    if (!probe_adc_unit(unit, &h)) {
+        return -1;
     }
     adc_oneshot_chan_cfg_t ccfg = {.atten = ADC_ATTEN_DB_12,
                                    .bitwidth = ADC_BITWIDTH_DEFAULT};
     int raw = 0, mv = -1;
-    if (adc_oneshot_config_channel(s_adc[idx], chan, &ccfg) == ESP_OK &&
-        adc_oneshot_read(s_adc[idx], chan, &raw) == ESP_OK) {
+    if (adc_oneshot_config_channel(h, chan, &ccfg) == ESP_OK &&
+        adc_oneshot_read(h, chan, &raw) == ESP_OK) {
         mv = raw * 3100 / 4095;        /* uncalibrated: a level, not a reading */
     }
     return mv;

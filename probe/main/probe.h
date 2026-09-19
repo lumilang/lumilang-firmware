@@ -21,6 +21,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "esp_adc/adc_oneshot.h"
+
 #include "logic.h"
 
 struct probe_board_s;
@@ -294,6 +296,12 @@ typedef struct {
     bool moved;                     /* changed while held: something drives it */
 } probe_pin_reading_t;
 
+/* Borrow an ADC unit handle. pins.c owns both; a second acquirer anywhere
+ * would be refused by the driver and read -1 for the rest of the run, which
+ * is the defect this replaces. False means the unit could not be acquired,
+ * which has already been reported once. @req HW-12 */
+bool probe_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *out);
+
 const char *probe_pin_observe(int gpio, int *out_mv);
 const char *probe_pin_observe_ex(int gpio, int *out_mv,
                                  probe_pin_reading_t *out);
@@ -318,7 +326,15 @@ const char *pinchar_pull_hazard(int gpio, bool pull_down);
  * `state` is the 49-entry array of observe() words to pair each record with,
  * or NULL to observe each pin first. probe/test/pin_decay_replay.py turns a
  * captured transcript into the comparison. @req HW-12 */
-void probe_pins_decay_sweep(const char **state, int float_cap_us, int trials);
+typedef struct {
+    int  float_cap_us;      /* 0 takes the built-in ceiling */
+    int  trials;            /* 0 takes the built-in repeat count */
+    int  pull_cap_us;       /* 0 takes the built-in ceiling */
+    int  only_gpio;         /* < 0 sweeps every pin the chip does not reserve */
+    bool descending;        /* pin 48 down to 0 rather than 0 up to 48 */
+} probe_decay_opts_t;
+
+void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts);
 
 /* Find an I2C touch bus nobody wrote down: narrow to externally pulled-up
  * pins by measurement, then confirm by scanning them for a controller that

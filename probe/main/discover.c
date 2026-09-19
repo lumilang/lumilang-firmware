@@ -470,7 +470,8 @@ bool probe_discover(void)
      * loaded/free bit is where sparse maps fail (DETECTION-STRATEGY.md S6),
      * and whether a graded quantity does better than that bit is a question
      * real transcripts answer and this file cannot. @req HW-12 */
-    probe_pins_decay_sweep(state, 0, 0);
+    probe_decay_opts_t decay = {.only_gpio = -1};
+    probe_pins_decay_sweep(state, &decay);
 
     /* 2 - score. A candidate needing a pin the chip reserves is impossible;
      *     everything else is a matter of degree. */
