@@ -6,13 +6,13 @@
 /* ---- rgb: attempting a bus instead of refusing it ----------------------
  * @req HW-5
  *
- * What makes this attemptable at all is that an rgb panel has no controller.
- * There is nothing to initialise and nothing to get wrong about an init table:
- * the S3's LCD_CAM peripheral clocks sixteen colour lines, three syncs and a
- * pixel clock out of a frame buffer, forever, and the panel is a shift
- * register that either receives that or does not.
+ * What makes this attemptable at all is that the host holds the geometry: the
+ * S3's LCD_CAM peripheral clocks sixteen colour lines, three syncs and a pixel
+ * clock out of a frame buffer, forever, and a pure RGB TCON either receives
+ * that or does not. An ST7701 does not (@req HW-24, pl_panel_init_kind).
  *
- * So the failure hierarchy is sharp, and it is the design:
+ * For a panel that does scan, the failure hierarchy is sharp, and it is the
+ * design:
  *
  *     pclk on the wrong pin   nothing at all
  *     DE on the wrong pin     usually nothing
@@ -83,6 +83,78 @@ static int s_rgb_attempts;
  * the same "a few rungs, not a search" reasoning PL_RGB_CORRECTIONS and
  * PL_RGB_BAND_RUNGS already use. */
 #define PL_RGB_CANDIDATE_BUDGET 3
+
+/* spoken_for, plus the backlight if this run has proved one.
+ *
+ * spoken_for is built once at the top of probe_discover, before the backlight
+ * search runs, so its verdict never reached these stages - and a corpus tuple
+ * then pulled the confirmed lamp pin as a colour line, fighting the lamp
+ * lighting the panel it was judging. Folded in here rather than at each call
+ * site. Only sig[0..3] and the colour lines are filtered by it; the map's own
+ * backlight is sig[4], which is what still lets the trial light the panel. */
+static unsigned long long rgb_taken(unsigned long long spoken_for)
+{
+    int bl = -1;
+    if (probe_backlight_verdict(&bl, NULL) && bl >= 0 && bl <= 48) {
+        spoken_for |= 1ULL << bl;
+    }
+    return spoken_for;
+}
+
+/* @req HW-24
+ * True when this map's controller will not scan without a register init that
+ * this build cannot send, in which case it says so and nothing is driven.
+ * Untestable is worth more than "nothing": it names what is missing, and it
+ * leaves the candidate budget for maps a trial could settle. */
+static bool rgb_needs_init_we_cannot_send(const probe_candidate_t *c)
+{
+    if (pl_panel_init_kind(c->controller) != PL_PANEL_INIT_SPI3) {
+        return false;
+    }
+    const signed char *ip = c->init_spi;
+    if (pl_panel_init_pins_usable(ip)) {
+        probe_emitf("{\"t\":\"untestable\",\"id\":\"%s\",\"bus\":\"rgb\","
+                    "\"controller\":\"%s\",\"init\":\"3-wire spi\",\"cs\":%d,"
+                    "\"sck\":%d,\"mosi\":%d,\"msg\":\"this panel has a "
+                    "controller, and it does not scan until a register init "
+                    "has been sent to it on cs/sck/mosi %d/%d/%d. This build "
+                    "sends none, so driving the map would leave the glass dark "
+                    "whatever the pins and the timing are, and the answer "
+                    "would say nothing about either. Not tried, rather than "
+                    "tried and scored\"}",
+                    c->id, c->controller, ip[0], ip[1], ip[2],
+                    ip[0], ip[1], ip[2]);
+        return true;
+    }
+    probe_emitf("{\"t\":\"untestable\",\"id\":\"%s\",\"bus\":\"rgb\","
+                "\"controller\":\"%s\",\"init\":\"3-wire spi\","
+                "\"pins_known\":false,\"msg\":\"this panel has a controller "
+                "that does not scan until a register init reaches it over a "
+                "3-wire bus, and this map does not record where that bus "
+                "is%s. Not tried - a trial without the init measures the "
+                "init, not the map\"}",
+                c->id, c->controller,
+                (ip[0] == PIN_OFFCHIP)
+                  ? " - the corpus says it is behind an IO expander rather "
+                    "than on GPIOs" : "");
+    return true;
+}
+
+/* The two reasons a ranked rgb candidate is never driven: the run's budget is
+ * spent, or its controller needs an init this build cannot send. Both say so,
+ * and neither counts as an attempt - nothing was asked or risked. */
+static bool rgb_skip_candidate(const probe_candidate_t *c)
+{
+    if (s_rgb_attempts >= PL_RGB_CANDIDATE_BUDGET) {
+        probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"this run's rgb "
+                    "discovery budget of %d candidates is already spent - not "
+                    "driving this map. A guess already in hand is safer than "
+                    "an unbounded number of blind ~20-pin trials\"}",
+                    c->id, PL_RGB_CANDIDATE_BUDGET);
+        return true;
+    }
+    return rgb_needs_init_we_cannot_send(c);
+}
 
 /* Every pin one rgb map drives, in the order they are reported. */
 static int rgb_pins(const probe_candidate_t *c, int *out)
@@ -623,7 +695,7 @@ static int ctl_phase(const probe_candidate_t *c, const int *alt, int n_alt,
         }
         asked++;
         int a = ctl_ask(c->id, sg, w, h, data, n_data, state, chip, pkgver,
-                        spoken_for);
+                        rgb_taken(spoken_for));     /* @req HW-8 */
         if (a == PL_RGB_SCAN_STOP) {
             *stopped = true;
             return -1;
@@ -708,7 +780,8 @@ static int rgb_tuple_sweep(const char *const *state, pl_chip_t chip,
             continue;           /* a candidate already asked these four */
         }
         int a = ctl_ask("corpus control tuple", sg, r->width, r->height,
-                        r->data, r->n_data, state, chip, pkgver, spoken_for);
+                        r->data, r->n_data, state, chip, pkgver,
+                        rgb_taken(spoken_for));     /* @req HW-8 */
         if (a == PL_RGB_SCAN_STOP) {
             return -1;
         }
@@ -733,8 +806,9 @@ static int rgb_tuple_sweep(const char *const *state, pl_chip_t chip,
                         r->height, r->n_data, asked, pl_rgb_scan_value(a),
                         r->boards, r->n_data);
             probe_emitf("{\"t\":\"boardfile\",\"id\":\"unknown rgb board\","
-                        "\"controller\":\"none - an rgb panel has no "
-                        "controller\",\"bus\":\"rgb\",\"partial\":true,"
+                        "\"controller\":\"unknown - this sweep establishes "
+                        "four pins, not a part number\",\"bus\":\"rgb\","
+                        "\"partial\":true,"
                         "\"de\":%d,\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
                         "\"colour_candidates\":[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,"
                         "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
@@ -782,9 +856,9 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
     pl_rgb_timing_src_t src = pl_rgb_timing(seed_w, seed_h, &t);
     if (src == PL_RGB_TIMING_NONE) {
         probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"this rgb map states "
-                    "no panel resolution. On a bus with no controller the "
-                    "resolution is not a detail of the driver, it IS the driver "
-                    "- so there is nothing to send and this map is skipped\"}",
+                    "no panel resolution, and nothing on this bus reads one "
+                    "back off the glass. The resolution is not a detail of the "
+                    "driver, it IS the driver - nothing to send, map skipped\"}",
                     c->id);
         return RGBT_REFUSED;
     }

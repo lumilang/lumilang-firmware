@@ -28,24 +28,63 @@ def check(ok, what):
 
 
 def candidates(text):
-    """Parse PROBE_CANDIDATES rows: id, aliases, controller, bus, w, h, sig, data, dw, rot*3"""
+    """Parse PROBE_CANDIDATES rows: id, aliases, controller, bus, w, h, sig,
+    data, dw, init_spi, rot*3"""
     body = text.split("PROBE_CANDIDATES[] = {", 1)[1].split("\n};", 1)[0]
     rows = []
     for line in body.splitlines():
         m = re.match(r'\s*\{(".*?"), (".*?"), (".*?"), (\w+), (-?\d+), (-?\d+), '
-                     r'\{([^}]*)\}, \{([^}]*)\}, (\d+), (\w+), (\w+), (\w+)\},', line)
+                     r'\{([^}]*)\}, \{([^}]*)\}, (\d+), \{([^}]*)\}, '
+                     r'(\w+), (\w+), (\w+)\},', line)
         if m:
             rows.append({
-                "id": m.group(1).strip('"'), "bus": m.group(4),
+                "id": m.group(1).strip('"'),
+                "controller": m.group(3).strip('"'), "bus": m.group(4),
                 "w": int(m.group(5)), "h": int(m.group(6)),
                 "sig": [int(x) for x in m.group(7).split(",")],
                 "data": [int(x) for x in m.group(8).split(",")],
                 "dw": int(m.group(9)),
-                "swap_xy": m.group(10) == "true",
-                "mirror_x": m.group(11) == "true",
-                "mirror_y": m.group(12) == "true",
+                "init_spi": [int(x) for x in m.group(10).split(",")],
+                "swap_xy": m.group(11) == "true",
+                "mirror_x": m.group(12) == "true",
+                "mirror_y": m.group(13) == "true",
             })
     return rows
+
+
+def check_init_spi(c):
+    """@req HW-24 - the 3-wire init bus is all three lines or none of them.
+
+    A half-known bus is the one shape the firmware cannot act on: it would
+    read as usable on the pins that are there and drive a -1.
+    """
+    init = c["init_spi"]
+    check(len(init) == 3, f"{c['id']}: init_spi must have 3 slots")
+    check(len([p for p in init if p >= 0]) in (0, 3),
+          f"{c['id']}: init_spi is partly known ({init}) - three lines or "
+          f"none, never some")
+    check(all(-3 <= p <= 48 for p in init),
+          f"{c['id']}: init_spi {init} holds something that is neither a "
+          f"GPIO nor a known sentinel")
+
+
+def check_candidate_shape(c):
+    """One corpus row's slots, widths and sentinels."""
+    check(len(c["sig"]) == 8, f"{c['id']}: sig must have 8 slots")
+    check(len(c["data"]) == 16, f"{c['id']}: data must have 16 slots")
+    check_init_spi(c)
+    check(c["dw"] <= 16, f"{c['id']}: data_width {c['dw']} exceeds the array")
+    # Every declared data line must be a real pin.
+    for i in range(c["dw"]):
+        check(0 <= c["data"][i] <= 48,
+              f"{c['id']}: data[{i}] is {c['data'][i]}, not a GPIO")
+    for v in c["sig"]:
+        check(-2 <= v <= 48, f"{c['id']}: sig value {v} is not a pin or sentinel")
+    # A parallel bus needs its width; an SPI one must not claim data lines.
+    if c["bus"] == "BUS_I80":
+        check(c["dw"] in (8, 16), f"{c['id']}: i80 width {c['dw']} is neither 8 nor 16")
+    if c["bus"] == "BUS_SPI":
+        check(c["dw"] == 0, f"{c['id']}: an SPI map should declare no data lines")
 
 
 # @req HW-6
@@ -402,20 +441,7 @@ def main():
     check(len(rows) > 50, f"expected a corpus, found {len(rows)} candidates")
 
     for c in rows:
-        check(len(c["sig"]) == 8, f"{c['id']}: sig must have 8 slots")
-        check(len(c["data"]) == 16, f"{c['id']}: data must have 16 slots")
-        check(c["dw"] <= 16, f"{c['id']}: data_width {c['dw']} exceeds the array")
-        # Every declared data line must be a real pin.
-        for i in range(c["dw"]):
-            check(0 <= c["data"][i] <= 48,
-                  f"{c['id']}: data[{i}] is {c['data'][i]}, not a GPIO")
-        for v in c["sig"]:
-            check(-2 <= v <= 48, f"{c['id']}: sig value {v} is not a pin or sentinel")
-        # A parallel bus needs its width; an SPI one must not claim data lines.
-        if c["bus"] == "BUS_I80":
-            check(c["dw"] in (8, 16), f"{c['id']}: i80 width {c['dw']} is neither 8 nor 16")
-        if c["bus"] == "BUS_SPI":
-            check(c["dw"] == 0, f"{c['id']}: an SPI map should declare no data lines")
+        check_candidate_shape(c)
 
     # The rotation a board file states must survive into its candidate. This
     # is the bug that brought a panel up unrotated and underflowed the touch

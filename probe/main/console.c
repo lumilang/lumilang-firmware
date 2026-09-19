@@ -419,9 +419,66 @@ void probe_ask_set(probe_ask_fn asker)
     s_asker = asker ? asker : console_ask;
 }
 
+/* @req HW-26 */
+static TickType_t s_settle_until;
+static bool s_settle_set;
+
+void probe_ask_settle_after(int ms)
+{
+    if (ms <= 0) {
+        return;
+    }
+    TickType_t t = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
+    if (!s_settle_set || (int32_t) (t - s_settle_until) > 0) {
+        s_settle_until = t;
+        s_settle_set = true;
+    }
+}
+
 int probe_ask(const char *id, const char *question, probe_ui_t ui,
               const probe_option_t *opts, size_t n, int timeout_ms)
 {
+    /* @req HW-26
+     * Two faults, both live. A question used to appear the instant the draw
+     * was issued, so a prompt answer described the previous frame. And the
+     * queue is read the moment the ask goes out, so anything typed before the
+     * question existed - a double-click, a button meant for the previous
+     * question - arrived as a considered answer. Dropped, and said out loud:
+     * silently discarding an operator's input would be its own version of
+     * this bug. */
+    if (s_settle_set) {
+        TickType_t now = xTaskGetTickCount();
+        TickType_t left = ((int32_t) (s_settle_until - now) > 0)
+                            ? s_settle_until - now : 0;
+        /* Emitted even when nothing was left to wait for. The line is the
+         * record that this question was gated at all, and a check that has to
+         * infer "the gate ran" from the absence of a wait cannot tell a
+         * settled panel from a build without the gate. */
+        probe_emitf("{\"t\":\"settling\",\"id\":\"%s\",\"ms\":%d,\"msg\":\"the "
+                    "panel is still changing - this question is held back "
+                    "until it has settled, because an answer given now would "
+                    "be about the frame before it\"}",
+                    id, (int) (left * portTICK_PERIOD_MS));
+        if (left) {
+            vTaskDelay(left);
+        }
+        s_settle_set = false;
+    }
+    {
+        char stale[PROBE_LINE_MAX];
+        int dropped = 0;
+        while (s_lines && xQueueReceive(s_lines, stale, 0) == pdTRUE) {
+            dropped++;
+        }
+        if (dropped) {
+            probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"dropped\":%d,"
+                        "\"msg\":\"%d line(s) arrived before this question was "
+                        "asked, so they cannot be answers to it and were "
+                        "discarded. If one of them was meant for this "
+                        "question, answer it again\"}", id, dropped, dropped);
+        }
+    }
+
     /* Say plainly that the run has stopped and is waiting. Everything else
      * the probe prints is it talking to itself - stages, measurements, pins
      * it is about to drive - and a question scrolls past looking much the
@@ -429,7 +486,43 @@ int probe_ask(const char *id, const char *question, probe_ui_t ui,
     probe_emitf("{\"t\":\"ask\",\"id\":\"%s\",\"msg\":\"YOUR TURN - answer with "
                 "the buttons below\"}", id);
 
-    return s_asker(id, question, ui, opts, n, timeout_ms);
+    /* Static rather than on the stack for the reason probe_ask_line's buffers
+     * already are: this is called from inside the discovery chain, which has
+     * overflowed a task stack once, and only the console task ever asks. */
+    static probe_option_t escaped[PL_ASK_MAX_OPTS];
+    const probe_option_t *ask = opts;
+    size_t nask = n;
+    if (opts && n && n < PL_ASK_MAX_OPTS) {
+        for (size_t i = 0; i < n; i++) {
+            escaped[i] = opts[i];
+        }
+        escaped[n].value = pl_ask_escape_value();
+        escaped[n].label = pl_ask_escape_label();
+        ask = escaped;
+        nask = n + 1;
+    }
+
+    int r = s_asker(id, question, ui, ask, nask, timeout_ms);
+    if (ask != escaped || r != (int) n) {
+        return r;
+    }
+
+    /* The escape was taken, so the option list did not describe what is on the
+     * glass. Record the operator's own words and then report no usable answer:
+     * -1 is what every call site already does something conservative with, and
+     * inventing one of the offered answers here is exactly the fault. */
+    static char said[PL_ASK_SAID_MAX], sub[48], e[PL_ASK_SAID_MAX * 2 + 1];
+    said[0] = '\0';
+    snprintf(sub, sizeof(sub), "%s.describe", id);
+    probe_ask_line(sub, pl_ask_escape_question(), said, sizeof(said),
+                   timeout_ms);
+    probe_emitf("{\"t\":\"unrepresented\",\"id\":\"%s\",\"said\":\"%s\","
+                "\"msg\":\"the options did not describe what the operator can "
+                "see, so this run has no answer to this question rather than a "
+                "wrong one. What they typed is the finding - it is about the "
+                "question set, not about the board\"}",
+                id, jesc(e, sizeof(e), said));
+    return -1;
 }
 
 /* ---- commands ---------------------------------------------------------- */

@@ -990,16 +990,12 @@ retry_lit:
              * and PROBING.md's rule 2 says what happens then: the honest answer
              * is not on the list, so it gets answered anyway and answered
              * wrongly. */
-            if (s_rgb_attempts >= PL_RGB_CANDIDATE_BUDGET) {
-                probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"this run's "
-                            "rgb discovery budget of %d candidates is already "
-                            "spent - not driving this map. A guess already in "
-                            "hand is safer than an unbounded number of blind "
-                            "~20-pin trials\"}", c->id, PL_RGB_CANDIDATE_BUDGET);
+            if (rgb_skip_candidate(c)) {
                 continue;
             }
             static probe_candidate_t fitted;
-            rgb_try_t r = try_rgb(c, state, chipkind, pkgver, spoken_for,
+            rgb_try_t r = try_rgb(c, state, chipkind, pkgver,
+                                  rgb_taken(spoken_for),   /* @req HW-8 */
                                   &lamp_known, &bl_late, &fitted);
             if (r != RGBT_REFUSED) {
                 s_rgb_attempts++;

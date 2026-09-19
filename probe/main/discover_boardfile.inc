@@ -197,11 +197,19 @@ static int promote_pin_matched(const int *score, int n, int *order)
                                       TRY_LIMIT);
     for (int k = 0; k < promoted; k++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[order[k]];
+        /* @req HW-24 - said here as well as at the trial, because this list is
+         * where the operator forms an expectation about the run. A candidate
+         * whose controller needs an init this build cannot send is going to be
+         * skipped, and reading that next to its rank is the difference between
+         * a shortlist and a promise. */
         probe_emitf("{\"t\":\"candidate\",\"rank\":%d,\"id\":\"%s\","
                     "\"controller\":\"%s\",\"bus\":\"%s\",\"score\":%d,"
-                    "\"source\":\"pin inventory\",\"also_known_as\":\"%s\"}",
+                    "\"source\":\"pin inventory\",\"also_known_as\":\"%s\","
+                    "\"needs_init\":%s}",
                     k + 1, c->id, c->controller, pl_bus_name((pl_bus_t) c->bus),
-                    score[order[k]], c->aliases);
+                    score[order[k]], c->aliases,
+                    pl_panel_init_kind(c->controller) == PL_PANEL_INIT_SPI3
+                      ? "true" : "false");
     }
     return promoted;
 }

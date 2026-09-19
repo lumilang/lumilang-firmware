@@ -32,6 +32,30 @@ typedef enum {
     PL_CHIP_S3    = 2,
 } pl_chip_t;
 
+/* ---- the way out of a forced choice -------------------------------------
+ * @req HW-25
+ *
+ * A closed list that does not contain what the operator is looking at does
+ * not fail loudly - it collects a wrong answer indistinguishable from a right
+ * one. probe_ask appends this to every list rather than each question
+ * carrying its own, so the cost is paid once; the point of it is the
+ * transcript line, not the control flow.
+ */
+const char *pl_ask_escape_value(void);
+const char *pl_ask_escape_label(void);
+/* The free-text follow-up, asked only when the escape is taken. */
+const char *pl_ask_escape_question(void);
+
+/* The option array probe_ask copies into to append the escape, and the buffer
+ * it keeps the answer in - both static, both sized to what the longest real
+ * question needs rather than to a round number. test_logic holds them to it,
+ * because the cost is internal DRAM and the only list that has ever grown is
+ * pl_rgb_saw_t. A list at the cap is asked unescaped rather than truncated:
+ * dropping a real option to make room for the way out would be worse than the
+ * question this exists to fix. */
+#define PL_ASK_MAX_OPTS  24
+#define PL_ASK_SAID_MAX  160
+
 /* Which slot of sig[] holds the backlight.
  *
  * sig is packed per bus - wr rd dc cs rst bl on i80, sck mosi miso cs dc rst
@@ -341,9 +365,10 @@ bool pl_map_drivable(const signed char *sig, const signed char *data,
  * indefinitely. */
 bool pl_pin_boot_strap(pl_chip_t chip, int gpio);
 
-/* RGB drives a shift register, not a controller: the host restates frame
- * geometry every pixel, so almost every wrong guess is *visible* (unlike
- * SPI/i80), in the hierarchy pl_rgb_saw_t below names. Two boards in one
+/* On RGB the host restates frame geometry every pixel, so almost every wrong
+ * guess is *visible* (unlike SPI/i80), in the hierarchy pl_rgb_saw_t below
+ * names - which is about the timing, not about the panel lacking a
+ * controller (pl_panel_init_t). Two boards in one
  * family differ only in pclk pin, otherwise identical - only "nothing at
  * all" distinguishes them, which is why the question vocabulary must carry
  * exact descriptions, not generic "flash/nothing". Timing is generated,
@@ -371,9 +396,53 @@ typedef enum {
 
 /* A starting timing for a panel of this size. False when there is none to
  * make, which is a real case: several corpus RGB entries state no resolution,
- * and an RGB panel cannot be driven without one - there is no controller to
- * ask. */
+ * and an RGB panel cannot be driven without one - nothing on this bus reads a
+ * geometry back off the glass. */
 pl_rgb_timing_src_t pl_rgb_timing(int w, int h, pl_rgb_timing_t *out);
+
+/* ---- when a question about the glass can be answered --------------------
+ * @req HW-26
+ *
+ * Answer the instant a draw is issued and you describe the previous frame;
+ * nothing tells that apart from a considered answer.
+ *
+ * The panel term is derived - a frame is (h_res + blanking) * (v_res +
+ * blanking) pixel clocks, and the second is the first certainly all new. The
+ * transport term, console to browser to eye, is NOT measured:
+ * PL_SETTLE_MIN_MS is a provisional floor under it, not a constant standing
+ * in for it.
+ */
+#define PL_SETTLE_MIN_MS 250
+
+/* Two frames of `t`, floored at PL_SETTLE_MIN_MS. `t` NULL means no timing is
+ * known - a bus that is not RGB, or a panel not yet up - and returns the
+ * floor alone. */
+int pl_settle_ms(const pl_rgb_timing_t *t);
+
+
+/* ---- what an RGB panel's controller needs before it will scan -------------
+ * @req HW-24
+ *
+ * "An rgb panel has no controller" is true of a pure TCON (ST7262) and false
+ * of ST7701 and GC9503, which scan only once a register init has arrived over
+ * a separate 3-wire SPI bus. Evidence:
+ * research/rgb-st7701-init-requirement.md.
+ *
+ * Classified from the controller string the corpus already carries, because
+ * that is the only fact available before anything is driven. */
+typedef enum {
+    PL_PANEL_INIT_UNKNOWN = 0, /* the corpus never named a controller */
+    PL_PANEL_INIT_NONE,        /* a pure RGB TCON - nothing to send */
+    PL_PANEL_INIT_SPI3,        /* needs a register init over 3-wire SPI */
+} pl_panel_init_t;
+
+pl_panel_init_t pl_panel_init_kind(const char *controller);
+
+/* Whether a map's init_spi[3] (cs, sck, mosi) is three usable GPIOs. False
+ * for an unsourced bus and for one behind an IO expander - both are reasons a
+ * candidate cannot be brought up, and the caller tells them apart by reading
+ * the pins. */
+bool pl_panel_init_pins_usable(const signed char *init_spi);
 
 /* The ceiling this build will clock a panel at.
  *
@@ -402,6 +471,15 @@ typedef enum {
     PL_RGB_SAW_SHIFTED,       /* offset, or wrapped with a seam - porches */
     PL_RGB_SAW_TORN,          /* torn or slanted - the active size */
     PL_RGB_SAW_FLICKER,       /* flickering or stretched - the clock rate */
+    /* @req HW-25
+     * Line-level artifacts, added after a 2026-09-18 bring-up where a board
+     * was scanning a recognisable pattern with "every other line in a
+     * different color" and no option said so. These are phase faults rather
+     * than the sync and porch faults above - corrected by moving the clock
+     * edge and the line length, not the frame. */
+    PL_RGB_SAW_ALT_LINES,     /* every other line wrong - line-length phase */
+    PL_RGB_SAW_LINES,         /* fine line structure over the picture */
+    PL_RGB_SAW_NOISE,         /* snow with no pattern - parity with rgb.scan */
     PL_RGB_SAW_LIT_BLANK,     /* lit, and nothing on it */
     PL_RGB_SAW_BAND,          /* lit or white, with a band scrolling through */
     PL_RGB_SAW_NOTHING,       /* the screen is as it was */

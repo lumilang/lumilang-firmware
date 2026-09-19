@@ -430,20 +430,20 @@ void probe_panel_down(void)
     s_up = NULL;
 }
 
-/* ---- rgb: no controller, no frame buffer, no init sequence -------------
+/* ---- rgb: the host holds the geometry, and this path sends no init -------
  *
- * Everything else this file drives is a controller. You send it commands, it
- * remembers a window and a pixel format, and it refreshes its own glass from
- * its own memory. An rgb panel is none of that: it is a shift register and a
- * row driver, and the S3's LCD_CAM peripheral restates the entire frame
- * geometry on every pixel, forever, out of a frame buffer in PSRAM.
+ * Everything else this file drives is addressed as a controller: you send it
+ * commands, it remembers a window and a pixel format, and it refreshes its own
+ * glass from its own memory. An rgb panel's *pixels* are none of that - the
+ * S3's LCD_CAM peripheral restates the whole frame geometry on every pixel,
+ * forever, out of a frame buffer in PSRAM.
  *
  * Three things follow, and they are why this is a separate function rather
  * than a third branch of the one above.
  *
- *   - There is no init to fail and no command to be refused. If the pins are
- *     right something appears; esp_lcd_new_rgb_panel returning ESP_OK means
- *     the peripheral accepted the pins, not that a panel answered.
+ *   - This path sends no init, and esp_lcd_new_rgb_panel returning ESP_OK
+ *     means the peripheral accepted the pins, not that a panel answered.
+ *     An ST7701 is refused before it reaches here (@req HW-24).
  *   - Almost every error is *visible* rather than silent, which is the whole
  *     reason a candidate can be judged here at all. The exception is the pixel
  *     clock: on the wrong pin nothing is shifted and the screen stays as it
@@ -494,9 +494,9 @@ static void rgb_report_up(const probe_board_t *b, const pl_rgb_timing_t *tp,
                     "which the rgb driver skips rather than routes, so the "
                     "peripheral clocks and syncs exactly as it would in a full "
                     "trial and no colour line reaches a pad"
-                  : "no init sequence was sent - an rgb panel has no "
-                    "controller to send one to, so this is the timing and the "
-                    "pins alone");
+                  : "no init sequence was sent - this is the timing and the "
+                    "pins alone, which is the whole test only for a panel "
+                    "whose controller needs no init");
 }
 
 /*
@@ -564,14 +564,14 @@ static bool rgb_panel_up(const probe_board_t *b)
     } else if (s_rgb_timing_set && b->width <= 0 && b->height <= 0) {
         t = s_rgb_timing;
     } else if (pl_rgb_timing(b->width, b->height, &t) == PL_RGB_TIMING_NONE) {
-        /* An rgb panel has no controller to ask how big it is, so a corpus
+        /* Nothing on this bus reads a size back off the glass, so a corpus
          * entry with no resolution cannot be driven - and driving 240x240 into
          * an 800x480 shift register and asking what happened would be worse
          * than saying so. */
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb\","
-                    "\"msg\":\"this map states no panel resolution, and an rgb "
-                    "panel has no controller to ask for one - the timing IS the "
-                    "driver, so there is nothing to send\"}", b->id);
+                    "\"msg\":\"this map states no panel resolution, and nothing "
+                    "on this bus reads one back off the glass - the timing IS "
+                    "the driver, so there is nothing to send\"}", b->id);
         return false;
     }
 
@@ -888,17 +888,25 @@ bool probe_panel_up(const probe_board_t *b)
 }
 
 /* Fill in strips: a whole 480x320 frame is 300 kB and there is no PSRAM. */
-bool probe_fill(uint16_t colour)
+/* @req HW-26
+ * A draw has landed on the bus. What the operator can see lags that - by two
+ * frames of whatever timing is actually up, plus a console and browser round
+ * trip nothing here has measured - so the next question waits rather than
+ * collecting an answer about the frame before this one. Marked here, at the
+ * one place that knows a draw finished, rather than in each stage that asks.
+ */
+static void draw_done(void)
 {
-    size_t px = (size_t) s_up->width * STRIP_ROWS;
-    uint16_t *buf = heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_DMA);
-    if (!buf) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"no DMA memory for a draw strip\"}");
-        return false;
-    }
-    for (size_t i = 0; i < px; i++) {
-        buf[i] = colour;
-    }
+    bool rgb = s_up && s_up->bus == BUS_RGB && s_rgb_timing_set;
+    probe_ask_settle_after(pl_settle_ms(rgb ? &s_rgb_timing : NULL));
+}
+
+/* Clock one prepared strip down the whole panel, then let it go. The strip
+ * itself is the only thing the two callers below disagree about, and they had
+ * a line-for-line copy of everything after it. `sent` is reported so a refusal
+ * can say how far it got. */
+static bool draw_strips(uint16_t *buf, int *sent_out)
+{
     int sent = 0;
     esp_err_t err = ESP_OK;
     for (int y = 0; y < s_up->height && err == ESP_OK; y += STRIP_ROWS) {
@@ -915,13 +923,34 @@ bool probe_fill(uint16_t colour)
         xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
     }
     free(buf);
-
+    if (sent_out) {
+        *sent_out = sent;
+    }
     if (err != ESP_OK) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"the panel refused a draw\","
-                    "\"strips_sent\":%d,\"esp_err\":%d}", sent, (int) err);
         return false;
     }
+    draw_done();
     return true;
+}
+
+bool probe_fill(uint16_t colour)
+{
+    size_t px = (size_t) s_up->width * STRIP_ROWS;
+    uint16_t *buf = heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_DMA);
+    if (!buf) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"no DMA memory for a draw strip\"}");
+        return false;
+    }
+    for (size_t i = 0; i < px; i++) {
+        buf[i] = colour;
+    }
+    int sent = 0;
+    if (draw_strips(buf, &sent)) {
+        return true;
+    }
+    probe_emitf("{\"t\":\"err\",\"msg\":\"the panel refused a draw\","
+                "\"strips_sent\":%d}", sent);
+    return false;
 }
 
 /* Solid colours cannot tell "no data arrived" from "wrong data arrived": both
@@ -941,20 +970,7 @@ bool probe_bars(void)
             buf[row * s_up->width + x] = BAR[(x * 4) / s_up->width];
         }
     }
-    int sent = 0;
-    esp_err_t err = ESP_OK;
-    for (int y = 0; y < s_up->height && err == ESP_OK; y += STRIP_ROWS) {
-        int h = (y + STRIP_ROWS > s_up->height) ? s_up->height - y : STRIP_ROWS;
-        err = esp_lcd_panel_draw_bitmap(s_panel, 0, y, s_up->width, y + h, buf);
-        if (err == ESP_OK) {
-            sent++;
-        }
-    }
-    for (int i = 0; !s_sync_draw && i < sent; i++) {
-        xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
-    }
-    free(buf);
-    return err == ESP_OK;
+    return draw_strips(buf, NULL);
 }
 
 /* The one question the hardware cannot answer for itself. Every answer other
@@ -1580,7 +1596,7 @@ bool probe_panel_rgb_control(const char *id, const signed char *sig,
     memset(&s_scratch, 0, sizeof(s_scratch));
     s_scratch.id = id;
     s_scratch.name = "control pins only";
-    s_scratch.controller = "none - an rgb panel has no controller";
+    s_scratch.controller = "unknown - a four-pin test names no panel";
     s_scratch.bus = BUS_RGB;
     s_scratch.width = (int16_t) width;
     s_scratch.height = (int16_t) height;
@@ -1656,7 +1672,7 @@ bool probe_bit_stripes(void)
     if (!s_panel || !s_up) {
         return false;
     }
-    int w = s_up->width, h = s_up->height;
+    int w = s_up->width;
     size_t px = (size_t) w * STRIP_ROWS;
     uint16_t *buf = heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_DMA);
     if (!buf) {
@@ -1668,18 +1684,8 @@ bool probe_bit_stripes(void)
             buf[row * w + x] = (uint16_t) (1u << bit);
         }
     }
-    int sent = 0;
-    esp_err_t err = ESP_OK;
-    for (int y = 0; y < h && err == ESP_OK; y += STRIP_ROWS) {
-        int hh = (y + STRIP_ROWS > h) ? h - y : STRIP_ROWS;
-        err = esp_lcd_panel_draw_bitmap(s_panel, 0, y, w, y + hh, buf);
-        if (err == ESP_OK) {
-            sent++;
-        }
-    }
-    for (int i = 0; !s_sync_draw && i < sent; i++) {
-        xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
-    }
-    free(buf);
-    return err == ESP_OK;
+    /* The third copy of the strip loop until @req HW-26 gave them all a
+     * reason to agree: this one draws and is then asked about, so it has to
+     * arm the settle gate exactly as the other two do. */
+    return draw_strips(buf, NULL);
 }

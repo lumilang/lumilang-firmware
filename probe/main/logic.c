@@ -1,8 +1,48 @@
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 /* @req HW-4 */
 #include "logic.h"
+
+/* @req HW-26 - see the block comment in logic.h for what is derived here and
+ * what is still a guess. */
+int pl_settle_ms(const pl_rgb_timing_t *t)
+{
+    if (!t || t->pclk_hz <= 0) {
+        return PL_SETTLE_MIN_MS;
+    }
+    long long h = (long long) t->h_res + t->hsync_pulse_width
+                  + t->hsync_back_porch + t->hsync_front_porch;
+    long long v = (long long) t->v_res + t->vsync_pulse_width
+                  + t->vsync_back_porch + t->vsync_front_porch;
+    if (h <= 0 || v <= 0) {
+        return PL_SETTLE_MIN_MS;
+    }
+    /* Two frames: one may already have been half-written when the draw
+     * landed, so the second is the first that is certainly all new. */
+    long long ms = (2 * h * v * 1000) / t->pclk_hz;
+    return ms > PL_SETTLE_MIN_MS ? (int) ms : PL_SETTLE_MIN_MS;
+}
+
+/* @req HW-25 - see the block comment in logic.h. */
+const char *pl_ask_escape_value(void)
+{
+    return "none_of_these";
+}
+
+const char *pl_ask_escape_label(void)
+{
+    return "None of these - let me describe it";
+}
+
+const char *pl_ask_escape_question(void)
+{
+    /* Asking for the words rather than a category on purpose: the reason this
+     * escape exists is that the categories were wrong, so a second list here
+     * would repeat the fault it is there to catch. */
+    return "Describe what you see, in your own words - short is fine.";
+}
 
 int pl_backlight_slot(pl_bus_t bus)
 {
@@ -717,6 +757,13 @@ static const struct { const char *v, *l; } RGB_SAW[] = {
     [PL_RGB_SAW_SHIFTED]   = {"shifted",  "A picture, shifted or wrapped"},
     [PL_RGB_SAW_TORN]      = {"torn",     "A picture, torn or slanted"},
     [PL_RGB_SAW_FLICKER]   = {"flicker",  "A picture, flickering or stretched"},
+    /* @req HW-25 - in the operator's own words, 2026-09-18: "colors are there
+     * in stripes but the left side has every other line in a different color,
+     * the pattern is still recognizable". */
+    [PL_RGB_SAW_ALT_LINES] = {"alt_lines","A picture, but every other line is "
+                                          "wrong"},
+    [PL_RGB_SAW_LINES]     = {"lines",    "Fine lines ruled over the picture"},
+    [PL_RGB_SAW_NOISE]     = {"noise",    "Noise or snow, no pattern"},
     [PL_RGB_SAW_LIT_BLANK] = {"blank",    "Lit, but blank - no picture"},
     /* Written from what an operator actually said, in their words: "the screen
      * is white but a black/white thing scrolls from top to bottom". None of
@@ -910,6 +957,91 @@ void pl_rgb_band_porch(pl_rgb_timing_t *t, int attempt, const char **what)
     }
 }
 
+/* @req HW-25
+ * A defect repeating per LINE is a phase fault, not a frame fault: the wrong
+ * clock edge, or a line length the panel does not latch, so each line starts
+ * further out of step. Corrected horizontally, which is what separates this
+ * from ROLLING (vsync), SHIFTED (frame porches) and COLOURS (bit order). The
+ * edge goes first - one bit, free to undo. Pixel clock is FLICKER's ladder,
+ * and a steady recognisable picture says the rate is already close. */
+static const char *rgb_line_rung(pl_rgb_timing_t *t, int attempt)
+{
+    if (attempt == 0) {
+        t->pclk_active_neg = !t->pclk_active_neg;
+        return "data clocked out on the other edge";
+    }
+    if (attempt == 1) {
+        t->pclk_active_neg = !t->pclk_active_neg;        /* back */
+        t->hsync_back_porch += 1;
+        return "line lengthened by one pixel at the back porch";
+    }
+    t->hsync_back_porch -= 1;                            /* back */
+    t->hsync_front_porch += 1;
+    return "line lengthened by one pixel at the front porch instead";
+}
+
+/* Snow with no pattern means something is being clocked and none of it lands
+ * where it was addressed - the clock far enough out that the line runs dry or
+ * the panel never latches. Halves it first, the same rung FLICKER takes, then
+ * tries the other edge. Deliberately short: two rungs in, a different pin map
+ * is a better question than a third timing. NULL when the ladder is spent. */
+static const char *rgb_noise_rung(pl_rgb_timing_t *t, int attempt)
+{
+    const char *why;
+    if (attempt == 0) {
+        t->pclk_hz = t->pclk_hz / 2;
+        why = "pixel clock halved";
+    } else if (attempt == 1) {
+        t->pclk_active_neg = !t->pclk_active_neg;
+        why = "data clocked out on the other edge";
+    } else {
+        return NULL;
+    }
+    if (t->pclk_hz > PL_RGB_PCLK_MAX_HZ) t->pclk_hz = PL_RGB_PCLK_MAX_HZ;
+    if (t->pclk_hz < PL_RGB_PCLK_MIN_HZ) t->pclk_hz = PL_RGB_PCLK_MIN_HZ;
+    return why;
+}
+
+/* A picture that will not hold still means the panel is not agreeing with us
+ * about where a frame starts. Three possibilities, enumerable rather than
+ * searchable: vsync, hsync, or both. */
+static const char *rgb_rolling_rung(pl_rgb_timing_t *t, int attempt)
+{
+    if (attempt == 0) {
+        t->vsync_idle_low = !t->vsync_idle_low;
+        return "vsync polarity flipped";
+    }
+    if (attempt == 1) {
+        t->vsync_idle_low = !t->vsync_idle_low;          /* back */
+        t->hsync_idle_low = !t->hsync_idle_low;
+        return "hsync polarity flipped instead";
+    }
+    t->vsync_idle_low = !t->vsync_idle_low;
+    return "both sync polarities flipped";
+}
+
+/* Offset or wrapped is the back porch: the panel starts its line before or
+ * after we start sending one. The seed is deliberately at minimal blanking,
+ * so the ladder goes upward. */
+static const char *rgb_shifted_rung(pl_rgb_timing_t *t, int attempt)
+{
+    if (attempt == 0) {
+        t->hsync_back_porch += 40;
+        t->vsync_back_porch += 12;
+        return "back porches lengthened";
+    }
+    if (attempt == 1) {
+        t->hsync_back_porch += 48;
+        t->hsync_front_porch += 40;
+        return "back porches lengthened again, and the front ones with them";
+    }
+    t->hsync_back_porch = 4;
+    t->vsync_back_porch = 4;
+    t->hsync_front_porch = 4;
+    t->vsync_front_porch = 4;
+    return "blanking cut to the minimum instead";
+}
+
 bool pl_rgb_correct(pl_rgb_timing_t *t, pl_rgb_saw_t saw, int attempt,
                     const char **what)
 {
@@ -920,40 +1052,10 @@ bool pl_rgb_correct(pl_rgb_timing_t *t, pl_rgb_saw_t saw, int attempt,
     }
     switch (saw) {
     case PL_RGB_SAW_ROLLING:
-        /* A picture that will not hold still means the panel is not agreeing
-         * with us about where a frame starts. Three possibilities and they are
-         * enumerable rather than searchable: vsync, hsync, or both. */
-        if (attempt == 0) {
-            t->vsync_idle_low = !t->vsync_idle_low;
-            why = "vsync polarity flipped";
-        } else if (attempt == 1) {
-            t->vsync_idle_low = !t->vsync_idle_low;      /* back */
-            t->hsync_idle_low = !t->hsync_idle_low;
-            why = "hsync polarity flipped instead";
-        } else {
-            t->vsync_idle_low = !t->vsync_idle_low;
-            why = "both sync polarities flipped";
-        }
+        why = rgb_rolling_rung(t, attempt);
         break;
     case PL_RGB_SAW_SHIFTED:
-        /* Offset or wrapped is the back porch: the panel starts its line
-         * before or after we start sending one. The seed is deliberately at
-         * minimal blanking, so the ladder goes upward. */
-        if (attempt == 0) {
-            t->hsync_back_porch += 40;
-            t->vsync_back_porch += 12;
-            why = "back porches lengthened";
-        } else if (attempt == 1) {
-            t->hsync_back_porch += 48;
-            t->hsync_front_porch += 40;
-            why = "back porches lengthened again, and the front ones with them";
-        } else {
-            t->hsync_back_porch = 4;
-            t->vsync_back_porch = 4;
-            t->hsync_front_porch = 4;
-            t->vsync_front_porch = 4;
-            why = "blanking cut to the minimum instead";
-        }
+        why = rgb_shifted_rung(t, attempt);
         break;
     case PL_RGB_SAW_TORN:
         /* Torn or slanted is a line length disagreement, which on this bus is
@@ -1011,12 +1113,24 @@ bool pl_rgb_correct(pl_rgb_timing_t *t, pl_rgb_saw_t saw, int attempt,
             why = "DE idle level flipped";
         }
         break;
+    case PL_RGB_SAW_ALT_LINES:
+    case PL_RGB_SAW_LINES:
+        why = rgb_line_rung(t, attempt);
+        break;
+    case PL_RGB_SAW_NOISE:
+        why = rgb_noise_rung(t, attempt);
+        if (!why) {
+            return false;
+        }
+        break;
     case PL_RGB_SAW_LIT_BLANK:
-        /* Lit and blank on an RGB panel is not the same as lit and blank on a
-         * controller, where it means the init sequence. Here there is no init
-         * to have failed: either DE is idling at the level that says "this
-         * line is not data", or the clock edge is putting the colour lines in
-         * the wrong place. Both are one bit. */
+        /* Lit and blank is the one answer that has two unrelated causes on
+         * this bus, and only the timing one is correctable here: either DE is
+         * idling at the level that says "this line is not data", or the clock
+         * edge is putting the colour lines in the wrong place - both one bit.
+         * The other cause is a controller that never got its register init
+         * (PL_PANEL_INIT_SPI3), which no rung of this ladder can reach; that
+         * is refused before a trial starts rather than corrected here. */
         if (attempt == 0) {
             t->de_idle_high = !t->de_idle_high;
             why = "DE idle level flipped";
@@ -1106,6 +1220,58 @@ int pl_rgb_pclk_alternatives(const signed char *sig, const signed char *data,
  * Control pins first. See the block comment in logic.h.
  * ------------------------------------------------------------------------ */
 
+/* @req HW-24 */
+static bool ci_contains(const char *hay, const char *needle)
+{
+    if (!hay || !needle) {
+        return false;
+    }
+    for (size_t i = 0; hay[i]; i++) {
+        size_t k = 0;
+        while (needle[k] && tolower((unsigned char) hay[i + k])
+                            == tolower((unsigned char) needle[k])) {
+            k++;
+        }
+        if (!needle[k]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+pl_panel_init_t pl_panel_init_kind(const char *controller)
+{
+    if (!controller || !*controller) {
+        return PL_PANEL_INIT_UNKNOWN;
+    }
+    /* Asked in this order because one corpus entry (esp32_s3_lcd_ev_board)
+     * names both families in one string - a board whose two sub-panels differ.
+     * The one that needs an init decides, because trying it without one is the
+     * failure this exists to stop. */
+    if (ci_contains(controller, "ST7701") || ci_contains(controller, "GC9503")) {
+        return PL_PANEL_INIT_SPI3;
+    }
+    /* A pure RGB TCON: no register file, so the premise the rgb path was
+     * written on holds here and only here. */
+    if (ci_contains(controller, "ST7262")) {
+        return PL_PANEL_INIT_NONE;
+    }
+    return PL_PANEL_INIT_UNKNOWN;
+}
+
+bool pl_panel_init_pins_usable(const signed char *init_spi)
+{
+    if (!init_spi) {
+        return false;
+    }
+    for (int i = 0; i < 3; i++) {
+        if (init_spi[i] < 0 || init_spi[i] > 48) {
+            return false;
+        }
+    }
+    return true;
+}
+
 const char *pl_rgb_ctl_why(pl_rgb_ctl_t r)
 {
     switch (r) {
@@ -1127,8 +1293,8 @@ const char *pl_rgb_ctl_why(pl_rgb_ctl_t r)
         return "that pin measured as something driving it, and two outputs on "
                "one pin at a pixel clock is a short rather than a test";
     case PL_RGB_CTL_NO_SIZE:
-        return "no panel resolution is stated, and on a bus with no controller "
-               "to ask for one the timing IS the driver";
+        return "no panel resolution is stated, and nothing on this bus reads "
+               "one back off the glass - here the timing IS the driver";
     }
     return "";
 }

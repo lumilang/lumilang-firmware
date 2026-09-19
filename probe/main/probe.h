@@ -61,7 +61,22 @@ typedef int (*probe_ask_fn)(const char *id, const char *question, probe_ui_t ui,
 int probe_ask_line(const char *id, const char *question, char *out, size_t n,
                    int timeout_ms);
 
+/* @req HW-26
+ * The glass has just been asked to change; hold the next question back until
+ * it can honestly be answered, and discard anything typed in the meantime.
+ * Called by the draw paths, not by the stages that ask - a stage knows what it
+ * wants to ask, and only the draw knows when the panel was disturbed.
+ * `ms` is pl_settle_ms() for the timing actually in use. */
+void probe_ask_settle_after(int ms);
+
 void probe_ask_set(probe_ask_fn asker);    /* NULL restores the console asker */
+/* Returns the chosen option's index, or -1 when no usable answer came back.
+ *
+ * @req HW-25 - -1 now covers two cases and callers want the same thing from
+ * both. Besides a timeout it means the operator took the "none of these"
+ * escape this appends to every list: the run then holds no answer to the
+ * question, which is the honest state, and `{"t":"unrepresented"}` carries
+ * what they typed instead. logic.h's pl_ask_escape_* block says why. */
 int  probe_ask(const char *id, const char *question, probe_ui_t ui,
                const probe_option_t *opts, size_t n, int timeout_ms);
 
@@ -185,14 +200,14 @@ void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
 /* The timing the next rgb panel is built with, or NULL to seed it from the
  * candidate's declared resolution.
  *
- * On an rgb bus the timing IS the driver - there is no controller holding a
+ * On an rgb bus the timing IS the driver - nothing on the far end holds a
  * window, so the host restates the whole frame geometry on every pixel - which
  * makes this the thing the operator's description corrects. Setting it needs
  * the bus rebuilt, like the colour options above and for the same reason. */
 void probe_panel_rgb_timing(const pl_rgb_timing_t *t);
 /* The timing the panel that is up actually came up on - corrections included.
  * False before any rgb panel has started. This is what has to be carried to
- * the next firmware: on this bus there is no controller holding the geometry,
+ * the next firmware: on this bus nothing on the far end holds the geometry,
  * so a board handed the generated default where a corrected timing was needed
  * comes up showing exactly the fault the correction removed. */
 bool probe_panel_rgb_used(pl_rgb_timing_t *out);

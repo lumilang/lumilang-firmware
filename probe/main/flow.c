@@ -407,8 +407,8 @@ void probe_flow_run(void)
                         b->sig[0], b->sig[1], b->sig[2], b->sig[3],
                         b->sig[4], b->data_width, d);
             /* And the timing, which on this bus is not a detail of the driver -
-             * it IS the driver. There is no controller on the far end holding
-             * the geometry between boots, so a panel that comes up on a
+             * it IS the driver. Nothing on the far end holds the geometry
+             * between boots, so a panel that comes up on a
              * generated default where this run needed a corrected one shows
              * precisely the fault the correction removed. @req WEB-3 */
             pl_rgb_timing_t t;

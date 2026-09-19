@@ -22,6 +22,7 @@ OUT = ROOT / "probe" / "main" / "board_profiles.h"
 
 PIN_UNKNOWN = -1   # nobody has sourced it
 PIN_NONE = -2      # sourced, and deliberately not wired
+PIN_OFFCHIP = -3   # sourced, and not a native GPIO (behind an IO expander)
 
 # Signals per bus type. Order matters for the data bus only.
 SPI_PINS = ["sck", "mosi", "miso", "cs", "dc", "rst", "backlight", "busy"]
@@ -49,6 +50,36 @@ def pin(v):
 
 def c_str(v):
     return '"%s"' % str(v).replace('\\', '\\\\').replace('"', '\\"')
+
+
+def candidate_row(cid, aliases, controller, bus, w, h, sig, data, dw,
+                  init, rot):
+    """One PROBE_CANDIDATES row. Both callers build the same struct from
+    differently shaped sources, so the literal lives here once."""
+    return "    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d, {%s}, %s}," % (
+        c_str(cid), c_str(aliases), c_str(controller), bus, w, h,
+        ", ".join(str(v) for v in sig), ", ".join(str(v) for v in data), dw,
+        init, ", ".join("true" if r else "false" for r in rot))
+
+
+def init_spi(pins):
+    """An RGB board's 3-wire config bus as a C initialiser body, cs/sck/mosi.
+
+    ST7701 and GC9503 scan only after a register init arrives over this bus,
+    so whether it is known is the difference between a candidate the probe can
+    test and one it cannot. `expander` is carried distinctly from absent for
+    that reason - one board's init is reachable in principle and the other's
+    was never looked up. boards/reference/README.md states the field.
+    """
+    v = (pins or {}).get("init_spi")
+    if v == "expander":
+        out = [PIN_OFFCHIP] * 3
+    elif isinstance(v, dict):
+        out = [pin(v.get(k)) if isinstance(v.get(k), int) else PIN_UNKNOWN
+               for k in ("cs", "sck", "mosi")]
+    else:
+        out = [PIN_UNKNOWN] * 3
+    return ", ".join(str(x) for x in out)
 
 
 # @req HW-11
@@ -179,6 +210,7 @@ def main():
             "sig": sig,
             "data": dpins,
             "dwidth": dwidth,
+            "pins": ppins,
             "width_mm": mm(panel.get("width_mm")),
             "height_mm": mm(panel.get("height_mm")),
             "diagonal_mm": mm(panel.get("diagonal_mm")),
@@ -204,6 +236,7 @@ def main():
     a("")
     a("#define PIN_UNKNOWN (-1)  /* nobody has sourced it - do not drive */")
     a("#define PIN_NONE    (-2)  /* sourced, not wired - pass -1 to esp_lcd */")
+    a("#define PIN_OFFCHIP (-3)  /* sourced, behind an IO expander - not a GPIO */")
     a("")
     a("typedef enum { BUS_UNKNOWN, BUS_SPI, BUS_I80, BUS_RGB } probe_bus_t;")
     a("")
@@ -476,6 +509,8 @@ def main():
     a("    int8_t sig[8];      /* same layout as probe_board_t */")
     a("    int8_t data[16];")
     a("    uint8_t data_width;")
+    a("    /* cs, sck, mosi of the controller's 3-wire init bus. @req HW-24 */")
+    a("    int8_t init_spi[3];")
     a("    bool swap_xy, mirror_x, mirror_y;")
     a("} probe_candidate_t;")
     a("")
@@ -491,16 +526,13 @@ def main():
             continue
         sig = [int(v) for v in (b["sig"] or "").split(",")] if b["sig"] else []
         sig += [PIN_UNKNOWN] * (8 - len(sig))
-        a("    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d, %s, %s, %s}," % (
-            c_str(b["id"]), c_str("verified from schematic"),
-            c_str(b["controller"]),
+        a(candidate_row(
+            b["id"], "verified from schematic", b["controller"],
             {"spi": "BUS_SPI", "i80": "BUS_I80", "parallel": "BUS_I80",
              "rgb": "BUS_RGB"}[b["bus"]],
-            b["w"], b["h"],
-            ", ".join(str(v) for v in sig[:8]),
-            ", ".join(str(x) for x in b["data"]), b["dwidth"],
-            *("true" if b["rot"].get(k) else "false"
-              for k in ("swap_xy", "mirror_x", "mirror_y"))))
+            b["w"], b["h"], sig[:8], b["data"], b["dwidth"],
+            init_spi(b.get("pins")),
+            [b["rot"].get(k) for k in ("swap_xy", "mirror_x", "mirror_y")]))
         norm = lambda v: -1 if v < 0 else v
         own_wirings.add((
             {"spi": "spi", "i80": "i80", "parallel": "i80", "rgb": "rgb"}[b["bus"]],
@@ -541,14 +573,13 @@ def main():
                 continue
             seen_w[key] = [rb["id"]]
             names = [a_ for a_ in (rb.get("aliases") or []) if isinstance(a_, str)]
-            a("    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d, false, false, false}," % (
-                c_str(rb["id"]), c_str(", ".join(names)[:120]),
-                c_str(panel.get("controller") or "unknown"),
+            a(candidate_row(
+                rb["id"], ", ".join(names)[:120],
+                panel.get("controller") or "unknown",
                 {"spi": "BUS_SPI", "i80": "BUS_I80", "rgb": "BUS_RGB"}[bus],
-                panel.get("width") or 0, panel.get("height") or 0,
-                ", ".join(str(v) for v in sig),
-                ", ".join(str(v) for v in (data + [PIN_UNKNOWN] * 16)[:16]),
-                len(data)))
+                panel.get("width") or 0, panel.get("height") or 0, sig,
+                (data + [PIN_UNKNOWN] * 16)[:16], len(data), init_spi(pn),
+                [False, False, False]))
             ncand += 1
     a("};")
     a("")
