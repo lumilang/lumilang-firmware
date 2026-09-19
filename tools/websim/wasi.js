@@ -267,11 +267,18 @@ export class Wasi {
  * `module` is a compiled WebAssembly.Module, compiled once by the caller.
  * Returns {code, stdout, stderr, files} - files being the same Map the run
  * saw, so the PNG the module wrote is simply an entry in it.
+ *
+ * `env` is a list of "NAME=value" strings. The theme is not a command-line
+ * argument anywhere in this tree: lumilang_theme_init() reads LUMILANG_THEME,
+ * LUMILANG_THEME_SEED, LUMILANG_THEME_DISPLAY and LUMILANG_THEME_PALETTE from the
+ * environment, on the panel and in the host harness alike (PLG-30), so a
+ * caller that wants a theme has to be able to set one. The Wasi class has
+ * always served environ_get; only this wrapper withheld it.
  */
-export async function run(module, { args = [], files = new Map() } = {}) {
+export async function run(module, { args = [], env = [], files = new Map() } = {}) {
     let stdout = "", stderr = "";
     const wasi = new Wasi({
-        args, files,
+        args, env, files,
         stdout: (s) => { stdout += s; },
         stderr: (s) => { stderr += s; },
     });
