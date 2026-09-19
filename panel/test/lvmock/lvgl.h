@@ -495,3 +495,11 @@ void             lv_indev_set_scroll_limit(lv_indev_t *d, uint8_t px);
 typedef struct { lv_color_t bg_color; lv_opa_t bg_opa; int32_t radius; } lv_draw_rect_dsc_t;
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d);
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a);
+
+/* @req UI-37 - the display-level refresh hook a routed line's live geometry
+ * hangs on. The mock keeps the one callback and fires it from
+ * lv_mock_refr() so a test can drive "before a refresh" by hand. */
+#define LV_EVENT_REFR_START 60
+lv_display_t *lv_display_get_default(void);
+void lv_display_add_event_cb(lv_display_t *d, lv_event_cb_t cb, lv_event_code_t filter, void *user_data);
+void lv_mock_refr(void);

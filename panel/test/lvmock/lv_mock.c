@@ -825,3 +825,23 @@ const char *lvmock_all_text(lv_obj_t *root)
     gather(root);
     return s_alltext;
 }
+
+/* --- display refresh hook (UI-37) ---------------------------------------- */
+static lv_event_cb_t s_refr_cb;
+static void *s_refr_ud;
+static struct lv_display_t { int unused; } s_display;
+
+lv_display_t *lv_display_get_default(void) { return &s_display; }
+
+void lv_display_add_event_cb(lv_display_t *d, lv_event_cb_t cb, lv_event_code_t filter, void *user_data)
+{
+    (void) d; (void) filter;
+    s_refr_cb = cb;
+    s_refr_ud = user_data;
+}
+
+void lv_mock_refr(void)
+{
+    (void) s_refr_ud;
+    if (s_refr_cb) s_refr_cb(NULL);   /* the hook reads nothing from its event */
+}

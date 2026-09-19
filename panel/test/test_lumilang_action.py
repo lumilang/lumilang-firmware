@@ -57,6 +57,7 @@ SOURCES = [
     # LVGL in it, so lumilang_token() answers from the real UI-11 derivation.
     ROOT / "panel" / "main" / "theme" / "lumilang_theme.c",
     ROOT / "panel" / "main" / "theme" / "lumilang_motion.c",
+    ROOT / "panel" / "main" / "theme" / "lumilang_route.c",
 ]
 
 INCLUDES = [

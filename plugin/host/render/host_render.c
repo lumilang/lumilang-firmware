@@ -30,6 +30,21 @@
 #include "png_write.h"
 #include "esp_timer.h"
 
+/* @req UI-37 - what the router did on this screen, after the frame: how
+ * many lines are routed and which sides ran out of room. harness.py keeps
+ * it as the dump's "routes"; uicheck.py grades it. */
+static void route_line(void)
+{
+    lumilang_route_short_t s[16];
+    int routed = lumilang_route_refresh();
+    int n = lumilang_route_short(s, 16);
+    printf("@@ROUTE {\"routes\":%d,\"short\":[", routed);
+    for (int i = 0; i < n && i < 16; i++)
+        printf("%s{\"id\":\"%s\",\"side\":\"%s\",\"routes\":%d,\"shortfall_px\":%d}",
+               i ? "," : "", s[i].id, s[i].side, s[i].routes, s[i].shortfall_px);
+    printf("]}\n");
+}
+
 static uint8_t *s_rgb;                 /* the "panel": w*h*3, top row first */
 static int s_w, s_h;
 
@@ -585,6 +600,7 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
 
     if (o->want_tree) {
         lumilang_dump_tree(lv_screen_active());
+        route_line();
     } else {
         lumilang_dump_panel();
     }

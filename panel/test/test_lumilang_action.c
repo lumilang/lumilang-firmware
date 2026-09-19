@@ -721,6 +721,40 @@ static void flow_dots_are_spaced_by_length(void)
           "a node that is not a line has no path");
 }
 
+/* @req UI-37 - a routed line registers, fills its parent outside the flow,
+ * and takes its points from the anchors at the refresh hook; an end that
+ * names nothing drops the route. The mock lays nothing out (both boxes sit
+ * at the origin), so this proves the plumbing; the geometry is
+ * lumilang/test_route.py's twins and plugin/host/render/test_route_layout.py. */
+static void a_route_takes_its_points_from_the_layout(void)
+{
+    world();
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"row\",\"children\":["
+                 "{\"t\":\"line\",\"id\":\"ab\",\"route\":{\"from\":\"a.e\",\"to\":\"b.w\",\"shape\":\"straight\"}},"
+                 "{\"t\":\"box\",\"id\":\"a\",\"w\":40,\"h\":20},"
+                 "{\"t\":\"box\",\"id\":\"b\",\"w\":40,\"h\":20}]}}", NULL), ESP_OK,
+          "a routed line renders");
+    lv_obj_t *l = by_id(probe, "ab");
+    ok_eq(lv_obj_has_flag(l, LV_OBJ_FLAG_IGNORE_LAYOUT), 1, "the connector takes no flex cell");
+    ok_eq(lumilang_route_refresh(), 1, "one line is routed");
+    lv_mock_refr();
+    int32_t x = -1, y = -1;
+    /* The mock's coords are x1..x1+w (one wider than LVGL's), so a's east
+     * side is at 40 or 41 depending on which convention a reader assumes. */
+    ok_eq(lumilang_line_flow_point(l, 0, &x, &y) && x >= 40 && x <= 41 && y == 10, 1,
+          "the route leaves a's east side centre (40,10)");
+    ok_eq(lumilang_line_flow_point(l, 1000, &x, &y) && x == 0 && y == 10, 1,
+          "and arrives at b's west side centre (0,10)");
+    ok_eq(lumilang_route_short(NULL, 0), 0, "no side ran out of room");
+
+    world();
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"row\",\"children\":["
+                 "{\"t\":\"line\",\"id\":\"ab\",\"route\":{\"from\":\"a\",\"to\":\"nope\"}},"
+                 "{\"t\":\"box\",\"id\":\"a\",\"w\":40,\"h\":20}]}}", NULL), ESP_OK,
+          "a route to a missing id still renders the rest");
+    ok_eq(lumilang_route_refresh(), 0, "and that route is dropped, not drawn");
+}
+
 int main(void)
 {
     /* Set before the first lumilang_* call, as in test_lumilang_algo.c:
@@ -730,6 +764,7 @@ int main(void)
 
     the_verbs_a_widget_carries();
     flow_dots_are_spaced_by_length();
+    a_route_takes_its_points_from_the_layout();
     a_hold_is_registered_once();
     a_note_travels_to_the_widget();
     a_nav_becomes_a_prefixed_verb();
