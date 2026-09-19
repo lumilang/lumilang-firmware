@@ -44,6 +44,13 @@ WHAT IS NOT MEASURED, said out loud so nobody reads a green run as complete:
     29-line function because it counts nested structures cumulatively per
     file, not maximum depth per function. Measured, discarded, recorded here
     so the next person does not spend the afternoon finding out again.
+  * JAVASCRIPT holding a regex literal. lizard 1.24.0's JS reader has no
+    regex-literal state: it reads the two slashes as divisions, loses brace
+    tracking there, and runs the enclosing function to end of file.
+    `docs/src/examples.js` reported a 7-line function as 71 and is skipped
+    below; `tools/pageharness.js` is baselined on the same mis-parse (a
+    641-line `set innerHTML` that does not exist). A JS number here is only
+    as good as that file having no regex literal in it.
   * FILE LENGTH. Deliberately. A 4,676-line file is a real problem and it is
     not one a per-function gate should pretend to police; splitting lumilang.c is
     a decision with owners, not a threshold breach.
@@ -77,6 +84,13 @@ SKIP = (
     "panel/main/generated/", # tools/lumilanggen.py output, from lumilang.schema.json
 )
 
+# Not "we choose not to measure it" but "lizard measures it wrongly" - see
+# JAVASCRIPT above. Kept out of SKIP so that list stays the verbatim copy
+# commentcheck.py's own SKIP says it is.
+UNPARSEABLE = (
+    "/docs/src/examples.js",
+)
+
 
 def measure():
     """Every function lizard can read, as {key: (ccn, length)}."""
@@ -95,7 +109,7 @@ def measure():
             # nothing. lizard reads a .inc as C already; only this list was
             # stopping it.
             if f.endswith((".c", ".h", ".inc", ".py", ".js", ".java"))
-            and not any(s in "/" + f for s in SKIP)]
+            and not any(s in "/" + f for s in SKIP + UNPARSEABLE)]
     out = {}
     for rel in want:
         p = ROOT / rel
@@ -103,14 +117,14 @@ def measure():
             continue
         for fn in lizard.analyze_file(str(p)).function_list:
             # Keyed by name, not by line, so that moving a function down a
-            # file is not a regression. A file with two same-named statics
-            # keeps both under one key and the worse one wins, which is the
-            # safe direction.
+            # file is not a regression. Same-named functions collapse into one
+            # key, worst of each dimension separately: `over_gate` ORs the two,
+            # so comparing tuples lets a long low-CCN function hide behind a
+            # short high-CCN one.
             key = "%s::%s" % (rel, fn.name)
-            ccn, length = fn.cyclomatic_complexity, fn.length
-            was = out.get(key)
-            if was is None or (ccn, length) > was:
-                out[key] = (ccn, length)
+            was = out.get(key, (0, 0))
+            out[key] = (max(fn.cyclomatic_complexity, was[0]),
+                        max(fn.length, was[1]))
     return out
 
 

@@ -816,6 +816,10 @@
    27,
    81
   ],
+  "tools/test_page.js::(anonymous)": [
+   6,
+   891
+  ],
   "tools/test_reqtrace.py::test_split_and_prove": [
    22,
    69
