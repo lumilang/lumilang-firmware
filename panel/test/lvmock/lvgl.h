@@ -58,6 +58,7 @@ typedef uint8_t  lv_opa_t;
 typedef uint8_t  lv_dir_t;
 typedef uint16_t lv_style_prop_t;
 typedef uint32_t lv_style_selector_t;
+typedef enum { LV_GRAD_DIR_NONE = 0, LV_GRAD_DIR_VER, LV_GRAD_DIR_HOR } lv_grad_dir_t;
 typedef uint32_t lv_state_t;
 typedef uint32_t lv_obj_flag_t;
 
@@ -357,6 +358,8 @@ int32_t lv_obj_get_scroll_bottom(lv_obj_t *o);
 lv_dir_t lv_obj_get_scroll_dir(const lv_obj_t *o);
 
 void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
+void lv_obj_set_style_bg_grad_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
+void lv_obj_set_style_bg_grad_dir(lv_obj_t *o, lv_grad_dir_t d, lv_style_selector_t s);
 void lv_obj_set_style_bg_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s);
 void lv_obj_set_style_text_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
 void lv_obj_set_style_text_font(lv_obj_t *o, const lv_font_t *f, lv_style_selector_t s);

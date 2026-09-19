@@ -480,6 +480,8 @@ void lv_obj_refresh_style(lv_obj_t *o, lv_style_selector_t part, lv_style_prop_t
 }
 
 void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void) o; (void) c; (void) s; }
+void lv_obj_set_style_bg_grad_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void) o; (void) c; (void) s; }
+void lv_obj_set_style_bg_grad_dir(lv_obj_t *o, lv_grad_dir_t d, lv_style_selector_t s) { (void) o; (void) d; (void) s; }
 void lv_obj_set_style_bg_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_obj_set_style_text_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void) o; (void) c; (void) s; }
 void lv_obj_set_style_text_align(lv_obj_t *o, lv_text_align_t a, lv_style_selector_t s) { (void) o; (void) a; (void) s; }
