@@ -10,6 +10,11 @@ Nothing here identifies a board on its own. Measurement narrows the field to
 something a person can settle in a couple of questions, and the questions are
 only the ones with no instrument on the other side.
 
+`DETECTION-STRATEGY.md` is the other half: what the corpus can and cannot
+distinguish, measured, and the order the stages below should run in as a
+result. Where the two disagree, that file carries the numbers and this one
+carries the mechanism.
+
 ---
 
 ## 1. Why this exists
