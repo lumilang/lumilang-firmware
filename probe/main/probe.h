@@ -340,9 +340,11 @@ void probe_match_boards_by_pins(void);
  * did. Weaker evidence than a touch-bus match on purpose: it decides what is
  * tried first and nothing else - no refusal and no verdict rests on it. */
 const struct probe_board_s *probe_pin_matched_file(void);
-/* How many board files had every claimed pin measure as wired - can be more
- * than one, unlike probe_pin_matched_file() above which names one only when
- * exactly one did. */
+/* How many board files earn a trial ahead of the harvested corpus - those
+ * that agreed on every claimed pin, plus those whose map is too sparse for
+ * that test to decide (pl_inventory_decides). Can be more than one, unlike
+ * probe_pin_matched_file() above which names one only when exactly one
+ * agreed. */
 int probe_pin_matched_count(void);
 /* The n-th such file, 0 <= n < probe_pin_matched_count(). */
 const struct probe_board_s *probe_pin_matched_at(int n);

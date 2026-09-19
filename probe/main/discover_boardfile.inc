@@ -164,12 +164,14 @@ static bool rank_better(int score, int best_score, const probe_candidate_t *c,
     return candidate_named_by_ref(c, ref) && !candidate_named_by_ref(best, ref);
 }
 
-/* Carries every board file the pin inventory agreed with into `order[0..)`,
- * in score order, and returns how many - see probe_match_boards_by_pins().
- * A no-op (returns `n` unchanged) once a touch-bus match already won that
- * slot; more than one file can agree at once (nm-epd-420, dlc35010r share a
- * pin), and requiring exactly one used to bury both in score_impl()'s plain
- * ranking. */
+/* Carries every board file the pin inventory promoted into `order[0..)`, in
+ * score order, and returns how many - see probe_match_boards_by_pins() for
+ * what earns that. A no-op (returns `n` unchanged) once a touch-bus match
+ * already won the slot; more than one file can qualify at once (nm-epd-420,
+ * dlc35010r share a pin), and requiring exactly one used to bury both in
+ * score_impl()'s plain ranking. `score[i] >= 0` below is what keeps the
+ * promotion narrow: every filter the run has applied still holds, the
+ * declared panel class included. */
 static int promote_pin_matched(const int *score, int n, int *order)
 {
     if (n != 0) {

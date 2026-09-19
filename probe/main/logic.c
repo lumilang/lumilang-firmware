@@ -366,6 +366,16 @@ bool pl_panel_class_excludes(pl_panel_class_t declared, pl_bus_t bus)
         && (bus == PL_BUS_I80 || bus == PL_BUS_RGB);
 }
 
+bool pl_inventory_decides(int claimed_pins)
+{
+    /* Strictly greater, so the bound itself is a map the inventory does not
+     * decide. A map with no pins at all states nothing to measure and is not
+     * a sparse map that happens to measure badly - but the caller has already
+     * refused one of those (`pins_known` is false), so this does not need a
+     * second opinion about it and deliberately does not offer one. */
+    return claimed_pins > PL_INVENTORY_DECIDES_PINS;
+}
+
 bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio)
 {
     if (gpio < 0) {

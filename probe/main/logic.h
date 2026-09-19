@@ -230,6 +230,20 @@ bool pl_backlight_admits(const char *state, int mv);
  * checker asserts against it. */
 #define PL_BL_LAST_RESORT_GROUP 2
 
+/* Above how many claimed pins the loaded fraction of a board file's map is
+ * worth reading. DETECTION-STRATEGY.md section 6 measures it: against the
+ * fourteen unrelated loaded pins the NM-EPD-420 really presents - its own SD,
+ * LoRa, battery-divider and codec buses - a map of eight pins or fewer is
+ * identified 10% of the time and one of sixteen or more 39% of the time.
+ * Below the bound the observation does not contain the answer, so a sparse
+ * map measuring badly is not evidence against that map. @req HW-4 */
+#define PL_INVENTORY_DECIDES_PINS 8
+
+/* True when a map is dense enough for that fraction to mean anything. The
+ * two-mechanism split of DETECTION-STRATEGY.md section 1 as one predicate:
+ * false is what sends a board file to be tried on its name instead. */
+bool pl_inventory_decides(int claimed_pins);
+
 /* Mid-rail band, in millivolts. Below this a damped pin is still at ground. */
 #define PL_DIVIDER_FLOOR_MV 250
 #define PL_DIVIDER_CEIL_MV  2900
