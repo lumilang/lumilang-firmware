@@ -71,7 +71,14 @@ SCAN_DIRS = ["panel/main", "panel", "plugin",
              "lumilang", "tools", "probe/main", "netscout/netscout",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
              "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android",
-             "benchmarks", "k8s/ci-runners"]
+             "benchmarks", "k8s/ci-runners", "docs"]
+
+# docs/ is the same case as .claude/skills once more: the documentation site
+# is not prose about the renderer, it is a second consumer of it, and WEB-7's
+# claim that one WASI host serves both browser pages is carried by that
+# site's own alias. Outside the scan that marker reads as a trace to a person
+# and as nothing to the check.
+
 # .claude/skills is here for the same reason k8s/esp32-lab is: a skill is not
 # documentation about the code, it is the procedure the code is built by, and
 # the plugin skill's redact.py and compare.py implement PLAB-7's recording,

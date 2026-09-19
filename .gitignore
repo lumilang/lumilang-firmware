@@ -41,6 +41,11 @@ __pycache__/
 # tools/copycheck.py's one npm dependency (jscpd) - tools/package-lock.json is
 # the pin; `npm ci --prefix tools` restores this from it.
 tools/node_modules
+# docs/ is the interactive LumiLang documentation site - the same shape:
+# docs/package-lock.json is the pin, `npm ci --prefix docs` restores
+# this from it, and `npm run --prefix docs build` writes dist/.
+docs/node_modules
+docs/dist/
 
 # Never.
 *secret*.yml
