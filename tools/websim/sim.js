@@ -131,10 +131,15 @@ async function render() {
     /* The command line host_render.c parses, exactly as tools/wasmsim/
      * wasmsim.py builds it for the command-line run. --no-tree because the
      * page reads the @@PANEL summary rather than a widget tree, and the tree
-     * of a large document is thousands of lines of stdout. */
+     * of a large document is thousands of lines of stdout. --partial because
+     * every real board links LV_DISPLAY_RENDER_MODE_PARTIAL
+     * (panel_display.c) and this rig otherwise falls back to host_render.c's
+     * own RENDER_MODE_FULL default, which repaints the whole screen on any
+     * invalidation and so cannot show a dirty-rect bug (@req UI-39) - the
+     * page would be the one place that draws a mode no board runs. */
     const args = ["render",
         "--size", geo.id, "--dpi", String(geo.dpi), "--shape", geo.shape,
-        "--nav", $("nav").value, "--scale", "1",
+        "--nav", $("nav").value, "--scale", "1", "--partial",
         "--tick", $("tick").value, "--seed", "1", "--no-tree",
         "--doc", "/doc.lumi.json", "--png", "/out"];
     /* --state takes the JSON itself, not a path. An empty box means no

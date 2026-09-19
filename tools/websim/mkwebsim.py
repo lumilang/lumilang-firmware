@@ -104,8 +104,10 @@ def geometries():
 
 
 # Where a document comes from, and what to call that group on the page. The
-# fixtures are first because they are the ones written to exercise layout.
+# fixtures are first because they are the ones written to exercise layout;
+# examples must come before the bare "lumilang" prefix or they fall into it.
 GROUPS = (("lumilang/fixtures", "Layout fixtures"),
+          ("lumilang/examples", "Worked examples"),
           ("lumilang", "Screens"),
           ("plugin/plugins", "Plugin documents"))
 
@@ -113,7 +115,7 @@ GROUPS = (("lumilang/fixtures", "Layout fixtures"),
 def documents():
     """Every LumiLang document in the tree, with its sibling state if it has one.
 
-    The same three globs wasmsim.documents() renders in CI, so the picker
+    The same globs wasmsim.documents() renders in CI, so the picker
     cannot offer a document the check does not cover.
     """
     import wasmsim
