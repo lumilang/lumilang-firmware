@@ -237,16 +237,38 @@ def scan_python(rel, text):
 
 # -------------------------------------------------------------- shell: regex
 
-def _pipefail_before(lines, idx):
+# A remote script - `kubectl exec ... -- bash -lc '...'` - runs in someone
+# else's shell, which the caller's `set -o pipefail` never reaches. The scan
+# stops at the opening quote rather than walking to the top of the file.
+#
+# Positional-only was unstable, not just imprecise: deleting an unrelated
+# remote script (PR #702) silently un-flagged four real `labctl` findings.
+# Losing findings when an unrelated line moves is this tool's own failure
+# mode. CI-14.
+REMOTE_OPEN = re.compile(r"-l?c\s+'")
+
+
+def _scope_floors(lines):
+    """The lowest line index the pipefail scan may reach, for each line."""
+    floors, floor, inside = [], 0, False
+    for i, line in enumerate(lines):
+        floors.append(floor)
+        odd = line.count("'") % 2 == 1
+        if not inside and odd and REMOTE_OPEN.search(line):
+            inside, floor = True, i + 1
+        elif inside and odd:
+            inside, floor = False, 0
+    return floors
+
+
+def _pipefail_before(lines, idx, floor=0):
     """Does the nearest preceding real `set -...` line ask for pipefail?
 
-    Nearest-preceding rather than file-wide on purpose: `k8s/esp32-lab/bin/
-    labctl` sets `-o pipefail` at the top and then builds remote `sh -c`
-    strings that run under someone else's shell, where it does not hold. A
-    heuristic, and it says so: a `set -o pipefail` reached by sourcing
-    another file is invisible here.
+    Nearest-preceding rather than file-wide, and never below `floor`, which is
+    the enclosing remote script when there is one. A heuristic, and it says so:
+    a `set -o pipefail` reached by sourcing another file is invisible here.
     """
-    for j in range(idx, -1, -1):
+    for j in range(idx, floor - 1, -1):
         if SET_LINE.match(lines[j]):
             return "pipefail" in lines[j]
     return False
@@ -255,10 +277,11 @@ def _pipefail_before(lines, idx):
 def scan_shell(rel, text):
     """Findings in one shell (or shell-carrying YAML) file."""
     lines = text.split("\n")
+    floors = _scope_floors(lines)
     for i, line in enumerate(lines):
         if line.lstrip().startswith("#"):
             continue
-        if SH_PIPE.search(line) and not _pipefail_before(lines, i):
+        if SH_PIPE.search(line) and not _pipefail_before(lines, i, floors[i]):
             yield (SH_PIPE_ID, i + 1)
 
 
