@@ -133,6 +133,12 @@ void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
  * suspects specifically, or -1. True means a backlight was found, in which
  * case everything judged on a dark screen is worth judging again. */
 bool probe_backlight_known(void);
+
+/* Nothing left to find: the pin is known, or the operator said this panel
+ * has no lamp. What the standing "the BACKLIGHT just came on" option is
+ * counted off, and what probe_backlight_retry() refuses on. @req HW-4 */
+bool probe_backlight_settled(void);
+void probe_backlight_set_lampless(bool lampless);
 bool probe_backlight_retry(const char *reason, int hint);
 
 /* The lamp this run has proved, and the level that lights it.

@@ -286,6 +286,27 @@ static int  s_bl_pin = -1;
 static int  s_bl_level = 1;                 /* the level that lights it */
 static bool s_bl_retried;                   /* the loop, bounded */
 
+/* The operator said this glass has no lamp at all. Run-scoped, set once in
+ * stage 4, and the reason it is module state rather than a local: the
+ * backlight is looked for again from four later places, and a skip that only
+ * covers the first one moves the dead end down the run instead of removing
+ * it. @req HW-4 */
+static bool s_bl_lampless;
+
+void probe_backlight_set_lampless(bool lampless)
+{
+    s_bl_lampless = lampless;
+}
+
+/* Is there anything left to find? True once the pin is known, and also when
+ * there was never a lamp to find. Every standing "the BACKLIGHT just came
+ * on" option is counted off this, because an option that cannot do anything
+ * is worse than no option. */
+bool probe_backlight_settled(void)
+{
+    return s_bl_known || s_bl_lampless;
+}
+
 bool probe_backlight_known(void)
 {
     return s_bl_known;
@@ -471,13 +492,28 @@ void probe_backlight_note_driven(const probe_board_t *b)
  * Returns true when a backlight was found, in which case everything judged on
  * a dark screen before now is worth judging again.
  */
-bool probe_backlight_retry(const char *reason, int hint)
+/* The three reasons not to go back at all, each said out loud. Split from
+ * probe_backlight_retry() so the search itself reads as one thing; this is
+ * the whole of "should we". */
+static bool bl_retry_refused(void)
 {
+    /* probe_backlight_retry() is the one way back into find_backlight(), so
+     * this is where "there is no lamp" has to hold: a dark trial on e-paper
+     * is not evidence about a lamp, and the inference that sends every other
+     * run back here does not apply to this one. @req HW-4 */
+    if (s_bl_lampless) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"not going back to the backlight: "
+                    "you said this is an e-paper panel, so there is no lamp to "
+                    "find and a trial that showed nothing says nothing about "
+                    "one. Bringing an EPD panel up is a separate piece of work "
+                    "(HW-23) and this run does not do it.\"}");
+        return true;
+    }
     if (s_bl_known) {
         probe_emitf("{\"t\":\"note\",\"msg\":\"the backlight is already known to "
                     "be on GPIO %d, so there is nothing to go back for\","
                     "\"pin\":%d}", s_bl_pin, s_bl_pin);
-        return false;
+        return true;
     }
     if (s_bl_retried) {
         /* Once. A second pass over the same pins asks the same questions and
@@ -486,6 +522,14 @@ bool probe_backlight_retry(const char *reason, int hint)
         probe_emitf("{\"t\":\"note\",\"msg\":\"the backlight search has already "
                     "been re-run once this session, so it is not run again - "
                     "the pins it would reconsider are the same ones\"}");
+        return true;
+    }
+    return false;
+}
+
+bool probe_backlight_retry(const char *reason, int hint)
+{
+    if (bl_retry_refused()) {
         return false;
     }
 

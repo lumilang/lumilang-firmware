@@ -5708,55 +5708,55 @@
   },
   "probe/main/discover.c::03aaaa11df": {
    "file": "probe/main/discover.c",
-   "line": 1253,
+   "line": 1347,
    "lines": 10,
    "words": 130
   },
   "probe/main/discover.c::0af20ec8d0": {
    "file": "probe/main/discover.c",
-   "line": 437,
+   "line": 566,
    "lines": 15,
    "words": 182
   },
   "probe/main/discover.c::1db61c406b": {
    "file": "probe/main/discover.c",
-   "line": 763,
+   "line": 857,
    "lines": 11,
    "words": 141
   },
   "probe/main/discover.c::38fb59e1ab": {
    "file": "probe/main/discover.c",
-   "line": 490,
+   "line": 109,
    "lines": 11,
    "words": 135
   },
   "probe/main/discover.c::5d8c6be0fa": {
    "file": "probe/main/discover.c",
-   "line": 223,
+   "line": 344,
    "lines": 14,
    "words": 115
   },
   "probe/main/discover.c::639a535219": {
    "file": "probe/main/discover.c",
-   "line": 1081,
+   "line": 1175,
    "lines": 10,
    "words": 115
   },
   "probe/main/discover.c::723a7800f7": {
    "file": "probe/main/discover.c",
-   "line": 308,
+   "line": 435,
    "lines": 8,
    "words": 112
   },
   "probe/main/discover.c::8ad9c0b882": {
    "file": "probe/main/discover.c",
-   "line": 697,
+   "line": 791,
    "lines": 9,
    "words": 111
   },
   "probe/main/discover.c::9a2c0d6d45": {
    "file": "probe/main/discover.c",
-   "line": 82,
+   "line": 203,
    "lines": 9,
    "words": 105
   },
@@ -5774,13 +5774,13 @@
   },
   "probe/main/discover.c::ea22eb18bc": {
    "file": "probe/main/discover.c",
-   "line": 513,
+   "line": 607,
    "lines": 10,
    "words": 113
   },
   "probe/main/discover_backlight.inc::088d759a3e": {
    "file": "probe/main/discover_backlight.inc",
-   "line": 426,
+   "line": 447,
    "lines": 15,
    "words": 179
   },
@@ -5792,7 +5792,7 @@
   },
   "probe/main/discover_backlight.inc::67f691bc82": {
    "file": "probe/main/discover_backlight.inc",
-   "line": 519,
+   "line": 563,
    "lines": 10,
    "words": 125
   },
@@ -5978,19 +5978,19 @@
   },
   "probe/main/logic.c::245555d117": {
    "file": "probe/main/logic.c",
-   "line": 586,
+   "line": 608,
    "lines": 19,
    "words": 215
   },
   "probe/main/logic.h::07eb55e730": {
    "file": "probe/main/logic.h",
-   "line": 91,
+   "line": 112,
    "lines": 14,
    "words": 139
   },
   "probe/main/logic.h::2f1d70bd03": {
    "file": "probe/main/logic.h",
-   "line": 291,
+   "line": 312,
    "lines": 12,
    "words": 136
   },
@@ -6002,37 +6002,37 @@
   },
   "probe/main/logic.h::5cf71ffe9d": {
    "file": "probe/main/logic.h",
-   "line": 306,
+   "line": 327,
    "lines": 15,
    "words": 186
   },
   "probe/main/logic.h::68a5bd3ded": {
    "file": "probe/main/logic.h",
-   "line": 422,
+   "line": 443,
    "lines": 9,
    "words": 116
   },
   "probe/main/logic.h::7deeaca181": {
    "file": "probe/main/logic.h",
-   "line": 367,
+   "line": 388,
    "lines": 10,
    "words": 115
   },
   "probe/main/logic.h::b221b21701": {
    "file": "probe/main/logic.h",
-   "line": 496,
+   "line": 517,
    "lines": 13,
    "words": 160
   },
   "probe/main/logic.h::cfb7e9d2e0": {
    "file": "probe/main/logic.h",
-   "line": 411,
+   "line": 432,
    "lines": 9,
    "words": 113
   },
   "probe/main/logic.h::e1d78f11ae": {
    "file": "probe/main/logic.h",
-   "line": 389,
+   "line": 410,
    "lines": 9,
    "words": 104
   },
@@ -6152,7 +6152,7 @@
   },
   "probe/main/probe.h::0d388cca08": {
    "file": "probe/main/probe.h",
-   "line": 351,
+   "line": 357,
    "lines": 9,
    "words": 125
   },
@@ -6164,13 +6164,13 @@
   },
   "probe/main/probe.h::4accc34cbe": {
    "file": "probe/main/probe.h",
-   "line": 224,
+   "line": 230,
    "lines": 7,
    "words": 101
   },
   "probe/main/probe.h::c244cb4d3e": {
    "file": "probe/main/probe.h",
-   "line": 138,
+   "line": 144,
    "lines": 9,
    "words": 120
   },
@@ -6182,7 +6182,7 @@
   },
   "probe/main/probe.h::d58b21b77c": {
    "file": "probe/main/probe.h",
-   "line": 259,
+   "line": 265,
    "lines": 11,
    "words": 132
   },
@@ -6272,37 +6272,37 @@
   },
   "probe/test/test_replay.py::181be22d7c": {
    "file": "probe/test/test_replay.py",
-   "line": 269,
+   "line": 351,
    "lines": 9,
    "words": 104
   },
   "probe/test/test_replay.py::185a491d4f": {
    "file": "probe/test/test_replay.py",
-   "line": 406,
+   "line": 488,
    "lines": 11,
    "words": 117
   },
   "probe/test/test_replay.py::46674b4b7b": {
    "file": "probe/test/test_replay.py",
-   "line": 175,
+   "line": 257,
    "lines": 15,
    "words": 173
   },
   "probe/test/test_replay.py::5a885fd599": {
    "file": "probe/test/test_replay.py",
-   "line": 104,
+   "line": 186,
    "lines": 9,
    "words": 102
   },
   "probe/test/test_replay.py::bc906fd09e": {
    "file": "probe/test/test_replay.py",
-   "line": 138,
+   "line": 220,
    "lines": 10,
    "words": 138
   },
   "probe/test/test_replay.py::bd57eea3ba": {
    "file": "probe/test/test_replay.py",
-   "line": 440,
+   "line": 522,
    "lines": 13,
    "words": 145
   },
@@ -6536,6 +6536,6 @@
   }
  },
  "gate_words": 100,
- "measured": 4705,
+ "measured": 4723,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

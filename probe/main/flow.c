@@ -72,7 +72,7 @@ static bool fix_orientation(const probe_board_t *b, bool *mx, bool *my)
         /* Recomputed each time round: once the lamp is known the standing
          * option is no longer an honest one to offer, and an option that can
          * no longer do anything is worse than no option. */
-        const size_t ncorners = probe_backlight_known() ? 5 : 6;
+        const size_t ncorners = probe_backlight_settled() ? 5 : 6;
         probe_fill(0x0000);
         probe_mark_corner(0, 0xFFFF);
         int i = probe_ask("panel.corner",

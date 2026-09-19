@@ -304,6 +304,28 @@ bool pl_backlight_admits(const char *state, int mv)
     return pl_backlight_tier(state, mv, -1) != PL_BL_NEVER;
 }
 
+const char *pl_panel_class_name(pl_panel_class_t declared)
+{
+    switch (declared) {
+        case PL_PANEL_LCD:    return "lcd";
+        case PL_PANEL_EPAPER: return "epaper";
+        default:              return "unknown";
+    }
+}
+
+bool pl_panel_class_excludes(pl_panel_class_t declared, pl_bus_t bus)
+{
+    /* i80 and rgb are continuous-refresh parallel LCD interfaces, which no
+     * e-paper panel is. spi is kept whole: an EPD is electrically a plain spi
+     * command/data device (HW-23). The two are named rather than written as
+     * `!= PL_BUS_SPI` because a map whose bus nobody recorded states nothing,
+     * and this excludes on what a file says, never on what it omits. There is
+     * deliberately no mirror rule for a declared LCD - it would drop 3 maps
+     * of 155 and cost a take-back this filter does not have. */
+    return declared == PL_PANEL_EPAPER
+        && (bus == PL_BUS_I80 || bus == PL_BUS_RGB);
+}
+
 bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio)
 {
     if (gpio < 0) {

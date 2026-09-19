@@ -1114,7 +1114,7 @@ static void ask_what_colour(void)
                       round ? "The backlight has been found and the panel "
                               "filled with RED again. What is on it now?"
                             : "The panel was filled with RED. What is on it?",
-                      PROBE_UI_BUTTONS, OPTS, probe_backlight_known() ? 6 : 7,
+                      PROBE_UI_BUTTONS, OPTS, probe_backlight_settled() ? 6 : 7,
                       120000);
         if (i != 6) {
             break;

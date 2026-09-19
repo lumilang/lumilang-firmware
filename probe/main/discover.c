@@ -61,6 +61,127 @@
 #include "discover_boardfile.inc"
 #include "discover_rgb.inc"
 
+/* Safest first. This array is the search order and the report order. */
+static const pl_bl_tier_t BL_ORDER[] = {
+    PL_BL_FREE, PL_BL_PULLED, PL_BL_UNKNOWN, PL_BL_DRIVEN,
+};
+
+/* Every pin worth trying as a backlight, tiered and ranked; returns how
+ * many. Split out of probe_discover() so that "there is no lamp on this
+ * panel" is one decision at one call site rather than a condition threaded
+ * through the collection, the announcement and the search. */
+static int bl_collect(int pins[][MAX_BL], int *n, const char **state,
+                      const int *mv, const probe_pin_reading_t *raw,
+                      uint64_t touch_driven, int bus_sda, int bus_scl)
+{
+    /* Every pin any board has used as a backlight, not only the survivors' -
+     * a candidate can be wrong about the bus and right about the backlight,
+     * and the backlight has to be found first or nothing after it is
+     * visible. */
+    for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT; f++) {
+        if (strcmp(PROBE_PIN_FREQ[f].role, "backlight") != 0) {
+            continue;
+        }
+        int p = PROBE_PIN_FREQ[f].pin;
+        /* Deliberately NOT filtered by spoken_for. A backlight enable is
+         * commonly broken out to a header as well - GPIO21 on the CYD family
+         * is exactly that - so excluding header pins here loses the pin that
+         * makes everything afterwards visible. The header rule is about the
+         * data bus, and a backlight is not the bus. */
+        if (probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)
+            || pl_pin_boot_strap(probe_chip_kind(), p)
+            || (bus_sda >= 0 && (p == bus_sda || p == bus_scl))) {
+            continue;
+        }
+        bl_add(pins, n, p, state[p], mv[p], raw[p].mv_up);
+    }
+    /* Every candidate's backlight, including maps that were ruled out. A map
+     * can be wrong about its bus - or eliminated by a mistaken answer - and
+     * still be right about which pin lights the panel, and without a lit
+     * panel nothing after this can be judged at all. */
+    for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+        const probe_candidate_t *cc = &PROBE_CANDIDATES[i];
+        int p = cc->sig[pl_backlight_slot((pl_bus_t) cc->bus)];
+        if (p < 0 || probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)
+            || pl_pin_boot_strap(probe_chip_kind(), p)) {
+            continue;
+        }
+        /* What must be excluded is a pin something is *driving*, because
+         * driving against it is a short rather than a test - and a mid-rail
+         * pin, which is a divider and cannot be a backlight control.
+         *
+         * Everything else gets a turn, in one order or another, and it has to.
+         * Requiring a pin to measure "free" is what made this search useless
+         * on a real board: 15 of its 20 pins were loaded, the candidate list
+         * came out as exactly the 5 free ones, and GPIO4 - the actual
+         * backlight, named outright by the map that later lit the panel - was
+         * never in it. Then refusing "held_low" did the same thing again, on
+         * the 7" board's GPIO2 and the 2.4" board's GPIO27. */
+        bl_add(pins, n, p, state[p], mv[p], raw[p].mv_up);
+    }
+
+    /* Rank within each tier by how often the corpus has used that pin as a
+     * backlight. Across tiers the order is safety, and likelihood does not
+     * get to overrule it. */
+    int nbl = 0;
+    for (size_t t = 0; t < sizeof(BL_ORDER) / sizeof(BL_ORDER[0]); t++) {
+        bl_rank(pins[BL_ORDER[t]], n[BL_ORDER[t]]);
+        nbl += n[BL_ORDER[t]];
+    }
+    return nbl;
+}
+
+/* What kind of display is on the desk, asked because nothing here can
+ * measure it: e-paper glass and unlit LCD glass read the same. The answer is
+ * recorded as a transcript fact whatever it is, including a timeout, so a
+ * later reader and probe/test/test_replay.py can both see what was declared
+ * and that a person declared it. @req HW-4 */
+static pl_panel_class_t ask_panel_class(void)
+{
+    static const probe_option_t PANELQ[] = {
+        {"lcd",    "Backlit LCD - there is a lamp behind the glass"},
+        {"epaper", "E-paper / e-ink - no lamp, the image stays without power"},
+        {"unsure", "Not sure"},
+    };
+    int pick = probe_ask("board.panel_class",
+                         "What kind of display is attached? Nothing here can "
+                         "measure this, and it decides whether there is a "
+                         "backlight to look for at all",
+                         PROBE_UI_BUTTONS, PANELQ,
+                         sizeof(PANELQ) / sizeof(PANELQ[0]), 60000);
+    pl_panel_class_t declared = (pick == 0) ? PL_PANEL_LCD
+                              : (pick == 1) ? PL_PANEL_EPAPER
+                              : PL_PANEL_UNKNOWN;
+    probe_emitf("{\"t\":\"panel_class\",\"declared\":\"%s\",\"source\":"
+                "\"operator\",\"asked\":\"board.panel_class\"}",
+                pl_panel_class_name(declared));
+    return declared;
+}
+
+/* Drop the maps the declared class rules out, and say how many and why. A
+ * no-op when nobody said, which is what a timeout produces. @req HW-4 */
+static void cut_by_panel_class(pl_panel_class_t declared, int *score)
+{
+    int cut = 0;
+    for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
+        const probe_candidate_t *c = &PROBE_CANDIDATES[i];
+        if (score[i] >= 0 && pl_panel_class_excludes(declared,
+                                                     (pl_bus_t) c->bus)) {
+            score[i] = -1;
+            cut++;
+        }
+    }
+    if (cut) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"%d candidate(s) are on a "
+                    "parallel bus no e-paper panel uses, so they cannot be "
+                    "what you described and are not worth an operator's time. "
+                    "Only that positive fact excludes here - every spi map is "
+                    "kept, including the ones that never recorded whether "
+                    "they have a BUSY line\",\"class\":\"%s\"}",
+                    cut, pl_panel_class_name(declared));
+    }
+}
+
 bool probe_discover(void)
 {
     if (PROBE_CANDIDATE_COUNT == 0) {
@@ -290,6 +411,12 @@ bool probe_discover(void)
         }
     }
 
+    /* And the panel itself, which is the other thing only a person can see.
+     * Asked here, beside board.touch, because it is the same kind of
+     * question and because everything it changes comes after it. */
+    pl_panel_class_t panel_class = ask_panel_class();
+    probe_backlight_set_lampless(panel_class == PL_PANEL_EPAPER);
+
     /* Static, not stack. These are ~1.2 kB between them and this function
      * then calls down into the ask machinery, which needs a kilobyte of its
      * own for one line of JSON. A task stack is the wrong place for either. */
@@ -377,6 +504,8 @@ bool probe_discover(void)
             n_reported++;
         }
     }
+    cut_by_panel_class(panel_class, score);
+
     /* 2a - what the board file already settles.
      *
      * A candidate on a different bus, or declaring a different panel, is not a
@@ -451,63 +580,28 @@ bool probe_discover(void)
      * the pin the search had thrown away. See the long note in logic.h. */
     static int bl_tier_pins[PL_BL_FREE + 1][MAX_BL];
     int bl_tier_n[PL_BL_FREE + 1] = {0};
-    /* Safest first. This array is the search order and the report order. */
-    static const pl_bl_tier_t BL_ORDER[] = {
-        PL_BL_FREE, PL_BL_PULLED, PL_BL_UNKNOWN, PL_BL_DRIVEN,
-    };
-    /* Every pin any board has used as a backlight, not only the survivors' -
-     * a candidate can be wrong about the bus and right about the backlight,
-     * and the backlight has to be found first or nothing after it is
-     * visible. */
-    for (size_t f = 0; f < PROBE_PIN_FREQ_COUNT; f++) {
-        if (strcmp(PROBE_PIN_FREQ[f].role, "backlight") != 0) {
-            continue;
-        }
-        int p = PROBE_PIN_FREQ[f].pin;
-        /* Deliberately NOT filtered by spoken_for. A backlight enable is
-         * commonly broken out to a header as well - GPIO21 on the CYD family
-         * is exactly that - so excluding header pins here loses the pin that
-         * makes everything afterwards visible. The header rule is about the
-         * data bus, and a backlight is not the bus. */
-        if (probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)
-            || pl_pin_boot_strap(probe_chip_kind(), p)
-            || (bus_sda >= 0 && (p == bus_sda || p == bus_scl))) {
-            continue;
-        }
-        bl_add(bl_tier_pins, bl_tier_n, p, state[p], mv[p], raw[p].mv_up);
-    }
-    /* Every candidate's backlight, including maps that were ruled out. A map
-     * can be wrong about its bus - or eliminated by a mistaken answer - and
-     * still be right about which pin lights the panel, and without a lit
-     * panel nothing after this can be judged at all. */
-    for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
-        const probe_candidate_t *cc = &PROBE_CANDIDATES[i];
-        int p = cc->sig[pl_backlight_slot((pl_bus_t) cc->bus)];
-        if (p < 0 || probe_pin_is_dangerous(p) || (touch_driven >> p & 1ULL)
-            || pl_pin_boot_strap(probe_chip_kind(), p)) {
-            continue;
-        }
-        /* What must be excluded is a pin something is *driving*, because
-         * driving against it is a short rather than a test - and a mid-rail
-         * pin, which is a divider and cannot be a backlight control.
-         *
-         * Everything else gets a turn, in one order or another, and it has to.
-         * Requiring a pin to measure "free" is what made this search useless
-         * on a real board: 15 of its 20 pins were loaded, the candidate list
-         * came out as exactly the 5 free ones, and GPIO4 - the actual
-         * backlight, named outright by the map that later lit the panel - was
-         * never in it. Then refusing "held_low" did the same thing again, on
-         * the 7" board's GPIO2 and the 2.4" board's GPIO27. */
-        bl_add(bl_tier_pins, bl_tier_n, p, state[p], mv[p], raw[p].mv_up);
-    }
-
-    /* Rank within each tier by how often the corpus has used that pin as a
-     * backlight. Across tiers the order is safety, and likelihood does not
-     * get to overrule it. */
+    /* An e-paper panel has no lamp, so the whole of this phase - the
+     * candidates, the announcement and the halving search - has nothing to
+     * find, and driving pins for it is cost and risk against a fact the run
+     * already holds. Said in the transcript rather than done silently. */
     int nbl = 0;
-    for (size_t t = 0; t < sizeof(BL_ORDER) / sizeof(BL_ORDER[0]); t++) {
-        bl_rank(bl_tier_pins[BL_ORDER[t]], bl_tier_n[BL_ORDER[t]]);
-        nbl += bl_tier_n[BL_ORDER[t]];
+    if (panel_class == PL_PANEL_EPAPER) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"you said this is an e-paper "
+                    "panel, so there is no backlight to find and the search "
+                    "is skipped - no pin is driven looking for a lamp this "
+                    "glass does not have, and nothing below asks whether the "
+                    "screen is glowing\"}");
+        /* Said here rather than left to be inferred from a run that ends
+         * without a verdict: skipping a search that could not have worked is
+         * not the same as being able to bring this panel up. @req HW-4 */
+        probe_emitf("{\"t\":\"note\",\"msg\":\"this run will still probably "
+                    "not identify an e-paper board. An EPD panel is "
+                    "write-only, holds its last image and takes seconds to "
+                    "redraw, and none of the bring-up below accounts for that "
+                    "yet - that is HW-23, and it is not done.\"}");
+    } else {
+        nbl = bl_collect(bl_tier_pins, bl_tier_n, state, mv, raw,
+                         touch_driven, bus_sda, bus_scl);
     }
 
     /* What the board file already knows.
@@ -522,7 +616,7 @@ bool probe_discover(void)
      * other pins in both polarities. */
     int bl_hint = -1;
     const char *bl_hint_id = NULL;
-    if (matched) {
+    if (matched && panel_class != PL_PANEL_EPAPER) {
         int p = matched->sig[pl_backlight_slot((pl_bus_t) matched->bus)];
         if (p >= 0 && p <= 48 && !probe_pin_is_dangerous(p)
             && pl_backlight_tier(state[p], mv[p], raw[p].mv_up) != PL_BL_NEVER) {
@@ -864,7 +958,7 @@ rank_again:
         {"backlight", "The BACKLIGHT just came on - the screen lit up"},
     };
     /* 7 questions, or 8 while there is still a lamp to find. */
-    size_t nsaw = s_bl_known ? 7 : 8;
+    size_t nsaw = probe_backlight_settled() ? 7 : 8;
     /* Whether anything is lighting the panel while these maps are judged. If
      * it is not, a "nothing" answer is about the lamp and not about the map. */
     bool lamp_known = (backlight >= 0);

@@ -39,6 +39,27 @@ typedef enum {
  * every SPI board drove its reset line and never its backlight. */
 int pl_backlight_slot(pl_bus_t bus);
 
+/* What the operator says is on the desk. @req HW-4
+ *
+ * The one thing no instrument here reaches: unlit glass and e-paper glass
+ * measure the same. PL_PANEL_UNKNOWN is the default, the timeout and the
+ * "not sure" answer, and means behave as though nobody said anything. */
+typedef enum {
+    PL_PANEL_UNKNOWN = 0,
+    PL_PANEL_LCD     = 1,   /* backlit: a lamp exists to find */
+    PL_PANEL_EPAPER  = 2,   /* e-paper: no lamp exists to find */
+} pl_panel_class_t;
+
+/* The name a report and a recorded run use for a class. Never NULL. */
+const char *pl_panel_class_name(pl_panel_class_t declared);
+
+/* Drop this candidate map, given what the operator declared?
+ *
+ * Excludes only on a fact somebody wrote down, never on missing data, and
+ * only in the e-paper direction - the reasoning, including why there is no
+ * mirror rule, is at the definition. @req HW-4 */
+bool pl_panel_class_excludes(pl_panel_class_t declared, pl_bus_t bus);
+
 /* One step of the halving search.
  *
  * Given the current bounds and whether the driven half responded, produce the
