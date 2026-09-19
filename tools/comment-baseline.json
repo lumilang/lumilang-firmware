@@ -530,7 +530,7 @@
   },
   "lumilang/lumilangcheck.py::21745ef2a4": {
    "file": "lumilang/lumilangcheck.py",
-   "line": 996,
+   "line": 999,
    "lines": 31,
    "words": 340
   },
@@ -554,19 +554,19 @@
   },
   "lumilang/render_harness/render_harness.c::810c8fae3a": {
    "file": "lumilang/render_harness/render_harness.c",
-   "line": 257,
+   "line": 263,
    "lines": 14,
    "words": 158
   },
   "lumilang/render_harness/render_harness.c::a7e2262cee": {
    "file": "lumilang/render_harness/render_harness.c",
-   "line": 238,
+   "line": 244,
    "lines": 15,
    "words": 185
   },
   "lumilang/render_harness/render_harness.c::b9b0a689d7": {
    "file": "lumilang/render_harness/render_harness.c",
-   "line": 279,
+   "line": 285,
    "lines": 38,
    "words": 377
   },
@@ -1364,7 +1364,7 @@
   },
   "panel/main/lumilang.c::dd13c0002f": {
    "file": "panel/main/lumilang.c",
-   "line": 839,
+   "line": 868,
    "lines": 11,
    "words": 126
   },
@@ -1442,7 +1442,7 @@
   },
   "panel/main/lumilang_build.inc::10ce4b3531": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 1225,
+   "line": 1264,
    "lines": 10,
    "words": 115
   },
@@ -1466,7 +1466,7 @@
   },
   "panel/main/lumilang_build.inc::a3ba954ddc": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 683,
+   "line": 722,
    "lines": 16,
    "words": 162
   },
@@ -1514,31 +1514,31 @@
   },
   "panel/main/lumilang_style.inc::098fdffda5": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 297,
+   "line": 304,
    "lines": 11,
    "words": 128
   },
   "panel/main/lumilang_style.inc::47db4f4c39": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 1021,
+   "line": 1065,
    "lines": 22,
    "words": 187
   },
   "panel/main/lumilang_style.inc::5131464516": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 358,
+   "line": 365,
    "lines": 9,
    "words": 112
   },
   "panel/main/lumilang_style.inc::87647f894e": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 803,
+   "line": 847,
    "lines": 26,
    "words": 307
   },
   "panel/main/lumilang_style.inc::a201879043": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 275,
+   "line": 282,
    "lines": 9,
    "words": 117
   },
@@ -1550,7 +1550,7 @@
   },
   "panel/main/lumilang_style.inc::cee1b31f17": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 323,
+   "line": 330,
    "lines": 12,
    "words": 124
   },
@@ -3866,79 +3866,79 @@
   },
   "plugin/host/harness.py::08ae5adb37": {
    "file": "plugin/host/harness.py",
-   "line": 78,
+   "line": 79,
    "lines": 7,
    "words": 103
   },
   "plugin/host/harness.py::3e192fa277": {
    "file": "plugin/host/harness.py",
-   "line": 451,
+   "line": 495,
    "lines": 13,
    "words": 149
   },
   "plugin/host/harness.py::50d46db654": {
    "file": "plugin/host/harness.py",
-   "line": 1074,
+   "line": 1118,
    "lines": 15,
    "words": 172
   },
   "plugin/host/harness.py::592ae262c8": {
    "file": "plugin/host/harness.py",
-   "line": 115,
+   "line": 116,
    "lines": 14,
    "words": 172
   },
   "plugin/host/harness.py::6862f45442": {
    "file": "plugin/host/harness.py",
-   "line": 536,
+   "line": 580,
    "lines": 18,
    "words": 139
   },
   "plugin/host/harness.py::71142dc547": {
    "file": "plugin/host/harness.py",
-   "line": 612,
+   "line": 656,
    "lines": 17,
    "words": 146
   },
   "plugin/host/harness.py::729f2daea4": {
    "file": "plugin/host/harness.py",
-   "line": 302,
+   "line": 340,
    "lines": 10,
    "words": 115
   },
   "plugin/host/harness.py::9130690ce8": {
    "file": "plugin/host/harness.py",
-   "line": 1422,
+   "line": 1466,
    "lines": 9,
    "words": 112
   },
   "plugin/host/harness.py::945e809fcd": {
    "file": "plugin/host/harness.py",
-   "line": 156,
+   "line": 157,
    "lines": 9,
    "words": 109
   },
   "plugin/host/harness.py::d526ca3b35": {
    "file": "plugin/host/harness.py",
-   "line": 387,
+   "line": 431,
    "lines": 17,
    "words": 188
   },
   "plugin/host/harness.py::e4718b84f1": {
    "file": "plugin/host/harness.py",
-   "line": 1092,
+   "line": 1136,
    "lines": 16,
    "words": 200
   },
   "plugin/host/harness.py::ed9dd5ce36": {
    "file": "plugin/host/harness.py",
-   "line": 374,
+   "line": 418,
    "lines": 11,
    "words": 114
   },
   "plugin/host/harness.py::f3e922dde5": {
    "file": "plugin/host/harness.py",
-   "line": 723,
+   "line": 767,
    "lines": 10,
    "words": 102
   },
@@ -4346,79 +4346,79 @@
   },
   "plugin/plugc.py::045f40fb4f": {
    "file": "plugin/plugc.py",
-   "line": 802,
+   "line": 829,
    "lines": 8,
    "words": 102
   },
   "plugin/plugc.py::117e35ebe0": {
    "file": "plugin/plugc.py",
-   "line": 585,
+   "line": 612,
    "lines": 27,
    "words": 297
   },
   "plugin/plugc.py::11bb31c6a5": {
    "file": "plugin/plugc.py",
-   "line": 1247,
+   "line": 1274,
    "lines": 28,
    "words": 270
   },
   "plugin/plugc.py::25ff61bfda": {
    "file": "plugin/plugc.py",
-   "line": 2626,
+   "line": 2653,
    "lines": 15,
    "words": 154
   },
   "plugin/plugc.py::69178bf0ab": {
    "file": "plugin/plugc.py",
-   "line": 2032,
+   "line": 2059,
    "lines": 24,
    "words": 262
   },
   "plugin/plugc.py::6942c2e107": {
    "file": "plugin/plugc.py",
-   "line": 474,
+   "line": 501,
    "lines": 26,
    "words": 255
   },
   "plugin/plugc.py::6cce459fd3": {
    "file": "plugin/plugc.py",
-   "line": 729,
+   "line": 756,
    "lines": 16,
    "words": 158
   },
   "plugin/plugc.py::8e2b1511b8": {
    "file": "plugin/plugc.py",
-   "line": 2402,
+   "line": 2429,
    "lines": 12,
    "words": 101
   },
   "plugin/plugc.py::9045787d6d": {
    "file": "plugin/plugc.py",
-   "line": 832,
+   "line": 859,
    "lines": 24,
    "words": 258
   },
   "plugin/plugc.py::94cf87630c": {
    "file": "plugin/plugc.py",
-   "line": 758,
+   "line": 785,
    "lines": 29,
    "words": 358
   },
   "plugin/plugc.py::c21ead90c1": {
    "file": "plugin/plugc.py",
-   "line": 2458,
+   "line": 2485,
    "lines": 23,
    "words": 194
   },
   "plugin/plugc.py::c3043291e7": {
    "file": "plugin/plugc.py",
-   "line": 1686,
+   "line": 1713,
    "lines": 26,
    "words": 231
   },
   "plugin/plugc.py::ed3f9a4991": {
    "file": "plugin/plugc.py",
-   "line": 1121,
+   "line": 1148,
    "lines": 9,
    "words": 107
   },
@@ -5780,19 +5780,19 @@
   },
   "probe/main/discover_backlight.inc::088d759a3e": {
    "file": "probe/main/discover_backlight.inc",
-   "line": 382,
+   "line": 426,
    "lines": 15,
    "words": 179
   },
   "probe/main/discover_backlight.inc::52807044e0": {
    "file": "probe/main/discover_backlight.inc",
-   "line": 219,
+   "line": 263,
    "lines": 17,
    "words": 178
   },
   "probe/main/discover_backlight.inc::67f691bc82": {
    "file": "probe/main/discover_backlight.inc",
-   "line": 475,
+   "line": 519,
    "lines": 10,
    "words": 125
   },
@@ -5810,7 +5810,7 @@
   },
   "probe/main/discover_drive.inc::1aa6462848": {
    "file": "probe/main/discover_drive.inc",
-   "line": 90,
+   "line": 124,
    "lines": 24,
    "words": 292
   },
@@ -5822,7 +5822,7 @@
   },
   "probe/main/discover_drive.inc::964c048533": {
    "file": "probe/main/discover_drive.inc",
-   "line": 223,
+   "line": 247,
    "lines": 14,
    "words": 180
   },
@@ -5900,19 +5900,19 @@
   },
   "probe/main/display.c::131b9c4377": {
    "file": "probe/main/display.c",
-   "line": 70,
+   "line": 73,
    "lines": 10,
    "words": 108
   },
   "probe/main/display.c::2847fd5303": {
    "file": "probe/main/display.c",
-   "line": 428,
+   "line": 433,
    "lines": 22,
    "words": 233
   },
   "probe/main/display.c::54baccdf52": {
    "file": "probe/main/display.c",
-   "line": 523,
+   "line": 625,
    "lines": 10,
    "words": 102
   },
@@ -5924,31 +5924,31 @@
   },
   "probe/main/display.c::a565134e3c": {
    "file": "probe/main/display.c",
-   "line": 118,
+   "line": 121,
    "lines": 10,
    "words": 124
   },
   "probe/main/display.c::b91d0e094e": {
    "file": "probe/main/display.c",
-   "line": 1569,
+   "line": 1635,
    "lines": 19,
    "words": 164
   },
   "probe/main/display.c::e881e5fbf0": {
    "file": "probe/main/display.c",
-   "line": 309,
+   "line": 312,
    "lines": 22,
    "words": 225
   },
   "probe/main/display.c::f3c544edb1": {
    "file": "probe/main/display.c",
-   "line": 257,
+   "line": 260,
    "lines": 10,
    "words": 124
   },
   "probe/main/display.c::f9b24e7d0e": {
    "file": "probe/main/display.c",
-   "line": 1497,
+   "line": 1563,
    "lines": 14,
    "words": 156
   },
@@ -5978,19 +5978,19 @@
   },
   "probe/main/logic.c::245555d117": {
    "file": "probe/main/logic.c",
-   "line": 510,
+   "line": 586,
    "lines": 19,
    "words": 215
   },
   "probe/main/logic.h::07eb55e730": {
    "file": "probe/main/logic.h",
-   "line": 75,
+   "line": 91,
    "lines": 14,
    "words": 139
   },
   "probe/main/logic.h::2f1d70bd03": {
    "file": "probe/main/logic.h",
-   "line": 252,
+   "line": 291,
    "lines": 12,
    "words": 136
   },
@@ -6002,37 +6002,37 @@
   },
   "probe/main/logic.h::5cf71ffe9d": {
    "file": "probe/main/logic.h",
-   "line": 267,
+   "line": 306,
    "lines": 15,
    "words": 186
   },
   "probe/main/logic.h::68a5bd3ded": {
    "file": "probe/main/logic.h",
-   "line": 383,
+   "line": 422,
    "lines": 9,
    "words": 116
   },
   "probe/main/logic.h::7deeaca181": {
    "file": "probe/main/logic.h",
-   "line": 328,
+   "line": 367,
    "lines": 10,
    "words": 115
   },
   "probe/main/logic.h::b221b21701": {
    "file": "probe/main/logic.h",
-   "line": 457,
+   "line": 496,
    "lines": 13,
    "words": 160
   },
   "probe/main/logic.h::cfb7e9d2e0": {
    "file": "probe/main/logic.h",
-   "line": 372,
+   "line": 411,
    "lines": 9,
    "words": 113
   },
   "probe/main/logic.h::e1d78f11ae": {
    "file": "probe/main/logic.h",
-   "line": 350,
+   "line": 389,
    "lines": 9,
    "words": 104
   },
@@ -6056,19 +6056,19 @@
   },
   "probe/main/pinchar.c::6b8e7ed48a": {
    "file": "probe/main/pinchar.c",
-   "line": 731,
+   "line": 730,
    "lines": 26,
    "words": 267
   },
   "probe/main/pinchar.c::7f5aad8530": {
    "file": "probe/main/pinchar.c",
-   "line": 536,
+   "line": 535,
    "lines": 14,
    "words": 124
   },
   "probe/main/pinchar.c::8acfd384a6": {
    "file": "probe/main/pinchar.c",
-   "line": 864,
+   "line": 863,
    "lines": 9,
    "words": 108
   },
@@ -6086,19 +6086,19 @@
   },
   "probe/main/pinchar.c::b6f5045ce0": {
    "file": "probe/main/pinchar.c",
-   "line": 720,
+   "line": 719,
    "lines": 11,
    "words": 115
   },
   "probe/main/pinchar.c::da98622eb5": {
    "file": "probe/main/pinchar.c",
-   "line": 446,
+   "line": 445,
    "lines": 20,
    "words": 222
   },
   "probe/main/pins.c::3b576fec84": {
    "file": "probe/main/pins.c",
-   "line": 522,
+   "line": 521,
    "lines": 21,
    "words": 217
   },
@@ -6110,19 +6110,19 @@
   },
   "probe/main/pins.c::b245b38b11": {
    "file": "probe/main/pins.c",
-   "line": 888,
+   "line": 887,
    "lines": 23,
    "words": 256
   },
   "probe/main/pins.c::b64d557c04": {
    "file": "probe/main/pins.c",
-   "line": 314,
+   "line": 313,
    "lines": 14,
    "words": 132
   },
   "probe/main/pins.c::cf2df3ea19": {
    "file": "probe/main/pins.c",
-   "line": 1002,
+   "line": 1010,
    "lines": 16,
    "words": 200
   },
@@ -6140,7 +6140,7 @@
   },
   "probe/main/pins.c::f4fed8e200": {
    "file": "probe/main/pins.c",
-   "line": 375,
+   "line": 374,
    "lines": 10,
    "words": 101
   },
@@ -6194,7 +6194,7 @@
   },
   "probe/main/probe_main.c::63928e4dd2": {
    "file": "probe/main/probe_main.c",
-   "line": 529,
+   "line": 536,
    "lines": 9,
    "words": 112
   },
@@ -6224,85 +6224,85 @@
   },
   "probe/test/test_logic.c::34cc478d06": {
    "file": "probe/test/test_logic.c",
-   "line": 490,
+   "line": 633,
    "lines": 11,
    "words": 115
   },
   "probe/test/test_logic.c::5636e0a34d": {
    "file": "probe/test/test_logic.c",
-   "line": 1083,
+   "line": 1226,
    "lines": 12,
    "words": 146
   },
   "probe/test/test_logic.c::5d80201bf5": {
    "file": "probe/test/test_logic.c",
-   "line": 350,
+   "line": 493,
    "lines": 8,
    "words": 103
   },
   "probe/test/test_logic.c::ab7a672fb6": {
    "file": "probe/test/test_logic.c",
-   "line": 196,
+   "line": 339,
    "lines": 15,
    "words": 175
   },
   "probe/test/test_logic.c::bdc41e5538": {
    "file": "probe/test/test_logic.c",
-   "line": 838,
+   "line": 981,
    "lines": 11,
    "words": 122
   },
   "probe/test/test_logic.c::c4208deaa2": {
    "file": "probe/test/test_logic.c",
-   "line": 929,
+   "line": 1072,
    "lines": 9,
    "words": 107
   },
   "probe/test/test_logic.c::c43bf8cc07": {
    "file": "probe/test/test_logic.c",
-   "line": 854,
+   "line": 997,
    "lines": 9,
    "words": 102
   },
   "probe/test/test_logic.c::f78b25f4ad": {
    "file": "probe/test/test_logic.c",
-   "line": 643,
+   "line": 786,
    "lines": 12,
    "words": 140
   },
   "probe/test/test_replay.py::181be22d7c": {
    "file": "probe/test/test_replay.py",
-   "line": 213,
+   "line": 269,
    "lines": 9,
    "words": 104
   },
   "probe/test/test_replay.py::185a491d4f": {
    "file": "probe/test/test_replay.py",
-   "line": 350,
+   "line": 406,
    "lines": 11,
    "words": 117
   },
   "probe/test/test_replay.py::46674b4b7b": {
    "file": "probe/test/test_replay.py",
-   "line": 119,
+   "line": 175,
    "lines": 15,
    "words": 173
   },
   "probe/test/test_replay.py::5a885fd599": {
    "file": "probe/test/test_replay.py",
-   "line": 43,
+   "line": 104,
    "lines": 9,
    "words": 102
   },
   "probe/test/test_replay.py::bc906fd09e": {
    "file": "probe/test/test_replay.py",
-   "line": 82,
+   "line": 138,
    "lines": 10,
    "words": 138
   },
   "probe/test/test_replay.py::bd57eea3ba": {
    "file": "probe/test/test_replay.py",
-   "line": 384,
+   "line": 440,
    "lines": 13,
    "words": 145
   },
@@ -6524,15 +6524,9 @@
   },
   "tools/wasmsim/wasmsim.py::2601e3fab5": {
    "file": "tools/wasmsim/wasmsim.py",
-   "line": 540,
+   "line": 532,
    "lines": 16,
    "words": 149
-  },
-  "tools/wasmsim/wasmsim.py::5d6c39f779": {
-   "file": "tools/wasmsim/wasmsim.py",
-   "line": 499,
-   "lines": 10,
-   "words": 122
   },
   "tools/wasmsim/wasmsim.py::7b524eaab8": {
    "file": "tools/wasmsim/wasmsim.py",
@@ -6542,6 +6536,6 @@
   }
  },
  "gate_words": 100,
- "measured": 4653,
+ "measured": 4705,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
