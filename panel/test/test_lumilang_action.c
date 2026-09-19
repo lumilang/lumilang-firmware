@@ -755,6 +755,40 @@ static void a_route_takes_its_points_from_the_layout(void)
     ok_eq(lumilang_route_refresh(), 0, "and that route is dropped, not drawn");
 }
 
+/* @req UI-38 - a trend keeps the readings and draws them against the live
+ * box: 4 samples in a 100x100 line, 0..100, so the newest sample sits on the
+ * right edge at the height its value maps to, and one patch shifts the ring
+ * by exactly one place. The path accessor reads the drawn polyline, which is
+ * what a person would see. */
+static const char *TREND_DOC =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"line\",\"id\":\"tr\",\"w\":100,\"h\":100,"
+    "\"trend\":{\"value\":{\"$\":\"v\"},\"count\":4,\"min\":0,\"max\":100}}]}}";
+
+static void a_trend_keeps_the_readings_and_draws_them(void)
+{
+    world();
+    ok_eq(render(TREND_DOC, "{\"v\":0}"), ESP_OK, "a trend line renders");
+    lv_obj_t *l = by_id(probe, "tr");
+    int32_t x = -1, y = -1;
+    ok_eq(lumilang_line_flow_point(l, 0, &x, &y) && x == 0 && y == 100, 1,
+          "the oldest sample is at the left edge, 0 at the bottom");
+    ok_eq(lumilang_line_flow_point(l, 1000, &x, &y) && x == 100 && y == 100, 1,
+          "and the newest is at the right edge, still at the bottom");
+
+    /* A document that ARRIVES at 100 starts flat at 100 rather than spiking
+     * from zero: the ring is seeded with the reading it came with. (Appending
+     * a sample is the patch path, which this tier cannot reach -
+     * lumilang_render_into() is the sheet path and never records one; the
+     * shifting itself is plugin/host/render/test_trend_history.py.) */
+    ok_eq(render(TREND_DOC, "{\"v\":100}"), ESP_OK, "the same document at a new reading renders");
+    l = by_id(probe, "tr");
+    ok_eq(lumilang_line_flow_point(l, 0, &x, &y) && y == 0, 1,
+          "its oldest sample is at the top too - seeded, not spiking from zero");
+    ok_eq(lumilang_line_flow_point(l, 1000, &x, &y) && y == 0, 1,
+          "and so is its newest");
+}
+
 int main(void)
 {
     /* Set before the first lumilang_* call, as in test_lumilang_algo.c:
@@ -765,6 +799,7 @@ int main(void)
     the_verbs_a_widget_carries();
     flow_dots_are_spaced_by_length();
     a_route_takes_its_points_from_the_layout();
+    a_trend_keeps_the_readings_and_draws_them();
     a_hold_is_registered_once();
     a_note_travels_to_the_widget();
     a_nav_becomes_a_prefixed_verb();
