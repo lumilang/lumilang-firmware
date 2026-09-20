@@ -1,0 +1,449 @@
+/* @req UI-42
+ *
+ * panel/main/lumilang_expr.inc's compiler and evaluator, asked directly:
+ *
+ *     python3 panel/test/test_lumilang_expr.py
+ *
+ * Names no `lv_*`/`LV_*` symbol (UI-20): lumiexpr_compile()/lumiexpr_eval() need
+ * no document, state or LVGL object. Links lumilang.c only because
+ * lumilang_expr.inc is one of its amalgamation parts; lumilang.c itself pulls in
+ * lvmock/lvgl.h through lumilang_cc.py's include path.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_log.h"
+#include "lumilang.h"
+
+static int fails, checks;
+
+static void ok(int cond, const char *what)
+{
+    checks++;
+    if (!cond) {
+        fails++;
+        printf("  FAIL  %s\n", what);
+    }
+}
+
+static void ok_near(double got, double want, double tol, const char *what)
+{
+    checks++;
+    if (got < want - tol || got > want + tol) {
+        fails++;
+        printf("  FAIL  %s (got %.6f, want %.6f +/- %.6f)\n", what, got, want, tol);
+    }
+}
+
+/* No named bindings needed for most cases; this one supplies a tiny table
+ * so the "named binding" and "unresolved name" paths both get exercised. */
+typedef struct { const char *name; double value; } fixture_var_t;
+
+static double lookup_fixture(void *user, const char *name, unsigned len, bool *found)
+{
+    const fixture_var_t *vars = (const fixture_var_t *) user;
+    for (int i = 0; vars[i].name; i++) {
+        if (strlen(vars[i].name) == len && !strncmp(vars[i].name, name, len)) {
+            *found = true;
+            return vars[i].value;
+        }
+    }
+    *found = false;
+    return 0.0;
+}
+
+/* mm_to_px() (lumilang_layout.inc) is `static` - internal linkage, invisible
+ * across the translation-unit boundary this test file has from lumilang.c,
+ * even though both link into one binary. The same black-box shape
+ * test_lumilang_algo.c's own header describes ("nothing is #included that
+ * lumilang.c did not choose to publish"): rather than expose an internal
+ * helper just for a test, restate its OWN documented rounding rule
+ * ("rounded UP past a slack, so a stated floor is never under it",
+ * lumilang_layout.inc) and check the evaluator agrees with it. */
+static int32_t expected_mm_to_px(double mm, int dpi)
+{
+    double px = mm * dpi / 25.4;
+    int32_t down = (int32_t) px;
+    return (px - down <= 0.05) ? down : down + 1;
+}
+
+static double eval_str_tick(const char *src, int32_t i, int32_t total, uint32_t tick,
+                            lumiexpr_lookup_fn lookup, void *user)
+{
+    lumiexpr_t e;
+    lumiexpr_err_t err = lumiexpr_compile(src, strlen(src), &e);
+    if (err != LUMIEXPR_OK) {
+        printf("  compile of \"%s\" failed unexpectedly: %s\n", src, lumiexpr_strerror(err));
+        fails++;
+        checks++;
+        return 0.0;
+    }
+    return lumiexpr_eval(&e, i, total, tick, lookup, user);
+}
+
+/* Every other test in this file has nothing to do with the render clock;
+ * this wrapper keeps them all reading as they did before `tick` existed. */
+static double eval_str(const char *src, int32_t i, int32_t total,
+                       lumiexpr_lookup_fn lookup, void *user)
+{
+    return eval_str_tick(src, i, total, 0, lookup, user);
+}
+
+/* --------------------------------------------------------- arithmetic --- */
+
+static void arithmetic(void)
+{
+    ok_near(eval_str("2 + 3 * 4", 0, 0, NULL, NULL), 14.0, 1e-9, "precedence: + binds looser than *");
+    ok_near(eval_str("(2 + 3) * 4", 0, 0, NULL, NULL), 20.0, 1e-9, "parens override precedence");
+    ok_near(eval_str("7 % 3", 0, 0, NULL, NULL), 1.0, 1e-9, "mod");
+    ok_near(eval_str("-5 + 2", 0, 0, NULL, NULL), -3.0, 1e-9, "unary minus");
+    ok_near(eval_str("10 / 4", 0, 0, NULL, NULL), 2.5, 1e-9, "division is real, not integer");
+    ok_near(eval_str("10 / 0", 0, 0, NULL, NULL), 0.0, 1e-9, "division by zero is defined: 0.0, not a crash");
+    ok_near(eval_str("10 % 0", 0, 0, NULL, NULL), 0.0, 1e-9, "modulo by zero is defined: 0.0");
+}
+
+/* ------------------------------------------------------- comparisons ---- */
+
+static void comparisons(void)
+{
+    ok_near(eval_str("3 == 3", 0, 0, NULL, NULL), 1.0, 1e-9, "==");
+    ok_near(eval_str("3 == 4", 0, 0, NULL, NULL), 0.0, 1e-9, "== false");
+    ok_near(eval_str("3 != 4", 0, 0, NULL, NULL), 1.0, 1e-9, "!=");
+    ok_near(eval_str("3 < 4", 0, 0, NULL, NULL), 1.0, 1e-9, "<");
+    ok_near(eval_str("4 > 3", 0, 0, NULL, NULL), 1.0, 1e-9, ">");
+    ok_near(eval_str("3 <= 3", 0, 0, NULL, NULL), 1.0, 1e-9, "<=");
+    ok_near(eval_str("3 >= 4", 0, 0, NULL, NULL), 0.0, 1e-9, ">=");
+}
+
+/* The chain the brief names directly: mod -> comparison -> ternary. */
+static void precedence_chain(void)
+{
+    for (int idx = 0; idx < 10; idx++) {
+        double want = (idx % 5 == 0) ? 100.0 : 1.0;
+        double got = eval_str("i % 5 == 0 ? 100 : 1", idx, 0, NULL, NULL);
+        char what[64];
+        snprintf(what, sizeof(what), "i%%5==0?100:1 at i=%d", idx);
+        ok_near(got, want, 1e-9, what);
+    }
+    /* Right-associativity: a?b:c?d:e groups as a?b:(c?d:e). */
+    ok_near(eval_str("0 ? 1 : 0 ? 2 : 3", 0, 0, NULL, NULL), 3.0, 1e-9,
+           "nested ternary is right-associative");
+    ok_near(eval_str("1 ? (0 ? 2 : 3) : 4", 0, 0, NULL, NULL), 3.0, 1e-9,
+           "explicit grouping of the false-branch ternary");
+}
+
+/* ------------------------------------------------------------ functions - */
+
+static void functions(void)
+{
+    ok_near(eval_str("cos(0)", 0, 0, NULL, NULL), 1.0, 1e-6, "cos(0 deg) == 1");
+    ok_near(eval_str("sin(90)", 0, 0, NULL, NULL), 1.0, 1e-6, "sin(90 deg) == 1 - degrees, not radians");
+    ok_near(eval_str("cos(180)", 0, 0, NULL, NULL), -1.0, 1e-6, "cos(180 deg) == -1");
+    ok_near(eval_str("min(3, 7)", 0, 0, NULL, NULL), 3.0, 1e-9, "min");
+    ok_near(eval_str("max(3, 7)", 0, 0, NULL, NULL), 7.0, 1e-9, "max");
+    ok_near(eval_str("clamp(5, 0, 10)", 0, 0, NULL, NULL), 5.0, 1e-9, "clamp inside range");
+    ok_near(eval_str("clamp(-5, 0, 10)", 0, 0, NULL, NULL), 0.0, 1e-9, "clamp below range");
+    ok_near(eval_str("clamp(50, 0, 10)", 0, 0, NULL, NULL), 10.0, 1e-9, "clamp above range");
+    ok_near(eval_str("clamp(5, 10, 0)", 0, 0, NULL, NULL), 0.0, 1e-9,
+           "clamp with lo > hi: defined as hi (clamp-to-lo then clamp-to-hi lands there)");
+    ok_near(eval_str("floor(2.7)", 0, 0, NULL, NULL), 2.0, 1e-9, "floor");
+    ok_near(eval_str("ceil(2.1)", 0, 0, NULL, NULL), 3.0, 1e-9, "ceil");
+    ok_near(eval_str("round(2.5)", 0, 0, NULL, NULL), 3.0, 1e-9, "round half up");
+    ok_near(eval_str("round(2.4)", 0, 0, NULL, NULL), 2.0, 1e-9, "round down");
+    ok_near(eval_str("abs(-3)", 0, 0, NULL, NULL), 3.0, 1e-9, "abs negative");
+    ok_near(eval_str("abs(3)", 0, 0, NULL, NULL), 3.0, 1e-9, "abs positive");
+    ok_near(eval_str("pow(2, 10)", 0, 0, NULL, NULL), 1024.0, 1e-6, "pow");
+}
+
+/* ------------------------------------------------------------ variables - */
+
+static void variables(void)
+{
+    ok_near(eval_str("i", 3, 8, NULL, NULL), 3.0, 1e-9, "i binds the loop index");
+    ok_near(eval_str("total", 3, 8, NULL, NULL), 8.0, 1e-9, "total binds the loop count");
+    ok_near(eval_str("i / total", 3, 8, NULL, NULL), 3.0 / 8.0, 1e-9, "i and total together");
+
+    fixture_var_t vars[] = { { "gap", 4.5 }, { NULL, 0 } };
+    ok_near(eval_str("gap * 2", 0, 0, lookup_fixture, vars), 9.0, 1e-9,
+           "a named binding resolves through the lookup callback");
+    ok_near(eval_str("nope + 1", 0, 0, lookup_fixture, vars), 1.0, 1e-9,
+           "an unresolved name defaults to 0.0, the same shape bound()'s absent case has");
+}
+
+/* ------------------------------------------------------- unit literals -- */
+
+static void units(void)
+{
+    lumilang_set_dpi(150);
+    int32_t want_5mm = expected_mm_to_px(5.0, lumilang_dpi());
+    ok_near(eval_str("5mm", 0, 0, NULL, NULL), (double) want_5mm, 1e-9,
+           "an mm literal resolves through lumilang.c's own mm_to_px()");
+
+    lumilang_set_dpi(320);
+    int32_t want_5mm_hidpi = expected_mm_to_px(5.0, lumilang_dpi());
+    ok(want_5mm_hidpi != want_5mm, "sanity: mm_to_px actually depends on dpi in this fixture");
+    ok_near(eval_str("5mm", 0, 0, NULL, NULL), (double) want_5mm_hidpi, 1e-9,
+           "mm resolves at EVAL time against the CURRENT dpi, not baked in at compile time");
+    lumilang_set_dpi(150);
+
+    ok_near(eval_str("50%", 0, 0, NULL, NULL), 0.5, 1e-9,
+           "a percent literal is a plain fraction (n/100), not resolved against any box");
+    ok_near(eval_str("100%", 0, 0, NULL, NULL), 1.0, 1e-9, "100%% == 1.0");
+
+    /* The adjacency rule: "50 % 3" (space before %) is the mod operator, not
+     * a percent literal on 50 followed by a syntax error on "3". */
+    ok_near(eval_str("50 % 3", 0, 0, NULL, NULL), 2.0, 1e-9,
+           "a space before %% makes it the mod operator, not a percent literal");
+
+    /* A ternary whose two branches carry different units - both compile and
+     * evaluate; this project's stance on unifying them is a schema-
+     * integration question, not this file's (lumilang_expr.h says so). */
+    double five_mm_px = (double) expected_mm_to_px(5.0, lumilang_dpi());
+    ok_near(eval_str("1 ? 5mm : 50%", 0, 0, NULL, NULL), five_mm_px, 1e-9,
+           "ternary: mm branch taken resolves to pixels");
+    ok_near(eval_str("0 ? 5mm : 50%", 0, 0, NULL, NULL), 0.5, 1e-9,
+           "ternary: percent branch taken resolves to a fraction - the two are not unified");
+}
+
+/* ------------------------------------------------------------ tick() ---- */
+
+/* `tick` is exactly `lv_tick_get()` (lumilang.c) - a uint32_t, wrapping to 0
+ * after about 49.7 days. lumilang_expr.h's own note names the hazard: feeding
+ * it raw into a periodic function crosses a discontinuity at the wrap.
+ * This is the worked example that note promises - issue #774's tank gauge
+ * (`level - amplitude*sin(tick/period + i*spread)`) is the real future
+ * caller this guards. */
+static void tick_binding(void)
+{
+    ok_near(eval_str_tick("tick", 0, 0, 12345, NULL, NULL), 12345.0, 1e-9,
+           "tick binds the render clock");
+    ok_near(eval_str_tick("tick", 0, 0, 0, NULL, NULL), 0.0, 1e-9, "tick at zero");
+    /* Exact double conversion of UINT32_MAX - the wrap boundary itself,
+     * confirming no precision is lost right up to it. */
+    ok_near(eval_str_tick("tick", 0, 0, 4294967295u, NULL, NULL), 4294967295.0, 1e-9,
+           "tick converts a uint32_t to double with no rounding, even at UINT32_MAX");
+
+    /* THE HAZARD: raw tick fed straight into a periodic function has no
+     * bound, so `sin(tick / period * 360)`'s ARGUMENT one ms before the
+     * wrap and one ms after it differs by about 1.43 million periods -
+     * arithmetically continuous, but a `sin`/`cos` caller has no way to
+     * reason about "where in the cycle" that argument even is. */
+    double raw_arg_before_wrap = 4294967295.0 / 3000.0 * 360.0;
+    double raw_arg_after_wrap  = 0.0 / 3000.0 * 360.0;
+    ok(raw_arg_before_wrap - raw_arg_after_wrap > 1e6,
+      "unbounded raw tick divided by a period grows without bound across the wrap");
+
+    /* THE FIX, matching lumilang_style.inc's own convention exactly (reduce
+     * with `%` BEFORE any periodic math - `ld->flow_phase_ms = loop_ms ?
+     * phase % loop_ms : 0`): every ordinary frame's argument to `sin` stays
+     * inside one period, which is the property a periodic expression
+     * actually needs - not continuity across the counter's own wrap
+     * instant, which nothing can manufacture, but a BOUNDED, well-defined
+     * phase on every other frame. */
+    double reduced_before_wrap = eval_str_tick("(tick % 3000) / 3000 * 360", 0, 0, 4294967295u, NULL, NULL);
+    double reduced_after_wrap  = eval_str_tick("(tick % 3000) / 3000 * 360", 0, 0, 0, NULL, NULL);
+    ok(reduced_before_wrap >= 0.0 && reduced_before_wrap < 360.0,
+      "tick %% period keeps a periodic expression's own argument bounded to one period");
+    ok(reduced_after_wrap >= 0.0 && reduced_after_wrap < 360.0,
+      "...on both sides of the wrap, not just before it");
+    ok_near(eval_str_tick("sin((tick % 3000) / 3000 * 360)", 0, 0, 0, NULL, NULL), 0.0, 1e-6,
+           "the reduced form is well-defined right at the wrap instant too");
+}
+
+/* -------------------------------------------------------- rand() -------- */
+
+static void randomness(void)
+{
+    double a = eval_str("rand(42)", 0, 0, NULL, NULL);
+    double b = eval_str("rand(42)", 0, 0, NULL, NULL);
+    ok(a == b, "rand(seed) is deterministic: repeated evaluation, same seed, same output");
+
+    /* A FRESH compile of the same source, not a reused lumiexpr_t - proves the
+     * determinism is in the seed alone, not any hidden state in the
+     * compiled value or a static counter in the evaluator. */
+    lumiexpr_t e1, e2;
+    lumiexpr_compile("rand(7)", 7, &e1);
+    lumiexpr_compile("rand(7)", 7, &e2);
+    double c = lumiexpr_eval(&e1, 0, 0, 0, NULL, NULL);
+    double d = lumiexpr_eval(&e2, 0, 0, 0, NULL, NULL);
+    ok(c == d, "rand(seed) is deterministic across a fresh compile of the same source");
+
+    double x = eval_str("rand(1)", 0, 0, NULL, NULL);
+    double y = eval_str("rand(2)", 0, 0, NULL, NULL);
+    ok(x != y, "different seeds usually hash to different outputs");
+    ok(x >= 0.0 && x < 1.0, "rand() stays in [0, 1)");
+    ok(y >= 0.0 && y < 1.0, "rand() stays in [0, 1)");
+
+    /* A seed far outside int64_t/uint32_t range (no exponent literal in
+     * this grammar, so built by multiplication - about 1e35) must not
+     * crash or invoke undefined behaviour on the double-to-integer cast;
+     * lumiexpr_rand01() reduces with fmod() first for exactly this. */
+    double huge = eval_str("rand(999999999 * 999999999 * 999999999 * 999999999)",
+                          0, 0, NULL, NULL);
+    ok(huge >= 0.0 && huge < 1.0, "rand() with a huge seed stays in [0, 1), no UB");
+    double neg_huge = eval_str("rand(-999999999 * 999999999 * 999999999 * 999999999)",
+                               0, 0, NULL, NULL);
+    ok(neg_huge >= 0.0 && neg_huge < 1.0, "rand() with a huge negative seed stays in [0, 1)");
+
+    /* i itself is a legitimate seed - the loop-index use case from the
+     * brief. Confirm the spread isn't degenerate (e.g. all zero) over a
+     * small run, without asserting a specific distribution shape. */
+    double seen_low = 0, seen_high = 0;
+    for (int k = 0; k < 20; k++) {
+        double v = eval_str("rand(i)", k, 20, NULL, NULL);
+        if (v < 0.5) seen_low++; else seen_high++;
+    }
+    ok(seen_low > 0 && seen_high > 0, "rand(i) over 20 indices lands on both sides of 0.5");
+}
+
+/* ------------------------------------------------------- malformed input */
+
+static void malformed(void)
+{
+    lumiexpr_t e;
+    ok(lumiexpr_compile("", 0, &e) == LUMIEXPR_E_EMPTY, "empty source is refused, named EMPTY");
+    ok(lumiexpr_compile("1 +", 3, &e) == LUMIEXPR_E_SYNTAX, "trailing operator is refused, named SYNTAX");
+    ok(lumiexpr_compile("(1 + 2", 6, &e) == LUMIEXPR_E_SYNTAX, "unbalanced paren is refused");
+    ok(lumiexpr_compile("1 + 2)", 6, &e) == LUMIEXPR_E_SYNTAX, "trailing garbage is refused");
+    ok(lumiexpr_compile("1 ? 2", 5, &e) == LUMIEXPR_E_SYNTAX, "ternary missing ':' is refused");
+    ok(lumiexpr_compile("min(1)", 6, &e) == LUMIEXPR_E_SYNTAX, "wrong arity is refused");
+    ok(lumiexpr_compile("min(1,2,3)", 10, &e) == LUMIEXPR_E_SYNTAX, "wrong arity (too many) is refused");
+    ok(lumiexpr_compile("nope(1)", 7, &e) == LUMIEXPR_E_SYNTAX, "an unknown function name is refused");
+    ok(lumiexpr_compile("5cm", 3, &e) == LUMIEXPR_E_SYNTAX, "an unknown unit suffix is refused");
+    ok(lumiexpr_compile("5px", 3, &e) == LUMIEXPR_E_SYNTAX,
+      "px is refused, not silently accepted - this schema has no px suffix");
+    ok(lumiexpr_compile("@", 1, &e) == LUMIEXPR_E_SYNTAX, "an unrecognised character is refused");
+    ok(!e.valid, "a refused compile leaves lumiexpr_t.valid == false");
+    ok(lumiexpr_eval(&e, 0, 0, 0, NULL, NULL) == 0.0, "evaluating an invalid lumiexpr_t is defined as 0.0, not a crash");
+}
+
+/* --------------------------------------------------------- the cap ------ */
+
+static void cap_enforcement(void)
+{
+    lumiexpr_t e;
+    /* A single flat sum with LUMIEXPR_MAX_INSTR+2 numeric terms needs
+     * (terms) + (terms-1) instructions - comfortably over the cap. */
+    char src[512];
+    int n = 0, terms = LUMIEXPR_MAX_INSTR + 4;
+    n += snprintf(src + n, sizeof(src) - n, "1");
+    for (int k = 1; k < terms; k++) n += snprintf(src + n, sizeof(src) - n, "+1");
+    ok(lumiexpr_compile(src, (size_t) n, &e) == LUMIEXPR_E_TOO_BIG,
+      "an expression past LUMIEXPR_MAX_INSTR is refused, named TOO_BIG");
+
+    /* Right at the cap: LUMIEXPR_MAX_INSTR literals summed needs
+     * LUMIEXPR_MAX_INSTR + (LUMIEXPR_MAX_INSTR - 1) instructions, so build the
+     * largest flat sum that still fits: (cap+1)/2 terms. */
+    int fit_terms = (LUMIEXPR_MAX_INSTR + 1) / 2;
+    n = snprintf(src, sizeof(src), "1");
+    for (int k = 1; k < fit_terms; k++) n += snprintf(src + n, sizeof(src) - n, "+1");
+    lumiexpr_err_t err = lumiexpr_compile(src, (size_t) n, &e);
+    ok(err == LUMIEXPR_OK && e.valid, "an expression exactly at the instruction cap compiles");
+    ok_near(lumiexpr_eval(&e, 0, 0, 0, NULL, NULL), (double) fit_terms, 1e-9,
+           "and evaluates correctly");
+
+    /* Too many distinct named bindings. */
+    ok(lumiexpr_compile("a+b+c+d+e", 9, &e) == LUMIEXPR_E_TOO_MANY_NAMES,
+      "a fifth distinct named binding (LUMIEXPR_MAX_NAMES==4) is refused");
+    ok(lumiexpr_compile("a+b+c+d", 7, &e) == LUMIEXPR_OK, "exactly LUMIEXPR_MAX_NAMES names compiles");
+
+    /* Deeply nested parens vs. the cap: each level of "(1+" adds one ADD
+     * instruction, so enough nesting hits LUMIEXPR_MAX_INSTR before the parens
+     * even close - confirms this refuses rather than overflowing the
+     * instruction array or recursing without bound. */
+    char deep[256];
+    int dn = 0;
+    for (int k = 0; k < 40; k++) dn += snprintf(deep + dn, sizeof(deep) - dn, "(1+");
+    dn += snprintf(deep + dn, sizeof(deep) - dn, "1");
+    for (int k = 0; k < 40; k++) dn += snprintf(deep + dn, sizeof(deep) - dn, ")");
+    ok(lumiexpr_compile(deep, (size_t) dn, &e) == LUMIEXPR_E_TOO_BIG,
+      "40 levels of nested parens is refused by the same cap, not a crash");
+
+    /* A name at exactly LUMIEXPR_NAME_LEN-1 fits; one longer is refused. */
+    char name_fit[LUMIEXPR_NAME_LEN];
+    memset(name_fit, 'x', LUMIEXPR_NAME_LEN - 1);
+    name_fit[LUMIEXPR_NAME_LEN - 1] = '\0';
+    ok(lumiexpr_compile(name_fit, strlen(name_fit), &e) == LUMIEXPR_OK, "a name at the length cap compiles");
+    char name_long[LUMIEXPR_NAME_LEN + 1];
+    memset(name_long, 'x', LUMIEXPR_NAME_LEN);
+    name_long[LUMIEXPR_NAME_LEN] = '\0';
+    ok(lumiexpr_compile(name_long, strlen(name_long), &e) == LUMIEXPR_E_NAME_TOO_LONG,
+      "a name one longer than the cap is refused, named NAME_TOO_LONG");
+}
+
+/* --------------------------------------------------- Python cross-check - */
+
+/* lumilang/lumilangcheck.py's expr_node_count() reimplements this file's own
+ * counting rule (one AST node per literal, variable reference, operator
+ * and function application) from scratch, in Python - the same "two
+ * implementations, shared numbers, no shared code" shape theme.py already
+ * has for UI-11. This fixture list is restated as DATA in
+ * lumilang/test_lumilangcheck_expr.py (no C<->Python bridge to share it
+ * through); if the two ever disagree, one side accepts an expression the
+ * other refuses - count_nodes()'s own "list of rooms" failure, aimed at
+ * this budget instead. */
+static void fixture_parity(void)
+{
+    static const struct { const char *src; int nodes; } fixtures[] = {
+        { "1", 1 },
+        { "1+2", 3 },
+        { "1+2*3", 5 },
+        { "i % 5 == 0 ? 100 : 1", 8 },
+        { "clamp(cos(i*360/total)*0.5+0.5,0,1)", 13 },
+        { "rand(i)", 2 },
+        { "-5mm", 2 },
+        { "a+b+c+d", 7 },
+        /* The worked example LUMIEXPR_MAX_INSTR (24) is sized against: a full
+         * clamp+ternary+trig+mod expression, the shape the design
+         * conversation this evaluator comes from actually wants to write. */
+        { "i % 5 == 0 ? clamp(cos(i * 360 / total) * 0.5 + 0.5, 0, 1) : 0", 20 },
+    };
+    for (size_t k = 0; k < sizeof(fixtures) / sizeof(fixtures[0]); k++) {
+        lumiexpr_t e;
+        lumiexpr_err_t err = lumiexpr_compile(fixtures[k].src, strlen(fixtures[k].src), &e);
+        char what[96];
+        snprintf(what, sizeof(what), "node count of \"%s\"", fixtures[k].src);
+        checks++;
+        if (err != LUMIEXPR_OK) {
+            fails++;
+            printf("  FAIL  %s: compile failed: %s\n", what, lumiexpr_strerror(err));
+        } else if (e.n_instr != fixtures[k].nodes) {
+            fails++;
+            printf("  FAIL  %s (got %d, want %d) - lumilangcheck.py's expr_node_count() "
+                  "must be re-checked against this\n", what, e.n_instr, fixtures[k].nodes);
+        }
+    }
+    ok(fixtures[8].nodes <= LUMIEXPR_MAX_INSTR,
+      "the full worked example (20 nodes) fits under the cap (24) with headroom");
+}
+
+/* sizeof(lumiexpr_t): reported, not guessed, per this project's own measured-
+ * numbers convention (BUDGET.md). Printed rather than asserted to an exact
+ * byte count, since struct padding is a compiler/ABI detail this test does
+ * not need to pin - but it must stay small: this is meant to live inline in
+ * a future per-item struct, not be a second heap allocation. */
+static void report_size(void)
+{
+    printf("  sizeof(lumiexpr_t) = %zu bytes (cap: %d instructions, %d names x %d chars)\n",
+          sizeof(lumiexpr_t), LUMIEXPR_MAX_INSTR, LUMIEXPR_MAX_NAMES, LUMIEXPR_NAME_LEN);
+    ok(sizeof(lumiexpr_t) < 512, "lumiexpr_t stays well under half a kilobyte inline");
+}
+
+int main(void)
+{
+    arithmetic();
+    comparisons();
+    precedence_chain();
+    functions();
+    variables();
+    units();
+    tick_binding();
+    randomness();
+    malformed();
+    cap_enforcement();
+    fixture_parity();
+    report_size();
+
+    printf("%d checks, %d failed\n", checks, fails);
+    return fails ? 1 : 0;
+}

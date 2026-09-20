@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Build and run test_lumilang_expr.c: panel/main/lumilang_expr.inc's compiler and
+evaluator, with LVGL faked (it links against the whole lumilang.c amalgamation,
+same as test_lumilang_algo.py, but never builds a widget).
+
+    python3 panel/test/test_lumilang_expr.py            build and run
+    python3 panel/test/test_lumilang_expr.py --keep     ...and keep the binary
+    python3 panel/test/test_lumilang_expr.py --where    the cc and the sources
+    python3 panel/test/test_lumilang_expr.py --help     this text
+
+Exits non-zero if the build fails or any check does.
+
+@req UI-42
+
+Same shape as test_lumilang_algo.py in every way that matters here: one `cc`,
+one process, no pytest, no fixtures - see that file's own docstring for why.
+"""
+
+import sys
+
+from lumilang_cc import run
+
+if __name__ == "__main__":
+    sys.exit(run("test_lumilang_expr", __doc__))
