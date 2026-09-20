@@ -373,6 +373,41 @@ def test_lessons():
         reqtrace.LESSONS = saved
 
 
+def test_dangling_references_handles_a_list_superseded_by():
+    """#586: `superseded_by: [PLG-77, PLG-78, PLG-79]` - the natural shape
+    when more than one requirement retires the same constraint, same as
+    `depends_on`'s own list form - crashed with `TypeError: unhashable
+    type: 'list'` instead of being checked. A list is valid now, each id in
+    it is judged on its own (a dangling one named without a good neighbor
+    hiding it or being flagged itself), and a list item that isn't an id
+    string at all is named too, rather than crashing the `in ids` check
+    that follows it."""
+    reqs = [{"id": rid} for rid in ("T-1", "T-2")] + [
+        {"id": "T-3", "superseded_by": ["T-1", "T-9"]},   # one dangling
+        {"id": "T-4", "superseded_by": ["T-1", "T-2"]},   # fully valid
+        {"id": "T-5", "superseded_by": ["T-1"]},          # single-item list
+        {"id": "T-6", "superseded_by": [["T-1"]]},        # not an id at all
+        {"id": "T-7", "superseded_by": "T-2"},            # still-scalar
+        {"id": "T-8", "superseded_by": "T-9"},            # still-scalar, dangling
+        {"id": "T-10", "superseded_by": ["T-1", "T-10"]}, # self-reference in a list
+    ]
+    dangling = reqtrace.dangling_references(reqs, {r["id"] for r in reqs})
+
+    def named(rid, rest):
+        return f"{rid:<8} superseded_by: {rest}" in dangling
+
+    ok(named("T-3", "T-9 — no such requirement"), f"dangling id in a list: {dangling}")
+    ok(not any(d.startswith("T-4") for d in dangling), f"fully valid list: {dangling}")
+    ok(not any(d.startswith("T-5") for d in dangling), f"single-item list: {dangling}")
+    ok(any(d.startswith("T-6") and "expected one id, got a list" in d
+           for d in dangling),
+       f"a non-id list item is named, not a crash: {dangling}")
+    ok(not any(d.startswith("T-7") for d in dangling), f"scalar still valid: {dangling}")
+    ok(named("T-8", "T-9 — no such requirement"), f"scalar still dangling: {dangling}")
+    ok(named("T-10", "T-10 — a requirement cannot override itself"),
+       f"self-reference inside a list is still caught: {dangling}")
+
+
 def main():
     test_split_and_prove()
     test_include_cycle_and_faults()
@@ -382,6 +417,7 @@ def main():
     test_accepts_shape_guards_every_reader()
     test_wrapped_item_not_mistaken_for_a_mapping()
     test_lessons()
+    test_dangling_references_handles_a_list_superseded_by()
     print(f"ok — {checks} checks")
 
 

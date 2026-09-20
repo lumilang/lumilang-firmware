@@ -767,6 +767,40 @@ def stray_markers():
     return out
 
 
+def dangling_references(reqs, ids):
+    """`superseded_by`, `depends_on` and `provisional: overrides` all point
+    from one requirement at another; this is every one of those links that
+    resolves to nothing, names itself, or isn't an id at all.
+
+    `superseded_by` takes the same shape as `depends_on`: one id, or a list
+    when more than one requirement retires it at once — a list crashed this
+    check with `TypeError: unhashable type: 'list'` before #586, so both are
+    normalized to a list of targets the same way before anything is
+    compared against `ids`."""
+    dangling = []
+    for r in reqs:
+        sb = r.get("superseded_by")
+        if isinstance(sb, list):
+            sb_targets = [("superseded_by", t) for t in sb]
+        elif sb:
+            sb_targets = [("superseded_by", sb)]
+        else:
+            sb_targets = []
+        for field, target in sb_targets + \
+                             [("depends_on", d) for d in (r.get("depends_on") or [])] + \
+                             [("provisional: overrides", o)
+                              for o in overrides_of(r)]:
+            if not isinstance(target, str):
+                dangling.append(f"{r['id']:<8} {field}: expected one id, got "
+                                f"a {type(target).__name__} ({target!r})")
+            elif target not in ids:
+                dangling.append(f"{r['id']:<8} {field}: {target} — no such requirement")
+            elif target == r["id"]:
+                dangling.append(f"{r['id']:<8} {field}: {target} — a "
+                                f"requirement cannot override itself")
+    return dangling
+
+
 def cmd_check(reqs, hits, _):
     ids = {r["id"] for r in reqs}
     bad = 0
@@ -827,20 +861,10 @@ def cmd_check(reqs, hits, _):
             for r in reqs if not r.get("accepts")])
 
     # The register's own links were never checked — only code -> requirement
-    # was. A superseded_by that resolves to nothing breaks the retirement path.
-    dangling = []
-    for r in reqs:
-        for field, target in ([("superseded_by", r["superseded_by"])]
-                              if r.get("superseded_by") else []) + \
-                             [("depends_on", d) for d in (r.get("depends_on") or [])] + \
-                             [("provisional: overrides", o)
-                              for o in overrides_of(r)]:
-            if target not in ids:
-                dangling.append(f"{r['id']:<8} {field}: {target} — no such requirement")
-            elif target == r["id"]:
-                dangling.append(f"{r['id']:<8} {field}: {target} — a "
-                                f"requirement cannot override itself")
-    report("references between requirements that resolve to nothing:", dangling)
+    # was. Pulled into its own function (#586) so a new kind of dangling
+    # reference doesn't grow this function's own complexity.
+    report("references between requirements that resolve to nothing:",
+           dangling_references(reqs, ids))
 
     report(f"status outside the documented vocabulary "
            f"({', '.join(STATUSES)}):",
