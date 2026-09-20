@@ -12,20 +12,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
 
 
-def clock_faces_render_binary(root, size):
-    """`root` is the repo root, `size` a "WxH" string. Exits the process
-    (matching every other setup failure in these test files) if the build
-    fails or the expected binary is missing."""
+def render_binary(root, plugin, size):
+    """`root` is the repo root, `plugin` the id `harness.py render` builds
+    tier 2 for, `size` a "WxH" string. Exits the process (matching every
+    other setup failure in these test files) if the build fails or the
+    expected binary is missing."""
     r = subprocess.run([sys.executable, str(root / "plugin" / "host" / "harness.py"),
-                        "render", "clock-faces", "--size", size, "--no-tree"],
+                        "render", plugin, "--size", size, "--no-tree"],
                        cwd=root, capture_output=True, text=True)
     if r.returncode != 0:
-        sys.exit(f"harness.py render clock-faces: {r.returncode}\n{r.stdout}\n{r.stderr}")
+        sys.exit(f"harness.py render {plugin}: {r.returncode}\n{r.stdout}\n{r.stderr}")
 
-    exe = root / "plugin" / "host" / "build" / "t2" / "t2-clock-faces" / "render"
+    exe = root / "plugin" / "host" / "build" / "t2" / f"t2-{plugin}" / "render"
     if not exe.exists():
         sys.exit(f"expected binary not found: {exe}")
     return exe
+
+
+def clock_faces_render_binary(root, size):
+    """Every existing caller's own shorthand for `render_binary(root,
+    "clock-faces", size)`, kept so none of them had to change when a second
+    plugin (test_flow_lifecycle.py's "calculator") needed this too."""
+    return render_binary(root, "clock-faces", size)
 
 
 def read_rgb(path, w, h):
