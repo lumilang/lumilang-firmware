@@ -340,10 +340,6 @@ static void build(void)
     int n = 0;
     n += snprintf(s_view + n, VIEW_MAX - n,
         "{\"lumilang\":1,\"id\":\"settings\","
-        /* The sheet is drawn over an app, on the top layer. The safe-area
-         * inset exists to keep an *app* out of the gesture strips, and this is
-         * not an app - so it takes the whole panel. */
-        "\"bleed\":true,"
         "\"styles\":{"
         "\"h\":{\"font\":\"lg\",\"color\":\"fg\"},"
         "\"k\":{\"font\":\"sm\",\"color\":\"muted\"},"

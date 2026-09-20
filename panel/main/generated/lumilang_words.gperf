@@ -22,7 +22,6 @@ lumilang, LUMIK_LUMILANG, LUMIVV_FREE, 0x00000000u
 id, LUMIK_ID, LUMIVV_FREE, 0x00000000u
 styles, LUMIK_STYLES, LUMIVV_FREE, 0x00000000u
 root, LUMIK_ROOT, LUMIVV_FREE, 0x00000000u
-bleed, LUMIK_BLEED, LUMIVV_FREE, 0x00000000u
 layers, LUMIK_LAYERS, LUMIVV_FREE, 0x00000000u
 still, LUMIK_STILL, LUMIVV_FREE, 0x00000000u
 anchor, LUMIK_ANCHOR, LUMIVV_FREE, 0x00000000u
@@ -210,7 +209,6 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_ID] = "id",
     [LUMIK_STYLES] = "styles",
     [LUMIK_ROOT] = "root",
-    [LUMIK_BLEED] = "bleed",
     [LUMIK_LAYERS] = "layers",
     [LUMIK_STILL] = "still",
     [LUMIK_ANCHOR] = "anchor",
@@ -425,7 +423,6 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_ID] = 1,
     [LUMIK_STYLES] = 0,
     [LUMIK_ROOT] = 0,
-    [LUMIK_BLEED] = 0,
     [LUMIK_LAYERS] = 0,
     [LUMIK_STILL] = 0,
     [LUMIK_ANCHOR] = 2,

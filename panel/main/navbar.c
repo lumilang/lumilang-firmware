@@ -76,7 +76,7 @@ int navbar_inset_px(void)
  * for the same reason gen_lumilang.py gives - the fonts here have no other
  * range. */
 static const char *BAR_DOC =
-    "{\"lumilang\":1,\"id\":\"sys_nav\",\"bleed\":true,"
+    "{\"lumilang\":1,\"id\":\"sys_nav\","
     "\"styles\":{\"bar\":{\"bg\":\"surface\"},"
     "\"key\":{\"bg\":\"bg\",\"color\":\"fg\",\"font\":\"lg\",\"radius\":\"1mm\"}},"
     "\"root\":{\"t\":\"row\",\"w\":\"fill\",\"h\":\"fill\",\"s\":\"bar\","
@@ -98,7 +98,7 @@ static const char *BAR_DOC =
  * tap because a double tap makes the first tap wait to find out what it was,
  * and a home key that hesitates is a home key nobody trusts. */
 static const char *PILL_DOC =
-    "{\"lumilang\":1,\"id\":\"sys_nav_edge\",\"bleed\":true,"
+    "{\"lumilang\":1,\"id\":\"sys_nav_edge\","
     "\"styles\":{\"pill\":{\"bg\":\"surface\",\"color\":\"muted\",\"font\":\"md\","
     "\"radius\":\"2mm\"}},"
     "\"root\":{\"t\":\"button\",\"id\":\"nav_edge\",\"w\":\"fill\",\"h\":\"fill\","
