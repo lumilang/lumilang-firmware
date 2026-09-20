@@ -20,20 +20,10 @@
       "file": "k8s/esp32-lab/bin/labctl",
       "snippet": "ahead=$(git log --oneline --branches HEAD --not --remotes 2>/dev/null | wc -l)"
     },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::3b60984fa1": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "&& [ \"$(git log --oneline HEAD --not --remotes 2>/dev/null | wc -l)\" -gt 0 ]; then"
-    },
     "k8s/esp32-lab/bin/labctl::sh-pipe-status::436dcc6db4": {
       "detector": "sh-pipe-status",
       "file": "k8s/esp32-lab/bin/labctl",
       "snippet": "mb=$(kubectl -n \"$NS\" exec \"$pod\" -- du -sm /workspace 2>/dev/null | cut -f1 || echo \"\")"
-    },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::6901cde7bc": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "echo \"!detached $(git rev-parse HEAD) $(git log --oneline HEAD --not --remotes | wc -l)\""
     },
     "k8s/esp32-lab/bin/labctl::sh-pipe-status::69202ef1fc": {
       "detector": "sh-pipe-status",
@@ -50,35 +40,15 @@
       "file": "k8s/esp32-lab/bin/labctl",
       "snippet": "\"dirty=$(git status --porcelain 2>/dev/null | wc -l)\" \\"
     },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::88d44d24f2": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "u=$(git log --oneline --branches HEAD --not --remotes 2>/dev/null | wc -l) || u=\"?\""
-    },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::8d4db5e9db": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "[ \"$(git log --oneline \"$b\" --not --remotes 2>/dev/null | wc -l)\" -eq 0 ] || continue"
-    },
     "k8s/esp32-lab/bin/labctl::sh-pipe-status::d0628671e9": {
       "detector": "sh-pipe-status",
       "file": "k8s/esp32-lab/bin/labctl",
       "snippet": "before=$(kubectl -n \"$NS\" exec \"$pod\" -- du -sm /workspace 2>/dev/null | cut -f1 || echo \"?\")"
     },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::d82f201533": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "n=$(git log --oneline \"$b\" --not --remotes 2>/dev/null | wc -l)"
-    },
     "k8s/esp32-lab/bin/labctl::sh-pipe-status::f46d53ccfc": {
       "detector": "sh-pipe-status",
       "file": "k8s/esp32-lab/bin/labctl",
       "snippet": "after=$(kubectl -n \"$NS\" exec \"$pod\" -- du -sm /workspace 2>/dev/null | cut -f1 || echo \"?\")"
-    },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::f4cee46589": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "d=$(git status --porcelain 2>/dev/null | wc -l) || d=\"?\""
     },
     "k8s/esp32-lab/seed-template.yml::sh-pipe-status::e2e46a6795": {
       "detector": "sh-pipe-status",
