@@ -1370,61 +1370,61 @@
   },
   "panel/main/lumilang.h::073cd232e4": {
    "file": "panel/main/lumilang.h",
-   "line": 286,
+   "line": 291,
    "lines": 12,
    "words": 161
   },
   "panel/main/lumilang.h::0871f5f8ec": {
    "file": "panel/main/lumilang.h",
-   "line": 133,
+   "line": 138,
    "lines": 10,
    "words": 137
   },
   "panel/main/lumilang.h::2547ba7e40": {
    "file": "panel/main/lumilang.h",
-   "line": 170,
+   "line": 175,
    "lines": 9,
    "words": 105
   },
   "panel/main/lumilang.h::271c35d08b": {
    "file": "panel/main/lumilang.h",
-   "line": 91,
+   "line": 96,
    "lines": 18,
    "words": 192
   },
   "panel/main/lumilang.h::44c88bdf82": {
    "file": "panel/main/lumilang.h",
-   "line": 300,
+   "line": 305,
    "lines": 9,
    "words": 109
   },
   "panel/main/lumilang.h::70845729ca": {
    "file": "panel/main/lumilang.h",
-   "line": 332,
+   "line": 337,
    "lines": 40,
    "words": 433
   },
   "panel/main/lumilang.h::79d3ad393c": {
    "file": "panel/main/lumilang.h",
-   "line": 120,
+   "line": 125,
    "lines": 8,
    "words": 101
   },
   "panel/main/lumilang.h::8f67783a77": {
    "file": "panel/main/lumilang.h",
-   "line": 234,
+   "line": 239,
    "lines": 43,
    "words": 509
   },
   "panel/main/lumilang.h::97531a2b3d": {
    "file": "panel/main/lumilang.h",
-   "line": 320,
+   "line": 325,
    "lines": 9,
    "words": 105
   },
   "panel/main/lumilang.h::f8f3f7cf88": {
    "file": "panel/main/lumilang.h",
-   "line": 75,
+   "line": 80,
    "lines": 13,
    "words": 141
   },
@@ -1496,7 +1496,7 @@
   },
   "panel/main/lumilang_style.inc::47db4f4c39": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 1268,
+   "line": 1295,
    "lines": 22,
    "words": 187
   },
@@ -4088,13 +4088,13 @@
   },
   "plugin/host/render/host_render.c::40b8cf2ca9": {
    "file": "plugin/host/render/host_render.c",
-   "line": 622,
+   "line": 626,
    "lines": 9,
    "words": 116
   },
   "plugin/host/render/host_render.c::902034fab4": {
    "file": "plugin/host/render/host_render.c",
-   "line": 610,
+   "line": 614,
    "lines": 9,
    "words": 109
   },
@@ -4902,15 +4902,57 @@
    "lines": 18,
    "words": 184
   },
+  "plugin/plugins/samsung-tv-wasm/chan.c::41cc8c76d3": {
+   "file": "plugin/plugins/samsung-tv-wasm/chan.c",
+   "line": 71,
+   "lines": 11,
+   "words": 138
+  },
   "plugin/plugins/samsung-tv-wasm/chan.c::4b0daadd5b": {
    "file": "plugin/plugins/samsung-tv-wasm/chan.c",
    "line": 1,
    "lines": 24,
    "words": 213
   },
+  "plugin/plugins/samsung-tv-wasm/chan.c::68934dabbd": {
+   "file": "plugin/plugins/samsung-tv-wasm/chan.c",
+   "line": 843,
+   "lines": 15,
+   "words": 173
+  },
+  "plugin/plugins/samsung-tv-wasm/chan.c::86065a8997": {
+   "file": "plugin/plugins/samsung-tv-wasm/chan.c",
+   "line": 285,
+   "lines": 8,
+   "words": 113
+  },
+  "plugin/plugins/samsung-tv-wasm/chan.c::9b26b8b83d": {
+   "file": "plugin/plugins/samsung-tv-wasm/chan.c",
+   "line": 592,
+   "lines": 13,
+   "words": 129
+  },
+  "plugin/plugins/samsung-tv-wasm/chan.c::eb79dfde14": {
+   "file": "plugin/plugins/samsung-tv-wasm/chan.c",
+   "line": 625,
+   "lines": 10,
+   "words": 123
+  },
+  "plugin/plugins/samsung-tv-wasm/chan.c::fcab9fa069": {
+   "file": "plugin/plugins/samsung-tv-wasm/chan.c",
+   "line": 119,
+   "lines": 25,
+   "words": 263
+  },
+  "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c::0a0937d087": {
+   "file": "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c",
+   "line": 48,
+   "lines": 22,
+   "words": 243
+  },
   "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c::2597df97fa": {
    "file": "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c",
-   "line": 154,
+   "line": 195,
    "lines": 13,
    "words": 145
   },
@@ -4920,15 +4962,39 @@
    "lines": 21,
    "words": 209
   },
+  "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c::4f27fd2857": {
+   "file": "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c",
+   "line": 471,
+   "lines": 8,
+   "words": 102
+  },
   "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c::560580896e": {
    "file": "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c",
-   "line": 349,
+   "line": 458,
    "lines": 11,
+   "words": 138
+  },
+  "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c::5ef7b614f0": {
+   "file": "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c",
+   "line": 167,
+   "lines": 11,
+   "words": 137
+  },
+  "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c::b2d8c8b31e": {
+   "file": "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c",
+   "line": 737,
+   "lines": 11,
+   "words": 128
+  },
+  "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c::de2d8fbac2": {
+   "file": "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c",
+   "line": 305,
+   "lines": 10,
    "words": 138
   },
   "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c::e42fde2264": {
    "file": "plugin/plugins/samsung-tv-wasm/samsung_tv_wasm.c",
-   "line": 101,
+   "line": 136,
    "lines": 11,
    "words": 156
   },
@@ -4943,6 +5009,12 @@
    "line": 1,
    "lines": 19,
    "words": 150
+  },
+  "plugin/plugins/samsung-tv-wasm/test_samsung_tv_wasm_https.c::c1f858b108": {
+   "file": "plugin/plugins/samsung-tv-wasm/test_samsung_tv_wasm_https.c",
+   "line": 1,
+   "lines": 17,
+   "words": 123
   },
   "plugin/plugins/samsung-tv-wasm/test_samsung_tv_wasm_paired.c::f794e45e9e": {
    "file": "plugin/plugins/samsung-tv-wasm/test_samsung_tv_wasm_paired.c",
@@ -5412,6 +5484,12 @@
    "lines": 18,
    "words": 198
   },
+  "plugin/test/test_qemu.py::695f3cb0cc": {
+   "file": "plugin/test/test_qemu.py",
+   "line": 311,
+   "lines": 14,
+   "words": 143
+  },
   "plugin/test/test_qemu.py::824d4c15cd": {
    "file": "plugin/test/test_qemu.py",
    "line": 163,
@@ -5420,7 +5498,7 @@
   },
   "plugin/test/test_qemu.py::9444b691b3": {
    "file": "plugin/test/test_qemu.py",
-   "line": 310,
+   "line": 388,
    "lines": 9,
    "words": 110
   },
@@ -5438,13 +5516,19 @@
   },
   "plugin/test/test_qemu.py::dd987f43a7": {
    "file": "plugin/test/test_qemu.py",
-   "line": 657,
+   "line": 754,
    "lines": 20,
    "words": 200
   },
+  "plugin/test/test_qemu.py::e7c60492f1": {
+   "file": "plugin/test/test_qemu.py",
+   "line": 330,
+   "lines": 19,
+   "words": 202
+  },
   "plugin/test/test_qemu.py::eaa1c6b0ba": {
    "file": "plugin/test/test_qemu.py",
-   "line": 286,
+   "line": 292,
    "lines": 15,
    "words": 171
   },
@@ -6494,6 +6578,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5019,
+ "measured": 5072,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

@@ -40,7 +40,7 @@ set(WASM_CHECK ${HERE}/../../wasmcheck.py)
 
 idf_component_register(
     SRCS "samsung_tv_wasm.c"
-    REQUIRES plug cap_wasm cap_ws cap_keep cap_control samsung_proto
+    REQUIRES plug cap_wasm cap_ws cap_keep cap_https cap_control samsung_proto
              esp_system esp_timer
     EMBED_FILES "${WASM_OUT}")
 
@@ -80,6 +80,9 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
                 -Wl,--export=tv_token_set -Wl,--export=tv_keep_restore
                 -Wl,--export=tv_keep_persist_ip
                 -Wl,--export=tv_keep_persist_token
+                -Wl,--export=tv_keep_persist_apps
+                -Wl,--export=tv_apps -Wl,--export=tv_apps_count
+                -Wl,--export=tv_volume -Wl,--export=tv_launch
                 -o ${WASM_OUT} ${WASM_SRC}
         COMMAND python3 ${WASM_CHECK} asyncify ${WASM_OUT} --plugin ${HERE}
         COMMAND python3 ${WASM_CHECK} check ${WASM_OUT} --plugin ${HERE}

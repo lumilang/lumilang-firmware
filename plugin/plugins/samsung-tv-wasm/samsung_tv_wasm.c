@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "cap_control.h"
+#include "cap_https_wasm.h"
 #include "cap_keep_wasm.h"
 #include "cap_wasm.h"
 #include "cap_ws_wasm.h"
@@ -45,10 +46,28 @@ extern const uint8_t chan_wasm_start[] asm("_binary_chan_wasm_start");
 extern const uint8_t chan_wasm_end[]   asm("_binary_chan_wasm_end");
 
 /* The interpreter's own stack in native RAM, not the module's stack inside its
- * linear memory. The module's deepest call is tv_channel -> chan_hello -> an
- * import, one frame deeper than clock-face-wasm's tree, and asyncify adds a
- * dispatch frame at each instrumented level. */
-#define MODULE_STACK 2048
+ * linear memory. It holds WAMR's operand stack as well as its frames, so what
+ * sizes it is the deepest instrumented call chain and the widest expression
+ * in it, not the number of C locals.
+ *
+ * 2048 covered tv_channel -> chan_hello -> an import. It does NOT cover
+ * tv_volume -> soap() -> cap_https_post: soap() is a frame deeper again and
+ * builds its SOAP envelope as one long chain of `w += put_str(...)`, every
+ * term of which is live on the operand stack at once, with asyncify's own
+ * dispatch spilling at each instrumented level on top.
+ *
+ * At 2048 that overflowed, and the failure is worth naming because nothing
+ * below QEMU could see it: the host tier's cap_wasm fake executes no module
+ * at all, and the conformance suite's exports check never drives tv_volume
+ * with a live `https` bridge behind it. What the panel showed was
+ * `cap.wasm: tv_volume trapped: Exception: wasm operand stack overflow`,
+ * the module finished, and a screen saying the channel was unavailable.
+ *
+ * 4096 is measured rather than doubled-and-hoped: with it, tv_volume's two
+ * SOAP posts and tv_apps's nine GETs both complete under QEMU. The cost is
+ * 2048 more bytes of internal DRAM, held only while this plugin owns the
+ * screen (cap_wasm_open to cap_wasm_close), not for the life of the image. */
+#define MODULE_STACK 4096
 #define MODULE_HEAP  0
 
 /* chan.c hard-codes tv_hello_t's three values: it cannot include the header
@@ -63,15 +82,31 @@ static bool     s_broken;
 static bool     s_armed;
 static uint32_t s_unwind;
 
-/* One command at a time, which is what one connection allows. */
-typedef enum { JOB_NONE, JOB_CHANNEL, JOB_KEY } job_t;
+/* One command at a time, which is what one connection allows. The three added
+ * with `https` are jobs in exactly the same sense - each is one export that
+ * suspends one or more times before it settles - so they queue through the
+ * same single slot rather than getting a lane of their own. */
+typedef enum {
+    JOB_NONE, JOB_CHANNEL, JOB_KEY, JOB_APPS, JOB_VOLUME, JOB_LAUNCH
+} job_t;
 static volatile job_t s_want;
 static char s_ip[48];
 static char s_key[48];
+/* Which APPS slot a queued launch names. Written under cap_control's critical
+ * section beside s_want, for the reason s_ip and s_key already are. */
+static volatile int s_slot;
 
-/* What is in flight inside the module. Whether a verb is suspended is
- * cap_ws_wasm_waiting()'s own flag - the module has no other blocking import,
- * so nothing here keeps a second copy of it. */
+/* How many slots the module's catalogue has, read from it at open
+ * (tv_apps_count) rather than spelled again here - chan.c's APPS table is the
+ * one place its length is decided. Zero until the module has been opened
+ * once, which is what makes TVW LAUNCH refuse before there is anything to
+ * launch into. */
+static int s_n_apps;
+
+/* What is in flight inside the module. Whether a verb is suspended is the
+ * suspended bridge's own flag, not a second copy kept here - see waiting()
+ * below for why there are now two bridges to ask and still only ever one
+ * answer. */
 static job_t    s_running;
 static int      s_suspensions;
 static int      s_alive_ok, s_alive_tries;
@@ -130,11 +165,16 @@ static void h_note(const char *line)
 }
 
 /* The whole of this module's reach: `websocket`, five of `keep`'s six
- * entries, and this plugin's own two. Not CAP_KEEP_WASM_HOSTS whole -
- * chan.c never imports cap_keep_erase (nothing in this slice ever decides a
- * credential should be forgotten), and wasmcheck.py refuses a table that
- * grants an entry the module does not import: the table is the permission
- * model, so an unused grant is reach nobody meant to renew. */
+ * entries, all four of `https`, and this plugin's own two. Not
+ * CAP_KEEP_WASM_HOSTS whole - chan.c never imports cap_keep_erase (nothing in
+ * this slice ever decides a credential should be forgotten), and wasmcheck.py
+ * refuses a table that grants an entry the module does not import: the table
+ * is the permission model, so an unused grant is reach nobody meant to renew.
+ * `https` IS taken whole, because the module imports all four: get and post
+ * for the catalogue, the volume and a launch, body for each of their
+ * replies, and why for the reason a probe that reached nothing puts on the
+ * panel. Seventeen entries, which #572 made an ordinary number rather than
+ * one over a ceiling. */
 static const cap_wasm_host_t HOSTS[] = {
     { "tv_hello", CAP_WASM_HOST_SI, (void *) h_hello },
     { "tv_note",  CAP_WASM_HOST_S,  (void *) h_note  },
@@ -149,6 +189,7 @@ static const cap_wasm_host_t HOSTS[] = {
       (void *) cap_keep_wasm_set },
     { "cap_keep_set_secret",    CAP_WASM_HOST_SI,
       (void *) cap_keep_wasm_set_secret },
+    CAP_HTTPS_WASM_HOSTS,
 };
 
 /* ------------------------------------------------------------- the screen
@@ -210,22 +251,72 @@ static void draw_busy(const char *state, const char *note)
 
 static const char *busy_state(job_t job)
 {
-    return job == JOB_KEY ? "Sending a key" : "Connecting to the TV";
+    switch (job) {
+    case JOB_KEY:    return "Sending a key";
+    case JOB_APPS:   return "Reading the apps";
+    case JOB_VOLUME: return "Reading the volume";
+    case JOB_LAUNCH: return "Starting the app";
+    default:         return "Connecting to the TV";
+    }
+}
+
+/* The line that goes under busy_state() before the job has produced one of
+ * its own. A catalogue probe is the one worth naming a duration for: it is
+ * nine requests where every other job is one or two, so a panel that said
+ * only "Reading the apps" would look stalled for the whole of it. */
+static const char *busy_note(job_t job)
+{
+    switch (job) {
+    case JOB_KEY:    return "Sending...";
+    case JOB_APPS:   return "Asking the TV about each app in turn...";
+    case JOB_VOLUME: return "Asking the TV what it is set to...";
+    case JOB_LAUNCH: return "Asking the TV to open it...";
+    default:         return "Opening the channel...";
+    }
 }
 
 /* ------------------------------------------------------------- the module */
 
+/* Exactly one verb can be suspended at a time - cap_wasm allows one call in
+ * flight per app - so "which bridge is waiting" has one answer and these three
+ * ask the bridges rather than keeping a second copy of it that could disagree.
+ * `websocket` is asked first only because it has to be asked first somewhere;
+ * neither order changes the answer while the invariant above holds. */
+static bool waiting(void)
+{
+    return cap_ws_wasm_waiting() || cap_https_wasm_waiting();
+}
+
+static bool answered(void)
+{
+    return cap_ws_wasm_waiting() ? cap_ws_wasm_answered()
+                                 : cap_https_wasm_answered();
+}
+
+static void resume(void)
+{
+    if (cap_ws_wasm_waiting()) {
+        cap_ws_wasm_resume();
+    } else {
+        cap_https_wasm_resume();
+    }
+}
+
 /* One place decides this plugin is finished, because a trap has to be handled
  * identically wherever it is noticed: cap_wasm's own fault() has already
  * released the job and the connection by the time the trapping call returns,
- * so this drops the dangling pointers (cap_ws_wasm_forget), gives the instance
+ * so this drops the dangling pointers (both bridges'), gives the instance
  * back, and stops. Closing a faulted app is what returns its linear memory;
  * leaving it open, which an earlier draft of this file did, held the instance
- * and its socket for the rest of the boot. */
+ * and its socket for the rest of the boot. Both bridges are told, not only the
+ * one that happened to be waiting: a trap during a `websocket` verb still
+ * leaves whatever `https` job an earlier command abandoned to be dropped, and
+ * forget() on a bridge with nothing in flight is a no-op. */
 static void finished(const char *why)
 {
     ESP_LOGE(TAG, "%s - the module is finished, the panel is not", why);
     cap_ws_wasm_forget();
+    cap_https_wasm_forget();
     if (s_app) {
         cap_wasm_close(s_app);
         s_app = NULL;
@@ -271,7 +362,14 @@ static bool ensure(void)
         finished("the module published no unwind buffer");
         return false;
     }
+    /* Both bridges unwind into the module's one buffer, which is correct
+     * because only one of them is ever suspended at a time - the same
+     * invariant waiting() above rests on. */
     cap_ws_wasm_unwind_at(s_unwind);
+    cap_https_wasm_unwind_at(s_unwind);
+    bool cok = false;
+    int32_t n_apps = cap_wasm_call_int(s_app, "tv_apps_count", &cok);
+    s_n_apps = (cok && n_apps > 0) ? (int) n_apps : 0;
     /* `keep` restored before anything else reaches the module: the ip and
      * token a previous session paired with, if any. Module state does not
      * survive cap_wasm_close(), so this runs on every open, not only the
@@ -324,10 +422,21 @@ static tv_outcome_t outcome_for_result(int32_t result)
  * (chan.c's R_* values, 0 is success) says it landed. */
 static const char *status_word(job_t job, int32_t result)
 {
-    if (job == JOB_KEY) {
+    switch (job) {
+    case JOB_KEY:
         return result == 0 ? "Key sent" : "Key not sent";
+    case JOB_APPS:
+        /* tv_apps answers the mask, which is 0 for a TV with none of the
+         * nine installed - a real answer, not a failure. Only a negative is
+         * "nothing on :8001 answered". */
+        return result >= 0 ? "Apps read" : "Apps not read";
+    case JOB_VOLUME:
+        return result >= 0 ? "Volume read" : "Volume not read";
+    case JOB_LAUNCH:
+        return result == 0 ? "App launched" : "App not launched";
+    default:
+        return result == 0 ? "Paired" : "Not paired";
     }
-    return result == 0 ? "Paired" : "Not paired";
 }
 
 /* The "only write what changed" half both a connect and a failure share:
@@ -359,14 +468,54 @@ static void sync_token_if_changed(bool changed)
  * itself to keep that function's own branching under complexcheck's gate. */
 static void settled_note(char *out, size_t cap, job_t job, int32_t result)
 {
-    if (job == JOB_KEY) {
+    /* Which jobs leave a usable reason in s_note, and which have to be given
+     * one. A channel failure always does: chan_hello and chan_open_seq call
+     * tv_note with the specific reason on every non-R_PAIRED return. So do
+     * the launch (both outcomes) and a catalogue read that reached nothing.
+     * A key that sends cleanly, a key refused for an empty name, and a
+     * volume read call tv_note on none of those paths, so s_note there could
+     * still be an unrelated earlier job's reason - a fixed line replaces it
+     * rather than risk showing a misleading one. */
+    switch (job) {
+    case JOB_KEY:
         snprintf(out, cap, "%s",
                  result == 0 ? "Delivered to the TV."
                              : "The channel to the TV is not open.");
-    } else if (result == 0) {
-        snprintf(out, cap, "%s", "This panel can now send keys to the TV.");
-    } else {
+        return;
+    case JOB_APPS:
+        if (result >= 0) {
+            /* The mask's own population, which is the useful half: how many
+             * of the catalogue this TV actually has. */
+            int n = 0;
+            for (int32_t m = result; m; m >>= 1) {
+                n += (int) (m & 1);
+            }
+            snprintf(out, cap, "%d of %d apps are installed on this TV.",
+                     n, s_n_apps);
+        } else {
+            snprintf(out, cap, "%s", s_note);
+        }
+        return;
+    case JOB_VOLUME:
+        if (result >= 0) {
+            snprintf(out, cap, "The TV is at volume %d.", (int) result);
+        } else {
+            /* tv_volume() calls tv_note on its one failure path, so s_note
+             * is this failure's own reason. A second sentence here was a
+             * second wording of the same fact, and the two had already
+             * drifted apart. */
+            snprintf(out, cap, "%s", s_note);
+        }
+        return;
+    case JOB_LAUNCH:
+        /* tv_launch names the app in its own note on both outcomes. */
         snprintf(out, cap, "%s", s_note);
+        return;
+    default:
+        snprintf(out, cap, "%s",
+                 result == 0 ? "This panel can now send keys to the TV."
+                             : s_note);
+        return;
     }
 }
 
@@ -382,7 +531,12 @@ static void settled(int32_t result)
 {
     /* cap_wasm_call_text's answer is good only until the next call into this
      * app, and there is one below, so it is copied first. */
-    char rep[96] = "null";
+    /* Sized to chan.c's own g_rep (160), not under it: this used to be 96,
+     * which was enough while tv_report() carried four fields and silently
+     * cut the JSON mid-key once `apps`, `volume` and `muted` joined them -
+     * producing a @@TVWASM line that no longer parsed, which is worse than
+     * a missing field because every reader of it is a regex. */
+    char rep[192] = "null";
     const char *got_rep = cap_wasm_call_text(s_app, "tv_report");
     if (got_rep) {
         snprintf(rep, sizeof rep, "%s", got_rep);
@@ -397,8 +551,17 @@ static void settled(int32_t result)
         s_chan = (int) chan;
     }
     uint8_t seen[32] = { 0 };
-    if (s_running != JOB_CHANNEL) {
-        /* nothing to decide: a key delivers or it does not */
+    if (s_running == JOB_APPS) {
+        /* The catalogue is worth keeping the moment it is known, and only
+         * then: tv_keep_persist_apps() refuses to write a mask no probe has
+         * produced, so a failed probe leaves whatever a previous session
+         * found rather than replacing it with a zero. */
+        if (result >= 0) {
+            cap_wasm_call_void(s_app, "tv_keep_persist_apps");
+        }
+    } else if (s_running != JOB_CHANNEL) {
+        /* nothing to decide: a key, a volume read and a launch each either
+         * land or do not, and none of them moves the credential */
     } else if (result == 0) {
         const char *hex = cap_wasm_call_text(s_app, "tv_seen");
         if (hex) {
@@ -444,12 +607,34 @@ static void settled(int32_t result)
 /* One entry into the module: either the first, or the one asyncify replays
  * down to the call site that was waiting. Returns with the module either
  * finished or unwound. */
+/* Which export a job is, and the one integer argument any of them takes. A
+ * launch's slot rides in as that argument rather than through a second call
+ * the way a key name does, because it is an int and cap_wasm_call_i32 already
+ * carries two of them; on a rewind asyncify replays from the buffer and the
+ * arguments are not read again, so passing the same ones is harmless. */
+static const char *export_of(job_t job)
+{
+    switch (job) {
+    case JOB_KEY:    return "tv_key";
+    case JOB_APPS:   return "tv_apps";
+    case JOB_VOLUME: return "tv_volume";
+    case JOB_LAUNCH: return "tv_launch";
+    default:         return "tv_channel";
+    }
+}
+
+/* The slot the launch currently running names. tick() copies it out of the
+ * volatile s_slot under cap_control's critical section, for the reason it
+ * already copies s_ip and s_key. */
+static int s_running_slot;
+
 static void enter(void)
 {
-    const char *fn = s_running == JOB_KEY ? "tv_key" : "tv_channel";
+    const char *fn = export_of(s_running);
     int64_t t0 = esp_timer_get_time();
     bool ok = false;
-    int32_t got = cap_wasm_call_i32(s_app, fn, 0, 0, &ok);
+    int32_t arg = s_running == JOB_LAUNCH ? (int32_t) s_running_slot : 0;
+    int32_t got = cap_wasm_call_i32(s_app, fn, arg, 0, &ok);
     s_in_module_us += esp_timer_get_time() - t0;
     if (!ok) {
         finished(fn);
@@ -492,10 +677,10 @@ static void drive(void)
     if (live == 7301) {
         s_alive_ok++;
     }
-    if (!cap_ws_wasm_answered()) {
+    if (!answered()) {
         return;
     }
-    cap_ws_wasm_resume();
+    resume();
     bool rok = false;
     cap_wasm_call_i32(s_app, "asyncify_start_rewind", (int32_t) s_unwind, 0,
                       &rok);
@@ -507,6 +692,70 @@ static void drive(void)
 }
 
 /* ------------------------------------------------------ control channel -- */
+
+/* Take the one command slot, or refuse. One command at a time, and tick() has
+ * not necessarily drained the last one yet: overwriting s_want would silently
+ * lose a command this plugin had already said @@OK to. The three verbs added
+ * with `https` carry no string argument, so this is the whole of what they
+ * need - TVW OPEN and TVW KEY still write their own buffer inside the same
+ * critical section and so keep their own copy of this shape. */
+static bool claim(job_t job, int slot)
+{
+    cap_control_critical_enter();
+    bool busy = s_running != JOB_NONE || s_want != JOB_NONE;
+    if (!busy) {
+        s_slot = slot;
+        s_want = job;
+    }
+    cap_control_critical_exit();
+    return !busy;
+}
+
+/* The three verbs `https` added, out of on_verb()'s chain: with them inline
+ * that function was CCN 21 against complexcheck's gate of 15, and this is the
+ * same split native samsung_tv.c already makes for handle_pair() - a group of
+ * cases that share nothing with the ones around them except the chain they
+ * sit in. True when the line was one of these three. */
+static bool on_https_verb(const char *line)
+{
+    int slot = 0;
+    if (!strcmp(line, "TVW APPS")) {
+        printf(claim(JOB_APPS, 0)
+               ? "@@OK samsung-tv-wasm: reading the app catalogue\n"
+               : "@@ERR samsung-tv-wasm: busy - one command at a time\n");
+        return true;
+    }
+    if (!strcmp(line, "TVW VOLUME")) {
+        printf(claim(JOB_VOLUME, 0)
+               ? "@@OK samsung-tv-wasm: reading the volume back\n"
+               : "@@ERR samsung-tv-wasm: busy - one command at a time\n");
+        return true;
+    }
+    if (sscanf(line, "TVW LAUNCH %d", &slot) != 1) {
+        return false;
+    }
+    /* Bounds-checked here as well as in the module, because a slot the
+     * module would refuse is one this plugin can answer at once and @@ERR on
+     * the console is more use than a job that runs and settles as "App not
+     * launched".
+     *
+     * Only what is KNOWN to be out of range, though. s_n_apps is read from
+     * the module at open, and a verb can arrive before this plugin's first
+     * tick has opened one - the control channel is live from init(), which
+     * registered it. Refusing on s_n_apps == 0 there would reject every
+     * slot, with "must be 0..-1" for a reason. So an unknown length defers
+     * to tv_launch()'s own check, which is the authority either way. */
+    if (slot < 0) {
+        printf("@@ERR samsung-tv-wasm: slot must not be negative\n");
+    } else if (s_n_apps > 0 && slot >= s_n_apps) {
+        printf("@@ERR samsung-tv-wasm: slot must be 0..%d\n", s_n_apps - 1);
+    } else {
+        printf(claim(JOB_LAUNCH, slot)
+               ? "@@OK samsung-tv-wasm: launching\n"
+               : "@@ERR samsung-tv-wasm: busy - one command at a time\n");
+    }
+    return true;
+}
 
 /* PLG-52: the actions are control verbs, so this can be driven without the
  * screen. A verb arrives on the console task, so it leaves a command behind
@@ -548,9 +797,12 @@ static bool on_verb(const char *line)
         cap_control_critical_exit();
         printf(busy ? "@@ERR samsung-tv-wasm: busy - one command at a time\n"
                     : "@@OK samsung-tv-wasm: sending the key\n");
+    } else if (on_https_verb(line)) {
+        /* handled there; see its own comment for why it is not inline */
     } else {
         printf("@@ERR samsung-tv-wasm: TVW STATUS | TVW OPEN <ip> "
-               "| TVW KEY <KEY_NAME>\n");
+               "| TVW KEY <KEY_NAME> | TVW APPS | TVW VOLUME "
+               "| TVW LAUNCH <slot>\n");
     }
     return true;
 }
@@ -581,7 +833,7 @@ static void tick(void)
             plug_refresh(s_view);
         }
     }
-    if (cap_ws_wasm_waiting()) {
+    if (waiting()) {
         drive();
         return;
     }
@@ -596,6 +848,7 @@ static void tick(void)
     cap_control_critical_enter();
     job_t want = s_want;
     s_want = JOB_NONE;
+    s_running_slot = s_slot;
     snprintf(ip, sizeof ip, "%s", s_ip);
     snprintf(key, sizeof key, "%s", s_key);
     cap_control_critical_exit();
@@ -616,16 +869,18 @@ static void tick(void)
      * something within this tick either way (TOUCH.md rule 6). settled(),
      * moments below if this job does not suspend, draws over it with the
      * real result before this ever reaches the glass. */
-    draw_busy(busy_state(want),
-              want == JOB_KEY ? "Sending..." : "Opening the channel...");
+    draw_busy(busy_state(want), busy_note(want));
     plug_refresh(s_view);
     if (want == JOB_CHANNEL) {
         begin(ip);
-    } else {
+    } else if (want == JOB_KEY) {
         /* The key name rides in on the one import every module has; tv_key_name
          * is the export that reads it back while it is pending. */
         cap_wasm_call_with_text(s_app, "tv_key_name", key);
     }
+    /* The three `https` jobs need nothing handed in first: a launch's slot is
+     * an argument to the export itself (enter()), and the other two read the
+     * address the module already holds. */
     enter();
 }
 
@@ -648,6 +903,7 @@ static esp_err_t init(void)
 static void stop(void)
 {
     cap_ws_wasm_reset(s_app);
+    cap_https_wasm_reset(s_app);
     if (s_app) {
         cap_wasm_close(s_app);
         s_app = NULL;

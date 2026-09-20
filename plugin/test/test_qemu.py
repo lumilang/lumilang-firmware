@@ -276,8 +276,14 @@ CASES = {
         "then": {
             "send": "TVW OPEN 10.0.2.2",
             "settle": 20,
+            # `[^}]*` after recvs rather than the exact field list:
+            # tv_report() grows a field whenever the module learns to answer
+            # something new (`apps`, `volume` and `muted` arrived with the
+            # https wiring), and a pattern that spelled every one of them
+            # made each such change read as this case regressing.
             "serial": [r'@@TVWASM \{"job":1,"result":0,'
-                       r'"report":\{"result":0,"chan":2,"opens":2,"recvs":\d+\},'
+                       r'"report":\{"result":0,"chan":2,"opens":2,'
+                       r'"recvs":\d+[^}]*\},'
                        r'"suspensions":([2-9]|\d\d+),'
                        r'"answered_while_suspended":(\d+),"of":\2,'],
             "widgets": ["tvwasm_state"],
@@ -302,10 +308,82 @@ CASES = {
             "helper": ["plugin/test/mock_tv_chan.py", "--port", "8001"],
             "send": "TVW OPEN 10.0.2.2",
             "settle": 6,
+            # `recvs` is the evidence, not `suspensions`. One recv means the
+            # very first read carried the set's answer - which only happens
+            # when the path went out with `token=`, i.e. when the restored
+            # credential was really there. An owner who has to press Allow
+            # takes several one-second reads instead.
+            #
+            # This asserted `"suspensions":1` until 2026-09-13, and that
+            # number was never reachable: chan_open_seq() always tries :8002
+            # first, and this mock serves nothing there, so every reconnect
+            # is at least ws_open(:8002) + ws_open(:8001) + one recv = three.
+            # It went unnoticed because test_qemu.py is not in CI (no QEMU
+            # job) and no lab carried wasm-opt until PLAB-23's claim was
+            # actually mounted, so this case could not be run at all. The
+            # mechanism it was written to prove does hold - `recvs":1` is it.
             "serial": [r'@@TVWASM \{"job":1,"result":0,'
                        r'"report":\{"result":0,"chan":2,"opens":\d+,'
-                       r'"recvs":\d+\},"suspensions":1,'],
+                       r'"recvs":1[^}]*\},"suspensions":3,'],
         },
+    },
+    # The `https` half, against a real socket: the catalogue probe and the
+    # volume read-back. This is the only tier that runs the module's own
+    # HTTP code - the host tier's cap_wasm fake executes no module, so
+    # test_samsung_tv_wasm_https.c can only prove the shim's half - and it is
+    # the only one where tv_apps()'s nine sequential suspensions actually
+    # happen.
+    #
+    # The mock's INSTALLED is slots 0 and 4, so the mask is 1 + 16 = 17, and
+    # the case asserts that number rather than "some mask": a probe that
+    # answered the same for every id (the failure a `"version"` scan against
+    # the wrong body would give) lands on 0 or 511, never on 17. `apps`
+    # appears in tv_report() as the kept mask, which is also what proves
+    # tv_keep_persist_apps() ran.
+    #
+    # No TVW OPEN first: the catalogue is on :8001's REST surface and needs
+    # no channel and no pairing. It does need an address, which is why the
+    # case opens the channel anyway - g_ip reaches the module through
+    # tv_begin, and a probe with no address is the "open the channel first"
+    # refusal rather than a reading.
+    "samsungwasm_https": {
+        "set": ["samsung-tv-wasm"],
+        "link": "openeth",
+        "helper": ["plugin/test/mock_tv_chan.py", "--port", "8001",
+                   "--prompt", "0", "--volume", "14"],
+        "serial": [r'@@PLUG \{"id":"samsung-tv-wasm".*"started":true'],
+        "widgets": ["tvwasm_state", "tvwasm_note"],
+        "absent": ["calc_readout", "clock_time", "sonos_title"],
+        "pixels": [(4, 4, "#181008"), (315, 235, "#181008")],
+        "then": [
+            {
+                "send": "TVW OPEN 10.0.2.2",
+                "settle": 12,
+                "serial": [r'@@TVWASM \{"job":1,"result":0,'],
+                "widgets": ["tvwasm_state"],
+            },
+            # Nine GETs, nine suspensions, one job. `suspensions` being at
+            # least nine is the claim that each one really did unwind rather
+            # than block the interpreter for the whole probe.
+            {
+                "send": "TVW APPS",
+                "settle": 12,
+                "serial": [r'@@TVWASM \{"job":3,"result":17,'
+                           r'"report":\{.*"apps":17,',
+                           r'"suspensions":(9|\d\d+),'],
+                "widgets": ["tvwasm_state", "tvwasm_note"],
+            },
+            {
+                "send": "TVW VOLUME",
+                # Two SOAP posts, each with cap_https's own 4 s budget for a
+                # plain-http request, plus the drive() loop's 100 ms cadence
+                # between polls. Ten seconds was under that in practice.
+                "settle": 25,
+                "serial": [r'@@TVWASM \{"job":4,"result":14,'
+                           r'"report":\{.*"volume":14,"muted":0\}'],
+                "widgets": ["tvwasm_state"],
+            },
+        ],
     },
     # The busy screen (PLG-72), caught mid-wait rather than after it settles:
     # `--prompt 30` tells the mock never to answer within this case's own
@@ -550,7 +628,7 @@ def _assert_texts(fails, name, prefix, texts):
                          f"expected {want!r}")
 
 
-def _check_then(name, then, fails):
+def _check_then(name, then, fails, tag="next"):
     """The one interaction step a case may take after its initial screen is
     asserted: a sequence of taps by widget name (`clicks`) or a raw
     control-channel command (`send` - NEXTAPP, a module's own verb, not a
@@ -580,15 +658,36 @@ def _check_then(name, then, fails):
     # verb starts a wait, that is seconds later by construction.
     time.sleep(then.get("settle", 1.5))
     log = serial()
+    # `absent` is optional where `widgets` is not: a step in a sequence is
+    # usually asserting that one more thing appeared, and repeating the same
+    # absent list on every step would be noise that goes stale.
     _assert_screen(fails, name, log, then.get("serial", []), then["widgets"],
-                   then["absent"], then_send=label)
+                   then.get("absent", []), then_send=label)
     # Guarded, unlike _check's own top-level texts check: every other `then`
     # step in this file (tvwasm, pair) carries no `texts` at all, and this
     # would otherwise spend one more tree() round-trip to QEMU on each of
     # them for a loop that then does nothing.
     if then.get("texts"):
         _assert_texts(fails, name, f"after {label}, ", then["texts"])
-    espsim(f"shot {SHOTS / ('plug-' + name + '-next.png')}")
+    espsim(f"shot {SHOTS / ('plug-' + name + '-' + tag + '.png')}")
+
+
+def _check_thens(name, then, fails):
+    """A case's follow-up: one step, several, or none.
+
+    A list is not a convenience. Some behaviour only exists after a previous
+    verb has run - a catalogue probe needs the address `TVW OPEN` gave the
+    module - and splitting those into separate cases would mean composing and
+    booting the same image again for each step, minutes apiece, to check
+    something the same boot already knows. A bare dict stays one step, so
+    every case written before this reads unchanged. Each step tags its own
+    screenshot so a later one cannot overwrite an earlier one's.
+    """
+    if not then:
+        return
+    for i, step in enumerate(then if isinstance(then, list) else [then]):
+        _check_then(name, step, fails, "next" if i == 0 else f"next{i + 1}")
+
 
 
 def _check(name, case, fails, t0):
@@ -624,9 +723,7 @@ def _check(name, case, fails, t0):
                     fails.append(f"{name}: pixel ({x},{y}) is "
                                  f"#{got[0]:02x}{got[1]:02x}{got[2]:02x}, expected {want}")
 
-        then = case.get("then")
-        if then:
-            _check_then(name, then, fails)
+        _check_thens(name, case.get("then"), fails)
 
         reboot = case.get("reboot")
         if reboot:

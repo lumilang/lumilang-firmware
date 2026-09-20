@@ -68,6 +68,35 @@ extern int keep_set(const char *args);
 __attribute__((import_module("env"), import_name("cap_keep_set_secret")))
 extern int keep_set_secret(const char *args);
 
+/* `https`, in the shapes cap_wasm.h's table can carry - the request verbs and
+ * the read-out that follows them, cap_https_wasm.h's own four. Both get and
+ * post wait, the same way cap_ws_open and cap_ws_recv do, and for the same
+ * reason: a TLS handshake and a TV's own answer have no fixed bound. What
+ * this file does NOT reach through them is native's tv_info(): its
+ * /api/v2/ reply was measured at 1276 bytes on a real set (PLG-19, #459)
+ * and cap_https refuses rather than truncates, so device info needs the
+ * streaming `https.json` path native moved to and this module has no bridge
+ * for. The two calls here are the two whose replies are bounded by the TV's
+ * own format: an app probe's is a status object, a SOAP reply one element.
+ */
+__attribute__((import_module("env"), import_name("cap_https_get")))
+extern int https_get(const char *url);
+
+__attribute__((import_module("env"), import_name("cap_https_post")))
+extern int https_post(const char *args);
+
+__attribute__((import_module("env"), import_name("cap_https_body")))
+extern int https_body(char *buf, int cap);
+
+__attribute__((import_module("env"), import_name("cap_https_why")))
+extern int https_why(char *buf, int cap);
+
+/* cap_https_why is the capability's one diagnostic string - the difference
+ * between a screen that says "the TV did not answer" and one that says what
+ * stopped it. It is imported because it now fits: #572 made cap_wasm's host
+ * table heap-allocated per module open, so CAP_WASM_MAX_HOSTS is a soft
+ * warning at 64 rather than a hard sixteen, and this table is seventeen. */
+
 /* The plugin's own two. `tv_hello` is samsung_proto.c's tv_parse_hello, called
  * on the host side because it parses JSON with cJSON and a module has no libc
  * for cJSON to be built against. It is a pure byte reduction either way - what
@@ -86,6 +115,32 @@ __attribute__((import_module("env"), import_name("cap_wasm_text")))
 extern int host_text(char *buf, int cap);
 
 /* ------------------------------------------------------- the missing libc */
+
+/*
+ * These are NOT marked `noinline`, and that is the result of trying it.
+ *
+ * The conformance suite's asyncify ratchet flags this module for having a
+ * high share of its code instrumented, and `noinline` on these helpers is
+ * the fix it suggests: they carry no import, so keeping their bodies out of
+ * the functions on the blocking path cut the module from 17405 to 11099
+ * bytes and its open cost from 41144 to 33880.
+ *
+ * It also broke the module, on QEMU, in a way no host test could see. Once
+ * they are real shared functions rather than one inlined copy per call site,
+ * the SAME put_int() is reached both from the blocking path (note_secs, and
+ * open_args below) and from tv_report(), which never waits for anything. So
+ * wasm-opt instruments it - correctly, it is reachable from a suspending
+ * caller - and tv_report()'s own calls then run through asyncify's state
+ * machine, restoring spilled locals rather than executing. What reached the
+ * panel was a report with `"opens":-1003306105`: the first two fields right,
+ * the rest replayed out of a stale unwind buffer.
+ *
+ * So the instrumented share stays high and is re-recorded instead. It is not
+ * an inlining accident here: three of this module's jobs are blocking-path
+ * code by construction. The general rule the next module will want is that a
+ * helper shared between a suspending caller and a plain export is not a free
+ * saving - it moves the export onto the instrumented path.
+ */
 
 /* Bounded, because the one caller that builds a string out of what the host
  * handed in - chan_path(), with a token whose length is the TV's - would
@@ -133,6 +188,34 @@ static const char *field(const char *s, char *out, int n)
     return *s ? s + 1 : s;
 }
 
+/* strstr, which -nostdlib does not bring either. Returns the first character
+ * AFTER the match, because both callers here want what follows the needle
+ * rather than where it began - the app probe wants only whether it matched at
+ * all, and the SOAP scan wants the number behind `<CurrentVolume>`. Null for
+ * no match, so "matched at the very end" and "did not match" stay distinct. */
+static const char *after(const char *hay, const char *needle)
+{
+    for (; *hay; hay++) {
+        const char *h = hay, *n = needle;
+        while (*n && *h == *n) { h++; n++; }
+        if (!*n) return h;
+    }
+    return 0;
+}
+
+/* strtol's one use here: the number inside a SOAP element. Stops at the first
+ * character that is not a decimal one, and reports emptiness through `ok`
+ * rather than by returning a sentinel a real volume could equally be -
+ * samsung_proto.c's tv_soap_value() draws the same distinction with
+ * strtol's `end == p`. */
+static int get_int(const char *s, int *ok)
+{
+    int v = 0, any = 0;
+    while (*s >= '0' && *s <= '9') { v = v * 10 + (*s - '0'); s++; any = 1; }
+    *ok = any;
+    return v;
+}
+
 /* ------------------------------------------------------------- the unwind */
 
 /*
@@ -169,6 +252,13 @@ int tv_unwind_used(void)
 #define CHAN_OPEN_MS   5000
 #define PORT_WS        8001
 #define PORT_WSS       8002
+/* samsung_tv.c's PORT_INFO and PORT_UPNP, under their own names: the plain
+ * HTTP surface an app launch and the catalogue probe use, and the UPnP
+ * endpoint the volume is read back from. PORT_INFO is 8001 as well - the
+ * same port carries the plaintext channel and the REST surface, which is
+ * why both spellings exist there rather than one. */
+#define PORT_INFO      8001
+#define PORT_UPNP      9197
 
 /* samsung_tv.c's chan_t, as the wire carries it. */
 #define CHAN_UNKNOWN 0
@@ -192,6 +282,39 @@ int tv_unwind_used(void)
 #define HELLO_CONNECT      1
 #define HELLO_UNAUTHORIZED 2
 
+/* samsung_tv.c's APPS, ids and all: there is no "list apps" endpoint on this
+ * firmware, so the panel probes a fixed catalogue and keeps the ones that
+ * answer. The ids are what the probe and the launch spell at the TV; the
+ * labels are what a note and, later, a launcher key call them - kept here
+ * beside the ids rather than on the shim so that the one file deciding which
+ * slot is which is also the one that names it. Nine, and the bitmask below
+ * is one bit per entry in this order, which is what `keep`'s `apps` value
+ * means on both sides. */
+typedef struct { const char *id; const char *label; } app_t;
+static const app_t APPS[] = {
+    { "3201907018807", "Netflix"  },
+    { "111299001912",  "YouTube"  },
+    { "3201910019365", "Prime"    },
+    { "3201901017640", "Disney+"  },
+    { "3201606009684", "Spotify"  },
+    { "3201807016597", "Apple TV" },
+    { "3201512006963", "Plex"     },
+    { "3201709017875", "DAZN"     },
+    { "3202203026841", "Twitch"   },
+};
+#define N_APPS ((int) (sizeof APPS / sizeof APPS[0]))
+
+/* How many slots a caller may name, read by the shim once at open rather than
+ * spelled a second time on that side. The table above is the one place the
+ * catalogue's length is decided, and a second copy of the number in
+ * samsung_tv_wasm.c would be a number to keep in step for no gain - the same
+ * argument tv_unwind_data() already makes for the unwind buffer's address. */
+__attribute__((export_name("tv_apps_count")))
+int tv_apps_count(void)
+{
+    return N_APPS;
+}
+
 static char g_ip[48];
 static char g_token[40];
 static char g_pin[80];
@@ -209,6 +332,26 @@ static char g_line[96];
 static char g_seen[65];
 static char g_key[40];
 static char g_msgout[256];
+
+/* The `https` half's own storage. `g_url` is sized over the longest this file
+ * builds ("http://<ip>:8001/api/v2/applications/<13-digit id>"); g_body is
+ * cap_https_wasm.h's own CAP_HTTPS_WASM_BODY_MAX, because a read-out that
+ * asked for less than the host holds would truncate a SOAP reply into a
+ * missing element rather than a short one. g_post is the envelope plus the
+ * three fields cap_https_wasm_post splits off the front of it. */
+static char g_url[128];
+static char g_body[1024];
+static char g_post[1024];
+/* One bit per APPS entry, and whether the probe has ever run. samsung_tv.c
+ * keeps exactly this pair (installed/apps_known) and for the same reason:
+ * a mask of zero means "probed, none installed", which is a different screen
+ * from "never probed". */
+static int  g_apps;
+static int  g_apps_known;
+/* The last volume read back, and whether it was. samsung_tv.c's volume/muted:
+ * the channel is write-only, so what a key did is only ever known by asking. */
+static int  g_volume = -1;
+static int  g_muted;
 /* Whether the channel is open, which send_key() reads off s_ws in the plugin
  * this transcribes. A module holds no handle - the capability does - so it
  * keeps the one bit it needs to make the same decisions. */
@@ -444,6 +587,212 @@ int tv_key(int a, int b)
     return 0;
 }
 
+/* ----------------------------------------------------- the plain HTTP half */
+
+/*
+ * samsung_tv.c's probe_apps(), soap()/poll_state() and CMD_LAUNCH, transcribed
+ * the way the channel above was. Each of the three is one or more calls to a
+ * verb that waits, with everything between them decided here - which is the
+ * same reason the channel is in a module at all: what a 404 body means, which
+ * element carries the volume, and which of nine ids answered are Samsung's
+ * policy rather than transport behaviour.
+ *
+ * These do NOT keep the connection the channel does. cap_https opens and
+ * closes its own inside each call, so there is no g_open equivalent here and
+ * nothing to reopen on a failure - a call that did not land is reported and
+ * the next one starts clean.
+ */
+
+/* "http://<ip>:<port><path>" into g_url. One place, because the three callers
+ * below differ only in the port and the tail, and a URL that had to be
+ * truncated is a different endpoint rather than a shorter one - so it is
+ * refused here the way chan_path() refuses a truncated channel path. */
+static int url_of(int port, const char *path, const char *tail)
+{
+    int n = (int) sizeof g_url;
+    int w = put_str(g_url, n, "http://");
+    w += put_str(g_url + w, n - w, g_ip);
+    w += put_ch(g_url + w, n - w, ':');
+    w += put_int(g_url + w, n - w, port);
+    w += put_str(g_url + w, n - w, path);
+    if (tail) {
+        w += put_str(g_url + w, n - w, tail);
+    }
+    g_url[w] = 0;
+    return w > 0 && w + 1 < n;
+}
+
+/* Which of the catalogue this TV has: nine GETs, once, then remembered.
+ * samsung_tv.c's own comment carries why it is a fixed list and why it is
+ * probed at setup and never again. A 404 body carries `"status":404`; an
+ * installed app's carries its `"version"`, which is the one this scans for -
+ * a body that is neither (an empty reply from a set that closed the socket)
+ * counts as not installed rather than as an error, the same as native.
+ *
+ * Nine suspensions, not one. The shim's drive() loop is what makes that
+ * ordinary rather than nine stalls: the module unwinds at each GET and the
+ * panel goes on rendering between them. @req PLG-64 */
+__attribute__((export_name("tv_apps")))
+int tv_apps(int a, int b)
+{
+    (void) a;
+    (void) b;
+    if (!g_ip[0]) {
+        tv_note("no address for the TV yet - open the channel first");
+        return -1;
+    }
+    int mask = 0, answered = 0;
+    for (int i = 0; i < N_APPS; i++) {
+        if (!url_of(PORT_INFO, "/api/v2/applications/", APPS[i].id)) {
+            return -1;
+        }
+        int n = https_get(g_url);
+        if (n < 0) {
+            continue;       /* this one did not answer; the rest still might */
+        }
+        answered++;
+        https_body(g_body, (int) sizeof g_body);
+        if (after(g_body, "\"version\"")) {
+            mask |= 1 << i;
+        }
+    }
+    /* Nothing answered at all is not "no apps installed" - it is a TV that is
+     * not reachable on :8001, and writing a zero mask into `keep` for it would
+     * make an offline probe look like a permanent answer. */
+    if (!answered) {
+        /* The capability's own reason, not a guess at one: "unreachable"
+         * with no mechanism is the failure cap_https_why() exists to
+         * prevent. Falls back to a plain sentence if it has nothing. */
+        https_why(g_line, (int) sizeof g_line);
+        tv_note(g_line[0] ? g_line : "the TV did not answer on :8001");
+        return -1;
+    }
+    g_apps = mask;
+    g_apps_known = 1;
+    return mask;
+}
+
+/* One SOAP call on :9197, the envelope samsung_tv.c's soap() builds, and
+ * tv_soap_value()'s scan for the answer. `want` is the element the reading is
+ * inside. Returns the value through `out`, 1 on success. */
+static int soap(const char *action, const char *want, int *out)
+{
+    if (!url_of(PORT_UPNP, "/upnp/control/RenderingControl1", 0)) {
+        return 0;
+    }
+    /* cap_https_wasm_post's own "url|content_type|extra_header|body", body
+     * last and unsplit because a SOAP envelope is free to hold a '|'. */
+    int n = (int) sizeof g_post;
+    int w = put_str(g_post, n, g_url);
+    w += put_str(g_post + w, n - w, "|text/xml; charset=\"utf-8\"|SOAPACTION:\"");
+    w += put_str(g_post + w, n - w,
+                 "urn:schemas-upnp-org:service:RenderingControl:1#");
+    w += put_str(g_post + w, n - w, action);
+    w += put_str(g_post + w, n - w, "\"|<?xml version=\"1.0\"?>"
+                 "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+                 "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">"
+                 "<s:Body><u:");
+    w += put_str(g_post + w, n - w, action);
+    w += put_str(g_post + w, n - w,
+                 " xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\">"
+                 "<InstanceID>0</InstanceID><Channel>Master</Channel></u:");
+    w += put_str(g_post + w, n - w, action);
+    w += put_str(g_post + w, n - w, "></s:Body></s:Envelope>");
+    g_post[w] = 0;
+    if (w + 1 >= n) {
+        return 0;       /* a truncated envelope is not a shorter one */
+    }
+    if (https_post(g_post) < 0) {
+        return 0;
+    }
+    https_body(g_body, (int) sizeof g_body);
+    /* tv_soap_value()'s own two steps: a fault carries <errorCode> and no
+     * reading, and is refused before the scan so that a fault's own numbers
+     * (401, 402) can never be read as a volume. */
+    if (after(g_body, "<errorCode>")) {
+        return 0;
+    }
+    int m = (int) sizeof g_line;
+    int k = put_ch(g_line, m, '<');
+    k += put_str(g_line + k, m - k, want);
+    k += put_ch(g_line + k, m - k, '>');
+    g_line[k] = 0;
+    const char *p = after(g_body, g_line);
+    if (!p) {
+        return 0;
+    }
+    int ok = 0;
+    int v = get_int(p, &ok);
+    if (!ok) {
+        return 0;       /* an element with no number in it is no reading */
+    }
+    *out = v;
+    return 1;
+}
+
+/* poll_state(): volume and mute, read back because the remote channel never
+ * says what a key did and a display that dead-reckons drifts the moment
+ * anyone touches the real remote. Two suspensions. */
+__attribute__((export_name("tv_volume")))
+int tv_volume(int a, int b)
+{
+    (void) a;
+    (void) b;
+    int vol = 0, mute = 0;
+    if (!g_ip[0] || !soap("GetVolume", "CurrentVolume", &vol) ||
+        !soap("GetMute", "CurrentMute", &mute)) {
+        tv_note("the TV did not answer the volume read");
+        return -1;
+    }
+    g_volume = vol;
+    g_muted = mute != 0;
+    return vol;
+}
+
+/* CMD_LAUNCH: put an app on screen. `slot` is an index into APPS, handed in
+ * as the export's own argument rather than through a second call the way the
+ * key name is - it is one integer, and cap_wasm_call_i32 already carries two.
+ * The socket's own ed.apps.launch is dead on 2021+ firmware (this plugin's
+ * header), so this stays on :8001 even though the channel exists. */
+__attribute__((export_name("tv_launch")))
+int tv_launch(int slot, int b)
+{
+    (void) b;
+    if (slot < 0 || slot >= N_APPS || !g_ip[0]) {
+        return -1;
+    }
+    if (!url_of(PORT_INFO, "/api/v2/applications/", APPS[slot].id)) {
+        return -1;
+    }
+    /* "url|content_type|extra_header|body", with no extra header and an empty
+     * body - samsung_tv.c passes NULL for the header, which cap_https.c's own
+     * apply_extra_header() treats identically to the empty field here. */
+    int n = (int) sizeof g_post;
+    int w = put_str(g_post, n, g_url);
+    w += put_str(g_post + w, n - w, "|application/json||");
+    g_post[w] = 0;
+    int r = https_post(g_post);
+    int m = (int) sizeof g_line;
+    int k;
+    if (r < 0) {
+        k = put_str(g_line, m, APPS[slot].label);
+        k += put_str(g_line + k, m - k, " did not launch");
+        g_line[k] = 0;
+        tv_note(g_line);
+        return -1;
+    }
+    https_body(g_body, (int) sizeof g_body);
+    /* native's own test: a 404 body is the TV saying it has no such app.
+     * cap_https cannot report an HTTP status (its own header says so), so
+     * the body is what there is to read. */
+    int missing = after(g_body, "\"status\":404") != 0;
+    k = put_str(g_line, m, APPS[slot].label);
+    k += put_str(g_line + k, m - k, missing ? " did not launch" : " launched");
+    g_line[k] = 0;
+    tv_note(g_line);
+    return missing ? -1 : 0;
+}
+
 /* ------------------------------------------------------------ in and out */
 
 /* "ip|token|pin-hex|chan|pairing", handed in by the shim with
@@ -492,13 +841,20 @@ void tv_token_set(void)
 }
 
 /* Read back whatever `keep` holds for this TV: the ip a previous session
- * paired at, and the token that pairing issued. Called once, right after the
- * module opens and before any command reaches it - restoring g_token here is
- * what lets a re-opened channel skip the owner's "Allow" prompt instead of
- * asking for it every session. Only these two: the other five keys
- * samsung_tv.c keeps (name, mac, apps, chan, pin) have no reader here, and
- * neither does tv_pairing_apply() itself - both stay the shim's, unchanged,
- * per samsung_tv_wasm.c's own provenance note. */
+ * paired at, the token that pairing issued, and the app catalogue the probe
+ * found. Called once, right after the module opens and before any command
+ * reaches it - restoring g_token here is what lets a re-opened channel skip
+ * the owner's "Allow" prompt instead of asking for it every session, and
+ * restoring `apps` is what stops the nine-GET probe running again every
+ * boot, which is the one thing samsung_tv.c's own comment says to do at
+ * setup and never again.
+ *
+ * Three of samsung_tv.c's seven kept keys. `name` and `mac` come from
+ * tv_info()'s device-info read, which this module has no bridge for (see the
+ * https imports at the top of this file), so neither has a producer here to
+ * restore for yet; `chan` is restored through tv_begin's own field, from the
+ * shim's s_chan, rather than read twice; `pin` stays the shim's, beside the
+ * tv_pairing_apply() that decides it. */
 __attribute__((export_name("tv_keep_restore")))
 void tv_keep_restore(void)
 {
@@ -509,6 +865,16 @@ void tv_keep_restore(void)
     n = keep_select_secret("token");
     if (n >= 0 && n < (int) sizeof g_token) {
         keep_read(g_token, (int) sizeof g_token);
+    }
+    n = keep_select("apps");
+    if (n > 0 && n < (int) sizeof g_line) {
+        keep_read(g_line, (int) sizeof g_line);
+        int ok = 0;
+        int mask = get_int(g_line, &ok);
+        if (ok) {
+            g_apps = mask;
+            g_apps_known = 1;
+        }
     }
 }
 
@@ -552,24 +918,54 @@ void tv_keep_persist_token(void)
     keep_persist_one(sargs, (int) sizeof sargs, "token", g_token, 1);
 }
 
-/* What the shim reads back: the outcome, which channel answered, and the two
- * counts the module kept of its own waiting. Returned the way plug_view
- * returns a document - offset in the high half, length in the low. */
+/* The catalogue, written only once the probe has actually run: samsung_tv.c's
+ * keep_save() guards the same key on apps_known for the same reason, since a
+ * zero written before any probe is indistinguishable on the way back in from
+ * a TV with none of the nine installed. */
+__attribute__((export_name("tv_keep_persist_apps")))
+void tv_keep_persist_apps(void)
+{
+    if (!g_apps_known) {
+        return;
+    }
+    char args[24];
+    char v[12];
+    int w = put_int(v, (int) sizeof v, g_apps);
+    v[w] = 0;
+    keep_persist_one(args, (int) sizeof args, "apps", v, 0);
+}
+
+/* What the shim reads back: the outcome, which channel answered, the two
+ * counts the module kept of its own waiting, and what the `https` half found -
+ * the catalogue mask (-1 for never probed, so a real mask of 0 is still
+ * distinguishable) and the last volume read back. Returned the way plug_view
+ * returns a document - offset in the high half, length in the low.
+ *
+ * Its own buffer now, not g_line: soap() builds the element it scans for in
+ * g_line, and this is called right after a volume job settles. */
+static char g_rep[160];
+
 __attribute__((export_name("tv_report")))
 unsigned long long tv_report(void)
 {
-    int n = (int) sizeof g_line;
-    int w = put_str(g_line, n, "{\"result\":");
-    w += put_int(g_line + w, n - w, g_result);
-    w += put_str(g_line + w, n - w, ",\"chan\":");
-    w += put_int(g_line + w, n - w, g_chan);
-    w += put_str(g_line + w, n - w, ",\"opens\":");
-    w += put_int(g_line + w, n - w, g_opens);
-    w += put_str(g_line + w, n - w, ",\"recvs\":");
-    w += put_int(g_line + w, n - w, g_recvs);
-    w += put_str(g_line + w, n - w, "}");
-    g_line[w] = 0;
-    unsigned int off = (unsigned int) (unsigned long) g_line;
+    int n = (int) sizeof g_rep;
+    int w = put_str(g_rep, n, "{\"result\":");
+    w += put_int(g_rep + w, n - w, g_result);
+    w += put_str(g_rep + w, n - w, ",\"chan\":");
+    w += put_int(g_rep + w, n - w, g_chan);
+    w += put_str(g_rep + w, n - w, ",\"opens\":");
+    w += put_int(g_rep + w, n - w, g_opens);
+    w += put_str(g_rep + w, n - w, ",\"recvs\":");
+    w += put_int(g_rep + w, n - w, g_recvs);
+    w += put_str(g_rep + w, n - w, ",\"apps\":");
+    w += put_int(g_rep + w, n - w, g_apps_known ? g_apps : -1);
+    w += put_str(g_rep + w, n - w, ",\"volume\":");
+    w += put_int(g_rep + w, n - w, g_volume);
+    w += put_str(g_rep + w, n - w, ",\"muted\":");
+    w += put_int(g_rep + w, n - w, g_muted);
+    w += put_str(g_rep + w, n - w, "}");
+    g_rep[w] = 0;
+    unsigned int off = (unsigned int) (unsigned long) g_rep;
     return ((unsigned long long) off << 32) | (unsigned long long) (unsigned) w;
 }
 
