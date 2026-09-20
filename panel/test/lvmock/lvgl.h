@@ -299,9 +299,9 @@ lv_obj_t *lv_obj_get_screen(lv_obj_t *o);
 
 uint32_t  lv_obj_get_child_count(const lv_obj_t *o);
 lv_obj_t *lv_obj_get_child(const lv_obj_t *o, int32_t i);
-/* @req UI-31 - scale_needle_anim_exec_cb()/scale_needle_animate_to() (lumilang.c)
- * find a needle's scale this way: a needle carries no pointer of its own back
- * to it, the same as real LVGL's lv_line has none either. */
+/* Used to be how the now-removed scale-needle mechanism (@req UI-31) found
+ * a needle's own scale: a needle carries no pointer of its own back to it,
+ * the same as real LVGL's lv_line has none either. */
 lv_obj_t *lv_obj_get_parent(const lv_obj_t *o);
 bool      lv_obj_check_type(const lv_obj_t *o, const lv_obj_class_t *cls);
 
@@ -377,11 +377,10 @@ void lv_obj_set_style_line_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t 
 void lv_obj_set_style_line_width(lv_obj_t *o, int32_t w, lv_style_selector_t s);
 void lv_obj_set_style_line_rounded(lv_obj_t *o, bool r, lv_style_selector_t s);
 void lv_obj_set_style_length(lv_obj_t *o, int32_t v, lv_style_selector_t s);
-/* @req UI-31 - scale_needle_anim_exec_cb() (lumilang.c) reads a needle's own
- * length back through this, not `user_data` (lumilang_build.inc's own comment
- * says why); kept, unlike most style setters here, because lumilang.c reads it
- * back and a mock that dropped it would not catch the same class of bug the
- * real crash was. */
+/* Used to be how the now-removed scale-needle mechanism (@req UI-31) read a
+ * needle's own length back, not through `user_data` (lumilang_build.inc's own
+ * comment said why); `scale_needles` is gone, so nothing calls this any
+ * more, but it is real LVGL API and costs nothing to keep mocked. */
 int32_t lv_obj_get_style_length(const lv_obj_t *o, lv_style_selector_t s);
 void lv_obj_set_style_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s);
 lv_opa_t lv_obj_get_style_opa(const lv_obj_t *o, lv_style_selector_t s);
@@ -451,12 +450,13 @@ int32_t lv_arc_get_min_value(lv_obj_t *o);
 int32_t lv_arc_get_max_value(lv_obj_t *o);
 void lv_arc_set_value(lv_obj_t *o, int32_t v);
 
-/* @req UI-31 - a scale's own range, kept for the same reason an arc's is:
- * scale_range() (lumilang.c) reads it back to compute a needle sweep's
- * shorter-direction wrap. Values match real LVGL's (lv_scale.h) exactly,
- * though nothing here depends on the numbers - build() (lumilang_build.inc)
- * always calls lv_scale_set_mode() itself, explicitly, so this mock's
- * lv_scale_create() need not model real LVGL's own default. */
+/* A scale's own range, kept the same reason an arc's is - the now-removed
+ * scale-needle mechanism's scale_range() (@req UI-31) used to read it back
+ * to compute a needle sweep's shorter-direction wrap. Values match real
+ * LVGL's (lv_scale.h) exactly, though nothing here depends on the numbers -
+ * build() (lumilang_build.inc) always calls lv_scale_set_mode() itself,
+ * explicitly, so this mock's lv_scale_create() need not model real LVGL's
+ * own default. */
 typedef enum {
     LV_SCALE_MODE_HORIZONTAL_TOP    = 0x00,
     LV_SCALE_MODE_HORIZONTAL_BOTTOM = 0x01,
@@ -474,15 +474,15 @@ int32_t lv_scale_get_range_max_value(lv_obj_t *o);
 void lv_scale_set_total_tick_count(lv_obj_t *o, uint32_t n);
 void lv_scale_set_major_tick_every(lv_obj_t *o, uint32_t n);
 void lv_scale_set_angle_range(lv_obj_t *o, uint32_t angle);
-/* @req UI-31 - scale_is_circular() (lumilang.c) reads this back: a round scale
- * whose angle span is under 360 has min and max at two different angles,
- * same as a partial arc, and must not wrap a needle's sweep across the
- * gap between them. */
+/* Used to be read back by the now-removed scale-needle mechanism's
+ * scale_is_circular() (@req UI-31): a round scale whose angle span is
+ * under 360 has min and max at two different angles, same as a partial
+ * arc, and must not wrap a needle's sweep across the gap between them. */
 uint32_t lv_scale_get_angle_range(lv_obj_t *o);
 void lv_scale_set_rotation(lv_obj_t *o, int32_t rotation);
 /* No getter, on purpose: real LVGL has none either (a needle line's point
- * array is all it keeps), which is exactly the constraint lumilang.c's
- * scale_needle_animate_to() is written around - see its comment. */
+ * array is all it keeps). The scale-needle mechanism this constrained
+ * (@req UI-31) is gone; kept mocked since it is real LVGL API. */
 void lv_scale_set_line_needle_value(lv_obj_t *scale, lv_obj_t *needle,
                                     int32_t needle_length, int32_t value);
 void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi);

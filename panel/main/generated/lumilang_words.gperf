@@ -110,20 +110,14 @@ scale_ticks, LUMIK_SCALE_TICKS, LUMIVV_FREE, 0x00000000u
 scale_major_every, LUMIK_SCALE_MAJOR_EVERY, LUMIVV_FREE, 0x00000000u
 scale_angle, LUMIK_SCALE_ANGLE, LUMIVV_FREE, 0x00000000u
 scale_rotation, LUMIK_SCALE_ROTATION, LUMIVV_FREE, 0x00000000u
-scale_needles, LUMIK_SCALE_NEEDLES, LUMIVV_FREE, 0x00000000u
-length, LUMIK_LENGTH, LUMIVV_FREE, 0x00000000u
-width, LUMIK_WIDTH, LUMIVV_FREE, 0x00000000u
-rounded, LUMIK_ROUNDED, LUMIVV_FREE, 0x00000000u
 points, LUMIK_POINTS, LUMIVV_FREE, 0x00000000u
 needle, LUMIK_NEEDLE, LUMIVV_FREE, 0x00000000u
 ticks, LUMIK_TICKS, LUMIVV_FREE, 0x00000000u
 route, LUMIK_ROUTE, LUMIVV_FREE, 0x00000000u
 trend, LUMIK_TREND, LUMIVV_FREE, 0x00000000u
+length, LUMIK_LENGTH, LUMIVV_FREE, 0x00000000u
 from, LUMIK_FROM, LUMIVV_FREE, 0x00000000u
 to, LUMIK_TO, LUMIVV_FREE, 0x00000000u
-nudge, LUMIK_NUDGE, LUMIVV_FREE, 0x00000000u
-within, LUMIK_WITHIN, LUMIVV_FREE, 0x00000000u
-shift, LUMIK_SHIFT, LUMIVV_FREE, 0x00000000u
 count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
 inner, LUMIK_INNER, LUMIVV_FREE, 0x00000000u
 outer, LUMIK_OUTER, LUMIVV_FREE, 0x00000000u
@@ -304,20 +298,14 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_SCALE_MAJOR_EVERY] = "scale_major_every",
     [LUMIK_SCALE_ANGLE] = "scale_angle",
     [LUMIK_SCALE_ROTATION] = "scale_rotation",
-    [LUMIK_SCALE_NEEDLES] = "scale_needles",
-    [LUMIK_LENGTH] = "length",
-    [LUMIK_WIDTH] = "width",
-    [LUMIK_ROUNDED] = "rounded",
     [LUMIK_POINTS] = "points",
     [LUMIK_NEEDLE] = "needle",
     [LUMIK_TICKS] = "ticks",
     [LUMIK_ROUTE] = "route",
     [LUMIK_TREND] = "trend",
+    [LUMIK_LENGTH] = "length",
     [LUMIK_FROM] = "from",
     [LUMIK_TO] = "to",
-    [LUMIK_NUDGE] = "nudge",
-    [LUMIK_WITHIN] = "within",
-    [LUMIK_SHIFT] = "shift",
     [LUMIK_COUNT] = "count",
     [LUMIK_INNER] = "inner",
     [LUMIK_OUTER] = "outer",
@@ -525,20 +513,14 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_SCALE_MAJOR_EVERY] = 0,
     [LUMIK_SCALE_ANGLE] = 0,
     [LUMIK_SCALE_ROTATION] = 0,
-    [LUMIK_SCALE_NEEDLES] = 0,
-    [LUMIK_LENGTH] = 0,
-    [LUMIK_WIDTH] = 0,
-    [LUMIK_ROUNDED] = 0,
     [LUMIK_POINTS] = 0,
     [LUMIK_NEEDLE] = 0,
     [LUMIK_TICKS] = 0,
     [LUMIK_ROUTE] = 0,
     [LUMIK_TREND] = 0,
+    [LUMIK_LENGTH] = 0,
     [LUMIK_FROM] = 1,
     [LUMIK_TO] = 1,
-    [LUMIK_NUDGE] = 0,
-    [LUMIK_WITHIN] = 0,
-    [LUMIK_SHIFT] = 0,
     [LUMIK_COUNT] = 0,
     [LUMIK_INNER] = 0,
     [LUMIK_OUTER] = 0,

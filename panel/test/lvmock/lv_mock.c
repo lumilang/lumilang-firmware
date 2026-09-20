@@ -37,8 +37,8 @@ struct lv_obj_t {
     lv_state_t state;
     int32_t w, h, x, y;
     int32_t border_width, pad_top, pad_bottom, pad_right, pad_row, line_space;
-    /* @req UI-31 - a needle's own length, read back by
-     * scale_needle_anim_exec_cb() (lumilang.c). */
+    /* Was read back by the now-removed scale-needle mechanism
+     * (@req UI-31); kept only as LV_STYLE_LENGTH scratch storage now. */
     int32_t style_length;
     const lv_font_t *font;
     lv_dir_t scroll_dir;
@@ -53,12 +53,10 @@ struct lv_obj_t {
      * sweep, so lv_arc_set_range() has to keep them - see lv_arc_set_range()
      * below for why bar/slider's own range setters still do not. */
     int32_t arc_min, arc_max;
-    /* @req UI-31 - a scale's own range and angle span, real LVGL's own
-     * 0..100/360 defaults. scale_is_circular() (lumilang.c) reads angle_range
-     * back to tell a full-circle scale from a partial one (a speedometer),
-     * the same distinction arc_is_full_circle() makes for an arc. A needle
-     * (an `lv_line`) has no scale fields of its own; its length rides in a
-     * local LV_STYLE_LENGTH property (style_length below), not here. */
+    /* A scale's own range and angle span, real LVGL's own 0..100/360
+     * defaults - kept as LVGL-faithful backing storage for the setters
+     * below, though the scale-needle wraparound question that used to
+     * read angle_range back (@req UI-31) is gone with `scale_needles`. */
     int32_t scale_min, scale_max;
     uint32_t scale_angle_range;
     int      scale_mode;
@@ -741,10 +739,11 @@ int32_t lv_bar_get_value(const lv_obj_t *o)    { return o ? o->value : 0; }
 int32_t lv_arc_get_value(const lv_obj_t *o)    { return o ? o->value : 0; }
 int32_t lv_slider_get_value(const lv_obj_t *o) { return o ? o->value : 0; }
 
-/* @req UI-31 - a scale's range, kept for the same reason an arc's is: read
- * back by scale_range() (lumilang.c) at both ends of a needle's sweep. Tick
+/* A scale's range, kept the same reason an arc's is - `scale_range()`
+ * (lumilang.c) used to read it back at both ends of a scale needle's sweep;
+ * that mechanism (@req UI-31) is gone with `scale_needles`. Tick
  * count/spacing/angle/rotation are written and dropped, like bar/slider's
- * range above - nothing in lumilang.c ever reads any of them back. */
+ * range above - nothing in lumilang.c reads any of them back now. */
 void lv_scale_set_mode(lv_obj_t *o, lv_scale_mode_t m) { if (o) o->scale_mode = (int) m; }
 void lv_scale_set_label_show(lv_obj_t *o, bool show) { (void) o; (void) show; }
 lv_scale_mode_t lv_scale_get_mode(lv_obj_t *o)

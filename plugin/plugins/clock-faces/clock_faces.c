@@ -146,18 +146,14 @@
  *
  * Greenglow is the fourth, built the way #363's own investigation says
  * LVGL builds a clock: one `scale` node (UI-31, a thin wrap of LVGL's own
- * `lv_scale`) plus three flat needle siblings - real hour, minute and
- * second hands, not the arc-knob dot Classical was built with before any
- * of that existed.
+ * `lv_scale`) for its ring, real hour, minute and second hands - not the
+ * arc-knob dot Classical was built with before any of that existed.
  *
  * Recede is the fifth, built the other way the same investigation
  * considered: the `line` node (UI-29), a value-bound `needle` (UI-30) and a
- * `ticks` ring with a proximity nudge (UI-32) - a custom draw-primitive
- * composition rather than a widget wrap. Its second hand carries
- * `needle.nudge`: as it sweeps past a tick, that tick's own mark shifts
- * inward and back, recomputed fresh every frame from the ring's own stated
- * shape (lumilang_style.inc's `line_nudge_ticks()`) rather than a second
- * animation of its own.
+ * `ticks` ring (UI-32) - a custom draw-primitive composition rather than a
+ * widget wrap. Both faces' hands are the same `line`/`needle` mechanism;
+ * only the ring differs.
  *
  * Greenglow and Recede are two answers to the same design question, kept
  * side by side on purpose rather than one replacing the other - see each
@@ -198,28 +194,18 @@ typedef struct {
     bool sweeps;
 } face_t;
 
-/* Greenglow and Recede both go before Classical, in either order relative
- * to each other, because the constraint that actually matters is what is
- * LAST: the tests land on FACE_COUNT-1 taps expecting the one face that
- * draws no seconds (test_clock_faces.c's own
- * a_face_with_no_seconds_is_not_redrawn_for_them()), and that is still
- * Classical - both new faces sweep, same as Halo/Orbit/Neonsweep.
+/* Greenglow and Recede both go before Classical: FACE_COUNT-1 taps must
+ * land on the one face with no seconds
+ * (test_clock_faces.c's a_face_with_no_seconds_is_not_redrawn_for_them()),
+ * still Classical - both sweep, like Halo/Orbit/Neonsweep.
  *
- * @req UI-31 - Greenglow's dial, built the way #363's own investigation
- * says LVGL itself builds a clock: one `scale` (61 ticks over a 60-wide
- * range, major every 5th - hour-and-5-minute marks in one pair) plus three
- * flat needle siblings. `h60` below is the one thing this face needs that
- * the others do not: an hour position already scaled into the same 0..60
- * range the scale's ticks and its minute/second needles share, since one
- * `lv_scale` has one range for everything drawn on it - unlike an arc's
- * knob, a needle's own binding cannot state a second range of its own
- * (SPEC.md's scale section says why).
+ * @req UI-31 @req UI-30 - Greenglow's ring is a `scale` widget; its hands
+ * are `line`/`needle` nodes (UI-30), the mechanism Recede also uses - not
+ * the removed `scale_needles` (lumilang/CLAUDE.md's `poc_` note).
  *
- * @req UI-29 @req UI-30 @req UI-32 - Recede's dial, the other answer to
- * the same investigation: a `ticks` ring composed from `line` and
- * `needle` nodes rather than a widget wrap - see clock_faces.c's own
- * `s_faces` entry and lumilang_style.inc for what it costs against
- * Greenglow's. */
+ * @req UI-29 @req UI-30 @req UI-32 - Recede's ring is `line`+`ticks`
+ * (UI-32), not a `scale` widget; the ring is now the two faces' only
+ * difference. */
 static const face_t s_faces[] = {
     { "halo",      halo_start,      true  },
     { "orbit",     orbit_start,     true  },

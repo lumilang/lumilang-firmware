@@ -13,8 +13,8 @@ a minute rollover (`ss` 59 -> 0, the ordinary case every single minute) swept
 the value DOWN from 59 to 0 in a straight line - the second hand visibly
 swinging through 6 o'clock before settling back at 12, every minute, on the
 shipped face - instead of the ~6-degree forward step through 12 that
-arc_animate_to()/scale_needle_animate_to() already take for the identical
-case (UI-28/UI-31's own shortest_target()).
+arc_animate_to() already takes for the identical case (UI-28's own
+shortest_target()).
 
 Same tier as test_arc_anim.py and for the same reason (Tier 1 has no LVGL to
 retarget at all), but this needs the actual swept POSITION, not just a

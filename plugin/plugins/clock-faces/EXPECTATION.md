@@ -77,10 +77,11 @@ small, in the same green.
 
 This is the face UI-31 exists for: `scale`, a new node wrapping LVGL's own
 tick-ring widget directly rather than the nested-arc dial every earlier face
-was built from, is what makes hands (as opposed to knobs sitting at a
-radius) possible without changing the renderer. Classical (below) keeps its
-own look on purpose - the new primitive does not retire the old technique,
-it adds a second one.
+was built from. Its three hands are `line`/`needle` nodes (UI-30), the same
+mechanism Recede's hands use - only the ring itself is a `scale` widget
+here rather than Recede's own `line`/`ticks` ring. Classical (below) keeps
+its own look on purpose - the new primitives do not retire the old
+technique, they add a second one.
 
 The second hand sweeps continuously, the same as every other sweeping
 face's ring - not a once-a-second jump.
@@ -90,18 +91,14 @@ face's ring - not a once-a-second jump.
 The other answer to the same question Greenglow asks, built the other way:
 a classical three-hand dial, twelve dim marks ringing the edge, and three
 real hands — hour, minute and second — each a straight stroke from the
-centre, not a dot on an invisible ring the way Classical's are, and not a
-widget wrap the way Greenglow's are either (UI-29/UI-30/UI-32's `line` and
-`needle` nodes composed directly, not `scale`). The hour hand is short and
-heavy, the minute hand longer and lighter, the second hand longest and
-thinnest, in a bright accent colour against the other two — the one hand a
+centre, not a dot on an invisible ring the way Classical's are. The ring
+itself is where the two faces differ: Recede's twelve marks are `line`
+nodes carrying `ticks` (UI-29/UI-32), composed directly rather than
+Greenglow's `scale` widget wrap; both faces' hands are the same `line`/
+`needle` mechanism (UI-30). The hour hand is short and heavy, the minute
+hand longer and lighter, the second hand longest and thinnest, in a bright
+accent colour against the other two — the one hand a
 person's eye follows.
-
-As the second hand sweeps past a mark, that mark visibly draws inward for a
-moment and returns once the hand has passed — the marks nearest the second
-hand's own tip at any instant, never more than one or two at once. It is a
-small, continuous motion, not a colour change or a highlight: the mark
-itself moves.
 
 The hour and minute hands creep the way a real clock's do — the hour hand
 sits between two marks at half past, not jumping between them on the hour.
@@ -129,8 +126,10 @@ built, an arc's stroke lying *at* a radius (a tick at the rim, not a spoke
 from the centre) left an arc's knob — a dot — as the only thing in LumiLang
 that could be put at an arbitrary angle, and a dot was chosen over changing
 the renderer. Greenglow and Recede are the two different answers changing
-the renderer eventually bought: real hands, one a `scale` node's needles,
-the other `line`'s own `needle`. Classical is left as it shipped rather
+the renderer eventually bought: real hands, both `line`'s own `needle`
+(UI-30) - the two faces differ only in what their ring is built from,
+`scale`'s widget wrap (Greenglow) against `line`'s own `ticks`
+(Recede). Classical is left as it shipped rather
 than rebuilt on either new primitive - a working, already-approved face
 gains nothing from a rewrite nobody asked for.
 

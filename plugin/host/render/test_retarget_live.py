@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""@req UI-31 - a scale needle retargeted mid-sweep continues from where it
+"""@req UI-30 - a needle retargeted mid-sweep continues from where it
 visibly IS, not from where the previous sweep was headed.
 
     python3 plugin/host/render/test_retarget_live.py
 
 Same tier and fixtures as test_needle_anim.py (real lumilang.c, real LVGL,
 `--raw` framebuffers, no PNG decoder). greenglow.lumi.json's minute needle
-(`mm_n`, the dial's widest hand, on a closed 0..60 loop) is retargeted 0 -> 40
-- the short way round, so it sweeps backwards through 59 - and 120 ms into
-that 300 ms sweep (the value role, UI-35) it is retargeted again, to 20. Where the hand stands one
-frame later (`--tick 116`) is read off the framebuffer by matching it against
-a static render at every integer position; the frame captured at the moment
-of the second retarget (`--tick 100`) says where it visibly was. A correct
-bridge continues from there. The pre-fix bridge seeded the second sweep from
-the entry's `anim_target` (40, the FIRST sweep's destination), so the hand
-jumped to ~39 and swept from there - the defect lumilang.c's own comment on
-scale_needle_animate_to() admitted to ("sound only as long as a bound value
+(`mm_n`, a `line.needle` node - UI-30 - on a closed 0..60 loop; a flat
+`scale.scale_needles` sibling before that mechanism was removed 2026-09-20,
+same fixture, same bridge either way since both kinds retarget through the
+one shared `anim_apply()`/`shortest_target()` bridge in lumilang.c) is
+retargeted 0 -> 40 - the short way round, so it sweeps backwards through 59
+- and 120 ms into that 300 ms sweep (the value role, UI-35) it is
+retargeted again, to 20. Where the hand stands one frame later (`--tick
+116`) is read off the framebuffer by matching it against a static render at
+every integer position; the frame captured at the moment of the second
+retarget (`--tick 100`) says where it visibly was. A correct bridge
+continues from there. The pre-fix bridge seeded the second sweep from the
+entry's `anim_target` (40, the FIRST sweep's destination), so the hand
+jumped to ~39 and swept from there - the defect the pre-fix animate-to
+function's own comment admitted to ("sound only as long as a bound value
 does not retarget faster than LUMILANG_ARC_ANIM_MS").
 """
 import sys
