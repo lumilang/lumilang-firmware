@@ -300,6 +300,8 @@ static void usage(void)
         "                            frames, each with its own --touch)\n"
         "              [--again] [--again-state JSON] [--again-doc FILE]\n"
         "              [--again2-state JSON --again2-ms N] [--anim-count]\n"
+        "              [--flow-state ID]  (a flow line's own phase_ms/loop_ms,\n"
+        "                            after the tick advance below - @req UI-36)\n"
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
         "                            two 40-line bands, instead of this rig's\n"
@@ -356,6 +358,7 @@ typedef struct {
     const char *again2_state;
     int again2_ms;
     int anim_count;
+    const char *flow_state_id;
     int bracket_ms;
     int partial;
     int resume;
@@ -453,6 +456,7 @@ static int parse_anim_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (!strcmp(a, "--again2-state") && *i + 1 < argc) { o->again2_state = argv[++*i]; return 1; }
     if (!strcmp(a, "--again2-ms") && *i + 1 < argc)    { o->again2_ms = atoi(argv[++*i]); return 1; }
     if (!strcmp(a, "--anim-count"))                    { o->anim_count = 1; return 1; }
+    if (!strcmp(a, "--flow-state") && *i + 1 < argc) { o->flow_state_id = argv[++*i]; return 1; }
     if (!strcmp(a, "--bracket-ms") && *i + 1 < argc)   { o->bracket_ms = atoi(argv[++*i]); return 1; }
     return 0;
 }
@@ -679,6 +683,13 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
     printf("@@TICK {\"ms\":%d,\"seed\":%u}\n", o->tick_ms, o->seed);
     lv_refr_now(s_disp);
     mem_at("drawn");
+    if (o->flow_state_id) {
+        lv_obj_t *line = find_by_id(lv_screen_active(), o->flow_state_id);
+        uint32_t phase_ms = 0, loop_ms = 0;
+        bool ok = line && lumilang_line_flow_state(line, &phase_ms, &loop_ms);
+        printf("@@FLOW {\"id\":\"%s\",\"ok\":%s,\"phase_ms\":%u,\"loop_ms\":%u}\n",
+               o->flow_state_id, ok ? "true" : "false", phase_ms, loop_ms);
+    }
 
     if (o->want_tree) {
         lumilang_dump_tree(lv_screen_active());
