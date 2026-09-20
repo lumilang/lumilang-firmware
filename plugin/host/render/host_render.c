@@ -108,6 +108,26 @@ static float s_scale = 1.0f;
 static int s_partial;
 static void *s_buf2;   /* --partial only: the second of two banded buffers */
 
+/* @req WEB-10 - the pointer a resumed frame drives, the same shape
+ * plugin/host/board/host_board.c's g_board_pointer is: a position and a
+ * pressed bit, read by LVGL's own indev task rather than by anything in
+ * this file. `--touch` writes it; nothing else does, so a document with no
+ * touch never sees a state but RELEASED at 0,0 and renders exactly as it
+ * always has. Registered once, in engine_init(), and re-pointed at each
+ * display display_open() creates - an indev outlives the display it reads
+ * through, a resumed frame's whole reason to exist. */
+static int32_t s_touch_x, s_touch_y;
+static int s_touch_down;
+static lv_indev_t *s_indev;
+
+static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void) indev;
+    data->point.x = s_touch_x;
+    data->point.y = s_touch_y;
+    data->state = s_touch_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
 static void display_open(int w, int h, int dpi)
 {
     /* A tree deleted under a running animation can leave the animation
@@ -147,6 +167,7 @@ static void display_open(int w, int h, int dpi)
                            s_partial ? LV_DISPLAY_RENDER_MODE_PARTIAL
                                      : LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_default(s_disp);
+    if (s_indev) lv_indev_set_display(s_indev, s_disp);
     /* lv_display_create() auto-shows lv_sysmon's own label whenever
      * LV_USE_PERF_MONITOR is on (lv_sysmon_neutralize.h, @req UI-33) - its
      * printed FPS/CPU digits depend on how many ticks this render took,
@@ -273,6 +294,10 @@ static void usage(void)
         "              [--resume]   (resident hosts only: keep the tree and the\n"
         "                            clock, so --tick is time since the last\n"
         "                            frame and a `state` transition can ease)\n"
+        "              [--touch X,Y,DOWN]  (resident hosts only: one pointer\n"
+        "                            sample, read by LVGL's indev at this\n"
+        "                            frame's tick - a drag is several resumed\n"
+        "                            frames, each with its own --touch)\n"
         "              [--again] [--again-state JSON] [--again-doc FILE]\n"
         "              [--again2-state JSON --again2-ms N] [--anim-count]\n"
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
@@ -336,6 +361,7 @@ typedef struct {
     int resume;
     const char *scrolls[8];
     int n_scrolls;
+    int touch_have, touch_x, touch_y, touch_down;
     int dpi, ticks, want_tree;
     int tick_ms;
     unsigned seed;
@@ -449,6 +475,25 @@ static int parse_list_arg(int argc, char **argv, int *i, render_opts_t *o)
     return 0;
 }
 
+/* @req WEB-10 - `--touch X,Y,DOWN`, its own dispatcher rather than folded
+ * into parse_run_arg: same reasoning as parse_anim_arg's own comment, one
+ * more `&&` chain there would cost CCN this flag did not need to spend. */
+static int parse_touch_arg(int argc, char **argv, int *i, render_opts_t *o)
+{
+    const char *a = argv[*i];
+    if (!strcmp(a, "--touch") && *i + 1 < argc) {
+        int x, y, d;
+        if (sscanf(argv[++*i], "%d,%d,%d", &x, &y, &d) == 3) {
+            o->touch_have = 1;
+            o->touch_x = x;
+            o->touch_y = y;
+            o->touch_down = d;
+        }
+        return 1;
+    }
+    return 0;
+}
+
 static int parse_args(int argc, char **argv, render_opts_t *o)
 {
     for (int i = 1; i < argc; i++) {
@@ -458,6 +503,7 @@ static int parse_args(int argc, char **argv, render_opts_t *o)
         if (parse_doc_arg(argc, argv, &i, o))     continue;
         if (parse_anim_arg(argc, argv, &i, o))    continue;
         if (parse_list_arg(argc, argv, &i, o))    continue;
+        if (parse_touch_arg(argc, argv, &i, o))   continue;
         usage();
         return 2;
     }
@@ -683,6 +729,13 @@ static void engine_init(void)
     lv_init();
     lv_tick_set_cb(tick_cb);
     hp_render_hook = draw;
+    /* @req WEB-10 - one pointer indev for the process's life, same reasoning
+     * as s_engine_up: a real board has one touch controller, not one per
+     * boot, and re-creating it every geometry would lose whatever LVGL's own
+     * gesture/scroll state machine was mid-tracking. */
+    s_indev = lv_indev_create();
+    lv_indev_set_type(s_indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(s_indev, touch_read_cb);
 }
 
 /* Back to what a process holds before its first frame. LVGL schedules its
@@ -694,6 +747,12 @@ static void engine_init(void)
 static void engine_reset(void)
 {
     lv_anim_delete_all();
+    /* @req WEB-10 - unhooked before the display it reads through is freed,
+     * same reasoning as this function's own header comment about a running
+     * animation: an indev is a second thing LVGL calls back into on a timer,
+     * and lv_timer_handler() below runs before display_open() gives it a new
+     * display to point at. */
+    if (s_indev) lv_indev_set_display(s_indev, NULL);
     if (s_disp) {
         lv_display_delete(s_disp);
         s_disp = NULL;
@@ -749,6 +808,18 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
     }
 
     do_scrolls(o);
+
+    /* @req WEB-10 - written before the tick advance below reads it: this is
+     * the one sample LVGL's indev sees for the whole call, exactly as one
+     * `--touch` on the command line is one point in a stroke, not the
+     * stroke. A caller with no `--touch` at all leaves the pointer wherever
+     * the LAST resumed call put it, which is why a caller driving a real
+     * gesture sends an explicit release rather than just stopping. */
+    if (o->touch_have) {
+        s_touch_x = o->touch_x;
+        s_touch_y = o->touch_y;
+        s_touch_down = o->touch_down;
+    }
 
     if (o->again && o->doc_path) do_again(o, first_nodes);
 
