@@ -125,23 +125,26 @@ CELLS = [
 ]
 
 
-def read_records(paths):
-    """Every {"t":"decay"} object in the given files.
+def _read_tagged(paths, tag):
+    """Every well-formed `{"t":"<tag>"...}` object pasted into these files, and
+    counts of what was not.
 
-    Transcripts are pasted by hand out of a serial console, so they carry
-    prompt echoes, partial lines and whatever else the operator caught. A line
-    that does not parse is skipped and counted - never guessed at - and the
-    count is printed, because "the parser silently ate half the run" is the
-    failure this reports rather than suffers.
+    Shared by every `t` this module reads: transcripts are pasted by hand out
+    of a serial console, so they carry prompt echoes, partial lines and
+    whatever else the operator caught. A line that does not parse is skipped
+    and counted - never guessed at - and the count is printed, because "the
+    parser silently ate half the run" is the failure this reports rather than
+    suffers.
     """
-    trials, summaries, headers, skipped, lines = [], [], [], 0, 0
+    needle = '{"t":"%s"' % tag
+    recs, skipped, lines = [], 0, 0
     raws = []
     for path in paths:
         with open(path, "r", errors="replace") as fh:
             raws.extend(fh.read().splitlines())
     for raw in raws:
         # A console line may carry a prompt or a timestamp before the JSON.
-        start = raw.find('{"t":"decay"')
+        start = raw.find(needle)
         if start < 0:
             continue
         lines += 1
@@ -153,9 +156,26 @@ def read_records(paths):
         except ValueError:
             skipped += 1
             continue
-        if rec.get("phase") in ("begin", "done"):
-            headers.append(rec)
-        elif rec.get("summary"):
+        recs.append(rec)
+    return recs, skipped, lines
+
+
+def _split_headers(recs):
+    """Every record split into `phase` begin/done headers and the rest -
+    shared by every `t` this module reads."""
+    headers, rest = [], []
+    for rec in recs:
+        (headers if rec.get("phase") in ("begin", "done") else rest).append(rec)
+    return headers, rest
+
+
+def read_records(paths):
+    """Every {"t":"decay"} object in the given files, split by shape."""
+    recs, skipped, lines = _read_tagged(paths, "decay")
+    headers, rest = _split_headers(recs)
+    trials, summaries = [], []
+    for rec in rest:
+        if rec.get("summary"):
             summaries.append(rec)
         elif "trial" in rec:
             trials.append(rec)
@@ -1059,6 +1079,102 @@ def report_adc(summaries):
                      up, dn, flag))
 
 
+# ---- N+1 coupling (HW-27) --------------------------------------------------
+#
+# A `couple` reading (H held, U released and watched) is the SAME experiment
+# as the isolated rise_float_us/fall_float_us cells above (U released and
+# watched with every pin Hi-Z), just with a neighbour held - so the two are
+# directly comparable within one transcript, no unit conversion or model.
+
+def couple_baseline_cell(direction):
+    """Which isolated decay cell is the same experiment as this couple
+    direction, run with H held instead of Hi-Z."""
+    return "rise_float_us" if direction == "up" else "fall_float_us"
+
+
+def read_couple_records(paths):
+    """Every {"t":"couple"} object, split into `data` (a declined line or a
+    (h, dir) reading) and `headers` (`phase` begin/done)."""
+    recs, skipped, lines = _read_tagged(paths, "couple")
+    headers, rest = _split_headers(recs)
+    data = [rec for rec in rest if "declined" in rec or "u" in rec]
+    return data, headers, skipped, lines
+
+
+def find_couplings(run, data):
+    """(h, dir, u, t_couple, iso_us) for every U that crossed, while H was
+    held, faster than U ever crossed on its own in THIS transcript's own
+    decay sweep.
+
+    Two shapes, both raw firmware numbers and neither an inference this
+    function is not entitled to: `iso_us` is None when the isolated sweep
+    never saw U cross at all (no_cross, no_start, ...) and U crossed once H
+    was held anyway - the qualitative case, no ratio needed. Otherwise a
+    candidate needs OUTLIER_X - the same factor report_outliers() already
+    uses for a pin against the run's own median - because a modest speed-up
+    is what run-to-run jitter and a warmer die look like, not a signal.
+    """
+    out = []
+    for rec in data:
+        if "declined" in rec:
+            continue
+        h, direction = rec.get("h"), rec.get("dir")
+        cell = couple_baseline_cell(direction)
+        us_list = rec.get("u") or []
+        first_us = rec.get("first_us") or []
+        for u, t_couple in zip(us_list, first_us):
+            if not isinstance(t_couple, int) or isinstance(t_couple, bool) \
+               or t_couple < 0:
+                continue                          # no_cross/no_start: no evidence
+            iso_vals = run.numeric.get(u, {}).get(cell) or []
+            if iso_vals:
+                iso_us = min(iso_vals)
+                if t_couple * OUTLIER_X <= iso_us:
+                    out.append((h, direction, u, t_couple, iso_us))
+            elif run.codes.get(u, {}).get(cell):
+                out.append((h, direction, u, t_couple, None))
+    return out
+
+
+def report_couple(run, paths):
+    """Section printed after the isolated-sweep report, when the same
+    transcript also carries the HW-27 coupling phase. Absent entirely on a
+    transcript predating it - that is reported, not treated as a failure."""
+    data, headers, skipped, lines = read_couple_records(paths)
+    print("\n== N+1 coupling (HW-27): does holding one pin move another? ==")
+    print("  couple lines           %d" % lines)
+    print("  unparseable, skipped   %d" % skipped)
+    if not lines:
+        print("  none - either this firmware predates HW-27, or `decay` was")
+        print("  cut short before its second phase started.")
+        return
+    print_conditions(headers)
+
+    candidates = find_couplings(run, data)
+    if not candidates:
+        print("\n  No (H, U) pair crossed faster with a neighbour held than U")
+        print("  ever crossed alone in this transcript's own decay sweep.")
+        print("  That is a fact about this run, not proof nothing on this")
+        print("  board couples - see the caveats below.")
+        return
+    print("\n  %d candidate pair(s) - U moved faster with H held than U ever"
+          % len(candidates))
+    print("  moved on its own, in this same run:")
+    for h, direction, u, t_couple, iso_us in sorted(
+            candidates, key=lambda c: (c[0], c[1], c[2])):
+        if iso_us is None:
+            print("    H=%-3d dir=%-4s U=%-3d  %6d us held  (never crossed "
+                  "isolated within its own cap)" % (h, direction, u, t_couple))
+        else:
+            print("    H=%-3d dir=%-4s U=%-3d  %6d us held vs %6d us isolated "
+                  "(%.1fx)" % (h, direction, u, t_couple, iso_us,
+                                float(iso_us) / max(t_couple, 1)))
+    print("\n  A candidate here is where to point a multimeter next, on THIS")
+    print("  board - not a proven enable/reset net. Two other pins routed to")
+    print("  the same net, a shared decoupling cap, or plain EMI on a long")
+    print("  floating trace can all look like this from one run.")
+
+
 def report_caveats():
     """What a reader must not take this output to have established."""
     print("\n== what this does not establish ==")
@@ -1078,7 +1194,8 @@ def print_conditions(headers):
         for k in ("chip", "rev", "cpu_mhz", "trials", "pull_cap_cyc",
                   "pull_cap_us", "float_cap_us", "watch_us", "parked",
                   "unparked", "order", "only_gpio", "spread_pct", "temp_dc",
-                  "adc_pull_held", "pins", "unstable", "ms"):
+                  "adc_pull_held", "pins", "unstable", "ms",
+                  "cap_us", "settle_ms", "h_pins"):
             if k in h:
                 bits.append("%s=%s" % (k, h[k]))
         if bits:
@@ -1136,6 +1253,7 @@ def report(paths, corpus=None):
 
     report_unstable(trials, summaries)
     report_adc(summaries)
+    report_couple(run, paths)
     report_caveats()
     return 0
 
@@ -1326,6 +1444,53 @@ def _selftest_differential():
             os.unlink(pd)
 
 
+def _selftest_couple():
+    """Three U pins against one held H: one that never crossed alone at all
+    (qualitative case), one that crossed 36x slower alone than held (ratio
+    case), and one whose isolated and held readings agree - which must NOT
+    be reported, since nothing here says its coupling detector is trigger
+    happy."""
+    lines = [SELFTEST[0]]  # the decay begin header, borrowed for a fresh run
+    # (gpio, isolated rise_float_us, rise_edges, rise_at[0]) - only the rise
+    # column varies here, since every candidate below is dir="up".
+    for _pin, _rise_us, _rise_edges, _rise_at in (
+            (20, -1, 0, -1),        # never crossed alone at all: qualitative
+            (21, 18000, 1, 18000),  # crossed, but 36x slower than held: ratio
+            (22, 600, 1, 600)):     # agrees with the held reading: not a candidate
+        lines.append(
+            '{"t":"decay","gpio":%d,"trial":0,"state":"free","loaded":false,'
+            '"idle":0,"rise_pu_cyc":900,"fall_pd_cyc":400,"rise_float_us":%d,'
+            '"rise_edges":%d,"rise_at":[%d,-1,-1],"rise_watch_us":20000,'
+            '"fall_float_us":9000,"fall_edges":1,"fall_at":[9000,-1,-1],'
+            '"fall_watch_us":3000}' % (_pin, _rise_us, _rise_edges, _rise_at))
+    lines.append('{"t":"decay","phase":"done","pins":3,"unstable":0,"ms":100}')
+    lines.append('{"t":"couple","phase":"begin","cap_us":5000,"settle_ms":1,'
+                 '"only_gpio":-1}')
+    lines.append('{"t":"couple","h":14,"dir":"up","n":3,'
+                 '"u":[20,21,22],"first_us":[300,500,580]}')
+    lines.append('{"t":"couple","h":14,"dir":"down","declined":"strap"}')
+    lines.append('garbage that is not json {"t":"couple" oops')
+    lines.append('{"t":"couple","phase":"done","h_pins":1,"ms":10}')
+    path = _write(lines)
+    try:
+        trials, summaries, headers, skipped, lines_n = read_records([path])
+        run = run_from(trials, summaries, headers, skipped, lines_n)
+        data, cheaders, cskipped, clines = read_couple_records([path])
+        assert cskipped == 1, cskipped           # the garbage line, and only it
+        assert len(cheaders) == 2, cheaders      # begin, done
+        assert len(data) == 2, data              # the reading, and the decline
+        found = find_couplings(run, data)
+        # gpio 20: no numeric isolated baseline at all (no_cross) - qualitative.
+        # gpio 21: 500 us held vs 18000 us isolated, 36x - well past OUTLIER_X.
+        # gpio 22: 580 vs 600 us isolated - agrees, must not appear.
+        assert sorted((h, d, u) for h, d, u, _, _ in found) == \
+            [(14, "up", 20), (14, "up", 21)], found
+        rc = report([path])
+        assert rc == 0
+    finally:
+        os.unlink(path)
+
+
 def selftest():
     path = _write(SELFTEST)
     try:
@@ -1369,10 +1534,12 @@ def selftest():
         os.unlink(path)
     _selftest_summary_only()
     _selftest_differential()
+    _selftest_couple()
     print("\nselftest: the arithmetic and the parser, over per-trial records,")
-    print("summary-only records and a two-run differential whose answer is")
-    print("known. Synthetic records, so this is NOT evidence about any board -")
-    print("only that a real transcript would be read correctly.")
+    print("summary-only records, a two-run differential and the HW-27 coupling")
+    print("section, each with a known answer. Synthetic records, so this is")
+    print("NOT evidence about any board - only that a real transcript would be")
+    print("read correctly.")
     return 0
 
 
