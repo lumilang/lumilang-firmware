@@ -285,8 +285,12 @@ def scan_code(body):
 
 # ------------------------------------------------------------------- reach --
 #
-# The tree the reach half reads: plugin/caps/*/capability.json for the
-# `wasm_header` PLG-62 added, and the plugin's own directory for its shim.
+# The tree the reach half reads: plugin/caps/*/capability.json and
+# plugin/plugins/*/plugin.json for the `wasm_header` PLG-62 added - a
+# capability and a library plugin can each publish one, see providers() - and
+# the plugin's own directory for its shim. Only the caps root is a constant:
+# the plugins root is derived from it by plugins_beside(), so overriding one
+# in a fixture overrides both.
 CAPS = Path(__file__).resolve().parent / "caps"
 
 # cap_wasm.h: "the runtime adds `cap_wasm_text` so that a verb has a way in. A
@@ -389,38 +393,91 @@ def manifest(path, *want):
     return m
 
 
-def cap_hosts(caps=CAPS):
-    """macro name -> (capability, [import names]), over every capability that
+def plugins_beside(caps):
+    """The plugins root that belongs with this caps root.
+
+    Derived rather than passed, and that is what keeps the selftest hermetic.
+    Every entry point here already takes `caps` so a fixture tree can
+    substitute its own capabilities; if the plugins root did not follow it,
+    a fixture run would go on reading the REAL plugin/plugins/ and a
+    capability published there would leak into tests that are supposed to see
+    only what the fixture built. In the tree the two are siblings
+    (plugin/caps, plugin/plugins), and in a fixture directory that has no
+    plugins/ at all the glob simply finds nothing - which is the right answer
+    for a fixture that declared no plugin-published bridge.
+    """
+    return Path(caps).parent / "plugins"
+
+
+def providers(caps=CAPS, plugins=None):
+    """[(capability name, include dir, wasm_header)] for everything in the
+    tree that publishes a module-facing header.
+
+    Two kinds of provider, one contract. A capability declares `wasm_header`
+    beside `header` in its capability.json; a LIBRARY PLUGIN declares it in
+    the same place inside its `provides` entry, because plugin.json is where
+    a plugin says what capability it provides and nothing else could say it.
+    `https.json` is the first of the second kind: it is composed from
+    cap_https and json-stream and so cannot live under caps/, but a module
+    needs it for exactly the call cap_https's own bridge cannot serve - a
+    reply too large for any fixed buffer (PLG-19, #459).
+
+    Scanning only caps/ - which this did until 2026-09-13 - meant a plugin
+    could publish a bridge that nothing derived asyncify flags from, so a
+    blocking verb would silently not be instrumented. PLG-65 would then
+    refuse the module at build time, which fails closed, but names the wrong
+    cause. @req PLG-62
+    """
+    out = []
+    plugins = plugins_beside(caps) if plugins is None else Path(plugins)
+    for man in sorted(Path(caps).glob("*/capability.json")):
+        c = manifest(man, "name")
+        if c.get("wasm_header"):
+            out.append((c["name"], man.parent / "include", c["wasm_header"]))
+    for man in sorted(plugins.glob("*/plugin.json")):
+        try:
+            p = json.loads(man.read_text())
+        except (OSError, ValueError) as e:
+            raise Unreadable(f"{man}: {e}") from None
+        for prov in p.get("provides") or []:
+            if isinstance(prov, dict) and prov.get("wasm_header"):
+                if not isinstance(prov.get("cap"), str):
+                    raise Unreadable(f"{man} provides an entry with a "
+                                     f"wasm_header and no `cap`, so nothing "
+                                     f"can say whose reach it is")
+                out.append((prov["cap"], man.parent / "include",
+                            prov["wasm_header"]))
+    return out
+
+
+def cap_hosts(caps=CAPS, plugins=None):
+    """macro name -> (capability, [import names]), over every provider that
     publishes a module-facing header.
 
-    The capability names its own header in capability.json; the macro is read
-    out of that header rather than out of a list here, so a capability that
-    adds a verb adds it in one place.
+    The provider names its own header; the macro is read out of that header
+    rather than out of a list here, so a capability that adds a verb adds it
+    in one place.
     """
     out = {}
-    for man in sorted(caps.glob("*/capability.json")):
-        c = manifest(man, "name")
-        wh = c.get("wasm_header")
-        if not wh:
-            continue
-        h = man.parent / "include" / wh
+    for name, incdir, wh in providers(caps, plugins):
+        h = incdir / wh
         if not h.exists():
-            raise Unreadable(f"capability `{c['name']}` names {wh} as its "
-                             f"wasm_header and {h} does not exist")
+            raise Unreadable(f"`{name}` names {wh} as its wasm_header and "
+                             f"{h} does not exist")
         text = uncomment(h.read_text())
         found = False
         for m in re.finditer(r"#\s*define\s+(CAP_[A-Z0-9_]+_WASM_HOSTS)\b"
                              r"((?:[^\n\\]|\\\n|\\[^\n])*)", text):
             if m.group(1) in out:
-                raise Unreadable(f"{m.group(1)} is defined by `{c['name']}` "
+                raise Unreadable(f"{m.group(1)} is defined by `{name}` "
                                  f"and by `{out[m.group(1)][0]}`; a shim's "
                                  f"one line would then grant two capabilities "
                                  f"and name neither")
-            out[m.group(1)] = (c["name"], entries(m.group(2)))
+            out[m.group(1)] = (name, entries(m.group(2)))
             found = True
         if not found:
             raise Unreadable(f"{h} defines no CAP_..._WASM_HOSTS macro, so "
-                             f"nothing can say what `{c['name']}` grants a "
+                             f"nothing can say what `{name}` grants a "
                              f"module")
     return out
 
@@ -1669,7 +1726,42 @@ def _capability_checks(d, mod):
     out.append(("one macro defined by two capabilities refuses the module",
                 any("is defined by" in p
                     for p in _problems(mod, plug, caps))))
+    # A LIBRARY PLUGIN publishing a bridge, which is how `https.json` reaches
+    # a module: it is composed from two capabilities and so cannot live under
+    # caps/, but a module needs it for the one call cap_https's own bridge
+    # cannot serve. Scanning only caps/ - which this did until 2026-09-13 -
+    # left such a macro undiscovered, and an undiscovered macro means an
+    # undiscovered CAP_WASM_BLOCKS: the verb would not be asyncified and the
+    # failure would surface as PLG-65 refusing the module for the wrong
+    # reason. Checked by granting a fixture plugin's macro and confirming the
+    # module may then import its verbs. @req PLG-62
+    caps, plug = _fixtures(d / "plugincap")
+    lib = caps.parent / "plugins" / "libfake" / "include"
+    lib.mkdir(parents=True)
+    (lib.parent / "plugin.json").write_text(
+        '{"plugin": 1, "id": "libfake", "provides": [{"cap": "lib.fake",'
+        ' "version": "1.0.0", "header": "libfake.h",'
+        ' "wasm_header": "libfake_wasm.h"}]}\n')
+    (lib / "libfake_wasm.h").write_text(
+        "#pragma once\n"
+        "#define CAP_LIB_FAKE_WASM_HOSTS \\\n"
+        '    { "libfake_go", CAP_WASM_HOST_SI | CAP_WASM_BLOCKS, (void *) g }\n')
+    _plugin(plug, OWN + "    CAP_LIB_FAKE_WASM_HOSTS,\n",
+            requires=("wasm", "lib.fake"))
+    # Crash-safe on purpose: with the plugin scan removed this raises rather
+    # than answering, and this file's rule is that a break which turns into a
+    # traceback must read as a failing case and not as a selftest that
+    # stopped (see _problems()).
+    try:
+        waits = blocking_imports([plug], {"libfake_go"}, caps)
+    except Exception:                                         # noqa: BLE001
+        waits = None
+    out.append(("...and its blocking verb is derived from there",
+                waits == ["libfake_go"]))
+
     return out
+
+
 
 
 def cmd_selftest(a):

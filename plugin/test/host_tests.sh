@@ -205,6 +205,26 @@ $CC -o "$OUT/test_cap_https_wasm" test_cap_https_wasm.c \
     -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
 run test_cap_https_wasm
 
+# PLG-62: https_json_wasm.h's four entries - get, select, value, why - the
+# first module-facing bridge a library plugin publishes rather than a
+# capability under caps/. It links the real https-json and json-stream over
+# the `https` double, because what is worth proving here is the one thing
+# cap_https's own bridge cannot do: resolve fields out of a reply larger than
+# any fixed buffer in the chain (PLG-19, #459). The work function is driven
+# directly for the reason test_cap_https_wasm.c's header gives.
+$CC -o "$OUT/test_https_json_wasm" test_https_json_wasm.c \
+    ../plugins/https-json/https_json.c \
+    ../plugins/json-stream/json_stream.c \
+    ../plugins/json-stream/third_party/jsonsl/jsonsl.c \
+    ../caps/cap_wasm/cap_wasm_async.c \
+    ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_https.c \
+    ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
+    -I../plugins/https-json/include -I../plugins/json-stream/include \
+    -I../plugins/json-stream/third_party/jsonsl \
+    -I../caps/cap_https/include -I../caps/cap_wasm/include \
+    -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
+run test_https_json_wasm
+
 CJSON="${CJSON_DIR:-${IDF_PATH:-}/components/json/cJSON}"
 if [ ! -f "$CJSON/cJSON.c" ]; then
     echo "test_samsung_proto needs cJSON: set IDF_PATH or CJSON_DIR" >&2
