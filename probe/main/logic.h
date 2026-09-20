@@ -347,6 +347,24 @@ int pl_score_candidate_any_bus(const signed char *sig, const signed char *data,
 /* True when a measured state means something is holding or damping the pin. */
 bool pl_measured_loaded(const char *state);
 
+/* ---- an ADC reading the probe is allowed to believe ---------------------
+ * @req HW-12
+ *
+ * A calibrated conversion can come back above the supply: the scheme is
+ * fitted inside the converter's characterised range, and an internal pull
+ * parks a pin well past it. A pad cannot exceed its own rail, so such a
+ * number is not a measurement. `ceil_mv` is the part's maximum supply, not
+ * its nominal one. Returns the reading, or -1 - which is what "not measured"
+ * is everywhere else in this firmware, and stays here.
+ */
+int pl_adc_mv_checked(int mv, int ceil_mv);
+
+/* The two windows that call a pin analog: parked mid-rail under the
+ * pull-down, or pulled up and still short of the rail. -1 is "not measured"
+ * and a load may never be inferred from one - the window floors are what
+ * enforce that, so neither may be lowered to zero. @req HW-12 */
+bool pl_mv_says_analog(int mv_dn, int mv_up);
+
 /* True when a map carries enough to actually drive the panel.
  *
  * This replaces a cruder test that counted distinct pins in the seven signal

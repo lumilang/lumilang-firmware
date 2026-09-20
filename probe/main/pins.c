@@ -272,13 +272,11 @@ const char *probe_pin_observe_ex(int gpio, int *out_mv,
         return "held_low";          /* grounded, or driven low */
     }
     /* Mid-rail beats the digital result: a divider reads as a clean level but
-     * is not one, and nothing that has to swing full-rail can live there. */
-    if (mv >= 700 && mv <= 2400) {
-        return "analog";
-    }
-    /* And the case a single reading misses: pulled up, and still not at the
-     * rail. Only something tied to ground as well does that. */
-    if (mv_pu >= 400 && mv_pu < 2900) {
+     * is not one, and nothing that has to swing full-rail can live there. The
+     * two windows, and the rule that a reading the probe could not take is
+     * never one of them, are pl_mv_says_analog's - host-tested there because
+     * this verdict is what pl_measured_loaded turns into `loaded`. */
+    if (pl_mv_says_analog(mv, mv_pu)) {
         return "analog";
     }
     if (pu == 1 && pd == 0) {

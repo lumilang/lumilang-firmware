@@ -331,7 +331,11 @@ unconnected pin sits near 3.3 V. **No `mv` anomaly is therefore not evidence a
 pin is unconnected.** The timing columns are primary and the only ones that
 reach a powered high-impedance input. `adc_pull_held` 1 means an internal pull
 survives into a conversion on this part and the `mv` columns are a real
-divider; 0 or −1 means they are a floating pad.
+divider; 0 or −1 means they are a floating pad. A `mv` of −1 is a reading
+that was not taken: no ADC on the pin, the converter unavailable, or a
+conversion that came back above any supply the part can run on. The last is
+said once per unit per sweep as a `charac_adc` record with `"reading":"unavailable"`,
+and no class rests on it.
 
 **`temp_dc`** is die temperature in tenths of a degree at `begin` and at
 `done`, −32768 where the part has no sensor (the classic ESP32). A floating

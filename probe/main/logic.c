@@ -431,6 +431,19 @@ bool pl_measured_loaded(const char *state)
     return strcmp(state, "free") != 0 && strcmp(state, "reserved") != 0;
 }
 
+/* @req HW-12 */
+int pl_adc_mv_checked(int mv, int ceil_mv)
+{
+    return (mv < 0 || mv > ceil_mv) ? -1 : mv;
+}
+
+/* @req HW-12 */
+bool pl_mv_says_analog(int mv_dn, int mv_up)
+{
+    return (mv_dn >= 700 && mv_dn <= 2400)
+        || (mv_up >= 400 && mv_up < PL_DIVIDER_CEIL_MV);
+}
+
 /* @req HW-7 */
 bool pl_bus_drivable(pl_bus_t bus, pl_chip_t chip)
 {
