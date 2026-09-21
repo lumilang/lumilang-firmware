@@ -67,18 +67,30 @@ static int32_t expected_mm_to_px(double mm, int dpi)
     return (px - down <= 0.05) ? down : down + 1;
 }
 
+/* The compile-or-explain preamble eval_str_tick() and report_alloc() (below)
+ * both need - kept once rather than copy-pasted twice. */
+static bool try_compile(const char *src, lumiexpr_t *out)
+{
+    lumiexpr_err_t err = lumiexpr_compile(src, strlen(src), out);
+    if (err != LUMIEXPR_OK) {
+        printf("  compile of \"%s\" failed unexpectedly: %s\n", src, lumiexpr_strerror(err));
+        return false;
+    }
+    return true;
+}
+
 static double eval_str_tick(const char *src, int32_t i, int32_t total, uint32_t tick,
                             lumiexpr_lookup_fn lookup, void *user)
 {
     lumiexpr_t e;
-    lumiexpr_err_t err = lumiexpr_compile(src, strlen(src), &e);
-    if (err != LUMIEXPR_OK) {
-        printf("  compile of \"%s\" failed unexpectedly: %s\n", src, lumiexpr_strerror(err));
+    if (!try_compile(src, &e)) {
         fails++;
         checks++;
         return 0.0;
     }
-    return lumiexpr_eval(&e, i, total, tick, lookup, user);
+    double v = lumiexpr_eval(&e, i, total, tick, lookup, user);
+    lumiexpr_free(&e);
+    return v;
 }
 
 /* Every other test in this file has nothing to do with the render clock;
@@ -267,6 +279,8 @@ static void randomness(void)
     double c = lumiexpr_eval(&e1, 0, 0, 0, NULL, NULL);
     double d = lumiexpr_eval(&e2, 0, 0, 0, NULL, NULL);
     ok(c == d, "rand(seed) is deterministic across a fresh compile of the same source");
+    lumiexpr_free(&e1);
+    lumiexpr_free(&e2);
 
     double x = eval_str("rand(1)", 0, 0, NULL, NULL);
     double y = eval_str("rand(2)", 0, 0, NULL, NULL);
@@ -341,11 +355,13 @@ static void cap_enforcement(void)
     ok(err == LUMIEXPR_OK && e.valid, "an expression exactly at the instruction cap compiles");
     ok_near(lumiexpr_eval(&e, 0, 0, 0, NULL, NULL), (double) fit_terms, 1e-9,
            "and evaluates correctly");
+    lumiexpr_free(&e);
 
     /* Too many distinct named bindings. */
     ok(lumiexpr_compile("a+b+c+d+e", 9, &e) == LUMIEXPR_E_TOO_MANY_NAMES,
       "a fifth distinct named binding (LUMIEXPR_MAX_NAMES==4) is refused");
     ok(lumiexpr_compile("a+b+c+d", 7, &e) == LUMIEXPR_OK, "exactly LUMIEXPR_MAX_NAMES names compiles");
+    lumiexpr_free(&e);
 
     /* Deeply nested parens vs. the cap: each level of "(1+" adds one ADD
      * instruction, so enough nesting hits LUMIEXPR_MAX_INSTR before the parens
@@ -364,6 +380,7 @@ static void cap_enforcement(void)
     memset(name_fit, 'x', LUMIEXPR_NAME_LEN - 1);
     name_fit[LUMIEXPR_NAME_LEN - 1] = '\0';
     ok(lumiexpr_compile(name_fit, strlen(name_fit), &e) == LUMIEXPR_OK, "a name at the length cap compiles");
+    lumiexpr_free(&e);
     char name_long[LUMIEXPR_NAME_LEN + 1];
     memset(name_long, 'x', LUMIEXPR_NAME_LEN);
     name_long[LUMIEXPR_NAME_LEN] = '\0';
@@ -412,21 +429,43 @@ static void fixture_parity(void)
             printf("  FAIL  %s (got %d, want %d) - lumilangcheck.py's expr_node_count() "
                   "must be re-checked against this\n", what, e.n_instr, fixtures[k].nodes);
         }
+        if (err == LUMIEXPR_OK) lumiexpr_free(&e);
     }
     ok(fixtures[8].nodes <= LUMIEXPR_MAX_INSTR,
       "the full worked example (20 nodes) fits under the cap (24) with headroom");
 }
 
-/* sizeof(lumiexpr_t): reported, not guessed, per this project's own measured-
- * numbers convention (BUDGET.md). Printed rather than asserted to an exact
- * byte count, since struct padding is a compiler/ABI detail this test does
- * not need to pin - but it must stay small: this is meant to live inline in
- * a future per-item struct, not be a second heap allocation. */
+/* Real per-instance cost, printed not guessed (BUDGET.md): the struct is
+ * now just the header, so what a compile actually pays is header + these
+ * two allocations. @req UI-44 */
+static void report_alloc(const char *src)
+{
+    lumiexpr_t e;
+    if (!try_compile(src, &e)) return;
+    size_t instr_bytes = (size_t) e.n_instr * sizeof(lumiexpr_instr_t);
+    size_t names_bytes = (size_t) e.n_names * LUMIEXPR_NAME_LEN;
+    printf("  \"%s\": %d instr, %d names -> %zu + %zu = %zu B allocated "
+          "(vs %zu B fixed pre-UI-44)\n",
+          src, e.n_instr, e.n_names, instr_bytes, names_bytes,
+          instr_bytes + names_bytes,
+          (size_t) LUMIEXPR_MAX_INSTR * sizeof(lumiexpr_instr_t)
+              + (size_t) LUMIEXPR_MAX_NAMES * LUMIEXPR_NAME_LEN);
+    lumiexpr_free(&e);
+}
+
 static void report_size(void)
 {
-    printf("  sizeof(lumiexpr_t) = %zu bytes (cap: %d instructions, %d names x %d chars)\n",
+    printf("  sizeof(lumiexpr_t) = %zu bytes (header only, post-UI-44; instr/names now"
+          " owned heap allocations, cap: %d instructions, %d names x %d chars)\n",
           sizeof(lumiexpr_t), LUMIEXPR_MAX_INSTR, LUMIEXPR_MAX_NAMES, LUMIEXPR_NAME_LEN);
-    ok(sizeof(lumiexpr_t) < 512, "lumiexpr_t stays well under half a kilobyte inline");
+    ok(sizeof(lumiexpr_t) < 64, "lumiexpr_t's header is now small - the struct no "
+      "longer pays for the schema worst case regardless of use");
+    /* A tiny expression, the 20-node worked example fixture_parity() already
+     * pins, and the shipped tank-fill wave's real y-formula (lumilang/examples/
+     * tank-fill/tank-fill.lumi.json - near the old 24-instruction cap). */
+    report_alloc("i+1");
+    report_alloc("i % 5 == 0 ? clamp(cos(i * 360 / total) * 0.5 + 0.5, 0, 1) : 0");
+    report_alloc("vh*(100 - ((tank_l/1.0)*100) - 4*sin((tick%3000)/3000*360 + i*51))");
 }
 
 int main(void)
