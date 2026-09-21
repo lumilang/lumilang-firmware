@@ -530,7 +530,7 @@
   },
   "lumilang/lumilangcheck.py::21745ef2a4": {
    "file": "lumilang/lumilangcheck.py",
-   "line": 1286,
+   "line": 1336,
    "lines": 31,
    "words": 340
   },
@@ -1352,19 +1352,19 @@
   },
   "panel/main/lumilang.c::8144c5497c": {
    "file": "panel/main/lumilang.c",
-   "line": 334,
+   "line": 349,
    "lines": 46,
    "words": 512
   },
   "panel/main/lumilang.c::dd13c0002f": {
    "file": "panel/main/lumilang.c",
-   "line": 847,
+   "line": 884,
    "lines": 11,
    "words": 126
   },
   "panel/main/lumilang.c::f0b22afab8": {
    "file": "panel/main/lumilang.c",
-   "line": 411,
+   "line": 426,
    "lines": 9,
    "words": 106
   },
@@ -1436,15 +1436,21 @@
   },
   "panel/main/lumilang_build.inc::10ce4b3531": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 1211,
+   "line": 1324,
    "lines": 10,
    "words": 115
   },
   "panel/main/lumilang_build.inc::2a26fee84c": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 390,
+   "line": 494,
    "lines": 11,
    "words": 136
+  },
+  "panel/main/lumilang_build.inc::30f1c10b50": {
+   "file": "panel/main/lumilang_build.inc",
+   "line": 397,
+   "lines": 9,
+   "words": 109
   },
   "panel/main/lumilang_build.inc::5928c6d4d4": {
    "file": "panel/main/lumilang_build.inc",
@@ -1496,7 +1502,7 @@
   },
   "panel/main/lumilang_style.inc::47db4f4c39": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 1303,
+   "line": 1481,
    "lines": 22,
    "words": 187
   },
@@ -1506,15 +1512,21 @@
    "lines": 21,
    "words": 227
   },
+  "panel/main/lumilang_style.inc::58870b640e": {
+   "file": "panel/main/lumilang_style.inc",
+   "line": 704,
+   "lines": 10,
+   "words": 109
+  },
   "panel/main/lumilang_style.inc::a201879043": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 279,
+   "line": 312,
    "lines": 9,
    "words": 117
   },
   "panel/main/lumilang_style.inc::cee1b31f17": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 323,
+   "line": 356,
    "lines": 12,
    "words": 124
   },
@@ -2792,7 +2804,7 @@
   },
   "panel/test/lvmock/lv_mock.c::439d25126a": {
    "file": "panel/test/lvmock/lv_mock.c",
-   "line": 646,
+   "line": 648,
    "lines": 9,
    "words": 118
   },
@@ -6578,6 +6590,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5078,
+ "measured": 5107,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

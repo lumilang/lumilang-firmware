@@ -34,11 +34,11 @@
   ],
   "lumilang/lumilangcheck.py::check_bindings": [
    22,
-   33
+   29
   ],
   "lumilang/lumilangcheck.py::check_capability": [
-   25,
-   80
+   23,
+   70
   ],
   "lumilang/lumilangcheck.py::check_each_shape": [
    16,
@@ -78,7 +78,7 @@
   ],
   "lumilang/test_uicheck.py::test_contrast": [
    20,
-   91
+   70
   ],
   "lumilang/test_uicheck.py::test_hit_model": [
    16,
@@ -110,7 +110,7 @@
   ],
   "lumilang/uicheck.py::check_contrast": [
    27,
-   59
+   56
   ],
   "lumilang/uicheck.py::check_gesture_strips": [
    16,
@@ -184,33 +184,25 @@
    43,
    177
   ],
-  "panel/main/lumilang.c::fast_patch": [
-   17,
-   57
-  ],
   "panel/main/lumilang_budget.inc::cost_walk": [
    19,
    59
   ],
-  "panel/main/lumilang_build.inc::apply_motion": [
-   18,
-   49
-  ],
   "panel/main/lumilang_build.inc::build": [
-   115,
-   438
+   112,
+   432
   ],
   "panel/main/lumilang_dump.c::dump_obj": [
-   32,
-   180
+   30,
+   177
   ],
   "panel/main/lumilang_dump.c::dump_template": [
-   21,
-   70
+   19,
+   67
   ],
   "panel/main/lumilang_layer.inc::build_layers": [
    19,
-   111
+   108
   ],
   "panel/main/lumilang_virt.inc::virt_measure": [
    25,
@@ -274,7 +266,7 @@
   ],
   "panel/main/ui_settings.c::build": [
    25,
-   502
+   498
   ],
   "panel/test/lumilangprof/bench_lumilang.c::main": [
    25,
@@ -344,17 +336,13 @@
    24,
    33
   ],
-  "plugin/host/harness.py::cmd_doctor": [
-   17,
-   63
-  ],
   "plugin/host/harness.py::cmd_os": [
    19,
    73
   ],
   "plugin/host/harness.py::cmd_render": [
-   19,
-   79
+   17,
+   77
   ],
   "plugin/host/harness.py::cmd_test": [
    18,
@@ -518,23 +506,23 @@
   ],
   "probe/main/console.c::probe_console_dispatch": [
    65,
-   193
+   181
   ],
   "probe/main/discover.c::probe_discover": [
-   207,
-   1273
+   196,
+   1257
   ],
   "probe/main/discover_backlight.inc::find_backlight": [
-   35,
-   168
+   24,
+   103
   ],
   "probe/main/discover_backlight.inc::probe_backlight_note_driven": [
    18,
    22
   ],
   "probe/main/discover_backlight.inc::probe_backlight_retry": [
-   23,
-   112
+   22,
+   100
   ],
   "probe/main/discover_rgb.inc::ctl_ask": [
    27,
@@ -550,15 +538,15 @@
   ],
   "probe/main/display.c::probe_panel_up": [
    25,
-   191
+   185
   ],
   "probe/main/display.c::probe_touch_test": [
    23,
    100
   ],
   "probe/main/display.c::rgb_panel_up": [
-   23,
-   171
+   18,
+   141
   ],
   "probe/main/flow.c::fix_orientation": [
    19,
@@ -590,7 +578,7 @@
   ],
   "probe/main/logic.c::pl_rgb_correct": [
    30,
-   131
+   113
   ],
   "probe/main/logic.c::pl_rgb_pclk_alternatives": [
    21,
@@ -601,20 +589,16 @@
    63
   ],
   "probe/main/pinchar.c::probe_pins_characterise": [
-   62,
-   283
+   61,
+   274
   ],
   "probe/main/pins.c::probe_find_touch_bus": [
    21,
    69
   ],
-  "probe/main/pins.c::probe_match_boards_by_pins": [
-   20,
-   85
-  ],
   "probe/main/pins.c::probe_pin_observe_ex": [
-   19,
-   74
+   16,
+   71
   ],
   "probe/main/pins.c::probe_pins_suggest": [
    16,
@@ -649,8 +633,8 @@
    47
   ],
   "probe/test/test_replay.py::check_run": [
-   198,
-   402
+   197,
+   401
   ],
   "probe/test/test_simulate.c::backlight_tiers": [
    18,
@@ -677,7 +661,7 @@
    31
   ],
   "tools/boardgen.py::main": [
-   135,
+   130,
    424
   ],
   "tools/lumilanggen.py::atoms": [
@@ -769,8 +753,8 @@
    70
   ],
   "tools/reqtrace.py::cmd_check": [
-   96,
-   236
+   88,
+   226
   ],
   "tools/reqtrace.py::cmd_impact": [
    17,
@@ -813,8 +797,8 @@
    74
   ],
   "tools/test_boards.py::main": [
-   27,
-   81
+   23,
+   68
   ],
   "tools/test_page.js::(anonymous)": [
    6,
@@ -838,7 +822,7 @@
   ],
   "tools/wasmsim/wasmsim.py::_diff_one_geometry": [
    17,
-   67
+   66
   ],
   "tools/wasmsim/wasmsim.py::cmd_abi": [
    25,
@@ -853,6 +837,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 5308,
+ "measured": 6104,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

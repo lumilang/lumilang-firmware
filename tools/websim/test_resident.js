@@ -20,6 +20,7 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run, resident } from "./wasi.js";
+import { hasAmbientMotion } from "./ambient.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
@@ -162,13 +163,13 @@ for (const ex of docs) {
 /* `--resume` is the other frame this module can draw: the tree stays up and
  * the clock goes on, so a `state` transition has a value to ease from. Where
  * it ends is the thing to hold it to - an eased value lands where a boot
- * would have put it, or the easing is drawing something the device never
- * shows. Documents carrying a `flow` are left out: ambient motion never
- * settles, so "after the transition" is not a moment they have.
+ * would have put it. `hasAmbientMotion` (ambient.js) excludes documents
+ * whose content never settles, so "after the transition" is not a moment
+ * they have.
  *
- * This is the check that would notice if resuming silently stopped
- * resuming - a mode nothing asserts is a mode that has already drifted. */
-for (const ex of docs.filter((e) => !String(e.doc).includes('"flow"'))) {
+ * The check that would notice if resuming silently stopped resuming - a
+ * mode nothing asserts is a mode that has already drifted. */
+for (const ex of docs.filter((e) => !hasAmbientMotion(e.doc))) {
     const inst = await resident(module_, { env, files: new Map() });
     const first = argvFor(ex.doc, ex.state, SIZE, 1000);
     inst.files.set("doc.lumi.json", ex.doc);

@@ -22,6 +22,7 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resident } from "./wasi.js";
+import { hasAmbientMotion } from "./ambient.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
@@ -87,19 +88,18 @@ for (const ex of docs) {
         + `${ok ? "" : ` - ${err}`}`);
     if (!ok) continue;
 
-    /* motion_declared docs (energy-flow, espresso: their own `flow` role) run
-     * a real lv_anim_t once built (lumilang_build.inc's apply_motion()), ticked
-     * forward by pump_clock_ms() independently of lumilang_render() being
-     * called again - so ambient motion should now actually be visible
-     * between frame 0 and frame 299, which it never could be on the old
-     * cold-boot-every-frame model (docs/README.md's own claim, and the
-     * reason for this requirement). A document with nothing declared moving
-     * should stay exactly as still as it always has - this is the same
-     * literal-vs-motion split IDLE_MS's own comment in LumiLangScreen.jsx uses. */
+    /* Ambient docs (hasAmbientMotion, ambient.js - `flow`'s lv_anim_t via
+     * apply_motion(), or a tick-referencing points expr ticked straight off
+     * lv_tick_get(), UI-43) keep moving independently of lumilang_render()
+     * being called again - so frame 0 and frame 299 should now actually
+     * differ, which they never could on the old cold-boot-every-frame model
+     * (docs/README.md's own claim, and the reason for this requirement). A
+     * document with nothing declared moving should stay exactly as still as
+     * it always has - the same literal-vs-motion split IDLE_MS's own
+     * comment in LumiLangScreen.jsx uses. */
     const a = rgbAt.get(0), b = rgbAt.get(FRAMES - 1);
     const same = a && b && a.length === b.length && a.every((v, i) => v === b[i]);
-    const hasMotion = String(ex.doc).includes('"motion"');
-    if (hasMotion) {
+    if (hasAmbientMotion(ex.doc)) {
         check(!same, `${ex.name}: declares ambient motion and frame 0 differs `
             + `from frame ${FRAMES - 1} (real, continuing lv_anim_t)`);
     } else {

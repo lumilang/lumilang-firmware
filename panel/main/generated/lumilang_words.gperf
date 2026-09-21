@@ -110,10 +110,12 @@ scale_major_every, LUMIK_SCALE_MAJOR_EVERY, LUMIVV_FREE, 0x00000000u
 scale_angle, LUMIK_SCALE_ANGLE, LUMIVV_FREE, 0x00000000u
 scale_rotation, LUMIK_SCALE_ROTATION, LUMIVV_FREE, 0x00000000u
 points, LUMIK_POINTS, LUMIVV_FREE, 0x00000000u
+poc_fill, LUMIK_POC_FILL, LUMIVV_FREE, 0x00000000u
 needle, LUMIK_NEEDLE, LUMIVV_FREE, 0x00000000u
 ticks, LUMIK_TICKS, LUMIVV_FREE, 0x00000000u
 route, LUMIK_ROUTE, LUMIVV_FREE, 0x00000000u
 trend, LUMIK_TREND, LUMIVV_FREE, 0x00000000u
+expr, LUMIK_EXPR, LUMIVV_FREE, 0x00000000u
 length, LUMIK_LENGTH, LUMIVV_FREE, 0x00000000u
 from, LUMIK_FROM, LUMIVV_FREE, 0x00000000u
 to, LUMIK_TO, LUMIVV_FREE, 0x00000000u
@@ -297,10 +299,12 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_SCALE_ANGLE] = "scale_angle",
     [LUMIK_SCALE_ROTATION] = "scale_rotation",
     [LUMIK_POINTS] = "points",
+    [LUMIK_POC_FILL] = "poc_fill",
     [LUMIK_NEEDLE] = "needle",
     [LUMIK_TICKS] = "ticks",
     [LUMIK_ROUTE] = "route",
     [LUMIK_TREND] = "trend",
+    [LUMIK_EXPR] = "expr",
     [LUMIK_LENGTH] = "length",
     [LUMIK_FROM] = "from",
     [LUMIK_TO] = "to",
@@ -511,10 +515,12 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_SCALE_ANGLE] = 0,
     [LUMIK_SCALE_ROTATION] = 0,
     [LUMIK_POINTS] = 0,
+    [LUMIK_POC_FILL] = 0,
     [LUMIK_NEEDLE] = 0,
     [LUMIK_TICKS] = 0,
     [LUMIK_ROUTE] = 0,
     [LUMIK_TREND] = 0,
+    [LUMIK_EXPR] = 0,
     [LUMIK_LENGTH] = 0,
     [LUMIK_FROM] = 1,
     [LUMIK_TO] = 1,

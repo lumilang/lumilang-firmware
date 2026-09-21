@@ -87,18 +87,18 @@ typedef struct lv_display_t lv_display_t;
 typedef void (*lv_event_cb_t)(lv_event_t *e);
 typedef void (*lv_anim_exec_xcb_t)(void *var, int32_t value);
 
-/* @req UI-28 - lumilang.c's arc_animate_to() declares one of these on its own
- * stack (`lv_anim_t a;`), so its size has to be known here rather than left
- * opaque the way lv_obj_t is - real LVGL's public header defines the struct
- * in full for the same reason. Only the fields lumilang.c's own setter calls
- * reach (lv_anim_set_var/exec_cb/values/duration): no playback, delay,
- * ready/deleted callback or path callback - arc_animate_to never sets a
- * path, so lv_anim_start()'s early-apply below needs none either. */
+/* @req UI-28 @req UI-43 - lumilang.c's arc_animate_to() declares one of these
+ * on its own stack, so its size has to be known here, not left opaque like
+ * lv_obj_t. Only the fields lumilang.c's own setters reach: var/exec_cb/
+ * values/duration/early_apply. `early_apply` defaults true (lv_mock.c's
+ * lv_anim_init()) - line_pt_expr_run() (lumilang_style.inc) is the first
+ * caller to turn it off. */
 typedef struct {
     void *var;
     lv_anim_exec_xcb_t exec_cb;
     int32_t start_value, end_value, current_value;
     uint32_t duration;
+    bool early_apply;
 } lv_anim_t;
 
 typedef int32_t (*lv_anim_path_cb_t)(const lv_anim_t *a);
@@ -113,6 +113,7 @@ void lv_anim_set_exec_cb(lv_anim_t *a, lv_anim_exec_xcb_t exec_cb);
 void lv_anim_set_values(lv_anim_t *a, int32_t start, int32_t end);
 void lv_anim_set_duration(lv_anim_t *a, uint32_t duration);
 void lv_anim_set_path_cb(lv_anim_t *a, lv_anim_path_cb_t path_cb);
+void lv_anim_set_early_apply(lv_anim_t *a, bool en);
 /* Nothing here ever runs, so there is never one to delete: always false. */
 bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb);
 /* Nothing here ever runs, so there is never one to find: always NULL. */

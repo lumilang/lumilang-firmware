@@ -586,18 +586,20 @@ int32_t lv_anim_path_step(const lv_anim_t *a) { (void) a; return 0; }
 /* @req UI-28 - real enough for arc_animate_to() (lumilang.c) to compile and run
  * against, not a timer-driven reimplementation - see lvgl.h's own comment on
  * lv_anim_t and lv_anim_start() for the boundary. */
-void lv_anim_init(lv_anim_t *a) { if (a) memset(a, 0, sizeof(*a)); }
+void lv_anim_init(lv_anim_t *a) { if (a) { memset(a, 0, sizeof(*a)); a->early_apply = true; } }
 void lv_anim_set_var(lv_anim_t *a, void *var) { if (a) a->var = var; }
 void lv_anim_set_exec_cb(lv_anim_t *a, lv_anim_exec_xcb_t cb) { if (a) a->exec_cb = cb; }
 void lv_anim_set_values(lv_anim_t *a, int32_t start, int32_t end)
 { if (a) { a->start_value = start; a->end_value = end; } }
 void lv_anim_set_duration(lv_anim_t *a, uint32_t duration) { if (a) a->duration = duration; }
+/* @req UI-43 */
+void lv_anim_set_early_apply(lv_anim_t *a, bool en) { if (a) a->early_apply = en; }
 /* early_apply, and nothing past it: real LVGL calls exec_cb(var, start_value)
  * the instant an animation starts, before its first tick, and no test here
  * ever drives a tick forward to ask for more than that. */
 void lv_anim_start(lv_anim_t *a)
 {
-    if (a && a->exec_cb) a->exec_cb(a->var, a->start_value);
+    if (a && a->early_apply && a->exec_cb) a->exec_cb(a->var, a->start_value);
 }
 
 /* --------------------------------------------------------------- events --- */
