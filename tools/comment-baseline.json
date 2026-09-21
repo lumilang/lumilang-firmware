@@ -1436,13 +1436,13 @@
   },
   "panel/main/lumilang_build.inc::10ce4b3531": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 1165,
+   "line": 1211,
    "lines": 10,
    "words": 115
   },
   "panel/main/lumilang_build.inc::2a26fee84c": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 352,
+   "line": 390,
    "lines": 11,
    "words": 136
   },
@@ -1496,27 +1496,27 @@
   },
   "panel/main/lumilang_style.inc::47db4f4c39": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 1295,
+   "line": 1303,
    "lines": 22,
    "words": 187
   },
+  "panel/main/lumilang_style.inc::55ceb4445d": {
+   "file": "panel/main/lumilang_style.inc",
+   "line": 161,
+   "lines": 21,
+   "words": 227
+  },
   "panel/main/lumilang_style.inc::a201879043": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 274,
+   "line": 279,
    "lines": 9,
    "words": 117
   },
   "panel/main/lumilang_style.inc::cee1b31f17": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 318,
+   "line": 323,
    "lines": 12,
    "words": 124
-  },
-  "panel/main/lumilang_style.inc::d3a52bc466": {
-   "file": "panel/main/lumilang_style.inc",
-   "line": 161,
-   "lines": 27,
-   "words": 299
   },
   "panel/main/luminode.c::17cc05816a": {
    "file": "panel/main/luminode.c",
@@ -6578,6 +6578,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5072,
+ "measured": 5078,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
