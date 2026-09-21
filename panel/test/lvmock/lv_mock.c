@@ -251,6 +251,24 @@ lv_obj_t *lv_scale_create(lv_obj_t *p)
 }
 lv_obj_t *lv_line_create(lv_obj_t *p) { return make(p, "line"); }
 
+/* Fires every handler registered for `code` on `o` - shared by every
+ * lvmock event firer (fire_delete(), lvmock_fire_draw()/
+ * _fire_size_changed(), which used to repeat this loop each). `layer` is
+ * NULL for every code but DRAW_MAIN. Same layout as the canonical struct
+ * lv_event_t below (cannot be forward-referenced from here) - a handler
+ * calling lv_event_get_layer()/get_code() must read something real. */
+static void fire_event(lv_obj_t *o, lv_event_code_t code, lv_layer_t *layer)
+{
+    for (uint32_t i = 0; i < o->n_ev; i++) {
+        if (o->ev[i].code == code && o->ev[i].cb) {
+            struct lv_event_t {
+                lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code;
+            } e = { o, o->ev[i].user_data, layer, code };
+            o->ev[i].cb((lv_event_t *) &e);
+        }
+    }
+}
+
 /* LVGL sends LV_EVENT_DELETE to an object before it goes, and lumilang.c leans
  * on that in three places: on_screen_deleted(), on_layer_deleted() and
  * free_transition(). A mock that skipped it would leak the transition
@@ -258,18 +276,7 @@ lv_obj_t *lv_line_create(lv_obj_t *p) { return make(p, "line"); }
  * the delete-first ordering would look like it worked for the wrong reason. */
 static void fire_delete(lv_obj_t *o)
 {
-    for (uint32_t i = 0; i < o->n_ev; i++) {
-        if (o->ev[i].code == LV_EVENT_DELETE && o->ev[i].cb) {
-            /* Same layout as the canonical struct lv_event_t below (that one
-             * cannot be forward-referenced from here), not just the same
-             * first two fields - lv_event_get_layer()/get_code() must read
-             * something real if a delete handler ever calls them. */
-            struct lv_event_t {
-                lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code;
-            } e = { o, o->ev[i].user_data, NULL, LV_EVENT_DELETE };
-            o->ev[i].cb((lv_event_t *) &e);
-        }
-    }
+    fire_event(o, LV_EVENT_DELETE, NULL);
 }
 
 static void destroy(lv_obj_t *o)
@@ -663,12 +670,7 @@ void lvmock_fire_draw(lv_obj_t *o)
     if (!o) return;
     s_n_line_draws = 0;
     lv_layer_t *fake_layer = (lv_layer_t *) (void *) (uintptr_t) 1;
-    for (uint32_t i = 0; i < o->n_ev; i++) {
-        if (o->ev[i].code == LV_EVENT_DRAW_MAIN && o->ev[i].cb) {
-            struct lv_event_t e = { o, o->ev[i].user_data, fake_layer, LV_EVENT_DRAW_MAIN };
-            o->ev[i].cb((lv_event_t *) &e);
-        }
-    }
+    fire_event(o, LV_EVENT_DRAW_MAIN, fake_layer);
 }
 
 int lvmock_line_draws(void) { return s_n_line_draws; }
@@ -681,12 +683,7 @@ int lvmock_line_draws(void) { return s_n_line_draws; }
 void lvmock_fire_size_changed(lv_obj_t *o)
 {
     if (!o) return;
-    for (uint32_t i = 0; i < o->n_ev; i++) {
-        if (o->ev[i].code == LV_EVENT_SIZE_CHANGED && o->ev[i].cb) {
-            struct lv_event_t e = { o, o->ev[i].user_data, NULL, LV_EVENT_SIZE_CHANGED };
-            o->ev[i].cb((lv_event_t *) &e);
-        }
-    }
+    fire_event(o, LV_EVENT_SIZE_CHANGED, NULL);
 }
 
 const lv_draw_line_dsc_t *lvmock_line_draw(int i)

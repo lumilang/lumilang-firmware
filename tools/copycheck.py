@@ -50,6 +50,33 @@ right for CI-10.md's two verbatim-paste cases and was never asked to do
 more; the limit is not hypothetical, either - of `lumilang/uicheck.py`'s four
 pasted copies of one guard clause, three are byte-identical and paired by
 this check, and the fourth renames a loop variable and is invisible to it.
+That same sensitivity is also the cheapest real fix for a coincidental
+match: a token-identical accident stops matching the moment either side's
+identifiers or shape change even slightly, with no meaning lost.
+
+FIXING IS THE DEFAULT WHEN `check` FINDS SOMETHING NEW. `record` is the
+exception, not a second, equally-priced option - written down here after
+PR #781 (2026-09-21) recorded ~75 new pairs behind one blanket sentence,
+because nothing said recording needed to cost more than fixing did.
+
+  - Fix unless refactoring would make the code WORSE - hiding a
+    correspondence that has to stay visible (two passes that must walk one
+    structure in the same order because one sizes an allocation the other
+    fills), not merely because a fix costs more effort than a `record`
+    does. Effort is not a reason.
+  - A recorded reason names the actual constraint, specifically. "For
+    reviewability" alone is not a reason; "these two must stay in lockstep
+    because X sizes what Y allocates" is.
+  - One pair's reasoning never covers another. Every recorded finding gets
+    its own independently-checked justification - citing an already-
+    legitimate pair to wave off an unrelated one is the exact failure #781
+    made.
+  - Duplication crossing unrelated subsystems (rendering code matching
+    probe code, a check script matching an unrelated one) is presumed
+    coincidental, not architectural. Fix it - a rename or a small
+    restructure on your own side is usually enough, per the paragraph
+    above - rather than recording it, absent a specific named reason the
+    two sides are actually meant to agree.
 
 Exit status of `check`: 0 clean, 1 a new duplicate pair not in the
 baseline, 2 no baseline yet or jscpd not installed (`record` / `npm ci
