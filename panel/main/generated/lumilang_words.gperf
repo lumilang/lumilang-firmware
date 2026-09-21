@@ -119,6 +119,7 @@ expr, LUMIK_EXPR, LUMIVV_FREE, 0x00000000u
 count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
 x, LUMIK_X, LUMIVV_X, 0x00004000u
 y, LUMIK_Y, LUMIVV_Y, 0x00004000u
+period, LUMIK_PERIOD, LUMIVV_FREE, 0x00000000u
 length, LUMIK_LENGTH, LUMIVV_FREE, 0x00000000u
 from, LUMIK_FROM, LUMIVV_FREE, 0x00000000u
 to, LUMIK_TO, LUMIVV_FREE, 0x00000000u
@@ -311,6 +312,7 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_COUNT] = "count",
     [LUMIK_X] = "x",
     [LUMIK_Y] = "y",
+    [LUMIK_PERIOD] = "period",
     [LUMIK_LENGTH] = "length",
     [LUMIK_FROM] = "from",
     [LUMIK_TO] = "to",
@@ -532,6 +534,7 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_COUNT] = 0,
     [LUMIK_X] = 0,
     [LUMIK_Y] = 0,
+    [LUMIK_PERIOD] = 0,
     [LUMIK_LENGTH] = 0,
     [LUMIK_FROM] = 1,
     [LUMIK_TO] = 1,

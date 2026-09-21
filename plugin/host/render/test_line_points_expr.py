@@ -11,17 +11,22 @@ reading the code, the same black-box pixel-diff shape
 per trigger, each a thin horizontal band so the three never share a pixel
 row:
 
-  - `t_static`  y = `20+i*30` (pure `i` - no `tick`, no named binding)
-  - `t_tick`    y = `50+25*sin((tick%2000)/2000*360)` (`tick` only)
-  - `t_bound`   y = `lvl` (a named binding only, never `tick`)
+  - `t_static`   y = `20+i*30` (pure `i` - no `tick`, no named binding)
+  - `t_tick`     y = `50+25*sin((tick%2000)/2000*360)` (`tick` only)
+  - `t_bound`    y = `lvl` (a named binding only, never `tick`)
+  - `t_progress` y = `50+25*progress` on an `each` block with `period: 2000`
+                 (UI-44) - `progress`, never the literal token `tick`,
+                 so `uses_tick` alone would miss it (line_pt_note_dynamic()'s
+                 own progress check, lumilang_build.inc, is what this row
+                 actually exercises)
 
 Three renders at every combination of {tick 0, tick 1500} x {lvl 30, lvl 70}
 that isolates one axis at a time (A: tick=0/lvl=30, B: tick=1500/lvl=30,
 C: tick=0/lvl=70) let each row be asked its own yes/no question:
-`t_static` must equal both B and C (moves for neither); `t_tick` must
-differ from A only in the B comparison (tick moves it, `lvl` does not);
-`t_bound` must differ from A only in the C comparison (`lvl` moves it,
-tick does not).
+`t_static` must equal both B and C (moves for neither); `t_tick`/`t_progress`
+must differ from A only in the B comparison (tick moves them, `lvl` does
+not); `t_bound` must differ from A only in the C comparison (`lvl` moves
+it, tick does not).
 """
 import sys
 import tempfile
@@ -31,10 +36,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, render_binary, render_raw  # noqa: E402
 
 DOC = ROOT / "lumilang" / "fixtures" / "line_points_expr.lumi.json"
-W, H = 240, 210
-# Each `line`'s own 70px band, top row first (t_static, t_tick, t_bound) -
-# see the fixture's own `col` order.
-ROWS = {"t_static": (0, 70), "t_tick": (70, 140), "t_bound": (140, 210)}
+W, H = 240, 280
+# Each `line`'s own 70px band, top row first (t_static, t_tick, t_bound,
+# t_progress) - see the fixture's own `col` order.
+ROWS = {"t_static": (0, 70), "t_tick": (70, 140), "t_bound": (140, 210),
+       "t_progress": (210, 280)}
 
 
 def row_differs(a, b, y0, y1):
@@ -71,6 +77,11 @@ def main():
             not row_differs(a, b, *ROWS["t_bound"])),
             ("t_bound: a state patch alone moves it, with tick held still",
             row_differs(a, c, *ROWS["t_bound"])),
+            ("t_progress: tick alone moves it, with no state patch "
+            "(UI-44 - no literal 'tick' token in its source)",
+            row_differs(a, b, *ROWS["t_progress"])),
+            ("t_progress: a state patch alone does not move it (references no binding)",
+            not row_differs(a, c, *ROWS["t_progress"])),
         ]
 
     failed = [name for name, ok in checks if not ok]
@@ -79,8 +90,8 @@ def main():
     if failed:
         print(f"\n{len(failed)}/{len(checks)} failed")
         return 1
-    print(f"\nline points expr: {len(checks)}/{len(checks)} ok - all three "
-         f"UI-43 triggers behave as classified")
+    print(f"\nline points expr: {len(checks)}/{len(checks)} ok - all four "
+         f"triggers behave as classified (UI-43 + UI-44's progress)")
     return 0
 
 
