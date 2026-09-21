@@ -673,6 +673,22 @@ void lvmock_fire_draw(lv_obj_t *o)
 
 int lvmock_line_draws(void) { return s_n_line_draws; }
 
+/* @req UI-43 - see lv_mock.h's own comment: fires every LV_EVENT_SIZE_CHANGED
+ * handler on `o`, no draw involved. `layer`/`user_data` mean nothing to this
+ * event (line_pt_expr_resize_cb() reads the live box via
+ * lv_obj_get_coords(), not the event struct), so the same NULL-safe shape as
+ * every other lvmock event firer is enough. */
+void lvmock_fire_size_changed(lv_obj_t *o)
+{
+    if (!o) return;
+    for (uint32_t i = 0; i < o->n_ev; i++) {
+        if (o->ev[i].code == LV_EVENT_SIZE_CHANGED && o->ev[i].cb) {
+            struct lv_event_t e = { o, o->ev[i].user_data, NULL, LV_EVENT_SIZE_CHANGED };
+            o->ev[i].cb((lv_event_t *) &e);
+        }
+    }
+}
+
 const lv_draw_line_dsc_t *lvmock_line_draw(int i)
 {
     return (i >= 0 && i < s_n_line_draws) ? &s_line_draws[i] : NULL;

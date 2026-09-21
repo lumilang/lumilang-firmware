@@ -183,6 +183,14 @@ const char *lvmock_class(const lv_obj_t *o);
  * lvmock_line_draws()/lvmock_line_draw(i) are what it drew, in call order. */
 void lvmock_fire_draw(lv_obj_t *o);
 int  lvmock_line_draws(void);
+
+/* @req UI-43 - fires every LV_EVENT_SIZE_CHANGED handler registered on `o`,
+ * the "LVGL noticed this object was resized" signal
+ * line_pt_expr_resize_cb() (lumilang_style.inc) listens for. A test sets a new
+ * size with lv_obj_set_size() first (nothing here runs a layout pass to do
+ * it automatically) and then calls this - the same explicit-fire shape
+ * lvmock_fire_draw() already is for LV_EVENT_DRAW_MAIN. */
+void lvmock_fire_size_changed(lv_obj_t *o);
 const lv_draw_line_dsc_t *lvmock_line_draw(int i);
 
 /* The serial an object was created with, which is what the trace names. */

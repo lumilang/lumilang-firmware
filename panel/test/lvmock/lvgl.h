@@ -174,7 +174,14 @@ typedef enum {
     LV_EVENT_ALL = 0,
     LV_EVENT_CLICKED = 1, LV_EVENT_LONG_PRESSED, LV_EVENT_VALUE_CHANGED,
     LV_EVENT_SCROLL, LV_EVENT_DELETE, LV_EVENT_DRAW_MAIN,
-    LV_EVENT_REFR_EXT_DRAW_SIZE
+    LV_EVENT_REFR_EXT_DRAW_SIZE,
+    /* @req UI-43 - a line's own box-resize trigger
+     * (line_pt_expr_resize_cb(), lumilang_style.inc). Nothing here runs a
+     * layout pass, so nothing fires this on its own - lvmock_fire_size_changed()
+     * is the explicit "LVGL noticed this object was resized" a host test
+     * calls, the same shape lvmock_fire_draw() already is for
+     * LV_EVENT_DRAW_MAIN. */
+    LV_EVENT_SIZE_CHANGED
 } lv_event_code_t;
 
 lv_event_code_t lv_event_get_code(lv_event_t *e);

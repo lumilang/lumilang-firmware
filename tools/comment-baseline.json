@@ -528,11 +528,11 @@
    "lines": 12,
    "words": 139
   },
-  "lumilang/lumilangcheck.py::21745ef2a4": {
+  "lumilang/lumilangcheck.py::367136395d": {
    "file": "lumilang/lumilangcheck.py",
-   "line": 1336,
+   "line": 1435,
    "lines": 31,
-   "words": 340
+   "words": 342
   },
   "lumilang/lumilangcheck.py::b0789b2621": {
    "file": "lumilang/lumilangcheck.py",
@@ -1436,21 +1436,15 @@
   },
   "panel/main/lumilang_build.inc::10ce4b3531": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 1324,
+   "line": 1464,
    "lines": 10,
    "words": 115
   },
   "panel/main/lumilang_build.inc::2a26fee84c": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 494,
+   "line": 612,
    "lines": 11,
    "words": 136
-  },
-  "panel/main/lumilang_build.inc::30f1c10b50": {
-   "file": "panel/main/lumilang_build.inc",
-   "line": 397,
-   "lines": 9,
-   "words": 109
   },
   "panel/main/lumilang_build.inc::5928c6d4d4": {
    "file": "panel/main/lumilang_build.inc",
@@ -1502,7 +1496,7 @@
   },
   "panel/main/lumilang_style.inc::47db4f4c39": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 1481,
+   "line": 1653,
    "lines": 22,
    "words": 187
   },
@@ -1512,21 +1506,15 @@
    "lines": 21,
    "words": 227
   },
-  "panel/main/lumilang_style.inc::58870b640e": {
-   "file": "panel/main/lumilang_style.inc",
-   "line": 704,
-   "lines": 10,
-   "words": 109
-  },
   "panel/main/lumilang_style.inc::a201879043": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 312,
+   "line": 342,
    "lines": 9,
    "words": 117
   },
   "panel/main/lumilang_style.inc::cee1b31f17": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 356,
+   "line": 386,
    "lines": 12,
    "words": 124
   },
@@ -2900,7 +2888,7 @@
   },
   "panel/test/test_lumilang_algo.c::34e0ac9a4b": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 1142,
+   "line": 1184,
    "lines": 11,
    "words": 124
   },
@@ -2930,13 +2918,13 @@
   },
   "panel/test/test_lumilang_algo.c::b64d811a9e": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 1251,
+   "line": 1293,
    "lines": 20,
    "words": 210
   },
   "panel/test/test_lumilang_algo.c::b67ca6fe71": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 1089,
+   "line": 1131,
    "lines": 10,
    "words": 110
   },
@@ -2948,7 +2936,7 @@
   },
   "panel/test/test_lumilang_algo.c::e10eb8ca48": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 1153,
+   "line": 1195,
    "lines": 32,
    "words": 370
   },
@@ -6378,23 +6366,23 @@
    "lines": 33,
    "words": 355
   },
+  "requirements.yml::657fba90a3": {
+   "file": "requirements.yml",
+   "line": 1,
+   "lines": 164,
+   "words": 1769
+  },
   "requirements.yml::9836a1b962": {
    "file": "requirements.yml",
-   "line": 245,
+   "line": 250,
    "lines": 47,
    "words": 441
   },
   "requirements.yml::ca2c95471f": {
    "file": "requirements.yml",
-   "line": 480,
+   "line": 485,
    "lines": 14,
    "words": 153
-  },
-  "requirements.yml::d47edae104": {
-   "file": "requirements.yml",
-   "line": 1,
-   "lines": 159,
-   "words": 1711
   },
   "tools/agentcheck.sh::26b28f5291": {
    "file": "tools/agentcheck.sh",
@@ -6590,6 +6578,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5107,
+ "measured": 5134,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

@@ -53,6 +53,7 @@ arc_to, LUMIK_ARC_TO, LUMIVV_FREE, 0x00000000u
 arc_knob, LUMIK_ARC_KNOB, LUMIVV_FREE, 0x00000000u
 arc_mode, LUMIK_ARC_MODE, LUMIVV_FREE, 0x00000000u
 line_color, LUMIK_LINE_COLOR, LUMIVV_LINE_COLOR, 0x00100000u
+fill_color, LUMIK_FILL_COLOR, LUMIVV_FREE, 0x00000000u
 line_w, LUMIK_LINE_W, LUMIVV_LINE_W, 0x00100000u
 w, LUMIK_W, LUMIVV_FREE, 0x00000000u
 h, LUMIK_H, LUMIVV_H, 0x00000040u
@@ -110,16 +111,17 @@ scale_major_every, LUMIK_SCALE_MAJOR_EVERY, LUMIVV_FREE, 0x00000000u
 scale_angle, LUMIK_SCALE_ANGLE, LUMIVV_FREE, 0x00000000u
 scale_rotation, LUMIK_SCALE_ROTATION, LUMIVV_FREE, 0x00000000u
 points, LUMIK_POINTS, LUMIVV_FREE, 0x00000000u
-poc_fill, LUMIK_POC_FILL, LUMIVV_FREE, 0x00000000u
 needle, LUMIK_NEEDLE, LUMIVV_FREE, 0x00000000u
 ticks, LUMIK_TICKS, LUMIVV_FREE, 0x00000000u
 route, LUMIK_ROUTE, LUMIVV_FREE, 0x00000000u
 trend, LUMIK_TREND, LUMIVV_FREE, 0x00000000u
 expr, LUMIK_EXPR, LUMIVV_FREE, 0x00000000u
+count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
+x, LUMIK_X, LUMIVV_X, 0x00004000u
+y, LUMIK_Y, LUMIVV_Y, 0x00004000u
 length, LUMIK_LENGTH, LUMIVV_FREE, 0x00000000u
 from, LUMIK_FROM, LUMIVV_FREE, 0x00000000u
 to, LUMIK_TO, LUMIVV_FREE, 0x00000000u
-count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
 inner, LUMIK_INNER, LUMIVV_FREE, 0x00000000u
 outer, LUMIK_OUTER, LUMIVV_FREE, 0x00000000u
 shape, LUMIK_SHAPE, LUMIVV_FREE, 0x00000000u
@@ -179,8 +181,6 @@ end, LUMIK_UNKNOWN, LUMIVV_END, 0x00001800u
 between, LUMIK_UNKNOWN, LUMIVV_BETWEEN, 0x00001000u
 clip, LUMIK_UNKNOWN, LUMIVV_CLIP, 0x00002000u
 ellipsis, LUMIK_UNKNOWN, LUMIVV_ELLIPSIS, 0x00002000u
-x, LUMIK_UNKNOWN, LUMIVV_X, 0x00004000u
-y, LUMIK_UNKNOWN, LUMIVV_Y, 0x00004000u
 xy, LUMIK_UNKNOWN, LUMIVV_XY, 0x00004000u
 child, LUMIK_UNKNOWN, LUMIVV_CHILD, 0x00008000u
 box, LUMIK_UNKNOWN, LUMIVV_BOX, 0x00010000u
@@ -242,6 +242,7 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_ARC_KNOB] = "arc_knob",
     [LUMIK_ARC_MODE] = "arc_mode",
     [LUMIK_LINE_COLOR] = "line_color",
+    [LUMIK_FILL_COLOR] = "fill_color",
     [LUMIK_LINE_W] = "line_w",
     [LUMIK_W] = "w",
     [LUMIK_H] = "h",
@@ -299,16 +300,17 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_SCALE_ANGLE] = "scale_angle",
     [LUMIK_SCALE_ROTATION] = "scale_rotation",
     [LUMIK_POINTS] = "points",
-    [LUMIK_POC_FILL] = "poc_fill",
     [LUMIK_NEEDLE] = "needle",
     [LUMIK_TICKS] = "ticks",
     [LUMIK_ROUTE] = "route",
     [LUMIK_TREND] = "trend",
     [LUMIK_EXPR] = "expr",
+    [LUMIK_COUNT] = "count",
+    [LUMIK_X] = "x",
+    [LUMIK_Y] = "y",
     [LUMIK_LENGTH] = "length",
     [LUMIK_FROM] = "from",
     [LUMIK_TO] = "to",
-    [LUMIK_COUNT] = "count",
     [LUMIK_INNER] = "inner",
     [LUMIK_OUTER] = "outer",
     [LUMIK_SHAPE] = "shape",
@@ -458,6 +460,7 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_ARC_KNOB] = 0,
     [LUMIK_ARC_MODE] = 9,
     [LUMIK_LINE_COLOR] = 5,
+    [LUMIK_FILL_COLOR] = 5,
     [LUMIK_LINE_W] = 7,
     [LUMIK_W] = 10,
     [LUMIK_H] = 10,
@@ -515,16 +518,17 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_SCALE_ANGLE] = 0,
     [LUMIK_SCALE_ROTATION] = 0,
     [LUMIK_POINTS] = 0,
-    [LUMIK_POC_FILL] = 0,
     [LUMIK_NEEDLE] = 0,
     [LUMIK_TICKS] = 0,
     [LUMIK_ROUTE] = 0,
     [LUMIK_TREND] = 0,
     [LUMIK_EXPR] = 0,
+    [LUMIK_COUNT] = 0,
+    [LUMIK_X] = 0,
+    [LUMIK_Y] = 0,
     [LUMIK_LENGTH] = 0,
     [LUMIK_FROM] = 1,
     [LUMIK_TO] = 1,
-    [LUMIK_COUNT] = 0,
     [LUMIK_INNER] = 0,
     [LUMIK_OUTER] = 0,
     [LUMIK_SHAPE] = 19,
@@ -550,6 +554,7 @@ static const unsigned char lumilang_cls_of_key[LUMIK__COUNT] = {
     [LUMIK_ARC_BG] = LUMIC_HEX,
     [LUMIK_ARC_W] = LUMIC_MM,
     [LUMIK_LINE_COLOR] = LUMIC_HEX,
+    [LUMIK_FILL_COLOR] = LUMIC_HEX,
     [LUMIK_LINE_W] = LUMIC_MM,
     [LUMIK_W] = LUMIC_MM | LUMIC_PCT,
     [LUMIK_H] = LUMIC_MM | LUMIC_PCT,
