@@ -205,6 +205,24 @@ static const char *DOC_HEIGHT_MIN =
     "{\"t\":\"box\",\"id\":\"slat\",\"w\":40,\"h\":{\"$\":\"h\",\"min\":20}}]}}";
 #define S_H_MIN_ABSENT "{}"
 
+/* `h`'s EXPR arm (UI-41): the same state-key fast-patch trigger the `$` arm
+ * above already gets - `{"expr":"h"}` is the simplest expression that is
+ * still genuinely an expression rather than a renamed `$`, one named
+ * binding and nothing else. */
+static const char *DOC_HEIGHT_EXPR =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"box\",\"id\":\"slat\",\"w\":40,\"h\":{\"expr\":\"h\"}}]}}";
+#define S_HE_A "{\"h\":40}"
+#define S_HE_B "{\"h\":90}"
+
+/* Same expr binding, with a `min`: an unresolved name inside the expression
+ * must fall back to it identically at build and at patch time, the same
+ * "absent -> min" contract DOC_HEIGHT_MIN above proves for the `$` arm. */
+static const char *DOC_HEIGHT_EXPR_MIN =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"box\",\"id\":\"slat\",\"w\":40,\"h\":{\"expr\":\"h\",\"min\":20}}]}}";
+#define S_HE_MIN_ABSENT "{}"
+
 /* ------------------------------------------------------ the observation --- */
 
 /* What a render did to the tree, which is the only thing this file measures. */
@@ -423,17 +441,21 @@ static void a_changed_document_falls_back_to_a_rebuild(void)
     }
 }
 
-/* A bound `h` is a VALUE, not a COND: the box is always there, only its
- * size moves, so it takes the same path as the bar and the label above. */
-static void a_bound_height_patches_without_rebuilding(void)
+/* Shared by both the `$` and `expr` arm's own "patches without rebuilding"
+ * case (UI-41 added the second caller that justifies pulling this out) - a
+ * bound `h` is a VALUE, not a COND: the box is always there, only its size
+ * moves, so it takes the same path as the bar and the label above. */
+static void assert_height_patches_without_rebuilding(const char *doc, const char *state_a,
+                                                      const char *state_b, int32_t want_h,
+                                                      const char *start_label)
 {
     lumilang_report_t rep;
     world();
-    lumilang_render(DOC_HEIGHT, S_H_A, &rep);
+    lumilang_render(doc, state_a, &rep);
 
-    render_t r = render(DOC_HEIGHT, S_H_B, &rep);
+    render_t r = render(doc, state_b, &rep);
 
-    start("a bound height patches without rebuilding");
+    start(start_label);
     if (rebuilt(&r)) {
         broke("a bound `h` rebuilt the tree: %d widget(s) were built and the "
               "screen object went #%d -> #%d.",
@@ -444,44 +466,80 @@ static void a_bound_height_patches_without_rebuilding(void)
 
     start("and moves the box to the new height");
     int32_t h = lv_obj_get_height(by_id(lv_screen_active(), "slat"));
-    if (h != 90) {
-        broke("the box is %d px tall, want 90 - the state moved and the "
-              "widget did not.", (int) h);
+    if (h != want_h) {
+        broke("the box is %d px tall, want %d - the state moved and the "
+              "widget did not.", (int) h, (int) want_h);
     } else {
         passed();
     }
 }
 
-/* build() and patch_one() resolve a bound `h` with separate code (the
- * patch path calls lumilang.c's bound_value(), build() cannot - it runs before
- * bound_value() is declared in the translation unit), so an absent state
- * value is the one place they could disagree about the fallback. */
-static void a_bound_height_with_no_state_value_uses_min_both_times(void)
+static void a_bound_height_patches_without_rebuilding(void)
+{
+    assert_height_patches_without_rebuilding(DOC_HEIGHT, S_H_A, S_H_B, 90,
+        "a bound height patches without rebuilding");
+}
+
+/* The expr arm's own state-key trigger (UI-41): resolve_h() and
+ * bound_value() reach it through different code paths (see
+ * bound_expr_value()'s own comment, lumilang_internal.h) - a change that only
+ * fixed one of them would still show 40 here forever. */
+static void an_expr_bound_height_patches_without_rebuilding(void)
+{
+    assert_height_patches_without_rebuilding(DOC_HEIGHT_EXPR, S_HE_A, S_HE_B, 90,
+        "an expr-arm bound height patches without rebuilding");
+}
+
+/* Shared by both the `$` and `expr` arm's own "no state value" case: build()
+ * and the patch path resolve a bound `h` with separate code (the `$` arm's
+ * own comment on resolve_h(), lumilang_build.inc, says why), so an absent/
+ * unresolved value is the one place they could disagree about the fallback
+ * to `min`. */
+static void assert_height_min_fallback_both_times(const char *doc, const char *state,
+                                                   int32_t want_min, const char *build_label,
+                                                   const char *patch_label, const char *disagree_why)
 {
     lumilang_report_t rep;
     world();
-    lumilang_render(DOC_HEIGHT_MIN, S_H_MIN_ABSENT, &rep);
+    lumilang_render(doc, state, &rep);
     int32_t built = lv_obj_get_height(by_id(lv_screen_active(), "slat"));
 
-    render_t r = render(DOC_HEIGHT_MIN, S_H_MIN_ABSENT, &rep);
+    render_t r = render(doc, state, &rep);
 
-    start("a bound height with no state value uses `min` at build");
-    if (built != 20) {
-        broke("the box built at %d px, want 20 (the binding's own `min`).",
-              (int) built);
+    start(build_label);
+    if (built != want_min) {
+        broke("the box built at %d px, want %d (the binding's own `min`).",
+              (int) built, (int) want_min);
     } else {
         passed();
     }
 
-    start("and the same absent value does not move it on a patch");
+    start(patch_label);
     int32_t after = lv_obj_get_height(by_id(lv_screen_active(), "slat"));
-    if (rebuilt(&r) || after != 20) {
-        broke("re-rendering the identical state moved the box from 20 to "
-              "%d px - build() and patch_one() disagreed about the "
-              "fallback for an absent bound height.", (int) after);
+    if (rebuilt(&r) || after != want_min) {
+        broke("re-rendering the identical state moved the box from %d to "
+              "%d px - %s.", (int) want_min, (int) after, disagree_why);
     } else {
         passed();
     }
+}
+
+static void a_bound_height_with_no_state_value_uses_min_both_times(void)
+{
+    assert_height_min_fallback_both_times(DOC_HEIGHT_MIN, S_H_MIN_ABSENT, 20,
+        "a bound height with no state value uses `min` at build",
+        "and the same absent value does not move it on a patch",
+        "build() and patch_one() disagreed about the fallback for an "
+        "absent bound height");
+}
+
+static void an_expr_bound_height_with_no_state_value_uses_min_both_times(void)
+{
+    assert_height_min_fallback_both_times(DOC_HEIGHT_EXPR_MIN, S_HE_MIN_ABSENT, 20,
+        "an expr-arm bound height with no state value uses `min` at build",
+        "and the same unresolved name does not move it on a patch",
+        "resolve_h() and bound_expr_value() disagreed about the fallback "
+        "for an unresolved name in an expr-arm bound height");
 }
 
 /* ========================================================================== */
@@ -501,6 +559,8 @@ int main(void)
     a_changed_document_falls_back_to_a_rebuild();
     a_bound_height_patches_without_rebuilding();
     a_bound_height_with_no_state_value_uses_min_both_times();
+    an_expr_bound_height_patches_without_rebuilding();
+    an_expr_bound_height_with_no_state_value_uses_min_both_times();
 
     printf("\nDEV-3: %d check(s), %d failure(s)\n", checks, fails);
     if (fails) {

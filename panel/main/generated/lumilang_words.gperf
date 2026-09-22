@@ -35,6 +35,7 @@ eq, LUMIK_EQ, LUMIVV_FREE, 0x00000000u
 ne, LUMIK_NE, LUMIVV_FREE, 0x00000000u
 gt, LUMIK_GT, LUMIVV_FREE, 0x00000000u
 lt, LUMIK_LT, LUMIVV_FREE, 0x00000000u
+expr, LUMIK_EXPR, LUMIVV_FREE, 0x00000000u
 bg, LUMIK_BG, LUMIVV_BG, 0x00100020u
 bg_to, LUMIK_BG_TO, LUMIVV_FREE, 0x00000000u
 bg_axis, LUMIK_BG_AXIS, LUMIVV_FREE, 0x00000000u
@@ -115,7 +116,6 @@ needle, LUMIK_NEEDLE, LUMIVV_FREE, 0x00000000u
 ticks, LUMIK_TICKS, LUMIVV_FREE, 0x00000000u
 route, LUMIK_ROUTE, LUMIVV_FREE, 0x00000000u
 trend, LUMIK_TREND, LUMIVV_FREE, 0x00000000u
-expr, LUMIK_EXPR, LUMIVV_FREE, 0x00000000u
 count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
 x, LUMIK_X, LUMIVV_X, 0x00004000u
 y, LUMIK_Y, LUMIVV_Y, 0x00004000u
@@ -228,6 +228,7 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_NE] = "ne",
     [LUMIK_GT] = "gt",
     [LUMIK_LT] = "lt",
+    [LUMIK_EXPR] = "expr",
     [LUMIK_BG] = "bg",
     [LUMIK_BG_TO] = "bg_to",
     [LUMIK_BG_AXIS] = "bg_axis",
@@ -308,7 +309,6 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_TICKS] = "ticks",
     [LUMIK_ROUTE] = "route",
     [LUMIK_TREND] = "trend",
-    [LUMIK_EXPR] = "expr",
     [LUMIK_COUNT] = "count",
     [LUMIK_X] = "x",
     [LUMIK_Y] = "y",
@@ -450,6 +450,7 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_NE] = 0,
     [LUMIK_GT] = 0,
     [LUMIK_LT] = 0,
+    [LUMIK_EXPR] = 0,
     [LUMIK_BG] = 5,
     [LUMIK_BG_TO] = 5,
     [LUMIK_BG_AXIS] = 6,
@@ -530,7 +531,6 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_TICKS] = 0,
     [LUMIK_ROUTE] = 0,
     [LUMIK_TREND] = 0,
-    [LUMIK_EXPR] = 0,
     [LUMIK_COUNT] = 0,
     [LUMIK_X] = 0,
     [LUMIK_Y] = 0,
