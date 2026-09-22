@@ -197,7 +197,7 @@ static void variables(void)
 static void window_blinds_expr(void)
 {
     static const char *src =
-        "max(i*7+7, edge0+(i+1)*pitch) - max(i*7, edge0+i*pitch)";
+        "max(i*4+4, edge0+(i+1)*pitch) - max(i*4, edge0+i*pitch)";
 
     lumiexpr_t e;
     if (!try_compile(src, &e)) {
@@ -212,16 +212,17 @@ static void window_blinds_expr(void)
 
     /* (pos, tilt) -> (edge0, pitch), blind_state.derived()'s own numbers;
      * heights are slat_heights_reference()'s, at i = 0, 3, 8 only - a
-     * spread across the 9-slat range, not every index. */
+     * spread across the 9-slat range, not every index. GATHER=4 (was 7,
+     * PR #798) - re-derived, not retyped, same as src above. */
     static const int checked_i[] = { 0, 3, 8 };
     static const struct {
         double edge0, pitch;
         int heights[3];          /* one per checked_i[], same order */
     } cases[] = {
-        { -11.781746, 8.642416,  { 7, 7, 9 } },
-        { -110.0,     12.222222, { 7, 7, 7 } },
+        { -11.781746, 8.642416,  { 4, 9, 9 } },
+        { -110.0,     12.222222, { 4, 4, 4 } },
         { 110.0,       0.0,      { 0, 0, 0 } },
-        { -23.751841, 11.805760, { 7, 7, 11 } },
+        { -23.751841, 11.805760, { 4, 11, 11 } },
     };
 
     for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
@@ -523,7 +524,7 @@ static void report_size(void)
     report_alloc("i+1");
     report_alloc("i % 5 == 0 ? clamp(cos(i * 360 / total) * 0.5 + 0.5, 0, 1) : 0");
     report_alloc("vh*(100 - ((tank_l/1.0)*100) - 4*sin((tick%3000)/3000*360 + i*51))");
-    report_alloc("max(i*7+7, edge0+(i+1)*pitch) - max(i*7, edge0+i*pitch)");
+    report_alloc("max(i*4+4, edge0+(i+1)*pitch) - max(i*4, edge0+i*pitch)");
 }
 
 int main(void)

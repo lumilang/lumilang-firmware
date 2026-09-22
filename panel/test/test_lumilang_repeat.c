@@ -202,8 +202,8 @@ static void a_repeat_document_tears_down_cleanly_when_swapped_for_another(void)
 static const char *DOC_WINDOW_BLINDS =
     "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
     "{\"t\":\"box\",\"repeat\":{\"count\":9},\"id\":\"slat\",\"w\":40,"
-      "\"h\":{\"expr\":\"max(i*7+7, edge0+(i+1)*pitch) - "
-      "max(i*7, edge0+i*pitch)\"}}]}}";
+      "\"h\":{\"expr\":\"max(i*4+4, edge0+(i+1)*pitch) - "
+      "max(i*4, edge0+i*pitch)\"}}]}}";
 #define S_WB_A "{\"edge0\":-20,\"pitch\":10}"
 #define S_WB_B "{\"edge0\":5,\"pitch\":3}"
 
@@ -233,13 +233,13 @@ static void window_blinds_nine_slats_full_lifecycle(void)
     render(DOC_WINDOW_BLINDS, S_WB_A, &rep);
     lv_obj_t *scr = lv_screen_active();
 
-    static const int32_t want_a[9] = { 7, 7, 7, 7, 7, 7, 8, 10, 10 };
+    static const int32_t want_a[9] = { 4, 4, 4, 8, 10, 10, 10, 10, 10 };
     start("the real window-blinds h-expr builds all 9 slats correctly");
     if (wb_heights_match(scr, want_a)) passed();
 
     render_t r = render(DOC_WINDOW_BLINDS, S_WB_B, &rep);
     scr = lv_screen_active();
-    static const int32_t want_b[9] = { 3, 6, 7, 7, 7, 7, 7, 7, 7 };
+    static const int32_t want_b[9] = { 3, 3, 3, 3, 3, 4, 4, 4, 4 };
     start("a drop/tilt-equivalent state change (edge0/pitch) patches all 9 "
           "without a rebuild");
     if (rebuilt(&r)) {
