@@ -44,96 +44,15 @@
  * whole of what "redraws only the widgets bound to it" means at this tier.
  * lv_mock.h's header says what else it will and will not answer.
  */
-#include <stdarg.h>
-#include <stdio.h>
-#include <string.h>
-
-#include "lumilang.h"
-#include "lvmock/lv_mock.h"
+/* start()/broke()/passed()/world()/by_id()/render()/rebuilt(): shared with
+ * test_lumilang_repeat.c via lumilang_test_util.h, not copied. */
+#include "lumilang_test_util.h"
 
 /* The measured pool of the panel these figures were taken on, set before the
  * first lumilang_* call because lumilang_max_nodes() derives its ceiling from
  * whatever lv_mem_monitor() first reports and then keeps it. lv_mock.h has
  * the figure and the reason. */
 #define POOL_TOTAL LVMOCK_POOL_TOTAL
-
-static int checks, fails;
-
-/* The check in progress, or NULL between them - and it is cleared as each one
- * reports, not merely set as each one begins. That is load-bearing, because
- * every test here renders its fixture BEFORE it names what it is about to
- * assert:
- *
- *     render_t r = render(DOC, S_HIDDEN, &rep);      <- can fail
- *     start("a conditional flipping falls back to a rebuild");
- *
- * so a setup render that lumilang_render() refuses reports with no check in
- * progress. Printing `current` unconditionally then gave `FAIL (null)` on the
- * first test and, on every later one, the name of the PREVIOUS check - which
- * blames a promise that had already been kept. A file whose entire claim is
- * that a failure names the requirement in a sentence must not name the wrong
- * requirement, and must not print "(null)" at the moment somebody is meeting
- * it for the first time. */
-static const char *current;
-
-static void start(const char *what)
-{
-    current = what;
-    checks++;
-}
-
-/* A failure names the requirement and says what happened in a sentence, not a
- * count. Somebody meets this file for the first time when it goes red, and at
- * that moment the useful thing is which promise broke, not which integer -
- * or, when nothing was being checked yet, that the fixture broke and none of
- * what follows means anything. */
-static void broke(const char *fmt, ...)
-{
-    va_list ap;
-    fails++;
-    if (current) {
-        printf("  FAIL  %s\n", current);
-    } else {
-        printf("  FAIL  setting up, before any check had started - the "
-               "fixture broke, not a promise\n");
-    }
-    printf("        ");
-    va_start(ap, fmt);
-    vprintf(fmt, ap);
-    va_end(ap);
-    printf("\n");
-    current = NULL;
-}
-
-static void passed(void)
-{
-    printf("  ok    %s\n", current);
-    current = NULL;
-}
-
-/* ---------------------------------------------------------------- world --- */
-
-static void world(void)
-{
-    lvmock_boot(480, 320);
-    lumilang_set_dpi(150);
-    lumilang_set_shape("rect");
-    lumilang_set_scale(1.0f);
-    lumilang_set_safe_inset(0);
-    lumilang_set_bar_inset(0);
-}
-
-static lv_obj_t *by_id(lv_obj_t *o, const char *id)
-{
-    const char *u = (const char *) lv_obj_get_user_data(o);
-    if (u && !strcmp(u, id)) return o;
-    uint32_t n = lv_obj_get_child_count(o);
-    for (uint32_t i = 0; i < n; i++) {
-        lv_obj_t *f = by_id(lv_obj_get_child(o, i), id);
-        if (f) return f;
-    }
-    return NULL;
-}
 
 /* --------------------------------------------------------------- inputs --- */
 
@@ -224,39 +143,7 @@ static const char *DOC_HEIGHT_EXPR_MIN =
 #define S_HE_MIN_ABSENT "{}"
 
 /* ------------------------------------------------------ the observation --- */
-
-/* What a render did to the tree, which is the only thing this file measures. */
-typedef struct {
-    int  created;        /* widgets built by this render                 */
-    int  screen_before;  /* the screen object's serial, either side      */
-    int  screen_after;
-} render_t;
-
-static render_t render(const char *doc, const char *state, lumilang_report_t *rep)
-{
-    render_t r;
-    r.screen_before = lvmock_serial(lv_screen_active());
-    lvmock_trace_reset();
-    lvmock_free_measured();
-    if (lumilang_render(doc, state, rep) != ESP_OK) {
-        /* Named, because "the setup broke" is only useful with the stage in
-         * it: this says which of the fixture renders was refused. */
-        broke("lumilang_render() refused a document this check depends on - "
-              "doc \"%.40s%s\", state \"%.40s%s\". Nothing below this line "
-              "means anything.",
-              doc, strlen(doc) > 40 ? "..." : "",
-              state ? state : "(none)",
-              state && strlen(state) > 40 ? "..." : "");
-    }
-    r.created = lvmock_created();
-    r.screen_after = lvmock_serial(lv_screen_active());
-    return r;
-}
-
-static bool rebuilt(const render_t *r)
-{
-    return r->created > 0 || r->screen_after != r->screen_before;
-}
+/* render_t/render()/rebuilt() are lumilang_test_util.h's, included above. */
 
 /* ================================================== the fast path holds === */
 

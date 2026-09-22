@@ -36,6 +36,7 @@ ne, LUMIK_NE, LUMIVV_FREE, 0x00000000u
 gt, LUMIK_GT, LUMIVV_FREE, 0x00000000u
 lt, LUMIK_LT, LUMIVV_FREE, 0x00000000u
 expr, LUMIK_EXPR, LUMIVV_FREE, 0x00000000u
+count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
 bg, LUMIK_BG, LUMIVV_BG, 0x00100020u
 bg_to, LUMIK_BG_TO, LUMIVV_FREE, 0x00000000u
 bg_axis, LUMIK_BG_AXIS, LUMIVV_FREE, 0x00000000u
@@ -89,6 +90,7 @@ emit, LUMIK_EMIT, LUMIVV_FREE, 0x00000000u
 nav, LUMIK_NAV, LUMIVV_FREE, 0x00000000u
 set, LUMIK_SET, LUMIVV_FREE, 0x00000000u
 t, LUMIK_T, LUMIVV_FREE, 0x00000000u
+repeat, LUMIK_REPEAT, LUMIVV_FREE, 0x00000000u
 s, LUMIK_S, LUMIVV_FREE, 0x00000000u
 disabled, LUMIK_DISABLED, LUMIVV_FREE, 0x00000000u
 note, LUMIK_NOTE, LUMIVV_FREE, 0x00000000u
@@ -116,7 +118,6 @@ needle, LUMIK_NEEDLE, LUMIVV_FREE, 0x00000000u
 ticks, LUMIK_TICKS, LUMIVV_FREE, 0x00000000u
 route, LUMIK_ROUTE, LUMIVV_FREE, 0x00000000u
 trend, LUMIK_TREND, LUMIVV_FREE, 0x00000000u
-count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
 x, LUMIK_X, LUMIVV_X, 0x00004000u
 y, LUMIK_Y, LUMIVV_Y, 0x00004000u
 period, LUMIK_PERIOD, LUMIVV_FREE, 0x00000000u
@@ -229,6 +230,7 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_GT] = "gt",
     [LUMIK_LT] = "lt",
     [LUMIK_EXPR] = "expr",
+    [LUMIK_COUNT] = "count",
     [LUMIK_BG] = "bg",
     [LUMIK_BG_TO] = "bg_to",
     [LUMIK_BG_AXIS] = "bg_axis",
@@ -282,6 +284,7 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_NAV] = "nav",
     [LUMIK_SET] = "set",
     [LUMIK_T] = "t",
+    [LUMIK_REPEAT] = "repeat",
     [LUMIK_S] = "s",
     [LUMIK_DISABLED] = "disabled",
     [LUMIK_NOTE] = "note",
@@ -309,7 +312,6 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_TICKS] = "ticks",
     [LUMIK_ROUTE] = "route",
     [LUMIK_TREND] = "trend",
-    [LUMIK_COUNT] = "count",
     [LUMIK_X] = "x",
     [LUMIK_Y] = "y",
     [LUMIK_PERIOD] = "period",
@@ -451,6 +453,7 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_GT] = 0,
     [LUMIK_LT] = 0,
     [LUMIK_EXPR] = 0,
+    [LUMIK_COUNT] = 0,
     [LUMIK_BG] = 5,
     [LUMIK_BG_TO] = 5,
     [LUMIK_BG_AXIS] = 6,
@@ -504,6 +507,7 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_NAV] = 1,
     [LUMIK_SET] = 0,
     [LUMIK_T] = 16,
+    [LUMIK_REPEAT] = 0,
     [LUMIK_S] = 1,
     [LUMIK_DISABLED] = 0,
     [LUMIK_NOTE] = 0,
@@ -531,7 +535,6 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_TICKS] = 0,
     [LUMIK_ROUTE] = 0,
     [LUMIK_TREND] = 0,
-    [LUMIK_COUNT] = 0,
     [LUMIK_X] = 0,
     [LUMIK_Y] = 0,
     [LUMIK_PERIOD] = 0,
