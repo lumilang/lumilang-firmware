@@ -126,14 +126,20 @@ for (const ex of docs) {
  * that display, which is how this check earned its place. */
 const MULTI = ["320x240", "480x320"];
 
-/* A known, filed defect: 2+ objects with a literal pixel `h` and a
- * `bg`-carrying style anywhere in the document render the second geometry
- * wrong in this exact "one process, two displays" scenario - reproduces
- * with plain literals, not a binding, and predates the resident renderer
- * (the plain cold `run()` path hits it too). https://github.com/OWNER/lumilang/issues/750
- * has the minimal repro and what was ruled out. Retires the entry the day
- * that issue closes - every other example stays a real, unweakened check. */
-const KNOWN_ISSUES = { "window-blinds-bound-height": 750 };
+/* A known, filed defect (issue #750, still open): 2+ objects with a
+ * LITERAL pixel `h` and a `bg`-carrying style anywhere in the document
+ * render the second geometry wrong in this exact "one process, two
+ * displays" scenario - reproduces with plain literals, not a binding, and
+ * predates the resident renderer. `window-blinds-bound-height/` (the
+ * example that exposed it here, N literal-`h` `box` slats each with a
+ * `bg`-carrying style) is deleted as of UI-47's `repeat` rebuild
+ * (lumilang/examples/window-blinds/, issue #787): its slats are expr-bound
+ * `h`, not literal, and do not trigger #750 - confirmed directly, this
+ * check passes clean on the rebuilt document with no entry below. Add a
+ * fresh `{name: 750}` entry here if a future example reintroduces the
+ * literal-h + bg shape; #750 itself is unrelated to window-blinds and
+ * stays open on its own minimal repro. */
+const KNOWN_ISSUES = {};
 
 for (const ex of docs) {
     const both = await run(module_, {

@@ -193,6 +193,82 @@ static void a_repeat_document_tears_down_cleanly_when_swapped_for_another(void)
     }
 }
 
+/* The real caller (issue #787, lumilang/examples/window-blinds/): the ACTUAL
+ * h-expr string at the real `count` (9). Exercised under valgrind the
+ * same way as the synthetic cases above (`python3 test_lumilang_repeat.py
+ * --keep`, then `valgrind ./test_lumilang_repeat`) - build, patch, teardown,
+ * swap. Expected heights are computed independently in Python, pinned
+ * here as plain numbers. */
+static const char *DOC_WINDOW_BLINDS =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"box\",\"repeat\":{\"count\":9},\"id\":\"slat\",\"w\":40,"
+      "\"h\":{\"expr\":\"max(i*7+7, edge0+(i+1)*pitch) - "
+      "max(i*7, edge0+i*pitch)\"}}]}}";
+#define S_WB_A "{\"edge0\":-20,\"pitch\":10}"
+#define S_WB_B "{\"edge0\":5,\"pitch\":3}"
+
+static int wb_heights_match(lv_obj_t *scr, const int32_t *want)
+{
+    for (int i = 0; i < 9; i++) {
+        char id[8];
+        snprintf(id, sizeof(id), "slat_%d", i);
+        lv_obj_t *s = by_id(scr, id);
+        if (!s) {
+            broke("slat_%d is missing from the glass", i);
+            return 0;
+        }
+        if (lv_obj_get_height(s) != want[i]) {
+            broke("slat_%d: got %d, want %d", i,
+                  (int) lv_obj_get_height(s), (int) want[i]);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void window_blinds_nine_slats_full_lifecycle(void)
+{
+    lumilang_report_t rep;
+    world();
+    render(DOC_WINDOW_BLINDS, S_WB_A, &rep);
+    lv_obj_t *scr = lv_screen_active();
+
+    static const int32_t want_a[9] = { 7, 7, 7, 7, 7, 7, 8, 10, 10 };
+    start("the real window-blinds h-expr builds all 9 slats correctly");
+    if (wb_heights_match(scr, want_a)) passed();
+
+    render_t r = render(DOC_WINDOW_BLINDS, S_WB_B, &rep);
+    scr = lv_screen_active();
+    static const int32_t want_b[9] = { 3, 6, 7, 7, 7, 7, 7, 7, 7 };
+    start("a drop/tilt-equivalent state change (edge0/pitch) patches all 9 "
+          "without a rebuild");
+    if (rebuilt(&r)) {
+        broke("edge0/pitch moved and the tree rebuilt: %d widget(s) built",
+              r.created);
+    } else if (wb_heights_match(scr, want_b)) {
+        passed();
+    }
+
+    render_t r2 = render(DOC_OTHER, "{}", &rep);
+    scr = lv_screen_active();
+    start("swapping away from window-blinds tears down all 9 instances");
+    int leaked = 0;
+    for (int i = 0; i < 9 && !leaked; i++) {
+        char id[8];
+        snprintf(id, sizeof(id), "slat_%d", i);
+        leaked = by_id(scr, id) != NULL;
+    }
+    if (!rebuilt(&r2)) {
+        broke("a completely different document did not rebuild the tree");
+    } else if (leaked) {
+        broke("a repeat instance survived a document swap that dropped it");
+    } else if (!by_id(scr, "solo")) {
+        broke("the new document's own widget is missing after the swap");
+    } else {
+        passed();
+    }
+}
+
 int main(void)
 {
     lvmock_pool(POOL_TOTAL, 256);
@@ -204,6 +280,7 @@ int main(void)
     a_repeat_stays_on_the_fast_patch_path();
     a_repeat_instance_patches_independently_of_its_siblings();
     a_repeat_document_tears_down_cleanly_when_swapped_for_another();
+    window_blinds_nine_slats_full_lifecycle();
 
     printf("\nUI-47: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;

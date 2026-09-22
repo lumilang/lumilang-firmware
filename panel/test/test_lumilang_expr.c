@@ -182,6 +182,63 @@ static void variables(void)
            "an unresolved name defaults to 0.0, the same shape bound()'s absent case has");
 }
 
+/* ---------------------------------------------- window-blinds' h-expr --- */
+
+/* lumilang/examples/window-blinds/blind_state.py's repeat_h_expr(): the real
+ * caller UI-47's `repeat` and UI-41's expr-bound `h` were both built for
+ * (issue #787), run through the ACTUAL compiler/evaluator rather than
+ * trusted from the node-count arithmetic in blind_state.py's docstring.
+ * Expected heights are blind_state.slat_heights_reference()'s own numbers
+ * (the pre-`repeat` per-edge-rounded formula) at a spread of (pos, tilt);
+ * tol 1.0 covers the up-to-~1px difference between that rounded-per-edge
+ * reference and this expr's continuous, unrounded arithmetic - measured
+ * directly (not guessed) across the full 0-100/0-90 grid before this
+ * tolerance was picked, max observed difference 0.98px. */
+static void window_blinds_expr(void)
+{
+    static const char *src =
+        "max(i*7+7, edge0+(i+1)*pitch) - max(i*7, edge0+i*pitch)";
+
+    lumiexpr_t e;
+    if (!try_compile(src, &e)) {
+        fails++; checks++;
+        return;
+    }
+    ok((int) e.n_instr <= LUMIEXPR_MAX_INSTR,
+      "window-blinds' h-expr compiles within LUMIEXPR_MAX_INSTR");
+    ok((int) e.n_instr == 23, "window-blinds' h-expr is 23 instructions "
+      "(re-check lumilangcheck.py's expr_node_count() if this moves)");
+    lumiexpr_free(&e);
+
+    /* (pos, tilt) -> (edge0, pitch), blind_state.derived()'s own numbers;
+     * heights are slat_heights_reference()'s, at i = 0, 3, 8 only - a
+     * spread across the 9-slat range, not every index. */
+    static const int checked_i[] = { 0, 3, 8 };
+    static const struct {
+        double edge0, pitch;
+        int heights[3];          /* one per checked_i[], same order */
+    } cases[] = {
+        { -11.781746, 8.642416,  { 7, 7, 9 } },
+        { -110.0,     12.222222, { 7, 7, 7 } },
+        { 110.0,       0.0,      { 0, 0, 0 } },
+        { -23.751841, 11.805760, { 7, 7, 11 } },
+    };
+
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        fixture_var_t vars[] = { { "edge0", cases[c].edge0 },
+                                 { "pitch", cases[c].pitch }, { NULL, 0 } };
+        for (size_t k = 0; k < sizeof(checked_i) / sizeof(checked_i[0]); k++) {
+            int i = checked_i[k];
+            char what[96];
+            snprintf(what, sizeof(what),
+                    "window-blinds h-expr at edge0=%.3f pitch=%.3f i=%d",
+                    cases[c].edge0, cases[c].pitch, i);
+            ok_near(eval_str(src, i, 9, lookup_fixture, vars),
+                   (double) cases[c].heights[k], 1.0, what);
+        }
+    }
+}
+
 /* ------------------------------------------------------- unit literals -- */
 
 static void units(void)
@@ -466,6 +523,7 @@ static void report_size(void)
     report_alloc("i+1");
     report_alloc("i % 5 == 0 ? clamp(cos(i * 360 / total) * 0.5 + 0.5, 0, 1) : 0");
     report_alloc("vh*(100 - ((tank_l/1.0)*100) - 4*sin((tick%3000)/3000*360 + i*51))");
+    report_alloc("max(i*7+7, edge0+(i+1)*pitch) - max(i*7, edge0+i*pitch)");
 }
 
 int main(void)
@@ -481,6 +539,7 @@ int main(void)
     malformed();
     cap_enforcement();
     fixture_parity();
+    window_blinds_expr();
     report_size();
 
     printf("%d checks, %d failed\n", checks, fails);
