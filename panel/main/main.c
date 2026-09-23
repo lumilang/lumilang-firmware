@@ -196,6 +196,23 @@ static const char *EMPTY_VIEW =
     "\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"warn\"},"
     "\"why\":{\"font\":\"sm\",\"color\":\"muted\"}}}";
 
+/* Whether render() last actually built a screen - lumilang.h's own contract
+ * for app_main()'s DEV-9 check below: comparing lv_screen_active() to a
+ * saved pointer is only valid across one lumilang_render() call, and this path
+ * makes two (ui_wifi_show()/ui_lock_show(), then plug_home()); the second
+ * screen can reuse the first's just-freed address, which v9.6.0's changed
+ * struct sizes made this boot sequence start doing. Starts true so the
+ * pointer check alone still governs the wifi/lock-only path, where one call
+ * is all there is. */
+static bool s_last_plug_render_ok = true;
+
+/* Out of lvgl_task() so the two-part DEV-9 condition costs this function's
+ * own complexity budget rather than lvgl_task()'s already-high one. */
+static bool nothing_drawn_yet(lv_obj_t *before)
+{
+    return lv_screen_active() == before && !s_last_plug_render_ok;
+}
+
 /* The one place a view reaches the screen. plug.c calls this on every open,
  * every close and every refresh, so there is exactly one path from a document
  * to a panel and one place for it to be wrong. */
@@ -204,6 +221,7 @@ static void render(const plug_entry_t *app, const char *state_json)
     lumilang_report_t rep;
     const char *doc = (app && app->api->view) ? app->api->view() : EMPTY_VIEW;
     esp_err_t err = lumilang_render(doc, state_json, &rep);
+    s_last_plug_render_ok = (err == ESP_OK);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "%s did not render (%s)", app ? app->id : "the empty view",
                  esp_err_to_name(err));
@@ -382,7 +400,7 @@ static void lvgl_task(void *arg)
      * guarantee, only the last thing worth trying: this view is two nodes and
      * a pool with room for fewer refuses it too, and then all a board can do
      * is say so in the log, which lumilang.c does. */
-    if (lv_screen_active() == before) {
+    if (nothing_drawn_yet(before)) {
         render(NULL, NULL);
     }
 

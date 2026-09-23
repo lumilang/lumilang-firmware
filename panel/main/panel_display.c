@@ -1059,7 +1059,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
      * pool should move into PSRAM - it only tells the next reader whether
      * that question is still worth asking on this board. */
     ESP_LOGI(TAG, "psram: %u KB free of %u KB total (mode=%s), "
-                  "lv pool CONFIG_LV_MEM_SIZE_KILOBYTES=%d KB",
+                  "lv pool CONFIG_LV_MEM_SIZE=%d KB",
              (unsigned) (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
 #if CONFIG_SPIRAM
              (unsigned) (esp_psram_get_size() / 1024),
@@ -1071,8 +1071,8 @@ esp_err_t panel_display_start(const panel_config_t *c)
 #else
              0u, "disabled",
 #endif
-#ifdef CONFIG_LV_MEM_SIZE_KILOBYTES
-             CONFIG_LV_MEM_SIZE_KILOBYTES
+#ifdef CONFIG_LV_MEM_SIZE
+             (CONFIG_LV_MEM_SIZE / 1024)
 #else
              -1
 #endif

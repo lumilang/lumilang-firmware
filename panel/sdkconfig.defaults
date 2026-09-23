@@ -206,7 +206,17 @@ CONFIG_LV_USE_PERF_MONITOR=y
 #
 # The record of how this number got wrong twice, and what each tier proved,
 # is requirements.yml CAP-1 and ~/research/lvgl-pool-safe-floor.md.
-CONFIG_LV_MEM_SIZE_KILOBYTES=96
+CONFIG_LV_MEM_SIZE=98304
+# v9.6.0 dropped these three Kconfig entries' `default y` (on by default
+# in 9.4.0, off by default in 9.6.0, upstream Kconfig diff between the
+# tags, and LV_USE_ASSERT is a new 9.6.0 master switch for the others).
+# Explicit now rather than riding a silent default flip. Real: LVGL's own
+# allocations (draw buffers, the style cache) are not covered by
+# lumilang.c's budget_check() pre-check (CAP-1), so LV_ASSERT_MALLOC's loud
+# halt-on-OOM stays the backstop for those, not a silent NULL.
+CONFIG_LV_USE_ASSERT=y
+CONFIG_LV_USE_ASSERT_NULL=y
+CONFIG_LV_USE_ASSERT_MALLOC=y
 # The faces lumilang.c maps its font roles onto. Roles are the only thing a
 # document may ask for (xs/sm/md -> 14, lg -> 20, xl -> 28), so every one of
 # them has to exist or the renderer does not link - which is how the hardware

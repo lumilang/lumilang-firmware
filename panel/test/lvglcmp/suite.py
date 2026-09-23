@@ -721,7 +721,7 @@ baseline: >
 where:
   host: a tinylab (esp32-lab-*), host tier - no QEMU, no board
   target: host x86-64, standing in for the panel; see doubt.error_sources
-  toolchain: cc (Ubuntu 13.3.0), LVGL 9.4.0 from panel/managed_components
+  toolchain: cc (Ubuntu 13.3.0), LVGL 9.6.0 from panel/managed_components
   tree: see artifacts; the suite records its own commit in the results JSON
   config: plugin/host/lv_target_config.h - the target's own CONFIG_LV_* block,
     96 KB pool, LV_COLOR_DEPTH 16 - compiled -Os
@@ -770,7 +770,7 @@ doubt:
     person's idea of hand-written code; a better one would narrow every gap.
 
 invalidated_by: >
-  Any change to panel/main/lumilang.c, to LVGL, to CONFIG_LV_MEM_SIZE_KILOBYTES,
+  Any change to panel/main/lumilang.c, to LVGL, to CONFIG_LV_MEM_SIZE,
   or to the optimisation level. The suite is the re-derivation, so the answer
   to all of these is to run it.
 

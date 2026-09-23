@@ -89,7 +89,12 @@ static void create(lv_display_t *disp)
     lv_chart_set_axis_range(s_chart, LV_CHART_AXIS_PRIMARY_Y, 0, FPS_OVERLAY_MAX_FPS);
     s_series = lv_chart_add_series(s_chart, lv_color_white(), LV_CHART_AXIS_PRIMARY_Y);
 
-    lv_subject_add_observer(&disp->perf_sysmon_backend.subject, fps_observer_cb, NULL);
+    /* v9.6.0 made perf_sysmon_backend.subject a heap pointer (was an
+     * embedded struct field), so lv_subject_create() failing under pool
+     * pressure can leave it NULL - lv_subject_add_observer() checks for that
+     * internally (CONFIG_LV_USE_CHECK_ARG), so this stays a silent no-op
+     * overlay rather than a crash. */
+    lv_subject_add_observer(disp->perf_sysmon_backend.subject, fps_observer_cb, NULL);
 }
 
 /* No separate on/off flag to drift out of sync with the widget: the chart's

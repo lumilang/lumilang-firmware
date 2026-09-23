@@ -466,10 +466,9 @@ static void run_ladder(cmp_screen_t screen, int n)
  * runs the owed layout itself.
  *
  * `cover` hides THE SCREEN'S CHILDREN and not the screen, because that is what
- * panel/main/ui_settings.c is able to do: un-hiding a screen dereferences NULL
- * in LVGL v9.4.0 (lv_obj_remove_flag -> lv_obj_mark_layout_as_dirty on a
- * parentless object). A pair that modelled a mechanism the panel cannot use
- * would be measuring a saving nobody can have. */
+ * panel/main/ui_settings.c chooses to do (v9.4.0's NULL deref on a parentless
+ * remove_flag, fixed upstream in v9.6.0, lvgl/lvgl#10104). Modelling the
+ * screen-hide anyway would measure a saving this panel has not adopted. */
 static void run_sheet(int scroll_px, int cover)
 {
     lv_obj_t *sheet = sheet_build();

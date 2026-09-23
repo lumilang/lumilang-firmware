@@ -213,7 +213,7 @@ def main():
     quick = "--quick" in sys.argv
     tmp = "/tmp/lvglcmp"
     Path(tmp).mkdir(parents=True, exist_ok=True)
-    res = {"tier": "host x86-64, real LVGL (CONFIG_LV_MEM_SIZE_KILOBYTES=96)",
+    res = {"tier": "host x86-64, real LVGL (CONFIG_LV_MEM_SIZE=98304, 96 KiB)",
            "screens": {}, "sections": {}, "cycles": {}, "ladder": {}}
 
     grid_ns = GRID_NS[:3] if quick else GRID_NS

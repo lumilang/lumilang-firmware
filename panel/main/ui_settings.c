@@ -691,6 +691,9 @@ static void build(void)
  * every framebuffer digest and the whole lvglcmp suite green either side of
  * it, because neither of those ever closes a sheet.
  *
+ * Fixed upstream in v9.6.0 (lvgl/lvgl#10104) - checked directly, no longer
+ * segfaults. Kept as a design choice now, not a forced one.
+ *
  * So every object this file passes to `lv_obj_remove_flag()` has a parent, by
  * construction. What is left drawn is the screen's own background - one
  * rectangle, against the app's whole tree - because `lv_refr_get_top_obj()`
