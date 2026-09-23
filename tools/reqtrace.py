@@ -225,6 +225,12 @@ PROSE_SECTIONS = ("need", "accepts", "note")
 LESSONS = ROOT / "lessons"
 LESSON_TEMPLATE = "TEMPLATE.md"
 
+# requirements/CLAUDE.md is orientation for the directory, not an entry's
+# argument - the same carve-out LESSON_TEMPLATE gives lessons/TEMPLATE.md,
+# for the same reason: a real file with no `text:` link, by design, not an
+# argument nobody can reach.
+REQ_DIR_ORIENTATION = "CLAUDE.md"
+
 # Filled by load_register(): what could not be resolved, in words, and which
 # file each entry came from. Module state rather than a return value so the
 # one loader call in main() feeds every command the same way it always has.
@@ -517,7 +523,8 @@ def orphan_prose():
         d = p.parent / "requirements"
         if d.is_dir():
             out += [rel(f) for f in sorted(d.glob("*.md"))
-                    if f.resolve() not in linked]
+                    if f.resolve() not in linked
+                    and f.name != REQ_DIR_ORIENTATION]
     return out
 
 

@@ -165,6 +165,7 @@ def test_include_cycle_and_faults():
     (d / "requirements" / "R-1.md").write_text(
         "# R-1 — Root\n\n## need\n\nWhy.\n\n## note\n\nA note.\n")
     (d / "requirements" / "orphan.md").write_text("# X-9 — nobody\n")
+    (d / "requirements" / "CLAUDE.md").write_text("# requirements/ — orientation\n")
     (d / "child" / "requirements.yml").write_text(
         "requirements:\n\n  - id: C-1\n    projects: [one]\n"
         "    kind: capability\n    title: Child\n    text: requirements/C-1.md\n"
@@ -180,7 +181,8 @@ def test_include_cycle_and_faults():
     ok(reqtrace.ORIGIN["C-1"][0].endswith("child/requirements.yml"),
        "origin names the child file")
     ok(reqtrace.orphan_prose() == [reqtrace.rel(d / "requirements" / "orphan.md")],
-       f"the orphan is listed: {reqtrace.orphan_prose()}")
+       f"the orphan is listed and requirements/CLAUDE.md is not: "
+       f"{reqtrace.orphan_prose()}")
     # a cycle: the child includes the root
     (d / "child" / "requirements.yml").write_text(
         "include: [../requirements.yml]\n"
