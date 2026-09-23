@@ -181,8 +181,8 @@
    70
   ],
   "panel/main/lumilang.c::lumilang_render": [
-   43,
-   177
+   41,
+   151
   ],
   "panel/main/lumilang_budget.inc::cost_walk": [
    19,
@@ -213,8 +213,8 @@
    95
   ],
   "panel/main/luminode.c::conv": [
-   28,
-   95
+   26,
+   83
   ],
   "panel/main/luminode.c::decode": [
    27,
@@ -297,8 +297,8 @@
    79
   ],
   "panel/test/test_luminode.c::same": [
-   45,
-   121
+   41,
+   112
   ],
   "panel/test/test_luminode.c::walk_dir": [
    19,
@@ -837,6 +837,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 6251,
+ "measured": 6260,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

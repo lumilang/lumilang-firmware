@@ -1346,25 +1346,19 @@
   },
   "panel/main/lumilang.c::4b01703586": {
    "file": "panel/main/lumilang.c",
-   "line": 25,
+   "line": 40,
    "lines": 10,
    "words": 122
   },
   "panel/main/lumilang.c::8144c5497c": {
    "file": "panel/main/lumilang.c",
-   "line": 361,
+   "line": 379,
    "lines": 46,
    "words": 512
   },
-  "panel/main/lumilang.c::dd13c0002f": {
-   "file": "panel/main/lumilang.c",
-   "line": 904,
-   "lines": 11,
-   "words": 126
-  },
   "panel/main/lumilang.c::f0b22afab8": {
    "file": "panel/main/lumilang.c",
-   "line": 438,
+   "line": 456,
    "lines": 9,
    "words": 106
   },
@@ -1430,13 +1424,13 @@
   },
   "panel/main/lumilang_action.inc::ad0700ccd5": {
    "file": "panel/main/lumilang_action.inc",
-   "line": 267,
+   "line": 270,
    "lines": 14,
    "words": 169
   },
   "panel/main/lumilang_build.inc::10ce4b3531": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 1642,
+   "line": 1657,
    "lines": 10,
    "words": 115
   },
@@ -1496,7 +1490,7 @@
   },
   "panel/main/lumilang_style.inc::47db4f4c39": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 1882,
+   "line": 2117,
    "lines": 22,
    "words": 187
   },
@@ -1508,27 +1502,27 @@
   },
   "panel/main/lumilang_style.inc::a201879043": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 462,
+   "line": 467,
    "lines": 9,
    "words": 117
   },
   "panel/main/lumilang_style.inc::cee1b31f17": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 506,
+   "line": 510,
    "lines": 12,
    "words": 124
   },
   "panel/main/luminode.c::17cc05816a": {
    "file": "panel/main/luminode.c",
-   "line": 187,
+   "line": 257,
    "lines": 21,
    "words": 246
   },
-  "panel/main/luminode.h::2d393be670": {
+  "panel/main/luminode.h::03f453fe46": {
    "file": "panel/main/luminode.h",
    "line": 1,
-   "lines": 99,
-   "words": 907
+   "lines": 97,
+   "words": 865
   },
   "panel/main/luminode_depth_probe.c::d8bb1f3aae": {
    "file": "panel/main/luminode_depth_probe.c",
@@ -1634,25 +1628,25 @@
   },
   "panel/main/main.c::03336725f6": {
    "file": "panel/main/main.c",
-   "line": 245,
+   "line": 263,
    "lines": 8,
    "words": 109
   },
   "panel/main/main.c::03a83aa54b": {
    "file": "panel/main/main.c",
-   "line": 691,
+   "line": 709,
    "lines": 10,
    "words": 105
   },
   "panel/main/main.c::1348a0bcc6": {
    "file": "panel/main/main.c",
-   "line": 340,
+   "line": 358,
    "lines": 31,
    "words": 390
   },
   "panel/main/main.c::186cecfcd4": {
    "file": "panel/main/main.c",
-   "line": 664,
+   "line": 682,
    "lines": 10,
    "words": 132
   },
@@ -1670,37 +1664,37 @@
   },
   "panel/main/main.c::92fbf4af54": {
    "file": "panel/main/main.c",
-   "line": 434,
+   "line": 452,
    "lines": 20,
    "words": 214
   },
   "panel/main/main.c::ab72ba61df": {
    "file": "panel/main/main.c",
-   "line": 392,
+   "line": 410,
    "lines": 22,
    "words": 252
   },
   "panel/main/main.c::d12310156c": {
    "file": "panel/main/main.c",
-   "line": 483,
+   "line": 501,
    "lines": 14,
    "words": 145
   },
   "panel/main/main.c::d9a9a62e3e": {
    "file": "panel/main/main.c",
-   "line": 651,
+   "line": 669,
    "lines": 11,
    "words": 128
   },
   "panel/main/main.c::da0d1bedee": {
    "file": "panel/main/main.c",
-   "line": 375,
+   "line": 393,
    "lines": 10,
    "words": 142
   },
   "panel/main/main.c::fd3780bf52": {
    "file": "panel/main/main.c",
-   "line": 303,
+   "line": 321,
    "lines": 15,
    "words": 181
   },
@@ -2792,7 +2786,7 @@
   },
   "panel/test/lvmock/lv_mock.c::439d25126a": {
    "file": "panel/test/lvmock/lv_mock.c",
-   "line": 655,
+   "line": 706,
    "lines": 9,
    "words": 118
   },
@@ -2828,7 +2822,7 @@
   },
   "panel/test/lvmock/lvgl.h::0c23bbf4a7": {
    "file": "panel/test/lvmock/lvgl.h",
-   "line": 2,
+   "line": 7,
    "lines": 26,
    "words": 232
   },
@@ -2879,6 +2873,12 @@
    "line": 655,
    "lines": 11,
    "words": 133
+  },
+  "panel/test/test_lumilang_algo.c::048980ff33": {
+   "file": "panel/test/test_lumilang_algo.c",
+   "line": 1195,
+   "lines": 32,
+   "words": 368
   },
   "panel/test/test_lumilang_algo.c::2db8a5a211": {
    "file": "panel/test/test_lumilang_algo.c",
@@ -2934,12 +2934,6 @@
    "lines": 24,
    "words": 289
   },
-  "panel/test/test_lumilang_algo.c::e10eb8ca48": {
-   "file": "panel/test/test_lumilang_algo.c",
-   "line": 1195,
-   "lines": 32,
-   "words": 370
-  },
   "panel/test/test_lumilang_algo.c::ed80202276": {
    "file": "panel/test/test_lumilang_algo.c",
    "line": 824,
@@ -2960,7 +2954,7 @@
   },
   "panel/test/test_luminode.c::61912d9afa": {
    "file": "panel/test/test_luminode.c",
-   "line": 440,
+   "line": 455,
    "lines": 11,
    "words": 117
   },
@@ -6506,13 +6500,13 @@
   },
   "tools/reqtrace.py::cbd08a622a": {
    "file": "tools/reqtrace.py",
-   "line": 926,
+   "line": 933,
    "lines": 9,
    "words": 103
   },
   "tools/reqtrace.py::fb1eb27a53": {
    "file": "tools/reqtrace.py",
-   "line": 887,
+   "line": 894,
    "lines": 10,
    "words": 104
   },
@@ -6572,6 +6566,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5206,
+ "measured": 5223,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

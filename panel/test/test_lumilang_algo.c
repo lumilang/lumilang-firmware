@@ -1203,9 +1203,9 @@ static void ev4(void) { evicted[4]++; }
  * is looking at, measured in ~/research/reports/lumilang-heap-attribution.md.
  *
  * mallinfo2() is the instrument, because what is being asserted lives on the
- * SYSTEM heap - the parsed document, the parsed state and the two retained
- * texts - which is exactly why lvmock, which accounts for the pool, cannot
- * see it. Directional and not a byte figure: what is asserted is that most of
+ * SYSTEM heap - the parsed document, parsed state and their owned pools -
+ * which is exactly why lvmock, which accounts for the pool, cannot see it.
+ * Directional and not a byte figure: what is asserted is that most of
  * what the render took comes back, because glibc's own arena arithmetic is
  * not this file's business and a byte assertion on it would be a test of
  * glibc.

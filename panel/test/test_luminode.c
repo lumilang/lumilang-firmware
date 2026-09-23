@@ -59,6 +59,24 @@ static int want_type(const cJSON *c)
     return LUMIN_NONE;
 }
 
+
+static void check_unescaped_string_span(const luminode_doc_t *d, uint16_t f,
+                                        int n, const char *buf, const char *where)
+{
+    if (luminode_flags(d, f) & LUMINODE_F_ESCAPED) return;
+    unsigned sl = 0;
+    const char *sp = luminode_span(d, f, &sl);
+    ok(sp && sl == (unsigned) n && !memcmp(sp, buf, sl),
+       "%s: the raw span disagrees with the decoded string", where);
+    unsigned raw = luminode_at(d, f)->meta & LUMINODE_TYPE_MASK;
+    if (raw == LUMINODE_STRING_WORD) {
+        const char *word = lumilang_value_name(luminode_vocab(d, f));
+        ok(sp == word && sl == strlen(word),
+           "%s: a tagged word has its generated spelling", where);
+    } else ok(sp >= d->text && sp + sl <= d->text + d->text_len,
+              "%s: a span points outside the document text", where);
+}
+
 static void same(const cJSON *c, const luminode_doc_t *d, uint16_t f, const char *where)
 {
     char path[512];
@@ -84,7 +102,7 @@ static void same(const cJSON *c, const luminode_doc_t *d, uint16_t f, const char
         }
         /* An UNescaped name must also be readable as a bare span - that is
          * the common path and it must never need the copy. */
-        if (cname && !(luminode_at(d, f)->flags & LUMINODE_F_KEY_ESC)) {
+        if (cname && !(luminode_flags(d, f) & LUMINODE_F_KEY_ESC)) {
             unsigned fl = 0;
             const char *fs = luminode_key_span(d, f, &fl);
             ok(fs && strlen(cname) == fl && !memcmp(cname, fs, fl),
@@ -101,22 +119,13 @@ static void same(const cJSON *c, const luminode_doc_t *d, uint16_t f, const char
         if (n < 0) break;
         ok(cs && (size_t) n == strlen(cs) && !memcmp(cs, buf, (size_t) n),
            "%s: string \"%s\" against \"%s\"", where, cs ? cs : "(null)", buf);
-        /* An unescaped string must ALSO be readable as a bare span, with no
-         * copy at all - that is the property the representation is for. */
-        if (!(luminode_at(d, f)->flags & LUMINODE_F_ESCAPED)) {
-            unsigned sl = 0;
-            const char *sp = luminode_span(d, f, &sl);
-            ok(sp && sl == (unsigned) n && !memcmp(sp, buf, sl),
-               "%s: the raw span disagrees with the decoded string", where);
-            ok(sp >= d->text && sp + sl <= d->text + d->text_len,
-               "%s: a span points outside the document text", where);
-        }
+        check_unescaped_string_span(d, f, n, buf, where);
         break;
     }
     case LUMIN_INT: {
         double cn = c->valuedouble;
-        ok(cn == (double) luminode_at(d, f)->v.num,
-           "%s: integer %.17g against %d", where, cn, luminode_at(d, f)->v.num);
+        ok(cn == (double) luminode_int(d, f),
+           "%s: integer %.17g against %d", where, cn, luminode_int(d, f));
         break;
     }
     case LUMIN_NUMBER: {
@@ -181,14 +190,20 @@ static void same(const cJSON *c, const luminode_doc_t *d, uint16_t f, const char
     }
 }
 
-/* Every span, at every depth, lies inside the text it was parsed from. That is
- * the invariant "no string is ever copied" rests on. */
+/* Every span, at every depth, lies inside the document-owned pool. */
 static void spans_are_inside(const luminode_doc_t *d, uint16_t f)
 {
     unsigned len = 0;
     const char *s = luminode_span(d, f, &len);
-    if (s) ok(s >= d->text && s + len <= d->text + d->text_len,
-              "a span escapes the document text");
+    unsigned raw = luminode_at(d, f)->meta & LUMINODE_TYPE_MASK;
+    if (s && raw == LUMINODE_STRING_WORD) {
+        const char *word = lumilang_value_name(luminode_vocab(d, f));
+        ok(s == word && len == strlen(word),
+           "a tagged word resolves to its generated spelling");
+    } else if (s) {
+        ok(s >= d->text && s + len <= d->text + d->text_len,
+           "a span lies inside the owned pool");
+    }
     for (uint16_t k = luminode_first(d, f); k; k = luminode_next(d, k))
         spans_are_inside(d, k);
 }
@@ -475,6 +490,32 @@ static void vocabularies(void)
     }
 }
 
+
+static void compact_string_tags(void)
+{
+    start("word, syntax and escaped strings in an inherited array vocabulary");
+    const char *json = "{\"w\":[\"fill\",\"14mm\",\"\\u0066ill\"]}";
+    luminode_doc_t *d = luminode_parse(json, strlen(json), NULL);
+    ok(d != NULL, "the tagged-string document parses");
+    if (!d) return;
+    uint16_t a = luminode_first(d, luminode_root(d));
+    uint16_t word = luminode_first(d, a);
+    uint16_t unit = luminode_next(d, word);
+    uint16_t escaped = luminode_next(d, unit);
+    ok(luminode_type(d, word) == LUMIN_STRING && luminode_vocab(d, word) == LUMIVV_FILL,
+       "a closed word keeps its vocabulary through an array");
+    ok(luminode_type(d, unit) == LUMIN_STRING && luminode_vocab(d, unit) == LUMIVV_MM,
+       "a syntax value keeps both string type and millimetre vocabulary");
+    unsigned n = 0;
+    const char *span = luminode_span(d, unit, &n);
+    ok(span && n == 4 && !memcmp(span, "14mm", n), "a syntax value keeps its raw span");
+    char out[16];
+    ok(luminode_vocab(d, escaped) == LUMIVV_FREE &&
+       luminode_str_copy(d, escaped, out, sizeof out) == 4 && !strcmp(out, "fill"),
+       "an escaped word stays free text and decodes");
+    luminode_free(d);
+}
+
 static void limits(void)
 {
     start("the documented limits");
@@ -503,6 +544,34 @@ static void limits(void)
     ok(d != NULL, "a document at exactly LUMINODE_MAX_DEPTH was refused (err=%d)", err);
     if (d) luminode_free(d);
     free(deep);
+}
+
+static void input_is_not_retained(void)
+{
+    start("the compact owned string pool");
+    char input[] = "{\"unknown\":\"same\",\"text\":\"same\",\"n\":1.5}";
+    luminode_doc_t *d = luminode_parse(input, strlen(input), NULL);
+    ok(d != NULL, "the document parses");
+    if (!d) return;
+    ok(d->text != input, "the pool is not the caller buffer");
+    memset(input, 'x', sizeof input - 1);
+    input[sizeof input - 1] = '\0';
+    uint16_t root = luminode_root(d);
+    uint16_t unknown = luminode_first(d, root);
+    uint16_t text = luminode_next(d, unknown);
+    uint16_t number = luminode_next(d, text);
+    char buf[32];
+    ok(luminode_str_copy(d, text, buf, sizeof buf) == 4 && !strcmp(buf, "same"),
+       "a value survives caller-buffer reuse");
+    unsigned n = 0;
+    const char *name = luminode_key_span(d, unknown, &n);
+    ok(name && n == 7 && !memcmp(name, "unknown", n),
+       "an unknown key survives caller-buffer reuse");
+    const char *literal = luminode_span(d, number, &n);
+    ok(literal && n == 3 && !memcmp(literal, "1.5", n),
+       "a non-integer literal survives caller-buffer reuse");
+    ok(d->text_len == 19, "append-only pool retains each span (%u bytes)", d->text_len);
+    luminode_free(d);
 }
 
 static void the_generated_tables_match_the_schema(void)
@@ -537,7 +606,9 @@ int main(int argc, char **argv)
 {
     the_generated_tables_match_the_schema();
     limits();
+    input_is_not_retained();
     vocabularies();
+    compact_string_tags();
     escapes();
     shapes();
 
