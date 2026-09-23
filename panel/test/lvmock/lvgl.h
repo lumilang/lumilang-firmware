@@ -1,4 +1,9 @@
 #pragma once
+/* lumilang.c's own signal that it is compiled against THIS header, not real
+ * LVGL - checked once, by name, where lumilang.c needs LVGL's software-draw
+ * backend headers directly (lumilang.c's own `clip`/UI-48 comment) and this
+ * header already declares the same names itself. */
+#define LUMILANG_LVGL_MOCK 1
 /*
  * LVGL's API surface, faked, so panel/main/lumilang.c's own decisions can be
  * asked about directly.
@@ -250,6 +255,10 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_OBJ_FLAG_IGNORE_LAYOUT   (1u << 10)
 #define LV_OBJ_FLAG_USER_1          (1u << 19)
 #define LV_OBJ_FLAG_USER_2          (1u << 20)
+/* @req UI-48 - `clip`'s own per-object marker, real LVGL's own free-for-use
+ * flag (src/core/lv_obj.h: USER_1..USER_4, this codebase already spends the
+ * first two on gesture-exclude and the virt sizer). */
+#define LV_OBJ_FLAG_USER_3          (1u << 21)
 
 #define LV_ANIM_OFF 0
 
@@ -512,6 +521,33 @@ void             lv_indev_set_scroll_limit(lv_indev_t *d, uint8_t px);
 typedef struct { lv_color_t bg_color; lv_opa_t bg_opa; int32_t radius; } lv_draw_rect_dsc_t;
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d);
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a);
+int32_t lv_obj_get_style_radius(lv_obj_t *o, lv_style_selector_t s);
+
+/* `clip`'s masked fill path (lumilang_style.inc, @req UI-48): the names and
+ * signatures real LVGL 9.4.0 declares in draw/sw/lv_draw_sw_mask.h, so
+ * lumilang_style.inc compiles unchanged against either - NOT lifted from LVGL's
+ * own source (same stance as the rest of this file). The mock's own
+ * `lv_draw_sw_mask_apply()` (lv_mock.c) is a geometrically-real but
+ * non-antialiased stand-in for the real per-scanline circle math: this tier
+ * checks what lumilang.c *decides* (a corner IS masked, at the right radius),
+ * never pixel-perfect antialiasing, which only a real render can show. */
+typedef enum {
+    LV_DRAW_SW_MASK_RES_TRANSP,
+    LV_DRAW_SW_MASK_RES_FULL_COVER,
+    LV_DRAW_SW_MASK_RES_CHANGED,
+    LV_DRAW_SW_MASK_RES_UNKNOWN
+} lv_draw_sw_mask_res_t;
+typedef struct { lv_area_t rect; int32_t radius; bool inv; } lv_draw_sw_mask_radius_param_t;
+void lv_draw_sw_mask_radius_init(lv_draw_sw_mask_radius_param_t *param, const lv_area_t *rect,
+                                 int32_t radius, bool inv);
+lv_draw_sw_mask_res_t lv_draw_sw_mask_apply(void *masks[], lv_opa_t *mask_buf, int32_t abs_x,
+                                            int32_t abs_y, int32_t len);
+void lv_draw_sw_mask_free_param(void *param);
+
+/* The scratch row buffer line_fill_polygon() allocates only when `clip` is
+ * active - real LVGL's own name, a plain malloc()/free() here (lv_mock.c). */
+void *lv_malloc(size_t n);
+void lv_free(void *p);
 
 /* @req UI-37 - the display-level refresh hook a routed line's live geometry
  * hangs on. The mock keeps the one callback and fires it from

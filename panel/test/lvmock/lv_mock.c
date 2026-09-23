@@ -37,6 +37,7 @@ struct lv_obj_t {
     lv_state_t state;
     int32_t w, h, x, y;
     int32_t border_width, pad_top, pad_bottom, pad_right, pad_row, line_space;
+    int32_t radius;
     /* Was read back by the now-removed scale-needle mechanism
      * (@req UI-31); kept only as LV_STYLE_LENGTH scratch storage now. */
     int32_t style_length;
@@ -505,7 +506,10 @@ int32_t lv_obj_get_style_length(const lv_obj_t *o, lv_style_selector_t s)
 { (void) s; return o ? o->style_length : 0; }
 void lv_obj_set_style_opa(lv_obj_t *o, lv_opa_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 lv_opa_t lv_obj_get_style_opa(const lv_obj_t *o, lv_style_selector_t s) { (void) o; (void) s; return LV_OPA_COVER; }
-void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s) { (void) o; (void) r; (void) s; }
+void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s)
+{ if (o && s == LV_PART_MAIN) o->radius = r; }
+int32_t lv_obj_get_style_radius(lv_obj_t *o, lv_style_selector_t s)
+{ (void) s; return o ? o->radius : 0; }
 void lv_obj_set_style_shadow_width(lv_obj_t *o, int32_t w, lv_style_selector_t s) { (void) o; (void) w; (void) s; }
 void lv_obj_set_style_pad_column(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_obj_set_style_width(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) s; if (o) o->w = v; }
@@ -587,6 +591,53 @@ void lv_anim_set_delay(lv_anim_t *a, uint32_t delay) { (void) a; (void) delay; }
 void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n) { (void) a; (void) n; }
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d) { memset(d, 0, sizeof *d); }
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a) { (void) layer; (void) d; (void) a; }
+
+void lv_draw_sw_mask_radius_init(lv_draw_sw_mask_radius_param_t *param, const lv_area_t *rect,
+                                 int32_t radius, bool inv)
+{
+    if (!param || !rect) return;
+    param->rect = *rect;
+    param->radius = radius;
+    param->inv = inv;
+}
+
+/* Split out of lv_draw_sw_mask_apply() below (tools/complexcheck.py's own
+ * CCN gate): one point's own geometrically-real (each corner's own
+ * quarter-circle, at the given radius), non-antialiased binary inside/
+ * outside test - lvgl.h's own comment on the caller says why that is
+ * enough here. `p->inv` is the caller's job, not this one's. */
+static bool mask_radius_inside(const lv_draw_sw_mask_radius_param_t *p, int32_t x, int32_t y)
+{
+    int32_t dx = 0, dy = 0;
+    if (x < p->rect.x1 + p->radius) dx = (p->rect.x1 + p->radius) - x;
+    else if (x > p->rect.x2 - p->radius) dx = x - (p->rect.x2 - p->radius);
+    if (y < p->rect.y1 + p->radius) dy = (p->rect.y1 + p->radius) - y;
+    else if (y > p->rect.y2 - p->radius) dy = y - (p->rect.y2 - p->radius);
+    if (dx > 0 && dy > 0) return dx * dx + dy * dy <= p->radius * p->radius;
+    return x >= p->rect.x1 && x <= p->rect.x2 && y >= p->rect.y1 && y <= p->rect.y2;
+}
+
+lv_draw_sw_mask_res_t lv_draw_sw_mask_apply(void *masks[], lv_opa_t *mask_buf, int32_t abs_x,
+                                            int32_t abs_y, int32_t len)
+{
+    if (!masks || !masks[0] || !mask_buf || len <= 0) return LV_DRAW_SW_MASK_RES_FULL_COVER;
+    lv_draw_sw_mask_radius_param_t *p = masks[0];
+    bool any_out = false, any_in = false;
+    for (int32_t i = 0; i < len; i++) {
+        bool inside = mask_radius_inside(p, abs_x + i, abs_y);
+        if (p->inv) inside = !inside;
+        if (inside) any_in = true;
+        else { any_out = true; mask_buf[i] = 0; }
+    }
+    if (!any_out) return LV_DRAW_SW_MASK_RES_FULL_COVER;
+    if (!any_in) return LV_DRAW_SW_MASK_RES_TRANSP;
+    return LV_DRAW_SW_MASK_RES_CHANGED;
+}
+
+void lv_draw_sw_mask_free_param(void *param) { (void) param; }
+
+void *lv_malloc(size_t n) { return malloc(n); }
+void lv_free(void *p) { free(p); }
 uint32_t lv_obj_get_index(const lv_obj_t *o) { (void) o; return 0; }
 int32_t lv_anim_path_step(const lv_anim_t *a) { (void) a; return 0; }
 
