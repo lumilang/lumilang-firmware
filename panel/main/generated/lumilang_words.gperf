@@ -189,8 +189,6 @@ ellipsis, LUMIK_UNKNOWN, LUMIVV_ELLIPSIS, 0x00002000u
 xy, LUMIK_UNKNOWN, LUMIVV_XY, 0x00004000u
 child, LUMIK_UNKNOWN, LUMIVV_CHILD, 0x00008000u
 box, LUMIK_UNKNOWN, LUMIVV_BOX, 0x00010000u
-exclude, LUMIK_UNKNOWN, LUMIVV_EXCLUDE, 0x00020000u
-page, LUMIK_UNKNOWN, LUMIVV_PAGE, 0x00002000u
 row, LUMIK_UNKNOWN, LUMIVV_ROW, 0x00010000u
 col, LUMIK_UNKNOWN, LUMIVV_COL, 0x00010000u
 spacer, LUMIK_UNKNOWN, LUMIVV_SPACER, 0x00010000u
@@ -199,13 +197,15 @@ bar, LUMIK_UNKNOWN, LUMIVV_BAR, 0x00010000u
 slider, LUMIK_UNKNOWN, LUMIVV_SLIDER, 0x00010000u
 toggle, LUMIK_UNKNOWN, LUMIVV_TOGGLE, 0x00010000u
 scale, LUMIK_UNKNOWN, LUMIVV_SCALE, 0x00010000u
+line, LUMIK_UNKNOWN, LUMIVV_LINE, 0x00010000u
+exclude, LUMIK_UNKNOWN, LUMIVV_EXCLUDE, 0x00020000u
+page, LUMIK_UNKNOWN, LUMIVV_PAGE, 0x00002000u
 round_inner, LUMIK_UNKNOWN, LUMIVV_ROUND_INNER, 0x00040000u
 round_outer, LUMIK_UNKNOWN, LUMIVV_ROUND_OUTER, 0x00040000u
 horizontal_top, LUMIK_UNKNOWN, LUMIVV_HORIZONTAL_TOP, 0x00040000u
 horizontal_bottom, LUMIK_UNKNOWN, LUMIVV_HORIZONTAL_BOTTOM, 0x00040000u
 vertical_left, LUMIK_UNKNOWN, LUMIVV_VERTICAL_LEFT, 0x00040000u
 vertical_right, LUMIK_UNKNOWN, LUMIVV_VERTICAL_RIGHT, 0x00040000u
-line, LUMIK_UNKNOWN, LUMIVV_LINE, 0x00010000u
 curve, LUMIK_UNKNOWN, LUMIVV_CURVE, 0x00080000u
 ortho, LUMIK_UNKNOWN, LUMIVV_ORTHO, 0x00080000u
 straight, LUMIK_UNKNOWN, LUMIVV_STRAIGHT, 0x00080000u
@@ -398,6 +398,15 @@ static const char *const lumilang_value_names[LUMIVV__COUNT] = {
     [LUMIVV_XY] = "xy",
     [LUMIVV_CHILD] = "child",
     [LUMIVV_BOX] = "box",
+    [LUMIVV_ROW] = "row",
+    [LUMIVV_COL] = "col",
+    [LUMIVV_SPACER] = "spacer",
+    [LUMIVV_ARC] = "arc",
+    [LUMIVV_BAR] = "bar",
+    [LUMIVV_SLIDER] = "slider",
+    [LUMIVV_TOGGLE] = "toggle",
+    [LUMIVV_SCALE] = "scale",
+    [LUMIVV_LINE] = "line",
     [LUMIVV_ROUND] = "round",
     [LUMIVV_COMPACT] = "compact",
     [LUMIVV_REGULAR] = "regular",
@@ -407,21 +416,12 @@ static const char *const lumilang_value_names[LUMIVV__COUNT] = {
     [LUMIVV_EXCLUDE] = "exclude",
     [LUMIVV_SCROLL] = "scroll",
     [LUMIVV_PAGE] = "page",
-    [LUMIVV_ROW] = "row",
-    [LUMIVV_COL] = "col",
-    [LUMIVV_SPACER] = "spacer",
-    [LUMIVV_ARC] = "arc",
-    [LUMIVV_BAR] = "bar",
-    [LUMIVV_SLIDER] = "slider",
-    [LUMIVV_TOGGLE] = "toggle",
-    [LUMIVV_SCALE] = "scale",
     [LUMIVV_ROUND_INNER] = "round_inner",
     [LUMIVV_ROUND_OUTER] = "round_outer",
     [LUMIVV_HORIZONTAL_TOP] = "horizontal_top",
     [LUMIVV_HORIZONTAL_BOTTOM] = "horizontal_bottom",
     [LUMIVV_VERTICAL_LEFT] = "vertical_left",
     [LUMIVV_VERTICAL_RIGHT] = "vertical_right",
-    [LUMIVV_LINE] = "line",
     [LUMIVV_CURVE] = "curve",
     [LUMIVV_ORTHO] = "ortho",
     [LUMIVV_STRAIGHT] = "straight",
