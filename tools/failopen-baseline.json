@@ -5,11 +5,6 @@
       "file": "android/mkapk.py",
       "snippet": "r = subprocess.run([str(bt / \"apksigner\"), \"verify\", \"--print-certs\","
     },
-    "k8s/ci-runners/ubuntu-runner.yml::sh-pipe-status::121237a760": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/ci-runners/ubuntu-runner.yml",
-      "snippet": "echo \"=== node $(node --version 2>/dev/null || echo MISSING), cmake $(cmake --version 2>/dev/null | head -1), python $(python3 -V 2>&1) ===\""
-    },
     "k8s/esp32-lab/bin/labctl::sh-pipe-status::0c6a7c8eba": {
       "detector": "sh-pipe-status",
       "file": "k8s/esp32-lab/bin/labctl",
