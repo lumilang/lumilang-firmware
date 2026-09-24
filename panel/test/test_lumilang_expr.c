@@ -184,20 +184,17 @@ static void variables(void)
 
 /* ---------------------------------------------- window-blinds' h-expr --- */
 
-/* lumilang/examples/window-blinds/blind_state.py's repeat_h_expr(): the real
+/* lumilang/examples/window-blinds/blind_state.py's top_expr(): the real
  * caller UI-47's `repeat` and UI-41's expr-bound `h` were both built for
  * (issue #787), run through the ACTUAL compiler/evaluator rather than
  * trusted from the node-count arithmetic in blind_state.py's docstring.
- * Expected heights are blind_state.slat_heights_reference()'s own numbers
- * (the pre-`repeat` per-edge-rounded formula) at a spread of (pos, tilt);
- * tol 1.0 covers the up-to-~1px difference between that rounded-per-edge
- * reference and this expr's continuous, unrounded arithmetic - measured
- * directly (not guessed) across the full 0-100/0-90 grid before this
- * tolerance was picked, max observed difference 0.98px. */
+ * Expected edges are blind_state.edges_reference()'s own numbers (the same
+ * formula, rounded per edge) at a spread of (pos, tilt) - ungathered,
+ * gathered, squeezed and at the 10% floor; tol 1.0 covers that rounding. */
 static void window_blinds_expr(void)
 {
     static const char *src =
-        "max(i*3+3, edge0+(i+1)*pitch) - max(i*3, edge0+i*pitch)";
+        "max(max(0, i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch)";
 
     lumiexpr_t e;
     if (!try_compile(src, &e)) {
@@ -206,23 +203,23 @@ static void window_blinds_expr(void)
     }
     ok((int) e.n_instr <= LUMIEXPR_MAX_INSTR,
       "window-blinds' h-expr compiles within LUMIEXPR_MAX_INSTR");
-    ok((int) e.n_instr == 23, "window-blinds' h-expr is 23 instructions "
+    ok((int) e.n_instr == 25, "window-blinds' h-expr is 25 instructions "
       "(re-check lumilangcheck.py's expr_node_count() if this moves)");
     lumiexpr_free(&e);
 
     /* (pos, tilt) -> (edge0, pitch), blind_state.derived()'s own numbers;
-     * heights are slat_heights_reference()'s, at every i (N=3, was 9) -
-     * GATHER=3/N=3 (was GATHER=4/N=9, the pos>=90 freeze-point fix) -
-     * re-derived, not retyped, same as src above. */
-    static const int checked_i[] = { 0, 1, 2 };
+     * edges are edges_reference()'s y(i) at i = 0, 3, 8 - a spread across
+     * the 9-slat range, not every index. Re-derived, not retyped. */
+    static const int checked_i[] = { 0, 3, 8 };
     static const struct {
         double edge0, pitch;
-        int heights[3];          /* one per checked_i[], same order */
+        int edges[3];            /* one per checked_i[], same order */
     } cases[] = {
-        { -18.480775, 32.826925, { 14, 33, 33 } },  /* pos=20 tilt=10 (default demo state) */
-        { -70.710678, 23.570226, { 3, 3, 3 } },     /* pos=100 tilt=45 (fully open) */
-        { 0.0,        33.333333, { 33, 34, 33 } },  /* pos=0 tilt=0 (fully closed, no tilt) */
-        { -46.602540, 28.867513, { 3, 8, 29 } },    /* pos=60 tilt=30 */
+        { -18.480775, 10.942308, { 0, 14, 69 } },    /* pos=20 tilt=10 */
+        { -46.602540,  9.622504, { 0,  0, 30 } },    /* pos=60 tilt=30 */
+        { -78.480775, 10.942308, { 0,  0,  9 } },    /* pos=80: squeezed */
+        { -65.710678,  7.856742, { 0,  0,  6 } },    /* pos=95 tilt=45: floor */
+        { 100.0,       0.0,      { 100, 100, 100 } }, /* pos=0 tilt=90 */
     };
 
     for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
@@ -234,8 +231,8 @@ static void window_blinds_expr(void)
             snprintf(what, sizeof(what),
                     "window-blinds h-expr at edge0=%.3f pitch=%.3f i=%d",
                     cases[c].edge0, cases[c].pitch, i);
-            ok_near(eval_str(src, i, 3, lookup_fixture, vars),
-                   (double) cases[c].heights[k], 1.0, what);
+            ok_near(eval_str(src, i, 9, lookup_fixture, vars),
+                   (double) cases[c].edges[k], 1.0, what);
         }
     }
 }
@@ -543,7 +540,7 @@ static void report_size(void)
     report_alloc("i+1");
     report_alloc("i % 5 == 0 ? clamp(cos(i * 360 / total) * 0.5 + 0.5, 0, 1) : 0");
     report_alloc("vh*(100 - ((tank_l/1.0)*100) - 4*sin((tick%3000)/3000*360 + i*51))");
-    report_alloc("max(i*3+3, edge0+(i+1)*pitch) - max(i*3, edge0+i*pitch)");
+    report_alloc("max(max(0, i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch)");
 }
 
 int main(void)

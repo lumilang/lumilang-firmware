@@ -413,7 +413,7 @@
         "lumilang"
       ],
       "doc": "lumilang/examples/window-blinds/window-blinds.lumi.json",
-      "state": "{\"pos\":20,\"tilt\":10,\"drive\":0,\"pos_txt\":\"20%\",\"tilt_txt\":\"10\\u00b0\",\"edge0\":-18.480775301220817,\"pitch\":32.82692510040694}",
+      "state": "{\"pos\":20,\"tilt\":10,\"drive\":0,\"pos_txt\":\"20%\",\"tilt_txt\":\"10\\u00b0\",\"edge0\":-18.480775301220802,\"pitch\":10.942308366802312}",
       "why": "lumilang/examples/window-blinds/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
