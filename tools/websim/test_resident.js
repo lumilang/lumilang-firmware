@@ -139,7 +139,7 @@ const MULTI = ["320x240", "480x320"];
  * fresh `{name: 750}` entry here if a future example reintroduces the
  * literal-h + bg shape; #750 itself is unrelated to window-blinds and
  * stays open on its own minimal repro. */
-const KNOWN_ISSUES = {};
+const KNOWN_ISSUES = { "music-player": 750 };  // literal-h box beside a squeezed col
 
 for (const ex of docs) {
     const both = await run(module_, {
