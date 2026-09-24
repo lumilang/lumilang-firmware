@@ -298,6 +298,135 @@
       "doc": "lumilang/fixtures/samsung_keys_hoisted.lumi.json",
       "state": "{\"a1\":1,\"a2\":1,\"a3\":1,\"a4\":1,\"a5\":1,\"a6\":1,\"a7\":1,\"a8\":1,\"a9\":1,\"app1\":\"Netflix\",\"app2\":\"YouTube\",\"app3\":\"Prime Video\",\"app4\":\"Disney+\",\"app5\":\"Plex\",\"app6\":\"Spotify\",\"app7\":\"iPlayer\",\"app8\":\"ARD Mediathek\",\"app9\":\"ZDF Mediathek\",\"pw\":\"Power\",\"sw\":\"Source\",\"status\":\"Living room TV - on\"}",
       "why": "the same screen hoisted the other way: shape in `key_box`/`app_box` *beside* the paint classes, so a key names two classes and an app key three, where the shipped document merges shape into `key`/`app` and every button names one. Same 58 widgets, same framebuffer, and it is the control for rule 5's second half - a class costs the style read path by entries, not by properties (+6.8% per extra name in `s` against +1.3% per extra property), so the fat-class form should win on `ir` and on values while the pool stays flat across all three. Kept because that is the only place the entries-versus-properties choice is measured on a real document rather than a synthetic one."
+    },
+    {
+      "id": "example-bar-progress",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/bar-progress/bar-progress.lumi.json",
+      "state": "{\"version_txt\":\"v0.1.3\",\"pct\":62,\"pct_txt\":\"62%\",\"bytes_txt\":\"1.0 / 1.6 MB\"}",
+      "why": "lumilang/examples/bar-progress/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-carousel",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/carousel/carousel.lumi.json",
+      "why": "lumilang/examples/carousel/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-clock-face",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/clock-face/clock-face.lumi.json",
+      "state": "{\"h12m\":648,\"mm_n\":48,\"sec_n\":54}",
+      "why": "lumilang/examples/clock-face/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-energy-flow",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/energy-flow/energy-flow.lumi.json",
+      "state": "{\"solar_w\":2400,\"solar_txt\":\"2.4 kW\",\"mains_w\":900,\"mains_txt\":\"0.9 kW\",\"batt_w\":0,\"batt_txt\":\"idle\",\"house_txt\":\"3.3 kW\"}",
+      "why": "lumilang/examples/energy-flow/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-espresso",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/espresso/espresso.lumi.json",
+      "state": "{\"phase\":\"Brewing\",\"brewing\":1,\"boiler_c\":93,\"boiler_txt\":\"93\\u00b0\",\"bar_dbar\":72,\"bar_txt\":\"7.2 bar\",\"pump_mlps\":2,\"tank_l\":1.4,\"tank_txt\":\"1.4 L\",\"shot_ml\":36,\"shot_txt\":\"36 ml\"}",
+      "why": "lumilang/examples/espresso/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-heatpump",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/heatpump/heatpump.lumi.json",
+      "state": "{\"mode\":1,\"mode_txt\":\"Heating\",\"outside_txt\":\"\\u22122.0\\u00b0\",\"inside_txt\":\"20.8\\u00b0\",\"time_txt\":\"14:22\",\"elapsed_txt\":\"42 min \\u00b7 20.8 \\u2192 21.0\\u00b0\",\"kw_in_txt\":\"0.94\",\"kw_out_txt\":\"3.2 kW of heat\",\"target_txt\":\"44.3\\u00b0\",\"dt_txt\":\"5.3 K\",\"flow\":42,\"flow_txt\":\"42.1\\u00b0\",\"return\":37,\"return_txt\":\"36.8\\u00b0\",\"flow_temp\":1,\"return_temp\":0,\"target\":44,\"cop\":3,\"cop_txt\":\"3.4\",\"cop_today_txt\":\"today 3.1\",\"curve_caption_txt\":\"what \\u22122.0\\u00b0 out asks for\",\"wants_txt\":\"wants 44.3\\u00b0\",\"running_txt\":\"running 42.1\\u00b0\",\"setpoint_txt\":\"21.0\\u00b0\",\"daysum_txt\":\"3 defrosts \\u00b7 11 starts\",\"defrost_pct\":0,\"state_sub_txt\":\"keeping the radiators at temperature\",\"state_time_txt\":\"42 min this cycle\",\"state_note_txt\":\"\",\"today_txt\":\"3.1\",\"boost_active\":0}",
+      "why": "lumilang/examples/heatpump/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-line-gauge",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/line-gauge/line-gauge.lumi.json",
+      "why": "lumilang/examples/line-gauge/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-scale-gauge",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/scale-gauge/scale-gauge.lumi.json",
+      "why": "lumilang/examples/scale-gauge/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-tank-fill",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/tank-fill/tank-fill.lumi.json",
+      "state": "{\"tank_l\":0.55}",
+      "why": "lumilang/examples/tank-fill/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-window-blinds",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/window-blinds/window-blinds.lumi.json",
+      "state": "{\"pos\":20,\"tilt\":10,\"drive\":0,\"pos_txt\":\"20%\",\"tilt_txt\":\"10\\u00b0\",\"edge0\":-18.480775301220817,\"pitch\":32.82692510040694}",
+      "why": "lumilang/examples/window-blinds/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-sunburst",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/sunburst/sunburst.lumi.json",
+      "state": "{\"levels\":[6.6,8.1,5.5,7.6,6.7,8.7,6.6,7.0,6.1,5.7,5.7,7.3,5.9,6.5,5.4,5.3],\"offsets\":[1.5,-2.6,-5.1,-3.4,1.5,-2.1,-0.8,2.4,1.3,-3.9,-3.0,3.4,-2.5,0.7,-0.2,2.8]}",
+      "why": "lumilang/examples/sunburst/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     }
   ]
 }
