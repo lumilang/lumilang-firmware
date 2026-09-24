@@ -197,7 +197,7 @@ static void variables(void)
 static void window_blinds_expr(void)
 {
     static const char *src =
-        "max(i*4+4, edge0+(i+1)*pitch) - max(i*4, edge0+i*pitch)";
+        "max(i*3+3, edge0+(i+1)*pitch) - max(i*3, edge0+i*pitch)";
 
     lumiexpr_t e;
     if (!try_compile(src, &e)) {
@@ -211,18 +211,18 @@ static void window_blinds_expr(void)
     lumiexpr_free(&e);
 
     /* (pos, tilt) -> (edge0, pitch), blind_state.derived()'s own numbers;
-     * heights are slat_heights_reference()'s, at i = 0, 3, 8 only - a
-     * spread across the 9-slat range, not every index. GATHER=4 (was 7,
-     * PR #798) - re-derived, not retyped, same as src above. */
-    static const int checked_i[] = { 0, 3, 8 };
+     * heights are slat_heights_reference()'s, at every i (N=3, was 9) -
+     * GATHER=3/N=3 (was GATHER=4/N=9, the pos>=90 freeze-point fix) -
+     * re-derived, not retyped, same as src above. */
+    static const int checked_i[] = { 0, 1, 2 };
     static const struct {
         double edge0, pitch;
         int heights[3];          /* one per checked_i[], same order */
     } cases[] = {
-        { -11.781746, 8.642416,  { 4, 9, 9 } },
-        { -110.0,     12.222222, { 4, 4, 4 } },
-        { 110.0,       0.0,      { 0, 0, 0 } },
-        { -23.751841, 11.805760, { 4, 11, 11 } },
+        { -18.480775, 32.826925, { 14, 33, 33 } },  /* pos=20 tilt=10 (default demo state) */
+        { -70.710678, 23.570226, { 3, 3, 3 } },     /* pos=100 tilt=45 (fully open) */
+        { 0.0,        33.333333, { 33, 34, 33 } },  /* pos=0 tilt=0 (fully closed, no tilt) */
+        { -46.602540, 28.867513, { 3, 8, 29 } },    /* pos=60 tilt=30 */
     };
 
     for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
@@ -234,7 +234,7 @@ static void window_blinds_expr(void)
             snprintf(what, sizeof(what),
                     "window-blinds h-expr at edge0=%.3f pitch=%.3f i=%d",
                     cases[c].edge0, cases[c].pitch, i);
-            ok_near(eval_str(src, i, 9, lookup_fixture, vars),
+            ok_near(eval_str(src, i, 3, lookup_fixture, vars),
                    (double) cases[c].heights[k], 1.0, what);
         }
     }
@@ -543,7 +543,7 @@ static void report_size(void)
     report_alloc("i+1");
     report_alloc("i % 5 == 0 ? clamp(cos(i * 360 / total) * 0.5 + 0.5, 0, 1) : 0");
     report_alloc("vh*(100 - ((tank_l/1.0)*100) - 4*sin((tick%3000)/3000*360 + i*51))");
-    report_alloc("max(i*4+4, edge0+(i+1)*pitch) - max(i*4, edge0+i*pitch)");
+    report_alloc("max(i*3+3, edge0+(i+1)*pitch) - max(i*3, edge0+i*pitch)");
 }
 
 int main(void)
