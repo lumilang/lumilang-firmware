@@ -290,10 +290,17 @@ static void one_document(const char *path)
     free(text);
 }
 
-static int is_json(const char *n)
+/* lumilang/'s own npm tooling (schemacheck.js's json-schema-library
+ * dependency) writes package.json/package-lock.json there, next to the
+ * real documents this corpus sweep exists for - neither is one: an npm
+ * lockfile's own vocabulary (resolved, integrity, engines, ...) is not in
+ * luminode's closed word table, which is a real luminode limit on lumilang
+ * documents, not a fault this file exists to report on unrelated JSON. */
+static int is_document(const char *n)
 {
     size_t l = strlen(n);
-    return l > 5 && !strcmp(n + l - 5, ".json");
+    if (l <= 5 || strcmp(n + l - 5, ".json")) return 0;
+    return strcmp(n, "package.json") && strcmp(n, "package-lock.json");
 }
 
 static int join(char *out, size_t n, const char *a, const char *b)
@@ -324,7 +331,7 @@ static void walk_dir(const char *dir)
     while ((e = readdir(dh)) && n < 512) {
         if (e->d_name[0] == '.') continue;
         if (!join(path, sizeof path, dir, e->d_name)) continue;
-        if (is_json(e->d_name)) {
+        if (is_document(e->d_name)) {
             char *c = keep(path);
             if (c) names[n++] = c;
             continue;
@@ -334,7 +341,7 @@ static void walk_dir(const char *dir)
         struct dirent *se;
         while ((se = readdir(sub)) && n < 512) {
             if (se->d_name[0] == '.') continue;
-            if (!is_json(se->d_name)) continue;
+            if (!is_document(se->d_name)) continue;
             char p2[512];
             if (!join(p2, sizeof p2, path, se->d_name)) continue;
             char *c = keep(p2);

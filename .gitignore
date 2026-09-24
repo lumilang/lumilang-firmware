@@ -46,6 +46,10 @@ tools/node_modules
 # this from it, and `npm run --prefix docs build` writes dist/.
 docs/node_modules
 docs/dist/
+# lumilang/schemacheck.mjs's one npm dependency (json-schema-library, pinned
+# to the same version docs/ uses) - lumilang/package-lock.json is the pin,
+# `npm ci --prefix lumilang` restores this from it.
+lumilang/node_modules
 
 # Never.
 *secret*.yml
