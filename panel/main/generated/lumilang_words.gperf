@@ -37,6 +37,9 @@ gt, LUMIK_GT, LUMIVV_FREE, 0x00000000u
 lt, LUMIK_LT, LUMIVV_FREE, 0x00000000u
 expr, LUMIK_EXPR, LUMIVV_FREE, 0x00000000u
 count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
+poc_radial, LUMIK_POC_RADIAL, LUMIVV_FREE, 0x00000000u
+binding, LUMIK_BINDING, LUMIVV_FREE, 0x00000000u
+r, LUMIK_R, LUMIVV_FREE, 0x00000000u
 bg, LUMIK_BG, LUMIVV_BG, 0x00100020u
 bg_to, LUMIK_BG_TO, LUMIVV_FREE, 0x00000000u
 bg_axis, LUMIK_BG_AXIS, LUMIVV_FREE, 0x00000000u
@@ -231,6 +234,9 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_LT] = "lt",
     [LUMIK_EXPR] = "expr",
     [LUMIK_COUNT] = "count",
+    [LUMIK_POC_RADIAL] = "poc_radial",
+    [LUMIK_BINDING] = "binding",
+    [LUMIK_R] = "r",
     [LUMIK_BG] = "bg",
     [LUMIK_BG_TO] = "bg_to",
     [LUMIK_BG_AXIS] = "bg_axis",
@@ -455,6 +461,9 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_LT] = 0,
     [LUMIK_EXPR] = 0,
     [LUMIK_COUNT] = 0,
+    [LUMIK_POC_RADIAL] = 0,
+    [LUMIK_BINDING] = 0,
+    [LUMIK_R] = 0,
     [LUMIK_BG] = 5,
     [LUMIK_BG_TO] = 5,
     [LUMIK_BG_AXIS] = 6,

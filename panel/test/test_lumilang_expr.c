@@ -391,6 +391,16 @@ static void malformed(void)
 
 /* --------------------------------------------------------- the cap ------ */
 
+/* "n0+n1+...+n(count-1)" - cap_enforcement()'s own fixture, a function so
+ * "one more than the cap" and "exactly the cap" build from the identical
+ * shape rather than two near-copies of the same loop. */
+static void n_names_sum(char *buf, size_t buf_len, int count)
+{
+    int n = 0;
+    for (int k = 0; k < count; k++)
+        n += snprintf(buf + n, buf_len - (size_t) n, k == 0 ? "n%d" : "+n%d", k);
+}
+
 static void cap_enforcement(void)
 {
     lumiexpr_t e;
@@ -415,11 +425,20 @@ static void cap_enforcement(void)
            "and evaluates correctly");
     lumiexpr_free(&e);
 
-    /* Too many distinct named bindings. */
-    ok(lumiexpr_compile("a+b+c+d+e", 9, &e) == LUMIEXPR_E_TOO_MANY_NAMES,
-      "a fifth distinct named binding (LUMIEXPR_MAX_NAMES==4) is refused");
-    ok(lumiexpr_compile("a+b+c+d", 7, &e) == LUMIEXPR_OK, "exactly LUMIEXPR_MAX_NAMES names compiles");
-    lumiexpr_free(&e);
+    /* Too many distinct named bindings - built from LUMIEXPR_MAX_NAMES itself
+     * so this stays correct whatever the cap is, rather than a hardcoded
+     * letter count tied to one specific value of it. */
+    {
+        char names_src[LUMIEXPR_MAX_INSTR * 4];
+        n_names_sum(names_src, sizeof(names_src), LUMIEXPR_MAX_NAMES + 1);
+        ok(lumiexpr_compile(names_src, strlen(names_src), &e) == LUMIEXPR_E_TOO_MANY_NAMES,
+          "one more than LUMIEXPR_MAX_NAMES distinct named bindings is refused");
+        char names_ok_src[LUMIEXPR_MAX_INSTR * 4];
+        n_names_sum(names_ok_src, sizeof(names_ok_src), LUMIEXPR_MAX_NAMES);
+        ok(lumiexpr_compile(names_ok_src, strlen(names_ok_src), &e) == LUMIEXPR_OK,
+          "exactly LUMIEXPR_MAX_NAMES names compiles");
+        lumiexpr_free(&e);
+    }
 
     /* Deeply nested parens vs. the cap: each level of "(1+" adds one ADD
      * instruction, so enough nesting hits LUMIEXPR_MAX_INSTR before the parens
