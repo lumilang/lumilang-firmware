@@ -278,6 +278,33 @@ static void window_blinds_nine_slats_full_lifecycle(void)
     }
 }
 
+/* An `h`-expr reading a `repeat.binding` name keeps reading this
+ * instance's slot on a patch, not the top-level state. @req UI-49 */
+static const char *DOC_REPEAT_BINDING =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"box\",\"repeat\":{\"count\":3,\"binding\":{\"lv\":{\"$\":\"levels\"}}},"
+      "\"id\":\"slat\",\"w\":40,\"h\":{\"expr\":\"lv * 2\"}}]}}";
+
+static void a_repeat_binding_name_in_h_survives_a_patch(void)
+{
+    lumilang_report_t rep;
+    world();
+    render(DOC_REPEAT_BINDING, "{\"levels\":[10,20,30],\"noise\":0}", &rep);
+    render_t r = render(DOC_REPEAT_BINDING, "{\"levels\":[15,20,30],\"noise\":1}", &rep);
+    lv_obj_t *scr = lv_screen_active();
+    int32_t h0, h1, h2;
+    slat_heights(scr, &h0, &h1, &h2);
+    start("an h-expr reads its instance's repeat.binding slot on a patch too");
+    if (rebuilt(&r)) {
+        broke("a levels change rebuilt the tree instead of patching");
+    } else if (h0 != 30 || h1 != 40 || h2 != 60) {
+        broke("levels 15/20/30 should give 30/40/60; got %d/%d/%d",
+              (int) h0, (int) h1, (int) h2);
+    } else {
+        passed();
+    }
+}
+
 int main(void)
 {
     lvmock_pool(POOL_TOTAL, 256);
@@ -290,6 +317,7 @@ int main(void)
     a_repeat_instance_patches_independently_of_its_siblings();
     a_repeat_document_tears_down_cleanly_when_swapped_for_another();
     window_blinds_nine_slats_full_lifecycle();
+    a_repeat_binding_name_in_h_survives_a_patch();
 
     printf("\nUI-47: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;

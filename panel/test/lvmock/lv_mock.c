@@ -583,6 +583,8 @@ int32_t lv_anim_path_linear(const lv_anim_t *a) { (void) a; return 0; }
 int32_t lv_anim_path_ease_in(const lv_anim_t *a) { (void) a; return 0; }
 int32_t lv_anim_path_ease_out(const lv_anim_t *a) { (void) a; return 0; }
 int32_t lv_anim_path_ease_in_out(const lv_anim_t *a) { (void) a; return 0; }
+int32_t lv_anim_path_overshoot(const lv_anim_t *a) { (void) a; return 0; }
+int32_t lv_anim_path_bounce(const lv_anim_t *a) { (void) a; return 0; }
 void lv_anim_set_path_cb(lv_anim_t *a, lv_anim_path_cb_t path_cb) { (void) a; (void) path_cb; }
 bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) exec_cb; return false; }
 lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) exec_cb; return NULL; }

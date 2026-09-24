@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""A binding's own `ease`, frame by frame. @req UI-49
+
+    python3 plugin/host/render/test_binding_ease.py [--print]
+
+A bar bound 0..100 is retargeted 0 -> 50 under each curve and read back at
+every 25 ms: the fill's right edge, calibrated against two plain renders,
+is the value on screen. Also: no `ease` snaps, a retarget mid-sweep goes on
+from where the bar is, `"follow"` sweeps a steady period for that period,
+the grey class snaps, sunburst's sixteen eased `levels` run sixteen
+animations for thirty-two lines, and an `h` reading an eased name moves. `--print` shows every curve's sequence.
+
+Frames come from lumilang/render_harness (`--state` array, `--step-ms`, every
+step applied before the clock reaches `--tick`), which this test does not
+build: `python3 lumilang/render_harness/build.py` first.
+The grey class and the animation count come from tier 2's `render`.
+"""
+import json
+import os
+import sys
+from pathlib import Path
+from subprocess import run
+from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from render_test_util import render_raw, clock_faces_render_binary, ROOT  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "lumilang"))
+from displaysim import read_png  # noqa: E402
+
+HARNESS = ROOT / "lumilang" / "render_harness" / "build" / "render_harness"
+SUNBURST = ROOT / "lumilang" / "examples" / "sunburst" / "sunburst.lumi.json"
+W, H = 320, 240
+MS = 400
+TICKS = range(0, MS + 51, 25)
+CURVES = ("linear", "ease_in", "ease_out", "ease_in_out", "overshoot", "bounce", "step")
+
+
+def bar_doc(ease):
+    value = {"$": "v", "min": 0, "max": 100}
+    if ease is not None:
+        value["ease"] = ease
+    bar = {"t": "bar", "value": value, "h": "6mm", "w": "fill"}
+    return {"lumilang": 1, "id": "ease",
+            "root": {"t": "col", "pad": "3mm", "h": "fill", "w": "fill", "children": [bar]}}
+
+
+class Bar:
+    """Renders through render_harness and reads the bar's value off a row."""
+
+    def __init__(self, tmp):
+        self.tmp = Path(tmp)
+        self.n = 0
+        plain = self.write(bar_doc(None))
+        full = self.rows(plain, [{"v": 100}], 0)
+        mid = slice(W // 2 * 3, W // 2 * 3 + 3)
+        inked = [y for y in range(H) if full[y][mid] != full[0][mid]]
+        self.y = (inked[0] + inked[-1]) // 2
+        self.ink = bytes(full[self.y][mid])
+        lo, hi = (self.edge(self.rows(plain, [{"v": v}], 0)) for v in (20, 80))
+        self.scale = (lo, (hi - lo) / 60.0)
+
+    def write(self, doc):
+        self.n += 1
+        p = self.tmp / f"d{self.n}.lumi.json"
+        p.write_text(json.dumps(doc))
+        return p
+
+    def rows(self, doc_path, states, tick, step_ms=0):
+        self.n += 1
+        st, out = self.tmp / f"s{self.n}.json", self.tmp / f"f{self.n}.png"
+        st.write_text(json.dumps(states))
+        argv = [HARNESS, "--out", out, "--doc", doc_path, "--state", st, "--size", f"{W}x{H}",
+                "--step-ms", str(step_ms), "--tick", str(tick)]
+        done = run([str(a) for a in argv], capture_output=True, text=True)
+        if done.returncode != 0:
+            sys.exit(f"render_harness refused ({done.returncode}): {done.stderr}")
+        return read_png(out)[2]
+
+    def edge(self, rows):
+        row = rows[self.y]
+        return max((x for x in range(W) if bytes(row[x * 3:x * 3 + 3]) == self.ink), default=0)
+
+    def value(self, doc_path, states, tick, step_ms=0):
+        x0, per = self.scale
+        return 20 + (self.edge(self.rows(doc_path, states, tick, step_ms)) - x0) / per
+
+
+def near(a, b, slack=1.5):
+    return abs(a - b) <= slack
+
+
+def curve_faults(name, seq):
+    """What is wrong with one curve's sequence of (tick, value), or []."""
+    v = dict(seq)
+    mid, end = v[MS // 2], v[MS]
+    checks = {
+        "linear": near(mid, 25, 2) and near(v[100], 12.5, 2),
+        "ease_in": mid < 22,
+        "ease_out": mid > 28,
+        "ease_in_out": v[100] < 10 and v[300] > 40,
+        "overshoot": max(v.values()) > 51.5,
+        "bounce": any(near(v[t], 50, 1) and any(v[u] < 48.5 for u in TICKS if t < u < MS)
+                      for t in TICKS if t < MS),
+        "step": all(v[t] < 1.5 for t in TICKS if t < MS),
+    }
+    faults = [] if checks[name] else [f"{name}: the shape is wrong: {seq}"]
+    if not (near(end, 50) and near(v[MS + 50], 50)):
+        faults.append(f"{name}: not at 50 by {MS} ms: {seq}")
+    return faults
+
+
+def check_curves(bar, show):
+    faults = []
+    for c in CURVES:
+        doc = bar.write(bar_doc({"curve": c, "ms": MS}))
+        seq = [(t, round(bar.value(doc, [{"v": 0}, {"v": 50}], t), 1)) for t in TICKS]
+        if show:
+            print(f"{c:12} " + " ".join(f"{v:5.1f}" for _, v in seq))
+        faults += curve_faults(c, seq)
+    return faults
+
+
+def check_snap_and_retarget(bar):
+    faults = []
+    plain, eased = bar.write(bar_doc(None)), bar.write(bar_doc({"curve": "linear", "ms": MS}))
+    if not near(bar.value(plain, [{"v": 0}, {"v": 50}], 0), 50):
+        faults.append("a bar with no `ease` is not at its target on the first frame")
+    if bar.value(eased, [{"v": 0}, {"v": 50}], 0) > 2:
+        faults.append("an eased bar is already at its target on the first frame")
+    steps = [{"v": 0}, {"v": 50}, {"v": 20}]
+    at, after = (bar.value(eased, steps, t, 200) for t in (400, 416))
+    if not 15 < at < 35:
+        faults.append(f"the second retarget did not land mid-sweep (bar at {at:.1f})")
+    if not near(after, at, 2):
+        faults.append(f"one frame after a mid-sweep retarget the bar moved {at:.1f} -> "
+                      f"{after:.1f}: it restarted instead of going on from where it was")
+    return faults
+
+
+def check_follow(bar):
+    doc = bar.write(bar_doc("follow"))
+    steps = [{"v": 0}, {"v": 10}, {"v": 20}]
+    first, half = bar.value(doc, steps[:2], 1150, 800), bar.value(doc, steps, 2000, 800)
+    faults = []
+    if not near(first, 10):
+        faults.append(f"follow: before two intervals agree it takes the value role "
+                      f"(300 ms), so 350 ms in it is at 10, not {first:.1f}")
+    if not near(half, 15, 2):
+        faults.append(f"follow: halfway through a steady 800 ms period the bar is at "
+                      f"{half:.1f}, not halfway from 10 to 20")
+    return faults
+
+
+def check_grey_and_slots(tmp):
+    exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
+    doc = Path(tmp) / "grey.lumi.json"
+    doc.write_text(json.dumps(bar_doc({"curve": "linear", "ms": MS})))
+    faults = []
+    for display, snaps in (("colour", False), ("grey", True)):
+        os.environ.update(LUMILANG_THEME_DISPLAY=display)
+        at50 = render_raw(exe, tmp, f"{display}50", doc, W, H, ["--state", '{"v":50}', "--tick", "1"])
+        mid = render_raw(exe, tmp, f"{display}mid", doc, W, H,
+                         ["--state", '{"v":0}', "--again-state", '{"v":50}', "--tick", "100"])
+        if (mid == at50) != snaps:
+            faults.append(f"{display}: an eased bar 100 ms into its sweep "
+                          f"{'is' if mid == at50 else 'is not'} at its target")
+    os.environ.pop("LUMILANG_THEME_DISPLAY", None)
+    first, second = json.loads(SUNBURST.with_suffix("").with_suffix(".sequence.json").read_text())[:2]
+    argv = [exe, "--anim-count", "--no-tree", "--doc", SUNBURST, "--size", f"{W}x{H}",
+            "--state", json.dumps(first), "--again-state", json.dumps(second)]
+    done = run([str(a) for a in argv], capture_output=True, text=True)
+    running = [line for line in done.stdout.splitlines() if line.startswith("@@ANIM")]
+    if done.returncode or '"rebuilt":false' not in done.stdout or '"running":16' not in "".join(running):
+        faults.append(f"sunburst: a new `levels` should patch and run 16 animations, one per "
+                      f"eased slot, not one per line: exit {done.returncode}, {running}")
+    return faults
+
+
+def check_eased_name_in_h(tmp):
+    """An `h`-expr reading an eased `repeat.binding` name moves with it."""
+    doc = Path(tmp) / "hname.lumi.json"
+    doc.write_text(json.dumps({"lumilang": 1, "id": "hname", "root": {"t": "row", "children": [
+        {"t": "box", "id": "c", "w": 20, "h": {"expr": "lv * 2"}, "repeat": {
+            "count": 2, "binding": {"lv": {"$": "levels", "ease": {"curve": "linear", "ms": MS}}}}}]}}))
+    exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
+    heights = []
+    for tick in (1, MS // 2, MS + 50):
+        done = run([str(exe), "--size", f"{W}x{H}", "--doc", str(doc), "--tick", str(tick),
+                    "--state", '{"levels":[10,10]}', "--again-state", '{"levels":[40,10]}'],
+                   capture_output=True, text=True)
+        rows = [json.loads(line[4:]) for line in done.stdout.splitlines() if line.startswith("@@W ")]
+        heights.append(next((w["h"] for w in rows if w["name"] == "c_0"), None))
+    if heights != [20, 50, 80]:
+        return [f"an h reading an eased name should go 20 -> 50 -> 80 over {MS} ms, went {heights}"]
+    return []
+
+
+def main():
+    if not HARNESS.exists():
+        sys.exit(f"build {HARNESS.name} first: python3 lumilang/render_harness/build.py")
+    with TemporaryDirectory() as tmp:
+        bar = Bar(tmp)
+        faults = check_curves(bar, "--print" in sys.argv)
+        faults += check_snap_and_retarget(bar) + check_follow(bar) + check_grey_and_slots(tmp)
+        faults += check_eased_name_in_h(tmp)
+    print("".join(f"FAIL: {f}\n" for f in faults) + f"binding-ease: {len(faults)} failure(s)")
+    return int(bool(faults))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

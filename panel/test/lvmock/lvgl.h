@@ -128,6 +128,8 @@ void lv_anim_set_delay(lv_anim_t *a, uint32_t delay);
 #define LV_ANIM_REPEAT_INFINITE 0xFFFFu
 void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n);
 uint32_t lv_obj_get_index(const lv_obj_t *o);
+int32_t lv_anim_path_overshoot(const lv_anim_t *a);
+int32_t lv_anim_path_bounce(const lv_anim_t *a);
 int32_t lv_anim_path_step(const lv_anim_t *a);
 /* Real LVGL's early_apply (default on) calls exec_cb(var, start_value) the
  * moment an animation starts, before any time has passed - so the widget is
