@@ -18,24 +18,14 @@ X is the mistake.
 ## Single source of truth per fact
 
 Two docs stating the same fact is a defect to fix, not a style choice — pick
-the owner, make the other one link to it. This file's own `CLAUDE.md`
-carried one until this PR: its "Writing" section and its "Notes" section
-both stated `~/research/decisions.md`'s shape (≤150 words, dated, linking a
-report); only "Notes" states it now. #200 is the same failure one level
-down, in code: two `lumilang.c` comments disagreeing about one number, written
-the same day.
+the owner, make the other one link to it.
 
 ## Stay current, not just small
 
 A wrong doc is worse than a verbose one. When a fact changes, the document
 that owns it is updated in the same PR as the change — not left for
-whoever next notices it disagrees with the code. `MEASURING.md`'s WAMR case
-is what happens when this doesn't hold: four records across this tree state
-the runtime's flash cost, and they disagree by a factor of 3.3, because
-nothing forced any of them to be reconciled when the next one was written.
-`tools/reqtrace.py check` and `tools/researchcheck.py check` catch one
-mechanical proxy for this — an `@req` marker or a `research/` citation that
-no longer resolves — not staleness in what a resolving link says.
+whoever next notices it disagrees with the code. `tools/reqtrace.py check` catches one mechanical proxy for this — an
+`@req` marker that no longer resolves — not staleness in what a resolving link says.
 
 ## Instructions state the rule, not the incident
 
@@ -43,15 +33,12 @@ no longer resolves — not staleness in what a resolving link says.
 what to do, not to research why. A citation inside instruction text — a PR
 number, a report name, a measured figure — invites the reader to go chase
 evidence instead of following the rule, for no operational gain. State the
-rule plainly; the incident, the report and the numbers belong in
-`decisions.md` or a report, not in the instruction that acts on them.
+rule plainly; the incident belongs in `decisions.md`, if anywhere.
 
 ## Write it lean, not just cleaned up later
 
-The rules above have so far been applied as a cleanup pass, after content
-already grew (PRs #308, #312, #313; `.claude/skills/doc-diet/SKILL.md` is
-that procedure, for when debt has already piled up). Apply them when writing
-new prose instead, and there is less to clean up next time:
+Apply these while writing, not in a later cleanup pass
+(`.claude/skills/doc-diet/SKILL.md` is for debt already piled up):
 
 - **Enumerable content is a table or a list, not a paragraph.** A new
   `SKILL.md` section, a `CLAUDE.md` paragraph, a constraint list — if it's a
@@ -64,8 +51,3 @@ new prose instead, and there is less to clean up next time:
   already stated elsewhere in the tree; link to it instead of writing it a
   second time — "Link, don't duplicate" above, applied while writing rather
   than while auditing.
-
-## Practice what it states
-
-This page is linked from `CLAUDE.md`'s "Writing" section in one line, not
-restated there — the same rule this file argues for, applied to itself.

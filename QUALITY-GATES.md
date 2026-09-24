@@ -46,7 +46,6 @@ applied. Not repeated per row below; assume it unless stated otherwise.
 | `tools/reqtrace.py check` | an `@req <ID>` marker in code with no matching register entry, or vice versa | hard check | `lumilang documents` — *Requirements must stay traceable* | — |
 | `tools/treecheck.py check` | a top-level directory `requirements.yml`'s `trees:` block doesn't classify as ship/support/neither | hard check | `lumilang documents` — *Every tree says whether it ships* | REG-2 |
 | `tools/reqidcheck.py check` | two open branches independently allocating the same fresh requirement id (reads every open PR, not just this tree) | hard check | `lumilang documents` — *A requirement id is allocated once, across every open branch* | REG-3 |
-| `tools/researchcheck.py check` | a register entry or PR citing a `~/research/` report or evidence file that doesn't exist or doesn't resolve | hard check | `research/ citations are committed` — *The gate closes on a break, and says so where reviewdog can read it* | — |
 | `lumilang/glyphcheck.py` | a document naming a glyph/codepoint the active font's fallback chain can't actually draw | hard check | `the OS, booted on a host` — *Every glyph a document names must exist in the face that draws it* | UI-13 |
 | `panel/test/lvglcmp/suite.py check` | a document's rendered pixels, or its RAM/instruction cost, drifting from a previously-accepted baseline | ratchet (framebuffer digest + cost figures) | `lvglcmp ratchet (CAP-3)` — *What a document costs against the same screen written by hand* | CAP-3 |
 

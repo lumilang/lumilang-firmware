@@ -18,7 +18,7 @@ add no paragraph past what the principle needs.
 
 ## The tier ladder is a testing ladder too
 
-`CLAUDE.md`'s "What each tier actually proves" already states what each rung
+`CLAUDE.md`'s "The tier ladder" already states what each rung
 compiles, links and boots. This is the same ladder read for what *kind* of
 correctness claim it can back — not restated, extended:
 
