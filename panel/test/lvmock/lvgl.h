@@ -203,8 +203,7 @@ void lv_event_set_ext_draw_size(lv_event_t *e, int32_t size);
  * line_draw_cb, lumilang_style.inc), the same primitive LVGL's own lv_scale.c
  * uses for its tick ring and lv_example_bar_6.c documents on a plain
  * lv_obj: one lv_draw_line() per segment inside LV_EVENT_DRAW_MAIN, no
- * custom lv_obj_class_t. `lv_layer_t` is opaque everywhere but inside
- * LVGL's own draw code, so it stays opaque here too. */
+ * custom lv_obj_class_t. Of `lv_layer_t` only the pass's clip exists here. */
 typedef struct lv_layer_t lv_layer_t;
 lv_layer_t *lv_event_get_layer(lv_event_t *e);
 
@@ -356,6 +355,9 @@ int32_t lv_obj_get_content_height(const lv_obj_t *o);
  * not the object's local one, the same fact lv_example_bar_6.c's
  * lv_obj_get_coords(obj, &indic_area) call is there to get right. */
 typedef struct { int32_t x1, y1, x2, y2; } lv_area_t;
+struct lv_layer_t { lv_area_t _clip_area; };
+#define LV_MIN(a, b) ((a) < (b) ? (a) : (b))
+#define LV_MAX(a, b) ((a) > (b) ? (a) : (b))
 void lv_obj_get_coords(const lv_obj_t *o, lv_area_t *coords);
 void lv_obj_invalidate_area(const lv_obj_t *o, const lv_area_t *a);
 

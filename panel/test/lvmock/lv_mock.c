@@ -735,10 +735,8 @@ void lv_event_set_ext_draw_size(lv_event_t *e, int32_t size) { (void) e; (void) 
  * wants to see what a line drew asks for it directly - the same shape
  * fire_delete() already is for LV_EVENT_DELETE, public rather than internal
  * because a redraw is not implied by any other lvmock call the way a delete
- * is implied by lv_obj_delete(). `layer` is a non-NULL opaque sentinel:
- * line_draw_cb() (lumilang_build.inc) only ever forwards it to lv_draw_line(),
- * never dereferences it, so a fake address is enough to prove the callback
- * ran with the record below as the proof of what it drew. */
+ * is implied by lv_obj_delete(). `layer` clips nothing, so every segment
+ * reaches the record below. */
 #define LVM_MAX_LINE_DRAWS 64
 static lv_draw_line_dsc_t s_line_draws[LVM_MAX_LINE_DRAWS];
 static int s_n_line_draws;
@@ -747,8 +745,8 @@ void lvmock_fire_draw(lv_obj_t *o)
 {
     if (!o) return;
     s_n_line_draws = 0;
-    lv_layer_t *fake_layer = (lv_layer_t *) (void *) (uintptr_t) 1;
-    fire_event(o, LV_EVENT_DRAW_MAIN, fake_layer);
+    static lv_layer_t whole = { { INT16_MIN, INT16_MIN, INT16_MAX, INT16_MAX } };
+    fire_event(o, LV_EVENT_DRAW_MAIN, &whole);
 }
 
 int lvmock_line_draws(void) { return s_n_line_draws; }
