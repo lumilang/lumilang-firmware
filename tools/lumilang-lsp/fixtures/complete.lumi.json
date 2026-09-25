@@ -1,0 +1,12 @@
+{
+  "lumilang": 1,
+  "id": "complete",
+  "still": true,
+  "root": {
+    "t": "box",
+    "children": [
+      { "t": "label", "text": "hi" },
+      { "t": "bar", "value": 3 }
+    ]
+  }
+}

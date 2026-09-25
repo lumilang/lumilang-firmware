@@ -1,0 +1,11 @@
+{
+  "lumilang": 1,
+  "id": "unknown_property",
+  "root": {
+    "t": "col",
+    "children": [
+      { "t": "label", "text": "fine" },
+      { "t": "label", "txet": "typo" }
+    ]
+  }
+}
