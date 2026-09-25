@@ -24,8 +24,9 @@ board's flush is DMA.
 Host tier, x86-64, LVGL at the target's CONFIG_LV_* block, lumilang.c at the
 harness's -O1: Ir are not Xtensa instructions and not cycles. The share of
 --mhz assumes one instruction a cycle, the optimistic end (UI-34). A
-scenario's states are the example's own; heatpump's three differ in more
-than values, so its sweep is a rebuild per state (lumilang_render dominates).
+scenario's states are the example's own (tank-fill's levels and the blinds'
+positions are picked here); heatpump's three differ in more than values,
+so its sweep is a rebuild per state (lumilang_render dominates).
 
 Needs valgrind (the lab image has it) and builds the tier-2 `render` binary
 through plugin/host/harness.py on first use.
@@ -39,7 +40,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "plugin" / "host" / "render"))
+sys.path[:0] = [str(ROOT / "plugin" / "host" / "render"),
+                str(ROOT / "lumilang" / "examples" / "window-blinds")]
+from blind_state import state_for  # noqa: E402
 from render_test_util import clock_faces_render_binary  # noqa: E402
 
 EX = ROOT / "lumilang" / "examples"
@@ -62,6 +65,10 @@ def _heatpump():
             ("heatpump.state.json", "heatpump.boost.state.json", "heatpump.defrost.state.json")]
 
 
+def _blinds():
+    return [state_for(20, 10), state_for(60, 40), state_for(90, 80)]
+
+
 # name: (states s0, s1, s2 - s1 at 0 ms, s2 one period later), period in ms.
 # sunburst's 240 ms is the docs page's own feed (docs/src/acts.js VU_MS).
 SCENARIOS = {
@@ -69,6 +76,8 @@ SCENARIOS = {
     "clock-face": (_clock, 1000),
     "espresso": (lambda: _seq("espresso"), 1000),
     "heatpump": (_heatpump, 1000),
+    "tank-fill": (lambda: [{"tank_l": 0.55}, {"tank_l": 0.3}, {"tank_l": 0.8}], 1000),
+    "window-blinds": (_blinds, 1000),
 }
 
 
@@ -126,7 +135,7 @@ def main():
     for n in names:
         r = measure(exe, n, a.mhz)
         print(json.dumps(r) if a.json else
-              f"{n:11} sweep {r['sweep_pct']:6.2f}% ({r['sweep_ir_per_s']:,} Ir/s, "
+              f"{n:13} sweep {r['sweep_pct']:6.2f}% ({r['sweep_ir_per_s']:,} Ir/s, "
               f"{r['period_ms']} ms feed)  idle {r['idle_pct']:5.2f}% ({r['idle_ir_per_s']:,} Ir/s)")
     return 0
 
