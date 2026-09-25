@@ -8,7 +8,8 @@ every 25 ms: the fill's right edge, calibrated against two plain renders,
 is the value on screen. Also: no `ease` snaps, a retarget mid-sweep goes on
 from where the bar is, `"follow"` sweeps a steady period for that period,
 the grey class snaps, sunburst's sixteen eased `levels` run sixteen
-animations for thirty-two lines, an `h` reading an eased name moves, an
+animations, two shapes reading one eased name share one, an `h` reading an
+eased name moves, an
 eased sweep, and a shape snapping far from where it was painted, drawn in the
 board's partial bands match a full redraw frame for frame, a bound `rotate`
 patches and eases, and points reading an eased entry move through the sweep. `--print` shows every curve's
@@ -178,7 +179,7 @@ def check_grey_and_slots(tmp):
     running = [line for line in done.stdout.splitlines() if line.startswith("@@ANIM")]
     if done.returncode or '"rebuilt":false' not in done.stdout or '"running":16' not in "".join(running):
         faults.append(f"sunburst: a new `levels` should patch and run 16 animations, one per "
-                      f"eased slot, not one per line: exit {done.returncode}, {running}")
+                      f"eased slot: exit {done.returncode}, {running}")
     return faults
 
 
@@ -235,17 +236,19 @@ def check_partial_matches_full(tmp):
 
 
 def eased_points_doc(ease):
-    """One repeat instance: x from an eased entry, y from a plain one."""
+    """One repeat instance, two shapes reading `v`: x from an eased entry, y from a plain one."""
     v = {"$": "vs", "ease": ease} if ease else {"$": "vs"}
     shape = {"t": "polygon", "w": 100, "h": 100,
              "points": [[{"expr": "v"}, {"expr": "y"}], [{"expr": "v+15"}, {"expr": "y"}], [{"expr": "v"}, 40]]}
+    mark = {"t": "line", "w": 100, "h": 100, "points": [[{"expr": "v"}, 60], [{"expr": "v"}, 80]]}
     return box_doc("pts", {"t": "repeat", "count": 1, "binding": {"v": v, "y": {"$": "ys"}},
-                           "children": [shape]})
+                           "children": [shape, mark]})
 
 
 def check_eased_points(tmp):
     """Points reading an eased entry are between their ends mid-sweep and at
-    the target after it, while a plain entry beside them holds."""
+    the target after it, while a plain entry beside them holds; the two shapes
+    reading it share one animation."""
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
     move = ["--state", '{"vs":[10],"ys":[10]}', "--again-state", '{"vs":[70],"ys":[10]}']
 
@@ -262,6 +265,10 @@ def check_eased_points(tmp):
         faults.append("points reading an eased entry are at one of their ends mid-sweep")
     if frame("ptsend", ease, *move, "--tick", str(MS + 50)) != end:
         faults.append("points reading an eased entry are not at the target once the sweep is over")
+    counted = run([str(exe), "--anim-count", "--no-tree", "--size", f"{W}x{H}",
+                   "--doc", str(Path(tmp) / "ptsend.lumi.json")] + move, capture_output=True, text=True)
+    if '"after":"again","running":1}' not in counted.stdout:
+        faults.append(f"two shapes reading one eased entry should run one animation: {counted.stdout[-300:]}")
     return faults
 
 
