@@ -266,6 +266,15 @@ export class Wasi {
     }
 }
 
+/* `meter` (meter.js) must be bound before any module code runs. */
+async function instantiate(module, wasi, meter) {
+    const instance = await WebAssembly.instantiate(
+        module, meter ? { ...wasi.imports, ...meter.imports } : wasi.imports);
+    wasi.bind(instance);
+    meter?.bind(instance.exports);
+    return instance;
+}
+
 /* One render: a fresh instance, `_start`, and whatever it left in the tree.
  *
  * `module` is a compiled WebAssembly.Module, compiled once by the caller.
@@ -279,15 +288,14 @@ export class Wasi {
  * caller that wants a theme has to be able to set one. The Wasi class has
  * always served environ_get; only this wrapper withheld it.
  */
-export async function run(module, { args = [], env = [], files = new Map() } = {}) {
+export async function run(module, { args = [], env = [], files = new Map(), meter = null } = {}) {
     let stdout = "", stderr = "";
     const wasi = new Wasi({
         args, env, files,
         stdout: (s) => { stdout += s; },
         stderr: (s) => { stderr += s; },
     });
-    const instance = await WebAssembly.instantiate(module, wasi.imports);
-    wasi.bind(instance);
+    const instance = await instantiate(module, wasi, meter);
     let code = 0;
     try {
         instance.exports._start();
@@ -307,9 +315,9 @@ export async function run(module, { args = [], env = [], files = new Map() } = {
  * that instance's memory is spent, so a page drawing at 30fps paid for a
  * whole process - LVGL, the theme, the fonts, the display - thirty times a
  * second. A module that exports `lumilang_frame` (plugin/host/render/host_render.c)
- * is instantiated once here and called per frame instead. It renders the same
- * frame either way: `lumilang_frame()` opens the display and sets the clock back
- * to zero exactly as a boot does, and test_resident.js is what says so.
+ * is instantiated once here and called per frame instead. A call without
+ * `--resume` renders the frame a boot would, and test_resident.js is what
+ * says so; with it the tree and the clock carry over (WEB-10).
  *
  * Constructors are `_start`'s job in a command, so a host that never calls it
  * runs them itself - which is why the module exports `__wasm_call_ctors`.
@@ -321,15 +329,14 @@ export async function run(module, { args = [], env = [], files = new Map() } = {
  * cannot be called again - it says so with `dead`, which is a caller's cue
  * to fall back to run().
  */
-export async function resident(module, { env = [], files = new Map() } = {}) {
+export async function resident(module, { env = [], files = new Map(), meter = null } = {}) {
     let stdout = "", stderr = "";
     const wasi = new Wasi({
         args: ["render"], env, files,
         stdout: (s) => { stdout += s; },
         stderr: (s) => { stderr += s; },
     });
-    const instance = await WebAssembly.instantiate(module, wasi.imports);
-    wasi.bind(instance);
+    const instance = await instantiate(module, wasi, meter);
     if (typeof instance.exports.lumilang_frame !== "function")
         throw new Error("this render.wasm has no lumilang_frame export");
     instance.exports.__wasm_call_ctors?.();

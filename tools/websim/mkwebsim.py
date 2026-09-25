@@ -5,8 +5,11 @@ What this produces is a directory that is served as static files and nothing
 else - no server, no worker on the other end, no npm. It contains:
 
     render.wasm    tools/wasmsim's module, stripped. The panel's renderer:
-                   panel/main/lumilang.c, the theme, and all 459 LVGL sources,
+                   panel/main/lumilang.c, the theme, and every LVGL source,
                    compiled for wasm32-wasip1.
+    render.meter.wasm  the same module counting its own instructions
+                   (tools/wasmsim/wasmmeter.py); docs.json's `meter` is its
+                   calibration.
     render_ref32.wasm  the same sources at LV_COLOR_DEPTH=32 (no target this
                    project ships is ever anything but 16) - docs/'s own
                    colour-depth comparison toggle, never the module any
@@ -19,8 +22,8 @@ else - no server, no worker on the other end, no npm. It contains:
     docs/          the documents themselves, copied verbatim.
 
 The module is the same artefact `wasmsim.py check` holds against the native
-build - byte-identical PNGs over 125 renders - so a screen on this page is the
-screen the panel draws, and not a second renderer's opinion of it. That
+build - byte-identical PNGs over every fixture render - so a screen on this
+page is the screen the panel draws, and not a second renderer's opinion of it. That
 property is the entire point and it is the thing to protect: nothing here
 parses a LumiLang document or lays anything out in JavaScript. render_ref32.wasm
 carries no such check - it is a debug/comparison aid, built from the same
@@ -145,6 +148,15 @@ def documents():
     return out
 
 
+def build_meter(dest):
+    """Metered from the unstripped module: scopes are found by name. @req MEA-3"""
+    import wasmsim
+    import wasmmeter
+    data, _ = wasmmeter.meter((wasmsim.BUILD / "render.wasm").read_bytes())
+    dest.write_bytes(data)
+    return len(data)
+
+
 def build_wasm(rebuild=True, depth=None):
     """The real module, or - with `depth` - the full-colour-depth reference
     twin docs/'s comparison toggle loads (docs/src/lib/lumilang.js's
@@ -185,6 +197,7 @@ def main():
 
     wasm = build_wasm(rebuild=not a.no_build)
     shutil.copy2(wasm, out / "render.wasm")
+    meter_bytes = build_meter(out / "render.meter.wasm")
     for name in ("index.html", "sim.js", "wasi.js"):
         shutil.copy2(HERE / name, out / name)
 
@@ -215,6 +228,9 @@ def main():
         "commit": os.environ.get("GITHUB_SHA", "")[:7],
         "wasm_bytes": (out / "render.wasm").stat().st_size,
         "wasm_ref32_bytes": ref32_bytes,
+        "wasm_meter_bytes": meter_bytes,
+        "meter": json.loads((HERE.parent / "wasmsim" / "meter-calibration.json")
+                            .read_text()).get("result"),
         "geometries": geos,
         "documents": docs,
     }
