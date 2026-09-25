@@ -16,8 +16,10 @@ lumilang_render() (the frames and the patch), minus host_render's flush_cb():
 Each is the difference of two runs of plugin/host/render's `render`, so the
 build and the first frames cancel. The render is `--partial`: the board's two
 40-line bands (panel_display.c), where a band repaints every object crossing
-it. flush_cb is subtracted because it converts the band into the host's own
-picture; a board's flush is DMA.
+it. `--board-loop` steps the clock as panel/main/main.c's loop does, so a
+frame is drawn every 33 ms as on the board, not every 48. flush_cb is
+subtracted because it converts the band into the host's own picture; a
+board's flush is DMA.
 
 Host tier, x86-64, LVGL at the target's CONFIG_LV_* block, lumilang.c at the
 harness's -O1: Ir are not Xtensa instructions and not cycles. The share of
@@ -73,7 +75,7 @@ SCENARIOS = {
 def ir(exe, doc, states, tick, again2, tmp):
     """Counted Ir of one run: s0, s1 at 0 ms, s2 at `again2` ms if given, clock to `tick`."""
     out = Path(tmp) / "cg.out"
-    argv = [str(exe), "--size", SIZE, "--dpi", "150", "--partial", "--no-tree",
+    argv = [str(exe), "--size", SIZE, "--dpi", "150", "--partial", "--board-loop", "--no-tree",
             "--doc", str(doc), "--state", json.dumps(states[0]),
             "--again-state", json.dumps(states[1]), "--tick", str(tick)]
     if again2 is not None:

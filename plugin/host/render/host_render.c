@@ -106,6 +106,7 @@ static const char *s_nav = "gesture";
 static float s_scale = 1.0f;
 
 static int s_partial;
+static int s_board_loop;   /* --board-loop: panel/main/main.c's cadence */
 static void *s_buf2;   /* --partial only: the second of two banded buffers */
 
 /* @req WEB-10 - the pointer a resumed frame drives, the same shape
@@ -322,23 +323,24 @@ static void usage(void)
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
         "                            two 40-line bands, instead of this rig's\n"
-        "                            default RENDER_MODE_FULL)\n");
+        "                            default RENDER_MODE_FULL)\n"
+        "              [--board-loop]  (step the clock as panel/main/main.c's\n"
+        "                            loop does, so a 33 ms refresh draws every\n"
+        "                            33 ms rather than every third 16 ms step)\n");
 }
 
 /* Advance the simulated clock to `target_ms` (absolute, the same clock
- * host_clock_set_us() sets) in 16ms steps, running LVGL's own timers at
- * each - an animation stepped once by 1000ms and one stepped sixty times
- * by 16ms end at the same value, but only the second passes through the
- * frames a device would actually draw. The one place every caller in this
- * file that drives time forward does it - the ordinary per-geometry tick
- * loop, the mid-flight `--again2` retarget, and `tick_bracket()`'s own
- * measurement window - used to each carry this loop separately. */
+ * host_clock_set_us() sets), running LVGL's own timers at each step - the
+ * one place every caller in this file drives time forward. Fixed 16 ms steps
+ * draw a 33 ms refresh every 48 ms; --board-loop steps as main.c's loop does
+ * (the wait lv_timer_handler() returns, at most 10 ms), so it draws every 33. */
 static void pump_clock_ms(int64_t target_ms)
 {
-    int64_t now_ms = esp_timer_get_time() / 1000;
-    for (int64_t t = now_ms; t < target_ms; t += 16) {
-        host_clock_set_us((t + 16 < target_ms ? t + 16 : target_ms) * 1000);
-        lv_timer_handler();
+    int64_t t = esp_timer_get_time() / 1000;
+    for (uint32_t wait = 16; t < target_ms; wait = lv_timer_handler()) {
+        int64_t step = !s_board_loop ? 16 : wait > 10 ? 10 : wait ? wait : 5;
+        t = t + step < target_ms ? t + step : target_ms;
+        host_clock_set_us(t * 1000);
     }
 }
 
@@ -379,6 +381,7 @@ typedef struct {
     const char *flow_state_id;
     int bracket_ms;
     int partial;
+    int board_loop;
     int resume;
     const char *scrolls[8];
     int n_scrolls;
@@ -487,6 +490,7 @@ static int parse_list_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
     if (!strcmp(a, "--partial")) { o->partial = 1; return 1; }
+    if (!strcmp(a, "--board-loop")) { o->board_loop = 1; return 1; }
     if (!strcmp(a, "--scroll") && *i + 1 < argc && o->n_scrolls < 8) {
         o->scrolls[o->n_scrolls++] = argv[++*i];
         return 1;
@@ -887,6 +891,7 @@ static int render_cli(int argc, char **argv)
     if (rc) return rc;
 
     s_partial = o.partial;
+    s_board_loop = o.board_loop;
     engine_init();
     return render_all(&o);
 }
