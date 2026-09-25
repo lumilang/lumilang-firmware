@@ -560,19 +560,19 @@
   },
   "lumilang/test_render_boundary.py::2eb2b97841": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 192,
+   "line": 198,
    "lines": 15,
    "words": 174
   },
   "lumilang/test_render_boundary.py::49865600ef": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 455,
+   "line": 461,
    "lines": 13,
    "words": 166
   },
   "lumilang/test_render_boundary.py::50384385f7": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 239,
+   "line": 245,
    "lines": 48,
    "words": 560
   },
@@ -584,7 +584,7 @@
   },
   "lumilang/test_render_boundary.py::6b98b077d0": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 312,
+   "line": 318,
    "lines": 22,
    "words": 259
   },
@@ -596,7 +596,7 @@
   },
   "lumilang/test_render_boundary.py::a57b0b76ce": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 557,
+   "line": 563,
    "lines": 10,
    "words": 118
   },
@@ -1308,18 +1308,6 @@
    "lines": 7,
    "words": 103
   },
-  "panel/main/lumilang.c::8144c5497c": {
-   "file": "panel/main/lumilang.c",
-   "line": 461,
-   "lines": 46,
-   "words": 512
-  },
-  "panel/main/lumilang.c::f0b22afab8": {
-   "file": "panel/main/lumilang.c",
-   "line": 538,
-   "lines": 9,
-   "words": 106
-  },
   "panel/main/lumilang.h::073cd232e4": {
    "file": "panel/main/lumilang.h",
    "line": 303,
@@ -1412,27 +1400,9 @@
   },
   "panel/main/lumilang_style.inc::47db4f4c39": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 2287,
+   "line": 248,
    "lines": 22,
    "words": 187
-  },
-  "panel/main/lumilang_style.inc::55ceb4445d": {
-   "file": "panel/main/lumilang_style.inc",
-   "line": 156,
-   "lines": 21,
-   "words": 227
-  },
-  "panel/main/lumilang_style.inc::a201879043": {
-   "file": "panel/main/lumilang_style.inc",
-   "line": 468,
-   "lines": 9,
-   "words": 117
-  },
-  "panel/main/lumilang_style.inc::cee1b31f17": {
-   "file": "panel/main/lumilang_style.inc",
-   "line": 511,
-   "lines": 12,
-   "words": 124
   },
   "panel/main/luminode.c::17cc05816a": {
    "file": "panel/main/luminode.c",
@@ -6470,6 +6440,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5140,
+ "measured": 5135,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
