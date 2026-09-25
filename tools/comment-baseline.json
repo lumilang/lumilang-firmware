@@ -1328,13 +1328,13 @@
   },
   "panel/main/lumilang.c::8144c5497c": {
    "file": "panel/main/lumilang.c",
-   "line": 459,
+   "line": 465,
    "lines": 46,
    "words": 512
   },
   "panel/main/lumilang.c::f0b22afab8": {
    "file": "panel/main/lumilang.c",
-   "line": 536,
+   "line": 542,
    "lines": 9,
    "words": 106
   },
@@ -1400,7 +1400,7 @@
   },
   "panel/main/lumilang_build.inc::10ce4b3531": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 1712,
+   "line": 1722,
    "lines": 10,
    "words": 115
   },
@@ -1454,7 +1454,7 @@
   },
   "panel/main/lumilang_style.inc::47db4f4c39": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 2277,
+   "line": 2295,
    "lines": 22,
    "words": 187
   },
@@ -1466,13 +1466,13 @@
   },
   "panel/main/lumilang_style.inc::a201879043": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 471,
+   "line": 473,
    "lines": 9,
    "words": 117
   },
   "panel/main/lumilang_style.inc::cee1b31f17": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 514,
+   "line": 516,
    "lines": 12,
    "words": 124
   },
@@ -4022,25 +4022,25 @@
   },
   "plugin/host/render/host_render.c::0b67ede4c5": {
    "file": "plugin/host/render/host_render.c",
-   "line": 262,
+   "line": 263,
    "lines": 9,
    "words": 106
   },
   "plugin/host/render/host_render.c::1f198daddc": {
    "file": "plugin/host/render/host_render.c",
-   "line": 216,
+   "line": 217,
    "lines": 9,
    "words": 117
   },
   "plugin/host/render/host_render.c::40b8cf2ca9": {
    "file": "plugin/host/render/host_render.c",
-   "line": 651,
+   "line": 654,
    "lines": 9,
    "words": 116
   },
   "plugin/host/render/host_render.c::902034fab4": {
    "file": "plugin/host/render/host_render.c",
-   "line": 639,
+   "line": 642,
    "lines": 9,
    "words": 109
   },
@@ -6518,6 +6518,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5221,
+ "measured": 5219,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

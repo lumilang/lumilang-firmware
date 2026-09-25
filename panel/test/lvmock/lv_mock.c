@@ -619,6 +619,8 @@ void lv_anim_set_delay(lv_anim_t *a, uint32_t delay) { (void) a; (void) delay; }
 void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n) { (void) a; (void) n; }
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d) { memset(d, 0, sizeof *d); }
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a) { (void) layer; (void) d; (void) a; }
+void lv_draw_triangle_dsc_init(lv_draw_triangle_dsc_t *d) { memset(d, 0, sizeof *d); }
+void lv_draw_triangle(lv_layer_t *layer, const lv_draw_triangle_dsc_t *d) { (void) layer; (void) d; }
 
 void lv_draw_sw_mask_radius_init(lv_draw_sw_mask_radius_param_t *param, const lv_area_t *rect,
                                  int32_t radius, bool inv)

@@ -530,6 +530,9 @@ void             lv_indev_set_scroll_limit(lv_indev_t *d, uint8_t px);
 typedef struct { lv_color_t bg_color; lv_opa_t bg_opa; int32_t radius; } lv_draw_rect_dsc_t;
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d);
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a);
+typedef struct { lv_point_precise_t p[3]; lv_color_t color; lv_opa_t opa; } lv_draw_triangle_dsc_t;
+void lv_draw_triangle_dsc_init(lv_draw_triangle_dsc_t *d);
+void lv_draw_triangle(lv_layer_t *layer, const lv_draw_triangle_dsc_t *d);
 int32_t lv_obj_get_style_radius(lv_obj_t *o, lv_style_selector_t s);
 
 /* `clip`'s masked fill path (lumilang_style.inc, @req UI-48): the names and
