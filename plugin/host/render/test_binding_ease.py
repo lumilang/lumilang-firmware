@@ -10,8 +10,8 @@ from where the bar is, `"follow"` sweeps a steady period for that period,
 the grey class snaps, sunburst's sixteen eased `levels` run sixteen
 animations for thirty-two lines, an `h` reading an eased name moves, an
 eased sweep, and a shape snapping far from where it was painted, drawn in the
-board's partial bands match a full redraw frame for frame, and a bound `rotate`
-patches and eases. `--print` shows every curve's
+board's partial bands match a full redraw frame for frame, a bound `rotate`
+patches and eases, and points reading an eased entry move through the sweep. `--print` shows every curve's
 sequence.
 
 Frames come from lumilang/render_harness (`--state` array, `--step-ms`, every
@@ -234,6 +234,37 @@ def check_partial_matches_full(tmp):
     return faults
 
 
+def eased_points_doc(ease):
+    """One repeat instance: x from an eased entry, y from a plain one."""
+    v = {"$": "vs", "ease": ease} if ease else {"$": "vs"}
+    shape = {"t": "polygon", "w": 100, "h": 100,
+             "points": [[{"expr": "v"}, {"expr": "y"}], [{"expr": "v+15"}, {"expr": "y"}], [{"expr": "v"}, 40]]}
+    return box_doc("pts", {"t": "repeat", "count": 1, "binding": {"v": v, "y": {"$": "ys"}},
+                           "children": [shape]})
+
+
+def check_eased_points(tmp):
+    """Points reading an eased entry are between their ends mid-sweep and at
+    the target after it, while a plain entry beside them holds."""
+    exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
+    move = ["--state", '{"vs":[10],"ys":[10]}', "--again-state", '{"vs":[70],"ys":[10]}']
+
+    def frame(name, ease, *args):
+        d = Path(tmp) / f"{name}.lumi.json"
+        d.write_text(json.dumps(eased_points_doc(ease)))
+        return render_raw(exe, tmp, name, d, W, H, list(args))
+
+    ease = {"curve": "linear", "ms": MS}
+    start = frame("pts0", None, "--state", '{"vs":[10],"ys":[10]}', "--again-state", '{"vs":[10],"ys":[10]}')
+    end = frame("pts1", None, *move)
+    faults = []
+    if frame("ptsmid", ease, *move, "--tick", str(MS // 2)) in (start, end):
+        faults.append("points reading an eased entry are at one of their ends mid-sweep")
+    if frame("ptsend", ease, *move, "--tick", str(MS + 50)) != end:
+        faults.append("points reading an eased entry are not at the target once the sweep is over")
+    return faults
+
+
 def rotate_doc(rotate, points=((50, 10), (90, 50), (50, 90))):
     return box_doc("turn", {"t": "polygon", "w": 100, "h": 100, "points": [list(p) for p in points],
                             "rotate": rotate})
@@ -282,6 +313,7 @@ def main():
         faults = check_curves(bar, "--print" in sys.argv)
         faults += check_snap_and_retarget(bar) + check_follow(bar) + check_grey_and_slots(tmp)
         faults += check_eased_name_in_h(tmp) + check_partial_matches_full(tmp) + check_rotate(tmp)
+        faults += check_eased_points(tmp)
     print("".join(f"FAIL: {f}\n" for f in faults) + f"binding-ease: {len(faults)} failure(s)")
     return int(bool(faults))
 
