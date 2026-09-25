@@ -369,6 +369,33 @@ static void at_places_a_widget_from_its_box_centre(void)
     }
 }
 
+/* `at` follows its box: placed again when the box's size changes, once per
+ * change, and not when a layout finds the size unchanged. @req UI-51 */
+static void at_follows_its_box_when_resized(void)
+{
+    lumilang_report_t rep;
+    world();
+    render(DOC_AT, "{}", &rep);
+    lv_obj_t *scr = lv_screen_active();
+    lv_obj_t *xy = by_id(scr, "xy");
+    lv_obj_set_size(lv_obj_get_parent(xy), 220, 220);
+    uint32_t before = lumilang_layout_debug_count();
+    lv_obj_update_layout(scr);
+    int32_t x = -1, y = -1;
+    lvmock_align_of(xy, &x, &y);
+    start("a resized box moves its `at` child: [50, 90] is 40% of the new 200 px content");
+    if (x != 0 || y != 80 || lumilang_layout_debug_count() - before != 1) {
+        broke("offset (%d,%d) after %u placement(s), want (0,80) after 1",
+              (int) x, (int) y, (unsigned) (lumilang_layout_debug_count() - before));
+    } else {
+        passed();
+    }
+    lv_obj_update_layout(scr);
+    start("and a layout that finds the size unchanged places nothing");
+    if (lumilang_layout_debug_count() - before != 1) broke("placed again at the same size");
+    else passed();
+}
+
 int main(void)
 {
     lvmock_pool(POOL_TOTAL, 256);
@@ -383,6 +410,7 @@ int main(void)
     a_repeat_binding_name_in_h_survives_a_patch();
     a_repeat_of_two_children_builds_pairs_in_place();
     at_places_a_widget_from_its_box_centre();
+    at_follows_its_box_when_resized();
 
     printf("\nUI-51: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;

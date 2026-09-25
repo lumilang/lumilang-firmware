@@ -36,6 +36,8 @@ struct lv_obj_t {
     uint32_t flags;
     lv_state_t state;
     int32_t w, h, x, y;
+    /* The size lv_obj_update_layout() last announced with LV_EVENT_SIZE_CHANGED. */
+    int32_t laid_w, laid_h;
     int32_t border_width, pad_top, pad_bottom, pad_left, pad_right, pad_row, line_space;
     /* lv_obj_align()'s offset, and whether it was asked for (@req UI-51). */
     int32_t align_x, align_y;
@@ -338,9 +340,22 @@ void lv_obj_remove_style_all(lv_obj_t *o) { (void) o; }
 void lv_obj_invalidate(lv_obj_t *o) { (void) o; }
 void lv_obj_invalidate_area(const lv_obj_t *o, const lv_area_t *a) { (void) o; (void) a; }
 
+/* LVGL's objects start 0x0 and announce each new size once laid out; no
+ * flex/grid runs here, so the new size is simply the one that was set. */
+static void announce_sizes(lv_obj_t *o)
+{
+    if (o->w != o->laid_w || o->h != o->laid_h) {
+        o->laid_w = o->w;
+        o->laid_h = o->h;
+        fire_event(o, LV_EVENT_SIZE_CHANGED, NULL);
+    }
+    for (uint32_t i = 0; i < o->n_kids; i++) announce_sizes(o->kids[i]);
+}
+
 void lv_obj_update_layout(lv_obj_t *o)
 {
     trace("layout #%d", o ? o->serial : 0);
+    if (o) announce_sizes(lv_obj_get_screen(o));
 }
 
 /* ------------------------------------------------------- screens, layers -- */
@@ -431,11 +446,14 @@ void lv_obj_align(lv_obj_t *o, lv_align_t a, int32_t x, int32_t y)
 void lv_obj_center(lv_obj_t *o) { (void) o; }
 
 /* No layout runs here, so a size is what was set and a content box is that
- * size. Anything reading these for a real number is in the wrong suite. */
+ * size inside padding and border. Anything reading these for a real number
+ * is in the wrong suite. */
 int32_t lv_obj_get_width(const lv_obj_t *o)  { return o ? o->w : 0; }
 int32_t lv_obj_get_height(const lv_obj_t *o) { return o ? o->h : 0; }
-int32_t lv_obj_get_content_width(const lv_obj_t *o)  { return o ? o->w : 0; }
-int32_t lv_obj_get_content_height(const lv_obj_t *o) { return o ? o->h : 0; }
+int32_t lv_obj_get_content_width(const lv_obj_t *o)
+{ return o ? o->w - o->pad_left - o->pad_right - 2 * o->border_width : 0; }
+int32_t lv_obj_get_content_height(const lv_obj_t *o)
+{ return o ? o->h - o->pad_top - o->pad_bottom - 2 * o->border_width : 0; }
 
 /* No flex/grid runs here either, so x/y is whatever lv_obj_set_pos() left -
  * 0 unless a test called it, which is also the honest answer for a line's
@@ -446,8 +464,8 @@ void lv_obj_get_coords(const lv_obj_t *o, lv_area_t *coords)
     if (!coords) return;
     coords->x1 = o ? o->x : 0;
     coords->y1 = o ? o->y : 0;
-    coords->x2 = coords->x1 + (o ? o->w : 0);
-    coords->y2 = coords->y1 + (o ? o->h : 0);
+    coords->x2 = coords->x1 + (o ? o->w : 0) - 1;
+    coords->y2 = coords->y1 + (o ? o->h : 0) - 1;
 }
 
 void lv_obj_set_flex_flow(lv_obj_t *o, lv_flex_flow_t f) { (void) o; (void) f; }
@@ -735,11 +753,7 @@ void lvmock_fire_draw(lv_obj_t *o)
 
 int lvmock_line_draws(void) { return s_n_line_draws; }
 
-/* @req UI-43 - see lv_mock.h's own comment: fires every LV_EVENT_SIZE_CHANGED
- * handler on `o`, no draw involved. `layer`/`user_data` mean nothing to this
- * event (line_pt_expr_resize_cb() reads the live box via
- * lv_obj_get_coords(), not the event struct), so the same NULL-safe shape as
- * every other lvmock event firer is enough. */
+/* lv_mock.h says what this stands in for. */
 void lvmock_fire_size_changed(lv_obj_t *o)
 {
     if (!o) return;

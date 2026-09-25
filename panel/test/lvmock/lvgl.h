@@ -255,6 +255,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_OBJ_FLAG_SCROLL_ONE      (1u << 7)
 #define LV_OBJ_FLAG_SCROLL_CHAIN    (1u << 8)
 #define LV_OBJ_FLAG_IGNORE_LAYOUT   (1u << 10)
+#define LV_OBJ_FLAG_FLOATING        (1u << 11)
 #define LV_OBJ_FLAG_USER_1          (1u << 19)
 #define LV_OBJ_FLAG_USER_2          (1u << 20)
 /* @req UI-48 - `clip`'s own per-object marker, real LVGL's own free-for-use

@@ -1085,10 +1085,8 @@ static void an_unchanged_document_is_not_rebuilt(void)
 }
 
 /* @req UI-43 (#6) - a `vh`-only point (no `tick`, no named state) has no
- * trigger but the box-resize one; lv_obj_set_size() +
- * lvmock_fire_size_changed() stand in for a real layout pass, the same
- * explicit-fire shape lvmock_fire_draw() already is for LV_EVENT_DRAW_MAIN
- * (lvmock runs no flex/grid engine of its own). */
+ * trigger but its box's size; lv_obj_set_size() stands in for a real layout
+ * pass (lvmock runs no flex/grid engine of its own). */
 static void a_geometry_only_points_expr_moves_when_its_box_is_resized(void)
 {
     lumilang_report_t rep;
@@ -1102,28 +1100,47 @@ static void a_geometry_only_points_expr_moves_when_its_box_is_resized(void)
     lv_obj_t *box = lv_obj_get_child(lv_screen_active(), 0);
     lv_obj_t *line = lv_obj_get_child(box, 0);
 
-    /* The real device's own FIRST LV_EVENT_SIZE_CHANGED fires synchronously
-     * inside build_screen(), before the new document's state is committed
-     * (lumilang.c's own adopt_screen()) - deliberately swallowed rather than
-     * evaluated (line_draw_t's own pt_expr_seed_w/h comment). Mirrored here
-     * so this test exercises the real trigger shape, not a version with
-     * that hazard designed away. */
-    lvmock_fire_size_changed(line);
-
     lvmock_fire_draw(line);
     ok_eq(lvmock_line_draws(), 1, "one segment drawn before the resize");
     int32_t y_before = lvmock_line_draw(0)->p2.y;
-    ok_eq((long) y_before, 10, "20vh of a 50px-tall box is 10px, seeded at build");
+    ok_eq((long) y_before, 10, "20vh of a 50px-tall box is 10px");
 
     lv_obj_set_size(line, 100, 100);
-    lvmock_fire_size_changed(line);
-
     lvmock_fire_draw(line);
     ok_eq(lvmock_line_draws(), 1, "one segment drawn after the resize");
     int32_t y_after = lvmock_line_draw(0)->p2.y;
     ok_eq((long) y_after, 20, "20vh of the box's NEW 100px height is 20px - "
-                             "the point re-evaluated off LV_EVENT_SIZE_CHANGED "
-                             "alone, no tick, no named state");
+                             "the point re-evaluated off the new size alone, "
+                             "no tick, no named state");
+}
+
+/* @req UI-50 - a shape is laid out once per size of its box: never at build,
+ * once when first drawn, not again at that size however often it draws or
+ * LVGL announces a size, and once more when the size changes. */
+static void a_shape_is_laid_out_once_per_size(void)
+{
+    lumilang_report_t rep;
+    world(480, 320, 150, "rect");
+    const char *doc =
+        "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"w\":100,\"h\":100,\"children\":["
+        "{\"t\":\"line\",\"id\":\"pg\",\"w\":100,\"h\":50,"
+        "\"points\":[[0,0],[100,0],{\"radius\":50,\"angle\":90}],\"rotate\":0}]}}";
+    uint32_t before = lumilang_layout_debug_count();
+    ok_eq(lumilang_render(doc, NULL, &rep), ESP_OK, "a turned line renders");
+    lv_obj_t *pg = lv_obj_get_child(lv_obj_get_child(lv_screen_active(), 0), 0);
+    ok_eq((long) (lumilang_layout_debug_count() - before), 0, "the build lays nothing out");
+    lvmock_fire_draw(pg);
+    lvmock_fire_draw(pg);
+    lvmock_fire_size_changed(pg);
+    ok_eq((long) (lumilang_layout_debug_count() - before), 1, "two draws at one size lay it out once");
+    ok(lvmock_line_draws() == 2 && lvmock_line_draw(1)->p2.y == 50,
+       "against the box as laid out: 100% of 50px");
+    lv_obj_set_size(pg, 100, 80);
+    lvmock_fire_draw(pg);
+    lvmock_fire_draw(pg);
+    ok_eq((long) (lumilang_layout_debug_count() - before), 2, "a new size lays it out once more");
+    ok(lvmock_line_draws() == 2 && lvmock_line_draw(1)->p2.y == 80,
+       "and the polar point follows the new height");
 }
 
 /* ============================================= a state change is patched == */
@@ -1427,6 +1444,7 @@ int main(void)
     a_refusal_that_cannot_be_undone_says_so();
     an_unchanged_document_is_not_rebuilt();
     a_geometry_only_points_expr_moves_when_its_box_is_resized();
+    a_shape_is_laid_out_once_per_size();
     the_document_goes_when_the_screen_does();
     the_style_refresh_switch_is_left_on();
     a_patched_render_charges_the_pool_nothing();

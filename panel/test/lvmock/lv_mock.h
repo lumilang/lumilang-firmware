@@ -184,12 +184,9 @@ const char *lvmock_class(const lv_obj_t *o);
 void lvmock_fire_draw(lv_obj_t *o);
 int  lvmock_line_draws(void);
 
-/* @req UI-43 - fires every LV_EVENT_SIZE_CHANGED handler registered on `o`,
- * the "LVGL noticed this object was resized" signal
- * line_pt_expr_resize_cb() (lumilang_style.inc) listens for. A test sets a new
- * size with lv_obj_set_size() first (nothing here runs a layout pass to do
- * it automatically) and then calls this - the same explicit-fire shape
- * lvmock_fire_draw() already is for LV_EVENT_DRAW_MAIN. */
+/* Fires every LV_EVENT_SIZE_CHANGED handler registered on `o`, the "LVGL
+ * noticed this object was resized" signal; lv_obj_update_layout() sends it
+ * too, once per object whose size changed since it last did. */
 void lvmock_fire_size_changed(lv_obj_t *o);
 const lv_draw_line_dsc_t *lvmock_line_draw(int i);
 

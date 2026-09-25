@@ -525,16 +525,12 @@ static void a_line_draws_its_points_and_style(void)
     const lv_draw_line_dsc_t *d1 = lvmock_line_draw(1);
     ok(d1 && d1->width == 9, "line_w reaches the second segment too, not only the first");
 
-    /* `w`/`h` left as LVGL's fill/hug sentinel: build_line_points() must
-     * refuse rather than compute against the raw sentinel int. */
+    /* A `fill` box resolves only when laid out, which this tier does not do. @req UI-50 */
     ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
                  "{\"t\":\"line\",\"id\":\"ln\",\"w\":\"fill\",\"h\":10,"
                  "\"points\":[[0,0],[100,100]]}]}}", NULL),
-          ESP_OK, "a line whose own width is 'fill' renders (the document, not the stroke)");
-    ln = by_id(probe, "ln");
-    lvmock_fire_draw(ln);
-    ok_eq(lvmock_line_draws(), 0, "and draws nothing rather than a garbage segment");
-    ok_eq(g_rep.ignored_props, 1, "reported, not silent");
+          ESP_OK, "a line whose own width is 'fill' renders");
+    ok_eq(g_rep.ignored_props, 0, "and is not refused: its points wait for the laid-out box");
 
     ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
                  "\"w\":10,\"h\":10,\"points\":[[0,0]]}}", NULL), ESP_OK,
