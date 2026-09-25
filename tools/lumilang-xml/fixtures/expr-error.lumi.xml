@@ -1,0 +1,5 @@
+<lumilang version="1" id="expr_error">
+  <col>
+    <box h="{= rail &lt; 10 ? 3px : rail}"/>
+  </col>
+</lumilang>

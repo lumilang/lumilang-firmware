@@ -1,0 +1,9 @@
+{
+  "name": "lumilang-xml",
+  "private": true,
+  "type": "module",
+  "description": "LumiLang's XML form (WEB-13). Pinned exact, installed with npm ci --prefix tools/lumilang-xml; \"type\": \"module\" keeps these files .js, which complexcheck.py reads.",
+  "dependencies": {
+    "@xml-tools/parser": "1.0.11"
+  }
+}
