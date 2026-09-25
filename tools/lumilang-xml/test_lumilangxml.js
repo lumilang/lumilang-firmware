@@ -134,7 +134,7 @@ ok(half.errors.length > 0 && half.root?.kids[0]?.tag === "col" && half.root.kids
 /* --------------------------------------------------------- diagnostics --- */
 
 /* lumilang-lsp's own diagnose(), with offsets for positions: the JSON ranges it publishes. */
-const jsonDiagnostics = (text) => diagnose({ getText: () => text, positionAt: (o) => o });
+const jsonDiagnostics = (text) => diagnose({ uri: "file:///t.lumi.json", getText: () => text, positionAt: (o) => o });
 
 function onXml(fixture) {
   const xml = jsonToXml(JSON.parse(read(`tools/lumilang-lsp/fixtures/${fixture}`)));
@@ -149,27 +149,19 @@ ok(!!txet && txet.range.start === idx(u.xml, "txet="), `an unknown property land
 
 const d = onXml("duplicate-id.lumi.json");
 const again = d.mapped.find((x) => /already used/.test(x.message));
-const second = idx(d.xml, "<label", idx(d.xml, "<label") + 1);
-ok(!!again && again.range.start === second && d.xml.slice(again.range.end - 8, again.range.end) === "</label>",
-  `a walker-path message (root/1) covers the second <label> element (${again?.range.start}..${again?.range.end})`);
+const second = idx(d.xml, 'id="a"', idx(d.xml, 'id="a"') + 1) + 4;
+ok(!!again && again.range.start === second && again.range.end === second + 1,
+  `a duplicate id lands on the second id's value (${again?.range.start}..${again?.range.end}, want ${second})`);
 
 const c = onXml("complete.lumi.json");
 ok(c.mapped.length === 0, "a clean LSP fixture maps to no error");
 
-/* An expression error at a character: lumilangcheck names the position, the LSP's JSON range points there. */
-const exprXml = readFileSync(`${HERE}fixtures/expr-error.lumi.xml`, "utf8");
-const exprConv = xmlToJson(exprXml);
-const bogus = jsonDiagnostics(exprConv.text).find((x) => /unknown unit suffix at position (\d+)/.test(x.message));
-ok(!!bogus, `lumilangcheck refuses the expression (${bogus?.message})`);
-const pos = Number(/position (\d+)/.exec(bogus?.message || "position 0")[1]);
-const jsonExpr = exprConv.jsonMap.get("/root/children/0/h/expr");
-const at = jsonExpr.value[0] + 1 + pos;
-const [mapped] = mapDiagnostics(exprConv, [{ ...bogus, range: { start: at, end: at + 3 } }]);
-const want = idx(exprXml, "3px");
-ok(mapped.range.start === want && mapped.range.end === want + 3,
-  `... and the error lands on 3px inside the XML attribute (${mapped.range.start}..${mapped.range.end}, want ${want}..${want + 3})`);
-const naive = exprConv.map.get("/root/children/0/h/expr").value[0] + pos;
-ok(naive !== want, `... where counting characters without the entities would miss (${naive})`);
+const e = onXml("expr-error.lumi.json");
+const on = (re) => { const x = e.mapped.find((m) => re.test(m.message)); return x && e.xml.slice(x.range.start, x.range.end); };
+ok(on(/unknown operator '&&'/) === "&amp;&amp;", `an expression error after entities lands on them in the attribute (${JSON.stringify(on(/unknown operator/))})`);
+ok(on(/unknown function 'cso'/) === "cso", `an unknown function lands on its name inside {= } (${JSON.stringify(on(/unknown function/))})`);
+ok(e.mapped.filter((m) => /unexpected character '\}'/.test(m.message)).every((m) => e.xml[m.range.start] === "}" && e.xml[m.range.start - 1] === " "),
+  "an error inside a quoted expr lands on its character");
 
 ok(printJson({ a: "é\"\n😀" }).text === JSON.stringify({ a: "é\"\n😀" }, null, 2), "printJson escapes as JSON.stringify does");
 

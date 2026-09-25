@@ -4,12 +4,13 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
   createProtocolConnection, StreamMessageReader, StreamMessageWriter,
 } from "vscode-languageserver/node";
+import { jsonToXml, xmlToJson } from "../lumilang-xml/lumilangxml.js";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log("usage: node tools/lumilang-lsp/test_lsp.mjs [--write-tokens]\n"
     + "Speaks LSP to server.js --stdio: each diagnostic and quick fix on its tools/lumilang-lsp/fixtures file,\n"
     + "with exact ranges; completion, hover content, colours and symbols; no error on any lumilang/examples\n"
-    + "document; tokens.js equal to `python3 lumilang/theme.py json`. Exit 1 on a failure.\n"
+    + "document; the same over LumiLang XML (WEB-13); tokens.js equal to `python3 lumilang/theme.py json`. Exit 1 on a failure.\n"
     + "--write-tokens rewrites tokens.js from theme.py instead, and exits.");
   process.exit(0);
 }
@@ -70,6 +71,13 @@ async function open(text, uri = `file:///test/${++seq}.lumi.json`) {
   conn.sendNotification("textDocument/didOpen", { textDocument: { uri, languageId: "json", version: 1, text } });
   return { uri, text, diagnostics: await got };
 }
+async function openXml(text) {
+  const uri = `file:///test/${++seq}.lumi.xml`;
+  const got = next(uri);
+  conn.sendNotification("textDocument/didOpen", { textDocument: { uri, languageId: "xml", version: 1, text } });
+  return { uri, text, diagnostics: await got };
+}
+const xmlOf = (name) => jsonToXml(JSON.parse(fixture(name)));
 async function tell(doc, context) {
   const got = next(doc.uri);
   conn.sendNotification("lumilang/context", { uri: doc.uri, ...context });
@@ -279,6 +287,51 @@ ok(colours.length === 3 && bg && hex(bg.color) === tokens.themes.hearth.dark.sur
 const syms = await ask("textDocument/documentSymbol", dup);
 const tree = (s) => s.map((x) => `${x.name}(${(x.children || []).length ? tree(x.children) : ""})`).join(" ");
 ok(tree(syms) === "box(a() a())", `symbols are the node tree by id, else t: ${tree(syms)}`);
+
+/* --------------------------------------------------------- LumiLang XML --- */
+
+const xProp = await openXml(xmlOf("unknown-property.lumi.json"));
+const xTxet = expect(xProp, /"txet" is not a property/, rangeOf(xProp.text, "txet"), ERROR, "XML: an unknown property is marked on its attribute name");
+const xFix = (await fixes(xProp, xTxet)).find((a) => a.title === 'Change to "text"');
+const xFixed = xFix && applied(xProp.text, xFix.edit.changes[xProp.uri]);
+ok(!!xFixed && xmlToJson(xFixed).json.root.children[1].text === "typo", "XML: its quick fix renames the attribute, and the XML still converts");
+const xUnused = await openXml(xmlOf("unused-style.lumi.json"));
+const xSpare = xUnused.diagnostics.find((x) => /never used/.test(x.message));
+const xAll = xSpare ? await fixes(xUnused, xSpare) : [];
+ok(!!xSpare && xAll.every((a) => { try { return !!xmlToJson(applied(xUnused.text, a.edit.changes[xUnused.uri])); } catch { return false; } }),
+  `XML: no quick fix offered leaves XML that does not convert (${xAll.map((a) => a.title).join(", ") || "none offered"})`);
+const xEx = await openXml(xmlOf("expr-error.lumi.json"));
+expect(xEx, /^unknown function 'cso'$/, rangeOf(xEx.text, "cso"), ERROR, "XML: an expression error is marked inside the attribute");
+expect(xEx, /unknown operator '&&'/, rangeOf(xEx.text, "&amp;&amp;"), ERROR, "XML: ... on its characters, entities and all");
+const xSyn = await openXml('<lumilang version="1" id="x">\n  <box>\n</lumilang>\n');
+ok(xSyn.diagnostics.length === 1 && xSyn.diagnostics[0].source === "xml" && same(xSyn.diagnostics[0].range.start, { line: 2, character: 0 }),
+  `XML: a syntax error is reported at its XML position, lumilangcheck not run (${show(xSyn.diagnostics[0]?.range)})`);
+const xClean = await openXml(jsonToXml(JSON.parse(readFileSync(`${EXAMPLES}heatpump/heatpump.lumi.json`, "utf8"))));
+ok(xClean.diagnostics.filter((x) => x.severity === ERROR).length === 0, "XML: a worked example converts with no error");
+
+const xComp = await openXml('<lumilang version="1" id="c">\n  <col>\n    <label overflow="" class="" />\n    <\n  </col>\n  <styles><style name="card"/></styles>\n</lumilang>\n');
+const xAt = async (needle, shift) => completeAt(xComp, needle, shift);
+const xAttrs = await xAt("<label ", 7);
+ok(xAttrs.includes("text") && xAttrs.includes("class") && !xAttrs.includes("value") && !xAttrs.includes("t"),
+  `XML: completion in a start tag offers that node's attributes (${xAttrs.length} offered)`);
+const xTags = await xAt("    <\n", 5);
+ok(["box", "label", "repeat"].every((t) => xTags.includes(t)), `XML: completion after < offers the node elements (${xTags.slice(0, 5).join(" ")}…)`);
+const xEnum = await xAt('overflow="', 10);
+ok(["ellipsis", "clip", "wrap"].every((v) => xEnum.includes(v)), `XML: completion in an attribute value offers its enum (${xEnum.join(" ")})`);
+const xClass = await xAt('class="', 7);
+ok(xClass.includes("card"), `XML: completion in class offers the document's styles (${xClass.join(" ")})`);
+
+const xHov = await tell(await openXml(jsonToXml(JSON.parse(hov.text))), { state: { level: 42 }, board: { dpi: 254 }, theme: { dir: "hearth", mode: "dark" } });
+const xHoverAt = async (needle, shift = 1) => (await ask("textDocument/hover", xHov, { position: pos(xHov.text, xHov.text.indexOf(needle) + shift) }))?.contents.value || "";
+ok((await xHoverAt("ease_out")) === (await hoverAt('"ease_out"')), "XML: hover on a value is the JSON server's own (a curve)");
+ok((await xHoverAt("surface2")) === (await hoverAt('"surface2"')), "XML: ... and a colour token");
+const xStill = await ask("textDocument/hover", xComp, { position: pos(xComp.text, xComp.text.indexOf("<label") + 2) });
+ok(/<label>/.test(xStill?.contents.value || "") && /`overflow`/.test(xStill?.contents.value || "") && !/`value`/.test(xStill?.contents.value || ""),
+  "XML: hover on an element name lists the attributes that node kind takes");
+const xColours = await ask("textDocument/documentColor", xHov);
+ok(xColours.some((c) => same(c.range, rangeOf(xHov.text, "surface2"))), "XML: colour swatches sit on the attribute value");
+const xSyms = await ask("textDocument/documentSymbol", await openXml(xmlOf("duplicate-id.lumi.json")));
+ok(tree(xSyms) === "box(a() a())", `XML: symbols are the same node tree: ${tree(xSyms)}`);
 
 conn.dispose();
 child.kill();
