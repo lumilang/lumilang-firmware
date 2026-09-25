@@ -429,6 +429,35 @@ static void an_expr_bound_height_with_no_state_value_uses_min_both_times(void)
         "for an unresolved name in an expr-arm bound height");
 }
 
+/* A full patch table (LUMILANG_FAST_ENTRIES labels) plus one shape: a constant
+ * `rotate` takes no entry and the table still patches; a bound one overflows
+ * it and the document rebuilds. @req UI-50 */
+static bool rotate_rebuilds(const char *rotate)
+{
+    char doc[2048];
+    int n = snprintf(doc, sizeof doc, "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":[");
+    for (int i = 0; i < 32; i++)
+        n += snprintf(doc + n, sizeof doc - (size_t) n, "{\"t\":\"label\",\"text\":{\"$\":\"t\"}},");
+    snprintf(doc + n, sizeof doc - (size_t) n,
+             "{\"t\":\"polygon\",\"w\":40,\"h\":40,\"points\":[[50,10],[90,50],[50,90]],"
+             "\"rotate\":%s}]}}", rotate);
+    lumilang_report_t rep;
+    world();
+    lumilang_render(doc, "{\"t\":\"a\",\"a\":0}", &rep);
+    render_t r = render(doc, "{\"t\":\"b\",\"a\":90}", &rep);
+    return rebuilt(&r);
+}
+
+static void a_constant_rotate_takes_no_patch_entry(void)
+{
+    start("a constant `rotate` takes no patch entry");
+    if (rotate_rebuilds("22.5")) broke("a full table plus a constant rotate rebuilt: it took an entry");
+    else passed();
+    start("and a bound one takes one");
+    if (!rotate_rebuilds("{\"$\":\"a\"}")) broke("a full table plus a bound rotate still patched");
+    else passed();
+}
+
 /* ========================================================================== */
 
 int main(void)
@@ -448,6 +477,7 @@ int main(void)
     a_bound_height_with_no_state_value_uses_min_both_times();
     an_expr_bound_height_patches_without_rebuilding();
     an_expr_bound_height_with_no_state_value_uses_min_both_times();
+    a_constant_rotate_takes_no_patch_entry();
 
     printf("\nDEV-3: %d check(s), %d failure(s)\n", checks, fails);
     if (fails) {

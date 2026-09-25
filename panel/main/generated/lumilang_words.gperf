@@ -121,13 +121,11 @@ scale_major_every, LUMIK_SCALE_MAJOR_EVERY, LUMIVV_FREE, 0x00000000u
 scale_angle, LUMIK_SCALE_ANGLE, LUMIVV_FREE, 0x00000000u
 scale_rotation, LUMIK_SCALE_ROTATION, LUMIVV_FREE, 0x00000000u
 points, LUMIK_POINTS, LUMIVV_FREE, 0x00000000u
+rotate, LUMIK_ROTATE, LUMIVV_FREE, 0x00000000u
 needle, LUMIK_NEEDLE, LUMIVV_FREE, 0x00000000u
 ticks, LUMIK_TICKS, LUMIVV_FREE, 0x00000000u
 route, LUMIK_ROUTE, LUMIVV_FREE, 0x00000000u
 trend, LUMIK_TREND, LUMIVV_FREE, 0x00000000u
-x, LUMIK_X, LUMIVV_X, 0x00010000u
-y, LUMIK_Y, LUMIVV_Y, 0x00010000u
-period, LUMIK_PERIOD, LUMIVV_FREE, 0x00000000u
 length, LUMIK_LENGTH, LUMIVV_FREE, 0x00000000u
 from, LUMIK_FROM, LUMIVV_FREE, 0x00000000u
 to, LUMIK_TO, LUMIVV_FREE, 0x00000000u
@@ -138,6 +136,10 @@ then, LUMIK_THEN, LUMIVV_FREE, 0x00000000u
 else, LUMIK_ELSE, LUMIVV_FREE, 0x00000000u
 prop, LUMIK_PROP, LUMIVV_FREE, 0x00000000u
 kind, LUMIK_KIND, LUMIVV_FREE, 0x00000000u
+x, LUMIK_X, LUMIVV_X, 0x00010000u
+y, LUMIK_Y, LUMIVV_Y, 0x00010000u
+angle, LUMIK_ANGLE, LUMIVV_FREE, 0x00000000u
+period, LUMIK_PERIOD, LUMIVV_FREE, 0x00000000u
 top, LUMIK_UNKNOWN, LUMIVV_TOP, 0x00000004u
 bottom, LUMIK_UNKNOWN, LUMIVV_BOTTOM, 0x00000004u
 center, LUMIK_UNKNOWN, LUMIVV_CENTER, 0x00006004u
@@ -211,6 +213,7 @@ slider, LUMIK_UNKNOWN, LUMIVV_SLIDER, 0x00040000u
 toggle, LUMIK_UNKNOWN, LUMIVV_TOGGLE, 0x00040000u
 scale, LUMIK_UNKNOWN, LUMIVV_SCALE, 0x00040000u
 line, LUMIK_UNKNOWN, LUMIVV_LINE, 0x00040000u
+polygon, LUMIK_UNKNOWN, LUMIVV_POLYGON, 0x00040000u
 exclude, LUMIK_UNKNOWN, LUMIVV_EXCLUDE, 0x00080000u
 page, LUMIK_UNKNOWN, LUMIVV_PAGE, 0x00008000u
 round_inner, LUMIK_UNKNOWN, LUMIVV_ROUND_INNER, 0x00100000u
@@ -327,13 +330,11 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_SCALE_ANGLE] = "scale_angle",
     [LUMIK_SCALE_ROTATION] = "scale_rotation",
     [LUMIK_POINTS] = "points",
+    [LUMIK_ROTATE] = "rotate",
     [LUMIK_NEEDLE] = "needle",
     [LUMIK_TICKS] = "ticks",
     [LUMIK_ROUTE] = "route",
     [LUMIK_TREND] = "trend",
-    [LUMIK_X] = "x",
-    [LUMIK_Y] = "y",
-    [LUMIK_PERIOD] = "period",
     [LUMIK_LENGTH] = "length",
     [LUMIK_FROM] = "from",
     [LUMIK_TO] = "to",
@@ -344,6 +345,10 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_ELSE] = "else",
     [LUMIK_PROP] = "prop",
     [LUMIK_KIND] = "kind",
+    [LUMIK_X] = "x",
+    [LUMIK_Y] = "y",
+    [LUMIK_ANGLE] = "angle",
+    [LUMIK_PERIOD] = "period",
 };
 
 /* The schema's own spelling of each value word. The renderer
@@ -433,6 +438,7 @@ static const char *const lumilang_value_names[LUMIVV__COUNT] = {
     [LUMIVV_TOGGLE] = "toggle",
     [LUMIVV_SCALE] = "scale",
     [LUMIVV_LINE] = "line",
+    [LUMIVV_POLYGON] = "polygon",
     [LUMIVV_ROUND] = "round",
     [LUMIVV_COMPACT] = "compact",
     [LUMIVV_REGULAR] = "regular",
@@ -564,13 +570,11 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_SCALE_ANGLE] = 0,
     [LUMIK_SCALE_ROTATION] = 0,
     [LUMIK_POINTS] = 0,
+    [LUMIK_ROTATE] = 0,
     [LUMIK_NEEDLE] = 0,
     [LUMIK_TICKS] = 0,
     [LUMIK_ROUTE] = 0,
     [LUMIK_TREND] = 0,
-    [LUMIK_X] = 0,
-    [LUMIK_Y] = 0,
-    [LUMIK_PERIOD] = 0,
     [LUMIK_LENGTH] = 0,
     [LUMIK_FROM] = 1,
     [LUMIK_TO] = 1,
@@ -581,6 +585,10 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_ELSE] = 1,
     [LUMIK_PROP] = 22,
     [LUMIK_KIND] = 23,
+    [LUMIK_X] = 0,
+    [LUMIK_Y] = 0,
+    [LUMIK_ANGLE] = 0,
+    [LUMIK_PERIOD] = 0,
 };
 
 /* Which non-word value syntaxes each key admits. */

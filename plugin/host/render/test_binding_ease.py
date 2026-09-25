@@ -8,9 +8,10 @@ every 25 ms: the fill's right edge, calibrated against two plain renders,
 is the value on screen. Also: no `ease` snaps, a retarget mid-sweep goes on
 from where the bar is, `"follow"` sweeps a steady period for that period,
 the grey class snaps, sunburst's sixteen eased `levels` run sixteen
-animations for thirty-two lines, an `h` reading an eased name moves, and an
+animations for thirty-two lines, an `h` reading an eased name moves, an
 eased sweep drawn in the board's partial bands matches a full redraw frame for
-frame. `--print` shows every curve's sequence.
+frame, and a bound `rotate` patches and eases. `--print` shows every curve's
+sequence.
 
 Frames come from lumilang/render_harness (`--state` array, `--step-ms`, every
 step applied before the clock reaches `--tick`), which this test does not
@@ -217,6 +218,47 @@ def check_partial_matches_full(tmp):
     return faults
 
 
+def rotate_doc(rotate, points=((50, 10), (90, 50), (50, 90))):
+    shape = {"t": "polygon", "w": 100, "h": 100, "points": [list(p) for p in points],
+             "rotate": rotate}
+    return {"lumilang": 1, "id": "turn", "root": {"t": "box", "w": 100, "h": 100, "children": [shape]}}
+
+
+def check_rotate(tmp):
+    """A bound `rotate` patches without a rebuild, an eased one is between its
+    ends mid-sweep, and 90 degrees is the points turned clockwise. @req UI-50"""
+    exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
+    move = ["--state", '{"a":0}', "--again-state", '{"a":90}']
+
+    def doc(name, rotate, **kw):
+        p = Path(tmp) / f"{name}.lumi.json"
+        p.write_text(json.dumps(rotate_doc(rotate, **kw)))
+        return p
+
+    def frame(name, rotate, *args, **kw):
+        return render_raw(exe, tmp, name, doc(name, rotate, **kw), W, H, list(args))
+
+    at0, at90 = frame("rot0", 0), frame("rot90", 90)
+    faults = []
+    if at90 != frame("rotturned", 0, points=((90, 50), (50, 90), (10, 50))):
+        faults.append("rotate: 90 is not the points turned 90 degrees clockwise about the centre")
+    # A patch measures the box as x2 - x1, one less than the build: compare patched with patched.
+    patched90 = frame("rotpatched", 90, "--state", '{"z":0}', "--again-state", '{"z":1}',
+                      points=(({"expr": "50+z*0"}, 10), (90, 50), (50, 90)))
+    if frame("rotbound", {"$": "a"}, *move, "--tick", "1") != patched90:
+        faults.append("a bound rotate did not move to 90 on a new state")
+    done = run([str(exe), "--no-tree", "--size", f"{W}x{H}", "--doc", str(doc("rotdoc", {"$": "a"}))]
+               + move, capture_output=True, text=True)
+    if '"rebuilt":false' not in done.stdout:
+        faults.append(f"a bound rotate rebuilt the tree on a state change: {done.stdout[-200:]}")
+    eased = {"$": "a", "ease": {"curve": "linear", "ms": MS}}
+    if frame("rotmid", eased, *move, "--tick", str(MS // 2)) in (at0, at90):
+        faults.append("an eased rotate is at one of its ends mid-sweep")
+    if frame("rotend", eased, *move, "--tick", str(MS + 50)) != patched90:
+        faults.append("an eased rotate is not at 90 once its sweep is over")
+    return faults
+
+
 def main():
     if not HARNESS.exists():
         sys.exit(f"build {HARNESS.name} first: python3 lumilang/render_harness/build.py")
@@ -224,7 +266,7 @@ def main():
         bar = Bar(tmp)
         faults = check_curves(bar, "--print" in sys.argv)
         faults += check_snap_and_retarget(bar) + check_follow(bar) + check_grey_and_slots(tmp)
-        faults += check_eased_name_in_h(tmp) + check_partial_matches_full(tmp)
+        faults += check_eased_name_in_h(tmp) + check_partial_matches_full(tmp) + check_rotate(tmp)
     print("".join(f"FAIL: {f}\n" for f in faults) + f"binding-ease: {len(faults)} failure(s)")
     return int(bool(faults))
 
