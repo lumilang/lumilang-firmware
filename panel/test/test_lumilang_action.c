@@ -336,15 +336,9 @@ static void a_set_action_is_refused_and_counted(void)
     ok_eq(g_rep.ignored_props, 1, "and that is counted too");
 }
 
-/* The nav pool is a fixed LUMILANG_NAV_VERBS per render, and a document past it
- * is told rather than quietly given somebody else's verb. The bound is 16; the
- * seventeenth is the one this asks about.
- *
- * The bound is not written into the assertion as a number twice: the test
- * builds seventeen and counts how many carry their OWN verb, so the day the
- * bound moves this fails saying how many fitted rather than with an arithmetic
- * mismatch somewhere else. */
-static void the_nav_pool_has_a_stated_bound(void)
+/* A `nav` verb lives in the document's arena, sized for every one it names:
+ * seventeen buttons, once past the old 16-slot pool, each carry their OWN verb. */
+static void every_nav_carries_its_own_verb(void)
 {
     world();
 
@@ -369,10 +363,8 @@ static void the_nav_pool_has_a_stated_bound(void)
         const char *v = tap_of(by_id(probe, id));
         if (v && !strcmp(v, want)) carried++;
     }
-    ok_eq(carried, 16, "sixteen of them carry their own verb");
-    ok_null(tap_of(by_id(probe, "b16")),
-            "and the seventeenth carries none, rather than another's");
-    ok_eq(g_rep.ignored_props, 1, "the one that did not fit is counted");
+    ok_eq(carried, 17, "all seventeen carry their own verb");
+    ok_eq(g_rep.ignored_props, 0, "and none is reported unread");
 }
 
 /* lumilang_action.inc: "a BOUND `emit` is copied and hung on the widget - which
@@ -923,7 +915,7 @@ int main(void)
     a_note_travels_to_the_widget();
     a_nav_becomes_a_prefixed_verb();
     a_set_action_is_refused_and_counted();
-    the_nav_pool_has_a_stated_bound();
+    every_nav_carries_its_own_verb();
     a_bound_emit_is_the_state_s_string();
     a_name_is_stored_once();
     an_unread_property_is_counted_and_named();

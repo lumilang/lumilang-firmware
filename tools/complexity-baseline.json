@@ -624,17 +624,9 @@
    18,
    25
   ],
-  "tools/lumilanggen.py::emit_gperf": [
-   13,
-   107
-  ],
   "tools/lumilanggen.py::emit_value": [
    18,
    138
-  ],
-  "tools/lumilanggen.py::selftest": [
-   12,
-   109
   ],
   "tools/heaptrace.py::_report": [
    25,
@@ -785,6 +777,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 6513,
+ "measured": 6515,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

@@ -40,37 +40,22 @@ BLD = ROOT / "panel" / "main" / "lumilang_build.inc"
 # (label, [(file, old, new), ...])
 MUTATIONS = [
     ("the tap verb is found by which callback is registered", [
-        (ACT, "        if (cb == on_tap && tap) *tap = verb;",
-              "        if (cb == on_change && tap) *tap = verb;")]),
+        (ACT, "    if (tap) *tap = event_user_data(obj, on_tap);",
+              "    if (tap) *tap = event_user_data(obj, on_change);")]),
     ("a node carrying a verb is made clickable", [
-        (BLD, "        if (tap || hold) {", "        if (0 && (tap || hold)) {")]),
+        (BLD, "    if (tap || hold) {", "    if (0 && (tap || hold)) {")]),
     # The negatives: a reader that invented an answer would pass every "carries
     # none" check in the suite, so each fallback is made to lie in turn.
     ("lumilang_node_verbs() does not invent a verb", [
-        (ACT, "    if (tap) *tap = NULL;\n    if (change) *change = NULL;",
-              '    if (tap) *tap = "stray";\n    if (change) *change = "stray";')]),
+        (ACT, "    if (tap) *tap = event_user_data(obj, on_tap);\n"
+              "    if (change) *change = event_user_data(obj, on_change);",
+              '    (void) obj;\n    if (tap) *tap = "stray";\n    if (change) *change = "stray";')]),
     ("lumilang_node_hold_verb() does not invent one", [
-        (ACT, "        if (d && lv_event_dsc_get_cb(d) == on_hold) {\n"
-              "            return (const char *) lv_event_dsc_get_user_data(d);\n"
-              "        }\n"
-              "    }\n"
-              "    return NULL;",
-              "        if (d && lv_event_dsc_get_cb(d) == on_hold) {\n"
-              "            return (const char *) lv_event_dsc_get_user_data(d);\n"
-              "        }\n"
-              "    }\n"
-              '    return "stray";')]),
+        (ACT, "    return event_user_data(obj, on_hold);",
+              '    return event_user_data(obj, on_hold) ? event_user_data(obj, on_hold) : "stray";')]),
     ("lumilang_node_note() does not invent one", [
-        (ACT, "        if (d && lv_event_dsc_get_cb(d) == note_carrier) {\n"
-              "            return (const char *) lv_event_dsc_get_user_data(d);\n"
-              "        }\n"
-              "    }\n"
-              "    return NULL;",
-              "        if (d && lv_event_dsc_get_cb(d) == note_carrier) {\n"
-              "            return (const char *) lv_event_dsc_get_user_data(d);\n"
-              "        }\n"
-              "    }\n"
-              '    return "stray";')]),
+        (ACT, "    return event_user_data(obj, note_carrier);",
+              '    return event_user_data(obj, note_carrier) ? event_user_data(obj, note_carrier) : "stray";')]),
     ("a `set` that emitted anything would be caught", [
         (ACT, "    if (lumiv_ok(lumiv_get(act, LUMIK_SET))) {",
               '    if (lumiv_ok(lumiv_get(act, LUMIK_SET))) return "stray";\n'
@@ -83,24 +68,25 @@ MUTATIONS = [
               "        c->rep->ignored_props++;\n"
               '        return "stray";')]),
     ("a nav that reported itself unread would be caught", [
-        (ACT, "        char *slot = s_navs[s_n_navs++];",
+        (ACT, '        const char *verb = names_printf(c->names, "nav.%.*s", (int) len, sp);',
               "        c->rep->ignored_props++;\n"
-              "        char *slot = s_navs[s_n_navs++];")]),
+              '        const char *verb = names_printf(c->names, "nav.%.*s", (int) len, sp);')]),
     ("a hold is registered once", [
-        (BLD, "        if (hold) lv_obj_add_event_cb(o, on_hold, LV_EVENT_LONG_PRESSED, (void *) hold);",
-              "        if (hold) lv_obj_add_event_cb(o, on_hold, LV_EVENT_LONG_PRESSED, (void *) hold);\n"
-              "        if (hold) lv_obj_add_event_cb(o, on_hold, LV_EVENT_LONG_PRESSED, (void *) hold);")]),
+        (BLD, "    if (hold) lv_obj_add_event_cb(o, on_hold, LV_EVENT_LONG_PRESSED, (void *) hold);",
+              "    if (hold) lv_obj_add_event_cb(o, on_hold, LV_EVENT_LONG_PRESSED, (void *) hold);\n"
+              "    if (hold) lv_obj_add_event_cb(o, on_hold, LV_EVENT_LONG_PRESSED, (void *) hold);")]),
     ("the hold verb is found by its own callback", [
-        (ACT, "        if (d && lv_event_dsc_get_cb(d) == on_hold) {",
-              "        if (d) {")]),
+        (ACT, "    return event_user_data(obj, on_hold);",
+              "    return event_user_data(obj, on_tap);")]),
     ("a note is hung on the widget", [
-        (BLD, "                lv_obj_add_event_cb(o, note_carrier, LV_EVENT_DELETE, (void *) note);",
-              "                (void) note;")]),
+        (BLD, "    if (note) lv_obj_add_event_cb(o, note_carrier, LV_EVENT_DELETE, (void *) note);",
+              "    (void) note; (void) o;")]),
     ("an empty note is not a note", [
-        (BLD, "        if (nlen) {", "        if (1) {")]),
+        (BLD, "    const char *note = nlen ? name_of(c, nt) : NULL;",
+              "    const char *note = name_of(c, nt);\n    (void) nlen;")]),
     ("a nav target is prefixed", [
-        (ACT, '        snprintf(slot, sizeof(s_navs[0]), "nav.%.*s", (int) len, sp);',
-              '        snprintf(slot, sizeof(s_navs[0]), "%.*s", (int) len, sp);')]),
+        (ACT, '        const char *verb = names_printf(c->names, "nav.%.*s", (int) len, sp);',
+              '        const char *verb = names_printf(c->names, "%.*s", (int) len, sp);')]),
     ("a refused `set` is counted", [
         (ACT, '        ESP_LOGW(TAG, "set: a document does not write its own state; ignored");\n'
               "        c->rep->ignored_props++;",
@@ -109,8 +95,6 @@ MUTATIONS = [
         (ACT, '        ESP_LOGW(TAG, "emit resolves to no verb");\n'
               "        c->rep->ignored_props++;",
               '        ESP_LOGW(TAG, "emit resolves to no verb");')]),
-    ("the nav pool's bound is the stated one", [
-        (ACT, "#define LUMILANG_NAV_VERBS 16", "#define LUMILANG_NAV_VERBS 24")]),
     ("a bound `emit` is resolved against the state", [
         (ACT, "        lumiv_t v = bound(c, emit);", "        lumiv_t v = emit;")]),
     ("a name already in the arena is returned, not copied again", [
@@ -121,8 +105,8 @@ MUTATIONS = [
     ("...and two different names are two different slots", [
         (ACT, "    const char *out = n->buf + n->at;", "    const char *out = n->buf;")]),
     ("an id reaches the widget as its user data", [
-        (BLD, "        if (id) lv_obj_set_user_data(o, (void *) id);",
-              "        (void) id;")]),
+        (BLD, "    if (id) lv_obj_set_user_data(o, (void *) id);",
+              "    (void) id; (void) o;")]),
     # `(void) c` and `(void) kind` rather than deleting the lines: -Werror
     # turns an unused parameter into a build failure, and a mutation that does
     # not compile observes nothing.
@@ -136,11 +120,11 @@ MUTATIONS = [
               "                 && (KNOWN_KINDS[key] & kind) != 0;",
               "        bool read = false; (void) kind;")]),
     ("`cols` on a col is reported by build()", [
-        (BLD, '            ESP_LOGW(TAG, "\'cols\' on a %.*s is not read here; it is a row\'s",\n'
-              "                     (int) tlen, tname);\n"
-              "            c->rep->ignored_props++;",
-              '            ESP_LOGW(TAG, "\'cols\' on a %.*s is not read here; it is a row\'s",\n'
-              "                     (int) tlen, tname);")]),
+        (BLD, '        ESP_LOGW(TAG, "\'cols\' on a %.*s is not read here; it is a row\'s",\n'
+              "                 (int) tlen, tname);\n"
+              "        c->rep->ignored_props++;",
+              '        ESP_LOGW(TAG, "\'cols\' on a %.*s is not read here; it is a row\'s",\n'
+              "                 (int) tlen, tname);")]),
     ("`span` outside a grid is reported by build()", [
         (BLD, '        ESP_LOGW(TAG, "\'span\' on a child of a %s: only a grid has cells",\n'
               '                 pflow == FLOW_ROW ? "row" : pflow == FLOW_COL ? "col" : "non-container");\n'

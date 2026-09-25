@@ -6,34 +6,25 @@ The schema is the source of truth. This reads it and writes, into
 
     lumilang_ids.h         the key ids (LUMIK_*), value ids (LUMIVV_*), the pattern
                         classes, and the counts a test can assert against
-    lumilang_words.gperf   gperf input: ONE table over every word the schema
-                        names - the 73 property names and the 73 closed
-                        string values, 134 distinct words because 12 are both
-    lumilang_words.c       gperf output, committed
+    lumilang_words.c       ONE sorted table over every word the schema names,
+                        property names and closed values alike, searched by
+                        binary search over a span (no NUL)
+    lumilang_value.c       the unit-suffix table and its fixed walker
     lumilang_tables.h      which node kinds read a key (KNOWN_KINDS, kind_of())
                         and a class's layout keys (CLASS_IDX1); lumilang.c only
 
 **Output is committed, not built.** A build that regenerated these would make
-the schema a build dependency of the firmware and would need gperf on every
-builder. Instead `--check` re-runs the generator and diffs, so CI can
-fail a schema change that was not regenerated.
-
-Why each tool:
-
-  gperf  a word - a key OR a value - arrives as a span into the document
-         text, with no NUL. gperf emits `memcmp(str + 1, s + 1, len - 1)`,
-         which is span-safe as it stands, and it is the reason gperf is here
-         rather than a hand-rolled trie.
+the schema a build dependency of the firmware. Instead `--check` re-runs the
+generator and diffs, so CI can fail a schema change that was not regenerated.
 
 ONE TABLE, TWO ID COLUMNS, AND WHY
 
-Keys and values are one perfect hash over 134 words, not two hashes over 73
-and 73. **Twelve words are both** - `bg`, `border`, `color`, `opa`, `scroll`,
-`wrap`, and the six size-class names - so two tables would carry them twice,
-and would carry two hash functions and two sets of length and index tables to
-answer questions that never both arise about the same span. One entry says
-what a word means as a key and what it means as a value; `lumilang_key_id()`
-reads one column and `lumilang_value_id()` the other.
+Keys and values are one sorted table, not two. Words that are both - `bg`,
+`border`, `color`, `opa`, `scroll`, `wrap`, and the six size-class names - would
+otherwise be carried twice. One row says what a word means as a key and what it
+means as a value; `lumilang_key_id()` reads one column and `lumilang_value_id()` the
+other. A sorted table costs less flash than a perfect hash's padded slot table;
+a lookup searches only the words of the span's own length, about five.
 
 WHAT IS **NOT** GENERATED, AND WHY
 
@@ -47,9 +38,8 @@ which is not a lumilang document.
 
 GENERATED DATA, FIXED TEMPLATE - THE DISTINCTION THAT DECIDES THE SHAPE
 
-gperf generates a TABLE plus a small fixed lookup. re2c generates a PROGRAM.
-That is the difference, and it is the whole reason one survived the cut and
-the other did not. Everything this file emits follows the gperf model:
+Everything this file emits is a TABLE plus a small fixed lookup, never a
+generated PROGRAM (re2c's shape, cut for the size above):
 
   - the SUFFIX TABLE below is derived from the schema's own regexes -
     `$defs/size` and `$defs/length` - by reading each pattern's trailing
@@ -472,89 +462,57 @@ def emit_tables(schema):
     return "\n".join(L) + "\n"
 
 
-def emit_gperf(keys, vals, keyvoc, keycls, wordvoc):
-    """One perfect hash over every word the schema names.
+def c_pool_lines(words):
+    """The NUL-separated pool as C string literals, one closed per word so a
+    `\\0` never runs into the next word's first character."""
+    out, line = [], ""
+    for w in words:
+        piece = '"' + w.replace("\\", "\\\\").replace('"', '\\"') + '\\0"'
+        if len(line) + len(piece) > 72:
+            out.append("    " + line)
+            line = ""
+        line += piece
+    return out + ["    " + line + ";"]
 
-    134 entries, not 73 + 73: twelve words are both a key and a value, and one
-    entry carries both meanings rather than two tables carrying one each."""
-    words = collections.OrderedDict()
-    for k in keys: words.setdefault(k, [None, None])
-    for v in vals: words.setdefault(v, [None, None])
-    for k in keys: words[k][0] = cid(k, "LUMIK_")
-    for v in vals: words[v][1] = cid(v, "LUMIVV_")
 
-    L = ["%{", BANNER.rstrip(), "#include <string.h>",
-         '#include "lumilang_ids.h"', "%}",
-         "%language=ANSI-C",
-         "%define hash-function-name lumilang_word_hash",
-         "%define lookup-function-name lumilang_word_lookup",
-         "%define slot-name name",
-         "%struct-type", "%readonly-tables", "%compare-lengths", "%null-strings",
-         "/* `key`  what this word means as an object member, or LUMIK_UNKNOWN",
-         "   `val`  what it means as a value, or LUMIVV_FREE",
-         "   `voc`  the vocabularies that admit it as a value, one bit each */",
-         "struct lumilang_word { const char *name; short key; short val; unsigned voc; };",
-         "%%"]
-    for w, (kid, vid) in words.items():
-        L.append("%s, %s, %s, 0x%08xu"
-                 % (w, kid or "LUMIK_UNKNOWN", vid or "LUMIVV_FREE", wordvoc.get(w, 0)))
-    L += ["%%", ""]
-
-    L.append("static const char *const lumilang_key_names[LUMIK__COUNT] = {")
-    L += ['    [%s] = "%s",' % (cid(k, "LUMIK_"), k) for k in keys]
-    L.append("};")
-    L.append("")
-    L.append("/* The schema's own spelling of each value word. The renderer")
-    L.append(" * reaches a colour token and a font role through this rather than")
-    L.append(" * through the document's span: both are handed on to")
-    L.append(" * lumilang_theme_rgb()/font_role() as C strings, and a span into the")
-    L.append(" * document is not one - so without this table a value in a closed")
-    L.append(" * vocabulary would have to be copied out on the hot path of every")
-    L.append(" * style. It is flash, and it costs the renderer one index. */")
-    L.append("static const char *const lumilang_value_names[LUMIVV__COUNT] = {")
-    L += ['    [%s] = "%s",' % (cid(v, "LUMIVV_"), v) for v in vals]
-    L.append("};")
-    L.append("")
-    L.append("/* Which vocabulary each key draws its words from. */")
-    L.append("static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {")
-    for k in keys:
-        L.append("    [%s] = %d," % (cid(k, "LUMIK_"), keyvoc.get(k, 0)))
-    L.append("};")
-    L.append("")
-    L.append("/* Which non-word value syntaxes each key admits. */")
-    L.append("static const unsigned char lumilang_cls_of_key[LUMIK__COUNT] = {")
-    for k in keys:
-        cls = sorted(keycls.get(k, ()))
-        if cls:
-            L.append("    [%s] = %s," % (cid(k, "LUMIK_"), " | ".join(cls)))
-    L.append("};")
-    L.append("""
-/* Both entry points take a span into the document text: NOT NUL-terminated,
- * which is why gperf is here - its `%compare-lengths` output is a memcmp over
- * `len` and nothing reads past it. */
-static const struct lumilang_word *lookup(const char *s, unsigned len)
+WORDS_LOOKUP_C = r"""
+/* The word `s`..`s + len` names, or -1: a binary search among the words of
+ * that length. A span into the document is NOT NUL-terminated, and nothing
+ * here reads past `len`. */
+static int word_of(const char *s, unsigned len)
 {
-    const struct lumilang_word *e;
-    if (len == 0 || len > MAX_WORD_LENGTH) return 0;
-    e = lumilang_word_lookup(s, (size_t) len);
-    return (e && e->name) ? e : 0;
+    if (len == 0 || len > LONGEST_WORD) return -1;
+    int lo = lumilang_word_by_len[len], hi = lumilang_word_by_len[len + 1] - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        const char *w = lumilang_word_pool + lumilang_word_off[mid];
+        /* The first byte settles most probes without a call. */
+        int cmp = (unsigned char) s[0] - (unsigned char) w[0];
+        if (cmp == 0) cmp = memcmp(s + 1, w + 1, len - 1);
+        if (cmp == 0) return mid;
+        if (cmp < 0) hi = mid - 1;
+        else lo = mid + 1;
+    }
+    return -1;
 }
 
 /* A miss is LUMIK_UNKNOWN and the caller keeps the span - SPEC.md section 10. */
 int lumilang_key_id(const char *s, unsigned len)
 {
-    const struct lumilang_word *e = lookup(s, len);
-    return e ? (int) e->key : LUMIK_UNKNOWN;
+    int w = len ? word_of(s, len) : -1;
+    return w < 0 ? LUMIK_UNKNOWN : lumilang_word_key[w];
 }
 
 const char *lumilang_key_name(int id)
 {
-    return (id > LUMIK_UNKNOWN && id < LUMIK__COUNT) ? lumilang_key_names[id] : 0;
+    return (id > LUMIK_UNKNOWN && id < LUMIK__COUNT)
+        ? lumilang_word_pool + lumilang_word_off[lumilang_key_word[id]] : 0;
 }
 
 const char *lumilang_value_name(int id)
 {
-    return (id > LUMIVV_FREE && id < LUMIVV__COUNT) ? lumilang_value_names[id] : 0;
+    return (id > LUMIVV_FREE && id < LUMIVV_PX)
+        ? lumilang_word_pool + lumilang_word_off[lumilang_value_word[id]] : 0;
 }
 
 unsigned lumilang_key_classes(int key)
@@ -562,23 +520,85 @@ unsigned lumilang_key_classes(int key)
     return (key > LUMIK_UNKNOWN && key < LUMIK__COUNT) ? lumilang_cls_of_key[key] : 0u;
 }
 
+/* The word must be one this KEY admits, or {"w": "accent"} is a colour. */
 int lumilang_value_id(int key, const char *p, unsigned len)
 {
-    const struct lumilang_word *e;
-    unsigned voc;
-    if (key <= LUMIK_UNKNOWN || key >= LUMIK__COUNT) return LUMIVV_FREE;
-    voc = lumilang_voc_of_key[key];
-    if (voc == 0) return LUMIVV_FREE;
-    e = lookup(p, len);
-    /* The word has to be one this KEY admits. Without this check
-     * {"w": "accent"} would resolve to a colour, which is the discrimination
-     * the per-key scanners used to do and the only thing lost by merging
-     * every vocabulary into one table. */
-    if (!e || !(e->voc & (1u << voc))) return LUMIVV_FREE;
-    return (int) e->val;
+    if (key <= LUMIK_UNKNOWN || key >= LUMIK__COUNT || !len) return LUMIVV_FREE;
+    unsigned voc = lumilang_voc_of_key[key];
+    int w = voc ? word_of(p, len) : -1;
+    if (w < 0 || !(lumilang_word_voc[w] & (1u << voc))) return LUMIVV_FREE;
+    return lumilang_word_val[w];
 }
-""")
-    return "\n".join(L) + "\n"
+"""
+
+
+def key_tables(keys, vals, keyvoc, keycls, at, key_of, val_of):
+    """Per-key and per-value C tables: a word index, a vocabulary, the syntaxes."""
+    L = ["/* Each key's and each value's word, for its schema spelling. */",
+         "static const uint8_t lumilang_key_word[LUMIK__COUNT] = {"]
+    L += ["    [%s] = %d," % (key_of[k], at[k]) for k in keys]
+    L += ["};", "", "static const uint8_t lumilang_value_word[LUMIVV__COUNT] = {"]
+    L += ["    [%s] = %d," % (val_of[v], at[v]) for v in vals]
+    L += ["};", "", "/* Which vocabulary each key draws its words from. */",
+          "static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {"]
+    L += ["    [%s] = %d," % (key_of[k], keyvoc.get(k, 0)) for k in keys if keyvoc.get(k, 0)]
+    L += ["};", "", "/* Which non-word value syntaxes each key admits. */",
+          "static const unsigned char lumilang_cls_of_key[LUMIK__COUNT] = {"]
+    for k in keys:
+        cls = sorted(keycls.get(k, ()))
+        if cls:
+            L.append("    [%s] = %s," % (key_of[k], " | ".join(cls)))
+    L.append("};")
+    return L
+
+
+def emit_words(keys, vals, keyvoc, keycls, wordvoc):
+    """Every word the schema names, sorted by length then bytes, found by a
+    binary search among the words of the span's own length.
+
+    One table, not one per role: a word that is both a key and a value carries
+    both meanings in one row. The words share one NUL-separated pool, so a
+    name is a C string and every table indexes the pool instead of pointing."""
+    words = sorted(set(keys) | set(vals), key=lambda w: (len(w.encode()), w.encode()))
+    longest = len(words[-1].encode())
+    assert len(words) < 256 and len(keys) + 2 < 256 and len(vals) + 5 < 256, \
+        "the word, key and value ids no longer fit the uint8_t tables"
+    at, off = {}, []
+    pool = ""
+    for n, w in enumerate(words):
+        at[w] = n
+        off.append(len(pool))
+        pool += w + "\0"
+    assert len(pool) < 65536
+    key_of = {w: cid(w, "LUMIK_") for w in keys}
+    val_of = {w: cid(w, "LUMIVV_") for w in vals}
+
+    L = [BANNER, "#include <stdint.h>", "#include <string.h>",
+         '#include "lumilang_ids.h"', "",
+         "/* Every word, NUL-separated: a name is a C string into it. */",
+         "static const char lumilang_word_pool[] ="] + c_pool_lines(words)
+    starts = [next((n for n, w in enumerate(words) if len(w.encode()) >= k), len(words))
+              for k in range(longest + 2)]
+    L += ["", "#define N_WORDS %d" % len(words), "#define LONGEST_WORD %d" % longest, "",
+          "/* Words are sorted by length, then bytes: those of length k are",
+          " * [by_len[k], by_len[k + 1]). */",
+          "static const uint8_t lumilang_word_by_len[LONGEST_WORD + 2] = {",
+          "    " + ", ".join(str(x) for x in starts) + ",", "};", "",
+          "/* Word n spans lumilang_word_pool[off[n]] .. off[n + 1] - 1, its NUL excluded. */",
+          "static const uint16_t lumilang_word_off[N_WORDS + 1] = {"]
+    L += ["    " + ", ".join(str(o) for o in off[i:i + 12]) + "," for i in range(0, len(off), 12)]
+    L += ["    %d," % len(pool), "};", "",
+          "/* A word as a key (LUMIK_UNKNOWN when it is not one) and as a value (LUMIVV_FREE). */",
+          "static const uint8_t lumilang_word_key[N_WORDS] = {"]
+    L += ["    %s," % key_of.get(w, "LUMIK_UNKNOWN") for w in words]
+    L += ["};", "", "static const uint8_t lumilang_word_val[N_WORDS] = {"]
+    L += ["    %s," % val_of.get(w, "LUMIVV_FREE") for w in words]
+    L += ["};", "", "/* The vocabularies that admit each word as a value, one bit each. */",
+          "static const uint32_t lumilang_word_voc[N_WORDS] = {"]
+    L += ["    0x%08xu,   /* %s */" % (wordvoc.get(w, 0), w) for w in words]
+    L += ["};", ""] + key_tables(keys, vals, keyvoc, keycls, at, key_of, val_of)
+    L.append(WORDS_LOOKUP_C)
+    return "\n".join(L)
 
 def emit_value(pats, bare_int):
     """The suffix TABLE, read off the schema's regexes, and the fixed WALKER
@@ -706,7 +726,7 @@ static int scan_hex(const char *p, unsigned len)
     L += ["""
 /* A string value, classified: a word first, then only the syntaxes the schema
  * says THIS key admits. Free text falls through with its span, which is the
- * common case and costs one gperf probe. */
+ * common case and costs one word search. */
 int lumilang_classify(int key, const char *p, unsigned len)
 {
     unsigned cls;
@@ -721,83 +741,19 @@ int lumilang_classify(int key, const char *p, unsigned len)
 
 
 # ---------------------------------------------------------------------- main
-def run(tool, args, srcname):
-    """Run a generator and return its output, or None if the tool is absent.
-
-    The output must not depend on WHERE it was generated, or `--check` fails
-    on every machine but the one that last ran it - so the tool writes to a
-    temp file, and any absolute path it stamped into a comment is rewritten to
-    the repository-relative name."""
-    import tempfile, os
-    try:
-        with tempfile.TemporaryDirectory() as d:
-            out = os.path.join(d, "out.c")
-            r = subprocess.run([tool] + args + ["--output-file", out],
-                               capture_output=True, text=True)
-            if r.returncode != 0:
-                sys.exit("%s failed:\n%s" % (tool, r.stderr))
-            if r.stderr.strip():
-                for line in r.stderr.strip().splitlines():
-                    print("  %s: %s" % (tool, line))
-            text = pathlib.Path(out).read_text()
-    except FileNotFoundError:
-        print("  %-16s NOT INSTALLED - its output is left as committed" % tool)
-        return None
-    # Scrub build-host paths out of the generated banners. gperf stamps both
-    # its input and its --output-file into a comment, and the output file is a
-    # temporary directory that differs on every run - so without this `--check`
-    # reports stale output immediately after generating it.
-    text = text.replace(out, "panel/main/generated/" + srcname.rsplit(".", 1)[0] + ".c")
-    for a in args:
-        if a.startswith("/") or a.startswith("."):
-            text = text.replace(a, "panel/main/generated/" + srcname)
-    text = text.replace(str(OUT) + "/", "panel/main/generated/")
-    return text
-
 def build(schema):
     """Everything the schema decides, as {filename: text}. Writes nothing."""
     keys, vals, pats, vocabs, keyvoc, keycls, wordvoc, bare_int = collect(schema)
     files = {"lumilang_ids.h": emit_ids(keys, vals, pats, vocabs),
-             "lumilang_words.gperf": emit_gperf(keys, vals, keyvoc, keycls, wordvoc),
+             "lumilang_words.c": emit_words(keys, vals, keyvoc, keycls, wordvoc),
              "lumilang_value.c": emit_value(pats, bare_int),
              "lumilang_tables.h": emit_tables(schema)}
     return files, (keys, vals, pats, vocabs)
 
 
-def with_tools(files, workdir):
-    """Run gperf over the input this generator just produced.
-
-    `workdir` is where the .gperf is placed for gperf to read. In --check mode
-    that is a SCRATCH directory, never the output directory - the whole point
-    of --check is to compare against what is committed, and a check that
-    rewrites its own inputs first cannot detect drift in them."""
-    gp_path = pathlib.Path(workdir) / "lumilang_words.gperf"
-    gp_path.write_text(files["lumilang_words.gperf"])
-    gp = run("gperf", [str(gp_path)], "lumilang_words.gperf")
-    if gp is not None:
-        files["lumilang_words.c"] = gp
-        return files, set()
-    # gperf is not on this machine. That is not the same thing as the file
-    # being stale, and until FMT-2 nothing noticed the difference because
-    # nothing ran --check where gperf is absent: `do_check` saw a committed
-    # lumilang_words.c that `files` had no entry for and reported it as "no
-    # longer generated", so --check FAILED on every gperf-less machine. It
-    # went unseen because no CI job ran it; test_luminode.py runs it now, and it
-    # runs on a hosted runner.
-    #
-    # Name what could not be checked and carry on. Neither of the two wrong
-    # answers is taken: it does not pass silently (the name is printed, and
-    # do_check's caller repeats it), and it does not fail a machine for a
-    # missing build tool it was never asked to have.
-    return files, {"lumilang_words.c"}
-
-
-def do_check(out, files, unchecked=()):
-    """Compare, touching nothing. Returns (stale names, unchecked names).
-
-    `unchecked` are outputs whose generator is not installed here. They are
-    neither compared nor reported as stale - see with_tools()."""
-    stale, skipped = [], []
+def do_check(out, files):
+    """Compare, touching nothing. Returns the stale names."""
+    stale = []
     for name, text in files.items():
         p = out / name
         if not p.exists():
@@ -805,13 +761,9 @@ def do_check(out, files, unchecked=()):
         elif p.read_text() != text:
             stale.append(name)
     for p in sorted(out.glob("*")):
-        if p.name in files:
-            continue
-        if p.name in unchecked:
-            skipped.append(p.name)
-        else:
+        if p.name not in files:
             stale.append(p.name + " (no longer generated)")
-    return stale, skipped
+    return stale
 
 
 def selftest():
@@ -821,7 +773,7 @@ def selftest():
     every way it can fail into a test, and - because the bug it is protecting
     against was `--check` writing before it compared - it also asserts that a
     check leaves every byte of the tree exactly as it found it."""
-    import hashlib, tempfile, os
+    import hashlib, tempfile
     me = [sys.executable, str(pathlib.Path(__file__).resolve())]
 
     def check(d):
@@ -846,16 +798,7 @@ def selftest():
             sys.exit("selftest: could not generate a tree to test against:\n"
                      + r.stdout + r.stderr)
         names = sorted(p.name for p in d.glob("*"))
-        # Four with gperf, three without - lumilang_words.c is its output and the
-        # generator says so rather than failing. This asserted `>= 4` and so
-        # failed on every machine that does not have gperf, which is the same
-        # conflation of "the tool is absent" with "the tree is wrong" that the
-        # last two cases below are about. It was not seen because nothing in CI
-        # runs --selftest and a lab has gperf.
-        have_gperf = "lumilang_words.c" in names
-        want(len(names) >= (4 if have_gperf else 3),
-             "a generated tree has %d files (gperf %s)"
-             % (len(names), "here" if have_gperf else "not installed"))
+        want(len(names) == 4, "a generated tree has %d files" % len(names))
 
         before = digest(d)
         rc, out = check(d)
@@ -891,36 +834,6 @@ def selftest():
         rc, out = check(d)
         want(rc == 0, "and the tree passes again once it is put back")
 
-        # A generator that is not installed is NOT a stale file, and the two
-        # were the same answer until FMT-2. `--check` reported gperf's output
-        # as "no longer generated" on every machine without gperf, and nothing
-        # noticed because no CI job ran --check where gperf is absent.
-        # test_luminode.py runs it now, on a hosted runner. Faked by putting an
-        # empty directory in front of gperf on PATH, which is what a machine
-        # without it looks like from here.
-        import os
-        fake = pathlib.Path(tmp) / "nogperf"
-        fake.mkdir(exist_ok=True)
-        env = dict(os.environ, PATH=str(fake))
-        # The file has to be THERE for the case to mean anything: what used to
-        # happen is that --check found a committed lumilang_words.c that its own
-        # `files` had no entry for and called it "no longer generated". On a
-        # machine that does have gperf the tree above already carries one; on
-        # one that does not, put the committed copy in so the case runs either
-        # way and asserts the same thing.
-        if not (d / "lumilang_words.c").exists():
-            (d / "lumilang_words.c").write_text(
-                (OUT / "lumilang_words.c").read_text())
-        r = subprocess.run(me + ["--check", "--out", str(d)],
-                           capture_output=True, text=True, env=env)
-        want(r.returncode == 0,
-             "a machine without gperf passes --check rather than calling the "
-             "committed table stale")
-        want("NOT checked" in (r.stdout + r.stderr),
-             "and says which file it could not check, so a pass is not read "
-             "as a full one")
-        (d / "lumilang_words.c").unlink()
-
     print("\nlumilanggen selftest: %d failure(s)" % len(fails))
     return 1 if fails else 0
 
@@ -952,27 +865,18 @@ def main():
     files, (keys, vals, pats, vocabs) = build(schema)
 
     if A.check:
-        # A SCRATCH directory, not OUT. `--check` must be able to run on a
-        # read-only checkout and must never repair what it is inspecting.
-        import tempfile
-        with tempfile.TemporaryDirectory(prefix="lumilanggen-check-") as tmp:
-            files, unchecked = with_tools(files, tmp)
-        stale, skipped = do_check(OUT, files, unchecked)
+        # Read-only: `--check` must run on a read-only checkout and never repair
+        # what it is inspecting.
+        stale = do_check(OUT, files)
         if stale:
             sys.exit("lumilanggen: STALE, regenerate with `python3 tools/lumilanggen.py`:\n  "
                      + "\n  ".join(stale))
-        if skipped:
-            print("lumilanggen: ok - committed output matches the schema, except "
-                  + ", ".join(skipped) + ", which was NOT checked because its "
-                  "generator is not installed here")
-            return 0
         print("lumilanggen: ok - committed output matches the schema")
         return 0
 
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, text in files.items():
-        (OUT / name).write_text(text)
-    files, _ = with_tools(files, OUT)
+    for name in sorted(set(p.name for p in OUT.glob("*")) - set(files)):
+        (OUT / name).unlink()
     for name, text in files.items():
         (OUT / name).write_text(text)
 

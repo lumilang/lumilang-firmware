@@ -2720,7 +2720,7 @@
   },
   "panel/test/test_lumilang_action.c::1c43d3d5dd": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 693,
+   "line": 685,
    "lines": 9,
    "words": 111
   },
@@ -2732,19 +2732,19 @@
   },
   "panel/test/test_lumilang_action.c::7fc615d6b1": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 406,
+   "line": 398,
    "lines": 7,
    "words": 101
   },
   "panel/test/test_lumilang_action.c::a65310f4e4": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 439,
+   "line": 431,
    "lines": 9,
    "words": 102
   },
   "panel/test/test_lumilang_action.c::b40cf91ccf": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 573,
+   "line": 565,
    "lines": 9,
    "words": 114
   },
@@ -6284,15 +6284,9 @@
   },
   "tools/lumilanggen.py::61650f9fa0": {
    "file": "tools/lumilanggen.py",
-   "line": 83,
+   "line": 73,
    "lines": 9,
    "words": 102
-  },
-  "tools/lumilanggen.py::d94b44e445": {
-   "file": "tools/lumilanggen.py",
-   "line": 780,
-   "lines": 12,
-   "words": 138
   },
   "tools/heaptrace.py::6c1a2ba20f": {
    "file": "tools/heaptrace.py",
@@ -6434,6 +6428,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5109,
+ "measured": 5103,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
