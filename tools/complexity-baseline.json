@@ -40,37 +40,9 @@
    24,
    42
   ],
-  "lumilang/lumilangcheck.py::_grid_findings": [
-   16,
-   72
-  ],
-  "lumilang/lumilangcheck.py::check_capability": [
-   23,
-   70
-  ],
-  "lumilang/lumilangcheck.py::check_each_shape": [
-   16,
-   85
-  ],
-  "lumilang/lumilangcheck.py::check_grid": [
-   16,
-   42
-  ],
-  "lumilang/lumilangcheck.py::check_style_dup": [
-   34,
-   169
-  ],
   "lumilang/glyphcheck.py::parse_font": [
    17,
    42
-  ],
-  "lumilang/test_lumilang.py::test_fastpath_rule": [
-   16,
-   40
-  ],
-  "lumilang/test_lumilang.py::test_style_dup_rule": [
-   29,
-   91
   ],
   "lumilang/test_layout.py::compare": [
    24,
@@ -845,6 +817,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 6605,
+ "measured": 6476,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

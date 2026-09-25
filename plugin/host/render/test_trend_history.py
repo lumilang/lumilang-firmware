@@ -21,7 +21,7 @@ W, H = 320, 240
 DOC = ('{"lumilang":1,"id":"tr","styles":{"trace":{"line_color":"accent","line_w":2}},'
        '"root":{"t":"col","w":"fill","h":"fill","pad":"2mm","children":['
        '{"t":"line","id":"t","s":"trace","w":"fill","h":"20mm",'
-       '"trend":{"value":{"$":"v"},"count":8,"min":0,"max":100}}]}}')
+       '"poc_trend":{"value":{"$":"v"},"count":8,"min":0,"max":100}}]}}')
 
 
 def pair(exe, tmp, doc, display):

@@ -204,7 +204,7 @@ static void window_blinds_expr(void)
     ok((int) e.n_instr <= LUMIEXPR_MAX_INSTR,
       "window-blinds' h-expr compiles within LUMIEXPR_MAX_INSTR");
     ok((int) e.n_instr == 25, "window-blinds' h-expr is 25 instructions "
-      "(re-check lumilangcheck.py's expr_node_count() if this moves)");
+      "(re-check lumiexpr.js's exprNodeCount() if this moves)");
     lumiexpr_free(&e);
 
     /* (pos, tilt) -> (edge0, pitch), blind_state.derived()'s own numbers;
@@ -462,17 +462,10 @@ static void cap_enforcement(void)
       "a name one longer than the cap is refused, named NAME_TOO_LONG");
 }
 
-/* --------------------------------------------------- Python cross-check - */
+/* ------------------------------------------------------- JS cross-check - */
 
-/* lumilang/lumilangcheck.py's expr_node_count() reimplements this file's own
- * counting rule (one AST node per literal, variable reference, operator
- * and function application) from scratch, in Python - the same "two
- * implementations, shared numbers, no shared code" shape theme.py already
- * has for UI-11. This fixture list is restated as DATA in
- * lumilang/test_lumilangcheck_expr.py (no C<->Python bridge to share it
- * through); if the two ever disagree, one side accepts an expression the
- * other refuses - count_nodes()'s own "list of rooms" failure, aimed at
- * this budget instead. */
+/* lumilang/lumiexpr.js counts the same way from scratch; lumilang/test_lumiexpr.mjs
+ * restates this list, so a drift is one side accepting what the other refuses. */
 static void fixture_parity(void)
 {
     static const struct { const char *src; int nodes; } fixtures[] = {
@@ -500,7 +493,7 @@ static void fixture_parity(void)
             printf("  FAIL  %s: compile failed: %s\n", what, lumiexpr_strerror(err));
         } else if (e.n_instr != fixtures[k].nodes) {
             fails++;
-            printf("  FAIL  %s (got %d, want %d) - lumilangcheck.py's expr_node_count() "
+            printf("  FAIL  %s (got %d, want %d) - lumiexpr.js's exprNodeCount() "
                   "must be re-checked against this\n", what, e.n_instr, fixtures[k].nodes);
         }
         if (err == LUMIEXPR_OK) lumiexpr_free(&e);

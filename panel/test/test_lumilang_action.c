@@ -677,22 +677,11 @@ static void a_needle_s_from_to_wraps_the_way_arc_s_does(void)
        "arc's own documented 315-to-45 sweep (90 degrees across the top) "
        "at its midpoint points at three o'clock");
 
-    /* lumilangcheck.py's own cited canonical gauge orientation ("LVGL's
-     * 135-to-45 gauge", check_arc()'s docstring) - `from` (135) numerically
-     * LARGER than `to` (45), the schema-legal shape an angle_range computed
-     * as a bare `to - from` goes negative on and freezes at `to` for every
-     * value (a real bug this exact case caught in review). The correct
-     * sweep is 270 degrees the LONG way around (arc's own "gap at the
-     * bottom" gauge, SPEC.md), not the 90-degree short path a naive
-     * sign-aware clamp on the negative bare difference would give instead -
-     * this is the one point on the sweep (v=50 of a 0-100 default range)
-     * where "270 the long way" and "90 the short way" would visibly
-     * disagree, so it is the value this test picks. */
+    /* from > to sweeps 270 the long way; v=50 is where that and the 90-degree short path disagree. */
     ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
                  "\"w\":100,\"h\":100,\"needle\":{\"value\":50,"
                  "\"length\":100,\"from\":135,\"to\":45}}}", NULL), ESP_OK,
-          "the 135-to-45 gauge (lumilangcheck.py's own cited canonical "
-          "orientation) at its midpoint renders");
+          "the 135-to-45 gauge at its midpoint renders");
     lvmock_fire_draw(by_id(probe, "ln"));
     d = lvmock_line_draw(0);
     ok(d && d->p2.x == 50 && d->p2.y == 0,
@@ -891,7 +880,7 @@ static void a_change_carries_its_value(void)
 static const char *TREND_DOC =
     "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
     "{\"t\":\"line\",\"id\":\"tr\",\"w\":100,\"h\":100,"
-    "\"trend\":{\"value\":{\"$\":\"v\"},\"count\":4,\"min\":0,\"max\":100}}]}}";
+    "\"poc_trend\":{\"value\":{\"$\":\"v\"},\"count\":4,\"min\":0,\"max\":100}}]}}";
 
 static void a_trend_keeps_the_readings_and_draws_them(void)
 {

@@ -19,7 +19,7 @@ This is the parameterised half. plugin/test/wasm_conformance.c is the driver
 that runs a module through the six, and it knows nothing about any plugin;
 what is here is which modules exist, how each one is built, and the two checks
 that are about the file rather than about running it: the export list, and
-whether the document the module draws survives lumilang/lumilangcheck.py and
+whether the document the module draws survives lumilang/lumilangcheck.js and
 lumilang/uicheck.py.
 
 Runs on a host, in a tinylab, over WAMR's classic interpreter - the same
@@ -349,7 +349,7 @@ def wasm_exports(path):
 # --------------------------------------------------------------------------
 
 def lumilangcheck(doc):
-    r = subprocess.run([sys.executable, str(LUMILANG / "lumilangcheck.py"), str(doc)],
+    r = subprocess.run(["node", "--no-warnings", str(LUMILANG / "lumilangcheck.js"), str(doc)],
                        capture_output=True, text=True)
     return r.returncode == 0, (r.stdout + r.stderr).strip().splitlines()
 
