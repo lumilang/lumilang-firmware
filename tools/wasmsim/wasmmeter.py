@@ -34,7 +34,7 @@ enc, vec, section = wasmcheck._u, wasmcheck._vec, wasmcheck._sec
 
 # widget_text() runs once per dumped @@W line, in order: the widget map.
 DEFAULT_SCOPES = ("lumilang_render", "lv_timer_handler", "lv_refr_now",
-                  "tick_bracket", "lv_obj_redraw:1", "widget_text:0")
+                  "tick_bracket", "lv_obj_redraw:1", "widget_text:0", "flush_cb")
 
 I32 = 0x7F
 PLAIN = set(range(0x45, 0xC5)) | {0x00, 0x01, 0x05, 0x0B, 0x0F, 0x1A, 0x1B, 0xD1}

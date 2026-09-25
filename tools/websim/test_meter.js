@@ -1,5 +1,6 @@
 /* The metered renderer: the plain renderer's pixels, the same counts on
- * every run, and widget draws that add up to the scope they sit in.
+ * every run, widget draws that add up to the scope they sit in, and a count
+ * per second that does not depend on how often the page draws.
  *
  *   node tools/websim/test_meter.js [--json] [render.meter.wasm]
  *
@@ -86,6 +87,28 @@ async function frames(mod, s, n, dt, tree) {
     return seq;
 }
 
+/* The docs page's count per second (LumiLangScreen.jsx) over `ms` of resumed
+ * frames `dt` apart, sunburst fed a new `levels` every 240 ms as its page is. */
+async function perSecond(dt, ms = 3000) {
+    const dir = join(ROOT, "lumilang", "examples", "sunburst");
+    const levels = JSON.parse(readFileSync(join(dir, "sunburst.sequence.json"), "utf8"));
+    const meter = createMeter(modM);
+    const inst = await resident(modM, { env, meter });
+    inst.files.set("doc.lumi.json", readFileSync(join(dir, "sunburst.lumi.json")));
+    let work = 0, prev = null;
+    for (let t = 0; t < ms; t += dt) {
+        const state = JSON.stringify(levels[Math.floor(t / 240) % levels.length]);
+        const a = [...geometry, "--board-loop", "--tick", String(t ? dt : 1), "--doc", "/doc.lumi.json",
+                   "--raw", "/f", "--no-tree", "--state", state];
+        if (t) a.push("--resume");
+        inst.files.set("cmd", enc.encode(a.join("\0")));
+        const sc = meter.measure(() => inst.call()).meter.scopes;
+        if (t) work += sc.lv_timer_handler + sc.lv_refr_now - sc.flush_cb + (state !== prev ? sc.lumilang_render : 0);
+        prev = state;
+    }
+    return work * 1000 / (ms - dt);
+}
+
 async function checks() {
     for (const s of CAL.scenarios) {
         const [a, b] = [await bracket(s), await bracket(s)];
@@ -110,6 +133,11 @@ async function checks() {
           `drawn widgets map to the ${nodes} @@W lines (${unmapped.length} unmapped: LVGL's own layers)`);
     check(drawn === last.m.scopes.lv_obj_redraw,
           `widget draws sum to the lv_obj_redraw scope (${drawn.toLocaleString()})`);
+
+    // Each divides the 240 ms feed, so every frame rate sees the same readings at the same moments.
+    const rates = [await perSecond(16), await perSecond(48), await perSecond(120)];
+    check(Math.max(...rates) / Math.min(...rates) < 1.1,
+          `sunburst at the board's cadence whatever the frame rate: ${rates.map((r) => (r / 1e6).toFixed(0)).join(" / ")} M/s at 16 / 48 / 120 ms frames`);
 
     console.log(fail.length ? `\n${fail.length} failed` : "\nall passed");
 }

@@ -107,6 +107,7 @@ static float s_scale = 1.0f;
 
 static int s_partial;
 static int s_board_loop;   /* --board-loop: panel/main/main.c's cadence */
+static int s_resumed;      /* this call carried on the last one's tree and clock */
 static void *s_buf2;   /* --partial only: the second of two banded buffers */
 
 /* @req WEB-10 - the pointer a resumed frame drives, the same shape
@@ -326,7 +327,9 @@ static void usage(void)
         "                            default RENDER_MODE_FULL)\n"
         "              [--board-loop]  (step the clock as panel/main/main.c's\n"
         "                            loop does, so a 33 ms refresh draws every\n"
-        "                            33 ms rather than every third 16 ms step)\n");
+        "                            33 ms rather than every third 16 ms step;\n"
+        "                            with --resume the picture is the last\n"
+        "                            refresh's, not one more draw at --tick)\n");
 }
 
 /* Advance the simulated clock to `target_ms` (absolute, the same clock
@@ -708,7 +711,8 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
      * travel backwards. */
     pump_clock_ms(s_tick_base_ms + o->tick_ms);
     printf("@@TICK {\"ms\":%d,\"seed\":%u}\n", o->tick_ms, o->seed);
-    lv_refr_now(s_disp);
+    /* Resumed on the board's loop, the last refresh is the picture: one more draw is no board frame. */
+    if (!(s_board_loop && s_resumed)) lv_refr_now(s_disp);
     mem_at("drawn");
     if (o->flow_state_id) {
         lv_obj_t *line = find_by_id(lv_screen_active(), o->flow_state_id);
@@ -808,7 +812,8 @@ static void engine_reset(void)
  * can offer this, and only while the geometry holds. */
 static void open_stage(render_opts_t *o, int w, int h)
 {
-    if (s_resident && o->resume && s_disp && w == s_w && h == s_h) {
+    s_resumed = s_resident && o->resume && s_disp && w == s_w && h == s_h;
+    if (s_resumed) {
         s_tick_base_ms = esp_timer_get_time() / 1000;
         return;
     }
