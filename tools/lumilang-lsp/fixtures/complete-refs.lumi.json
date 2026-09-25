@@ -1,0 +1,14 @@
+{
+  "lumilang": 1,
+  "id": "complete_refs",
+  "styles": { "alpha": {}, "beta": {} },
+  "root": {
+    "t": "box",
+    "children": [
+      { "t": "label", "id": "solar", "s": "", "text": { "$": "" } },
+      { "t": "label", "id": "house", "text": "h" },
+      { "t": "line", "id": "wire", "route": { "from": "", "to": "house" } },
+      { "t": "bar", "value": { "$": "level", "ease": { "curve": "" } } }
+    ]
+  }
+}

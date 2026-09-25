@@ -1,0 +1,16 @@
+{
+  "lumilang": 1,
+  "id": "expr_names",
+  "root": {
+    "t": "col",
+    "children": [
+      { "t": "box", "h": { "expr": "levl * 2" } },
+      { "t": "label", "text": { "$": "tmep" } },
+      { "t": "row", "children": [
+        { "t": "repeat", "count": 3, "binding": { "v": { "$": "levels" } }, "children": [
+          { "t": "box", "h": { "expr": "v * i + level" } }
+        ] }
+      ] }
+    ]
+  }
+}

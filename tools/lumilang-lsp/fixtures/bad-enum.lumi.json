@@ -1,0 +1,8 @@
+{
+  "lumilang": 1,
+  "id": "bad_enum",
+  "styles": {
+    "head": { "font": "tittle" }
+  },
+  "root": { "t": "label", "s": "head", "text": "hi" }
+}

@@ -1,0 +1,16 @@
+{
+  "lumilang": 1,
+  "id": "expr_error",
+  "root": {
+    "t": "col",
+    "children": [
+      { "t": "box", "h": { "expr": "level * }" } },
+      { "t": "box", "h": { "expr": "level && 1" } },
+      { "t": "box", "h": { "expr": "cso(level)" } },
+      { "t": "box", "h": { "expr": "i * 4" } },
+      { "t": "box", "w": 40, "h": 40, "children": [
+        { "t": "polygon", "w": 40, "h": 40, "points": [[0, 0], [100, 0], { "x": { "expr": "8vw + }" }, "y": 100 }] }
+      ] }
+    ]
+  }
+}

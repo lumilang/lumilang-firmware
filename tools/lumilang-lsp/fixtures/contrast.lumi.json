@@ -1,0 +1,15 @@
+{
+  "lumilang": 1,
+  "id": "contrast",
+  "styles": {
+    "alarm": { "bg": "accent_container", "color": "on_accent" },
+    "calm": { "bg": "accent", "color": "on_accent" }
+  },
+  "root": {
+    "t": "col",
+    "children": [
+      { "t": "label", "s": "calm", "text": "fine" },
+      { "t": "label", "s": "alarm", "text": "faint" }
+    ]
+  }
+}

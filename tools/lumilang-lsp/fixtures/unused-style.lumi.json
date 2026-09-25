@@ -1,0 +1,9 @@
+{
+  "lumilang": 1,
+  "id": "unused_style",
+  "styles": {
+    "used": { "color": "fg" },
+    "spare": { "color": "muted" }
+  },
+  "root": { "t": "label", "s": "used", "text": "hi" }
+}
