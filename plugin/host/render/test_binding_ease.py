@@ -8,7 +8,9 @@ every 25 ms: the fill's right edge, calibrated against two plain renders,
 is the value on screen. Also: no `ease` snaps, a retarget mid-sweep goes on
 from where the bar is, `"follow"` sweeps a steady period for that period,
 the grey class snaps, sunburst's sixteen eased `levels` run sixteen
-animations for thirty-two lines, and an `h` reading an eased name moves. `--print` shows every curve's sequence.
+animations for thirty-two lines, an `h` reading an eased name moves, and an
+eased sweep drawn in the board's partial bands matches a full redraw frame for
+frame. `--print` shows every curve's sequence.
 
 Frames come from lumilang/render_harness (`--state` array, `--step-ms`, every
 step applied before the clock reaches `--tick`), which this test does not
@@ -30,6 +32,7 @@ from displaysim import read_png  # noqa: E402
 
 HARNESS = ROOT / "lumilang" / "render_harness" / "build" / "render_harness"
 SUNBURST = ROOT / "lumilang" / "examples" / "sunburst" / "sunburst.lumi.json"
+ESPRESSO = ROOT / "lumilang" / "examples" / "espresso" / "espresso.lumi.json"
 W, H = 320, 240
 MS = 400
 TICKS = range(0, MS + 51, 25)
@@ -196,6 +199,24 @@ def check_eased_name_in_h(tmp):
     return []
 
 
+def check_partial_matches_full(tmp):
+    """A full redraw repaints everything; the bands repaint only what was
+    invalidated, so a missed moved-line box leaves a stale pixel here."""
+    exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
+    faults = []
+    for doc in (SUNBURST, ESPRESSO):
+        seq = json.loads(doc.with_suffix("").with_suffix(".sequence.json").read_text())
+        args = ["--state", json.dumps(seq[0]), "--again-state", json.dumps(seq[1]),
+                "--again2-state", json.dumps(seq[2]), "--again2-ms", "240"]
+        for tick in (40, 130, 250, 330, 470, 1300):
+            full, bands = (render_raw(exe, tmp, f"{doc.stem}-{tick}-{mode}", doc, W, H,
+                                      args + ["--tick", str(tick)] + extra)
+                           for mode, extra in (("full", []), ("bands", ["--partial"])))
+            if full != bands:
+                faults.append(f"{doc.parent.name}: at {tick} ms the partial-mode frame differs from a full redraw")
+    return faults
+
+
 def main():
     if not HARNESS.exists():
         sys.exit(f"build {HARNESS.name} first: python3 lumilang/render_harness/build.py")
@@ -203,7 +224,7 @@ def main():
         bar = Bar(tmp)
         faults = check_curves(bar, "--print" in sys.argv)
         faults += check_snap_and_retarget(bar) + check_follow(bar) + check_grey_and_slots(tmp)
-        faults += check_eased_name_in_h(tmp)
+        faults += check_eased_name_in_h(tmp) + check_partial_matches_full(tmp)
     print("".join(f"FAIL: {f}\n" for f in faults) + f"binding-ease: {len(faults)} failure(s)")
     return int(bool(faults))
 

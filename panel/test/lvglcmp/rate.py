@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""rate.py - what a document costs per second while it animates and while it
+rests, as a share of the board's CPU.
+
+    python3 panel/test/lvglcmp/rate.py [scenario ...] [--mhz 160] [--json]
+    python3 panel/test/lvglcmp/rate.py --list
+
+Per scenario, two figures, each callgrind Ir inside lv_timer_handler() and
+lumilang_render() (the frames and the patch), minus host_render's flush_cb():
+
+  sweep  one retarget plus the frames of one feed period after it, per second
+         - a screen fed at that period costs this for as long as it is fed
+  idle   one second with no state change, long after the last retarget -
+         an ambient `motion` or a `tick` expression is all that runs
+
+Each is the difference of two runs of plugin/host/render's `render`, so the
+build and the first frames cancel. The render is `--partial`: the board's two
+40-line bands (panel_display.c), where a band repaints every object crossing
+it. flush_cb is subtracted because it converts the band into the host's own
+picture; a board's flush is DMA.
+
+Host tier, x86-64, LVGL at the target's CONFIG_LV_* block, lumilang.c at the
+harness's -O1: Ir are not Xtensa instructions and not cycles. The share of
+--mhz assumes one instruction a cycle, the optimistic end (UI-34). A
+scenario's states are the example's own; heatpump's three differ in more
+than values, so its sweep is a rebuild per state (lumilang_render dominates).
+
+Needs valgrind (the lab image has it) and builds the tier-2 `render` binary
+through plugin/host/harness.py on first use.
+"""
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "plugin" / "host" / "render"))
+from render_test_util import clock_faces_render_binary  # noqa: E402
+
+EX = ROOT / "lumilang" / "examples"
+SIZE = "480x320"
+IDLE_AFTER_MS = 3000
+
+
+def _seq(name):
+    return json.loads((EX / name / f"{name}.sequence.json").read_text())[:3]
+
+
+def _clock():
+    s = json.loads((EX / "clock-face" / "clock-face.state.json").read_text())
+    return [dict(s, sec_n=(s["sec_n"] + k) % 60) for k in range(3)]
+
+
+def _heatpump():
+    d = EX / "heatpump"
+    return [json.loads((d / f).read_text()) for f in
+            ("heatpump.state.json", "heatpump.boost.state.json", "heatpump.defrost.state.json")]
+
+
+# name: (states s0, s1, s2 - s1 at 0 ms, s2 one period later), period in ms.
+# sunburst's 240 ms is the docs page's own feed (docs/src/acts.js VU_MS).
+SCENARIOS = {
+    "sunburst": (lambda: _seq("sunburst"), 240),
+    "clock-face": (_clock, 1000),
+    "espresso": (lambda: _seq("espresso"), 1000),
+    "heatpump": (_heatpump, 1000),
+}
+
+
+def ir(exe, doc, states, tick, again2, tmp):
+    """Counted Ir of one run: s0, s1 at 0 ms, s2 at `again2` ms if given, clock to `tick`."""
+    out = Path(tmp) / "cg.out"
+    argv = [str(exe), "--size", SIZE, "--dpi", "150", "--partial", "--no-tree",
+            "--doc", str(doc), "--state", json.dumps(states[0]),
+            "--again-state", json.dumps(states[1]), "--tick", str(tick)]
+    if again2 is not None:
+        argv += ["--again2-state", json.dumps(states[2]), "--again2-ms", str(again2)]
+    run = subprocess.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}",
+                          "--toggle-collect=lv_timer_handler", "--toggle-collect=lumilang_render"]
+                         + argv, capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.exit(f"render under callgrind failed ({run.returncode}): {run.stderr[-1500:]}")
+    total = re.search(r"^(?:summary|totals): (\d+)", out.read_text(), re.M)
+    ann = subprocess.run(["callgrind_annotate", "--inclusive=yes", "--threshold=100", str(out)],
+                         capture_output=True, text=True, check=True).stdout
+    flush = re.search(r"^\s*([\d,]+) .*host_render\.c:flush_cb \[", ann, re.M)
+    if not total or not flush:
+        sys.exit(f"{doc.name}: no Ir total or no flush_cb in the profile - nothing was counted")
+    return int(total.group(1)) - int(flush.group(1).replace(",", ""))
+
+
+def measure(exe, name, mhz):
+    make, period = SCENARIOS[name]
+    states, doc = make(), EX / name / f"{name}.lumi.json"
+    with tempfile.TemporaryDirectory() as tmp:
+        sweep = ir(exe, doc, states, 2 * period, period, tmp) - ir(exe, doc, states, period, None, tmp)
+        rest = 2 * period + IDLE_AFTER_MS
+        idle = ir(exe, doc, states, rest + 1000, period, tmp) - ir(exe, doc, states, rest, period, tmp)
+    per_s = sweep * 1000 // period
+    budget = mhz * 1e6
+    return {"scenario": name, "period_ms": period, "sweep_ir_per_s": per_s,
+            "sweep_pct": round(100 * per_s / budget, 2), "idle_ir_per_s": idle,
+            "idle_pct": round(100 * idle / budget, 2)}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("scenario", nargs="*", help="default: every scenario (--list)")
+    ap.add_argument("--mhz", type=float, default=160.0, help="the board's clock (default 160)")
+    ap.add_argument("--json", action="store_true", help="one JSON object per line")
+    ap.add_argument("--list", action="store_true", help="name the scenarios and exit")
+    a = ap.parse_args()
+    if a.list:
+        print("\n".join(f"{n}  (period {p} ms)" for n, (_, p) in SCENARIOS.items()))
+        return 0
+    names = a.scenario or list(SCENARIOS)
+    unknown = [n for n in names if n not in SCENARIOS]
+    if unknown:
+        ap.error(f"unknown scenario(s) {unknown}; --list names them")
+    exe = clock_faces_render_binary(ROOT, SIZE)
+    for n in names:
+        r = measure(exe, n, a.mhz)
+        print(json.dumps(r) if a.json else
+              f"{n:11} sweep {r['sweep_pct']:6.2f}% ({r['sweep_ir_per_s']:,} Ir/s, "
+              f"{r['period_ms']} ms feed)  idle {r['idle_pct']:5.2f}% ({r['idle_ir_per_s']:,} Ir/s)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
