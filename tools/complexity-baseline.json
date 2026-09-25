@@ -32,13 +32,9 @@
    16,
    21
   ],
-  "lumilang/lumilangcheck.js::checkGrowAxis": [
-   17,
-   22
-  ],
   "lumilang/lumilangcheck.js::checkSchema": [
    6,
-   716
+   693
   ],
   "lumilang/lumilangcheck.js::stableStringify": [
    27,
@@ -70,7 +66,7 @@
   ],
   "lumilang/schemacheck.js::valueAt": [
    1,
-   155
+   154
   ],
   "lumilang/test_lumilang.py::test_fastpath_rule": [
    16,
@@ -201,12 +197,12 @@
    151
   ],
   "panel/main/lumilang_budget.inc::cost_walk": [
-   19,
-   59
+   16,
+   50
   ],
   "panel/main/lumilang_build.inc::build": [
-   64,
-   277
+   59,
+   274
   ],
   "panel/main/lumilang_dump.c::dump_obj": [
    30,
@@ -853,6 +849,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 6395,
+ "measured": 6519,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

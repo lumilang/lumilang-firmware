@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_lumilang_repeat.c: UI-47's `repeat` block, with LVGL faked.
+"""Build and run test_lumilang_repeat.c: UI-51's `repeat` node and `at`, LVGL faked.
 
     python3 panel/test/test_lumilang_repeat.py            build and run
     python3 panel/test/test_lumilang_repeat.py --keep     ...and keep the binary
@@ -8,7 +8,7 @@
 
 Exits non-zero if the build fails or any check does.
 
-@req UI-47
+@req UI-51
 
 Same shape as test_lumilang_dev3.py next to it: a plain `cc` unit test, built
 against the real lumilang.c and a faked LVGL (panel/test/lvmock/).

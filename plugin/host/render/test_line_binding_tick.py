@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""@req UI-43 @req UI-47 - a `line` whose points mix a `progress` run with
+"""@req UI-43 @req UI-51 - a `line` whose points mix a `progress` run with
 a `repeat.binding` name keeps reading the binding on every frame.
 
     python3 plugin/host/render/test_line_binding_tick.py

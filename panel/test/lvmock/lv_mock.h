@@ -195,6 +195,8 @@ const lv_draw_line_dsc_t *lvmock_line_draw(int i);
 
 /* The serial an object was created with, which is what the trace names. */
 int lvmock_serial(const lv_obj_t *o);
+/* The offset lv_obj_align() last gave `o`; false if it never did. @req UI-51 */
+bool lvmock_align_of(const lv_obj_t *o, int32_t *x, int32_t *y);
 
 /* Concatenated text of every label in `root`'s subtree, in tree order,
  * separated by '\n'. The whole point of reason_screen() is that a technician

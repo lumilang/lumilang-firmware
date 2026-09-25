@@ -512,7 +512,7 @@
   },
   "lumilang/lumilangcheck.py::367136395d": {
    "file": "lumilang/lumilangcheck.py",
-   "line": 1633,
+   "line": 1611,
    "lines": 31,
    "words": 342
   },
@@ -1328,13 +1328,13 @@
   },
   "panel/main/lumilang.c::8144c5497c": {
    "file": "panel/main/lumilang.c",
-   "line": 451,
+   "line": 459,
    "lines": 46,
    "words": 512
   },
   "panel/main/lumilang.c::f0b22afab8": {
    "file": "panel/main/lumilang.c",
-   "line": 528,
+   "line": 536,
    "lines": 9,
    "words": 106
   },
@@ -1400,25 +1400,25 @@
   },
   "panel/main/lumilang_build.inc::10ce4b3531": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 1813,
+   "line": 1793,
    "lines": 10,
    "words": 115
   },
   "panel/main/lumilang_build.inc::2a26fee84c": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 878,
+   "line": 821,
    "lines": 11,
    "words": 136
   },
   "panel/main/lumilang_build.inc::5928c6d4d4": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 198,
+   "line": 162,
    "lines": 10,
    "words": 124
   },
   "panel/main/lumilang_build.inc::bd3ea002d2": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 168,
+   "line": 133,
    "lines": 13,
    "words": 157
   },
@@ -1460,7 +1460,7 @@
   },
   "panel/main/lumilang_style.inc::47db4f4c39": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 2256,
+   "line": 2217,
    "lines": 22,
    "words": 187
   },
@@ -1472,13 +1472,13 @@
   },
   "panel/main/lumilang_style.inc::a201879043": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 487,
+   "line": 480,
    "lines": 9,
    "words": 117
   },
   "panel/main/lumilang_style.inc::cee1b31f17": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 530,
+   "line": 523,
    "lines": 12,
    "words": 124
   },
@@ -2756,7 +2756,7 @@
   },
   "panel/test/lvmock/lv_mock.c::439d25126a": {
    "file": "panel/test/lvmock/lv_mock.c",
-   "line": 708,
+   "line": 715,
    "lines": 9,
    "words": 118
   },
@@ -6530,6 +6530,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5243,
+ "measured": 5229,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

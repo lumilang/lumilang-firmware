@@ -182,11 +182,12 @@ def check_grey_and_slots(tmp):
 
 
 def check_eased_name_in_h(tmp):
-    """An `h`-expr reading an eased `repeat.binding` name moves with it."""
+    """An `h`-expr reading an eased repeat `binding` name moves with it."""
     doc = Path(tmp) / "hname.lumi.json"
     doc.write_text(json.dumps({"lumilang": 1, "id": "hname", "root": {"t": "row", "children": [
-        {"t": "box", "id": "c", "w": 20, "h": {"expr": "lv * 2"}, "repeat": {
-            "count": 2, "binding": {"lv": {"$": "levels", "ease": {"curve": "linear", "ms": MS}}}}}]}}))
+        {"t": "repeat", "count": 2,
+         "binding": {"lv": {"$": "levels", "ease": {"curve": "linear", "ms": MS}}},
+         "children": [{"t": "box", "id": "c", "w": 20, "h": {"expr": "lv * 2"}}]}]}}))
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
     heights = []
     for tick in (1, MS // 2, MS + 50):

@@ -1,15 +1,13 @@
 /*
- * UI-47 — N sibling nodes from one template, with per-item computed
- * properties.
+ * UI-51 — a `repeat` node expands its children N times in place; `at`
+ * places a widget at a position of its box.
  *
  *     python3 panel/test/test_lumilang_repeat.py
  *
- * `repeat` builds `count` instances of one node, each with its own `i`/
- * `total` bound into an expr-arm `h` (UI-41's expr arm, one level up).
- * Proves: right instance count/ids/heights at build; `repeat` stays on
- * the fast PATCH path (unlike `each`); a later state change re-evaluates
- * each instance INDEPENDENTLY. Harness shared with test_lumilang_dev3.c via
- * lumilang_test_util.h.
+ * Proves: instance count, order, ids and per-instance `h` at build, no
+ * widget for the repeat itself; the fast PATCH path per instance; `at`'s
+ * offset from the box centre, polar and cartesian alike. Harness shared
+ * with test_lumilang_dev3.c via lumilang_test_util.h.
  */
 #include "lumilang_test_util.h"
 
@@ -18,11 +16,12 @@
 /* Three instances, one template: each slat's own `h` is `i == sel ? 80 :
  * 20` - a per-instance expr whose result depends on BOTH `i` (bound by
  * `repeat`) and `sel` (a named state binding), so the same document proves
- * both halves of UI-47's own accepts at once. */
+ * both halves of UI-51's accepts at once. */
 static const char *DOC_REPEAT =
     "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"box\",\"repeat\":{\"count\":3},\"id\":\"slat\",\"w\":40,"
-      "\"h\":{\"expr\":\"i == sel ? 80 : 20\"}}]}}";
+    "{\"t\":\"repeat\",\"count\":3,\"children\":["
+      "{\"t\":\"box\",\"id\":\"slat\",\"w\":40,"
+      "\"h\":{\"expr\":\"i == sel ? 80 : 20\"}}]}]}}";
 #define S_SEL0 "{\"sel\":0}"
 /* Same `sel`, a state key the expr never reads changed - the "unrelated
  * change does not move them" half. */
@@ -157,7 +156,7 @@ static void a_repeat_instance_patches_independently_of_its_siblings(void)
  * swapping back rebuilds them cleanly a second time. Exercised under
  * valgrind (panel/test/test_lumilang_repeat.py's own header) to prove the
  * per-instance widgets and their lumip_entry_t slots do not outlive the
- * screen that held them - the "teardown, document swap" half of UI-47's
+ * screen that held them - the "teardown, document swap" half of UI-51's
  * own lifecycle requirement, alongside the build/patch checks above. */
 static const char *DOC_OTHER =
     "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
@@ -203,12 +202,13 @@ static void a_repeat_document_tears_down_cleanly_when_swapped_for_another(void)
  * the rail minus its own. */
 static const char *DOC_WINDOW_BLINDS =
     "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"children\":["
-    "{\"t\":\"col\",\"repeat\":{\"count\":9},\"w\":40,\"h\":\"fill\","
+    "{\"t\":\"repeat\",\"count\":9,\"children\":["
+    "{\"t\":\"col\",\"w\":40,\"h\":\"fill\","
       "\"gap\":0,\"children\":["
       "{\"t\":\"box\",\"id\":\"top\",\"h\":{\"expr\":\"max(max(0, "
         "i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch)\"}},"
       "{\"t\":\"box\",\"id\":\"slat\",\"h\":{\"expr\":\"max(edge0+9*pitch, 10) - round("
-        "max(max(0, i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch))\"}}]}]}}";
+        "max(max(0, i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch))\"}}]}]}]}}";
 #define S_WB_A "{\"edge0\":-20,\"pitch\":10}"   /* rail 70 */
 #define S_WB_B "{\"edge0\":-60,\"pitch\":10}"   /* rail 30: squeezed */
 
@@ -278,12 +278,12 @@ static void window_blinds_nine_slats_full_lifecycle(void)
     }
 }
 
-/* An `h`-expr reading a `repeat.binding` name keeps reading this
+/* An `h`-expr reading a repeat's `binding` name keeps reading this
  * instance's slot on a patch, not the top-level state. @req UI-49 */
 static const char *DOC_REPEAT_BINDING =
     "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"box\",\"repeat\":{\"count\":3,\"binding\":{\"lv\":{\"$\":\"levels\"}}},"
-      "\"id\":\"slat\",\"w\":40,\"h\":{\"expr\":\"lv * 2\"}}]}}";
+    "{\"t\":\"repeat\",\"count\":3,\"binding\":{\"lv\":{\"$\":\"levels\"}},"
+      "\"children\":[{\"t\":\"box\",\"id\":\"slat\",\"w\":40,\"h\":{\"expr\":\"lv * 2\"}}]}]}}";
 
 static void a_repeat_binding_name_in_h_survives_a_patch(void)
 {
@@ -294,7 +294,7 @@ static void a_repeat_binding_name_in_h_survives_a_patch(void)
     lv_obj_t *scr = lv_screen_active();
     int32_t h0, h1, h2;
     slat_heights(scr, &h0, &h1, &h2);
-    start("an h-expr reads its instance's repeat.binding slot on a patch too");
+    start("an h-expr reads its instance's binding slot on a patch too");
     if (rebuilt(&r)) {
         broke("a levels change rebuilt the tree instead of patching");
     } else if (h0 != 30 || h1 != 40 || h2 != 60) {
@@ -305,12 +305,75 @@ static void a_repeat_binding_name_in_h_survives_a_patch(void)
     }
 }
 
+/* Two children, twice: a0 b0 a1 b1 in the parent, and nothing for the repeat. */
+static const char *DOC_PAIRS =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"id\":\"host\",\"children\":["
+    "{\"t\":\"repeat\",\"count\":2,\"children\":["
+      "{\"t\":\"box\",\"id\":\"a\",\"w\":10,\"h\":10},"
+      "{\"t\":\"box\",\"id\":\"b\",\"w\":10,\"h\":10}]}]}}";
+
+static void a_repeat_of_two_children_builds_pairs_in_place(void)
+{
+    lumilang_report_t rep;
+    world();
+    render(DOC_PAIRS, "{}", &rep);
+    lv_obj_t *host = by_id(lv_screen_active(), "host");
+    static const char *want[4] = { "a_0", "b_0", "a_1", "b_1" };
+    start("a repeat of two children puts count pairs, in order, in its parent");
+    if (!host || lv_obj_get_child_count(host) != 4) {
+        broke("the column holds %d children, want 4 (and none for the repeat)",
+              host ? (int) lv_obj_get_child_count(host) : -1);
+        return;
+    }
+    for (int k = 0; k < 4; k++) {
+        const char *id = lv_obj_get_user_data(lv_obj_get_child(host, k));
+        if (!id || strcmp(id, want[k])) {
+            broke("child %d is '%s', want '%s'", k, id ? id : "(none)", want[k]);
+            return;
+        }
+    }
+    passed();
+}
+
+/* `at`: polar and cartesian name the same point; the offset is from the
+ * content centre, inside the box's padding; a row does not place it. */
+static const char *DOC_AT =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"box\",\"w\":120,\"h\":120,\"pad\":10,\"children\":["
+      "{\"t\":\"box\",\"id\":\"polar\",\"w\":8,\"h\":8,\"at\":{\"radius\":40,\"angle\":90}},"
+      "{\"t\":\"box\",\"id\":\"xy\",\"w\":8,\"h\":8,\"at\":[50,90]}]},"
+    "{\"t\":\"row\",\"children\":["
+      "{\"t\":\"box\",\"id\":\"inrow\",\"w\":8,\"h\":8,\"at\":[50,90]}]}]}}";
+
+static void at_places_a_widget_from_its_box_centre(void)
+{
+    lumilang_report_t rep;
+    world();
+    render(DOC_AT, "{}", &rep);
+    lv_obj_t *scr = lv_screen_active();
+    int32_t px = -1, py = -1, cx = -1, cy = -1, rx, ry;
+    bool polar = lvmock_align_of(by_id(scr, "polar"), &px, &py);
+    bool xy = lvmock_align_of(by_id(scr, "xy"), &cx, &cy);
+    start("`at` {radius 40, angle 90} and [50, 90] sit 40% of the content below its centre");
+    if (!polar || !xy || px != 0 || py != 40 || cx != 0 || cy != 40) {
+        broke("offsets (%d,%d) and (%d,%d), want (0,40) for both in a 100 px content box",
+              (int) px, (int) py, (int) cx, (int) cy);
+    } else {
+        passed();
+    }
+    start("and inside a row it is not placed, and is reported");
+    if (lvmock_align_of(by_id(scr, "inrow"), &rx, &ry) || rep.ignored_props == 0) {
+        broke("a row child with `at` was aligned, or nothing was reported");
+    } else {
+        passed();
+    }
+}
+
 int main(void)
 {
     lvmock_pool(POOL_TOTAL, 256);
 
-    printf("UI-47 - a `repeat` block generates N sibling nodes from one "
-           "template\n\n");
+    printf("UI-51 - a `repeat` node expands its children N times in place\n\n");
 
     a_repeat_builds_n_instances_with_numbered_ids_and_per_instance_height();
     a_repeat_stays_on_the_fast_patch_path();
@@ -318,7 +381,9 @@ int main(void)
     a_repeat_document_tears_down_cleanly_when_swapped_for_another();
     window_blinds_nine_slats_full_lifecycle();
     a_repeat_binding_name_in_h_survives_a_patch();
+    a_repeat_of_two_children_builds_pairs_in_place();
+    at_places_a_widget_from_its_box_centre();
 
-    printf("\nUI-47: %d check(s), %d failure(s)\n", checks, fails);
+    printf("\nUI-51: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }

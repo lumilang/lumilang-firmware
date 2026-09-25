@@ -39,10 +39,6 @@ ease, LUMIK_EASE, LUMIVV_FREE, 0x00000000u
 expr, LUMIK_EXPR, LUMIVV_FREE, 0x00000000u
 curve, LUMIK_CURVE, LUMIVV_CURVE, 0x00200000u
 ms, LUMIK_MS, LUMIVV_FREE, 0x00000000u
-count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
-poc_radial, LUMIK_POC_RADIAL, LUMIVV_FREE, 0x00000000u
-binding, LUMIK_BINDING, LUMIVV_FREE, 0x00000000u
-r, LUMIK_R, LUMIVV_FREE, 0x00000000u
 bg, LUMIK_BG, LUMIVV_BG, 0x00400080u
 bg_to, LUMIK_BG_TO, LUMIVV_FREE, 0x00000000u
 bg_axis, LUMIK_BG_AXIS, LUMIVV_FREE, 0x00000000u
@@ -97,7 +93,7 @@ emit, LUMIK_EMIT, LUMIVV_FREE, 0x00000000u
 nav, LUMIK_NAV, LUMIVV_FREE, 0x00000000u
 set, LUMIK_SET, LUMIVV_FREE, 0x00000000u
 t, LUMIK_T, LUMIVV_FREE, 0x00000000u
-repeat, LUMIK_REPEAT, LUMIVV_FREE, 0x00000000u
+at, LUMIK_AT, LUMIVV_FREE, 0x00000000u
 s, LUMIK_S, LUMIVV_FREE, 0x00000000u
 disabled, LUMIK_DISABLED, LUMIVV_FREE, 0x00000000u
 note, LUMIK_NOTE, LUMIVV_FREE, 0x00000000u
@@ -129,9 +125,11 @@ trend, LUMIK_TREND, LUMIVV_FREE, 0x00000000u
 length, LUMIK_LENGTH, LUMIVV_FREE, 0x00000000u
 from, LUMIK_FROM, LUMIVV_FREE, 0x00000000u
 to, LUMIK_TO, LUMIVV_FREE, 0x00000000u
+count, LUMIK_COUNT, LUMIVV_FREE, 0x00000000u
 inner, LUMIK_INNER, LUMIVV_FREE, 0x00000000u
 outer, LUMIK_OUTER, LUMIVV_FREE, 0x00000000u
 shape, LUMIK_SHAPE, LUMIVV_FREE, 0x00000000u
+binding, LUMIK_BINDING, LUMIVV_FREE, 0x00000000u
 then, LUMIK_THEN, LUMIVV_FREE, 0x00000000u
 else, LUMIK_ELSE, LUMIVV_FREE, 0x00000000u
 prop, LUMIK_PROP, LUMIVV_FREE, 0x00000000u
@@ -214,6 +212,7 @@ toggle, LUMIK_UNKNOWN, LUMIVV_TOGGLE, 0x00040000u
 scale, LUMIK_UNKNOWN, LUMIVV_SCALE, 0x00040000u
 line, LUMIK_UNKNOWN, LUMIVV_LINE, 0x00040000u
 polygon, LUMIK_UNKNOWN, LUMIVV_POLYGON, 0x00040000u
+repeat, LUMIK_UNKNOWN, LUMIVV_REPEAT, 0x00040000u
 exclude, LUMIK_UNKNOWN, LUMIVV_EXCLUDE, 0x00080000u
 page, LUMIK_UNKNOWN, LUMIVV_PAGE, 0x00008000u
 round_inner, LUMIK_UNKNOWN, LUMIVV_ROUND_INNER, 0x00100000u
@@ -248,10 +247,6 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_EXPR] = "expr",
     [LUMIK_CURVE] = "curve",
     [LUMIK_MS] = "ms",
-    [LUMIK_COUNT] = "count",
-    [LUMIK_POC_RADIAL] = "poc_radial",
-    [LUMIK_BINDING] = "binding",
-    [LUMIK_R] = "r",
     [LUMIK_BG] = "bg",
     [LUMIK_BG_TO] = "bg_to",
     [LUMIK_BG_AXIS] = "bg_axis",
@@ -306,7 +301,7 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_NAV] = "nav",
     [LUMIK_SET] = "set",
     [LUMIK_T] = "t",
-    [LUMIK_REPEAT] = "repeat",
+    [LUMIK_AT] = "at",
     [LUMIK_S] = "s",
     [LUMIK_DISABLED] = "disabled",
     [LUMIK_NOTE] = "note",
@@ -338,9 +333,11 @@ static const char *const lumilang_key_names[LUMIK__COUNT] = {
     [LUMIK_LENGTH] = "length",
     [LUMIK_FROM] = "from",
     [LUMIK_TO] = "to",
+    [LUMIK_COUNT] = "count",
     [LUMIK_INNER] = "inner",
     [LUMIK_OUTER] = "outer",
     [LUMIK_SHAPE] = "shape",
+    [LUMIK_BINDING] = "binding",
     [LUMIK_THEN] = "then",
     [LUMIK_ELSE] = "else",
     [LUMIK_PROP] = "prop",
@@ -439,6 +436,7 @@ static const char *const lumilang_value_names[LUMIVV__COUNT] = {
     [LUMIVV_SCALE] = "scale",
     [LUMIVV_LINE] = "line",
     [LUMIVV_POLYGON] = "polygon",
+    [LUMIVV_REPEAT] = "repeat",
     [LUMIVV_ROUND] = "round",
     [LUMIVV_COMPACT] = "compact",
     [LUMIVV_REGULAR] = "regular",
@@ -488,10 +486,6 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_EXPR] = 0,
     [LUMIK_CURVE] = 6,
     [LUMIK_MS] = 0,
-    [LUMIK_COUNT] = 0,
-    [LUMIK_POC_RADIAL] = 0,
-    [LUMIK_BINDING] = 0,
-    [LUMIK_R] = 0,
     [LUMIK_BG] = 7,
     [LUMIK_BG_TO] = 7,
     [LUMIK_BG_AXIS] = 8,
@@ -546,7 +540,7 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_NAV] = 1,
     [LUMIK_SET] = 0,
     [LUMIK_T] = 18,
-    [LUMIK_REPEAT] = 0,
+    [LUMIK_AT] = 0,
     [LUMIK_S] = 1,
     [LUMIK_DISABLED] = 0,
     [LUMIK_NOTE] = 0,
@@ -578,9 +572,11 @@ static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {
     [LUMIK_LENGTH] = 0,
     [LUMIK_FROM] = 1,
     [LUMIK_TO] = 1,
+    [LUMIK_COUNT] = 0,
     [LUMIK_INNER] = 0,
     [LUMIK_OUTER] = 0,
     [LUMIK_SHAPE] = 21,
+    [LUMIK_BINDING] = 0,
     [LUMIK_THEN] = 1,
     [LUMIK_ELSE] = 1,
     [LUMIK_PROP] = 22,

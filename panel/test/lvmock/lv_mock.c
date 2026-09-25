@@ -36,7 +36,10 @@ struct lv_obj_t {
     uint32_t flags;
     lv_state_t state;
     int32_t w, h, x, y;
-    int32_t border_width, pad_top, pad_bottom, pad_right, pad_row, line_space;
+    int32_t border_width, pad_top, pad_bottom, pad_left, pad_right, pad_row, line_space;
+    /* lv_obj_align()'s offset, and whether it was asked for (@req UI-51). */
+    int32_t align_x, align_y;
+    bool aligned;
     int32_t radius;
     /* Was read back by the now-removed scale-needle mechanism
      * (@req UI-31); kept only as LV_STYLE_LENGTH scratch storage now. */
@@ -423,7 +426,8 @@ void lv_obj_set_size(lv_obj_t *o, int32_t w, int32_t h) { if (o) { o->w = w; o->
 void lv_obj_set_width(lv_obj_t *o, int32_t w) { if (o) o->w = w; }
 void lv_obj_set_height(lv_obj_t *o, int32_t h) { if (o) o->h = h; }
 void lv_obj_set_pos(lv_obj_t *o, int32_t x, int32_t y) { if (o) { o->x = x; o->y = y; } }
-void lv_obj_align(lv_obj_t *o, lv_align_t a, int32_t x, int32_t y) { (void) a; (void) x; (void) y; (void) o; }
+void lv_obj_align(lv_obj_t *o, lv_align_t a, int32_t x, int32_t y)
+{ (void) a; if (o) { o->align_x = x; o->align_y = y; o->aligned = true; } }
 void lv_obj_center(lv_obj_t *o) { (void) o; }
 
 /* No layout runs here, so a size is what was set and a content box is that
@@ -524,7 +528,7 @@ void lv_obj_set_style_transition(lv_obj_t *o, const lv_style_transition_dsc_t *d
 void lv_obj_set_style_border_width(lv_obj_t *o, int32_t w, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) o->border_width = w; }
 void lv_obj_set_style_pad_all(lv_obj_t *o, int32_t v, lv_style_selector_t s)
-{ if (o && s == LV_PART_MAIN) { o->pad_top = o->pad_bottom = o->pad_right = v; } }
+{ if (o && s == LV_PART_MAIN) { o->pad_top = o->pad_bottom = o->pad_left = o->pad_right = v; } }
 void lv_obj_set_style_pad_bottom(lv_obj_t *o, int32_t v, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) o->pad_bottom = v; }
 void lv_obj_set_style_pad_right(lv_obj_t *o, int32_t v, lv_style_selector_t s)
@@ -546,6 +550,9 @@ void lv_obj_set_style_text_font(lv_obj_t *o, const lv_font_t *f, lv_style_select
 
 int32_t lv_obj_get_style_border_width(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->border_width : 0; }
 int32_t lv_obj_get_style_pad_top(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_top : 0; }
+int32_t lv_obj_get_style_pad_left(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_left : 0; }
+int32_t lv_obj_get_style_width(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->w : 0; }
+int32_t lv_obj_get_style_height(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->h : 0; }
 int32_t lv_obj_get_style_pad_bottom(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_bottom : 0; }
 int32_t lv_obj_get_style_pad_right(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_right : 0; }
 int32_t lv_obj_get_style_pad_row(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_row : 0; }
@@ -890,6 +897,13 @@ bool lvmock_style_refresh_enabled(void) { return s_style_refresh; }
 int lvmock_style_refreshes(void) { return s_style_refreshes; }
 void lvmock_style_refreshes_reset(void) { s_style_refreshes = 0; }
 int lvmock_serial(const lv_obj_t *o) { return o ? o->serial : 0; }
+bool lvmock_align_of(const lv_obj_t *o, int32_t *x, int32_t *y)
+{
+    if (!o || !o->aligned) return false;
+    *x = o->align_x;
+    *y = o->align_y;
+    return true;
+}
 int32_t lvmock_arc_from(const lv_obj_t *o) { return o ? o->arc_from : 0; }
 int32_t lvmock_arc_to(const lv_obj_t *o)   { return o ? o->arc_to : 0; }
 int32_t lvmock_arc_rot(const lv_obj_t *o)  { return o ? o->arc_rot : 0; }

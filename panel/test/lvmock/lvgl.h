@@ -421,6 +421,9 @@ void lv_obj_set_style_transition(lv_obj_t *o, const lv_style_transition_dsc_t *d
 
 int32_t lv_obj_get_style_border_width(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_top(const lv_obj_t *o, lv_style_selector_t s);
+int32_t lv_obj_get_style_pad_left(const lv_obj_t *o, lv_style_selector_t s);
+int32_t lv_obj_get_style_width(const lv_obj_t *o, lv_style_selector_t s);
+int32_t lv_obj_get_style_height(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_bottom(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_right(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_row(const lv_obj_t *o, lv_style_selector_t s);
