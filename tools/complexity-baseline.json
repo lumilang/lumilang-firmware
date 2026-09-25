@@ -172,14 +172,6 @@
    59,
    274
   ],
-  "panel/main/lumilang_dump.c::dump_obj": [
-   30,
-   177
-  ],
-  "panel/main/lumilang_dump.c::dump_template": [
-   19,
-   67
-  ],
   "panel/main/lumilang_layer.inc::build_layers": [
    19,
    108
@@ -817,6 +809,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 6476,
+ "measured": 6481,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

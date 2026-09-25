@@ -10,6 +10,8 @@ The schema is the source of truth. This reads it and writes, into
                         names - the 73 property names and the 73 closed
                         string values, 134 distinct words because 12 are both
     lumilang_words.c       gperf output, committed
+    lumilang_tables.h      which node kinds read a key (KNOWN_KINDS, kind_of())
+                        and a class's layout keys (CLASS_IDX1); lumilang.c only
 
 **Output is committed, not built.** A build that regenerated these would make
 the schema a build dependency of the firmware and would need gperf on every
@@ -424,6 +426,52 @@ def emit_ids(keys, vals, pats, vocabs):
           "#endif /* LUMILANG_IDS_H */"]
     return "\n".join(L) + "\n"
 
+# The node kinds that read the same keys share a bit. A `repeat` is expanded,
+# never built, so its bit is never tested and a key every other kind reads is K_ANY.
+KIND_GROUP = {"row": "box", "col": "box"}
+PATCH_ONLY = ("t", "s", "hidden", "pad")
+
+
+def node_kinds(defs):
+    """[(bit name, [t values], set of property names)] in dispatch order."""
+    groups = collections.OrderedDict()
+    for arm in defs["node"]["allOf"]:
+        t = arm["if"]["properties"]["t"]["const"]
+        props = set(defs[arm["then"]["$ref"].rsplit("/", 1)[-1]]["properties"])
+        g = groups.setdefault(KIND_GROUP.get(t, t), ([], set()))
+        g[0].append(t)
+        g[1].update(props)
+    return [("K_" + g.upper(), ts, props) for g, (ts, props) in groups.items()]
+
+
+def emit_tables(schema):
+    """KNOWN_KINDS, kind_of() and CLASS_IDX1, which lumilang.c alone includes."""
+    defs = schema["$defs"]
+    kinds = node_kinds(defs)
+    nodes = {n for n, _, _ in kinds if n != "K_REPEAT"}
+    L = [BANNER, "#ifndef LUMILANG_TABLES_H", "#define LUMILANG_TABLES_H", "",
+         "/* One bit per node kind; box, row and col read the same keys. */",
+         "enum {"]
+    L += ["    %s = 0x%03x," % (n, 1 << i) for i, (n, _, _) in enumerate(kinds)]
+    L += ["};", "#define K_ANY 0xFFFFu", "",
+          "/* Which kinds read a key: those whose schema branch declares it. */",
+          "static const uint16_t KNOWN_KINDS[LUMIK__COUNT] = {"]
+    for k in sorted({p for _, _, props in kinds for p in props}):
+        readers = [n for n, _, props in kinds if k in props]
+        mask = "K_ANY" if nodes <= set(readers) else " | ".join(readers)
+        L.append("    [%s] = %s," % (cid(k, "LUMIK_"), mask))
+    L += ["};", "", "static unsigned kind_of(int voc)", "{", "    switch (voc) {"]
+    for n, ts, _ in kinds:
+        L.append("    %s return %s;" % (" ".join("case %s:" % cid(t, "LUMIVV_") for t in ts), n))
+    L += ["    default: return 0;", "    }", "}", "",
+          "/* A class's layout keys, one-based: $defs/patch minus %s. */" % ", ".join(PATCH_ONLY),
+          "static const unsigned char CLASS_IDX1[LUMIK__COUNT] = {"]
+    layout = [k for k in defs["patch"]["properties"] if k not in PATCH_ONLY]
+    L += ["    [%s] = %d," % (cid(k, "LUMIK_"), i + 1) for i, k in enumerate(layout)]
+    L += ["};", "", "#endif /* LUMILANG_TABLES_H */"]
+    return "\n".join(L) + "\n"
+
+
 def emit_gperf(keys, vals, keyvoc, keycls, wordvoc):
     """One perfect hash over every word the schema names.
 
@@ -711,7 +759,8 @@ def build(schema):
     keys, vals, pats, vocabs, keyvoc, keycls, wordvoc, bare_int = collect(schema)
     files = {"lumilang_ids.h": emit_ids(keys, vals, pats, vocabs),
              "lumilang_words.gperf": emit_gperf(keys, vals, keyvoc, keycls, wordvoc),
-             "lumilang_value.c": emit_value(pats, bare_int)}
+             "lumilang_value.c": emit_value(pats, bare_int),
+             "lumilang_tables.h": emit_tables(schema)}
     return files, (keys, vals, pats, vocabs)
 
 
@@ -878,8 +927,8 @@ def selftest():
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Generate lumilang's word table and value tables from "
-                    "lumilang/lumilang.schema.json.")
+        description="Generate lumilang's word table, value tables and node-kind "
+                    "tables from lumilang/lumilang.schema.json.")
     ap.add_argument("--check", action="store_true",
                     help="regenerate into a SCRATCH directory and fail if the "
                          "committed output differs. Read-only: it never writes "
