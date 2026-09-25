@@ -618,9 +618,21 @@ uint32_t lv_tick_get(void) { return 0; }
 void lv_anim_set_delay(lv_anim_t *a, uint32_t delay) { (void) a; (void) delay; }
 void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n) { (void) a; (void) n; }
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d) { memset(d, 0, sizeof *d); }
-void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a) { (void) layer; (void) d; (void) a; }
+static int s_n_rect_draws, s_n_tri_draws;
+void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a)
+{
+    (void) layer; (void) d; (void) a;
+    s_n_rect_draws++;
+}
+
 void lv_draw_triangle_dsc_init(lv_draw_triangle_dsc_t *d) { memset(d, 0, sizeof *d); }
-void lv_draw_triangle(lv_layer_t *layer, const lv_draw_triangle_dsc_t *d) { (void) layer; (void) d; }
+void lv_draw_triangle(lv_layer_t *layer, const lv_draw_triangle_dsc_t *d)
+{
+    if (layer && d) s_n_tri_draws++;
+}
+
+int lvmock_rect_draws(void) { return s_n_rect_draws; }
+int lvmock_triangle_draws(void) { return s_n_tri_draws; }
 
 void lv_draw_sw_mask_radius_init(lv_draw_sw_mask_radius_param_t *param, const lv_area_t *rect,
                                  int32_t radius, bool inv)
@@ -747,7 +759,7 @@ static int s_n_line_draws;
 void lvmock_fire_draw(lv_obj_t *o)
 {
     if (!o) return;
-    s_n_line_draws = 0;
+    s_n_line_draws = s_n_rect_draws = s_n_tri_draws = 0;
     static lv_layer_t whole = { { INT16_MIN, INT16_MIN, INT16_MAX, INT16_MAX } };
     fire_event(o, LV_EVENT_DRAW_MAIN, &whole);
 }

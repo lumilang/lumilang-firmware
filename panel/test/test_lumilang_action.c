@@ -541,6 +541,35 @@ static void a_line_draws_its_points_and_style(void)
     ok_eq(g_rep.ignored_props, 1, "and is reported the same way");
 }
 
+/* @req UI-50 - a clip or a fourth point keeps the row fill, one span per row. */
+#define PG(pts) "{\"t\":\"polygon\",\"id\":\"pg\",\"w\":40,\"h\":40,\"points\":" pts "}"
+#define PG_TRI PG("[[50,0],[100,100],[0,100]]")
+struct fill_case { const char *doc; int tris, rows; const char *what; };
+static void a_three_point_polygon_is_one_triangle(void)
+{
+    static const struct fill_case cases[] = {
+        { "{\"lumilang\":1,\"root\":" PG_TRI "}", 1, 0,
+          "an unclipped 3-point polygon is one triangle and no row span" },
+        { "{\"lumilang\":1,\"root\":" PG("[[0,0],[100,0],[100,100],[0,100]]") "}", 0, 40,
+          "a 4-point polygon fills one span per row of its 40px box" },
+        { "{\"lumilang\":1,\"root\":" PG("[[10,10],[50,50],[90,90]]") "}", 0, 0,
+          "a zero-area 3-point polygon draws nothing" },
+        { "{\"lumilang\":1,\"styles\":{\"c\":{\"clip\":true,\"radius\":8}},\"root\":{\"t\":\"box\","
+          "\"s\":\"c\",\"w\":40,\"h\":40,\"children\":[" PG_TRI "]}}", 0, -1,
+          "a clipped 3-point polygon keeps the row fill" },
+    };
+    world();
+    for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+        bool built = render(cases[k].doc, NULL) == ESP_OK;
+        if (built) lvmock_fire_draw(by_id(probe, "pg"));
+        int tris = lvmock_triangle_draws(), rows = lvmock_rect_draws();
+        ok(built && tris == cases[k].tris
+           && (cases[k].rows < 0 ? rows > 0 : rows == cases[k].rows), cases[k].what);
+    }
+}
+#undef PG_TRI
+#undef PG
+
 /* @req UI-29 - a real regression: line_draw_cb() first drew ld->pt[] as
  * lv_draw_line()'s own coordinates unchanged, which are LAYER-ABSOLUTE, not
  * the object's local ones - a document percentage the way every other
@@ -910,6 +939,7 @@ int main(void)
     a_name_is_stored_once();
     an_unread_property_is_counted_and_named();
     a_line_draws_its_points_and_style();
+    a_three_point_polygon_is_one_triangle();
     a_line_draws_at_its_own_position_not_the_origin();
     a_needle_computes_lv_scale_s_own_trig();
     a_needle_s_from_to_wraps_the_way_arc_s_does();

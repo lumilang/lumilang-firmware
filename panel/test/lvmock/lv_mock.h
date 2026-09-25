@@ -183,6 +183,9 @@ const char *lvmock_class(const lv_obj_t *o);
  * lvmock_line_draws()/lvmock_line_draw(i) are what it drew, in call order. */
 void lvmock_fire_draw(lv_obj_t *o);
 int  lvmock_line_draws(void);
+/* Reset by lvmock_fire_draw(). */
+int  lvmock_rect_draws(void);
+int  lvmock_triangle_draws(void);
 
 /* Fires every LV_EVENT_SIZE_CHANGED handler registered on `o`, the "LVGL
  * noticed this object was resized" signal; lv_obj_update_layout() sends it

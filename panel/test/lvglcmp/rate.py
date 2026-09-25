@@ -70,9 +70,10 @@ def _blinds():
 
 
 # name: (states s0, s1, s2 - s1 at 0 ms, s2 one period later), period in ms.
-# sunburst's 240 ms is the docs page's own feed (docs/src/acts.js VU_MS).
+# The sunburst pair's 240 ms is the docs page's own feed (docs/src/acts.js VU_MS).
 SCENARIOS = {
     "sunburst": (lambda: _seq("sunburst"), 240),
+    "sunburst-tri": (lambda: _seq("sunburst-tri"), 240),
     "clock-face": (_clock, 1000),
     "espresso": (lambda: _seq("espresso"), 1000),
     "heatpump": (_heatpump, 1000),
