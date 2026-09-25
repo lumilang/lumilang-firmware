@@ -6,7 +6,8 @@
  *
  * Proves: instance count, order, ids and per-instance `h` at build, no
  * widget for the repeat itself; the fast PATCH path per instance; `at`'s
- * offset from the box centre, polar and cartesian alike. Harness shared
+ * offset from the box centre, polar and cartesian alike; a string binding's
+ * per-instance text and tap verb. Harness shared
  * with test_lumilang_dev3.c via lumilang_test_util.h.
  */
 #include "lumilang_test_util.h"
@@ -305,6 +306,93 @@ static void a_repeat_binding_name_in_h_survives_a_patch(void)
     }
 }
 
+/* String arrays through repeat.binding: each label reads its own slot, and a
+ * hidden bound to a binding re-resolves in its instance on a patch. */
+static const char *DOC_LABELS =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"repeat\",\"count\":3,\"binding\":{\"name\":{\"$\":\"labels\"},"
+      "\"off\":{\"$\":\"offs\"}},\"children\":["
+      "{\"t\":\"label\",\"id\":\"lbl\",\"text\":{\"$\":\"name\"},"
+      "\"hidden\":{\"$\":\"off\"}}]}]}}";
+
+static const char *text_of(lv_obj_t *scr, const char *id)
+{
+    lv_obj_t *o = by_id(scr, id);
+    return o ? lv_label_get_text(o) : "(absent)";
+}
+
+static void a_repeat_binding_supplies_each_instance_s_text(void)
+{
+    lumilang_report_t rep;
+    world();
+    render(DOC_LABELS, "{\"labels\":[\"a\",\"b\",\"c\"],\"offs\":[1,0,0]}", &rep);
+    lv_obj_t *scr = lv_screen_active();
+    start("a string array in repeat.binding labels each instance from its own slot");
+    if (strcmp(text_of(scr, "lbl_1"), "b") || strcmp(text_of(scr, "lbl_2"), "c")) {
+        broke("lbl_1/lbl_2 read '%s'/'%s', want 'b'/'c'",
+              text_of(scr, "lbl_1"), text_of(scr, "lbl_2"));
+    } else {
+        passed();
+    }
+    render_t r = render(DOC_LABELS, "{\"labels\":[\"a\",\"x\",\"c\"],\"offs\":[1,0,0]}", &rep);
+    scr = lv_screen_active();
+    start("a changed label array patches only its instance, the bound hidden read in scope");
+    if (rebuilt(&r)) {
+        broke("a labels change rebuilt the tree: %d widget(s) built", r.created);
+    } else if (strcmp(text_of(scr, "lbl_1"), "x") || strcmp(text_of(scr, "lbl_2"), "c")) {
+        broke("lbl_1/lbl_2 read '%s'/'%s' after the patch, want 'x'/'c'",
+              text_of(scr, "lbl_1"), text_of(scr, "lbl_2"));
+    } else {
+        passed();
+    }
+}
+
+/* A verb per instance: the watch-launcher's shape, one template emitting eight verbs. */
+static const char *DOC_VERBS =
+    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
+    "{\"t\":\"box\",\"w\":\"fill\",\"h\":\"fill\",\"children\":["
+    "{\"t\":\"repeat\",\"count\":3,\"binding\":{\"verb\":{\"$\":\"verbs\"}},\"children\":["
+      "{\"t\":\"button\",\"id\":\"app\",\"text\":\"go\",\"w\":20,\"h\":20,"
+      "\"at\":{\"radius\":40,\"angle\":{\"expr\":\"i*360/total\"}},"
+      "\"on\":{\"tap\":{\"emit\":{\"$\":\"verb\"}}}}]}]}]}}";
+
+/* The verb instance `k` taps, or "(nothing)". */
+static const char *app_verb(int k)
+{
+    char id[8];
+    snprintf(id, sizeof id, "app_%d", k);
+    const char *tap = NULL, *chg = NULL;
+    lv_obj_t *o = by_id(lv_screen_active(), id);
+    if (o) lumilang_node_verbs(o, &tap, &chg);
+    return tap ? tap : "(nothing)";
+}
+
+#define S_VERBS "{\"verbs\":[\"open.mail\",\"open.maps\",\"open.music\"]}"
+
+static void a_repeat_binding_supplies_each_instance_s_tap_verb(void)
+{
+    lumilang_report_t rep;
+    world();
+    render(DOC_VERBS, S_VERBS, &rep);
+    start("each instance's tap emits its own slot of the verb array");
+    if (strcmp(app_verb(0), "open.mail") || strcmp(app_verb(2), "open.music"))
+        broke("app_0/app_2 tap '%s'/'%s'", app_verb(0), app_verb(2));
+    else
+        passed();
+
+    render_t r = render(DOC_VERBS, S_VERBS, &rep);
+    start("the identical state again builds nothing, though a bound verb cannot patch");
+    if (rebuilt(&r)) broke("re-sending the same state rebuilt the tree: %d widget(s) built", r.created);
+    else passed();
+
+    r = render(DOC_VERBS, "{\"verbs\":[\"open.mail\",\"open.maps\",\"open.news\"]}", &rep);
+    start("and a changed verb array rebuilds, app_2 now emitting its new verb");
+    if (!rebuilt(&r) || strcmp(app_verb(2), "open.news"))
+        broke("rebuilt=%d, app_2 taps '%s'", rebuilt(&r), app_verb(2));
+    else
+        passed();
+}
+
 /* Two children, twice: a0 b0 a1 b1 in the parent, and nothing for the repeat. */
 static const char *DOC_PAIRS =
     "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"id\":\"host\",\"children\":["
@@ -408,6 +496,8 @@ int main(void)
     a_repeat_document_tears_down_cleanly_when_swapped_for_another();
     window_blinds_nine_slats_full_lifecycle();
     a_repeat_binding_name_in_h_survives_a_patch();
+    a_repeat_binding_supplies_each_instance_s_text();
+    a_repeat_binding_supplies_each_instance_s_tap_verb();
     a_repeat_of_two_children_builds_pairs_in_place();
     at_places_a_widget_from_its_box_centre();
     at_follows_its_box_when_resized();

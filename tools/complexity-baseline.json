@@ -32,13 +32,13 @@
    16,
    21
   ],
-  "lumilang/lumilangcheck.js::checkSchema": [
-   6,
-   693
+  "lumilang/lumilangcheck.js::checkCapability": [
+   38,
+   66
   ],
-  "lumilang/lumilangcheck.js::stableStringify": [
-   27,
-   55
+  "lumilang/lumilangcheck.js::checkMotion": [
+   24,
+   42
   ],
   "lumilang/lumilangcheck.py::_grid_findings": [
    16,
@@ -63,10 +63,6 @@
   "lumilang/glyphcheck.py::parse_font": [
    17,
    42
-  ],
-  "lumilang/schemacheck.js::valueAt": [
-   1,
-   154
   ],
   "lumilang/test_lumilang.py::test_fastpath_rule": [
    16,
@@ -193,8 +189,8 @@
    70
   ],
   "panel/main/lumilang.c::lumilang_render": [
-   41,
-   151
+   35,
+   149
   ],
   "panel/main/lumilang_budget.inc::cost_walk": [
    16,
@@ -849,6 +845,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 6519,
+ "measured": 6605,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
