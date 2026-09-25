@@ -1368,12 +1368,6 @@
    "lines": 13,
    "words": 141
   },
-  "panel/main/lumilang_build.inc::10ce4b3531": {
-   "file": "panel/main/lumilang_build.inc",
-   "line": 1717,
-   "lines": 10,
-   "words": 115
-  },
   "panel/main/lumilang_build.inc::5928c6d4d4": {
    "file": "panel/main/lumilang_build.inc",
    "line": 157,
@@ -6440,6 +6434,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5135,
+ "measured": 5109,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

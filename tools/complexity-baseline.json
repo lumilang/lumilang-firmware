@@ -160,30 +160,6 @@
    17,
    70
   ],
-  "panel/main/lumilang.c::lumilang_render": [
-   35,
-   149
-  ],
-  "panel/main/lumilang_budget.inc::cost_walk": [
-   16,
-   50
-  ],
-  "panel/main/lumilang_build.inc::build": [
-   59,
-   274
-  ],
-  "panel/main/lumilang_layer.inc::build_layers": [
-   19,
-   108
-  ],
-  "panel/main/lumilang_virt.inc::virt_measure": [
-   25,
-   104
-  ],
-  "panel/main/lumilang_virt.inc::virt_resync": [
-   30,
-   95
-  ],
   "panel/main/luminode.c::conv": [
    26,
    83
@@ -809,6 +785,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 6481,
+ "measured": 6513,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
