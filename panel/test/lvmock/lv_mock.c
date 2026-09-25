@@ -339,6 +339,7 @@ void lv_obj_clean(lv_obj_t *o)
 void lv_obj_remove_style_all(lv_obj_t *o) { (void) o; }
 void lv_obj_invalidate(lv_obj_t *o) { (void) o; }
 void lv_obj_invalidate_area(const lv_obj_t *o, const lv_area_t *a) { (void) o; (void) a; }
+bool lv_obj_area_is_visible(const lv_obj_t *o, lv_area_t *a) { (void) a; return o != NULL; }
 
 /* LVGL's objects start 0x0 and announce each new size once laid out; no
  * flex/grid runs here, so the new size is simply the one that was set. */

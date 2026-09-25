@@ -360,6 +360,7 @@ struct lv_layer_t { lv_area_t _clip_area; };
 #define LV_MAX(a, b) ((a) > (b) ? (a) : (b))
 void lv_obj_get_coords(const lv_obj_t *o, lv_area_t *coords);
 void lv_obj_invalidate_area(const lv_obj_t *o, const lv_area_t *a);
+bool lv_obj_area_is_visible(const lv_obj_t *o, lv_area_t *a);
 
 void lv_obj_set_flex_flow(lv_obj_t *o, lv_flex_flow_t f);
 void lv_obj_set_flex_align(lv_obj_t *o, lv_flex_align_t m, lv_flex_align_t c, lv_flex_align_t t);

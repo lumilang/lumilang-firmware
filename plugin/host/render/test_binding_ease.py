@@ -9,8 +9,9 @@ is the value on screen. Also: no `ease` snaps, a retarget mid-sweep goes on
 from where the bar is, `"follow"` sweeps a steady period for that period,
 the grey class snaps, sunburst's sixteen eased `levels` run sixteen
 animations for thirty-two lines, an `h` reading an eased name moves, an
-eased sweep drawn in the board's partial bands matches a full redraw frame for
-frame, and a bound `rotate` patches and eases. `--print` shows every curve's
+eased sweep, and a shape snapping far from where it was painted, drawn in the
+board's partial bands match a full redraw frame for frame, and a bound `rotate`
+patches and eases. `--print` shows every curve's
 sequence.
 
 Frames come from lumilang/render_harness (`--state` array, `--step-ms`, every
@@ -201,13 +202,27 @@ def check_eased_name_in_h(tmp):
     return []
 
 
+def box_doc(doc_id, child):
+    return {"lumilang": 1, "id": doc_id, "root": {"t": "box", "w": 100, "h": 100, "children": [child]}}
+
+
+def jump_doc():
+    """A shape whose points and turn both snap far from where they were painted."""
+    return box_doc("jump", {"t": "polygon", "w": 100, "h": 100, "rotate": {"$": "a"},
+                            "points": [[{"expr": "x"}, 10], [{"expr": "x+15"}, 10], [{"expr": "x"}, 30]]})
+
+
 def check_partial_matches_full(tmp):
     """A full redraw repaints everything; the bands repaint only what was
     invalidated, so a missed moved-line box leaves a stale pixel here."""
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
     faults = []
-    for doc in (SUNBURST, ESPRESSO):
-        seq = json.loads(doc.with_suffix("").with_suffix(".sequence.json").read_text())
+    jump = Path(tmp) / "jump.lumi.json"
+    jump.write_text(json.dumps(jump_doc()))
+    still, far = {"x": 10, "a": 0}, {"x": 70, "a": 90}
+    cases = [(d, json.loads(d.with_suffix("").with_suffix(".sequence.json").read_text()))
+             for d in (SUNBURST, ESPRESSO)] + [(jump, [still, still, far])]
+    for doc, seq in cases:
         args = ["--state", json.dumps(seq[0]), "--again-state", json.dumps(seq[1]),
                 "--again2-state", json.dumps(seq[2]), "--again2-ms", "240"]
         for tick in (40, 130, 250, 330, 470, 1300):
@@ -215,14 +230,13 @@ def check_partial_matches_full(tmp):
                                       args + ["--tick", str(tick)] + extra)
                            for mode, extra in (("full", []), ("bands", ["--partial"])))
             if full != bands:
-                faults.append(f"{doc.parent.name}: at {tick} ms the partial-mode frame differs from a full redraw")
+                faults.append(f"{doc.stem}: at {tick} ms the partial-mode frame differs from a full redraw")
     return faults
 
 
 def rotate_doc(rotate, points=((50, 10), (90, 50), (50, 90))):
-    shape = {"t": "polygon", "w": 100, "h": 100, "points": [list(p) for p in points],
-             "rotate": rotate}
-    return {"lumilang": 1, "id": "turn", "root": {"t": "box", "w": 100, "h": 100, "children": [shape]}}
+    return box_doc("turn", {"t": "polygon", "w": 100, "h": 100, "points": [list(p) for p in points],
+                            "rotate": rotate})
 
 
 def check_rotate(tmp):
