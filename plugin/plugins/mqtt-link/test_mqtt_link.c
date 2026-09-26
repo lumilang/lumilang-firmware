@@ -65,6 +65,10 @@ static void note_contains(const char *needle, const char *what)
     hp_check(n && strstr(n, needle), "%s (note was: %s)", what, n ? n : "(none)");
 }
 
+#include <stdlib.h>
+#include "cap_mqtt.h"
+static void capability(void);   /* PLG-93, after main() */
+
 /* One tick at the cadence mqtt_link.c itself arms (MQTT_LINK_WAIT_MS,
  * 1000ms default): fast-forward the harness clock past the interval, then
  * run one UI-task pass so plug_tick() sees it due. hp_tick() alone only
@@ -222,7 +226,7 @@ int main(void)
               "own guard (`if (!cap_control_health(...)) return;`) is what "
               "keeps that honest instead of publishing an empty payload");
 
-    fake_mqtt_disconnect();
+    capability();   /* and disconnects */
     link_contains("down", "and disconnecting is recorded, replacing what the "
                           "sheet said rather than being appended to it - a "
                           "link has one state and this is the latest thing "
@@ -238,4 +242,65 @@ int main(void)
               "nothing from the transport's own lifecycle");
 
     return hp_done("mqtt-link (plugin)");
+}
+
+/* What capability `mqtt` handed the second consumer. @req PLG-93 */
+#define DOC "disp/" ID "/dn/lumilang/doc"
+static char  *s_got;
+static size_t s_got_len;
+static int    s_got_calls;
+
+static void on_msg(const char *leaf, char *data, size_t len)
+{
+    hp_eq_str(leaf, "lumilang/doc", "a message names the leaf it came in on");
+    free(s_got);
+    s_got = data;
+    s_got_len = len;
+    s_got_calls++;
+}
+
+static void capability(void)
+{
+    int subs = fake_mqtt_subscribe_count();
+    hp_check(cap_mqtt_subscribe("lumilang/doc", 64, on_msg), "a leaf subscribes");
+    hp_eq_int(fake_mqtt_subscribe_count(), subs + 1,
+              "at once, because the session is already up");
+    hp_eq_str(fake_mqtt_last_subscribe_topic(), DOC, "under this device's dn/");
+    hp_check(!cap_mqtt_subscribe("a-leaf-longer-than-the-table-holds", 64, on_msg),
+             "a leaf past CAP_MQTT_LEAF_MAX is refused, not truncated");
+
+    int pubs = fake_mqtt_publish_count();
+    fake_mqtt_deliver_fragment(DOC, "{\"a\":", 10, 0);
+    hp_check(!s_got_calls, "nothing is handed over mid-message");
+    fake_mqtt_deliver_fragment(NULL, "1234}", 10, 5);
+    hp_check(s_got_calls == 1, "the last piece hands over the whole message");
+    hp_eq_str(s_got ? s_got : "", "{\"a\":1234}", "reassembled in order, terminated");
+    hp_eq_int((int) s_got_len, 10, "with its length");
+    hp_eq_int(fake_mqtt_publish_count(), pubs,
+              "and a subscription's message is never read as a control line");
+
+    fake_mqtt_deliver_fragment(DOC, "{", 100, 0);
+    hp_check(s_got_calls == 2 && !s_got && s_got_len == 100,
+             "over the subscription's max: refused on the first piece, "
+             "with the size it announced");
+    fake_mqtt_deliver_fragment(NULL, "rest", 100, 1);
+    hp_eq_int(s_got_calls, 2, "and its later pieces are dropped");
+
+    fake_mqtt_deliver(DOC, "");
+    hp_check(s_got_calls == 3 && s_got && s_got_len == 0,
+             "an empty message (a cleared retain) arrives as an empty string");
+
+    hp_check(cap_mqtt_publish("lumilang/emit", "{}", 2, 0, false), "a publish queues");
+    hp_eq_str(fake_mqtt_last_publish_topic(), "disp/" ID "/up/lumilang/emit",
+              "under this device's up/");
+    hp_check(cap_mqtt_connected(), "and the session says it is up");
+    hp_eq_str(cap_mqtt_id(), ID, "under the id topics are named by");
+
+    cap_mqtt_unsubscribe(on_msg);
+    hp_eq_int(fake_mqtt_unsubscribe_count(), 1, "unsubscribing drops it at the broker");
+    on_msg("lumilang/doc", NULL, 0);   /* frees the last one */
+
+    fake_mqtt_disconnect();
+    hp_check(!cap_mqtt_publish("lumilang/emit", "{}", 2, 0, false),
+             "offline, a publish is refused rather than kept for later");
 }

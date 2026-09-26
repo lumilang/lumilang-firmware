@@ -44,6 +44,9 @@
 #include "cap_tcp.h"
 #include "plug.h"
 
+#include "cap_mqtt.h"
+#include "esp_heap_caps.h"
+
 static const char *TAG = "mqtt-link";
 
 /* Composed in, never typed here. The broker, the identity and the secret are
@@ -149,6 +152,178 @@ static char s_health[96];
 static bool s_bound;
 static bool s_connected;
 
+/* ---------------------------------------------------- capability `mqtt` --
+ * @req PLG-93 */
+typedef struct {
+    char            topic[96];
+    char            leaf[CAP_MQTT_LEAF_MAX];
+    size_t          max;
+    cap_mqtt_msg_fn fn;
+} sub_t;
+
+/* Mutated on the UI task, read on the MQTT task: both under the critical. */
+static sub_t s_sub[CAP_MQTT_SUBS_MAX];
+static int   s_nsub;
+
+/* The one message being reassembled. esp-mqtt hands over a PUBLISH's pieces
+ * in order with nothing between them, so one slot is enough; `to` is a copy
+ * so an unsubscribe mid-message cannot pull it away. */
+static struct {
+    sub_t  to;
+    char  *buf;
+    size_t total, got;
+} s_asm;
+
+/* The slot emptied; its buffer freed unless a subscriber now owns it. */
+static void asm_drop(bool owned)
+{
+    if (owned) {
+        heap_caps_free(s_asm.buf);
+    }
+    memset(&s_asm, 0, sizeof(s_asm));
+}
+
+static bool sub_for(const esp_mqtt_event_t *e, sub_t *out)
+{
+    bool found = false;
+    cap_control_critical_enter();
+    for (int i = 0; i < s_nsub && !found; i++) {
+        size_t n = strlen(s_sub[i].topic);
+        if (e->topic && (size_t) e->topic_len == n &&
+            !memcmp(e->topic, s_sub[i].topic, n)) {
+            *out = s_sub[i];
+            found = true;
+        }
+    }
+    cap_control_critical_exit();
+    return found;
+}
+
+/* The first piece carries the whole length (MQTT's Remaining Length), so a
+ * message is refused or allocated once, before any byte of it is copied. */
+static bool asm_begin(const sub_t *s, size_t total)
+{
+    asm_drop(true);
+    s_asm.buf = total > s->max ? NULL
+              : heap_caps_malloc_prefer(total + 1, 2, MALLOC_CAP_SPIRAM,
+                                        MALLOC_CAP_8BIT);
+    s_asm.to = *s;
+    s_asm.total = total;
+    if (!s_asm.buf) s->fn(s->leaf, NULL, total);
+    return s_asm.buf != NULL;
+}
+
+/* The last piece is in: the subscriber gets the buffer and owns it. */
+static void asm_deliver(void)
+{
+    s_asm.buf[s_asm.total] = '\0';
+    s_asm.to.fn(s_asm.to.leaf, s_asm.buf, s_asm.total);
+    asm_drop(false);
+}
+
+/* One piece at its offset; a gap loses the whole message, never half of it. */
+static void asm_piece(const esp_mqtt_event_t *e)
+{
+    size_t off = (size_t) e->current_data_offset, n = (size_t) e->data_len;
+    if (off != s_asm.got || n > s_asm.total - s_asm.got) {
+        asm_drop(true);
+        return;
+    }
+    memcpy(s_asm.buf + off, e->data, n);
+    s_asm.got += n;
+    if (s_asm.got == s_asm.total) {
+        asm_deliver();
+    }
+}
+
+/* True when the event was a subscription's; a control line answers false. */
+static bool sub_event(const esp_mqtt_event_t *e)
+{
+    sub_t s;
+    bool first = e->current_data_offset == 0 && sub_for(e, &s);
+    bool ours = first || (e->current_data_offset != 0 && s_asm.buf);
+    if (ours && (!first || asm_begin(&s, (size_t) e->total_data_len))) {
+        asm_piece(e);
+    }
+    return ours;
+}
+
+static void subscribe_all(void)
+{
+    char topic[CAP_MQTT_SUBS_MAX][96];
+    int n = 0;
+    cap_control_critical_enter();
+    for (; n < s_nsub; n++) {
+        memcpy(topic[n], s_sub[n].topic, sizeof(topic[n]));
+    }
+    cap_control_critical_exit();
+    for (int i = 0; i < n; i++) {
+        esp_mqtt_client_subscribe(s_client, topic[i], 1);
+    }
+}
+
+bool cap_mqtt_subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn)
+{
+    if (!leaf || !fn || strlen(leaf) >= CAP_MQTT_LEAF_MAX) {
+        return false;
+    }
+    sub_t s = { .max = max, .fn = fn };
+    strcpy(s.leaf, leaf);
+    snprintf(s.topic, sizeof(s.topic), "disp/%s/dn/%s", MQTT_LINK_ID, leaf);
+    cap_control_critical_enter();
+    bool room = s_nsub < CAP_MQTT_SUBS_MAX;
+    if (room) s_sub[s_nsub++] = s;
+    cap_control_critical_exit();
+    if (room && s_connected) {
+        esp_mqtt_client_subscribe(s_client, s.topic, 1);
+    }
+    return room;
+}
+
+void cap_mqtt_unsubscribe(cap_mqtt_msg_fn fn)
+{
+    char gone[CAP_MQTT_SUBS_MAX][96];
+    int n_gone = 0;
+    cap_control_critical_enter();
+    int kept = 0;
+    for (int i = 0; i < s_nsub; i++) {
+        if (s_sub[i].fn == fn) {
+            memcpy(gone[n_gone++], s_sub[i].topic, sizeof(gone[0]));
+        } else {
+            s_sub[kept++] = s_sub[i];
+        }
+    }
+    s_nsub = kept;
+    cap_control_critical_exit();
+    for (int i = 0; s_connected && i < n_gone; i++) {
+        esp_mqtt_client_unsubscribe(s_client, gone[i]);
+    }
+}
+
+bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
+                      bool retain)
+{
+    char topic[96];
+    if (!s_connected || !leaf || !bytes ||
+        snprintf(topic, sizeof(topic), "disp/%s/up/%s", MQTT_LINK_ID, leaf)
+            >= (int) sizeof(topic)) {
+        return false;
+    }
+    /* store=true: a QoS 0 message only leaves the outbox that way. */
+    return esp_mqtt_client_enqueue(s_client, topic, bytes, (int) n, qos,
+                                   retain, true) >= 0;
+}
+
+bool cap_mqtt_connected(void)
+{
+    return s_connected;
+}
+
+const char *cap_mqtt_id(void)
+{
+    return MQTT_LINK_ID;
+}
+
 /* One `@@` line the device said while answering, on its way back to whoever
  * asked. Called from inside the printf that produced it, on the task that ran
  * the verb - which is this plugin's own MQTT task for a synchronous verb, and
@@ -189,6 +364,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     case MQTT_EVENT_CONNECTED:
         s_connected = true;
         esp_mqtt_client_subscribe(s_client, s_dn, 0);
+        subscribe_all();
         /* In the settings sheet, not on the console strip. This used to be a
          * cap_control_note() with NET-3 named over it, on the argument that a
          * person at the panel should see it is reachable "before anything is
@@ -207,6 +383,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
     case MQTT_EVENT_DISCONNECTED:
         s_connected = false;
+        asm_drop(true);
         cap_control_link_set("mqtt down");
         break;
 
@@ -225,8 +402,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
          * failure the bound below was written to avoid, arriving by a
          * route the bound cannot see. The later pieces are dropped without
          * a second complaint about one message. @req DEV-13 */
-        if (e->current_data_offset != 0) {
-            break;
+        if (sub_event(e) || e->current_data_offset != 0) {
+            break;   /* a subscription's (PLG-93), or a later piece */
         }
         if (e->data_len != e->total_data_len ||
             (size_t) e->data_len >= sizeof(line)) {
@@ -556,6 +733,7 @@ static void stop(void)
     if (c) {
         esp_mqtt_client_destroy(c);
     }
+    asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */
 }
 
 const plug_api_t mqtt_link_api = {

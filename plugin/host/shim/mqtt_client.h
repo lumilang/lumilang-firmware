@@ -120,7 +120,7 @@ typedef struct esp_mqtt_client_config_t {
     } buffer;
 } esp_mqtt_client_config_t;
 
-/* @mirrors espressif/mqtt mqtt_client.h: the six functions mqtt_link.c
+/* @mirrors espressif/mqtt mqtt_client.h: the eight functions mqtt_link.c
  * calls. Real esp-mqtt spells subscribe as a _Generic macro over
  * esp_mqtt_client_subscribe_single/_multiple; mqtt_link.c only ever
  * subscribes one `const char *` topic, so this double is the plain function
@@ -135,6 +135,9 @@ esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t client);
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client);
 int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t client,
                               const char *topic, int qos);
+int esp_mqtt_client_unsubscribe(esp_mqtt_client_handle_t, const char *);
+int esp_mqtt_client_enqueue(esp_mqtt_client_handle_t, const char *, const char *,
+                            int, int, int, bool store);
 int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic,
                             const char *data, int len, int qos, int retain);
 

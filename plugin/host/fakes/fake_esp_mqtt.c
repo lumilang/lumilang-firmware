@@ -46,7 +46,7 @@ static esp_err_t s_start_fail_err = ESP_FAIL;
 /* What actually happened, for a test to assert on. */
 static int  s_init_calls, s_start_calls, s_register_calls;
 static int  s_destroy_calls, s_live_clients;
-static int  s_publish_count, s_subscribe_count;
+static int  s_publish_count, s_subscribe_count, s_unsubscribe_count;
 static char s_last_publish_topic[128];
 static char s_last_publish_payload[256];
 static int  s_last_publish_qos, s_last_publish_retain;
@@ -79,7 +79,7 @@ void fake_mqtt_reset(void)
     s_start_fail_err = ESP_FAIL;
     s_init_calls = s_start_calls = s_register_calls = 0;
     s_destroy_calls = s_live_clients = 0;
-    s_publish_count = s_subscribe_count = 0;
+    s_publish_count = s_subscribe_count = s_unsubscribe_count = 0;
     s_last_publish_topic[0] = s_last_publish_payload[0] = '\0';
     s_last_publish_qos = s_last_publish_retain = 0;
     s_last_subscribe_topic[0] = '\0';
@@ -207,6 +207,20 @@ int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic,
     return s_publish_count;
 }
 
+int esp_mqtt_client_unsubscribe(esp_mqtt_client_handle_t c, const char *t)
+{
+    return (void) t, c && c->started ? ++s_unsubscribe_count : -1;
+}
+
+/* Recorded exactly as a publish is: the outbox is esp-mqtt's, and what
+ * crosses to the broker is the same message either way. */
+int esp_mqtt_client_enqueue(esp_mqtt_client_handle_t c, const char *t,
+                            const char *d, int n, int q, int r, bool store)
+{
+    (void) store;
+    return esp_mqtt_client_publish(c, t, d, n, q, r);
+}
+
 /* ------------------------------------------------------- what a test says */
 
 void fake_mqtt_init_fail(bool fail)        { s_init_fail = fail; }
@@ -241,6 +255,7 @@ int  fake_mqtt_last_publish_qos(void)       { return s_last_publish_qos; }
 int  fake_mqtt_last_publish_retain(void)    { return s_last_publish_retain; }
 
 int  fake_mqtt_subscribe_count(void)        { return s_subscribe_count; }
+int  fake_mqtt_unsubscribe_count(void)      { return s_unsubscribe_count; }
 const char *fake_mqtt_last_subscribe_topic(void) { return s_last_subscribe_topic; }
 
 int  fake_mqtt_buffer_size(void)            { return s_last_buffer_size; }

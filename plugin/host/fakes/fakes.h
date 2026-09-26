@@ -328,6 +328,7 @@ int  fake_mqtt_last_publish_qos(void);
 int  fake_mqtt_last_publish_retain(void);
 
 int  fake_mqtt_subscribe_count(void);
+int  fake_mqtt_unsubscribe_count(void);
 const char *fake_mqtt_last_subscribe_topic(void);
 
 int  fake_mqtt_buffer_size(void);             /* config->buffer.size */

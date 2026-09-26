@@ -1,0 +1,45 @@
+#ifndef CAP_MQTT_H
+#define CAP_MQTT_H
+/*
+ * Capability `mqtt` 1.0, provided by mqtt-link: the panel's one broker
+ * connection, lent to a second consumer. @req PLG-93
+ *
+ * Topics are leaves under the device's own namespace, the only part
+ * mosquitto's ACL lets it touch: a subscription names `disp/<id>/dn/<leaf>`,
+ * a publish `disp/<id>/up/<leaf>`. mqtt-link keeps the connection, the
+ * credential and the subscriptions across reconnects.
+ */
+#include <stddef.h>
+
+/* One whole message, on mqtt-link's MQTT task, never the UI task. A message
+ * larger than the client's buffer is reassembled first. `msg` is
+ * NUL-terminated and the callee owns it (free()); NULL means the message was
+ * refused whole - over the subscription's `max`, or no memory for it - and
+ * `n` is the size it announced. A call already in flight may still land
+ * after cap_mqtt_unsubscribe() returns. */
+typedef void (*cap_mqtt_msg_fn)(const char *leaf, char *msg, size_t n);
+
+#include <stdbool.h>
+
+/* The longest leaf, and how many subscriptions the connection carries. */
+#define CAP_MQTT_LEAF_MAX 24
+#define CAP_MQTT_SUBS_MAX 4
+
+/* Subscribe `fn` to `disp/<id>/dn/<leaf>` at QoS 1, bounding a message at
+ * `max` bytes. False for a leaf too long or a full table. */
+bool cap_mqtt_subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn);
+
+/* Every subscription `fn` holds, dropped. */
+void cap_mqtt_unsubscribe(cap_mqtt_msg_fn fn);
+
+/* Queue `n` bytes for `disp/<id>/up/<leaf>`; sent by the MQTT task, so the
+ * caller never waits on a socket. False when offline or out of memory:
+ * nothing is kept for a later connection. */
+bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
+                      bool retain);
+
+/* Whether the broker session is up, and the device id topics are under. */
+bool cap_mqtt_connected(void);
+const char *cap_mqtt_id(void);
+
+#endif
