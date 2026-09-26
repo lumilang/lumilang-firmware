@@ -301,6 +301,13 @@ const plug_entry_t *plug_home(void);
  * state and says so. */
 void plug_refresh(const char *state_json);
 
+/* What the last render made of the active app's view: ESP_OK or the
+ * renderer's refusal, with `*report` the renderer's counts as JSON members
+ * (never NULL). The application sets it from its render function; an app
+ * reads it after plug_refresh(). @req PLG-94 */
+void plug_set_render_result(esp_err_t err, const char *report);
+esp_err_t plug_render_result(const char **report);
+
 /* Give the active app its tick, if it asked for one. Called by the application
  * from the UI loop; plugins do not call this. */
 void plug_tick(void);

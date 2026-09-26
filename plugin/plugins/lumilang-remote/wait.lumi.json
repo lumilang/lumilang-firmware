@@ -1,0 +1,20 @@
+{
+  "lumilang": 1,
+  "id": "remote.wait",
+  "styles": {
+    "big": { "font": "title", "color": "fg" },
+    "sub": { "font": "sm", "color": "muted" }
+  },
+  "root": {
+    "t": "col", "w": "fill", "h": "fill", "justify": "center",
+    "align": "center", "gap": "1mm",
+    "children": [
+      { "t": "label", "id": "wait_title", "text": "Waiting for the server", "s": "big",
+        "w": "fill", "text_align": "center" },
+      { "t": "label", "id": "wait_id", "text": { "$": "sys_id" }, "s": "sub",
+        "w": "fill", "text_align": "center" },
+      { "t": "label", "id": "wait_link", "text": { "$": "sys_link" }, "s": "sub",
+        "w": "fill", "text_align": "center" }
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "plugin": 1,
+  "id": "lumilang-remote",
+  "version": "0.1.0",
+  "title": "Remote screen",
+  "kind": "app",
+  "component": "lumilang_remote",
+  "symbol": "lumilang_remote_api",
+  "summary": "Renders a server application's LumiLang document full-screen, takes live document replaces and state patches over the broker, and sends every emit back.",
+  "shape": "any",
+  "requires": [
+    {
+      "cap": "mqtt",
+      "range": "^1.0"
+    },
+    {
+      "cap": "control",
+      "range": "^1.6"
+    }
+  ],
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "#889: the panel as a rendering client for a server application over mqtt-link - full-screen document, replace and patch at runtime, emits to MQTT, swipes to the document.",
+    "source": "plugin/plugins/lumilang-remote",
+    "tested_against": [
+      "plugin/plugins/lumilang-remote/test_lumilang_remote.c",
+      "tools/lumilang_remote_server.py"
+    ],
+    "note": "What the server may put on the glass is bounded by what LumiLang can express: a document selects behaviour and cannot ship any (SPEC.md section 7)."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image. Its inputs are bounded: a document at 16 KiB, a state at 4 KiB, a patch at 1 KiB, refused whole above that.",
+  "icon": ""
+}

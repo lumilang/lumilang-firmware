@@ -616,6 +616,24 @@ void plug_refresh(const char *state_json)
     }
 }
 
+/* @req PLG-94 */
+static esp_err_t s_render_err = ESP_OK;
+static char s_render_report[128];
+
+void plug_set_render_result(esp_err_t err, const char *report)
+{
+    s_render_err = err;
+    snprintf(s_render_report, sizeof(s_render_report), "%s", report ? report : "");
+}
+
+esp_err_t plug_render_result(const char **report)
+{
+    if (report) {
+        *report = s_render_report;
+    }
+    return s_render_err;
+}
+
 void plug_tick(void)
 {
     /* A library plugin never owns the screen and so is never s_active - but it

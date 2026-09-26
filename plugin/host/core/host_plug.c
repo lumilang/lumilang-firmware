@@ -35,6 +35,9 @@ static const plug_entry_t *s_app;
 static char  s_state[4096];
 static bool  s_have_state;
 static int   s_renders;
+static bool  s_refuse;
+
+void hp_refuse_next_render(void) { s_refuse = true; }
 
 /* Set by the tier-2 driver so one hook serves both tiers: tier 1 records and
  * stops there, tier 2 records and then draws. A second render path would be a
@@ -45,6 +48,10 @@ static void record_render(const plug_entry_t *app, const char *state_json)
 {
     s_app = app;
     s_renders++;
+    /* Tier 1 draws nothing, so a refusal is one a test asked for. */
+    plug_set_render_result(s_refuse ? ESP_ERR_INVALID_RESPONSE : ESP_OK,
+                           s_refuse ? "" : "\"nodes\":1");
+    s_refuse = false;
     if (state_json) {
         snprintf(s_state, sizeof(s_state), "%s", state_json);
         s_have_state = true;

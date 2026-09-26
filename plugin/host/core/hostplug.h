@@ -111,6 +111,8 @@ const char *hp_active_id(void);
  * on a panel that difference is visible. */
 int  hp_render_count(void);
 void hp_render_reset(void);
+/* The next render reports the renderer refused the view. @req PLG-94 */
+void hp_refuse_next_render(void);
 
 /* A value out of the last state document, for tests that want the number
  * rather than the JSON around it. Returns NULL if the key is absent.

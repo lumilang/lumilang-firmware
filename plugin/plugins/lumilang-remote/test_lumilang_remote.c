@@ -1,0 +1,111 @@
+/* @req PLG-94
+ * @req PLG-93
+ *
+ * lumilang-remote against the real mqtt-link and a scripted broker.
+ *
+ *     python3 plugin/host/harness.py test lumilang-remote
+ */
+#include <stdlib.h>
+#include <string.h>
+
+#include "cap_mqtt.h"
+#include "fakes.h"
+#include "hostplug.h"
+#include "remote_json.h"
+
+#define TOPIC(leaf) "disp/host-test/dn/lumilang/" leaf
+#define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"t\":\"label\",\"id\":\"l\",\"text\":{\"$\":\"n\"}}}"
+#define NEXT "{\"lumilang\":1,\"id\":\"next\",\"root\":{\"t\":\"label\",\"id\":\"l\",\"text\":\"x\"}}"
+
+static void pass(void)
+{
+    hp_advance_ms(1000);
+    hp_tick();
+}
+
+static const char *last(void)
+{
+    return fake_mqtt_last_publish_payload();
+}
+
+static void json_merge_rules(void)
+{
+    char *m = rj_merge("{\"a\":1,\"b\":\"x\"}", "{\"b\":null,\"c\":[1,{\"d\":2}]}");
+    hp_eq_str(m, "{\"a\":1,\"c\":[1,{\"d\":2}]}", "a patch replaces, adds and removes by key");
+    free(m);
+    m = rj_merge(" { } ", "{ \"k\" : \"v,}\" }");
+    hp_eq_str(m, "{\"k\":\"v,}\"}", "punctuation inside a string is not structure");
+    free(m);
+    hp_check(!rj_merge("{\"a\":1", NULL) && !rj_merge("[1]", NULL) &&
+             !rj_merge("{}", "{\"a\":1} x"), "a truncated, non-object or trailing input is refused");
+    char id[16];
+    hp_check(rj_string(PAGE, "id", id, sizeof(id)) && !strcmp(id, "page"),
+             "a top-level string reads out");
+    hp_check(!rj_string("{\"x\":{\"id\":\"no\"}}", "id", id, sizeof(id)),
+             "and a nested one does not");
+}
+
+int main(void)
+{
+    fake_reset_all();
+    json_merge_rules();
+    fake_tcp_set_up(ESP_OK);
+    hp_boot();
+    pass();                                   /* mqtt-link starts its client */
+    fake_mqtt_connect();
+    hp_check(fake_mqtt_subscribe_count() >= 4, "doc, state and patch are subscribed with ctrl");
+
+    hp_open("lumilang-remote");
+    pass();
+    hp_check(strstr(hp_doc(), "remote.wait") != NULL, "before a document: the placeholder");
+    hp_eq_str(hp_state_str("sys_id"), "host-test", "naming this panel");
+    hp_eq_str(hp_state_str("sys_link"), "up", "and its link");
+
+    const char *head = "{\"lumilang\":1,\"id\":\"page\",";
+    int cut = (int) strlen(head);
+    fake_mqtt_deliver_fragment(TOPIC("doc"), head, (int) strlen(PAGE), 0);
+    fake_mqtt_deliver_fragment(NULL, PAGE + cut, (int) strlen(PAGE), cut);
+    fake_mqtt_deliver(TOPIC("state"), "{\"n\":\"one\",\"k\":1}");
+    pass();
+    hp_eq_str(hp_doc(), PAGE, "a document in two pieces renders whole");
+    hp_eq_str(hp_state_str("n"), "one", "with the retained state");
+    hp_eq_str(fake_mqtt_last_publish_topic(), "disp/host-test/up/lumilang/report", "and a report");
+    hp_check(strstr(last(), "\"t\":\"built\",\"id\":\"page\"") != NULL, "saying it was built");
+
+    fake_mqtt_deliver(TOPIC("patch"), "{\"n\":\"two\",\"k\":null}");
+    pass();
+    hp_eq_str(hp_state_str("n"), "two", "a patch changes a key");
+    hp_check(hp_state_str("k") == NULL, "and null removes one");
+
+    hp_emit("tap.l");
+    hp_eq_str(fake_mqtt_last_publish_topic(), "disp/host-test/up/lumilang/emit", "an emit goes up");
+    hp_eq_str(last(), "{\"doc\":\"page\",\"v\":\"tap.l\"}", "naming the document and the verb");
+
+    hp_refuse_next_render();
+    fake_mqtt_deliver(TOPIC("doc"), NEXT);
+    pass();
+    hp_check(strstr(last(), "\"what\":\"doc\",\"why\":\"render\"") != NULL, "a refused render is reported");
+    hp_eq_str(hp_doc(), PAGE, "and the last good document stays");
+
+    fake_mqtt_deliver_fragment(TOPIC("doc"), "{", 20000, 0);
+    hp_check(strstr(last(), "\"why\":\"too_large\",\"bytes\":20000") != NULL,
+             "a document over 16 KiB is refused on its first piece");
+    fake_mqtt_deliver(TOPIC("patch"), "not json");
+    hp_check(strstr(last(), "\"what\":\"patch\",\"why\":\"parse\"") != NULL, "so is a patch that is not an object");
+
+    fake_mqtt_disconnect();
+    pass();
+    hp_eq_str(hp_state_str("sys_link"), "down", "offline the document stays, told its link is down");
+    hp_emit("tap.l");
+    fake_mqtt_connect();
+    hp_emit("tap.l");
+    hp_check(strstr(last(), "\"dropped\":1") != NULL, "a tap lost offline is counted on the next emit");
+
+    int reports = fake_mqtt_publish_count();
+    fake_mqtt_deliver(TOPIC("state"), "");
+    hp_eq_int(fake_mqtt_publish_count(), reports, "a cleared state retain is an empty state, not a refusal");
+    fake_mqtt_deliver(TOPIC("doc"), "");
+    pass();
+    hp_check(strstr(hp_doc(), "remote.wait") != NULL, "a cleared retain brings the placeholder back");
+    return hp_done("lumilang-remote (plugin)");
+}

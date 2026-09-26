@@ -218,10 +218,16 @@ static bool nothing_drawn_yet(lv_obj_t *before)
  * to a panel and one place for it to be wrong. */
 static void render(const plug_entry_t *app, const char *state_json)
 {
-    lumilang_report_t rep;
+    lumilang_report_t rep = { 0 };
     const char *doc = (app && app->api->view) ? app->api->view() : EMPTY_VIEW;
     esp_err_t err = lumilang_render(doc, state_json, &rep);
     s_last_plug_render_ok = (err == ESP_OK);
+    char counts[128];   /* @req PLG-94 */
+    snprintf(counts, sizeof(counts), "\"nodes\":%d,\"unknown_types\":%d,"
+             "\"ignored_props\":%d,\"truncated\":%d,\"layers\":%d",
+             rep.nodes, rep.unknown_types, rep.ignored_props, rep.truncated,
+             rep.layers);
+    plug_set_render_result(err, counts);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "%s did not render (%s)", app ? app->id : "the empty view",
                  esp_err_to_name(err));
