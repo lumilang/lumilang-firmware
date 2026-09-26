@@ -186,6 +186,17 @@ ok(!loose.diagnostics.some((d) => /levl|tmep/.test(d.message)), "with no state k
 const told = await tell(loose, { state: { level: 1, temp: 2, levels: [1] } });
 ok(told.diagnostics.some((d) => /'levl'/.test(d.message)), "... until the editor sends one (lumilang/context)");
 
+/* One context table: `progress` is an each block's, bound by its `period`, and nowhere else. */
+const animText = JSON.stringify({ lumilang: 1, id: "p", root: { type: "box", children: [
+  { type: "line", width: 100, height: 100, points: [{ each: { count: 4, period: 1000, x: { expr: "i * 25 + progress * 5" }, y: { expr: "50%" } } },
+    [{ expr: "progress * 9" }, 0]] }] } }, null, 1);
+const anim = await tell(await open(animText), { state: { level: 1 } });
+expect(anim, /only an `each` block's `period` binds/, rangeOf(animText, '"progress * 9"', { sub: "progress" }), ERROR,
+  "`progress` in a plain point is marked on the name");
+ok(anim.diagnostics.length === 1, `... and in an each block with a period it is valid (${anim.diagnostics.map((d) => d.message).join(" | ")})`);
+const progHover = (await ask("textDocument/hover", anim, { position: pos(animText, animText.indexOf("progress * 5") + 2) }))?.contents.value || "";
+ok(progHover.includes("(tick % period) / period"), `hover on \`progress\`: what binds it, not "not in the state" (${progHover})`);
+
 const faint = await open(fixture("contrast.lumi.json"));
 expect(faint, /^'on_accent' text on 'accent_container' reads at Lc [\d.]+ in \w+ \w+, under the model's floor of 60$/,
   rangeOf(faint.text, '"class": "alarm"', { sub: '"alarm"' }), WARNING, "text below the theme model's APCA floor is marked on its style");
