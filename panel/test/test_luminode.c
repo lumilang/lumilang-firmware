@@ -86,6 +86,18 @@ static void check_node_value(const luminode_doc_t *d, uint16_t f, const char *cs
     ok(luminode_span(d, f, NULL) == NULL, "%s: a value held in the node has no span", where);
 }
 
+/* A span is a NUL-terminated run inside one pool allocation of `d`. */
+static int in_pool(const luminode_doc_t *d, const char *s, unsigned len)
+{
+    for (unsigned k = 0; k < d->pool_chunks; k++) {
+        const char *base = (const char *) ((uintptr_t) d->pool[k] & ~(uintptr_t) 1);
+        if (s < base || s >= base + LUMINODE_POOL_CHUNK) continue;
+        unsigned off = k * LUMINODE_POOL_CHUNK + (unsigned) (s - base);
+        return off + len < d->text_len + 1u && s[len] == '\0';
+    }
+    return 0;
+}
+
 static void check_unescaped_string_span(const luminode_doc_t *d, uint16_t f,
                                         int n, const char *buf, const char *where)
 {
@@ -99,8 +111,7 @@ static void check_unescaped_string_span(const luminode_doc_t *d, uint16_t f,
         const char *word = lumilang_value_name(luminode_vocab(d, f));
         ok(sp == word && sl == strlen(word),
            "%s: a tagged word has its generated spelling", where);
-    } else ok(sp >= d->text && sp + sl <= d->text + d->text_len,
-              "%s: a span points outside the document text", where);
+    } else ok(in_pool(d, sp, sl), "%s: a span points outside the document pool", where);
 }
 
 static void check_string(const luminode_doc_t *d, uint16_t f, const char *cs, int n,
@@ -236,8 +247,7 @@ static void spans_are_inside(const luminode_doc_t *d, uint16_t f)
         ok(s == word && len == strlen(word),
            "a tagged word resolves to its generated spelling");
     } else if (s) {
-        ok(s >= d->text && s + len <= d->text + d->text_len,
-           "a span lies inside the owned pool");
+        ok(in_pool(d, s, len), "a span lies inside the owned pool");
     }
     for (uint16_t k = luminode_first(d, f); k; k = luminode_next(d, k))
         spans_are_inside(d, k);
@@ -285,6 +295,7 @@ static char *slurp(const char *path, size_t *len)
 }
 
 static int n_docs, n_skipped;
+static void piece_invariant(const char *name, const char *text, size_t len);
 
 static void one_document(const char *path)
 {
@@ -318,6 +329,7 @@ static void one_document(const char *path)
         same(c, d, root, "$");
         spans_are_inside(d, root);
         keys_resolve(d, root);
+        piece_invariant(path, text, len);
         luminode_free(d);
         n_docs++;
     }
@@ -623,7 +635,7 @@ static void input_is_not_retained(void)
     luminode_doc_t *d = luminode_parse(input, strlen(input), NULL);
     ok(d != NULL, "the document parses");
     if (!d) return;
-    ok(d->text != input, "the pool is not the caller buffer");
+    ok(!in_pool(d, input, 1), "the pool is not the caller buffer");
     memset(input, 'x', sizeof input - 1);
     input[sizeof input - 1] = '\0';
     uint16_t root = luminode_root(d);
@@ -745,6 +757,7 @@ static void conformance(const char *dir)
         if (n[0] == 'n') ok(!d, "an n_ file was accepted");
         if (n[0] == 'y') ok(!!d != y_refused_by_design(n), "a y_ file: %s", luminode_strerror(err));
         if (n[0] == 'i' && d) ok(!strncmp(n, "i_number_", 9), "an i_ file other than a number was accepted");
+        piece_invariant(n, text, len);
         luminode_free(d);
         free(text);
         files++;
@@ -815,6 +828,99 @@ static void adversarial(void)
     within_budget("one 65,000-byte string", s, len, LUMINODE_OK);
 }
 
+/* ------------------------------------------------ pieces, as MQTT cuts them --- */
+
+/* `text` fed in pieces of `piece` bytes: the document, or NULL. */
+static luminode_doc_t *in_pieces(const char *text, size_t len, size_t piece, luminode_err_t *err)
+{
+    luminode_stream_t *s = luminode_stream_new(NULL);
+    for (size_t at = 0; s && at < len; at += piece)
+        luminode_stream_feed(s, text + at, len - at < piece ? len - at : piece);
+    return luminode_stream_finish(s, err);
+}
+
+/* Pieces of 1..64 bytes and of 1024 build the document the whole text does,
+ * and refuse what it refuses (perhaps for another reason: a stream meets a
+ * depth error before it learns the text is too long). */
+static void piece_invariant(const char *name, const char *text, size_t len)
+{
+    luminode_err_t e = LUMINODE_OK;
+    luminode_doc_t *whole = luminode_parse(text, len, &e);
+    start(name);
+    for (size_t piece = 1; piece <= 1024; piece = piece == 64 ? 1024 : piece + 1) {
+        luminode_doc_t *d = in_pieces(text, len, piece, &e);
+        ok(!!d == !!whole && (!d || luminode_same(d, whole)),
+           "%zu-byte pieces disagree with the whole text", piece);
+        luminode_free(d);
+    }
+    luminode_free(whole);
+}
+
+/* CVE-2026-29975: a string ending in an escaped backslash ends, however the
+ * stream is cut. */
+static void cve_2026_29975_split(void)
+{
+    static const char *const CASES[] = { "[\"\\\\\"]", "{\"k\":\"a\\\\\\\\\"}" };
+    for (size_t c = 0; c < sizeof CASES / sizeof *CASES; c++) {
+        size_t len = strlen(CASES[c]);
+        start(CASES[c]);
+        for (size_t cut = 0; cut <= len; cut++) {
+            luminode_err_t err = LUMINODE_OK;
+            double t0 = cpu_ms();
+            luminode_stream_t *s = luminode_stream_new(NULL);
+            luminode_stream_feed(s, CASES[c], cut);
+            luminode_stream_feed(s, CASES[c] + cut, len - cut);
+            luminode_doc_t *d = luminode_stream_finish(s, &err);
+            ok(d != NULL && cpu_ms() - t0 < BUDGET_MS, "cut at %zu: %s", cut, luminode_strerror(err));
+            luminode_free(d);
+        }
+    }
+}
+
+/* Pool blocks pad only at their ends: 450 distinct 130-byte strings (59 KB of
+ * pool) fit, in about the bytes they need. */
+static void pool_padding(void)
+{
+    char *s = malloc(65536);
+    size_t len = 1;
+    start("pool padding");
+    if (!s) return;
+    s[0] = '[';
+    for (int i = 0; i < 450; i++) {
+        len += (size_t) sprintf(s + len, "%s\"%04d", i ? "," : "", i);
+        memset(s + len, 'x', 126);
+        len += 126;
+        s[len++] = '"';
+    }
+    s[len++] = ']';
+    luminode_err_t err = LUMINODE_OK;
+    luminode_doc_t *d = luminode_parse(s, len, &err);
+    ok(d && d->text_len < 450 * 131 + 2048, "450 strings of 130 bytes: %s, pool %u", luminode_strerror(err), d ? d->text_len : 0);
+    luminode_free(d);
+    free(s);
+}
+
+/* A limit refuses while the bytes arrive, not after the last one. */
+static void budgets(void)
+{
+    static const char doc[] = "[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]";
+    static const char str[] = "[\"0123456789abcdef\",\"fedcba9876543210\"]";
+    struct { const char *name, *text; size_t len; luminode_limits_t lim; size_t by; } C[] = {
+        { "node budget", doc, sizeof doc - 1, { .nodes = 10 }, 24 },
+        { "pool budget", str, sizeof str - 1, { .pool = 20 }, 40 },
+        { "text budget", doc, sizeof doc - 1, { .text = 16 }, 17 },
+    };
+    for (size_t i = 0; i < sizeof C / sizeof *C; i++) {
+        start(C[i].name);
+        luminode_stream_t *s = luminode_stream_new(&C[i].lim);
+        bool fed = luminode_stream_feed(s, C[i].text, C[i].by);
+        luminode_err_t err = LUMINODE_OK;
+        luminode_doc_t *d = luminode_stream_finish(s, &err);
+        ok(!fed && !d && err == LUMINODE_E_TOO_BIG, "%s: refused after %zu bytes? (err=%d)", C[i].name, C[i].by, err);
+        luminode_free(d);
+    }
+}
+
 static void the_generated_tables_match_the_schema(void)
 {
     start("the generated tables");
@@ -855,6 +961,9 @@ int main(int argc, char **argv)
     shapes();
     strictness();
     adversarial();
+    cve_2026_29975_split();
+    budgets();
+    pool_padding();
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--jsontestsuite") && i + 1 < argc) conformance(argv[++i]);

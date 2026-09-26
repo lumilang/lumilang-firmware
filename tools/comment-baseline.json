@@ -1398,11 +1398,11 @@
    "lines": 22,
    "words": 200
   },
-  "panel/main/luminode.h::6cea1f8133": {
+  "panel/main/luminode.h::50dd4252d8": {
    "file": "panel/main/luminode.h",
    "line": 1,
    "lines": 90,
-   "words": 803
+   "words": 799
   },
   "panel/main/luminode_depth_probe.c::d8bb1f3aae": {
    "file": "panel/main/luminode_depth_probe.c",
@@ -2816,7 +2816,7 @@
   },
   "panel/test/test_luminode.c::38840ef65b": {
    "file": "panel/test/test_luminode.c",
-   "line": 497,
+   "line": 509,
    "lines": 11,
    "words": 117
   },
@@ -4742,7 +4742,7 @@
   },
   "plugin/plugins/samsung-tv-wasm/chan.c::68934dabbd": {
    "file": "plugin/plugins/samsung-tv-wasm/chan.c",
-   "line": 846,
+   "line": 848,
    "lines": 15,
    "words": 173
   },
@@ -4754,13 +4754,13 @@
   },
   "plugin/plugins/samsung-tv-wasm/chan.c::9b26b8b83d": {
    "file": "plugin/plugins/samsung-tv-wasm/chan.c",
-   "line": 595,
+   "line": 597,
    "lines": 13,
    "words": 129
   },
   "plugin/plugins/samsung-tv-wasm/chan.c::eb79dfde14": {
    "file": "plugin/plugins/samsung-tv-wasm/chan.c",
-   "line": 628,
+   "line": 630,
    "lines": 10,
    "words": 123
   },
@@ -6380,6 +6380,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5107,
+ "measured": 5108,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
