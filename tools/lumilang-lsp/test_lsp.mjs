@@ -63,7 +63,7 @@ const unlocated = new Map();
 conn.onNotification("lumilang/unlocated", (p) => unlocated.set(p.uri, p.findings));
 conn.listen();
 
-await conn.sendRequest("initialize", { processId: process.pid, rootUri: null, capabilities: {} });
+const { capabilities: served } = await conn.sendRequest("initialize", { processId: process.pid, rootUri: null, capabilities: {} });
 conn.sendNotification("initialized", {});
 
 const next = (uri) => new Promise((resolve) => waiters.set(uri, (p) => resolve(p.diagnostics)));
@@ -296,6 +296,42 @@ const xEach = labels(await itemsAt(exXml2, exXml2Text.indexOf("{= i*25") + 5));
 ok(xEach.includes("progress"), `XML: in an each block's {= ...}, progress (${xEach.join(" ")})`);
 const xSig = await ask("textDocument/signatureHelp", exXml2, { position: pos(exXml2Text, exXml2Text.indexOf("{= clamp(level, 2") + 16) });
 ok(xSig?.activeParameter === 1 && xSig.signatures[0].label === "clamp(x, lo, hi)", "XML: signature help inside {= ...}");
+
+/* ---------------------------------------------------- semantic tokens --- */
+
+const { legend } = served.semanticTokensProvider;
+async function tokenWords(doc) {
+  const { data } = await ask("textDocument/semanticTokens/full", doc);
+  const lines = doc.text.split("\n"), out = [];
+  let line = 0, char = 0;
+  for (let i = 0; i < data.length; i += 5) {
+    char = data[i] ? data[i + 1] : char + data[i + 1];
+    line += data[i];
+    const mods = legend.tokenModifiers.filter((_, b) => data[i + 4] & (1 << b));
+    out.push(`${lines[line].slice(char, char + data[i + 2])}:${[legend.tokenTypes[data[i + 3]], ...mods].join(".")}`);
+  }
+  return out.join(" ");
+}
+const semJson = { lumilang: 1, id: "s", classes: { card: { background_color: "surface_2", width: "fill" } }, root: { type: "col", children: [
+  { type: "box", id: "b1", class: "card", height: { expr: "clamp(level * 2mm, 0, 40) + tick" } },
+  { type: "button", id: "go", text: "Go", on: { tap: "go.pressed" }, padding: "2mm" },
+  { type: "repeat", count: 2, binding: { w: { $: "levels" } }, children: [{ type: "box", height: { expr: "w + i + nope" } }] }] } };
+const semState = { state: { level: 1, levels: [1, 2] } };
+const EXPR_WORDS = "clamp:function.defaultLibrary level:variable *:operator 2mm:number 0:number 40:number +:operator tick:variable.unknown";
+const REPEAT_WORDS = "w:parameter +:operator i:parameter +:operator nope:variable.unknown";
+const semWords = await tokenWords(await tell(await open(JSON.stringify(semJson)), semState));
+ok(semWords === "lumilang:property id:property s:label.declaration classes:property card:class.declaration background_color:property.paint "
+  + "width:property.layout root:property type:property col:type children:property type:property box:type id:property b1:label.declaration "
+  + `class:property card:class height:property.layout expr:property ${EXPR_WORDS} type:property button:type id:property go:label.declaration `
+  + "text:property on:property.events tap:property.events go.pressed:event padding:property.paint 2mm:number type:property repeat:type "
+  + "count:property binding:property w:parameter.declaration $:property levels:variable children:property type:property box:type "
+  + `height:property.layout expr:property ${REPEAT_WORDS}`, `semantic tokens, JSON: node types, keys by category, expression internals, bindings, references, units (${semWords})`);
+const semXml = await tokenWords(await tell(await openXml(jsonToXml(semJson)), semState));
+ok(semXml === "id:property s:label.declaration classes:property card:class.declaration background_color:property.paint width:property.layout "
+  + `col:type box:type id:property b1:label.declaration class:property card:class height:property.layout ${EXPR_WORDS} button:type `
+  + "id:property go:label.declaration on:property.events tap:property.events go.pressed:event padding:property.paint 2mm:number repeat:type "
+  + `count:property binding:property w:parameter.declaration levels:variable box:type height:property.layout ${REPEAT_WORDS}`,
+  `semantic tokens, XML: the same words at their XML places, element names as node types (${semXml})`);
 
 /* -------------------------------------------------------------- hover --- */
 
