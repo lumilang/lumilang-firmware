@@ -184,17 +184,17 @@ static void apply_boot_prefs(void)
  * it is, is on the settings sheet: PLG-5 put the set identifier in the version
  * string exactly so a panel can answer that without being asked. */
 static const char *EMPTY_VIEW =
-    "{\"lumilang\":1,\"id\":\"empty\",\"root\":{\"t\":\"col\",\"w\":\"fill\","
-    "\"h\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"pad\":4,"
+    "{\"lumilang\":1,\"id\":\"empty\",\"root\":{\"type\":\"col\",\"width\":\"fill\","
+    "\"height\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"padding\":4,"
     "\"gap\":2,\"children\":["
-    "{\"t\":\"label\",\"id\":\"empty_title\",\"text\":\"no apps in this image\","
-    "\"s\":\"big\"},"
-    "{\"t\":\"label\",\"id\":\"empty_why\",\"w\":\"fill\",\"lines\":4,"
-    "\"overflow\":\"wrap\",\"text_align\":\"center\",\"text\":\"no home "
+    "{\"type\":\"label\",\"id\":\"empty_title\",\"text\":\"no apps in this image\","
+    "\"class\":\"big\"},"
+    "{\"type\":\"label\",\"id\":\"empty_why\",\"width\":\"fill\",\"max_lines\":4,"
+    "\"text_overflow\":\"wrap\",\"text_align\":\"center\",\"text\":\"no home "
     "screen and nothing to open: this firmware carries no app plugin. "
-    "Settings names the image it is.\",\"s\":\"why\"}]},"
-    "\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"warn\"},"
-    "\"why\":{\"font\":\"sm\",\"color\":\"muted\"}}}";
+    "Settings names the image it is.\",\"class\":\"why\"}]},"
+    "\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"warn\"},"
+    "\"why\":{\"font\":\"label\",\"color\":\"muted\"}}}";
 
 /* Whether render() last actually built a screen - lumilang.h's own contract
  * for app_main()'s DEV-9 check below: comparing lv_screen_active() to a

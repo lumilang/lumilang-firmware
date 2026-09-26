@@ -55,9 +55,9 @@ static int32_t s_control, s_peak;
 static int64_t s_started_us, s_in_module_us;
 static bool s_cannot_suspend;
 
-/* The document below is 359 characters with an empty %s, and `line` is at
- * most 63, so 424 is the ceiling. */
-static char s_view[448];
+/* The document below is 392 characters with an empty %s, and `line` is at
+ * most 63, so 455 is the ceiling. */
+static char s_view[456];
 
 /* ---- the verb that waits ---------------------------------------------- */
 
@@ -115,15 +115,15 @@ static void draw(const char *line)
 {
     snprintf(s_view, sizeof(s_view),
              "{\"lumilang\":1,\"id\":\"asyncprobe\","
-             "\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"fg\"},"
-             "\"sub\":{\"font\":\"sm\",\"color\":\"muted\"}},"
-             "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
+             "\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"fg\"},"
+             "\"sub\":{\"font\":\"label\",\"color\":\"muted\"}},"
+             "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
              "\"justify\":\"center\",\"align\":\"center\",\"gap\":6,"
              "\"children\":["
-             "{\"t\":\"label\",\"id\":\"async_result\",\"text\":\"%s\","
-             "\"s\":\"big\"},"
-             "{\"t\":\"label\",\"id\":\"async_note\",\"text\":\"a module that "
-             "waits without stalling the panel\",\"s\":\"sub\"}]}}",
+             "{\"type\":\"label\",\"id\":\"async_result\",\"text\":\"%s\","
+             "\"class\":\"big\"},"
+             "{\"type\":\"label\",\"id\":\"async_note\",\"text\":\"a module that "
+             "waits without stalling the panel\",\"class\":\"sub\"}]}}",
              line);
 }
 

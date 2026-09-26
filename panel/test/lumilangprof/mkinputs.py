@@ -123,17 +123,17 @@ def main():
     rows = []
     for i in range(N):
         rows.append({
-            "t": "row", "w": "fill", "gap": "1mm", "children": [
-                {"t": "label", "id": f"l{i}", "text": {"$": "v"}, "s": "sub",
-                 "w": "fill"},
-                {"t": "button", "id": f"b{i}", "w": "20mm", "h": "7mm",
-                 "s": "go", "text": "go", "on": {"tap": {"emit": f"e.{i}"}}},
+            "type": "row", "width": "fill", "gap": "1mm", "children": [
+                {"type": "label", "id": f"l{i}", "text": {"$": "v"}, "class": "sub",
+                 "width": "fill"},
+                {"type": "button", "id": f"b{i}", "width": "20mm", "height": "7mm",
+                 "class": "go", "text": "go", "on": {"tap": {"emit": f"e.{i}"}}},
             ]})
     big = {"lumilang": 1, "id": "big",
-           "styles": {"sub": {"font": "sm", "color": "muted"},
-                      "go": {"bg": "accent", "radius": "1mm",
+           "classes": {"sub": {"font": "label", "color": "muted"},
+                      "go": {"background_color": "accent", "border_radius": "1mm",
                              "color": "on_accent"}},
-           "root": {"t": "col", "w": "fill", "h": "fill", "scroll": "y",
+           "root": {"type": "col", "width": "fill", "height": "fill", "scroll": "y",
                     "gap": "1mm", "children": rows}}
     (outdir / "big.lumi.json").write_text(json.dumps(big, separators=(",", ":")))
 

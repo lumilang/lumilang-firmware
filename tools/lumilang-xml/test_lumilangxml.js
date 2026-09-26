@@ -75,7 +75,7 @@ const handXml = `<?xml version="1.0"?>
 <lumilang version='1'   id="hand">
   <col class="card  {on eq=1 then=lit}" gap = '0'>
     <label id="t">Temp &amp; <![CDATA[<humidity>]]></label>
-    <box h="{= rail &lt; 10 ? 0 : rail * 2}" on.tap.emit="{.verb}" on.hold.emit='x'/>
+    <box height="{= rail &lt; 10 ? 0 : rail * 2}" on.tap.emit="{.verb}" on.hold.emit='x'/>
     <label text="{temp_txt}" when.wide.font="display"/>
   </col>
 </lumilang>`;
@@ -85,7 +85,7 @@ const once = jsonToXml(hand.json);
 ok(jsonToXml(xmlToJson(once).json) === once, "hand-written XML -> JSON -> XML is stable after one pass");
 ok(hand.json.root.children[0].text === "Temp & <humidity>", `element text decodes entities and CDATA (${JSON.stringify(hand.json.root.children[0].text)})`);
 ok(canon(hand.json.root.children[1].on) === canon({ tap: { emit: { $: ".verb" } }, hold: { emit: "x" } }), "dotted attributes build one object");
-ok(canon(hand.json.root.s) === canon(["card", { $: "on", eq: 1, then: "lit" }]), "class is a token list, conditions included");
+ok(canon(hand.json.root.class) === canon(["card", { $: "on", eq: 1, then: "lit" }]), "class is a token list, conditions included");
 ok(hand.json.root.gap === 0 && hand.json.lumilang === 1, "a number attribute is a number");
 
 const span = (conv, ptr, which = "value") => conv.map.get(ptr)?.[which];
@@ -95,29 +95,29 @@ const tv = idx(handXml, "{temp_txt}");
 ok(eq(span(hand, "/root/children/2/text"), [tv, tv + 10]), "an attribute's value maps to the attribute value's span");
 ok(eq(span(hand, "/root/children/2/text", "key"), [tv - 6, tv - 2]), "... and its key to the attribute name");
 ok(eq(span(hand, "/root/children/2/text/$"), [tv + 1, tv + 9]), "a binding's key maps inside the braces");
-const ex = hand.map.get("/root/children/1/h/expr");
+const ex = hand.map.get("/root/children/1/height/expr");
 const rail2 = idx(handXml, "rail * 2");
-ok(ex.chars[hand.json.root.children[1].h.expr.indexOf("rail * 2")] === rail2,
+ok(ex.chars[hand.json.root.children[1].height.expr.indexOf("rail * 2")] === rail2,
   "a character after an entity inside an expression maps to its own XML offset");
 ok(eq(span(hand, "/root/children/1/on/hold/emit", "key"), [idx(handXml, "hold.emit") + 5, idx(handXml, "hold.emit") + 9]),
   "a dotted name's last part is that key's span");
-ok(eq(span(hand, "/root/s/1/then"), [idx(handXml, "lit}"), idx(handXml, "lit}") + 3]), "a value inside class maps to its token");
+ok(eq(span(hand, "/root/class/1/then"), [idx(handXml, "lit}"), idx(handXml, "lit}") + 3]), "a value inside class maps to its token");
 
-const proto = { lumilang: 1, id: "constructor", root: { t: "label", toString: "hasOwnProperty", constructor: "x", text: "valueOf" } };
+const proto = { lumilang: 1, id: "constructor", root: { type: "label", toString: "hasOwnProperty", constructor: "x", text: "valueOf" } };
 ok(canon(xmlToJson(jsonToXml(proto)).json) === canon(proto), "keys and values named like Object.prototype members round-trip");
 
 /* -------------------------------------------- inline style (UI-52) --- */
 
-const styleXml = `<lumilang version="1" id="s">\n  <box class="card" style=" bg: surface3 ;radius:2mm; text: 'a;b'; when.wide.h: 9mm; "/>\n</lumilang>`;
+const styleXml = `<lumilang version="1" id="s">\n  <box class="card" style=" background-color: surface_3 ;border-radius:2mm; text: 'a;b'; when.wide.height: 9mm; "/>\n</lumilang>`;
 const sx = xmlToJson(styleXml);
-ok(canon(sx.json.root.style) === canon({ bg: "surface3", radius: "2mm", text: "a;b", when: { wide: { h: "9mm" } } }),
+ok(canon(sx.json.root.style) === canon({ background_color: "surface_3", border_radius: "2mm", text: "a;b", when: { wide: { height: "9mm" } } }),
   `style="..." declarations build the node's style object (${JSON.stringify(sx.json.root.style)})`);
 ok(charsHold(styleXml, sx) === null, "every character of a style declaration reads back from the XML");
-ok(eq(span(sx, "/root/style/radius"), [idx(styleXml, "2mm"), idx(styleXml, "2mm") + 3]), "a declaration's value maps to its span");
-ok(eq(span(sx, "/root/style/radius", "key"), [idx(styleXml, "radius"), idx(styleXml, "radius") + 6]), "... and its name to its key");
-ok(eq(span(sx, "/root/style/when/wide/h", "key"), [idx(styleXml, "h: 9mm"), idx(styleXml, "h: 9mm") + 1]), "a dotted declaration's last part is its key");
-ok(jsonToXml(sx.json).includes(`style="bg: surface3; radius: 2mm; text: 'a;b'; when.wide.h: 9mm"`), "jsonToXml writes a style object as declarations");
-ok(canon(xmlToJson('<lumilang version="1"><box style="{bg=accent}"/></lumilang>').json.root.style) === canon({ bg: "accent" }), "a style opening with { is the value syntax");
+ok(eq(span(sx, "/root/style/border_radius"), [idx(styleXml, "2mm"), idx(styleXml, "2mm") + 3]), "a declaration's value maps to its span");
+ok(eq(span(sx, "/root/style/border_radius", "key"), [idx(styleXml, "border-radius"), idx(styleXml, "border-radius") + 13]), "... and its CSS name to its snake_case key");
+ok(eq(span(sx, "/root/style/when/wide/height", "key"), [idx(styleXml, "height: 9mm"), idx(styleXml, "height: 9mm") + 6]), "a dotted declaration's last part is its key");
+ok(jsonToXml(sx.json).includes(`style="background_color: surface_3; border_radius: 2mm; text: 'a;b'; when.wide.height: 9mm"`), "jsonToXml writes a style object as declarations");
+ok(canon(xmlToJson('<lumilang version="1"><box style="{background_color=accent}"/></lumilang>').json.root.style) === canon({ background_color: "accent" }), "a style opening with { is the value syntax");
 refuse('<lumilang id="x">\n  <box style="bg: accent; radius 2mm"/>\n</lumilang>', 2, 27, /expected : after radius 2mm/);
 refuse('<lumilang id="x">\n  <box style="bg: accent; bg: ok"/>\n</lumilang>', 2, 27, /bg is given twice/);
 
@@ -168,7 +168,7 @@ const second = idx(d.xml, 'id="a"', idx(d.xml, 'id="a"') + 1) + 4;
 ok(!!again && again.range.start === second && again.range.end === second + 1,
   `a duplicate id lands on the second id's value (${again?.range.start}..${again?.range.end}, want ${second})`);
 
-const sXml = '<lumilang version="1" id="s">\n  <box w="fill" style="bg: accent; align: middle"/>\n</lumilang>';
+const sXml = '<lumilang version="1" id="s">\n  <box width="fill" style="background-color: accent; align: middle"/>\n</lumilang>';
 const sConv = xmlToJson(sXml);
 const sBad = mapDiagnostics(sConv, jsonDiagnostics(sConv.text).filter((x) => x.severity === 1)).find((x) => /middle/.test(x.message));
 ok(!!sBad && sXml.slice(sBad.range.start, sBad.range.end) === "middle", `a bad value inside style="..." lands on it (${sBad && JSON.stringify(sXml.slice(sBad.range.start, sBad.range.end))})`);

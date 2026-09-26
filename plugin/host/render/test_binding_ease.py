@@ -8,7 +8,7 @@ every 25 ms: the fill's right edge, calibrated against two plain renders,
 is the value on screen. Also: no `ease` snaps, a retarget mid-sweep goes on
 from where the bar is, `"follow"` sweeps a steady period for that period,
 the grey class snaps, sunburst's sixteen eased `levels` run sixteen
-animations, two shapes reading one eased name share one, an `h` reading an
+animations, two shapes reading one eased name share one, a `height` reading an
 eased name moves, an
 eased sweep, and a shape snapping far from where it was painted, drawn in the
 board's partial bands match a full redraw frame for frame, a bound `rotate`
@@ -39,16 +39,16 @@ ESPRESSO = ROOT / "lumilang" / "examples" / "espresso" / "espresso.lumi.json"
 W, H = 320, 240
 MS = 400
 TICKS = range(0, MS + 51, 25)
-CURVES = ("linear", "ease_in", "ease_out", "ease_in_out", "overshoot", "bounce", "step")
+CURVES = ("linear", "ease_in", "ease_out", "ease_in_out", "overshoot", "bounce", "step_end")
 
 
 def bar_doc(ease):
     value = {"$": "v", "min": 0, "max": 100}
     if ease is not None:
         value["ease"] = ease
-    bar = {"t": "bar", "value": value, "h": "6mm", "w": "fill"}
+    bar = {"type": "bar", "value": value, "height": "6mm", "width": "fill"}
     return {"lumilang": 1, "id": "ease",
-            "root": {"t": "col", "pad": "3mm", "h": "fill", "w": "fill", "children": [bar]}}
+            "root": {"type": "col", "padding": "3mm", "height": "fill", "width": "fill", "children": [bar]}}
 
 
 class Bar:
@@ -108,7 +108,7 @@ def curve_faults(name, seq):
         "overshoot": max(v.values()) > 51.5,
         "bounce": any(near(v[t], 50, 1) and any(v[u] < 48.5 for u in TICKS if t < u < MS)
                       for t in TICKS if t < MS),
-        "step": all(v[t] < 1.5 for t in TICKS if t < MS),
+        "step_end": all(v[t] < 1.5 for t in TICKS if t < MS),
     }
     faults = [] if checks[name] else [f"{name}: the shape is wrong: {seq}"]
     if not (near(end, 50) and near(v[MS + 50], 50)):
@@ -119,7 +119,7 @@ def curve_faults(name, seq):
 def check_curves(bar, show):
     faults = []
     for c in CURVES:
-        doc = bar.write(bar_doc({"curve": c, "ms": MS}))
+        doc = bar.write(bar_doc({"timing_function": c, "duration": MS}))
         seq = [(t, round(bar.value(doc, [{"v": 0}, {"v": 50}], t), 1)) for t in TICKS]
         if show:
             print(f"{c:12} " + " ".join(f"{v:5.1f}" for _, v in seq))
@@ -129,7 +129,7 @@ def check_curves(bar, show):
 
 def check_snap_and_retarget(bar):
     faults = []
-    plain, eased = bar.write(bar_doc(None)), bar.write(bar_doc({"curve": "linear", "ms": MS}))
+    plain, eased = bar.write(bar_doc(None)), bar.write(bar_doc({"timing_function": "linear", "duration": MS}))
     if not near(bar.value(plain, [{"v": 0}, {"v": 50}], 0), 50):
         faults.append("a bar with no `ease` is not at its target on the first frame")
     if bar.value(eased, [{"v": 0}, {"v": 50}], 0) > 2:
@@ -161,7 +161,7 @@ def check_follow(bar):
 def check_grey_and_slots(tmp):
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
     doc = Path(tmp) / "grey.lumi.json"
-    doc.write_text(json.dumps(bar_doc({"curve": "linear", "ms": MS})))
+    doc.write_text(json.dumps(bar_doc({"timing_function": "linear", "duration": MS})))
     faults = []
     for display, snaps in (("colour", False), ("grey", True)):
         os.environ.update(LUMILANG_THEME_DISPLAY=display)
@@ -184,12 +184,12 @@ def check_grey_and_slots(tmp):
 
 
 def check_eased_name_in_h(tmp):
-    """An `h`-expr reading an eased repeat `binding` name moves with it."""
+    """A `height`-expr reading an eased repeat `binding` name moves with it."""
     doc = Path(tmp) / "hname.lumi.json"
-    doc.write_text(json.dumps({"lumilang": 1, "id": "hname", "root": {"t": "row", "children": [
-        {"t": "repeat", "count": 2,
-         "binding": {"lv": {"$": "levels", "ease": {"curve": "linear", "ms": MS}}},
-         "children": [{"t": "box", "id": "c", "w": 20, "h": {"expr": "lv * 2"}}]}]}}))
+    doc.write_text(json.dumps({"lumilang": 1, "id": "hname", "root": {"type": "row", "children": [
+        {"type": "repeat", "count": 2,
+         "binding": {"lv": {"$": "levels", "ease": {"timing_function": "linear", "duration": MS}}},
+         "children": [{"type": "box", "id": "c", "width": 20, "height": {"expr": "lv * 2"}}]}]}}))
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
     heights = []
     for tick in (1, MS // 2, MS + 50):
@@ -204,12 +204,12 @@ def check_eased_name_in_h(tmp):
 
 
 def box_doc(doc_id, child):
-    return {"lumilang": 1, "id": doc_id, "root": {"t": "box", "w": 100, "h": 100, "children": [child]}}
+    return {"lumilang": 1, "id": doc_id, "root": {"type": "box", "width": 100, "height": 100, "children": [child]}}
 
 
 def jump_doc():
     """A shape whose points and turn both snap far from where they were painted."""
-    return box_doc("jump", {"t": "polygon", "w": 100, "h": 100, "rotate": {"$": "a"},
+    return box_doc("jump", {"type": "polygon", "width": 100, "height": 100, "rotate": {"$": "a"},
                             "points": [[{"expr": "x"}, 10], [{"expr": "x+15"}, 10], [{"expr": "x"}, 30]]})
 
 
@@ -238,10 +238,10 @@ def check_partial_matches_full(tmp):
 def eased_points_doc(ease):
     """One repeat instance, two shapes reading `v`: x from an eased entry, y from a plain one."""
     v = {"$": "vs", "ease": ease} if ease else {"$": "vs"}
-    shape = {"t": "polygon", "w": 100, "h": 100,
+    shape = {"type": "polygon", "width": 100, "height": 100,
              "points": [[{"expr": "v"}, {"expr": "y"}], [{"expr": "v+15"}, {"expr": "y"}], [{"expr": "v"}, 40]]}
-    mark = {"t": "line", "w": 100, "h": 100, "points": [[{"expr": "v"}, 60], [{"expr": "v"}, 80]]}
-    return box_doc("pts", {"t": "repeat", "count": 1, "binding": {"v": v, "y": {"$": "ys"}},
+    mark = {"type": "line", "width": 100, "height": 100, "points": [[{"expr": "v"}, 60], [{"expr": "v"}, 80]]}
+    return box_doc("pts", {"type": "repeat", "count": 1, "binding": {"v": v, "y": {"$": "ys"}},
                            "children": [shape, mark]})
 
 
@@ -257,7 +257,7 @@ def check_eased_points(tmp):
         d.write_text(json.dumps(eased_points_doc(ease)))
         return render_raw(exe, tmp, name, d, W, H, list(args))
 
-    ease = {"curve": "linear", "ms": MS}
+    ease = {"timing_function": "linear", "duration": MS}
     start = frame("pts0", None, "--state", '{"vs":[10],"ys":[10]}', "--again-state", '{"vs":[10],"ys":[10]}')
     end = frame("pts1", None, *move)
     faults = []
@@ -273,7 +273,7 @@ def check_eased_points(tmp):
 
 
 def rotate_doc(rotate, points=((50, 10), (90, 50), (50, 90))):
-    return box_doc("turn", {"t": "polygon", "w": 100, "h": 100, "points": [list(p) for p in points],
+    return box_doc("turn", {"type": "polygon", "width": 100, "height": 100, "points": [list(p) for p in points],
                             "rotate": rotate})
 
 
@@ -304,7 +304,7 @@ def check_rotate(tmp):
                + move, capture_output=True, text=True)
     if '"rebuilt":false' not in done.stdout:
         faults.append(f"a bound rotate rebuilt the tree on a state change: {done.stdout[-200:]}")
-    eased = {"$": "a", "ease": {"curve": "linear", "ms": MS}}
+    eased = {"$": "a", "ease": {"timing_function": "linear", "duration": MS}}
     if frame("rotmid", eased, *move, "--tick", str(MS // 2)) in (at0, at90):
         faults.append("an eased rotate is at one of its ends mid-sweep")
     if frame("rotend", eased, *move, "--tick", str(MS + 50)) != patched90:

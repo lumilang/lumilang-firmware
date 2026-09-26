@@ -1,22 +1,22 @@
 {
   "lumilang": 1,
   "id": "hover",
-  "styles": {
-    "card": { "bg": "surface2", "radius": "2mm", "color": "fg" },
-    "tick": { "line_color": "#ff8800", "line_w": 2 }
+  "classes": {
+    "card": { "background_color": "surface_2", "border_radius": "2mm", "color": "fg" },
+    "tick": { "stroke_color": "#ff8800", "stroke_width": 2 }
   },
   "root": {
-    "t": "col",
-    "s": "card",
-    "pad": "7mm",
-    "transition": { "prop": "bg" },
+    "type": "col",
+    "class": "card",
+    "padding": "7mm",
+    "transition_property": "background_color",
     "children": [
-      { "t": "bar", "value": { "$": "level", "ease": { "curve": "ease_out", "ms": 250 } } },
-      { "t": "arc", "value": { "$": "level", "ease": "follow" } },
-      { "t": "box", "h": { "expr": "level * 2" }, "w": 40, "children": [
-        { "t": "label", "text": "x", "at": { "radius": 40, "angle": 90 } }
+      { "type": "bar", "value": { "$": "level", "ease": { "timing_function": "ease_out", "duration": 250 } } },
+      { "type": "arc", "value": { "$": "level", "ease": "follow" } },
+      { "type": "box", "height": { "expr": "level * 2" }, "width": 40, "children": [
+        { "type": "label", "text": "x", "at": { "radius": 40, "angle": 90 } }
       ] },
-      { "t": "line", "s": "tick", "w": 20, "h": 20, "rotate": 30, "points": [[0, 50], [100, 50]] }
+      { "type": "line", "class": "tick", "width": 20, "height": 20, "rotate": 30, "points": [[0, 50], [100, 50]] }
     ]
   }
 }

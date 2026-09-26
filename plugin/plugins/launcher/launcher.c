@@ -55,7 +55,7 @@ static const char *TAG = "launcher";
  * plugin look like it failed to compose. */
 #define VIEW_MAX 4096
 
-/* The most one tile can cost, and it is a bound rather than an estimate: 353
+/* The most one tile can cost, and it is a bound rather than an estimate: 408
  * bytes of fixed JSON, plus two copies of an id, a title and an icon glyph.
  *
  * It has to be written down because the loop below stops on it, and the loop
@@ -169,9 +169,9 @@ static void build(void)
     int n = 0;
     n += snprintf(s_view + n, VIEW_MAX - n,
                   "{\"lumilang\":1,\"id\":\"launcher\","
-                  "\"styles\":{"
-                  "\"title\":{\"font\":\"sm\",\"color\":\"muted\"},"
-                  /* `pad` is in the class and not on the tile, which is
+                  "\"classes\":{"
+                  "\"title\":{\"font\":\"label\",\"color\":\"muted\"},"
+                  /* `padding` is in the class and not on the tile, which is
                    * the whole of what a class is for. It was written out on
                    * every tile, and a tile per app meant a copy of it per
                    * app in the parsed document for as long as the home
@@ -179,11 +179,11 @@ static void build(void)
                    * of them and always will be, because it is what the tile
                    * *is*. `lumilangcheck`'s style-duplication rule reports
                    * exactly this and is why it was noticed. */
-                  "\"tile\":{\"bg\":\"surface\",\"radius\":\"1.5mm\","
-                  "\"color\":\"fg\",\"pad\":\"1mm\"},"
-                  "\"icon\":{\"font\":\"md\",\"color\":\"accent\"},"
-                  "\"name\":{\"font\":\"md\",\"color\":\"fg\"},"
-                  "\"none\":{\"font\":\"md\",\"color\":\"muted\"}},"
+                  "\"tile\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\","
+                  "\"color\":\"fg\",\"padding\":\"1mm\"},"
+                  "\"icon\":{\"font\":\"body\",\"color\":\"accent\"},"
+                  "\"name\":{\"font\":\"body\",\"color\":\"fg\"},"
+                  "\"none\":{\"font\":\"body\",\"color\":\"muted\"}},"
                   /* The root centres one body, and the body is what knows
                    * the panel is round. On a circle the usable area is the
                    * inscribed square - 70% of the diameter, TOUCH.md rule 13
@@ -193,21 +193,21 @@ static void build(void)
                    * the two round panels this project targets are the two
                    * densest it has. The same three lines are in ui_lock.c,
                    * ui_clock.c and ui_wifi.c, for the same reason. */
-                  "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
-                  "\"pad\":\"2mm\",\"justify\":\"center\",\"align\":\"center\","
-                  "\"children\":[{\"t\":\"col\",\"id\":\"home_body\","
-                  "\"w\":\"fill\",\"h\":\"fill\",\"gap\":\"2mm\","
+                  "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
+                  "\"padding\":\"2mm\",\"justify\":\"center\",\"align\":\"center\","
+                  "\"children\":[{\"type\":\"col\",\"id\":\"home_body\","
+                  "\"width\":\"fill\",\"height\":\"fill\",\"gap\":\"2mm\","
                   /* `%%`, because this document is a format string: every
                    * one of these snprintf calls would otherwise read the `%`
                    * as a conversion and emit something that is not JSON. */
-                  "\"when\":{\"round\":{\"w\":\"70%%\",\"h\":\"70%%\"}},"
+                  "\"when\":{\"round\":{\"width\":\"70%%\",\"height\":\"70%%\"}},"
                   "\"children\":[");
 
     char stamp[32];
     build_stamp(stamp, sizeof(stamp));
     n += snprintf(s_view + n, VIEW_MAX - n,
-                  "{\"t\":\"label\",\"id\":\"home_title\",\"text\":\"%s\","
-                  "\"s\":\"title\"},", stamp);
+                  "{\"type\":\"label\",\"id\":\"home_title\",\"text\":\"%s\","
+                  "\"class\":\"title\"},", stamp);
 
     /* One wrapped, scrolling flow, and no statement anywhere about how many
      * tiles are on a line or where the last one ends.
@@ -230,8 +230,8 @@ static void build(void)
      * SPEC.md section 6: a document declares its items and the container
      * fills the space it has. */
     n += snprintf(s_view + n, VIEW_MAX - n,
-                  "{\"t\":\"row\",\"id\":\"home_apps\",\"w\":\"fill\","
-                  "\"h\":\"fill\",\"wrap\":true,\"gap\":\"2mm\","
+                  "{\"type\":\"row\",\"id\":\"home_apps\",\"width\":\"fill\","
+                  "\"height\":\"fill\",\"wrap\":true,\"gap\":\"2mm\","
                   "\"scroll\":\"y\",\"align\":\"start\",\"children\":[");
 
     /* After the set, what storage holds that the set does not: plug_open()
@@ -261,7 +261,7 @@ static void build(void)
                        *
                        * `w: fill` and a millimetre floor under it are what
                        * make the wrap decide the count: the flow gives every
-                       * tile an equal share of a line, and `min_w` is the
+                       * tile an equal share of a line, and `min_width` is the
                        * width below which a name stops being readable, so the
                        * line takes as many as it can hold at that width and
                        * the rest start the next one. The document does not
@@ -272,8 +272,8 @@ static void build(void)
                        * round. TOUCH.md rule 3 asks for 2 mm between two
                        * tappable edges and that is a distance, so it is
                        * written as one. */
-                      "{\"t\":\"button\",\"id\":\"open_%s\",\"w\":\"fill\","
-                      "\"h\":\"7mm\",\"min_w\":\"12mm\",\"min_h\":\"7mm\","
+                      "{\"type\":\"button\",\"id\":\"open_%s\",\"width\":\"fill\","
+                      "\"height\":\"7mm\",\"min_width\":\"12mm\",\"min_height\":\"7mm\","
                       /* 12 mm is the width below which the name beside the
                        * icon stops being a name, so it is what decides how
                        * many tiles a line holds - not a count. A round panel
@@ -287,7 +287,7 @@ static void build(void)
                        * whatever we ask for. `round` sorts before the size
                        * classes and nothing here patches a size class, so it
                        * survives to the round panels that need it. */
-                      "\"when\":{\"round\":{\"min_w\":\"7mm\"}},"
+                      "\"when\":{\"round\":{\"min_width\":\"7mm\"}},"
                       /* `h: fill` is what puts the label on the button's
                        * middle line, and it is load-bearing rather than
                        * tidy. `button` is the one container type lumilang.c
@@ -311,8 +311,8 @@ static void build(void)
                        * The label's centre was 6 px above the button's at
                        * 480x320 and 165 dpi before this - y 58 in a button
                        * whose centre is y 64. */
-                      "\"s\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s\"}},"
-                      "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"h\":\"fill\","
+                      "\"class\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s\"}},"
+                      "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"height\":\"fill\","
                       /* And `justify: center` for the other axis. The name
                        * used to be `w: fill`, which in a row is flex-grow -
                        * so the label box ran to the tile's right edge and
@@ -347,12 +347,12 @@ static void build(void)
          * ragged left edge is not a thing a centred row has. */
         if (icon && icon[0]) {
             n += snprintf(s_view + n, VIEW_MAX - n,
-                          "{\"t\":\"label\",\"text\":\"%s\","
-                          "\"s\":\"icon\"},", icon);
+                          "{\"type\":\"label\",\"text\":\"%s\","
+                          "\"class\":\"icon\"},", icon);
         }
         n += snprintf(s_view + n, VIEW_MAX - n,
-                      "{\"t\":\"label\",\"text\":\"%s\","
-                      "\"s\":\"name\"}]}]},", title);
+                      "{\"type\":\"label\",\"text\":\"%s\","
+                      "\"class\":\"name\"}]}]},", title);
         shown++;
     }
 
@@ -360,10 +360,10 @@ static void build(void)
      * and it must say so rather than showing an empty box that looks broken. */
     if (!shown) {
         n += snprintf(s_view + n, VIEW_MAX - n,
-                      "{\"t\":\"label\",\"id\":\"home_empty\","
+                      "{\"type\":\"label\",\"id\":\"home_empty\","
                       "\"text\":\"No apps in this set. Settings names the "
-                      "image it is.\",\"w\":\"fill\",\"lines\":3,"
-                      "\"s\":\"none\"},");
+                      "image it is.\",\"width\":\"fill\",\"max_lines\":3,"
+                      "\"class\":\"none\"},");
     }
 
     /* Trim the trailing comma rather than tracking whether each child is the

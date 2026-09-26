@@ -1,16 +1,16 @@
 {
   "lumilang": 1,
   "id": "inline",
-  "styles": {
-    "card": { "bg": "surface2", "radius": "1mm" },
-    "once": { "bg": "surface3", "radius": "2mm" }
+  "classes": {
+    "card": { "background_color": "surface_2", "border_radius": "1mm" },
+    "once": { "background_color": "surface_3", "border_radius": "2mm" }
   },
   "root": {
-    "t": "col",
+    "type": "col",
     "children": [
-      { "t": "box", "s": ["card", "once"], "w": "10mm", "h": "5mm" },
-      { "t": "box", "s": "card", "w": "10mm", "h": "5mm", "style": { "bg": "accent", "align": "middle" } },
-      { "t": "box", "w": "10mm", "h": "5mm", "style": { "bg": "ok" } }
+      { "type": "box", "class": ["card", "once"], "width": "10mm", "height": "5mm" },
+      { "type": "box", "class": "card", "width": "10mm", "height": "5mm", "style": { "background_color": "accent", "align": "middle" } },
+      { "type": "box", "width": "10mm", "height": "5mm", "style": { "background_color": "ok" } }
     ]
   }
 }

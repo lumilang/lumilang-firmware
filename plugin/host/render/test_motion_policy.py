@@ -36,9 +36,9 @@ def frames(exe, tmp, display):
     return at30, mid
 
 
-REVEAL = ('{"lumilang":1,"id":"rv","root":{"t":"col","children":['
-          '{"t":"label","text":"one","motion":{"kind":"reveal"}},'
-          '{"t":"label","text":"two","motion":{"kind":"reveal"}}]}}')
+REVEAL = ('{"lumilang":1,"id":"rv","root":{"type":"col","children":['
+          '{"type":"label","text":"one","motion":{"kind":"reveal"}},'
+          '{"type":"label","text":"two","motion":{"kind":"reveal"}}]}}')
 
 
 def reveal_frames(exe, tmp, display):
@@ -52,8 +52,8 @@ def reveal_frames(exe, tmp, display):
     return early, settled
 
 
-FLOW = ('{"lumilang":1,"id":"fl","root":{"t":"col","pad":"3mm","children":['
-        '{"t":"line","id":"link","w":"45mm","h":"12mm","line_color":"accent","line_w":"0.4mm",'
+FLOW = ('{"lumilang":1,"id":"fl","root":{"type":"col","padding":"3mm","children":['
+        '{"type":"line","id":"link","width":"45mm","height":"12mm","stroke_color":"accent","stroke_width":"0.4mm",'
         '"points":[[0,50],[100,50]],"motion":{"kind":"flow","count":3}}]}}')
 
 
@@ -68,8 +68,8 @@ def flow_frames(exe, tmp, display):
     return a, b, settled
 
 
-FLOW_BOUND = ('{"lumilang":1,"id":"fb","root":{"t":"col","w":"fill","h":"fill","pad":"3mm","children":['
-              '{"t":"line","id":"link","w":"45mm","h":"12mm","line_color":"accent","line_w":"0.4mm",'
+FLOW_BOUND = ('{"lumilang":1,"id":"fb","root":{"type":"col","width":"fill","height":"fill","padding":"3mm","children":['
+              '{"type":"line","id":"link","width":"45mm","height":"12mm","stroke_color":"accent","stroke_width":"0.4mm",'
               '"points":[[0,50],[100,50]],'
               '"motion":{"kind":"flow","count":3,"value":{"$":"w","min":0,"max":100}}}]}}')
 

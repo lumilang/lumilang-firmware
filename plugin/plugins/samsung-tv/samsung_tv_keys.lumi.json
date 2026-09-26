@@ -1,82 +1,82 @@
 {
  "lumilang": 1,
  "id": "samsung_tv_keys",
- "styles": {
+ "classes": {
   "key": {
-   "bg": "surface",
+   "background_color": "surface_1",
    "color": "fg",
-   "radius": 8,
-   "font": "md",
-   "w": "14mm",
-   "h": "7mm",
-   "min_w": "7mm",
-   "min_h": "7mm",
+   "border_radius": 8,
+   "font": "body",
+   "width": "14mm",
+   "height": "7mm",
+   "min_width": "7mm",
+   "min_height": "7mm",
    "when": {
     "regular": {
-     "w": "16mm",
-     "h": "9mm",
-     "min_h": "9mm"
+     "width": "16mm",
+     "height": "9mm",
+     "min_height": "9mm"
     },
     "wide": {
-     "w": "18mm",
-     "h": "12mm",
-     "min_h": "12mm"
+     "width": "18mm",
+     "height": "12mm",
+     "min_height": "12mm"
     }
    }
   },
   "app": {
-   "bg": "accent",
+   "background_color": "accent",
    "color": "on_accent",
-   "radius": 8,
-   "font": "md",
-   "w": "24mm",
-   "h": "7mm",
-   "min_w": "7mm",
-   "min_h": "7mm",
+   "border_radius": 8,
+   "font": "body",
+   "width": "24mm",
+   "height": "7mm",
+   "min_width": "7mm",
+   "min_height": "7mm",
    "when": {
     "regular": {
-     "w": "26mm",
-     "h": "9mm",
-     "min_h": "9mm"
+     "width": "26mm",
+     "height": "9mm",
+     "min_height": "9mm"
     },
     "wide": {
-     "w": "30mm",
-     "h": "12mm",
-     "min_h": "12mm"
+     "width": "30mm",
+     "height": "12mm",
+     "min_height": "12mm"
     }
    }
   },
   "status": {
    "color": "fg",
-   "font": "md"
+   "font": "body"
   }
  },
  "root": {
-  "t": "col",
-  "w": "fill",
-  "h": "fill",
-  "pad": "0.4mm",
+  "type": "col",
+  "width": "fill",
+  "height": "fill",
+  "padding": "0.4mm",
   "gap": "2mm",
   "children": [
    {
-    "t": "row",
-    "w": "fill",
-    "h": "7mm",
+    "type": "row",
+    "width": "fill",
+    "height": "7mm",
     "gap": "2mm",
     "align": "center",
     "when": {
      "regular": {
-      "h": "9mm"
+      "height": "9mm"
      },
      "wide": {
-      "h": "12mm"
+      "height": "12mm"
      }
     },
     "children": [
      {
-      "t": "label",
+      "type": "label",
       "id": "status",
-      "s": "status",
+      "class": "status",
       "grow": 1,
       "text": {
        "$": "status"
@@ -85,19 +85,19 @@
     ]
    },
    {
-    "t": "row",
+    "type": "row",
     "id": "keys",
-    "w": "fill",
-    "h": "fill",
+    "width": "fill",
+    "height": "fill",
     "wrap": true,
     "gap": "2mm",
     "scroll": "y",
     "align": "start",
     "children": [
      {
-      "t": "button",
+      "type": "button",
       "id": "k_voldown",
-      "s": "key",
+      "class": "key",
       "text": "Vol -",
       "on": {
        "tap": {
@@ -106,9 +106,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_volup",
-      "s": "key",
+      "class": "key",
       "text": "Vol +",
       "on": {
        "tap": {
@@ -117,9 +117,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_mute",
-      "s": "key",
+      "class": "key",
       "text": "Mute",
       "on": {
        "tap": {
@@ -128,9 +128,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_chdown",
-      "s": "key",
+      "class": "key",
       "text": "Ch -",
       "on": {
        "tap": {
@@ -139,9 +139,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_chup",
-      "s": "key",
+      "class": "key",
       "text": "Ch +",
       "on": {
        "tap": {
@@ -150,9 +150,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_power",
-      "s": "key",
+      "class": "key",
       "text": {
        "$": "pw"
       },
@@ -163,9 +163,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_source",
-      "s": "key",
+      "class": "key",
       "text": {
        "$": "sw"
       },
@@ -176,9 +176,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_info",
-      "s": "key",
+      "class": "key",
       "text": "Info",
       "on": {
        "tap": {
@@ -187,9 +187,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_guide",
-      "s": "key",
+      "class": "key",
       "text": "Guide",
       "on": {
        "tap": {
@@ -198,9 +198,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_menu",
-      "s": "key",
+      "class": "key",
       "text": "Menu",
       "on": {
        "tap": {
@@ -209,9 +209,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_up",
-      "s": "key",
+      "class": "key",
       "text": "",
       "on": {
        "tap": {
@@ -220,9 +220,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_left",
-      "s": "key",
+      "class": "key",
       "text": "",
       "on": {
        "tap": {
@@ -231,9 +231,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_ok",
-      "s": "key",
+      "class": "key",
       "text": "OK",
       "on": {
        "tap": {
@@ -242,9 +242,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_right",
-      "s": "key",
+      "class": "key",
       "text": "",
       "on": {
        "tap": {
@@ -253,9 +253,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_down",
-      "s": "key",
+      "class": "key",
       "text": "",
       "on": {
        "tap": {
@@ -264,9 +264,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_back",
-      "s": "key",
+      "class": "key",
       "text": "Back",
       "on": {
        "tap": {
@@ -275,9 +275,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_tvexit",
-      "s": "key",
+      "class": "key",
       "text": "Exit",
       "on": {
        "tap": {
@@ -286,9 +286,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "k_tvhome",
-      "s": "key",
+      "class": "key",
       "text": "Home",
       "on": {
        "tap": {
@@ -297,9 +297,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "app1",
-      "s": "app",
+      "class": "app",
       "text": {
        "$": "app1"
       },
@@ -314,9 +314,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "app2",
-      "s": "app",
+      "class": "app",
       "text": {
        "$": "app2"
       },
@@ -331,9 +331,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "app3",
-      "s": "app",
+      "class": "app",
       "text": {
        "$": "app3"
       },
@@ -348,9 +348,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "app4",
-      "s": "app",
+      "class": "app",
       "text": {
        "$": "app4"
       },
@@ -365,9 +365,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "app5",
-      "s": "app",
+      "class": "app",
       "text": {
        "$": "app5"
       },
@@ -382,9 +382,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "app6",
-      "s": "app",
+      "class": "app",
       "text": {
        "$": "app6"
       },
@@ -399,9 +399,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "app7",
-      "s": "app",
+      "class": "app",
       "text": {
        "$": "app7"
       },
@@ -416,9 +416,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "app8",
-      "s": "app",
+      "class": "app",
       "text": {
        "$": "app8"
       },
@@ -433,9 +433,9 @@
       }
      },
      {
-      "t": "button",
+      "type": "button",
       "id": "app9",
-      "s": "app",
+      "class": "app",
       "text": {
        "$": "app9"
       },

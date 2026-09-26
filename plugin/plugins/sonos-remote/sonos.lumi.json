@@ -1,41 +1,41 @@
 {
   "lumilang": 1,
   "id": "sonos",
-  "styles": {
-    "zone":  { "font": "lg", "color": "fg" },
-    "track": { "font": "lg", "color": "fg" },
-    "sub":   { "font": "sm", "color": "muted" },
-    "note":  { "font": "xs", "color": "accent" },
-    "art":   { "font": "xs", "color": "muted" },
-    "key":   { "bg": "surface", "radius": "1.2mm", "pad": "0.6mm", "font": "lg", "color": "fg" }
+  "classes": {
+    "zone":  { "font": "title", "color": "fg" },
+    "track": { "font": "title", "color": "fg" },
+    "sub":   { "font": "label", "color": "muted" },
+    "note":  { "font": "caption", "color": "accent" },
+    "art":   { "font": "caption", "color": "muted" },
+    "key":   { "background_color": "surface_1", "border_radius": "1.2mm", "padding": "0.6mm", "font": "title", "color": "fg" }
   },
   "root": {
-    "t": "col", "w": "fill", "h": "fill", "pad": "0.4mm", "gap": "0.3mm",
+    "type": "col", "width": "fill", "height": "fill", "padding": "0.4mm", "gap": "0.3mm",
     "children": [
-      { "t": "label", "id": "sonos_title", "text": { "$": "zone" }, "s": "zone", "w": "fill", "h": 22 },
-      { "t": "label", "id": "sonos_track", "text": { "$": "track" }, "s": "track", "w": "fill", "h": 22 },
-      { "t": "label", "id": "sonos_artist", "text": { "$": "artist" }, "s": "sub", "w": "fill", "h": 16 },
-      { "t": "label", "id": "sonos_note", "text": { "$": "note" }, "s": "note", "w": "fill", "h": 16 },
-      { "t": "label", "id": "sonos_art", "text": { "$": "art" }, "s": "art", "w": "fill", "h": 16 },
-      { "t": "col", "w": "fill", "h": "fill", "gap": "2mm",
+      { "type": "label", "id": "sonos_title", "text": { "$": "zone" }, "class": "zone", "width": "fill", "height": 22 },
+      { "type": "label", "id": "sonos_track", "text": { "$": "track" }, "class": "track", "width": "fill", "height": 22 },
+      { "type": "label", "id": "sonos_artist", "text": { "$": "artist" }, "class": "sub", "width": "fill", "height": 16 },
+      { "type": "label", "id": "sonos_note", "text": { "$": "note" }, "class": "note", "width": "fill", "height": 16 },
+      { "type": "label", "id": "sonos_art", "text": { "$": "art" }, "class": "art", "width": "fill", "height": 16 },
+      { "type": "col", "width": "fill", "height": "fill", "gap": "2mm",
         "children": [
-        { "t": "row", "w": "fill", "h": "hug", "min_h": "7mm", "gap": "2mm", "align": "center",
+        { "type": "row", "width": "fill", "height": "hug", "min_height": "7mm", "gap": "2mm", "align": "center",
           "children": [
-            { "t": "button", "id": "btn_vol_down", "w": "11mm", "h": "7mm", "s": "key",
+            { "type": "button", "id": "btn_vol_down", "width": "11mm", "height": "7mm", "class": "key",
               "text": "", "on": { "tap": { "emit": "vol_down" } } },
-            { "t": "bar", "id": "sonos_vol", "w": "fill", "h": 10,
+            { "type": "bar", "id": "sonos_vol", "width": "fill", "height": 10,
               "value": { "$": "vol", "min": 0, "max": 100 } },
-            { "t": "label", "id": "sonos_vol_txt", "text": { "$": "voltxt" }, "s": "sub", "w": "hug" },
-            { "t": "button", "id": "btn_vol_up", "w": "11mm", "h": "7mm", "s": "key",
+            { "type": "label", "id": "sonos_vol_txt", "text": { "$": "voltxt" }, "class": "sub", "width": "hug" },
+            { "type": "button", "id": "btn_vol_up", "width": "11mm", "height": "7mm", "class": "key",
               "text": "", "on": { "tap": { "emit": "vol_up" } } }
           ] },
-        { "t": "row", "w": "fill", "h": "fill", "min_h": "7mm", "max_h": "24mm", "gap": "2mm",
+        { "type": "row", "width": "fill", "height": "fill", "min_height": "7mm", "max_height": "24mm", "gap": "2mm",
           "children": [
-            { "t": "button", "id": "btn_prev", "w": "fill", "h": "fill", "s": "key",
+            { "type": "button", "id": "btn_prev", "width": "fill", "height": "fill", "class": "key",
               "text": "", "on": { "tap": { "emit": "prev" } } },
-            { "t": "button", "id": "btn_play", "w": "fill", "h": "fill", "s": "key",
+            { "type": "button", "id": "btn_play", "width": "fill", "height": "fill", "class": "key",
               "text": { "$": "play" }, "on": { "tap": { "emit": "play" } } },
-            { "t": "button", "id": "btn_next", "w": "fill", "h": "fill", "s": "key",
+            { "type": "button", "id": "btn_next", "width": "fill", "height": "fill", "class": "key",
               "text": "", "on": { "tap": { "emit": "next" } } }
           ] }
         ] }

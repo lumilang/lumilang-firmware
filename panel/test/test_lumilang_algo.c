@@ -159,7 +159,7 @@ static const char *root(const char *node_json)
 static const char *column_of(int n, const char *child)
 {
     int at = snprintf(docbuf, sizeof(docbuf),
-                      "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":[");
+                      "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[");
     for (int i = 0; i < n; i++)
         at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "%s%s",
                        i ? "," : "", child);
@@ -211,10 +211,10 @@ static void the_stated_ceiling(void)
 
     /* Over the ceiling is refused whatever is free, because it is over the
      * ceiling on an empty panel too. 247 nodes: a col plus 246 sliders. */
-    ok(need_of(column_of(246, "{\"t\":\"slider\"}")) == (size_t) -1,
+    ok(need_of(column_of(246, "{\"type\":\"slider\"}")) == (size_t) -1,
        "a 247-node document is refused however much pool is free");
     /* One under it is not. */
-    ok(need_of(column_of(245, "{\"t\":\"slider\"}")) != (size_t) -1,
+    ok(need_of(column_of(245, "{\"type\":\"slider\"}")) != (size_t) -1,
        "a 246-node document is not refused by the ceiling");
 }
 
@@ -269,7 +269,7 @@ static void what_a_widget_is_charged(void)
     };
     for (unsigned i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
         char node[64];
-        snprintf(node, sizeof(node), "{\"t\":\"%s\"}", tbl[i].type);
+        snprintf(node, sizeof(node), "{\"type\":\"%s\"}", tbl[i].type);
         long got = (long) need_of(root(node)) - LUMILANG_SCREEN_BYTES;
         ok_eq(got, tbl[i].charged, tbl[i].type);
         ok(tbl[i].charged > tbl[i].measured,
@@ -281,10 +281,10 @@ static void what_a_widget_is_charged(void)
      * written against a newer renderer is exactly where guessing low is
      * unaffordable, and over-charging by 584 bytes is the affordable half. */
     ok_eq((long) need_of(root(
-              "{\"t\":\"col\",\"children\":[{\"t\":\"hologram\"}]}")) - LUMILANG_SCREEN_BYTES,
+              "{\"type\":\"col\",\"children\":[{\"type\":\"hologram\"}]}")) - LUMILANG_SCREEN_BYTES,
           416 + 896, "an unknown type is charged the dearest widget");
     ok_eq((long) need_of(root(
-              "{\"t\":\"col\",\"children\":[{}]}")) - LUMILANG_SCREEN_BYTES,
+              "{\"type\":\"col\",\"children\":[{}]}")) - LUMILANG_SCREEN_BYTES,
           416 + 896, "and so is a node with no type at all");
 
     /* Both are still counted for the caller. The placeholder is built and
@@ -299,11 +299,11 @@ static void what_a_widget_is_charged(void)
     lumilang_report_t rep;
     lvmock_free_measured();
     ok_eq(lumilang_render_into(probe, root(
-              "{\"t\":\"col\",\"children\":[{\"t\":\"hologram\"}]}"), NULL, &rep), ESP_OK,
+              "{\"type\":\"col\",\"children\":[{\"type\":\"hologram\"}]}"), NULL, &rep), ESP_OK,
           "an unknown type inside a document renders");
     ok_eq(rep.unknown_types, 1, "and is named in the report");
     ok_eq(rep.nodes, 1, "though the placeholder itself is not counted a node");
-    ok_eq(lumilang_render_into(probe, root("{\"t\":\"hologram\"}"), NULL, &rep),
+    ok_eq(lumilang_render_into(probe, root("{\"type\":\"hologram\"}"), NULL, &rep),
           ESP_ERR_INVALID_RESPONSE,
           "so a document that is nothing but an unknown type shows nothing, and is refused");
 }
@@ -316,27 +316,27 @@ static void what_a_label_s_text_is_charged(void)
 {
     world(480, 320, 150, "rect");
 
-    long bare = (long) need_of(root("{\"t\":\"label\"}"));
+    long bare = (long) need_of(root("{\"type\":\"label\"}"));
     ok_eq(bare - LUMILANG_SCREEN_BYTES, 512, "a label with no text is the widget alone");
-    ok_eq((long) need_of(root("{\"t\":\"label\",\"text\":\"AC\"}")) - bare, 3,
+    ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":\"AC\"}")) - bare, 3,
           "and two characters cost three bytes: the string and its terminator");
-    ok_eq((long) need_of(root("{\"t\":\"label\",\"text\":{\"$\":\"total\"}}")) - bare, 64,
+    ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":{\"$\":\"total\"}}")) - bare, 64,
           "a bound text is charged a line, because its value is not known yet");
 
     /* A button or an arc carrying text is two widgets: build() centres a label
      * inside it. Counting it as one under-counted the densest screen in this
      * tree by 67% - CAP-1's note - so this is the regression test for the
      * number that was wrong. */
-    long button = (long) need_of(root("{\"t\":\"button\"}"));
-    ok_eq((long) need_of(root("{\"t\":\"button\",\"text\":\"7\"}")) - button, 514,
+    long button = (long) need_of(root("{\"type\":\"button\"}"));
+    ok_eq((long) need_of(root("{\"type\":\"button\",\"text\":\"7\"}")) - button, 514,
           "a button with text is charged its own label as well");
-    long arc = (long) need_of(root("{\"t\":\"arc\"}"));
-    ok_eq((long) need_of(root("{\"t\":\"arc\",\"text\":\"42\"}")) - arc, 515,
+    long arc = (long) need_of(root("{\"type\":\"arc\"}"));
+    ok_eq((long) need_of(root("{\"type\":\"arc\",\"text\":\"42\"}")) - arc, 515,
           "and so is an arc with a reading in it");
     /* A slider with text is not: build() centres a label in a button and an
      * arc, and in nothing else. */
-    long slider = (long) need_of(root("{\"t\":\"slider\"}"));
-    ok_eq((long) need_of(root("{\"t\":\"slider\",\"text\":\"x\"}")) - slider, 0,
+    long slider = (long) need_of(root("{\"type\":\"slider\"}"));
+    ok_eq((long) need_of(root("{\"type\":\"slider\",\"text\":\"x\"}")) - slider, 0,
           "a slider's text buys it no second widget");
 }
 
@@ -350,16 +350,16 @@ static void what_a_grid_cell_is_charged(void)
     world(480, 320, 150, "rect");
 
     long flat = (long) need_of(root(
-        "{\"t\":\"row\",\"children\":[{\"t\":\"label\"},{\"t\":\"label\"}]}"));
+        "{\"type\":\"row\",\"children\":[{\"type\":\"label\"},{\"type\":\"label\"}]}"));
     long grid = (long) need_of(root(
-        "{\"t\":\"row\",\"cols\":2,\"children\":[{\"t\":\"label\"},{\"t\":\"label\"}]}"));
+        "{\"type\":\"row\",\"columns\":2,\"children\":[{\"type\":\"label\"},{\"type\":\"label\"}]}"));
     ok_eq(flat - LUMILANG_SCREEN_BYTES, 416 + 2 * 512, "a row of two labels");
     ok_eq(grid - flat, 2 * 64, "declaring columns costs 64 bytes a child");
 
     /* The cell is charged off the document, not off the resolved size class,
      * for the reason the header gives: a ceiling that moved with the geometry
      * would not be a ceiling anybody could state. "Off the document" now means
-     * every place the document could state `cols` - its own key, any of its
+     * every place the document could state `columns` - its own key, any of its
      * `when` patches, and any class it names - and not the one the panel this
      * run happens to be resolves to. See the_charge_is_read_off_the_document
      * below, which is where that stops being a nicety. */
@@ -379,12 +379,12 @@ static void what_a_list_is_charged(void)
     world(480, 320, 150, "rect");
 
     ok_eq((long) need_of(root(
-              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\",\"max\":5},"
-              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+              "{\"type\":\"col\",\"each\":{\"$\":\"rooms\",\"limit\":5},"
+              "\"children\":[{\"type\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
           416 + 5 * 512, "an each of max 5 labels is charged five of them");
     ok_eq((long) need_of(root(
-              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\"},"
-              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+              "{\"type\":\"col\",\"each\":{\"$\":\"rooms\"},"
+              "\"children\":[{\"type\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
           416 + 16 * 512, "and an each with no stated max is charged sixteen");
 
     /* The change this test exists to pin: a list longer than the window is
@@ -392,24 +392,24 @@ static void what_a_list_is_charged(void)
      * list cost 200 widgets and was refused - and virtualisation raised the
      * longest renderable list from 35 to 35. */
     ok_eq((long) need_of(root(
-              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\",\"max\":200},"
-              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+              "{\"type\":\"col\",\"each\":{\"$\":\"rooms\",\"limit\":200},"
+              "\"children\":[{\"type\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
           416 + 17 * 512, "an each of max 200 is charged the 17-item window");
     ok_eq((long) need_of(root(
-              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\",\"max\":17},"
-              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+              "{\"type\":\"col\",\"each\":{\"$\":\"rooms\",\"limit\":17},"
+              "\"children\":[{\"type\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
           416 + 17 * 512, "a max of exactly the window is charged unchanged");
 
     /* `margin` is the document's, so the window is too. A pager realises one
      * page and no margin either side; a scroller told to keep three. */
     ok_eq((long) need_of(root(
-              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\",\"max\":200,"
-              "\"overflow\":\"page\"},\"children\":[{\"t\":\"label\"}]}"))
+              "{\"type\":\"col\",\"each\":{\"$\":\"rooms\",\"limit\":200,"
+              "\"overflow\":\"page\"},\"children\":[{\"type\":\"label\"}]}"))
               - LUMILANG_SCREEN_BYTES,
           416 + 15 * 512, "a pager keeps no margin, so its window is 15");
     ok_eq((long) need_of(root(
-              "{\"t\":\"col\",\"each\":{\"$\":\"rooms\",\"max\":200,"
-              "\"margin\":3},\"children\":[{\"t\":\"label\"}]}"))
+              "{\"type\":\"col\",\"each\":{\"$\":\"rooms\",\"limit\":200,"
+              "\"overscan\":3},\"children\":[{\"type\":\"label\"}]}"))
               - LUMILANG_SCREEN_BYTES,
           416 + 21 * 512, "and a margin of three widens it to 21");
 
@@ -418,13 +418,13 @@ static void what_a_list_is_charged(void)
      * including when only a `when` patch would make it wrap, which is the
      * safe direction here because it can only make the node dearer. */
     ok_eq((long) need_of(root(
-              "{\"t\":\"row\",\"wrap\":true,\"each\":{\"$\":\"keys\",\"max\":40},"
-              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+              "{\"type\":\"row\",\"wrap\":true,\"each\":{\"$\":\"keys\",\"limit\":40},"
+              "\"children\":[{\"type\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
           416 + 40 * 512, "a wrapping each is still charged its whole max");
     ok_eq((long) need_of(root(
-              "{\"t\":\"row\",\"when\":{\"wide\":{\"wrap\":true}},"
-              "\"each\":{\"$\":\"keys\",\"max\":40},"
-              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+              "{\"type\":\"row\",\"when\":{\"wide\":{\"wrap\":true}},"
+              "\"each\":{\"$\":\"keys\",\"limit\":40},"
+              "\"children\":[{\"type\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
           416 + 40 * 512, "and so is one only a when patch would make wrap");
 
     /* But saying `wrap: false` out loud is not saying `wrap`. The renderer
@@ -432,13 +432,13 @@ static void what_a_list_is_charged(void)
      * wrap must get the window - charging it `max` for being explicit would
      * refuse long lists for nothing. */
     ok_eq((long) need_of(root(
-              "{\"t\":\"row\",\"wrap\":false,\"each\":{\"$\":\"keys\",\"max\":200},"
-              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+              "{\"type\":\"row\",\"wrap\":false,\"each\":{\"$\":\"keys\",\"limit\":200},"
+              "\"children\":[{\"type\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
           416 + 17 * 512, "an explicit wrap:false still gets the window");
     ok_eq((long) need_of(root(
-              "{\"t\":\"row\",\"when\":{\"wide\":{\"wrap\":false}},"
-              "\"each\":{\"$\":\"keys\",\"max\":200},"
-              "\"children\":[{\"t\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+              "{\"type\":\"row\",\"when\":{\"wide\":{\"wrap\":false}},"
+              "\"each\":{\"$\":\"keys\",\"limit\":200},"
+              "\"children\":[{\"type\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
           416 + 17 * 512, "and so does a when patch that turns wrapping off");
 }
 
@@ -457,14 +457,14 @@ static void what_the_measured_documents_are_charged(void)
      * prior measurement instead of an unmeasured substitute; the ceiling's
      * own boundary is the_stated_ceiling()'s job. */
     lumilang_set_max_nodes(301);
-    ok_eq((long) need_of(column_of(300, "{\"t\":\"slider\"}")), 269728,
+    ok_eq((long) need_of(column_of(300, "{\"type\":\"slider\"}")), 269728,
           "300 sliders in a column are charged 269,728 bytes");
     lumilang_set_max_nodes(0);
 
     /* Section 2.5: "110 sliders, 111 nodes, charged 99,488 bytes", refused
      * against the 92,600 free the old ordering left and admitted against the
      * 114,088 the new one does. Both figures are quoted from the same run. */
-    const char *fits110 = column_of(110, "{\"t\":\"slider\"}");
+    const char *fits110 = column_of(110, "{\"type\":\"slider\"}");
     ok_eq((long) need_of(fits110), 99488, "110 sliders are charged 99,488");
 
     lumilang_report_t rep;
@@ -484,7 +484,7 @@ static void the_reserve_is_held_back(void)
 {
     world(480, 320, 150, "rect");
 
-    const char *doc = root("{\"t\":\"label\",\"text\":\"hello\"}");
+    const char *doc = root("{\"type\":\"label\",\"text\":\"hello\"}");
     long need = (long) need_of(doc);
     lumilang_report_t rep;
 
@@ -511,8 +511,8 @@ static void the_reserve_is_held_back(void)
 static void the_drag_threshold_is_millimetres(void)
 {
     lumilang_report_t rep;
-    const char *scroller = root("{\"t\":\"col\",\"scroll\":\"y\",\"id\":\"list\","
-                                "\"children\":[{\"t\":\"label\",\"text\":\"row\"}]}");
+    const char *scroller = root("{\"type\":\"col\",\"scroll\":\"y\",\"id\":\"list\","
+                                "\"children\":[{\"type\":\"label\",\"text\":\"row\"}]}");
     struct { int dpi; int px; } tbl[] = {
         { 133, 11 },   /* the widest panel: 800x480 */
         { 150, 12 },   /* the stated default */
@@ -553,7 +553,7 @@ static void the_drag_threshold_is_millimetres(void)
 static void the_classes_a_panel_resolves(void)
 {
     lumilang_report_t rep;
-    const char *doc = root("{\"t\":\"box\"}");
+    const char *doc = root("{\"type\":\"box\"}");
     struct { int32_t w, h; int dpi; const char *shape, *want; } tbl[] = {
         /* The bench, and the board this project owns. */
         { 480, 320, 150, "rect",  "regular,landscape" },
@@ -594,34 +594,34 @@ static void the_classes_a_panel_resolves(void)
  * round, compact, regular, wide, portrait, landscape - not by the order the
  * document wrote them in.
  *
- * Read through `t`, because `t` decides which widget is created, so the answer
+ * Read through `type`, because `type` decides which widget is created, so the answer
  * is an object that exists rather than a value nobody can see. The table is
  * the extension point: when the style-classes work adds levels to this cascade
  * (a class's `when` patch, then a class's own property - see
  * ~/research/lumilang-style-classes.md section 6.2), a new level is new rows here
- * and a `styles` column, not a new test. */
+ * and a `classes` column, not a new test. */
 static void the_cascade_a_node_resolves(void)
 {
     /* 800x480 at 133 dpi is regular + wide + landscape: three active classes,
      * two of which a document may patch on in a defined order. */
     world(800, 480, 133, "rect");
 
-    ok_str(built_class(root("{\"t\":\"label\"}")), "label",
+    ok_str(built_class(root("{\"type\":\"label\"}")), "label",
            "with no when block, the node's own value stands");
-    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"regular\":{\"t\":\"button\"}}}")),
+    ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"regular\":{\"type\":\"button\"}}}")),
            "button", "an active class's patch wins over the node's own value");
-    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"compact\":{\"t\":\"button\"}}}")),
+    ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"compact\":{\"type\":\"button\"}}}")),
            "label", "an inactive class's patch is not read");
-    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"regular\":{\"t\":\"button\"},"
-                            "\"wide\":{\"t\":\"slider\"}}}")),
+    ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"regular\":{\"type\":\"button\"},"
+                            "\"wide\":{\"type\":\"slider\"}}}")),
            "slider", "of two active classes, the later one in the ladder wins");
-    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"wide\":{\"t\":\"slider\"},"
-                            "\"landscape\":{\"t\":\"bar\"}}}")),
+    ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"wide\":{\"type\":\"slider\"},"
+                            "\"landscape\":{\"type\":\"bar\"}}}")),
            "bar", "and landscape is later than wide, whatever order they are written in");
-    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"landscape\":{\"t\":\"bar\"},"
-                            "\"wide\":{\"t\":\"slider\"}}}")),
+    ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"landscape\":{\"type\":\"bar\"},"
+                            "\"wide\":{\"type\":\"slider\"}}}")),
            "bar", "written the other way round, the same class still wins");
-    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"wide\":{\"w\":\"fill\"}}}")),
+    ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"wide\":{\"width\":\"fill\"}}}")),
            "label", "a patch that says nothing about this key falls through to the node");
 
     /* `round` is first in the ladder, so a round panel's own patch is the one
@@ -629,13 +629,13 @@ static void the_cascade_a_node_resolves(void)
      * shape is the coarsest statement about a panel and the geometry is the
      * finer one. */
     world(466, 466, 461, "round");
-    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"round\":{\"t\":\"arc\"}}}")),
+    ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"round\":{\"type\":\"arc\"}}}")),
            "arc", "a round panel reads the round patch");
-    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"round\":{\"t\":\"arc\"},"
-                            "\"compact\":{\"t\":\"bar\"}}}")),
+    ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"round\":{\"type\":\"arc\"},"
+                            "\"compact\":{\"type\":\"bar\"}}}")),
            "bar", "and compact, being later in the ladder, overrides it");
     world(480, 320, 150, "rect");
-    ok_str(built_class(root("{\"t\":\"label\",\"when\":{\"round\":{\"t\":\"arc\"}}}")),
+    ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"round\":{\"type\":\"arc\"}}}")),
            "label", "a rectangular panel does not");
 }
 
@@ -643,7 +643,7 @@ static void the_cascade_a_node_resolves(void)
  * endorsed.
  *
  * cost_walk() reads a node's type with cJSON_GetObjectItem() - the document's
- * own `t` - while build() reads it through P(). So a `when` patch that
+ * own `type` - while build() reads it through P(). So a `when` patch that
  * promotes a node to a dearer widget is built at the dearer cost and charged
  * at the cheaper one. Nothing states that, and the direction is the unsafe one
  * - under-charging is what CAP-1's note calls the failure this arithmetic
@@ -651,10 +651,10 @@ static void the_cascade_a_node_resolves(void)
  * change to it is a decision somebody takes, and it is written up as an open
  * question for the orchestrator in ~/research/lumilang-algorithm-test-suite.md.
  *
- * `cols` used to sit on the same seam and no longer does. UI-19 made `cols` a
- * key a class may carry, so a charge that read the node's own `cols` alone
+ * `columns` used to sit on the same seam and no longer does. UI-19 made `columns` a
+ * key a class may carry, so a charge that read the node's own `columns` alone
  * would count a four-column grid's cells as nothing the moment a document
- * moved `cols` into a class - the unsafe direction again. lumilang.c's
+ * moved `columns` into a class - the unsafe direction again. lumilang.c's
  * states_cols()/cost_cols() answer the question over the whole declaration
  * instead: the node's key, any of its `when` patches, and any class it names,
  * whatever size class the panel resolves to. The ceiling is still the
@@ -667,14 +667,14 @@ static void the_charge_is_read_off_the_document(void)
 {
     world(800, 480, 133, "rect");   /* regular, wide, landscape */
 
-    const char *promoted = root("{\"t\":\"spacer\",\"when\":{\"wide\":{\"t\":\"slider\"}}}");
+    const char *promoted = root("{\"type\":\"spacer\",\"when\":{\"wide\":{\"type\":\"slider\"}}}");
     ok_str(built_class(promoted), "slider", "a when patch promotes a spacer to a slider");
     ok_eq((long) need_of(promoted) - LUMILANG_SCREEN_BYTES, 384,
           "but it is still charged a spacer's 384 bytes, not a slider's 896");
 
     const char *gridded = root(
-        "{\"t\":\"row\",\"when\":{\"wide\":{\"cols\":2}},"
-        "\"children\":[{\"t\":\"label\"},{\"t\":\"label\"}]}");
+        "{\"type\":\"row\",\"when\":{\"wide\":{\"columns\":2}},"
+        "\"children\":[{\"type\":\"label\"},{\"type\":\"label\"}]}");
     ok_eq((long) need_of(gridded) - LUMILANG_SCREEN_BYTES, 416 + 2 * 512 + 2 * 64,
           "a grid a `when` patch introduces is charged its cells");
 
@@ -683,9 +683,9 @@ static void the_charge_is_read_off_the_document(void)
      * cells are charged for a grid this run will not even lay out - which is
      * the point: the charge is the document's, not this panel's. */
     snprintf(docbuf, sizeof(docbuf),
-             "{\"lumilang\":1,\"styles\":{\"grid2\":{\"when\":{\"compact\":{\"cols\":2}}}},"
-             "\"root\":{\"t\":\"row\",\"s\":\"grid2\","
-             "\"children\":[{\"t\":\"label\"},{\"t\":\"label\"}]}}");
+             "{\"lumilang\":1,\"classes\":{\"grid2\":{\"when\":{\"compact\":{\"columns\":2}}}},"
+             "\"root\":{\"type\":\"row\",\"class\":\"grid2\","
+             "\"children\":[{\"type\":\"label\"},{\"type\":\"label\"}]}}");
     ok_eq((long) need_of(docbuf) - LUMILANG_SCREEN_BYTES, 416 + 2 * 512 + 2 * 64,
           "and so is one reached only through a class the node names");
 
@@ -694,16 +694,16 @@ static void the_charge_is_read_off_the_document(void)
      * too. A wrapping list is charged `max` rather than the realised window,
      * so a `wrap` the charge could not see would price 40 items as 12. */
     snprintf(docbuf, sizeof(docbuf),
-             "{\"lumilang\":1,\"styles\":{\"wrapping\":{\"wrap\":true}},"
-             "\"root\":{\"t\":\"row\",\"s\":\"wrapping\","
-             "\"each\":{\"$\":\"xs\",\"max\":40},"
-             "\"children\":[{\"t\":\"label\"}]}}");
+             "{\"lumilang\":1,\"classes\":{\"wrapping\":{\"wrap\":true}},"
+             "\"root\":{\"type\":\"row\",\"class\":\"wrapping\","
+             "\"each\":{\"$\":\"xs\",\"limit\":40},"
+             "\"children\":[{\"type\":\"label\"}]}}");
     long wrapped = (long) need_of(docbuf) - LUMILANG_SCREEN_BYTES;
     snprintf(docbuf, sizeof(docbuf),
-             "{\"lumilang\":1,\"styles\":{\"wrapping\":{\"wrap\":true}},"
-             "\"root\":{\"t\":\"row\","
-             "\"each\":{\"$\":\"xs\",\"max\":40},"
-             "\"children\":[{\"t\":\"label\"}]}}");
+             "{\"lumilang\":1,\"classes\":{\"wrapping\":{\"wrap\":true}},"
+             "\"root\":{\"type\":\"row\","
+             "\"each\":{\"$\":\"xs\",\"limit\":40},"
+             "\"children\":[{\"type\":\"label\"}]}}");
     long unwrapped = (long) need_of(docbuf) - LUMILANG_SCREEN_BYTES;
     ok(wrapped > unwrapped,
        "a `wrap` a class carries takes the list off the virtualised charge, "
@@ -731,53 +731,53 @@ static void the_cascade_a_class_takes_part_in(void)
 {
     world(800, 480, 133, "rect");   /* regular, wide, landscape */
 
-    ok_eq(built_w("{\"lumilang\":1,\"styles\":{\"k\":{\"w\":40}},"
-                  "\"root\":{\"t\":\"box\",\"s\":\"k\"}}"), 40,
+    ok_eq(built_w("{\"lumilang\":1,\"classes\":{\"k\":{\"width\":40}},"
+                  "\"root\":{\"type\":\"box\",\"class\":\"k\"}}"), 40,
           "a class carries `w` and the node it names it on is that wide");
 
-    ok_eq(built_w("{\"lumilang\":1,\"styles\":{\"k\":{\"w\":40}},"
-                  "\"root\":{\"t\":\"box\",\"s\":\"k\",\"w\":20}}"), 20,
+    ok_eq(built_w("{\"lumilang\":1,\"classes\":{\"k\":{\"width\":40}},"
+                  "\"root\":{\"type\":\"box\",\"class\":\"k\",\"width\":20}}"), 20,
           "the node's own value beats every class it names");
 
-    ok_eq(built_w("{\"lumilang\":1,\"styles\":{\"a\":{\"w\":40},\"b\":{\"w\":60}},"
-                  "\"root\":{\"t\":\"box\",\"s\":[\"a\",\"b\"]}}"), 60,
+    ok_eq(built_w("{\"lumilang\":1,\"classes\":{\"a\":{\"width\":40},\"b\":{\"width\":60}},"
+                  "\"root\":{\"type\":\"box\",\"class\":[\"a\",\"b\"]}}"), 60,
           "of two classes, the later one in the `s` list wins");
 
     ok_eq(built_w("{\"lumilang\":1,"
-                  "\"styles\":{\"a\":{\"when\":{\"wide\":{\"w\":40}}},"
-                              "\"b\":{\"w\":60}},"
-                  "\"root\":{\"t\":\"box\",\"s\":[\"a\",\"b\"]}}"), 60,
+                  "\"classes\":{\"a\":{\"when\":{\"wide\":{\"width\":40}}},"
+                              "\"b\":{\"width\":60}},"
+                  "\"root\":{\"type\":\"box\",\"class\":[\"a\",\"b\"]}}"), 60,
           "and it still wins against an earlier class's active breakpoint - a "
           "`when` refines the declaration it sits in, not the ones beside it");
 
     ok_eq(built_w("{\"lumilang\":1,"
-                  "\"styles\":{\"k\":{\"w\":40,\"when\":{\"wide\":{\"w\":70}}}},"
-                  "\"root\":{\"t\":\"box\",\"s\":\"k\"}}"), 70,
+                  "\"classes\":{\"k\":{\"width\":40,\"when\":{\"wide\":{\"width\":70}}}},"
+                  "\"root\":{\"type\":\"box\",\"class\":\"k\"}}"), 70,
           "inside one class, an active size class's patch beats its own value");
 
     ok_eq(built_w("{\"lumilang\":1,"
-                  "\"styles\":{\"k\":{\"w\":40,\"when\":{\"compact\":{\"w\":70}}}},"
-                  "\"root\":{\"t\":\"box\",\"s\":\"k\"}}"), 40,
+                  "\"classes\":{\"k\":{\"width\":40,\"when\":{\"compact\":{\"width\":70}}}},"
+                  "\"root\":{\"type\":\"box\",\"class\":\"k\"}}"), 40,
           "and an inactive one is not read, exactly as on a node");
 
-    ok_eq(built_w("{\"lumilang\":1,\"styles\":{\"k\":{\"w\":40}},"
-                  "\"root\":{\"t\":\"box\",\"s\":\"k\","
-                  "\"when\":{\"wide\":{\"w\":90}}}}"), 90,
+    ok_eq(built_w("{\"lumilang\":1,\"classes\":{\"k\":{\"width\":40}},"
+                  "\"root\":{\"type\":\"box\",\"class\":\"k\","
+                  "\"when\":{\"wide\":{\"width\":90}}}}"), 90,
           "the node's own `when` patch beats the class outright");
 
-    /* `t` is not a class key and must stay unreadable through one: the widget
+    /* `type` is not a class key and must stay unreadable through one: the widget
      * budget counts a document's structure without resolving any class, so a
-     * class that could change `t` would make a document's cost unknowable
+     * class that could change `type` would make a document's cost unknowable
      * from the document. The schema refuses this; the renderer has to as
      * well, because lumilangcheck is not on the wire. */
-    ok_str(built_class("{\"lumilang\":1,\"styles\":{\"k\":{\"t\":\"slider\"}},"
-                       "\"root\":{\"t\":\"box\",\"s\":\"k\"}}"),
+    ok_str(built_class("{\"lumilang\":1,\"classes\":{\"k\":{\"type\":\"slider\"}},"
+                       "\"root\":{\"type\":\"box\",\"class\":\"k\"}}"),
            "obj", "a class cannot change what a node IS");
 }
 
-/* SPEC section 10: a document is told what the device dropped. `styles` was
+/* SPEC section 10: a document is told what the device dropped. `classes` was
  * the one place nothing was - eight keys were read and anything else fell off
- * the end silently, which is exactly what a document hoisting `w` into a class
+ * the end silently, which is exactly what a document hoisting `width` into a class
  * would meet on a renderer too old to read it. @req UI-19 */
 static void an_unread_style_key_is_counted(void)
 {
@@ -786,15 +786,15 @@ static void an_unread_style_key_is_counted(void)
 
     lvmock_free_measured();
     ok_eq(lumilang_render_into(probe,
-              "{\"lumilang\":1,\"styles\":{\"k\":{\"bg\":\"surface1\",\"w\":40}},"
-              "\"root\":{\"t\":\"box\",\"s\":\"k\"}}", NULL, &rep), ESP_OK,
+              "{\"lumilang\":1,\"classes\":{\"k\":{\"background_color\":\"surface_1\",\"width\":40}},"
+              "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class of paint and layout renders");
     ok_eq(rep.ignored_props, 0, "and nothing in it is reported unread");
 
     lvmock_free_measured();
     ok_eq(lumilang_render_into(probe,
-              "{\"lumilang\":1,\"styles\":{\"k\":{\"bg\":\"surface1\",\"glow\":3}},"
-              "\"root\":{\"t\":\"box\",\"s\":\"k\"}}", NULL, &rep), ESP_OK,
+              "{\"lumilang\":1,\"classes\":{\"k\":{\"background_color\":\"surface_1\",\"glow\":3}},"
+              "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class with a key this renderer does not read still renders");
     ok_eq(rep.ignored_props, 1, "and the key is counted");
 
@@ -802,10 +802,10 @@ static void an_unread_style_key_is_counted(void)
      * same wrong thing once. */
     lvmock_free_measured();
     ok_eq(lumilang_render_into(probe,
-              "{\"lumilang\":1,\"styles\":{\"k\":{\"glow\":3}},"
-              "\"root\":{\"t\":\"col\",\"children\":["
-              "{\"t\":\"box\",\"s\":\"k\"},{\"t\":\"box\",\"s\":\"k\"},"
-              "{\"t\":\"box\",\"s\":\"k\"}]}}", NULL, &rep), ESP_OK,
+              "{\"lumilang\":1,\"classes\":{\"k\":{\"glow\":3}},"
+              "\"root\":{\"type\":\"col\",\"children\":["
+              "{\"type\":\"box\",\"class\":\"k\"},{\"type\":\"box\",\"class\":\"k\"},"
+              "{\"type\":\"box\",\"class\":\"k\"}]}}", NULL, &rep), ESP_OK,
           "three nodes naming the same unreadable class render");
     ok_eq(rep.ignored_props, 1, "and it is counted once, not three times");
 
@@ -813,8 +813,8 @@ static void an_unread_style_key_is_counted(void)
      * only walked the top level would miss. */
     lvmock_free_measured();
     ok_eq(lumilang_render_into(probe,
-              "{\"lumilang\":1,\"styles\":{\"k\":{\"when\":{\"wide\":{\"glow\":3}}}},"
-              "\"root\":{\"t\":\"box\",\"s\":\"k\"}}", NULL, &rep), ESP_OK,
+              "{\"lumilang\":1,\"classes\":{\"k\":{\"when\":{\"wide\":{\"glow\":3}}}},"
+              "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class whose breakpoint says something unreadable renders");
     ok_eq(rep.ignored_props, 1, "and that is counted too");
 }
@@ -828,11 +828,11 @@ static void an_unread_style_key_is_counted(void)
  * `size_of()` returned an LVGL *coordinate*, `lv_pct(50)` is
  * `50 | (1 << LV_COORD_TYPE_SHIFT)`, LV_COORD_TYPE_SHIFT is 29, and LVGL
  * decodes those bits for width and height and NOT for padding. So
- * `{"pad": "50%"}` was a **536,870,962-pixel** inset: the content box was
+ * `{"padding": "50%"}` was a **536,870,962-pixel** inset: the content box was
  * nowhere, every laid-out number was internally consistent, and uicheck could
  * not see it.
  *
- * The schema has always refused it - `pad` is `$defs/length`, an integer or
+ * The schema has always refused it - `padding` is `$defs/length`, an integer or
  * `"Nmm"`, no `%` - so a document that went through `lumilangcheck` never
  * carried one. What was missing is the renderer's own refusal, for a document
  * that did not: a plugin composing one at runtime, or an OTA push.
@@ -842,7 +842,7 @@ static void an_unread_style_key_is_counted(void)
  * admit one, so it arrives as free text; and `length_of()` admits only what a
  * length may be and says which node and which property it refused.
  *
- * The `w` case is here for the other direction. Making the renderer stricter
+ * The `width` case is here for the other direction. Making the renderer stricter
  * is only correct if the domain that DOES take a percentage still does.
  * @req UI-7 */
 static void a_percentage_where_a_length_belongs(void)
@@ -852,7 +852,7 @@ static void a_percentage_where_a_length_belongs(void)
 
     lvmock_free_measured();
     ok_eq(lumilang_render_into(probe,
-              "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"pad\":\"50%\"}}", NULL, &rep),
+              "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":\"50%\"}}", NULL, &rep),
           ESP_OK, "a document with a percentage pad still renders");
     ok_eq(rep.ignored_props, 1, "and the pad is counted as ignored");
     ok_eq(lv_obj_get_style_pad_right(lv_obj_get_child(probe, 0), LV_PART_MAIN), 0,
@@ -860,7 +860,7 @@ static void a_percentage_where_a_length_belongs(void)
 
     lvmock_free_measured();
     ok_eq(lumilang_render_into(probe,
-              "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"gap\":\"50%\"}}", NULL, &rep),
+              "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"gap\":\"50%\"}}", NULL, &rep),
           ESP_OK, "the same for a percentage gap");
     ok_eq(rep.ignored_props, 1, "which is counted");
     ok_eq(lv_obj_get_style_pad_row(lv_obj_get_child(probe, 0), LV_PART_MAIN), 0,
@@ -869,8 +869,8 @@ static void a_percentage_where_a_length_belongs(void)
     /* The three style lengths, which had the same two return domains. */
     lvmock_free_measured();
     ok_eq(lumilang_render_into(probe,
-              "{\"lumilang\":1,\"styles\":{\"k\":{\"border_w\":\"50%\"}},"
-              "\"root\":{\"t\":\"box\",\"s\":\"k\"}}", NULL, &rep),
+              "{\"lumilang\":1,\"classes\":{\"k\":{\"border_width\":\"50%\"}},"
+              "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep),
           ESP_OK, "a style with a percentage border width renders");
     ok_eq(rep.ignored_props, 1, "and it is counted");
     ok_eq(lv_obj_get_style_border_width(lv_obj_get_child(probe, 0), LV_PART_MAIN), 0,
@@ -882,7 +882,7 @@ static void a_percentage_where_a_length_belongs(void)
      * the three checks above and be useless. */
     lvmock_free_measured();
     ok_eq(lumilang_render_into(probe,
-              "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"pad\":\"7mm\"}}", NULL, &rep),
+              "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":\"7mm\"}}", NULL, &rep),
           ESP_OK, "a millimetre pad renders");
     ok_eq(rep.ignored_props, 0, "and is not counted as ignored");
     ok_eq(lv_obj_get_style_pad_right(lv_obj_get_child(probe, 0), LV_PART_MAIN), 37,
@@ -892,7 +892,7 @@ static void a_percentage_where_a_length_belongs(void)
      * in the tree writes. */
     lvmock_free_measured();
     ok_eq(lumilang_render_into(probe,
-              "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"pad\":8}}", NULL, &rep),
+              "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":8}}", NULL, &rep),
           ESP_OK, "a plain number pad renders");
     ok_eq(rep.ignored_props, 0, "and is not counted");
     ok_eq(lv_obj_get_style_pad_right(lv_obj_get_child(probe, 0), LV_PART_MAIN), 8,
@@ -902,12 +902,12 @@ static void a_percentage_where_a_length_belongs(void)
 /* ================================================================== DEV-9 == */
 
 static const char *DOC_A =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"label\",\"text\":\"alpha\"},{\"t\":\"label\",\"text\":\"beta\"},"
-    "{\"t\":\"button\",\"text\":\"go\"}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"label\",\"text\":\"alpha\"},{\"type\":\"label\",\"text\":\"beta\"},"
+    "{\"type\":\"button\",\"text\":\"go\"}]}}";
 static const char *DOC_B =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"label\",\"text\":\"gamma\"},{\"t\":\"label\",\"text\":\"delta\"}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"label\",\"text\":\"gamma\"},{\"type\":\"label\",\"text\":\"delta\"}]}}";
 
 static char trace_line[32];
 
@@ -1008,7 +1008,7 @@ static void a_refused_redraw_puts_the_previous_document_back(void)
      * exists, which is what "the screen object is new" below depends on. */
     lumilang_set_max_nodes(301);
     lvmock_trace_reset();
-    ok_eq(lumilang_render(column_of(300, "{\"t\":\"slider\"}"), NULL, &rep), ESP_ERR_NO_MEM,
+    ok_eq(lumilang_render(column_of(300, "{\"type\":\"slider\"}"), NULL, &rep), ESP_ERR_NO_MEM,
           "a document that fits no pool is refused");
     lumilang_set_max_nodes(0);
 
@@ -1092,8 +1092,8 @@ static void a_geometry_only_points_expr_moves_when_its_box_is_resized(void)
     lumilang_report_t rep;
     world(480, 320, 150, "rect");
     const char *doc =
-        "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"w\":100,\"h\":50,\"children\":["
-        "{\"t\":\"line\",\"id\":\"ln\",\"w\":100,\"h\":50,"
+        "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":100,\"height\":50,\"children\":["
+        "{\"type\":\"line\",\"id\":\"ln\",\"width\":100,\"height\":50,"
         "\"points\":[[0,0],[0,{\"expr\":\"20vh\"}]]}]}}";
     ok_eq(lumilang_render(doc, NULL, &rep), ESP_OK, "a line with a vh-only point renders");
 
@@ -1122,8 +1122,8 @@ static void a_shape_is_laid_out_once_per_size(void)
     lumilang_report_t rep;
     world(480, 320, 150, "rect");
     const char *doc =
-        "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"w\":100,\"h\":100,\"children\":["
-        "{\"t\":\"line\",\"id\":\"pg\",\"w\":100,\"h\":50,"
+        "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":100,\"height\":100,\"children\":["
+        "{\"type\":\"line\",\"id\":\"pg\",\"width\":100,\"height\":50,"
         "\"points\":[[0,0],[100,0],{\"radius\":50,\"angle\":90}],\"rotate\":0}]}}";
     uint32_t before = lumilang_layout_debug_count();
     ok_eq(lumilang_render(doc, NULL, &rep), ESP_OK, "a turned line renders");
@@ -1156,9 +1156,9 @@ static void a_shape_is_laid_out_once_per_size(void)
  * barely changed; this one must leave both the resident figure and the
  * high-water mark exactly where it found them. @req CAP-1 */
 static const char *DOC_S =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"label\",\"id\":\"t\",\"text\":{\"$\":\"time\"}},"
-    "{\"t\":\"bar\",\"id\":\"b\",\"w\":\"fill\",\"h\":8,"
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"t\",\"text\":{\"$\":\"time\"}},"
+    "{\"type\":\"bar\",\"id\":\"b\",\"width\":\"fill\",\"height\":8,"
       "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}}]}}";
 
 static void a_patched_render_charges_the_pool_nothing(void)
@@ -1245,17 +1245,17 @@ static void the_document_goes_when_the_screen_does(void)
 {
 #if defined(HAVE_MALLINFO2)
     static const char *DOC_STYLED =
-        "{\"lumilang\":1,\"styles\":{"
-        "\"s0\":{\"bg\":\"surface1\",\"color\":\"fg\",\"radius\":\"1mm\",\"pad\":\"1mm\"},"
-        "\"s1\":{\"bg\":\"surface2\",\"color\":\"fg\",\"radius\":\"1mm\",\"pad\":\"1mm\"},"
-        "\"s2\":{\"bg\":\"surface3\",\"color\":\"fg\",\"radius\":\"1mm\",\"pad\":\"1mm\"},"
-        "\"s3\":{\"bg\":\"surface1\",\"color\":\"muted\",\"radius\":\"2mm\",\"pad\":\"1mm\"},"
-        "\"s4\":{\"bg\":\"surface2\",\"color\":\"muted\",\"radius\":\"2mm\",\"pad\":\"1mm\"},"
-        "\"s5\":{\"bg\":\"surface3\",\"color\":\"muted\",\"radius\":\"2mm\",\"pad\":\"1mm\"},"
-        "\"s6\":{\"bg\":\"accent\",\"color\":\"on_accent\",\"radius\":\"3mm\",\"pad\":\"2mm\"},"
-        "\"s7\":{\"bg\":\"outline\",\"color\":\"on_accent\",\"radius\":\"3mm\",\"pad\":\"2mm\"}"
-        "},\"root\":{\"t\":\"col\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"alpha\",\"s\":\"s0\"}]}}";
+        "{\"lumilang\":1,\"classes\":{"
+        "\"s0\":{\"background_color\":\"surface_1\",\"color\":\"fg\",\"border_radius\":\"1mm\",\"padding\":\"1mm\"},"
+        "\"s1\":{\"background_color\":\"surface_2\",\"color\":\"fg\",\"border_radius\":\"1mm\",\"padding\":\"1mm\"},"
+        "\"s2\":{\"background_color\":\"surface_3\",\"color\":\"fg\",\"border_radius\":\"1mm\",\"padding\":\"1mm\"},"
+        "\"s3\":{\"background_color\":\"surface_1\",\"color\":\"muted\",\"border_radius\":\"2mm\",\"padding\":\"1mm\"},"
+        "\"s4\":{\"background_color\":\"surface_2\",\"color\":\"muted\",\"border_radius\":\"2mm\",\"padding\":\"1mm\"},"
+        "\"s5\":{\"background_color\":\"surface_3\",\"color\":\"muted\",\"border_radius\":\"2mm\",\"padding\":\"1mm\"},"
+        "\"s6\":{\"background_color\":\"accent\",\"color\":\"on_accent\",\"border_radius\":\"3mm\",\"padding\":\"2mm\"},"
+        "\"s7\":{\"background_color\":\"outline\",\"color\":\"on_accent\",\"border_radius\":\"3mm\",\"padding\":\"2mm\"}"
+        "},\"root\":{\"type\":\"col\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"alpha\",\"class\":\"s0\"}]}}";
 
     lumilang_report_t rep;
     world(480, 320, 150, "rect");
@@ -1346,7 +1346,7 @@ static void the_evictors(void)
 {
     lumilang_report_t rep;
     world(480, 320, 150, "rect");
-    const char *doc = root("{\"t\":\"label\",\"text\":\"hello\"}");
+    const char *doc = root("{\"type\":\"label\",\"text\":\"hello\"}");
     size_t need = need_of(doc);
 
     lumilang_register_evictable("first", ev0);

@@ -21,8 +21,8 @@ HARNESS = ROOT / "plugin" / "host" / "harness.py"
 SIZE = "320x240"
 
 DOC = {"lumilang": 1, "id": "st", "root": {
-    "t": "col", "w": "fill", "h": "fill", "pad": "3mm",
-    "children": [{"t": "label", "id": "v", "text": {"$": "note"}}]}}
+    "type": "col", "width": "fill", "height": "fill", "padding": "3mm",
+    "children": [{"type": "label", "id": "v", "text": {"$": "note"}}]}}
 HOT = {"note": "HOT", "unread": 3}
 COLD = {"note": "COLD", "unread": 0}
 

@@ -398,9 +398,9 @@ static void shapes(void)
         "{\"a\":2147483648}",            /* one past int32: must be LUMIN_NUMBER */
         "{\"a\":1.5}", "{\"a\":1e3}", "{\"a\":-0.0}",
         "{\"a\":true,\"b\":false,\"c\":null}",
-        "{\"w\":\"fill\"}", "{\"w\":\"50%\"}", "{\"w\":\"14mm\"}", "{\"w\":\"100\"}",
-        "{\"bg\":\"#aabbcc\"}", "{\"bg\":\"surface\"}", "{\"bg\":\"#xyzzy1\"}",
-        "{\"w\":\"101%\"}",
+        "{\"width\":\"fill\"}", "{\"width\":\"50%\"}", "{\"width\":\"14mm\"}", "{\"width\":\"100\"}",
+        "{\"background_color\":\"#aabbcc\"}", "{\"background_color\":\"surface_1\"}", "{\"background_color\":\"#xyzzy1\"}",
+        "{\"width\":\"101%\"}",
         "{\"wibble\":1}",                /* an unknown member */
         "{\"a\":1,\"a\":2}",             /* a duplicate key */
     };
@@ -417,74 +417,74 @@ static void vocabularies(void)
     start("the generated word table and suffix table");
     struct { const char *doc; int want; } C[] = {
         /* words, under a key that admits them */
-        { "{\"w\":\"fill\"}",      LUMIVV_FILL },
-        { "{\"w\":\"hug\"}",       LUMIVV_HUG  },
-        { "{\"t\":\"col\"}",       LUMIVV_COL  },
-        { "{\"bg\":\"accent\"}",   LUMIVV_ACCENT },
-        { "{\"font\":\"lg\"}",     LUMIVV_LG },
+        { "{\"width\":\"fill\"}",      LUMIVV_FILL },
+        { "{\"width\":\"hug\"}",       LUMIVV_HUG  },
+        { "{\"type\":\"col\"}",       LUMIVV_COL  },
+        { "{\"background_color\":\"accent\"}",   LUMIVV_ACCENT },
+        { "{\"font\":\"title\"}",     LUMIVV_TITLE },
         { "{\"align\":\"center\"}",LUMIVV_CENTER },
         /* ...and the near misses */
-        { "{\"w\":\"fillx\"}",     LUMIVV_FREE },
-        { "{\"w\":\"fil\"}",       LUMIVV_FREE },
-        { "{\"bg\":\"accentt\"}",  LUMIVV_FREE },
-        { "{\"w\":\"\"}",          LUMIVV_FREE },
+        { "{\"width\":\"fillx\"}",     LUMIVV_FREE },
+        { "{\"width\":\"fil\"}",       LUMIVV_FREE },
+        { "{\"background_color\":\"accentt\"}",  LUMIVV_FREE },
+        { "{\"width\":\"\"}",          LUMIVV_FREE },
         /* a word this key does not admit is free text, not a colour */
-        { "{\"w\":\"accent\"}",    LUMIVV_FREE },
-        { "{\"bg\":\"fill\"}",     LUMIVV_FREE },
+        { "{\"width\":\"accent\"}",    LUMIVV_FREE },
+        { "{\"background_color\":\"fill\"}",     LUMIVV_FREE },
         /* dimensions, from the generated suffix table */
-        { "{\"w\":\"50%\"}",       LUMIVV_PCT },
-        { "{\"w\":\"1%\"}",        LUMIVV_PCT },
-        { "{\"w\":\"100%\"}",      LUMIVV_PCT },
-        { "{\"w\":\"101%\"}",      LUMIVV_FREE },   /* the range is the regex's */
-        { "{\"w\":\"0%\"}",        LUMIVV_FREE },
-        { "{\"w\":\"14mm\"}",      LUMIVV_MM },
-        { "{\"w\":\"1.5mm\"}",     LUMIVV_MM },
+        { "{\"width\":\"50%\"}",       LUMIVV_PCT },
+        { "{\"width\":\"1%\"}",        LUMIVV_PCT },
+        { "{\"width\":\"100%\"}",      LUMIVV_PCT },
+        { "{\"width\":\"101%\"}",      LUMIVV_FREE },   /* the range is the regex's */
+        { "{\"width\":\"0%\"}",        LUMIVV_FREE },
+        { "{\"width\":\"14mm\"}",      LUMIVV_MM },
+        { "{\"width\":\"1.5mm\"}",     LUMIVV_MM },
         { "{\"gap\":\"0.9mm\"}",   LUMIVV_MM },
-        { "{\"w\":\"1.mm\"}",      LUMIVV_FREE },
-        { "{\"w\":\"mm\"}",        LUMIVV_FREE },
-        { "{\"w\":\"14m\"}",       LUMIVV_FREE },
-        { "{\"w\":\"14mmm\"}",     LUMIVV_FREE },
-        { "{\"w\":\"1.5%\"}",      LUMIVV_FREE },   /* no fraction on per cent */
-        { "{\"w\":\"100\"}",       LUMIVV_PX },
-        { "{\"w\":\"12x\"}",       LUMIVV_FREE },
+        { "{\"width\":\"1.mm\"}",      LUMIVV_FREE },
+        { "{\"width\":\"mm\"}",        LUMIVV_FREE },
+        { "{\"width\":\"14m\"}",       LUMIVV_FREE },
+        { "{\"width\":\"14mmm\"}",     LUMIVV_FREE },
+        { "{\"width\":\"1.5%\"}",      LUMIVV_FREE },   /* no fraction on per cent */
+        { "{\"width\":\"100\"}",       LUMIVV_PX },
+        { "{\"width\":\"12x\"}",       LUMIVV_FREE },
         /* hex colour, from the generated digit count */
-        { "{\"bg\":\"#aabbcc\"}",  LUMIVV_HEX },
-        { "{\"bg\":\"#AABBCC\"}",  LUMIVV_HEX },
-        { "{\"bg\":\"#xyzzy1\"}",  LUMIVV_FREE },
-        { "{\"bg\":\"#aabbc\"}",   LUMIVV_FREE },
-        { "{\"bg\":\"#aabbccd\"}", LUMIVV_FREE },
-        { "{\"bg\":\"aabbcc\"}",   LUMIVV_FREE },
+        { "{\"background_color\":\"#aabbcc\"}",  LUMIVV_HEX },
+        { "{\"background_color\":\"#AABBCC\"}",  LUMIVV_HEX },
+        { "{\"background_color\":\"#xyzzy1\"}",  LUMIVV_FREE },
+        { "{\"background_color\":\"#aabbc\"}",   LUMIVV_FREE },
+        { "{\"background_color\":\"#aabbccd\"}", LUMIVV_FREE },
+        { "{\"background_color\":\"aabbcc\"}",   LUMIVV_FREE },
         /* a dimension key does not admit a colour, and vice versa */
-        { "{\"w\":\"#aabbcc\"}",   LUMIVV_FREE },
-        { "{\"bg\":\"14mm\"}",     LUMIVV_FREE },
+        { "{\"width\":\"#aabbcc\"}",   LUMIVV_FREE },
+        { "{\"background_color\":\"14mm\"}",     LUMIVV_FREE },
         /* an unknown key classifies nothing */
         { "{\"wibble\":\"fill\"}", LUMIVV_FREE },
         /* A SYNTAX A KEY DOES NOT ADMIT IS FREE TEXT. This is issue #65's
          * first half, and it is a per-key question rather than a per-syntax
-         * one: `pad`, `gap`, `radius`, `border_w`, `min_w` and the rest are
-         * `$defs/length` - an integer or "Nmm", no per cent - while `w` and
-         * `h` are `$defs/size`, which is the one domain that takes one. The
+         * one: `padding`, `gap`, `radius`, `border_width`, `min_width` and the rest are
+         * `$defs/length` - an integer or "Nmm", no per cent - while `width` and
+         * `height` are `$defs/size`, which is the one domain that takes one. The
          * generated table carries the FC_* each pattern came from, so the
          * schema decides this and no list in lumilang.c does.
          *
-         * Without it, `{"pad": "50%"}` classified as LUMIVV_PCT, the renderer
+         * Without it, `{"padding": "50%"}` classified as LUMIVV_PCT, the renderer
          * read the result as an LVGL coordinate, and the inset was
          * 536,870,962 pixels. Issue #65. */
-        { "{\"pad\":\"50%\"}",      LUMIVV_FREE },
+        { "{\"padding\":\"50%\"}",      LUMIVV_FREE },
         { "{\"gap\":\"50%\"}",      LUMIVV_FREE },
-        { "{\"radius\":\"50%\"}",   LUMIVV_FREE },
-        { "{\"border_w\":\"50%\"}", LUMIVV_FREE },
-        { "{\"min_w\":\"50%\"}",    LUMIVV_FREE },
-        { "{\"max_h\":\"50%\"}",    LUMIVV_FREE },
+        { "{\"border_radius\":\"50%\"}",   LUMIVV_FREE },
+        { "{\"border_width\":\"50%\"}", LUMIVV_FREE },
+        { "{\"min_width\":\"50%\"}",    LUMIVV_FREE },
+        { "{\"max_height\":\"50%\"}",    LUMIVV_FREE },
         /* ...and every one of them still takes the unit it does admit, which
          * is the half a gate that simply refused `%` everywhere would break */
-        { "{\"pad\":\"7mm\"}",      LUMIVV_MM },
+        { "{\"padding\":\"7mm\"}",      LUMIVV_MM },
         { "{\"gap\":\"2mm\"}",      LUMIVV_MM },
-        { "{\"radius\":\"3mm\"}",   LUMIVV_MM },
-        { "{\"border_w\":\"1mm\"}", LUMIVV_MM },
-        { "{\"min_w\":\"9mm\"}",    LUMIVV_MM },
-        /* and `w`/`h`, the one domain a per cent belongs to, are untouched */
-        { "{\"h\":\"50%\"}",        LUMIVV_PCT },
+        { "{\"border_radius\":\"3mm\"}",   LUMIVV_MM },
+        { "{\"border_width\":\"1mm\"}", LUMIVV_MM },
+        { "{\"min_width\":\"9mm\"}",    LUMIVV_MM },
+        /* and `width`/`height`, the one domain a per cent belongs to, are untouched */
+        { "{\"height\":\"50%\"}",        LUMIVV_PCT },
     };
     for (size_t i = 0; i < sizeof C / sizeof *C; i++) {
         luminode_doc_t *d = luminode_parse(C[i].doc, strlen(C[i].doc), NULL);
@@ -501,7 +501,7 @@ static void vocabularies(void)
 static void compact_string_tags(void)
 {
     start("word, syntax and escaped strings in an inherited array vocabulary");
-    const char *json = "{\"w\":[\"fill\",\"14mm\",\"\\u0066ill\"]}";
+    const char *json = "{\"width\":[\"fill\",\"14mm\",\"\\u0066ill\"]}";
     luminode_doc_t *d = luminode_parse(json, strlen(json), NULL);
     ok(d != NULL, "the tagged-string document parses");
     if (!d) return;
@@ -591,9 +591,9 @@ static void the_generated_tables_match_the_schema(void)
        LUMIVV__COUNT, LUMILANG_N_VALUES, LUMILANG_N_SYNTAXES);
     /* A value word must resolve as a value and, when it is also a key, as a
      * key - the twelve overlapping words are why there is one table. */
-    ok(lumilang_value_id(LUMIK_W, "fill", 4) == LUMIVV_FILL, "a word did not resolve as a value");
+    ok(lumilang_value_id(LUMIK_WIDTH, "fill", 4) == LUMIVV_FILL, "a word did not resolve as a value");
     ok(lumilang_key_id("wrap", 4) == LUMIK_WRAP, "\"wrap\" did not resolve as a key");
-    ok(lumilang_value_id(LUMIK_OVERFLOW, "wrap", 4) == LUMIVV_WRAP,
+    ok(lumilang_value_id(LUMIK_TEXT_OVERFLOW, "wrap", 4) == LUMIVV_WRAP,
        "\"wrap\" did not resolve as a value under a key that admits it");
     ok(lumilang_key_id("children", 8) == LUMIK_CHILDREN, "a key the schema names is unknown");
     ok(lumilang_key_id("nosuchkey", 9) == LUMIK_UNKNOWN, "a key the schema does not name resolved");

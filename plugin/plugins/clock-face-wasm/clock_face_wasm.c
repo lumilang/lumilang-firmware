@@ -99,11 +99,11 @@ static void flush(void)
  * document, because a panel that fails to parse its fallback has failed twice
  * (DEV-9, PLG-16). */
 static const char BROKEN_VIEW[] =
-    "{\"lumilang\":1,\"id\":\"clock_stopped\",\"root\":{\"t\":\"col\",\"w\":\"fill\","
-    "\"h\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
-    "{\"t\":\"label\",\"id\":\"clock_stopped_title\",\"text\":\"clock stopped\","
-    "\"s\":\"big\"}]},"
-    "\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"muted\"}}}";
+    "{\"lumilang\":1,\"id\":\"clock_stopped\",\"root\":{\"type\":\"col\",\"width\":\"fill\","
+    "\"height\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"clock_stopped_title\",\"text\":\"clock stopped\","
+    "\"class\":\"big\"}]},"
+    "\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"muted\"}}}";
 
 static void drop(void)
 {

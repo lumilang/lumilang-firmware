@@ -62,7 +62,7 @@ void arm_init(void)
  * be carrying the very machinery the comparison is about. */
 static void dump_tokens(void)
 {
-    static const char *T[] = {"bg", "surface1", "surface2", "surface3", "fg",
+    static const char *T[] = {"bg", "surface_1", "surface_2", "surface_3", "fg",
                               "muted", "outline", "accent", "on_accent"};
     for (unsigned i = 0; i < sizeof(T) / sizeof(T[0]); i++) {
         lv_color_t c = lumilang_token(T[i]);
@@ -80,12 +80,12 @@ static void dump_tokens(void)
  *
  * FLAT is what documents in this tree look like today: a class carries the
  * LOOK - colour, font, radius, border - and every SHAPE property is repeated
- * inline on each node. `"w":"14mm","h":"9mm"` on all twenty-four keys.
+ * inline on each node. `"width":"14mm","height":"9mm"` on all twenty-four keys.
  *
  * HOISTED is the same screen with the repeated shape moved into the class,
  * which is what UI-19 (#158) makes possible. Before that lands,
  * apply_style_obj() reads bg, color, border, border_w, radius, pad, opa and
- * font and nothing else, so a hoisted `w`/`h`/`gap` is silently dropped and
+ * font and nothing else, so a hoisted `width`/`height`/`gap` is silently dropped and
  * the screen lays out differently. That is not a defect in the fixture: it is
  * the demonstration, and the suite's framebuffer assertion is what states it.
  *
@@ -98,30 +98,30 @@ static void doc_value(char *p, size_t n, bool hoist)
 {
     snprintf(p, n,
     "{\"lumilang\":1,\"id\":\"cmp_value\","
-     "\"styles\":{"
-       "\"page\":{\"opa\":255,\"border_w\":0,\"radius\":0%s},"
-       "\"big\":{\"font\":\"xl\",\"color\":\"fg\",\"radius\":\"0.5mm\","
-                 "\"border_w\":0,\"opa\":255%s},"
-       "\"sub\":{\"font\":\"sm\",\"color\":\"muted\",\"radius\":\"0.5mm\","
-                 "\"border_w\":0,\"opa\":255%s}},"
-     "\"root\":{\"t\":\"col\",\"s\":\"page\",\"w\":\"fill\",\"h\":\"fill\","
+     "\"classes\":{"
+       "\"page\":{\"opacity\":100,\"border_width\":0,\"border_radius\":0%s},"
+       "\"big\":{\"font\":\"title\",\"color\":\"fg\",\"border_radius\":\"0.5mm\","
+                 "\"border_width\":0,\"opacity\":100%s},"
+       "\"sub\":{\"font\":\"label\",\"color\":\"muted\",\"border_radius\":\"0.5mm\","
+                 "\"border_width\":0,\"opacity\":100%s}},"
+     "\"root\":{\"type\":\"col\",\"class\":\"page\",\"width\":\"fill\",\"height\":\"fill\","
                "\"justify\":\"center\",\"align\":\"center\",%s"
       "\"children\":["
-       "{\"t\":\"label\",\"id\":\"cmp_time\",\"text\":{\"$\":\"time\"},"
-         "\"s\":\"big\",%s\"text_align\":\"center\"},"
-       "{\"t\":\"label\",\"id\":\"cmp_note\",\"text\":{\"$\":\"note\"},"
-         "\"s\":\"sub\",%s\"text_align\":\"center\"}]}}",
-    /* `gap` is the property that makes this pair observable. `w` on a label
+       "{\"type\":\"label\",\"id\":\"cmp_time\",\"text\":{\"$\":\"time\"},"
+         "\"class\":\"big\",%s\"text_align\":\"center\"},"
+       "{\"type\":\"label\",\"id\":\"cmp_note\",\"text\":{\"$\":\"note\"},"
+         "\"class\":\"sub\",%s\"text_align\":\"center\"}]}}",
+    /* `gap` is the property that makes this pair observable. `width` on a label
      * happens to draw the same pixels either way here - a centred label hugs
-     * to the same place - so hoisting only `w` would have made this scenario
+     * to the same place - so hoisting only `width` would have made this scenario
      * pass vacuously before #158 and prove nothing. `gap` moves the second
      * label, so a class that cannot carry it is visible. */
     hoist ? ",\"gap\":\"0.6mm\"" : "",
-    hoist ? ",\"w\":\"fill\"" : "",
-    hoist ? ",\"w\":\"fill\"" : "",
+    hoist ? ",\"width\":\"fill\"" : "",
+    hoist ? ",\"width\":\"fill\"" : "",
     hoist ? "" : "\"gap\":\"0.6mm\",",
-    hoist ? "" : "\"w\":\"fill\",",
-    hoist ? "" : "\"w\":\"fill\",");
+    hoist ? "" : "\"width\":\"fill\",",
+    hoist ? "" : "\"width\":\"fill\",");
 }
 
 static void doc_grid(char *p, size_t n, int keys, bool hoist)
@@ -129,27 +129,27 @@ static void doc_grid(char *p, size_t n, int keys, bool hoist)
     size_t at = 0;
     at += (size_t) snprintf(p + at, n - at,
     "{\"lumilang\":1,\"id\":\"cmp_grid\","
-     "\"styles\":{"
-       "\"read\":{\"font\":\"xl\",\"color\":\"fg\",\"radius\":\"0.5mm\","
-                  "\"border_w\":0,\"opa\":255%s},"
-       "\"key\":{\"bg\":\"surface2\",\"radius\":\"0.9mm\",\"font\":\"lg\","
-                 "\"color\":\"fg\",\"border\":\"outline\",\"border_w\":1,"
-                 "\"opa\":255%s}},"
-     "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"pad\":\"1mm\","
+     "\"classes\":{"
+       "\"read\":{\"font\":\"title\",\"color\":\"fg\",\"border_radius\":\"0.5mm\","
+                  "\"border_width\":0,\"opacity\":100%s},"
+       "\"key\":{\"background_color\":\"surface_2\",\"border_radius\":\"0.9mm\",\"font\":\"title\","
+                 "\"color\":\"fg\",\"border_color\":\"outline\",\"border_width\":1,"
+                 "\"opacity\":100%s}},"
+     "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"1mm\","
                "\"gap\":\"1mm\",\"children\":["
-       "{\"t\":\"label\",\"id\":\"cmp_read\",\"text\":{\"$\":\"readout\"},"
-         "\"s\":\"read\",%s\"text_align\":\"end\"},"
-       "{\"t\":\"row\",\"id\":\"cmp_keys\",\"w\":\"fill\",\"h\":\"fill\","
+       "{\"type\":\"label\",\"id\":\"cmp_read\",\"text\":{\"$\":\"readout\"},"
+         "\"class\":\"read\",%s\"text_align\":\"end\"},"
+       "{\"type\":\"row\",\"id\":\"cmp_keys\",\"width\":\"fill\",\"height\":\"fill\","
          "\"wrap\":true,\"gap\":\"1mm\",\"children\":[",
-    hoist ? ",\"w\":\"fill\"" : "",
-    hoist ? ",\"w\":\"14mm\",\"h\":\"9mm\"" : "",
-    hoist ? "" : "\"w\":\"fill\",");
+    hoist ? ",\"width\":\"fill\"" : "",
+    hoist ? ",\"width\":\"14mm\",\"height\":\"9mm\"" : "",
+    hoist ? "" : "\"width\":\"fill\",");
     for (int i = 0; i < keys; i++) {
         at += (size_t) snprintf(p + at, n - at,
-            "%s{\"t\":\"button\",\"id\":\"cmp_k%d\",\"s\":\"key\","
+            "%s{\"type\":\"button\",\"id\":\"cmp_k%d\",\"class\":\"key\","
              "%s\"text\":\"%d\"}",
             i ? "," : "", i,
-            hoist ? "" : "\"w\":\"14mm\",\"h\":\"9mm\",", i % 10);
+            hoist ? "" : "\"width\":\"14mm\",\"height\":\"9mm\",", i % 10);
     }
     snprintf(p + at, n - at, "]}]}}");
 }
@@ -158,20 +158,20 @@ static void doc_list(char *p, size_t n, int rows, bool hoist)
 {
     snprintf(p, n,
     "{\"lumilang\":1,\"id\":\"cmp_list\","
-     "\"styles\":{\"row\":{\"bg\":\"surface2\",\"radius\":\"0.9mm\","
-                          "\"color\":\"fg\",\"border\":\"outline\","
-                          "\"border_w\":1,\"opa\":255,\"pad\":\"1mm\"%s}},"
-     "\"root\":{\"t\":\"col\",\"id\":\"cmp_rows\",\"w\":\"fill\",\"h\":\"fill\","
-               "\"scroll\":\"y\",\"gap\":\"1mm\",\"pad\":\"1mm\","
-               "\"each\":{\"$\":\"items\",\"max\":%d},\"children\":["
-       "{\"t\":\"row\",\"id\":\"cmp_row\",\"s\":\"row\",%s"
+     "\"classes\":{\"row\":{\"background_color\":\"surface_2\",\"border_radius\":\"0.9mm\","
+                          "\"color\":\"fg\",\"border_color\":\"outline\","
+                          "\"border_width\":1,\"opacity\":100,\"padding\":\"1mm\"%s}},"
+     "\"root\":{\"type\":\"col\",\"id\":\"cmp_rows\",\"width\":\"fill\",\"height\":\"fill\","
+               "\"scroll\":\"y\",\"gap\":\"1mm\",\"padding\":\"1mm\","
+               "\"each\":{\"$\":\"items\",\"limit\":%d},\"children\":["
+       "{\"type\":\"row\",\"id\":\"cmp_row\",\"class\":\"row\",%s"
          "\"align\":\"center\","
         "\"children\":["
-         "{\"t\":\"label\",\"id\":\"cmp_name\",\"text\":{\"$\":\".name\"},"
-           "\"w\":\"fill\"}]}]}}",
-    hoist ? ",\"w\":\"fill\",\"h\":\"9mm\"" : "",
+         "{\"type\":\"label\",\"id\":\"cmp_name\",\"text\":{\"$\":\".name\"},"
+           "\"width\":\"fill\"}]}]}}",
+    hoist ? ",\"width\":\"fill\",\"height\":\"9mm\"" : "",
     rows,
-    hoist ? "" : "\"w\":\"fill\",\"h\":\"9mm\",");
+    hoist ? "" : "\"width\":\"fill\",\"height\":\"9mm\",");
 }
 
 /* --------------------------------------------------------------- state */

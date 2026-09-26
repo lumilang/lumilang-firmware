@@ -3,10 +3,10 @@
   "id": "complete",
   "still": true,
   "root": {
-    "t": "box",
+    "type": "box",
     "children": [
-      { "t": "label", "text": "hi" },
-      { "t": "bar", "value": 3 }
+      { "type": "label", "text": "hi" },
+      { "type": "bar", "value": 3 }
     ]
   }
 }

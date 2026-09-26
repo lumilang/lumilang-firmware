@@ -83,17 +83,17 @@ static const char *TAG = "recycler";
  * which does not fit is a page that says it does not fit. Never blank.
  * @req DEV-9 */
 static const char *REFUSED_VIEW =
-    "{\"lumilang\":1,\"id\":\"recycler_refused\",\"root\":{\"t\":\"col\","
-    "\"w\":\"fill\",\"h\":\"fill\",\"justify\":\"center\",\"align\":\"center\","
-    "\"pad\":\"3mm\",\"gap\":\"2mm\",\"children\":["
-    "{\"t\":\"label\",\"id\":\"recycler_refused_title\","
-    "\"text\":\"not enough pool\",\"s\":\"big\"},"
-    "{\"t\":\"label\",\"id\":\"recycler_refused_why\",\"w\":\"fill\","
-    "\"lines\":4,\"overflow\":\"wrap\",\"text_align\":\"center\","
+    "{\"lumilang\":1,\"id\":\"recycler_refused\",\"root\":{\"type\":\"col\","
+    "\"width\":\"fill\",\"height\":\"fill\",\"justify\":\"center\",\"align\":\"center\","
+    "\"padding\":\"3mm\",\"gap\":\"2mm\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"recycler_refused_title\","
+    "\"text\":\"not enough pool\",\"class\":\"big\"},"
+    "{\"type\":\"label\",\"id\":\"recycler_refused_why\",\"width\":\"fill\","
+    "\"max_lines\":4,\"text_overflow\":\"wrap\",\"text_align\":\"center\","
     "\"text\":\"this app's screen does not fit beside the one you are "
-    "swiping from. Open it from the home screen instead.\",\"s\":\"why\"}]},"
-    "\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"warn\"},"
-    "\"why\":{\"font\":\"sm\",\"color\":\"muted\"}}}";
+    "swiping from. Open it from the home screen instead.\",\"class\":\"why\"}]},"
+    "\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"warn\"},"
+    "\"why\":{\"font\":\"label\",\"color\":\"muted\"}}}";
 
 static lv_obj_t *s_scr;
 static lv_obj_t *s_track;

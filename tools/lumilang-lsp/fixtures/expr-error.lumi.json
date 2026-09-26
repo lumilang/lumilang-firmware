@@ -2,14 +2,14 @@
   "lumilang": 1,
   "id": "expr_error",
   "root": {
-    "t": "col",
+    "type": "col",
     "children": [
-      { "t": "box", "h": { "expr": "level * }" } },
-      { "t": "box", "h": { "expr": "level && 1" } },
-      { "t": "box", "h": { "expr": "cso(level)" } },
-      { "t": "box", "h": { "expr": "i * 4" } },
-      { "t": "box", "w": 40, "h": 40, "children": [
-        { "t": "polygon", "w": 40, "h": 40, "points": [[0, 0], [100, 0], { "x": { "expr": "8vw + }" }, "y": 100 }] }
+      { "type": "box", "height": { "expr": "level * }" } },
+      { "type": "box", "height": { "expr": "level && 1" } },
+      { "type": "box", "height": { "expr": "cso(level)" } },
+      { "type": "box", "height": { "expr": "i * 4" } },
+      { "type": "box", "width": 40, "height": 40, "children": [
+        { "type": "polygon", "width": 40, "height": 40, "points": [[0, 0], [100, 0], { "x": { "expr": "8vw + }" }, "y": 100 }] }
       ] }
     ]
   }

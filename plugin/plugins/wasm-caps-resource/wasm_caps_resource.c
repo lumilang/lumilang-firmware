@@ -98,7 +98,7 @@ static esp_err_t init(void)
     ESP_LOGI(TAG, "do_open() = %ld (ok=%d)", (long) opened, (int) ok);
     snprintf(s_view, sizeof(s_view),
              "{\"lumilang\":1,\"id\":\"wasmcapsresource\","
-             "\"root\":{\"t\":\"label\",\"id\":\"wasm_res_result\","
+             "\"root\":{\"type\":\"label\",\"id\":\"wasm_res_result\","
              "\"text\":\"resource opened: %d\"}}", (int) opened);
     return ESP_OK;
 }

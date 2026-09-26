@@ -60,31 +60,31 @@
  * bar's reading, a button's disabled state, and one conditional (`hidden`)
  * that a state can flip - which is the structural case. */
 static const char *DOC =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
-    "{\"t\":\"bar\",\"id\":\"bar\",\"w\":\"fill\",\"h\":8,"
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
+    "{\"type\":\"bar\",\"id\":\"bar\",\"width\":\"fill\",\"height\":8,"
       "\"hidden\":{\"$\":\"shown\",\"eq\":0},"
       "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}},"
-    "{\"t\":\"button\",\"id\":\"btn\",\"text\":\"Go\","
+    "{\"type\":\"button\",\"id\":\"btn\",\"text\":\"Go\","
       "\"disabled\":{\"$\":\"busy\",\"eq\":1}}]}}";
 
 /* The same document with one literal changed, for the changed-document case.
  * The tree is the same shape, so nothing but the text tells them apart - which
  * is the point: the renderer must not decide they are the same document. */
 static const char *DOC_EDITED =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
-    "{\"t\":\"bar\",\"id\":\"bar\",\"w\":\"fill\",\"h\":8,"
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
+    "{\"type\":\"bar\",\"id\":\"bar\",\"width\":\"fill\",\"height\":8,"
       "\"hidden\":{\"$\":\"shown\",\"eq\":0},"
       "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}},"
-    "{\"t\":\"button\",\"id\":\"btn\",\"text\":\"Stop\","
+    "{\"type\":\"button\",\"id\":\"btn\",\"text\":\"Stop\","
       "\"disabled\":{\"$\":\"busy\",\"eq\":1}}]}}";
 
 static const char *DOC_LIST =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
-    "{\"t\":\"col\",\"id\":\"list\",\"each\":{\"$\":\"rows\"},\"children\":["
-      "{\"t\":\"label\",\"id\":\"row\",\"text\":{\"$\":\".name\"}}]}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
+    "{\"type\":\"col\",\"id\":\"list\",\"each\":{\"$\":\"rows\"},\"children\":["
+      "{\"type\":\"label\",\"id\":\"row\",\"text\":{\"$\":\".name\"}}]}]}}";
 
 #define S_A "{\"time\":\"10:20:30\",\"pct\":40,\"shown\":1,\"busy\":0}"
 /* Only bound VALUES move: the text, the reading and the disabled state. */
@@ -94,43 +94,43 @@ static const char *DOC_LIST =
 
 /* A conditional style reference, and two classes that differ in SHAPE rather
  * than in paint. Before UI-19 a class could only repaint a node, so the worst
- * a mis-patched conditional `s` could do was leave the wrong colour up; now it
+ * a mis-patched conditional `class` could do was leave the wrong colour up; now it
  * can leave the wrong geometry up, which is the same bug with a bigger blast
  * radius. The two widths are far apart so that a stale one is unmistakable. */
 #define DOC_SCLASS \
     "{\"lumilang\":1," \
-     "\"styles\":{\"wide_k\":{\"w\":80},\"narrow_k\":{\"w\":20}}," \
-     "\"root\":{\"t\":\"col\",\"children\":[" \
-     "{\"t\":\"box\",\"id\":\"k\"," \
-       "\"s\":{\"$\":\"big\",\"eq\":1,\"then\":\"wide_k\",\"else\":\"narrow_k\"}}]}}"
+     "\"classes\":{\"wide_k\":{\"width\":80},\"narrow_k\":{\"width\":20}}," \
+     "\"root\":{\"type\":\"col\",\"children\":[" \
+     "{\"type\":\"box\",\"id\":\"k\"," \
+       "\"class\":{\"$\":\"big\",\"eq\":1,\"then\":\"wide_k\",\"else\":\"narrow_k\"}}]}}"
 #define S_BIG    "{\"big\":1}"
 #define S_SMALL  "{\"big\":0}"
 
 #define L_TWO   "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"}]}"
 #define L_THREE "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"},{\"name\":\"c\"}]}"
 
-/* `h` is the one geometry property SPEC.md section 6 lets a binding reach -
+/* `height` is the one geometry property SPEC.md section 6 lets a binding reach -
  * a shape change (the box stays a box), not a structural one. */
 static const char *DOC_HEIGHT =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"box\",\"id\":\"slat\",\"w\":40,\"h\":{\"$\":\"h\"}}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"box\",\"id\":\"slat\",\"width\":40,\"height\":{\"$\":\"h\"}}]}}";
 #define S_H_A "{\"h\":40}"
 #define S_H_B "{\"h\":90}"
 
 /* Same binding, with a `min`: build() and the patch path must fall back to
- * it the same way when the state has nothing for `h` to read. */
+ * it the same way when the state has nothing for `height` to read. */
 static const char *DOC_HEIGHT_MIN =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"box\",\"id\":\"slat\",\"w\":40,\"h\":{\"$\":\"h\",\"min\":20}}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"box\",\"id\":\"slat\",\"width\":40,\"height\":{\"$\":\"h\",\"min\":20}}]}}";
 #define S_H_MIN_ABSENT "{}"
 
-/* `h`'s EXPR arm (UI-41): the same state-key fast-patch trigger the `$` arm
+/* `height`'s EXPR arm (UI-41): the same state-key fast-patch trigger the `$` arm
  * above already gets - `{"expr":"h"}` is the simplest expression that is
  * still genuinely an expression rather than a renamed `$`, one named
  * binding and nothing else. */
 static const char *DOC_HEIGHT_EXPR =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"box\",\"id\":\"slat\",\"w\":40,\"h\":{\"expr\":\"h\"}}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"box\",\"id\":\"slat\",\"width\":40,\"height\":{\"expr\":\"h\"}}]}}";
 #define S_HE_A "{\"h\":40}"
 #define S_HE_B "{\"h\":90}"
 
@@ -138,8 +138,8 @@ static const char *DOC_HEIGHT_EXPR =
  * must fall back to it identically at build and at patch time, the same
  * "absent -> min" contract DOC_HEIGHT_MIN above proves for the `$` arm. */
 static const char *DOC_HEIGHT_EXPR_MIN =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"box\",\"id\":\"slat\",\"w\":40,\"h\":{\"expr\":\"h\",\"min\":20}}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"box\",\"id\":\"slat\",\"width\":40,\"height\":{\"expr\":\"h\",\"min\":20}}]}}";
 #define S_HE_MIN_ABSENT "{}"
 
 /* ------------------------------------------------------ the observation --- */
@@ -252,9 +252,9 @@ static void a_conditional_flipping_falls_back_to_a_rebuild(void)
 /* The same rule for a conditional that picks a CLASS rather than a `hidden`.
  *
  * fast_patch() refuses when any recorded LUMIP_COND resolves differently, and a
- * conditional `s` is recorded as one. That was already true when a class was
+ * conditional `class` is recorded as one. That was already true when a class was
  * paint alone; UI-19 is why it now has to be tested, because a class carries
- * `w` and a patch that left the old class attached would leave the node the
+ * `width` and a patch that left the old class attached would leave the node the
  * old size - a stale screen rather than a stale colour. @req UI-19 @req DEV-3 */
 static void a_conditional_style_class_falls_back_to_a_rebuild(void)
 {
@@ -330,7 +330,7 @@ static void a_changed_document_falls_back_to_a_rebuild(void)
 
 /* Shared by both the `$` and `expr` arm's own "patches without rebuilding"
  * case (UI-41 added the second caller that justifies pulling this out) - a
- * bound `h` is a VALUE, not a COND: the box is always there, only its size
+ * bound `height` is a VALUE, not a COND: the box is always there, only its size
  * moves, so it takes the same path as the bar and the label above. */
 static void assert_height_patches_without_rebuilding(const char *doc, const char *state_a,
                                                       const char *state_b, int32_t want_h,
@@ -378,7 +378,7 @@ static void an_expr_bound_height_patches_without_rebuilding(void)
 }
 
 /* Shared by both the `$` and `expr` arm's own "no state value" case: build()
- * and the patch path resolve a bound `h` with separate code (the `$` arm's
+ * and the patch path resolve a bound `height` with separate code (the `$` arm's
  * own comment on resolve_h(), lumilang_build.inc, says why), so an absent/
  * unresolved value is the one place they could disagree about the fallback
  * to `min`. */
@@ -435,11 +435,11 @@ static void an_expr_bound_height_with_no_state_value_uses_min_both_times(void)
 static bool rotate_rebuilds(const char *rotate)
 {
     char doc[2048];
-    int n = snprintf(doc, sizeof doc, "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":[");
+    int n = snprintf(doc, sizeof doc, "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[");
     for (int i = 0; i < 32; i++)
-        n += snprintf(doc + n, sizeof doc - (size_t) n, "{\"t\":\"label\",\"text\":{\"$\":\"t\"}},");
+        n += snprintf(doc + n, sizeof doc - (size_t) n, "{\"type\":\"label\",\"text\":{\"$\":\"t\"}},");
     snprintf(doc + n, sizeof doc - (size_t) n,
-             "{\"t\":\"polygon\",\"w\":40,\"h\":40,\"points\":[[50,10],[90,50],[50,90]],"
+             "{\"type\":\"polygon\",\"width\":40,\"height\":40,\"points\":[[50,10],[90,50],[50,90]],"
              "\"rotate\":%s}]}}", rotate);
     lumilang_report_t rep;
     world();

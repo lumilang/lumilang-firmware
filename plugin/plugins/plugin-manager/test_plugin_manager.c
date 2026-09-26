@@ -790,10 +790,10 @@ static void every_control_is_big_enough_to_hit(void)
      * owns (320x240 at 167 dpi, 480x320 at 165 dpi). Asserted on the document
      * rather than on a render, because the document is where the number is
      * decided and a render can only agree with it. */
-    doc_shows("\"id\":\"pm_reload\",\"w\":64,\"h\":46",
+    doc_shows("\"id\":\"pm_reload\",\"width\":64,\"height\":46",
               "the reload button clears the floor - it was 56x36, which did "
               "not");
-    doc_shows("\"id\":\"pm_rm_clock-face\",\"w\":72,\"h\":46",
+    doc_shows("\"id\":\"pm_rm_clock-face\",\"width\":72,\"height\":46",
               "and so does a row's own action - named for the plugin rather "
               "than the row, so a tree dump and a test can address it after "
               "the board's contents change");

@@ -134,14 +134,14 @@ static char s_note[128];
 static bool s_want_note;
 
 /* Two documents share this buffer - never both at once, so it is sized to
- * the larger. DOC_FMT is 357 characters with its five %s empty. The status
+ * the larger. DOC_FMT is 402 characters with its five %s empty. The status
  * call adds "tvwasm_status" once and "tvwasm" twice (25) plus its longest
  * state word ("Channel unavailable", 19) and a note that is either a fixed
  * sentence (74 at most) or a settled job's s_note, escaped through
- * assemble()'s 128-byte `safe[]` (127 plus the terminator) - 357 + 25 + 19
- * + 127 = 528. The busy call adds "tvwasm_busy" three times (33) plus its
+ * assemble()'s 128-byte `safe[]` (127 plus the terminator) - 402 + 25 + 19
+ * + 127 = 573. The busy call adds "tvwasm_busy" three times (33) plus its
  * state (20, "Connecting to the TV") and its note, always the same escaped
- * s_note, for 357 + 33 + 20 + 127 = 537, the taller of the two. 640 leaves
+ * s_note, for 402 + 33 + 20 + 127 = 582, the taller of the two. 640 leaves
  * headroom above that true ceiling without being a guess: a document
  * snprintf truncated is not a shorter screen, it is a parse error. */
 static char s_view[640];
@@ -212,16 +212,16 @@ static const cap_wasm_host_t HOSTS[] = {
  * identical strings to keep in step. */
 #define DOC_FMT \
     "{\"lumilang\":1,\"id\":\"%s\"," \
-    "\"styles\":{\"state\":{\"font\":\"lg\",\"color\":\"fg\"}," \
-    "\"note\":{\"font\":\"sm\",\"color\":\"muted\"}}," \
-    "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\"," \
-    "\"pad\":\"4mm\",\"gap\":\"3mm\"," \
+    "\"classes\":{\"state\":{\"font\":\"title\",\"color\":\"fg\"}," \
+    "\"note\":{\"font\":\"label\",\"color\":\"muted\"}}," \
+    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\"," \
+    "\"padding\":\"4mm\",\"gap\":\"3mm\"," \
     "\"justify\":\"center\",\"align\":\"center\"," \
     "\"children\":[" \
-    "{\"t\":\"label\",\"id\":\"%s_state\",\"s\":\"state\"," \
+    "{\"type\":\"label\",\"id\":\"%s_state\",\"class\":\"state\"," \
     "\"text\":\"%s\"}," \
-    "{\"t\":\"label\",\"id\":\"%s_note\",\"s\":\"note\"," \
-    "\"w\":\"fill\",\"lines\":3,\"text_align\":\"center\"," \
+    "{\"type\":\"label\",\"id\":\"%s_note\",\"class\":\"note\"," \
+    "\"width\":\"fill\",\"max_lines\":3,\"text_align\":\"center\"," \
     "\"text\":\"%s\"}]}}"
 
 /* `note` is a C literal this file wrote in most call sites and s_note - a

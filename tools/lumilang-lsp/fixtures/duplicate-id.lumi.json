@@ -2,10 +2,10 @@
   "lumilang": 1,
   "id": "duplicate_id",
   "root": {
-    "t": "box",
+    "type": "box",
     "children": [
-      { "t": "label", "id": "a", "text": "one" },
-      { "t": "label", "id": "a", "text": "two" }
+      { "type": "label", "id": "a", "text": "one" },
+      { "type": "label", "id": "a", "text": "two" }
     ]
   }
 }

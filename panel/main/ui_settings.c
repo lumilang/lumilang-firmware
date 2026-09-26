@@ -73,8 +73,8 @@ static const char *TAG = "settings";
  * glass - so the panel has a settings sheet that does nothing when you pull
  * it down, on one network and not on another. Hence the size, and hence the
  * check at the end of build(): the failure is cheap to state and expensive to
- * find. The cost is 1 KB of .bss on a board with 320. */
-#define VIEW_MAX 4096
+ * find. The cost is 1.6 KB of .bss on a board with 320. */
+#define VIEW_MAX 4736
 static char s_view[VIEW_MAX];
 static lv_obj_t *s_sheet;
 static bool s_light = true;
@@ -116,10 +116,10 @@ static bool s_handed_off;
 /* Home, because a document may claim the back and home swipes: a row, so it
  * fits the narrowest sheet. @req UI-53 */
 #define HOME_ROW \
-    "{\"t\":\"button\",\"id\":\"set_home\",\"w\":\"fill\",\"h\":\"7mm\"," \
-    "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_HOME "\"}}," \
-    "\"children\":[{\"t\":\"label\",\"text\":\"" LV_SYMBOL_HOME "  Home\"," \
-    "\"s\":\"v\"}]},"
+    "{\"type\":\"button\",\"id\":\"set_home\",\"width\":\"fill\",\"height\":\"7mm\"," \
+    "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_HOME "\"}}," \
+    "\"children\":[{\"type\":\"label\",\"text\":\"" LV_SYMBOL_HOME "  Home\"," \
+    "\"class\":\"v\"}]},"
 #define V_WIFI    "sys.wifi"
 #define V_LIGHT   "sys.light"
 #define V_RESTART "sys.restart"
@@ -146,14 +146,14 @@ static const char *onoff(bool v)
 static int append_fps_row(int n)
 {
     return n + snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"button\",\"id\":\"set_fps\",\"w\":\"fill\",\"h\":\"7mm\","
-        "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_FPS "\"}},"
-        "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
+        "{\"type\":\"button\",\"id\":\"set_fps\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_FPS "\"}},"
+        "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
         "\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"FPS chart\",\"s\":\"v\"},"
-        "{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_fpsv\",\"text\":\"%s\","
-        "\"s\":\"k\"}]}]},",
+        "{\"type\":\"label\",\"text\":\"FPS chart\",\"class\":\"v\"},"
+        "{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_fpsv\",\"text\":\"%s\","
+        "\"class\":\"k\"}]}]},",
         onoff(fps_overlay_enabled()));
 }
 
@@ -348,14 +348,14 @@ static void build(void)
     int n = 0;
     n += snprintf(s_view + n, VIEW_MAX - n,
         "{\"lumilang\":1,\"id\":\"settings\","
-        "\"styles\":{"
-        "\"h\":{\"font\":\"lg\",\"color\":\"fg\"},"
-        "\"k\":{\"font\":\"sm\",\"color\":\"muted\"},"
-        "\"v\":{\"font\":\"sm\",\"color\":\"fg\"},"
-        "\"row\":{\"bg\":\"surface\",\"radius\":\"1mm\",\"pad\":4},"
-        "\"info\":{\"bg\":\"surface\",\"radius\":\"1mm\",\"pad\":2},"
-        /* `on_accent`, not `bg`: the token the theme *derives* to be legible
-         * on the accent, rather than the ground a page is painted on. `bg`
+        "\"classes\":{"
+        "\"h\":{\"font\":\"title\",\"color\":\"fg\"},"
+        "\"k\":{\"font\":\"label\",\"color\":\"muted\"},"
+        "\"v\":{\"font\":\"label\",\"color\":\"fg\"},"
+        "\"row\":{\"background_color\":\"surface_1\",\"border_radius\":\"1mm\",\"padding\":4},"
+        "\"info\":{\"background_color\":\"surface_1\",\"border_radius\":\"1mm\",\"padding\":2},"
+        /* `on_accent`, not `background_color`: the token the theme *derives* to be legible
+         * on the accent, rather than the ground a page is painted on. `background_color`
          * measured Lc 66.6 here against a floor of 75.
          *
          * And Restart is `fg` on a surface with a `danger` *outline*, rather
@@ -364,7 +364,7 @@ static void build(void)
          * floor for each of them against each ground. The other twelve are
          * marks, and a mark held up as body text is held to the body role's
          * 75 wherever it is put: `warn` on a surface measured Lc 71, and
-         * moving it to the page ground only reached 72. `fg/surface1` is the
+         * moving it to the page ground only reached 72. `fg/surface_1` is the
          * pair the theme derives for exactly this and is never below Lc 86 in
          * any direction, mode or display class. A border carries no text, so
          * `danger` says "this one reboots the board" where a mark is allowed
@@ -372,9 +372,9 @@ static void build(void)
          * distance, not the colour. Nothing below moves a floor; the floors
          * and the tokens are right and these styles were naming pairs that
          * were never graded until `hearth` landed the check. UI-11. */
-        "\"go\":{\"bg\":\"accent\",\"radius\":\"1mm\",\"color\":\"on_accent\"},"
-        "\"warn\":{\"bg\":\"surface\",\"radius\":\"1mm\",\"color\":\"fg\","
-        "\"border\":\"danger\",\"border_w\":\"0.4mm\"}},"
+        "\"go\":{\"background_color\":\"accent\",\"border_radius\":\"1mm\",\"color\":\"on_accent\"},"
+        "\"warn\":{\"background_color\":\"surface_1\",\"border_radius\":\"1mm\",\"color\":\"fg\","
+        "\"border_color\":\"danger\",\"border_width\":\"0.4mm\"}},"
         /* The one scrolling view in this application, and the sheet is the
          * right place for it: it is the screen that grows as a board gains
          * things worth setting, and it is already at the four comfortable
@@ -390,32 +390,32 @@ static void build(void)
          * is a scroll and not a tap, which is `SCROLL_LIMIT_MM` in lumilang.c
          * and the third layer of the stroke precedence in lumilang/TOUCH.md.
          * @req UI-5 */
-        "\"root\":{\"t\":\"col\",\"id\":\"set_sheet\",\"w\":\"fill\","
+        "\"root\":{\"type\":\"col\",\"id\":\"set_sheet\",\"width\":\"fill\","
         /* Millimetres, not device pixels (`pad: 3` is 0.5 mm on the bench,
          * 0.17 mm on the 1.43" round); these give the old 150 dpi counts. */
-        "\"h\":\"fill\",\"pad\":\"0.5mm\",\"scroll\":\"y\","
+        "\"height\":\"fill\",\"padding\":\"0.5mm\",\"scroll\":\"y\","
         "\"gap\":\"2mm\",\"children\":[");
 
     /* Title, and the way out. Rule 18: the sheet draws a visible control that
      * leaves it. The gesture that opened it is a shortcut, never the only
      * route - see rule 5, which is why this button exists at all. */
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\",\"gap\":\"1mm\","
+        "{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\",\"gap\":\"1mm\","
         "\"children\":["
-        "{\"t\":\"label\",\"id\":\"set_title\",\"text\":\"Device\",\"s\":\"h\"},"
-        "{\"t\":\"spacer\"},"
-        "{\"t\":\"button\",\"id\":\"set_close\",\"w\":\"12mm\",\"h\":\"7mm\","
-        "\"s\":\"go\",\"text\":\"" LV_SYMBOL_UP "\","
+        "{\"type\":\"label\",\"id\":\"set_title\",\"text\":\"Device\",\"class\":\"h\"},"
+        "{\"type\":\"spacer\"},"
+        "{\"type\":\"button\",\"id\":\"set_close\",\"width\":\"12mm\",\"height\":\"7mm\","
+        "\"class\":\"go\",\"text\":\"" LV_SYMBOL_UP "\","
         "\"on\":{\"tap\":{\"emit\":\"" V_CLOSE "\"}}}]},");
 
     n += snprintf(s_view + n, VIEW_MAX - n, HOME_ROW
-        "{\"t\":\"button\",\"id\":\"set_wifi\",\"w\":\"fill\",\"h\":\"7mm\","
-        "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_WIFI "\"}},"
-        "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
+        "{\"type\":\"button\",\"id\":\"set_wifi\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_WIFI "\"}},"
+        "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
         "\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"Wi-Fi\",\"s\":\"v\"},"
-        "{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_net\",\"text\":\"%s\",\"s\":\"k\"}]}]},",
+        "{\"type\":\"label\",\"text\":\"Wi-Fi\",\"class\":\"v\"},"
+        "{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_net\",\"text\":\"%s\",\"class\":\"k\"}]}]},",
         net);
 
     /* Directly under the Wi-Fi row, and there are two lines here rather than
@@ -446,14 +446,14 @@ static void build(void)
      * document. The SSID is escaped because it is whatever a router
      * broadcast; these are not. */
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"col\",\"w\":\"fill\",\"s\":\"info\",\"gap\":\"0.3mm\","
+        "{\"type\":\"col\",\"width\":\"fill\",\"class\":\"info\",\"gap\":\"0.3mm\","
         "\"children\":["
-        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"time\",\"s\":\"k\"},{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_time\",\"text\":\"%s\",\"s\":\"v\"}]},"
-        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"sntp\",\"s\":\"k\"},{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_sntp\",\"text\":\"%s\",\"s\":\"v\"}]}]},",
+        "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"time\",\"class\":\"k\"},{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_time\",\"text\":\"%s\",\"class\":\"v\"}]},"
+        "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"sntp\",\"class\":\"k\"},{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_sntp\",\"text\":\"%s\",\"class\":\"v\"}]}]},",
         when, sntp);
 
     /* How the person gets around: swipe from the edges, a bar of buttons, or
@@ -463,14 +463,14 @@ static void build(void)
      * choice is stored apart from the panel configuration so a re-probe cannot
      * lose it (panel_pref_nav_store). */
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"button\",\"id\":\"set_nav\",\"w\":\"fill\",\"h\":\"7mm\","
-        "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_NAV "\"}},"
-        "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
+        "{\"type\":\"button\",\"id\":\"set_nav\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_NAV "\"}},"
+        "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
         "\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"Navigation\",\"s\":\"v\"},"
-        "{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_navv\",\"text\":\"%s\","
-        "\"s\":\"k\"}]}]},",
+        "{\"type\":\"label\",\"text\":\"Navigation\",\"class\":\"v\"},"
+        "{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_navv\",\"text\":\"%s\","
+        "\"class\":\"k\"}]}]},",
         navbar_mode_name(navbar_mode()));
     n = append_fps_row(n); /* @req UI-33 */
     /* Same row idiom as Navigation above - a button, value on the right,
@@ -493,14 +493,14 @@ static void build(void)
      * direction cheap to correct - tap again. */
     if (orient_live) {
         n += snprintf(s_view + n, VIEW_MAX - n,
-            "{\"t\":\"button\",\"id\":\"set_orient\",\"w\":\"fill\",\"h\":\"7mm\","
-            "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_ORIENT "\"}},"
-            "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
+            "{\"type\":\"button\",\"id\":\"set_orient\",\"width\":\"fill\",\"height\":\"7mm\","
+            "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_ORIENT "\"}},"
+            "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
             "\"gap\":\"1mm\",\"children\":["
-            "{\"t\":\"label\",\"text\":\"Rotate\",\"s\":\"v\"},"
-            "{\"t\":\"spacer\"},"
-            "{\"t\":\"label\",\"id\":\"set_orientv\","
-            "\"text\":\"tap to turn\",\"s\":\"k\"}]}]},");
+            "{\"type\":\"label\",\"text\":\"Rotate\",\"class\":\"v\"},"
+            "{\"type\":\"spacer\"},"
+            "{\"type\":\"label\",\"id\":\"set_orientv\","
+            "\"text\":\"tap to turn\",\"class\":\"k\"}]}]},");
     }
 
     /* Same idiom as Wi-Fi and Navigation above: a row that is a button,
@@ -509,27 +509,27 @@ static void build(void)
      * panel_ota_in_progress() and panel_ota_seconds_since_check() rather than
      * a state this file keeps of its own. @req OTA-3 */
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"button\",\"id\":\"set_ota\",\"w\":\"fill\",\"h\":\"7mm\","
-        "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_OTA "\"}},"
-        "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
+        "{\"type\":\"button\",\"id\":\"set_ota\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_OTA "\"}},"
+        "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
         "\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"Check for updates\",\"s\":\"v\"},"
-        "{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_otav\",\"text\":\"%s\","
-        "\"s\":\"k\"}]}]},",
+        "{\"type\":\"label\",\"text\":\"Check for updates\",\"class\":\"v\"},"
+        "{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_otav\",\"text\":\"%s\","
+        "\"class\":\"k\"}]}]},",
         checked);
 
 #if !PANEL_SIM
     /* A control only where there is something to control. */
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"button\",\"id\":\"set_light\",\"w\":\"fill\",\"h\":\"7mm\","
-        "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_LIGHT "\"}},"
-        "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","
+        "{\"type\":\"button\",\"id\":\"set_light\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_LIGHT "\"}},"
+        "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
         "\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"Backlight\",\"s\":\"v\"},"
-        "{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\","
-        "\"s\":\"k\"}]}]},",
+        "{\"type\":\"label\",\"text\":\"Backlight\",\"class\":\"v\"},"
+        "{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\","
+        "\"class\":\"k\"}]}]},",
         light);
 #endif
 
@@ -575,10 +575,10 @@ static void build(void)
     const char *link = ctrl_link_state();
 
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"col\",\"w\":\"fill\",\"s\":\"info\",\"gap\":\"0.3mm\",\"children\":["
-        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"image\",\"s\":\"k\"},{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_ver\",\"text\":\"%s\",\"s\":\"v\"}]},"
+        "{\"type\":\"col\",\"width\":\"fill\",\"class\":\"info\",\"gap\":\"0.3mm\",\"children\":["
+        "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"image\",\"class\":\"k\"},{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_ver\",\"text\":\"%s\",\"class\":\"v\"}]},"
         /* The set id, in a place somebody diagnosing a panel will look for
          * it. It used to be the home screen's title - a hash shown to a
          * person who had not asked a question - and this is where the
@@ -587,12 +587,12 @@ static void build(void)
          * matches channels on it and panel_ota.c still compares it - this is
          * the same figure, in the one place a person can read it back.
          * @req PLG-5 */
-        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"set\",\"s\":\"k\"},{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_setid\",\"text\":\"%s\",\"s\":\"v\"}]},"
-        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"store\",\"s\":\"k\"},{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_store\",\"text\":\"%s\",\"s\":\"v\"}]},",
+        "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"set\",\"class\":\"k\"},{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_setid\",\"text\":\"%s\",\"class\":\"v\"}]},"
+        "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"store\",\"class\":\"k\"},{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_store\",\"text\":\"%s\",\"class\":\"v\"}]},",
         verline, g_plug_set_id, origin);
 
     /* Beside `store` because they are the same question asked in the two
@@ -613,17 +613,17 @@ static void build(void)
      * the face that draws it like every other key on the sheet. */
     if (link) {
         n += snprintf(s_view + n, VIEW_MAX - n,
-            "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
-            "{\"t\":\"label\",\"text\":\"control\",\"s\":\"k\"},"
-            "{\"t\":\"spacer\"},"
-            "{\"t\":\"label\",\"id\":\"set_link\",\"text\":\"%s\",\"s\":\"v\"}]},",
+            "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
+            "{\"type\":\"label\",\"text\":\"control\",\"class\":\"k\"},"
+            "{\"type\":\"spacer\"},"
+            "{\"type\":\"label\",\"id\":\"set_link\",\"text\":\"%s\",\"class\":\"v\"}]},",
             link);
     }
 
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"text\":\"light\",\"s\":\"k\"},{\"t\":\"spacer\"},"
-        "{\"t\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\",\"s\":\"v\"}]}]},",
+        "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"light\",\"class\":\"k\"},{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\",\"class\":\"v\"}]}]},",
         light);
 
     /* Restart is the only destructive thing here, so it sits at the far end of
@@ -631,8 +631,8 @@ static void build(void)
      * distance as the cheap defence. Not a confirmation, because a restart is
      * recoverable: the panel comes back. */
     n += snprintf(s_view + n, VIEW_MAX - n,
-        "{\"t\":\"button\",\"id\":\"set_restart\",\"w\":\"fill\",\"h\":\"7mm\","
-        "\"s\":\"warn\",\"text\":\"Restart\","
+        "{\"type\":\"button\",\"id\":\"set_restart\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"class\":\"warn\",\"text\":\"Restart\","
         "\"on\":{\"tap\":{\"emit\":\"" V_RESTART "\"}}}");
 
     n += snprintf(s_view + n, VIEW_MAX - n, "]}}");

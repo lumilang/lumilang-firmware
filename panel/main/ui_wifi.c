@@ -73,14 +73,14 @@ static const char *TAG = "ui.wifi";
 
 static const char DOC[] =
     "{\"lumilang\":1,\"id\":\"wifi\","
-    "\"styles\":{"
-      "\"sub\":{\"font\":\"sm\",\"color\":\"muted\"},"
-      "\"ap\":{\"bg\":\"surface\",\"radius\":\"1.5mm\",\"color\":\"fg\"},"
-      /* `on_accent`, not `bg`: the token the theme *chooses* against the
+    "\"classes\":{"
+      "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
+      "\"ap\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\",\"color\":\"fg\"},"
+      /* `on_accent`, not `background_color`: the token the theme *chooses* against the
        * accent, rather than the ground a page is painted on. See the same
-       * style in ui_clock.c for what naming `bg` here measured at. UI-11. */
-      "\"go\":{\"bg\":\"accent\",\"radius\":\"1.5mm\",\"color\":\"on_accent\"},"
-      "\"alt\":{\"bg\":\"surface\",\"radius\":\"1.5mm\",\"color\":\"fg\"}},"
+       * style in ui_clock.c for what naming `background_color` here measured at. UI-11. */
+      "\"go\":{\"background_color\":\"accent\",\"border_radius\":\"1.5mm\",\"color\":\"on_accent\"},"
+      "\"alt\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\",\"color\":\"fg\"}},"
     /* On a round panel the content is the inscribed square - 70% of the
      * diameter, TOUCH.md rule 13 - and that is a proportion of the glass and
      * not a distance across it. `pad: 3mm` was here and could not be right at
@@ -88,30 +88,30 @@ static const char DOC[] =
      * round, where the curve wants 68. The body takes the share instead, the
      * root centres it, and the Scan/Not now row stops hanging off the rim.
      * See ui_clock.c, which had the same line and the same fault. */
-    "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"pad\":\"1mm\","
+    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"1mm\","
       "\"justify\":\"center\",\"align\":\"center\",\"children\":["
-      "{\"t\":\"col\",\"id\":\"wifi_body\",\"w\":\"fill\",\"h\":\"fill\","
-      "\"when\":{\"round\":{\"w\":\"70%\",\"h\":\"70%\"}},"
+      "{\"type\":\"col\",\"id\":\"wifi_body\",\"width\":\"fill\",\"height\":\"fill\","
+      "\"when\":{\"round\":{\"width\":\"70%\",\"height\":\"70%\"}},"
       "\"gap\":\"2mm\",\"children\":["
-      "{\"t\":\"label\",\"id\":\"wifi_status\",\"text\":{\"$\":\"status\"},"
-       "\"s\":\"sub\",\"w\":\"fill\",\"lines\":2},"
+      "{\"type\":\"label\",\"id\":\"wifi_status\",\"text\":{\"$\":\"status\"},"
+       "\"class\":\"sub\",\"width\":\"fill\",\"max_lines\":2},"
       /* 2 mm between rows, which is TOUCH.md rule 3's floor and not a
        * margin: adjacent 7 mm targets one millimetre apart are a list where
        * a mis-aim joins the wrong network, and joining the wrong network is
        * a restart away from being noticed. */
-      "{\"t\":\"col\",\"id\":\"wifi_list\",\"w\":\"fill\",\"h\":\"fill\","
-       "\"gap\":\"2mm\",\"scroll\":\"y\",\"snap\":\"child\","
-       "\"each\":{\"$\":\"aps\",\"max\":8},\"children\":["
-        "{\"t\":\"button\",\"id\":\"wifi_ap\",\"w\":\"fill\",\"h\":\"7mm\","
-         "\"s\":\"ap\",\"text\":{\"$\":\".label\"},"
+      "{\"type\":\"col\",\"id\":\"wifi_list\",\"width\":\"fill\",\"height\":\"fill\","
+       "\"gap\":\"2mm\",\"scroll\":\"y\",\"scroll_snap\":\"child\","
+       "\"each\":{\"$\":\"aps\",\"limit\":8},\"children\":["
+        "{\"type\":\"button\",\"id\":\"wifi_ap\",\"width\":\"fill\",\"height\":\"7mm\","
+         "\"class\":\"ap\",\"text\":{\"$\":\".label\"},"
          "\"on\":{\"tap\":{\"emit\":{\"$\":\".verb\"}}}}]},"
-      "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"2mm\",\"children\":["
-        "{\"t\":\"button\",\"id\":\"wifi_scan\",\"w\":\"fill\",\"h\":\"7mm\","
-         "\"s\":\"go\",\"text\":\"" LV_SYMBOL_REFRESH "  Scan\","
+      "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"2mm\",\"children\":["
+        "{\"type\":\"button\",\"id\":\"wifi_scan\",\"width\":\"fill\",\"height\":\"7mm\","
+         "\"class\":\"go\",\"text\":\"" LV_SYMBOL_REFRESH "  Scan\","
          "\"disabled\":{\"$\":\"scanning\",\"eq\":1},"
          "\"on\":{\"tap\":{\"emit\":\"" V_SCAN "\"}}},"
-        "{\"t\":\"button\",\"id\":\"wifi_skip\",\"w\":\"fill\",\"h\":\"7mm\","
-         "\"s\":\"alt\",\"text\":\"Not now\","
+        "{\"type\":\"button\",\"id\":\"wifi_skip\",\"width\":\"fill\",\"height\":\"7mm\","
+         "\"class\":\"alt\",\"text\":\"Not now\","
          "\"on\":{\"tap\":{\"emit\":\"" V_SKIP "\"}}}]}]}]}}";
 
 /* The state is the scan. Eight rows, each carrying a label and the verb its

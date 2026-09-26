@@ -33,7 +33,7 @@
  * drifts in silence, and the same sentence as a check cannot. Where a comment
  * said only WHAT, it is gone and the check stands in its place; where it said
  * WHY - why the callback pointer is the tag, why the arena is its own heap
- * block, why `cols` and `span` are deliberately missing from KNOWN_KINDS - it
+ * block, why `columns` and `span` are deliberately missing from KNOWN_KINDS - it
  * is still at the code, because no test can assert a reason, and a behaviour
  * with no stated reason is one the next person optimises away.
  *
@@ -191,12 +191,12 @@ static void the_verbs_a_widget_carries(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-                 "{\"t\":\"button\",\"id\":\"go\",\"text\":\"Go\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+                 "{\"type\":\"button\",\"id\":\"go\",\"text\":\"Go\","
                  "\"on\":{\"tap\":{\"emit\":\"go.pressed\"}}},"
-                 "{\"t\":\"slider\",\"id\":\"dim\","
+                 "{\"type\":\"slider\",\"id\":\"dim\","
                  "\"on\":{\"change\":{\"emit\":\"dim.set\"}}},"
-                 "{\"t\":\"label\",\"id\":\"plain\",\"text\":\"nothing\"}]}}",
+                 "{\"type\":\"label\",\"id\":\"plain\",\"text\":\"nothing\"}]}}",
                  NULL), ESP_OK,
           "a document with two verbs and a plain label renders");
 
@@ -240,7 +240,7 @@ static void a_hold_is_registered_once(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"button\",\"id\":\"b\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"button\",\"id\":\"b\","
                  "\"on\":{\"hold\":{\"emit\":\"b.held\"}}}}", NULL), ESP_OK,
           "a button that only holds renders");
     lv_obj_t *b = by_id(probe, "b");
@@ -249,7 +249,7 @@ static void a_hold_is_registered_once(void)
     ok_eq((long) lv_obj_get_event_count(b), 1,
           "and it is the object's ONE callback, so no repeat was registered");
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"button\",\"id\":\"b\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"button\",\"id\":\"b\","
                  "\"text\":\"x\"}}", NULL), ESP_OK,
           "a button with no action renders");
     ok_null(lumilang_node_hold_verb(by_id(probe, "b")),
@@ -258,7 +258,7 @@ static void a_hold_is_registered_once(void)
     /* All three at once, with no crosstalk between the three readers - which
      * is what "the callback pointer is the tag" buys, and the only way to see
      * it is to ask all three of one widget. */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"button\",\"id\":\"b\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"button\",\"id\":\"b\","
                  "\"on\":{\"tap\":{\"emit\":\"t\"},\"hold\":{\"emit\":\"h\"},"
                  "\"change\":{\"emit\":\"c\"}}}}", NULL), ESP_OK,
           "a button carrying all three verbs renders");
@@ -276,10 +276,10 @@ static void a_note_travels_to_the_widget(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-                 "{\"t\":\"label\",\"id\":\"n\",\"text\":\"x\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+                 "{\"type\":\"label\",\"id\":\"n\",\"text\":\"x\","
                  "\"note\":\"TOUCH-17: read-only readout\"},"
-                 "{\"t\":\"label\",\"id\":\"m\",\"text\":\"y\"}]}}", NULL),
+                 "{\"type\":\"label\",\"id\":\"m\",\"text\":\"y\"}]}}", NULL),
           ESP_OK, "a document with one noted node renders");
     ok_str(lumilang_node_note(by_id(probe, "n")), "TOUCH-17: read-only readout",
            "a node's `note` is read back off the widget");
@@ -289,7 +289,7 @@ static void a_note_travels_to_the_widget(void)
     /* An empty `note` is not a note: `nlen` gates the whole thing, so a
      * document writing "" does not hang an empty exemption on a widget for a
      * checker to find. */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"label\",\"id\":\"n\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"n\","
                  "\"text\":\"x\",\"note\":\"\"}}", NULL), ESP_OK,
           "a node with an empty note renders");
     ok_null(lumilang_node_note(by_id(probe, "n")),
@@ -307,7 +307,7 @@ static void a_nav_becomes_a_prefixed_verb(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"button\",\"id\":\"s\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"button\",\"id\":\"s\","
                  "\"text\":\"Settings\",\"on\":{\"tap\":{\"nav\":\"settings\"}}}}",
                  NULL), ESP_OK, "a button that navigates renders");
     ok_str(tap_of(by_id(probe, "s")), "nav.settings",
@@ -319,7 +319,7 @@ static void a_set_action_is_refused_and_counted(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"button\",\"id\":\"s\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"button\",\"id\":\"s\","
                  "\"text\":\"Write\",\"on\":{\"tap\":{\"set\":{\"x\":1}}}}}",
                  NULL), ESP_OK, "a button asking to write the state renders");
     ok_null(tap_of(by_id(probe, "s")),
@@ -328,7 +328,7 @@ static void a_set_action_is_refused_and_counted(void)
 
     /* An `emit` that resolves to no string is the other refusal on this path,
      * and it is counted the same way rather than passing silently. */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"button\",\"id\":\"s\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"button\",\"id\":\"s\","
                  "\"text\":\"Go\",\"on\":{\"tap\":{\"emit\":{\"$\":\"absent\"}}}}}",
                  "{\"other\":1}"), ESP_OK,
           "a button bound to a verb the state does not carry renders");
@@ -344,10 +344,10 @@ static void every_nav_carries_its_own_verb(void)
 
     char doc[4096];
     int at = snprintf(doc, sizeof doc,
-                      "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":[");
+                      "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[");
     for (int i = 0; i < 17; i++) {
         at += snprintf(doc + at, sizeof(doc) - (size_t) at,
-                       "%s{\"t\":\"button\",\"id\":\"b%d\","
+                       "%s{\"type\":\"button\",\"id\":\"b%d\","
                        "\"on\":{\"tap\":{\"nav\":\"n%d\"}}}",
                        i ? "," : "", i, i);
     }
@@ -375,7 +375,7 @@ static void a_bound_emit_is_the_state_s_string(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"button\",\"id\":\"b\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"button\",\"id\":\"b\","
                  "\"text\":\"Go\",\"on\":{\"tap\":{\"emit\":{\"$\":\"verb\"}}}}}",
                  "{\"verb\":\"lamp.toggle\"}"), ESP_OK,
           "a button whose verb comes from the state renders");
@@ -385,7 +385,7 @@ static void a_bound_emit_is_the_state_s_string(void)
 
     /* The same state, a different key: the reader has to follow the document's
      * binding and not the first string in the state. */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"button\",\"id\":\"b\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"button\",\"id\":\"b\","
                  "\"text\":\"Go\",\"on\":{\"tap\":{\"emit\":{\"$\":\"other\"}}}}}",
                  "{\"verb\":\"lamp.toggle\",\"other\":\"lamp.off\"}"), ESP_OK,
           "a button bound to the other key renders");
@@ -406,9 +406,9 @@ static void a_name_is_stored_once(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-                 "{\"t\":\"label\",\"id\":\"same\",\"text\":\"a\"},"
-                 "{\"t\":\"label\",\"id\":\"other\",\"text\":\"b\"}]}}", NULL),
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+                 "{\"type\":\"label\",\"id\":\"same\",\"text\":\"a\"},"
+                 "{\"type\":\"label\",\"id\":\"other\",\"text\":\"b\"}]}}", NULL),
           ESP_OK, "two labels with different ids render");
     const void *a = id_slot(probe, "same");
     const void *b = id_slot(probe, "other");
@@ -417,7 +417,7 @@ static void a_name_is_stored_once(void)
 
     /* An id and a note with the SAME text: one slot, because the arena is
      * keyed on the text and not on which key it came from. */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"label\",\"id\":\"dup\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"dup\","
                  "\"text\":\"x\",\"note\":\"dup\"}}", NULL), ESP_OK,
           "a node whose note repeats its id renders");
     lv_obj_t *o = by_id(probe, "dup");
@@ -432,7 +432,7 @@ static void a_name_is_stored_once(void)
  * LUMIK_UNKNOWN and is reported" and, of KNOWN_KINDS, "anything else is counted
  * and named". Both are checks now.
  *
- * What is still at the code, and must be: that `cols` and `span` are
+ * What is still at the code, and must be: that `columns` and `span` are
  * DELIBERATELY absent from that table because build() names them itself and
  * better. Without that sentence the table looks like it has two holes in it,
  * and the last two checks here are what make the sentence auditable - the
@@ -441,12 +441,12 @@ static void an_unread_property_is_counted_and_named(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"label\",\"id\":\"l\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"l\","
                  "\"text\":\"x\"}}", NULL), ESP_OK, "a plain label renders");
     ok_eq(g_rep.ignored_props, 0, "and reports nothing unread");
 
     /* A key the schema does not name at all. */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"label\",\"id\":\"l\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"l\","
                  "\"text\":\"x\",\"glow\":3}}", NULL), ESP_OK,
           "a label carrying a key this renderer does not know renders");
     ok_eq(g_rep.ignored_props, 1, "and the key is counted");
@@ -454,32 +454,32 @@ static void an_unread_property_is_counted_and_named(void)
     /* A key the schema knows, on a node kind that does not read it. This is
      * the half KNOWN_KINDS decides, and the half that let `wrap` sit in the
      * schema unread for months. */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"bar\",\"id\":\"v\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"bar\",\"id\":\"v\","
                  "\"value\":50,\"text\":\"50\"}}", NULL), ESP_OK,
           "a bar carrying `text` renders");
     ok_eq(g_rep.ignored_props, 1, "and `text` on a bar is counted: a bar draws none");
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"label\",\"id\":\"v\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"v\","
                  "\"text\":\"50\"}}", NULL), ESP_OK,
           "the same key on a label renders");
     ok_eq(g_rep.ignored_props, 0, "and is not counted: a label is what reads it");
 
     /* Inside a `when` patch too, which is where an unread key is least
      * visible - the patch may not even be for this panel's size class. */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"label\",\"id\":\"l\","
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"l\","
                  "\"text\":\"x\",\"when\":{\"wide\":{\"glow\":3}}}}", NULL),
           ESP_OK, "a label whose breakpoint says something unreadable renders");
     ok_eq(g_rep.ignored_props, 1, "and that is counted as well");
 
-    /* And the pair the table deliberately omits. `cols` on a `col` and `span`
+    /* And the pair the table deliberately omits. `columns` on a `col` and `span`
      * outside a grid are both reported - by build(), which can say which shape
      * the document meant. A silent zero here would mean the omission had
      * become a hole. */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"cols\":2,"
-                 "\"children\":[{\"t\":\"label\",\"text\":\"a\"}]}}", NULL),
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"columns\":2,"
+                 "\"children\":[{\"type\":\"label\",\"text\":\"a\"}]}}", NULL),
           ESP_OK, "a col carrying `cols` renders");
     ok_eq(g_rep.ignored_props, 1, "and `cols` on a col is reported by build()");
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-                 "{\"t\":\"label\",\"text\":\"a\",\"span\":2}]}}", NULL),
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+                 "{\"type\":\"label\",\"text\":\"a\",\"span\":2}]}}", NULL),
           ESP_OK, "a col whose child claims a span renders");
     ok_eq(g_rep.ignored_props, 1, "and `span` outside a grid is reported by build()");
 }
@@ -496,8 +496,8 @@ static void a_line_draws_its_points_and_style(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
-                 "\"w\":40,\"h\":10,\"points\":[[0,50],[100,50]]}}", NULL),
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
+                 "\"width\":40,\"height\":10,\"points\":[[0,50],[100,50]]}}", NULL),
           ESP_OK, "a two-point line renders");
     lv_obj_t *ln = by_id(probe, "ln");
     lvmock_fire_draw(ln);
@@ -507,9 +507,9 @@ static void a_line_draws_its_points_and_style(void)
     ok(d0 && d0->p2.x == 40 && d0->p2.y == 5, "the second is 100%,50%: (40,5)");
     ok(d0 && d0->width == 2, "the default stroke width is 2px, unstyled");
 
-    ok_eq(render("{\"lumilang\":1,\"styles\":{\"thick\":{\"line_w\":9}},"
-                 "\"root\":{\"t\":\"line\",\"id\":\"ln\",\"s\":\"thick\","
-                 "\"w\":40,\"h\":10,\"points\":[[0,0],[50,50],[100,0]]}}", NULL),
+    ok_eq(render("{\"lumilang\":1,\"classes\":{\"thick\":{\"stroke_width\":9}},"
+                 "\"root\":{\"type\":\"line\",\"id\":\"ln\",\"class\":\"thick\","
+                 "\"width\":40,\"height\":10,\"points\":[[0,0],[50,50],[100,0]]}}", NULL),
           ESP_OK, "a three-point styled line renders");
     ln = by_id(probe, "ln");
     lvmock_fire_draw(ln);
@@ -518,14 +518,14 @@ static void a_line_draws_its_points_and_style(void)
     ok(d1 && d1->width == 9, "line_w reaches the second segment too, not only the first");
 
     /* A `fill` box resolves only when laid out, which this tier does not do. @req UI-50 */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-                 "{\"t\":\"line\",\"id\":\"ln\",\"w\":\"fill\",\"h\":10,"
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+                 "{\"type\":\"line\",\"id\":\"ln\",\"width\":\"fill\",\"height\":10,"
                  "\"points\":[[0,0],[100,100]]}]}}", NULL),
           ESP_OK, "a line whose own width is 'fill' renders");
     ok_eq(g_rep.ignored_props, 0, "and is not refused: its points wait for the laid-out box");
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
-                 "\"w\":10,\"h\":10,\"points\":[[0,0]]}}", NULL), ESP_OK,
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
+                 "\"width\":10,\"height\":10,\"points\":[[0,0]]}}", NULL), ESP_OK,
           "a line with one point renders");
     ln = by_id(probe, "ln");
     lvmock_fire_draw(ln);
@@ -534,7 +534,7 @@ static void a_line_draws_its_points_and_style(void)
 }
 
 /* @req UI-50 - a clip or a fourth point keeps the row fill, one span per row. */
-#define PG(pts) "{\"t\":\"polygon\",\"id\":\"pg\",\"w\":40,\"h\":40,\"points\":" pts "}"
+#define PG(pts) "{\"type\":\"polygon\",\"id\":\"pg\",\"width\":40,\"height\":40,\"points\":" pts "}"
 #define PG_TRI PG("[[50,0],[100,100],[0,100]]")
 struct fill_case { const char *doc; int tris, rows; const char *what; };
 static void a_three_point_polygon_is_one_triangle(void)
@@ -546,8 +546,8 @@ static void a_three_point_polygon_is_one_triangle(void)
           "a 4-point polygon fills one span per row of its 40px box" },
         { "{\"lumilang\":1,\"root\":" PG("[[10,10],[50,50],[90,90]]") "}", 0, 0,
           "a zero-area 3-point polygon draws nothing" },
-        { "{\"lumilang\":1,\"styles\":{\"c\":{\"clip\":true,\"radius\":8}},\"root\":{\"t\":\"box\","
-          "\"s\":\"c\",\"w\":40,\"h\":40,\"children\":[" PG_TRI "]}}", 0, -1,
+        { "{\"lumilang\":1,\"classes\":{\"c\":{\"clip\":true,\"border_radius\":8}},\"root\":{\"type\":\"box\","
+          "\"class\":\"c\",\"width\":40,\"height\":40,\"children\":[" PG_TRI "]}}", 0, -1,
           "a clipped 3-point polygon keeps the row fill" },
     };
     world();
@@ -575,8 +575,8 @@ static void a_line_draws_at_its_own_position_not_the_origin(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
-                 "\"w\":40,\"h\":10,\"points\":[[0,50],[100,50]]}}", NULL),
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
+                 "\"width\":40,\"height\":10,\"points\":[[0,50],[100,50]]}}", NULL),
           ESP_OK, "a line renders");
     lv_obj_t *ln = by_id(probe, "ln");
     lv_obj_set_pos(ln, 200, 80);
@@ -601,9 +601,9 @@ static void a_needle_computes_lv_scale_s_own_trig(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
-                 "\"w\":100,\"h\":100,\"needle\":{\"value\":0,"
-                 "\"length\":100,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
+                 "\"width\":100,\"height\":100,\"needle\":{\"value\":0,"
+                 "\"length\":50,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
           "a needle at value 0 renders");
     lv_obj_t *ln = by_id(probe, "ln");
     lvmock_fire_draw(ln);
@@ -612,17 +612,17 @@ static void a_needle_computes_lv_scale_s_own_trig(void)
     ok(d && d->p1.x == 50 && d->p1.y == 50, "the pivot is the box centre");
     ok(d && d->p2.x == 100 && d->p2.y == 50, "value 0 points at three o'clock");
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
-                 "\"w\":100,\"h\":100,\"needle\":{\"value\":25,"
-                 "\"length\":100,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
+                 "\"width\":100,\"height\":100,\"needle\":{\"value\":25,"
+                 "\"length\":50,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
           "a needle at value 25 renders");
     lvmock_fire_draw(by_id(probe, "ln"));
     d = lvmock_line_draw(0);
     ok(d && d->p2.x == 50 && d->p2.y == 100, "a quarter turn points at six o'clock");
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
-                 "\"w\":100,\"h\":100,\"needle\":{\"value\":50,"
-                 "\"length\":100,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
+                 "\"width\":100,\"height\":100,\"needle\":{\"value\":50,"
+                 "\"length\":50,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
           "a needle at value 50 renders");
     lvmock_fire_draw(by_id(probe, "ln"));
     d = lvmock_line_draw(0);
@@ -640,9 +640,9 @@ static void a_needle_s_from_to_wraps_the_way_arc_s_does(void)
 {
     world();
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
-                 "\"w\":100,\"h\":100,\"needle\":{\"value\":0,"
-                 "\"length\":100,\"from\":270,\"to\":270}}}", NULL), ESP_OK,
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
+                 "\"width\":100,\"height\":100,\"needle\":{\"value\":0,"
+                 "\"length\":50,\"from\":270,\"to\":270}}}", NULL), ESP_OK,
           "a needle whose from equals to (270, a clock's 12 o'clock) renders");
     lvmock_fire_draw(by_id(probe, "ln"));
     const lv_draw_line_dsc_t *d = lvmock_line_draw(0);
@@ -650,18 +650,18 @@ static void a_needle_s_from_to_wraps_the_way_arc_s_does(void)
        "value at min points straight up - twelve o'clock, not clipped to a "
        "zero-length sweep the way `to - from = 0` would give");
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
-                 "\"w\":100,\"h\":100,\"needle\":{\"value\":50,"
-                 "\"length\":100,\"from\":270,\"to\":270}}}", NULL), ESP_OK,
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
+                 "\"width\":100,\"height\":100,\"needle\":{\"value\":50,"
+                 "\"length\":50,\"from\":270,\"to\":270}}}", NULL), ESP_OK,
           "the same needle at value 50 renders");
     lvmock_fire_draw(by_id(probe, "ln"));
     d = lvmock_line_draw(0);
     ok(d && d->p2.x == 50 && d->p2.y == 100,
        "halfway round a full circle from twelve o'clock is six o'clock");
 
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
-                 "\"w\":100,\"h\":100,\"needle\":{\"value\":50,"
-                 "\"length\":100,\"from\":315,\"to\":45}}}", NULL), ESP_OK,
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
+                 "\"width\":100,\"height\":100,\"needle\":{\"value\":50,"
+                 "\"length\":50,\"from\":315,\"to\":45}}}", NULL), ESP_OK,
           "a needle whose to (45) is below its from (315) renders");
     lvmock_fire_draw(by_id(probe, "ln"));
     d = lvmock_line_draw(0);
@@ -670,9 +670,9 @@ static void a_needle_s_from_to_wraps_the_way_arc_s_does(void)
        "at its midpoint points at three o'clock");
 
     /* from > to sweeps 270 the long way; v=50 is where that and the 90-degree short path disagree. */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
-                 "\"w\":100,\"h\":100,\"needle\":{\"value\":50,"
-                 "\"length\":100,\"from\":135,\"to\":45}}}", NULL), ESP_OK,
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
+                 "\"width\":100,\"height\":100,\"needle\":{\"value\":50,"
+                 "\"length\":50,\"from\":135,\"to\":45}}}", NULL), ESP_OK,
           "the 135-to-45 gauge at its midpoint renders");
     lvmock_fire_draw(by_id(probe, "ln"));
     d = lvmock_line_draw(0);
@@ -694,10 +694,10 @@ static void a_needle_s_from_to_wraps_the_way_arc_s_does(void)
 static void a_bound_needle_reads_the_state_like_a_literal_one(void)
 {
     world();
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"line\",\"id\":\"ln\","
-                 "\"w\":100,\"h\":100,\"needle\":{"
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
+                 "\"width\":100,\"height\":100,\"needle\":{"
                  "\"value\":{\"$\":\"v\",\"min\":0,\"max\":100},"
-                 "\"length\":100,\"from\":0,\"to\":360}}}", "{\"v\":25}"),
+                 "\"length\":50,\"from\":0,\"to\":360}}}", "{\"v\":25}"),
           ESP_OK, "a needle bound to state renders");
     lvmock_fire_draw(by_id(probe, "ln"));
     const lv_draw_line_dsc_t *d = lvmock_line_draw(0);
@@ -711,8 +711,8 @@ static void a_bound_needle_reads_the_state_like_a_literal_one(void)
 static void flow_dots_are_spaced_by_length(void)
 {
     world();
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-                 "{\"t\":\"line\",\"id\":\"l\",\"w\":100,\"h\":100,"
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+                 "{\"type\":\"line\",\"id\":\"l\",\"width\":100,\"height\":100,"
                  "\"points\":[[0,0],[60,0],[60,20]],"
                  "\"motion\":{\"kind\":\"flow\",\"count\":2}}]}}", NULL), ESP_OK,
           "a line with a flow renders");
@@ -734,15 +734,15 @@ static void flow_dots_are_spaced_by_length(void)
  * at the origin), so this proves the plumbing; the geometry is
  * lumilang/test_route.py's twins and plugin/host/render/test_route_layout.py. */
 /* The two boxes a route runs between and the line that connects them: one
- * document, with `styles` and the line's own keys left to the case. */
+ * document, with `classes` and the line's own keys left to the case. */
 static esp_err_t render_route(const char *styles, const char *line_keys)
 {
     char doc[512];
     snprintf(doc, sizeof doc,
-             "{\"lumilang\":1,%s\"root\":{\"t\":\"row\",\"children\":["
-             "{\"t\":\"line\",\"id\":\"ab\",%s},"
-             "{\"t\":\"box\",\"id\":\"a\",\"w\":40,\"h\":20},"
-             "{\"t\":\"box\",\"id\":\"b\",\"w\":40,\"h\":20}]}}",
+             "{\"lumilang\":1,%s\"root\":{\"type\":\"row\",\"children\":["
+             "{\"type\":\"line\",\"id\":\"ab\",%s},"
+             "{\"type\":\"box\",\"id\":\"a\",\"width\":40,\"height\":20},"
+             "{\"type\":\"box\",\"id\":\"b\",\"width\":40,\"height\":20}]}}",
              styles, line_keys);
     return render(doc, NULL);
 }
@@ -767,9 +767,9 @@ static void a_route_takes_its_points_from_the_layout(void)
     ok_eq(lumilang_route_short(NULL, 0), 0, "no side ran out of room");
 
     world();
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"row\",\"children\":["
-                 "{\"t\":\"line\",\"id\":\"ab\",\"route\":{\"from\":\"a\",\"to\":\"nope\"}},"
-                 "{\"t\":\"box\",\"id\":\"a\",\"w\":40,\"h\":20}]}}", NULL), ESP_OK,
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":["
+                 "{\"type\":\"line\",\"id\":\"ab\",\"route\":{\"from\":\"a\",\"to\":\"nope\"}},"
+                 "{\"type\":\"box\",\"id\":\"a\",\"width\":40,\"height\":20}]}}", NULL), ESP_OK,
           "a route to a missing id still renders the rest");
     ok_eq(lumilang_route_refresh(), 0, "and that route is dropped, not drawn");
 }
@@ -784,8 +784,8 @@ static void a_route_takes_its_points_from_the_layout(void)
 static void a_route_is_simplified_to_its_own_stroke(void)
 {
     world();
-    ok_eq(render_route("\"styles\":{\"rail\":{\"line_w\":12}},",
-                       "\"s\":\"rail\",\"route\":{\"from\":\"a.e\","
+    ok_eq(render_route("\"classes\":{\"rail\":{\"stroke_width\":12}},",
+                       "\"class\":\"rail\",\"route\":{\"from\":\"a.e\","
                        "\"to\":\"b.w\",\"shape\":\"curve\"}"), ESP_OK,
           "a curved route renders");
     lv_obj_t *l = by_id(probe, "ab");
@@ -837,11 +837,11 @@ static lv_event_cb_t change_cb_of(lv_obj_t *o)
 static void a_change_carries_its_value(void)
 {
     world();
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-                 "{\"t\":\"slider\",\"id\":\"dim\",\"value\":42,"
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+                 "{\"type\":\"slider\",\"id\":\"dim\",\"value\":42,"
                  "\"on\":{\"change\":{\"emit\":\"dim.set\"}}},"
-                 "{\"t\":\"bar\",\"id\":\"lvl\",\"value\":7},"
-                 "{\"t\":\"label\",\"id\":\"plain\",\"text\":\"x\"}]}}",
+                 "{\"type\":\"bar\",\"id\":\"lvl\",\"value\":7},"
+                 "{\"type\":\"label\",\"id\":\"plain\",\"text\":\"x\"}]}}",
                  NULL), ESP_OK, "a slider, a bar and a label render");
     int32_t v = -1;
     ok_eq(lumilang_node_value(by_id(probe, "dim"), &v) && v == 42, 1,
@@ -870,8 +870,8 @@ static void a_change_carries_its_value(void)
  * by exactly one place. The path accessor reads the drawn polyline, which is
  * what a person would see. */
 static const char *TREND_DOC =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"line\",\"id\":\"tr\",\"w\":100,\"h\":100,"
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"line\",\"id\":\"tr\",\"width\":100,\"height\":100,"
     "\"poc_trend\":{\"value\":{\"$\":\"v\"},\"count\":4,\"min\":0,\"max\":100}}]}}";
 
 static void a_trend_keeps_the_readings_and_draws_them(void)

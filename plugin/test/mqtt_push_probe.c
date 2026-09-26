@@ -14,10 +14,10 @@
  * exactly the ones nothing in the booted image was built to carry.
  */
 static const char DOC[] =
-    "{\"lumilang\":1,\"id\":\"pushed_probe\",\"root\":{\"t\":\"col\",\"w\":\"fill\","
-    "\"h\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
-    "{\"t\":\"label\",\"id\":\"pushed_472\",\"text\":\"PUSHED 472 OK\",\"s\":\"big\"}"
-    "]},\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"muted\"}}}";
+    "{\"lumilang\":1,\"id\":\"pushed_probe\",\"root\":{\"type\":\"col\",\"width\":\"fill\","
+    "\"height\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"pushed_472\",\"text\":\"PUSHED 472 OK\",\"class\":\"big\"}"
+    "]},\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"muted\"}}}";
 
 __attribute__((export_name("plug_init")))
 int plug_init(void) { return 0; }

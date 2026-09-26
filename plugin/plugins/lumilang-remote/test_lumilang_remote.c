@@ -14,8 +14,8 @@
 #include "remote_json.h"
 
 #define TOPIC(leaf) "disp/host-test/dn/lumilang/" leaf
-#define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"t\":\"label\",\"id\":\"l\",\"text\":{\"$\":\"n\"}}}"
-#define NEXT "{\"lumilang\":1,\"id\":\"next\",\"root\":{\"t\":\"label\",\"id\":\"l\",\"text\":\"x\"}}"
+#define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":{\"$\":\"n\"}}}"
+#define NEXT "{\"lumilang\":1,\"id\":\"next\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"x\"}}"
 
 static void pass(void)
 {

@@ -71,6 +71,7 @@
 /* @req PLG-2 */
 /* @req OTA-3 */
 /* @req PLG-78 */
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -92,11 +93,11 @@ static const char *TAG = "plugins";
  * JSON document parses to nonsense and nobody notices for a week. */
 #define CAT_MAX   2048
 /* Sized to the worst case test_plugin_manager.c builds - PLUGS_MAX board rows
- * and SETS_MAX sets, every id and title at its longest: 5125 bytes, plus the
+ * and SETS_MAX sets, every id and title at its longest: 5938 bytes, plus the
  * 256 the set loop keeps in hand. A document that runs out of buffer loses its
- * trailing rows silently. 2304 bytes of static DRAM over the sets-only 3072
+ * trailing rows silently. 3122 bytes of static DRAM over the sets-only 3072
  * (MEA-1). */
-#define VIEW_MAX  5376
+#define VIEW_MAX  6194
 #define SETS_MAX  8
 
 /* How many plugin rows this screen will draw. PluginFS itself holds at most
@@ -510,6 +511,17 @@ static void refresh_plugs(void)
  * 100-line gate with it inlined, and because the two halves answer
  * different questions - what images exist, and what this board holds.
  * @req PLG-78 */
+/* Appends at `n`; a truncated append leaves `n` at the last byte, so the next
+ * one is given room 1 and not a negative size (an out-of-bounds write). */
+static int view_add(int n, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int w = vsnprintf(s_view + n, (size_t) (VIEW_MAX - n), fmt, ap);
+    va_end(ap);
+    return (w < 0 || n + w >= VIEW_MAX) ? VIEW_MAX - 1 : n + w;
+}
+
 static int build_plugs(int n)
 {
     /* --------------------------------------------- what this board has
@@ -519,20 +531,20 @@ static int build_plugs(int n)
      * honest screen for that is the one this plugin has always had - not this
      * one with every control refusing. @req PLG-78 */
     if (cap_plugins_available()) {
-        n += snprintf(s_view + n, VIEW_MAX - n,
-                      "{\"t\":\"label\",\"w\":\"fill\",\"text\":\"on this board\","
-                      "\"s\":\"head\"},");
+        n = view_add(n,
+                      "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"on this board\","
+                      "\"class\":\"head\"},");
         /* `s_read`, not just `!s_nplugs`: view() runs on plug_open(), which is
          * before this screen's first tick(), so on the very first frame the
          * list is empty because nobody has looked yet rather than because the
          * board is. Saying so would be the exact shape of comfortable-but-
          * false sentence this file's header is about. */
         if (!s_nplugs && s_read) {
-            n += snprintf(s_view + n, VIEW_MAX - n,
-                          "{\"t\":\"label\",\"w\":\"fill\",\"lines\":2,"
-                          "\"overflow\":\"wrap\","
+            n = view_add(n,
+                          "{\"type\":\"label\",\"width\":\"fill\",\"max_lines\":2,"
+                          "\"text_overflow\":\"wrap\","
                           "\"text\":\"this image composes no app, and nothing "
-                          "has been pushed here\",\"s\":\"sub\"},");
+                          "has been pushed here\",\"class\":\"sub\"},");
         }
         for (int i = 0; i < s_nplugs && n < VIEW_MAX - 320; i++) {
             const plug_row_t *r = &s_plugs[i];
@@ -549,19 +561,19 @@ static int build_plugs(int n)
             if (i == s_confirm) {
                 label = "really?";
             }
-            n += snprintf(s_view + n, VIEW_MAX - n,
+            n = view_add(n,
                           /* 58, not 46: the `row` style carries pad 6, so a
                            * 46 px control inside a 46 px row is clipped to 34
                            * by its own parent - uicheck.py's TOUCH-16, and the
                            * same mistake the header row above made. The row is
                            * sized from what it carries plus what the style
                            * inserts. */
-                          "{\"t\":\"row\",\"w\":\"fill\",\"h\":58,"
-                          "\"align\":\"center\",\"gap\":6,\"s\":\"row\","
+                          "{\"type\":\"row\",\"width\":\"fill\",\"height\":58,"
+                          "\"align\":\"center\",\"gap\":6,\"class\":\"row\","
                           "\"children\":["
-                          "{\"t\":\"col\",\"w\":\"fill\",\"children\":["
-                          "{\"t\":\"label\",\"w\":\"fill\",\"text\":\"%s\",\"s\":\"name\"},"
-                          "{\"t\":\"label\",\"w\":\"fill\",\"text\":\"%s\",\"s\":\"sub\"}]},"
+                          "{\"type\":\"col\",\"width\":\"fill\",\"children\":["
+                          "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"%s\",\"class\":\"name\"},"
+                          "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"%s\",\"class\":\"sub\"}]},"
                           /* Both the widget name and the verb are keyed by the
                            * plugin, never by the row index - the same shape
                            * the set buttons below use. The index moves
@@ -573,14 +585,14 @@ static int build_plugs(int n)
                            * `remove` that is the wrong plugin deleted. An id
                            * cannot drift out from under the widget carrying
                            * it. */
-                          "{\"t\":\"button\",\"id\":\"pm_%s_%s\",\"w\":72,\"h\":46,"
-                          "\"s\":\"%s\",\"text\":\"%s\","
+                          "{\"type\":\"button\",\"id\":\"pm_%s_%s\",\"width\":72,\"height\":46,"
+                          "\"class\":\"%s\",\"text\":\"%s\","
                           "\"on\":{\"tap\":{\"emit\":\"%s.%s\"}}}]},",
                           r->id, state_text(r), verb, r->id, style, label, verb, r->id);
         }
-        n += snprintf(s_view + n, VIEW_MAX - n,
-                      "{\"t\":\"label\",\"w\":\"fill\",\"text\":\"sets\","
-                      "\"s\":\"head\"},");
+        n = view_add(n,
+                      "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"sets\","
+                      "\"class\":\"head\"},");
     }
 
     return n;
@@ -589,23 +601,23 @@ static int build_plugs(int n)
 static void build(void)
 {
     int n = 0;
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    n = view_add(n,
                   "{\"lumilang\":1,\"id\":\"plugin-manager\","
-                  "\"styles\":{"
-                  "\"title\":{\"font\":\"md\",\"color\":\"fg\"},"
-                  "\"note\":{\"font\":\"xs\",\"color\":\"muted\"},"
-                  "\"row\":{\"bg\":\"surface\",\"radius\":6,\"pad\":6},"
-                  "\"name\":{\"font\":\"sm\",\"color\":\"fg\"},"
+                  "\"classes\":{"
+                  "\"title\":{\"font\":\"body\",\"color\":\"fg\"},"
+                  "\"note\":{\"font\":\"caption\",\"color\":\"muted\"},"
+                  "\"row\":{\"background_color\":\"surface_1\",\"border_radius\":6,\"padding\":6},"
+                  "\"name\":{\"font\":\"label\",\"color\":\"fg\"},"
                   /* Not bare `accent`: it is a mark, not a text token
                    * (lumilang/SPEC.md, "Colour: a token is a name"), and reads at
                    * APCA Lc 65.4 on this page, under a caption's 75. */
-                  "\"act\":{\"font\":\"xs\",\"color\":\"on_accent_container\","
-                  "\"bg\":\"accent_container\",\"radius\":6},"
+                  "\"act\":{\"font\":\"caption\",\"color\":\"on_accent_container\","
+                  "\"background_color\":\"accent_container\",\"border_radius\":6},"
                   /* A section heading, so the two halves of this screen are
                    * told apart by structure and not only by wording. */
-                  "\"head\":{\"font\":\"xs\",\"color\":\"muted\"},"
+                  "\"head\":{\"font\":\"caption\",\"color\":\"muted\"},"
                   /* What a row says about itself, under its own name. */
-                  "\"sub\":{\"font\":\"xs\",\"color\":\"muted\"},"
+                  "\"sub\":{\"font\":\"caption\",\"color\":\"muted\"},"
                   /* Destructive, and deliberately not coloured `danger`: that
                    * token is a mark, not a text colour, and a caption painted
                    * in it is the same unreadable-at-night mistake as `accent`
@@ -613,16 +625,16 @@ static void build(void)
                    * the word on it, a surface that is not the accent family's,
                    * and the confirmation step - which is the part that
                    * actually prevents the mistake. */
-                  "\"danger\":{\"font\":\"xs\",\"color\":\"fg\","
-                  "\"bg\":\"surface3\",\"radius\":6}},"
+                  "\"danger\":{\"font\":\"caption\",\"color\":\"fg\","
+                  "\"background_color\":\"surface_3\",\"border_radius\":6}},"
                   /* Scrolls: sets plus plugins overflow a 320x240 panel, and
                    * lumilang/SPEC.md scrolls nothing that does not say so - an
                    * unscrolled row past the edge is drawn but untappable. */
-                  "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
+                  "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
                   "\"scroll\":\"y\","
-                  "\"pad\":6,\"gap\":5,\"children\":[");
+                  "\"padding\":6,\"gap\":5,\"children\":[");
 
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    n = view_add(n,
                   /* The header row carries a height and its buttons carry a
                    * size. Without them both came out zero-high - a control
                    * that draws its label and cannot be hit, which is the
@@ -630,13 +642,13 @@ static void build(void)
                    * button rather than a child label so the caption centres. */
                   /* Taller than the 46 px button it carries, or the row clips
                    * the target (TOUCH-16). */
-                  "{\"t\":\"row\",\"w\":\"fill\",\"h\":52,\"align\":\"center\","
+                  "{\"type\":\"row\",\"width\":\"fill\",\"height\":52,\"align\":\"center\","
                   "\"gap\":6,\"children\":["
-                  "{\"t\":\"label\",\"id\":\"pm_title\",\"text\":\"Plugins\",\"s\":\"title\"},"
-                  "{\"t\":\"spacer\"},"
+                  "{\"type\":\"label\",\"id\":\"pm_title\",\"text\":\"Plugins\",\"class\":\"title\"},"
+                  "{\"type\":\"spacer\"},"
                   /* 46 px: lumilang/TOUCH.md rule 1's 7 mm floor on both boards. */
-                  "{\"t\":\"button\",\"id\":\"pm_reload\",\"w\":64,\"h\":46,"
-                  "\"s\":\"act\",\"text\":\"reload\","
+                  "{\"type\":\"button\",\"id\":\"pm_reload\",\"width\":64,\"height\":46,"
+                  "\"class\":\"act\",\"text\":\"reload\","
                   "\"on\":{\"tap\":{\"emit\":\"reload\"}}}]},");
 
     /* The note is bound rather than baked in, so a state-only refresh can
@@ -648,17 +660,17 @@ static void build(void)
      * five failures happened is a sentence, and a sentence that leaves the
      * screen on the right is worse than the four words it replaced. Three
      * lines of xs is 96 bytes with room to spare. */
-    n += snprintf(s_view + n, VIEW_MAX - n,
-                  "{\"t\":\"label\",\"id\":\"pm_note\",\"w\":\"fill\","
-                  "\"lines\":3,\"overflow\":\"wrap\","
-                  "\"text\":{\"$\":\"note\"},\"s\":\"note\"},");
+    n = view_add(n,
+                  "{\"type\":\"label\",\"id\":\"pm_note\",\"width\":\"fill\","
+                  "\"max_lines\":3,\"text_overflow\":\"wrap\","
+                  "\"text\":{\"$\":\"note\"},\"class\":\"note\"},");
 
     n = build_plugs(n);
 
     for (int i = 0; i < s_ui.nsets && n < VIEW_MAX - 256; i++) {
-        n += snprintf(s_view + n, VIEW_MAX - n,
-                      "{\"t\":\"button\",\"id\":\"set_%s\",\"w\":\"fill\","
-                      "\"h\":46,\"s\":\"row\",\"text\":\"%s\","
+        n = view_add(n,
+                      "{\"type\":\"button\",\"id\":\"set_%s\",\"width\":\"fill\","
+                      "\"height\":46,\"class\":\"row\",\"text\":\"%s\","
                       "\"on\":{\"tap\":{\"emit\":\"follow.%d\"}}},",
                       s_ui.sets[i].id, s_ui.sets[i].title, i);
     }
@@ -666,7 +678,7 @@ static void build(void)
     if (n > 0 && s_view[n - 1] == ',') {
         n--;
     }
-    snprintf(s_view + n, VIEW_MAX - n, "]}}");
+    view_add(n, "]}}");
 }
 
 static void redraw(void)

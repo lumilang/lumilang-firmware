@@ -102,15 +102,15 @@ static esp_err_t init(void)
 
     snprintf(s_view, sizeof(s_view),
              "{\"lumilang\":1,\"id\":\"wasmadd\","
-             "\"styles\":{\"big\":{\"font\":\"xl\",\"color\":\"fg\"},"
-             "\"sub\":{\"font\":\"sm\",\"color\":\"muted\"}},"
-             "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
+             "\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"fg\"},"
+             "\"sub\":{\"font\":\"label\",\"color\":\"muted\"}},"
+             "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
              "\"justify\":\"center\",\"align\":\"center\",\"gap\":6,"
              "\"children\":["
-             "{\"t\":\"label\",\"id\":\"wasm_result\",\"text\":\"2 + 3 = %d\","
-             "\"s\":\"big\"},"
-             "{\"t\":\"label\",\"id\":\"wasm_note\",\"text\":\"computed in "
-             "wasm\",\"s\":\"sub\"}]}}",
+             "{\"type\":\"label\",\"id\":\"wasm_result\",\"text\":\"2 + 3 = %d\","
+             "\"class\":\"big\"},"
+             "{\"type\":\"label\",\"id\":\"wasm_note\",\"text\":\"computed in "
+             "wasm\",\"class\":\"sub\"}]}}",
              (int) sum);
 
     if (!ok) {

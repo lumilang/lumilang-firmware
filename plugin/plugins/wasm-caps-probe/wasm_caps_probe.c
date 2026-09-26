@@ -82,7 +82,7 @@ static esp_err_t init(void)
     }
     snprintf(s_view, sizeof(s_view),
              "{\"lumilang\":1,\"id\":\"wasmcapsprobe\","
-             "\"root\":{\"t\":\"label\",\"id\":\"wasm_caps_result\","
+             "\"root\":{\"type\":\"label\",\"id\":\"wasm_caps_result\","
              "\"text\":\"caps probe = %d\"}}", (int) sum);
     cap_wasm_close(app);
     return ESP_OK;

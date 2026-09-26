@@ -124,11 +124,11 @@ static const cap_wasm_host_t HOSTS[] = {
  * real LumiLang document because a panel that fails to parse its fallback has
  * failed twice (DEV-9, PLG-16). */
 static const char BROKEN_VIEW[] =
-    "{\"lumilang\":1,\"id\":\"wasm_stopped\",\"root\":{\"t\":\"col\",\"w\":\"fill\","
-    "\"h\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
-    "{\"t\":\"label\",\"id\":\"wasm_stopped_title\",\"text\":\"module stopped\","
-    "\"s\":\"big\"}]},"
-    "\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"muted\"}}}";
+    "{\"lumilang\":1,\"id\":\"wasm_stopped\",\"root\":{\"type\":\"col\",\"width\":\"fill\","
+    "\"height\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"wasm_stopped_title\",\"text\":\"module stopped\","
+    "\"class\":\"big\"}]},"
+    "\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"muted\"}}}";
 
 static const uint8_t *module_bytes(size_t *len)
 {

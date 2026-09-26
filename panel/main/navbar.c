@@ -77,19 +77,19 @@ int navbar_inset_px(void)
  * range. */
 static const char *BAR_DOC =
     "{\"lumilang\":1,\"id\":\"sys_nav\","
-    "\"styles\":{\"bar\":{\"bg\":\"surface\"},"
-    "\"key\":{\"bg\":\"bg\",\"color\":\"fg\",\"font\":\"lg\",\"radius\":\"1mm\"}},"
-    "\"root\":{\"t\":\"row\",\"w\":\"fill\",\"h\":\"fill\",\"s\":\"bar\","
-    "\"justify\":\"between\",\"align\":\"center\",\"pad\":\"0.5mm\",\"gap\":\"2mm\","
+    "\"classes\":{\"bar\":{\"background_color\":\"surface_1\"},"
+    "\"key\":{\"background_color\":\"bg\",\"color\":\"fg\",\"font\":\"title\",\"border_radius\":\"1mm\"}},"
+    "\"root\":{\"type\":\"row\",\"width\":\"fill\",\"height\":\"fill\",\"class\":\"bar\","
+    "\"justify\":\"space_between\",\"align\":\"center\",\"padding\":\"0.5mm\",\"gap\":\"2mm\","
     "\"children\":["
-    "{\"t\":\"button\",\"id\":\"nav_back\",\"w\":\"fill\",\"h\":\"fill\",\"min_w\":\"7mm\","
-    "\"min_h\":\"7mm\",\"s\":\"key\",\"text\":\"" LV_SYMBOL_LEFT "\","
+    "{\"type\":\"button\",\"id\":\"nav_back\",\"width\":\"fill\",\"height\":\"fill\",\"min_width\":\"7mm\","
+    "\"min_height\":\"7mm\",\"class\":\"key\",\"text\":\"" LV_SYMBOL_LEFT "\","
     "\"on\":{\"tap\":{\"emit\":\"" NAVBAR_V_BACK "\"}}},"
-    "{\"t\":\"button\",\"id\":\"nav_home\",\"w\":\"fill\",\"h\":\"fill\",\"min_w\":\"7mm\","
-    "\"min_h\":\"7mm\",\"s\":\"key\",\"text\":\"" LV_SYMBOL_HOME "\","
+    "{\"type\":\"button\",\"id\":\"nav_home\",\"width\":\"fill\",\"height\":\"fill\",\"min_width\":\"7mm\","
+    "\"min_height\":\"7mm\",\"class\":\"key\",\"text\":\"" LV_SYMBOL_HOME "\","
     "\"on\":{\"tap\":{\"emit\":\"" NAVBAR_V_HOME "\"}}},"
-    "{\"t\":\"button\",\"id\":\"nav_settings\",\"w\":\"fill\",\"h\":\"fill\",\"min_w\":\"7mm\","
-    "\"min_h\":\"7mm\",\"s\":\"key\",\"text\":\"" LV_SYMBOL_SETTINGS "\","
+    "{\"type\":\"button\",\"id\":\"nav_settings\",\"width\":\"fill\",\"height\":\"fill\",\"min_width\":\"7mm\","
+    "\"min_height\":\"7mm\",\"class\":\"key\",\"text\":\"" LV_SYMBOL_SETTINGS "\","
     "\"on\":{\"tap\":{\"emit\":\"" NAVBAR_V_SETTINGS "\"}}}]}}";
 
 /* The pill: one target at the floor. A tap is home because home is the one
@@ -99,10 +99,10 @@ static const char *BAR_DOC =
  * and a home key that hesitates is a home key nobody trusts. */
 static const char *PILL_DOC =
     "{\"lumilang\":1,\"id\":\"sys_nav_edge\","
-    "\"styles\":{\"pill\":{\"bg\":\"surface\",\"color\":\"muted\",\"font\":\"md\","
-    "\"radius\":\"2mm\"}},"
-    "\"root\":{\"t\":\"button\",\"id\":\"nav_edge\",\"w\":\"fill\",\"h\":\"fill\","
-    "\"s\":\"pill\",\"text\":\"" LV_SYMBOL_HOME "\","
+    "\"classes\":{\"pill\":{\"background_color\":\"surface_1\",\"color\":\"muted\",\"font\":\"body\","
+    "\"border_radius\":\"2mm\"}},"
+    "\"root\":{\"type\":\"button\",\"id\":\"nav_edge\",\"width\":\"fill\",\"height\":\"fill\","
+    "\"class\":\"pill\",\"text\":\"" LV_SYMBOL_HOME "\","
     "\"on\":{\"tap\":{\"emit\":\"" NAVBAR_V_HOME "\"},"
     "\"hold\":{\"emit\":\"" NAVBAR_V_EXPAND "\"}}}}";
 

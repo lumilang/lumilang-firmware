@@ -82,7 +82,7 @@ import json
 # else chose - "ARD Mediathek" is 118 px - where a TV key is "Vol +" or a
 # chevron. Mixed widths in one flow is exactly what wrap is for; it is not a
 # grid getting a special case.
-# `min_h` as well as `min_w`, and it is not belt-and-braces. A wrapped flow
+# `min_height` as well as `min_width`, and it is not belt-and-braces. A wrapped flow
 # inside a container shorter than its content lets LVGL's flex shrink the
 # children to fit, and on the pairing page at 320x240 - a 9 mm button and a
 # sentence above the apps - that took every app key to 38 px, which is 6.4 mm
@@ -90,9 +90,9 @@ import json
 # a floor: the content is allowed to be taller than the glass, because the
 # glass scrolls, and a key is not allowed to be smaller than a finger.
 def sizes(compact, regular, wide):
-    return {"w": compact, "h": "7mm", "min_w": "7mm", "min_h": "7mm",
-            "when": {"regular": {"w": regular, "h": "9mm", "min_h": "9mm"},
-                     "wide":    {"w": wide,    "h": "12mm", "min_h": "12mm"}}}
+    return {"width": compact, "height": "7mm", "min_width": "7mm", "min_height": "7mm",
+            "when": {"regular": {"width": regular, "height": "9mm", "min_height": "9mm"},
+                     "wide":    {"width": wide,    "height": "12mm", "min_height": "12mm"}}}
 
 
 TV_KEY_SIZE = sizes("14mm", "16mm", "18mm")
@@ -108,7 +108,7 @@ def key(id, text, verb, s="key", size=None, **kw):
     of a kind each and have nothing to share a class with: rule 5 does not
     hoist a bundle that appears once.
     """
-    d = {"t": "button", "id": id, "s": s, "text": text, "on": {"tap": {"emit": verb}}}
+    d = {"type": "button", "id": id, "class": s, "text": text, "on": {"tap": {"emit": verb}}}
     for k, v in (size or {}).items():
         d[k] = dict(v) if isinstance(v, dict) else v
     d.update(kw)
@@ -119,7 +119,7 @@ def key(id, text, verb, s="key", size=None, **kw):
 # (TOUCH.md rule 1: 7 mm is the smallest a finger may be asked to hit). It was
 # previously inherited from TV_KEY_SIZE by every caller that only wanted the
 # floor, which read as if those buttons were TV-key-sized and they never were.
-TOUCH_FLOOR = {"min_w": "7mm", "min_h": "7mm"}
+TOUCH_FLOOR = {"min_width": "7mm", "min_height": "7mm"}
 
 
 def flow(id, children):
@@ -131,7 +131,7 @@ def flow(id, children):
     Whether it scrolls at all is a question about the glass: at 800x480 every
     key is on it and the scrollbar never appears.
     """
-    return {"t": "row", "id": id, "w": "fill", "h": "fill", "wrap": True,
+    return {"type": "row", "id": id, "width": "fill", "height": "fill", "wrap": True,
             "gap": "2mm", "scroll": "y", "align": "start", "children": children}
 
 
@@ -147,9 +147,9 @@ def flow(id, children):
 # The TV's own Home key, `tvhome`, is a key on the remote and not a way out of
 # this app; it stays.
 def header():
-    return {"t": "row", "w": "fill", "h": "7mm", "gap": "2mm", "align": "center",
-            "when": {"regular": {"h": "9mm"}, "wide": {"h": "12mm"}},
-            "children": [{"t": "label", "id": "status", "s": "status", "grow": 1,
+    return {"type": "row", "width": "fill", "height": "7mm", "gap": "2mm", "align": "center",
+            "when": {"regular": {"height": "9mm"}, "wide": {"height": "12mm"}},
+            "children": [{"type": "label", "id": "status", "class": "status", "grow": 1,
                           "text": {"$": "status"}}]}
 
 
@@ -202,29 +202,29 @@ TV_BUTTONS = [key(f"k_{v}", text, f"key.{v}") for v, text in TV_KEYS]
 # The shape goes INTO `key` and `app` rather than into `key_box`/`app_box`
 # beside them, and that is rule 5's other half rather than a preference: a
 # class costs the style *read* path by entries, not by properties (+6.8% for
-# one more name in `s`, +1.3% for one more property in a class already there),
+# one more name in `class`, +1.3% for one more property in a class already there),
 # so one fat class beats two thin ones. Every button here names exactly one
 # class, which is what the flat document did too - so this buys the document
 # saving without paying anything back on the read.
 STYLES = {
-    "key":    {"bg": "surface", "color": "fg", "radius": 8, "font": "md",
+    "key":    {"background_color": "surface_1", "color": "fg", "border_radius": 8, "font": "body",
                **TV_KEY_SIZE},
-    # `on_accent`, not `bg`. The theme carries a token for text on accent and
+    # `on_accent`, not `background_color`. The theme carries a token for text on accent and
     # this named the ground colour instead: #181008 on #ffa66b is APCA Lc 66.6,
     # under the 75 the body role needs, on every app key at every geometry
     # (UI-11). It has always been wrong and nothing caught it, because grading
     # a laid-out app key needed `--doc` plus a state and nobody had run one.
-    "app":    {"bg": "accent", "color": "on_accent", "radius": 8, "font": "md",
+    "app":    {"background_color": "accent", "color": "on_accent", "border_radius": 8, "font": "body",
                **APP_KEY_SIZE},
-    "wake":   {"bg": "accent", "color": "on_accent", "radius": 8, "font": "lg"},
-    "status": {"color": "fg", "font": "md"},
-    "note":   {"color": "muted", "font": "sm"},
+    "wake":   {"background_color": "accent", "color": "on_accent", "border_radius": 8, "font": "title"},
+    "status": {"color": "fg", "font": "body"},
+    "note":   {"color": "muted", "font": "label"},
 }
 
 
 def referenced(node, out):
-    """Every class name reachable from this node, `s` being a name or a list."""
-    s = node.get("s")
+    """Every class name reachable from this node, `class` being a name or a list."""
+    s = node.get("class")
     if isinstance(s, str):
         out.add(s)
     elif isinstance(s, list):
@@ -235,20 +235,20 @@ def referenced(node, out):
 
 
 def doc(name, body):
-    # Only the classes this document actually names. `styles` used to be all
+    # Only the classes this document actually names. `classes` used to be all
     # five on all three documents, which cost nothing worth counting while a
     # class was four paint properties - and would now, since `key` and `app`
     # carry shape too, make `offline` (which references neither) pay about
     # thirty values for two declarations nothing reads. A declaration is
     # document arena like any other value; rule 1's ~8 bytes of internal DRAM
     # per document byte applies to it exactly as it does to a node.
-    root = {"t": "col", "w": "fill", "h": "fill", "pad": "0.4mm", "gap": "2mm",
+    root = {"type": "col", "width": "fill", "height": "fill", "padding": "0.4mm", "gap": "2mm",
             "children": [header()] + body}
     used = referenced(root, set())
     return {
         "lumilang": 1,
         "id": f"samsung_tv_{name}",
-        "styles": {k: v for k, v in STYLES.items() if k in used},
+        "classes": {k: v for k, v in STYLES.items() if k in used},
         "root": root,
     }
 
@@ -278,10 +278,10 @@ keys_doc = doc("keys", [flow("keys", TV_BUTTONS + APPS)])
 pairing_doc = doc("pairing", [
     flow("apps", [
         key("pair", "Pair with the TV", "pair", s="wake", size=TOUCH_FLOOR,
-            w="fill", h="9mm", min_h="9mm", when={"regular": {"h": "10mm", "min_h": "10mm"},
-                               "wide": {"h": "10mm", "min_h": "10mm"}},
+            width="fill", height="9mm", min_height="9mm", when={"regular": {"height": "10mm", "min_height": "10mm"},
+                               "wide": {"height": "10mm", "min_height": "10mm"}},
             hidden={"$": "pairing", "eq": 1}),
-        {"t": "label", "id": "pairwhy", "s": "note", "w": "fill",
+        {"type": "label", "id": "pairwhy", "class": "note", "width": "fill",
          "text": {"$": "pairwhy"}},
     ] + APPS),
 ])
@@ -290,17 +290,17 @@ pairing_doc = doc("pairing", [
 # be reachable - so there is nothing to scroll and this document does not
 # scroll. Two things to try and a sentence saying which one applies.
 offline_doc = doc("offline", [
-    {"t": "col", "id": "offline", "w": "fill", "h": "fill", "gap": "2mm", "children": [
-        {"t": "row", "w": "fill", "h": "9mm", "gap": "2mm",
-         "when": {"regular": {"h": "10mm"}, "wide": {"h": "10mm"}},
+    {"type": "col", "id": "offline", "width": "fill", "height": "fill", "gap": "2mm", "children": [
+        {"type": "row", "width": "fill", "height": "9mm", "gap": "2mm",
+         "when": {"regular": {"height": "10mm"}, "wide": {"height": "10mm"}},
          "children": [
              key("wake", "Wake the TV", "wake", s="wake", size=TOUCH_FLOOR,
-                 w="fill", grow=1, h="fill", when={"regular": {}, "wide": {}},
+                 width="fill", grow=1, height="fill", when={"regular": {}, "wide": {}},
                  hidden={"$": "canwake", "eq": 0}),
              key("search", "Search again", "search", s="wake", size=TOUCH_FLOOR,
-                 w="fill", grow=1, h="fill", when={"regular": {}, "wide": {}}),
+                 width="fill", grow=1, height="fill", when={"regular": {}, "wide": {}}),
          ]},
-        {"t": "label", "id": "why", "s": "note", "w": "fill", "text": {"$": "why"}},
+        {"type": "label", "id": "why", "class": "note", "width": "fill", "text": {"$": "why"}},
     ]},
 ])
 
@@ -315,7 +315,7 @@ def widgets(node):
     """What the pool pays, counted the way lumilang.c's count_nodes() counts it:
     a `button` or `arc` carrying `text` is two widgets, because build() centres
     a label inside it and the pool pays for both."""
-    n = 2 if node.get("t") in ("button", "arc") and "text" in node else 1
+    n = 2 if node.get("type") in ("button", "arc") and "text" in node else 1
     for k in node.get("children", []):
         n += widgets(k)
     return n

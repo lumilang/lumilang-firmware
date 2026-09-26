@@ -1,27 +1,27 @@
 {
   "lumilang": 1,
   "id": "dlna",
-  "styles": {
-    "title": { "font": "lg", "color": "fg" },
-    "sub":   { "font": "sm", "color": "muted" },
-    "key":   { "bg": "surface", "radius": "1.2mm", "pad": "1.5mm" }
+  "classes": {
+    "title": { "font": "title", "color": "fg" },
+    "sub":   { "font": "label", "color": "muted" },
+    "key":   { "background_color": "surface_1", "border_radius": "1.2mm", "padding": "1.5mm" }
   },
   "root": {
-    "t": "col", "w": "fill", "h": "fill", "pad": "2.1mm", "gap": "1.5mm",
+    "type": "col", "width": "fill", "height": "fill", "padding": "2.1mm", "gap": "1.5mm",
     "children": [
-      { "t": "label", "id": "dlna_title", "text": "DLNA renderer", "s": "title" },
-      { "t": "label", "id": "dlna_dev", "text": "no renderer found", "s": "sub" },
-      { "t": "spacer" },
-      { "t": "row", "w": "fill", "h": "hug", "gap": "2mm", "justify": "center",
+      { "type": "label", "id": "dlna_title", "text": "DLNA renderer", "class": "title" },
+      { "type": "label", "id": "dlna_dev", "text": "no renderer found", "class": "sub" },
+      { "type": "spacer" },
+      { "type": "row", "width": "fill", "height": "hug", "gap": "2mm", "justify": "center",
         "children": [
-          { "t": "button", "id": "btn_stop", "s": "key", "min_w": "9mm", "min_h": "7mm",
+          { "type": "button", "id": "btn_stop", "class": "key", "min_width": "9mm", "min_height": "7mm",
             "on": { "tap": { "emit": "stop" } },
-            "children": [ { "t": "label", "text": "Stop" } ] },
-          { "t": "button", "id": "btn_mute", "s": "key", "min_w": "9mm", "min_h": "7mm",
+            "children": [ { "type": "label", "text": "Stop" } ] },
+          { "type": "button", "id": "btn_mute", "class": "key", "min_width": "9mm", "min_height": "7mm",
             "on": { "tap": { "emit": "mute" } },
-            "children": [ { "t": "label", "text": "Mute" } ] }
+            "children": [ { "type": "label", "text": "Mute" } ] }
         ] },
-      { "t": "spacer" }
+      { "type": "spacer" }
     ]
   }
 }

@@ -107,7 +107,7 @@ function applied(text, edits) {
 async function fixes(doc, d) {
   return (await ask("textDocument/codeAction", doc, { range: d.range, context: { diagnostics: [d] } })) || [];
 }
-const noPath = (d) => !/\broot\/|layers\/\d|styles\//.test(d.message);
+const noPath = (d) => !/\broot\/|layers\/\d|classes\//.test(d.message);
 
 function expect(doc, re, want, severity, label) {
   const all = doc.diagnostics.filter((x) => re.test(x.message));
@@ -141,20 +141,20 @@ ok(same(again?.relatedInformation?.[0]?.location.range, rangeOf(dup.text, '"a"',
 const unused = await open(fixture("unused-style.lumi.json"));
 const spare = expect(unused, /^style 'spare' is never used$/, rangeOf(unused.text, '"spare"'), WARNING,
   "an unused style is marked on its definition");
-await expectFix(unused, spare, "Remove style 'spare'", (d) => !("spare" in d.styles) && "used" in d.styles, "... removing it");
+await expectFix(unused, spare, "Remove style 'spare'", (d) => !("spare" in d.classes) && "used" in d.classes, "... removing it");
 ok(!unused.diagnostics.some((x) => /'used'/.test(x.message)), "... and a used style is not");
 
 const unstyled = await open(fixture("unknown-style.lumi.json"));
 const titel = expect(unstyled, /^no style named 'titel'$/, rangeOf(unstyled.text, '"titel"', { sub: "titel" }), WARNING,
   "a style reference that names no style is marked on the reference");
-await expectFix(unstyled, titel, "Change to 'title'", (d) => d.root.children[1].s === "title", "... did-you-mean");
-await expectFix(unstyled, titel, "Create style 'titel'", (d) => typeof d.styles.titel === "object", "... or create it");
+await expectFix(unstyled, titel, "Change to 'title'", (d) => d.root.children[1].class === "title", "... did-you-mean");
+await expectFix(unstyled, titel, "Create style 'titel'", (d) => typeof d.classes.titel === "object", "... or create it");
 
 const enumBad = await open(fixture("bad-enum.lumi.json"));
 const tittle = expect(enumBad, /"tittle" is not one of caption, label/, rangeOf(enumBad.text, '"tittle"'), ERROR,
   "an enum value outside the schema's list is marked on the value");
 ok(/did you mean "title"/.test(tittle?.message), "... and suggests the closest value");
-await expectFix(enumBad, tittle, 'Change to "title"', (d) => d.styles.head.font === "title", "... replacing it");
+await expectFix(enumBad, tittle, 'Change to "title"', (d) => d.classes.head.font === "title", "... replacing it");
 
 const ex = await open(fixture("expr-error.lumi.json"));
 expect(ex, /^unexpected character '}'$/, rangeOf(ex.text, '"level * }"', { sub: "}" }), ERROR,
@@ -163,8 +163,8 @@ expect(ex, /^unknown operator '&&'$/, rangeOf(ex.text, '"level && 1"', { sub: "&
   "an unknown operator is marked on the operator");
 const cso = expect(ex, /^unknown function 'cso'$/, rangeOf(ex.text, '"cso(level)"', { sub: "cso" }), ERROR,
   "an unknown function is marked on its name");
-await expectFix(ex, cso, "Change to 'cos'", (d) => d.root.children[2].h.expr === "cos(level)", "... did-you-mean");
-expect(ex, /bound 'h' expression references 'i'/, rangeOf(ex.text, '"i * 4"', { sub: "i" }), ERROR,
+await expectFix(ex, cso, "Change to 'cos'", (d) => d.root.children[2].height.expr === "cos(level)", "... did-you-mean");
+expect(ex, /bound 'height' expression references 'i'/, rangeOf(ex.text, '"i * 4"', { sub: "i" }), ERROR,
   "`i` outside a repeat is marked on the `i`");
 expect(ex, /^unexpected character '}'$/, rangeOf(ex.text, '"8vw + }"', { sub: "}" }), ERROR,
   "a points expression's error is marked at the typed offset, not the desugared one");
@@ -175,7 +175,7 @@ const namesUri = new URL("fixtures/expr-names.lumi.json", import.meta.url).href;
 const names = await open(fixture("expr-names.lumi.json"), namesUri);
 const levl = expect(names, /^no state key or repeat binding named 'levl'$/, rangeOf(names.text, '"levl * 2"', { sub: "levl" }), WARNING,
   "an expression name the sibling state file lacks is marked on the name");
-await expectFix(names, levl, "Change to 'level'", (d) => d.root.children[0].h.expr === "level * 2", "... did-you-mean");
+await expectFix(names, levl, "Change to 'level'", (d) => d.root.children[0].height.expr === "level * 2", "... did-you-mean");
 const tmep = expect(names, /^no state key or repeat binding named 'tmep'$/, rangeOf(names.text, '"tmep"', { sub: "tmep" }), WARNING,
   "a `$` key the state lacks is marked on the key");
 await expectFix(names, tmep, "Change to 'temp'", (d) => d.root.children[1].text.$ === "temp", "... did-you-mean");
@@ -188,10 +188,10 @@ ok(told.diagnostics.some((d) => /'levl'/.test(d.message)), "... until the editor
 
 const faint = await open(fixture("contrast.lumi.json"));
 expect(faint, /^'on_accent' text on 'accent_container' reads at Lc [\d.]+ in \w+ \w+, under the model's floor of 60$/,
-  rangeOf(faint.text, '"s": "alarm"', { sub: '"alarm"' }), WARNING, "text below the theme model's APCA floor is marked on its style");
+  rangeOf(faint.text, '"class": "alarm"', { sub: '"alarm"' }), WARNING, "text below the theme model's APCA floor is marked on its style");
 ok(faint.diagnostics.length === 1, "... and on_accent on accent, a pair the model derives, is not");
 
-const syntax = await open('{\n  "lumilang": 1,\n  "id": "x",\n  "root": { "t": "box", }\n}\n');
+const syntax = await open('{\n  "lumilang": 1,\n  "id": "x",\n  "root": { "type": "box", }\n}\n');
 ok(syntax.diagnostics.length > 0 && syntax.diagnostics.every((x) => x.source === "json")
   && syntax.diagnostics[0].range.start.line === 3,
   `a JSON syntax error is reported at its own line, lumilangcheck not run (${JSON.stringify(syntax.diagnostics.map((x) => x.range.start))})`);
@@ -229,18 +229,18 @@ const inLabel = await completeAt(comp, '"label",', 8);
 ok(inLabel.includes("text") && !inLabel.includes("value"), `inside a label: its properties, not a bar's (${inLabel.length} offered)`);
 const inBar = await completeAt(comp, '"bar",', 6);
 ok(inBar.includes("value") && !inBar.includes("text"), "inside a bar: `value`, not `text`");
-const tValue = await completeAt(comp, '"t": "', 6);
+const tValue = await completeAt(comp, '"type": "', 9);
 ok(["\"box\"", "\"label\"", "\"arc\"", "\"repeat\""].every((v) => tValue.includes(v)),
-  `the value of \`t\` offers the node types (${tValue.join(" ")})`);
+  `the value of \`type\` offers the node types (${tValue.join(" ")})`);
 
 const refs = await tell(await open(fixture("complete-refs.lumi.json")), { state: { level: 1, temp: 2 } });
-const sNames = await completeAt(refs, '"s": "', 6);
-ok(same(sNames, ['"alpha"', '"beta"']), `in \`s\`: the document's style names (${sNames.join(" ")})`);
+const sNames = await completeAt(refs, '"class": "', 10);
+ok(same(sNames, ['"alpha"', '"beta"']), `in \`class\`: the document's class names (${sNames.join(" ")})`);
 const keys = await completeAt(refs, '"$": ""', 6);
 ok(same(keys, ['"level"', '"temp"']), `in \`$\`: the state's keys (${keys.join(" ")})`);
 const ids = await completeAt(refs, '"from": "', 9);
 ok(["\"solar\"", "\"house\"", "\"wire\""].every((v) => ids.includes(v)), `in a route end: the document's ids (${ids.join(" ")})`);
-const curves = await ask("textDocument/completion", refs, { position: pos(refs.text, refs.text.indexOf('"curve": "') + 10) });
+const curves = await ask("textDocument/completion", refs, { position: pos(refs.text, refs.text.indexOf('"timing_function": "') + 20) });
 const bounceItem = (Array.isArray(curves) ? curves : curves.items).find((i) => i.label === '"bounce"');
 ok(/data:image\/svg\+xml;base64,/.test(bounceItem?.documentation?.value || ""), "an ease curve's completion item carries its plot");
 
@@ -266,15 +266,15 @@ ok(/\*\*ease_out\*\* · 250 ms/.test(curve) && /<polyline points="8\.0,66\.0 /.t
   "hover on an ease curve: its name, the binding's duration, a plot from (0,0) to (1,1)");
 const follow = await hoverAt('"follow"');
 ok(/at most 1000 ms/.test(follow) && /`follow` role/.test(follow) && svgIn(follow), "hover on `follow`: motion.json's follow role, with its plot");
-const transition = await hoverAt('"transition"');
-ok(/180 ms · the `state` role/.test(transition) && transition.includes("SPEC 9"), "hover on `transition`: the state role's timing beside the schema's words");
-const warnTok = await hoverAt('"surface2"');
-ok(/\*\*surface2\*\* in hearth/.test(warnTok) && warnTok.includes("**dark** `#312821`") && /light `#[0-9a-f]{6}`/.test(warnTok)
+const transition = await hoverAt('"transition_property"');
+ok(/180 ms · the `state` role/.test(transition) && transition.includes("SPEC 9"), "hover on `transition_property`: the state role's timing beside the schema's words");
+const warnTok = await hoverAt('"surface_2"');
+ok(/\*\*surface_2\*\* in hearth/.test(warnTok) && warnTok.includes("**dark** `#312821`") && /light `#[0-9a-f]{6}`/.test(warnTok)
   && /night `#[0-9a-f]{6}`/.test(warnTok), "hover on a colour token: its value in dark (the page's mode, bold), light and night");
 const hexTok = await hoverAt('"#ff8800"');
 ok(hexTok.includes("`#ff8800` in every theme") && /fill="#ff8800"/.test(svgIn(hexTok)), "hover on a hex colour: its swatch");
-const style = await hoverAt('"s": "card"', 7);
-ok(/\*\*style `card`\*\*/.test(style) && style.includes("- `bg`: surface2") && style.includes("`#312821`") && style.includes('- `radius`: "2mm"'),
+const style = await hoverAt('"class": "card"', 11);
+ok(/\*\*class `card`\*\*/.test(style) && style.includes("- `background_color`: surface_2") && style.includes("`#312821`") && style.includes('- `border_radius`: "2mm"'),
   "hover on a style reference: its properties, colours with swatches");
 const angle = await hoverAt('"angle": 90', 10);
 ok(/\*\*90°\*\*, clockwise from three o'clock/.test(angle) && /L40\.0 70\.0/.test(svgIn(angle)), "hover on an angle: 90° drawn pointing down");
@@ -294,8 +294,8 @@ ok(inExpr.includes("**level** = `42`"), "hover on an expression name: its curren
 const tokens = (await import("./tokens.js")).default;
 const colours = await ask("textDocument/documentColor", hov);
 const hex = (c) => `#${[c.red, c.green, c.blue].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")}`;
-const bg = colours.find((c) => same(c.range, rangeOf(hov.text, '"surface2"')));
-ok(colours.length === 3 && bg && hex(bg.color) === tokens.themes.hearth.dark.surface2,
+const bg = colours.find((c) => same(c.range, rangeOf(hov.text, '"surface_2"')));
+ok(colours.length === 3 && bg && hex(bg.color) === tokens.themes.hearth.dark.surface_2,
   `documentColor: every colour value, a token resolved in the page's theme (${colours.length}, ${bg && hex(bg.color)})`);
 
 /* ------------------------------------------------------------ symbols --- */
@@ -325,14 +325,14 @@ ok(xSyn.diagnostics.length === 1 && xSyn.diagnostics[0].source === "xml" && same
 const xClean = await openXml(jsonToXml(JSON.parse(readFileSync(`${EXAMPLES}heatpump/heatpump.lumi.json`, "utf8"))));
 ok(xClean.diagnostics.filter((x) => x.severity === ERROR).length === 0, "XML: a worked example converts with no error");
 
-const xComp = await openXml('<lumilang version="1" id="c">\n  <col>\n    <label overflow="" class="" />\n    <\n  </col>\n  <styles><style name="card"/></styles>\n</lumilang>\n');
+const xComp = await openXml('<lumilang version="1" id="c">\n  <col>\n    <label text_overflow="" class="" />\n    <\n  </col>\n  <classes><class name="card"/></classes>\n</lumilang>\n');
 const xAt = async (needle, shift) => completeAt(xComp, needle, shift);
 const xAttrs = await xAt("<label ", 7);
-ok(xAttrs.includes("text") && xAttrs.includes("class") && !xAttrs.includes("value") && !xAttrs.includes("t"),
+ok(xAttrs.includes("text") && xAttrs.includes("class") && !xAttrs.includes("value") && !xAttrs.includes("type"),
   `XML: completion in a start tag offers that node's attributes (${xAttrs.length} offered)`);
 const xTags = await xAt("    <\n", 5);
 ok(["box", "label", "repeat"].every((t) => xTags.includes(t)), `XML: completion after < offers the node elements (${xTags.slice(0, 5).join(" ")}…)`);
-const xEnum = await xAt('overflow="', 10);
+const xEnum = await xAt('text_overflow="', 15);
 ok(["ellipsis", "clip", "wrap"].every((v) => xEnum.includes(v)), `XML: completion in an attribute value offers its enum (${xEnum.join(" ")})`);
 const xClass = await xAt('class="', 7);
 ok(xClass.includes("card"), `XML: completion in class offers the document's styles (${xClass.join(" ")})`);
@@ -340,12 +340,12 @@ ok(xClass.includes("card"), `XML: completion in class offers the document's styl
 const xHov = await tell(await openXml(jsonToXml(JSON.parse(hov.text))), { state: { level: 42 }, board: { dpi: 254 }, theme: { dir: "hearth", mode: "dark" } });
 const xHoverAt = async (needle, shift = 1) => (await ask("textDocument/hover", xHov, { position: pos(xHov.text, xHov.text.indexOf(needle) + shift) }))?.contents.value || "";
 ok((await xHoverAt("ease_out")) === (await hoverAt('"ease_out"')), "XML: hover on a value is the JSON server's own (a curve)");
-ok((await xHoverAt("surface2")) === (await hoverAt('"surface2"')), "XML: ... and a colour token");
+ok((await xHoverAt("surface_2")) === (await hoverAt('"surface_2"')), "XML: ... and a colour token");
 const xStill = await ask("textDocument/hover", xComp, { position: pos(xComp.text, xComp.text.indexOf("<label") + 2) });
-ok(/<label>/.test(xStill?.contents.value || "") && /`overflow`/.test(xStill?.contents.value || "") && !/`value`/.test(xStill?.contents.value || ""),
+ok(/<label>/.test(xStill?.contents.value || "") && /`text_overflow`/.test(xStill?.contents.value || "") && !/`value`/.test(xStill?.contents.value || ""),
   "XML: hover on an element name lists the attributes that node kind takes");
 const xColours = await ask("textDocument/documentColor", xHov);
-ok(xColours.some((c) => same(c.range, rangeOf(xHov.text, "surface2"))), "XML: colour swatches sit on the attribute value");
+ok(xColours.some((c) => same(c.range, rangeOf(xHov.text, "surface_2"))), "XML: colour swatches sit on the attribute value");
 const xSyms = await ask("textDocument/documentSymbol", await openXml(xmlOf("duplicate-id.lumi.json")));
 ok(tree(xSyms) === "box(a() a())", `XML: symbols are the same node tree: ${tree(xSyms)}`);
 
@@ -353,47 +353,47 @@ ok(tree(xSyms) === "box(a() a())", `XML: symbols are the same node tree: ${tree(
 
 const inl = await open(fixture("inline-style.lumi.json"));
 expect(inl, /"middle" is not one of start, center, end/, rangeOf(inl.text, '"middle"'), ERROR, "a bad value inside a node's style is marked on it");
-const arcy = await open('{\n  "lumilang": 1,\n  "id": "a",\n  "root": { "t": "box", "style": { "arc_from": 10 } }\n}\n');
-expect(arcy, /`arc_from` without `arc_to`/, rangeOf(arcy.text, '{ "arc_from": 10 }'), WARNING, "a class finding on an inline style is marked on the style, no path");
-const inStyle = await completeAt(inl, '"bg": "accent"', 2);
-ok(inStyle.includes("radius") && inStyle.includes("when") && !inStyle.includes("text"), `completion inside style offers a class's keys (${inStyle.length} offered)`);
+const arcy = await open('{\n  "lumilang": 1,\n  "id": "a",\n  "root": { "type": "box", "style": { "from": 10 } }\n}\n');
+expect(arcy, /`from` without `to`/, rangeOf(arcy.text, '{ "from": 10 }'), WARNING, "a class finding on an inline style is marked on the style, no path");
+const inStyle = await completeAt(inl, '"background_color": "accent"', 2);
+ok(inStyle.includes("border_radius") && inStyle.includes("when") && !inStyle.includes("text"), `completion inside style offers a class's keys (${inStyle.length} offered)`);
 const alignIn = await completeAt(inl, '"middle"', 1);
 ok(["\"start\"", "\"center\"", "\"end\""].every((v) => alignIn.includes(v)), `... and a style key's values (${alignIn.join(" ")})`);
 const hoverIn = async (doc, needle, shift) => (await ask("textDocument/hover", doc, { position: pos(doc.text, doc.text.indexOf(needle) + shift) }))?.contents.value || "";
-const styleKey = await hoverIn(inl, '"style": { "bg": "accent"', 2);
-ok(/nameless class/.test(styleKey) && /\*\*style `inline`\*\*/.test(styleKey) && styleKey.includes("- `bg`: accent"), "hover on `style`: the schema's words and its body");
+const styleKey = await hoverIn(inl, '"style": { "background_color": "accent"', 2);
+ok(/nameless class/.test(styleKey) && /\*\*class `inline`\*\*/.test(styleKey) && styleKey.includes("- `background_color`: accent"), "hover on `style`: the schema's words and its body");
 ok(/\*\*accent\*\*/.test(await hoverIn(inl, '"accent"', 2)), "hover on a colour inside style: the token");
 const actionsAt = async (doc, needle, shift) => (await ask("textDocument/codeAction", doc,
   { range: { start: pos(doc.text, doc.text.indexOf(needle) + shift), end: pos(doc.text, doc.text.indexOf(needle) + shift) }, context: { diagnostics: [] } })) || [];
 const run = (doc, list, title) => { const a = list.find((x) => x.title === title); return a && applied(doc.text, a.edit.changes[doc.uri]); };
 const inlined = run(inl, await actionsAt(inl, '"once"]', 2), "Inline single-use style 'once'");
 const ij = inlined && JSON.parse(inlined);
-ok(!!ij && !("once" in ij.styles) && ij.root.children[0].s === "card" && same(ij.root.children[0].style, { bg: "surface3", radius: "2mm" }),
+ok(!!ij && !("once" in ij.classes) && ij.root.children[0].class === "card" && same(ij.root.children[0].style, { background_color: "surface_3", border_radius: "2mm" }),
   "quick fix: inline a single-use style into the node's style, the class removed");
 ok(!(await actionsAt(inl, '"card", "once"', 2)).some((a) => /Inline/.test(a.title)), "... not offered for a class used twice");
 const extracted = run(inl, await actionsAt(inl, '"ok"', 2), "Extract inline style to class 'box'");
 const ej = extracted && JSON.parse(extracted);
-ok(!!ej && ej.root.children[2].s === "box" && !("style" in ej.root.children[2]) && same(ej.styles.box, { bg: "ok" }),
+ok(!!ej && ej.root.children[2].class === "box" && !("style" in ej.root.children[2]) && same(ej.classes.box, { background_color: "ok" }),
   "quick fix: extract a style into a new class the node names");
 const extracted2 = run(inl, await actionsAt(inl, '"accent"', 2), "Extract inline style to class 'box'");
 const ej2 = extracted2 && JSON.parse(extracted2);
-ok(!!ej2 && same(ej2.root.children[1].s, ["card", "box"]) && !("style" in ej2.root.children[1]), "... appended last to an existing `s`");
+ok(!!ej2 && same(ej2.root.children[1].class, ["card", "box"]) && !("style" in ej2.root.children[1]), "... appended last to an existing `class`");
 
 const xInl = await openXml(jsonToXml(JSON.parse(inl.text)));
 expect(xInl, /"middle" is not one of/, rangeOf(xInl.text, "middle"), ERROR, "XML: a bad value inside style=\"...\" is marked on it");
-const xNames = await completeAt(xInl, "bg: accent", 0);
-ok(xNames.includes("radius") && xNames.includes("when") && !xNames.includes("text"), `XML: completion at a style declaration offers a class's keys (${xNames.length})`);
+const xNames = await completeAt(xInl, "background_color: accent", 0);
+ok(xNames.includes("border_radius") && xNames.includes("when") && !xNames.includes("text"), `XML: completion at a style declaration offers a class's keys (${xNames.length})`);
 const xVals = await completeAt(xInl, "middle", 0);
 ok(["start", "center", "end"].every((v) => xVals.includes(v)), `XML: ... and after its colon, the key's values (${xVals.join(" ")})`);
 ok(/\*\*accent\*\*/.test(await hoverIn(xInl, "accent;", 1)), "XML: hover on a value inside style is the JSON server's");
 const xIn = run(xInl, await actionsAt(xInl, "once", 1), "Inline single-use style 'once'");
 const xij = xIn && xmlToJson(xIn).json;
-ok(!!xij && !("once" in xij.styles) && xij.root.children[0].s === "card" && same(xij.root.children[0].style, { bg: "surface3", radius: "2mm" }),
+ok(!!xij && !("once" in xij.classes) && xij.root.children[0].class === "card" && same(xij.root.children[0].style, { background_color: "surface_3", border_radius: "2mm" }),
   "XML: inline a single-use style, and the XML still converts");
-const xOut = run(xInl, await actionsAt(xInl, "bg: ok", 1), "Extract inline style to class 'box'");
+const xOut = run(xInl, await actionsAt(xInl, "background_color: ok", 1), "Extract inline style to class 'box'");
 const xej = xOut && xmlToJson(xOut).json;
-ok(!!xej && xej.root.children[2].s === "box" && !("style" in xej.root.children[2]) && same(xej.styles.box, { bg: "ok" }),
-  "XML: extract a style into <styles>, and the XML still converts");
+ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.children[2]) && same(xej.classes.box, { background_color: "ok" }),
+  "XML: extract a style into <classes>, and the XML still converts");
 
 conn.dispose();
 child.kill();

@@ -1,14 +1,14 @@
 {
   "lumilang": 1,
   "id": "unknown_style",
-  "styles": {
+  "classes": {
     "title": { "font": "title" }
   },
   "root": {
-    "t": "col",
+    "type": "col",
     "children": [
-      { "t": "label", "s": "title", "text": "one" },
-      { "t": "label", "s": "titel", "text": "two" }
+      { "type": "label", "class": "title", "text": "one" },
+      { "type": "label", "class": "titel", "text": "two" }
     ]
   }
 }

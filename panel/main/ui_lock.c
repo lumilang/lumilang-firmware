@@ -76,12 +76,12 @@ static const char *TAG = "ui.lock";
  * arriving as a suggestion. */
 static const char DOC[] =
     "{\"lumilang\":1,\"id\":\"lock\","
-    "\"styles\":{"
-      "\"clock\":{\"font\":\"xl\",\"color\":\"fg\"},"
-      "\"sub\":{\"font\":\"sm\",\"color\":\"muted\"},"
-      "\"hint\":{\"font\":\"xs\",\"color\":\"muted\"},"
-      "\"face\":{\"bg\":\"bg\"},"
-      "\"go\":{\"bg\":\"surface\",\"radius\":\"1.5mm\",\"color\":\"fg\"}},"
+    "\"classes\":{"
+      "\"clock\":{\"font\":\"title\",\"color\":\"fg\"},"
+      "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
+      "\"hint\":{\"font\":\"caption\",\"color\":\"muted\"},"
+      "\"face\":{\"background_color\":\"bg\"},"
+      "\"go\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\",\"color\":\"fg\"}},"
     /* The root is structure, and the face inside it is the target. That is
      * one node more than "the root is the button", and it is what lets the
      * face be pulled in on a round panel: the corners of a circle are not
@@ -99,24 +99,24 @@ static const char DOC[] =
      *
      * The body carries it rather than the face, because there are two things
      * inside the circle now and they have to be inset together. */
-    "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\","
+    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
       "\"justify\":\"center\",\"align\":\"center\",\"children\":["
-      "{\"t\":\"col\",\"id\":\"lock_body\",\"w\":\"fill\",\"h\":\"fill\","
-       "\"when\":{\"round\":{\"w\":\"70%\",\"h\":\"70%\"}},"
+      "{\"type\":\"col\",\"id\":\"lock_body\",\"width\":\"fill\",\"height\":\"fill\","
+       "\"when\":{\"round\":{\"width\":\"70%\",\"height\":\"70%\"}},"
        "\"gap\":\"2mm\",\"children\":["
-      "{\"t\":\"button\",\"id\":\"lock_face\",\"w\":\"fill\","
-      "\"h\":\"fill\","
-      "\"s\":\"face\",\"pad\":\"1mm\","
+      "{\"type\":\"button\",\"id\":\"lock_face\",\"width\":\"fill\","
+      "\"height\":\"fill\","
+      "\"class\":\"face\",\"padding\":\"1mm\","
       "\"on\":{\"tap\":{\"emit\":\"" V_UNLOCK "\"}},\"children\":["
-      /* `center` rather than `between`, because this column has two children
+      /* `center` rather than `space_between`, because this column has two children
        * now and not three: with the network row moved out from under it,
-       * `between` would pin the hint to the top of the face and the clock to
+       * `space_between` would pin the hint to the top of the face and the clock to
        * the bottom of it and leave the middle - the part of a lock screen a
        * person actually looks at - empty. */
-      "{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"justify\":\"center\","
+      "{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"justify\":\"center\","
        "\"align\":\"center\",\"gap\":\"1mm\",\"children\":["
-        "{\"t\":\"label\",\"id\":\"lock_hint\",\"text\":\"touch to unlock\","
-         "\"s\":\"hint\",\"w\":\"fill\",\"text_align\":\"center\"},"
+        "{\"type\":\"label\",\"id\":\"lock_hint\",\"text\":\"touch to unlock\","
+         "\"class\":\"hint\",\"width\":\"fill\",\"text_align\":\"center\"},"
         /* `w: fill` and `text_align`, not `align: center` on the column.
          * This was written when `align` reached LVGL's per-item cross
          * placement and not its track placement, so a column of hugging
@@ -127,21 +127,21 @@ static const char DOC[] =
          * column and centre their own text say the same thing in a way the
          * renderer cannot read two ways, and changing it would move a screen
          * that is already right. */
-        "{\"t\":\"col\",\"w\":\"fill\",\"gap\":\"1mm\","
+        "{\"type\":\"col\",\"width\":\"fill\",\"gap\":\"1mm\","
          "\"children\":["
-          "{\"t\":\"label\",\"id\":\"lock_time\",\"text\":{\"$\":\"time\"},"
-           "\"s\":\"clock\",\"w\":\"fill\",\"text_align\":\"center\"},"
-          "{\"t\":\"label\",\"id\":\"lock_date\",\"text\":{\"$\":\"date\"},"
-           "\"s\":\"sub\",\"w\":\"fill\",\"text_align\":\"center\"}]}]}]},"
+          "{\"type\":\"label\",\"id\":\"lock_time\",\"text\":{\"$\":\"time\"},"
+           "\"class\":\"clock\",\"width\":\"fill\",\"text_align\":\"center\"},"
+          "{\"type\":\"label\",\"id\":\"lock_date\",\"text\":{\"$\":\"date\"},"
+           "\"class\":\"sub\",\"width\":\"fill\",\"text_align\":\"center\"}]}]}]},"
         /* Beside the face, not inside it, and 2 mm away from it - the body's
          * gap. Its own height is the 7 mm floor, so the face gets the whole
          * of the rest at every geometry and nothing here is a placement. */
-        "{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\",\"gap\":\"2mm\","
+        "{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\",\"gap\":\"2mm\","
          "\"children\":["
-          "{\"t\":\"label\",\"id\":\"lock_net\",\"text\":{\"$\":\"net\"},"
-           "\"s\":\"sub\",\"w\":\"fill\"},"
-          "{\"t\":\"button\",\"id\":\"lock_wifi\",\"w\":\"12mm\",\"h\":\"7mm\","
-           "\"s\":\"go\",\"text\":\"" LV_SYMBOL_WIFI "\","
+          "{\"type\":\"label\",\"id\":\"lock_net\",\"text\":{\"$\":\"net\"},"
+           "\"class\":\"sub\",\"width\":\"fill\"},"
+          "{\"type\":\"button\",\"id\":\"lock_wifi\",\"width\":\"12mm\",\"height\":\"7mm\","
+           "\"class\":\"go\",\"text\":\"" LV_SYMBOL_WIFI "\","
            "\"on\":{\"tap\":{\"emit\":\"" V_NETSETUP "\"}}}]}]}]}}";
 
 #define STATE_MAX 224

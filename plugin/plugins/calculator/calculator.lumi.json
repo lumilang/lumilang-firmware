@@ -1,90 +1,90 @@
 {
  "lumilang": 1,
  "id": "calculator",
- "styles": {
+ "classes": {
   "screen": {
-   "bg": "bg"
+   "background_color": "bg"
   },
   "readout": {
-   "font": "xl",
+   "font": "title",
    "color": "fg"
   },
   "key": {
-   "bg": "surface",
-   "radius": "0.9mm",
-   "font": "lg",
+   "background_color": "surface_1",
+   "border_radius": "0.9mm",
+   "font": "title",
    "color": "fg",
-   "min_w": "7mm",
-   "min_h": "7mm"
+   "min_width": "7mm",
+   "min_height": "7mm"
   },
   "op": {
-   "bg": "surface",
-   "radius": "0.9mm",
-   "font": "lg",
+   "background_color": "surface_1",
+   "border_radius": "0.9mm",
+   "font": "title",
    "color": "accent",
-   "min_w": "7mm",
-   "min_h": "7mm"
+   "min_width": "7mm",
+   "min_height": "7mm"
   },
   "clear": {
-   "bg": "surface",
-   "radius": "0.9mm",
-   "font": "lg",
+   "background_color": "surface_1",
+   "border_radius": "0.9mm",
+   "font": "title",
    "color": "warn",
-   "min_w": "7mm",
-   "min_h": "7mm"
+   "min_width": "7mm",
+   "min_height": "7mm"
   }
  },
  "root": {
-  "t": "col",
-  "w": "fill",
-  "h": "fill",
-  "s": "screen",
+  "type": "col",
+  "width": "fill",
+  "height": "fill",
+  "class": "screen",
   "align": "center",
   "justify": "center",
   "children": [
    {
-    "t": "col",
+    "type": "col",
     "id": "calc_body",
-    "w": "fill",
-    "h": "fill",
+    "width": "fill",
+    "height": "fill",
     "gap": "1mm",
-    "pad": "0.4mm",
+    "padding": "0.4mm",
     "children": [
      {
-      "t": "row",
-      "w": "fill",
-      "h": "hug",
+      "type": "row",
+      "width": "fill",
+      "height": "hug",
       "align": "center",
       "gap": "2mm",
       "children": [
        {
-        "t": "label",
+        "type": "label",
         "id": "calc_readout",
         "text": {
          "$": "readout"
         },
-        "s": "readout",
-        "w": "hug"
+        "class": "readout",
+        "width": "hug"
        },
        {
-        "t": "spacer",
-        "w": "fill"
+        "type": "spacer",
+        "width": "fill"
        }
       ]
      },
      {
-      "t": "row",
+      "type": "row",
       "id": "calc_keys",
-      "w": "fill",
-      "h": "fill",
+      "width": "fill",
+      "height": "fill",
       "gap": "2mm",
       "scroll": "y",
-      "cols": 4,
+      "columns": 4,
       "children": [
        {
-        "t": "button",
+        "type": "button",
         "id": "k7",
-        "s": "key",
+        "class": "key",
         "text": "7",
         "on": {
          "tap": {
@@ -93,9 +93,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "k8",
-        "s": "key",
+        "class": "key",
         "text": "8",
         "on": {
          "tap": {
@@ -104,9 +104,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "k9",
-        "s": "key",
+        "class": "key",
         "text": "9",
         "on": {
          "tap": {
@@ -115,9 +115,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "kdiv",
-        "s": "op",
+        "class": "op",
         "text": "/",
         "on": {
          "tap": {
@@ -126,9 +126,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "k4",
-        "s": "key",
+        "class": "key",
         "text": "4",
         "on": {
          "tap": {
@@ -137,9 +137,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "k5",
-        "s": "key",
+        "class": "key",
         "text": "5",
         "on": {
          "tap": {
@@ -148,9 +148,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "k6",
-        "s": "key",
+        "class": "key",
         "text": "6",
         "on": {
          "tap": {
@@ -159,9 +159,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "kmul",
-        "s": "op",
+        "class": "op",
         "text": "*",
         "on": {
          "tap": {
@@ -170,9 +170,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "k1",
-        "s": "key",
+        "class": "key",
         "text": "1",
         "on": {
          "tap": {
@@ -181,9 +181,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "k2",
-        "s": "key",
+        "class": "key",
         "text": "2",
         "on": {
          "tap": {
@@ -192,9 +192,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "k3",
-        "s": "key",
+        "class": "key",
         "text": "3",
         "on": {
          "tap": {
@@ -203,9 +203,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "ksub",
-        "s": "op",
+        "class": "op",
         "text": "-",
         "on": {
          "tap": {
@@ -214,9 +214,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "k0",
-        "s": "key",
+        "class": "key",
         "text": "0",
         "on": {
          "tap": {
@@ -225,9 +225,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "kclear",
-        "s": "clear",
+        "class": "clear",
         "text": "C",
         "on": {
          "tap": {
@@ -236,9 +236,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "keq",
-        "s": "op",
+        "class": "op",
         "text": "=",
         "on": {
          "tap": {
@@ -247,9 +247,9 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "kadd",
-        "s": "op",
+        "class": "op",
         "text": "+",
         "on": {
          "tap": {
@@ -262,8 +262,8 @@
     ],
     "when": {
      "round": {
-      "w": "70%",
-      "h": "70%"
+      "width": "70%",
+      "height": "70%"
      }
     }
    }

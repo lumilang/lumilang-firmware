@@ -40,21 +40,21 @@ static const char *TAG = "ui.clock";
  * different state, and SPEC.md section 9's determinism rule still holds. */
 static const char DOC[] =
     "{\"lumilang\":1,\"id\":\"clock\","
-    "\"styles\":{"
-      "\"clock\":{\"font\":\"xl\",\"color\":\"fg\"},"
-      "\"sub\":{\"font\":\"sm\",\"color\":\"muted\"},"
-      /* `on_accent` and not `bg`. The two are near-black in a dark theme and
+    "\"classes\":{"
+      "\"clock\":{\"font\":\"title\",\"color\":\"fg\"},"
+      "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
+      /* `on_accent` and not `background_color`. The two are near-black in a dark theme and
        * the difference is invisible in a screenshot, but only one of them is
        * *chosen* against the accent: lumilang_theme.c decides `on_accent` per
        * direction, mode and display so that `on_accent/accent` clears the
-       * floor the theme states for it, and `bg` is the ground a page is
-       * painted on and is graded against `fg` and `muted`. Naming `bg` here
+       * floor the theme states for it, and `background_color` is the ground a page is
+       * painted on and is graded against `fg` and `muted`. Naming `background_color` here
        * asked for a foreground on a surface it does not belong to, and it
        * measured Lc 66.6 against a floor of 75 - a whole class of primary
        * button that was legible against the hard-coded tokens this predates
        * and is not against Hearth's. UI-11. */
-      "\"go\":{\"bg\":\"accent\",\"radius\":\"1.5mm\",\"color\":\"on_accent\"},"
-      "\"alt\":{\"bg\":\"surface\",\"radius\":\"1.5mm\",\"color\":\"fg\"}},"
+      "\"go\":{\"background_color\":\"accent\",\"border_radius\":\"1.5mm\",\"color\":\"on_accent\"},"
+      "\"alt\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\",\"color\":\"fg\"}},"
     /* The extra inset on a round panel is the inscribed square: about 70% of
      * the diameter is the budget, not the bounding box, and the two buttons
      * along the bottom are exactly what falls off the curve without it.
@@ -84,29 +84,29 @@ static const char DOC[] =
      * in particular: lumilang.c keeps a scrolling view's offset by id across a
      * re-render, and this one re-renders every second, so without it a person
      * reaching for Lock would be scrolled back to the top a tick later. */
-    "\"root\":{\"t\":\"col\",\"w\":\"fill\",\"h\":\"fill\",\"pad\":\"1mm\","
+    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"1mm\","
       "\"justify\":\"center\",\"align\":\"center\",\"children\":["
-      "{\"t\":\"col\",\"id\":\"clk_body\",\"w\":\"fill\",\"h\":\"fill\","
-      "\"when\":{\"round\":{\"w\":\"70%\",\"h\":\"70%\"}},\"scroll\":\"y\","
+      "{\"type\":\"col\",\"id\":\"clk_body\",\"width\":\"fill\",\"height\":\"fill\","
+      "\"when\":{\"round\":{\"width\":\"70%\",\"height\":\"70%\"}},\"scroll\":\"y\","
       "\"gap\":\"1mm\",\"align\":\"center\",\"children\":["
-      "{\"t\":\"label\",\"id\":\"clk_time\",\"text\":{\"$\":\"time\"},"
-       "\"s\":\"clock\"},"
-      "{\"t\":\"label\",\"id\":\"clk_ver\",\"text\":{\"$\":\"ver\"},"
-       "\"s\":\"sub\"},"
-      "{\"t\":\"spacer\"},"
-      "{\"t\":\"label\",\"id\":\"clk_msg\",\"text\":{\"$\":\"msg\"},"
-       "\"s\":\"sub\",\"w\":\"fill\",\"lines\":2,\"text_align\":\"center\"},"
-      "{\"t\":\"bar\",\"id\":\"clk_bar\",\"w\":\"fill\",\"h\":8,"
+      "{\"type\":\"label\",\"id\":\"clk_time\",\"text\":{\"$\":\"time\"},"
+       "\"class\":\"clock\"},"
+      "{\"type\":\"label\",\"id\":\"clk_ver\",\"text\":{\"$\":\"ver\"},"
+       "\"class\":\"sub\"},"
+      "{\"type\":\"spacer\"},"
+      "{\"type\":\"label\",\"id\":\"clk_msg\",\"text\":{\"$\":\"msg\"},"
+       "\"class\":\"sub\",\"width\":\"fill\",\"max_lines\":2,\"text_align\":\"center\"},"
+      "{\"type\":\"bar\",\"id\":\"clk_bar\",\"width\":\"fill\",\"height\":8,"
        "\"hidden\":{\"$\":\"shown\",\"eq\":0},"
        "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}},"
-      "{\"t\":\"spacer\"},"
-      "{\"t\":\"row\",\"w\":\"fill\",\"gap\":\"2mm\",\"children\":["
-        "{\"t\":\"button\",\"id\":\"clk_update\",\"w\":\"fill\",\"h\":\"7mm\","
-         "\"s\":\"go\",\"text\":\"" LV_SYMBOL_DOWNLOAD "  Update\","
+      "{\"type\":\"spacer\"},"
+      "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"2mm\",\"children\":["
+        "{\"type\":\"button\",\"id\":\"clk_update\",\"width\":\"fill\",\"height\":\"7mm\","
+         "\"class\":\"go\",\"text\":\"" LV_SYMBOL_DOWNLOAD "  Update\","
          "\"disabled\":{\"$\":\"busy\",\"eq\":1},"
          "\"on\":{\"tap\":{\"emit\":\"" V_UPDATE "\"}}},"
-        "{\"t\":\"button\",\"id\":\"clk_lock\",\"w\":\"fill\",\"h\":\"7mm\","
-         "\"s\":\"alt\",\"text\":\"" LV_SYMBOL_EYE_CLOSE "  Lock\","
+        "{\"type\":\"button\",\"id\":\"clk_lock\",\"width\":\"fill\",\"height\":\"7mm\","
+         "\"class\":\"alt\",\"text\":\"" LV_SYMBOL_EYE_CLOSE "  Lock\","
          "\"on\":{\"tap\":{\"emit\":\"" V_LOCK "\"}}}]}]}]}}";
 
 #define STATE_MAX 256

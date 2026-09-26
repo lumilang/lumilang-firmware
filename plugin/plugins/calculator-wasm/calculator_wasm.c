@@ -116,11 +116,11 @@ static const cap_wasm_host_t HOSTS[] = {
  * LumiLang document because a panel that fails to parse its fallback has failed
  * twice. */
 static const char BROKEN_VIEW[] =
-    "{\"lumilang\":1,\"id\":\"calc_stopped\",\"root\":{\"t\":\"col\",\"w\":\"fill\","
-    "\"h\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
-    "{\"t\":\"label\",\"id\":\"calc_stopped_title\",\"text\":\"calculator stopped\","
-    "\"s\":\"big\"}]},"
-    "\"styles\":{\"big\":{\"font\":\"lg\",\"color\":\"muted\"}}}";
+    "{\"lumilang\":1,\"id\":\"calc_stopped\",\"root\":{\"type\":\"col\",\"width\":\"fill\","
+    "\"height\":\"fill\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"calc_stopped_title\",\"text\":\"calculator stopped\","
+    "\"class\":\"big\"}]},"
+    "\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"muted\"}}}";
 
 static bool ensure(void)
 {

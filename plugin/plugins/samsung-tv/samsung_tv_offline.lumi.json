@@ -1,48 +1,48 @@
 {
  "lumilang": 1,
  "id": "samsung_tv_offline",
- "styles": {
+ "classes": {
   "wake": {
-   "bg": "accent",
+   "background_color": "accent",
    "color": "on_accent",
-   "radius": 8,
-   "font": "lg"
+   "border_radius": 8,
+   "font": "title"
   },
   "status": {
    "color": "fg",
-   "font": "md"
+   "font": "body"
   },
   "note": {
    "color": "muted",
-   "font": "sm"
+   "font": "label"
   }
  },
  "root": {
-  "t": "col",
-  "w": "fill",
-  "h": "fill",
-  "pad": "0.4mm",
+  "type": "col",
+  "width": "fill",
+  "height": "fill",
+  "padding": "0.4mm",
   "gap": "2mm",
   "children": [
    {
-    "t": "row",
-    "w": "fill",
-    "h": "7mm",
+    "type": "row",
+    "width": "fill",
+    "height": "7mm",
     "gap": "2mm",
     "align": "center",
     "when": {
      "regular": {
-      "h": "9mm"
+      "height": "9mm"
      },
      "wide": {
-      "h": "12mm"
+      "height": "12mm"
      }
     },
     "children": [
      {
-      "t": "label",
+      "type": "label",
       "id": "status",
-      "s": "status",
+      "class": "status",
       "grow": 1,
       "text": {
        "$": "status"
@@ -51,41 +51,41 @@
     ]
    },
    {
-    "t": "col",
+    "type": "col",
     "id": "offline",
-    "w": "fill",
-    "h": "fill",
+    "width": "fill",
+    "height": "fill",
     "gap": "2mm",
     "children": [
      {
-      "t": "row",
-      "w": "fill",
-      "h": "9mm",
+      "type": "row",
+      "width": "fill",
+      "height": "9mm",
       "gap": "2mm",
       "when": {
        "regular": {
-        "h": "10mm"
+        "height": "10mm"
        },
        "wide": {
-        "h": "10mm"
+        "height": "10mm"
        }
       },
       "children": [
        {
-        "t": "button",
+        "type": "button",
         "id": "wake",
-        "s": "wake",
+        "class": "wake",
         "text": "Wake the TV",
         "on": {
          "tap": {
           "emit": "wake"
          }
         },
-        "min_w": "7mm",
-        "min_h": "7mm",
-        "w": "fill",
+        "min_width": "7mm",
+        "min_height": "7mm",
+        "width": "fill",
         "grow": 1,
-        "h": "fill",
+        "height": "fill",
         "when": {
          "regular": {},
          "wide": {}
@@ -96,20 +96,20 @@
         }
        },
        {
-        "t": "button",
+        "type": "button",
         "id": "search",
-        "s": "wake",
+        "class": "wake",
         "text": "Search again",
         "on": {
          "tap": {
           "emit": "search"
          }
         },
-        "min_w": "7mm",
-        "min_h": "7mm",
-        "w": "fill",
+        "min_width": "7mm",
+        "min_height": "7mm",
+        "width": "fill",
         "grow": 1,
-        "h": "fill",
+        "height": "fill",
         "when": {
          "regular": {},
          "wide": {}
@@ -118,10 +118,10 @@
       ]
      },
      {
-      "t": "label",
+      "type": "label",
       "id": "why",
-      "s": "note",
-      "w": "fill",
+      "class": "note",
+      "width": "fill",
       "text": {
        "$": "why"
       }

@@ -4,7 +4,7 @@
  *
  *     python3 panel/test/test_lumilang_repeat.py
  *
- * Proves: instance count, order, ids and per-instance `h` at build, no
+ * Proves: instance count, order, ids and per-instance `height` at build, no
  * widget for the repeat itself; the fast PATCH path per instance; `at`'s
  * offset from the box centre, polar and cartesian alike; a string binding's
  * per-instance text and tap verb. Harness shared
@@ -14,15 +14,15 @@
 
 #define POOL_TOTAL LVMOCK_POOL_TOTAL
 
-/* Three instances, one template: each slat's own `h` is `i == sel ? 80 :
+/* Three instances, one template: each slat's own `height` is `i == sel ? 80 :
  * 20` - a per-instance expr whose result depends on BOTH `i` (bound by
  * `repeat`) and `sel` (a named state binding), so the same document proves
  * both halves of UI-51's accepts at once. */
 static const char *DOC_REPEAT =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"repeat\",\"count\":3,\"children\":["
-      "{\"t\":\"box\",\"id\":\"slat\",\"w\":40,"
-      "\"h\":{\"expr\":\"i == sel ? 80 : 20\"}}]}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"repeat\",\"count\":3,\"children\":["
+      "{\"type\":\"box\",\"id\":\"slat\",\"width\":40,"
+      "\"height\":{\"expr\":\"i == sel ? 80 : 20\"}}]}]}}";
 #define S_SEL0 "{\"sel\":0}"
 /* Same `sel`, a state key the expr never reads changed - the "unrelated
  * change does not move them" half. */
@@ -160,8 +160,8 @@ static void a_repeat_instance_patches_independently_of_its_siblings(void)
  * screen that held them - the "teardown, document swap" half of UI-51's
  * own lifecycle requirement, alongside the build/patch checks above. */
 static const char *DOC_OTHER =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"label\",\"id\":\"solo\",\"text\":\"elsewhere\"}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"solo\",\"text\":\"elsewhere\"}]}}";
 
 static void a_repeat_document_tears_down_cleanly_when_swapped_for_another(void)
 {
@@ -202,13 +202,13 @@ static void a_repeat_document_tears_down_cleanly_when_swapped_for_another(void)
  * independently in Python and pinned here as plain numbers; each slat is
  * the rail minus its own. */
 static const char *DOC_WINDOW_BLINDS =
-    "{\"lumilang\":1,\"root\":{\"t\":\"box\",\"children\":["
-    "{\"t\":\"repeat\",\"count\":9,\"children\":["
-    "{\"t\":\"col\",\"w\":40,\"h\":\"fill\","
+    "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"children\":["
+    "{\"type\":\"repeat\",\"count\":9,\"children\":["
+    "{\"type\":\"col\",\"width\":40,\"height\":\"fill\","
       "\"gap\":0,\"children\":["
-      "{\"t\":\"box\",\"id\":\"top\",\"h\":{\"expr\":\"max(max(0, "
+      "{\"type\":\"box\",\"id\":\"top\",\"height\":{\"expr\":\"max(max(0, "
         "i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch)\"}},"
-      "{\"t\":\"box\",\"id\":\"slat\",\"h\":{\"expr\":\"max(edge0+9*pitch, 10) - round("
+      "{\"type\":\"box\",\"id\":\"slat\",\"height\":{\"expr\":\"max(edge0+9*pitch, 10) - round("
         "max(max(0, i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch))\"}}]}]}]}}";
 #define S_WB_A "{\"edge0\":-20,\"pitch\":10}"   /* rail 70 */
 #define S_WB_B "{\"edge0\":-60,\"pitch\":10}"   /* rail 30: squeezed */
@@ -279,12 +279,12 @@ static void window_blinds_nine_slats_full_lifecycle(void)
     }
 }
 
-/* An `h`-expr reading a repeat's `binding` name keeps reading this
+/* A `height`-expr reading a repeat's `binding` name keeps reading this
  * instance's slot on a patch, not the top-level state. @req UI-49 */
 static const char *DOC_REPEAT_BINDING =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"repeat\",\"count\":3,\"binding\":{\"lv\":{\"$\":\"levels\"}},"
-      "\"children\":[{\"t\":\"box\",\"id\":\"slat\",\"w\":40,\"h\":{\"expr\":\"lv * 2\"}}]}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"repeat\",\"count\":3,\"binding\":{\"lv\":{\"$\":\"levels\"}},"
+      "\"children\":[{\"type\":\"box\",\"id\":\"slat\",\"width\":40,\"height\":{\"expr\":\"lv * 2\"}}]}]}}";
 
 static void a_repeat_binding_name_in_h_survives_a_patch(void)
 {
@@ -309,10 +309,10 @@ static void a_repeat_binding_name_in_h_survives_a_patch(void)
 /* String arrays through repeat.binding: each label reads its own slot, and a
  * hidden bound to a binding re-resolves in its instance on a patch. */
 static const char *DOC_LABELS =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"repeat\",\"count\":3,\"binding\":{\"name\":{\"$\":\"labels\"},"
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"repeat\",\"count\":3,\"binding\":{\"name\":{\"$\":\"labels\"},"
       "\"off\":{\"$\":\"offs\"}},\"children\":["
-      "{\"t\":\"label\",\"id\":\"lbl\",\"text\":{\"$\":\"name\"},"
+      "{\"type\":\"label\",\"id\":\"lbl\",\"text\":{\"$\":\"name\"},"
       "\"hidden\":{\"$\":\"off\"}}]}]}}";
 
 static const char *text_of(lv_obj_t *scr, const char *id)
@@ -349,10 +349,10 @@ static void a_repeat_binding_supplies_each_instance_s_text(void)
 
 /* A verb per instance: the watch-launcher's shape, one template emitting eight verbs. */
 static const char *DOC_VERBS =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"box\",\"w\":\"fill\",\"h\":\"fill\",\"children\":["
-    "{\"t\":\"repeat\",\"count\":3,\"binding\":{\"verb\":{\"$\":\"verbs\"}},\"children\":["
-      "{\"t\":\"button\",\"id\":\"app\",\"text\":\"go\",\"w\":20,\"h\":20,"
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"box\",\"width\":\"fill\",\"height\":\"fill\",\"children\":["
+    "{\"type\":\"repeat\",\"count\":3,\"binding\":{\"verb\":{\"$\":\"verbs\"}},\"children\":["
+      "{\"type\":\"button\",\"id\":\"app\",\"text\":\"go\",\"width\":20,\"height\":20,"
       "\"at\":{\"radius\":40,\"angle\":{\"expr\":\"i*360/total\"}},"
       "\"on\":{\"tap\":{\"emit\":{\"$\":\"verb\"}}}}]}]}]}}";
 
@@ -395,10 +395,10 @@ static void a_repeat_binding_supplies_each_instance_s_tap_verb(void)
 
 /* Two children, twice: a0 b0 a1 b1 in the parent, and nothing for the repeat. */
 static const char *DOC_PAIRS =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"id\":\"host\",\"children\":["
-    "{\"t\":\"repeat\",\"count\":2,\"children\":["
-      "{\"t\":\"box\",\"id\":\"a\",\"w\":10,\"h\":10},"
-      "{\"t\":\"box\",\"id\":\"b\",\"w\":10,\"h\":10}]}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"id\":\"host\",\"children\":["
+    "{\"type\":\"repeat\",\"count\":2,\"children\":["
+      "{\"type\":\"box\",\"id\":\"a\",\"width\":10,\"height\":10},"
+      "{\"type\":\"box\",\"id\":\"b\",\"width\":10,\"height\":10}]}]}}";
 
 static void a_repeat_of_two_children_builds_pairs_in_place(void)
 {
@@ -426,12 +426,12 @@ static void a_repeat_of_two_children_builds_pairs_in_place(void)
 /* `at`: polar and cartesian name the same point; the offset is from the
  * content centre, inside the box's padding; a row does not place it. */
 static const char *DOC_AT =
-    "{\"lumilang\":1,\"root\":{\"t\":\"col\",\"children\":["
-    "{\"t\":\"box\",\"w\":120,\"h\":120,\"pad\":10,\"children\":["
-      "{\"t\":\"box\",\"id\":\"polar\",\"w\":8,\"h\":8,\"at\":{\"radius\":40,\"angle\":90}},"
-      "{\"t\":\"box\",\"id\":\"xy\",\"w\":8,\"h\":8,\"at\":[50,90]}]},"
-    "{\"t\":\"row\",\"children\":["
-      "{\"t\":\"box\",\"id\":\"inrow\",\"w\":8,\"h\":8,\"at\":[50,90]}]}]}}";
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"box\",\"width\":120,\"height\":120,\"padding\":10,\"children\":["
+      "{\"type\":\"box\",\"id\":\"polar\",\"width\":8,\"height\":8,\"at\":{\"radius\":40,\"angle\":90}},"
+      "{\"type\":\"box\",\"id\":\"xy\",\"width\":8,\"height\":8,\"at\":[50,90]}]},"
+    "{\"type\":\"row\",\"children\":["
+      "{\"type\":\"box\",\"id\":\"inrow\",\"width\":8,\"height\":8,\"at\":[50,90]}]}]}}";
 
 static void at_places_a_widget_from_its_box_centre(void)
 {

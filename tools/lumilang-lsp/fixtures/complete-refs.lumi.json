@@ -1,14 +1,14 @@
 {
   "lumilang": 1,
   "id": "complete_refs",
-  "styles": { "alpha": {}, "beta": {} },
+  "classes": { "alpha": {}, "beta": {} },
   "root": {
-    "t": "box",
+    "type": "box",
     "children": [
-      { "t": "label", "id": "solar", "s": "", "text": { "$": "" } },
-      { "t": "label", "id": "house", "text": "h" },
-      { "t": "line", "id": "wire", "route": { "from": "", "to": "house" } },
-      { "t": "bar", "value": { "$": "level", "ease": { "curve": "" } } }
+      { "type": "label", "id": "solar", "class": "", "text": { "$": "" } },
+      { "type": "label", "id": "house", "text": "h" },
+      { "type": "line", "id": "wire", "route": { "from": "", "to": "house" } },
+      { "type": "bar", "value": { "$": "level", "ease": { "timing_function": "" } } }
     ]
   }
 }
