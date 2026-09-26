@@ -982,8 +982,8 @@ static void a_redraw_deletes_first(void)
 }
 
 /* DEV-9's guarantee on the retry path. The screen has been deleted, the
- * replacement is refused, and the previous document goes back up from the text
- * lumilang.c kept on the system heap. What is on the glass is still the last
+ * replacement is refused, and the previous document goes back up from the parsed
+ * tree lumilang.c kept on the heap. What is on the glass is still the last
  * thing that worked - and the screen OBJECT is new, which is why the harness
  * reports `restored` separately from `rebuilt`. */
 static void a_refused_redraw_puts_the_previous_document_back(void)

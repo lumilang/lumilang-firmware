@@ -1314,6 +1314,12 @@
    "lines": 10,
    "words": 137
   },
+  "panel/main/lumilang.h::2456d29a7b": {
+   "file": "panel/main/lumilang.h",
+   "line": 354,
+   "lines": 37,
+   "words": 403
+  },
   "panel/main/lumilang.h::2547ba7e40": {
    "file": "panel/main/lumilang.h",
    "line": 192,
@@ -1331,12 +1337,6 @@
    "line": 322,
    "lines": 9,
    "words": 109
-  },
-  "panel/main/lumilang.h::70845729ca": {
-   "file": "panel/main/lumilang.h",
-   "line": 354,
-   "lines": 40,
-   "words": 433
   },
   "panel/main/lumilang.h::79d3ad393c": {
    "file": "panel/main/lumilang.h",
@@ -1388,7 +1388,7 @@
   },
   "panel/main/lumilang_style.inc::47db4f4c39": {
    "file": "panel/main/lumilang_style.inc",
-   "line": 249,
+   "line": 254,
    "lines": 22,
    "words": 187
   },
@@ -2708,7 +2708,7 @@
   },
   "panel/test/test_lumilang_action.c::1c43d3d5dd": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 685,
+   "line": 701,
    "lines": 9,
    "words": 111
   },
@@ -2720,19 +2720,19 @@
   },
   "panel/test/test_lumilang_action.c::6eb11d77fb": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 431,
+   "line": 447,
    "lines": 9,
    "words": 102
   },
   "panel/test/test_lumilang_action.c::7fc615d6b1": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 398,
+   "line": 414,
    "lines": 7,
    "words": 101
   },
   "panel/test/test_lumilang_action.c::b40cf91ccf": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 565,
+   "line": 581,
    "lines": 9,
    "words": 114
   },
@@ -6344,7 +6344,7 @@
   },
   "tools/prgate.py::43e428dcd5": {
    "file": "tools/prgate.py",
-   "line": 1181,
+   "line": 1200,
    "lines": 10,
    "words": 107
   },
@@ -6422,6 +6422,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5104,
+ "measured": 5105,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

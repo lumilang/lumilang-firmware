@@ -46,6 +46,8 @@
  */
 /* start()/broke()/passed()/world()/by_id()/render()/rebuilt(): shared with
  * test_lumilang_repeat.c via lumilang_test_util.h, not copied. */
+#include <stdlib.h>
+
 #include "lumilang_test_util.h"
 
 /* The measured pool of the panel these figures were taken on, set before the
@@ -458,6 +460,129 @@ static void a_constant_rotate_takes_no_patch_entry(void)
     else passed();
 }
 
+/* ======================================== the document text is not kept === */
+
+/* The caller's text, scribbled over and freed once lumilang_render() returns. */
+static void render_and_drop(const char *doc, const char *state, lumilang_report_t *rep)
+{
+    size_t n = strlen(doc) + 1;
+    char *copy = malloc(n);
+    memcpy(copy, doc, n);
+    lumilang_render(copy, state, rep);
+    memset(copy, '#', n - 1);
+    free(copy);
+}
+
+static render_t patch_state(const char *state, lumilang_report_t *rep, esp_err_t *err)
+{
+    render_t r;
+    r.screen_before = lvmock_serial(lv_screen_active());
+    lvmock_trace_reset();
+    lvmock_free_measured();
+    *err = lumilang_patch_state(state, rep);
+    r.created = lvmock_created();
+    r.screen_after = lvmock_serial(lv_screen_active());
+    return r;
+}
+
+static void a_state_patch_needs_no_document_text(void)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    world();
+    render_and_drop(DOC, S_A, &rep);
+    int nodes = rep.nodes;
+    render_t r = patch_state(S_B, &rep, &err);
+    lv_obj_t *scr = lv_screen_active();
+
+    start("lumilang_patch_state() moves bound values with the document text freed");
+    const char *txt = lv_label_get_text(by_id(scr, "txt"));
+    if (err != ESP_OK || rebuilt(&r) || rep.nodes != nodes) {
+        broke("a value-only state was refused (%s), rebuilt the tree (%d built) "
+              "or misreported it (%d nodes, want %d).",
+              esp_err_to_name(err), r.created, rep.nodes, nodes);
+    } else if (strcmp(txt, "10:20:31") || lv_bar_get_value(by_id(scr, "bar")) != 41 ||
+               !lv_obj_has_state(by_id(scr, "btn"), LV_STATE_DISABLED)) {
+        broke("the glass is stale after lumilang_patch_state(): text \"%s\".", txt);
+    } else {
+        passed();
+    }
+}
+
+static void a_structural_state_patch_rebuilds_from_the_parsed_tree(void)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    world();
+    render_and_drop(DOC, S_A, &rep);
+    int with_bar = rep.nodes;
+    render_t r = patch_state(S_HIDDEN, &rep, &err);
+
+    start("a structural state rebuilds from the retained parsed tree");
+    if (err != ESP_OK || !rebuilt(&r) || by_id(lv_screen_active(), "bar") ||
+        rep.nodes != with_bar - 1 ||
+        strcmp(lv_label_get_text(by_id(lv_screen_active(), "txt")), "10:20:31")) {
+        broke("flipping `hidden` with no document text: %s, rebuilt %s, bar %s, "
+              "%d nodes (want %d).", esp_err_to_name(err),
+              rebuilt(&r) ? "yes" : "no",
+              by_id(lv_screen_active(), "bar") ? "still up" : "gone",
+              rep.nodes, with_bar - 1);
+    } else {
+        passed();
+    }
+
+    patch_state(S_A, &rep, &err);
+    start("and the bar comes back when the state moves back");
+    if (err != ESP_OK || !by_id(lv_screen_active(), "bar") || rep.nodes != with_bar) {
+        broke("the second rebuild from the retained tree lost the bar (%s, %d nodes).",
+              esp_err_to_name(err), rep.nodes);
+    } else {
+        passed();
+    }
+}
+
+/* The rebuild and its restore are both refused: a stated reason, not a blank,
+ * and no retained document left to patch against. @req DEV-9 */
+static void a_refused_structural_patch_leaves_a_reason(void)
+{
+    lumilang_report_t rep;
+    world();
+    lvmock_free_measured();
+    render_and_drop(DOC, S_A, &rep);
+    lvmock_free_report(0);
+    esp_err_t err = lumilang_patch_state(S_HIDDEN, &rep);
+    lvmock_free_measured();
+
+    start("a refused rebuild from the retained tree says why on the glass");
+    const char *said = lvmock_all_text(lv_screen_active());
+    if (err != ESP_ERR_NO_MEM || !strstr(said, "Screen refused")) {
+        broke("with no pool the patch answered %s and the glass says \"%s\".",
+              esp_err_to_name(err), said);
+    } else if (lumilang_patch_state(S_A, &rep) != ESP_ERR_INVALID_STATE) {
+        broke("after the reason screen a patch still found a document to patch.");
+    } else {
+        passed();
+    }
+}
+
+static void a_state_patch_over_a_foreign_screen_is_refused(void)
+{
+    lumilang_report_t rep;
+    world();
+    lumilang_render(DOC, S_A, &rep);
+    lv_obj_t *mine = lv_obj_create(NULL);
+    lv_screen_load(mine);
+    esp_err_t err = lumilang_patch_state(S_B, &rep);
+
+    start("lumilang_patch_state() refuses a screen lumilang_render() did not build");
+    if (err != ESP_ERR_INVALID_STATE || lv_screen_active() != mine) {
+        broke("over somebody else's screen it answered %s and %s the screen.",
+              esp_err_to_name(err), lv_screen_active() == mine ? "kept" : "replaced");
+    } else {
+        passed();
+    }
+}
+
 /* ========================================================================== */
 
 int main(void)
@@ -478,6 +603,10 @@ int main(void)
     an_expr_bound_height_patches_without_rebuilding();
     an_expr_bound_height_with_no_state_value_uses_min_both_times();
     a_constant_rotate_takes_no_patch_entry();
+    a_state_patch_needs_no_document_text();
+    a_structural_state_patch_rebuilds_from_the_parsed_tree();
+    a_refused_structural_patch_leaves_a_reason();
+    a_state_patch_over_a_foreign_screen_is_refused();
 
     printf("\nDEV-3: %d check(s), %d failure(s)\n", checks, fails);
     if (fails) {
