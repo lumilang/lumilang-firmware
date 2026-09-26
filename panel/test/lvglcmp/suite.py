@@ -66,6 +66,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -286,8 +287,8 @@ def need_valgrind_unless_no_ir(no_ir):
 
 
 def run(bindir, quick=False, no_ir=False):
-    tmp = "/tmp/lvglcmp-suite"
-    Path(tmp).mkdir(parents=True, exist_ok=True)
+    scratch = tempfile.TemporaryDirectory(prefix="lvglcmp-suite.")  # held: removed on return
+    tmp = scratch.name
     plan = json.loads(SCENARIOS.read_text())["scenarios"]
     if quick:
         plan = plan[:4]
