@@ -298,6 +298,22 @@ static void a_note_travels_to_the_widget(void)
 
 /* ============================================================ the actions == */
 
+/* #905: a string under a trigger is `{"emit": string}`; a flag takes `expr`, `ge`, `le`. */
+static void a_verb_string_and_an_expression_flag(void)
+{
+    world();
+    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+                 "{\"type\":\"button\",\"id\":\"go\",\"text\":\"Go\",\"on\":{\"tap\":\"go.pressed\"}},"
+                 "{\"type\":\"label\",\"id\":\"gone\",\"text\":\"x\",\"hidden\":{\"expr\":\"n * 2 >= 4\"}},"
+                 "{\"type\":\"label\",\"id\":\"kept\",\"text\":\"x\",\"hidden\":{\"$\":\"n\",\"le\":1}},"
+                 "{\"type\":\"label\",\"id\":\"ge\",\"text\":\"x\",\"hidden\":{\"$\":\"n\",\"ge\":2}}]}}",
+                 "{\"n\":2}"), ESP_OK, "a document with the shorthand and expression flags renders");
+    ok_str(tap_of(by_id(probe, "go")), "go.pressed", "a string under `on.tap` is the verb it emits");
+    ok(by_id(probe, "gone") == NULL, "an `expr` flag that is true hides its node");
+    ok(by_id(probe, "kept") != NULL, "`le` compares: 2 <= 1 is false, so the node stays");
+    ok(by_id(probe, "ge") == NULL, "`ge` compares: 2 >= 2 hides the node");
+}
+
 /* lumilang_action.inc used to say "`nav` is delivered as the verb `nav.<target>`"
  * and "`set` is not performed at all and is counted as ignored". Both were
  * bare statements of behaviour; both are checks now. The reasons they gave -
@@ -914,6 +930,7 @@ int main(void)
     a_hold_is_registered_once();
     a_note_travels_to_the_widget();
     a_nav_becomes_a_prefixed_verb();
+    a_verb_string_and_an_expression_flag();
     a_set_action_is_refused_and_counted();
     every_nav_carries_its_own_verb();
     a_bound_emit_is_the_state_s_string();
