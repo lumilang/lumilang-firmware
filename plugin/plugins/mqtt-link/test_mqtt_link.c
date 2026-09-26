@@ -259,6 +259,50 @@ static void on_msg(const char *leaf, char *data, size_t len)
     s_got_calls++;
 }
 
+/* Capability `mqtt` 1.1: the pieces themselves, nothing reassembled.
+ * @req CAP-6 */
+static char   s_pieces[64];
+static size_t s_pieces_len;
+static int    s_piece_calls, s_piece_drops;
+
+static void on_piece(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
+{
+    (void) leaf;
+    (void) total;
+    s_piece_calls++;
+    if (!piece) { s_piece_drops++; return; }
+    if (off == 0) s_pieces_len = 0;
+    if (off == s_pieces_len && off + n < sizeof s_pieces) {
+        memcpy(s_pieces + off, piece, n);
+        s_pieces_len += n;
+    }
+}
+
+static void pieces(void)
+{
+    hp_check(cap_mqtt_subscribe_pieces("lumilang/doc", 64, on_piece), "a leaf subscribes for pieces");
+    fake_mqtt_deliver_fragment(DOC, "{\"a\":", 10, 0);
+    hp_check(s_piece_calls == 1 && s_pieces_len == 5, "each piece is handed over as it arrives");
+    fake_mqtt_deliver_fragment(NULL, "1234}", 10, 5);
+    hp_check(s_piece_calls == 2 && s_pieces_len == 10 && !memcmp(s_pieces, "{\"a\":1234}", 10),
+             "in order, at its offset");
+    fake_mqtt_deliver(DOC, "");
+    hp_check(s_piece_calls == 3 && !s_piece_drops, "an empty message is one call with no bytes");
+    fake_mqtt_deliver_fragment(DOC, "{", 100, 0);
+    hp_check(s_piece_drops == 1, "over max: dropped on the first piece");
+    fake_mqtt_deliver_fragment(NULL, "rest", 100, 1);
+    hp_eq_int(s_piece_drops, 1, "and its later pieces say nothing");
+    fake_mqtt_deliver_fragment(DOC, "{\"a\":", 10, 0);
+    fake_mqtt_deliver_fragment(NULL, "34}", 10, 7);
+    hp_eq_int(s_piece_drops, 2, "a gap drops the message");
+    fake_mqtt_deliver_fragment(DOC, "{\"a\":", 10, 0);
+    fake_mqtt_disconnect();
+    hp_eq_int(s_piece_drops, 3, "and so does a session lost mid-message");
+    fake_mqtt_connect();
+    cap_mqtt_unsubscribe_pieces(on_piece);
+    hp_eq_int(fake_mqtt_unsubscribe_count(), 2, "unsubscribing pieces drops it at the broker");
+}
+
 static void capability(void)
 {
     int subs = fake_mqtt_subscribe_count();
@@ -299,6 +343,7 @@ static void capability(void)
     cap_mqtt_unsubscribe(on_msg);
     hp_eq_int(fake_mqtt_unsubscribe_count(), 1, "unsubscribing drops it at the broker");
     on_msg("lumilang/doc", NULL, 0);   /* frees the last one */
+    pieces();
 
     fake_mqtt_disconnect();
     hp_check(!cap_mqtt_publish("lumilang/emit", "{}", 2, 0, false),

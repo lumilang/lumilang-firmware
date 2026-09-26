@@ -1,0 +1,16 @@
+/* The core's side of plug.h's parsed documents. @req CAP-6 */
+#ifndef PLUG_DOC_H
+#define PLUG_DOC_H
+#include <stdint.h>
+#include "luminode.h"
+#include "plug.h"
+
+extern const plug_doc_ops_t plug_doc_luminode_ops;
+
+/* The parsed tree inside `doc`, with its fingerprint and text length; frees
+ * the wrapper, the tree is the caller's. */
+luminode_doc_t *plug_doc_unwrap(plug_doc_t *doc, uint64_t *fp, size_t *len);
+/* The tree plug_view_parsed() handed over, unwrapped; NULL when none
+ * (panel/main/plug_view.c). */
+luminode_doc_t *plug_view_tree(uint64_t *fp, size_t *len);
+#endif

@@ -646,6 +646,64 @@ bool plug_view_on_glass(void)
     return s_active && s_glass && s_glass(s_active);
 }
 
+/* Parsed documents: plug.c holds the ops the application registered and the
+ * one document a view() handed over, and knows nothing of either. @req CAP-6 */
+static const plug_doc_ops_t *s_doc_ops;
+static plug_doc_t *s_handed;
+const char plug_view_doc[] = "";
+
+void plug_set_doc_ops(const plug_doc_ops_t *ops)
+{
+    s_doc_ops = ops;
+}
+
+plug_doc_reader_t *plug_doc_read_begin(size_t max_bytes)
+{
+    return s_doc_ops ? s_doc_ops->begin(max_bytes) : NULL;
+}
+
+bool plug_doc_read(plug_doc_reader_t *r, const char *p, size_t n)
+{
+    return r && s_doc_ops->feed(r, p, n);
+}
+
+plug_doc_t *plug_doc_read_end(plug_doc_reader_t *r, const char **why)
+{
+    const char *ignored;
+    if (!why) why = &ignored;
+    *why = "no_memory";
+    return r ? s_doc_ops->end(r, why) : NULL;
+}
+
+void plug_doc_free(plug_doc_t *doc)
+{
+    if (doc) s_doc_ops->free_doc(doc);
+}
+
+bool plug_doc_name(const plug_doc_t *doc, char *buf, size_t n)
+{
+    return doc && s_doc_ops->name(doc, buf, n);
+}
+
+size_t plug_doc_bytes(const plug_doc_t *doc)
+{
+    return doc ? s_doc_ops->bytes(doc) : 0;
+}
+
+const char *plug_view_parsed(plug_doc_t *doc)
+{
+    plug_doc_free(s_handed);
+    s_handed = doc;
+    return plug_view_doc;
+}
+
+plug_doc_t *plug_view_take(void)
+{
+    plug_doc_t *doc = s_handed;
+    s_handed = NULL;
+    return doc;
+}
+
 /* The one view document in flight; see plug_doc_alloc(). @req CAP-5 */
 static char *s_doc_buf;
 

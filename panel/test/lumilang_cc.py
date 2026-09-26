@@ -24,6 +24,7 @@ INCLUDES = [
     HERE / "lvmock",                    # lvgl.h, before anything else
     MAIN,
     ROOT / "plugin" / "host" / "shim",  # esp_err.h and esp_log.h, IDF's numbers
+    ROOT / "panel" / "components" / "plug" / "include",
 ]
 
 WARN = ["-Wall", "-Wextra", "-Werror"]
@@ -38,6 +39,7 @@ def sources(test_c):
         HERE / "lvmock" / "esp_stub.c",
         MAIN / "lumilang.c",
         MAIN / "luminode.c",
+        MAIN / "plug_doc.c",
         MAIN / "generated" / "lumilang_words.c",
         MAIN / "generated" / "lumilang_value.c",
         MAIN / "theme" / "lumilang_theme.c",

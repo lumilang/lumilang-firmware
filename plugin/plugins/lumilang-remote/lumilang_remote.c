@@ -22,24 +22,32 @@
 #define PATCH_MAX 1024
 
 extern const char wait_view[] asm("_binary_wait_lumi_json_start");
+extern const plug_api_t lumilang_remote_api;
 
-/* Handed from the MQTT task to the UI task, under the critical section. */
-static char *s_box_doc, *s_box_state;
+/* Handed from the MQTT task to the UI task, under the critical section. A
+ * document arrives parsed; `s_box_clear` is a cleared retain. */
+static plug_doc_t *s_box_doc;
+static bool s_box_clear;
+static char *s_box_state;
 static volatile bool s_box_fresh;   /* read unlocked as a hint, then taken locked */
 
-/* MQTT task only: the state as the server has left it. */
+/* MQTT task only: the state as the server has left it, and the document
+ * being read from its pieces - no copy of its text is made. @req CAP-6 */
 static char *s_net_state;
+static plug_doc_reader_t *s_reader;
 
 /* UI task only. No copy of a document is kept once it has rendered: the
  * renderer's parsed tree is the copy, and DEV-9's revert comes from it.
  * @req CAP-5 */
-static char *s_doc;        /* a document not yet rendered, or NULL */
+static plug_doc_t *s_doc;  /* a document not yet handed to the renderer, or NULL */
 static bool  s_server;     /* a server document is up, or on its way up */
 static bool  s_repaint;    /* the next redraw needs view(), not only state */
 static char *s_state;
 static bool  s_link, s_unreported, s_refreshing, s_dirty;
 static unsigned s_dropped;
 static char s_id[40];      /* the document on the glass, as emits name it */
+static char s_next_id[40]; /* the document last handed over, until reported */
+static size_t s_next_bytes;
 
 static void report_json(const char *json)
 {
@@ -66,14 +74,50 @@ static void box_put(char **slot, char *v)
     free(old);
 }
 
-static void on_doc(const char *leaf, char *msg, size_t n)
+static void box_doc(plug_doc_t *doc)
+{
+    cap_control_critical_enter();
+    plug_doc_t *old = s_box_doc;
+    s_box_doc = doc;
+    s_box_clear = doc == NULL;
+    s_box_fresh = true;
+    cap_control_critical_exit();
+    plug_doc_free(old);
+}
+
+/* The reader, ended: its document boxed, or its refusal reported. */
+static void doc_end(size_t total)
+{
+    const char *why = "parse";
+    plug_doc_t *doc = plug_doc_read_end(s_reader, &why);
+    s_reader = NULL;
+    if (doc) box_doc(doc);
+    else refuse("doc", why, total);
+}
+
+static void on_doc(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
 {
     (void) leaf;
-    if (!msg) {
-        refuse("doc", n > DOC_MAX ? "too_large" : "no_memory", n);
+    if (off == 0 && s_reader) {                   /* a new message: the last one broke off */
+        plug_doc_free(plug_doc_read_end(s_reader, NULL));
+        s_reader = NULL;
+    }
+    if (!piece) {
+        plug_doc_free(plug_doc_read_end(s_reader, NULL));   /* NULL-safe: nothing half-built is kept */
+        s_reader = NULL;
+        refuse("doc", total > DOC_MAX ? "too_large" : "dropped", total);
         return;
     }
-    box_put(&s_box_doc, msg);   /* "" is a cleared retain: the placeholder */
+    if (off == 0 && total == 0) {                 /* a cleared retain: the placeholder */
+        box_doc(NULL);
+        return;
+    }
+    if (off == 0 && !(s_reader = plug_doc_read_begin(DOC_MAX))) {
+        refuse("doc", "no_memory", total);
+        return;
+    }
+    if (!s_reader) return;                        /* this message was already refused */
+    if (!plug_doc_read(s_reader, piece, n) || off + n == total) doc_end(total);
 }
 
 /* `state` replaces the kept state, `patch` merges into it; either way the UI
@@ -106,19 +150,19 @@ static bool take_mail(void)
         return false;
     }
     cap_control_critical_enter();
-    char *doc = s_box_doc, *state = s_box_state;
-    s_box_doc = s_box_state = NULL;
-    s_box_fresh = false;
+    plug_doc_t *doc = s_box_doc;
+    bool clear = s_box_clear;
+    char *state = s_box_state;
+    s_box_doc = NULL;
+    s_box_state = NULL;
+    s_box_clear = s_box_fresh = false;
     cap_control_critical_exit();
-    if (doc) {
-        free(s_doc);
-        s_doc = doc[0] ? doc : NULL;
-        s_unreported = s_server = s_doc != NULL;
+    if (doc || clear) {
+        plug_doc_free(s_doc);
+        s_doc = doc;
+        s_server = s_doc != NULL;
         s_repaint = true;
-        if (!s_doc) {   /* a cleared retain: back to the placeholder */
-            free(doc);
-            s_id[0] = '\0';
-        }
+        if (!s_doc) s_id[0] = '\0';   /* a cleared retain: back to the placeholder */
     }
     if (state) {
         free(s_state);
@@ -156,20 +200,15 @@ static void report(void)
 {
     const char *counts = "";
     esp_err_t err = plug_render_result(&counts);
-    char id[sizeof(s_id)] = "";
-    rj_string(s_doc, "id", id, sizeof(id));
     s_unreported = false;
-    size_t bytes = strlen(s_doc);
-    free(s_doc);
-    s_doc = NULL;
     if (err != ESP_OK) {
-        refuse("doc", "render", bytes);   /* the renderer put the last one back */
+        refuse("doc", "render", s_next_bytes);   /* the renderer put the last one back */
         s_server = s_id[0] != '\0';
         return;
     }
-    memcpy(s_id, id, sizeof(s_id));
+    memcpy(s_id, s_next_id, sizeof(s_id));
     char json[224];
-    snprintf(json, sizeof(json), "{\"t\":\"built\",\"id\":\"%s\"%s%s}", id,
+    snprintf(json, sizeof(json), "{\"t\":\"built\",\"id\":\"%s\"%s%s}", s_id,
              counts[0] ? "," : "", counts);
     report_json(json);
 }
@@ -180,8 +219,8 @@ static void ask_again(void)
 {
     s_server = false;
     s_id[0] = '\0';
-    cap_mqtt_unsubscribe(on_doc);
-    if (!cap_mqtt_subscribe("lumilang/doc", DOC_MAX, on_doc)) {
+    cap_mqtt_unsubscribe_pieces(on_doc);
+    if (!cap_mqtt_subscribe_pieces("lumilang/doc", DOC_MAX, on_doc)) {
         refuse("doc", "resubscribe", 0);
     }
 }
@@ -198,7 +237,16 @@ static const char *view(void)
         }
         ask_again();
     }
-    return s_doc ? s_doc : wait_view;
+    if (!s_doc) return wait_view;
+    /* Handed over whole: the renderer keeps the tree, nothing here keeps text. */
+    s_next_id[0] = '\0';
+    plug_doc_name(s_doc, s_next_id, sizeof(s_next_id));
+    s_next_bytes = plug_doc_bytes(s_doc);
+    /* A swipe-strip pane asks too; only the glass's render has a result. */
+    s_unreported = plug_active() && plug_active()->api == &lumilang_remote_api;
+    plug_doc_t *doc = s_doc;
+    s_doc = NULL;
+    return plug_view_parsed(doc);
 }
 
 static void tick(void)
@@ -246,11 +294,11 @@ static void event_value(const char *verb, int32_t value)
 
 static esp_err_t init(void)
 {
-    bool ok = cap_mqtt_subscribe("lumilang/doc", DOC_MAX, on_doc) &&
+    bool ok = cap_mqtt_subscribe_pieces("lumilang/doc", DOC_MAX, on_doc) &&
               cap_mqtt_subscribe("lumilang/state", STATE_MAX, on_state) &&
               cap_mqtt_subscribe("lumilang/patch", PATCH_MAX, on_state);
     if (!ok) {
-        cap_mqtt_unsubscribe(on_doc);
+        cap_mqtt_unsubscribe_pieces(on_doc);
         cap_mqtt_unsubscribe(on_state);
         return ESP_ERR_NO_MEM;
     }

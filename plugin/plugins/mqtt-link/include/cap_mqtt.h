@@ -1,7 +1,7 @@
 #ifndef CAP_MQTT_H
 #define CAP_MQTT_H
 /*
- * Capability `mqtt` 1.0, provided by mqtt-link: the panel's one broker
+ * Capability `mqtt` 1.1, provided by mqtt-link: the panel's one broker
  * connection, lent to a second consumer. @req PLG-93
  *
  * Topics are leaves under the device's own namespace, the only part
@@ -31,6 +31,16 @@ bool cap_mqtt_subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn);
 
 /* Every subscription `fn` holds, dropped. */
 void cap_mqtt_unsubscribe(cap_mqtt_msg_fn fn);
+
+/* A message as its pieces arrive, nothing reassembled (1.1): on mqtt-link's
+ * MQTT task, in order, `off` where the piece starts and `total` the whole
+ * message's length; an empty message is one call with n == 0. `piece` NULL
+ * means the message was dropped - over `max`, a gap, or the session lost
+ * mid-message - and nothing more of it follows. @req CAP-6 */
+typedef void (*cap_mqtt_piece_fn)(const char *leaf, const char *piece, size_t n,
+                                  size_t off, size_t total);
+bool cap_mqtt_subscribe_pieces(const char *leaf, size_t max, cap_mqtt_piece_fn fn);
+void cap_mqtt_unsubscribe_pieces(cap_mqtt_piece_fn fn);
 
 /* Queue `n` bytes for `disp/<id>/up/<leaf>`; sent by the MQTT task, so the
  * caller never waits on a socket. False when offline or out of memory:

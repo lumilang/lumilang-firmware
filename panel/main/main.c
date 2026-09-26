@@ -29,6 +29,7 @@
 #include "panel_plug_req.h"
 #include "panel_time.h"
 #include "plug.h"
+#include "plug_doc.h"
 #include "fps_overlay.h"
 
 /* Outside the guard, and that is the change LAB-13 asks for: the control
@@ -255,7 +256,7 @@ static void render(const plug_entry_t *app, const char *state_json)
         return;
     }
     lumilang_report_t rep = { 0 };
-    esp_err_t err = lumilang_render(doc == plug_view_keep ? NULL : doc, state_json, &rep);
+    esp_err_t err = lumilang_render_view(doc, state_json, &rep);
     plug_doc_done();
     if (err == ESP_OK) {
         s_glass_app = app;
@@ -278,6 +279,7 @@ static void patch(const plug_entry_t *app, const char *state_json)
 /* How plug.c reaches the renderer: a whole view, or a state against it. */
 static void plug_hooks(void)
 {
+    plug_set_doc_ops(&plug_doc_luminode_ops);
     plug_set_render(render);
     plug_set_patch(patch);
     plug_set_glass(on_glass);

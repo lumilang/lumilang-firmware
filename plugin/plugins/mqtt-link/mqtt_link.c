@@ -159,6 +159,7 @@ typedef struct {
     char            leaf[CAP_MQTT_LEAF_MAX];
     size_t          max;
     cap_mqtt_msg_fn fn;
+    cap_mqtt_piece_fn piece;   /* instead of fn: pieces as they come (CAP-6) */
 } sub_t;
 
 /* Mutated on the UI task, read on the MQTT task: both under the critical. */
@@ -236,11 +237,61 @@ static void asm_piece(const esp_mqtt_event_t *e)
     }
 }
 
+/* The one message being handed over piece by piece. @req CAP-6 */
+static struct {
+    sub_t  to;
+    size_t total, got;
+    bool   on;
+} s_pc;
+
+/* The piece stream ends early: its subscriber is told, once. */
+static void pc_drop(void)
+{
+    if (s_pc.on) s_pc.to.piece(s_pc.to.leaf, NULL, 0, s_pc.got, s_pc.total);
+    memset(&s_pc, 0, sizeof(s_pc));
+}
+
+static void pc_piece(const esp_mqtt_event_t *e)
+{
+    size_t off = (size_t) e->current_data_offset, n = (size_t) e->data_len;
+    if (off != s_pc.got || n > s_pc.total - s_pc.got) {
+        pc_drop();
+        return;
+    }
+    s_pc.got += n;
+    s_pc.on = s_pc.got < s_pc.total;
+    s_pc.to.piece(s_pc.to.leaf, e->data, n, off, s_pc.total);
+}
+
+static void pc_begin(const sub_t *s, const esp_mqtt_event_t *e)
+{
+    asm_drop(true);
+    pc_drop();
+    size_t total = (size_t) e->total_data_len;
+    if (total > s->max) {
+        s->piece(s->leaf, NULL, 0, 0, total);
+        return;
+    }
+    s_pc.to = *s;
+    s_pc.total = total;
+    s_pc.on = true;
+    pc_piece(e);
+}
+
 /* True when the event was a subscription's; a control line answers false. */
 static bool sub_event(const esp_mqtt_event_t *e)
 {
     sub_t s;
     bool first = e->current_data_offset == 0 && sub_for(e, &s);
+    if (first && s.piece) {
+        pc_begin(&s, e);
+        return true;
+    }
+    if (!first && e->current_data_offset != 0 && s_pc.on) {
+        pc_piece(e);
+        return true;
+    }
+    if (first) pc_drop();
     bool ours = first || (e->current_data_offset != 0 && s_asm.buf);
     if (ours && (!first || asm_begin(&s, (size_t) e->total_data_len))) {
         asm_piece(e);
@@ -262,12 +313,12 @@ static void subscribe_all(void)
     }
 }
 
-bool cap_mqtt_subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn)
+static bool subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn, cap_mqtt_piece_fn piece)
 {
-    if (!leaf || !fn || strlen(leaf) >= CAP_MQTT_LEAF_MAX) {
+    if (!leaf || !(fn || piece) || strlen(leaf) >= CAP_MQTT_LEAF_MAX) {
         return false;
     }
-    sub_t s = { .max = max, .fn = fn };
+    sub_t s = { .max = max, .fn = fn, .piece = piece };
     strcpy(s.leaf, leaf);
     snprintf(s.topic, sizeof(s.topic), "disp/%s/dn/%s", MQTT_LINK_ID, leaf);
     cap_control_critical_enter();
@@ -280,14 +331,24 @@ bool cap_mqtt_subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn)
     return room;
 }
 
-void cap_mqtt_unsubscribe(cap_mqtt_msg_fn fn)
+bool cap_mqtt_subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn)
+{
+    return fn && subscribe(leaf, max, fn, NULL);
+}
+
+bool cap_mqtt_subscribe_pieces(const char *leaf, size_t max, cap_mqtt_piece_fn fn)
+{
+    return fn && subscribe(leaf, max, NULL, fn);
+}
+
+static void unsubscribe(cap_mqtt_msg_fn fn, cap_mqtt_piece_fn piece)
 {
     char gone[CAP_MQTT_SUBS_MAX][96];
     int n_gone = 0;
     cap_control_critical_enter();
     int kept = 0;
     for (int i = 0; i < s_nsub; i++) {
-        if (s_sub[i].fn == fn) {
+        if (fn ? s_sub[i].fn == fn : s_sub[i].piece == piece) {
             memcpy(gone[n_gone++], s_sub[i].topic, sizeof(gone[0]));
         } else {
             s_sub[kept++] = s_sub[i];
@@ -298,6 +359,16 @@ void cap_mqtt_unsubscribe(cap_mqtt_msg_fn fn)
     for (int i = 0; s_connected && i < n_gone; i++) {
         esp_mqtt_client_unsubscribe(s_client, gone[i]);
     }
+}
+
+void cap_mqtt_unsubscribe(cap_mqtt_msg_fn fn)
+{
+    unsubscribe(fn, NULL);
+}
+
+void cap_mqtt_unsubscribe_pieces(cap_mqtt_piece_fn fn)
+{
+    unsubscribe(NULL, fn);
 }
 
 bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
@@ -384,6 +455,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     case MQTT_EVENT_DISCONNECTED:
         s_connected = false;
         asm_drop(true);
+        pc_drop();
         cap_control_link_set("mqtt down");
         break;
 
@@ -734,6 +806,7 @@ static void stop(void)
         esp_mqtt_client_destroy(c);
     }
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */
+    pc_drop();
 }
 
 const plug_api_t mqtt_link_api = {

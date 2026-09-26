@@ -316,6 +316,42 @@ bool plug_view_on_glass(void);
 typedef bool (*plug_glass_fn)(const plug_entry_t *app);
 void plug_set_glass(plug_glass_fn fn);
 
+/* A document read as it arrives, piece by piece, with no copy of its text
+ * (CAP-6): an MQTT message, a writer's buffer. The core parses; the plugin
+ * sees two opaque handles. A reader refuses as early as the bytes allow
+ * (plug_doc_read() false); plug_doc_read_end() always frees the reader and
+ * returns the document or NULL with `*why` one of "too_large", "too_deep",
+ * "parse", "no_memory". Safe on any one task at a time. @req CAP-6 */
+typedef struct plug_doc plug_doc_t;
+typedef struct plug_doc_reader plug_doc_reader_t;
+plug_doc_reader_t *plug_doc_read_begin(size_t max_bytes);
+bool               plug_doc_read(plug_doc_reader_t *r, const char *p, size_t n);
+plug_doc_t        *plug_doc_read_end(plug_doc_reader_t *r, const char **why);
+void               plug_doc_free(plug_doc_t *doc);
+/* The document's top-level "id" member into `buf`; false when it has none. */
+bool               plug_doc_name(const plug_doc_t *doc, char *buf, size_t n);
+/* How many bytes of text it was read from. */
+size_t             plug_doc_bytes(const plug_doc_t *doc);
+
+/* view()'s answer for a parsed document: the core takes `doc` and frees it,
+ * rendered or refused. */
+extern const char plug_view_doc[];
+const char *plug_view_parsed(plug_doc_t *doc);
+/* The core's side: the document plug_view_parsed() was handed, now the
+ * caller's; NULL if none. */
+plug_doc_t *plug_view_take(void);
+
+/* What the core parses with, registered once at boot like plug_set_render(). */
+typedef struct {
+    plug_doc_reader_t *(*begin)(size_t max_bytes);
+    bool               (*feed)(plug_doc_reader_t *r, const char *p, size_t n);
+    plug_doc_t        *(*end)(plug_doc_reader_t *r, const char **why);
+    void               (*free_doc)(plug_doc_t *doc);
+    bool               (*name)(const plug_doc_t *doc, char *buf, size_t n);
+    size_t             (*bytes)(const plug_doc_t *doc);
+} plug_doc_ops_t;
+void plug_set_doc_ops(const plug_doc_ops_t *ops);
+
 /* A buffer for view() to build its document in, in PSRAM where the board has
  * it. The core frees it once the document is rendered, so no copy of the text
  * outlives the render; a second call frees the first. NULL without memory. */

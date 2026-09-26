@@ -87,6 +87,28 @@ int main(void)
     hp_check(strstr(last(), "\"what\":\"doc\",\"why\":\"render\"") != NULL, "a refused render is reported");
     hp_eq_str(hp_doc(), PAGE, "and the last good document stays");
 
+    /* Pieces as esp-mqtt cuts them, nothing reassembled: seven bytes at a time
+     * builds it; a piece that breaks the grammar is refused on that piece;
+     * a gap drops the message. @req CAP-6 */
+    size_t plen = strlen(NEXT);
+    for (size_t off = 0; off < plen; off += 7) {
+        char piece[8] = { 0 };
+        memcpy(piece, NEXT + off, plen - off < 7 ? plen - off : 7);
+        fake_mqtt_deliver_fragment(off ? NULL : TOPIC("doc"), piece, (int) plen, (int) off);
+    }
+    pass();
+    hp_eq_str(hp_doc(), NEXT, "a document in seven-byte pieces renders whole");
+    int before = fake_mqtt_publish_count();
+    fake_mqtt_deliver_fragment(TOPIC("doc"), "{\"lumilang\":1,,", 400, 0);
+    hp_check(fake_mqtt_publish_count() == before + 1 && strstr(last(), "\"why\":\"parse\",\"bytes\":400") != NULL,
+             "a document that breaks on its first piece is refused on it");
+    fake_mqtt_deliver_fragment(NULL, "\"id\":\"x\"}", 400, 12);
+    hp_eq_int(fake_mqtt_publish_count(), before + 1, "and its later pieces say nothing further");
+    fake_mqtt_deliver_fragment(TOPIC("doc"), "{\"lumilang\":1,", 400, 0);
+    fake_mqtt_deliver_fragment(NULL, "\"id\":\"x\"", 400, 50);
+    hp_check(strstr(last(), "\"why\":\"dropped\"") != NULL, "a gap between pieces drops the message");
+    hp_eq_str(hp_doc(), NEXT, "and the document up stays up");
+
     fake_mqtt_deliver_fragment(TOPIC("doc"), "{", 20000, 0);
     hp_check(strstr(last(), "\"why\":\"too_large\",\"bytes\":20000") != NULL,
              "a document over 16 KiB is refused on its first piece");
@@ -97,7 +119,7 @@ int main(void)
      * once another screen took the glass, the retained one is asked for. */
     int subs = fake_mqtt_subscribe_count();
     hp_open("lumilang-remote");
-    hp_check(fake_mqtt_subscribe_count() == subs && !strcmp(hp_doc(), PAGE),
+    hp_check(fake_mqtt_subscribe_count() == subs && !strcmp(hp_doc(), NEXT),
              "reopened over its own screen, the document stays up");
     hp_glass_lost();
     hp_open("lumilang-remote");

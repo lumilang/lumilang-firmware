@@ -24,6 +24,7 @@
 #include "lv_sysmon_neutralize.h"
 
 #include "lumilang.h"
+#include "plug_doc.h"
 #include "navbar.h"
 #include "lumilang_dump.h"
 #include "hostplug.h"
@@ -201,7 +202,7 @@ static void draw(const plug_entry_t *app, const char *state_json)
     lumilang_report_t rep;
     const char *doc = app->api->view();
     esp_err_t err = doc == plug_view_keep ? lumilang_patch_state(state_json, &rep)
-                                          : lumilang_render(doc, state_json, &rep);
+                                          : lumilang_render_view(doc, state_json, &rep);
     plug_doc_done();
     report_draw(err, &rep);
 }
@@ -795,6 +796,7 @@ static void engine_init(void)
     lv_init();
     lv_tick_set_cb(tick_cb);
     hp_render_hook = draw;
+    plug_set_doc_ops(&plug_doc_luminode_ops);
     hp_patch_hook = draw_patch;
     /* @req WEB-10 - one pointer indev for the process's life, same reasoning
      * as s_engine_up: a real board has one touch controller, not one per

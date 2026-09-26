@@ -4,6 +4,7 @@
  * supplied here by something that remembers instead of drawing.
  */
 #include "hostplug.h"
+#include "plug_doc.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -75,6 +76,67 @@ static bool host_glass(const plug_entry_t *app)
 
 void hp_glass_lost(void) { s_glass_app = NULL; }
 
+/* Tier 1 draws nothing: a document read in pieces is parsed by the core's
+ * reader, as on the device, and kept as the text it was read from, so
+ * hp_doc() reads the same whichever way it arrived. Tier 2 registers the
+ * core's reader itself (host_render.c). */
+struct plug_doc_reader { plug_doc_reader_t *core; char *text; size_t len; };
+struct plug_doc { char *text; size_t len; };
+
+static plug_doc_reader_t *text_begin(size_t max)
+{
+    plug_doc_reader_t *r = calloc(1, sizeof *r);
+    if (r && !(r->core = plug_doc_luminode_ops.begin(max))) { free(r); return NULL; }
+    return r;
+}
+
+static bool text_feed(plug_doc_reader_t *r, const char *p, size_t n)
+{
+    char *t = realloc(r->text, r->len + n + 1);
+    if (!t) return false;
+    memcpy(t + r->len, p, n);
+    r->len += n;
+    t[r->len] = '\0';
+    r->text = t;
+    return plug_doc_luminode_ops.feed(r->core, p, n);
+}
+
+static plug_doc_t *text_end(plug_doc_reader_t *r, const char **why)
+{
+    plug_doc_t *tree = plug_doc_luminode_ops.end(r->core, why);
+    plug_doc_t *d = tree ? malloc(sizeof *d) : NULL;
+    if (tree) plug_doc_luminode_ops.free_doc(tree);
+    if (d) *d = (plug_doc_t) { r->text, r->len };
+    else free(r->text);
+    free(r);
+    return d;
+}
+
+static void text_free(plug_doc_t *d) { free(d->text); free(d); }
+
+static bool text_name(const plug_doc_t *d, char *buf, size_t n)
+{
+    const char *k = strstr(d->text, "\"id\":\"");
+    const char *e = k ? strchr(k + 6, '"') : NULL;
+    if (!e || (size_t) (e - k - 6) >= n) return false;
+    memcpy(buf, k + 6, (size_t) (e - k - 6));
+    buf[e - k - 6] = '\0';
+    return true;
+}
+
+static size_t text_bytes(const plug_doc_t *d) { return d->len; }
+
+static const plug_doc_ops_t s_text_ops = { text_begin, text_feed, text_end, text_free, text_name, text_bytes };
+
+/* A parsed view's text, taken from the core: tier 1's stand-in for a tree. */
+static char *parsed_text(void)
+{
+    plug_doc_t *d = plug_view_take();
+    char *t = d ? d->text : NULL;
+    free(d);
+    return t;
+}
+
 static void record_render(const plug_entry_t *app, const char *state_json)
 {
     record_state(app, state_json);
@@ -89,12 +151,15 @@ static void record_render(const plug_entry_t *app, const char *state_json)
         return;
     }
     const char *doc = (app && app->api->view) ? app->api->view() : NULL;
-    if (doc && doc != plug_view_keep && !refused) {
+    char *parsed = doc == plug_view_doc ? parsed_text() : NULL;
+    if (doc && doc != plug_view_keep && (doc != plug_view_doc || parsed) && !refused) {
         s_glass_app = app;
         s_seen_at = (s_seen_at + 1) % SEEN_KEPT;
         free(s_seen_ring[s_seen_at]);
-        s_seen = s_seen_ring[s_seen_at] = strdup(doc);
+        s_seen = s_seen_ring[s_seen_at] = parsed ? parsed : strdup(doc);
+        parsed = NULL;
     }
+    free(parsed);
     plug_doc_done();
 }
 
@@ -111,6 +176,7 @@ static void record_patch(const plug_entry_t *app, const char *state_json)
 
 int hp_boot(void)
 {
+    if (!hp_render_hook) plug_set_doc_ops(&s_text_ops);   /* tier 2 set the core's */
     plug_set_render(record_render);
     plug_set_patch(record_patch);
     plug_set_glass(host_glass);

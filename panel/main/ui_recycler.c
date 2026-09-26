@@ -68,6 +68,7 @@
 
 #include "lumilang.h"
 #include "plug.h"
+#include "plug_doc.h"
 
 static const char *TAG = "recycler";
 
@@ -182,8 +183,12 @@ static void pane_set(int i, int page)
         doc = NULL;   /* its text is not kept; a pane cannot patch */
     }
     lumilang_report_t rep;
-    esp_err_t err = doc ? lumilang_render_into(pane, doc, NULL, &rep)
-                        : ESP_ERR_INVALID_ARG;
+    uint64_t fp = 0;
+    size_t len = 0;
+    luminode_doc_t *tree = doc == plug_view_doc ? plug_view_tree(&fp, &len) : NULL;
+    esp_err_t err = tree ? lumilang_render_into_doc(pane, tree, fp, len, NULL, &rep)
+                  : doc && doc != plug_view_doc ? lumilang_render_into(pane, doc, NULL, &rep)
+                  : ESP_ERR_INVALID_ARG;
     plug_doc_done();
     if (err != ESP_OK) {
         /* budget_check() refused it, or the document did not parse. Either way
