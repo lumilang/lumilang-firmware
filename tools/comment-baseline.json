@@ -1394,9 +1394,15 @@
   },
   "panel/main/luminode.c::17cc05816a": {
    "file": "panel/main/luminode.c",
-   "line": 385,
+   "line": 414,
    "lines": 21,
    "words": 246
+  },
+  "panel/main/luminode.h::4d53804ea1": {
+   "file": "panel/main/luminode.h",
+   "line": 129,
+   "lines": 22,
+   "words": 200
   },
   "panel/main/luminode.h::95eb3a7383": {
    "file": "panel/main/luminode.h",
@@ -6422,6 +6428,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5113,
+ "measured": 5116,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

@@ -157,8 +157,8 @@
    70
   ],
   "panel/main/luminode.c::conv": [
-   26,
-   83
+   25,
+   77
   ],
   "panel/main/luminode.c::decode": [
    27,
@@ -773,6 +773,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 6857,
+ "measured": 6861,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
