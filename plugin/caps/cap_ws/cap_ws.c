@@ -1,18 +1,8 @@
 /*
- * Capability `websocket` — see include/cap_ws.h for the contract and for why
- * the TLS side pins a fingerprint instead of consulting the root store.
- *
- * The wire format is RFC 6455's short form: a two-byte header, an extended
- * length for payloads of 126 bytes and up, a four-byte mask on everything the
- * client sends, and control frames that must be answered. Messages on the
- * devices this serves are a few hundred bytes of JSON, so there is no
- * streaming interface - a message is read whole or not at all.
- *
- * Reads are bounded twice: the caller's timeout covers the wait for a message
- * to begin, and a short fixed one covers the rest of a frame once its first
- * byte has arrived. A frame that stalls half-way is treated as a dead
- * connection rather than waited on, because a client that has lost frame
- * alignment can never recover it.
+ * Capability `websocket`; include/cap_ws.h is the contract and its TLS modes.
+ * A message is read whole: the caller's timeout covers the wait for a frame to
+ * begin, FRAME_TIMEOUT_MS the rest of it, and a frame that stalls half-way
+ * kills the connection because lost frame alignment cannot be recovered.
  */
 /* @req PLG-22 */
 #include <stdlib.h>
@@ -21,6 +11,7 @@
 #include <sys/select.h>
 #include <sys/time.h>
 
+#include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_tls.h"
@@ -67,16 +58,14 @@ struct cap_ws {
 };
 
 /* ------------------------------------------------------------------------ */
-/* Certificate pinning                                                       */
+/* Certificate trust (pinned and first-use modes)                           */
 /* ------------------------------------------------------------------------ */
 
-/* esp_tls lets a caller attach a verifier to the mbedTLS config but gives that
- * attach function no user pointer, so the pin for the connection being opened
- * sits in a static guarded by a mutex held across the whole handshake. One
- * TLS handshake at a time through this capability is a price nothing here
- * notices. */
+/* esp_tls's attach hook takes no user pointer, so the mode and pin live here
+ * under a mutex held across the handshake: one TLS handshake at a time. */
 static SemaphoreHandle_t s_pin_lock;
 static struct {
+    cap_ws_mode_t mode;
     const uint8_t *pin;
     ws_pin_state_t st;
 } s_vrfy;
@@ -92,7 +81,7 @@ static int verify_cb(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flag
     if (depth == 0 && mbedtls_sha256(crt->raw.p, crt->raw.len, fp, 0) == 0) {
         hashed = fp;
     }
-    *flags = ws_pin_decide(depth, hashed, s_vrfy.pin, *flags, &s_vrfy.st);
+    *flags = ws_pin_decide(s_vrfy.mode, depth, hashed, s_vrfy.pin, *flags, &s_vrfy.st);
     return 0;
 }
 
@@ -375,64 +364,86 @@ static bool upgrade(cap_ws_t *ws, const char *host, int port, const char *path,
 /* Public surface                                                            */
 /* ------------------------------------------------------------------------ */
 
-cap_ws_t *cap_ws_open(const char *host, int port, const char *path, bool tls,
-                      const uint8_t pin[32], uint8_t seen[32], int timeout_ms,
-                      cap_ws_err_t *why)
+static void ws_free(cap_ws_t *ws)
 {
-    cap_ws_err_t err = CAP_WS_UNREACHABLE;
-    if (why) {
-        *why = err;
+    if (ws->tls) {
+        esp_tls_conn_destroy(ws->tls);
+    } else if (ws->fd >= 0) {
+        cap_tcp_close(ws->fd);
     }
-    if (cap_tcp_up() != ESP_OK) {
-        return NULL;
+    free(ws);
+}
+
+/* The TLS connect for a mode ws_tls_setup accepted; fills ws->tls and ws->fd. */
+static cap_ws_err_t tls_connect(cap_ws_t *ws, const char *host, int port,
+                                cap_ws_mode_t mode, const ws_tls_setup_t *setup,
+                                const uint8_t *pin, uint8_t *seen, int timeout_ms)
+{
+    if (!s_pin_lock) {
+        s_pin_lock = xSemaphoreCreateMutex();
+        mbedtls_x509_crt_init(&s_dummy_ca);
     }
-    cap_ws_t *ws = calloc(1, sizeof(*ws));
-    if (!ws) {
-        return NULL;
+    xSemaphoreTake(s_pin_lock, portMAX_DELAY);
+    memset(&s_vrfy, 0, sizeof(s_vrfy));
+    s_vrfy.mode = mode;
+    s_vrfy.pin = pin;
+
+    esp_tls_cfg_t cfg = {
+        .crt_bundle_attach = setup->bundle ? esp_crt_bundle_attach : pin_attach,
+        .skip_common_name = setup->skip_cn,
+        .timeout_ms = timeout_ms,
+    };
+    ws->tls = esp_tls_init();
+    int rc = ws->tls ? esp_tls_conn_new_sync(host, (int) strlen(host), port, &cfg, ws->tls) : -1;
+    if (s_vrfy.st.seen_valid && seen) {
+        memcpy(seen, s_vrfy.st.seen, 32);
+    }
+    cap_ws_err_t err = CAP_WS_OK;
+    if (rc != 1) {
+        /* Refused-certificate flags must not read as UNREACHABLE: callers downgrade on that. */
+        int vflags = 0;
+        esp_tls_error_handle_t eh;
+        if (ws->tls && esp_tls_get_error_handle(ws->tls, &eh) == ESP_OK) {
+            esp_tls_get_and_clear_last_error(eh, NULL, &vflags);
+        }
+        err = s_vrfy.st.mismatch ? CAP_WS_PIN_MISMATCH
+            : (s_vrfy.st.seen_valid || vflags) ? CAP_WS_TLS_FAILED
+            : CAP_WS_UNREACHABLE;
+    }
+    xSemaphoreGive(s_pin_lock);
+    if (err == CAP_WS_OK && esp_tls_get_conn_sockfd(ws->tls, &ws->fd) != ESP_OK) {
+        err = CAP_WS_TLS_FAILED;
+    }
+    return err;
+}
+
+cap_ws_t *cap_ws_open(const char *host, int port, const char *path,
+                      cap_ws_mode_t mode, const uint8_t pin[32], uint8_t seen[32],
+                      int timeout_ms, cap_ws_err_t *why)
+{
+    ws_tls_setup_t setup = { 0 };
+    cap_ws_err_t err = CAP_WS_TLS_FAILED;
+    cap_ws_t *ws = NULL;
+    if (mode != CAP_WS_PLAIN && !ws_tls_setup(mode, pin, &setup)) {
+        ESP_LOGW(TAG, "%s:%d: no usable TLS mode or pin", host, port);
+        goto out;
+    }
+    err = CAP_WS_UNREACHABLE;
+    if (cap_tcp_up() != ESP_OK || !(ws = calloc(1, sizeof(*ws)))) {
+        goto out;
     }
     ws->fd = -1;
 
-    if (tls) {
-        if (!s_pin_lock) {
-            s_pin_lock = xSemaphoreCreateMutex();
-            mbedtls_x509_crt_init(&s_dummy_ca);
-        }
-        xSemaphoreTake(s_pin_lock, portMAX_DELAY);
-        memset(&s_vrfy, 0, sizeof(s_vrfy));
-        s_vrfy.pin = pin;
-
-        /* The certificate names whatever the device felt like; the pin is the
-         * identity check, so the common name is not asked to match the host. */
-        esp_tls_cfg_t cfg = {
-            .crt_bundle_attach = pin_attach,
-            .skip_common_name = true,
-            .timeout_ms = timeout_ms,
-        };
-        ws->tls = esp_tls_init();
-        int rc = ws->tls ? esp_tls_conn_new_sync(host, (int) strlen(host), port, &cfg, ws->tls) : -1;
-        if (s_vrfy.st.seen_valid && seen) {
-            memcpy(seen, s_vrfy.st.seen, 32);
-        }
-        if (rc != 1) {
-            err = s_vrfy.st.mismatch ? CAP_WS_PIN_MISMATCH
-                : s_vrfy.st.seen_valid ? CAP_WS_TLS_FAILED
-                : CAP_WS_UNREACHABLE;
-            xSemaphoreGive(s_pin_lock);
+    if (mode != CAP_WS_PLAIN) {
+        err = tls_connect(ws, host, port, mode, &setup, pin, seen, timeout_ms);
+        if (err != CAP_WS_OK) {
             ESP_LOGW(TAG, "%s:%d: %s", host, port,
                      err == CAP_WS_PIN_MISMATCH ? "certificate is not the pinned one"
                      : err == CAP_WS_TLS_FAILED ? "TLS handshake failed" : "unreachable");
             goto fail;
         }
-        xSemaphoreGive(s_pin_lock);
-        if (esp_tls_get_conn_sockfd(ws->tls, &ws->fd) != ESP_OK) {
-            err = CAP_WS_TLS_FAILED;
-            goto fail;
-        }
-    } else {
-        ws->fd = cap_tcp_connect(host, port, timeout_ms);
-        if (ws->fd < 0) {
-            goto fail;
-        }
+    } else if ((ws->fd = cap_tcp_connect(host, port, timeout_ms)) < 0) {
+        goto fail;
     }
 
     if (!upgrade(ws, host, port, path, timeout_ms)) {
@@ -440,22 +451,17 @@ cap_ws_t *cap_ws_open(const char *host, int port, const char *path, bool tls,
         ESP_LOGW(TAG, "%s:%d did not upgrade", host, port);
         goto fail;
     }
-    if (why) {
-        *why = CAP_WS_OK;
-    }
-    return ws;
+    err = CAP_WS_OK;
+    goto out;
 
 fail:
+    ws_free(ws);
+    ws = NULL;
+out:
     if (why) {
         *why = err;
     }
-    if (ws->tls) {
-        esp_tls_conn_destroy(ws->tls);
-    } else if (ws->fd >= 0) {
-        cap_tcp_close(ws->fd);
-    }
-    free(ws);
-    return NULL;
+    return ws;
 }
 
 int cap_ws_send(cap_ws_t *ws, const char *text)
@@ -534,10 +540,5 @@ void cap_ws_close(cap_ws_t *ws)
             }
         }
     }
-    if (ws->tls) {
-        esp_tls_conn_destroy(ws->tls);
-    } else if (ws->fd >= 0) {
-        cap_tcp_close(ws->fd);
-    }
-    free(ws);
+    ws_free(ws);
 }

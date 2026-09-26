@@ -1,5 +1,5 @@
 /*
- * Frames and the pin, without a socket. See ws_wire.h for why this is a
+ * Frames and the trust decision, without a socket. See ws_wire.h for why this is a
  * file of its own; plugin/test/test_ws_wire.c is the reason.
  */
 /* @req PLG-22 */
@@ -66,12 +66,30 @@ void ws_unmask(uint8_t *buf, size_t n, const uint8_t mask[4])
     }
 }
 
-uint32_t ws_pin_decide(int depth, const uint8_t *fp, const uint8_t *pin,
-                       uint32_t flags, ws_pin_state_t *st)
+bool ws_tls_setup(cap_ws_mode_t mode, const uint8_t *pin, ws_tls_setup_t *out)
 {
+    switch (mode) {
+    case CAP_WS_TLS:
+        *out = (ws_tls_setup_t) { .bundle = true, .skip_cn = false };
+        return true;
+    case CAP_WS_TLS_PINNED:
+        *out = (ws_tls_setup_t) { .bundle = false, .skip_cn = true };
+        return pin != NULL;
+    case CAP_WS_TLS_TOFU:
+        *out = (ws_tls_setup_t) { .bundle = false, .skip_cn = false };
+        return true;
+    default:
+        return false;
+    }
+}
+
+uint32_t ws_pin_decide(cap_ws_mode_t mode, int depth, const uint8_t *fp,
+                       const uint8_t *pin, uint32_t flags, ws_pin_state_t *st)
+{
+    if (mode != CAP_WS_TLS_PINNED && mode != CAP_WS_TLS_TOFU) {
+        return flags;
+    }
     if (depth != 0) {
-        /* Only the leaf carries the identity we pin. Whatever chain the
-         * peer sent above it is neither trusted nor needed. */
         return 0;
     }
     if (!fp) {
@@ -79,13 +97,9 @@ uint32_t ws_pin_decide(int depth, const uint8_t *fp, const uint8_t *pin,
     }
     memcpy(st->seen, fp, 32);
     st->seen_valid = true;
-    if (pin && memcmp(fp, pin, 32) != 0) {
-        /* Leave the flags as mbedTLS set them (self-signed, unknown
-         * issuer) and add ours; the handshake fails and nothing above TLS
-         * is sent. */
+    if (mode == CAP_WS_TLS_PINNED && (!pin || memcmp(fp, pin, 32) != 0)) {
         st->mismatch = true;
         return flags | WS_PIN_NOT_TRUSTED;
     }
-    /* Pinned and matching, or first use: this certificate is the peer. */
     return 0;
 }

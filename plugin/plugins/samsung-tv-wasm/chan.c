@@ -265,6 +265,11 @@ int tv_unwind_used(void)
 #define CHAN_TLS     1
 #define CHAN_PLAIN   2
 
+/* cap_ws_mode_t, as the open string's mode digit carries it. */
+#define WS_PLAIN  '0'
+#define WS_PINNED '2'
+#define WS_TOFU   '3'
+
 /* What tv_channel() answers. Every one of these is a line samsung_tv.c already
  * puts on the panel; the shim turns them back into those lines. */
 #define R_PAIRED        0
@@ -384,14 +389,14 @@ static int chan_path(void)
     return w > 0 && w + 1 < n;
 }
 
-static int open_args(int port, int tls, const char *pin)
+static int open_args(int port, char mode, const char *pin)
 {
     int n = (int) sizeof g_args;
     int w = put_str(g_args, n, g_ip);
     w += put_ch(g_args + w, n - w, '|');
     w += put_int(g_args + w, n - w, port);
     w += put_ch(g_args + w, n - w, '|');
-    w += put_ch(g_args + w, n - w, tls ? '1' : '0');
+    w += put_ch(g_args + w, n - w, mode);
     w += put_ch(g_args + w, n - w, '|');
     w += put_str(g_args + w, n - w, pin);
     w += put_ch(g_args + w, n - w, '|');
@@ -422,10 +427,9 @@ static void note_secs(const char *before, int secs, const char *after)
  * runs there. Which outcome each message IS - the decision the audit says
  * cannot move into cap_ws - is decided here.
  */
-static int chan_hello(int tls)
+static int chan_hello(void)
 {
     int waited_ms = 0;
-    (void) tls;
     while (waited_ms < PAIR_WAIT_MS) {
         int left_s = (PAIR_WAIT_MS - waited_ms + 999) / 1000;
         if (g_pairing) {
@@ -477,12 +481,13 @@ static int chan_open_seq(void)
 
     int try_plain = g_chan != CHAN_TLS;
 
-    open_args(PORT_WSS, 1, g_pin);
+    open_args(PORT_WSS, g_pin[0] ? WS_PINNED : WS_TOFU, g_pin);
     int why = ws_open(g_args);
     g_opens++;
     if (why > 0) {
         g_chan = CHAN_TLS;
-        int r = chan_hello(1);
+        /* Repeated below on purpose: a shared helper costs 1.5% more asyncify instrumentation. */
+        int r = chan_hello();
         if (r != R_PAIRED) {
             ws_close();
         } else {
@@ -505,7 +510,7 @@ static int chan_open_seq(void)
         return R_NO_TLS;
     }
 
-    open_args(PORT_WS, 0, "");
+    open_args(PORT_WS, WS_PLAIN, "");
     why = ws_open(g_args);
     g_opens++;
     if (why <= 0) {
@@ -514,7 +519,7 @@ static int chan_open_seq(void)
         return R_UNREACHABLE;
     }
     g_chan = CHAN_PLAIN;
-    int r = chan_hello(0);
+    int r = chan_hello();
     if (r != R_PAIRED) {
         ws_close();
     } else {

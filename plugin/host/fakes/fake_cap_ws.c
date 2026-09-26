@@ -1,44 +1,15 @@
 /* @req PLG-21
- * A fake of the `websocket` capability. Exactly cap_ws's exposes list.
- *
- * No socket, no TLS and no framing: the wire is ws_wire.c's business and it
- * has its own host test. What this stands in for is the conversation - a
- * connection that opens or refuses for a stated reason, messages the plugin
- * sends, and messages a test has queued for it to receive.
- *
- * Refusing by default, like the rest: an unprogrammed host is unreachable.
- * The pin is honoured the way the real capability describes it, because the
- * certificate decision is the part of this capability a plugin has visible
- * behaviour about - with no pin the fingerprint is reported into `seen`, and
- * with a pin that does not match the queued certificate the open fails with
- * CAP_WS_PIN_MISMATCH before `path` (which carries the token) is used.
+ * A fake of `websocket`: exactly cap_ws's exposes list; no socket, TLS or
+ * framing. A queued certificate is self-signed.
  *
  * @mirrors plugin/caps/cap_ws/cap_ws.c
- *   refuse  nobody is listening there  -> NULL, and `why` is the reason a
- *                                         test programmed, CAP_WS_UNREACHABLE
- *                                         until it does
- *   refuse  the pin does not match     -> NULL, CAP_WS_PIN_MISMATCH, decided
- *                                         before `path` is used, so the token
- *                                         in it never leaves the panel
- *   accept  no pin was supplied        -> opens, and the peer's fingerprint is
- *                                         written into `seen` for the plugin
- *                                         to show and remember
- *   ok      `why` on a successful open -> CAP_WS_OK, written rather than left
- *                                         holding whatever the caller had
- *   refuse  send or recv on a closed
- *           or NULL connection         -> -1
- *   answer  recv with nothing queued   -> 0, which is "nothing arrived in
- *                                         time" and not an error; a plugin
- *                                         that treats 0 as a failure would
- *                                         drop the connection on every idle
- *                                         poll
- *   accept  close of NULL              -> ignored, and a second close is too
- *
- * What is deliberately not modelled: the upgrade handshake and the frame
- * codec, which are ws_wire.c's and carry their own host test, and the TLS
- * handshake. So CAP_WS_TLS_FAILED and CAP_WS_REFUSED are reachable here only
- * by a test programming them through fake_ws_fail() - the double never
- * decides them for itself, because it has nothing to decide them from.
+ *   refuse  no usable mode or pin      -> NULL, CAP_WS_TLS_FAILED, unconnected
+ *   refuse  nobody listening there     -> NULL, fake_ws_fail()'s reason
+ *   refuse  CAP_WS_TLS, self-signed    -> NULL, CAP_WS_TLS_FAILED
+ *   refuse  PINNED, another cert       -> NULL, CAP_WS_PIN_MISMATCH
+ *   accept  TOFU or PINNED             -> fingerprint in `seen`
+ *   refuse  send/recv closed or NULL   -> -1; recv with nothing queued is 0
+ * REFUSED and handshake failures come only from fake_ws_fail().
  */
 #include "cap_ws.h"
 
@@ -79,28 +50,38 @@ void fake_ws_reset(void)
 
 /* --- the capability's own surface ------------------------------------- */
 
-cap_ws_t *cap_ws_open(const char *host, int port, const char *path, bool tls,
-                      const uint8_t pin[32], uint8_t seen[32], int timeout_ms,
-                      cap_ws_err_t *why)
+static bool usable(cap_ws_mode_t mode, const uint8_t *pin)
+{
+    return mode == CAP_WS_PLAIN || mode == CAP_WS_TLS || mode == CAP_WS_TLS_TOFU
+        || (mode == CAP_WS_TLS_PINNED && pin);
+}
+
+/* What the handshake makes of the queued certificate in `mode`. */
+static cap_ws_err_t verdict(cap_ws_mode_t mode, const uint8_t *pin, uint8_t *seen)
+{
+    if (mode == CAP_WS_PLAIN || !s_have_cert) return CAP_WS_OK;
+    if (mode == CAP_WS_TLS) return CAP_WS_TLS_FAILED;
+    if (seen) memcpy(seen, s_cert, sizeof(s_cert));
+    if (mode == CAP_WS_TLS_PINNED && memcmp(pin, s_cert, sizeof(s_cert)) != 0) {
+        return CAP_WS_PIN_MISMATCH;
+    }
+    return CAP_WS_OK;
+}
+
+cap_ws_t *cap_ws_open(const char *host, int port, const char *path,
+                      cap_ws_mode_t mode, const uint8_t pin[32], uint8_t seen[32],
+                      int timeout_ms, cap_ws_err_t *why)
 {
     (void) path;
     (void) timeout_ms;
 
-    if (!s_reachable || !host || strcmp(host, s_host) != 0 || port != s_port) {
-        if (why) *why = s_fail;
-        return NULL;
+    cap_ws_err_t err = CAP_WS_TLS_FAILED;
+    if (usable(mode, pin)) {
+        bool here = s_reachable && host && strcmp(host, s_host) == 0 && port == s_port;
+        err = here ? verdict(mode, pin, seen) : s_fail;
     }
-
-    if (tls && s_have_cert) {
-        if (pin && memcmp(pin, s_cert, sizeof(s_cert)) != 0) {
-            /* Before the upgrade, so `path` is never sent. */
-            if (why) *why = CAP_WS_PIN_MISMATCH;
-            return NULL;
-        }
-        if (!pin && seen) memcpy(seen, s_cert, sizeof(s_cert));
-    }
-
-    if (why) *why = CAP_WS_OK;
+    if (why) *why = err;
+    if (err != CAP_WS_OK) return NULL;
     s_conn.open = 1;
     return &s_conn;
 }

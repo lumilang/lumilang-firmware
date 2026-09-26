@@ -1,34 +1,11 @@
 /* @req PLG-22
  *
- * The websocket capability's frames, and its one trust decision, asked on
- * a host in a millisecond.
- *
- * test_samsung_loop.sh proves the whole thing against the reference's mock
- * TV: a pairing pins the certificate, a reconnect with the same one is
- * silent, a swapped certificate is refused before the token goes out.
- * That proof needs an emulator, a TLS handshake and forty seconds. This
- * needs cc:
+ * ws_wire.c's frame layout and trust decision on a host; loosening any mode
+ * turns a line red. Not seen here: that cap_ws.c hands esp_tls what
+ * ws_tls_setup chose (the esp32s3 build and bench are where that shows).
  *
  *     cc -Wall -Wextra -Werror -o test_ws_wire test_ws_wire.c \
  *        ../caps/cap_ws/ws_wire.c -I../caps/cap_ws
- *
- * What it proves: the frame layout is RFC 6455's client layout (FIN, mask
- * bit, the three length encodings, the mask and the masked payload); an
- * incoming header is read the same way; and ws_pin_decide - the whole of
- * the certificate policy, which cap_ws.c hands mbedTLS's verify callback
- * to - refuses a certificate that is not the pinned one, whatever else is
- * true of it, and accepts the pinned one whatever mbedTLS thinks of its
- * issuer. The last section is written so that loosening the policy - a
- * mismatch that returns 0, a pin that is consulted only sometimes - turns
- * a line here red.
- *
- * What it cannot prove: that cap_ws.c still installs the callback, and
- * that esp_tls still runs the handshake with verification required. Both
- * are three lines in cap_ws.c; the bench is where a change to them shows,
- * because a swapped certificate would stop being refused there. And the
- * fingerprint here is a 32-byte value the test made up: the hashing of
- * a real certificate is mbedTLS's, and the bench does it with two real
- * ones.
  */
 #include <stdio.h>
 #include <string.h>
@@ -125,79 +102,107 @@ static void frames(void)
     ok(!ws_ext_len(e2, 3, &len), "an extension of a length that does not exist is refused");
 }
 
-/* ------------------------------------------------------------- pin ------ */
+/* ----------------------------------------------------------- trust ------ */
 
 /* mbedTLS's own view of an appliance certificate: self-signed, so the
  * issuer is unknown and it is not trusted. Every TV looks like this. */
 #define SELF_SIGNED (WS_PIN_NOT_TRUSTED | 0x0020u /* + BADCRL_EXPIRED, as a second bit to see kept */)
+#define WRONG_HOST  0x0004u   /* MBEDTLS_X509_BADCERT_CN_MISMATCH */
 
-static void pin(void)
+static const uint8_t tv[32]    = { 0xa1, 0xa2, 0xa3, 0xa4 };
+static const uint8_t other[32] = { 0xb1, 0xb2, 0xb3, 0xb4 };
+
+static void setup(void)
 {
-    static const uint8_t tv[32]    = { 0xa1, 0xa2, 0xa3, 0xa4 };
-    static const uint8_t other[32] = { 0xb1, 0xb2, 0xb3, 0xb4 };
+    ws_tls_setup_t su;
+    ok(ws_tls_setup(CAP_WS_TLS, NULL, &su) && su.bundle && !su.skip_cn,
+       "the default TLS mode verifies: certificate bundle and host name");
+    ok(ws_tls_setup(CAP_WS_TLS, tv, &su) && su.bundle && !su.skip_cn,
+       "and a pin handed to it does not turn it into anything weaker");
+    ok(ws_tls_setup(CAP_WS_TLS_PINNED, tv, &su) && !su.bundle && su.skip_cn,
+       "pinned runs our verifier and is the only mode that skips the name");
+    ok(!ws_tls_setup(CAP_WS_TLS_PINNED, NULL, &su),
+       "pinned with no pin is refused before connecting, not read as first use");
+    ok(ws_tls_setup(CAP_WS_TLS_TOFU, NULL, &su) && !su.bundle && !su.skip_cn,
+       "first use runs our verifier, and only when named");
+    ok(!ws_tls_setup(CAP_WS_PLAIN, NULL, &su) && !ws_tls_setup((cap_ws_mode_t) 7, NULL, &su),
+       "a mode that is not a TLS mode gets no TLS setup");
+}
+
+static void verify(void)
+{
+    ws_pin_state_t st;
+    memset(&st, 0, sizeof(st));
+    ok(ws_pin_decide(CAP_WS_TLS, 0, tv, NULL, SELF_SIGNED, &st) == SELF_SIGNED,
+       "default, no pin: a self-signed leaf keeps its verdict and is refused");
+    ok(ws_pin_decide(CAP_WS_TLS, 0, tv, NULL, WRONG_HOST, &st) == WRONG_HOST,
+       "default, no pin: a leaf naming another host is refused");
+    ok(ws_pin_decide(CAP_WS_TLS, 0, tv, tv, SELF_SIGNED, &st) == SELF_SIGNED,
+       "default with a matching pin is still not a pinned open");
+    ok(ws_pin_decide(CAP_WS_TLS, 1, NULL, NULL, SELF_SIGNED, &st) == SELF_SIGNED,
+       "default: the chain above the leaf keeps its verdict too");
+    ok(ws_pin_decide((cap_ws_mode_t) 7, 0, tv, NULL, SELF_SIGNED, &st) == SELF_SIGNED,
+       "an unknown mode never clears a flag");
+    ok(!st.seen_valid && !st.mismatch, "and none of them records a fingerprint");
+}
+
+static void tofu(void)
+{
+    ws_pin_state_t st;
+    memset(&st, 0, sizeof(st));
+    ok(ws_pin_decide(CAP_WS_TLS_TOFU, 0, tv, NULL, SELF_SIGNED | WRONG_HOST, &st) == 0,
+       "first use, asked for: a self-signed leaf for any name is accepted");
+    ok(st.seen_valid && memcmp(st.seen, tv, 32) == 0 && !st.mismatch,
+       "and its fingerprint is what the caller gets to pin");
+    memset(&st, 0, sizeof(st));
+    ok(ws_pin_decide(CAP_WS_TLS_TOFU, 0, NULL, NULL, SELF_SIGNED, &st) != 0 && !st.seen_valid,
+       "a leaf that would not hash is refused even on first use");
+}
+
+static void pinned(void)
+{
     ws_pin_state_t st;
 
-    /* First use: no pin. The certificate is accepted this once and
-     * recorded, for the caller to store when it has proof it reached the
-     * right device. This is the trust-the-network-once moment, written
-     * down here so a change to it is a diff. */
     memset(&st, 0, sizeof(st));
-    ok(ws_pin_decide(0, tv, NULL, SELF_SIGNED, &st) == 0,
-       "first use: a self-signed leaf is accepted with no pin");
-    ok(st.seen_valid && memcmp(st.seen, tv, 32) == 0 && !st.mismatch,
-       "and its fingerprint is what the caller gets to keep");
-
-    /* Pinned and matching: accepted whatever mbedTLS thought of the issuer
-     * - that is the point of a pin. */
-    memset(&st, 0, sizeof(st));
-    ok(ws_pin_decide(0, tv, tv, SELF_SIGNED, &st) == 0,
+    ok(ws_pin_decide(CAP_WS_TLS_PINNED, 0, tv, tv, SELF_SIGNED, &st) == 0,
        "the pinned certificate is accepted, self-signed or not");
     ok(!st.mismatch && st.seen_valid, "and not marked as a mismatch");
 
-    /* Pinned and different: refused. This is the line that must stay red
-     * if anyone makes the mismatch return 0. */
+    /* The line that must stay red if anyone makes the mismatch return 0. */
     memset(&st, 0, sizeof(st));
-    uint32_t f = ws_pin_decide(0, other, tv, SELF_SIGNED, &st);
+    uint32_t f = ws_pin_decide(CAP_WS_TLS_PINNED, 0, other, tv, SELF_SIGNED, &st);
     ok(f != 0, "a different certificate is refused");
     ok((f & WS_PIN_NOT_TRUSTED) != 0, "refused as not trusted, the flag the handshake fails on");
     ok((f & SELF_SIGNED) == SELF_SIGNED, "mbedTLS's own findings are kept, not overwritten");
     ok(st.mismatch, "and the caller can name the reason: the pin, not the network");
     ok(st.seen_valid && memcmp(st.seen, other, 32) == 0,
-       "the certificate that was refused is still reported, so the screen "
-       "can say it changed rather than that nothing answered");
+       "the refused certificate is still reported, so the screen can say it changed");
 
-    /* A different certificate that mbedTLS happened to like (a CA-signed
-     * one, flags 0) is still refused: the pin is the identity, not the
-     * issuer. Loosening to "pinned OR valid" turns this red. */
     memset(&st, 0, sizeof(st));
-    ok(ws_pin_decide(0, other, tv, 0, &st) == WS_PIN_NOT_TRUSTED && st.mismatch,
-       "a certificate mbedTLS would have trusted is refused when it is not "
-       "the pinned one");
+    ok(ws_pin_decide(CAP_WS_TLS_PINNED, 0, other, tv, 0, &st) == WS_PIN_NOT_TRUSTED && st.mismatch,
+       "a certificate mbedTLS would have trusted is refused when it is not the pin");
 
-    /* One bit different is different. */
     uint8_t nearly[32];
     memcpy(nearly, tv, 32);
     nearly[31] ^= 1;
     memset(&st, 0, sizeof(st));
-    ok(ws_pin_decide(0, nearly, tv, SELF_SIGNED, &st) != 0,
-       "a fingerprint one bit off the pin is refused - the comparison is "
-       "all 32 bytes");
+    ok(ws_pin_decide(CAP_WS_TLS_PINNED, 0, nearly, tv, SELF_SIGNED, &st) != 0,
+       "a fingerprint one bit off the pin is refused - all 32 bytes compare");
 
-    /* The chain above the leaf is ignored, in both directions: it cannot
-     * make an unpinned leaf pass, and it does not consult the pin. */
     memset(&st, 0, sizeof(st));
-    ok(ws_pin_decide(1, other, tv, SELF_SIGNED, &st) == 0 && !st.seen_valid && !st.mismatch,
+    ok(ws_pin_decide(CAP_WS_TLS_PINNED, 0, tv, NULL, 0, &st) != 0 && st.mismatch,
+       "pinned with no pin refuses here too, not as first use");
+
+    memset(&st, 0, sizeof(st));
+    ok(ws_pin_decide(CAP_WS_TLS_PINNED, 1, other, tv, SELF_SIGNED, &st) == 0
+           && !st.seen_valid && !st.mismatch,
        "an intermediate is neither checked against the pin nor recorded");
-    ok(ws_pin_decide(0, other, tv, SELF_SIGNED, &st) != 0,
+    ok(ws_pin_decide(CAP_WS_TLS_PINNED, 0, other, tv, SELF_SIGNED, &st) != 0,
        "and the leaf after it is still held to the pin");
 
-    /* A leaf that could not be hashed cannot be pinned, so cannot pass. */
     memset(&st, 0, sizeof(st));
-    ok(ws_pin_decide(0, NULL, NULL, SELF_SIGNED, &st) != 0 && !st.seen_valid,
-       "a leaf that would not hash is refused even on first use - "
-       "nothing unverifiable is trusted by accident");
-    ok(ws_pin_decide(0, NULL, tv, 0, &st) != 0,
-       "and refused with a pin, even if mbedTLS had no complaint");
+    ok(ws_pin_decide(CAP_WS_TLS_PINNED, 0, NULL, tv, 0, &st) != 0 && !st.seen_valid,
+       "a leaf that would not hash is refused with a pin, even if mbedTLS had no complaint");
 
     /* The constants are mbedTLS's; cap_ws.c static-asserts the same. */
     ok(WS_PIN_NOT_TRUSTED == 0x0008 && WS_PIN_OTHER == 0x0100,
@@ -207,7 +212,10 @@ static void pin(void)
 int main(void)
 {
     frames();
-    pin();
+    setup();
+    verify();
+    tofu();
+    pinned();
     printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ok", checks, fails);
     return fails ? 1 : 0;
 }

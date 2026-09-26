@@ -540,7 +540,9 @@ static void a_second_queued_pair_tap_does_not_undo_the_first(void)
 
     /* The remote channel is reachable; no certificate pinned yet, same as a
      * TV nobody has paired with before. */
+    static const uint8_t cert[32] = { 0xc1, 0xc2, 0xc3, 0xc4 };
     fake_ws_listen("192.168.1.50", 8002);
+    fake_ws_set_cert(cert);    /* self-signed: only an explicit first use accepts it (#922) */
 
     /* Two "Pair" taps, back to back, before the worker has had a single
      * turn - the same "none of them is lost" shape as
@@ -562,6 +564,10 @@ static void a_second_queued_pair_tap_does_not_undo_the_first(void)
      * actual TV_HELLO_CONNECT, so it is what actually discriminates the bug -
      * found reviewing this test, not writing it. */
     status_has("paired with", "the queued burst still ends up paired");
+    const char *pin = fake_keep_peek("samsung-tv", "pin", NULL);
+    hp_check(pin && strncmp(pin, "c1c2c3c4", 8) == 0,
+             "the certificate seen on first use is the pin kept with the token "
+             "(kept: %s)", pin ? pin : "(nothing)");
 }
 
 /* What a composed set spends on task stacks. @req PLG-31

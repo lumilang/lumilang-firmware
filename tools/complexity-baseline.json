@@ -260,10 +260,6 @@
    17,
    71
   ],
-  "plugin/caps/cap_ws/cap_ws.c::cap_ws_open": [
-   21,
-   82
-  ],
   "plugin/caps/cap_ws/cap_ws.c::upgrade": [
    21,
    97
@@ -769,6 +765,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 6884,
+ "measured": 6893,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

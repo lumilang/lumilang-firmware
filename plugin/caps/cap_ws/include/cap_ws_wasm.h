@@ -112,7 +112,7 @@ static struct {
     char    path[224];
     int     port;
     int     timeout_ms;
-    bool    tls;
+    cap_ws_mode_t mode;
     bool    has_pin;
     uint8_t pin[32];
 } cap_ws_wasm_s_open;
@@ -217,7 +217,7 @@ static inline void cap_ws_wasm_open_work(cap_wasm_async_t *job, void *ctx)
     uint32_t gen = (uint32_t) (uintptr_t) ctx;
     cap_ws_err_t why = CAP_WS_UNREACHABLE;
     cap_ws_t *ws = cap_ws_open(cap_ws_wasm_s_open.host, cap_ws_wasm_s_open.port,
-                               cap_ws_wasm_s_open.path, cap_ws_wasm_s_open.tls,
+                               cap_ws_wasm_s_open.path, cap_ws_wasm_s_open.mode,
                                cap_ws_wasm_s_open.has_pin ? cap_ws_wasm_s_open.pin
                                                           : NULL,
                                cap_ws_wasm_s_seen, cap_ws_wasm_s_open.timeout_ms,
@@ -310,10 +310,10 @@ static inline bool cap_ws_wasm_resumed_here(void)
 
 /* ---------------------------------------------------------------- the verbs */
 
-/* "host|port|tls|pin-hex-or-empty|timeout_ms|path". 1 with the connection
- * open, or the negated cap_ws_err_t that says why not - which is the decision
- * a module makes for itself: samsung-tv's TLS-to-plain downgrade turns on
- * UNREACHABLE and on nothing else. @req PLG-64 */
+/* "host|port|mode|pin-hex-or-empty|timeout_ms|path", `mode` one cap_ws_mode_t
+ * digit. 1 with the connection open, or the negated cap_ws_err_t that says
+ * why not - which is the decision a module makes for itself: samsung-tv's
+ * TLS-to-plain downgrade turns on UNREACHABLE and on nothing else. @req PLG-64 */
 static inline int32_t cap_ws_wasm_open(const char *args)
 {
     if (cap_ws_wasm_resumed_here()) {
@@ -337,7 +337,8 @@ static inline int32_t cap_ws_wasm_open(const char *args)
     args = cap_ws_wasm_field(args, buf, sizeof buf);
     cap_ws_wasm_s_open.port = cap_ws_wasm_int(buf);
     args = cap_ws_wasm_field(args, buf, sizeof buf);
-    cap_ws_wasm_s_open.tls = buf[0] == '1';
+    bool mode_ok = buf[0] >= '0' && buf[0] - '0' <= CAP_WS_TLS_TOFU && !buf[1];
+    cap_ws_wasm_s_open.mode = mode_ok ? (cap_ws_mode_t) (buf[0] - '0') : CAP_WS_PLAIN;
     char pin[80];
     args = cap_ws_wasm_field(args, pin, sizeof pin);
     cap_ws_wasm_s_open.has_pin = cap_ws_wasm_unhex(pin, cap_ws_wasm_s_open.pin,
@@ -356,16 +357,13 @@ static inline int32_t cap_ws_wasm_open(const char *args)
     for (size_t i = 0; i < sizeof cap_ws_wasm_s_seen; i++) {
         cap_ws_wasm_s_seen[i] = 0;
     }
+    if (!mode_ok) {
+        return -(int32_t) CAP_WS_TLS_FAILED;    /* no default: an unknown mode is not plain */
+    }
     return cap_ws_wasm_wait(cap_ws_wasm_open_work);
 }
 
-/* The fingerprint the peer presented on the last open, always 64 hex
- * characters: cap_ws_wasm_s_seen is zeroed at every open and only a TLS
- * handshake's certificate ever overwrites it, so a plain channel reads back
- * as 64 zeros rather than an empty string. A caller that needs to tell "no
- * certificate" apart from "one that happens to hash to all zero bytes" needs
- * its own record of which channel kind this was - which is what cap_ws.h's
- * first-use rule stores a pin against, and not this buffer's job to say. */
+/* The last open's leaf fingerprint, 64 hex; all zeros after a PLAIN or CAP_WS_TLS open. */
 static inline int32_t cap_ws_wasm_seen(char *buf, uint32_t cap)
 {
     static const char HEX[] = "0123456789abcdef";

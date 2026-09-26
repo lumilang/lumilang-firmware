@@ -737,8 +737,9 @@ static bool chan_open(bool pairing)
     cap_ws_err_t why = CAP_WS_UNREACHABLE;
 
     {
-        s_ws = cap_ws_open(s_tv.ip, PORT_WSS, path, true,
-                           s_cred.has_pin ? s_cred.pin : NULL, seen, CHAN_OPEN_MS, &why);
+        s_ws = cap_ws_open(s_tv.ip, PORT_WSS, path,
+                           s_cred.has_pin ? CAP_WS_TLS_PINNED : CAP_WS_TLS_TOFU,
+                           s_cred.pin, seen, CHAN_OPEN_MS, &why);
         if (s_ws) {
             set_chan(CHAN_TLS);
             if (!chan_hello(pairing, true, seen)) {
@@ -764,7 +765,7 @@ static bool chan_open(bool pairing)
             return false;
         }
     }
-    s_ws = cap_ws_open(s_tv.ip, PORT_WS, path, false, NULL, NULL, CHAN_OPEN_MS, &why);
+    s_ws = cap_ws_open(s_tv.ip, PORT_WS, path, CAP_WS_PLAIN, NULL, NULL, CHAN_OPEN_MS, &why);
     if (!s_ws) {
         note(why == CAP_WS_UNREACHABLE ? "the TV's remote channel is not answering"
                                        : "the TV refused the remote channel");

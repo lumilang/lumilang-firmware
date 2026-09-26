@@ -3420,18 +3420,6 @@
    "lines": 11,
    "words": 117
   },
-  "plugin/caps/cap_ws/cap_ws.c::d78d2e7f29": {
-   "file": "plugin/caps/cap_ws/cap_ws.c",
-   "line": 1,
-   "lines": 16,
-   "words": 163
-  },
-  "plugin/caps/cap_ws/include/cap_ws.h::9edde0e7ea": {
-   "file": "plugin/caps/cap_ws/include/cap_ws.h",
-   "line": 2,
-   "lines": 32,
-   "words": 316
-  },
   "plugin/caps/cap_ws/include/cap_ws_wasm.h::b2371ee0fa": {
    "file": "plugin/caps/cap_ws/include/cap_ws_wasm.h",
    "line": 240,
@@ -3455,18 +3443,6 @@
    "line": 91,
    "lines": 15,
    "words": 174
-  },
-  "plugin/caps/cap_ws/ws_wire.h::3f90b6e368": {
-   "file": "plugin/caps/cap_ws/ws_wire.h",
-   "line": 64,
-   "lines": 18,
-   "words": 201
-  },
-  "plugin/caps/cap_ws/ws_wire.h::b61d4c6a4b": {
-   "file": "plugin/caps/cap_ws/ws_wire.h",
-   "line": 2,
-   "lines": 12,
-   "words": 121
   },
   "plugin/host/board/host_board.c::31f86fdbbe": {
    "file": "plugin/host/board/host_board.c",
@@ -3659,12 +3635,6 @@
    "line": 1,
    "lines": 29,
    "words": 285
-  },
-  "plugin/host/fakes/fake_cap_ws.c::009ec0aeb9": {
-   "file": "plugin/host/fakes/fake_cap_ws.c",
-   "line": 1,
-   "lines": 42,
-   "words": 374
   },
   "plugin/host/fakes/fake_esp_mqtt.c::cd4afc1e01": {
    "file": "plugin/host/fakes/fake_esp_mqtt.c",
@@ -4772,25 +4742,25 @@
   },
   "plugin/plugins/samsung-tv-wasm/chan.c::68934dabbd": {
    "file": "plugin/plugins/samsung-tv-wasm/chan.c",
-   "line": 843,
+   "line": 846,
    "lines": 15,
    "words": 173
   },
   "plugin/plugins/samsung-tv-wasm/chan.c::86065a8997": {
    "file": "plugin/plugins/samsung-tv-wasm/chan.c",
-   "line": 285,
+   "line": 290,
    "lines": 8,
    "words": 113
   },
   "plugin/plugins/samsung-tv-wasm/chan.c::9b26b8b83d": {
    "file": "plugin/plugins/samsung-tv-wasm/chan.c",
-   "line": 592,
+   "line": 595,
    "lines": 13,
    "words": 129
   },
   "plugin/plugins/samsung-tv-wasm/chan.c::eb79dfde14": {
    "file": "plugin/plugins/samsung-tv-wasm/chan.c",
-   "line": 625,
+   "line": 628,
    "lines": 10,
    "words": 123
   },
@@ -4940,13 +4910,13 @@
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::415dd044fd": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 1085,
+   "line": 1086,
    "lines": 11,
    "words": 132
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::44e949c0ef": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 1296,
+   "line": 1297,
    "lines": 9,
    "words": 113
   },
@@ -4958,7 +4928,7 @@
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::be334d8c42": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 909,
+   "line": 910,
    "lines": 12,
    "words": 139
   },
@@ -4976,7 +4946,7 @@
   },
   "plugin/plugins/samsung-tv/samsung_tv.c::db945246b8": {
    "file": "plugin/plugins/samsung-tv/samsung_tv.c",
-   "line": 1515,
+   "line": 1516,
    "lines": 17,
    "words": 193
   },
@@ -5018,7 +4988,7 @@
   },
   "plugin/plugins/samsung-tv/test_samsung_tv.c::a020c1be5e": {
    "file": "plugin/plugins/samsung-tv/test_samsung_tv.c",
-   "line": 567,
+   "line": 573,
    "lines": 17,
    "words": 141
   },
@@ -5189,12 +5159,6 @@
    "line": 1,
    "lines": 32,
    "words": 203
-  },
-  "plugin/test/fuzz_ws_wire.c::e67b1c2aed": {
-   "file": "plugin/test/fuzz_ws_wire.c",
-   "line": 1,
-   "lines": 28,
-   "words": 195
   },
   "plugin/test/host/esp_err.h::090f00ad56": {
    "file": "plugin/test/host/esp_err.h",
@@ -5471,12 +5435,6 @@
    "line": 1,
    "lines": 27,
    "words": 248
-  },
-  "plugin/test/test_ws_wire.c::4b621b5ef4": {
-   "file": "plugin/test/test_ws_wire.c",
-   "line": 1,
-   "lines": 32,
-   "words": 284
   },
   "plugin/test/wasm_conformance.c::2f4693de64": {
    "file": "plugin/test/wasm_conformance.c",
@@ -6422,6 +6380,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5114,
+ "measured": 5107,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

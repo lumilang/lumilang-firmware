@@ -1,19 +1,13 @@
 #pragma once
 /*
- * The websocket capability's decisions about bytes, and about trust.
- *
- * Internal to cap_ws: the capability's surface is the four functions in
- * include/cap_ws.h. This is the half of it with no socket and no mbedTLS
- * in it - how a client frame is laid out, how a server frame's header is
- * read, and what happens to a handshake when the certificate is or is not
- * the pinned one - so plugin/test/test_ws_wire.c can compile it with cc
- * and ask the questions the bench can only ask with a whole TV: the pin
- * check in particular, which is the one decision in this capability that
- * must not loosen without a test going red.
+ * cap_ws's frame layout and trust decision, with no socket and no mbedTLS, so
+ * plugin/test/test_ws_wire.c can check them with cc. Internal to cap_ws.
  */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "include/cap_ws.h"
 
 /* ---------------------------------------------------------- frames ------ */
 
@@ -48,7 +42,7 @@ bool ws_ext_len(const uint8_t *ext, size_t n, size_t *len);
 /* XOR `n` bytes with the 4-byte mask, in place. Its own inverse. */
 void ws_unmask(uint8_t *buf, size_t n, const uint8_t mask[4]);
 
-/* ------------------------------------------------------------- pin ------ */
+/* ----------------------------------------------------------- trust ------ */
 
 /* Verification flags as mbedTLS defines them; cap_ws.c static-asserts the
  * equality so this file can say "not trusted" without including mbedTLS. */
@@ -56,28 +50,18 @@ void ws_unmask(uint8_t *buf, size_t n, const uint8_t mask[4]);
 #define WS_PIN_OTHER       0x0100u   /* MBEDTLS_X509_BADCERT_OTHER */
 
 typedef struct {
+    bool bundle;     /* esp_crt_bundle_attach, else ws_pin_decide's verifier */
+    bool skip_cn;
+} ws_tls_setup_t;
+/* False refuses before connecting: not a TLS mode, or pinned with no pin. */
+bool ws_tls_setup(cap_ws_mode_t mode, const uint8_t *pin, ws_tls_setup_t *out);
+
+typedef struct {
     uint8_t seen[32];    /* the leaf's fingerprint, once seen */
     bool    seen_valid;
-    bool    mismatch;    /* a pin was set and the leaf was not it */
+    bool    mismatch;    /* pinned, and the leaf was not the pin */
 } ws_pin_state_t;
 
-/* The verify callback's decision, for one certificate of the peer's
- * chain. `depth` is 0 for the leaf; `fp` is its SHA-256, or NULL when
- * hashing failed; `pin` is the fingerprint the caller insists on, or NULL
- * on first use; `flags` are what mbedTLS found wrong with the certificate
- * before asking (self-signed, unknown issuer - always something, for an
- * appliance). Returns the flags the handshake proceeds with: 0 to accept,
- * anything else to fail before a byte of HTTP is sent.
- *
- * The policy, in full, so a change to it is a diff here and a red test:
- *   - certificates above the leaf are neither trusted nor needed: 0;
- *   - a leaf that cannot be hashed cannot be pinned: refused;
- *   - a pin that does not match: refused, with mbedTLS's own flags kept
- *     and NOT_TRUSTED added, and `mismatch` set so the caller can name
- *     the reason;
- *   - a pin that matches, or no pin (first use): accepted, whatever
- *     mbedTLS thought of the issuer, and the fingerprint recorded in
- *     `seen` for the caller to store once it has proof it reached the
- *     right device. */
-uint32_t ws_pin_decide(int depth, const uint8_t *fp, const uint8_t *pin,
-                       uint32_t flags, ws_pin_state_t *st);
+/* Flags to proceed with (0 accepts); modes but PINNED/TOFU get `flags` back. */
+uint32_t ws_pin_decide(cap_ws_mode_t mode, int depth, const uint8_t *fp,
+                       const uint8_t *pin, uint32_t flags, ws_pin_state_t *st);

@@ -5,7 +5,7 @@
   "component": "cap_ws",
   "header": "cap_ws.h",
   "wasm_header": "cap_ws_wasm.h",
-  "summary": "A WebSocket client that hands the plugin whole text messages. The upgrade handshake, frame masking, ping/pong and the close handshake stay inside. Over TLS the peer is authenticated by a certificate fingerprint the caller pins, not by the root store; with no pin the fingerprint seen is reported so the caller can pin it once the peer has proved itself another way.",
+  "summary": "A WebSocket client that hands the plugin whole text messages. The upgrade handshake, frame masking, ping/pong and the close handshake stay inside. Over TLS the peer is verified against the certificate bundle and its host name unless the caller explicitly asks for a pinned fingerprint or trust on first use, which reports the fingerprint seen so the caller can pin it.",
   "requires": [
     {
       "cap": "tcp",

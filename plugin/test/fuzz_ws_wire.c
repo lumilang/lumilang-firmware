@@ -1,30 +1,13 @@
 /*
- * libFuzzer harness for ws_wire.c - the websocket capability's frame layout
- * and pin decision, the same subject plugin/test/test_ws_wire.c exercises
- * with hand-written cases. This throws arbitrary bytes at it instead.
+ * libFuzzer harness for ws_wire.c (python3 plugin/test/fuzz_ws_wire.py).
  *
  * @req PLG-22
  * @req SEC-2
  *
- * One byte of the fuzz input selects which side is exercised:
- *
- *   0  decode: ws_head_parse() -> ws_ext_len() -> ws_unmask(), in the same
- *      order cap_ws.c's recv_frame() reads them off the wire (2-byte
- *      header, then 0/2/8 bytes of extended length, then a 4-byte mask,
- *      then the payload) - the one path here that is genuinely bytes from
- *      a network peer.
- *   1  encode: ws_frame_encode() with a fuzzed opcode, mask and - crucially
- *      - a fuzzed, deliberately small output-buffer capacity, to walk the
- *      `cap < head + len` refusal boundary from both sides.
- *   2  pin: ws_pin_decide() with fuzzed depth/fingerprint/pin/flags. Fixed-
- *      size 32-byte buffers throughout, so there is no length arithmetic to
- *      break, but it is still the whole of the trust decision this file
- *      makes and costs nothing extra to include.
- *
- * Build and run:
- *
- *     python3 plugin/test/fuzz_ws_wire.py
- *     python3 plugin/test/fuzz_ws_wire.py --runs 3000000
+ * The first byte selects: 0 decode a server frame the way recv_frame() reads
+ * it; 1 encode with a fuzzed, often too small, output capacity; 2 the trust
+ * decision with a fuzzed mode, trapping if a mode other than PINNED/TOFU
+ * changes mbedTLS's flags.
  */
 #include <stdint.h>
 #include <string.h>
@@ -84,16 +67,17 @@ static void fuzz_encode(const uint8_t *data, size_t size)
 
 static void fuzz_pin(const uint8_t *data, size_t size)
 {
-    if (size < 1 + 32 + 32 + 4) return;
-    int depth = (int) (int8_t) data[0];
-    data += 1;
+    if (size < 2 + 32 + 32 + 4) return;
+    cap_ws_mode_t mode = (cap_ws_mode_t) (data[0] % 5);
+    int depth = (int) (int8_t) data[1];
+    data += 2;
     const uint8_t *lumip_bytes = data;
     data += 32;
     const uint8_t *pin_bytes = data;
     data += 32;
     uint32_t flags = ((uint32_t) data[0] << 24) | ((uint32_t) data[1] << 16)
                     | ((uint32_t) data[2] << 8) | data[3];
-    data += 4; size -= (1 + 32 + 32 + 4);
+    data += 4; size -= (2 + 32 + 32 + 4);
 
     /* fp/pin are NULL sometimes (the "could not hash" / "first use" cases
      * ws_pin_decide's own contract names), driven by a leftover byte when
@@ -105,9 +89,14 @@ static void fuzz_pin(const uint8_t *data, size_t size)
         if (data[0] & 2) pin = NULL;
     }
 
+    ws_tls_setup_t su;
+    ws_tls_setup(mode, pin, &su);
     ws_pin_state_t st;
     memset(&st, 0, sizeof st);
-    ws_pin_decide(depth, fp, pin, flags, &st);
+    uint32_t out = ws_pin_decide(mode, depth, fp, pin, flags, &st);
+    if (mode != CAP_WS_TLS_PINNED && mode != CAP_WS_TLS_TOFU && out != flags) {
+        __builtin_trap();
+    }
 }
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
