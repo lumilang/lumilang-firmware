@@ -40,13 +40,12 @@ typedef struct {
     /* The LumiLang document this plugin puts on screen, or NULL for a library
      * plugin that only publishes a capability.
      *
-     * The core does not own the pointer and must never free it. What it may
+     * The core frees the pointer only when it came from plug_doc_alloc();
+     * otherwise it does not own it and must never free it. What it may
      * assume about how long the pointer lives is the part that had to change
      * when a plugin stopped necessarily being compiled in: it is valid until
-     * the next call into this same plugin, and no longer. Every caller in the
-     * tree already obeys that without knowing it - the document goes straight
-     * into lumilang_render() and is not kept - so this weakens a promise nothing
-     * was relying on.
+     * the next call into this same plugin, and no longer: the document goes
+     * straight into lumilang_render() and is not kept.
      *
      * It used to say the pointer was a compiled-in constant, "which is what
      * makes a view free at runtime". That is still true of a linked plugin and
@@ -300,6 +299,30 @@ const plug_entry_t *plug_home(void);
  * mutating widgets, so an app that wants a new number on screen supplies new
  * state and says so. */
 void plug_refresh(const char *state_json);
+
+/* Redraw the active app with fresh state against the document already on
+ * screen: view() is not asked. For an app that keeps no copy of its document
+ * text; falls back to plug_refresh() where the renderer holds no document.
+ * @req DEV-3 */
+void plug_patch(const char *state_json);
+typedef void (*plug_patch_fn)(const plug_entry_t *app, const char *state_json);
+void plug_set_patch(plug_patch_fn fn);
+
+/* view()'s answer when its document is unchanged and plug_view_on_glass()
+ * says the renderer still holds it: the core patches the state instead. */
+extern const char plug_view_keep[];
+/* Whether the renderer still holds the active app's last rendered document. */
+bool plug_view_on_glass(void);
+typedef bool (*plug_glass_fn)(const plug_entry_t *app);
+void plug_set_glass(plug_glass_fn fn);
+
+/* A buffer for view() to build its document in, in PSRAM where the board has
+ * it. The core frees it once the document is rendered, so no copy of the text
+ * outlives the render; a second call frees the first. NULL without memory. */
+char *plug_doc_alloc(size_t n);
+/* Whoever called view() says the document is rendered; frees any
+ * plug_doc_alloc() buffer. */
+void plug_doc_done(void);
 
 /* What the last render made of the active app's view: ESP_OK or the
  * renderer's refusal, with `*report` the renderer's counts as JSON members

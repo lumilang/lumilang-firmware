@@ -213,25 +213,74 @@ static bool nothing_drawn_yet(lv_obj_t *before)
     return lv_screen_active() == before && !s_last_plug_render_ok;
 }
 
-/* The one place a view reaches the screen. plug.c calls this on every open,
- * every close and every refresh, so there is exactly one path from a document
- * to a panel and one place for it to be wrong. */
-static void render(const plug_entry_t *app, const char *state_json)
+/* What a render or a patch made of the view, for plug_render_result(). */
+static void render_result(const plug_entry_t *app, esp_err_t err, const lumilang_report_t *rep)
 {
-    lumilang_report_t rep = { 0 };
-    const char *doc = (app && app->api->view) ? app->api->view() : EMPTY_VIEW;
-    esp_err_t err = lumilang_render(doc, state_json, &rep);
     s_last_plug_render_ok = (err == ESP_OK);
     char counts[128];   /* @req PLG-94 */
     snprintf(counts, sizeof(counts), "\"nodes\":%d,\"unknown_types\":%d,"
              "\"ignored_props\":%d,\"truncated\":%d,\"layers\":%d",
-             rep.nodes, rep.unknown_types, rep.ignored_props, rep.truncated,
-             rep.layers);
+             rep->nodes, rep->unknown_types, rep->ignored_props, rep->truncated,
+             rep->layers);
     plug_set_render_result(err, counts);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "%s did not render (%s)", app ? app->id : "the empty view",
                  esp_err_to_name(err));
     }
+}
+
+/* The one place a view reaches the screen. plug.c calls this on every open,
+ * every close and every refresh, so there is exactly one path from a document
+ * to a panel and one place for it to be wrong. The document is freed once
+ * rendered; the renderer keeps only its parsed tree. @req CAP-5 */
+static const plug_entry_t *s_glass_app;   /* whose document lumilang_doc_id() names */
+static uint64_t s_glass_id;
+
+static bool on_glass(const plug_entry_t *app)
+{
+    return app && app == s_glass_app && s_glass_id && lumilang_doc_id() == s_glass_id;
+}
+
+static void patch_kept(const plug_entry_t *app, const char *state_json)
+{
+    lumilang_report_t rep = { 0 };
+    render_result(app, lumilang_patch_state(state_json, &rep), &rep);
+}
+
+static void render(const plug_entry_t *app, const char *state_json)
+{
+    const char *doc = (app && app->api->view) ? app->api->view() : EMPTY_VIEW;
+    if (doc == plug_view_keep && on_glass(app)) {
+        patch_kept(app, state_json);
+        return;
+    }
+    lumilang_report_t rep = { 0 };
+    esp_err_t err = lumilang_render(doc == plug_view_keep ? NULL : doc, state_json, &rep);
+    plug_doc_done();
+    if (err == ESP_OK) {
+        s_glass_app = app;
+        s_glass_id = lumilang_doc_id();
+    }
+    render_result(app, err, &rep);
+}
+
+/* A new state against the app's own document on the glass; view() is asked
+ * only when that document is no longer there. @req DEV-3 */
+static void patch(const plug_entry_t *app, const char *state_json)
+{
+    if (on_glass(app)) {
+        patch_kept(app, state_json);
+    } else {
+        render(app, state_json);
+    }
+}
+
+/* How plug.c reaches the renderer: a whole view, or a state against it. */
+static void plug_hooks(void)
+{
+    plug_set_render(render);
+    plug_set_patch(patch);
+    plug_set_glass(on_glass);
 }
 
 /* The harness walks the set; a person uses the home screen.
@@ -636,7 +685,7 @@ void app_main(void)
 #endif
 
     lumilang_hooks();
-    plug_set_render(render);
+    plug_hooks();
 
     /* The control channel, on every backend, before the LVGL task exists.
      *

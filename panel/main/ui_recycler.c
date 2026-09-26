@@ -178,9 +178,13 @@ static void pane_set(int i, int page)
 
     const plug_entry_t *p = s_page[page];
     const char *doc = (p && p->api->view) ? p->api->view() : NULL;
+    if (doc == plug_view_keep) {
+        doc = NULL;   /* its text is not kept; a pane cannot patch */
+    }
     lumilang_report_t rep;
     esp_err_t err = doc ? lumilang_render_into(pane, doc, NULL, &rep)
                         : ESP_ERR_INVALID_ARG;
+    plug_doc_done();
     if (err != ESP_OK) {
         /* budget_check() refused it, or the document did not parse. Either way
          * lumilang_render_into() has already emptied the pane, so what is on the

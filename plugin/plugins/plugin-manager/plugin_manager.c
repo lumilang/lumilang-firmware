@@ -95,8 +95,8 @@ static const char *TAG = "plugins";
 /* Sized to the worst case test_plugin_manager.c builds - PLUGS_MAX board rows
  * and SETS_MAX sets, every id and title at its longest: 5938 bytes, plus the
  * 256 the set loop keeps in hand. A document that runs out of buffer loses its
- * trailing rows silently. 3122 bytes of static DRAM over the sets-only 3072
- * (MEA-1). */
+ * trailing rows silently. Heap, from plug_doc_alloc(), only while a view is
+ * built and rendered. @req CAP-5 */
 #define VIEW_MAX  6194
 #define SETS_MAX  8
 
@@ -107,7 +107,7 @@ static const char *TAG = "plugins";
  * board *has* outranks what it could be asked for. */
 #define PLUGS_MAX ((int) CAP_PLUGINS_MAX)
 
-static char s_view[VIEW_MAX];
+static char *s_view;   /* plug_doc_alloc()'s: the core frees it once rendered */
 static char s_state[192];
 
 typedef enum { IDLE, FETCHING, READY, FAILED } phase_t;
@@ -600,6 +600,10 @@ static int build_plugs(int n)
 
 static void build(void)
 {
+    s_view = plug_doc_alloc(VIEW_MAX);
+    if (!s_view) {
+        return;
+    }
     int n = 0;
     n = view_add(n,
                   "{\"lumilang\":1,\"id\":\"plugin-manager\","
@@ -684,10 +688,10 @@ static void build(void)
 static void redraw(void)
 {
     /* The note is the only thing that changes between most redraws, so it
-     * travels as state. The list changes only when a fetch lands, and build()
-     * runs then because view() is asked for again. */
+     * travels as state, patched against the document already up. The list
+     * changes only through plug_open(), which asks view() again. */
     snprintf(s_state, sizeof(s_state), "{\"note\":\"%s\"}", s_ui.note);
-    plug_refresh(s_state);
+    plug_patch(s_state);
 }
 
 static const char *view(void)

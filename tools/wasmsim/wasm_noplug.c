@@ -37,6 +37,7 @@ static void refuse(const char *what)
 }
 
 void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);
+void (*hp_patch_hook)(const plug_entry_t *app, const char *state_json);
 
 int hp_boot(void) { refuse("hp_boot"); return 0; }
 const plug_entry_t *hp_open(const char *id) { refuse("hp_open"); return NULL; }
@@ -44,5 +45,8 @@ const plug_entry_t *hp_home(void) { refuse("hp_home"); return NULL; }
 void hp_tick(void) { refuse("hp_tick"); }
 void hp_emit(const char *verb) { refuse("hp_emit"); }
 void plug_refresh(const char *state_json) { refuse("plug_refresh"); }
+/* No plugin runs here, so no view buffer and no kept view exist. */
+const char plug_view_keep[] = "";
+void plug_doc_done(void) {}
 
 bool host_task_yield(void) { return false; }

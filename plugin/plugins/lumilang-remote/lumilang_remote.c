@@ -30,9 +30,12 @@ static volatile bool s_box_fresh;   /* read unlocked as a hint, then taken locke
 /* MQTT task only: the state as the server has left it. */
 static char *s_net_state;
 
-/* UI task only. */
-static char *s_doc;        /* NULL: the placeholder */
-static char *s_good;       /* the last document that rendered */
+/* UI task only. No copy of a document is kept once it has rendered: the
+ * renderer's parsed tree is the copy, and DEV-9's revert comes from it.
+ * @req CAP-5 */
+static char *s_doc;        /* a document not yet rendered, or NULL */
+static bool  s_server;     /* a server document is up, or on its way up */
+static bool  s_repaint;    /* the next redraw needs view(), not only state */
 static char *s_state;
 static bool  s_link, s_unreported, s_refreshing, s_dirty;
 static unsigned s_dropped;
@@ -108,15 +111,12 @@ static bool take_mail(void)
     s_box_fresh = false;
     cap_control_critical_exit();
     if (doc) {
-        if (s_doc != s_good) {
-            free(s_doc);
-        }
+        free(s_doc);
         s_doc = doc[0] ? doc : NULL;
-        s_unreported = s_doc != NULL;
+        s_unreported = s_server = s_doc != NULL;
+        s_repaint = true;
         if (!s_doc) {   /* a cleared retain: back to the placeholder */
             free(doc);
-            free(s_good);
-            s_good = NULL;
             s_id[0] = '\0';
         }
     }
@@ -133,8 +133,8 @@ static char *render_state(void)
 {
     char sys[96];
     snprintf(sys, sizeof(sys), "{\"sys_link\":\"%s\"%s%s%s}",
-             s_link ? "up" : "down", s_doc ? "" : ",\"sys_id\":\"",
-             s_doc ? "" : cap_mqtt_id(), s_doc ? "" : "\"");
+             s_link ? "up" : "down", s_server ? "" : ",\"sys_id\":\"",
+             s_server ? "" : cap_mqtt_id(), s_server ? "" : "\"");
     return rj_merge(s_state, sys);
 }
 
@@ -142,8 +142,12 @@ static void refresh(void)
 {
     char *state = render_state();
     s_refreshing = true;
-    plug_refresh(state);
-    s_refreshing = false;
+    if (s_repaint) {
+        plug_refresh(state);
+    } else {
+        plug_patch(state);
+    }
+    s_repaint = s_refreshing = false;
     free(state);
 }
 
@@ -155,15 +159,13 @@ static void report(void)
     char id[sizeof(s_id)] = "";
     rj_string(s_doc, "id", id, sizeof(id));
     s_unreported = false;
+    size_t bytes = strlen(s_doc);
+    free(s_doc);
+    s_doc = NULL;
     if (err != ESP_OK) {
-        refuse("doc", "render", strlen(s_doc));
-        free(s_doc);
-        s_doc = s_good;   /* the renderer already put that one back up */
+        refuse("doc", "render", bytes);   /* the renderer put the last one back */
+        s_server = s_id[0] != '\0';
         return;
-    }
-    if (s_good != s_doc) {
-        free(s_good);
-        s_good = s_doc;
     }
     memcpy(s_id, id, sizeof(s_id));
     char json[224];
@@ -172,11 +174,29 @@ static void report(void)
     report_json(json);
 }
 
+/* Reopened after the server's document left the glass: nothing holds it any
+ * more, so the broker's retained copy is asked for again. */
+static void ask_again(void)
+{
+    s_server = false;
+    s_id[0] = '\0';
+    cap_mqtt_unsubscribe(on_doc);
+    if (!cap_mqtt_subscribe("lumilang/doc", DOC_MAX, on_doc)) {
+        refuse("doc", "resubscribe", 0);
+    }
+}
+
 static const char *view(void)
 {
     take_mail();
     if (!s_refreshing) {
         s_dirty = true;   /* the runtime opened us with no state: paint again */
+    }
+    if (s_server && !s_doc) {
+        if (plug_view_on_glass()) {
+            return plug_view_keep;
+        }
+        ask_again();
     }
     return s_doc ? s_doc : wait_view;
 }

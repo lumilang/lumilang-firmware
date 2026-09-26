@@ -43,15 +43,20 @@ void hp_refuse_next_render(void) { s_refuse = true; }
  * stops there, tier 2 records and then draws. A second render path would be a
  * second thing to keep in step with the panel. */
 void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);
+void (*hp_patch_hook)(const plug_entry_t *app, const char *state_json);
 
-static void record_render(const plug_entry_t *app, const char *state_json)
+/* Tier 1's glass: copies of the last documents that rendered, kept as the
+ * renderer keeps its parsed tree, so a plugin may drop its own. A ring, so a
+ * test comparing a hp_doc() from a few renders back still reads it. */
+#define SEEN_KEPT 8
+static char *s_seen_ring[SEEN_KEPT];
+static int   s_seen_at;
+static char *s_seen;
+
+static void record_state(const plug_entry_t *app, const char *state_json)
 {
     s_app = app;
     s_renders++;
-    /* Tier 1 draws nothing, so a refusal is one a test asked for. */
-    plug_set_render_result(s_refuse ? ESP_ERR_INVALID_RESPONSE : ESP_OK,
-                           s_refuse ? "" : "\"nodes\":1");
-    s_refuse = false;
     if (state_json) {
         snprintf(s_state, sizeof(s_state), "%s", state_json);
         s_have_state = true;
@@ -59,7 +64,47 @@ static void record_render(const plug_entry_t *app, const char *state_json)
         s_state[0] = '\0';
         s_have_state = false;
     }
+}
+
+static const plug_entry_t *s_glass_app;   /* whose document the "renderer" holds */
+
+static bool host_glass(const plug_entry_t *app)
+{
+    return app && app == s_glass_app;
+}
+
+void hp_glass_lost(void) { s_glass_app = NULL; }
+
+static void record_render(const plug_entry_t *app, const char *state_json)
+{
+    record_state(app, state_json);
+    bool refused = s_refuse;
+    /* Tier 1 draws nothing, so a refusal is one a test asked for. */
+    plug_set_render_result(refused ? ESP_ERR_INVALID_RESPONSE : ESP_OK,
+                           refused ? "" : "\"nodes\":1");
+    s_refuse = false;
     if (hp_render_hook) {
+        hp_render_hook(app, state_json);
+        if (!refused) s_glass_app = app;
+        return;
+    }
+    const char *doc = (app && app->api->view) ? app->api->view() : NULL;
+    if (doc && doc != plug_view_keep && !refused) {
+        s_glass_app = app;
+        s_seen_at = (s_seen_at + 1) % SEEN_KEPT;
+        free(s_seen_ring[s_seen_at]);
+        s_seen = s_seen_ring[s_seen_at] = strdup(doc);
+    }
+    plug_doc_done();
+}
+
+static void record_patch(const plug_entry_t *app, const char *state_json)
+{
+    record_state(app, state_json);
+    plug_set_render_result(ESP_OK, "\"nodes\":1");
+    if (hp_patch_hook) {
+        hp_patch_hook(app, state_json);
+    } else if (hp_render_hook) {
         hp_render_hook(app, state_json);
     }
 }
@@ -67,6 +112,8 @@ static void record_render(const plug_entry_t *app, const char *state_json)
 int hp_boot(void)
 {
     plug_set_render(record_render);
+    plug_set_patch(record_patch);
+    plug_set_glass(host_glass);
     plug_start_all();
     /* plug_start_all() reports each plugin on stdout; the count of failures is
      * what a test wants, so read it back off the entries rather than parsing
@@ -130,6 +177,7 @@ int hp_settle(int max_ms)
 
 const char *hp_doc(void)
 {
+    if (s_seen) return s_seen;
     return (s_app && s_app->api->view) ? s_app->api->view() : NULL;
 }
 

@@ -73,9 +73,9 @@ static const char *TAG = "settings";
  * glass - so the panel has a settings sheet that does nothing when you pull
  * it down, on one network and not on another. Hence the size, and hence the
  * check at the end of build(): the failure is cheap to state and expensive to
- * find. The cost is 1.6 KB of .bss on a board with 320. */
+ * find. Heap (plug_doc_alloc()) only while built and rendered. @req CAP-5 */
 #define VIEW_MAX 4736
-static char s_view[VIEW_MAX];
+static char *s_view;
 static lv_obj_t *s_sheet;
 static bool s_light = true;
 
@@ -866,9 +866,15 @@ void ui_settings_show(void)
         lumilang_register_evictable("settings-sheet", evict_sheet);
     }
 
-    build();
+    s_view = plug_doc_alloc(VIEW_MAX);
+    esp_err_t err = ESP_ERR_NO_MEM;
     lumilang_report_t rep;
-    esp_err_t err = lumilang_render_into(s_sheet, s_view, NULL, &rep);
+    if (s_view) {
+        build();
+        err = lumilang_render_into(s_sheet, s_view, NULL, &rep);
+    }
+    plug_doc_done();
+    s_view = NULL;
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "the settings sheet did not render (%s)",
                  esp_err_to_name(err));

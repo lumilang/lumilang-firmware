@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "esp_heap_caps.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -614,6 +615,52 @@ void plug_refresh(const char *state_json)
     if (s_active && s_render) {
         s_render(s_active, state_json);
     }
+}
+
+static plug_patch_fn s_patch;
+
+void plug_set_patch(plug_patch_fn fn)
+{
+    s_patch = fn;
+}
+
+void plug_patch(const char *state_json)
+{
+    if (s_active && s_patch) {
+        s_patch(s_active, state_json);
+    } else {
+        plug_refresh(state_json);
+    }
+}
+
+const char plug_view_keep[] = "";
+static plug_glass_fn s_glass;
+
+void plug_set_glass(plug_glass_fn fn)
+{
+    s_glass = fn;
+}
+
+bool plug_view_on_glass(void)
+{
+    return s_active && s_glass && s_glass(s_active);
+}
+
+/* The one view document in flight; see plug_doc_alloc(). @req CAP-5 */
+static char *s_doc_buf;
+
+char *plug_doc_alloc(size_t n)
+{
+    free(s_doc_buf);
+    s_doc_buf = heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                        MALLOC_CAP_8BIT);
+    return s_doc_buf;
+}
+
+void plug_doc_done(void)
+{
+    free(s_doc_buf);
+    s_doc_buf = NULL;
 }
 
 /* @req PLG-94 */

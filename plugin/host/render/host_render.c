@@ -192,12 +192,35 @@ static void display_open(int w, int h, int dpi)
     navbar_apply(navbar_mode_from(s_nav), !strcmp(s_shape, "round"));
 }
 
-/* The render hook plug.c calls. Same shape as app_render() in main.c. */
+static void report_draw(esp_err_t err, const lumilang_report_t *rep);
+
+/* The render hook plug.c calls. Same shape as render() in main.c. */
 static void draw(const plug_entry_t *app, const char *state_json)
 {
     if (!app || !app->api->view) return;
     lumilang_report_t rep;
-    esp_err_t err = lumilang_render(app->api->view(), state_json, &rep);
+    const char *doc = app->api->view();
+    esp_err_t err = doc == plug_view_keep ? lumilang_patch_state(state_json, &rep)
+                                          : lumilang_render(doc, state_json, &rep);
+    plug_doc_done();
+    report_draw(err, &rep);
+}
+
+/* plug_patch()'s hook, as patch() in main.c: no view() while a document of
+ * ours is up. @req DEV-3 */
+static void draw_patch(const plug_entry_t *app, const char *state_json)
+{
+    lumilang_report_t rep;
+    esp_err_t err = lumilang_patch_state(state_json, &rep);
+    if (err == ESP_ERR_INVALID_STATE) {
+        draw(app, state_json);
+        return;
+    }
+    report_draw(err, &rep);
+}
+
+static void report_draw(esp_err_t err, const lumilang_report_t *rep)
+{
     if (err != ESP_OK) {
         printf("@@LUMILANG {\"ok\":false,\"err\":\"%s\"}\n", esp_err_to_name(err));
         fflush(stdout);
@@ -207,12 +230,13 @@ static void draw(const plug_entry_t *app, const char *state_json)
            "\"classes\":\"%s\",\"unknown_types\":%d,\"ignored_props\":%d,"
            "\"motion_declared\":%d,"
            "\"layers\":%d,\"truncated\":%d}\n",
-           rep.nodes, rep.classes, rep.unknown_types, rep.ignored_props,
-           rep.motion_declared, rep.layers, rep.truncated);
+           rep->nodes, rep->classes, rep->unknown_types, rep->ignored_props,
+           rep->motion_declared, rep->layers, rep->truncated);
     fflush(stdout);
 }
 
 extern void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);
+extern void (*hp_patch_hook)(const plug_entry_t *app, const char *state_json);
 
 /* A document straight off the disk, with no plugin behind it.
  *
@@ -771,6 +795,7 @@ static void engine_init(void)
     lv_init();
     lv_tick_set_cb(tick_cb);
     hp_render_hook = draw;
+    hp_patch_hook = draw_patch;
     /* @req WEB-10 - one pointer indev for the process's life, same reasoning
      * as s_engine_up: a real board has one touch controller, not one per
      * boot, and re-creating it every geometry would lose whatever LVGL's own

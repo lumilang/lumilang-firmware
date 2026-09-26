@@ -113,6 +113,9 @@ int  hp_render_count(void);
 void hp_render_reset(void);
 /* The next render reports the renderer refused the view. @req PLG-94 */
 void hp_refuse_next_render(void);
+/* Something else took the glass: the renderer no longer holds the active
+ * app's document, as when another screen replaced it. @req CAP-5 */
+void hp_glass_lost(void);
 
 /* A value out of the last state document, for tests that want the number
  * rather than the JSON around it. Returns NULL if the key is absent.

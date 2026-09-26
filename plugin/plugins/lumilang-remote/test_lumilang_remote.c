@@ -93,6 +93,20 @@ int main(void)
     fake_mqtt_deliver(TOPIC("patch"), "not json");
     hp_check(strstr(last(), "\"what\":\"patch\",\"why\":\"parse\"") != NULL, "so is a patch that is not an object");
 
+    /* No copy is kept once rendered: reopened over its own screen it patches;
+     * once another screen took the glass, the retained one is asked for. */
+    int subs = fake_mqtt_subscribe_count();
+    hp_open("lumilang-remote");
+    hp_check(fake_mqtt_subscribe_count() == subs && !strcmp(hp_doc(), PAGE),
+             "reopened over its own screen, the document stays up");
+    hp_glass_lost();
+    hp_open("lumilang-remote");
+    hp_check(fake_mqtt_subscribe_count() > subs, "reopened after it left the glass, it is asked for again");
+    hp_check(strstr(hp_doc(), "remote.wait") != NULL, "with the placeholder up meanwhile");
+    fake_mqtt_deliver(TOPIC("doc"), PAGE);
+    pass();
+    hp_eq_str(hp_doc(), PAGE, "and the broker's retained copy goes back up");
+
     fake_mqtt_disconnect();
     pass();
     hp_eq_str(hp_state_str("sys_link"), "down", "offline the document stays, told its link is down");
