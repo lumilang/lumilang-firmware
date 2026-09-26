@@ -60,6 +60,31 @@ static int want_type(const cJSON *c)
 }
 
 
+/* A value held in the node: the number cJSON's string spells. */
+static void check_node_value(const luminode_doc_t *d, uint16_t f, const char *cs,
+                             const char *buf, const char *where)
+{
+    unsigned raw = luminode_at(d, f)->meta & LUMINODE_TYPE_MASK;
+    uint32_t want = 0;
+    if (raw == LUMINODE_STRING_HEX) {
+        want = (uint32_t) strtoul(cs + 1, NULL, 16);
+    } else if (raw == LUMINODE_STRING_PCT) {
+        want = (uint32_t) atoi(cs);
+    } else {
+        unsigned scale = 1000;
+        const char *p = cs;
+        for (; *p >= '0' && *p <= '9'; p++) want = want * 10u + (unsigned) (*p - '0');
+        want *= 1000u;
+        if (*p == '.')
+            for (p++; *p >= '0' && *p <= '9'; p++) want += (unsigned) (*p - '0') * (scale /= 10);
+    }
+    ok((uint32_t) luminode_int(d, f) == want, "%s: \"%s\" held as %u, wanted %u", where,
+       cs, (unsigned) luminode_int(d, f), (unsigned) want);
+    ok(!strcasecmp(buf, cs) || raw == LUMINODE_STRING_MM,
+       "%s: \"%s\" written back as \"%s\"", where, cs, buf);
+    ok(luminode_span(d, f, NULL) == NULL, "%s: a value held in the node has no span", where);
+}
+
 static void check_unescaped_string_span(const luminode_doc_t *d, uint16_t f,
                                         int n, const char *buf, const char *where)
 {
@@ -75,6 +100,18 @@ static void check_unescaped_string_span(const luminode_doc_t *d, uint16_t f,
            "%s: a tagged word has its generated spelling", where);
     } else ok(sp >= d->text && sp + sl <= d->text + d->text_len,
               "%s: a span points outside the document text", where);
+}
+
+static void check_string(const luminode_doc_t *d, uint16_t f, const char *cs, int n,
+                         const char *buf, const char *where)
+{
+    if (luminode_is_value(d, f)) {
+        check_node_value(d, f, cs, buf, where);
+        return;
+    }
+    ok(cs && (size_t) n == strlen(cs) && !memcmp(cs, buf, (size_t) n),
+       "%s: string \"%s\" against \"%s\"", where, cs ? cs : "(null)", buf);
+    check_unescaped_string_span(d, f, n, buf, where);
 }
 
 static void same(const cJSON *c, const luminode_doc_t *d, uint16_t f, const char *where)
@@ -116,10 +153,7 @@ static void same(const cJSON *c, const luminode_doc_t *d, uint16_t f, const char
         int n = luminode_str_copy(d, f, buf, sizeof buf);
         const char *cs = c->valuestring;
         ok(n >= 0, "%s: luminode_str_copy refused a string cJSON accepted", where);
-        if (n < 0) break;
-        ok(cs && (size_t) n == strlen(cs) && !memcmp(cs, buf, (size_t) n),
-           "%s: string \"%s\" against \"%s\"", where, cs ? cs : "(null)", buf);
-        check_unescaped_string_span(d, f, n, buf, where);
+        if (n >= 0) check_string(d, f, cs, n, buf, where);
         break;
     }
     case LUMIN_INT: {
@@ -513,13 +547,26 @@ static void compact_string_tags(void)
        "a closed word keeps its vocabulary through an array");
     ok(luminode_type(d, unit) == LUMIN_STRING && luminode_vocab(d, unit) == LUMIVV_MM,
        "a syntax value keeps both string type and millimetre vocabulary");
-    unsigned n = 0;
-    const char *span = luminode_span(d, unit, &n);
-    ok(span && n == 4 && !memcmp(span, "14mm", n), "a syntax value keeps its raw span");
     char out[16];
+    ok(luminode_is_value(d, unit) && luminode_int(d, unit) == 14000 &&
+       luminode_str_copy(d, unit, out, sizeof out) == 4 && !strcmp(out, "14mm"),
+       "a length is held in the node, in thousandths of a millimetre");
     ok(luminode_vocab(d, escaped) == LUMIVV_FREE &&
        luminode_str_copy(d, escaped, out, sizeof out) == 4 && !strcmp(out, "fill"),
        "an escaped word stays free text and decodes");
+    luminode_free(d);
+}
+
+/* A nested array or an object in an array does not lose the key a later
+ * element is read under: the pool is planned exactly as conv() reads. */
+static void nested_arrays_plan_exactly(void)
+{
+    start("the pool plan follows conv() through nested arrays");
+    const char *json = "{\"width\":[[\"fill\"],{\"id\":\"a\"},\"14mm\",[[\"hug\"]]]}";
+    luminode_doc_t *d = luminode_parse(json, strlen(json), NULL);
+    ok(d != NULL, "a mixed array parses");
+    if (!d) return;
+    ok(d->text_len == 2, "only the id is pooled (%u bytes)", d->text_len);
     luminode_free(d);
 }
 
@@ -577,7 +624,8 @@ static void input_is_not_retained(void)
     const char *literal = luminode_span(d, number, &n);
     ok(literal && n == 3 && !memcmp(literal, "1.5", n),
        "a non-integer literal survives caller-buffer reuse");
-    ok(d->text_len == 19, "append-only pool retains each span (%u bytes)", d->text_len);
+    ok(d->text_len == 19, "the pool keeps one NUL-terminated copy of \"same\" (%u bytes)", d->text_len);
+    ok(literal && literal[n] == 0 && name[7] == 0, "a pooled string is NUL-terminated");
     luminode_free(d);
 }
 
@@ -615,6 +663,7 @@ int main(int argc, char **argv)
     limits();
     input_is_not_retained();
     vocabularies();
+    nested_arrays_plan_exactly();
     compact_string_tags();
     escapes();
     shapes();
