@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "plugin" / "host"))
 
-import harness  # noqa: E402  - for CC and jsmn_dir only
+import harness  # noqa: E402  - for CC and lwjson_dir only
 
 MAIN = ROOT / "panel" / "main"
 
@@ -62,7 +62,7 @@ def run(name, doc, env=None):
 
     out = Path(tempfile.mkdtemp(prefix=f"{name}-")) / name
     cmd = [harness.CC, *WARN, "-O1", "-o", str(out)]
-    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{harness.jsmn_dir()}"]
+    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{harness.lwjson_dir()}"]
     cmd += [str(s) for s in srcs] + ["-lm"]
     build = subprocess.run(cmd)
     if build.returncode:

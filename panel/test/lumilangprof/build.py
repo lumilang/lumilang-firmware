@@ -107,7 +107,7 @@ def build(variant, outdir, cj):
         o = objdir / (name + ".o")
         cmd = ([harness.CC, "-Wall", "-Wextra", "-Wno-unused-parameter"] +
                cflags + extra +
-               [f"-I{p}" for p in INCLUDES] + [f"-I{cj}", f"-I{harness.jsmn_dir()}"] +
+               [f"-I{p}" for p in INCLUDES] + [f"-I{cj}", f"-I{harness.lwjson_dir()}"] +
                ["-c", s, "-o", str(o)])
         r = subprocess.run(cmd)
         if r.returncode:

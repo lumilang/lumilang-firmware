@@ -9,11 +9,13 @@
                                                      panel/main/generated/ (it
                                                      needs gperf installed)
 
-`panel/main/luminode.c` turns jsmn's tokens into a flat array of typed nodes over
-the document text, with every key and every closed-vocabulary value already an
+`panel/main/luminode.c` turns LwJSON's stream events into a flat array of typed
+nodes, with every key and every closed-vocabulary value already an
 integer, using the tables `tools/lumilanggen.py` generates from
 `lumilang/lumilang.schema.json`. This test says it holds the same document cJSON
-does, and nothing about what it costs - a cost claim gets measured once, with
+does, that it refuses what RFC 8259 and SEC-7 refuse (its own cases and
+nst/JSONTestSuite, at panel/test/deps/jsontestsuite.json's pin), that hostile
+shapes parse inside a CPU-time budget, and nothing about what it costs - a cost claim gets measured once, with
 the suite, when there is one to make.
 
 The oracle is cJSON on this tree's own documents, so the suite grows when the
@@ -31,7 +33,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "plugin" / "host"))
+sys.path.insert(0, str(ROOT / "tools"))
 
+import fetchdep  # noqa: E402
 import harness  # noqa: E402  - for CJSON and CC only
 
 SOURCES = [
@@ -110,13 +114,15 @@ def main():
 def build_and_run(tmp, cj, keep):
     out = Path(tmp) / "test_luminode"
     cmd = [harness.CC, *WARN, "-O1", "-o", str(out)]
-    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{cj}", f"-I{harness.jsmn_dir()}"]
+    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{cj}", f"-I{harness.lwjson_dir()}"]
     cmd += [str(s) for s in SOURCES] + [str(cj / "cJSON.c"), "-lm"]
     build = subprocess.run(cmd)
     if build.returncode:
         return build.returncode
 
-    run = subprocess.run([str(out)] + [str(c) for c in CORPUS if c.exists()])
+    suite = fetchdep.source_dir(HERE / "deps" / "jsontestsuite.json") / "test_parsing"
+    run = subprocess.run([str(out)] + [str(c) for c in CORPUS if c.exists()]
+                         + ["--jsontestsuite", str(suite)])
     if keep:
         print(f"binary kept at {out}")
     return run.returncode

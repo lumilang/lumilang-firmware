@@ -156,7 +156,7 @@ def build_and_run(tmp, budget, corpus_dir=None):
     cc = clang()
     cmd = [cc, *WARN, *SANITIZE_FLAGS, "-g", "-O1", "-o", str(out)]
     cmd += [f"-I{p}" for p in INCLUDES]
-    cmd += [f"-I{fetchdep.source_dir(ROOT / 'panel' / 'main' / 'deps' / 'jsmn.json')}"]
+    cmd += [f"-I{fetchdep.source_dir(ROOT / 'panel' / 'main' / 'deps' / 'lwjson.json') / 'lwjson' / 'src' / 'include'}"]
     cmd += [str(s) for s in SOURCES]
     build = subprocess.run(cmd)
     if build.returncode:

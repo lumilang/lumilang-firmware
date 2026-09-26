@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 #include "cJSON.h"
 #include "luminode.h"
@@ -587,6 +588,21 @@ static void limits(void)
     if (d) luminode_free(d);
     free(deep);
 
+    /* A number literal longer than LUMINODE_MAX_NUMBER is over a limit, not
+     * malformed; one exactly at it is accepted. */
+    for (unsigned len = LUMINODE_MAX_NUMBER; len <= LUMINODE_MAX_NUMBER + 1; len++) {
+        char num[LUMINODE_MAX_NUMBER + 8];
+        size_t k = 0;
+        num[k++] = '[';
+        num[k++] = '1';
+        while (k < len + 1) num[k++] = '0';
+        num[k++] = ']';
+        d = luminode_parse(num, k, &err);
+        ok(len == LUMINODE_MAX_NUMBER ? d != NULL : (d == NULL && err == LUMINODE_E_TOO_BIG),
+           "a %u-character number (err=%d)", len, err);
+        luminode_free(d);
+    }
+
     /* And one exactly at the limit must be accepted, so the boundary is a
      * boundary and not a margin. */
     at = 0;
@@ -629,6 +645,176 @@ static void input_is_not_retained(void)
     luminode_free(d);
 }
 
+/* ------------------------------------------- what the parser must refuse --- */
+
+static void verdict(const char *name, const char *json, size_t len, int accept)
+{
+    start(name);
+    luminode_err_t err = LUMINODE_OK;
+    luminode_doc_t *d = luminode_parse(json, len, &err);
+    ok(!!d == accept, "%s: %s (%s)", name, accept ? "refused" : "accepted", luminode_strerror(err));
+    luminode_free(d);
+}
+
+#define REFUSE(name, lit) verdict(name, lit, sizeof lit - 1, 0)
+#define ACCEPT(name, lit) verdict(name, lit, sizeof lit - 1, 1)
+
+/* What LwJSON alone lets through, and SEC-7's UTF-8 rules, one case each. */
+static void strictness(void)
+{
+    REFUSE("n_trailing_comma_array", "[1,]");
+    REFUSE("n_trailing_comma_object", "{\"a\":1,}");
+    REFUSE("n_empty_element", "[1,,2]");
+    REFUSE("n_leading_comma", "[,1]");
+    REFUSE("n_missing_comma", "[1 true]");
+    REFUSE("n_colon_in_array", "[\"a\":1]");
+    REFUSE("n_formfeed_between_tokens", "[1,\f2]");
+    REFUSE("n_second_root", "{}{}");
+    REFUSE("n_root_scalar", "\"text\"");
+    REFUSE("n_number_minus", "[-]");
+    REFUSE("n_number_leading_zero", "[01]");
+    REFUSE("n_number_no_fraction", "[1.]");
+    REFUSE("n_number_no_exponent", "[1e]");
+    REFUSE("n_number_junk", "[1:2]");
+    REFUSE("n_literal_prefix", "[tru]");
+    REFUSE("n_raw_tab", "[\"a\tb\"]");
+    REFUSE("n_raw_newline", "[\"a\nb\"]");
+    REFUSE("n_raw_nul", "[\"a\0b\"]");
+    REFUSE("n_escape_nul", "[\"a\\u0000b\"]");
+    REFUSE("n_escape_nul_in_key", "{\"\\u0000\":1}");
+    REFUSE("n_bad_escape", "[\"\\x41\"]");
+    REFUSE("n_short_unicode_escape", "[\"\\u12\"]");
+    REFUSE("n_lone_high_surrogate", "[\"\\ud800\"]");
+    REFUSE("n_lone_low_surrogate", "[\"\\udc00\"]");
+    REFUSE("n_high_surrogate_then_letter", "[\"\\ud800\\u0041\"]");
+    REFUSE("n_utf8_truncated_at_end", "[\"a\xc3\"]");
+    REFUSE("n_utf8_truncated_3byte", "[\"\xe2\x82\"]");
+    REFUSE("n_utf8_lone_continuation", "[\"\x80\"]");
+    REFUSE("n_utf8_overlong_2byte", "[\"\xc0\xaf\"]");
+    REFUSE("n_utf8_overlong_3byte", "[\"\xe0\x80\xaf\"]");
+    REFUSE("n_utf8_overlong_4byte", "[\"\xf0\x80\x80\xaf\"]");
+    REFUSE("n_utf8_surrogate_encoded", "[\"\xed\xa0\x80\"]");
+    REFUSE("n_utf8_above_10ffff", "[\"\xf4\x90\x80\x80\"]");
+    REFUSE("n_utf8_f5_lead", "[\"\xf5\x80\x80\x80\"]");
+    REFUSE("n_utf8_in_key", "{\"\xff\":1}");
+    ACCEPT("y_surrogate_pair", "[\"\\ud83d\\ude00\"]");
+    ACCEPT("y_utf8_2byte", "[\"\xc3\xa9\"]");
+    ACCEPT("y_utf8_3byte_lowest", "[\"\xe0\xa0\x80\"]");
+    ACCEPT("y_utf8_4byte", "[\"\xf0\x9f\x98\x80\"]");
+    ACCEPT("y_utf8_10ffff", "[\"\xf4\x8f\xbf\xbf\"]");
+    ACCEPT("y_cve_2026_29975_escaped_backslash_last", "[\"\\\\\"]");
+    ACCEPT("y_cve_2026_29975_two_escaped_backslashes", "{\"k\":\"a\\\\\\\\\"}");
+    ACCEPT("y_escapes", "[\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"]");
+}
+
+/* JSONTestSuite's must-accept that luminode refuses by design: a document is an
+ * object or an array, and NUL is never a character (SEC-7). */
+static const char *const Y_REFUSED[] = {
+    "y_object_escaped_null_in_key.json", "y_string_null_escape.json",
+    "y_string_space.json", "y_structure_lonely_false.json", "y_structure_lonely_int.json",
+    "y_structure_lonely_negative_real.json", "y_structure_lonely_null.json",
+    "y_structure_lonely_string.json", "y_structure_lonely_true.json",
+    "y_structure_string_empty.json",
+};
+
+static int y_refused_by_design(const char *n)
+{
+    for (size_t i = 0; i < sizeof Y_REFUSED / sizeof *Y_REFUSED; i++)
+        if (!strcmp(n, Y_REFUSED[i])) return 1;
+    return 0;
+}
+
+/* nst/JSONTestSuite: every n_ refused, every y_ accepted but the list above,
+ * and an implementation-defined i_ accepted only when it is a number. */
+static void conformance(const char *dir)
+{
+    DIR *dh = opendir(dir);
+    char path[512];
+    struct dirent *e;
+    int files = 0;
+    ok(dh != NULL, "JSONTestSuite is not at %s", dir);
+    while (dh && (e = readdir(dh))) {
+        const char *n = e->d_name;
+        size_t len;
+        if (!is_document(n) || !join(path, sizeof path, dir, n)) continue;
+        char *text = slurp(path, &len);
+        if (!text) continue;
+        luminode_err_t err = LUMINODE_OK;
+        luminode_doc_t *d = luminode_parse(text, len, &err);
+        start(n);
+        if (n[0] == 'n') ok(!d, "an n_ file was accepted");
+        if (n[0] == 'y') ok(!!d != y_refused_by_design(n), "a y_ file: %s", luminode_strerror(err));
+        if (n[0] == 'i' && d) ok(!strncmp(n, "i_number_", 9), "an i_ file other than a number was accepted");
+        luminode_free(d);
+        free(text);
+        files++;
+    }
+    if (dh) closedir(dh);
+    ok(files >= 300, "JSONTestSuite: only %d files at %s", files, dir);
+    printf("JSONTestSuite: %d files\n", files);
+}
+
+/* ------------------------------------------ hostile shapes, in linear time --- */
+
+static double cpu_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
+    return (double) t.tv_sec * 1e3 + (double) t.tv_nsec / 1e6;
+}
+
+/* No instruction counter reaches a CI pod, so the budget is CPU time with a
+ * wide margin: a linear parse of 64 KB is a few ms, jsmn's quadratic close
+ * scan was seconds. */
+#define BUDGET_MS 150.0
+
+static void within_budget(const char *name, char *doc, size_t len, luminode_err_t want)
+{
+    start(name);
+    luminode_err_t err = LUMINODE_OK;
+    double t0 = cpu_ms();
+    luminode_doc_t *d = luminode_parse(doc, len, &err);
+    double ms = cpu_ms() - t0;
+    ok(want == LUMINODE_OK ? d != NULL : (d == NULL && err == want), "%s: %s", name, luminode_strerror(err));
+    ok(ms < BUDGET_MS, "%s took %.1f ms of CPU, over %.0f", name, ms, BUDGET_MS);
+    printf("  %-22s %6zu bytes %7.2f ms  %s\n", name, len, ms, luminode_strerror(err));
+    luminode_free(d);
+    free(doc);
+}
+
+static char *repeat(const char *head, const char *unit, size_t n, const char *mid,
+                    const char *tail_unit, size_t m, size_t *len)
+{
+    size_t cap = strlen(head) + strlen(unit) * n + strlen(mid) + strlen(tail_unit) * m + 1;
+    char *s = malloc(cap), *o = s;
+    if (!s) { ok(0, "out of memory building a hostile document"); exit(1); }
+    o += sprintf(o, "%s", head);
+    for (size_t i = 0; i < n; i++) o += sprintf(o, "%s", unit);
+    o += sprintf(o, "%s", mid);
+    for (size_t i = 0; i < m; i++) o += sprintf(o, "%s", tail_unit);
+    *len = (size_t) (o - s);
+    return s;
+}
+
+static void adversarial(void)
+{
+    size_t len;
+    char *s = repeat("", "[", 32767, "", "]", 32767, &len);
+    within_budget("32K deep arrays", s, len, LUMINODE_E_TOO_DEEP);
+    s = repeat("", "{\"a\":", 10000, "1", "}", 10000, &len);
+    within_budget("10K deep objects", s, len, LUMINODE_E_TOO_DEEP);
+    s = repeat("[1", ",1", 31999, "]", "", 0, &len);
+    within_budget("64 KB of [1,1,...]", s, len, LUMINODE_OK);
+    s = malloc(65536);
+    if (!s) return;
+    len = (size_t) sprintf(s, "{");
+    for (int i = 0; i < 6000; i++) len += (size_t) sprintf(s + len, "%s\"k%d\":0", i ? "," : "", i);
+    len += (size_t) sprintf(s + len, "}");
+    within_budget("6,000 keys", s, len, LUMINODE_OK);
+    s = repeat("[\"", "x", 65000, "\"]", "", 0, &len);
+    within_budget("one 65,000-byte string", s, len, LUMINODE_OK);
+}
+
 static void the_generated_tables_match_the_schema(void)
 {
     start("the generated tables");
@@ -667,8 +853,13 @@ int main(int argc, char **argv)
     compact_string_tags();
     escapes();
     shapes();
+    strictness();
+    adversarial();
 
-    for (int i = 1; i < argc; i++) walk_dir(argv[i]);
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--jsontestsuite") && i + 1 < argc) conformance(argv[++i]);
+        else walk_dir(argv[i]);
+    }
 
     printf("\nfnode against cJSON: %d document(s), %d check(s), %d failure(s)",
            n_docs, checks, failures);

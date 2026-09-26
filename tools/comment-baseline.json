@@ -1392,23 +1392,17 @@
    "lines": 22,
    "words": 187
   },
-  "panel/main/luminode.c::17cc05816a": {
-   "file": "panel/main/luminode.c",
-   "line": 414,
-   "lines": 21,
-   "words": 246
-  },
   "panel/main/luminode.h::4d53804ea1": {
    "file": "panel/main/luminode.h",
    "line": 129,
    "lines": 22,
    "words": 200
   },
-  "panel/main/luminode.h::95eb3a7383": {
+  "panel/main/luminode.h::6cea1f8133": {
    "file": "panel/main/luminode.h",
    "line": 1,
-   "lines": 91,
-   "words": 828
+   "lines": 90,
+   "words": 803
   },
   "panel/main/luminode_depth_probe.c::d8bb1f3aae": {
    "file": "panel/main/luminode_depth_probe.c",
@@ -2822,7 +2816,7 @@
   },
   "panel/test/test_luminode.c::38840ef65b": {
    "file": "panel/test/test_luminode.c",
-   "line": 496,
+   "line": 497,
    "lines": 11,
    "words": 117
   },
@@ -6428,6 +6422,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5116,
+ "measured": 5114,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
