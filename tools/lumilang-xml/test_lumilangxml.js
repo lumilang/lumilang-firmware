@@ -106,6 +106,21 @@ ok(eq(span(hand, "/root/s/1/then"), [idx(handXml, "lit}"), idx(handXml, "lit}") 
 const proto = { lumilang: 1, id: "constructor", root: { t: "label", toString: "hasOwnProperty", constructor: "x", text: "valueOf" } };
 ok(canon(xmlToJson(jsonToXml(proto)).json) === canon(proto), "keys and values named like Object.prototype members round-trip");
 
+/* -------------------------------------------- inline style (UI-52) --- */
+
+const styleXml = `<lumilang version="1" id="s">\n  <box class="card" style=" bg: surface3 ;radius:2mm; text: 'a;b'; when.wide.h: 9mm; "/>\n</lumilang>`;
+const sx = xmlToJson(styleXml);
+ok(canon(sx.json.root.style) === canon({ bg: "surface3", radius: "2mm", text: "a;b", when: { wide: { h: "9mm" } } }),
+  `style="..." declarations build the node's style object (${JSON.stringify(sx.json.root.style)})`);
+ok(charsHold(styleXml, sx) === null, "every character of a style declaration reads back from the XML");
+ok(eq(span(sx, "/root/style/radius"), [idx(styleXml, "2mm"), idx(styleXml, "2mm") + 3]), "a declaration's value maps to its span");
+ok(eq(span(sx, "/root/style/radius", "key"), [idx(styleXml, "radius"), idx(styleXml, "radius") + 6]), "... and its name to its key");
+ok(eq(span(sx, "/root/style/when/wide/h", "key"), [idx(styleXml, "h: 9mm"), idx(styleXml, "h: 9mm") + 1]), "a dotted declaration's last part is its key");
+ok(jsonToXml(sx.json).includes(`style="bg: surface3; radius: 2mm; text: 'a;b'; when.wide.h: 9mm"`), "jsonToXml writes a style object as declarations");
+ok(canon(xmlToJson('<lumilang version="1"><box style="{bg=accent}"/></lumilang>').json.root.style) === canon({ bg: "accent" }), "a style opening with { is the value syntax");
+refuse('<lumilang id="x">\n  <box style="bg: accent; radius 2mm"/>\n</lumilang>', 2, 27, /expected : after radius 2mm/);
+refuse('<lumilang id="x">\n  <box style="bg: accent; bg: ok"/>\n</lumilang>', 2, 27, /bg is given twice/);
+
 /* ---------------------------------------------------------- XML errors --- */
 
 function refuse(xml, line, column, like) {
@@ -152,6 +167,11 @@ const again = d.mapped.find((x) => /already used/.test(x.message));
 const second = idx(d.xml, 'id="a"', idx(d.xml, 'id="a"') + 1) + 4;
 ok(!!again && again.range.start === second && again.range.end === second + 1,
   `a duplicate id lands on the second id's value (${again?.range.start}..${again?.range.end}, want ${second})`);
+
+const sXml = '<lumilang version="1" id="s">\n  <box w="fill" style="bg: accent; align: middle"/>\n</lumilang>';
+const sConv = xmlToJson(sXml);
+const sBad = mapDiagnostics(sConv, jsonDiagnostics(sConv.text).filter((x) => x.severity === 1)).find((x) => /middle/.test(x.message));
+ok(!!sBad && sXml.slice(sBad.range.start, sBad.range.end) === "middle", `a bad value inside style="..." lands on it (${sBad && JSON.stringify(sXml.slice(sBad.range.start, sBad.range.end))})`);
 
 const c = onXml("complete.lumi.json");
 ok(c.mapped.length === 0, "a clean LSP fixture maps to no error");

@@ -1,0 +1,16 @@
+{
+  "lumilang": 1,
+  "id": "inline",
+  "styles": {
+    "card": { "bg": "surface2", "radius": "1mm" },
+    "once": { "bg": "surface3", "radius": "2mm" }
+  },
+  "root": {
+    "t": "col",
+    "children": [
+      { "t": "box", "s": ["card", "once"], "w": "10mm", "h": "5mm" },
+      { "t": "box", "s": "card", "w": "10mm", "h": "5mm", "style": { "bg": "accent", "align": "middle" } },
+      { "t": "box", "w": "10mm", "h": "5mm", "style": { "bg": "ok" } }
+    ]
+  }
+}

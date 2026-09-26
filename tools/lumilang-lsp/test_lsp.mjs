@@ -349,6 +349,52 @@ ok(xColours.some((c) => same(c.range, rangeOf(xHov.text, "surface2"))), "XML: co
 const xSyms = await ask("textDocument/documentSymbol", await openXml(xmlOf("duplicate-id.lumi.json")));
 ok(tree(xSyms) === "box(a() a())", `XML: symbols are the same node tree: ${tree(xSyms)}`);
 
+/* ------------------------------------------------ inline style (UI-52) --- */
+
+const inl = await open(fixture("inline-style.lumi.json"));
+expect(inl, /"middle" is not one of start, center, end/, rangeOf(inl.text, '"middle"'), ERROR, "a bad value inside a node's style is marked on it");
+const arcy = await open('{\n  "lumilang": 1,\n  "id": "a",\n  "root": { "t": "box", "style": { "arc_from": 10 } }\n}\n');
+expect(arcy, /`arc_from` without `arc_to`/, rangeOf(arcy.text, '{ "arc_from": 10 }'), WARNING, "a class finding on an inline style is marked on the style, no path");
+const inStyle = await completeAt(inl, '"bg": "accent"', 2);
+ok(inStyle.includes("radius") && inStyle.includes("when") && !inStyle.includes("text"), `completion inside style offers a class's keys (${inStyle.length} offered)`);
+const alignIn = await completeAt(inl, '"middle"', 1);
+ok(["\"start\"", "\"center\"", "\"end\""].every((v) => alignIn.includes(v)), `... and a style key's values (${alignIn.join(" ")})`);
+const hoverIn = async (doc, needle, shift) => (await ask("textDocument/hover", doc, { position: pos(doc.text, doc.text.indexOf(needle) + shift) }))?.contents.value || "";
+const styleKey = await hoverIn(inl, '"style": { "bg": "accent"', 2);
+ok(/nameless class/.test(styleKey) && /\*\*style `inline`\*\*/.test(styleKey) && styleKey.includes("- `bg`: accent"), "hover on `style`: the schema's words and its body");
+ok(/\*\*accent\*\*/.test(await hoverIn(inl, '"accent"', 2)), "hover on a colour inside style: the token");
+const actionsAt = async (doc, needle, shift) => (await ask("textDocument/codeAction", doc,
+  { range: { start: pos(doc.text, doc.text.indexOf(needle) + shift), end: pos(doc.text, doc.text.indexOf(needle) + shift) }, context: { diagnostics: [] } })) || [];
+const run = (doc, list, title) => { const a = list.find((x) => x.title === title); return a && applied(doc.text, a.edit.changes[doc.uri]); };
+const inlined = run(inl, await actionsAt(inl, '"once"]', 2), "Inline single-use style 'once'");
+const ij = inlined && JSON.parse(inlined);
+ok(!!ij && !("once" in ij.styles) && ij.root.children[0].s === "card" && same(ij.root.children[0].style, { bg: "surface3", radius: "2mm" }),
+  "quick fix: inline a single-use style into the node's style, the class removed");
+ok(!(await actionsAt(inl, '"card", "once"', 2)).some((a) => /Inline/.test(a.title)), "... not offered for a class used twice");
+const extracted = run(inl, await actionsAt(inl, '"ok"', 2), "Extract inline style to class 'box'");
+const ej = extracted && JSON.parse(extracted);
+ok(!!ej && ej.root.children[2].s === "box" && !("style" in ej.root.children[2]) && same(ej.styles.box, { bg: "ok" }),
+  "quick fix: extract a style into a new class the node names");
+const extracted2 = run(inl, await actionsAt(inl, '"accent"', 2), "Extract inline style to class 'box'");
+const ej2 = extracted2 && JSON.parse(extracted2);
+ok(!!ej2 && same(ej2.root.children[1].s, ["card", "box"]) && !("style" in ej2.root.children[1]), "... appended last to an existing `s`");
+
+const xInl = await openXml(jsonToXml(JSON.parse(inl.text)));
+expect(xInl, /"middle" is not one of/, rangeOf(xInl.text, "middle"), ERROR, "XML: a bad value inside style=\"...\" is marked on it");
+const xNames = await completeAt(xInl, "bg: accent", 0);
+ok(xNames.includes("radius") && xNames.includes("when") && !xNames.includes("text"), `XML: completion at a style declaration offers a class's keys (${xNames.length})`);
+const xVals = await completeAt(xInl, "middle", 0);
+ok(["start", "center", "end"].every((v) => xVals.includes(v)), `XML: ... and after its colon, the key's values (${xVals.join(" ")})`);
+ok(/\*\*accent\*\*/.test(await hoverIn(xInl, "accent;", 1)), "XML: hover on a value inside style is the JSON server's");
+const xIn = run(xInl, await actionsAt(xInl, "once", 1), "Inline single-use style 'once'");
+const xij = xIn && xmlToJson(xIn).json;
+ok(!!xij && !("once" in xij.styles) && xij.root.children[0].s === "card" && same(xij.root.children[0].style, { bg: "surface3", radius: "2mm" }),
+  "XML: inline a single-use style, and the XML still converts");
+const xOut = run(xInl, await actionsAt(xInl, "bg: ok", 1), "Extract inline style to class 'box'");
+const xej = xOut && xmlToJson(xOut).json;
+ok(!!xej && xej.root.children[2].s === "box" && !("style" in xej.root.children[2]) && same(xej.styles.box, { bg: "ok" }),
+  "XML: extract a style into <styles>, and the XML still converts");
+
 conn.dispose();
 child.kill();
 console.log(fail.length ? `\n${fail.length} failure(s)` : "\nall passed");
