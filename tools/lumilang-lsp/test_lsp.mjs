@@ -255,6 +255,48 @@ const curves = await ask("textDocument/completion", refs, { position: pos(refs.t
 const bounceItem = (Array.isArray(curves) ? curves : curves.items).find((i) => i.label === '"bounce"');
 ok(/data:image\/svg\+xml;base64,/.test(bounceItem?.documentation?.value || ""), "an ease curve's completion item carries its plot");
 
+/* ------------------------------------------------ expression completion --- */
+
+const itemsAt = async (doc, i) => {
+  const r = await ask("textDocument/completion", doc, { position: pos(doc.text, i) });
+  return Array.isArray(r) ? r : r?.items || [];
+};
+const exprText = JSON.stringify({ lumilang: 1, id: "e", root: { type: "box", children: [
+  { type: "box", height: { expr: "lev" } },
+  { type: "repeat", count: 3, binding: { w: { $: "levels" } }, children: [{ type: "box", height: { expr: "w + " } }] },
+  { type: "line", width: 100, height: 100, points: [{ each: { count: 4, period: 1000, x: { expr: "i*25" }, y: { expr: "50" } } },
+    [{ expr: "clamp(level, 2" }, 0]] }] } }, null, 1);
+const exState = { state: { level: 1, levels: [1, 2, 3] } };
+const exDoc = await tell(await open(exprText), exState);
+const inBound = await itemsAt(exDoc, exprText.indexOf('"lev"') + 4);
+const lvl = inBound.find((i) => i.label === "level");
+ok(same(lvl?.textEdit.range, rangeOf(exprText, '"lev"', { sub: "lev" })) && inBound.some((i) => i.label === "clamp" && i.detail === "clamp(x, lo, hi)"),
+  `in a bound expr: state keys replacing the typed word, functions with their signature (${show(lvl?.textEdit.range)})`);
+ok(!inBound.some((i) => ["i", "total", "tick", "progress", "vw", "w"].includes(i.label)), `... and no rule name or binding it cannot read (${labels(inBound).join(" ")})`);
+const inRepeat = labels(await itemsAt(exDoc, exprText.indexOf('"w + "') + 5));
+ok(["w", "i", "total", "levels"].every((l) => inRepeat.includes(l)) && !inRepeat.includes("tick"), `inside a repeat: its binding, i and total (${inRepeat.join(" ")})`);
+const inEach = labels(await itemsAt(exDoc, exprText.indexOf('"i*25"') + 3));
+ok(["progress", "tick", "vw", "i"].every((l) => inEach.includes(l)), `in a points each block: progress, tick and the units (${inEach.join(" ")})`);
+const inPoint = labels(await itemsAt(exDoc, exprText.indexOf('"clamp(level, 2"') + 14));
+ok(inPoint.includes("tick") && !inPoint.includes("progress"), `in a plain point: tick, not progress (${inPoint.join(" ")})`);
+ok(!(await itemsAt(exDoc, exprText.indexOf('"i*25"') + 4)).length, "after a digit: nothing");
+const sig = await ask("textDocument/signatureHelp", exDoc, { position: pos(exprText, exprText.indexOf('"clamp(level, 2"') + 14) });
+ok(sig?.signatures[0].label === "clamp(x, lo, hi)" && sig.activeParameter === 1, `signature help: clamp's parameters, the second active (${JSON.stringify(sig && [sig.signatures[0].label, sig.activeParameter])})`);
+const fnHover = (await ask("textDocument/hover", exDoc, { position: pos(exprText, exprText.indexOf("clamp(level") + 2) }))?.contents.value || "";
+ok(fnHover.includes("`clamp(x, lo, hi)`: `x` held between `lo` and `hi`"), `hover on a function: its signature and words (${fnHover})`);
+
+const exXmlText = jsonToXml(JSON.parse(exprText)).replace("{= lev}", "{= lev");
+const exXml = await tell(await openXml(exXmlText), exState);
+const xBound = await itemsAt(exXml, exXmlText.indexOf("{= lev") + 6);
+ok(same(xBound.find((i) => i.label === "level")?.textEdit.range, rangeOf(exXmlText, "{= lev", { sub: "lev" })) && !labels(xBound).includes("tick"),
+  `XML: in an unclosed {= ...}, the state keys replacing the typed word, no rule name (${labels(xBound).slice(0, 6).join(" ")})`);
+const exXml2Text = jsonToXml(JSON.parse(exprText));
+const exXml2 = await tell(await openXml(exXml2Text), exState);
+const xEach = labels(await itemsAt(exXml2, exXml2Text.indexOf("{= i*25") + 5));
+ok(xEach.includes("progress"), `XML: in an each block's {= ...}, progress (${xEach.join(" ")})`);
+const xSig = await ask("textDocument/signatureHelp", exXml2, { position: pos(exXml2Text, exXml2Text.indexOf("{= clamp(level, 2") + 16) });
+ok(xSig?.activeParameter === 1 && xSig.signatures[0].label === "clamp(x, lo, hi)", "XML: signature help inside {= ...}");
+
 /* -------------------------------------------------------------- hover --- */
 
 const svgIn = (md) => {
