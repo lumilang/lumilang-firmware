@@ -9,8 +9,8 @@ import { jsonToXml, xmlToJson } from "../lumilang-xml/lumilangxml.js";
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log("usage: node tools/lumilang-lsp/test_lsp.mjs [--write-tokens]\n"
     + "Speaks LSP to server.js --stdio: each diagnostic and quick fix on its tools/lumilang-lsp/fixtures file,\n"
-    + "with exact ranges; completion, hover content, colours and symbols; no error on any lumilang/examples\n"
-    + "document; the same over LumiLang XML (WEB-13); tokens.js equal to `python3 lumilang/theme.py json`. Exit 1 on a failure.\n"
+    + "with exact ranges; completion, hover content, colours and symbols; no error, no whole-document\n"
+    + "diagnostic and nothing unlocated on any lumilang/examples document, JSON or XML; the same over LumiLang XML (WEB-13); tokens.js equal to `python3 lumilang/theme.py json`. Exit 1 on a failure.\n"
     + "--write-tokens rewrites tokens.js from theme.py instead, and exits.");
   process.exit(0);
 }
@@ -59,6 +59,8 @@ conn.onNotification("textDocument/publishDiagnostics", (p) => {
   waiters.delete(p.uri);
   w?.(p);
 });
+const unlocated = new Map();
+conn.onNotification("lumilang/unlocated", (p) => unlocated.set(p.uri, p.findings));
 conn.listen();
 
 await conn.sendRequest("initialize", { processId: process.pid, rootUri: null, capabilities: {} });
@@ -194,14 +196,28 @@ ok(syntax.diagnostics.length > 0 && syntax.diagnostics.every((x) => x.source ===
   && syntax.diagnostics[0].range.start.line === 3,
   `a JSON syntax error is reported at its own line, lumilangcheck not run (${JSON.stringify(syntax.diagnostics.map((x) => x.range.start))})`);
 
+/* Covers every non-blank character, as the old document-start fallback did once mapped to XML. */
+const whole = (text, r) => offset(text, r.start) <= text.search(/\S/) && offset(text, r.end) >= text.trimEnd().length;
+
 for (const name of readdirSync(EXAMPLES).sort()) {
   let text;
   try { text = readFileSync(`${EXAMPLES}${name}/${name}.lumi.json`, "utf8"); } catch { continue; }
-  const d = (await open(text, new URL(`${name}/${name}.lumi.json`, `file://${EXAMPLES}`).href)).diagnostics;
+  const doc = await open(text, new URL(`${name}/${name}.lumi.json`, `file://${EXAMPLES}`).href);
+  const d = doc.diagnostics;
   const e = d.filter((x) => x.severity === ERROR);
   ok(e.length === 0 && d.every(noPath), `example ${name}: no error, no path in a message${e.length ? ` (${e[0].message})` : ""}`
     + `${d.length > e.length ? `; ${d.length - e.length} warning(s): ${d.filter((x) => x.severity !== ERROR).map((x) => x.message).join(" | ")}` : ""}`);
+  const x = await openXml(jsonToXml(JSON.parse(text)));
+  for (const [form, got] of [["JSON", doc], ["XML", x]]) {
+    const spans = got.diagnostics.filter((g) => whole(got.text, g.range));
+    ok(!spans.length && !unlocated.get(got.uri)?.length,
+      `example ${name} (${form}): no diagnostic spans the document, none unlocated${spans.length ? ` (${spans[0].message})` : ""}`);
+  }
 }
+
+const bare = await open("[]\n");
+ok(!bare.diagnostics.some((d) => d.source === "lumilangcheck") && unlocated.get(bare.uri)?.length > 0,
+  `a finding that names nothing is sent as lumilang/unlocated, never inline (${JSON.stringify(unlocated.get(bare.uri))})`);
 
 /* --------------------------------------------------------- completion --- */
 
