@@ -25,11 +25,6 @@
       "file": "k8s/esp32-lab/bin/labctl",
       "snippet": "dirty=$(git status --porcelain 2>/dev/null | wc -l)"
     },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::6f7de21d7c": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "echo \" dirty: $(git status --porcelain 2>/dev/null | wc -l) file(s)\""
-    },
     "k8s/esp32-lab/bin/labctl::sh-pipe-status::7e12faa6fe": {
       "detector": "sh-pipe-status",
       "file": "k8s/esp32-lab/bin/labctl",
