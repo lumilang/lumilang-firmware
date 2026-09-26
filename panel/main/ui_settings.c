@@ -112,6 +112,14 @@ static bool s_handed_off;
  * decide where an emit goes by looking at the verb rather than by tracking
  * which of two renderers produced it. */
 #define V_CLOSE   "sys.close"
+#define V_HOME    "sys.home"
+/* Home, because a document may claim the back and home swipes: a row, so it
+ * fits the narrowest sheet. @req UI-53 */
+#define HOME_ROW \
+    "{\"t\":\"button\",\"id\":\"set_home\",\"w\":\"fill\",\"h\":\"7mm\"," \
+    "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_HOME "\"}}," \
+    "\"children\":[{\"t\":\"label\",\"text\":\"" LV_SYMBOL_HOME "  Home\"," \
+    "\"s\":\"v\"}]},"
 #define V_WIFI    "sys.wifi"
 #define V_LIGHT   "sys.light"
 #define V_RESTART "sys.restart"
@@ -383,12 +391,8 @@ static void build(void)
          * and the third layer of the stroke precedence in lumilang/TOUCH.md.
          * @req UI-5 */
         "\"root\":{\"t\":\"col\",\"id\":\"set_sheet\",\"w\":\"fill\","
-        /* Millimetres, for the reason every other measurement in this tree
-         * is one: a bare number is device pixels, and `pad: 3` is 0.5 mm on
-         * the bench and 0.17 mm on the 1.43" round - the same document laid
-         * out to two different designs. The values below are the ones that
-         * come out at the pixel counts this sheet already had at 150 dpi, so
-         * nothing moves on the bench and everything scales off it. */
+        /* Millimetres, not device pixels (`pad: 3` is 0.5 mm on the bench,
+         * 0.17 mm on the 1.43" round); these give the old 150 dpi counts. */
         "\"h\":\"fill\",\"pad\":\"0.5mm\",\"scroll\":\"y\","
         "\"gap\":\"2mm\",\"children\":[");
 
@@ -404,7 +408,7 @@ static void build(void)
         "\"s\":\"go\",\"text\":\"" LV_SYMBOL_UP "\","
         "\"on\":{\"tap\":{\"emit\":\"" V_CLOSE "\"}}}]},");
 
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    n += snprintf(s_view + n, VIEW_MAX - n, HOME_ROW
         "{\"t\":\"button\",\"id\":\"set_wifi\",\"w\":\"fill\",\"h\":\"7mm\","
         "\"s\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_WIFI "\"}},"
         "\"children\":[{\"t\":\"row\",\"w\":\"fill\",\"align\":\"center\","

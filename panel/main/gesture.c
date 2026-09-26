@@ -21,6 +21,8 @@
  */
 #include "gesture.h"
 
+#include <stddef.h>
+
 /* Millimetres to device pixels at this panel's density, rounded to nearest -
  * the same conversion lumilang.c does, and rounded for the same reason: 4 mm at
  * 167 dpi is 26.3 px and truncation would make every threshold slightly
@@ -174,6 +176,17 @@ static int32_t along(gest_edge_t e, int32_t dx, int32_t dy)
 gest_action_t gest_action(const gest_t *g)
 {
     return g->phase == GEST_PHASE_COMMIT ? gest_edge_action(g->edge) : GEST_NONE;
+}
+
+/* @req UI-53 */
+const char *gest_swipe_dir(const gest_t *g)
+{
+    static const char *const travel[GEST_EDGE_BOTTOM + 1] = {
+        [GEST_EDGE_LEFT] = "right", [GEST_EDGE_RIGHT] = "left",
+        [GEST_EDGE_BOTTOM] = "up",
+    };
+    bool commit = g->phase == GEST_PHASE_COMMIT && g->edge <= GEST_EDGE_BOTTOM;
+    return commit ? travel[g->edge] : NULL;
 }
 
 int gest_progress(const gest_t *g)

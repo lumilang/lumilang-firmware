@@ -254,6 +254,11 @@ gest_phase_t gest_feed(gest_t *g, int32_t x, int32_t y, bool pressed,
 /* Which action a COMMIT means. GEST_NONE in every other phase. */
 gest_action_t gest_action(const gest_t *g);
 
+/* A COMMIT as a document swipe, named by the finger's travel: "right" in
+ * from the left edge, "left" in from the right, "up" from the bottom. NULL
+ * otherwise, and always for the top: the pull-down stays the panel's. @req UI-53 */
+const char *gest_swipe_dir(const gest_t *g);
+
 /* How far along, 0..1000, for the overlay to draw. Saturates at 1000: past the
  * commit threshold the overlay says "let go now" and stops growing. */
 int gest_progress(const gest_t *g);

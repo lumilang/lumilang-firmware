@@ -236,6 +236,27 @@ static void committing(void)
     ok(gest_action(&g) == GEST_SETTINGS, "is settings");
 }
 
+/* A commit named by the finger's travel; the top and a cancel name none. @req UI-53 */
+static void swipe_is(int32_t x, int32_t y, int32_t dx, int32_t dy, int ms,
+                     const char *want)
+{
+    gest_t s;
+    gest_init(&s, &BENCH);
+    stroke(&s, x, y, dx, dy, 8, ms, false);
+    const char *got = gest_swipe_dir(&s);
+    ok(want ? got && !strcmp(got, want) : !got,
+       "a commit names the finger's travel; the top and a cancel name none");
+}
+
+static void swipe_names(void)
+{
+    swipe_is(2, 120, 79, 0, 30, "right");
+    swipe_is(318, 120, -79, 0, 30, "left");
+    swipe_is(160, 238, 0, -79, 30, "up");
+    swipe_is(160, 2, 0, 79, 30, NULL);
+    swipe_is(2, 120, 50, 0, 40, NULL);
+}
+
 static void cancelling(void)
 {
     gest_t g;
@@ -842,6 +863,7 @@ int main(void)
     a_tap_is_never_taken();
     claiming();
     committing();
+    swipe_names();
     cancelling();
     flinging();
     the_press_sample_is_not_the_finger();

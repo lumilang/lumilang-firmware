@@ -50,6 +50,8 @@ __attribute__((weak)) void panel_display_backlight(bool on);
  * two run at different points in the same loop and the compiler has no way to
  * know the callback is called from inside lv_timer_handler(). */
 static volatile gest_action_t s_pending;
+/* The same commit as a document swipe; NULL for a bar key. @req UI-53 */
+static const char *volatile s_pending_swipe;
 static volatile bool          s_claimed;   /* a stroke was taken this frame */
 
 /* The double-back escape. An app may consume `sys.back`, but not twice: a
@@ -240,7 +242,6 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     gest_phase_t before = s_g.phase;
     gest_phase_t phase  = gest_feed(&s_g, x, y, pressed, t, excl);
 
-
     if (phase == GEST_PHASE_DRAG && before != GEST_PHASE_DRAG) {
         /* The moment the stroke changes hands. LVGL's own primitive for it:
          * the widget under the finger gets PRESS_LOST instead of a click, and
@@ -250,7 +251,16 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     }
     if (phase == GEST_PHASE_COMMIT) {
         s_pending = gest_action(&s_g);
+        s_pending_swipe = gest_swipe_dir(&s_g);
     }
+}
+
+/* The stroke in flight and anything it left pending, forgotten. */
+static void drop_stroke(void)
+{
+    gest_feed(&s_g, 0, 0, false, now_ms(), false);
+    s_pending = GEST_NONE;
+    s_pending_swipe = NULL;
 }
 
 void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round)
@@ -304,8 +314,7 @@ void panel_gesture_enable(bool on)
     if (!on) {
         /* Drop any stroke in flight rather than leaving the state machine
          * half-way through one that will never be released. */
-        gest_feed(&s_g, 0, 0, false, now_ms(), false);
-        s_pending = GEST_NONE;
+        drop_stroke();
         /* And give back anything the bottom strip was holding still. A stroke
          * abandoned here never sees its release sample, and a list that stayed
          * pinned would read as a list that had stopped working. @req UI-5 */
@@ -765,6 +774,32 @@ static void do_back(void)
     }
 }
 
+/* Home is a destination, so it clears everything in front of the set on its
+ * way there rather than unwinding one layer at a time. */
+static void do_home(void)
+{
+    bool covered = ui_settings_visible() || ui_settings_handed_off();
+    if (covered) {
+        ui_settings_hide();
+        ui_settings_took_back();
+    }
+    if (!covered && plug_at_home()) {
+        say("already home");
+    } else {
+        plug_home();
+    }
+}
+
+/* A committed stroke in a direction the document claimed is its verb, not
+ * back or home; the settings sheet's Home is then the way out. @req UI-53 */
+static bool forward_swipe(void)
+{
+    const char *swipe = s_pending_swipe;
+    s_pending_swipe = NULL;
+    return swipe && !ui_settings_visible() && !ui_settings_handed_off() &&
+           lumilang_swipe(swipe);
+}
+
 /* The navigation bar's keys arrive here as verbs and leave as the same
  * pending action a gesture would have left, so buttons and strips are one
  * path with one set of rules - the double-back escape, "already home", the
@@ -781,6 +816,7 @@ bool panel_gesture_verb(const char *verb)
     else if (!strcmp(verb, "sys.home"))     s_pending = GEST_HOME;
     else if (!strcmp(verb, "sys.settings")) s_pending = GEST_SETTINGS;
     else return false;
+    s_pending_swipe = NULL;
     return true;
 }
 
@@ -841,8 +877,7 @@ static void present_apply(panel_present_t p)
         /* And whatever the recogniser was half-way through is dropped rather
          * than left waiting for a release that is now going to be eaten. Same
          * argument as panel_gesture_enable(false) makes. */
-        gest_feed(&s_g, 0, 0, false, now_ms(), false);
-        s_pending = GEST_NONE;
+        drop_stroke();
         handle_kill();
     } else {
         /* Drawing first and light second, so what comes up is a frame this
@@ -914,22 +949,12 @@ void panel_gesture_service(void)
     }
     s_pending = GEST_NONE;
 
-    switch (a) {
+    switch (forward_swipe() ? GEST_NONE : a) {
     case GEST_BACK:
         do_back();
         break;
     case GEST_HOME:
-        /* Home is a destination, so it clears everything in front of the set
-         * on its way there rather than unwinding one layer at a time. */
-        if (ui_settings_visible() || ui_settings_handed_off()) {
-            ui_settings_hide();
-            ui_settings_took_back();
-            plug_home();
-        } else if (plug_at_home()) {
-            say("already home");
-        } else {
-            plug_home();
-        }
+        do_home();
         break;
     case GEST_SETTINGS:
         ui_settings_show();
