@@ -173,6 +173,8 @@ int32_t lvmock_arc_mode(const lv_obj_t *o);
 /* The class name of an object ("obj", "label", "button", "bar", "arc",
  * "slider", "switch"), or NULL. */
 const char *lvmock_class(const lv_obj_t *o);
+/* @req UI-54 - bit 0 a DEFAULT-state transition was set on `o`, bit 1 a PRESSED one. */
+unsigned lvmock_transitions(const lv_obj_t *o);
 
 /* @req UI-29 - a `line` node draws itself directly (lumilang_build.inc's
  * line_draw_cb, LV_EVENT_DRAW_MAIN), so there is no widget-level getter the

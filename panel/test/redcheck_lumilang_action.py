@@ -7,16 +7,16 @@ This is not part of the suite; it is the evidence FOR the suite, and it is in
 the tree rather than in a report because a claim that a check was once seen red
 is worth nothing if nobody can take it again.
 
-For each named behaviour, it breaks panel/main/lumilang_action.inc or
-lumilang_build.inc at exactly the line that decides that behaviour, runs
-test_lumilang_action.py, records what went red, and puts the file back. A check
+For each named behaviour, it breaks panel/main/lumilang_action.inc,
+lumilang_build.inc or lumilang_style.inc at exactly the line that decides that
+behaviour, runs test_lumilang_action.py, records what went red, and puts the file back. A check
 that stays GREEN while the code it claims to be about is broken is a check that
 is not looking at what its name says, and this prints `NOT RED` and exits
 non-zero when it finds one.
 
 It is deliberately not in CI, because it rewrites source files in the working
 tree. What it restores is the BYTES IT READ at the start, not `git checkout --`
-of the last commit: uncommitted work in those two files is exactly what
+of the last commit: uncommitted work in those files is exactly what
 somebody is most likely to be running this over, and a restore that threw it
 away would make the tool dangerous to reach for at the moment it is most
 useful. The restore is in a `finally`, so it also happens on Ctrl-C.
@@ -36,9 +36,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 ACT = ROOT / "panel" / "main" / "lumilang_action.inc"
 BLD = ROOT / "panel" / "main" / "lumilang_build.inc"
+STY = ROOT / "panel" / "main" / "lumilang_style.inc"
 
 # (label, [(file, old, new), ...])
 MUTATIONS = [
+    ("a pressed look on a tap target gets the press motion", [
+        (BLD, "    if (!(c->states & LV_STATE_PRESSED) || !lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) return;",
+              "    if (!(c->states & LV_STATE_PRESSED)) return;")]),
+    ("the press snaps on a class that does not animate", [
+        (BLD, "    if (!press_animates()) return;", "")]),
+    ("a state look is collected per node", [
+        (STY, "        c->states |= s;", "        (void) c;")]),
     ("the tap verb is found by which callback is registered", [
         (ACT, "    if (tap) *tap = event_user_data(obj, on_tap);",
               "    if (tap) *tap = event_user_data(obj, on_change);")]),
@@ -61,10 +69,10 @@ MUTATIONS = [
               '    if (lumiv_ok(lumiv_get(act, LUMIK_SET))) return "stray";\n'
               "    if (lumiv_ok(lumiv_get(act, LUMIK_SET))) {")]),
     ("an unresolvable `emit` that emitted anything would be caught", [
-        (ACT, '        ESP_LOGW(TAG, "emit resolves to no verb");\n'
+        (ACT, '        LUMILOG(W, 9, "emit resolves to no verb");\n'
               "        c->rep->ignored_props++;\n"
               "        return NULL;",
-              '        ESP_LOGW(TAG, "emit resolves to no verb");\n'
+              '        LUMILOG(W, 9, "emit resolves to no verb");\n'
               "        c->rep->ignored_props++;\n"
               '        return "stray";')]),
     ("a nav that reported itself unread would be caught", [
@@ -88,18 +96,16 @@ MUTATIONS = [
         (ACT, '        const char *verb = names_printf(c->names, "nav.%.*s", (int) len, sp);',
               '        const char *verb = names_printf(c->names, "%.*s", (int) len, sp);')]),
     ("a refused `set` is counted", [
-        (ACT, '        ESP_LOGW(TAG, "set: a document does not write its own state; ignored");\n'
+        (ACT, '        LUMILOG(W, 11, "set: a document does not write its own state; ignored");\n'
               "        c->rep->ignored_props++;",
-              '        ESP_LOGW(TAG, "set: a document does not write its own state; ignored");')]),
+              '        LUMILOG(W, 11, "set: a document does not write its own state; ignored");')]),
     ("an `emit` that resolves to nothing is counted", [
-        (ACT, '        ESP_LOGW(TAG, "emit resolves to no verb");\n'
+        (ACT, '        LUMILOG(W, 9, "emit resolves to no verb");\n'
               "        c->rep->ignored_props++;",
-              '        ESP_LOGW(TAG, "emit resolves to no verb");')]),
+              '        LUMILOG(W, 9, "emit resolves to no verb");')]),
     ("a bound `emit` is resolved against the state", [
         (ACT, "        lumiv_t v = bound(c, emit);", "        lumiv_t v = emit;")]),
     ("a name already in the arena is returned, not copied again", [
-        (ACT, "            if (have == len && !memcmp(n->buf + at, sp, len)) return n->buf + at;",
-              "            if (0 && have == len && !memcmp(n->buf + at, sp, len)) return n->buf + at;"),
         (ACT, '        if (!strcmp(n->buf + at, n->buf + n->at)) return n->buf + at;',
               '        if (0 && !strcmp(n->buf + at, n->buf + n->at)) return n->buf + at;')]),
     ("...and two different names are two different slots", [
@@ -112,24 +118,24 @@ MUTATIONS = [
     # not compile observes nothing.
     ("a key this renderer does not read is counted", [
         (ACT, "            c->rep->ignored_props++;\n"
-              '            ESP_LOGW(TAG, "\'%.*s\' on a %s is not read here",',
+              '            LUMILOG(W, 12, "\'%.*s\' on a %s is not read here",',
               "            (void) c;\n"
-              '            ESP_LOGW(TAG, "\'%.*s\' on a %s is not read here",')]),
+              '            LUMILOG(W, 12, "\'%.*s\' on a %s is not read here",')]),
     ("...and a key it does read is not counted", [
         (ACT, "        bool read = key > LUMIK_UNKNOWN && key < LUMIK__COUNT\n"
               "                 && (KNOWN_KINDS[key] & kind) != 0;",
               "        bool read = false; (void) kind;")]),
-    ("`cols` on a col is reported by build()", [
-        (BLD, '        ESP_LOGW(TAG, "\'cols\' on a %.*s is not read here; it is a row\'s",\n'
+    ("`columns` on a col is reported by build()", [
+        (BLD, '        LUMILOG(W, 34, "\'columns\' on a %.*s is not read here; it is a row\'s",\n'
               "                 (int) tlen, tname);\n"
               "        c->rep->ignored_props++;",
-              '        ESP_LOGW(TAG, "\'cols\' on a %.*s is not read here; it is a row\'s",\n'
+              '        LUMILOG(W, 34, "\'columns\' on a %.*s is not read here; it is a row\'s",\n'
               "                 (int) tlen, tname);")]),
     ("`span` outside a grid is reported by build()", [
-        (BLD, '        ESP_LOGW(TAG, "\'span\' on a child of a %s: only a grid has cells",\n'
+        (BLD, '        LUMILOG(W, 40, "\'span\' on a child of a %s: only a grid has cells",\n'
               '                 pflow == FLOW_ROW ? "row" : pflow == FLOW_COL ? "col" : "non-container");\n'
               "        c->rep->ignored_props++;",
-              '        ESP_LOGW(TAG, "\'span\' on a child of a %s: only a grid has cells",\n'
+              '        LUMILOG(W, 40, "\'span\' on a child of a %s: only a grid has cells",\n'
               '                 pflow == FLOW_ROW ? "row" : pflow == FLOW_COL ? "col" : "non-container");')]),
 ]
 
@@ -145,7 +151,7 @@ def run():
     return p.returncode, p.stdout, p.stderr
 
 
-ORIGINAL = {p: p.read_text() for p in (ACT, BLD)}
+ORIGINAL = {p: p.read_text() for p in (ACT, BLD, STY)}
 
 
 def restore():

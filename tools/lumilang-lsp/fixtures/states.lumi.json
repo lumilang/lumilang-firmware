@@ -1,0 +1,15 @@
+{
+  "lumilang": 1,
+  "id": "states",
+  "classes": {
+    "key": { "background_color": "surface_2", "color": "fg",
+             "states": { "pressed": { "background_color": "surface_3", "opacity": 80 }, "disabled": { "background_opacity": 40 } } }
+  },
+  "root": {
+    "type": "col",
+    "children": [
+      { "type": "row", "id": "k", "class": "key", "on": { "tap": "k.go" }, "children": [ { "type": "label", "text": "K" } ] },
+      { "type": "box", "id": "bare", "width": "10mm", "height": "5mm", "on": { "tap": "bare.go" } }
+    ]
+  }
+}

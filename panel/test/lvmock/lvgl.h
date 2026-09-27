@@ -224,6 +224,8 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_STYLE_RADIUS        5
 #define LV_STYLE_LINE_COLOR    6
 #define LV_STYLE_LINE_WIDTH    7
+#define LV_STYLE_BG_OPA        8
+#define LV_STYLE_ARC_COLOR     9
 
 #define LV_PART_MAIN        0x000000u
 #define LV_PART_SCROLLBAR   0x010000u
@@ -235,6 +237,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 
 #define LV_STATE_DEFAULT   0x0000u
 #define LV_STATE_CHECKED   0x0001u
+#define LV_STATE_FOCUSED   0x0002u
 #define LV_STATE_PRESSED   0x0020u
 #define LV_STATE_DISABLED  0x0080u
 

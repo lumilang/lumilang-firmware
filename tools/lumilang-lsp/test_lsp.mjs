@@ -378,6 +378,25 @@ ok(bound.includes("**level** = `42`"), "hover on a `$` key: its current state va
 const inExpr = await hoverAt('"level * 2"', 2);
 ok(inExpr.includes("**level** = `42`"), "hover on an expression name: its current state value");
 
+/* ------------------------------------------------ states (UI-54) --- */
+
+const st = await tell(await open(fixture("states.lumi.json")), { theme: { dir: "hearth", mode: "dark" } });
+const probe = await open('{\n  "lumilang": 1,\n  "id": "p",\n  "classes": { "k": { "states": { "checked": { "color": "fg", "opacity": 50 }, "focused": { "color": "fg" } } } },\n  "root": { "type": "box", "class": "k" }\n}\n');
+const inPressed = await completeAt(probe, '"fg",', 5);
+ok(inPressed.includes("background_opacity") && inPressed.includes("border_color") && !inPressed.includes("width") && !inPressed.includes("padding"),
+  `completion inside a state body offers paint, not layout (${inPressed.join(" ")})`);
+const inStates = await completeAt(probe, '50 },', 5);
+ok(["pressed", "disabled"].every((k) => inStates.includes(k)) && !inStates.includes("color"), `completion inside states offers the states (${inStates.join(" ")})`);
+const pressedHover = (await ask("textDocument/hover", st, { position: pos(st.text, st.text.indexOf('"pressed"') + 2) }))?.contents.value || "";
+ok(/LVGL precedence: disabled > pressed > focused > checked > base/.test(pressedHover) && /press_up 120 ms/.test(pressedHover)
+  && pressedHover.includes("- `background_color`: surface_3") && /base:\n- `background_color`: surface_2/.test(pressedHover),
+  `hover on a state: precedence, press timing, its colours beside the base (${pressedHover})`);
+expect(st, /no `states.pressed` look/, rangeOf(st.text, '"type": "box"'), WARNING, "a tap target with no pressed look warns");
+expect(st, /LVGL layer/, rangeOf(st.text, '"key"'), WARNING, "opacity in a state body warns");
+const xSt = await openXml(jsonToXml(JSON.parse(st.text)));
+ok(xSt.text.includes('states.pressed.background_color="surface_3"') && same(xmlToJson(xSt.text).json, JSON.parse(st.text)),
+  "XML: a class's states are dotted attributes and round-trip");
+
 /* ------------------------------------------------------------ colours --- */
 
 const tokens = (await import("./tokens.js")).default;

@@ -121,6 +121,12 @@ ok(eq(span(sx, "/root/style/border_radius"), [idx(styleXml, "2mm"), idx(styleXml
 ok(eq(span(sx, "/root/style/border_radius", "key"), [idx(styleXml, "border-radius"), idx(styleXml, "border-radius") + 13]), "... and its CSS name to its snake_case key");
 ok(eq(span(sx, "/root/style/when/wide/height", "key"), [idx(styleXml, "height: 9mm"), idx(styleXml, "height: 9mm") + 6]), "a dotted declaration's last part is its key");
 ok(jsonToXml(sx.json).includes(`style="background_color: surface_3; border_radius: 2mm; text: 'a;b'; when.wide.height: 9mm"`), "jsonToXml writes a style object as declarations");
+// @req UI-54 - a state body is nested like `when`: dotted, in a class's attributes and inside style="...".
+const stXml = '<lumilang version="1" id="s">\n  <classes>\n    <class name="key" background_color="surface_2" states.pressed.background_color="surface_3" states.disabled.background_opacity="40"/>\n  </classes>\n  <row class="key" style="states.checked.color: on_accent"/>\n</lumilang>';
+const stJ = xmlToJson(stXml).json;
+ok(canon(stJ.classes.key.states) === canon({ pressed: { background_color: "surface_3" }, disabled: { background_opacity: 40 } })
+  && canon(stJ.root.style) === canon({ states: { checked: { color: "on_accent" } } }), "states read as nested objects, in a class and in style");
+ok(canon(xmlToJson(jsonToXml(stJ)).json) === canon(stJ), "states round-trip");
 ok(canon(xmlToJson('<lumilang version="1"><box style="{background_color=accent}"/></lumilang>').json.root.style) === canon({ background_color: "accent" }), "a style opening with { is the value syntax");
 refuse('<lumilang id="x">\n  <box style="bg: accent; radius 2mm"/>\n</lumilang>', 2, 27, /expected : after radius 2mm/);
 refuse('<lumilang id="x">\n  <box style="bg: accent; bg: ok"/>\n</lumilang>', 2, 27, /bg is given twice/);

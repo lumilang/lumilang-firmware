@@ -35,6 +35,8 @@ struct lv_obj_t {
     void *user_data;
     uint32_t flags;
     lv_state_t state;
+    /* Bit 0: a DEFAULT-state transition was set; bit 1: a PRESSED one. */
+    unsigned transitions;
     int32_t w, h, x, y;
     /* The size lv_obj_update_layout() last announced with LV_EVENT_SIZE_CHANGED. */
     int32_t laid_w, laid_h;
@@ -541,8 +543,15 @@ void lv_obj_set_style_min_width(lv_obj_t *o, int32_t v, lv_style_selector_t s) {
 void lv_obj_set_style_min_height(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_obj_set_style_max_width(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_obj_set_style_max_height(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+/* @req UI-54 - counted per selector state, so a test can tell a press motion
+ * that was wired from one that was not. */
 void lv_obj_set_style_transition(lv_obj_t *o, const lv_style_transition_dsc_t *d, lv_style_selector_t s)
-{ (void) o; (void) d; (void) s; }
+{
+    (void) d;
+    if (o) o->transitions |= (s & LV_STATE_PRESSED) ? 2u : 1u;
+}
+
+unsigned lvmock_transitions(const lv_obj_t *o) { return o ? o->transitions : 0; }
 
 void lv_obj_set_style_border_width(lv_obj_t *o, int32_t w, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) o->border_width = w; }
