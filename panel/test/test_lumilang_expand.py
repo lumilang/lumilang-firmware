@@ -7,7 +7,7 @@
 
 The C checks: two instances bind, patch and emit apart; a nested one reads
 `a.p.v`. Then every `lumilang/fixtures/components_*.lumi.json`, written out
-by lumilang.c and by lumilang/lumilangexpand.js, is the `.expanded.json` beside it,
+by lumilang.c and by @lumilang/check's lumilangexpand.js, is the `.expanded.json` beside it,
 member order included, and draws the same pixels as it with
 lumilang/render_harness (real LVGL; `python3 lumilang/render_harness/build.py`
 first). Exits non-zero on any difference.
@@ -24,11 +24,11 @@ from lumilang_cc import ROOT, run
 
 FIXTURES = sorted((ROOT / "lumilang" / "fixtures").glob("components_*.lumi.json"))
 RENDER = ROOT / "lumilang" / "render_harness" / "build" / "render_harness"
-JS = f"""import fs from "node:fs";
-import {{ expand }} from "{ROOT / 'lumilang' / 'lumilangexpand.js'}";
-const schema = JSON.parse(fs.readFileSync("{ROOT / 'lumilang' / 'lumilang.schema.json'}"));
-const core = new Set(schema.$defs.node.properties.type.enum);
-for (const f of process.argv.slice(2)) console.log(JSON.stringify(expand(JSON.parse(fs.readFileSync(f)), core).doc));
+JS = """import fs from "node:fs";
+import { expand } from "@lumilang/check/lumilangexpand";
+import { lumilangSchema } from "@lumilang/check/data";
+const core = new Set(lumilangSchema.$defs.node.properties.type.enum);
+for (const f of process.argv.slice(1)) console.log(JSON.stringify(expand(JSON.parse(fs.readFileSync(f)), core).doc));
 """
 
 
@@ -53,8 +53,8 @@ def main():
            "LUMILANG_MEASURE": "1" if "--measure" in sys.argv else ""}
     if run("test_lumilang_expand", __doc__, env) or {"-h", "--help", "--where"} & set(sys.argv):
         return 1
-    (tmp / "x.mjs").write_text(JS)
-    js = subprocess.run(["node", str(tmp / "x.mjs"), *map(str, FIXTURES)], capture_output=True, text=True, check=True)
+    js = subprocess.run(["node", "--input-type=module", "-e", JS, *map(str, FIXTURES)],
+                        cwd=ROOT, capture_output=True, text=True, check=True)
     bad = []
     for f, by_js in zip(FIXTURES, js.stdout.splitlines()):
         want = json.dumps(json.loads(written_out(f).read_text()))

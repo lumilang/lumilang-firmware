@@ -12,7 +12,7 @@
 `panel/main/luminode.c` turns LwJSON's stream events into a flat array of typed
 nodes, with every key and every closed-vocabulary value already an
 integer, using the tables `tools/lumilanggen.py` generates from
-`lumilang/lumilang.schema.json`. This test says it holds the same document cJSON
+`lumilang-tools/packages/lumilangcheck/lumilang.schema.json`. This test says it holds the same document cJSON
 does, that it refuses what RFC 8259 and SEC-7 refuse (its own cases and
 nst/JSONTestSuite, at panel/test/deps/jsontestsuite.json's pin), that hostile
 shapes parse inside a CPU-time budget, and nothing about what it costs - a cost claim gets measured once, with

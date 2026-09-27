@@ -464,7 +464,7 @@ static void cap_enforcement(void)
 
 /* ------------------------------------------------------- JS cross-check - */
 
-/* lumilang/lumiexpr.js counts the same way from scratch; lumilang/test_lumiexpr.mjs
+/* @lumilang/check's lumiexpr.js counts the same way from scratch; lumilang/test_lumiexpr.mjs
  * restates this list, so a drift is one side accepting what the other refuses. */
 static void fixture_parity(void)
 {

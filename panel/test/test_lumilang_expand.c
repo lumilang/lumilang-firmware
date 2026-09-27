@@ -4,7 +4,7 @@
  *     python3 panel/test/test_lumilang_expand.py
  *
  * `expand FILE...` prints each document written out, for the Python side to
- * hold against lumilang/lumilangexpand.js and the `.expanded.json` beside it;
+ * hold against @lumilang/check's lumilangexpand.js and the `.expanded.json` beside it;
  * `measure FILE` states what the parsed tree costs before and after. With
  * no arguments: two instances bind, patch and emit apart, and a nested one
  * reads `a.p.v`.

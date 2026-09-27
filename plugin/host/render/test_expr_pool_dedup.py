@@ -21,7 +21,7 @@ unshared lumiexpr_t (part 1 alone) cannot:
 Needs valgrind - a lab tool, skips itself, loudly, if it is not on PATH,
 the same convention test_pt_expr_lifecycle.py/test_flow_lifecycle.py use.
 
-Real numbers (lumilang/lumilangcheck.js's pointsExprNodeCount(), parity-
+Real numbers (lumilangcheck's pointsExprNodeCount(), parity-
 checked against the real C compiler by panel/test/test_lumilang_expr.c's own
 fixture_parity()): the shared y-formula below is 16 instructions, 0 names
 -> 128 B per compile (16 * sizeof(lumiexpr_instr_t), 8 B). Four widgets: 512 B

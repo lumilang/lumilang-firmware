@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rewrite LumiLang documents from the old names to lumilang/names.json's (#905).
+"""Rewrite LumiLang documents from the old names to names.json's (#905, @lumilang/check).
 
     python3 tools/lumilang_rename.py FILE...          rewrite in place
     python3 tools/lumilang_rename.py --check FILE...  exit 1 if a file would change

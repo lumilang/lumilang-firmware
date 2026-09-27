@@ -5,7 +5,7 @@
   "description": "A plugin manifest: what the composer resolves, and what the store tells a person before they install anything.",
   "note": [
     "Prose here is an array of lines, the way plugin/store/store.json writes its own;",
-    "`description` stays a single string, the way lumilang/lumilang.schema.json writes its.",
+    "`description` stays a single string, the way lumilang.schema.json (@lumilang/check) writes its.",
     "Both conventions were already in the tree and neither is worth a third.",
     "",
     "THE MANIFEST STATES FACTS. THE STORE SHOWS TAGS, AND EVERY TAG IS DERIVED:",

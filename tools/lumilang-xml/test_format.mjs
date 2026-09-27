@@ -1,14 +1,14 @@
 /* The formatter (format.js) on every document in the repository, as JSON and as XML, and on the rules it states. @req WEB-14 */
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { formatExpr, formatJson, formatXml, layoutExpr, sameDocument, sameExpr } from "./format.js";
-import { jsonToXml, xmlToJson } from "./lumilangxml.js";
+import { formatExpr, formatJson, formatXml, layoutExpr, sameDocument, sameExpr } from "@lumilang/format";
+import { jsonToXml, xmlToJson } from "@lumilang/xml";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
-  console.log("usage: node tools/lumilang-xml/test_format.js\n"
+  console.log("usage: node tools/lumilang-xml/test_format.mjs\n"
     + "Formats every lumilang/examples, lumilang/fixtures, tools/lumilang-lsp/fixtures and plugin document as JSON and as XML:\n"
     + "idempotent, and the formatted text parses to the same document; then the layout rules one by one and\n"
-    + "tools/lumilang_format.js --check. Needs npm ci --prefix lumilang and tools/lumilang-xml. Exit 1 on a failure.");
+    + "lumilang-format --check. Needs npm ci at the repository root. Exit 1 on a failure.");
   process.exit(0);
 }
 
@@ -120,9 +120,9 @@ ok(j === `{
 
 /* -------------------------------------------------------------- CLI --- */
 
-const cli = (...a) => { try { return { out: execFileSync("node", [`${REPO}tools/lumilang_format.js`, ...a], { cwd: REPO }).toString(), code: 0 }; } catch (e) { return { out: `${e.stdout}`, code: e.status }; } };
+const cli = (...a) => { try { return { out: execFileSync("node", [`${REPO}node_modules/.bin/lumilang-format`, ...a], { cwd: REPO }).toString(), code: 0 }; } catch (e) { return { out: `${e.stdout}`, code: e.status }; } };
 const examples = files.filter((p) => p.startsWith("lumilang/examples/"));
-ok(cli("--check", ...examples).code === 0, "every lumilang/examples document is formatted (tools/lumilang_format.js --check)");
+ok(cli("--check", ...examples).code === 0, "every lumilang/examples document is formatted (lumilang-format --check)");
 ok(cli("--check", "lumilang/fixtures/line_points_expr.lumi.json").code === 1, "... and --check fails on one that is not");
 
 console.log(fail.length ? `\n${fail.length} failure(s)` : `\nall passed (${docs.length} documents)`);

@@ -1,0 +1,12 @@
+{
+  "name": "LumiLang",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "LumiLang consumes the LumiLang tools as packages, never by path: the docs site, CI and the tests import these names. npm ci --prefix lumilang-tools first (it pins their dependencies), then npm ci here.",
+  "dependencies": {
+    "@lumilang/format": "file:lumilang-tools/packages/lumilang-format",
+    "@lumilang/lsp": "file:lumilang-tools/packages/lumilang-lsp",
+    "@lumilang/xml": "file:lumilang-tools/packages/lumilang-xml",
+    "@lumilang/check": "file:lumilang-tools/packages/lumilangcheck"
+  }
+}

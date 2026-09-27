@@ -1,17 +1,16 @@
 /* LumiLang's XML form against every example and fixture, and lumilang-lsp's diagnostics. @req WEB-13 */
 import { readdirSync, readFileSync } from "node:fs";
-import { jsonToXml, mapDiagnostics, parseXml, printJson, xmlToJson, XmlError } from "./lumilangxml.js";
-import { diagnose } from "../lumilang-lsp/lsp.js";
+import { jsonToXml, mapDiagnostics, parseXml, printJson, xmlToJson, XmlError } from "@lumilang/xml";
+import { diagnose } from "@lumilang/lsp";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
-  console.log("usage: node tools/lumilang-xml/test_lumilangxml.js\n"
+  console.log("usage: node tools/lumilang-xml/test_lumilangxml.mjs\n"
     + "JSON->XML->JSON equality and XML->JSON->XML stability on every lumilang/examples, lumilang/fixtures\n"
     + "and tools/lumilang-lsp/fixtures document; the source map; XML error positions; lumilang-lsp's\n"
-    + "diagnostics mapped onto the XML. Needs npm ci --prefix lumilang, tools/lumilang-lsp and tools/lumilang-xml. Exit 1 on a failure.");
+    + "diagnostics mapped onto the XML. Needs npm ci at the repository root. Exit 1 on a failure.");
   process.exit(0);
 }
 
-const HERE = new URL(".", import.meta.url).pathname;
 const REPO = new URL("../../", import.meta.url).pathname;
 const fail = [];
 const ok = (cond, msg) => { if (!cond) fail.push(msg); if (!cond || process.env.VERBOSE) console.log(`${cond ? "ok  " : "FAIL"} ${msg}`); };
@@ -67,7 +66,7 @@ ok(bad === 0, "every mapped string's characters read back from the XML");
 
 /* ------------------------------------------- the SPEC.md example, by hand --- */
 
-const spec = readFileSync(`${HERE}SPEC.md`, "utf8");
+const spec = readFileSync(new URL("SPEC.md", import.meta.resolve("@lumilang/xml")), "utf8");
 const block = (lang) => spec.split(`\`\`\`${lang}\n`)[1].split("```")[0];
 const specXml = block("xml");
 const specConv = xmlToJson(specXml);
