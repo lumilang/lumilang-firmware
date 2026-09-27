@@ -1,4 +1,4 @@
-# The keypad is data, not code: the same LumiLang document lumilang/lumilangcheck.py
+# The keypad is data, not code: the same LumiLang document lumilangcheck
 # validates in CI, embedded rather than pasted into a C string where nothing
 # would ever check it.
 idf_component_register(

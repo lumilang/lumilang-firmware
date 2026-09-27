@@ -1,4 +1,4 @@
-# The view is data, not code: it is the same LumiLang document lumilang/lumilangcheck.py
+# The view is data, not code: it is the same LumiLang document lumilangcheck
 # validates in CI, embedded rather than pasted into a C string where nothing
 # would ever check it.
 #

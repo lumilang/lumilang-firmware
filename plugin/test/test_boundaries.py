@@ -1003,9 +1003,8 @@ def check_trust(fail):
     try:
         import jsonschema
     except ImportError:
-        print("manifests: SCHEMA NOT CHECKED - jsonschema is not installed "
-              "here. lumilangcheck needs it too, so this is a broken environment "
-              "rather than an optional extra.")
+        fail("manifests: schema not checked - jsonschema is not installed here "
+             "(pip install -r .github/ci-requirements.txt)")
     else:
         schema = json.loads(SCHEMA.read_text())
         jsonschema.Draft7Validator.check_schema(schema)

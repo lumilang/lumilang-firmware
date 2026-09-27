@@ -1,4 +1,4 @@
-# The remote is data, not code: the same LumiLang documents lumilang/lumilangcheck.py
+# The remote is data, not code: the same LumiLang documents lumilangcheck
 # validates in CI, embedded rather than pasted into a C string.
 #
 # Three of them, one per state, because view() picks one on every render

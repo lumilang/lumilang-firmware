@@ -20,9 +20,9 @@
  * That is not a licence for plugins generally to generate their views. It is
  * specifically the plugin whose subject *is* the set, and there is exactly one
  * of those. A plugin that generates a view it could have written down has
- * given up the thing that makes LumiLang checkable - lumilang/lumilangcheck.py can
- * validate a file in CI and cannot validate a string that does not exist until
- * a board boots.
+ * given up the thing that makes LumiLang checkable - lumilangcheck can validate a
+ * file in CI and cannot validate a string that does not exist until a board
+ * boots.
  *
  * There is still no plugin name in here. It reads ids out of the table the
  * composer generated, exactly as the core does, and out of the `plugins`
