@@ -18,6 +18,10 @@ const ok = (cond, msg) => { if (!cond) fail.push(msg); if (!cond || process.env.
 const read = (p) => readFileSync(`${REPO}${p}`, "utf8");
 const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x)
   ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+// SPEC.md's one exception: a shape's `[x, y]` holding a binding or expression comes back as `{x, y}`.
+const pairAsObject = (p) => (Array.isArray(p) && p.length === 2 && !p.every((c) => typeof c === "number") ? { x: p[0], y: p[1] } : p);
+const asXmlReads = (v) => JSON.parse(JSON.stringify(v, (k, x) => (x && ["line", "polygon"].includes(x.type) && Array.isArray(x.points)
+  ? { ...x, points: x.points.map(pairAsObject) } : x)));
 
 /* ---------------------------------------------------------- documents --- */
 
@@ -51,7 +55,7 @@ for (const [name, doc] of docs) {
   const xml = jsonToXml(doc);
   let conv;
   try { conv = xmlToJson(xml); } catch (e) { ok(false, `${name}: its own XML does not parse (${e.message})`); continue; }
-  ok(canon(conv.json) === canon(doc), `${name}: JSON -> XML -> JSON is the same value`);
+  ok(canon(conv.json) === canon(asXmlReads(doc)), `${name}: JSON -> XML -> JSON is the same value`);
   ok(jsonToXml(conv.json) === xml, `${name}: XML -> JSON -> XML is the same text`);
   ok(conv.text === JSON.stringify(conv.json, null, 2), `${name}: printJson is JSON.stringify(doc, null, 2)`);
   unmapped += [...conv.jsonMap.keys()].filter((p) => !conv.map.has(p)).length;
@@ -120,6 +124,46 @@ ok(jsonToXml(sx.json).includes(`style="background_color: surface_3; border_radiu
 ok(canon(xmlToJson('<lumilang version="1"><box style="{background_color=accent}"/></lumilang>').json.root.style) === canon({ background_color: "accent" }), "a style opening with { is the value syntax");
 refuse('<lumilang id="x">\n  <box style="bg: accent; radius 2mm"/>\n</lumilang>', 2, 27, /expected : after radius 2mm/);
 refuse('<lumilang id="x">\n  <box style="bg: accent; bg: ok"/>\n</lumilang>', 2, 27, /bg is given twice/);
+
+/* ------------------------------------------- a shape's points (UI-43, UI-50) --- */
+
+const ptsXml = `<lumilang version="1" id="p">
+  <polygon>
+    <points>0,100 0,40</points>
+    <point x="100" y="{= 40 + lvl}"/>
+    <repeat count="4" period="2000">
+      <point x="{= i * 25}" y="{= 50 + 25 * progress}"/>
+    </repeat>
+    <points kind="polar">
+      26,-9.5 40,-10.7
+    </points>
+    <point radius="{r}" angle="90"/>
+  </polygon>
+</lumilang>`;
+const pc = xmlToJson(ptsXml);
+ok(canon(pc.json.root.points) === canon([[0, 100], [0, 40], { x: 100, y: { expr: "40 + lvl" } },
+  { repeat: { count: 4, period: 2000, x: { expr: "i * 25" }, y: { expr: "50 + 25 * progress" } } },
+  { radius: 26, angle: -9.5 }, { radius: 40, angle: -10.7 }, { radius: { $: "r" }, angle: 90 }]),
+`<points>, <point> and <repeat> mix in order into points (${JSON.stringify(pc.json.root.points)})`);
+ok(!("children" in pc.json.root), "a shape's point elements are not its children");
+ok(eq(span(pc, "/root/points/1/1"), [idx(ptsXml, "40</points>"), idx(ptsXml, "40</points>") + 2]), "a number in <points> maps to its characters");
+ok(eq(span(pc, "/root/points/5/angle"), [idx(ptsXml, "-10.7"), idx(ptsXml, "-10.7") + 5]), "... and a polar pair's angle to its own");
+ok(eq(span(pc, "/root/points/3/repeat/count", "key"), [idx(ptsXml, "count="), idx(ptsXml, "count=") + 5]), "a repeat's count maps to its attribute");
+ok(charsHold(ptsXml, pc) === null, "every point expression's characters read back from the XML");
+const ptsBack = jsonToXml(pc.json);
+ok(ptsBack.includes('<points>0,100 0,40</points>\n    <point x="100" y="{= 40 + lvl}"/>\n    <repeat count="4" period="2000">')
+  && ptsBack.includes('<points kind="polar">26,-9.5 40,-10.7</points>\n    <point radius="{r}" angle="90"/>'),
+  `jsonToXml picks <points> for number runs, <point> for the rest, <repeat> for generated ones:\n${ptsBack}`);
+ok(jsonToXml({ lumilang: 1, root: { type: "line", points: [[0, { expr: "a" }], { x: 1, y: 2 }] } }).includes('<point x="0" y="{= a}"/>\n    <point x="1" y="2"/>'),
+  "an [x, y] holding an expression is a <point>, and so is a number-only {x, y}");
+const noForm = (doc) => { try { jsonToXml(doc); return false; } catch (err) { return err instanceof TypeError; } };
+ok(noForm({ lumilang: 1, root: { type: "line", points: [[1, 2, 3]] } }) && noForm({ lumilang: 1, root: { type: "line", points: "x" } }),
+  "a points value with no element form is a TypeError, not a packed attribute");
+refuse('<lumilang id="x">\n  <line points="[0,0 1,1]"/>\n</lumilang>', 2, 9, /points are <point>, <points> and <repeat> elements/);
+refuse('<lumilang id="x">\n  <line><points>0,0 1,{a}</points></line>\n</lumilang>', 2, 21, /1,\{a\} is not a number pair/);
+refuse('<lumilang id="x">\n  <line><points kind="cartesian">0,0</points></line>\n</lumilang>', 2, 23, /kind is "polar"/);
+refuse('<lumilang id="x">\n  <line><repeat count="2"><point x="1" y="1"/><point x="2" y="2"/></repeat></line>\n</lumilang>', 2, 47, /holds one <point>/);
+refuse('<lumilang id="x">\n  <line><repeat x="1"><point x="2" y="1"/></repeat></line>\n</lumilang>', 2, 30, /x is given twice/);
 
 /* ---------------------------------------------------------- XML errors --- */
 

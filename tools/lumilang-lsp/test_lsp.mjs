@@ -426,6 +426,15 @@ ok(["ellipsis", "clip", "wrap"].every((v) => xEnum.includes(v)), `XML: completio
 const xClass = await xAt('class="', 7);
 ok(xClass.includes("card"), `XML: completion in class offers the document's styles (${xClass.join(" ")})`);
 
+const xPtsText = '<lumilang version="1" id="p">\n  <line width="10" height="10">\n    <\n    <repeat count="2"><point /></repeat>\n    <points kind="" />\n  </line>\n</lumilang>\n';
+const xPts = await openXml(xPtsText);
+const xPtTags = labels(await itemsAt(xPts, xPtsText.indexOf("<\n") + 1));
+ok(same(xPtTags, ["point", "points", "repeat"]), `XML: completion after < inside a shape offers the point elements (${xPtTags.join(" ")})`);
+const xPtAttrs = labels(await itemsAt(xPts, xPtsText.indexOf("<point />") + 7));
+ok(same(xPtAttrs, ["x", "y", "radius", "angle"]), `XML: completion in a <point> offers its coordinates (${xPtAttrs.join(" ")})`);
+const xRepAttrs = labels(await itemsAt(xPts, xPtsText.indexOf('count="2"')));
+ok(xRepAttrs.includes("period") && !xRepAttrs.includes("binding"), `XML: in a points <repeat>, count and period, not a repeat node's keys (${xRepAttrs.join(" ")})`);
+ok(same(labels(await itemsAt(xPts, xPtsText.indexOf('kind=""') + 6)), ["polar"]), "XML: <points kind> offers polar");
 const xHov = await tell(await openXml(jsonToXml(JSON.parse(hov.text))), { state: { level: 42 }, board: { dpi: 254 }, theme: { dir: "hearth", mode: "dark" } });
 const xHoverAt = async (needle, shift = 1) => (await ask("textDocument/hover", xHov, { position: pos(xHov.text, xHov.text.indexOf(needle) + shift) }))?.contents.value || "";
 ok((await xHoverAt("ease_out")) === (await hoverAt('"ease_out"')), "XML: hover on a value is the JSON server's own (a curve)");
