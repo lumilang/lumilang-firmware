@@ -43,6 +43,9 @@ static const char *TAG = "mqtt-link";
 #ifndef MQTT_LINK_PASS
 #define MQTT_LINK_PASS ""
 #endif
+#ifndef MQTT_LINK_CN
+#define MQTT_LINK_CN   ""
+#endif
 /* The longest line this transport actually has to carry - not the bench's.
  * This used to mirror SIM_LINE_MAX (plugc's per-target agent_io_bytes figure,
  * 21,912 bytes on esp32s3), on the theory that a command that fits over the
@@ -104,7 +107,8 @@ _Static_assert(18 + 2 * sizeof(MQTT_LINK_ID) + sizeof(MQTT_LINK_PASS) +
                "MQTT_LINK_OUT_BUFFER cannot hold this build's CONNECT");
 _Static_assert(sizeof(MQTT_LINK_URI) <= MQTT_LINK_URI_MAX &&
                sizeof(MQTT_LINK_ID) <= MQTT_LINK_ID_MAX &&
-               sizeof(MQTT_LINK_PASS) <= MQTT_LINK_PASS_MAX,
+               sizeof(MQTT_LINK_PASS) <= MQTT_LINK_PASS_MAX &&
+               sizeof(MQTT_LINK_CN) <= MQTT_LINK_CN_MAX,
                "this build's broker config does not fit mqtt_link_keep.h's limits");
 /* How often the panel says what it has left, in seconds; 0 turns it off.
  *
@@ -853,6 +857,7 @@ static esp_err_t load_config(void)
         strcpy(s_uri, MQTT_LINK_URI);
         strcpy(s_id, MQTT_LINK_ID);
         strcpy(s_pass, MQTT_LINK_PASS);
+        strcpy(s_cn, MQTT_LINK_CN);
     }
     if (s_uri[0] == '\0') {
         /* Composed in with nowhere to dial. Refusing is the honest answer:

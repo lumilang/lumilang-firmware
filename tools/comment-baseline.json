@@ -80,7 +80,7 @@
   },
   ".github/workflows/build.yml::1b96363c27": {
    "file": ".github/workflows/build.yml",
-   "line": 3061,
+   "line": 3088,
    "lines": 18,
    "words": 167
   },
@@ -782,13 +782,13 @@
   },
   "k8s/esp32-lab/lab-template.yml::2c28b33fdd": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 886,
+   "line": 819,
    "lines": 11,
    "words": 121
   },
   "k8s/esp32-lab/lab-template.yml::35d3e46b6a": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 759,
+   "line": 710,
    "lines": 20,
    "words": 200
   },
@@ -810,12 +810,6 @@
    "lines": 10,
    "words": 121
   },
-  "k8s/esp32-lab/lab-template.yml::a5cfcf0c85": {
-   "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 781,
-   "lines": 21,
-   "words": 211
-  },
   "k8s/esp32-lab/lab-template.yml::bebff15b97": {
    "file": "k8s/esp32-lab/lab-template.yml",
    "line": 200,
@@ -830,13 +824,13 @@
   },
   "k8s/esp32-lab/lab-template.yml::fb974f8e2a": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 847,
+   "line": 780,
    "lines": 15,
    "words": 164
   },
   "k8s/esp32-lab/lab-template.yml::fef22e59a4": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 748,
+   "line": 699,
    "lines": 10,
    "words": 103
   },
@@ -872,7 +866,7 @@
   },
   "k8s/esp32-lab/tiny-template.yml::903302abdf": {
    "file": "k8s/esp32-lab/tiny-template.yml",
-   "line": 1096,
+   "line": 1056,
    "lines": 11,
    "words": 120
   },
@@ -1838,7 +1832,7 @@
   },
   "panel/main/panel_mqtt_log.c::12b9fc97fc": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 125,
+   "line": 131,
    "lines": 15,
    "words": 142
   },
@@ -1856,13 +1850,13 @@
   },
   "panel/main/panel_mqtt_log.c::43f0d0c7b0": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 91,
+   "line": 97,
    "lines": 17,
    "words": 197
   },
   "panel/main/panel_mqtt_log.c::8dcc598051": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 369,
+   "line": 375,
    "lines": 10,
    "words": 121
   },
@@ -1874,13 +1868,13 @@
   },
   "panel/main/panel_mqtt_log.c::c2a1c1faf2": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 192,
+   "line": 198,
    "lines": 12,
    "words": 132
   },
   "panel/main/panel_mqtt_log.c::c3dd281c19": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 173,
+   "line": 179,
    "lines": 11,
    "words": 134
   },
@@ -4466,61 +4460,61 @@
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::0ab6c0a956": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 547,
+   "line": 551,
    "lines": 8,
    "words": 103
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::0f4eb7a805": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 704,
+   "line": 708,
    "lines": 23,
    "words": 275
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::48e53ef302": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 625,
+   "line": 629,
    "lines": 11,
    "words": 140
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::53ec728540": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 46,
+   "line": 49,
    "lines": 24,
    "words": 280
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::67e5ca20bd": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 109,
+   "line": 113,
    "lines": 9,
    "words": 123
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::c7000c18f7": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 730,
+   "line": 734,
    "lines": 15,
    "words": 174
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::cc8e45ee45": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 528,
+   "line": 532,
    "lines": 17,
    "words": 187
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::ebef79b20c": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 913,
+   "line": 918,
    "lines": 10,
    "words": 119
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::ee4be51619": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 775,
+   "line": 779,
    "lines": 9,
    "words": 105
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::f7ddcd31a5": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 403,
+   "line": 407,
    "lines": 10,
    "words": 127
   },
@@ -6290,6 +6284,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5162,
+ "measured": 5161,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

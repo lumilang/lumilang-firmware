@@ -87,6 +87,12 @@ static const char *TAG = "mqttlog";
 #ifndef PANEL_MQTT_PASS
 #define PANEL_MQTT_PASS ""
 #endif
+#ifndef PANEL_MQTT_CN
+#define PANEL_MQTT_CN ""
+#endif
+#ifdef PANEL_MQTT_TLS
+extern const char panel_mqtt_ca_start[] asm("_binary_panel_mqtt_ca_pem_start");
+#endif
 
 /* One line, and the queue that holds them.
  *
@@ -386,6 +392,11 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
             .client_id = client_id,
         },
     };
+#ifdef PANEL_MQTT_TLS
+    /* @req PLAB-30. A NodePort address is not in the cert; the CN is what is verified. */
+    cfg.broker.verification.certificate = panel_mqtt_ca_start;
+    cfg.broker.verification.common_name = PANEL_MQTT_CN[0] ? PANEL_MQTT_CN : NULL;
+#endif
     s_cli = esp_mqtt_client_init(&cfg);
     if (!s_cli) {
         ESP_LOGW(TAG, "client would not init; logs stay on the console");
