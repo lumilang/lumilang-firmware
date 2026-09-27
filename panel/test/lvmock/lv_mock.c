@@ -717,6 +717,18 @@ void lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t code, vo
     o->n_ev++;
 }
 
+/* The first registration of `cb`, as LVGL's own does. */
+bool lv_obj_remove_event_cb(lv_obj_t *o, lv_event_cb_t cb)
+{
+    for (uint32_t i = 0; o && i < o->n_ev; i++) {
+        if (o->ev[i].cb != cb) continue;
+        memmove(&o->ev[i], &o->ev[i + 1], (o->n_ev - i - 1) * sizeof o->ev[0]);
+        o->n_ev--;
+        return true;
+    }
+    return false;
+}
+
 uint32_t lv_obj_get_event_count(lv_obj_t *o) { return o ? o->n_ev : 0; }
 
 lv_event_dsc_t *lv_obj_get_event_dsc(lv_obj_t *o, uint32_t i)

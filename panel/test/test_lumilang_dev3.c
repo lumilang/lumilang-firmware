@@ -371,10 +371,9 @@ static void a_bound_height_patches_without_rebuilding(void)
         "a bound height patches without rebuilding");
 }
 
-/* The expr arm's own state-key trigger (UI-41): resolve_h() and
- * bound_value() reach it through different code paths (see
- * bound_expr_value()'s own comment, lumilang_internal.h) - a change that only
- * fixed one of them would still show 40 here forever. */
+/* The expr arm's own state-key trigger (UI-41): build (resolve_size()) and
+ * patch (patch_size()) both read size_value() - a change that broke the
+ * patch alone would still show 40 here forever. */
 static void an_expr_bound_height_patches_without_rebuilding(void)
 {
     assert_height_patches_without_rebuilding(DOC_HEIGHT_EXPR, S_HE_A, S_HE_B, 90,
@@ -429,7 +428,7 @@ static void an_expr_bound_height_with_no_state_value_uses_min_both_times(void)
     assert_height_min_fallback_both_times(DOC_HEIGHT_EXPR_MIN, S_HE_MIN_ABSENT, 20,
         "an expr-arm bound height with no state value uses `min` at build",
         "and the same unresolved name does not move it on a patch",
-        "resolve_h() and bound_expr_value() disagreed about the fallback "
+        "build and patch disagreed about the fallback "
         "for an unresolved name in an expr-arm bound height");
 }
 

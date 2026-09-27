@@ -439,6 +439,7 @@ void lv_style_transition_dsc_init(lv_style_transition_dsc_t *d, const lv_style_p
                                   void *user_data);
 
 void lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t code, void *user_data);
+bool lv_obj_remove_event_cb(lv_obj_t *o, lv_event_cb_t cb);
 uint32_t        lv_obj_get_event_count(lv_obj_t *o);
 lv_event_dsc_t *lv_obj_get_event_dsc(lv_obj_t *o, uint32_t i);
 lv_event_cb_t   lv_event_dsc_get_cb(lv_event_dsc_t *d);
