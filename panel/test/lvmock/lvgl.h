@@ -264,6 +264,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
  * flag (src/core/lv_obj.h: USER_1..USER_4, this codebase already spends the
  * first two on gesture-exclude and the virt sizer). */
 #define LV_OBJ_FLAG_USER_3          (1u << 21)
+#define LV_OBJ_FLAG_USER_4          (1u << 22)
 
 #define LV_ANIM_OFF 0
 

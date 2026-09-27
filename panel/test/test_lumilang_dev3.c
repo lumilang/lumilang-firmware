@@ -219,6 +219,32 @@ static void a_state_only_change_updates_the_widgets_bound_to_it(void)
     }
 }
 
+/* @req UI-56 - `checked` is a value, patched like `disabled`, never a rebuild. */
+static void a_checked_flip_patches_without_rebuilding(void)
+{
+    static const char *DOC_CHECKED =
+        "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+        "{\"type\":\"row\",\"id\":\"lamp\",\"checked\":{\"$\":\"on\",\"eq\":1},\"on\":{\"tap\":\"lamp.set\"}}]}}";
+    lumilang_report_t rep;
+    world();
+    lumilang_render(DOC_CHECKED, "{\"on\":0}", &rep);
+    render_t r = render(DOC_CHECKED, "{\"on\":1}", &rep);
+    start("a checked flip patches the node without a rebuild");
+    if (rebuilt(&r) || !lv_obj_has_state(by_id(lv_screen_active(), "lamp"), LV_STATE_CHECKED)) {
+        broke("checked 0 -> 1: rebuilt %s, CHECKED %s", rebuilt(&r) ? "yes" : "no",
+              lv_obj_has_state(by_id(lv_screen_active(), "lamp"), LV_STATE_CHECKED) ? "on" : "off");
+    } else {
+        passed();
+    }
+    r = render(DOC_CHECKED, "{\"on\":0}", &rep);
+    start("and back");
+    if (rebuilt(&r) || lv_obj_has_state(by_id(lv_screen_active(), "lamp"), LV_STATE_CHECKED)) {
+        broke("checked 1 -> 0 rebuilt or left CHECKED on");
+    } else {
+        passed();
+    }
+}
+
 /* ================================================== the fallback holds ==== */
 
 /* The correctness half of DEV-3. "Only the widgets bound to it" is a promise
@@ -644,6 +670,7 @@ int main(void)
 
     a_state_only_change_does_not_rebuild_the_tree();
     a_state_only_change_updates_the_widgets_bound_to_it();
+    a_checked_flip_patches_without_rebuilding();
     a_conditional_flipping_falls_back_to_a_rebuild();
     a_conditional_style_class_falls_back_to_a_rebuild();
     an_each_changing_length_falls_back_to_a_rebuild();

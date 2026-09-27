@@ -393,6 +393,10 @@ ok(/LVGL precedence: disabled > pressed > focused > checked > base/.test(pressed
   `hover on a state: precedence, press timing, its colours beside the base (${pressedHover})`);
 expect(st, /no `states.pressed` look/, rangeOf(st.text, '"type": "box"'), WARNING, "a tap target with no pressed look warns");
 expect(st, /LVGL layer/, rangeOf(st.text, '"key"'), WARNING, "opacity in a state body warns");
+const chk = await open('{\n  "lumilang": 1,\n  "id": "c",\n  "root": { "type": "row", "id": "r", "checked": { "$": "on" }, "on": { "tap": "r.set" } }\n}\n');
+const chkHover = (await ask("textDocument/hover", chk, { position: pos(chk.text, chk.text.indexOf('"checked"') + 2) }))?.contents.value || "";
+ok(/requested `!checked`/.test(chkHover), `hover on \`checked\`: the controlled model (${chkHover.slice(0, 80)})`);
+ok((await completeAt(chk, '"id": "r",', 10)).includes("checked"), "completion on a row offers `checked`");
 const xSt = await openXml(jsonToXml(JSON.parse(st.text)));
 ok(xSt.text.includes('states.pressed.background_color="surface_3"') && same(xmlToJson(xSt.text).json, JSON.parse(st.text)),
   "XML: a class's states are dotted attributes and round-trip");
