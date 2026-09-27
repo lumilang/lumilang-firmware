@@ -10,9 +10,9 @@
  * twelve o'clock to the middle of 16-30 in 0.5 steps; a cyclic ring spun
  * relative wraps and keeps its children's taps below the slop; `on.drag`
  * is throttled; a grey panel tracks nothing until release; `set` writes
- * local state on a tap; an arc bound to a dragged key, eased or not, draws
- * the dragged value in the same frame, still eases a server change, and a
- * drag leaves another key's sweep running. @req UI-57
+ * local state on a tap, an expression `set` steps and clamps a value in the
+ * tap's frame and the `emit` beside it reports it; an arc bound to a dragged key, eased or not, draws
+ * the dragged value in the same frame and still eases a server change. @req UI-57
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -201,6 +201,29 @@ async function grey() {
   check(Math.abs(f[f.length - 1].w.fill.w - 160) <= 2, `and writes once on release (fill ${f[f.length - 1].w.fill.w})`);
 }
 
+/* A `set` computed from state, with an `emit` beside it reporting the value. */
+async function setStep() {
+  const step = (d, id) => ({ type: "box", id, width: 60, height: 40,
+    on: { tap: { set: { sp: { expr: `clamp(sp ${d}, 16, 30)` } }, emit: "heat.setpoint" } } });
+  const p = await panel(doc({ type: "row", padding: 20, gap: 20, children: [
+    step("- 0.5", "down"), { type: "label", id: "shown", text: { $: "sp" } }, step("+ 0.5", "up")] }));
+  p.setState({ sp: 16.5 });
+  const w = p.frame(1000, null, false).w;
+  const tap = (b) => {
+    const c = `${Math.round(b.x + b.w / 2)},${Math.round(b.y + b.h / 2)}`;
+    p.frame(50, `${c},1`);
+    const f = p.frame(120, `${c},0`);
+    return { shown: f.w.shown.text, fev: f.fev };
+  };
+  const got = [tap(w.down), tap(w.down), tap(w.up), tap(w.up)];
+  check(got.map((g) => g.shown).join(" ") === "16 16 16.5 17",
+    `an expression \`set\` steps the value in the tap's frame and clamps at the end (${got.map((g) => g.shown).join(" ")})`);
+  const fev = got.flatMap((g) => g.fev);
+  check(fev.length === 4 && fev.every((e) => e.verb === "heat.setpoint" && e.from === "sp")
+    && fev.map((e) => e.value).join(" ") === "16 16 16.5 17",
+    `the emit beside it reports each written value, from its key (${JSON.stringify(fev)})`);
+}
+
 async function setAction() {
   const p = await panel(doc({ type: "col", padding: 20, children: [
     { type: "box", id: "go", width: 60, height: 40, on: { tap: { set: { mode_n: 3 } } } },
@@ -260,6 +283,6 @@ async function otherEase() {
 }
 
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, cancel, knob, ring, throttle, grey, setAction, ...arcs]) await t();
+for (const t of [slider, cancel, knob, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);
