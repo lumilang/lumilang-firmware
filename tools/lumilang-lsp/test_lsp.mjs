@@ -258,6 +258,17 @@ const curves = await ask("textDocument/completion", refs, { position: pos(refs.t
 const bounceItem = (Array.isArray(curves) ? curves : curves.items).find((i) => i.label === '"bounce"');
 ok(/data:image\/svg\+xml;base64,/.test(bounceItem?.documentation?.value || ""), "an ease curve's completion item carries its plot");
 
+/* @req UI-60 - an image's `src` offers the manifest's built-ins, and `fit` its four values. */
+const board = { manifest: { images: { pause: {}, play: {} } } };
+const img = await tell(await open('{ "lumilang": 1, "id": "i", "root": { "type": "image", "alt": "A", "src": "", "fit": "" } }\n'), board);
+const srcs = await completeAt(img, '"src": "', 8);
+ok(same(srcs, ['"pause"', '"play"']), `in an image's \`src\`: the manifest's built-ins (${srcs.join(" ")})`);
+const fits = await completeAt(img, '"fit": "', 8);
+ok(same(fits, ['"contain"', '"cover"', '"fill"', '"none"']), `in \`fit\`: its four values (${fits.join(" ")})`);
+const imgXml = await tell(await openXml('<lumilang version="1" id="i"><image alt="A" src=""/></lumilang>\n'), board);
+const xsrcs = labels(await ask("textDocument/completion", imgXml, { position: pos(imgXml.text, imgXml.text.indexOf('src="') + 5) }));
+ok(same(xsrcs, ["pause", "play"]), `in XML, \`src\` offers the same (${xsrcs.join(" ")})`);
+
 /* ------------------------------------------------ expression completion --- */
 
 const itemsAt = async (doc, i) => {

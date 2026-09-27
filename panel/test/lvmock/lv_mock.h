@@ -170,8 +170,11 @@ int32_t lvmock_arc_to(const lv_obj_t *o);
 int32_t lvmock_arc_rot(const lv_obj_t *o);
 int32_t lvmock_arc_mode(const lv_obj_t *o);
 
+/* @req UI-60 - an image's recolour, as the renderer left it. */
+uint32_t lvmock_image_recolor(const lv_obj_t *o);
+
 /* The class name of an object ("obj", "label", "button", "bar", "arc",
- * "slider", "switch"), or NULL. */
+ * "slider", "switch", "image"), or NULL. */
 const char *lvmock_class(const lv_obj_t *o);
 /* @req UI-54 - bit 0 a DEFAULT-state transition was set on `o`, bit 1 a PRESSED one. */
 unsigned lvmock_transitions(const lv_obj_t *o);

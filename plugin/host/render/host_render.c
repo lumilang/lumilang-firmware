@@ -255,10 +255,10 @@ static void report_draw(esp_err_t err, const lumilang_report_t *rep)
         return;
     }
     printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"build_us\":0,"
-           "\"classes\":\"%s\",\"unknown_types\":%d,\"ignored_props\":%d,"
+           "\"classes\":\"%s\",\"unknown_types\":%d,\"ignored_props\":%d,\"image_placeholders\":%d,"
            "\"motion_declared\":%d,"
            "\"layers\":%d,\"truncated\":%d}\n",
-           rep->nodes, rep->classes, rep->unknown_types, rep->ignored_props,
+           rep->nodes, rep->classes, rep->unknown_types, rep->ignored_props, rep->image_placeholders,
            rep->motion_declared, rep->layers, rep->truncated);
     fflush(stdout);
 }
@@ -715,9 +715,10 @@ static int open_screen(render_opts_t *o)
         }
         printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"classes\":\"%s\","
                "\"unknown_types\":%d,\"ignored_props\":%d,\"layers\":%d,"
-               "\"truncated\":%d,\"motion_declared\":%d,\"piece\":%d",
+               "\"truncated\":%d,\"motion_declared\":%d,\"image_placeholders\":%d,"
+               "\"piece\":%d",
                rep.nodes, rep.classes, rep.unknown_types, rep.ignored_props,
-               rep.layers, rep.truncated, rep.motion_declared, DOC_PIECE);
+               rep.layers, rep.truncated, rep.motion_declared, rep.image_placeholders, DOC_PIECE);
         heap_print();
         printf("}\n");
         mem_at("open");

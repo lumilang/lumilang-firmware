@@ -1295,6 +1295,160 @@ static void the_document_goes_when_the_screen_does(void)
 #endif
 }
 
+/* ------------------------------------------------------------ an image --- */
+
+#include "luminode.h"
+#include "theme/lumilang_theme.h"
+
+static char s_img_doc[2048], s_img_src[1500];
+static lumilang_report_t s_img_rep;
+static size_t s_heap_free = SIZE_MAX;
+static size_t heap_free_fake(void) { return s_heap_free; }
+
+/* A 320 x 240 panel, which an image at most 640 wide fits. */
+static lumilang_report_t *image_world(void)
+{
+    world(320, 240, 150, "rect");
+    return &s_img_rep;
+}
+
+/* `{"data": ...}`: LVGL's binary header, then `body` bytes of `fill`, in base64. */
+static const char *inline_src(uint8_t cf, uint16_t w, uint16_t h, uint16_t stride, size_t body, uint8_t fill)
+{
+    static const char A[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    uint8_t raw[1024] = { 0x19, cf, 0, 0, (uint8_t) w, (uint8_t) (w >> 8), (uint8_t) h,
+                          (uint8_t) (h >> 8), (uint8_t) stride, (uint8_t) (stride >> 8) };
+    size_t n = 12 + body, o = strlen(strcpy(s_img_src, "{\"data\":\""));
+    memset(raw + 12, fill, body);
+    for (size_t at = 0; at < n; at += 3) {
+        uint32_t v = (uint32_t) raw[at] << 16 | (at + 1 < n ? raw[at + 1] << 8 : 0) | (at + 2 < n ? raw[at + 2] : 0);
+        s_img_src[o++] = A[v >> 18 & 63];
+        s_img_src[o++] = A[v >> 12 & 63];
+        s_img_src[o++] = at + 1 < n ? A[v >> 6 & 63] : '=';
+        s_img_src[o++] = at + 2 < n ? A[v & 63] : '=';
+    }
+    strcpy(s_img_src + o, "\"}");
+    return s_img_src;
+}
+
+static const char *image_doc(const char *src)
+{
+    snprintf(s_img_doc, sizeof s_img_doc,
+             "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":["
+             "{\"type\":\"image\",\"alt\":\"Art\",\"width\":40,\"height\":30,\"tint\":\"accent\",\"src\":%s}]}}",
+             src);
+    return s_img_doc;
+}
+
+static lv_obj_t *the_image(void)
+{
+    return lv_obj_get_child(lv_obj_get_child(lv_screen_active(), 0), 0);
+}
+
+/* The image document drawn with `src` and `state`: the picture it shows, NULL for the placeholder. */
+static const void *image_shown(const char *src, const char *state, lumilang_report_t *rep, const char *what)
+{
+    ok_eq(lumilang_render(image_doc(src), state, rep), ESP_OK, what);
+    return lv_image_get_src(the_image());
+}
+
+/* A built-in draws from flash, tinted by the theme it is drawn in; a name the
+ * panel lacks and a `sha256:` not yet delivered draw `alt` and are counted. @req UI-60 */
+static void an_image_draws_or_holds_its_place(lumilang_report_t *rep)
+{
+    ok(image_shown("\"play\"", NULL, rep, "a built-in image renders") != NULL, "showing its picture");
+    ok_str(lvmock_class(the_image()), "image", "as an lv_image");
+    ok_eq(rep->image_placeholders, 0, "and nothing is a placeholder");
+    ok_eq(lvmock_image_recolor(the_image()), lumilang_token("accent").hex, "tinted by its token");
+
+    lumilang_theme_cfg_t dark = *lumilang_theme_cfg();
+    lumilang_theme_set(dark.direction, dark.seed, LUMILANG_MODE_LIGHT, dark.display, dark.palette);
+    uint32_t light = lumilang_token("accent").hex;
+    ok(light != lvmock_image_recolor(the_image()), "(the light theme's accent differs)");
+    image_world();
+    image_shown("\"play\"", NULL, rep, "the same document in the light theme");
+    ok_eq(lvmock_image_recolor(the_image()), light, "takes that theme's accent");
+    lumilang_theme_set(dark.direction, dark.seed, dark.mode, dark.display, dark.palette);
+
+    static const char *const absent[] = { "\"rain\"",
+        "\"sha256:0000000000000000000000000000000000000000000000000000000000000000\"", NULL };
+    for (const char *const *a = absent; *a; a++) {
+        ok(image_shown(*a, NULL, rep, "an absent picture renders") == NULL, "with no picture");
+        ok_str(lvmock_all_text(the_image()), "Art", "naming its alt");
+        ok_eq(rep->image_placeholders, 1, "counted in the report");
+    }
+}
+
+/* Inline data that lies about itself is refused before anything is held, and
+ * data that passes every check but the reserve leaves the heap where a
+ * refusal after the allocation does. @req UI-60 @req CAP-6 */
+static void an_inline_image_the_panel_refuses_holds_nothing(lumilang_report_t *rep)
+{
+    static const struct bad_image { uint8_t cf; uint16_t w, h, stride; size_t body; const char *why; } bad[] = {
+        { 0x12, 16, 16, 32, 511, "a length its header disagrees with" },
+        { 0x12, 641, 1, 1282, 0, "wider than twice the panel" },
+        { 0x10, 8, 8, 32, 256, "a format the manifest lacks" },
+        { 0x12, 16, 16, 30, 480, "a stride short of its width" },
+        { .why = NULL },
+    };
+    for (const struct bad_image *b = bad; b->why; b++) {
+        const char *src = inline_src(b->cf, b->w, b->h, b->stride, b->body, 0x5A);
+        ok(image_shown(src, NULL, rep, b->why) == NULL && rep->image_placeholders == 1,
+           "is refused and draws the placeholder; the document stays up");
+    }
+    const char *src = inline_src(0x12, 16, 16, 32, 512, 0x5A);
+    ok(image_shown(src, NULL, rep, "a 16 x 16 RGB565 image inline") != NULL, "is shown");
+#if defined(HAVE_MALLINFO2)
+    /* Parsed first, so the short reserve reaches the image and not the parser. */
+    size_t len = strlen(s_img_doc), held = mallinfo2().uordblks, after[2];
+    char good[sizeof s_img_doc], bad_px[sizeof s_img_doc];
+    memcpy(good, s_img_doc, len + 1);
+    memcpy(bad_px, s_img_doc, len + 1);
+    bad_px[len - 40] = '!';   /* a pixel character, never the header's */
+    size_t (*was)(void) = luminode_heap_free;
+    for (int round = 0; round < 2; round++) {
+        luminode_doc_t *d = luminode_parse(good, len, NULL);
+        luminode_heap_free = heap_free_fake;
+        s_heap_free = LUMINODE_HEAP_RESERVE + 512;
+        ok_eq(lumilang_render_doc(d, 1, len, NULL, rep), ESP_OK, "the same, with the reserve short");
+        luminode_heap_free = was;
+        ok(lv_image_get_src(the_image()) == NULL, "is refused");
+        after[0] = mallinfo2().uordblks;
+        d = luminode_parse(bad_px, len, NULL);
+        ok_eq(lumilang_render_doc(d, 2, len, NULL, rep), ESP_OK, "pixels that are not base64");
+        ok(lv_image_get_src(the_image()) == NULL, "are refused after the allocation");
+        after[1] = mallinfo2().uordblks;
+    }
+    ok_eq((long) after[1], (long) after[0], "and either refusal leaves the heap where the other does");
+    ok(held - after[0] >= 512, "where the shown picture's 512 pixel bytes are not");
+#endif
+}
+
+/* A bound `src` patches in place: the picture arrives in the box the
+ * placeholder held, and the same data again decodes nothing. @req UI-60 */
+static void a_bound_image_is_patched(lumilang_report_t *rep)
+{
+    char state[1600];
+    const char *bound = "{\"$\":\"art\"}";
+    ok(image_shown(bound, "{\"n\":0}", rep, "a bound image with nothing to show") == NULL
+       && rep->image_placeholders == 1, "draws the placeholder");
+    lv_obj_t *img = the_image();
+
+    snprintf(state, sizeof state, "{\"n\":1,\"art\":%s}", inline_src(0x0E, 16, 16, 16, 256, 0xFF));
+    lvmock_trace_reset();
+    const void *shown = image_shown(bound, state, rep, "its picture arrives");
+    ok_eq(lvmock_created(), 0, "patched, not rebuilt");
+    ok(the_image() == img && shown != NULL, "into the same widget");
+    ok_eq((long) lv_obj_get_child_count(img), 0, "and the placeholder's alt is gone");
+    state[5] = '2';
+    ok(image_shown(bound, state, rep, "another state, the same picture") == shown, "keeps the block it decoded");
+
+    const void *play = image_shown(bound, "{\"n\":3,\"art\":\"play\"}", rep, "a built-in instead");
+    ok(play != shown && play != NULL, "replaces it");
+    ok(image_shown(bound, "{\"n\":4}", rep, "and the picture goes") == NULL, "back to the placeholder");
+    ok_str(lvmock_all_text(img), "Art", "naming its alt again");
+}
+
 static void the_style_refresh_switch_is_left_on(void)
 {
     lumilang_report_t rep;
@@ -1449,6 +1603,9 @@ int main(void)
     the_style_refresh_switch_is_left_on();
     a_patched_render_charges_the_pool_nothing();
     the_evictors();
+    an_image_draws_or_holds_its_place(image_world());
+    an_inline_image_the_panel_refuses_holds_nothing(image_world());
+    a_bound_image_is_patched(image_world());
 
     printf("lumilang algorithms: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

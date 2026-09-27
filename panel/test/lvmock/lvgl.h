@@ -612,3 +612,34 @@ void lv_mock_refr(void);
 
 /* Test-only: an event a test can hand to a callback it read off a widget. */
 lv_event_t *lv_mock_event(lv_obj_t *target, void *user_data, lv_event_code_t code);
+
+/* @req UI-60 - lv_image as far as lumilang_image.inc reaches: the source it
+ * shows and its recolour. The header and descriptor carry LVGL's own field
+ * names, because LVGLImage.py's tables initialise them by name. */
+typedef enum {
+    LV_COLOR_FORMAT_I1 = 0x07, LV_COLOR_FORMAT_I2 = 0x08, LV_COLOR_FORMAT_I4 = 0x09,
+    LV_COLOR_FORMAT_A8 = 0x0E, LV_COLOR_FORMAT_ARGB8888 = 0x10,
+    LV_COLOR_FORMAT_RGB565 = 0x12, LV_COLOR_FORMAT_RGB565A8 = 0x14
+} lv_color_format_t;
+#define LV_IMAGE_HEADER_MAGIC 0x19
+#define LV_ATTRIBUTE_LARGE_CONST
+typedef struct {
+    uint32_t magic : 8, cf : 8, flags : 16;
+    uint32_t w : 16, h : 16;
+    uint32_t stride : 16, reserved_2 : 16;
+} lv_image_header_t;
+typedef struct {
+    lv_image_header_t header;
+    uint32_t data_size;
+    const uint8_t *data;
+    const void *reserved, *reserved_2;
+} lv_image_dsc_t;
+typedef enum {
+    LV_IMAGE_ALIGN_CENTER, LV_IMAGE_ALIGN_STRETCH, LV_IMAGE_ALIGN_CONTAIN, LV_IMAGE_ALIGN_COVER
+} lv_image_align_t;
+lv_obj_t *lv_image_create(lv_obj_t *parent);
+void lv_image_set_src(lv_obj_t *o, const void *src);
+const void *lv_image_get_src(lv_obj_t *o);
+#define lv_image_set_inner_align(o, align) ((void) (o), (void) (align))
+#define lv_image_cache_drop(src) ((void) (src))
+void lv_obj_set_style_image_recolor(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);

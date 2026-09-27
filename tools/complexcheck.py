@@ -82,6 +82,7 @@ SKIP = (
     "node_modules/",
     "panel/main/theme/",     # lv_font_conv output; the `Opts:` line says so
     "panel/main/generated/", # tools/lumilanggen.py output, from lumilang.schema.json
+    "panel/main/images/",    # LVGL's scripts/LVGLImage.py output (UI-60)
 )
 
 # Not "we choose not to measure it" but "lizard measures it wrongly" - see

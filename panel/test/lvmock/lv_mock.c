@@ -69,6 +69,8 @@ struct lv_obj_t {
     uint32_t scale_angle_range;
     int      scale_mode;
     int32_t scroll_x, scroll_y;
+    const void *image_src;     /* @req UI-60 */
+    uint32_t image_recolor;
     ev_t ev[LVM_MAX_EV];
     uint32_t n_ev;
     char text[LVM_MAX_TEXT];
@@ -258,6 +260,16 @@ lv_obj_t *lv_scale_create(lv_obj_t *p)
     return o;
 }
 lv_obj_t *lv_line_create(lv_obj_t *p) { return make(p, "line"); }
+/* @req UI-60 */
+lv_obj_t *lv_image_create(lv_obj_t *parent) { return make(parent, "image"); }
+void lv_image_set_src(lv_obj_t *img, const void *src) { img->image_src = src; }
+const void *lv_image_get_src(lv_obj_t *img) { return img->image_src; }
+void lv_obj_set_style_image_recolor(lv_obj_t *img, lv_color_t colour, lv_style_selector_t selector)
+{
+    img->image_recolor = colour.hex;
+    (void) selector;
+}
+uint32_t lvmock_image_recolor(const lv_obj_t *img) { return img->image_recolor; }
 
 /* Fires every handler registered for `code` on `o` - shared by every
  * lvmock event firer (fire_delete(), lvmock_fire_draw()/
