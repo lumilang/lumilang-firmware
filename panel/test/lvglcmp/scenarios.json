@@ -489,16 +489,16 @@
       "why": "lumilang/examples/xy-pad/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
-      "id": "example-knob",
+      "id": "example-thermostat",
       "screen": "value",
       "n": 1,
       "op": "build",
       "arms": [
         "lumilang"
       ],
-      "doc": "lumilang/examples/knob/knob.lumi.json",
+      "doc": "lumilang/examples/thermostat/thermostat.lumi.json",
       "state": "{\"sp\":21.5}",
-      "why": "lumilang/examples/knob/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+      "why": "lumilang/examples/thermostat/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
       "id": "example-mixer",
