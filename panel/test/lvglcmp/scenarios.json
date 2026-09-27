@@ -523,6 +523,30 @@
       "doc": "lumilang/examples/audio_mixer/audio_mixer.lumi.json",
       "state": "{\"xf\":0,\"master.v\":0,\"ch1.fader.v\":0,\"ch1.gain.v\":3,\"ch1.eq.v\":0,\"ch2.fader.v\":-6,\"ch2.gain.v\":0,\"ch2.eq.v\":2.5,\"ch3.fader.v\":4,\"ch3.gain.v\":-3,\"ch3.eq.v\":-4,\"ch4.fader.v\":-12,\"ch4.gain.v\":6,\"ch4.eq.v\":0}",
       "why": "lumilang/examples/audio_mixer/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets/ha_widgets.lumi.json",
+      "state": "{\"kitchen.on\":1,\"coffee.on\":0,\"guests.on\":1,\"fan.on\":1,\"living.on\":1,\"tv.on\":0,\"front.on\":1,\"robot.on\":0,\"garage.on\":0,\"movie.state\":\"Scene\",\"night.state\":\"Script\",\"restart.state\":\"Press\",\"doorbell.state\":\"Press\"}",
+      "why": "lumilang/examples/ha_widgets/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_readings",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_readings/ha_widgets_readings.lumi.json",
+      "state": "{\"humid.on\":0,\"humid.state\":\"48 %\",\"window.on\":1,\"window.state\":\"Open\",\"washer.on\":0,\"washer.state\":\"Cotton 40\",\"mode.on\":0,\"mode.state\":\"Home\",\"target.on\":0,\"target.state\":\"45 %\",\"wake.on\":0,\"wake.state\":\"20 min\",\"weather.on\":1,\"weather.state\":\"Sunny 18 °C\",\"sun.on\":1,\"sun.state\":\"Sets 20:41\",\"oven.on\":0,\"oven.state\":\"4:32 left\",\"anna.on\":1,\"anna.state\":\"Home\",\"alarm.on\":1,\"alarm.state\":\"Armed home\"}",
+      "why": "lumilang/examples/ha_widgets_readings/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     }
   ]
 }
