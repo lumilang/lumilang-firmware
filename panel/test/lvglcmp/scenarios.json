@@ -643,6 +643,54 @@
       "doc": "lumilang/examples/ha_widgets_group/ha_widgets_group.lumi.json",
       "state": "{\"left.v\":70,\"left.on\":1,\"left.more\":1,\"left.hue\":40,\"right.v\":40,\"right.on\":1,\"right.more\":0,\"right.hue\":200,\"hall.v\":0,\"hall.on\":0,\"hall.more\":0,\"hall.hue\":0,\"stairs.v\":25,\"stairs.on\":1,\"stairs.more\":0,\"stairs.hue\":120}",
       "why": "lumilang/examples/ha_widgets_group/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_weather",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_weather/ha_widgets_weather.lumi.json",
+      "state": "{\"here.v\":18,\"here.state\":\"Partly cloudy\",\"here.days\":[\"Today\",\"Tue\",\"Wed\",\"Thu\"],\"here.glyphs\":[\"\",\"\",\"\",\"\"],\"here.ranges\":[\"18° 9°\",\"14° 8°\",\"21° 11°\",\"19° 10°\"],\"wx.v\":18,\"wx.state\":\"Partly cloudy, feels like 16 °C\",\"wx.hours\":[\"13:00\",\"14:00\",\"15:00\",\"16:00\",\"17:00\",\"18:00\"],\"wx.hour_glyphs\":[\"\",\"\",\"\",\"\",\"\",\"\"],\"wx.hour_temps\":[\"18°\",\"19°\",\"19°\",\"18°\",\"16°\",\"14°\"],\"wx.days\":[\"Today\",\"Tue\",\"Wed\",\"Thu\",\"Fri\"],\"wx.glyphs\":[\"\",\"\",\"\",\"\",\"\"],\"wx.lows\":[\"9°\",\"8°\",\"11°\",\"10°\",\"7°\"],\"wx.highs\":[\"18°\",\"14°\",\"21°\",\"19°\",\"16°\"],\"wx.lo\":[9,8,11,10,7],\"wx.hi\":[18,14,21,19,16]}",
+      "why": "lumilang/examples/ha_widgets_weather/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_nowplaying",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_nowplaying/ha_widgets_nowplaying.lumi.json",
+      "state": "{\"tv.title\":\"Blue in Green\",\"tv.artist\":\"Miles Davis, Kind of Blue\",\"tv.pos\":124,\"tv.dur\":337,\"tv.elapsed\":\"2:04\",\"tv.total\":\"5:37\",\"tv.on\":1,\"tv.muted\":0,\"tv.v\":35}",
+      "why": "lumilang/examples/ha_widgets_nowplaying/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_camera",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_camera/ha_widgets_camera.lumi.json",
+      "state": "{\"porch.stamp\":\"12:04:31\"}",
+      "why": "lumilang/examples/ha_widgets_camera/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_history",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_history/ha_widgets_history.lumi.json",
+      "state": "{\"humid.values\":[44,45,47,50,53,55,52,49,48,46,45,47,51,54,50,48],\"humid.hour\":8,\"humid.readings\":[\"44 % at 00:00\",\"45 % at 01:30\",\"47 % at 03:00\",\"50 % at 04:30\",\"53 % at 06:00\",\"55 % at 07:30\",\"52 % at 09:00\",\"49 % at 10:30\",\"48 % at 12:00\",\"46 % at 13:30\",\"45 % at 15:00\",\"47 % at 16:30\",\"51 % at 18:00\",\"54 % at 19:30\",\"50 % at 21:00\",\"48 % at 22:30\"],\"humid.span\":\"Last 24 h\",\"humid.runs\":[20,10,30,15,15,10],\"humid.run_on\":[0,1,0,1,0,1]}",
+      "why": "lumilang/examples/ha_widgets_history/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     }
   ]
 }
