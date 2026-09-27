@@ -204,6 +204,8 @@ static void report_draw(esp_err_t err, const lumilang_report_t *rep);
 static cmp_heap_t s_heap_at_mark;
 static void heap_mark(void)
 {
+    /* From the cold frame on: a resumed frame starts with its document already live. @req WEB-8 */
+    if (s_resumed) return;
     cmp_heap_read(&s_heap_at_mark);
     cmp_heap_mark();
 }
@@ -212,7 +214,7 @@ static void heap_print(void)
     cmp_heap_t now;
     cmp_heap_read(&now);
     size_t base = s_heap_at_mark.live;
-    printf(",\"heap_peak\":%zu,\"heap_kept\":%zu", now.peak - base,
+    printf(",\"heap_peak\":%zu,\"heap_live\":%zu", now.peak - base,
            now.live > base ? now.live - base : 0);
 }
 #else
