@@ -1,0 +1,23 @@
+{
+  "lumilang": 1,
+  "id": "components",
+  "components": {
+    "strip": {
+      "params": { "label": null, "top": 100 },
+      "root": {
+        "type": "col",
+        "children": [
+          { "type": "label", "id": "name", "text": { "param": "label" } },
+          { "type": "box", "id": "bar", "width": "fill", "height": { "expr": "gain / top * 100%" } }
+        ]
+      }
+    }
+  },
+  "root": {
+    "type": "row",
+    "children": [
+      { "type": "strip", "id": "ch1", "label": "CH 1" },
+      { "type": "strip", "id": "ch2", "label": "CH 2", "top": 50 }
+    ]
+  }
+}

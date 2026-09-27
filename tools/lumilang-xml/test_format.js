@@ -96,6 +96,12 @@ const conv = xmlToJson(fe);
 ok(fe.includes("\n") && fe.split("\n").every((l) => l.length <= 100), `a long expression breaks inside its attribute:\n${fe}`);
 ok(conv.json.root.height.expr === formatExpr(xmlToJson(longExpr).json.root.height.expr), "... and reads back as one line, a space at each break");
 
+// @req UI-58
+const inst = formatXml('<lumilang version="1" id="c"><components><component params.top="1" name="s"><col/></component></components>'
+  + '<row><s grow="1" top="2" id="a" at="[1 2]"/></row></lumilang>');
+ok(inst.includes('<component name="s" params.top="1">') && inst.includes('<s id="a" top="2" grow="1" at="[1 2]"/>'),
+  `a component's name comes first; an instance's parameters sort after its id, before the keys that place it:\n${inst}`);
+
 /* ------------------------------------------------------------- JSON --- */
 
 const j = formatJson('{"lumilang":1,"id":"j","root":{"type":"col","children":[{"type":"label","text":"Hi"},{"type":"box","height":{"expr":"a*2"}}]}}');

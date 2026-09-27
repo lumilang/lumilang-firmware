@@ -10,7 +10,7 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log("usage: node tools/lumilang-lsp/test_lsp.mjs [--write-tokens]\n"
     + "Speaks LSP to server.js --stdio: each diagnostic and quick fix on its tools/lumilang-lsp/fixtures file,\n"
     + "with exact ranges; completion, hover content, colours and symbols; no error, no whole-document\n"
-    + "diagnostic and nothing unlocated on any lumilang/examples document, JSON or XML; the same over LumiLang XML (WEB-13); tokens.js equal to `python3 lumilang/theme.py json`. Exit 1 on a failure.\n"
+    + "diagnostic and nothing unlocated on any lumilang/examples document, JSON or XML; the same over LumiLang XML (WEB-13); components' completion, hover and definition (UI-58); tokens.js equal to `python3 lumilang/theme.py json`. Exit 1 on a failure.\n"
     + "--write-tokens rewrites tokens.js from theme.py instead, and exits.");
   process.exit(0);
 }
@@ -517,6 +517,52 @@ const xOut = run(xInl, await actionsAt(xInl, "background_color: ok", 1), "Extrac
 const xej = xOut && xmlToJson(xOut).json;
 ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.children[2]) && same(xej.classes.box, { background_color: "ok" }),
   "XML: extract a style into <classes>, and the XML still converts");
+
+/* ------------------------------------------------- components (UI-58) --- */
+
+{
+  const cmp = await open(fixture("components.lumi.json"));
+  ok(cmp.diagnostics.length === 0, `a document with components gets no diagnostic (${cmp.diagnostics.map((d) => d.message).join("; ")})`);
+  const instKeys = await completeAt(cmp, '"id": "ch1",', 12);
+  ok(instKeys.includes("top") && instKeys.includes("grow") && !instKeys.includes("label") && !instKeys.includes("text"),
+    `inside an instance: its component's parameters not yet given and the placement keys (${instKeys.join(" ")})`);
+  ok((await completeAt(cmp, '"type": "strip"', 9)).includes('"strip"'), "the value of `type` offers the document's components");
+  ok(same(await completeAt(cmp, '"param": "', 10), ['"label"', '"top"']), "in a `param`: the enclosing component's parameters");
+  const at = (needle, shift, nth = 0) => {
+    let i = -1;
+    for (let k = 0; k <= nth; k++) i = cmp.text.indexOf(needle, i + 1);
+    return pos(cmp.text, i + shift);
+  };
+  const cmpHover = async (needle, shift, nth) => (await ask("textDocument/hover", cmp, { position: at(needle, shift, nth) }))?.contents.value || "";
+  const instHover = await cmpHover('"type": "strip"', 10);
+  ok(instHover.includes("**strip** · component") && instHover.includes("`label`: required") && instHover.includes("`top`: default `100`"),
+    `hover on an instance's type: its component's parameters (${instHover})`);
+  ok((await cmpHover('"top": 50', 2)).includes("parameter of `strip`, default `100`"), "hover on an instance's parameter: its default");
+  const textAt = (r) => r && cmp.text.slice(offset(cmp.text, r.start), offset(cmp.text, r.end));
+  const defOf = async (needle, shift, nth) => (await ask("textDocument/definition", cmp, { position: at(needle, shift, nth) }))?.range;
+  const toComp = await defOf('"type": "strip"', 10);
+  ok(textAt(toComp) === '"strip"' && offset(cmp.text, toComp.start) === cmp.text.indexOf('"strip": {'), `definition of an instance: its component (${show(toComp)})`);
+  ok(textAt(await defOf('"param": "label"', 12)) === '"label"' && offset(cmp.text, (await defOf('"param": "label"', 12)).start) === cmp.text.indexOf('"label": null'),
+    "definition of a `param`: its declaration in `params`");
+  ok(offset(cmp.text, (await defOf('"top": 50', 2))?.start ?? { line: 0, character: 0 }) === cmp.text.indexOf('"top": 100'), "definition of an instance's parameter: its declaration");
+  const cmpXmlText = xmlOf("components.lumi.json");
+  const cmpXml = await openXml(cmpXmlText);
+  const xAt = (needle, shift) => ({ position: pos(cmpXmlText, cmpXmlText.indexOf(needle) + shift) });
+  const xInst = labels(await ask("textDocument/completion", cmpXml, xAt('<strip id="ch1" ', 16)));
+  ok(xInst.includes("top") && xInst.includes("label") && xInst.includes("grow"), `XML: an instance's attributes are its parameters and placement (${xInst.join(" ")})`);
+  const xParam = labels(await ask("textDocument/completion", cmpXml, xAt("{param=label}", 7)));
+  ok(same(xParam, ["label", "top"]), `XML: in a {param=…}, the enclosing component's parameters (${xParam.join(" ")})`);
+  const oneAttr = await openXml(cmpXmlText.replace(/params\.label="null" params\.top="100"/, 'params="{label=null top=100}"'));
+  const xOne = labels(await ask("textDocument/completion", oneAttr, { position: pos(oneAttr.text, oneAttr.text.indexOf('<strip id="ch1" ') + 16) }));
+  ok(xOne.includes("top") && xOne.includes("label"), `XML: parameters declared in one params="{…}" attribute complete too (${xOne.join(" ")})`);
+  const xTags = labels(await ask("textDocument/completion", cmpXml, xAt("<strip", 1)));
+  ok(xTags.includes("strip") && xTags.includes("box"), `XML: a node element may be a component (${xTags.slice(-4).join(" ")})`);
+  const xHover = (await ask("textDocument/hover", cmpXml, xAt("<strip", 2)))?.contents.value || "";
+  ok(xHover.includes("**strip** · component") && xHover.includes("`top`: default `100`"), `XML: hover on an instance element (${xHover})`);
+  const xDef = (await ask("textDocument/definition", cmpXml, xAt("<strip", 2)))?.range;
+  ok(!!xDef && cmpXmlText.slice(offset(cmpXmlText, xDef.start), offset(cmpXmlText, xDef.end)).includes("strip")
+    && offset(cmpXmlText, xDef.start) > cmpXmlText.indexOf("<component "), `XML: definition of an instance element: its <component> (${show(xDef)})`);
+}
 
 /* ------------------------------------------------- formatting (WEB-14) --- */
 
