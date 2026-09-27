@@ -57,7 +57,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import reqtrace  # noqa: E402 - ROOT, SCAN_DIRS, scannable, load_register
+import reqtrace  # noqa: E402 - ROOT, scan_roots, scannable, load_register
 
 ROOT = reqtrace.ROOT
 
@@ -200,10 +200,7 @@ def tree_files():
     this file's own `check`/`touched` treat every file once, and `list` is
     a report a person reads - a hazard printed twice reads as two hazards."""
     seen = set()
-    for d in reqtrace.SCAN_DIRS:
-        base = ROOT / d
-        if not base.exists():
-            continue
+    for base in reqtrace.scan_roots():
         for f in sorted(base.rglob("*")):
             if not reqtrace.scannable(f):
                 continue
@@ -268,6 +265,10 @@ def cmd_check(a):
         return 2
     known_ids = {r["id"] for r in reqs}
     hazards, faults = scan_hazards(tree_files())
+    for f in reqtrace.FAULTS:            # scan_roots: a submodule not checked out
+        print(f"hazardcheck: tree: {f}", file=sys.stderr)
+    if reqtrace.FAULTS:
+        return 2
     problems = evaluate(hazards, faults, known_ids)
     if problems:
         for p in problems:

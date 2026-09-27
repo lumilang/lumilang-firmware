@@ -702,14 +702,27 @@ def projects_of(req, registry):
     return set(v or ())
 
 
+def scan_roots():
+    """SCAN_DIRS that exist. A submodule among them is scanned like any
+    directory when checked out - its markers point at this register - and is
+    a FAULT when not: skipping it quietly would report its markers gone.
+    Paths come from .gitmodules, so no git call. PLAB-29"""
+    gm = ROOT / ".gitmodules"
+    subs = set(re.findall(r"^\s*path\s*=\s*(.+?)\s*$", gm.read_text(), re.M)) if gm.exists() else set()
+    for d in SCAN_DIRS:
+        base = ROOT / d
+        if d in subs and not (base / ".git").exists():
+            FAULTS.append(f"{d}: a submodule that is not checked out, so its markers cannot be "
+                          f"traced - git submodule update --init {d}")
+        elif base.exists():
+            yield base
+
+
 def scan_code():
     """Every @req marker in the tree -> {req_id: [(path, line, kind, text)]}"""
     hits = {}
     loaded = {p.resolve() for p in LOADED}
-    for d in SCAN_DIRS:
-        base = ROOT / d
-        if not base.exists():
-            continue
+    for base in scan_roots():
         for f in sorted(base.rglob("*")):
             if not scannable(f):
                 continue
