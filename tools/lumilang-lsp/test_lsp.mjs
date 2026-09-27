@@ -355,6 +355,8 @@ ok(/\*\*ease_out\*\* · 250 ms/.test(curve) && /<polyline points="8\.0,66\.0 /.t
   "hover on an ease curve: its name, the binding's duration, a plot from (0,0) to (1,1)");
 const follow = await hoverAt('"follow"');
 ok(/at most 1000 ms/.test(follow) && /`follow` role/.test(follow) && svgIn(follow), "hover on `follow`: motion.json's follow role, with its plot");
+const knob = await hoverAt('"angle": { "set"');
+ok(knob.includes("writes `sp`") && knob.includes("135° to 45°") && knob.includes("50% → 23"), `hover on a drag part: its key, gesture range and values (${knob})`);
 const transition = await hoverAt('"transition_property"');
 ok(/180 ms · the `state` role/.test(transition) && transition.includes("SPEC 9"), "hover on `transition_property`: the state role's timing beside the schema's words");
 const warnTok = await hoverAt('"surface_2"');
