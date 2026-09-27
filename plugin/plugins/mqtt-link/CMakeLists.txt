@@ -6,9 +6,9 @@ idf_component_register(
 target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_KEEP_ID="mqtt-link")
 
 # The build's fallback broker, identity, secret and cert name; a device provisioned into
-# `keep` (uri, id, secret pass, cn) ignores them (DEV-16). A secret here is
+# `keep` (uri, id, secret pass, cn) ignores them unless MQTT_LINK_BUILD_WINS (DEV-16). A secret here is
 # in every copy of the image and every build log that echoed it (DEV-13).
-foreach(var MQTT_LINK_URI MQTT_LINK_ID MQTT_LINK_PASS MQTT_LINK_CN)
+foreach(var MQTT_LINK_URI MQTT_LINK_ID MQTT_LINK_PASS MQTT_LINK_CN MQTT_LINK_BUILD_WINS)
     if(DEFINED ENV{${var}})
         target_compile_definitions(${COMPONENT_LIB} PRIVATE
                                    ${var}="$ENV{${var}}")

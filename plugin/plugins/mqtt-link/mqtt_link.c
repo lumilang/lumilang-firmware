@@ -105,6 +105,9 @@ _Static_assert(18 + 2 * sizeof(MQTT_LINK_ID) + sizeof(MQTT_LINK_PASS) +
                MQTT_LINK_WILL_BYTES(sizeof(MQTT_LINK_ID) - 1)
                <= MQTT_LINK_OUT_BUFFER,
                "MQTT_LINK_OUT_BUFFER cannot hold this build's CONNECT");
+#ifdef MQTT_LINK_BUILD_WINS
+_Static_assert(sizeof(MQTT_LINK_URI) > 1, "MQTT_LINK_BUILD_WINS with no MQTT_LINK_URI never dials");
+#endif
 _Static_assert(sizeof(MQTT_LINK_URI) <= MQTT_LINK_URI_MAX &&
                sizeof(MQTT_LINK_ID) <= MQTT_LINK_ID_MAX &&
                sizeof(MQTT_LINK_PASS) <= MQTT_LINK_PASS_MAX &&
@@ -848,7 +851,12 @@ static esp_err_t load_kept(void)
 static esp_err_t load_config(void)
 {
     s_cn[0] = s_pass[0] = '\0';
-    esp_err_t k = load_kept();
+#ifdef MQTT_LINK_BUILD_WINS
+    const bool lab_image = true;          /* answers as its lab over keep. @req PLAB-30 */
+#else
+    const bool lab_image = false;
+#endif
+    esp_err_t k = lab_image ? ESP_ERR_NOT_FOUND : load_kept();
     bool kept = k != ESP_ERR_NOT_FOUND;
     if (kept && k != ESP_OK) {
         return k;
