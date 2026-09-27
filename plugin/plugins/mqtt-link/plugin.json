@@ -15,6 +15,10 @@
     {
       "cap": "tcp",
       "range": "^1.0"
+    },
+    {
+      "cap": "keep",
+      "range": "^1.0"
     }
   ],
   "uses": [
@@ -55,7 +59,7 @@
     "tested_against": [
       "mcp/test_mqtt_link.py"
     ],
-    "note": "Landed from a spike. What changed since: the core carries the channel on every backend (panel/main/ctrl_channel.c), so this plugin now has real verbs to feed on a hardware image rather than the weak refusal, and cap_control 1.2 lets a deferred verb answer the task that asked - measured, because TREE and SCROLLTO defer to the LVGL task and the spike saw them answer nothing over the broker. What has not changed and is still wrong for anything shipped: the credential is a compile define, so it is in every copy of the image and in whatever build log echoed the command, and it belongs in NVS beside the Wi-Fi credentials cap_keep already reaches. There is no approval gate between an arriving command and the parser; what makes the traffic visible meanwhile is NET-3's on-glass console strip, which this plugin writes to on connect and on every command."
+    "note": "Landed from a spike. What changed since: the core carries the channel on every backend (panel/main/ctrl_channel.c), so this plugin now has real verbs to feed on a hardware image rather than the weak refusal, and cap_control 1.2 lets a deferred verb answer the task that asked - measured, because TREE and SCROLLTO defer to the LVGL task and the spike saw them answer nothing over the broker. Since DEV-16 the broker, id and secret come from `keep` when provisioned there; the compile defines are only the fallback DEV-13's CI image still uses. There is no approval gate between an arriving command and the parser; what makes the traffic visible meanwhile is NET-3's on-glass console strip, which this plugin writes to on connect and on every command."
   },
   "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). What does bound it is composition: a set without this plugin has no MQTT client, no broker address, no credential and no CA in the image at all.",
   "icon": ""

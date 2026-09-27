@@ -320,6 +320,8 @@ int  fake_mqtt_register_calls(void);
 int  fake_mqtt_destroy_calls(void);
 int  fake_mqtt_live_clients(void);            /* nonzero: a client leaked */
 const char *fake_mqtt_last_uri(void);         /* what the last client dialled */
+const char *fake_mqtt_last_username(void);    /* and as whom ("" if none) */
+const char *fake_mqtt_last_common_name(void); /* name it verifies ("" if none) */
 
 int  fake_mqtt_publish_count(void);
 const char *fake_mqtt_last_publish_topic(void);

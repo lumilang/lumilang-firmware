@@ -28,6 +28,13 @@
 
 #include "fakes.h"
 
+/* What mqtt-link's CMakeLists embeds from MQTT_LINK_CA (the host has no
+ * target_add_binary_data). PEM-shaped so an mqtts:// test gets past
+ * mqtt-link's "no CA in this image" refusal; nothing here verifies it. */
+const char host_broker_ca[] asm("_binary_broker_ca_pem_start") =
+    "-----BEGIN CERTIFICATE-----\nhost double, not a certificate\n"
+    "-----END CERTIFICATE-----\n";
+
 struct esp_mqtt_client {
     esp_event_handler_t handler;
     void                *handler_arg;
@@ -70,6 +77,7 @@ static esp_mqtt_client_handle_t s_current;
  * fake_mqtt_last_uri() can answer for an attempt that failed and was
  * destroyed, same as one still running. */
 static char s_last_uri[160];
+static char s_last_user[64], s_last_cn[96];
 
 void fake_mqtt_reset(void)
 {
@@ -86,7 +94,7 @@ void fake_mqtt_reset(void)
     s_last_subscribe_qos = 0;
     s_last_buffer_size = s_last_out_buffer_size = 0;
     s_current = NULL;
-    s_last_uri[0] = '\0';
+    s_last_uri[0] = s_last_user[0] = s_last_cn[0] = '\0';
 }
 
 esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *config)
@@ -106,6 +114,10 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
     snprintf(c->client_id, sizeof(c->client_id), "%s", config->credentials.client_id ?
              config->credentials.client_id : "");
     snprintf(s_last_uri, sizeof(s_last_uri), "%s", c->uri);
+    snprintf(s_last_user, sizeof(s_last_user), "%s", c->username);
+    snprintf(s_last_cn, sizeof(s_last_cn), "%s",
+             config->broker.verification.common_name ?
+             config->broker.verification.common_name : "");
     s_last_buffer_size = config->buffer.size;
     s_last_out_buffer_size = config->buffer.out_size;
     s_live_clients++;
@@ -247,6 +259,9 @@ const char *fake_mqtt_last_uri(void)
 {
     return s_last_uri[0] ? s_last_uri : NULL;
 }
+
+const char *fake_mqtt_last_username(void) { return s_last_user; }
+const char *fake_mqtt_last_common_name(void) { return s_last_cn; }
 
 int  fake_mqtt_publish_count(void)          { return s_publish_count; }
 const char *fake_mqtt_last_publish_topic(void)   { return s_last_publish_topic; }

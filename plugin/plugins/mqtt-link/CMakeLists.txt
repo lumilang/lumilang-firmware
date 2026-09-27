@@ -1,19 +1,13 @@
 idf_component_register(
     SRCS "mqtt_link.c"
     INCLUDE_DIRS "include"
-    REQUIRES plug cap_control cap_tcp
+    REQUIRES plug cap_control cap_tcp cap_keep
 )
+target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_KEEP_ID="mqtt-link")
 
-# The broker, the identity and the secret are arguments to a build, not
-# constants in a source file: the same tree composes a panel that dials a
-# customer's broker and a panel that dials nothing. A set built without
-# MQTT_LINK_URI refuses to start this plugin and says so, rather than coming up
-# quietly pointed at nowhere.
-#
-# The secret being here at all is the spike showing: a credential compiled into
-# an image is a credential in every copy of that image and in every build log
-# that echoed the command. It belongs in NVS, written once at provisioning
-# beside the Wi-Fi credentials this panel already stores there.
+# The build's fallback broker, identity and secret; a device provisioned into
+# `keep` (uri, id, secret pass, cn) ignores them (DEV-16). A secret here is
+# in every copy of the image and every build log that echoed it (DEV-13).
 foreach(var MQTT_LINK_URI MQTT_LINK_ID MQTT_LINK_PASS)
     if(DEFINED ENV{${var}})
         target_compile_definitions(${COMPONENT_LIB} PRIVATE

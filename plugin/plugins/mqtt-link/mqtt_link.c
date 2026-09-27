@@ -41,17 +41,18 @@
 #include "mqtt_client.h"
 
 #include "cap_control.h"
+#include "cap_keep.h"
 #include "cap_tcp.h"
 #include "plug.h"
 
 #include "cap_mqtt.h"
+#include "mqtt_link_keep.h"
 #include "esp_heap_caps.h"
 
 static const char *TAG = "mqtt-link";
 
-/* Composed in, never typed here. The broker, the identity and the secret are
- * arguments to a build, so the same source produces a panel that dials a
- * customer's broker and a panel that dials nothing. */
+/* The build's fallback when nothing is provisioned (DEV-13's CI image). A
+ * provisioned `keep` wins: see load_config(). */
 #ifndef MQTT_LINK_URI
 #define MQTT_LINK_URI  ""
 #endif
@@ -118,14 +119,18 @@ static const char *TAG = "mqtt-link";
 #define MQTT_LINK_OUT_BUFFER 512
 #endif
 /* A CONNECT is 5 bytes of fixed header, 10 of variable header, and a
- * length-prefixed client id, username and password - and the client id and
- * the username are both MQTT_LINK_ID. It fails whole if it does not fit, and
- * the credential comes from the build environment, so a build that would not
- * connect is caught here rather than on a wall. @req DEV-13 */
+ * length-prefixed client id, username and password (client id and username
+ * are both the id). It fails whole if it does not fit, so load_config()
+ * refuses a config that would not connect. @req DEV-13 */
+#define MQTT_LINK_CONNECT_FITS(id, pass) \
+    (18 + 2 * (strlen(id) + 1) + strlen(pass) + 1 <= MQTT_LINK_OUT_BUFFER)
 _Static_assert(18 + 2 * sizeof(MQTT_LINK_ID) + sizeof(MQTT_LINK_PASS)
                <= MQTT_LINK_OUT_BUFFER,
-               "MQTT_LINK_OUT_BUFFER cannot hold this build's CONNECT: "
-               "raise it to fit MQTT_LINK_ID and MQTT_LINK_PASS");
+               "MQTT_LINK_OUT_BUFFER cannot hold this build's CONNECT");
+_Static_assert(sizeof(MQTT_LINK_URI) <= MQTT_LINK_URI_MAX &&
+               sizeof(MQTT_LINK_ID) <= MQTT_LINK_ID_MAX &&
+               sizeof(MQTT_LINK_PASS) <= MQTT_LINK_PASS_MAX,
+               "this build's broker config does not fit mqtt_link_keep.h's limits");
 /* How often the panel says what it has left, in seconds; 0 turns it off.
  *
  * Sixty is a justified default rather than a round number. The thing this is
@@ -144,6 +149,13 @@ _Static_assert(18 + 2 * sizeof(MQTT_LINK_ID) + sizeof(MQTT_LINK_PASS)
  * ours, so trusting every CA on the internet to vouch for it would be strictly
  * worse than trusting the one that actually issued its certificate. */
 extern const char broker_ca_pem_start[] asm("_binary_broker_ca_pem_start");
+
+/* Where to dial and as whom: provisioned into `keep`, else the build's.
+ * @req DEV-16 */
+static char s_uri[MQTT_LINK_URI_MAX];
+static char s_id[MQTT_LINK_ID_MAX];
+static char s_pass[MQTT_LINK_PASS_MAX];
+static char s_cn[MQTT_LINK_CN_MAX];
 
 static esp_mqtt_client_handle_t s_client;
 static char s_up[96];
@@ -326,7 +338,7 @@ static bool subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn, cap_mqtt
     }
     sub_t s = { .max = max, .fn = fn, .piece = piece };
     strcpy(s.leaf, leaf);
-    snprintf(s.topic, sizeof(s.topic), "disp/%s/dn/%s", MQTT_LINK_ID, leaf);
+    snprintf(s.topic, sizeof(s.topic), "disp/%s/dn/%s", s_id, leaf);
     cap_control_critical_enter();
     bool room = s_nsub < CAP_MQTT_SUBS_MAX;
     if (room) s_sub[s_nsub++] = s;
@@ -382,7 +394,7 @@ bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
 {
     char topic[96];
     if (!s_connected || !leaf || !bytes ||
-        snprintf(topic, sizeof(topic), "disp/%s/up/%s", MQTT_LINK_ID, leaf)
+        snprintf(topic, sizeof(topic), "disp/%s/up/%s", s_id, leaf)
             >= (int) sizeof(topic)) {
         return false;
     }
@@ -398,7 +410,7 @@ bool cap_mqtt_connected(void)
 
 const char *cap_mqtt_id(void)
 {
-    return MQTT_LINK_ID;
+    return s_id;
 }
 
 /* One `@@` line the device said while answering, on its way back to whoever
@@ -452,9 +464,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
          * actually about here is the MQTT_EVENT_DATA note below, which is a
          * line somebody sent. So this one is recorded where a person goes to
          * ask, and the strip is left to the traffic. @req NET-3 */
-        cap_control_link_set("mqtt up as %s", MQTT_LINK_ID);
+        cap_control_link_set("mqtt up as %s", s_id);
         printf("@@MQTT {\"up\":true,\"id\":\"%s\",\"dn\":\"%s\",\"up_topic\":"
-               "\"%s\"}\n", MQTT_LINK_ID, s_dn, s_up);
+               "\"%s\"}\n", s_id, s_dn, s_up);
         fflush(stdout);
         break;
 
@@ -567,16 +579,16 @@ static void publish_health(void)
  * when the plugin started or arrived later - see wait_for_link() below. */
 static esp_err_t start_client(void)
 {
-    snprintf(s_dn, sizeof(s_dn), "disp/%s/dn/ctrl", MQTT_LINK_ID);
-    snprintf(s_up, sizeof(s_up), "disp/%s/up/ctrl", MQTT_LINK_ID);
+    snprintf(s_dn, sizeof(s_dn), "disp/%s/dn/ctrl", s_id);
+    snprintf(s_up, sizeof(s_up), "disp/%s/up/ctrl", s_id);
     /* Under up/, so mosquitto's `pattern write disp/%u/up/#` already covers it
      * and no ACL changes - a deployed fleet cannot be renamed, which is what
      * that rule exists to make true. */
-    snprintf(s_health, sizeof(s_health), "disp/%s/up/health", MQTT_LINK_ID);
+    snprintf(s_health, sizeof(s_health), "disp/%s/up/health", s_id);
 
     esp_mqtt_client_config_t cfg = {
         .broker = {
-            .address.uri = MQTT_LINK_URI,
+            .address.uri = s_uri,
             /* The CA is handed to the client only for a TLS scheme. A plaintext
              * mqtt:// URI has nothing to verify, and setting the field anyway
              * makes esp-mqtt stand up an esp-tls transport and its buffers for
@@ -590,9 +602,9 @@ static esp_err_t start_client(void)
              * for an mqtts:// URI, where broker_ca_pem_start is the real CA. */
         },
         .credentials = {
-            .username = MQTT_LINK_ID,
-            .client_id = MQTT_LINK_ID,
-            .authentication.password = MQTT_LINK_PASS,
+            .username = s_id,
+            .client_id = s_id,
+            .authentication.password = s_pass,
         },
         .session = {
             /* A control verb runs to completion on this client's task, and
@@ -615,8 +627,11 @@ static esp_err_t start_client(void)
         },
     };
 
-    if (strncmp(MQTT_LINK_URI, "mqtts://", 8) == 0) {
+    if (strncmp(s_uri, "mqtts://", 8) == 0) {
         cfg.broker.verification.certificate = broker_ca_pem_start;
+        /* The name the certificate must carry when the URI's host is an
+         * address it does not (a NodePort); verified, never skipped. */
+        cfg.broker.verification.common_name = s_cn[0] ? s_cn : NULL;
     }
 
     s_client = esp_mqtt_client_init(&cfg);
@@ -760,13 +775,70 @@ static void tick(void)
     publish_health();
 }
 
-static esp_err_t init(void)
+/* The provisioned broker; ESP_ERR_NOT_FOUND when there is none. */
+static esp_err_t load_kept(void)
 {
-    if (MQTT_LINK_URI[0] == '\0') {
+    esp_err_t u = cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_URI, s_uri, sizeof(s_uri));
+    if (u == ESP_ERR_NOT_FOUND) {
+        return u;
+    }
+    if (u != ESP_OK ||
+        cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_ID, s_id, sizeof(s_id)) != ESP_OK) {
+        ESP_LOGE(TAG, "provisioned broker has no usable uri and id");
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t p = cap_keep_get_secret(CAP_KEEP_ID, MQTT_LINK_KEEP_PASS, s_pass, sizeof(s_pass));
+    esp_err_t c = cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_CN, s_cn, sizeof(s_cn));
+    if ((p != ESP_OK && p != ESP_ERR_NOT_FOUND) ||
+        (c != ESP_OK && c != ESP_ERR_NOT_FOUND)) {
+        ESP_LOGE(TAG, "provisioned secret or cn unreadable");
+        return ESP_ERR_INVALID_STATE;
+    }
+    return ESP_OK;
+}
+
+/* Provisioned `keep` (uri, id, secret pass, optional cn) wins over the
+ * build's defines, so an image need carry no device credential. Anything
+ * but "not provisioned" refuses; it never falls back to the build's.
+ * @req DEV-16 */
+static esp_err_t load_config(void)
+{
+    s_cn[0] = s_pass[0] = '\0';
+    esp_err_t k = load_kept();
+    bool kept = k != ESP_ERR_NOT_FOUND;
+    if (kept && k != ESP_OK) {
+        return k;
+    }
+    if (!kept) {                          /* sizes checked at compile time */
+        strcpy(s_uri, MQTT_LINK_URI);
+        strcpy(s_id, MQTT_LINK_ID);
+        strcpy(s_pass, MQTT_LINK_PASS);
+    }
+    if (s_uri[0] == '\0') {
         /* Composed in with nowhere to dial. Refusing is the honest answer:
          * a plugin that half-starts is a panel nobody can tell is unreachable. */
-        ESP_LOGE(TAG, "no broker: build with MQTT_LINK_URI set");
+        ESP_LOGE(TAG, "no broker: provision one, or build with MQTT_LINK_URI");
         return ESP_ERR_INVALID_STATE;
+    }
+    if (!strncmp(s_uri, "mqtts://", 8) &&
+        !strstr(broker_ca_pem_start, "BEGIN CERTIFICATE")) {
+        ESP_LOGE(TAG, "mqtts broker, but this image carries no MQTT_LINK_CA");
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!MQTT_LINK_CONNECT_FITS(s_id, s_pass)) {
+        ESP_LOGE(TAG, "id and secret do not fit MQTT_LINK_OUT_BUFFER");
+        return ESP_ERR_INVALID_SIZE;
+    }
+    ESP_LOGI(TAG, "broker from %s, id %s", kept ? "keep" : "build", s_id);
+    return ESP_OK;
+}
+
+static esp_err_t init(void)
+{
+    esp_err_t cfg = load_config();
+    if (cfg != ESP_OK) {
+        cap_control_link_set("mqtt not provisioned: %s", esp_err_to_name(cfg));
+        return cfg;
     }
 
     /* Always defer to wait_for_link(), even when cap_tcp_up() would already
