@@ -583,6 +583,30 @@
       "doc": "lumilang/examples/ha_widgets_media/ha_widgets_media.lumi.json",
       "state": "{\"tv.v\":35,\"tv.muted\":0,\"speaker.on\":1,\"study.mode\":1,\"study.state\":\"Heat\",\"movie.state\":\"Scene\",\"night.state\":\"Script\",\"restart.state\":\"Press\",\"doorbell.state\":\"Press\"}",
       "why": "lumilang/examples/ha_widgets_media/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_tall",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_tall/ha_widgets_tall.lumi.json",
+      "state": "{\"living.v\":21.5,\"living.mode\":1,\"living.state\":\"Heating\",\"blind.v\":60,\"blind.t\":45,\"blind.on\":0,\"awning.v\":30,\"awning.t\":50}",
+      "why": "lumilang/examples/ha_widgets_tall/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_climate",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_climate/ha_widgets_climate.lumi.json",
+      "state": "{\"living.v\":21.5,\"living.mode\":1,\"living.on\":1,\"living.state\":\"Heating, 19.8 °C now\",\"living.fan\":0,\"living.swing\":0}",
+      "why": "lumilang/examples/ha_widgets_climate/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     }
   ]
 }
