@@ -195,6 +195,17 @@ int  lvmock_triangle_draws(void);
 void lvmock_fire_size_changed(lv_obj_t *o);
 const lv_draw_line_dsc_t *lvmock_line_draw(int i);
 
+/* @req UI-59 - lvmock_fire_draw() with the pass clipped to `clip`, as LVGL
+ * draws one invalid area; lvmock_rect_draw(i) is the i-th rectangle it drew. */
+void lvmock_fire_draw_clipped(lv_obj_t *o, const lv_area_t *clip);
+const lv_area_t *lvmock_rect_draw(int i);
+/* Every lv_obj_invalidate_area() since the last reset, and how many
+ * lv_obj_invalidate() calls asked for a whole object. */
+void lvmock_inv_reset(void);
+int lvmock_inv_areas(void);
+const lv_area_t *lvmock_inv_area(int i);
+int lvmock_inv_wholes(void);
+
 /* The serial an object was created with, which is what the trace names. */
 int lvmock_serial(const lv_obj_t *o);
 /* The offset lv_obj_align() last gave `o`; false if it never did. @req UI-51 */

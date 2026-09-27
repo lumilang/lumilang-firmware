@@ -248,6 +248,8 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_OPA_60      153
 #define LV_OPA_70      178
 #define LV_OPA_COVER   255
+#define LV_OPA_MAX     253
+#define LV_OPA_MIX2(a, b) ((lv_opa_t) (((int32_t) (a) * (b)) >> 8))
 
 #define LV_DIR_HOR  0x03
 #define LV_DIR_VER  0x0C
@@ -551,7 +553,14 @@ void             lv_indev_set_scroll_limit(lv_indev_t *d, uint8_t px);
 
 /* A flow dot is one filled circle - the three fields lumilang.c sets. */
 #define LV_RADIUS_CIRCLE 0x7FFF
-typedef struct { lv_color_t bg_color; lv_opa_t bg_opa; int32_t radius; } lv_draw_rect_dsc_t;
+/* A `shapes` box sets the border and gradient too (UI-59). */
+typedef enum { LV_BORDER_SIDE_NONE = 0, LV_BORDER_SIDE_FULL = 0x0F } lv_border_side_t;
+typedef struct { lv_color_t color; lv_opa_t opa; uint8_t frac; } lv_grad_stop_t;
+typedef struct { lv_grad_stop_t stops[2]; lv_grad_dir_t dir; } lv_grad_dsc_t;
+typedef struct {
+    lv_color_t bg_color; lv_opa_t bg_opa; int32_t radius; lv_grad_dsc_t bg_grad;
+    lv_color_t border_color; lv_opa_t border_opa; int32_t border_width; lv_border_side_t border_side;
+} lv_draw_rect_dsc_t;
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d);
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a);
 typedef struct { lv_point_precise_t p[3]; lv_color_t color; lv_opa_t opa; } lv_draw_triangle_dsc_t;

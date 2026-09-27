@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Build and run test_lumilang_shapes.c: UI-59's `shapes` group, LVGL faked.
+
+    python3 panel/test/test_lumilang_shapes.py            build and run
+    python3 panel/test/test_lumilang_shapes.py --keep     ...and keep the binary
+    python3 panel/test/test_lumilang_shapes.py --where    the cc and cJSON it found
+    python3 panel/test/test_lumilang_shapes.py --help     this text
+
+Exits non-zero if the build fails or any check does.
+
+@req UI-59
+"""
+
+import sys
+
+from lumilang_cc import run
+
+if __name__ == "__main__":
+    sys.exit(run("test_lumilang_shapes", __doc__))

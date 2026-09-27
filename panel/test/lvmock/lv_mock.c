@@ -339,8 +339,18 @@ void lv_obj_clean(lv_obj_t *o)
 }
 
 void lv_obj_remove_style_all(lv_obj_t *o) { (void) o; }
-void lv_obj_invalidate(lv_obj_t *o) { (void) o; }
-void lv_obj_invalidate_area(const lv_obj_t *o, const lv_area_t *a) { (void) o; (void) a; }
+#define LVMOCK_INV_MAX 64
+static lv_area_t s_inv[LVMOCK_INV_MAX];
+static int s_n_inv, s_n_inv_whole;
+void lv_obj_invalidate(lv_obj_t *o) { if (o) s_n_inv_whole++; }
+void lv_obj_invalidate_area(const lv_obj_t *o, const lv_area_t *a)
+{
+    if (o && a && s_n_inv < LVMOCK_INV_MAX) s_inv[s_n_inv++] = *a;
+}
+void lvmock_inv_reset(void) { s_n_inv = s_n_inv_whole = 0; }
+int lvmock_inv_areas(void) { return s_n_inv; }
+const lv_area_t *lvmock_inv_area(int i) { return i >= 0 && i < s_n_inv ? &s_inv[i] : NULL; }
+int lvmock_inv_wholes(void) { return s_n_inv_whole; }
 bool lv_obj_area_is_visible(const lv_obj_t *o, lv_area_t *a) { (void) a; return o != NULL; }
 
 /* LVGL's objects start 0x0 and announce each new size once laid out; no
@@ -628,10 +638,17 @@ void lv_anim_set_delay(lv_anim_t *a, uint32_t delay) { (void) a; (void) delay; }
 void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n) { (void) a; (void) n; }
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d) { memset(d, 0, sizeof *d); }
 static int s_n_rect_draws, s_n_tri_draws;
+#define LVMOCK_RECTS_MAX 64
+static lv_area_t s_rects[LVMOCK_RECTS_MAX];
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a)
 {
-    (void) layer; (void) d; (void) a;
+    (void) layer; (void) d;
+    if (a && s_n_rect_draws < LVMOCK_RECTS_MAX) s_rects[s_n_rect_draws] = *a;
     s_n_rect_draws++;
+}
+const lv_area_t *lvmock_rect_draw(int i)
+{
+    return i >= 0 && i < s_n_rect_draws && i < LVMOCK_RECTS_MAX ? &s_rects[i] : NULL;
 }
 
 void lv_draw_triangle_dsc_init(lv_draw_triangle_dsc_t *d) { memset(d, 0, sizeof *d); }
@@ -791,6 +808,14 @@ void lvmock_fire_draw(lv_obj_t *o)
     s_n_line_draws = s_n_rect_draws = s_n_tri_draws = 0;
     static lv_layer_t whole = { { INT16_MIN, INT16_MIN, INT16_MAX, INT16_MAX } };
     fire_event(o, LV_EVENT_DRAW_MAIN, &whole);
+}
+
+void lvmock_fire_draw_clipped(lv_obj_t *o, const lv_area_t *clip)
+{
+    if (!o || !clip) return;
+    s_n_line_draws = s_n_rect_draws = s_n_tri_draws = 0;
+    lv_layer_t pass = { *clip };
+    fire_event(o, LV_EVENT_DRAW_MAIN, &pass);
 }
 
 int lvmock_line_draws(void) { return s_n_line_draws; }
