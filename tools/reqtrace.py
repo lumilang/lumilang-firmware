@@ -71,7 +71,8 @@ SCAN_DIRS = ["panel/main", "panel", "plugin",
              "lumilang", "tools", "probe/main", "netscout/netscout",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
              "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android",
-             "benchmarks", "k8s/ci-runners", "docs", ".githooks"]
+             "benchmarks", "k8s/ci-runners", "k8s/home-assistant", "docs",
+             ".githooks"]
 
 # .githooks is the same case again: the pre-push hook is a gate, not prose
 # about one - PLAB-27's claim that the gate refuses to run in part is carried
