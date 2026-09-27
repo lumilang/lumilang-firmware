@@ -69,8 +69,9 @@ def _blinds():
     return [state_for(20, 10), state_for(60, 40), state_for(90, 80)]
 
 
-# name: (states s0, s1, s2 - s1 at 0 ms, s2 one period later), period in ms.
+# name: (states s0, s1, s2 - s1 at 0 ms, s2 one period later), period in ms[, example].
 # The sunburst pair's 240 ms is the docs page's own feed (docs/src/acts.js VU_MS).
+# The mixer's meter runs off `tick`: at 0 dB it moves every frame, at -60 dB it rests.
 SCENARIOS = {
     "sunburst": (lambda: _seq("sunburst"), 240),
     "sunburst-tri": (lambda: _seq("sunburst-tri"), 240),
@@ -79,6 +80,8 @@ SCENARIOS = {
     "heatpump": (_heatpump, 1000),
     "tank-fill": (lambda: [{"tank_l": 0.55}, {"tank_l": 0.3}, {"tank_l": 0.8}], 1000),
     "window-blinds": (_blinds, 1000),
+    "mixer": (lambda: [{"gain": 3.5, "fader": 0}] * 3, 1000),
+    "mixer-rest": (lambda: [{"gain": 3.5, "fader": -60}] * 3, 1000, "mixer"),
 }
 
 
@@ -105,8 +108,9 @@ def ir(exe, doc, states, tick, again2, tmp):
 
 
 def measure(exe, name, mhz):
-    make, period = SCENARIOS[name]
-    states, doc = make(), EX / name / f"{name}.lumi.json"
+    make, period, *example = SCENARIOS[name]
+    ex = example[0] if example else name
+    states, doc = make(), EX / ex / f"{ex}.lumi.json"
     with tempfile.TemporaryDirectory() as tmp:
         sweep = ir(exe, doc, states, 2 * period, period, tmp) - ir(exe, doc, states, period, None, tmp)
         rest = 2 * period + IDLE_AFTER_MS
@@ -126,7 +130,7 @@ def main():
     ap.add_argument("--list", action="store_true", help="name the scenarios and exit")
     a = ap.parse_args()
     if a.list:
-        print("\n".join(f"{n}  (period {p} ms)" for n, (_, p) in SCENARIOS.items()))
+        print("\n".join(f"{n}  (period {v[1]} ms)" for n, v in SCENARIOS.items()))
         return 0
     names = a.scenario or list(SCENARIOS)
     unknown = [n for n in names if n not in SCENARIOS]

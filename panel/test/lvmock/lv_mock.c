@@ -1042,3 +1042,8 @@ void lv_mock_refr(void)
     (void) s_refr_ud;
     if (s_refr_cb) s_refr_cb(NULL);   /* the hook reads nothing from its event */
 }
+
+/* @req UI-59 */
+lv_display_t *lv_obj_get_display(const lv_obj_t *o) { return o ? lv_display_get_default() : NULL; }
+void lv_display_send_event(lv_display_t *d, lv_event_code_t code, void *param) { (void) d; (void) code; (void) param; }
+int32_t lv_cubic_bezier(int32_t x, int32_t x1, int32_t y1, int32_t x2, int32_t y2) { (void) x1; (void) y1; (void) x2; (void) y2; return x; }

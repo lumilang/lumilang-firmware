@@ -148,6 +148,31 @@ static void an_unrelated_key_invalidates_nothing(void)
     else passed();
 }
 
+/* A condition that swaps in a class stating `width` resizes the cell, not only repaints it. */
+static void a_swapped_class_resizes_its_shape(void)
+{
+    lumilang_report_t rep;
+    const char *doc =
+        "{\"lumilang\":1,\"classes\":{\"cell\":{\"width\":14},\"lit\":{\"background_color\":\"ok\"},\"wide\":{\"width\":18}},"
+        "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+        "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":20,\"height\":140,\"children\":["
+        "{\"type\":\"repeat\",\"count\":14,\"children\":[{\"type\":\"box\",\"height\":8,"
+        "\"at\":{\"x\":50,\"y\":{\"expr\":\"100 - (i + 0.5) * 100 / 14\"}},"
+        "\"class\":[\"cell\",{\"expr\":\"lvl > i\",\"then\":\"lit\",\"else\":\"wide\"}]}]}]}]}}";
+    lv_obj_t *m = meter_laid_out(doc, "{\"lvl\":5}");
+    if (!m) return;
+    lvmock_inv_reset();
+    render(doc, "{\"lvl\":4}", &rep);
+    int widest = 0;
+    for (int k = 0; k < lvmock_inv_areas(); k++) {
+        const lv_area_t *a = lvmock_inv_area(k);
+        if (a->x2 - a->x1 + 1 > widest) widest = a->x2 - a->x1 + 1;
+    }
+    start("cell 4 takes the class stating width 18: its area grows to it");
+    if (widest < 18) broke("widest invalid area %d px, want 18", widest);
+    else passed();
+}
+
 /* The same cells as widgets: an expr condition in a repeat with no `binding` patches in its own instance. */
 static void a_widget_condition_reads_its_instance(void)
 {
@@ -173,6 +198,7 @@ int main(void)
     a_scatter_stays_within_the_area_budget();
     an_unrelated_key_invalidates_nothing();
     a_widget_condition_reads_its_instance();
+    a_swapped_class_resizes_its_shape();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }

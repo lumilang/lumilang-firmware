@@ -598,6 +598,13 @@ void lv_free(void *p);
  * hangs on. The mock keeps the one callback and fires it from
  * lv_mock_refr() so a test can drive "before a refresh" by hand. */
 #define LV_EVENT_REFR_START 60
+/* @req UI-59 - a shapes group asks for a refresh; the mock counts the asks. */
+#define LV_EVENT_REFR_REQUEST 61
+#define LV_BEZIER_VAL_MAX 1024L
+#define LV_BEZIER_VAL_FLOAT(f) ((int32_t) ((f) * LV_BEZIER_VAL_MAX))
+int32_t lv_cubic_bezier(int32_t x, int32_t x1, int32_t y1, int32_t x2, int32_t y2);
+lv_display_t *lv_obj_get_display(const lv_obj_t *o);
+void lv_display_send_event(lv_display_t *d, lv_event_code_t code, void *param);
 lv_display_t *lv_display_get_default(void);
 void lv_display_add_event_cb(lv_display_t *d, lv_event_cb_t cb, lv_event_code_t filter, void *user_data);
 uint32_t lv_display_remove_event_cb_with_user_data(lv_display_t *d, lv_event_cb_t cb, void *user_data);
