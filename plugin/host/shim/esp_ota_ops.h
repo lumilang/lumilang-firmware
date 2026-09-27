@@ -26,6 +26,9 @@ typedef enum {
     ESP_OTA_IMG_UNDEFINED      = 0xFFFFFFFFU,
 } esp_ota_img_states_t;
 
+#define ESP_ERR_OTA_BASE            0x1500
+#define ESP_ERR_OTA_VALIDATE_FAILED (ESP_ERR_OTA_BASE + 0x03)
+
 /* The OS reads none of its fields; it only passes the pointer straight back
  * to esp_ota_get_state_partition(). An opaque handle is therefore the honest
  * shape, and a wider one would invite the OS to read a partition table that

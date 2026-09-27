@@ -266,6 +266,14 @@ int esp_https_ota_get_image_size(esp_https_ota_handle_t h)
     return s_img_size;
 }
 
+/* No image bytes here, so no header: the real call's ESP_FAIL, and the caller downloads on. */
+esp_err_t esp_https_ota_get_img_desc(esp_https_ota_handle_t h, esp_app_desc_t *d)
+{
+    (void) h;
+    (void) d;
+    return ESP_FAIL;
+}
+
 /* ---------------------------------------------------------- esp_ota_ops */
 
 /* One partition, and the OS never looks inside it. */

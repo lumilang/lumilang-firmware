@@ -1,6 +1,7 @@
 /* @req PLG-1
  * @req PLG-5
  * @req OTA-5
+ * @req OTA-2
  *
  * What a panel will and will not follow.
  *
@@ -47,7 +48,7 @@ static void urls(void)
     ok(!allowed("http://OWNER.github.io/lumilang/q3wnp/"
                 "sets/1cb10bdc/firmware.json"),
        "http is refused: a manifest anyone on the path can rewrite is an "
-       "image anyone on the path can choose, and there is no signature yet");
+       "image anyone on the path can choose");
 
     ok(!allowed("https://example.invalid/firmware.json"),
        "a channel somewhere else is refused - a panel a console line can "
@@ -174,6 +175,21 @@ static void targets(void)
        "nothing to compare against is not a reason to refuse");
 }
 
+static void versions(void)
+{
+    ok(store_version_older("0.1.1+aa.bb", "0.1.2+aa.bb"), "a lower patch is older");
+    ok(store_version_older("0.9.9+x.y", "1.0.0+x.y"), "the major decides first");
+    ok(store_version_older("0.1+x.y", "0.1.2+x.y"), "a shorter equal prefix is older");
+    ok(!store_version_older("0.1.2+x.dev", "0.1.2+y.abc1234"),
+       "the same base is not older: sets and builds carry no order");
+    ok(!store_version_older("0.1.10+x.y", "0.1.9+x.y"), "numbers, not strings");
+    ok(!store_version_older("0.2.0+x.y", "0.1.9+x.y"), "newer is not older");
+    ok(!store_version_older("0.1.2.1+x.y", "0.1.2+x.y"), "a longer base is newer");
+    ok(!store_version_older("abc1234", "0.1.2+x.y"), "no base is no order");
+    ok(!store_version_older("0.1.2+x.y", "v1"), "nor on the running side");
+    ok(!store_version_older(NULL, "0.1.2"), "nothing is not older");
+}
+
 int main(void)
 {
     urls();
@@ -181,6 +197,7 @@ int main(void)
     builds();
     apps();
     targets();
+    versions();
     printf("panel store urls: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

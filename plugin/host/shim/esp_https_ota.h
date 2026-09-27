@@ -35,3 +35,5 @@ esp_err_t esp_https_ota_finish(esp_https_ota_handle_t https_ota_handle);
 esp_err_t esp_https_ota_abort(esp_https_ota_handle_t https_ota_handle);
 int       esp_https_ota_get_image_len_read(esp_https_ota_handle_t https_ota_handle);
 int       esp_https_ota_get_image_size(esp_https_ota_handle_t https_ota_handle);
+esp_err_t esp_https_ota_get_img_desc(esp_https_ota_handle_t https_ota_handle,
+                                     esp_app_desc_t *new_app_info);

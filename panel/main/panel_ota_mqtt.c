@@ -1,5 +1,6 @@
 /*
  * @req DEV-14
+ * @req OTA-2
  *
  * PROD-BLOCKER — an image arrives as MQTT payload and is booted.
  *
@@ -44,9 +45,12 @@
  *    descriptor have been read out of the first 288 bytes and checked for the
  *    magic words and this chip's id, the byte count matches what the header
  *    promised, and a SHA-256 taken over everything received matches the
- *    digest the header declared. And after all of that the image is still
- *    only on probation: main.c's panel_ota_confirm() is what cancels the
- *    rollback, exactly as for an image that came from the store.
+ *    digest the header declared, its base version is not older than the
+ *    running one, and - in an image CI built with OTA_SIGNING_KEY -
+ *    esp_ota_end() has verified its ESP-IDF signature against the key the
+ *    running image carries (OTA-2, SEC-5). And after all of that the image
+ *    is still only on probation: main.c's panel_ota_confirm() is what
+ *    cancels the rollback, exactly as for an image that came from the store.
  *
  * And one thing it does have, which is not a safety property so much as a
  * fleet property: this board has to have been approved, individually, before
@@ -65,14 +69,10 @@
  * has never been approved refuses, out loud, on up/ota.
  *
  * What this does not have, said plainly because the register says it too: the
- * transport is plaintext, the authentication is a broker password, and the
- * image carries no signature - the SHA-256 is the publisher describing its
- * own bytes, so it detects a corrupted transfer and nothing else. Anyone who
- * can publish to this device's dn/ subtree can make it run their code, and
- * the only backstop is that a firmware which does not reach
- * panel_ota_confirm() costs a reboot rather than a board. OTA-2 (signed
- * images) is still `status: next`, and until it is not, this must not reach
- * anything but a bench.
+ * transport is plaintext and the authentication is a broker password. In a
+ * signed image the signature decides what runs; in an unsigned one (no
+ * OTA_SIGNING_KEY in CI) anyone who can publish to this device's dn/ subtree
+ * can make it run their code.
  *
  * Where the work happens: inside the MQTT event callback, on esp-mqtt's own
  * task, and that is a decision rather than an oversight. See the note above
@@ -161,7 +161,7 @@ bool panel_ota_mqtt_assemble_text(char *buf, size_t buf_cap, int *textn, bool *o
  * PANEL_SRCS without seeing the if/else around it, so the host tier compiles
  * this file too, and esp_ota_ops.h exists exactly where the IDF toolchain
  * does. PANEL_MQTT_OTA is the opt-in - separate from PANEL_MQTT_URI, because
- * a trigger and an unsigned image are not the same concession. */
+ * a trigger and an image push are not the same concession. */
 #if defined(ESP_PLATFORM) && defined(PANEL_MQTT_OTA)
 
 #include <stdarg.h>
@@ -198,6 +198,12 @@ static const char *TAG = "otaflash";
  * digest, a target and a version - about 160 bytes. 256 leaves room and still
  * refuses anything that is not one. */
 #define HEADER_MAX 256
+
+#ifdef CONFIG_SECURE_SIGNED_ON_UPDATE
+#define PUSH_KIND "signed"
+#else
+#define PUSH_KIND "unsigned"
+#endif
 
 /* How often the receiver says where it has got to.
  *
@@ -481,6 +487,13 @@ static bool image_ok(void)
         (int) sizeof(ad->project_name), ad->project_name,
         (int) sizeof(ad->version), ad->version,
         (int) sizeof(ad->idf_ver), ad->idf_ver);
+    char ver[sizeof(ad->version) + 1];
+    snprintf(ver, sizeof(ver), "%.*s", (int) sizeof(ad->version), ad->version);
+    if (store_version_older(ver, panel_ota_running_version())) {
+        say("refused: %s is older than the running %s", ver,
+            panel_ota_running_version());
+        return false;
+    }
     return true;
 }
 
@@ -855,7 +868,10 @@ static void do_end(const char *verb)
     if (e != ESP_OK) {
         s.active = false;
         panel_ota_release();
-        say("refused: the written image did not validate (%s)",
+        say("refused: %s (%s) - the running image and boot slot are untouched",
+            e == ESP_ERR_OTA_VALIDATE_FAILED
+                ? "not signed by this board's key, or damaged"
+                : "the written image did not validate",
             esp_err_to_name(e));
         return;
     }
@@ -873,7 +889,7 @@ static void do_end(const char *verb)
      * in this file calls esp_ota_mark_app_valid_cancel_rollback(). main.c's
      * panel_ota_confirm() does, once the panel has drawn, and a firmware that
      * cannot get that far costs a reboot rather than a board. It is the only
-     * backstop this path has - see DEV-14 and OTA-2. */
+     * backstop against an image that installs and does not work. */
     say("installed %u bytes on %s - restarting into it, on probation",
         (unsigned) s.declared, s.part->label);
     vTaskDelay(pdMS_TO_TICKS(1500));    /* let the publish and the log drain */
@@ -917,9 +933,10 @@ void panel_ota_mqtt_bind(const char *device_id,
     snprintf(s.filter, sizeof(s.filter), "%s+", s.base);
     /* The measured number, not a claimed one: everything this path keeps
      * resident, printed by the thing that keeps it. */
-    ESP_LOGW(TAG, "PROD-BLOCKER: unsigned firmware over plaintext MQTT is "
+    ESP_LOGW(TAG, "PROD-BLOCKER: %s firmware over plaintext MQTT is "
                   "enabled on this image (DEV-14). Listening on %s, %u bytes "
                   "of internal DRAM held. This board is %s",
+             PUSH_KIND,
              s.filter, (unsigned) sizeof(s), panel_ota_mqtt_approval());
 }
 

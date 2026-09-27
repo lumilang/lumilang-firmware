@@ -38,7 +38,7 @@
   },
   ".github/workflows/build.yml::00f2dd15ec": {
    "file": ".github/workflows/build.yml",
-   "line": 1858,
+   "line": 1893,
    "lines": 14,
    "words": 157
   },
@@ -50,25 +50,25 @@
   },
   ".github/workflows/build.yml::03cbd1ddff": {
    "file": ".github/workflows/build.yml",
-   "line": 825,
+   "line": 860,
    "lines": 25,
    "words": 244
   },
   ".github/workflows/build.yml::06f0305de8": {
    "file": ".github/workflows/build.yml",
-   "line": 2226,
+   "line": 2261,
    "lines": 8,
    "words": 115
   },
   ".github/workflows/build.yml::06fab475a0": {
    "file": ".github/workflows/build.yml",
-   "line": 2088,
+   "line": 2123,
    "lines": 38,
    "words": 387
   },
   ".github/workflows/build.yml::0c870cb5b1": {
    "file": ".github/workflows/build.yml",
-   "line": 1737,
+   "line": 1772,
    "lines": 13,
    "words": 142
   },
@@ -80,7 +80,7 @@
   },
   ".github/workflows/build.yml::1b96363c27": {
    "file": ".github/workflows/build.yml",
-   "line": 3027,
+   "line": 3062,
    "lines": 18,
    "words": 167
   },
@@ -92,31 +92,31 @@
   },
   ".github/workflows/build.yml::2fca04c6b7": {
    "file": ".github/workflows/build.yml",
-   "line": 1614,
+   "line": 1649,
    "lines": 20,
    "words": 221
   },
   ".github/workflows/build.yml::36bde16dbf": {
    "file": ".github/workflows/build.yml",
-   "line": 1310,
+   "line": 1345,
    "lines": 8,
    "words": 113
   },
   ".github/workflows/build.yml::36eabd1e9d": {
    "file": ".github/workflows/build.yml",
-   "line": 2951,
+   "line": 2986,
    "lines": 25,
    "words": 237
   },
   ".github/workflows/build.yml::38bcf821c3": {
    "file": ".github/workflows/build.yml",
-   "line": 2473,
+   "line": 2508,
    "lines": 65,
    "words": 769
   },
   ".github/workflows/build.yml::3d6e854998": {
    "file": ".github/workflows/build.yml",
-   "line": 681,
+   "line": 701,
    "lines": 38,
    "words": 370
   },
@@ -128,31 +128,31 @@
   },
   ".github/workflows/build.yml::445cac2778": {
    "file": ".github/workflows/build.yml",
-   "line": 2136,
+   "line": 2171,
    "lines": 15,
    "words": 148
   },
   ".github/workflows/build.yml::4caaf4272e": {
    "file": ".github/workflows/build.yml",
-   "line": 972,
+   "line": 1007,
    "lines": 11,
    "words": 116
   },
   ".github/workflows/build.yml::4ee78dc804": {
    "file": ".github/workflows/build.yml",
-   "line": 1979,
+   "line": 2014,
    "lines": 14,
    "words": 133
   },
   ".github/workflows/build.yml::5897ec26dc": {
    "file": ".github/workflows/build.yml",
-   "line": 904,
+   "line": 939,
    "lines": 19,
    "words": 239
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 2428,
+   "line": 2463,
    "lines": 9,
    "words": 106
   },
@@ -164,25 +164,25 @@
   },
   ".github/workflows/build.yml::6b65e2db91": {
    "file": ".github/workflows/build.yml",
-   "line": 766,
+   "line": 801,
    "lines": 24,
    "words": 229
   },
   ".github/workflows/build.yml::6f04456d64": {
    "file": ".github/workflows/build.yml",
-   "line": 2992,
+   "line": 3027,
    "lines": 10,
    "words": 108
   },
   ".github/workflows/build.yml::746a4cbb18": {
    "file": ".github/workflows/build.yml",
-   "line": 1899,
+   "line": 1934,
    "lines": 18,
    "words": 179
   },
   ".github/workflows/build.yml::768b25314e": {
    "file": ".github/workflows/build.yml",
-   "line": 2888,
+   "line": 2923,
    "lines": 15,
    "words": 137
   },
@@ -194,19 +194,19 @@
   },
   ".github/workflows/build.yml::817b704559": {
    "file": ".github/workflows/build.yml",
-   "line": 1140,
+   "line": 1175,
    "lines": 11,
    "words": 121
   },
   ".github/workflows/build.yml::81b869a480": {
    "file": ".github/workflows/build.yml",
-   "line": 2357,
+   "line": 2392,
    "lines": 12,
    "words": 141
   },
   ".github/workflows/build.yml::8e8bef5a72": {
    "file": ".github/workflows/build.yml",
-   "line": 2778,
+   "line": 2813,
    "lines": 25,
    "words": 294
   },
@@ -218,25 +218,25 @@
   },
   ".github/workflows/build.yml::8ede5bc23e": {
    "file": ".github/workflows/build.yml",
-   "line": 1712,
+   "line": 1747,
    "lines": 13,
    "words": 142
   },
   ".github/workflows/build.yml::924882cf9e": {
    "file": ".github/workflows/build.yml",
-   "line": 2260,
+   "line": 2295,
    "lines": 24,
    "words": 236
   },
   ".github/workflows/build.yml::978bd26194": {
    "file": ".github/workflows/build.yml",
-   "line": 1494,
+   "line": 1529,
    "lines": 22,
    "words": 213
   },
   ".github/workflows/build.yml::9b3cd8bfc9": {
    "file": ".github/workflows/build.yml",
-   "line": 2867,
+   "line": 2902,
    "lines": 20,
    "words": 213
   },
@@ -254,13 +254,13 @@
   },
   ".github/workflows/build.yml::9d8954a7d6": {
    "file": ".github/workflows/build.yml",
-   "line": 601,
+   "line": 621,
    "lines": 59,
    "words": 541
   },
   ".github/workflows/build.yml::9eb525d054": {
    "file": ".github/workflows/build.yml",
-   "line": 2313,
+   "line": 2348,
    "lines": 41,
    "words": 432
   },
@@ -272,37 +272,37 @@
   },
   ".github/workflows/build.yml::b35a75e1bb": {
    "file": ".github/workflows/build.yml",
-   "line": 1438,
+   "line": 1473,
    "lines": 12,
    "words": 129
   },
   ".github/workflows/build.yml::b9c9a06130": {
    "file": ".github/workflows/build.yml",
-   "line": 1946,
+   "line": 1981,
    "lines": 15,
    "words": 146
   },
   ".github/workflows/build.yml::bb082fc8f7": {
    "file": ".github/workflows/build.yml",
-   "line": 755,
+   "line": 790,
    "lines": 9,
    "words": 101
   },
   ".github/workflows/build.yml::c2eaa506f7": {
    "file": ".github/workflows/build.yml",
-   "line": 2571,
+   "line": 2606,
    "lines": 14,
    "words": 181
   },
   ".github/workflows/build.yml::c4667fb213": {
    "file": ".github/workflows/build.yml",
-   "line": 809,
+   "line": 844,
    "lines": 12,
    "words": 114
   },
   ".github/workflows/build.yml::c95577957f": {
    "file": ".github/workflows/build.yml",
-   "line": 1366,
+   "line": 1401,
    "lines": 12,
    "words": 160
   },
@@ -314,19 +314,19 @@
   },
   ".github/workflows/build.yml::cbf1e28b53": {
    "file": ".github/workflows/build.yml",
-   "line": 1796,
+   "line": 1831,
    "lines": 19,
    "words": 210
   },
   ".github/workflows/build.yml::dea86aa2ab": {
    "file": ".github/workflows/build.yml",
-   "line": 1291,
+   "line": 1326,
    "lines": 8,
    "words": 109
   },
   ".github/workflows/build.yml::deb52ba411": {
    "file": ".github/workflows/build.yml",
-   "line": 1453,
+   "line": 1488,
    "lines": 32,
    "words": 332
   },
@@ -344,19 +344,19 @@
   },
   ".github/workflows/build.yml::eddf3c8d28": {
    "file": ".github/workflows/build.yml",
-   "line": 1547,
+   "line": 1582,
    "lines": 13,
    "words": 138
   },
   ".github/workflows/build.yml::f86a734b20": {
    "file": ".github/workflows/build.yml",
-   "line": 2621,
+   "line": 2656,
    "lines": 17,
    "words": 183
   },
   ".github/workflows/build.yml::fd4839730e": {
    "file": ".github/workflows/build.yml",
-   "line": 665,
+   "line": 685,
    "lines": 10,
    "words": 106
   },
@@ -1892,57 +1892,39 @@
   },
   "panel/main/panel_ota.c::14ad3be465": {
    "file": "panel/main/panel_ota.c",
-   "line": 49,
+   "line": 33,
    "lines": 8,
    "words": 104
   },
-  "panel/main/panel_ota.c::1f545b0c51": {
-   "file": "panel/main/panel_ota.c",
-   "line": 1,
-   "lines": 28,
-   "words": 227
-  },
-  "panel/main/panel_ota.c::35c452efd2": {
-   "file": "panel/main/panel_ota.c",
-   "line": 462,
-   "lines": 19,
-   "words": 199
-  },
   "panel/main/panel_ota.c::80274efb6b": {
    "file": "panel/main/panel_ota.c",
-   "line": 63,
+   "line": 47,
    "lines": 9,
    "words": 123
   },
   "panel/main/panel_ota.c::ac92f4f297": {
    "file": "panel/main/panel_ota.c",
-   "line": 81,
+   "line": 65,
    "lines": 9,
    "words": 101
   },
   "panel/main/panel_ota.c::b0278179bd": {
    "file": "panel/main/panel_ota.c",
-   "line": 154,
+   "line": 149,
    "lines": 32,
    "words": 354
   },
   "panel/main/panel_ota.c::c645240209": {
    "file": "panel/main/panel_ota.c",
-   "line": 330,
+   "line": 325,
    "lines": 13,
    "words": 128
   },
   "panel/main/panel_ota.c::fd59dd5cfc": {
    "file": "panel/main/panel_ota.c",
-   "line": 215,
+   "line": 210,
    "lines": 15,
    "words": 167
-  },
-  "panel/main/panel_ota_mqtt.c::04f65023bd": {
-   "file": "panel/main/panel_ota_mqtt.c",
-   "line": 1,
-   "lines": 80,
-   "words": 821
   },
   "panel/main/panel_ota_mqtt.c::2289590256": {
    "file": "panel/main/panel_ota_mqtt.c",
@@ -1952,31 +1934,37 @@
   },
   "panel/main/panel_ota_mqtt.c::321bd659cb": {
    "file": "panel/main/panel_ota_mqtt.c",
-   "line": 487,
+   "line": 500,
    "lines": 26,
    "words": 296
   },
   "panel/main/panel_ota_mqtt.c::350fed04a0": {
    "file": "panel/main/panel_ota_mqtt.c",
-   "line": 221,
+   "line": 227,
    "lines": 12,
    "words": 135
   },
   "panel/main/panel_ota_mqtt.c::b2391876a3": {
    "file": "panel/main/panel_ota_mqtt.c",
-   "line": 202,
+   "line": 208,
    "lines": 17,
    "words": 191
   },
+  "panel/main/panel_ota_mqtt.c::cbd4111e52": {
+   "file": "panel/main/panel_ota_mqtt.c",
+   "line": 1,
+   "lines": 80,
+   "words": 811
+  },
   "panel/main/panel_ota_mqtt.c::d23d8cf530": {
    "file": "panel/main/panel_ota_mqtt.c",
-   "line": 561,
+   "line": 574,
    "lines": 14,
    "words": 164
   },
   "panel/main/panel_ota_mqtt.c::eef1889c24": {
    "file": "panel/main/panel_ota_mqtt.c",
-   "line": 719,
+   "line": 732,
    "lines": 10,
    "words": 119
   },
@@ -2238,45 +2226,33 @@
    "lines": 32,
    "words": 348
   },
-  "panel/main/store_url.c::e0a10b4c99": {
-   "file": "panel/main/store_url.c",
-   "line": 32,
-   "lines": 10,
-   "words": 118
-  },
   "panel/main/store_url.h::155f4e5411": {
    "file": "panel/main/store_url.h",
    "line": 2,
    "lines": 14,
    "words": 132
   },
-  "panel/main/store_url.h::467f8a92d1": {
-   "file": "panel/main/store_url.h",
-   "line": 50,
-   "lines": 13,
-   "words": 153
-  },
   "panel/main/store_url.h::7ec1379f75": {
    "file": "panel/main/store_url.h",
-   "line": 98,
+   "line": 89,
    "lines": 18,
    "words": 185
   },
   "panel/main/store_url.h::97544933a4": {
    "file": "panel/main/store_url.h",
-   "line": 23,
+   "line": 24,
    "lines": 10,
    "words": 115
   },
   "panel/main/store_url.h::be0c465dd1": {
    "file": "panel/main/store_url.h",
-   "line": 85,
+   "line": 76,
    "lines": 11,
    "words": 105
   },
   "panel/main/store_url.h::dd81b0712e": {
    "file": "panel/main/store_url.h",
-   "line": 34,
+   "line": 35,
    "lines": 10,
    "words": 108
   },
@@ -6254,7 +6230,7 @@
   },
   "tools/prgate.py::43e428dcd5": {
    "file": "tools/prgate.py",
-   "line": 1200,
+   "line": 1273,
    "lines": 10,
    "words": 107
   },
@@ -6326,6 +6302,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5162,
+ "measured": 5160,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

@@ -1,30 +1,14 @@
 /* @req HW-1
  * @req OTA-1
+ * @req OTA-2
  * @req OTA-3
  * @req OTA-5
  * @req HW-21
  *
- * Pulling firmware from a web page.
- *
- * There is no update server here and no broker. A GitHub Pages site is a
- * directory of static files behind a CDN with a valid certificate, which is
- * everything an update actually needs: somewhere to put a binary, and a way
- * for a device to be sure it came from you. Nothing has to be running for a
- * panel to update, and nothing has to be paid for.
- *
- * The manifest exists so the panel can decide whether to bother. Downloading
- * two megabytes to discover it is the same two megabytes is rude on a shared
- * network and slow on a bad one.
- *
- *   firmware.json   {"version": "abc1234", "url": "panel.bin", "notes": "..."}
- *
- * `url` is resolved against the manifest's own location, so moving the whole
- * site does not mean editing the manifest.
- *
- * Rollback is the part that makes this safe to do to a panel on a wall. The
- * bootloader marks a freshly written slot pending-verify; if the new firmware
- * does not reach panel_ota_confirm() the next boot goes back to the slot that
- * worked. A bad update costs a reboot, not a trip with a USB cable.
+ * Pulling firmware from a static page: firmware.json names a version and a
+ * url resolved against the manifest's own location, so the panel downloads
+ * only a version it is not running. A new slot is on probation until
+ * panel_ota_confirm(); otherwise the next boot returns to the one that worked.
  */
 #include <string.h>
 
@@ -141,6 +125,17 @@ static void report(int pct, const char *state)
     if (s_cb) {
         s_cb(pct, state);
     }
+}
+
+/* The version last refused, so the watch does not download it again every minute. */
+static char s_refused[sizeof(((esp_app_desc_t *) 0)->version)];
+
+static void refuse(const char *version, const char *why)
+{
+    strlcpy(s_refused, version, sizeof(s_refused));
+    ESP_LOGW(TAG, "%s refused: %s - the running image and boot slot are untouched",
+             version, why);
+    report(0, why);
 }
 
 const char *panel_ota_running_version(void)
@@ -376,6 +371,7 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
     return ok;
 }
 
+/* SEC-5: in an image CI signed, esp_https_ota_finish() refuses one its key did not sign. */
 /* Downloads and installs the image the manifest names. Everything before this
  * point is deciding whether to; from here on the only outcomes are a reboot
  * into the new firmware or an untouched board. */
@@ -395,6 +391,13 @@ static void install(const char *version, const char *bin)
         report(0, "download refused");
         return;
     }
+    esp_app_desc_t img;
+    if (esp_https_ota_get_img_desc(h, &img) == ESP_OK
+        && store_version_older(img.version, panel_ota_running_version())) {
+        esp_https_ota_abort(h);
+        refuse(version, "older than the running version");
+        return;
+    }
     int total = esp_https_ota_get_image_size(h), last = -1;
     esp_err_t err;
     while ((err = esp_https_ota_perform(h)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
@@ -410,7 +413,12 @@ static void install(const char *version, const char *bin)
         report(0, "download did not finish - nothing was changed");
         return;
     }
-    if (esp_https_ota_finish(h) != ESP_OK) {
+    esp_err_t fin = esp_https_ota_finish(h);
+    if (fin == ESP_ERR_OTA_VALIDATE_FAILED) {
+        refuse(version, "not signed by this panel's key, or damaged");
+        return;
+    }
+    if (fin != ESP_OK) {
         report(0, "image rejected");
         return;
     }
@@ -459,25 +467,8 @@ static void ota_task(void *arg)
     vTaskDelete(NULL);
 }
 
-/* --------------------------------------------------------------- the watch
- *
- * A panel on a wall is not somewhere anyone goes to press a button, so it
- * checks by itself: the manifest once a minute, and if the version is not the
- * one running, it updates. Nobody is asked, because there is nobody there.
- *
- * That is only defensible because of what is underneath it. The image is
- * fetched over TLS against the certificate bundle, so a version string alone
- * cannot redirect a panel to someone else's binary; and a new image is on
- * probation until it has drawn the screen, so an update that does not work
- * undoes itself on the next boot. Take either of those away and automatic
- * updates become a way to brick a wall of panels at once - see OTA-2, which
- * says what is still missing.
- *
- * A minute is cheap: the manifest is under 200 bytes and the check costs one
- * TLS handshake. A failing network is not punished for it either - failures
- * are counted and logged on the way in and on the way out, rather than once
- * a minute forever.
- */
+/* The watch: the manifest once a minute, installed unasked when it differs;
+ * probation undoes a bad image, and an unreachable page is logged on entry and exit only. */
 static void watch_task(void *arg)
 {
     int failures = 0;
@@ -508,7 +499,7 @@ static void watch_task(void *arg)
             failures = 0;
         }
         if (!strcmp(version, panel_ota_running_version())
-            || holding(version)) {
+            || !strcmp(version, s_refused) || holding(version)) {
             panel_ota_release();
             continue;
         }

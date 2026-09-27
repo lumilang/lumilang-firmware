@@ -17,6 +17,7 @@
 /* @req PLG-5 */
 /* @req OTA-3 */
 /* @req OTA-5 */
+/* @req OTA-2 */
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -47,19 +48,9 @@
     "https://OWNER.github.io/lumilang/q3wnp/"
 #endif
 
-/* Is this a channel this panel may follow?
- *
- * Three rules, and the third is the one that is not obvious. HTTPS, because a
- * manifest fetched in the clear can be rewritten by anyone on the path and
- * OTA-2's signing does not exist yet to catch what that would install. Under
- * the store's own origin, because the whole point of a channel is that it is
- * one we publish - a panel that can be pointed anywhere by a line on a console
- * is a panel that can be pointed at somebody else's build. And no ".." in the
- * path, because a prefix check that a relative segment can walk out of is not
- * a prefix check.
- *
- * `why` is filled with a sentence for the operator on refusal. Returns false
- * and leaves `why` set, or returns true and clears it. */
+/* May this panel follow `url`? HTTPS, under the store's own origin, and no ".."
+ * (a prefix check a relative segment can climb out of is none). On refusal
+ * `why` holds a sentence for the operator; on success it is cleared. */
 bool store_url_ok(const char *url, char *why, size_t whyn);
 
 /* The set identifier out of an app version string.
@@ -114,6 +105,10 @@ bool store_app_ok(const char *manifest_app, const char *running_app);
  * existed, and refusing those would stop the fleet updating at all.
  */
 bool store_target_ok(const char *manifest_target, const char *running_target);
+
+/* Is `candidate`'s base (the dotted numbers before '+') lower than `running`'s?
+ * False when either has no numeric base: an unordered pair is not a replay. */
+bool store_version_older(const char *candidate, const char *running);
 
 /* This device's own chip, to pass as store_target_ok()'s running_target -
  * defined once here rather than at every call site. CONFIG_IDF_TARGET only

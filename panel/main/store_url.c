@@ -2,13 +2,16 @@
  * @req PLG-5
  * @req OTA-3
  * @req OTA-5
+ * @req OTA-2
  *
  * The three decisions behind following a store channel, with nothing else in
  * them. See store_url.h for why they are separated out.
  */
 #include "store_url.h"
 
+#include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 bool store_url_ok(const char *url, char *why, size_t whyn)
@@ -29,22 +32,11 @@ bool store_url_ok(const char *url, char *why, size_t whyn)
                  "updating, quietly.", (unsigned) len);
         return false;
     }
-    /* A channel's scheme must match the store's own.
-     *
-     * In the field that means https, because the origin compiled into a
-     * shipped image is https - a manifest fetched in the clear can be
-     * rewritten by anyone on the path, and there is no image signature yet to
-     * catch what that would install (OTA-2). The rule is written against the
-     * origin rather than against the literal "https" so that an image composed
-     * against a mock origin on the bench can follow it, and so that doing so
-     * requires building a different image rather than relaxing a check. An
-     * image built for the field refuses http exactly as before. */
+    /* Against the origin, not the literal "https", so a bench origin needs a different image, not a relaxed check. */
     if (strncmp(PANEL_STORE_ORIGIN, "https://", 8) == 0 &&
         strncmp(url, "https://", 8) != 0) {
         snprintf(why, whyn, "a channel must be https. A manifest fetched in "
-                 "the clear can be rewritten by anyone on the path, and there "
-                 "is no image signature yet to catch what that would install "
-                 "(OTA-2).");
+                 "the clear can be rewritten by anyone on the path.");
         return false;
     }
     if (strstr(url, "..")) {
@@ -129,4 +121,44 @@ bool store_target_ok(const char *manifest_target, const char *running_target)
         return true;    /* nothing to compare against; not a reason to refuse */
     }
     return strcmp(manifest_target, running_target) == 0;
+}
+
+/* One dotted number off the base; false at anything that is not one. */
+static bool base_num(const char **p, unsigned long *out)
+{
+    if (!isdigit((unsigned char) **p)) {
+        return false;
+    }
+    char *end;
+    *out = strtoul(*p, &end, 10);
+    *p = end;
+    return true;
+}
+
+static bool base_end(char c)
+{
+    return c == '\0' || c == '+';
+}
+
+bool store_version_older(const char *candidate, const char *running)
+{
+    if (!candidate || !running) {
+        return false;
+    }
+    const char *a = candidate, *b = running;
+    for (;;) {
+        unsigned long x, y;
+        if (!base_num(&a, &x) || !base_num(&b, &y)) {
+            return false;
+        }
+        if (x != y) {
+            return x < y;
+        }
+        if (*a == '.' && *b == '.') {
+            a++;
+            b++;
+            continue;
+        }
+        return base_end(*a) && *b == '.';
+    }
 }
