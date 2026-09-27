@@ -493,6 +493,25 @@ const xej = xOut && xmlToJson(xOut).json;
 ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.children[2]) && same(xej.classes.box, { background_color: "ok" }),
   "XML: extract a style into <classes>, and the XML still converts");
 
+/* ------------------------------------------------- formatting (WEB-14) --- */
+
+ok(served.documentFormattingProvider === true, "the server says it formats documents");
+const apply = (text, edits) => edits.reduceRight((s, e) => s.slice(0, offset(s, e.range.start)) + e.newText + s.slice(offset(s, e.range.end)), text);
+const fmtJsonText = '{"lumilang":1,"id":"f","root":{"type":"box","height":{"expr":"a*2+1"}}}';
+const fmtJson = await open(fmtJsonText);
+const jsonEdits = await ask("textDocument/formatting", fmtJson, { options: { tabSize: 2, insertSpaces: true } });
+const jsonOut = apply(fmtJsonText, jsonEdits || []);
+ok(jsonOut === '{ "lumilang": 1, "id": "f", "root": { "type": "box", "height": { "expr": "a * 2 + 1" } } }\n'
+  || jsonOut.includes('"expr": "a * 2 + 1"'), `formatting a JSON document spaces its expression (${JSON.stringify(jsonOut)})`);
+const fmtXmlText = '<lumilang id="f" version="1"><box height="{= a*2+1}" width="fill"/></lumilang>';
+const fmtXml = await openXml(fmtXmlText);
+const xmlOut = apply(fmtXmlText, await ask("textDocument/formatting", fmtXml, { options: { tabSize: 2, insertSpaces: true } }) || []);
+ok(xmlOut === '<lumilang version="1" id="f">\n  <box width="fill" height="{= a * 2 + 1}"/>\n</lumilang>\n', `formatting an XML document lays it out (${JSON.stringify(xmlOut)})`);
+const fmtDone = await openXml(xmlOut);
+ok(((await ask("textDocument/formatting", fmtDone, { options: {} })) || []).length === 0, "a formatted document gets no edit");
+const fmtBad = await openXml('<lumilang id="f"><box</lumilang>');
+ok(((await ask("textDocument/formatting", fmtBad, { options: {} })) || []).length === 0, "a document that does not parse gets no edit");
+
 conn.dispose();
 child.kill();
 console.log(fail.length ? `\n${fail.length} failure(s)` : "\nall passed");
