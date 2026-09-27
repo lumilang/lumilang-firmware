@@ -121,14 +121,7 @@ void cap_control_feed(const char *line)
     sim_control_feed(line);
 }
 
-/* What the device has left, from the core that knows. Weak for the same reason
- * as everything else here: an application that is not the panel composes this
- * capability for the registry alone and has no such numbers to give.
- *
- * A pass-through rather than an implementation, and that is the point. The
- * heap and the LVGL pool are the core's, and a plugin that
- * read them itself would need lvgl.h and esp_heap_caps.h and would be keeping
- * a second idea of what "free" means. @req DEV-12 */
+/* The core's facts; weak so an image without the panel links and says nothing. @req DEV-12 @req DEV-18 */
 __attribute__((weak)) bool ctrl_health(char *out, size_t n)
 {
     (void) out;
@@ -141,6 +134,29 @@ bool cap_control_health(char *out, size_t n)
     return out && n && ctrl_health(out, n);
 }
 
+__attribute__((weak)) bool ctrl_display(char *out, size_t n)
+{
+    (void) out;
+    (void) n;
+    return false;
+}
+
+bool cap_control_display(char *out, size_t n)
+{
+    return out && n && ctrl_display(out, n);
+}
+
+__attribute__((weak)) bool ctrl_board(char *out, size_t n)
+{
+    (void) out;
+    (void) n;
+    return false;
+}
+
+bool cap_control_board(char *out, size_t n)
+{
+    return out && n && ctrl_board(out, n);
+}
 
 /* A task's replies, on their way to two places at once.
  *

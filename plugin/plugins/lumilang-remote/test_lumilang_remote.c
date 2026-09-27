@@ -222,6 +222,9 @@ int main(void)
     hp_check(announce && strstr(announce, "\"remote\":true"),
              "mqtt-link's announce says a remote screen is composed in (was: %s)",
              announce ? announce : "(none)");
+    hp_check(announce && !strstr(announce, "\"board\"") && !strstr(announce, "\"display\""),
+             "a core that names no board or glass leaves both out (was: %s)",
+             announce ? announce : "(none)");
 
     hp_open("lumilang-remote");
     pass();

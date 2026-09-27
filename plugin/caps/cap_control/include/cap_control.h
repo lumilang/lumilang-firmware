@@ -102,6 +102,12 @@ FILE *cap_control_sink(void);
  * @req DEV-12 */
 bool cap_control_health(char *out, size_t n);
 
+/* {"w","h","dpi","shape","touch","color"}; UI task only, reads LVGL. @req DEV-18 */
+bool cap_control_display(char *out, size_t n);
+
+/* The board id the probe stored; false on the compiled-in fallback. @req DEV-18 */
+bool cap_control_board(char *out, size_t n);
+
 /* Put a line on the panel's console strip. The strip belongs to the core -
  * an app that could replace it could remove it, and NET-3 exists to stop
  * that - so this is a plugin's way to write to it, not to own it. */

@@ -29,15 +29,32 @@
 #define STAT "disp/" ID "/up/status"
 #define ANNC "disp/" ID "/up/announce"
 
-/* The panel's own health line, which only panel/main/ctrl_channel.c answers
- * for real; cap_control.c's weak one says nothing, so this stands in for it
- * and the health publish and the announce carry a version and a target
- * here rather than being asserted absent. @req DEV-12 @req DEV-18 */
+static bool says(char *out, size_t n, const char *what)
+{
+    return (size_t) snprintf(out, n, "%s", what) < n;
+}
+
+/* The panel's own health, glass and board, which only
+ * panel/main/ctrl_channel.c answers for real; cap_control.c's weak ones say
+ * nothing, so these stand in and the announce carries every field here
+ * rather than being asserted absent. @req DEV-12 @req DEV-18 */
 bool ctrl_health(char *out, size_t n);
 bool ctrl_health(char *out, size_t n)
 {
-    return snprintf(out, n, "{\"version\":\"1.2.3+abcd.ef01\",\"target\":\"host\","
-                            "\"up_ms\":1}") < (int) n;
+    return says(out, n, "{\"version\":\"1.2.3+abcd.ef01\",\"target\":\"host\",\"up_ms\":1}");
+}
+
+bool ctrl_display(char *out, size_t n);
+bool ctrl_display(char *out, size_t n)
+{
+    return says(out, n, "{\"w\":466,\"h\":466,\"dpi\":326,\"shape\":\"round\","
+                        "\"touch\":true,\"color\":\"rgb565\"}");
+}
+
+bool ctrl_board(char *out, size_t n);
+bool ctrl_board(char *out, size_t n)
+{
+    return says(out, n, "dis03024h");
 }
 
 /* What the settings sheet would show. cap_control.c is compiled into this
@@ -105,9 +122,11 @@ static void presence_published(void)
     int qos, retain;
     hp_eq_int(fake_mqtt_publish_count(), 2, "connecting publishes the announce and the status");
     hp_eq_str(or_none(fake_mqtt_published(ANNC, &qos, &retain)),
-              "{\"v\":1,\"id\":\"" ID "\",\"model\":\"host\",\"fw\":\"1.2.3+abcd.ef01\","
-              "\"lumilang\":1,\"remote\":false,\"brightness\":false}",
-              "the announce: id, chip, version, no lumilang-remote in this set");
+              "{\"v\":1,\"id\":\"" ID "\",\"model\":\"host\",\"board\":\"dis03024h\","
+              "\"fw\":\"1.2.3+abcd.ef01\",\"lumilang\":1,\"remote\":false,\"brightness\":false,"
+              "\"display\":{\"w\":466,\"h\":466,\"dpi\":326,\"shape\":\"round\","
+              "\"touch\":true,\"color\":\"rgb565\"}}",
+              "the announce: id, chip, board, version, glass, no lumilang-remote in this set");
     hp_check(qos == 1 && retain, "retained at QoS 1 (was qos %d retain %d)", qos, retain);
     hp_eq_str(fake_mqtt_last_publish_topic(), STAT, "then the status");
     hp_eq_str(fake_mqtt_last_publish_payload(), "online", "says online");

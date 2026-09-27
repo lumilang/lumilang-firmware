@@ -139,9 +139,8 @@ static char s_health[96];
 /* "disp/" + id + "/up/status": the will's topic, which esp-mqtt reads for
  * the client's whole life. @req DEV-18 */
 static char s_status[MQTT_LINK_ID_MAX + 15];
-/* What this image says of itself on every connect: the fixed text (78) plus
- * the longest id, target and version snapshot_announce() admits. @req DEV-18 */
-static char s_announce[160];
+/* Fixed text, then the longest id, target, version, board, display it admits. @req DEV-18 */
+static char s_announce[78 + 31 + 11 + 31 + 11 + 31 + 11 + 79 + 1];
 static bool s_bound;
 static bool s_connected;
 
@@ -577,21 +576,30 @@ static void health_str(const char *health, const char *key, char *out, size_t n)
     }
 }
 
-/* The announce, from the health line's version and target, the id and the
- * set. Once per start, on the UI task: cap_control_health() walks LVGL's
- * pool. `remote` says lumilang-remote is composed in, not that it is running.
- * @req DEV-18 */
+/* UI task only (both read LVGL); `remote` means composed in, not running. @req DEV-18 */
 static void snapshot_announce(void)
 {
-    char health[320], fw[32] = "", model[12] = "";
+    /* display: 79 at four-digit sizes and the longest shape a board states. */
+    char health[320], fw[32] = "", model[12] = "", board[32], display[80];
     if (cap_control_health(health, sizeof(health))) {
         health_str(health, "\"version\":\"", fw, sizeof(fw));
         health_str(health, "\"target\":\"", model, sizeof(model));
     }
+    /* A false return may leave a cut string behind. */
+    if (!cap_control_board(board, sizeof(board))) {
+        board[0] = '\0';
+    }
+    cap_control_json_safe(board, sizeof(board), board);
+    if (!cap_control_display(display, sizeof(display))) {
+        display[0] = '\0';
+    }
     int n = snprintf(s_announce, sizeof(s_announce),
-                     "{\"v\":1,\"id\":\"%s\",\"model\":\"%s\",\"fw\":\"%s\","
-                     "\"lumilang\":1,\"remote\":%s,\"brightness\":false}",
-                     s_id, model, fw, plug_find("lumilang-remote") ? "true" : "false");
+                     "{\"v\":1,\"id\":\"%s\",\"model\":\"%s\"%s%s%s,\"fw\":\"%s\","
+                     "\"lumilang\":1,\"remote\":%s,\"brightness\":false%s%s}",
+                     s_id, model, board[0] ? ",\"board\":\"" : "", board,
+                     board[0] ? "\"" : "", fw,
+                     plug_find("lumilang-remote") ? "true" : "false",
+                     display[0] ? ",\"display\":" : "", display);
     if (n < 0 || (size_t) n >= sizeof(s_announce)) {
         s_announce[0] = '\0';
     }

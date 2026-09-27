@@ -924,6 +924,47 @@ bool ctrl_health(char *out, size_t n)
     return snprintf(out + at, n - at, "}") == 1;
 }
 
+/* @req DEV-18 */
+static const char *color_name(lv_color_format_t cf)
+{
+    switch (cf) {
+    case LV_COLOR_FORMAT_RGB565:
+    case LV_COLOR_FORMAT_RGB565_SWAPPED:
+        return "rgb565";
+    case LV_COLOR_FORMAT_I1:
+        return "mono";
+    default:
+        return "other";
+    }
+}
+
+bool ctrl_display(char *out, size_t n)
+{
+    lv_display_t *d = lv_display_get_default();
+    if (!d) {
+        return false;
+    }
+    lv_indev_t *in = lv_indev_get_next(NULL);
+    while (in && lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER) {
+        in = lv_indev_get_next(in);
+    }
+    return (size_t) snprintf(out, n,
+                 "{\"w\":%d,\"h\":%d,\"dpi\":%d,\"shape\":\"%s\","
+                 "\"touch\":%s,\"color\":\"%s\"}",
+                 (int) lv_display_get_horizontal_resolution(d),
+                 (int) lv_display_get_vertical_resolution(d),
+                 lumilang_dpi(), lumilang_shape(),
+                 in ? "true" : "false",
+                 color_name(lv_display_get_color_format(d))) < n;
+}
+
+bool ctrl_board(char *out, size_t n)
+{
+    panel_config_t c;
+    return panel_config_load(&c) == ESP_OK && c.id[0] &&
+           (size_t) snprintf(out, n, "%s", c.id) < n;
+}
+
 /* The same line, said on the console whether or not anyone asked HEALTH and
  * whether or not MQTT is even composed in. @req DEV-12 @req DEV-13
  *
