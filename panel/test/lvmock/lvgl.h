@@ -188,7 +188,9 @@ typedef enum {
      * is the explicit "LVGL noticed this object was resized" a host test
      * calls, the same shape lvmock_fire_draw() already is for
      * LV_EVENT_DRAW_MAIN. */
-    LV_EVENT_SIZE_CHANGED
+    LV_EVENT_SIZE_CHANGED,
+    /* The drag gesture's (lumilang_drag.inc); nothing here fires them. */
+    LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST
 } lv_event_code_t;
 
 lv_event_code_t lv_event_get_code(lv_event_t *e);
@@ -240,6 +242,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_STATE_FOCUSED   0x0002u
 #define LV_STATE_PRESSED   0x0020u
 #define LV_STATE_DISABLED  0x0080u
+#define LV_STATE_USER_1    0x1000u
 
 #define LV_OPA_TRANSP  0
 #define LV_OPA_60      153
@@ -255,7 +258,11 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_OBJ_FLAG_SCROLL_ELASTIC  (1u << 5)
 #define LV_OBJ_FLAG_SCROLL_MOMENTUM (1u << 6)
 #define LV_OBJ_FLAG_SCROLL_ONE      (1u << 7)
-#define LV_OBJ_FLAG_SCROLL_CHAIN    (1u << 8)
+#define LV_OBJ_FLAG_SCROLL_CHAIN_HOR (1u << 8)
+#define LV_OBJ_FLAG_SCROLL_CHAIN_VER (1u << 9)
+#define LV_OBJ_FLAG_SCROLL_CHAIN    (LV_OBJ_FLAG_SCROLL_CHAIN_HOR | LV_OBJ_FLAG_SCROLL_CHAIN_VER)
+#define LV_OBJ_FLAG_PRESS_LOCK      (1u << 12)
+#define LV_OBJ_FLAG_EVENT_BUBBLE    (1u << 13)
 #define LV_OBJ_FLAG_IGNORE_LAYOUT   (1u << 10)
 #define LV_OBJ_FLAG_FLOATING        (1u << 11)
 #define LV_OBJ_FLAG_USER_1          (1u << 19)
@@ -362,6 +369,10 @@ typedef struct { int32_t x1, y1, x2, y2; } lv_area_t;
 struct lv_layer_t { lv_area_t _clip_area; };
 #define LV_MIN(a, b) ((a) < (b) ? (a) : (b))
 #define LV_MAX(a, b) ((a) > (b) ? (a) : (b))
+#define LV_ABS(x) ((x) > 0 ? (x) : -(x))
+static inline int32_t lv_area_get_width(const lv_area_t *a) { return a->x2 - a->x1 + 1; }
+static inline int32_t lv_area_get_height(const lv_area_t *a) { return a->y2 - a->y1 + 1; }
+void lv_obj_get_content_coords(const lv_obj_t *o, lv_area_t *a);
 void lv_obj_get_coords(const lv_obj_t *o, lv_area_t *coords);
 void lv_obj_invalidate_area(const lv_obj_t *o, const lv_area_t *a);
 bool lv_obj_area_is_visible(const lv_obj_t *o, lv_area_t *a);
@@ -450,6 +461,7 @@ lv_event_cb_t   lv_event_dsc_get_cb(lv_event_dsc_t *d);
 void           *lv_event_dsc_get_user_data(lv_event_dsc_t *d);
 void      *lv_event_get_target(lv_event_t *e);
 lv_obj_t  *lv_event_get_target_obj(lv_event_t *e);
+lv_obj_t  *lv_event_get_current_target_obj(lv_event_t *e);
 void      *lv_event_get_user_data(lv_event_t *e);
 
 void lv_label_set_text(lv_obj_t *o, const char *t);
@@ -526,6 +538,13 @@ int32_t lv_arc_get_value(const lv_obj_t *o);
 int32_t lv_slider_get_value(const lv_obj_t *o);
 
 lv_indev_t      *lv_indev_get_next(lv_indev_t *d);
+/* The drag gesture reads the pointer; the mock has none, so no drag runs here. */
+typedef struct { int32_t x, y; } lv_point_t;
+lv_indev_t      *lv_indev_active(void);
+lv_obj_t        *lv_indev_get_scroll_obj(const lv_indev_t *d);
+void             lv_indev_get_point(const lv_indev_t *d, lv_point_t *p);
+typedef void (*lv_async_cb_t)(void *user_data);
+int              lv_async_call(lv_async_cb_t cb, void *user_data);
 lv_indev_type_t  lv_indev_get_type(lv_indev_t *d);
 lv_indev_state_t lv_indev_get_state(lv_indev_t *d);
 void             lv_indev_set_scroll_limit(lv_indev_t *d, uint8_t px);

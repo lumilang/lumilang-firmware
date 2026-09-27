@@ -839,10 +839,10 @@ static void a_route_is_simplified_to_its_own_stroke(void)
 
 /* @req PLG-92 - a change carries its value to the plugin's second callback. */
 static const char *s_val_verb, *s_val_from;
-static int32_t s_val_value;
+static double s_val_value;
 static int s_val_calls;
 
-static void remember_value(const char *verb, const char *from, int32_t value)
+static void remember_value(const char *verb, const char *from, double value)
 {
     s_val_verb = verb; s_val_from = from; s_val_value = value; s_val_calls++;
 }
@@ -885,7 +885,7 @@ static void a_change_carries_its_value(void)
     ok_eq(s_val_calls, 1, "firing it calls the value callback once");
     ok_str(s_val_verb, "dim.set", "with the verb");
     ok_str(s_val_from, "dim", "and the node id");
-    ok_eq(s_val_value, 42, "and the slider's own value");
+    ok_eq(s_val_value == 42.0, 1, "and the slider's own value");
     lumilang_set_value_cb(NULL);
 }
 

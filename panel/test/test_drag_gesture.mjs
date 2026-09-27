@@ -1,0 +1,215 @@
+/* The drag gesture through render.wasm's resident instance: real touch
+ * samples on the real LVGL click path, a press, moves and a release a frame
+ * apart, the state re-sent every frame as the docs page sends it.
+ *
+ *   node panel/test/test_drag_gesture.mjs [render.wasm]
+ *
+ * A slider follows the finger with no report, holds a server value sent
+ * mid-drag, and reports the snapped value once on release; a vertical flick
+ * in a scroller cancels it and restores the value; a 270-degree knob maps
+ * twelve o'clock to the middle of 16-30 in 0.5 steps; a cyclic ring spun
+ * relative wraps and keeps its children's taps below the slop; `on.drag`
+ * is throttled; a grey panel tracks nothing until release; `set` writes
+ * local state on a tap. @req UI-57
+ */
+import { readFileSync, existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+if (process.argv.includes("--help") || process.argv.includes("-h")) {
+  console.log("usage: node panel/test/test_drag_gesture.mjs [render.wasm]\n"
+    + "Drives drag sequences (press, move, release, cancel) through render.wasm's resident instance.");
+  process.exit(0);
+}
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const { resident } = await import(join(ROOT, "tools", "websim", "wasi.js"));
+const wasm = resolve(process.argv[2] || join(ROOT, "tools", "wasmsim", "build", "render.wasm"));
+if (!existsSync(wasm)) {
+  console.error(`test_drag: no renderer at ${wasm}\n  build one: python3 tools/wasmsim/wasmsim.py build`);
+  process.exit(2);
+}
+const module = await WebAssembly.compile(readFileSync(wasm));
+const enc = new TextEncoder();
+const fail = [];
+const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fail.push(what); };
+const lines = (out, tag) => out.split("\n").filter((l) => l.startsWith(`${tag} `)).map((l) => JSON.parse(l.slice(tag.length + 1)));
+
+/* One resident panel showing `doc`; `frame()` is one call, `touch` a sample. */
+async function panel(doc, display = "colour") {
+  const inst = await resident(module, { env: ["LUMILANG_THEME=hearth-dark", `LUMILANG_THEME_DISPLAY=${display}`], files: new Map() });
+  let state = "{}";
+  const frame = (tick, touch, resume = true) => {
+    const argv = ["--size", "320x240", "--dpi", "150", "--shape", "rect", "--nav", "gesture", "--scale", "1",
+      "--tick", String(tick), "--seed", "1", "--doc", "/doc.lumi.json", "--state", state, "--raw", "/f"];
+    if (resume) argv.push("--resume");
+    if (touch) argv.push("--touch", touch);
+    inst.files.set("doc.lumi.json", enc.encode(JSON.stringify(doc)));
+    inst.files.set("cmd", enc.encode(argv.join("\0")));
+    const out = String(inst.call().stdout ?? "");
+    return { out, w: Object.fromEntries(lines(out, "@@W").map((x) => [x.name, x])), fev: lines(out, "@@FEV") };
+  };
+  return { frame, setState: (s) => { state = JSON.stringify(s); } };
+}
+
+const SLIDER = (extra = {}) => ({
+  type: "box", id: "vol", width: 200, height: 40, padding: 0,
+  style: { background_color: "surface_2" },
+  drag: { x: { set: "vol", min: 0, max: 100, step: 1 } }, on: { drag_end: "vol.set", ...extra },
+  children: [
+    { type: "box", id: "fill", height: "fill", width: { expr: "vol * 1%" }, style: { background_color: "accent" } },
+    { type: "box", id: "thumb", width: 10, height: 10, at: { x: { expr: "vol" }, y: 50 } }] });
+const doc = (root) => ({ lumilang: 1, id: "drag", root });
+
+/* A press at `x`% of the track, a walk to `to`%, and a release. */
+function stroke(p, box, from, to, { steps = 4, ms = 50, before } = {}) {
+  const y = Math.round(box.y + box.h / 2);
+  const px = (pct) => `${Math.round(box.x + (box.w - 1) * pct / 100)},${y}`;
+  const out = [p.frame(ms, `${px(from)},1`)];
+  for (let i = 1; i <= steps; i++) out.push(p.frame(ms, `${px(from + (to - from) * i / steps)},1`));
+  if (before) before();
+  out.push(p.frame(ms, `${px(to)},1`));
+  out.push(p.frame(ms, `${px(to)},0`));
+  return out;
+}
+
+async function slider() {
+  const p = await panel(doc({ type: "col", padding: 20, children: [SLIDER()] }));
+  p.setState({ vol: 10 });
+  const box = p.frame(1000, null, false).w.vol;
+  check(box.gesture === "exclude", `a drag node claims its rectangle from the gesture strips (${box.gesture})`);
+  const f = stroke(p, box, 25, 75, { before: () => p.setState({ vol: 90 }) });
+  check(Math.abs(f[0].w.fill.w - 50) <= 2 && f[0].fev.length === 0, `a press at 25% puts the fill at a quarter, with no report (fill ${f[0].w.fill.w})`);
+  const mid = f[2];
+  check(Math.abs(mid.w.fill.w - 100) <= 2, `the fill follows the finger mid-drag (fill ${mid.w.fill.w}, want 100)`);
+  check((mid.w.thumb.state || []).includes("dragging") && !(f[f.length - 1].w.thumb.state || []).includes("dragging"),
+    `the thumb inside the drag is \`dragging\` while the finger moves it, and not after (${JSON.stringify(mid.w.thumb.state)})`);
+  const held = f[f.length - 2];
+  check(Math.abs(held.w.fill.w - 150) <= 2, `a server value sent mid-drag is held back (fill ${held.w.fill.w}, want 150, server said 90)`);
+  const reports = f.flatMap((x) => x.fev);
+  check(reports.length === 1 && reports[0].verb === "vol.set" && reports[0].from === "vol" && reports[0].value === 75,
+    `release reports the snapped value once, from its key (${JSON.stringify(reports)})`);
+  check(Math.abs(f[f.length - 1].w.fill.w - 150) <= 2, "released, the local value stays");
+  p.setState({ vol: 75 });
+  check(Math.abs(p.frame(50).w.fill.w - 150) <= 2, "the server's echo changes nothing on the glass");
+  p.setState({ vol: 30 });
+  check(Math.abs(p.frame(50).w.fill.w - 60) <= 2, "a later server value shows again");
+}
+
+async function cancel() {
+  const tall = Array.from({ length: 6 }, (_, i) => ({ type: "box", id: `pad${i}`, height: 80 }));
+  const p = await panel(doc({ type: "col", id: "page", scroll: "y", height: "fill", padding: 20, children: [SLIDER({ drag_cancel: "vol.cancel" }), ...tall] }));
+  p.setState({ vol: 40 });
+  const box = p.frame(1000, null, false).w.vol;
+  const x = Math.round(box.x + box.w * 0.6), y = Math.round(box.y + box.h / 2);
+  const out = [p.frame(50, `${x},${y},1`)];
+  check(Math.abs(out[0].w.fill.w - 80) <= 2, `in a scroller an absolute press waits for the slop (fill ${out[0].w.fill.w}, want 80)`);
+  for (let i = 1; i <= 6; i++) out.push(p.frame(50, `${x},${y - i * 12},1`));
+  out.push(p.frame(50, `${x},${y - 72},0`));
+  const cancels = out.flatMap((f) => f.fev).filter((e) => e.verb === "vol.cancel");
+  const ends = out.flatMap((f) => f.fev).filter((e) => e.verb === "vol.set");
+  check(cancels.length === 1 && cancels[0].value === 40 && ends.length === 0,
+    `a vertical flick scrolls the page, cancels the drag and restores 40 (${JSON.stringify(out.flatMap((f) => f.fev))})`);
+  check(Math.abs(out[out.length - 1].w.fill.w - 80) <= 2, "and the fill is back where it was");
+}
+
+async function knob() {
+  const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
+    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.5, min_angle: 135, max_angle: 45 } }, on: { drag_end: "heat.setpoint" },
+    children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] },
+      { type: "box", id: "dot", width: 8, height: 8, at: { radius: 42, angle: { expr: "135 + (sp - 16) / 14 * 270" } } }] };
+  const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
+  p.setState({ sp: 20 });
+  const b = p.frame(1000, null, false).w.sp;
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  const at = (deg, r = 60) => `${Math.round(cx + r * Math.cos(deg * Math.PI / 180))},${Math.round(cy + r * Math.sin(deg * Math.PI / 180))}`;
+  const f1 = p.frame(50, `${at(270)},1`);
+  check(f1.w.sp_txt.text === "23", `a press at twelve o'clock reads the middle of 16-30 (label ${f1.w.sp_txt.text})`);
+  p.frame(50, `${at(0)},1`);
+  p.frame(50, `${at(30)},1`);
+  const f2 = p.frame(50, `${at(60)},1`);
+  const f3 = p.frame(50, `${at(90)},1`);
+  check(f2.w.sp_txt.text === f3.w.sp_txt.text && Number(f3.w.sp_txt.text) > 29.5,
+    `a finger going on into the gap stays at max (${f2.w.sp_txt.text}, ${f3.w.sp_txt.text})`);
+  const end = p.frame(50, `${at(90)},0`).fev;
+  check(end.length === 1 && end[0].value === 30, `release snaps and reports 30 (${JSON.stringify(end)})`);
+  const g = p.frame(50, `${at(200)},1`);
+  const v = Number(g.w.sp_txt.text);
+  const up = p.frame(50, `${at(200)},0`).fev;
+  check(up.length === 1 && up[0].value === Math.round(v * 2) / 2 && up[0].value * 2 === Math.round(up[0].value * 2),
+    `a release snaps to 0.5 steps (${v} -> ${JSON.stringify(up)})`);
+  const dead = p.frame(50, `${Math.round(cx + 3)},${Math.round(cy)},1`);
+  check(dead.w.sp_txt.text === String(up[0].value), `a press in the dead zone changes nothing (${dead.w.sp_txt.text})`);
+  p.frame(50, `${Math.round(cx + 3)},${Math.round(cy)},0`);
+}
+
+async function ring() {
+  const apps = ["a", "b", "c", "d"];
+  const r = { type: "box", id: "ring", width: 200, height: 200, padding: 0,
+    drag: { mode: "relative", angle: { set: "spin", min: 0, max: 360, step: 90, cyclic: true } },
+    children: [{ type: "repeat", count: 4, binding: { verb: { $: "verbs" } }, children: [
+      { type: "box", id: "app", width: 30, height: 30, style: { background_color: "accent" },
+        on: { tap: { emit: { $: "verb" } } }, at: { radius: 40, angle: { expr: "i * 90 + spin" } } }] }] };
+  const p = await panel(doc({ type: "col", padding: 10, children: [r] }));
+  p.setState({ spin: 0, verbs: apps.map((a) => `app.${a}`) });
+  const w0 = p.frame(1000, null, false).w;
+  const a0 = w0.app_0, c = w0.ring;
+  const tap = `${Math.round(a0.x + a0.w / 2)},${Math.round(a0.y + a0.h / 2)}`;
+  p.frame(50, `${tap},1`);
+  const t = p.frame(120, `${tap},0`).fev;
+  check(t.length === 1 && t[0].verb === "app.a", `a child's tap below the slop is its tap (${JSON.stringify(t)})`);
+  const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+  const at = (deg) => `${Math.round(cx + 80 * Math.cos(deg * Math.PI / 180))},${Math.round(cy + 80 * Math.sin(deg * Math.PI / 180))}`;
+  const out = [p.frame(50, `${at(0)},1`)];
+  for (const d of [20, 40, 60, 80, 100]) out.push(p.frame(50, `${at(d)},1`));
+  const mid = out[out.length - 1].w.app_0;
+  out.push(p.frame(50, `${at(100)},0`));
+  const settled = p.frame(1000).w.app_0;
+  const taps = out.flatMap((f) => f.fev);
+  check(taps.length === 0, `a spin is not a tap on the child it started on (${JSON.stringify(taps)})`);
+  const angOf = (w) => (Math.atan2(w.y + w.h / 2 - cy, w.x + w.w / 2 - cx) * 180 / Math.PI + 360) % 360;
+  check(Math.abs(angOf(mid) - 100) < 4, `the ring turns with the finger (app_0 at ${angOf(mid).toFixed(1)}, want 100)`);
+  const ang = angOf(settled);
+  check(Math.abs(ang - 90) < 3, `released at 100 degrees, the ring snaps to the 90-degree step (app_0 at ${ang.toFixed(1)})`);
+  const again = `${Math.round(settled.x + settled.w / 2)},${Math.round(settled.y + settled.h / 2)}`;
+  p.frame(50, `${again},1`);
+  const t2 = p.frame(120, `${again},0`).fev;
+  check(t2.length === 1 && t2[0].verb === "app.a", `the next tap after a spin is a tap again (${JSON.stringify(t2)})`);
+  p.setState({ spin: 0, verbs: apps.map((a) => `app.${a}`) });
+  const kept = p.frame(50).w.app_0;
+  check(Math.abs(kept.x - settled.x) <= 1, "a purely local spin survives a state re-sent unchanged");
+}
+
+async function throttle() {
+  const p = await panel(doc({ type: "col", padding: 20, children: [SLIDER({ drag: "vol.preview" })] }));
+  p.setState({ vol: 0 });
+  const box = p.frame(1000, null, false).w.vol;
+  const f = stroke(p, box, 10, 90, { steps: 16, ms: 50 });
+  const previews = f.flatMap((x) => x.fev).filter((e) => e.verb === "vol.preview");
+  check(previews.length >= 2 && previews.length <= 5, `on.drag over ~850 ms of travel is throttled to 250 ms (${previews.length} reports)`);
+}
+
+async function grey() {
+  const p = await panel(doc({ type: "col", padding: 20, children: [SLIDER()] }), "grey");
+  p.setState({ vol: 10 });
+  const box = p.frame(1000, null, false).w.vol;
+  const f = stroke(p, box, 20, 80);
+  check(Math.abs(f[2].w.fill.w - 20) <= 2, `a grey panel does not track live (fill ${f[2].w.fill.w}, want 20)`);
+  check(Math.abs(f[f.length - 1].w.fill.w - 160) <= 2, `and writes once on release (fill ${f[f.length - 1].w.fill.w})`);
+}
+
+async function setAction() {
+  const p = await panel(doc({ type: "col", padding: 20, children: [
+    { type: "box", id: "go", width: 60, height: 40, on: { tap: { set: { mode_n: 3 } } } },
+    { type: "label", id: "shown", text: { $: "mode_n" } }] }));
+  p.setState({ mode_n: 1 });
+  const b = p.frame(1000, null, false).w.go;
+  const c = `${Math.round(b.x + b.w / 2)},${Math.round(b.y + b.h / 2)}`;
+  p.frame(50, `${c},1`);
+  const f = p.frame(120, `${c},0`);
+  const after = p.frame(50);
+  check(after.w.shown.text === "3" && f.fev.length === 0, `a tap's set writes local state with no report (label ${after.w.shown.text})`);
+}
+
+for (const t of [slider, cancel, knob, ring, throttle, grey, setAction]) await t();
+console.log(`UI-57 drag: ${fail.length} failure(s)`);
+process.exit(fail.length ? 1 : 0);

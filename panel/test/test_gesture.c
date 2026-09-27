@@ -583,13 +583,19 @@ static void exclusion_is_bounded(void)
     ok(stroke(&g, 318, 120, -100, 0, 10, 20, true) == GEST_PHASE_IDLE,
        "and the right edge");
 
-    /* It may not have the ones that are the way out. This is the bound, and it
-     * is the difference between an app that is inconvenient and an app that
-     * can trap somebody in front of a wall panel. */
+    /* And the bottom, over its own rectangle (UI-57): a level or an XY pad on
+     * the bottom edge keeps its low end, and home stays in the settings sheet. */
     gest_init(&g, &BENCH);
-    ok(stroke(&g, 160, 238, 0, -100, 10, 20, true) == GEST_PHASE_COMMIT,
-       "an app may not take the bottom edge - home still fires");
-    ok(gest_action(&g) == GEST_HOME, "and it is still home");
+    ok(stroke(&g, 160, 238, 0, -100, 10, 20, true) == GEST_PHASE_IDLE,
+       "a node that claimed the bottom edge keeps its drag");
+
+    /* It may not have settings, the way out that is always there. This is the
+     * bound, and it is the difference between an app that is inconvenient and
+     * an app that can trap somebody in front of a wall panel. */
+    gest_init(&g, &BENCH);
+    ok(stroke(&g, 160, 238, 0, -100, 10, 20, false) == GEST_PHASE_COMMIT,
+       "unclaimed, the bottom edge is home");
+    ok(gest_action(&g) == GEST_HOME, "and it is home");
 
     gest_init(&g, &BENCH);
     ok(stroke(&g, 160, 2, 0, 100, 10, 20, true) == GEST_PHASE_COMMIT,

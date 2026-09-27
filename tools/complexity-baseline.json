@@ -165,7 +165,7 @@
    67
   ],
   "panel/main/gesture.c::gest_feed": [
-   17,
+   16,
    97
   ],
   "panel/main/main.c::app_main": [
@@ -765,6 +765,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 7081,
+ "measured": 7194,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

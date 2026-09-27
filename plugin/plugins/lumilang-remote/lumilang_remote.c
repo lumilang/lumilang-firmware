@@ -278,12 +278,13 @@ static void tick(void)
     }
 }
 
-static void emit(const char *verb, const char *value)
+static void emit(const char *verb, const char *from, const char *value)
 {
-    char v[64], json[192];
+    char v[64], f[40], json[256];
     cap_control_json_safe(v, sizeof(v), verb);
-    int n = snprintf(json, sizeof(json), "{\"doc\":\"%s\",\"v\":\"%s\"%s%s",
-                     s_id, v, value ? ",\"value\":" : "", value ? value : "");
+    cap_control_json_safe(f, sizeof(f), from ? from : "");
+    int n = snprintf(json, sizeof(json), "{\"doc\":\"%s\",\"v\":\"%s\"", s_id, v);
+    if (value) n += snprintf(json + n, sizeof(json) - n, ",\"from\":\"%s\",\"value\":%s", f, value);
     if (s_dropped) {
         n += snprintf(json + n, sizeof(json) - n, ",\"dropped\":%u", s_dropped);
     }
@@ -297,14 +298,14 @@ static void emit(const char *verb, const char *value)
 
 static void event(const char *verb)
 {
-    emit(verb, NULL);
+    emit(verb, NULL, NULL);
 }
 
-static void event_value(const char *verb, int32_t value)
+static void event_value(const char *verb, const char *from, double value)
 {
-    char num[16];
-    snprintf(num, sizeof(num), "%ld", (long) value);
-    emit(verb, num);
+    char num[24];
+    snprintf(num, sizeof(num), "%.6g", value);
+    emit(verb, from, num);
 }
 
 static esp_err_t init(void)

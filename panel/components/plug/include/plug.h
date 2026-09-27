@@ -56,8 +56,9 @@ typedef struct {
      * NULL for a plugin that composes no such control, which is every plugin
      * today (designated initializers, so none needed a source change). A
      * plugin defines what a drag drives - which sibling, what geometry, how
-     * it moves - through the document it composes. @req PLG-92 */
-    void (*event_value)(const char *verb, int32_t value);
+     * it moves - through the document it composes. `from` names what
+     * moved: the node's id, or the state key a drag wrote. @req PLG-92 */
+    void (*event_value)(const char *verb, const char *from, double value);
 
     /* Teardown, when the plugin's view is replaced. Present so a plugin that
      * holds a socket has somewhere to close it. */
@@ -177,7 +178,7 @@ const plug_entry_t *plug_next_app(void);
 void plug_dispatch(const char *verb);
 /* The same routing, to `event_value`; a no-op when the active plugin left it
  * NULL. @req PLG-92 */
-void plug_dispatch_value(const char *verb, int32_t value);
+void plug_dispatch_value(const char *verb, const char *from, double value);
 
 /* ---------------------------------------------------------------- rendering
  *

@@ -377,11 +377,11 @@ gest_phase_t gest_feed(gest_t *g, int32_t x, int32_t y, bool pressed,
         vel_push(g, 0, ms);
         g->edge   = gest_edge_at(g, x, y);
         /* The bound on exclusion, and it is deliberately here rather than in
-         * the caller: an app may claim back the strips that carry `back`,
-         * because back has the double-gesture fallback that reaches the
-         * runtime whatever the app does. It may not claim back the strips that
-         * carry `home` and `settings`. Those are the escapes. */
-        if (excluded && (g->edge == GEST_EDGE_LEFT || g->edge == GEST_EDGE_RIGHT)) {
+         * the caller: an app may claim back the side strips (back has the
+         * double-gesture fallback) and the bottom one (home stays in the
+         * settings sheet), over its own rectangle. Never the top: settings is
+         * the escape that is always there. @req UI-57 */
+        if (excluded && g->edge != GEST_EDGE_TOP) {
             g->edge = GEST_EDGE_NONE;
         }
         g->phase = (g->edge == GEST_EDGE_NONE) ? GEST_PHASE_IDLE : GEST_PHASE_WATCH;

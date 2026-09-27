@@ -740,6 +740,13 @@ bool lv_obj_remove_event_cb(lv_obj_t *o, lv_event_cb_t cb)
 
 uint32_t lv_obj_get_event_count(lv_obj_t *o) { return o ? o->n_ev : 0; }
 
+void lv_obj_get_content_coords(const lv_obj_t *o, lv_area_t *a) { lv_obj_get_coords(o, a); }
+lv_indev_t *lv_indev_active(void) { return NULL; }
+lv_obj_t *lv_indev_get_scroll_obj(const lv_indev_t *d) { (void) d; return NULL; }
+void lv_indev_get_point(const lv_indev_t *d, lv_point_t *p) { (void) d; p->x = p->y = 0; }
+/* Run at once: nothing in the mock is mid-event when this is called. */
+int lv_async_call(lv_async_cb_t cb, void *user_data) { cb(user_data); return 0; }
+
 lv_event_dsc_t *lv_obj_get_event_dsc(lv_obj_t *o, uint32_t i)
 {
     if (!o || i >= o->n_ev) return NULL;
@@ -758,6 +765,7 @@ lv_event_t *lv_mock_event(lv_obj_t *target, void *user_data, lv_event_code_t cod
     return &ev;
 }
 lv_obj_t *lv_event_get_target_obj(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->target : NULL; }
+lv_obj_t *lv_event_get_current_target_obj(lv_event_t *e) { return lv_event_get_target_obj(e); }
 void     *lv_event_get_user_data(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->user_data : NULL; }
 lv_layer_t *lv_event_get_layer(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->layer : NULL; }
 lv_event_code_t lv_event_get_code(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->code : LV_EVENT_ALL; }

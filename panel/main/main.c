@@ -74,7 +74,7 @@ __attribute__((weak)) void cap_store_provide(
  * screen. The renderer stays ignorant of plugins and the plugin stays ignorant
  * of the renderer, which is the only reason either can be tested alone. */
 static void on_emit(const char *verb, const char *from);
-static void on_emit_value(const char *verb, const char *from, int32_t value);
+static void on_emit_value(const char *verb, const char *from, double value);
 static void theme_for_glass(void);
 
 /* What the renderer needs from the panel once the display is up. */
@@ -86,11 +86,10 @@ static void lumilang_hooks(void)
 }
 
 /* A system verb never carries a value a plugin should see. @req PLG-92 */
-static void on_emit_value(const char *verb, const char *from, int32_t value)
+static void on_emit_value(const char *verb, const char *from, double value)
 {
-    (void) from;
     if (!verb || !strncmp(verb, "sys.", 4)) return;
-    plug_dispatch_value(verb, value);
+    plug_dispatch_value(verb, from, value);
 }
 
 /* An EPD refresh holds BUSY for seconds (HW-23): the grey class snaps every
