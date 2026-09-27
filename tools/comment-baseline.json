@@ -38,343 +38,337 @@
   },
   ".github/workflows/build.yml::00f2dd15ec": {
    "file": ".github/workflows/build.yml",
-   "line": 1861,
+   "line": 1857,
    "lines": 14,
    "words": 157
   },
   ".github/workflows/build.yml::010fa51272": {
    "file": ".github/workflows/build.yml",
-   "line": 490,
+   "line": 467,
    "lines": 21,
    "words": 231
   },
   ".github/workflows/build.yml::03cbd1ddff": {
    "file": ".github/workflows/build.yml",
-   "line": 828,
+   "line": 804,
    "lines": 25,
    "words": 244
   },
   ".github/workflows/build.yml::06f0305de8": {
    "file": ".github/workflows/build.yml",
-   "line": 2229,
+   "line": 2249,
    "lines": 8,
    "words": 115
   },
   ".github/workflows/build.yml::06fab475a0": {
    "file": ".github/workflows/build.yml",
-   "line": 2091,
+   "line": 2092,
    "lines": 38,
    "words": 387
   },
   ".github/workflows/build.yml::0c870cb5b1": {
    "file": ".github/workflows/build.yml",
-   "line": 1740,
+   "line": 1736,
    "lines": 13,
    "words": 142
   },
   ".github/workflows/build.yml::144e914255": {
    "file": ".github/workflows/build.yml",
-   "line": 121,
+   "line": 96,
    "lines": 18,
    "words": 181
   },
   ".github/workflows/build.yml::1b96363c27": {
    "file": ".github/workflows/build.yml",
-   "line": 3030,
+   "line": 3061,
    "lines": 18,
    "words": 167
   },
   ".github/workflows/build.yml::1da3d9a121": {
    "file": ".github/workflows/build.yml",
-   "line": 460,
+   "line": 436,
    "lines": 8,
    "words": 106
   },
   ".github/workflows/build.yml::2fca04c6b7": {
    "file": ".github/workflows/build.yml",
-   "line": 1617,
+   "line": 1613,
    "lines": 20,
    "words": 221
   },
   ".github/workflows/build.yml::36bde16dbf": {
    "file": ".github/workflows/build.yml",
-   "line": 1313,
+   "line": 1291,
    "lines": 8,
    "words": 113
   },
   ".github/workflows/build.yml::36eabd1e9d": {
    "file": ".github/workflows/build.yml",
-   "line": 2954,
+   "line": 2985,
    "lines": 25,
    "words": 237
   },
   ".github/workflows/build.yml::38bcf821c3": {
    "file": ".github/workflows/build.yml",
-   "line": 2476,
+   "line": 2505,
    "lines": 65,
    "words": 769
   },
   ".github/workflows/build.yml::3d6e854998": {
    "file": ".github/workflows/build.yml",
-   "line": 684,
+   "line": 660,
    "lines": 38,
    "words": 370
   },
   ".github/workflows/build.yml::4385eb86c1": {
    "file": ".github/workflows/build.yml",
-   "line": 140,
+   "line": 116,
    "lines": 30,
    "words": 352
   },
   ".github/workflows/build.yml::445cac2778": {
    "file": ".github/workflows/build.yml",
-   "line": 2139,
+   "line": 2140,
    "lines": 15,
    "words": 148
   },
   ".github/workflows/build.yml::4caaf4272e": {
    "file": ".github/workflows/build.yml",
-   "line": 975,
+   "line": 952,
    "lines": 11,
    "words": 116
   },
   ".github/workflows/build.yml::4ee78dc804": {
    "file": ".github/workflows/build.yml",
-   "line": 1982,
+   "line": 1978,
    "lines": 14,
    "words": 133
   },
   ".github/workflows/build.yml::5897ec26dc": {
    "file": ".github/workflows/build.yml",
-   "line": 907,
+   "line": 884,
    "lines": 19,
    "words": 239
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 2431,
+   "line": 2460,
    "lines": 9,
    "words": 106
   },
   ".github/workflows/build.yml::66b638db75": {
    "file": ".github/workflows/build.yml",
-   "line": 398,
+   "line": 374,
    "lines": 23,
    "words": 289
   },
   ".github/workflows/build.yml::6b65e2db91": {
    "file": ".github/workflows/build.yml",
-   "line": 769,
+   "line": 745,
    "lines": 24,
    "words": 229
   },
   ".github/workflows/build.yml::6f04456d64": {
    "file": ".github/workflows/build.yml",
-   "line": 2995,
+   "line": 3026,
    "lines": 10,
    "words": 108
   },
   ".github/workflows/build.yml::746a4cbb18": {
    "file": ".github/workflows/build.yml",
-   "line": 1902,
+   "line": 1898,
    "lines": 18,
    "words": 179
   },
   ".github/workflows/build.yml::768b25314e": {
    "file": ".github/workflows/build.yml",
-   "line": 2891,
+   "line": 2922,
    "lines": 15,
    "words": 137
   },
   ".github/workflows/build.yml::79863e0ac9": {
    "file": ".github/workflows/build.yml",
-   "line": 357,
+   "line": 333,
    "lines": 9,
    "words": 102
   },
   ".github/workflows/build.yml::817b704559": {
    "file": ".github/workflows/build.yml",
-   "line": 1143,
+   "line": 1120,
    "lines": 11,
    "words": 121
   },
   ".github/workflows/build.yml::81b869a480": {
    "file": ".github/workflows/build.yml",
-   "line": 2360,
+   "line": 2389,
    "lines": 12,
    "words": 141
   },
   ".github/workflows/build.yml::8e8bef5a72": {
    "file": ".github/workflows/build.yml",
-   "line": 2781,
+   "line": 2811,
    "lines": 25,
    "words": 294
   },
   ".github/workflows/build.yml::8e8f38b7c0": {
    "file": ".github/workflows/build.yml",
-   "line": 246,
+   "line": 222,
    "lines": 39,
    "words": 418
   },
   ".github/workflows/build.yml::8ede5bc23e": {
    "file": ".github/workflows/build.yml",
-   "line": 1715,
+   "line": 1711,
    "lines": 13,
    "words": 142
   },
   ".github/workflows/build.yml::924882cf9e": {
    "file": ".github/workflows/build.yml",
-   "line": 2263,
+   "line": 2283,
    "lines": 24,
    "words": 236
   },
   ".github/workflows/build.yml::978bd26194": {
    "file": ".github/workflows/build.yml",
-   "line": 1497,
+   "line": 1478,
    "lines": 22,
    "words": 213
   },
   ".github/workflows/build.yml::9b3cd8bfc9": {
    "file": ".github/workflows/build.yml",
-   "line": 2870,
+   "line": 2901,
    "lines": 20,
    "words": 213
   },
   ".github/workflows/build.yml::9bb7c29840": {
    "file": ".github/workflows/build.yml",
-   "line": 208,
+   "line": 184,
    "lines": 22,
    "words": 256
   },
   ".github/workflows/build.yml::9bcbe44bad": {
    "file": ".github/workflows/build.yml",
-   "line": 319,
+   "line": 295,
    "lines": 13,
    "words": 133
   },
   ".github/workflows/build.yml::9d8954a7d6": {
    "file": ".github/workflows/build.yml",
-   "line": 601,
+   "line": 578,
    "lines": 59,
    "words": 541
   },
   ".github/workflows/build.yml::9eb525d054": {
    "file": ".github/workflows/build.yml",
-   "line": 2316,
+   "line": 2344,
    "lines": 41,
    "words": 432
   },
   ".github/workflows/build.yml::a52174aef6": {
    "file": ".github/workflows/build.yml",
-   "line": 295,
+   "line": 271,
    "lines": 21,
    "words": 228
   },
   ".github/workflows/build.yml::b35a75e1bb": {
    "file": ".github/workflows/build.yml",
-   "line": 1441,
+   "line": 1419,
    "lines": 12,
    "words": 129
   },
   ".github/workflows/build.yml::b9c9a06130": {
    "file": ".github/workflows/build.yml",
-   "line": 1949,
+   "line": 1945,
    "lines": 15,
    "words": 146
   },
   ".github/workflows/build.yml::bb082fc8f7": {
    "file": ".github/workflows/build.yml",
-   "line": 758,
+   "line": 734,
    "lines": 9,
    "words": 101
   },
   ".github/workflows/build.yml::c2eaa506f7": {
    "file": ".github/workflows/build.yml",
-   "line": 2574,
+   "line": 2604,
    "lines": 14,
    "words": 181
   },
   ".github/workflows/build.yml::c4667fb213": {
    "file": ".github/workflows/build.yml",
-   "line": 812,
+   "line": 788,
    "lines": 12,
    "words": 114
   },
   ".github/workflows/build.yml::c95577957f": {
    "file": ".github/workflows/build.yml",
-   "line": 1369,
+   "line": 1347,
    "lines": 12,
    "words": 160
   },
   ".github/workflows/build.yml::ca86f03c77": {
    "file": ".github/workflows/build.yml",
-   "line": 82,
+   "line": 57,
    "lines": 17,
    "words": 172
   },
   ".github/workflows/build.yml::cbf1e28b53": {
    "file": ".github/workflows/build.yml",
-   "line": 1799,
+   "line": 1795,
    "lines": 19,
    "words": 210
   },
   ".github/workflows/build.yml::dea86aa2ab": {
    "file": ".github/workflows/build.yml",
-   "line": 1294,
+   "line": 1272,
    "lines": 8,
    "words": 109
   },
   ".github/workflows/build.yml::deb52ba411": {
    "file": ".github/workflows/build.yml",
-   "line": 1456,
+   "line": 1434,
    "lines": 32,
    "words": 332
   },
   ".github/workflows/build.yml::e5c2a506da": {
    "file": ".github/workflows/build.yml",
-   "line": 344,
+   "line": 320,
    "lines": 11,
    "words": 137
   },
   ".github/workflows/build.yml::ed788d65f7": {
    "file": ".github/workflows/build.yml",
-   "line": 422,
+   "line": 398,
    "lines": 10,
    "words": 133
   },
   ".github/workflows/build.yml::eddf3c8d28": {
    "file": ".github/workflows/build.yml",
-   "line": 1550,
+   "line": 1546,
    "lines": 13,
    "words": 138
   },
   ".github/workflows/build.yml::f86a734b20": {
    "file": ".github/workflows/build.yml",
-   "line": 2624,
+   "line": 2654,
    "lines": 17,
    "words": 183
   },
   ".github/workflows/build.yml::fd4839730e": {
    "file": ".github/workflows/build.yml",
-   "line": 665,
+   "line": 641,
    "lines": 10,
    "words": 106
   },
-  ".github/workflows/build.yml::fd58246008": {
-   "file": ".github/workflows/build.yml",
-   "line": 23,
-   "lines": 35,
-   "words": 291
-  },
   ".github/workflows/build.yml::fe971d995f": {
    "file": ".github/workflows/build.yml",
-   "line": 369,
+   "line": 345,
    "lines": 22,
    "words": 234
   },
   ".github/workflows/fuzz.yml::87eda30f22": {
    "file": ".github/workflows/fuzz.yml",
-   "line": 94,
+   "line": 96,
    "lines": 20,
    "words": 231
   },
@@ -704,7 +698,7 @@
   },
   "k8s/ci-runners/fuzz-runner.yml::0145c396bd": {
    "file": "k8s/ci-runners/fuzz-runner.yml",
-   "line": 158,
+   "line": 162,
    "lines": 13,
    "words": 136
   },
@@ -716,7 +710,7 @@
   },
   "k8s/ci-runners/fuzz-runner.yml::ee4a201072": {
    "file": "k8s/ci-runners/fuzz-runner.yml",
-   "line": 128,
+   "line": 132,
    "lines": 26,
    "words": 206
   },
@@ -788,13 +782,13 @@
   },
   "k8s/esp32-lab/lab-template.yml::2c28b33fdd": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 878,
+   "line": 886,
    "lines": 11,
    "words": 121
   },
   "k8s/esp32-lab/lab-template.yml::35d3e46b6a": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 752,
+   "line": 759,
    "lines": 20,
    "words": 200
   },
@@ -818,7 +812,7 @@
   },
   "k8s/esp32-lab/lab-template.yml::a5cfcf0c85": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 774,
+   "line": 781,
    "lines": 21,
    "words": 211
   },
@@ -836,13 +830,13 @@
   },
   "k8s/esp32-lab/lab-template.yml::fb974f8e2a": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 839,
+   "line": 847,
    "lines": 15,
    "words": 164
   },
   "k8s/esp32-lab/lab-template.yml::fef22e59a4": {
    "file": "k8s/esp32-lab/lab-template.yml",
-   "line": 741,
+   "line": 748,
    "lines": 10,
    "words": 103
   },
@@ -878,7 +872,7 @@
   },
   "k8s/esp32-lab/tiny-template.yml::903302abdf": {
    "file": "k8s/esp32-lab/tiny-template.yml",
-   "line": 1088,
+   "line": 1096,
    "lines": 11,
    "words": 120
   },
@@ -3878,13 +3872,13 @@
   },
   "plugin/host/render/host_render.c::40b8cf2ca9": {
    "file": "plugin/host/render/host_render.c",
-   "line": 795,
+   "line": 801,
    "lines": 9,
    "words": 116
   },
   "plugin/host/render/host_render.c::902034fab4": {
    "file": "plugin/host/render/host_render.c",
-   "line": 783,
+   "line": 789,
    "lines": 9,
    "words": 109
   },
@@ -6296,6 +6290,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5161,
+ "measured": 5162,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

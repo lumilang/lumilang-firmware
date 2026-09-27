@@ -67,7 +67,7 @@ GEN=${WAMR_CMAKE_GEN:-}
 [ -n "$GEN" ] || { command -v ninja >/dev/null 2>&1 && GEN=Ninja || GEN="Unix Makefiles"; }
 
 ( cd "$B/proj" && "$CM" -S . -B build -G "$GEN" >"$B/conf.log" 2>&1 \
-  && "$CM" --build build -j "$(nproc)" >"$B/build.log" 2>&1 ) || {
+  && "$CM" --build build -j "${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}" >"$B/build.log" 2>&1 ) || {
     echo "wamr(ref-types) build failed" >&2; tail -25 "$B"/conf.log "$B"/build.log >&2; exit 1; }
 
 mkdir -p "$OUT/lib" "$OUT/include"
