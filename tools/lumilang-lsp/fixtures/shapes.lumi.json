@@ -1,0 +1,58 @@
+{
+  "lumilang": 1,
+  "id": "shapes",
+  "classes": {
+    "lit": {
+      "background_color": "ok"
+    },
+    "dim": {
+      "background_color": "ok",
+      "background_opacity": 25
+    }
+  },
+  "root": {
+    "type": "row",
+    "width": "fill",
+    "height": "fill",
+    "justify": "center",
+    "align": "center",
+    "children": [
+      {
+        "type": "shapes",
+        "id": "meter",
+        "width": "8mm",
+        "height": "30mm",
+        "binding": {
+          "level": {
+            "expr": "lvl + 4*sin(tick/3)",
+            "ease": "follow"
+          }
+        },
+        "children": [
+          {
+            "type": "repeat",
+            "count": 14,
+            "children": [
+              {
+                "type": "box",
+                "width": "2.2mm",
+                "height": "1.2mm",
+                "at": {
+                  "x": 50,
+                  "y": {
+                    "expr": "100 - (i + 0.5) * 100 / 14"
+                  }
+                },
+                "class": {
+                  "expr": "level > i",
+                  "then": "lit",
+                  "else": "dim"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

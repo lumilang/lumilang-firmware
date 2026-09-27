@@ -11,7 +11,7 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log("usage: node tools/lumilang-lsp/test_lsp.mjs [--write-tokens]\n"
     + "Speaks LSP to the packaged lumilang-lsp --stdio: each diagnostic and quick fix on its tools/lumilang-lsp/fixtures file,\n"
     + "with exact ranges; completion, hover content, colours and symbols; no error, no whole-document\n"
-    + "diagnostic and nothing unlocated on any lumilang/examples document, JSON or XML; the same over LumiLang XML (WEB-13); components' completion, hover and definition (UI-58); tokens.js equal to `python3 lumilang/theme.py json`. Exit 1 on a failure.\n"
+    + "diagnostic and nothing unlocated on any lumilang/examples document, JSON or XML; the same over LumiLang XML (WEB-13); components' completion, hover and definition (UI-58); a shapes group's values (UI-59); tokens.js equal to `python3 lumilang/theme.py json`. Exit 1 on a failure.\n"
     + "--write-tokens rewrites tokens.js from theme.py instead, and exits.");
   process.exit(0);
 }
@@ -535,6 +535,27 @@ const xOut = run(xInl, await actionsAt(xInl, "background_color: ok", 1), "Extrac
 const xej = xOut && xmlToJson(xOut).json;
 ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.children[2]) && same(xej.classes.box, { background_color: "ok" }),
   "XML: extract a style into <classes>, and the XML still converts");
+
+/* ---------------------------------------------------- shapes (UI-59) --- */
+
+{
+  const sh = await tell(await open(fixture("shapes.lumi.json")), { state: { lvl: 7 } });
+  ok(sh.diagnostics.length === 0, `a shapes group's named value is no unknown state (${sh.diagnostics.map((d) => d.message).join("; ")})`);
+  const i = sh.text.indexOf("level > i");
+  const hover = (await ask("textDocument/hover", sh, { position: pos(sh.text, i + 2) }))?.contents.value || "";
+  ok(hover.includes("computed once per update by its `shapes` group") && hover.includes("eased"), `hover on a group value: where it comes from (${hover})`);
+  const got = await ask("textDocument/completion", sh, { position: pos(sh.text, i + 2) });
+  const items = Array.isArray(got) ? got : got?.items || [];
+  const level = items.find((x) => x.label === "level");
+  ok(level?.detail === "shapes group value", `completion in a shape's expression offers the group's value (${level?.detail})`);
+  // Outside its group the same name is state again.
+  const wrapped = JSON.parse(sh.text);
+  wrapped.root = { type: "col", children: [{ type: "label", text: { expr: "level" } }, wrapped.root] };
+  const out = await tell(await open(JSON.stringify(wrapped, null, 2)), { state: { lvl: 7, level: 3 } });
+  const j = out.text.indexOf('"expr": "level"') + 10;
+  const outHover = (await ask("textDocument/hover", out, { position: pos(out.text, j) }))?.contents.value || "";
+  ok(!outHover.includes("shapes"), `outside its group a name is not the group's value (${outHover})`);
+}
 
 /* ------------------------------------------------- components (UI-58) --- */
 

@@ -130,6 +130,15 @@ ok(canon(xmlToJson('<lumilang version="1"><box style="{background_color=accent}"
 refuse('<lumilang id="x">\n  <box style="bg: accent; radius 2mm"/>\n</lumilang>', 2, 27, /expected : after radius 2mm/);
 refuse('<lumilang id="x">\n  <box style="bg: accent; bg: ok"/>\n</lumilang>', 2, 27, /bg is given twice/);
 
+// @req UI-59 - a shapes group: <shapes> holding node elements, its binding and an expr class condition.
+const shapesJ = { lumilang: 1, id: "g", root: { type: "shapes", width: "8mm", height: "30mm",
+  binding: { level: { expr: "lvl + 4*sin(tick/3)", ease: "follow" } },
+  children: [{ type: "repeat", count: 14, children: [{ type: "box", at: { x: 50, y: { expr: "100 - i * 7" } },
+    class: { expr: "level > i", then: "lit", else: "dim" } }] }] } };
+const shapesXml = jsonToXml(shapesJ);
+ok(shapesXml.includes("<shapes ") && shapesXml.includes('class="{= level > i; then=lit else=dim}"'), "a shapes group writes as <shapes> and its expr class as {= …}");
+ok(canon(xmlToJson(shapesXml).json) === canon(shapesJ), "a shapes group round-trips");
+
 /* ------------------------------------------- a shape's points (UI-43, UI-50) --- */
 
 const ptsXml = `<lumilang version="1" id="p">
