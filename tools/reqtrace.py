@@ -72,7 +72,7 @@ SCAN_DIRS = ["panel/main", "panel", "plugin",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
              "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android",
              "benchmarks", "k8s/ci-runners", "k8s/home-assistant", "docs",
-             ".githooks", "lumilang-tools"]
+             ".githooks", "lumilang-tools", ".github/actions"]
 # lumilang-tools/ is the @LumiLang/* packages: lumilangcheck and the language server, moved, markers and all (WEB-15).
 
 # .githooks is the same case again: the pre-push hook is a gate, not prose

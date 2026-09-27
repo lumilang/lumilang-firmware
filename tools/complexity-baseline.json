@@ -12,10 +12,6 @@
    19,
    55
   ],
-  "lumilang-tools/packages/lumilangcheck/lumilangcheck.js::checkMotion": [
-   23,
-   42
-  ],
   "lumilang/displaysim.py::_profiles": [
    1,
    323
@@ -761,6 +757,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 7550,
+ "measured": 7111,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
