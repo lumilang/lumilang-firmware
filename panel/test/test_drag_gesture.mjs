@@ -10,7 +10,9 @@
  * twelve o'clock to the middle of 16-30 in 0.5 steps; a cyclic ring spun
  * relative wraps and keeps its children's taps below the slop; `on.drag`
  * is throttled; a grey panel tracks nothing until release; `set` writes
- * local state on a tap. @req UI-57
+ * local state on a tap; an arc bound to a dragged key, eased or not, draws
+ * the dragged value in the same frame, still eases a server change, and a
+ * drag leaves another key's sweep running. @req UI-57
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -46,7 +48,8 @@ async function panel(doc, display = "colour") {
     inst.files.set("doc.lumi.json", enc.encode(JSON.stringify(doc)));
     inst.files.set("cmd", enc.encode(argv.join("\0")));
     const out = String(inst.call().stdout ?? "");
-    return { out, w: Object.fromEntries(lines(out, "@@W").map((x) => [x.name, x])), fev: lines(out, "@@FEV") };
+    return { out, w: Object.fromEntries(lines(out, "@@W").map((x) => [x.name, x])), fev: lines(out, "@@FEV"),
+      px: inst.files.get("f-320x240.rgb") };
   };
   return { frame, setState: (s) => { state = JSON.stringify(s); } };
 }
@@ -211,6 +214,52 @@ async function setAction() {
   check(after.w.shown.text === "3" && f.fev.length === 0, `a tap's set writes local state with no report (label ${after.w.shown.text})`);
 }
 
-for (const t of [slider, cancel, knob, ring, throttle, grey, setAction]) await t();
+/* An arc's pixels, named by the value a fresh render draws them at. */
+const crop = (px, b) => {
+  const rows = [];
+  for (let y = b.y; y < b.y + b.h; y++) rows.push(Buffer.from(px.subarray((y * 320 + b.x) * 3, (y * 320 + b.x + b.w) * 3)).toString("hex"));
+  return rows.join("");
+};
+
+async function arcFollows(ease) {
+  /* A 100 px track over 0-100: the finger's pixel is the value. */
+  const d = doc({ type: "col", padding: 10, gap: 10, children: [
+    { type: "box", id: "trk", width: 100, height: 30, padding: 0, drag: { x: { set: "v", min: 0, max: 100 } } },
+    { type: "arc", id: "ring", width: 120, height: 120, value: { $: "v", min: 0, max: 100, ...ease } }] });
+  const ref = await panel(d);
+  const drawn = new Map();
+  let box;
+  for (let v = 0; v <= 100; v += 10) {
+    ref.setState({ v });
+    const f = ref.frame(1000, null, false);
+    box = f.w.ring;
+    drawn.set(crop(f.px, box), v);
+  }
+  const shows = (f) => drawn.get(crop(f.px, box)) ?? "between";
+  const p = await panel(d);
+  p.setState({ v: 10 });
+  const t = p.frame(1000, null, false).w.trk;
+  const seen = [10, 20, 30, 40, 50, 60, 70, 80].map((x) => shows(p.frame(50, `${t.x + x},${t.y + 15},1`)));
+  p.frame(50, `${t.x + 80},${t.y + 15},0`);
+  const tag = ease.ease ? "an eased arc" : "an arc";
+  check(seen.every((v, i) => v === 10 + i * 10), `${tag} draws the dragged value in the same frame (${seen.join(" ")})`);
+  p.setState({ v: 20 });
+  check(shows(p.frame(50)) === "between", `${tag} still eases a server change`);
+}
+
+async function otherEase() {
+  const p = await panel(doc({ type: "col", padding: 10, gap: 10, children: [
+    { type: "box", id: "trk", width: 100, height: 30, padding: 0, drag: { x: { set: "v", min: 0, max: 100 } } },
+    { type: "arc", id: "ring", width: 120, height: 120, value: { $: "w", min: 0, max: 100, ease: { duration: 600 } } }] }));
+  p.setState({ v: 10, w: 0 });
+  const t = p.frame(1000, null, false).w.trk;
+  p.setState({ v: 10, w: 100 });
+  const box = p.frame(50).w.ring;
+  const seen = new Set([20, 30, 40, 50].map((x) => crop(p.frame(50, `${t.x + x},${t.y + 15},1`).px, box)));
+  check(seen.size === 4, `a drag leaves another key's server sweep running (${seen.size} of 4 frames moved)`);
+}
+
+const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
+for (const t of [slider, cancel, knob, ring, throttle, grey, setAction, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);
