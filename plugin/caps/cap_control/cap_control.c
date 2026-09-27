@@ -194,23 +194,18 @@ static ssize_t sink_write(void *cookie, const char *data, size_t n)
     return (ssize_t) n;
 }
 
+#if defined(__ANDROID__)
+static int sink_write_bsd(void *cookie, const char *data, int n)
+{
+    return (int) sink_write(cookie, data, (size_t) n);
+}
+#endif
+
 bool cap_control_replies_to(cap_control_reply_fn fn, void *ctx)
 {
     if (!fn) {
         return false;
     }
-#if defined(__ANDROID__)
-    /* bionic has no fopencookie()/cookie_io_functions_t (a glibc/newlib
-     * extension, PLG-13's own comment above says so) - there is no portable
-     * per-task stdout tee to build this on here. The only caller PLG-52
-     * added reach for is mqtt-link, which the Android POC does not compose
-     * (android/mkapk.py's default set is launcher+calculator+samsung-tv+
-     * clock-faces), so this path is unreached on this build, not silently
-     * broken on it; false is the same "could not bind replies" outcome the
-     * caller already handles when calloc() fails on every other platform. */
-    (void) ctx;
-    return false;
-#else
     sink_t *s = calloc(1, sizeof(*s));
     if (!s) {
         return false;
@@ -218,9 +213,14 @@ bool cap_control_replies_to(cap_control_reply_fn fn, void *ctx)
     s->fn = fn;
     s->ctx = ctx;
 
+#if defined(__ANDROID__)
+    /* bionic has no fopencookie() but has BSD funopen(); same sink. DEV-17 */
+    FILE *f = funopen(s, NULL, sink_write_bsd, NULL, NULL);
+#else
     cookie_io_functions_t io = { .read = NULL, .write = sink_write,
                                  .seek = NULL, .close = NULL };
     FILE *f = fopencookie(s, "w", io);
+#endif
     if (!f) {
         free(s);
         return false;
@@ -235,13 +235,13 @@ bool cap_control_replies_to(cap_control_reply_fn fn, void *ctx)
      * global one when the task was created. Assigning it here therefore
      * redirects this task and no other - which is the property this is built
      * on, not an accident of it. The FILE* being replaced belongs to every
-     * other task too, so it is dropped rather than closed. */
+     * other task too, so it is dropped rather than closed. On glibc and bionic
+     * stdout is process-wide: every task's output tees, fine for one transport. */
     stdout = f;
     if (s_n_sinks < (int) (sizeof(s_sinks) / sizeof(s_sinks[0]))) {
         s_sinks[s_n_sinks++] = f;
     }
     return true;
-#endif
 }
 
 /* This task's sink, for the one thing the tee cannot see on its own.

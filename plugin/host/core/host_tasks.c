@@ -302,6 +302,8 @@ void vTaskDelete(TaskHandle_t t)
 
 /* ------------------------------------------------------------- the pump */
 
+void host_timers_run(void) __attribute__((weak));   /* host_shim.c */
+
 int host_task_pump(void)
 {
     int ran = 0;
@@ -322,6 +324,11 @@ int host_task_pump(void)
         }
     }
     pthread_mutex_unlock(&s_lock);
+    /* After the tasks: a press a timer will release is sampled by LVGL at
+     * least once, however far this pump's clock step went. */
+    if (host_timers_run) {
+        host_timers_run();
+    }
     return ran;
 }
 

@@ -81,6 +81,18 @@ const char *fake_restart_reason(void) { return s_reason; }
  */
 size_t esp_get_free_heap_size(void) { return 200000; }
 
+/* ------------------------------------- what the control channel's HEALTH reads
+ *
+ * @mirrors components/esp_system/include/esp_system.h
+ *   accept  esp_get_minimum_free_heap_size()  -> the same fixed constant
+ *   accept  esp_reset_reason()                -> ESP_RST_POWERON
+ *
+ * Needed once the APK linked panel/main/ctrl_channel.c (DEV-17). A process
+ * has no heap low-water mark and no reset cause worth inventing.
+ */
+size_t esp_get_minimum_free_heap_size(void) { return 200000; }
+esp_reset_reason_t esp_reset_reason(void) { return ESP_RST_POWERON; }
+
 /* ---------------------------------------------- cap_control's console notes
  *
  * On tiers 1 and 2 the leaf under cap_control is

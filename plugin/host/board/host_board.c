@@ -41,9 +41,12 @@
 
 static const char *TAG = "board";
 
-board_pointer_t g_board_pointer;
+/* Weak, with ctrl_init()/ctrl_service() below: a build that links the real
+ * panel/main/ctrl_channel.c (the APK, DEV-17) takes its definitions. */
+__attribute__((weak)) board_pointer_t g_board_pointer;
 
 static uint8_t     *s_rgb;
+static uint32_t     s_flushes;
 static void        *s_draw;
 static int          s_w, s_h;
 static lv_display_t *s_disp;
@@ -84,6 +87,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
             o[2] = (uint8_t) ((b << 3) | (b >> 2));
         }
     }
+    s_flushes++;
     lv_display_flush_ready(disp);
 }
 
@@ -305,12 +309,12 @@ void host_board_reset(void)
  * out with an #ifdef in main.c: the point of LAB-13 is that the channel stops
  * being conditional, and a tier that answers a call it does not need is a
  * smaller lie than a core that has to know which tier it is on. @req LAB-13 */
-esp_err_t ctrl_init(void)
+__attribute__((weak)) esp_err_t ctrl_init(void)
 {
     return ESP_OK;
 }
 
-void ctrl_service(void)
+__attribute__((weak)) void ctrl_service(void)
 {
 }
 
@@ -331,7 +335,16 @@ __attribute__((weak)) const char *cap_control_link_get(void)
     return NULL;
 }
 
-const char *ctrl_link_state(void)
+__attribute__((weak)) const char *ctrl_link_state(void)
 {
     return cap_control_link_get();
+}
+
+/* The board's own watermarks, as board_qemu.c answers them: flushes are real
+ * here, the timing gaps are not modelled. */
+void panel_perf_read(panel_perf_t *out)
+{
+    if (out) {
+        *out = (panel_perf_t) { .flushes = s_flushes };
+    }
 }

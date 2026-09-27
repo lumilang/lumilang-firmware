@@ -119,7 +119,85 @@ static int64_t s_now_us;
 
 int64_t esp_timer_get_time(void) { return s_now_us; }
 void host_clock_set_us(int64_t us) { s_now_us = us; }
+
+/* Armed timers, fired in deadline order by host_timers_run(). A callback may
+ * re-arm or stop any timer, its own included. */
+struct esp_timer {
+    esp_timer_create_args_t args;
+    int64_t due_us, period_us;
+    bool    armed;
+};
+#define HOST_TIMERS 16
+static struct esp_timer *s_timer[HOST_TIMERS];
+
+static struct esp_timer *next_due(int64_t now)
+{
+    struct esp_timer *best = NULL;
+    for (int i = 0; i < HOST_TIMERS; i++) {
+        struct esp_timer *t = s_timer[i];
+        if (t && t->armed && t->due_us <= now && (!best || t->due_us < best->due_us)) {
+            best = t;
+        }
+    }
+    return best;
+}
+
 void host_clock_advance_us(int64_t us) { s_now_us += us; }
+
+/* Called by host_task_pump(), on the baton's thread with no task running. */
+void host_timers_run(void)
+{
+    for (struct esp_timer *t; (t = next_due(s_now_us)); ) {
+        t->armed = t->period_us > 0;
+        t->due_us += t->period_us;
+        t->args.callback(t->args.arg);
+    }
+}
+
+esp_err_t esp_timer_create(const esp_timer_create_args_t *args, esp_timer_handle_t *out)
+{
+    for (int i = 0; i < HOST_TIMERS; i++) {
+        if (!s_timer[i]) {
+            s_timer[i] = calloc(1, sizeof(*s_timer[i]));
+            if (!s_timer[i]) return ESP_ERR_NO_MEM;
+            s_timer[i]->args = *args;
+            *out = s_timer[i];
+            return ESP_OK;
+        }
+    }
+    return ESP_ERR_NO_MEM;
+}
+
+static esp_err_t arm(esp_timer_handle_t t, uint64_t us, bool periodic)
+{
+    if (!t || t->armed) return ESP_ERR_INVALID_STATE;
+    t->due_us = s_now_us + (int64_t) us;
+    t->period_us = periodic ? (int64_t) us : 0;
+    t->armed = true;
+    return ESP_OK;
+}
+
+esp_err_t esp_timer_start_once(esp_timer_handle_t t, uint64_t us) { return arm(t, us, false); }
+esp_err_t esp_timer_start_periodic(esp_timer_handle_t t, uint64_t us) { return arm(t, us, true); }
+
+esp_err_t esp_timer_stop(esp_timer_handle_t t)
+{
+    if (!t || !t->armed) return ESP_ERR_INVALID_STATE;
+    t->armed = false;
+    return ESP_OK;
+}
+
+esp_err_t esp_timer_delete(esp_timer_handle_t t)
+{
+    for (int i = 0; i < HOST_TIMERS; i++) {
+        if (s_timer[i] == t) {
+            free(t);
+            s_timer[i] = NULL;
+            return ESP_OK;
+        }
+    }
+    return ESP_ERR_INVALID_ARG;
+}
 
 /* -------------------------------------------------------------------- heap */
 

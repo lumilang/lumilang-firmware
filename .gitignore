@@ -130,6 +130,9 @@ id_rsa*
 id_ed25519*
 credentials
 credentials.*
+# The one exception: the fleet broker's CA *certificate* (public), which the
+# APK pins. mkapk.py refuses it if it ever holds a private key.
+!/android/broker_ca.pem
 *secret*.yaml
 
 # panel/ build output, same reasons as probe/
