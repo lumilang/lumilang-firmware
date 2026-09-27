@@ -451,6 +451,54 @@
       "doc": "lumilang/examples/sunburst-tri/sunburst-tri.lumi.json",
       "state": "{\"levels\":[9.9,13.0,7.4,12.0,10.0,14.5,9.7,10.6,8.7,7.9,7.9,11.3,8.3,9.6,7.1,7.0]}",
       "why": "lumilang/examples/sunburst-tri/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-slider",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/slider/slider.lumi.json",
+      "state": "{\"vol\":40}",
+      "why": "lumilang/examples/slider/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-level",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/level/level.lumi.json",
+      "state": "{\"lvl\":60}",
+      "why": "lumilang/examples/level/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-xy-pad",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/xy-pad/xy-pad.lumi.json",
+      "state": "{\"pan\":30,\"tilt\":10}",
+      "why": "lumilang/examples/xy-pad/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-knob",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/knob/knob.lumi.json",
+      "state": "{\"sp\":21.5}",
+      "why": "lumilang/examples/knob/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     }
   ]
 }

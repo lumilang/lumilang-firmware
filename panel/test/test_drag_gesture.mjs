@@ -134,6 +134,7 @@ async function knob() {
   check(end.length === 1 && end[0].value === 30, `release snaps and reports 30 (${JSON.stringify(end)})`);
   const g = p.frame(50, `${at(200)},1`);
   const v = Number(g.w.sp_txt.text);
+  check(v * 2 === Math.round(v * 2), `mid-drag the readout shows the snapped value (${g.w.sp_txt.text})`);
   const up = p.frame(50, `${at(200)},0`).fev;
   check(up.length === 1 && up[0].value === Math.round(v * 2) / 2 && up[0].value * 2 === Math.round(up[0].value * 2),
     `a release snaps to 0.5 steps (${v} -> ${JSON.stringify(up)})`);
