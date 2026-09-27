@@ -371,7 +371,7 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
     return ok;
 }
 
-/* SEC-5: in an image CI signed, esp_https_ota_finish() refuses one its key did not sign. */
+/* SEC-5: in an image built with PANEL_OTA_KEY, esp_https_ota_finish() refuses one its key did not sign. */
 /* Downloads and installs the image the manifest names. Everything before this
  * point is deciding whether to; from here on the only outcomes are a reboot
  * into the new firmware or an untouched board. */

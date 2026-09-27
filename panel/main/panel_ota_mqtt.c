@@ -46,7 +46,7 @@
  *    magic words and this chip's id, the byte count matches what the header
  *    promised, and a SHA-256 taken over everything received matches the
  *    digest the header declared, its base version is not older than the
- *    running one, and - in an image CI built with OTA_SIGNING_KEY -
+ *    running one, and - in an image built with PANEL_OTA_KEY -
  *    esp_ota_end() has verified its ESP-IDF signature against the key the
  *    running image carries (OTA-2, SEC-5). And after all of that the image
  *    is still only on probation: main.c's panel_ota_confirm() is what
@@ -71,7 +71,7 @@
  * What this does not have, said plainly because the register says it too: the
  * transport is plaintext and the authentication is a broker password. In a
  * signed image the signature decides what runs; in an unsigned one (no
- * OTA_SIGNING_KEY in CI) anyone who can publish to this device's dn/ subtree
+ * PANEL_OTA_KEY at build) anyone who can publish to this device's dn/ subtree
  * can make it run their code.
  *
  * Where the work happens: inside the MQTT event callback, on esp-mqtt's own

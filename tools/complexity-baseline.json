@@ -302,7 +302,7 @@
   ],
   "plugin/plugc.py::build": [
    18,
-   186
+   174
   ],
   "plugin/plugc.py::cmd_closure": [
    22,
@@ -390,7 +390,7 @@
   ],
   "plugin/test/test_boundaries.py::check_trust": [
    23,
-   84
+   83
   ],
   "plugin/test/test_qemu.py::pixel_at": [
    18,
@@ -645,7 +645,7 @@
    123
   ],
   "tools/otaflash.py::main": [
-   80,
+   79,
    442
   ],
   "tools/otaflash.py::set_verdict": [
@@ -705,8 +705,8 @@
    67
   ],
   "tools/reqtrace.py::scan_code": [
-   17,
-   41
+   16,
+   38
   ],
   "tools/test_boards.py::check_physics": [
    29,
@@ -757,6 +757,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 7111,
+ "measured": 7237,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
