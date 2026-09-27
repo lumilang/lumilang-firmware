@@ -21,7 +21,7 @@
       "lumilang/test_layout.py",
       "tools/wasmsim/wasmsim.py"
     ],
-    "note": "Written to boot lumilang/fixtures/grid.lumi.json under the emulator, because a language change that has only been rendered in a tinylab has not been verified against the product (CI-6). It carries no logic and answers no verb. designed_for: Four 7 mm columns need 34 mm of glass and four rows another 34. Every rectangular panel here has the width; the round panels do not, and `when: round` states two columns rather than letting the glass decide."
+    "note": "Written to boot grid.lumi.json under the emulator, because a language change that has only been rendered in a tinylab has not been verified against the product (CI-6). It carries no logic and answers no verb. designed_for: Four 7 mm columns need 34 mm of glass and four rows another 34. Every rectangular panel here has the width; the round panels do not, and `when: round` states two columns rather than letting the glass decide."
   },
   "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). It requires no capability and reaches nothing.",
   "icon": ""
