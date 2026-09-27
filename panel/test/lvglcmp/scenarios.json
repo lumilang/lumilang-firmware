@@ -607,6 +607,42 @@
       "doc": "lumilang/examples/ha_widgets_climate/ha_widgets_climate.lumi.json",
       "state": "{\"living.v\":21.5,\"living.mode\":1,\"living.on\":1,\"living.state\":\"Heating, 19.8 °C now\",\"living.fan\":0,\"living.swing\":0}",
       "why": "lumilang/examples/ha_widgets_climate/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_light",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_light/ha_widgets_light.lumi.json",
+      "state": "{\"desk.v\":64,\"desk.on\":1,\"desk.state\":\"Brightness\",\"strip.v\":80,\"strip.hue\":30,\"strip.k\":3000,\"strip.on\":1}",
+      "why": "lumilang/examples/ha_widgets_light/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_effects",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_effects/ha_widgets_effects.lumi.json",
+      "state": "{\"strip.effect\":\"Rainbow\",\"strip.palette\":\"Party\",\"strip.preset\":\"Evening\",\"strip.speed\":128,\"strip.intensity\":200,\"pick.open\":0,\"pick.list\":0,\"pick.sel\":3,\"pick.title\":\"Effect\",\"pick.n0\":\"Solid\",\"pick.n1\":\"Blink\",\"pick.n2\":\"Breathe\",\"pick.n3\":\"Rainbow\",\"pick.n4\":\"Fireworks\",\"pick.n5\":\"Twinkle\"}",
+      "why": "lumilang/examples/ha_widgets_effects/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_group",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_group/ha_widgets_group.lumi.json",
+      "state": "{\"left.v\":70,\"left.on\":1,\"left.more\":1,\"left.hue\":40,\"right.v\":40,\"right.on\":1,\"right.more\":0,\"right.hue\":200,\"hall.v\":0,\"hall.on\":0,\"hall.more\":0,\"hall.hue\":0,\"stairs.v\":25,\"stairs.on\":1,\"stairs.more\":0,\"stairs.hue\":120}",
+      "why": "lumilang/examples/ha_widgets_group/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     }
   ]
 }
