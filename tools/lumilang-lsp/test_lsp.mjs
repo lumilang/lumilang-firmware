@@ -317,21 +317,36 @@ const semJson = { lumilang: 1, id: "s", classes: { card: { background_color: "su
   { type: "button", id: "go", text: "Go", on: { tap: "go.pressed" }, padding: "2mm" },
   { type: "repeat", count: 2, binding: { w: { $: "levels" } }, children: [{ type: "box", height: { expr: "w + i + nope" } }] }] } };
 const semState = { state: { level: 1, levels: [1, 2] } };
-const EXPR_WORDS = "clamp:function.defaultLibrary level:variable *:operator 2mm:number 0:number 40:number +:operator tick:variable.unknown";
+const EXPR_WORDS = "clamp:function.defaultLibrary (:punctuation level:variable *:operator 2mm:number ,:punctuation 0:number ,:punctuation "
+  + "40:number ):punctuation +:operator tick:variable.unknown";
 const REPEAT_WORDS = "w:parameter +:operator i:parameter +:operator nope:variable.unknown";
+/* JSON: a string's quotes carry its class, an expression's are its binding's delimiters. */
 const semWords = await tokenWords(await tell(await open(JSON.stringify(semJson)), semState));
-ok(semWords === "lumilang:property id:property s:label.declaration classes:property card:class.declaration background_color:property.paint "
-  + "width:property.layout root:property type:property col:type children:property type:property box:type id:property b1:label.declaration "
-  + `class:property card:class height:property.layout expr:property ${EXPR_WORDS} type:property button:type id:property go:label.declaration `
-  + "text:property on:property.events tap:property.events go.pressed:event padding:property.paint 2mm:number type:property repeat:type "
-  + "count:property binding:property w:parameter.declaration $:property levels:variable children:property type:property box:type "
-  + `height:property.layout expr:property ${REPEAT_WORDS}`, `semantic tokens, JSON: node types, keys by category, expression internals, bindings, references, units (${semWords})`);
+ok(semWords === '"lumilang":property.structure 1:number "id":property "s":label.declaration "classes":property.structure '
+  + '"card":class.declaration "background_color":property.paint "surface_2":colour "width":property.layout "fill":string '
+  + '"root":property.structure "type":property "col":type "children":property.structure "type":property "box":type "id":property '
+  + `"b1":label.declaration "class":property "card":class "height":property.layout "expr":binding ":binding ${EXPR_WORDS} ":binding `
+  + '"type":property "button":type "id":property "go":label.declaration "text":property "Go":string "on":property.events '
+  + '"tap":property.events "go.pressed":event "padding":property.paint "2mm":number "type":property "repeat":type "count":property '
+  + '2:number "binding":property "w":parameter.declaration "$":binding "levels":variable "children":property.structure "type":property '
+  + `"box":type "height":property.layout "expr":binding ":binding ${REPEAT_WORDS} ":binding`,
+  `semantic tokens, JSON: every word - node types, keys by category, values, expression internals, bindings, references, units (${semWords})`);
+/* XML: the same classes, attribute quotes as their value, `{`/`{=`/`}` as bindings, structural elements as structure. */
 const semXml = await tokenWords(await tell(await openXml(jsonToXml(semJson)), semState));
-ok(semXml === "id:property s:label.declaration classes:property card:class.declaration background_color:property.paint width:property.layout "
-  + `col:type box:type id:property b1:label.declaration class:property card:class height:property.layout ${EXPR_WORDS} button:type `
-  + "id:property go:label.declaration on:property.events tap:property.events go.pressed:event padding:property.paint 2mm:number repeat:type "
-  + `count:property binding:property w:parameter.declaration levels:variable box:type height:property.layout ${REPEAT_WORDS}`,
-  `semantic tokens, XML: the same words at their XML places, element names as node types (${semXml})`);
+const q = (word, cls) => `":${cls} ${word}:${cls} ":${cls}`;
+ok(semXml === `lumilang:property.structure version:property ${q(1, "number")} id:property ${q("s", "label.declaration")} `
+  + `classes:property.structure class:property.structure name:property ${q("card", "class.declaration")} background_color:property.paint `
+  + `${q("surface_2", "colour")} width:property.layout ${q("fill", "string")} classes:property.structure col:type box:type id:property `
+  + `${q("b1", "label.declaration")} class:property ${q("card", "class")} height:property.layout ":binding {:binding =:binding ${EXPR_WORDS} `
+  + `}:binding ":binding button:type id:property ${q("go", "label.declaration")} on:property.events tap:property.events `
+  + `${q("go.pressed", "event")} padding:property.paint ${q("2mm", "number")} Go:string button:type repeat:type count:property ${q(2, "number")} `
+  + `binding:property w:parameter.declaration ":binding {:binding levels:variable }:binding ":binding box:type height:property.layout `
+  + `":binding {:binding =:binding ${REPEAT_WORDS} }:binding ":binding repeat:type col:type lumilang:property.structure`,
+  `semantic tokens, XML: the same classes at their XML places, element names as node types or structure (${semXml})`);
+const broken = await ask("textDocument/semanticTokens/full", await openXml('<lumilang version="1" id="t"><box width="fill"</lumilang>'));
+ok(broken === null, `semantic tokens, XML: a document that does not convert answers null, so the editor keeps its last tokens (${JSON.stringify(broken)})`);
+const twoLines = await tokenWords(await openXml('<lumilang version="1" id="t">\n  <label>first\n  second</label>\n</lumilang>'));
+ok(twoLines.includes("label:type first:string second:string label:type"), `semantic tokens, XML: element text over two lines is a string on each (${twoLines})`);
 
 /* -------------------------------------------------------------- hover --- */
 
