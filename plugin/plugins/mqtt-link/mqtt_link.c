@@ -200,14 +200,20 @@ static bool sub_for(const esp_mqtt_event_t *e, sub_t *out)
     return found;
 }
 
+/* A reassembly buffer: PSRAM where the board has it, else internal RAM only
+ * while PLUG_HEAP_RESERVE stays free. @req CAP-6 */
+static void *asm_alloc(size_t n)
+{
+    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+    return p || !plug_heap_room(n) ? p : heap_caps_malloc(n, MALLOC_CAP_8BIT);
+}
+
 /* The first piece carries the whole length (MQTT's Remaining Length), so a
  * message is refused or allocated once, before any byte of it is copied. */
 static bool asm_begin(const sub_t *s, size_t total)
 {
     asm_drop(true);
-    s_asm.buf = total > s->max ? NULL
-              : heap_caps_malloc_prefer(total + 1, 2, MALLOC_CAP_SPIRAM,
-                                        MALLOC_CAP_8BIT);
+    s_asm.buf = total > s->max ? NULL : asm_alloc(total + 1);
     s_asm.to = *s;
     s_asm.total = total;
     if (!s_asm.buf) s->fn(s->leaf, NULL, total);

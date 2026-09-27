@@ -646,6 +646,12 @@ bool plug_view_on_glass(void)
     return s_active && s_glass && s_glass(s_active);
 }
 
+bool plug_heap_room(size_t n)
+{
+    size_t free_int = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    return free_int >= n && free_int - n >= PLUG_HEAP_RESERVE;
+}
+
 /* Parsed documents: plug.c holds the ops the application registered and the
  * one document a view() handed over, and knows nothing of either. @req CAP-6 */
 static const plug_doc_ops_t *s_doc_ops;

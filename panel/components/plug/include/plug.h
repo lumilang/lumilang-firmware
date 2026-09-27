@@ -316,6 +316,16 @@ bool plug_view_on_glass(void);
 typedef bool (*plug_glass_fn)(const plug_entry_t *app);
 void plug_set_glass(plug_glass_fn fn);
 
+/* What stays free of internal RAM for WiFi, TLS and LVGL whatever a document
+ * or message asks for: mbedtls_ssl_setup()'s internal DRAM, measured at
+ * 23,384 B (DEV-14; research/mbedtls-psram-flag-and-dynbuf.md), the dip the
+ * manifest watch's handshake takes every minute. luminode.h's
+ * LUMINODE_HEAP_RESERVE is the same figure. @req CAP-6 */
+#define PLUG_HEAP_RESERVE 23384u
+/* Whether `n` more bytes of internal RAM can be taken with the reserve left
+ * free. For what a plugin is about to hold, before it asks malloc for it. */
+bool plug_heap_room(size_t n);
+
 /* A document read as it arrives, piece by piece, with no copy of its text
  * (CAP-6), so of any length: an MQTT message, a writer's buffer. The core
  * parses, within its node and pool budgets; the plugin

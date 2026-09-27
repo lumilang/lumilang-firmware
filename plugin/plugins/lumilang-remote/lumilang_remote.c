@@ -19,8 +19,6 @@
 #include "plug.h"
 #include "remote_json.h"
 
-#define STATE_MAX 4096
-#define PATCH_MAX 1024
 
 extern const char wait_view[] asm("_binary_wait_lumi_json_start");
 extern const plug_api_t lumilang_remote_api;
@@ -136,8 +134,15 @@ static void on_state(const char *leaf, char *msg, size_t n)
 {
     bool patch = !strcmp(leaf, "lumilang/patch");
     if (!msg) {
-        refuse(patch ? "patch" : "state",
-               n > (patch ? PATCH_MAX : STATE_MAX) ? "too_large" : "no_memory", n);
+        refuse(patch ? "patch" : "state", "no_memory", n);   /* it would dip below PLUG_HEAP_RESERVE */
+        return;
+    }
+    /* The merged state is held twice (here and in the box) and merged once
+     * more to render: all three with the reserve left free. */
+    size_t merged = (patch && s_net_state ? strlen(s_net_state) : 0) + n + 3;
+    if (!plug_heap_room(3 * merged)) {
+        free(msg);
+        refuse(patch ? "patch" : "state", "no_memory", n);
         return;
     }
     char *next = rj_merge(patch ? s_net_state : NULL, n ? msg : "{}");   /* "": cleared */
@@ -305,8 +310,8 @@ static void event_value(const char *verb, int32_t value)
 static esp_err_t init(void)
 {
     bool ok = cap_mqtt_subscribe_pieces("lumilang/doc", SIZE_MAX, on_doc) &&
-              cap_mqtt_subscribe("lumilang/state", STATE_MAX, on_state) &&
-              cap_mqtt_subscribe("lumilang/patch", PATCH_MAX, on_state);
+              cap_mqtt_subscribe("lumilang/state", SIZE_MAX, on_state) &&
+              cap_mqtt_subscribe("lumilang/patch", SIZE_MAX, on_state);
     if (!ok) {
         cap_mqtt_unsubscribe_pieces(on_doc);
         cap_mqtt_unsubscribe(on_state);

@@ -342,3 +342,6 @@ void fake_mqtt_deliver(const char *topic, const char *payload); /* MQTT_EVENT_DA
 /* One piece of a message the client's input buffer could not hold whole */
 void fake_mqtt_deliver_fragment(const char *topic, const char *piece,
                                 int total_len, int offset);
+
+/* Internal RAM free, as the esp_heap_caps.h shim reports it (default: as much as asked). */
+extern size_t fake_heap_internal_free;

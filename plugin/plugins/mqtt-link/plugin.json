@@ -28,7 +28,7 @@
     },
     {
       "header": "esp_heap_caps.h",
-      "why": "A reassembled document is allocated in PSRAM where the board has it (heap_caps_malloc_prefer), so a 16 KiB screen does not come out of internal RAM."
+      "why": "A reassembled message is allocated in PSRAM where the board has it, and in internal RAM only while PLUG_HEAP_RESERVE stays free (heap_caps_get_free_size), so no message can take the RAM a TLS handshake needs."
     }
   ],
   "provides": [

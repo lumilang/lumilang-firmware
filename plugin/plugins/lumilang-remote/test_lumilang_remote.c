@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "cap_mqtt.h"
+#include "plug.h"
 #include "fakes.h"
 #include "hostplug.h"
 #include "remote_json.h"
@@ -43,6 +44,40 @@ static void json_merge_rules(void)
              "a top-level string reads out");
     hp_check(!rj_string("{\"x\":{\"id\":\"no\"}}", "id", id, sizeof(id)),
              "and a nested one does not");
+}
+
+/* `payload` delivered with only `room` bytes of internal RAM above the reserve. */
+static void tight(const char *topic, const char *payload, size_t room)
+{
+    fake_heap_internal_free = PLUG_HEAP_RESERVE + room;
+    fake_mqtt_deliver(topic, payload);
+    fake_heap_internal_free = SIZE_MAX;
+}
+
+/* No cap on a state or a patch, only the reserve: 6 KB of state is taken,
+ * and one that would dip below PLUG_HEAP_RESERVE is refused. @req CAP-6 */
+static void state_without_cap(void)
+{
+    static char st[7000];
+    size_t n = (size_t) snprintf(st, sizeof st, "{\"n\":\"big\",\"pad\":\"");
+    memset(st + n, 'p', 6000);
+    n += 6000;
+    snprintf(st + n, sizeof st - n, "\"}");
+    fake_mqtt_deliver(TOPIC("state"), st);
+    pass();
+    hp_eq_str(hp_state_str("n"), "big", "a 6 KB state is taken");
+    int reports = fake_mqtt_publish_count();
+    tight(TOPIC("patch"), "{\"n\":\"small\"}", 10);   /* less than the patch needs */
+    hp_check(fake_mqtt_publish_count() == reports + 1 && strstr(last(), "\"what\":\"patch\",\"why\":\"no_memory\"") != NULL,
+             "a patch that would dip below the reserve is refused");
+    /* Room for the message but not for the merged copies the state keeps: the
+     * reserve holds for those too. */
+    reports = fake_mqtt_publish_count();
+    tight(TOPIC("state"), st, 8000);
+    hp_check(fake_mqtt_publish_count() == reports + 1 && strstr(last(), "\"what\":\"state\",\"why\":\"no_memory\"") != NULL,
+             "a state whose merged copies would dip below the reserve is refused");
+    fake_mqtt_deliver(TOPIC("state"), "{\"n\":\"one\",\"k\":1}");
+    pass();
 }
 
 static void pieces(void)
@@ -165,6 +200,7 @@ int main(void)
     hp_eq_str(fake_mqtt_last_publish_topic(), "disp/host-test/up/lumilang/report", "and a report");
     hp_check(strstr(last(), "\"t\":\"built\",\"id\":\"page\"") != NULL, "saying it was built");
 
+    state_without_cap();
     fake_mqtt_deliver(TOPIC("patch"), "{\"n\":\"two\",\"k\":null}");
     pass();
     hp_eq_str(hp_state_str("n"), "two", "a patch changes a key");

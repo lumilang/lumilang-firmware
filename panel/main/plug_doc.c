@@ -12,6 +12,8 @@
 #include "plug.h"
 #include "plug_doc.h"
 
+_Static_assert(LUMINODE_HEAP_RESERVE == PLUG_HEAP_RESERVE, "one reserve, stated twice for two include graphs");
+
 #define FNV_BASIS 1469598103934665603ULL   /* lumilang.c's document identity */
 #define FNV_PRIME 1099511628211ULL
 
