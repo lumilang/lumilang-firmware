@@ -14,7 +14,7 @@ row:
   - `t_static`   y = `20+i*30` (pure `i` - no `tick`, no named binding)
   - `t_tick`     y = `50+25*sin((tick%2000)/2000*360)` (`tick` only)
   - `t_bound`    y = `lvl` (a named binding only, never `tick`)
-  - `t_progress` y = `50+25*progress` on an `each` block with `period: 2000`
+  - `t_progress` y = `50+25*progress` on a `repeat` block with `period: 2000`
                  (UI-44) - `progress`, never the literal token `tick`,
                  so `uses_tick` alone would miss it (line_pt_note_dynamic()'s
                  own progress check, lumilang_build.inc, is what this row

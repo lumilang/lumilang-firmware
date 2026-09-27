@@ -176,7 +176,7 @@ for (const ex of docs) {
  * The check that would notice if resuming silently stopped resuming - a
  * mode nothing asserts is a mode that has already drifted. */
 
-/* A known, filed defect (issue #836, still open): a `points.each` line whose
+/* A known, filed defect (issue #836, still open): a `points.repeat` line whose
  * x/y reference only state names - no `tick`/`progress`, no `vw`/`vh`/`mm`/
  * `pct` - is seeded once at build time against lumilang_build.inc's own
  * mm-to-px size estimate, which can differ by a pixel from LVGL's real,
@@ -184,7 +184,7 @@ for (const ex of docs) {
  * tick-driven re-evaluation, or the geometry-name resize listener) ever
  * corrects a state-only line on a single cold build, only on a later state
  * push. `sunburst/` (UI-47's `repeat.binding` worked example) is the first
- * committed document combining `points.each` + a state-only, no-tick
+ * committed document combining `points.repeat` + a state-only, no-tick
  * expression, and is the real repro - see #836 for the full mechanism. */
 const RESUME_KNOWN_ISSUES = { sunburst: 836 };
 

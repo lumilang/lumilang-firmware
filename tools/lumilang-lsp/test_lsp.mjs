@@ -186,14 +186,14 @@ ok(!loose.diagnostics.some((d) => /levl|tmep/.test(d.message)), "with no state k
 const told = await tell(loose, { state: { level: 1, temp: 2, levels: [1] } });
 ok(told.diagnostics.some((d) => /'levl'/.test(d.message)), "... until the editor sends one (lumilang/context)");
 
-/* One context table: `progress` is an each block's, bound by its `period`, and nowhere else. */
+/* One context table: `progress` is a points repeat block's, bound by its `period`, and nowhere else. */
 const animText = JSON.stringify({ lumilang: 1, id: "p", root: { type: "box", children: [
-  { type: "line", width: 100, height: 100, points: [{ each: { count: 4, period: 1000, x: { expr: "i * 25 + progress * 5" }, y: { expr: "50%" } } },
+  { type: "line", width: 100, height: 100, points: [{ repeat: { count: 4, period: 1000, x: { expr: "i * 25 + progress * 5" }, y: { expr: "50%" } } },
     [{ expr: "progress * 9" }, 0]] }] } }, null, 1);
 const anim = await tell(await open(animText), { state: { level: 1 } });
-expect(anim, /only an `each` block's `period` binds/, rangeOf(animText, '"progress * 9"', { sub: "progress" }), ERROR,
+expect(anim, /only a `repeat` block's `period` binds/, rangeOf(animText, '"progress * 9"', { sub: "progress" }), ERROR,
   "`progress` in a plain point is marked on the name");
-ok(anim.diagnostics.length === 1, `... and in an each block with a period it is valid (${anim.diagnostics.map((d) => d.message).join(" | ")})`);
+ok(anim.diagnostics.length === 1, `... and in a repeat block with a period it is valid (${anim.diagnostics.map((d) => d.message).join(" | ")})`);
 const progHover = (await ask("textDocument/hover", anim, { position: pos(animText, animText.indexOf("progress * 5") + 2) }))?.contents.value || "";
 ok(progHover.includes("(tick % period) / period"), `hover on \`progress\`: what binds it, not "not in the state" (${progHover})`);
 
@@ -264,7 +264,7 @@ const itemsAt = async (doc, i) => {
 const exprText = JSON.stringify({ lumilang: 1, id: "e", root: { type: "box", children: [
   { type: "box", height: { expr: "lev" } },
   { type: "repeat", count: 3, binding: { w: { $: "levels" } }, children: [{ type: "box", height: { expr: "w + " } }] },
-  { type: "line", width: 100, height: 100, points: [{ each: { count: 4, period: 1000, x: { expr: "i*25" }, y: { expr: "50" } } },
+  { type: "line", width: 100, height: 100, points: [{ repeat: { count: 4, period: 1000, x: { expr: "i*25" }, y: { expr: "50" } } },
     [{ expr: "clamp(level, 2" }, 0]] }] } }, null, 1);
 const exState = { state: { level: 1, levels: [1, 2, 3] } };
 const exDoc = await tell(await open(exprText), exState);
@@ -275,8 +275,8 @@ ok(same(lvl?.textEdit.range, rangeOf(exprText, '"lev"', { sub: "lev" })) && inBo
 ok(!inBound.some((i) => ["i", "total", "tick", "progress", "vw", "w"].includes(i.label)), `... and no rule name or binding it cannot read (${labels(inBound).join(" ")})`);
 const inRepeat = labels(await itemsAt(exDoc, exprText.indexOf('"w + "') + 5));
 ok(["w", "i", "total", "levels"].every((l) => inRepeat.includes(l)) && !inRepeat.includes("tick"), `inside a repeat: its binding, i and total (${inRepeat.join(" ")})`);
-const inEach = labels(await itemsAt(exDoc, exprText.indexOf('"i*25"') + 3));
-ok(["progress", "tick", "vw", "i"].every((l) => inEach.includes(l)), `in a points each block: progress, tick and the units (${inEach.join(" ")})`);
+const inPointRepeat = labels(await itemsAt(exDoc, exprText.indexOf('"i*25"') + 3));
+ok(["progress", "tick", "vw", "i"].every((l) => inPointRepeat.includes(l)), `in a points repeat block: progress, tick and the units (${inPointRepeat.join(" ")})`);
 const inPoint = labels(await itemsAt(exDoc, exprText.indexOf('"clamp(level, 2"') + 14));
 ok(inPoint.includes("tick") && !inPoint.includes("progress"), `in a plain point: tick, not progress (${inPoint.join(" ")})`);
 ok(!(await itemsAt(exDoc, exprText.indexOf('"i*25"') + 4)).length, "after a digit: nothing");
@@ -292,8 +292,8 @@ ok(same(xBound.find((i) => i.label === "level")?.textEdit.range, rangeOf(exXmlTe
   `XML: in an unclosed {= ...}, the state keys replacing the typed word, no rule name (${labels(xBound).slice(0, 6).join(" ")})`);
 const exXml2Text = jsonToXml(JSON.parse(exprText));
 const exXml2 = await tell(await openXml(exXml2Text), exState);
-const xEach = labels(await itemsAt(exXml2, exXml2Text.indexOf("{= i*25") + 5));
-ok(xEach.includes("progress"), `XML: in an each block's {= ...}, progress (${xEach.join(" ")})`);
+const xRepeat = labels(await itemsAt(exXml2, exXml2Text.indexOf("{= i*25") + 5));
+ok(xRepeat.includes("progress"), `XML: in a repeat block's {= ...}, progress (${xRepeat.join(" ")})`);
 const xSig = await ask("textDocument/signatureHelp", exXml2, { position: pos(exXml2Text, exXml2Text.indexOf("{= clamp(level, 2") + 16) });
 ok(xSig?.activeParameter === 1 && xSig.signatures[0].label === "clamp(x, lo, hi)", "XML: signature help inside {= ...}");
 
