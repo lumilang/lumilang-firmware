@@ -16,9 +16,11 @@
  * second geometry you compose a second image. This is the capability that
  * pays for the tier.
  */
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "lvgl.h"
 #include "lv_sysmon_neutralize.h"
@@ -195,6 +197,29 @@ static void display_open(int w, int h, int dpi)
 
 static void report_draw(esp_err_t err, const lumilang_report_t *rep);
 
+/* The renderer's own heap count, where it is kept (the wasm module, which
+ * links lvglcmp's counting allocator); absent on a build that does not count. */
+#ifdef __WASMSIM__
+#include "cmp_heap.h"
+static cmp_heap_t s_heap_at_mark;
+static void heap_mark(void)
+{
+    cmp_heap_read(&s_heap_at_mark);
+    cmp_heap_mark();
+}
+static void heap_print(void)
+{
+    cmp_heap_t now;
+    cmp_heap_read(&now);
+    size_t base = s_heap_at_mark.live;
+    printf(",\"heap_peak\":%zu,\"heap_kept\":%zu", now.peak - base,
+           now.live > base ? now.live - base : 0);
+}
+#else
+#define heap_mark()  ((void) 0)
+#define heap_print() ((void) 0)
+#endif
+
 /* The render hook plug.c calls. Same shape as render() in main.c. */
 static void draw(const plug_entry_t *app, const char *state_json)
 {
@@ -261,11 +286,6 @@ static char *slurp_len(const char *path, long *len)
     fclose(f);
     if (len) *len = n;
     return buf;
-}
-
-static char *slurp(const char *path)
-{
-    return slurp_len(path, NULL);
 }
 
 /* --scroll ID=PX: put a named scrolling container at an offset before the
@@ -373,16 +393,52 @@ static void pump_clock_ms(int64_t target_ms)
 }
 
 /* Deliberately noinline and its own symbol, so `valgrind --tool=callgrind
- * --toggle-collect=tick_bracket` counts exactly this - one re-render of the
- * SAME document text (fast_patch(), never a build) plus the frames LVGL's
- * own animation timer drives in the following `ms` - and nothing before or
- * after it, including the first render's real widget-tree BUILD. */
+ * --toggle-collect=tick_bracket` counts exactly this - one new state against
+ * the document up (fast_patch(), never a build), as a board takes a state
+ * with no document text, plus the frames LVGL's own animation timer drives
+ * in the following `ms` - and nothing before or after it, including the
+ * first render's real widget-tree BUILD. */
 static void __attribute__((noinline))
-tick_bracket(const char *doc_text, const char *state_json, int ms)
+tick_bracket(const char *state_json, int ms)
 {
     lumilang_report_t rep = { 0 };
-    lumilang_render(doc_text, state_json, &rep);
+    lumilang_patch_state(state_json, &rep);
     pump_clock_ms(esp_timer_get_time() / 1000 + ms);
+}
+
+/* The device's esp-mqtt piece: mqtt-link's MQTT_LINK_IN_BUFFER. */
+#define DOC_PIECE 640
+
+/* A document file read and parsed in the pieces a board's broker hands it
+ * over in, with no copy of its text - the path a streamed document takes on
+ * the device (CAP-6) - then put on the glass. @req CAP-6 */
+static esp_err_t render_file(const char *path, const char *state_json, lumilang_report_t *rep)
+{
+    int fd = open(path, O_RDONLY);   /* not stdio: its buffer would count as the document's */
+    if (fd < 0) return ESP_ERR_NOT_FOUND;
+    char piece[DOC_PIECE];
+    ssize_t n = 0;
+    plug_doc_reader_t *r = plug_doc_luminode_ops.begin();
+    bool going = r != NULL;
+    while (going && (n = read(fd, piece, sizeof piece)) > 0) going = plug_doc_luminode_ops.feed(r, piece, (size_t) n);
+    close(fd);
+    plug_doc_err_t err = { "no_memory", 0, 0 };
+    plug_doc_t *doc = r ? plug_doc_luminode_ops.end(r, &err) : NULL;
+    if (n < 0 && doc) {   /* a short read can still parse; it is not the file */
+        plug_doc_luminode_ops.free_doc(doc);
+        doc = NULL;
+        err = (plug_doc_err_t) { "read_failed", 0, 0 };
+    }
+    if (!doc) {
+        rep->err_line = (int) err.line;
+        rep->err_col = (int) err.col;
+        fprintf(stderr, "document refused (%s) at line %u, column %u\n", err.why, err.line, err.col);
+        return ESP_ERR_INVALID_ARG;
+    }
+    uint64_t fp;
+    size_t len;
+    luminode_doc_t *tree = plug_doc_unwrap(doc, &fp, &len);
+    return lumilang_render_doc(tree, fp, len, state_json, rep);
 }
 
 /* @req UI-28 - one struct instead of a dozen main() locals. Argument
@@ -572,10 +628,7 @@ static int parse_args(int argc, char **argv, render_opts_t *o)
  * a screenshot of it). */
 static void run_bracket(const render_opts_t *o)
 {
-    char *doc2 = slurp(o->doc_path);
-    if (!doc2) { fprintf(stderr, "cannot read %s\n", o->doc_path); exit(3); }
-    tick_bracket(doc2, o->again_state, o->bracket_ms);
-    free(doc2);
+    tick_bracket(o->again_state, o->bracket_ms);
     printf("@@BRACKET {\"ms\":%d}\n", o->bracket_ms);
 }
 
@@ -588,20 +641,20 @@ static void run_bracket(const render_opts_t *o)
 static int open_screen(render_opts_t *o)
 {
     if (o->doc_path) {
-        char *doc = slurp(o->doc_path);
-        if (!doc) { fprintf(stderr, "cannot read %s\n", o->doc_path); exit(3); }
         lumilang_report_t rep = { 0 };
-        esp_err_t err = lumilang_render(doc, o->state, &rep);
-        free(doc);
+        heap_mark();
+        esp_err_t err = render_file(o->doc_path, o->state, &rep);
         if (err != ESP_OK) {
             fprintf(stderr, "lumilang_render: %s\n", esp_err_to_name(err));
             exit(3);
         }
         printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"classes\":\"%s\","
                "\"unknown_types\":%d,\"ignored_props\":%d,\"layers\":%d,"
-               "\"truncated\":%d,\"motion_declared\":%d}\n",
+               "\"truncated\":%d,\"motion_declared\":%d,\"piece\":%d",
                rep.nodes, rep.classes, rep.unknown_types, rep.ignored_props,
-               rep.layers, rep.truncated, rep.motion_declared);
+               rep.layers, rep.truncated, rep.motion_declared, DOC_PIECE);
+        heap_print();
+        printf("}\n");
         mem_at("open");
         expr_pool_at(o->expr_pool_ref, "open");
         return rep.nodes;
@@ -648,11 +701,8 @@ static void do_again2(const render_opts_t *o, const char *doc_path)
 {
     pump_clock_ms(esp_timer_get_time() / 1000
                   + (o->again2_ms >= 0 ? o->again2_ms : 0));
-    char *doc2 = slurp(doc_path);
-    if (!doc2) { fprintf(stderr, "cannot read %s\n", doc_path); exit(3); }
-    lumilang_report_t rep2;
-    esp_err_t err2 = lumilang_render(doc2, o->again2_state, &rep2);
-    free(doc2);
+    lumilang_report_t rep2 = { 0 };
+    esp_err_t err2 = render_file(doc_path, o->again2_state, &rep2);
     if (err2 != ESP_OK) {
         fprintf(stderr, "lumilang_render (again2): %s\n", esp_err_to_name(err2));
         exit(3);
@@ -686,11 +736,8 @@ static void do_again(const render_opts_t *o, int first_nodes)
      * reported and the tree is dumped, which is what the answer is read
      * out of. @req CAP-1 @req DEV-9 */
     const char *second = o->again_doc ? o->again_doc : o->doc_path;
-    char *doc = slurp(second);
-    if (!doc) { fprintf(stderr, "cannot read %s\n", second); exit(3); }
     lumilang_report_t rep = { 0 };
-    esp_err_t err = lumilang_render(doc, o->again_state ? o->again_state : o->state, &rep);
-    free(doc);
+    esp_err_t err = render_file(second, o->again_state ? o->again_state : o->state, &rep);
     if (err != ESP_OK) {
         fprintf(stderr, "lumilang_render (again): %s\n", esp_err_to_name(err));
         if (!o->again_doc) exit(3);

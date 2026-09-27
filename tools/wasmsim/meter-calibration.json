@@ -37,34 +37,34 @@
   }
  ],
  "result": {
-  "ratio": 0.563,
+  "ratio": 0.565,
   "spread_pct": 8.3,
   "premise": "x86-64 callgrind Ir, cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0 -Os, against the same sources in wasm32; not Xtensa, not cycles",
   "scenarios": {
    "baseline": {
-    "wasm": 6975883,
-    "ir": 3601684,
-    "ratio": 0.516
+    "wasm": 6955431,
+    "ir": 3600935,
+    "ratio": 0.518
    },
    "sunburst": {
-    "wasm": 147055714,
-    "ir": 89267795,
-    "ratio": 0.607
+    "wasm": 57010025,
+    "ir": 33818008,
+    "ratio": 0.593
    },
    "clock-face": {
-    "wasm": 31583540,
-    "ir": 17318485,
-    "ratio": 0.548
+    "wasm": 31389375,
+    "ir": 17223921,
+    "ratio": 0.549
    },
    "espresso": {
-    "wasm": 35362857,
-    "ir": 21563028,
-    "ratio": 0.61
+    "wasm": 33441350,
+    "ir": 20453214,
+    "ratio": 0.612
    },
    "heatpump": {
-    "wasm": 24990898,
-    "ir": 14574279,
-    "ratio": 0.583
+    "wasm": 19496888,
+    "ir": 11826467,
+    "ratio": 0.607
    }
   }
  }

@@ -55,6 +55,7 @@ static void took(size_t n)
 
 void *__wrap_malloc(size_t n)
 {
+    if (n > SIZE_MAX - sizeof(hdr_t)) return NULL;
     hdr_t *h = __real_malloc(sizeof(hdr_t) + n);
     if (!h) return NULL;
     h->size = n;
@@ -65,6 +66,7 @@ void *__wrap_malloc(size_t n)
 
 void *__wrap_calloc(size_t n, size_t m)
 {
+    if (m && n > (SIZE_MAX - sizeof(hdr_t)) / m) return NULL;
     size_t want = n * m;
     hdr_t *h = __real_malloc(sizeof(hdr_t) + want);
     if (!h) return NULL;
@@ -94,6 +96,7 @@ void *__wrap_realloc(void *p, size_t n)
     if (!p) return __wrap_malloc(n);
     hdr_t *h = (hdr_t *) p - 1;
     if (h->guard != GUARD) return __real_realloc(p, n);
+    if (n > SIZE_MAX - sizeof(hdr_t)) return NULL;
     size_t was = h->size;
     hdr_t *nh = __real_realloc(h, sizeof(hdr_t) + n);
     if (!nh) return NULL;

@@ -38,6 +38,11 @@ WHAT IS MEASURED, AND THE BOUNDARY OF EACH FIGURE
               ram_live and it is the number that sizes a product: a render
               parses the incoming document before it releases the outgoing
               one, so the endpoint is not the maximum.
+  ram_doc_live, ram_doc_peak
+              the same two with what the harness held before the operation
+              (its copy of the text) taken off: the document's own cost, the
+              figure the docs' renderer reports for a streamed one
+              (`tools/wasmsim/wasmsim.py ram`).
   pool_used   LVGL's pool when the operation is over, from lv_mem_monitor().
   pool_max    its high-water mark. Internal DRAM on the target, 96 KB.
   bss, data   the arm's own static internal DRAM, from `size -A` over its
@@ -85,6 +90,8 @@ THRESHOLDS = {
     "ir":        {"rel": 0.02, "abs": 0},
     "ram_live":  {"rel": 0.02, "abs": 64},
     "ram_peak":  {"rel": 0.02, "abs": 64},
+    "ram_doc_live": {"rel": 0.02, "abs": 64},
+    "ram_doc_peak": {"rel": 0.02, "abs": 64},
     "pool_used": {"rel": 0.02, "abs": 128},
     "pool_max":  {"rel": 0.02, "abs": 128},
     "bss":       {"rel": 0.01, "abs": 16},
@@ -212,6 +219,15 @@ def instructions(sc, binary, tmp):
     return None
 
 
+def doc_cost(ram):
+    """ram_live/ram_peak less what the harness held once "prepared"."""
+    prep = next((r["live"] for r in ram if r.get("tag") == "prepared"), None)
+    if prep is None:
+        return {"ram_doc_live": None, "ram_doc_peak": None}
+    return {"ram_doc_live": ram[-1]["live"] - prep,
+            "ram_doc_peak": max(r["peak"] for r in ram) - prep}
+
+
 def measure(sc, arm, bindir, tmp, no_ir=False):
     binary = bindir / f"cmp.{arm}.os"
     fb = f"{tmp}/{sc['id']}.{arm}.fb"
@@ -231,6 +247,7 @@ def measure(sc, arm, bindir, tmp, no_ir=False):
         "pool_biggest": pool[-1]["biggest"] if pool else None,
         "refused": bool(at(out, "REFUSED")),
     }
+    row.update(doc_cost(ram))
     # None, not omitted: flatten() only keeps int values, so a skipped ir
     # simply does not appear in this run's figures. check() is what has to
     # know why - see its own no_ir argument - because a key baseline has and
@@ -353,7 +370,7 @@ def flatten(res):
             flat[f"section/{arm}/{k}"] = v
     for sid, sc in res["scenarios"].items():
         for arm, row in sc["arms"].items():
-            for k in ("ir", "ram_live", "ram_peak", "pool_used", "pool_max"):
+            for k in ("ir", "ram_live", "ram_peak", "ram_doc_live", "ram_doc_peak", "pool_used", "pool_max"):
                 v = row.get(k)
                 if isinstance(v, int):
                     flat[f"{sid}/{arm}/{k}"] = v
