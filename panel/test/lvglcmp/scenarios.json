@@ -511,6 +511,18 @@
       "doc": "lumilang/examples/mixer/mixer.lumi.json",
       "state": "{\"gain\":3.5,\"fader\":0}",
       "why": "lumilang/examples/mixer/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-audio_mixer",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/audio_mixer/audio_mixer.lumi.json",
+      "state": "{\"xf\":0,\"master.v\":0,\"ch1.fader.v\":0,\"ch1.gain.v\":3,\"ch1.eq.v\":0,\"ch2.fader.v\":-6,\"ch2.gain.v\":0,\"ch2.eq.v\":2.5,\"ch3.fader.v\":4,\"ch3.gain.v\":-3,\"ch3.eq.v\":-4,\"ch4.fader.v\":-12,\"ch4.gain.v\":6,\"ch4.eq.v\":0}",
+      "why": "lumilang/examples/audio_mixer/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     }
   ]
 }

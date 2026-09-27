@@ -22,7 +22,7 @@ typedef struct {
 /* One instance, or one copy of an unrolled repeat, being written. */
 typedef struct xp_scope {
     const struct xp_scope *caller;   /* where a param's value is read */
-    lumiv_t inst, params, bind;         /* instance node, its definition's params, a repeat's binding */
+    lumiv_t inst, params, bind, group;  /* instance node, its definition's params, a repeat's and a shapes group's binding */
     uint8_t plen, depth;
     int8_t sub, total;               /* an unrolled repeat's copy and count; sub -1 outside one */
     bool counted;                    /* `i`/`total` are the copy's numbers, not a nested repeat's */
@@ -134,11 +134,12 @@ static void xp_scalar(xp_t *x, lumiv_t v)
 }
 
 /* A state key or a verb in scope: `/k` is global, `.k` an each item's, a
- * repeat's binding name its own; anything else takes the prefix. */
+ * repeat's or a group's binding name its own; anything else takes the prefix. */
 static void xp_name(xp_t *x, const xp_scope_t *sc, const char *p, unsigned n, bool verb)
 {
     if (n && p[0] == '/') { xp_put(x, p + 1, n - 1); return; }
-    bool local = !verb && ((n && p[0] == '.') || lumiv_ok(lumiv_get_name(sc->bind, p, n)));
+    bool local = !verb && ((n && p[0] == '.') || lumiv_ok(lumiv_get_name(sc->bind, p, n))
+                           || lumiv_ok(lumiv_get_name(sc->group, p, n)));
     if (!local) xp_put(x, x->pre, sc->plen);
     xp_put(x, p, n);
 }
@@ -335,6 +336,7 @@ static void xp_object(xp_t *x, const xp_scope_t *sc, lumiv_t v, int key)
         inner.counted = false;
         inner.bind = lumiv_get(v, LUMIK_BINDING);
     }
+    if (lumiv_vocab(lumiv_get(v, LUMIK_TYPE)) == LUMIVV_SHAPES) inner.group = lumiv_get(v, LUMIK_BINDING);
     if (xp_open(x, '{')) LUMIV_FOREACH(m, v) xp_member(x, lumiv_key(m) == LUMIK_CHILDREN ? &inner : sc, m, key, &first);
     xp_close(x, '}');
 }
@@ -360,11 +362,13 @@ static void xp_instance(xp_t *x, const xp_scope_t *sc, lumiv_t v, lumiv_t def)
     if (sc->plen + idn + 5u >= XP_PREFIX) { xp_refuse(x, LUMINODE_E_TOO_BIG); return; }
     xp_scope_t in = { .caller = sc, .inst = v, .params = lumiv_get(def, LUMIK_PARAMS), .depth = (uint8_t) (sc->depth + 1), .sub = -1 };
     in.plen = (uint8_t) xp_restore(x, &in);
+    xp_scope_t kids = in;   /* a root that is a shapes group names its own bindings */
+    if (lumiv_vocab(lumiv_get(root, LUMIK_TYPE)) == LUMIVV_SHAPES) kids.group = lumiv_get(root, LUMIK_BINDING);
     bool first = true;
     if (xp_open(x, '{')) {
         LUMIV_FOREACH(m, root) {
             if (lumiv_key(m) != LUMIK_ID && !(xp_placement(lumiv_key(m)) && lumiv_ok(lumiv_get(v, lumiv_key(m)))))
-                xp_member(x, &in, m, LUMIK_ROOT, &first);
+                xp_member(x, lumiv_key(m) == LUMIK_CHILDREN ? &kids : &in, m, LUMIK_ROOT, &first);
         }
         xp_sep(x, &first);
         xp_str0(x, "\"id\":\"");
