@@ -21,6 +21,7 @@ let geo = null;           // the selected panel
 let pngUrl = null;        // object URL of the current render, revoked on the next
 const cache = new Map();  // document path -> Uint8Array
 let last = { bytes: 0, ms: 0 };   // the current render, for a relayout that does not re-render
+let generation = 0;       // the newest render(); an older one finishing later is dropped
 
 function say(text, bad) {
     status.textContent = text;
@@ -126,6 +127,7 @@ async function bytesFor(d) {
 
 async function render() {
     if (!module_ || !doc || !geo) return;
+    const mine = ++generation;
     say(`rendering ${doc.name} at ${geo.id}…`);
 
     /* The command line host_render.c parses, exactly as tools/wasmsim/
@@ -152,7 +154,9 @@ async function render() {
     let out;
     try {
         out = await run(module_, { args, files });
+        if (mine !== generation) return;
     } catch (e) {
+        if (mine !== generation) return;
         say(`the renderer trapped: ${e.message}`, true);
         $("log").textContent = String(e.stack || e);
         return;

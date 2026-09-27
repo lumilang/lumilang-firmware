@@ -357,6 +357,7 @@ export async function resident(module, { env = [], files = new Map(), meter = nu
                 self.dead = true;
             }
             for (const [, f] of wasi.fds) wasi.files.set(f.name, f.bytes().slice());
+            // `files` is the live tree: take the frame before any await, or the next call replaces it (#818).
             return { code, stdout, stderr, files: wasi.files };
         },
     };
