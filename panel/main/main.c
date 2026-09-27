@@ -218,15 +218,18 @@ static bool nothing_drawn_yet(lv_obj_t *before)
 static void render_result(const plug_entry_t *app, esp_err_t err, const lumilang_report_t *rep)
 {
     s_last_plug_render_ok = (err == ESP_OK);
-    char counts[128];   /* @req PLG-94 */
-    snprintf(counts, sizeof(counts), "\"nodes\":%d,\"unknown_types\":%d,"
-             "\"ignored_props\":%d,\"truncated\":%d,\"layers\":%d",
-             rep->nodes, rep->unknown_types, rep->ignored_props, rep->truncated,
-             rep->layers);
+    char counts[160];   /* @req PLG-94 */
+    int n = snprintf(counts, sizeof(counts), "\"nodes\":%d,\"unknown_types\":%d,"
+                     "\"ignored_props\":%d,\"truncated\":%d,\"layers\":%d",
+                     rep->nodes, rep->unknown_types, rep->ignored_props, rep->truncated,
+                     rep->layers);
+    if (rep->err_line && n > 0 && (size_t) n < sizeof(counts))
+        snprintf(counts + n, sizeof(counts) - (size_t) n, ",\"line\":%d,\"col\":%d",
+                 rep->err_line, rep->err_col);
     plug_set_render_result(err, counts);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "%s did not render (%s)", app ? app->id : "the empty view",
-                 esp_err_to_name(err));
+        ESP_LOGE(TAG, "%s did not render (%s) at line %d, column %d", app ? app->id : "the empty view",
+                 esp_err_to_name(err), rep->err_line, rep->err_col);
     }
 }
 

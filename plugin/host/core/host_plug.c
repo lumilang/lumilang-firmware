@@ -83,10 +83,10 @@ void hp_glass_lost(void) { s_glass_app = NULL; }
 struct plug_doc_reader { plug_doc_reader_t *core; char *text; size_t len; };
 struct plug_doc { char *text; size_t len; };
 
-static plug_doc_reader_t *text_begin(size_t max)
+static plug_doc_reader_t *text_begin(void)
 {
     plug_doc_reader_t *r = calloc(1, sizeof *r);
-    if (r && !(r->core = plug_doc_luminode_ops.begin(max))) { free(r); return NULL; }
+    if (r && !(r->core = plug_doc_luminode_ops.begin())) { free(r); return NULL; }
     return r;
 }
 
@@ -101,9 +101,9 @@ static bool text_feed(plug_doc_reader_t *r, const char *p, size_t n)
     return plug_doc_luminode_ops.feed(r->core, p, n);
 }
 
-static plug_doc_t *text_end(plug_doc_reader_t *r, const char **why)
+static plug_doc_t *text_end(plug_doc_reader_t *r, plug_doc_err_t *err)
 {
-    plug_doc_t *tree = plug_doc_luminode_ops.end(r->core, why);
+    plug_doc_t *tree = plug_doc_luminode_ops.end(r->core, err);
     plug_doc_t *d = tree ? malloc(sizeof *d) : NULL;
     if (tree) plug_doc_luminode_ops.free_doc(tree);
     if (d) *d = (plug_doc_t) { r->text, r->len };

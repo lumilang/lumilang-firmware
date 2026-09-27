@@ -12,12 +12,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <stdint.h>
+
 #include "cap_control.h"
 #include "cap_mqtt.h"
 #include "plug.h"
 #include "remote_json.h"
 
-#define DOC_MAX   16384   /* CAP_WASM_TEXT_MAX: the largest view any app hands over */
 #define STATE_MAX 4096
 #define PATCH_MAX 1024
 
@@ -54,13 +55,22 @@ static void report_json(const char *json)
     cap_mqtt_publish("lumilang/report", json, strlen(json), 0, true);
 }
 
+/* `line` and `col` say where a document broke; 0 leaves them out. */
+static void refuse_at(const char *what, const char *why, size_t bytes, unsigned line, unsigned col)
+{
+    char json[128];
+    int n = snprintf(json, sizeof(json),
+                     "{\"t\":\"refused\",\"what\":\"%s\",\"why\":\"%s\",\"bytes\":%u",
+                     what, why, (unsigned) bytes);
+    if (line && n > 0 && (size_t) n < sizeof(json))
+        n += snprintf(json + n, sizeof(json) - (size_t) n, ",\"line\":%u,\"col\":%u", line, col);
+    if (n > 0 && (size_t) n < sizeof(json)) snprintf(json + n, sizeof(json) - (size_t) n, "}");
+    report_json(json);
+}
+
 static void refuse(const char *what, const char *why, size_t bytes)
 {
-    char json[96];
-    snprintf(json, sizeof(json),
-             "{\"t\":\"refused\",\"what\":\"%s\",\"why\":\"%s\",\"bytes\":%u}",
-             what, why, (unsigned) bytes);
-    report_json(json);
+    refuse_at(what, why, bytes, 0, 0);
 }
 
 /* Swap one pointer into the box; whatever it replaced is freed here. */
@@ -88,11 +98,11 @@ static void box_doc(plug_doc_t *doc)
 /* The reader, ended: its document boxed, or its refusal reported. */
 static void doc_end(size_t total)
 {
-    const char *why = "parse";
-    plug_doc_t *doc = plug_doc_read_end(s_reader, &why);
+    plug_doc_err_t err;
+    plug_doc_t *doc = plug_doc_read_end(s_reader, &err);
     s_reader = NULL;
     if (doc) box_doc(doc);
-    else refuse("doc", why, total);
+    else refuse_at("doc", err.why, total, err.line, err.col);
 }
 
 static void on_doc(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
@@ -105,14 +115,14 @@ static void on_doc(const char *leaf, const char *piece, size_t n, size_t off, si
     if (!piece) {
         plug_doc_free(plug_doc_read_end(s_reader, NULL));   /* NULL-safe: nothing half-built is kept */
         s_reader = NULL;
-        refuse("doc", total > DOC_MAX ? "too_large" : "dropped", total);
+        refuse("doc", "dropped", total);
         return;
     }
     if (off == 0 && total == 0) {                 /* a cleared retain: the placeholder */
         box_doc(NULL);
         return;
     }
-    if (off == 0 && !(s_reader = plug_doc_read_begin(DOC_MAX))) {
+    if (off == 0 && !(s_reader = plug_doc_read_begin())) {
         refuse("doc", "no_memory", total);
         return;
     }
@@ -220,7 +230,7 @@ static void ask_again(void)
     s_server = false;
     s_id[0] = '\0';
     cap_mqtt_unsubscribe_pieces(on_doc);
-    if (!cap_mqtt_subscribe_pieces("lumilang/doc", DOC_MAX, on_doc)) {
+    if (!cap_mqtt_subscribe_pieces("lumilang/doc", SIZE_MAX, on_doc)) {
         refuse("doc", "resubscribe", 0);
     }
 }
@@ -294,7 +304,7 @@ static void event_value(const char *verb, int32_t value)
 
 static esp_err_t init(void)
 {
-    bool ok = cap_mqtt_subscribe_pieces("lumilang/doc", DOC_MAX, on_doc) &&
+    bool ok = cap_mqtt_subscribe_pieces("lumilang/doc", SIZE_MAX, on_doc) &&
               cap_mqtt_subscribe("lumilang/state", STATE_MAX, on_state) &&
               cap_mqtt_subscribe("lumilang/patch", PATCH_MAX, on_state);
     if (!ok) {

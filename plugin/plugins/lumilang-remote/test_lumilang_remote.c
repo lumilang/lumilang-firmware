@@ -45,6 +45,99 @@ static void json_merge_rules(void)
              "and a nested one does not");
 }
 
+static void pieces(void)
+{
+    /* Pieces as esp-mqtt cuts them, nothing reassembled: seven bytes at a time
+     * builds it; a piece that breaks the grammar is refused on that piece;
+     * a gap drops the message. @req CAP-6 */
+    size_t plen = strlen(NEXT);
+    for (size_t off = 0; off < plen; off += 7) {
+        char piece[8] = { 0 };
+        memcpy(piece, NEXT + off, plen - off < 7 ? plen - off : 7);
+        fake_mqtt_deliver_fragment(off ? NULL : TOPIC("doc"), piece, (int) plen, (int) off);
+    }
+    pass();
+    hp_eq_str(hp_doc(), NEXT, "a document in seven-byte pieces renders whole");
+    int before = fake_mqtt_publish_count();
+    fake_mqtt_deliver_fragment(TOPIC("doc"), "{\"lumilang\":1,,", 400, 0);
+    hp_check(fake_mqtt_publish_count() == before + 1 &&
+             strstr(last(), "\"why\":\"parse\",\"bytes\":400,\"line\":1,\"col\":12}") != NULL,
+             "a document that breaks on its first piece is refused on it, saying where");
+    fake_mqtt_deliver_fragment(NULL, "\"id\":\"x\"}", 400, 12);
+    hp_eq_int(fake_mqtt_publish_count(), before + 1, "and its later pieces say nothing further");
+    fake_mqtt_deliver_fragment(TOPIC("doc"), "{\"lumilang\":1,", 400, 0);
+    fake_mqtt_deliver_fragment(NULL, "\"id\":\"x\"", 400, 50);
+    hp_check(strstr(last(), "\"why\":\"dropped\"") != NULL, "a gap between pieces drops the message");
+    hp_eq_str(hp_doc(), NEXT, "and the document up stays up");
+}
+
+/* A refused message gives back every byte it took, whatever piece it broke
+ * on - its reader, its half-built tree - and the document up stays up.
+ * Measured with ASan's own count, so HOST_SANITIZE=0 measures nothing.
+ * @req CAP-6 */
+#ifdef __SANITIZE_ADDRESS__
+size_t __sanitizer_get_current_allocated_bytes(void);   /* ASan's own count */
+static size_t heap_now(void) { return __sanitizer_get_current_allocated_bytes(); }
+#else
+static size_t heap_now(void) { return 0; }
+#endif
+
+static void cut_and_send(const char *doc, size_t n, size_t cut)
+{
+    char head[256] = { 0 };
+    memcpy(head, doc, cut);
+    fake_mqtt_deliver_fragment(TOPIC("doc"), head, (int) n, 0);
+    if (cut < n) fake_mqtt_deliver_fragment(NULL, doc + cut, (int) n, (int) cut);
+}
+
+static void refusals_free_everything(void)
+{
+    static const char bad[] = "{\"lumilang\":1,\"id\":\"b\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"x\"},,}";
+    size_t n = sizeof bad - 1, leaked = 0;
+    cut_and_send(bad, n, n);                      /* warms the fake broker's kept report */
+    for (size_t cut = 1; cut <= n; cut++) {
+        size_t before = heap_now();
+        cut_and_send(bad, n, cut);
+        if (heap_now() != before) leaked++;
+    }
+    hp_eq_int((int) leaked, 0, "a refusal on any piece gives back every byte");
+    fake_mqtt_deliver_fragment(TOPIC("doc"), bad, (int) n + 40, 0);
+    fake_mqtt_deliver_fragment(NULL, bad, (int) n + 40, (int) n + 10);   /* warm the "dropped" report */
+    size_t before = heap_now();
+    fake_mqtt_deliver_fragment(TOPIC("doc"), bad, (int) n + 40, 0);
+    fake_mqtt_deliver_fragment(NULL, bad, (int) n + 40, (int) n + 10);
+    hp_eq_int((int) (heap_now() - before), 0, "a gap gives back the half-built tree");
+    fake_mqtt_deliver_fragment(TOPIC("doc"), bad, (int) n + 40, 0);
+    fake_mqtt_disconnect();
+    fake_mqtt_connect();
+    before = heap_now();
+    fake_mqtt_deliver_fragment(TOPIC("doc"), bad, (int) n + 40, 0);
+    fake_mqtt_disconnect();
+    fake_mqtt_connect();
+    hp_eq_int((int) (heap_now() - before), 0, "and so does a session lost mid-document");
+    pass();
+    hp_eq_str(hp_doc(), NEXT, "and the document up is the one before");
+}
+
+/* The text is never held, so its length is no limit: 70 KB of it, mostly
+ * white space, streamed in 1 KB pieces, renders. @req CAP-6 */
+static void big_document(void)
+{
+    static char big[72000];
+    size_t n = (size_t) snprintf(big, sizeof big, "{\"lumilang\":1,\"id\":\"big\",");
+    memset(big + n, ' ', 70000);
+    n += 70000;
+    n += (size_t) snprintf(big + n, sizeof big - n, "\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"x\"}}");
+    for (size_t off = 0; off < n; off += 1024) {
+        char piece[1025] = { 0 };
+        memcpy(piece, big + off, n - off < 1024 ? n - off : 1024);
+        fake_mqtt_deliver_fragment(off ? NULL : TOPIC("doc"), piece, (int) n, (int) off);
+    }
+    pass();
+    hp_check(strstr(last(), "\"t\":\"built\",\"id\":\"big\"") != NULL,
+             "a document of more than 64 KiB of text renders");
+}
+
 int main(void)
 {
     fake_reset_all();
@@ -87,31 +180,9 @@ int main(void)
     hp_check(strstr(last(), "\"what\":\"doc\",\"why\":\"render\"") != NULL, "a refused render is reported");
     hp_eq_str(hp_doc(), PAGE, "and the last good document stays");
 
-    /* Pieces as esp-mqtt cuts them, nothing reassembled: seven bytes at a time
-     * builds it; a piece that breaks the grammar is refused on that piece;
-     * a gap drops the message. @req CAP-6 */
-    size_t plen = strlen(NEXT);
-    for (size_t off = 0; off < plen; off += 7) {
-        char piece[8] = { 0 };
-        memcpy(piece, NEXT + off, plen - off < 7 ? plen - off : 7);
-        fake_mqtt_deliver_fragment(off ? NULL : TOPIC("doc"), piece, (int) plen, (int) off);
-    }
-    pass();
-    hp_eq_str(hp_doc(), NEXT, "a document in seven-byte pieces renders whole");
-    int before = fake_mqtt_publish_count();
-    fake_mqtt_deliver_fragment(TOPIC("doc"), "{\"lumilang\":1,,", 400, 0);
-    hp_check(fake_mqtt_publish_count() == before + 1 && strstr(last(), "\"why\":\"parse\",\"bytes\":400") != NULL,
-             "a document that breaks on its first piece is refused on it");
-    fake_mqtt_deliver_fragment(NULL, "\"id\":\"x\"}", 400, 12);
-    hp_eq_int(fake_mqtt_publish_count(), before + 1, "and its later pieces say nothing further");
-    fake_mqtt_deliver_fragment(TOPIC("doc"), "{\"lumilang\":1,", 400, 0);
-    fake_mqtt_deliver_fragment(NULL, "\"id\":\"x\"", 400, 50);
-    hp_check(strstr(last(), "\"why\":\"dropped\"") != NULL, "a gap between pieces drops the message");
-    hp_eq_str(hp_doc(), NEXT, "and the document up stays up");
+    pieces();
+    refusals_free_everything();
 
-    fake_mqtt_deliver_fragment(TOPIC("doc"), "{", 20000, 0);
-    hp_check(strstr(last(), "\"why\":\"too_large\",\"bytes\":20000") != NULL,
-             "a document over 16 KiB is refused on its first piece");
     fake_mqtt_deliver(TOPIC("patch"), "not json");
     hp_check(strstr(last(), "\"what\":\"patch\",\"why\":\"parse\"") != NULL, "so is a patch that is not an object");
 
@@ -137,6 +208,7 @@ int main(void)
     hp_emit("tap.l");
     hp_check(strstr(last(), "\"dropped\":1") != NULL, "a tap lost offline is counted on the next emit");
 
+    big_document();
     int reports = fake_mqtt_publish_count();
     fake_mqtt_deliver(TOPIC("state"), "");
     hp_eq_int(fake_mqtt_publish_count(), reports, "a cleared state retain is an empty state, not a refusal");

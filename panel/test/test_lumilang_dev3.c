@@ -599,10 +599,10 @@ static void a_streamed_document_is_the_same_document(void)
     uint64_t text_id = lumilang_doc_id();
 
     const plug_doc_ops_t *ops = &plug_doc_luminode_ops;
-    plug_doc_reader_t *r = ops->begin(LUMINODE_MAX_TEXT);
+    plug_doc_reader_t *r = ops->begin();
     size_t len = strlen(DOC);
     for (size_t at = 0; r && at < len; at += 5) ops->feed(r, DOC + at, len - at < 5 ? len - at : 5);
-    const char *why = "";
+    plug_doc_err_t why = { "", 0, 0 };
     plug_doc_t *doc = r ? ops->end(r, &why) : NULL;
     uint64_t fp = 0;
     size_t n = 0;
@@ -614,13 +614,26 @@ static void a_streamed_document_is_the_same_document(void)
     start("a document read in five-byte pieces renders as its text does");
     if (err != ESP_OK || rep.nodes != nodes || lumilang_doc_id() != text_id) {
         broke("read in pieces: %s (%s), %d nodes (want %d), id %llx (want %llx).",
-              esp_err_to_name(err), why, rep.nodes, nodes,
+              esp_err_to_name(err), why.why, rep.nodes, nodes,
               (unsigned long long) lumilang_doc_id(), (unsigned long long) text_id);
     } else {
         render_t again = render(DOC, S_B, &rep);
         if (rebuilt(&again)) broke("its text afterwards rebuilt the tree (%d built).", again.created);
         else passed();
     }
+}
+
+/* A refused document says where it broke, in the report a caller reads.
+ * @req SEC-7 */
+static void a_refused_document_says_where(void)
+{
+    lumilang_report_t rep;
+    world();
+    esp_err_t err = lumilang_render("{\n\"lumilang\":1,}", NULL, &rep);
+    start("a document that does not parse is refused at its line and column");
+    if (err == ESP_OK || rep.err_line != 2 || rep.err_col != 11)
+        broke("%s at %d:%d, want a refusal at 2:11.", esp_err_to_name(err), rep.err_line, rep.err_col);
+    else passed();
 }
 
 int main(void)
@@ -646,6 +659,7 @@ int main(void)
     a_refused_structural_patch_leaves_a_reason();
     a_state_patch_over_a_foreign_screen_is_refused();
     a_streamed_document_is_the_same_document();
+    a_refused_document_says_where();
 
     printf("\nDEV-3: %d check(s), %d failure(s)\n", checks, fails);
     if (fails) {

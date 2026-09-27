@@ -29,6 +29,6 @@
     ],
     "note": "What the server may put on the glass is bounded by what LumiLang can express: a document selects behaviour and cannot ship any (SPEC.md section 7)."
   },
-  "runtime_bounds": "none. Under PLG-1 this is linked into the image. Its inputs are bounded: a document at 16 KiB, parsed as its pieces arrive and refused as soon as it breaks a limit; a state at 4 KiB and a patch at 1 KiB, refused whole above that.",
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image. Its inputs are bounded: a document by the parsed tree it makes (the core's node and pool budgets, and luminode's format limits), never by its text, which is parsed as its pieces arrive and never held; a state at 4 KiB and a patch at 1 KiB, refused whole above that.",
   "icon": ""
 }

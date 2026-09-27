@@ -27,11 +27,10 @@ struct plug_doc {
     size_t       len;
 };
 
-static plug_doc_reader_t *begin(size_t max_bytes)
+static plug_doc_reader_t *begin(void)
 {
     plug_doc_reader_t *r = calloc(1, sizeof *r);
-    luminode_limits_t lim = { .text = (unsigned) (max_bytes < LUMINODE_MAX_TEXT ? max_bytes : LUMINODE_MAX_TEXT) };
-    if (r && !(r->s = luminode_stream_new(&lim))) { free(r); return NULL; }
+    if (r && !(r->s = luminode_stream_new())) { free(r); return NULL; }
     if (r) r->fp = FNV_BASIS;
     return r;
 }
@@ -53,13 +52,15 @@ static const char *why_of(luminode_err_t e)
     }
 }
 
-static plug_doc_t *end(plug_doc_reader_t *r, const char **why)
+static plug_doc_t *end(plug_doc_reader_t *r, plug_doc_err_t *err)
 {
     luminode_err_t e = LUMINODE_OK;
-    luminode_doc_t *d = luminode_stream_finish(r->s, &e);
+    luminode_pos_t at;
+    luminode_doc_t *d = luminode_stream_finish_at(r->s, &e, &at);
     plug_doc_t *doc = d ? malloc(sizeof *doc) : NULL;
     if (doc) *doc = (plug_doc_t) { d, r->fp, r->len };
-    else { luminode_free(d); *why = d ? "no_memory" : why_of(e); }
+    else if (d) luminode_free(d);
+    else *err = (plug_doc_err_t) { why_of(e), at.line, at.col };
     free(r);
     return doc;
 }

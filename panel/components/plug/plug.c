@@ -657,9 +657,9 @@ void plug_set_doc_ops(const plug_doc_ops_t *ops)
     s_doc_ops = ops;
 }
 
-plug_doc_reader_t *plug_doc_read_begin(size_t max_bytes)
+plug_doc_reader_t *plug_doc_read_begin(void)
 {
-    return s_doc_ops ? s_doc_ops->begin(max_bytes) : NULL;
+    return s_doc_ops ? s_doc_ops->begin() : NULL;
 }
 
 bool plug_doc_read(plug_doc_reader_t *r, const char *p, size_t n)
@@ -667,12 +667,12 @@ bool plug_doc_read(plug_doc_reader_t *r, const char *p, size_t n)
     return r && s_doc_ops->feed(r, p, n);
 }
 
-plug_doc_t *plug_doc_read_end(plug_doc_reader_t *r, const char **why)
+plug_doc_t *plug_doc_read_end(plug_doc_reader_t *r, plug_doc_err_t *err)
 {
-    const char *ignored;
-    if (!why) why = &ignored;
-    *why = "no_memory";
-    return r ? s_doc_ops->end(r, why) : NULL;
+    plug_doc_err_t ignored;
+    if (!err) err = &ignored;
+    *err = (plug_doc_err_t) { "no_memory", 0, 0 };
+    return r ? s_doc_ops->end(r, err) : NULL;
 }
 
 void plug_doc_free(plug_doc_t *doc)

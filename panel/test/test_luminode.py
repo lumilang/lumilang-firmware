@@ -59,6 +59,10 @@ CORPUS = [
 ]
 
 WARN = ["-Wall", "-Wextra", "-Werror"]
+# LeakSanitizer at exit, and a counting allocator in between: a refused
+# document must hand back every byte it took (CAP-6).
+SANITIZE = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+WRAP = ["-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free"]
 
 
 def cjson():
@@ -113,7 +117,7 @@ def main():
 
 def build_and_run(tmp, cj, keep):
     out = Path(tmp) / "test_luminode"
-    cmd = [harness.CC, *WARN, "-O1", "-o", str(out)]
+    cmd = [harness.CC, *WARN, "-O1", *SANITIZE, *WRAP, "-o", str(out)]
     cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{cj}", f"-I{harness.lwjson_dir()}"]
     cmd += [str(s) for s in SOURCES] + [str(cj / "cJSON.c"), "-lm"]
     build = subprocess.run(cmd)

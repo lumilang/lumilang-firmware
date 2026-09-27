@@ -294,7 +294,7 @@ static char *slurp(const char *path, size_t *len)
     return buf;
 }
 
-static int n_docs, n_skipped;
+static int n_docs;
 static void piece_invariant(const char *name, const char *text, size_t len);
 
 static void one_document(const char *path)
@@ -309,14 +309,6 @@ static void one_document(const char *path)
 
     if (!c) {
         /* Not a document this test can say anything about. */
-        if (d) luminode_free(d);
-        free(text);
-        return;
-    }
-    if (len > LUMINODE_MAX_TEXT) {
-        /* A documented limit, not a disagreement. */
-        n_skipped++;
-        cJSON_Delete(c);
         if (d) luminode_free(d);
         free(text);
         return;
@@ -357,12 +349,14 @@ static int join(char *out, size_t n, const char *a, const char *b)
 }
 
 /* A harness whose job includes telling a clean refusal from a crash cannot
- * itself dereference a failed allocation: an out-of-memory strdup here would
+ * itself dereference a failed allocation: an out-of-memory copy here would
  * put a NULL in `names[]` and the sort below would follow it. It is reported
  * as a failure, which is the answer, rather than ignored. */
 static char *keep(const char *s)
 {
-    char *c = strdup(s);
+    size_t n = strlen(s) + 1;
+    char *c = malloc(n);                    /* not strdup: its block would skip the counter */
+    if (c) memcpy(c, s, n);
     if (!c) ok(0, "out of memory collecting the corpus: \"%s\"", s);
     return c;
 }
@@ -830,13 +824,14 @@ static void adversarial(void)
 
 /* ------------------------------------------------ pieces, as MQTT cuts them --- */
 
-/* `text` fed in pieces of `piece` bytes: the document, or NULL. */
-static luminode_doc_t *in_pieces(const char *text, size_t len, size_t piece, luminode_err_t *err)
+/* `text` fed in pieces of `piece` bytes: the document, or NULL and where. */
+static luminode_doc_t *in_pieces(const char *text, size_t len, size_t piece, luminode_err_t *err,
+                              luminode_pos_t *where)
 {
-    luminode_stream_t *s = luminode_stream_new(NULL);
+    luminode_stream_t *s = luminode_stream_new();
     for (size_t at = 0; s && at < len; at += piece)
         luminode_stream_feed(s, text + at, len - at < piece ? len - at : piece);
-    return luminode_stream_finish(s, err);
+    return luminode_stream_finish_at(s, err, where);
 }
 
 /* Pieces of 1..64 bytes and of 1024 build the document the whole text does,
@@ -844,12 +839,14 @@ static luminode_doc_t *in_pieces(const char *text, size_t len, size_t piece, lum
  * depth error before it learns the text is too long). */
 static void piece_invariant(const char *name, const char *text, size_t len)
 {
-    luminode_err_t e = LUMINODE_OK;
-    luminode_doc_t *whole = luminode_parse(text, len, &e);
+    luminode_err_t e0 = LUMINODE_OK, e = LUMINODE_OK;
+    luminode_pos_t w0, w;
+    luminode_doc_t *whole = luminode_parse_at(text, len, &e0, &w0);
     start(name);
     for (size_t piece = 1; piece <= 1024; piece = piece == 64 ? 1024 : piece + 1) {
-        luminode_doc_t *d = in_pieces(text, len, piece, &e);
-        ok(!!d == !!whole && (!d || luminode_same(d, whole)),
+        luminode_doc_t *d = in_pieces(text, len, piece, &e, &w);
+        ok(!!d == !!whole && (!d || luminode_same(d, whole))
+           && (e != e0 || (w.line == w0.line && w.col == w0.col && w.offset == w0.offset)),
            "%zu-byte pieces disagree with the whole text", piece);
         luminode_free(d);
     }
@@ -867,7 +864,7 @@ static void cve_2026_29975_split(void)
         for (size_t cut = 0; cut <= len; cut++) {
             luminode_err_t err = LUMINODE_OK;
             double t0 = cpu_ms();
-            luminode_stream_t *s = luminode_stream_new(NULL);
+            luminode_stream_t *s = luminode_stream_new();
             luminode_stream_feed(s, CASES[c], cut);
             luminode_stream_feed(s, CASES[c] + cut, len - cut);
             luminode_doc_t *d = luminode_stream_finish(s, &err);
@@ -900,25 +897,200 @@ static void pool_padding(void)
     free(s);
 }
 
-/* A limit refuses while the bytes arrive, not after the last one. */
-static void budgets(void)
+/* The text is never held, so its length is not a limit: 200 KB streamed
+ * whose tree is 3,000 values and one pooled string parses. @req CAP-6 */
+static void long_text(void)
 {
-    static const char doc[] = "[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]";
-    static const char str[] = "[\"0123456789abcdef\",\"fedcba9876543210\"]";
-    struct { const char *name, *text; size_t len; luminode_limits_t lim; size_t by; } C[] = {
-        { "node budget", doc, sizeof doc - 1, { .nodes = 10 }, 24 },
-        { "pool budget", str, sizeof str - 1, { .pool = 20 }, 40 },
-        { "text budget", doc, sizeof doc - 1, { .text = 16 }, 17 },
-    };
-    for (size_t i = 0; i < sizeof C / sizeof *C; i++) {
-        start(C[i].name);
-        luminode_stream_t *s = luminode_stream_new(&C[i].lim);
-        bool fed = luminode_stream_feed(s, C[i].text, C[i].by);
+    static const char item[] = "\"a repeated string\",            \n";
+    luminode_stream_t *s = luminode_stream_new();
+    luminode_err_t err = LUMINODE_OK;
+    size_t fed = 0;
+    start("more than 64 KiB of text");
+    luminode_stream_feed(s, "[", 1);
+    for (int i = 0; i < 6000; i++) { luminode_stream_feed(s, item, sizeof item - 1); fed += sizeof item - 1; }
+    luminode_stream_feed(s, "0]", 2);
+    luminode_doc_t *d = luminode_stream_finish(s, &err);
+    ok(d && fed > 65536 && d->n == 6003 && d->text_len == 18,
+       "%zu bytes: %s, %u nodes, pool %u", fed, luminode_strerror(err), d ? d->n : 0, d ? d->text_len : 0);
+    luminode_free(d);
+}
+
+/* A heap of `s_heap` bytes that the counting allocator below draws down. */
+static size_t s_heap = SIZE_MAX;
+static long s_live;
+static size_t fake_heap(void) { return s_heap - (size_t) s_live; }
+
+/* Memory refuses while the bytes arrive: the chunk that would dip below the
+ * reserve is refused, nothing built is kept, and a later stream is fine. */
+static void memory(void)
+{
+    static const char doc[] = "[\"0123456789abcdef\",1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,"
+                              "21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40]";
+    size_t (*real)(void) = luminode_heap_free;
+    luminode_heap_free = fake_heap;
+    start("memory below the reserve");
+    s_heap = LUMINODE_HEAP_RESERVE + (size_t) s_live + 2048;   /* the stream, then less than a node chunk */
+    luminode_stream_t *s = luminode_stream_new();
+    s_heap = LUMINODE_HEAP_RESERVE + (size_t) s_live + 100;
+    bool fed = s && luminode_stream_feed(s, doc, sizeof doc - 1);
+    luminode_err_t err = LUMINODE_OK;
+    luminode_doc_t *d = luminode_stream_finish(s, &err);
+    ok(s && !fed && !d && err == LUMINODE_E_NOMEM, "a chunk below the reserve is refused (err=%d)", err);
+    s_heap = LUMINODE_HEAP_RESERVE + (size_t) s_live;
+    ok(luminode_stream_new() == NULL, "with no room above the reserve no stream starts");
+    luminode_heap_free = real;
+    d = luminode_parse(doc, sizeof doc - 1, &err);
+    ok(d != NULL, "with room again the same document parses");
+    luminode_free(d);
+}
+
+/* ------------------------------------------------ where a refusal is --- */
+
+static void refused_at(const char *json, size_t len, unsigned line, unsigned col)
+{
+    luminode_err_t err = LUMINODE_OK;
+    luminode_pos_t at;
+    start(json);
+    luminode_doc_t *d = luminode_parse_at(json, len, &err, &at);
+    ok(!d && at.line == line && at.col == col,
+       "refused at %u:%u (offset %zu), want %u:%u", at.line, at.col, at.offset, line, col);
+    luminode_free(d);
+}
+
+#define REFUSED_AT(lit, line, col) refused_at(lit, sizeof lit - 1, line, col)
+
+/* The line and byte column a refusal names, for the log line and the report
+ * that say which byte broke a document. */
+static void positions(void)
+{
+    REFUSED_AT("{\"a\":1,}", 1, 8);
+    REFUSED_AT("{\n  \"a\": [1 2]\n}", 2, 11);
+    REFUSED_AT("[\"ab\tc\"]", 1, 5);
+    REFUSED_AT("{\"k\":\"x\xff\"}", 1, 8);
+    REFUSED_AT("[01]", 1, 2);
+    REFUSED_AT("{\"a\":1", 1, 7);
+    REFUSED_AT("{\n\"a\":\n\"b\\q\"}", 3, 3);
+}
+
+/* ------------------------------------------- a refusal gives every byte back --- */
+
+/* Every allocation, counted: bytes live now. The size rides in a header. */
+void *__real_malloc(size_t n);
+void *__real_calloc(size_t a, size_t b);
+void *__real_realloc(void *p, size_t n);
+void  __real_free(void *p);
+#define HDR 16
+
+void *__wrap_malloc(size_t n)
+{
+    unsigned char *p = __real_malloc(n + HDR);
+    if (!p) return NULL;
+    *(size_t *) p = n;
+    s_live += (long) n;
+    return p + HDR;
+}
+
+void __wrap_free(void *q)
+{
+    if (!q) return;
+    unsigned char *p = (unsigned char *) q - HDR;
+    s_live -= (long) *(size_t *) p;
+    __real_free(p);
+}
+
+void *__wrap_calloc(size_t a, size_t b)
+{
+    if (b && a > (size_t) -1 / b) return NULL;
+    void *p = __wrap_malloc(a * b);
+    if (p) memset(p, 0, a * b);
+    return p;
+}
+
+void *__wrap_realloc(void *q, size_t n)
+{
+    if (!q) return __wrap_malloc(n);
+    unsigned char *p = (unsigned char *) q - HDR;
+    size_t old = *(size_t *) p;
+    unsigned char *r = __real_realloc(p, n + HDR);
+    if (!r) return NULL;
+    *(size_t *) r = n;
+    s_live += (long) n - (long) old;
+    return r + HDR;
+}
+
+/* `text` refused whole, in two pieces cut at every byte, and a byte at a
+ * time - and the heap back where it started each time. */
+static void gives_back(const char *name, const char *text, size_t len, luminode_err_t want)
+{
+    start(name);
+    for (size_t cut = 0; cut <= len + 1; cut++) {
+        long before = s_live;
+        luminode_stream_t *s = luminode_stream_new();
+        if (cut > len) for (size_t i = 0; s && i < len; i++) luminode_stream_feed(s, text + i, 1);
+        else if (s) { luminode_stream_feed(s, text, cut); luminode_stream_feed(s, text + cut, len - cut); }
         luminode_err_t err = LUMINODE_OK;
         luminode_doc_t *d = luminode_stream_finish(s, &err);
-        ok(!fed && !d && err == LUMINODE_E_TOO_BIG, "%s: refused after %zu bytes? (err=%d)", C[i].name, C[i].by, err);
+        ok(!d && err != LUMINODE_OK && (!want || err == want), "cut %zu: %s", cut, luminode_strerror(err));
         luminode_free(d);
+        ok(s_live == before, "cut %zu (%s): %ld bytes kept after the refusal", cut, luminode_strerror(err),
+           s_live - before);
+        if (s_live != before || len > 4096) break;   /* one failure says it; big texts: whole only */
     }
+}
+
+static char *values(size_t n, size_t *len)
+{
+    char *s = malloc(n * 2 + 2);
+    size_t k = 0;
+    s[k++] = '[';
+    for (size_t i = 0; i < n; i++) { s[k++] = '0'; s[k++] = ','; }
+    s[k - 1] = ']';
+    *len = k;
+    return s;
+}
+
+static char *distinct(size_t n, size_t each, size_t *len)
+{
+    char *s = malloc(n * (each + 3) + 2);
+    size_t k = 0;
+    s[k++] = '[';
+    for (size_t i = 0; i < n; i++) {
+        k += (size_t) sprintf(s + k, "\"%06zu", i);
+        memset(s + k, 'x', each - 6);
+        k += each - 6;
+        s[k++] = '"';
+        s[k++] = ',';
+    }
+    s[k - 1] = ']';
+    *len = k;
+    return s;
+}
+
+/* Grammar, SEC-7, a format limit and the memory reserve: each refusal frees
+ * the parser, every node chunk and pool block, and the dedup table. */
+static void refusals_free_everything(void)
+{
+    static const char grammar[] = "{\"root\":{\"type\":\"label\",\"text\":\"hello\"},\"a\":[1,2,],\"b\":1}";
+    static const char sec7[] = "{\"root\":{\"type\":\"label\",\"text\":\"he\xc0\xafllo\"}}";
+    static const char unended[] = "{\"root\":{\"type\":\"label\",\"text\":\"hello\"}";
+    gives_back("a grammar refusal frees everything", grammar, sizeof grammar - 1, LUMINODE_E_SYNTAX);
+    gives_back("a SEC-7 refusal frees everything", sec7, sizeof sec7 - 1, LUMINODE_E_SYNTAX);
+    gives_back("a document that never ends frees everything", unended, sizeof unended - 1, LUMINODE_E_SYNTAX);
+    size_t len;
+    char *s = values(LUMINODE_MAX_NODES + 1, &len);
+    gives_back("past LUMINODE_MAX_NODES frees everything", s, len, LUMINODE_E_TOO_BIG);
+    free(s);
+    s = distinct(700, 100, &len);
+    gives_back("past LUMINODE_MAX_POOL frees everything", s, len, LUMINODE_E_TOO_BIG);
+    free(s);
+    s = values(2000, &len);
+    size_t (*real)(void) = luminode_heap_free;
+    luminode_heap_free = fake_heap;
+    s_heap = LUMINODE_HEAP_RESERVE + (size_t) s_live + 4096;
+    gives_back("the memory reserve frees everything", s, len, LUMINODE_E_NOMEM);
+    luminode_heap_free = real;
+    s_heap = SIZE_MAX;
+    free(s);
 }
 
 static void the_generated_tables_match_the_schema(void)
@@ -951,6 +1123,7 @@ static void the_generated_tables_match_the_schema(void)
 
 int main(int argc, char **argv)
 {
+    setvbuf(stdout, NULL, _IOLBF, 0);   /* LeakSanitizer exits without flushing */
     the_generated_tables_match_the_schema();
     limits();
     input_is_not_retained();
@@ -962,8 +1135,11 @@ int main(int argc, char **argv)
     strictness();
     adversarial();
     cve_2026_29975_split();
-    budgets();
+    memory();
+    refusals_free_everything();
     pool_padding();
+    positions();
+    long_text();
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--jsontestsuite") && i + 1 < argc) conformance(argv[++i]);
@@ -972,7 +1148,6 @@ int main(int argc, char **argv)
 
     printf("\nfnode against cJSON: %d document(s), %d check(s), %d failure(s)",
            n_docs, checks, failures);
-    if (n_skipped) printf(", %d over a documented limit and skipped", n_skipped);
     printf("\n");
     return failures ? 1 : 0;
 }

@@ -199,7 +199,7 @@ static void report_draw(esp_err_t err, const lumilang_report_t *rep);
 static void draw(const plug_entry_t *app, const char *state_json)
 {
     if (!app || !app->api->view) return;
-    lumilang_report_t rep;
+    lumilang_report_t rep = { 0 };
     const char *doc = app->api->view();
     esp_err_t err = doc == plug_view_keep ? lumilang_patch_state(state_json, &rep)
                                           : lumilang_render_view(doc, state_json, &rep);
@@ -211,7 +211,7 @@ static void draw(const plug_entry_t *app, const char *state_json)
  * ours is up. @req DEV-3 */
 static void draw_patch(const plug_entry_t *app, const char *state_json)
 {
-    lumilang_report_t rep;
+    lumilang_report_t rep = { 0 };
     esp_err_t err = lumilang_patch_state(state_json, &rep);
     if (err == ESP_ERR_INVALID_STATE) {
         draw(app, state_json);
@@ -223,7 +223,8 @@ static void draw_patch(const plug_entry_t *app, const char *state_json)
 static void report_draw(esp_err_t err, const lumilang_report_t *rep)
 {
     if (err != ESP_OK) {
-        printf("@@LUMILANG {\"ok\":false,\"err\":\"%s\"}\n", esp_err_to_name(err));
+        printf("@@LUMILANG {\"ok\":false,\"err\":\"%s\",\"line\":%d,\"col\":%d}\n",
+               esp_err_to_name(err), rep->err_line, rep->err_col);
         fflush(stdout);
         return;
     }
@@ -380,7 +381,7 @@ static void pump_clock_ms(int64_t target_ms)
 static void __attribute__((noinline))
 tick_bracket(const char *doc_text, const char *state_json, int ms)
 {
-    lumilang_report_t rep;
+    lumilang_report_t rep = { 0 };
     lumilang_render(doc_text, state_json, &rep);
     pump_clock_ms(esp_timer_get_time() / 1000 + ms);
 }
@@ -590,7 +591,7 @@ static int open_screen(render_opts_t *o)
     if (o->doc_path) {
         char *doc = slurp(o->doc_path);
         if (!doc) { fprintf(stderr, "cannot read %s\n", o->doc_path); exit(3); }
-        lumilang_report_t rep;
+        lumilang_report_t rep = { 0 };
         esp_err_t err = lumilang_render(doc, o->state, &rep);
         free(doc);
         if (err != ESP_OK) {
@@ -688,7 +689,7 @@ static void do_again(const render_opts_t *o, int first_nodes)
     const char *second = o->again_doc ? o->again_doc : o->doc_path;
     char *doc = slurp(second);
     if (!doc) { fprintf(stderr, "cannot read %s\n", second); exit(3); }
-    lumilang_report_t rep;
+    lumilang_report_t rep = { 0 };
     esp_err_t err = lumilang_render(doc, o->again_state ? o->again_state : o->state, &rep);
     free(doc);
     if (err != ESP_OK) {
