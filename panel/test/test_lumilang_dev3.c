@@ -536,6 +536,17 @@ static void a_state_patch_needs_no_document_text(void)
     }
 }
 
+/* A state that hid the bar: the tree rebuilt from what was retained. */
+static void bar_hidden_by_a_rebuild(const char *how, esp_err_t err, render_t *r,
+                                    const lumilang_report_t *rep, int with_bar)
+{
+    bool bar = by_id(lv_screen_active(), "bar") != NULL;
+    if (err != ESP_OK || !rebuilt(r) || bar || rep->nodes != with_bar - 1)
+        broke("%s: %s, rebuilt %s, bar %s, %d nodes (want %d).", how, esp_err_to_name(err),
+              rebuilt(r) ? "yes" : "no", bar ? "still up" : "gone", rep->nodes, with_bar - 1);
+    else passed();
+}
+
 static void a_structural_state_patch_rebuilds_from_the_parsed_tree(void)
 {
     lumilang_report_t rep;
@@ -546,17 +557,9 @@ static void a_structural_state_patch_rebuilds_from_the_parsed_tree(void)
     render_t r = patch_state(S_HIDDEN, &rep, &err);
 
     start("a structural state rebuilds from the retained parsed tree");
-    if (err != ESP_OK || !rebuilt(&r) || by_id(lv_screen_active(), "bar") ||
-        rep.nodes != with_bar - 1 ||
-        strcmp(lv_label_get_text(by_id(lv_screen_active(), "txt")), "10:20:31")) {
-        broke("flipping `hidden` with no document text: %s, rebuilt %s, bar %s, "
-              "%d nodes (want %d).", esp_err_to_name(err),
-              rebuilt(&r) ? "yes" : "no",
-              by_id(lv_screen_active(), "bar") ? "still up" : "gone",
-              rep.nodes, with_bar - 1);
-    } else {
-        passed();
-    }
+    const char *txt = lv_label_get_text(by_id(lv_screen_active(), "txt"));
+    if (strcmp(txt, "10:20:31")) broke("flipping `hidden` left the text \"%s\".", txt);
+    else bar_hidden_by_a_rebuild("flipping `hidden` with no document text", err, &r, &rep, with_bar);
 
     patch_state(S_A, &rep, &err);
     start("and the bar comes back when the state moves back");
@@ -648,6 +651,36 @@ static void a_streamed_document_is_the_same_document(void)
     }
 }
 
+static luminode_doc_t *tree_of(const char *json)
+{
+    return luminode_parse(json, strlen(json), NULL);
+}
+
+/* A state handed over parsed (lumilang-remote's, merged as trees) patches what
+ * its text patches, and one the patch cannot take reaches the rebuild.
+ * @req CAP-6 */
+static void a_state_given_as_a_tree_is_the_state(void)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    world();
+    render_and_drop(DOC, S_A, &rep);
+    int with_bar = rep.nodes;
+    lumilang_state_give(tree_of(S_B));
+    render_t r = patch_state(lumilang_state_tree, &rep, &err);
+    const char *txt = lv_label_get_text(by_id(lv_screen_active(), "txt"));
+    start("a state given as a tree patches in place as its text does");
+    if (err != ESP_OK || rebuilt(&r) || strcmp(txt, "10:20:31"))
+        broke("given as a tree: %s, rebuilt %s, text \"%s\".", esp_err_to_name(err),
+              rebuilt(&r) ? "yes" : "no", txt);
+    else passed();
+
+    lumilang_state_give(tree_of(S_HIDDEN));
+    r = patch_state(lumilang_state_tree, &rep, &err);
+    start("and a structural one given as a tree reaches the rebuild");
+    bar_hidden_by_a_rebuild("a structural tree state", err, &r, &rep, with_bar);
+}
+
 /* A refused document says where it broke, in the report a caller reads.
  * @req SEC-7 */
 static void a_refused_document_says_where(void)
@@ -685,6 +718,7 @@ int main(void)
     a_refused_structural_patch_leaves_a_reason();
     a_state_patch_over_a_foreign_screen_is_refused();
     a_streamed_document_is_the_same_document();
+    a_state_given_as_a_tree_is_the_state();
     a_refused_document_says_where();
 
     printf("\nDEV-3: %d check(s), %d failure(s)\n", checks, fails);

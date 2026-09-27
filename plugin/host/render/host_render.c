@@ -226,7 +226,7 @@ static void draw(const plug_entry_t *app, const char *state_json)
     if (!app || !app->api->view) return;
     lumilang_report_t rep = { 0 };
     const char *doc = app->api->view();
-    esp_err_t err = doc == plug_view_keep ? lumilang_patch_state(state_json, &rep)
+    esp_err_t err = doc == plug_view_keep ? lumilang_patch_view(state_json, &rep)
                                           : lumilang_render_view(doc, state_json, &rep);
     report_draw(err, &rep);
 }
@@ -236,7 +236,7 @@ static void draw(const plug_entry_t *app, const char *state_json)
 static void draw_patch(const plug_entry_t *app, const char *state_json)
 {
     lumilang_report_t rep = { 0 };
-    esp_err_t err = lumilang_patch_state(state_json, &rep);
+    esp_err_t err = lumilang_patch_view(state_json, &rep);
     if (err == ESP_ERR_INVALID_STATE) {
         draw(app, state_json);
         return;
@@ -363,6 +363,9 @@ static void usage(void)
         "                            frame's tick - a drag is several resumed\n"
         "                            frames, each with its own --touch)\n"
         "              [--again] [--again-state JSON] [--again-doc FILE]\n"
+        "              [--patch JSON] [--again-patch JSON]  (--state read in\n"
+        "                            640-byte pieces and each patch merged in\n"
+        "                            as trees, as lumilang-remote does - CAP-6)\n"
         "              [--again2-state JSON --again2-ms N] [--anim-count]\n"
         "              [--flow-state ID]  (a flow line's own phase_ms/loop_ms,\n"
         "                            after the tick advance below - @req UI-36)\n"
@@ -409,6 +412,13 @@ tick_bracket(const char *state_json, int ms)
 /* The device's esp-mqtt piece: mqtt-link's MQTT_LINK_IN_BUFFER. */
 #define DOC_PIECE 640
 
+/* The core reader ended, NULL-safe; `err` is no_memory when there was none. */
+static plug_doc_t *reader_end(plug_doc_reader_t *r, plug_doc_err_t *err)
+{
+    *err = (plug_doc_err_t) { "no_memory", 0, 0 };
+    return r ? plug_doc_luminode_ops.end(r, err) : NULL;
+}
+
 /* A document file read and parsed in the pieces a board's broker hands it
  * over in, with no copy of its text - the path a streamed document takes on
  * the device (CAP-6) - then put on the glass. @req CAP-6 */
@@ -422,8 +432,8 @@ static esp_err_t render_file(const char *path, const char *state_json, lumilang_
     bool going = r != NULL;
     while (going && (n = read(fd, piece, sizeof piece)) > 0) going = plug_doc_luminode_ops.feed(r, piece, (size_t) n);
     close(fd);
-    plug_doc_err_t err = { "no_memory", 0, 0 };
-    plug_doc_t *doc = r ? plug_doc_luminode_ops.end(r, &err) : NULL;
+    plug_doc_err_t err;
+    plug_doc_t *doc = reader_end(r, &err);
     if (n < 0 && doc) {   /* a short read can still parse; it is not the file */
         plug_doc_luminode_ops.free_doc(doc);
         doc = NULL;
@@ -441,6 +451,40 @@ static esp_err_t render_file(const char *path, const char *state_json, lumilang_
     return lumilang_render_doc(tree, fp, len, state_json, rep);
 }
 
+/* JSON read through the core's reader in the device's pieces; exits when refused. */
+static plug_doc_t *read_pieces(const char *json)
+{
+    plug_doc_reader_t *r = plug_doc_luminode_ops.begin();
+    size_t n = strlen(json);
+    for (size_t at = 0; r && at < n; at += DOC_PIECE)
+        plug_doc_luminode_ops.feed(r, json + at, n - at < DOC_PIECE ? n - at : DOC_PIECE);
+    plug_doc_err_t err;
+    plug_doc_t *doc = reader_end(r, &err);
+    if (!doc) { fprintf(stderr, "state refused (%s) at %u:%u\n", err.why, err.line, err.col); exit(3); }
+    return doc;
+}
+
+/* The state as lumilang-remote keeps it: read in pieces, each patch merged in
+ * as trees. Given to the renderer as a copy, since it takes what it gets. */
+static plug_doc_t *s_tree_state;
+
+static const char *tree_state(const char *state, const char *patch)
+{
+    plug_doc_err_t err = { "", 0, 0 };
+    plug_doc_t *over = read_pieces(patch ? patch : "{}");
+    plug_doc_t *base = s_tree_state ? s_tree_state : state ? read_pieces(state) : NULL;
+    plug_doc_t *merged = plug_doc_luminode_ops.merge(base, over, false, &err);
+    plug_doc_t *given = merged ? plug_doc_luminode_ops.merge(merged, NULL, false, &err) : NULL;
+    plug_doc_luminode_ops.free_doc(over);
+    if (base) plug_doc_luminode_ops.free_doc(base);
+    if (!given) { fprintf(stderr, "merge refused (%s)\n", err.why); exit(3); }
+    s_tree_state = merged;
+    uint64_t fp;
+    size_t len;
+    lumilang_state_give(plug_doc_unwrap(given, &fp, &len));
+    return lumilang_state_tree;
+}
+
 /* @req UI-28 - one struct instead of a dozen main() locals. Argument
  * parsing and the "again" retarget logic below both need to reach most of
  * these, and threading a struct through several small functions is what
@@ -456,6 +500,8 @@ typedef struct {
     int n_emits;
     const char *doc_path;
     const char *again_state;
+    const char *patch;
+    const char *again_patch;
     const char *again_doc;
     int again;
     const char *again2_state;
@@ -541,6 +587,8 @@ static int parse_doc_arg(int argc, char **argv, int *i, render_opts_t *o)
     const char *a = argv[*i];
     if (!strcmp(a, "--doc") && *i + 1 < argc) { o->doc_path = argv[++*i]; return 1; }
     if (!strcmp(a, "--again")) { o->again = 1; return 1; }
+    if (!strcmp(a, "--patch") && *i + 1 < argc) { o->patch = argv[++*i]; return 1; }
+    if (!strcmp(a, "--again-patch") && *i + 1 < argc) { o->again_patch = argv[++*i]; return 1; }
     if (!strcmp(a, "--again-state") && *i + 1 < argc) {
         o->again_state = argv[++*i];
         o->again = 1;
@@ -643,7 +691,8 @@ static int open_screen(render_opts_t *o)
     if (o->doc_path) {
         lumilang_report_t rep = { 0 };
         heap_mark();
-        esp_err_t err = render_file(o->doc_path, o->state, &rep);
+        const char *state = o->patch || o->again_patch ? tree_state(o->state, o->patch) : o->state;
+        esp_err_t err = render_file(o->doc_path, state, &rep);
         if (err != ESP_OK) {
             fprintf(stderr, "lumilang_render: %s\n", esp_err_to_name(err));
             exit(3);
@@ -737,7 +786,9 @@ static void do_again(const render_opts_t *o, int first_nodes)
      * out of. @req CAP-1 @req DEV-9 */
     const char *second = o->again_doc ? o->again_doc : o->doc_path;
     lumilang_report_t rep = { 0 };
-    esp_err_t err = render_file(second, o->again_state ? o->again_state : o->state, &rep);
+    const char *state = o->again_patch ? tree_state(NULL, o->again_patch)
+                      : o->again_state ? o->again_state : o->state;
+    esp_err_t err = render_file(second, state, &rep);
     if (err != ESP_OK) {
         fprintf(stderr, "lumilang_render (again): %s\n", esp_err_to_name(err));
         if (!o->again_doc) exit(3);
@@ -760,7 +811,7 @@ static void do_again(const render_opts_t *o, int first_nodes)
     }
     printf("@@AGAIN {\"rebuilt\":%s,\"state_changed\":%s}\n",
            lv_screen_active() == before ? "false" : "true",
-           o->again_state ? "true" : "false");
+           o->again_state || o->again_patch ? "true" : "false");
     mem_at("again");
     expr_pool_at(o->expr_pool_ref, "again");
     if (o->anim_count) {

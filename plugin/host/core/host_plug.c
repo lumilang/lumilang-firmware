@@ -54,12 +54,27 @@ static char *s_seen_ring[SEEN_KEPT];
 static int   s_seen_at;
 static char *s_seen;
 
+static bool state_sink(void *ctx, const char *p, size_t n)
+{
+    size_t *at = ctx;
+    if (*at + n >= sizeof s_state) n = sizeof s_state - 1 - *at;   /* kept as a text state is: cut */
+    memcpy(s_state + *at, p, n);
+    *at += n;
+    s_state[*at] = '\0';
+    return true;
+}
+
 static void record_state(const plug_entry_t *app, const char *state_json)
 {
+    size_t at = 0;
+    if (state_json == plug_state_doc) {   /* a parsed state, read without taking it */
+        s_state[0] = '\0';
+        state_json = plug_doc_json(plug_state_peek(), state_sink, &at) ? s_state : NULL;
+    }
     s_app = app;
     s_renders++;
     if (state_json) {
-        snprintf(s_state, sizeof(s_state), "%s", state_json);
+        if (state_json != s_state) snprintf(s_state, sizeof(s_state), "%s", state_json);
         s_have_state = true;
     } else {
         s_state[0] = '\0';
@@ -126,7 +141,36 @@ static bool text_name(const plug_doc_t *d, char *buf, size_t n)
 
 static size_t text_bytes(const plug_doc_t *d) { return d->len; }
 
-static const plug_doc_ops_t s_text_ops = { text_begin, text_feed, text_end, text_free, text_name, text_bytes };
+static bool text_json(const plug_doc_t *d, plug_sink_fn sink, void *ctx)
+{
+    return sink(ctx, d->text, d->len);
+}
+
+/* A text doc read back through the core's reader, for merging trees. */
+static plug_doc_t *core_of(const plug_doc_t *d)
+{
+    plug_doc_reader_t *r = d ? plug_doc_luminode_ops.begin() : NULL;
+    if (r) plug_doc_luminode_ops.feed(r, d->text, d->len);
+    return r ? plug_doc_luminode_ops.end(r, &(plug_doc_err_t) { 0 }) : NULL;
+}
+
+static bool text_sink(void *ctx, const char *p, size_t n) { return text_feed(ctx, p, n); }
+
+static plug_doc_t *text_merge(const plug_doc_t *base, const plug_doc_t *over, bool keep_nulls,
+                              plug_doc_err_t *err)
+{
+    plug_doc_t *b = core_of(base), *o = core_of(over);
+    plug_doc_t *m = (!base || b) && (!over || o) ? plug_doc_luminode_ops.merge(b, o, keep_nulls, err) : NULL;
+    plug_doc_reader_t *r = m ? text_begin() : NULL;
+    if (r) plug_doc_luminode_ops.json(m, text_sink, r);
+    if (b) plug_doc_luminode_ops.free_doc(b);
+    if (o) plug_doc_luminode_ops.free_doc(o);
+    if (m) plug_doc_luminode_ops.free_doc(m);
+    return r ? text_end(r, err) : NULL;
+}
+
+static const plug_doc_ops_t s_text_ops = { text_begin, text_feed, text_end, text_free, text_name, text_bytes,
+                                           text_merge, text_json };
 
 /* A parsed view's text, taken from the core: tier 1's stand-in for a tree. */
 static char *parsed_text(void)

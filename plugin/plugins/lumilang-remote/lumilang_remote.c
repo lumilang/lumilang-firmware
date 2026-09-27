@@ -5,6 +5,9 @@
  *     dn/lumilang/state  retained, replaces      up/lumilang/report  retained outcome
  *     dn/lumilang/patch  live top-level merge
  *
+ * All three are parsed as their pieces arrive, and a patch is merged into the
+ * state as trees: no text of any of them is held. @req CAP-6
+ *
  * Messages land on mqtt-link's task; the UI task takes them in view()/tick().
  */
 /* @req PLG-94 */
@@ -17,23 +20,24 @@
 #include "cap_control.h"
 #include "cap_mqtt.h"
 #include "plug.h"
-#include "remote_json.h"
 
 
 extern const char wait_view[] asm("_binary_wait_lumi_json_start");
 extern const plug_api_t lumilang_remote_api;
 
 /* Handed from the MQTT task to the UI task, under the critical section. A
- * document arrives parsed; `s_box_clear` is a cleared retain. */
+ * document arrives parsed; `s_box_clear` is a cleared retain. `s_box_state`
+ * is a whole state when `s_box_whole`, else the patches not yet taken,
+ * folded into one. */
 static plug_doc_t *s_box_doc;
 static bool s_box_clear;
-static char *s_box_state;
+static plug_doc_t *s_box_state;
+static bool s_box_whole;
 static volatile bool s_box_fresh;   /* read unlocked as a hint, then taken locked */
 
-/* MQTT task only: the state as the server has left it, and the document
- * being read from its pieces - no copy of its text is made. @req CAP-6 */
-static char *s_net_state;
-static plug_doc_reader_t *s_reader;
+/* MQTT task only: what is being read from its pieces, a document, a state
+ * and a patch - no copy of any text is made. @req CAP-6 */
+static plug_doc_reader_t *s_reader, *s_state_reader, *s_patch_reader;
 
 /* UI task only. No copy of a document is kept once it has rendered: the
  * renderer's parsed tree is the copy, and DEV-9's revert comes from it.
@@ -41,7 +45,7 @@ static plug_doc_reader_t *s_reader;
 static plug_doc_t *s_doc;  /* a document not yet handed to the renderer, or NULL */
 static bool  s_server;     /* a server document is up, or on its way up */
 static bool  s_repaint;    /* the next redraw needs view(), not only state */
-static char *s_state;
+static plug_doc_t *s_state;   /* the server's state, as the UI task has taken it */
 static bool  s_link, s_unreported, s_refreshing, s_dirty;
 static unsigned s_dropped;
 static char s_id[40];      /* the document on the glass, as emits name it */
@@ -71,91 +75,101 @@ static void refuse(const char *what, const char *why, size_t bytes)
     refuse_at(what, why, bytes, 0, 0);
 }
 
-/* Swap one pointer into the box; whatever it replaced is freed here. */
-static void box_put(char **slot, char *v)
+/* Swap `v` into a box slot, setting `*flag` with it; the old value back. */
+static plug_doc_t *box_swap(plug_doc_t **slot, plug_doc_t *v, bool *flag, bool set)
 {
     cap_control_critical_enter();
-    char *old = *slot;
+    plug_doc_t *old = *slot;
     *slot = v;
-    s_box_fresh = true;
+    if (flag) *flag = set;
+    if (v || flag) s_box_fresh = true;
     cap_control_critical_exit();
-    free(old);
+    return old;
 }
 
-static void box_doc(plug_doc_t *doc)
+/* A document, or NULL for a cleared retain: the placeholder. */
+static void took_doc(plug_doc_t *doc, size_t total)
 {
-    cap_control_critical_enter();
-    plug_doc_t *old = s_box_doc;
-    s_box_doc = doc;
-    s_box_clear = doc == NULL;
-    s_box_fresh = true;
-    cap_control_critical_exit();
-    plug_doc_free(old);
+    (void) total;
+    plug_doc_free(box_swap(&s_box_doc, doc, &s_box_clear, doc == NULL));
 }
 
-/* The reader, ended: its document boxed, or its refusal reported. */
-static void doc_end(size_t total)
+/* A state replaces whatever waits in the box; a patch is folded into it, so
+ * the UI task takes one document however many arrived. A patch that cannot
+ * be folded is refused and what waited stays. Only this task fills the box. */
+static void box_state(plug_doc_t *doc, bool patch, size_t total)
+{
+    bool whole = s_box_whole;
+    plug_doc_t *held = box_swap(&s_box_state, NULL, NULL, false);
+    if (patch && held) {
+        plug_doc_err_t err;
+        plug_doc_t *merged = plug_doc_merge(held, doc, !whole, &err);
+        plug_doc_free(doc);
+        if (merged) plug_doc_free(held);
+        else refuse("patch", err.why, total);
+        doc = merged ? merged : held;
+        patch = !whole;
+    } else {
+        plug_doc_free(held);
+    }
+    box_swap(&s_box_state, doc, &s_box_whole, !patch);
+}
+
+/* A state or a patch; a cleared retain (NULL) is `{}`. */
+static void took_state_or_patch(plug_doc_t *doc, bool patch, size_t total)
 {
     plug_doc_err_t err;
-    plug_doc_t *doc = plug_doc_read_end(s_reader, &err);
-    s_reader = NULL;
-    if (doc) box_doc(doc);
-    else refuse_at("doc", err.why, total, err.line, err.col);
+    if (!doc && !(doc = plug_doc_merge(NULL, NULL, false, &err))) refuse(patch ? "patch" : "state", err.why, 0);
+    else box_state(doc, patch, total);
+}
+
+static void took_state(plug_doc_t *doc, size_t total) { took_state_or_patch(doc, false, total); }
+static void took_patch(plug_doc_t *doc, size_t total) { took_state_or_patch(doc, true, total); }
+
+/* A message read from its pieces into `*r`, handed to `took` whole (NULL:
+ * a cleared retain), or refused on the piece that broke it. @req CAP-6 */
+static void on_pieces(plug_doc_reader_t **r, const char *what, void (*took)(plug_doc_t *, size_t),
+                      const char *piece, size_t n, size_t off, size_t total)
+{
+    if (off == 0 && *r) {                          /* a new message: the last one broke off */
+        plug_doc_free(plug_doc_read_end(*r, NULL));
+        *r = NULL;
+    }
+    if (!piece) {
+        plug_doc_free(plug_doc_read_end(*r, NULL));   /* NULL-safe: nothing half-built is kept */
+        *r = NULL;
+        refuse(what, "dropped", total);
+        return;
+    }
+    if (off == 0 && total == 0) {
+        took(NULL, 0);
+        return;
+    }
+    if (off == 0 && !(*r = plug_doc_read_begin())) {
+        refuse(what, "no_memory", total);
+        return;
+    }
+    if (!*r) return;                               /* this message was already refused */
+    if (plug_doc_read(*r, piece, n) && off + n != total) return;
+    plug_doc_err_t err;
+    plug_doc_t *doc = plug_doc_read_end(*r, &err);
+    *r = NULL;
+    if (doc) took(doc, total);
+    else refuse_at(what, err.why, total, err.line, err.col);
 }
 
 static void on_doc(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
 {
     (void) leaf;
-    if (off == 0 && s_reader) {                   /* a new message: the last one broke off */
-        plug_doc_free(plug_doc_read_end(s_reader, NULL));
-        s_reader = NULL;
-    }
-    if (!piece) {
-        plug_doc_free(plug_doc_read_end(s_reader, NULL));   /* NULL-safe: nothing half-built is kept */
-        s_reader = NULL;
-        refuse("doc", "dropped", total);
-        return;
-    }
-    if (off == 0 && total == 0) {                 /* a cleared retain: the placeholder */
-        box_doc(NULL);
-        return;
-    }
-    if (off == 0 && !(s_reader = plug_doc_read_begin())) {
-        refuse("doc", "no_memory", total);
-        return;
-    }
-    if (!s_reader) return;                        /* this message was already refused */
-    if (!plug_doc_read(s_reader, piece, n) || off + n == total) doc_end(total);
+    on_pieces(&s_reader, "doc", took_doc, piece, n, off, total);
 }
 
-/* `state` replaces the kept state, `patch` merges into it; either way the UI
- * task gets a copy of the whole. */
-static void on_state(const char *leaf, char *msg, size_t n)
+/* lumilang/state and lumilang/patch, each with its own reader. */
+static void on_state(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
 {
     bool patch = !strcmp(leaf, "lumilang/patch");
-    if (!msg) {
-        refuse(patch ? "patch" : "state", "no_memory", n);   /* it would dip below PLUG_HEAP_RESERVE */
-        return;
-    }
-    /* The merged state is held twice (here and in the box) and merged once
-     * more to render: all three with the reserve left free. */
-    size_t merged = (patch && s_net_state ? strlen(s_net_state) : 0) + n + 3;
-    if (!plug_heap_room(3 * merged)) {
-        free(msg);
-        refuse(patch ? "patch" : "state", "no_memory", n);
-        return;
-    }
-    char *next = rj_merge(patch ? s_net_state : NULL, n ? msg : "{}");   /* "": cleared */
-    free(msg);
-    char *copy = next ? strdup(next) : NULL;
-    if (!copy) {
-        free(next);
-        refuse(patch ? "patch" : "state", next ? "no_memory" : "parse", n);
-        return;
-    }
-    free(s_net_state);
-    s_net_state = next;
-    box_put(&s_box_state, copy);
+    on_pieces(patch ? &s_patch_reader : &s_state_reader, patch ? "patch" : "state",
+              patch ? took_patch : took_state, piece, n, off, total);
 }
 
 /* The UI task's side of the box. True when anything changed. */
@@ -167,7 +181,8 @@ static bool take_mail(void)
     cap_control_critical_enter();
     plug_doc_t *doc = s_box_doc;
     bool clear = s_box_clear;
-    char *state = s_box_state;
+    plug_doc_t *state = s_box_state;
+    bool whole = s_box_whole;
     s_box_doc = NULL;
     s_box_state = NULL;
     s_box_clear = s_box_fresh = false;
@@ -179,35 +194,48 @@ static bool take_mail(void)
         s_repaint = true;
         if (!s_doc) s_id[0] = '\0';   /* a cleared retain: back to the placeholder */
     }
+    if (state && !whole) {                        /* patches: merged into the state here */
+        plug_doc_err_t err;
+        plug_doc_t *merged = plug_doc_merge(s_state, state, false, &err);
+        plug_doc_free(state);
+        state = merged;
+        if (!merged) refuse("patch", err.why, 0);
+    }
     if (state) {
-        free(s_state);
+        plug_doc_free(s_state);
         s_state = state;
     }
     return true;
 }
 
 /* The state a render gets: the server's, with `sys_link` over it, and the
- * device id while the placeholder shows. */
-static char *render_state(void)
+ * device id while the placeholder shows. NULL when there is no room. */
+static plug_doc_t *render_state(void)
 {
-    char sys[96];
-    snprintf(sys, sizeof(sys), "{\"sys_link\":\"%s\"%s%s%s}",
-             s_link ? "up" : "down", s_server ? "" : ",\"sys_id\":\"",
-             s_server ? "" : cap_mqtt_id(), s_server ? "" : "\"");
-    return rj_merge(s_state, sys);
+    plug_doc_writer_t *w = plug_doc_write_begin();
+    plug_doc_writef(w, "{\"sys_link\":\"%s\",", s_link ? "up" : "down");
+    if (!s_server) plug_doc_writef(w, "\"sys_id\":\"%s\",", cap_mqtt_id());
+    plug_doc_write(w, "}");
+    plug_doc_t *sys = plug_doc_write_end(w, NULL);
+    plug_doc_t *state = sys ? plug_doc_merge(s_state, sys, false, NULL) : NULL;
+    plug_doc_free(sys);
+    return state;
 }
 
 static void refresh(void)
 {
-    char *state = render_state();
+    plug_doc_t *state = render_state();
+    if (!state) {                 /* no room for it: the screen up stays, and the next tick tries */
+        s_dirty = true;
+        return;
+    }
     s_refreshing = true;
     if (s_repaint) {
-        plug_refresh(state);
+        plug_refresh_doc(state);
     } else {
-        plug_patch(state);
+        plug_patch_doc(state);
     }
     s_repaint = s_refreshing = false;
-    free(state);
 }
 
 /* After a render of a new document: say what was built, or revert. */
@@ -311,11 +339,11 @@ static void event_value(const char *verb, const char *from, double value)
 static esp_err_t init(void)
 {
     bool ok = cap_mqtt_subscribe_pieces("lumilang/doc", SIZE_MAX, on_doc) &&
-              cap_mqtt_subscribe("lumilang/state", SIZE_MAX, on_state) &&
-              cap_mqtt_subscribe("lumilang/patch", SIZE_MAX, on_state);
+              cap_mqtt_subscribe_pieces("lumilang/state", SIZE_MAX, on_state) &&
+              cap_mqtt_subscribe_pieces("lumilang/patch", SIZE_MAX, on_state);
     if (!ok) {
         cap_mqtt_unsubscribe_pieces(on_doc);
-        cap_mqtt_unsubscribe(on_state);
+        cap_mqtt_unsubscribe_pieces(on_state);
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;

@@ -5,6 +5,7 @@
  *
  *     python3 plugin/host/harness.py test lumilang-remote
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -12,7 +13,6 @@
 #include "plug.h"
 #include "fakes.h"
 #include "hostplug.h"
-#include "remote_json.h"
 
 #define TOPIC(leaf) "disp/host-test/dn/lumilang/" leaf
 #define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":{\"$\":\"n\"}}}"
@@ -29,23 +29,6 @@ static const char *last(void)
     return fake_mqtt_last_publish_payload();
 }
 
-static void json_merge_rules(void)
-{
-    char *m = rj_merge("{\"a\":1,\"b\":\"x\"}", "{\"b\":null,\"c\":[1,{\"d\":2}]}");
-    hp_eq_str(m, "{\"a\":1,\"c\":[1,{\"d\":2}]}", "a patch replaces, adds and removes by key");
-    free(m);
-    m = rj_merge(" { } ", "{ \"k\" : \"v,}\" }");
-    hp_eq_str(m, "{\"k\":\"v,}\"}", "punctuation inside a string is not structure");
-    free(m);
-    hp_check(!rj_merge("{\"a\":1", NULL) && !rj_merge("[1]", NULL) &&
-             !rj_merge("{}", "{\"a\":1} x"), "a truncated, non-object or trailing input is refused");
-    char id[16];
-    hp_check(rj_string(PAGE, "id", id, sizeof(id)) && !strcmp(id, "page"),
-             "a top-level string reads out");
-    hp_check(!rj_string("{\"x\":{\"id\":\"no\"}}", "id", id, sizeof(id)),
-             "and a nested one does not");
-}
-
 /* `payload` delivered with only `room` bytes of internal RAM above the reserve. */
 static void tight(const char *topic, const char *payload, size_t room)
 {
@@ -54,8 +37,23 @@ static void tight(const char *topic, const char *payload, size_t room)
     fake_heap_internal_free = SIZE_MAX;
 }
 
-/* No cap on a state or a patch, only the reserve: 6 KB of state is taken,
- * and one that would dip below PLUG_HEAP_RESERVE is refused. @req CAP-6 */
+/* `text` to `topic` in `piece`-byte pieces, as esp-mqtt cuts it. */
+static void in_pieces(const char *topic, const char *text, size_t piece)
+{
+    size_t n = strlen(text);
+    char buf[1025];
+    for (size_t off = 0; off < n; off += piece) {
+        size_t k = n - off < piece ? n - off : piece;
+        memcpy(buf, text + off, k);
+        buf[k] = '\0';
+        fake_mqtt_deliver_fragment(off ? NULL : topic, buf, (int) n, (int) off);
+    }
+}
+
+/* No cap on a state or a patch and no copy of either's text: 6 KB of state
+ * in 640-byte pieces is taken, and a patch is merged into it as trees; one
+ * with no room above PLUG_HEAP_RESERVE is refused and the state stays.
+ * @req CAP-6 */
 static void state_without_cap(void)
 {
     static char st[7000];
@@ -63,19 +61,31 @@ static void state_without_cap(void)
     memset(st + n, 'p', 6000);
     n += 6000;
     snprintf(st + n, sizeof st - n, "\"}");
-    fake_mqtt_deliver(TOPIC("state"), st);
+    in_pieces(TOPIC("state"), st, 640);
     pass();
-    hp_eq_str(hp_state_str("n"), "big", "a 6 KB state is taken");
+    hp_eq_str(hp_state_str("n"), "big", "a 6 KB state in 640-byte pieces is taken");
     int reports = fake_mqtt_publish_count();
-    tight(TOPIC("patch"), "{\"n\":\"small\"}", 10);   /* less than the patch needs */
+    tight(TOPIC("patch"), "{\"n\":\"small\"}", 10);
     hp_check(fake_mqtt_publish_count() == reports + 1 && strstr(last(), "\"what\":\"patch\",\"why\":\"no_memory\"") != NULL,
-             "a patch that would dip below the reserve is refused");
-    /* Room for the message but not for the merged copies the state keeps: the
-     * reserve holds for those too. */
+             "a patch with no room above the reserve is refused");
+    /* Room to read the patch, none to merge it into 6 KB of state. */
     reports = fake_mqtt_publish_count();
-    tight(TOPIC("state"), st, 8000);
-    hp_check(fake_mqtt_publish_count() == reports + 1 && strstr(last(), "\"what\":\"state\",\"why\":\"no_memory\"") != NULL,
-             "a state whose merged copies would dip below the reserve is refused");
+    fake_heap_internal_free = PLUG_HEAP_RESERVE + 3000;
+    fake_mqtt_deliver(TOPIC("patch"), "{\"n\":\"small\"}");
+    pass();
+    fake_heap_internal_free = SIZE_MAX;
+    hp_check(fake_mqtt_publish_count() > reports && strstr(last(), "\"what\":\"patch\",\"why\":\"no_memory\"") != NULL,
+             "a patch whose merge would dip below the reserve is refused");
+    hp_eq_str(hp_state_str("n"), "big", "the state a patch was refused against stays");
+    fake_mqtt_deliver(TOPIC("state"), "{\"n\":\"small\"}");   /* tier 1 records 4 KB of state */
+    fake_mqtt_deliver(TOPIC("patch"), "{\"k\":2}");
+    pass();
+    hp_eq_str(hp_state_str("k"), "2", "and it takes the next patch");
+    fake_mqtt_deliver(TOPIC("patch"), "{\"a\":1}");
+    fake_mqtt_deliver(TOPIC("patch"), "{\"a\":null,\"b\":2}");
+    pass();
+    hp_check(hp_state_str("a") == NULL, "two patches before a tick fold into one, a null still removing");
+    hp_eq_str(hp_state_str("b"), "2", "and the second patch's key is there");
     fake_mqtt_deliver(TOPIC("state"), "{\"n\":\"one\",\"k\":1}");
     pass();
 }
@@ -117,25 +127,51 @@ static size_t heap_now(void) { return __sanitizer_get_current_allocated_bytes();
 static size_t heap_now(void) { return 0; }
 #endif
 
-static void cut_and_send(const char *doc, size_t n, size_t cut)
+static void cut_and_send_to(const char *topic, const char *doc, size_t n, size_t cut)
 {
     char head[256] = { 0 };
     memcpy(head, doc, cut);
-    fake_mqtt_deliver_fragment(TOPIC("doc"), head, (int) n, 0);
+    fake_mqtt_deliver_fragment(topic, head, (int) n, 0);
     if (cut < n) fake_mqtt_deliver_fragment(NULL, doc + cut, (int) n, (int) cut);
+}
+
+/* `bad` sent cut at every byte: how many cuts kept any of what they took. */
+static size_t cuts_that_leak(const char *topic, const char *bad, size_t n)
+{
+    size_t leaked = 0;
+    cut_and_send_to(topic, bad, n, n);            /* warms the fake broker's kept report */
+    for (size_t cut = 1; cut <= n; cut++) {
+        size_t before = heap_now();
+        cut_and_send_to(topic, bad, n, cut);
+        if (heap_now() != before) leaked++;
+    }
+    return leaked;
+}
+
+/* The same for a state and a patch, and for one refused by the reserve. */
+static void state_refusals_free_everything(void)
+{
+    static const char bad[] = "{\"n\":\"x\",\"a\":[1,2,],\"b\":1}";
+    hp_eq_int((int) cuts_that_leak(TOPIC("state"), bad, sizeof bad - 1), 0,
+              "a state refused on any piece gives back every byte");
+    hp_eq_int((int) cuts_that_leak(TOPIC("patch"), bad, sizeof bad - 1), 0,
+              "a patch refused on any piece gives back every byte");
+    fake_heap_internal_free = PLUG_HEAP_RESERVE + 900;
+    fake_mqtt_deliver(TOPIC("patch"), "{\"n\":\"0123456789012345678901234567890123456789\"}");
+    size_t before = heap_now();
+    fake_mqtt_deliver(TOPIC("patch"), "{\"n\":\"0123456789012345678901234567890123456789\"}");
+    fake_heap_internal_free = SIZE_MAX;
+    hp_check(heap_now() == before && strstr(last(), "\"why\":\"no_memory\"") != NULL,
+             "a patch the reserve refuses gives back every byte");
+    pass();
+    hp_eq_str(hp_state_str("n"), "two", "and the state up is the one before");
 }
 
 static void refusals_free_everything(void)
 {
     static const char bad[] = "{\"lumilang\":1,\"id\":\"b\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"x\"},,}";
-    size_t n = sizeof bad - 1, leaked = 0;
-    cut_and_send(bad, n, n);                      /* warms the fake broker's kept report */
-    for (size_t cut = 1; cut <= n; cut++) {
-        size_t before = heap_now();
-        cut_and_send(bad, n, cut);
-        if (heap_now() != before) leaked++;
-    }
-    hp_eq_int((int) leaked, 0, "a refusal on any piece gives back every byte");
+    size_t n = sizeof bad - 1;
+    hp_eq_int((int) cuts_that_leak(TOPIC("doc"), bad, n), 0, "a refusal on any piece gives back every byte");
     fake_mqtt_deliver_fragment(TOPIC("doc"), bad, (int) n + 40, 0);
     fake_mqtt_deliver_fragment(NULL, bad, (int) n + 40, (int) n + 10);   /* warm the "dropped" report */
     size_t before = heap_now();
@@ -176,7 +212,6 @@ static void big_document(void)
 int main(void)
 {
     fake_reset_all();
-    json_merge_rules();
     fake_tcp_set_up(ESP_OK);
     hp_boot();
     pass();                                   /* mqtt-link starts its client */
@@ -218,6 +253,7 @@ int main(void)
 
     pieces();
     refusals_free_everything();
+    state_refusals_free_everything();
 
     fake_mqtt_deliver(TOPIC("patch"), "not json");
     hp_check(strstr(last(), "\"what\":\"patch\",\"why\":\"parse\"") != NULL, "so is a patch that is not an object");

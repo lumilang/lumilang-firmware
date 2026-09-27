@@ -674,11 +674,18 @@ bool plug_doc_read(plug_doc_reader_t *r, const char *p, size_t n)
     return r && s_doc_ops->feed(r, p, n);
 }
 
+/* `err`, or `spare` for a caller that does not ask, reset to no_memory. */
+static plug_doc_err_t *err_or(plug_doc_err_t *err, plug_doc_err_t *spare)
+{
+    if (!err) err = spare;
+    *err = (plug_doc_err_t) { "no_memory", 0, 0 };
+    return err;
+}
+
 plug_doc_t *plug_doc_read_end(plug_doc_reader_t *r, plug_doc_err_t *err)
 {
-    plug_doc_err_t ignored;
-    if (!err) err = &ignored;
-    *err = (plug_doc_err_t) { "no_memory", 0, 0 };
+    plug_doc_err_t spare;
+    err = err_or(err, &spare);
     return r ? s_doc_ops->end(r, err) : NULL;
 }
 
@@ -798,6 +805,46 @@ plug_doc_t *plug_view_take(void)
     s_handed = NULL;
     return doc;
 }
+
+plug_doc_t *plug_doc_merge(const plug_doc_t *base, const plug_doc_t *over, bool keep_nulls,
+                           plug_doc_err_t *err)
+{
+    plug_doc_err_t spare;
+    err = err_or(err, &spare);
+    return s_doc_ops ? s_doc_ops->merge(base, over, keep_nulls, err) : NULL;
+}
+
+/* A state handed over parsed: held for the one render it is for. */
+static plug_doc_t *s_given_state;
+const char plug_state_doc[] = "";
+
+const plug_doc_t *plug_state_peek(void)
+{
+    return s_given_state;
+}
+
+bool plug_doc_json(const plug_doc_t *doc, plug_sink_fn sink, void *ctx)
+{
+    return doc && s_doc_ops && s_doc_ops->json(doc, sink, ctx);
+}
+
+plug_doc_t *plug_state_take(void)
+{
+    plug_doc_t *doc = s_given_state;
+    s_given_state = NULL;
+    return doc;
+}
+
+static void with_state(plug_doc_t *state, void (*redraw)(const char *))
+{
+    plug_doc_free(s_given_state);
+    s_given_state = state;
+    redraw(state ? plug_state_doc : NULL);
+    plug_doc_free(plug_state_take());   /* a render that never read it */
+}
+
+void plug_refresh_doc(plug_doc_t *state) { with_state(state, plug_refresh); }
+void plug_patch_doc(plug_doc_t *state)   { with_state(state, plug_patch); }
 
 /* @req PLG-94 */
 static esp_err_t s_render_err = ESP_OK;

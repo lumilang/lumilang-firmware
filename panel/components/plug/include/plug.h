@@ -324,6 +324,7 @@ bool plug_heap_room(size_t n);
  * @req CAP-6 */
 typedef struct plug_doc plug_doc_t;
 typedef struct plug_doc_reader plug_doc_reader_t;
+typedef bool (*plug_sink_fn)(void *ctx, const char *p, size_t n);
 typedef struct { const char *why; unsigned line, col; } plug_doc_err_t;
 plug_doc_reader_t *plug_doc_read_begin(void);
 bool               plug_doc_read(plug_doc_reader_t *r, const char *p, size_t n);
@@ -354,6 +355,27 @@ const char        *plug_view_written(plug_doc_writer_t *w);
 const char        *plug_view_read(plug_doc_reader_t *r);
 bool               plug_doc_sink(void *reader, const char *p, size_t n);
 
+/* `base` with `over`'s top-level members over it, as a new document: a key
+ * in both takes `over`'s value, a new one is appended, a `null` removes the
+ * key unless `keep_nulls` (two patches merged into one). NULL for either is
+ * `{}`. Built within the same budgets and reserve as a read, freeing all it
+ * took when refused; neither input is changed. @req CAP-6 */
+plug_doc_t        *plug_doc_merge(const plug_doc_t *base, const plug_doc_t *over, bool keep_nulls,
+                                  plug_doc_err_t *err);
+
+/* plug_refresh() and plug_patch() with a parsed state: the core takes
+ * `state` (NULL: none) and frees it, read or not. The render hook sees
+ * `plug_state_doc` as its state_json and takes the document with
+ * plug_state_take(). @req CAP-6 */
+void plug_refresh_doc(plug_doc_t *state);
+void plug_patch_doc(plug_doc_t *state);
+extern const char plug_state_doc[];
+plug_doc_t *plug_state_take(void);
+/* The state being rendered, still the core's; NULL when none or taken. */
+const plug_doc_t *plug_state_peek(void);
+/* A document as compact JSON, through `sink` a piece at a time. */
+bool plug_doc_json(const plug_doc_t *doc, plug_sink_fn sink, void *ctx);
+
 /* view()'s answer for a parsed document: the core takes `doc` and frees it,
  * rendered or refused. */
 extern const char plug_view_doc[];
@@ -370,6 +392,9 @@ typedef struct {
     void               (*free_doc)(plug_doc_t *doc);
     bool               (*name)(const plug_doc_t *doc, char *buf, size_t n);
     size_t             (*bytes)(const plug_doc_t *doc);
+    plug_doc_t        *(*merge)(const plug_doc_t *base, const plug_doc_t *over, bool keep_nulls,
+                                plug_doc_err_t *err);
+    bool               (*json)(const plug_doc_t *doc, plug_sink_fn sink, void *ctx);
 } plug_doc_ops_t;
 void plug_set_doc_ops(const plug_doc_ops_t *ops);
 

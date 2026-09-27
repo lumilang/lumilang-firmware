@@ -50,5 +50,7 @@ const char plug_view_keep[] = "";
 const char plug_view_doc[] = "";
 void plug_set_doc_ops(const plug_doc_ops_t *ops) { (void) ops; }
 plug_doc_t *plug_view_take(void) { return NULL; }
+const char plug_state_doc[] = "";
+plug_doc_t *plug_state_take(void) { return NULL; }
 
 bool host_task_yield(void) { return false; }

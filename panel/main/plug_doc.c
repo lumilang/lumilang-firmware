@@ -54,15 +54,23 @@ static const char *why_of(luminode_err_t e)
     }
 }
 
+/* `d` wrapped, or NULL with `err` saying why it is not there. */
+static plug_doc_t *wrapped(luminode_doc_t *d, uint64_t fp, size_t len, luminode_err_t e, luminode_pos_t at,
+                           plug_doc_err_t *err)
+{
+    plug_doc_t *doc = d ? malloc(sizeof *doc) : NULL;
+    if (doc) *doc = (plug_doc_t) { d, fp, len };
+    else if (d) luminode_free(d);
+    else *err = (plug_doc_err_t) { why_of(e), at.line, at.col };
+    return doc;
+}
+
 static plug_doc_t *end(plug_doc_reader_t *r, plug_doc_err_t *err)
 {
     luminode_err_t e = LUMINODE_OK;
     luminode_pos_t at;
     luminode_doc_t *d = luminode_stream_finish_at(r->s, &e, &at);
-    plug_doc_t *doc = d ? malloc(sizeof *doc) : NULL;
-    if (doc) *doc = (plug_doc_t) { d, r->fp, r->len };
-    else if (d) luminode_free(d);
-    else *err = (plug_doc_err_t) { why_of(e), at.line, at.col };
+    plug_doc_t *doc = wrapped(d, r->fp, r->len, e, at, err);
     free(r);
     return doc;
 }
@@ -84,7 +92,21 @@ static size_t bytes(const plug_doc_t *doc)
     return doc->len;
 }
 
-const plug_doc_ops_t plug_doc_luminode_ops = { begin, feed, end, free_doc, name, bytes };
+static plug_doc_t *merge(const plug_doc_t *base, const plug_doc_t *over, bool keep_nulls,
+                         plug_doc_err_t *err)
+{
+    luminode_err_t e = LUMINODE_OK;
+    luminode_doc_t *d = luminode_merge(base ? base->doc : NULL, over ? over->doc : NULL, keep_nulls, &e);
+    size_t len = (base ? base->len : 0) + (over ? over->len : 0);
+    return wrapped(d, 0, len, e, (luminode_pos_t) { 0, 0, 0 }, err);   /* a state: no document identity */
+}
+
+static bool json(const plug_doc_t *doc, plug_sink_fn sink, void *ctx)
+{
+    return luminode_write(doc->doc, sink, ctx);
+}
+
+const plug_doc_ops_t plug_doc_luminode_ops = { begin, feed, end, free_doc, name, bytes, merge, json };
 
 luminode_doc_t *plug_doc_unwrap(plug_doc_t *doc, uint64_t *fp, size_t *len)
 {

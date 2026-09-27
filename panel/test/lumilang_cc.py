@@ -39,6 +39,7 @@ def sources(test_c):
         HERE / "lvmock" / "esp_stub.c",
         MAIN / "lumilang.c",
         MAIN / "luminode.c",
+        MAIN / "luminode_merge.c",
         MAIN / "plug_doc.c",
         MAIN / "generated" / "lumilang_words.c",
         MAIN / "generated" / "lumilang_value.c",

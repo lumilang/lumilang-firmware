@@ -247,7 +247,7 @@ static bool on_glass(const plug_entry_t *app)
 static void patch_kept(const plug_entry_t *app, const char *state_json)
 {
     lumilang_report_t rep = { 0 };
-    render_result(app, lumilang_patch_state(state_json, &rep), &rep);
+    render_result(app, lumilang_patch_view(state_json, &rep), &rep);
 }
 
 static void render(const plug_entry_t *app, const char *state_json)

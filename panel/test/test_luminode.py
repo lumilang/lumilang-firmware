@@ -41,6 +41,7 @@ import harness  # noqa: E402  - for CJSON and CC only
 SOURCES = [
     HERE / "test_luminode.c",
     ROOT / "panel" / "main" / "luminode.c",
+    ROOT / "panel" / "main" / "luminode_merge.c",
     ROOT / "panel" / "main" / "generated" / "lumilang_words.c",
     ROOT / "panel" / "main" / "generated" / "lumilang_value.c",
 ]

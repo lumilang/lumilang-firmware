@@ -296,6 +296,7 @@ static char *slurp(const char *path, size_t *len)
 
 static int n_docs;
 static void piece_invariant(const char *name, const char *text, size_t len);
+static void round_trip(const char *name, const luminode_doc_t *d);
 
 static void one_document(const char *path)
 {
@@ -322,6 +323,7 @@ static void one_document(const char *path)
         spans_are_inside(d, root);
         keys_resolve(d, root);
         piece_invariant(path, text, len);
+        round_trip(path, d);
         luminode_free(d);
         n_docs++;
     }
@@ -752,6 +754,7 @@ static void conformance(const char *dir)
         if (n[0] == 'y') ok(!!d != y_refused_by_design(n), "a y_ file: %s", luminode_strerror(err));
         if (n[0] == 'i' && d) ok(!strncmp(n, "i_number_", 9), "an i_ file other than a number was accepted");
         piece_invariant(n, text, len);
+        if (d) round_trip(n, d);
         luminode_free(d);
         free(text);
         files++;
@@ -1093,6 +1096,135 @@ static void refusals_free_everything(void)
     free(s);
 }
 
+/* ---------------------------------------------- written back, and merged --- */
+
+typedef struct { char *p; size_t n, cap; } grow_t;
+
+static bool grow_sink(void *ctx, const char *p, size_t n)
+{
+    grow_t *g = ctx;
+    if (g->n + n + 1 > g->cap) {
+        size_t cap = (g->n + n + 1) * 2;
+        char *t = realloc(g->p, cap);
+        if (!t) return false;
+        g->p = t;
+        g->cap = cap;
+    }
+    memcpy(g->p + g->n, p, n);
+    g->n += n;
+    g->p[g->n] = '\0';
+    return true;
+}
+
+/* What luminode_write() says parses back to the same document. */
+static void round_trip(const char *name, const luminode_doc_t *d)
+{
+    grow_t g = { 0 };
+    bool wrote = luminode_write(d, grow_sink, &g);
+    luminode_err_t err = LUMINODE_OK;
+    luminode_doc_t *back = wrote ? luminode_parse(g.p, g.n, &err) : NULL;
+    start(name);
+    ok(back && luminode_same(d, back), "written back it is not the same document: %s",
+       back ? "differs" : luminode_strerror(err));
+    luminode_free(back);
+    free(g.p);
+}
+
+static luminode_doc_t *doc_of(const char *json)
+{
+    return json ? luminode_parse(json, strlen(json), NULL) : NULL;
+}
+
+static void merged_is(const char *base, const char *over, bool keep_nulls, const char *want)
+{
+    luminode_doc_t *b = doc_of(base), *o = doc_of(over), *w = doc_of(want);
+    luminode_err_t err = LUMINODE_OK;
+    luminode_doc_t *m = luminode_merge(b, o, keep_nulls, &err);
+    grow_t g = { 0 };
+    if (m) luminode_write(m, grow_sink, &g);
+    start(want);
+    ok(m && w && luminode_same(m, w), "%s over %s: %s", over ? over : "NULL", base ? base : "NULL",
+       m ? g.p : luminode_strerror(err));
+    free(g.p);
+    luminode_free(b);
+    luminode_free(o);
+    luminode_free(w);
+    luminode_free(m);
+}
+
+static bool refused_merge(const char *base, const char *over)
+{
+    luminode_doc_t *b = doc_of(base), *o = doc_of(over);
+    luminode_err_t err = LUMINODE_OK;
+    luminode_doc_t *m = luminode_merge(b, o, false, &err);
+    bool refused = !m && err == LUMINODE_E_SYNTAX;
+    luminode_free(b);
+    luminode_free(o);
+    luminode_free(m);
+    return refused;
+}
+
+static bool refuse_sink(void *ctx, const char *p, size_t n)
+{
+    (void) p;
+    return (*(size_t *) ctx += n) < 8;
+}
+
+/* A state and a patch are merged as trees, never as text. @req CAP-6 */
+static void merging(void)
+{
+    merged_is("{\"a\":1,\"b\":\"x\"}", "{\"b\":null,\"c\":[1,{\"d\":2}]}", false,
+              "{\"a\":1,\"c\":[1,{\"d\":2}]}");
+    merged_is("{\"a\":1,\"b\":2}", "{\"b\":\"two\",\"z\":0}", false, "{\"a\":1,\"b\":\"two\",\"z\":0}");
+    merged_is("{\"a\":1}", "{\"a\":null,\"b\":null}", true, "{\"a\":null,\"b\":null}");
+    merged_is(NULL, "{\"k\":\"v,}\",\"n\":null}", false, "{\"k\":\"v,}\"}");
+    merged_is("{\"k\":[1,2]}", NULL, false, "{\"k\":[1,2]}");
+    merged_is(NULL, NULL, false, "{}");
+    merged_is("{\"text\":\"a\\n\\u00e9\",\"width\":\"50%\",\"color\":\"#ABCDEF\"}", "{\"x\":1.5e3}", false,
+              "{\"text\":\"a\\n\\u00e9\",\"width\":\"50%\",\"color\":\"#abcdef\",\"x\":1.5e3}");
+    merged_is("{}", "{\"d\":1,\"d\":2}", false, "{\"d\":1}");
+    start("merging what is not an object");
+    ok(refused_merge("[1]", NULL), "a base that is not an object is refused");
+    ok(refused_merge("{}", "[1]"), "a patch that is not an object is refused");
+    luminode_doc_t *d = doc_of("{\"a\":\"0123456789\"}");
+    size_t seen = 0;
+    ok(!luminode_write(d, refuse_sink, &seen), "a sink that refuses a piece fails the write");
+    luminode_free(d);
+}
+
+/* A merge that meets the reserve anywhere refuses, and gives back every byte
+ * it took; with room it is the merge. */
+static void merge_gives_back(void)
+{
+    size_t len;
+    char *s = distinct(60, 40, &len);
+    char *obj = malloc(len + 16);
+    snprintf(obj, len + 16, "{\"list\":%.*s}", (int) len, s);
+    luminode_doc_t *base = doc_of(obj), *over = doc_of("{\"n\":1}");
+    size_t (*real)(void) = luminode_heap_free;
+    luminode_heap_free = fake_heap;
+    start("a merge below the reserve");
+    int refused = 0, made = 0;
+    for (size_t room = 0; room < 16384; room += 97) {
+        long before = s_live;
+        s_heap = LUMINODE_HEAP_RESERVE + (size_t) s_live + room;
+        luminode_err_t err = LUMINODE_OK;
+        luminode_doc_t *m = luminode_merge(base, over, false, &err);
+        if (m) made++;
+        else { refused++; ok(err == LUMINODE_E_NOMEM, "room %zu: %s", room, luminode_strerror(err)); }
+        luminode_free(m);
+        ok(s_live == before, "room %zu: %ld bytes kept", room, s_live - before);
+        if (s_live != before) break;
+    }
+    luminode_heap_free = real;
+    s_heap = SIZE_MAX;
+    ok(refused && made, "neither side of the reserve was reached (%d refused, %d made)", refused, made);
+    luminode_free(base);
+    luminode_free(over);
+    free(obj);
+    free(s);
+}
+
 static void the_generated_tables_match_the_schema(void)
 {
     start("the generated tables");
@@ -1137,6 +1269,8 @@ int main(int argc, char **argv)
     cve_2026_29975_split();
     memory();
     refusals_free_everything();
+    merging();
+    merge_gives_back();
     pool_padding();
     positions();
     long_text();
