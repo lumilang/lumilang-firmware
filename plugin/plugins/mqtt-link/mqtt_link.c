@@ -1,36 +1,17 @@
 /*
- * mqtt-link — the control channel, carried over a broker.
+ * mqtt-link: the console's control channel over a broker, one line per
+ * message each way. A plugin, not core: who may drive a panel is
+ * composed, not configured. Topics, in the layout mosquitto's ACL freezes
+ * (`%u` is the device id, so a panel writes only its own `up/`):
  *
- * There is no second protocol here and that is the whole point. The panel
- * already speaks a line protocol that espsim, the test harness and the MCP
- * server all parse; this plugin moves those same lines over MQTT instead of
- * over the console UART. A command arrives as the payload of one message and
- * goes into the same parser the UART reader feeds; every `@@` line the device
- * says while answering comes back out as one message on the reply topic. An
- * agent cannot tell which transport answered, because nothing above the
- * transport changed.
- *
- * Two topics, from the layout mosquitto's ACL already freezes:
- *
- *     disp/<id>/dn/ctrl   server -> panel, one control line per message
- *     disp/<id>/up/ctrl   panel -> server, one `@@` reply line per message
- *
- * `%u` in that ACL is the authenticated username, which is the device id, so a
- * panel physically cannot write another panel's topic and cannot write its own
- * `dn/` - it can be driven, and it cannot forge being driven.
- *
- * Why a plugin and not the core: the console UART is a property of the board -
- * it exists whether anyone asks for it and it reaches only somebody already
- * holding the panel. Dialing out to a named broker with a credential is not a
- * property of the board, it is a decision about who may drive this panel, and
- * that is exactly the kind of decision this tree composes rather than
- * configures. A set composed without this plugin carries no MQTT client, no
- * broker address, no credential and no CA, and the core names none of them.
- * What stays core is the channel itself and the console strip that shows it
- * being used (NET-3) - a plugin may add a way in, and may not remove the
- * window onto it.
+ *     disp/<id>/dn/ctrl      server -> panel, a control line
+ *     disp/<id>/up/ctrl      panel -> server, a `@@` reply line
+ *     disp/<id>/up/status    retained `online`; the last will is `offline` (DEV-18)
+ *     disp/<id>/up/announce  retained on every connect: what this panel is (DEV-18)
+ *     disp/<id>/up/health    retained every MQTT_LINK_HEALTH_S (DEV-12)
  */
 /* @req DEV-11 */
+/* @req DEV-18 */
 /* @req NET-3 */
 /* @req PLG-13 */
 #include <stdio.h>
@@ -89,42 +70,36 @@ static const char *TAG = "mqtt-link";
 #ifndef MQTT_LINK_LINE_MAX
 #define MQTT_LINK_LINE_MAX 512
 #endif
-/* The client's own two buffers, sized to what this transport carries rather
- * than left on esp-mqtt's generic 1,024-byte default for each. @req DEV-13
- *
- * Neither shows up in any link-time table: both are heap_caps_malloc'd from
- * internal RAM inside esp_mqtt_client_init(), which is the same pool and the
- * same moment as the task stack below - so they are part of the collision
- * this plugin's retry loop exists for, not free because nothing static
- * counts them.
- *
- * The inbound buffer has to hold one whole PUBLISH - fixed header, topic and
- * the control line - because esp-mqtt splits a message it cannot hold across
- * several MQTT_EVENT_DATA events, and on_event() below refuses a split
- * message rather than handing the parser half a command. 128 bytes over the
- * line covers the worst-case header and topic (s_dn bounds the topic at 95
- * characters). The outbound buffer only has to hold a whole CONNECT, which
- * is the one packet esp-mqtt cannot fragment; a publish that does not fit is
- * fragmented for us, which is correct at QoS 0 and QoS 0 is all this plugin
- * sends. 512 keeps the health sample and every ordinary reply in one write
- * and still asserts below that the credential fits.
- *
- * Together 896 bytes of internal RAM back, derived from esp-mqtt v1.1.0
- * (commit 1a1e5788) rather than assumed - see
- * ~/research/mqtt-link-ram-consolidation.md. */
+/* The client's two buffers, sized to what this transport carries, not
+ * esp-mqtt's 1,024-byte default each; both are internal-RAM mallocs in
+ * esp_mqtt_client_init(), part of the collision the retry loop exists for.
+ * Inbound: one whole PUBLISH, the line plus 128 for header and topic
+ * (on_event() refuses a split one). Outbound: a whole CONNECT, the packet
+ * esp-mqtt cannot fragment; the QoS 1 presence messages are far under it.
+ * Derived from esp-mqtt v1.1.0: ~/research/mqtt-link-ram-consolidation.md.
+ * @req DEV-13 */
 #ifndef MQTT_LINK_IN_BUFFER
 #define MQTT_LINK_IN_BUFFER  (MQTT_LINK_LINE_MAX + 128)
 #endif
 #ifndef MQTT_LINK_OUT_BUFFER
 #define MQTT_LINK_OUT_BUFFER 512
 #endif
+/* The last will, and the status a connect flips it back from. The broker
+ * says it for the panel when the session dies without a DISCONNECT; stop()
+ * says it itself, because a DISCONNECT cancels the will. @req DEV-18 */
+#define MQTT_LINK_WILL "offline"
+/* What the will adds to a CONNECT: two length prefixes, the status topic
+ * ("disp/" + id + "/up/status") and the message. */
+#define MQTT_LINK_WILL_BYTES(idlen) (4 + 15 + (idlen) + sizeof(MQTT_LINK_WILL) - 1)
 /* A CONNECT is 5 bytes of fixed header, 10 of variable header, and a
  * length-prefixed client id, username and password (client id and username
- * are both the id). It fails whole if it does not fit, so load_config()
- * refuses a config that would not connect. @req DEV-13 */
-#define MQTT_LINK_CONNECT_FITS(id, pass) \
-    (18 + 2 * (strlen(id) + 1) + strlen(pass) + 1 <= MQTT_LINK_OUT_BUFFER)
-_Static_assert(18 + 2 * sizeof(MQTT_LINK_ID) + sizeof(MQTT_LINK_PASS)
+ * are both the id), plus the will. It fails whole if it does not fit, so
+ * load_config() refuses a config that would not connect. @req DEV-13 */
+#define MQTT_LINK_CONNECT_FITS(id, pass)                            \
+    (18 + 2 * (strlen(id) + 1) + strlen(pass) + 1 +                 \
+     MQTT_LINK_WILL_BYTES(strlen(id)) <= MQTT_LINK_OUT_BUFFER)
+_Static_assert(18 + 2 * sizeof(MQTT_LINK_ID) + sizeof(MQTT_LINK_PASS) +
+               MQTT_LINK_WILL_BYTES(sizeof(MQTT_LINK_ID) - 1)
                <= MQTT_LINK_OUT_BUFFER,
                "MQTT_LINK_OUT_BUFFER cannot hold this build's CONNECT");
 _Static_assert(sizeof(MQTT_LINK_URI) <= MQTT_LINK_URI_MAX &&
@@ -161,6 +136,12 @@ static esp_mqtt_client_handle_t s_client;
 static char s_up[96];
 static char s_dn[96];
 static char s_health[96];
+/* "disp/" + id + "/up/status": the will's topic, which esp-mqtt reads for
+ * the client's whole life. @req DEV-18 */
+static char s_status[MQTT_LINK_ID_MAX + 15];
+/* What this image says of itself on every connect: the fixed text (78) plus
+ * the longest id, target and version snapshot_announce() admits. @req DEV-18 */
+static char s_announce[160];
 static bool s_bound;
 static bool s_connected;
 
@@ -443,6 +424,27 @@ static void on_reply(const char *line, void *ctx)
     esp_mqtt_client_publish(s_client, s_up, line, 0, 0, 0);
 }
 
+/* The session is up: subscriptions, then presence, announce first so
+ * whoever wakes on `online` finds it retained; enqueued, never published,
+ * from inside the client's own event. @req DEV-18 */
+static void on_connected(void)
+{
+    s_connected = true;
+    esp_mqtt_client_subscribe(s_client, s_dn, 0);
+    subscribe_all();
+    if (s_announce[0]) {
+        cap_mqtt_publish("announce", s_announce, strlen(s_announce), 1, true);
+    }
+    cap_mqtt_publish("status", "online", 6, 1, true);
+    /* In the settings sheet, not on the console strip: NET-3 asks who is
+     * connected and what is running, and this is the panel's own identity.
+     * The strip is for the MQTT_EVENT_DATA note, a line somebody sent. */
+    cap_control_link_set("mqtt up as %s", s_id);
+    printf("@@MQTT {\"up\":true,\"id\":\"%s\",\"dn\":\"%s\",\"up_topic\":"
+           "\"%s\"}\n", s_id, s_dn, s_up);
+    fflush(stdout);
+}
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void) arg;
@@ -451,23 +453,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
     switch ((esp_mqtt_event_id_t) id) {
     case MQTT_EVENT_CONNECTED:
-        s_connected = true;
-        esp_mqtt_client_subscribe(s_client, s_dn, 0);
-        subscribe_all();
-        /* In the settings sheet, not on the console strip. This used to be a
-         * cap_control_note() with NET-3 named over it, on the argument that a
-         * person at the panel should see it is reachable "before anything is
-         * driven through it". The requirement is narrower than that argument
-         * was: it asks who is connected and what is running, and this line is
-         * neither - the name in it is the panel's own identity, not an
-         * operator's, and nobody may be driving anything. What NET-3 is
-         * actually about here is the MQTT_EVENT_DATA note below, which is a
-         * line somebody sent. So this one is recorded where a person goes to
-         * ask, and the strip is left to the traffic. @req NET-3 */
-        cap_control_link_set("mqtt up as %s", s_id);
-        printf("@@MQTT {\"up\":true,\"id\":\"%s\",\"dn\":\"%s\",\"up_topic\":"
-               "\"%s\"}\n", s_id, s_dn, s_up);
-        fflush(stdout);
+        on_connected();
         break;
 
     case MQTT_EVENT_DISCONNECTED:
@@ -574,6 +560,43 @@ static void publish_health(void)
     esp_mqtt_client_publish(s_client, s_health, json, 0, 0, /* retain */ 1);
 }
 
+/* The string after `key` (`"name":"`) in the panel's own health line, or "":
+ * a value that does not fit is left out rather than cut. */
+static void health_str(const char *health, const char *key, char *out, size_t n)
+{
+    const char *p = strstr(health, key);
+    out[0] = '\0';
+    if (!p) {
+        return;
+    }
+    p += strlen(key);
+    size_t len = strcspn(p, "\"");
+    if (len < n) {
+        memcpy(out, p, len);
+        out[len] = '\0';
+    }
+}
+
+/* The announce, from the health line's version and target, the id and the
+ * set. Once per start, on the UI task: cap_control_health() walks LVGL's
+ * pool. `remote` says lumilang-remote is composed in, not that it is running.
+ * @req DEV-18 */
+static void snapshot_announce(void)
+{
+    char health[320], fw[32] = "", model[12] = "";
+    if (cap_control_health(health, sizeof(health))) {
+        health_str(health, "\"version\":\"", fw, sizeof(fw));
+        health_str(health, "\"target\":\"", model, sizeof(model));
+    }
+    int n = snprintf(s_announce, sizeof(s_announce),
+                     "{\"v\":1,\"id\":\"%s\",\"model\":\"%s\",\"fw\":\"%s\","
+                     "\"lumilang\":1,\"remote\":%s,\"brightness\":false}",
+                     s_id, model, fw, plug_find("lumilang-remote") ? "true" : "false");
+    if (n < 0 || (size_t) n >= sizeof(s_announce)) {
+        s_announce[0] = '\0';
+    }
+}
+
 /* The client, built and started. Everything that needs an address is in here
  * rather than in init(), so the same code runs whether the link was there
  * when the plugin started or arrived later - see wait_for_link() below. */
@@ -585,6 +608,8 @@ static esp_err_t start_client(void)
      * and no ACL changes - a deployed fleet cannot be renamed, which is what
      * that rule exists to make true. */
     snprintf(s_health, sizeof(s_health), "disp/%s/up/health", s_id);
+    snprintf(s_status, sizeof(s_status), "disp/%s/up/status", s_id);
+    snapshot_announce();
 
     esp_mqtt_client_config_t cfg = {
         .broker = {
@@ -607,6 +632,13 @@ static esp_err_t start_client(void)
             .authentication.password = s_pass,
         },
         .session = {
+            .last_will = {
+                .topic = s_status,
+                .msg = MQTT_LINK_WILL,
+                .msg_len = sizeof(MQTT_LINK_WILL) - 1,
+                .qos = 1,
+                .retain = 1,
+            },
             /* A control verb runs to completion on this client's task, and
              * one that goes to the network may take as long as the network
              * does. A keepalive shorter than the longest verb would have the
@@ -865,6 +897,7 @@ static void stop(void)
      * started again - which builds a fresh client, and would leak the old one.
      * s_bound goes with it so the next start rebinds the sink. @req PLG-37 */
     esp_mqtt_client_handle_t c = s_client;
+    bool up = s_connected;
     s_client = NULL;
     s_connected = false;
     s_bound = false;
@@ -881,6 +914,11 @@ static void stop(void)
      * back. @req PLG-37 */
     cap_control_link_set("mqtt stopped");
     if (c) {
+        /* The destroy's DISCONNECT cancels the will, so it is said here; QoS
+         * 0 because this may be the MQTT task's own call stack. @req DEV-18 */
+        if (up) {
+            esp_mqtt_client_publish(c, s_status, MQTT_LINK_WILL, 0, 0, 1);
+        }
         esp_mqtt_client_destroy(c);
     }
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */

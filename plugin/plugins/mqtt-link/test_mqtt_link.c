@@ -1,41 +1,44 @@
 /* @req PLAB-20
  * @req DEV-13
  * @req DEV-12
+ * @req DEV-18
  *
- * mqtt-link's connect/retry/publish logic, host-tested for the first time.
+ * mqtt-link's connect/retry/publish logic on the host, against the
+ * `mqtt_client.h` double (`fake_esp_mqtt.c`):
  *
  *     python3 plugin/host/harness.py test mqtt-link
  *
- * Before PLAB-20 no host double existed for `mqtt_client.h`, so `harness.py
- * test mqtt-link` refused to compose at all - the one plugin behind two real
- * incidents on 2026-09-03 (a retry loop nobody could exercise before it met
- * a board, and a HEALTH publish under the same task-creation pressure) had
- * zero coverage at the tier everyone reaches for first. `fake_esp_mqtt.c`
- * closes that; this is the test the DEV-13 incident itself asked for -
- * `wait_for_link()`'s retry loop, driven from a host process instead of a
- * board on a wall. `test_mqtt_link_giveup.c` next door is the other half:
- * what happens when the retries run out.
- *
- * One boot, one continuous story, matching the order these things actually
- * happen in: no address yet, then a link that is up but a client that will
- * not start twice, then one that does, then a connection and what crosses
- * it. `harness.py` composes this plugin with a host-only MQTT_LINK_URI/ID
- * (HOST_ONLY_DEFS in harness.py - never a default in the real build, see its
- * comment there) so init() reaches wait_for_link() instead of refusing
- * outright for having no broker configured; that refusal is exercised in
- * the emulator instead (panel/tools/espsim.py: `launcher mqtt-link` boots
- * and shows exactly this refusal for a hand build with no broker set).
+ * One boot, in order: no address yet, a link up but a client that will not
+ * start twice, one that does, a connection and what crosses it. harness.py
+ * composes a host-only MQTT_LINK_URI/ID (HOST_ONLY_DEFS, never a real
+ * build's default) so init() reaches wait_for_link();
+ * `test_mqtt_link_giveup.c` is the retries running out.
  */
+#include <stdio.h>
 #include <string.h>
 
 #include "cap_control.h"
 #include "fakes.h"
 #include "hostplug.h"
+#include "plug.h"
 
 #define ID   "host-test"
 #define DN   "disp/" ID "/dn/ctrl"
 #define UP   "disp/" ID "/up/ctrl"
 #define HLTH "disp/" ID "/up/health"
+#define STAT "disp/" ID "/up/status"
+#define ANNC "disp/" ID "/up/announce"
+
+/* The panel's own health line, which only panel/main/ctrl_channel.c answers
+ * for real; cap_control.c's weak one says nothing, so this stands in for it
+ * and the health publish and the announce carry a version and a target
+ * here rather than being asserted absent. @req DEV-12 @req DEV-18 */
+bool ctrl_health(char *out, size_t n);
+bool ctrl_health(char *out, size_t n)
+{
+    return snprintf(out, n, "{\"version\":\"1.2.3+abcd.ef01\",\"target\":\"host\","
+                            "\"up_ms\":1}") < (int) n;
+}
 
 /* What the settings sheet would show. cap_control.c is compiled into this
  * tier unchanged (fakes.h: control is one of the two capabilities that are
@@ -78,6 +81,75 @@ static void wait_tick(void)
 {
     hp_advance_ms(1000);
     hp_tick();
+}
+
+static const char *or_none(const char *s)
+{
+    return s ? s : "(none)";
+}
+
+/* The will rides in the CONNECT, so the broker says `offline` for a panel
+ * that just vanished. @req DEV-18 */
+static void will_registered(void)
+{
+    int qos, retain;
+    hp_eq_str(fake_mqtt_will_topic(), STAT, "the will is on up/status");
+    hp_eq_str(fake_mqtt_will(&qos, &retain), "offline", "and says offline");
+    hp_check(qos == 1 && retain, "retained, at QoS 1 (was qos %d retain %d)", qos, retain);
+}
+
+/* What a server discovers the panel by, and that it is here: both retained
+ * at QoS 1, the announce first. @req DEV-18 */
+static void presence_published(void)
+{
+    int qos, retain;
+    hp_eq_int(fake_mqtt_publish_count(), 2, "connecting publishes the announce and the status");
+    hp_eq_str(or_none(fake_mqtt_published(ANNC, &qos, &retain)),
+              "{\"v\":1,\"id\":\"" ID "\",\"model\":\"host\",\"fw\":\"1.2.3+abcd.ef01\","
+              "\"lumilang\":1,\"remote\":false,\"brightness\":false}",
+              "the announce: id, chip, version, no lumilang-remote in this set");
+    hp_check(qos == 1 && retain, "retained at QoS 1 (was qos %d retain %d)", qos, retain);
+    hp_eq_str(fake_mqtt_last_publish_topic(), STAT, "then the status");
+    hp_eq_str(fake_mqtt_last_publish_payload(), "online", "says online");
+    hp_check(fake_mqtt_last_publish_qos() == 1 && fake_mqtt_last_publish_retain(),
+             "retained at QoS 1 too");
+}
+
+/* DEV-12's sample carries whatever ctrl_health() says - the stand-in above
+ * here, ctrl_channel.c's line on a board. */
+static void health_published(void)
+{
+    int before = fake_mqtt_publish_count();
+    hp_advance_ms(60000);              /* MQTT_LINK_HEALTH_S default */
+    hp_tick();
+    hp_eq_int(fake_mqtt_publish_count(), before + 1, "one health sample a minute");
+    hp_eq_str(fake_mqtt_last_publish_topic(), HLTH, "on up/health");
+    hp_check(fake_mqtt_last_publish_retain() &&
+             strstr(fake_mqtt_last_publish_payload(), "\"version\":\"1.2.3+abcd.ef01\""),
+             "retained, and the panel's own line (payload was: %s)",
+             fake_mqtt_last_publish_payload());
+}
+
+/* Presence follows the session: online again on every reconnect, and
+ * offline by the plugin's own hand on a deliberate stop, whose clean
+ * DISCONNECT would otherwise cancel the will. @req DEV-18 */
+static void presence_follows_session(void)
+{
+    int qos, retain, before = fake_mqtt_publish_count();
+    fake_mqtt_connect();
+    hp_eq_int(fake_mqtt_publish_count(), before + 3,
+              "a reconnect announces and says online again - and, replies "
+              "being bound by now, its own @@MQTT line goes out as one");
+    hp_eq_str(fake_mqtt_last_publish_topic(), UP, "that line is the newest, on up/ctrl");
+    hp_eq_str(or_none(fake_mqtt_published(STAT, &qos, &retain)), "online",
+              "online, on the reconnect");
+    hp_check(fake_mqtt_published(ANNC, NULL, NULL) != NULL, "announced again");
+    hp_eq_int(plug_stop(plug_find("mqtt-link")), ESP_OK, "a stop is allowed");
+    hp_eq_str(or_none(fake_mqtt_published(STAT, &qos, &retain)), "offline",
+              "and says offline before the client goes");
+    hp_check(retain && qos == 0, "retained, at the QoS either task may send (was qos %d)", qos);
+    hp_eq_int(fake_mqtt_live_clients(), 0, "and the client is destroyed");
+    hp_eq_int(fake_control_note_count(), 1, "still nothing painted for any of it");
 }
 
 int main(void)
@@ -132,6 +204,7 @@ int main(void)
     hp_eq_str(fake_mqtt_last_uri(), "mqtt://host-test.invalid:1883",
               "dialling the URI harness.py composed this set with "
               "(HOST_ONLY_DEFS, never a default in a real build)");
+    will_registered();
 
     /* The two buffers esp_mqtt_client_init() mallocs from internal RAM on a
      * device, asked for by name rather than left on esp-mqtt's 1,024-byte
@@ -160,6 +233,7 @@ int main(void)
                     "- the name in that line is this panel's own identity, "
                     "not an operator's, and NET-3's strip is for who is "
                     "connected and what is running");
+    presence_published();
 
     /* cap_control_feed() is cap_control.c unchanged (control is one of the
      * two "not models at all" capabilities, fakes.h says so), and
@@ -207,24 +281,7 @@ int main(void)
     hp_eq_int(fake_mqtt_publish_count(), before,
               "and the later pieces of that same message say nothing further");
 
-    /* DEV-12's HEALTH publish depends on cap_control_health(), which is
-     * itself a pass-through to a WEAK ctrl_health() that only
-     * panel/main/ctrl_channel.c answers for real - not part of this
-     * composition, and not something this task's mqtt_client.h double
-     * stands in for. So the honest, current behaviour at this tier is that
-     * publish_health() finds nothing to report and stays quiet; a real
-     * HEALTH payload is only observable where ctrl_channel.c compiles,
-     * which is tier 3 (panel/tools/espsim.py) today. Asserting silence
-     * here, truthfully, is better than asserting a payload that tier 1
-     * cannot produce. */
-    before = fake_mqtt_publish_count();
-    hp_advance_ms(60000);              /* MQTT_LINK_HEALTH_S default */
-    hp_tick();
-    hp_eq_int(fake_mqtt_publish_count(), before,
-              "no HEALTH publish at this tier - cap_control_health() has "
-              "nothing to report without ctrl_channel.c, and mqtt_link.c's "
-              "own guard (`if (!cap_control_health(...)) return;`) is what "
-              "keeps that honest instead of publishing an empty payload");
+    health_published();
 
     capability();   /* and disconnects */
     link_contains("down", "and disconnecting is recorded, replacing what the "
@@ -240,6 +297,8 @@ int main(void)
     hp_eq_int(fake_control_note_count(), 1,
               "one note for one whole boot: the arriving control line, and "
               "nothing from the transport's own lifecycle");
+
+    presence_follows_session();
 
     return hp_done("mqtt-link (plugin)");
 }

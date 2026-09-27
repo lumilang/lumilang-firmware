@@ -217,6 +217,11 @@ int main(void)
     pass();                                   /* mqtt-link starts its client */
     fake_mqtt_connect();
     hp_check(fake_mqtt_subscribe_count() >= 4, "doc, state and patch are subscribed with ctrl");
+    /* What a server discovers this panel by. @req DEV-18 */
+    const char *announce = fake_mqtt_published("disp/host-test/up/announce", NULL, NULL);
+    hp_check(announce && strstr(announce, "\"remote\":true"),
+             "mqtt-link's announce says a remote screen is composed in (was: %s)",
+             announce ? announce : "(none)");
 
     hp_open("lumilang-remote");
     pass();

@@ -1,23 +1,15 @@
 #pragma once
 /* @req PLAB-20
  *
- * The `mqtt_client.h` surface `mqtt_link.c` actually calls, copied down to
- * the fields and functions it uses from `espressif/mqtt` v1.1.0 (the managed
- * component `panel/managed_components/espressif__mqtt/include/mqtt_client.h`
- * pins - see `plugin/plugins/mqtt-link/idf_component.yml`). This is not a
- * `caps/` capability - there is one consumer, and mqtt-link's own manifest
- * says a second one is what would turn this into `cap_mqtt` - so it follows
- * PLAB-16's shape instead: a header the plugin includes unchanged, with a
- * double behind it in plugin/host/fakes/fake_esp_mqtt.c.
- *
- * Field names, the event struct and the function signatures match the real
- * header exactly, so mqtt_link.c does not know it is talking to a double.
- * What is deliberately thin: every `esp_mqtt_client_config_t` member
- * mqtt_link.c never sets (LWT, the outbox, the transport override, ...) is
- * omitted rather than stubbed, the same way a fake capability implements
- * exactly what a plugin's `uses`/`requires` list names and no more - a wider
- * double would let a plugin be written against a field the device does not
- * offer either.
+ * The `mqtt_client.h` surface `mqtt_link.c` calls, copied from
+ * `espressif/mqtt` v1.1.0 (pinned by mqtt-link's idf_component.yml). Not a
+ * `caps/` capability - capability `mqtt` (PLG-93) is what mqtt-link lends
+ * other plugins; this is the vendor header beneath it - so it follows
+ * PLAB-16's shape: included unchanged, with a double behind it in
+ * plugin/host/fakes/fake_esp_mqtt.c. Names, the event struct and
+ * signatures match the real header; every config member mqtt_link.c never
+ * sets is omitted, not stubbed, so nothing is written against a field the
+ * device does not offer.
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -87,7 +79,7 @@ typedef esp_mqtt_event_t *esp_mqtt_event_handle_t;
 /* @mirrors espressif/mqtt mqtt_client.h: esp_mqtt_client_config_t. Only the
  * branches mqtt_link.c sets: broker.address.uri, broker.verification.
  * {certificate,common_name}, credentials.{username,client_id,authentication.password},
- * session.keepalive, task.stack_size, buffer.{size,out_size}. */
+ * session.{last_will,keepalive}, task.stack_size, buffer.{size,out_size}. */
 typedef struct esp_mqtt_client_config_t {
     struct {
         struct {
@@ -106,6 +98,13 @@ typedef struct esp_mqtt_client_config_t {
         } authentication;
     } credentials;
     struct {
+        struct {
+            const char *topic;
+            const char *msg;
+            int         msg_len;   /* 0: msg is NUL-terminated */
+            int         qos;
+            int         retain;
+        } last_will;
         int keepalive;
     } session;
     struct {

@@ -8,6 +8,9 @@
  * All three are parsed as their pieces arrive, and a patch is merged into the
  * state as trees: no text of any of them is held. @req CAP-6
  *
+ * mqtt-link's retained up/announce says `"remote":true` for a set with
+ * this plugin in it (DEV-18).
+ *
  * Messages land on mqtt-link's task; the UI task takes them in view()/tick().
  */
 /* @req PLG-94 */

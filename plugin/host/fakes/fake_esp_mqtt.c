@@ -54,10 +54,19 @@ static esp_err_t s_start_fail_err = ESP_FAIL;
 static int  s_init_calls, s_start_calls, s_register_calls;
 static int  s_destroy_calls, s_live_clients;
 static int  s_publish_count, s_subscribe_count, s_unsubscribe_count;
-static char s_last_publish_topic[128];
-static char s_last_publish_payload[256];
-static int  s_last_publish_qos, s_last_publish_retain;
+/* The last eight publishes, newest at (s_publish_count - 1) % 8: one
+ * connect publishes several topics, and a test asks for each by name. */
+typedef struct {
+    char topic[128];
+    char payload[256];
+    int  qos, retain;
+} pub_t;
+static pub_t s_pub[8];
+static const pub_t s_no_pub;
 static char s_last_subscribe_topic[128];
+/* The will the last client was configured with. */
+static char s_will_topic[128], s_will_msg[64];
+static int  s_will_qos, s_will_retain;
 static int  s_last_subscribe_qos;
 /* What the last client was asked to size its two buffers to. Recorded
  * because on a device these are two internal-RAM allocations made inside
@@ -88,8 +97,9 @@ void fake_mqtt_reset(void)
     s_init_calls = s_start_calls = s_register_calls = 0;
     s_destroy_calls = s_live_clients = 0;
     s_publish_count = s_subscribe_count = s_unsubscribe_count = 0;
-    s_last_publish_topic[0] = s_last_publish_payload[0] = '\0';
-    s_last_publish_qos = s_last_publish_retain = 0;
+    memset(s_pub, 0, sizeof(s_pub));
+    s_will_topic[0] = s_will_msg[0] = '\0';
+    s_will_qos = s_will_retain = 0;
     s_last_subscribe_topic[0] = '\0';
     s_last_subscribe_qos = 0;
     s_last_buffer_size = s_last_out_buffer_size = 0;
@@ -120,6 +130,13 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
              config->broker.verification.common_name : "");
     s_last_buffer_size = config->buffer.size;
     s_last_out_buffer_size = config->buffer.out_size;
+    const char *wt = config->session.last_will.topic, *wm = config->session.last_will.msg;
+    int wn = config->session.last_will.msg_len;
+    snprintf(s_will_topic, sizeof(s_will_topic), "%s", wt ? wt : "");
+    snprintf(s_will_msg, sizeof(s_will_msg), "%.*s",
+             wm ? (wn > 0 ? wn : (int) strlen(wm)) : 0, wm ? wm : "");
+    s_will_qos = config->session.last_will.qos;
+    s_will_retain = config->session.last_will.retain;
     s_live_clients++;
     s_current = c;
     return c;
@@ -203,20 +220,24 @@ int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic,
     if (!client || !client->started) {
         return -1;
     }
-    s_publish_count++;
-    snprintf(s_last_publish_topic, sizeof(s_last_publish_topic), "%s",
-             topic ? topic : "");
+    pub_t *p = &s_pub[s_publish_count++ % 8];
+    snprintf(p->topic, sizeof(p->topic), "%s", topic ? topic : "");
     int n = (len > 0) ? len : (data ? (int) strlen(data) : 0);
-    if (n >= (int) sizeof(s_last_publish_payload)) {
-        n = sizeof(s_last_publish_payload) - 1;
+    if (n >= (int) sizeof(p->payload)) {
+        n = sizeof(p->payload) - 1;
     }
     if (data && n > 0) {
-        memcpy(s_last_publish_payload, data, n);
+        memcpy(p->payload, data, n);
     }
-    s_last_publish_payload[n < 0 ? 0 : n] = '\0';
-    s_last_publish_qos = qos;
-    s_last_publish_retain = retain;
+    p->payload[n < 0 ? 0 : n] = '\0';
+    p->qos = qos;
+    p->retain = retain;
     return s_publish_count;
+}
+
+static const pub_t *newest(void)
+{
+    return s_publish_count ? &s_pub[(s_publish_count - 1) % 8] : &s_no_pub;
 }
 
 int esp_mqtt_client_unsubscribe(esp_mqtt_client_handle_t c, const char *t)
@@ -264,10 +285,32 @@ const char *fake_mqtt_last_username(void) { return s_last_user; }
 const char *fake_mqtt_last_common_name(void) { return s_last_cn; }
 
 int  fake_mqtt_publish_count(void)          { return s_publish_count; }
-const char *fake_mqtt_last_publish_topic(void)   { return s_last_publish_topic; }
-const char *fake_mqtt_last_publish_payload(void) { return s_last_publish_payload; }
-int  fake_mqtt_last_publish_qos(void)       { return s_last_publish_qos; }
-int  fake_mqtt_last_publish_retain(void)    { return s_last_publish_retain; }
+const char *fake_mqtt_last_publish_topic(void)   { return newest()->topic; }
+const char *fake_mqtt_last_publish_payload(void) { return newest()->payload; }
+int  fake_mqtt_last_publish_qos(void)       { return newest()->qos; }
+int  fake_mqtt_last_publish_retain(void)    { return newest()->retain; }
+
+const char *fake_mqtt_published(const char *topic, int *qos, int *retain)
+{
+    for (int i = s_publish_count; i > 0 && i > s_publish_count - 8; i--) {
+        const pub_t *p = &s_pub[(i - 1) % 8];
+        if (!strcmp(p->topic, topic)) {
+            if (qos) *qos = p->qos;
+            if (retain) *retain = p->retain;
+            return p->payload;
+        }
+    }
+    return NULL;
+}
+
+const char *fake_mqtt_will_topic(void) { return s_will_topic; }
+
+const char *fake_mqtt_will(int *qos, int *retain)
+{
+    if (qos) *qos = s_will_qos;
+    if (retain) *retain = s_will_retain;
+    return s_will_msg;
+}
 
 int  fake_mqtt_subscribe_count(void)        { return s_subscribe_count; }
 int  fake_mqtt_unsubscribe_count(void)      { return s_unsubscribe_count; }
