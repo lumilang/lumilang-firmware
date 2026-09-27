@@ -71,7 +71,6 @@
 /* @req PLG-2 */
 /* @req OTA-3 */
 /* @req PLG-78 */
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -92,12 +91,6 @@ static const char *TAG = "plugins";
  * a response that does not fit instead of truncating it, because a truncated
  * JSON document parses to nonsense and nobody notices for a week. */
 #define CAT_MAX   2048
-/* Sized to the worst case test_plugin_manager.c builds - PLUGS_MAX board rows
- * and SETS_MAX sets, every id and title at its longest: 5938 bytes, plus the
- * 256 the set loop keeps in hand. A document that runs out of buffer loses its
- * trailing rows silently. Heap, from plug_doc_alloc(), only while a view is
- * built and rendered. @req CAP-5 */
-#define VIEW_MAX  6194
 #define SETS_MAX  8
 
 /* How many plugin rows this screen will draw. PluginFS itself holds at most
@@ -107,7 +100,7 @@ static const char *TAG = "plugins";
  * board *has* outranks what it could be asked for. */
 #define PLUGS_MAX ((int) CAP_PLUGINS_MAX)
 
-static char *s_view;   /* plug_doc_alloc()'s: the core frees it once rendered */
+static plug_doc_writer_t *s_w;   /* the view being written into the parser; no text is held (CAP-6) */
 static char s_state[192];
 
 typedef enum { IDLE, FETCHING, READY, FAILED } phase_t;
@@ -511,18 +504,7 @@ static void refresh_plugs(void)
  * 100-line gate with it inlined, and because the two halves answer
  * different questions - what images exist, and what this board holds.
  * @req PLG-78 */
-/* Appends at `n`; a truncated append leaves `n` at the last byte, so the next
- * one is given room 1 and not a negative size (an out-of-bounds write). */
-static int view_add(int n, const char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    int w = vsnprintf(s_view + n, (size_t) (VIEW_MAX - n), fmt, ap);
-    va_end(ap);
-    return (w < 0 || n + w >= VIEW_MAX) ? VIEW_MAX - 1 : n + w;
-}
-
-static int build_plugs(int n)
+static void build_plugs(void)
 {
     /* --------------------------------------------- what this board has
      *
@@ -531,7 +513,7 @@ static int build_plugs(int n)
      * honest screen for that is the one this plugin has always had - not this
      * one with every control refusing. @req PLG-78 */
     if (cap_plugins_available()) {
-        n = view_add(n,
+        plug_doc_writef(s_w,
                       "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"on this board\","
                       "\"class\":\"head\"},");
         /* `s_read`, not just `!s_nplugs`: view() runs on plug_open(), which is
@@ -540,13 +522,13 @@ static int build_plugs(int n)
          * board is. Saying so would be the exact shape of comfortable-but-
          * false sentence this file's header is about. */
         if (!s_nplugs && s_read) {
-            n = view_add(n,
+            plug_doc_writef(s_w,
                           "{\"type\":\"label\",\"width\":\"fill\",\"max_lines\":2,"
                           "\"text_overflow\":\"wrap\","
                           "\"text\":\"this image composes no app, and nothing "
                           "has been pushed here\",\"class\":\"sub\"},");
         }
-        for (int i = 0; i < s_nplugs && n < VIEW_MAX - 320; i++) {
+        for (int i = 0; i < s_nplugs; i++) {
             const plug_row_t *r = &s_plugs[i];
             /* One row, one target. The name and its state are a label - a
              * label is not a target (TOUCH.md rule 1) - and the button beside
@@ -561,7 +543,7 @@ static int build_plugs(int n)
             if (i == s_confirm) {
                 label = "really?";
             }
-            n = view_add(n,
+            plug_doc_writef(s_w,
                           /* 58, not 46: the `row` style carries pad 6, so a
                            * 46 px control inside a 46 px row is clipped to 34
                            * by its own parent - uicheck.py's TOUCH-16, and the
@@ -590,22 +572,15 @@ static int build_plugs(int n)
                           "\"on\":{\"tap\":{\"emit\":\"%s.%s\"}}}]},",
                           r->id, state_text(r), verb, r->id, style, label, verb, r->id);
         }
-        n = view_add(n,
+        plug_doc_writef(s_w,
                       "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"sets\","
                       "\"class\":\"head\"},");
     }
-
-    return n;
 }
 
 static void build(void)
 {
-    s_view = plug_doc_alloc(VIEW_MAX);
-    if (!s_view) {
-        return;
-    }
-    int n = 0;
-    n = view_add(n,
+    plug_doc_writef(s_w,
                   "{\"lumilang\":1,\"id\":\"plugin-manager\","
                   "\"classes\":{"
                   "\"title\":{\"font\":\"body\",\"color\":\"fg\"},"
@@ -638,7 +613,7 @@ static void build(void)
                   "\"scroll\":\"y\","
                   "\"padding\":6,\"gap\":5,\"children\":[");
 
-    n = view_add(n,
+    plug_doc_writef(s_w,
                   /* The header row carries a height and its buttons carry a
                    * size. Without them both came out zero-high - a control
                    * that draws its label and cannot be hit, which is the
@@ -664,25 +639,22 @@ static void build(void)
      * five failures happened is a sentence, and a sentence that leaves the
      * screen on the right is worse than the four words it replaced. Three
      * lines of xs is 96 bytes with room to spare. */
-    n = view_add(n,
+    plug_doc_writef(s_w,
                   "{\"type\":\"label\",\"id\":\"pm_note\",\"width\":\"fill\","
                   "\"max_lines\":3,\"text_overflow\":\"wrap\","
                   "\"text\":{\"$\":\"note\"},\"class\":\"note\"},");
 
-    n = build_plugs(n);
+    build_plugs();
 
-    for (int i = 0; i < s_ui.nsets && n < VIEW_MAX - 256; i++) {
-        n = view_add(n,
+    for (int i = 0; i < s_ui.nsets; i++) {
+        plug_doc_writef(s_w,
                       "{\"type\":\"button\",\"id\":\"set_%s\",\"width\":\"fill\","
                       "\"height\":46,\"class\":\"row\",\"text\":\"%s\","
                       "\"on\":{\"tap\":{\"emit\":\"follow.%d\"}}},",
                       s_ui.sets[i].id, s_ui.sets[i].title, i);
     }
 
-    if (n > 0 && s_view[n - 1] == ',') {
-        n--;
-    }
-    view_add(n, "]}}");
+    plug_doc_write(s_w, "]}}");   /* the writer drops the last row's comma */
 }
 
 static void redraw(void)
@@ -696,8 +668,11 @@ static void redraw(void)
 
 static const char *view(void)
 {
+    s_w = plug_doc_write_begin();
     build();
-    return s_view;
+    const char *v = plug_view_written(s_w);
+    s_w = NULL;
+    return v;
 }
 
 /* --------------------------------------------------------------- lifecycle */

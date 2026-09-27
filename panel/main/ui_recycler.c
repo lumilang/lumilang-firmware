@@ -189,7 +189,6 @@ static void pane_set(int i, int page)
     esp_err_t err = tree ? lumilang_render_into_doc(pane, tree, fp, len, NULL, &rep)
                   : doc && doc != plug_view_doc ? lumilang_render_into(pane, doc, NULL, &rep)
                   : ESP_ERR_INVALID_ARG;
-    plug_doc_done();
     if (err != ESP_OK) {
         /* budget_check() refused it, or the document did not parse. Either way
          * lumilang_render_into() has already emptied the pane, so what is on the

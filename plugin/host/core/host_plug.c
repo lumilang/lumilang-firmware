@@ -160,7 +160,6 @@ static void record_render(const plug_entry_t *app, const char *state_json)
         parsed = NULL;
     }
     free(parsed);
-    plug_doc_done();
 }
 
 static void record_patch(const plug_entry_t *app, const char *state_json)

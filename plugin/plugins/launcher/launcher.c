@@ -38,43 +38,13 @@
 #include <string.h>
 
 #include "esp_app_desc.h"
-#include "esp_log.h"
 
 #include "cap_plugins.h"
 #include "plug.h"
 
-static const char *TAG = "launcher";
-
-/* One document, rebuilt whenever the home screen is opened.
- *
- * Sized for the sets this project composes rather than for an arbitrary one:
- * a bench target has a megabyte and a half of app slot and a set that filled
- * this buffer would have run out of flash long before it ran out of buttons.
- * It is still bounded and still says so when it truncates, because a home
- * screen that silently drops the last app is a home screen that makes a
- * plugin look like it failed to compose. */
-#define VIEW_MAX 4096
-
-/* The most one tile can cost, and it is a bound rather than an estimate: 408
- * bytes of fixed JSON, plus two copies of an id, a title and an icon glyph.
- *
- * It has to be written down because the loop below stops on it, and the loop
- * has to stop on it because `snprintf(s_view + n, VIEW_MAX - n, ...)` returns
- * the length it *would* have written. One tile past the end and `n` exceeds
- * VIEW_MAX, `VIEW_MAX - n` goes negative, and the next call converts that to
- * a size_t of four billion. The old guard was 256 against a 242-byte tile,
- * which held by nine bytes and by nobody's intent; the tile is 335 bytes now
- * and the same guard would have been an overrun. This is the arithmetic that
- * has to be true, stated where the number it constrains is.
- *
- * The buffer doubled with it, so the capacity did not fall: 2048 held four
- * tiles of the old shape and would have held two of this one. It is still
- * bounded and it still says so when it truncates - a home screen that
- * silently drops the last app is a home screen that makes a plugin look like
- * it failed to compose - and #52's thirty apps will need a different answer
- * than a bigger buffer. */
-#define TILE_MAX 512
-static char s_view[VIEW_MAX];
+/* One document, rebuilt whenever the home screen is opened and written
+ * straight into the parser (plug_doc_writef()): no buffer holds its text, so
+ * no count of apps can overrun one. @req CAP-6 */
 
 /* Emitted verbs are "open.<id>". The prefix exists so the launcher can tell an
  * app button from any other action it might grow later without having to know
@@ -164,10 +134,9 @@ static bool app_at(size_t i, const cap_plugins_entry_t *stored,
            plug_state(p) == PLUG_RUNNING;
 }
 
-static void build(void)
+static void build(plug_doc_writer_t *w)
 {
-    int n = 0;
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(w,
                   "{\"lumilang\":1,\"id\":\"launcher\","
                   "\"classes\":{"
                   "\"title\":{\"font\":\"label\",\"color\":\"muted\"},"
@@ -205,7 +174,7 @@ static void build(void)
 
     char stamp[32];
     build_stamp(stamp, sizeof(stamp));
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(w,
                   "{\"type\":\"label\",\"id\":\"home_title\",\"text\":\"%s\","
                   "\"class\":\"title\"},", stamp);
 
@@ -229,7 +198,7 @@ static void build(void)
      * apps needs and what three apps on a short panel needs today.
      * SPEC.md section 6: a document declares its items and the container
      * fills the space it has. */
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(w,
                   "{\"type\":\"row\",\"id\":\"home_apps\",\"width\":\"fill\","
                   "\"height\":\"fill\",\"wrap\":true,\"gap\":\"2mm\","
                   "\"scroll\":\"y\",\"align\":\"start\",\"children\":[");
@@ -241,7 +210,7 @@ static void build(void)
     size_t held = can_open_stored() ? cap_plugins_installed(stored, CAP_PLUGINS_MAX) : 0;
 
     int shown = 0;
-    for (size_t i = 0; i < g_plug_count + held && n <= VIEW_MAX - TILE_MAX; i++) {
+    for (size_t i = 0; i < g_plug_count + held; i++) {
         const char *id, *icon, *title;
         if (!app_at(i, stored, &id, &icon, &title)) {
             continue;
@@ -250,7 +219,7 @@ static void build(void)
          * rather than being pasted into the title string, so a plugin that
          * names no icon renders a title at the same left edge as one that
          * does - a ragged list is what concatenation would give. */
-        n += snprintf(s_view + n, VIEW_MAX - n,
+        plug_doc_writef(w,
                       /* Millimetres, converted by the panel's own density,
                        * for every measurement a finger meets. The tiles were
                        * once sized by their contents and came out 28 px on
@@ -346,11 +315,11 @@ static void build(void)
          * most of them and all three in the set this was measured on. A
          * ragged left edge is not a thing a centred row has. */
         if (icon && icon[0]) {
-            n += snprintf(s_view + n, VIEW_MAX - n,
+            plug_doc_writef(w,
                           "{\"type\":\"label\",\"text\":\"%s\","
                           "\"class\":\"icon\"},", icon);
         }
-        n += snprintf(s_view + n, VIEW_MAX - n,
+        plug_doc_writef(w,
                       "{\"type\":\"label\",\"text\":\"%s\","
                       "\"class\":\"name\"}]}]},", title);
         shown++;
@@ -359,32 +328,23 @@ static void build(void)
     /* A set whose only app is the launcher is a legitimate thing to compose,
      * and it must say so rather than showing an empty box that looks broken. */
     if (!shown) {
-        n += snprintf(s_view + n, VIEW_MAX - n,
+        plug_doc_writef(w,
                       "{\"type\":\"label\",\"id\":\"home_empty\","
                       "\"text\":\"No apps in this set. Settings names the "
                       "image it is.\",\"width\":\"fill\",\"max_lines\":3,"
                       "\"class\":\"none\"},");
     }
 
-    /* Trim the trailing comma rather than tracking whether each child is the
-     * last one: one place to get it wrong instead of three. */
-    if (n > 0 && s_view[n - 1] == ',') {
-        n--;
-    }
     /* Closing the flow, then the body, then the root column, then the
-     * document. */
-    snprintf(s_view + n, VIEW_MAX - n, "]}]}]}}");
-
-    if (n > VIEW_MAX - TILE_MAX) {
-        ESP_LOGW(TAG, "the set has more apps than the home screen can draw - "
-                      "the list is truncated, not the image");
-    }
+     * document; the writer drops the last child's comma. */
+    plug_doc_write(w, "]}]}]}}");
 }
 
 static const char *view(void)
 {
-    build();
-    return s_view;
+    plug_doc_writer_t *w = plug_doc_write_begin();
+    build(w);
+    return plug_view_written(w);
 }
 
 static void event(const char *verb)

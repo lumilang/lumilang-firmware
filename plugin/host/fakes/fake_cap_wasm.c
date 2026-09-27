@@ -233,6 +233,12 @@ const char *cap_wasm_call_text(cap_wasm_app_t *app, const char *fn)
     return s_fn[i].text;
 }
 
+bool cap_wasm_call_bytes(cap_wasm_app_t *app, const char *fn, cap_wasm_sink_t sink, void *ctx)
+{
+    const char *t = cap_wasm_call_text(app, fn);
+    return t && sink(ctx, t, strlen(t));
+}
+
 bool cap_wasm_call_with_text(cap_wasm_app_t *app, const char *fn,
                              const char *text)
 {

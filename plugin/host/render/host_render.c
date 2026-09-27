@@ -203,7 +203,6 @@ static void draw(const plug_entry_t *app, const char *state_json)
     const char *doc = app->api->view();
     esp_err_t err = doc == plug_view_keep ? lumilang_patch_state(state_json, &rep)
                                           : lumilang_render_view(doc, state_json, &rep);
-    plug_doc_done();
     report_draw(err, &rep);
 }
 

@@ -10,7 +10,7 @@
   "shape": "rect",
   "summary": "The calculator as a WebAssembly module: the same document, the same verbs and the same arithmetic, run under WAMR instead of linked in.",
   "requires": [
-    { "cap": "wasm", "range": "^0.2" }
+    { "cap": "wasm", "range": "^0.2.1" }
   ],
   "provides": [],
   "uses": [

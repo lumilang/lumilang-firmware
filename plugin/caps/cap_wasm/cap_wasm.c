@@ -1107,7 +1107,10 @@ int32_t cap_wasm_call_int(cap_wasm_app_t *app, const char *fn, bool *ok)
  * and the length the low half — which also means a module that returns 0 (the
  * natural "I have no view") is an offset of 0 and a length of 0, and is
  * refused below rather than read. */
-const char *cap_wasm_call_text(cap_wasm_app_t *app, const char *fn)
+/* The bytes `i64 fn(void)` points at, where they lie, or NULL. Translated
+ * last: the pointer is good only until the next thing that allocates inside
+ * the module, so the caller uses it at once. */
+static const char *module_bytes(cap_wasm_app_t *app, const char *fn, uint32_t *len)
 {
     if (!app || app->faulted) {
         return NULL;
@@ -1119,19 +1122,40 @@ const char *cap_wasm_call_text(cap_wasm_app_t *app, const char *fn)
     }
     uint64_t packed = (uint64_t) j.res.of.i64;
     uint32_t off = (uint32_t) (packed >> 32);
-    uint32_t len = (uint32_t) (packed & 0xffffffffu);
-    if (len == 0 || len > CAP_WASM_TEXT_MAX) {
-        ESP_LOGE(TAG, "%s offered %u bytes; the bound is %d", fn,
-                 (unsigned) len, CAP_WASM_TEXT_MAX);
+    *len = (uint32_t) (packed & 0xffffffffu);
+    if (*len == 0) {
+        ESP_LOGE(TAG, "%s offered no bytes", fn);
         return NULL;
     }
     /* The module said where and how long. Neither is trusted: this is the
      * check that makes a hostile or simply broken module unable to read the
      * host's memory through a plausible-looking offset. */
-    if (!wasm_runtime_validate_app_addr(app->inst, off, len)) {
+    if (!wasm_runtime_validate_app_addr(app->inst, off, *len)) {
         ESP_LOGE(TAG, "%s pointed outside its own memory (%u+%u)", fn,
-                 (unsigned) off, (unsigned) len);
+                 (unsigned) off, (unsigned) *len);
         app->faulted = true;
+        return NULL;
+    }
+    return wasm_runtime_addr_app_to_native(app->inst, off);
+}
+
+bool cap_wasm_call_bytes(cap_wasm_app_t *app, const char *fn, cap_wasm_sink_t sink, void *ctx)
+{
+    uint32_t len = 0;
+    const char *src = module_bytes(app, fn, &len);
+    return src && sink(ctx, src, len);
+}
+
+const char *cap_wasm_call_text(cap_wasm_app_t *app, const char *fn)
+{
+    uint32_t len = 0;
+    const char *src = module_bytes(app, fn, &len);
+    if (!src) {
+        return NULL;
+    }
+    if (len > CAP_WASM_TEXT_MAX) {
+        ESP_LOGE(TAG, "%s offered %u bytes; the bound is %d", fn,
+                 (unsigned) len, CAP_WASM_TEXT_MAX);
         return NULL;
     }
     if (app->text_cap < len + 1) {
@@ -1141,12 +1165,6 @@ const char *cap_wasm_call_text(cap_wasm_app_t *app, const char *fn)
         }
         app->text = grown;
         app->text_cap = len + 1;
-    }
-    /* Translated last and used immediately: nothing between here and the
-     * memcpy may allocate inside the module, or this pointer moves. */
-    void *src = wasm_runtime_addr_app_to_native(app->inst, off);
-    if (!src) {
-        return NULL;
     }
     memcpy(app->text, src, len);
     app->text[len] = '\0';

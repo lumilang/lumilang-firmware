@@ -1,7 +1,7 @@
 {
   "capability": 1,
   "name": "wasm",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "component": "cap_wasm",
   "header": "cap_wasm.h",
   "summary": "Instantiate and run a WebAssembly module, in an interpreter, and carry the plugin contract across the boundary.",
@@ -16,6 +16,7 @@
     "cap_wasm_call_void",
     "cap_wasm_call_int",
     "cap_wasm_call_text",
+    "cap_wasm_call_bytes",
     "cap_wasm_call_with_text",
     "cap_wasm_faulted",
     "cap_wasm_suspend",

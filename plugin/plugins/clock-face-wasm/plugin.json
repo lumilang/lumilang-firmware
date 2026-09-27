@@ -11,7 +11,7 @@
   "requires": [
     {
       "cap": "wasm",
-      "range": "^0.2"
+      "range": "^0.2.1"
     },
     {
       "cap": "time",

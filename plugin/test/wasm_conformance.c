@@ -355,6 +355,28 @@ static char *lifecycle(const uint8_t *img, size_t len, const char *verbs,
     return out;
 }
 
+/* What cap_wasm_call_bytes() hands a sink, gathered to compare with the copy
+ * cap_wasm_call_text() makes. @req CAP-6 */
+typedef struct { char *buf; size_t len, cap; } gather_t;
+
+static bool gather(void *ctx, const char *p, size_t n)
+{
+    gather_t *g = ctx;
+    if (g->len + n >= g->cap) return false;
+    memcpy(g->buf + g->len, p, n);
+    g->len += n;
+    g->buf[g->len] = '\0';
+    return true;
+}
+
+/* The view read where it lies is the view copied out. */
+static bool bytes_match(cap_wasm_app_t *app, const char *doc)
+{
+    static char buf[CAP_WASM_TEXT_MAX + 1];
+    gather_t g = { buf, 0, sizeof buf };
+    return cap_wasm_call_bytes(app, "plug_view", gather, &g) && doc && !strcmp(buf, doc);
+}
+
 /* --- lifecycle: init -> view -> event -> tick -> stop, on the app "open"
  * already instantiated. */
 static void check_lifecycle(cap_wasm_app_t *app, bool contract, const char *doc_out)
@@ -371,11 +393,12 @@ static void check_lifecycle(cap_wasm_app_t *app, bool contract, const char *doc_
         doc = cap_wasm_call_text(app, "plug_view");
         good = doc && *doc;
     }
+    if (good) good = bytes_match(app, doc);
     if (good) good = cap_wasm_call_with_text(app, "plug_event", "conform.ping");
     if (good) good = cap_wasm_call_void(app, "plug_tick");
     if (good) good = cap_wasm_call_void(app, "plug_stop");
     if (good) {
-        ok("lifecycle", "init -> view (%zu bytes) -> event -> tick -> stop, "
+        ok("lifecycle", "init -> view (%zu bytes, the same read in place) -> event -> tick -> stop, "
            "and an unknown verb was tolerated", doc ? strlen(doc) : 0);
     } else {
         bad("lifecycle", "the five entry points did not run in order "

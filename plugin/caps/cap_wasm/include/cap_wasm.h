@@ -243,6 +243,14 @@ int32_t cap_wasm_call_int(cap_wasm_app_t *app, const char *fn, bool *ok);
 #define CAP_WASM_TEXT_MAX 16384
 const char *cap_wasm_call_text(cap_wasm_app_t *app, const char *fn);
 
+/* As cap_wasm_call_text(), with no copy and no bound: `sink` is handed the
+ * bytes where they lie in the module's memory, valid for that call only - a
+ * parser reads a view straight out of the module (plug_doc_sink()). False
+ * when the call failed, the bytes were refused, or `sink` said false. 0.2.1.
+ * @req CAP-6 */
+typedef bool (*cap_wasm_sink_t)(void *ctx, const char *p, size_t n);
+bool cap_wasm_call_bytes(cap_wasm_app_t *app, const char *fn, cap_wasm_sink_t sink, void *ctx);
+
 /* Call `void fn(void)` with `text` made available to the module for the length
  * of that call. The module reads it by importing
  * `int cap_wasm_text(char *buf, int cap)` - which every module can call

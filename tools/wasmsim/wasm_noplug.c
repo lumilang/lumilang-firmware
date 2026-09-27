@@ -48,7 +48,6 @@ void plug_refresh(const char *state_json) { refuse("plug_refresh"); }
 /* No plugin runs here, so no view buffer and no kept view exist. */
 const char plug_view_keep[] = "";
 const char plug_view_doc[] = "";
-void plug_doc_done(void) {}
 void plug_set_doc_ops(const plug_doc_ops_t *ops) { (void) ops; }
 plug_doc_t *plug_view_take(void) { return NULL; }
 

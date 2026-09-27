@@ -53,29 +53,14 @@
 #include "panel.h"
 #include "panel_time.h"
 #include "plug.h"
+#include "plug_doc.h"
 
 static const char *TAG = "settings";
 
-/* The whole document, built in one pass. Measured rather than guessed, on the
- * hardware path - the branch with the backlight row in it, which is the one
- * this number has to hold: 2418 bytes before the clock block below and 2966
- * with it, against a 3072 that had never been checked against either.
- *
- * 106 bytes of headroom is not headroom. Four of the values in this document
- * are runtime strings - and a fifth, the `control` row, is a whole row that
- * is present only in an image whose set composed a transport, worth at most
- * another 182 bytes - and the longest of them is the SSID, which is up to 32
- * characters and is JSON-escaped on the way in, so a network named with a
- * quote in it can be four times its own length here. The margin this sheet
- * actually had was closer to fifteen bytes, and what is on the other side of
- * it is not a short sheet: snprintf truncates mid-key, lumilang refuses a
- * document that does not parse, and DEV-9 correctly leaves the app on the
- * glass - so the panel has a settings sheet that does nothing when you pull
- * it down, on one network and not on another. Hence the size, and hence the
- * check at the end of build(): the failure is cheap to state and expensive to
- * find. Heap (plug_doc_alloc()) only while built and rendered. @req CAP-5 */
-#define VIEW_MAX 4736
-static char *s_view;
+/* The document being written, straight into the parser a piece at a time
+ * (plug_doc_writef()): no buffer holds its text, so no SSID or row can
+ * overrun one. Only while build() runs. @req CAP-6 */
+static plug_doc_writer_t *s_w;
 static lv_obj_t *s_sheet;
 static bool s_light = true;
 
@@ -143,9 +128,9 @@ static const char *onoff(bool v)
  * while off (fps_overlay.c). Its own function rather than inline in
  * build(), which is already at complexcheck's own length ceiling. @req
  * UI-33 */
-static int append_fps_row(int n)
+static void append_fps_row(void)
 {
-    return n + snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(s_w,
         "{\"type\":\"button\",\"id\":\"set_fps\",\"width\":\"fill\",\"height\":\"7mm\","
         "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_FPS "\"}},"
         "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
@@ -345,8 +330,7 @@ static void build(void)
      * 320x240 panel is a sheet whose restart button is below the glass - which
      * is what the first version of this did. Rule 17's test applies and passes:
      * these are rare controls, and the function would otherwise not fit. */
-    int n = 0;
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(s_w,
         "{\"lumilang\":1,\"id\":\"settings\","
         "\"classes\":{"
         "\"h\":{\"font\":\"title\",\"color\":\"fg\"},"
@@ -399,7 +383,7 @@ static void build(void)
     /* Title, and the way out. Rule 18: the sheet draws a visible control that
      * leaves it. The gesture that opened it is a shortcut, never the only
      * route - see rule 5, which is why this button exists at all. */
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(s_w,
         "{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\",\"gap\":\"1mm\","
         "\"children\":["
         "{\"type\":\"label\",\"id\":\"set_title\",\"text\":\"Device\",\"class\":\"h\"},"
@@ -408,7 +392,7 @@ static void build(void)
         "\"class\":\"go\",\"text\":\"" LV_SYMBOL_UP "\","
         "\"on\":{\"tap\":{\"emit\":\"" V_CLOSE "\"}}}]},");
 
-    n += snprintf(s_view + n, VIEW_MAX - n, HOME_ROW
+    plug_doc_writef(s_w, HOME_ROW
         "{\"type\":\"button\",\"id\":\"set_wifi\",\"width\":\"fill\",\"height\":\"7mm\","
         "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_WIFI "\"}},"
         "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
@@ -445,7 +429,7 @@ static void build(void)
      * locale, an integer, and one of two literals - so no quote can reach the
      * document. The SSID is escaped because it is whatever a router
      * broadcast; these are not. */
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(s_w,
         "{\"type\":\"col\",\"width\":\"fill\",\"class\":\"info\",\"gap\":\"0.3mm\","
         "\"children\":["
         "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
@@ -462,7 +446,7 @@ static void build(void)
      * board - the same budget argument the backlight row makes below. The
      * choice is stored apart from the panel configuration so a re-probe cannot
      * lose it (panel_pref_nav_store). */
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(s_w,
         "{\"type\":\"button\",\"id\":\"set_nav\",\"width\":\"fill\",\"height\":\"7mm\","
         "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_NAV "\"}},"
         "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
@@ -472,7 +456,7 @@ static void build(void)
         "{\"type\":\"label\",\"id\":\"set_navv\",\"text\":\"%s\","
         "\"class\":\"k\"}]}]},",
         navbar_mode_name(navbar_mode()));
-    n = append_fps_row(n); /* @req UI-33 */
+    append_fps_row(); /* @req UI-33 */
     /* Same row idiom as Navigation above - a button, value on the right,
      * applied at once and the row redrawn to say so. @req UI-18
      *
@@ -492,7 +476,7 @@ static void build(void)
      * cannot back up; a live, restartless change makes a wrong guess about
      * direction cheap to correct - tap again. */
     if (orient_live) {
-        n += snprintf(s_view + n, VIEW_MAX - n,
+        plug_doc_writef(s_w,
             "{\"type\":\"button\",\"id\":\"set_orient\",\"width\":\"fill\",\"height\":\"7mm\","
             "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_ORIENT "\"}},"
             "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
@@ -508,7 +492,7 @@ static void build(void)
      * cannot claim it finished before it has, which is why this reflects
      * panel_ota_in_progress() and panel_ota_seconds_since_check() rather than
      * a state this file keeps of its own. @req OTA-3 */
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(s_w,
         "{\"type\":\"button\",\"id\":\"set_ota\",\"width\":\"fill\",\"height\":\"7mm\","
         "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_OTA "\"}},"
         "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
@@ -521,7 +505,7 @@ static void build(void)
 
 #if !PANEL_SIM
     /* A control only where there is something to control. */
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(s_w,
         "{\"type\":\"button\",\"id\":\"set_light\",\"width\":\"fill\",\"height\":\"7mm\","
         "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_LIGHT "\"}},"
         "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
@@ -574,7 +558,7 @@ static void build(void)
      * whose bytes come from a composed set rather than from this file. */
     const char *link = ctrl_link_state();
 
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(s_w,
         "{\"type\":\"col\",\"width\":\"fill\",\"class\":\"info\",\"gap\":\"0.3mm\",\"children\":["
         "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
         "{\"type\":\"label\",\"text\":\"image\",\"class\":\"k\"},{\"type\":\"spacer\"},"
@@ -612,7 +596,7 @@ static void build(void)
      * part of the document the check parses, so `control` is graded against
      * the face that draws it like every other key on the sheet. */
     if (link) {
-        n += snprintf(s_view + n, VIEW_MAX - n,
+        plug_doc_writef(s_w,
             "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
             "{\"type\":\"label\",\"text\":\"control\",\"class\":\"k\"},"
             "{\"type\":\"spacer\"},"
@@ -620,7 +604,7 @@ static void build(void)
             link);
     }
 
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(s_w,
         "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
         "{\"type\":\"label\",\"text\":\"light\",\"class\":\"k\"},{\"type\":\"spacer\"},"
         "{\"type\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\",\"class\":\"v\"}]}]},",
@@ -630,26 +614,29 @@ static void build(void)
      * the sheet from the rows people actually touch - TOUCH.md rule 8,
      * distance as the cheap defence. Not a confirmation, because a restart is
      * recoverable: the panel comes back. */
-    n += snprintf(s_view + n, VIEW_MAX - n,
+    plug_doc_writef(s_w,
         "{\"type\":\"button\",\"id\":\"set_restart\",\"width\":\"fill\",\"height\":\"7mm\","
         "\"class\":\"warn\",\"text\":\"Restart\","
         "\"on\":{\"tap\":{\"emit\":\"" V_RESTART "\"}}}");
 
-    n += snprintf(s_view + n, VIEW_MAX - n, "]}}");
+    plug_doc_write(s_w, "]}}");
+}
 
-    /* snprintf reports what it *would* have written, so this is the one place
-     * that can tell a full document from a truncated one - after which the
-     * evidence is gone and all anybody has is JSON that stops mid-key. Worth
-     * a line because the failure it names is invisible: lumilang_render_into()
-     * below would refuse the document, DEV-9 would correctly leave the app on
-     * the glass, and the panel would have a settings sheet that does nothing
-     * when you pull it down. Not a truncation guard - the buffer is sized for
-     * the sheet - a statement of which of the two failures happened. */
-    if (n >= VIEW_MAX) {
-        ESP_LOGE(TAG, "the settings sheet needs %d bytes and VIEW_MAX is %d - "
-                      "what follows is a truncated document and it will not "
-                      "parse", n + 1, VIEW_MAX);
+/* The written sheet into its container, or why not. */
+static esp_err_t render_written(lumilang_report_t *rep)
+{
+    plug_doc_err_t why;
+    plug_doc_t *doc = plug_doc_write_end(s_w, &why);
+    s_w = NULL;
+    if (!doc) {
+        ESP_LOGE(TAG, "the settings sheet was refused (%s) at line %u, column %u",
+                 why.why, why.line, why.col);
+        return ESP_ERR_INVALID_ARG;
     }
+    uint64_t fp;
+    size_t len;
+    luminode_doc_t *tree = plug_doc_unwrap(doc, &fp, &len);
+    return lumilang_render_into_doc(s_sheet, tree, fp, len, NULL, rep);
 }
 
 /* ------------------------------------------------- the app underneath -----
@@ -866,15 +853,12 @@ void ui_settings_show(void)
         lumilang_register_evictable("settings-sheet", evict_sheet);
     }
 
-    s_view = plug_doc_alloc(VIEW_MAX);
     esp_err_t err = ESP_ERR_NO_MEM;
     lumilang_report_t rep;
-    if (s_view) {
+    if ((s_w = plug_doc_write_begin())) {
         build();
-        err = lumilang_render_into(s_sheet, s_view, NULL, &rep);
+        err = render_written(&rep);
     }
-    plug_doc_done();
-    s_view = NULL;
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "the settings sheet did not render (%s)",
                  esp_err_to_name(err));

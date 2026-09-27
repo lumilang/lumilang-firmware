@@ -38,26 +38,12 @@ typedef struct {
     esp_err_t (*init)(void);
 
     /* The LumiLang document this plugin puts on screen, or NULL for a library
-     * plugin that only publishes a capability.
-     *
-     * The core frees the pointer only when it came from plug_doc_alloc();
-     * otherwise it does not own it and must never free it. What it may
-     * assume about how long the pointer lives is the part that had to change
-     * when a plugin stopped necessarily being compiled in: it is valid until
-     * the next call into this same plugin, and no longer: the document goes
-     * straight into lumilang_render() and is not kept.
-     *
-     * It used to say the pointer was a compiled-in constant, "which is what
-     * makes a view free at runtime". That is still true of a linked plugin and
-     * is still the reason this returns a pointer rather than filling a buffer.
-     * It is not true of a module. A module's document lives in its linear
-     * memory, which the core does not own, cannot free, and must not hold:
-     * WAMR relocates that memory when it grows, so an address inside it is
-     * valid only until the next thing that allocates. So for a module the
-     * pointer is to a copy the wasm capability took at the moment view() was
-     * called, bounded by CAP_WASM_TEXT_MAX and owned by the open app. Free at
-     * runtime for one kind of plugin, one bounded copy per call for the other,
-     * and the same rule stated for both. */
+     * plugin that only publishes a capability: a compiled-in text the core
+     * never frees and never keeps, or plug_view_doc for a tree the plugin
+     * wrote or read straight into the parser (plug_view_written(),
+     * plug_view_read() - a module's view is parsed where it lies in its
+     * memory, cap_wasm_call_bytes()). Either way no copy of the text is
+     * made. The pointer is good until the next call into this plugin. */
     const char *(*view)(void);
 
     /* A LumiLang `emit` from this plugin's own view, carrying the verb the
@@ -347,6 +333,26 @@ bool               plug_doc_name(const plug_doc_t *doc, char *buf, size_t n);
 /* How many bytes of text it was read from. */
 size_t             plug_doc_bytes(const plug_doc_t *doc);
 
+/* A document a producer writes a piece at a time - printf's format through a
+ * small stack buffer, straight into a reader - so its text never exists
+ * whole. A comma just before a `]` or `}` is dropped, so a producer may end
+ * every element with one. A piece longer than the stack buffer is formatted
+ * through the heap for that one call. False once the document is refused;
+ * plug_doc_write_end() says why. @req CAP-6 */
+typedef struct plug_doc_writer plug_doc_writer_t;
+plug_doc_writer_t *plug_doc_write_begin(void);
+bool               plug_doc_writef(plug_doc_writer_t *w, const char *fmt, ...)
+                   __attribute__((format(printf, 2, 3)));
+bool               plug_doc_write(plug_doc_writer_t *w, const char *s);
+plug_doc_t        *plug_doc_write_end(plug_doc_writer_t *w, plug_doc_err_t *err);
+/* view()'s ending for a written document: plug_view_parsed(), or NULL (and a
+ * log line saying where it broke) when it was refused. */
+const char        *plug_view_written(plug_doc_writer_t *w);
+/* The same for a document read from somewhere else - a module's memory,
+ * through cap_wasm_call_bytes() with plug_doc_sink() and the reader as ctx. */
+const char        *plug_view_read(plug_doc_reader_t *r);
+bool               plug_doc_sink(void *reader, const char *p, size_t n);
+
 /* view()'s answer for a parsed document: the core takes `doc` and frees it,
  * rendered or refused. */
 extern const char plug_view_doc[];
@@ -366,13 +372,6 @@ typedef struct {
 } plug_doc_ops_t;
 void plug_set_doc_ops(const plug_doc_ops_t *ops);
 
-/* A buffer for view() to build its document in, in PSRAM where the board has
- * it. The core frees it once the document is rendered, so no copy of the text
- * outlives the render; a second call frees the first. NULL without memory. */
-char *plug_doc_alloc(size_t n);
-/* Whoever called view() says the document is rendered; frees any
- * plug_doc_alloc() buffer. */
-void plug_doc_done(void);
 
 /* What the last render made of the active app's view: ESP_OK or the
  * renderer's refusal, with `*report` the renderer's counts as JSON members

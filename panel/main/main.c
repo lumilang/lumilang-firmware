@@ -260,7 +260,6 @@ static void render(const plug_entry_t *app, const char *state_json)
     }
     lumilang_report_t rep = { 0 };
     esp_err_t err = lumilang_render_view(doc, state_json, &rep);
-    plug_doc_done();
     if (err == ESP_OK) {
         s_glass_app = app;
         s_glass_id = lumilang_doc_id();

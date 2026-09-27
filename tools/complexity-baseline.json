@@ -205,8 +205,8 @@
    56
   ],
   "panel/main/ui_settings.c::build": [
-   25,
-   494
+   24,
+   479
   ],
   "panel/test/lumilangprof/bench_lumilang.c::main": [
    25,
@@ -337,8 +337,8 @@
    87
   ],
   "plugin/plugins/launcher/launcher.c::build": [
-   11,
-   216
+   7,
+   205
   ],
   "plugin/plugins/mqtt-link/test_mqtt_link.c::main": [
    2,
@@ -765,6 +765,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 6981,
+ "measured": 6994,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

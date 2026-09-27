@@ -10,7 +10,7 @@
   "shape": "rect",
   "summary": "Hosts a WebAssembly module whose bytes are an argument: the module this image carries by default, or a buffer a caller supplied.",
   "requires": [
-    { "cap": "wasm", "range": "^0.2" }
+    { "cap": "wasm", "range": "^0.2.1" }
   ],
   "provides": [],
   "uses": [

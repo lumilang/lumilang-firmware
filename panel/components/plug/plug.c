@@ -16,6 +16,7 @@
 /* @req PLG-5 */
 #include "plug.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -696,6 +697,94 @@ size_t plug_doc_bytes(const plug_doc_t *doc)
     return doc ? s_doc_ops->bytes(doc) : 0;
 }
 
+struct plug_doc_writer {
+    plug_doc_reader_t *r;
+    bool               comma;   /* one held back until the next byte says it may stand */
+    bool               lost;    /* a piece could not be formatted: the document is refused */
+};
+
+plug_doc_writer_t *plug_doc_write_begin(void)
+{
+    plug_doc_writer_t *w = calloc(1, sizeof *w);
+    if (w && !(w->r = plug_doc_read_begin())) {
+        free(w);
+        return NULL;
+    }
+    return w;
+}
+
+bool plug_doc_write(plug_doc_writer_t *w, const char *s)
+{
+    size_t n = strlen(s);
+    if (!w || w->lost) return false;
+    if (w->comma && n && s[0] != ']' && s[0] != '}' && !plug_doc_read(w->r, ",", 1)) return false;
+    if (n) w->comma = s[n - 1] == ',';
+    return plug_doc_read(w->r, s, n - (n && w->comma));
+}
+
+bool plug_doc_writef(plug_doc_writer_t *w, const char *fmt, ...)
+{
+    char small[192];
+    va_list ap;
+    if (!w || w->lost) return false;
+    va_start(ap, fmt);
+    int n = vsnprintf(small, sizeof small, fmt, ap);
+    va_end(ap);
+    if (n >= 0 && (size_t) n < sizeof small) return plug_doc_write(w, small);
+    /* A lost piece would leave a valid document with a row missing, so it
+     * fails the whole one instead. */
+    char *big = n > 0 && plug_heap_room((size_t) n + 1) ? malloc((size_t) n + 1) : NULL;
+    if (!big) {
+        w->lost = true;
+        return false;
+    }
+    va_start(ap, fmt);
+    vsnprintf(big, (size_t) n + 1, fmt, ap);
+    va_end(ap);
+    bool ok = plug_doc_write(w, big);
+    free(big);
+    return ok;
+}
+
+plug_doc_t *plug_doc_write_end(plug_doc_writer_t *w, plug_doc_err_t *err)
+{
+    plug_doc_t *doc = plug_doc_read_end(w ? w->r : NULL, err);
+    if (w && w->lost) {
+        plug_doc_free(doc);
+        doc = NULL;
+        if (err) *err = (plug_doc_err_t) { "no_memory", 0, 0 };
+    }
+    free(w);
+    return doc;
+}
+
+/* A finished view handed over, or its refusal said and NULL. */
+static const char *view_of(plug_doc_t *doc, const plug_doc_err_t *err)
+{
+    if (!doc) ESP_LOGE(TAG, "a view was refused (%s) at line %u, column %u",
+                       err->why, err->line, err->col);
+    return doc ? plug_view_parsed(doc) : NULL;
+}
+
+const char *plug_view_written(plug_doc_writer_t *w)
+{
+    plug_doc_err_t err;
+    plug_doc_t *doc = plug_doc_write_end(w, &err);
+    return view_of(doc, &err);
+}
+
+const char *plug_view_read(plug_doc_reader_t *r)
+{
+    plug_doc_err_t err;
+    plug_doc_t *doc = plug_doc_read_end(r, &err);
+    return view_of(doc, &err);
+}
+
+bool plug_doc_sink(void *reader, const char *p, size_t n)
+{
+    return plug_doc_read(reader, p, n);
+}
+
 const char *plug_view_parsed(plug_doc_t *doc)
 {
     plug_doc_free(s_handed);
@@ -708,23 +797,6 @@ plug_doc_t *plug_view_take(void)
     plug_doc_t *doc = s_handed;
     s_handed = NULL;
     return doc;
-}
-
-/* The one view document in flight; see plug_doc_alloc(). @req CAP-5 */
-static char *s_doc_buf;
-
-char *plug_doc_alloc(size_t n)
-{
-    free(s_doc_buf);
-    s_doc_buf = heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
-                                        MALLOC_CAP_8BIT);
-    return s_doc_buf;
-}
-
-void plug_doc_done(void)
-{
-    free(s_doc_buf);
-    s_doc_buf = NULL;
 }
 
 /* @req PLG-94 */
