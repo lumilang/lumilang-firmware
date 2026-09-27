@@ -547,6 +547,42 @@
       "doc": "lumilang/examples/ha_widgets_readings/ha_widgets_readings.lumi.json",
       "state": "{\"humid.on\":0,\"humid.state\":\"48 %\",\"window.on\":1,\"window.state\":\"Open\",\"washer.on\":0,\"washer.state\":\"Cotton 40\",\"mode.on\":0,\"mode.state\":\"Home\",\"target.on\":0,\"target.state\":\"45 %\",\"wake.on\":0,\"wake.state\":\"20 min\",\"weather.on\":1,\"weather.state\":\"Sunny 18 °C\",\"sun.on\":1,\"sun.state\":\"Sets 20:41\",\"oven.on\":0,\"oven.state\":\"4:32 left\",\"anna.on\":1,\"anna.state\":\"Home\",\"alarm.on\":1,\"alarm.state\":\"Armed home\"}",
       "why": "lumilang/examples/ha_widgets_readings/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_sliders",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_sliders/ha_widgets_sliders.lumi.json",
+      "state": "{\"coffee.on\":0,\"guests.on\":1,\"hall.on\":1,\"fan.on\":0,\"kitchen.v\":64,\"bedfan.v\":50,\"garage.v\":30,\"office.v\":45,\"target.v\":45,\"wake.v\":20}",
+      "why": "lumilang/examples/ha_widgets_sliders/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_keys",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_keys/ha_widgets_keys.lumi.json",
+      "state": "{\"living.v\":21.5,\"living.state\":\"Heating\",\"boiler.v\":55,\"boiler.state\":\"Hot water\",\"snooze.v\":10,\"snooze.state\":\"Snooze\",\"washer.sel\":0,\"washer.options\":[\"Cotton\",\"Synthetics\",\"Wool\",\"Quick\"],\"mode.sel\":0,\"mode.options\":[\"Home\",\"Away\",\"Night\",\"Vacation\"],\"robot.on\":0,\"gate.on\":0,\"oven.on\":0}",
+      "why": "lumilang/examples/ha_widgets_keys/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_media",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_media/ha_widgets_media.lumi.json",
+      "state": "{\"tv.v\":35,\"tv.muted\":0,\"speaker.on\":1,\"study.mode\":1,\"study.state\":\"Heat\",\"movie.state\":\"Scene\",\"night.state\":\"Script\",\"restart.state\":\"Press\",\"doorbell.state\":\"Press\"}",
+      "why": "lumilang/examples/ha_widgets_media/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     }
   ]
 }
