@@ -202,6 +202,11 @@ void fake_https_truncate_after(size_t n);
  * is what a caller composing cap_https with it (plugin/plugins/https-json)
  * uses to prove the composition, not the parser, end to end. */
 void fake_https_stream_chunk_size(size_t n);
+/* PLG-58. The rule just programmed answers with this ETag, and a request
+ * whose If-None-Match equals it gets a 304 with no body; or with `status`.
+ * fake_https_last_header() then holds the If-None-Match line sent. */
+void fake_https_etag(const char *etag);
+void fake_https_status(int status);
 
 int         fake_https_call_count(void);
 const char *fake_https_url_at(int i);      /* in the order they were asked */

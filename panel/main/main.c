@@ -277,10 +277,24 @@ static void patch(const plug_entry_t *app, const char *state_json)
     }
 }
 
+static bool image_want(size_t i, plug_image_want_t *out)
+{
+    lumilang_image_want_t w;
+    if (!lumilang_image_want(i, &w)) return false;
+    *out = (plug_image_want_t) { .slot = w.slot, .src = w.src, .w = w.w, .h = w.h, .full = w.full };
+    return true;
+}
+
+static const plug_image_ops_t s_image_ops = {
+    .want = image_want, .begin = lumilang_image_begin, .lend = lumilang_image_lend, .put = lumilang_image_put,
+    .abandon = lumilang_image_abandon,
+};
+
 /* How plug.c reaches the renderer: a whole view, or a state against it. */
 static void plug_hooks(void)
 {
     plug_set_doc_ops(&plug_doc_luminode_ops);
+    plug_set_image_ops(&s_image_ops);
     plug_set_render(render);
     plug_set_patch(patch);
     plug_set_glass(on_glass);

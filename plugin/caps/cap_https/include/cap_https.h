@@ -11,6 +11,7 @@
  */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 
@@ -133,3 +134,20 @@ esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx
 esp_err_t cap_https_post_stream(const char *url, const char *content_type,
                                 const char *extra_header, const char *body,
                                 cap_https_sink_t sink, void *ctx);
+
+/* ------------------------------------------------------- conditional GET
+ *
+ * @req PLG-58, for PLG-95's camera frames: a picture that has not changed
+ * costs a 304 and no body. The rest of the contract is get_stream()'s. */
+typedef struct {
+    const char *if_none_match;   /* in: sent as If-None-Match, or NULL */
+    int         status;          /* out: the HTTP status, set before the first piece */
+    int64_t     length;          /* out: Content-Length, -1 when the answer has none */
+    char        etag[72];        /* out: the ETag as sent, "" when none or too long */
+} cap_https_meta_t;
+
+/* GET `url` into `sink`, filling `meta` before the first piece. A status
+ * other than 2xx is ESP_OK with `meta->status` set and nothing handed to the
+ * sink: what it means is the caller's to decide. */
+esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
+                                    cap_https_sink_t sink, void *ctx);

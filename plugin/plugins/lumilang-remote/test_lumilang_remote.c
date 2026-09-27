@@ -1,5 +1,6 @@
 /* @req PLG-94
  * @req PLG-93
+ * @req PLG-95
  *
  * lumilang-remote against the real mqtt-link and a scripted broker.
  *
@@ -209,6 +210,119 @@ static void big_document(void)
              "a document of more than 64 KiB of text renders");
 }
 
+/* The renderer's side of plug_image_*, recorded: one slot, and what reached it. */
+static uint32_t s_slot;
+static const char *s_src;
+static size_t s_room = SIZE_MAX;
+static int s_puts;
+static size_t s_put_len;
+static bool s_put_refuses;
+static uint8_t *s_lent;          /* the frame on the glass, lent when set */
+static size_t s_lent_len;
+static int s_lent_back;          /* times it came back through put or abandon */
+
+static bool t_want(size_t i, plug_image_want_t *out)
+{
+    if (i || !s_slot) return false;
+    *out = (plug_image_want_t) { .slot = s_slot, .src = s_src, .w = 480, .h = 320, .full = true };
+    return true;
+}
+static void *t_begin(size_t n) { return n <= s_room ? malloc(n) : NULL; }
+static void *t_lend(uint32_t slot, size_t *n)
+{
+    *n = s_lent_len;
+    return slot == s_slot ? s_lent : NULL;
+}
+static void t_abandon(void *img)
+{
+    if (img && img == s_lent) s_lent_back++;
+    else free(img);
+}
+static bool t_put(uint32_t slot, void *img, size_t n)
+{
+    t_abandon(img);
+    s_puts++;
+    s_put_len = n;
+    return slot == s_slot && !s_put_refuses;
+}
+static const plug_image_ops_t t_ops = {
+    .want = t_want, .begin = t_begin, .lend = t_lend, .put = t_put, .abandon = t_abandon,
+};
+
+/* One fetch, start to handoff: submitted in a tick, run, taken in the next. */
+static void fetch_round(int wait_ms)
+{
+    hp_advance_ms(wait_ms);
+    hp_tick();
+    hp_settle(1000);
+    hp_tick();
+}
+
+/* A camera link is fetched on the worker at the whole glass's pace; an
+ * unchanged frame costs a 304 and no put, keyed by the slot so a rotated
+ * link revalidates too; a frame with no room is refused before a byte is
+ * kept, and one the renderer refuses is reported. @req PLG-95 */
+static void camera_frames(void)
+{
+    plug_set_image_ops(&t_ops);
+    fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
+    fake_https_etag("\"v1\"");
+    s_slot = 7;
+    s_src = "https://ha.local:8123/api/lumilang/camera/tok1";
+    fetch_round(0);
+    hp_eq_int(s_puts, 1, "a linked slot's first frame is fetched and put");
+    hp_eq_int((long) s_put_len, 12 + 96 * 96 * 2, "whole");
+    hp_check(fake_https_last_header() == NULL || !*fake_https_last_header(), "with no If-None-Match the first time");
+
+    fetch_round(1000);
+    hp_eq_int(s_puts, 1, "not again before the 4 s pace");
+    fetch_round(4000);
+    hp_eq_str(fake_https_last_header(), "If-None-Match: \"v1\"", "then revalidated with the frame's ETag");
+    hp_eq_int(s_puts, 1, "and a 304 is neither put nor drawn");
+
+    s_src = "https://ha.local:8123/api/lumilang/camera/tok2";
+    fetch_round(5000);
+    hp_check(strstr(fake_https_last_url(), "tok2") != NULL, "a rotated link is the one fetched");
+    hp_eq_str(fake_https_last_header(), "If-None-Match: \"v1\"", "revalidated with the slot's ETag, not the link's");
+
+    fake_https_etag("\"v2\"");
+    s_room = 1000;
+    int reports = fake_mqtt_publish_count();
+    fetch_round(5000);
+    int calls_before_backoff = fake_https_call_count();
+    hp_eq_int(s_puts, 1, "a changed frame with no room for it is not put");
+    hp_check(fake_mqtt_publish_count() > reports && strstr(last(), "\"what\":\"image\",\"why\":\"no_room\""),
+             "and is reported, naming its bytes");
+    s_room = SIZE_MAX;
+    fetch_round(5000);
+    hp_eq_int(fake_https_call_count(), calls_before_backoff, "and not asked for again for a minute");
+    s_put_refuses = true;
+    fetch_round(60000);
+    hp_check(strstr(last(), "\"why\":\"header\"") != NULL, "a frame the renderer refuses is reported too");
+    s_put_refuses = false;
+
+    /* No room for a second frame: the one on the glass is written in place. */
+    s_lent_len = 12 + 96 * 96 * 2;
+    s_lent = malloc(s_lent_len);
+    s_room = 1000;
+    fake_https_etag("\"v3\"");
+    int puts = s_puts;
+    fetch_round(60000);
+    hp_eq_int(s_puts, puts + 1, "with no room for a second frame, the one on the glass takes the next");
+    hp_eq_int(s_lent_back, 1, "and is given back through put");
+    fetch_round(5000);
+    hp_eq_int(s_lent_back, 2, "a 304 gives the lent frame back unused");
+    s_room = SIZE_MAX;
+    free(s_lent);
+    s_lent = NULL;
+
+    s_slot = 0;
+    int calls = fake_https_call_count();
+    fetch_round(20000);
+    hp_eq_int(fake_https_call_count(), calls, "a slot gone from the glass is not fetched");
+    plug_set_image_ops(NULL);
+}
+
 int main(void)
 {
     fake_reset_all();
@@ -295,5 +409,6 @@ int main(void)
     fake_mqtt_deliver(TOPIC("doc"), "");
     pass();
     hp_check(strstr(hp_doc(), "remote.wait") != NULL, "a cleared retain brings the placeholder back");
+    camera_frames();
     return hp_done("lumilang-remote (plugin)");
 }

@@ -65,6 +65,8 @@ typedef struct {
     bool      cut;                  /* ...and whether it does at all */
     esp_err_t err;
     char      why[80];              /* what cap_https_why() answers after it */
+    int       status;               /* 0: 200 */
+    char      etag[72];             /* "": none; a matching If-None-Match is a 304 */
 } rule_t;
 
 static rule_t s_rule[MAX_RULES];
@@ -217,8 +219,21 @@ static esp_err_t transact(const char *method, const char *url,
  * copied into a caller buffer - and there is no size refusal, because a
  * streamed fetch has no buffer to overflow. A sink that returns false stops
  * the delivery and answers ESP_OK, the same as every real backend. */
+/* The rule's status, length and ETag into `meta`; false when the body is not the sink's. */
+static bool meta_wants_body(const rule_t *r, cap_https_meta_t *meta)
+{
+    if (!meta) {
+        return true;
+    }
+    bool same = meta->if_none_match && r->etag[0] && !strcmp(meta->if_none_match, r->etag);
+    meta->status = same ? 304 : r->status ? r->status : 200;
+    meta->length = same ? 0 : (int64_t) r->len;
+    snprintf(meta->etag, sizeof(meta->etag), "%s", r->etag);
+    return meta->status >= 200 && meta->status <= 299;
+}
+
 static esp_err_t transact_stream(const char *method, const char *url,
-                                 cap_https_sink_t sink, void *ctx)
+                                 cap_https_meta_t *meta, cap_https_sink_t sink, void *ctx)
 {
     s_why[0] = '\0';
     esp_err_t up = cap_tcp_up();
@@ -242,6 +257,9 @@ static esp_err_t transact_stream(const char *method, const char *url,
     if (r->err != ESP_OK) {
         snprintf(s_why, sizeof(s_why), "%s", r->why);
         return r->err;
+    }
+    if (!meta_wants_body(r, meta)) {
+        return ESP_OK;
     }
     size_t have = r->cut ? r->deliver : r->len;
     size_t chunk = s_stream_chunk ? s_stream_chunk : have;
@@ -267,7 +285,15 @@ esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
 
 esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx)
 {
-    return transact_stream("GET", url, sink, ctx);
+    return transact_stream("GET", url, NULL, sink, ctx);
+}
+
+esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
+                                    cap_https_sink_t sink, void *ctx)
+{
+    snprintf(s_header, sizeof(s_header), "%s%s", meta->if_none_match ? "If-None-Match: " : "",
+             meta->if_none_match ? meta->if_none_match : "");
+    return transact_stream("GET", url, meta, sink, ctx);
 }
 
 /* Records what a POST (whole-buffer or streaming - both call this
@@ -295,7 +321,7 @@ esp_err_t cap_https_post_stream(const char *url, const char *content_type,
                                 cap_https_sink_t sink, void *ctx)
 {
     record_post(content_type, extra_header, body);
-    return transact_stream("POST", url, sink, ctx);
+    return transact_stream("POST", url, NULL, sink, ctx);
 }
 
 esp_err_t cap_https_post(const char *url, const char *content_type,
@@ -386,6 +412,21 @@ void fake_https_truncate_after(size_t n)
     rule_t *r = &s_rule[s_nrules - 1];
     r->deliver = n;
     r->cut = n < r->len;
+}
+
+/* PLG-58. Modifiers of the rule just programmed, as truncate_after is. */
+void fake_https_etag(const char *etag)
+{
+    if (s_nrules > 0) {
+        snprintf(s_rule[s_nrules - 1].etag, sizeof(s_rule[0].etag), "%s", etag ? etag : "");
+    }
+}
+
+void fake_https_status(int status)
+{
+    if (s_nrules > 0) {
+        s_rule[s_nrules - 1].status = status;
+    }
 }
 
 void fake_https_reply_of_size(const char *match, size_t n)

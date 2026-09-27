@@ -41,6 +41,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "cap_tcp.h"
 #include "esp_crt_bundle.h"
@@ -161,6 +162,7 @@ typedef struct {
     bool                 got_tls;
     unsigned             heap_free;    /* at the moment before the connect */
     unsigned             heap_block;   /* ...and the largest run of it */
+    cap_https_meta_t    *meta;         /* a conditional GET's, or NULL */
 } diag_t;
 
 /* Elapsed milliseconds since `t0`, from the monotonic clock and not the wall
@@ -181,10 +183,14 @@ static unsigned since(int64_t t0)
  * the cleanup is about to free. */
 static esp_err_t on_http_event(esp_http_client_event_t *evt)
 {
-    if (evt->event_id == HTTP_EVENT_ERROR && evt->user_data && evt->data) {
-        diag_t *d = evt->user_data;
+    diag_t *d = evt->user_data;
+    if (evt->event_id == HTTP_EVENT_ERROR && d && evt->data) {
         d->tls = *(const esp_tls_last_error_t *) evt->data;
         d->got_tls = true;
+    }
+    if (evt->event_id == HTTP_EVENT_ON_HEADER && d && d->meta && !strcasecmp(evt->header_key, "ETag")
+        && strlen(evt->header_value) < sizeof(d->meta->etag)) {
+        strcpy(d->meta->etag, evt->header_value);
     }
     return ESP_OK;
 }
@@ -516,6 +522,17 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
  * regressing the path every existing caller depends on. */
 #define CAP_HTTPS_STREAM_CHUNK 512
 
+/* A conditional GET's status and length into its meta; false when the body is not the sink's. */
+static bool meta_wants_body(esp_http_client_handle_t cli, diag_t *d, int status, int64_t len)
+{
+    if (!d->meta) {
+        return true;
+    }
+    d->meta->status = status;
+    d->meta->length = esp_http_client_is_chunked_response(cli) ? -1 : len;
+    return status >= 200 && status <= 299;
+}
+
 static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
                             const char *body, cap_https_sink_t sink, void *ctx,
                             diag_t *d)
@@ -550,6 +567,11 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
     int status = esp_http_client_get_status_code(cli);
     ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
              since(t0));
+    if (!meta_wants_body(cli, d, status, len)) {
+        esp_http_client_close(cli);
+        ESP_LOGI(TAG, "net done=status-%d ms=%u", status, since(t0));
+        return ESP_OK;
+    }
 
     /* No size refusal here - that is the whole point of this entry point.
      * `len` is read only for the log line above; a reply with no
@@ -706,11 +728,22 @@ esp_err_t cap_https_post(const char *url, const char *content_type,
 
 esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx)
 {
+    return cap_https_get_stream_meta(url, NULL, sink, ctx);
+}
+
+esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
+                                    cap_https_sink_t sink, void *ctx)
+{
     esp_err_t err = gate();
     if (err != ESP_OK) {
         return err;
     }
-    diag_t d = {0};
+    diag_t d = {.meta = meta};
+    if (meta) {
+        meta->status = 0;
+        meta->length = -1;
+        meta->etag[0] = '\0';
+    }
     esp_http_client_config_t cfg = {
         .url = url,
         .crt_bundle_attach = esp_crt_bundle_attach,
@@ -722,6 +755,9 @@ esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx
     if (!cli) {
         snprintf(s_why, sizeof(s_why), "no memory for a client");
         return ESP_ERR_NO_MEM;
+    }
+    if (meta && meta->if_none_match) {
+        esp_http_client_set_header(cli, "If-None-Match", meta->if_none_match);
     }
     err = run_stream(cli, url, NULL, sink, ctx, &d);
     esp_http_client_cleanup(cli);

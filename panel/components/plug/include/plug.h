@@ -406,6 +406,38 @@ void plug_set_doc_ops(const plug_doc_ops_t *ops);
 void plug_set_render_result(esp_err_t err, const char *report);
 esp_err_t plug_render_result(const char **report);
 
+/* Pictures a document names by link, fetched by a plugin (PLG-95). The
+ * renderer answers through these and plug.c only passes the calls on; with
+ * no renderer registered every one refuses. UI task, except
+ * plug_image_begin() and plug_image_abandon(), which any task may call. */
+typedef struct {
+    uint32_t    slot;   /* the image node, the same while it lives */
+    const char *src;    /* the link it names now; valid until the next call into the renderer */
+    uint16_t    w, h;   /* its box */
+    bool        full;   /* the box is the whole glass */
+} plug_image_want_t;
+typedef struct {
+    bool  (*want)(size_t i, plug_image_want_t *out);
+    void *(*begin)(size_t bytes);
+    void *(*lend)(uint32_t slot, size_t *bytes);
+    bool  (*put)(uint32_t slot, void *image, size_t bytes);
+    void  (*abandon)(void *image);
+} plug_image_ops_t;
+void plug_set_image_ops(const plug_image_ops_t *ops);
+/* The `i`th slot on the glass; false past the last. */
+bool  plug_image_want(size_t i, plug_image_want_t *out);
+/* Room for one LVGL binary image of `bytes`, header first, or NULL when the
+ * memory it would take is not there above the reserve. */
+void *plug_image_begin(size_t bytes);
+/* The frame `slot` shows, to fetch the next one into when begin() finds no
+ * room for a second: written in place and drawn once put(). Given back by
+ * put() or abandon(), never kept; `*bytes` is its size. UI task. */
+void *plug_image_lend(uint32_t slot, size_t *bytes);
+/* The image begin() gave, filled: drawn in `slot`, or refused. Owned by the
+ * renderer either way. */
+bool  plug_image_put(uint32_t slot, void *image, size_t bytes);
+void  plug_image_abandon(void *image);
+
 /* Give the active app its tick, if it asked for one. Called by the application
  * from the UI loop; plugins do not call this. */
 void plug_tick(void);

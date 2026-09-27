@@ -655,6 +655,38 @@ bool plug_heap_room(size_t n)
 
 /* Parsed documents: plug.c holds the ops the application registered and the
  * one document a view() handed over, and knows nothing of either. @req CAP-6 */
+static const plug_image_ops_t *s_image_ops;   /* @req PLG-95 */
+
+void plug_set_image_ops(const plug_image_ops_t *ops)
+{
+    s_image_ops = ops;
+}
+
+bool plug_image_want(size_t i, plug_image_want_t *out)
+{
+    return s_image_ops && s_image_ops->want(i, out);
+}
+
+void *plug_image_begin(size_t bytes)
+{
+    return s_image_ops ? s_image_ops->begin(bytes) : NULL;
+}
+
+void *plug_image_lend(uint32_t slot, size_t *bytes)
+{
+    return s_image_ops && s_image_ops->lend ? s_image_ops->lend(slot, bytes) : NULL;
+}
+
+bool plug_image_put(uint32_t slot, void *image, size_t bytes)
+{
+    return s_image_ops && s_image_ops->put(slot, image, bytes);
+}
+
+void plug_image_abandon(void *image)
+{
+    if (s_image_ops && image) s_image_ops->abandon(image);
+}
+
 static const plug_doc_ops_t *s_doc_ops;
 static plug_doc_t *s_handed;
 const char plug_view_doc[] = "";

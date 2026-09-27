@@ -21,7 +21,9 @@
 #include <stdint.h>
 
 #include "cap_control.h"
+#include "cap_https.h"
 #include "cap_mqtt.h"
+#include "esp_timer.h"
 #include "plug.h"
 
 
@@ -54,6 +56,45 @@ static unsigned s_dropped;
 static char s_id[40];      /* the document on the glass, as emits name it */
 static char s_next_id[40]; /* the document last handed over, until reported */
 static size_t s_next_bytes;
+
+/* A camera link, fetched on the worker and revalidated by ETag at a fixed pace
+ * until our own measurements replace it. @req PLG-95 */
+#define CAM_PACE_FULL_MS 4000
+#define CAM_PACE_TILE_MS 15000
+#define CAM_GAP_MS 800
+#define CAM_NO_ROOM_MS 60000   /* a frame that did not fit is not asked for again sooner */
+#define CAM_SLOTS 4
+
+typedef struct {
+    uint32_t slot;
+    int64_t due_ms;
+    char etag[72];
+} cam_t;
+static cam_t s_cam[CAM_SLOTS];   /* UI task */
+
+/* The one fetch in flight, allocated at submit; the worker frees it. `lent`
+ * is the frame on the glass, written in place when a second will not fit. */
+typedef struct {
+    uint32_t slot;
+    cap_https_meta_t meta;
+    char inm[72];
+    uint8_t *buf, *lent;
+    size_t len, lent_len;
+    bool refused;
+    char url[];
+} cam_job_t;
+
+/* What the job hands back; `buf` is the renderer's until put or abandoned. */
+typedef struct {
+    uint32_t slot;
+    int status;
+    esp_err_t err;
+    uint8_t *buf, *lent;
+    size_t len;
+    int64_t expect;   /* Content-Length */
+    bool refused;
+    char etag[72];
+} cam_done_t;
 
 static void report_json(const char *json)
 {
@@ -295,6 +336,116 @@ static const char *view(void)
     return plug_view_parsed(doc);
 }
 
+static int64_t now_ms(void)
+{
+    return esp_timer_get_time() / 1000;
+}
+
+/* Pieces of a frame into the buffer, sized once from Content-Length. */
+static bool cam_sink(const void *data, size_t n, void *ctx)
+{
+    cam_job_t *j = ctx;
+    if (!j->buf) {
+        int64_t len = j->meta.length;
+        j->buf = len > 0 && (uint64_t) len <= SIZE_MAX ? plug_image_begin((size_t) len) : NULL;
+        if (!j->buf && j->lent && (uint64_t) len == j->lent_len) j->buf = j->lent;
+        if (!j->buf) {
+            j->refused = true;
+            return false;
+        }
+    }
+    if (j->len + n > (size_t) j->meta.length) {
+        j->refused = true;
+        return false;
+    }
+    memcpy(j->buf + j->len, data, n);
+    j->len += n;
+    return true;
+}
+
+static void cam_fetch(void *arg)
+{
+    cam_job_t *j = arg;
+    esp_err_t err = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
+    cam_done_t done = { .slot = j->slot, .status = j->meta.status, .err = err, .buf = j->buf, .lent = j->lent,
+                        .len = j->len, .expect = j->meta.length, .refused = j->refused };
+    memcpy(done.etag, j->meta.etag, sizeof done.etag);
+    if (!plug_publish(&done, sizeof done)) {
+        plug_image_abandon(j->buf);
+        if (j->lent != j->buf) plug_image_abandon(j->lent);
+    }
+    free(j);
+}
+
+static cam_t *cam_of(uint32_t slot, bool make)
+{
+    cam_t *free_one = NULL;
+    for (size_t i = 0; i < CAM_SLOTS; i++) {
+        if (s_cam[i].slot == slot) return &s_cam[i];
+        if (!s_cam[i].slot && !free_one) free_one = &s_cam[i];
+    }
+    if (make && free_one) *free_one = (cam_t) { .slot = slot };
+    return make ? free_one : NULL;
+}
+
+/* A fetch that came back: a whole 200 is drawn, a 304 costs nothing. */
+/* A fetch that did not end in a whole frame: its buffers go back, a refusal is reported. */
+static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
+{
+    plug_image_abandon(d->buf);
+    if (!d->refused) return;
+    if (c) c->due_ms = soonest + CAM_NO_ROOM_MS;
+    refuse("image", d->expect > 0 ? "no_room" : "no_length", d->expect > 0 ? (size_t) d->expect : 0);
+}
+
+static void cam_took(const cam_done_t *d)
+{
+    cam_t *c = cam_of(d->slot, false);
+    int64_t soonest = now_ms() + CAM_GAP_MS;
+    if (d->lent && d->lent != d->buf) plug_image_abandon(d->lent);   /* lent and not needed: given back */
+    if (c && c->due_ms < soonest) c->due_ms = soonest;
+    bool whole = d->err == ESP_OK && d->status == 200 && !d->refused && d->buf && (int64_t) d->len == d->expect;
+    if (!whole || !c) {
+        cam_missed(d, c, soonest);
+        return;
+    }
+    if (plug_image_put(d->slot, d->buf, d->len)) memcpy(c->etag, d->etag, sizeof c->etag);
+    else refuse("image", "header", d->len);
+}
+
+/* The next slot due, fetched on the worker; slots gone from the glass are forgotten. */
+static void cam_tick(void)
+{
+    size_t n;
+    const cam_done_t *d = plug_take(&n);
+    if (d && n == sizeof *d) cam_took(d);
+    bool seen[CAM_SLOTS] = { false };
+    int64_t now = now_ms();
+    plug_image_want_t w;
+    for (size_t i = 0; plug_image_want(i, &w); i++) {
+        cam_t *c = cam_of(w.slot, true);
+        if (!c) continue;
+        seen[c - s_cam] = true;
+        if (now < c->due_ms || plug_working()) continue;
+        size_t len = strlen(w.src) + 1;
+        cam_job_t *j = plug_heap_room(sizeof *j + len) ? malloc(sizeof *j + len) : NULL;
+        if (!j) continue;
+        *j = (cam_job_t) { .slot = w.slot };
+        j->lent = plug_image_lend(w.slot, &j->lent_len);
+        memcpy(j->url, w.src, len);
+        memcpy(j->inm, c->etag, sizeof j->inm);
+        j->meta.if_none_match = j->inm[0] ? j->inm : NULL;
+        if (plug_submit(cam_fetch, j)) {
+            c->due_ms = now + (w.full ? CAM_PACE_FULL_MS : CAM_PACE_TILE_MS);
+        } else {
+            plug_image_abandon(j->lent);
+            free(j);
+        }
+    }
+    for (size_t i = 0; i < CAM_SLOTS; i++)
+        if (!seen[i]) s_cam[i].slot = 0;
+}
+
 static void tick(void)
 {
     bool link = cap_mqtt_connected();
@@ -307,6 +458,7 @@ static void tick(void)
     if (s_unreported) {
         report();
     }
+    cam_tick();
 }
 
 static void emit(const char *verb, const char *from, const char *value)

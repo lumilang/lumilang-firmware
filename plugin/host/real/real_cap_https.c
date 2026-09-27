@@ -74,6 +74,7 @@
 #include <curl/curl.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "cap_tcp.h"
 
@@ -317,12 +318,51 @@ typedef struct {
     cap_https_sink_t sink;
     void             *ctx;
     bool             stopped;   /* the sink returned false */
+    CURL             *cli;
+    cap_https_meta_t *meta;     /* a conditional GET's, or NULL */
 } stream_sink_t;
+
+/* Status and length into `meta`, once; true when the body is the sink's. */
+static bool meta_known(stream_sink_t *s)
+{
+    if (!s->meta) {
+        return true;
+    }
+    if (!s->meta->status) {
+        long status = 0;
+        curl_off_t len = -1;
+        curl_easy_getinfo(s->cli, CURLINFO_RESPONSE_CODE, &status);
+        curl_easy_getinfo(s->cli, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &len);
+        s->meta->status = (int) status;
+        s->meta->length = (int64_t) len;
+    }
+    return s->meta->status >= 200 && s->meta->status <= 299;
+}
+
+static size_t on_header_meta(char *line, size_t n, size_t nmemb, void *user)
+{
+    cap_https_meta_t *m = user;
+    size_t total = n * nmemb, key = sizeof("ETag:") - 1;
+    if (total > key && !strncasecmp(line, "ETag:", key)) {
+        const char *v = line + key;
+        size_t len = total - key;
+        while (len && (*v == ' ' || *v == '\t')) { v++; len--; }
+        while (len && (v[len - 1] == '\r' || v[len - 1] == '\n' || v[len - 1] == ' ')) len--;
+        if (len < sizeof(m->etag)) {
+            memcpy(m->etag, v, len);
+            m->etag[len] = '\0';
+        }
+    }
+    return total;
+}
 
 static size_t on_write_stream(char *data, size_t n, size_t nmemb, void *user)
 {
     stream_sink_t *s = user;
     size_t total = n * nmemb;
+    if (!meta_known(s)) {
+        return total;   /* not a 2xx: read past, the sink never sees it */
+    }
     if (!s->sink(data, total, s->ctx)) {
         /* Returning short here is what makes curl_easy_perform() answer
          * CURLE_WRITE_ERROR, same mechanism on_write()'s oversize path uses
@@ -335,7 +375,8 @@ static size_t on_write_stream(char *data, size_t n, size_t nmemb, void *user)
 
 static esp_err_t run_stream(const char *method, const char *url,
                             const char *content_type, const char *extra_header,
-                            const char *body, cap_https_sink_t sink, void *ctx)
+                            const char *body, cap_https_meta_t *meta,
+                            cap_https_sink_t sink, void *ctx)
 {
     s_why[0] = '\0';
     esp_err_t up = cap_tcp_up();
@@ -354,9 +395,13 @@ static esp_err_t run_stream(const char *method, const char *url,
 
     struct curl_slist *headers = build_headers(content_type, extra_header);
 
-    stream_sink_t stream = { .sink = sink, .ctx = ctx };
+    stream_sink_t stream = { .sink = sink, .ctx = ctx, .cli = cli, .meta = meta };
     curl_easy_setopt(cli, CURLOPT_WRITEFUNCTION, on_write_stream);
     curl_easy_setopt(cli, CURLOPT_WRITEDATA, &stream);
+    if (meta) {
+        curl_easy_setopt(cli, CURLOPT_HEADERFUNCTION, on_header_meta);
+        curl_easy_setopt(cli, CURLOPT_HEADERDATA, meta);
+    }
     esp_err_t built = build_easy(cli, method, url, headers, body);
     if (built != ESP_OK) {
         return built;
@@ -364,6 +409,9 @@ static esp_err_t run_stream(const char *method, const char *url,
 
     CURLcode rc = curl_easy_perform(cli);
     esp_err_t err = classify(rc, stream.stopped, ESP_OK, cli);
+    if (err == ESP_OK) {
+        meta_known(&stream);   /* a 304 has no body to have asked on */
+    }
     curl_slist_free_all(headers);
     curl_easy_cleanup(cli);
     return err;
@@ -371,12 +419,25 @@ static esp_err_t run_stream(const char *method, const char *url,
 
 esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx)
 {
-    return run_stream("GET", url, NULL, NULL, NULL, sink, ctx);
+    return run_stream("GET", url, NULL, NULL, NULL, NULL, sink, ctx);
+}
+
+esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
+                                    cap_https_sink_t sink, void *ctx)
+{
+    char inm[96];
+    meta->status = 0;
+    meta->length = -1;
+    meta->etag[0] = '\0';
+    if (meta->if_none_match) {
+        snprintf(inm, sizeof(inm), "If-None-Match: %s", meta->if_none_match);
+    }
+    return run_stream("GET", url, NULL, meta->if_none_match ? inm : NULL, NULL, meta, sink, ctx);
 }
 
 esp_err_t cap_https_post_stream(const char *url, const char *content_type,
                                 const char *extra_header, const char *body,
                                 cap_https_sink_t sink, void *ctx)
 {
-    return run_stream("POST", url, content_type, extra_header, body, sink, ctx);
+    return run_stream("POST", url, content_type, extra_header, body, NULL, sink, ctx);
 }

@@ -1,7 +1,7 @@
 {
   "plugin": 1,
   "id": "lumilang-remote",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "title": "Remote screen",
   "kind": "app",
   "component": "lumilang_remote",
@@ -16,6 +16,10 @@
     {
       "cap": "control",
       "range": "^1.6"
+    },
+    {
+      "cap": "https",
+      "range": "^1.3"
     }
   ],
   "provides": [],
@@ -29,6 +33,12 @@
     ],
     "note": "What the server may put on the glass is bounded by what LumiLang can express: a document selects behaviour and cannot ship any (SPEC.md section 7)."
   },
-  "runtime_bounds": "none. Under PLG-1 this is linked into the image. Its inputs are bounded: a document by the parsed tree it makes (the core's node and pool budgets, and luminode's format limits), never by its text, which is parsed as its pieces arrive and never held; a state or a patch by the same tree budgets and memory alone: each is parsed as its pieces arrive, a patch is merged into the state as trees, and nothing is built below PLUG_HEAP_RESERVE.",
-  "icon": ""
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image. Its inputs are bounded: a document by the parsed tree it makes (the core's node and pool budgets, and luminode's format limits), never by its text, which is parsed as its pieces arrive and never held; a state or a patch by the same tree budgets and memory alone: each is parsed as its pieces arrive, a patch is merged into the state as trees, and nothing is built below PLUG_HEAP_RESERVE. A camera frame is fetched into a buffer the renderer sizes from Content-Length against its derived limit before a byte is kept; one fetch at a time, on the worker.",
+  "icon": "",
+  "uses": [
+    {
+      "header": "esp_timer.h",
+      "why": "esp_timer_get_time() for a monotonic millisecond clock that paces camera fetches (PLG-95). It reads a counter and changes nothing."
+    }
+  ]
 }

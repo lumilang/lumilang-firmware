@@ -213,11 +213,35 @@ static void serve_large(int listen_fd)
     _exit(0);
 }
 
+/* PLG-58's conditional GET: "hello" under ETag "\"v1\"", a 304 to a
+ * request naming it, or a 404 with a body when `s_missing`. */
+static bool s_conditional, s_missing;
+
+static void serve_conditional(int listen_fd)
+{
+    int c = accept(listen_fd, NULL, NULL);
+    if (c < 0) {
+        _exit(1);
+    }
+    char req[4096];
+    ssize_t n = recv(c, req, sizeof(req) - 1, 0);
+    req[n > 0 ? n : 0] = '\0';
+    const char *reply =
+        s_missing ? "HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope"
+        : strstr(req, "If-None-Match: \"v1\"")
+            ? "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n"
+            : "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello";
+    send_all(c, reply, strlen(reply));
+    close(c);
+    _exit(0);
+}
+
 static pid_t spawn_responder(int port)
 {
     int fd = listen_socket(port);   /* bound and listening before fork() */
     pid_t pid = fork();
     if (pid == 0) {
+        if (s_conditional) serve_conditional(fd);
         serve_large(fd);
     }
     close(fd);
@@ -373,6 +397,39 @@ static void case_whole_buffer_refuses_same_oversized_response(void)
     ok(out_len == 0xdeadbeef, "...and out_len is left untouched too");
 }
 
+static esp_err_t get_meta(cap_https_meta_t *m, stream_ctx_t *ctx)
+{
+    pid_t pid = spawn_responder(RESPONDER_PORT);
+    if (!spawned(pid)) {
+        return ESP_FAIL;
+    }
+    esp_err_t rc = cap_https_get_stream_meta(RESPONDER_URL, m, sink_collect, ctx);
+    reap(pid);
+    return rc;
+}
+
+static void case_conditional_get(void)
+{
+    unsigned char *got = malloc(LARGE_LEN);
+    s_conditional = true;
+    stream_ctx_t ctx = { .buf = got };
+    cap_https_meta_t m = { 0 };
+    ok(get_meta(&m, &ctx) == ESP_OK && m.status == 200 && m.length == 5
+       && !strcmp(m.etag, "\"v1\"") && ctx.len == 5 && !memcmp(got, "hello", 5),
+       "a conditional GET reports 200, its ETag and Content-Length, and hands over the body");
+    stream_ctx_t again = { .buf = got };
+    m = (cap_https_meta_t) { .if_none_match = "\"v1\"" };
+    ok(get_meta(&m, &again) == ESP_OK && m.status == 304 && again.calls == 0,
+       "...the same ETag sent back is a 304, and the sink is never called");
+    s_missing = true;
+    stream_ctx_t missing = { .buf = got };
+    m = (cap_https_meta_t) { 0 };
+    ok(get_meta(&m, &missing) == ESP_OK && m.status == 404 && missing.calls == 0,
+       "...a 404's body never reaches the sink");
+    s_conditional = s_missing = false;
+    free(got);
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);   /* the sink-stops-early case aborts the
@@ -383,6 +440,7 @@ int main(void)
     case_stream_delivers_large_response();
     case_stream_sink_stops_early();
     case_whole_buffer_refuses_same_oversized_response();
+    case_conditional_get();
 
     printf("cap_https stream wire: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

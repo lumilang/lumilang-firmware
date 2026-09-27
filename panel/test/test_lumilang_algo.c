@@ -1449,6 +1449,82 @@ static void a_bound_image_is_patched(lumilang_report_t *rep)
     ok_str(lvmock_all_text(img), "Art", "naming its alt again");
 }
 
+/* One LVGL RGB565 image of `w` x `h` in memory lumilang_image_begin() gave, `bytes` long. */
+static void *frame_of(uint16_t w, uint16_t h, size_t bytes)
+{
+    uint8_t *img = lumilang_image_begin(bytes);
+    if (img) {
+        memset(img, 0x5A, bytes);
+        memcpy(img, (uint8_t[]) { 0x19, 0x12, 0, 0, (uint8_t) w, (uint8_t) (w >> 8), (uint8_t) h,
+                                  (uint8_t) (h >> 8), (uint8_t) (w * 2), (uint8_t) (w * 2 >> 8), 0, 0 }, 12);
+    }
+    return img;
+}
+
+/* A bound link is a slot a plugin fills: the frame arrives in the placeholder's
+ * box, a rotated link keeps it, and a frame that lies about itself, or has no
+ * slot to go to, is freed. @req PLG-95 */
+static void a_linked_image_takes_frames(lumilang_report_t *rep)
+{
+    const char *bound = "{\"$\":\"cam\"}";
+    lumilang_image_want_t want;
+    ok(image_shown(bound, "{\"cam\":\"https://ha.local/api/c/tok1\"}", rep, "a camera link") == NULL
+       && rep->image_placeholders == 1, "draws the placeholder until a frame comes");
+    lv_obj_t *img = the_image();
+    ok(lumilang_image_want(0, &want) && !strcmp(want.src, "https://ha.local/api/c/tok1") && !lumilang_image_want(1, &want),
+       "and is the one slot waiting");
+    lumilang_image_want(0, &want);
+    uint32_t slot = want.slot;
+    ok(!want.full, "a 40 x 30 box is not the glass");
+
+    ok(lumilang_image_put(slot, frame_of(40, 30, 12 + 40 * 30 * 2), 12 + 40 * 30 * 2), "a frame is taken");
+    const void *shown = lv_image_get_src(img);
+    ok(shown != NULL && lv_obj_get_child_count(img) == 0, "and drawn where the placeholder was");
+
+    lvmock_trace_reset();
+    ok(image_shown(bound, "{\"cam\":\"https://ha.local/api/c/tok2\"}", rep, "the link rotates") == shown,
+       "keeping the frame");
+    ok_eq(lvmock_created(), 0, "patched, not rebuilt");
+    ok(lumilang_image_want(0, &want) && want.slot == slot && !strcmp(want.src, "https://ha.local/api/c/tok2"),
+       "the same slot, naming the new link");
+
+    ok(!lumilang_image_put(slot, frame_of(40, 30, 12 + 40 * 30 * 2 - 1), 12 + 40 * 30 * 2 - 1),
+       "a frame shorter than its header says is refused");
+    ok(!lumilang_image_put(slot + 99, frame_of(40, 30, 12 + 40 * 30 * 2), 12 + 40 * 30 * 2),
+       "a frame for no slot is refused");
+    ok(lv_image_get_src(img) == shown, "and the frame shown stays");
+
+    size_t (*was)(void) = luminode_heap_free;
+    luminode_heap_free = heap_free_fake;
+    s_heap_free = LUMINODE_HEAP_RESERVE + 1000;
+    ok(lumilang_image_begin(12 + 40 * 30 * 2) == NULL, "no room above the reserve: nothing is allocated");
+    size_t n = 0;
+    uint8_t *lent = lumilang_image_lend(slot, &n);
+    ok(lent != NULL && n == 12 + 40 * 30 * 2, "but the frame on the glass is lent, its size with it");
+    memset(lent + 12, 0xA5, n - 12);
+    ok(lumilang_image_put(slot, lent, n) && lv_image_get_src(img) == shown, "written in place and redrawn, not replaced");
+    lent = lumilang_image_lend(slot, &n);
+    memset(lent, 0, 12);
+    ok(!lumilang_image_put(slot, lent, n) && lv_image_get_src(img) == NULL,
+       "one whose header changed under it drops to the placeholder");
+    luminode_heap_free = was;
+    ok(lumilang_image_put(slot, frame_of(40, 30, 12 + 40 * 30 * 2), 12 + 40 * 30 * 2), "and the next frame is taken");
+    shown = lv_image_get_src(img);
+    luminode_heap_free = heap_free_fake;
+    lent = lumilang_image_lend(slot, &n);
+    luminode_heap_free = was;
+    ok(image_shown(bound, "{\"cam\":\"play\"}", rep, "the node lets go while its frame is lent") != shown,
+       "draws the built-in");
+    lumilang_image_abandon(lent);   /* the fetch ends: the frame is freed now, not before (ASan) */
+    ok(image_shown(bound, "{\"cam\":\"https://ha.local/api/c/tok3\"}", rep, "a link again") == NULL,
+       "holds its place");
+    ok(lumilang_image_want(0, &want), "in a slot");
+    slot = want.slot;
+
+    ok(image_shown(bound, "{\"cam\":\"play\"}", rep, "a built-in instead") != shown, "replaces the frame");
+    ok(!lumilang_image_want(0, &want), "and the slot is gone");
+}
+
 static void the_style_refresh_switch_is_left_on(void)
 {
     lumilang_report_t rep;
@@ -1606,6 +1682,7 @@ int main(void)
     an_image_draws_or_holds_its_place(image_world());
     an_inline_image_the_panel_refuses_holds_nothing(image_world());
     a_bound_image_is_patched(image_world());
+    a_linked_image_takes_frames(image_world());
 
     printf("lumilang algorithms: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
