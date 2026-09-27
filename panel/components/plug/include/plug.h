@@ -176,8 +176,8 @@ const plug_entry_t *plug_next_app(void);
 
 /* Route a LumiLang emit to the plugin whose view is on screen. */
 void plug_dispatch(const char *verb);
-/* The same routing, to `event_value`; a no-op when the active plugin left it
- * NULL. @req PLG-92 */
+/* The same routing, to `event_value`, else to `event` with the verb alone:
+ * the renderer reports a valued gesture only here. @req PLG-92 */
 void plug_dispatch_value(const char *verb, const char *from, double value);
 
 /* ---------------------------------------------------------------- rendering

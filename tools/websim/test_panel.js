@@ -1,6 +1,7 @@
 /* panel.js over a fake transport: it announces as mqtt_link.c does, reports
- * watch-launcher built, emits each button's verb as test_tap.mjs expects, puts
- * the last document back after a refused one, and its will is the board's.
+ * watch-launcher built, emits each button's verb as test_tap.mjs expects and a
+ * checked tap as one valued emit, puts the last document back after a refused
+ * one, and its will is the board's.
  *
  *   node tools/websim/test_panel.js [render.wasm]
  *
@@ -16,7 +17,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
     console.log("usage: node tools/websim/test_panel.js [render.wasm]\n"
-        + "Drives panel.js over a fake transport: announce, render report, one emit per tap,\n"
+        + "Drives panel.js over a fake transport: announce, render report, one emit per tap (a checked one valued),\n"
         + "a refused document reverted, and the last will published when the transport drops.");
     process.exit(0);
 }
@@ -105,6 +106,20 @@ for (const [i, want] of VERBS.entries()) {
     check(got.length === 1 && got[0].v === want && got[0].doc === "watch_launcher",
         `tap on app_${i} emits ${JSON.stringify(got)} (want ${want})`);
 }
+
+/* @req PLG-92 - a checked tap asks for !checked in one emit, not a plain one and then a valued one. */
+t.send("lumilang/doc", JSON.stringify({ lumilang: 1, root: { type: "row", id: "lamp", width: "fill", height: "fill",
+    checked: { $: "on" }, on: { tap: "lamp.set" } } }));
+t.send("lumilang/state", JSON.stringify({ on: 0 }));
+await panel.frame(1000);
+t.take("lumilang/report");
+panel.touch(GEO.w / 2, GEO.h / 2, true);
+panel.touch(GEO.w / 2, GEO.h / 2, false);
+await panel.frame(50);
+await panel.frame(200);
+const lamp = t.take("lumilang/emit").map((m) => JSON.parse(m.text));
+check(lamp.length === 1 && lamp[0].v === "lamp.set" && lamp[0].from === "lamp" && lamp[0].value === 1,
+    `one tap on a checked node is one valued emit (${JSON.stringify(lamp)})`);
 
 t.send("lumilang/doc", "{");
 await panel.frame(33);

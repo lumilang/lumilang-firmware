@@ -80,12 +80,12 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         cold = true;
     }
 
-    /* main.c's on_emit and on_emit_value: a plugin sees no `sys.` verb, and a value is a second emit. */
+    /* main.c's on_emit and on_emit_value: a plugin sees no `sys.` verb, and one report is one emit (PLG-92). */
     function emits(stdout) {
         for (const e of tagged(stdout, "FEV")) {
             if (!e.verb || e.verb.startsWith("sys.")) continue;
-            say("lumilang/emit", { doc: docId, v: e.verb });
-            if ("value" in e) say("lumilang/emit", { doc: docId, v: e.verb, from: e.from, value: e.value });
+            const valued = "value" in e ? { from: e.from, value: e.value } : {};
+            say("lumilang/emit", { doc: docId, v: e.verb, ...valued });
         }
     }
 

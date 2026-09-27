@@ -837,14 +837,34 @@ static void a_route_is_simplified_to_its_own_stroke(void)
        "and still ends where it ends");
 }
 
-/* @req PLG-92 - a change carries its value to the plugin's second callback. */
+/* @req PLG-92 - a change carries its value to the plugin's second callback,
+ * and a gesture is one callback: s_verb_calls counts the other one. */
 static const char *s_val_verb, *s_val_from;
 static double s_val_value;
-static int s_val_calls;
+static int s_val_calls, s_verb_calls;
 
 static void remember_value(const char *verb, const char *from, double value)
 {
     s_val_verb = verb; s_val_from = from; s_val_value = value; s_val_calls++;
+}
+
+static void count_verb(const char *verb, const char *from)
+{
+    (void) verb; (void) from;
+    s_verb_calls++;
+}
+
+static void listen(void)
+{
+    lumilang_set_value_cb(remember_value);
+    lumilang_set_emit_cb(count_verb);
+    s_val_calls = s_verb_calls = 0;
+}
+
+static void unlisten(void)
+{
+    lumilang_set_value_cb(NULL);
+    lumilang_set_emit_cb(NULL);
 }
 
 /* The on.change callback registered on a widget, found the way
@@ -876,8 +896,7 @@ static void a_change_carries_its_value(void)
     ok_eq(lumilang_node_value(by_id(probe, "plain"), &v), 0,
           "a label has no value to read");
 
-    lumilang_set_value_cb(remember_value);
-    s_val_calls = 0;
+    listen();
     lv_obj_t *dim = by_id(probe, "dim");
     lv_event_cb_t cb = verb_cb_of(dim, change_of(dim));
     ok_eq(cb != NULL, 1, "the slider carries an on.change callback");
@@ -886,7 +905,8 @@ static void a_change_carries_its_value(void)
     ok_str(s_val_verb, "dim.set", "with the verb");
     ok_str(s_val_from, "dim", "and the node id");
     ok_eq(s_val_value == 42.0, 1, "and the slider's own value");
-    lumilang_set_value_cb(NULL);
+    ok_eq(s_verb_calls, 0, "and not the verb callback too: one change, one emit");
+    unlisten();
 }
 
 /* @req UI-56 - a tap on a checked node asks for the flip and does not make it. */
@@ -897,25 +917,26 @@ static void a_checked_tap_asks_and_does_not_flip(void)
         "{\"type\":\"row\",\"id\":\"lamp\",\"checked\":{\"$\":\"on\"},\"on\":{\"tap\":\"lamp.set\"}},"
         "{\"type\":\"row\",\"id\":\"go\",\"on\":{\"tap\":\"go\"}}]}}";
     world();
-    lumilang_set_value_cb(remember_value);
     for (int on = 0; on <= 1; on++) {
         ok_eq(render(DOC, on ? "{\"on\":1}" : "{\"on\":0}"), ESP_OK, "a checked row renders");
         lv_obj_t *lamp = by_id(probe, "lamp");
         ok_eq(lv_obj_has_state(lamp, LV_STATE_CHECKED), on, "it is built checked exactly when its binding is true");
-        s_val_calls = 0;
+        listen();
         lv_event_cb_t cb = verb_cb_of(lamp, tap_of(lamp));
         if (cb) cb(lv_mock_event(lamp, (void *) tap_of(lamp), LV_EVENT_CLICKED));
         ok_eq(s_val_calls, 1, "a tap reports a value");
         ok_str(s_val_verb, "lamp.set", "with its verb");
         ok_eq(s_val_value, !on, "the value is the requested !checked");
+        ok_eq(s_verb_calls, 0, "and no plain report beside it: one tap, one emit");
         ok_eq(lv_obj_has_state(lamp, LV_STATE_CHECKED), on, "and the node is not flipped locally");
     }
     lv_obj_t *go = by_id(probe, "go");
-    s_val_calls = 0;
+    listen();
     lv_event_cb_t cb = verb_cb_of(go, tap_of(go));
     if (cb) cb(lv_mock_event(go, (void *) tap_of(go), LV_EVENT_CLICKED));
     ok_eq(s_val_calls, 0, "a tap on a node without `checked` reports no value");
-    lumilang_set_value_cb(NULL);
+    ok_eq(s_verb_calls, 1, "and its verb once");
+    unlisten();
 }
 
 /* @req UI-38 - a trend keeps the readings and draws them against the live

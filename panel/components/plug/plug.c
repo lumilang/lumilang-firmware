@@ -276,9 +276,9 @@ void plug_dispatch(const char *verb)
 
 void plug_dispatch_value(const char *verb, const char *from, double value)
 {
-    if (s_active && running(s_active) && s_active->api->event_value) {
-        s_active->api->event_value(verb, from, value);
-    }
+    if (!s_active || !running(s_active)) return;
+    if (s_active->api->event_value) s_active->api->event_value(verb, from, value);
+    else if (s_active->api->event) s_active->api->event(verb);
 }
 
 /* ---------------------------------------------------------------- rendering

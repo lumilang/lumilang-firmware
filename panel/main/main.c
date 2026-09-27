@@ -74,6 +74,7 @@ __attribute__((weak)) void cap_store_provide(
  * screen. The renderer stays ignorant of plugins and the plugin stays ignorant
  * of the renderer, which is the only reason either can be tested alone. */
 static void on_emit(const char *verb, const char *from);
+static void say_verb(const char *verb);
 static void on_emit_value(const char *verb, const char *from, double value);
 static void theme_for_glass(void);
 
@@ -85,10 +86,16 @@ static void lumilang_hooks(void)
     theme_for_glass();
 }
 
-/* A system verb never carries a value a plugin should see. @req PLG-92 */
+/* A system verb never carries a value a plugin should see; it is routed as
+ * a plain verb, since the renderer calls only one of the two. @req PLG-92 */
 static void on_emit_value(const char *verb, const char *from, double value)
 {
-    if (!verb || !strncmp(verb, "sys.", 4)) return;
+    if (!verb) return;
+    if (!strncmp(verb, "sys.", 4)) {
+        on_emit(verb, from);
+        return;
+    }
+    say_verb(verb);
     plug_dispatch_value(verb, from, value);
 }
 
@@ -99,6 +106,16 @@ static void theme_for_glass(void)
     if (!panel_display_is_epd()) return;
     const lumilang_theme_cfg_t *tc = lumilang_theme_cfg();
     lumilang_theme_set(tc->direction, tc->seed, tc->mode, LUMILANG_DISPLAY_GREY, tc->palette);
+}
+
+/* Every verb this panel dispatches, said once as @@VERB: a scenario asserts
+ * that waking a sleeping panel dispatched nothing. @req UI-13 */
+static void say_verb(const char *verb)
+{
+    char said[96];
+    lumilang_json_escape(said, sizeof(said), verb ? verb : "");
+    printf("@@VERB {\"v\":\"%s\"}\n", said);
+    fflush(stdout);
 }
 
 static void on_emit(const char *verb, const char *from)
@@ -112,19 +129,7 @@ static void on_emit(const char *verb, const char *from)
      * checked in one place, and plugin/test/test_boundaries.py refuses a
      * plugin document that emits one. Tracking the surface would mean this
      * function had to know what was on the top layer. */
-    /* Every verb this panel dispatches, said out loud once, in the same @@
-     * protocol as @@OPEN and @@READY and for the same reason: what the panel
-     * did is a fact a harness has to be able to read out of the product's own
-     * stream rather than out of an accessor added for a test.
-     *
-     * It is here because this is the one place every verb passes through -
-     * the sheet's, the bar's, the gestures' and a plugin's alike - so a
-     * scenario can assert the thing that matters most about waking a sleeping
-     * panel: that it dispatched *nothing*. @req UI-13 */
-    char said[96];
-    lumilang_json_escape(said, sizeof(said), verb ? verb : "");
-    printf("@@VERB {\"v\":\"%s\"}\n", said);
-    fflush(stdout);
+    say_verb(verb);
 
     if (verb && !strncmp(verb, "sys.", 4)) {
         /* The bar first, so a choice made on the transient bar retracts it
