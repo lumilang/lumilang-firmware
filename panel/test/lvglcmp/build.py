@@ -132,7 +132,7 @@ def includes(cj, arm=None):
     # would be describing one program with another's declarations.
     head = [Path(FASTPATH)] if (arm == "fastpath" and FASTPATH) else []
     return head + [HERE, MAIN, THEME, HOST / "shim", HOST / "render", cj,
-                   harness.lwjson_dir()]
+                   harness.lwjson_dir(), harness.mdi_dir()]
 
 
 class Mocked(SystemExit):
