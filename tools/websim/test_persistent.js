@@ -56,17 +56,18 @@ const docs = readdirSync(EXAMPLES, { withFileTypes: true })
 const fail = [];
 const check = (ok, msg) => { if (!ok) fail.push(msg); console.log(`${ok ? "ok  " : "FAIL"} ${msg}`); };
 
-function argv(tickMs, resume, docPath = "/doc.lumi.json", state = null) {
+function argv(tickMs, resume, docPath = "/doc.lumi.json", state = null, same = resume) {
     const a = ["--size", SIZE, "--dpi", "150", "--shape", "rect", "--nav", "gesture",
         "--scale", "1", "--tick", String(tickMs), "--seed", "1",
         "--doc", docPath, "--raw", "/f", "--no-tree"];
     if (resume) a.push("--resume");
+    if (same) a.push("--same-doc");
     if (state) a.push("--state", state);
     return a;
 }
-function call(inst, doc, tickMs, resume, state) {
+function call(inst, doc, tickMs, resume, state, same = resume) {
     inst.files.set("doc.lumi.json", doc);
-    inst.files.set("cmd", enc.encode(argv(tickMs, resume, "/doc.lumi.json", state).join("\0")));
+    inst.files.set("cmd", enc.encode(argv(tickMs, resume, "/doc.lumi.json", state, same).join("\0")));
     return inst.call();
 }
 
@@ -123,12 +124,32 @@ for (const ex of docs) {
     const seq = [A, B, A, B, A];
     for (let i = 0; ok && i < seq.length; i++) {
         for (let f = 0; ok && f < 20; f++) {
-            const out = call(inst, seq[i].doc, 33, i > 0 || f > 0, seq[i].state);
+            const out = call(inst, seq[i].doc, 33, i > 0 || f > 0, seq[i].state, f > 0);
             if (out.code !== 0) { ok = false; err = `${seq[i].name} frame ${f}: exit ${out.code} - ${out.stderr.slice(0, 200)}`; }
         }
     }
     check(ok, `switching documents on one resumed instance (${A.name} <-> ${B.name}, `
         + `${seq.length * 20} frames) with no trap${ok ? "" : ` - ${err}`}`);
+}
+
+/* ---------------------------- a resumed frame patches, re-reading nothing */
+
+/* The page's espresso with its shot moving, patched (--same-doc) against
+ * re-read: a patch peaks at its state's parse, never the document's too. */
+{
+    const ex = docs.find((d) => d.name === "espresso");
+    const states = [ex.state, JSON.stringify({ ...JSON.parse(ex.state), shot_ml: 40, shot_txt: "40 ml" })];
+    const heap = (out) => JSON.parse((/^@@LUMILANG (.*)$/m.exec(out.stdout) || [0, "{}"])[1]);
+    const run = async (same) => {
+        const inst = await resident(module_, { env, files: new Map() });
+        const seen = [heap(call(inst, ex.doc, 1000, false, states[0]))];
+        for (let f = 0; f < 40; f++) seen.push(heap(call(inst, ex.doc, STEP_MS, true, states[Math.floor(f / 10) % 2], same)));
+        return { peak: seen[seen.length - 1].heap_peak, live: Math.min(...seen.map((h) => h.heap_live)) };
+    };
+    const [patched, reread] = [await run(true), await run(false)];
+    check(patched.peak < reread.peak && patched.live > 0,
+        `${ex.name}: 40 resumed frames with a changing state peak at ${patched.peak} B patched, `
+        + `${reread.peak} B re-reading the document, the live heap above zero (${patched.live} B)`);
 }
 
 console.log(fail.length ? `\n${fail.length} FAILED:\n  ${fail.join("\n  ")}`

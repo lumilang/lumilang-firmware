@@ -78,7 +78,7 @@ async function frames(mod, s, n, dt, tree) {
         const a = [...geometry, "--tick", String(dt), "--doc", "/doc.lumi.json",
                    "--raw", "/f", "--state", i < n / 2 ? sc.state : sc.again];
         if (!tree) a.push("--no-tree");
-        if (i) a.push("--resume");
+        if (i) a.push("--resume", "--same-doc");
         inst.files.set("cmd", enc.encode(a.join("\0")));
         const call = () => inst.call();
         const { result, meter: m } = meter ? meter.measure(call) : { result: call(), meter: null };
@@ -100,10 +100,10 @@ async function perSecond(dt, ms = 3000) {
         const state = JSON.stringify(levels[Math.floor(t / 240) % levels.length]);
         const a = [...geometry, "--board-loop", "--tick", String(t ? dt : 1), "--doc", "/doc.lumi.json",
                    "--raw", "/f", "--no-tree", "--state", state];
-        if (t) a.push("--resume");
+        if (t) a.push("--resume", "--same-doc");
         inst.files.set("cmd", enc.encode(a.join("\0")));
         const sc = meter.measure(() => inst.call()).meter.scopes;
-        if (t) work += sc.lv_timer_handler + sc.lv_refr_now - sc.flush_cb + (state !== prev ? sc.lumilang_render : 0);
+        if (t) work += sc.lv_timer_handler + sc.lv_refr_now - sc.flush_cb + (state !== prev ? sc.lumilang_patch_state : 0);
         prev = state;
     }
     return work * 1000 / (ms - dt);

@@ -360,6 +360,8 @@ static void usage(void)
         "              [--resume]   (resident hosts only: keep the tree and the\n"
         "                            clock, so --tick is time since the last\n"
         "                            frame and a `state` transition can ease)\n"
+        "              [--same-doc] (with --resume: --doc is the document already\n"
+        "                            shown, so only the state is patched)\n"
         "              [--touch X,Y,DOWN]  (resident hosts only: one pointer\n"
         "                            sample, read by LVGL's indev at this\n"
         "                            frame's tick - a drag is several resumed\n"
@@ -515,6 +517,7 @@ typedef struct {
     int partial;
     int board_loop;
     int resume;
+    int same_doc;
     const char *scrolls[8];
     int n_scrolls;
     int touch_have, touch_x, touch_y, touch_down;
@@ -580,6 +583,7 @@ static int parse_run_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (!strcmp(a, "--tick") && *i + 1 < argc)  { o->tick_ms = atoi(argv[++*i]); return 1; }
     if (!strcmp(a, "--seed") && *i + 1 < argc)  { o->seed = (unsigned) strtoul(argv[++*i], NULL, 10); return 1; }
     if (!strcmp(a, "--no-tree"))                { o->want_tree = 0; return 1; }
+    if (!strcmp(a, "--same-doc"))               { o->same_doc = 1; return 1; }
     if (!strcmp(a, "--resume"))                 { o->resume = 1; return 1; }
     return 0;
 }
@@ -682,6 +686,16 @@ static void run_bracket(const render_opts_t *o)
     printf("@@BRACKET {\"ms\":%d}\n", o->bracket_ms);
 }
 
+/* The document this instance shows is not re-read, as a board patches after one parse. @req WEB-10 */
+static esp_err_t open_doc(const render_opts_t *o, const char *state, lumilang_report_t *rep)
+{
+    if (s_resumed && o->same_doc) {
+        esp_err_t err = lumilang_patch_state(state, rep);
+        if (err != ESP_ERR_INVALID_STATE) return err;
+    }
+    return render_file(o->doc_path, state, rep);
+}
+
 /* The first render of this geometry: either a document directly
  * (`--doc`), or the plugin/set path (`hp_boot()`/`hp_open()`/ticks/
  * emits). Returns the node count a `--doc` render put up (for
@@ -694,7 +708,7 @@ static int open_screen(render_opts_t *o)
         lumilang_report_t rep = { 0 };
         heap_mark();
         const char *state = o->patch || o->again_patch ? tree_state(o->state, o->patch) : o->state;
-        esp_err_t err = render_file(o->doc_path, state, &rep);
+        esp_err_t err = open_doc(o, state, &rep);
         if (err != ESP_OK) {
             fprintf(stderr, "lumilang_render: %s\n", esp_err_to_name(err));
             exit(3);
