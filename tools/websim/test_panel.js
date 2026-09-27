@@ -1,0 +1,127 @@
+/* panel.js over a fake transport: it announces as mqtt_link.c does, reports
+ * watch-launcher built, emits each button's verb as test_tap.mjs expects, puts
+ * the last document back after a refused one, and its will is the board's.
+ *
+ *   node tools/websim/test_panel.js [render.wasm]
+ *
+ * @req WEB-17
+ */
+import { readFileSync, existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { resident } from "./wasi.js";
+import { startPanel, viewport, WILL } from "./panel.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, "..", "..");
+if (process.argv.includes("--help") || process.argv.includes("-h")) {
+    console.log("usage: node tools/websim/test_panel.js [render.wasm]\n"
+        + "Drives panel.js over a fake transport: announce, render report, one emit per tap,\n"
+        + "a refused document reverted, and the last will published when the transport drops.");
+    process.exit(0);
+}
+const wasm = resolve(process.argv[2]
+    || (existsSync(join(HERE, "build", "sim", "render.wasm"))
+        ? join(HERE, "build", "sim", "render.wasm")
+        : join(ROOT, "tools", "wasmsim", "build", "render.wasm")));
+if (!existsSync(wasm)) {
+    console.error(`test_panel: no renderer at ${wasm}\n  build one: python3 tools/wasmsim/wasmsim.py build`);
+    process.exit(2);
+}
+
+const fail = [];
+function check(ok, what) {
+    console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+    if (!ok) fail.push(what);
+}
+
+/* A broker in miniature: what was published, and the will it holds until a drop. */
+function fakeTransport() {
+    const t = { sent: [], will: null, handlers: null };
+    t.connect = async (o) => { t.will = o.will; t.handlers = o; o.onConnect(); };
+    t.publish = (leaf, text, how) => { t.sent.push({ leaf, text, ...how }); return true; };
+    t.close = () => { t.will = null; };
+    t.drop = () => { if (t.will) t.sent.push({ leaf: t.will.leaf, text: t.will.payload, qos: t.will.qos, retain: t.will.retain }); };
+    t.send = (leaf, text) => t.handlers.onMessage(leaf, text);
+    t.take = (leaf) => { const got = t.sent.filter((m) => m.leaf === leaf); t.sent = t.sent.filter((m) => m.leaf !== leaf); return got; };
+    return t;
+}
+
+const src = (p) => readFileSync(join(ROOT, p), "utf8");
+const link = src("plugin/plugins/mqtt-link/mqtt_link.c");
+const boardWill = link.match(/#define MQTT_LINK_WILL "([^"]*)"/)?.[1];
+const fmt = link.slice(link.indexOf("snprintf(s_announce"));
+const boardKeys = [...fmt.slice(0, fmt.indexOf(");")).matchAll(/\\"(\w+)\\":/g)].map((m) => m[1]);
+
+const EX = join(ROOT, "lumilang", "examples", "watch-launcher");
+const DOC = readFileSync(join(EX, "watch-launcher.lumi.json"), "utf8");
+const STATE = readFileSync(join(EX, "watch-launcher.state.json"), "utf8");
+const VERBS = JSON.parse(STATE).verbs;
+const GEO = { w: 240, h: 240, dpi: 265, shape: "round" };
+const module = await WebAssembly.compile(readFileSync(wasm));
+
+check(JSON.stringify(viewport({ innerWidth: 800.6, innerHeight: 480 }))
+    === JSON.stringify({ w: 800, h: 480, dpi: 96, shape: "rect" }), "viewport() is the window in CSS pixels at 96 dpi");
+
+const t = fakeTransport();
+const panel = await startPanel({ module, transport: t, id: "12345678", fw: "test+fw", display: GEO,
+    env: ["LUMILANG_THEME=hearth-dark"] });
+
+check(t.sent.map((m) => m.leaf).join() === "announce,status" && t.sent.every((m) => m.qos === 1 && m.retain),
+    "announce, then status, both retained at QoS 1");
+const ann = JSON.parse(t.take("announce")[0].text);
+check(t.take("status")[0]?.text === "online", "status is online on connect");
+check(boardKeys.length > 5 && JSON.stringify(Object.keys(ann))
+    === JSON.stringify([...boardKeys.filter((k) => k !== "board"), "virtual"]),
+    `announce keys are mqtt_link.c's, board left out, plus virtual (${Object.keys(ann).join(",")})`);
+check(JSON.stringify(ann.display) === JSON.stringify({ ...GEO, touch: true, color: "rgb565" })
+    && ann.virtual === true && ann.id === "12345678" && ann.fw === "test+fw", "announce carries the chosen display and virtual: true");
+
+t.send("lumilang/doc", DOC);
+t.send("lumilang/state", STATE);
+check(await panel.frame(1000) !== null, "the first frame draws");
+const built = t.take("lumilang/report").map((m) => JSON.parse(m.text));
+check(built.length === 1 && built[0].t === "built" && built[0].id === "watch_launcher" && built[0].nodes > 0,
+    `the render report says built (${JSON.stringify(built)})`);
+
+/* Where the buttons are, from the tree the renderer dumps; panel.js asks for none. */
+const probe = await resident(module, { env: ["LUMILANG_THEME=hearth-dark"] });
+probe.files.set("doc.lumi.json", new TextEncoder().encode(DOC));
+probe.files.set("cmd", new TextEncoder().encode(["--size", "240x240", "--dpi", "265", "--shape", "round",
+    "--nav", "gesture", "--scale", "1", "--tick", "1000", "--seed", "1", "--doc", "/doc.lumi.json",
+    "--state", STATE, "--raw", "/f"].join("\0")));
+const widgets = Object.fromEntries(String(probe.call().stdout).split("\n").filter((l) => l.startsWith("@@W "))
+    .map((l) => JSON.parse(l.slice(4))).map((w) => [w.name, w]));
+
+for (const [i, want] of VERBS.entries()) {
+    const w = widgets[`app_${i}`];
+    if (!w) { check(false, `app_${i} is on the glass`); continue; }
+    const x = w.x + w.w / 2, y = w.y + w.h / 2;
+    panel.touch(x, y, true);
+    panel.touch(x, y, false);
+    await panel.frame(50);
+    await panel.frame(200);
+    const got = t.take("lumilang/emit").map((m) => JSON.parse(m.text));
+    check(got.length === 1 && got[0].v === want && got[0].doc === "watch_launcher",
+        `tap on app_${i} emits ${JSON.stringify(got)} (want ${want})`);
+}
+
+t.send("lumilang/doc", "{");
+await panel.frame(33);
+const refused = t.take("lumilang/report").map((m) => JSON.parse(m.text));
+check(refused.length === 1 && refused[0].t === "refused" && refused[0].what === "doc", `a broken document is refused (${JSON.stringify(refused)})`);
+check(await panel.frame(1000) !== null && t.take("lumilang/report").length === 0,
+    "and the last one is drawn again, the refusal left standing");
+t.send("lumilang/patch", "[1]");
+check(JSON.parse(t.take("lumilang/report")[0]?.text ?? "{}").what === "patch", "a patch that is not an object is refused");
+
+check(boardWill === "offline" && t.will?.leaf === "status" && t.will.payload === boardWill && t.will.qos === 1 && t.will.retain,
+    `the transport holds the board's will (${JSON.stringify(t.will)})`);
+t.drop();
+const status = t.take("status");
+check(status.length === 1 && status[0].text === boardWill && status[0].retain, "a dropped transport leaves offline retained");
+check(WILL.payload === boardWill, "WILL is mqtt_link.c's MQTT_LINK_WILL");
+panel.close();
+
+console.log(fail.length ? `\n${fail.length} FAILED` : "\nthe browser panel says what the board says");
+process.exitCode = fail.length ? 1 : 0;

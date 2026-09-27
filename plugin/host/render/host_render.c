@@ -426,6 +426,9 @@ static plug_doc_t *reader_end(plug_doc_reader_t *r, plug_doc_err_t *err)
 /* A document file read and parsed in the pieces a board's broker hands it
  * over in, with no copy of its text - the path a streamed document takes on
  * the device (CAP-6) - then put on the glass. @req CAP-6 */
+/* The root's `id`, as lumilang-remote's s_id names it in every report and emit. @req WEB-17 */
+static char s_doc_name[40];
+
 static esp_err_t render_file(const char *path, const char *state_json, lumilang_report_t *rep)
 {
     int fd = open(path, O_RDONLY);   /* not stdio: its buffer would count as the document's */
@@ -449,6 +452,7 @@ static esp_err_t render_file(const char *path, const char *state_json, lumilang_
         fprintf(stderr, "document refused (%s) at line %u, column %u\n", err.why, err.line, err.col);
         return ESP_ERR_INVALID_ARG;
     }
+    if (!plug_doc_luminode_ops.name(doc, s_doc_name, sizeof s_doc_name)) s_doc_name[0] = '\0';
     uint64_t fp;
     size_t len;
     luminode_doc_t *tree = plug_doc_unwrap(doc, &fp, &len);
@@ -713,11 +717,13 @@ static int open_screen(render_opts_t *o)
             fprintf(stderr, "lumilang_render: %s\n", esp_err_to_name(err));
             exit(3);
         }
-        printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"classes\":\"%s\","
+        char id[sizeof s_doc_name * 6];
+        lumilang_json_escape(id, sizeof id, s_doc_name);
+        printf("@@LUMILANG {\"ok\":true,\"id\":\"%s\",\"nodes\":%d,\"classes\":\"%s\","
                "\"unknown_types\":%d,\"ignored_props\":%d,\"layers\":%d,"
                "\"truncated\":%d,\"motion_declared\":%d,\"image_placeholders\":%d,"
                "\"piece\":%d",
-               rep.nodes, rep.classes, rep.unknown_types, rep.ignored_props,
+               id, rep.nodes, rep.classes, rep.unknown_types, rep.ignored_props,
                rep.layers, rep.truncated, rep.motion_declared, rep.image_placeholders, DOC_PIECE);
         heap_print();
         printf("}\n");

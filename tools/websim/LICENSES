@@ -1,0 +1,15 @@
+# What virtual-panel-<fw>.tgz holds: file | part | licence. mkwebsim.py --bundle refuses a
+# file with no line here, and a font or library render.wasm links that no line names. @req WEB-18
+render.wasm | LumiLang renderer and theme (display-fleet) | UNLICENSED
+render.wasm | LVGL | MIT
+render.wasm | Montserrat, LVGL's built-in font, with its Font Awesome symbols | OFL-1.1
+render.wasm | LwJSON | MIT
+render.wasm | wasi-libc | Apache-2.0 WITH LLVM-exception, MIT, CC0-1.0
+render.wasm | compiler-rt builtins | Apache-2.0 WITH LLVM-exception
+render.wasm | Figtree | OFL-1.1
+render.wasm | Young Serif | OFL-1.1
+render.wasm | Phosphor icons | MIT
+wasi.js | LumiLang | UNLICENSED
+panel.js | LumiLang | UNLICENSED
+bundle.json | LumiLang | UNLICENSED
+LICENSES | LumiLang | UNLICENSED

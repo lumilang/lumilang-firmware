@@ -32,9 +32,11 @@ sources at another depth, not a second opinion of what the panel shows.
     tools/websim/mkwebsim.py [OUTDIR]        (default tools/websim/build/sim)
     tools/websim/mkwebsim.py --no-build      reuse tools/wasmsim/build/render.wasm
     tools/websim/mkwebsim.py --no-ref32      skip the colour-depth reference module
+    tools/websim/mkwebsim.py --bundle FW     only pack OUTDIR's render.wasm into virtual-panel-FW.tgz
 
 @req CI-3
 @req WEB-1
+@req WEB-18
 """
 import argparse
 import json
@@ -182,27 +184,102 @@ def build_wasm(rebuild=True, depth=None):
     return src
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("out", nargs="?", default=str(HERE / "build" / "sim"))
-    ap.add_argument("--no-build", action="store_true",
-                    help="reuse the module already in tools/wasmsim/build")
-    ap.add_argument("--no-ref32", action="store_true",
-                    help="skip the full-colour-depth reference module")
-    a = ap.parse_args()
+# What the virtual panel ships, and what render.wasm links besides the theme's fonts.
+BUNDLE = ("render.wasm", "wasi.js", "panel.js", "bundle.json", "LICENSES")
+LINKED = ("LVGL", "Montserrat", "LwJSON", "wasi-libc", "compiler-rt")
 
-    out = Path(a.out).resolve()
+
+def font_families():
+    """Each face the theme compiles in, named by the `--font` its generator read."""
+    import wasmsim
+    out = set()
+    for src in wasmsim.harness.theme_sources():
+        for ttf in re.findall(r"--font (\S+\.ttf)", src.read_text(errors="replace")):
+            out.add(re.match(r"[A-Za-z]+", Path(ttf).name).group())
+    return out
+
+
+def unnamed_parts(rows):
+    parts = [r[1].replace(" ", "").lower() for r in rows if len(r) == 3 and r[0] == "render.wasm"]
+    return [f"render.wasm links {n} and no line names it"
+            for n in (*LINKED, *sorted(font_families()))
+            if not any(n.lower() in p for p in parts)]
+
+
+def licence_findings(text):
+    """Every reason LICENSES does not account for the bundle. Empty is a pass."""
+    rows = [[c.strip() for c in line.split("|")] for line in text.splitlines()
+            if line.strip() and not line.startswith("#")]
+    out = [f"not `file | part | licence`: {' | '.join(r)}" for r in rows
+           if len(r) != 3 or not all(r)]
+    named = {r[0] for r in rows}
+    out += [f"{f} maps to no line" for f in BUNDLE if f not in named]
+    out += [f"{f} is named but not bundled" for f in sorted(named - set(BUNDLE))]
+    return out + unnamed_parts(rows)
+
+
+def bundle(sim, fw):
+    """virtual-panel-<fw>.tgz beside the site. @req WEB-18"""
+    import gzip
+    import hashlib
+    import io
+    import tarfile
+    if not re.fullmatch(r"[0-9A-Za-z.+-]{1,31}", fw):
+        raise SystemExit(f"mkwebsim: --bundle {fw!r} is not a firmware version")
+    if not (sim / "render.wasm").exists():
+        raise SystemExit(f"mkwebsim: no {sim / 'render.wasm'} to bundle - build the site first")
+    licences = (HERE / "LICENSES").read_text()
+    problems = licence_findings(licences)
+    if problems:
+        raise SystemExit("mkwebsim: LICENSES refuses this bundle:\n  " + "\n  ".join(problems))
+    commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    files = {"render.wasm": (sim / "render.wasm").read_bytes(),
+             "wasi.js": (HERE / "wasi.js").read_bytes(),
+             "panel.js": (HERE / "panel.js").read_bytes(),
+             "LICENSES": licences.encode()}
+    meta = {"fw": fw, "commit": commit, "files": {
+        n: {"sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b),
+            "gzip": len(gzip.compress(b, 9, mtime=0))} for n, b in files.items()}}
+    files["bundle.json"] = (json.dumps(meta, indent=1) + "\n").encode()
+    tar = io.BytesIO()
+    with tarfile.open(fileobj=tar, mode="w", format=tarfile.USTAR_FORMAT) as t:
+        for n in BUNDLE:
+            info = tarfile.TarInfo(n)
+            info.size, info.mode = len(files[n]), 0o644
+            t.addfile(info, io.BytesIO(files[n]))
+    tgz = sim.parent / f"virtual-panel-{fw}.tgz"
+    tgz.write_bytes(gzip.compress(tar.getvalue(), 9, mtime=0))
+    for n, m in meta["files"].items():
+        print(f"  {n:<12} {m['bytes']:>9,} B, {m['gzip']:>9,} B gzip -9")
+    print(f"wrote {tgz} - {tgz.stat().st_size:,} B")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--bundle", metavar="FW",
+                        help="only pack OUT's render.wasm into virtual-panel-FW.tgz beside OUT (WEB-18)")
+    parser.add_argument("out", nargs="?", default=str(HERE / "build" / "sim"))
+    parser.add_argument("--no-build", action="store_true",
+                        help="reuse the module already in tools/wasmsim/build")
+    parser.add_argument("--no-ref32", action="store_true",
+                        help="skip the full-colour-depth reference module")
+    args = parser.parse_args()
+    out = Path(args.out).resolve()
+    if args.bundle is not None:
+        bundle(out, args.bundle)
+        return 0
+
     out.mkdir(parents=True, exist_ok=True)
     (out / "docs").mkdir(exist_ok=True)
 
-    wasm = build_wasm(rebuild=not a.no_build)
+    wasm = build_wasm(rebuild=not args.no_build)
     shutil.copy2(wasm, out / "render.wasm")
     meter_bytes = build_meter(out / "render.meter.wasm")
     for name in ("index.html", "sim.js", "wasi.js"):
         shutil.copy2(HERE / name, out / name)
 
     ref32_bytes = None
-    if not a.no_ref32:
+    if not args.no_ref32:
         # Always rebuilt, --no-build notwithstanding: nothing upstream of
         # this script has ever built the 32-bit twin, so there is nothing
         # for --no-build to reuse it from. Failure here is not this script's
@@ -217,7 +294,7 @@ def main():
             ref32_bytes = (out / "render_ref32.wasm").stat().st_size
         except Exception as e:
             print(f"mkwebsim: colour-depth reference module not built ({e}) - "
-                 "publishing without it", file=sys.stderr)
+                  "publishing without it", file=sys.stderr)
 
     docs = documents()
     for d in docs:

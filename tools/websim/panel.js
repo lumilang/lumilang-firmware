@@ -1,0 +1,142 @@
+/* render.wasm as a panel: topics and payloads are mqtt_link.c's and lumilang_remote.c's. @req WEB-17
+ * transport: connect({id, will, onConnect(), onMessage(dn/ leaf, text)}), publish(up/ leaf, text, {qos, retain}), close() */
+import { resident } from "./wasi.js";
+
+/* mqtt_link.c's MQTT_LINK_WILL, registered the way a board registers it. @req DEV-18 */
+export const WILL = { leaf: "status", payload: "offline", qos: 1, retain: true };
+const RETAINED = { qos: 1, retain: true };
+const REPORT = { qos: 0, retain: true };
+const LIVE = { qos: 0, retain: false };
+const enc = new TextEncoder();
+
+/* A panel the size of the window, in CSS pixels, which are 96 to the inch. */
+export function viewport(win = globalThis) {
+    return { w: Math.floor(win.innerWidth), h: Math.floor(win.innerHeight), dpi: 96, shape: "rect" };
+}
+
+function tagged(stdout, tag) {
+    const out = [];
+    for (const line of String(stdout).split("\n")) {
+        if (!line.startsWith(`@@${tag} `)) continue;
+        try { out.push(JSON.parse(line.slice(tag.length + 3))); } catch { /* a verb the renderer did not escape */ }
+    }
+    return out;
+}
+
+export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [] }) {
+    const { w, h, dpi, shape } = display;
+    const announce = JSON.stringify({ v: 1, id, model: "wasm32", fw, lumilang: 1, remote: true,
+        brightness: false, display: { w, h, dpi, shape, touch: true, color: "rgb565" }, virtual: true });
+    const raw = `f-${w}x${h}.rgb`;
+    const touches = [];
+    let inst = null, doc = null, shown = null, docId = "", state = null, cold = true;
+    const say = (leaf, body, how = LIVE) => transport.publish(leaf, JSON.stringify(body), how);
+
+    /* JSON that `ok` accepts, or undefined after the refusal glass reports. */
+    function parsed(what, text, ok = () => true) {
+        let v;
+        try { v = text ? JSON.parse(text) : null; } catch { v = undefined; }
+        if (v === null || (v !== undefined && ok(v))) return v;
+        say("lumilang/report", { t: "refused", what, why: "syntax", bytes: enc.encode(text).length }, REPORT);
+        return undefined;
+    }
+
+    /* lumilang_remote.c: a top-level merge whose null removes. */
+    function patchState(text) {
+        const v = parsed("patch", text, (x) => typeof x === "object" && !Array.isArray(x));
+        if (!v) return;
+        state = { ...state };
+        for (const [k, x] of Object.entries(v)) {
+            if (x === null) delete state[k];
+            else state[k] = x;
+        }
+    }
+
+    /* lumilang_remote.c: doc and state replace, and "" is a cleared retain. */
+    function onMessage(leaf, text) {
+        if (leaf === "lumilang/patch") return patchState(text);
+        if (leaf === "lumilang/doc") {
+            doc = text ? enc.encode(text) : null;
+            cold = true;
+        } else if (leaf === "lumilang/state") {
+            const v = parsed("state", text);
+            if (v === undefined) return;
+            state = v;
+            if (v === null) cold = true;
+        }
+    }
+
+    function report(out, rgb) {
+        const f = tagged(out.stdout, "LUMILANG")[0];
+        if (out.code === 0 && rgb && f?.ok) {
+            shown = doc;
+            docId = f.id ?? "";
+            say("lumilang/report", { t: "built", id: docId, nodes: f.nodes, unknown_types: f.unknown_types,
+                ignored_props: f.ignored_props, truncated: f.truncated, layers: f.layers }, REPORT);
+            return;
+        }
+        say("lumilang/report", { t: "refused", what: "doc", why: "render", bytes: doc.length }, REPORT);
+        doc = shown;   // glass puts the last document back
+        cold = true;
+    }
+
+    /* main.c's on_emit and on_emit_value: a plugin sees no `sys.` verb, and a value is a second emit. */
+    function emits(stdout) {
+        for (const e of tagged(stdout, "FEV")) {
+            if (!e.verb || e.verb.startsWith("sys.")) continue;
+            say("lumilang/emit", { doc: docId, v: e.verb });
+            if ("value" in e) say("lumilang/emit", { doc: docId, v: e.verb, from: e.from, value: e.value });
+        }
+    }
+
+    /* `ms`: the tick of a cold frame, else the time since the last one (host_render.c's --resume). */
+    async function frame(ms) {
+        if (!doc) return null;
+        if (!inst || inst.dead) {
+            inst = await resident(module, { env });
+            cold = true;
+        }
+        const args = ["--size", `${w}x${h}`, "--dpi", String(dpi), "--shape", shape, "--nav", "gesture",
+            "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--tick", String(Math.round(ms)),
+            "--doc", "/doc.lumi.json", "--raw", "/f"];
+        if (state) args.push("--state", JSON.stringify(state));
+        const fresh = cold, isNew = doc !== shown;
+        if (fresh) {
+            inst.files.set("doc.lumi.json", doc);
+        } else {
+            args.push("--resume", "--same-doc");
+            const t = touches.shift();
+            if (t) args.push("--touch", `${Math.round(t.x)},${Math.round(t.y)},${t.down ? 1 : 0}`);
+        }
+        inst.files.set("cmd", enc.encode(args.join("\0")));
+        inst.files.delete(raw);
+        let out;
+        try {
+            out = inst.call();
+        } catch (e) {
+            inst = null;   // a trap leaves the instance's memory mid-frame
+            throw e;
+        }
+        const rgb = out.files.get(raw);
+        cold = false;
+        if (fresh && isNew) report(out, rgb);   // a put-back document leaves the refusal standing
+        emits(out.stdout);
+        return rgb && out.code === 0 ? { rgb, w, h } : null;
+    }
+
+    await transport.connect({ id, will: WILL, onMessage, onConnect() {
+        transport.publish("announce", announce, RETAINED);
+        transport.publish(WILL.leaf, "online", RETAINED);
+    } });
+
+    return {
+        frame,
+        /* One sample a frame, so a click faster than a frame still presses, then releases. */
+        touch(x, y, down) { touches.push({ x, y, down }); },
+        /* A clean close cancels the will, so a deliberate stop says it itself (DEV-18). */
+        close() {
+            transport.publish(WILL.leaf, WILL.payload, RETAINED);
+            transport.close();
+        },
+    };
+}
