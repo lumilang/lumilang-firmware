@@ -303,6 +303,7 @@ static void plug_hooks(void)
     plug_set_render(render);
     plug_set_patch(patch);
     plug_set_glass(on_glass);
+    plug_set_theme(lumilang_theme_view);
 }
 
 /* The harness walks the set; a person uses the home screen.

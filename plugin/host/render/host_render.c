@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "lvgl.h"
@@ -367,6 +368,7 @@ static void usage(void)
         "                            frame's tick - a drag is several resumed\n"
         "                            frames, each with its own --touch)\n"
         "              [--again] [--again-state JSON] [--again-doc FILE]\n"
+        "              [--theme-msg JSON] [--again-theme-msg JSON]  (UI-61)\n"
         "              [--patch JSON] [--again-patch JSON]  (--state read in\n"
         "                            640-byte pieces and each patch merged in\n"
         "                            as trees, as lumilang-remote does - CAP-6)\n"
@@ -472,6 +474,19 @@ static plug_doc_t *read_pieces(const char *json)
     return doc;
 }
 
+/* A server's theme message, as lumilang-remote hands it over, before or after
+ * the first screen; "null" is a cleared retain. @req UI-61 */
+static void apply_theme(const char *json, const char *when)
+{
+    char report[1536];
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    lumilang_theme_view(strcmp(json, "null") ? read_pieces(json) : NULL, report, sizeof report);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    printf("@@THEME {\"when\":\"%s\",\"host_us\":%ld,\"report\":%s}\n", when,
+           (long) ((t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000), report);
+}
+
 /* The state as lumilang-remote keeps it: read in pieces, each patch merged in
  * as trees. Given to the renderer as a copy, since it takes what it gets. */
 static plug_doc_t *s_tree_state;
@@ -511,6 +526,7 @@ typedef struct {
     const char *patch;
     const char *again_patch;
     const char *again_doc;
+    const char *theme, *again_theme;
     int again;
     const char *again2_state;
     int again2_ms;
@@ -592,6 +608,15 @@ static int parse_run_arg(int argc, char **argv, int *i, render_opts_t *o)
     return 0;
 }
 
+static int parse_theme_arg(int argc, char **argv, int *i, render_opts_t *o)
+{
+    const char *a = argv[*i];
+    if (*i + 1 >= argc) return 0;
+    if (!strcmp(a, "--theme-msg"))       { o->theme = argv[++*i]; return 1; }
+    if (!strcmp(a, "--again-theme-msg")) { o->again_theme = argv[++*i]; return 1; }
+    return 0;
+}
+
 static int parse_doc_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
@@ -670,6 +695,7 @@ static int parse_args(int argc, char **argv, render_opts_t *o)
         if (parse_display_arg(argc, argv, &i, o)) continue;
         if (parse_run_arg(argc, argv, &i, o))     continue;
         if (parse_doc_arg(argc, argv, &i, o))     continue;
+        if (parse_theme_arg(argc, argv, &i, o))   continue;
         if (parse_anim_arg(argc, argv, &i, o))    continue;
         if (parse_list_arg(argc, argv, &i, o))    continue;
         if (parse_touch_arg(argc, argv, &i, o))   continue;
@@ -989,6 +1015,7 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
      * alone to patch. A document whose bindings are structural rebuilds on
      * every frame however little changed, and then nothing can ease. */
     lv_obj_t *before = lv_screen_active();
+    if (o->theme) apply_theme(o->theme, "before");
     int first_nodes = open_screen(o);
     printf("@@FRAME {\"rebuilt\":%s}\n",
            before && lv_screen_active() == before ? "false" : "true");
@@ -1013,6 +1040,7 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
     }
 
     if (o->again && o->doc_path) do_again(o, first_nodes);
+    if (o->again_theme) apply_theme(o->again_theme, "after");
 
     draw_and_dump(o, w, h);
     return 0;

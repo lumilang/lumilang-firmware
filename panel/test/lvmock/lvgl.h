@@ -63,6 +63,9 @@ typedef uint8_t  lv_opa_t;
 typedef uint8_t  lv_dir_t;
 typedef uint16_t lv_style_prop_t;
 typedef uint32_t lv_style_selector_t;
+typedef uint32_t lv_part_t;
+typedef union { int32_t num; const void *ptr; lv_color_t color; } lv_style_value_t;
+typedef enum { LV_STYLE_RES_NOT_FOUND = 0, LV_STYLE_RES_FOUND } lv_style_res_t;
 typedef enum { LV_GRAD_DIR_NONE = 0, LV_GRAD_DIR_VER, LV_GRAD_DIR_HOR } lv_grad_dir_t;
 typedef uint32_t lv_state_t;
 typedef uint32_t lv_obj_flag_t;
@@ -228,6 +231,11 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_STYLE_LINE_WIDTH    7
 #define LV_STYLE_BG_OPA        8
 #define LV_STYLE_ARC_COLOR     9
+/* lumilang_retheme()'s other colours; the mock holds no local style to find them in. */
+#define LV_STYLE_BG_GRAD_COLOR 10
+#define LV_STYLE_OUTLINE_COLOR 11
+#define LV_STYLE_SHADOW_COLOR  12
+#define LV_STYLE_IMAGE_RECOLOR 13
 
 #define LV_PART_MAIN        0x000000u
 #define LV_PART_SCROLLBAR   0x010000u
@@ -287,6 +295,12 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 
 /* ------------------------------------------------------------ functions --- */
 lv_color_t lv_color_hex(uint32_t c);
+uint32_t   lv_color_to_u32(lv_color_t c);
+lv_style_res_t lv_obj_get_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_value_t *v,
+                                           lv_style_selector_t s);
+void lv_obj_set_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_value_t v, lv_style_selector_t s);
+lv_obj_t *lv_layer_sys(void);
+void lv_refr_now(lv_display_t *d);
 /* `mix` of c1 to 255-`mix` of c2, per channel, as LVGL's own does. */
 lv_color_t lv_color_mix(lv_color_t c1, lv_color_t c2, uint8_t mix);
 int32_t    lv_pct(int32_t x);

@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+# @req UI-61
+"""A theme a server sets on a running screen draws what that theme draws from the start.
+
+    python3 plugin/host/render/test_theme_live.py
+
+LIVE: every lumilang/examples document, re-themed on the glass with Home
+Assistant's default dark theme, is byte-identical to the same document rendered
+in that theme from the start, and one with no hex literal keeps every widget
+and every box. SPLIT: two tokens that shared a colour and now differ are built
+again instead, and still match. BACK: a cleared message draws the panel's own
+theme again. REPORT: an unreadable colour is walked and named, an unknown key
+refused, and night ignores colours.
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from render_test_util import ROOT, render_binary  # noqa: E402
+
+SIZES = ("320x240", "480x320")
+HA_DARK = {"seed": "#03a9f4", "mode": "dark", "colors": {
+    "bg": "#111111", "surface_1": "#1c1c1c", "surface_2": "#282828", "fg": "#e1e1e1",
+    "muted": "#9b9b9b", "ok": "#4caf50", "warn": "#ff9800", "danger": "#db4437",
+    "light": "#ff9800", "heat": "#ff8100", "cool": "#2b9af9", "water": "#00bcd4",
+    "shade": "#926bc7", "accent": "#03a9f4"}}
+TILE = {"lumilang": 1, "id": "tile", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
+    {"type": "box", "id": "card", "width": 200, "height": 60,
+     "style": {"background_color": "surface_1", "border_color": "outline", "border_width": 1},
+     "children": [{"type": "label", "id": "name", "text": "Kitchen", "style": {"color": "fg"}},
+                  {"type": "label", "id": "state", "text": "On", "style": {"color": "muted"}}]},
+    {"type": "image", "id": "icon", "src": "play", "alt": "Play", "tint": "light"},
+    {"type": "bar", "id": "level", "value": 40, "width": 200}]}}
+FAILS = []
+
+
+def fail(msg):
+    FAILS.append(msg)
+    print(f"FAIL  {msg}")
+
+
+def render(exe, doc, size, *args, tree=False):
+    """The frame, the last @@THEME report, and the widget boxes when `tree`."""
+    r = subprocess.run([str(exe), "--size", size, "--doc", str(doc), "--raw", "/tmp/theme_live",
+                        *([] if tree else ["--no-tree"]), *args], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"render {doc.name} {size} {args}: {r.returncode}\n{r.stderr}")
+    tags = [json.loads(ln.split(" ", 1)[1]) for ln in r.stdout.splitlines() if ln.startswith("@@THEME ")]
+    boxes = [(w.get("name"), w["x"], w["y"], w["w"], w["h"])
+             for w in (json.loads(ln[4:]) for ln in r.stdout.splitlines() if ln.startswith("@@W "))]
+    return Path(f"/tmp/theme_live-{size}.rgb").read_bytes(), tags[-1]["report"] if tags else None, boxes
+
+
+def check_live(exe):
+    msg = json.dumps(HA_DARK)
+    docs = sorted(ROOT.glob("lumilang/examples/**/*.lumi.json"))
+    for doc in docs:
+        for size in SIZES:
+            live, rep, _ = render(exe, doc, size, "--again-theme-msg", msg)
+            fresh, _, _ = render(exe, doc, size, "--theme-msg", msg)
+            if live != fresh:
+                fail(f"{doc.name} {size}: re-themed on the glass is not the theme drawn from the start "
+                     f"(rebuilt {rep['rebuilt']})")
+    if len(docs) < 20:
+        fail(f"only {len(docs)} example documents: the glob no longer finds them")
+
+
+def check_in_place(exe, tile):
+    plain, _, before = render(exe, tile, SIZES[0], tree=True)
+    live, rep, after = render(exe, tile, SIZES[0], "--again-theme-msg", json.dumps(HA_DARK), tree=True)
+    if rep["rebuilt"]:
+        fail(f"a screen with no literal was built again: {rep}")
+    if before != after or not before:
+        fail("a widget or a box moved when the theme changed")
+    if live == plain:
+        fail("control: the theme changed nothing, so the checks above prove nothing")
+
+
+def check_split(exe, tile):
+    shared = dict(HA_DARK, colors={"light": "#ff9800", "warn": "#ff9800"})
+    moved = dict(HA_DARK, colors={"light": "#ffc107", "warn": "#ff9800"})
+    live, rep, _ = render(exe, tile, SIZES[0], "--theme-msg", json.dumps(shared),
+                          "--again-theme-msg", json.dumps(moved))
+    fresh, _, _ = render(exe, tile, SIZES[0], "--theme-msg", json.dumps(moved))
+    if not rep["rebuilt"] or live != fresh:
+        fail(f"light and warn were one colour and now are two: rebuilt {rep['rebuilt']}, same frame {live == fresh}")
+
+
+def check_back(exe, tile):
+    plain, _, _ = render(exe, tile, SIZES[0])
+    back, _, _ = render(exe, tile, SIZES[0], "--theme-msg", json.dumps(HA_DARK), "--again-theme-msg", "null")
+    if back != plain:
+        fail("a cleared message does not draw the panel's own theme")
+
+
+def check_report(exe, tile):
+    msg = {"mode": "dark", "colors": {"muted": "#444444", "nope": "#123456", "fg": "white", "ok": "#0x1234"},
+           "a\\\"b": 1}
+    _, rep, _ = render(exe, tile, SIZES[0], "--again-theme-msg", json.dumps(msg))
+    if list(rep["walked"]) != ["muted"] or rep["walked"]["muted"][0] != "#444444":
+        fail(f"an unreadable muted is not walked and named: {rep}")
+    if rep["refused"] != {"nope": "not a token", "fg": "not #rrggbb", "ok": "not #rrggbb",
+                          "a????b": "not seed, mode or colors"}:
+        fail(f"refusals: {rep['refused']}")
+    _, rep, _ = render(exe, tile, SIZES[0], "--again-theme-msg", json.dumps(dict(HA_DARK, mode="night")))
+    if rep.get("ignored") != "night" or rep["walked"] or not rep["theme"].endswith("-night"):
+        fail(f"night takes a server's colours: {rep}")
+
+
+def main():
+    exe = render_binary(ROOT, "clock-faces", SIZES[0])
+    tile = Path("/tmp/theme_live_tile.json")
+    tile.write_text(json.dumps(TILE))
+    for check in (check_live, check_in_place, check_split, check_back, check_report):
+        check(exe) if check is check_live else check(exe, tile)
+    print("FAILED" if FAILS else "all passed")
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

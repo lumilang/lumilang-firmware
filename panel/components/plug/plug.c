@@ -634,6 +634,20 @@ void plug_patch(const char *state_json)
     }
 }
 
+static plug_theme_fn s_theme;
+
+void plug_set_theme(plug_theme_fn fn)
+{
+    s_theme = fn;
+}
+
+bool plug_theme(plug_doc_t *msg, char *report, size_t n)
+{
+    if (s_theme) return s_theme(msg, report, n);
+    plug_doc_free(msg);
+    return false;
+}
+
 const char plug_view_keep[] = "";
 static plug_glass_fn s_glass;
 

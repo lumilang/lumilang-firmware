@@ -398,6 +398,14 @@ typedef struct {
 } plug_doc_ops_t;
 void plug_set_doc_ops(const plug_doc_ops_t *ops);
 
+/* The panel's theme as a server sets it (lumilang/SPEC.md section 5): `msg`,
+ * taken, is {"seed","mode","colors"}, or NULL to put the panel's own back.
+ * The glass redraws; `report` gets what was walked, refused or ignored, as
+ * JSON of at most `n` bytes. False when this image draws no theme. @req UI-61 */
+bool plug_theme(plug_doc_t *msg, char *report, size_t n);
+typedef bool (*plug_theme_fn)(plug_doc_t *msg, char *report, size_t n);
+void plug_set_theme(plug_theme_fn fn);
+
 
 /* What the last render made of the active app's view: ESP_OK or the
  * renderer's refusal, with `*report` the renderer's counts as JSON members

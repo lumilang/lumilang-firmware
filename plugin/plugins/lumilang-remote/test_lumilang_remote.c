@@ -1,6 +1,7 @@
 /* @req PLG-94
  * @req PLG-93
  * @req PLG-95
+ * @req UI-61
  *
  * lumilang-remote against the real mqtt-link and a scripted broker.
  *
@@ -323,6 +324,53 @@ static void camera_frames(void)
     plug_set_image_ops(NULL);
 }
 
+/* The core's theme hook, recorded: what it was handed, and a report back. */
+static char s_theme_seen[256];
+static int s_themes;
+
+static bool keep_text(void *ctx, const char *p, size_t n)
+{
+    (void) ctx;
+    strncat(s_theme_seen, p, n < sizeof s_theme_seen - strlen(s_theme_seen) - 1 ? n
+            : sizeof s_theme_seen - strlen(s_theme_seen) - 1);
+    return true;
+}
+
+static bool fake_theme(plug_doc_t *msg, char *report, size_t n)
+{
+    s_themes++;
+    s_theme_seen[0] = '\0';
+    if (msg) plug_doc_json(msg, keep_text, NULL);
+    plug_doc_free(msg);
+    snprintf(report, n, "{\"theme\":\"t\",\"seen\":%d}", s_themes);
+    return true;
+}
+
+/* A theme goes to the core and what it did comes back retained; a cleared
+ * retain is the panel's own theme; one that is not JSON never reaches it. */
+static void theme(void)
+{
+    int retain = 0;
+    plug_set_theme(fake_theme);
+    fake_mqtt_deliver(TOPIC("theme"), "{\"seed\":\"#03a9f4\",\"mode\":\"dark\"}");
+    pass();
+    hp_check(s_themes == 1 && strstr(s_theme_seen, "#03a9f4"), "a theme reaches the core whole (was: %s)", s_theme_seen);
+    const char *said = fake_mqtt_published("disp/host-test/up/lumilang/theme", NULL, &retain);
+    hp_check(said && !strcmp(said, "{\"theme\":\"t\",\"seen\":1}") && retain, "and what it did goes up retained");
+    fake_mqtt_deliver(TOPIC("theme"), "");
+    pass();
+    hp_check(s_themes == 2 && !s_theme_seen[0], "a cleared retain hands the core no theme");
+    fake_mqtt_deliver(TOPIC("theme"), "not json");
+    pass();
+    hp_check(s_themes == 2 && strstr(last(), "\"what\":\"theme\",\"why\":\"parse\""),
+             "a theme that is not JSON is refused before the core sees it");
+    plug_set_theme(NULL);
+    fake_mqtt_deliver(TOPIC("theme"), "{}");
+    pass();
+    said = fake_mqtt_published("disp/host-test/up/lumilang/theme", NULL, NULL);
+    hp_check(said && strstr(said, "no theme here"), "an image with no theme says so");
+}
+
 int main(void)
 {
     fake_reset_all();
@@ -374,6 +422,7 @@ int main(void)
     hp_eq_str(hp_doc(), PAGE, "and the last good document stays");
 
     pieces();
+    theme();
     refusals_free_everything();
     state_refusals_free_everything();
 

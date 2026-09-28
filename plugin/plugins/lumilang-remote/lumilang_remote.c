@@ -3,14 +3,11 @@
  *
  *     dn/lumilang/doc    retained, replaces      up/lumilang/emit    every emit
  *     dn/lumilang/state  retained, replaces      up/lumilang/report  retained outcome
- *     dn/lumilang/patch  live top-level merge
+ *     dn/lumilang/patch  live top-level merge    up/lumilang/theme   retained, what it did
+ *     dn/lumilang/theme  retained, the theme (SPEC 5)
  *
- * All three are parsed as their pieces arrive, and a patch is merged into the
- * state as trees: no text of any of them is held. @req CAP-6
- *
- * mqtt-link's retained up/announce says `"remote":true` for a set with
- * this plugin in it (DEV-18).
- *
+ * Each is parsed as its pieces arrive, no text held. @req CAP-6
+ * mqtt-link's up/announce says `"remote":true` for a set with this (DEV-18).
  * Messages land on mqtt-link's task; the UI task takes them in view()/tick().
  */
 /* @req PLG-94 */
@@ -38,11 +35,13 @@ static plug_doc_t *s_box_doc;
 static bool s_box_clear;
 static plug_doc_t *s_box_state;
 static bool s_box_whole;
+static plug_doc_t *s_box_theme;
+static bool s_box_theme_set;        /* a theme arrived; NULL in the box is a cleared retain */
 static volatile bool s_box_fresh;   /* read unlocked as a hint, then taken locked */
 
 /* MQTT task only: what is being read from its pieces, a document, a state
  * and a patch - no copy of any text is made. @req CAP-6 */
-static plug_doc_reader_t *s_reader, *s_state_reader, *s_patch_reader;
+static plug_doc_reader_t *s_reader, *s_state_reader, *s_patch_reader, *s_theme_reader;
 
 /* UI task only. No copy of a document is kept once it has rendered: the
  * renderer's parsed tree is the copy, and DEV-9's revert comes from it.
@@ -167,6 +166,12 @@ static void took_state_or_patch(plug_doc_t *doc, bool patch, size_t total)
     else box_state(doc, patch, total);
 }
 
+static void took_theme(plug_doc_t *doc, size_t total)
+{
+    (void) total;
+    plug_doc_free(box_swap(&s_box_theme, doc, &s_box_theme_set, true));
+}
+
 static void took_state(plug_doc_t *doc, size_t total) { took_state_or_patch(doc, false, total); }
 static void took_patch(plug_doc_t *doc, size_t total) { took_state_or_patch(doc, true, total); }
 
@@ -216,6 +221,27 @@ static void on_state(const char *leaf, const char *piece, size_t n, size_t off, 
               patch ? took_patch : took_state, piece, n, off, total);
 }
 
+static void on_theme(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
+{
+    (void) leaf;
+    on_pieces(&s_theme_reader, "theme", took_theme, piece, n, off, total);
+}
+
+/* The theme onto the glass, and what it did back to the server. @req UI-61 */
+#define THEME_REPORT 1536
+static void apply_theme(plug_doc_t *theme)
+{
+    char *json = plug_heap_room(THEME_REPORT) ? malloc(THEME_REPORT) : NULL;
+    if (!json) {
+        plug_doc_free(theme);
+        refuse("theme", "no_memory", 0);
+        return;
+    }
+    if (!plug_theme(theme, json, THEME_REPORT)) snprintf(json, THEME_REPORT, "{\"error\":\"no theme here\"}");
+    cap_mqtt_publish("lumilang/theme", json, strlen(json), 0, true);
+    free(json);
+}
+
 /* The UI task's side of the box. True when anything changed. */
 static bool take_mail(void)
 {
@@ -225,12 +251,12 @@ static bool take_mail(void)
     cap_control_critical_enter();
     plug_doc_t *doc = s_box_doc;
     bool clear = s_box_clear;
-    plug_doc_t *state = s_box_state;
-    bool whole = s_box_whole;
-    s_box_doc = NULL;
-    s_box_state = NULL;
-    s_box_clear = s_box_fresh = false;
+    plug_doc_t *state = s_box_state, *theme = s_box_theme;
+    bool whole = s_box_whole, themed = s_box_theme_set;
+    s_box_doc = s_box_state = s_box_theme = NULL;
+    s_box_clear = s_box_theme_set = s_box_fresh = false;
     cap_control_critical_exit();
+    if (themed) apply_theme(theme);
     if (doc || clear) {
         plug_doc_free(s_doc);
         s_doc = doc;
@@ -495,10 +521,12 @@ static esp_err_t init(void)
 {
     bool ok = cap_mqtt_subscribe_pieces("lumilang/doc", SIZE_MAX, on_doc) &&
               cap_mqtt_subscribe_pieces("lumilang/state", SIZE_MAX, on_state) &&
-              cap_mqtt_subscribe_pieces("lumilang/patch", SIZE_MAX, on_state);
+              cap_mqtt_subscribe_pieces("lumilang/patch", SIZE_MAX, on_state) &&
+              cap_mqtt_subscribe_pieces("lumilang/theme", SIZE_MAX, on_theme);
     if (!ok) {
         cap_mqtt_unsubscribe_pieces(on_doc);
         cap_mqtt_unsubscribe_pieces(on_state);
+        cap_mqtt_unsubscribe_pieces(on_theme);
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;

@@ -1,41 +1,19 @@
 /*
- * The console UART reader, and the two verbs that push a document in.
- *
- * What is left here after the split is exactly what is a property of the
- * bench rather than of a panel. The verbs themselves — TAP, TREE, SCROLLTO,
- * INFO, MEM and the rest — moved to ctrl_channel.c, which is compiled on every
- * backend; ctrl_channel.h says why at length. This file is the bench's *way
- * in*, plus LUMILANG and FSTATE.
- *
- * LUMILANG and FSTATE stay behind PANEL_SIM, and the reason is not the footprint,
- * although the footprint agrees. A panel already has a way to be given a
- * document, and it is the server: this firmware ships with no UI compiled in,
- * and PANEL_STORE_ORIGIN already exists so a set can be pointed at a store
- * served next to whoever is testing. Those two verbs duplicate the product's
- * own path, which makes them bench convenience. TREE, TAP, SWIPE and SCROLLTO
- * have no other route at all — there is nothing in the product that does what
- * they do — and that distinction holds whatever the byte budget is. It is
- * also, by luck rather than design, where the bytes are: the two SIM_LINE_MAX
- * buffers below exist only for these two verbs and were 12,288 of the old
- * channel's measured 13,353 bytes of .bss. @req LAB-13
- *
- * The reader is also the emulator's half of DEV-10: the verbs above it do not
- * know a UART exists, so this file is one implementation of the link and a
- * composed transport plugin is another, with nothing above ctrl_channel.h
- * changing between them. @req DEV-10
- *
- * QEMU gives the host the display (via QMP screendump) but no way to poke the
- * touch panel — there is no emulated touch controller. So the firmware exposes
- * the line protocol on the console UART: the host writes commands, the
- * firmware drives the same pointer a real CST816S driver would drive, and LVGL
- * cannot tell the difference.
+ * The console UART reader, and the bench's verbs that push a document, a
+ * state or a theme in: LUMILANG, FSTATE, FTHEME. Every other verb is
+ * ctrl_channel.c's, on every backend. These stay behind PANEL_SIM because the
+ * product already has their path, the server, and their buffers are most of
+ * this file's .bss. QEMU has no touch controller, so the host drives the
+ * pointer through this line protocol too. @req LAB-13 @req DEV-10
  */
 #include "sim_control.h"
 #include "ctrl_channel.h"
 
 #include "lumilang.h"
+#include "plug.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "driver/uart.h"
@@ -61,6 +39,8 @@ static const char *TAG = "sim";
 static char s_doc[SIM_LINE_MAX];
 static char s_state_json[1024];
 static volatile bool s_doc_ready;
+static char s_theme[1024];           /* a theme message, as dn/lumilang/theme carries it */
+static volatile bool s_theme_ready;
 
 /* Push a document in and render it, timing the build. The reply names what
  * was built - node count, size classes, and the properties and types it did
@@ -97,12 +77,45 @@ static void run_lumilang(void)
     fflush(stdout);
 }
 
+/* A server's theme onto the screen up, timed to the end of the redraw it
+ * causes; "null" is a cleared retain. @req UI-61 */
+static void run_theme(void)
+{
+    s_theme_ready = false;
+    plug_doc_t *msg = NULL;
+    plug_doc_err_t err = {0};
+    if (strcmp(s_theme, "null")) {
+        plug_doc_reader_t *r = plug_doc_read_begin();
+        if (r) plug_doc_read(r, s_theme, strlen(s_theme));
+        if (!r || !(msg = plug_doc_read_end(r, &err))) {
+            printf("@@THEME {\"ok\":false,\"why\":\"%s\"}\n", err.why ? err.why : "no_memory");
+            fflush(stdout);
+            return;
+        }
+    }
+    char *report = malloc(1536);
+    if (!report) {
+        plug_doc_free(msg);
+        printf("@@THEME {\"ok\":false,\"why\":\"no_memory\"}\n");
+        fflush(stdout);
+        return;
+    }
+    int64_t t0 = esp_timer_get_time();
+    lumilang_theme_view(msg, report, 1536);
+    printf("@@THEME {\"ok\":true,\"us\":%lld,\"report\":%s}\n", (long long) (esp_timer_get_time() - t0), report);
+    fflush(stdout);
+    free(report);
+}
+
 /* The strong definition of the hook ctrl_channel.c declares weak. Reached only
  * on an image that carries this file, which is an image built for the bench. */
 void sim_control_service(void)
 {
     if (s_doc_ready) {
         run_lumilang();
+    }
+    if (s_theme_ready) {
+        run_theme();
     }
 }
 
@@ -112,6 +125,11 @@ bool sim_control_verb(const char *line)
     if (strncmp(line, "FSTATE ", 7) == 0) {
         snprintf(s_state_json, sizeof(s_state_json), "%s", line + 7);
         printf("@@OK FSTATE\n");
+        return true;
+    }
+    if (strncmp(line, "FTHEME ", 7) == 0) {
+        snprintf(s_theme, sizeof(s_theme), "%s", line + 7);
+        s_theme_ready = true;
         return true;
     }
     if (strncmp(line, "LUMILANG ", 6) == 0) {

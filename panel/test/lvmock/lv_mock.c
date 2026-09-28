@@ -421,6 +421,19 @@ void lv_screen_load(lv_obj_t *scr)
 }
 
 lv_obj_t *lv_layer_top(void) { return s_top; }
+lv_obj_t *lv_layer_sys(void) { return s_top; }
+void lv_refr_now(lv_display_t *d) { (void) d; }
+uint32_t lv_color_to_u32(lv_color_t c) { return 0xFF000000u | c.hex; }
+lv_style_res_t lv_obj_get_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_value_t *v,
+                                           lv_style_selector_t s)
+{
+    (void) o; (void) p; (void) v; (void) s;
+    return LV_STYLE_RES_NOT_FOUND;
+}
+void lv_obj_set_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_value_t v, lv_style_selector_t s)
+{
+    (void) o; (void) p; (void) v; (void) s;
+}
 
 lv_obj_t *lv_obj_get_screen(lv_obj_t *o)
 {
