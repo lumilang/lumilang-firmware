@@ -341,6 +341,7 @@ void  lv_obj_set_user_data(lv_obj_t *o, void *d);
 void *lv_obj_get_user_data(const lv_obj_t *o);
 
 void lv_obj_add_flag(lv_obj_t *o, lv_obj_flag_t f);
+void lv_obj_set_ext_click_area(lv_obj_t *o, int32_t size);
 void lv_obj_remove_flag(lv_obj_t *o, lv_obj_flag_t f);
 bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f);
 void lv_obj_add_state(lv_obj_t *o, lv_state_t s);

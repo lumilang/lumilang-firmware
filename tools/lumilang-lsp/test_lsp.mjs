@@ -386,6 +386,14 @@ const follow = await hoverAt('"follow"');
 ok(/at most 1000 ms/.test(follow) && /`follow` role/.test(follow) && svgIn(follow), "hover on `follow`: motion.json's follow role, with its plot");
 const knob = await hoverAt('"angle": { "set"');
 ok(knob.includes("writes `sp`") && knob.includes("135° to 45°") && knob.includes("50% → 23"), `hover on a drag part: its key, gesture range and values (${knob})`);
+const zoneDflt = await hoverAt('"drag"', 1, 0);
+ok(zoneDflt.includes("slop 2mm (default)") && zoneDflt.includes("shorter side 7mm (default)") && zoneDflt.includes("dead zone: max(3mm, 25% of the outer radius)"),
+  `hover on a drag: its default slop, grab area and dead zone (${zoneDflt})`);
+const zoneSet = await hoverAt('"drag"', 1, 1);
+ok(zoneSet.includes("slop 1mm") && zoneSet.includes("plus 2.0mm (default") && !zoneSet.includes("dead zone"),
+  `hover on a drag: a stated slop, and the pad a 3 mm box gets (${zoneSet})`);
+const travel = await hoverAt('"x": { "set"');
+ok(travel.includes("over 40mm of finger travel"), `hover on a relative part: its travel (${travel})`);
 const transition = await hoverAt('"transition_property"');
 ok(/180 ms · the `state` role/.test(transition) && transition.includes("SPEC 9"), "hover on `transition_property`: the state role's timing beside the schema's words");
 const warnTok = await hoverAt('"surface_2"');

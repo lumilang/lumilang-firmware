@@ -38,6 +38,7 @@ struct lv_obj_t {
     /* Bit 0: a DEFAULT-state transition was set; bit 1: a PRESSED one. */
     unsigned transitions;
     int32_t w, h, x, y;
+    int32_t ext_click;
     /* The size lv_obj_update_layout() last announced with LV_EVENT_SIZE_CHANGED. */
     int32_t laid_w, laid_h;
     int32_t border_width, pad_top, pad_bottom, pad_left, pad_right, pad_row, line_space;
@@ -452,6 +453,7 @@ void  lv_obj_set_user_data(lv_obj_t *o, void *d) { if (o) o->user_data = d; }
 void *lv_obj_get_user_data(const lv_obj_t *o)    { return o ? o->user_data : NULL; }
 
 void lv_obj_add_flag(lv_obj_t *o, lv_obj_flag_t f)    { if (o) o->flags |= f; }
+void lv_obj_set_ext_click_area(lv_obj_t *o, int32_t size) { if (o) o->ext_click = size; }
 void lv_obj_remove_flag(lv_obj_t *o, lv_obj_flag_t f) { if (o) o->flags &= ~f; }
 bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f) { return o && (o->flags & f) == f; }
 void lv_obj_add_state(lv_obj_t *o, lv_state_t s)      { if (o) o->state |= s; }

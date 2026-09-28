@@ -5,11 +5,14 @@
  *   node panel/test/test_drag_gesture.mjs [render.wasm]
  *
  * A slider follows the finger with no report, holds a server value sent
- * mid-drag, and reports the snapped value once on release; a vertical flick
- * in a scroller cancels it and restores the value; a 270-degree knob maps
- * twelve o'clock to the middle of 16-30 in 0.5 steps; a cyclic ring spun
- * relative wraps and keeps its children's taps below the slop; `on.drag`
- * is throttled; a grey panel tracks nothing until release; `set` writes
+ * mid-drag, and reports the snapped value once on release; a press released
+ * below the slop is a tap and moves nothing; in a scroller a vertical start
+ * goes to the scroll and a vertical flick after the drag took the press
+ * cancels it and restores the value; a thin track is grabbed in its pad; a
+ * 270-degree knob maps twelve o'clock to the middle of 16-30 in 0.5 steps; a
+ * relative knob holds in its dead zone and leaves it without a jump; a
+ * relative `travel` fader; a cyclic ring spun relative wraps and keeps its
+ * children's taps below the slop; `on.drag` is throttled; a grey panel tracks nothing until release; `set` writes
  * local state on a tap, an expression `set` steps and clamps a value in the
  * tap's frame and the `emit` beside it reports it; an arc bound to a dragged key, eased or not, draws
  * the dragged value in the same frame and still eases a server change. @req UI-57
@@ -80,8 +83,10 @@ async function slider() {
   p.setState({ vol: 10 });
   const box = p.frame(1000, null, false).w.vol;
   check(box.gesture === "exclude", `a drag node claims its rectangle from the gesture strips (${box.gesture})`);
+  const tap = stroke(p, box, 50, 50, { steps: 0 });
+  check(tap.every((x) => Math.abs(x.w.fill.w - 20) <= 2 && x.fev.length === 0), `a press released below the slop moves nothing and reports nothing (fill ${tap[2].w.fill.w})`);
   const f = stroke(p, box, 25, 75, { before: () => p.setState({ vol: 90 }) });
-  check(Math.abs(f[0].w.fill.w - 50) <= 2 && f[0].fev.length === 0, `a press at 25% puts the fill at a quarter, with no report (fill ${f[0].w.fill.w})`);
+  check(Math.abs(f[0].w.fill.w - 20) <= 2 && f[0].fev.length === 0, `a press below the slop leaves the fill at 10, with no report (fill ${f[0].w.fill.w})`);
   const mid = f[2];
   check(Math.abs(mid.w.fill.w - 100) <= 2, `the fill follows the finger mid-drag (fill ${mid.w.fill.w}, want 100)`);
   check((mid.w.thumb.state || []).includes("dragging") && !(f[f.length - 1].w.thumb.state || []).includes("dragging"),
@@ -108,11 +113,39 @@ async function cancel() {
   check(Math.abs(out[0].w.fill.w - 80) <= 2, `in a scroller an absolute press waits for the slop (fill ${out[0].w.fill.w}, want 80)`);
   for (let i = 1; i <= 6; i++) out.push(p.frame(50, `${x},${y - i * 12},1`));
   out.push(p.frame(50, `${x},${y - 72},0`));
-  const cancels = out.flatMap((f) => f.fev).filter((e) => e.verb === "vol.cancel");
-  const ends = out.flatMap((f) => f.fev).filter((e) => e.verb === "vol.set");
+  const handed = out.flatMap((f) => f.fev);
+  const page = out[out.length - 1].w.vol;
+  check(handed.length === 0 && page.y < box.y - 20 && Math.abs(out[out.length - 1].w.fill.w - 80) <= 2,
+    `a vertical start goes to the page scroll, with no report and the fill unchanged (${JSON.stringify(handed)}, y ${box.y} -> ${page.y})`);
+  p.setState({ vol: 40 });
+  const b2 = p.frame(1000, null, false).w.vol;
+  const y2 = Math.round(b2.y + b2.h / 2);
+  const flick = [p.frame(50, `${x},${y2},1`), p.frame(50, `${x + 24},${y2},1`)];
+  for (let i = 1; i <= 6; i++) flick.push(p.frame(50, `${x + 24},${y2 - i * 12},1`));
+  flick.push(p.frame(50, `${x + 24},${y2 - 72},0`));
+  const cancels = flick.flatMap((f) => f.fev).filter((e) => e.verb === "vol.cancel");
+  const ends = flick.flatMap((f) => f.fev).filter((e) => e.verb === "vol.set");
+  check(Math.abs(flick[1].w.fill.w - 144) <= 3, `past the slop along the track the drag takes the press (fill ${flick[1].w.fill.w}, want 144)`);
   check(cancels.length === 1 && cancels[0].value === 40 && ends.length === 0,
-    `a vertical flick scrolls the page, cancels the drag and restores 40 (${JSON.stringify(out.flatMap((f) => f.fev))})`);
-  check(Math.abs(out[out.length - 1].w.fill.w - 80) <= 2, "and the fill is back where it was");
+    `a vertical flick after it scrolls the page, cancels the drag and restores 40 (${JSON.stringify(flick.flatMap((f) => f.fev))})`);
+  check(Math.abs(flick[flick.length - 1].w.fill.w - 80) <= 2, "and the fill is back where it was");
+}
+
+/* A 3 mm track and a 7 mm one: the default pad grows the thin one's grab area to 7 mm. */
+async function pad() {
+  const thin = (id, height, zone) => ({ ...SLIDER({ drag_end: `${id}.set` }), id, height, ...(zone ? { drag: { zone, x: SLIDER().drag.x } } : {}) });
+  const p = await panel(doc({ type: "col", padding: 40, gap: 60, children: [thin("a", "3mm"), thin("b", "3mm", { pad: 0 }), thin("c", "7mm")] }));
+  p.setState({ vol: 10 });
+  const w = p.frame(1000, null, false).w;
+  const grab = (b, above) => {
+    const y = b.y - above, x = b.x + 40;
+    const f = [p.frame(50, `${x},${y},1`), p.frame(50, `${x + 30},${y},1`), p.frame(50, `${x + 30},${y},0`)];
+    return f.flatMap((z) => z.fev).map((e) => e.verb).join(",");
+  };
+  check(grab(w.a, 6) === "a.set", "a press 1 mm off a 3 mm track drags it");
+  check(grab(w.a, 24) === "", "one 4 mm off does not");
+  check(grab(w.b, 6) === "", "`zone.pad: 0` keeps the grab area to the box");
+  check(grab(w.c, 6) === "", "a 7 mm track gets no pad");
 }
 
 async function knob() {
@@ -125,8 +158,10 @@ async function knob() {
   const b = p.frame(1000, null, false).w.sp;
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
   const at = (deg, r = 60) => `${Math.round(cx + r * Math.cos(deg * Math.PI / 180))},${Math.round(cy + r * Math.sin(deg * Math.PI / 180))}`;
+  const f0 = p.frame(50, `${at(250)},1`);
   const f1 = p.frame(50, `${at(270)},1`);
-  check(f1.w.sp_txt.text === "23", `a press at twelve o'clock reads the middle of 16-30 (label ${f1.w.sp_txt.text})`);
+  check(f0.w.sp_txt.text === "20" && f1.w.sp_txt.text === "23",
+    `a press moves nothing; past the slop at twelve o'clock it reads the middle of 16-30 (${f0.w.sp_txt.text}, ${f1.w.sp_txt.text})`);
   p.frame(50, `${at(0)},1`);
   p.frame(50, `${at(30)},1`);
   const f2 = p.frame(50, `${at(60)},1`);
@@ -135,6 +170,7 @@ async function knob() {
     `a finger going on into the gap stays at max (${f2.w.sp_txt.text}, ${f3.w.sp_txt.text})`);
   const end = p.frame(50, `${at(90)},0`).fev;
   check(end.length === 1 && end[0].value === 30, `release snaps and reports 30 (${JSON.stringify(end)})`);
+  p.frame(50, `${at(180)},1`);
   const g = p.frame(50, `${at(200)},1`);
   const v = Number(g.w.sp_txt.text);
   check(v * 2 === Math.round(v * 2), `mid-drag the readout shows the snapped value (${g.w.sp_txt.text})`);
@@ -146,10 +182,43 @@ async function knob() {
   p.frame(50, `${Math.round(cx + 3)},${Math.round(cy)},0`);
 }
 
+/* A relative knob driven through its centre: held inside, re-anchored out. */
+async function relKnob() {
+  const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
+    drag: { mode: "relative", zone: { ring: { inner: "3.5mm" } },
+      angle: { set: "sp", min: 16, max: 30, step: 0.5, min_angle: 135, max_angle: 45 } }, on: { drag_end: "heat.setpoint" },
+    children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
+  const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
+  p.setState({ sp: 20 });
+  const b = p.frame(1000, null, false).w.sp;
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  const at = (deg, r = 60) => `${Math.round(cx + r * Math.cos(deg * Math.PI / 180))},${Math.round(cy + r * Math.sin(deg * Math.PI / 180))}`;
+  const seen = [[at(270), 1], [at(300), 1], [at(330), 1], [`${Math.round(cx + 3)},${Math.round(cy)}`, 1], [at(150), 1], [at(180), 1], [at(180), 0]]
+    .map(([pt, down]) => p.frame(50, `${pt},${down}`));
+  const txt = seen.map((f) => f.w.sp_txt.text);
+  check(txt[1] === "20" && txt[2] === "21.5", `a relative knob moves by the angle turned, not to the finger (${txt.slice(0, 3)})`);
+  check(txt[3] === "21.5" && txt[4] === "21.5", `it holds in the dead zone and leaves it on the far side with no jump (${txt.slice(2, 5)})`);
+  check(txt[5] === "23" && seen[6].fev.length === 1 && seen[6].fev[0].value === 23, `then it moves by the turn alone (${txt[5]}, ${JSON.stringify(seen[6].fev)})`);
+}
+
+/* A relative fader whose `travel` is 40 mm over a 100 px box: the finger keeps it past the edge. */
+async function travel() {
+  const p = await panel(doc({ type: "col", padding: 20, children: [
+    { type: "box", id: "trk", width: 100, height: 40, padding: 0, on: { drag_end: "v.set" },
+      drag: { mode: "relative", x: { set: "v", min: 0, max: 100, step: 1, travel: "40mm" } } }] }));
+  p.setState({ v: 10 });
+  const t = p.frame(1000, null, false).w.trk;
+  const y = t.y + 20;
+  [10, 22, 140].forEach((x) => p.frame(50, `${t.x + x},${y},1`));
+  const end = p.frame(50, `${t.x + 140},${y},0`).fev;
+  const want = 10 + Math.round(118 * 100 / 237);
+  check(end.length === 1 && Math.abs(end[0].value - want) <= 1, `40 mm of travel is the whole range, past the node's edge (${JSON.stringify(end)}, want ${want})`);
+}
+
 async function ring() {
   const apps = ["a", "b", "c", "d"];
   const r = { type: "box", id: "ring", width: 200, height: 200, padding: 0,
-    drag: { mode: "relative", angle: { set: "spin", min: 0, max: 360, step: 90, cyclic: true } },
+    drag: { mode: "relative", angle: { set: "spin", min: 0, max: 360, step: 90, cyclic: true, min_angle: 0, max_angle: 360 } },
     children: [{ type: "repeat", count: 4, binding: { verb: { $: "verbs" } }, children: [
       { type: "box", id: "app", width: 30, height: 30, style: { background_color: "accent" },
         on: { tap: { emit: { $: "verb" } } }, at: { radius: 40, angle: { expr: "i * 90 + spin" } } }] }] };
@@ -164,16 +233,16 @@ async function ring() {
   const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
   const at = (deg) => `${Math.round(cx + 80 * Math.cos(deg * Math.PI / 180))},${Math.round(cy + 80 * Math.sin(deg * Math.PI / 180))}`;
   const out = [p.frame(50, `${at(0)},1`)];
-  for (const d of [20, 40, 60, 80, 100]) out.push(p.frame(50, `${at(d)},1`));
+  for (const d of [10, 20, 40, 60, 80, 100]) out.push(p.frame(50, `${at(d)},1`));
   const mid = out[out.length - 1].w.app_0;
   out.push(p.frame(50, `${at(100)},0`));
   const settled = p.frame(1000).w.app_0;
   const taps = out.flatMap((f) => f.fev);
   check(taps.length === 0, `a spin is not a tap on the child it started on (${JSON.stringify(taps)})`);
   const angOf = (w) => (Math.atan2(w.y + w.h / 2 - cy, w.x + w.w / 2 - cx) * 180 / Math.PI + 360) % 360;
-  check(Math.abs(angOf(mid) - 100) < 4, `the ring turns with the finger (app_0 at ${angOf(mid).toFixed(1)}, want 100)`);
+  check(Math.abs(angOf(mid) - 90) < 4, `past the slop at 10 degrees the ring turns with the finger (app_0 at ${angOf(mid).toFixed(1)}, want 90)`);
   const ang = angOf(settled);
-  check(Math.abs(ang - 90) < 3, `released at 100 degrees, the ring snaps to the 90-degree step (app_0 at ${ang.toFixed(1)})`);
+  check(Math.abs(ang - 90) < 3, `released, the ring snaps to the 90-degree step (app_0 at ${ang.toFixed(1)})`);
   const again = `${Math.round(settled.x + settled.w / 2)},${Math.round(settled.y + settled.h / 2)}`;
   p.frame(50, `${again},1`);
   const t2 = p.frame(120, `${again},0`).fev;
@@ -247,7 +316,7 @@ const crop = (px, b) => {
 async function arcFollows(ease) {
   /* A 100 px track over 0-100: the finger's pixel is the value. */
   const d = doc({ type: "col", padding: 10, gap: 10, children: [
-    { type: "box", id: "trk", width: 100, height: 30, padding: 0, drag: { x: { set: "v", min: 0, max: 100 } } },
+    { type: "box", id: "trk", width: 100, height: 30, padding: 0, drag: { slop: 0, x: { set: "v", min: 0, max: 100 } } },
     { type: "arc", id: "ring", width: 120, height: 120, value: { $: "v", min: 0, max: 100, ...ease } }] });
   const ref = await panel(d);
   const drawn = new Map();
@@ -272,7 +341,7 @@ async function arcFollows(ease) {
 
 async function otherEase() {
   const p = await panel(doc({ type: "col", padding: 10, gap: 10, children: [
-    { type: "box", id: "trk", width: 100, height: 30, padding: 0, drag: { x: { set: "v", min: 0, max: 100 } } },
+    { type: "box", id: "trk", width: 100, height: 30, padding: 0, drag: { slop: 0, x: { set: "v", min: 0, max: 100 } } },
     { type: "arc", id: "ring", width: 120, height: 120, value: { $: "w", min: 0, max: 100, ease: { duration: 600 } } }] }));
   p.setState({ v: 10, w: 0 });
   const t = p.frame(1000, null, false).w.trk;
@@ -283,6 +352,6 @@ async function otherEase() {
 }
 
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, cancel, knob, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
+for (const t of [slider, cancel, pad, knob, relKnob, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);

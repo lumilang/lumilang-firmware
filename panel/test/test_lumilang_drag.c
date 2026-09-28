@@ -1,6 +1,7 @@
-/* A drag's arithmetic, asked directly: position to value, the dead zone,
- * the gesture range against the value range, wrap and accumulate, relative
- * travel and the step a release snaps to. @req UI-57
+/* A drag's arithmetic, asked directly: position to value, the gesture range
+ * against the value range, wrap and accumulate, relative travel, the step a
+ * release snaps to, and where the finger is read: the slop, the dead zone
+ * and the grab area. @req UI-57
  *
  *     cd panel/test && cc -Wall -Wextra -Werror -o test_lumilang_drag test_lumilang_drag.c -I../main -lm && ./test_lumilang_drag
  */
@@ -94,6 +95,55 @@ static void relative(void)
     near(drag_relative(&vol, 40, 10), 50, "a relative slider moves by the finger's travel");
 }
 
+/* A finger's samples {radius, angle} through a knob, fed as drag_track() feeds them. */
+static double drive(const drag_axis_t *a, bool relative, const double pts[][2], int n, double value)
+{
+    bool dead = pts[0][0] < a->min_radius;
+    double prev = pts[0][1];
+    double theta = relative ? 0.0 : dead ? drag_to_frac(a, value) * drag_sweep(a) : drag_theta_at(a, prev);
+    for (int s = 1; s < n; s++) {
+        value = drag_angle_step(a, relative, dead, pts[s][0], value, &theta, prev, pts[s][1]);
+        dead = pts[s][0] < a->min_radius;
+        if (!dead) prev = pts[s][1];
+    }
+    return value;
+}
+
+static void zones(void)
+{
+    drag_axis_t dial = knob();
+    dial.min_radius = 10;
+    const double through[][2] = { { 40, 270 }, { 40, 300 }, { 5, 123 } };
+    near(drive(&dial, true, through, 3, 20), 20 + 14.0 * 30 / 270, "a relative knob holds its value inside the dead zone");
+    const double out[][2] = { { 40, 270 }, { 40, 300 }, { 5, 123 }, { 40, 120 }, { 40, 150 } };
+    near(drive(&dial, true, out, 5, 20), 20 + 14.0 * 60 / 270,
+         "and leaves it re-anchored: only the 60 degrees turned outside move it, no jump across the centre");
+    const double abs_out[][2] = { { 40, 270 }, { 5, 200 }, { 40, 150 } };
+    near(drive(&dial, false, abs_out, 3, 23), drag_from_frac(&dial, drag_theta_at(&dial, 150) / 270),
+         "an absolute knob leaving the centre lands on the finger");
+    drag_axis_t free = axis(DRAG_ANGLE, 0, 100);
+    free.travel = 270;
+    near(drag_relative(&free, 0, 135), 50, "a relative angle with no range of its own moves its whole range in 270 degrees");
+    drag_axis_t fader = axis(DRAG_Y, -60, 10);
+    fader.travel = 250;   /* 40 mm over a 16 mm box: 250% of it */
+    near(drag_relative(&fader, -60, 125), -25, "`travel` maps its finger distance onto the range whatever the box's size");
+    near(drag_relative(&fader, -60, 400), 10, "and past the node's edge the finger still drives it, to max");
+    near(drag_dead_default(50, 5), 12.5, "the default dead zone is a quarter of the outer radius");
+    near(drag_dead_default(50, 20), 20, "or 3 mm where that is larger");
+}
+
+static void slop(void)
+{
+    near(drag_slop(5, 5, 12, -1), DRAG_WAIT, "below the slop the press waits: a tap");
+    near(drag_slop(13, 2, 12, DRAG_X), DRAG_TAKE, "past it along a slider's axis the drag takes it");
+    near(drag_slop(2, 13, 12, DRAG_X), DRAG_YIELD, "across a horizontal slider's axis it goes to the scroll");
+    near(drag_slop(13, 2, 12, DRAG_Y), DRAG_YIELD, "and across a vertical one's");
+    near(drag_slop(2, 13, 12, -1), DRAG_TAKE, "a 2-D or polar drag takes any direction");
+    near(drag_slop(0, 0, 0, DRAG_X), DRAG_TAKE, "slop 0: the first move drags");
+    near(drag_pad_auto(300, 18, 42), 12, "a 3 mm track's grab area grows 2 mm each side, to 7 mm");
+    near(drag_pad_auto(300, 42, 42), 0, "a 7 mm one needs no pad");
+}
+
 static void snapping(void)
 {
     drag_axis_t k = knob();
@@ -115,6 +165,8 @@ int main(void)
     linear();
     polar();
     relative();
+    zones();
+    slop();
     snapping();
     printf("UI-57 drag maths: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
