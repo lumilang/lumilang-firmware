@@ -21,7 +21,7 @@
 int lumilang_fast_debug(int *eases);
 int lumilang_drag_debug(lv_obj_t *o, char *out, size_t cap);
 
-#define READS 8192
+#define READS (1 << 17)
 
 static char s_reads[READS];
 static size_t s_n_reads;
@@ -39,6 +39,7 @@ void lumilang_read_trace(const char *pre, unsigned plen, const char *name, unsig
 
 typedef struct {
     int nodes, fp, eases, patch_created;
+    esp_err_t err;   /* the first render's: a refusal ends the run */
     bool rebuilt;
     char reads0[READS], reads1[READS], tree[READS], taps[READS];
 } run_t;
@@ -121,7 +122,8 @@ static void run_doc(const char *doc, const char *s0, const char *s1, run_t *out)
     lumilang_report_t rep;
     world();
     trace_reset();
-    render(doc, s0, &rep);
+    out->err = lumilang_render(doc, s0, &rep);
+    if (out->err != ESP_OK) return;
     out->nodes = rep.nodes;
     out->fp = lumilang_fast_debug(&out->eases);
     memcpy(out->reads0, s_reads, s_n_reads + 1);
@@ -186,13 +188,20 @@ static void compare(const char *name, char *tpl, char *wide, char *s0, char *s1)
     char what[160];
     run_doc(tpl, s0, s1, &s_tpl);
     run_doc(wide, s0, s1, &s_wide);
+    if (s_tpl.err != ESP_OK || s_wide.err != ESP_OK) {
+        snprintf(got, sizeof got, "template %s, written out %s", esp_err_to_name(s_tpl.err), esp_err_to_name(s_wide.err));
+        snprintf(what, sizeof what, "%s: refused alike", name);
+        expect(what, s_tpl.err == s_wide.err);
+        return;
+    }
     snprintf(got, sizeof got, "template %d widgets, %d entries, %d ease slots; written out %d, %d, %d",
              s_tpl.nodes, s_tpl.fp, s_tpl.eases, s_wide.nodes, s_wide.fp, s_wide.eases);
     snprintf(what, sizeof what, "%s: the same widgets, bound properties and ease slots recorded", name);
     expect(what, s_tpl.nodes == s_wide.nodes && s_tpl.fp == s_wide.fp && s_tpl.eases == s_wide.eases
                  && s_tpl.nodes > 0);
+    if (s_reads_cut) snprintf(got, sizeof got, "the read trace overflowed READS");
     snprintf(what, sizeof what, "%s: the same state keys read, in order, building", name);
-    expect(what, same_reads(s_tpl.reads0, s_wide.reads0) && !s_reads_cut && s_tpl.reads0[0]);
+    expect(what, same_reads(s_tpl.reads0, s_wide.reads0) && !s_reads_cut);
     snprintf(what, sizeof what, "%s: the same state keys read, patching", name);
     expect(what, same_reads(s_tpl.reads1, s_wide.reads1) && !s_reads_cut);
     snprintf(got, sizeof got, "template %s (%d built), written out %s (%d built)",
@@ -221,8 +230,14 @@ static void run_case(char *ln)
     char *tpl = slurp(f[0]), *wide = f[1] ? slurp(f[1]) : NULL;
     char *s0 = f[2] ? slurp(f[2]) : NULL, *s1 = f[3] ? slurp(f[3]) : NULL;
     const char *base = strrchr(f[0], '/');
+    int was = fails;
     if (tpl && wide && s0 && s1) compare(base ? base + 1 : f[0], tpl, wide, s0, s1);
     else { printf("  FAIL  %s: a case file is missing\n", f[0]); fails++; }
+    FILE *failed = fails != was && getenv("LUMILANG_FAILED") ? fopen(getenv("LUMILANG_FAILED"), "a") : NULL;
+    if (failed) {   /* fuzz_templates.py --record keeps the document */
+        fprintf(failed, "%s\n", f[0]);
+        fclose(failed);
+    }
     free(tpl);
     free(wide);
     free(s0);

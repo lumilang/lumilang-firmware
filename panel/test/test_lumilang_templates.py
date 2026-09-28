@@ -26,6 +26,9 @@ from tempfile import mkdtemp
 
 from lumilang_cc import ROOT, run
 
+sys.path[:0] = [str(ROOT / "lumilang")]
+import libdoc  # noqa: E402  - a document's `use` inlined, as the panel receives it (FMT-5)
+
 FIXTURES = ROOT / "lumilang" / "fixtures"
 RENDER = ROOT / "lumilang" / "render_harness" / "build"
 # The fixtures read wholly through the scope so far, each with two states, every
@@ -80,14 +83,48 @@ def boundary(bad):
             + (f": {', '.join(over)}" if over else ""), bad)
 
 
+EXPAND = """import fs from "node:fs";
+import { expand } from "@lumilang/check/lumilangexpand";
+import { lumilangSchema } from "@lumilang/check/data";
+const core = new Set(lumilangSchema.$defs.node.properties.type.enum);
+const [out, ...docs] = process.argv.slice(1);
+docs.forEach((f, i) => fs.writeFileSync(`${out}/${i}.json`, JSON.stringify(expand(JSON.parse(fs.readFileSync(f)), core).doc)));
+"""
+
+
+def bumped(st):
+    """`st` with every number moved by one, to patch what the first state built."""
+    if isinstance(st, dict):
+        return {k: bumped(v) for k, v in st.items()}
+    if isinstance(st, list):
+        return [bumped(v) for v in st]
+    return st + 1 if isinstance(st, (int, float)) and not isinstance(st, bool) else st
+
+
+def cases(tmp):
+    """(name, template, written out, [state0, state1]) for every fixture and example with `components`."""
+    out = [(n, FIXTURES / f"{n}.lumi.json", FIXTURES / f"{n}.expanded.json", list(st)) for n, st in CASES.items()]
+    rest = [f for f in sorted(FIXTURES.glob("components_*.lumi.json")) if f.name[:-11] not in CASES]
+    rest += sorted(f for f in (ROOT / "lumilang" / "examples").glob("*/*.lumi.json")
+                   if '"components"' in f.read_text() or '"use"' in f.read_text())
+    (tmp / "lib").mkdir()
+    docs = [libdoc.resolved_path(f, tmp / "lib") for f in rest]
+    subprocess.run(["node", "--input-type=module", "-e", EXPAND, str(tmp), *map(str, docs)], cwd=ROOT, check=True)
+    for i, (f, d) in enumerate(zip(rest, docs)):
+        side = f.with_name(f.name.replace(".lumi.json", ".state.json"))
+        st = json.loads(side.read_text()) if side.exists() else {}
+        out.append((f.name[:-11], d, tmp / f"{i}.json", [st, bumped(st)]))
+    return out
+
+
 def main():
     tmp = Path(mkdtemp(prefix="templates-"))
-    lines = []
-    for name, states in CASES.items():
-        paths = [tmp / f"{name}.{i}.json" for i in range(2)]
+    lines, all_cases = [], cases(tmp)
+    for name, tpl_doc, wide_doc, states in all_cases:
+        paths = [tmp / f"{name}.{i}.state.json" for i in range(2)]
         for p, st in zip(paths, states):
             p.write_text(json.dumps(st))
-        lines.append("|".join(map(str, [FIXTURES / f"{name}.lumi.json", FIXTURES / f"{name}.expanded.json", *paths])))
+        lines.append("|".join(map(str, [tpl_doc, wide_doc, *paths])))
     (tmp / "cases").write_text("\n".join(lines) + "\n")
     rc = run("test_lumilang_templates", __doc__, {"LUMILANG_CASES": str(tmp / "cases")},
              cflags=("-DLUMILANG_TEMPLATES=1", "-DLUMILANG_READ_TRACE"))
@@ -95,23 +132,23 @@ def main():
         return rc
     bad = []
     tpl, plain = RENDER / "render_harness-templates", RENDER / "render_harness"
-    for name in CASES:
+    for name, tpl_doc, wide_doc, states in all_cases:
         for size in ("800x480", "320x240"):
             same = tpl.exists() and plain.exists() and all(
-                pixels(tpl, FIXTURES / f"{name}.lumi.json", tmp / f"{name}.{i}.json", size, tmp / "a.png")
-                == pixels(plain, FIXTURES / f"{name}.expanded.json", tmp / f"{name}.{i}.json", size, tmp / "b.png")
+                pixels(tpl, tpl_doc, tmp / f"{name}.{i}.state.json", size, tmp / "a.png")
+                == pixels(plain, wide_doc, tmp / f"{name}.{i}.state.json", size, tmp / "b.png")
                 for i in range(2))
-            verdict(same, f"{name}: template and written out draw the same pixels at {size}, both states "
-                    "(render_harness; `python3 lumilang/render_harness/build.py [--templates]` first)", bad)
+            verdict(same, f"{name}: template and written out draw the same pixels at {size}, both states", bad)
         # Mid-ease: the second state at 200 ms, the frame 150 ms into its 300 ms ease: each instance's slot is its own.
         steps = tmp / f"{name}.steps.json"
-        steps.write_text(json.dumps(list(CASES[name])))
+        steps.write_text(json.dumps(states))
         mid = ("--step-ms", "100", "--tick", "350")
-        verdict(tpl.exists() and pixels(tpl, FIXTURES / f"{name}.lumi.json", steps, "800x480", tmp / "a.png", *mid)
-                == pixels(plain, FIXTURES / f"{name}.expanded.json", steps, "800x480", tmp / "b.png", *mid),
+        verdict(tpl.exists() and pixels(tpl, tpl_doc, steps, "800x480", tmp / "a.png", *mid)
+                == pixels(plain, wide_doc, steps, "800x480", tmp / "b.png", *mid),
                 f"{name}: the same frame mid-ease, 150 ms into a state change's ease", bad)
     boundary(bad)
-    print(f"templates: {len(CASES)} fixture(s), {len(bad)} failed")
+    print(f"templates: {len(all_cases)} document(s), {len(bad)} failed "
+          "(render_harness; `python3 lumilang/render_harness/build.py [--templates]` first)")
     return int(bool(bad or rc))
 
 

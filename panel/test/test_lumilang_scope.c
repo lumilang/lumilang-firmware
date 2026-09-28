@@ -28,7 +28,7 @@ static const char *DOC_TWO =
       "{\"type\":\"strip\",\"id\":\"a\"},"
       "{\"type\":\"repeat\",\"count\":2,\"children\":[{\"type\":\"strip\",\"id\":\"r\"}]}]}}";
 
-static const char *STATE = "{\"a.lvl\":40,\"lvl\":99,\"a.p.v\":12,\"r_1.p.v\":7}";
+static const char *STATE = "{\"a.lvl\":40,\"lvl\":99,\"a.p.v\":12,\"r_1.p.v\":7,\".it\":5,\"a..it\":6}";
 
 static char got[512];
 
@@ -71,6 +71,7 @@ static void a_name_resolves_by_its_scope(void)
     expect("v in a.p reads a.p.v", !strcmp(reads(DOC_TWO, 2, "v"), "12"));
     expect("v in r_1.p reads r_1.p.v, compared in two parts", !strcmp(reads(DOC_TWO, 8, "v"), "7"));
     expect("/lvl in a is the document's lvl", !strcmp(reads(DOC_TWO, 1, "/lvl"), "99"));
+    expect(".it in a is the key as written, never a..it", !strcmp(reads(DOC_TWO, 1, ".it"), "5"));
     expect("lvl at the document is lvl", !strcmp(reads(DOC_TWO, 0, "lvl"), "99"));
     expect("v in a copy has the copy's (empty) prefix: absent", !strcmp(reads(DOC_TWO, 3, "v"), "-"));
     expect("a document with no components reads /lvl as written: absent",
