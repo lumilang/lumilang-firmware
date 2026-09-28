@@ -8,7 +8,8 @@
  * mid-drag, and reports the snapped value once on release; a tap below the
  * slop sets a slider where it landed, and moves no knob or relative fader; in a scroller a vertical start
  * goes to the scroll and a vertical flick after the drag took the press
- * cancels it and restores the value; a thin track is grabbed in its pad; a
+ * cancels it and restores the value; a drag from a scroller's plain content scrolls it, and a tap
+ * and a slider drag straight after work; a thin track is grabbed in its pad; a
  * 270-degree knob maps twelve o'clock to the middle of 16-30 in 0.5 steps; a
  * relative knob holds in its dead zone and leaves it without a jump; a
  * relative `travel` fader; a cyclic ring spun relative wraps and keeps its
@@ -105,6 +106,31 @@ async function cancel() {
   check(cancels.length === 1 && cancels[0].value === 40 && ends.length === 0,
     `a vertical flick after it scrolls the page, cancels the drag and restores 40 (${JSON.stringify(flick.flatMap((f) => f.fev))})`);
   check(Math.abs(flick[flick.length - 1].w.fill.w - 80) <= 2, "and the fill is back where it was");
+}
+
+/* A drag that starts on a scroller's plain content scrolls it; a tap straight after, and a slider scrolled into view, work. @req UI-5 */
+async function scrolled() {
+  const pads = (k) => Array.from({ length: 4 }, (_, i) => ({ type: "box", id: `${k}${i}`, height: 80, children: [{ type: "text", text: "card" }] }));
+  const p = await panel(doc({ type: "col", id: "page", scroll: "y", height: "fill", padding: 20, children: [
+    ...pads("a"), { type: "box", id: "key", width: 120, height: 40, on: { tap: "key.tap" } }, SLIDER(), ...pads("b")] }));
+  p.setState({ vol: 40 });
+  const first = p.frame(1000, null, false).w;
+  const x = Math.round(first.a1.x + first.a1.w / 2), y = Math.round(first.a1.y + first.a1.h / 2);
+  const out = [];
+  for (let n = 0; n < 2; n++) {   // twice: the second starts where the first left other content
+    out.push(p.frame(33, `${x},${y},1`));
+    for (let i = 1; i <= 10; i++) out.push(p.frame(33, `${x},${y - i * 12},1`));
+    out.push(p.frame(33, `${x},${y - 120},0`));
+  }
+  const at = out[out.length - 1].w;
+  check(first.a1.clickable === false && at.key.y < first.key.y - 200 && out.every((f) => f.fev.length === 0),
+    `two drags from a scroller's plain content each scroll it, with no report (key y ${first.key.y} -> ${at.key.y})`);
+  const k = [at.key.x + at.key.w / 2, at.key.y + at.key.h / 2].map(Math.round);
+  const tap = [p.frame(33, `${k},1`), p.frame(33, `${k},0`)].flatMap((f) => f.fev);
+  check(tap.length === 1 && tap[0].verb === "key.tap", `a tap straight after the scroll ends reports once (${JSON.stringify(tap)})`);
+  const dragged = stroke(p, at.vol, 25, 75, { ms: 33 }).flatMap((f) => f.fev);
+  check(dragged.length === 1 && dragged[0].verb === "vol.set" && dragged[0].value === 75,
+    `a slider scrolled into view follows a drag and reports once (${JSON.stringify(dragged)})`);
 }
 
 /* A 3 mm track and a 7 mm one: the default pad grows the thin one's grab area to 7 mm. */
@@ -363,6 +389,6 @@ async function instanced() {
 }
 
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, instanced, cancel, pad, knob, relKnob, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
+for (const t of [slider, instanced, cancel, scrolled, pad, knob, relKnob, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);
