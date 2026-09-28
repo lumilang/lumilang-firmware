@@ -297,8 +297,11 @@ def main():
                   "publishing without it", file=sys.stderr)
 
     docs = documents()
+    import wasmsim
     for d in docs:
-        shutil.copy2(ROOT / d["id"], out / "docs" / d["file"])
+        text = wasmsim.libdoc.resolved_text(ROOT / d["id"])
+        (out / "docs" / d["file"]).write_text(text)
+        d["bytes"] = len(text.encode())
 
     geos = geometries()
     index = {

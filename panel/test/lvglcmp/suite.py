@@ -143,7 +143,9 @@ def argv_for(sc, binary, tmp, fb=None):
     if sc.get("hoist"):
         a += ["--hoist"]
     if "doc" in sc:
-        a += ["--doc", str(ROOT / sc["doc"])]
+        sys.path[:0] = [str(ROOT / "lumilang")]    # libdoc: a document's `use` inlined (FMT-5)
+        import libdoc
+        a += ["--doc", str(libdoc.resolved_path(ROOT / sc["doc"], tmp))]
         if "state" in sc:
             p = Path(tmp) / (sc["id"] + ".state")
             p.write_text(sc["state"])
