@@ -537,64 +537,28 @@
       "why": "lumilang/examples/ha_widgets/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
-      "id": "example-ha_widgets_readings",
+      "id": "example-ha_widgets_alarm",
       "screen": "value",
       "n": 1,
       "op": "build",
       "arms": [
         "lumilang"
       ],
-      "doc": "lumilang/examples/ha_widgets_readings/ha_widgets_readings.lumi.json",
-      "state": "{\"humid.on\":0,\"humid.state\":\"48 %\",\"window.on\":1,\"window.state\":\"Open\",\"washer.on\":0,\"washer.state\":\"Cotton 40\",\"mode.on\":0,\"mode.state\":\"Home\",\"target.on\":0,\"target.state\":\"45 %\",\"wake.on\":0,\"wake.state\":\"20 min\",\"weather.on\":1,\"weather.state\":\"Sunny 18 °C\",\"sun.on\":1,\"sun.state\":\"Sets 20:41\",\"oven.on\":0,\"oven.state\":\"4:32 left\",\"anna.on\":1,\"anna.state\":\"Home\",\"alarm.on\":1,\"alarm.state\":\"Armed home\"}",
-      "why": "lumilang/examples/ha_widgets_readings/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+      "doc": "lumilang/examples/ha_widgets_alarm/ha_widgets_alarm.lumi.json",
+      "state": "{\"alarm.want\":1,\"alarm.code\":0,\"alarm.len\":0,\"alarm.state\":\"Disarmed, enter the code\"}",
+      "why": "lumilang/examples/ha_widgets_alarm/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
-      "id": "example-ha_widgets_sliders",
+      "id": "example-ha_widgets_camera",
       "screen": "value",
       "n": 1,
       "op": "build",
       "arms": [
         "lumilang"
       ],
-      "doc": "lumilang/examples/ha_widgets_sliders/ha_widgets_sliders.lumi.json",
-      "state": "{\"coffee.on\":0,\"guests.on\":1,\"hall.on\":1,\"fan.on\":0,\"kitchen.v\":64,\"bedfan.v\":50,\"garage.v\":30,\"office.v\":45,\"target.v\":45,\"wake.v\":20}",
-      "why": "lumilang/examples/ha_widgets_sliders/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
-    },
-    {
-      "id": "example-ha_widgets_keys",
-      "screen": "value",
-      "n": 1,
-      "op": "build",
-      "arms": [
-        "lumilang"
-      ],
-      "doc": "lumilang/examples/ha_widgets_keys/ha_widgets_keys.lumi.json",
-      "state": "{\"living.v\":21.5,\"living.state\":\"Heating\",\"boiler.v\":55,\"boiler.state\":\"Hot water\",\"snooze.v\":10,\"snooze.state\":\"Snooze\",\"washer.sel\":0,\"washer.options\":[\"Cotton\",\"Synthetics\",\"Wool\",\"Quick\"],\"mode.sel\":0,\"mode.options\":[\"Home\",\"Away\",\"Night\",\"Vacation\"],\"robot.on\":0,\"gate.on\":0,\"oven.on\":0}",
-      "why": "lumilang/examples/ha_widgets_keys/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
-    },
-    {
-      "id": "example-ha_widgets_media",
-      "screen": "value",
-      "n": 1,
-      "op": "build",
-      "arms": [
-        "lumilang"
-      ],
-      "doc": "lumilang/examples/ha_widgets_media/ha_widgets_media.lumi.json",
-      "state": "{\"tv.v\":35,\"tv.muted\":0,\"speaker.on\":1,\"study.mode\":1,\"study.state\":\"Heat\",\"movie.state\":\"Scene\",\"night.state\":\"Script\",\"restart.state\":\"Press\",\"doorbell.state\":\"Press\"}",
-      "why": "lumilang/examples/ha_widgets_media/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
-    },
-    {
-      "id": "example-ha_widgets_tall",
-      "screen": "value",
-      "n": 1,
-      "op": "build",
-      "arms": [
-        "lumilang"
-      ],
-      "doc": "lumilang/examples/ha_widgets_tall/ha_widgets_tall.lumi.json",
-      "state": "{\"living.v\":21.5,\"living.mode\":1,\"living.state\":\"Heating\",\"blind.v\":60,\"blind.t\":45,\"blind.on\":0,\"awning.v\":30,\"awning.t\":50}",
-      "why": "lumilang/examples/ha_widgets_tall/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+      "doc": "lumilang/examples/ha_widgets_camera/ha_widgets_camera.lumi.json",
+      "state": "{\"porch.stamp\":\"12:04:31\",\"porch.cam\":{\"data\":\"GRIAAEAAMACAAAAAeVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV62XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8JXoleiV6JXoleiV6JXoleiV6JXoleiV6JXr5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+XwleiV6JXoleiV6JXoleiV6JXoleiV6JXolevl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmEJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXr5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hBmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUleiV6JXoleiV6JXoleiV6JXoleiV6JXolehmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhSV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6GYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXoZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0leiV6JXoleiV6JXoleiV6JXoleiV6JXolehmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jSV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6OY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXo5jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY0leiV6JXoleiV6JXoleiV6JXoleiV6JXolejmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6h0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXqHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0QleiV6JXoleiV6JXoleiV6JXoleiV6JXolesdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6x0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdEJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXrnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MleiV6JXoleiV6JXoleiV6JXoleiV6JXolegdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdEB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQyV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6J0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXonRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQydEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0QleiV6JXoleiV6JXoleiV6JXoleiV6JXolekdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDR0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6Z0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXqHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0QleiV6JXoleiV6JXoleiV6JXoleiV6JXoleodE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6x0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXrHQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0QHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50NHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydE\"}}",
+      "why": "lumilang/examples/ha_widgets_camera/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
       "id": "example-ha_widgets_climate",
@@ -607,18 +571,6 @@
       "doc": "lumilang/examples/ha_widgets_climate/ha_widgets_climate.lumi.json",
       "state": "{\"living.v\":21.5,\"living.mode\":1,\"living.on\":1,\"living.state\":\"Heating, 19.8 °C now\",\"living.fan\":0,\"living.swing\":0}",
       "why": "lumilang/examples/ha_widgets_climate/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
-    },
-    {
-      "id": "example-ha_widgets_light",
-      "screen": "value",
-      "n": 1,
-      "op": "build",
-      "arms": [
-        "lumilang"
-      ],
-      "doc": "lumilang/examples/ha_widgets_light/ha_widgets_light.lumi.json",
-      "state": "{\"desk.v\":64,\"desk.on\":1,\"desk.state\":\"Brightness\",\"strip.v\":80,\"strip.hue\":30,\"strip.k\":3000,\"strip.on\":1}",
-      "why": "lumilang/examples/ha_widgets_light/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
       "id": "example-ha_widgets_effects",
@@ -645,40 +597,16 @@
       "why": "lumilang/examples/ha_widgets_group/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
-      "id": "example-ha_widgets_weather",
+      "id": "example-ha_widgets_header",
       "screen": "value",
       "n": 1,
       "op": "build",
       "arms": [
         "lumilang"
       ],
-      "doc": "lumilang/examples/ha_widgets_weather/ha_widgets_weather.lumi.json",
-      "state": "{\"here.v\":18,\"here.state\":\"Partly cloudy\",\"here.days\":[\"Today\",\"Tue\",\"Wed\",\"Thu\"],\"here.glyphs\":[\"\",\"\",\"\",\"\"],\"here.ranges\":[\"18° 9°\",\"14° 8°\",\"21° 11°\",\"19° 10°\"],\"wx.v\":18,\"wx.state\":\"Partly cloudy, feels like 16 °C\",\"wx.hours\":[\"13:00\",\"14:00\",\"15:00\",\"16:00\",\"17:00\",\"18:00\"],\"wx.hour_glyphs\":[\"\",\"\",\"\",\"\",\"\",\"\"],\"wx.hour_temps\":[\"18°\",\"19°\",\"19°\",\"18°\",\"16°\",\"14°\"],\"wx.days\":[\"Today\",\"Tue\",\"Wed\",\"Thu\",\"Fri\"],\"wx.glyphs\":[\"\",\"\",\"\",\"\",\"\"],\"wx.lows\":[\"9°\",\"8°\",\"11°\",\"10°\",\"7°\"],\"wx.highs\":[\"18°\",\"14°\",\"21°\",\"19°\",\"16°\"],\"wx.lo\":[9,8,11,10,7],\"wx.hi\":[18,14,21,19,16]}",
-      "why": "lumilang/examples/ha_widgets_weather/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
-    },
-    {
-      "id": "example-ha_widgets_nowplaying",
-      "screen": "value",
-      "n": 1,
-      "op": "build",
-      "arms": [
-        "lumilang"
-      ],
-      "doc": "lumilang/examples/ha_widgets_nowplaying/ha_widgets_nowplaying.lumi.json",
-      "state": "{\"tv.title\":\"Blue in Green\",\"tv.artist\":\"Miles Davis, Kind of Blue\",\"tv.pos\":124,\"tv.dur\":337,\"tv.elapsed\":\"2:04\",\"tv.total\":\"5:37\",\"tv.on\":1,\"tv.muted\":0,\"tv.v\":35}",
-      "why": "lumilang/examples/ha_widgets_nowplaying/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
-    },
-    {
-      "id": "example-ha_widgets_camera",
-      "screen": "value",
-      "n": 1,
-      "op": "build",
-      "arms": [
-        "lumilang"
-      ],
-      "doc": "lumilang/examples/ha_widgets_camera/ha_widgets_camera.lumi.json",
-      "state": "{\"porch.stamp\":\"12:04:31\"}",
-      "why": "lumilang/examples/ha_widgets_camera/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+      "doc": "lumilang/examples/ha_widgets_header/ha_widgets_header.lumi.json",
+      "state": "{\"kitchen.on\":1,\"coffee.on\":0,\"guests.on\":1,\"movie.state\":\"Scene\",\"top.glyphs\":[\"mdi:account-arrow-right\",\"mdi:map-marker-radius\",\"mdi:counter\",\"mdi:eye-check\",\"mdi:calendar-clock\",\"mdi:form-textbox\",\"mdi:water-boiler\",\"mdi:air-humidifier\"],\"top.texts\":[\"Anna away\",\"2 home\",\"Visitors 3\",\"Doorbell 5 min ago\",\"Wake 07:00\",\"Buy milk\",\"Water 55 °C\",\"Humidifier 45 %\"],\"alert.up\":0,\"alert.title\":\"Someone at the door\",\"alert.message\":\"The doorbell rang at 12:04.\"}",
+      "why": "lumilang/examples/ha_widgets_header/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
       "id": "example-ha_widgets_history",
@@ -693,6 +621,30 @@
       "why": "lumilang/examples/ha_widgets_history/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
+      "id": "example-ha_widgets_keys",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_keys/ha_widgets_keys.lumi.json",
+      "state": "{\"living.v\":21.5,\"living.state\":\"Heating\",\"boiler.v\":55,\"boiler.state\":\"Hot water\",\"snooze.v\":10,\"snooze.state\":\"Snooze\",\"washer.sel\":0,\"washer.options\":[\"Cotton\",\"Synthetics\",\"Wool\",\"Quick\"],\"mode.sel\":0,\"mode.options\":[\"Home\",\"Away\",\"Night\",\"Vacation\"],\"robot.on\":0,\"gate.on\":0,\"oven.on\":0}",
+      "why": "lumilang/examples/ha_widgets_keys/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_light",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_light/ha_widgets_light.lumi.json",
+      "state": "{\"desk.v\":64,\"desk.on\":1,\"desk.state\":\"Brightness\",\"strip.v\":80,\"strip.hue\":30,\"strip.k\":3000,\"strip.on\":1}",
+      "why": "lumilang/examples/ha_widgets_light/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
       "id": "example-ha_widgets_lock",
       "screen": "value",
       "n": 1,
@@ -705,28 +657,40 @@
       "why": "lumilang/examples/ha_widgets_lock/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
-      "id": "example-ha_widgets_alarm",
+      "id": "example-ha_widgets_media",
       "screen": "value",
       "n": 1,
       "op": "build",
       "arms": [
         "lumilang"
       ],
-      "doc": "lumilang/examples/ha_widgets_alarm/ha_widgets_alarm.lumi.json",
-      "state": "{\"alarm.want\":1,\"alarm.code\":0,\"alarm.len\":0,\"alarm.state\":\"Disarmed, enter the code\"}",
-      "why": "lumilang/examples/ha_widgets_alarm/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+      "doc": "lumilang/examples/ha_widgets_media/ha_widgets_media.lumi.json",
+      "state": "{\"tv.v\":35,\"tv.muted\":0,\"speaker.on\":1,\"study.mode\":1,\"study.state\":\"Heat\",\"movie.state\":\"Scene\",\"night.state\":\"Script\",\"restart.state\":\"Press\",\"doorbell.state\":\"Press\"}",
+      "why": "lumilang/examples/ha_widgets_media/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
-      "id": "example-ha_widgets_header",
+      "id": "example-ha_widgets_nowplaying",
       "screen": "value",
       "n": 1,
       "op": "build",
       "arms": [
         "lumilang"
       ],
-      "doc": "lumilang/examples/ha_widgets_header/ha_widgets_header.lumi.json",
-      "state": "{\"kitchen.on\":1,\"coffee.on\":0,\"guests.on\":1,\"movie.state\":\"Scene\",\"top.glyphs\":[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],\"top.texts\":[\"Anna away\",\"2 home\",\"Visitors 3\",\"Doorbell 5 min ago\",\"Wake 07:00\",\"Buy milk\",\"Water 55 °C\",\"Humidifier 45 %\"],\"alert.up\":0,\"alert.title\":\"Someone at the door\",\"alert.message\":\"The doorbell rang at 12:04.\"}",
-      "why": "lumilang/examples/ha_widgets_header/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+      "doc": "lumilang/examples/ha_widgets_nowplaying/ha_widgets_nowplaying.lumi.json",
+      "state": "{\"tv.title\":\"Blue in Green\",\"tv.artist\":\"Miles Davis, Kind of Blue\",\"tv.pos\":124,\"tv.dur\":337,\"tv.elapsed\":\"2:04\",\"tv.total\":\"5:37\",\"tv.art\":{\"data\":\"GRIAADAAMABgAAAATxFPEU8ZTxlPGU8ZTyFPIVAhUCFQKVApUClQKVAxUDFRMVExUTlROVE5UTlRQVFBUkFSQVJJUklSSVJJUlFSUVNRU1FTWVNZU1lTWVNhU2FUYVRhVGlUaVRpVGlUcVRxTxFPEU8ZTxlPGU8ZTyFPIVAhUCFQKVApUClQKVAxUDFRMVExUTlROVE5UTlRQVFBUkFSQVJJUklSSVJJUlFSUVNRU1FTWVNZU1lTWVNhU2FUYVRhVGlUaVRpVGlUcVRxbxFvEW8ZbxlvGW8ZbyFvIXAhcCFwKXApcClwKXAxcDFxMXExcTlxOXE5cTlxQXFBckFyQXJJcklySXJJclFyUXNRc1FzWXNZc1lzWXNhc2F0YXRhdGl0aXRpdGl0cXRxbxFvEW8ZbxlvGW8ZbyFvIXAhcCFwKXApcClwKXAxcDFxMXExcTlxOXE5cTlxQXFBckFyQXJJcklySXJJclFyUXNRc1FzWXNZc1lzWXNhc2F0YXRhdGl0aXRpdGl0cXRxjxGPEY8ZjxmPGY8ZjyGPIZAhkCGQKZApkCmQKZAxkDGRMZExkTmROZE5kTmRQZFBkkGSQZJJkkmSSZJJklGSUZNRk1GTWZNZk1mTWZNhk2GUYZRhlGmUaZRplGmUcZRxjxGPEY8ZjxmPGY8ZjyGPIZAhkCGQKZApkCmQKZAxkDGRMZExkTmROZE5kTmRQZFBkkGSQZJJkkmSSZJJklGSUZNRk1GTWZNZk1mTWZNhk2GUYZRhlGmUaZRplGmUcZRxrxGvEa8ZrxmvGa8ZryGvIbAhsCGwKbApsCmwKbAxsDGxMbExsTmxObE5sTmxQbFBskGyQbJJskmySbJJslGyUbNRs1GzWbNZs1mzWbNhs2G0YbRhtGm0abRptGm0cbRxrxGvEa8ZrxmvGa8ZryGvIbAhsCGwKbApsCmwKbAxsDGxMbExsTmxObE5sTmxQbFBskGyQbJJskmySbJJslGyUbNRs1GzWbNZs1mzWbNhs2G0YbRhtGm0abRptGm0cbRxzxHPEc8ZzxnPGc8ZzyHPIdAh0CHQKdAp0CnQKdAx0DHRMdEx0TnROdE50TnRQdFB0kHSQdJJ0knSSdJJ0lHSUdNR01HTWdNZ01nTWdNh02HUYdRh1GnUadRp1GnUcdRxzxHPEc8ZzxnPGc8ZzyHPIdAh0CHQKdAp0CnQKdAx0DHRMdEx0TnROdE50TnRQdFB0kHSQdJJ0knSSdJJ0lHSUdNR01HTWdNZ01nTWdNh02HUYdRh1GnUadRp1GnUcdRx7xHvEe8Z7xnvGe8Z7yHvIfAh8CHwKfAp8CnwKfAx8DHxMfEx8TnxOfE58TnxQfFB8kHyQfJJ8knySfJJ8lHyUfNR81HzWfNZ81nzWfNh82H0YfRh9Gn0afRp9Gn0cfRx7xHvEe8Z7xnvGe8Z7yHvIfAh8CHwKfAp8CnwKfAx8DHxMfEx8TnxOfE58TnxQfFB8kHyQfJJ8knySfJJ8lHyUfNR81HzWfNZ81nzWfNh82H0YfRh9Gn0afRp9Gn0cfRxDxIPEg8aDxoPGg8aDyIPIhAiECIQKhAqECoQKhAyEDIRMhEyEToROhE6EToRQhFCEkISQhJKEkoSShJKElISUhNSE1ITWhNaE1oTWhNiE2IUYhRiFGoUahRqFGoUchRyDxIPEg8aDxoPGg8aDyIPIhAiECIQKhAqECoQKhAyEDIRMhEyEToROh7fHt8e3x7fHt8e3x7fHt8e3xJKElISUhNSE1ITWhNaE1oTWhNiE2IUYhRiFGoUahRqFGoUchRyLxIvEi8aLxovGi8aLyIvIjAiMCIwKjAqMCowKjAyMDIxMjEyHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8yUjNSM1IzWjNaM1ozWjNiM2I0YjRiNGo0ajRqNGo0cjRyLxIvEi8aLxovGi8aLyIvIjAiMCIwKjAqMCowKjAyMDIxMh7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3zNSM1IzWjNaM1ozWjNiM2I0YjRiNGo0ajRqNGo0cjRyTxJPEk8aTxpPGk8aTyJPIlAiUCJQKlAqUCpQKlAyUDIe3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fU1JTWlNaU1pTWlNiU2JUYlRiVGpUalRqVGpUclRyTxJPEk8aTxpPGk8aTyJPIlAiUCJQKlAqUCpQKlAyHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt9TWlNaU1pTWlNiU2JUYlRiVGpUalRqVGpUclRybxJvEm8abxpvGm8abyJvInAicCJwKnAqcCpwKh7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e33Nac1pzWnNic2J0YnRidGp0anRqdGp0cnRybxJvEm8abxpvGm8abyJvInAicCJwKnAqcCpwKh7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e33Nac1pzWnNic2J0YnRidGp0anRqdGp0cnRyjxKPEo8ajxqPGo8ajyKPIpAikCKQKpAqkCoe3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fk1qTWpNik2KUYpRilGqUapRqlGqUcpRyjxKPEo8ajxqPGo8ajyKPIpAikCKQKpAqkCoe3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fk1qTWpNik2KUYpRilGqUapRqlGqUcpRyrxKvEq8arxqvGq8aryKvIrAisCKwKrAqsCoe3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fs1qzWrNis2K0YrRitGq0arRqtGq0crRyrxKvEq8arxqvGq8aryKvIrAisCKwKrAqsCoe3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fs1qzWrNis2K0YrRitGq0arRqtGq0crRyzxLPEs8azxrPGs8azyLPItAi0CLQKtAq0Coe3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7f01rTWtNi02LUYtRi1GrUatRq1GrUctRyzxLPEs8azxrPGs8azyLPItAi0CLQKtAq0Coe3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7f01rTWtNi02LUYtRi1GrUatRq1GrUctRy7xLvEu8a7xrvGu8a7yLvIvAi8CLwKvAq8Coe3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7f81rzWvNi82L0YvRi9Gr0avRq9Gr0cvRy7xLvEu8a7xrvGu8a7yLvIvAi8CLwKvAq8Coe3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7f81rzWvNi82L0YvRi9Gr0avRq9Gr0cvRyDxMPEw8bDxsPGw8bDyMPIxAjECMQKxArECse3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fE1sTWxNjE2MUYxRjFGsUaxRrFGsUcxRzDxMPEw8bDxsPGw8bDyMPIxAjECMQKxArECsQKx7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3xNbE1sTWxNjE2MUYxRjFGsUaxRrFGsUcxRzLxMvEy8bLxsvGy8bLyMvIzAjMCMwKzArMCswKx7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3zNbM1szWzNjM2M0YzRjNGs0azRrNGs0czRzLxMvEy8bLxsvGy8bLyMvIzAjMCMwKzArMCswKzAzHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8zWzNbM1szWzNjM2M0YzRjNGs0azRrNGs0czRzTxNPE08bTxtPG08bTyNPI1AjUCNQK1ArUCtQK1AzUDMe3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fU1NTW1NbU1tTW1NjU2NUY1RjVGtUa1RrVGtUc1RzTxNPE08bTxtPG08bTyNPI1AjUCNQK1ArUCtQK1AzUDNRMx7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt8e31NTU1NTW1NbU1tTW1NjU2NUY1RjVGtUa1RrVGtUc1RzbxNvE28bbxtvG28bbyNvI3AjcCNwK3ArcCtwK3AzcDNxM3EzHt8e3x7fHt8e3x7fHt8e3x7fHt8e3x7fHt9yU3NTc1NzW3Nbc1tzW3Njc2N0Y3RjdGt0a3RrdGt0c3RzbxNvE28bbxtvG28bbyNvI3AjcCNwK3ArcCtwK3AzcDNxM3EzcTtxOx7fHt8e3x7fHt8e3x7fHt8e33JLclNyU3NTc1NzW3Nbc1tzW3Njc2N0Y3RjdGt0a3RrdGt0c3RzjxOPE48bjxuPG48bjyOPI5AjkCOQK5ArkCuQK5AzkDORM5EzkTuRO5E7kTuRQ5FDkkOSQ5JLkkuSS5JLklOSU5NTk1OTW5Nbk1uTW5Njk2OUY5RjlGuUa5RrlGuUc5RzjxOPE48bjxuPG48bjyOPI5AjkCOQK5ArkCuQK5AzkDORM5EzkTuRO5E7kTuRQ5FDkkOSQ5JLkkuSS5JLklOSU5NTk1OTW5Nbk1uTW5Njk2OUY5RjlGuUa5RrlGuUc5RzrxOvE68brxuvG68bryOvI7AjsCOwK7ArsCuwK7AzsDOxM7EzsTuxO7E7sTuxQ7FDskOyQ7JLskuyS7JLslOyU7NTs1OzW7Nbs1uzW7Njs2O0Y7RjtGu0a7RrtGu0c7RzrxOvE68brxuvG68bryOvI7AjsCOwK7ArsCuwK7AzsDOxM7EzsTuxO7E7sTuxQ7FDskOyQ7JLskuyS7JLslOyU7NTs1OzW7Nbs1uzW7Njs2O0Y7RjtGu0a7RrtGu0c7RzzxPPE88bzxvPG88bzyPPI9Aj0CPQK9Ar0CvQK9Az0DPRM9Ez0TvRO9E70TvRQ9FD0kPSQ9JL0kvSS9JL0lPSU9NT01PTW9Nb01vTW9Nj02PUY9Rj1GvUa9Rr1GvUc9RzzxPPE88bzxvPG88bzyPPI9Aj0CPQK9Ar0CvQK9Az0DPRM9Ez0TvRO9E70TvRQ9FD0kPSQ9JL0kvSS9JL0lPSU9NT01PTW9Nb01vTW9Nj02PUY9Rj1GvUa9Rr1GvUc9Rz7xPvE+8b7xvvG+8b7yPvI/Aj8CPwK/Ar8CvwK/Az8DPxM/Ez8TvxO/E78TvxQ/FD8kPyQ/JL8kvyS/JL8lPyU/NT81PzW/Nb81vzW/Nj82P0Y/Rj9Gv0a/Rr9Gv0c/Rz7xPvE+8b7xvvG+8b7yPvI/Aj8CPwK/Ar8CvwK/Az8DPxM/Ez8TvxO/E78TvxQ/FD8kPyQ/JL8kvyS/JL8lPyU/NT81PzW/Nb81vzW/Nj82P0Y/Rj9Gv0a/Rr9Gv0c/RzDxQPFA8cDxwPHA8cDyQPJBAkECQQLBAsECwQLBA0EDQRNBE0ETwRPBE8ETwRRBFEEkQSRBJMEkwSTBJMElQSVBNUE1QTXBNcE1wTXBNkE2QUZBRkFGwUbBRsFGwUdBR0DxQPFA8cDxwPHA8cDyQPJBAkECQQLBAsECwQLBA0EDQRNBE0ETwRPBE8ETwRRBFEEkQSRBJMEkwSTBJMElQSVBNUE1QTXBNcE1wTXBNkE2QUZBRkFGwUbBRsFGwUdBR0LxQvFC8cLxwvHC8cLyQvJDAkMCQwLDAsMCwwLDA0MDQxNDE0MTwxPDE8MTwxRDFEMkQyRDJMMkwyTDJMMlQyVDNUM1QzXDNcM1wzXDNkM2Q0ZDRkNGw0bDRsNGw0dDR0LxQvFC8cLxwvHC8cLyQvJDAkMCQwLDAsMCwwLDA0MDQxNDE0MTwxPDE8MTwxRDFEMkQyRDJMMkwyTDJMMlQyVDNUM1QzXDNcM1wzXDNkM2Q0ZDRkNGw0bDRsNGw0dDR0\"},\"tv.on\":1,\"tv.muted\":0,\"tv.v\":35}",
+      "why": "lumilang/examples/ha_widgets_nowplaying/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_readings",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_readings/ha_widgets_readings.lumi.json",
+      "state": "{\"humid.on\":0,\"humid.state\":\"48 %\",\"window.on\":1,\"window.state\":\"Open\",\"washer.on\":0,\"washer.state\":\"Cotton 40\",\"mode.on\":0,\"mode.state\":\"Home\",\"target.on\":0,\"target.state\":\"45 %\",\"wake.on\":0,\"wake.state\":\"20 min\",\"weather.on\":1,\"weather.state\":\"Sunny 18 °C\",\"sun.on\":1,\"sun.state\":\"Sets 20:41\",\"oven.on\":0,\"oven.state\":\"4:32 left\",\"anna.on\":1,\"anna.state\":\"Home\",\"alarm.on\":1,\"alarm.state\":\"Armed home\",\"porch.picture\":{\"data\":\"GRIAAEAAMACAAAAAeVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceVx5XHlceWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWR5ZHlkeWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZZJlkmWSZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbJlsmWyZbLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLlsuWy5bLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl0uXS5dLl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XTZdNl02XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV62XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82XzZfNl82Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8JXoleiV6JXoleiV6JXoleiV6JXoleiV6JXr5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+XwleiV6JXoleiV6JXoleiV6JXoleiV6JXolevl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5fPl8+Xz5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmEJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXr5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hPmE+YT5hBmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUleiV6JXoleiV6JXoleiV6JXoleiV6JXolehmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhSV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6GYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXoZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmFGYUZhRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0leiV6JXoleiV6JXoleiV6JXoleiV6JXolehmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNGY0ZjRmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jSV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6OY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXo5jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY0leiV6JXoleiV6JXoleiV6JXoleiV6JXolejmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNOY05jTmNZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6h0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXqHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0QleiV6JXoleiV6JXoleiV6JXoleiV6JXolesdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6x0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdEJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXrnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MleiV6JXoleiV6JXoleiV6JXoleiV6JXolegdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdEB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQyV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6J0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXonRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQydEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0QleiV6JXoleiV6JXoleiV6JXoleiV6JXolekdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDR0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6Z0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXqHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0QleiV6JXoleiV6JXoleiV6JXoleiV6JXoleodE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRCV6JXoleiV6JXoleiV6JXoleiV6JXoleiV6x0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEJXoleiV6JXoleiV6JXoleiV6JXoleiV6JXrHQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0QHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50MnRGdEh0TnQwdER0SHRMdDB0RHRGdEx0PnQydEZ0SnROdDJ0RHRIdEx0MHREdEh0THQwdEJ0RnRKdE50NHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHREdEZ0THQ+dDJ0RnRKdE50MnREdEh0THQwdER0SHRMdDB0QnRGdEp0TnQydEZ0SHROdDB0RHRIdEx0MHRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydER0SHRMdDB0RHRIdEx0MHRCdEZ0SnROdDJ0RnRIdE50MHREdEh0THQwdER0RnRMdD50MnRGdEp0TnQydE\"},\"map.picture\":{\"data\":\"GRIAADAAJABgAAAAW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vv6DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg5W+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vv6DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg5W+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vv6DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg56DnoOeg5W+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b7+g5W+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vvW+9b71vv6Dlb71vv\"}}",
+      "why": "lumilang/examples/ha_widgets_readings/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
       "id": "example-ha_widgets_settings",
@@ -739,6 +703,42 @@
       "doc": "lumilang/examples/ha_widgets_settings/ha_widgets_settings.lumi.json",
       "state": "{\"panel.light\":80,\"panel.dark\":1,\"panel.home_s\":120,\"panel.screen\":\"Hall panel\",\"panel.address\":\"192.168.1.40\",\"panel.armed\":0}",
       "why": "lumilang/examples/ha_widgets_settings/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_sliders",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_sliders/ha_widgets_sliders.lumi.json",
+      "state": "{\"coffee.on\":0,\"guests.on\":1,\"hall.on\":1,\"fan.on\":0,\"kitchen.v\":64,\"bedfan.v\":50,\"garage.v\":30,\"office.v\":45,\"target.v\":45,\"wake.v\":20}",
+      "why": "lumilang/examples/ha_widgets_sliders/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_tall",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_tall/ha_widgets_tall.lumi.json",
+      "state": "{\"living.v\":21.5,\"living.mode\":1,\"living.state\":\"Heating\",\"blind.v\":60,\"blind.t\":45,\"blind.on\":0,\"awning.v\":30,\"awning.t\":50}",
+      "why": "lumilang/examples/ha_widgets_tall/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "example-ha_widgets_weather",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/ha_widgets_weather/ha_widgets_weather.lumi.json",
+      "state": "{\"here.v\":18,\"here.state\":\"Partly cloudy\",\"here.days\":[\"Today\",\"Tue\",\"Wed\",\"Thu\"],\"here.glyphs\":[\"mdi:weather-partly-cloudy\",\"mdi:weather-rainy\",\"mdi:weather-sunny\",\"mdi:weather-partly-cloudy\"],\"here.ranges\":[\"18° 9°\",\"14° 8°\",\"21° 11°\",\"19° 10°\"],\"wx.v\":18,\"wx.state\":\"Partly cloudy, feels like 16 °C\",\"wx.hours\":[\"13:00\",\"14:00\",\"15:00\",\"16:00\",\"17:00\",\"18:00\"],\"wx.hour_glyphs\":[\"mdi:weather-partly-cloudy\",\"mdi:weather-partly-cloudy\",\"mdi:weather-sunny\",\"mdi:weather-sunny\",\"mdi:weather-partly-cloudy\",\"mdi:weather-night\"],\"wx.hour_temps\":[\"18°\",\"19°\",\"19°\",\"18°\",\"16°\",\"14°\"],\"wx.days\":[\"Today\",\"Tue\",\"Wed\",\"Thu\",\"Fri\"],\"wx.glyphs\":[\"mdi:weather-partly-cloudy\",\"mdi:weather-rainy\",\"mdi:weather-sunny\",\"mdi:weather-partly-cloudy\",\"mdi:weather-rainy\"],\"wx.lows\":[\"9°\",\"8°\",\"11°\",\"10°\",\"7°\"],\"wx.highs\":[\"18°\",\"14°\",\"21°\",\"19°\",\"16°\"],\"wx.lo\":[9,8,11,10,7],\"wx.hi\":[18,14,21,19,16]}",
+      "why": "lumilang/examples/ha_widgets_weather/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     }
   ]
 }

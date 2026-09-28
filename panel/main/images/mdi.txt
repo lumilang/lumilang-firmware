@@ -182,3 +182,11 @@ bell
 bell-off
 timer-outline
 calendar
+# image, select and number, and the header bar's zone, text, event and date (HA's defaults)
+image
+format-list-bulleted
+ray-vertex
+map-marker-radius
+form-textbox
+eye-check
+calendar-clock
