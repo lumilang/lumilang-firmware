@@ -704,7 +704,9 @@ int32_t lv_anim_path_bounce(const lv_anim_t *a) { (void) a; return 0; }
 void lv_anim_set_path_cb(lv_anim_t *a, lv_anim_path_cb_t path_cb) { (void) a; (void) path_cb; }
 bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) exec_cb; return false; }
 lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) exec_cb; return NULL; }
-uint32_t lv_tick_get(void) { return 0; }
+static uint32_t s_mock_tick;
+uint32_t lv_tick_get(void) { return s_mock_tick; }
+void lvmock_tick(uint32_t ms) { s_mock_tick = ms; }
 void lv_anim_set_delay(lv_anim_t *a, uint32_t delay) { (void) a; (void) delay; }
 void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n) { (void) a; (void) n; }
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d) { memset(d, 0, sizeof *d); }
@@ -1144,3 +1146,32 @@ void lv_mock_refr(void)
 lv_display_t *lv_obj_get_display(const lv_obj_t *o) { return o ? lv_display_get_default() : NULL; }
 void lv_display_send_event(lv_display_t *d, lv_event_code_t code, void *param) { (void) d; (void) code; (void) param; }
 int32_t lv_cubic_bezier(int32_t x, int32_t x1, int32_t y1, int32_t x2, int32_t y2) { (void) x1; (void) y1; (void) x2; (void) y2; return x; }
+
+/* @req UI-66 - lumilang_trigger.inc's reads and its one timer. The mock keeps no
+ * style values and runs no timers: a play's frames are the real harness's. */
+lv_style_value_t lv_obj_get_style_prop(const lv_obj_t *o, lv_part_t part, lv_style_prop_t p)
+{
+    (void) o; (void) part; (void) p;
+    lv_style_value_t v = { .num = 0 };
+    return v;
+}
+
+bool lv_obj_remove_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_selector_t s)
+{
+    (void) o; (void) p; (void) s;
+    return false;
+}
+
+static int s_mock_timer;
+lv_timer_t *lv_timer_create(lv_timer_cb_t cb, uint32_t period, void *user_data)
+{
+    (void) cb; (void) period; (void) user_data;
+    return (lv_timer_t *) &s_mock_timer;
+}
+void lv_timer_pause(lv_timer_t *t) { (void) t; }
+void lv_timer_resume(lv_timer_t *t) { (void) t; }
+void lv_obj_set_style_transform_pivot_x(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+void lv_obj_set_style_transform_pivot_y(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
+void lv_image_set_scale(lv_obj_t *o, uint32_t zoom) { (void) o; (void) zoom; }
+void lv_image_set_rotation(lv_obj_t *o, int32_t angle) { (void) o; (void) angle; }
+int32_t lv_image_get_rotation(lv_obj_t *o) { (void) o; return 0; }

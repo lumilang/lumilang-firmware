@@ -78,6 +78,8 @@ int  lvmock_scroll_limit(int i);
  * LVMOCK_POOL_TOTAL and 256 - the second a round number, see the header
  * above. Resets used and max_used. */
 void   lvmock_pool(size_t total, size_t per_widget);
+/* lv_tick_get()'s answer from now on; 0 until set. @req UI-66 */
+void   lvmock_tick(uint32_t ms);
 size_t lvmock_obj_bytes(void);
 
 /* The high-water mark of used since the last lvmock_pool() or lvmock_reset_

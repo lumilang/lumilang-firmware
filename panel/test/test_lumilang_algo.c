@@ -1063,6 +1063,31 @@ static void a_refusal_that_cannot_be_undone_says_so(void)
 
 /* Nothing changed, so nothing is built. The geometry and the density are part
  * of the comparison because they are not properties of the document. */
+int32_t lumilang_trig_debug(bool *building);
+
+/* @req UI-66 - a refused replacement leaves the screen's animation memory, and
+ * no build open: the loop on the glass goes on from where it was. */
+static void a_refused_redraw_keeps_the_animation(void)
+{
+    static const char *PULSE = "{\"lumilang\":1,\"id\":\"p\",\"root\":{\"type\":\"box\",\"width\":40,\"height\":40,"
+        "\"animate\":[{\"while\":true,\"property\":\"opacity\",\"to\":40,\"duration\":400}]}}";
+    lumilang_report_t rep;
+    bool building;
+    world(480, 320, 150, "rect");
+    lvmock_free_measured();
+    lvmock_tick(100);
+    ok_eq(lumilang_render(PULSE, NULL, &rep), ESP_OK, "a pulsing box");
+    ok_eq(lumilang_trig_debug(&building), 100, "its loop counts from the tick it was built at");
+    lvmock_tick(500);
+    lumilang_set_max_nodes(301);
+    ok_eq(lumilang_render(column_of(300, "{\"type\":\"slider\"}"), NULL, &rep), ESP_ERR_NO_MEM, "a replacement that fits no pool");
+    lumilang_set_max_nodes(0);
+    ok_eq(lumilang_trig_debug(&building), 100, "is refused, and the loop still counts from 100, not from the refusal");
+    ok(!building, "and no build is left open");
+    lvmock_tick(0);
+    lumilang_render(DOC_A, NULL, &rep);   /* a document with no `animate`: its memory goes, for the heap checks after */
+}
+
 static void an_unchanged_document_is_not_rebuilt(void)
 {
     lumilang_report_t rep;
@@ -1756,6 +1781,7 @@ int main(void)
     the_first_render_builds_beside_what_it_replaces();
     a_redraw_deletes_first();
     a_refused_redraw_puts_the_previous_document_back();
+    a_refused_redraw_keeps_the_animation();
     a_refusal_that_cannot_be_undone_says_so();
     an_unchanged_document_is_not_rebuilt();
     a_geometry_only_points_expr_moves_when_its_box_is_resized();

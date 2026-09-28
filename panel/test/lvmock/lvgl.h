@@ -106,7 +106,7 @@ typedef struct {
     void *var;
     lv_anim_exec_xcb_t exec_cb;
     int32_t start_value, end_value, current_value;
-    uint32_t duration;
+    int32_t duration, act_time;   /* act_time: lumilang_trigger.inc reads a path at a time of its own */
     bool early_apply;
 } lv_anim_t;
 
@@ -237,6 +237,13 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_STYLE_OUTLINE_COLOR 11
 #define LV_STYLE_SHADOW_COLOR  12
 #define LV_STYLE_IMAGE_RECOLOR 13
+/* lumilang_trigger.inc's fade: a part's own opacity. @req UI-66 */
+#define LV_STYLE_TEXT_OPA      14
+#define LV_STYLE_IMAGE_OPA     15
+#define LV_STYLE_TRANSFORM_SCALE_X  16
+#define LV_STYLE_TRANSFORM_SCALE_Y  17
+#define LV_STYLE_TRANSFORM_ROTATION 18
+#define LV_SCALE_NONE          256
 
 #define LV_PART_MAIN        0x000000u
 #define LV_PART_SCROLLBAR   0x010000u
@@ -305,6 +312,21 @@ lv_obj_t *lv_layer_sys(void);
 void lv_refr_now(lv_display_t *d);
 /* `mix` of c1 to 255-`mix` of c2, per channel, as LVGL's own does. */
 lv_color_t lv_color_mix(lv_color_t c1, lv_color_t c2, uint8_t mix);
+lv_style_value_t lv_obj_get_style_prop(const lv_obj_t *o, lv_part_t part, lv_style_prop_t p);
+bool lv_obj_remove_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_selector_t s);
+
+/* lumilang_trigger.inc's one timer: created, paused and resumed, never fired here. @req UI-66 */
+typedef struct lv_timer_t lv_timer_t;
+typedef void (*lv_timer_cb_t)(lv_timer_t *t);
+#define LV_DEF_REFR_PERIOD 33
+lv_timer_t *lv_timer_create(lv_timer_cb_t cb, uint32_t period, void *user_data);
+void lv_timer_pause(lv_timer_t *t);
+void lv_timer_resume(lv_timer_t *t);
+void lv_obj_set_style_transform_pivot_x(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_obj_set_style_transform_pivot_y(lv_obj_t *o, int32_t v, lv_style_selector_t s);
+void lv_image_set_scale(lv_obj_t *o, uint32_t zoom);
+void lv_image_set_rotation(lv_obj_t *o, int32_t angle);
+int32_t lv_image_get_rotation(lv_obj_t *o);
 int32_t    lv_pct(int32_t x);
 
 void lv_mem_monitor(lv_mem_monitor_t *m);
@@ -667,5 +689,6 @@ lv_obj_t *lv_image_create(lv_obj_t *parent);
 void lv_image_set_src(lv_obj_t *o, const void *src);
 const void *lv_image_get_src(lv_obj_t *o);
 #define lv_image_set_inner_align(o, align) ((void) (o), (void) (align))
+#define lv_image_get_inner_align(o) ((void) (o), LV_IMAGE_ALIGN_CONTAIN)
 #define lv_image_cache_drop(src) ((void) (src))
 void lv_obj_set_style_image_recolor(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);

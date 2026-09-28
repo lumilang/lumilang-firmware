@@ -222,6 +222,21 @@ WORD = re.compile(r"^(\$|_|[a-z][a-z0-9_]*)$")
 OUT = ROOT / "panel" / "main" / "generated"
 
 # ---------------------------------------------------------------- collection
+def word_room(words, keys, vals):
+    """The word, key and value ids are uint8_t; past 255 lumilang_word_by_len would wrap to 0.
+    A refusal, not an assert, so `python3 -O` cannot strip it."""
+    if len(words) > 255 or len(keys) + 2 > 255 or len(vals) + 5 > 255:
+        sys.exit("lumilanggen: %d words, %d keys, %d values - the uint8_t word, key and value ids "
+                 "hold 255, 253 and 250. Widen them before the format grows." % (len(words), len(keys), len(vals)))
+
+
+def vocab_room(vocabs):
+    """lumilang_word_voc has one bit per vocabulary, 1..63; past that a word would resolve as free text."""
+    if len(vocabs) > 63:
+        sys.exit("lumilanggen: %d vocabularies, and lumilang_word_voc has 63 bits. Reuse an "
+                 "existing enum, or widen the mask." % len(vocabs))
+
+
 def collect(schema):
     keys = collections.OrderedDict()      # property name -> where first seen
     vals = collections.OrderedDict()      # closed string value -> where
@@ -295,7 +310,7 @@ def collect(schema):
                      "the parser will read that syntax as free text without "
                      "saying so." % (pat, pats[pat]))
 
-    # Which of the 17 vocabularies a key draws on, and which pattern classes
+    # Which vocabulary a key draws on, and which pattern classes
     # it admits. The vocabulary index keeps a value word from resolving under
     # a key that does not admit it - `{"width": "accent"}` is free text, not a
     # colour - which is the discrimination the per-key scanners used to do.
@@ -534,7 +549,7 @@ int lumilang_value_id(int key, const char *p, unsigned len)
     if (key <= LUMIK_UNKNOWN || key >= LUMIK__COUNT || !len) return LUMIVV_FREE;
     unsigned voc = lumilang_voc_of_key[key];
     int w = voc ? word_of(p, len) : -1;
-    if (w < 0 || !(lumilang_word_voc[w] & (1u << voc))) return LUMIVV_FREE;
+    if (w < 0 || !(lumilang_word_voc[w] & (1ull << voc))) return LUMIVV_FREE;
     return lumilang_word_val[w];
 }
 """
@@ -569,8 +584,7 @@ def emit_words(keys, vals, keyvoc, keycls, wordvoc):
     name is a C string and every table indexes the pool instead of pointing."""
     words = sorted(set(keys) | set(vals), key=lambda w: (len(w.encode()), w.encode()))
     longest = len(words[-1].encode())
-    assert len(words) < 256 and len(keys) + 2 < 256 and len(vals) + 5 < 256, \
-        "the word, key and value ids no longer fit the uint8_t tables"
+    word_room(words, keys, vals)
     at, off = {}, []
     pool = ""
     for n, w in enumerate(words):
@@ -602,8 +616,8 @@ def emit_words(keys, vals, keyvoc, keycls, wordvoc):
     L += ["};", "", "static const uint8_t lumilang_word_val[N_WORDS] = {"]
     L += ["    %s," % val_of.get(w, "LUMIVV_FREE") for w in words]
     L += ["};", "", "/* The vocabularies that admit each word as a value, one bit each. */",
-          "static const uint32_t lumilang_word_voc[N_WORDS] = {"]
-    L += ["    0x%08xu,   /* %s */" % (wordvoc.get(w, 0), w) for w in words]
+          "static const uint64_t lumilang_word_voc[N_WORDS] = {"]
+    L += ["    0x%016xull,   /* %s */" % (wordvoc.get(w, 0), w) for w in words]
     L += ["};", ""] + key_tables(keys, vals, keyvoc, keycls, at, key_of, val_of)
     L.append(WORDS_LOOKUP_C)
     return "\n".join(L)
@@ -769,6 +783,7 @@ def build(schema, names):
     """Everything names.json and the schema decide, as {filename: text}.
     Writes nothing."""
     keys, vals, pats, vocabs, keyvoc, keycls, wordvoc, bare_int = collect(schema)
+    vocab_room(vocabs)
     keys, vals = ordered(names, keys, "keys"), ordered(names, vals, "values")
     files = {"lumilang_ids.h": emit_ids(keys, vals, pats, vocabs),
              "lumilang_words.c": emit_words(keys, vals, keyvoc, keycls, wordvoc),
@@ -790,6 +805,17 @@ def do_check(out, files):
         if p.name not in files:
             stale.append(p.name + " (no longer generated)")
     return stale
+
+
+def selftest_word_room(want):
+    """255 words fit the uint8_t ids; 256 are refused by a clean exit, not an assert -O strips."""
+    for n in (255, 256):
+        try:
+            word_room([f"w{i}" for i in range(n)], [], [])
+            refused = False
+        except SystemExit:
+            refused = True
+        want(refused == (n > 255), "%d words %s" % (n, "are refused, cleanly" if n > 255 else "fit"))
 
 
 def selftest():
@@ -825,6 +851,7 @@ def selftest():
                      + r.stdout + r.stderr)
         names = sorted(p.name for p in d.glob("*"))
         want(len(names) == 4, "a generated tree has %d files" % len(names))
+        selftest_word_room(want)
 
         before = digest(d)
         rc, out = check(d)
