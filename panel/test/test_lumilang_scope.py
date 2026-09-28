@@ -55,7 +55,7 @@ def copies_numbered(rows):
     for r in rows[1:]:
         if r[0] == "C":
             copies.setdefault((r[1], r[3]), []).append(r[2])
-    ok = all(sorted(v) == list(range(t)) * (len(v) // t) for (_, t), v in copies.items() if t)
+    ok = all(sorted(v) == sorted(list(range(t)) * (len(v) // t)) for (_, t), v in copies.items() if t)
     return ok, sum(len(v) for v in copies.values())
 
 

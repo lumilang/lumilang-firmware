@@ -49,8 +49,9 @@ def sources(test_c):
     ]
 
 
-def run(name, doc, env=None):
-    """Build `name`.c with the panel and run it; `env` overlays the child's."""
+def run(name, doc, env=None, cflags=()):
+    """Build `name`.c with the panel and run it; `env` overlays the child's,
+    `cflags` are added to the compile line."""
     args = sys.argv[1:]
     if "-h" in args or "--help" in args:
         print(doc)
@@ -64,7 +65,7 @@ def run(name, doc, env=None):
         return 0
 
     out = Path(tempfile.mkdtemp(prefix=f"{name}-")) / name
-    cmd = [harness.CC, *WARN, "-O1", "-o", str(out)]
+    cmd = [harness.CC, *WARN, *cflags, "-O1", "-o", str(out)]
     cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{harness.lwjson_dir()}", f"-I{harness.mdi_dir()}"]
     cmd += [str(s) for s in srcs] + ["-lm"]
     build = subprocess.run(cmd)
