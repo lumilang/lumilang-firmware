@@ -1,0 +1,34 @@
+{
+ "lumilang": 1,
+ "id": "light-brightness",
+ "root": {
+  "type": "col",
+  "children": [
+   {
+    "type": "label",
+    "id": "ob_title",
+    "text": "Living room"
+   },
+   {
+    "type": "box",
+    "id": "ob_spacer",
+    "width": 200,
+    "height": 260
+   },
+   {
+    "type": "label",
+    "id": "ob_label",
+    "text": "Brightness"
+   },
+   {
+    "type": "button",
+    "id": "ob_button",
+    "text": "Apply",
+    "on": {
+     "tap": "light.apply"
+    }
+   }
+  ],
+  "height": 240
+ }
+}

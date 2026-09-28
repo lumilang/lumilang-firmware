@@ -1,0 +1,19 @@
+# lumilangdump - the tree dump's internal layout judgements (UI-65)
+
+Internal tooling, outside the lumilang/ and panel/ products. `lumilangdump.c` sets
+`lumilang_dump_extra_fn` (panel/main/lumilang_dump.h) from a constructor, so every
+non-template node of the shipped dump (`lumilang/TREEDUMP.md`: `@@W`/`@@TW`, and
+`--dump`'s JSON) gains these keys - each omitted where it does not apply:
+
+| key | meaning |
+|---|---|
+| `clip` | `[dx, dy]` px the node's box exceeds its parent's (0 inside a scrollable parent) |
+| `starved` | a `fill` axis (flex_grow > 0) resolved to 0 px |
+| `off` | part of the box is outside the panel (not inside a scrollable ancestor) |
+| `grab` | `[x, y, w, h]`: the box a press actually lands in, grown by `zone.pad` |
+| `glyph_gap` | the text's characters the owning label's font cannot draw |
+
+Linked by: the QEMU image and bench images (`CONFIG_PANEL_DEBUG_DUMP`), the
+host harness and render_harness with `--lumilangdump`, and render-debug.wasm
+(`wasmsim.py build --debug`; CI artifact `websim-debug`, never published).
+`python3 tools/lumilangdump/test_lumilangdump.py` holds UI-65's accepts.

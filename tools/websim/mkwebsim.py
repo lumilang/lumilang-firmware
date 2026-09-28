@@ -159,15 +159,15 @@ def build_meter(dest):
     return len(data)
 
 
-def build_wasm(rebuild=True, depth=None):
+def build_wasm(rebuild=True, depth=None, debug=False):
     """The real module, or - with `depth` - the full-colour-depth reference
     twin docs/'s comparison toggle loads (docs/src/lib/lumilang.js's
     REF32_WASM_URL). Same build, same stripping, a different LV_COLOR_DEPTH
     (wasmsim.build_module()'s own `depth` argument)."""
     import wasmsim
     if rebuild:
-        wasmsim.build_module(mapfile=False, depth=depth)
-    suffix = wasmsim.harness.depth_suffix(depth)
+        wasmsim.build_module(mapfile=False, depth=depth, debug=debug)
+    suffix = wasmsim.harness.depth_suffix(depth) + ("-debug" if debug else "")
     src = wasmsim.BUILD / f"render{suffix}.wasm"
     if not src.exists():
         raise SystemExit(f"no module at {src} - drop --no-build, or run "
@@ -275,6 +275,10 @@ def main():
     wasm = build_wasm(rebuild=not args.no_build)
     shutil.copy2(wasm, out / "render.wasm")
     meter_bytes = build_meter(out / "render.meter.wasm")
+    # Beside the site, never in it: pages copies OUT only (UI-65).
+    debug = out.parent / f"{out.name}-debug"
+    debug.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(build_wasm(rebuild=True, debug=True), debug / "render-debug.wasm")
     for name in ("index.html", "sim.js", "wasi.js"):
         shutil.copy2(HERE / name, out / name)
 
