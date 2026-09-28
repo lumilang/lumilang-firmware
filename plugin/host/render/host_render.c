@@ -540,6 +540,8 @@ typedef struct {
     int same_doc;
     const char *scrolls[8];
     int n_scrolls;
+    const char *xforms[8];   /* rotbench only, native builds - see bench_arg() */
+    int n_xforms, redraw;
     int touch_have, touch_x, touch_y, touch_down;
     int dpi, ticks, want_tree;
     int tick_ms;
@@ -688,6 +690,132 @@ static int parse_touch_arg(int argc, char **argv, int *i, render_opts_t *o)
     return 0;
 }
 
+/* ---- panel/test/lvglcmp/rotbench.py's two flags. The native harness
+ * only: render.wasm (tools/wasmsim, which the docs site serves) is built with
+ * __WASMSIM__ and gets the no-op stubs below, so no shipped build carries
+ * them - and --resume, a wasm-only path, never meets them.
+ * --xform ID=KIND:MS[:SCALE%] has LVGL, not the document, turn every node
+ * whose id starts ID for ever: the buffer arm beside a document that turns
+ * the same shape by its points. --redraw counts what LVGL asked to flush. */
+#ifndef __WASMSIM__
+static uint64_t s_flushed_px;
+static uint32_t s_flushes;
+
+static void flush_counted(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
+{
+    s_flushed_px += (uint64_t) lv_area_get_size(area);
+    s_flushes++;
+    flush_cb(disp, area, px);
+}
+
+static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
+{
+    if (strcmp(argv[*i], "--redraw") == 0) return o->redraw = 1;
+    if (strcmp(argv[*i], "--xform") != 0 || *i + 1 >= argc) return 0;
+    if (o->n_xforms == (int) (sizeof o->xforms / sizeof o->xforms[0])) return 0;
+    o->xforms[o->n_xforms++] = argv[++*i];
+    return 1;
+}
+
+/* A bad --xform is the caller's mistake: say which, and stop (2 usage, 3 no node). */
+static void __attribute__((noreturn)) bench_die(int code, const char *why, const char *what)
+{
+    fprintf(stderr, "--xform: %s: %s\n", why, what);
+    exit(code);
+}
+
+static void xf_rot(void *obj, int32_t v)      { lv_obj_set_style_transform_rotation(obj, v, 0); }
+static void xf_scale(void *obj, int32_t v)    { lv_obj_set_style_transform_scale(obj, v, 0); }
+static void xf_imgrot(void *obj, int32_t v)   { lv_image_set_rotation(obj, v); }
+static void xf_imgscale(void *obj, int32_t v) { lv_image_set_scale(obj, (uint32_t) v); }
+
+typedef struct {
+    const char *kind;
+    lv_anim_exec_xcb_t set;
+    bool turn, img;   /* a full turn, else an icon swap's scale dip; lv_image's own, else a layer */
+} xform_kind_t;
+
+static const xform_kind_t XFORM_KINDS[] = {
+    { "rot",      xf_rot,      true,  false },
+    { "scale",    xf_scale,    false, false },
+    { "imgrot",   xf_imgrot,   true,  true  },
+    { "imgscale", xf_imgscale, false, true  },
+};
+
+static const xform_kind_t *xform_kind(const char *kind)
+{
+    for (size_t k = 0; k < sizeof XFORM_KINDS / sizeof XFORM_KINDS[0]; k++)
+        if (strcmp(XFORM_KINDS[k].kind, kind) == 0) return &XFORM_KINDS[k];
+    bench_die(2, "KIND is rot, scale, imgrot or imgscale, not", kind);
+}
+
+static void xform_start(lv_obj_t *obj, const xform_kind_t *x, int ms, int pct)
+{
+    if (x->img && !lv_obj_check_type(obj, &lv_image_class))
+        bench_die(2, "only an image node has lv_image's own transform", x->kind);
+    if (!x->img) {
+        lv_obj_set_style_transform_pivot_x(obj, lv_pct(50), 0);
+        lv_obj_set_style_transform_pivot_y(obj, lv_pct(50), 0);
+        /* a turn at a size the face lacks: the same layer, drawn scaled */
+        if (x->turn && pct != 100) lv_obj_set_style_transform_scale(obj, 256 * pct / 100, 0);
+    }
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, obj);
+    lv_anim_set_exec_cb(&a, x->set);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    if (x->turn) {
+        lv_anim_set_values(&a, 0, 3600);
+        lv_anim_set_duration(&a, (uint32_t) ms);
+    } else {   /* an icon swap's dip: 100% -> 92% and back */
+        int32_t full = x->img ? (int32_t) lv_image_get_scale(obj) : 256;
+        lv_anim_set_values(&a, full, full * 92 / 100);
+        lv_anim_set_duration(&a, (uint32_t) ms / 2);
+        lv_anim_set_reverse_duration(&a, (uint32_t) ms / 2);
+    }
+    lv_anim_set_path_cb(&a, x->turn ? lv_anim_path_linear : lv_anim_path_ease_in_out);
+    lv_anim_start(&a);
+}
+
+static int xform_walk(lv_obj_t *node, const char *stem, const xform_kind_t *x, int ms, int pct)
+{
+    const char *name = lv_obj_get_user_data(node);
+    int turned = name && strncmp(name, stem, strlen(stem)) == 0;
+    if (turned) xform_start(node, x, ms, pct);
+    uint32_t kids = lv_obj_get_child_count(node);
+    for (uint32_t c = 0; c < kids; c++)
+        turned += xform_walk(lv_obj_get_child(node, (int32_t) c), stem, x, ms, pct);
+    return turned;
+}
+
+static void bench_setup(const render_opts_t *o)
+{
+    s_flushed_px = 0;
+    s_flushes = 0;
+    if (o->redraw) lv_display_set_flush_cb(s_disp, flush_counted);
+    for (int k = 0; k < o->n_xforms; k++) {
+        char stem[64], kind[16];
+        int ms = 0, pct = 100;
+        int got = sscanf(o->xforms[k], "%63[^=]=%15[^:]:%d:%d", stem, kind, &ms, &pct);
+        if (got < 3 || ms <= 0 || pct <= 0)
+            bench_die(2, "wants ID=KIND:MS[:SCALE%], got", o->xforms[k]);
+        if (xform_walk(lv_screen_active(), stem, xform_kind(kind), ms, pct) == 0)
+            bench_die(3, "nothing has an id starting", stem);
+    }
+}
+
+static void bench_report(const render_opts_t *o)
+{
+    if (!o->redraw) return;
+    printf("@@REDRAW {\"px\":%llu,\"flushes\":%u}\n",
+           (unsigned long long) s_flushed_px, (unsigned) s_flushes);
+}
+#else
+#define bench_arg(argc, argv, i, o) 0
+#define bench_setup(o)  ((void) (o))
+#define bench_report(o) ((void) (o))
+#endif
+
 static int parse_args(int argc, char **argv, render_opts_t *o)
 {
     for (int i = 1; i < argc; i++) {
@@ -699,6 +827,7 @@ static int parse_args(int argc, char **argv, render_opts_t *o)
         if (parse_anim_arg(argc, argv, &i, o))    continue;
         if (parse_list_arg(argc, argv, &i, o))    continue;
         if (parse_touch_arg(argc, argv, &i, o))   continue;
+        if (bench_arg(argc, argv, &i, o))         continue;
         usage();
         return 2;
     }
@@ -886,6 +1015,7 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
     /* Resumed on the board's loop, the last refresh is the picture: one more draw is no board frame. */
     if (!(s_board_loop && s_resumed)) lv_refr_now(s_disp);
     mem_at("drawn");
+    bench_report(o);
     if (o->flow_state_id) {
         lv_obj_t *line = find_by_id(lv_screen_active(), o->flow_state_id);
         uint32_t phase_ms = 0, loop_ms = 0;
@@ -1026,6 +1156,7 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
     }
 
     do_scrolls(o);
+    bench_setup(o);
 
     /* @req WEB-10 - written before the tick advance below reads it: this is
      * the one sample LVGL's indev sees for the whole call, exactly as one

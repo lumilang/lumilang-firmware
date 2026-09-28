@@ -85,12 +85,18 @@ SCENARIOS = {
 }
 
 
-def ir(exe, doc, states, tick, again2, tmp):
-    """Counted Ir of one run: s0, s1 at 0 ms, s2 at `again2` ms if given, clock to `tick`."""
+def render_argv(exe, doc, state, tick):
+    """`render` drawing `doc` in `state` at SIZE and 150 dpi, clock to `tick`, no tree."""
+    return [str(exe), "--size", SIZE, "--dpi", "150", "--no-tree", "--doc", str(doc),
+            "--state", json.dumps(state), "--tick", str(tick)]
+
+
+def ir(exe, doc, states, tick, again2, tmp, extra=()):
+    """Counted Ir of one run: s0, s1 at 0 ms, s2 at `again2` ms if given, clock to `tick`,
+    `extra` appended to render's argv (rotbench.py's --xform)."""
     out = Path(tmp) / "cg.out"
-    argv = [str(exe), "--size", SIZE, "--dpi", "150", "--partial", "--board-loop", "--no-tree",
-            "--doc", str(doc), "--state", json.dumps(states[0]),
-            "--again-state", json.dumps(states[1]), "--tick", str(tick)]
+    argv = render_argv(exe, doc, states[0], tick) + [
+        "--partial", "--board-loop", "--again-state", json.dumps(states[1]), *extra]
     if again2 is not None:
         argv += ["--again2-state", json.dumps(states[2]), "--again2-ms", str(again2)]
     run = subprocess.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}",
