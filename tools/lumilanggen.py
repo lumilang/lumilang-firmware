@@ -218,7 +218,7 @@ SCHEMA = ROOT / "lumilang-tools/packages/lumilangcheck" / "lumilang.schema.json"
 NAMES = ROOT / "lumilang-tools/packages/lumilangcheck" / "names.json"
 # snake_case, the same as the names a document chooses (#905); `$` is the
 # binding sigil.
-WORD = re.compile(r"^(\$|[a-z][a-z0-9_]*)$")
+WORD = re.compile(r"^(\$|_|[a-z][a-z0-9_]*)$")
 OUT = ROOT / "panel" / "main" / "generated"
 
 # ---------------------------------------------------------------- collection
