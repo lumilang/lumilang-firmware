@@ -458,16 +458,17 @@ static void an_expr_bound_height_with_no_state_value_uses_min_both_times(void)
         "for an unresolved name in an expr-arm bound height");
 }
 
-/* A full patch table (LUMILANG_FAST_ENTRIES labels) plus one shape: a constant
- * `rotate` takes no entry and the table still patches; a bound one overflows
- * it and the document rebuilds. @req UI-50 */
-#define FAST_ENTRIES 48   /* lumilang_prop.inc's LUMILANG_FAST_ENTRIES: fewer never overflows it */
+/* A full patch table (LUMILANG_FAST_ENTRIES entries, four a label) plus one shape:
+ * a constant `rotate` takes no entry and the table still patches; a bound one
+ * overflows it and the document rebuilds. @req UI-50 @req UI-57 */
+#define FAST_ENTRIES 256   /* lumilang_prop.inc's LUMILANG_FAST_ENTRIES: fewer never overflows it */
 static bool rotate_rebuilds(const char *rotate)
 {
-    char doc[FAST_ENTRIES * 40 + 256];   /* 37 bytes a label, plus the head and the polygon */
+    static char doc[FAST_ENTRIES / 4 * 110 + 256];
     int n = snprintf(doc, sizeof doc, "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[");
-    for (int i = 0; i < FAST_ENTRIES; i++)
-        n += snprintf(doc + n, sizeof doc - (size_t) n, "{\"type\":\"label\",\"text\":{\"$\":\"t\"}},");
+    for (int i = 0; i < FAST_ENTRIES / 4; i++)
+        n += snprintf(doc + n, sizeof doc - (size_t) n, "{\"type\":\"label\",\"text\":{\"$\":\"t\"},\"hidden\":{\"$\":\"z\"},"
+                      "\"width\":{\"$\":\"w\"},\"height\":{\"$\":\"w\"}},");
     snprintf(doc + n, sizeof doc - (size_t) n,
              "{\"type\":\"polygon\",\"width\":40,\"height\":40,\"points\":[[50,10],[90,50],[50,90]],"
              "\"rotate\":%s}]}}", rotate);
