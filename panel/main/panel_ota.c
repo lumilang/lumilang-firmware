@@ -10,6 +10,8 @@
  * only a version it is not running. A new slot is on probation until
  * panel_ota_confirm(); otherwise the next boot returns to the one that worked.
  */
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cJSON.h"
@@ -24,6 +26,9 @@
 #include "freertos/task.h"
 #include "nvs.h"
 #include "sdkconfig.h"
+#ifdef CONFIG_SECURE_SIGNED_ON_UPDATE
+#include "esp_secure_boot.h"
+#endif
 
 #include "panel.h"
 #include "store_url.h"
@@ -136,6 +141,40 @@ static void refuse(const char *version, const char *why)
     ESP_LOGW(TAG, "%s refused: %s - the running image and boot slot are untouched",
              version, why);
     report(0, why);
+}
+
+/* @req OTA-2 - the first 8 bytes of the digest IDF checks updates against, as hex. */
+const char *panel_ota_key(void)
+{
+#ifdef CONFIG_SECURE_SIGNED_ON_UPDATE
+    static char key[17];
+    esp_image_sig_public_key_digests_t d;
+    if (!key[0] && esp_secure_boot_get_signature_blocks_for_running_app(true, &d) == ESP_OK) {
+        for (int i = 0; i < 8; i++) {
+            snprintf(key + 2 * i, 3, "%02x", d.key_digests[0][i]);
+        }
+    }
+    return key[0] ? key : NULL;
+#else
+    return NULL;
+#endif
+}
+
+/* The url of the manifest's image for this panel's key, NULL if it names none. */
+static const char *manifest_pick(const cJSON *j, const char *fallback)
+{
+    const char *d[4], *u[4];
+    int n = 0;
+    const cJSON *e;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItem(j, "images")) {
+        if (n == 4) {
+            break;
+        }
+        d[n] = cJSON_GetStringValue(cJSON_GetObjectItem(e, "digest"));
+        u[n] = cJSON_GetStringValue(cJSON_GetObjectItem(e, "url"));
+        n++;
+    }
+    return store_pick_url(panel_ota_key(), n, d, u, fallback);
 }
 
 const char *panel_ota_running_version(void)
@@ -282,6 +321,67 @@ static void resolve(const char *base, const char *url, char *out, size_t n)
     strlcat(out, url, n);
 }
 
+/* Whether a parsed manifest names an image for this device; fills `version` and `bin` when it does. */
+static bool manifest_accept(const char *url, const cJSON *j, char *version, size_t vn,
+                            char *bin, size_t bn)
+{
+    cJSON *v = cJSON_GetObjectItem(j, "version");
+    cJSON *u = cJSON_GetObjectItem(j, "url");
+    /* Which application this image is. The store publishes a
+     * channel per composed set, all of them one directory apart in
+     * one catalogue, so "followed the wrong channel" is a mistake
+     * a person can now make - and its cost would be a panel
+     * running a different program that boots, marks itself valid
+     * and is not what anybody meant by installing a plugin. A
+     * manifest that names no application is accepted: that is
+     * every manifest published before this field existed. */
+    cJSON *app = cJSON_GetObjectItem(j, "app");
+    const esp_app_desc_t *me = esp_app_get_description();
+    /* esp_https_ota checks format, not chip: a wrong-chip image would be written, then refused silently at boot. */
+    cJSON *tgt = cJSON_GetObjectItem(j, "target");
+    if (cJSON_IsString(app)
+        && !store_app_ok(app->valuestring,
+                         me ? me->project_name : NULL)) {
+        ESP_LOGW(TAG, "%s publishes '%s' and this device runs "
+                      "'%s' - not installing it. Following a "
+                      "channel does not mean becoming a different "
+                      "application.",
+                 url, app->valuestring,
+                 me ? me->project_name : "?");
+    } else if (cJSON_IsString(tgt)
+               && !store_target_ok(tgt->valuestring,
+                                   PANEL_TARGET)) {
+        ESP_LOGW(TAG, "%s publishes an image for '%s' and this "
+                      "device is '%s' - not installing it. That "
+                      "image would be downloaded, written, and "
+                      "then refused by the bootloader on the next "
+                      "boot without this device ever running it "
+                      "or saying why; refusing it here instead.",
+                 url, tgt->valuestring, PANEL_TARGET ? PANEL_TARGET : "?");
+    } else if (cJSON_IsString(v) && cJSON_IsString(u)) {
+        const char *pick = manifest_pick(j, u->valuestring);
+        if (pick) {
+            strlcpy(version, v->valuestring, vn);
+            resolve(url, pick, bin, bn);
+            return true;
+        }
+        ESP_LOGW(TAG, "%s names no image signed by this panel's key %s "
+                      "- not installing", url, panel_ota_key());
+    }
+    return false;
+}
+
+/* Up to cap-1 bytes of the response, NUL-terminated; the byte count. */
+static int read_body(esp_http_client_handle_t c, char *buf, int cap)
+{
+    int got = 0, r;
+    while (got < cap - 1 && (r = esp_http_client_read(c, buf + got, cap - 1 - got)) > 0) {
+        got += r;
+    }
+    buf[got > 0 ? got : 0] = 0;
+    return got;
+}
+
 /* @req HW-21 - this connection is the one that pins
  * CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN at 16,384 bytes for the whole
  * image: GitHub Pages/Fastly was measured serving full-ceiling TLS
@@ -301,71 +401,23 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
         return false;
     }
     bool ok = false;
-    char body[512] = "";
-    if (esp_http_client_open(c, 0) == ESP_OK) {
+    enum { MANIFEST_MAX = 1024 };   /* the shipped set's channel was 610 B, past the old 512 */
+    char *body = malloc(MANIFEST_MAX);
+    if (body && esp_http_client_open(c, 0) == ESP_OK) {
         esp_http_client_fetch_headers(c);
-        int got = esp_http_client_read(c, body, sizeof(body) - 1);
+        int got = read_body(c, body, MANIFEST_MAX);
         int status = esp_http_client_get_status_code(c);
         if (got > 0 && status == 200) {
-            body[got] = 0;
             cJSON *j = cJSON_Parse(body);
             if (j) {
-                cJSON *v = cJSON_GetObjectItem(j, "version");
-                cJSON *u = cJSON_GetObjectItem(j, "url");
-                /* Which application this image is. The store publishes a
-                 * channel per composed set, all of them one directory apart in
-                 * one catalogue, so "followed the wrong channel" is a mistake
-                 * a person can now make - and its cost would be a panel
-                 * running a different program that boots, marks itself valid
-                 * and is not what anybody meant by installing a plugin. A
-                 * manifest that names no application is accepted: that is
-                 * every manifest published before this field existed. */
-                cJSON *app = cJSON_GetObjectItem(j, "app");
-                const esp_app_desc_t *me = esp_app_get_description();
-                /* Which chip this image was built for. A set is composed for
-                 * one target (PLG-1), so the c3 and s3 builds of the same
-                 * plugins are different images published on different
-                 * channels - and esp_https_ota checks image format, never
-                 * chip identity, so a mismatch downloads and writes
-                 * successfully. The bootloader's own header check catches it
-                 * only afterward, by falling back to the last-known-good slot
-                 * without ever running app_main() on the bad image - which
-                 * means this device never reaches panel_ota_confirm(), never
-                 * logs anything of its own, and simply reboots back into what
-                 * it already had. Refusing here, before anything is
-                 * downloaded, is what makes that a logged refusal instead of
-                 * a silent no-op forever. */
-                cJSON *tgt = cJSON_GetObjectItem(j, "target");
-                if (cJSON_IsString(app)
-                    && !store_app_ok(app->valuestring,
-                                     me ? me->project_name : NULL)) {
-                    ESP_LOGW(TAG, "%s publishes '%s' and this device runs "
-                                  "'%s' - not installing it. Following a "
-                                  "channel does not mean becoming a different "
-                                  "application.",
-                             url, app->valuestring,
-                             me ? me->project_name : "?");
-                } else if (cJSON_IsString(tgt)
-                           && !store_target_ok(tgt->valuestring,
-                                               PANEL_TARGET)) {
-                    ESP_LOGW(TAG, "%s publishes an image for '%s' and this "
-                                  "device is '%s' - not installing it. That "
-                                  "image would be downloaded, written, and "
-                                  "then refused by the bootloader on the next "
-                                  "boot without this device ever running it "
-                                  "or saying why; refusing it here instead.",
-                             url, tgt->valuestring, PANEL_TARGET ? PANEL_TARGET : "?");
-                } else if (cJSON_IsString(v) && cJSON_IsString(u)) {
-                    strlcpy(version, v->valuestring, vn);
-                    resolve(url, u->valuestring, bin, bn);
-                    ok = true;
-                }
+                ok = manifest_accept(url, j, version, vn, bin, bn);
                 cJSON_Delete(j);
             }
         } else {
             ESP_LOGW(TAG, "manifest returned %d", status);
         }
     }
+    free(body);
     esp_http_client_close(c);
     esp_http_client_cleanup(c);
     return ok;

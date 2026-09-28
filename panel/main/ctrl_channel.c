@@ -49,7 +49,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
-#include "sdkconfig.h"
 
 #if defined(CONFIG_HEAP_TRACING_STANDALONE) && CONFIG_HEAP_TRACING_STANDALONE
 #include <stdlib.h>
@@ -910,10 +909,10 @@ bool ctrl_health(char *out, size_t n)
     panel_perf_t perf;
     panel_perf_read(&perf);
     size_t at = (size_t) wrote;
-#ifdef CONFIG_SECURE_SIGNED_ON_UPDATE
-    /* @req DEV-14 - otaflash reads this to refuse an unsigned push before sending it. */
-    health_append(out, n, &at, ",\"ota_sig\":\"signed\"");
-#endif
+    if (panel_ota_key()) {
+        /* @req DEV-14 - otaflash pushes only an image signed by this key. */
+        health_append(out, n, &at, ",\"ota_key\":\"%s\"", panel_ota_key());
+    }
     health_append(out, n, &at,
                   ",\"refr\":%u,\"poll_gap\":%u,\"read_gap\":%u,\"flushes\":%u",
                   (unsigned) perf.refr_ms, (unsigned) perf.poll_gap_ms,

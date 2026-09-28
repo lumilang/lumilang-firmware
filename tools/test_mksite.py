@@ -471,8 +471,62 @@ def test_the_version_carries_the_build():
               version in page)
 
 
+def signed(blob, seed):
+    """`blob` padded to a sector, then a signature sector whose key is `seed` bytes."""
+    body = blob + b"\xff" * (-len(blob) % 4096)
+    sig = bytearray(4096)
+    sig[0], sig[1] = 0xE7, 0x02
+    sig[36:36 + 776] = bytes([seed]) * 776
+    return body + bytes(sig)
+
+
+def test_each_key_gets_its_own_image():
+    """OTA-2: a board takes only its own key's image, so the manifest names one per key."""
+    with tempfile.TemporaryDirectory() as t:
+        root = site(Path(t) / "site")
+        fw = root / "firmware"
+        app = app_image("0.1.1+7c0eacd6.4dfa0c7")
+        (fw / "panel-ota-esp32s3.bin").write_bytes(signed(app, 1))
+        (fw / "panel-ota-esp32s3-dev.bin").write_bytes(signed(app, 2))
+        r = run_mksite(root)
+        check("a release/dev pair publishes", r.returncode == 0, r.stderr.strip()[-200:])
+        if r.returncode:
+            return
+        man = json.loads((root / "cvsfl" / "firmware" / "firmware.json").read_text())
+        imgs = {i["key"]: i for i in man.get("images", [])}
+        check("url stays the release image, for boards that predate images",
+              man["url"] == "panel-ota-esp32s3.bin", man["url"])
+        check("the manifest names both keys' images",
+              imgs.get("release", {}).get("url") == "panel-ota-esp32s3.bin"
+              and imgs.get("dev", {}).get("url") == "panel-ota-esp32s3-dev.bin", man)
+        check("...under different digests",
+              len({i["digest"] for i in imgs.values()}) == 2, imgs)
+        check("an unsigned image has no key", mksite.image_key(app) is None)
+
+
+def test_dev_channel_gets_its_own_manifest():
+    """WEB-16: the page's Dev choice hands the installer the -dev parts."""
+    with tempfile.TemporaryDirectory() as t:
+        root = site(Path(t))
+        parts_dir(root, name="panel-esp32s3-dev")
+        r = run_mksite(root)
+        check("a site with dev parts publishes", r.returncode == 0, r.stderr.strip()[-200:])
+        if r.returncode:
+            return
+        hidden = root / "cvsfl"
+        dev = json.loads((hidden / "panel-dev-manifest.json").read_text())
+        rel = json.loads((hidden / "panel-manifest.json").read_text())
+        check("the dev manifest names only the -dev parts",
+              [p["path"].split("/")[1] for p in dev["builds"][0]["parts"]] == ["panel-esp32s3-dev"] * 4,
+              dev["builds"])
+        check("the release manifest never names them",
+              all("-dev" not in p["path"] for b in rel["builds"] for p in b["parts"]), rel["builds"])
+
+
 def main():
     for fn in (test_partition_table_matches_the_layout,
+               test_dev_channel_gets_its_own_manifest,
+               test_each_key_gets_its_own_image,
                test_panel_is_published_as_parts,
                test_the_version_carries_the_build,
                test_the_old_shape_destroys_what_the_new_one_keeps,

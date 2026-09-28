@@ -190,6 +190,21 @@ static void versions(void)
     ok(!store_version_older(NULL, "0.1.2"), "nothing is not older");
 }
 
+static void keys(void)
+{
+    const char *d[] = {"aaaa", "bbbb"}, *u[] = {"rel.bin", "dev.bin"};
+    ok(!strcmp(store_pick_url("bbbb", 2, d, u, "rel.bin"), "dev.bin"),
+       "a dev board gets the dev image");
+    ok(!strcmp(store_pick_url("aaaa", 2, d, u, "rel.bin"), "rel.bin"),
+       "a release board gets the release image");
+    ok(store_pick_url("cccc", 2, d, u, "rel.bin") == NULL,
+       "a board whose key the manifest does not name gets nothing");
+    ok(!strcmp(store_pick_url(NULL, 2, d, u, "rel.bin"), "rel.bin"),
+       "a board that checks no key takes url");
+    ok(!strcmp(store_pick_url("bbbb", 0, d, u, "rel.bin"), "rel.bin"),
+       "a manifest naming no keys is url, as before");
+}
+
 int main(void)
 {
     urls();
@@ -198,6 +213,7 @@ int main(void)
     apps();
     targets();
     versions();
+    keys();
     printf("panel store urls: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

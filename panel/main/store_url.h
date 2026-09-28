@@ -110,6 +110,12 @@ bool store_target_ok(const char *manifest_target, const char *running_target);
  * False when either has no numeric base: an unordered pair is not a replay. */
 bool store_version_older(const char *candidate, const char *running);
 
+/* The image this board may install: the url whose key digest is `mine`,
+ * `fallback` when the board checks no key or the manifest names none, NULL
+ * when it names keys and none is this board's. @req OTA-2 */
+const char *store_pick_url(const char *mine, int n, const char *const digests[],
+                           const char *const urls[], const char *fallback);
+
 /* This device's own chip, to pass as store_target_ok()'s running_target -
  * defined once here rather than at every call site. CONFIG_IDF_TARGET only
  * exists under the real toolchain; the host tier has no chip to be wrong

@@ -80,7 +80,8 @@ def publish(images, require=None):
         img = Path(t) / "img"
         img.mkdir()
         for name, version in images.items():
-            (img / f"set-{name}.bin").write_bytes(app_image(version))
+            (img / f"set-{name}.bin").write_bytes(
+                version if isinstance(version, bytes) else app_image(version))
         out = Path(t) / "site"
         cmd = [sys.executable, str(ROOT / "tools" / "mkstore.py"), str(out),
                "--images", str(img)]
@@ -111,6 +112,25 @@ def test_the_channel_names_what_the_image_says():
         check("and the channel is filed under the set alone",
               sid in channels and f"{sid}.{build}" not in channels,
               ", ".join(sorted(channels)))
+
+
+def test_a_dev_board_gets_the_dev_image():
+    """OTA-2: the channel names one image per key; the release one stays `url`."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from test_mksite import signed
+    name, sid = first_resolvable_set()
+    app = app_image(f"{plugc.base_version()}+{sid}.4dfa0c7")
+    r, channels = publish({sid: signed(app, 1), f"{sid}-dev": signed(app, 2)},
+                          require=sid)
+    ch = channels.get(sid, {})
+    keys = {i["key"]: i["url"] for i in ch.get("images", [])}
+    check("a set with a dev twin publishes", r.returncode == 0,
+          (r.stderr or r.stdout).strip()[-300:])
+    check("its channel names both keys' images",
+          keys == {"release": f"../../img/{sid}.bin", "dev": f"../../img/{sid}-dev.bin"},
+          str(ch))
+    check("and the twin is no set of its own", f"{sid}-dev" not in channels,
+          ", ".join(sorted(channels)))
 
 
 def test_an_image_of_another_set_is_refused():
@@ -217,6 +237,7 @@ def test_a_duplicate_plugin_id_or_capability_name_is_refused():
 
 def main():
     for fn in (test_the_channel_names_what_the_image_says,
+               test_a_dev_board_gets_the_dev_image,
                test_an_image_of_another_set_is_refused,
                test_a_commit_that_only_touches_panel_moves_the_version,
                test_a_duplicate_plugin_id_or_capability_name_is_refused):

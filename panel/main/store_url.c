@@ -162,3 +162,17 @@ bool store_version_older(const char *candidate, const char *running)
         return base_end(*a) && *b == '.';
     }
 }
+
+const char *store_pick_url(const char *mine, int n, const char *const digests[],
+                           const char *const urls[], const char *fallback)
+{
+    if (!mine || !*mine || n <= 0) {
+        return fallback;
+    }
+    for (int i = 0; i < n; i++) {
+        if (digests[i] && urls[i] && strcmp(digests[i], mine) == 0) {
+            return urls[i];
+        }
+    }
+    return NULL;
+}
