@@ -355,7 +355,6 @@ void  lv_obj_set_user_data(lv_obj_t *o, void *d);
 void *lv_obj_get_user_data(const lv_obj_t *o);
 
 void lv_obj_add_flag(lv_obj_t *o, lv_obj_flag_t f);
-void lv_obj_set_ext_click_area(lv_obj_t *o, int32_t size);
 void lv_obj_remove_flag(lv_obj_t *o, lv_obj_flag_t f);
 bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f);
 void lv_obj_add_state(lv_obj_t *o, lv_state_t s);
@@ -569,6 +568,12 @@ int              lv_async_call(lv_async_cb_t cb, void *user_data);
 lv_indev_type_t  lv_indev_get_type(lv_indev_t *d);
 lv_indev_state_t lv_indev_get_state(lv_indev_t *d);
 void             lv_indev_set_scroll_limit(lv_indev_t *d, uint8_t px);
+typedef struct { lv_point_t point; lv_indev_state_t state; } lv_indev_data_t;
+typedef void (*lv_indev_read_cb_t)(lv_indev_t *d, lv_indev_data_t *data);
+lv_indev_read_cb_t lv_indev_get_read_cb(lv_indev_t *d);
+void             lv_indev_set_read_cb(lv_indev_t *d, lv_indev_read_cb_t cb);
+lv_obj_t        *lv_indev_search_obj(lv_obj_t *o, lv_point_t *p);
+bool             lv_obj_is_visible(const lv_obj_t *o);
 
 /* A flow dot is one filled circle - the three fields lumilang.c sets. */
 #define LV_RADIUS_CIRCLE 0x7FFF

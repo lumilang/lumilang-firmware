@@ -144,6 +144,30 @@ static void slop(void)
     near(drag_pad_auto(300, 42, 42), 0, "a 7 mm one needs no pad");
 }
 
+/* The key padded 9 px whose grab area holds (x, y) with the nearest centre, as zone_walk() picks; -1 none. */
+static int pick(const zone_box_t *k, int n, int32_t x, int32_t y)
+{
+    int best = -1;
+    int64_t d2 = INT64_MAX;
+    for (int i = 0; i < n; i++)
+        if (zone_holds(k[i], 9, x, y) && zone_d2(k[i], x, y) < d2) best = i, d2 = zone_d2(k[i], x, y);
+    return best;
+}
+
+/* Grab areas: three 24 px keys, two in one row 12 px apart and one below. @req UI-64 */
+static void grab(void)
+{
+    const zone_box_t k[] = { { 0, 0, 23, 23 }, { 36, 0, 59, 23 }, { 0, 36, 23, 59 } };
+    near(zone_holds(k[0], 9, -6, 12), 1, "a key padded 9 px holds a point 6 px off its box");
+    near(zone_holds(k[0], 0, -6, 12), 0, "and without a pad does not");
+    near(pick(k, 3, 12, 28), 0, "4 px below the upper key, in both pads: the upper key's centre is nearer");
+    near(pick(k, 3, 12, 32), 2, "8 px below it: the lower key, across rows");
+    int32_t x = -6, y = 30;
+    zone_clamp(k[0], &x, &y);
+    near(x, 0, "a point off the box moves in to its edge");
+    near(y, 23, "on both axes, by the least distance");
+}
+
 static void snapping(void)
 {
     drag_axis_t k = knob();
@@ -167,6 +191,7 @@ int main(void)
     relative();
     zones();
     slop();
+    grab();
     snapping();
     printf("UI-57 drag maths: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;

@@ -18,45 +18,14 @@
  * the dragged value in the same frame and still eases a server change; a
  * component-instanced slider beside expression flags follows every move. @req UI-57
  */
-import { readFileSync, existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { touchPanels } from "./touch_panel.mjs";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log("usage: node panel/test/test_drag_gesture.mjs [render.wasm]\n"
     + "Drives drag sequences (press, move, release, cancel) through render.wasm's resident instance.");
   process.exit(0);
 }
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const { resident } = await import(join(ROOT, "tools", "websim", "wasi.js"));
-const wasm = resolve(process.argv[2] || join(ROOT, "tools", "wasmsim", "build", "render.wasm"));
-if (!existsSync(wasm)) {
-  console.error(`test_drag: no renderer at ${wasm}\n  build one: python3 tools/wasmsim/wasmsim.py build`);
-  process.exit(2);
-}
-const module = await WebAssembly.compile(readFileSync(wasm));
-const enc = new TextEncoder();
-const fail = [];
-const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fail.push(what); };
-const lines = (out, tag) => out.split("\n").filter((l) => l.startsWith(`${tag} `)).map((l) => JSON.parse(l.slice(tag.length + 1)));
-
-/* One resident panel showing `doc`; `frame()` is one call, `touch` a sample. */
-async function panel(doc, display = "colour") {
-  const inst = await resident(module, { env: ["LUMILANG_THEME=hearth-dark", `LUMILANG_THEME_DISPLAY=${display}`], files: new Map() });
-  let state = "{}";
-  const frame = (tick, touch, resume = true) => {
-    const argv = ["--size", "320x240", "--dpi", "150", "--shape", "rect", "--nav", "gesture", "--scale", "1",
-      "--tick", String(tick), "--seed", "1", "--doc", "/doc.lumi.json", "--state", state, "--raw", "/f"];
-    if (resume) argv.push("--resume");
-    if (touch) argv.push("--touch", touch);
-    inst.files.set("doc.lumi.json", enc.encode(JSON.stringify(doc)));
-    inst.files.set("cmd", enc.encode(argv.join("\0")));
-    const out = String(inst.call().stdout ?? "");
-    return { out, w: Object.fromEntries(lines(out, "@@W").map((x) => [x.name, x])), fev: lines(out, "@@FEV"),
-      px: inst.files.get("f-320x240.rgb") };
-  };
-  return { frame, setState: (s) => { state = JSON.stringify(s); } };
-}
+const { panel, check, fail } = await touchPanels("test_drag", process.argv[2]);
 
 const SLIDER = (extra = {}) => ({
   type: "box", id: "vol", width: 200, height: 40, padding: 0,

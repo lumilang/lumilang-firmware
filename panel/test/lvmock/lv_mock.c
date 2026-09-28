@@ -38,7 +38,6 @@ struct lv_obj_t {
     /* Bit 0: a DEFAULT-state transition was set; bit 1: a PRESSED one. */
     unsigned transitions;
     int32_t w, h, x, y;
-    int32_t ext_click;
     /* The size lv_obj_update_layout() last announced with LV_EVENT_SIZE_CHANGED. */
     int32_t laid_w, laid_h;
     int32_t border_width, pad_top, pad_bottom, pad_left, pad_right, pad_row, line_space;
@@ -78,7 +77,7 @@ struct lv_obj_t {
     int serial;
 };
 
-struct lv_indev_t { lv_indev_type_t type; lv_indev_state_t state; uint8_t scroll_limit; };
+struct lv_indev_t { lv_indev_type_t type; lv_indev_state_t state; uint8_t scroll_limit; lv_indev_read_cb_t read_cb; };
 
 /* ------------------------------------------------------------- the world -- */
 
@@ -466,7 +465,6 @@ void  lv_obj_set_user_data(lv_obj_t *o, void *d) { if (o) o->user_data = d; }
 void *lv_obj_get_user_data(const lv_obj_t *o)    { return o ? o->user_data : NULL; }
 
 void lv_obj_add_flag(lv_obj_t *o, lv_obj_flag_t f)    { if (o) o->flags |= f; }
-void lv_obj_set_ext_click_area(lv_obj_t *o, int32_t size) { if (o) o->ext_click = size; }
 void lv_obj_remove_flag(lv_obj_t *o, lv_obj_flag_t f) { if (o) o->flags &= ~f; }
 bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f) { return o && (o->flags & f) == f; }
 void lv_obj_add_state(lv_obj_t *o, lv_state_t s)      { if (o) o->state |= s; }
@@ -976,6 +974,10 @@ lv_indev_t *lv_indev_get_next(lv_indev_t *d)
 lv_indev_type_t  lv_indev_get_type(lv_indev_t *d)  { return d ? d->type : LV_INDEV_TYPE_NONE; }
 lv_indev_state_t lv_indev_get_state(lv_indev_t *d) { return d ? d->state : LV_INDEV_STATE_RELEASED; }
 void lv_indev_set_scroll_limit(lv_indev_t *d, uint8_t px) { if (d) d->scroll_limit = px; }
+lv_indev_read_cb_t lv_indev_get_read_cb(lv_indev_t *d) { return d ? d->read_cb : NULL; }
+void lv_indev_set_read_cb(lv_indev_t *d, lv_indev_read_cb_t cb) { if (d) d->read_cb = cb; }
+lv_obj_t *lv_indev_search_obj(lv_obj_t *o, lv_point_t *p) { (void) o; (void) p; return NULL; }
+bool lv_obj_is_visible(const lv_obj_t *o) { return o && !(o->flags & LV_OBJ_FLAG_HIDDEN); }
 
 int lvmock_scroll_limit(int i)
 {
