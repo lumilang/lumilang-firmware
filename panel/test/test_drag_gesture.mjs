@@ -5,8 +5,8 @@
  *   node panel/test/test_drag_gesture.mjs [render.wasm]
  *
  * A slider follows the finger with no report, holds a server value sent
- * mid-drag, and reports the snapped value once on release; a press released
- * below the slop is a tap and moves nothing; in a scroller a vertical start
+ * mid-drag, and reports the snapped value once on release; a tap below the
+ * slop sets a slider where it landed, and moves no knob or relative fader; in a scroller a vertical start
  * goes to the scroll and a vertical flick after the drag took the press
  * cancels it and restores the value; a thin track is grabbed in its pad; a
  * 270-degree knob maps twelve o'clock to the middle of 16-30 in 0.5 steps; a
@@ -84,7 +84,13 @@ async function slider() {
   const box = p.frame(1000, null, false).w.vol;
   check(box.gesture === "exclude", `a drag node claims its rectangle from the gesture strips (${box.gesture})`);
   const tap = stroke(p, box, 50, 50, { steps: 0 });
-  check(tap.every((x) => Math.abs(x.w.fill.w - 20) <= 2 && x.fev.length === 0), `a press released below the slop moves nothing and reports nothing (fill ${tap[2].w.fill.w})`);
+  const tapped = tap.flatMap((x) => x.fev);
+  check(Math.abs(tap[1].w.fill.w - 20) <= 2 && Math.abs(tap[2].w.fill.w - 100) <= 2 && tapped.length === 1 && tapped[0].value === 50,
+    `a tap sets the slider where it landed and reports it once on release (fill ${tap[1].w.fill.w} -> ${tap[2].w.fill.w}, ${JSON.stringify(tapped)})`);
+  p.setState({ vol: 11 });
+  p.frame(50);
+  p.setState({ vol: 10 });
+  p.frame(50);
   const f = stroke(p, box, 25, 75, { before: () => p.setState({ vol: 90 }) });
   check(Math.abs(f[0].w.fill.w - 20) <= 2 && f[0].fev.length === 0, `a press below the slop leaves the fill at 10, with no report (fill ${f[0].w.fill.w})`);
   const mid = f[2];
@@ -177,6 +183,9 @@ async function knob() {
   const up = p.frame(50, `${at(200)},0`).fev;
   check(up.length === 1 && up[0].value === Math.round(v * 2) / 2 && up[0].value * 2 === Math.round(up[0].value * 2),
     `a release snaps to 0.5 steps (${v} -> ${JSON.stringify(up)})`);
+  const tapKnob = [p.frame(50, `${at(90)},1`), p.frame(50, `${at(90)},0`)];
+  check(tapKnob.every((f) => f.fev.length === 0 && f.w.sp_txt.text === String(up[0].value)),
+    `a tap on a knob moves nothing and reports nothing (${tapKnob[1].w.sp_txt.text})`);
   const dead = p.frame(50, `${Math.round(cx + 3)},${Math.round(cy)},1`);
   check(dead.w.sp_txt.text === String(up[0].value), `a press in the dead zone changes nothing (${dead.w.sp_txt.text})`);
   p.frame(50, `${Math.round(cx + 3)},${Math.round(cy)},0`);
@@ -209,6 +218,8 @@ async function travel() {
   p.setState({ v: 10 });
   const t = p.frame(1000, null, false).w.trk;
   const y = t.y + 20;
+  const tapped = [p.frame(50, `${t.x + 80},${y},1`), p.frame(50, `${t.x + 80},${y},0`)].flatMap((f) => f.fev);
+  check(tapped.length === 0, `a tap on a relative fader moves nothing and reports nothing (${JSON.stringify(tapped)})`);
   [10, 22, 140].forEach((x) => p.frame(50, `${t.x + x},${y},1`));
   const end = p.frame(50, `${t.x + 140},${y},0`).fev;
   const want = 10 + Math.round(118 * 100 / 237);
@@ -256,6 +267,8 @@ async function throttle() {
   const p = await panel(doc({ type: "col", padding: 20, children: [SLIDER({ drag: "vol.preview" })] }));
   p.setState({ vol: 0 });
   const box = p.frame(1000, null, false).w.vol;
+  const tapped = stroke(p, box, 40, 40, { steps: 0 }).flatMap((x) => x.fev).map((e) => e.verb);
+  check(tapped.join() === "vol.set", `a tap reports on.drag_end alone, not on.drag (${tapped})`);
   const f = stroke(p, box, 10, 90, { steps: 16, ms: 50 });
   const previews = f.flatMap((x) => x.fev).filter((e) => e.verb === "vol.preview");
   check(previews.length >= 2 && previews.length <= 5, `on.drag over ~850 ms of travel is throttled to 250 ms (${previews.length} reports)`);
