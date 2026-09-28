@@ -42,6 +42,13 @@ CASES = {
          "r_0.v": 5, "r_0.name": "r0", "r_0.p.w": 7, "r_0.d.v": 6, "r_0.lvl": 50,
          "r_1.v": 1, "r_1.name": "r1", "r_1.p.w": 12, "r_1.d.v": 1, "r_1.lvl": 100,
          "q_0.v": 2, "q_1.v": 9, "v": 50, "name": "WRONG", "w": 40, "lvl": 60}),
+    "components_names": (
+        {"a.n": 1, "a.v": 3, "a.items": [{"name": "a0"}, {"name": "a1"}], "r_0.n": 4, "r_0.v": 7,
+         "r_0.items": [{"name": "p"}], "r_1.n": 0, "r_1.v": 1, "r_1.items": [], "n": 9, "v": 5,
+         "items": [{"name": "WRONG"}]},
+        {"a.n": 2, "a.v": 6, "a.items": [{"name": "a0"}, {"name": "a1"}], "r_0.n": 4, "r_0.v": 7,
+         "r_0.items": [{"name": "p"}], "r_1.n": 5, "r_1.v": 1, "r_1.items": [], "n": 9, "v": 5,
+         "items": [{"name": "WRONG"}]}),
 }
 # Reads of a scoped string outside lumilang_scope.inc, per file: b2 and b3 take these down.
 BOUNDARY = {"lumilang_action.inc": 5, "lumilang_build.inc": 3, "lumilang_drag.inc": 3, "lumilang_image.inc": 1,

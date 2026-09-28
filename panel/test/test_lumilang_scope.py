@@ -23,8 +23,12 @@ from tempfile import mkdtemp
 
 from lumilang_cc import ROOT, run
 
+sys.path[:0] = [str(ROOT / "lumilang")]
+import libdoc  # noqa: E402  - a document's `use` inlined, as the panel receives it (FMT-5)
+
 DOCS = sorted((ROOT / "lumilang" / "fixtures").glob("components_*.lumi.json")) + sorted(
-    f for f in (ROOT / "lumilang" / "examples").glob("*/*.lumi.json") if '"components"' in f.read_text())
+    f for f in (ROOT / "lumilang" / "examples").glob("*/*.lumi.json")
+    if '"components"' in f.read_text() or '"use"' in f.read_text())
 # Each instance root the oracle wrote, in order: its id, and the scope of the node it sits in.
 JS = """import fs from "node:fs";
 import { expand } from "@lumilang/check/lumilangexpand";
@@ -75,14 +79,16 @@ def check(f, rows, want, bad):
 
 def main():
     tmp = Path(mkdtemp(prefix="scope-"))
-    env = {"LUMILANG_FIXTURES": ":".join(map(str, DOCS)), "LUMILANG_OUT": str(tmp)}
+    (tmp / "lib").mkdir()
+    docs = [libdoc.resolved_path(f, tmp / "lib") for f in DOCS]
+    env = {"LUMILANG_FIXTURES": ":".join(map(str, docs)), "LUMILANG_OUT": str(tmp)}
     rc = run("test_lumilang_scope", __doc__, env)
     if {"-h", "--help", "--where"} & set(sys.argv):
         return rc
-    js = subprocess.run(["node", "--input-type=module", "-e", JS, *map(str, DOCS)],
+    js = subprocess.run(["node", "--input-type=module", "-e", JS, *map(str, docs)],
                         cwd=ROOT, capture_output=True, text=True, check=True)
     bad = []
-    for f, want in zip(DOCS, js.stdout.splitlines()):
+    for f, want in zip(docs, js.stdout.splitlines()):
         check(f, scopes(tmp / f"{f.name}.scopes"), json.loads(want), bad)
     print(f"scope: {len(DOCS)} document(s), {len(bad)} failed")
     return int(bool(bad or rc))

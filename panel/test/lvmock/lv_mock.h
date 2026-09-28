@@ -196,6 +196,11 @@ int  lvmock_triangle_draws(void);
  * noticed this object was resized" signal; lv_obj_update_layout() sends it
  * too, once per object whose size changed since it last did. */
 void lvmock_fire_size_changed(lv_obj_t *o);
+/* The handlers `o` registered for `code` itself (not LV_EVENT_ALL): a tap is lvmock_fire(o, LV_EVENT_CLICKED). */
+void lvmock_fire(lv_obj_t *o, lv_event_code_t code);
+/* lv_async_call() queued rather than run, until lvmock_run_async(): as LVGL runs it on its next timer pass. */
+void lvmock_defer_async(bool on);
+void lvmock_run_async(void);
 const lv_draw_line_dsc_t *lvmock_line_draw(int i);
 
 /* @req UI-59 - lvmock_fire_draw() with the pass clipped to `clip`, as LVGL

@@ -833,7 +833,24 @@ lv_indev_t *lv_indev_active(void) { return NULL; }
 lv_obj_t *lv_indev_get_scroll_obj(const lv_indev_t *d) { (void) d; return NULL; }
 void lv_indev_get_point(const lv_indev_t *d, lv_point_t *p) { (void) d; p->x = p->y = 0; }
 /* Run at once: nothing in the mock is mid-event when this is called. */
-int lv_async_call(lv_async_cb_t cb, void *user_data) { cb(user_data); return 0; }
+/* Immediate, unless a test defers it as LVGL's timer would: a tap that rebuilds must not free the object mid-dispatch. */
+static bool s_defer_async;
+static struct { lv_async_cb_t cb; void *user_data; } s_async[16];
+static int s_n_async;
+int lv_async_call(lv_async_cb_t cb, void *user_data)
+{
+    if (!s_defer_async || s_n_async >= 16) { cb(user_data); return 0; }
+    s_async[s_n_async].cb = cb;
+    s_async[s_n_async++].user_data = user_data;
+    return 0;
+}
+void lvmock_defer_async(bool on) { s_defer_async = on; }
+void lvmock_run_async(void)
+{
+    int n = s_n_async;
+    s_n_async = 0;
+    for (int i = 0; i < n; i++) s_async[i].cb(s_async[i].user_data);
+}
 
 lv_event_dsc_t *lv_obj_get_event_dsc(lv_obj_t *o, uint32_t i)
 {
@@ -892,6 +909,11 @@ void lvmock_fire_draw_clipped(lv_obj_t *o, const lv_area_t *clip)
 int lvmock_line_draws(void) { return s_n_line_draws; }
 
 /* lv_mock.h says what this stands in for. */
+void lvmock_fire(lv_obj_t *o, lv_event_code_t code)
+{
+    if (o) fire_event(o, code, NULL);
+}
+
 void lvmock_fire_size_changed(lv_obj_t *o)
 {
     if (!o) return;
