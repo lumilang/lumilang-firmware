@@ -1,0 +1,29 @@
+{
+  "lumilang": 1,
+  "lib": "demo",
+  "version": "1.0.0",
+  "export": [
+    "tile",
+    "card"
+  ],
+  "classes": {
+    "card": {
+      "background_color": "surface_1",
+      "border_radius": "2mm",
+      "states": {
+        "pressed": {
+          "background_color": "surface_2"
+        }
+      }
+    },
+    "inner": {
+      "color": "muted"
+    }
+  },
+  "meta": {
+    "license": "UNLICENSED",
+    "author": "lumilang-lsp fixtures",
+    "source": "tools/lumilang-lsp/fixtures/lib",
+    "forked_from": null
+  }
+}

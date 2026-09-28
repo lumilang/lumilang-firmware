@@ -31,7 +31,7 @@ dir("lumilang/fixtures", (n, p) => {
   if (n.endsWith(".lumi.json")) docs.push([p, JSON.parse(read(p))]);
   if (n.endsWith("_cases.json")) JSON.parse(read(p)).forEach((c, k) => c.doc && docs.push([`${p}#${k}`, c.doc]));
 });
-dir("tools/lumilang-lsp/fixtures", (n, p) => docs.push([p, JSON.parse(read(p))]));
+dir("tools/lumilang-lsp/fixtures", (n, p) => n.endsWith(".json") && docs.push([p, JSON.parse(read(p))]));
 docs.push(["lumilang/home.lumi.json", JSON.parse(read("lumilang/home.lumi.json"))]);
 ok(docs.length > 60, `found ${docs.length} documents`);
 

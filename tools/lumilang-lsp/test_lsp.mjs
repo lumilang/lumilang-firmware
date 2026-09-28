@@ -11,7 +11,7 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log("usage: node tools/lumilang-lsp/test_lsp.mjs [--write-tokens]\n"
     + "Speaks LSP to the packaged lumilang-lsp --stdio: each diagnostic and quick fix on its tools/lumilang-lsp/fixtures file,\n"
     + "with exact ranges; completion, hover content, colours and symbols; no error, no whole-document\n"
-    + "diagnostic and nothing unlocated on any lumilang/examples document, JSON or XML; the same over LumiLang XML (WEB-13); components' completion, hover and definition (UI-58); a shapes group's values (UI-59); tokens.js equal to `python3 lumilang/theme.py json`. Exit 1 on a failure.\n"
+    + "diagnostic and nothing unlocated on any lumilang/examples document, JSON or XML; the same over LumiLang XML (WEB-13); components' completion, hover and definition (UI-58); a library's diagnostics, completion, hover and definition in its own file (FMT-5); a shapes group's values (UI-59); tokens.js equal to `python3 lumilang/theme.py json`. Exit 1 on a failure.\n"
     + "--write-tokens rewrites tokens.js from theme.py instead, and exits.");
   process.exit(0);
 }
@@ -620,6 +620,30 @@ ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.childr
   const xDef = (await ask("textDocument/definition", cmpXml, xAt("<strip", 2)))?.range;
   ok(!!xDef && cmpXmlText.slice(offset(cmpXmlText, xDef.start), offset(cmpXmlText, xDef.end)).includes("strip")
     && offset(cmpXmlText, xDef.start) > cmpXmlText.indexOf("<component "), `XML: definition of an instance element: its <component> (${show(xDef)})`);
+}
+
+/* ------------------------------------------------- libraries (FMT-5) --- */
+
+{
+  const LIBDOC = `${HERE}fixtures/lib_use.lumi.json`;
+  const TILE = `${HERE}fixtures/lib/demo/components/tile.json`;
+  const lu = await open(fixture("lib_use.lumi.json"), `file://${LIBDOC}`);
+  ok(lu.diagnostics.length === 0, `a document using a library from the nearest lib/ gets no diagnostic (${lu.diagnostics.map((d) => d.message).join("; ")})`);
+  const luAt = (needle, shift) => ({ position: pos(lu.text, lu.text.indexOf(needle) + shift) });
+  const luHover = (await ask("textDocument/hover", lu, luAt('"type": "d.tile"', 10)))?.contents.value || "";
+  ok(luHover.includes("**d.tile** · component of demo@1.0.0") && luHover.includes("`unit`: default `\"%\"`"), `hover on a library instance: its qualified name, library and parameters (${luHover})`);
+  const luTypes = await completeAt(lu, '"type": "d.tile"', 10);
+  ok(luTypes.includes('"d.tile"') && !luTypes.includes('"d.glyph"'), `the value of \`type\` offers a library's exports as \`d.\`, never an internal (${luTypes.filter((t) => t.includes(".")).join(" ")})`);
+  ok((await completeAt(lu, '"class": "d.card"', 11)).includes('"d.card"'), "a class reference offers a library's exported classes");
+  const tileText = readFileSync(TILE, "utf8");
+  const toLib = await ask("textDocument/definition", lu, luAt('"type": "d.tile"', 10));
+  ok(toLib?.uri === `file://${TILE}` && offset(tileText, toLib.range.start) === 0, `definition of a library instance: its component's own file (${toLib?.uri} ${show(toLib?.range)})`);
+  const toParam = await ask("textDocument/definition", lu, luAt('"unit": "W"', 2));
+  ok(toParam?.uri === `file://${TILE}` && offset(tileText, toParam.range.start) === tileText.indexOf('"unit": "%"'), `definition of a library instance's parameter: its declaration in that file (${show(toParam?.range)})`);
+  const internal = await open(fixture("lib_use.lumi.json").replace('"d.tile"', '"d.glyph"'), `file://${HERE}fixtures/lib_internal.lumi.json`);
+  expect(internal, /internal to demo@1\.0\.0/, rangeOf(internal.text, '"d.glyph"'), ERROR, "a library's internal component is refused on the instance's type");
+  const missing = await open(fixture("lib_use.lumi.json"));
+  expect(missing, /no library 'demo' is held/, rangeOf(missing.text, '"demo@1"'), ERROR, "a `use` with no library held is refused on its entry");
 }
 
 /* ------------------------------------------------- formatting (WEB-14) --- */

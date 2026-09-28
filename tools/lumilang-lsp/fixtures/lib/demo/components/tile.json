@@ -1,0 +1,30 @@
+{
+  "params": {
+    "name": null,
+    "unit": "%"
+  },
+  "root": {
+    "type": "row",
+    "class": "card",
+    "on": {
+      "tap": "toggle"
+    },
+    "children": [
+      {
+        "type": "glyph",
+        "id": "g"
+      },
+      {
+        "type": "label",
+        "text": {
+          "param": "name"
+        }
+      }
+    ]
+  },
+  "example": {
+    "instance": {
+      "name": "Kitchen"
+    }
+  }
+}
