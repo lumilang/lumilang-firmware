@@ -622,6 +622,16 @@ int32_t lv_obj_get_style_pad_bottom(const lv_obj_t *o, lv_style_selector_t s) { 
 int32_t lv_obj_get_style_pad_right(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_right : 0; }
 int32_t lv_obj_get_style_pad_row(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_row : 0; }
 int32_t lv_obj_get_style_text_line_space(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->line_space : 0; }
+int32_t lv_obj_get_style_text_letter_space(const lv_obj_t *o, lv_style_selector_t s) { (void) o; (void) s; return 0; }
+
+/* Eight pixels a byte: nothing here draws glyphs, but a longer text measures wider. */
+void lv_text_get_size(lv_point_t *size_res, const char *text, const lv_font_t *font, int32_t letter_space,
+                      int32_t line_space, int32_t max_width, lv_text_flag_t flag)
+{
+    (void) letter_space; (void) line_space; (void) max_width; (void) flag;
+    size_res->x = text ? (int32_t) strlen(text) * 8 : 0;
+    size_res->y = lv_font_get_line_height(font);
+}
 
 /* A label with no font of its own inherits one, the way LVGL's cascade does.
  * The floor is the body face rather than NULL, because the overflow

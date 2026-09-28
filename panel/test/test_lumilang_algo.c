@@ -1645,6 +1645,28 @@ static void the_evictors(void)
 
 /* =================================================================== main == */
 
+/* @req UI-7: a bound number shows its binding's `step` in decimals, whatever its value. */
+static void a_number_shows_its_step(void)
+{
+    static const struct { const char *step, *value, *want; } cases[] = {
+        { ",\"step\":0.5",  "20",    "20.0" },
+        { ",\"step\":0.1",  "-0.04", "0.0" },
+        { ",\"step\":0.25", "3",     "3.00" },
+        { ",\"step\":5",    "42.4",  "42" },
+        { "",                "20.5",  "20.5" },
+    };
+    world(480, 320, 150, "rect");
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char node[96], state[48], what[96];
+        snprintf(node, sizeof node, "{\"type\":\"label\",\"text\":{\"$\":\"t\"%s}}", cases[i].step);
+        snprintf(state, sizeof state, "{\"t\":%s}", cases[i].value);
+        lumilang_report_t rep;
+        ok_eq(lumilang_render(root(node), state, &rep), ESP_OK, "a bound number renders");
+        snprintf(what, sizeof what, "%s at step%s reads %s", cases[i].value, cases[i].step, cases[i].want);
+        ok_str(lvmock_all_text(lv_screen_active()), cases[i].want, what);
+    }
+}
+
 int main(void)
 {
     /* The pool every figure in this file was measured against, set before the
@@ -1683,6 +1705,7 @@ int main(void)
     an_inline_image_the_panel_refuses_holds_nothing(image_world());
     a_bound_image_is_patched(image_world());
     a_linked_image_takes_frames(image_world());
+    a_number_shows_its_step();
 
     printf("lumilang algorithms: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

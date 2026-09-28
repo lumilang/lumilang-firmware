@@ -464,6 +464,7 @@ int32_t lv_obj_get_style_pad_bottom(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_right(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_row(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_text_line_space(const lv_obj_t *o, lv_style_selector_t s);
+int32_t lv_obj_get_style_text_letter_space(const lv_obj_t *o, lv_style_selector_t s);
 const lv_font_t *lv_obj_get_style_text_font(const lv_obj_t *o, lv_style_selector_t s);
 
 void lv_style_transition_dsc_init(lv_style_transition_dsc_t *d, const lv_style_prop_t *props,
@@ -557,6 +558,9 @@ int32_t lv_slider_get_value(const lv_obj_t *o);
 lv_indev_t      *lv_indev_get_next(lv_indev_t *d);
 /* The drag gesture reads the pointer; the mock has none, so no drag runs here. */
 typedef struct { int32_t x, y; } lv_point_t;
+typedef enum { LV_TEXT_FLAG_NONE = 0 } lv_text_flag_t;
+void lv_text_get_size(lv_point_t *size_res, const char *text, const lv_font_t *font, int32_t letter_space,
+                      int32_t line_space, int32_t max_width, lv_text_flag_t flag);
 lv_indev_t      *lv_indev_active(void);
 lv_obj_t        *lv_indev_get_scroll_obj(const lv_indev_t *d);
 void             lv_indev_get_point(const lv_indev_t *d, lv_point_t *p);

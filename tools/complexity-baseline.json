@@ -28,17 +28,13 @@
    21,
    40
   ],
-  "lumilang/glyphcheck.py::parse_font": [
-   17,
-   42
-  ],
   "lumilang/test_layout.py::compare": [
    24,
    46
   ],
   "lumilang/test_layout.py::main": [
-   26,
-   87
+   18,
+   66
   ],
   "lumilang/test_render_boundary.py::check": [
    33,
