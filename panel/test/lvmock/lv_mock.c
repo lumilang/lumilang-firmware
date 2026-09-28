@@ -70,7 +70,6 @@ struct lv_obj_t {
     int      scale_mode;
     int32_t scroll_x, scroll_y;
     const void *image_src;     /* @req UI-60 */
-    uint32_t image_recolor;
     ev_t ev[LVM_MAX_EV];
     uint32_t n_ev;
     char text[LVM_MAX_TEXT];
@@ -112,6 +111,7 @@ const lv_obj_class_t lv_arc_class   = { "arc" };
 const lv_obj_class_t lv_slider_class = { "slider" };
 const lv_obj_class_t lv_bar_class   = { "bar" };
 const lv_obj_class_t lv_scale_class = { "scale" };
+const lv_obj_class_t lv_image_class = { "image" };
 
 /* ---------------------------------------------------------------- trace --- */
 
@@ -264,12 +264,44 @@ lv_obj_t *lv_line_create(lv_obj_t *p) { return make(p, "line"); }
 lv_obj_t *lv_image_create(lv_obj_t *parent) { return make(parent, "image"); }
 void lv_image_set_src(lv_obj_t *img, const void *src) { img->image_src = src; }
 const void *lv_image_get_src(lv_obj_t *img) { return img->image_src; }
+/* Per object and state, as LVGL's selector keeps them; beside the objects, so their size and the
+ * heap checks built on it stay as they were. @req UI-60 */
+#define LVM_MAX_RECOLOR 256
+static struct { const lv_obj_t *o; lv_state_t state; uint32_t hex; } s_recolor[LVM_MAX_RECOLOR];
+
+static int recolor_slot(const lv_obj_t *o, lv_state_t st, bool make)
+{
+    int free_at = -1;
+    for (int i = 0; i < LVM_MAX_RECOLOR; i++) {
+        if (s_recolor[i].o == o && s_recolor[i].state == st) return i;
+        if (!s_recolor[i].o && free_at < 0) free_at = i;
+    }
+    if (make && free_at >= 0) {
+        s_recolor[free_at].o = o;
+        s_recolor[free_at].state = st;
+    }
+    return make ? free_at : -1;
+}
+
 void lv_obj_set_style_image_recolor(lv_obj_t *img, lv_color_t colour, lv_style_selector_t selector)
 {
-    img->image_recolor = colour.hex;
-    (void) selector;
+    int i = recolor_slot(img, (lv_state_t) (selector & 0xFFFFu), true);
+    if (i >= 0) s_recolor[i].hex = colour.hex;
 }
-uint32_t lvmock_image_recolor(const lv_obj_t *img) { return img->image_recolor; }
+
+/* What LVGL draws: the matching state with the most bits, else the default. */
+uint32_t lvmock_image_recolor(const lv_obj_t *img)
+{
+    int best = -1, bits = -1;
+    for (int i = 0; i < LVM_MAX_RECOLOR; i++) {
+        lv_state_t st = s_recolor[i].state;
+        if (s_recolor[i].o == img && (img->state & st) == st && __builtin_popcount(st) > bits) {
+            best = i;
+            bits = __builtin_popcount(st);
+        }
+    }
+    return best < 0 ? 0 : s_recolor[best].hex;
+}
 
 /* Fires every handler registered for `code` on `o` - shared by every
  * lvmock event firer (fire_delete(), lvmock_fire_draw()/
@@ -317,6 +349,8 @@ static void destroy(lv_obj_t *o)
             break;
         }
     }
+    for (int i = 0; i < LVM_MAX_RECOLOR; i++)
+        if (s_recolor[i].o == o) s_recolor[i].o = NULL;
     free(o);
 }
 
@@ -426,12 +460,14 @@ uint32_t lv_color_to_u32(lv_color_t c) { return 0xFF000000u | c.hex; }
 lv_style_res_t lv_obj_get_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_value_t *v,
                                            lv_style_selector_t s)
 {
-    (void) o; (void) p; (void) v; (void) s;
-    return LV_STYLE_RES_NOT_FOUND;
+    int i = p == LV_STYLE_IMAGE_RECOLOR ? recolor_slot(o, (lv_state_t) (s & 0xFFFFu), false) : -1;
+    if (i < 0) return LV_STYLE_RES_NOT_FOUND;
+    v->color = lv_color_hex(s_recolor[i].hex);
+    return LV_STYLE_RES_FOUND;
 }
 void lv_obj_set_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_value_t v, lv_style_selector_t s)
 {
-    (void) o; (void) p; (void) v; (void) s;
+    if (o && p == LV_STYLE_IMAGE_RECOLOR) lv_obj_set_style_image_recolor(o, v.color, s);
 }
 
 lv_obj_t *lv_obj_get_screen(lv_obj_t *o)

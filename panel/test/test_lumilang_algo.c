@@ -1449,6 +1449,69 @@ static void a_bound_image_is_patched(lumilang_report_t *rep)
     ok_str(lvmock_all_text(img), "Art", "naming its alt again");
 }
 
+/* A tint document: class `ic` is muted, and light while checked. Four live at once. */
+static const char *tint_doc(const char *node_extra)
+{
+    static char docs[4][512];
+    static int next;
+    char *out = docs[next++ % 4];
+    snprintf(out, sizeof docs[0],
+             "{\"lumilang\":1,\"classes\":{\"ic\":{\"tint\":\"muted\",\"states\":{\"checked\":{\"tint\":\"light\"}}}},"
+             "\"root\":{\"type\":\"row\",\"children\":[{\"type\":\"image\",\"alt\":\"Lamp\",\"src\":\"play\","
+             "\"class\":\"ic\"%s}]}}", node_extra);
+    return out;
+}
+
+/* The image's tint after rendering `doc` with `state`; `patched` when no widget was made. */
+static uint32_t tint_after(const char *doc, const char *state, lumilang_report_t *rep, bool *patched)
+{
+    lvmock_trace_reset();
+    ok_eq(lumilang_render(doc, state, rep), ESP_OK, "a tint document renders");
+    if (patched) *patched = lvmock_created() == 0;
+    return lvmock_image_recolor(the_image());
+}
+
+/* An icon's tint says its state as a label's colour does: by class, by `checked`, by
+ * binding or condition, patched in place; the node's own beats its class's. @req UI-60 */
+static void a_tint_follows_state_in_place(lumilang_report_t *rep)
+{
+    uint32_t muted = lumilang_token("muted").hex, light = lumilang_token("light").hex;
+    bool patched = false;
+    const char *checked = tint_doc(",\"checked\":{\"$\":\"on\"}");
+    ok_eq(tint_after(checked, "{\"on\":0}", rep, NULL), muted, "a class tints the icon");
+    lv_obj_t *img = the_image();
+    ok_eq(tint_after(checked, "{\"on\":1}", rep, &patched), light, "its `checked` body while checked");
+    ok(patched && the_image() == img, "patched, not rebuilt");
+
+    const char *bound = tint_doc(",\"tint\":{\"$\":\"t\"}");
+    ok_eq(tint_after(bound, "{\"t\":\"muted\"}", rep, NULL), muted, "a bound tint takes the state's token");
+    img = the_image();
+    ok_eq(tint_after(bound, "{\"t\":\"light\"}", rep, &patched), light, "and the next one");
+    ok(patched && the_image() == img, "patched, not rebuilt");
+
+    const char *cond = tint_doc(",\"tint\":{\"$\":\"on\",\"eq\":1,\"then\":\"light\",\"else\":\"muted\"}");
+    ok_eq(tint_after(cond, "{\"on\":0}", rep, NULL), muted, "a condition's else");
+    img = the_image();
+    ok_eq(tint_after(cond, "{\"on\":1}", rep, &patched), light, "then its then");
+    ok(patched && the_image() == img, "patched, not rebuilt");
+
+    ok_eq(tint_after(tint_doc(",\"tint\":\"cool\""), NULL, rep, NULL), lumilang_token("cool").hex,
+          "a node's own tint beats its class's");
+
+    int n = lumilang_theme_count();
+    uint32_t from[LUMILANG_THEME_MAX], to[LUMILANG_THEME_MAX];
+    ok_eq(tint_after(bound, "{\"t\":\"accent\"}", rep, NULL), lumilang_token("accent").hex, "a bound token");
+    for (int i = 0; i < n; i++) from[i] = lumilang_theme_rgb_at(i);
+    lumilang_theme_cfg_t dark = *lumilang_theme_cfg();
+    lumilang_theme_set(dark.direction, dark.seed, LUMILANG_MODE_LIGHT, dark.display, dark.palette);
+    for (int i = 0; i < n; i++) to[i] = lumilang_theme_rgb_at(i);
+    img = the_image();
+    lumilang_retheme(from, to, n);
+    ok(the_image() == img && lvmock_image_recolor(img) == lumilang_token("accent").hex,
+       "follows a theme change in place");
+    lumilang_theme_set(dark.direction, dark.seed, dark.mode, dark.display, dark.palette);
+}
+
 /* One LVGL RGB565 image of `w` x `h` in memory lumilang_image_begin() gave, `bytes` long. */
 static void *frame_of(uint16_t w, uint16_t h, size_t bytes)
 {
@@ -1704,6 +1767,7 @@ int main(void)
     an_image_draws_or_holds_its_place(image_world());
     an_inline_image_the_panel_refuses_holds_nothing(image_world());
     a_bound_image_is_patched(image_world());
+    a_tint_follows_state_in_place(image_world());
     a_linked_image_takes_frames(image_world());
     a_number_shows_its_step();
 

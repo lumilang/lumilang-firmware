@@ -79,6 +79,7 @@ extern const lv_obj_class_t lv_arc_class;
 extern const lv_obj_class_t lv_slider_class;
 extern const lv_obj_class_t lv_bar_class;
 extern const lv_obj_class_t lv_scale_class;
+extern const lv_obj_class_t lv_image_class;
 
 /* @req UI-29 - real LVGL's is float or int32_t depending on LV_USE_FLOAT;
  * lumilang_build.inc only ever assigns it from an int, so either width types
@@ -295,6 +296,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 
 /* ------------------------------------------------------------ functions --- */
 lv_color_t lv_color_hex(uint32_t c);
+static inline bool lv_color_eq(lv_color_t a, lv_color_t b) { return a.hex == b.hex; }
 uint32_t   lv_color_to_u32(lv_color_t c);
 lv_style_res_t lv_obj_get_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_value_t *v,
                                            lv_style_selector_t s);
