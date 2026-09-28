@@ -1,0 +1,8 @@
+{
+  "url": "https://github.com/DaveGamble/cJSON.git",
+  "commit": "c859b25da02955fef659d658b8f324b5cde87be3",
+  "license": "MIT",
+  "source": "https://github.com/DaveGamble/cJSON/releases/tag/v1.7.19",
+  "note": "v1.7.19, the version idf_component.yml's espressif/cjson ^1.7.19 resolves to; host tests only, the firmware gets cJSON from the component manager",
+  "patches": []
+}

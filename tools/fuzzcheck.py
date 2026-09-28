@@ -48,7 +48,7 @@ does not install one. `.github/workflows/fuzz.yml` is that job, running this
 on a schedule against the volume `fuzz-runner.yml` provisions.
 
 Needs clang (libFuzzer is a clang feature). `samsung_proto` also needs cJSON
-(IDF_PATH or CJSON_DIR - same as plugin/test/host_tests.sh); `luminode` and
+(fetched at its pin, as plugin/test/host_tests.sh does); `luminode` and
 `ws_wire` need nothing beyond the tree itself.
 
 Does NOT run fuzz_luminode.py's `--no-gencheck`-guarded staleness check on

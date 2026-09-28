@@ -45,23 +45,8 @@
  * 8-byte stand-in for chan.wasm buys a real module compiled by wasi-sdk
  * nothing here needs.
  *
- *     IDF_PATH=/opt/esp/idf
- *     CJSON=$(cd ../../panel/managed_components/espressif__cjson/cJSON 2>/dev/null \
- *            && pwd || echo $IDF_PATH/components/json/cJSON)
- *     cc -Wall -Wextra -Werror -pthread -std=gnu17 \
- *        -o test_samsung_tv_wasm_settled test_samsung_tv_wasm_settled.c \
- *        ../plugins/samsung-proto/samsung_proto.c \
- *        ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_control.c \
- *        ../caps/cap_control/cap_control.c ../host/fakes/fake_cap_keep.c \
- *        ../host/fakes/fake_cap_ws.c ../caps/cap_wasm/cap_wasm_async.c \
- *        ../host/core/host_shim.c ../host/fakes/fake_reset.c \
- *        "$CJSON/cJSON.c" \
- *        -I../plugins/samsung-tv-wasm -I../plugins/samsung-proto/include \
- *        -I../caps/cap_wasm/include -I../caps/cap_control/include \
- *        -I../caps/cap_ws/include -I../caps/cap_keep/include \
- *        -I../../panel/components/plug/include \
- *        -I../host/shim -I../host/core -I../host/fakes -I"$CJSON" \
- *     && ./test_samsung_tv_wasm_settled
+ * Built and run by host_tests.sh (`bash host_tests.sh cc`), whose line is
+ * the only copy.
  *
  * Deliberately not panel/components/plug/plug.c, host/core/host_plug.c,
  * host_tasks.c or host_console.c: this file never drives the plug_api_t

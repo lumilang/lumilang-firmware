@@ -2,15 +2,14 @@
 # The plugin tree's host tests, in one command and a few seconds.
 #
 # Each is a C file next to this one that compiles the half of a plugin or
-# capability that has no socket in it, with cc, and asks it questions. The
-# build line for each is in its own header comment; this runs them all so
-# nobody has to remember four of them, and fails on the first that fails.
+# capability that has no socket in it, with cc, and asks it questions. This
+# file holds each build line and fails on the first test that fails.
 #
-#   bash plugin/test/host_tests.sh
+#   bash plugin/test/host_tests.sh      # everything
+#   bash plugin/test/host_tests.sh cc   # only what needs cc alone (CI's logic job, pre-push)
 #
-# test_samsung_proto.c parses with cJSON, which is IDF's single file: point
-# IDF_PATH at an ESP-IDF checkout (the lab has one; so does the build
-# container) or CJSON_DIR at any directory holding cJSON.c and cJSON.h.
+# cJSON and jsonsl are fetched at their pins (tools/fetchdep.py); CJSON_DIR
+# overrides cJSON's. The libcurl wire tests and the WASM tests are `all` only.
 #
 # test_wasm_bundle.py needs wasi-sdk: set WASI_SDK to an unpacked release (a
 # lab has it mounted at /opt/wasi-sdk/sdk).
@@ -32,6 +31,8 @@
 # @req PLG-91
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
+MODE=${1:-all}
+case "$MODE" in all|cc) ;; *) echo "usage: host_tests.sh [all|cc]" >&2; exit 2 ;; esac
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 SAN=""
@@ -54,6 +55,11 @@ run() {
 $CC -o "$OUT/test_net_scan" test_net_scan.c ../plugins/net-scan/net_scan_scope.c \
     -I../plugins/net-scan/include
 run test_net_scan
+
+$CC -o "$OUT/test_sonos_parse" test_sonos_parse.c ../plugins/sonos-remote/sonos_parse.c \
+    ../plugins/upnp-av/upnp_av_text.c \
+    -I../plugins/sonos-remote -I../plugins/upnp-av -I../plugins/upnp-av/include -Ihost
+run test_sonos_parse
 
 $CC -o "$OUT/test_wol_frame" test_wol_frame.c ../caps/cap_wol/wol_frame.c -I../caps/cap_wol
 run test_wol_frame
@@ -152,17 +158,18 @@ run test_json_stream
 # HTTPS - see the test's own header for why, and
 # research/cap-https-verification.md for the separate, already-real
 # certificate-validation evidence this does not repeat.
+if [ "$MODE" = all ]; then
 $CC -o "$OUT/test_cap_https_wire" test_cap_https_wire.c \
     ../host/real/real_cap_https.c ../host/fakes/fake_cap_tcp.c \
     -I../caps/cap_https/include -I../caps/cap_tcp/include \
     -I../host/shim -I../host/fakes \
     -lcurl
 run test_cap_https_wire
+fi
 
 # PLG-58/issue #488: the composition itself - https-json over cap_https's
 # streaming read over json-stream - against the capability's double. Each
-# piece had a test; the seam had none. Also runs in CI's `logic` job, which
-# nothing else in this file does.
+# piece had a test; the seam had none.
 $CC -o "$OUT/test_https_json" test_https_json.c \
     ../plugins/https-json/https_json.c \
     ../plugins/json-stream/json_stream.c "$JSONSL/jsonsl.c" \
@@ -184,12 +191,14 @@ run test_https_json
 # accounted for and matches a known pattern, a sink that stops early gets
 # ESP_OK per cap_https.h's own contract, and the old whole-buffer
 # cap_https_get() is proven to refuse the identical oversized body outright.
+if [ "$MODE" = all ]; then
 $CC -o "$OUT/test_cap_https_stream_wire" test_cap_https_stream_wire.c \
     ../host/real/real_cap_https.c ../host/fakes/fake_cap_tcp.c \
     -I../caps/cap_https/include -I../caps/cap_tcp/include \
     -I../host/shim -I../host/fakes \
     -lcurl
 run test_cap_https_stream_wire
+fi
 
 # PLG-62/PLG-64: cap_https_wasm.h's four entries - get, post, body, why -
 # against fake_cap_https.c. cap_wasm_async.c is PLG-38's real task-owned
@@ -215,21 +224,17 @@ run test_cap_https_wasm
 $CC -o "$OUT/test_https_json_wasm" test_https_json_wasm.c \
     ../plugins/https-json/https_json.c \
     ../plugins/json-stream/json_stream.c \
-    ../plugins/json-stream/third_party/jsonsl/jsonsl.c \
+    "$JSONSL/jsonsl.c" \
     ../caps/cap_wasm/cap_wasm_async.c \
     ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_https.c \
     ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
     -I../plugins/https-json/include -I../plugins/json-stream/include \
-    -I../plugins/json-stream/third_party/jsonsl \
+    -I"$JSONSL" \
     -I../caps/cap_https/include -I../caps/cap_wasm/include \
     -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
 run test_https_json_wasm
 
-CJSON="${CJSON_DIR:-${IDF_PATH:-}/components/json/cJSON}"
-if [ ! -f "$CJSON/cJSON.c" ]; then
-    echo "test_samsung_proto needs cJSON: set IDF_PATH or CJSON_DIR" >&2
-    exit 1
-fi
+CJSON="${CJSON_DIR:-$(python3 ../../tools/fetchdep.py ../plugins/samsung-proto/deps/cjson.json)}"
 $CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-proto/samsung_proto.c \
     "$CJSON/cJSON.c" -I../plugins/samsung-proto/include -I"$CJSON"
 run test_samsung_proto
@@ -244,15 +249,18 @@ $CC -pthread -std=gnu17 -o "$OUT/test_samsung_tv_wasm_settled" \
     ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_control.c \
     ../caps/cap_control/cap_control.c ../host/fakes/fake_cap_keep.c \
     ../host/fakes/fake_cap_ws.c ../caps/cap_wasm/cap_wasm_async.c \
+    ../host/fakes/fake_cap_https.c ../host/fakes/fake_cap_tcp.c \
     ../host/core/host_shim.c ../host/core/host_tasks.c \
     ../host/fakes/fake_reset.c ../host/platform/fake_platform_reset.c \
     "$CJSON/cJSON.c" \
     -I../plugins/samsung-tv-wasm -I../plugins/samsung-proto/include \
     -I../caps/cap_wasm/include -I../caps/cap_control/include \
     -I../caps/cap_ws/include -I../caps/cap_keep/include \
+    -I../caps/cap_https/include -I../caps/cap_tcp/include \
     -I../../panel/components/plug/include \
     -I../host/shim -I../host/core -I../host/fakes -I../host/platform -I"$CJSON"
 run test_samsung_tv_wasm_settled
+[ "$MODE" = cc ] && exit 0
 
 # The composer's bundle - N plugins in one module - read back as bytes and
 # checked against the contract: every export under its plugin's id, nothing

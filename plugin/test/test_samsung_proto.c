@@ -10,12 +10,7 @@
  * would you have persisted" - the lifecycle is a decision, and decisions
  * are what a host test is for. Everything below runs the code the
  * firmware runs, with cc, no toolchain, no device and no network; cJSON is
- * IDF's own single file.
- *
- *     cc -Wall -Wextra -Werror -o test_samsung_proto test_samsung_proto.c \
- *        ../plugins/samsung-proto/samsung_proto.c \
- *        $IDF_PATH/components/json/cJSON/cJSON.c \
- *        -I../plugins/samsung-proto/include -I$IDF_PATH/components/json/cJSON
+ * fetched at ../plugins/samsung-proto/deps/cjson.json. host_tests.sh builds it.
  *
  * What this does not prove: that the TV agrees. The key names are taken
  * from KEYS.md, the messages from samsung.py, and a TV that changed either

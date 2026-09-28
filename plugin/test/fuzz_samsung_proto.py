@@ -16,9 +16,9 @@ replies. It has a host correctness test (test_samsung_proto.c) but, before
 this, no fuzz coverage: nothing had thrown adversarial or malformed bytes
 at it under a sanitizer.
 
-Needs clang (libFuzzer) and cJSON, the same way test_samsung_proto.c does:
-set IDF_PATH (an ESP-IDF checkout - a lab has one) or CJSON_DIR (any
-directory holding cJSON.c/cJSON.h).
+Needs clang (libFuzzer). cJSON is fetched at
+plugin/plugins/samsung-proto/deps/cjson.json, as host_tests.sh does;
+CJSON_DIR overrides it.
 """
 import os
 import shutil
@@ -58,16 +58,18 @@ def clang():
 
 
 def cjson():
-    c = Path(os.environ.get("CJSON_DIR") or
-              (Path(os.environ["IDF_PATH"]) / "components" / "json" / "cJSON"
-               if os.environ.get("IDF_PATH") else ""))
-    if c and (c / "cJSON.c").exists():
+    if os.environ.get("CJSON_DIR"):
+        c = Path(os.environ["CJSON_DIR"])
+    else:
+        r = subprocess.run([sys.executable, str(ROOT / "tools" / "fetchdep.py"),
+                            str(PLUGIN_DIR / "deps" / "cjson.json")],
+                           capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(f"fuzz_samsung_proto: fetching cJSON failed:\n{r.stderr}")
+        c = Path(r.stdout.strip())
+    if (c / "cJSON.c").exists():
         return c
-    sys.exit(
-        "fuzz_samsung_proto needs cJSON: set IDF_PATH (an ESP-IDF checkout) "
-        "or CJSON_DIR (any directory holding cJSON.c and cJSON.h) - same as "
-        "plugin/test/host_tests.sh."
-    )
+    sys.exit(f"fuzz_samsung_proto: no cJSON.c in {c}")
 
 
 def main():
