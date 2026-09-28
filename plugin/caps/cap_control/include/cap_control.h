@@ -108,6 +108,10 @@ bool cap_control_display(char *out, size_t n);
 /* The board id the probe stored; false on the compiled-in fallback. @req DEV-18 */
 bool cap_control_board(char *out, size_t n);
 
+/* The image's LumiLang features as a JSON array (tools/lumilangcaps.py); NULL: none known. @req DEV-18 */
+#define CAP_CONTROL_CAPS_MAX 96
+const char *cap_control_caps(void);
+
 /* Put a line on the panel's console strip. The strip belongs to the core -
  * an app that could replace it could remove it, and NET-3 exists to stop
  * that - so this is a plugin's way to write to it, not to own it. */

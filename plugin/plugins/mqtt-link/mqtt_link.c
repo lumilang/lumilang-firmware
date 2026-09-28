@@ -146,8 +146,8 @@ static char s_health[96];
 /* "disp/" + id + "/up/status": the will's topic, which esp-mqtt reads for
  * the client's whole life. @req DEV-18 */
 static char s_status[MQTT_LINK_ID_MAX + 15];
-/* Fixed text, then the longest id, target, version, board, display it admits. @req DEV-18 */
-static char s_announce[78 + 31 + 11 + 31 + 11 + 31 + 11 + 79 + 1];
+/* Fixed text, then the longest id, target, version, board, display, caps it admits. @req DEV-18 */
+static char s_announce[78 + 31 + 11 + 31 + 11 + 31 + 11 + 79 + 8 + CAP_CONTROL_CAPS_MAX + 1];
 static bool s_bound;
 static bool s_connected;
 
@@ -600,13 +600,15 @@ static void snapshot_announce(void)
     if (!cap_control_display(display, sizeof(display))) {
         display[0] = '\0';
     }
+    const char *caps = cap_control_caps();
     int n = snprintf(s_announce, sizeof(s_announce),
                      "{\"v\":1,\"id\":\"%s\",\"model\":\"%s\"%s%s%s,\"fw\":\"%s\","
-                     "\"lumilang\":1,\"remote\":%s,\"brightness\":false%s%s}",
+                     "\"lumilang\":1,\"remote\":%s,\"brightness\":false%s%s%s%s}",
                      s_id, model, board[0] ? ",\"board\":\"" : "", board,
                      board[0] ? "\"" : "", fw,
                      plug_find("lumilang-remote") ? "true" : "false",
-                     display[0] ? ",\"display\":" : "", display);
+                     display[0] ? ",\"display\":" : "", display,
+                     caps ? ",\"caps\":" : "", caps ? caps : "");
     if (n < 0 || (size_t) n >= sizeof(s_announce)) {
         s_announce[0] = '\0';
     }

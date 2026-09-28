@@ -57,6 +57,12 @@ bool ctrl_board(char *out, size_t n)
     return says(out, n, "dis03024h");
 }
 
+const char *ctrl_caps(void);
+const char *ctrl_caps(void)
+{
+    return "[\"image\",\"theme\"]";
+}
+
 /* What the settings sheet would show. cap_control.c is compiled into this
  * tier unchanged (fakes.h: control is one of the two capabilities that are
  * "not models at all"), so cap_control_link_get() here is the same storage
@@ -125,8 +131,8 @@ static void presence_published(void)
               "{\"v\":1,\"id\":\"" ID "\",\"model\":\"host\",\"board\":\"dis03024h\","
               "\"fw\":\"1.2.3+abcd.ef01\",\"lumilang\":1,\"remote\":false,\"brightness\":false,"
               "\"display\":{\"w\":466,\"h\":466,\"dpi\":326,\"shape\":\"round\","
-              "\"touch\":true,\"color\":\"rgb565\"}}",
-              "the announce: id, chip, board, version, glass, no lumilang-remote in this set");
+              "\"touch\":true,\"color\":\"rgb565\"},\"caps\":[\"image\",\"theme\"]}",
+              "the announce: id, chip, board, version, glass, caps, no lumilang-remote in this set");
     hp_check(qos == 1 && retain, "retained at QoS 1 (was qos %d retain %d)", qos, retain);
     hp_eq_str(fake_mqtt_last_publish_topic(), STAT, "then the status");
     hp_eq_str(fake_mqtt_last_publish_payload(), "online", "says online");

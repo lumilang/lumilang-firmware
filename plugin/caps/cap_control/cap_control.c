@@ -158,6 +158,16 @@ bool cap_control_board(char *out, size_t n)
     return out && n && ctrl_board(out, n);
 }
 
+__attribute__((weak)) const char *ctrl_caps(void)
+{
+    return NULL;
+}
+
+const char *cap_control_caps(void)
+{
+    return ctrl_caps();
+}
+
 /* A task's replies, on their way to two places at once.
  *
  * The buffer is a whole line because that is the unit the protocol is written

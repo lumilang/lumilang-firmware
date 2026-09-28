@@ -78,6 +78,7 @@ bool ctrl_health(char *out, size_t n);
 /* LVGL task only; false may leave a cut string in out. @req DEV-18 */
 bool ctrl_display(char *out, size_t n);
 bool ctrl_board(char *out, size_t n);
+const char *ctrl_caps(void);
 
 /* Where the way in has got to, or NULL when this image has no transport in it
  * or none has said anything yet. @req NET-3

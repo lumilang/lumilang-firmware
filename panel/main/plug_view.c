@@ -158,7 +158,8 @@ static void write_report(out_t *o, const lumilang_theme_walk_t *w, int nw, const
     emit(o, ",\"rebuilt\":%s}", rebuilt ? "true" : "false");
 }
 
-/* The panel's own theme, as it was before a server's; a cleared message puts it back. */
+/* The panel's own theme, as it was before a server's; a cleared message puts it back.
+ * @req UI-61 @lumilang-cap theme */
 static struct { bool have; uint32_t seed; lumilang_mode_t mode; } s_own;
 
 bool lumilang_theme_view(plug_doc_t *msg, char *report, size_t cap)

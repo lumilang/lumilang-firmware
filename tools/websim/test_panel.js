@@ -77,6 +77,7 @@ check(boardKeys.length > 5 && JSON.stringify(Object.keys(ann))
     `announce keys are mqtt_link.c's, board left out, plus virtual (${Object.keys(ann).join(",")})`);
 check(JSON.stringify(ann.display) === JSON.stringify({ ...GEO, touch: true, color: "rgb565" })
     && ann.virtual === true && ann.id === "12345678" && ann.fw === "test+fw", "announce carries the chosen display and virtual: true");
+check(ann.caps.includes("mdi") && !ann.caps.includes("theme"), `caps are the build's, less dn/lumilang/theme (${ann.caps})`);
 
 t.send("lumilang/doc", DOC);
 t.send("lumilang/state", STATE);

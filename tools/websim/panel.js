@@ -2,6 +2,8 @@
  * transport: connect({id, will, onConnect(), onMessage(dn/ leaf, text)}), publish(up/ leaf, text, {qos, retain}), close() */
 import { resident } from "./wasi.js";
 
+const LUMILANG_CAPS = ["drag","drag_zones","image","mdi","theme"];  // tools/lumilangcaps.py write
+
 /* mqtt_link.c's MQTT_LINK_WILL, registered the way a board registers it. @req DEV-18 */
 export const WILL = { leaf: "status", payload: "offline", qos: 1, retain: true };
 const RETAINED = { qos: 1, retain: true };
@@ -26,7 +28,8 @@ function tagged(stdout, tag) {
 export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [] }) {
     const { w, h, dpi, shape } = display;
     const announce = JSON.stringify({ v: 1, id, model: "wasm32", fw, lumilang: 1, remote: true,
-        brightness: false, display: { w, h, dpi, shape, touch: true, color: "rgb565" }, virtual: true });
+        brightness: false, display: { w, h, dpi, shape, touch: true, color: "rgb565" },
+        caps: LUMILANG_CAPS.filter((c) => c !== "theme"), virtual: true });  // dn/lumilang/theme is not routed here
     const raw = `f-${w}x${h}.rgb`;
     const touches = [];
     let inst = null, doc = null, shown = null, docId = "", state = null, cold = true;

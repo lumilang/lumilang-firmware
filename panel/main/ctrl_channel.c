@@ -26,6 +26,7 @@
 #include "app.h"
 #include "board.h"
 #include "lumilang.h"
+#include "lumilang_caps.h"
 #include "lumilang_dump.h"
 #include "net_console.h"
 #include "panel.h"
@@ -961,6 +962,11 @@ bool ctrl_display(char *out, size_t n)
                  lumilang_dpi(), lumilang_shape(),
                  in ? "true" : "false",
                  color_name(lv_display_get_color_format(d))) < n;
+}
+
+const char *ctrl_caps(void)
+{
+    return LUMILANG_CAPS;
 }
 
 bool ctrl_board(char *out, size_t n)
