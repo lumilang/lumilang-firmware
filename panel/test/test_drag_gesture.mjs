@@ -15,7 +15,8 @@
  * children's taps below the slop; `on.drag` is throttled; a grey panel tracks nothing until release; `set` writes
  * local state on a tap, an expression `set` steps and clamps a value in the
  * tap's frame and the `emit` beside it reports it; an arc bound to a dragged key, eased or not, draws
- * the dragged value in the same frame and still eases a server change. @req UI-57
+ * the dragged value in the same frame and still eases a server change; a
+ * component-instanced slider beside expression flags follows every move. @req UI-57
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -364,7 +365,35 @@ async function otherEase() {
   check(seen.size === 4, `a drag leaves another key's server sweep running (${seen.size} of 4 frames moved)`);
 }
 
+/* Seven instances of a component slider beside expression flags, 35 bound
+ * properties: its fill and thumb follow every move, not only the release. */
+async function instanced() {
+  const vol = { params: { lo: 0, hi: 200 }, root: { type: "row", width: 300, height: 30, gap: 4, children: [
+    { type: "box", id: "mute", width: 20, height: 20, checked: { expr: "muted" },
+      children: [{ type: "label", text: "m", hidden: { expr: "muted == 0" } }] },
+    { type: "label", id: "txt", text: { $: "v" } },
+    { type: "box", id: "trk", width: 200, height: 20, padding: 0,
+      drag: { x: { set: "v", min: { param: "lo" }, max: { param: "hi" }, step: 1 } }, on: { drag_end: "set" },
+      children: [
+        { type: "box", id: "fill", height: "fill", width: { expr: "(v - lo) * 100 / (hi - lo) * 1%" } },
+        { type: "box", id: "thumb", width: 4, height: "fill", at: { x: { expr: "(v - lo) * 100 / (hi - lo)" }, y: 50 } }] }] } };
+  const ids = ["a", "b", "c", "d", "e", "f", "g"];
+  const p = await panel({ lumilang: 1, id: "drag", components: { vol },
+    root: { type: "col", padding: 4, gap: 2, children: ids.map((id) => ({ type: "vol", id })) } });
+  p.setState(Object.fromEntries(ids.flatMap((id) => [[`${id}.v`, 20], [`${id}.muted`, 0]])));
+  const box = p.frame(1000, null, false).w["b.trk"];
+  const f = stroke(p, box, 20, 80, { steps: 6 });
+  const moves = f.slice(1, -1);
+  const fills = moves.map((x) => x.w["b.fill"].w), thumbs = moves.map((x) => x.w["b.thumb"].x);
+  const grows = (a) => a.slice(1).every((v, i) => v > a[i]);
+  check(grows(fills.slice(0, -1)) && grows(thumbs.slice(0, -1)) && moves.every((x) => x.fev.length === 0),
+    `an instanced slider's fill and thumb follow each move before release (fill ${fills.join(" ")}; thumb ${thumbs.join(" ")})`);
+  const end = f[f.length - 1];
+  check(end.fev.length === 1 && end.fev[0].verb === "b.set" && end.fev[0].from === "b.v" && end.w["a.fill"].w === f[0].w["a.fill"].w,
+    `release reports b.set once and leaves instance a alone (${JSON.stringify(end.fev)})`);
+}
+
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, cancel, pad, knob, relKnob, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
+for (const t of [slider, instanced, cancel, pad, knob, relKnob, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);
