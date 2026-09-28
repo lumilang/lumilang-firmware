@@ -6,9 +6,6 @@
 #error "lumilang_expand.inc is part of lumilang.c, not a translation unit of its own"
 #endif
 
-#define XP_DEPTH  8    /* SPEC: components nest at most 8 deep */
-#define XP_PREFIX 96   /* the longest scope prefix, "ch1.eq.lo." */
-
 typedef struct {
     luminode_stream_t *s;
     lumiv_t comps;
@@ -86,35 +83,6 @@ static bool xp_is(const char *s, unsigned n, const char *word)
     return strlen(word) == n && !memcmp(s, word, n);
 }
 
-/* A string's span, NULL for anything else and for a length held in the node. */
-static const char *xp_text(lumiv_t v, unsigned *len)
-{
-    *len = 0;
-    return lumiv_is_str(v) && !luminode_is_value(v.d, v.h) ? lumiv_span(v, len) : NULL;
-}
-
-/* The definition an instance node names; none for a core node. */
-static lumiv_t xp_def_of(const xp_t *x, lumiv_t v)
-{
-    unsigned n;
-    lumiv_t t = lumiv_get(v, LUMIK_TYPE);
-    const char *s = lumiv_is_obj(v) && lumiv_vocab(t) == LUMIVV_FREE ? xp_text(t, &n) : NULL;
-    return s ? lumiv_get_name(x->comps, s, n) : lumiv_none();
-}
-
-static bool xp_holds_instance(const xp_t *x, lumiv_t v)
-{
-    if (lumiv_ok(xp_def_of(x, v))) return true;
-    LUMIV_FOREACH(k, v) if (xp_holds_instance(x, k)) return true;
-    return false;
-}
-
-static bool xp_is_param_ref(lumiv_t v)
-{
-    lumiv_t k = lumiv_first(v);
-    return lumiv_is_obj(v) && lumiv_key(k) == LUMIK_PARAM && !lumiv_ok(lumiv_next(k));
-}
-
 static void xp_scalar(xp_t *x, lumiv_t v)
 {
     char held[24];
@@ -154,7 +122,7 @@ static unsigned xp_restore(xp_t *x, const xp_scope_t *sc)
 {
     if (!lumiv_ok(sc->inst)) return sc->plen;
     unsigned n, at = sc->caller->plen;
-    const char *id = xp_text(lumiv_get(sc->inst, LUMIK_ID), &n);
+    const char *id = lumis_text(lumiv_get(sc->inst, LUMIK_ID), &n);
     memcpy(x->pre + at, id, n);
     at += n;
     if (sc->caller->sub >= 0) at += (unsigned) snprintf(x->pre + at, XP_PREFIX - at, "_%d", sc->caller->sub);
@@ -178,7 +146,7 @@ static lumiv_t xp_param_at(const xp_scope_t *sc, const char *p, unsigned n, xp_s
 static void xp_param(xp_t *x, const xp_scope_t *sc, lumiv_t ref, int key, int pk)
 {
     unsigned n;
-    const char *p = xp_text(lumiv_first(ref), &n);
+    const char *p = lumis_text(lumiv_first(ref), &n);
     xp_scope_t in;
     lumiv_t v = p ? xp_param_at(sc, p, n, &in) : lumiv_none();
     if (lumiv_ok(v)) xp_value(x, &in, v, key, pk);
@@ -196,12 +164,12 @@ static void xp_param_expr(xp_t *x, const xp_scope_t *sc, lumiv_t v)
         xp_c(x, '(');
         xp_scalar(x, v);
         xp_c(x, ')');
-    } else if (lumiv_ok(sc->inst) && xp_is_param_ref(v) && (s = xp_text(lumiv_first(v), &n))
+    } else if (lumiv_ok(sc->inst) && lumis_is_param_ref(v) && (s = lumis_text(lumiv_first(v), &n))
                && lumiv_ok(v = xp_param_at(sc, s, n, &in))) {
         xp_param_expr(x, &in, v);
-    } else if ((s = xp_text(lumiv_get(v, LUMIK__), &n))) {
+    } else if ((s = lumis_text(lumiv_get(v, LUMIK__), &n))) {
         xp_name(x, sc, s, n, false);
-    } else if ((s = xp_text(lumiv_get(v, LUMIK_EXPR), &n))) {
+    } else if ((s = lumis_text(lumiv_get(v, LUMIK_EXPR), &n))) {
         xp_c(x, '(');
         xp_expr(x, sc, s, n);
         xp_c(x, ')');
@@ -278,7 +246,7 @@ static xp_kind_t xp_kind(int k, int pk)
 static void xp_string(xp_t *x, const xp_scope_t *sc, lumiv_t v, int k, int pk)
 {
     unsigned n;
-    const char *s = xp_text(v, &n);
+    const char *s = lumis_text(v, &n);
     xp_kind_t kind = s ? xp_kind(k, pk) : XP_PLAIN;
     if (kind == XP_PLAIN) { xp_scalar(x, v); return; }
     xp_c(x, '"');
@@ -323,7 +291,7 @@ static void xp_member(xp_t *x, const xp_scope_t *sc, lumiv_t m, int pk, bool *fi
 {
     xp_sep(x, first);
     xp_key(x, sc, m, false);
-    if (lumiv_key(m) == LUMIK_SET && lumiv_is_obj(m) && !xp_is_param_ref(m)) xp_set_action(x, sc, m);
+    if (lumiv_key(m) == LUMIK_SET && lumiv_is_obj(m) && !lumis_is_param_ref(m)) xp_set_action(x, sc, m);
     else xp_value(x, sc, m, lumiv_key(m), pk);
 }
 
@@ -341,20 +309,13 @@ static void xp_object(xp_t *x, const xp_scope_t *sc, lumiv_t v, int key)
     xp_close(x, '}');
 }
 
-static bool xp_placement(int k)
-{
-    return k == LUMIK_WIDTH || k == LUMIK_HEIGHT || k == LUMIK_MIN_WIDTH || k == LUMIK_MIN_HEIGHT
-        || k == LUMIK_MAX_WIDTH || k == LUMIK_MAX_HEIGHT || k == LUMIK_GROW || k == LUMIK_SPAN
-        || k == LUMIK_AT || k == LUMIK_HIDDEN || k == LUMIK_WHEN;
-}
-
 /* An instance: its definition's root in a scope of its own, with the
  * instance's id and placement. */
 static void xp_instance(xp_t *x, const xp_scope_t *sc, lumiv_t v, lumiv_t def)
 {
     unsigned idn;
     lumiv_t root = lumiv_get(def, LUMIK_ROOT);
-    const char *id = xp_text(lumiv_get(v, LUMIK_ID), &idn);
+    const char *id = lumis_text(lumiv_get(v, LUMIK_ID), &idn);
     if (!lumiv_is_obj(root) || !id || sc->depth >= XP_DEPTH) {
         xp_object(x, sc, v, LUMIK_NONE);   /* drawn as the unknown type it is, and reported */
         return;
@@ -367,14 +328,14 @@ static void xp_instance(xp_t *x, const xp_scope_t *sc, lumiv_t v, lumiv_t def)
     bool first = true;
     if (xp_open(x, '{')) {
         LUMIV_FOREACH(m, root) {
-            if (lumiv_key(m) != LUMIK_ID && !(xp_placement(lumiv_key(m)) && lumiv_ok(lumiv_get(v, lumiv_key(m)))))
+            if (lumiv_key(m) != LUMIK_ID && !(lumis_placement(lumiv_key(m)) && lumiv_ok(lumiv_get(v, lumiv_key(m)))))
                 xp_member(x, lumiv_key(m) == LUMIK_CHILDREN ? &kids : &in, m, LUMIK_ROOT, &first);
         }
         xp_sep(x, &first);
         xp_str0(x, "\"id\":\"");
         xp_put(x, x->pre, in.plen - 1u);
         xp_c(x, '"');
-        LUMIV_FOREACH(m, v) if (xp_placement(lumiv_key(m))) xp_member(x, sc, m, LUMIK_NONE, &first);
+        LUMIV_FOREACH(m, v) if (lumis_placement(lumiv_key(m))) xp_member(x, sc, m, LUMIK_NONE, &first);
     }
     xp_close(x, '}');
 }
@@ -383,8 +344,7 @@ static void xp_instance(xp_t *x, const xp_scope_t *sc, lumiv_t v, lumiv_t def)
  * and its `i`/`total` are numbers. */
 static void xp_unroll(xp_t *x, const xp_scope_t *sc, lumiv_t rep, bool *first)
 {
-    lumiv_t count = lumiv_get(rep, LUMIK_COUNT);
-    int32_t total = lumiv_type(count) == LUMIN_INT ? clampi(luminode_int(count.d, count.h), 0, LUMILANG_REPEAT_MAX_COUNT) : 0;
+    int32_t total = lumis_copies(rep);
     for (int32_t i = 0; i < total; i++) {
         xp_scope_t copy = *sc;
         copy.sub = (int8_t) i;
@@ -404,7 +364,7 @@ static void xp_array(xp_t *x, const xp_scope_t *sc, lumiv_t v, int key, int pk)
         LUMIV_FOREACH(e, v) {
             /* A repeat does not nest: one inside a copy stays a repeat, and is refused. */
             if (key == LUMIK_CHILDREN && sc->sub < 0 && lumiv_vocab(lumiv_get(e, LUMIK_TYPE)) == LUMIVV_REPEAT
-                && xp_holds_instance(x, lumiv_get(e, LUMIK_CHILDREN))) {
+                && lumis_holds(x->comps, lumiv_get(e, LUMIK_CHILDREN))) {
                 xp_unroll(x, sc, e, &first);
                 continue;
             }
@@ -420,8 +380,8 @@ static void xp_value(xp_t *x, const xp_scope_t *sc, lumiv_t v, int key, int pk)
 {
     lumiv_t def;
     if (!x->ok) return;   /* refused: nothing more is read */
-    if (lumiv_ok(sc->inst) && xp_is_param_ref(v)) xp_param(x, sc, v, key, pk);
-    else if ((pk == LUMIK_CHILDREN || key == LUMIK_ROOT) && lumiv_ok(def = xp_def_of(x, v))) xp_instance(x, sc, v, def);
+    if (lumiv_ok(sc->inst) && lumis_is_param_ref(v)) xp_param(x, sc, v, key, pk);
+    else if ((pk == LUMIK_CHILDREN || key == LUMIK_ROOT) && lumiv_ok(def = lumis_def_of(x->comps, v))) xp_instance(x, sc, v, def);
     else if (lumiv_is_obj(v)) xp_object(x, sc, v, key);
     else if (lumiv_is_arr(v)) xp_array(x, sc, v, key, pk);
     else if (lumiv_is_str(v)) xp_string(x, sc, v, key, pk);
