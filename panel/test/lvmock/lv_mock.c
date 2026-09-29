@@ -1196,6 +1196,5 @@ void lv_timer_pause(lv_timer_t *t) { (void) t; }
 void lv_timer_resume(lv_timer_t *t) { (void) t; }
 void lv_obj_set_style_transform_pivot_x(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_obj_set_style_transform_pivot_y(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
-void lv_image_set_scale(lv_obj_t *o, uint32_t zoom) { (void) o; (void) zoom; }
 void lv_image_set_rotation(lv_obj_t *o, int32_t angle) { (void) o; (void) angle; }
 int32_t lv_image_get_rotation(lv_obj_t *o) { (void) o; return 0; }

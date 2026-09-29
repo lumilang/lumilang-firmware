@@ -328,7 +328,6 @@ void lv_timer_pause(lv_timer_t *t);
 void lv_timer_resume(lv_timer_t *t);
 void lv_obj_set_style_transform_pivot_x(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_obj_set_style_transform_pivot_y(lv_obj_t *o, int32_t v, lv_style_selector_t s);
-void lv_image_set_scale(lv_obj_t *o, uint32_t zoom);
 void lv_image_set_rotation(lv_obj_t *o, int32_t angle);
 int32_t lv_image_get_rotation(lv_obj_t *o);
 int32_t    lv_pct(int32_t x);
@@ -691,14 +690,22 @@ typedef struct {
     const void *reserved, *reserved_2;
 } lv_image_dsc_t;
 typedef enum {
-    LV_IMAGE_ALIGN_CENTER, LV_IMAGE_ALIGN_STRETCH, LV_IMAGE_ALIGN_CONTAIN, LV_IMAGE_ALIGN_COVER
+    LV_IMAGE_ALIGN_CENTER, LV_IMAGE_ALIGN_TOP_LEFT, LV_IMAGE_ALIGN_STRETCH, LV_IMAGE_ALIGN_CONTAIN,
+    LV_IMAGE_ALIGN_CONTAIN_DOWNSCALE, LV_IMAGE_ALIGN_COVER
 } lv_image_align_t;
 lv_obj_t *lv_image_create(lv_obj_t *parent);
 void lv_image_set_src(lv_obj_t *o, const void *src);
 const void *lv_image_get_src(lv_obj_t *o);
 #define lv_image_set_inner_align(o, align) ((void) (o), (void) (align))
 #define lv_image_get_inner_align(o) ((void) (o), LV_IMAGE_ALIGN_CONTAIN)
-#define lv_image_get_scale(o) ((void) (o), 256u)
+#define lv_image_set_scale(o, zoom) ((void) (o), (void) (zoom))
+#define lv_image_set_scale_x(o, zoom) ((void) (o), (void) (zoom))
+#define lv_image_set_scale_y(o, zoom) ((void) (o), (void) (zoom))
+#define lv_image_set_pivot(o, x, y) ((void) (o), (void) (x), (void) (y))
+#define lv_image_set_offset_x(o, x) ((void) (o), (void) (x))
+#define lv_image_set_offset_y(o, y) ((void) (o), (void) (y))
+#define lv_image_get_src_width(o) ((void) (o), 24)
+#define lv_image_get_src_height(o) ((void) (o), 24)
 #define lv_obj_refresh_ext_draw_size(o) ((void) (o))
 lv_state_t lv_obj_get_state(const lv_obj_t *o);
 bool lv_obj_remove_event_cb_with_user_data(lv_obj_t *o, lv_event_cb_t cb, void *user_data);
