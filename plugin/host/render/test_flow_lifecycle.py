@@ -6,7 +6,7 @@
 Issue #739 / PR #742: line_flow_run() keys its animation on the heap-allocated
 line_draw_t*, not the lv_obj_t the line actually renders through, so LVGL's
 own delete-time animation cleanup (which matches on the object being deleted)
-never touches it. free_line_draw() has to cancel that animation itself before
+never touches it. line_draw_free() has to cancel that animation itself before
 freeing the struct it targets. This reproduces the exact swap #739 found: a
 document with an active flow line (espresso), replaced by a different
 document (bar-progress) the way any ordinary redraw does, then ticked past

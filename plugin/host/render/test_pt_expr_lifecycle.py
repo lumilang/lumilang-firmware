@@ -11,9 +11,9 @@ Renders `tank-fill.lumi.json` (a tick-driven point-expression, so
 `line_pt_expr_run()`'s animation is actually running), swaps to a document
 with no `line` at all, and ticks well past the swap - under valgrind, the
 same shape `test_flow_lifecycle.py` uses and for the identical reason: a
-dangling animation callback reads/writes `ld->pt_expr` after `free_line_draw()`
+dangling animation callback reads/writes `ld->pt_expr` after `line_draw_free()`
 has freed it if the teardown ever misses one of the two allocations this
-struct now owns (the anim itself, and `ld->pt_expr` - `free_line_draw()`'s
+struct now owns (the anim itself, and `ld->pt_expr` - `line_draw_free()`'s
 own comment names both).
 
 Needs valgrind - a lab tool, not a CI one; skips itself, loudly, if it is
