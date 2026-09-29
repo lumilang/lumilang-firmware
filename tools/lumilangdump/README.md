@@ -12,6 +12,7 @@ non-template node of the shipped dump (`lumilang/TREEDUMP.md`: `@@W`/`@@TW`, and
 | `off` | part of the box is outside the panel (not inside a scrollable ancestor) |
 | `grab` | `[x, y, w, h]`: the box a press actually lands in, grown by `zone.pad` |
 | `glyph_gap` | the text's characters the owning label's font cannot draw |
+| `layer_bytes` | bytes of the ARGB layer a transformed node is drawn through, allocated whole: its box and 5 px a side, 4 bytes a pixel (#1173) |
 
 Linked by: the QEMU image and bench images (`CONFIG_PANEL_DEBUG_DUMP`), the
 host harness and render_harness with `--lumilangdump`, and render-debug.wasm

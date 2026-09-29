@@ -4,8 +4,9 @@
 
 #include <string.h>
 
-/* Not in lvgl.h's public surface: the decode LVGL's own label draw uses. */
+/* Not in lvgl.h's public surface: the decode LVGL's own label draw uses, and the layer a widget is drawn through. */
 #include "misc/lv_text_private.h"
+#include "core/lv_obj_draw_private.h"
 
 /* A scrollable ancestor's content is off-panel or past its parent on purpose. */
 static bool inside_scrollable(lv_obj_t *obj)
@@ -73,6 +74,9 @@ static void extra_fields(lv_obj_t *obj, const lv_area_t *a, const char *text, lv
         fprintf(out, ",\"grab\":[%d,%d,%d,%d]", (int) a->x1 - (int) pad, (int) a->y1 - (int) pad,
                 (int) lv_area_get_width(a) + 2 * (int) pad, (int) lv_area_get_height(a) + 2 * (int) pad);
     }
+    /* A transformed widget is drawn through one ARGB layer allocated whole: its box and 5 px a side (#1173). */
+    if (lv_obj_get_layer_type(obj) == LV_LAYER_TYPE_TRANSFORM)
+        fprintf(out, ",\"layer_bytes\":%d", ((int) lv_area_get_width(a) + 10) * ((int) lv_area_get_height(a) + 10) * 4);
     char gap[64], esc[128];
     glyph_gaps(owner ? lv_obj_get_style_text_font(owner, LV_PART_MAIN) : NULL, text, gap, sizeof gap);
     if (gap[0]) {
