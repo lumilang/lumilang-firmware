@@ -895,6 +895,10 @@ static int open_screen(render_opts_t *o)
         heap_mark();
         const char *state = o->patch || o->again_patch ? tree_state(o->state, o->patch) : o->state;
         esp_err_t err = open_doc(o, state, &rep);
+        if (err != ESP_OK && s_resumed) {   /* the live tree stays up, as on a board */
+            printf("@@LUMILANG {\"ok\":false,\"err\":\"%s\"}\n", esp_err_to_name(err));
+            return -1;
+        }
         if (err != ESP_OK) {
             fprintf(stderr, "lumilang_render: %s\n", esp_err_to_name(err));
             exit(3);
@@ -1297,6 +1301,15 @@ int lumilang_frame(void)
     int rc = render_cli(argc, argv);
     fflush(stdout);
     return rc;
+}
+
+/* The laid-out tree of the frame just drawn, as @@W lines. @req HA-1 */
+__attribute__((export_name("lumilang_tree")))
+int lumilang_tree(void)
+{
+    lumilang_dump_tree(lv_screen_active());
+    fflush(stdout);
+    return 0;
 }
 
 /* --fb's panel, w*h RGBA, valid until the next call; and {x, y, w, h} of

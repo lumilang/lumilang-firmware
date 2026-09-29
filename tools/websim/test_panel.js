@@ -3,11 +3,13 @@
  * checked tap as one valued emit, puts the last document back after a refused
  * one, and its will is the board's. A frame is the RGBA a cold render's RGB
  * is, and only what changed: null when idle, the pressed area after a tap.
+ * A new document goes into the live tree, so a scrolled list stays put.
  *
  *   node tools/websim/test_panel.js [render.wasm]
  *
  * @req WEB-17
  * @req HA-1
+ * @req HA-2
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -91,15 +93,16 @@ const built = t.take("lumilang/report").map((m) => JSON.parse(m.text));
 check(built.length === 1 && built[0].t === "built" && built[0].id === "watch_launcher" && built[0].nodes > 0,
     `the render report says built (${JSON.stringify(built)})`);
 
-/* Where the buttons are, from the tree the renderer dumps; panel.js asks for none. */
+/* Where the buttons are, from the frame just drawn; the probe is a cold render to compare pixels with. */
+const tree = panel.tree(), widgets = Object.fromEntries(tree.map((w) => [w.name, w]));
 const probe = await resident(module, { env: ["LUMILANG_THEME=hearth-dark"] });
 probe.files.set("doc.lumi.json", new TextEncoder().encode(DOC));
 probe.files.set("cmd", new TextEncoder().encode(["--size", "240x240", "--dpi", "265", "--shape", "round",
     "--nav", "gesture", "--scale", "1", "--tick", "1000", "--seed", "1", "--doc", "/doc.lumi.json",
     "--state", STATE, "--raw", "/f"].join("\0")));
 const probed = probe.call();
-const widgets = Object.fromEntries(String(probed.stdout).split("\n").filter((l) => l.startsWith("@@W "))
-    .map((l) => JSON.parse(l.slice(4))).map((w) => [w.name, w]));
+check(JSON.stringify(tree) === JSON.stringify(String(probed.stdout).split("\n")
+    .filter((l) => l.startsWith("@@W ")).map((l) => JSON.parse(l.slice(4)))), "tree() is the cold render's tree");
 check(firstRgb?.equals(probed.files.get(`f-${GEO.w}x${GEO.h}.rgb`)), "its RGBA is a cold render's RGB, pixel for pixel");
 
 for (const [i, want] of VERBS.entries()) {
@@ -135,8 +138,29 @@ t.send("lumilang/doc", "{");
 await panel.frame(33);
 const refused = t.take("lumilang/report").map((m) => JSON.parse(m.text));
 check(refused.length === 1 && refused[0].t === "refused" && refused[0].what === "doc", `a broken document is refused (${JSON.stringify(refused)})`);
-check(await panel.frame(1000) !== null && t.take("lumilang/report").length === 0,
-    "and the last one is drawn again, the refusal left standing");
+check(await panel.frame(1000) === null && t.take("lumilang/report").length === 0 && panel.tree().some((n) => n.name === "lamp"),
+    "and the last one stays on the glass, the refusal left standing");
+
+/* @req HA-2 - a list a finger scrolled keeps its first visible item across a new document with one appended. */
+const list = (n) => JSON.stringify({ lumilang: 1, id: "scroll", root: { type: "col", id: "list", width: "fill", height: "fill",
+    scroll: "y", children: [...Array(n).keys()].map((k) => ({ type: "box", id: `i_${k}`, width: "fill", height: "12mm",
+        style: { background_color: "surface_1" }, on: { tap: `item.${k}` } })) } });
+function firstShown() {
+    const nodes = panel.tree(), box = nodes.find((n) => n.name === "list");
+    const shown = nodes.filter((n) => n.name?.startsWith("i_") && n.y + n.h > box.y + 1).sort((a, b) => a.y - b.y)[0];
+    return shown && `${shown.name}@${shown.y - box.y}`;
+}
+t.send("lumilang/doc", list(20));
+await panel.frame(1000);
+for (let i = 0; i <= 10; i++) panel.touch(GEO.w / 2, 200 - i * 12, true);
+panel.touch(GEO.w / 2, 80, false);
+for (let i = 0; i < 40; i++) await panel.frame(66);
+const before = firstShown();
+t.send("lumilang/doc", list(21));
+await panel.frame(16);
+check(before && !before.endsWith("@0") && firstShown() === before, `a scrolled list survives a new document (${before} -> ${firstShown()})`);
+t.take("lumilang/report");
+t.take("lumilang/emit");
 t.send("lumilang/patch", "[1]");
 check(JSON.parse(t.take("lumilang/report")[0]?.text ?? "{}").what === "patch", "a patch that is not an object is refused");
 

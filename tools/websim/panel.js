@@ -58,8 +58,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     function onMessage(leaf, text) {
         if (leaf === "lumilang/patch") return patchState(text);
         if (leaf === "lumilang/doc") {
-            doc = text ? enc.encode(text) : null;
-            cold = true;
+            doc = text ? enc.encode(text) : null;   // into the live tree, as a board takes it: scroll survives (HA-2)
         } else if (leaf === "lumilang/state") {
             const v = parsed("state", text);
             if (v === undefined) return;
@@ -78,8 +77,9 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             return;
         }
         say("lumilang/report", { t: "refused", what: "doc", why: "render", bytes: doc.length }, REPORT);
-        doc = shown;   // glass puts the last document back
-        cold = true;
+        doc = shown;   // glass keeps the last document; an instance that exited draws it again cold
+        if (out.code === 0) inst.files.set("doc.lumi.json", doc);
+        else cold = true;
     }
 
     /* main.c's on_emit and on_emit_value: a plugin sees no `sys.` verb, and one report is one emit (PLG-92). */
@@ -105,10 +105,9 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             "--doc", "/doc.lumi.json"];
         if (state) args.push("--state", JSON.stringify(state));
         const fresh = cold, isNew = doc !== shown;
-        if (fresh) {
-            inst.files.set("doc.lumi.json", doc);
-        } else {
-            args.push("--resume", "--same-doc");
+        if (fresh || isNew) inst.files.set("doc.lumi.json", doc);
+        if (!fresh) {
+            args.push("--resume", ...(isNew ? [] : ["--same-doc"]));
             const t = touches.shift();
             if (t) args.push("--touch", `${Math.round(t.x)},${Math.round(t.y)},${t.down ? 1 : 0}`);
         }
@@ -121,7 +120,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             throw e;
         }
         cold = false;
-        if (fresh && isNew) report(out);   // a put-back document leaves the refusal standing
+        if (isNew) report(out);   // a put-back document leaves the refusal standing
         emits(out.stdout);
         return out.code === 0 ? drawn() : null;
     }
@@ -144,6 +143,10 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
 
     return {
         frame,
+        /* A dn/ message handed over directly, as the transport's onMessage: an editor with no broker. */
+        receive: onMessage,
+        /* The laid-out nodes of the frame just drawn, lumilang/TREEDUMP.md's @@W records. @req HA-1 */
+        tree: () => (inst && !inst.dead && shown ? tagged(inst.call("lumilang_tree").stdout, "W") : []),
         /* One sample a frame, so a click faster than a frame still presses, then releases. */
         touch(x, y, down) { touches.push({ x, y, down }); },
         /* A clean close cancels the will, so a deliberate stop says it itself (DEV-18). */
