@@ -943,7 +943,8 @@ static void do_scrolls(const render_opts_t *o)
         px = atoi(eq + 1);
         lv_obj_t *node = find_by_id(lv_screen_active(), id);
         if (!node) { fprintf(stderr, "no node with id %s\n", id); exit(3); }
-        lv_obj_scroll_to_y(node, px, LV_ANIM_OFF);
+        if (lv_obj_get_scroll_dir(node) == LV_DIR_HOR) lv_obj_scroll_to_x(node, px, LV_ANIM_OFF);
+        else lv_obj_scroll_to_y(node, px, LV_ANIM_OFF);
     }
 }
 

@@ -438,6 +438,8 @@ void lv_obj_scroll_to_y(lv_obj_t *o, int32_t y, bool anim);
 int32_t lv_obj_get_scroll_x(const lv_obj_t *o);
 int32_t lv_obj_get_scroll_y(const lv_obj_t *o);
 int32_t lv_obj_get_scroll_bottom(lv_obj_t *o);
+int32_t lv_obj_get_scroll_right(lv_obj_t *o);
+const lv_obj_class_t *lv_obj_get_class(const lv_obj_t *o);
 lv_dir_t lv_obj_get_scroll_dir(const lv_obj_t *o);
 
 void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);

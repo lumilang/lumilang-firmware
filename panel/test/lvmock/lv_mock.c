@@ -567,6 +567,9 @@ void lv_obj_scroll_to_y(lv_obj_t *o, int32_t y, bool a) { (void) a; if (o) o->sc
 int32_t lv_obj_get_scroll_x(const lv_obj_t *o) { return o ? o->scroll_x : 0; }
 int32_t lv_obj_get_scroll_y(const lv_obj_t *o) { return o ? o->scroll_y : 0; }
 int32_t lv_obj_get_scroll_bottom(lv_obj_t *o) { (void) o; return 0; }
+int32_t lv_obj_get_scroll_right(lv_obj_t *o) { (void) o; return 0; }
+/* An identity per kind, never dereferenced: lumilang.c keys a node by it (HA-2). */
+const lv_obj_class_t *lv_obj_get_class(const lv_obj_t *o) { return o ? (const lv_obj_class_t *) (const void *) o->cls : NULL; }
 lv_dir_t lv_obj_get_scroll_dir(const lv_obj_t *o) { return o ? o->scroll_dir : 0; }
 
 /* ---------------------------------------------------------------- style --- */
