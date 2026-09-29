@@ -355,6 +355,10 @@ static void what_a_grid_cell_is_charged(void)
         "{\"type\":\"row\",\"columns\":2,\"children\":[{\"type\":\"label\"},{\"type\":\"label\"}]}"));
     ok_eq(flat - LUMILANG_SCREEN_BYTES, 416 + 2 * 512, "a row of two labels");
     ok_eq(grid - flat, 2 * 64, "declaring columns costs 64 bytes a child");
+    long rep = (long) need_of(root(
+        "{\"type\":\"row\",\"columns\":2,\"children\":[{\"type\":\"repeat\",\"count\":3,"
+        "\"children\":[{\"type\":\"label\"},{\"type\":\"label\"}]}]}"));
+    ok_eq(rep - LUMILANG_SCREEN_BYTES, 416 + 6 * (512 + 64), "each widget a repeat puts in a grid takes a cell (#1007)");
 
     /* The cell is charged off the document, not off the resolved size class,
      * for the reason the header gives: a ceiling that moved with the geometry
