@@ -730,7 +730,7 @@
   ],
   "tools/wasmsim/wasmsim.py::_diff_one_geometry": [
    17,
-   46
+   43
   ],
   "tools/wasmsim/wasmsim.py::cmd_abi": [
    25,
@@ -738,13 +738,13 @@
   ],
   "tools/wasmsim/wasmsim.py::cmd_check": [
    20,
-   81
+   80
   ]
  },
  "gate": {
   "ccn": 15,
   "length": 100
  },
- "measured": 7836,
+ "measured": 8189,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
