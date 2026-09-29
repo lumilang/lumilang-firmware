@@ -1,0 +1,40 @@
+lvgl 9.6: fail a transformed image's draw task when its scratch rows do not fit
+
+transform_and_recolor() followed the lv_malloc of transformed_buf with only
+LV_ASSERT_MALLOC, so a pool too full for the rows restarted the panel. Skip
+the draw instead and, without an OS, fail the task the way
+lv_draw_sw_dispatch() fails one whose layer buffer does not fit, with the
+dispatcher no longer overwriting that with FINISHED. With a render thread the
+task only ends empty: marking it failed there lets the dispatcher free it
+while the thread still holds it. Not yet reported upstream (display-fleet #1177).
+
+--- a/src/draw/sw/lv_draw_sw.c
++++ b/src/draw/sw/lv_draw_sw.c
+@@ -349,7 +349,8 @@
+     draw_sw_unit->task_act = t;
+
+     execute_drawing(t);
+-    draw_sw_unit->task_act->state = LV_DRAW_TASK_STATE_FINISHED;
++    if(draw_sw_unit->task_act->state != LV_DRAW_TASK_STATE_FAILED)
++        draw_sw_unit->task_act->state = LV_DRAW_TASK_STATE_FINISHED;
+     draw_sw_unit->task_act = NULL;
+
+     /*The draw unit is free now. Request a new dispatching as it can get a new task*/
+--- a/src/draw/sw/lv_draw_sw_img.c
++++ b/src/draw/sw/lv_draw_sw_img.c
+@@ -523,7 +523,14 @@
+         buf_h = LV_CLAMP(1, buf_h, blend_h);
+         transformed_buf = lv_malloc(buf_stride * buf_h);
+     }
+-    LV_ASSERT_MALLOC(transformed_buf);
++    if(transformed_buf == NULL) {
++        LV_LOG_WARN("Out of memory for the transformed image's rows");
++#if LV_USE_OS == LV_OS_NONE
++        /*Only here: with a render thread the dispatcher could free a failed task mid-draw*/
++        t->state = LV_DRAW_TASK_STATE_FAILED;
++#endif
++        return;
++    }
+
+     blend_dsc.src_buf = transformed_buf;
+     blend_dsc.src_color_format = cf_final;
