@@ -108,7 +108,7 @@ def cases(tmp):
     rest += sorted(f for f in (ROOT / "lumilang" / "examples").glob("*/*.lumi.json")
                    if '"components"' in f.read_text() or '"use"' in f.read_text())
     (tmp / "lib").mkdir()
-    docs = [libdoc.resolved_path(f, tmp / "lib") for f in rest]
+    docs = libdoc.resolved_paths(rest, tmp / "lib")
     subprocess.run(["node", "--input-type=module", "-e", EXPAND, str(tmp), *map(str, docs)], cwd=ROOT, check=True)
     for i, (f, d) in enumerate(zip(rest, docs)):
         side = f.with_name(f.name.replace(".lumi.json", ".state.json"))

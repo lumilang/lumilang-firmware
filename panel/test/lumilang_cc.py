@@ -1,15 +1,25 @@
 """Compile-and-run for the lumilang host tests, which differ only in their own
 translation unit and are otherwise one cc line.
 
+Each source compiles to an object kept in a cache and reused while it, every
+header it read and its flags are byte-identical, so the eight steps that share
+these sources (#1252) compile lumilang.c once. An object only enters the cache
+through a -Wall -Wextra -Werror compile that passed.
+
 lumilang.c reads its document through luminode (FMT-2), so the parser and the two
 generated tables build with it. theme/lumilang_theme.c is the real thing rather
 than a stub: it is portable C with no LVGL in it, so lumilang_token() answers
 from the real UI-11 derivation.
+
+@req CI-19
 """
+import hashlib
 import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -28,6 +38,7 @@ INCLUDES = [
 ]
 
 WARN = ["-Wall", "-Wextra", "-Werror"]
+EXTS = (".o", ".d", ".sum")
 
 
 def sources(test_c):
@@ -49,6 +60,49 @@ def sources(test_c):
     ]
 
 
+@lru_cache(maxsize=None)
+def _cc_id():
+    return subprocess.run([harness.CC, "--version"], capture_output=True, text=True, check=True).stdout
+
+
+def _cache():
+    """$RUNNER_TEMP is per CI job, so a job starts cold; a lab keeps its cache in /tmp."""
+    root = os.environ.get("LUMILANG_CC_CACHE") or os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()
+    path = Path(root) / f"lumilang-cc-{os.getuid()}"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _digest(dep):
+    """One hash over the files a compile read, from the .d file it wrote."""
+    h = hashlib.sha256()
+    for f in dep.read_text().replace("\\\n", " ").split(":", 1)[1].split():
+        h.update(Path(f).read_bytes())
+    return h.hexdigest()
+
+
+def _object(src, flags):
+    """`src` as an object built with `flags`, from the cache while nothing it read has changed."""
+    cache = _cache()
+    tag = hashlib.sha256("\0".join([_cc_id(), str(src), *flags]).encode()).hexdigest()[:24]
+    obj, dep, seal = (cache / f"{tag}{ext}" for ext in EXTS)
+    try:
+        if obj.exists() and seal.read_text() == _digest(dep):
+            return obj
+    except (OSError, IndexError):
+        pass
+    mine = cache / f"{tag}.{os.getpid()}"
+    try:
+        subprocess.run([harness.CC, *flags, "-MMD", "-MF", f"{mine}.d", "-c", "-o", f"{mine}.o", str(src)], check=True)
+        Path(f"{mine}.sum").write_text(_digest(Path(f"{mine}.d")))
+        for ext in EXTS:  # the seal last: a reader that sees it sees both
+            os.replace(f"{mine}{ext}", cache / f"{tag}{ext}")
+    finally:
+        for ext in EXTS:
+            Path(f"{mine}{ext}").unlink(missing_ok=True)
+    return obj
+
+
 def run(name, doc, env=None, cflags=()):
     """Build `name`.c with the panel and run it; `env` overlays the child's,
     `cflags` are added to the compile line."""
@@ -64,11 +118,14 @@ def run(name, doc, env=None, cflags=()):
             print(f"src    {s}")
         return 0
 
+    flags = [*WARN, *cflags, "-O1"] + [f"-I{p}" for p in INCLUDES] + [f"-I{harness.lwjson_dir()}", f"-I{harness.mdi_dir()}"]
+    try:
+        with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+            objs = list(pool.map(lambda s: _object(s, flags), srcs))
+    except subprocess.CalledProcessError as e:
+        return e.returncode
     out = Path(tempfile.mkdtemp(prefix=f"{name}-")) / name
-    cmd = [harness.CC, *WARN, *cflags, "-O1", "-o", str(out)]
-    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{harness.lwjson_dir()}", f"-I{harness.mdi_dir()}"]
-    cmd += [str(s) for s in srcs] + ["-lm"]
-    build = subprocess.run(cmd)
+    build = subprocess.run([harness.CC, *cflags, "-o", str(out), *map(str, objs), "-lm"])
     if build.returncode:
         return build.returncode
 

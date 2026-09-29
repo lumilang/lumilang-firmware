@@ -80,7 +80,7 @@ def check(f, rows, want, bad):
 def main():
     tmp = Path(mkdtemp(prefix="scope-"))
     (tmp / "lib").mkdir()
-    docs = [libdoc.resolved_path(f, tmp / "lib") for f in DOCS]
+    docs = libdoc.resolved_paths(DOCS, tmp / "lib")
     env = {"LUMILANG_FIXTURES": ":".join(map(str, docs)), "LUMILANG_OUT": str(tmp)}
     rc = run("test_lumilang_scope", __doc__, env)
     if {"-h", "--help", "--where"} & set(sys.argv):
