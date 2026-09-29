@@ -153,6 +153,15 @@ const titel = expect(unstyled, /^no style named 'titel'$/, rangeOf(unstyled.text
 await expectFix(unstyled, titel, "Change to 'title'", (d) => d.root.children[1].class === "title", "... did-you-mean");
 await expectFix(unstyled, titel, "Create style 'titel'", (d) => typeof d.classes.titel === "object", "... or create it");
 
+/* A component body is read as `root` is; its state keys and the colour behind it come from the instance, so those are not judged. */
+const bodies = await tell(await open(fixture("component-styles.lumi.json")), { state: { "m.v": 1 } });
+const compUnused = bodies.diagnostics.filter((x) => /never used/.test(x.message)).map((x) => x.message);
+ok(compUnused.length === 1 && compUnused[0] === "style 'spare' is never used",
+  `a style used only in a component body - plain, conditional or in a list - is used; one nothing uses still is not (${compUnused.join(" | ")})`);
+expect(bodies, /^no style named 'nope'$/, rangeOf(bodies.text, '"nope"', { sub: "nope" }), WARNING,
+  "a style that only a component body names, and does not exist, is marked on the reference");
+ok(bodies.diagnostics.length === 2, `... and nothing else is marked: a body's state keys, parameters and the colour behind it are the instance's (${bodies.diagnostics.map((x) => x.message).join(" | ")})`);
+
 const enumBad = await open(fixture("bad-enum.lumi.json"));
 const tittle = expect(enumBad, /"tittle" is not one of caption, label/, rangeOf(enumBad.text, '"tittle"'), ERROR,
   "an enum value outside the schema's list is marked on the value");
@@ -223,6 +232,8 @@ for (const name of readdirSync(EXAMPLES).sort()) {
     + `${d.length > e.length ? `; ${d.length - e.length} warning(s): ${d.filter((x) => x.severity !== ERROR).map((x) => x.message).join(" | ")}` : ""}`);
   const x = await openXml(jsonToXml(JSON.parse(text)));
   for (const [form, got] of [["JSON", doc], ["XML", x]]) {
+    const own = got.diagnostics.filter((g) => g.source === "lumilang-lsp");
+    ok(!own.length, `example ${name} (${form}): none of the server's own diagnostics (references, contrast)${own.length ? ` (${own[0].message})` : ""}`);
     const spans = got.diagnostics.filter((g) => whole(got.text, g.range));
     ok(!spans.length && !unlocated.get(got.uri)?.length,
       `example ${name} (${form}): no diagnostic spans the document, none unlocated${spans.length ? ` (${spans[0].message})` : ""}`);
@@ -541,6 +552,8 @@ const ij = inlined && JSON.parse(inlined);
 ok(!!ij && !("once" in ij.classes) && ij.root.children[0].class === "card" && same(ij.root.children[0].style, { background_color: "surface_3", border_radius: "2mm" }),
   "quick fix: inline a single-use style into the node's style, the class removed");
 ok(!(await actionsAt(inl, '"card", "once"', 2)).some((a) => /Inline/.test(a.title)), "... not offered for a class used twice");
+const inBody = await open(inl.text.replace('  "root": {', '  "components": { "tag": { "root": { "type": "box", "class": "once" } } },\n  "root": {'));
+ok(!(await actionsAt(inBody, '"once"]', 2)).some((a) => /Inline/.test(a.title)), "... nor for one a component body uses as well");
 const extracted = run(inl, await actionsAt(inl, '"ok"', 2), "Extract inline style to class 'box'");
 const ej = extracted && JSON.parse(extracted);
 ok(!!ej && ej.root.children[2].class === "box" && !("style" in ej.root.children[2]) && same(ej.classes.box, { background_color: "ok" }),

@@ -1,0 +1,34 @@
+{
+  "lumilang": 1,
+  "id": "component_styles",
+  "classes": {
+    "plain": { "color": "muted" },
+    "lit": { "background_color": "ok" },
+    "dim": { "background_opacity": 25 },
+    "chip": { "background_color": "accent", "color": "on_accent", "padding": "1mm" },
+    "onacc": { "color": "on_accent" },
+    "spare": { "color": "muted" }
+  },
+  "components": {
+    "meter": {
+      "params": { "label": null },
+      "root": {
+        "type": "col",
+        "class": "plain",
+        "children": [
+          { "type": "label", "text": { "param": "label" }, "class": "onacc" },
+          { "type": "label", "text": { "$": "v" }, "class": "chip" },
+          { "type": "box", "width": 10, "height": { "expr": "v * 2" }, "class": ["lit", { "expr": "v > 1", "else": "dim" }] }
+        ]
+      }
+    },
+    "ghost": {
+      "root": { "type": "label", "text": "x", "class": "nope" }
+    }
+  },
+  "root": {
+    "type": "col",
+    "style": { "background_color": "accent" },
+    "children": [{ "type": "meter", "id": "m", "label": "M" }]
+  }
+}
