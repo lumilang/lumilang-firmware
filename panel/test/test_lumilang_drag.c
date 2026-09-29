@@ -16,7 +16,7 @@ static int checks, fails;
 static void near(double got, double want, const char *what)
 {
     checks++;
-    if (fabs(got - want) > 1e-6) {
+    if (fabs(got - want) > 1e-4) {   /* the drag's arithmetic is single precision: 7 digits of 0-360 */
         fails++;
         printf("  FAIL  %s: got %.6f, want %.6f\n", what, got, want);
     } else {
@@ -33,14 +33,14 @@ static drag_axis_t axis(unsigned char kind, double min, double max)
 static void linear(void)
 {
     drag_axis_t vol = axis(DRAG_X, 0, 100);
-    near(drag_linear_value(&vol, 25), 25, "a slider at 25% of its track is 25");
-    near(drag_linear_value(&vol, -10), 0, "a finger left of the track clamps to min");
-    near(drag_linear_value(&vol, 130), 100, "and right of it to max");
+    near(drag_absolute(&vol, 25), 25, "a slider at 25% of its track is 25");
+    near(drag_absolute(&vol, -10), 0, "a finger left of the track clamps to min");
+    near(drag_absolute(&vol, 130), 100, "and right of it to max");
     drag_axis_t lvl = axis(DRAG_Y, 0, 100);
     lvl.reverse = true;   /* direction: to_top */
-    near(drag_linear_value(&lvl, 20), 80, "a level growing to_top reads 80 a fifth of the way down");
+    near(drag_absolute(&lvl, 20), 80, "a level growing to_top reads 80 a fifth of the way down");
     drag_axis_t pan = axis(DRAG_X, -90, 90);
-    near(drag_linear_value(&pan, 50), 0, "an XY pad's centre is the middle of its range");
+    near(drag_absolute(&pan, 50), 0, "an XY pad's centre is the middle of its range");
 }
 
 /* A 270-degree knob from 135 to 45, clockwise, onto 16-30 in 0.5 steps. */
@@ -53,32 +53,38 @@ static drag_axis_t knob(void)
     return k;
 }
 
+/* An absolute angle part `deg` degrees into its range, its finger turned by `turn` degrees inside the knob. */
+static double turned(const drag_axis_t *a, double deg, double turn)
+{
+    double v = drag_from_frac(a, deg / drag_sweep(a));
+    return drag_angle_step(a, false, false, 50, v, 0, drag_frac(a, turn));
+}
+
 static void polar(void)
 {
-    double r, a;
-    drag_polar(50, 10, &r, &a);
+    float r, a;
+    drag_polar(0, -40, 100, &r, &a);
     near(r, 40, "a point above the centre is 40 out");
     near(a, 270, "at twelve o'clock, 270 degrees");
+    drag_polar(30, 30, 100, &r, &a);
+    near(a, 45, "equal px offsets are 45 degrees, however wide the box: the angle is the finger's, not the box's");
     drag_axis_t k = knob();
     near(drag_sweep(&k), 270, "the knob's gesture range is 270 degrees");
-    near(drag_from_frac(&k, drag_theta_at(&k, 270) / drag_sweep(&k)), 23, "twelve o'clock is the middle: 23");
-    near(drag_theta_at(&k, 135), 0, "135 degrees is the start of the range");
-    near(drag_theta_at(&k, 80), 270, "a press in the gap near 45 takes the max end");
-    near(drag_theta_at(&k, 100), 0, "and near 135 the min end");
-    double t = drag_theta_add(&k, 260, drag_turn(40, 60));
-    near(t, 270, "a finger going on through the gap stays at the max end, no jump to min");
-    t = drag_theta_add(&k, 10, drag_turn(140, 120));
-    near(t, 0, "and backwards past the start stays at min");
+    near(drag_land(&k, 270), 23, "twelve o'clock is the middle: 23");
+    near(drag_land(&k, 135), 16, "135 degrees is the start of the range");
+    near(drag_land(&k, 80), 30, "a press in the gap near 45 takes the max end");
+    near(drag_land(&k, 100), 16, "and near 135 the min end");
+    near(turned(&k, 260, drag_turn(40, 60)), 30, "a finger going on through the gap stays at the max end, no jump to min");
+    near(turned(&k, 10, drag_turn(140, 120)), 16, "and backwards past the start stays at min");
     drag_axis_t ring = axis(DRAG_ANGLE, 0, 360);
     near(drag_sweep(&ring), 360, "no gesture range is a full turn");
-    near(drag_theta_add(&ring, 350, drag_turn(350, 20)), 20, "a full-turn absolute drag wraps through 0");
+    near(turned(&ring, 350, drag_turn(350, 20)), 20, "a full-turn absolute drag wraps through 0");
     drag_axis_t rad = axis(DRAG_RADIUS, 0, 100);
-    near(drag_radius_value(&rad, 32.5), 50, "a radius part maps its ring 15..50 onto the value");
-    near(drag_radius_value(&rad, 5), 0, "inside the ring is min");
+    near(drag_absolute(&rad, 32.5), 50, "a radius part maps its ring 15..50 onto the value");
+    near(drag_absolute(&rad, 5), 0, "inside the ring is min");
     drag_axis_t ccw = knob();
     ccw.reverse = true;
-    near(drag_from_frac(&ccw, drag_theta_at(&ccw, 135) / drag_sweep(&ccw)), 30,
-         "counter_clockwise puts max at min_angle");
+    near(drag_land(&ccw, 135), 30, "counter_clockwise puts max at min_angle");
 }
 
 static void relative(void)
@@ -132,10 +138,13 @@ static pt_t at(double rad, double deg)
     return (pt_t) { rad * cos(deg * PI / 180.0), rad * sin(deg * PI / 180.0) };
 }
 
-/* Sample `s` of `path` as the drag reads it: radius and angle in the knob's 0-100 box. */
+/* Sample `s` of `path` as the drag reads it: radius and angle about the knob's centre. */
 static void read_at(geom_t g, int s, double *r, double *ang)
 {
-    drag_polar(50 + path[s].dx / g.d * 100, 50 + path[s].dy / g.d * 100, r, ang);
+    float fr, fa;
+    drag_polar((float) path[s].dx, (float) path[s].dy, (float) g.d, &fr, &fa);
+    *r = fr;
+    *ang = fa;
 }
 
 /* `path[0..n)` stepped as the renderer does, into `val`: a turn by its angle, a rise by its height. */
@@ -143,18 +152,16 @@ static void run(const drag_axis_t *a, bool relative, geom_t g, int n, double val
 {
     double r, ang;
     read_at(g, 0, &r, &ang);
-    bool dead = r < a->min_radius;
     double prev = ang, py_prev = g.cy + path[0].dy;
-    double theta = relative ? 0.0 : dead ? drag_to_frac(a, value) * drag_sweep(a) : drag_theta_at(a, ang);
-    if (!relative && !dead) value = drag_from_frac(a, theta / drag_sweep(a));
-    val[0] = value;
+    val[0] = value = drag_angle_step(a, relative, true, r, value, ang, 0);   /* the press: an absolute knob lands */
+    bool dead = r < a->min_radius;
     for (int s = 1; s < n; s++) {
         read_at(g, s, &r, &ang);
         double py = g.cy + path[s].dy;
-        value = drag_angle_step(a, relative, dead, r, value, &theta, ang,
-                                drag_blend(a, drag_rho(path[s].dx, path[s].dy, g.d), drag_turn(prev, ang), py_prev - py, g.d, g.cy, g.h));
+        value = drag_angle_step(a, relative, dead, r, value, ang,
+                                drag_blend(a, r / 50, drag_turn(prev, ang), py_prev - py, g.d, g.cy, g.h));
         dead = r < a->min_radius;
-        if (!dead) prev = ang;
+        prev = ang;
         py_prev = py;
         val[s] = value;
     }
@@ -221,7 +228,7 @@ static void zones(void)
     near(drive(&dial, true, out, 5, 20), 20 + 14.0 * 60 / 270,
          "and leaves it re-anchored: only the 60 degrees turned outside move it, no jump across the centre");
     const double abs_out[][2] = { { 40, 270 }, { 5, 200 }, { 40, 150 } };
-    near(drive(&dial, false, abs_out, 3, 23), drag_from_frac(&dial, drag_theta_at(&dial, 150) / 270),
+    near(drive(&dial, false, abs_out, 3, 23), drag_land(&dial, 150),
          "an absolute knob leaving the centre lands on the finger");
     drag_axis_t free = axis(DRAG_ANGLE, 0, 100);
     free.travel = 270;
@@ -315,9 +322,10 @@ static void vertical(void)
     chk(drag_vertical_travel(270, 100, -50, 240), 50, "a centre off the display counts as at its edge");
     drag_axis_t cw = knob(), rev = knob();
     rev.reverse = true;
-    chk(drag_rise(&cw, 17, 170), 270 * 0.1, "a rise of a tenth of the travel is a tenth of the gesture range");
-    chk(drag_rise(&rev, 17, 170), -270 * 0.1, "and a reversed part's, negated, so that up still raises its value");
-    chk(drag_rise(&cw, 17, 0), 0, "no travel, no rise");
+    chk(drag_rise(17, 170), 0.1, "a rise of a tenth of the travel is a tenth of the range");
+    chk(drag_blend(&cw, 3, 90, 17, 100, 120, 240), 0.1, "and it is all of a finger's move 3 radii out");
+    chk(drag_blend(&rev, 3, 90, 17, 100, 120, 240), 0.1, "a reversed part's too, so that up still raises its value");
+    chk(drag_rise(17, 0), 0, "no travel, no rise");
 }
 
 static const geom_t BIG = { 200, 120, 240 };    /* a 34 mm knob on a 240 px display at 150 dpi */
@@ -414,7 +422,7 @@ static bool leg(geom_t g, double t, double from, double dir, double start, doubl
     double to = from + dir * t;
     int n = seg(g.d, from, g.d, to);
     by_height(g, n, start);
-    return g.cy + to >= -1e-9 && g.cy + to <= g.h + 1e-9 && fabs(val[n - 1] - end) < 1e-6;
+    return g.cy + to >= -1e-9 && g.cy + to <= g.h + 1e-9 && fabs(val[n - 1] - end) < 1e-3;   /* single precision over a hundred steps */
 }
 
 /* A full sweep fits the display: a knob of each size in each place, on a display `h` px high. */
