@@ -30,8 +30,9 @@
 /* NOT panel/test/lvmock. The mock is a unit-test fixture for lumilang.c's own
  * arithmetic and it charges a flat 256 bytes a widget, does no layout and
  * does no rasterisation - about 93% of a real render is simply absent from
- * it. Measured, same code, same input: cJSON's lookups are 3.3% of a render
- * against real LVGL and 28.5% against the mock, at the same absolute cost.
+ * it. Measured, same code, same input, when lumilang.c parsed with cJSON: its
+ * lookups were 3.3% of a render against real LVGL and 28.5% against the mock,
+ * at the same absolute cost.
  * One of those numbers sends you to the wrong file with a citation.
  *
  * Real LVGL's lvgl.h defines LVGL_VERSION_MAJOR (lv_version.h); the mock's
@@ -138,9 +139,8 @@ static void pool(const char *tag)
 }
 
 /* The system heap, which on the target is ESP internal DRAM and is where
- * everything the pool does not hold lives: cJSON's parse tree, the document
- * text lumilang.c retains so a refused render can be undone, whatever the raw
- * arm keeps. glibc's mallinfo2 is a point sample of exactly that, in the
+ * everything the pool does not hold lives: lumilang.c's retained document (the
+ * luminode trees a refused render is undone from), whatever the raw arm keeps. glibc's mallinfo2 is a point sample of exactly that, in the
  * process, with no tool under it - which is what makes it cheap enough to
  * take at every step.
  *

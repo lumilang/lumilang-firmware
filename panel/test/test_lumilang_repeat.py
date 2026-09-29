@@ -3,7 +3,7 @@
 
     python3 panel/test/test_lumilang_repeat.py            build and run
     python3 panel/test/test_lumilang_repeat.py --keep     ...and keep the binary
-    python3 panel/test/test_lumilang_repeat.py --where    the cc and cJSON it found
+    python3 panel/test/test_lumilang_repeat.py --where    the cc and sources it found
     python3 panel/test/test_lumilang_repeat.py --help     this text
 
 Exits non-zero if the build fails or any check does.

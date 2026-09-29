@@ -4,7 +4,7 @@
  * `mallinfo2()` is a point sample: it says what is held at the moment you ask.
  * The number that sizes a product is a different one - the *peak during* an
  * operation, which on this renderer is genuinely higher than the endpoint,
- * because a render parses a whole cJSON tree and frees the previous one, and
+ * because a render parses a whole document tree and frees the previous one, and
  * for a moment both exist. A sample taken after the operation cannot see that
  * and a sample taken during it would have to be lucky.
  *
@@ -16,7 +16,7 @@
  * What that boundary includes and excludes, precisely, because it is the whole
  * value of the figure:
  *
- *  - INCLUDED: lumilang.c, cJSON, the theme, and each arm's own allocations -
+ *  - INCLUDED: lumilang.c, luminode, the theme, and each arm's own allocations -
  *    everything compiled into this binary. On the target these are the ESP
  *    internal-DRAM heap.
  *  - EXCLUDED: LVGL. It is linked as a shared object, so its internal calls

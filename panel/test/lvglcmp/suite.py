@@ -117,9 +117,9 @@ def refuse_the_mock(binary):
 
     build.py refuses at compile and link time; this covers a binary somebody
     built by hand and dropped in the directory. A share against
-    panel/test/lvmock has a denominator that does not exist - cJSON reads 3.3%
-    against real LVGL and 28.5% against the mock, at the same absolute cost -
-    so this is an exit, not a warning.
+    panel/test/lvmock has a denominator that does not exist - cJSON reads were
+    3.3% against real LVGL and 28.5% against the mock, at the same absolute
+    cost (when lumilang.c used it) - so this is an exit, not a warning.
     """
     out, _, rc = sh(["nm", "-C", str(binary)])
     if rc:
@@ -777,8 +777,8 @@ doubt:
     its size is not re-measured. When the renderer parsed with cJSON the same
     documents measured 7.9-8.1 bytes of heap per document byte on the target
     against 12-14 here, because sizeof(cJSON) is 40 rather than 64. That
-    ratio does not carry over: an luminode value is 12 bytes on BOTH, since it
-    holds two 16-bit indices and a 4-byte union rather than four pointers, so
+    ratio does not carry over: an luminode value is 8 bytes on BOTH, since it
+    holds 16-bit indices and a 4-byte payload rather than pointers, so
     the host figure is expected to be much closer to the target's than it was
     - and no board has been asked, so this stays an argument from the struct
     and not a measurement.

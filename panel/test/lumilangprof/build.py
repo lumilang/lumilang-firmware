@@ -13,12 +13,8 @@ Variants, and why there is more than one:
           callers - which makes the cost shares honest and the *attribution*
           impossible: the calls are still made, they just no longer have a
           name. -fno-inline gives every one of them a symbol and a frame, so
-          "who calls cJSON_GetObjectItem, and how often" has an answer.
-          cJSON is a separate translation unit and is never inlined into
-          lumilang.c in either variant (no LTO), so cJSON_GetObjectItem's own
-          count is the same in both - which is the check that the two
-          variants are describing the same program.
-  instr   attr + -finstrument-functions on lumilang.c, the theme and cJSON, with
+          "who calls lumiv_get, and how often" has an answer.
+  instr   attr + -finstrument-functions on lumilang.c, the theme and luminode.c, with
           panel/test/lumilangprof/trace.c linked in and NOT instrumented.
   pg      attr + -pg, for gprof.
 

@@ -10,8 +10,8 @@
  * lumilang_render() is the path used, not lumilang_render_into(), because
  * lumilang_render() is what a panel app calls: it is the one that owns a screen,
  * deletes the previous tree before building the replacement (CAP-1), retains
- * the document text so a refusal can be undone (DEV-9), and keeps the parsed
- * cJSON alive because the widgets point into it. Every one of those is part
+ * the parsed document so a refusal can be undone (DEV-9), and keeps it alive
+ * because the widgets point into it. Every one of those is part
  * of what server-driven UI costs, and rendering into a container somebody
  * else owns would quietly leave them out of the bill.
  */

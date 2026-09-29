@@ -58,8 +58,8 @@
  * No timing, no instruction count, no byte figure. The mock charges a round
  * 256 bytes a widget so that no cost can be read out of it (lv_mock.h says
  * this at length), and a share measured against it has a fictional
- * denominator - cJSON lookups are 3.3% of a render against real LVGL and 28.5%
- * against lvmock, the same absolute cost over a smaller total. Nothing in this
+ * denominator - cJSON lookups were 3.3% of a render against real LVGL and 28.5%
+ * against lvmock (when lumilang.c used them), the same absolute cost over a smaller total. Nothing in this
  * file may be quoted as a performance figure.
  */
 #include <stdio.h>

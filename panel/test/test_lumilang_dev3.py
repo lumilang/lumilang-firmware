@@ -3,7 +3,7 @@
 
     python3 panel/test/test_lumilang_dev3.py            build and run
     python3 panel/test/test_lumilang_dev3.py --keep     ...and keep the binary
-    python3 panel/test/test_lumilang_dev3.py --where    the cc and cJSON it found
+    python3 panel/test/test_lumilang_dev3.py --where    the cc and sources it found
     python3 panel/test/test_lumilang_dev3.py --help     this text
 
 Exits non-zero if the build fails or any check does.
@@ -20,12 +20,9 @@ instruction count in it. The figures live in ~/research/lumilang-fastpath.md.
 @req DEV-3
 
 Same shape and the same reasoning as test_lumilang_algo.py next to it: a plain
-`cc` unit test that would be one line of CI like panel/test/test_gesture.c, but
-for one thing - lumilang.c parses JSON, so it has to link cJSON, and where cJSON
-lives depends on the machine. plugin/host/harness.py already resolves exactly
-that in one place with the reasoning written down (PLAB-20), so this imports its
-answer rather than carrying a second copy of a path that would go stale
-silently.
+`cc` unit test that would be one line of CI like panel/test/test_gesture.c;
+it imports plugin/host/harness.py for the compiler. lumilang.c reads its document
+through panel/main/luminode.c since FMT-2, so nothing here links cJSON.
 """
 
 import sys

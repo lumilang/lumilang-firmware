@@ -4,7 +4,7 @@
  *
  * What panel/main/lumilang.c decides, asked directly, with LVGL faked away.
  *
- *     python3 panel/test/test_lumilang_algo.py          (finds cJSON, builds, runs)
+ *     python3 panel/test/test_lumilang_algo.py          (builds, runs)
  *
  * There is already a lumilang suite and this is not a second copy of it.
  * lumilang/test_layout.py's 45 recorded dumps, lumilang/test_uicheck.py and
@@ -432,7 +432,7 @@ static void what_a_list_is_charged(void)
           416 + 40 * 512, "and so is one only a when patch would make wrap");
 
     /* But saying `wrap: false` out loud is not saying `wrap`. The renderer
-     * resolves it with cJSON_IsTrue(), so a document that declares it does not
+     * resolves it with lumiv_is_true(), so a document that declares it does not
      * wrap must get the window - charging it `max` for being explicit would
      * refuse long lists for nothing. */
     ok_eq((long) need_of(root(
@@ -646,7 +646,7 @@ static void the_cascade_a_node_resolves(void)
 /* The one place the two halves of CAP-1 do not agree, recorded rather than
  * endorsed.
  *
- * cost_walk() reads a node's type with cJSON_GetObjectItem() - the document's
+ * cost_walk() reads a node's type with lumiv_get() - the document's
  * own `type` - while build() reads it through P(). So a `when` patch that
  * promotes a node to a dearer widget is built at the dearer cost and charged
  * at the cheaper one. Nothing states that, and the direction is the unsafe one

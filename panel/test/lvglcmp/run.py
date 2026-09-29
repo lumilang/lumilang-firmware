@@ -78,8 +78,8 @@ def refuse_the_mock(binary):
     build.py refuses at compile and link time; this is the half that also
     covers a binary somebody built by hand and dropped in the directory. A
     share against panel/test/lvmock has a denominator that does not exist -
-    cJSON reads 3.3% against real LVGL and 28.5% against the mock, same
-    absolute cost - so this is an exit, not a warning.
+    cJSON reads were 3.3% against real LVGL and 28.5% against the mock, same
+    absolute cost (when lumilang.c used it) - so this is an exit, not a warning.
     """
     out = subprocess.run(["nm", "-C", str(binary)], capture_output=True,
                          text=True).stdout

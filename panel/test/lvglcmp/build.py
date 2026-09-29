@@ -5,7 +5,7 @@
 
 Two binaries, never one:
 
-    cmp.lumilang.<variant>   panel/main/lumilang.c + the theme + cJSON + a document
+    cmp.lumilang.<variant>   panel/main/lumilang.c + luminode + the theme + a document
     cmp.raw.<variant>     the same screens as lv_*() calls, and nothing else
 
 They are separate executables because half the question is what each arm
@@ -146,8 +146,9 @@ lvglcmp refuses to run against panel/test/lvmock.
 The mock is a unit-test fixture: it charges a flat 256 bytes a widget, does no
 layout and does no rasterisation, which is about 93% of a real render. A share
 measured against it has a denominator that does not exist on the product -
-measured on the same code with the same input, cJSON's lookups are 3.3% of a
-render against real LVGL and 28.5% against the mock, at the same absolute cost.
+measured on the same code with the same input (when lumilang.c parsed with cJSON),
+cJSON's lookups were 3.3% of a render against real LVGL and 28.5% against the
+mock, at the same absolute cost.
 One of those numbers sends the next person to the wrong file with a citation.
 
 This harness produces numbers, so it links real LVGL or it does not run.

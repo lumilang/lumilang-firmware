@@ -271,7 +271,7 @@ allocation. `~/research/json-ram-preprocessor.md`'s method, in full:
    projection `nodes × 40 + string bytes` reproduced the device's figure
    exactly for all ten documents checked.
 
-Verified, real, ESP32-C3 under QEMU, IDF 5.5, cJSON 1.7.19 (from the report):
+Verified, real, ESP32-C3 under QEMU, IDF 5.5, cJSON 1.7.19 (from the report, when `lumilang.c` parsed with cJSON; not its cost now):
 
 | document | text (B) | values | heap consumed | B/value |
 |---|---:|---:|---:|---:|
@@ -283,12 +283,9 @@ heap cost at the moment of parse. It does **not** by itself say whether that
 cost is a transient peak (parsed, used, freed within one function — sites 3
 through 6 in the report's classification, an OTA manifest or a store
 catalogue) or a retained cost held for the life of a screen (sites 1 and 2 —
-`lumilang.c`'s `s_doc_owned`/`s_state_owned`, kept because widgets hold raw
-pointers into the parsed tree). Telling those apart needs reading the code
-around the parse site, not just the allocator reading — the report's whole
-recommendation turns on `lumilang_render()`'s file-scope `cJSON_Delete(...);
-... = doc;` pattern being retention, not a spike, and that fact is not
-visible to `cJSON_InitHooks` alone.
+`lumilang.c`'s `s_doc_owned`/`s_state_owned`, cJSON trees then and luminode trees
+now, kept because widgets point into them). Telling those apart needs reading the
+code around the parse site, not just the allocator reading.
 
 ---
 

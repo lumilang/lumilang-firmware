@@ -3,7 +3,7 @@
 
     python3 panel/test/test_lumilang_shapes.py            build and run
     python3 panel/test/test_lumilang_shapes.py --keep     ...and keep the binary
-    python3 panel/test/test_lumilang_shapes.py --where    the cc and cJSON it found
+    python3 panel/test/test_lumilang_shapes.py --where    the cc and sources it found
     python3 panel/test/test_lumilang_shapes.py --help     this text
 
 Exits non-zero if the build fails or any check does.

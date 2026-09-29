@@ -14,7 +14,7 @@ this prints is that difference divided by (n_hi - n_lo).
 
 Names come from `nm` on the binary, which sees `static` functions - and almost
 all of lumilang.c is static, so a symbol table that did not would answer "who
-calls cJSON_GetObjectItem" with a shrug.
+calls lumiv_get" with a shrug.
 """
 import re
 import subprocess
