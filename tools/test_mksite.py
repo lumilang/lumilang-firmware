@@ -3,6 +3,7 @@
 
 @req WEB-4
 @req PROV-1
+@req WEB-16
 
 The defect: flashing a panel over USB erased its Wi-Fi credentials. The storage
 was never at fault - panel_wifi.c puts `ssid` and `pass` in NVS and they
@@ -40,6 +41,7 @@ the NVS read back by ESP-IDF's nvs_tool.py. It agreed with this, which is why
 this is allowed to be the fast version that runs on every push.
 """
 import json
+import re
 import struct
 import subprocess
 import sys
@@ -158,6 +160,13 @@ def site(root, with_parts=True, version="0.1.0+testpage", **kw):
 def run_mksite(root):
     return subprocess.run([sys.executable, str(MKSITE), str(root)],
                           capture_output=True, text=True)
+
+
+def published(root, **kw):
+    """The slug directory mksite.py writes for site(root), or None when it refused."""
+    r = run_mksite(site(root, **kw))
+    check("mksite.py ran", r.returncode == 0, r.stderr.strip()[-200:])
+    return root / "cvsfl" if r.returncode == 0 else None
 
 
 # ------------------------------------------------------------- the flash model
@@ -289,12 +298,9 @@ def test_panel_is_published_as_parts():
 def test_the_old_shape_destroys_what_the_new_one_keeps():
     """Both sequences, on one board, with the credentials actually in NVS."""
     with tempfile.TemporaryDirectory() as t:
-        root = site(Path(t))
-        r = run_mksite(root)
-        if r.returncode != 0:
-            check("mksite.py ran", False, r.stderr.strip()[-200:])
+        hidden = published(Path(t))
+        if not hidden:
             return
-        hidden = root / "cvsfl"
         builds = json.loads((hidden / "panel-manifest.json").read_text())["builds"]
         if not builds:
             check("the panel is offered at all", False, "no builds in the manifest")
@@ -350,12 +356,9 @@ def test_the_old_shape_destroys_what_the_new_one_keeps():
 
 def test_a_blank_board_still_comes_up():
     with tempfile.TemporaryDirectory() as t:
-        root = site(Path(t))
-        r = run_mksite(root)
-        if r.returncode != 0:
-            check("mksite.py ran", False, r.stderr.strip()[-200:])
+        hidden = published(Path(t))
+        if not hidden:
             return
-        hidden = root / "cvsfl"
         builds = json.loads((hidden / "panel-manifest.json").read_text())["builds"]
         if not builds:
             check("the panel is offered at all", False, "no builds in the manifest")
@@ -521,6 +524,56 @@ def test_dev_channel_gets_its_own_manifest():
               dev["builds"])
         check("the release manifest never names them",
               all("-dev" not in p["path"] for b in rel["builds"] for p in b["parts"]), rel["builds"])
+        own = json.loads((hidden / "install-dlc35010r-dev.json").read_text())
+        check("the owner page gets a dev manifest per board, naming only -dev parts",
+              [p["path"].split("/")[1] for p in own["builds"][0]["parts"]] == ["panel-esp32s3-dev"] * 4,
+              own["builds"])
+        page = (hidden / "install.html").read_text()
+        check("and offers it", '"devManifest": "install-dlc35010r-dev.json"' in page)
+
+
+def test_the_owner_install_keeps_nvs_and_names_one_chip():
+    """install.html's per-board manifest: that board's chip only, as parts."""
+    with tempfile.TemporaryDirectory() as t:
+        hidden = published(Path(t))
+        if not hidden:
+            return
+        m = json.loads((hidden / "install-dlc35010r.json").read_text())
+        pub = hidden.parent / "install"
+        public = (pub / "index.html").read_text()
+        check("install links open the same page at /install/, never naming the unlisted slug",
+              "INSTALL_FLOW" in public and "cvsfl" not in public)
+        pm = json.loads((pub / "install-dlc35010r.json").read_text())
+        check("with its own manifest and every part it names beside it",
+              all((pub / p["path"]).is_file() for b in pm["builds"] for p in b["parts"]), pm["builds"])
+        check("the owner manifest holds one build, for the board's chip",
+              [b["chipFamily"] for b in m["builds"]] == ["ESP32-S3"])
+        check("the erase is asked, not done", m["new_install_prompt_erase"] is True)
+        check("no manifest for a board whose panel is unverified",
+              not (hidden / "install-nm-epd-420.json").exists())
+        after = apply_parts(board_in_the_field(), hidden, m["builds"][0])
+        check("a re-install keeps Wi-Fi and broker in nvs",
+              nvs_of(after) == nvs_of(board_in_the_field()))
+
+
+def test_the_board_file_setup_line_is_the_fallback():
+    """board_setup(dlc35010r) states the same wiring panel_config.c falls back to."""
+    board = mksite.read_board(ROOT / "boards" / "dlc35010r.yml")
+    f = dict(kv.split("=", 1) for kv in mksite.board_setup(board).split())
+    c = (ROOT / "panel" / "main" / "panel_config.c").read_text()
+    fb = c[c.index("static void fallback("):c.index("static esp_err_t get_i32")]
+    sig = ["-1"] * 7
+    for i, v in re.findall(r"c->sig\[(\d)\] = (-?\d+);", fb):
+        sig[int(i)] = v
+    data = re.search(r"d\[16\] = \{([^}]*)\}", fb).group(1)
+    check("sig is the fallback's, slot for slot", f["sig"] == ",".join(sig),
+          f"{f['sig']} vs {','.join(sig)}")
+    check("data is the fallback's", f["data"] == re.sub(r"\s+", "", data))
+    for key, field in (("swap_xy", "swap_xy"), ("mirror_y", "mirror_y"), ("bgr", "bgr")):
+        check(f"{key} matches", f[key] == ("1" if f"c->{field} = true" in fb else "0"))
+    check("touch pins match", (f["tsda"], f["tscl"]) ==
+          tuple(re.search(r"touch_sda = (\d+);\s*c->touch_scl = (\d+);", fb).groups()))
+    check("the physics match", f["dmm"] == re.search(r"diagonal_mm = (\d+);", fb).group(1))
 
 
 def main():
@@ -533,7 +586,9 @@ def main():
                test_a_blank_board_still_comes_up,
                test_a_flash_that_would_erase_nvs_is_refused,
                test_a_flash_that_skips_otadata_is_refused,
-               test_a_missing_part_is_refused):
+               test_a_missing_part_is_refused,
+               test_the_owner_install_keeps_nvs_and_names_one_chip,
+               test_the_board_file_setup_line_is_the_fallback):
         print(f"{fn.__name__}:")
         fn()
     print()

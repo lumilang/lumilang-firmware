@@ -20,6 +20,7 @@
  * and a keyboard. The two routes write the same two NVS keys and reboot the
  * same way, so neither is a special case of the other.
  */
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_event.h"
@@ -133,7 +134,7 @@ bool panel_wifi_have_creds(void)
  * publishes the array, and nothing reads the array while it is true. */
 static panel_wifi_ap_t s_found[PANEL_WIFI_SCAN_MAX];
 static int             s_found_n;
-static volatile bool   s_scanning;
+static bool            s_scanning;   /* __atomic: the screen and the console both start scans */
 
 static void scan_task(void *arg)
 {
@@ -143,8 +144,15 @@ static void scan_task(void *arg)
     uint16_t n = PANEL_WIFI_SCAN_MAX;
     int found = 0;
 
-    if (esp_wifi_scan_start(&sc, true) == ESP_OK
-        && esp_wifi_scan_get_ap_records(&n, recs) == ESP_OK) {
+    esp_err_t e = ESP_FAIL;
+    for (int tries = 0; tries < 5; tries++) {      /* a join in progress holds the radio */
+        e = esp_wifi_scan_start(&sc, true);
+        if (e != ESP_ERR_WIFI_STATE) {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(600));
+    }
+    if (e == ESP_OK && esp_wifi_scan_get_ap_records(&n, recs) == ESP_OK) {
         for (int i = 0; i < (int) n && found < PANEL_WIFI_SCAN_MAX; i++) {
             const char *ssid = (const char *) recs[i].ssid;
             if (!ssid[0]) {
@@ -169,29 +177,29 @@ static void scan_task(void *arg)
     }
     s_found_n = found;
     ESP_LOGI(TAG, "scan found %d network(s)", found);
-    s_scanning = false;
+    __atomic_store_n(&s_scanning, false, __ATOMIC_RELEASE);
     vTaskDelete(NULL);
 }
 
 bool panel_wifi_scan_start(void)
 {
-    if (s_scanning) {
+    bool idle = false;
+    if (!__atomic_compare_exchange_n(&s_scanning, &idle, true, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         return false;
     }
-    s_scanning = true;
     s_found_n = 0;
     if (xTaskCreate(scan_task, "wifiscan", 4096, NULL, 4, NULL) != pdPASS) {
-        s_scanning = false;
+        __atomic_store_n(&s_scanning, false, __ATOMIC_RELEASE);
         return false;
     }
     return true;
 }
 
-bool panel_wifi_scan_busy(void) { return s_scanning; }
+bool panel_wifi_scan_busy(void) { return __atomic_load_n(&s_scanning, __ATOMIC_ACQUIRE); }
 
 int panel_wifi_scan_result(panel_wifi_ap_t *out, int max)
 {
-    if (s_scanning) {
+    if (panel_wifi_scan_busy()) {
         return 0;
     }
     int n = s_found_n < max ? s_found_n : max;
@@ -303,6 +311,68 @@ static void portal_start(void)
 
 /* --------------------------------------------------------------- the modes */
 
+/* Printable inside a JSON string as it is: no quote, backslash or control byte. */
+static bool json_word(const char *s)
+{
+    for (; *s; s++) {
+        if (*s == '"' || *s == '\\' || (unsigned char) *s < 0x20 || *s == 0x7f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Why a join failed, in the words the install page shows. @req WEB-16 */
+static const char *join_why(uint8_t reason)
+{
+    switch (reason) {
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_MIC_FAILURE:
+        return "wrong password";
+    case WIFI_REASON_NO_AP_FOUND:
+        return "network not found";
+    case WIFI_REASON_BEACON_TIMEOUT:
+        return "out of reach";
+    case WIFI_REASON_ASSOC_FAIL:
+    case WIFI_REASON_CONNECTION_FAIL:
+        return "the network did not answer";
+    default:
+        return "disconnected";
+    }
+}
+static const char *s_join_why;   /* said once per change, not once per retry */
+
+/* The link dropped or a join failed: said once per reason, then retried with
+ * a back-off. */
+static void on_disconnected(const wifi_event_sta_disconnected_t *d)
+{
+    if (!s_have_creds) {
+        return;                     /* nothing to reconnect to */
+    }
+    const char *why = join_why(d ? d->reason : 0);
+    if (why != s_join_why) {
+        s_join_why = why;
+        printf("{\"t\":\"wifi\",\"joined\":false,\"ssid\":\"%s\",\"why\":\"%s\"}\n",
+               json_word(s_ssid) ? s_ssid : "?", why);
+        fflush(stdout);
+    }
+    s_connected = false;
+    if (s_cb) {
+        s_cb(false);
+    }
+    /* Backing off matters on a panel: a router rebooting should not be met
+     * with a device reconnecting as fast as it can for ten minutes. */
+    if (s_retries < RETRY_MAX) {
+        s_retries++;
+        vTaskDelay(pdMS_TO_TICKS(1000 * s_retries));
+    } else {
+        vTaskDelay(pdMS_TO_TICKS(30000));
+    }
+    esp_wifi_connect();
+}
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
@@ -310,26 +380,12 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             esp_wifi_connect();
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        if (!s_have_creds) {
-            return;                     /* nothing to reconnect to */
-        }
-        s_connected = false;
-        if (s_cb) {
-            s_cb(false);
-        }
-        /* Backing off matters on a panel: a router rebooting should not be met
-         * with a device reconnecting as fast as it can for ten minutes. */
-        if (s_retries < RETRY_MAX) {
-            s_retries++;
-            vTaskDelay(pdMS_TO_TICKS(1000 * s_retries));
-        } else {
-            vTaskDelay(pdMS_TO_TICKS(30000));
-        }
-        esp_wifi_connect();
+        on_disconnected(data);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = data;
         ESP_LOGI(TAG, "joined %s as " IPSTR, s_ssid, IP2STR(&e->ip_info.ip));
         s_retries = 0;
+        s_join_why = NULL;
         s_connected = true;
         if (s_cb) {
             s_cb(true);

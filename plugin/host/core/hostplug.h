@@ -136,3 +136,8 @@ void hp_tally_reset(void);
 
 /* Print the tally and return the process exit code. */
 int  hp_done(const char *suite);
+
+/* Everything printed (stdout and stderr) between the two, as one malloc'd
+ * string the caller frees: how a test proves a secret is never printed. */
+void  hp_capture(void);
+char *hp_uncapture(void);

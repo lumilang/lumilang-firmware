@@ -1,7 +1,7 @@
 {
   "plugin": 1,
   "id": "mqtt-link",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "title": "MQTT control link",
   "kind": "library",
   "component": "mqtt_link",
@@ -33,12 +33,16 @@
     {
       "header": "esp_heap_caps.h",
       "why": "A reassembled message is allocated in PSRAM where the board has it, and in internal RAM only while PLUG_HEAP_RESERVE stays free (heap_caps_get_free_size), so no message can take the RAM a TLS handshake needs."
+    },
+    {
+      "header": "esp_timer.h",
+      "why": "esp_timer_get_time() paces cap_mqtt_state()'s network check to once a second (WEB-16). It reads a counter and changes nothing."
     }
   ],
   "provides": [
     {
       "cap": "mqtt",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "header": "cap_mqtt.h",
       "exposes": [
         "cap_mqtt_subscribe",
@@ -47,7 +51,8 @@
         "cap_mqtt_unsubscribe_pieces",
         "cap_mqtt_publish",
         "cap_mqtt_connected",
-        "cap_mqtt_id"
+        "cap_mqtt_id",
+        "cap_mqtt_state"
       ]
     }
   ],

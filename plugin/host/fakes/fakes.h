@@ -335,6 +335,8 @@ int  fake_mqtt_last_publish_qos(void);
 int  fake_mqtt_last_publish_retain(void);
 /* The last payload published to `topic` among the last eight, or NULL. */
 const char *fake_mqtt_published(const char *topic, int *qos, int *retain);
+/* The newest of the last 8 publishes on `topic` that was retained, or NULL. */
+const char *fake_mqtt_published_retained(const char *topic);
 /* The last client's will: its topic ("" for none) and its message. */
 const char *fake_mqtt_will_topic(void);
 const char *fake_mqtt_will(int *qos, int *retain);
@@ -349,6 +351,7 @@ int  fake_mqtt_out_buffer_size(void);         /* config->buffer.out_size */
 /* Deliver a broker event to whatever mqtt_link.c registered, synchronously -
  * see fake_esp_mqtt.c's header comment for why. */
 void fake_mqtt_connect(void);                          /* MQTT_EVENT_CONNECTED */
+void fake_mqtt_refuse(int code);                      /* CONNACK refused: ERROR, DISCONNECTED */
 void fake_mqtt_disconnect(void);                       /* MQTT_EVENT_DISCONNECTED */
 void fake_mqtt_deliver(const char *topic, const char *payload); /* MQTT_EVENT_DATA */
 /* One piece of a message the client's input buffer could not hold whole */

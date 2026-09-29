@@ -568,37 +568,28 @@ function standInImage(version = '0.1.0+testpage', project = 'panel') {
   return buf;
 }
 
-function generatePage(builds) {
+function generatePage(builds, page = 'index.html') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pageharness-'));
-  // The page's "is there a next image for this chip at all?" branch is
-  // generated from the images that exist, so a site built with none of them
-  // tests a different page from the one CI publishes.
-  //
-  // The stand-ins used to be empty files, on the grounds that nothing here
-  // flashes anything and the file names were the whole contract. That stopped
-  // being true when mksite.py began reading the published version out of the
-  // image's own esp_app_desc_t rather than being told it: an empty file has no
-  // descriptor, so page generation threw and this suite reported 25 failures
-  // with no check having run.
-  //
-  // So a stand-in now carries the twelve bytes that make it an app image and
-  // the descriptor mksite.py reads. That keeps the test on the real path -
-  // mksite.py still *refuses* an image it cannot read a version from, which is
-  // the check that stops an uncomposed binary reaching the flashing page, and
-  // faking that refusal away here would have removed the point of it.
+  // Built from the images that exist, each a stand-in mksite.py reads a
+  // version from: it refuses one without, and faking that away hides the check.
   fs.mkdirSync(path.join(dir, 'firmware'), {recursive: true});
   for (const f of builds || ['probe-esp32.bin', 'probe-esp32s3.bin',
                              'panel-esp32s3.bin', 'panel-ota-esp32s3.bin']) {
     fs.writeFileSync(path.join(dir, 'firmware', f), standInImage());
   }
   execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir], {stdio: 'pipe'});
-  const html = fs.readFileSync(path.join(dir, 'cvsfl', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(dir, 'cvsfl', page), 'utf8');
   fs.rmSync(dir, {recursive: true, force: true});
   return html;
 }
 
+// The bring-up tool and the owner install page (WEB-16): what each publishes and how its script is found.
+const PAGES = {'index.html': {key: 'FLEET', marker: 'startRunWatch'},
+               'install.html': {key: 'INSTALL', marker: 'INSTALL_FLOW'}};
+
 function loadPage(opts = {}) {
-  const html = opts.html || generatePage(opts.builds);
+  const {page = 'index.html'} = opts, {key, marker} = PAGES[page];
+  const html = opts.html || generatePage(opts.builds, page);
   const clock = makeClock();
   const {document, El} = makeDom(clock);
 
@@ -609,27 +600,20 @@ function loadPage(opts = {}) {
   for (const id of declared) document.getElementById(id);
 
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-  const dataLine = scripts.find(s => s.includes('window.FLEET'));
-  const flow = scripts.find(s => s.includes('startRunWatch'));
+  const dataLine = scripts.find(s => s.includes('window.' + key));
+  const flow = scripts.find(s => s.includes(marker));
   if (!flow) throw new Error('the generated page has no flow script in it');
-  const FLEET = JSON.parse(dataLine.replace(/^\s*window\.FLEET\s*=\s*/, '').replace(/;\s*$/, ''));
+  const DATA = JSON.parse(dataLine.slice(dataLine.indexOf('=') + 1).trim().replace(/;$/, ''));
 
   const store = new Map();
-  // Boards this browser is to have met before the page loads. An operator
-  // arrives at step 4 with a bench history, and the ways step 4 goes wrong
-  // need two boards in the store with only one of them on the port - which no
-  // single run can produce. The namespace is read out of the page rather than
-  // repeated here, so this cannot drift from it.
+  // Boards met before the page loads; the namespace is read from the page so it cannot drift.
   const ns = (/const NS = '([^']+)'/.exec(flow) || [])[1];
   if (!ns) throw new Error('the page no longer declares its storage namespace');
   if (opts.seed) {
     store.set(ns + ':index', JSON.stringify(opts.seed.map(r => r.mac)));
     for (const r of opts.seed) store.set(ns + ':board:' + r.mac, JSON.stringify(r));
   }
-  // An adapter this browser has already established has no auto-reset circuit,
-  // in the shape a previous session leaves behind. Seeded rather than learnt
-  // because the point of keeping it is that it survives a reload, and no
-  // single run can demonstrate that.
+  // An adapter a previous session found has no auto-reset circuit: only a reload shows it kept.
   if (opts.seedNoReset) {
     const m = {};
     for (const k of opts.seedNoReset) m[k] = true;
@@ -641,7 +625,7 @@ function loadPage(opts = {}) {
     removeItem: k => store.delete(k),
   };
 
-  const sim = opts.sim || new ProbeSim(clock, opts.probe || {});
+  const sim = (opts.makeSim || (c => new ProbeSim(c, opts.probe || {})))(clock);
   const port = new FakePort(sim, Object.assign({held: !!opts.portHeld},
                                                opts.port || {}));
   const {navigator, ports, fireSerial, link} = makeSerial(clock, sim, port, opts);
@@ -651,8 +635,12 @@ function loadPage(opts = {}) {
   FakeDate.now = () => clock.EPOCH + clock.now;
   FakeDate.parse = RealDate.parse;
 
-  const win = {FLEET, isSecureContext: true};
-  const location = {reload() { win.reloaded = true; }};
+  const session = opts.session || new Map();   // one tab's sessionStorage, shared across a reload
+  const win = {[key]: DATA, isSecureContext: true, history: {replaceState(a, b, url) { win.url = url; }},
+               sessionStorage: {getItem: k => (session.has(k) ? session.get(k) : null),
+                                setItem: (k, v) => session.set(k, String(v)), removeItem: k => session.delete(k)}};
+  const location = {reload() { win.reloaded = true; }, search: opts.search || '', hash: opts.hash || '',
+                    pathname: '/cvsfl/' + page};
 
   const fn = new Function(
     'document', 'window', 'navigator', 'localStorage', 'setTimeout', 'setInterval',
@@ -669,7 +657,7 @@ function loadPage(opts = {}) {
 
   const $ = id => document.getElementById(id);
   return {
-    clock, document, sim, port, $, win, store, declared, ns,
+    clock, document, sim, port, $, win, store, session, declared, ns,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
     screen: () => ['banner', 'congrats', 'nextBox', 'sendBox', 'stageNow', 'question', 'log']
@@ -729,7 +717,7 @@ function loadPage(opts = {}) {
     // leaves the chip exactly where it flashed it, in the ROM loader.
     async install(which, opts = {}) {
       const chip = opts.chip || 'ESP32-S3';
-      $(which === 'panel' ? 'panelBtn' : 'probeBtn')
+      $({panel: 'panelBtn', install: 'installBtn'}[which] || 'probeBtn')
         .querySelector('button[slot=activate]').fire('click');
       port.held = true;
       const dlg = new El('ewt-install-dialog', document);

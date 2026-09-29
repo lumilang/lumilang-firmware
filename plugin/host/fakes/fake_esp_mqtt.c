@@ -303,6 +303,17 @@ const char *fake_mqtt_published(const char *topic, int *qos, int *retain)
     return NULL;
 }
 
+const char *fake_mqtt_published_retained(const char *topic)
+{
+    for (int i = s_publish_count; i > 0 && i > s_publish_count - 8; i--) {
+        const pub_t *p = &s_pub[(i - 1) % 8];
+        if (!strcmp(p->topic, topic) && p->retain) {
+            return p->payload;
+        }
+    }
+    return NULL;
+}
+
 const char *fake_mqtt_will_topic(void) { return s_will_topic; }
 
 const char *fake_mqtt_will(int *qos, int *retain)
@@ -329,6 +340,8 @@ int  fake_mqtt_out_buffer_size(void)        { return s_last_out_buffer_size; }
  * this call, not by scheduling.
  */
 
+static esp_mqtt_error_codes_t *s_error;   /* the next event's error_handle */
+
 static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_len,
                     int total_data_len, int offset)
 {
@@ -344,6 +357,7 @@ static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_le
         .current_data_offset = offset,
         .topic = topic,
         .topic_len = topic ? (int) strlen(topic) : 0,
+        .error_handle = s_error,
     };
     s_current->handler(s_current->handler_arg, "mqtt_events", (int32_t) id, &e);
 }
@@ -355,6 +369,18 @@ void fake_mqtt_connect(void)
 
 void fake_mqtt_disconnect(void)
 {
+    deliver(MQTT_EVENT_DISCONNECTED, NULL, NULL, 0, 0, 0);
+}
+
+/* A CONNACK refusal as esp-mqtt raises it: MQTT_EVENT_ERROR carrying the code,
+ * then MQTT_EVENT_DISCONNECTED from esp_mqtt_abort_connection(). */
+void fake_mqtt_refuse(int code)
+{
+    esp_mqtt_error_codes_t e = {.error_type = MQTT_ERROR_TYPE_CONNECTION_REFUSED,
+                                .connect_return_code = code};
+    s_error = &e;
+    deliver(MQTT_EVENT_ERROR, NULL, NULL, 0, 0, 0);
+    s_error = NULL;
     deliver(MQTT_EVENT_DISCONNECTED, NULL, NULL, 0, 0, 0);
 }
 

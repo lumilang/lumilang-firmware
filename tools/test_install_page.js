@@ -1,0 +1,332 @@
+#!/usr/bin/env node
+// @req WEB-16
+//
+// The owner install page (install.html) against a panel that is not there:
+// an install link from Home Assistant, the typed flow without one, and every
+// way either goes wrong.
+//
+//     node tools/test_install_page.js
+
+'use strict';
+const {loadPage} = require('./pageharness');
+const {PanelSim} = require('./panelsim');
+
+let fails = 0, checks = 0;
+function check(ok, what) {
+  checks++;
+  if (!ok) { console.log('  FAIL  ' + what); fails++; }
+}
+async function scenario(name, fn) {
+  process.stdout.write(name + '\n');
+  try { await fn(); } catch (e) { fails++; console.log('  THREW ' + (e && e.stack || e)); }
+}
+
+const WIFI_PW = 'wifi pw 1', BROKER_PW = 'broker pw 2', LINK_PW = 'minted-by-ha-3', CLAIM = 'q8Jd0-4a_Xw2mLp7VbN3sQ';
+const SECRETS = [WIFI_PW, BROKER_PW, LINK_PW, CLAIM];
+
+// An install link as lumilang-ha makes one (its docs/api.md section 2):
+// base64url JSON in the fragment.
+const MQTT = {uri: 'mqtt://192.168.1.10:1883', id: 'df-3fa9c1d2', pass: LINK_PW, cn: null};
+function link(over = {}) {
+  const t = Object.assign({v: 1, exp: 4102444800, id: 'df-3fa9c1d2', name: 'Kitchen panel',
+                           board: 'dlc35010r', design: 'Kitchen', claim: CLAIM, mqtt: MQTT}, over);
+  return '#t=' + Buffer.from(JSON.stringify(t)).toString('base64url');
+}
+
+function page(panel = {}, extra = {}) {
+  const P = loadPage(Object.assign({page: 'install.html', makeSim: c => new PanelSim(c, panel)}, extra));
+  P.said = [];
+  const el = P.$('now'), d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'textContent');
+  Object.defineProperty(el, 'textContent', {get: () => d.get.call(el),
+                                            set: v => { P.said.push(v); d.set.call(el, v); }});
+  // Press the listed network a person would read as `name`.
+  P.pickNet = name => {
+    const rows = [...P.$('aps').innerHTML.matchAll(/id="ap_(\d+)"[^>]*>(?:<span class="bars"[\s\S]*?<\/span>)?<span class="name">([^<]*)<\/span>/g)];
+    const hit = rows.find(r => r[2] === name);
+    if (hit) P.$('ap_' + hit[1]).click();
+    return !!hit;
+  };
+  return P;
+}
+const shown = P => ['banner', 'fromText', 'expectName', 'identifyText', 'mismatchText', 'aps', 'wifiErr',
+  'haLinkText', 'kept', 'now', 'glassTitle', 'glassSub', 'doneHint', 'log']
+  .map(id => P.$(id).textContent + ' ' + P.$(id).innerHTML).join('\n');
+const leaks = (P, secrets = SECRETS) => secrets.filter(x =>
+  shown(P).includes(x) || [...P.store.values()].some(v => v.includes(x)) || String(P.win.url || '').includes(x));
+const hidden = (P, id) => P.$(id).hidden === true;
+
+// Scenarios run in the order they are declared.
+const SCENARIOS = [];
+const def = (name, fn) => SCENARIOS.push([name, fn]);
+
+def('an install link: only the Wi-Fi password is typed', async () => {
+  const P = page({wpass: WIFI_PW}, {hash: link()});
+  check(P.win.url === '/cvsfl/install.html', 'the link is taken out of the address bar at once: ' + P.win.url);
+  check(!hidden(P, 'from') && /installing “Kitchen panel” with your design “Kitchen”/.test(P.$('fromText').textContent),
+        'the page says where it came from: ' + P.$('fromText').textContent);
+  check(/Expecting: .*CrowPanel/.test(P.$('expectName').textContent) && hidden(P, 'pick'),
+        'the design\'s board is expected, no picker: ' + P.$('expectName').textContent);
+  check(P.$('installBtn').getAttribute('manifest') === 'install-dlc35010r.json', 'and its manifest is the one installed');
+  await P.install('install');
+  await P.clock.advance(12000);
+  check(P.sim.sent.some(l => l.startsWith('setup mac=C0:4E:30:00:8B:00 id=dlc35010r')), 'a fresh board gets its description');
+  check(P.sim.sent.includes('wifi scan'), 'the panel is asked which networks it hears');
+  check(!hidden(P, 's_wifi') && hidden(P, 's_install'), 'one step at a time: Wi-Fi now');
+  const list = P.$('aps').innerHTML;
+  check(list.indexOf('Home Net') < list.indexOf('Café') && list.indexOf('Café') < list.indexOf('Cellar'),
+        'strongest first, names decoded: ' + list.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+  check(P.pickNet('Home Net'), 'a network is picked from the list');
+  check(!hidden(P, 'pw') && hidden(P, 'other'), 'a secured network asks for its password, nothing else');
+  P.$('wpass').value = WIFI_PW;
+  P.$('wifiGo').click();
+  await P.clock.advance(15000);
+  check(P.sim.keep.uri === 'mqtt://192.168.1.10:1883' && P.sim.keep.id === 'df-3fa9c1d2' &&
+        P.sim.keep.pass === LINK_PW && P.sim.secrets.has('pass'),
+        'the link\'s settings reach mqtt-link\'s keep, the password as a secret: ' + JSON.stringify(P.sim.keep));
+  check(P.sim.sent.some(l => l === 'wifi Home%20Net ' + WIFI_PW), 'the listed word joins as it is');
+  check(P.sim.keep.claim === CLAIM && P.sim.secrets.has('claim'), 'the link\'s claim is kept as a secret');
+  const order = P.sim.sent.filter(l => /^keep (set|secret) /.test(l)).map(l => l.split(' ')[3]);
+  check(order.indexOf('claim') >= 0 && order.indexOf('claim') < order.indexOf('uri') && order[order.length - 1] === 'uri',
+        'before the uri, which stays last: ' + JSON.stringify(order));
+  for (const w of ['Waiting for the panel to say who it is, up to 20 s', 'Storing the settings, up to 5 s',
+                   'Joining Home Net, up to 60 s', 'Connecting to Home Assistant, up to 30 s']) {
+    check(P.said.includes(w), 'the wait is named with its bound: ' + w);
+  }
+  check(!hidden(P, 's_done') && P.$('glassTitle').textContent === 'Kitchen', 'done, showing the design\'s name');
+  check(/Home Assistant adds “Kitchen panel” by itself and shows “Kitchen”/.test(P.$('doneHint').innerHTML),
+        P.$('doneHint').innerHTML);
+  check(leaks(P).length === 0, 'no password in the page, the log, the saved state or the URL: ' + leaks(P));
+  const saved = P.store.get('LumiLang:install') || '';
+  check(!/df-3fa9c1d2|192\.168\.1\.10/.test(saved), 'nothing from the link is remembered: ' + saved);
+  check(!/192\.168\.1\.10|df-3fa9c1d2/.test(['fromText', 'haLinkText', 'doneHint', 'banner', 'glassSub']
+        .map(id => P.$(id).textContent + P.$(id).innerHTML).join(' ')),
+        'the link\'s broker and id are not on the page');
+});
+
+def('a reload of the tab keeps the link until the panel is on Home Assistant', async () => {
+  const session = new Map();
+  page({}, {hash: link(), session});
+  const P = page({wpass: WIFI_PW}, {session});
+  check(!hidden(P, 'from') && /Kitchen panel/.test(P.$('fromText').textContent), 'reloaded without #t=, the link is back');
+  await P.install('install');
+  await P.clock.advance(12000);
+  P.pickNet('Home Net');
+  P.$('wpass').value = WIFI_PW;
+  P.$('wifiGo').click();
+  await P.clock.advance(15000);
+  check(!hidden(P, 's_done') && session.size === 0, 'done, and the tab no longer holds it');
+});
+
+def('a failed step always offers a retry', async () => {
+  const P = page({wpass: WIFI_PW, refuse: 'not authorized'}, {hash: link()});
+  await P.install('install');
+  await P.clock.advance(12000);
+  P.pickNet('Home Net');
+  P.$('wpass').value = WIFI_PW;
+  P.$('wifiGo').click();
+  await P.clock.advance(15000);
+  check(!hidden(P, 'go') && P.$('go').textContent === 'Try again', 'Try again is shown on the link flow too');
+});
+
+def('an expired link says so and leaves the typed flow', async () => {
+  const P = page({}, {hash: link({exp: 1000})});
+  check(/This install link has expired\. Make a new one in Home Assistant: Displays, then Install a panel/
+        .test(P.$('banner').innerHTML), P.$('banner').innerHTML);
+  check(hidden(P, 'from') && !hidden(P, 'pick'), 'no link: the board is picked');
+  check(P.win.url === '/cvsfl/install.html', 'and the dead link is out of the address bar');
+});
+
+def('a link from a newer Home Assistant', async () => {
+  const P = page({}, {hash: link({v: 2})});
+  check(/from a newer Home Assistant/.test(P.$('banner').innerHTML) && hidden(P, 'from'), P.$('banner').innerHTML);
+});
+
+def('a link without a login: the broker is typed, the reserved id kept', async () => {
+  const P = page({wpass: WIFI_PW}, {hash: link({mqtt: null})});
+  check(/your broker\u2019s address and password/.test(P.$('fromText').textContent), P.$('fromText').textContent);
+  check(P.$('bid').value === 'df-3fa9c1d2' && P.$('bid').readOnly === true, 'the id Home Assistant reserved is kept');
+  await P.install('install');
+  await P.clock.advance(12000);
+  P.pickNet('Home Net');
+  P.$('wpass').value = WIFI_PW;
+  P.$('wifiGo').click();
+  check(!hidden(P, 'haOwn'), 'the broker fields are asked for');
+  P.$('uri').value = 'mqtt://10.0.0.2:1883';
+  P.$('bpass').value = BROKER_PW;
+  P.$('go').click();
+  await P.clock.advance(15000);
+  check(P.sim.keep.id === 'df-3fa9c1d2' && P.sim.keep.uri === 'mqtt://10.0.0.2:1883' && P.sim.keep.pass === BROKER_PW,
+        'the typed broker with the reserved id: ' + JSON.stringify(P.sim.keep));
+  check(!hidden(P, 's_done') && /Home Assistant adds/.test(P.$('doneHint').innerHTML), 'and Home Assistant adopts it');
+  const saved = P.store.get('LumiLang:install') || '';
+  check(!/df-3fa9c1d2/.test(saved), 'the reserved id is not remembered: ' + saved);
+});
+
+def('a link whose values would break the serial line is refused', async () => {
+  for (const [what, over] of [
+    ['a newline in the password', {mqtt: Object.assign({}, MQTT, {pass: 'x\nkeep erase mqtt-link uri'})}],
+    ['a cn longer than mqtt-link holds', {mqtt: Object.assign({}, MQTT, {cn: 'c'.repeat(64)})}],
+    ['a password over the limit in bytes', {mqtt: Object.assign({}, MQTT, {pass: 'é'.repeat(48)})}]]) {
+    const P = page({}, {hash: link(over)});
+    check(/can’t be read/.test(P.$('banner').innerHTML), what + ': ' + P.$('banner').innerHTML);
+  }
+});
+
+def('a password with a trailing space and accents reaches the panel whole', async () => {
+  const pw = 'mötörhead ', wifi = 'café au lait ';
+  const P = page({wpass: wifi}, {hash: link({mqtt: Object.assign({}, MQTT, {pass: pw})})});
+  await P.install('install');
+  await P.clock.advance(12000);
+  P.pickNet('Home Net');
+  P.$('wpass').value = wifi;
+  P.$('wifiGo').click();
+  await P.clock.advance(15000);
+  check(P.sim.keep.pass === pw, 'the broker password is kept exactly: ' + JSON.stringify(P.sim.keep.pass));
+  check(P.sim.kept.wpass === wifi, 'and the Wi-Fi password: ' + JSON.stringify(P.sim.kept.wpass));
+  const Q = page({}, {hash: link()});
+  await Q.install('install');
+  await Q.clock.advance(12000);
+  Q.pickNet('Home Net');
+  Q.$('wpass').value = 'two\nlines';
+  Q.$('wifiGo').click();
+  check(/no line breaks/.test(Q.$('wifiErr').textContent) && !Q.sim.sent.some(l => /^wifi (?!scan)/.test(l)),
+        'a typed line break is refused before anything is sent: ' + Q.$('wifiErr').textContent);
+});
+
+def('a link without a login onto a panel that keeps its broker still writes the id and the claim', async () => {
+  const P = page({cfg: 'stored', wifi: true, broker: 'old-id'}, {hash: link({mqtt: null})});
+  await P.install('install');
+  await P.clock.advance(12000);
+  P.pickNet('Keep the network it already has');
+  P.$('wifiGo').click();
+  P.$('uri').value = '';
+  P.$('go').click();
+  await P.clock.advance(15000);
+  check(P.sim.keep.id === 'df-3fa9c1d2' && P.sim.keep.claim === CLAIM && P.sim.keep.uri === 'mqtt://10.0.0.9',
+        'the reserved id and the claim are kept, the broker left alone: ' + JSON.stringify(P.sim.keep));
+});
+
+def('a link that cannot be read', async () => {
+  const P = page({}, {hash: '#t=not*base64'});
+  check(/can’t be read/.test(P.$('banner').innerHTML), P.$('banner').innerHTML);
+  const Q = page({}, {hash: link({mqtt: Object.assign({}, MQTT, {uri: 'http://x'})})});
+  check(/can’t be read/.test(Q.$('banner').innerHTML), 'a login that is not mqtt:// is refused: ' + Q.$('banner').innerHTML);
+  const R = page({}, {hash: link({id: 'two words'})});
+  check(/can’t be read/.test(R.$('banner').innerHTML), 'a malformed id is refused');
+});
+
+def('without a link: the owner types their broker', async () => {
+  const P = page({wpass: WIFI_PW});
+  await P.install('install');
+  await P.clock.advance(12000);
+  P.pickNet('Home Net');
+  P.$('wpass').value = WIFI_PW;
+  P.$('wifiGo').click();
+  check(!hidden(P, 's_ha') && !hidden(P, 'haOwn') && hidden(P, 'haLink'), 'the broker fields are asked for');
+  check(P.$('wifiGo').textContent === 'Next', 'Wi-Fi leads on to them');
+  Object.assign(P.$('uri'), {value: 'mqtt://10.0.0.2:1883'});
+  P.$('bid').value = 'kitchen';
+  P.$('bpass').value = BROKER_PW;
+  P.$('go').click();
+  await P.clock.advance(15000);
+  check(P.sim.keep.uri === 'mqtt://10.0.0.2:1883' && P.sim.keep.id === 'kitchen' && P.sim.keep.pass === BROKER_PW,
+        'the typed broker is kept: ' + JSON.stringify(P.sim.keep));
+  const keepLines = P.sim.sent.filter(l => l.startsWith('keep ') && !l.startsWith('keep get'));
+  check(/ uri$/.test(keepLines[0]) && / uri mqtt:/.test(keepLines[keepLines.length - 1]),
+        'the uri goes out first and comes back last: ' + JSON.stringify(keepLines));
+  check(!hidden(P, 's_done') && P.$('doneHint').innerHTML.includes('<code>disp/kitchen/up/announce</code>'),
+        'done, naming the retained announce Home Assistant discovers: ' + P.$('doneHint').innerHTML);
+  const saved = JSON.parse(P.store.get('LumiLang:install') || '{}');
+  check(saved.uri === 'mqtt://10.0.0.2:1883' && saved.bid === 'kitchen', 'the broker address is remembered');
+  check(P.sim.sent.includes('keep erase mqtt-link claim') && !('claim' in P.sim.keep),
+        'with no link, any claim left from before is erased');
+  check(leaks(P).length === 0, 'no password anywhere: ' + leaks(P));
+});
+
+def('a wrong Wi-Fi password is the panel\'s reason, retried in place', async () => {
+  const P = page({wpass: WIFI_PW}, {hash: link()});
+  await P.install('install');
+  await P.clock.advance(12000);
+  P.pickNet('Home Net');
+  P.$('wpass').value = 'nope';
+  P.$('wifiGo').click();
+  await P.clock.advance(15000);
+  check(!hidden(P, 's_wifi') && /couldn’t join “Home Net”: wrong password\. Try again/
+        .test(P.$('wifiErr').textContent), 'back on Wi-Fi with the reason: ' + P.$('wifiErr').textContent);
+  P.$('wpass').value = WIFI_PW;
+  P.$('wifiGo').click();
+  await P.clock.advance(15000);
+  check(!hidden(P, 's_done'), 'the right password gets there');
+});
+
+def('a link Home Assistant no longer accepts', async () => {
+  const P = page({wpass: WIFI_PW, refuse: 'not authorized'}, {hash: link()});
+  await P.install('install');
+  await P.clock.advance(12000);
+  P.pickNet('Home Net');
+  P.$('wpass').value = WIFI_PW;
+  P.$('wifiGo').click();
+  await P.clock.advance(15000);
+  check(/Home Assistant refused this panel: not authorized\. The install link may have been used already/
+        .test(P.$('banner').innerHTML), P.$('banner').innerHTML);
+});
+
+def('a board that is not the one the design was made for', async () => {
+  const P = page({cfg: 'stored', id: 'jc3248w535'}, {hash: link()});
+  P.$('skip').click();
+  await P.clock.advance(4000);
+  check(!hidden(P, 'mismatch') && /your design was made for a .*CrowPanel/.test(P.$('mismatchText').textContent),
+        'the difference is said before anything is written: ' + P.$('mismatchText').textContent);
+  check(!P.sim.sent.some(l => l.startsWith('keep ')), 'and nothing is: ' + JSON.stringify(P.sim.sent));
+  P.$('goOn').click();
+  await P.clock.advance(3000);
+  check(!hidden(P, 's_wifi'), 'Continue carries on to Wi-Fi');
+});
+
+def('the wrong chip is refused before anything is written', async () => {
+  const P = page();
+  const dlg = P.document.createElement('ewt-install-dialog');
+  dlg._installState = {state: 'error', message: 'Your ESP32 board is not supported.',
+                       details: {error: 'not_supported', details: 'ESP32'}};
+  dlg._closeDialog = () => { P.document._dialog = null; };
+  P.document._dialog = dlg;
+  await P.clock.advance(400);
+  check(/an ESP32, not the ESP32-S3/.test(P.$('banner').innerHTML), P.$('banner').innerHTML);
+  const Q = page({chip: 'ESP32'});
+  await Q.install('install');
+  await Q.clock.advance(5000);
+  check(Q.sim.sent.every(l => l === 'id'), 'a panel that announces another chip is sent nothing: ' +
+        JSON.stringify(Q.sim.sent));
+});
+
+def('a re-install keeps the network the panel already has', async () => {
+  const P = page({cfg: 'stored', wifi: true, broker: 'kitchen'}, {hash: link()});
+  await P.install('install');
+  await P.clock.advance(12000);
+  check(P.pickNet('Keep the network it already has'), 'keeping the network is offered first');
+  check(hidden(P, 'pw'), 'with no password to type');
+  P.$('wifiGo').click();
+  await P.clock.advance(15000);
+  check(P.sim.sent.includes('restart') && !P.sim.sent.some(l => /^wifi (?!scan)/.test(l)),
+        'the panel restarts into it, no Wi-Fi line: ' + JSON.stringify(P.sim.sent));
+  check(!hidden(P, 's_done'), 'and gets there');
+});
+
+def('a panel that hears no networks', async () => {
+  const P = page({aps: [], wpass: WIFI_PW}, {hash: link()});
+  await P.install('install');
+  await P.clock.advance(12000);
+  check(/heard no networks/.test(P.$('wifiText').textContent), P.$('wifiText').textContent);
+  check(P.pickNet('Other network…') && !hidden(P, 'other'), 'the name can be typed');
+  P.$('ssid').value = 'Hidden Net';
+  P.$('wpass').value = WIFI_PW;
+  P.$('wifiGo').click();
+  await P.clock.advance(15000);
+  check(P.sim.sent.some(l => l === 'wifi Hidden%20Net ' + WIFI_PW), 'a typed name goes as one escaped word');
+});
+
+(async () => {
+  for (const [name, fn] of SCENARIOS) await scenario(name, fn);
+  console.log(`\n${checks} checks, ${fails} failure(s)`);
+  process.exit(fails ? 1 : 0);
+})();

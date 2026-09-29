@@ -22,34 +22,6 @@ static void wait_tick(void)
     hp_tick();
 }
 
-/* Everything this process prints (ESP_LOG to stderr, @@ lines to stdout)
- * lands in one file until uncapture() returns it. BIZ-4: the secret must
- * never be in it. Reassigning the streams is glibc's, which the host is. */
-static FILE *s_cap, *s_out, *s_err;
-
-static void capture(void)
-{
-    fflush(stdout);
-    fflush(stderr);
-    s_cap = tmpfile();
-    s_out = stdout;
-    s_err = stderr;
-    stdout = stderr = s_cap;
-}
-
-static char *uncapture(void)
-{
-    fflush(s_cap);
-    stdout = s_out;
-    stderr = s_err;
-    long n = ftell(s_cap);
-    char *out = calloc(1, (size_t) n + 1);
-    rewind(s_cap);
-    if (out && fread(out, 1, (size_t) n, s_cap) != (size_t) n) out[0] = '\0';
-    fclose(s_cap);
-    return out;
-}
-
 int main(void)
 {
     fake_reset_all();
@@ -59,13 +31,13 @@ int main(void)
     fake_keep_seed("mqtt-link", "cn", "mosquitto.example.internal");
     fake_keep_seed_secret("mqtt-link", "pass", "s3cret");
     host_log_level = ESP_LOG_VERBOSE;     /* every level a device could send */
-    capture();
+    hp_capture();
     hp_boot();
     wait_tick();
     fake_mqtt_connect();
     hp_advance_ms(61000);
     hp_tick();                            /* a health publish */
-    char *said = uncapture();
+    char *said = hp_uncapture();
     host_log_level = ESP_LOG_WARN;
     hp_check(said && strstr(said, "broker from keep, id android-1"),
              "the capture saw mqtt-link's own log lines");
@@ -83,6 +55,10 @@ int main(void)
 
     hp_eq_str(fake_mqtt_last_subscribe_topic(), "disp/android-1/dn/ctrl",
               "the control channel lives under the provisioned id");
+    int retain = -1;
+    const char *ann = fake_mqtt_published("disp/android-1/up/announce", NULL, &retain);
+    hp_check(ann && !strstr(ann, "claim") && retain == 1,
+             "with no claim kept, only the retained announce goes up (WEB-16)");
 
     return hp_done("mqtt-link takes its broker from keep (plugin)");
 }

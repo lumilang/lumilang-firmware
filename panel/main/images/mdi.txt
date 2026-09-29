@@ -190,3 +190,5 @@ map-marker-radius
 form-textbox
 eye-check
 calendar-clock
+home-assistant
+view-grid-plus

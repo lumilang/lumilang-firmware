@@ -369,3 +369,28 @@ int hp_done(const char *suite)
     printf("%s: %d checks, %d failures\n", suite, s_checks, s_fails);
     return s_fails ? 1 : 0;
 }
+
+static FILE *s_cap, *s_cap_out, *s_cap_err;
+
+void hp_capture(void)
+{
+    fflush(stdout);
+    fflush(stderr);
+    s_cap = tmpfile();
+    s_cap_out = stdout;
+    s_cap_err = stderr;
+    stdout = stderr = s_cap;
+}
+
+char *hp_uncapture(void)
+{
+    fflush(s_cap);
+    stdout = s_cap_out;
+    stderr = s_cap_err;
+    long n = ftell(s_cap);
+    char *said = calloc(1, (size_t) n + 1);
+    rewind(s_cap);
+    if (said && fread(said, 1, (size_t) n, s_cap) != (size_t) n) said[0] = '\0';
+    fclose(s_cap);
+    return said;
+}

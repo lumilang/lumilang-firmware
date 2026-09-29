@@ -10,6 +10,7 @@
 #include "ctrl_channel.h"
 
 #include "lumilang.h"
+#include "panel.h"
 #include "plug.h"
 
 #include <stdio.h>
@@ -159,7 +160,9 @@ static void reader_task(void *arg)
         if (ch == '\n') {
             if (len < SIM_LINE_MAX) {
                 line[len] = '\0';
-                ctrl_feed(line);
+                if (!panel_setup_feed(line)) {   /* the door, never over MQTT */
+                    ctrl_feed(line);
+                }
             }
             len = 0;
         } else if (len < SIM_LINE_MAX - 1) {

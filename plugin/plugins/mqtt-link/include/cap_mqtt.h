@@ -1,7 +1,7 @@
 #ifndef CAP_MQTT_H
 #define CAP_MQTT_H
 /*
- * Capability `mqtt` 1.1, provided by mqtt-link: the panel's one broker
+ * Capability `mqtt` 1.2, provided by mqtt-link: the panel's one broker
  * connection, lent to a second consumer. @req PLG-93
  *
  * Topics are leaves under the device's own namespace, the only part
@@ -51,5 +51,20 @@ bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
 /* Whether the broker session is up, and the device id topics are under. */
 bool cap_mqtt_connected(void);
 const char *cap_mqtt_id(void);
+
+/* Where the connection is, for a screen a person reads (1.2). @req WEB-16 */
+typedef enum {
+    CAP_MQTT_UNSET,        /* no broker kept: the panel was never set up */
+    CAP_MQTT_JOINING,      /* no network address yet this boot */
+    CAP_MQTT_LOST,         /* had a network this boot, and has none now */
+    CAP_MQTT_REACHING,     /* a network, and the broker not answered yet */
+    CAP_MQTT_UP,
+    CAP_MQTT_REFUSED,      /* the broker answered and said no */
+    CAP_MQTT_FAILED,       /* the client would not start; waiting will not fix it */
+} cap_mqtt_state_t;
+
+/* `why`, when not NULL, gets the broker's refusal or the failure in words,
+ * else NULL; the string lives as long as the state. */
+cap_mqtt_state_t cap_mqtt_state(const char **why);
 
 #endif

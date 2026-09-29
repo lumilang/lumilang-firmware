@@ -7,8 +7,10 @@
 #define MQTT_LINK_KEEP_ID    "id"
 #define MQTT_LINK_KEEP_PASS  "pass"   /* a keep secret */
 #define MQTT_LINK_KEEP_CN    "cn"     /* the name the broker cert must carry */
+#define MQTT_LINK_KEEP_CLAIM "claim"  /* a keep secret: proves an install link, until dn/claim */
 
 #define MQTT_LINK_URI_MAX  96
 #define MQTT_LINK_ID_MAX   32
 #define MQTT_LINK_PASS_MAX 96
 #define MQTT_LINK_CN_MAX   64
+#define MQTT_LINK_CLAIM_MAX 48

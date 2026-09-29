@@ -19,6 +19,7 @@
 
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "mqtt_client.h"
 
 #include "cap_control.h"
@@ -138,6 +139,11 @@ static char s_uri[MQTT_LINK_URI_MAX];
 static char s_id[MQTT_LINK_ID_MAX];
 static char s_pass[MQTT_LINK_PASS_MAX];
 static char s_cn[MQTT_LINK_CN_MAX];
+/* An install link's claim (WEB-16): sent in a non-retained announce on every
+ * connect until Home Assistant answers on dn/claim, then erased. Never logged. */
+static char s_claim[MQTT_LINK_CLAIM_MAX];
+static char s_claim_dn[96];
+static bool s_claim_spent;   /* adopted, the erase still owed */
 
 static esp_mqtt_client_handle_t s_client;
 static char s_up[96];
@@ -150,6 +156,14 @@ static char s_status[MQTT_LINK_ID_MAX + 15];
 static char s_announce[78 + 31 + 11 + 31 + 11 + 31 + 11 + 79 + 8 + CAP_CONTROL_CAPS_MAX + 1];
 static bool s_bound;
 static bool s_connected;
+/* Why the broker last refused this client, until it accepts; survives the
+ * DISCONNECTED esp-mqtt raises right after. @req WEB-16 */
+static const char *s_refused;
+/* Where the connection is for cap_mqtt_state(); JOINING/LOST/REACHING are one
+ * recorded value refined from the network on each ask. @req WEB-16 */
+static cap_mqtt_state_t s_state;
+static bool s_had_net;
+static const char *s_failed;
 
 /* ---------------------------------------------------- capability `mqtt` --
  * @req PLG-93 */
@@ -173,6 +187,45 @@ static struct {
     char  *buf;
     size_t total, got;
 } s_asm;
+
+/* The announce again with the claim in it, not retained, so the broker keeps
+ * no copy; and dn/claim listened to for Home Assistant's answer. @req WEB-16 */
+static void claim_send(void)
+{
+    if (s_claim_spent && cap_keep_erase(CAP_KEEP_ID, MQTT_LINK_KEEP_CLAIM) == ESP_OK) {
+        s_claim_spent = false;
+        memset(s_claim, 0, sizeof(s_claim));
+    }
+    if (!s_claim[0] || s_claim_spent || !s_announce[0]) {
+        return;
+    }
+    char with[sizeof(s_announce) + MQTT_LINK_CLAIM_MAX + 12];
+    size_t n = strlen(s_announce);
+    int k = snprintf(with, sizeof(with), "%.*s,\"claim\":\"%s\"}", (int) (n - 1), s_announce, s_claim);
+    esp_mqtt_client_subscribe(s_client, s_claim_dn, 1);
+    if (k > 0 && (size_t) k < sizeof(with)) {
+        cap_mqtt_publish("announce", with, (size_t) k, 1, false);
+    }
+    memset(with, 0, sizeof(with));
+}
+
+/* Home Assistant has adopted this panel: the claim is spent. */
+static bool claim_ack(const esp_mqtt_event_t *e)
+{
+    size_t n = strlen(s_claim_dn);
+    if (!s_claim[0] || !e->topic || (size_t) e->topic_len != n || memcmp(e->topic, s_claim_dn, n)) {
+        return false;
+    }
+    esp_mqtt_client_unsubscribe(s_client, s_claim_dn);
+    if (cap_keep_erase(CAP_KEEP_ID, MQTT_LINK_KEEP_CLAIM) == ESP_OK) {
+        memset(s_claim, 0, sizeof(s_claim));
+        ESP_LOGI(TAG, "adopted: claim erased");
+    } else {
+        s_claim_spent = true;          /* not sent again; the erase is retried on the next connect */
+        ESP_LOGW(TAG, "adopted, but the claim could not be erased yet");
+    }
+    return true;
+}
 
 /* The slot emptied; its buffer freed unless a subscriber now owns it. */
 static void asm_drop(bool owned)
@@ -400,6 +453,33 @@ const char *cap_mqtt_id(void)
     return s_id;
 }
 
+/* The network half is asked at most once a second, and only after init()'s
+ * wait_for_link() - same task, same cadence - has brought the stack up, so this
+ * is a netif walk and never the first, driver-installing call. */
+cap_mqtt_state_t cap_mqtt_state(const char **why)
+{
+    static int64_t s_asked_us;
+    static bool s_asked;
+    static cap_mqtt_state_t s_net, s_was;
+    cap_mqtt_state_t st = s_state;
+    if (st == CAP_MQTT_JOINING || st == CAP_MQTT_LOST || st == CAP_MQTT_REACHING) {
+        int64_t now = esp_timer_get_time();
+        if (!s_asked || st != s_was || now - s_asked_us >= 1000000) {
+            s_asked = true;
+            s_was = st;
+            s_asked_us = now;
+            bool up = cap_tcp_up() == ESP_OK;
+            s_had_net |= up;
+            s_net = up ? CAP_MQTT_REACHING : s_had_net ? CAP_MQTT_LOST : CAP_MQTT_JOINING;
+        }
+        st = s_net;
+    }
+    if (why) {
+        *why = st == CAP_MQTT_REFUSED ? s_refused : st == CAP_MQTT_FAILED ? s_failed : NULL;
+    }
+    return st;
+}
+
 /* One `@@` line the device said while answering, on its way back to whoever
  * asked. Called from inside the printf that produced it, on the task that ran
  * the verb - which is this plugin's own MQTT task for a synchronous verb, and
@@ -436,11 +516,15 @@ static void on_reply(const char *line, void *ctx)
 static void on_connected(void)
 {
     s_connected = true;
+    s_refused = NULL;
+    s_state = CAP_MQTT_UP;
+    s_had_net = true;
     esp_mqtt_client_subscribe(s_client, s_dn, 0);
     subscribe_all();
     if (s_announce[0]) {
         cap_mqtt_publish("announce", s_announce, strlen(s_announce), 1, true);
     }
+    claim_send();
     cap_mqtt_publish("status", "online", 6, 1, true);
     /* In the settings sheet, not on the console strip: NET-3 asks who is
      * connected and what is running, and this is the panel's own identity.
@@ -449,6 +533,29 @@ static void on_connected(void)
     printf("@@MQTT {\"up\":true,\"id\":\"%s\",\"dn\":\"%s\",\"up_topic\":"
            "\"%s\"}\n", s_id, s_dn, s_up);
     fflush(stdout);
+}
+
+static const char *refusal(esp_mqtt_connect_return_code_t code)
+{
+    switch (code) {
+    case MQTT_CONNECTION_REFUSE_BAD_USERNAME:       /* mosquitto answers 5 for a bad password */
+    case MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED:     return "wrong username or password";
+    case MQTT_CONNECTION_REFUSE_ID_REJECTED:        return "panel id rejected";
+    case MQTT_CONNECTION_REFUSE_SERVER_UNAVAILABLE: return "broker unavailable";
+    case MQTT_CONNECTION_REFUSE_PROTOCOL:           return "protocol not supported";
+    default:                                        return "unknown reason";
+    }
+}
+
+static void on_error(const esp_mqtt_error_codes_t *err)
+{
+    if (err && err->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
+        s_refused = refusal(err->connect_return_code);
+        s_state = CAP_MQTT_REFUSED;
+        cap_control_link_set("broker refused: %s", s_refused);
+        return;
+    }
+    ESP_LOGW(TAG, "transport error (esp-tls 0x%x)", err ? err->esp_tls_last_esp_err : 0);
 }
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -466,7 +573,12 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_connected = false;
         asm_drop(true);
         pc_drop();
-        cap_control_link_set("mqtt down");
+        if (s_refused) {
+            cap_control_link_set("broker refused: %s", s_refused);
+        } else {
+            s_state = CAP_MQTT_REACHING;
+            cap_control_link_set("mqtt down");
+        }
         break;
 
     case MQTT_EVENT_DATA: {
@@ -484,7 +596,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
          * failure the bound below was written to avoid, arriving by a
          * route the bound cannot see. The later pieces are dropped without
          * a second complaint about one message. @req DEV-13 */
-        if (sub_event(e) || e->current_data_offset != 0) {
+        if (claim_ack(e) || sub_event(e) || e->current_data_offset != 0) {
             break;   /* a subscription's (PLG-93), or a later piece */
         }
         if (e->data_len != e->total_data_len ||
@@ -523,8 +635,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 
     case MQTT_EVENT_ERROR:
-        ESP_LOGW(TAG, "transport error (esp-tls 0x%x)",
-                 e->error_handle ? e->error_handle->esp_tls_last_esp_err : 0);
+        on_error(e->error_handle);
         break;
 
     default:
@@ -620,6 +731,7 @@ static void snapshot_announce(void)
 static esp_err_t start_client(void)
 {
     snprintf(s_dn, sizeof(s_dn), "disp/%s/dn/ctrl", s_id);
+    snprintf(s_claim_dn, sizeof(s_claim_dn), "disp/%s/dn/claim", s_id);
     snprintf(s_up, sizeof(s_up), "disp/%s/up/ctrl", s_id);
     /* Under up/, so mosquitto's `pattern write disp/%u/up/#` already covers it
      * and no ACL changes - a deployed fleet cannot be renamed, which is what
@@ -770,13 +882,16 @@ static bool wait_for_link(void)
          * change. */
         s_waiting = false;
         ESP_LOGE(TAG, "network stack would not start (%s)", esp_err_to_name(link));
-        cap_control_link_set("mqtt failed: %s", esp_err_to_name(link));
+        s_state = CAP_MQTT_FAILED;
+        s_failed = esp_err_to_name(link);
+        cap_control_link_set("mqtt failed: %s", s_failed);
         plug_every(0);
         return false;
     }
     esp_err_t err = start_client();
     if (err == ESP_OK) {
         s_waiting = false;
+        s_state = CAP_MQTT_REACHING;
         return false;
     }
     s_start_retries++;
@@ -809,6 +924,8 @@ static bool wait_for_link(void)
      * carrying the count has just been overwritten by this one. "gave up
      * after five tries" and "refused once" want different reactions from
      * whoever is standing there, and the settings sheet is one line. */
+    s_state = CAP_MQTT_FAILED;
+    s_failed = esp_err_to_name(err);
     cap_control_link_set("mqtt failed (%d tries): %s",
                          MQTT_LINK_START_RETRY_MAX, esp_err_to_name(err));
     plug_every(0);
@@ -843,6 +960,10 @@ static esp_err_t load_kept(void)
         ESP_LOGE(TAG, "provisioned secret or cn unreadable");
         return ESP_ERR_INVALID_STATE;
     }
+    if (cap_keep_get_secret(CAP_KEEP_ID, MQTT_LINK_KEEP_CLAIM, s_claim, sizeof(s_claim)) != ESP_OK) {
+        memset(s_claim, 0, sizeof(s_claim));   /* no install link: nothing to prove */
+    }
+    s_claim_spent = false;
     return ESP_OK;
 }
 
@@ -853,6 +974,7 @@ static esp_err_t load_kept(void)
 static esp_err_t load_config(void)
 {
     s_cn[0] = s_pass[0] = '\0';
+    memset(s_claim, 0, sizeof(s_claim));
 #ifdef MQTT_LINK_BUILD_WINS
     const bool lab_image = true;          /* answers as its lab over keep. @req PLAB-30 */
 #else
@@ -892,6 +1014,7 @@ static esp_err_t init(void)
 {
     esp_err_t cfg = load_config();
     if (cfg != ESP_OK) {
+        s_state = CAP_MQTT_UNSET;
         cap_control_link_set("mqtt not provisioned: %s", esp_err_to_name(cfg));
         return cfg;
     }
@@ -905,6 +1028,8 @@ static esp_err_t init(void)
      * DEV-13's own reasoning already called a reasonable cadence. */
     s_waiting = true;
     s_start_retries = 0;
+    s_state = CAP_MQTT_JOINING;
+    s_had_net = false;
     ESP_LOGI(TAG, "connecting when the link is up");
     cap_control_link_set("mqtt waiting for a link");
     plug_every(MQTT_LINK_WAIT_MS);
@@ -923,6 +1048,8 @@ static void stop(void)
     bool up = s_connected;
     s_client = NULL;
     s_connected = false;
+    s_refused = NULL;
+    s_state = CAP_MQTT_UNSET;
     s_bound = false;
     s_waiting = false;
     /* And the settings sheet stops claiming a link this plugin no longer has.

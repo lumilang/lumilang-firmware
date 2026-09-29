@@ -51,6 +51,8 @@ static bool  s_server;     /* a server document is up, or on its way up */
 static bool  s_repaint;    /* the next redraw needs view(), not only state */
 static plug_doc_t *s_state;   /* the server's state, as the UI task has taken it */
 static bool  s_link, s_unreported, s_refreshing, s_dirty;
+static cap_mqtt_state_t s_conn;   /* where the link is, while the setup screen shows */
+static const char *s_conn_why;
 static unsigned s_dropped;
 static char s_id[40];      /* the document on the glass, as emits name it */
 static char s_next_id[40]; /* the document last handed over, until reported */
@@ -278,13 +280,61 @@ static bool take_mail(void)
     return true;
 }
 
+/* The setup screen's words for where the link is: an icon, a title, a line
+ * under it. @req WEB-16 */
+typedef struct {
+    const char *icon, *title, *detail;
+} setup_words_t;
+
+static setup_words_t setup_words(cap_mqtt_state_t st)
+{
+    switch (st) {
+    case CAP_MQTT_UNSET:
+        return (setup_words_t){"mdi:alert-circle-outline", "Not set up yet",
+                               "Install this panel from Home Assistant: open Displays, then Install a panel."};
+    case CAP_MQTT_JOINING:
+        return (setup_words_t){"mdi:wifi", "Joining Wi-Fi\u2026", ""};
+    case CAP_MQTT_LOST:
+        return (setup_words_t){"mdi:wifi-off", "No Wi-Fi", "The network is out of reach. Retrying\u2026"};
+    case CAP_MQTT_REACHING:
+        return (setup_words_t){"mdi:home-assistant", "Connecting to Home Assistant\u2026", ""};
+    case CAP_MQTT_UP:
+        return (setup_words_t){"mdi:check-network-outline", "Connected",
+                               "Waiting for your screen from Home Assistant\u2026"};
+    case CAP_MQTT_REFUSED:
+        return (setup_words_t){"mdi:alert-circle", "Home Assistant refused this panel",
+                               "In Home Assistant, open Displays and reinstall this panel."};
+    default:
+        return (setup_words_t){"mdi:alert-circle", "Can\u2019t reach Home Assistant",
+                               "Restart the panel to try again."};
+    }
+}
+
+/* The refusal or failure first, capitalised, then the words' own line. */
+static void write_setup(plug_doc_writer_t *w)
+{
+    setup_words_t words = setup_words(s_conn);
+    char why[48] = "";
+    if (s_conn_why && s_conn_why[0]) {
+        cap_control_json_safe(why, sizeof(why), s_conn_why);
+        if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
+    }
+    plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s\",\"sys_more\":%d,",
+                    words.icon, words.title, why, why[0] && words.detail[0] ? ". " : "", words.detail,
+                    why[0] || words.detail[0]);
+}
+
 /* The state a render gets: the server's, with `sys_link` over it, and the
- * device id while the placeholder shows. NULL when there is no room. */
+ * device id and setup words while the placeholder shows. NULL when there is
+ * no room. */
 static plug_doc_t *render_state(void)
 {
     plug_doc_writer_t *w = plug_doc_write_begin();
     plug_doc_writef(w, "{\"sys_link\":\"%s\",", s_link ? "up" : "down");
-    if (!s_server) plug_doc_writef(w, "\"sys_id\":\"%s\",", cap_mqtt_id());
+    if (!s_server) {
+        plug_doc_writef(w, "\"sys_id\":\"%s\",", cap_mqtt_id());
+        write_setup(w);
+    }
     plug_doc_write(w, "}");
     plug_doc_t *sys = plug_doc_write_end(w, NULL);
     plug_doc_t *state = sys ? plug_doc_merge(s_state, sys, false, NULL) : NULL;
@@ -475,8 +525,13 @@ static void cam_tick(void)
 static void tick(void)
 {
     bool link = cap_mqtt_connected();
-    bool changed = take_mail() || link != s_link || s_dirty;
+    const char *why = s_conn_why;
+    cap_mqtt_state_t conn = s_server ? s_conn : cap_mqtt_state(&why);   /* only while the setup screen shows */
+    bool changed = take_mail() || link != s_link || s_dirty ||
+                   (!s_server && (conn != s_conn || why != s_conn_why));
     s_link = link;
+    s_conn = conn;
+    s_conn_why = why;
     s_dirty = false;
     if (changed) {
         refresh();

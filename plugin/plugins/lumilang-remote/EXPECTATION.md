@@ -6,7 +6,20 @@ The screen is the server's: whatever document it last published fills the
 glass, drawn as its author wrote it. This file covers only what the panel
 draws itself.
 
-**Before a document arrives**, and after the retained one is cleared: three
-centred lines on the theme background - "Waiting for the server" in the
-title role, then the panel's device id and the broker link ("up" or "down")
-in the small muted role. Nothing on it is a target.
+**Before a document arrives**, and after the retained one is cleared: one
+setup screen, centred on the theme background - an icon in a soft circle,
+a title saying where the link is, a muted line with the reason and what to
+do, and the panel's id in the caption role. The same layout for every
+state, so they read as one family (WEB-16):
+
+| link | icon | title | line |
+|---|---|---|---|
+| no broker kept | `alert-circle-outline` | Not set up yet | how to install it from Home Assistant |
+| no address yet | `wifi` | Joining Wi-Fi… | |
+| address lost | `wifi-off` | No Wi-Fi | out of reach, retrying |
+| broker not answered | `home-assistant` | Connecting to Home Assistant… | |
+| up, no document | `check-network-outline` | Connected | waiting for your screen |
+| refused | `alert-circle` | Home Assistant refused this panel | the broker's reason, then how to reinstall |
+| failed | `alert-circle` | Can't reach Home Assistant | the error, then restart |
+
+Nothing on it is a target.

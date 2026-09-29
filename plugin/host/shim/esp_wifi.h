@@ -23,6 +23,7 @@
 #define ESP_ERR_WIFI_NOT_STARTED   (ESP_ERR_WIFI_BASE + 2)
 #define ESP_ERR_WIFI_CONN          (ESP_ERR_WIFI_BASE + 13)
 #define ESP_ERR_WIFI_SSID          (ESP_ERR_WIFI_BASE + 14)
+#define ESP_ERR_WIFI_STATE         (ESP_ERR_WIFI_BASE + 7)
 
 #define WIFI_INIT_CONFIG_DEFAULT() ((wifi_init_config_t) {.magic = 0x1F2F3F4F})
 
@@ -86,6 +87,26 @@ typedef enum {
 } wifi_event_id_t;
 
 extern esp_event_base_t WIFI_EVENT;
+
+/* Why a station link dropped: the values ESP-IDF's esp_wifi_types.h gives. */
+typedef enum {
+    WIFI_REASON_MIC_FAILURE = 14,
+    WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT = 15,
+    WIFI_REASON_BEACON_TIMEOUT = 200,
+    WIFI_REASON_NO_AP_FOUND = 201,
+    WIFI_REASON_AUTH_FAIL = 202,
+    WIFI_REASON_ASSOC_FAIL = 203,
+    WIFI_REASON_HANDSHAKE_TIMEOUT = 204,
+    WIFI_REASON_CONNECTION_FAIL = 205,
+} wifi_err_reason_t;
+
+typedef struct {
+    uint8_t ssid[32];
+    uint8_t ssid_len;
+    uint8_t bssid[6];
+    uint8_t reason;
+    int8_t  rssi;
+} wifi_event_sta_disconnected_t;
 
 esp_err_t esp_wifi_init(const wifi_init_config_t *config);
 esp_err_t esp_wifi_set_mode(wifi_mode_t mode);

@@ -1,34 +1,11 @@
 /* @req WEB-3
+ * @req WEB-16
  *
- * How a configuration reaches this board, now that it cannot travel on the
- * board itself.
- *
- * The probe establishes a pin map, a colour order, a rotation and a touch
- * transform, and then this application is flashed over the top of it. The
- * obvious carrier is NVS - it is on the device, it survives an app update,
- * and both partition tables put it at 0x9000. It does not work. CI publishes
- * merged images: `esptool merge_bin` writes one blob from offset 0 to the end
- * of the app and fills every gap with 0xFF, and 0x9000 is in the gap between
- * the partition table and the app. Flashing either image erases the store,
- * and the installer offers a full erase on top of that.
- *
- * So the browser carries it, and this is the door it comes in through: a line
- * on the console that names every field, written to NVS and then booted into.
- *
- * Two rules shape the format.
- *
- * It is key=value text, not JSON, because the parser lives here. A JSON
- * reader in C is a larger thing to get right than this whole file, and the
- * failure it would add - a truncated document accepted as a short one - is
- * exactly the failure that would write half a pin map onto a board.
- *
- * And it is addressed. A configuration carries the MAC of the board it was
- * measured on, and this refuses one addressed to a different board. The page
- * shows the identity before it sends; this checks it on arrival. Neither
- * guard is redundant: "it is the device on the port" is true almost always,
- * and the one time it is not, the result is a board driving sixteen pins
- * according to a map of some other board - the failure the probe's own
- * disclaimer exists to warn about.
+ * The serial door: one command per console line, one JSON line back. It takes
+ * a board's configuration (`setup`, addressed by MAC so another board refuses
+ * the pin map), Wi-Fi (`wifi`) and a plugin's keep (`keep`, the broker). The
+ * probe image wipes NVS, so the browser holds the configuration and resends
+ * it here. key=value text, not JSON: a truncated line must not parse short.
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -48,6 +25,16 @@
 
 #include "panel.h"
 #include "store_url.h"
+
+/* cap_keep ships with the capability; weak so an image without it links. */
+__attribute__((weak)) esp_err_t cap_keep_get(const char *plugin, const char *key,
+                                             char *out, size_t n);
+__attribute__((weak)) esp_err_t cap_keep_set(const char *plugin, const char *key,
+                                             const char *value);
+__attribute__((weak)) esp_err_t cap_keep_set_secret(const char *plugin,
+                                                    const char *key,
+                                                    const char *value);
+__attribute__((weak)) esp_err_t cap_keep_erase(const char *plugin, const char *key);
 
 static const char *TAG = "setup";
 
@@ -71,6 +58,31 @@ static void emit(const char *fmt, ...)
     va_end(ap);
     printf("%s\n", buf);
     fflush(stdout);
+}
+
+/* A value safe to print inside a JSON string without escaping. */
+static bool json_plain(const char *s)
+{
+    for (; *s; s++) {
+        if ((unsigned char) *s < 0x20 || *s == '"' || *s == '\\') {
+            return false;
+        }
+    }
+    return true;
+}
+
+static const char *printable(const char *s) { return json_plain(s) ? s : "?"; }
+
+/* Cuts `s` at its first space and returns what follows, or "". */
+static char *split(char *s)
+{
+    while (*s && *s != ' ') {
+        s++;
+    }
+    if (*s) {
+        *s++ = '\0';
+    }
+    return s;
 }
 
 void panel_setup_mac(char *out, size_t n)
@@ -104,11 +116,12 @@ void panel_setup_announce(const panel_config_t *cfg)
 
     const esp_app_desc_t *app = esp_app_get_description();
 
+    /* `wifi` says whether a re-install kept a network. @req WEB-16 */
     emit("{\"t\":\"panel\",\"mac\":\"%s\",\"chip\":\"%s\",\"version\":\"%s\","
-         "\"cfg\":\"%s\",\"id\":\"%s\",\"panel\":\"%dx%d\"}",
+         "\"cfg\":\"%s\",\"id\":\"%s\",\"panel\":\"%dx%d\",\"wifi\":%s}",
          mac, model, app ? app->version : "unknown",
-         cfg->from_nvs ? "stored" : "fallback", cfg->id,
-         cfg->width, cfg->height);
+         cfg->from_nvs ? "stored" : "fallback", printable(cfg->id),
+         cfg->width, cfg->height, panel_wifi_have_creds() ? "true" : "false");
 }
 
 /* ---- parsing ------------------------------------------------------------ */
@@ -364,24 +377,81 @@ static void cmd_setup(char *args)
     esp_restart();
 }
 
-/* Wi-Fi over the wire, for when the screen cannot be used to set it.
- *
- * The on-screen setup is the right way in and it needs a working
- * touchscreen. A board whose touch is mis-transformed, or has none, or whose
- * panel came up on the wrong pin map has no way through it at all - and this
- * is exactly the board most likely to be sitting on a bench with a USB cable
- * already attached. So the console can do it too, over the same connection
- * the image was flashed on.
- *
- * The password is the rest of the line, spaces included, because passwords
- * have spaces in them and a tokeniser that splits on them would silently
- * store half of one. The SSID cannot, which is the trade a single space
- * separator buys and is worth saying rather than discovering.
- */
+/* `wifi <ssid> <pass>`: pass is the rest of the line; ssid is one %XX-escaped word. @req WEB-16 */
+static int nibble(char c)
+{
+    return c >= '0' && c <= '9' ? c - '0'
+         : c >= 'a' && c <= 'f' ? c - 'a' + 10
+         : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+static bool percent_decode(char *s)
+{
+    char *out = s;
+    for (; *s; s++) {
+        if (*s != '%') {
+            *out++ = *s;
+            continue;
+        }
+        int hi = nibble(s[1]), lo = hi < 0 ? -1 : nibble(s[2]);
+        if (lo < 0 || (hi | lo) == 0) {
+            return false;
+        }
+        *out++ = (char) (hi << 4 | lo);
+        s += 2;
+    }
+    *out = '\0';
+    return true;
+}
+
+/* `ssid` as one word the `wifi` verb takes back: bytes outside [A-Za-z0-9._-]
+ * as %XX, so a page echoes it without a second escaping of its own. */
+static void ssid_word(char *out, size_t n, const char *ssid)
+{
+    size_t o = 0;
+    for (const unsigned char *c = (const unsigned char *) ssid; *c && o + 4 <= n; c++) {
+        bool plain = (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') ||
+                     (*c >= '0' && *c <= '9') || *c == '.' || *c == '_' || *c == '-';
+        o += (size_t) (plain ? snprintf(out + o, n - o, "%c", *c) : snprintf(out + o, n - o, "%%%02X", *c));
+    }
+    out[o] = '\0';
+}
+
+/* `wifi scan`: a line per network the radio hears, strongest first, then the
+ * count. Waits here, on the console's task, never where a widget is drawn.
+ * @req WEB-16 */
+static void wifi_scan(void)
+{
+    if (!panel_wifi_scan_start()) {
+        emit("{\"t\":\"wifi\",\"scan\":0,\"err\":\"a scan is already running\"}");
+        return;
+    }
+    for (int waited = 0; panel_wifi_scan_busy() && waited < 10000; waited += 100) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    panel_wifi_ap_t aps[PANEL_WIFI_SCAN_MAX];   /* 576 B, on a console task of 6 KB or more */
+    int n = panel_wifi_scan_result(aps, PANEL_WIFI_SCAN_MAX);
+    for (int i = 1; i < n; i++) {                /* strongest first; n is at most 16 */
+        for (int j = i; j > 0 && aps[j].rssi > aps[j - 1].rssi; j--) {
+            panel_wifi_ap_t t = aps[j];
+            aps[j] = aps[j - 1];
+            aps[j - 1] = t;
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        char word[3 * 32 + 1];
+        ssid_word(word, sizeof(word), aps[i].ssid);
+        emit("{\"t\":\"wifi\",\"ap\":\"%s\",\"rssi\":%d,\"open\":%s}", word, aps[i].rssi,
+             aps[i].open ? "true" : "false");
+    }
+    emit("{\"t\":\"wifi\",\"scan\":%d}", n);
+}
+
 static void cmd_wifi(char *args)
 {
-    while (*args == ' ') {
-        args++;
+    if (strcmp(args, "scan") == 0) {
+        wifi_scan();
+        return;
     }
     if (strcmp(args, "forget") == 0) {
         panel_wifi_forget();
@@ -389,26 +459,60 @@ static void cmd_wifi(char *args)
              "erased. Restart and the panel asks again - on screen, or here.\"}");
         return;
     }
-    char *pass = args;
-    while (*pass && *pass != ' ') {
-        pass++;
-    }
-    if (*pass) {
-        *pass++ = '\0';
-    }
-    if (!args[0]) {
+    char *pass = split(args);
+    if (!args[0] || !percent_decode(args) || strlen(args) > 32) {
         emit("{\"t\":\"err\",\"msg\":\"no network name\",\"note\":\"wifi "
-             "<ssid> <password> - the password is the rest of the line and may "
-             "contain spaces; the ssid may not. 'wifi forget' erases what is "
-             "stored.\"}");
+             "<ssid> <password> - the ssid is one word with %%XX escapes "
+             "(Home%%20Net), at most 32 bytes; the password is the rest of the "
+             "line. 'wifi forget' erases what is stored.\"}");
         return;
     }
     emit("{\"t\":\"wifi\",\"stored\":true,\"ssid\":\"%s\",\"note\":\"saved. "
          "Restarting into it - the same path the on-screen setup and the "
          "access point take, so there is one way this is stored and not "
-         "three.\"}", args);
+         "three.\"}", printable(args));
     /* Does not return. */
     panel_wifi_provision(args, pass);
+}
+
+/* `keep get|set|secret|erase <plugin> <key> [value]`: value is the rest of the line; a secret is never printed. @req WEB-16 */
+static void cmd_keep(char *args)
+{
+    char *plugin = split(args);
+    char *key = split(plugin);
+    char *value = split(key);
+    if (!cap_keep_set) {                   /* one object file: all four or none */
+        emit("{\"t\":\"keep\",\"err\":\"this image has no keep capability\"}");
+        return;
+    }
+    if (!plugin[0] || !key[0] || !json_plain(plugin) || !json_plain(key)) {
+        emit("{\"t\":\"err\",\"msg\":\"keep get|set|secret|erase <plugin> <key> "
+             "[value]\"}");
+        return;
+    }
+    char got[257];                         /* CAP_KEEP_VALUE_MAX and its NUL */
+    esp_err_t e;
+    if (strcmp(args, "get") == 0) {
+        e = cap_keep_get(plugin, key, got, sizeof(got));
+    } else if (strcmp(args, "set") == 0) {
+        e = cap_keep_set(plugin, key, value);
+    } else if (strcmp(args, "secret") == 0) {
+        e = cap_keep_set_secret(plugin, key, value);
+    } else if (strcmp(args, "erase") == 0) {
+        e = cap_keep_erase(plugin, key);
+    } else {
+        emit("{\"t\":\"err\",\"msg\":\"keep get|set|secret|erase\"}");
+        return;
+    }
+    if (e != ESP_OK) {
+        emit("{\"t\":\"keep\",\"plugin\":\"%s\",\"key\":\"%s\",\"err\":\"%s\"}",
+             plugin, key, esp_err_to_name(e));
+    } else if (strcmp(args, "get") == 0) {
+        emit("{\"t\":\"keep\",\"plugin\":\"%s\",\"key\":\"%s\",\"value\":\"%s\"}",
+             plugin, key, printable(got));
+    } else {
+        emit("{\"t\":\"keep\",\"plugin\":\"%s\",\"key\":\"%s\",\"ok\":true}", plugin, key);
+    }
 }
 
 /* Which set this panel follows, and how that is changed.
@@ -424,10 +528,6 @@ static void cmd_wifi(char *args)
  * @req OTA-5 - `held` in the status, because the flashing page reads this. */
 static void cmd_follow(char *args)
 {
-    while (*args == ' ') {
-        args++;
-    }
-
     char url[256], set[32], why[256] = "";
     const esp_app_desc_t *app = esp_app_get_description();
 
@@ -468,61 +568,108 @@ static void cmd_follow(char *args)
     ESP_LOGI(TAG, "following %s", url);
 }
 
+static void cmd_id(char *args)
+{
+    (void) args;
+    panel_config_t cur;
+    panel_config_load(&cur);
+    panel_setup_announce(&cur);
+}
+
+static void cmd_forget(char *args)
+{
+    (void) args;
+    esp_err_t err = panel_config_forget();
+    emit("{\"t\":\"forget\",\"ok\":%s,\"err\":\"%s\"}",
+         err == ESP_OK ? "true" : "false", esp_err_to_name(err));
+}
+
+static void cmd_restart(char *args)
+{
+    (void) args;
+    emit("{\"t\":\"note\",\"msg\":\"restarting\"}");
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_restart();
+}
+
+static void cmd_help(char *args)
+{
+    (void) args;
+    emit("{\"t\":\"help\",\"cmd\":\"id                 who this board is, "
+         "and whether it has a stored configuration\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"setup <fields>     store a "
+         "configuration and restart into it\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "
+         "configuration\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"wifi <ssid> <pass>  join a network "
+         "without using the screen; %%20 for a space in the ssid; 'wifi "
+         "forget' erases it; 'wifi scan' lists the networks in reach\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"keep get|set|secret|erase <plugin> "
+         "<key> [value]  a plugin's keep; a secret is never printed\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"follow [url]       which set this "
+         "panel follows; 'follow default' returns to the compiled-in "
+         "channel. Installing a plugin is following a different "
+         "manifest - see the store.\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"restart            reboot\"}");
+    emit("{\"t\":\"help\",\"fields\":\"mac id ctrl bus w h dw sig=a,b,.. "
+         "data=a,b,.. bl_low swap_xy mirror_x mirror_y bgr swap_bytes "
+         "invert tsda tscl\"}");
+}
+
+static const struct {
+    const char *name;
+    void (*run)(char *args);
+} COMMANDS[] = {
+    {"setup", cmd_setup},   {"id", cmd_id},         {"who", cmd_id},
+    {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep},
+    {"follow", cmd_follow}, {"restart", cmd_restart}, {"help", cmd_help},
+    {"?", cmd_help},
+};
+
+static char *skip_spaces(char *s)
+{
+    while (*s == ' ') {
+        s++;
+    }
+    return s;
+}
+
+/* The command whose name is the first `n` bytes of `word`, or NULL. */
+static void (*command(const char *word, size_t n))(char *)
+{
+    for (size_t i = 0; i < sizeof(COMMANDS) / sizeof(COMMANDS[0]); i++) {
+        if (strlen(COMMANDS[i].name) == n && strncmp(word, COMMANDS[i].name, n) == 0) {
+            return COMMANDS[i].run;
+        }
+    }
+    return NULL;
+}
+
 static void dispatch(char *line)
 {
-    while (*line == ' ') {
-        line++;
+    line = skip_spaces(line);
+    char *args = skip_spaces(split(line));
+    void (*run)(char *) = command(line, strlen(line));
+    if (run) {
+        run(args);
+    } else if (line[0]) {
+        /* Not echoed: a line that is not a verb may be the rest of a secret. @req BIZ-4 */
+        emit("{\"t\":\"err\",\"msg\":\"unknown command\",\"note\":\"try help\"}");
     }
-    char *args = line;
-    while (*args && *args != ' ') {
-        args++;
-    }
-    if (*args) {
-        *args++ = '\0';
-    }
+}
 
-    if (line[0] == '\0') {
-        return;
+bool panel_setup_feed(const char *line)
+{
+    static char copy[SETUP_LINE_MAX];
+    if (!command(line, strcspn(line, " "))) {
+        return false;
     }
-    if (strcmp(line, "setup") == 0) {
-        cmd_setup(args);
-    } else if (strcmp(line, "id") == 0 || strcmp(line, "who") == 0) {
-        panel_config_t cur;
-        panel_config_load(&cur);
-        panel_setup_announce(&cur);
-    } else if (strcmp(line, "forget") == 0) {
-        esp_err_t err = panel_config_forget();
-        emit("{\"t\":\"forget\",\"ok\":%s,\"err\":\"%s\"}",
-             err == ESP_OK ? "true" : "false", esp_err_to_name(err));
-    } else if (strcmp(line, "wifi") == 0) {
-        cmd_wifi(args);
-    } else if (strcmp(line, "follow") == 0) {
-        cmd_follow(args);
-    } else if (strcmp(line, "restart") == 0) {
-        emit("{\"t\":\"note\",\"msg\":\"restarting\"}");
-        vTaskDelay(pdMS_TO_TICKS(100));
-        esp_restart();
-    } else if (strcmp(line, "help") == 0 || strcmp(line, "?") == 0) {
-        emit("{\"t\":\"help\",\"cmd\":\"id                 who this board is, "
-             "and whether it has a stored configuration\"}");
-        emit("{\"t\":\"help\",\"cmd\":\"setup <fields>     store a "
-             "configuration and restart into it\"}");
-        emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "
-             "configuration\"}");
-        emit("{\"t\":\"help\",\"cmd\":\"wifi <ssid> <pass>  join a network "
-             "without using the screen; 'wifi forget' erases it\"}");
-        emit("{\"t\":\"help\",\"cmd\":\"follow [url]       which set this "
-             "panel follows; 'follow default' returns to the compiled-in "
-             "channel. Installing a plugin is following a different "
-             "manifest - see the store.\"}");
-        emit("{\"t\":\"help\",\"cmd\":\"restart            reboot\"}");
-        emit("{\"t\":\"help\",\"fields\":\"mac id ctrl bus w h dw sig=a,b,.. "
-             "data=a,b,.. bl_low swap_xy mirror_x mirror_y bgr swap_bytes "
-             "invert tsda tscl\"}");
+    if (strlcpy(copy, line, sizeof(copy)) >= sizeof(copy)) {
+        emit("{\"t\":\"err\",\"msg\":\"line over %d characters\"}", (int) sizeof(copy) - 1);
     } else {
-        emit("{\"t\":\"err\",\"msg\":\"unknown command\",\"cmd\":\"%s\","
-             "\"note\":\"try help\"}", line);
+        dispatch(copy);
     }
+    return true;
 }
 
 static void setup_task(void *arg)
@@ -540,10 +687,7 @@ static void setup_task(void *arg)
             continue;
         }
         if (ch == '\n') {
-            line[len] = '\0';
-            while (len && line[len - 1] == ' ') {
-                line[--len] = '\0';
-            }
+            line[len] = '\0';     /* a value keeps its trailing spaces (WEB-16) */
             dispatch(line);
             len = 0;
         } else if (len < sizeof(line) - 1) {

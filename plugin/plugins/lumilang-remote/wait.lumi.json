@@ -2,19 +2,23 @@
   "lumilang": 1,
   "id": "remote.wait",
   "classes": {
-    "big": { "font": "title", "color": "fg" },
-    "sub": { "font": "label", "color": "muted" }
+    "mark": { "width": "14mm", "height": "14mm", "border_radius": "7mm", "align": "center",
+              "justify": "center", "background_color": "surface_2" },
+    "big": { "font": "title", "color": "fg", "width": "fill", "text_align": "center", "max_lines": 2 },
+    "sub": { "font": "label", "color": "muted", "width": "fill", "text_align": "center", "max_lines": 3 },
+    "id": { "font": "caption", "color": "muted", "width": "fill", "text_align": "center" }
   },
   "root": {
     "type": "col", "width": "fill", "height": "fill", "justify": "center",
-    "align": "center", "gap": "1mm",
+    "align": "center", "gap": "2mm", "padding": "6mm",
     "children": [
-      { "type": "label", "id": "wait_title", "text": "Waiting for the server", "class": "big",
-        "width": "fill", "text_align": "center" },
-      { "type": "label", "id": "wait_id", "text": { "$": "sys_id" }, "class": "sub",
-        "width": "fill", "text_align": "center" },
-      { "type": "label", "id": "wait_link", "text": { "$": "sys_link" }, "class": "sub",
-        "width": "fill", "text_align": "center" }
+      { "type": "row", "class": "mark", "children": [
+        { "type": "image", "id": "wait_icon", "src": { "$": "sys_icon" }, "alt": "status", "tint": "accent" }
+      ] },
+      { "type": "label", "id": "wait_title", "text": { "$": "sys_title" }, "class": "big" },
+      { "type": "label", "id": "wait_detail", "text": { "$": "sys_detail" }, "class": "sub",
+        "hidden": { "$": "sys_more", "eq": 0 } },
+      { "type": "label", "id": "wait_id", "text": { "$": "sys_id" }, "class": "id" }
     ]
   }
 }

@@ -371,6 +371,36 @@ static void theme(void)
     hp_check(said && strstr(said, "no theme here"), "an image with no theme says so");
 }
 
+/* The placeholder is the setup screen: one layout, its words following the
+ * link. @req WEB-16 */
+static void setup_is(const char *icon, const char *title, const char *detail_has, const char *what)
+{
+    hp_advance_ms(1000);                  /* mqtt-link asks the network at most once a second */
+    pass();
+    hp_eq_str(hp_state_str("sys_icon"), icon, what);
+    hp_eq_str(hp_state_str("sys_title"), title, what);
+    const char *d = hp_state_str("sys_detail");
+    hp_check(d && strstr(d, detail_has) != NULL, "%s: the line says \"%s\" (was: %s)", what, detail_has,
+             d ? d : "(none)");
+}
+
+static void setup_screens(void)
+{
+    fake_mqtt_disconnect();
+    setup_is("mdi:home-assistant", "Connecting to Home Assistant…", "", "a drop with the network up");
+    hp_check(strstr(hp_state(), "\"sys_more\":0") != NULL, "with no line under it, the line is hidden");
+    fake_tcp_set_up(ESP_ERR_INVALID_STATE);
+    setup_is("mdi:wifi-off", "No Wi-Fi", "Retrying", "the network gone after it was there");
+    fake_tcp_set_up(ESP_OK);
+    fake_mqtt_refuse(5);
+    setup_is("mdi:alert-circle", "Home Assistant refused this panel",
+             "Wrong username or password. In Home Assistant, open Displays", "a refusal names its reason and the way out");
+    hp_check(strstr(hp_state(), "\"sys_more\":1") != NULL, "and the line under it shows");
+    fake_mqtt_connect();
+    setup_is("mdi:check-network-outline", "Connected", "Waiting for your screen", "up with no document yet");
+    hp_eq_str(hp_state_str("sys_id"), "host-test", "and names this panel under it");
+}
+
 int main(void)
 {
     fake_reset_all();
@@ -393,6 +423,7 @@ int main(void)
     hp_check(strstr(hp_doc(), "remote.wait") != NULL, "before a document: the placeholder");
     hp_eq_str(hp_state_str("sys_id"), "host-test", "naming this panel");
     hp_eq_str(hp_state_str("sys_link"), "up", "and its link");
+    setup_screens();
 
     const char *head = "{\"lumilang\":1,\"id\":\"page\",";
     int cut = (int) strlen(head);
