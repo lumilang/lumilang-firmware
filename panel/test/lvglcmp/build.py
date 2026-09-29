@@ -27,6 +27,7 @@ Variants:
          away, which makes attribution impossible. This is the binary gdb and
          callgrind's call graph are pointed at.
 """
+import argparse
 import os
 import re
 import subprocess
@@ -246,12 +247,15 @@ def ensure_cjson():
 
 
 def main():
-    if len(sys.argv) < 2:
-        print(__doc__)
-        return 2
-    outdir = Path(sys.argv[1])
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("outdir", type=Path)
+    ap.add_argument("variant", nargs="*", help=f"any of {', '.join(VARIANTS)}; default every one")
+    a = ap.parse_args()
+    if set(a.variant) - set(VARIANTS):
+        ap.error(f"unknown variant(s) {', '.join(sorted(set(a.variant) - set(VARIANTS)))}")
+    outdir = a.outdir
     outdir.mkdir(parents=True, exist_ok=True)
-    want = sys.argv[2:] or list(VARIANTS)
+    want = a.variant or list(VARIANTS)
     cj, how = ensure_cjson()
     lib = harness.build_lvgl(quiet=True)
     print(f"cc     {harness.CC}")

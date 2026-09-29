@@ -27,6 +27,7 @@ for bench_lumilang.c: the same lumilang.c, the same fake LVGL, the same real
 lumilang_theme.c, and cJSON resolved the same way (through harness.py, because
 where cJSON lives differs per machine - see that file's docstring).
 """
+import argparse
 import subprocess
 import sys
 from pathlib import Path
@@ -122,18 +123,19 @@ def build(variant, outdir, cj):
 
 
 def main():
-    if len(sys.argv) < 2:
-        print(__doc__)
-        return 2
-    outdir = Path(sys.argv[1])
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("outdir", type=Path)
+    ap.add_argument("variant", nargs="*", help=f"any of {', '.join(VARIANTS)}; default every one")
+    a = ap.parse_args()
+    if set(a.variant) - set(VARIANTS):
+        ap.error(f"unknown variant(s) {', '.join(sorted(set(a.variant) - set(VARIANTS)))}")
+    outdir = a.outdir
     outdir.mkdir(parents=True, exist_ok=True)
-    want = sys.argv[2:] or list(VARIANTS)
+    want = a.variant or list(VARIANTS)
     cj = cjson()
     print(f"cc     {harness.CC}")
     print(f"cJSON  {cj}")
     for v in want:
-        if v not in VARIANTS:
-            sys.exit(f"unknown variant {v}; have {', '.join(VARIANTS)}")
         build(v, outdir, cj)
     return 0
 
