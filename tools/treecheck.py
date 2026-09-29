@@ -82,6 +82,20 @@ SHIPS_WORDS = ("yes", "no")
 # Never a tree of this repository's own, whatever the filesystem says.
 ALWAYS_SKIP = {".git"}
 
+# The lumilang renderer's files, checked by `check` beside the trees: the same
+# question one level down (does what the tree holds agree with the one document
+# that says what it is?), and this already runs in CI and pre-push. A file is a
+# lumilang file by name; the index is panel/main/CLAUDE.md and names each file
+# relative to panel/main.
+# @req DOC-2
+LUMILANG_DIR = "panel/main"
+LUMILANG_INDEX = LUMILANG_DIR + "/CLAUDE.md"
+LUMILANG_GLOBS = ("lumilang*", "luminode*", "lwjson*", "theme/lumilang_*", "generated/lumilang_*")
+LUMILANG_SUFFIXES = (".c", ".h", ".inc")
+LUMILANG_ROOT_UNIT = "lumilang.c"     # the amalgamation whose #include order the index keeps
+# A header comment says something: this many words once @req/@lumilang-cap tags go.
+HEADER_WORDS = 4
+
 
 # --- PyYAML now (~/research/decisions.md, 2026-09-09): a tinylab installs it
 # --- into the shared pylib the same way it already installed jsonschema
@@ -216,6 +230,144 @@ def faults(dirs, trees, projects, exists=None):
     return bad
 
 
+def lumilang_header_ok(text):
+    """Does the file open with a comment that says something? Blank lines and
+    `#pragma once` may come first; then a `/* */` block or a `//` run holding
+    at least HEADER_WORDS words that are not `@req X` / `@lumilang-cap x` tags. A
+    bare tag is a label, not a statement of what the file is."""
+    head = text.replace("#pragma once", "").lstrip()
+    if head.startswith("/*"):
+        comment = head.partition("*/")[0]
+    elif head.startswith("//"):
+        run = head.splitlines()
+        comment = "\n".join(run[:next((n for n, s in enumerate(run)
+                                       if not s.lstrip().startswith("//")),
+                                      len(run))])
+    else:
+        return False
+    words, in_tag = 0, False
+    for w in comment.replace("/", " ").replace("*", " ").split():
+        if w.startswith("@"):
+            in_tag = True               # the tag and the id after it
+        elif in_tag:
+            in_tag = False
+        elif len(w.strip(".,;:()`'\"")) > 1 and w.strip(".,;:()`'\"").isalpha():
+            words += 1
+    return words >= HEADER_WORDS
+
+
+def lumilang_inputs(root):
+    """What the index check compares, read from `root`; None, with the reason
+    printed, when it cannot be asked. It reads the filesystem, not git's
+    index, so a file added and not yet committed fails before the commit. No
+    index, no amalgamation root and no lumilang file at all are `could not ask`,
+    never a pass: an empty result counts only once the producer is known to
+    have run (CI-14)."""
+    base, index, unit = root / LUMILANG_DIR, root / LUMILANG_INDEX, \
+        root / LUMILANG_DIR / LUMILANG_ROOT_UNIT
+    files = sorted({p.relative_to(base).as_posix()
+                    for g in LUMILANG_GLOBS for p in base.glob(g)
+                    if p.is_file() and p.suffix in LUMILANG_SUFFIXES})
+    listing = (index.read_text().partition("\n## Files\n")[2]
+               if index.is_file() else "")
+    why = next((w for ok, w in (
+        (index.is_file(), f"{LUMILANG_INDEX} is not there"),
+        (unit.is_file(), f"{LUMILANG_DIR}/{LUMILANG_ROOT_UNIT} is not there"),
+        (files, f"no lumilang file under {LUMILANG_DIR}/"),
+        (listing, f"{LUMILANG_INDEX} has no `## Files` section")) if not ok), "")
+    if why:
+        print(f"could not ask: {why}")
+        return None
+    entries = [s.split("`")[1] for s in listing.splitlines()
+               if s.startswith("- `")]
+    return dict(files=files, entries=entries, includes=lumilang_includes(unit),
+                heads=lumilang_heads(base, set(files) | set(entries)))
+
+
+def lumilang_includes(unit):
+    """The `.inc` files the amalgamation root includes, in order."""
+    return [s.split('"')[1] for s in unit.read_text().splitlines()
+            if s.startswith('#include "') and s.endswith('.inc"')]
+
+
+def lumilang_heads(base, names):
+    """{file: has a header comment} for each name that is in the tree."""
+    return {f: lumilang_header_ok((base / f).read_text(errors="replace"))
+            for f in sorted(names) if (base / f).is_file()}
+
+
+def index_faults(inp):
+    """Every complaint about the lumilang index, as text: one function over an
+    inputs dict, so `check` and `selftest` share it. A file is in the tree
+    when it has a `heads` row."""
+    bad = []
+    files, entries, heads = inp["files"], inp["entries"], inp["heads"]
+    for f in files:
+        if f not in entries:
+            bad.append(f"{LUMILANG_DIR}/{f} has no entry in {LUMILANG_INDEX} - add "
+                       f"a line saying what it owns and what it must not")
+    for e in sorted({e for e in entries if entries.count(e) > 1}):
+        bad.append(f"{LUMILANG_INDEX}: `{e}` is listed twice - a file with "
+                   f"several scopes is one entry with a line per scope")
+    for e in sorted(set(entries) - set(heads)):
+        bad.append(f"{LUMILANG_INDEX}: `{e}` is not in {LUMILANG_DIR}/ - a claim "
+                   f"about nothing; remove or fix the entry")
+    for f, ok in sorted(heads.items()):
+        if not ok:
+            bad.append(f"{LUMILANG_DIR}/{f} opens with no header comment - the "
+                       f"first thing in a file says what it is")
+    order = [e for e in entries if e in inp["includes"]]
+    want = [i for i in inp["includes"] if i in entries]
+    if order != want:
+        bad.append(f"{LUMILANG_INDEX}: the `.inc` entries are not in "
+                   f"{LUMILANG_ROOT_UNIT}'s include order - expected "
+                   f"{', '.join(want)}")
+    return bad
+
+
+def index_breaks(inp):
+    """(what, inputs broken that way) for each failure the index check claims."""
+    def cp(**kw):
+        return {**{k: (dict(v) if isinstance(v, dict) else list(v))
+                   for k, v in inp.items()}, **kw}
+    incs = [e for e in inp["entries"] if e in inp["includes"]]
+    swapped = list(inp["entries"])
+    i, j = swapped.index(incs[0]), swapped.index(incs[1])
+    swapped[i], swapped[j] = swapped[j], swapped[i]
+    headless = cp()
+    headless["heads"][inp["files"][0]] = False
+    return [
+        ("a lumilang file with no entry",
+         cp(files=inp["files"] + ["lumilang_unlisted.inc"],
+            heads={**inp["heads"], "lumilang_unlisted.inc": True})),
+        ("an entry naming a file that is gone",
+         cp(entries=inp["entries"] + ["lumilang_gone.inc"])),
+        ("a lumilang file with no header comment", headless),
+        ("`.inc` entries out of include order", cp(entries=swapped)),
+        ("a file listed twice", cp(entries=inp["entries"] + inp["entries"][:1])),
+    ]
+
+
+def index_selftest():
+    """The index's controls; the number that failed. The last is `could not
+    ask`: a tree with no index must not read as a pass."""
+    inp = lumilang_inputs(ROOT)
+    if inp is None or index_faults(inp):
+        print("  FAIL  the unmodified lumilang index does not pass - fix it "
+              "before reading anything below")
+        return 1
+    breaks = index_breaks(inp)
+    missed = [w for w, broken in breaks if not index_faults(broken)]
+    if lumilang_inputs(ROOT / "no-such-tree") is not None:
+        missed.append("a tree with no index is `could not ask`")
+    for what in missed:
+        print(f"  FAIL  lumilang index: {what} passed")
+    if not missed:
+        print(f"  ok    lumilang index passes, and {len(breaks) + 1} deliberate "
+              f"breaks of it are caught")
+    return len(missed)
+
+
 def load(text=None):
     """(trees, projects) from the register, or (None, None) if it cannot be
     asked."""
@@ -238,6 +390,10 @@ def cmd_check(_a):
         return 2
     dirs = tracked_dirs()
     bad = faults(dirs, trees, projects)
+    inp = lumilang_inputs(ROOT)
+    if inp is None:
+        return 2
+    bad += index_faults(inp)
 
     # Printed on every run, the way PLAB-4 prints an image size and
     # test_boundaries.py prints its defect count: a number nobody prints is a
@@ -258,6 +414,15 @@ def cmd_check(_a):
               f"what each classification means.")
         return 1
 
+    show_open_questions(trees)
+    print(f"\nok — {len(dirs)} top-level directories, every one classified, "
+          f"every classification in the tree")
+    print(f"ok — {len(inp['files'])} lumilang files, each indexed in "
+          f"{LUMILANG_INDEX} with a header comment")
+    return 0
+
+
+def show_open_questions(trees):
     # Not a failure, and for the reason reqtrace check lists an unobserved
     # hypothesis rather than failing on it: an open question written down is
     # doing its job. One nobody is shown is not.
@@ -273,10 +438,6 @@ def cmd_check(_a):
         print("\nopen questions about a tree that is otherwise classified:")
         for n, q in opens:
             print(f"  {n:<16} {q[:60]}")
-
-    print(f"\nok — {len(dirs)} top-level directories, every one classified, "
-          f"every classification in the tree")
-    return 0
 
 
 def cmd_show(_a):
@@ -375,7 +536,7 @@ def cmd_selftest(_a):
     ]
 
     dirs = tracked_dirs()
-    bad = 0
+    bad = index_selftest()
     if faults(dirs, trees, projects):
         bad += 1
         print("  FAIL  the unmodified tree does not pass — fix `check` before "
