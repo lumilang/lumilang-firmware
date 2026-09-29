@@ -194,7 +194,9 @@ typedef enum {
      * LV_EVENT_DRAW_MAIN. */
     LV_EVENT_SIZE_CHANGED,
     /* The drag gesture's (lumilang_drag.inc); nothing here fires them. */
-    LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST
+    LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST,
+    /* lv_obj_set_state() fires it when the state moved; a `while` look listens. */
+    LV_EVENT_STATE_CHANGED
 } lv_event_code_t;
 
 lv_event_code_t lv_event_get_code(lv_event_t *e);
@@ -243,6 +245,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_STYLE_TRANSFORM_SCALE_X  16
 #define LV_STYLE_TRANSFORM_SCALE_Y  17
 #define LV_STYLE_TRANSFORM_ROTATION 18
+#define LV_STYLE_RECOLOR_OPA   19
 #define LV_SCALE_NONE          256
 
 #define LV_PART_MAIN        0x000000u
@@ -272,6 +275,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 
 #define LV_OBJ_FLAG_HIDDEN          (1u << 0)
 #define LV_OBJ_FLAG_CLICKABLE       (1u << 1)
+#define LV_OBJ_FLAG_CHECKABLE       (1u << 3)
 #define LV_OBJ_FLAG_SCROLLABLE      (1u << 4)
 #define LV_OBJ_FLAG_SCROLL_ELASTIC  (1u << 5)
 #define LV_OBJ_FLAG_SCROLL_MOMENTUM (1u << 6)
@@ -690,5 +694,9 @@ void lv_image_set_src(lv_obj_t *o, const void *src);
 const void *lv_image_get_src(lv_obj_t *o);
 #define lv_image_set_inner_align(o, align) ((void) (o), (void) (align))
 #define lv_image_get_inner_align(o) ((void) (o), LV_IMAGE_ALIGN_CONTAIN)
+#define lv_image_get_scale(o) ((void) (o), 256u)
+#define lv_obj_refresh_ext_draw_size(o) ((void) (o))
+lv_state_t lv_obj_get_state(const lv_obj_t *o);
+bool lv_obj_remove_event_cb_with_user_data(lv_obj_t *o, lv_event_cb_t cb, void *user_data);
 #define lv_image_cache_drop(src) ((void) (src))
 void lv_obj_set_style_image_recolor(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);

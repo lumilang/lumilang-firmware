@@ -420,25 +420,32 @@ ok(inExpr.includes("**level** = `42`"), "hover on an expression name: its curren
 /* ------------------------------------------------ states (UI-54) --- */
 
 const st = await tell(await open(fixture("states.lumi.json")), { theme: { dir: "hearth", mode: "dark" } });
-const probe = await open('{\n  "lumilang": 1,\n  "id": "p",\n  "classes": { "k": { "states": { "checked": { "color": "fg", "opacity": 50 }, "focused": { "color": "fg" } } } },\n  "root": { "type": "box", "class": "k" }\n}\n');
-const inPressed = await completeAt(probe, '"fg",', 5);
-ok(inPressed.includes("background_opacity") && inPressed.includes("border_color") && !inPressed.includes("width") && !inPressed.includes("padding"),
-  `completion inside a state body offers paint, not layout (${inPressed.join(" ")})`);
-const inStates = await completeAt(probe, '50 },', 5);
-ok(["pressed", "disabled"].every((k) => inStates.includes(k)) && !inStates.includes("color"), `completion inside states offers the states (${inStates.join(" ")})`);
-const pressedHover = (await ask("textDocument/hover", st, { position: pos(st.text, st.text.indexOf('"pressed"') + 2) }))?.contents.value || "";
-ok(/LVGL precedence: disabled > pressed > focused > checked > base/.test(pressedHover) && /press_up 120 ms/.test(pressedHover)
-  && pressedHover.includes("- `background_color`: surface_3") && /base:\n- `background_color`: surface_2/.test(pressedHover),
-  `hover on a state: precedence, press timing, its colours beside the base (${pressedHover})`);
-expect(st, /no `states.pressed` look/, rangeOf(st.text, '"type": "box"'), WARNING, "a tap target with no pressed look warns");
-expect(st, /LVGL layer/, rangeOf(st.text, '"key"'), WARNING, "opacity in a state body warns");
+const probe = await open('{\n  "lumilang": 1,\n  "id": "p",\n  "classes": { "k": { "while": [{ "state": "checked", "color": "fg", "opacity": 50 }, { "state": "" }] } },\n  "root": { "type": "box", "class": "k" }\n}\n');
+const inLook = await completeAt(probe, '"fg",', 5);
+ok(inLook.includes("background_opacity") && inLook.includes("border_color") && inLook.includes("rotate") && !inLook.includes("width") && !inLook.includes("padding"),
+  `completion inside a look offers paint and turns, not layout (${inLook.join(" ")})`);
+const nodeProbe = await open('{\n  "lumilang": 1,\n  "id": "q",\n  "root": { "type": "box", "id": "b", "while": [{ "$": "on", "color": "fg", "rotate": { "to": 90, "duration": 100 } }, {}] }\n}\n');
+const inNodeLook = await completeAt(nodeProbe, '"fg",', 5);
+ok(inNodeLook.includes("border_color") && inNodeLook.includes("repeat"), `completion inside a node's own look (${inNodeLook.join(" ")})`);
+const inEmpty = await completeAt(nodeProbe, '}, {', 4);
+ok(["state", "$", "expr", "color"].every((k) => inEmpty.includes(k)), `completion in a new, condition-less entry offers the conditions and the looks (${inEmpty.join(" ")})`);
+const inTiming = await completeAt(nodeProbe, '"to": 90,', 9);
+ok(inTiming.includes("duration") && inTiming.includes("from") && inTiming.includes("timing_function"), `completion inside a property's own timing (${inTiming.join(" ")})`);
+const inState = await completeAt(probe, '"state": "', 10);
+ok(["pressed", "disabled", "dragging"].every((k) => inState.some((c) => c.includes(k))), `completion of a look's \`state\` offers the states (${inState.join(" ")})`);
+const pressedHover = (await ask("textDocument/hover", st, { position: pos(st.text, st.text.indexOf('"state"') + 2) }))?.contents.value || "";
+ok(/layered in list order/.test(pressedHover) && /press_up 120 ms/.test(pressedHover)
+  && pressedHover.includes("- `background_color`: surface_3") && /beneath:\n- `background_color`: surface_2/.test(pressedHover),
+  `hover on a look's state: the layering, press timing, its colours beside what it covers (${pressedHover})`);
+expect(st, /no `\{"state": "pressed"\}` look/, rangeOf(st.text, '"type": "box"'), WARNING, "a tap target with no pressed look warns");
+expect(st, /LVGL layer/, rangeOf(st.text, '"key"'), WARNING, "opacity in a look warns");
 const chk = await open('{\n  "lumilang": 1,\n  "id": "c",\n  "root": { "type": "row", "id": "r", "checked": { "$": "on" }, "on": { "tap": "r.set" } }\n}\n');
 const chkHover = (await ask("textDocument/hover", chk, { position: pos(chk.text, chk.text.indexOf('"checked"') + 2) }))?.contents.value || "";
 ok(/requested `!checked`/.test(chkHover), `hover on \`checked\`: the controlled model (${chkHover.slice(0, 80)})`);
 ok((await completeAt(chk, '"id": "r",', 10)).includes("checked"), "completion on a row offers `checked`");
 const xSt = await openXml(jsonToXml(JSON.parse(st.text)));
-ok(xSt.text.includes('states.pressed.background_color="surface_3"') && same(xmlToJson(xSt.text).json, JSON.parse(st.text)),
-  "XML: a class's states are dotted attributes and round-trip");
+ok(xSt.text.includes('while="[{state=pressed background_color=surface_3') && same(xmlToJson(xSt.text).json, JSON.parse(st.text)),
+  `XML: a class's looks are one list attribute and round-trip (${xSt.text.match(/while="[^"]*"/)?.[0]})`);
 
 /* ------------------------------------------------------------ colours --- */
 

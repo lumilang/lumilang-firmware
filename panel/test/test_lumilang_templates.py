@@ -147,7 +147,8 @@ def main():
                 == pixels(plain, wide_doc, steps, "800x480", tmp / "b.png", *mid),
                 f"{name}: the same frame mid-ease, 150 ms into a state change's ease", bad)
     boundary(bad)
-    print(f"templates: {len(all_cases)} document(s), {len(bad)} failed "
+    print(f"templates: {len(all_cases)} document(s), {len(bad)} failed, test_lumilang_templates.c "
+          f"{'exited ' + str(rc) if rc else 'ok'} "
           "(render_harness; `python3 lumilang/render_harness/build.py [--templates]` first)")
     return int(bool(bad or rc))
 

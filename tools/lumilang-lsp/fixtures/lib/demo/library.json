@@ -10,11 +10,12 @@
     "card": {
       "background_color": "surface_1",
       "border_radius": "2mm",
-      "states": {
-        "pressed": {
+      "while": [
+        {
+          "state": "pressed",
           "background_color": "surface_2"
         }
-      }
+      ]
     },
     "inner": {
       "color": "muted"

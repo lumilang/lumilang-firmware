@@ -312,7 +312,7 @@ uint32_t lvmock_image_recolor(const lv_obj_t *img)
 static void fire_event(lv_obj_t *o, lv_event_code_t code, lv_layer_t *layer)
 {
     for (uint32_t i = 0; i < o->n_ev; i++) {
-        if (o->ev[i].code == code && o->ev[i].cb) {
+        if ((o->ev[i].code == code || o->ev[i].code == LV_EVENT_ALL) && o->ev[i].cb) {
             struct lv_event_t {
                 lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code;
             } e = { o, o->ev[i].user_data, layer, code };
@@ -505,11 +505,15 @@ void lv_obj_remove_flag(lv_obj_t *o, lv_obj_flag_t f) { if (o) o->flags &= ~f; }
 bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f) { return o && (o->flags & f) == f; }
 void lv_obj_add_state(lv_obj_t *o, lv_state_t s)      { if (o) o->state |= s; }
 void lv_obj_remove_state(lv_obj_t *o, lv_state_t s)   { if (o) o->state &= ~s; }
+/* LVGL announces a state that moved; a `while` look listens (lumilang_look.inc). */
 void lv_obj_set_state(lv_obj_t *o, lv_state_t s, bool v)
 {
+    lv_state_t was = o ? o->state : 0;
     if (v) lv_obj_add_state(o, s); else lv_obj_remove_state(o, s);
+    if (o && o->state != was) fire_event(o, LV_EVENT_STATE_CHANGED, NULL);
 }
 bool lv_obj_has_state(const lv_obj_t *o, lv_state_t s) { return o && (o->state & s) == s; }
+lv_state_t lv_obj_get_state(const lv_obj_t *o) { return o ? o->state : 0; }
 
 void lv_obj_set_size(lv_obj_t *o, int32_t w, int32_t h) { if (o) { o->w = w; o->h = h; } }
 void lv_obj_set_width(lv_obj_t *o, int32_t w) { if (o) o->w = w; }
@@ -802,6 +806,21 @@ void lv_anim_start(lv_anim_t *a)
 }
 
 /* --------------------------------------------------------------- events --- */
+
+bool lv_obj_remove_event_cb_with_user_data(lv_obj_t *o, lv_event_cb_t cb, void *user_data)
+{
+    bool gone = false;
+    for (uint32_t i = 0; o && i < o->n_ev;) {
+        if (o->ev[i].cb != cb || o->ev[i].user_data != user_data) {
+            i++;
+            continue;
+        }
+        memmove(&o->ev[i], &o->ev[i + 1], (o->n_ev - i - 1) * sizeof o->ev[0]);
+        o->n_ev--;
+        gone = true;
+    }
+    return gone;
+}
 
 void lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t code, void *user_data)
 {
@@ -1147,12 +1166,13 @@ lv_display_t *lv_obj_get_display(const lv_obj_t *o) { return o ? lv_display_get_
 void lv_display_send_event(lv_display_t *d, lv_event_code_t code, void *param) { (void) d; (void) code; (void) param; }
 int32_t lv_cubic_bezier(int32_t x, int32_t x1, int32_t y1, int32_t x2, int32_t y2) { (void) x1; (void) y1; (void) x2; (void) y2; return x; }
 
-/* @req UI-66 - lumilang_trigger.inc's reads and its one timer. The mock keeps no
- * style values and runs no timers: a play's frames are the real harness's. */
+/* @req UI-66 - lumilang_look.inc's reads and its one timer. The mock keeps no style values
+ * but a tint, and runs no timers: a look's frames are the real harness's. */
 lv_style_value_t lv_obj_get_style_prop(const lv_obj_t *o, lv_part_t part, lv_style_prop_t p)
 {
-    (void) o; (void) part; (void) p;
+    (void) part;
     lv_style_value_t v = { .num = 0 };
+    if (p == LV_STYLE_IMAGE_RECOLOR && o) v.color = lv_color_hex(lvmock_image_recolor(o));
     return v;
 }
 

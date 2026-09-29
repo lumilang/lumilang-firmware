@@ -1,7 +1,7 @@
 /* The formatter (format.js) on every document in the repository, as JSON and as XML, and on the rules it states. @req WEB-14 */
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { formatExpr, formatJson, formatXml, layoutExpr, sameDocument, sameExpr } from "@lumilang/format";
+import { foldLooks, formatExpr, formatJson, formatXml, layoutExpr, sameDocument, sameExpr } from "@lumilang/format";
 import { jsonToXml, xmlToJson } from "@lumilang/xml";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -33,14 +33,14 @@ for (const [name, doc] of docs) {
   let j;
   try { j = formatJson(text); } catch (e) { ok(false, `${name}: JSON does not format (${e.message})`); continue; }
   ok(formatJson(j) === j, `${name}: JSON formatting is idempotent`);
-  ok(sameDocument(JSON.parse(j), doc), `${name}: formatted JSON is the same document`);
+  ok(sameDocument(JSON.parse(j), foldLooks(doc)), `${name}: formatted JSON is the same document, a condition written twice folded`);
   let xml;
   try { xml = jsonToXml(doc); } catch { continue; }
   xmlDocs++;
   let x;
   try { x = formatXml(xml); } catch (e) { ok(false, `${name}: XML does not format (${e.message})`); continue; }
   ok(formatXml(x) === x, `${name}: XML formatting is idempotent`);
-  ok(sameDocument(xmlToJson(x).json, xmlToJson(xml).json), `${name}: formatted XML is the same document`);
+  ok(sameDocument(xmlToJson(x).json, foldLooks(xmlToJson(xml).json)), `${name}: formatted XML is the same document, a condition written twice folded`);
   ok(x.split("\n").every((l) => l.length <= 100 || !l.includes('" ')), `${name}: no formatted XML line holds two attributes past 100 columns`);
 }
 ok(xmlDocs > 80, `${xmlDocs} documents formatted as XML too`);
@@ -117,6 +117,25 @@ ok(j === `{
   }
 }
 `, `JSON: two spaces, short objects and arrays inline, an expression spaced:\n${j}`);
+
+/* ---------------------------------------------------- while (UI-66) --- */
+
+const looks = (list) => JSON.parse(formatJson(JSON.stringify({ classes: { t: { while: list } } }))).classes.t.while;
+const eqj = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+ok(eqj(looks([{ $: "a", color: "fg" }, { $: "a", border_color: "warn" }]), [{ $: "a", color: "fg", border_color: "warn" }]),
+  "while: one condition twice is written once, later keys winning");
+ok(eqj(looks([{ $: "a", color: "fg", duration: 100 }, { $: "a", border_color: "warn", duration: 300 }]),
+  [{ $: "a", color: { to: "fg", duration: 100 }, border_color: "warn", duration: 300 }]), "while: each keeps its own timing");
+ok(looks([{ $: "a", color: "fg" }, { $: "a", border_color: "warn", duration: 300 }]).length === 2, "while: a default timing cannot be named on a property: both stay");
+ok(looks([{ $: "a", color: "fg" }, { $: "b", color: "ok" }, { $: "a", color: "warn" }]).length === 3,
+  "while: an entry between them naming the same property keeps the layering: both stay");
+ok(looks([{ $: "a", eq: 1, color: "fg" }, { $: "a", eq: 2, color: "ok" }]).length === 2, "while: another comparison is another condition");
+ok(looks([{ state: "pressed", scale: 92, repeat: 2 }, { state: "pressed", color: "fg" }]).length === 2, "while: a repeating entry and a held one stay two");
+
+const xmlLooks = formatXml('<lumilang version="1" id="w"><box id="b" while="[{$=a color=fg} {$=a border_color=warn}]"/></lumilang>\n');
+ok(xmlLooks.includes('while="[{a color=fg border_color=warn}]"'), `while: XML folds a condition written twice too (${xmlLooks.trim()})`);
+ok(looks([{ expr: "a+1", gt: 1, color: "fg" }, { expr: "a + 1", gt: 1, border_color: "warn" }]).length === 1,
+  "while: an expression's spacing is no part of its condition");
 
 /* -------------------------------------------------------------- CLI --- */
 

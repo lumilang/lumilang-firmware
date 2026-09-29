@@ -1070,7 +1070,7 @@ int32_t lumilang_trig_debug(bool *building);
 static void a_refused_redraw_keeps_the_animation(void)
 {
     static const char *PULSE = "{\"lumilang\":1,\"id\":\"p\",\"root\":{\"type\":\"box\",\"width\":40,\"height\":40,"
-        "\"animate\":[{\"while\":true,\"property\":\"opacity\",\"to\":40,\"duration\":400}]}}";
+        "\"while\":[{\"expr\":\"1\",\"opacity\":40,\"duration\":400,\"repeat\":-1}]}}";
     lumilang_report_t rep;
     bool building;
     world(480, 320, 150, "rect");
@@ -1085,7 +1085,7 @@ static void a_refused_redraw_keeps_the_animation(void)
     ok_eq(lumilang_trig_debug(&building), 100, "is refused, and the loop still counts from 100, not from the refusal");
     ok(!building, "and no build is left open");
     lvmock_tick(0);
-    lumilang_render(DOC_A, NULL, &rep);   /* a document with no `animate`: its memory goes, for the heap checks after */
+    lumilang_render(DOC_A, NULL, &rep);   /* a document with no `while`: its memory goes, for the heap checks after */
 }
 
 static void an_unchanged_document_is_not_rebuilt(void)
@@ -1481,7 +1481,7 @@ static const char *tint_doc(const char *node_extra)
     static int next;
     char *out = docs[next++ % 4];
     snprintf(out, sizeof docs[0],
-             "{\"lumilang\":1,\"classes\":{\"ic\":{\"tint\":\"muted\",\"states\":{\"checked\":{\"tint\":\"light\"}}}},"
+             "{\"lumilang\":1,\"classes\":{\"ic\":{\"tint\":\"muted\",\"while\":[{\"state\":\"checked\",\"tint\":\"light\"}]}},"
              "\"root\":{\"type\":\"row\",\"children\":[{\"type\":\"image\",\"alt\":\"Lamp\",\"src\":\"play\","
              "\"class\":\"ic\"%s}]}}", node_extra);
     return out;
@@ -1503,10 +1503,15 @@ static void a_tint_follows_state_in_place(lumilang_report_t *rep)
     uint32_t muted = lumilang_token("muted").hex, light = lumilang_token("light").hex;
     bool patched = false;
     const char *checked = tint_doc(",\"checked\":{\"$\":\"on\"}");
-    ok_eq(tint_after(checked, "{\"on\":0}", rep, NULL), muted, "a class tints the icon");
+    /* Grey snaps every look: the mock runs no timers, and test_while.py draws the move. @req UI-66 */
+    lumilang_theme_cfg_t was = *lumilang_theme_cfg();
+    lumilang_theme_set(was.direction, was.seed, was.mode, LUMILANG_DISPLAY_GREY, was.palette);
+    uint32_t grey_muted = lumilang_token("muted").hex, grey_light = lumilang_token("light").hex;
+    ok_eq(tint_after(checked, "{\"on\":0}", rep, NULL), grey_muted, "a class tints the icon");
     lv_obj_t *img = the_image();
-    ok_eq(tint_after(checked, "{\"on\":1}", rep, &patched), light, "its `checked` body while checked");
+    ok_eq(tint_after(checked, "{\"on\":1}", rep, &patched), grey_light, "its `checked` look while checked");
     ok(patched && the_image() == img, "patched, not rebuilt");
+    lumilang_theme_set(was.direction, was.seed, was.mode, was.display, was.palette);
 
     const char *bound = tint_doc(",\"tint\":{\"$\":\"t\"}");
     ok_eq(tint_after(bound, "{\"t\":\"muted\"}", rep, NULL), muted, "a bound tint takes the state's token");
@@ -1535,6 +1540,67 @@ static void a_tint_follows_state_in_place(lumilang_report_t *rep)
     ok(the_image() == img && lvmock_image_recolor(img) == lumilang_token("accent").hex,
        "follows a theme change in place");
     lumilang_theme_set(dark.direction, dark.seed, dark.mode, dark.display, dark.palette);
+}
+
+/* A look over a bound tint: a patch of the tint moves what lies beneath, and the look stays on top. @req UI-66 */
+static void a_look_over_a_patched_tint(lumilang_report_t *rep)
+{
+    const char *doc = tint_doc(",\"tint\":{\"$\":\"t\"},\"while\":[{\"$\":\"on\",\"tint\":\"light\",\"duration\":0}]");
+    bool patched = false;
+    uint32_t light = lumilang_token("light").hex, cool = lumilang_token("cool").hex;
+    ok_eq(tint_after(doc, "{\"t\":\"muted\",\"on\":1}", rep, NULL), light, "the look over the bound tint");
+    ok_eq(tint_after(doc, "{\"t\":\"cool\",\"on\":1}", rep, &patched), light, "the tint patched beneath: the look stays");
+    ok(patched, "patched, not rebuilt");
+    ok_eq(tint_after(doc, "{\"t\":\"cool\",\"on\":0}", rep, &patched), cool, "the look goes: the patched tint, not the first one");
+}
+
+/* A sheet's nodes have their looks, drawn with the render: nothing waits for a frame. @req UI-66 */
+static void a_sheet_draws_its_looks(lumilang_report_t *rep)
+{
+    const char *doc = tint_doc(",\"while\":[{\"$\":\"on\",\"tint\":\"light\"}]");
+    ok_eq(lumilang_render_into(probe, doc, "{\"on\":1}", rep), ESP_OK, "a sheet with a look renders");
+    lv_obj_t *img = lv_obj_get_child(lv_obj_get_child(probe, 0), 0);
+    ok_eq(lvmock_image_recolor(img), lumilang_token("light").hex, "a sheet's image has its look at once");
+    ok_eq(lumilang_render_into(probe, doc, "{\"on\":0}", rep), ESP_OK, "and without it");
+    img = lv_obj_get_child(lv_obj_get_child(probe, 0), 0);
+    ok_eq(lvmock_image_recolor(img), lumilang_token("muted").hex, "its class's tint, the condition off");
+}
+
+/* A theme change rewrites every drawn look under the state its node is in, not only the three the tree rescans. @req UI-66 */
+static void a_retheme_rewrites_a_look_in_any_state(lumilang_report_t *rep, lv_state_t st, const char *what)
+{
+    const char *doc = tint_doc(",\"checked\":{\"$\":\"c\"},\"while\":[{\"$\":\"on\",\"tint\":\"light\"}]");
+    ok_eq(lumilang_render(doc, "{\"on\":1,\"c\":1}", rep), ESP_OK, "a checkable image with a tint look renders");
+    lv_obj_t *img = the_image();
+    lv_obj_set_state(img, st, true);
+    int n = lumilang_theme_count();
+    uint32_t from[LUMILANG_THEME_MAX], to[LUMILANG_THEME_MAX];
+    for (int i = 0; i < n; i++) from[i] = lumilang_theme_rgb_at(i);
+    lumilang_theme_cfg_t was = *lumilang_theme_cfg();
+    lumilang_theme_set(was.direction, was.seed, was.mode == LUMILANG_MODE_LIGHT ? LUMILANG_MODE_DARK : LUMILANG_MODE_LIGHT, was.display,
+                    was.palette);
+    for (int i = 0; i < n; i++) to[i] = lumilang_theme_rgb_at(i);
+    uint32_t light = lumilang_token("light").hex;
+    lumilang_retheme(from, to, n);
+    ok_eq(lvmock_image_recolor(img), light, what);
+    lumilang_theme_set(was.direction, was.seed, was.mode, was.display, was.palette);
+}
+
+size_t lumilang_looks_debug(int *nodes, int *moving, uint32_t *frames, uint32_t *visits, int *carried);
+
+/* Leaving a page for a screen of the OS's own: its looks go with it, nothing carried for a build that never comes. @req UI-66 */
+static void leaving_holds_no_look_memory(lumilang_report_t *rep)
+{
+    const char *doc = tint_doc(",\"while\":[{\"$\":\"on\",\"tint\":\"light\"},{\"state\":\"pressed\",\"tint\":\"cool\"}]");
+    ok_eq(lumilang_render(doc, "{\"on\":1}", rep), ESP_OK, "a page with looks renders");
+    int nodes, moving, carried;
+    uint32_t frames, visits;
+    ok(lumilang_looks_debug(&nodes, &moving, &frames, &visits, &carried) > 0 && nodes > 0, "its looks hold memory while up");
+    lv_obj_t *page = lv_screen_active(), *os = lv_obj_create(NULL);
+    lv_screen_load(os);
+    lv_obj_delete(page);
+    size_t bytes = lumilang_looks_debug(&nodes, &moving, &frames, &visits, &carried);
+    ok(bytes == 0 && nodes == 0 && carried == 0, "an OS screen in its place: no look, no carry, no heap left");
 }
 
 /* One LVGL RGB565 image of `w` x `h` in memory lumilang_image_begin() gave, `bytes` long. */
@@ -1794,6 +1860,11 @@ int main(void)
     an_inline_image_the_panel_refuses_holds_nothing(image_world());
     a_bound_image_is_patched(image_world());
     a_tint_follows_state_in_place(image_world());
+    a_look_over_a_patched_tint(image_world());
+    a_sheet_draws_its_looks(image_world());
+    a_retheme_rewrites_a_look_in_any_state(image_world(), LV_STATE_DISABLED, "a retheme rewrites a disabled node's look");
+    a_retheme_rewrites_a_look_in_any_state(image_world(), LV_STATE_PRESSED, "a retheme rewrites a checked and pressed look");
+    leaving_holds_no_look_memory(image_world());
     a_linked_image_takes_frames(image_world());
     a_number_shows_its_step();
 

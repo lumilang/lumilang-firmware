@@ -31,7 +31,7 @@ def fail(msg):
 
 def doc(**image):
     return {"lumilang": 1, "id": "tint",
-            "classes": {"ic": {"tint": "muted", "states": {"checked": {"tint": "light"}}}},
+            "classes": {"ic": {"tint": "muted", "while": [{"state": "checked", "tint": "light"}]}},
             "root": {"type": "col", "width": "fill", "height": "fill", "children": [
                 {"type": "image", "id": "icon", "src": "mdi:lightbulb", "alt": "Lamp", "width": 48,
                  "height": 48, **image}]}}

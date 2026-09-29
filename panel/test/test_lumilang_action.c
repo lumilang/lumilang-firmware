@@ -973,31 +973,21 @@ static void a_trend_keeps_the_readings_and_draws_them(void)
           "and so is its newest");
 }
 
-/* @req UI-54 - press roles only for a tap target with a pressed look; grey snaps. */
+/* @req UI-66 - a pressed look is a `while` entry: timed on the look clock, not by an LVGL
+ * transition descriptor, so none is put on the object; test_while.py draws its frames. */
 static const char *PRESS_DOC =
     "{\"lumilang\":1,\"classes\":{"
-    "\"k\":{\"background_color\":\"surface_2\",\"states\":{\"pressed\":{\"background_color\":\"surface_3\"}}},"
+    "\"k\":{\"background_color\":\"surface_2\",\"while\":[{\"state\":\"pressed\",\"background_color\":\"surface_3\"}]},"
     "\"plain\":{\"background_color\":\"surface_2\"}},\"root\":{\"type\":\"col\",\"children\":["
     "{\"type\":\"row\",\"id\":\"k\",\"class\":\"k\",\"on\":{\"tap\":\"k.go\"}},"
-    "{\"type\":\"row\",\"id\":\"n\",\"class\":\"k\"},"
-    "{\"type\":\"row\",\"id\":\"p\",\"class\":\"plain\",\"on\":{\"tap\":\"p.go\"}},"
-    "{\"type\":\"row\",\"id\":\"i\",\"style\":{\"states\":{\"pressed\":{\"color\":\"fg\"}}},\"on\":{\"hold\":\"i.go\"}}]}}";
+    "{\"type\":\"row\",\"id\":\"i\",\"style\":{\"while\":[{\"state\":\"pressed\",\"color\":\"fg\"}]},\"on\":{\"hold\":\"i.go\"}}]}}";
 
-static void a_pressed_look_gets_the_press_motion(void)
+static void a_pressed_look_needs_no_transition(void)
 {
     world();
-    ok_eq(render(PRESS_DOC, NULL), ESP_OK, "a document with a pressed look renders");
-    ok_eq(lvmock_transitions(by_id(probe, "k")), 3, "a tap target with a pressed look: press_down on PRESSED, press_up on DEFAULT");
-    ok_eq(lvmock_transitions(by_id(probe, "i")), 3, "an inline style's pressed look on a hold target does the same");
-    ok_eq(lvmock_transitions(by_id(probe, "n")), 0, "a pressed look with no tap gets no press motion");
-    ok_eq(lvmock_transitions(by_id(probe, "p")), 0, "a tap with no pressed look gets no press motion");
-
-    lumilang_theme_cfg_t was = *lumilang_theme_cfg();
-    lumilang_theme_set(was.direction, was.seed, was.mode, LUMILANG_DISPLAY_GREY, was.palette);
-    world();
-    ok_eq(render(PRESS_DOC, NULL), ESP_OK, "the same document renders on grey");
-    ok_eq(lvmock_transitions(by_id(probe, "k")), 0, "on grey the press snaps: no transition at all");
-    lumilang_theme_set(was.direction, was.seed, was.mode, was.display, was.palette);
+    ok_eq(render(PRESS_DOC, NULL), ESP_OK, "a document with pressed looks renders");
+    ok_eq(lvmock_transitions(by_id(probe, "k")), 0, "a class's pressed look puts no LVGL transition on the node");
+    ok_eq(lvmock_transitions(by_id(probe, "i")), 0, "nor does an inline style's");
 }
 
 int main(void)
@@ -1028,7 +1018,7 @@ int main(void)
     a_needle_computes_lv_scale_s_own_trig();
     a_needle_s_from_to_wraps_the_way_arc_s_does();
     a_bound_needle_reads_the_state_like_a_literal_one();
-    a_pressed_look_gets_the_press_motion();
+    a_pressed_look_needs_no_transition();
     a_checked_tap_asks_and_does_not_flip();
 
     printf("lumilang actions and names: %d checks, %d failures\n", checks, fails);
