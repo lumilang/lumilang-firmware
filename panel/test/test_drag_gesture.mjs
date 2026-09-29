@@ -12,12 +12,13 @@
  * and a slider drag straight after work; a thin track is grabbed in its pad; a
  * 270-degree knob maps twelve o'clock to the middle of 16-30 in 0.5 steps; a
  * relative knob holds in its dead zone and leaves it without a jump; a
+ * finger that leaves a knob and goes up or down beside it, either side, raises or lowers it by height alone; a
  * relative `travel` fader; a cyclic ring spun relative wraps and keeps its
  * children's taps below the slop; `on.drag` is throttled; a grey panel tracks nothing until release; `set` writes
  * local state on a tap, an expression `set` steps and clamps a value in the
  * tap's frame and the `emit` beside it reports it; an arc bound to a dragged key, eased or not, draws
  * the dragged value in the same frame and still eases a server change; a
- * component-instanced slider beside expression flags follows every move. @req UI-57
+ * component-instanced slider beside expression flags follows every move. @req UI-57 @req UI-68
  */
 import { touchPanels } from "./touch_panel.mjs";
 
@@ -206,6 +207,36 @@ async function relKnob() {
   check(txt[5] === "23" && seen[6].fev.length === 1 && seen[6].fev[0].value === 23, `then it moves by the turn alone (${txt[5]}, ${JSON.stringify(seen[6].fev)})`);
 }
 
+/* A finger leaves a relative knob and the touch stays its own: beside it, height moves it, either side (#1268). */
+async function knobBeside() {
+  for (const side of [-1, 1]) {
+    const name = side < 0 ? "left" : "right";
+    const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
+      drag: { mode: "relative", angle: { set: "sp", min: 16, max: 30, step: 0.5, min_angle: 135, max_angle: 45 } }, on: { drag_end: "heat.setpoint" },
+      children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
+    const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
+    p.setState({ sp: 20 });
+    const b = p.frame(1000, null, false).w.sp;
+    const cx = Math.round(b.x + b.w / 2), cy = Math.round(b.y + b.h / 2), R = b.w / 2;
+    const val = (f) => Number(f.w.sp_txt.text);
+    const at = (dx, dy, down = 1) => `${Math.round(cx + side * dx)},${cy + dy},${down}`;
+    p.frame(50, at(40, 0));
+    p.frame(50, at(100, 0));
+    const out = p.frame(50, at(1.9 * R, 0));
+    check(val(out) === 20, `${name}: leaving the knob sideways moves nothing (${out.w.sp_txt.text})`);
+    const rise = [];
+    for (let i = 1; i <= 9; i++) rise.push(val(p.frame(50, at(1.9 * R, -10 * i))));
+    check(rise.every((v, i) => v >= (i ? rise[i - 1] : 20)) && Math.abs(rise[8] - 27) <= 0.6,
+      `${name}: 90 px up beside the knob, the touch still its own, only raises it, by half the range (${rise})`);
+    const fall = [];
+    for (let i = 1; i <= 9; i++) fall.push(val(p.frame(50, at(1.9 * R, -90 + 10 * i))));
+    check(fall.every((v, i) => v <= (i ? fall[i - 1] : rise[8])) && Math.abs(fall[8] - 20) <= 0.6,
+      `${name}: and back down it only lowers it, to where it began (${fall})`);
+    const end = p.frame(50, at(1.9 * R, 0, 0)).fev;
+    check(end.length === 1 && Math.abs(end[0].value - 20) <= 0.6, `${name}: release reports once (${JSON.stringify(end)})`);
+  }
+}
+
 /* A relative fader whose `travel` is 40 mm over a 100 px box: the finger keeps it past the edge. */
 async function travel() {
   const p = await panel(doc({ type: "col", padding: 20, children: [
@@ -389,6 +420,6 @@ async function instanced() {
 }
 
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, instanced, cancel, scrolled, pad, knob, relKnob, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
+for (const t of [slider, instanced, cancel, scrolled, pad, knob, relKnob, knobBeside, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);
