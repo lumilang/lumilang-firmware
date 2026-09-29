@@ -337,6 +337,8 @@ void lv_mem_monitor(lv_mem_monitor_t *m);
 
 int32_t lv_display_get_horizontal_resolution(lv_display_t *d);
 int32_t lv_display_get_vertical_resolution(lv_display_t *d);
+typedef struct { struct { uint32_t w, h; } header; } lv_draw_buf_t;
+lv_draw_buf_t *lv_display_get_buf_active(lv_display_t *d);   /* NULL: the mock has no render band */
 
 lv_obj_t *lv_obj_create(lv_obj_t *parent);
 lv_obj_t *lv_label_create(lv_obj_t *parent);

@@ -127,13 +127,14 @@ def judge(nodes, board):
 
 
 def controls_seen(exe, tmp):
-    """The controls: a whole 45 mm tile held scaled reads a layer past the budget, and 3 mm targets packed in a row
+    """The controls: an 18 mm box held scaled reads a layer past the budget (a whole tile's no longer does: the pool
+    guard draws it untransformed, #1174), and 3 mm targets packed in a row
     - each grown to 7 mm into its neighbours' - a shared grab."""
     tiny = lambda i: {"type": "box", "id": f"tiny{i}", "width": "3mm", "height": "3mm", "on": {"tap": {"set": {"x": i}}},
                       "style": {"background_color": "surface_2"}}
     doc = tmp / "control.lumi.json"
     doc.write_text(json.dumps({"lumilang": 1, "id": "ctl", "root": {"type": "col", "padding": "2mm", "children": [
-        {"type": "box", "id": "big", "width": "45mm", "height": "30mm", "style": {"background_color": "surface_2"},
+        {"type": "box", "id": "big", "width": "18mm", "height": "12mm", "style": {"background_color": "surface_2"},
          "while": [{"expr": "1", "scale": 96}]},
         {"type": "row", "gap": 0, "children": [tiny(i) for i in range(4)]}]}}))
     found = [f[:2] for f in judge(dump(exe, doc, BOARDS[0], {"x": 0}, 1000, tmp), BOARDS[0])]

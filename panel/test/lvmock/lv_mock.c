@@ -478,6 +478,7 @@ lv_obj_t *lv_obj_get_screen(lv_obj_t *o)
 
 int32_t lv_display_get_horizontal_resolution(lv_display_t *d) { (void) d; return s_disp_w; }
 int32_t lv_display_get_vertical_resolution(lv_display_t *d)   { (void) d; return s_disp_h; }
+lv_draw_buf_t *lv_display_get_buf_active(lv_display_t *d)      { (void) d; return NULL; }
 
 /* --------------------------------------------------------------- access --- */
 

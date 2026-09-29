@@ -438,7 +438,7 @@ ok(/layered in list order/.test(pressedHover) && /press_up 120 ms/.test(pressedH
   && pressedHover.includes("- `background_color`: surface_3") && /beneath:\n- `background_color`: surface_2/.test(pressedHover),
   `hover on a look's state: the layering, press timing, its colours beside what it covers (${pressedHover})`);
 expect(st, /no `\{"state": "pressed"\}` look/, rangeOf(st.text, '"type": "box"'), WARNING, "a tap target with no pressed look warns");
-expect(st, /LVGL layer/, rangeOf(st.text, '"key"'), WARNING, "opacity in a look warns");
+ok(!st.diagnostics.some((x) => /layer/.test(x.message)), "opacity in a look draws no layer in LVGL 9.6, and is not warned");
 const chk = await open('{\n  "lumilang": 1,\n  "id": "c",\n  "root": { "type": "row", "id": "r", "checked": { "$": "on" }, "on": { "tap": "r.set" } }\n}\n');
 const chkHover = (await ask("textDocument/hover", chk, { position: pos(chk.text, chk.text.indexOf('"checked"') + 2) }))?.contents.value || "";
 ok(/requested `!checked`/.test(chkHover), `hover on \`checked\`: the controlled model (${chkHover.slice(0, 80)})`);
