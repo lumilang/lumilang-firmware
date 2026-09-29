@@ -109,16 +109,6 @@
       "detector": "py-run-status",
       "file": "tools/wasmlint.py",
       "snippet": "r = subprocess.run(_cppcheck_cmd(bridge_headers, incs, []),"
-    },
-    "tools/wasmsim/wasmsim.py::py-run-status::a166b5ea3c": {
-      "detector": "py-run-status",
-      "file": "tools/wasmsim/wasmsim.py",
-      "snippet": "w = subprocess.run("
-    },
-    "tools/wasmsim/wasmsim.py::py-run-status::e1b5415e35": {
-      "detector": "py-run-status",
-      "file": "tools/wasmsim/wasmsim.py",
-      "snippet": "h = subprocess.run("
     }
   },
   "version": 1
