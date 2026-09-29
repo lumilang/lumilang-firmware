@@ -410,6 +410,16 @@ def test_dangling_references_handles_a_list_superseded_by():
        f"self-reference inside a list is still caught: {dangling}")
 
 
+def test_unscanned_code_paths():
+    """#1188: a project whose code sat outside SCAN_DIRS could never trace."""
+    ok(reqtrace.unscanned_code_paths("probe/, tools/x.py, netscout/, mcp/") == [],
+       "a path holding a scan root, or under one, is reached")
+    ok(reqtrace.unscanned_code_paths("elsewhere/, panel/sub/, top.py") == ["elsewhere", "top.py"],
+       "a path no scan root reaches is named")
+    ok(reqtrace.unscanned_code_paths("none yet, as in a/b/c") == [], "none yet claims nothing")
+    ok(reqtrace.unscanned_code_paths(None) == [], "no code: is not a crash")
+
+
 def main():
     test_split_and_prove()
     test_include_cycle_and_faults()
@@ -420,6 +430,7 @@ def main():
     test_wrapped_item_not_mistaken_for_a_mapping()
     test_lessons()
     test_dangling_references_handles_a_list_superseded_by()
+    test_unscanned_code_paths()
     print(f"ok — {checks} checks")
 
 

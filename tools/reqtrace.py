@@ -72,7 +72,8 @@ SCAN_DIRS = ["panel/main", "panel", "plugin",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
              "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android",
              "benchmarks", "k8s/ci-runners", "k8s/home-assistant", "docs",
-             ".githooks", "lumilang-tools", ".github/actions"]
+             ".githooks", "lumilang-tools", ".github/actions", "lumilang-ha"]
+# lumilang-ha/ is the ha project's code; CI checks every submodule out, so its markers trace here (#1188).
 # lumilang-tools/ is the @LumiLang/* packages: lumilangcheck and the language server, moved, markers and all (WEB-15).
 
 # .githooks is the same case again: the pre-push hook is a gate, not prose
@@ -117,7 +118,7 @@ SCAN_DIRS = ["panel/main", "panel", "plugin",
 # they carry 104 of this register's markers. On the extension rule alone every
 # one of those would have gone invisible the day lumilang.c was split, and `check`
 # would have gone on saying ok with twenty entries quietly untraced.
-SCAN_EXT = {".c", ".h", ".inc", ".py", ".sh", ".yml", ".js"}
+SCAN_EXT = {".c", ".h", ".inc", ".py", ".sh", ".yml", ".js", ".mjs", ".ts", ".tsx"}
 # Sources no lab compiles. panel/main/CMakeLists.txt swaps panel_display.c out
 # under PANEL_SIM, so the only tier that runs it is a board. A `done` traced
 # here with no `glass:` line has been read and built and not observed; `check`
@@ -149,8 +150,8 @@ def scannable(f):
     how it is invoked. On the extension rule alone its five @req markers were
     opened by nothing, and PLAB-15 traced to the manifests labctl renders but
     never to labctl."""
-    if not f.is_file():
-        return False
+    if "node_modules" in f.parts or not f.is_file():
+        return False      # an installed package's text is not this tree's code
     if f.suffix:
         return f.suffix in SCAN_EXT
     try:
@@ -705,10 +706,12 @@ def projects_of(req, registry):
 def scan_roots():
     """SCAN_DIRS that exist. A submodule among them is scanned like any
     directory when checked out - its markers point at this register - and is
-    a FAULT when not: skipping it quietly would report its markers gone.
+    a FAULT when not: skipping it quietly would report its markers gone. So is a
+    project whose `code:` no root reaches (#1188).
     Paths come from .gitmodules, so no git call. PLAB-29"""
     gm = ROOT / ".gitmodules"
     subs = set(re.findall(r"^\s*path\s*=\s*(.+?)\s*$", gm.read_text(), re.M)) if gm.exists() else set()
+    FAULTS.extend(unscanned_faults())
     for d in SCAN_DIRS:
         base = ROOT / d
         if d in subs and not (base / ".git").exists():
@@ -716,6 +719,37 @@ def scan_roots():
                           f"traced - git submodule update --init {d}")
         elif base.exists():
             yield base
+
+
+def code_paths(field):
+    """A project's `code:` -> the paths it claims, in order.
+
+    Every comma-separated path in the field is returned, because a project
+    routinely claims several — `projects.probe` names a directory and five
+    files. Only the FIRST word is used to detect the one special case:
+    `none yet` is a stated answer and not a path — `projects.server` uses it
+    to say the server owns no tree, which is a fact worth writing down rather
+    than an omission — and that first-word test is the same one `ships:`
+    applies to its own field."""
+    v = (field or "").strip()
+    if not v or v.split()[0].rstrip(",-").lower() == "none":
+        return []
+    return [x.strip().rstrip("/") for x in v.split(",") if x.strip()]
+
+
+def unscanned_code_paths(code):
+    """The paths a project's `code:` claims that no SCAN_DIRS entry lies
+    within or under, so their markers trace to nothing. #1188"""
+    return [p for p in code_paths(code)
+            if not any((s + "/").startswith(p + "/") or (p + "/").startswith(s + "/")
+                       for s in SCAN_DIRS)]
+
+
+def unscanned_faults():
+    return [f"{n}: code: {p} lies outside every scan root, so its markers trace to "
+            f"nothing - add it to SCAN_DIRS"
+            for n, v in sorted(load_projects().items())
+            for p in unscanned_code_paths(v.get("code"))]
 
 
 def scan_code():

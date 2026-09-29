@@ -115,22 +115,6 @@ def names(field):
     return {x.strip() for x in v.split(",") if x.strip()}
 
 
-def code_paths(field):
-    """A project's `code:` -> the paths it claims, in order.
-
-    Every comma-separated path in the field is returned, because a project
-    routinely claims several — `projects.probe` names a directory and five
-    files. Only the FIRST word is used to detect the one special case:
-    `none yet` is a stated answer and not a path — `projects.server` uses it
-    to say the server owns no tree, which is a fact worth writing down rather
-    than an omission — and that first-word test is the same one `ships:`
-    applies to its own field."""
-    v = (field or "").strip()
-    if not v or v.split()[0].rstrip(",-").lower() == "none":
-        return []
-    return [x.strip().rstrip("/") for x in v.split(",") if x.strip()]
-
-
 def ships(project):
     """Does this project ship? The first word of its `ships:` field, or None
     when it does not have one — which is itself a fault."""
@@ -188,7 +172,7 @@ def faults(dirs, trees, projects, exists=None):
             bad.append(f"project {name}: no `code:` — a project that does not "
                        f"say where its code lives cannot be checked against "
                        f"the tree at all")
-        for rel in code_paths(p.get("code")):
+        for rel in reqtrace.code_paths(p.get("code")):
             if not exists(rel):
                 bad.append(f"project {name}: code: {rel} — not in the tree. "
                            f"Either the path moved, or it was deleted and the "
