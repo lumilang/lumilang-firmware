@@ -477,6 +477,9 @@ ok(!!xSpare && xAll.every((a) => { try { return !!xmlToJson(applied(xUnused.text
 const xEx = await openXml(xmlOf("expr-error.lumi.json"));
 expect(xEx, /^unknown function 'cso'$/, rangeOf(xEx.text, "cso"), ERROR, "XML: an expression error is marked inside the attribute");
 expect(xEx, /unknown operator '&&'/, rangeOf(xEx.text, "&amp;&amp;"), ERROR, "XML: ... on its characters, entities and all");
+const xBare = await openXml(`<lumilang version="1" id="b">\n  <label text="{= playing ? 'Pause' : 'Play'}"/>\n</lumilang>\n`);
+ok(xBare.diagnostics.some((d) => d.message.includes("takes no bare `{= …}`") && !d.message.includes('"$"')),
+  `#1142: a computed text is named in XML's spelling, not as a missing "$" (${xBare.diagnostics.map((d) => d.message).join(" | ")})`);
 const xSyn = await openXml('<lumilang version="1" id="x">\n  <box>\n</lumilang>\n');
 ok(xSyn.diagnostics.length === 1 && xSyn.diagnostics[0].source === "xml" && same(xSyn.diagnostics[0].range.start, { line: 2, character: 0 }),
   `XML: a syntax error is reported at its XML position, lumilangcheck not run (${show(xSyn.diagnostics[0]?.range)})`);
