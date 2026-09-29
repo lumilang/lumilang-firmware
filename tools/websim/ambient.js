@@ -8,12 +8,18 @@
  * (UI-44 - itself driven by `tick` every frame via a caller-supplied
  * `period`, so an expression naming only `progress` is exactly as ambient
  * as one naming `tick` outright, with no literal `tick` token in its
- * source to match on) are the three mechanisms today; all three are
- * covered. */
+ * source to match on), and a `while` look with `repeat: -1` (UI-66, runs
+ * while its key holds; the examples boot with it held) are covered. */
 
 export function hasAmbientMotion(doc) {
     const s = String(doc);
     if (/"motion"\s*:\s*\{[^}]*"kind"\s*:\s*"flow"/.test(s)) return true;
+    if (hasLoopingLook(s)) return true;
     const exprs = s.match(/"expr"\s*:\s*"[^"]*"/g) || [];
     return exprs.some((e) => /\btick\b/.test(e) || /\bprogress\b/.test(e));
+}
+
+/* A `while` look with `repeat: -1`: its phase counts from when the look came on, so it is ambient on a clock of its own. */
+export function hasLoopingLook(doc) {
+    return /"repeat"\s*:\s*-1\b/.test(String(doc));
 }

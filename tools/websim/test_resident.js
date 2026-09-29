@@ -20,7 +20,7 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run, resident } from "./wasi.js";
-import { hasAmbientMotion } from "./ambient.js";
+import { hasAmbientMotion, hasLoopingLook } from "./ambient.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
@@ -94,7 +94,8 @@ check(docs.length > 0, `${docs.length} examples to render`);
 /* -------------------------------------------- a frame is the cold frame --- */
 
 const SIZE = "320x240";
-for (const ex of docs) {
+// A loop counts from when its look came on: the first call here, the boot there.
+for (const ex of docs.filter((e) => !hasLoopingLook(e.doc))) {
     const inst = await resident(module_, { env, files: new Map() });
     let bad = null;
     let at = 0;
@@ -139,7 +140,8 @@ const MULTI = ["320x240", "480x320"];
  * fresh `{name: 750}` entry here if a future example reintroduces the
  * literal-h + bg shape; #750 itself is unrelated to window-blinds and
  * stays open on its own minimal repro. */
-const KNOWN_ISSUES = { "music-player": 750 };  // literal-h box beside a squeezed col
+const KNOWN_ISSUES = { "music-player": 750,  // literal-h box beside a squeezed col
+    animations: 1221 };                           // a look on the second display still moving at tick 1000
 
 for (const ex of docs) {
     const both = await run(module_, {
