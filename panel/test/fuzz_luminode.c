@@ -73,12 +73,29 @@ static void walk(const luminode_doc_t *d, uint16_t h)
     }
 }
 
+/* The written document as one FNV-1a hash: no copy of the text is held. */
+static bool hash_sink(void *ctx, const char *p, size_t n)
+{
+    uint64_t *h = ctx;
+    for (size_t i = 0; i < n; i++) *h = (*h ^ (unsigned char) p[i]) * 1099511628211ULL;
+    return true;
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     g_visits = 0;
     luminode_err_t err;
     luminode_doc_t *doc = luminode_parse((const char *) data, size, &err);
     if (doc) {
+        walk(doc, luminode_root(doc));
+        /* Shared with nothing pinned, the most it can: the same document. */
+        static const uint32_t none[8];
+        uint64_t before = 1469598103934665603ULL, after = before;
+        luminode_write(doc, hash_sink, &before);
+        luminode_share(doc, none);
+        luminode_write(doc, hash_sink, &after);
+        if (before != after) abort();
+        g_visits = 0;
         walk(doc, luminode_root(doc));
         luminode_free(doc);
     }

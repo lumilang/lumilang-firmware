@@ -7,7 +7,8 @@
  * hold against @lumilang/check's lumilangexpand.js and the `.expanded.json` beside it;
  * `measure FILE` states what the parsed tree costs before and after. With
  * no arguments: two instances bind, patch and emit apart, and a nested one
- * reads `a.p.v`.
+ * reads `a.p.v`; what instances share holds no binding, and an instance made
+ * to share another's binding is caught.
  */
 #include <malloc.h>
 #include <stdlib.h>
@@ -77,6 +78,74 @@ static void two_instances_never_share_a_key_or_a_verb(void)
     expect("a.lvl changing patches a alone, in place", same && !rebuilt(&r));
 }
 
+/* Keys the build keeps a node's handle for: no node two paths reach is one. */
+static bool bound_key(int k)
+{
+    return k == LUMIK_TYPE || k == LUMIK__ || k == LUMIK_EXPR || k == LUMIK_EASE || k == LUMIK_ID || k == LUMIK_ON
+        || k == LUMIK_BINDING || k == LUMIK_DRAG || k == LUMIK_SET || k == LUMIK_EMIT;
+}
+
+static bool reached_once(const luminode_doc_t *d, uint16_t h, uint8_t *seen)
+{
+    for (uint16_t k = luminode_first(d, h); k; k = luminode_next(d, k)) {
+        if (seen[k] && bound_key(luminode_key(d, k))) {
+            unsigned n = 0;
+            const char *s = luminode_key_span(d, k, &n);
+            snprintf(got, sizeof got, "`%.*s` (node %u) is reached twice", (int) n, s ? s : "", (unsigned) k);
+            return false;
+        }
+        seen[k] = 1;
+        if (!reached_once(d, k, seen)) return false;
+    }
+    return true;
+}
+
+/* No node, binding or trigger is reached by two paths; `got` names one that is. */
+static bool bindings_unshared(const luminode_doc_t *d)
+{
+    uint8_t *seen = calloc(d->n, 1);
+    snprintf(got, sizeof got, "none reached twice");
+    bool ok = seen && reached_once(d, luminode_root(d), seen);
+    free(seen);
+    return ok;
+}
+
+/* The member `key` of the node whose id is `id`, 0 if there is none. */
+static uint16_t member_of(const luminode_doc_t *d, uint16_t h, const char *id, int key)
+{
+    unsigned n = 0;
+    uint16_t idh = luminode_get(d, h, LUMIK_ID);
+    const char *s = idh ? luminode_span(d, idh, &n) : NULL;
+    if (s && n == strlen(id) && !memcmp(s, id, n)) return luminode_get(d, h, key);
+    for (uint16_t k = luminode_first(d, h), r; k; k = luminode_next(d, k))
+        if ((r = member_of(d, k, id, key))) return r;
+    return 0;
+}
+
+/* Sharing broken on purpose: b.bar's height made a.bar's. Both guards see it. */
+static void an_instance_sharing_a_binding_is_caught(void)
+{
+    int err = 0;
+    luminode_doc_t *d = luminode_parse(DOC_TWO, strlen(DOC_TWO), NULL);
+    luminode_doc_t *wide = d ? lumilang_expand(d, &err) : NULL;
+    luminode_free(d);
+    uint16_t ha = wide ? member_of(wide, luminode_root(wide), "a.bar", LUMIK_HEIGHT) : 0;
+    uint16_t hb = wide ? member_of(wide, luminode_root(wide), "b.bar", LUMIK_HEIGHT) : 0;
+    if (!ha || !hb) {
+        broke("a.bar or b.bar has no height in DOC_TWO written out");
+        luminode_free(wide);
+        return;
+    }
+    expect("as written out, no binding is reached twice", bindings_unshared(wide));
+    luminode_nd(wide, hb)->payload = luminode_first(wide, ha);
+    expect("b.bar sharing a.bar's `$`: reached twice, and caught", !bindings_unshared(wide));
+    lumilang_report_t rep;
+    world();
+    lumilang_render_doc(wide, 0x5ea7u, strlen(DOC_TWO), STATE0, &rep);
+    expect("...and drawn, b.bar reads a.lvl: the per-instance key check fails as it must",
+           !heights("a.bar", 40, "b.bar", 60) && heights("a.bar", 40, "b.bar", 40));
+}
+
 /* Read a file as a stream arrives, the way the panel reads a document. */
 static luminode_doc_t *parse_file(const char *path)
 {
@@ -115,6 +184,50 @@ static bool write_out(const char *path, const char *dir)
     return ok;
 }
 
+typedef struct { char *p; size_t n, cap; } text_t;
+
+static bool to_text(void *ctx, const char *p, size_t n)
+{
+    text_t *t = ctx;
+    if (t->n + n > t->cap) {
+        char *more = realloc(t->p, t->cap = 2u * (t->n + n));
+        if (!more) return false;
+        t->p = more;
+    }
+    memcpy(t->p + t->n, p, n);
+    t->n += n;
+    return true;
+}
+
+/* `path` written out holds no binding twice; and, for components_share, the
+ * same tree shared with nothing pinned does - so the guard can fail - while
+ * still reading as the same document. */
+static void shares_no_binding(const char *path)
+{
+    char what[256];
+    int err = 0;
+    const char *base = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+    luminode_doc_t *d = parse_file(path), *wide = d ? lumilang_expand(d, &err) : NULL;
+    text_t t = { 0 }, u = { 0 };
+    luminode_doc_t *whole = wide && luminode_write(wide, to_text, &t) ? luminode_parse(t.p, t.n, NULL) : NULL;
+    snprintf(what, sizeof what, "%.80s: written out, no binding is reached twice (%u nodes, %u unshared)",
+             base, wide ? wide->n : 0u, whole ? whole->n : 0u);
+    expect(what, whole && bindings_unshared(wide));
+    if (whole && strstr(base, "components_share")) {
+        static const uint32_t none[8];
+        unsigned freed = luminode_share(whole, none);
+        bool same = luminode_write(whole, to_text, &u) && u.n == t.n && !memcmp(u.p, t.p, t.n);
+        snprintf(what, sizeof what, "%.80s, nothing pinned: %u nodes freed, reads the same, a binding reached twice",
+                 base, freed);
+        expect(what, same && !bindings_unshared(whole));
+    }
+    free(t.p);
+    free(u.p);
+    luminode_free(whole);
+    luminode_free(wide);
+    luminode_free(d);
+}
+
 /* On the target: 8 B a node and 256 B a pool chunk, a 4 B pointer to each
  * chunk, 6 B an unknown name, and the header. */
 static size_t target_bytes(const luminode_doc_t *d)
@@ -137,6 +250,7 @@ static size_t heap_asked(void)
 static void measure(const char *path)
 {
     s_base = mallinfo2().uordblks;
+    s_peak = 0;
     luminode_heap_free = heap_asked;
     luminode_doc_t *d = parse_file(path);
     size_t src = heap_now();
@@ -162,6 +276,7 @@ static void fixtures(void)
         size_t n = strcspn(p, ":");
         snprintf(path, sizeof path, "%.*s", (int) n, p);
         if (!write_out(path, dir)) fails++;
+        shares_no_binding(path);
         if (m && *m) measure(path);
         p += n + (p[n] == ':');
     }
@@ -170,6 +285,7 @@ static void fixtures(void)
 int main(void)
 {
     two_instances_never_share_a_key_or_a_verb();
+    an_instance_sharing_a_binding_is_caught();
     fixtures();
     printf("%d check(s), %d failed\n", checks, fails);
     return fails ? 1 : 0;

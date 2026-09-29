@@ -1,7 +1,7 @@
 /* lumilang.c part: components (SPEC 6, Components). A document's `components`
  * are written out once per instance, through the parser and its limits,
- * before anything else reads the tree; the renderer never sees one.
- * @req UI-58 */
+ * before anything else reads the tree; the renderer never sees one. What the
+ * instances then hold alike is held once (luminode_share()). @req UI-58 */
 #ifndef LUMILANG_AMALGAMATION
 #error "lumilang_expand.inc is part of lumilang.c, not a translation unit of its own"
 #endif
@@ -388,6 +388,14 @@ static void xp_value(xp_t *x, const xp_scope_t *sc, lumiv_t v, int key, int pk)
     else xp_scalar(x, v);
 }
 
+/* A member the build keys by its handle or keeps a name of - a node, a
+ * binding, an ease slot, a trigger, a drag, a route - is never shared. */
+static const uint8_t XP_PINNED[] = {
+    LUMIK_TYPE, LUMIK__, LUMIK_EXPR, LUMIK_EASE, LUMIK_BINDING, LUMIK_MOTION, LUMIK_ID, LUMIK_NOTE, LUMIK_ON, LUMIK_EMIT,
+    LUMIK_NAV, LUMIK_SET, LUMIK_TAP, LUMIK_HOLD, LUMIK_CHANGE, LUMIK_DISMISS, LUMIK_DRAG, LUMIK_DRAG_END,
+    LUMIK_DRAG_CANCEL, LUMIK_EACH, LUMIK_ROUTE, LUMIK_POC_TREND, LUMIK_SRC, LUMIK_DATA, LUMIK_LAYERS, LUMIK_PARAM,
+};
+
 /* lumilang.h. @req UI-58 */
 luminode_doc_t *lumilang_expand(const luminode_doc_t *d, int *err)
 {
@@ -412,6 +420,11 @@ luminode_doc_t *lumilang_expand(const luminode_doc_t *d, int *err)
     luminode_err_t ferr = x->err;
     if (x->err) luminode_stream_abort(x->s);
     else out = luminode_stream_finish(x->s, &ferr);   /* a feed it refused says why here */
+    if (out) {
+        uint32_t pinned[8] = { 0 };
+        for (size_t k = 0; k < sizeof XP_PINNED; k++) pinned[XP_PINNED[k] >> 5] |= 1u << (XP_PINNED[k] & 31u);
+        luminode_share(out, pinned);
+    }
     *err = (int) ferr;
     free(x);
     return out;

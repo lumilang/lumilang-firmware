@@ -1380,17 +1380,17 @@
    "lines": 22,
    "words": 187
   },
-  "panel/main/luminode.h::4d53804ea1": {
-   "file": "panel/main/luminode.h",
-   "line": 130,
-   "lines": 22,
-   "words": 200
-  },
   "panel/main/luminode.h::972887be19": {
    "file": "panel/main/luminode.h",
    "line": 1,
    "lines": 91,
    "words": 811
+  },
+  "panel/main/luminode.h::c25218235e": {
+   "file": "panel/main/luminode.h",
+   "line": 130,
+   "lines": 22,
+   "words": 197
   },
   "panel/main/luminode_depth_probe.c::fbde7a68d4": {
    "file": "panel/main/luminode_depth_probe.c",

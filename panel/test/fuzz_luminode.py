@@ -38,7 +38,7 @@ On a tinylab:
 
     apt-get install -y clang llvm
 
-Everything else fuzz_luminode.c needs (luminode.c, the generated tables) is already
+Everything else fuzz_luminode.c needs (luminode.c, luminode_merge.c, the generated tables) is already
 in the tree; nothing here needs cJSON.
 """
 import shutil
@@ -58,6 +58,7 @@ import fuzz_seed  # noqa: E402
 SOURCES = [
     HERE / "fuzz_luminode.c",
     ROOT / "panel" / "main" / "luminode.c",
+    ROOT / "panel" / "main" / "luminode_merge.c",
     ROOT / "panel" / "main" / "generated" / "lumilang_words.c",
     ROOT / "panel" / "main" / "generated" / "lumilang_value.c",
 ]
