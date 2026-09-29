@@ -175,6 +175,9 @@ class Gen:
                                    "root": {"type": "col", "gap": 2, "width": 120,
                                             "children": self.kids(1, kinds, names[i + 1:])}}
         comps = {n: {"params": d["params"], "root": d["root"]} for n, d in self.defs.items()}
+        for c in comps.values():   # its own `lit` shadows the document's in its body, UI-69
+            if self.r.random() < 0.5:
+                c["classes"] = {"lit": {"background_color": self.pick("surface_2", "surface_3")}}
         return {"lumilang": 1, "id": "fuzz",
                 "classes": {"lit": {"background_color": "accent"}, "dim": {"background_color": "surface_3"}},
                 "components": comps,

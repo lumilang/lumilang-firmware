@@ -1,7 +1,9 @@
 /* lumilang.c part: components (SPEC 6, Components). A document's `components`
  * are written out once per instance, through the parser and its limits,
  * before anything else reads the tree; the renderer never sees one. What the
- * instances then hold alike is held once (luminode_share()). @req UI-58 */
+ * instances then hold alike is held once (luminode_share()). A component's own
+ * `classes` are written into the document's as `<component>.<name>`, and a
+ * `class` in its body names them first. @req UI-58 @req UI-69 */
 #ifndef LUMILANG_AMALGAMATION
 #error "lumilang_expand.inc is part of lumilang.c, not a translation unit of its own"
 #endif
@@ -20,6 +22,9 @@ typedef struct {
 typedef struct xp_scope {
     const struct xp_scope *caller;   /* where a param's value is read */
     lumiv_t inst, params, bind, group;  /* instance node, its definition's params, a repeat's and a shapes group's binding */
+    lumiv_t cls;                        /* the definition's own `classes`; none when it declares no style */
+    const char *cname;               /* the component's name, which its class names take as a prefix */
+    uint8_t cnlen;
     uint8_t plen, depth;
     int8_t sub, total;               /* an unrolled repeat's copy and count; sub -1 outside one */
     bool counted;                    /* `i`/`total` are the copy's numbers, not a nested repeat's */
@@ -83,17 +88,24 @@ static bool xp_is(const char *s, unsigned n, const char *word)
     return strlen(word) == n && !memcmp(s, word, n);
 }
 
+/* A scalar's text: `held` when the node keeps a short string in itself. */
+static const char *xp_text(lumiv_t v, char *held, size_t cap, unsigned *len)
+{
+    const char *s = lumiv_span(v, len);
+    if (lumiv_type(v) == LUMIN_STRING && luminode_is_value(v.d, v.h)) {
+        int n = luminode_str_copy(v.d, v.h, held, cap);
+        s = held;
+        *len = n < 0 ? 0u : (unsigned) n;
+    }
+    return s;
+}
+
 static void xp_scalar(xp_t *x, lumiv_t v)
 {
     char held[24];
     unsigned len = 0;
     int type = lumiv_type(v);
-    const char *s = lumiv_span(v, &len);
-    if (type == LUMIN_STRING && luminode_is_value(v.d, v.h)) {
-        int n = luminode_str_copy(v.d, v.h, held, sizeof held);
-        s = held;
-        len = n < 0 ? 0u : (unsigned) n;
-    }
+    const char *s = xp_text(v, held, sizeof held, &len);
     if (type == LUMIN_STRING) xp_c(x, '"');
     if (type == LUMIN_STRING || type == LUMIN_NUMBER) xp_put(x, s, len);
     else if (type == LUMIN_INT) xp_int(x, (long) luminode_int(v.d, v.h));
@@ -271,6 +283,54 @@ static void xp_key(xp_t *x, const xp_scope_t *sc, lumiv_t m, bool state)
     xp_put(x, "\":", 2);
 }
 
+/* A class name: `<component>.<name>` when the scope's component declares it, else as written. */
+static void xp_class_name(xp_t *x, const xp_scope_t *sc, lumiv_t v)
+{
+    char held[40];
+    unsigned n = 0;
+    const char *s = xp_text(v, held, sizeof held, &n);
+    xp_c(x, '"');
+    if (s && lumiv_ok(lumiv_get_name(sc->cls, s, n))) {
+        xp_put(x, sc->cname, sc->cnlen);
+        xp_c(x, '.');
+    }
+    if (s) xp_put(x, s, n);
+    xp_c(x, '"');
+}
+
+/* A `class`: a name, a list, a condition's branches or a param, each read in the scope it was written in. */
+static void xp_class(xp_t *x, const xp_scope_t *sc, lumiv_t v)
+{
+    bool first = true;
+    if (!x->ok) return;
+    if (lumiv_ok(sc->inst) && lumis_is_param_ref(v)) {
+        unsigned n;
+        const char *p = lumis_text(lumiv_first(v), &n);
+        xp_scope_t in;
+        lumiv_t pv = p ? xp_param_at(sc, p, n, &in) : lumiv_none();
+        if (lumiv_ok(pv)) xp_class(x, &in, pv);
+        else xp_str0(x, "null");
+        xp_restore(x, sc);
+    } else if (lumiv_is_str(v)) {
+        xp_class_name(x, sc, v);
+    } else if (lumiv_is_arr(v)) {
+        if (xp_open(x, '[')) LUMIV_FOREACH(e, v) { xp_sep(x, &first); xp_class(x, sc, e); }
+        xp_close(x, ']');
+    } else if (lumiv_is_obj(v)) {
+        if (xp_open(x, '{')) {
+            LUMIV_FOREACH(m, v) {
+                xp_sep(x, &first);
+                xp_key(x, sc, m, false);
+                if (lumiv_key(m) == LUMIK_THEN || lumiv_key(m) == LUMIK_ELSE) xp_class(x, sc, m);
+                else xp_value(x, sc, m, lumiv_key(m), LUMIK_CLASS);
+            }
+        }
+        xp_close(x, '}');
+    } else {
+        xp_scalar(x, v);
+    }
+}
+
 /* A `set` action's keys are state keys; its values are values. */
 static void xp_set_action(xp_t *x, const xp_scope_t *sc, lumiv_t v)
 {
@@ -292,6 +352,7 @@ static void xp_member(xp_t *x, const xp_scope_t *sc, lumiv_t m, int pk, bool *fi
     xp_sep(x, first);
     xp_key(x, sc, m, false);
     if (lumiv_key(m) == LUMIK_SET && lumiv_is_obj(m) && !lumis_is_param_ref(m)) xp_set_action(x, sc, m);
+    else if (lumiv_key(m) == LUMIK_CLASS) xp_class(x, sc, m);
     else xp_value(x, sc, m, lumiv_key(m), pk);
 }
 
@@ -322,6 +383,10 @@ static void xp_instance(xp_t *x, const xp_scope_t *sc, lumiv_t v, lumiv_t def)
     }
     if (sc->plen + idn + 5u >= XP_PREFIX) { xp_refuse(x, LUMINODE_E_TOO_BIG); return; }
     xp_scope_t in = { .caller = sc, .inst = v, .params = lumiv_get(def, LUMIK_PARAMS), .depth = (uint8_t) (sc->depth + 1), .sub = -1 };
+    unsigned cn;
+    in.cname = lumis_text(lumiv_get(v, LUMIK_TYPE), &cn);   /* set: lumis_def_of() found `def` by it */
+    in.cnlen = (uint8_t) cn;
+    in.cls = lumiv_get(def, LUMIK_CLASSES);
     in.plen = (uint8_t) xp_restore(x, &in);
     xp_scope_t kids = in;   /* a root that is a shapes group names its own bindings */
     if (lumiv_vocab(lumiv_get(root, LUMIK_TYPE)) == LUMIVV_SHAPES) kids.group = lumiv_get(root, LUMIK_BINDING);
@@ -396,6 +461,47 @@ static const uint8_t XP_PINNED[] = {
     LUMIK_DRAG_CANCEL, LUMIK_EACH, LUMIK_ROUTE, LUMIK_POC_TREND, LUMIK_SRC, LUMIK_DATA, LUMIK_LAYERS, LUMIK_PARAM,
 };
 
+/* Each component's own classes as `"<component>.<name>":body`, written as the document's are. */
+static void xp_component_classes(xp_t *x, const xp_scope_t *top, bool *first)
+{
+    LUMIV_FOREACH(c, x->comps) {
+        unsigned cn = 0, kn = 0;
+        const char *comp = luminode_key_span(c.d, c.h, &cn);
+        lumiv_t own = lumiv_get(c, LUMIK_CLASSES);
+        if (!lumiv_is_obj(own)) continue;
+        LUMIV_FOREACH(m, own) {
+            const char *name = luminode_key_span(m.d, m.h, &kn);
+            xp_sep(x, first);
+            xp_c(x, '"');
+            xp_put(x, comp, comp ? cn : 0u);
+            xp_c(x, '.');
+            xp_put(x, name, name ? kn : 0u);
+            xp_put(x, "\":", 2);
+            xp_value(x, top, m, lumiv_key(m), LUMIK_CLASSES);
+        }
+    }
+}
+
+static bool xp_declares_classes(lumiv_t comps)
+{
+    LUMIV_FOREACH(c, comps) {
+        lumiv_t own = lumiv_get(c, LUMIK_CLASSES);
+        if (lumiv_is_obj(own) && lumiv_ok(lumiv_first(own))) return true;
+    }
+    return false;
+}
+
+/* The document's `classes`, then every component's own. */
+static void xp_classes(xp_t *x, const xp_scope_t *top, lumiv_t classes)
+{
+    bool first = true;
+    if (xp_open(x, '{')) {
+        LUMIV_FOREACH(m, classes) xp_member(x, top, m, LUMIK_CLASSES, &first);
+        xp_component_classes(x, top, &first);
+    }
+    xp_close(x, '}');
+}
+
 /* lumilang.h. @req UI-58 */
 luminode_doc_t *lumilang_expand(const luminode_doc_t *d, int *err)
 {
@@ -413,7 +519,20 @@ luminode_doc_t *lumilang_expand(const luminode_doc_t *d, int *err)
     x->ok = true;
     xp_scope_t top = { .sub = -1 };
     bool first = true;
-    if (xp_open(x, '{')) LUMIV_FOREACH(m, doc) if (lumiv_key(m) != LUMIK_COMPONENTS) xp_member(x, &top, m, LUMIK_NONE, &first);
+    if (xp_open(x, '{')) {
+        LUMIV_FOREACH(m, doc) {
+            if (lumiv_key(m) == LUMIK_COMPONENTS) continue;
+            if (lumiv_key(m) != LUMIK_CLASSES || !lumiv_is_obj(m)) { xp_member(x, &top, m, LUMIK_NONE, &first); continue; }
+            xp_sep(x, &first);
+            xp_key(x, &top, m, false);
+            xp_classes(x, &top, m);
+        }
+        if (!lumiv_ok(lumiv_get(doc, LUMIK_CLASSES)) && xp_declares_classes(comps)) {
+            xp_sep(x, &first);
+            xp_str0(x, "\"classes\":");
+            xp_classes(x, &top, lumiv_none());
+        }
+    }
     xp_close(x, '}');
     xp_feed(x, x->buf, x->n);
     luminode_doc_t *out = NULL;

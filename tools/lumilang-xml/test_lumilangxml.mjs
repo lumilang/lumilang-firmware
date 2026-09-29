@@ -139,6 +139,16 @@ const shapesXml = jsonToXml(shapesJ);
 ok(shapesXml.includes("<shapes ") && shapesXml.includes('class="{= level > i; then=lit else=dim}"'), "a shapes group writes as <shapes> and its expr class as {= …}");
 ok(canon(xmlToJson(shapesXml).json) === canon(shapesJ), "a shapes group round-trips");
 
+// @req UI-69 - a component's own styles: an optional first <classes> in its <component>, at its pointer.
+const ownJ = { lumilang: 1, id: "o", components: { meter: { params: { look: "cell" }, classes: { cell: { background_color: "accent" }, dim: { background_opacity: 25 } },
+  root: { type: "box", id: "b", class: ["cell", "dim"] } } }, root: { type: "meter", id: "m" } };
+const ownXml = jsonToXml(ownJ);
+ok(ownXml.includes('<component name="meter" params.look="cell">\n      <classes>\n        <class name="cell"') && !ownXml.includes(' classes.'), "a component's classes write as a <classes> element before its root");
+const ownBack = xmlToJson(ownXml);
+ok(canon(ownBack.json) === canon(ownJ), "a component's classes round-trip");
+ok(ownXml.slice(...ownBack.map.get("/components/meter/classes/dim").value) .startsWith('<class name="dim"'), "the source map places a component's class");
+refuse('<lumilang id="x">\n  <components>\n    <component name="m">\n      <box id="a"/>\n      <classes/>\n    </component>\n  </components>\n</lumilang>', 5, 7, /holds an optional <classes>, then one root element/);
+
 /* ------------------------------------------- a shape's points (UI-43, UI-50) --- */
 
 const ptsXml = `<lumilang version="1" id="p">

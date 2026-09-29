@@ -62,6 +62,10 @@ def main():
         verdict(by_c == want == json.dumps(json.loads(by_js)), f"{f.name}: lumilang.c and lumilangexpand.js write the .expanded.json", bad)
         verdict(RENDER.exists() and pixels(f, tmp / "a.png") == pixels(written_out(f), tmp / "b.png"),
                 f"{f.name}: instance and written out draw the same pixels (render_harness)", bad)
+        flat = f.with_name(f.name.replace(".lumi.json", ".flat.json"))   # the same look, every class flat and uniquely named. @req UI-69
+        if flat.exists():
+            verdict(RENDER.exists() and pixels(f, tmp / "a.png") == pixels(flat, tmp / "c.png"),
+                    f"{f.name}: scoped classes draw what the flat, unscoped equivalent draws (render_harness)", bad)
     print(f"expand: {len(FIXTURES)} fixture(s), {len(bad)} failed")
     return int(bool(bad))
 

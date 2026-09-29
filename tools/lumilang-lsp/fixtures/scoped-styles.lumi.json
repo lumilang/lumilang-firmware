@@ -1,0 +1,40 @@
+{
+  "lumilang": 1,
+  "id": "scoped",
+  "classes": {
+    "used": { "background_color": "surface_2" },
+    "moved": { "background_color": "accent" }
+  },
+  "components": {
+    "meter": {
+      "classes": {
+        "cell": { "background_color": "accent" },
+        "dim": { "background_opacity": 25 },
+        "tone": { "background_color": "surface_3" }
+      },
+      "root": {
+        "type": "row",
+        "children": [
+          { "type": "box", "id": "a", "width": 10, "height": 10, "class": ["cell", "moved"] },
+          { "type": "box", "id": "b", "width": 10, "height": 10, "class": "dim" },
+          { "type": "box", "id": "c", "width": 10, "height": 10, "class": "tone" }
+        ]
+      }
+    },
+    "pad": {
+      "classes": {
+        "cell": { "background_color": "surface_3" },
+        "spare": { "background_color": "accent" }
+      },
+      "root": { "type": "box", "width": 10, "height": 10, "class": "cell" }
+    }
+  },
+  "root": {
+    "type": "col",
+    "children": [
+      { "type": "meter", "id": "m" },
+      { "type": "pad", "id": "p" },
+      { "type": "box", "id": "out", "width": 10, "height": 10, "class": ["used", "tone"] }
+    ]
+  }
+}

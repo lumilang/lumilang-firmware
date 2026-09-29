@@ -160,7 +160,8 @@ ok(compUnused.length === 1 && compUnused[0] === "style 'spare' is never used",
   `a style used only in a component body - plain, conditional or in a list - is used; one nothing uses still is not (${compUnused.join(" | ")})`);
 expect(bodies, /^no style named 'nope'$/, rangeOf(bodies.text, '"nope"', { sub: "nope" }), WARNING,
   "a style that only a component body names, and does not exist, is marked on the reference");
-ok(bodies.diagnostics.length === 2, `... and nothing else is marked: a body's state keys, parameters and the colour behind it are the instance's (${bodies.diagnostics.map((x) => x.message).join(" | ")})`);
+const rest = bodies.diagnostics.filter((x) => !/; move it there$/.test(x.message));   // UI-69's own warning, tested below
+ok(rest.length === 2, `... and nothing else is marked: a body's state keys, parameters and the colour behind it are the instance's (${rest.map((x) => x.message).join(" | ")})`);
 
 const enumBad = await open(fixture("bad-enum.lumi.json"));
 const tittle = expect(enumBad, /"tittle" is not one of caption, label/, rangeOf(enumBad.text, '"tittle"'), ERROR,
@@ -667,6 +668,74 @@ ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.childr
   expect(internal, /internal to demo@1\.0\.0/, rangeOf(internal.text, '"d.glyph"'), ERROR, "a library's internal component is refused on the instance's type");
   const missing = await open(fixture("lib_use.lumi.json"));
   expect(missing, /no library 'demo' is held/, rangeOf(missing.text, '"demo@1"'), ERROR, "a `use` with no library held is refused on its entry");
+}
+
+/* ------------------------------------------- scoped styles (UI-69) --- @req UI-69 */
+
+{
+  const sc = await open(fixture("scoped-styles.lumi.json"));
+  const said = (re) => sc.diagnostics.filter((d) => re.test(d.message));
+  ok(!said(/no style named/).length && !said(/'(cell|dim)' is never used/).length,
+    `a component's own styles are known in its body, and used there (${sc.diagnostics.map((d) => d.message).join("; ")})`);
+  const spareS = expect(sc, /^style 'spare' is never used$/, rangeOf(sc.text, '"spare"'), WARNING, "a component's unused style is marked on its definition");
+  await expectFix(sc, spareS, "Remove style 'spare'", (d) => !("spare" in d.components.pad.classes) && "cell" in d.components.pad.classes, "... removing it from the component");
+  const out = expect(sc, /^style 'tone' belongs to component meter/, rangeOf(sc.text, '"type": "box", "id": "out"', { sub: '"type": "box"' }), ERROR, "a component's style used outside is an error on the node, naming the owner");
+  ok(!!out && /define it in the document/.test(out.message) && /move this use into it/.test(out.message), "... and names both fixes");
+  await expectFix(sc, out, "Move style 'tone' from component 'meter' to the document",
+    (d) => d.classes.tone?.background_color === "surface_3" && !("tone" in d.components.meter.classes) && "cell" in d.components.meter.classes, "... moving the style to the document");
+  const fixedOut = applied(sc.text, (await fixes(sc, out)).find((a) => /to the document/.test(a.title)).edit.changes[sc.uri]);
+  ok(!(await open(fixedOut)).diagnostics.some((d) => d.severity === ERROR), "... which leaves no error");
+  const only = expect(sc, /^style 'moved' is used only in meter; move it there$/, rangeOf(sc.text, '"moved"'), WARNING, "a document style used in one component is a warning on its definition");
+  await expectFix(sc, only, "Move style 'moved' into component 'meter'", (d, t) => !("moved" in d.classes) && d.components.meter.classes.moved?.background_color === "accent"
+    && t.indexOf('"moved": { "background_color": "accent" }', t.indexOf('"meter"')) < t.indexOf('"root"', t.indexOf('"meter"')), "... moving it before the component's root");
+  const movedText = applied(sc.text, (await fixes(sc, only)).find((a) => /Move style/.test(a.title)).edit.changes[sc.uri]);
+  ok(!(await open(movedText)).diagnostics.some((d) => /moved/.test(d.message)), "... and the moved style is quiet");
+  ok(!sc.diagnostics.some((d) => /'used'/.test(d.message)), "a document style the document uses stays quiet");
+
+  const hoverAt = async (doc, needle, shift, nth = 0) => {
+    let i = -1;
+    for (let k = 0; k <= nth; k++) i = doc.text.indexOf(needle, i + 1);
+    return (await ask("textDocument/hover", doc, { position: pos(doc.text, i + shift) }))?.contents.value || "";
+  };
+  const inMeter = await hoverAt(sc, '["cell", "moved"]', 3);
+  ok(/class `cell`/.test(inMeter) && /defined in component `meter`/.test(inMeter) && /accent/.test(inMeter), `hover on a body's class: its component's style, and where it is defined (${inMeter})`);
+  const inPad = await hoverAt(sc, '"class": "cell"', 12);
+  ok(/defined in component `pad`/.test(inPad) && /surface_3/.test(inPad) && !/accent/.test(inPad), `... the other component's own \`cell\` (${inPad})`);
+  const inDoc = await hoverAt(sc, '["used", "tone"]', 3);
+  ok(/class `used`/.test(inDoc) && /defined in the document/.test(inDoc), `hover on a document node's class: defined in the document (${inDoc})`);
+  const onKey = await hoverAt(sc, '"dim": {', 2);
+  ok(/defined in component `meter`/.test(onKey), `hover on a component's style name (${onKey})`);
+  const inFall = await hoverAt(sc, '["cell", "moved"]', 11);
+  ok(/defined in the document/.test(inFall), `a body's name its component lacks resolves to the document's (${inFall})`);
+
+  const defAt = async (needle, shift, nth = 0) => {
+    let i = -1;
+    for (let k = 0; k <= nth; k++) i = sc.text.indexOf(needle, i + 1);
+    return (await ask("textDocument/definition", sc, { position: pos(sc.text, i + shift) }))?.range;
+  };
+  const textOf = (r) => r && sc.text.slice(offset(sc.text, r.start), offset(sc.text, r.end));
+  const toOwn = await defAt('["cell", "moved"]', 3);
+  ok(textOf(toOwn) === '"cell"' && offset(sc.text, toOwn.start) === sc.text.indexOf('"cell"'), `definition of a body's class: the component's own style (${show(toOwn)})`);
+  const toPad = await defAt('"class": "cell"', 12);
+  ok(offset(sc.text, toPad?.start ?? { line: 0, character: 0 }) === sc.text.indexOf('"cell"', sc.text.indexOf('"pad"')), `... the other component's is its own (${show(toPad)})`);
+  const toDoc = await defAt('["cell", "moved"]', 11);
+  ok(textOf(toDoc) === '"moved"' && offset(sc.text, toDoc.start) === sc.text.indexOf('"moved"'), `definition of a class the body's component lacks: the document's (${show(toDoc)})`);
+  const toUsed = await defAt('["used", "tone"]', 3);
+  ok(offset(sc.text, toUsed?.start ?? { line: 0, character: 0 }) === sc.text.indexOf('"used"'), `definition of a document node's class: the document's (${show(toUsed)})`);
+
+  const offered = async (needle, shift) => (await completeAt(sc, needle, shift));
+  const inBody = await offered('"class": "dim"', 12);
+  ok(inBody.includes('"dim"') && inBody.includes('"used"') && !inBody.includes('"spare"'), `in a body's class: its component's styles and the document's, not another's (${inBody.join(" ")})`);
+  const inRoot = await offered('["used", "tone"]', 3);
+  ok(inRoot.includes('"used"') && !inRoot.includes('"dim"'), `in the document's class: the document's styles only (${inRoot.join(" ")})`);
+
+  const xml = await openXml(jsonToXml(JSON.parse(sc.text)));
+  ok(xml.diagnostics.some((d) => /^style 'tone' belongs to component meter/.test(d.message)) && xml.diagnostics.some((d) => /used only in meter/.test(d.message))
+    && !xml.diagnostics.some((d) => /no style named|'(cell|dim)' is never used/.test(d.message)), `XML: the same findings (${xml.diagnostics.map((d) => d.message).join("; ")})`);
+  const xh = (await ask("textDocument/hover", xml, { position: pos(xml.text, xml.text.indexOf('class="dim"') + 8) }))?.contents.value || "";
+  ok(/defined in component `meter`/.test(xh), `XML: hover on a body's class (${xh})`);
+  const xd = (await ask("textDocument/definition", xml, { position: pos(xml.text, xml.text.indexOf('class="dim"') + 9) }))?.range;
+  ok(xd && xml.text.slice(offset(xml.text, xd.start), offset(xml.text, xd.end)) === "dim", `XML: definition of a body's class is the component's style (${show(xd)})`);
 }
 
 /* ------------------------------------------------- formatting (WEB-14) --- */
