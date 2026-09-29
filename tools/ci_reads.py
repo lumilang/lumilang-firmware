@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""ci_reads.py — which repository files each gated build.yml job can read,
+worked out from the workflow rather than remembered. @req CI-9
+
+tools/ci_changes.py says which jobs a changed path could affect (its TABLE);
+this module says which paths a job's steps can reach, so `ci_changes.py
+check` can fail when the two disagree. Reach is a static, over-approximating
+walk: the job's `run:`/`with:` text and the local actions it `uses:` name
+files; every reached .py/.js/.mjs/.sh/.cmake is read for the files it names
+(string constants, `Path(..) / "a" / "b"` chains, `os.path.join`, globs, and
+imports of a repo module). Over-approximation is the safe direction - a file
+reached by mistake only widens the set of jobs a change starts.
+
+What it cannot see: a path assembled at run time from data (a manifest naming
+a file, an environment variable), and anything a downloaded tool reads. Those
+reads are a lower bound this check does not close; CI-9's `need` says so.
+
+    python3 tools/ci_reads.py <job>      the reached files, one per line
+"""
+import ast
+import functools
+import os
+import sys
+import re
+import itertools
+import fnmatch
+import json
+import subprocess
+from collections import defaultdict
+from pathlib import Path
+
+WORKFLOW = ".github/workflows/build.yml"
+
+TOK = re.compile(
+    r"[A-Za-z0-9_@.\-]+(?:/[A-Za-z0-9_@.\-*]+)+/?"
+    r"|[A-Za-z0-9_\-]+\.(?:py|js|mjs|sh|json|yml|yaml|txt|cmake|c|h)(?![A-Za-z0-9_])")
+CODE = (".py", ".js", ".mjs", ".sh", ".cmake")
+
+# Files whose reads were settled by reading them, not by scanning their
+# strings: what they name is what they read, nothing more.
+DECLARED = {
+    # `check` scans every manifest and workflow for a second copy of the
+    # toolchain pin (tools/idfcheck.py PIN_*): k8s/**/*.yml, the workflows and
+    # k8s/esp32-lab/bin/*, plus the record itself. Its other path strings are
+    # messages.
+    "tools/idfcheck.py": ("k8s/*.yml", "k8s/*/*.yml", "k8s/esp32-lab/bin/*",
+                          ".github/workflows/*.yml", "k8s/esp32-lab/idf-image.yml"),
+    # A hint in an error message names idfcheck; the suite never runs it.
+    "panel/test/lvglcmp/suite.py": (),
+    # Its long strings are the pages it writes; these are the files it opens.
+    "tools/mksite.py": ("plugin/targets.json", "plugin/plugins/mqtt-link/include/mqtt_link_keep.h",
+                        "boards/*.yml"),
+}
+
+# Reads a job makes through a variable the scan cannot follow, found in the workflow.
+ALSO_READS = {
+    # `wasmsim.py ram` checks its heap figures against the lvglcmp record.
+    "os-e2e": ("panel/test/lvglcmp/baseline.json",),
+}
+
+# Files whose readers were settled by reading them: a chain of mentions through
+# tests or messages that reaches them from another job (harness.py's error text
+# names test_boundaries.py, an include dir sits under panel/test/) is not a read.
+ONLY_READ_BY = {
+    "panel/test/lvglcmp/baseline.json": ("lvglcmp", "os-e2e"),
+    ".github/ci-requirements.txt": ("panel", "os-e2e"),
+}
+
+# A bare file name that a toolchain or a build directory resolves, not the repo copy.
+BARE_NOT_READS = ("plugin/host/shim/", "android/broker_ca.pem")
+
+# Paths a data file names by provenance, never opens.
+NOT_READS = (".claude/",)
+
+# Where a job's own code can name a tool without the workflow doing so: the
+# trees its steps build and test. A tool named anywhere under them (comments
+# included - a mention is the cheap, safe over-approximation) is read by it.
+FIRMWARE_TREES = ("panel/", "plugin/", "lumilang/")
+HOMES = {
+    "probe": ("probe/",),
+    "panel": FIRMWARE_TREES,
+    "os-e2e": FIRMWARE_TREES + ("docs/",),
+    "lvglcmp": FIRMWARE_TREES,
+    "android": FIRMWARE_TREES + ("android/",),
+}
+
+
+class Repo:
+    def __init__(self, root="."):
+        self.root = Path(root)
+        self.texts = {}
+        self.files = [f for f in self._git("ls-files") if f]
+        self.fset = set(self.files)
+        self.dirs = set()
+        self.byname = {}
+        for f in self.files:
+            p = f
+            while "/" in p:
+                p = p.rsplit("/", 1)[0]
+                self.dirs.add(p)
+            self.byname.setdefault(os.path.basename(f), []).append(f)
+
+    def resolve(self, tok, base=None):
+        tok = tok.strip("/").removeprefix("./")
+        if not tok or "{" in tok or "$" in tok:
+            return set()
+        out = set()
+        cands = {tok}
+        if base:
+            cands.add(os.path.normpath(os.path.join(base, tok)))
+        for c in cands:
+            if "*" in c:
+                out |= {f for f in self.files if fnmatch.fnmatchcase(f, c)}
+            elif c in self.fset:
+                out.add(c)
+            elif c in self.dirs:
+                out.add(c + "/")
+        if not out and "/" not in tok and len(self.byname.get(tok, [])) == 1:
+            out.add(self.byname[tok][0])
+        return out
+
+    def _git(self, *args):
+        return subprocess.check_output(["git", "-C", str(self.root), *args], text=True).split("\n")
+
+    def gitlinks(self):
+        return [ln.split("\t", 1)[1] for ln in self._git("ls-files", "-s") if ln.startswith("160000")]
+
+    def text(self, f):
+        if f not in self.texts:
+            p = self.root / f
+            self.texts[f] = p.read_text(errors="replace") if p.is_file() else ""
+        return self.texts[f]
+
+
+def _no_comments(text):
+    return re.sub(r"(?m)^[ \t]*#.*\n?", "", text)
+
+
+def _const(node):
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _chain(node):
+    """`a / "b" / "c"` -> the runs of constants joined; a variable ends a run."""
+    parts = []
+    while isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        parts.append(_const(node.right))
+        node = node.left
+    parts.append(_const(node))
+    runs = itertools.groupby(reversed(parts), key=lambda p: p is not None)
+    return ["/".join(g) for known, g in runs if known]
+
+
+def _docstrings(tree):
+    doc = set()
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef, ast.AsyncFunctionDef)) and n.body:
+            first = n.body[0]
+            if isinstance(first, ast.Expr) and _const(first.value) is not None:
+                doc.add(id(first.value))
+    return doc
+
+
+def _py_strings(text):
+    try:
+        module = ast.parse(text, mode="exec")
+    except SyntaxError:
+        return [text]
+    doc = _docstrings(module)
+    out = []
+    for n in ast.walk(module):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in doc:
+            out.append(n.value)
+        elif isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div):
+            out += _chain(n)
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "join":
+            if all(_const(a) is not None for a in n.args):
+                out.append("/".join(a.value for a in n.args))
+    return out
+
+
+def _js_code(text):
+    t = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    t = re.sub(r"(?m)^\s*//.*$", "", t)
+    return re.sub(r"(?m)\s//\s.*$", "", t)
+
+
+@functools.cache
+def code_strings(repo, f):
+    text = repo.text(f)
+    if f.endswith(".py"):
+        return _py_strings(text)
+    if f.endswith((".js", ".mjs")):
+        return [_js_code(text)]
+    if f.endswith(CODE) or (f.startswith(".github/actions/") and f.endswith((".yml", ".yaml"))):
+        return [_no_comments(text)]
+    return []
+
+
+def imports(repo, f):
+    if not f.endswith(".py"):
+        return set()
+    text = repo.text(f)
+    names = set()
+    for m in re.finditer(r"^\s*import\s+([\w., ]+)", text, re.M):
+        names |= {x.strip().split(".")[0] for x in m.group(1).split(",")}
+    for m in re.finditer(r"^\s*from\s+([\w.]+)\s+import\s+(\([^)]*\)|[\w, ]+)", text, re.M):
+        names |= {m.group(1).split(".")[0]} | {x.strip("() \t\r\n") for x in m.group(2).split(",")}
+    return {mod for n in names for mod in repo.byname.get(n + ".py", [])}
+
+
+def js_imports(repo, f):
+    if not f.endswith((".js", ".mjs")):
+        return set()
+    base = os.path.dirname(f)
+    out = set()
+    for m in re.finditer(r"require\(['\"](\.[^'\"]+)['\"]\)|from ['\"](\.[^'\"]+)['\"]"
+                         r"|import\(['\"](\.[^'\"]+)['\"]\)", repo.text(f)):
+        t = m.group(1) or m.group(2) or m.group(3)
+        for ext in ("", ".js", ".mjs"):
+            out |= repo.resolve(t + ext, base)
+    return out
+
+
+def load_jobs(repo):
+    import yaml
+    return yaml.safe_load(repo.text(WORKFLOW))["jobs"]
+
+
+def entries(repo, job):
+    ent, texts = set(), [json.dumps(job.get("env", {}))]
+    for s in job["steps"]:
+        texts += [_no_comments(str(s.get(k, ""))) for k in ("run", "uses")]
+        texts += [json.dumps(s.get(k, {})) for k in ("with", "env")]
+        u = s.get("uses", "")
+        if u.startswith("./"):
+            ent |= {f for f in repo.files if f.startswith(u[2:] + "/")}
+    for t in TOK.findall("\n".join(texts)):
+        ent |= repo.resolve(t)
+    return ent
+
+
+def is_prose(f):
+    """Prose no job reads: a .md, whose path a script may print but not open."""
+    return f.endswith(".md")
+
+
+@functools.cache
+def live_text(repo, f):
+    """What a file says outside its comments: strings only for python, the
+    lines that are not comments for everything else."""
+    if f.endswith(".py"):
+        return "\n".join(code_strings(repo, f))
+    t = repo.text(f)
+    if f.endswith((".c", ".h", ".inc", ".cpp", ".hpp", ".js", ".mjs", ".ts", ".java", ".kt", ".gradle")):
+        t = re.sub(r"/\*.*?\*/", "", t, flags=re.S)
+        return re.sub(r"(?m)(^|\s)//.*$", "", t)
+    if f.endswith((".json", ".xml")):
+        return t
+    return _no_comments(re.sub(r"(?m)\s#\s.*$", "", t))
+
+
+def mentions(repo, name, seen):
+    """Files the trees `name` builds mention by path or unique file name."""
+    homes = HOMES[name]
+    want = {}
+    for f in repo.files:
+        if f in seen or f.startswith(homes) or is_prose(f):
+            continue
+        want[f] = f
+        b = os.path.basename(f)
+        if "." in b and len(repo.byname[b]) == 1 and not f.startswith(BARE_NOT_READS):
+            want[b] = f
+    out = {}
+    for h in repo.files:
+        if not h.startswith(homes) or is_prose(h) or DECLARED.get(h) == ():
+            continue
+        for tok in re.findall(r"[\w./@-]+", live_text(repo, h)):
+            t = re.sub(r"^(\.{1,2}/)+", "", tok.lstrip("/")).rstrip("./")
+            if t in want:
+                out.setdefault(want[t], "mentioned in " + h)
+    return out
+
+
+def _follow(repo, f, add):
+    add(imports(repo, f) | js_imports(repo, f), f, "import by ")
+    if f in DECLARED:
+        add({x for g in DECLARED[f] for x in repo.resolve(g)}, f, "declared for ")
+        return
+    here = os.path.dirname(f)
+    for s in code_strings(repo, f):
+        add({x for t in TOK.findall(s) for x in repo.resolve(t, here)}, f, "named in ")
+
+
+def _walk(repo, ent):
+    """Follow what each reached file names. Returns (seen, why, named, pending):
+    `pending` holds directories a script merely names, `named[d]` who named them."""
+    why = {e: "workflow" for e in ent}
+    seen, todo, named, pending = set(), list(ent), defaultdict(set), []
+
+    def add(found, src, note):
+        for x in found:
+            named[x].add(src)
+            if x not in seen:
+                why.setdefault(x, note + src)
+                todo.append(x)
+    while todo:
+        cur = todo.pop()
+        if cur not in seen:
+            seen.add(cur)
+            if not cur.endswith("/"):
+                _follow(repo, cur, add)
+            elif why.get(cur) == "workflow":
+                todo.extend(x for x in repo.files if x.startswith(cur))
+            else:
+                pending.append(cur)
+    return seen, why, named, pending
+
+
+def _data_dirs(repo, pending, named, why, seen):
+    """A directory a script merely names is data it may read: its files count as
+    read, but what THEY name is not followed. Decided after the walk, so it
+    cannot depend on the order files were reached in."""
+    for d in pending:
+        deep = any(re.search(r"rglob|os\.walk|\*\*", repo.text(src)) for src in named[d])
+        for x in repo.files:
+            if x.startswith(d) and (deep or "/" not in x[len(d):]):
+                why.setdefault(x, "in " + d)
+                seen.add(x)
+
+
+def _job_extras(repo, job, name, out):
+    out.update(mentions(repo, name, set(out)))
+    for g in ALSO_READS.get(name, ()):
+        out.setdefault(g, "declared for " + name)
+    if any(st.get("uses") == "./.github/actions/submodules" for st in job["steps"]):
+        for g in repo.gitlinks() + [".gitmodules"]:
+            out.setdefault(g, "submodule update")
+
+
+def reach(repo, job, name=None):
+    """{file: why} for one parsed job. `name` (its id in build.yml) turns on
+    the mention scan and the submodule pointers."""
+    seen, why, named, pending = _walk(repo, entries(repo, job))
+    _data_dirs(repo, pending, named, why, seen)
+    out = {f: why.get(f, "?") for f in seen if not f.endswith("/")}
+    if name:
+        _job_extras(repo, job, name, out)
+    return {f: w for f, w in out.items()
+            if not is_prose(f) and not f.startswith(NOT_READS)
+            and (w == "workflow" or name in ONLY_READ_BY.get(f, (name,)))}
+
+
+def main(argv):
+    repo = Repo()
+    jobs = load_jobs(repo)
+    for f, w in sorted(reach(repo, jobs[argv[0]], argv[0]).items()):
+        print(f, "<-", w)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
