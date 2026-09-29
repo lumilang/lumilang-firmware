@@ -343,6 +343,7 @@ export async function resident(module, { env = [], files = new Map(), meter = nu
 
     const self = {
         files: wasi.files,
+        exports: instance.exports,
         dead: false,
         call(name = "lumilang_frame") {
             if (self.dead) throw new Error("instance has exited");

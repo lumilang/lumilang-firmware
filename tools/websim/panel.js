@@ -30,7 +30,6 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     const announce = JSON.stringify({ v: 1, id, model: "wasm32", fw, lumilang: 1, remote: true,
         brightness: false, display: { w, h, dpi, shape, touch: true, color: "rgb565" },
         caps: LUMILANG_CAPS.filter((c) => c !== "theme"), virtual: true });  // dn/lumilang/theme is not routed here
-    const raw = `f-${w}x${h}.rgb`;
     const touches = [];
     let inst = null, doc = null, shown = null, docId = "", state = null, cold = true;
     const say = (leaf, body, how = LIVE) => transport.publish(leaf, JSON.stringify(body), how);
@@ -69,9 +68,9 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         }
     }
 
-    function report(out, rgb) {
+    function report(out) {
         const f = tagged(out.stdout, "LUMILANG")[0];
-        if (out.code === 0 && rgb && f?.ok) {
+        if (out.code === 0 && f?.ok) {
             shown = doc;
             docId = f.id ?? "";
             say("lumilang/report", { t: "built", id: docId, nodes: f.nodes, unknown_types: f.unknown_types,
@@ -92,7 +91,9 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         }
     }
 
-    /* `ms`: the tick of a cold frame, else the time since the last one (host_render.c's --resume). */
+    /* `ms`: the tick of a cold frame, else the time since the last one (host_render.c's --resume).
+     * Null when nothing changed; else the panel as RGBA in the module's memory, valid until the next
+     * call, and the area drawn since the last frame: `ctx.putImageData(f.image, 0, 0, ...f.dirty)`. @req HA-1 */
     async function frame(ms) {
         if (!doc) return null;
         if (!inst || inst.dead) {
@@ -100,8 +101,8 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             cold = true;
         }
         const args = ["--size", `${w}x${h}`, "--dpi", String(dpi), "--shape", shape, "--nav", "gesture",
-            "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--tick", String(Math.round(ms)),
-            "--doc", "/doc.lumi.json", "--raw", "/f"];
+            "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--fb", "--tick", String(Math.round(ms)),
+            "--doc", "/doc.lumi.json"];
         if (state) args.push("--state", JSON.stringify(state));
         const fresh = cold, isNew = doc !== shown;
         if (fresh) {
@@ -112,7 +113,6 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             if (t) args.push("--touch", `${Math.round(t.x)},${Math.round(t.y)},${t.down ? 1 : 0}`);
         }
         inst.files.set("cmd", enc.encode(args.join("\0")));
-        inst.files.delete(raw);
         let out;
         try {
             out = inst.call();
@@ -120,11 +120,21 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             inst = null;   // a trap leaves the instance's memory mid-frame
             throw e;
         }
-        const rgb = out.files.get(raw);
         cold = false;
-        if (fresh && isNew) report(out, rgb);   // a put-back document leaves the refusal standing
+        if (fresh && isNew) report(out);   // a put-back document leaves the refusal standing
         emits(out.stdout);
-        return rgb && out.code === 0 ? { rgb, w, h } : null;
+        return out.code === 0 ? drawn() : null;
+    }
+
+    function drawn() {
+        const { memory, lumilang_fb, lumilang_fb_dirty } = inst.exports;
+        const [x, y, dw, dh] = new Int32Array(memory.buffer, lumilang_fb_dirty(), 4);
+        if (!dw) return null;
+        const rgba = new Uint8ClampedArray(memory.buffer, lumilang_fb(), w * h * 4);
+        const image = typeof ImageData === "function" ? new ImageData(rgba, w, h) : null;
+        return { w, h, rgba, image, dirty: [x, y, dw, dh],
+            /* lumilang-ha's lumilang.js until it reads `image`: a per-pixel copy. */
+            get rgb() { return Uint8Array.from({ length: w * h * 3 }, (_, i) => rgba[i + (i / 3 | 0)]); } };
     }
 
     await transport.connect({ id, will: WILL, onMessage, onConnect() {

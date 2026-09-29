@@ -94,6 +94,28 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
     lv_display_flush_ready(disp);
 }
 
+/* --fb's flush: the panel as RGBA, a canvas ImageData's own layout, and
+ * the union of what was flushed since lumilang_frame() cleared it. @req HA-1 */
+static lv_area_t s_dirty = { 0, 0, -1, -1 };
+
+static void flush_fb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
+{
+    const uint16_t *p = (const uint16_t *) px;
+    for (int y = area->y1; y <= area->y2; y++) {
+        uint32_t *o = (uint32_t *) s_rgb + (size_t) y * s_w + area->x1;
+        for (int x = area->x1; x <= area->x2; x++) {
+            uint32_t v = *p++, r = v >> 11, g = (v >> 5) & 0x3f, b = v & 0x1f;
+            *o++ = 0xff000000u | (b << 3 | b >> 2) << 16 | (g << 2 | g >> 4) << 8 | (r << 3 | r >> 2);
+        }
+    }
+    bool none = s_dirty.x1 > s_dirty.x2;
+    s_dirty.x1 = none ? area->x1 : LV_MIN(s_dirty.x1, area->x1);
+    s_dirty.y1 = none ? area->y1 : LV_MIN(s_dirty.y1, area->y1);
+    s_dirty.x2 = none ? area->x2 : LV_MAX(s_dirty.x2, area->x2);
+    s_dirty.y2 = none ? area->y2 : LV_MAX(s_dirty.y2, area->y2);
+    lv_display_flush_ready(disp);
+}
+
 static uint32_t tick_cb(void)
 {
     return (uint32_t) (esp_timer_get_time() / 1000);
@@ -110,6 +132,7 @@ static const char *s_nav = "gesture";
 static float s_scale = 1.0f;
 
 static int s_partial;
+static int s_fb;           /* --fb: an RGBA panel, see flush_fb() */
 static int s_board_loop;   /* --board-loop: panel/main/main.c's cadence */
 static int s_resumed;      /* this call carried on the last one's tree and clock */
 static void *s_buf2;   /* --partial only: the second of two banded buffers */
@@ -150,7 +173,7 @@ static void display_open(int w, int h, int dpi)
     s_buf2 = NULL;
     s_w = w;
     s_h = h;
-    s_rgb = calloc((size_t) w * h, 3);
+    s_rgb = calloc((size_t) w * h, s_fb ? 4 : 3);
 
     /* panel_display.c's own DRAW_BUFFER_LINES: two 40-line bands,
      * double-buffered, PARTIAL - not this rig's own FULL default (one
@@ -168,7 +191,7 @@ static void display_open(int w, int h, int dpi)
         lv_display_delete(s_disp);
     }
     s_disp = lv_display_create(w, h);
-    lv_display_set_flush_cb(s_disp, flush_cb);
+    lv_display_set_flush_cb(s_disp, s_fb ? flush_fb : flush_cb);
     lv_display_set_buffers(s_disp, s_buf, s_buf2, (uint32_t) buf_bytes,
                            s_partial ? LV_DISPLAY_RENDER_MODE_PARTIAL
                                      : LV_DISPLAY_RENDER_MODE_FULL);
@@ -379,6 +402,8 @@ static void usage(void)
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
         "                            two 40-line bands, instead of this rig's\n"
         "                            default RENDER_MODE_FULL)\n"
+        "              [--fb]  (an RGBA panel read through lumilang_fb() and\n"
+        "                            lumilang_fb_dirty(), not --raw or --png)\n"
         "              [--board-loop]  (step the clock as panel/main/main.c's\n"
         "                            loop does, so a 33 ms refresh draws every\n"
         "                            33 ms rather than every third 16 ms step;\n"
@@ -536,6 +561,7 @@ typedef struct {
     int bracket_ms;
     int partial;
     int board_loop;
+    int fb;
     int resume;
     int same_doc;
     const char *scrolls[8];
@@ -660,6 +686,7 @@ static int parse_list_arg(int argc, char **argv, int *i, render_opts_t *o)
     const char *a = argv[*i];
     if (!strcmp(a, "--partial")) { o->partial = 1; return 1; }
     if (!strcmp(a, "--board-loop")) { o->board_loop = 1; return 1; }
+    if (!strcmp(a, "--fb")) { o->fb = 1; return 1; }
     if (!strcmp(a, "--scroll") && *i + 1 < argc && o->n_scrolls < 8) {
         o->scrolls[o->n_scrolls++] = argv[++*i];
         return 1;
@@ -1202,8 +1229,13 @@ static int render_cli(int argc, char **argv)
     int rc = parse_args(argc, argv, &o);
     if (rc) return rc;
 
+    if (o.fb && (o.png_prefix || o.raw_prefix || LV_COLOR_DEPTH != 16)) {
+        fprintf(stderr, "--fb is RGBA from RGB565; --png and --raw write RGB\n");
+        return 2;
+    }
     s_partial = o.partial;
     s_board_loop = o.board_loop;
+    s_fb = o.fb;
     engine_init();
     return render_all(&o);
 }
@@ -1260,8 +1292,29 @@ int lumilang_frame(void)
     }
 
     s_resident = 1;
+    s_dirty = (lv_area_t) { 0, 0, -1, -1 };
     int rc = render_cli(argc, argv);
     fflush(stdout);
     return rc;
+}
+
+/* --fb's panel, w*h RGBA, valid until the next call; and {x, y, w, h} of
+ * what the last lumilang_frame() drew into it, w 0 when nothing. @req HA-1 */
+__attribute__((export_name("lumilang_fb")))
+uint8_t *lumilang_fb(void)
+{
+    return s_rgb;
+}
+
+__attribute__((export_name("lumilang_fb_dirty")))
+int32_t *lumilang_fb_dirty(void)
+{
+    static int32_t r[4];
+    int32_t w = s_dirty.x2 - s_dirty.x1 + 1;
+    r[0] = s_dirty.x1;
+    r[1] = s_dirty.y1;
+    r[2] = w > 0 ? w : 0;
+    r[3] = w > 0 ? s_dirty.y2 - s_dirty.y1 + 1 : 0;
+    return r;
 }
 #endif

@@ -1,11 +1,13 @@
 /* panel.js over a fake transport: it announces as mqtt_link.c does, reports
  * watch-launcher built, emits each button's verb as test_tap.mjs expects and a
  * checked tap as one valued emit, puts the last document back after a refused
- * one, and its will is the board's.
+ * one, and its will is the board's. A frame is the RGBA a cold render's RGB
+ * is, and only what changed: null when idle, the pressed area after a tap.
  *
  *   node tools/websim/test_panel.js [render.wasm]
  *
  * @req WEB-17
+ * @req HA-1
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -81,7 +83,10 @@ check(ann.caps.includes("mdi") && !ann.caps.includes("theme"), `caps are the bui
 
 t.send("lumilang/doc", DOC);
 t.send("lumilang/state", STATE);
-check(await panel.frame(1000) !== null, "the first frame draws");
+const first = await panel.frame(1000);
+check(first !== null && first.dirty.join() === `0,0,${GEO.w},${GEO.h}`, `the first frame draws all of it (${first?.dirty})`);
+const firstRgb = first && Buffer.from(first.rgb);
+check(await panel.frame(16) === null, "an idle frame draws nothing");
 const built = t.take("lumilang/report").map((m) => JSON.parse(m.text));
 check(built.length === 1 && built[0].t === "built" && built[0].id === "watch_launcher" && built[0].nodes > 0,
     `the render report says built (${JSON.stringify(built)})`);
@@ -92,8 +97,10 @@ probe.files.set("doc.lumi.json", new TextEncoder().encode(DOC));
 probe.files.set("cmd", new TextEncoder().encode(["--size", "240x240", "--dpi", "265", "--shape", "round",
     "--nav", "gesture", "--scale", "1", "--tick", "1000", "--seed", "1", "--doc", "/doc.lumi.json",
     "--state", STATE, "--raw", "/f"].join("\0")));
-const widgets = Object.fromEntries(String(probe.call().stdout).split("\n").filter((l) => l.startsWith("@@W "))
+const probed = probe.call();
+const widgets = Object.fromEntries(String(probed.stdout).split("\n").filter((l) => l.startsWith("@@W "))
     .map((l) => JSON.parse(l.slice(4))).map((w) => [w.name, w]));
+check(firstRgb?.equals(probed.files.get(`f-${GEO.w}x${GEO.h}.rgb`)), "its RGBA is a cold render's RGB, pixel for pixel");
 
 for (const [i, want] of VERBS.entries()) {
     const w = widgets[`app_${i}`];
@@ -101,8 +108,10 @@ for (const [i, want] of VERBS.entries()) {
     const x = w.x + w.w / 2, y = w.y + w.h / 2;
     panel.touch(x, y, true);
     panel.touch(x, y, false);
-    await panel.frame(50);
+    const pressed = await panel.frame(50);
     await panel.frame(200);
+    if (i === 0) check(pressed && pressed.dirty[2] * pressed.dirty[3] < GEO.w * GEO.h,
+        `a press redraws only its area (${pressed?.dirty})`);
     const got = t.take("lumilang/emit").map((m) => JSON.parse(m.text));
     check(got.length === 1 && got[0].v === want && got[0].doc === "watch_launcher",
         `tap on app_${i} emits ${JSON.stringify(got)} (want ${want})`);
