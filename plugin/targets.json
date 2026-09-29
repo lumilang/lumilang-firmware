@@ -10,7 +10,7 @@
     "esp32c3": {
       "chip": "esp32c3",
       "flash_bytes": 4194304,
-      "app_slot_bytes": 1536000,
+      "app_slot_bytes": 2097152,
       "psram_bytes": 0,
       "slots": 1,
       "partition_table": "one factory app slot, no OTA pair, plus a 256 KiB storage data partition (panel/partitions.qemu.csv, LAB-15)",

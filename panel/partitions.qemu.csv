@@ -6,9 +6,10 @@
 # config knob - so those two tables could never be booted here verbatim
 # regardless of flash size or partition-table choice.
 #
-# nvs/phy_init/factory match what CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE
-# produced before this file existed (panel/sdkconfig.qemu): unchanged boot
-# behavior, one app partition, no OTA pair, same as plugin/targets.json's
+# nvs/phy_init/factory follow what CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE
+# produced before this file existed (panel/sdkconfig.qemu), except factory is
+# 2 MiB not 1500K: mqtt-link + lumilang-remote alone links to 1.5 MiB (#1234). One app partition,
+# no OTA pair, same as plugin/targets.json's
 # esp32c3 note already says ("the bench target ... not a board anyone
 # ships"). `storage` is new: a real data partition, type/subtype/label
 # matching the two real boards' own PluginFS partitions
@@ -24,5 +25,5 @@
 # Name,        Type, SubType,  Offset,   Size
 nvs,           data, nvs,      0x9000,   0x6000
 phy_init,      data, phy,      0xf000,   0x1000
-factory,       app,  factory,  0x10000,  1500K
-storage,       data, spiffs,   0x187000, 0x40000
+factory,       app,  factory,  0x10000,  2048K
+storage,       data, spiffs,   0x210000, 0x40000
