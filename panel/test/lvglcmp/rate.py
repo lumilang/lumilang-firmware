@@ -65,13 +65,19 @@ def _heatpump():
             ("heatpump.state.json", "heatpump.boost.state.json", "heatpump.defrost.state.json")]
 
 
+def _desk(faders):
+    """audio_mixer's own state, its four channel faders moved to `faders` (dB)."""
+    s = json.loads((EX / "audio_mixer" / "audio_mixer.state.json").read_text())
+    return dict(s, **{f"ch{i}.fader.v": v for i, v in enumerate(faders, 1)})
+
+
 def _blinds():
     return [state_for(20, 10), state_for(60, 40), state_for(90, 80)]
 
 
 # name: (states s0, s1, s2 - s1 at 0 ms, s2 one period later), period in ms[, example].
 # The sunburst pair's 240 ms is the docs page's own feed (docs/src/acts.js VU_MS).
-# The mixer's meter runs off `tick`: at 0 dB it moves every frame, at -60 dB it rests.
+# The mixer's meter runs off `tick`: at 0 dB it moves every frame, at -60 dB it rests; audio_mixer's five meters do.
 SCENARIOS = {
     "sunburst": (lambda: _seq("sunburst"), 240),
     "sunburst-tri": (lambda: _seq("sunburst-tri"), 240),
@@ -82,6 +88,8 @@ SCENARIOS = {
     "window-blinds": (_blinds, 1000),
     "mixer": (lambda: [{"gain": 3.5, "fader": 0}] * 3, 1000),
     "mixer-rest": (lambda: [{"gain": 3.5, "fader": -60}] * 3, 1000, "mixer"),
+    "audio_mixer": (lambda: [_desk((0, -6, 4, -12)), _desk((-9, 2, -4, 5)), _desk((0, -6, 4, -12))], 1000),
+    "audio_mixer-rest": (lambda: [_desk((-60,) * 4)] * 3, 1000, "audio_mixer"),
 }
 
 
