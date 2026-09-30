@@ -549,6 +549,18 @@
       "why": "lumilang/examples/room_scene/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
+      "id": "example-room_iso",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/room_iso/room_iso.lumi.json",
+      "state": "{\"ceiling.on\":1,\"ceiling.level\":60,\"blind.position\":0,\"lamp.on\":1,\"tv.playing\":1,\"sun.up\":0}",
+      "why": "lumilang/examples/room_iso/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
       "id": "example-sonos_mixer",
       "screen": "value",
       "n": 1,

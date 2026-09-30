@@ -23,6 +23,14 @@
     "idle_ir_per_s": 457149,
     "sweep_ir_per_s": 457149
   },
+  "room_iso-drag": {
+    "idle_ir_per_s": 249407,
+    "sweep_ir_per_s": 52622878
+  },
+  "room_iso-rest": {
+    "idle_ir_per_s": 248334,
+    "sweep_ir_per_s": 248334
+  },
   "room_scene-drag": {
     "idle_ir_per_s": 249407,
     "sweep_ir_per_s": 5759909

@@ -83,6 +83,18 @@ def _desk(faders):
     return dict(s, **{f"ch{i}.fader.v": v for i, v in enumerate(faders, 1)})
 
 
+def _room(name, position):
+    """A room example's own lit evening, its blind at `position`."""
+    s = json.loads((EX / name / f"{name}.state.json").read_text())
+    return dict(s, **{"blind.position": position})
+
+
+def _rooms(*names):
+    """Per room: its blind dragged, the position written every frame from 80 to 20; and the lit room at rest."""
+    drag = {f"{n}-drag": (lambda n=n: [_room(n, p) for p in (80, 50, 20)], 33, n) for n in names}
+    return {**drag, **{f"{n}-rest": (lambda n=n: [_room(n, 0)] * 3, 1000, n) for n in names}}
+
+
 def _house(case=""):
     """energy_house's state for `case` (its noon without one), held: only `tick` moves the screen."""
     return [json.loads((EX / "energy_house" / f"energy_house{case}.state.json").read_text())] * 3
@@ -92,10 +104,6 @@ def _speakers(vols):
     """sonos_mixer's own state, its first speakers' volumes moved to `vols`."""
     s = json.loads((EX / "sonos_mixer" / "sonos_mixer.state.json").read_text())
     return dict(s, **{f"s{i}.vol.v": v for i, v in enumerate(vols, 1)})
-def _room(position):
-    """room_scene's own lit evening, its blind at `position`."""
-    s = json.loads((EX / "room_scene" / "room_scene.state.json").read_text())
-    return dict(s, **{"blind.position": position})
 
 
 def _blinds():
@@ -122,9 +130,8 @@ SCENARIOS = {
     "energy_house-rest": (lambda: _house("-idle"), 1000, "energy_house"),
     "sonos_mixer": (lambda: [_speakers((30, 47, 64, 81)), _speakers((60, 20, 40, 90)), _speakers((30, 47, 64, 81))], 1000),
     "sonos_mixer-rest": (lambda: [_speakers(())] * 3, 1000, "sonos_mixer"),
-    # a blind dragged: its position written every frame, 80 to 20; and the lit room at rest
-    "room_scene-drag": (lambda: [_room(80), _room(50), _room(20)], 33, "room_scene"),
-    "room_scene-rest": (lambda: [_room(0)] * 3, 1000, "room_scene"),
+    # each room: its blind dragged, the position written every frame, 80 to 20; and the lit room at rest
+    **_rooms("room_scene", "room_iso"),
 }
 
 
