@@ -8,7 +8,7 @@ the tree rather than in a report because a claim that a check was once seen red
 is worth nothing if nobody can take it again.
 
 For each named behaviour, it breaks panel/main/lumilang_action.inc,
-lumilang_build.inc or lumilang_style.inc at exactly the line that decides that
+lumilang_build.inc or lumilang_look.inc at exactly the line that decides that
 behaviour, runs test_lumilang_action.py, records what went red, and puts the file back. A check
 that stays GREEN while the code it claims to be about is broken is a check that
 is not looking at what its name says, and this prints `NOT RED` and exits
@@ -36,17 +36,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 ACT = ROOT / "panel" / "main" / "lumilang_action.inc"
 BLD = ROOT / "panel" / "main" / "lumilang_build.inc"
-STY = ROOT / "panel" / "main" / "lumilang_style.inc"
+LOK = ROOT / "panel" / "main" / "lumilang_look.inc"
 
 # (label, [(file, old, new), ...])
 MUTATIONS = [
-    ("a pressed look on a tap target gets the press motion", [
-        (BLD, "    if (!(c->states & LV_STATE_PRESSED) || !lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) return;",
-              "    if (!(c->states & LV_STATE_PRESSED)) return;")]),
-    ("the press snaps on a class that does not animate", [
-        (BLD, "    if (!press_animates()) return;", "")]),
-    ("a state look is collected per node", [
-        (STY, "        c->states |= s;", "        (void) c;")]),
+    # A pressed look owns no LVGL transition (UI-66), so these two put one back.
+    ("a class's or inline style's pressed look puts no LVGL transition on the node", [
+        (LOK, "    for (int i = 0; i < c->n_cls; i++) look_list(c, n, lumiv_get(cls_node(c, i), LUMIK_WHILE));",
+              "    for (int i = 0; i < c->n_cls; i++) look_list(c, n, lumiv_get(cls_node(c, i), LUMIK_WHILE));\n"
+              "    if (c->n_cls) lv_obj_set_style_transition(n->obj, NULL, LV_PART_MAIN | LV_STATE_PRESSED);")]),
+    ("the node's own `while` pressed look puts no LVGL transition on it", [
+        (LOK, "    look_list(c, n, P(c, node, LUMIK_WHILE));",
+              "    look_list(c, n, P(c, node, LUMIK_WHILE));\n"
+              "    if (lumiv_ok(P(c, node, LUMIK_WHILE))) lv_obj_set_style_transition(n->obj, NULL, LV_PART_MAIN | LV_STATE_PRESSED);")]),
     ("the tap verb is found by which callback is registered", [
         (ACT, "    if (tap) *tap = event_user_data(obj, on_tap);",
               "    if (tap) *tap = event_user_data(obj, on_change);")]),
@@ -65,9 +67,8 @@ MUTATIONS = [
         (ACT, "    return event_user_data(obj, note_carrier);",
               '    return event_user_data(obj, note_carrier) ? event_user_data(obj, note_carrier) : "stray";')]),
     ("a `set` that emitted anything would be caught", [
-        (ACT, "    if (lumiv_ok(lumiv_get(act, LUMIK_SET))) {",
-              '    if (lumiv_ok(lumiv_get(act, LUMIK_SET))) return "stray";\n'
-              "    if (lumiv_ok(lumiv_get(act, LUMIK_SET))) {")]),
+        (ACT, "    return NULL;   /* `set`: apply_set() */",
+              '    return "stray";   /* `set`: apply_set() */')]),
     ("an unresolvable `emit` that emitted anything would be caught", [
         (ACT, '        LUMILOG(W, 9, "emit resolves to no verb");\n'
               "        c->rep->ignored_props++;\n"
@@ -96,18 +97,21 @@ MUTATIONS = [
         (ACT, '        const char *verb = names_printf(c->names, "nav.%.*s", (int) len, sp);',
               '        const char *verb = names_printf(c->names, "%.*s", (int) len, sp);')]),
     ("a refused `set` is counted", [
-        (ACT, '        LUMILOG(W, 11, "set: a document does not write its own state; ignored");\n'
+        (BLD, '        LUMILOG(W, 11, "set: only the screen\'s own document writes local state; ignored");\n'
               "        c->rep->ignored_props++;",
-              '        LUMILOG(W, 11, "set: a document does not write its own state; ignored");')]),
+              '        LUMILOG(W, 11, "set: only the screen\'s own document writes local state; ignored");')]),
     ("an `emit` that resolves to nothing is counted", [
         (ACT, '        LUMILOG(W, 9, "emit resolves to no verb");\n'
               "        c->rep->ignored_props++;",
               '        LUMILOG(W, 9, "emit resolves to no verb");')]),
     ("a bound `emit` is resolved against the state", [
         (ACT, "        lumiv_t v = bound(c, emit);", "        lumiv_t v = emit;")]),
+    ("a document with no `components` spells its names as written, `/verb` included", [
+        (ACT, "    return !c->scopes->rewrites || (!s && !slash);",
+              "    (void) c;\n    return !s && !slash;")]),
     ("a name already in the arena is returned, not copied again", [
-        (ACT, '        if (!strcmp(n->buf + at, n->buf + n->at)) return n->buf + at;',
-              '        if (0 && !strcmp(n->buf + at, n->buf + n->at)) return n->buf + at;')]),
+        (ACT, "        if (!strcmp(n->buf + at, s)) return n->buf + at;",
+              "        if (0 && !strcmp(n->buf + at, s)) return n->buf + at;")]),
     ("...and two different names are two different slots", [
         (ACT, "    const char *out = n->buf + n->at;", "    const char *out = n->buf;")]),
     ("an id reaches the widget as its user data", [
@@ -147,11 +151,11 @@ def run():
     prevent - it proves the compiler works, not that the check is looking at
     anything. A build failure is reported as a broken mutation."""
     p = subprocess.run([sys.executable, str(ROOT / "panel" / "test" / "test_lumilang_action.py")],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, errors="replace")  # a mutated build can print non-UTF-8
     return p.returncode, p.stdout, p.stderr
 
 
-ORIGINAL = {p: p.read_text() for p in (ACT, BLD, STY)}
+ORIGINAL = {p: p.read_text() for p in (ACT, BLD, LOK)}
 
 
 def restore():

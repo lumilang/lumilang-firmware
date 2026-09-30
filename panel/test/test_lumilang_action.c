@@ -305,11 +305,14 @@ static void a_verb_string_and_an_expression_flag(void)
     world();
     ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
                  "{\"type\":\"button\",\"id\":\"go\",\"text\":\"Go\",\"on\":{\"tap\":\"go.pressed\"}},"
+                 "{\"type\":\"button\",\"id\":\"abs\",\"text\":\"Abs\",\"on\":{\"tap\":\"/abs\"}},"
                  "{\"type\":\"label\",\"id\":\"gone\",\"text\":\"x\",\"hidden\":{\"expr\":\"n * 2 >= 4\"}},"
                  "{\"type\":\"label\",\"id\":\"kept\",\"text\":\"x\",\"hidden\":{\"$\":\"n\",\"le\":1}},"
                  "{\"type\":\"label\",\"id\":\"ge\",\"text\":\"x\",\"hidden\":{\"$\":\"n\",\"ge\":2}}]}}",
                  "{\"n\":2}"), ESP_OK, "a document with the shorthand and expression flags renders");
     ok_str(tap_of(by_id(probe, "go")), "go.pressed", "a string under `on.tap` is the verb it emits");
+    const char *slashed = tap_of(by_id(probe, "abs"));
+    ok(slashed && !strcmp(slashed, "/abs"), "and without `components` a leading slash is part of it");
     ok(by_id(probe, "gone") == NULL, "an `expr` flag that is true hides its node");
     ok(by_id(probe, "kept") != NULL, "`le` compares: 2 <= 1 is false, so the node stays");
     ok(by_id(probe, "ge") == NULL, "`ge` compares: 2 >= 2 hides the node");
@@ -980,13 +983,15 @@ static const char *PRESS_DOC =
     "\"k\":{\"background_color\":\"surface_2\",\"while\":[{\"state\":\"pressed\",\"background_color\":\"surface_3\"}]},"
     "\"plain\":{\"background_color\":\"surface_2\"}},\"root\":{\"type\":\"col\",\"children\":["
     "{\"type\":\"row\",\"id\":\"k\",\"class\":\"k\",\"on\":{\"tap\":\"k.go\"}},"
-    "{\"type\":\"row\",\"id\":\"i\",\"style\":{\"while\":[{\"state\":\"pressed\",\"color\":\"fg\"}]},\"on\":{\"hold\":\"i.go\"}}]}}";
+    "{\"type\":\"row\",\"id\":\"i\",\"style\":{\"while\":[{\"state\":\"pressed\",\"color\":\"fg\"}]},\"on\":{\"hold\":\"i.go\"}},"
+    "{\"type\":\"row\",\"id\":\"w\",\"while\":[{\"state\":\"pressed\",\"color\":\"fg\"}],\"on\":{\"tap\":\"w.go\"}}]}}";
 
 static void a_pressed_look_needs_no_transition(void)
 {
     world();
     ok_eq(render(PRESS_DOC, NULL), ESP_OK, "a document with pressed looks renders");
     ok_eq(lvmock_transitions(by_id(probe, "k")), 0, "a class's pressed look puts no LVGL transition on the node");
+    ok_eq(lvmock_transitions(by_id(probe, "w")), 0, "nor does the node's own `while`");
     ok_eq(lvmock_transitions(by_id(probe, "i")), 0, "nor does an inline style's");
 }
 
