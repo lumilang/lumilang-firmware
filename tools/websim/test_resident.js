@@ -192,18 +192,6 @@ for (const ex of DENSITY === 2 ? [] : docs) {
  * The check that would notice if resuming silently stopped resuming - a
  * mode nothing asserts is a mode that has already drifted. */
 
-/* A known, filed defect (issue #836, still open): a `points.repeat` line whose
- * x/y reference only state names - no `tick`/`progress`, no `vw`/`vh`/`mm`/
- * `pct` - is seeded once at build time against lumilang_build.inc's own
- * mm-to-px size estimate, which can differ by a pixel from LVGL's real,
- * settled box; neither of the two existing trigger paths (continuous
- * tick-driven re-evaluation, or the geometry-name resize listener) ever
- * corrects a state-only line on a single cold build, only on a later state
- * push. `sunburst/` (UI-47's `repeat.binding` worked example) is the first
- * committed document combining `points.repeat` + a state-only, no-tick
- * expression, and is the real repro - see #836 for the full mechanism. */
-const RESUME_KNOWN_ISSUES = { sunburst: 836 };
-
 for (const ex of docs.filter((e) => !hasAmbientMotion(e.doc))) {
     const inst = await resident(module_, { env, files: new Map() });
     const first = argvFor(ex.doc, ex.state, SIZE, 1000);
@@ -221,12 +209,6 @@ for (const ex of docs.filter((e) => !hasAmbientMotion(e.doc))) {
         files: new Map([["doc.lumi.json", ex.doc]]) });
 
     const bad = differs(frameOf(resumed.files, SIZE), frameOf(cold.files, SIZE));
-    const known = RESUME_KNOWN_ISSUES[ex.name];
-    if (bad && known) {
-        console.log(`SKIP ${ex.name}: a resumed frame settles where a boot`
-            + ` lands - ${bad} (issue #${known})`);
-        continue;
-    }
     check(!bad, `${ex.name}: a resumed frame settles where a boot lands`
         + `${bad ? ` - ${bad}` : ""}`);
 }
