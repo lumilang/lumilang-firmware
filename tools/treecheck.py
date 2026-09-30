@@ -511,7 +511,8 @@ def cmd_selftest(_a):
         p[n] = {k: v for k, v in p[n].items() if k != "ships"}
 
     def project_code_that_is_not_there(d, t, p):
-        n = sorted(p)[0]
+        # a `code: none ...` project ignores an added path, so break one that claims paths
+        n = next(k for k in sorted(p) if reqtrace.code_paths(p[k].get("code")))
         p[n] = dict(p[n], code=p[n].get("code", "") + ", tools/gone.py")
 
     def project_without_code(d, t, p):
