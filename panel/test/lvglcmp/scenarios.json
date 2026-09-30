@@ -537,6 +537,18 @@
       "why": "lumilang/examples/room_scene/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
+      "id": "example-sonos_mixer",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/sonos_mixer/sonos_mixer.lumi.json",
+      "state": "{\"n\":12,\"sel\":5,\"sname\":\"Bathroom\",\"sok\":0,\"treble\":3,\"splay\":1,\"s1.name\":\"Kitchen\",\"s1.vol.v\":30,\"s1.play\":1,\"s1.ok\":1,\"s2.name\":\"Living Room\",\"s2.vol.v\":47,\"s2.play\":1,\"s2.ok\":1,\"s3.name\":\"Bedroom\",\"s3.vol.v\":64,\"s3.play\":0,\"s3.ok\":1,\"s4.name\":\"Office\",\"s4.vol.v\":81,\"s4.play\":1,\"s4.ok\":1,\"s5.name\":\"Bathroom\",\"s5.vol.v\":8,\"s5.play\":1,\"s5.ok\":0,\"s6.name\":\"Patio\",\"s6.vol.v\":25,\"s6.play\":0,\"s6.ok\":1,\"s7.name\":\"Dining Room\",\"s7.vol.v\":42,\"s7.play\":1,\"s7.ok\":1,\"s8.name\":\"Garage\",\"s8.vol.v\":59,\"s8.play\":1,\"s8.ok\":1,\"s9.name\":\"Hallway\",\"s9.vol.v\":76,\"s9.play\":0,\"s9.ok\":1,\"s10.name\":\"Kids Room\",\"s10.vol.v\":93,\"s10.play\":1,\"s10.ok\":1,\"s11.name\":\"Study\",\"s11.vol.v\":20,\"s11.play\":1,\"s11.ok\":1,\"s12.name\":\"Porch\",\"s12.vol.v\":37,\"s12.play\":0,\"s12.ok\":1}",
+      "why": "lumilang/examples/sonos_mixer/NOTES.md current-state RAM figures, all twelve strips built."
+    },
+    {
       "id": "example-ha_widgets",
       "screen": "value",
       "n": 1,

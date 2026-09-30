@@ -23,6 +23,14 @@
     "idle_ir_per_s": 248334,
     "sweep_ir_per_s": 248334
   },
+  "sonos_mixer": {
+    "idle_ir_per_s": 248334,
+    "sweep_ir_per_s": 9223972
+  },
+  "sonos_mixer-rest": {
+    "idle_ir_per_s": 248334,
+    "sweep_ir_per_s": 248334
+  },
   "sunburst": {
     "idle_ir_per_s": 222646,
     "sweep_ir_per_s": 126959275
