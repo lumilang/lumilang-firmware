@@ -49,6 +49,12 @@ class Refused(Exception):
     """render_harness hung or failed on one page, board and state: itself a finding."""
 
 
+def harness():
+    """render_harness with lumilangdump linked in, built if it is stale."""
+    build.main(extra_srcs=[HERE / "lumilangdump.c"], variant="-lumilangdump")
+    return build.BUILD / "render_harness-lumilangdump"
+
+
 def flipped(st):
     """`st` with every 0 and 1 swapped: on is off, armed is disarmed."""
     if isinstance(st, dict):
@@ -184,9 +190,8 @@ def main():
     ap.add_argument("--board", help="one board, e.g. 480x320")
     ap.add_argument("--jobs", type=int, help="renders at once (default: the CPUs)")
     args = ap.parse_args()
-    build.main(extra_srcs=[HERE / "lumilangdump.c"], variant="-lumilangdump")
-    exe = build.BUILD / "render_harness-lumilangdump"
-    with tempfile.TemporaryDirectory() as t:
+    exe = harness()
+    with tempfile.TemporaryDirectory(prefix="hadump") as t:
         seen = controls_seen(exe, Path(t))
         findings = run_all(exe, Path(t), args.page, args.board, args.jobs)
     for what, ok in seen.items():

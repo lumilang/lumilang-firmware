@@ -15,6 +15,14 @@
     "idle_ir_per_s": 457149,
     "sweep_ir_per_s": 457149
   },
+  "room_scene-drag": {
+    "idle_ir_per_s": 249407,
+    "sweep_ir_per_s": 5759909
+  },
+  "room_scene-rest": {
+    "idle_ir_per_s": 248334,
+    "sweep_ir_per_s": 248334
+  },
   "sunburst": {
     "idle_ir_per_s": 222646,
     "sweep_ir_per_s": 126959275
