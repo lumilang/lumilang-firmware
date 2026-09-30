@@ -308,9 +308,20 @@ static void weight(void)
         /* beside a knob a turn is at most 1/rho of the height's gain, so height wins while w <= rho * (1 - w) */
         if (rho >= 1.25 && w > rho * (1 - w) + 1e-12) beside = false;
     }
+    yes(drag_turn_weight(1.1) > 0.75 && drag_turn_weight(1.15) > 0.65, "a finger just outside the ring (1.1, 1.15 radii) still mostly turns it");
     yes(falls, "the weight only ever falls, from 1 to 0");
     yes(big < 0.005, "and falls smoothly: no step of 1/1000 radius moves it by half a percent");
     yes(beside, "from 1.25 radii out the height outweighs a turn that runs against it");
+}
+
+/* Circling at 0.6..1 radii, a finger's height never counts: the turn alone moves the value. */
+static void inside(void)
+{
+    drag_axis_t a = knob();
+    bool alone = true;
+    for (double rho = 0.6; rho <= 1.0001; rho += 0.1)
+        for (double up = -30; up <= 30; up += 15) alone &= drag_blend(&a, rho, 27, up, 100, 120, 240) == drag_frac(&a, 27);
+    yes(alone, "at 0.6 to 1 radii a finger's rise, up or down, adds exactly nothing to the turn");
 }
 
 static void vertical(void)
@@ -452,6 +463,7 @@ int main(int nargs, const char *argv[])
     grab();
     snapping();
     weight();
+    inside();
     vertical();
     blend();
     /* every argument is a display height in px, a shipped board's (test_drag_boards.py passes them) */

@@ -12,6 +12,7 @@
  * and a slider drag straight after work; a thin track is grabbed in its pad; a
  * 270-degree knob maps twelve o'clock to the middle of 16-30 in 0.5 steps; a
  * relative knob holds in its dead zone and leaves it without a jump; a
+ * finger circling a padded knob on its rim turns it by the angle alone; a
  * finger that leaves a knob and goes up or down beside it, either side, raises or lowers it by height alone; a
  * relative `travel` fader; a cyclic ring spun relative wraps and keeps its
  * children's taps below the slop; `on.drag` is throttled; a grey panel tracks nothing until release; `set` writes
@@ -186,6 +187,23 @@ async function knob() {
   const dead = p.frame(50, `${Math.round(cx + 3)},${Math.round(cy)},1`);
   check(dead.w.sp_txt.text === String(up[0].value), `a press in the dead zone changes nothing (${dead.w.sp_txt.text})`);
   p.frame(50, `${Math.round(cx + 3)},${Math.round(cy)},0`);
+}
+
+/* A padded knob (the thermostat's shape): a finger circling on the box's rim, outside the content box's circle, still turns it by the angle alone. */
+async function knobPadded() {
+  const k = { type: "box", id: "sp", width: 200, height: 200, padding: 20,
+    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.01, min_angle: 135, max_angle: 45 } },
+    children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
+  const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
+  p.setState({ sp: 16 });
+  const b = p.frame(1000, null, false).w.sp;
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  const at = (deg, down = 1) => `${Math.round(cx + 95 * Math.cos(deg * Math.PI / 180))},${Math.round(cy + 95 * Math.sin(deg * Math.PI / 180))},${down}`;   // 1.19 radii of the 160 px content box, 0.95 of the box
+  p.frame(33, at(135));
+  let off = 0;
+  for (let a = 135; a <= 405; a += 10) off = Math.max(off, Math.abs(Number(p.frame(33, at(a)).w.sp_txt.text) - (16 + (a - 135) / 270 * 14)));
+  check(off < 0.3, `on the box's rim a full turn follows the finger's angle (worst ${off.toFixed(2)} of 14)`);
+  p.frame(33, at(405, 0));
 }
 
 /* A relative knob driven through its centre: held inside, re-anchored out. */
@@ -420,6 +438,6 @@ async function instanced() {
 }
 
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, instanced, cancel, scrolled, pad, knob, relKnob, knobBeside, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
+for (const t of [slider, instanced, cancel, scrolled, pad, knob, knobPadded, relKnob, knobBeside, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);
