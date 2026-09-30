@@ -1,26 +1,26 @@
 {
   "audio_mixer": {
-    "idle_ir_per_s": 5897095,
-    "sweep_ir_per_s": 21897216
+    "idle_ir_per_s": 5748120,
+    "sweep_ir_per_s": 21025966
   },
   "audio_mixer-rest": {
-    "idle_ir_per_s": 1578751,
-    "sweep_ir_per_s": 1578751
+    "idle_ir_per_s": 1503991,
+    "sweep_ir_per_s": 1503991
   },
   "mixer": {
-    "idle_ir_per_s": 2238356,
-    "sweep_ir_per_s": 3280975
+    "idle_ir_per_s": 2150268,
+    "sweep_ir_per_s": 3160310
   },
   "mixer-rest": {
-    "idle_ir_per_s": 490029,
-    "sweep_ir_per_s": 490029
+    "idle_ir_per_s": 457149,
+    "sweep_ir_per_s": 457149
   },
   "sunburst": {
-    "idle_ir_per_s": 239850,
-    "sweep_ir_per_s": 132474937
+    "idle_ir_per_s": 222646,
+    "sweep_ir_per_s": 126959275
   },
   "sunburst-tri": {
-    "idle_ir_per_s": 239850,
-    "sweep_ir_per_s": 103392766
+    "idle_ir_per_s": 222646,
+    "sweep_ir_per_s": 100186483
   }
 }

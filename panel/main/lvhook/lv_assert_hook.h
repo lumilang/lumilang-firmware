@@ -1,24 +1,8 @@
-/* The port: a failed LVGL assert logs the pool and restarts (aborts on a host), never freezes in while(1). */
+/* The port: a failed LVGL assert logs the pool and restarts (aborts on a host), never freezes in while(1).
+ * A call, not the report inline: LVGL asserts in its hot paths, and the report's local and formatting
+ * at every site changed how they inline (sunburst +5%, benchmarks/idle-cost.yml). The report is in lv_assert_hook.c. */
 #pragma once
 
-#ifdef ESP_PLATFORM
-#include "esp_rom_sys.h"
-#include "esp_system.h"
-#define PANEL_ASSERT_PRINT esp_rom_printf
-#define PANEL_ASSERT_EXIT() esp_restart()
-#else
-#include <stdio.h>
-#include <stdlib.h>
-#define PANEL_ASSERT_PRINT(...) fprintf(stderr, __VA_ARGS__)
-#define PANEL_ASSERT_EXIT() abort()
-#endif
+void panel_lv_assert_fail(const char *site, int line) __attribute__((noreturn, cold));
 
-#define LV_ASSERT_HANDLER                                                                                  \
-    {                                                                                                      \
-        lv_mem_monitor_t pool_;                                                                            \
-        lv_mem_monitor(&pool_);                                                                            \
-        PANEL_ASSERT_PRINT("LVGL assert at %s:%d: pool %u of %u B free, largest block %u B; restarting\n", \
-                           __FILE__, __LINE__, (unsigned) pool_.free_size,                                 \
-                           (unsigned) pool_.total_size, (unsigned) pool_.free_biggest_size);               \
-        PANEL_ASSERT_EXIT();                                                                               \
-    }
+#define LV_ASSERT_HANDLER { panel_lv_assert_fail(__FILE__, __LINE__); }
