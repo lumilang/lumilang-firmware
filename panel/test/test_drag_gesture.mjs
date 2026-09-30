@@ -9,7 +9,7 @@
  * slop sets a slider where it landed, and moves no knob or relative fader; in a scroller a vertical start
  * goes to the scroll and a vertical flick after the drag took the press
  * cancels it and restores the value; a drag from a scroller's plain content scrolls it, and a tap
- * and a slider drag straight after work; a thin track is grabbed in its pad; a
+ * and a slider drag straight after work; a thin track is grabbed in its pad; a fader narrower than its padding follows the finger both ways; a
  * 270-degree knob maps twelve o'clock to the middle of 16-30 in 0.5 steps; a
  * relative knob holds in its dead zone and leaves it without a jump; a
  * finger circling a padded knob on its rim turns it by the angle alone; a
@@ -152,6 +152,35 @@ async function pad() {
   check(grab(w.c, 6) === "", "a 7 mm track gets no pad");
 }
 
+/* A fader narrower than its padding (audio_mixer on a 320x240 panel: 11 px wide, 2.5 mm padded) has no content width; its drag still follows the finger down its height, both ways, and a tap lands where it was made. */
+async function narrowFader() {
+  const FADER = { type: "box", id: "fader", width: 11, height: 120, padding: "2.5mm",
+    drag: { y: { set: "v", min: -60, max: 10, step: 0.5, direction: "to_top" } }, on: { drag_end: "v.set" },
+    children: [{ type: "box", id: "cap", width: 30, height: 10, at: { x: 50, y: { expr: "(10 - v) * 100 / 70" } } }] };
+  const p = await panel(doc({ type: "col", padding: 20, children: [FADER] }));
+  p.setState({ v: -25 });
+  const box = p.frame(1000, null, false).w.fader;
+  const x = Math.round(box.x + box.w / 2), pad = 15, top = box.y + pad, high = box.h - 2 * pad;
+  const at = (v) => Math.round(top + high * (10 - v) / 70);
+  const tap = (y) => { p.frame(50, `${x},${y},1`); return p.frame(50, `${x},${y},0`).fev.map((e) => e.value); };
+  for (const [v, what] of [[10, "the top"], [-7.5, "a quarter down"], [-42.5, "three quarters down"], [-60, "the bottom"]]) {
+    const got = tap(v === 10 ? box.y + 3 : v === -60 ? box.y + box.h - 3 : at(v));
+    check(got.length === 1 && Math.abs(got[0] - v) <= 1.5, `a tap ${what} of a narrow padded fader reads ${v} (${JSON.stringify(got)})`);
+  }
+  const walk = (from, to) => {
+    const rows = [p.frame(50, `${x},${from},1`)];
+    for (let i = 1; i <= 8; i++) rows.push(p.frame(50, `${x},${Math.round(from + (to - from) * i / 8)},1`));
+    return rows;
+  };
+  for (const [from, to, what] of [[at(0), at(-50), "down"], [at(-50), at(0), "up"]]) {
+    const rows = walk(from, to).slice(2);
+    const centre = (f) => f.w.cap.y + f.w.cap.h / 2;
+    const near = rows.every((f, i) => Math.abs(centre(f) - Math.round(from + (to - from) * (i + 2) / 8)) <= 4);
+    check(near, `the cap stays under a finger going ${what} a narrow padded fader (${rows.map((f) => Math.round(centre(f))).join(",")})`);
+    p.frame(50, `${x},${to},0`);
+  }
+}
+
 async function knob() {
   const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
     drag: { angle: { set: "sp", min: 16, max: 30, step: 0.5, min_angle: 135, max_angle: 45 } }, on: { drag_end: "heat.setpoint" },
@@ -204,6 +233,22 @@ async function knobPadded() {
   for (let a = 135; a <= 405; a += 10) off = Math.max(off, Math.abs(Number(p.frame(33, at(a)).w.sp_txt.text) - (16 + (a - 135) / 270 * 14)));
   check(off < 0.3, `on the box's rim a full turn follows the finger's angle (worst ${off.toFixed(2)} of 14)`);
   p.frame(33, at(405, 0));
+}
+
+/* A knob whose padding leaves no content box on either axis maps over its whole box. */
+async function knobEmptyBox() {
+  const k = { type: "box", id: "sp", width: 60, height: 60, padding: 35,
+    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.5, min_angle: 135, max_angle: 45 } },
+    children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
+  const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
+  p.setState({ sp: 20 });
+  const b = p.frame(1000, null, false).w.sp;
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  const at = (deg, down = 1) => `${Math.round(cx + 26 * Math.cos(deg * Math.PI / 180))},${Math.round(cy + 26 * Math.sin(deg * Math.PI / 180))},${down}`;
+  p.frame(50, at(225));
+  const up = p.frame(50, at(270)).w.sp_txt.text;
+  check(up === "23", `a knob with an empty content box reads twelve o'clock as the middle of 16-30 (${up})`);
+  p.frame(50, at(270, 0));
 }
 
 /* A relative knob driven through its centre: held inside, re-anchored out. */
@@ -438,6 +483,6 @@ async function instanced() {
 }
 
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, instanced, cancel, scrolled, pad, knob, knobPadded, relKnob, knobBeside, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
+for (const t of [slider, instanced, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobBeside, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);

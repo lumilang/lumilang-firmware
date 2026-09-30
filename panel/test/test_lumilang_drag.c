@@ -324,6 +324,42 @@ static void inside(void)
     yes(alone, "at 0.6 to 1 radii a finger's rise, up or down, adds exactly nothing to the turn");
 }
 
+static float coord_at(drag_box_t area, int32_t px, int32_t py, int which)
+{
+    float c[4], diam, cy;
+    drag_coords(area, px, py, c, &diam, &cy);
+    return c[which];
+}
+
+/* A fader's value with the pointer at row `py`: 11 wide, `bh` tall at the origin, `pad` on every side (audio_mixer on 320x240: 16 padded), -60..10 to_top. */
+static double fader_at(int32_t bh, int32_t pad, int32_t py)
+{
+    drag_box_t box = { 0, 0, 10, bh - 1 }, in = { pad, pad, 10 - pad, bh - 1 - pad };
+    drag_axis_t f = axis(DRAG_Y, -60, 10);
+    f.reverse = true;
+    return drag_absolute(&f, coord_at(drag_area(in, box), 5, py, DRAG_Y));
+}
+
+/* Padding wider than the box leaves no content width; the drag still tracks along the other axis. */
+static void narrow_fader(void)
+{
+    /* 100 rows, content rows 16..83 */
+    chk(fader_at(100, 16, 0), 10, "narrow padded fader: a finger above its content reads max");
+    chk(fader_at(100, 16, 99), -60, "and below it, min");
+    chk(fader_at(100, 16, 16), 10, "the content's top row is max");
+    chk(fader_at(100, 16, 50), 10 - 70 * (50 - 16) / 68.0, "row 50 is its share of the content height");
+    int steady = 0;
+    for (int y = 1; y < 100; y++)
+        steady += fader_at(100, 16, y) <= fader_at(100, 16, y - 1);
+    chk(steady, 99, "each row down lowers the value, so each row up raises it");
+    yes(fader_at(100, 16, 20) > -25 && fader_at(100, 16, 80) < -25, "above the middle reads above -25, below it below");
+    chk(fader_at(100, 0, 25), 10 - 70 * 0.25, "an unpadded one follows the same rule");
+    drag_box_t a = drag_area((drag_box_t) { 16, 16, -6, 83 }, (drag_box_t) { 0, 0, 10, 99 });
+    yes(a.x1 == 0 && a.x2 == 10 && a.y1 == 16 && a.y2 == 83, "only the emptied axis falls back to the whole box");
+    drag_box_t none = { 5, 5, 4, 4 };
+    yes(coord_at(none, 9, 9, DRAG_X) == 50 && coord_at(none, 9, 9, DRAG_Y) == 50 && coord_at(none, 9, 9, DRAG_RADIUS) == 0, "a box empty on both axes is all centre");
+}
+
 static void vertical(void)
 {
     chk(drag_vertical_travel(270, 100, 120, 240), 170, "a knob's travel is capped by the room from its far edge: 170 of 240 px");
@@ -465,6 +501,7 @@ int main(int nargs, const char *argv[])
     weight();
     inside();
     vertical();
+    narrow_fader();
     blend();
     /* every argument is a display height in px, a shipped board's (test_drag_boards.py passes them) */
     for (int i = 1; i < nargs; i++) {
