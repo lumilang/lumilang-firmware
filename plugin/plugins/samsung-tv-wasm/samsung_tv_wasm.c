@@ -388,6 +388,28 @@ static void hex_of(const uint8_t *b, size_t n, char *out)
     out[n * 2] = 0;
 }
 
+/* An IPv4 dotted quad or an RFC 1123 hostname, nothing else: the ip is
+ * packed into tv_begin's '|'-separated cfg and spliced into URLs, so any
+ * other byte would be read there as syntax. */
+static bool host_ok(const char *h)
+{
+    static const char LABEL[] = "abcdefghijklmnopqrstuvwxyz"
+                                "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
+    bool digits = true, octet_bad = false;
+    for (int labels = 1;; labels++) {
+        size_t n = strspn(h, LABEL);
+        if (n == 0 || n > 63 || h[0] == '-' || h[n - 1] == '-') {
+            return false;
+        }
+        digits = digits && strspn(h, "0123456789") == n;
+        octet_bad = octet_bad || n > 3 || (n == 3 && strncmp(h, "255", 3) > 0);
+        if (h[n] != '.') {
+            return !h[n] && (!digits || (labels == 4 && !octet_bad));
+        }
+        h += n + 1;
+    }
+}
+
 /* "ip|token|pin-hex|chan|pairing" - what the module needs to know before it
  * opens anything. `ip` is a copy the caller took under cap_control's critical
  * section, not s_ip: a verb landing on the console task mid-format would
@@ -695,20 +717,41 @@ static void drive(void)
 
 /* Take the one command slot, or refuse. One command at a time, and tick() has
  * not necessarily drained the last one yet: overwriting s_want would silently
- * lose a command this plugin had already said @@OK to. The three verbs added
- * with `https` carry no string argument, so this is the whole of what they
- * need - TVW OPEN and TVW KEY still write their own buffer inside the same
- * critical section and so keep their own copy of this shape. */
-static bool claim(job_t job, int slot)
+ * lose a command this plugin had already said @@OK to. `into` (s_ip, s_key) is
+ * written inside the same critical section tick() reads it under. */
+static bool claim_text(job_t job, int slot, const char *text, char *into,
+                       size_t cap)
 {
     cap_control_critical_enter();
     bool busy = s_running != JOB_NONE || s_want != JOB_NONE;
     if (!busy) {
+        if (into) {
+            snprintf(into, cap, "%s", text);
+        }
         s_slot = slot;
         s_want = job;
     }
     cap_control_critical_exit();
     return !busy;
+}
+
+static bool claim(job_t job, int slot)
+{
+    return claim_text(job, slot, NULL, NULL, 0);
+}
+
+/* @req PLG-52 */
+static void open_verb(const char *rest)
+{
+    char extra, host[sizeof s_ip];
+    if (sscanf(rest, "%47s %c", host, &extra) != 1 || !host_ok(host)) {
+        printf("@@ERR samsung-tv-wasm: TVW OPEN takes one IPv4 address or "
+               "hostname\n");
+        return;
+    }
+    printf(claim_text(JOB_CHANNEL, 0, host, s_ip, sizeof s_ip)
+           ? "@@OK samsung-tv-wasm: opening the channel\n"
+           : "@@ERR samsung-tv-wasm: busy - one command at a time\n");
 }
 
 /* The three verbs `https` added, out of on_verb()'s chain: with them inline
@@ -774,29 +817,12 @@ static bool on_verb(const char *line)
                "\"busy\":%s}\n",
                safe, s_cred.token[0] ? "true" : "false", s_chan,
                s_running != JOB_NONE ? "true" : "false");
-    } else if (sscanf(line, "TVW OPEN %47s", arg) == 1) {
-        cap_control_critical_enter();
-        /* One command at a time, and tick() has not necessarily drained the
-         * last one yet: overwriting s_want here would silently lose it
-         * rather than run it. */
-        bool busy = s_running != JOB_NONE || s_want != JOB_NONE;
-        if (!busy) {
-            snprintf(s_ip, sizeof s_ip, "%s", arg);
-            s_want = JOB_CHANNEL;
-        }
-        cap_control_critical_exit();
-        printf(busy ? "@@ERR samsung-tv-wasm: busy - one command at a time\n"
-                    : "@@OK samsung-tv-wasm: opening the channel\n");
+    } else if (!strncmp(line, "TVW OPEN ", 9)) {
+        open_verb(line + 9);
     } else if (sscanf(line, "TVW KEY %47s", arg) == 1) {
-        cap_control_critical_enter();
-        bool busy = s_running != JOB_NONE || s_want != JOB_NONE;
-        if (!busy) {
-            snprintf(s_key, sizeof s_key, "%s", arg);
-            s_want = JOB_KEY;
-        }
-        cap_control_critical_exit();
-        printf(busy ? "@@ERR samsung-tv-wasm: busy - one command at a time\n"
-                    : "@@OK samsung-tv-wasm: sending the key\n");
+        printf(claim_text(JOB_KEY, 0, arg, s_key, sizeof s_key)
+               ? "@@OK samsung-tv-wasm: sending the key\n"
+               : "@@ERR samsung-tv-wasm: busy - one command at a time\n");
     } else if (on_https_verb(line)) {
         /* handled there; see its own comment for why it is not inline */
     } else {
