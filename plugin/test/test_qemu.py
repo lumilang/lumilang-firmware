@@ -129,22 +129,10 @@ CASES = {
         "absent": ["sonos_title", "clock_time"],
         "pixels": [(4, 4, "#181008")],
     },
-    # The path: calculator-wasm composed alongside the same five real
-    # PANEL_SET members it ships with (build.yml, store.json's `shipped` set)
-    # rather than alone the way `calcwasm` above proves it - @req PLG-68's
-    # whole point, and the thing that had never been booted before it.
-    # launcher is `home`, so calculator-wasm is reached by tapping its tile
-    # (`open_calculator-wasm`) rather than booting straight onto it, the same
-    # as a person opening it from the real home screen would.
-    #
-    # `k2` then `k3` rather than a full sum: issue #555 is that NO operator,
-    # `=` or `C` key dispatches its tap at all, on native `calculator` too
-    # (confirmed the same session this case was written) - a pre-existing,
-    # shared-renderer defect this entry does not claim to have fixed. Two
-    # digit taps still prove what PLG-68 is about: the module opens under
-    # WAMR (@@WASMOPEN), and calc_readout answers a tap through the whole
-    # chain - LumiLang, the control channel, cap_wasm, the module, and back -
-    # the same way native calculator's own widget does.
+    # calculator-wasm with the five real PANEL_SET members it ships with
+    # (build.yml, store.json's `shipped` set), opened from its launcher tile
+    # (@req PLG-68). A whole sum: `+` and `=` sit half below calc_keys' edge
+    # here, and read "23" while `espsim click` tapped their hidden centre (#555).
     "shipwasm": {
         "set": ["launcher", "plugin-manager", "calculator-wasm", "clock-faces",
                 "mqtt-link", "samsung-tv"],
@@ -153,11 +141,11 @@ CASES = {
         "absent": ["calc_readout"],
         "pixels": [(4, 4, "#181008")],
         "then": {
-            "clicks": ["open_calculator-wasm", "k2", "k3"],
+            "clicks": ["open_calculator-wasm", "k2", "kadd", "k3", "keq"],
             "serial": [r'@@WASMOPEN'],
             "widgets": ["calc_readout"],
             "absent": ["home_title"],
-            "texts": {"calc_readout": "23"},
+            "texts": {"calc_readout": "5"},
         },
     },
     # The first WASM-hosted plugin that reads a capability. `time` reaches
@@ -1105,15 +1093,6 @@ def plugreq_tap_ask(device):
     if not any(w.get("name") == button for w in tree()):
         return None, (f"no {button} on plugin-manager's screen "
                       f"(pm_* widgets present: {pm_widgets()!r})")
-
-    # Scroll it into view before tapping it, because it genuinely is not in
-    # view: a board holding several plugins is a list longer than a 320x240
-    # panel, and `espsim click` taps the coordinates the tree reports whether
-    # or not anything is drawn there. Seen for real - the first row tapped
-    # fine, the second reported @@OK TAP with no @@FEV after it, which is
-    # exactly what a tap into empty space looks like.
-    espsim(f"send \"SCROLLTO {button}\"")
-    time.sleep(1.0)
 
     watcher, topic = watch_requests(device)
     try:

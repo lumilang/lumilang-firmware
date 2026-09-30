@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # @req LAB-22
-"""espsim click taps where LVGL can hit: sonos-remote's tree at aa9ff8ac (#562),
-btn_play overflowing its column, whose centre no finger reaches.
+"""espsim click scrolls the widget into view (#555), then taps where LVGL can hit:
+sonos-remote's tree at aa9ff8ac (#562), btn_play overflowing its column.
 
     python3 panel/test/test_espsim_aim.py
 """
@@ -26,17 +26,19 @@ TREE = [node("", 0, 0, 0, 320, 240), node("", 1, 26, 26, 268, 188),
 
 
 def click(name):
-    """The TAP cmd_click sends for `name`, or None when it refuses."""
+    """The TAP cmd_click sends for `name` after its SCROLLTO, or None when it refuses."""
     sent = []
     espsim.fetch_tree = lambda: TREE
     espsim.send = sent.append
     espsim.log_size = lambda: 0
-    espsim.wait_for = lambda *_a, **_k: "@@TAPEND"
+    espsim.wait_for = lambda *_a, **_k: "@@SCROLLTO {} @@TAPEND"
     try:
         espsim.cmd_click(type("A", (), {"name": name})())
     except SystemExit:
         return None
-    return tuple(int(v) for v in sent[0].split()[1:])
+    if sent[:1] != [f"SCROLLTO {name}"]:
+        return ("no SCROLLTO first", sent)
+    return tuple(int(v) for v in sent[-1].split()[1:])
 
 
 def inside(pt, n):
@@ -45,8 +47,8 @@ def inside(pt, n):
 
 PT = click("btn_play")
 FAILS = []
-if PT is None or not all(inside(PT, n) for n in TREE[:5]):
-    FAILS.append(f"btn_play: tapped {PT}, outside what LVGL can hit (y 189..210)")
+if PT is None or isinstance(PT[0], str) or not all(inside(PT, n) for n in TREE[:5]):
+    FAILS.append(f"btn_play: tapped {PT}, outside what LVGL can hit (y 189..210), or not scrolled into view first")
 if click("gone") is not None:
     FAILS.append("gone: wholly clipped, yet click tapped it")
 print("".join(f"FAIL {f}\n" for f in FAILS) + ("FAILED" if FAILS else "ok") + ": espsim click aim, 2 checks")
