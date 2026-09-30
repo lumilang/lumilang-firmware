@@ -7,6 +7,7 @@ software. Code carries `@req <ID>` markers back to it:
 
     /* @req ID */                     one function or declaration
     /* @req ID begin */ ... /* @req end */    an explicit region
+    <!-- @req ID -->                  in Markdown, the only form counted there
 
 Two directions matter, and the second is the one that is usually missing:
 
@@ -73,52 +74,13 @@ SCAN_DIRS = ["panel/main", "panel", "plugin",
              "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android",
              "benchmarks", "k8s/ci-runners", "k8s/home-assistant", "docs",
              ".githooks", "lumilang-tools", ".github/actions", "lumilang-ha"]
-# lumilang-ha/ is the ha project's code; CI checks every submodule out, so its markers trace here (#1188).
-# lumilang-tools/ is the @LumiLang/* packages: lumilangcheck and the language server, moved, markers and all (WEB-15).
-
-# .githooks is the same case again: the pre-push hook is a gate, not prose
-# about one - PLAB-27's claim that the gate refuses to run in part is carried
-# by that file and nowhere else, so a marker there has to be visible to the
-# check that grades whether the claim is traced.
-
-# docs/ is the same case as .claude/skills once more: the documentation site
-# is not prose about the renderer, it is a second consumer of it, and WEB-7's
-# claim that one WASI host serves both browser pages is carried by that
-# site's own alias. Outside the scan that marker reads as a trace to a person
-# and as nothing to the check.
-
-# .claude/skills is here for the same reason k8s/esp32-lab is: a skill is not
-# documentation about the code, it is the procedure the code is built by, and
-# the plugin skill's redact.py and compare.py implement PLAB-7's recording,
-# PLAB-9's mock and BIZ-4's redaction as much as any .c does. They carried
-# @req markers into a directory the scan never opened, which reads as
-# "requirement satisfied" to a person and as nothing at all to the check.
-# android/ is here for the same reason again: it compiles panel/main's own
-# sources against Bionic, so a requirement it satisfies is satisfied by code
-# in this tree, not by a description of it.
-# k8s/esp32-lab/ is where the esp32-lab project's code actually lives - the
-# registry has said so all along - but it sat outside the scan, so a
-# requirement whose implementation is a manifest could never be traced to it.
-# k8s/ci-runners/ is here for the same reason once more: the manifest that
-# puts the runners in the cluster is the mechanism CI-4 (and, until CI-8 was
-# retired, CI-8) describes, not a note about it, and outside the scan its
-# markers read as traced to a person and as nothing here.
-# benchmarks/ is here for the same reason once more, and it is the clearest
-# case of it: a benchmark record is not documentation about a measurement, it
-# is the measurement - the artefact MEA-1 requires to exist, and the thing a
-# requirement's figure is supposed to point at. Left outside the scan its
-# markers were invisible and MEA-1 could only ever trace to the checker, never
-# to a record the checker passed.
-# .js is here for one reason: the flashing page is the only capability in
-# this tree whose implementation is a string constant and whose test is a
-# JavaScript file, and leaving both outside the trace meant WEB-2 pointed
-# at the generator and at nothing that checks it.
-# .inc is here because panel/main/lumilang.c is an amalgamation: its domain parts
-# are lumilang_*.inc, #included by lumilang.c and compiled only as part of it, and
-# they carry 104 of this register's markers. On the extension rule alone every
-# one of those would have gone invisible the day lumilang.c was split, and `check`
-# would have gone on saying ok with twenty entries quietly untraced.
-SCAN_EXT = {".c", ".h", ".inc", ".py", ".sh", ".yml", ".js", ".mjs", ".ts", ".tsx"}
+# Each root and extension holds code, not prose about it (a hook, skill, manifest, benchmark
+# record, lumilang_*.inc, sdkconfig fragment): a marker outside the scan reads as traced and counts nothing.
+# In .md only an HTML comment is a marker (MD_MARKER); prose there names ids freely (#436).
+SCAN_EXT = {".c", ".h", ".inc", ".py", ".sh", ".yml", ".js", ".mjs", ".ts", ".tsx",
+            ".csv", ".md"}
+# Names whose suffix is a variant, not a type: sdkconfig.defaults.esp32s3.
+SCAN_STEMS = {"sdkconfig"}
 # Sources no lab compiles. panel/main/CMakeLists.txt swaps panel_display.c out
 # under PANEL_SIM, so the only tier that runs it is a board. A `done` traced
 # here with no `glass:` line has been read and built and not observed; `check`
@@ -152,6 +114,8 @@ def scannable(f):
     never to labctl."""
     if "node_modules" in f.parts or not f.is_file():
         return False      # an installed package's text is not this tree's code
+    if f.name.partition(".")[0] in SCAN_STEMS:
+        return True
     if f.suffix:
         return f.suffix in SCAN_EXT
     try:
@@ -192,7 +156,8 @@ RELEASES = ("blocks", "reconsider")
 # implied by an empty field, because binding everything is a claim.
 ALL = "all"
 
-MARK_ONE = re.compile(r"@req\s+([A-Z]+-?\d*)\s*(?:\*/|$|#)")
+MARK_ONE = re.compile(r"@req\s+([A-Z]+-?\d*)\s*(?:\*/|-->|$|#)")
+MD_MARKER = re.compile(r"<!--\s*@req\b")
 MARK_BEGIN = re.compile(r"@req\s+([A-Z]+-?\d*)\s+begin")
 MARK_END = re.compile(r"@req\s+end")
 
@@ -752,43 +717,51 @@ def unscanned_faults():
             for p in unscanned_code_paths(v.get("code"))]
 
 
+def file_markers(f):
+    """One file's markers -> [(req_id, line, kind, text)]."""
+    lines = f.read_text(errors="replace").splitlines()
+    md = f.suffix == ".md"
+    out, open_at = [], None
+    for n, line in ((n, x) for n, x in enumerate(lines, 1) if not md or MD_MARKER.search(x)):
+        if MARK_END.search(line) and open_at:
+            rid, start = open_at
+            out.append((rid, start, "region", f"lines {start}-{n}"))
+            open_at = None
+            continue
+        mb = MARK_BEGIN.search(line)
+        if mb:
+            open_at = (mb.group(1), n)
+            continue
+        mo = MARK_ONE.search(line)
+        if mo:
+            # Skip stacked @req lines, or `impact` quotes another requirement's marker as this one's code.
+            ctx = next((l.strip() for l in lines[n:n + 5]
+                        if l.strip() and "@req" not in l), "")
+            out.append((mo.group(1), n, "point", ctx[:64]))
+    if open_at:
+        print(f"warning: unterminated @req {open_at[0]} region in "
+              f"{f}:{open_at[1]}", file=sys.stderr)
+    return out
+
+
+def code_markers(f, loaded):
+    """file_markers(f) for a file the trace opens, else []."""
+    if not scannable(f):
+        return []
+    r = f.resolve()
+    if r == Path(__file__).resolve() or r in loaded:
+        return []         # the scanner's own examples and a child register file are not code
+    return file_markers(f)
+
+
 def scan_code():
     """Every @req marker in the tree -> {req_id: [(path, line, kind, text)]}"""
     hits = {}
     loaded = {p.resolve() for p in LOADED}
     for base in scan_roots():
         for f in sorted(base.rglob("*")):
-            if not scannable(f):
-                continue
-            if f.resolve() == Path(__file__).resolve():
-                continue          # the scanner must not trace its own examples
-            if f.resolve() in loaded:
-                continue          # a child register file is not code
-            lines = f.read_text(errors="replace").splitlines()
-            open_at = None
-            for n, line in enumerate(lines, 1):
-                if MARK_END.search(line) and open_at:
-                    rid, start = open_at
-                    hits.setdefault(rid, []).append(
-                        (f.relative_to(ROOT), start, "region", f"lines {start}-{n}"))
-                    open_at = None
-                    continue
-                mb = MARK_BEGIN.search(line)
-                if mb:
-                    open_at = (mb.group(1), n)
-                    continue
-                mo = MARK_ONE.search(line)
-                if mo:
-                    # Skip over any further markers: stacked @req lines used to
-                    # quote each other as "the code this requirement put here",
-                    # which made `impact` name the wrong requirement's line.
-                    ctx = next((l.strip() for l in lines[n:n + 5]
-                                if l.strip() and "@req" not in l), "")
-                    hits.setdefault(mo.group(1), []).append(
-                        (f.relative_to(ROOT), n, "point", ctx[:64]))
-            if open_at:
-                print(f"warning: unterminated @req {open_at[0]} region in "
-                      f"{f.relative_to(ROOT)}:{open_at[1]}", file=sys.stderr)
+            for rid, n, kind, text in code_markers(f, loaded):
+                hits.setdefault(rid, []).append((f.relative_to(ROOT), n, kind, text))
     return hits
 
 
@@ -811,15 +784,7 @@ def stray_markers():
     for rel in r.stdout.splitlines():
         if not rel or rel.startswith(scanned) or rel == "requirements.yml":
             continue
-        f = ROOT / rel
-        if f.resolve() in loaded:
-            continue
-        if not scannable(f):
-            continue
-        for n, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
-            m = MARK_ONE.search(line) or MARK_BEGIN.search(line)
-            if m:
-                out.append((rel, n, m.group(1)))
+        out += [(rel, n, rid) for rid, n, _k, _t in code_markers(ROOT / rel, loaded)]
     return out
 
 

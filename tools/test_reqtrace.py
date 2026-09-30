@@ -420,6 +420,27 @@ def test_unscanned_code_paths():
     ok(reqtrace.unscanned_code_paths(None) == [], "no code: is not a crash")
 
 
+def test_scan_reaches_config_and_markdown():
+    """#436: .csv, sdkconfig.* fragments and Markdown carried markers nothing
+    opened; in Markdown only an HTML comment is a marker, prose naming an id is not."""
+    d, m = tree(), "@" + "req"  # split, or the real scan reads these fixtures as markers
+    files = {
+        "partitions.esp32-4mb.csv": f"# {m} T-1\nnvs, data, nvs, , 0x6000,\n",
+        "sdkconfig.defaults.esp32s3": f"# {m} T-2\nCONFIG_X=y\n",
+        "README.md": f"# Title\n<!-- {m} T-3 -->\nProse naming it: {m} T-4\n"
+                     f"<!-- {m} T-5 begin -->\nbody\n<!-- {m} end -->\n",
+    }
+    for name, text in files.items():
+        (d / name).write_text(text)
+        ok(reqtrace.scannable(d / name), f"{name} is opened by the scan")
+    found = {name: [x[:3] for x in reqtrace.file_markers(d / name)]
+             for name in files}
+    ok(found["partitions.esp32-4mb.csv"] == [("T-1", 1, "point")], f"csv: {found}")
+    ok(found["sdkconfig.defaults.esp32s3"] == [("T-2", 1, "point")], f"sdkconfig: {found}")
+    ok(found["README.md"] == [("T-3", 2, "point"), ("T-5", 4, "region")],
+       f"md: comment markers only, prose ignored: {found}")
+
+
 def main():
     test_split_and_prove()
     test_include_cycle_and_faults()
@@ -431,6 +452,7 @@ def main():
     test_lessons()
     test_dangling_references_handles_a_list_superseded_by()
     test_unscanned_code_paths()
+    test_scan_reaches_config_and_markdown()
     print(f"ok — {checks} checks")
 
 

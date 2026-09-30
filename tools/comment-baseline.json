@@ -6162,12 +6162,6 @@
    "lines": 21,
    "words": 250
   },
-  "tools/reqtrace.py::851855b622": {
-   "file": "tools/reqtrace.py",
-   "line": 90,
-   "lines": 31,
-   "words": 407
-  },
   "tools/reqtrace.py::cbd08a622a": {
    "file": "tools/reqtrace.py",
    "line": 982,
