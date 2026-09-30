@@ -1,0 +1,26 @@
+{
+  "audio_mixer": {
+    "idle_ir_per_s": 5897095,
+    "sweep_ir_per_s": 21897216
+  },
+  "audio_mixer-rest": {
+    "idle_ir_per_s": 1578751,
+    "sweep_ir_per_s": 1578751
+  },
+  "mixer": {
+    "idle_ir_per_s": 2238356,
+    "sweep_ir_per_s": 3280975
+  },
+  "mixer-rest": {
+    "idle_ir_per_s": 490029,
+    "sweep_ir_per_s": 490029
+  },
+  "sunburst": {
+    "idle_ir_per_s": 239850,
+    "sweep_ir_per_s": 132474937
+  },
+  "sunburst-tri": {
+    "idle_ir_per_s": 239850,
+    "sweep_ir_per_s": 103392766
+  }
+}

@@ -32,8 +32,8 @@ MUTATIONS = [
     ("`.key` reads the item's", [
         (SC, "    return !verb && (local || (*n && **p == '.')) ? 0 : s;", "    return !verb && local ? 0 : s;")]),
     ("a group's names are local only in its own scope", [
-        (HDR, "    return shapes_scope_of(c->shapes) == LUMIS_INDEX(s) && !(c->group_own && plen);",
-              "    return (shapes_scope_of(c->shapes) == LUMIS_INDEX(s) || 1) && !(c->group_own && plen);")]),
+        (HDR, "    if (!c->shapes || shapes_scope_of(c->shapes) != LUMIS_INDEX(s)) return false;",
+              "    if (!c->shapes || (shapes_scope_of(c->shapes) != LUMIS_INDEX(s) && 0)) return false;")]),
     ("a key takes its scope's prefix", [
         (SC, "    LUMILANG_TRACE_READ(pre, plen, name, len);", "    LUMILANG_TRACE_READ(pre, plen, name, len);\n    plen = 0;")]),
     ("a key reads the device's own value before the server's", [
@@ -50,8 +50,8 @@ MUTATIONS = [
         (SC, "    if (o && lumiv_ok(v)) { *in = s[o].caller; *bare = s[o].bare; return v; }",
              "    if (o && lumiv_ok(v)) { *in = at; *bare = s[o].bare; return v; }")]),
     ("an expression's param name reads its value", [
-        (SC, "    if (depth >= LUMIS_EXPR_DEPTH || !lumis_expr_param(c->scopes, c->doc, s, name, len, &pv)) return false;",
-             "    if (1 || depth >= LUMIS_EXPR_DEPTH || !lumis_expr_param(c->scopes, c->doc, s, name, len, &pv)) return false;")]),
+        (SC, "    if (depth >= LUMIS_EXPR_DEPTH || !lumis_expr_param(c->scopes, c->doc, s, name, len, &pv, pm)) return false;",
+             "    if (1 || depth >= LUMIS_EXPR_DEPTH || !lumis_expr_param(c->scopes, c->doc, s, name, len, &pv, pm)) return false;")]),
     ("an unrolled copy counts its own `i` and `total`", [
         (SC, "    if (!s || t->s[s].sub < 0) return false;", "    if (1 || !s || t->s[s].sub < 0) return false;")]),
     ("an id in a copy ends `_<i>`", [

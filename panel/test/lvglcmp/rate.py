@@ -4,6 +4,8 @@ rests, as a share of the board's CPU.
 
     python3 panel/test/lvglcmp/rate.py [scenario ...] [--mhz 160] [--json]
     python3 panel/test/lvglcmp/rate.py --list
+    python3 panel/test/lvglcmp/rate.py --check [scenario ...]    # the guard: exit 1 past the baseline
+    python3 panel/test/lvglcmp/rate.py --update [scenario ...]   # write today's figures as the baseline
 
 Per scenario, two figures, each callgrind Ir inside lv_timer_handler() and
 lumilang_render() (the frames and the patch), minus host_render's flush_cb():
@@ -28,8 +30,16 @@ scenario's states are the example's own (tank-fill's levels and the blinds'
 positions are picked here); heatpump's three differ in more than values,
 so its sweep is a rebuild per state (lumilang_render dominates).
 
+--check holds each scenario named in rate_baseline.json (every one by default) to its
+committed sweep and idle Ir/s, plus SLACK (1 %): the figures are deterministic on one
+toolchain, and a document that costs more while it rests is what it exists to stop
+(UI-84, benchmarks/idle-cost.yml). Not in CI, which has no valgrind: a lab runs it.
+It never fails on a figure that fell; --update records it.
+
 Needs valgrind (the lab image has it) and builds the tier-2 `render` binary
 through plugin/host/harness.py on first use.
+
+@req UI-84
 """
 import argparse
 import json
@@ -48,6 +58,8 @@ from render_test_util import clock_faces_render_binary  # noqa: E402
 EX = ROOT / "lumilang" / "examples"
 SIZE = "480x320"
 IDLE_AFTER_MS = 3000
+BASELINE = Path(__file__).with_name("rate_baseline.json")
+SLACK = 0.01   # of a committed figure: another compiler's inlining, not a cost
 
 
 def _seq(name):
@@ -136,27 +148,68 @@ def measure(exe, name, mhz):
             "idle_pct": round(100 * idle / budget, 2)}
 
 
-def main():
+def check(results, base):
+    """Each figure in `results` (per scenario, measure()'s dicts) against `base`; the failures."""
+    bad = []
+    for r in results:
+        want = base.get(r["scenario"])
+        if want is None:
+            bad.append(f"{r['scenario']}: no baseline in {BASELINE.name} (--update writes one)")
+            continue
+        for key in ("sweep_ir_per_s", "idle_ir_per_s"):
+            if r[key] > want[key] * (1 + SLACK):
+                bad.append(f"{r['scenario']}: {key} {r[key]:,} is {100 * (r[key] / want[key] - 1):.1f} % over "
+                           f"the baseline {want[key]:,} (+{SLACK:.0%} allowed)")
+    return bad
+
+
+def _parser():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("scenario", nargs="*", help="default: every scenario (--list)")
     ap.add_argument("--mhz", type=float, default=160.0, help="the board's clock (default 160)")
     ap.add_argument("--json", action="store_true", help="one JSON object per line")
     ap.add_argument("--list", action="store_true", help="name the scenarios and exit")
+    ap.add_argument("--check", action="store_true", help="fail when a figure is over its baseline")
+    ap.add_argument("--update", action="store_true", help="write the figures as the baseline")
+    return ap
+
+
+def _measure_all(a, names):
+    exe = clock_faces_render_binary(ROOT, SIZE)
+    results = []
+    for n in names:
+        r = measure(exe, n, a.mhz)
+        results.append(r)
+        print(json.dumps(r) if a.json else
+              f"{n:13} sweep {r['sweep_pct']:6.2f}% ({r['sweep_ir_per_s']:,} Ir/s, "
+              f"{r['period_ms']} ms feed)  idle {r['idle_pct']:5.2f}% ({r['idle_ir_per_s']:,} Ir/s)")
+    return results
+
+
+def main():
+    ap = _parser()
     a = ap.parse_args()
     if a.list:
         print("\n".join(f"{n}  (period {v[1]} ms)" for n, v in SCENARIOS.items()))
         return 0
-    names = a.scenario or list(SCENARIOS)
+    base = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}
+    names = a.scenario or (list(base) if a.check else list(SCENARIOS))
     unknown = [n for n in names if n not in SCENARIOS]
     if unknown:
         ap.error(f"unknown scenario(s) {unknown}; --list names them")
-    exe = clock_faces_render_binary(ROOT, SIZE)
-    for n in names:
-        r = measure(exe, n, a.mhz)
-        print(json.dumps(r) if a.json else
-              f"{n:13} sweep {r['sweep_pct']:6.2f}% ({r['sweep_ir_per_s']:,} Ir/s, "
-              f"{r['period_ms']} ms feed)  idle {r['idle_pct']:5.2f}% ({r['idle_ir_per_s']:,} Ir/s)")
-    return 0
+    return _finish(a, _measure_all(a, names), base)
+
+
+def _finish(a, results, base):
+    """--update writes the figures as the baseline, --check compares them; the exit status."""
+    if a.update:
+        base.update({r["scenario"]: {k: r[k] for k in ("sweep_ir_per_s", "idle_ir_per_s")} for r in results})
+        BASELINE.write_text(json.dumps(base, indent=2, sort_keys=True) + "\n")
+        print(f"wrote {BASELINE.name}: {len(results)} scenario(s)")
+    bad = check(results, base) if a.check else []
+    if a.check:
+        print("\n".join(bad) if bad else f"rate: {len(results)} scenario(s) within the baseline")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":
