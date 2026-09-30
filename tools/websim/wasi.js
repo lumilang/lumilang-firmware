@@ -41,6 +41,9 @@ const OFLAGS_CREAT = 1, OFLAGS_DIRECTORY = 2, OFLAGS_EXCL = 4, OFLAGS_TRUNC = 8;
 
 const RIGHTS_ALL = 0xffffffffffffffffn;
 
+/* A module with no `lumilang_frame`: not resident-capable, unlike an instantiate that failed (memory). */
+export class NoFrameExport extends Error {}
+
 /* proc_exit has no return, so the only way out of `_start` is to unwind. */
 export class Exit extends Error {
     constructor(code) { super(`exit ${code}`); this.code = code; }
@@ -338,7 +341,7 @@ export async function resident(module, { env = [], files = new Map(), meter = nu
     });
     const instance = await instantiate(module, wasi, meter);
     if (typeof instance.exports.lumilang_frame !== "function")
-        throw new Error("this render.wasm has no lumilang_frame export");
+        throw new NoFrameExport("this render.wasm has no lumilang_frame export");
     instance.exports.__wasm_call_ctors?.();
 
     const self = {
