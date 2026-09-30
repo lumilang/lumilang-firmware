@@ -4,12 +4,14 @@
  * one, and its will is the board's. A frame is the RGBA a cold render's RGB
  * is, and only what changed: null when idle, the pressed area after a tap.
  * A new document goes into the live tree, so a scrolled list stays put.
+ * A server's theme reaches the renderer, survives a cold frame and clears.
  *
  *   node tools/websim/test_panel.js [render.wasm]
  *
  * @req WEB-17
  * @req HA-1
  * @req HA-2
+ * @req UI-61
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -22,7 +24,7 @@ const ROOT = resolve(HERE, "..", "..");
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
     console.log("usage: node tools/websim/test_panel.js [render.wasm]\n"
         + "Drives panel.js over a fake transport: announce, render report, one emit per tap (a checked one valued),\n"
-        + "a refused document reverted, and the last will published when the transport drops.");
+        + "a refused document reverted, a server's theme applied and cleared, and the last will published when the transport drops.");
     process.exit(0);
 }
 const wasm = resolve(process.argv[2]
@@ -81,7 +83,7 @@ check(boardKeys.length > 5 && JSON.stringify(Object.keys(ann))
     `announce keys are mqtt_link.c's, board left out, plus virtual (${Object.keys(ann).join(",")})`);
 check(JSON.stringify(ann.display) === JSON.stringify({ ...GEO, touch: true, color: "rgb565" })
     && ann.virtual === true && ann.id === "12345678" && ann.fw === "test+fw", "announce carries the chosen display and virtual: true");
-check(ann.caps.includes("mdi") && !ann.caps.includes("theme"), `caps are the build's, less dn/lumilang/theme (${ann.caps})`);
+check(ann.caps.includes("mdi") && ann.caps.includes("theme"), `caps are the build's, theme included (${ann.caps})`);
 
 t.send("lumilang/doc", DOC);
 t.send("lumilang/state", STATE);
@@ -163,6 +165,28 @@ t.take("lumilang/report");
 t.take("lumilang/emit");
 t.send("lumilang/patch", "[1]");
 check(JSON.parse(t.take("lumilang/report")[0]?.text ?? "{}").what === "patch", "a patch that is not an object is refused");
+
+/* @req UI-61 - dn/lumilang/theme goes to the renderer as lumilang_remote.c hands it to the core; what it did goes up retained. */
+const rgbOf = (f) => f && Buffer.from(f.rgb);
+t.send("lumilang/state", "");
+const plainRgb = rgbOf(await panel.frame(1000));   // cold, so the scroll above is gone
+t.send("lumilang/theme", JSON.stringify({ seed: "#03a9f4", mode: "dark", colors: { surface_1: "#1c1c1c", bg: "#111111" } }));
+const themedRgb = rgbOf(await panel.frame(33));
+const said = t.take("lumilang/theme");
+check(themedRgb !== null, "a theme redraws the glass");
+check(said.length === 1 && said[0].retain && !JSON.parse(said[0].text).error, `and what it did goes up retained (${said[0]?.text})`);
+t.send("lumilang/theme", `${"[".repeat(200)}${"]".repeat(200)}`);
+await panel.frame(33);
+const deep = t.take("lumilang/report").map((m) => JSON.parse(m.text));
+check(deep.length === 1 && deep[0].what === "theme" && t.take("lumilang/theme").length === 0, `a theme the renderer exits on is refused (${JSON.stringify(deep)})`);
+const rebootRgb = rgbOf(await panel.frame(1000));
+check(!!themedRgb && !!rebootRgb?.equals(themedRgb), "and the next instance boots on the last theme it took");
+t.send("lumilang/theme", "");
+const clearedRgb = rgbOf(await panel.frame(33));
+check(!!plainRgb && !!clearedRgb?.equals(plainRgb) && t.take("lumilang/theme").length === 1, "a cleared retain puts the panel's own theme back");
+t.send("lumilang/theme", "not json");
+check(JSON.parse(t.take("lumilang/report")[0]?.text ?? "{}").why === "parse" && await panel.frame(33) === null
+    && t.take("lumilang/theme").length === 0, "a theme that is not JSON is refused before the renderer sees it");
 
 check(boardWill === "offline" && t.will?.leaf === "status" && t.will.payload === boardWill && t.will.qos === 1 && t.will.retain,
     `the transport holds the board's will (${JSON.stringify(t.will)})`);

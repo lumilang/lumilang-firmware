@@ -29,9 +29,11 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     const { w, h, dpi, shape } = display;
     const announce = JSON.stringify({ v: 1, id, model: "wasm32", fw, lumilang: 1, remote: true,
         brightness: false, display: { w, h, dpi, shape, touch: true, color: "rgb565" },
-        caps: LUMILANG_CAPS.filter((c) => c !== "theme"), virtual: true });  // dn/lumilang/theme is not routed here
+        caps: LUMILANG_CAPS, virtual: true });
     const touches = [];
     let inst = null, doc = null, shown = null, docId = "", state = null, cold = true;
+    /* dn/lumilang/theme's text: the one the renderer took, and one it has not seen yet ("null" clears). @req UI-61 */
+    let theme = null, nextTheme = null;
     const say = (leaf, body, how = LIVE) => transport.publish(leaf, JSON.stringify(body), how);
 
     /* JSON that `ok` accepts, or undefined after the refusal glass reports. */
@@ -39,7 +41,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         let v;
         try { v = text ? JSON.parse(text) : null; } catch { v = undefined; }
         if (v === null || (v !== undefined && ok(v))) return v;
-        say("lumilang/report", { t: "refused", what, why: "syntax", bytes: enc.encode(text).length }, REPORT);
+        say("lumilang/report", { t: "refused", what, why: "parse", bytes: enc.encode(text).length }, REPORT);
         return undefined;
     }
 
@@ -64,7 +66,23 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             if (v === undefined) return;
             state = v;
             if (v === null) cold = true;
+        } else if (leaf === "lumilang/theme") {
+            const v = parsed("theme", text);
+            if (v === undefined) return;
+            nextTheme = v === null ? "null" : text;
         }
+    }
+
+    /* lumilang_remote.c's apply_theme(): what the renderer did goes up retained; one it exits on is refused, not kept for the next boot. */
+    function themed(out) {
+        const th = tagged(out.stdout, "THEME")[0];
+        if (th) {
+            theme = nextTheme === "null" ? null : nextTheme;
+            say("lumilang/theme", th.report, REPORT);
+        } else {
+            say("lumilang/report", { t: "refused", what: "theme", why: "render", bytes: enc.encode(nextTheme).length }, REPORT);
+        }
+        nextTheme = null;
     }
 
     function report(out) {
@@ -91,6 +109,21 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         }
     }
 
+    function command(ms, fresh, isNew) {
+        const args = ["--size", `${w}x${h}`, "--dpi", String(dpi), "--shape", shape, "--nav", "gesture",
+            "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--fb", "--tick", String(Math.round(ms)),
+            "--doc", "/doc.lumi.json"];
+        if (state) args.push("--state", JSON.stringify(state));
+        const sent = nextTheme ?? (fresh && theme);   // a new instance boots on the env theme
+        if (sent) args.push("--theme-msg", sent);
+        if (!fresh) {
+            args.push("--resume", ...(isNew ? [] : ["--same-doc"]));
+            const t = touches.shift();
+            if (t) args.push("--touch", `${Math.round(t.x)},${Math.round(t.y)},${t.down ? 1 : 0}`);
+        }
+        return args;
+    }
+
     /* `ms`: the tick of a cold frame, else the time since the last one (host_render.c's --resume).
      * Null when nothing changed; else the panel as RGBA in the module's memory, valid until the next
      * call, and the area drawn since the last frame: `ctx.putImageData(f.image, 0, 0, ...f.dirty)`. @req HA-1 */
@@ -100,18 +133,9 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             inst = await resident(module, { env });
             cold = true;
         }
-        const args = ["--size", `${w}x${h}`, "--dpi", String(dpi), "--shape", shape, "--nav", "gesture",
-            "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--fb", "--tick", String(Math.round(ms)),
-            "--doc", "/doc.lumi.json"];
-        if (state) args.push("--state", JSON.stringify(state));
         const fresh = cold, isNew = doc !== shown;
         if (fresh || isNew) inst.files.set("doc.lumi.json", doc);
-        if (!fresh) {
-            args.push("--resume", ...(isNew ? [] : ["--same-doc"]));
-            const t = touches.shift();
-            if (t) args.push("--touch", `${Math.round(t.x)},${Math.round(t.y)},${t.down ? 1 : 0}`);
-        }
-        inst.files.set("cmd", enc.encode(args.join("\0")));
+        inst.files.set("cmd", enc.encode(command(ms, fresh, isNew).join("\0")));
         let out;
         try {
             out = inst.call();
@@ -120,6 +144,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             throw e;
         }
         cold = false;
+        if (nextTheme) themed(out);
         if (isNew) report(out);   // a put-back document leaves the refusal standing
         emits(out.stdout);
         return out.code === 0 ? drawn() : null;
