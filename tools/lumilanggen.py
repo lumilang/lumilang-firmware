@@ -89,6 +89,7 @@ PATTERN_CLASS = {
     r"^[a-z][a-z0-9_.]{0,31}$":    "LUMIC_NAME",
     r"^\.?[a-z][a-z0-9_.]{0,31}$": "LUMIC_NAME",
     r"^[a-z][a-z0-9_]{0,23}$":     "LUMIC_NAME",
+    r"^[a-z0-9][a-z0-9:_.-]{0,63}$": "LUMIC_NAME",   # an icon's name (`icons.pushed`'s keys)
 }
 
 # ------------------------------------------------- reading a pattern as data
