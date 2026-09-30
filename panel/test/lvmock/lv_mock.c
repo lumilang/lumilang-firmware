@@ -860,6 +860,7 @@ uint32_t lv_obj_get_event_count(lv_obj_t *o) { return o ? o->n_ev : 0; }
 
 void lv_obj_get_content_coords(const lv_obj_t *o, lv_area_t *a) { lv_obj_get_coords(o, a); }
 lv_indev_t *lv_indev_active(void) { return NULL; }
+void lv_indev_wait_release(lv_indev_t *indev) { (void) indev; }
 lv_obj_t *lv_indev_get_scroll_obj(const lv_indev_t *d) { (void) d; return NULL; }
 void lv_indev_get_point(const lv_indev_t *d, lv_point_t *p) { (void) d; p->x = p->y = 0; }
 /* Run at once: nothing in the mock is mid-event when this is called. */

@@ -17,7 +17,7 @@
  * relative `travel` fader; a cyclic ring spun relative wraps and keeps its
  * children's taps below the slop; `on.drag` is throttled; a grey panel tracks nothing until release; `set` writes
  * local state on a tap, an expression `set` steps and clamps a value in the
- * tap's frame and the `emit` beside it reports it; an arc bound to a dragged key, eased or not, draws
+ * tap's frame and the `emit` beside it reports it; one press sends one gesture's commands, a drag's, a hold's or a tap's; an arc bound to a dragged key, eased or not, draws
  * the dragged value in the same frame and still eases a server change; a
  * component-instanced slider beside expression flags follows every move. @req UI-57 @req UI-68
  */
@@ -428,6 +428,51 @@ async function setAction() {
   check(after.w.shown.text === "3" && f.fev.length === 0, `a tap's set writes local state with no report (label ${after.w.shown.text})`);
 }
 
+/* One press, one gesture's commands: a drag that took the press silences its
+ * hold, and a hold that fired leaves no tap and no below-slop set behind. */
+async function owner() {
+  const track = (id, mode, on) => ({ ...SLIDER(), id, drag: { mode, x: { set: id, min: 0, max: 100, step: 1 } }, on, children: [] });
+  const cover = { drag_end: "cover.set", hold: "cover.toggle" };
+  const p = await panel(doc({ type: "col", padding: 20, gap: 10, children: [
+    track("rel", "relative", cover), track("abs", "absolute", cover), track("plain", "absolute", { drag_end: "plain.set" }),
+    { type: "row", gap: 20, children: [
+      { type: "box", id: "both", width: 60, height: 30, on: { tap: "both.tap", hold: "both.hold" } },
+      { type: "box", id: "taps", width: 60, height: 30, on: { tap: "taps.tap" } },
+      { type: "box", id: "sets", width: 60, height: 30, on: { tap: { set: { n: 2 } }, hold: { set: { n: 3 } } } },
+      { type: "label", id: "n", text: { $: "n" } }] }] }));
+  p.setState({ rel: 10, abs: 10, plain: 10, n: 1 });
+  const w = p.frame(1000, null, false).w;
+  const at = (box, pct) => `${Math.round(box.x + (box.w - 1) * pct / 100)},${Math.round(box.y + box.h / 2)}`;
+  /* A press at `from`%, `rest` ms still, a walk to `to`% in `steps` of 50 ms, `stay` ms there, a release: every report of it. */
+  const press = (box, from, to, rest, stay, steps = 4) => {
+    const out = [p.frame(50, `${at(box, from)},1`)];
+    for (let t = 0; t < rest; t += 100) out.push(p.frame(100, `${at(box, from)},1`));
+    for (let i = 1; to !== from && i <= steps; i++) out.push(p.frame(50, `${at(box, from + (to - from) * i / steps)},1`));
+    for (let t = 0; t < stay; t += 100) out.push(p.frame(100, `${at(box, to)},1`));
+    out.push(p.frame(50, `${at(box, to)},0`), p.frame(50));
+    return out.flatMap((f) => f.fev.map((r) => (r.value === undefined ? r.verb : `${r.verb}=${r.value}`))).join(" ");
+  };
+  const is = (got, want, what) => check(got === want, `${what} (${got || "nothing"}; want ${want})`);
+  is(press(w.rel, 25, 75, 0, 0, 12), "cover.set=52", "a relative drag still moving at the hold time is the drag's: no hold");
+  is(press(w.abs, 25, 75, 0, 0, 12), "cover.set=75", "an absolute drag still moving at the hold time is the drag's: no hold");
+  is(press(w.rel, 75, 25, 0, 0), "cover.set=15", "a fast relative drag reports its set alone");
+  is(press(w.rel, 25, 75, 0, 700), "cover.set=52", "a drag held still past the hold time stays the drag's: no hold");
+  is(press(w.abs, 25, 75, 0, 700), "cover.set=75", "an absolute drag held still past the hold time reports its set alone");
+  is(press(w.abs, 25, 25, 900, 0), "cover.toggle", "a hold on an absolute drag is the hold alone: no below-slop set");
+  is(press(w.abs, 40, 40, 0, 0), "cover.set=40", "and the tap after it sets the slider again");
+  is(press(w.rel, 25, 25, 900, 0), "cover.toggle", "a hold on a relative drag is the hold alone");
+  is(press(w.rel, 25, 75, 600, 0), "cover.toggle", "a hold that fired below the slop keeps the press: the travel after it reports nothing");
+  is(press(w.rel, 75, 25, 0, 0), "cover.set=15", "and moved nothing: the next drag starts from the same value");
+  is(press(w.plain, 25, 25, 900, 0), "plain.set=25", "a slider with no hold still takes a slow tap where it landed");
+  is(press(w.both, 50, 50, 600, 0), "both.hold", "a hold on a node with tap and hold is not also its tap");
+  is(press(w.both, 50, 50, 0, 0), "both.tap", "the tap after a hold is a tap");
+  is(press(w.taps, 50, 50, 600, 0), "taps.tap", "a slow tap on a node with no hold is still its tap");
+  press(w.sets, 50, 50, 600, 0);
+  is(p.frame(50).w.n.text, "3", "a hold's set is not overwritten by the tap's on release");
+  press(w.sets, 50, 50, 0, 0);
+  is(p.frame(50).w.n.text, "2", "and the tap's set writes on the next tap");
+}
+
 /* An arc's pixels, named by the value a fresh render draws them at. */
 const crop = (px, b) => {
   const rows = [];
@@ -502,6 +547,6 @@ async function instanced() {
 }
 
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, instanced, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
+for (const t of [slider, instanced, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);
