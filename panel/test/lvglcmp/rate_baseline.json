@@ -31,6 +31,18 @@
     "idle_ir_per_s": 248334,
     "sweep_ir_per_s": 248334
   },
+  "room_pixel-drag": {
+    "idle_ir_per_s": 267793,
+    "sweep_ir_per_s": 7291100
+  },
+  "room_pixel-rest": {
+    "idle_ir_per_s": 248334,
+    "sweep_ir_per_s": 248334
+  },
+  "room_pixel-tv": {
+    "idle_ir_per_s": 850305,
+    "sweep_ir_per_s": 983306
+  },
   "room_scene-drag": {
     "idle_ir_per_s": 249407,
     "sweep_ir_per_s": 5759909

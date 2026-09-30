@@ -95,6 +95,12 @@ def _rooms(*names):
     return {**drag, **{f"{n}-rest": (lambda n=n: [_room(n, 0)] * 3, 1000, n) for n in names}}
 
 
+def _pixel_room(**kw):
+    """room_pixel's all_off scene with `kw` over it: a dark room, only what a scenario moves."""
+    s = json.loads((EX / "room_pixel" / "room_pixel-all_off.state.json").read_text())
+    return dict(s, **kw)
+
+
 def _house(case=""):
     """energy_house's state for `case` (its noon without one), held: only `tick` moves the screen."""
     return [json.loads((EX / "energy_house" / f"energy_house{case}.state.json").read_text())] * 3
@@ -132,6 +138,10 @@ SCENARIOS = {
     "sonos_mixer-rest": (lambda: [_speakers(())] * 3, 1000, "sonos_mixer"),
     # each room: its blind dragged, the position written every frame, 80 to 20; and the lit room at rest
     **_rooms("room_scene", "room_iso"),
+    # A finger on the blind writes its key every frame or two: 100 ms apart it is a drag, not the server's glide.
+    "room_pixel-drag": (lambda: [_pixel_room(**{"blind.position": v}) for v in (20, 60, 90)], 100, "room_pixel"),
+    "room_pixel-tv": (lambda: [_pixel_room(**{"tv.playing": 1})] * 3, 1000, "room_pixel"),
+    "room_pixel-rest": (lambda: [_pixel_room()] * 3, 1000, "room_pixel"),
 }
 
 

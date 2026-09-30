@@ -273,6 +273,13 @@
   "example-room_iso/lumilang/ram_doc_peak": 41124,
   "example-room_iso/lumilang/ram_live": 72521,
   "example-room_iso/lumilang/ram_peak": 73145,
+  "example-room_pixel/lumilang/ir": 11927880,
+  "example-room_pixel/lumilang/pool_max": 21344,
+  "example-room_pixel/lumilang/pool_used": 20880,
+  "example-room_pixel/lumilang/ram_doc_live": 38264,
+  "example-room_pixel/lumilang/ram_doc_peak": 38744,
+  "example-room_pixel/lumilang/ram_live": 68186,
+  "example-room_pixel/lumilang/ram_peak": 68666,
   "example-room_scene/lumilang/ir": 5303800,
   "example-room_scene/lumilang/pool_max": 15456,
   "example-room_scene/lumilang/pool_used": 13168,
@@ -546,6 +553,6 @@
   "shipped-remote/lumilang/ram_live": 11880,
   "shipped-remote/lumilang/ram_peak": 13111
  },
- "taken": "2026-09-30T13:07:47Z",
+ "taken": "2026-09-30T20:02:32Z",
  "tier": "host x86-64, real LVGL at the target's CONFIG_LV_* block (96 KB pool, LV_COLOR_DEPTH 16), -Os"
 }
