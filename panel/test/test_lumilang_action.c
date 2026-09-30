@@ -803,6 +803,31 @@ static void a_route_takes_its_points_from_the_layout(void)
     ok_eq(lumilang_route_refresh(), 0, "and that route is dropped, not drawn");
 }
 
+/* Whether the trace holds "<what> #<serial of id> <rest>". */
+static bool traced(const char *what, const char *id, const char *rest)
+{
+    char want[48];
+    snprintf(want, sizeof want, "%s #%d %s", what, lvmock_serial(by_id(probe, id)), rest);
+    return lvmock_find_prefix(want, 0) != -1;
+}
+
+/* @req UI-37 @req UI-16 - a connector takes no grid cell either: listed first
+ * in a two-column row, it leaves both boxes on one row, in cells 0 and 1. */
+static void a_route_takes_no_grid_cell(void)
+{
+    const char *doc =
+        "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"id\":\"g\",\"columns\":2,\"children\":["
+        "{\"type\":\"line\",\"route\":{\"from\":\"a\",\"to\":\"b\"},\"id\":\"ab\"},"
+        "{\"type\":\"box\",\"id\":\"a\",\"height\":20},{\"type\":\"box\",\"id\":\"b\",\"height\":20}]}}";
+    world();
+    esp_err_t built = render(doc, NULL);
+    ok_eq(built, ESP_OK, "a route in a grid renders");
+    ok(traced("grid", "g", "rows 1"), "the grid has one row, not two");
+    ok(traced("cell", "a", "0,0"), "the first box takes the first cell");
+    ok(traced("cell", "b", "1,0"), "the second box takes the second cell, on the same row");
+    ok(!traced("cell", "ab", ""), "the connector is given no cell");
+}
+
 /* @req UI-37 - the router flattens a curve into LUMILANG_ROUTE_CURVE_SEGMENTS
  * chords whatever the rail's size; route_take() thins them to the ones the
  * stroke can tell apart. THE ASSERTION THAT MATTERS IS THE SEGMENT COUNT:
@@ -1005,6 +1030,7 @@ int main(void)
     the_verbs_a_widget_carries();
     flow_dots_are_spaced_by_length();
     a_route_takes_its_points_from_the_layout();
+    a_route_takes_no_grid_cell();
     a_route_is_simplified_to_its_own_stroke();
     a_trend_keeps_the_readings_and_draws_them();
     a_change_carries_its_value();

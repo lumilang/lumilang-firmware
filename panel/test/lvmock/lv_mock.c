@@ -553,9 +553,14 @@ void lv_obj_set_flex_align(lv_obj_t *o, lv_flex_align_t m, lv_flex_align_t c, lv
 void lv_obj_set_flex_grow(lv_obj_t *o, uint8_t g) { (void) o; (void) g; }
 void lv_obj_set_grid_cell(lv_obj_t *o, lv_grid_align_t xa, int32_t col, int32_t colspan,
                           lv_grid_align_t ya, int32_t row, int32_t rowspan)
-{ (void) o; (void) xa; (void) col; (void) colspan; (void) ya; (void) row; (void) rowspan; }
+{ (void) xa; (void) colspan; (void) ya; (void) rowspan; trace("cell #%d %d,%d", o->serial, (int) col, (int) row); }
 void lv_obj_set_grid_dsc_array(lv_obj_t *o, const int32_t *c, const int32_t *r)
-{ (void) o; (void) c; (void) r; }
+{
+    int rows = 0;
+    while (r && r[rows] != LV_GRID_TEMPLATE_LAST) rows++;
+    (void) c;
+    trace("grid #%d rows %d", o->serial, rows);
+}
 void lv_obj_set_style_grid_column_dsc_array(lv_obj_t *o, const int32_t *c, lv_style_selector_t s)
 { (void) o; (void) c; (void) s; }
 

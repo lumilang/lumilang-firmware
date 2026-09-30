@@ -118,11 +118,11 @@ int  lvmock_mem_calls(void);
  *   "load #2"         lv_screen_load
  *   "layout #2"       lv_obj_update_layout
  *   "monitor"         lv_mem_monitor
+ *   "cell #4 1,0"     lv_obj_set_grid_cell, column then row
+ *   "grid #2 rows 1"  lv_obj_set_grid_dsc_array, its row track count
  *
- * A test asserts on positions, not on the whole string: lvmock_find(s, from)
- * is the index of the first line equal to `s` at or after `from`, or -1, so
- * an ordering assertion reads as
- * `ok(lvmock_find("load #2", 0) < lvmock_find("delete #1", 0), ...)`.
+ * lvmock_find(s, from): the index of the first line equal to `s` at or after
+ * `from`, or -1; an ordering assertion compares two of them.
  */
 int         lvmock_find(const char *line, int from);
 /* The first line STARTING with `prefix` at or after `from`, or -1. This is
