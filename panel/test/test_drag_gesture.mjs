@@ -251,6 +251,25 @@ async function knobEmptyBox() {
   p.frame(50, at(270, 0));
 }
 
+/* A small knob with a 2 mm grab pad (audio_mixer's): a finger circling on the pad's edge turns it its way and turns back when it reverses; the height never fights it. */
+async function knobGrabPad() {
+  const k = { type: "box", id: "k", width: "12mm", height: "12mm", padding: 0,
+    drag: { mode: "relative", zone: { pad: "2mm", ring: { inner: "3.5mm" } }, angle: { set: "v", min: -12, max: 12, step: 0.01, min_angle: 120, max_angle: 60 } },
+    on: { drag_end: "v.set" }, children: [{ type: "label", id: "t", text: { $: "v" }, at: [50, 50] }] };
+  const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
+  p.setState({ v: 0 });
+  const b = p.frame(1000, null, false).w.k;
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, rad = b.w / 2 + 11;
+  const at = (deg) => `${Math.round(cx + rad * Math.cos(deg * Math.PI / 180))},${Math.round(cy + rad * Math.sin(deg * Math.PI / 180))},1`;
+  const read = (deg) => Number(p.frame(50, at(deg)).w.t.text);
+  const path = (from, to) => Array.from({ length: Math.abs(to - from) / 10 }, (_, i) => read(from + Math.sign(to - from) * 10 * (i + 1)));
+  read(0);
+  const there = path(0, -150), back = path(-150, -60);
+  const steady = (a, sign, from) => a.every((v, i) => sign * (v - (i ? a[i - 1] : from)) >= 0);
+  check(steady(there, -1, 0) && there[there.length - 1] < -4, `turned counter-clockwise on the pad's edge the value only falls (${there})`);
+  check(steady(back, 1, there[there.length - 1]) && back[back.length - 1] > there[there.length - 1] + 2, `and turned back from the middle it only rises again (${back})`);
+}
+
 /* A relative knob driven through its centre: held inside, re-anchored out. */
 async function relKnob() {
   const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
@@ -483,6 +502,6 @@ async function instanced() {
 }
 
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, instanced, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobBeside, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
+for (const t of [slider, instanced, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, ring, throttle, grey, setAction, setStep, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);

@@ -119,7 +119,7 @@ static void yes(bool cond, const char *what) { chk(cond ? 1 : 0, 1, what); }
 
 /* A finger path in px from a knob's centre, y down, and the knob: diameter, centre height and display height in px. */
 typedef struct { double dx, dy; } pt_t;
-typedef struct { double d, cy, h; } geom_t;
+typedef struct { double d, cy, h, pad; } geom_t;   /* pad: the knob's grab pad, px */
 typedef struct { bool rel, rev; } how_t;   /* relative or absolute; counter_clockwise or not */
 
 enum { MAXPT = 2000 };
@@ -159,7 +159,7 @@ static void run(const drag_axis_t *a, bool relative, geom_t g, int n, double val
         read_at(g, s, &r, &ang);
         double py = g.cy + path[s].dy;
         value = drag_angle_step(a, relative, dead, r, value, ang,
-                                drag_blend(a, r / 50, drag_turn(prev, ang), py_prev - py, g.d, g.cy, g.h));
+                                drag_blend(a, drag_rho(r, g.d, g.d, g.pad), drag_turn(prev, ang), py_prev - py, g.d, g.cy, g.h));
         dead = r < a->min_radius;
         prev = ang;
         py_prev = py;
@@ -214,7 +214,7 @@ static span_t trace(how_t m, geom_t g, int n, double start, int first, double rh
 static double drive(const drag_axis_t *a, bool relative, const double pts[][2], int n, double value)
 {
     for (int s = 0; s < n; s++) path[s] = at(pts[s][0], pts[s][1]);
-    run(a, relative, (geom_t) { 100, 50, 100 }, n, value);
+    run(a, relative, (geom_t) { 100, 50, 100, 0 }, n, value);
     return val[n - 1];
 }
 
@@ -375,8 +375,9 @@ static void vertical(void)
     chk(drag_rise(17, 0), 0, "no travel, no rise");
 }
 
-static const geom_t BIG = { 200, 120, 240 };    /* a 34 mm knob on a 240 px display at 150 dpi */
-static const geom_t SMALL = { 100, 120, 240 };   /* a 17 mm one */
+static const geom_t BIG = { 200, 120, 240, 0 };    /* a 34 mm knob on a 240 px display at 150 dpi */
+static const geom_t SMALL = { 100, 120, 240, 0 };   /* a 17 mm one */
+static const geom_t PADDED = { 71, 120, 240, 12 };   /* a 12 mm one with a 2 mm grab pad, audio_mixer's */
 
 #define LO (knob().min)
 #define HI (knob().max)
@@ -449,6 +450,30 @@ static void beyond(void)
     chk(val[n - 1], LO + (HI - LO) * 2 * half / room(SMALL), "beyond 2 radii, the rise alone moves the value: 2R of the travel");
 }
 
+/* A finger circling a padded knob at `rho` radii of its grab area, each way: it turns the value the finger's way at every step. */
+static void grab_circle(how_t m, double rho)
+{
+    double rad = rho * PADDED.d / 2 + PADDED.pad;   /* px from the centre: `rho` radii of the box grown by its pad */
+    for (int dir = -1; dir <= 1; dir += 2) {
+        int n = arc(rad, dir < 0 ? 360 : 0, dir < 0 ? 0 : 360);
+        span_t s = trace(m, PADDED, n, 23, 1, 0);
+        bool up = (dir > 0) != m.rev;   /* clockwise raises a knob, unless counter_clockwise */
+        snprintf(ctx, sizeof ctx, "%s, %s at %.2f radii of its grab area: ", name(m), dir < 0 ? "counter-clockwise" : "clockwise", rho);
+        yes(up ? s.lo >= -1e-9 && s.hi > 0 : s.hi <= 1e-9 && s.lo < 0, "the finger circling a padded knob only turns it its way");
+    }
+}
+
+/* Turned one way, then back from the middle of the turn, at the grab area's edge: the value follows the finger, and never runs on. */
+static void grab_reverse(how_t m)
+{
+    double rad = PADDED.d / 2 + PADDED.pad;
+    int turn = arc(rad, 0, -150), n = turn;
+    for (int deg = -149; deg <= -60; deg++) path[n++] = at(rad, deg);
+    span_t there = trace(m, PADDED, turn, 23, 1, 0), back = trace(m, PADDED, n, 23, turn, 0);
+    snprintf(ctx, sizeof ctx, "%s: ", name(m));
+    yes(m.rev ? there.lo >= -1e-9 && back.hi <= 1e-9 : there.hi <= 1e-9 && back.lo >= -1e-9, "reversed mid-turn, the value reverses with the finger");
+}
+
 static void blend(void)
 {
     for (int mode = 0; mode < 4; mode++) {
@@ -458,6 +483,8 @@ static void blend(void)
         leave(m, 180, 270, 3, 0, "leaving at the top the value has no jump");
         leave(m, 0, -60, 2.5, 1.25, "leaving at the right the value has no jump");
         beside(m);
+        for (double rho = 1.0; rho <= 1.1001; rho += 0.1) grab_circle(m, rho);
+        grab_reverse(m);
     }
     ctx[0] = 0;
     beyond();
@@ -478,7 +505,7 @@ static void sweep(double h)
     int cases = 0, bad = 0;
     for (double f = 0.1; f <= 1.0001; f += 0.1)
         for (double c = 0.0; c <= 1.0001; c += 0.125) {
-            geom_t g = { f * h, c * h, h };
+            geom_t g = { f * h, c * h, h, 0 };
             g.cy = drag_clamp(g.cy, g.d / 2, h - g.d / 2);
             cases++;
             if (room(g) > 0 && leg(g, room(g), g.d / 2, -1, LO, HI) && leg(g, room(g), -g.d / 2, 1, HI, LO)) continue;
