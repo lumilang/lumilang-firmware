@@ -203,7 +203,7 @@ def _run(root, files, out_dir, baseline=None, update_baseline=False):
     produces) reproducible regardless of which machine runs it."""
     cmd = [_jscpd_bin(), "--format", FORMATS, "--formats-exts", FORMATS_EXTS,
            "-k", str(MIN_TOKENS), "-l", str(MIN_LINES), "--workers", "1",
-           "--skip-comments",
+           "--skip-comments", "--absolute",  # else names are relative to the first input, or bare basenames (#686)
            "--reporters", "json", "-o", str(out_dir), "--silent"]
     if baseline is not None:
         cmd += ["--baseline", str(baseline)]
@@ -218,11 +218,18 @@ def _run(root, files, out_dir, baseline=None, update_baseline=False):
     return json.loads(report_path.read_text())
 
 
-def _rel(root, abspath):
-    try:
-        return str(Path(abspath).resolve().relative_to(root))
-    except ValueError:
-        return str(abspath)
+def _rel(root, files, name):
+    """jscpd's absolute `name` -> the input path in `files` it names; refuses any other."""
+    p = Path(name)
+    rel = p.resolve().relative_to(Path(root).resolve()).as_posix() if p.is_absolute() else name
+    if rel not in files:
+        sys.exit("copycheck: jscpd reported %s, none of the files it was given" % name)
+    return rel
+
+
+def _pair(root, files, d):
+    return " <-> ".join("%s:%d" % (_rel(root, files, d[k]["name"]), d[k]["startLoc"]["line"])
+                        for k in ("firstFile", "secondFile"))
 
 
 def _diff_against_baseline(root, files, baseline_path):
@@ -250,7 +257,7 @@ def _record_at(root, files, baseline_path):
                      baseline=baseline_path, update_baseline=True)
 
 
-def _new_occurrence_lines(root, new_pairs):
+def _new_occurrence_lines(root, files, new_pairs):
     """[(relpath, line, message), ...] for every occurrence of a new
     duplicate pair - both directions, so whichever file a PR actually
     touched gets a reviewdog comment under `-filter-mode=added`. Formatted
@@ -263,9 +270,9 @@ def _new_occurrence_lines(root, new_pairs):
     for d in new_pairs:
         for this, other in (("firstFile", "secondFile"), ("secondFile", "firstFile")):
             f, o = d[this], d[other]
-            occ.append((_rel(root, f["name"]), f["startLoc"]["line"],
+            occ.append((_rel(root, files, f["name"]), f["startLoc"]["line"],
                 "new duplicate block (%d lines, %d tokens, also at %s:%d)"
-                % (d["lines"], d["tokens"], _rel(root, o["name"]), o["startLoc"]["line"])))
+                % (d["lines"], d["tokens"], _rel(root, files, o["name"]), o["startLoc"]["line"])))
     return sorted(occ)
 
 
@@ -278,16 +285,13 @@ def cmd_check(_a):
     new_pairs, gone, old_fp, _new_fp, report = _diff_against_baseline(
         ROOT, files, BASELINE)
 
-    for path, line, msg in _new_occurrence_lines(ROOT, new_pairs):
+    for path, line, msg in _new_occurrence_lines(ROOT, files, new_pairs):
         print("%s:%d:1: %s" % (path, line, msg))
 
     if new_pairs:
         print("NEW (%d duplicate pair(s), none previously baselined):" % len(new_pairs))
         for d in new_pairs:
-            print("  %s:%d <-> %s:%d (%d lines, %d tokens)"
-                  % (_rel(ROOT, d["firstFile"]["name"]), d["firstFile"]["startLoc"]["line"],
-                     _rel(ROOT, d["secondFile"]["name"]), d["secondFile"]["startLoc"]["line"],
-                     d["lines"], d["tokens"]))
+            print("  %s (%d lines, %d tokens)" % (_pair(ROOT, files, d), d["lines"], d["tokens"]))
     if gone:
         print("NO LONGER DUPLICATED (%d fingerprint(s)):" % len(gone))
         for h in gone:
@@ -313,14 +317,12 @@ def cmd_list(a):
     files = tracked_files(ROOT)
     with tempfile.TemporaryDirectory() as tmp:
         report = _run(ROOT, files, Path(tmp) / "report")
+    known = set(files)
     dups = [d for d in report["duplicates"] if d["lines"] >= a.min_lines]
     dups.sort(key=lambda d: (-d["lines"] * d["tokens"], -d["lines"]))
     print("%5s %6s  %s" % ("lines", "tokens", "locations"))
     for d in dups:
-        print("%5d %6d  %s:%d <-> %s:%d"
-              % (d["lines"], d["tokens"],
-                 _rel(ROOT, d["firstFile"]["name"]), d["firstFile"]["startLoc"]["line"],
-                 _rel(ROOT, d["secondFile"]["name"]), d["secondFile"]["startLoc"]["line"]))
+        print("%5d %6d  %s" % (d["lines"], d["tokens"], _pair(ROOT, known, d)))
     print()
     print("total: %d duplicate pair(s)" % len(dups))
     return 0
@@ -367,7 +369,7 @@ def _build_control(root):
 
 
 def _py_files(root):
-    return [p.name for p in sorted(root.iterdir()) if p.suffix == ".py"]
+    return [p.relative_to(root).as_posix() for p in sorted(root.rglob("*.py"))]
 
 
 def _selftest_finds_both_real_shapes():
@@ -424,14 +426,18 @@ def _selftest_efm_lines_parse_and_resolve():
     tree, the way researchcheck.py's own test suite proves its -efm shape
     without depending on the real tree's ROOT/BASELINE: a jscpd JSON field
     renamed out from under `_new_occurrence_lines` should fail here, not
-    only surface as a malformed line reviewdog silently drops in CI."""
+    only surface as a malformed line reviewdog silently drops in CI. The pair
+    shares a basename in two subdirectories, and jscpd names a file relative
+    to its first input's directory, or by bare basename (#686)."""
     efm_re = re.compile(r"^(\S+):(\d+):(\d+): .+$")
     with _recorded_control() as (root, baseline):
-        (root / "f.py").write_text("def zeta():\n" + _CODE_OTHER + "    return 6\n")
-        (root / "g.py").write_text("def eta():\n" + _CODE_OTHER + "    return 7\n")
-        new_pairs, _gone, _o, _n, _r = _diff_against_baseline(
-            root, _py_files(root), baseline)
-        lines = ["%s:%d:1: %s" % occ for occ in _new_occurrence_lines(root, new_pairs)]
+        for sub, name in (("x", "zeta"), ("y", "eta")):
+            (root / sub).mkdir()
+            (root / sub / "f.py").write_text("def %s():\n" % name + _CODE_OTHER + "    return 6\n")
+        files = sorted(_py_files(root), key=lambda f: "/" not in f)  # first input in a subdirectory, as in the repo
+        new_pairs = _diff_against_baseline(root, files, baseline)[0]
+        occ = _new_occurrence_lines(root, files, new_pairs)
+        lines = ["%s:%d:1: %s" % o for o in occ]
         if not lines:
             return False
         for line in lines:
@@ -439,11 +445,12 @@ def _selftest_efm_lines_parse_and_resolve():
             if not m:
                 return False
             path, lineno = m.group(1), int(m.group(2))
+            if not (root / path).is_file():
+                return False
             text = (root / path).read_text().splitlines()
             if not (1 <= lineno <= len(text)):
                 return False
-        return any(p.endswith(("f.py", "g.py")) for p, _l, _m in
-                   _new_occurrence_lines(root, new_pairs))
+        return {p for p, _l, _m in occ} == {"x/f.py", "y/f.py"}
 
 
 def _selftest_catches_gone():
