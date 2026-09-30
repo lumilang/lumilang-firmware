@@ -3548,7 +3548,7 @@
   },
   "plugin/host/harness.py::50d46db654": {
    "file": "plugin/host/harness.py",
-   "line": 1574,
+   "line": 1589,
    "lines": 15,
    "words": 172
   },
@@ -3572,7 +3572,7 @@
   },
   "plugin/host/harness.py::9130690ce8": {
    "file": "plugin/host/harness.py",
-   "line": 1925,
+   "line": 1940,
    "lines": 9,
    "words": 112
   },
@@ -3590,7 +3590,7 @@
   },
   "plugin/host/harness.py::e4718b84f1": {
    "file": "plugin/host/harness.py",
-   "line": 1592,
+   "line": 1607,
    "lines": 16,
    "words": 200
   },
@@ -4886,13 +4886,13 @@
   },
   "plugin/plugins/sonos-remote/test_sonos_remote.c::047ee0f1e2": {
    "file": "plugin/plugins/sonos-remote/test_sonos_remote.c",
-   "line": 368,
+   "line": 367,
    "lines": 17,
    "words": 154
   },
   "plugin/plugins/sonos-remote/test_sonos_remote.c::18eb7e67d4": {
    "file": "plugin/plugins/sonos-remote/test_sonos_remote.c",
-   "line": 221,
+   "line": 220,
    "lines": 19,
    "words": 168
   },
@@ -4904,7 +4904,7 @@
   },
   "plugin/plugins/sonos-remote/test_sonos_remote.c::f862009dcb": {
    "file": "plugin/plugins/sonos-remote/test_sonos_remote.c",
-   "line": 284,
+   "line": 283,
    "lines": 18,
    "words": 177
   },
@@ -5255,12 +5255,6 @@
    "line": 1,
    "lines": 17,
    "words": 175
-  },
-  "plugin/test/test_tier_equiv.py::9b40cd13ec": {
-   "file": "plugin/test/test_tier_equiv.py",
-   "line": 48,
-   "lines": 10,
-   "words": 103
   },
   "plugin/test/test_wasm_conformance.py::4ef69a2a16": {
    "file": "plugin/test/test_wasm_conformance.py",

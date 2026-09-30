@@ -14,7 +14,7 @@ shape; re-read the requirement it traces before deciding whether that is
 good news (the gap closed - update the entry) or a regression.
 
 Every check reads source/config only - no lab, no build, no boot. The two
-checks that need a real run (issue #490's skip-invisibility, the live
+checks that need a real run (#490's skip count, the live
 espsim exit-code gap) are `plugin/test/test_tier_equiv.py` instead.
 
 Exit status: 0 every gap confirmed present, 1 at least one check's

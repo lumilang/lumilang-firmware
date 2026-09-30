@@ -3,14 +3,11 @@
 make by reading source alone, because the thing being asserted only shows up
 in a real run.
 
-Like `tierequiv.py`, both cases here are INVERTED: a PASS means the named
-gap is still present. `test_qemu.py`'s own header explains why "it booted
-and did not crash" is the weak version of a check; these two are the same
-discipline applied to the *runner's own honesty* rather than to the panel -
-issue #490 (a self-skipped host test reads as a pass) and
-`~/research/tool-suite-hang-audit.md` §3.2 (`espsim send`'s exit code never
-reflects reply success), asserted live so a fix to either is noticed as a
-change here, not silently.
+Both check the *runner's own honesty* rather than the panel: that
+`harness.py test` counts a self-skipped test as skipped (#490), and - INVERTED,
+a PASS means the gap is still present - that `espsim send`'s exit code never
+reflects reply success (`~/research/tool-suite-hang-audit.md` §3.2), so a fix
+is noticed here, not silently.
 
 Needs a tinylab (host cc + headless QEMU); no X server, no pixels.
 
@@ -46,25 +43,24 @@ def _check(name, ok, detail_fn=lambda: ""):
 
 
 # @req LAB-18
-# harness.py test's summary counts only checks that ran; samsung-tv's two
-# self-guarded tests (issue #490) print "(skipped: ...)" and return without
-# asserting anything, and neither the exit code nor the summary line says so.
+# #490: a guarded test calls hp_skip(), and harness.py test counts it in the
+# suite's tally and names it in its closing line - a skip never reads as a pass.
 #
 # A first invocation on a lab that has never composed anything can fail on
 # an unrelated cold-start race (panel/managed_components/espressif__cjson
-# not fetched yet - PLAB-20's gap 3, distinct from what this checks); harness
-# prints a Refused compile failure to stderr, so both streams are checked.
-# One retry is allowed before this reports what it is actually here to report.
-def check_harness_skip_is_invisible():
+# not fetched yet - PLAB-20's gap 3); one retry is allowed.
+def check_harness_counts_skips():
     for _attempt in range(2):
         r = _sh("python3 plugin/host/harness.py test samsung-tv", timeout=120)
         if r.returncode == 0 or "cJSON.c did not compile" not in (r.stdout + r.stderr):
             break
-    skipped = len(re.findall(r"\(skipped:", r.stdout))
-    clean_summary = re.search(r"\b0 failures\b", r.stdout) is not None
-    _check("harness.py test samsung-tv: #490's skip-invisibility still holds",
-           r.returncode == 0 and skipped >= 2 and clean_summary,
-           lambda: f"returncode={r.returncode} skipped_lines={skipped}\n"
+    suite_out = r.stdout.split("\ntier 1:")[0]
+    reasons = re.findall(r"^  SKIP  \S", suite_out, re.M)
+    tally = re.search(r"\b0 failures, 2 skipped\b", r.stdout)
+    closing = re.search(r"^tier 1: 1 suite\(s\), 2 test\(s\) SKIPPED", r.stdout, re.M)
+    _check("harness.py test samsung-tv: both guarded tests counted as skipped (#490)",
+           r.returncode == 0 and len(reasons) == 2 and tally and closing,
+           lambda: f"returncode={r.returncode} reasons={len(reasons)}\n"
                    f"{r.stdout[-2000:]}\n{r.stderr[-1000:]}")
 
 
@@ -92,15 +88,15 @@ def check_espsim_send_exit_code_ignores_reply():
 
 
 def main():
-    check_harness_skip_is_invisible()
+    check_harness_counts_skips()
     check_espsim_send_exit_code_ignores_reply()
     if FAILED:
-        print(f"\n{len(FAILED)} of 2 gap(s) no longer confirmed: {FAILED}", file=sys.stderr)
-        print("A gap closing is good news for the product and stale news for "
-              "this file - re-read requirements/LAB-18.md / LAB-20.md before "
-              "deciding which.", file=sys.stderr)
+        print(f"\n{len(FAILED)} of 2 check(s) failed: {FAILED}", file=sys.stderr)
+        print("An inverted gap closing is good news for the product and stale "
+              "news for this file - re-read requirements/LAB-18.md / LAB-20.md "
+              "before deciding which.", file=sys.stderr)
         return 1
-    print("\nboth tracked gaps confirmed present, live")
+    print("\nboth checks hold, live")
     return 0
 
 

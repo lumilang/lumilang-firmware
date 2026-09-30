@@ -129,6 +129,9 @@ void hp_check(bool cond, const char *fmt, ...) __attribute__((format(printf, 2, 
 void hp_eq_str(const char *got, const char *want, const char *what);
 void hp_eq_int(long got, long want, const char *what);
 
+/* A test that cannot run here: counted as skipped, never a pass (#490). Return after. */
+void hp_skip(const char *why);
+
 /* Forget the running tally. A host test is one process and one suite, so
  * nothing there needs this; the on-device conformance run puts two suites
  * through the same image and wants each one's own numbers. */

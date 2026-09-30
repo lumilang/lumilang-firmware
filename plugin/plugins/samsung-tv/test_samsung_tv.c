@@ -499,7 +499,7 @@ static void a_fifth_command_past_capacity_is_refused(void)
 static void a_command_left_queued_at_close_does_not_replay_on_reopen(void)
 {
     if (!hp_open("sonos-remote")) {
-        printf("  (skipped: compose with --with sonos-remote to measure it)\n");
+        hp_skip("compose with --with sonos-remote to measure it");
         return;
     }
     hp_check(hp_open("samsung-tv") != NULL, "back on the TV app");
@@ -606,7 +606,7 @@ static void what_a_composed_set_spends_on_stacks(void)
         hp_settle(5000);
     }
     if (opened < 2) {
-        printf("  (skipped: compose the set with --with to measure it)\n");
+        hp_skip("compose the set with --with to measure it");
         return;
     }
 

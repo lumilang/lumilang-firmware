@@ -172,14 +172,13 @@ static void one_job_at_a_time_and_the_second_tap_is_not_lost(void)
  *
  *     python3 plugin/host/harness.py test sonos-remote --with calculator
  *
- * Run without it the case says so and passes over, rather than quietly
- * asserting nothing.
+ * Run without it the case is counted as skipped (hp_skip), not passed.
  */
 static void a_stopped_plugins_job_delivers_nothing(void)
 {
     fake_reset_all();
     if (!hp_open("calculator")) {
-        printf("  (skipped: compose with --with calculator to reach stop())\n");
+        hp_skip("compose with --with calculator to reach stop()");
         return;
     }
 

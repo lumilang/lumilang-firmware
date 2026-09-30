@@ -330,7 +330,7 @@ const char *hp_state_str(const char *key)
 
 /* ------------------------------------------------------------- assertions */
 
-static int s_checks, s_fails;
+static int s_checks, s_fails, s_skips;
 
 void hp_check(bool cond, const char *fmt, ...)
 {
@@ -362,11 +362,18 @@ void hp_eq_int(long got, long want, const char *what)
     printf("  FAIL  %s: want %ld, got %ld\n", what, want, got);
 }
 
-void hp_tally_reset(void) { s_checks = 0; s_fails = 0; }
+/* @req LAB-18 */
+void hp_skip(const char *why)
+{
+    s_skips++;
+    printf("  SKIP  %s\n", why);
+}
+
+void hp_tally_reset(void) { s_checks = 0; s_fails = 0; s_skips = 0; }
 
 int hp_done(const char *suite)
 {
-    printf("%s: %d checks, %d failures\n", suite, s_checks, s_fails);
+    printf("%s: %d checks, %d failures, %d skipped\n", suite, s_checks, s_fails, s_skips);
     return s_fails ? 1 : 0;
 }
 
