@@ -35,7 +35,12 @@ MUTATIONS = [
         (HDR, "    return shapes_scope_of(c->shapes) == LUMIS_INDEX(s) && !(c->group_own && plen);",
               "    return (shapes_scope_of(c->shapes) == LUMIS_INDEX(s) || 1) && !(c->group_own && plen);")]),
     ("a key takes its scope's prefix", [
-        (SC, "    if (!plen) return state_get(state, name, len);", "    if (plen || !plen) return state_get(state, name, len);")]),
+        (SC, "    LUMILANG_TRACE_READ(pre, plen, name, len);", "    LUMILANG_TRACE_READ(pre, plen, name, len);\n    plen = 0;")]),
+    ("a key reads the device's own value before the server's", [
+        (SC, "    return lumiv_ok(v) ? v : lumiv_get_name2(state, pre, plen, name, len);",
+             "    (void) v;\n    return lumiv_get_name2(state, pre, plen, name, len);")]),
+    ("a definition's names are all in the arena's size", [
+        (SC, "* (sc->plen + 6u) + r->bytes + own.bytes;", "* (sc->plen + 6u) + own.bytes;")]),
     ("a param reads the instance's own value", [
         (SC, "    if (o && lumiv_ok(v)) { *in = s[o].caller; *bare = s[o].bare; return v; }",
              "    if (0 && o && lumiv_ok(v)) { *in = s[o].caller; *bare = s[o].bare; return v; }")]),
@@ -45,15 +50,15 @@ MUTATIONS = [
         (SC, "    if (o && lumiv_ok(v)) { *in = s[o].caller; *bare = s[o].bare; return v; }",
              "    if (o && lumiv_ok(v)) { *in = at; *bare = s[o].bare; return v; }")]),
     ("an expression's param name reads its value", [
-        (SC, "    if (!c->scopes || depth >= LUMIS_EXPR_DEPTH || !lumis_expr_param(c->scopes, c->doc, s, name, len, &pv)) return false;",
-             "    if (1 || !c->scopes || depth >= LUMIS_EXPR_DEPTH || !lumis_expr_param(c->scopes, c->doc, s, name, len, &pv)) return false;")]),
+        (SC, "    if (depth >= LUMIS_EXPR_DEPTH || !lumis_expr_param(c->scopes, c->doc, s, name, len, &pv)) return false;",
+             "    if (1 || depth >= LUMIS_EXPR_DEPTH || !lumis_expr_param(c->scopes, c->doc, s, name, len, &pv)) return false;")]),
     ("an unrolled copy counts its own `i` and `total`", [
-        (SC, "    if (!t || !s || t->s[s].sub < 0) return false;", "    if (1 || !t || !s || t->s[s].sub < 0) return false;")]),
+        (SC, "    if (!s || t->s[s].sub < 0) return false;", "    if (1 || !s || t->s[s].sub < 0) return false;")]),
     ("an id in a copy ends `_<i>`", [
-        (SC, "    if (kind == LUMIS_ID && t && s && t->s[s].sub >= 0",
-             "    if (0 && kind == LUMIS_ID && t && s && t->s[s].sub >= 0")]),
+        (SC, "    if (kind == LUMIS_ID && s && t->s[s].sub >= 0",
+             "    if (0 && kind == LUMIS_ID && s && t->s[s].sub >= 0")]),
     ("a route end takes its scope's prefix", [
-        (BLD, "    if (s && c->scopes && lumiv_scope(v)) {", "    if (0 && s && c->scopes && lumiv_scope(v)) {")]),
+        (BLD, "    if (s && lumiv_scope(v)) {", "    if (0 && s && lumiv_scope(v)) {")]),
     ("an instance's placement overrides its root's", [
         (SC, "    if (!lumis_is_root(t, s, node.h) || !lumis_placement(key)) return lumiv_none();",
              "    if (1 || !lumis_is_root(t, s, node.h) || !lumis_placement(key)) return lumiv_none();")]),

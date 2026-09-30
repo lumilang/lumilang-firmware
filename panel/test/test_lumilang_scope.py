@@ -11,11 +11,13 @@ example with `components` has its scopes built by lumilang.c and held against
 @lumilang/check's lumilangexpand.js: each instance's prefix is the id
 the oracle writes its root with, in the same order, its caller's prefix is
 the scope the oracle writes the instance in, and each repeat's copies are
-numbered 0..total-1. Exits non-zero on any difference.
+numbered 0..total-1. Exits non-zero on any difference. Two counts in the source:
+the files that name a component scope, and the places that read a state name.
 
-@req UI-58
+@req UI-58 @req UI-79 @req UI-82
 """
 import json
+import re
 
 import lumilang_cc as fc
 
@@ -29,6 +31,32 @@ JS = fc.EXPAND_JS + """for (const f of process.argv.slice(1)) {
   console.log(JSON.stringify(out));
 }
 """
+
+
+MAIN = fc.ROOT / "panel" / "main"
+SCOPE_FILES = 11  # UI-79: was 13; lower it when a file stops naming a scope, never raise it
+STATE_READERS = 4  # UI-82: lumis_state's call sites (lumis_state_num is one); the one resolver of a state name
+NAMES_SCOPE = re.compile(r"lumilang_scopes_t|scopes_s\b|->scopes|\.scopes|s_scopes_owned|LUMIS_BARE|LUMIS_INDEX|\bfs_[a-z_0-9]+\(")
+SOURCES = sorted(p for p in MAIN.glob("lumilang*") if p.suffix in (".c", ".inc", ".h") and p.name != "lumilang_msgs.h")
+
+
+def call_sites(pattern):
+    """Each source file's calls of a function, not its definition or declaration."""
+    rx = re.compile(pattern)
+    return {p.name: n for p in SOURCES if (n := sum(1 for ln in p.read_text().splitlines()
+                                                     if rx.search(ln) and not ln.startswith("static")))}
+
+
+def counts():
+    """UI-79 and UI-82: files naming a component scope, and readers of a state name."""
+    files = [p.name for p in SOURCES if NAMES_SCOPE.search(p.read_text())]
+    readers = call_sites(r"\blumis_state\(")
+    prefixed = call_sites(r"\blumiv_get_name2\(")
+    ok = len(files) <= SCOPE_FILES and sum(readers.values()) <= STATE_READERS and prefixed == {"lumilang_scope.inc": 1}
+    detail = "" if ok else f" files {files} readers {readers}"
+    print(f"  {'ok  ' if ok else 'FAIL'}  {len(files)} file(s) name a component scope (at most {SCOPE_FILES}); "
+          f"{sum(readers.values())} lumis_state call(s) (at most {STATE_READERS}); prefixed reads {prefixed}{detail}")
+    return [] if ok else ["counts"]
 
 
 def scopes(path):
@@ -68,6 +96,7 @@ def compare(tmp, docs):
     bad = []
     for f, want in zip(docs, fc.node(JS, *docs).splitlines()):
         check(f, scopes(tmp / f"{f.name}.scopes"), json.loads(want), bad)
+    bad += counts()
     print(f"scope: {len(DOCS)} document(s), {len(bad)} failed")
     return bad
 
