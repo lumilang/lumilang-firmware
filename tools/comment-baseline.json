@@ -522,12 +522,6 @@
    "lines": 17,
    "words": 163
   },
-  "lumilang/test_layout.py::35fa8d8970": {
-   "file": "lumilang/test_layout.py",
-   "line": 377,
-   "lines": 21,
-   "words": 250
-  },
   "lumilang/test_layout.py::c5a31d7a90": {
    "file": "lumilang/test_layout.py",
    "line": 148,
@@ -536,19 +530,19 @@
   },
   "lumilang/test_render_boundary.py::2eb2b97841": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 216,
+   "line": 217,
    "lines": 15,
    "words": 174
   },
   "lumilang/test_render_boundary.py::49865600ef": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 488,
+   "line": 489,
    "lines": 13,
    "words": 166
   },
   "lumilang/test_render_boundary.py::50384385f7": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 266,
+   "line": 267,
    "lines": 48,
    "words": 560
   },
@@ -560,7 +554,7 @@
   },
   "lumilang/test_render_boundary.py::6b98b077d0": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 343,
+   "line": 344,
    "lines": 22,
    "words": 259
   },
@@ -572,7 +566,7 @@
   },
   "lumilang/test_render_boundary.py::a57b0b76ce": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 590,
+   "line": 591,
    "lines": 10,
    "words": 118
   },
@@ -1340,7 +1334,7 @@
   },
   "panel/main/lumilang_dump.c::84173b7248": {
    "file": "panel/main/lumilang_dump.c",
-   "line": 323,
+   "line": 343,
    "lines": 23,
    "words": 267
   },

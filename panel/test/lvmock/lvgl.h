@@ -284,6 +284,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_OBJ_FLAG_SCROLL_CHAIN_VER (1u << 9)
 #define LV_OBJ_FLAG_SCROLL_CHAIN    (LV_OBJ_FLAG_SCROLL_CHAIN_HOR | LV_OBJ_FLAG_SCROLL_CHAIN_VER)
 #define LV_OBJ_FLAG_PRESS_LOCK      (1u << 12)
+#define LV_OBJ_FLAG_SNAPPABLE       (1u << 14)
 #define LV_OBJ_FLAG_EVENT_BUBBLE    (1u << 13)
 #define LV_OBJ_FLAG_IGNORE_LAYOUT   (1u << 10)
 #define LV_OBJ_FLAG_FLOATING        (1u << 11)
