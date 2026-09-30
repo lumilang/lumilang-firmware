@@ -717,8 +717,8 @@
    69
   ],
   "tools/treecheck.py::cmd_check": [
-   21,
-   50
+   13,
+   41
   ],
   "tools/treecheck.py::faults": [
    29,

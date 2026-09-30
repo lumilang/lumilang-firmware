@@ -12,18 +12,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
 
 
-def render_binary(root, plugin, size):
+def render_binary(root, plugin, size, twice=False):
     """`root` is the repo root, `plugin` the id `harness.py render` builds
-    tier 2 for, `size` a "WxH" string. Exits the process (matching every
-    other setup failure in these test files) if the build fails or the
-    expected binary is missing."""
+    tier 2 for, `size` a "WxH" string, `twice` the -2x build (`--density 2`,
+    LUMILANG_DENSITY). Exits the process (matching every other setup failure in
+    these test files) if the build fails or the expected binary is missing."""
     r = subprocess.run([sys.executable, str(root / "plugin" / "host" / "harness.py"),
-                        "render", plugin, "--size", size, "--no-tree"],
+                        "render", plugin, "--size", size, "--no-tree"] + (["--density", "2"] if twice else []),
                        cwd=root, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"harness.py render {plugin}: {r.returncode}\n{r.stdout}\n{r.stderr}")
 
-    exe = root / "plugin" / "host" / "build" / "t2" / f"t2-{plugin}" / "render"
+    exe = root / "plugin" / "host" / "build" / "t2" / f"t2-{plugin}{'-2x' if twice else ''}" / "render"
     if not exe.exists():
         sys.exit(f"expected binary not found: {exe}")
     return exe

@@ -7,6 +7,9 @@ else - no server, no worker on the other end, no npm. It contains:
     render.wasm    tools/wasmsim's module, stripped. The panel's renderer:
                    panel/main/lumilang.c, the theme, and every LVGL source,
                    compiled for wasm32-wasip1.
+    render-2x.wasm the same with LUMILANG_DENSITY (lumilang.h): --density 2, which
+                   render.wasm and its metered twin refuse. docs/'s "2x pixels"
+                   switch fetches it; the virtual panel's bundle does not carry it.
     render.meter.wasm  the same module counting its own instructions
                    (tools/wasmsim/wasmmeter.py); docs.json's `meter` is its
                    calibration.
@@ -37,6 +40,7 @@ sources at another depth, not a second opinion of what the panel shows.
 @req CI-3
 @req WEB-1
 @req WEB-18
+@req WEB-20
 """
 import argparse
 import json
@@ -159,15 +163,15 @@ def build_meter(dest):
     return len(data)
 
 
-def build_wasm(rebuild=True, depth=None, debug=False):
+def build_wasm(rebuild=True, depth=None, debug=False, density=False):
     """The real module, or - with `depth` - the full-colour-depth reference
     twin docs/'s comparison toggle loads (docs/src/lib/lumilang.js's
     REF32_WASM_URL). Same build, same stripping, a different LV_COLOR_DEPTH
     (wasmsim.build_module()'s own `depth` argument)."""
     import wasmsim
     if rebuild:
-        wasmsim.build_module(mapfile=False, depth=depth, debug=debug)
-    suffix = wasmsim.harness.depth_suffix(depth) + ("-debug" if debug else "")
+        wasmsim.build_module(mapfile=False, depth=depth, debug=debug, density=density)
+    suffix = wasmsim.harness.depth_suffix(depth) + ("-2x" if density else "") + ("-debug" if debug else "")
     src = wasmsim.BUILD / f"render{suffix}.wasm"
     if not src.exists():
         raise SystemExit(f"no module at {src} - drop --no-build, or run "
@@ -186,6 +190,7 @@ def build_wasm(rebuild=True, depth=None, debug=False):
 
 # What the virtual panel ships, and what render.wasm links besides the theme's fonts.
 BUNDLE = ("render.wasm", "wasi.js", "panel.js", "bundle.json", "LICENSES")
+SITE_ONLY = ("render-2x.wasm",)   # named in LICENSES because the docs site publishes it; the panel bundle does not
 LINKED = ("LVGL", "Montserrat", "LwJSON", "wasi-libc", "compiler-rt")
 
 
@@ -214,7 +219,7 @@ def licence_findings(text):
            if len(r) != 3 or not all(r)]
     named = {r[0] for r in rows}
     out += [f"{f} maps to no line" for f in BUNDLE if f not in named]
-    out += [f"{f} is named but not bundled" for f in sorted(named - set(BUNDLE))]
+    out += [f"{f} is named but not bundled" for f in sorted(named - set(BUNDLE) - set(SITE_ONLY))]
     return out + unnamed_parts(rows)
 
 
@@ -274,6 +279,10 @@ def main():
 
     wasm = build_wasm(rebuild=not args.no_build)
     shutil.copy2(wasm, out / "render.wasm")
+    # Not in BUNDLE. A --no-build run builds it if `wasmsim build` never did; a failure stops the publish.
+    import wasmsim
+    fresh = not args.no_build or not (wasmsim.BUILD / "render-2x.wasm").exists()
+    shutil.copy2(build_wasm(rebuild=fresh, density=True), out / "render-2x.wasm")
     meter_bytes = build_meter(out / "render.meter.wasm")
     # Beside the site, never in it: pages copies OUT only (UI-65).
     debug = out.parent / f"{out.name}-debug"
@@ -301,7 +310,6 @@ def main():
                   "publishing without it", file=sys.stderr)
 
     docs = documents()
-    import wasmsim
     for d in docs:
         text = wasmsim.libdoc.resolved_text(ROOT / d["id"])
         (out / "docs" / d["file"]).write_text(text)
@@ -311,6 +319,7 @@ def main():
     index = {
         "commit": os.environ.get("GITHUB_SHA", "")[:7],
         "wasm_bytes": (out / "render.wasm").stat().st_size,
+        "wasm_2x_bytes": (out / "render-2x.wasm").stat().st_size,
         "wasm_ref32_bytes": ref32_bytes,
         "wasm_meter_bytes": meter_bytes,
         "meter": json.loads((HERE.parent / "wasmsim" / "meter-calibration.json")

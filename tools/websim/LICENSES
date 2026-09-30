@@ -9,6 +9,15 @@ render.wasm | compiler-rt builtins | Apache-2.0 WITH LLVM-exception
 render.wasm | Figtree | OFL-1.1
 render.wasm | Young Serif | OFL-1.1
 render.wasm | Phosphor icons | MIT
+render-2x.wasm | LumiLang renderer and theme (display-fleet) | UNLICENSED
+render-2x.wasm | LVGL | MIT
+render-2x.wasm | Montserrat, LVGL's built-in font, with its Font Awesome symbols | OFL-1.1
+render-2x.wasm | LwJSON | MIT
+render-2x.wasm | wasi-libc | Apache-2.0 WITH LLVM-exception, MIT, CC0-1.0
+render-2x.wasm | compiler-rt builtins | Apache-2.0 WITH LLVM-exception
+render-2x.wasm | Figtree | OFL-1.1
+render-2x.wasm | Young Serif | OFL-1.1
+render-2x.wasm | Phosphor icons | MIT
 wasi.js | LumiLang | UNLICENSED
 panel.js | LumiLang | UNLICENSED
 bundle.json | LumiLang | UNLICENSED

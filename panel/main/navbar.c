@@ -53,7 +53,7 @@ static int32_t mm_px(double mm)
 {
     double px = mm * lumilang_dpi() / 25.4;
     int32_t down = (int32_t) px;
-    return (px - down <= 0.05) ? down : down + 1;    /* lumilang.c's rounding */
+    return LUMILANG_PX((px - down <= 0.05) ? down : down + 1);    /* lumilang.c's rounding */
 }
 
 static int32_t bar_h(void)

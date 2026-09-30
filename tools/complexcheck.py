@@ -81,6 +81,7 @@ SKIP = (
     "/build/",               # build trees
     "node_modules/",
     "panel/main/theme/",     # lv_font_conv output; the `Opts:` line says so
+    "plugin/host/render/hidpi/fonts/",  # the same faces at 2x (hidpi/mkfonts.py)
     "panel/main/generated/", # tools/lumilanggen.py output, from lumilang.schema.json
     "panel/main/images/",    # LVGL's scripts/LVGLImage.py output (UI-60)
 )

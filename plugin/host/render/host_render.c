@@ -33,6 +33,9 @@
 #include "hostplug.h"
 #include "png_write.h"
 #include "esp_timer.h"
+#if LUMILANG_DENSITY
+#include "hidpi/density_theme.h"
+#endif
 
 /* @req UI-37 - what the router did on this screen, after the frame: how
  * many lines are routed and which sides ran out of room. harness.py keeps
@@ -130,6 +133,18 @@ static void *s_buf;
 static const char *s_shape = "rect";
 static const char *s_nav = "gesture";
 static float s_scale = 1.0f;
+/* --density (LUMILANG_DENSITY builds only, lumilang.h): device px per document px.
+ * A heap, pool, cost or timing figure stands for a panel's only at d=1: at d=2
+ * the frame is 4x the pixels and the faces 2x, so it is not printed at all. A
+ * build without LUMILANG_DENSITY does not know the flag and refuses it. */
+#if LUMILANG_DENSITY
+static int s_density = 1;
+#define MEASURED() (s_density == 1)
+#define DEV(v) ((v) * s_density)
+#else
+#define MEASURED() 1
+#define DEV(v) (v)
+#endif
 
 static int s_partial;
 static int s_fb;           /* --fb: an RGBA panel, see flush_fb() */
@@ -190,7 +205,13 @@ static void display_open(int w, int h, int dpi)
     if (s_disp) {
         lv_display_delete(s_disp);
     }
+#if LUMILANG_DENSITY
+    /* At the panel's own size first, so LVGL's theme sizes itself for it. */
+    s_disp = lv_display_create(w / s_density, h / s_density);
+    if (s_density > 1) density_theme(s_disp, s_density, w, h);
+#else
     s_disp = lv_display_create(w, h);
+#endif
     lv_display_set_flush_cb(s_disp, s_fb ? flush_fb : flush_cb);
     lv_display_set_buffers(s_disp, s_buf, s_buf2, (uint32_t) buf_bytes,
                            s_partial ? LV_DISPLAY_RENDER_MODE_PARTIAL
@@ -205,6 +226,9 @@ static void display_open(int w, int h, int dpi)
      * otherwise pixel-identical pair (found the same way lvglcmp's own
      * comparison broke - tools/wasmsim/wasmsim.py check). */
     lv_sysmon_neutralize(s_disp);
+#if LUMILANG_DENSITY
+    lumilang_set_density(s_density);
+#endif
     lumilang_set_dpi(dpi);
     /* The one panel property that cannot be derived from the framebuffer, and
      * the reason the `round` size class was dead code: 466x466 is a round
@@ -230,11 +254,13 @@ static void heap_mark(void)
 {
     /* From the cold frame on: a resumed frame starts with its document already live. @req WEB-8 */
     if (s_resumed) return;
+    if (!MEASURED()) return;
     cmp_heap_read(&s_heap_at_mark);
     cmp_heap_mark();
 }
 static void heap_print(void)
 {
+    if (!MEASURED()) return;
     cmp_heap_t now;
     cmp_heap_read(&now);
     size_t base = s_heap_at_mark.live;
@@ -278,6 +304,16 @@ static void report_draw(esp_err_t err, const lumilang_report_t *rep)
         fflush(stdout);
         return;
     }
+#if LUMILANG_DENSITY
+    if (!MEASURED()) {
+        printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"classes\":\"%s\",\"unknown_types\":%d,"
+               "\"ignored_props\":%d,\"image_placeholders\":%d,\"motion_declared\":%d,\"layers\":%d,\"truncated\":%d}\n",
+               rep->nodes, rep->classes, rep->unknown_types, rep->ignored_props, rep->image_placeholders,
+               rep->motion_declared, rep->layers, rep->truncated);
+        fflush(stdout);
+        return;
+    }
+#endif
     printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"build_us\":0,"
            "\"classes\":\"%s\",\"unknown_types\":%d,\"ignored_props\":%d,\"image_placeholders\":%d,"
            "\"motion_declared\":%d,"
@@ -342,6 +378,7 @@ static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
  * same sdkconfig the firmware uses. */
 static void mem_at(const char *tag)
 {
+    if (!MEASURED()) return;
     lv_mem_monitor_t m;
     lv_mem_monitor(&m);
     printf("@@MEM {\"tag\":\"%s\",\"used\":%u,\"free\":%u,\"max_used\":%u,"
@@ -360,6 +397,7 @@ static void mem_at(const char *tag)
  * reads this. */
 static void expr_pool_at(const char *ref, const char *tag)
 {
+    if (!MEASURED()) return;
     printf("@@EXPRPOOL {\"tag\":\"%s\",\"entries\":%d}\n",
            tag, lumilang_expr_pool_debug_count());
     if (ref) {
@@ -508,6 +546,12 @@ static void apply_theme(const char *json, const char *when)
     clock_gettime(CLOCK_MONOTONIC, &t0);
     lumilang_theme_view(strcmp(json, "null") ? read_pieces(json) : NULL, report, sizeof report);
     clock_gettime(CLOCK_MONOTONIC, &t1);
+#if LUMILANG_DENSITY
+    if (!MEASURED()) {
+        printf("@@THEME {\"when\":\"%s\",\"report\":%s}\n", when, report);
+        return;
+    }
+#endif
     printf("@@THEME {\"when\":\"%s\",\"host_us\":%ld,\"report\":%s}\n", when,
            (long) ((t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000), report);
 }
@@ -617,6 +661,9 @@ static int parse_display_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
     if (!strcmp(a, "--scale") && *i + 1 < argc) { s_scale = (float) atof(argv[++*i]); return 1; }
+#if LUMILANG_DENSITY
+    if (!strcmp(a, "--density") && *i + 1 < argc) { s_density = atoi(argv[++*i]) == 2 ? 2 : 1; return 1; }
+#endif
     if (!strcmp(a, "--png") && *i + 1 < argc)   { o->png_prefix = argv[++*i]; return 1; }
     if (!strcmp(a, "--raw") && *i + 1 < argc)   { o->raw_prefix = argv[++*i]; return 1; }
     if (!strcmp(a, "--app") && *i + 1 < argc)   { o->app_id = argv[++*i]; return 1; }
@@ -834,6 +881,7 @@ static void bench_setup(const render_opts_t *o)
 static void bench_report(const render_opts_t *o)
 {
     if (!o->redraw) return;
+    if (!MEASURED()) return;
     printf("@@REDRAW {\"px\":%llu,\"flushes\":%u}\n",
            (unsigned long long) s_flushed_px, (unsigned) s_flushes);
 }
@@ -947,8 +995,8 @@ static void do_scrolls(const render_opts_t *o)
         px = atoi(eq + 1);
         lv_obj_t *node = find_by_id(lv_screen_active(), id);
         if (!node) { fprintf(stderr, "no node with id %s\n", id); exit(3); }
-        if (lv_obj_get_scroll_dir(node) == LV_DIR_HOR) lv_obj_scroll_to_x(node, px, LV_ANIM_OFF);
-        else lv_obj_scroll_to_y(node, px, LV_ANIM_OFF);
+        if (lv_obj_get_scroll_dir(node) == LV_DIR_HOR) lv_obj_scroll_to_x(node, DEV(px), LV_ANIM_OFF);
+        else lv_obj_scroll_to_y(node, DEV(px), LV_ANIM_OFF);
     }
 }
 
@@ -1170,6 +1218,10 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
         fprintf(stderr, "not a geometry: %s\n", tok);
         return 2;
     }
+#if LUMILANG_DENSITY
+    w *= s_density;
+    h *= s_density;
+#endif
     open_stage(o, w, h);
 
     /* The screen object's identity is the honest answer, the same one
@@ -1197,8 +1249,8 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
      * the LAST resumed call put it, which is why a caller driving a real
      * gesture sends an explicit release rather than just stopping. */
     if (o->touch_have) {
-        s_touch_x = o->touch_x;
-        s_touch_y = o->touch_y;
+        s_touch_x = DEV(o->touch_x);   /* --touch is in document px */
+        s_touch_y = DEV(o->touch_y);
         s_touch_down = o->touch_down;
     }
 
@@ -1273,6 +1325,9 @@ int lumilang_frame(void)
      * memory this same function just freed. */
     s_shape = "rect";
     s_nav = "gesture";
+#if LUMILANG_DENSITY
+    s_density = 1;   /* a call that omits --density is d=1, as a process is */
+#endif
 
     long n = 0;
     char *line = slurp_len("/cmd", &n);
