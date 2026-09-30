@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Random component documents, each rendered from its template and written out.
+"""Random component documents, each rendered as instances and written out.
 
     python3 panel/test/fuzz_templates.py [--runs N] [--seed S] [--record] [--no-pixels]
 
@@ -16,7 +16,7 @@ state reads, patch, ids and verbs, drags, taps and node ceiling, and
 render_harness to the same pixels at 320x240. `--record` keeps each failing
 document in the seeds directory, to be replayed on every later run.
 
-@req UI-58
+@req UI-58 @req UI-76
 """
 import argparse
 import json
@@ -26,18 +26,13 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from tempfile import mkdtemp
 
-from lumilang_cc import ROOT, run
+from lumilang_cc import EXPAND_JS, ROOT, case_file, node, run, tmpdir
 
 SEEDS = ROOT / "panel" / "test" / "fuzz_templates_seeds"
 RENDER = ROOT / "lumilang" / "render_harness" / "build"
 KEYS = ["v", "w", "n", "lvl", "g"]
-EXPAND = """import fs from "node:fs";
-import { check } from "@lumilang/check";
-import { expand } from "@lumilang/check/lumilangexpand";
-import { lumilangSchema } from "@lumilang/check/data";
-const core = new Set(lumilangSchema.$defs.node.properties.type.enum);
+EXPAND = EXPAND_JS + """import { check } from "@lumilang/check";
 const [out, ...docs] = process.argv.slice(1);
 docs.forEach((f, i) => {
   const doc = JSON.parse(fs.readFileSync(f));
@@ -214,7 +209,7 @@ def write_cases(tmp, docs):
     for i, d in enumerate(docs):
         wide = tmp / f"{i}.wide.json"
         if not wide.read_text():
-            continue   # the oracle refuses it too big: lumilang_expand() and lumis_build() refuse alike (test_lumilang_scope)
+            continue   # the oracle refuses it too big: lumis_build() refuses alike (test_lumilang_scope)
         st = state_of(json.loads(wide.read_text()), i)
         s0, s1 = tmp / f"{i}.s0.json", tmp / f"{i}.s1.json"
         s0.write_text(json.dumps(st))
@@ -225,14 +220,14 @@ def write_cases(tmp, docs):
         lines.append(f"{d}|{wide if held else d}|{s0}|{s1}")
         if held:
             cases.append((d, wide, s0))
-    (tmp / "cases").write_text("\n".join(lines) + "\n")
+    case_file(tmp, lines)
     return lines, cases
 
 
 def differ(tmp, d, wide, s0):
     """Whether template and written out draw different pixels at 320x240, or refuse unalike."""
     shots = []
-    for binary, doc, png in ((RENDER / "render_harness-templates", d, tmp / "a.png"),
+    for binary, doc, png in ((RENDER / "render_harness", d, tmp / "a.png"),
                              (RENDER / "render_harness", wide, tmp / "b.png")):
         r = subprocess.run([str(binary), "--doc", str(doc), "--state", str(s0), "--size", "320x240", "--out", str(png)],
                            capture_output=True)
@@ -249,16 +244,16 @@ def main():
     a = ap.parse_args()
     base = a.seed if a.seed is not None else int(time.time())
     print(f"fuzz_templates: seeds {base}..{base + a.runs - 1}, plus {len(list(SEEDS.glob('*.lumi.json')))} kept")
-    tmp = Path(mkdtemp(prefix="fuzz-"))
+    tmp = tmpdir("fuzz-")
     docs = sorted(SEEDS.glob("*.lumi.json"))
     for i in range(a.runs):
         p = tmp / f"seed{base + i}.lumi.json"
         p.write_text(json.dumps(Gen(base + i).doc()))
         docs.append(p)
-    subprocess.run(["node", "--input-type=module", "-e", EXPAND, str(tmp), *map(str, docs)], cwd=ROOT, check=True)
+    node(EXPAND, tmp, *docs)
     lines, cases = write_cases(tmp, docs)
     rc = run("test_lumilang_templates", __doc__, {"LUMILANG_CASES": str(tmp / "cases"), "LUMILANG_FAILED": str(tmp / "failed")},
-             cflags=("-DLUMILANG_TEMPLATES=1", "-DLUMILANG_READ_TRACE", "-fsanitize=address,undefined",
+             cflags=("-DLUMILANG_READ_TRACE", "-fsanitize=address,undefined",
                      "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-g"))
     pix = {d for d, wide, s0 in ([] if a.no_pixels else cases) if differ(tmp, d, wide, s0)}
     for d in sorted(pix):

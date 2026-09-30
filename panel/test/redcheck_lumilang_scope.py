@@ -5,8 +5,8 @@
 
 Evidence for the suite, not part of it (redcheck_lumilang_action.py's shape):
 for each branch that decides how a name reads in a component scope, it breaks
-panel/main at exactly that line, rebuilds render_harness-templates, runs
-test_lumilang_templates.py and test_lumilang_scope.py, records what went red and puts the bytes it read
+panel/main at exactly that line, rebuilds render_harness, runs
+test_lumilang_templates.py, test_lumilang_scope.py and test_lumilang_expand.py, records what went red and puts the bytes it read
 back, in a `finally`. A branch the suite does not see prints `NOT RED`; a
 mutation that does not build prints `BROKEN MUTATION` (it proves the compiler
 works, nothing else); either exits non-zero. It will not start unless the
@@ -68,6 +68,12 @@ MUTATIONS = [
     ("a repeat of instances unrolls into copies", [
         (BLD, "    uint16_t at = LUMIS_INDEX(rep.s), copy = lumis_copy(c->scopes, rep.h, at, 0);",
               "    uint16_t at = LUMIS_INDEX(rep.s), copy = lumis_copy(c->scopes, rep.h, at, 0) && 0;")]),
+    ("a repeat's count is clamped to 16", [
+        (HDR, "    return clampi(lumiv_int(lumiv_get(node, LUMIK_COUNT), 0), 0, LUMILANG_REPEAT_MAX_COUNT);",
+              "    return clampi(lumiv_int(lumiv_get(node, LUMIK_COUNT), 0), 0, LUMILANG_REPEAT_MAX_COUNT + 1);")]),
+    ("a repeat's count is read as an integer", [
+        (HDR, "    return clampi(lumiv_int(lumiv_get(node, LUMIK_COUNT), 0), 0, LUMILANG_REPEAT_MAX_COUNT);",
+              "    return clampi(lumiv_get(node, LUMIK_COUNT).h ? 1 : 0, 0, LUMILANG_REPEAT_MAX_COUNT);")]),
     ("a class memo is per scope", [
         (PROP, "+ ((int32_t) node.s << 8);", "+ ((int32_t) node.s << 8) * 0;")]),
     ("a param in a `class` array reads its value", [
@@ -88,10 +94,10 @@ ORIGINAL = {p: p.read_text() for p in FILES}
 
 
 def run():
-    subprocess.run([sys.executable, str(ROOT / "lumilang" / "render_harness" / "build.py"), "--templates"],
+    subprocess.run([sys.executable, str(ROOT / "lumilang" / "render_harness" / "build.py")],
                    cwd=ROOT, capture_output=True)
     out, err, rc = "", "", 0
-    for test in ("test_lumilang_templates.py", "test_lumilang_scope.py"):
+    for test in ("test_lumilang_templates.py", "test_lumilang_scope.py", "test_lumilang_expand.py"):
         p = subprocess.run([sys.executable, str(ROOT / "panel" / "test" / test)], cwd=ROOT, capture_output=True, text=True)
         out, err, rc = out + p.stdout, err + p.stderr, rc or p.returncode
     return rc, out, err

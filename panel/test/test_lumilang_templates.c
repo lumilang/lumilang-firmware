@@ -4,7 +4,7 @@
  *
  *     python3 panel/test/test_lumilang_templates.py
  *
- * Built with LUMILANG_TEMPLATES and LUMILANG_READ_TRACE. LUMILANG_CASES names
+ * Built with LUMILANG_READ_TRACE. LUMILANG_CASES names
  * `template|written-out|state0|state1` per line: each document is rendered at
  * state0 and patched to state1, and the two must agree on the widgets built,
  * the bound properties recorded, every state key read, whether the patch
@@ -163,13 +163,6 @@ static int ceiling(const char *doc, const char *st)
 
 static char got[256];
 
-static void expect(const char *what, bool ok)
-{
-    start(what);
-    if (ok) passed();
-    else broke("%s", got);
-}
-
 /* The first line two read traces disagree on, into `got`. */
 static bool same_reads(const char *a, const char *b)
 {
@@ -249,6 +242,5 @@ int main(void)
     char *cases = slurp(getenv("LUMILANG_CASES") ? getenv("LUMILANG_CASES") : "");
     for (char *ln = cases ? strtok(cases, "\n") : NULL; ln; ln = strtok(NULL, "\n")) run_case(ln);
     free(cases);
-    printf("%d check(s), %d failed\n", checks, fails);
-    return fails || !checks ? 1 : 0;
+    return tally() || !checks;
 }

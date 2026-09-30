@@ -103,20 +103,54 @@ def _object(src, flags):
     return obj
 
 
+# The head of a node script that writes component documents out: `expand` is lumilangexpand.js's, `core` the types the schema names.
+EXPAND_JS = """import fs from "node:fs";
+import { expand } from "@lumilang/check/lumilangexpand";
+import { lumilangSchema } from "@lumilang/check/data";
+const core = new Set(lumilangSchema.$defs.node.properties.type.enum);
+"""
+
+
+def node(script, *args):
+    """The ES module text `script` run by node from the repo root over `args`; what it printed."""
+    return subprocess.run(["node", "--input-type=module", "-e", script, *map(str, args)], cwd=ROOT, check=True,
+                          stdout=subprocess.PIPE, text=True).stdout
+
+
+def tmpdir(prefix):
+    """A fresh scratch directory for a test to write into."""
+    return Path(tempfile.mkdtemp(prefix=prefix))
+
+
+def example_docs():
+    """Every lumilang/examples document that uses components or a library."""
+    return sorted(f for f in (ROOT / "lumilang" / "examples").glob("*/*.lumi.json")
+                  if '"components"' in f.read_text() or '"use"' in f.read_text())
+
+
+def resolved_docs(docs, tmp):
+    """`docs` with each `use` inlined, as the panel receives them (FMT-5), written under tmp/lib."""
+    sys.path.insert(0, str(ROOT / "lumilang"))
+    import libdoc
+    (tmp / "lib").mkdir(exist_ok=True)
+    return libdoc.resolved_paths(docs, tmp / "lib")
+
+
 def run(name, doc, env=None, cflags=()):
     """Build `name`.c with the panel and run it; `env` overlays the child's,
-    `cflags` are added to the compile line."""
+    `cflags` are added to the compile line. None: argv asked for help or
+    `--where`, which it printed instead, so the caller has nothing to check."""
     args = sys.argv[1:]
     if "-h" in args or "--help" in args:
         print(doc)
-        return 0
+        return None
 
     srcs = sources(f"{name}.c")
     if "--where" in args:
         print(f"cc     {harness.CC}")
         for s in srcs:
             print(f"src    {s}")
-        return 0
+        return None
 
     flags = [*WARN, *cflags, "-O1"] + [f"-I{p}" for p in INCLUDES] + [f"-I{harness.lwjson_dir()}", f"-I{harness.mdi_dir()}"]
     try:
@@ -136,3 +170,16 @@ def run(name, doc, env=None, cflags=()):
         out.unlink()
         os.rmdir(out.parent)
     return proc.returncode
+
+
+def case_file(tmp, lines):
+    """The `cases` file test_lumilang_templates.c reads, a `template|written out|state0|state1` line per case; its path."""
+    (tmp / "cases").write_text("\n".join(lines) + "\n")
+    return str(tmp / "cases")
+
+
+def run_then(name, doc, compare, env=None, cflags=()):
+    """run() `name`.c, then `compare()` (the failures it found); the exit code, 0 only if both passed.
+    Help and `--where` print and compare nothing."""
+    rc = run(name, doc, env, cflags)
+    return 0 if rc is None else rc or int(bool(compare()))

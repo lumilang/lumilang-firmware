@@ -4,7 +4,7 @@
     python3 panel/test/test_lumilang_scope.py          build and run everything
     python3 panel/test/test_lumilang_scope.py --help   this text
 
-The C checks: the scopes of two instances, a nested one and a repeat of
+What the C side holds: the scopes of two instances, a nested one and a repeat of
 instances, the state keys they resolve, and a refusal equal to the
 expander's. Then every `lumilang/fixtures/components_*.lumi.json` and every
 example with `components` has its scopes built by lumilang.c and held against
@@ -16,25 +16,12 @@ numbered 0..total-1. Exits non-zero on any difference.
 @req UI-58
 """
 import json
-import subprocess
-import sys
-from pathlib import Path
-from tempfile import mkdtemp
 
-from lumilang_cc import ROOT, run
+import lumilang_cc as fc
 
-sys.path[:0] = [str(ROOT / "lumilang")]
-import libdoc  # noqa: E402  - a document's `use` inlined, as the panel receives it (FMT-5)
-
-DOCS = sorted((ROOT / "lumilang" / "fixtures").glob("components_*.lumi.json")) + sorted(
-    f for f in (ROOT / "lumilang" / "examples").glob("*/*.lumi.json")
-    if '"components"' in f.read_text() or '"use"' in f.read_text())
+DOCS = sorted((fc.ROOT / "lumilang" / "fixtures").glob("components_*.lumi.json")) + fc.example_docs()
 # Each instance root the oracle wrote, in order: its id, and the scope of the node it sits in.
-JS = """import fs from "node:fs";
-import { expand } from "@lumilang/check/lumilangexpand";
-import { lumilangSchema } from "@lumilang/check/data";
-const core = new Set(lumilangSchema.$defs.node.properties.type.enum);
-for (const f of process.argv.slice(1)) {
+JS = fc.EXPAND_JS + """for (const f of process.argv.slice(1)) {
   const { origin } = expand(JSON.parse(fs.readFileSync(f)), core);
   const up = (ep) => { const i = ep.lastIndexOf("/"); return i > 0 && /^\\d+$/.test(ep.slice(i + 1)) ? ep.slice(0, i) : null; };
   const out = [];
@@ -77,22 +64,16 @@ def check(f, rows, want, bad):
         print(f"        lumilang.c   {ids}\n        oracle    {want}")
 
 
-def main():
-    tmp = Path(mkdtemp(prefix="scope-"))
-    (tmp / "lib").mkdir()
-    docs = libdoc.resolved_paths(DOCS, tmp / "lib")
-    env = {"LUMILANG_FIXTURES": ":".join(map(str, docs)), "LUMILANG_OUT": str(tmp)}
-    rc = run("test_lumilang_scope", __doc__, env)
-    if {"-h", "--help", "--where"} & set(sys.argv):
-        return rc
-    js = subprocess.run(["node", "--input-type=module", "-e", JS, *map(str, docs)],
-                        cwd=ROOT, capture_output=True, text=True, check=True)
+def compare(tmp, docs):
     bad = []
-    for f, want in zip(docs, js.stdout.splitlines()):
+    for f, want in zip(docs, fc.node(JS, *docs).splitlines()):
         check(f, scopes(tmp / f"{f.name}.scopes"), json.loads(want), bad)
     print(f"scope: {len(DOCS)} document(s), {len(bad)} failed")
-    return int(bool(bad or rc))
+    return bad
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    tmp = fc.tmpdir("scope-")
+    docs = fc.resolved_docs(DOCS, tmp)
+    env = {"LUMILANG_FIXTURES": ":".join(map(str, docs)), "LUMILANG_OUT": str(tmp)}
+    raise SystemExit(fc.run_then("test_lumilang_scope", __doc__, lambda: compare(tmp, docs), env))

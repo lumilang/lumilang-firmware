@@ -57,6 +57,33 @@ static void passed(void)
     current = NULL;
 }
 
+/* One check, `what`: it passes when `ok`, else prints `why`. */
+static inline void check(const char *what, bool ok, const char *why)
+{
+    start(what);
+    if (ok) passed();
+    else broke("%s", why);
+}
+
+/* `check` with the test's own `got` as the reason: each test declares it before its first use. */
+#define expect(what, ok) check(what, ok, got)
+
+/* A test's main: each listed check in order, then the tally. */
+#define RUN_ALL(...) \
+    int main(void) \
+    { \
+        void (*const all[])(void) = {__VA_ARGS__}; \
+        for (unsigned i = 0; i < sizeof all / sizeof *all; i++) all[i](); \
+        return tally(); \
+    }
+
+/* The tally line a test ends on, and the exit status it returns. */
+static inline int tally(void)
+{
+    printf("%d check(s), %d failed\n", checks, fails);
+    return fails ? 1 : 0;
+}
+
 static void world(void)
 {
     lvmock_boot(480, 320);

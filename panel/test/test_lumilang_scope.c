@@ -4,9 +4,9 @@
  *     python3 panel/test/test_lumilang_scope.py
  *
  * With no arguments: the scopes of two instances, a nested one and a repeat
- * of instances, the names they resolve, and the refusals lumilang_expand()
- * gives. LUMILANG_FIXTURES (`:`-separated) have their scopes written into
- * LUMILANG_OUT, for test_lumilang_scope.py to hold against lumilangexpand.js.
+ * of instances, the names they resolve, and the refusals. LUMILANG_FIXTURES
+ * (`:`-separated) have their scopes written into LUMILANG_OUT, for
+ * test_lumilang_scope.py to hold against lumilangexpand.js.
  */
 #include <stdlib.h>
 
@@ -37,28 +37,33 @@ static luminode_doc_t *parse(const char *s)
     return luminode_parse(s, strlen(s), NULL);
 }
 
-static void expect(const char *what, bool ok)
+/* lumilang_scope_debug over the text `doc`, with STATE when `name` is asked: its length or refusal, its text in `out`. */
+static int debug(const char *doc, unsigned at, const char *name, char *out, size_t cap)
 {
-    start(what);
-    if (ok) passed();
-    else broke("%s", got);
+    luminode_doc_t *d = parse(doc), *st = name ? parse(STATE) : NULL;
+    int w = lumilang_scope_debug(d, st, at, name, out, cap);
+    luminode_free(st);
+    luminode_free(d);
+    return w;
 }
 
 /* What `name` reads in scope `at` of `doc`, into `got`. */
 static const char *reads(const char *doc, unsigned at, const char *name)
 {
-    luminode_doc_t *d = parse(doc), *st = parse(STATE);
-    if (lumilang_scope_debug(d, st, at, name, got, sizeof got) < 0) snprintf(got, sizeof got, "refused");
-    luminode_free(d);
-    luminode_free(st);
+    int w = debug(doc, at, name, got, sizeof got);
+    if (w < 0) snprintf(got, sizeof got, "refused");
     return got;
+}
+
+/* The scopes of `doc`, into `out`. */
+static int scopes_of(const char *doc, char *out, size_t room)
+{
+    return debug(doc, 0, NULL, out, room);
 }
 
 static void scopes_of_two_instances_a_nested_one_and_a_repeat(void)
 {
-    luminode_doc_t *d = parse(DOC_TWO);
-    lumilang_scope_debug(d, NULL, 0, NULL, got, sizeof got);
-    luminode_free(d);
+    scopes_of(DOC_TWO, got, sizeof got);
     expect("a, a.p, then a copy per i and r_<i>, r_<i>.p inside it",
            !strcmp(got, "I 0 -1 0 1 a.\nI 1 -1 0 2 a.p.\n"
                         "C 0 0 2 0 \nI 3 -1 0 1 r_0.\nI 4 -1 0 2 r_0.p.\n"
@@ -78,7 +83,7 @@ static void a_name_resolves_by_its_scope(void)
            !strcmp(reads("{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"box\"}}", 0, "/lvl"), "-"));
 }
 
-static void refusals_match_the_expander(void)
+static void a_prefix_past_96_is_refused(void)
 {
     char doc[1024], id[40];
     memset(id, 'x', sizeof id - 1);
@@ -89,13 +94,40 @@ static void refusals_match_the_expander(void)
                "\"d\":{\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"e\",\"id\":\"%s\"}]}},"
                "\"e\":{\"root\":{\"type\":\"box\"}}},"
              "\"root\":{\"type\":\"c\",\"id\":\"%s\"}}", id, id, id);
-    luminode_doc_t *d = parse(doc);
-    int err = 0, got_err = lumilang_scope_debug(d, NULL, 0, NULL, got, sizeof got);
-    luminode_doc_t *wide = lumilang_expand(d, &err);
-    snprintf(got, sizeof got, "scopes %d, expander %d", got_err, err);
-    expect("a prefix past 96 is refused as the expander refuses it", err && got_err == -err);
-    luminode_free(wide);
-    luminode_free(d);
+    int err = scopes_of(doc, got, sizeof got);
+    snprintf(got, sizeof got, "scopes gave %d", err);
+    expect("a prefix past 96 is refused as too big", err == -LUMINODE_E_TOO_BIG);
+}
+
+/* `depth` components, each holding an instance of the next, and one instance of the first. */
+static void nested(char *doc, size_t cap, int depth)
+{
+    size_t n = (size_t) snprintf(doc, cap, "{\"lumilang\":1,\"id\":\"t\",\"components\":{");
+    for (int i = 1; i <= depth; i++) {
+        const char *sep = i > 1 ? "," : "";
+        if (i < depth)
+            n += (size_t) snprintf(doc + n, cap - n, "%s\"c%d\":{\"root\":{\"type\":\"col\",\"children\":"
+                                   "[{\"type\":\"c%d\",\"id\":\"n\"}]}}", sep, i, i + 1);
+        else
+            n += (size_t) snprintf(doc + n, cap - n, "%s\"c%d\":{\"root\":{\"type\":\"box\"}}", sep, i);
+    }
+    (void) snprintf(doc + n, cap - n, "},\"root\":{\"type\":\"c1\",\"id\":\"i\"}}");
+}
+
+static int instances_of(int depth)
+{
+    char doc[2048], dump[4096];
+    nested(doc, sizeof doc, depth);
+    int w = scopes_of(doc, dump, sizeof dump), n = 0;
+    for (int i = 0; i < w; i++) n += dump[i] == '\n';
+    snprintf(got, sizeof got, "%d instances of %d nested", n, depth);
+    return w < 0 ? -1 : n;
+}
+
+static void nesting_stops_at_eight(void)
+{
+    expect("8 nested components are 8 instances", instances_of(8) == 8);
+    expect("a 9th nests no further: it is the unknown type it is drawn as", instances_of(9) == 8);
 }
 
 /* A file read whole, or NULL. */
@@ -135,12 +167,5 @@ static void fixtures(void)
     }
 }
 
-int main(void)
-{
-    scopes_of_two_instances_a_nested_one_and_a_repeat();
-    a_name_resolves_by_its_scope();
-    refusals_match_the_expander();
-    fixtures();
-    printf("%d check(s), %d failed\n", checks, fails);
-    return fails ? 1 : 0;
-}
+RUN_ALL(scopes_of_two_instances_a_nested_one_and_a_repeat, a_name_resolves_by_its_scope, a_prefix_past_96_is_refused,
+        nesting_stops_at_eight, fixtures)

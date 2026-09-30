@@ -536,19 +536,19 @@
   },
   "lumilang/test_render_boundary.py::2eb2b97841": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 209,
+   "line": 216,
    "lines": 15,
    "words": 174
   },
   "lumilang/test_render_boundary.py::49865600ef": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 481,
+   "line": 488,
    "lines": 13,
    "words": 166
   },
   "lumilang/test_render_boundary.py::50384385f7": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 259,
+   "line": 266,
    "lines": 48,
    "words": 560
   },
@@ -560,7 +560,7 @@
   },
   "lumilang/test_render_boundary.py::6b98b077d0": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 336,
+   "line": 343,
    "lines": 22,
    "words": 259
   },
@@ -572,7 +572,7 @@
   },
   "lumilang/test_render_boundary.py::a57b0b76ce": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 583,
+   "line": 590,
    "lines": 10,
    "words": 118
   },
@@ -1328,25 +1328,25 @@
   },
   "panel/main/lumilang_build.inc::5928c6d4d4": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 237,
+   "line": 224,
    "lines": 10,
    "words": 124
   },
   "panel/main/lumilang_build.inc::bd3ea002d2": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 207,
+   "line": 194,
    "lines": 13,
    "words": 157
   },
   "panel/main/lumilang_dump.c::84173b7248": {
    "file": "panel/main/lumilang_dump.c",
-   "line": 324,
+   "line": 323,
    "lines": 23,
    "words": 267
   },
   "panel/main/lumilang_dump.c::87e6abbaf2": {
    "file": "panel/main/lumilang_dump.c",
-   "line": 45,
+   "line": 44,
    "lines": 10,
    "words": 127
   },
@@ -1356,17 +1356,17 @@
    "lines": 22,
    "words": 187
   },
+  "panel/main/luminode.h::5a4ddc18b9": {
+   "file": "panel/main/luminode.h",
+   "line": 130,
+   "lines": 21,
+   "words": 191
+  },
   "panel/main/luminode.h::972887be19": {
    "file": "panel/main/luminode.h",
    "line": 1,
    "lines": 91,
    "words": 811
-  },
-  "panel/main/luminode.h::c25218235e": {
-   "file": "panel/main/luminode.h",
-   "line": 130,
-   "lines": 22,
-   "words": 197
   },
   "panel/main/luminode_depth_probe.c::fbde7a68d4": {
    "file": "panel/main/luminode_depth_probe.c",
@@ -6224,6 +6224,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5204,
+ "measured": 5181,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
