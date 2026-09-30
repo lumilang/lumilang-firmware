@@ -83,6 +83,11 @@ def _desk(faders):
     return dict(s, **{f"ch{i}.fader.v": v for i, v in enumerate(faders, 1)})
 
 
+def _house(case=""):
+    """energy_house's state for `case` (its noon without one), held: only `tick` moves the screen."""
+    return [json.loads((EX / "energy_house" / f"energy_house{case}.state.json").read_text())] * 3
+
+
 def _speakers(vols):
     """sonos_mixer's own state, its first speakers' volumes moved to `vols`."""
     s = json.loads((EX / "sonos_mixer" / "sonos_mixer.state.json").read_text())
@@ -112,6 +117,9 @@ SCENARIOS = {
     "mixer-rest": (lambda: [{"gain": 3.5, "fader": -60}] * 3, 1000, "mixer"),
     "audio_mixer": (lambda: [_desk((0, -6, 4, -12)), _desk((-9, 2, -4, 5)), _desk((0, -6, 4, -12))], 1000),
     "audio_mixer-rest": (lambda: [_desk((-60,) * 4)] * 3, 1000, "audio_mixer"),
+    # Four links' dots run off `tick` at noon; with every power at zero nothing moves.
+    "energy_house": (_house, 1000),
+    "energy_house-rest": (lambda: _house("-idle"), 1000, "energy_house"),
     "sonos_mixer": (lambda: [_speakers((30, 47, 64, 81)), _speakers((60, 20, 40, 90)), _speakers((30, 47, 64, 81))], 1000),
     "sonos_mixer-rest": (lambda: [_speakers(())] * 3, 1000, "sonos_mixer"),
     # a blind dragged: its position written every frame, 80 to 20; and the lit room at rest

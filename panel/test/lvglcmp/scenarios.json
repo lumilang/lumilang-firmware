@@ -347,6 +347,18 @@
       "why": "lumilang/examples/energy-flow/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
+      "id": "example-energy_house",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/energy_house/energy_house.lumi.json",
+      "state": "{\"pv_power\":4.6,\"battery_power\":1.8,\"battery_soc\":72,\"grid_power\":-1.4,\"load_power\":1.4,\"sun_elevation\":35,\"grid_charge\":0}",
+      "why": "lumilang/examples/energy_house/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
       "id": "example-espresso",
       "screen": "value",
       "n": 1,

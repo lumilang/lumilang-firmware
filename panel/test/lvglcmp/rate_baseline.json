@@ -7,6 +7,14 @@
     "idle_ir_per_s": 1503991,
     "sweep_ir_per_s": 1503991
   },
+  "energy_house": {
+    "idle_ir_per_s": 10535149,
+    "sweep_ir_per_s": 11927452
+  },
+  "energy_house-rest": {
+    "idle_ir_per_s": 1009881,
+    "sweep_ir_per_s": 1009881
+  },
   "mixer": {
     "idle_ir_per_s": 2150268,
     "sweep_ir_per_s": 3160310
