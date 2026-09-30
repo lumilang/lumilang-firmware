@@ -107,7 +107,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
                                           : LV_INDEV_STATE_RELEASED;
 }
 
-static esp_err_t bring_up(int w, int h)
+static esp_err_t bring_up_doc(int w, int h)
 {
     if (w < 32 || h < 32) {
         return ESP_ERR_INVALID_ARG;
@@ -136,6 +136,51 @@ static esp_err_t bring_up(int w, int h)
     lv_display_set_default(s_disp);
     lumilang_set_shape(s_shape);
     return ESP_OK;
+}
+
+#if LUMILANG_DENSITY
+/* @req DEV-19: the document is w x h; a density-d panel is d x that in pixels. What bring_up_doc()
+ * made at 1x is remade here at d x, in host_render.c's order (theme after the 1x display). */
+#include "../render/hidpi/density_theme.h"
+
+static int s_density = 1;      /* the caller's choice, never the display's */
+
+void host_board_set_density(int d)
+{
+    s_density = d == 2 ? 2 : 1;
+}
+
+static esp_err_t densify(void)
+{
+    if (s_density == 1) {
+        return ESP_OK;
+    }
+    free(s_rgb);
+    free(s_draw);
+    s_w *= s_density;
+    s_h *= s_density;
+    s_rgb = calloc((size_t) s_w * s_h, 3);
+    s_draw = malloc((size_t) s_w * s_h * 2);
+    if (!s_rgb || !s_draw) {
+        return ESP_ERR_NO_MEM;
+    }
+    density_theme(s_disp, s_density, s_w, s_h);
+    lv_display_set_buffers(s_disp, s_draw, NULL, (uint32_t) s_w * s_h * 2,
+                           LV_DISPLAY_RENDER_MODE_FULL);
+    lumilang_set_density(s_density);
+    return ESP_OK;
+}
+#endif
+
+static esp_err_t bring_up(int w, int h)
+{
+    esp_err_t err = bring_up_doc(w, h);
+#if LUMILANG_DENSITY
+    if (err == ESP_OK) {
+        err = densify();
+    }
+#endif
+    return err;
 }
 
 /* ------------------------------------------------------------- board.h */

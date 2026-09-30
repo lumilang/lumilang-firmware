@@ -82,7 +82,9 @@ static uint32_t now_ms(void)
 
 static int32_t mm(double v)
 {
-    return (int32_t) ((v * lumilang_dpi() / 25.4) + 0.5);
+    /* @req DEV-19: the pointer is in device pixels, lumilang_dpi() is the document's. */
+    const int dpi = LUMILANG_PX(lumilang_dpi());
+    return (int32_t) ((v * dpi / 25.4) + 0.5);
 }
 
 /* ------------------------------------------------------------- exclusion --- */
@@ -265,7 +267,7 @@ static void drop_stroke(void)
 
 void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round)
 {
-    gest_panel_t p = { .w = w, .h = h, .dpi = dpi, .round = round };
+    gest_panel_t p = { .w = w, .h = h, .dpi = LUMILANG_PX(dpi), .round = round };
     gest_init(&s_g, &p);
 
     s_indev = indev;

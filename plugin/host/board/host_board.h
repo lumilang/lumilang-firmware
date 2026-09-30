@@ -32,5 +32,11 @@ bool host_board_backlight(void);
  * square one and only a person knows which. */
 void host_board_set_shape(const char *shape);
 
+#if LUMILANG_DENSITY
+/* @req DEV-19: device pixels per document pixel (1 or 2), before the panel comes up: the
+ * framebuffer is then d x the size the OS is told it has. */
+void host_board_set_density(int d);
+#endif
+
 /* Forget everything, for a driver that boots the OS more than once. */
 void host_board_reset(void);
