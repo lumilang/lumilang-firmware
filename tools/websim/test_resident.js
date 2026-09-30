@@ -24,6 +24,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run, resident } from "./wasi.js";
 import { hasAmbientMotion, hasLoopingLook } from "./ambient.js";
+import { assemble, resolve as resolveUse } from "../../lumilang-tools/packages/lumilangcheck/lumilanglib.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
@@ -92,11 +93,29 @@ function differs(a, b) {
     return n ? `${n} bytes differ, first at pixel ${Math.floor(first / 3)}` : null;
 }
 
+/* A document with `use` is drawn as the panel receives it, inlined (docs/src/examples.js);
+ * unresolved, the renderer draws one placeholder and compares nothing. @req WEB-10 */
+const LIB = join(ROOT, "lumilang", "lib");
+const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
+const LIBS = readdirSync(LIB).filter((d) => existsSync(join(LIB, d, "library.json")))
+    .map((d) => assemble(readJson(join(LIB, d, "library.json")), Object.fromEntries(
+        readdirSync(join(LIB, d, "components"))
+            .map((f) => [f.slice(0, -".json".length), readJson(join(LIB, d, "components", f))]))));
+
+function inlined(name, path) {
+    const doc = readJson(path);
+    if (!("use" in doc)) return readFileSync(path);
+    const r = resolveUse(doc, LIBS);
+    if (r.problems.length)
+        refuse(`${name}: its use does not resolve`, r.problems.map((f) => f.message).join("; "));
+    return Buffer.from(JSON.stringify(r.doc));
+}
+
 const docs = readdirSync(EXAMPLES)
     .filter((d) => existsSync(join(EXAMPLES, d, `${d}.lumi.json`)))
     .map((d) => ({
         name: d,
-        doc: readFileSync(join(EXAMPLES, d, `${d}.lumi.json`)),
+        doc: inlined(d, join(EXAMPLES, d, `${d}.lumi.json`)),
         state: existsSync(join(EXAMPLES, d, `${d}.state.json`))
             ? readFileSync(join(EXAMPLES, d, `${d}.state.json`), "utf8").trim() : null,
     }));
@@ -138,22 +157,6 @@ for (const ex of docs.filter((e) => !hasLoopingLook(e.doc))) {
  * that display, which is how this check earned its place. */
 const MULTI = ["320x240", "480x320"];
 
-/* A known, filed defect (issue #750, still open): 2+ objects with a
- * LITERAL pixel `h` and a `bg`-carrying style anywhere in the document
- * render the second geometry wrong in this exact "one process, two
- * displays" scenario - reproduces with plain literals, not a binding, and
- * predates the resident renderer. `window-blinds-bound-height/` (the
- * example that exposed it here, N literal-`h` `box` slats each with a
- * `bg`-carrying style) is deleted as of UI-47's `repeat` rebuild
- * (lumilang/examples/window-blinds/, issue #787): its slats are expr-bound
- * `h`, not literal, and do not trigger #750 - confirmed directly, this
- * check passes clean on the rebuilt document with no entry below. Add a
- * fresh `{name: 750}` entry here if a future example reintroduces the
- * literal-h + bg shape; #750 itself is unrelated to window-blinds and
- * stays open on its own minimal repro. */
-const KNOWN_ISSUES = { "music-player": 750,  // literal-h box beside a squeezed col
-    animations: 1221 };                           // a look on the second display still moving at tick 1000
-
 /* At d=2 a second display in one process still differs by a few pixels on an icon's
  * edge (open on #1189); no d=2 host draws two geometries in one process. */
 if (DENSITY === 2) console.log("SKIP a second geometry in one process: open at --density 2 (#1189)");
@@ -169,12 +172,6 @@ for (const ex of DENSITY === 2 ? [] : docs) {
             env, files: new Map([["doc.lumi.json", ex.doc]]),
         });
         bad = bad || differs(frameOf(both.files, size), frameOf(alone.files, size));
-    }
-    const known = KNOWN_ISSUES[ex.name];
-    if (bad && known) {
-        console.log(`SKIP ${ex.name}: ${MULTI.join(" then ")} in one process`
-            + ` - ${bad} (issue #${known})`);
-        continue;
     }
     check(!bad, `${ex.name}: ${MULTI.join(" then ")} in one process`
         + `${bad ? ` - ${bad}` : ""}`);

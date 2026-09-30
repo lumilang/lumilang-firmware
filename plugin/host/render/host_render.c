@@ -172,6 +172,14 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     data->state = s_touch_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
+/* The display, and the default theme lv_display_create() would otherwise reuse with its paddings. @req WEB-10 */
+static void display_close(void)
+{
+    lv_display_delete(s_disp);
+    s_disp = NULL;
+    lv_theme_default_deinit();
+}
+
 static void display_open(int w, int h, int dpi)
 {
     /* A tree deleted under a running animation can leave the animation
@@ -181,6 +189,7 @@ static void display_open(int w, int h, int dpi)
      * that opened one display and exited never met it; a second --size and
      * every frame after the first of a resident instance do. */
     if (s_disp) lv_anim_delete_all();
+    display_close();
 
     free(s_rgb);
     free(s_buf);
@@ -202,9 +211,6 @@ static void display_open(int w, int h, int dpi)
     s_buf = malloc(buf_bytes);
     if (s_partial) s_buf2 = malloc(buf_bytes);
 
-    if (s_disp) {
-        lv_display_delete(s_disp);
-    }
 #if LUMILANG_DENSITY
     /* At the panel's own size first, so LVGL's theme sizes itself for it. */
     s_disp = lv_display_create(w / s_density, h / s_density);
@@ -1179,10 +1185,7 @@ static void engine_reset(void)
      * and lv_timer_handler() below runs before display_open() gives it a new
      * display to point at. */
     if (s_indev) lv_indev_set_display(s_indev, NULL);
-    if (s_disp) {
-        lv_display_delete(s_disp);
-        s_disp = NULL;
-    }
+    display_close();
     host_clock_set_us(0);
     lv_timer_handler();
 }
