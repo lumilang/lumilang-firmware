@@ -46,14 +46,16 @@ def read_rgb(path, w, h):
     return data
 
 
-def render_raw(exe, tmp, name, doc, w, h, args):
-    """One `render --raw` of `doc` at w x h with `args` appended; the frame."""
+def render_raw(exe, tmp, name, doc, w, h, args, log=None):
+    """One `render --raw` of `doc` at w x h with `args` appended; the frame (stdout appended to `log`)."""
     prefix = Path(tmp) / name
     cmd = [str(exe), "--size", f"{w}x{h}", "--doc", str(doc)] + list(args) \
         + ["--raw", str(prefix), "--no-tree"]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"render --raw ({name}): exit {r.returncode}\n{r.stdout}\n{r.stderr}")
+    if log is not None:
+        log.append(r.stdout)
     return read_rgb(Path(f"{prefix}-{w}x{h}.rgb"), w, h)
 
 

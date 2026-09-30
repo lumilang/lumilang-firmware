@@ -294,6 +294,23 @@ static char *slurp(const char *path, size_t *len)
     return buf;
 }
 
+/* luminode drops a `_` member, so the oracle does too. */
+static void drop_notes(cJSON *c)
+{
+    for (cJSON *k = c->child, *next; k; k = next) {
+        next = k->next;
+        if (cJSON_IsObject(c) && k->string && k->string[0] == '_') cJSON_Delete(cJSON_DetachItemViaPointer(c, k));
+        else drop_notes(k);
+    }
+}
+
+static cJSON *oracle(const char *text)
+{
+    cJSON *c = cJSON_Parse(text);
+    if (c) drop_notes(c);
+    return c;
+}
+
 static int n_docs;
 static void piece_invariant(const char *name, const char *text, size_t len);
 static void round_trip(const char *name, const luminode_doc_t *d);
@@ -304,7 +321,7 @@ static void one_document(const char *path)
     char *text = slurp(path, &len);
     if (!text) return;
 
-    cJSON *c = cJSON_Parse(text);
+    cJSON *c = oracle(text);
     luminode_err_t err = LUMINODE_OK;
     luminode_doc_t *d = luminode_parse(text, len, &err);
 
@@ -407,7 +424,7 @@ static void one_literal(const char *json, const char *note)
 {
     start(note);
     size_t len = strlen(json);
-    cJSON *c = cJSON_Parse(json);
+    cJSON *c = oracle(json);
     luminode_err_t err = LUMINODE_OK;
     luminode_doc_t *d = luminode_parse(json, len, &err);
     if (c && d) { same(c, d, luminode_root(d), "$"); }
@@ -666,6 +683,51 @@ static void verdict(const char *name, const char *json, size_t len, int accept)
 
 #define REFUSE(name, lit) verdict(name, lit, sizeof lit - 1, 0)
 #define ACCEPT(name, lit) verdict(name, lit, sizeof lit - 1, 1)
+
+/* A `_` member parses to the tree the document has without it, counts as nothing, and is still read for syntax. @req FMT-6 */
+static void note_is_dropped(const char *noted, const char *plain)
+{
+    start(noted);
+    luminode_doc_t *p = luminode_parse(plain, strlen(plain), NULL);
+    luminode_err_t why = LUMINODE_OK;
+    luminode_doc_t *d = luminode_parse(noted, strlen(noted), &why);
+    cJSON *c = cJSON_Parse(plain);
+    int good = d && p && c;
+    ok(good, "%s: %s", noted, luminode_strerror(why));
+    if (good) {
+        same(c, d, luminode_root(d), "$");
+        ok(d->n_unknown == p->n_unknown, "%s: a note was counted as an unknown key", noted);
+        ok(d->n == p->n, "%s: a note made a node", noted);
+    }
+    luminode_free(d);
+    luminode_free(p);
+    if (c) cJSON_Delete(c);
+}
+
+static void notes(void)
+{
+    note_is_dropped("{\"_doc\":\"why\"}", "{}");
+    note_is_dropped("{\"a\":1,\"_doc\":\"x\"}", "{\"a\":1}");
+    note_is_dropped("{\"_doc\":\"x\",\"a\":1}", "{\"a\":1}");
+    note_is_dropped("{\"a\":1,\"_1\":2,\"_2\":3,\"b\":4}", "{\"a\":1,\"b\":4}");
+    note_is_dropped("{\"a\":[{\"_doc\":\"x\",\"b\":true}]}", "{\"a\":[{\"b\":true}]}");
+    note_is_dropped("{\"_\":\"x\",\"a\":1}", "{\"a\":1}");
+    note_is_dropped("{\"_doc\":{\"k\":[1,{\"_x\":[]},\"s\",null,false,2.5e3],\"j\":{}},\"a\":1}", "{\"a\":1}");
+    note_is_dropped("{\"_doc\":[[[]]],\"a\":{\"_d\":0,\"b\":{\"$\":\"v\",\"_d\":\"n\"}}}", "{\"a\":{\"b\":{\"$\":\"v\"}}}");
+    REFUSE("n_note_no_value", "{\"_a\"}");
+    REFUSE("n_note_empty_value", "{\"_a\":}");
+    REFUSE("n_note_then_comma_close", "{\"_a\":1,}");
+    REFUSE("n_note_open_container", "{\"_a\":[1,2}");
+    REFUSE("n_note_bad_number", "{\"_a\":01}");
+    REFUSE("n_note_bad_number_nested", "{\"_a\":[1,-]}");
+    REFUSE("n_note_bad_utf8", "{\"_a\":\"\x80\"}");
+    REFUSE("n_note_bad_utf8_key", "{\"_a\":{\"\x80\":1}}");
+    REFUSE("n_note_lone_surrogate", "{\"_a\":\"\\ud800\"}");
+    REFUSE("n_note_missing_comma", "{\"_a\":1 \"b\":2}");
+    REFUSE("n_note_formfeed", "{\"_a\":[1,\f2]}");
+    ACCEPT("p_note_as_only_member", "{\"_a\":\"\"}");
+    REFUSE("n_note_deeper_than_max_depth", "{\"_a\":" "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[" "]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]" "}");
+}
 
 /* What LwJSON alone lets through, and SEC-7's UTF-8 rules, one case each. */
 static void strictness(void)
@@ -1265,6 +1327,7 @@ int main(int argc, char **argv)
     escapes();
     shapes();
     strictness();
+    notes();
     adversarial();
     cve_2026_29975_split();
     memory();

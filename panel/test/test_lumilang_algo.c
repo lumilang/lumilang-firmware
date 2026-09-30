@@ -821,6 +821,18 @@ static void an_unread_style_key_is_counted(void)
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class whose breakpoint says something unreadable renders");
     ok_eq(rep.ignored_props, 1, "and that is counted too");
+
+    /* A `_` member is a note, not a key: unread at every depth, and never counted. @req FMT-6 */
+    lvmock_free_measured();
+    esp_err_t noted = lumilang_render_into(probe,
+              "{\"_doc\":\"x\",\"lumilang\":1,\"classes\":{\"_doc\":\"x\",\"k\":{\"_doc\":\"x\",\"background_color\":\"surface_1\","
+              "\"when\":{\"_doc\":\"x\",\"wide\":{\"_doc\":\"x\",\"width\":40}}}},"
+              "\"root\":{\"_doc\":{\"why\":[1,{\"glow\":3}]},\"type\":\"box\",\"class\":\"k\",\"style\":{\"_doc\":\"x\",\"width\":50},"
+              "\"width\":{\"$\":\"v\",\"_doc\":\"x\"},\"children\":[{\"_doc\":\"x\",\"type\":\"label\",\"text\":\"t\"}]}}",
+              "{\"v\":60,\"_doc\":\"x\"}", &rep);
+    ok_eq(noted, ESP_OK, "a note in every object renders");
+    ok_eq(rep.ignored_props + rep.unknown_types, 0, "and none is reported, as a key or as a type");
+    ok_eq(rep.nodes, 2, "nor is it a node");
 }
 
 /* ================================================================ issue 65 == */
