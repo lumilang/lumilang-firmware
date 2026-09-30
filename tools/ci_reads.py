@@ -64,6 +64,8 @@ ALSO_READS = {
 ONLY_READ_BY = {
     "panel/test/lvglcmp/baseline.json": ("lvglcmp", "os-e2e"),
     ".github/ci-requirements.txt": ("panel", "os-e2e"),
+    # lumilang/test_ha_look.py opens its compiled-screen fixtures; other jobs' lumilang/ scan only sees the name.
+    "lumilang-ha": ("lvglcmp", "os-e2e"),
 }
 
 # A bare file name that a toolchain or a build directory resolves, not the repo copy.
