@@ -1,6 +1,6 @@
 {
  "lumilang": 1,
- "id": "light-brightness",
+ "id": "light_brightness",
  "root": {
   "type": "col",
   "children": [
