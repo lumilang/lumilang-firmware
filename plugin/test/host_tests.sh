@@ -260,6 +260,13 @@ $CC -pthread -std=gnu17 -o "$OUT/test_samsung_tv_wasm_settled" \
     -I../../panel/components/plug/include \
     -I../host/shim -I../host/core -I../host/fakes -I../host/platform -I"$CJSON"
 run test_samsung_tv_wasm_settled
+
+# PLG-91: calculator-wasm's patched mpaland/printf prints INT_MIN, LONG_MIN
+# and LLONG_MIN without a signed negation UBSan would stop on (#589).
+PRINTF=$(python3 ../../tools/fetchdep.py ../plugins/calculator-wasm/deps/printf.json)
+# Fatal UBSan for this one only: the other tests' UBSan stays warning-only (#1311).
+$CC -fno-sanitize-recover=undefined -o "$OUT/test_printf_neg" test_printf_neg.c "$PRINTF/printf.c" -I"$PRINTF"
+run test_printf_neg
 [ "$MODE" = cc ] && exit 0
 
 # The composer's bundle - N plugins in one module - read back as bytes and

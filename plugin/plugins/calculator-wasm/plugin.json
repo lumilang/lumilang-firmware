@@ -28,7 +28,7 @@
     },
     {
       "header": "printf.h",
-      "why": "mpaland/printf (MIT, issue #565), fetched unmodified at the commit deps/printf.json pins (REG-7), gives calc.c a real snprintf with none of wasi-libc's WASI-import cost - verified zero-import, and zero-table-element under -flto, against this project's WAMR (calc.c's own header comment and this component's CMakeLists.txt carry the evidence). Not a capability: it is compiled into the wasm32 module itself, not called across the host boundary."
+      "why": "mpaland/printf (MIT, issue #565), fetched at the commit deps/printf.json pins with its patches applied (REG-7), gives calc.c a real snprintf with none of wasi-libc's WASI-import cost - verified zero-import, and zero-table-element under -flto, against this project's WAMR (calc.c's own header comment and this component's CMakeLists.txt carry the evidence). Not a capability: it is compiled into the wasm32 module itself, not called across the host boundary."
     }
   ],
   "provenance": {

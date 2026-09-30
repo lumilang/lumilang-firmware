@@ -15,7 +15,7 @@ endif()
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_DIR}" REALPATH)
 set(WASM_SRC ${HERE}/calc.c)
 # mpaland/printf (issue #565): a real, freestanding snprintf, fetched at the
-# commit deps/printf.json pins (REG-7). calc.c's own header comment has the
+# commit deps/printf.json pins, patched (REG-7). calc.c's own header comment has the
 # zero-import argument and the float/exponential/long-long-disabled rationale
 # below.
 include(${HERE}/../../../tools/fetchdep.cmake)

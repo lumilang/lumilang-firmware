@@ -85,18 +85,7 @@ static void redraw(void)
     if (s_error) {
         snprintf_(s_state, sizeof s_state, "{\"readout\":\"cannot divide by 0\"}");
     } else {
-        /* Not `"%ld", s_cur`: mpaland/printf negates a negative value as
-         * `0 - value` (printf.c's %d/%ld path), undefined behavior in C for
-         * LONG_MIN - reachable here, since settle()'s multiply is unguarded
-         * the same way calculator.c's always was. put_long, what this
-         * replaced, used `-(v+1)+1UL` for exactly this reason. Recovering
-         * the magnitude with unsigned negation first sidesteps the signed
-         * overflow instead of carrying a patch to printf.c. */
-        int neg = s_cur < 0;
-        unsigned long mag = neg ? 0UL - (unsigned long) s_cur
-                                 : (unsigned long) s_cur;
-        if (neg) snprintf_(s_state, sizeof s_state, "{\"readout\":\"-%lu\"}", mag);
-        else     snprintf_(s_state, sizeof s_state, "{\"readout\":\"%lu\"}", mag);
+        snprintf_(s_state, sizeof s_state, "{\"readout\":\"%ld\"}", s_cur);
     }
     host_refresh(s_state);
 }
