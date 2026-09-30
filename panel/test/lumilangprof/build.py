@@ -51,6 +51,7 @@ SOURCES = [
     ROOT / "panel" / "main" / "theme" / "lumilang_theme.c",
     ROOT / "panel" / "main" / "theme" / "lumilang_motion.c",
     ROOT / "panel" / "main" / "theme" / "lumilang_route.c",
+    ROOT / "panel" / "main" / "images" / "icons_compiled.c",
 ]
 
 INCLUDES = [

@@ -1009,6 +1009,39 @@ static void memory(void)
     luminode_free(d);
 }
 
+static int s_reclaims;
+static size_t s_gives;
+static size_t reclaim_fake(size_t need) { (void) need; s_reclaims++; s_heap += s_gives; return s_gives; }
+
+/* Short of the reserve, the reclaim hook is asked once and the check retried;
+ * a reclaim that frees nothing still refuses, and nothing built is kept. @req UI-71 */
+static void reclaimed(void)
+{
+    static const char doc[] = "[\"0123456789abcdef\",1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]";
+    size_t (*real)(void) = luminode_heap_free;
+    luminode_heap_free = fake_heap;
+    luminode_heap_reclaim = reclaim_fake;
+    start("a short reserve reclaims once");
+    long before = s_live;
+    s_heap = LUMINODE_HEAP_RESERVE + (size_t) s_live;
+    s_gives = 8192;
+    s_reclaims = 0;
+    luminode_stream_t *s = luminode_stream_new();
+    ok(s != NULL && s_reclaims == 1, "a stream starts once a reclaim frees room (asked %d times)", s_reclaims);
+    luminode_err_t err = LUMINODE_OK;
+    bool fed = s && luminode_stream_feed(s, doc, sizeof doc - 1);
+    luminode_free(luminode_stream_finish(s, &err));
+    ok(fed && err == LUMINODE_OK && s_live == before, "and the document parses, every byte given back (%s)",
+       luminode_strerror(err));
+    s_heap = LUMINODE_HEAP_RESERVE + (size_t) s_live;
+    s_gives = 0;
+    s_reclaims = 0;
+    ok(luminode_stream_new() == NULL && s_reclaims == 1, "a reclaim that frees nothing refuses after one ask (%d)",
+       s_reclaims);
+    luminode_heap_reclaim = NULL;
+    luminode_heap_free = real;
+}
+
 /* ------------------------------------------------ where a refusal is --- */
 
 static void refused_at(const char *json, size_t len, unsigned line, unsigned col)
@@ -1331,6 +1364,7 @@ int main(int argc, char **argv)
     adversarial();
     cve_2026_29975_split();
     memory();
+    reclaimed();
     refusals_free_everything();
     merging();
     merge_gives_back();

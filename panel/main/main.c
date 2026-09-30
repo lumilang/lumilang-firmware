@@ -22,6 +22,7 @@
 
 #include "lumilang.h"
 #include "theme/lumilang_theme.h"
+#include "images/icons_compiled.h"
 #include "panel.h"
 #include "store_url.h"
 #include "navbar.h"
@@ -83,6 +84,7 @@ static void lumilang_hooks(void)
 {
     lumilang_set_emit_cb(on_emit);
     lumilang_set_value_cb(on_emit_value);
+    lumilang_icons_set(&icons_compiled);
     theme_for_glass();
 }
 

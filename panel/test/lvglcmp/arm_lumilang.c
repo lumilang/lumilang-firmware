@@ -23,6 +23,7 @@
 
 #include "cmp_arm.h"
 #include "lumilang.h"
+#include "images/icons_compiled.h"
 #include "lumilang_theme.h"
 #include "cmp_heap.h"
 
@@ -45,6 +46,7 @@ void arm_init(void)
      * APCA check per token, once. A hand-written screen has no equivalent
      * because its colours are numbers in the source. */
     lumilang_theme_init();
+    lumilang_icons_set(&icons_compiled);
     lumilang_set_dpi(150);
     lumilang_set_shape("rect");
     lumilang_set_scale(1.0f);

@@ -27,6 +27,7 @@
 #include "lv_sysmon_neutralize.h"
 
 #include "lumilang.h"
+#include "images/icons_compiled.h"
 #include "plug_doc.h"
 #include "navbar.h"
 #include "lumilang_dump.h"
@@ -235,6 +236,7 @@ static void display_open(int w, int h, int dpi)
 #if LUMILANG_DENSITY
     lumilang_set_density(s_density);
 #endif
+    lumilang_icons_set(&icons_compiled);
     lumilang_set_dpi(dpi);
     /* The one panel property that cannot be derived from the framebuffer, and
      * the reason the `round` size class was dead code: 466x466 is a round

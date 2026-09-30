@@ -12,7 +12,7 @@ The glyphs are fetched, never committed (REG-7): panel/main/deps/mdi.json pins
 Pictogrammers' @mdi/font by version and sha256 (tools/fetchdep.py), and
 mdi.txt beside this file names the subset. Each glyph is drawn from the TTF
 onto its 24-unit em square at PX pixels, as A8, so a `tint` colours it.
-lumilang_image.inc splices LUMILANG_MDI_ENTRIES into its built-in table. Exit 0
+icons_compiled.c splices LUMILANG_MDI_ENTRIES into its icon store. Exit 0
 wrote or printed, 2 could not.
 
 @req UI-63

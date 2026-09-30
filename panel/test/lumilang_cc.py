@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "plugin" / "host"))
 
-import harness  # noqa: E402  - for CC, lwjson_dir and mdi_dir only
+import harness  # noqa: E402  - for CC and lwjson_dir only
 
 MAIN = ROOT / "panel" / "main"
 
@@ -152,7 +152,7 @@ def run(name, doc, env=None, cflags=()):
             print(f"src    {s}")
         return None
 
-    flags = [*WARN, *cflags, "-O1"] + [f"-I{p}" for p in INCLUDES] + [f"-I{harness.lwjson_dir()}", f"-I{harness.mdi_dir()}"]
+    flags = [*WARN, *cflags, "-O1"] + [f"-I{p}" for p in INCLUDES] + [f"-I{harness.lwjson_dir()}"]
     try:
         with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
             objs = list(pool.map(lambda s: _object(s, flags), srcs))

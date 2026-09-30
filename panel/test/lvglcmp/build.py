@@ -106,7 +106,8 @@ def _luminode(d):
 
 ARMS = {
     "lumilang": lambda cj: [HERE / "arm_lumilang.c", MAIN / "lumilang.c",
-                         THEME / "lumilang_theme.c", THEME / "lumilang_motion.c", THEME / "lumilang_route.c"]
+                         THEME / "lumilang_theme.c", THEME / "lumilang_motion.c", THEME / "lumilang_route.c",
+                         MAIN / "images" / "icons_compiled.c"]
                         + _luminode(MAIN) + LUMILANG_FONTS,
     "raw":   lambda cj: [HERE / "arm_raw.c"] + RAW_FONTS,
 }

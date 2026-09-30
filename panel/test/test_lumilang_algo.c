@@ -1338,7 +1338,9 @@ static void the_document_goes_when_the_screen_does(void)
 
 /* ------------------------------------------------------------ an image --- */
 
+#include <pthread.h>
 #include "luminode.h"
+#include "lumilang_icons.h"
 #include "theme/lumilang_theme.h"
 
 static char s_img_doc[2048], s_img_src[1500];
@@ -1393,11 +1395,94 @@ static const void *image_shown(const char *src, const char *state, lumilang_repo
     return lv_image_get_src(the_image());
 }
 
-/* A built-in draws from flash, tinted by the theme it is drawn in; a name the
- * panel lacks and a `sha256:` not yet delivered draw `alt` and are counted. @req UI-60 */
+/* ------------------------------------------------------ the icon store --- */
+
+/* The test tree's own icon set: a 24 x 24 A8 `play`, static as a table in flash
+ * is, and whatever lumilang's RAM store was given. @req UI-70 @req UI-71 */
+static const uint8_t s_play_px[24 * 24];
+static const lv_image_dsc_t s_play = {
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = 24, .h = 24, .stride = 24 },
+    .data_size = sizeof s_play_px, .data = s_play_px,
+};
+static char s_asked[8][16];     /* the keys get() was asked, in order */
+static int s_n_asked, s_released, s_reclaims;
+static size_t s_reclaim_gives;  /* what a reclaim frees: the fake heap grows by it */
+static size_t s_pool_after;     /* and the pool free after it, when set */
+
+static const lv_image_dsc_t *fixture_get(const char *key, size_t len, lumilang_icon_t *held)
+{
+    if (s_n_asked < 8) snprintf(s_asked[s_n_asked++], sizeof s_asked[0], "%.*s", (int) len, key);
+    *held = 0;
+    return len == 4 && !memcmp(key, "play", 4) ? &s_play : lumilang_icons_ram.get(key, len, held);
+}
+
+static void fixture_release(lumilang_icon_t h)
+{
+    s_released++;
+    lumilang_icons_ram.release(h);
+}
+
+static size_t fixture_reclaim(size_t need)
+{
+    (void) need;
+    s_reclaims++;
+    s_heap_free += s_reclaim_gives;
+    if (s_pool_after) lvmock_free_report(s_pool_after);
+    return s_reclaim_gives;
+}
+
+static const lumilang_icon_store_t s_fixture = { .get = fixture_get, .release = fixture_release,
+                                              .reclaim = fixture_reclaim };
+
+/* A 4 x 4 A8 icon streamed into lumilang's RAM store in two writes; 0 when refused. */
+static lumilang_icon_t put_icon(const char *key, unsigned flags)
+{
+    uint8_t img[12 + 16] = { 0x19, LV_COLOR_FORMAT_A8, 0, 0, 4, 0, 4, 0, 4, 0, 0, 0 };
+    lumilang_icon_t h = lumilang_icons_ram.put_begin(key, strlen(key), sizeof img, flags);
+    bool whole = h && lumilang_icons_ram.put_write(h, img, 5) && lumilang_icons_ram.put_write(h, img + 5, sizeof img - 5)
+                 && lumilang_icons_ram.put_end(h);
+    return whole ? h : 0;
+}
+
+static bool ram_has(const char *key)
+{
+    lumilang_icon_t h = 0;
+    const lv_image_dsc_t *pic = lumilang_icons_ram.get(key, strlen(key), &h);
+    lumilang_icons_ram.release(h);
+    return pic != NULL;
+}
+
+static size_t heap_now(void)
+{
+#if defined(HAVE_MALLINFO2)
+    return mallinfo2().uordblks;
+#else
+    return 0;
+#endif
+}
+
+/* `doc` parsed, then drawn with 512 bytes above the reserve and a reclaim that
+ * frees `gives`: whether its picture shows. Parsed first, so the short reserve
+ * reaches the image and not the parser. */
+static bool shown_short(const char *doc, size_t len, uint64_t fp, size_t gives, lumilang_report_t *rep)
+{
+    luminode_doc_t *d = luminode_parse(doc, len, NULL);
+    size_t (*was)(void) = luminode_heap_free;
+    luminode_heap_free = heap_free_fake;
+    s_heap_free = LUMINODE_HEAP_RESERVE + 512;
+    s_reclaim_gives = gives;
+    s_reclaims = 0;
+    esp_err_t err = lumilang_render_doc(d, fp, len, NULL, rep);
+    luminode_heap_free = was;
+    s_reclaim_gives = 0;
+    return err == ESP_OK && lv_image_get_src(the_image()) != NULL;
+}
+
+/* An icon draws from the store, tinted by the theme it is drawn in; a name the
+ * store lacks and a `sha256:` not yet delivered draw `alt` and are counted. @req UI-60 */
 static void an_image_draws_or_holds_its_place(lumilang_report_t *rep)
 {
-    ok(image_shown("\"play\"", NULL, rep, "a built-in image renders") != NULL, "showing its picture");
+    ok(image_shown("\"play\"", NULL, rep, "an icon renders") == &s_play, "showing the store's picture");
     ok_str(lvmock_class(the_image()), "image", "as an lv_image");
     ok_eq(rep->image_placeholders, 0, "and nothing is a placeholder");
     ok_eq(lvmock_image_recolor(the_image()), lumilang_token("accent").hex, "tinted by its token");
@@ -1440,22 +1525,15 @@ static void an_inline_image_the_panel_refuses_holds_nothing(lumilang_report_t *r
     const char *src = inline_src(0x12, 16, 16, 32, 512, 0x5A);
     ok(image_shown(src, NULL, rep, "a 16 x 16 RGB565 image inline") != NULL, "is shown");
 #if defined(HAVE_MALLINFO2)
-    /* Parsed first, so the short reserve reaches the image and not the parser. */
     size_t len = strlen(s_img_doc), held = mallinfo2().uordblks, after[2];
     char good[sizeof s_img_doc], bad_px[sizeof s_img_doc];
     memcpy(good, s_img_doc, len + 1);
     memcpy(bad_px, s_img_doc, len + 1);
     bad_px[len - 40] = '!';   /* a pixel character, never the header's */
-    size_t (*was)(void) = luminode_heap_free;
     for (int round = 0; round < 2; round++) {
-        luminode_doc_t *d = luminode_parse(good, len, NULL);
-        luminode_heap_free = heap_free_fake;
-        s_heap_free = LUMINODE_HEAP_RESERVE + 512;
-        ok_eq(lumilang_render_doc(d, 1, len, NULL, rep), ESP_OK, "the same, with the reserve short");
-        luminode_heap_free = was;
-        ok(lv_image_get_src(the_image()) == NULL, "is refused");
+        ok(!shown_short(good, len, 1, 0, rep), "the same, with the reserve short, is refused");
         after[0] = mallinfo2().uordblks;
-        d = luminode_parse(bad_px, len, NULL);
+        luminode_doc_t *d = luminode_parse(bad_px, len, NULL);
         ok_eq(lumilang_render_doc(d, 2, len, NULL, rep), ESP_OK, "pixels that are not base64");
         ok(lv_image_get_src(the_image()) == NULL, "are refused after the allocation");
         after[1] = mallinfo2().uordblks;
@@ -1484,7 +1562,7 @@ static void a_bound_image_is_patched(lumilang_report_t *rep)
     state[5] = '2';
     ok(image_shown(bound, state, rep, "another state, the same picture") == shown, "keeps the block it decoded");
 
-    const void *play = image_shown(bound, "{\"n\":3,\"art\":\"play\"}", rep, "a built-in instead");
+    const void *play = image_shown(bound, "{\"n\":3,\"art\":\"play\"}", rep, "an icon instead");
     ok(play != shown && play != NULL, "replaces it");
     ok(image_shown(bound, "{\"n\":4}", rep, "and the picture goes") == NULL, "back to the placeholder");
     ok_str(lvmock_all_text(img), "Art", "naming its alt again");
@@ -1684,15 +1762,149 @@ static void a_linked_image_takes_frames(lumilang_report_t *rep)
     lent = lumilang_image_lend(slot, &n);
     luminode_heap_free = was;
     ok(image_shown(bound, "{\"cam\":\"play\"}", rep, "the node lets go while its frame is lent") != shown,
-       "draws the built-in");
+       "draws the icon");
     lumilang_image_abandon(lent);   /* the fetch ends: the frame is freed now, not before (ASan) */
     ok(image_shown(bound, "{\"cam\":\"https://ha.local/api/c/tok3\"}", rep, "a link again") == NULL,
        "holds its place");
     ok(lumilang_image_want(0, &want), "in a slot");
     slot = want.slot;
 
-    ok(image_shown(bound, "{\"cam\":\"play\"}", rep, "a built-in instead") != shown, "replaces the frame");
+    ok(image_shown(bound, "{\"cam\":\"play\"}", rep, "an icon instead") != shown, "replaces the frame");
     ok(!lumilang_image_want(0, &want), "and the slot is gone");
+}
+
+
+/* A name is asked of the store and only a name: a link or inline data never
+ * reaches it, and with no store set lumilang's own draws the placeholder. @req UI-71 */
+static void icons_come_from_the_store(lumilang_report_t *rep)
+{
+    s_n_asked = 0;
+    ok(image_shown("\"play\"", NULL, rep, "a name") == &s_play, "is drawn from the store");
+    ok(s_n_asked == 1 && !strcmp(s_asked[0], "play"), "asked of it once, by that name");
+    s_n_asked = 0;
+    image_shown("\"https://ha.local/a.png\"", NULL, rep, "a link");
+    image_shown(inline_src(0x0E, 4, 4, 4, 16, 0xFF), NULL, rep, "inline data");
+    ok_eq(s_n_asked, 0, "neither is asked of the store");
+    lumilang_icons_set(NULL);
+    ok(image_shown("\"mdi:play\"", NULL, rep, "no store set") == NULL && rep->image_placeholders == 1,
+       "lumilang's RAM store has no icon: the placeholder");
+    lumilang_icons_set(&s_fixture);
+}
+
+/* A held icon is released with the widget that showed it, never reclaimed before. @req UI-71 */
+static void a_held_icon_goes_with_its_widget(lumilang_report_t *rep)
+{
+    const char *bound = "{\"$\":\"art\"}";
+    size_t after[3];
+    for (int round = 0; round < 3; round++) {
+        lumilang_icon_t h = put_icon("dot", 0);
+        const void *dot = image_shown(bound, "{\"n\":1,\"art\":\"dot\"}", rep, "an icon streamed into the store");
+        ok(h && dot && dot != &s_play, "is drawn from the bytes put");
+        lumilang_icons_ram.release(h);
+        ok_eq((long) lumilang_icons_ram.reclaim(SIZE_MAX), 0, "the widget holds it: nothing is reclaimed");
+        s_released = 0;
+        ok(image_shown(bound, "{\"n\":2,\"art\":\"play\"}", rep, "another icon") == &s_play && s_released == 1,
+           "lets go of the first");
+        ok(lumilang_icons_ram.reclaim(SIZE_MAX) > 0 && !ram_has("dot"), "which reclaim then frees");
+        h = put_icon("dot", 0);
+        image_shown(bound, "{\"n\":3,\"art\":\"dot\"}", rep, "shown again");
+        lumilang_icons_ram.release(h);
+        s_released = 0;
+        ok_eq(lumilang_render(image_doc("\"play\""), NULL, rep), ESP_OK, "a document with no such widget");
+        ok_eq(s_released, 1, "lets go of it with the widget");
+        lumilang_icons_ram.reclaim(SIZE_MAX);
+        after[round] = heap_now();
+    }
+    ok_eq((long) after[2], (long) after[1], "and a round gives back every byte it put");
+}
+
+/* Oldest let go of first, a pinned icon never while held, a torn put never found. @req UI-71 */
+static void the_ram_store_reclaims_oldest_first_never_a_pinned_icon(void)
+{
+    size_t before = heap_now();
+    lumilang_icon_t a = put_icon("a", LUMILANG_ICON_PINNED), b = put_icon("b", 0), c = put_icon("c", 0);
+    ok(a && b && c, "three icons are put");
+    lumilang_icons_ram.release(c);
+    lumilang_icons_ram.release(b);
+    ok(lumilang_icons_ram.reclaim(1) > 0 && !ram_has("c") && ram_has("b"), "reclaim frees the one let go of first");
+    ok(lumilang_icons_ram.reclaim(SIZE_MAX) > 0 && !ram_has("b") && ram_has("a"), "and all it may, but the pinned");
+    ok_eq((long) lumilang_icons_ram.reclaim(SIZE_MAX), 0, "which no reclaim takes");
+    lumilang_icons_ram.release(a);
+    ok(!ram_has("a"), "its holder gone, it goes too");
+    lumilang_icon_t t = lumilang_icons_ram.put_begin("t", 1, 12 + 16, 0);
+    ok(t && lumilang_icons_ram.put_write(t, (const uint8_t *) "0123456789", 10) && !lumilang_icons_ram.put_end(t)
+       && !ram_has("t"), "a put short of its length is refused and never found");
+    t = lumilang_icons_ram.put_begin("t", 1, 12 + 16, 0);
+    ok(!lumilang_icons_ram.put_write(t, s_play_px, 12 + 17), "a write past its length is refused");
+    lumilang_icons_ram.put_abort(t);
+    t = lumilang_icons_ram.put_begin("t", 1, 12 + 16, 0);
+    ok(t && lumilang_icons_ram.put_write(t, s_play_px, 12 + 16) && !lumilang_icons_ram.put_end(t) && !ram_has("t"),
+       "bytes whose header is not an LVGL image's are refused whole");
+    ok_eq((long) heap_now(), (long) before, "and every byte is given back");
+}
+
+/* The reserve short: the store is asked once and the allocation retried; a
+ * reclaim that frees nothing refuses, and neither leaks. @req UI-71 @req CAP-6 */
+static void a_short_reserve_reclaims_once_then_refuses(lumilang_report_t *rep)
+{
+    image_shown(inline_src(0x12, 16, 16, 32, 512, 0x5A), NULL, rep, "an inline image");
+    size_t len = strlen(s_img_doc), after[4];
+    char doc[sizeof s_img_doc];
+    memcpy(doc, s_img_doc, len + 1);
+    for (int round = 0; round < 4; round++) {
+        ok(shown_short(doc, len, 7, 4096, rep) && s_reclaims == 1,
+           "the reserve short, a reclaim that frees enough is asked once and the picture drawn");
+        ok(!shown_short(doc, len, 8, 0, rep) && s_reclaims == 1,
+           "one that frees nothing is asked once, not in a loop, and refused");
+        after[round] = heap_now();
+    }
+    /* The last two: malloc's reuse of freed chunks settles after the first rounds. */
+    ok_eq((long) after[3], (long) after[2], "a round of both leaves the heap where the last did");
+}
+
+static void *worker_begin(void *out)
+{
+    *(void **) out = lumilang_image_begin(12 + 64);
+    return NULL;
+}
+
+/* Reclaim runs on the UI task only: a worker short of the reserve is refused. @req UI-71 */
+static void a_worker_is_refused_never_reclaimed_for(void)
+{
+    size_t (*was)(void) = luminode_heap_free;
+    luminode_heap_free = heap_free_fake;
+    s_heap_free = LUMINODE_HEAP_RESERVE + 10;
+    s_reclaim_gives = 4096;
+    s_reclaims = 0;
+    void *img = &img;
+    pthread_t t;
+    ok(!pthread_create(&t, NULL, worker_begin, &img) && !pthread_join(t, NULL), "a worker asks for a frame");
+    ok(img == NULL && s_reclaims == 0, "is refused, and nothing is reclaimed for it");
+    s_heap_free = LUMINODE_HEAP_RESERVE + 10;
+    img = lumilang_image_begin(12 + 64);
+    ok(img != NULL && s_reclaims == 1, "the UI task, as short, reclaims once and gets the room");
+    lumilang_image_abandon(img);
+    luminode_heap_free = was;
+    s_reclaim_gives = 0;
+}
+
+/* A short pool asks the store before any evictor. @req UI-71 @req CAP-1 */
+static void a_short_pool_asks_the_store_first(void)
+{
+    lumilang_report_t rep;
+    world(480, 320, 150, "rect");
+    const char *doc = root("{\"type\":\"label\",\"text\":\"hello\"}");
+    size_t need = need_of(doc);
+    memset(evicted, 0, sizeof(evicted));
+    s_reclaims = 0;
+    s_reclaim_gives = 1;
+    s_pool_after = need + LUMILANG_POOL_RESERVE + 100;
+    lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
+    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_OK, "a document one byte over, the store freeing pool");
+    ok(s_reclaims == 1 && evicted[0] + evicted[1] == 0, "asks the store once and no evictor");
+    s_reclaim_gives = 0;
+    s_pool_after = 0;
+    lvmock_free_measured();
 }
 
 static void the_style_refresh_switch_is_left_on(void)
@@ -1844,6 +2056,7 @@ int main(void)
      * lv_mem_monitor() reports the first time it is asked and then keeps it,
      * which the_stated_ceiling() asserts and the rest of the suite depends on. */
     lvmock_pool(POOL_TOTAL, 256);
+    lumilang_icons_set(&s_fixture);
 
     the_stated_ceiling();
     what_fits_right_now();
@@ -1882,6 +2095,12 @@ int main(void)
     a_retheme_rewrites_a_look_in_any_state(image_world(), LV_STATE_PRESSED, "a retheme rewrites a checked and pressed look");
     leaving_holds_no_look_memory(image_world());
     a_linked_image_takes_frames(image_world());
+    icons_come_from_the_store(image_world());
+    a_held_icon_goes_with_its_widget(image_world());
+    the_ram_store_reclaims_oldest_first_never_a_pinned_icon();
+    a_short_reserve_reclaims_once_then_refuses(image_world());
+    a_worker_is_refused_never_reclaimed_for();
+    a_short_pool_asks_the_store_first();
     a_number_shows_its_step();
 
     printf("lumilang algorithms: %d checks, %d failures\n", checks, fails);

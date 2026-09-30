@@ -30,6 +30,7 @@
 
 #include "esp_log.h"
 #include "lumilang.h"
+#include "images/icons_compiled.h"
 #include "lv_mock.h"
 
 /* The pool panel/test/test_lumilang_algo.c measures against: lv_mem_monitor()
@@ -107,6 +108,17 @@ static void usage(void)
     exit(2);
 }
 
+/* The panel lumilang is told it draws on: the compiled icons, no insets. */
+static void lumilang_setup(int dpi, const char *shape)
+{
+    lumilang_icons_set(&icons_compiled);
+    lumilang_set_dpi(dpi);
+    lumilang_set_shape(shape);
+    lumilang_set_scale(1.0f);
+    lumilang_set_safe_inset(0);
+    lumilang_set_bar_inset(0);
+}
+
 int main(int argc, char **argv)
 {
     const char *input = "clock", *dir = ".", *shape = "rect";
@@ -163,11 +175,7 @@ int main(int argc, char **argv)
     lvmock_pool(pool, 256);
     lumilang_set_max_nodes(4000);
     lvmock_boot(w, h);
-    lumilang_set_dpi(dpi);
-    lumilang_set_shape(shape);
-    lumilang_set_scale(1.0f);
-    lumilang_set_safe_inset(0);
-    lumilang_set_bar_inset(0);
+    lumilang_setup(dpi, shape);
 
     bench_loop(warmup);
 
