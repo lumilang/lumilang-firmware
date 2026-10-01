@@ -111,7 +111,13 @@ static bool excluded_at(lv_obj_t *obj, int32_t x, int32_t y)
         return false;                      /* nothing below it can contain the point */
     }
     if (lv_obj_has_flag(obj, LV_OBJ_FLAG_USER_1)) {
+        /* A shaped drag claims its shape, not its box. @req UI-88 */
+#if LUMILANG_HIT_SHAPES
+        lv_point_t p = { x, y };
+        return lv_obj_hit_test(obj, &p);
+#else
         return true;
+#endif
     }
     uint32_t n = lv_obj_get_child_count(obj);
     for (uint32_t i = 0; i < n; i++) {

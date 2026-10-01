@@ -196,7 +196,9 @@ typedef enum {
     /* The drag gesture's (lumilang_drag.inc); nothing here fires them. */
     LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST,
     /* lv_obj_set_state() fires it when the state moved; a `while` look listens. */
-    LV_EVENT_STATE_CHANGED
+    LV_EVENT_STATE_CHANGED,
+    /* A press asks whether a point is on the object (lumilang_hit.inc); lv_mock_hit_test() sends it. */
+    LV_EVENT_HIT_TEST
 } lv_event_code_t;
 
 lv_event_code_t lv_event_get_code(lv_event_t *e);
@@ -284,6 +286,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_OBJ_FLAG_SCROLL_CHAIN_VER (1u << 9)
 #define LV_OBJ_FLAG_SCROLL_CHAIN    (LV_OBJ_FLAG_SCROLL_CHAIN_HOR | LV_OBJ_FLAG_SCROLL_CHAIN_VER)
 #define LV_OBJ_FLAG_PRESS_LOCK      (1u << 12)
+#define LV_OBJ_FLAG_ADV_HITTEST     (1u << 16)
 #define LV_OBJ_FLAG_SNAPPABLE       (1u << 14)
 #define LV_OBJ_FLAG_EVENT_BUBBLE    (1u << 13)
 #define LV_OBJ_FLAG_IGNORE_LAYOUT   (1u << 10)
@@ -589,6 +592,11 @@ int32_t lv_slider_get_value(const lv_obj_t *o);
 lv_indev_t      *lv_indev_get_next(lv_indev_t *d);
 /* The drag gesture reads the pointer; the mock has none, so no drag runs here. */
 typedef struct { int32_t x, y; } lv_point_t;
+/* @req UI-88 - what LV_EVENT_HIT_TEST carries; `res` is the handler's answer. */
+typedef struct { const lv_point_t *point; bool res; } lv_hit_test_info_t;
+void *lv_event_get_param(lv_event_t *e);
+/* Test-only: whether (x, y) is on `o` as LVGL's lv_obj_hit_test() would answer it. */
+bool lv_mock_hit_test(lv_obj_t *o, int32_t x, int32_t y);
 typedef enum { LV_TEXT_FLAG_NONE = 0 } lv_text_flag_t;
 void lv_text_get_size(lv_point_t *size_res, const char *text, const lv_font_t *font, int32_t letter_space,
                       int32_t line_space, int32_t max_width, lv_text_flag_t flag);

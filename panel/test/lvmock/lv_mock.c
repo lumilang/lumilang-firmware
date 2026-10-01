@@ -309,16 +309,21 @@ uint32_t lvmock_image_recolor(const lv_obj_t *img)
  * NULL for every code but DRAW_MAIN. Same layout as the canonical struct
  * lv_event_t below (cannot be forward-referenced from here) - a handler
  * calling lv_event_get_layer()/get_code() must read something real. */
-static void fire_event(lv_obj_t *o, lv_event_code_t code, lv_layer_t *layer)
+static void fire_event_param(lv_obj_t *o, lv_event_code_t code, lv_layer_t *layer, void *param)
 {
     for (uint32_t i = 0; i < o->n_ev; i++) {
         if ((o->ev[i].code == code || o->ev[i].code == LV_EVENT_ALL) && o->ev[i].cb) {
             struct lv_event_t {
-                lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code;
-            } e = { o, o->ev[i].user_data, layer, code };
+                lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code; void *param;
+            } e = { o, o->ev[i].user_data, layer, code, param };
             o->ev[i].cb((lv_event_t *) &e);
         }
     }
+}
+
+static void fire_event(lv_obj_t *o, lv_event_code_t code, lv_layer_t *layer)
+{
+    fire_event_param(o, code, layer, NULL);
 }
 
 /* LVGL sends LV_EVENT_DELETE to an object before it goes, and lumilang.c leans
@@ -892,13 +897,23 @@ lv_event_dsc_t *lv_obj_get_event_dsc(lv_obj_t *o, uint32_t i)
 lv_event_cb_t lv_event_dsc_get_cb(lv_event_dsc_t *d) { return d ? ((ev_t *) d)->cb : NULL; }
 void *lv_event_dsc_get_user_data(lv_event_dsc_t *d) { return d ? ((ev_t *) d)->user_data : NULL; }
 
-struct lv_event_t { lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code; };
+struct lv_event_t { lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code; void *param; };
 void     *lv_event_get_target(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->target : NULL; }
 lv_event_t *lv_mock_event(lv_obj_t *target, void *user_data, lv_event_code_t code)
 {
     static struct lv_event_t ev;
-    ev = (struct lv_event_t) { target, user_data, NULL, code };
+    ev = (struct lv_event_t) { target, user_data, NULL, code, NULL };
     return &ev;
+}
+void *lv_event_get_param(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->param : NULL; }
+bool lv_mock_hit_test(lv_obj_t *o, int32_t x, int32_t y)
+{
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    lv_point_t p = { x, y };
+    lv_hit_test_info_t info = { &p, x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2 };
+    if (info.res && lv_obj_has_flag(o, LV_OBJ_FLAG_ADV_HITTEST)) fire_event_param(o, LV_EVENT_HIT_TEST, NULL, &info);
+    return info.res;
 }
 lv_obj_t *lv_event_get_target_obj(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->target : NULL; }
 lv_obj_t *lv_event_get_current_target_obj(lv_event_t *e) { return lv_event_get_target_obj(e); }

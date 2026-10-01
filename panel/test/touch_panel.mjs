@@ -30,8 +30,9 @@ export async function touchPanels(name, wasmArg) {
       if (touch) argv.push("--touch", touch);
       inst.files.set("doc.lumi.json", enc.encode(JSON.stringify(doc)));
       inst.files.set("cmd", enc.encode(argv.join("\0")));
-      const out = String(inst.call().stdout ?? "");
-      return { out, w: Object.fromEntries(lines(out, "@@W").map((x) => [x.name, x])), fev: lines(out, "@@FEV"),
+      const r = inst.call();
+      const out = String(r.stdout ?? "");
+      return { out, log: String(r.stderr ?? ""), w: Object.fromEntries(lines(out, "@@W").map((x) => [x.name, x])), fev: lines(out, "@@FEV"),
         px: inst.files.get("f-320x240.rgb") };
     };
     return { frame, setState: (s) => { state = JSON.stringify(s); } };
