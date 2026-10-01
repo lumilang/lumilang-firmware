@@ -106,6 +106,11 @@ def _house(case=""):
     return [json.loads((EX / "energy_house" / f"energy_house{case}.state.json").read_text())] * 3
 
 
+def _hp(case=""):
+    """heatpump_house's state for `case` (heating without one)."""
+    return json.loads((EX / "heatpump_house" / f"heatpump_house{case}.state.json").read_text())
+
+
 def _speakers(vols):
     """sonos_mixer's own state, its first speakers' volumes moved to `vols`."""
     s = json.loads((EX / "sonos_mixer" / "sonos_mixer.state.json").read_text())
@@ -134,6 +139,9 @@ SCENARIOS = {
     # Four links' dots run off `tick` at noon; with every power at zero nothing moves.
     "energy_house": (_house, 1000),
     "energy_house-rest": (lambda: _house("-idle"), 1000, "energy_house"),
+    # The pipes' dots hop off `tick` while the pump runs: heating, hot water, a defrost; idle, nothing moves.
+    "heatpump_house": (lambda: [_hp(), _hp("-dhw"), _hp("-defrost")], 1000),
+    "heatpump_house-rest": (lambda: [_hp("-idle")] * 3, 1000, "heatpump_house"),
     "sonos_mixer": (lambda: [_speakers((30, 47, 64, 81)), _speakers((60, 20, 40, 90)), _speakers((30, 47, 64, 81))], 1000),
     "sonos_mixer-rest": (lambda: [_speakers(())] * 3, 1000, "sonos_mixer"),
     # each room: its blind dragged, the position written every frame, 80 to 20; and the lit room at rest

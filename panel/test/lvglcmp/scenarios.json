@@ -359,6 +359,18 @@
       "why": "lumilang/examples/energy_house/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
+      "id": "example-heatpump_house",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/heatpump_house/heatpump_house.lumi.json",
+      "state": "{\"mode\":1,\"action\":1,\"pump\":1,\"flow_rate\":18,\"outdoor_temp\":3.5,\"outlet_temp\":35.2,\"inlet_temp\":30.1,\"living_temp\":20.6,\"living_target\":21.0,\"living_heating\":1,\"bath_temp\":22.4,\"bath_target\":23.0,\"bath_heating\":1,\"dhw_temp\":47,\"dhw_boost\":0}",
+      "why": "lumilang/examples/heatpump_house/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
       "id": "example-espresso",
       "screen": "value",
       "n": 1,

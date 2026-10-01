@@ -15,6 +15,14 @@
     "idle_ir_per_s": 1009881,
     "sweep_ir_per_s": 1009881
   },
+  "heatpump_house": {
+    "idle_ir_per_s": 9405411,
+    "sweep_ir_per_s": 13007974
+  },
+  "heatpump_house-rest": {
+    "idle_ir_per_s": 574869,
+    "sweep_ir_per_s": 574869
+  },
   "mixer": {
     "idle_ir_per_s": 2150268,
     "sweep_ir_per_s": 3160310
