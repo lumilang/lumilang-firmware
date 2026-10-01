@@ -1348,6 +1348,51 @@ static void the_generated_tables_match_the_schema(void)
     }
 }
 
+/* A renderer's fold hook: stand-in for lumilang.c's fold_at_expr(). */
+static int fold_stub(const char *src, unsigned len, int32_t *iv)
+{
+    if (len == 1 && src[0] == '9') { *iv = 9; return 1; }
+    return len == 3 && !memcmp(src, "3.5", 3) ? 2 : 0;
+}
+
+/* `{"expr": S}` under `at` with a constant S is one number node; elsewhere, or with more in the object, it is not. */
+static void folded_exprs(void)
+{
+    start("folded_exprs");
+    static const char *const doc = "{\"at\":[{\"expr\":\"9\"},{\"expr\":\"3.5\"},{\"expr\":\"x\"},{\"expr\":\"9\",\"then\":1}],"
+                                   "\"width\":{\"expr\":\"9\"}}";
+    luminode_err_t err;
+    luminode_doc_t *plain = luminode_parse(doc, strlen(doc), &err);
+    luminode_fold = fold_stub;
+    luminode_doc_t *folded = luminode_parse(doc, strlen(doc), &err);
+    luminode_fold = NULL;
+    ok(plain && folded, "both parse");
+    if (!plain || !folded) { luminode_free(plain); luminode_free(folded); return; }
+    ok(plain->n - folded->n == 2u, "each folded wrapper and its string become one node: %u vs %u nodes", plain->n, folded->n);
+    uint16_t at = luminode_get(folded, luminode_root(folded), LUMIK_AT), a = luminode_first(folded, at);
+    ok(luminode_type(folded, a) == LUMIN_INT && luminode_int(folded, a) == 9, "an integer constant is LUMIN_INT");
+    uint16_t b = luminode_next(folded, a);
+    unsigned len = 0;
+    const char *sp = luminode_span(folded, b, &len);
+    ok(luminode_type(folded, b) == LUMIN_NUMBER && sp && len == 3 && !memcmp(sp, "3.5", 3), "a decimal keeps its span");
+    ok(luminode_type(folded, luminode_next(folded, b)) == LUMIN_OBJECT, "a name stays an expression");
+    uint16_t d = luminode_next(folded, luminode_next(folded, b));
+    ok(luminode_type(folded, d) == LUMIN_OBJECT && luminode_len(folded, d) == 2, "an object with more than `expr` stays");
+    ok(luminode_type(folded, luminode_get(folded, luminode_root(folded), LUMIK_WIDTH)) == LUMIN_OBJECT, "only `at` folds");
+    ok(luminode_type(plain, luminode_first(plain, luminode_get(plain, luminode_root(plain), LUMIK_AT))) == LUMIN_OBJECT,
+       "without a hook nothing folds");
+    luminode_free(plain);
+    luminode_free(folded);
+
+    /* an empty object under `at` as the last node of a chunk has no node after it to look at */
+    static const char *const edge = "{\"pad\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],\"at\":[{}]}";
+    luminode_fold = fold_stub;
+    luminode_doc_t *e = luminode_parse(edge, strlen(edge), &err);
+    luminode_fold = NULL;
+    ok(e && e->n == 32u, "an empty object at the end of a chunk parses: %u nodes", e ? e->n : 0u);
+    luminode_free(e);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);   /* LeakSanitizer exits without flushing */
@@ -1371,6 +1416,7 @@ int main(int argc, char **argv)
     pool_padding();
     positions();
     long_text();
+    folded_exprs();
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--jsontestsuite") && i + 1 < argc) conformance(argv[++i]);

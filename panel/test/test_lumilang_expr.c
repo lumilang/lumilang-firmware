@@ -536,8 +536,48 @@ static void report_size(void)
     report_alloc("max(max(0, i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch)");
 }
 
+/* Folding (lumilang_scope.inc) replaces a constant expression by one lumiexpr_eval() of it: which sources count, and
+ * that nothing a read can vary changes the number. @req UI-42 */
+static void constant_folding(void)
+{
+    static const char *const constant[] = { "45.52", "2*3+1", "100/3", "(1+2)*(3-1)/4", "-(5-20)", "min(80, 3*30)",
+        "clamp(150-100, 0, 40)", "pow(2, 3)*5", "floor(37.9)+round(0.5)", "abs(0-12.5)", "10 ? 60 : 20", "7 % 4", "sin(30)*50",
+        "1/0", "0/0 + 1", "3 > 2" };
+    static const char *const live[] = { "i", "total", "tick", "x", "x*0", "2*i", "7mm", "3 * 1mm", "50%", "100% - 4", "rand(3)",
+        "(1 + 2) * tick", "1 + vw", "10 ? i : 20" };
+    for (size_t k = 0; k < sizeof constant / sizeof *constant; k++) {
+        lumiexpr_t e;
+        ok(lumiexpr_compile(constant[k], strlen(constant[k]), &e) == LUMIEXPR_OK && lumiexpr_is_const(&e), constant[k]);
+        double a = lumiexpr_eval(&e, 0, 0, 0, NULL, NULL), b = lumiexpr_eval(&e, 7, 12, 99999, NULL, NULL);
+        ok(!memcmp(&a, &b, sizeof a) || (a != a && b != b), "a constant reads the same on every read");
+        lumiexpr_free(&e);
+    }
+    for (size_t k = 0; k < sizeof live / sizeof *live; k++) {
+        lumiexpr_t e;
+        ok(lumiexpr_compile(live[k], strlen(live[k]), &e) == LUMIEXPR_OK && !lumiexpr_is_const(&e), live[k]);
+        lumiexpr_free(&e);
+    }
+    /* random sums, products and quotients of random literals: the fold is the evaluator's own double, bit for bit */
+    unsigned seed = 12345;
+    for (int n = 0; n < 500; n++) {
+        char src[96];
+        double lit[3];
+        for (int j = 0; j < 3; j++) {
+            seed = seed * 1103515245u + 12345u;
+            lit[j] = (double) ((seed >> 8) % 100000) / 100.0;
+        }
+        snprintf(src, sizeof src, "%.2f * (%.2f / %.2f) + %.2f - %.2f", lit[0], lit[1], lit[2] + 1.0, lit[1], lit[2]);
+        lumiexpr_t e;
+        ok(lumiexpr_compile(src, strlen(src), &e) == LUMIEXPR_OK && lumiexpr_is_const(&e), src);
+        double once = lumiexpr_eval(&e, 0, 0, 0, NULL, NULL), again = lumiexpr_eval(&e, 3, 9, 4000, lookup_fixture, NULL);
+        ok(!memcmp(&once, &again, sizeof once), "a folded random constant is bit-identical to its evaluation");
+        lumiexpr_free(&e);
+    }
+}
+
 int main(void)
 {
+    constant_folding();
     arithmetic();
     comparisons();
     precedence_chain();
