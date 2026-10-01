@@ -6,6 +6,7 @@
   "dependencies": {
     "@lumilang/format": "file:lumilang-tools/packages/lumilang-format",
     "@lumilang/lsp": "file:lumilang-tools/packages/lumilang-lsp",
+    "@lumilang/scenes": "file:lumilang-tools/packages/lumilang-scenes",
     "@lumilang/xml": "file:lumilang-tools/packages/lumilang-xml",
     "@lumilang/check": "file:lumilang-tools/packages/lumilangcheck"
   }
