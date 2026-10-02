@@ -7,9 +7,9 @@
  * sdkconfig so the host build of LVGL goes down the same #if branches
  * the firmware did. Nothing here is a choice; every line is a copy.
  *
- * source: panel/sets/esp32s3/s3-lvgl96/sdkconfig
- * digest: 5e333097afb6ff45
- * options: 154
+ * source: panel/sets/esp32s3/base/sdkconfig
+ * digest: 6441c24bf41c3a04
+ * options: 152
  *
  * Stale? `plugin/host/lvconf.py check` re-derives it from the most
  * recently built set and fails on any difference.
@@ -167,5 +167,3 @@
 #define CONFIG_LV_USE_CHECK_ARG 1
 #define CONFIG_LV_CHECK_ARG_LOG_MODE_NONE 1
 #define CONFIG_LV_CHECK_ARG_LOG_MODE 0
-#define CONFIG_LV_BUILD_EXAMPLES 1
-#define CONFIG_LV_BUILD_DEMOS 1

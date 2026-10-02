@@ -175,6 +175,9 @@ CONFIG_SPI_SLAVE_ISR_IN_IRAM=n
 # one and nothing else.
 
 CONFIG_LV_COLOR_DEPTH_16=y
+# LVGL examples and demos: 327 compile units, no byte of the image (measured; linker gc drops them).
+CONFIG_LV_BUILD_EXAMPLES=n
+CONFIG_LV_BUILD_DEMOS=n
 # On, not for the built-in text label (LV_USE_PERF_MONITOR_LOG_MODE and
 # CONFIG_LV_PERF_MONITOR_* alignment stay at their defaults, unused) but for
 # the event hook, periodic timer and lv_subject_t lv_sysmon_show_performance()
