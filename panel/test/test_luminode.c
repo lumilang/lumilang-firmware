@@ -1385,12 +1385,106 @@ static void folded_exprs(void)
     luminode_free(folded);
 
     /* an empty object under `at` as the last node of a chunk has no node after it to look at */
-    static const char *const edge = "{\"pad\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],\"at\":[{}]}";
+#define PAD27(at) "{\"pad\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],\"at\":[" at "]}"
+    static const char *const edge = PAD27("{}");
     luminode_fold = fold_stub;
     luminode_doc_t *e = luminode_parse(edge, strlen(edge), &err);
     luminode_fold = NULL;
     ok(e && e->n == 32u, "an empty object at the end of a chunk parses: %u nodes", e ? e->n : 0u);
     luminode_free(e);
+
+    /* a fold that leaves the last chunk empty gives the chunk back: trim() has no size to cut it to */
+    static const char *const tail = PAD27("{\"expr\":\"9\"}");
+    luminode_fold = fold_stub;
+    e = luminode_parse(tail, strlen(tail), &err);
+    luminode_fold = NULL;
+    ok(e && e->n == 32u && e->node_chunks == 1u, "a fold that empties the last chunk gives it back: %u nodes, %u chunks",
+       e ? e->n : 0u, e ? e->node_chunks : 0u);
+    luminode_free(e);
+}
+
+/* What a packed document must look like: `pairs` packed (0: left as it was), the member after `points` still reached. */
+static void packed_shape(const char *doc, const luminode_doc_t *plain, const luminode_doc_t *d, unsigned pairs)
+{
+    uint16_t pts = luminode_get(d, luminode_root(d), LUMIK_POINTS), id = luminode_get(d, luminode_root(d), LUMIK_ID);
+    unsigned len = 0;
+    const char *sp = id ? luminode_span(d, id, &len) : NULL;
+    ok(!pts || luminode_packed(d, pts) == (pairs > 0), "%s: packed as expected", doc);
+    if (!pairs) {
+        ok(d->n == plain->n, "%s: an unpacked document is the same size", doc);
+        return;
+    }
+    ok((unsigned) (plain->n - d->n) == 3u * pairs - (pairs + 1u) / 2u && luminode_first(d, pts) == 0, "%s: the nodes it leaves", doc);
+    ok(luminode_packed_len(d, pts) == pairs && sp && len == 1 && sp[0] == 'x', "%s: its length, and the member after it", doc);
+}
+
+/* `doc` parsed with the packing off and on; `pairs` of them must pack (0: none), and its writing must survive a re-parse. */
+static void packed_case(const char *doc, unsigned pairs, bool first)
+{
+    luminode_err_t err;
+    luminode_pack_points = false;
+    luminode_doc_t *plain = luminode_parse(doc, strlen(doc), &err);
+    luminode_pack_points = true;
+    luminode_doc_t *d = luminode_parse(doc, strlen(doc), &err), *back = NULL;
+    grow_t g = { 0 }, again = { 0 };
+    luminode_pack_points = false;
+    ok(plain && d, "%s parses both ways", doc);
+    if (plain && d) {
+        packed_shape(doc, plain, d, pairs);
+        luminode_write(d, grow_sink, &g);
+        luminode_pack_points = true;
+        back = luminode_parse(g.p, g.n, &err);
+        luminode_pack_points = false;
+        if (back) luminode_write(back, grow_sink, &again);
+        ok(again.p && !strcmp(g.p, again.p), "%s written back writes the same: %s", doc, g.p);
+        uint16_t x = 0, y = 0;
+        if (first) luminode_packed_pair(d, luminode_get(d, luminode_root(d), LUMIK_POINTS), 2, &x, &y);
+        ok(!first || (x == 1250 && y == 3333 && strstr(g.p, "[12.50,33.33],[7,0.10]")), "two decimals when it has any, pair 2: %s", g.p);
+    }
+    free(g.p);
+    free(again.p);
+    luminode_free(back);
+    luminode_free(plain);
+    luminode_free(d);
+}
+
+/* `points` of literal pairs packed two to a data node: the cases that pack, the ones that must not, and the way back. */
+static void packed_points(void)
+{
+    start("packed_points");
+    packed_case("{\"points\":[[0,0],[100,50],[12.5,33.33],[7,0.1]],\"id\":\"x\"}", 4, true);
+    packed_case("{\"points\":[[1,2]],\"id\":\"x\"}", 1, false);
+    packed_case("{\"points\":[[0,0],[101,5]],\"id\":\"x\"}", 0, false);          /* past 100 */
+    packed_case("{\"points\":[[0,0],[-1,5]],\"id\":\"x\"}", 0, false);           /* below 0 */
+    packed_case("{\"points\":[[0,0],[1.234,5]],\"id\":\"x\"}", 0, false);        /* three decimals */
+    packed_case("{\"points\":[[0,0],[1,2,3]],\"id\":\"x\"}", 0, false);          /* not a pair */
+    packed_case("{\"points\":[[0,0],{\"x\":1,\"y\":2}],\"id\":\"x\"}", 0, false); /* an object item */
+    packed_case("{\"points\":[[0,0],[{\"expr\":\"a\"},1]],\"id\":\"x\"}", 0, false); /* an expression */
+    packed_case("{\"points\":[],\"id\":\"x\"}", 0, false);
+    packed_case("{\"hit\":{\"shape\":\"poly\",\"points\":[[0,0],[10,10],[0,10]]},\"id\":\"x\"}", 0, false);
+
+    /* many pairs, so the data nodes cross a node chunk */
+    char big[400] = "{\"points\":[";
+    for (int k = 0; k < 40; k++) snprintf(big + strlen(big), sizeof big - strlen(big), "%s[%d,%d]", k ? "," : "", k, 99 - k);
+    strcat(big, "],\"id\":\"x\"}");
+    luminode_err_t err;
+    luminode_pack_points = true;
+    luminode_doc_t *d = luminode_parse(big, strlen(big), &err);
+    luminode_pack_points = false;
+    uint16_t pts = d ? luminode_get(d, luminode_root(d), LUMIK_POINTS) : 0, x = 0, y = 0;
+    if (pts) luminode_packed_pair(d, pts, 39, &x, &y);
+    ok(pts && luminode_packed_len(d, pts) == 40u && x == 3900 && y == 6000 && d->n == 4u + 20u, "40 pairs pack: the last is %u %u, %u nodes", x, y, d ? d->n : 0u);
+    luminode_free(d);
+
+    /* pairs that end the document: its 72 nodes pack into 12, so the chunks they filled are given back */
+    static const char *const end = "{\"points\":[[1,2],[3,4],[5,6],[7,8],[9,10],[11,12],[13,14],[15,16],[17,18],[19,20],[21,22],[23,24],"
+                                   "[25,26],[27,28],[29,30],[31,32],[33,34],[35,36],[37,38],[39,40],[41,42],[43,44],[45,46],[47,48]]}";
+    luminode_pack_points = true;
+    d = luminode_parse(end, strlen(end), &err);
+    luminode_pack_points = false;
+    ok(d && d->n == 3u + 12u && d->node_chunks == 1u, "a packed array that ends the document leaves one chunk: %u nodes, %u chunks",
+       d ? d->n : 0u, d ? d->node_chunks : 0u);
+    luminode_free(d);
 }
 
 int main(int argc, char **argv)
@@ -1417,6 +1511,7 @@ int main(int argc, char **argv)
     positions();
     long_text();
     folded_exprs();
+    packed_points();
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--jsontestsuite") && i + 1 < argc) conformance(argv[++i]);
