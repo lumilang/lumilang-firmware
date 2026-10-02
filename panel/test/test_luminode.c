@@ -65,7 +65,7 @@ static int want_type(const cJSON *c)
 static void check_node_value(const luminode_doc_t *d, uint16_t f, const char *cs,
                              const char *buf, const char *where)
 {
-    unsigned raw = luminode_at(d, f)->meta & LUMINODE_TYPE_MASK;
+    unsigned raw = luminode_meta(d, f) & LUMINODE_TYPE_MASK;
     uint32_t want = 0;
     if (raw == LUMINODE_STRING_HEX) {
         want = (uint32_t) strtoul(cs + 1, NULL, 16);
@@ -106,7 +106,7 @@ static void check_unescaped_string_span(const luminode_doc_t *d, uint16_t f,
     const char *sp = luminode_span(d, f, &sl);
     ok(sp && sl == (unsigned) n && !memcmp(sp, buf, sl),
        "%s: the raw span disagrees with the decoded string", where);
-    unsigned raw = luminode_at(d, f)->meta & LUMINODE_TYPE_MASK;
+    unsigned raw = luminode_meta(d, f) & LUMINODE_TYPE_MASK;
     if (raw == LUMINODE_STRING_WORD) {
         const char *word = lumilang_value_name(luminode_vocab(d, f));
         ok(sp == word && sl == strlen(word),
@@ -241,7 +241,7 @@ static void spans_are_inside(const luminode_doc_t *d, uint16_t f)
 {
     unsigned len = 0;
     const char *s = luminode_span(d, f, &len);
-    unsigned raw = luminode_at(d, f)->meta & LUMINODE_TYPE_MASK;
+    unsigned raw = luminode_meta(d, f) & LUMINODE_TYPE_MASK;
     if (s && raw == LUMINODE_STRING_WORD) {
         const char *word = lumilang_value_name(luminode_vocab(d, f));
         ok(s == word && len == strlen(word),
@@ -1434,7 +1434,7 @@ static void packed_shape(const char *doc, const luminode_doc_t *plain, const lum
         ok(d->n == plain->n, "%s: an unpacked document is the same size", doc);
         return;
     }
-    ok((unsigned) (plain->n - d->n) == 3u * pairs - (pairs + 1u) / 2u && luminode_first(d, pts) == 0, "%s: the nodes it leaves", doc);
+    ok((unsigned) (plain->n - d->n) == 3u * pairs - (2u * pairs + 2u) / 3u && luminode_first(d, pts) == 0, "%s: the nodes it leaves", doc);
     ok(luminode_packed_len(d, pts) == pairs && sp && len == 1 && sp[0] == 'x', "%s: its length, and the member after it", doc);
 }
 
@@ -1493,7 +1493,7 @@ static void packed_points(void)
     uint16_t pts = d ? luminode_get(d, luminode_root(d), LUMIK_POINTS) : 0, x = 0, y = 0;
     if (pts) luminode_packed_pair(d, pts, many - 1, &x, &y);
     ok(pts && luminode_packed_len(d, pts) == many && x == (many - 1) % 100 * 100 && y == (99 - (many - 1) % 100) * 100
-       && d->n == 4u + many / 2, "%u pairs pack: the last is %u %u, %u nodes", many, x, y, d ? d->n : 0u);
+       && d->n == 4u + (2u * many + 2u) / 3u, "%u pairs pack: the last is %u %u, %u nodes", many, x, y, d ? d->n : 0u);
     luminode_free(d);
     free(big);
 
@@ -1503,7 +1503,7 @@ static void packed_points(void)
     luminode_pack_points = true;
     d = luminode_parse(big, strlen(big), &err);
     luminode_pack_points = false;
-    ok(d && d->n == 3u + (fewer + 1u) / 2u && d->node_chunks == 1u, "a packed array that ends the document leaves one chunk: %u nodes, %u chunks",
+    ok(d && d->n == 3u + (2u * fewer + 2u) / 3u && d->node_chunks == 1u, "a packed array that ends the document leaves one chunk: %u nodes, %u chunks",
        d ? d->n : 0u, d ? d->node_chunks : 0u);
     luminode_free(d);
     free(big);
