@@ -114,6 +114,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import deepen
+
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "tools" / "doc-baseline.json"
 
@@ -389,6 +391,7 @@ def _resolve_rev(since):
         capture_output=True, text=True)
     if r.returncode == 0:
         return r.stdout.strip()
+    deepen.deepen("before", since, root=ROOT)
     r = subprocess.run(
         ["git", "-C", str(ROOT), "rev-list", "-1", "--before=%s" % since, "HEAD"],
         capture_output=True, text=True)

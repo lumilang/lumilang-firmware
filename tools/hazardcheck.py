@@ -57,6 +57,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import deepen  # noqa: E402
 import reqtrace  # noqa: E402 - ROOT, scan_roots, scannable, load_register
 
 ROOT = reqtrace.ROOT
@@ -292,6 +293,7 @@ def diff_hunks(base, paths=None):
     unchanged for decades - the same size/churn tradeoff `plugc.py`'s own
     hand-parsing exception (CLAUDE.md) already accepts for a comparably
     narrow, stable format."""
+    deepen.deepen("merge-base", base, "HEAD", root=ROOT)
     cmd = ["git", "-C", str(ROOT), "diff", "--unified=0", f"{base}...HEAD"]
     if paths:
         cmd += ["--"] + [str(p) for p in paths]

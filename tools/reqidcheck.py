@@ -64,6 +64,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import deepen
+
 ROOT = Path(__file__).resolve().parent.parent
 REG = ROOT / "requirements.yml"
 PROSE = "requirements"
@@ -131,6 +133,8 @@ def base_of(ref):
     against. Falls back to the trunk itself only when the two share no
     history at all, which is a different repository rather than a branch."""
     b = git("merge-base", "HEAD", ref, check=False).strip()
+    if not b and deepen.deepen("merge-base", "HEAD", ref, root=ROOT):
+        b = git("merge-base", "HEAD", ref, check=False).strip()
     return b or ref
 
 
