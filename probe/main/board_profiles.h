@@ -60,6 +60,22 @@ static const probe_board_t PROBE_BOARDS[] = {
         .in_use_n = 30,
     },
     {
+        .id = "m5dial", .name = "M5Stack Dial",
+        .bus = BUS_SPI, .controller = "GC9A01",
+        .width = 240, .height = 240,
+        .width_mm = 32, .height_mm = 32, .diagonal_mm = 0,
+        .shape = "round",
+        .sig = {6, 5, -2, 7, 4, 8, 9, -1},
+        .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
+        .data_width = 0,
+        .backlight_active_low = false,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false,
+        .touch_controller = "FT3267", .touch_addr = "0x38",
+        .touch = {11, 12, 14, -2},
+        .in_use = {1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 40, 41, 42, 46},
+        .in_use_n = 18,
+    },
+    {
         .id = "nm-epd-420", .name = "NM-EPD-420 E-Paper Board",
         .bus = BUS_SPI, .controller = "SSD1683",
         .width = 400, .height = 300,
@@ -77,7 +93,7 @@ static const probe_board_t PROBE_BOARDS[] = {
     },
 };
 
-#define PROBE_BOARD_COUNT 2
+#define PROBE_BOARD_COUNT 3
 
 /* Pin frequency by role. Counted across the board files here plus the
  * harvested reference set, deduplicated by distinct wiring. The probe
@@ -103,6 +119,8 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"busy", 6, 1},
     {"busy", 13, 1},
     {"busy", 25, 1},
+    {"button", 42, 1},
+    {"buzzer", 3, 1},
     {"buzzer", 20, 1},
     {"codec_en", 44, 1},
     {"crowtail_a", 19, 1},
@@ -111,9 +129,9 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"cs", 5, 27},
     {"cs", 10, 16},
     {"cs", 9, 8},
+    {"cs", 7, 6},
     {"cs", 12, 6},
     {"cs", 14, 6},
-    {"cs", 7, 5},
     {"cs", 39, 5},
     {"cs", 42, 5},
     {"cs", 6, 4},
@@ -132,7 +150,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"data", 11, 24},
     {"data", 4, 23},
     {"dc", 2, 23},
-    {"dc", 4, 13},
+    {"dc", 4, 14},
     {"dc", 27, 10},
     {"dc", 21, 9},
     {"dc", 5, 6},
@@ -154,6 +172,8 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"de", 15, 1},
     {"de", 17, 1},
     {"de", 43, 1},
+    {"encoder_a", 41, 1},
+    {"encoder_b", 40, 1},
     {"hsync", 39, 7},
     {"hsync", 16, 5},
     {"hsync", 46, 4},
@@ -216,7 +236,12 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"pclk", 40, 1},
     {"pclk", 41, 1},
     {"pclk", 45, 1},
+    {"port_a_scl", 15, 1},
+    {"port_a_sda", 13, 1},
+    {"port_b_in", 1, 1},
+    {"port_b_out", 2, 1},
     {"power_enable", 12, 1},
+    {"power_hold", 46, 1},
     {"rd", 2, 3},
     {"rd", 48, 3},
     {"rd", 6, 2},
@@ -225,10 +250,10 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"rd", 34, 1},
     {"rst", 4, 12},
     {"rst", 14, 7},
+    {"rst", 8, 6},
     {"rst", 17, 6},
     {"rst", 33, 6},
     {"rst", 5, 5},
-    {"rst", 8, 5},
     {"rst", 15, 5},
     {"rst", 21, 5},
     {"rst", 48, 5},
@@ -239,7 +264,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"sck", 14, 21},
     {"sck", 12, 13},
     {"sck", 7, 10},
-    {"sck", 6, 8},
+    {"sck", 6, 9},
     {"sck", 40, 7},
     {"sck", 5, 6},
     {"sck", 36, 6},
@@ -273,13 +298,13 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"touch_int", 4, 3},
     {"touch_int", 21, 3},
     {"touch_int", 40, 3},
+    {"touch_int", 14, 2},
     {"touch_int", 18, 2},
     {"touch_int", 39, 2},
     {"touch_int", 5, 1},
     {"touch_int", 7, 1},
     {"touch_int", 8, 1},
     {"touch_int", 10, 1},
-    {"touch_int", 14, 1},
     {"touch_irq", 36, 4},
     {"touch_irq", 18, 2},
     {"touch_irq", 0, 1},
@@ -314,21 +339,21 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"touch_scl", 8, 2},
     {"touch_scl", 9, 2},
     {"touch_scl", 11, 2},
+    {"touch_scl", 12, 2},
     {"touch_scl", 20, 2},
     {"touch_scl", 22, 2},
-    {"touch_scl", 4, 1},
     {"touch_sda", 8, 7},
     {"touch_sda", 38, 4},
     {"touch_sda", 2, 3},
     {"touch_sda", 19, 3},
     {"touch_sda", 7, 2},
+    {"touch_sda", 11, 2},
     {"touch_sda", 12, 2},
     {"touch_sda", 21, 2},
     {"touch_sda", 31, 2},
     {"touch_sda", 33, 2},
     {"touch_sda", 0, 1},
     {"touch_sda", 1, 1},
-    {"touch_sda", 4, 1},
     {"touch_separate_spi_bus", 1, 4},
     {"touch_separate_spi_bus", 0, 1},
     {"vsync", 41, 6},
@@ -353,7 +378,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"wr", 17, 1},
 };
 
-#define PROBE_PIN_FREQ_COUNT 266
+#define PROBE_PIN_FREQ_COUNT 275
 
 /* Reference boards identifiable from an I2C touch bus alone. */
 typedef struct {
@@ -451,6 +476,7 @@ typedef struct probe_candidate_s {
 
 static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"dlc35010r", "verified from schematic", "ILI9488", BUS_I80, 480, 320, {18, 48, 45, -2, -2, 46, -1, -1}, {47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4}, 16, {-1, -1, -1}, true, false, true},
+    {"m5dial", "verified from schematic", "GC9A01", BUS_SPI, 240, 240, {6, 5, -2, 7, 4, 8, 9, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"nm-epd-420", "verified from schematic", "SSD1683", BUS_SPI, 400, 300, {2, 1, -2, 46, 4, 5, -2, 6}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"ad35_s3", "", "ST7796", BUS_I80, 0, 0, {10, -1, 45, -1, -1, -1, -1, -1}, {9, 4, 3, 8, 18, 17, 16, 15, -1, -1, -1, -1, -1, -1, -1, -1}, 8, {-1, -1, -1}, false, false, false},
     {"adafruit_35_featherwing", "", "HX8357", BUS_SPI, 0, 0, {5, 18, -1, 15, 33, 4, 2, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
@@ -532,7 +558,6 @@ static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"wemos_lolin_d32_pro_st7735", "wemos_lolin_d32_pro_ili9341, d32_pro", "['ST7735S', 'ILI9341']", BUS_SPI, 128, 128, {18, 23, 19, 14, 27, 33, 32, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"lolin_s3_mini_pro", "", "unknown", BUS_SPI, 0, 0, {40, 38, 39, 35, 36, 34, 33, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"wemos_lolin_s3_pro_st7735", "wemos_lolin_s3_pro_ili9341, lolin_s3_pro", "['ST7735S', 'ILI9341']", BUS_SPI, 128, 128, {12, 11, 13, 48, 47, 21, 14, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
-    {"m5dial", "", "GC9A01", BUS_SPI, 240, 240, {6, 5, -1, 7, 4, 8, 9, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"m5stack_atoms3", "", "GC9107", BUS_SPI, 128, 128, {17, 21, 13, 15, 33, 34, 16, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"m5stack_core_2", "m5stack_core2, m5core2_lvglkconfig", "['ILI9341', 'ILI9342']", BUS_SPI, 320, 240, {18, 23, 38, 5, 15, -1, -1, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"m5stack_core_s3", "", "ILI9341", BUS_SPI, 320, 240, {36, 37, -1, 3, 35, -1, -1, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
@@ -608,4 +633,4 @@ static const probe_candidate_t PROBE_CANDIDATES[] = {
 };
 
 #define PROBE_CANDIDATE_COUNT 155
-#define PROBE_BOARD_SAMPLE   203
+#define PROBE_BOARD_SAMPLE   204
