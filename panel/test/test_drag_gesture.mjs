@@ -19,8 +19,9 @@
  * local state on a tap, an expression `set` steps and clamps a value in the
  * tap's frame and the `emit` beside it reports it; one press sends one gesture's commands, a drag's, a hold's or a tap's; an arc bound to a dragged key, eased or not, draws
  * the dragged value in the same frame and still eases a server change; a
- * component-instanced slider beside expression flags follows every move. @req UI-57 @req UI-68
+ * component-instanced slider beside expression flags follows every move; an instance whose scoped key is too long is not dragged, and never writes the shared one. @req UI-57 @req UI-68 @req UI-58
  */
+import { readFileSync } from "node:fs";
 import { touchPanels } from "./touch_panel.mjs";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -546,7 +547,128 @@ async function instanced() {
     `release reports b.set once and leaves instance a alone (${JSON.stringify(end.fev)})`);
 }
 
+/* Instances whose composed key is long, one past the 31 bytes the local store holds, beside short ones: a drag on
+ * one writes its own key or nothing, never the shared `v` every instance would read as `/v`. @req UI-58 */
+async function longKeys() {
+  const vol = { root: { type: "row", width: 300, height: 30, gap: 4, children: [
+    { type: "label", id: "txt", text: { $: "v" } },
+    { type: "box", id: "trk", width: 200, height: 20, padding: 0,
+      drag: { x: { set: "v", min: 0, max: 100, step: 1 } }, on: { drag_end: "set" },
+      children: [{ type: "box", id: "fill", height: "fill", width: { expr: "v * 1%" } }] }] } };
+  const ids = ["a", "b_very_long_instance_identifier", "mid_instance_name_x", "c"];
+  const p = await panel({ lumilang: 1, id: "drag", components: { vol },
+    root: { type: "col", padding: 4, gap: 2, children: [{ type: "label", id: "shared", text: { $: "/v" } },
+      ...ids.map((id) => ({ type: "vol", id }))] } });
+  const state = Object.fromEntries([["v", 7], ...ids.map((id) => [`${id}.v`, 20])]);
+  p.setState(state);
+  for (const id of ["b_very_long_instance_identifier", "mid_instance_name_x", "c"]) {
+    const box = p.frame(1000, null, false).w[`${id}.trk`];
+    const f = stroke(p, box, 20, 80, { steps: 4 });
+    const end = f[f.length - 1], keys = f.flatMap((x) => x.fev.map((e) => e.from));
+    check(keys.every((k) => k === `${id}.v`) && (keys.length > 0 || id.length > 20) && f.every((x) => x.w.shared.text === "7"),
+      `${id}: a drag writes only its own key, or none, never the shared v (reports from ${JSON.stringify(keys)}, shared ${end.w.shared.text})`);
+  }
+}
+
+/* A drag on instance c while a state change rebuilds the document between samples. @req UI-58 */
+async function rebuildDuring() {
+  const vol = { root: { type: "row", width: 300, height: 30, gap: 4, children: [
+    { type: "box", id: "trk", width: 200, height: 20, padding: 0,
+      drag: { x: { set: "v", min: 0, max: 100, step: 1 } }, on: { drag_end: "set" },
+      children: [{ type: "box", id: "fill", height: "fill", width: { expr: "v * 1%" } }] }] } };
+  const ids = ["a", "b", "c", "d"];
+  const p = await panel({ lumilang: 1, id: "drag", components: { vol },
+    root: { type: "col", padding: 4, gap: 2, children: [
+      { type: "repeat", id: "rows", count: { expr: "/n" }, template: { type: "label", id: "row", text: "r" } },
+      ...ids.map((id) => ({ type: "vol", id }))] } });
+  const st = (n) => ({ n, v: 7, ...Object.fromEntries(ids.map((id) => [`${id}.v`, 20])) });
+  p.setState(st(1));
+  const box = p.frame(1000, null, false).w["c.trk"];
+  const y = Math.round(box.y + box.h / 2), px = (pct) => `${Math.round(box.x + (box.w - 1) * pct / 100)},${y}`;
+  const out = [p.frame(50, `${px(20)},1`)];
+  for (let i = 1; i <= 6; i++) {
+    p.setState(st(1 + i));   /* a row more: the document builds again under the finger */
+    out.push(p.frame(50, `${px(20 + 10 * i)},1`));
+  }
+  out.push(p.frame(50, `${px(80)},0`));
+  const keys = [...new Set(out.flatMap((x) => x.fev.map((e) => e.from)))];
+  check(keys.length > 0 && keys.every((k) => k === "c.v"), `a drag on c across rebuilds writes c.v only (${JSON.stringify(keys)})`);
+}
+
+/* The real audio_mixer, 100 drags cycling its 14 controls, the server silent between presses as on glass: every
+ * drag reports once, and what it moved stays where it was left (the local store held 8 keys, one per control). @req UI-57 @req UI-58 */
+async function mixerHundred() {
+  const dir = new URL("../../lumilang/examples/audio_mixer/", import.meta.url);
+  const mixer = JSON.parse(readFileSync(new URL("audio_mixer.lumi.json", dir), "utf8"));
+  const st = JSON.parse(readFileSync(new URL("audio_mixer.state.json", dir), "utf8"));
+  const p = await panel(mixer, "colour", "800x480");
+  p.setState(st);
+  p.frame(1000, null, false);
+  const ctl = [];
+  for (const c of [1, 2, 3, 4]) for (const k of ["gain", "eq"]) ctl.push({ key: `ch${c}.${k}.v`, box: `ch${c}.${k}.k`, knob: true });
+  for (const c of [1, 2, 3, 4]) ctl.push({ key: `ch${c}.fader.v`, box: `ch${c}.fader`, cap: `ch${c}.fader.cap` });
+  ctl.push({ key: "master.v", box: "master", cap: "master.cap" }, { key: "xf", box: "xfader", cap: "xf_cap", horizontal: true });
+  const last = {}, first = {};
+  let emits = 0, kept = 0, firstBad = -1;
+  for (let i = 0; i < 100; i++) {
+    const c = ctl[i % ctl.length], visit = Math.floor(i / ctl.length), b = p.frame(50, null).w[c.box];
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, R = b.w / 2, up = visit % 2 === 0;
+    let pts;
+    if (c.knob) {
+      const at = (deg) => `${Math.round(cx + 0.8 * R * Math.cos(deg * Math.PI / 180))},${Math.round(cy + 0.8 * R * Math.sin(deg * Math.PI / 180))}`;
+      pts = up ? [270, 285, 300, 315] : [315, 300, 285, 270];
+      pts = pts.map(at);
+    } else if (c.horizontal) {
+      const at = (f) => `${Math.round(b.x + b.w * f)},${Math.round(cy)}`;
+      pts = up ? [0.3, 0.4, 0.5, 0.6] : [0.6, 0.5, 0.4, 0.3];
+      pts = pts.map(at);
+    } else {
+      const at = (f) => `${Math.round(cx)},${Math.round(b.y + b.h * f)}`;
+      pts = up ? [0.7, 0.6, 0.5, 0.4] : [0.4, 0.5, 0.6, 0.7];
+      pts = pts.map(at);
+    }
+    const pos = (x) => (c.horizontal ? x.w[c.cap].cx : x.w[c.cap].cy), was = c.cap ? pos(p.frame(50, null)) : 0;
+    const f = [p.frame(50, `${pts[0]},1`), ...pts.slice(1).map((pt) => p.frame(50, `${pt},1`)), p.frame(50, `${pts[3]},0`)];
+    const rel = f[f.length - 1], after = p.frame(50, null);
+    const ev = f.flatMap((x) => x.fev).filter((e) => e.from === c.key);
+    emits += ev.length === 1 ? 1 : 0;
+    let ok;
+    if (c.knob) {
+      const v = ev.length ? ev[0].value : NaN;
+      if (!(c.key in first)) first[c.key] = v - st[c.key];
+      const want = (c.key in last ? last[c.key] : st[c.key]) + (up ? 1 : -1) * first[c.key];
+      ok = Math.abs(v - want) <= 0.51;
+      last[c.key] = v;
+    } else {
+      ok = Math.abs(pos(after) - pos(rel)) <= 2 && Math.abs(pos(rel) - was) >= 3;   /* it moved, and stayed */
+    }
+    if (ok) kept++;
+    else if (firstBad < 0) firstBad = i;
+  }
+  check(emits === 100, `100 drags over the mixer's 14 controls report once each (${emits} of 100)`);
+  check(kept === 100, `what each moved stays where it was left until the next press (${kept} of 100; first lost at drag ${firstBad})`);
+}
+
+/* More controls than the local store holds keys: the one just dragged always keeps its value. @req UI-57 */
+async function manyKeys() {
+  const n = 24, ids = Array.from({ length: n }, (_, i) => `s${i}`);
+  const p = await panel(doc({ type: "col", padding: 2, gap: 1, children: ids.map((id) => ({ type: "box", id, width: 200, height: 6, padding: 0,
+    drag: { x: { set: id, min: 0, max: 100, step: 1 } }, on: { drag_end: `${id}.set` },
+    children: [{ type: "box", id: `${id}_f`, height: "fill", width: { expr: `${id} * 1%` } }] })) }));
+  p.setState(Object.fromEntries(ids.map((id) => [id, 10])));
+  p.frame(1000, null, false);
+  let lost = -1;
+  for (let i = 0; i < n; i++) {
+    const b = p.frame(50, null).w[ids[i]], y = Math.round(b.y + b.h / 2);
+    const px = (f) => `${Math.round(b.x + (b.w - 1) * f)},${y}`;
+    const f = [p.frame(50, `${px(0.1)},1`), p.frame(50, `${px(0.5)},1`), p.frame(50, `${px(0.9)},1`), p.frame(50, `${px(0.9)},0`)];
+    const w = p.frame(50, null).w[`${ids[i]}_f`].w;
+    if ((f[3].fev.length !== 1 || Math.abs(w - 0.9 * 199) > 3) && lost < 0) lost = i;
+  }
+  check(lost < 0, `${n} sliders past the store's size: each keeps the value it was just left at (first lost at ${lost})`);
+}
+
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, instanced, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
+for (const t of [slider, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);

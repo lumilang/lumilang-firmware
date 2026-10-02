@@ -20,11 +20,11 @@ export async function touchPanels(name, wasmArg) {
   const fail = [];
   const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fail.push(what); };
   const lines = (out, tag) => out.split("\n").filter((l) => l.startsWith(`${tag} `)).map((l) => JSON.parse(l.slice(tag.length + 1)));
-  async function panel(doc, display = "colour") {
+  async function panel(doc, display = "colour", size = "320x240") {
     const inst = await resident(module, { env: ["LUMILANG_THEME=hearth-dark", `LUMILANG_THEME_DISPLAY=${display}`], files: new Map() });
     let state = "{}";
     const frame = (tick, touch, resume = true) => {
-      const argv = ["--size", "320x240", "--dpi", "150", "--shape", "rect", "--nav", "gesture", "--scale", "1",
+      const argv = ["--size", size, "--dpi", "150", "--shape", "rect", "--nav", "gesture", "--scale", "1",
         "--tick", String(tick), "--seed", "1", "--doc", "/doc.lumi.json", "--state", state, "--raw", "/f"];
       if (resume) argv.push("--resume");
       if (touch) argv.push("--touch", touch);
@@ -33,7 +33,7 @@ export async function touchPanels(name, wasmArg) {
       const r = inst.call();
       const out = String(r.stdout ?? "");
       return { out, log: String(r.stderr ?? ""), w: Object.fromEntries(lines(out, "@@W").map((x) => [x.name, x])), fev: lines(out, "@@FEV"),
-        px: inst.files.get("f-320x240.rgb") };
+        px: inst.files.get(`f-${size}.rgb`) };
     };
     return { frame, setState: (s) => { state = JSON.stringify(s); } };
   }
