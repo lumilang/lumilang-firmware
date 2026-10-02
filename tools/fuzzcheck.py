@@ -14,7 +14,7 @@
                                                    (see k8s/ci-runners/fuzz-runner.yml)
 
 One command over three independent libFuzzer harnesses, the way
-`lumilangcheck.py`/`glyphcheck.py`/`complexcheck.py` are the one entry point for
+`lumilangcheck.js`/`glyphcheck.py`/`complexcheck.py` are the one entry point for
 their own checks rather than a file someone has to know to look for:
 
     luminode           panel/test/fuzz_luminode.py           panel/main/luminode.c -
