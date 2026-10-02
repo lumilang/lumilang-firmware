@@ -10,11 +10,6 @@
       "file": "k8s/esp32-lab/bin/labctl",
       "snippet": "ahead=$(git log --oneline --branches HEAD --not --remotes 2>/dev/null | wc -l)"
     },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::436dcc6db4": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "mb=$(kubectl -n \"$NS\" exec \"$pod\" -- du -sm /workspace 2>/dev/null | cut -f1 || echo \"\")"
-    },
     "k8s/esp32-lab/bin/labctl::sh-pipe-status::69202ef1fc": {
       "detector": "sh-pipe-status",
       "file": "k8s/esp32-lab/bin/labctl",
