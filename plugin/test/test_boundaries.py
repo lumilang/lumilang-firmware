@@ -1065,6 +1065,33 @@ def check_trust(fail):
           f"network ({', '.join(un)})")
 
 
+# --- statement 9 ----------------------------------------------------------
+# @req HW-28
+
+MAP_POOL_IN_DRAM = (" .bss.work_mem_int$0\n"
+                    "                0x3fca29a8    0x18000 esp-idf/lvgl__lvgl/liblvgl__lvgl.a(lv_mem_core_builtin.c.obj)\n")
+MAP_POOL_DISCARDED = (" .bss.work_mem_int$0\n"
+                      "                0x0    0x18000 esp-idf/lvgl__lvgl/liblvgl__lvgl.a(lv_mem_core_builtin.c.obj)\n")
+
+
+def check_lvgl_pool_placement(fail):
+    """A PSRAM-tier link with the pool in .dram0.bss is refused; the no-PSRAM tier and a clean map are not."""
+    import tempfile
+    if plugc.pool_bytes_in_dram(MAP_POOL_IN_DRAM) != 0x18000:
+        fail("HW-28: a map with work_mem_int in DRAM is not read as a 98,304-byte pool")
+    if plugc.pool_bytes_in_dram(MAP_POOL_DISCARDED) != 0 or plugc.pool_bytes_in_dram(" .bss.lv_global\n"):
+        fail("HW-28: a discarded or unrelated section is read as the pool")
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "build").mkdir()
+        (Path(d) / "build" / "panel.map").write_text(MAP_POOL_IN_DRAM)
+        plugc.refuse_if_pool_in_dram(Path(d), False)
+        try:
+            plugc.refuse_if_pool_in_dram(Path(d), True)
+            fail("HW-28: a PSRAM-tier map with the pool in internal DRAM was not refused")
+        except plugc.Refused:
+            pass
+
+
 def main():
     bad = []
 
@@ -1083,6 +1110,7 @@ def main():
     check_os_seam(fail)
     check_manifests(fail)
     check_trust(fail)
+    check_lvgl_pool_placement(fail)
 
     for msg in bad:
         print("\nFAIL " + msg)

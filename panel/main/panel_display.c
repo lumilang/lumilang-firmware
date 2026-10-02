@@ -537,10 +537,30 @@ static void tick(void *arg)
     lv_tick_inc(2);
 }
 
-/* How many lines one LVGL draw buffer holds - the number both the bus's DMA
- * descriptor pool and the actual buffer allocation have to agree on, and
- * which used to be two unconnected copies of the literal 40. @req HW-15 */
-#define DRAW_BUFFER_LINES 40
+/* @req HW-15. One fixed budget for all draw buffers on every board: the old
+ * LVGL pool's size (CONFIG_LV_MEM_SIZE, now in PSRAM), so internal RAM spent
+ * is unchanged. Lines and count are derived from it, before the bus is built,
+ * and every consumer reads these two functions - never a literal. */
+#define DRAW_BUFFER_BYTES 98304
+
+/* Two buffers when each is at least a tenth of the screen tall, else one that
+ * takes the whole budget (a wide panel's two halves would be too thin). */
+static int draw_buffer_count(const panel_config_t *c, int span)
+{
+    int two = DRAW_BUFFER_BYTES / (2 * span * DRAW_BYTES_PER_PIXEL);
+    return two * 10 >= c->height ? 2 : 1;
+}
+
+static int draw_buffer_lines(const panel_config_t *c, int span)
+{
+    int n = DRAW_BUFFER_BYTES / (draw_buffer_count(c, span) * span * DRAW_BYTES_PER_PIXEL);
+    /* A buffer is a whole number of PSRAM_DMA_ALIGN spans, so the PSRAM
+     * fallback still cuts clean; round down until it is. */
+    while (n > 1 && ((size_t) n * span * DRAW_BYTES_PER_PIXEL) % PSRAM_DMA_ALIGN) {
+        n--;
+    }
+    return n < 1 ? 1 : n;
+}
 
 /* What one pixel actually costs on the wire, which is not what it costs in
  * the draw buffer.
@@ -632,7 +652,7 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
             .dc_gpio_num = c->sig[2],
             .wr_gpio_num = c->sig[0],
             .bus_width = c->data_width,
-            .max_transfer_bytes = span * DRAW_BUFFER_LINES
+            .max_transfer_bytes = span * draw_buffer_lines(c, span)
                                     * WIRE_BYTES_PER_PIXEL
                                  + POOL_SPARE_DESCRIPTORS
                                     * GDMA_DESCRIPTOR_MAX_BYTES,
@@ -676,7 +696,7 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
          * rather than reproduced on an SPI+PSRAM board, since none has hit
          * this yet. Not sizing it the same way here would leave the next one
          * to find this the same way the i80 board just did. */
-        .max_transfer_sz = span * DRAW_BUFFER_LINES
+        .max_transfer_sz = span * draw_buffer_lines(c, span)
                              * WIRE_BYTES_PER_PIXEL
                           + POOL_SPARE_DESCRIPTORS
                              * GDMA_DESCRIPTOR_MAX_BYTES,
@@ -815,7 +835,7 @@ static void start_panel_driver(const panel_config_t *c,
             .flags.reset_active_high = false,
         };
         if (strstr(c->controller, "9488")) {
-            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9488(io, &dev, span * DRAW_BUFFER_LINES,
+            ESP_ERROR_CHECK(esp_lcd_new_panel_ili9488(io, &dev, span * draw_buffer_lines(c, span),
                                                       &s_panel));
         } else {
             ESP_ERROR_CHECK(esp_lcd_new_panel_ili9341(io, &dev, &s_panel));
@@ -869,7 +889,31 @@ static void register_flush_done_callbacks(void)
 static esp_err_t alloc_lcd_buffers(const panel_config_t *c, int span,
                                    void **b1_out, void **b2_out)
 {
-    size_t px = (size_t) span * DRAW_BUFFER_LINES;
+    int lines = draw_buffer_lines(c, span), count = draw_buffer_count(c, span);
+    size_t px = (size_t) span * lines;
+    size_t bytes = px * DRAW_BYTES_PER_PIXEL;
+    /* Internal first: write-heavy blending is faster in SRAM than behind the
+     * PSRAM cache. Never silent when it does not fit (#1394). */
+    void *i1 = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, bytes,
+                                       MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    void *i2 = (i1 && count == 2)
+                   ? heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, bytes,
+                                             MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)
+                   : NULL;
+    if (i1 && (count == 1 || i2)) {
+        ESP_LOGI(TAG, "draw buffers: %d x %d lines (%u B each) in internal RAM, %u free internal",
+                 count, lines, (unsigned) bytes,
+                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        lv_display_set_buffers(s_lv_disp, i1, i2, bytes,
+                               LV_DISPLAY_RENDER_MODE_PARTIAL);
+        *b1_out = i1;
+        *b2_out = i2;
+        return ESP_OK;
+    }
+    heap_caps_free(i1);
+    ESP_LOGW(TAG, "no internal DMA RAM for %d x %u B draw buffers (%u free internal DMA); falling back to PSRAM",
+             count, (unsigned) bytes,
+             (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
     uint32_t caps = MALLOC_CAP_DMA;
     if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 0) {
         /* @req HW-15. PSRAM only where a transfer out of it can be cut to
@@ -891,9 +935,9 @@ static esp_err_t alloc_lcd_buffers(const panel_config_t *c, int span,
     }
     void *b1 = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, px * DRAW_BYTES_PER_PIXEL,
                                        caps);
-    void *b2 = heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, px * DRAW_BYTES_PER_PIXEL,
-                                       caps);
-    if (!b1 || !b2) {
+    void *b2 = count == 2 ? heap_caps_aligned_alloc(PSRAM_DMA_ALIGN, px * DRAW_BYTES_PER_PIXEL,
+                                                    caps) : NULL;
+    if (!b1 || (count == 2 && !b2)) {
         ESP_LOGE(TAG, "no DMA memory for the draw buffers (%u bytes each, "
                       "caps=0x%x, %u free internal DMA, %u free PSRAM)",
                  (unsigned) (px * DRAW_BYTES_PER_PIXEL), (unsigned) caps,
@@ -901,6 +945,8 @@ static esp_err_t alloc_lcd_buffers(const panel_config_t *c, int span,
                  (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         return ESP_ERR_NO_MEM;
     }
+    ESP_LOGI(TAG, "draw buffers: %d x %d lines (%u B each) in %s (fallback)", count, lines,
+             (unsigned) bytes, esp_ptr_external_ram(b1) ? "PSRAM" : "internal RAM");
     lv_display_set_buffers(s_lv_disp, b1, b2, px * DRAW_BYTES_PER_PIXEL,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     *b1_out = b1;
@@ -961,9 +1007,12 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
 {
     /* @req HW-14
      *
-     * Two partial buffers, forty lines each. Enough that LVGL can render one
+     * Two partial buffers, draw_buffer_lines() each. Enough that LVGL can render one
      * while the other is in flight - the width was chosen for a board with no
      * PSRAM, where MALLOC_CAP_DMA can only be internal RAM.
+     *
+     * UPDATE: internal DMA RAM is tried first now that the LVGL pool left it
+     * (alloc_lcd_buffers); the PSRAM text below is the logged fallback.
      *
      * On a board that has PSRAM it is the wrong choice of memory rather than
      * the wrong size: with octal PSRAM active, IDF reserves only a small pool
