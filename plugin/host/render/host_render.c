@@ -127,6 +127,14 @@ static uint32_t tick_cb(void)
 
 static lv_display_t *s_disp;
 static void *s_buf;
+#ifdef __WASMSIM__
+static int ctx_surfaces(size_t fb_bytes, size_t band_bytes);
+static void ctx_frame(int resume);
+static int ctx_on(void);
+#else
+#define ctx_surfaces(fb, band) 0
+#define ctx_on() 0
+#endif
 
 /* Bring up a display of this size. Called once per geometry; LVGL itself is
  * initialised once, because lv_init/lv_deinit round trips are not what this
@@ -192,13 +200,8 @@ static void display_open(int w, int h, int dpi)
     if (s_disp) lv_anim_delete_all();
     display_close();
 
-    free(s_rgb);
-    free(s_buf);
-    free(s_buf2);
-    s_buf2 = NULL;
     s_w = w;
     s_h = h;
-    s_rgb = calloc((size_t) w * h, s_fb ? 4 : 3);
 
     /* panel_display.c's own DRAW_BUFFER_LINES: two 40-line bands,
      * double-buffered, PARTIAL - not this rig's own FULL default (one
@@ -209,8 +212,15 @@ static void display_open(int w, int h, int dpi)
     size_t bpp = LV_COLOR_DEPTH / 8;
     size_t buf_bytes = s_partial ? (size_t) w * BAND_LINES * bpp
                                   : (size_t) w * h * bpp;
-    s_buf = malloc(buf_bytes);
-    if (s_partial) s_buf2 = malloc(buf_bytes);
+    if (!ctx_surfaces((size_t) w * h * (s_fb ? 4 : 3), buf_bytes)) {
+        free(s_rgb);
+        free(s_buf);
+        free(s_buf2);
+        s_buf2 = NULL;
+        s_rgb = calloc((size_t) w * h, s_fb ? 4 : 3);
+        s_buf = malloc(buf_bytes);
+        if (s_partial) s_buf2 = malloc(buf_bytes);
+    }
 
 #if LUMILANG_DENSITY
     /* At the panel's own size first, so LVGL's theme sizes itself for it. */
@@ -393,7 +403,7 @@ static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
  * same sdkconfig the firmware uses. */
 static void mem_at(const char *tag)
 {
-    if (!MEASURED()) return;
+    if (!MEASURED() || ctx_on()) return;   /* a pool contexts share and grow is no panel's */
     lv_mem_monitor_t m;
     lv_mem_monitor(&m);
     printf("@@MEM {\"tag\":\"%s\",\"used\":%u,\"free\":%u,\"max_used\":%u,"
@@ -1171,7 +1181,7 @@ static void engine_init(void)
 {
     if (s_engine_up) return;
     s_engine_up = 1;
-    lv_init();
+    if (!lv_is_initialized()) lv_init();   /* a context after the first finds LVGL up (lumilang_ctx_select) */
     lv_tick_set_cb(tick_cb);
     hp_render_hook = draw;
     plug_set_doc_ops(&plug_doc_luminode_ops);
@@ -1397,6 +1407,9 @@ int lumilang_frame(void)
 
     s_resident = 1;
     s_dirty = (lv_area_t) { 0, 0, -1, -1 };
+    int resume = 0;
+    for (int i = 1; i < argc; i++) resume |= !strcmp(argv[i], "--resume");
+    ctx_frame(resume);
     int rc = render_cli(argc, argv);
     fflush(stdout);
     return rc;
@@ -1429,5 +1442,120 @@ int32_t *lumilang_fb_dirty(void)
     r[2] = w > 0 ? w : 0;
     r[3] = w > 0 ? s_dirty.y2 - s_dirty.y1 + 1 : 0;
     return r;
+}
+#endif
+
+#ifdef __WASMSIM__
+#include "lvgl_private.h"
+
+/* @req WEB-23 - several live documents in one instance: a context owns its LVGL displays, timers, animations, pointer
+ * and default theme; the host swaps LumiLang's and this file's statics with it (render.ctx.json). The pool, caches,
+ * fonts, LumiLang's theme and the pixels are shared: a frame is drawn into g_fb and read before the next call.
+ * g_* are the host's to leave alone. */
+enum { CTX_MAX = 65536, POOL_STEP = 64 * 1024, POOL_LOW = 64 * 1024 };
+typedef struct {
+    bool used;
+    lv_ll_t disp_ll, indev_ll, group_ll;
+    lv_display_t *disp_default;
+    lv_group_t *group_default;
+    lv_indev_t *indev_active;
+    lv_obj_t *indev_obj_active;
+    lv_timer_state_t timer_state;
+    lv_anim_state_t anim_state;
+    void *theme_default;
+} g_ctx_t;
+static g_ctx_t *g_ctx;
+static int g_ctx_cur, g_ctx_cap;
+static uint8_t *g_fb, *g_band[2];
+static size_t g_fb_cap, g_band_cap;
+
+static int g_grow(uint8_t **p, size_t *cap, size_t need)
+{
+    if (need <= *cap) return 1;
+    uint8_t *n = malloc(need);
+    if (!n) return 0;
+    free(*p);
+    *p = n;
+    *cap = need;
+    return 1;
+}
+
+/* Contexts share one framebuffer and one pair of bands; each display is pointed at them before it draws. */
+static int ctx_surfaces(size_t fb_bytes, size_t band_bytes)
+{
+    if (!g_ctx) return 0;
+    if (!band_bytes) band_bytes = s_partial ? (size_t) s_w * 40 * (LV_COLOR_DEPTH / 8)
+                                            : (size_t) s_w * s_h * (LV_COLOR_DEPTH / 8);
+    size_t band_cap = g_band_cap;
+    if (!g_grow(&g_fb, &g_fb_cap, fb_bytes) || !g_grow(&g_band[0], &band_cap, band_bytes)
+        || !g_grow(&g_band[1], &g_band_cap, band_bytes)) return 0;
+    s_rgb = g_fb;
+    s_buf = g_band[0];
+    s_buf2 = s_partial ? g_band[1] : NULL;
+    if (s_disp) lv_display_set_buffers(s_disp, s_buf, s_buf2, (uint32_t) band_bytes,
+                                       s_partial ? LV_DISPLAY_RENDER_MODE_PARTIAL : LV_DISPLAY_RENDER_MODE_FULL);
+    return 1;
+}
+
+/* LVGL's pool is the panel's 96 KB; a page of contexts adds to it, in steps TLSF can index (< LV_MEM_SIZE). */
+static void ctx_pool(void)
+{
+    lv_mem_monitor_t mon;
+    lv_mem_monitor(&mon);
+    if (mon.free_size >= POOL_LOW) return;
+    void *more = malloc(POOL_STEP);
+    if (more) lv_mem_add_pool(more, POOL_STEP);
+}
+
+static int ctx_on(void)
+{
+    return g_ctx != NULL;
+}
+
+static void ctx_frame(int resume)
+{
+    if (!g_ctx) return;
+    if (!resume) ctx_pool();   /* lv_mem_monitor() walks every block: not on a resumed frame */
+    if (s_disp) ctx_surfaces((size_t) s_w * s_h * (s_fb ? 4 : 3), 0);
+}
+
+/* Make context `id` current, creating it empty on first use: 1 new, 0 switched, <0 refused. */
+__attribute__((export_name("lumilang_ctx_select")))
+int lumilang_ctx_select(int id)
+{
+    if (id < 0 || id >= CTX_MAX) return -1;
+    if (id >= g_ctx_cap) {
+        int cap = id < 16 ? 16 : id * 2;
+        g_ctx_t *n = realloc(g_ctx, (size_t) cap * sizeof(*g_ctx));
+        if (!n) return -2;
+        memset(n + g_ctx_cap, 0, (size_t) (cap - g_ctx_cap) * sizeof(*g_ctx));
+        g_ctx = n;
+        g_ctx_cap = cap;
+    }
+    if (!lv_is_initialized()) lv_init();
+    if (id == g_ctx_cur) return 0;
+    lv_global_t *g = LV_GLOBAL_DEFAULT();
+    g_ctx_t *o = &g_ctx[g_ctx_cur], *n = &g_ctx[id];
+    *o = (g_ctx_t) { true, g->disp_ll, g->indev_ll, g->group_ll, g->disp_default, g->group_default,
+                     g->indev_active, g->indev_obj_active, g->timer_state, g->anim_state, g->theme_default };
+    g_ctx_cur = id;
+    if (n->used) {
+        g->disp_ll = n->disp_ll; g->indev_ll = n->indev_ll; g->group_ll = n->group_ll;
+        g->disp_default = n->disp_default; g->group_default = n->group_default;
+        g->indev_active = n->indev_active; g->indev_obj_active = n->indev_obj_active;
+        g->timer_state = n->timer_state; g->anim_state = n->anim_state; g->theme_default = n->theme_default;
+        return 0;
+    }
+    lv_ll_init(&g->disp_ll, sizeof(lv_display_t));
+    lv_ll_init(&g->indev_ll, sizeof(lv_indev_t));
+    lv_group_init();
+    g->disp_default = NULL; g->group_default = NULL; g->indev_active = NULL; g->indev_obj_active = NULL;
+    g->theme_default = NULL;
+    memset(&g->timer_state, 0, sizeof(g->timer_state));
+    memset(&g->anim_state, 0, sizeof(g->anim_state));
+    lv_timer_core_init();
+    lv_anim_core_init();
+    n->used = true;
+    return 1;
 }
 #endif

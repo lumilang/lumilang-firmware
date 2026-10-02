@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Widget surfaces</title>
+<style>body{margin:0;background:#111}#grid{display:flex;flex-wrap:wrap}</style>
+<div id="grid"></div>
+<script type="module">
+/* What one widget's picture costs the renderer process, by the surface it is shown on: ?mode=&n= */
+const q = new URLSearchParams(location.search), MODE = q.get("mode"), N = Number(q.get("n") || 200);
+const SIZES = q.get("sizes") ? q.get("sizes").split(",").map((x) => x.split("x").map(Number)) : [[120, 48], [160, 96], [120, 120]];
+const grid = document.getElementById("grid");
+const keep = [];
+for (let i = 0; i < N; i++) {
+    const [w, h] = SIZES[i % SIZES.length];
+    const px = new Uint8ClampedArray(w * h * 4).fill(90 + (i % 50));
+    const img = new ImageData(px, w, h);
+    if (MODE === "div") { const d = document.createElement("div"); d.style.cssText = `width:${w}px;height:${h}px;background:#345;margin:2px`; grid.append(d); continue; }
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h; c.style.cssText = `width:${w}px;height:${h}px;margin:2px`;
+    if (MODE === "shadow") {
+        const host = document.createElement("span");
+        host.attachShadow({ mode: "open" }).innerHTML = "<style>:host{display:inline-block;position:relative;contain:strict;width:120px;height:48px}canvas{width:100%;height:100%;display:block;touch-action:none}</style>";
+        host.style.cssText = `width:${w}px;height:${h}px;margin:2px`;
+        host.shadowRoot.append(c); grid.append(host);
+        c.getContext("2d", { alpha: false }).putImageData(img, 0, 0);
+        continue;
+    }
+    grid.append(c);
+    if (MODE === "c2d") c.getContext("2d").putImageData(img, 0, 0);
+    else if (MODE === "c2d-alpha-false") c.getContext("2d", { alpha: false }).putImageData(img, 0, 0);
+    else if (MODE === "c2d-dirty") c.getContext("2d", { alpha: false }).putImageData(img, 0, 0, 0, 0, w, h);
+    else if (MODE === "c2d-view") {
+        const big = (window.BIG ??= new WebAssembly.Memory({ initial: 32 }));
+        new Uint8Array(big.buffer, 4096, w * h * 4).set(px);
+        c.getContext("2d", { alpha: false }).putImageData(new ImageData(new Uint8ClampedArray(big.buffer, 4096, w * h * 4), w, h), 0, 0, 0, 0, w, h);
+    }
+    else if (MODE === "c2d-wrf") c.getContext("2d", { willReadFrequently: true }).putImageData(img, 0, 0);
+    else if (MODE === "bitmap") c.getContext("bitmaprenderer").transferFromImageBitmap(await createImageBitmap(img));
+    else if (MODE === "img") {
+        c.remove();
+        const o = new OffscreenCanvas(w, h); o.getContext("2d").putImageData(img, 0, 0);
+        const el = new Image(w, h); el.style.margin = "2px";
+        el.src = URL.createObjectURL(await o.convertToBlob({ type: "image/png" }));
+        await el.decode(); grid.append(el);
+    }
+}
+await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+window.RESULT = { arch: MODE, n: N, ok: N };
+</script>

@@ -19,6 +19,9 @@ else - no server, no worker on the other end, no npm. It contains:
                    fidelity claim above rests on. `--no-ref32` skips it.
     wasi.js        the fifteen WASI calls that module imports, implemented
                    against a Map of Uint8Arrays. See its header.
+    render.ctx.json  the statics a context of render.wasm owns (WEB-23).
+    lumilang-widget.js  <lumilang-widget>: any number of documents on a page through
+                   one instance of render.wasm; widget.html shows a few.
     sim.js         the page: pick a document, pick a panel, run the module,
                    put the PNG it wrote on the glass.
     docs.json      what the picker offers, generated from the tree.
@@ -170,7 +173,7 @@ def build_wasm(rebuild=True, depth=None, debug=False, density=False):
     (wasmsim.build_module()'s own `depth` argument)."""
     import wasmsim
     if rebuild:
-        wasmsim.build_module(mapfile=False, depth=depth, debug=debug, density=density)
+        wasmsim.build_module(mapfile=True, depth=depth, debug=debug, density=density)
     suffix = wasmsim.harness.depth_suffix(depth) + ("-2x" if density else "") + ("-debug" if debug else "")
     src = wasmsim.BUILD / f"render{suffix}.wasm"
     if not src.exists():
@@ -279,8 +282,10 @@ def main():
 
     wasm = build_wasm(rebuild=not args.no_build)
     shutil.copy2(wasm, out / "render.wasm")
-    # Not in BUNDLE. A --no-build run builds it if `wasmsim build` never did; a failure stops the publish.
     import wasmsim
+    # Stripping keeps the data segment where the map put it, so the unstripped module's table holds. @req WEB-23
+    shutil.copy2(wasmsim.BUILD / "render.ctx.json", out / "render.ctx.json")
+    # Not in BUNDLE. A --no-build run builds it if `wasmsim build` never did; a failure stops the publish.
     fresh = not args.no_build or not (wasmsim.BUILD / "render-2x.wasm").exists()
     shutil.copy2(build_wasm(rebuild=fresh, density=True), out / "render-2x.wasm")
     meter_bytes = build_meter(out / "render.meter.wasm")
@@ -288,7 +293,7 @@ def main():
     debug = out.parent / f"{out.name}-debug"
     debug.mkdir(parents=True, exist_ok=True)
     shutil.copy2(build_wasm(rebuild=True, debug=True), debug / "render-debug.wasm")
-    for name in ("index.html", "sim.js", "wasi.js"):
+    for name in ("index.html", "sim.js", "wasi.js", "lumilang-widget.js", "widget.html"):
         shutil.copy2(HERE / name, out / name)
 
     ref32_bytes = None

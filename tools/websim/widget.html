@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LumiLang widgets</title>
+<style>
+  body { margin: 0; padding: 16px; background: #15171a; color: #ddd; font: 14px/1.4 system-ui, sans-serif; }
+  #grid { display: flex; flex-wrap: wrap; gap: 6px; }
+  #log { margin: 12px 0; min-height: 1.4em; color: #9ab; }
+</style>
+<p>Every widget below is its own LumiLang document, drawn by one shared <code>render.wasm</code> instance
+(<code>lumilang-widget.js</code>). Press one.</p>
+<div id="log"></div>
+<div id="grid"></div>
+<script type="module">
+import "./lumilang-widget.js";
+
+const button = { lumilang: 1, id: "button", root: { type: "col", width: "fill", height: "fill", padding: "1mm", justify: "center",
+  children: [{ type: "button", id: "go", width: "fill", height: "fill", on: { tap: "toggle" },
+    text: { expr: "on == 1", then: "On", else: "Off" } }] } };
+const tile = (name) => ({ lumilang: 1, id: "tile", root: { type: "col", width: "fill", height: "fill", padding: "2mm", gap: "1mm",
+  style: { background_color: "surface_1", border_radius: "2mm" },
+  children: [{ type: "label", id: "name", style: { font: "label", color: "muted" }, text: name },
+    { type: "label", id: "val", style: { font: "title", color: "accent" }, text: { $: "t", min: 0, max: 40, step: 0.1 } }] } });
+const gauge = { lumilang: 1, id: "gauge", root: { type: "box", width: "fill", height: "fill", padding: "1mm",
+  children: [{ type: "arc", id: "ring", width: "fill", height: "fill", value: { $: "v", min: 0, max: 100 },
+    style: { arc_width: "2mm", arc_color: "accent", track_color: "surface_3", from: 135, to: 45, arc_knob: false } }] } };
+
+const grid = document.getElementById("grid"), log = document.getElementById("log");
+const all = [];
+for (let i = 0; i < 60; i++) {
+  const el = document.createElement("lumilang-widget");
+  const [doc, w, h, state] = [[button, 120, 48, { on: i % 2 }], [tile(`Room ${i}`), 160, 96, { t: 19 + (i % 7) }],
+    [gauge, 120, 120, { v: (i * 7) % 100 }]][i % 3];
+  Object.assign(el.style, { width: `${w}px`, height: `${h}px` });
+  el.document = doc;
+  el.state = state;
+  el.addEventListener("lumilang-action", (e) => {
+    log.textContent = `widget ${i}: ${e.detail.verb}`;
+    if (e.detail.verb === "toggle") el.state = { on: el.state.on ? 0 : 1 };
+  });
+  grid.append(el);
+  all.push([el, i % 3]);
+}
+setInterval(() => {   // a few readings move, as a dashboard's would
+  for (const [el, kind] of all.filter(() => Math.random() < 0.1)) {
+    if (kind === 1) el.state = { t: +(18 + Math.random() * 6).toFixed(1) };
+    if (kind === 2) el.state = { v: Math.round(Math.random() * 100) };
+  }
+}, 1500);
+</script>

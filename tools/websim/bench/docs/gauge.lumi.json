@@ -1,0 +1,4 @@
+{ "lumilang": 1, "id": "w_gauge",
+  "root": { "type": "box", "width": "fill", "height": "fill", "padding": "1mm",
+    "children": [
+      { "type": "arc", "id": "ring", "width": "fill", "height": "fill", "style": { "arc_width": "2mm", "arc_color": "accent", "track_color": "surface_3", "from": 135, "to": 45, "arc_knob": false }, "value": { "$": "v", "min": 0, "max": 100 } } ] } }
