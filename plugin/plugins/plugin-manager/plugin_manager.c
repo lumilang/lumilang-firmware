@@ -357,7 +357,7 @@ static void add_row(const char *id, pm_state_t state)
         return;
     }
     plug_row_t *r = &s_plugs[s_nplugs++];
-    snprintf(r->id, sizeof(r->id), "%s", id);
+    snprintf(r->id, sizeof(r->id), "%.*s", (int) sizeof(r->id) - 1, id);
     r->state = (uint8_t) state;
 }
 

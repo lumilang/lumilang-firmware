@@ -602,6 +602,9 @@ static void tick(void *arg)
  * told when it runs out. @req HW-15 */
 #define POOL_SPARE_DESCRIPTORS 3
 
+/* ILI9488 8080 write cycle is >= 40 ns (25 MHz ceiling); the board yml's 80 MHz is the peripheral source clock, not this. */
+#define I80_PCLK_HZ (20 * 1000 * 1000)
+
 static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io)
 {
     /* @req UI-18. The wider of the two dimensions, not c->width: a live
@@ -651,7 +654,7 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
         }
         esp_lcd_panel_io_i80_config_t iocfg = {
             .cs_gpio_num = c->sig[3],
-            .pclk_hz = 10 * 1000 * 1000,
+            .pclk_hz = I80_PCLK_HZ,
             .trans_queue_depth = 10,
             .lcd_cmd_bits = 8,
             .lcd_param_bits = 8,
