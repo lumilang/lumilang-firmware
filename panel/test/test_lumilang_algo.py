@@ -33,10 +33,6 @@ import sys
 from lumilang_cc import run
 
 if __name__ == "__main__":
-    # the_document_goes_when_the_screen_does() reads mallinfo2(), which walks
-    # the arena's bins and cannot see the per-thread tcache - so a chunk this
-    # test has freed reads as still in use. Turning the cache off is what makes
-    # that check measure the renderer instead of glibc. Ignored by any other
-    # libc, and nothing else here depends on the allocator's shape.
+    # the heap checks read lvglcmp's counting allocator (cmp_heap.c), which needs the allocator wrapped at link time
     sys.exit(run("test_lumilang_algo", __doc__,
-                  env={"GLIBC_TUNABLES": "glibc.malloc.tcache_count=0"}))
+                 cflags=["-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup"]))

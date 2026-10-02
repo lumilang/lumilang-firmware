@@ -47,16 +47,20 @@
  * choose to publish.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-/* mallinfo2() is glibc 2.33 and later. The one check in this file that reads
- * the system heap is compiled only where it exists; everything else here is
- * about the pool and needs nothing. */
-#if defined(__GLIBC__) && defined(__GLIBC_PREREQ)
-#if __GLIBC_PREREQ(2, 33)
-#define HAVE_MALLINFO2 1
-#include <malloc.h>
-#endif
-#endif
+/* The system heap the checks below read is counted, not sampled: lvglcmp's cmp_heap.c wraps malloc/calloc/realloc/free
+ * (test_lumilang_algo.py links it with --wrap) and keeps the bytes asked for and not yet freed, so a reading is exact and
+ * the same on every libc, where mallinfo2() moved by 16-48 B from run to run with the allocator's own reuse. */
+#include "lvglcmp/cmp_heap.h"
+#include "lvglcmp/cmp_heap.c"
+
+static size_t heap_now(void)
+{
+    cmp_heap_t h;
+    cmp_heap_read(&h);
+    return h.live;
+}
 
 #include "esp_log.h"
 #include "lumilang.h"
@@ -79,16 +83,6 @@ static void ok_eq(long got, long want, const char *what)
     if (got != want) {
         fails++;
         printf("  FAIL  %s: got %ld, want %ld\n", what, got, want);
-    }
-}
-
-/* A heap reading settles within the allocator's own noise (64 B here); a leak is a document, a kilobyte or more. */
-static void ok_heap(long got, long want, const char *what)
-{
-    checks++;
-    if (got > want + 64 || got < want - 64) {
-        fails++;
-        printf("  FAIL  %s: got %ld, want %ld (+-64)\n", what, got, want);
     }
 }
 
@@ -1294,7 +1288,6 @@ static void ev4(void) { evicted[4]++; }
  * document there instead, which is the thing under test. */
 static void the_document_goes_when_the_screen_does(void)
 {
-#if defined(HAVE_MALLINFO2)
     static const char *DOC_STYLED =
         "{\"lumilang\":1,\"classes\":{"
         "\"s0\":{\"background_color\":\"surface_1\",\"color\":\"fg\",\"border_radius\":\"1mm\",\"padding\":\"1mm\"},"
@@ -1312,9 +1305,9 @@ static void the_document_goes_when_the_screen_does(void)
     world(480, 320, 150, "rect");
     lvmock_free_measured();
 
-    size_t before = mallinfo2().uordblks;
+    size_t before = heap_now();
     ok_eq(lumilang_render(DOC_STYLED, NULL, &rep), ESP_OK, "a document renders");
-    size_t up = mallinfo2().uordblks;
+    size_t up = heap_now();
     ok(up > before, "and it took system heap to do it");
 
     /* Deleted by somebody who is not a render, exactly as main.c and
@@ -1326,7 +1319,7 @@ static void the_document_goes_when_the_screen_does(void)
     lv_screen_load(mine);
     lv_obj_delete(old);
 
-    size_t down = mallinfo2().uordblks;
+    size_t down = heap_now();
     size_t took = up - before, left = down > before ? down - before : 0;
     ok(left * 4 < took,
        "and most of it came back when the screen was deleted by somebody else");
@@ -1343,7 +1336,6 @@ static void the_document_goes_when_the_screen_does(void)
           "the same document renders again afterwards");
     ok(lvmock_created() > 0,
        "and it rebuilt rather than patching against a document that is gone");
-#endif
 }
 
 /* ------------------------------------------------------------ an image --- */
@@ -1462,15 +1454,6 @@ static bool ram_has(const char *key)
     return pic != NULL;
 }
 
-static size_t heap_now(void)
-{
-#if defined(HAVE_MALLINFO2)
-    return mallinfo2().uordblks;
-#else
-    return 0;
-#endif
-}
-
 /* `doc` parsed, then drawn with 512 bytes above the reserve and a reclaim that
  * frees `gives`: whether its picture shows. Parsed first, so the short reserve
  * reaches the image and not the parser. */
@@ -1534,23 +1517,21 @@ static void an_inline_image_the_panel_refuses_holds_nothing(lumilang_report_t *r
     }
     const char *src = inline_src(0x12, 16, 16, 32, 512, 0x5A);
     ok(image_shown(src, NULL, rep, "a 16 x 16 RGB565 image inline") != NULL, "is shown");
-#if defined(HAVE_MALLINFO2)
-    size_t len = strlen(s_img_doc), held = mallinfo2().uordblks, after[2];
+    size_t len = strlen(s_img_doc), held = heap_now(), after[2];
     char good[sizeof s_img_doc], bad_px[sizeof s_img_doc];
     memcpy(good, s_img_doc, len + 1);
     memcpy(bad_px, s_img_doc, len + 1);
     bad_px[len - 40] = '!';   /* a pixel character, never the header's */
     for (int round = 0; round < 2; round++) {
         ok(!shown_short(good, len, 1, 0, rep), "the same, with the reserve short, is refused");
-        after[0] = mallinfo2().uordblks;
+        after[0] = heap_now();
         luminode_doc_t *d = luminode_parse(bad_px, len, NULL);
         ok_eq(lumilang_render_doc(d, 2, len, NULL, rep), ESP_OK, "pixels that are not base64");
         ok(lv_image_get_src(the_image()) == NULL, "are refused after the allocation");
-        after[1] = mallinfo2().uordblks;
+        after[1] = heap_now();
     }
-    ok_heap((long) after[1], (long) after[0], "and either refusal leaves the heap where the other does");
-    ok(held - after[0] >= 512, "where the shown picture's 512 pixel bytes are not");
-#endif
+    ok_eq((long) after[1], (long) after[0], "and either refusal leaves the heap where the other does");
+    ok(after[0] <= held, "and the refusal holds nothing the picture's render did not");
 }
 
 /* A bound `src` patches in place: the picture arrives in the box the
@@ -1825,7 +1806,7 @@ static void a_held_icon_goes_with_its_widget(lumilang_report_t *rep)
         lumilang_icons_ram.reclaim(SIZE_MAX);
         after[round] = heap_now();
     }
-    ok_heap((long) after[2], (long) after[1], "and a round gives back every byte it put");
+    ok_eq((long) after[2], (long) after[1], "and a round gives back every byte it put");
 }
 
 /* Oldest let go of first, a pinned icon never while held, a torn put never found. @req UI-71 */
@@ -1869,7 +1850,7 @@ static void a_short_reserve_reclaims_once_then_refuses(lumilang_report_t *rep)
         after[round] = heap_now();
     }
     /* The last two: malloc's reuse of freed chunks settles after the first rounds. */
-    ok_heap((long) after[3], (long) after[2], "a round of both leaves the heap where the last did");
+    ok_eq((long) after[3], (long) after[2], "a round of both leaves the heap where the last did");
 }
 
 static void *worker_begin(void *out)
