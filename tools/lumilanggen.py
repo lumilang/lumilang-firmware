@@ -224,11 +224,16 @@ OUT = ROOT / "panel" / "main" / "generated"
 
 # ---------------------------------------------------------------- collection
 def word_room(words, keys, vals):
-    """The word, key and value ids are uint8_t; past 255 lumilang_word_by_len would wrap to 0.
+    """Key and value ids are uint8_t, a word index is word_int(); past those an id would wrap.
     A refusal, not an assert, so `python3 -O` cannot strip it."""
-    if len(words) > 255 or len(keys) + 2 > 255 or len(vals) + 5 > 255:
-        sys.exit("lumilanggen: %d words, %d keys, %d values - the uint8_t word, key and value ids "
-                 "hold 255, 253 and 250. Widen them before the format grows." % (len(words), len(keys), len(vals)))
+    if len(words) > 65535 or len(keys) + 2 > 255 or len(vals) + 5 > 255:
+        sys.exit("lumilanggen: %d words, %d keys, %d values - the word index, key and value ids "
+                 "hold 65535, 253 and 250. Widen them before the format grows." % (len(words), len(keys), len(vals)))
+
+
+def word_int(words):
+    """The narrowest C type that holds the word count, lumilang_word_by_len's last entry."""
+    return "uint8_t" if len(words) <= 255 else "uint16_t"
 
 
 def vocab_room(vocabs):
@@ -558,10 +563,11 @@ int lumilang_value_id(int key, const char *p, unsigned len)
 
 def key_tables(keys, vals, keyvoc, keycls, at, key_of, val_of):
     """Per-key and per-value C tables: a word index, a vocabulary, the syntaxes."""
+    index = "uint8_t" if len(at) <= 256 else "uint16_t"   # holds every word index, 0..len - 1
     L = ["/* Each key's and each value's word, for its schema spelling. */",
-         "static const uint8_t lumilang_key_word[LUMIK__COUNT] = {"]
+         "static const %s lumilang_key_word[LUMIK__COUNT] = {" % index]
     L += ["    [%s] = %d," % (key_of[k], at[k]) for k in keys]
-    L += ["};", "", "static const uint8_t lumilang_value_word[LUMIVV__COUNT] = {"]
+    L += ["};", "", "static const %s lumilang_value_word[LUMIVV__COUNT] = {" % index]
     L += ["    [%s] = %d," % (val_of[v], at[v]) for v in vals]
     L += ["};", "", "/* Which vocabulary each key draws its words from. */",
           "static const unsigned char lumilang_voc_of_key[LUMIK__COUNT] = {"]
@@ -605,7 +611,7 @@ def emit_words(keys, vals, keyvoc, keycls, wordvoc):
     L += ["", "#define N_WORDS %d" % len(words), "#define LONGEST_WORD %d" % longest, "",
           "/* Words are sorted by length, then bytes: those of length k are",
           " * [by_len[k], by_len[k + 1]). */",
-          "static const uint8_t lumilang_word_by_len[LONGEST_WORD + 2] = {",
+          "static const %s lumilang_word_by_len[LONGEST_WORD + 2] = {" % word_int(words),
           "    " + ", ".join(str(x) for x in starts) + ",", "};", "",
           "/* Word n spans lumilang_word_pool[off[n]] .. off[n + 1] - 1, its NUL excluded. */",
           "static const uint16_t lumilang_word_off[N_WORDS + 1] = {"]
@@ -809,14 +815,15 @@ def do_check(out, files):
 
 
 def selftest_word_room(want):
-    """255 words fit the uint8_t ids; 256 are refused by a clean exit, not an assert -O strips."""
-    for n in (255, 256):
+    """65535 words fit the word index; 65536 are refused by a clean exit, not an assert -O strips."""
+    for n in (255, 256, 65535, 65536):
         try:
             word_room([f"w{i}" for i in range(n)], [], [])
             refused = False
         except SystemExit:
             refused = True
-        want(refused == (n > 255), "%d words %s" % (n, "are refused, cleanly" if n > 255 else "fit"))
+        want(refused == (n > 65535), "%d words %s" % (n, "are refused, cleanly" if n > 65535 else "fit"))
+    want(word_int(["w"] * 255) == "uint8_t" and word_int(["w"] * 256) == "uint16_t", "a 256th word widens by_len")
 
 
 def selftest():

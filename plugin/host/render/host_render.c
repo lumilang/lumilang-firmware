@@ -434,6 +434,9 @@ static void usage(void)
         "              [--emit VERB]...\n"
         "              [--tick MS] [--seed N]\n"
         "              [--state JSON] [--no-tree] [--doc FILE] [--scroll ID=PX]\n"
+        "              [--globals JSON] [--again-globals JSON]  (UI-89: the host's\n"
+        "                            globals before the render; after it, set and\n"
+        "                            applied as a panel's host does)\n"
         "              [--resume]   (resident hosts only: keep the tree and the\n"
         "                            clock, so --tick is time since the last\n"
         "                            frame and a `state` transition can ease)\n"
@@ -603,6 +606,7 @@ typedef struct {
     const char *raw_prefix;
     const char *app_id;
     const char *state;
+    const char *globals, *again_globals;   /* UI-89: the host keys a document declares */
     const char *emits[16];
     int n_emits;
     const char *doc_path;
@@ -679,10 +683,12 @@ static int parse_display_arg(int argc, char **argv, int *i, render_opts_t *o)
 #if LUMILANG_DENSITY
     if (!strcmp(a, "--density") && *i + 1 < argc) { s_density = atoi(argv[++*i]) == 2 ? 2 : 1; return 1; }
 #endif
-    if (!strcmp(a, "--png") && *i + 1 < argc)   { o->png_prefix = argv[++*i]; return 1; }
-    if (!strcmp(a, "--raw") && *i + 1 < argc)   { o->raw_prefix = argv[++*i]; return 1; }
-    if (!strcmp(a, "--app") && *i + 1 < argc)   { o->app_id = argv[++*i]; return 1; }
-    if (!strcmp(a, "--state") && *i + 1 < argc) { o->state = argv[++*i]; return 1; }
+    const struct { const char *flag; const char **to; } str[] = {
+        { "--png", &o->png_prefix }, { "--raw", &o->raw_prefix }, { "--app", &o->app_id }, { "--state", &o->state },
+        { "--globals", &o->globals }, { "--again-globals", &o->again_globals },
+    };
+    for (size_t k = 0; k < sizeof str / sizeof *str; k++)
+        if (!strcmp(a, str[k].flag) && *i + 1 < argc) { *str[k].to = argv[++*i]; return 1; }
     return 0;
 }
 
@@ -1223,6 +1229,33 @@ static void open_stage(render_opts_t *o, int w, int h)
 
 /* One geometry, from the boot of its display to the frame it writes.
  * `*done` says --bracket-ms has answered and nothing further is rendered. */
+/* UI-89: the host's globals before the first frame. */
+static bool feed_globals(const char *json)
+{
+    if (!json || lumilang_global_set_json(json) >= 0) return true;
+    fprintf(stderr, "--globals is not a JSON object: %s\n", json);
+    return false;
+}
+
+/* UI-89: globals set and applied after the frame, as a panel's host does, and what that cost. */
+static void again_globals(const char *json)
+{
+    lv_obj_t *was = lv_screen_active();
+    int took = lumilang_global_set_json(json);
+    int how = took < 0 ? -1 : lumilang_global_apply();
+    lv_timer_handler();   /* a rebuild it queued runs here, as on the panel's next pass */
+    printf("@@GLOBALS {\"took\":%d,\"apply\":%d,\"rebuilt\":%s}\n", took, how,
+           lv_screen_active() == was ? "false" : "true");
+}
+
+/* What the frame is drawn after: a second document, globals or theme, applied as a live panel would. */
+static void after_first(render_opts_t *o, int first_nodes)
+{
+    if (o->again && o->doc_path) do_again(o, first_nodes);
+    if (o->again_globals) again_globals(o->again_globals);
+    if (o->again_theme) apply_theme(o->again_theme, "after");
+}
+
 static int render_geometry(render_opts_t *o, const char *tok, int *done)
 {
     int w = 0, h = 0;
@@ -1242,6 +1275,7 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
      * every frame however little changed, and then nothing can ease. */
     lv_obj_t *before = lv_screen_active();
     if (o->theme) apply_theme(o->theme, "before");
+    if (!feed_globals(o->globals)) return 2;
     int first_nodes = open_screen(o);
     printf("@@FRAME {\"rebuilt\":%s}\n",
            before && lv_screen_active() == before ? "false" : "true");
@@ -1266,9 +1300,7 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
         s_touch_down = o->touch_down;
     }
 
-    if (o->again && o->doc_path) do_again(o, first_nodes);
-    if (o->again_theme) apply_theme(o->again_theme, "after");
-
+    after_first(o, first_nodes);
     draw_and_dump(o, w, h);
     return 0;
 }
