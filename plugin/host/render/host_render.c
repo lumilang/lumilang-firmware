@@ -219,6 +219,13 @@ static void display_open(int w, int h, int dpi)
 #else
     s_disp = lv_display_create(w, h);
 #endif
+    /* flush_cb reads LV_COLOR_DEPTH bytes a pixel: LVGL drawing another format reads past the band. */
+    unsigned drawn = lv_color_format_get_size(lv_display_get_color_format(s_disp));
+    if (drawn != bpp) {
+        fprintf(stderr, "LVGL draws %u bytes a pixel, this build reads %u (LV_COLOR_FORMAT_DEFAULT vs LV_COLOR_DEPTH)\n",
+                drawn, (unsigned) bpp);
+        exit(EXIT_FAILURE);
+    }
     lv_display_set_flush_cb(s_disp, s_fb ? flush_fb : flush_cb);
     lv_display_set_buffers(s_disp, s_buf, s_buf2, (uint32_t) buf_bytes,
                            s_partial ? LV_DISPLAY_RENDER_MODE_PARTIAL
