@@ -25,7 +25,8 @@ function tagged(stdout, tag) {
     return out;
 }
 
-export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [] }) {
+/* `onOutput(stdout)`: each renderer call's console text, for an embedder. @req WEB-22 */
+export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [], onOutput = null }) {
     const { w, h, dpi, shape } = display;
     const announce = JSON.stringify({ v: 1, id, model: "wasm32", fw, lumilang: 1, remote: true,
         brightness: false, display: { w, h, dpi, shape, touch: true, color: "rgb565" },
@@ -144,6 +145,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             throw e;
         }
         cold = false;
+        onOutput?.(out.stdout);
         if (nextTheme) themed(out);
         if (isNew) report(out);   // a put-back document leaves the refusal standing
         emits(out.stdout);
