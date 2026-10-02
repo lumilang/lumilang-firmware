@@ -70,6 +70,7 @@
 #include "lv_mock.h"
 #include "theme/lumilang_route_data.h"   /* LUMILANG_ROUTE_CURVE_SEGMENTS */
 #include "theme/lumilang_theme.h"
+#include "lumilang_icons.h"     /* lumilang_icons_set(): the parse hooks that pack points */
 
 static int fails, checks;
 
@@ -588,6 +589,18 @@ static void a_three_point_polygon_is_one_triangle(void)
            && (cases[k].rows < 0 ? rows > 0 : rows == cases[k].rows), cases[k].what);
     }
 }
+/* A packed `points` array's data slots are coordinates, not nodes: names_needed() must step over them. 16.18 is
+ * 0x0652 in hundredths and lands where a slot keeps its key and type - LUMIN_STRING under `nav` - with 100 (10000)
+ * where a string's length goes, so a walk that reads the data as nodes sizes a ~10 KB arena for nothing and
+ * reads the pool's chunk table at index 39. */
+static void packed_points_are_not_read_as_names(void)
+{
+    lumilang_icons_set(NULL);   /* the renderer's parse hooks, point packing among them */
+    world();
+    ok_eq(lumilang_render("{\"lumilang\":1,\"root\":" PG("[[100,100],[16.18,50],[50,0]]") "}", NULL, &g_rep), ESP_OK,
+          "a polygon whose packed points spell a nav string renders");
+    ok(lumilang_names_debug_cap() < 64, "and no names arena is sized from its coordinates");
+}
 #undef PG_TRI
 #undef PG
 
@@ -1045,6 +1058,7 @@ int main(void)
     an_unread_property_is_counted_and_named();
     a_line_draws_its_points_and_style();
     a_three_point_polygon_is_one_triangle();
+    packed_points_are_not_read_as_names();
     a_line_draws_at_its_own_position_not_the_origin();
     a_needle_computes_lv_scale_s_own_trig();
     a_needle_s_from_to_wraps_the_way_arc_s_does();
