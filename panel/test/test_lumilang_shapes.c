@@ -271,6 +271,53 @@ static void a_box_record_follows_a_theme_change(void)
     lumilang_theme_set(was.direction, was.seed, was.mode, was.display, was.palette);
 }
 
+/* Five boxes from a repeat, kept as records: `at` reads `i`, `hidden` reads `i` against a bound value. */
+static const char *DOC_REP =
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":20,\"height\":100,\"binding\":{\"lvl\":{\"$\":\"lvl\"}},\"children\":["
+    "{\"type\":\"repeat\",\"count\":5,\"children\":[{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\","
+    "\"at\":{\"x\":50,\"y\":{\"expr\":\"10 + i * 20\"}},\"hidden\":{\"expr\":\"lvl <= i\"}}]}]}]}}";
+
+/* Whether the k-th rectangle drawn is centred `pct` percent down a group `h` px high. */
+static bool drawn_at(int k, int pct, int h)
+{
+    const lv_area_t *a = lvmock_rect_draw(k);
+    int32_t want = pct * h / 100;
+    return a && (a->y1 + a->y2) / 2 >= want - 1 && (a->y1 + a->y2) / 2 <= want + 1;
+}
+
+/* Whether the draw painted `n` rectangles, the k-th at row 10 + 20k percent of `h`. */
+static bool drawn_rows(int n, int h)
+{
+    bool at = lvmock_rect_draws() == n;
+    for (int k = 0; at && k < n; k++) at = drawn_at(k, 10 + 20 * k, h);
+    return at;
+}
+
+/* @req UI-59: a repeat's instances kept as records still read their own `i`, at a patch and after a resize. */
+static void repeat_records_read_their_instance(void)
+{
+    lumilang_report_t rep;
+    lv_obj_t *m = meter_laid_out(DOC_REP, "{\"lvl\":5}");
+    if (!m) { start("the repeat group builds"); broke("no widget with id 'meter'"); return; }
+    lvmock_fire_draw(m);
+    start("five instances, each at its own i");
+    if (!drawn_rows(5, 100)) broke("%d rect(s), or one off its row", lvmock_rect_draws());
+    else passed();
+    lvmock_inv_reset();
+    render(DOC_REP, "{\"lvl\":3}", &rep);
+    start("instances 3 and 4 hide: the invalid areas cover their rows, no other");
+    bool rows = one_covers(66, 73) && one_covers(86, 93) && !one_covers(6, 13) && !one_covers(26, 33) && !one_covers(46, 53);
+    if (!rows) broke("%d area(s)", lvmock_inv_areas());
+    else passed();
+    lv_obj_set_size(m, 20, 200);
+    lv_obj_update_layout(m);
+    lvmock_fire_draw(m);
+    start("resized to 200 px, the three shown re-place by their own i");
+    if (!drawn_rows(3, 200)) broke("%d rect(s), or one off its row", lvmock_rect_draws());
+    else passed();
+}
+
 /* A polygon whose class a binding picks, beside a box another binding moves: kept as records, both. */
 static const char *DOC_INK =
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"},\"hot\":{\"stroke_color\":\"ok\"},\"cold\":{\"stroke_color\":\"cool\"}},"
@@ -316,6 +363,7 @@ int main(void)
     a_swapped_class_resizes_its_shape();
     a_record_that_reads_invalidates_old_and_new();
     a_box_record_follows_a_theme_change();
+    repeat_records_read_their_instance();
     records_repaint_only_what_changed();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
