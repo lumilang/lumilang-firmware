@@ -134,6 +134,19 @@ bool cap_control_health(char *out, size_t n)
     return out && n && ctrl_health(out, n);
 }
 
+/* The panel's touch figures; weak for the same reason as ctrl_health(). @req UI-90 */
+__attribute__((weak)) bool ctrl_input(char *out, size_t n)
+{
+    (void) out;
+    (void) n;
+    return false;
+}
+
+bool cap_control_input(char *out, size_t n)
+{
+    return out && n && ctrl_input(out, n);
+}
+
 __attribute__((weak)) bool ctrl_display(char *out, size_t n)
 {
     (void) out;

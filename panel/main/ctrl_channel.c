@@ -197,6 +197,7 @@ static volatile bool s_recycler;
  * on the LVGL task - the same deferral SCROLL's own comment below states
  * the rule for. @req DEV-14 */
 static volatile bool s_health_log_due;
+static void log_health(void);   /* @req UI-90 */
 
 /* INFO/HEALTH/MEM, deferred the way TREE is: each verb's answer IS the
  * data (lv_display_get_*_resolution(), ctrl_health()'s lv_mem_monitor(),
@@ -639,20 +640,7 @@ void ctrl_service(void)
      * gate's deferred-verb bookkeeping. */
     if (s_health_log_due) {
         s_health_log_due = false;
-        /* 192 -> 288 -> 320 -> 416: `version` is up to 31 characters and
-         * `target` up to 8, `ota_push` up to 10, and the numeric half of
-         * this line already reached ~180 on a board with PSRAM. A health
-         * line that does not fit is a health line that is not printed at
-         * all - ctrl_health() returns false rather than truncating - so
-         * the buffer moves with the payload. The last step is UI-21's four
-         * watermarks: four names and four uint32 at their full width is 88
-         * characters, and 320 had about 130 spare on the widest line
-         * observed, which is not enough to be sure of.
-         * @req DEV-14 @req UI-21 */
-        char line[416];
-        if (ctrl_health(line, sizeof(line))) {
-            ESP_LOGI(TAG, "%s", line);
-        }
+        log_health();
     }
 
     if (!deferred_work_pending()) {
@@ -927,6 +915,74 @@ bool ctrl_health(char *out, size_t n)
     health_append(out, n, &at, ",\"plug_override\":\"%s\"", ov);
 
     return snprintf(out + at, n - at, "}") == 1;
+}
+
+/* @req UI-90. The touch figures, recomputed and said on the console beside
+ * the health line, in its buffer, when they changed. On the LVGL task, so the
+ * touch task does no report work; a hash, not a copy, remembers the last. */
+static __attribute__((noinline)) void input_log(char *line, size_t n)
+{
+    static uint32_t seen;
+    panel_input_report();
+    if (!ctrl_input(line, n)) {
+        return;
+    }
+    uint32_t h = 2166136261u;   /* FNV-1a */
+    for (const char *c = line; *c; c++) {
+        h = (h ^ (uint8_t) *c) * 16777619u;
+    }
+    if (h != seen) {
+        seen = h;
+        ESP_LOGI(TAG, "input (UI-90, ms unless named, as on up/input): %s", line);
+    }
+}
+
+/* The health line and the touch figures, every CTRL_HEALTH_LOG_MS, on the
+ * LVGL task (ctrl_service). Out of line: tools/stackbound.py bounds it. */
+static __attribute__((noinline)) void log_health(void)
+{
+    /* 192 -> 288 -> 320 -> 416: `version` is up to 31 characters and
+     * `target` up to 8, `ota_push` up to 10, and the numeric half of
+     * this line already reached ~180 on a board with PSRAM. A health
+     * line that does not fit is a health line that is not printed at
+     * all - ctrl_health() returns false rather than truncating - so
+     * the buffer moves with the payload. The last step is UI-21's four
+     * watermarks: four names and four uint32 at their full width is 88
+     * characters, and 320 had about 130 spare on the widest line
+     * observed, which is not enough to be sure of.
+     * @req DEV-14 @req UI-21 */
+    char line[416];
+    if (ctrl_health(line, sizeof(line))) {
+        ESP_LOGI(TAG, "%s", line);
+    }
+    input_log(line, sizeof(line));
+}
+
+/* @req UI-90. Keys, ms unless named (panel.h's panel_input_t says more):
+ *   lat50 lat95 latmax latn   touch sample to glass, last latn moves
+ *   st_read st_write st_wait st_draw   stage means: to read, to written,
+ *                       to refresh start, to last transfer done
+ *   poll50 poll95 read50 read95   sample and read gaps, 30 s (48 = 48+)
+ *   mv_s wr_s           drag moves and writes per second of drag
+ *   drefr dshown        refreshes during drags; those drawing a new value
+ *   cost50 cost95       us per drag write
+ *   stk_touch stk_ui    stack bytes never used: touch task, LVGL task */
+bool ctrl_input(char *out, size_t n)
+{
+    panel_input_t in;
+    panel_input_read(&in);
+    int w = snprintf(out, n,
+        "{\"lat50\":%u,\"lat95\":%u,\"latmax\":%u,\"latn\":%u,"
+        "\"st_read\":%u,\"st_write\":%u,\"st_wait\":%u,\"st_draw\":%u,"
+        "\"poll50\":%u,\"poll95\":%u,\"read50\":%u,\"read95\":%u,"
+        "\"mv_s\":%u,\"wr_s\":%u,\"drefr\":%u,\"dshown\":%u,"
+        "\"cost50\":%u,\"cost95\":%u,\"stk_touch\":%u,\"stk_ui\":%u}",
+        in.lat_p50, in.lat_p95, in.lat_max, in.lat_n,
+        in.st_read, in.st_write, in.st_wait, in.st_draw,
+        in.poll_p50, in.poll_p95, in.read_p50, in.read_p95,
+        in.moves_s, in.writes_s, in.drag_refr, in.drag_shown,
+        in.cost_p50, in.cost_p95, in.stk_touch, in.stk_ui);
+    return w > 0 && (size_t) w < n;
 }
 
 /* @req DEV-18 */

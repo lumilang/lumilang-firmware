@@ -75,6 +75,12 @@ void ctrl_service(void);
  * wrong instrument for finding a leak. */
 bool ctrl_health(char *out, size_t n);
 
+/* How far the glass trails a drag, as one line of JSON (panel.h's
+ * panel_input_t, keys in ctrl_channel.c). True if it fitted; 320 always does.
+ * Not on the health line: these are windows that move both ways, and that
+ * line's fields only grow (UI-21). LVGL task. @req UI-90 */
+bool ctrl_input(char *out, size_t n);
+
 /* LVGL task only; false may leave a cut string in out. @req DEV-18 */
 bool ctrl_display(char *out, size_t n);
 bool ctrl_board(char *out, size_t n);

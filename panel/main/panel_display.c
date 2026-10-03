@@ -38,6 +38,7 @@
 #include "dma_chunk.h"
 #include "lumilang.h"
 #include "gesture.h"
+#include "input_stats.h"
 #include "panel.h"
 
 static const char *TAG = "disp";
@@ -151,16 +152,203 @@ static void note_worst(uint32_t *worst, uint32_t v)
     }
 }
 
+/* --------------------------------------------- the drag's way to the glass ---
+ *
+ * @req UI-90
+ *
+ * UI-17's watermarks say the worst that ever happened, not how far the glass
+ * trails a finger while frames are steady. So a drag move is stamped at each
+ * step: `sample` (touch_task, when the live point moves), `read` (touch_read),
+ * `written` (lumilang's drag probe, after the write and repaint), `refresh`
+ * (REFR_START of the next refresh) and `done` (the transfer-done of that
+ * refresh's last flush). requirements/UI-90.md says why those end points. */
+
+/* Only the newest written move waits for a refresh: an older one it overtook
+ * was never on the glass. A refresh that drew nothing drops it, and a point
+ * off the edge ring has no stamp. Everything below except the poll histogram
+ * is written and reported on the LVGL task alone, so it needs no lock; the
+ * report (panel_input_report) runs there too, from ctrl_service, and does
+ * no work on touch_task's stack. tools/stackbound.py holds both bounds. */
+#define LAT_RING  64    /* moves in the latency window */
+#define COST_RING 64    /* drag writes in the cost window */
+
+/* Shared by the touch latch below and the poll histogram here. */
+static portMUX_TYPE s_latch = portMUX_INITIALIZER_UNLOCKED;
+static TaskHandle_t s_touch_task;
+/* @req UI-90 @req DEV-21. tools/stackbound.py bounds touch_task's deepest call at
+ * 2,896 bytes with the interrupt frame, the coprocessor area and the end-of-stack
+ * guard counted (stackbound.json): an I2C error logged through the console,
+ * the mqtt log hook and the UART driver. 3 kB left it 176 bytes; 4 kB leaves
+ * the 25% the check holds every build to. */
+#define TOUCH_STACK 4096
+
+static uint32_t now_us(void)
+{
+    return (uint32_t) esp_timer_get_time();
+}
+
+/* One clock read, as both: microseconds returned, milliseconds in `*ms`. */
+static uint32_t stamp_us(uint32_t *ms)
+{
+    int64_t t = esp_timer_get_time();
+    *ms = (uint32_t) (t / 1000);
+    return (uint32_t) t;
+}
+
+typedef struct {
+    uint32_t sample, read, written, refr;   /* us stamps of one move */
+} lat_move_t;
+
+/* LVGL task only. `pend` is written and not yet drawn; `rend` is drawn by
+ * the refresh in progress, or sent and waiting for its last transfer. */
+static lat_move_t s_pend, s_rend;
+static bool       s_pend_on;
+static enum { LAT_IDLE, LAT_DRAWING, LAT_SENT } s_rend_state;
+static uint32_t   s_rend_flush, s_flush_sent, s_refr_us;
+static bool       s_refr_fresh;     /* a refresh began and has not flushed yet */
+/* Whole flushes finished, and when the last one did: written from the ISR. */
+static uint32_t   s_flush_done, s_flush_done_us;
+
+/* What the last LVGL read handed over, for the drag probe. LVGL task only. */
+static uint32_t s_rd_sample, s_rd_us, s_probe_us, s_drag_last;
+static bool     s_rd_down, s_drag_on;
+
+/* Counted by the LVGL task, taken and cleared by the report on it. */
+typedef struct {
+    uint32_t moves, writes, refr, shown, st_n, drag_us;
+    uint32_t st[4];   /* us sums: sample->read, read->written, ->refresh, ->done */
+} input_win_t;
+static input_win_t   s_win;
+static uint16_t      s_lat_v[LAT_RING], s_cost_v[COST_RING];
+static istat_ring_t  s_lat  = {s_lat_v, LAT_RING, 0, 0};
+static istat_ring_t  s_cost = {s_cost_v, COST_RING, 0, 0};
+static istat_hist_t  s_read_hist;   /* LVGL task only */
+static istat_hist_t  s_poll_hist;   /* touch task adds, report takes: under s_latch */
+static panel_input_t s_input;       /* the last report's figures; LVGL task */
+
+/* Bytes of stack `t` has never touched, or 0 with no such task. */
+static uint16_t stack_left(TaskHandle_t t)
+{
+    return t ? istat_sat16(uxTaskGetStackHighWaterMark(t)) : 0;
+}
+
+void panel_input_read(panel_input_t *out)
+{
+    if (out) {
+        *out = s_input;
+        out->stk_touch = stack_left(s_touch_task);
+        out->stk_ui    = stack_left(xTaskGetHandle("lvgl"));
+    }
+}
+
+/* A whole flush is on the glass, and LVGL may have its buffer back. From
+ * the transfer ISR, or straight after a flush that was finished when it
+ * returned. lv_display_flush_ready() is ISR-safe (see flush_done() below), and
+ * so is reading esp_timer. */
+static void flush_back(lv_display_t *d)
+{
+    s_flush_done_us = now_us();
+    __atomic_store_n(&s_flush_done, s_flush_done + 1, __ATOMIC_RELEASE);
+    lv_display_flush_ready(d);
+}
+
+/* Closes the move in flight once its last transfer is done. Every flush
+ * settles first, so the done stamp read here is still that transfer's. */
+static void lat_settle(void)
+{
+    if (s_rend_state != LAT_SENT ||
+        (int32_t) (__atomic_load_n(&s_flush_done, __ATOMIC_ACQUIRE) - s_rend_flush) < 0) {
+        return;
+    }
+    const lat_move_t *m = &s_rend;
+    uint32_t end = s_flush_done_us;
+    s_win.st[0] += m->read - m->sample;
+    s_win.st[1] += m->written - m->read;
+    s_win.st[2] += m->refr - m->written;
+    s_win.st[3] += end - m->refr;
+    s_win.st_n++;
+    istat_ring_push(&s_lat, (end - m->sample + 500) / 1000);
+    s_rend_state = LAT_IDLE;
+}
+
+/* The refresh that began has something to draw: the written move goes with
+ * it, and a drag in progress counts the refresh. */
+static void lat_refresh_draws(void)
+{
+    bool shown = s_pend_on && s_rend_state == LAT_IDLE;
+    if (shown) {
+        s_rend = s_pend;
+        s_rend.refr = s_refr_us;
+        s_rend_state = LAT_DRAWING;
+        s_pend_on = false;
+    }
+    if (s_drag_on) {
+        s_win.refr++;
+        s_win.shown += shown;
+    }
+}
+
+/* Every flush, LVGL task, before anything is queued on the bus. */
+static void lat_flush_begin(lv_display_t *d)
+{
+    lat_settle();
+    s_flush_sent++;
+    if (s_refr_fresh) {
+        s_refr_fresh = false;
+        lat_refresh_draws();
+    }
+    if (s_rend_state == LAT_DRAWING && lv_display_flush_is_last(d)) {
+        s_rend_state = LAT_SENT;
+        s_rend_flush = s_flush_sent;
+    }
+}
+
+/* lumilang's drag probe (lumilang.h): times the write, and leaves a move that
+ * changed a value waiting for the refresh that will draw it. */
+static void drag_probe(bool after, bool moved)
+{
+    uint32_t us = now_us();
+    if (!after) {
+        s_probe_us = us;
+        return;
+    }
+    if (moved && s_rd_sample) {
+        s_pend = (lat_move_t) {s_rd_sample, s_rd_us, us, 0};
+        s_pend_on = true;
+    }
+    istat_ring_push(&s_cost, us - s_probe_us);
+    s_win.writes++;
+    s_win.moves += moved;
+    if (s_drag_on) {
+        s_win.drag_us += us - s_drag_last;
+    }
+    if (s_rd_down) {
+        s_drag_on = true;
+        s_drag_last = us;
+    }
+}
+
 static void on_refr_start(lv_event_t *e)
 {
     (void) e;
     s_refr_begin = now_ms();
+    lat_settle();   /* @req UI-90 */
+    s_refr_us = now_us();
+    s_refr_fresh = true;
 }
 
 static void on_refr_ready(lv_event_t *e)
 {
     (void) e;
     note_worst(&s_worst_refr, now_ms() - s_refr_begin);
+    /* @req UI-90. Nothing was flushed: the written move changed no pixel. */
+    if (s_refr_fresh) {
+        s_refr_fresh = false;
+        s_pend_on = false;
+    }
+    if (s_rend_state == LAT_DRAWING) {
+        s_rend_state = LAT_IDLE;
+    }
 }
 
 /* @req UI-21. The same four numbers the log line below prints, handed to a
@@ -227,7 +415,7 @@ static bool flush_done(esp_lcd_panel_io_handle_t io,
         return false;
     }
     s_chunks_left = 0;
-    lv_display_flush_ready((lv_display_t *) ctx);
+    flush_back((lv_display_t *) ctx);
     return false;
 }
 
@@ -241,7 +429,7 @@ static bool epd_refresh_done(esp_lcd_panel_handle_t panel, const void *edata,
     (void) panel;
     (void) edata;
     s_flushes++;
-    lv_display_flush_ready((lv_display_t *) user_data);
+    flush_back((lv_display_t *) user_data);
     return false;
 }
 
@@ -280,12 +468,13 @@ static void flush_whole(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
     if (!s_flush_async) {
-        lv_display_flush_ready(d);
+        flush_back(d);
     }
 }
 
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
+    lat_flush_begin(d);   /* @req UI-90 */
     if (s_flush_async && s_chunk_align) {
         int w = lv_area_get_width(a), h = lv_area_get_height(a), n;
         if (cut_fits(w, h, &n)) {
@@ -316,7 +505,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
         }
         esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1,
                                   px);
-        lv_display_flush_ready(d);
+        flush_back(d);
         return;
     }
     flush_whole(d, a, px);
@@ -334,6 +523,7 @@ static void flush_epd(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     /* epaper_panel_register_event_callbacks() failing to register (see
      * panel_display_init()) hits the same s_flush_async fallback flush()
      * already uses via flush_whole(). */
+    lat_flush_begin(d);   /* @req UI-90 */
     flush_whole(d, a, px);
 }
 
@@ -423,19 +613,96 @@ typedef struct {
     bool     down;
 } touch_edge_t;
 
-static portMUX_TYPE  s_latch = portMUX_INITIALIZER_UNLOCKED;
 static touch_edge_t  s_ring[TOUCH_RING];
 static uint8_t       s_ring_head, s_ring_tail;
 static int32_t       s_live_x, s_live_y;
 static bool          s_live_down;
+static uint32_t      s_live_us;   /* when the live point last moved; @req UI-90 */
+
+/* The watermark line. One line, and only when something moved. @req UI-17 */
+static void report_watermarks(void)
+{
+    static uint32_t seen[6];
+    uint32_t now[6] = {s_worst_poll_gap, s_worst_read_gap, s_worst_refr,
+                       s_flushes, s_edges_queued, s_edges_dropped};
+    if (!memcmp(now, seen, sizeof now)) {
+        return;
+    }
+    memcpy(seen, now, sizeof now);
+    ESP_LOGI(TAG, "input: polled every %u ms at worst (asked for %d), "
+                  "lvgl read it every %u ms at worst, longest redraw %u "
+                  "ms, %u transfers reported done, %u edges latched, "
+                  "%u dropped",
+             (unsigned) now[0], GEST_SAMPLE_MS, (unsigned) now[1],
+             (unsigned) now[2], (unsigned) now[3], (unsigned) now[4],
+             (unsigned) now[5]);
+}
+
+/* Mean of `n` sums of microseconds, in whole milliseconds. */
+static uint16_t mean_ms(uint32_t sum_us, uint32_t n)
+{
+    return istat_sat16((sum_us / n + 500) / 1000);
+}
+
+/* The counted window's figures into `in`, the window cleared. A window with
+ * no drag in it keeps the last one that had one. */
+static void take_window(panel_input_t *in)
+{
+    if (s_win.st_n) {
+        in->st_read  = mean_ms(s_win.st[0], s_win.st_n);
+        in->st_write = mean_ms(s_win.st[1], s_win.st_n);
+        in->st_wait  = mean_ms(s_win.st[2], s_win.st_n);
+        in->st_draw  = mean_ms(s_win.st[3], s_win.st_n);
+    }
+    if (s_win.writes) {
+        in->moves_s    = istat_per_s(s_win.moves, s_win.drag_us);
+        in->writes_s   = istat_per_s(s_win.writes, s_win.drag_us);
+        in->drag_refr  = istat_sat16(s_win.refr);
+        in->drag_shown = istat_sat16(s_win.shown);
+    }
+    memset(&s_win, 0, sizeof s_win);
+}
+
+/* @req UI-90. Every CTRL_HEALTH_LOG_MS, on the LVGL task (ctrl_service), the
+ * only task that writes what this reads - so no copies and no scratch: the
+ * percentiles are selected in place (input_stats.h), and only the poll
+ * histogram, which touch_task writes, is read under the latch. */
+void panel_input_report(void)
+{
+    if (!s_touch_task) {
+        return;
+    }
+    report_watermarks();
+    panel_input_t in = s_input;
+    taskENTER_CRITICAL(&s_latch);
+    in.poll_p50 = istat_hist_pct(&s_poll_hist, 50);
+    in.poll_p95 = istat_hist_pct(&s_poll_hist, 95);
+    memset(&s_poll_hist, 0, sizeof s_poll_hist);
+    taskEXIT_CRITICAL(&s_latch);
+    in.read_p50 = istat_hist_pct(&s_read_hist, 50);
+    in.read_p95 = istat_hist_pct(&s_read_hist, 95);
+    memset(&s_read_hist, 0, sizeof s_read_hist);
+
+    istat_pcts_t l = istat_ring_pcts(&s_lat), c = istat_ring_pcts(&s_cost);
+    in.lat_n    = s_lat.count;
+    in.lat_p50  = l.p50;
+    in.lat_p95  = l.p95;
+    in.lat_max  = l.max;
+    in.cost_p50 = c.p50;
+    in.cost_p95 = c.p95;
+    take_window(&in);
+    s_input = in;
+}
 
 static void touch_task(void *arg)
 {
     (void) arg;
     TickType_t next = xTaskGetTickCount();
-    uint32_t last = now_ms(), last_report = last;
-    uint32_t seen[6] = {0};
+    uint32_t last = now_ms();
+    lumilang_set_drag_probe(drag_probe);   /* @req UI-90 */
 
+    /* @req UI-90. Nothing but the sample: a timestamp, the latch, two
+     * counters. Every report is on the LVGL task (panel_input_report). */
     for (;;) {
         xTaskDelayUntil(&next, pdMS_TO_TICKS(GEST_SAMPLE_MS));
 
@@ -445,11 +712,13 @@ static void touch_task(void *arg)
         bool down = esp_lcd_touch_get_coordinates(s_touch, x, y, NULL, &count, 1)
                     && count;
 
-        uint32_t t = now_ms();
-        note_worst(&s_worst_poll_gap, t - last);
+        uint32_t t, stamp = stamp_us(&t);
+        uint32_t gap = t - last;
+        note_worst(&s_worst_poll_gap, gap);
         last = t;
 
         taskENTER_CRITICAL(&s_latch);
+        istat_hist_add(&s_poll_hist, gap);   /* @req UI-90 */
         if (down != s_live_down) {
             uint8_t next_head = (uint8_t) ((s_ring_head + 1) % TOUCH_RING);
             if (next_head == s_ring_tail) {
@@ -463,30 +732,14 @@ static void touch_task(void *arg)
             }
         }
         if (down) {
+            if (!s_live_down || x[0] != s_live_x || y[0] != s_live_y) {
+                s_live_us = stamp;
+            }
             s_live_x = x[0];
             s_live_y = y[0];
         }
         s_live_down = down;
         taskEXIT_CRITICAL(&s_latch);
-
-        /* One line, and only when something moved. @req UI-17 */
-        if (t - last_report < INSTR_REPORT_MS) {
-            continue;
-        }
-        last_report = t;
-        uint32_t now[6] = {s_worst_poll_gap, s_worst_read_gap, s_worst_refr,
-                           s_flushes, s_edges_queued, s_edges_dropped};
-        if (!memcmp(now, seen, sizeof now)) {
-            continue;
-        }
-        memcpy(seen, now, sizeof now);
-        ESP_LOGI(TAG, "input: polled every %u ms at worst (asked for %d), "
-                      "lvgl read it every %u ms at worst, longest redraw %u "
-                      "ms, %u transfers reported done, %u edges latched, "
-                      "%u dropped",
-                 (unsigned) now[0], GEST_SAMPLE_MS, (unsigned) now[1],
-                 (unsigned) now[2], (unsigned) now[3], (unsigned) now[4],
-                 (unsigned) now[5]);
     }
 }
 
@@ -499,14 +752,17 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     }
 
     static uint32_t last_read;
-    uint32_t t = now_ms();
-    if (last_read) {
-        note_worst(&s_worst_read_gap, t - last_read);
-    }
+    uint32_t t, sample, stamp = stamp_us(&t);
+    uint32_t gap = last_read ? t - last_read : 0;
+    note_worst(&s_worst_read_gap, gap);
     last_read = t;
 
     int32_t x, y;
     bool    down, buffered;
+
+    if (gap) {
+        istat_hist_add(&s_read_hist, gap);   /* @req UI-90; LVGL task */
+    }
 
     taskENTER_CRITICAL(&s_latch);
     buffered = s_ring_tail != s_ring_head;
@@ -520,7 +776,16 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
         y    = s_live_y;
         down = s_live_down;
     }
+    sample = buffered ? 0 : s_live_us;
     taskEXIT_CRITICAL(&s_latch);
+
+    /* @req UI-90. What the drag probe will stamp a move with: an edge off
+     * the ring has no sample time, and a release ends the drag's span. */
+    lat_settle();
+    s_rd_sample = sample;
+    s_rd_us     = stamp;
+    s_rd_down   = down;
+    s_drag_on  &= down;
 
     data->point.x = x;
     data->point.y = y;
@@ -1299,10 +1564,9 @@ esp_err_t panel_display_start(const panel_config_t *c)
          * Above the LVGL task's priority 5 and pinned to the other core, which
          * are two ways of saying the same thing and both are wanted: priority
          * is what preempts a redraw, and the core split is what keeps the
-         * sampler off the one that is busy rendering. 3 kB is the I2C
-         * transaction and this function's own frame - it calls nothing deep,
-         * logs once every thirty seconds, and never allocates. */
-        xTaskCreatePinnedToCore(touch_task, "touch", 3072, NULL, 6, NULL, 1);
+         * sampler off the one that is busy rendering. Its stack is
+         * TOUCH_STACK, bounded above; it reports nothing and never allocates. */
+        xTaskCreatePinnedToCore(touch_task, "touch", TOUCH_STACK, NULL, 6, &s_touch_task, 1);
     }
 
     const esp_timer_create_args_t ta = {.callback = tick, .name = "lv_tick"};

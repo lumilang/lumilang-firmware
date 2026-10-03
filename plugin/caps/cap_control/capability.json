@@ -1,10 +1,10 @@
 {
   "capability": 1,
   "name": "control",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "component": "cap_control",
   "header": "cap_control.h",
-  "summary": "Answer verbs on the device's control channel, supply the channel with lines from another transport, take that transport's replies back off the task that printed them, read what the device has left and what glass and board it is and which LumiLang features it carries, write to the panel's console strip, record where a transport's own link has got to for the settings sheet to show, reduce a foreign string to what a plugin's own hand-built JSON may hold unescaped, and lend a short critical section to a plugin that cannot let two tasks tear the same handful of stores.",
+  "summary": "Answer verbs on the device's control channel, supply the channel with lines from another transport, take that transport's replies back off the task that printed them, read what the device has left, how far its glass trails a drag, and what glass and board it is and which LumiLang features it carries, write to the panel's console strip, record where a transport's own link has got to for the settings sheet to show, reduce a foreign string to what a plugin's own hand-built JSON may hold unescaped, and lend a short critical section to a plugin that cannot let two tasks tear the same handful of stores.",
   "requires": [],
   "exposes": [
     "cap_control_register",
@@ -19,6 +19,7 @@
     "cap_control_replies_to",
     "cap_control_sink",
     "cap_control_health",
+    "cap_control_input",
     "cap_control_display",
     "cap_control_board",
     "cap_control_caps"

@@ -28,6 +28,7 @@
 #define HLTH "disp/" ID "/up/health"
 #define STAT "disp/" ID "/up/status"
 #define ANNC "disp/" ID "/up/announce"
+#define INPT "disp/" ID "/up/input"
 
 static bool says(char *out, size_t n, const char *what)
 {
@@ -42,6 +43,13 @@ bool ctrl_health(char *out, size_t n);
 bool ctrl_health(char *out, size_t n)
 {
     return says(out, n, "{\"version\":\"1.2.3+abcd.ef01\",\"target\":\"host\",\"up_ms\":1}");
+}
+
+/* The panel's touch figures, likewise. @req UI-90 */
+bool ctrl_input(char *out, size_t n);
+bool ctrl_input(char *out, size_t n)
+{
+    return says(out, n, "{\"lat50\":38,\"latn\":128}");
 }
 
 bool ctrl_display(char *out, size_t n);
@@ -141,17 +149,21 @@ static void presence_published(void)
 }
 
 /* DEV-12's sample carries whatever ctrl_health() says - the stand-in above
- * here, ctrl_channel.c's line on a board. */
+ * here, ctrl_channel.c's line on a board - and UI-90's touch figures go
+ * beside it, on their own retained topic. */
 static void health_published(void)
 {
-    int before = fake_mqtt_publish_count();
+    int before = fake_mqtt_publish_count(), qos, retain;
     hp_advance_ms(60000);              /* MQTT_LINK_HEALTH_S default */
     hp_tick();
-    hp_eq_int(fake_mqtt_publish_count(), before + 1, "one health sample a minute");
-    hp_eq_str(fake_mqtt_last_publish_topic(), HLTH, "on up/health");
+    hp_eq_int(fake_mqtt_publish_count(), before + 2, "one health and one input sample a minute");
+    const char *health = fake_mqtt_published(HLTH, &qos, &retain);
+    hp_check(health && retain && strstr(health, "\"version\":\"1.2.3+abcd.ef01\""),
+             "health retained, and the panel's own line (payload was: %s)", or_none(health));
+    hp_eq_str(fake_mqtt_last_publish_topic(), INPT, "then up/input");
     hp_check(fake_mqtt_last_publish_retain() &&
-             strstr(fake_mqtt_last_publish_payload(), "\"version\":\"1.2.3+abcd.ef01\""),
-             "retained, and the panel's own line (payload was: %s)",
+             !strcmp(fake_mqtt_last_publish_payload(), "{\"lat50\":38,\"latn\":128}"),
+             "retained, and the panel's touch line (payload was: %s)",
              fake_mqtt_last_publish_payload());
 }
 

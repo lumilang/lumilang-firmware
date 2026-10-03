@@ -8,7 +8,7 @@
  *     disp/<id>/up/ctrl      panel -> server, a `@@` reply line
  *     disp/<id>/up/status    retained `online`; the last will is `offline` (DEV-18)
  *     disp/<id>/up/announce  retained on every connect: what this panel is (DEV-18)
- *     disp/<id>/up/health    retained every MQTT_LINK_HEALTH_S (DEV-12)
+ *     disp/<id>/up/{health,input}  retained every MQTT_LINK_HEALTH_S (DEV-12/UI-90)
  */
 /* @req DEV-11 */
 /* @req DEV-18 */
@@ -152,6 +152,10 @@ static char s_health[96];
 /* "disp/" + id + "/up/status": the will's topic, which esp-mqtt reads for
  * the client's whole life. @req DEV-18 */
 static char s_status[MQTT_LINK_ID_MAX + 15];
+/* "disp/" + id + "/up/input" (UI-90), composed with the others. */
+static char s_input[MQTT_LINK_ID_MAX + 14];
+/* One line at a time, both publishes, on the UI task: static, not stack. */
+static char s_line[320];
 /* Fixed text, then the longest id, target, version, board, display, caps it admits. @req DEV-18 */
 static char s_announce[78 + 31 + 11 + 31 + 11 + 31 + 11 + 79 + 8 + CAP_CONTROL_CAPS_MAX + 1];
 static bool s_bound;
@@ -643,6 +647,15 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
+/* One retained QoS 0 line on `topic`, if connected and the core answered. */
+static void publish_line(const char *topic, bool (*line)(char *, size_t),
+                         char *json, size_t n)
+{
+    if (s_connected && line(json, n)) {
+        esp_mqtt_client_publish(s_client, topic, json, 0, 0, /* retain */ 1);
+    }
+}
+
 /* The health publish. @req DEV-12
  *
  * On the UI task, because plug_every() is the only wakeup a plugin may have -
@@ -670,11 +683,18 @@ static void publish_health(void)
      * a few bytes short does not publish a short message, it publishes
      * nothing - and this is a retained topic, so what a late subscriber would
      * then read is whatever was retained before the field was added. */
-    static char json[320];
-    if (!s_connected || !cap_control_health(json, sizeof(json))) {
-        return;
-    }
-    esp_mqtt_client_publish(s_client, s_health, json, 0, 0, /* retain */ 1);
+    publish_line(s_health, cap_control_health, s_line, sizeof(s_line));
+}
+
+/* The panel's touch figures, on their own topic beside health and on the same
+ * terms: retained, QoS 0, nothing allocated. Their own topic because they are
+ * windows that move both ways and health's fields only grow (UI-21), and
+ * because health already fills the buffer above. Nothing on an image with no
+ * panel. @req UI-90 */
+/* Out of line so tools/stackbound.py can bound it by name. */
+__attribute__((noinline)) static void publish_input(void)
+{
+    publish_line(s_input, cap_control_input, s_line, sizeof(s_line));
 }
 
 /* The string after `key` (`"name":"`) in the panel's own health line, or "":
@@ -738,6 +758,7 @@ static esp_err_t start_client(void)
      * that rule exists to make true. */
     snprintf(s_health, sizeof(s_health), "disp/%s/up/health", s_id);
     snprintf(s_status, sizeof(s_status), "disp/%s/up/status", s_id);
+    snprintf(s_input, sizeof(s_input), "disp/%s/up/input", s_id);
     snapshot_announce();
 
     esp_mqtt_client_config_t cfg = {
@@ -939,6 +960,7 @@ static void tick(void)
         return;
     }
     publish_health();
+    publish_input();
 }
 
 /* The provisioned broker; ESP_ERR_NOT_FOUND when there is none. */

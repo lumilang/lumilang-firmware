@@ -102,6 +102,13 @@ FILE *cap_control_sink(void);
  * @req DEV-12 */
 bool cap_control_health(char *out, size_t n);
 
+/* How far the glass trails a drag, and how evenly the finger is sampled: one
+ * line of JSON, recomputed by the panel every 30 s; 320 bytes always fit.
+ * False on an image with no panel. Windows rather than watermarks, so not on
+ * the health line, whose fields only grow. The keys are in ctrl_channel.c.
+ * @req UI-90 */
+bool cap_control_input(char *out, size_t n);
+
 /* {"w","h","dpi","shape","touch","color"}; UI task only, reads LVGL. @req DEV-18 */
 bool cap_control_display(char *out, size_t n);
 

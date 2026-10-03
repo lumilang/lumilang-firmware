@@ -1,0 +1,335 @@
+{
+  "context_bytes": 560,
+  "margin": 0.25,
+  "rom_elf": "esp32s3_rev0_rom.elf",
+  "tasks": {
+    "touch": {
+      "stack": 4096,
+      "root": "panel_display.c:touch_task"
+    },
+    "report": {
+      "stack": 12288,
+      "chain": [
+        "main.c:lvgl_task",
+        "ctrl_service",
+        "ctrl_channel.c:log_health"
+      ],
+      "root": "ctrl_channel.c:input_log",
+      "why": "the 30 s touch report, under log_health's 416-byte line; ctrl_health beside it is the health line this PR does not change, and is not bounded here"
+    },
+    "publish": {
+      "stack": 12288,
+      "chain": [
+        "main.c:lvgl_task",
+        "plug_tick",
+        "mqtt_link.c:tick",
+        "mqtt_link.c:publish_input"
+      ],
+      "root": "cap_control_input",
+      "why": "the line up/input adds: formatting into mqtt-link's static buffer. esp_mqtt_client_publish beside it is the same call publish_health already makes from the same frame on the same task; this PR does not change its depth and does not bound it"
+    }
+  },
+  "indirect": {
+    "esp_lcd_touch_read_data": {
+      "to": [
+        "esp_lcd_touch_ft5x06.c:esp_lcd_touch_ft5x06_read_data",
+        "esp_lcd_touch_gt911.c:esp_lcd_touch_gt911_read_data"
+      ],
+      "why": "tp->read_data: the two controllers panel_display.c can open (ESP_LCD_TOUCH_IO_I2C_FT5x06/GT911_CONFIG)"
+    },
+    "esp_lcd_touch_get_coordinates": {
+      "to": [
+        "esp_lcd_touch_ft5x06.c:esp_lcd_touch_ft5x06_get_xy",
+        "esp_lcd_touch_gt911.c:esp_lcd_touch_gt911_get_xy"
+      ],
+      "why": "tp->get_xy as above; tp->config.process_coordinates is NULL, panel_display.c sets none"
+    },
+    "esp_lcd_panel_io_rx_param": {
+      "to": [
+        "esp_lcd_panel_io_i2c.c:panel_io_i2c_rx_param"
+      ],
+      "why": "io->rx_param: the touch controller's io is I2C (esp_lcd_new_panel_io_i2c in panel_display.c)"
+    },
+    "esp_lcd_panel_io_tx_param": {
+      "to": [
+        "esp_lcd_panel_io_i2c.c:panel_io_i2c_tx_param"
+      ],
+      "why": "io->tx_param, the same I2C io"
+    },
+    "esp_timer_get_time": {
+      "to": [
+        "systimer_ticks_to_us"
+      ],
+      "why": "systimer_hal's ticks_to_us, set once to systimer_ticks_to_us (esp_timer_impl_systimer.c)"
+    },
+    "esp_log": {
+      "to": [
+        "vprintf",
+        "?panel_mqtt_log.c:hook"
+      ],
+      "why": "the log's vprintf: the default, or panel_mqtt_log.c's hook when an image is built with a broker"
+    },
+    "panel_mqtt_log.c:hook": {
+      "to": [
+        "vprintf"
+      ],
+      "why": "s_prev, the vprintf it replaced: the default"
+    },
+    "__d_vfprintf": {
+      "to": [
+        "__file_str_put",
+        "__bufio_put"
+      ],
+      "why": "FILE put: a string (snprintf, vsnprintf; narrowed by `via`) or stdout/stderr's bufio"
+    },
+    "esp_vfs_fstat": {
+      "to": [
+        "?uart_vfs.c:uart_fstat",
+        "?usb_serial_jtag_vfs.c:usb_serial_jtag_fstat",
+        "?nullfs.c:vfs_null_fstat"
+      ],
+      "why": "the fd's VFS: stdout and stderr are the console, UART with USB-Serial-JTAG beside it"
+    },
+    "esp_vfs_write": {
+      "to": [
+        "?uart_vfs.c:uart_write",
+        "?usb_serial_jtag_vfs.c:usb_serial_jtag_write",
+        "?nullfs.c:vfs_null_write"
+      ],
+      "why": "the fd's VFS: stdout and stderr are the console, UART with USB-Serial-JTAG beside it"
+    },
+    "esp_vfs_fsync": {
+      "to": [
+        "?uart_vfs.c:uart_fsync",
+        "?usb_serial_jtag_vfs.c:usb_serial_jtag_fsync",
+        "?nullfs.c:vfs_null_fsync"
+      ],
+      "why": "the fd's VFS: stdout and stderr are the console, UART with USB-Serial-JTAG beside it"
+    },
+    "esp_vfs_lseek": {
+      "to": [
+        "?uart_vfs.c:uart_lseek",
+        "?usb_serial_jtag_vfs.c:usb_serial_jtag_lseek",
+        "?nullfs.c:vfs_null_lseek"
+      ],
+      "why": "the fd's VFS: stdout and stderr are the console, UART with USB-Serial-JTAG beside it"
+    },
+    "esp_vfs_close": {
+      "to": [
+        "?uart_vfs.c:uart_close",
+        "?usb_serial_jtag_vfs.c:usb_serial_jtag_close",
+        "?nullfs.c:vfs_null_close"
+      ],
+      "why": "the fd's VFS: stdout and stderr are the console, UART with USB-Serial-JTAG beside it"
+    },
+    "esp_vfs_read": {
+      "to": [
+        "?uart_vfs.c:uart_read",
+        "?usb_serial_jtag_vfs.c:usb_serial_jtag_read",
+        "?nullfs.c:vfs_null_read"
+      ],
+      "why": "the fd's VFS: stdout and stderr are the console, UART with USB-Serial-JTAG beside it"
+    },
+    "__bufio_flush_locked": {
+      "to": [
+        "write",
+        "lseek"
+      ],
+      "why": "bufio's write and lseek: picolibc_init.c's FDEV_SETUP_BUFIO(..., write, lseek, ...)"
+    },
+    "esp_lcd_panel_io_i2c.c:panel_io_i2c_rx_param": {
+      "to": [],
+      "why": "on_color_trans_done: NULL on the touch io, nothing registers one"
+    },
+    "esp_lcd_panel_io_i2c.c:panel_io_i2c_tx_buffer": {
+      "to": [],
+      "why": "the same"
+    },
+    "heap_caps.c:heap_caps_alloc_failed": {
+      "to": [],
+      "why": "alloc_failed_callback: nothing in this tree registers one"
+    },
+    "i2c_master_multi_buffer_transmit": {
+      "to": [],
+      "why": "on_trans_done: nothing in this tree calls i2c_master_register_event_callbacks"
+    },
+    "i2c_master_receive": {
+      "to": [],
+      "why": "the same"
+    },
+    "i2c_master_transmit_receive": {
+      "to": [],
+      "why": "the same"
+    },
+    "esp_timer_impl_get_time": {
+      "to": [
+        "systimer_ticks_to_us"
+      ],
+      "why": "the same"
+    },
+    "uart_vfs.c:uart_write": {
+      "to": [
+        "uart_vfs.c:uart_tx_char",
+        "uart_vfs.c:uart_tx_char_via_driver"
+      ],
+      "why": "s_ctx[fd]->tx_func: one of the two uart_vfs.c installs"
+    },
+    "usb_serial_jtag_vfs.c:usb_serial_jtag_write": {
+      "to": [
+        "usb_serial_jtag_vfs.c:usb_serial_jtag_tx_char_no_driver",
+        "usb_serial_jtag_vfs.c:usbjtag_tx_char_via_driver"
+      ],
+      "why": "s_ctx.tx_func: one of the two usb_serial_jtag_vfs.c installs"
+    },
+    "ringbuf.c:prvSendAcquireGeneric": {
+      "to": [
+        "?ringbuf.c:prvCheckItemFitsDefault",
+        "?ringbuf.c:prvCheckItemFitsByteBuffer",
+        "?ringbuf.c:prvCopyItemNoSplit",
+        "?ringbuf.c:prvCopyItemAllowSplit",
+        "?ringbuf.c:prvCopyItemByteBuf",
+        "?ringbuf.c:prvGetItemDefault",
+        "?ringbuf.c:prvGetItemByteBuf",
+        "?ringbuf.c:prvReturnItemDefault",
+        "?ringbuf.c:prvReturnItemByteBuf",
+        "?ringbuf.c:prvGetCurMaxSizeNoSplit",
+        "?ringbuf.c:prvGetCurMaxSizeAllowSplit",
+        "?ringbuf.c:prvGetCurMaxSizeByteBuf"
+      ],
+      "why": "the ring buffer's per-type operations, all of them (esp_ringbuf ringbuf.c xRingbufferCreate)"
+    },
+    "xRingbufferGetCurFreeSize": {
+      "to": [
+        "?ringbuf.c:prvCheckItemFitsDefault",
+        "?ringbuf.c:prvCheckItemFitsByteBuffer",
+        "?ringbuf.c:prvCopyItemNoSplit",
+        "?ringbuf.c:prvCopyItemAllowSplit",
+        "?ringbuf.c:prvCopyItemByteBuf",
+        "?ringbuf.c:prvGetItemDefault",
+        "?ringbuf.c:prvGetItemByteBuf",
+        "?ringbuf.c:prvReturnItemDefault",
+        "?ringbuf.c:prvReturnItemByteBuf",
+        "?ringbuf.c:prvGetCurMaxSizeNoSplit",
+        "?ringbuf.c:prvGetCurMaxSizeAllowSplit",
+        "?ringbuf.c:prvGetCurMaxSizeByteBuf"
+      ],
+      "why": "the ring buffer's per-type operations, all of them (esp_ringbuf ringbuf.c xRingbufferCreate)"
+    },
+    "xRingbufferSend": {
+      "to": [
+        "?ringbuf.c:prvCheckItemFitsDefault",
+        "?ringbuf.c:prvCheckItemFitsByteBuffer",
+        "?ringbuf.c:prvCopyItemNoSplit",
+        "?ringbuf.c:prvCopyItemAllowSplit",
+        "?ringbuf.c:prvCopyItemByteBuf",
+        "?ringbuf.c:prvGetItemDefault",
+        "?ringbuf.c:prvGetItemByteBuf",
+        "?ringbuf.c:prvReturnItemDefault",
+        "?ringbuf.c:prvReturnItemByteBuf",
+        "?ringbuf.c:prvGetCurMaxSizeNoSplit",
+        "?ringbuf.c:prvGetCurMaxSizeAllowSplit",
+        "?ringbuf.c:prvGetCurMaxSizeByteBuf"
+      ],
+      "why": "the ring buffer's per-type operations, all of them (esp_ringbuf ringbuf.c xRingbufferCreate)"
+    },
+    "xRingbufferSendFromISR": {
+      "to": [
+        "?ringbuf.c:prvCheckItemFitsDefault",
+        "?ringbuf.c:prvCheckItemFitsByteBuffer",
+        "?ringbuf.c:prvCopyItemNoSplit",
+        "?ringbuf.c:prvCopyItemAllowSplit",
+        "?ringbuf.c:prvCopyItemByteBuf",
+        "?ringbuf.c:prvGetItemDefault",
+        "?ringbuf.c:prvGetItemByteBuf",
+        "?ringbuf.c:prvReturnItemDefault",
+        "?ringbuf.c:prvReturnItemByteBuf",
+        "?ringbuf.c:prvGetCurMaxSizeNoSplit",
+        "?ringbuf.c:prvGetCurMaxSizeAllowSplit",
+        "?ringbuf.c:prvGetCurMaxSizeByteBuf"
+      ],
+      "why": "the ring buffer's per-type operations, all of them (esp_ringbuf ringbuf.c xRingbufferCreate)"
+    },
+    "ringbuf.c:prvReceiveGeneric": {
+      "to": [
+        "?ringbuf.c:prvCheckItemFitsDefault",
+        "?ringbuf.c:prvCheckItemFitsByteBuffer",
+        "?ringbuf.c:prvCopyItemNoSplit",
+        "?ringbuf.c:prvCopyItemAllowSplit",
+        "?ringbuf.c:prvCopyItemByteBuf",
+        "?ringbuf.c:prvGetItemDefault",
+        "?ringbuf.c:prvGetItemByteBuf",
+        "?ringbuf.c:prvReturnItemDefault",
+        "?ringbuf.c:prvReturnItemByteBuf",
+        "?ringbuf.c:prvGetCurMaxSizeNoSplit",
+        "?ringbuf.c:prvGetCurMaxSizeAllowSplit",
+        "?ringbuf.c:prvGetCurMaxSizeByteBuf"
+      ],
+      "why": "the ring buffer's per-type operations, all of them (esp_ringbuf ringbuf.c xRingbufferCreate)"
+    },
+    "vRingbufferReturnItem": {
+      "to": [
+        "?ringbuf.c:prvCheckItemFitsDefault",
+        "?ringbuf.c:prvCheckItemFitsByteBuffer",
+        "?ringbuf.c:prvCopyItemNoSplit",
+        "?ringbuf.c:prvCopyItemAllowSplit",
+        "?ringbuf.c:prvCopyItemByteBuf",
+        "?ringbuf.c:prvGetItemDefault",
+        "?ringbuf.c:prvGetItemByteBuf",
+        "?ringbuf.c:prvReturnItemDefault",
+        "?ringbuf.c:prvReturnItemByteBuf",
+        "?ringbuf.c:prvGetCurMaxSizeNoSplit",
+        "?ringbuf.c:prvGetCurMaxSizeAllowSplit",
+        "?ringbuf.c:prvGetCurMaxSizeByteBuf"
+      ],
+      "why": "the ring buffer's per-type operations, all of them (esp_ringbuf ringbuf.c xRingbufferCreate)"
+    },
+    "plug_tick": {
+      "to": [
+        "?mqtt_link.c:tick"
+      ],
+      "why": "a plugin's api->tick; only mqtt-link's matters here, and only as the step of the publish chain"
+    }
+  },
+  "bound": {},
+  "rom_ld": "components/esp_rom/esp32s3/ld",
+  "terminal": {
+    "__assert_func": "a failed assert aborts and resets the chip; its message is built in its own frame, and esp_system_abort never returns to the task",
+    "abort": "resets the chip; nothing after it returns to the task"
+  },
+  "dynamic": {
+    "i2c_master.c:s_i2c_start_end_command": {
+      "bytes": 16,
+      "why": "two VLAs of addr_byte <= 2 bytes each (i2c_master.c: uint8_t addr_write[addr_byte], addr_read[addr_byte]), rounded up to the 16-byte stack alignment"
+    }
+  },
+  "cut": {
+    "__bufio_put": {
+      "calls": [
+        "__bufio_buffer_allocate_locked"
+      ],
+      "why": "stdout and stderr are FDEV_SETUP_BUFIO with static buffers (esp_libc picolibc_init.c: out_buf, err_buf), so the allocate branch never runs for the streams ESP_LOG and printf write; it is also the only edge of a log-inside-malloc cycle"
+    },
+    "esp_cache_get_alignment": {
+      "calls": [
+        "esp_log"
+      ],
+      "why": "its only log is the null check on out_alignment (esp_mm/esp_cache_msync.c), and its one caller here, esp_heap_adjust_alignment_to_hw, passes the address of a local"
+    }
+  },
+  "reentry": {
+    "esp_log": "every log call below esp_log is an argument or state check inside the console's own write path (UART, USB-Serial-JTAG, ring buffer, lock); ESP-IDF has no guard against it, so one firing would recurse without end - a hang, not a depth this bound could hold - and they check handles fixed for the life of the image"
+  },
+  "via": {
+    "snprintf": {
+      "__d_vfprintf": [
+        "__file_str_put"
+      ]
+    },
+    "vsnprintf": {
+      "__d_vfprintf": [
+        "__file_str_put"
+      ]
+    }
+  },
+  "context_why": "What a task's stack holds besides its calls, esp32s3, IDF 5.5, measured from the headers and the ELF: an interrupt or context-switch frame, XT_STK_FRMSZ = 316 (xtensa_context.h), saved on the task's own stack before the handler moves to the ISR stack; the coprocessor save area at the top of every task stack, XT_CP_SIZE = 192 (port.c uxInitialiseStackCPSA); the TLS block, .flash.tdata = 16; and the 32 bytes CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK guards at the bottom. 316 + 192 + 16 + 32 = 556, rounded to the 16-byte stack alignment. No task wrapper: CONFIG_FREERTOS_TASK_FUNCTION_WRAPPER is off, so a task's function is its first frame."
+}

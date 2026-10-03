@@ -174,7 +174,7 @@
   ],
   "panel/main/panel_display.c::panel_display_start": [
    32,
-   228
+   227
   ],
   "panel/main/panel_gesture.c::handle_show": [
    16,
@@ -741,6 +741,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 8852,
+ "measured": 9024,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

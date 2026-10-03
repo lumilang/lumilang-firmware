@@ -393,3 +393,15 @@ void panel_perf_read(panel_perf_t *out)
         *out = (panel_perf_t) { .flushes = s_flushes };
     }
 }
+
+/* No finger on the host either: every UI-90 figure is 0, "not measured". */
+void panel_input_read(panel_input_t *out)
+{
+    if (out) {
+        *out = (panel_input_t) {0};
+    }
+}
+
+void panel_input_report(void)
+{
+}

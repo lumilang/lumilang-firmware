@@ -25,4 +25,10 @@ elseif(NOT PROJECT_VER)
 endif()
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# @req UI-90. PANEL_STACK_GRAPH=1 has every object write its call graph with
+# each function's stack frame (<obj>.ci), which tools/stackbound.py walks to
+# bound a task's worst-case stack. Code generation is unchanged.
+if(DEFINED ENV{PANEL_STACK_GRAPH})
+    idf_build_set_property(COMPILE_OPTIONS "-fcallgraph-info=su" APPEND)
+endif()
 project(panel)

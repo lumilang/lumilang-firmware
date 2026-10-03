@@ -13,6 +13,8 @@
 #include "esp_lcd_qemu_rgb.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "panel.h"
 
@@ -80,6 +82,21 @@ void panel_perf_read(panel_perf_t *out)
     out->poll_gap_ms = 0;
     out->read_gap_ms = 0;
     out->flushes     = s_flushes;
+}
+
+/* @req UI-90. No finger here, so nothing to measure: every figure is 0,
+ * "not measured", except the LVGL task's stack high-water mark, which is as
+ * real here as on a board and is the bench's evidence for the report path. */
+void panel_input_read(panel_input_t *out)
+{
+    if (out) {
+        TaskHandle_t ui = xTaskGetHandle("lvgl");
+        *out = (panel_input_t) {.stk_ui = ui ? (uint16_t) uxTaskGetStackHighWaterMark(ui) : 0};
+    }
+}
+
+void panel_input_report(void)
+{
 }
 
 /* How LVGL hands pixels to the panel.
