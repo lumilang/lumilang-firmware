@@ -51,8 +51,6 @@ NON_LVGL_ENTRY_POINTS = {
     ("panel/main/panel_mqtt_log.c", "pub_task"): "MQTT log publisher FreeRTOS task",
     ("panel/main/panel_wifi.c", "scan_task"): "Wi-Fi scan FreeRTOS task",
     ("panel/main/sim_control.c", "reader_task"): "bench/QEMU console reader FreeRTOS task",
-    ("panel/main/ctrl_channel.c", "release_cb"): "esp_timer callback (tap_release)",
-    ("panel/main/ctrl_channel.c", "swipe_cb"): "esp_timer callback (swipe_step)",
     ("panel/main/ctrl_channel.c", "health_log_cb"): "esp_timer callback (health_log)",
     ("panel/main/ctrl_channel.c", "ctrl_feed"):
         "control-channel line entry point - fed by reader_task and, over "

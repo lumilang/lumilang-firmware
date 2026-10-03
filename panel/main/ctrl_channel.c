@@ -26,6 +26,7 @@
 
 #include "app.h"
 #include "board.h"
+#include "ctrl_stroke.h"
 #include "lumilang.h"
 #include "lumilang_caps.h"
 #include "lumilang_dump.h"
@@ -125,26 +126,23 @@ __attribute__((weak)) void sim_control_service(void)
 {
 }
 
-/* The synthetic pointer.
- *
- * Defined here rather than in board_qemu.c, which is where it used to live:
- * a pointer somebody drives from a wire is a property of the channel, not of
- * the emulated framebuffer, and leaving the definition on the bench backend is
- * exactly why TAP could not exist on a board. board.h still declares it and
- * board_qemu.c still reads it, unchanged. */
+/* Still defined for board_qemu.c and the host tier to link against; nothing
+ * here writes it since LAB-23 - a stroke is played by ctrl_stroke.c. */
 board_pointer_t g_board_pointer = { .x = 0, .y = 0, .pressed = false };
 
 /* How the channel gets its finger onto whatever input device the board made.
  *
- * The same wrapping panel_gesture.c does, for the same reason and with the
- * same shape: take the read callback that is there, keep it, and answer over
- * the top of it. On the bench the callback underneath reads g_board_pointer
- * and this changes nothing; on a board it reads a CST816S over I2C and a real
- * finger keeps working, because the override only fires while the channel is
- * actually pressing. No board backend is touched, which matters — the
- * alternative was a second lv_indev, and two pointer devices delivering the
- * same press is two presses. */
+ * The same wrapping panel_gesture.c does: keep the read callback that is
+ * there and answer over the top of it. While a stroke is injected it owns the
+ * pointer completely and the hardware is not looked at, so a controller stuck
+ * on a press cannot swallow it; the callback underneath is still read, to
+ * notice that stuck press. Not a second lv_indev: two pointer devices
+ * delivering the same press is two presses. @req LAB-23 */
 static lv_indev_read_cb_t s_inner;
+
+static portMUX_TYPE s_stroke_lock = portMUX_INITIALIZER_UNLOCKED;
+void stroke_lock(void)   { portENTER_CRITICAL(&s_stroke_lock); }
+void stroke_unlock(void) { portEXIT_CRITICAL(&s_stroke_lock); }
 
 static void ctrl_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -153,46 +151,23 @@ static void ctrl_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     } else {
         data->state = LV_INDEV_STATE_RELEASED;
     }
-    /* The release read after the channel's press is at its last point, not the real finger's: a drag reads it (UI-57). */
-    static bool s_ours;
-    bool ours = g_board_pointer.pressed;
-    if (ours || (s_ours && data->state == LV_INDEV_STATE_RELEASED)) {
-        data->point = (lv_point_t) { g_board_pointer.x, g_board_pointer.y };
-        data->state = ours ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    stroke_pt_t hw = { data->state == LV_INDEV_STATE_PRESSED, data->point.x, data->point.y };
+    stroke_pt_t out;
+    uint32_t now = lv_tick_get();
+    unsigned secs;
+
+    if (stroke_stuck(now, hw, &secs)) {
+        ESP_LOGW(TAG, "touch controller has reported a press for %u s at (%d,%d): stuck?",
+                 secs, hw.x, hw.y);
     }
-    s_ours = ours;
+    if (stroke_read(now, hw, &out)) {
+        data->point.x = out.x;
+        data->point.y = out.y;
+        data->state = out.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+        data->continue_reading = false;
+    }
 }
 
-/* How long a TAP holds the pointer down. LVGL samples the input device on its
- * own timer (~30 ms), so the press has to outlive at least two reads for the
- * click to register as press-then-release. */
-#define TAP_HOLD_MS     150
-
-static esp_timer_handle_t s_release_timer;
-
-/* A stroke, stepped on the device's own clock. @req UI-3
- *
- * DOWN/MOVE/UP already exist and can draw a line, but the time between them is
- * host latency plus a round trip - anywhere from a millisecond to a second,
- * decided by something outside the image. A gesture is a decision about
- * *speed*: it claims a stroke only inside a 300 ms window and commits short
- * only on a fling. Driving one over three round trips does not test the
- * recogniser, it tests the network, and it fails differently on a loaded node.
- * So the harness says where the finger goes and how long it takes, and the
- * device does the stepping. @req UI-2 */
-#define SWIPE_STEP_MS 20
-static esp_timer_handle_t s_swipe_timer;
-static struct {
-    int x0, y0, x1, y1;
-    int steps, at;
-    /* Hold at the far end before releasing. A gesture in progress cannot be
-     * photographed otherwise: the overlay exists only between the claim and
-     * the release, and a swipe fast enough to be claimed - 4 mm inward inside
-     * 300 ms - is over long before a screenshot comes back. Holding is also
-     * the honest way to test the threshold, because it separates "how far"
-     * from "how fast", which are two different decisions in gesture.c. */
-    int hold_ms;
-} s_swipe;
 static volatile bool s_tree_requested;
 static volatile bool s_next_app;
 static volatile bool s_recycler;
@@ -275,16 +250,15 @@ static bool s_quiet;
 static char s_tag[CTRL_TAG_MAX];        /* the line being handled */
 static char s_deferred_tag[CTRL_TAG_MAX]; /* one handed to the LVGL task */
 static FILE *s_deferred_sink;
-/* Captured the same way s_tap_quiet captures s_quiet for release_cb(): a
- * data-bearing deferred verb (INFO/HEALTH/MEM) prints in ctrl_service(),
- * on the LVGL task, by which point a later line may already have changed
- * the live s_quiet - so it reads its own request's quietness, not
- * whatever the flag happens to hold when it gets serviced. */
+/* Captured the way s_quiet is: a data-bearing deferred verb (INFO/HEALTH/MEM)
+ * prints in ctrl_service(), on the LVGL task, by which point a later line may
+ * already have changed the live s_quiet - so it reads its own request's
+ * quietness. */
 static bool s_deferred_quiet;
 
-static void reply(const char *fmt, ...)
+static void say(bool quiet, const char *fmt, ...)
 {
-    if (s_quiet) {
+    if (quiet) {
         return;
     }
     va_list ap;
@@ -293,57 +267,9 @@ static void reply(const char *fmt, ...)
     va_end(ap);
 }
 
-/* reply(), for a deferred verb's answer: s_deferred_quiet, not the live
- * s_quiet a later line may already have changed by the time ctrl_service()
- * gets to print this one. */
-static void deferred_reply(const char *fmt, ...)
-{
-    if (s_deferred_quiet) {
-        return;
-    }
-    va_list ap;
-    va_start(ap, fmt);
-    vprintf(fmt, ap);
-    va_end(ap);
-}
-
-static bool s_tap_quiet;
-
-/* @req LAB-9 */
-static void release_cb(void *arg)
-{
-    (void) arg;
-    g_board_pointer.pressed = false;
-    if (!s_tap_quiet) {
-        printf("@@TAPEND\n");
-        fflush(stdout);
-    }
-}
-
-static void swipe_cb(void *arg)
-{
-    (void) arg;
-    s_swipe.at++;
-    if (s_swipe.at > s_swipe.steps) {
-        if (s_swipe.hold_ms > 0) {
-            int hold = s_swipe.hold_ms;
-            s_swipe.hold_ms = 0;
-            printf("@@SWIPEHOLD\n");
-            fflush(stdout);
-            esp_timer_start_once(s_swipe_timer, (uint64_t) hold * 1000);
-            return;
-        }
-        g_board_pointer.pressed = false;
-        printf("@@SWIPEEND\n");
-        fflush(stdout);
-        return;
-    }
-    g_board_pointer.x = s_swipe.x0 +
-        (s_swipe.x1 - s_swipe.x0) * s_swipe.at / s_swipe.steps;
-    g_board_pointer.y = s_swipe.y0 +
-        (s_swipe.y1 - s_swipe.y0) * s_swipe.at / s_swipe.steps;
-    esp_timer_start_once(s_swipe_timer, SWIPE_STEP_MS * 1000);
-}
+/* deferred_reply answers with its own request's quietness, not the live s_quiet. */
+#define reply(...) say(s_quiet, __VA_ARGS__)
+#define deferred_reply(...) say(s_deferred_quiet, __VA_ARGS__)
 
 /* Depth-first search by the name build() gave the node - the same lookup
  * host_render.c's find_by_id() does, kept here rather than shared because
@@ -611,6 +537,25 @@ static void run_mem(void)
           lumilang_max_nodes(), lumilang_fit_nodes());
 }
 
+/* health_log_cb() (the esp_timer task) only sets the flag; the log runs here, on the LVGL task. */
+static void log_health_if_due(void)
+{
+    if (s_health_log_due) {
+        s_health_log_due = false;
+        log_health();
+    }
+}
+
+/* After the handler that made the read: the click is already processed. */
+static void announce_stroke(void)
+{
+    stroke_note_t note;
+    if (stroke_take_note(&note) && !note.quiet) {
+        printf("@@%s%s\n", note.name, strcmp(note.name, "TAPEND") ? "" : " press=1 release=1");
+        fflush(stdout);
+    }
+}
+
 /* Every flag ctrl_service() below polls for deferred work, collapsed to one
  * name - split out so growing this list (INFO/HEALTH/MEM's own three joined
  * it together) costs one line here, not three more && terms inline in
@@ -637,15 +582,9 @@ void ctrl_service(void)
 
     sim_control_service();
 
-    /* health_log_cb() (the esp_timer task) only sets the flag; the actual
-     * ctrl_health()/lv_mem_monitor() call happens here, on the LVGL task -
-     * see health_log_cb()'s own comment for why the split exists at all.
-     * Ahead of the early-return below: this flag is not part of that
-     * gate's deferred-verb bookkeeping. */
-    if (s_health_log_due) {
-        s_health_log_due = false;
-        log_health();
-    }
+    announce_stroke();
+
+    log_health_if_due();
 
     if (!deferred_work_pending()) {
         return;
@@ -1526,13 +1465,29 @@ static void restart_verb(const char *args)
     esp_restart();
 }
 
+/* Queue a stroke for the LVGL task to play. A refusal is always printed: a
+ * stroke lost without a word looks like a button that does not work. */
+static void inject(stroke_kind_t k, int x, int y, int x1, int y1, int ms, int hold)
+{
+    static const char *const names[] = { "TAP", "DOWN", "MOVE", "UP", "SWIPE" };
+    if (!stroke_push(k, x, y, x1, y1, ms, hold, s_quiet)) {
+        printf("@@ERR stroke queue full\n");
+    } else if (k == STROKE_UP) {
+        reply("@@OK UP\n");
+    } else if (k == STROKE_SWIPE) {
+        reply("@@OK SWIPE %d %d %d %d %d %d\n", x, y, x1, y1, ms, hold);
+    } else {
+        reply("@@OK %s %d %d\n", names[k], x, y);
+    }
+}
+
 /* ALIVE/@@HERE: a bare, hardcoded connectivity echo, no plugin required -
  * was PING/@@PONG until it collided with a composed plugin's own real
  * "PING <ip>" verb and shadowed it permanently. @req LAB-16,
  * requirements/LAB-16.md */
 static void handle_line(char *line)
 {
-    int x = 0, y = 0;
+    int x = 0, y = 0, x1 = 0, y1 = 0, ms = 0, hold = 0;
 
     s_tag[0] = '\0';
     if (line[0] == '#') {
@@ -1559,47 +1514,16 @@ static void handle_line(char *line)
     if (strncmp(line, "ALIVE", 5) == 0) {
         reply("@@HERE\n");
     } else if (sscanf(line, "TAP %d %d", &x, &y) == 2) {
-        g_board_pointer.x = x;
-        g_board_pointer.y = y;
-        g_board_pointer.pressed = true;
-        s_tap_quiet = s_quiet;
-        esp_timer_stop(s_release_timer);
-        esp_timer_start_once(s_release_timer, TAP_HOLD_MS * 1000);
-        reply("@@OK TAP %d %d\n", x, y);
+        inject(STROKE_TAP, x, y, 0, 0, 0, 0);
     } else if (sscanf(line, "DOWN %d %d", &x, &y) == 2) {
-        g_board_pointer.x = x;
-        g_board_pointer.y = y;
-        g_board_pointer.pressed = true;
-        reply("@@OK DOWN %d %d\n", x, y);
+        inject(STROKE_DOWN, x, y, 0, 0, 0, 0);
     } else if (sscanf(line, "MOVE %d %d", &x, &y) == 2) {
-        g_board_pointer.x = x;
-        g_board_pointer.y = y;
-        reply("@@OK MOVE %d %d\n", x, y);
-    } else if (sscanf(line, "SWIPE %d %d %d %d %d %d",
-                      &x, &y, &s_swipe.x1, &s_swipe.y1, &s_swipe.steps,
-                      &s_swipe.hold_ms) >= 5) {
+        inject(STROKE_MOVE, x, y, 0, 0, 0, 0);
+    } else if (sscanf(line, "SWIPE %d %d %d %d %d %d", &x, &y, &x1, &y1, &ms, &hold) >= 5) {
         /* SWIPE x0 y0 x1 y1 ms [hold_ms] */
-        if (sscanf(line, "SWIPE %d %d %d %d %d %d", &x, &y, &s_swipe.x1,
-                   &s_swipe.y1, &s_swipe.steps, &s_swipe.hold_ms) == 5) {
-            s_swipe.hold_ms = 0;
-        }
-        s_swipe.x0 = x; s_swipe.y0 = y;
-        int ms = s_swipe.steps;
-        s_swipe.steps = ms / SWIPE_STEP_MS;
-        if (s_swipe.steps < 2) {
-            s_swipe.steps = 2;
-        }
-        s_swipe.at = 0;
-        g_board_pointer.x = x;
-        g_board_pointer.y = y;
-        g_board_pointer.pressed = true;
-        esp_timer_stop(s_swipe_timer);
-        esp_timer_start_once(s_swipe_timer, SWIPE_STEP_MS * 1000);
-        reply("@@OK SWIPE %d %d %d %d %d %d\n", x, y, s_swipe.x1, s_swipe.y1,
-              ms, s_swipe.hold_ms);
+        inject(STROKE_SWIPE, x, y, x1, y1, ms, hold);
     } else if (strncmp(line, "UP", 2) == 0) {
-        g_board_pointer.pressed = false;
-        reply("@@OK UP\n");
+        inject(STROKE_UP, 0, 0, 0, 0, 0, 0);
     } else if (deferred_verb(line)) {
         /* NEXTAPP, RECYCLER, TREE - answered and armed by the table above. */
     } else if (sscanf(line, "SCROLLTO %63s", s_scroll_id) == 1) {
@@ -1744,29 +1668,11 @@ esp_err_t ctrl_init(void)
 {
     s_started_us = esp_timer_get_time();
 
-    const esp_timer_create_args_t targs = {
-        .callback = release_cb,
-        .name = "tap_release",
-    };
-    esp_err_t err = esp_timer_create(&targs, &s_release_timer);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    const esp_timer_create_args_t sargs = {
-        .callback = swipe_cb,
-        .name = "swipe_step",
-    };
-    err = esp_timer_create(&sargs, &s_swipe_timer);
-    if (err != ESP_OK) {
-        return err;
-    }
-
     const esp_timer_create_args_t hargs = {
         .callback = health_log_cb,
         .name = "health_log",
     };
-    err = esp_timer_create(&hargs, &s_health_log_timer);
+    esp_err_t err = esp_timer_create(&hargs, &s_health_log_timer);
     if (err != ESP_OK) {
         return err;
     }

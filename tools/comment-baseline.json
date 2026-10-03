@@ -38,31 +38,31 @@
   },
   ".github/workflows/build.yml::00f2dd15ec": {
    "file": ".github/workflows/build.yml",
-   "line": 2009,
+   "line": 2020,
    "lines": 14,
    "words": 157
   },
   ".github/workflows/build.yml::03cbd1ddff": {
    "file": ".github/workflows/build.yml",
-   "line": 841,
+   "line": 842,
    "lines": 25,
    "words": 244
   },
   ".github/workflows/build.yml::06f0305de8": {
    "file": ".github/workflows/build.yml",
-   "line": 2553,
+   "line": 2565,
    "lines": 8,
    "words": 115
   },
   ".github/workflows/build.yml::06fab475a0": {
    "file": ".github/workflows/build.yml",
-   "line": 2339,
+   "line": 2350,
    "lines": 38,
    "words": 387
   },
   ".github/workflows/build.yml::0c870cb5b1": {
    "file": ".github/workflows/build.yml",
-   "line": 1888,
+   "line": 1899,
    "lines": 13,
    "words": 142
   },
@@ -74,7 +74,7 @@
   },
   ".github/workflows/build.yml::1b96363c27": {
    "file": ".github/workflows/build.yml",
-   "line": 3411,
+   "line": 3423,
    "lines": 18,
    "words": 167
   },
@@ -86,31 +86,31 @@
   },
   ".github/workflows/build.yml::2fca04c6b7": {
    "file": ".github/workflows/build.yml",
-   "line": 1765,
+   "line": 1776,
    "lines": 20,
    "words": 221
   },
   ".github/workflows/build.yml::3184036df6": {
    "file": ".github/workflows/build.yml",
-   "line": 2952,
+   "line": 2964,
    "lines": 17,
    "words": 166
   },
   ".github/workflows/build.yml::36bde16dbf": {
    "file": ".github/workflows/build.yml",
-   "line": 1423,
+   "line": 1434,
    "lines": 8,
    "words": 113
   },
   ".github/workflows/build.yml::36eabd1e9d": {
    "file": ".github/workflows/build.yml",
-   "line": 3291,
+   "line": 3303,
    "lines": 25,
    "words": 237
   },
   ".github/workflows/build.yml::38bcf821c3": {
    "file": ".github/workflows/build.yml",
-   "line": 2812,
+   "line": 2824,
    "lines": 65,
    "words": 769
   },
@@ -128,31 +128,31 @@
   },
   ".github/workflows/build.yml::445cac2778": {
    "file": ".github/workflows/build.yml",
-   "line": 2387,
+   "line": 2398,
    "lines": 15,
    "words": 148
   },
   ".github/workflows/build.yml::4caaf4272e": {
    "file": ".github/workflows/build.yml",
-   "line": 1029,
+   "line": 1030,
    "lines": 11,
    "words": 116
   },
   ".github/workflows/build.yml::4ee78dc804": {
    "file": ".github/workflows/build.yml",
-   "line": 2144,
+   "line": 2155,
    "lines": 14,
    "words": 133
   },
   ".github/workflows/build.yml::5897ec26dc": {
    "file": ".github/workflows/build.yml",
-   "line": 938,
+   "line": 939,
    "lines": 19,
    "words": 239
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 2764,
+   "line": 2776,
    "lines": 9,
    "words": 106
   },
@@ -164,25 +164,25 @@
   },
   ".github/workflows/build.yml::6b65e2db91": {
    "file": ".github/workflows/build.yml",
-   "line": 762,
+   "line": 763,
    "lines": 24,
    "words": 229
   },
   ".github/workflows/build.yml::6f04456d64": {
    "file": ".github/workflows/build.yml",
-   "line": 3334,
+   "line": 3346,
    "lines": 10,
    "words": 108
   },
   ".github/workflows/build.yml::746a4cbb18": {
    "file": ".github/workflows/build.yml",
-   "line": 2064,
+   "line": 2075,
    "lines": 18,
    "words": 179
   },
   ".github/workflows/build.yml::768b25314e": {
    "file": ".github/workflows/build.yml",
-   "line": 3228,
+   "line": 3240,
    "lines": 15,
    "words": 137
   },
@@ -194,13 +194,13 @@
   },
   ".github/workflows/build.yml::817b704559": {
    "file": ".github/workflows/build.yml",
-   "line": 1200,
+   "line": 1204,
    "lines": 11,
    "words": 121
   },
   ".github/workflows/build.yml::8e8bef5a72": {
    "file": ".github/workflows/build.yml",
-   "line": 3111,
+   "line": 3123,
    "lines": 25,
    "words": 294
   },
@@ -212,19 +212,19 @@
   },
   ".github/workflows/build.yml::8ede5bc23e": {
    "file": ".github/workflows/build.yml",
-   "line": 1863,
+   "line": 1874,
    "lines": 13,
    "words": 142
   },
   ".github/workflows/build.yml::924882cf9e": {
    "file": ".github/workflows/build.yml",
-   "line": 2590,
+   "line": 2602,
    "lines": 24,
    "words": 236
   },
   ".github/workflows/build.yml::9b3cd8bfc9": {
    "file": ".github/workflows/build.yml",
-   "line": 3207,
+   "line": 3219,
    "lines": 20,
    "words": 213
   },
@@ -248,7 +248,7 @@
   },
   ".github/workflows/build.yml::9eb525d054": {
    "file": ".github/workflows/build.yml",
-   "line": 2652,
+   "line": 2664,
    "lines": 41,
    "words": 432
   },
@@ -260,43 +260,43 @@
   },
   ".github/workflows/build.yml::b35a75e1bb": {
    "file": ".github/workflows/build.yml",
-   "line": 1586,
+   "line": 1597,
    "lines": 12,
    "words": 129
   },
   ".github/workflows/build.yml::b9c9a06130": {
    "file": ".github/workflows/build.yml",
-   "line": 2111,
+   "line": 2122,
    "lines": 15,
    "words": 146
   },
   ".github/workflows/build.yml::bb082fc8f7": {
    "file": ".github/workflows/build.yml",
-   "line": 751,
+   "line": 752,
    "lines": 9,
    "words": 101
   },
   ".github/workflows/build.yml::bf8720566b": {
    "file": ".github/workflows/build.yml",
-   "line": 1605,
+   "line": 1616,
    "lines": 29,
    "words": 296
   },
   ".github/workflows/build.yml::c2eaa506f7": {
    "file": ".github/workflows/build.yml",
-   "line": 2902,
+   "line": 2914,
    "lines": 14,
    "words": 181
   },
   ".github/workflows/build.yml::c4667fb213": {
    "file": ".github/workflows/build.yml",
-   "line": 825,
+   "line": 826,
    "lines": 12,
    "words": 114
   },
   ".github/workflows/build.yml::c95577957f": {
    "file": ".github/workflows/build.yml",
-   "line": 1479,
+   "line": 1490,
    "lines": 12,
    "words": 160
   },
@@ -308,13 +308,13 @@
   },
   ".github/workflows/build.yml::cbf1e28b53": {
    "file": ".github/workflows/build.yml",
-   "line": 1947,
+   "line": 1958,
    "lines": 19,
    "words": 210
   },
   ".github/workflows/build.yml::dea86aa2ab": {
    "file": ".github/workflows/build.yml",
-   "line": 1404,
+   "line": 1415,
    "lines": 8,
    "words": 109
   },
@@ -332,7 +332,7 @@
   },
   ".github/workflows/build.yml::eddf3c8d28": {
    "file": ".github/workflows/build.yml",
-   "line": 1698,
+   "line": 1709,
    "lines": 13,
    "words": 138
   },
@@ -584,61 +584,61 @@
   },
   "lumilang/uicheck.py::0c4d7d8774": {
    "file": "lumilang/uicheck.py",
-   "line": 1962,
+   "line": 2035,
    "lines": 10,
    "words": 127
   },
   "lumilang/uicheck.py::19fd094b65": {
    "file": "lumilang/uicheck.py",
-   "line": 128,
+   "line": 132,
    "lines": 12,
    "words": 129
   },
   "lumilang/uicheck.py::2a39f5877a": {
    "file": "lumilang/uicheck.py",
-   "line": 2190,
+   "line": 2263,
    "lines": 8,
    "words": 108
   },
   "lumilang/uicheck.py::3ed716d82d": {
    "file": "lumilang/uicheck.py",
-   "line": 141,
+   "line": 145,
    "lines": 9,
    "words": 112
   },
   "lumilang/uicheck.py::5c203b2408": {
    "file": "lumilang/uicheck.py",
-   "line": 2094,
+   "line": 2167,
    "lines": 12,
    "words": 156
   },
   "lumilang/uicheck.py::8fe9eb669e": {
    "file": "lumilang/uicheck.py",
-   "line": 1753,
+   "line": 1826,
    "lines": 14,
    "words": 191
   },
   "lumilang/uicheck.py::989818e8ef": {
    "file": "lumilang/uicheck.py",
-   "line": 1184,
+   "line": 1262,
    "lines": 15,
    "words": 169
   },
   "lumilang/uicheck.py::b3d83cf164": {
    "file": "lumilang/uicheck.py",
-   "line": 450,
+   "line": 473,
    "lines": 9,
    "words": 119
   },
   "lumilang/uicheck.py::d81207c0b4": {
    "file": "lumilang/uicheck.py",
-   "line": 504,
+   "line": 527,
    "lines": 17,
    "words": 166
   },
   "lumilang/uicheck.py::de3e9dad71": {
    "file": "lumilang/uicheck.py",
-   "line": 1707,
+   "line": 1780,
    "lines": 18,
    "words": 214
   },
@@ -1070,7 +1070,7 @@
   },
   "panel/main/ctrl_channel.c::0328581b4f": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 457,
+   "line": 387,
    "lines": 9,
    "words": 110
   },
@@ -1082,127 +1082,115 @@
   },
   "panel/main/ctrl_channel.c::2d6a488d89": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 90,
+   "line": 92,
    "lines": 12,
    "words": 149
   },
-  "panel/main/ctrl_channel.c::332b9ce973": {
-   "file": "panel/main/ctrl_channel.c",
-   "line": 136,
-   "lines": 10,
-   "words": 117
-  },
   "panel/main/ctrl_channel.c::3562835160": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1080,
+   "line": 1027,
    "lines": 11,
    "words": 143
   },
-  "panel/main/ctrl_channel.c::43dc1547d6": {
-   "file": "panel/main/ctrl_channel.c",
-   "line": 169,
-   "lines": 10,
-   "words": 123
-  },
   "panel/main/ctrl_channel.c::4be5cfd9d8": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 74,
+   "line": 76,
    "lines": 11,
    "words": 132
   },
   "panel/main/ctrl_channel.c::63abd0d62e": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 241,
+   "line": 220,
    "lines": 10,
    "words": 133
   },
   "panel/main/ctrl_channel.c::6780218f8c": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 944,
+   "line": 888,
    "lines": 10,
    "words": 122
   },
   "panel/main/ctrl_channel.c::6e56ccaf40": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 256,
+   "line": 235,
    "lines": 14,
    "words": 165
   },
   "panel/main/ctrl_channel.c::7e9d7f8b84": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 414,
+   "line": 344,
    "lines": 20,
    "words": 215
   },
   "panel/main/ctrl_channel.c::81670a783e": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 814,
+   "line": 757,
    "lines": 15,
    "words": 174
   },
   "panel/main/ctrl_channel.c::8b411094c4": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 496,
+   "line": 426,
    "lines": 14,
    "words": 179
   },
   "panel/main/ctrl_channel.c::9204e0a1be": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 212,
+   "line": 191,
    "lines": 12,
    "words": 138
   },
   "panel/main/ctrl_channel.c::9aaa609027": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1052,
+   "line": 999,
    "lines": 20,
    "words": 233
   },
   "panel/main/ctrl_channel.c::9bcd289855": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 871,
+   "line": 814,
    "lines": 26,
    "words": 295
   },
   "panel/main/ctrl_channel.c::a6b227002e": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1099,
+   "line": 1046,
    "lines": 10,
    "words": 118
   },
   "panel/main/ctrl_channel.c::c17eb847c3": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1034,
+   "line": 981,
    "lines": 13,
    "words": 152
   },
   "panel/main/ctrl_channel.c::cb2df0484b": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1387,
+   "line": 1334,
    "lines": 20,
    "words": 248
   },
   "panel/main/ctrl_channel.c::d1c7f08c0d": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 710,
+   "line": 653,
    "lines": 104,
    "words": 1176
   },
   "panel/main/ctrl_channel.c::d6b99acec3": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1147,
+   "line": 1094,
    "lines": 24,
    "words": 269
   },
   "panel/main/ctrl_channel.c::d9fb6b0c5d": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1323,
+   "line": 1270,
    "lines": 61,
    "words": 664
   },
   "panel/main/ctrl_channel.c::f0182899e6": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1443,
+   "line": 1390,
    "lines": 11,
    "words": 128
   },
@@ -1250,25 +1238,25 @@
   },
   "panel/main/lumilang.h::073cd232e4": {
    "file": "panel/main/lumilang.h",
-   "line": 355,
+   "line": 370,
    "lines": 12,
    "words": 161
   },
   "panel/main/lumilang.h::0871f5f8ec": {
    "file": "panel/main/lumilang.h",
-   "line": 187,
+   "line": 194,
    "lines": 10,
    "words": 137
   },
   "panel/main/lumilang.h::2456d29a7b": {
    "file": "panel/main/lumilang.h",
-   "line": 401,
+   "line": 416,
    "lines": 37,
    "words": 403
   },
   "panel/main/lumilang.h::2547ba7e40": {
    "file": "panel/main/lumilang.h",
-   "line": 224,
+   "line": 231,
    "lines": 9,
    "words": 105
   },
@@ -1280,25 +1268,25 @@
   },
   "panel/main/lumilang.h::44c88bdf82": {
    "file": "panel/main/lumilang.h",
-   "line": 369,
+   "line": 384,
    "lines": 9,
    "words": 109
   },
   "panel/main/lumilang.h::79d3ad393c": {
    "file": "panel/main/lumilang.h",
-   "line": 161,
+   "line": 168,
    "lines": 8,
    "words": 101
   },
   "panel/main/lumilang.h::8f67783a77": {
    "file": "panel/main/lumilang.h",
-   "line": 303,
+   "line": 310,
    "lines": 43,
    "words": 509
   },
   "panel/main/lumilang.h::97531a2b3d": {
    "file": "panel/main/lumilang.h",
-   "line": 389,
+   "line": 404,
    "lines": 9,
    "words": 105
   },
@@ -1310,19 +1298,19 @@
   },
   "panel/main/lumilang_build.inc::5928c6d4d4": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 224,
+   "line": 225,
    "lines": 10,
    "words": 124
   },
   "panel/main/lumilang_build.inc::bd3ea002d2": {
    "file": "panel/main/lumilang_build.inc",
-   "line": 194,
+   "line": 195,
    "lines": 13,
    "words": 157
   },
   "panel/main/lumilang_dump.c::84173b7248": {
    "file": "panel/main/lumilang_dump.c",
-   "line": 343,
+   "line": 344,
    "lines": 23,
    "words": 267
   },
@@ -1454,7 +1442,7 @@
   },
   "panel/main/main.c::03336725f6": {
    "file": "panel/main/main.c",
-   "line": 343,
+   "line": 344,
    "lines": 8,
    "words": 109
   },
@@ -1466,7 +1454,7 @@
   },
   "panel/main/main.c::1348a0bcc6": {
    "file": "panel/main/main.c",
-   "line": 438,
+   "line": 439,
    "lines": 31,
    "words": 390
   },
@@ -1478,25 +1466,25 @@
   },
   "panel/main/main.c::5f1f8f5cf9": {
    "file": "panel/main/main.c",
-   "line": 180,
+   "line": 181,
    "lines": 13,
    "words": 178
   },
   "panel/main/main.c::92fbf4af54": {
    "file": "panel/main/main.c",
-   "line": 532,
+   "line": 533,
    "lines": 20,
    "words": 214
   },
   "panel/main/main.c::ab72ba61df": {
    "file": "panel/main/main.c",
-   "line": 490,
+   "line": 491,
    "lines": 22,
    "words": 252
   },
   "panel/main/main.c::d12310156c": {
    "file": "panel/main/main.c",
-   "line": 581,
+   "line": 582,
    "lines": 14,
    "words": 145
   },
@@ -1508,13 +1496,13 @@
   },
   "panel/main/main.c::da0d1bedee": {
    "file": "panel/main/main.c",
-   "line": 473,
+   "line": 474,
    "lines": 10,
    "words": 142
   },
   "panel/main/main.c::fd3780bf52": {
    "file": "panel/main/main.c",
-   "line": 401,
+   "line": 402,
    "lines": 15,
    "words": 181
   },
@@ -1784,13 +1772,13 @@
   },
   "panel/main/panel_mqtt_log.c::12b9fc97fc": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 131,
+   "line": 132,
    "lines": 15,
    "words": 142
   },
   "panel/main/panel_mqtt_log.c::1519766385": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 70,
+   "line": 71,
    "lines": 11,
    "words": 104
   },
@@ -1802,31 +1790,31 @@
   },
   "panel/main/panel_mqtt_log.c::43f0d0c7b0": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 97,
+   "line": 98,
    "lines": 17,
    "words": 197
   },
   "panel/main/panel_mqtt_log.c::8dcc598051": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 375,
+   "line": 378,
    "lines": 10,
    "words": 121
   },
   "panel/main/panel_mqtt_log.c::a32d2d3d06": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 42,
+   "line": 43,
    "lines": 13,
    "words": 139
   },
   "panel/main/panel_mqtt_log.c::c2a1c1faf2": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 198,
+   "line": 200,
    "lines": 12,
    "words": 132
   },
   "panel/main/panel_mqtt_log.c::c3dd281c19": {
    "file": "panel/main/panel_mqtt_log.c",
-   "line": 179,
+   "line": 181,
    "lines": 11,
    "words": 134
   },
@@ -2474,7 +2462,7 @@
   },
   "panel/test/lvglcmp/cmp_heap.h::be40109bc9": {
    "file": "panel/test/lvglcmp/cmp_heap.h",
-   "line": 20,
+   "line": 24,
    "lines": 9,
    "words": 102
   },
@@ -2624,61 +2612,61 @@
   },
   "panel/test/test_lumilang_algo.c::01e4563c35": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 844,
+   "line": 889,
    "lines": 24,
    "words": 246
   },
   "panel/test/test_lumilang_algo.c::048980ff33": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 1257,
+   "line": 1302,
    "lines": 32,
    "words": 368
   },
   "panel/test/test_lumilang_algo.c::26e6672b67": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 600,
+   "line": 645,
    "lines": 11,
    "words": 121
   },
   "panel/test/test_lumilang_algo.c::2db8a5a211": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 510,
+   "line": 551,
    "lines": 9,
    "words": 118
   },
   "panel/test/test_lumilang_algo.c::34e0ac9a4b": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 1246,
+   "line": 1291,
    "lines": 11,
    "words": 124
   },
   "panel/test/test_lumilang_algo.c::3c98939c9e": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 294,
+   "line": 335,
    "lines": 9,
    "words": 106
   },
   "panel/test/test_lumilang_algo.c::6d4339362b": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 650,
+   "line": 695,
    "lines": 24,
    "words": 289
   },
   "panel/test/test_lumilang_algo.c::9702f92606": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 376,
+   "line": 417,
    "lines": 9,
    "words": 108
   },
   "panel/test/test_lumilang_algo.c::b64d811a9e": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 1913,
+   "line": 1958,
    "lines": 20,
    "words": 210
   },
   "panel/test/test_lumilang_algo.c::b67ca6fe71": {
    "file": "panel/test/test_lumilang_algo.c",
-   "line": 1193,
+   "line": 1238,
    "lines": 10,
    "words": 110
   },
@@ -2726,7 +2714,7 @@
   },
   "panel/test/test_lvgl_boundary.py::57c4c2f293": {
    "file": "panel/test/test_lvgl_boundary.py",
-   "line": 84,
+   "line": 82,
    "lines": 9,
    "words": 104
   },
@@ -4388,19 +4376,19 @@
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::0ab6c0a956": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 678,
+   "line": 685,
    "lines": 8,
    "words": 103
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::0f4eb7a805": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 846,
+   "line": 853,
    "lines": 23,
    "words": 275
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::48e53ef302": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 767,
+   "line": 774,
    "lines": 11,
    "words": 140
   },
@@ -4418,37 +4406,37 @@
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::c7000c18f7": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 872,
+   "line": 879,
    "lines": 15,
    "words": 174
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::cc8e45ee45": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 659,
+   "line": 666,
    "lines": 17,
    "words": 187
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::ebef79b20c": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 1077,
+   "line": 1099,
    "lines": 10,
    "words": 119
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::ee4be51619": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 920,
+   "line": 927,
    "lines": 9,
    "words": 105
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::f7ddcd31a5": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 494,
+   "line": 495,
    "lines": 10,
    "words": 127
   },
   "plugin/plugins/mqtt-link/test_mqtt_link.c::462883ed3e": {
    "file": "plugin/plugins/mqtt-link/test_mqtt_link.c",
-   "line": 275,
+   "line": 309,
    "lines": 11,
    "words": 117
   },
@@ -6194,6 +6182,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5221,
+ "measured": 5232,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

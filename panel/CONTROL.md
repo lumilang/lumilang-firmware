@@ -19,7 +19,7 @@ owns it, not its wire format.
 | verb | does |
 |---|---|
 | `ALIVE` | `@@HERE` — a bare connectivity echo, no plugin required. Was `PING`/`@@PONG` until `@req LAB-16`: that name collided with net-scan's own registered `PING <ip>` (a real network probe) and, matched before `cap_control_dispatch()` ever ran, made net-scan's verb permanently unreachable whenever both were composed. Renamed so the two no longer share a name — `PING <ip>` now reaches net-scan below |
-| `TAP`/`DOWN`/`MOVE`/`UP`/`SWIPE` | drive the emulated touch input (`g_board_pointer`) — a synthetic finger for the bench and CI |
+| `TAP`/`DOWN`/`MOVE`/`UP`/`SWIPE` | inject a stroke that owns the pointer until LVGL has read its release, whatever the touch controller says (`ctrl_stroke.c`, `LAB-23`); `@@TAPEND press=1 release=1` follows the read; at most 6 queued, else `@@ERR stroke queue full` |
 | `NEXTAPP` | hand the screen to the next app in the composed set |
 | `RECYCLER` | open the swipe strip (`UI-23`) |
 | `TREE` | dump the widget tree on screen, with tap coordinates |
