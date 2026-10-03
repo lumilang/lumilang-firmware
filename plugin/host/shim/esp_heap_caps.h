@@ -10,8 +10,15 @@
 #define MALLOC_CAP_INTERNAL (1 << 11)
 #define MALLOC_CAP_DEFAULT  (1 << 12)
 
-/* No PSRAM here, and internal RAM as large as a test says it is. */
+/* Internal RAM as large as a test says it is, and no PSRAM unless a test
+ * gives it some: then a PSRAM request is malloc's, and free that much. */
 __attribute__((weak)) size_t fake_heap_internal_free = SIZE_MAX;
+__attribute__((weak)) size_t fake_heap_spiram_free = 0;
+
+static inline int fake_heap_has(uint32_t caps)
+{
+    return !(caps & MALLOC_CAP_SPIRAM) || fake_heap_spiram_free;
+}
 
 static inline void *heap_caps_malloc_prefer(size_t size, size_t num, ...)
 {
@@ -19,14 +26,25 @@ static inline void *heap_caps_malloc_prefer(size_t size, size_t num, ...)
     return malloc(size);
 }
 
+static inline void *heap_caps_realloc(void *p, size_t size, uint32_t caps)
+{
+    return fake_heap_has(caps) ? realloc(p, size) : NULL;
+}
+
 static inline void *heap_caps_malloc(size_t size, uint32_t caps)
 {
-    return (caps & MALLOC_CAP_SPIRAM) ? NULL : malloc(size);
+    return heap_caps_realloc(NULL, size, caps);
 }
 
 static inline size_t heap_caps_get_free_size(uint32_t caps)
 {
-    return (caps & MALLOC_CAP_SPIRAM) ? 0 : fake_heap_internal_free;
+    return (caps & MALLOC_CAP_SPIRAM) ? fake_heap_spiram_free : fake_heap_internal_free;
+}
+
+/* Only whether PSRAM is there is asked of it. */
+static inline size_t heap_caps_get_total_size(uint32_t caps)
+{
+    return (size_t) fake_heap_has(caps) * SIZE_MAX;
 }
 
 static inline void heap_caps_free(void *p) { free(p); }

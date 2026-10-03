@@ -25,6 +25,8 @@
 #include "cJSON.h"
 #include "luminode.h"
 
+#include "esp_heap_caps.h"   /* the host shim: fake_heap_spiram_free */
+
 static int checks, failures;
 static const char *current;
 
@@ -1042,6 +1044,40 @@ static void reclaimed(void)
     luminode_heap_free = real;
 }
 
+static size_t psram_reclaim(size_t need) { fake_heap_spiram_free += need; return need; }
+
+/* Whether a small document is built with `above` bytes of PSRAM free over the
+ * reserve, `reclaim` asked when that is short. */
+static bool psram_builds(size_t above, size_t (*reclaim)(size_t), luminode_err_t *why)
+{
+    static const char arr[] = "[\"psram\",{\"id\":\"a\"},[1,2,3]]";
+    fake_heap_spiram_free = LUMINODE_HEAP_RESERVE + above;
+    luminode_heap_reclaim = reclaim;
+    luminode_doc_t *d = luminode_parse(arr, sizeof arr - 1, why);
+    bool built = d != NULL;
+    luminode_free(d);
+    luminode_heap_reclaim = NULL;
+    fake_heap_spiram_free = 0;
+    return built;
+}
+
+/* On a board with PSRAM a document lives there: it is built with no internal
+ * RAM above the reserve, and refused - never spilt inside - once PSRAM nears
+ * its own reserve, after the reclaim hook is asked. @req CAP-6 */
+static void in_psram(void)
+{
+    luminode_err_t why = LUMINODE_OK;
+    start("a document in PSRAM");
+    fake_heap_internal_free = LUMINODE_HEAP_RESERVE;
+    ok(psram_builds(4096, NULL, &why), "built with internal RAM at its reserve (%s)", luminode_strerror(why));
+    fake_heap_internal_free = SIZE_MAX;
+    long held = s_live;
+    ok(!psram_builds(8, NULL, &why) && why == LUMINODE_E_NOMEM && s_live == held,
+       "refused at PSRAM's reserve though internal RAM is free (%s)", luminode_strerror(why));
+    ok(psram_builds(8, psram_reclaim, &why), "short of PSRAM, what the reclaim hook frees there is used (%s)",
+       luminode_strerror(why));
+}
+
 /* ------------------------------------------------ where a refusal is --- */
 
 static void refused_at(const char *json, size_t len, unsigned line, unsigned col)
@@ -1683,6 +1719,7 @@ int main(int argc, char **argv)
     adversarial();
     cve_2026_29975_split();
     memory();
+    in_psram();
     reclaimed();
     refusals_free_everything();
     merging();

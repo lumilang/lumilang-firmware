@@ -122,6 +122,7 @@ def build_and_run(tmp, cj, keep):
     out = Path(tmp) / "test_luminode"
     cmd = [harness.CC, *WARN, "-O1", *SANITIZE, *WRAP, "-o", str(out)]
     cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{cj}", f"-I{harness.lwjson_dir()}"]
+    cmd.append(f"-I{ROOT / 'plugin' / 'host' / 'shim'}")   # esp_heap_caps.h: a heap a test sizes, PSRAM too
     cmd += [str(s) for s in SOURCES] + [str(cj / "cJSON.c"), "-lm"]
     build = subprocess.run(cmd)
     if build.returncode:
