@@ -39,6 +39,7 @@
  * composed into the set as a transport, or, on the bench, the console reader
  * below.
  * @req LAB-13 */
+#include "crash_report.h"
 #include "ctrl_channel.h"
 
 #include "app.h"
@@ -606,6 +607,7 @@ void app_main(void)
      * to nothing in every other build - ctrl_channel.h says why the position
      * matters and what is still outside the window. @req MEA-2 */
     ctrl_heaptrace_boot();
+    crash_report_init();   /* @req DEV-21 */
 
 #if PANEL_SIM
     /* The bench target. There is no probe, no pin map and nobody at a console
@@ -681,10 +683,8 @@ void app_main(void)
      * the build after it, so this line names the commit - or says it is a
      * hand build, which is the one that holds. @req OTA-5 */
     const esp_app_desc_t *d = esp_app_get_description();
-    ESP_LOGI(TAG, "image %s, plugin set %s%s", d ? d->version : "?",
-             g_plug_set_id,
-             store_url_dev_build(d ? d->version : "")
-                 ? " - a hand build, holding against the store" : "");
+    ESP_LOGI(TAG, "image %s, plugin set %s%s", d->version, g_plug_set_id,
+             store_url_dev_build(d->version) ? " - a hand build, holding against the store" : "");
 
     /* The density every document is laid out against. Set before the first
      * render, because a view built at the wrong scale is not corrected by a

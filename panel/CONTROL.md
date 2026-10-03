@@ -33,6 +33,7 @@ owns it, not its wire format.
 | `INFO`/`HEALTH`/`MEM` | device identity, heap/LVGL-pool health, and an `lv_mem_monitor()` dump (`DEV-12`) |
 | `HEAPTASKS` | per-task heap usage (`CONFIG_HEAP_TASK_TRACKING` builds only) |
 | `HEAPTRACE` | `tools/heaptrace.py`'s allocation trace (`MEA-2`; `CONFIG_HEAP_TRACING_STANDALONE` builds only) |
+| `CRASH fault\|abort\|overflow\|twdt` | reset the panel on purpose, to prove the fault report (`DEV-21`; `PANEL_CRASH_TEST` builds only, registered through `cap_control`) |
 
 ## Bench only (`panel/main/sim_control.c`, `PANEL_SIM` builds)
 

@@ -161,8 +161,8 @@
    97
   ],
   "panel/main/main.c::app_main": [
-   14,
-   199
+   12,
+   198
   ],
   "panel/main/main.c::lvgl_task": [
    19,
@@ -741,6 +741,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 9024,
+ "measured": 9051,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

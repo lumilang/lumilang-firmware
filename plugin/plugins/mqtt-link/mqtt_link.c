@@ -154,8 +154,9 @@ static char s_health[96];
 static char s_status[MQTT_LINK_ID_MAX + 15];
 /* "disp/" + id + "/up/input" (UI-90), composed with the others. */
 static char s_input[MQTT_LINK_ID_MAX + 14];
-/* One line at a time, both publishes, on the UI task: static, not stack. */
-static char s_line[320];
+/* One line at a time, both publishes, on the UI task: static, not stack. 512: the
+ * health line is ~310 on its own and DEV-21's fault adds up to ~150 (@req DEV-21). */
+static char s_line[512];
 /* Fixed text, then the longest id, target, version, board, display, caps it admits. @req DEV-18 */
 static char s_announce[78 + 31 + 11 + 31 + 11 + 31 + 11 + 79 + 8 + CAP_CONTROL_CAPS_MAX + 1];
 static bool s_bound;

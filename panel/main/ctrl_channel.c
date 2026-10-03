@@ -22,6 +22,7 @@
  */
 /* @req LAB-1 */
 #include "ctrl_channel.h"
+#include "crash_report.h"
 
 #include "app.h"
 #include "board.h"
@@ -913,6 +914,7 @@ bool ctrl_health(char *out, size_t n)
     char ov[96];
     plug_override_summary(ov, sizeof(ov));
     health_append(out, n, &at, ",\"plug_override\":\"%s\"", ov);
+    at += crash_report_health(out + at, n - at);   /* @req DEV-21 */
 
     return snprintf(out + at, n - at, "}") == 1;
 }

@@ -34,6 +34,7 @@
  * None of this belongs in an image a person is asked to trust. It is off
  * unless a build turns it on, which is what the empty default below is for.
  */
+#include "crash_report.h"
 #include "panel.h"
 #include "panel_ota_mqtt.h"
 #include "panel_plug_mqtt.h"
@@ -175,6 +176,7 @@ static bool publish_line(const char *topic, const char *line)
 static void push_say(void *ctx, const char *line) { (void) ctx; publish_line(s_push_up, line); }
 static void plug_say(void *ctx, const char *line) { (void) ctx; publish_line(s_plug_up, line); }
 static bool plug_ask(void *ctx, const char *line) { (void) ctx; return s_connected && publish_line(s_plug_req_up, line); }
+static bool log_say(const char *line) { return publish_line(s_topic, line); }
 
 /* What panel_ota_start() is handed for a trigger fired over MQTT.
  *
@@ -263,6 +265,7 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
          * exists so a person does not have to wait that minute - not so a
          * publish is guaranteed delivery. */
         esp_mqtt_client_subscribe(s_cli, s_ota_topic, 0);
+        crash_report_publish(log_say);   /* @req DEV-21 */
         /* One more filter, and only on an image that asked for it:
          * disp/<id>/dn/ota/+ , which is begin, data and end in one
          * subscription and stays inside the `pattern read disp/%u/dn/#` the
