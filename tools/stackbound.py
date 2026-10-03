@@ -285,11 +285,32 @@ def rom_elf(cfg):
     return Path(d) / cfg["rom_elf"] if d and cfg.get("rom_elf") else None
 
 
+def missing_ci(build):
+    """C and C++ sources compiled for a call graph whose .ci is not there: an
+    object restored from a compiler cache writes none."""
+    db = Path(build) / "compile_commands.json"
+    out = []
+    for e in json.loads(db.read_text()) if db.exists() else []:
+        cmd = e.get("command", "")
+        m = re.search(r" -o (\S+)", cmd)
+        if "-fcallgraph-info" not in cmd or not m or e["file"].endswith((".S", ".s")):
+            continue
+        obj = Path(e["directory"]) / m.group(1)
+        if not obj.with_suffix(".ci").exists():
+            out.append(e["file"])
+    return out
+
+
 def graph(build, elf, objdump, cfg):
     """The build's call graph with the ELFs behind it, or None having said why."""
     frames, calls = load_ci(build)
     if not frames:
         print(f"stackbound: no .ci files under {build} - build it with PANEL_STACK_GRAPH=1")
+        return None
+    missing = missing_ci(build)
+    if missing:
+        print(f"stackbound: {len(missing)} objects have no .ci (first: {missing[0]}) - "
+              "built through a compiler cache? A cache hit writes none")
         return None
     rom = rom_elf(cfg)
     if cfg.get("rom_elf") and not (rom and rom.exists()):

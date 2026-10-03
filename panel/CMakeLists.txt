@@ -27,8 +27,12 @@ endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # @req UI-90. PANEL_STACK_GRAPH=1 has every object write its call graph with
 # each function's stack frame (<obj>.ci), which tools/stackbound.py walks to
-# bound a task's worst-case stack. Code generation is unchanged.
+# bound a task's worst-case stack. Code generation is unchanged. Not through
+# ccache: a cache hit restores the object and never writes its .ci, so a warm
+# cache leaves the graph with holes (project() is a macro, so this shadows the
+# -DCCACHE_ENABLE idf.py passes).
 if(DEFINED ENV{PANEL_STACK_GRAPH})
     idf_build_set_property(COMPILE_OPTIONS "-fcallgraph-info=su" APPEND)
+    set(CCACHE_ENABLE OFF)
 endif()
 project(panel)
