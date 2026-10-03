@@ -10,6 +10,7 @@
  * the panel, which is the only reason a browser simulator is worth having.
  */
 import { run } from "./wasi.js";
+import { initThemePicker, showThemeReport, themeMessage } from "./theme_ui.js";
 
 const $ = (id) => document.getElementById(id);
 const status = $("status");
@@ -148,6 +149,8 @@ async function render() {
      * --state at all, which is a different render from --state {}. */
     const stateText = $("state").value.trim();
     if (stateText) args.push("--state", stateText);
+    const theme = themeMessage();
+    if (theme) args.push("--theme-msg", theme);
 
     const files = new Map([["doc.lumi.json", await bytesFor(doc)]]);
     const t0 = performance.now();
@@ -256,11 +259,13 @@ function report(stdout) {
         .filter(([, v]) => v !== undefined && v !== false && v !== null)
         .map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
     $("log").textContent = lines.join("\n");
+    showThemeReport(p.theme, tags.THEME?.report);
 }
 
 /* ----------------------------------------------------------------- wire --- */
 
 for (const id of ["nav", "tick"]) $(id).onchange = render;
+initThemePicker(render);
 $("state").onchange = render;
 for (const id of ["actual", "inscribed"]) $(id).onchange = () => layout();
 $("png").onclick = () => {

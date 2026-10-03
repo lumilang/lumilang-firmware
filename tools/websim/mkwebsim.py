@@ -24,6 +24,8 @@ else - no server, no worker on the other end, no npm. It contains:
                    one instance of render.wasm; widget.html shows a few.
     sim.js         the page: pick a document, pick a panel, run the module,
                    put the PNG it wrote on the glass.
+    theme_ui.js    its theme picker, over lumilang-theme/ (lumilang-tools'
+                   @lumilang/theme, copied).
     docs.json      what the picker offers, generated from the tree.
     docs/          the documents themselves, copied verbatim.
 
@@ -293,8 +295,11 @@ def main():
     debug = out.parent / f"{out.name}-debug"
     debug.mkdir(parents=True, exist_ok=True)
     shutil.copy2(build_wasm(rebuild=True, debug=True), debug / "render-debug.wasm")
-    for name in ("index.html", "sim.js", "wasi.js", "lumilang-widget.js", "widget.html"):
+    for name in ("index.html", "sim.js", "theme_ui.js", "wasi.js", "lumilang-widget.js", "widget.html"):
         shutil.copy2(HERE / name, out / name)
+    (out / "lumilang-theme").mkdir(exist_ok=True)
+    for name in ("theme.js", "data.js"):   # @lumilang/theme, as a page imports it: no npm (UI-46)
+        shutil.copy2(ROOT / "lumilang-tools" / "packages" / "lumilang-theme" / name, out / "lumilang-theme" / name)
 
     ref32_bytes = None
     if not args.no_ref32:

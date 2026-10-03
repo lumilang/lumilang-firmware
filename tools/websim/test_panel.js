@@ -12,12 +12,14 @@
  * @req HA-1
  * @req HA-2
  * @req UI-61
+ * @req UI-46
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resident } from "./wasi.js";
 import { startPanel, viewport, WILL } from "./panel.js";
+import { checkMessage, derive, toThemeMessage } from "@lumilang/theme";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
@@ -187,6 +189,23 @@ check(!!plainRgb && !!clearedRgb?.equals(plainRgb) && t.take("lumilang/theme").l
 t.send("lumilang/theme", "not json");
 check(JSON.parse(t.take("lumilang/report")[0]?.text ?? "{}").why === "parse" && await panel.frame(33) === null
     && t.take("lumilang/theme").length === 0, "a theme that is not JSON is refused before the renderer sees it");
+
+/* @req UI-46 - the renderer reports what lumilang-theme says it will, for a message lumilang-theme writes and for one it refuses. */
+const panelTheme = (msg) => derive({ direction: "hearth", seed: msg.seed, mode: msg.mode, overrides: msg.colors });
+for (const msg of [toThemeMessage({ seed: "#e0398f", direction: "signal", mode: "light" }),
+    toThemeMessage({ seed: "#03a9f4", mode: "dark", overrides: { bg: "#111111", muted: "#444444" } }),
+    { seed: "blue", mode: "dark", colors: { sky: "#000000", fg: "#fff" }, dir: "lumen" }]) {
+    t.send("lumilang/theme", JSON.stringify(msg));
+    await panel.frame(33);
+    const got = JSON.parse(t.take("lumilang/theme")[0]?.text ?? "{}");
+    const took = checkMessage(msg), want = panelTheme(took);
+    const same = got.theme === want.theme && JSON.stringify(got.walked) === JSON.stringify(want.walked)
+        && JSON.stringify(got.refused) === JSON.stringify(took.refused);
+    check(same, `lumilang-theme predicts the report: ${JSON.stringify(got)} vs ${JSON.stringify({ ...want, tokens: undefined, refused: took.refused })}`);
+}
+t.send("lumilang/theme", "");
+await panel.frame(33);
+t.take("lumilang/theme");
 
 check(boardWill === "offline" && t.will?.leaf === "status" && t.will.payload === boardWill && t.will.qos === 1 && t.will.retain,
     `the transport holds the board's will (${JSON.stringify(t.will)})`);
