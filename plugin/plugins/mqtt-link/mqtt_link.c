@@ -158,7 +158,7 @@ static char s_input[MQTT_LINK_ID_MAX + 14];
  * health line is ~310 on its own and DEV-21's fault adds up to ~150 (@req DEV-21). */
 static char s_line[512];
 /* Fixed text, then the longest id, target, version, board, display, caps it admits. @req DEV-18 */
-static char s_announce[78 + 31 + 11 + 31 + 11 + 31 + 11 + 79 + 8 + CAP_CONTROL_CAPS_MAX + 1];
+static char s_announce[78 + 31 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + CAP_CONTROL_CAPS_MAX + 1];
 static bool s_bound;
 static bool s_connected;
 /* Why the broker last refused this client, until it accepts; survives the
@@ -515,6 +515,14 @@ static void on_reply(const char *line, void *ctx)
     esp_mqtt_client_publish(s_client, s_up, line, 0, 0, 0);
 }
 
+/* The announce, retained at QoS 1: on every connect, and again when the glass turns (DEV-25). */
+static void publish_announce(void)
+{
+    if (s_announce[0]) {
+        cap_mqtt_publish("announce", s_announce, strlen(s_announce), 1, true);
+    }
+}
+
 /* The session is up: subscriptions, then presence, announce first so
  * whoever wakes on `online` finds it retained; enqueued, never published,
  * from inside the client's own event. @req DEV-18 */
@@ -526,9 +534,7 @@ static void on_connected(void)
     s_had_net = true;
     esp_mqtt_client_subscribe(s_client, s_dn, 0);
     subscribe_all();
-    if (s_announce[0]) {
-        cap_mqtt_publish("announce", s_announce, strlen(s_announce), 1, true);
-    }
+    publish_announce();
     claim_send();
     cap_mqtt_publish("status", "online", 6, 1, true);
     /* In the settings sheet, not on the console strip: NET-3 asks who is
@@ -718,8 +724,8 @@ static void health_str(const char *health, const char *key, char *out, size_t n)
 /* UI task only (both read LVGL); `remote` means composed in, not running. @req DEV-18 */
 static void snapshot_announce(void)
 {
-    /* display: 79 at four-digit sizes and the longest shape a board states. */
-    char health[320], fw[32] = "", model[12] = "", board[32], display[80];
+    /* display: 120 at four-digit sizes, the longest shape a board states and its classes (DEV-25). */
+    char health[320], fw[32] = "", model[12] = "", board[32], display[121];
     if (cap_control_health(health, sizeof(health))) {
         health_str(health, "\"version\":\"", fw, sizeof(fw));
         health_str(health, "\"target\":\"", model, sizeof(model));
@@ -954,6 +960,20 @@ static bool wait_for_link(void)
     return false;
 }
 
+/* The glass can turn without a restart (panel_orient_apply_live()), and its
+ * size classes with it: an announce that no longer says what the panel lays
+ * documents out in is sent again, retained, within one health interval.
+ * UI task, as snapshot_announce() must be. @req DEV-25 */
+static void announce_if_turned(void)
+{
+    static char was[sizeof(s_announce)];
+    memcpy(was, s_announce, sizeof(was));
+    snapshot_announce();
+    if (s_connected && strcmp(was, s_announce) != 0) {
+        publish_announce();
+    }
+}
+
 static void tick(void)
 {
     if (s_waiting) {
@@ -962,6 +982,7 @@ static void tick(void)
     }
     publish_health();
     publish_input();
+    announce_if_turned();
 }
 
 /* The provisioned broker; ESP_ERR_NOT_FOUND when there is none. */

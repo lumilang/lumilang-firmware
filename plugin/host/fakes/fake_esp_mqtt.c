@@ -58,7 +58,7 @@ static int  s_publish_count, s_subscribe_count, s_unsubscribe_count;
  * connect publishes several topics, and a test asks for each by name. */
 typedef struct {
     char topic[128];
-    char payload[256];
+    char payload[512];   /* the longest announce, every class in its display, whole (DEV-25) */
     int  qos, retain;
 } pub_t;
 static pub_t s_pub[8];

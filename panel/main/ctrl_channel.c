@@ -1014,14 +1014,17 @@ bool ctrl_display(char *out, size_t n)
     while (in && lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER) {
         in = lv_indev_get_next(in);
     }
+    char classes[64];   /* lumilang_report_t's `classes` @req DEV-25 */
+    if (!lumilang_display_classes(classes, sizeof(classes))) classes[0] = '\0';
     return (size_t) snprintf(out, n,
                  "{\"w\":%d,\"h\":%d,\"dpi\":%d,\"shape\":\"%s\","
-                 "\"touch\":%s,\"color\":\"%s\"}",
+                 "\"touch\":%s,\"color\":\"%s\"%s%s%s}",
                  (int) lv_display_get_horizontal_resolution(d),
                  (int) lv_display_get_vertical_resolution(d),
                  lumilang_dpi(), lumilang_shape(),
                  in ? "true" : "false",
-                 color_name(lv_display_get_color_format(d))) < n;
+                 color_name(lv_display_get_color_format(d)),
+                 classes[0] ? ",\"classes\":\"" : "", classes, classes[0] ? "\"" : "") < n;
 }
 
 const char *ctrl_caps(void)

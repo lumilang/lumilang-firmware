@@ -584,6 +584,10 @@ static void the_classes_a_panel_resolves(void)
         lvmock_free_measured();
         ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_OK, "the probe rendered");
         ok_str(rep.classes, tbl[i].want, tbl[i].want);
+        /* The announce's, before and without a render: the same rule. @req DEV-25 */
+        char announced[64];
+        ok(lumilang_display_classes(announced, sizeof(announced)), "the display's classes are known");
+        ok_str(announced, tbl[i].want, "the announce says what a render resolves");
     }
 
     /* A panel that was told no density is graded against 150 dpi, and that

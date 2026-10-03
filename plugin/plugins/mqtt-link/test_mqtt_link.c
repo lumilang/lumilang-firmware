@@ -52,11 +52,18 @@ bool ctrl_input(char *out, size_t n)
     return says(out, n, "{\"lat50\":38,\"latn\":128}");
 }
 
+static bool s_turned;   /* the glass turned to portrait, live */
+
 bool ctrl_display(char *out, size_t n);
 bool ctrl_display(char *out, size_t n)
 {
-    return says(out, n, "{\"w\":466,\"h\":466,\"dpi\":326,\"shape\":\"round\","
-                        "\"touch\":true,\"color\":\"rgb565\"}");
+    if (s_turned) {
+        return says(out, n, "{\"w\":320,\"h\":480,\"dpi\":165,\"shape\":\"rect\","
+                            "\"touch\":true,\"color\":\"rgb565\",\"classes\":\"regular,portrait\"}");
+    }
+    /* The longest a board's can be: four-digit sizes, round, every class it can be in at once. @req DEV-25 */
+    return says(out, n, "{\"w\":4096,\"h\":4096,\"dpi\":600,\"shape\":\"round\","
+                        "\"touch\":false,\"color\":\"rgb565\",\"classes\":\"round,regular,wide,landscape\"}");
 }
 
 bool ctrl_board(char *out, size_t n);
@@ -138,8 +145,9 @@ static void presence_published(void)
     hp_eq_str(or_none(fake_mqtt_published(ANNC, &qos, &retain)),
               "{\"v\":1,\"id\":\"" ID "\",\"model\":\"host\",\"board\":\"dis03024h\","
               "\"fw\":\"1.2.3+abcd.ef01\",\"lumilang\":1,\"remote\":false,\"brightness\":false,"
-              "\"display\":{\"w\":466,\"h\":466,\"dpi\":326,\"shape\":\"round\","
-              "\"touch\":true,\"color\":\"rgb565\"},\"caps\":[\"image\",\"theme\"]}",
+              "\"display\":{\"w\":4096,\"h\":4096,\"dpi\":600,\"shape\":\"round\","
+              "\"touch\":false,\"color\":\"rgb565\",\"classes\":\"round,regular,wide,landscape\"},"
+              "\"caps\":[\"image\",\"theme\"]}",
               "the announce: id, chip, board, version, glass, caps, no lumilang-remote in this set");
     hp_check(qos == 1 && retain, "retained at QoS 1 (was qos %d retain %d)", qos, retain);
     hp_eq_str(fake_mqtt_last_publish_topic(), STAT, "then the status");
@@ -151,6 +159,8 @@ static void presence_published(void)
 /* DEV-12's sample carries whatever ctrl_health() says - the stand-in above
  * here, ctrl_channel.c's line on a board - and UI-90's touch figures go
  * beside it, on their own retained topic. */
+static void announce_follows_the_glass(void);
+
 static void health_published(void)
 {
     int before = fake_mqtt_publish_count(), qos, retain;
@@ -165,6 +175,30 @@ static void health_published(void)
              !strcmp(fake_mqtt_last_publish_payload(), "{\"lat50\":38,\"latn\":128}"),
              "retained, and the panel's touch line (payload was: %s)",
              fake_mqtt_last_publish_payload());
+    announce_follows_the_glass();   /* the next ticks: a turned glass is announced again */
+}
+
+/* The glass turned live: the next health tick announces its new classes,
+ * retained; an unchanged glass is not announced again. @req DEV-25 */
+static void announce_follows_the_glass(void)
+{
+    int qos, retain, before = fake_mqtt_publish_count();
+    s_turned = true;
+    hp_advance_ms(60000);
+    hp_tick();
+    hp_eq_int(fake_mqtt_publish_count(), before + 3, "health, input and the announce again");
+    const char *annc = fake_mqtt_published(ANNC, &qos, &retain);
+    hp_check(annc && strstr(annc, "\"classes\":\"regular,portrait\""), "with the classes it lays out in now (was: %s)",
+             or_none(annc));
+    hp_check(qos == 1 && retain, "retained at QoS 1, as on a connect");
+    before = fake_mqtt_publish_count();
+    hp_advance_ms(60000);
+    hp_tick();
+    hp_eq_int(fake_mqtt_publish_count(), before + 2, "nothing turned since: health and input only");
+    s_turned = false;
+    hp_advance_ms(60000);
+    hp_tick();
+    hp_eq_int(fake_mqtt_publish_count(), before + 5, "turned back: announced back");
 }
 
 /* Presence follows the session: online again on every reconnect, and
