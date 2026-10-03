@@ -62,7 +62,9 @@ CORPUS = [
 WARN = ["-Wall", "-Wextra", "-Werror"]
 # LeakSanitizer at exit, and a counting allocator in between: a refused
 # document must hand back every byte it took (CAP-6).
+# AddressSanitizer and UBSan over the parser: no out-of-bounds access or use after free. @req DEV-23
 SANITIZE = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+# LeakSanitizer and the counting allocator: every parse hands back what it took. @req DEV-22
 WRAP = ["-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free"]
 
 

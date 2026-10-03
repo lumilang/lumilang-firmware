@@ -77,6 +77,8 @@ TRUNCATE_SAMPLE = [d for d in REAL_DOCS if d.name == "layers.lumi.json"][:1] \
     or REAL_DOCS[:1]
 
 DEFAULT_RUNS = 3_000_000
+# Untrusted documents cannot crash the parser. @req DEV-21
+# Nor make it touch memory it does not own. @req DEV-23
 SANITIZE_FLAGS = ["-fsanitize=fuzzer,address,undefined",
                   "-fno-sanitize-recover=undefined"]
 WARN = ["-Wall", "-Wextra"]
