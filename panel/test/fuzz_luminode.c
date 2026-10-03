@@ -66,6 +66,9 @@ static void walk(const luminode_doc_t *d, uint16_t h)
         }
     }
     luminode_len(d, h);
+    uint16_t px, py;
+    for (unsigned k = 0, pairs = luminode_packed(d, h) ? luminode_packed_len(d, h) : 0; k < pairs; k++)
+        luminode_packed_pair(d, h, k, &px, &py);
 
     for (uint16_t k = luminode_first(d, h); k; k = luminode_next(d, k)) {
         if (++g_visits > MAX_WALK_VISITS) abort();
@@ -73,13 +76,40 @@ static void walk(const luminode_doc_t *d, uint16_t h)
     }
 }
 
+/* Room for any written document: LUMINODE_MAX_NODES nodes of a few bytes each, and the pool. */
+#define WRITTEN_MAX (1u << 21)
+typedef struct { char *p; size_t n; } text_t;
+
+static bool keep(void *ctx, const char *p, size_t n)
+{
+    text_t *t = ctx;
+    if (n > WRITTEN_MAX - t->n) return false;
+    memcpy(t->p + t->n, p, n);
+    t->n += n;
+    return true;
+}
+
+/* A written document, parsed again, writes the same text. */
+static void writes_back_the_same(const luminode_doc_t *doc)
+{
+    static char a[WRITTEN_MAX], b[WRITTEN_MAX];
+    text_t once = { a, 0 }, twice = { b, 0 };
+    luminode_err_t err;
+    if (!luminode_write(doc, keep, &once)) abort();
+    luminode_doc_t *back = luminode_parse(a, once.n, &err);
+    if (!back || !luminode_write(back, keep, &twice) || once.n != twice.n || memcmp(a, b, once.n)) abort();
+    luminode_free(back);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     g_visits = 0;
+    luminode_pack_points = true;   /* as the panel parses: `points` coordinates are held and packed while read */
     luminode_err_t err;
     luminode_doc_t *doc = luminode_parse((const char *) data, size, &err);
     if (doc) {
         walk(doc, luminode_root(doc));
+        writes_back_the_same(doc);
         luminode_free(doc);
     }
     return 0;

@@ -1496,6 +1496,15 @@ static void wide_fold(void)
     luminode_free(folded);
 }
 
+/* `n` bytes of `text` parsed as the panel parses them, `points` packed. */
+static luminode_doc_t *parse_packed(const char *text, size_t n)
+{
+    luminode_pack_points = true;
+    luminode_doc_t *d = luminode_parse(text, n, NULL);
+    luminode_pack_points = false;
+    return d;
+}
+
 /* What a packed document must look like: `pairs` packed (0: left as it was), the member after `points` still reached. */
 static void packed_shape(const char *doc, const luminode_doc_t *plain, const luminode_doc_t *d, unsigned pairs)
 {
@@ -1504,9 +1513,13 @@ static void packed_shape(const char *doc, const luminode_doc_t *plain, const lum
     const char *sp = id ? luminode_span(d, id, &len) : NULL;
     ok(!pts || luminode_packed(d, pts) == (pairs > 0), "%s: packed as expected", doc);
     if (!pairs) {
-        ok(d->n == plain->n, "%s: an unpacked document is the same size", doc);
+        ok(d->n == plain->n && d->text_len == plain->text_len, "%s: an unpacked document is the same size, pool too", doc);
         return;
     }
+    luminode_doc_t *rest = doc_of("{\"id\":\"x\"}");
+    ok(rest && d->text_len == rest->text_len, "%s: no coordinate's text reached the pool (%u B, %u without points)", doc,
+       d->text_len, rest ? rest->text_len : 0u);
+    luminode_free(rest);
     ok((unsigned) (plain->n - d->n) == 2u * pairs && luminode_first(d, pts) == 0, "%s: the nodes it leaves", doc);
     ok(luminode_packed_len(d, pts) == pairs && sp && len == 1 && sp[0] == 'x', "%s: its length, and the member after it", doc);
 }
@@ -1517,19 +1530,19 @@ static void packed_case(const char *doc, unsigned pairs, bool first)
     luminode_err_t err;
     luminode_pack_points = false;
     luminode_doc_t *plain = luminode_parse(doc, strlen(doc), &err);
-    luminode_pack_points = true;
-    luminode_doc_t *d = luminode_parse(doc, strlen(doc), &err), *back = NULL;
+    luminode_doc_t *d = parse_packed(doc, strlen(doc)), *back = NULL;
     grow_t g = { 0 }, again = { 0 };
-    luminode_pack_points = false;
     ok(plain && d, "%s parses both ways", doc);
     if (plain && d) {
         packed_shape(doc, plain, d, pairs);
         luminode_write(d, grow_sink, &g);
-        luminode_pack_points = true;
-        back = luminode_parse(g.p, g.n, &err);
-        luminode_pack_points = false;
+        back = parse_packed(g.p, g.n);
         if (back) luminode_write(back, grow_sink, &again);
         ok(again.p && !strcmp(g.p, again.p), "%s written back writes the same: %s", doc, g.p);
+        grow_t was = { 0 };
+        luminode_write(plain, grow_sink, &was);
+        ok(pairs || (was.p && !strcmp(g.p, was.p)), "%s: unpacked, every number keeps the text it was read as: %s", doc, g.p);
+        free(was.p);
         uint16_t x = 0, y = 0;
         if (first) luminode_packed_pair(d, luminode_get(d, luminode_root(d), LUMIK_POINTS), 2, &x, &y);
         ok(!first || (x == 1250 && y == 3333 && strstr(g.p, "[12.50,33.33],[7,0.10]")), "two decimals when it has any, pair 2: %s", g.p);
@@ -1538,6 +1551,20 @@ static void packed_case(const char *doc, unsigned pairs, bool first)
     free(again.p);
     luminode_free(back);
     luminode_free(plain);
+    luminode_free(d);
+}
+
+/* An item of an unpacked `points` holding a packed `points` of its own: the inner data nodes are not pending numbers
+ * (x 55.00 is the payload layout of one), so the outer array's close leaves them as they were. */
+static void nested_packed_is_not_pending(void)
+{
+    static const char *const doc = "{\"points\":[[{\"points\":[[55,7],[55.5,0.5]]},1.5]]}";
+    grow_t g = { 0 };
+    luminode_doc_t *d = parse_packed(doc, strlen(doc));
+    if (d) luminode_write(d, grow_sink, &g);
+    ok(g.p && strstr(g.p, "[[55,7],[55.50,0.50]]") && strstr(g.p, ",1.5]"), "a packed inner points survives its outer array's close: %s",
+       g.p);
+    free(g.p);
     luminode_free(d);
 }
 
@@ -1555,14 +1582,18 @@ static void packed_points(void)
     packed_case("{\"points\":[[0,0],[{\"expr\":\"a\"},1]],\"id\":\"x\"}", 0, false); /* an expression */
     packed_case("{\"points\":[],\"id\":\"x\"}", 0, false);
     packed_case("{\"hit\":{\"shape\":\"poly\",\"points\":[[0,0],[10,10],[0,10]]},\"id\":\"x\"}", 0, false);
+    /* decimals read as coordinates, then the array does not pack: one and two decimals come back as written */
+    packed_case("{\"points\":[[12.5,0.05],[100.0,0.10],[1,2,3]],\"id\":\"x\"}", 0, false);
+    packed_case("{\"points\":[[1.5,2.25],[{\"expr\":\"a\"},1]],\"id\":\"x\"}", 0, false);
+    packed_case("{\"points\":[[1.5,2.25],[101,0.5]],\"id\":\"x\"}", 0, false);
+    packed_case("{\"hit\":{\"shape\":\"poly\",\"points\":[[0.5,0],[10.25,10],[0,10]]},\"id\":\"x\"}", 0, false);
+    nested_packed_is_not_pending();
+    packed_case("{\"n\":1.5,\"points\":[[1.5,0.5],[1.5,0.5],[1,2,3]],\"id\":\"x\"}", 0, false);   /* text shared with a number before */
 
     /* many pairs, so the data nodes cross a node chunk */
     unsigned many = 2 * LUMINODE_NODE_CHUNK;
     char *big = pairs_doc(many, ",\"id\":\"x\"");
-    luminode_err_t err;
-    luminode_pack_points = true;
-    luminode_doc_t *d = luminode_parse(big, strlen(big), &err);
-    luminode_pack_points = false;
+    luminode_doc_t *d = parse_packed(big, strlen(big));
     uint16_t pts = d ? luminode_get(d, luminode_root(d), LUMIK_POINTS) : 0, x = 0, y = 0;
     if (pts) luminode_packed_pair(d, pts, many - 1, &x, &y);
     ok(pts && luminode_packed_len(d, pts) == many && x == (many - 1) % 100 * 100 && y == (99 - (many - 1) % 100) * 100
@@ -1573,13 +1604,51 @@ static void packed_points(void)
     /* pairs that end the document fill two chunks as nodes and one packed, so the second is given back */
     unsigned fewer = LUMINODE_NODE_CHUNK / 2;
     big = pairs_doc(fewer, "");
-    luminode_pack_points = true;
-    d = luminode_parse(big, strlen(big), &err);
-    luminode_pack_points = false;
+    d = parse_packed(big, strlen(big));
     ok(d && d->n == 3u + fewer && d->node_chunks == 1u, "a packed array that ends the document leaves one chunk: %u nodes, %u chunks",
        d ? d->n : 0u, d ? d->node_chunks : 0u);
     luminode_free(d);
     free(big);
+}
+
+/* Memory short at every point of a parse whose coordinates are written to the pool only when their array closes
+ * unpacked: each budget either parses to the same document or refuses with every byte given back. The pool's first
+ * block is taken there, so some budget refuses inside that write. @req DEV-21 @req DEV-22 */
+static void pending_numbers_short_of_memory(void)
+{
+    start("pending numbers short of memory");
+    static const char doc[] = "{\"points\":[[0.01,0.02],[0.03,0.04],[0.05,0.06],[0.07,0.08],[1.5,2.5],[1,2,3]]}";
+    luminode_err_t err;
+    luminode_doc_t *want = luminode_parse(doc, sizeof doc - 1, &err);
+    grow_t w = { 0 };
+    if (want) luminode_write(want, grow_sink, &w);
+    size_t (*real)(void) = luminode_heap_free;
+    luminode_heap_free = fake_heap;
+    luminode_pack_points = true;
+    int refused = 0, parsed = 0;
+    for (size_t room = 0; room < 16384 && !parsed; room += 16) {
+        long before = s_live;
+        s_heap = LUMINODE_HEAP_RESERVE + (size_t) s_live + room;
+        luminode_doc_t *d = luminode_parse(doc, sizeof doc - 1, &err);
+        if (d) {
+            grow_t g = { 0 };
+            luminode_write(d, grow_sink, &g);
+            ok(w.p && g.p && !strcmp(w.p, g.p), "%zu B above the reserve: the same document: %s", room, g.p);
+            free(g.p);
+            parsed = 1;
+        } else {
+            refused++;
+            ok(err == LUMINODE_E_NOMEM && s_live == before, "%zu B above the reserve: refused (%s), %ld B kept", room,
+               luminode_strerror(err), s_live - before);
+        }
+        luminode_free(d);
+    }
+    luminode_pack_points = false;
+    luminode_heap_free = real;
+    s_heap = SIZE_MAX;
+    ok(want && refused && parsed, "refused %d times, then parsed", refused);
+    free(w.p);
+    luminode_free(want);
 }
 
 /* lumiv_dbl() reads a number's span in place, so every one the parser admits must end in a NUL in the pool. */
@@ -1626,6 +1695,7 @@ int main(int argc, char **argv)
     wide_values();
     wide_edges();
     packed_points();
+    pending_numbers_short_of_memory();
     long_numbers();
 
     for (int i = 1; i < argc; i++) {
