@@ -905,6 +905,7 @@ lv_event_t *lv_mock_event(lv_obj_t *target, void *user_data, lv_event_code_t cod
     ev = (struct lv_event_t) { target, user_data, NULL, code, NULL };
     return &ev;
 }
+void lv_obj_set_ext_click_area(lv_obj_t *o, int32_t size) { (void) o; (void) size; }
 void *lv_event_get_param(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->param : NULL; }
 bool lv_mock_hit_test(lv_obj_t *o, int32_t x, int32_t y)
 {

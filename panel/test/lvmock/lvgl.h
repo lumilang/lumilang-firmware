@@ -597,6 +597,7 @@ typedef struct { const lv_point_t *point; bool res; } lv_hit_test_info_t;
 void *lv_event_get_param(lv_event_t *e);
 /* Test-only: whether (x, y) is on `o` as LVGL's lv_obj_hit_test() would answer it. */
 bool lv_mock_hit_test(lv_obj_t *o, int32_t x, int32_t y);
+void lv_obj_set_ext_click_area(lv_obj_t *o, int32_t size);   /* @req UI-88 - a polygon's pad ring joins the click area; the mock keeps no click area */
 typedef enum { LV_TEXT_FLAG_NONE = 0 } lv_text_flag_t;
 void lv_text_get_size(lv_point_t *size_res, const char *text, const lv_font_t *font, int32_t letter_space,
                       int32_t line_space, int32_t max_width, lv_text_flag_t flag);
