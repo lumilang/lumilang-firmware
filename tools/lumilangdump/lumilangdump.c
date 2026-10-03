@@ -74,7 +74,6 @@ static void extra_fields(lv_obj_t *obj, const lv_area_t *a, const char *text, lv
         fprintf(out, ",\"grab\":[%d,%d,%d,%d]", (int) a->x1 - (int) pad, (int) a->y1 - (int) pad,
                 (int) lv_area_get_width(a) + 2 * (int) pad, (int) lv_area_get_height(a) + 2 * (int) pad);
     }
-    lumilang_node_hit_json(obj, out);
     /* A transformed widget is drawn through one ARGB layer allocated whole: its box and 5 px a side (#1173). */
     if (lv_obj_get_layer_type(obj) == LV_LAYER_TYPE_TRANSFORM)
         fprintf(out, ",\"layer_bytes\":%d", ((int) lv_area_get_width(a) + 10) * ((int) lv_area_get_height(a) + 10) * 4);

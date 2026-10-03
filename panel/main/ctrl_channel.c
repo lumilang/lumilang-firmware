@@ -153,11 +153,14 @@ static void ctrl_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     } else {
         data->state = LV_INDEV_STATE_RELEASED;
     }
-    if (g_board_pointer.pressed) {
-        data->point.x = g_board_pointer.x;
-        data->point.y = g_board_pointer.y;
-        data->state = LV_INDEV_STATE_PRESSED;
+    /* The release read after the channel's press is at its last point, not the real finger's: a drag reads it (UI-57). */
+    static bool s_ours;
+    bool ours = g_board_pointer.pressed;
+    if (ours || (s_ours && data->state == LV_INDEV_STATE_RELEASED)) {
+        data->point = (lv_point_t) { g_board_pointer.x, g_board_pointer.y };
+        data->state = ours ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     }
+    s_ours = ours;
 }
 
 /* How long a TAP holds the pointer down. LVGL samples the input device on its

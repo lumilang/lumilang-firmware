@@ -57,7 +57,7 @@ static drag_axis_t knob(void)
 static double turned(const drag_axis_t *a, double deg, double turn)
 {
     double v = drag_from_frac(a, deg / drag_sweep(a));
-    return drag_angle_step(a, false, false, 50, v, 0, drag_frac(a, turn));
+    return drag_written(a, false, drag_angle_step(a, false, false, 50, v, 0, drag_frac(a, turn)));
 }
 
 static void polar(void)
@@ -87,20 +87,53 @@ static void polar(void)
     near(drag_land(&ccw, 135), 30, "counter_clockwise puts max at min_angle");
 }
 
-static void relative(void)
+/* A relative part's value after moves of `deltas` from `v`, as drag_track() steps it: a running value, kept in range when written. */
+static double moved(const drag_axis_t *a, double v, const double *deltas, int n)
+{
+    for (int i = 0; i < n; i++) v = drag_relative(a, v, deltas[i]);
+    return drag_written(a, true, v);
+}
+
+/* A cyclic full-turn ring, 0-360 in steps of `step`. */
+static drag_axis_t spinner(double step)
 {
     drag_axis_t spin = axis(DRAG_ANGLE, 0, 360);
     spin.wrap = true;
-    spin.step = 45;
-    near(drag_relative(&spin, 350, drag_turn(350, 20)), 20, "a ring spun past 360 wraps to 20");
+    spin.step = step;
+    return spin;
+}
+
+static void relative(void)
+{
+    drag_axis_t spin = spinner(45);
+    near(moved(&spin, 350, (double[]) { drag_turn(350, 20) }, 1), 20, "a ring spun past 360 wraps to 20");
     near(drag_turn(350, 20), 30, "the short turn from 350 to 20 is +30");
     near(drag_turn(20, 350), -30, "and back is -30");
     drag_axis_t k = knob();
-    near(drag_relative(&k, 23, 135), 30, "a relative knob moves its range per its 270 degrees, clamped");
+    near(moved(&k, 23, (double[]) { 135 }, 1), 30, "a relative knob moves its range per its 270 degrees, clamped");
     drag_axis_t jog = axis(DRAG_ANGLE, 0, 100);
-    near(drag_relative(&jog, drag_relative(&jog, 0, 90), 90), 50, "without wrap, turns accumulate: two quarters are half");
+    near(moved(&jog, 0, (double[]) { 90, 90 }, 2), 50, "without wrap, turns accumulate: two quarters are half");
     drag_axis_t vol = axis(DRAG_X, 0, 100);
-    near(drag_relative(&vol, 40, 10), 50, "a relative slider moves by the finger's travel");
+    near(moved(&vol, 40, (double[]) { 10 }, 1), 50, "a relative slider moves by the finger's travel");
+    /* The excavator's boom: -10..60 over 70 degrees, turned 40 past max and back 15 in one stroke. */
+    drag_axis_t boom = axis(DRAG_ANGLE, -10, 60);
+    boom.max_angle = 70;
+    double past[] = { 10, 10, 10, 10, 10, 10, 10, 10, -5, -5, -5 };
+    near(moved(&boom, 40, past, 8), 60, "a relative knob turned past its end stays there");
+    near(moved(&boom, 40, past, 11), 60, "and a finger coming back 15 of the 60 degrees it ran on is still past it: no value moves");
+    near(moved(&boom, 40, (double[]) { 60, -50 }, 2), 50, "back across the end, the value moves only by the turn after it: 40 + 60 - 50");
+    near(moved(&vol, 40, (double[]) { 80, -30 }, 2), 90, "a relative slider run 20 past max and back 30 is at 90, the finger's place");
+    near(moved(&vol, 40, (double[]) { -70, 20 }, 2), 0, "and run 30 below min and back 20, still at min");
+    spin.step = 0;
+    near(moved(&spin, 350, (double[]) { 30, -40 }, 2), 340, "a cyclic part has no end to run past: it wraps both ways");
+    drag_axis_t abs = knob();
+    double v = drag_from_frac(&abs, 260.0 / 270);   /* 10 degrees short of the max end */
+    v = drag_angle_step(&abs, false, false, 50, v, 0, drag_frac(&abs, 30));
+    near(drag_written(&abs, false, v), 30, "an absolute knob turned 20 degrees into its gap stays at max");
+    v = drag_angle_step(&abs, false, false, 50, v, 0, drag_frac(&abs, -10));
+    near(drag_written(&abs, false, v), 30, "and coming back 10 degrees, still in the gap, stays there");
+    v = drag_angle_step(&abs, false, false, 50, v, 0, drag_frac(&abs, -27));
+    near(drag_written(&abs, false, v), 30 - 14.0 * 17 / 270, "out of the gap it follows the finger again, from the end");
 }
 
 #define PI 3.14159265358979323846
@@ -153,7 +186,8 @@ static void run(const drag_axis_t *a, bool relative, geom_t g, int n, double val
     double r, ang;
     read_at(g, 0, &r, &ang);
     double prev = ang, py_prev = g.cy + path[0].dy;
-    val[0] = value = drag_angle_step(a, relative, true, r, value, ang, 0);   /* the press: an absolute knob lands */
+    value = drag_angle_step(a, relative, true, r, value, ang, 0);   /* the press: an absolute knob lands */
+    val[0] = drag_written(a, relative, value);
     bool dead = r < a->min_radius;
     for (int s = 1; s < n; s++) {
         read_at(g, s, &r, &ang);
@@ -163,7 +197,7 @@ static void run(const drag_axis_t *a, bool relative, geom_t g, int n, double val
         dead = r < a->min_radius;
         prev = ang;
         py_prev = py;
-        val[s] = value;
+        val[s] = drag_written(a, relative, value);
     }
 }
 
@@ -232,11 +266,11 @@ static void zones(void)
          "an absolute knob leaving the centre lands on the finger");
     drag_axis_t free = axis(DRAG_ANGLE, 0, 100);
     free.travel = 270;
-    near(drag_relative(&free, 0, 135), 50, "a relative angle with no range of its own moves its whole range in 270 degrees");
+    near(moved(&free, 0, (double[]) { 135 }, 1), 50, "a relative angle with no range of its own moves its whole range in 270 degrees");
     drag_axis_t fader = axis(DRAG_Y, -60, 10);
     fader.travel = 250;   /* 40 mm over a 16 mm box: 250% of it */
-    near(drag_relative(&fader, -60, 125), -25, "`travel` maps its finger distance onto the range whatever the box's size");
-    near(drag_relative(&fader, -60, 400), 10, "and past the node's edge the finger still drives it, to max");
+    near(moved(&fader, -60, (double[]) { 125 }, 1), -25, "`travel` maps its finger distance onto the range whatever the box's size");
+    near(moved(&fader, -60, (double[]) { 400 }, 1), 10, "and past the node's edge the finger still drives it, to max");
     near(drag_dead_default(50, 5), 12.5, "the default dead zone is a quarter of the outer radius");
     near(drag_dead_default(50, 20), 20, "or 3 mm where that is larger");
 }
@@ -283,9 +317,7 @@ static void snapping(void)
     near(drag_snap(&k, 22.3), 22.5, "22.3 snaps to 22.5");
     near(drag_snap(&k, 22.2), 22.0, "22.2 snaps to 22");
     near(drag_snap(&k, 30.4), 30, "a snap never leaves the range");
-    drag_axis_t spin = axis(DRAG_ANGLE, 0, 360);
-    spin.wrap = true;
-    spin.step = 45;
+    drag_axis_t spin = spinner(45);
     near(drag_snap(&spin, 350), 0, "a wrapping ring snaps 350 to 0, not 360");
     near(drag_ease_target(&spin, 350, 0), 360, "and eases there forwards, the short way");
     near(drag_snap(&spin, 20), 0, "20 snaps back to 0");

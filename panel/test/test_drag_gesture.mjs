@@ -285,9 +285,13 @@ async function relKnob() {
   const seen = [[at(270), 1], [at(300), 1], [at(330), 1], [`${Math.round(cx + 3)},${Math.round(cy)}`, 1], [at(150), 1], [at(180), 1], [at(180), 0]]
     .map(([pt, down]) => p.frame(50, `${pt},${down}`));
   const txt = seen.map((f) => f.w.sp_txt.text);
-  check(txt[1] === "20" && txt[2] === "21.5", `a relative knob moves by the angle turned, not to the finger (${txt.slice(0, 3)})`);
-  check(txt[3] === "21.5" && txt[4] === "21.5", `it holds in the dead zone and leaves it on the far side with no jump (${txt.slice(2, 5)})`);
-  check(txt[5] === "23" && seen[6].fev.length === 1 && seen[6].fev[0].value === 23, `then it moves by the turn alone (${txt[5]}, ${JSON.stringify(seen[6].fev)})`);
+  check(txt[1] === "21.5" && txt[2] === "23", `a relative knob moves by the angle turned since the press, not to the finger (${txt.slice(0, 3)})`);
+  check(txt[3] === "23" && txt[4] === "23", `it holds in the dead zone and leaves it on the far side with no jump (${txt.slice(2, 5)})`);
+  const through = [[at(0), 1], [`${Math.round(cx + 10)},${Math.round(cy)}`, 1], [at(180), 1], [at(200), 1], [at(200), 0]]
+    .map(([pt, down]) => p.frame(50, `${pt},${down}`));
+  check(through[4].fev.length === 1 && through[4].fev[0].value === 25.5,
+    `a press that crosses the dead zone before the drag takes it moves by the 20 degrees after it, not from the press (${JSON.stringify(through[4].fev)}, want 25.5)`);
+  check(txt[5] === "24.5" && seen[6].fev.length === 1 && seen[6].fev[0].value === 24.5, `then it moves by the turn alone (${txt[5]}, ${JSON.stringify(seen[6].fev)})`);
 }
 
 /* A finger leaves a relative knob and the touch stays its own: beside it, height moves it, either side (#1268). */
@@ -332,8 +336,52 @@ async function travel() {
   check(tapped.length === 0, `a tap on a relative fader moves nothing and reports nothing (${JSON.stringify(tapped)})`);
   [10, 22, 140].forEach((x) => p.frame(50, `${t.x + x},${y},1`));
   const end = p.frame(50, `${t.x + 140},${y},0`).fev;
-  const want = 10 + Math.round(118 * 100 / 237);
+  const want = 10 + Math.round(130 * 100 / 237);   /* from the press, the slop's travel too */
   check(end.length === 1 && Math.abs(end[0].value - want) <= 1, `40 mm of travel is the whole range, past the node's edge (${JSON.stringify(end)}, want ${want})`);
+}
+
+/* A relative fader 200 px wide, 0-100, at `v`: a stroke of samples at px from its left edge, the last one the release; what drag_end reports. */
+async function relStroke(v, xs, extra = {}) {
+  const p = await panel(doc({ type: "col", padding: 20, children: [
+    { type: "box", id: "trk", width: 200, height: 40, padding: 0, on: { drag_end: "v.set" },
+      drag: { mode: "relative", x: { set: "v", min: 0, max: 100 }, ...extra } }] }));
+  p.setState({ v });
+  const t = p.frame(1000, null, false).w.trk;
+  xs.slice(0, -1).forEach((x) => p.frame(50, `${t.x + x},${t.y + 20},1`));
+  const end = p.frame(50, `${t.x + xs.at(-1)},${t.y + 20},0`).fev;
+  return end.length === 1 ? end[0].value : NaN;
+}
+
+/* The finger owns the value from the press to the release: the slop's travel counts, an end overrun is
+ * come back across, and the release sample is read. @req UI-57 */
+async function wholeStroke() {
+  const near = (got, want) => Math.abs(got - want) <= 0.6;
+  let got = await relStroke(20, [40, 44, 48, 52, 56, 60, 80, 100, 100]);
+  check(near(got, 50), `a relative fader with the default 2 mm slop moves by the whole 60 px from the press, slop included (${got}, want 50)`);
+  got = await relStroke(40, [40, 60, 120, 200, 140, 140]);
+  check(near(got, 90), `run 40 px past max and back 60 in one stroke, it is 20 px short of max, as the finger (${got}, want 90)`);
+  got = await relStroke(40, [40, 60, 120, 200, 180, 180]);
+  check(near(got, 100), `and back only 20 of the 40 it overran, still at max (${got}, want 100)`);
+  got = await relStroke(20, [40, 60, 180]);
+  check(near(got, 90), `a flick whose last 120 px are in the release sample alone moves all 140 (${got}, want 90)`);
+  const p = await panel(doc({ type: "col", padding: 20, children: [SLIDER()] }));
+  p.setState({ vol: 10 });
+  const box = p.frame(1000, null, false).w.vol;
+  const y = Math.round(box.y + box.h / 2), x = (pct) => Math.round(box.x + (box.w - 1) * pct / 100);
+  p.frame(50, `${x(20)},${y},1`);
+  p.frame(50, `${x(30)},${y},1`);
+  const abs = p.frame(50, `${x(90)},${y},0`).fev;
+  check(abs.length === 1 && Math.abs(abs[0].value - 90) <= 1, `an absolute slider released at 90% after a move to 30% reports 90 (${JSON.stringify(abs)})`);
+}
+
+/* A drag node's hit shape is in render.wasm's dump, so a checker grades its overlap by the shape, not the box (UI-88). */
+async function shapedDump() {
+  const p = await panel(doc({ type: "col", padding: 20, children: [
+    { type: "box", id: "h", width: 120, height: 120, padding: 0, hit: { shape: "poly", points: [[0, 0], [30, 0], [0, 30]] },
+      drag: { mode: "relative", angle: { set: "a", min: 0, max: 90 } }, on: { drag_end: "a.set" } }] }));
+  const h = p.frame(1000, null, false).w.h;
+  check(h.drag === true && h.hit?.length === 1 && h.hit[0].poly?.length === 6 && Math.max(...h.hit[0].poly) === 3000,
+    `a shaped drag node's @@W row carries its hit pieces (${JSON.stringify(h.hit)})`);
 }
 
 async function ring() {
@@ -361,7 +409,7 @@ async function ring() {
   const taps = out.flatMap((f) => f.fev);
   check(taps.length === 0, `a spin is not a tap on the child it started on (${JSON.stringify(taps)})`);
   const angOf = (w) => (Math.atan2(w.y + w.h / 2 - cy, w.x + w.w / 2 - cx) * 180 / Math.PI + 360) % 360;
-  check(Math.abs(angOf(mid) - 90) < 4, `past the slop at 10 degrees the ring turns with the finger (app_0 at ${angOf(mid).toFixed(1)}, want 90)`);
+  check(Math.abs(angOf(mid) - 100) < 4, `past the slop at 10 degrees the ring turns with the finger, from the press (app_0 at ${angOf(mid).toFixed(1)}, want 100)`);
   const ang = angOf(settled);
   check(Math.abs(ang - 90) < 3, `released, the ring snaps to the 90-degree step (app_0 at ${ang.toFixed(1)})`);
   const again = `${Math.round(settled.x + settled.w / 2)},${Math.round(settled.y + settled.h / 2)}`;
@@ -454,16 +502,16 @@ async function owner() {
     return out.flatMap((f) => f.fev.map((r) => (r.value === undefined ? r.verb : `${r.verb}=${r.value}`))).join(" ");
   };
   const is = (got, want, what) => check(got === want, `${what} (${got || "nothing"}; want ${want})`);
-  is(press(w.rel, 25, 75, 0, 0, 12), "cover.set=52", "a relative drag still moving at the hold time is the drag's: no hold");
+  is(press(w.rel, 25, 75, 0, 0, 12), "cover.set=60", "a relative drag still moving at the hold time is the drag's: no hold");
   is(press(w.abs, 25, 75, 0, 0, 12), "cover.set=75", "an absolute drag still moving at the hold time is the drag's: no hold");
-  is(press(w.rel, 75, 25, 0, 0), "cover.set=15", "a fast relative drag reports its set alone");
-  is(press(w.rel, 25, 75, 0, 700), "cover.set=52", "a drag held still past the hold time stays the drag's: no hold");
+  is(press(w.rel, 75, 25, 0, 0), "cover.set=11", "a fast relative drag reports its set alone");
+  is(press(w.rel, 25, 75, 0, 700), "cover.set=61", "a drag held still past the hold time stays the drag's: no hold");
   is(press(w.abs, 25, 75, 0, 700), "cover.set=75", "an absolute drag held still past the hold time reports its set alone");
   is(press(w.abs, 25, 25, 900, 0), "cover.toggle", "a hold on an absolute drag is the hold alone: no below-slop set");
   is(press(w.abs, 40, 40, 0, 0), "cover.set=40", "and the tap after it sets the slider again");
   is(press(w.rel, 25, 25, 900, 0), "cover.toggle", "a hold on a relative drag is the hold alone");
   is(press(w.rel, 25, 75, 600, 0), "cover.toggle", "a hold that fired below the slop keeps the press: the travel after it reports nothing");
-  is(press(w.rel, 75, 25, 0, 0), "cover.set=15", "and moved nothing: the next drag starts from the same value");
+  is(press(w.rel, 75, 25, 0, 0), "cover.set=12", "and moved nothing: the next drag starts from the same value");
   is(press(w.plain, 25, 25, 900, 0), "plain.set=25", "a slider with no hold still takes a slow tap where it landed");
   is(press(w.both, 50, 50, 600, 0), "both.hold", "a hold on a node with tap and hold is not also its tap");
   is(press(w.both, 50, 50, 0, 0), "both.tap", "the tap after a hold is a tap");
@@ -669,6 +717,6 @@ async function manyKeys() {
 }
 
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
+for (const t of [slider, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, wholeStroke, shapedDump, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);
