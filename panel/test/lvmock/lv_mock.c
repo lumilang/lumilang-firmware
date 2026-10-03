@@ -731,11 +731,20 @@ void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d) { memset(d, 0, sizeof *d); }
 static int s_n_rect_draws, s_n_tri_draws;
 #define LVMOCK_RECTS_MAX 64
 static lv_area_t s_rects[LVMOCK_RECTS_MAX];
+static lv_color_t s_rect_bg[LVMOCK_RECTS_MAX];
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a)
 {
-    (void) layer; (void) d;
-    if (a && s_n_rect_draws < LVMOCK_RECTS_MAX) s_rects[s_n_rect_draws] = *a;
+    (void) layer;
+    if (a && s_n_rect_draws < LVMOCK_RECTS_MAX) {
+        s_rects[s_n_rect_draws] = *a;
+        s_rect_bg[s_n_rect_draws] = d->bg_color;
+    }
     s_n_rect_draws++;
+}
+uint32_t lvmock_rect_bg(int i)
+{
+    if (i < 0 || i >= s_n_rect_draws || i >= LVMOCK_RECTS_MAX) return 0;
+    return s_rect_bg[i].hex;
 }
 const lv_area_t *lvmock_rect_draw(int i)
 {

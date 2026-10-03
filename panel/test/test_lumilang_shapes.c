@@ -11,6 +11,7 @@
  * invalidates nothing. Harness shared with test_lumilang_repeat.c.
  */
 #include "lumilang_test_util.h"
+#include "theme/lumilang_theme.h"
 
 /* 14 cells, 10 px apart in a 20x140 group: cell i is centred at y = 140 - 10i - 5. */
 #define CELL_DOC(LIT) \
@@ -189,6 +190,120 @@ static void a_widget_condition_reads_its_instance(void)
     else passed();
 }
 
+/* A box whose `at` and `hidden` read state, with no other expression: kept as a record, evaluated through a stack copy. */
+static const char *DOC_REC =
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,"
+    "\"binding\":{\"py\":{\"$\":\"y\"},\"hide\":{\"$\":\"off\"}},\"children\":["
+    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":50,\"y\":{\"expr\":\"py\"}},"
+    "\"hidden\":{\"expr\":\"hide == 1\"}},"
+    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":10,\"y\":10}}]}]}}";
+
+static bool one_covers(int32_t y1, int32_t y2)
+{
+    for (int k = 0; k < lvmock_inv_areas(); k++) {
+        const lv_area_t *a = lvmock_inv_area(k);
+        if (a->y1 <= y1 && a->y2 >= y2) return true;
+    }
+    return false;
+}
+
+/* @req UI-59: a record that reads state invalidates where it was and where it goes, and nothing when hidden stays hidden. */
+static void a_record_that_reads_invalidates_old_and_new(void)
+{
+    lumilang_report_t rep;
+    lv_obj_t *g = meter_laid_out(DOC_REC, "{\"y\":20,\"off\":0}");
+    if (!g) { start("the record group builds"); broke("no widget with id 'meter'"); return; }
+    lvmock_inv_reset();
+    render_t r = render(DOC_REC, "{\"y\":70,\"off\":0}", &rep);
+    start("a record's moved box invalidates its old area and its new one, patched");
+    if (rebuilt(&r) || !one_covers(16, 23) || !one_covers(66, 73) || lvmock_inv_wholes())
+        broke("rebuilt %d; old %d new %d; %d whole", rebuilt(&r), one_covers(16, 23), one_covers(66, 73), lvmock_inv_wholes());
+    else passed();
+    lvmock_inv_reset();
+    render(DOC_REC, "{\"y\":70,\"off\":1}", &rep);
+    start("hidden, it invalidates the area it painted");
+    if (!one_covers(66, 73)) broke("%d area(s), none over 66..73", lvmock_inv_areas());
+    else passed();
+    lvmock_fire_draw(g);
+    start("and is not drawn: the static box alone");
+    if (lvmock_rect_draws() != 1) broke("drew %d rectangles, want 1", lvmock_rect_draws());
+    else passed();
+    lvmock_inv_reset();
+    render(DOC_REC, "{\"y\":40,\"off\":1}", &rep);
+    start("hidden and moved, it invalidates nothing");
+    if (lvmock_inv_areas() || lvmock_inv_wholes()) broke("%d area(s), %d whole", lvmock_inv_areas(), lvmock_inv_wholes());
+    else passed();
+    lvmock_inv_reset();
+    render(DOC_REC, "{\"y\":40,\"off\":0}", &rep);
+    start("shown again, it invalidates where it now is");
+    if (!one_covers(36, 43)) broke("%d area(s), none over 36..43", lvmock_inv_areas());
+    else passed();
+}
+
+/* Every theme colour as it is now, into `rgb`: how many. */
+static int theme_rgbs(uint32_t *rgb)
+{
+    int n = lumilang_theme_count();
+    for (int i = 0; i < n; i++) rgb[i] = lumilang_theme_rgb_at(i);
+    return n;
+}
+
+/* @req UI-11: a theme change recolours a box record in place. */
+static void a_box_record_follows_a_theme_change(void)
+{
+    lv_obj_t *g = meter_laid_out(DOC_REC, "{\"y\":20,\"off\":0}");
+    if (!g) return;
+    uint32_t from[LUMILANG_THEME_MAX], to[LUMILANG_THEME_MAX];
+    lumilang_theme_cfg_t was = *lumilang_theme_cfg();
+    int n = theme_rgbs(from);
+    lumilang_theme_set(was.direction, was.seed, was.mode == LUMILANG_MODE_LIGHT ? LUMILANG_MODE_DARK : LUMILANG_MODE_LIGHT, was.display,
+                    was.palette);
+    theme_rgbs(to);
+    uint32_t ok_now = lumilang_token("ok").hex;
+    lumilang_retheme(from, to, n);
+    lvmock_fire_draw(g);
+    start("both boxes are drawn in the new theme's `ok`");
+    if (lvmock_rect_draws() != 2 || lvmock_rect_bg(0) != ok_now || lvmock_rect_bg(1) != ok_now)
+        broke("%d rect(s), %06x %06x, want %06x", lvmock_rect_draws(), (unsigned) lvmock_rect_bg(0), (unsigned) lvmock_rect_bg(1),
+              (unsigned) ok_now);
+    else passed();
+    lumilang_theme_set(was.direction, was.seed, was.mode, was.display, was.palette);
+}
+
+/* A polygon whose class a binding picks, beside a box another binding moves: kept as records, both. */
+static const char *DOC_INK =
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"},\"hot\":{\"stroke_color\":\"ok\"},\"cold\":{\"stroke_color\":\"cool\"}},"
+    "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"binding\":{\"temp\":{\"$\":\"t\"},\"py\":{\"$\":\"y\"},"
+    "\"tall\":{\"$\":\"h\"}},\"children\":["
+    "{\"type\":\"polygon\",\"width\":20,\"height\":20,\"at\":[20,20],\"points\":[[0,0],[100,0],[100,100]],"
+    "\"class\":{\"expr\":\"temp > 5\",\"then\":\"hot\",\"else\":\"cold\"}},"
+    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":80,\"y\":{\"expr\":\"py\"}}},"
+    "{\"type\":\"box\",\"width\":10,\"height\":{\"expr\":\"tall\"},\"class\":\"c\",\"at\":[50,50]}]}]}}";
+
+/* @req UI-59: a record repaints only when what it paints changed, and a side past 16 bits still draws. */
+static void records_repaint_only_what_changed(void)
+{
+    lumilang_report_t rep;
+    lv_obj_t *m = meter_laid_out(DOC_INK, "{\"t\":1,\"y\":70,\"h\":10}");
+    if (!m) { start("the ink group builds"); broke("no widget with id 'meter'"); return; }
+    lvmock_inv_reset();
+    render(DOC_INK, "{\"t\":2,\"y\":30,\"h\":10}", &rep);
+    start("a moved box and an unchanged class: nothing over the polygon is invalidated");
+    bool poly = false;
+    for (int k = 0; k < lvmock_inv_areas(); k++) poly |= lvmock_inv_area(k)->x1 < 30 && lvmock_inv_area(k)->y1 < 30;
+    if (poly || !one_covers(26, 33)) broke("polygon touched %d; box's new row covered %d", poly, one_covers(26, 33));
+    else passed();
+    render(DOC_INK, "{\"t\":2,\"y\":30,\"h\":70000}", &rep);
+    lvmock_fire_draw(m);
+    bool tall = false;
+    for (int k = 0; k < lvmock_rect_draws(); k++) tall |= lvmock_rect_draw(k)->y1 <= 0 && lvmock_rect_draw(k)->y2 >= 99;
+    start("a box 70,000 px high covers the group, not a 16-bit remainder of it");
+    if (!tall) broke("%d rect(s), none over the whole group", lvmock_rect_draws());
+    else passed();
+}
+
 int main(void)
 {
     lvmock_pool(LVMOCK_POOL_TOTAL, 256);
@@ -199,6 +314,9 @@ int main(void)
     an_unrelated_key_invalidates_nothing();
     a_widget_condition_reads_its_instance();
     a_swapped_class_resizes_its_shape();
+    a_record_that_reads_invalidates_old_and_new();
+    a_box_record_follows_a_theme_change();
+    records_repaint_only_what_changed();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }

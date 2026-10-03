@@ -209,6 +209,7 @@ const lv_draw_line_dsc_t *lvmock_line_draw(int i);
  * draws one invalid area; lvmock_rect_draw(i) is the i-th rectangle it drew. */
 void lvmock_fire_draw_clipped(lv_obj_t *o, const lv_area_t *clip);
 const lv_area_t *lvmock_rect_draw(int i);
+uint32_t lvmock_rect_bg(int i);   /* its background colour, 0xRRGGBB */
 /* Every lv_obj_invalidate_area() since the last reset, and how many
  * lv_obj_invalidate() calls asked for a whole object. */
 void lvmock_inv_reset(void);
