@@ -61,7 +61,7 @@ async function slider() {
   const tapped = tap.flatMap((x) => x.fev);
   check(Math.abs(tap[1].w.fill.w - 20) <= 2 && Math.abs(tap[2].w.fill.w - 100) <= 2 && tapped.length === 1 && tapped[0].value === 50,
     `a tap sets the slider where it landed and reports it once on release (fill ${tap[1].w.fill.w} -> ${tap[2].w.fill.w}, ${JSON.stringify(tapped)})`);
-  p.setState({ vol: 11 });
+  p.setState({ vol: 50 });   /* the server reaches the tap's 50 (#1468), then moves on */
   p.frame(50);
   p.setState({ vol: 10 });
   p.frame(50);
@@ -551,6 +551,8 @@ async function arcFollows(ease) {
   p.frame(50, `${t.x + 80},${t.y + 15},0`);
   const tag = ease.ease ? "an eased arc" : "an arc";
   check(seen.every((v, i) => v === 10 + i * 10), `${tag} draws the dragged value in the same frame (${seen.join(" ")})`);
+  p.setState({ v: 80 });   /* the server reaches the release (#1468), then sends a change */
+  p.frame(50);
   p.setState({ v: 20 });
   check(shows(p.frame(50)) === "between", `${tag} still eases a server change`);
 }
