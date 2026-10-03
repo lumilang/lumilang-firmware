@@ -1352,6 +1352,7 @@ static void the_generated_tables_match_the_schema(void)
 static int fold_stub(const char *src, unsigned len, int32_t *iv)
 {
     if (len == 1 && src[0] == '9') { *iv = 9; return 1; }
+    if (len == 6 && !memcmp(src, "-70000", 6)) { *iv = -70000; return 1; }
     return len == 3 && !memcmp(src, "3.5", 3) ? 2 : 0;
 }
 
@@ -1375,6 +1376,61 @@ static char *pairs_doc(unsigned pairs, const char *tail)
     for (unsigned k = 0; k < pairs; k++) n += (size_t) snprintf(s + n, cap - n, "%s[%u,%u]", k ? "," : "", k % 100, 99 - k % 100);
     snprintf(s + n, cap - n, "]%s}", tail);
     return s;
+}
+
+/* Values past 16 bits take a second node: read whole, stepped over by luminode_next(), across a chunk, and counted
+ * against LUMINODE_MAX_NODES. */
+static void wide_values(void)
+{
+    start("wide_values");
+    static const char doc[] = "{\"a\":[1,70000,-40000,32767,-32768,2147483647,-2147483648,{\"id\":\"x\"}],"
+                              "\"background_color\":\"#ff8800\",\"width\":\"70mm\",\"height\":\"65.535mm\"}";
+    static const int32_t want[] = { 1, 70000, -40000, 32767, -32768, 2147483647, (-2147483647 - 1) };
+    luminode_err_t err;
+    luminode_doc_t *d = luminode_parse(doc, sizeof doc - 1, &err);
+    ok(d != NULL, "parses: %s", luminode_strerror(err));
+    if (!d) return;
+    uint16_t a = luminode_get(d, luminode_root(d), LUMIK_UNKNOWN), k = luminode_first(d, a);
+    ok(luminode_len(d, a) == 8, "eight items: %u", luminode_len(d, a));
+    for (unsigned i = 0; i < 7 && k; i++, k = luminode_next(d, k))
+        ok(luminode_type(d, k) == LUMIN_INT && luminode_int(d, k) == want[i], "item %u: %ld", i, (long) luminode_int(d, k));
+    ok(k && luminode_type(d, k) == LUMIN_OBJECT && luminode_get(d, k, LUMIK_ID), "the object after them");
+    uint16_t c = luminode_get(d, luminode_root(d), LUMIK_BACKGROUND_COLOR), w = luminode_get(d, luminode_root(d), LUMIK_WIDTH);
+    uint16_t h = luminode_get(d, luminode_root(d), LUMIK_HEIGHT);
+    ok(luminode_is_value(d, c) && luminode_int(d, c) == 0xff8800, "a colour: %lx", (long) luminode_int(d, c));
+    ok(luminode_is_value(d, w) && luminode_int(d, w) == 70000 && luminode_int(d, h) == 65535, "millimetres either side of 16 bits");
+    ok(d->n == 2u + (1u + 8u + 4u + 1u) + 2u + 2u + 1u, "%u nodes: one more for each wide value", d->n);
+    luminode_free(d);
+
+}
+
+/* A wide value whose high half is the first node of the next chunk, and one that does not fit under LUMINODE_MAX_NODES. */
+static void wide_edges(void)
+{
+    start("wide_edges");
+    luminode_err_t err;
+    luminode_doc_t *d;
+    char *pad = pad_doc("70000,3");
+    d = luminode_parse(pad, strlen(pad), &err);
+    uint16_t at = d ? luminode_get(d, luminode_root(d), LUMIK_AT) : 0, x = at ? luminode_first(d, at) : 0;
+    ok(x && luminode_int(d, x) == 70000 && luminode_int(d, luminode_next(d, x)) == 3 && (x >> LUMINODE_NODE_SHIFT) != ((x + 1u) >> LUMINODE_NODE_SHIFT),
+       "a wide value across a chunk edge: %u", x);
+    luminode_free(d);
+    free(pad);
+
+    /* the last node a document may have is not room for a wide value */
+    for (unsigned n = LUMINODE_MAX_NODES - 2u; n <= LUMINODE_MAX_NODES - 1u; n++) {
+        size_t len;
+        char *v = values(n, &len), *s = malloc(len + 8);
+        memcpy(s, v, len - 2);
+        memcpy(s + len - 2, "70000]", 6);
+        d = luminode_parse(s, len + 4, &err);
+        ok(n == LUMINODE_MAX_NODES - 2u ? d && d->n == LUMINODE_MAX_NODES + 1u : !d && err == LUMINODE_E_TOO_BIG,
+           "%u values, the last wide: %s", n, luminode_strerror(err));
+        luminode_free(d);
+        free(v);
+        free(s);
+    }
 }
 
 /* `{"expr": S}` under `at` with a constant S is one number node; elsewhere, or with more in the object, it is not. */
@@ -1406,6 +1462,7 @@ static void folded_exprs(void)
     luminode_free(plain);
     luminode_free(folded);
 
+
     /* an empty object under `at` as the last node of a chunk has no node after it to look at */
     char *edge = pad_doc("{}"), *tail = pad_doc("{\"expr\":\"9\"}");
     luminode_fold = fold_stub;
@@ -1423,6 +1480,22 @@ static void folded_exprs(void)
     free(tail);
 }
 
+/* A folded constant past 16 bits keeps the string's node as its high half. */
+static void wide_fold(void)
+{
+    start("wide_fold");
+    luminode_err_t err;
+    luminode_doc_t *folded;
+    static const char *const wide = "{\"at\":[{\"expr\":\"-70000\"},5]}";
+    luminode_fold = fold_stub;
+    folded = luminode_parse(wide, strlen(wide), &err);
+    luminode_fold = NULL;
+    uint16_t w = folded ? luminode_first(folded, luminode_get(folded, luminode_root(folded), LUMIK_AT)) : 0;
+    ok(w && luminode_type(folded, w) == LUMIN_INT && luminode_int(folded, w) == -70000 && luminode_int(folded, luminode_next(folded, w)) == 5
+       && folded->n == 6, "a wide constant folds in place: %d, %u nodes", w ? (int) luminode_int(folded, w) : 0, folded ? folded->n : 0u);
+    luminode_free(folded);
+}
+
 /* What a packed document must look like: `pairs` packed (0: left as it was), the member after `points` still reached. */
 static void packed_shape(const char *doc, const luminode_doc_t *plain, const luminode_doc_t *d, unsigned pairs)
 {
@@ -1434,7 +1507,7 @@ static void packed_shape(const char *doc, const luminode_doc_t *plain, const lum
         ok(d->n == plain->n, "%s: an unpacked document is the same size", doc);
         return;
     }
-    ok((unsigned) (plain->n - d->n) == 3u * pairs - (2u * pairs + 2u) / 3u && luminode_first(d, pts) == 0, "%s: the nodes it leaves", doc);
+    ok((unsigned) (plain->n - d->n) == 2u * pairs && luminode_first(d, pts) == 0, "%s: the nodes it leaves", doc);
     ok(luminode_packed_len(d, pts) == pairs && sp && len == 1 && sp[0] == 'x', "%s: its length, and the member after it", doc);
 }
 
@@ -1468,7 +1541,7 @@ static void packed_case(const char *doc, unsigned pairs, bool first)
     luminode_free(d);
 }
 
-/* `points` of literal pairs packed two to a data node: the cases that pack, the ones that must not, and the way back. */
+/* `points` of literal pairs packed one to a data node: the cases that pack, the ones that must not, and the way back. */
 static void packed_points(void)
 {
     start("packed_points");
@@ -1493,7 +1566,7 @@ static void packed_points(void)
     uint16_t pts = d ? luminode_get(d, luminode_root(d), LUMIK_POINTS) : 0, x = 0, y = 0;
     if (pts) luminode_packed_pair(d, pts, many - 1, &x, &y);
     ok(pts && luminode_packed_len(d, pts) == many && x == (many - 1) % 100 * 100 && y == (99 - (many - 1) % 100) * 100
-       && d->n == 4u + (2u * many + 2u) / 3u, "%u pairs pack: the last is %u %u, %u nodes", many, x, y, d ? d->n : 0u);
+       && d->n == 4u + many, "%u pairs pack: the last is %u %u, %u nodes", many, x, y, d ? d->n : 0u);
     luminode_free(d);
     free(big);
 
@@ -1503,7 +1576,7 @@ static void packed_points(void)
     luminode_pack_points = true;
     d = luminode_parse(big, strlen(big), &err);
     luminode_pack_points = false;
-    ok(d && d->n == 3u + (2u * fewer + 2u) / 3u && d->node_chunks == 1u, "a packed array that ends the document leaves one chunk: %u nodes, %u chunks",
+    ok(d && d->n == 3u + fewer && d->node_chunks == 1u, "a packed array that ends the document leaves one chunk: %u nodes, %u chunks",
        d ? d->n : 0u, d ? d->node_chunks : 0u);
     luminode_free(d);
     free(big);
@@ -1549,6 +1622,9 @@ int main(int argc, char **argv)
     positions();
     long_text();
     folded_exprs();
+    wide_fold();
+    wide_values();
+    wide_edges();
     packed_points();
     long_numbers();
 

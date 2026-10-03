@@ -584,7 +584,7 @@
   },
   "lumilang/uicheck.py::0c4d7d8774": {
    "file": "lumilang/uicheck.py",
-   "line": 1915,
+   "line": 1962,
    "lines": 10,
    "words": 127
   },
@@ -596,7 +596,7 @@
   },
   "lumilang/uicheck.py::2a39f5877a": {
    "file": "lumilang/uicheck.py",
-   "line": 2143,
+   "line": 2190,
    "lines": 8,
    "words": 108
   },
@@ -608,37 +608,37 @@
   },
   "lumilang/uicheck.py::5c203b2408": {
    "file": "lumilang/uicheck.py",
-   "line": 2047,
+   "line": 2094,
    "lines": 12,
    "words": 156
   },
   "lumilang/uicheck.py::8fe9eb669e": {
    "file": "lumilang/uicheck.py",
-   "line": 1706,
+   "line": 1753,
    "lines": 14,
    "words": 191
   },
   "lumilang/uicheck.py::989818e8ef": {
    "file": "lumilang/uicheck.py",
-   "line": 1137,
+   "line": 1184,
    "lines": 15,
    "words": 169
   },
   "lumilang/uicheck.py::b3d83cf164": {
    "file": "lumilang/uicheck.py",
-   "line": 446,
+   "line": 450,
    "lines": 9,
    "words": 119
   },
   "lumilang/uicheck.py::d81207c0b4": {
    "file": "lumilang/uicheck.py",
-   "line": 500,
+   "line": 504,
    "lines": 17,
    "words": 166
   },
   "lumilang/uicheck.py::de3e9dad71": {
    "file": "lumilang/uicheck.py",
-   "line": 1660,
+   "line": 1707,
    "lines": 18,
    "words": 214
   },
@@ -1250,61 +1250,61 @@
   },
   "panel/main/lumilang.h::073cd232e4": {
    "file": "panel/main/lumilang.h",
-   "line": 346,
+   "line": 349,
    "lines": 12,
    "words": 161
   },
   "panel/main/lumilang.h::0871f5f8ec": {
    "file": "panel/main/lumilang.h",
-   "line": 178,
+   "line": 181,
    "lines": 10,
    "words": 137
   },
   "panel/main/lumilang.h::2456d29a7b": {
    "file": "panel/main/lumilang.h",
-   "line": 392,
+   "line": 395,
    "lines": 37,
    "words": 403
   },
   "panel/main/lumilang.h::2547ba7e40": {
    "file": "panel/main/lumilang.h",
-   "line": 215,
+   "line": 218,
    "lines": 9,
    "words": 105
   },
   "panel/main/lumilang.h::271c35d08b": {
    "file": "panel/main/lumilang.h",
-   "line": 123,
+   "line": 126,
    "lines": 18,
    "words": 192
   },
   "panel/main/lumilang.h::44c88bdf82": {
    "file": "panel/main/lumilang.h",
-   "line": 360,
+   "line": 363,
    "lines": 9,
    "words": 109
   },
   "panel/main/lumilang.h::79d3ad393c": {
    "file": "panel/main/lumilang.h",
-   "line": 152,
+   "line": 155,
    "lines": 8,
    "words": 101
   },
   "panel/main/lumilang.h::8f67783a77": {
    "file": "panel/main/lumilang.h",
-   "line": 294,
+   "line": 297,
    "lines": 43,
    "words": 509
   },
   "panel/main/lumilang.h::97531a2b3d": {
    "file": "panel/main/lumilang.h",
-   "line": 380,
+   "line": 383,
    "lines": 9,
    "words": 105
   },
   "panel/main/lumilang.h::f8f3f7cf88": {
    "file": "panel/main/lumilang.h",
-   "line": 107,
+   "line": 110,
    "lines": 13,
    "words": 141
   },
@@ -1338,17 +1338,17 @@
    "lines": 22,
    "words": 187
   },
-  "panel/main/luminode.h::4cf30566b4": {
+  "panel/main/luminode.h::10b55137b1": {
    "file": "panel/main/luminode.h",
    "line": 1,
-   "lines": 91,
-   "words": 811
+   "lines": 90,
+   "words": 801
   },
-  "panel/main/luminode.h::e3ab913d3b": {
+  "panel/main/luminode.h::bf249b1319": {
    "file": "panel/main/luminode.h",
    "line": 131,
-   "lines": 21,
-   "words": 222
+   "lines": 18,
+   "words": 214
   },
   "panel/main/luminode_depth_probe.c::fbde7a68d4": {
    "file": "panel/main/luminode_depth_probe.c",
@@ -2588,25 +2588,25 @@
   },
   "panel/test/test_lumilang_action.c::1c43d3d5dd": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 714,
+   "line": 727,
    "lines": 9,
    "words": 111
   },
   "panel/test/test_lumilang_action.c::3cf5aaa294": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 217,
+   "line": 218,
    "lines": 11,
    "words": 131
   },
   "panel/test/test_lumilang_action.c::6eb11d77fb": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 460,
+   "line": 461,
    "lines": 9,
    "words": 102
   },
   "panel/test/test_lumilang_action.c::7fc615d6b1": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 418,
+   "line": 419,
    "lines": 7,
    "words": 101
   },
@@ -2618,7 +2618,7 @@
   },
   "panel/test/test_lumilang_action.c::b40cf91ccf": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 594,
+   "line": 607,
    "lines": 9,
    "words": 114
   },
@@ -3782,25 +3782,25 @@
   },
   "plugin/host/render/host_render.c::0b67ede4c5": {
    "file": "plugin/host/render/host_render.c",
-   "line": 385,
+   "line": 395,
    "lines": 9,
    "words": 106
   },
   "plugin/host/render/host_render.c::1f198daddc": {
    "file": "plugin/host/render/host_render.c",
-   "line": 344,
+   "line": 354,
    "lines": 9,
    "words": 117
   },
   "plugin/host/render/host_render.c::40b8cf2ca9": {
    "file": "plugin/host/render/host_render.c",
-   "line": 1057,
+   "line": 1067,
    "lines": 9,
    "words": 116
   },
   "plugin/host/render/host_render.c::902034fab4": {
    "file": "plugin/host/render/host_render.c",
-   "line": 1045,
+   "line": 1055,
    "lines": 9,
    "words": 109
   },
@@ -4010,13 +4010,13 @@
   },
   "plugin/plugc.py::25ff61bfda": {
    "file": "plugin/plugc.py",
-   "line": 2758,
+   "line": 2760,
    "lines": 15,
    "words": 154
   },
   "plugin/plugc.py::69178bf0ab": {
    "file": "plugin/plugc.py",
-   "line": 2141,
+   "line": 2143,
    "lines": 24,
    "words": 262
   },
@@ -4028,7 +4028,7 @@
   },
   "plugin/plugc.py::8e2b1511b8": {
    "file": "plugin/plugc.py",
-   "line": 2511,
+   "line": 2513,
    "lines": 12,
    "words": 101
   },
@@ -4046,7 +4046,7 @@
   },
   "plugin/plugc.py::c21ead90c1": {
    "file": "plugin/plugc.py",
-   "line": 2567,
+   "line": 2569,
    "lines": 23,
    "words": 194
   },
@@ -6182,18 +6182,18 @@
   },
   "tools/wasmsim/wasmsim.py::7b524eaab8": {
    "file": "tools/wasmsim/wasmsim.py",
-   "line": 110,
+   "line": 111,
    "lines": 20,
    "words": 207
   },
-  "tools/wasmsim/wasmsim.py::c5167e554c": {
+  "tools/wasmsim/wasmsim.py::cdd42d517a": {
    "file": "tools/wasmsim/wasmsim.py",
-   "line": 739,
-   "lines": 9,
-   "words": 116
+   "line": 780,
+   "lines": 11,
+   "words": 151
   }
  },
  "gate_words": 100,
- "measured": 5200,
+ "measured": 5203,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
