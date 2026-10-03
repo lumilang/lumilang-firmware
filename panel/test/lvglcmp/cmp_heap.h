@@ -17,6 +17,10 @@ void cmp_heap_read(cmp_heap_t *out);
  * peak is that operation's and not the run's. */
 void cmp_heap_mark(void);
 
+/* Until called again with 0, every malloc() of `n` bytes or more fails: an
+ * out-of-memory path, forced. */
+void cmp_heap_fail_at_least(size_t n);
+
 /* Scratch the harness holds for itself - the framebuffer, the draw buffer, the
  * generated-document buffers - allocated OUTSIDE the account.
  *

@@ -222,6 +222,47 @@ static void the_stated_ceiling(void)
        "a 246-node document is not refused by the ceiling");
 }
 
+/* A box holding an instance of the first of seven components, each a box
+ * holding an instance of the next, the last box holding `extra` more nested
+ * boxes. Every instance and every box is a level of build(): 15 + extra. A
+ * raw document cannot nest this deep at all (LUMINODE_MAX_DEPTH counts JSON
+ * levels, two a widget), so the components are what reach the bound. */
+static const char *nested(int extra)
+{
+    int at = snprintf(docbuf, sizeof(docbuf), "{\"lumilang\":1,\"id\":\"t\",\"components\":{");
+    for (int i = 0; i < 7; i++) {
+        at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "%s\"c%d\":{\"root\":{\"type\":\"box\"",
+                       i ? "," : "", i);
+        if (i < 6) {
+            at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at,
+                           ",\"children\":[{\"type\":\"c%d\",\"id\":\"i\"}]}}", i + 1);
+            continue;
+        }
+        for (int k = 0; k < extra; k++)
+            at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, ",\"children\":[{\"type\":\"box\"");
+        for (int k = 0; k < extra; k++)
+            at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "}]");
+        at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "}}");
+    }
+    snprintf(docbuf + at, sizeof(docbuf) - (size_t) at,
+             "},\"root\":{\"type\":\"box\",\"children\":[{\"type\":\"c0\",\"id\":\"i\"}]}}");
+    return docbuf;
+}
+
+/* DEV-21: the LVGL task's stack is bounded from LUMILANG_MAX_DEPTH levels of
+ * build(), so a document nested deeper is refused before a widget exists. */
+static void nesting_past_the_bound_is_refused(void)
+{
+    world(480, 320, 150, "rect");
+    lumilang_report_t rep;
+    ok_eq(LUMILANG_MAX_DEPTH, 16, "the bound these documents are built around");
+    ok(lumilang_render_into(probe, nested(1), NULL, &rep) == ESP_OK,
+       "a document nested LUMILANG_MAX_DEPTH deep is built");
+    ok_eq(rep.nodes, 9, "...every box of it");
+    ok(lumilang_render_into(probe, nested(2), NULL, &rep) == ESP_ERR_INVALID_SIZE,
+       "one level deeper is refused");
+}
+
 /* lumilang_fit_nodes() is the effective ceiling: what is free right now, less the
  * draw's reserve, over the average widget in this tree. The two figures below
  * are the pool as it was measured on both sides of the double-tree fix -
@@ -2044,6 +2085,30 @@ static void a_number_shows_its_step(void)
     }
 }
 
+/* DEV-21/DEV-23: a theme's derivation borrows its scratch from the heap, not
+ * from whichever stack asks first; with no heap the change is refused and the
+ * theme in force stays, tokens and all. */
+static void a_theme_without_memory_keeps_the_one_in_force(void)
+{
+    lumilang_theme_cfg_t was = *lumilang_theme_cfg();
+    char id[64];
+    snprintf(id, sizeof id, "%s", lumilang_theme_id());
+    uint32_t accent = lumilang_token("accent").hex;
+    lumilang_mode_t other = was.mode == LUMILANG_MODE_LIGHT ? LUMILANG_MODE_DARK : LUMILANG_MODE_LIGHT;
+
+    cmp_heap_fail_at_least(256);
+    ok(!lumilang_theme_set(was.direction, was.seed, other, was.display, was.palette),
+       "with no memory for its scratch a theme change is refused");
+    cmp_heap_fail_at_least(0);
+    ok_str(lumilang_theme_id(), id, "...and the theme in force stays");
+    ok_eq(lumilang_token("accent").hex, accent, "...its tokens with it");
+
+    ok(lumilang_theme_set(was.direction, was.seed, other, was.display, was.palette),
+       "with memory again the same change is made");
+    ok(lumilang_token("accent").hex != accent, "...and the tokens move");
+    lumilang_theme_set(was.direction, was.seed, was.mode, was.display, was.palette);
+}
+
 int main(void)
 {
     /* The pool every figure in this file was measured against, set before the
@@ -2055,6 +2120,8 @@ int main(void)
 
     the_stated_ceiling();
     what_fits_right_now();
+    nesting_past_the_bound_is_refused();
+    a_theme_without_memory_keeps_the_one_in_force();
     what_a_widget_is_charged();
     what_a_label_s_text_is_charged();
     what_a_grid_cell_is_charged();

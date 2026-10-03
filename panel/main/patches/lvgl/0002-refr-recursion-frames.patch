@@ -1,0 +1,377 @@
+lvgl 9.6: a widget-tree level of the refresh carries no draw descriptors
+
+lv_obj_refr() and lv_obj_redraw() recurse once per level of the widget tree
+on the LVGL task, and each held the locals of a branch most widgets never
+take: the clip-corner children's mask and image descriptors, and the
+layered widget's image descriptor and layer areas. On esp32s3 that was
+lv_obj_refr 272 + lv_obj_redraw 368 bytes a level. Both branches move to
+noinline helpers, and the descriptors to helpers called after the children
+are drawn, so none of them is on the stack under a subtree. The drawing is
+unchanged. Not reported upstream (display-fleet DEV-21).
+
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -102,6 +102,94 @@
+     }
+ }
+ 
++/* A clip-corner band's children, masked to the radius and blended down;
++ * called after they are drawn, so its descriptors are never on the stack
++ * under them. (display-fleet DEV-21) */
++static __attribute__((noinline)) void clip_corner_blend(lv_layer_t * layer, lv_obj_t * obj,
++                                                    lv_layer_t * layer_children, int32_t radius,
++                                                    const lv_area_t * area)
++{
++    lv_draw_mask_rect_dsc_t mask_draw_dsc;
++    lv_draw_mask_rect_dsc_init(&mask_draw_dsc);
++    mask_draw_dsc.radius = radius;
++    mask_draw_dsc.area = obj->coords;
++    lv_draw_mask_rect(layer_children, &mask_draw_dsc);
++
++    lv_draw_image_dsc_t img_draw_dsc;
++    lv_draw_image_dsc_init(&img_draw_dsc);
++    img_draw_dsc.src = layer_children;
++    lv_draw_layer(layer, &img_draw_dsc, area);
++}
++
++/* The clip-corner children of lv_obj_redraw(), out of line: its two draw
++ * descriptors are ~150 bytes the recursion would otherwise carry on every
++ * level of the widget tree. (display-fleet DEV-21) */
++static __attribute__((noinline)) void redraw_children_clip_corner(lv_layer_t * layer, lv_obj_t * obj,
++                                                            uint32_t child_cnt, int32_t radius)
++{
++    uint32_t i;
++    lv_layer_t * layer_children;
++
++    int32_t short_side = LV_MIN(lv_area_get_width(&obj->coords), lv_area_get_height(&obj->coords));
++    int32_t rout = LV_MIN(radius, short_side >> 1);
++
++    lv_area_t bottom = obj->coords;
++    bottom.y1 = bottom.y2 - rout + 1;
++    if(lv_area_intersect(&bottom, &bottom, &layer->_clip_area)) {
++        layer_children = lv_draw_layer_create(layer, LV_COLOR_FORMAT_ARGB8888, &bottom);
++
++        for(i = 0; i < child_cnt; i++) {
++            lv_obj_t * child = obj->spec_attr->children[i];
++            lv_obj_refr(layer_children, child);
++        }
++
++        /*If all the children are redrawn send 'post draw' draw*/
++        lv_obj_send_event(obj, LV_EVENT_DRAW_POST_BEGIN, layer_children);
++        lv_obj_send_event(obj, LV_EVENT_DRAW_POST, layer_children);
++        lv_obj_send_event(obj, LV_EVENT_DRAW_POST_END, layer_children);
++
++        clip_corner_blend(layer, obj, layer_children, radius, &bottom);
++    }
++
++    lv_area_t top = obj->coords;
++    top.y2 = top.y1 + rout - 1;
++    if(lv_area_intersect(&top, &top, &layer->_clip_area)) {
++        layer_children = lv_draw_layer_create(layer, LV_COLOR_FORMAT_ARGB8888, &top);
++
++        for(i = 0; i < child_cnt; i++) {
++            lv_obj_t * child = obj->spec_attr->children[i];
++            lv_obj_refr(layer_children, child);
++        }
++
++        /*If all the children are redrawn send 'post draw' draw*/
++        lv_obj_send_event(obj, LV_EVENT_DRAW_POST_BEGIN, layer_children);
++        lv_obj_send_event(obj, LV_EVENT_DRAW_POST, layer_children);
++        lv_obj_send_event(obj, LV_EVENT_DRAW_POST_END, layer_children);
++
++        clip_corner_blend(layer, obj, layer_children, radius, &top);
++
++    }
++
++    lv_area_t mid = obj->coords;
++    mid.y1 += rout;
++    mid.y2 -= rout;
++    if(lv_area_intersect(&mid, &mid, &layer->_clip_area)) {
++        layer->_clip_area = mid;
++        for(i = 0; i < child_cnt; i++) {
++            lv_obj_t * child = obj->spec_attr->children[i];
++            lv_obj_refr(layer, child);
++        }
++
++        /*If all the children are redrawn make 'post draw' draw*/
++        lv_obj_send_event(obj, LV_EVENT_DRAW_POST_BEGIN, layer);
++        lv_obj_send_event(obj, LV_EVENT_DRAW_POST, layer);
++        lv_obj_send_event(obj, LV_EVENT_DRAW_POST_END, layer);
++
++    }
++
++
++}
++
+ void lv_obj_redraw(lv_layer_t * layer, lv_obj_t * obj)
+ {
+     LV_CHECK_ARG(layer != NULL, return);
+@@ -189,78 +277,7 @@
+                 lv_obj_send_event(obj, LV_EVENT_DRAW_POST_END, layer);
+             }
+             else {
+-                lv_layer_t * layer_children;
+-                lv_draw_mask_rect_dsc_t mask_draw_dsc;
+-                lv_draw_mask_rect_dsc_init(&mask_draw_dsc);
+-                mask_draw_dsc.radius = radius;
+-                mask_draw_dsc.area = obj->coords;
+-
+-                lv_draw_image_dsc_t img_draw_dsc;
+-                lv_draw_image_dsc_init(&img_draw_dsc);
+-
+-                int32_t short_side = LV_MIN(lv_area_get_width(&obj->coords), lv_area_get_height(&obj->coords));
+-                int32_t rout = LV_MIN(radius, short_side >> 1);
+-
+-                lv_area_t bottom = obj->coords;
+-                bottom.y1 = bottom.y2 - rout + 1;
+-                if(lv_area_intersect(&bottom, &bottom, &layer->_clip_area)) {
+-                    layer_children = lv_draw_layer_create(layer, LV_COLOR_FORMAT_ARGB8888, &bottom);
+-
+-                    for(i = 0; i < child_cnt; i++) {
+-                        lv_obj_t * child = obj->spec_attr->children[i];
+-                        lv_obj_refr(layer_children, child);
+-                    }
+-
+-                    /*If all the children are redrawn send 'post draw' draw*/
+-                    lv_obj_send_event(obj, LV_EVENT_DRAW_POST_BEGIN, layer_children);
+-                    lv_obj_send_event(obj, LV_EVENT_DRAW_POST, layer_children);
+-                    lv_obj_send_event(obj, LV_EVENT_DRAW_POST_END, layer_children);
+-
+-                    lv_draw_mask_rect(layer_children, &mask_draw_dsc);
+-
+-                    img_draw_dsc.src = layer_children;
+-                    lv_draw_layer(layer, &img_draw_dsc, &bottom);
+-                }
+-
+-                lv_area_t top = obj->coords;
+-                top.y2 = top.y1 + rout - 1;
+-                if(lv_area_intersect(&top, &top, &layer->_clip_area)) {
+-                    layer_children = lv_draw_layer_create(layer, LV_COLOR_FORMAT_ARGB8888, &top);
+-
+-                    for(i = 0; i < child_cnt; i++) {
+-                        lv_obj_t * child = obj->spec_attr->children[i];
+-                        lv_obj_refr(layer_children, child);
+-                    }
+-
+-                    /*If all the children are redrawn send 'post draw' draw*/
+-                    lv_obj_send_event(obj, LV_EVENT_DRAW_POST_BEGIN, layer_children);
+-                    lv_obj_send_event(obj, LV_EVENT_DRAW_POST, layer_children);
+-                    lv_obj_send_event(obj, LV_EVENT_DRAW_POST_END, layer_children);
+-
+-                    lv_draw_mask_rect(layer_children, &mask_draw_dsc);
+-
+-                    img_draw_dsc.src = layer_children;
+-                    lv_draw_layer(layer, &img_draw_dsc, &top);
+-
+-                }
+-
+-                lv_area_t mid = obj->coords;
+-                mid.y1 += rout;
+-                mid.y2 -= rout;
+-                if(lv_area_intersect(&mid, &mid, &layer->_clip_area)) {
+-                    layer->_clip_area = mid;
+-                    for(i = 0; i < child_cnt; i++) {
+-                        lv_obj_t * child = obj->spec_attr->children[i];
+-                        lv_obj_refr(layer, child);
+-                    }
+-
+-                    /*If all the children are redrawn make 'post draw' draw*/
+-                    lv_obj_send_event(obj, LV_EVENT_DRAW_POST_BEGIN, layer);
+-                    lv_obj_send_event(obj, LV_EVENT_DRAW_POST, layer);
+-                    lv_obj_send_event(obj, LV_EVENT_DRAW_POST_END, layer);
+-
+-                }
+-
++                redraw_children_clip_corner(layer, obj, child_cnt, radius);
+             }
+         }
+     }
+@@ -507,6 +524,102 @@
+ }
+ 
+ 
++/* A layered widget's layer, drawn onto its parent's once the widget is on
++ * it; out of line so the image descriptor is not under the widget's own
++ * subtree. (display-fleet DEV-21) */
++static __attribute__((noinline)) void draw_layered(lv_layer_t * layer, lv_obj_t * obj, lv_layer_t * new_layer,
++                                               lv_opa_t opa_layered, const void * bitmap_mask_src,
++                                               const lv_area_t * obj_draw_size, const lv_area_t * area)
++{
++    lv_point_t pivot = {
++        .x = lv_obj_get_style_transform_pivot_x_internal(obj, LV_PART_MAIN),
++        .y = lv_obj_get_style_transform_pivot_y_internal(obj, LV_PART_MAIN)
++    };
++
++    if(LV_COORD_IS_PCT(pivot.x)) {
++        pivot.x = (LV_COORD_GET_PCT(pivot.x) * lv_area_get_width(&obj->coords)) / 100;
++    }
++    if(LV_COORD_IS_PCT(pivot.y)) {
++        pivot.y = (LV_COORD_GET_PCT(pivot.y) * lv_area_get_height(&obj->coords)) / 100;
++    }
++
++    lv_draw_image_dsc_t layer_draw_dsc;
++    lv_draw_image_dsc_init(&layer_draw_dsc);
++    layer_draw_dsc.pivot.x = obj->coords.x1 + pivot.x - new_layer->buf_area.x1;
++    layer_draw_dsc.pivot.y = obj->coords.y1 + pivot.y - new_layer->buf_area.y1;
++
++    layer_draw_dsc.opa = opa_layered;
++    layer_draw_dsc.rotation = lv_obj_get_style_transform_rotation_internal(obj, LV_PART_MAIN);
++    while(layer_draw_dsc.rotation > 3600) layer_draw_dsc.rotation -= 3600;
++    while(layer_draw_dsc.rotation < 0) layer_draw_dsc.rotation += 3600;
++    layer_draw_dsc.scale_x = lv_obj_get_style_transform_scale_x_internal(obj, LV_PART_MAIN);
++    layer_draw_dsc.scale_y = lv_obj_get_style_transform_scale_y_internal(obj, LV_PART_MAIN);
++    layer_draw_dsc.skew_x = lv_obj_get_style_transform_skew_x_internal(obj, LV_PART_MAIN);
++    layer_draw_dsc.skew_y = lv_obj_get_style_transform_skew_y_internal(obj, LV_PART_MAIN);
++    layer_draw_dsc.blend_mode = lv_obj_get_style_blend_mode_internal(obj, LV_PART_MAIN);
++    layer_draw_dsc.antialias = disp_refr->antialiasing;
++    layer_draw_dsc.bitmap_mask_src = bitmap_mask_src;
++    layer_draw_dsc.image_area = *obj_draw_size;
++    layer_draw_dsc.src = new_layer;
++
++    lv_draw_layer(layer, &layer_draw_dsc, area);
++}
++
++/* A widget drawn on a layer of its own (opa_layered, a transform), out of
++ * line from lv_obj_refr() for the same reason as the clip corner: its
++ * descriptors are frame on every level of the recursion otherwise.
++ * The caller restores the layer's opa and recolor. (display-fleet DEV-21) */
++static __attribute__((noinline)) void refr_obj_layered(lv_layer_t * layer, lv_obj_t * obj,
++                                                 lv_layer_type_t layer_type, lv_opa_t opa_layered)
++{
++    lv_area_t layer_area_full;
++    lv_area_t obj_draw_size;
++    lv_result_t res = layer_get_area(layer, obj, layer_type, &layer_area_full, &obj_draw_size);
++    if(res != LV_RESULT_OK) {
++        return;
++    }
++
++    /*Simple layers can be subdivided into smaller layers*/
++    uint32_t max_rgb_row_height = lv_area_get_height(&layer_area_full);
++    uint32_t max_argb_row_height = lv_area_get_height(&layer_area_full);
++    if(layer_type == LV_LAYER_TYPE_SIMPLE) {
++        int32_t w = lv_area_get_width(&layer_area_full);
++        uint8_t px_size = lv_color_format_get_size(disp_refr->color_format);
++        max_rgb_row_height = LV_DRAW_LAYER_SIMPLE_BUF_SIZE / w / px_size;
++        max_argb_row_height = LV_DRAW_LAYER_SIMPLE_BUF_SIZE / w / sizeof(lv_color32_t);
++    }
++
++    lv_area_t layer_area_act;
++    layer_area_act.x1 = layer_area_full.x1;
++    layer_area_act.x2 = layer_area_full.x2;
++    layer_area_act.y1 = layer_area_full.y1;
++    layer_area_act.y2 = layer_area_full.y1;
++
++    while(layer_area_act.y2 < layer_area_full.y2) {
++        /* Test with an RGB layer size (which is larger than the ARGB layer size)
++         * If it really doesn't need alpha use it. Else switch to the ARGB size*/
++        layer_area_act.y2 = layer_area_act.y1 + max_rgb_row_height - 1;
++        if(layer_area_act.y2 > layer_area_full.y2) layer_area_act.y2 = layer_area_full.y2;
++
++        const void * bitmap_mask_src = lv_obj_get_style_bitmap_mask_src_internal(obj, LV_PART_MAIN);
++        bool area_need_alpha = bitmap_mask_src || alpha_test_area_on_obj(obj, &layer_area_act);
++
++        if(area_need_alpha) {
++            layer_area_act.y2 = layer_area_act.y1 + max_argb_row_height - 1;
++            if(layer_area_act.y2 > layer_area_full.y2) layer_area_act.y2 = layer_area_full.y2;
++        }
++
++        lv_layer_t * new_layer = lv_draw_layer_create(layer,
++                                                      area_need_alpha ? LV_COLOR_FORMAT_ARGB8888 : LV_COLOR_FORMAT_DEFAULT, &layer_area_act);
++        lv_obj_redraw(new_layer, obj);
++
++        draw_layered(layer, obj, new_layer, opa_layered, bitmap_mask_src, &obj_draw_size, &layer_area_act);
++
++        layer_area_act.y1 = layer_area_act.y2 + 1;
++    }
++
++}
++
+ void lv_obj_refr(lv_layer_t * layer, lv_obj_t * obj)
+ {
+     LV_CHECK_ARG(layer != NULL, return);
+@@ -543,84 +656,7 @@
+     }
+ #endif /* LV_DRAW_TRANSFORM_USE_MATRIX */
+     else {
+-        lv_area_t layer_area_full;
+-        lv_area_t obj_draw_size;
+-        lv_result_t res = layer_get_area(layer, obj, layer_type, &layer_area_full, &obj_draw_size);
+-        if(res != LV_RESULT_OK) {
+-            layer->opa = layer_opa_ori;
+-            layer->recolor = layer_recolor;
+-            return;
+-        }
+-
+-        /*Simple layers can be subdivided into smaller layers*/
+-        uint32_t max_rgb_row_height = lv_area_get_height(&layer_area_full);
+-        uint32_t max_argb_row_height = lv_area_get_height(&layer_area_full);
+-        if(layer_type == LV_LAYER_TYPE_SIMPLE) {
+-            int32_t w = lv_area_get_width(&layer_area_full);
+-            uint8_t px_size = lv_color_format_get_size(disp_refr->color_format);
+-            max_rgb_row_height = LV_DRAW_LAYER_SIMPLE_BUF_SIZE / w / px_size;
+-            max_argb_row_height = LV_DRAW_LAYER_SIMPLE_BUF_SIZE / w / sizeof(lv_color32_t);
+-        }
+-
+-        lv_area_t layer_area_act;
+-        layer_area_act.x1 = layer_area_full.x1;
+-        layer_area_act.x2 = layer_area_full.x2;
+-        layer_area_act.y1 = layer_area_full.y1;
+-        layer_area_act.y2 = layer_area_full.y1;
+-
+-        while(layer_area_act.y2 < layer_area_full.y2) {
+-            /* Test with an RGB layer size (which is larger than the ARGB layer size)
+-             * If it really doesn't need alpha use it. Else switch to the ARGB size*/
+-            layer_area_act.y2 = layer_area_act.y1 + max_rgb_row_height - 1;
+-            if(layer_area_act.y2 > layer_area_full.y2) layer_area_act.y2 = layer_area_full.y2;
+-
+-            const void * bitmap_mask_src = lv_obj_get_style_bitmap_mask_src_internal(obj, LV_PART_MAIN);
+-            bool area_need_alpha = bitmap_mask_src || alpha_test_area_on_obj(obj, &layer_area_act);
+-
+-            if(area_need_alpha) {
+-                layer_area_act.y2 = layer_area_act.y1 + max_argb_row_height - 1;
+-                if(layer_area_act.y2 > layer_area_full.y2) layer_area_act.y2 = layer_area_full.y2;
+-            }
+-
+-            lv_layer_t * new_layer = lv_draw_layer_create(layer,
+-                                                          area_need_alpha ? LV_COLOR_FORMAT_ARGB8888 : LV_COLOR_FORMAT_DEFAULT, &layer_area_act);
+-            lv_obj_redraw(new_layer, obj);
+-
+-            lv_point_t pivot = {
+-                .x = lv_obj_get_style_transform_pivot_x_internal(obj, LV_PART_MAIN),
+-                .y = lv_obj_get_style_transform_pivot_y_internal(obj, LV_PART_MAIN)
+-            };
+-
+-            if(LV_COORD_IS_PCT(pivot.x)) {
+-                pivot.x = (LV_COORD_GET_PCT(pivot.x) * lv_area_get_width(&obj->coords)) / 100;
+-            }
+-            if(LV_COORD_IS_PCT(pivot.y)) {
+-                pivot.y = (LV_COORD_GET_PCT(pivot.y) * lv_area_get_height(&obj->coords)) / 100;
+-            }
+-
+-            lv_draw_image_dsc_t layer_draw_dsc;
+-            lv_draw_image_dsc_init(&layer_draw_dsc);
+-            layer_draw_dsc.pivot.x = obj->coords.x1 + pivot.x - new_layer->buf_area.x1;
+-            layer_draw_dsc.pivot.y = obj->coords.y1 + pivot.y - new_layer->buf_area.y1;
+-
+-            layer_draw_dsc.opa = opa_layered;
+-            layer_draw_dsc.rotation = lv_obj_get_style_transform_rotation_internal(obj, LV_PART_MAIN);
+-            while(layer_draw_dsc.rotation > 3600) layer_draw_dsc.rotation -= 3600;
+-            while(layer_draw_dsc.rotation < 0) layer_draw_dsc.rotation += 3600;
+-            layer_draw_dsc.scale_x = lv_obj_get_style_transform_scale_x_internal(obj, LV_PART_MAIN);
+-            layer_draw_dsc.scale_y = lv_obj_get_style_transform_scale_y_internal(obj, LV_PART_MAIN);
+-            layer_draw_dsc.skew_x = lv_obj_get_style_transform_skew_x_internal(obj, LV_PART_MAIN);
+-            layer_draw_dsc.skew_y = lv_obj_get_style_transform_skew_y_internal(obj, LV_PART_MAIN);
+-            layer_draw_dsc.blend_mode = lv_obj_get_style_blend_mode_internal(obj, LV_PART_MAIN);
+-            layer_draw_dsc.antialias = disp_refr->antialiasing;
+-            layer_draw_dsc.bitmap_mask_src = bitmap_mask_src;
+-            layer_draw_dsc.image_area = obj_draw_size;
+-            layer_draw_dsc.src = new_layer;
+-
+-            lv_draw_layer(layer, &layer_draw_dsc, &layer_area_act);
+-
+-            layer_area_act.y1 = layer_area_act.y2 + 1;
+-        }
++        refr_obj_layered(layer, obj, layer_type, opa_layered);
+     }
+ 
+     /* Restore the original layer opa and recolor */

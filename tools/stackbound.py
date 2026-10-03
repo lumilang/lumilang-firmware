@@ -17,9 +17,11 @@ calls are its call4/call8/call12 targets.
 Anything neither source can answer must be stated in tools/stackbound.json,
 with why: where an indirect call can go (`indirect`), and a byte bound for a
 function with no body here (`bound`, e.g. ROM). Unknown is a FAIL, never 0,
-and so is recursion and a frame GCC calls dynamic. A task passes when
-chain + subtree + the interrupt context frame fits its stack with `margin` to
-spare. @req UI-90 @req DEV-21
+and so is a frame GCC calls dynamic, and recursion through no function
+`recursion` declares with a depth (`reentry` is a depth of one). A task
+passes when chain + subtree + the interrupt context frame fits its stack with
+`margin` to spare. A `levels` entry is a recursion whose depth the code caps:
+what one level costs, by direct calls, must stay within its stated bytes. @req UI-90 @req DEV-21
 """
 import argparse
 import json
@@ -68,6 +70,30 @@ def load_ci(build):
     return frames, calls
 
 
+def elf_line(fn, lit, line):
+    """One disassembled instruction into fn's [frame, direct callees, has a callx]."""
+    m = re.search(r"\sentry\s+a1, (\d+)", line)
+    if m and fn[0] is None:
+        fn[0] = int(m.group(1))
+    m = re.search(r"\sl32r\s+(a\d+), .*\([0-9a-f]+ <([^>+]+)>\)", line)
+    if m:
+        lit[m.group(1)] = m.group(2)
+        return
+    m = re.search(r"\scall(?:4|8|12)\s+[0-9a-f]+ <([^>+]+)>", line)
+    if m:
+        fn[1].add(m.group(1))
+    m = re.search(r"\s(callx(?:4|8|12)|jx)\s+(a\d+)", line)
+    if m and m.group(2) in lit:
+        fn[1].add(lit[m.group(2)])
+        if m.group(1) == "jx" and fn[0] is None:
+            fn[0] = 0   # a ROM jump-table stub (`__call_x`): no frame, a tail jump
+    elif m and m.group(1) != "jx":
+        fn[2] = True
+    m = re.match(r"^\s*[0-9a-f]+:\s+\S+\s+(a\d+)", line)
+    if m and m.group(1) in lit:
+        del lit[m.group(1)]   # the register was written by something else
+
+
 def load_elf(elf, objdump):
     """{name: (entry bytes, set(direct callees), has an unresolved callx)} from the disassembly.
 
@@ -84,28 +110,8 @@ def load_elf(elf, objdump):
         if m:
             cur, lit = m.group(1), {}
             fns[cur] = [None, set(), False]
-            continue
-        if cur is None:
-            continue
-        m = re.search(r"\sentry\s+a1, (\d+)", line)
-        if m and fns[cur][0] is None:
-            fns[cur][0] = int(m.group(1))
-        m = re.search(r"\sl32r\s+(a\d+), .*\([0-9a-f]+ <([^>+]+)>\)", line)
-        if m:
-            lit[m.group(1)] = m.group(2)
-            continue
-        m = re.search(r"\scall(?:4|8|12)\s+[0-9a-f]+ <([^>+]+)>", line)
-        if m:
-            fns[cur][1].add(m.group(1))
-        m = re.search(r"\scallx(?:4|8|12)\s+(a\d+)", line)
-        if m:
-            if m.group(1) in lit:
-                fns[cur][1].add(lit[m.group(1)])
-            else:
-                fns[cur][2] = True
-        m = re.match(r"^\s*[0-9a-f]+:\s+\S+\s+(a\d+)", line)
-        if m and m.group(1) in lit:
-            del lit[m.group(1)]   # the register was written by something else
+        elif cur is not None:
+            elf_line(fns[cur], lit, line)
     return {k: (v[0], v[1], v[2]) for k, v in fns.items() if v[0] is not None}
 
 
@@ -137,9 +143,9 @@ class Graph:
                 out.add(c)
         # A weak definition is titled by its file ("cap_control.c:ctrl_input")
         # and the linker may bind the call to a strong one of the same name:
-        # count both.
-        out |= {base(c).split(":")[-1] for c in out
-                if ":" in c and base(c).split(":")[-1] in self.frames}
+        # count both. Not a clone (`f$part$0`): that is f's own body, not another f.
+        out |= {c.split(":")[-1] for c in out
+                if ":" in c and "$" not in c and c.split(":")[-1] in self.frames}
         cut = self.cfg.get("cut", {}).get(self.short(fn), {}).get("calls", [])
         return {c for c in out if self.short(c) not in cut}
 
@@ -149,7 +155,11 @@ class Graph:
             targets = targets["to"]
         if targets is None:
             raise Unbounded(f"{self.short(fn)} makes an indirect call stackbound.json does not resolve")
-        # "?name": a target this image may not link (a module composed out).
+        return self.named(fn, targets)
+
+    def named(self, fn, targets):
+        """stackbound.json's targets for an indirect call in fn; "?name" is a
+        target this image may not link (a module composed out)."""
         return {self.resolve(t.lstrip("?")) for t in targets
                 if not t.startswith("?") or self.known(t[1:])}
 
@@ -176,6 +186,8 @@ class Graph:
             return 0, self.callees(fn)
         name = fn.split(":")[-1]
         cut = self.cfg.get("cut", {}).get(name, {}).get("calls", [])
+        if name.startswith("__real_") and name not in self.elf:
+            name = name[7:]   # the linker's --wrap: __real_x is x
         name = name if name in self.elf else self.aliases.get(name, name)
         if name in self.elf:
             n, direct, callx = self.elf[name]
@@ -194,47 +206,179 @@ class Graph:
             return self.elf[name][0]
         raise Unbounded(f"{self.short(fn)}: terminal, but no frame")
 
-    def worst(self, fn, path=(), ctx=(frozenset(), frozenset())):
-        """(bytes, deepest path, every function below) of fn's subtree.
+    def succ(self, node):
+        """(own frame, callee nodes) of a node: a function and the `via`
+        narrowings in force above it (snprintf's vfprintf writes to a string,
+        never to stdout)."""
+        if node in self.memo:
+            return self.memo[node]
+        fn, via = node
+        me = self.short(fn)
+        for callee, targets in self.cfg.get("via", {}).get(me, {}).items():
+            via = frozenset(v for v in via if v[0] != callee) | {(callee, tuple(targets))}
+        narrowed = dict(via).get(me)
+        own, callees = self.frame(fn)
+        if narrowed is not None:
+            callees = {c for c in callees if c not in self.indirect(fn)}
+            callees |= self.named(fn, narrowed)
+        self.memo[node] = (own, [(c, via) for c in sorted(callees)])
+        return self.memo[node]
 
-        ctx is what the path above has set: the `reentry` functions it is
-        already in (a call back into one from its own subtree is dropped), and
-        the `via` narrowings in force (snprintf's vfprintf writes to a string,
-        never to stdout). A cached subtree is reused only if it does not reach
-        back into the current path, so the cache cannot hide a cycle."""
-        if fn in path:
-            raise Unbounded("recursion: " + " -> ".join(self.short(p) for p in path + (fn,)))
-        inside, via = ctx
+    def depth(self, fn):
+        """How often a declared recursive function may be open on one path:
+        `recursion` states it, a `reentry` function is open at most once."""
         me = self.short(fn)
         if me in self.cfg.get("reentry", {}):
-            inside = inside | {me}
-        for callee, targets in self.cfg.get("via", {}).get(me, {}).items():
-            via = via | {(callee, tuple(targets))}
-        key = (fn, inside, via)
-        if key in self.memo:
-            got = self.memo[key]
-            loop = got[2] & set(path)
-            if loop:
-                raise Unbounded(f"recursion: {self.short(fn)} reaches back to "
-                                + ", ".join(sorted(self.short(p) for p in loop)))
-            return got
-        narrowed = dict(via).get(me)
-        if narrowed is not None:
-            own = self.frame(fn)[0]
-            callees = {c for c in self.frame(fn)[1] if c not in self.indirect(fn)}
-            callees |= {self.resolve(t) for t in narrowed}
-        else:
-            own, callees = self.frame(fn)
-        best, best_path, below = 0, (), set()
-        for c in sorted(callees):
-            if self.short(c) in inside:
+            return 1
+        r = self.cfg.get("recursion", {}).get(me)
+        return r["depth"] if r else None
+
+    def sccs(self, root):
+        """The strongly connected components below root, callees first (Tarjan)."""
+        index, low, on, stack, out = {}, {}, set(), [], []
+        work = [(root, 0)]
+        while work:
+            v, i = work.pop()
+            if i == 0:
+                index[v] = low[v] = len(index)
+                stack.append(v)
+                on.add(v)
+            kids = self.succ(v)[1]
+            if i < len(kids):
+                work.append((v, i + 1))
+                w = kids[i]
+                if w not in index:
+                    work.append((w, 0))
+                elif w in on:
+                    low[v] = min(low[v], index[w])
                 continue
-            n, p, sub = self.worst(c, path + (fn,), (inside, via))
-            below |= sub | {c}
-            if n > best:
-                best, best_path = n, p
-        self.memo[key] = (own + best, (fn,) + best_path, frozenset(below))
-        return self.memo[key]
+            for w in kids:
+                if w in on:
+                    low[v] = min(low[v], low[w])
+            if low[v] == index[v]:
+                comp = []
+                while True:
+                    w = stack.pop()
+                    on.discard(w)
+                    comp.append(w)
+                    if w == v:
+                        break
+                out.append(comp)
+        return out
+
+    def heads(self, comp):
+        """The declared recursive functions of a cycle."""
+        return {v for v in comp if self.depth(v[0]) is not None}
+
+    def order(self, rest):
+        """rest callees first; a loop through no declared function is a FAIL
+        naming it."""
+        done, out = set(), []
+        for start in sorted(rest):
+            if start in done:
+                continue
+            trail, work = [start], [iter(self.succ(start)[1])]
+            while work:
+                w = next((w for w in work[-1] if w in rest and w not in done), None)
+                if w is None:
+                    done.add(trail[-1])
+                    out.append(trail.pop())
+                    work.pop()
+                elif w in trail:
+                    loop = trail[trail.index(w):] + [w]
+                    raise Unbounded("recursion: " + " -> ".join(self.short(x[0]) for x in loop))
+                else:
+                    trail.append(w)
+                    work.append(iter(self.succ(w)[1]))
+        return out
+
+    def worst(self, fn):
+        """(bytes, deepest path) of fn's subtree.
+
+        Every loop must pass through a function `recursion` or `reentry`
+        declares, and each is open at most its `depth` times on a path. In a
+        component with several, the bound is the smaller of two safe ones:
+        the sum of their depths shared among them (per_k), and each one's
+        own depth times its own cost (per_head). For one it is exact."""
+        root = (fn, frozenset())
+        best, layers = {}, []   # node -> (bytes, (next, component, heads left))
+        for ci, comp in enumerate(self.sccs(root)):
+            v0 = comp[0]
+            if len(comp) == 1 and v0 not in self.succ(v0)[1]:
+                own, kids = self.succ(v0)
+                best[v0] = self.pick(own, kids, (), best, None, None)
+                continue
+            inside = set(comp)
+            heads = self.heads(comp)
+            rest = self.order(inside - heads)
+            budget = sum(self.depth(h[0]) for h in heads)
+            per_k = []
+            for k in range(budget + 1):
+                layer = {}
+                for h in sorted(heads) if k else ():
+                    own, kids = self.succ(h)
+                    layer[h] = self.pick(own, kids, inside, best, (ci, k - 1), per_k[k - 1])
+                for v in rest:
+                    own, kids = self.succ(v)
+                    layer[v] = self.pick(own, kids, inside, best, (ci, k), layer)
+                per_k.append(layer)
+            layers.append((ci, per_k))
+            each = self.per_head(heads, rest, inside, best) if len(heads) > 1 else {}
+            for v in comp:
+                best[v] = (min(per_k[budget][v][0], each.get(v, per_k[budget][v][0])), (v, ci, budget))
+        return best[root][0], self.path(root, best, dict(layers))
+
+    def per_head(self, heads, rest, inside, best):
+        """The other bound for a component with several declared functions:
+        a path is a head-free start, then each declared function's visits,
+        each followed by a head-free run, so it is at most the start plus
+        every head's depth times its own frame and longest run (whichever of
+        this and the shared budget is smaller holds; both are safe)."""
+        seg = {}
+        def run(kids):   # the longest head-free run below, ending at a head or leaving
+            return max([0] + [seg[c] if c in seg else best[c][0] for c in kids
+                              if c not in heads and (c in seg or c not in inside)])
+        for v in rest:
+            own, kids = self.succ(v)
+            seg[v] = own + run(kids)
+        visits = sum(self.depth(h[0]) * (self.succ(h)[0] + run(self.succ(h)[1])) for h in heads)
+        return {v: (seg.get(v, 0)) + visits for v in inside}
+
+    @staticmethod
+    def pick(own, kids, inside, best, at, layer):
+        """own + the deepest callee: in the component, from `layer` (at its
+        place `at`); outside it, its finished bound."""
+        top, nxt = 0, None
+        for c in kids:
+            got = layer.get(c) if c in inside else best.get(c)
+            if got is not None and got[0] > top:
+                top, nxt = got[0], ((c,) + at if c in inside else (c, None, None))
+        return own + top, nxt
+
+    @staticmethod
+    def path(node, best, layers):
+        out, ci, k = [], None, None
+        while node is not None:
+            if ci is None:
+                step = best[node][1]
+                if step and step[0] == node and step[1] is not None:
+                    _, ci, k = step     # into the component's layers
+                    continue
+            else:
+                step = layers[ci][k].get(node, (0, None))[1]
+            out.append(node[0])
+            if step is None:
+                break
+            node, ci, k = step
+        return tuple(out)
+
+    def direct(self, fn):
+        """fn's direct calls, from whichever source frame() reads it from."""
+        if fn in self.calls:
+            return {c for c in self.calls[fn] if c != INDIRECT}
+        name = fn.split(":")[-1]
+        return set(self.elf.get(self.aliases.get(name, name) if name not in self.elf else name,
+                                (0, set(), False))[1])
 
     def steps(self, fn):
         """Who fn can call, for a chain step: its direct calls, and its
@@ -265,7 +409,7 @@ def bound_task(g, task):
     root = g.resolve(task["root"])
     if last is not None and root not in g.steps(last):
         raise Unbounded(f"{g.short(last)} does not call {g.short(root)}")
-    sub, path, _ = g.worst(root)
+    sub, path = g.worst(root)
     return above, sub, path
 
 
@@ -278,6 +422,24 @@ def rom_aliases(cfg):
             for a, b in re.findall(r"PROVIDE\s*\(\s*(\w+)\s*=\s*([A-Za-z_]\w*)\s*\)", ld.read_text()):
                 out[a] = b
     return out
+
+
+def same_address(elfs, nm):
+    """Every symbol name to the name objdump gives the function at its address
+    (`sin` is disassembled as `_sin`; an image's absolute `__nedf2` is the
+    ROM's `__call___nedf2`)."""
+    by_addr, names = {}, []
+    for elf in elfs:
+        if not elf:
+            continue
+        out = subprocess.run([nm, str(elf)], capture_output=True, text=True, check=True).stdout
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) == 3 and parts[1] in "TtWAa":
+                addr = int(parts[0], 16)
+                names.append((parts[2], addr))
+                by_addr.setdefault(addr, []).append(parts[2])
+    return {n: others for n, a in names for others in [by_addr[a]] if len(others) > 1}
 
 
 def rom_elf(cfg):
@@ -317,7 +479,12 @@ def graph(build, elf, objdump, cfg):
         print(f"stackbound: no ROM ELF ({cfg['rom_elf']}) - run under IDF's export.sh")
         return None
     code = {**load_elf(rom, objdump), **load_elf(elf, objdump)}
-    return Graph(frames, calls, code, cfg, rom_aliases(cfg))
+    aliases = rom_aliases(cfg)
+    for name, others in same_address((rom, elf), objdump.replace("objdump", "nm")).items() if objdump else ():
+        hit = next((o for o in others if o in code), None)
+        if hit and name not in code and aliases.get(name) not in code:
+            aliases[name] = hit
+    return Graph(frames, calls, code, cfg, aliases)
 
 
 def check(build, elf, objdump, cfg, show=None):
@@ -344,7 +511,56 @@ def check(build, elf, objdump, cfg, show=None):
         if show:
             for fn in path:
                 print(f"        {g.frame(fn)[0]:6d}  {g.short(fn)}")
+    bad += check_levels(g, cfg, show)
     return 1 if bad else 0
+
+
+def check_levels(g, cfg, show):
+    """How many `levels` entries are over their budget or unbounded."""
+    bad = 0
+    for name, lv in cfg.get("levels", {}).items():
+        if show and name != show:
+            continue
+        try:
+            n, loop = level(g, g.resolve(name))
+        except Unbounded as e:
+            print(f"FAIL  {name}: unbounded - {e}")
+            bad += 1
+            continue
+        ok = n <= lv["bytes"]
+        bad += not ok
+        print(f"{'ok  ' if ok else 'FAIL'}  {name}: {n} B a level ({' -> '.join(g.short(f) for f in loop)}), "
+              f"budget {lv['bytes']} B; {lv['depth']} levels {n * lv['depth']} B")
+    return bad
+
+
+def level(g, fn):
+    """(bytes, loop) of the costliest way fn calls itself again: its own frame
+    and every frame on the way back, by direct calls only. Another loop on the
+    way back is a FAIL: then a level has no single cost."""
+    back, todo = {fn}, [fn]
+    callers = {}
+    for f, cs in g.calls.items():
+        for c in cs:
+            callers.setdefault(c, set()).add(f)
+    while todo:   # everything that reaches fn again
+        for c in callers.get(todo.pop(), ()):
+            if c not in back:
+                back.add(c)
+                todo.append(c)
+    memo = {}
+
+    def run(v, path):   # frames from v until the call back into fn
+        if v == fn:
+            return 0, ()
+        if v in path:
+            raise Unbounded("recursion inside a level: " + " -> ".join(g.short(p) for p in path + (v,)))
+        if v not in memo:
+            best = max([run(c, path + (v,)) for c in g.direct(v) & back], default=(0, ()))
+            memo[v] = (g.frames[v][0] + best[0], (v,) + best[1])
+        return memo[v]
+    best = max([run(c, (fn,)) for c in g.direct(fn) & back], default=(0, ()))
+    return g.frames[fn][0] + best[0], (fn,) + best[1]
 
 
 SELFTEST_CI = """graph: { title: "a.c"
@@ -392,6 +608,19 @@ def selftest():
             got = check(d2, None, None, {**base, "reentry": {"mid": "declared"}})
             bad += got != 0
             print(f"  {'ok  ' if got == 0 else 'FAIL'}  a declared re-entry is cut, and only that")
+            # a level of mid's recursion is mid 200 + leaf 50
+            for budget, want in ((250, 0), (249, 1)):
+                got = check(d2, None, None, {**base, "reentry": {"mid": "declared"},
+                                             "levels": {"mid": {"depth": 4, "bytes": budget}}})
+                bad += got != want
+                print(f"  {'ok  ' if got == want else 'FAIL'}  a level of 250 B against a budget of {budget}")
+            # task 100 + 3 x mid 200 + 2 x leaf 50 + cb 400 + context 10 = 1210
+            deep = {**base, "recursion": {"mid": {"depth": 3, "why": "declared"}}}
+            for stack, want, what in ((1620, 0, "a declared depth is counted: 1210 fits 1215"),
+                                      (1600, 1, "and its frames all count: 1210 is over 1200")):
+                got = check(d2, None, None, {**deep, "tasks": {"t": {"stack": stack, "root": "a.c:task"}}})
+                bad += got != want
+                print(f"  {'ok  ' if got == want else 'FAIL'}  {what}")
     print("stackbound selftest:", "FAIL" if bad else "ok")
     return 1 if bad else 0
 
@@ -412,6 +641,7 @@ def todo(build, elf, objdump, cfg):
                 stack += list(g.frame(fn)[1])
             except Unbounded as e:
                 need.add(str(e))
+                stack += list(g.direct(fn))   # what it calls directly still needs answering
         print(f"{name}: {len(seen)} functions, {len(need)} to answer")
         for n in sorted(need):
             print("   ", n)

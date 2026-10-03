@@ -53,9 +53,16 @@ static void took(size_t n)
     if (s_h.live > s_h.peak) s_h.peak = s_h.live;
 }
 
+static size_t s_fail_at;   /* 0, or refuse every allocation this size or larger */
+
+void cmp_heap_fail_at_least(size_t n)
+{
+    s_fail_at = n;
+}
+
 void *__wrap_malloc(size_t n)
 {
-    if (n > SIZE_MAX - sizeof(hdr_t)) return NULL;
+    if (n > SIZE_MAX - sizeof(hdr_t) || (s_fail_at && n >= s_fail_at)) return NULL;
     hdr_t *h = __real_malloc(sizeof(hdr_t) + n);
     if (!h) return NULL;
     h->size = n;
