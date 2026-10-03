@@ -271,6 +271,16 @@ static void zones(void)
     fader.travel = 250;   /* 40 mm over a 16 mm box: 250% of it */
     near(moved(&fader, -60, (double[]) { 125 }, 1), -25, "`travel` maps its finger distance onto the range whatever the box's size");
     near(moved(&fader, -60, (double[]) { 400 }, 1), 10, "and past the node's edge the finger still drives it, to max");
+    /* In along a ray, through the centre, out along the opposite one, at px a finger reports: only rounding moves it. */
+    double rays[24][2];
+    for (int i = 0; i < 24; i++) {
+        double t = i < 12 ? 40 - i * 4 : (i - 11) * 4, deg = i < 12 ? 330 : 150;
+        double x = round(50 + t * cos(deg * PI / 180)), y = round(50 + t * sin(deg * PI / 180));
+        rays[i][0] = hypot(x - 50, y - 50);
+        rays[i][1] = drag_wrap360(atan2(y - 50, x - 50) * 180 / PI);
+    }
+    double crossed = drive(&dial, true, (const double (*)[2]) rays, 24, 20);
+    yes(fabs(crossed - 20) < 0.1, "a relative knob driven in and out through its centre on px-rounded rays moves under a fifth of a step, no jump");
     near(drag_dead_default(50, 5), 12.5, "the default dead zone is a quarter of the outer radius");
     near(drag_dead_default(50, 20), 20, "or 3 mm where that is larger");
 }
