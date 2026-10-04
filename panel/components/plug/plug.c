@@ -470,6 +470,45 @@ bool plug_at_home(void)
     return h != NULL && s_active == h;
 }
 
+/* @req PLG-94 */
+static plug_quiet_fn s_quiet;
+#define PLUG_WATCH_MAX 2
+static struct { const plug_entry_t *owner; void (*fn)(void); } s_watch[PLUG_WATCH_MAX];
+
+void plug_set_quiet(plug_quiet_fn fn) { s_quiet = fn; }
+
+bool plug_watch(void (*fn)(void))
+{
+    const plug_entry_t *self = current_entry();
+    for (size_t i = 0; fn && self && i < PLUG_WATCH_MAX; i++) {
+        if (!s_watch[i].fn) {
+            s_watch[i].owner = self;
+            s_watch[i].fn = fn;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool plug_front(const char **held_by)
+{
+    const plug_entry_t *self = current_entry();
+    if (!self || s_active == self) {
+        return self != NULL;
+    }
+    if (s_active && !plug_at_home() && (!s_quiet || s_quiet() < PLUG_FRONT_QUIET_MS)) {
+        if (held_by) {
+            *held_by = s_active->id;
+        }
+        return false;
+    }
+    const plug_entry_t *was = s_starting;
+    s_starting = NULL;                 /* the open is the runtime's, not the watcher's */
+    bool ok = plug_open(self->id) != NULL;
+    s_starting = was;
+    return ok;
+}
+
 /* ------------------------------------------------------- stopping and starting
  *
  * The guard, stated once so that what may not be stopped and what reports what
@@ -941,6 +980,14 @@ void plug_tick(void)
     if (s_active && running(s_active) && s_active->api->tick &&
         plug_conc_due(s_active)) {
         s_active->api->tick();
+    }
+
+    for (size_t i = 0; i < PLUG_WATCH_MAX; i++) {
+        if (s_watch[i].fn && s_watch[i].owner != s_active && running(s_watch[i].owner)) {
+            s_starting = s_watch[i].owner;
+            s_watch[i].fn();
+            s_starting = NULL;
+        }
     }
 }
 

@@ -858,6 +858,10 @@ bool ctrl_health(char *out, size_t n)
     health_append(out, n, &at, ",\"plug_override\":\"%s\"", ov);
     at += crash_report_health(out + at, n - at);   /* @req DEV-21 */
 
+    /* fg: the id of the app in front, appended last by the rule above. @req DEV-18 */
+    const plug_entry_t *fg = plug_active();
+    health_append(out, n, &at, ",\"fg\":\"%s\"", fg ? fg->id : "");
+
     return snprintf(out + at, n - at, "}") == 1;
 }
 

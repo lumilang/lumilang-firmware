@@ -42,7 +42,7 @@
   "provides": [
     {
       "cap": "mqtt",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "header": "cap_mqtt.h",
       "exposes": [
         "cap_mqtt_subscribe",
@@ -52,7 +52,8 @@
         "cap_mqtt_publish",
         "cap_mqtt_connected",
         "cap_mqtt_id",
-        "cap_mqtt_state"
+        "cap_mqtt_state",
+        "cap_mqtt_retained"
       ]
     }
   ],

@@ -38,6 +38,10 @@ static bool s_box_whole;
 static plug_doc_t *s_box_theme;
 static bool s_box_theme_set;        /* a theme arrived; NULL in the box is a cleared retain */
 static volatile bool s_box_fresh;   /* read unlocked as a hint, then taken locked */
+/* The document in the box was published live and differs from the last one
+ * seen: it may ask for the front (PLG-94). `s_box_name` is its id. */
+static volatile bool s_box_front;
+static char s_box_name[40];
 
 /* MQTT task only: what is being read from its pieces, a document, a state
  * and a patch - no copy of any text is made. @req CAP-6 */
@@ -141,11 +145,29 @@ static plug_doc_t *box_swap(plug_doc_t **slot, plug_doc_t *v, bool *flag, bool s
     return old;
 }
 
-/* A document, or NULL for a cleared retain: the placeholder. */
+/* FNV-1a over the pieces of the document being read, and of the last one
+ * seen: no text is held, only this. MQTT task. */
+static uint32_t s_hash_run, s_hash_seen;
+
+/* A document, or NULL for a cleared retain: the placeholder. A live one that
+ * differs from the last seen may ask for the front; a retained replay or the
+ * same bytes again never does. @req PLG-94 */
 static void took_doc(plug_doc_t *doc, size_t total)
 {
     (void) total;
-    plug_doc_free(box_swap(&s_box_doc, doc, &s_box_clear, doc == NULL));
+    bool fresh = doc && !cap_mqtt_retained() && s_hash_run != s_hash_seen;
+    char name[sizeof s_box_name] = "";
+    if (fresh) plug_doc_name(doc, name, sizeof name);
+    s_hash_seen = doc ? s_hash_run : 0;
+    cap_control_critical_enter();
+    plug_doc_t *old = s_box_doc;
+    s_box_doc = doc;
+    s_box_clear = doc == NULL;
+    s_box_front = fresh;
+    memcpy(s_box_name, name, sizeof name);
+    s_box_fresh = true;
+    cap_control_critical_exit();
+    plug_doc_free(old);
 }
 
 /* A state replaces whatever waits in the box; a patch is folded into it, so
@@ -221,6 +243,8 @@ static void on_pieces(plug_doc_reader_t **r, const char *what, void (*took)(plug
 static void on_doc(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
 {
     (void) leaf;
+    if (off == 0) s_hash_run = 2166136261u;
+    for (size_t i = 0; piece && i < n; i++) s_hash_run = (s_hash_run ^ (uint8_t) piece[i]) * 16777619u;
     on_pieces(&s_reader, "doc", took_doc, piece, n, off, total);
 }
 
@@ -265,7 +289,7 @@ static bool take_mail(void)
     plug_doc_t *state = s_box_state, *theme = s_box_theme;
     bool whole = s_box_whole, themed = s_box_theme_set;
     s_box_doc = s_box_state = s_box_theme = NULL;
-    s_box_clear = s_box_theme_set = s_box_fresh = false;
+    s_box_clear = s_box_theme_set = s_box_fresh = s_box_front = false;
     cap_control_critical_exit();
     if (themed) apply_theme(theme);
     if (doc || clear) {
@@ -594,6 +618,25 @@ static void cam_tick(void)
     cam_report(now, over, wanted);
 }
 
+/* While another app has the screen (UI task): a live new document brings
+ * this one to the front if plug_front() allows it, else says it is held.
+ * The doc stays in the box until this app is opened. @req PLG-94 */
+static void watch(void)
+{
+    if (!s_box_front) return;
+    char name[sizeof s_box_name], json[160];
+    cap_control_critical_enter();
+    bool front = s_box_front;
+    memcpy(name, s_box_name, sizeof name);
+    s_box_front = false;
+    cap_control_critical_exit();
+    const char *held = NULL;
+    if (!front || plug_front(&held) || !held) return;
+    snprintf(json, sizeof json, "{\"t\":\"held\",\"id\":\"%s\",\"shown\":false,\"why\":\"app %s in use\"}",
+             name, held);
+    report_json(json);
+}
+
 static void tick(void)
 {
     bool link = cap_mqtt_connected();
@@ -650,6 +693,7 @@ static esp_err_t init(void)
               cap_mqtt_subscribe_pieces("lumilang/state", SIZE_MAX, on_state) &&
               cap_mqtt_subscribe_pieces("lumilang/patch", SIZE_MAX, on_state) &&
               cap_mqtt_subscribe_pieces("lumilang/theme", SIZE_MAX, on_theme);
+    plug_watch(watch);
     if (!ok) {
         cap_mqtt_unsubscribe_pieces(on_doc);
         cap_mqtt_unsubscribe_pieces(on_state);

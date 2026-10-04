@@ -91,6 +91,10 @@ static bool host_glass(const plug_entry_t *app)
 
 void hp_glass_lost(void) { s_glass_app = NULL; }
 
+static uint32_t s_quiet_ms = UINT32_MAX;
+static uint32_t quiet(void) { return s_quiet_ms; }
+void hp_set_quiet_ms(uint32_t ms) { s_quiet_ms = ms; }
+
 /* Tier 1 draws nothing: a document read in pieces is parsed by the core's
  * reader, as on the device, and kept as the text it was read from, so
  * hp_doc() reads the same whichever way it arrived. Tier 2 registers the
@@ -223,6 +227,7 @@ int hp_boot(void)
     plug_set_render(record_render);
     plug_set_patch(record_patch);
     plug_set_glass(host_glass);
+    plug_set_quiet(quiet);
     plug_start_all();
     /* plug_start_all() reports each plugin on stdout; the count of failures is
      * what a test wants, so read it back off the entries rather than parsing

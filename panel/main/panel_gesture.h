@@ -106,3 +106,7 @@ panel_present_t panel_present(void);
  * timer asks before it does (ui_lock.c) - otherwise "off means stop updating"
  * would be false on exactly the panel it was written for. */
 bool panel_updating(void);
+
+/* ms since a person last touched the panel; 0 while the settings sheet is up
+ * or handed the screen on. plug_set_quiet()'s answer. @req PLG-94 */
+uint32_t panel_quiet_ms(void);

@@ -354,6 +354,7 @@ void fake_mqtt_connect(void);                          /* MQTT_EVENT_CONNECTED *
 void fake_mqtt_refuse(int code);                      /* CONNACK refused: ERROR, DISCONNECTED */
 void fake_mqtt_disconnect(void);                       /* MQTT_EVENT_DISCONNECTED */
 void fake_mqtt_deliver(const char *topic, const char *payload); /* MQTT_EVENT_DATA */
+void fake_mqtt_deliver_retained(const char *topic, const char *payload); /* the same, retain flag set */
 /* One piece of a message the client's input buffer could not hold whole */
 void fake_mqtt_deliver_fragment(const char *topic, const char *piece,
                                 int total_len, int offset);

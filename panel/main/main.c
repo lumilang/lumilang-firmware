@@ -306,6 +306,7 @@ static void plug_hooks(void)
     plug_set_render(render);
     plug_set_patch(patch);
     plug_set_glass(on_glass);
+    plug_set_quiet(panel_quiet_ms);
     plug_set_theme(lumilang_theme_view);
 }
 

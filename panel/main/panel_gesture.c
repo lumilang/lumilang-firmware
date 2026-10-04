@@ -846,6 +846,14 @@ panel_present_t panel_present(void)
     return wake_state(&s_w);
 }
 
+uint32_t panel_quiet_ms(void)
+{
+    if (ui_settings_visible() || ui_settings_handed_off()) {
+        return 0;
+    }
+    return now_ms() - s_w.seen_ms;
+}
+
 bool panel_updating(void)
 {
     return wake_state(&s_w) != PANEL_PRESENT_OFF;

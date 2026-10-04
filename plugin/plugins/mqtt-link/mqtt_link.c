@@ -304,8 +304,10 @@ static void asm_piece(const esp_mqtt_event_t *e)
 static struct {
     sub_t  to;
     size_t total, got;
-    bool   on;
+    bool   on, retained;
 } s_pc;
+
+bool cap_mqtt_retained(void) { return s_pc.retained; }
 
 /* The piece stream ends early: its subscriber is told, once. */
 static void pc_drop(void)
@@ -338,6 +340,7 @@ static void pc_begin(const sub_t *s, const esp_mqtt_event_t *e)
     s_pc.to = *s;
     s_pc.total = total;
     s_pc.on = true;
+    s_pc.retained = e->retain;   /* the broker clears it on a live delivery */
     pc_piece(e);
 }
 

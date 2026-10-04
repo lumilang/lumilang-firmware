@@ -23,3 +23,8 @@ state, so they read as one family (WEB-16):
 | failed | `alert-circle` | Can't reach Home Assistant | the error, then restart |
 
 Nothing on it is a target.
+
+**A new screen from the server** takes the glass by itself only from the home
+screen or a panel nobody has touched for a minute (PLG-94). Anywhere else
+the app in use stays and the server is told it was held; the screen is there
+when Remote screen is opened.

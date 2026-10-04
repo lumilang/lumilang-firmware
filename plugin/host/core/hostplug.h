@@ -117,6 +117,10 @@ void hp_refuse_next_render(void);
  * app's document, as when another screen replaced it. @req CAP-5 */
 void hp_glass_lost(void);
 
+/* ms since a person last touched the panel, as plug_front() reads it (default:
+ * long ago). 0 is a sheet or modal up. */
+void hp_set_quiet_ms(uint32_t ms);
+
 /* A value out of the last state document, for tests that want the number
  * rather than the JSON around it. Returns NULL if the key is absent.
  * Deliberately a string: LumiLang state is strings on the wire and a test that

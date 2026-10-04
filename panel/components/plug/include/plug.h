@@ -281,6 +281,19 @@ bool plug_at_home(void);
  * in order to boot. */
 const plug_entry_t *plug_home(void);
 
+/* An app out of the front asking for it. @req PLG-94
+ * Rule: it gets the front at home or after PLUG_FRONT_QUIET_MS without a
+ * touch; an app in use (touched, or a sheet or modal up) is never displaced.
+ * plug_watch(): the UI task runs `fn` each pass while the caller is not
+ * active. plug_front(), from there: true once the caller has the front, else
+ * false with the holder in *held_by. plug_set_quiet(): ms since the last
+ * touch, 0 while a sheet or modal is up; unset, only home gives way. */
+#define PLUG_FRONT_QUIET_MS 60000
+typedef uint32_t (*plug_quiet_fn)(void);
+void plug_set_quiet(plug_quiet_fn fn);
+bool plug_watch(void (*fn)(void));
+bool plug_front(const char **held_by);
+
 /* Redraw the active app with fresh state. This is the whole of the
  * runtime's dynamic-value story: LumiLang re-renders a document rather than
  * mutating widgets, so an app that wants a new number on screen supplies new

@@ -341,6 +341,7 @@ int  fake_mqtt_out_buffer_size(void)        { return s_last_out_buffer_size; }
  */
 
 static esp_mqtt_error_codes_t *s_error;   /* the next event's error_handle */
+static bool s_retained;                   /* the next data event is a retained replay */
 
 static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_len,
                     int total_data_len, int offset)
@@ -358,6 +359,7 @@ static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_le
         .topic = topic,
         .topic_len = topic ? (int) strlen(topic) : 0,
         .error_handle = s_error,
+        .retain = s_retained,
     };
     s_current->handler(s_current->handler_arg, "mqtt_events", (int32_t) id, &e);
 }
@@ -401,6 +403,14 @@ void fake_mqtt_deliver(const char *topic, const char *payload)
  * esp-mqtt splits such a PUBLISH into several MQTT_EVENT_DATA events, the
  * first carrying the topic and offset 0, the rest carrying data only and a
  * rising offset, every one of them naming the same total_data_len. */
+/* The broker replaying a retained message after a subscribe or reconnect. */
+void fake_mqtt_deliver_retained(const char *topic, const char *payload)
+{
+    s_retained = true;
+    fake_mqtt_deliver(topic, payload);
+    s_retained = false;
+}
+
 void fake_mqtt_deliver_fragment(const char *topic, const char *piece,
                                 int total_len, int offset)
 {

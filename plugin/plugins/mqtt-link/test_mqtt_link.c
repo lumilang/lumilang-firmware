@@ -42,7 +42,16 @@ static bool says(char *out, size_t n, const char *what)
 bool ctrl_health(char *out, size_t n);
 bool ctrl_health(char *out, size_t n)
 {
-    return says(out, n, "{\"version\":\"1.2.3+abcd.ef01\",\"target\":\"host\",\"up_ms\":1}");
+    /* The real line passes 340 characters on a C3; a buffer that cannot hold
+     * it loses the appended tail, `fg` last. @req DEV-18 */
+    static const char head[] = "{\"version\":\"1.2.3+abcd.ef01\",\"target\":\"host\",\"up_ms\":1";
+    static const char tail[] = ",\"pad\":\"0123456789012345678901234567890123456789012345678901234567890123456789"
+                               "0123456789012345678901234567890123456789012345678901234567890123456789"
+                               "0123456789012345678901234567890123456789012345678901234567890123456789"
+                               "0123456789012345678901234567890123456789012345678901234567890123456789\","
+                               "\"fg\":\"launcher\"}";
+    return says(out, n, head) && (strlen(head) + strlen(tail) < n ? says(out + strlen(head), n - strlen(head), tail)
+                                                                   : says(out + strlen(head), n - strlen(head), "}"));
 }
 
 /* The panel's touch figures, likewise. @req UI-90 */
@@ -175,6 +184,8 @@ static void health_published(void)
              !strcmp(fake_mqtt_last_publish_payload(), "{\"lat50\":38,\"latn\":128}"),
              "retained, and the panel's touch line (payload was: %s)",
              fake_mqtt_last_publish_payload());
+    hp_check(health && strstr(health, "\"fg\":\"launcher\"}") != NULL,
+             "a line past 320 characters keeps its last field, fg (len %d)", health ? (int) strlen(health) : 0);
     announce_follows_the_glass();   /* the next ticks: a turned glass is announced again */
 }
 
