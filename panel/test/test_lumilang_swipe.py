@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Build and run test_lumilang_swipe.c: a document swipe's local `set`, LVGL faked.
+
+    python3 panel/test/test_lumilang_swipe.py            build and run
+    python3 panel/test/test_lumilang_swipe.py --help     this text
+
+A swipe writes its key and the page changes with nothing sent; rapid swipes
+change once each; an `emit` beside the set reports the value; an emit-only
+swipe is unchanged.
+
+@req UI-53
+"""
+import sys
+
+from lumilang_cc import run
+
+if __name__ == "__main__":
+    sys.exit(run("test_lumilang_swipe", __doc__))

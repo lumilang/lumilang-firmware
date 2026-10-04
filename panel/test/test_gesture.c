@@ -257,6 +257,29 @@ static void swipe_names(void)
     swipe_is(2, 120, 50, 0, 40, NULL);
 }
 
+/* A fling names its swipe once: the commit is one sample, every later release
+ * sample and a bounce that re-presses mid-glass name none. @req UI-53 */
+static void a_fling_names_one_swipe(void)
+{
+    gest_t g;
+    gest_init(&g, &BENCH);
+    uint32_t t = 1000;
+    int named = 0;
+    const int32_t xs[] = { 318, 288, 268, 258 };
+    for (unsigned i = 0; i < sizeof xs / sizeof *xs; i++, t += 20) {
+        gest_feed(&g, xs[i], 120, true, t, false);
+        named += gest_swipe_dir(&g) != NULL;
+    }
+    gest_feed(&g, 248, 120, false, t, false);
+    named += gest_swipe_dir(&g) != NULL;
+    for (int i = 0; i < 3; i++) { t += 5; gest_feed(&g, 248, 120, false, t, false); named += gest_swipe_dir(&g) != NULL; }
+    t += 5; gest_feed(&g, 240, 120, true, t, false);   /* the controller's bounce */
+    for (int x = 230; x >= 150; x -= 20) { t += 20; gest_feed(&g, x, 120, true, t, false); named += gest_swipe_dir(&g) != NULL; }
+    t += 20; gest_feed(&g, 140, 120, false, t, false);
+    named += gest_swipe_dir(&g) != NULL;
+    ok(named == 1, "a fling, its trailing release samples and a bounce name one swipe");
+}
+
 static void cancelling(void)
 {
     gest_t g;
@@ -870,6 +893,7 @@ int main(void)
     claiming();
     committing();
     swipe_names();
+    a_fling_names_one_swipe();
     cancelling();
     flinging();
     the_press_sample_is_not_the_finger();
