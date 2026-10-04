@@ -136,7 +136,8 @@ static struct {
     int      pren;
     bool     placed;
 
-    char     text[HEADER_MAX];
+    char    *text;              /* heap, one text message long, while it arrives */
+    size_t   textcap;
     int      textn;
     bool     text_over;
 
@@ -896,24 +897,47 @@ static const char *verb_name(int stream)
  * and once complete either refuses (too long) or dispatches to the verb's
  * own handler. Always consumes the fragment - the caller returns true
  * unconditionally after calling this. */
+static void drop_text(void)
+{
+    free(s.text);
+    s.text = NULL;
+    s.textcap = 0;
+}
+
+/* A text message's buffer, sized from the length its first fragment states;
+ * none when that is over the bound, which assembly then refuses. */
+static bool open_text(int total)
+{
+    drop_text();
+    s.textn = 0;
+    s.text_over = false;
+    s.textcap = total < HEADER_MAX ? (size_t) total + 1 : 0;
+    if (s.textcap && !(s.text = malloc(s.textcap))) {
+        s.textcap = 0;
+        say("refused: no memory for a dn/plug/%s message", verb_name(s.stream));
+        return false;
+    }
+    return true;
+}
+
 static void handle_text_verb(const char *data, int data_len, int offset, int total)
 {
-    if (!panel_ota_mqtt_assemble_text(s.text, sizeof(s.text), &s.textn,
+    if (!panel_ota_mqtt_assemble_text(s.text, s.textcap, &s.textn,
                                        &s.text_over, data, data_len, offset, total)) {
         return;                              /* more of it to come */
     }
     if (s.text_over) {
         say("refused: a dn/plug/%s message over %d bytes",
             verb_name(s.stream), HEADER_MAX);
-        s.stream = ST_NONE;
-        return;
+    } else {
+        switch (s.stream) {
+        case ST_BEGIN:  do_begin(s.text); break;
+        case ST_END:    do_end(s.text); break;
+        case ST_REMOVE: do_remove(s.text); break;
+        default: break;
+        }
     }
-    switch (s.stream) {
-    case ST_BEGIN:  do_begin(s.text); break;
-    case ST_END:    do_end(s.text); break;
-    case ST_REMOVE: do_remove(s.text); break;
-    default: break;
-    }
+    drop_text();
     s.stream = ST_NONE;
 }
 
@@ -951,8 +975,10 @@ bool panel_plug_mqtt_data(const char *topic, int topic_len,
             return true;
         }
         if (s.stream == ST_BEGIN || s.stream == ST_END || s.stream == ST_REMOVE) {
-            s.textn = 0;
-            s.text_over = false;
+            if (!open_text(total)) {
+                s.stream = ST_NONE;
+                return true;
+            }
         }
     }
     switch (s.stream) {
@@ -977,6 +1003,7 @@ void panel_plug_mqtt_reset(const char *why)
         drop_active();
         say("aborted: %s", why ? why : "the link went away");
     }
+    drop_text();
     s.stream = ST_NONE;
 }
 

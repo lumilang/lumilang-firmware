@@ -21,6 +21,7 @@
  * same way, so neither is a special case of the other.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_event.h"
@@ -124,28 +125,46 @@ bool panel_wifi_have_creds(void)
 
 /* ------------------------------------------------------------- scanning */
 
-/* A scan blocks for as long as the radio takes to walk every channel, which
- * is seconds, so it never runs where a widget is drawn. The screen asks for
- * one, this leaves the answer behind, and an LVGL timer picks it up - the
- * same rule the rest of the application follows, and the reason the panel
- * does not freeze while it looks.
- *
- * The handover is one flag written last. `s_scanning` going false is what
- * publishes the array, and nothing reads the array while it is true. */
-static panel_wifi_ap_t s_found[PANEL_WIFI_SCAN_MAX];
-static int             s_found_n;
-static bool            s_scanning;   /* __atomic: the screen and the console both start scans */
+/* A scan takes seconds, so it runs on its own task and an LVGL timer picks the
+ * answer up. The handover is one flag written last: `s_scanning` going false
+ * publishes the result, nothing reads it while it is true, and the result is
+ * heap held only until the one read that takes it. */
+static panel_wifi_ap_t *s_found;     /* PANEL_WIFI_SCAN_MAX, NULL when there is none */
+static int              s_found_n;
+static bool             s_scanning;  /* __atomic: the screen and the console both start scans */
+
+/* The records as choices: hidden networks dropped, one per SSID across bands. */
+static int collect(const wifi_ap_record_t *recs, int n, panel_wifi_ap_t *out)
+{
+    int found = 0;
+    for (int i = 0; i < n && found < PANEL_WIFI_SCAN_MAX; i++) {
+        const char *ssid = (const char *) recs[i].ssid;
+        bool seen = !ssid[0];
+        for (int j = 0; j < found && !seen; j++) {
+            seen = strcmp(out[j].ssid, ssid) == 0;
+        }
+        if (seen) {
+            continue;
+        }
+        strlcpy(out[found].ssid, ssid, sizeof(out[found].ssid));
+        out[found].rssi = recs[i].rssi;
+        out[found].open = recs[i].authmode == WIFI_AUTH_OPEN;
+        found++;
+    }
+    return found;
+}
 
 static void scan_task(void *arg)
 {
     (void) arg;
-    static wifi_ap_record_t recs[PANEL_WIFI_SCAN_MAX];
+    wifi_ap_record_t *recs = malloc(PANEL_WIFI_SCAN_MAX * sizeof(*recs));
+    panel_wifi_ap_t *found_ap = calloc(PANEL_WIFI_SCAN_MAX, sizeof(*found_ap));
     wifi_scan_config_t sc = {0};
     uint16_t n = PANEL_WIFI_SCAN_MAX;
     int found = 0;
 
-    esp_err_t e = ESP_FAIL;
-    for (int tries = 0; tries < 5; tries++) {      /* a join in progress holds the radio */
+    esp_err_t e = recs && found_ap ? ESP_FAIL : ESP_ERR_NO_MEM;   /* no room: no scan, said below */
+    for (int tries = 0; e != ESP_ERR_NO_MEM && tries < 5; tries++) {  /* a join in progress holds the radio */
         e = esp_wifi_scan_start(&sc, true);
         if (e != ESP_ERR_WIFI_STATE) {
             break;
@@ -153,30 +172,16 @@ static void scan_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(600));
     }
     if (e == ESP_OK && esp_wifi_scan_get_ap_records(&n, recs) == ESP_OK) {
-        for (int i = 0; i < (int) n && found < PANEL_WIFI_SCAN_MAX; i++) {
-            const char *ssid = (const char *) recs[i].ssid;
-            if (!ssid[0]) {
-                continue;               /* hidden - nothing to offer */
-            }
-            /* One network on two bands is two records and one choice. */
-            bool seen = false;
-            for (int j = 0; j < found; j++) {
-                if (strcmp(s_found[j].ssid, ssid) == 0) {
-                    seen = true;
-                    break;
-                }
-            }
-            if (seen) {
-                continue;
-            }
-            strlcpy(s_found[found].ssid, ssid, sizeof(s_found[found].ssid));
-            s_found[found].rssi = recs[i].rssi;
-            s_found[found].open = recs[i].authmode == WIFI_AUTH_OPEN;
-            found++;
-        }
+        found = collect(recs, n, found_ap);
+    }
+    free(recs);
+    if (!found) {
+        free(found_ap);
+        found_ap = NULL;
     }
     s_found_n = found;
-    ESP_LOGI(TAG, "scan found %d network(s)", found);
+    s_found = found_ap;
+    ESP_LOGI(TAG, "scan found %d network(s)%s", found, e == ESP_ERR_NO_MEM ? ", no memory to scan" : "");
     __atomic_store_n(&s_scanning, false, __ATOMIC_RELEASE);
     vTaskDelete(NULL);
 }
@@ -187,6 +192,7 @@ bool panel_wifi_scan_start(void)
     if (!__atomic_compare_exchange_n(&s_scanning, &idle, true, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         return false;
     }
+    free(__atomic_exchange_n(&s_found, NULL, __ATOMIC_ACQ_REL));   /* a result nobody took */
     s_found_n = 0;
     if (xTaskCreate(scan_task, "wifiscan", 4096, NULL, 4, NULL) != pdPASS) {
         __atomic_store_n(&s_scanning, false, __ATOMIC_RELEASE);
@@ -202,10 +208,12 @@ int panel_wifi_scan_result(panel_wifi_ap_t *out, int max)
     if (panel_wifi_scan_busy()) {
         return 0;
     }
-    int n = s_found_n < max ? s_found_n : max;
+    panel_wifi_ap_t *f = __atomic_exchange_n(&s_found, NULL, __ATOMIC_ACQ_REL);
+    int n = !f ? 0 : (s_found_n < max ? s_found_n : max);
     for (int i = 0; i < n; i++) {
-        out[i] = s_found[i];
+        out[i] = f[i];
     }
+    free(f);
     return n;
 }
 

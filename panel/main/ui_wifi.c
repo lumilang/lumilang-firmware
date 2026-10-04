@@ -116,9 +116,8 @@ static const char DOC[] =
 
 /* The state is the scan. Eight rows, each carrying a label and the verb its
  * button emits, both of which are strings from a radio and are escaped rather
- * than trusted. */
+ * than trusted. Held only for the render that parses it. */
 #define STATE_MAX 2560
-static char s_state[STATE_MAX];
 
 static lv_obj_t *s_scr;                  /* the picker, while it is ours */
 static lv_timer_t *s_poll;
@@ -140,11 +139,11 @@ static void gone(lv_event_t *e)
     s_scr = NULL;
 }
 
-static void build_state(void)
+static void build_state(char *out)
 {
     char esc[224];
     lumilang_json_escape(esc, sizeof(esc), s_status);
-    int n = snprintf(s_state, STATE_MAX, "{\"status\":\"%s\",\"aps\":[", esc);
+    int n = snprintf(out, STATE_MAX, "{\"status\":\"%s\",\"aps\":[", esc);
 
     int rows = s_aps_n < WIFI_ROWS ? s_aps_n : WIFI_ROWS;
     for (int i = 0; i < rows && n > 0 && n < STATE_MAX; i++) {
@@ -162,20 +161,27 @@ static void build_state(void)
         snprintf(label, sizeof(label), "%s  %.32s%s%s", LV_SYMBOL_WIFI,
                  s_aps[i].ssid, s_aps[i].open ? "  (open)" : "", bar);
         lumilang_json_escape(esc, sizeof(esc), label);
-        n += snprintf(s_state + n, STATE_MAX - n,
+        n += snprintf(out + n, STATE_MAX - n,
                       "%s{\"label\":\"%s\",\"verb\":\"" V_PICK "%d\"}",
                       i ? "," : "", esc, i);
     }
     if (n > 0 && n < STATE_MAX) {
-        snprintf(s_state + n, STATE_MAX - n, "],\"scanning\":%d}",
+        snprintf(out + n, STATE_MAX - n, "],\"scanning\":%d}",
                  s_scanning ? 1 : 0);
     }
 }
 
 static void draw(void)
 {
+    char *state = malloc(STATE_MAX);
+    if (!state) {
+        ESP_LOGE(TAG, "no room to draw the network picker - leaving what is on the glass");
+        return;
+    }
+    build_state(state);
     lumilang_report_t rep;
-    esp_err_t err = lumilang_render(DOC, s_state, &rep);
+    esp_err_t err = lumilang_render(DOC, state, &rep);
+    free(state);
     if (err != ESP_OK) {
         /* DEV-9: leave whatever is on the glass. A board that cannot draw the
          * network picker is still a board somebody can read the time on. */
@@ -199,7 +205,6 @@ static void redraw(void)
     if (!s_scr || s_scr != lv_screen_active()) {
         return;                    /* somebody else has the glass; see gone() */
     }
-    build_state();
     draw();
 }
 
@@ -424,7 +429,6 @@ void ui_wifi_show(void)
      * radio on a list somebody is already looking at. The Scan button is how
      * a person asks for another one. */
     static bool s_asked;
-    build_state();
     draw();
     if (!s_asked) {
         s_asked = true;

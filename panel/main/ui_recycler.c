@@ -43,8 +43,8 @@
  *
  * No garbage collector. A pane is torn down because the window moved past it,
  * not because anything measured the pool and decided. The dynamic version -
- * evicting against free pool, which lumilang.c's registered evictors already do
- * for the settings sheet - is deliberately absent: a fixed window is what
+ * evicting against free pool, which lumilang.c's registered evictors offer -
+ * is deliberately absent: a fixed window is what
  * makes the paragraph above checkable, and an optimisation that arrives before
  * the thing it optimises has no baseline to beat.
  *
@@ -165,9 +165,8 @@ static void pane_set(int i, int page)
     }
     if (page < 0) {
         /* The widgets go back to the pool; the parsed document stays held
-         * against the container, exactly as evict_sheet() leaves the settings
-         * sheet's. Pool is what a swipe is short of, and pool is what this
-         * returns. */
+         * against the container. Pool is what a swipe is short of, and pool
+         * is what this returns. */
         lv_obj_clean(pane);
         lv_obj_add_flag(pane, LV_OBJ_FLAG_HIDDEN);
         s_pane_page[i] = -1;

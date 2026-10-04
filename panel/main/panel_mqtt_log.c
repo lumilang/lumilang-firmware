@@ -62,9 +62,12 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "mqtt_client.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "mqttlog";
 
@@ -370,7 +373,13 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
      * (panel_plug_req_publish). */
     panel_plug_req_bind(plug_ask, NULL);
 
-    s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));
+    /* 7.7 KB of lines and the publisher's stack go to PSRAM where there is
+     * some: neither is touched with the flash cache off - the hook runs only
+     * from a log call, and the publisher writes no flash. */
+    s_q = xQueueCreateWithCaps(QUEUE_LEN, sizeof(line_t), MALLOC_CAP_SPIRAM);
+    if (!s_q) {
+        s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));
+    }
     if (!s_q) {
         ESP_LOGW(TAG, "no room for the queue; logs stay on the console");
         return;
@@ -410,7 +419,11 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
 
     /* 4 KB, and started before the hook is installed so there is a consumer
      * for the first line the hook produces. */
-    if (xTaskCreate(pub_task, "mqttlog", 4096, NULL, 3, &s_pub) != pdPASS) {
+    BaseType_t up = pdFAIL;
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    up = xTaskCreateWithCaps(pub_task, "mqttlog", 4096, NULL, 3, &s_pub, MALLOC_CAP_SPIRAM);
+#endif
+    if (up != pdPASS && xTaskCreate(pub_task, "mqttlog", 4096, NULL, 3, &s_pub) != pdPASS) {
         ESP_LOGW(TAG, "no room for the task; logs stay on the console");
         return;
     }

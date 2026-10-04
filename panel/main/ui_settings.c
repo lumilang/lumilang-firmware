@@ -799,35 +799,26 @@ void ui_settings_took_back(void)
     s_handed_off = false;
 }
 
-void ui_settings_hide(void)
+/* Hidden at once, deleted on the next timer pass: a Close tap lands here from
+ * inside the sheet's own event, and its parsed tree (internal RAM) goes with
+ * the container. show() renders a fresh one every time anyway. */
+static void drop_sheet(void)
 {
     if (s_sheet) {
         lv_obj_add_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_delete_async(s_sheet);
+        s_sheet = NULL;
     }
+}
+
+void ui_settings_hide(void)
+{
+    drop_sheet();
     /* Here rather than only in the service pass, so the app is back on the
      * glass in the same frame the sheet leaves it - and so that the one caller
      * that hands the screen on (V_WIFI, below) un-hides before ui_wifi.c loads
      * a screen of its own. @req UI-22 */
     uncover_app();
-}
-
-/* Registered with lumilang.c (lumilang_register_evictable()) so a document that
- * is otherwise too big to fit the pool can reclaim this sheet's widgets
- * before the panel refuses it. Only acts while the sheet is hidden: visible
- * means it is what the user is looking at right now, and evicting that would
- * trade one DEV-9 failure (a blank instead of the last thing that worked) for
- * another. It is also, incidentally, why this is safe to call while the
- * sheet is rendering its own document - lumilang_render_into() has already
- * emptied the container before budget_check() can call this, so there is
- * nothing left for a hidden check to find even in that case; a currently
- * visible sheet is skipped regardless. lv_obj_clean() rather than
- * lv_obj_delete(): the container stays, so the next ui_settings_show() does
- * not have to redo the one-time setup below. */
-static void evict_sheet(void)
-{
-    if (s_sheet && lv_obj_has_flag(s_sheet, LV_OBJ_FLAG_HIDDEN)) {
-        lv_obj_clean(s_sheet);
-    }
 }
 
 void ui_settings_show(void)
@@ -850,7 +841,6 @@ void ui_settings_show(void)
         lv_obj_set_size(s_sheet, lv_pct(100), lv_pct(100));
         lv_obj_align(s_sheet, LV_ALIGN_TOP_MID, 0, 0);
         lv_obj_set_user_data(s_sheet, (void *) "sys_settings");
-        lumilang_register_evictable("settings-sheet", evict_sheet);
     }
 
     esp_err_t err = ESP_ERR_NO_MEM;
@@ -864,7 +854,7 @@ void ui_settings_show(void)
                  esp_err_to_name(err));
         /* DEV-9: never leave a blank. If the sheet cannot be drawn, do not
          * put an empty black rectangle over the app - leave the app alone. */
-        lv_obj_add_flag(s_sheet, LV_OBJ_FLAG_HIDDEN);
+        drop_sheet();
         /* And the app is left visible, which is the whole of DEV-9 here: a
          * re-open that fails must not hide the screen a previous open hid.
          * @req UI-22 */
