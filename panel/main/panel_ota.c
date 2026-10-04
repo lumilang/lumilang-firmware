@@ -48,6 +48,10 @@ static const char *TAG = "ota";
 
 static volatile bool s_running;
 static panel_ota_cb_t s_cb;
+static TaskHandle_t s_watch;        /* runs a manual check too, once it exists */
+
+/* Measured use 5,476 B at most in QEMU; kept at 8 KB because mbedTLS depth varies by chain, PSRAM and IDF. */
+#define OTA_STACK 8192
 
 /* When the manifest was last actually fetched - successfully or not. -1 means
  * never this boot, which is honest on a board that has not reached Wi-Fi yet:
@@ -402,12 +406,14 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
     }
     bool ok = false;
     enum { MANIFEST_MAX = 1024 };   /* the shipped set's channel was 610 B, past the old 512 */
-    char *body = malloc(MANIFEST_MAX);
-    if (body && esp_http_client_open(c, 0) == ESP_OK) {
+    if (esp_http_client_open(c, 0) == ESP_OK) {
         esp_http_client_fetch_headers(c);
-        int got = read_body(c, body, MANIFEST_MAX);
         int status = esp_http_client_get_status_code(c);
-        if (got > 0 && status == 200) {
+        /* Taken once the status says there is a manifest to read, so it is
+         * not held through the handshake, and a 404's page is never read. */
+        char *body = status == 200 ? malloc(MANIFEST_MAX) : NULL;
+        int got = body ? read_body(c, body, MANIFEST_MAX) : 0;
+        if (got > 0) {
             cJSON *j = cJSON_Parse(body);
             if (j) {
                 ok = manifest_accept(url, j, version, vn, bin, bn);
@@ -416,8 +422,8 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
         } else {
             ESP_LOGW(TAG, "manifest returned %d", status);
         }
+        free(body);
     }
-    free(body);
     esp_http_client_close(c);
     esp_http_client_cleanup(c);
     return ok;
@@ -479,18 +485,24 @@ static void install(const char *version, const char *bin)
     esp_restart();
 }
 
-/* One check. Returns true when an update was found and started. */
-static bool check(bool announce_no_change)
+/* The followed manifest's verdict into version/bin; false when it could not be read. The url leaves the stack before an install. */
+static __attribute__((noinline)) bool fetch_followed(char *version, size_t vn, char *bin, size_t bn)
 {
-    char murl[256], version[48] = "", bin[320];
+    char murl[256];
     manifest_url(murl, sizeof(murl));
+    bool got = fetch_manifest(murl, version, vn, bin, bn);
+    note_checked();
+    return got;
+}
 
+/* One check. Returns true when an update was found and started. */
+static __attribute__((noinline)) bool check(bool announce_no_change)
+{
+    char version[48] = "", bin[320];
     if (announce_no_change) {
         report(0, "checking");
     }
-    bool got = fetch_manifest(murl, version, sizeof(version), bin, sizeof(bin));
-    note_checked();
-    if (!got) {
+    if (!fetch_followed(version, sizeof(version), bin, sizeof(bin))) {
         if (announce_no_change) {
             report(0, "could not reach the update page");
         }
@@ -512,11 +524,52 @@ static bool check(bool announce_no_change)
     return true;
 }
 
-static void ota_task(void *arg)
+/* A check asked for by a person, whose claim panel_ota_start() took. */
+static void manual_check(void)
 {
     check(true);
     panel_ota_release();
+}
+
+static void ota_task(void *arg)
+{
+    manual_check();
     vTaskDelete(NULL);
+}
+
+/* One unattended pass. Its own frame, so a manual check run from the wait below does not stack on these buffers. */
+static __attribute__((noinline)) void watch_pass(int *failures)
+{
+    /* Wi-Fi first because it takes nothing back: the claim is what has to
+     * be released again, so it is taken last and only once this pass is
+     * actually going to use the partition. */
+    if (!panel_wifi_is_connected() || !panel_ota_claim()) {
+        return;
+    }
+    char version[48] = "", bin[320];
+    if (!fetch_followed(version, sizeof(version), bin, sizeof(bin))) {
+        if ((*failures)++ == 0) {
+            ESP_LOGW(TAG, "update page unreachable - will keep trying "
+                          "quietly");
+        }
+        panel_ota_release();
+        return;
+    }
+    if (*failures) {
+        ESP_LOGI(TAG, "update page reachable again after %d attempts",
+                 *failures);
+        *failures = 0;
+    }
+    if (!strcmp(version, panel_ota_running_version())
+        || !strcmp(version, s_refused) || holding(version)) {
+        panel_ota_release();
+        return;
+    }
+    ESP_LOGI(TAG, "a newer firmware is published (%s, running %s) - "
+                  "installing it", version, panel_ota_running_version());
+    report(0, "updating");
+    install(version, bin);      /* reboots, or leaves the board untouched */
+    panel_ota_release();
 }
 
 /* The watch: the manifest once a minute, installed unasked when it differs;
@@ -524,42 +577,23 @@ static void ota_task(void *arg)
 static void watch_task(void *arg)
 {
     int failures = 0;
+    UBaseType_t least = (UBaseType_t) -1;
 
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(60000));
-        /* Wi-Fi first because it takes nothing back: the claim is what has to
-         * be released again, so it is taken last and only once this pass is
-         * actually going to use the partition. */
-        if (!panel_wifi_is_connected() || !panel_ota_claim()) {
-            continue;
-        }
-        char murl[256], version[48] = "", bin[320];
-        manifest_url(murl, sizeof(murl));
-        bool got = fetch_manifest(murl, version, sizeof(version), bin, sizeof(bin));
-        note_checked();
-        if (!got) {
-            if (failures++ == 0) {
-                ESP_LOGW(TAG, "update page unreachable - will keep trying "
-                              "quietly");
+        /* A manual check (claimed by panel_ota_start()) runs mid-wait; the minute keeps counting. */
+        TickType_t due = xTaskGetTickCount() + pdMS_TO_TICKS(60000);
+        for (TickType_t now; (int32_t) (due - (now = xTaskGetTickCount())) > 0;) {
+            if (ulTaskNotifyTake(pdTRUE, due - now)) {
+                manual_check();
             }
-            panel_ota_release();
-            continue;
         }
-        if (failures) {
-            ESP_LOGI(TAG, "update page reachable again after %d attempts",
-                     failures);
-            failures = 0;
+        watch_pass(&failures);
+        /* Said each time it shrinks, so a board's log shows its real stack margin. */
+        UBaseType_t left = uxTaskGetStackHighWaterMark(NULL);
+        if (left < least) {
+            least = left;
+            ESP_LOGI(TAG, "watch stack: %u of %u bytes never used", (unsigned) left, (unsigned) OTA_STACK);
         }
-        if (!strcmp(version, panel_ota_running_version())
-            || !strcmp(version, s_refused) || holding(version)) {
-            panel_ota_release();
-            continue;
-        }
-        ESP_LOGI(TAG, "a newer firmware is published (%s, running %s) - "
-                      "installing it", version, panel_ota_running_version());
-        report(0, "updating");
-        install(version, bin);      /* reboots, or leaves the board untouched */
-        panel_ota_release();
     }
 }
 
@@ -568,7 +602,7 @@ void panel_ota_watch_start(panel_ota_cb_t progress)
     if (!s_cb) {
         s_cb = progress;
     }
-    xTaskCreate(watch_task, "ota_watch", 8192, NULL, 3, NULL);
+    xTaskCreate(watch_task, "ota_watch", OTA_STACK, NULL, 3, &s_watch);
     ESP_LOGI(TAG, "running %s, checking for a newer one every minute%s",
              panel_ota_running_version(),
              held() ? " - holding: a hand build is not replaced by the store"
@@ -579,7 +613,7 @@ void panel_ota_start(panel_ota_cb_t progress)
 {
     /* Same order as the watch: the network check first, because failing it
      * costs nothing, then the claim, which has to be given back on every path
-     * that does not reach ota_task(). */
+     * that does not reach a check. */
     if (!panel_wifi_is_connected()) {
         if (progress) {
             progress(0, "no network yet");
@@ -590,9 +624,12 @@ void panel_ota_start(panel_ota_cb_t progress)
         return;
     }
     s_cb = progress;
-    /* Its own task, and a generous stack: TLS needs several kilobytes and an
-     * update that crashes the UI task is worse than no update. */
-    if (xTaskCreate(ota_task, "ota", 8192, NULL, 4, NULL) != pdPASS) {
+    if (s_watch) {
+        xTaskNotifyGive(s_watch);
+        return;
+    }
+    /* No watch yet (the bench never starts one): a task of its own, as before. */
+    if (xTaskCreate(ota_task, "ota", OTA_STACK, NULL, 4, NULL) != pdPASS) {
         /* Nothing will run, so nothing will release it. A claim leaked here
          * would stop every later update on this boot, including the watch. */
         ESP_LOGE(TAG, "could not start the update task");

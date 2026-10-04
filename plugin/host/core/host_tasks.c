@@ -48,6 +48,8 @@ typedef struct {
     uint32_t        stack;
     int64_t         wake_us;        /* SLOT_DELAYED: when it may run again */
     bool            running;        /* holds the baton right now */
+    uint32_t        notified;       /* xTaskNotifyGive count not yet taken */
+    bool            notify_wait;    /* in ulTaskNotifyTake: a give wakes it */
     pthread_cond_t  go;
 } slot_t;
 
@@ -110,6 +112,16 @@ static void give_back(slot_t *s, bool forever)
     while (!s->running) {
         pthread_cond_wait(&s->go, &s_lock);
     }
+}
+
+/* Called with the lock held, from a task: wait in `st` (until `wake_us` when
+ * SLOT_DELAYED) and come back ready. */
+static void wait_as(slot_t *s, state_t st, int64_t wake_us)
+{
+    s->state = st;
+    s->wake_us = wake_us;
+    give_back(s, false);
+    s->state = SLOT_READY;
 }
 
 static void *trampoline(void *arg)
@@ -234,10 +246,7 @@ void vTaskDelay(TickType_t ticks)
         return;
     }
     pthread_mutex_lock(&s_lock);
-    s->state = SLOT_DELAYED;
-    s->wake_us = esp_timer_get_time() + (int64_t) ticks * 1000;
-    give_back(s, false);
-    s->state = SLOT_READY;
+    wait_as(s, SLOT_DELAYED, esp_timer_get_time() + (int64_t) ticks * 1000);
     pthread_mutex_unlock(&s_lock);
 }
 
@@ -250,9 +259,7 @@ bool host_task_park(void)
         return false;
     }
     pthread_mutex_lock(&s_lock);
-    s->state = SLOT_BLOCKED;
-    give_back(s, false);
-    s->state = SLOT_READY;
+    wait_as(s, SLOT_BLOCKED, 0);
     pthread_mutex_unlock(&s_lock);
     return true;
 }
@@ -298,6 +305,49 @@ void vTaskDelete(TaskHandle_t t)
     give_back(s, true);
     pthread_mutex_unlock(&s_lock);
     pthread_exit(NULL);
+}
+
+/* Ticks are milliseconds (pdMS_TO_TICKS), on the harness clock. */
+TickType_t xTaskGetTickCount(void)
+{
+    return (TickType_t) (esp_timer_get_time() / 1000);
+}
+
+/* Waits like vTaskDelay, but a give ends the wait early; portMAX_DELAY parks. */
+uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t ticks)
+{
+    slot_t *me = s_self;
+    uint32_t got = 0;
+    pthread_mutex_lock(&s_lock);
+    if (me && !me->notified && ticks) {
+        me->notify_wait = true;
+        wait_as(me, ticks == portMAX_DELAY ? SLOT_BLOCKED : SLOT_DELAYED,
+                esp_timer_get_time() + (int64_t) ticks * 1000);
+        me->notify_wait = false;
+    }
+    if (me) {
+        got = me->notified;
+        me->notified = clear || !got ? 0 : got - 1;
+    }
+    pthread_mutex_unlock(&s_lock);
+    return got;
+}
+
+BaseType_t xTaskNotifyGive(TaskHandle_t t)
+{
+    slot_t *to = t;
+    pthread_mutex_lock(&s_lock);
+    to->notified++;
+    to->state = to->notify_wait ? SLOT_READY : to->state;
+    pthread_mutex_unlock(&s_lock);
+    return pdPASS;
+}
+
+/* No painted stack on this tier: reports the whole requested stack unused. */
+UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t)
+{
+    const slot_t *of = t ? (const slot_t *) t : s_self;
+    return of ? of->stack : 0;
 }
 
 /* ------------------------------------------------------------- the pump */

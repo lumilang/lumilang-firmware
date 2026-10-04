@@ -32,6 +32,13 @@ void vTaskDelay(TickType_t ticks);
  * tree finishes. Deleting another task is not modelled and says so. */
 void vTaskDelete(TaskHandle_t t);
 
+/* Direct-to-task notification as a counting semaphore, and the tick clock:
+ * see host_tasks.c. The high-water mark is the requested stack (nothing is painted). */
+TickType_t  xTaskGetTickCount(void);
+uint32_t    ulTaskNotifyTake(BaseType_t clear, TickType_t ticks);
+BaseType_t  xTaskNotifyGive(TaskHandle_t t);
+UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t);
+
 /* Hand the baton back from inside a task without asking for a delay, and take
  * it again next time the test pumps. Returns false if the caller is not a
  * task, in which case there is nothing to yield to.
