@@ -18,7 +18,9 @@ reads are a lower bound this check does not close; CI-9's `need` says so.
     python3 tools/ci_reads.py <job>      the reached files, one per line
 """
 import ast
+import atexit
 import functools
+import hashlib
 import os
 import sys
 import re
@@ -262,6 +264,46 @@ def live_text(repo, f):
     return _no_comments(re.sub(r"(?m)\s#\s.*$", "", t))
 
 
+# Words per file are the one slow part (20 s of 25), and a file's words depend on its path and bytes alone:
+# kept between runs, keyed by both and by this file, rewritten with only what this run read. A cache that cannot be read or
+# written is a slow run, never a different answer.
+WORDS_CACHE = Path(os.environ.get("CI_READS_CACHE") or Path.home() / ".cache" / "ci_reads_words.json")
+_fresh = {}
+_CODE = hashlib.sha1(Path(__file__).read_bytes()).hexdigest()  # a changed scanner invalidates every entry
+
+
+@functools.cache
+def _cached_words():
+    try:
+        return json.loads(WORDS_CACHE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_words():
+    try:
+        WORDS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = WORDS_CACHE.with_name(f"{WORDS_CACHE.name}.{os.getpid()}")
+        tmp.write_text(json.dumps(_fresh))
+        tmp.replace(WORDS_CACHE)
+    except OSError:
+        pass
+
+
+@functools.cache
+def word_set(repo, f):
+    """The path-like words of a file's live text, normalised; every job scans the same files."""
+    key = hashlib.sha1(f"{_CODE}\0{f}\0{repo.text(f)}".encode(errors="replace")).hexdigest()
+    words = _cached_words().get(key)
+    if words is None:
+        words = sorted({re.sub(r"^(\.{1,2}/)+", "", tok.lstrip("/")).rstrip("./")
+                        for tok in re.findall(r"[\w./@-]+", live_text(repo, f))})
+        if not _fresh:
+            atexit.register(_save_words)
+    _fresh[key] = words
+    return frozenset(words)
+
+
 def mentions(repo, name, seen):
     """Files the trees `name` builds mention by path or unique file name."""
     homes = HOMES[name]
@@ -277,10 +319,8 @@ def mentions(repo, name, seen):
     for h in repo.files:
         if not h.startswith(homes) or is_prose(h) or DECLARED.get(h) == ():
             continue
-        for tok in re.findall(r"[\w./@-]+", live_text(repo, h)):
-            t = re.sub(r"^(\.{1,2}/)+", "", tok.lstrip("/")).rstrip("./")
-            if t in want:
-                out.setdefault(want[t], "mentioned in " + h)
+        for t in word_set(repo, h) & want.keys():
+            out.setdefault(want[t], "mentioned in " + h)
     return out
 
 

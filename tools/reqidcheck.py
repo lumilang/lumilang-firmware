@@ -54,6 +54,7 @@ for. Not knowing which branch this is counts as one of those ways: see
 @req REG-3
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -334,13 +335,16 @@ def elsewhere(me):
     claims, recognised = {}, False
     for i in ids_on(trunk_ref()):
         claims.setdefault(i, []).append(f"{TRUNK}")
+    asked = []
     for number, head, sha, _title in open_prs():
         if mine_too(me, number, head, sha):
             recognised = True
-            continue
-        if built_on(sha):
-            continue
-        for i, blob in added_by(number).items():
+        elif not built_on(sha):
+            asked.append((number, head))
+    with ThreadPoolExecutor(8) as pool:  # one API read per open PR, and each waits on the network
+        added = list(pool.map(added_by, [n for n, _ in asked]))
+    for (number, head), found in zip(asked, added):
+        for i, blob in found.items():
             if blob and blob == prose_blob(i):
                 # Byte-identical prose: the same allocation reached through two
                 # refs. A stack whose branches have been rebuilt looks exactly
