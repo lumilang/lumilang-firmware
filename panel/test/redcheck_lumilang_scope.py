@@ -26,6 +26,10 @@ HDR, SHP = MAIN / "lumilang_internal.h", MAIN / "lumilang_shapes.inc"
 
 # (label, [(file, old, new), ...]): each resolver branch the plan names, broken where it decides.
 MUTATIONS = [
+    ("a name's memo is its scope's own", [
+        (SC, "        if (e->s == s && e->id == id) return &e->pm;", "        if (e->id == id) return &e->pm;"),
+        (SC, "static unsigned lumis_memo_hash(uint16_t s, uint16_t id) { return ((uint32_t) s << 16 | id)",
+             "static unsigned lumis_memo_hash(uint16_t s, uint16_t id) { (void) s; return ((uint32_t) 0 << 16 | id)")]),
     ("`/key` reads the document's key", [
         (SC, "    if (*n && **p == '/') { (*p)++; (*n)--; return 0; }",
              "    if (0 && *n && **p == '/') { (*p)++; (*n)--; return 0; }")]),
@@ -90,8 +94,8 @@ MUTATIONS = [
     ("a group re-reads its shapes in its scope", [
         (SHP, "    lumiv_t node = lumiv_at_scope(g->doc, sh->node, g->scope);", "    lumiv_t node = lumiv_at_scope(g->doc, sh->node, 0);")]),
     ("a param resolves where it is read", [
-        (SC, "    for (int hop = 0; hop < XP_DEPTH && !(v.s & LUMIS_BARE) && lumis_is_param_ref(v); hop++) {",
-             "    for (int hop = 0; hop < 0 && !(v.s & LUMIS_BARE) && lumis_is_param_ref(v); hop++) {")]),
+        (SC, "    for (int hop = 0; t && hop < XP_DEPTH && !(v.s & LUMIS_BARE) && lumis_is_param_ref(v); hop++) {",
+             "    for (int hop = 0; t && hop < 0 && !(v.s & LUMIS_BARE) && lumis_is_param_ref(v); hop++) {")]),
 ]
 
 FILES = sorted({path for _, edits in MUTATIONS for path, _, _ in edits})

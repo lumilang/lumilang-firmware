@@ -435,6 +435,36 @@ static void records_repaint_only_what_changed(void)
     else passed();
 }
 
+/* Two instances of one component whose group reads its own param: one compile, a name resolved per scope. */
+static const char *DOC_TWO_DOTS =
+    "{\"lumilang\":1,\"id\":\"t\",\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"components\":{\"dot\":{\"params\":"
+    "{\"x\":50},\"root\":{\"type\":\"shapes\",\"id\":\"g\",\"width\":100,\"height\":20,\"children\":[{\"type\":\"box\","
+    "\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x\"},\"y\":50}}]}}},\"root\":{\"type\":\"col\","
+    "\"children\":[{\"type\":\"dot\",\"id\":\"a\",\"x\":20},{\"type\":\"dot\",\"id\":\"b\",\"x\":80}]}}";
+
+/* The horizontal centre of the one box group `id` draws, or -1. */
+static int32_t box_centre_x(const char *id)
+{
+    lv_obj_t *g = by_id(lv_screen_active(), id);
+    if (!g) return -1;
+    lvmock_fire_draw(g);
+    const lv_area_t *a = lvmock_rect_draws() == 1 ? lvmock_rect_draw(0) : NULL;
+    return a ? (a->x1 + a->x2) / 2 : -1;
+}
+
+/* @req UI-58 @req UI-84: a name an expression reads resolves in its instance's scope, though both share a compile. */
+static void each_instance_reads_its_own_param(void)
+{
+    lumilang_report_t rep;
+    world();
+    render(DOC_TWO_DOTS, NULL, &rep);
+    lv_obj_update_layout(lv_screen_active());
+    int32_t a = box_centre_x("a"), b = box_centre_x("b");   /* an instance's root takes its id */
+    start("instance a's box sits at its x 20, b's at its x 80: 60 px apart in groups 100 wide");
+    if (a < 0 || b < 0 || b - a < 58 || b - a > 62) broke("a at %d, b at %d", (int) a, (int) b);
+    else passed();
+}
+
 int main(void)
 {
     lvmock_pool(LVMOCK_POOL_TOTAL, 256);
@@ -451,6 +481,7 @@ int main(void)
     records_repaint_only_what_changed();
     stated_defaults_draw_as_none();
     a_replaced_document_gives_back_its_expressions();
+    each_instance_reads_its_own_param();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
