@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
 """
-Two branches that each rewrite lines of tools/copy-baseline.json merge without
-stopping, because .gitattributes says `merge=union` for it - and the same
-scenario stops without that attribute, so the test is shown able to fail. The
-merged file still reads as JSON, which is all `copycheck check` asks of it.
-Plain asserts, needs only git: `python3 tools/test_copybaseline_merge.py`.
+Two branches that each paste new duplicate blocks and `copycheck record` merge
+without a conflict, and the merged baseline still checks clean; the same two
+branches conflict when `.gitattributes` does not say merge=union, so the test
+is shown able to fail. One branch also removes a duplicate, so the merge
+brings back a stale fingerprint, which `check` accepts. Real jscpd, scratch
+git repository: `python3 tools/test_copybaseline_merge.py`.
 
 @req CI-10
 """
-import json
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BASELINE = "tools/copy-baseline.json"
-KEYS = [f"{i:016x}" for i in range(0, 0x100, 0x10)]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copycheck as cc  # noqa: E402
+
+BASELINE = "tools/copy-baseline.txt"
+PAIRS = 4  # per branch: enough new lines that two sorted insertions land in one gap
 
 
 def git(cwd, *args, check=True):
@@ -26,37 +29,52 @@ def git(cwd, *args, check=True):
     return r
 
 
-def baseline(counts):
-    body = ",\n".join(f'    "{k}": {n}' for k, n in sorted(counts.items()))
-    return '{\n  "version": 1,\n  "fingerprints": {\n' + body + "\n  }\n}\n"
+def block(tag):
+    """Six lines of code, 50+ tokens, unlike every other tag's."""
+    return (f"def {tag}(w):\n"
+            f"    for slot in w.{tag}_slots:\n"
+            f"        if slot.{tag}_owner is None:\n"
+            f"            slot.assign(owner=w.name, retries=w.retries + len('{tag}'))\n"
+            f"            continue\n"
+            f"        slot.finish(owner=w.name, reason='{tag} template')\n"
+            f"        w.{tag}_slots.remove(slot)\n")
+
+
+def paste(repo, branch, tags):
+    for t in tags:
+        for side in "12":
+            (repo / f"{branch}_{t}_{side}.py").write_text(block(t))
+
+
+def record_and_commit(repo, msg):
+    git(repo, "add", "-A")  # tracked_files reads the index
+    cc._record_at(repo, cc.tracked_files(repo), repo / BASELINE)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", msg)
 
 
 def scenario(attributes):
-    """Merge two branches that each changed neighbouring lines; return the result."""
-    with tempfile.TemporaryDirectory() as tmp:
-        repo = Path(tmp)
-        git(repo, "init", "-q", "-b", "main")
-        for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
-            git(repo, "config", k, v)
-        (repo / "tools").mkdir()
-        (repo / ".gitattributes").write_text(attributes)
-        base = {k: 1 for k in KEYS}
-        (repo / BASELINE).write_text(baseline(base))
-        git(repo, "add", "-A")
-        git(repo, "commit", "-q", "-m", "base")
-        # one branch swaps KEYS[3] for a fingerprint that sorts right beside it,
-        # the other does the same to KEYS[4]: hunks that touch, as in real life
-        for name, old, new in (("a", KEYS[3], KEYS[3][:-1] + "1"), ("b", KEYS[4], KEYS[4][:-1] + "1")):
-            git(repo, "checkout", "-q", "-b", name, "main")
-            counts = dict(base)
-            del counts[old]
-            counts[new] = 1
-            (repo / BASELINE).write_text(baseline(counts))
-            git(repo, "commit", "-q", "-am", name)
-        git(repo, "checkout", "-q", "a")
-        merged = git(repo, "merge", "-q", "--no-edit", "b", check=False)
-        text = (repo / BASELINE).read_text() if merged.returncode == 0 else None
-        return merged.returncode, text
+    """Merge branch b into a; return (merge exit status, repo kept alive, tmp)."""
+    tmp = tempfile.TemporaryDirectory()
+    repo = Path(tmp.name)
+    git(repo, "init", "-q", "-b", "main")
+    for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
+        git(repo, "config", k, v)
+    (repo / "tools").mkdir()
+    (repo / ".gitattributes").write_text(attributes)
+    paste(repo, "base", ["old1", "old2", "old3"])
+    git(repo, "add", "-A")
+    record_and_commit(repo, "base")
+    for name in "ab":
+        git(repo, "checkout", "-q", "-b", name, "main")
+        paste(repo, name, [f"{name}new{i}" for i in range(PAIRS)])
+        if name == "b":  # b also removes a pair, a keeps it
+            for side in "12":
+                (repo / f"base_old1_{side}.py").unlink()
+        record_and_commit(repo, name)
+    git(repo, "checkout", "-q", "a")
+    merged = git(repo, "merge", "-q", "--no-edit", "b", check=False)
+    return merged.returncode, repo, tmp
 
 
 def main():
@@ -64,15 +82,19 @@ def main():
     have = git(ROOT, "check-attr", "merge", "--", BASELINE).stdout.strip()
     assert have.endswith(": merge: union"), f"{BASELINE} is not merge=union: {have!r}"
 
-    rc, text = scenario(attrs)
-    assert rc == 0, "two branches rewriting neighbouring baseline lines stopped on a conflict"
-    got = json.loads(text)["fingerprints"]
-    for k in (KEYS[3][:-1] + "1", KEYS[4][:-1] + "1"):
-        assert k in got, f"{k} (one branch's fingerprint) is missing from the merge"
-    print("ok    two branches' neighbouring rewrites merge, and the result reads as JSON")
+    rc, repo, tmp = scenario(attrs)
+    with tmp:
+        assert rc == 0, "two branches that each recorded new pairs stopped on a conflict"
+        new, gone, _o, _n, _r = cc._diff_against_baseline(
+            repo, cc.tracked_files(repo), repo / BASELINE)
+        assert not new, f"the merged baseline does not cover the merged tree: {len(new)} new"
+        assert len(gone) == 1, f"expected the one stale fingerprint b dropped, got {len(gone)}"
+    print(f"ok    two branches each recording {PAIRS} new pairs merge clean; the merge "
+          "checks clean with one stale fingerprint")
 
-    rc, _ = scenario("")
-    assert rc != 0, "without the attribute the scenario merged cleanly, so it proves nothing"
+    rc, _repo, tmp = scenario("")
+    with tmp:
+        assert rc != 0, "without the attribute the scenario merged cleanly, so it proves nothing"
     print("ok    the same two branches conflict without the attribute (able to fail)")
 
 

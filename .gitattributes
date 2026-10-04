@@ -7,5 +7,5 @@ plugin/host/fixtures/sonos-remote/*.jpg -filter -diff -merge -text
 lumilang/test_displaysim/*.png -filter -diff -merge -text
 research/neon-watchface-shots/*.png -filter -diff -merge -text
 probe/faults/*.png -filter -diff -merge -text
-tools/copy-baseline.json merge=union
+tools/copy-baseline.txt merge=union
 benchmarks/memory-history.csv merge=union

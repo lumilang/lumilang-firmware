@@ -8,8 +8,9 @@
                                                        prove each bucket is caught
 
 WHY THIS EXISTS, why jscpd over a hand-rolled matcher or PMD CPD, and the
-reasoning behind the thresholds below: requirements/CI-10.md. This
-docstring stays to what that entry does not carry: implementation.
+reasoning behind the thresholds below, with the sample that chose them:
+requirements/CI-10.md. This docstring stays to what that entry does not
+carry: implementation.
 
 DETECTION is jscpd (`tools/package.json` pins 5.2.0; `npm ci --prefix
 tools` restores it), a mature clone detector wrapped rather than
@@ -21,7 +22,17 @@ jscpd's own defaults (which find neither), diffing a fresh scan against
 the baseline into this family's check/record/selftest shape, and printing
 findings in reviewdog's `-efm='%f:%l:%c: %m'`.
 
-THRESHOLDS: -l 2 -k 8 (minimum 2 lines, minimum 8 tokens).
+THRESHOLDS: -l 5 -k 50 (minimum 5 lines, minimum 50 tokens), jscpd's own
+defaults. A sample of 60 detections at the old -l 2 -k 8 found 0 in 12
+meaningful there and 7 in 12 at 6 lines / 70 tokens (CI-10.md has the table).
+The price is the 2-line guard clause that motivated the old bar.
+
+THE BASELINE, tools/copy-baseline.txt, is one `hash<TAB>count` line per
+fingerprint, sorted, nothing else, so that `.gitattributes`' `merge=union`
+yields a valid file whatever two branches did. A reader takes the largest
+count for a hash, `check` ignores a fingerprint no longer found, `record`
+rewrites the whole file from an empty scan (deterministic). jscpd itself
+reads and writes JSON; that is only ever a scratch file.
 
 COMMENTS ARE SKIPPED (--skip-comments / --mode weak): jscpd's default
 tokenises comment text along with code, and at -k 8 -l 2 that means three
@@ -104,7 +115,7 @@ import complexcheck  # noqa: E402  - complexcheck.SKIP is the authority on
                       # precedent for importing a sibling tools/*.py module
                       # as the authority on a fact, rather than retyping it.
 
-BASELINE = ROOT / "tools" / "copy-baseline.json"
+BASELINE = ROOT / "tools" / "copy-baseline.txt"
 JSCPD_BIN = ROOT / "tools" / "node_modules" / ".bin" / "jscpd"
 
 SCOPE_EXTS = (".c", ".h", ".inc", ".py", ".yaml", ".yml")
@@ -114,37 +125,18 @@ SCOPE_EXTS = (".c", ".h", ".inc", ".py", ".yaml", ".yml")
 # so they don't belong in complexcheck.SKIP itself.
 SKIP = complexcheck.SKIP + ("requirements/", "research/")
 
-# Excluded per file, on shape AND churn - both halves are load-bearing, and
-# the obvious reading of either one alone is wrong.
-#
-# SHAPE: jscpd's yaml tokenizer compares STRUCTURE, not values. Two records
-# sharing a key skeleton match however different their scalars are -
-# `requirements.yml`'s `BIZ-4` at :562 pairs with `CI-4` at :1350 and
-# `REG-4` at :2753, with no two words in common. So a file holding more than
-# one record behind a fixed skeleton duplicates itself, and none of it is a
-# paste. The trap: checking a candidate file for repeated IDENTICAL lines
-# finds none and proves nothing.
-#
-# CHURN is why this is a tuple and not a rule about every packed file. The
-# tax falls on a PR that MOVES record boundaries, because that is what mints
-# new fingerprints and makes the ratchet demand a `record` - and each
-# `record` writes down duplication that was never duplication. Commits in 90
-# days: `requirements.yml` 256, `.github/workflows/build.yml` 76,
-# `boards/reference/esp32-display-pinmaps.yaml` 2, `benchmarks/*.yml` 1-2
-# each. Only the register is edited often enough for the cost to be
-# continuous - #518 is three consecutive register PRs paying it.
-#
-# The other packed files stay in scope deliberately. The pinmap's 761
-# self-pairs and benchmarks' 3 cross-file pairs were baselined once and sit
-# still. `build.yml`'s 99 are the ones worth keeping honest: a repeated CI
-# step block is exactly what CI-10 is for.
-#
-# A child register under the register's `include:` inherits its churn as
-# well as its shape, and belongs here.
-SKIP_FILES = ("requirements.yml",)
+# Excluded per file because jscpd's yaml tokenizer matches key STRUCTURE, not
+# values: records behind one skeleton duplicate each other with no paste
+# (`requirements.yml` BIZ-4 pairs with CI-4, no word in common), and a file
+# of identical lines proves nothing. The register is also edited constantly
+# (256 commits in 90 days), a child register under `include:` likewise. The
+# pinmap table is the same shape: 14 of 20 yaml detections in CI-10.md's
+# sample, 103 of 427 fingerprints. k8s manifests and `build.yml` stay in:
+# they embed shell scripts, and a pasted script is what CI-10 is for.
+SKIP_FILES = ("requirements.yml", "boards/reference/esp32-display-pinmaps.yaml")
 
-MIN_LINES = 2
-MIN_TOKENS = 8
+MIN_LINES = 5
+MIN_TOKENS = 50
 FORMATS = "c,c-header,python,yaml"
 FORMATS_EXTS = "c-header:h,inc"
 
@@ -218,6 +210,37 @@ def _run(root, files, out_dir, baseline=None, update_baseline=False):
     return json.loads(report_path.read_text())
 
 
+def read_baseline(path):
+    """{hash: count} from the text baseline; {} if absent. The largest count
+    wins for a hash listed twice, which is what a union merge leaves behind."""
+    fp = {}
+    if Path(path).exists():
+        for n, line in enumerate(Path(path).read_text().splitlines(), 1):
+            if not line.strip():
+                continue
+            h, _, c = line.partition("\t")
+            if not re.fullmatch(r"[0-9a-f]+", h) or not c.isdigit():
+                sys.exit("copycheck: %s:%d is not `hash<TAB>count`: %r" % (path, n, line))
+            fp[h] = max(fp.get(h, 0), int(c))
+    return fp
+
+
+def write_baseline(path, fp):
+    Path(path).write_text("".join("%s\t%d\n" % (h, fp[h]) for h in sorted(fp)))
+
+
+def _scan(root, files, fp):
+    """One jscpd run against baseline `fp` ({hash: count}), kept in a scratch
+    JSON file that is also where jscpd writes the updated one. Returns
+    (report, updated {hash: count})."""
+    with tempfile.TemporaryDirectory() as tmp:
+        scratch = Path(tmp) / "baseline.json"
+        scratch.write_text(json.dumps({"version": 1, "fingerprints": fp}))
+        report = _run(root, files, Path(tmp) / "report", baseline=scratch,
+                       update_baseline=True)
+        return report, json.loads(scratch.read_text())["fingerprints"]
+
+
 def _rel(root, files, name):
     """jscpd's absolute `name` -> the input path in `files` it names; refuses any other."""
     p = Path(name)
@@ -233,28 +256,20 @@ def _pair(root, files, d):
 
 
 def _diff_against_baseline(root, files, baseline_path):
-    """Run jscpd, comparing against (and updating a scratch copy of)
-    `baseline_path` - never mutates the real file. Returns (new_pairs,
-    gone_fingerprints, old_fingerprints, new_fingerprints, report)."""
-    old_text = baseline_path.read_text() if baseline_path.exists() else None
-    old_fp = json.loads(old_text)["fingerprints"] if old_text is not None else {}
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        scratch = tmp / "baseline.json"
-        if old_text is not None:
-            scratch.write_text(old_text)
-        report = _run(root, files, tmp / "report", baseline=scratch,
-                       update_baseline=True)
-        new_fp = json.loads(scratch.read_text())["fingerprints"] if scratch.exists() else {}
+    """Scan, comparing against `baseline_path` and never mutating it. Returns
+    (new_pairs, gone_fingerprints, old_fingerprints, new_fingerprints, report)."""
+    old_fp = read_baseline(baseline_path)
+    report, new_fp = _scan(root, files, old_fp)
     new_pairs = [d for d in report["duplicates"] if d.get("isNew")]
     gone = sorted(set(old_fp) - set(new_fp))
     return new_pairs, gone, old_fp, new_fp, report
 
 
 def _record_at(root, files, baseline_path):
-    with tempfile.TemporaryDirectory() as tmp:
-        return _run(root, files, Path(tmp) / "report",
-                     baseline=baseline_path, update_baseline=True)
+    """Write exactly what the tree holds now, from an empty start."""
+    report, fp = _scan(root, files, {})
+    write_baseline(baseline_path, fp)
+    return report
 
 
 def _new_occurrence_lines(root, files, new_pairs):
@@ -293,9 +308,8 @@ def cmd_check(_a):
         for d in new_pairs:
             print("  %s (%d lines, %d tokens)" % (_pair(ROOT, files, d), d["lines"], d["tokens"]))
     if gone:
-        print("NO LONGER DUPLICATED (%d fingerprint(s)):" % len(gone))
-        for h in gone:
-            print("  %s: was seen %d time(s)" % (h, old_fp[h]))
+        print("%d baselined fingerprint(s) no longer found (stale, harmless; "
+              "`record` drops them)" % len(gone))
 
     if not new_pairs:
         print("ok - %d duplicate pair(s) measured, %d fingerprint(s) baselined, none new"
@@ -306,10 +320,6 @@ def cmd_check(_a):
           "Give the copies a shared home instead of a second paste, or say in "
           "the PR why it has to stay duplicated and `record` it."
           % (MIN_TOKENS, MIN_LINES))
-    if gone:
-        print("A baselined duplicate is no longer found - deduplicating or "
-              "deleting it is good news, but so is a rename, and a rename "
-              "is how a regression hides. `record` it either way.")
     return 1
 
 
@@ -331,7 +341,7 @@ def cmd_list(a):
 def cmd_record(_a):
     files = tracked_files(ROOT)
     report = _record_at(ROOT, files, BASELINE)
-    fp = json.loads(BASELINE.read_text())["fingerprints"]
+    fp = read_baseline(BASELINE)
     print("wrote %s: %d duplicate pair(s), %d fingerprint(s)"
           % (BASELINE.relative_to(ROOT), len(report["duplicates"]), len(fp)))
     return 0
@@ -351,13 +361,25 @@ _PARA_OTHER = ("    # a completely different shared paragraph, added later\n"
                "    # second line of the other paragraph\n"
                "    # third line of the other paragraph, still long enough\n"
                "    # fourth line finishing the other paragraph\n")
-_GUARD = ("    if w.realiser is not None:\n"
-          "        continue  # graded once already, matches the shared template note\n")
+_GUARD = ("    for slot in w.graded:\n"
+          "        if slot.realiser is not None:\n"
+          "            slot.mark(seen=True, owner=w.name, retries=w.retries + 1)\n"
+          "            continue\n"
+          "        slot.release(owner=w.name, reason=\"superseded by the template\")\n"
+          "        w.graded.remove(slot)\n")
+# uicheck.py's original case, two lines: below the bar since the move to 5/50,
+# and `selftest` says so, so the price is not forgotten.
+_TINY = ("    if w.seen is not None:\n"
+         "        continue  # tiny guard, matches the shared template note\n")
 # A real-code duplicate distinct from _GUARD, for the checks below that must
 # inject a brand new pair after --skip-comments made _PARA_OTHER invisible
 # on purpose - two lines of code, not comment, so it still clears the floor.
 _CODE_OTHER = ("    for slot in w.pending:\n"
-               "        slot.mark(seen=True)  # matches the shared retry template\n")
+               "        if slot.owner is None:\n"
+               "            slot.assign(owner=w.name, retries=w.retries + 1)\n"
+               "            continue\n"
+               "        slot.finish(owner=w.name, reason=\"retry template\")\n"
+               "        w.pending.remove(slot)\n")
 
 
 def _build_control(root):
@@ -366,6 +388,8 @@ def _build_control(root):
     (root / "c.py").write_text("def gamma():\n" + _GUARD + "    return 3\n")
     (root / "d.py").write_text("def delta():\n" + _GUARD + "    return 4\n")
     (root / "e.py").write_text("def epsilon():\n" + _GUARD + "    return 5\n")
+    (root / "t1.py").write_text("def theta():\n" + _TINY + "    return 8\n")
+    (root / "t2.py").write_text("def iota():\n" + _TINY + "    return 9\n")
 
 
 def _py_files(root):
@@ -375,9 +399,10 @@ def _py_files(root):
 def _selftest_finds_both_real_shapes():
     """--skip-comments makes this a check of the opposite of its old name:
     the control tree's comment-paragraph pair (plugc.py's original case)
-    must now stay invisible on purpose, and the code guard-clause pair
-    (uicheck.py's case) must still be caught - proving the skip actually
-    narrows to code, not that it broke detection outright."""
+    must now stay invisible on purpose, and a six-line code guard must still
+    be caught - proving the skip actually narrows to code, not that it broke
+    detection outright. The two-line guard (uicheck.py's case) is below the
+    5/50 bar and must stay unseen: that is the accepted price, pinned."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         _build_control(root)
@@ -386,7 +411,8 @@ def _selftest_finds_both_real_shapes():
         pairs = report["duplicates"]
         para = [d for d in pairs if "paragraph ONE" in d["fragment"]]
         guard = [d for d in pairs if "realiser" in d["fragment"]]
-        return len(para) == 0 and len(guard) >= 2
+        tiny = [d for d in pairs if "tiny guard" in d["fragment"]]
+        return len(para) == 0 and len(guard) >= 2 and not tiny
 
 
 @contextmanager
@@ -397,7 +423,7 @@ def _recorded_control():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         _build_control(root)
-        baseline = root / "baseline.json"
+        baseline = root / "baseline.txt"
         _record_at(root, _py_files(root), baseline)
         yield root, baseline
 
@@ -453,6 +479,33 @@ def _selftest_efm_lines_parse_and_resolve():
         return {p for p, _l, _m in occ} == {"x/f.py", "y/f.py"}
 
 
+def _selftest_baseline_format_and_stale_superset():
+    """`record` is deterministic and sorted `hash<TAB>count`; a baseline holding
+    what a union merge leaves - extra stale lines, a hash twice with two counts
+    - still checks clean, and a malformed line is refused, not skipped."""
+    with _recorded_control() as (root, baseline):
+        text = baseline.read_text()
+        lines = text.splitlines()
+        if not lines or lines != sorted(lines) or not all(
+                re.fullmatch(r"[0-9a-f]+\t[1-9][0-9]*", ln) for ln in lines):
+            return False
+        _record_at(root, _py_files(root), baseline)
+        if baseline.read_text() != text:
+            return False
+        h = lines[0].split("\t")[0]
+        baseline.write_text(text + "%s\t1\n%s\t%d\n%s\t3\n" % (h, h, 9, "f" * 16))
+        new_pairs, gone, _o, _n, _r = _diff_against_baseline(
+            root, _py_files(root), baseline)
+        if new_pairs or gone != ["f" * 16]:
+            return False
+        baseline.write_text(text + "not a fingerprint\n")
+        try:
+            read_baseline(baseline)
+        except SystemExit:
+            return True
+        return False
+
+
 def _selftest_catches_gone():
     with _recorded_control() as (root, baseline):
         # b.py's pairing with a.py was the comment paragraph, invisible on
@@ -480,7 +533,8 @@ def _selftest_scope_excludes_prose_and_vendor():
             # is not in the tuple is still in scope.
             and not _in_scope("requirements.yml")
             and _in_scope("benchmarks/wasm-closure-esp32c3.yml")
-            and _in_scope("boards/reference/esp32-display-pinmaps.yaml"))
+            and not _in_scope("boards/reference/esp32-display-pinmaps.yaml")
+            and _in_scope(".github/workflows/build.yml"))
 
 
 def _selftest_extension_scope():
@@ -504,7 +558,8 @@ def _selftest_whitespace_insensitive():
 def cmd_selftest(_a):
     bad = 0
     checks = (
-        ("both real shapes (a 4-line paragraph, a 2-line guard x3)",
+        ("a 6-line guard x3 is caught; a 4-line comment paragraph and a "
+         "2-line guard are not",
          _selftest_finds_both_real_shapes),
         ("the control tree checks clean immediately after `record`",
          _selftest_clean_after_record),
@@ -512,8 +567,11 @@ def cmd_selftest(_a):
         ("the reviewdog -efm line parses and resolves to a real path:line",
          _selftest_efm_lines_parse_and_resolve),
         ("a baselined duplicate reduced to one copy", _selftest_catches_gone),
-        ("requirements/, research/, requirements.yml and a vendored dir are "
-         "out of scope; another packed .yml not in SKIP_FILES is not",
+        ("the text baseline is sorted and reproducible; a stale superset "
+         "checks clean, a malformed line is refused",
+         _selftest_baseline_format_and_stale_superset),
+        ("requirements/, research/, requirements.yml, the pinmap table and a vendored dir are "
+         "out of scope; build.yml and benchmarks are not",
          _selftest_scope_excludes_prose_and_vendor),
         ("a non-scoped extension (.txt) is never in scope, .inc is",
          _selftest_extension_scope),
@@ -537,12 +595,15 @@ def cmd_selftest(_a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd")
-    sub.add_parser("check").set_defaults(fn=cmd_check)
-    lst = sub.add_parser("list")
-    lst.add_argument("--min-lines", type=int, default=MIN_LINES)
-    lst.set_defaults(fn=cmd_list)
-    sub.add_parser("record").set_defaults(fn=cmd_record)
-    sub.add_parser("selftest").set_defaults(fn=cmd_selftest)
+    cmds = (("check", cmd_check, "fail on a duplicate pair not in tools/copy-baseline.txt"),
+            ("list", cmd_list, "current duplicates, ranked by size"),
+            ("record", cmd_record, "rewrite tools/copy-baseline.txt from the tree (a reviewed diff)"),
+            ("selftest", cmd_selftest, "prove each bucket is caught on scratch fixtures"))
+    for name, fn, text in cmds:
+        p = sub.add_parser(name, help=text)
+        if name == "list":
+            p.add_argument("--min-lines", type=int, default=MIN_LINES)
+        p.set_defaults(fn=fn)
     a = ap.parse_args(argv)
     if not getattr(a, "fn", None):
         a.fn = cmd_check
