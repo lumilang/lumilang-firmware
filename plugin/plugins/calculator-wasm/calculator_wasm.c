@@ -25,6 +25,7 @@
 /* @req PLG-2 */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cap_wasm.h"
@@ -79,14 +80,22 @@ static bool            s_broken;   /* it faulted, or it would not open */
  * happens on the caller's own thread once the module has returned, which is
  * the UI task in every case that matters. The rule for anything added here is
  * therefore: a host import may compute, and may not call the core. */
-static char s_note[512];
-static bool s_want_refresh;
+#define NOTE_MAX 512
+static char *s_note;            /* heap, from the import to the flush after it */
 static bool s_want_home;
+static bool s_hosted;           /* the import table is registered */
 
 static void h_refresh(const char *state_json)
 {
-    snprintf(s_note, sizeof(s_note), "%s", state_json ? state_json : "");
-    s_want_refresh = true;
+    const char *j = state_json ? state_json : "";
+    size_t n = strnlen(j, NOTE_MAX - 1);
+    char *note = malloc(n + 1);
+    if (note) {
+        memcpy(note, j, n);
+        note[n] = '\0';
+    }
+    free(s_note);
+    s_note = note;
 }
 
 static void h_home(void) { s_want_home = true; }
@@ -96,9 +105,10 @@ static void h_home(void) { s_want_home = true; }
  * never does both for one verb, so neither does this. */
 static void flush(void)
 {
-    if (s_want_refresh) {
-        s_want_refresh = false;
+    if (s_note) {
         plug_refresh(s_note);
+        free(s_note);
+        s_note = NULL;
     }
     if (s_want_home) {
         s_want_home = false;
@@ -139,6 +149,15 @@ static bool ensure(void)
         s_broken = true;
         return false;
     }
+    /* The import table on first open, not at init: registering it brings the
+     * runtime and its 12 KB worker up, and a calculator never opened needs
+     * neither. */
+    if (!s_hosted && cap_wasm_host(HOSTS, sizeof(HOSTS) / sizeof(HOSTS[0])) != ESP_OK) {
+        ESP_LOGE(TAG, "the import table was refused");
+        s_broken = true;
+        return false;
+    }
+    s_hosted = true;
     size_t len = (size_t) (calc_wasm_end - calc_wasm_start);
     /* The numbers PLG-15 asks for, at the two moments they mean something.
      * Printed rather than asserted here; plugin/test/test_qemu.py is what
@@ -167,10 +186,9 @@ static bool ensure(void)
 
 static esp_err_t init(void)
 {
-    /* Only the import table here. Opening the module at boot would hold its
-     * linear memory for the life of the image, which is the cost this design
-     * exists to avoid. */
-    return cap_wasm_host(HOSTS, sizeof(HOSTS) / sizeof(HOSTS[0]));
+    /* Nothing here: ensure() brings the runtime up on first open, so a set
+     * that never opens the calculator holds no runtime, worker or module. */
+    return ESP_OK;
 }
 
 static const char *view(void)
@@ -199,6 +217,8 @@ static void event(const char *verb)
 
 static void stop(void)
 {
+    free(s_note);
+    s_note = NULL;
     if (s_app) {
         size_t before = esp_get_free_heap_size();
         cap_wasm_close(s_app);

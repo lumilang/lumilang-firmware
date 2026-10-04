@@ -12,6 +12,7 @@
 #include <sys/time.h>
 
 #include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_tls.h"
@@ -69,7 +70,9 @@ static struct {
     const uint8_t *pin;
     ws_pin_state_t st;
 } s_vrfy;
-static mbedtls_x509_crt s_dummy_ca;   /* mbedTLS wants a chain pointer; never consulted */
+/* mbedTLS wants a chain pointer and walks it empty; made on the first pinned
+ * handshake, in PSRAM where there is some. */
+static mbedtls_x509_crt *s_dummy_ca;
 
 /* The decision is ws_pin_decide (ws_wire.c), where a host test can see it;
  * this is only the hashing and the plumbing around it. */
@@ -85,10 +88,19 @@ static int verify_cb(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flag
     return 0;
 }
 
+/* Under s_pin_lock. Left NULL when there is no room: the handshake then fails and says so. */
+static void make_dummy_ca(void)
+{
+    if (!s_dummy_ca && (s_dummy_ca = heap_caps_malloc_prefer(sizeof(*s_dummy_ca), 2, MALLOC_CAP_SPIRAM,
+                                                             MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT))) {
+        mbedtls_x509_crt_init(s_dummy_ca);
+    }
+}
+
 static esp_err_t pin_attach(void *conf)
 {
     mbedtls_ssl_config *c = (mbedtls_ssl_config *) conf;
-    mbedtls_ssl_conf_ca_chain(c, &s_dummy_ca, NULL);
+    mbedtls_ssl_conf_ca_chain(c, s_dummy_ca, NULL);
     mbedtls_ssl_conf_verify(c, verify_cb, NULL);
     return ESP_OK;
 }
@@ -381,9 +393,11 @@ static cap_ws_err_t tls_connect(cap_ws_t *ws, const char *host, int port,
 {
     if (!s_pin_lock) {
         s_pin_lock = xSemaphoreCreateMutex();
-        mbedtls_x509_crt_init(&s_dummy_ca);
     }
     xSemaphoreTake(s_pin_lock, portMAX_DELAY);
+    if (!setup->bundle) {
+        make_dummy_ca();
+    }
     memset(&s_vrfy, 0, sizeof(s_vrfy));
     s_vrfy.mode = mode;
     s_vrfy.pin = pin;

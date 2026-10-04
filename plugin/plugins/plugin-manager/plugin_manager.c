@@ -63,9 +63,9 @@
  * volatile phase and the dirty flag taken out of this file.
  *
  * There are two copies of the catalogue on purpose and they are not a lock:
- * s_job is the job's and s_ui is the UI task's, each with exactly one writer,
- * and the only thing that crosses between them is one plug_publish() the
- * runtime copies. Nothing here is volatile, because nothing here is shared.
+ * the fetch's is the job's and s_ui is the UI task's, each with exactly one
+ * writer, and the only thing that crosses between them is one plug_publish()
+ * the runtime copies. Nothing here is volatile, because nothing here is shared.
  */
 /* @req PLG-1 */
 /* @req PLG-2 */
@@ -127,9 +127,13 @@ typedef struct {
     set_row_t sets[SETS_MAX];
 } cat_t;
 
-static cat_t s_job;           /* the job's, written only inside a job */
 static cat_t s_ui;            /* the UI task's, written only on the UI task */
-static char  s_cat[CAT_MAX];  /* the raw document: job-owned, never shared */
+
+/* The job's: its result and the raw document, heap for one fetch. */
+typedef struct {
+    cat_t job;
+    char  cat[CAT_MAX];
+} fetch_t;
 
 /* ------------------------------------------------------- what this board has
  *
@@ -181,19 +185,19 @@ static void rebuild(void);
 
 /* --------------------------------------------------------------- the fetch */
 
-static void parse(void)
+static void parse(fetch_t *f)
 {
-    s_job.nsets = 0;
-    cJSON *j = cJSON_Parse(s_cat);
+    f->job.nsets = 0;
+    cJSON *j = cJSON_Parse(f->cat);
     if (!j) {
-        snprintf(s_job.note, sizeof(s_job.note), "the catalogue did not parse");
-        s_job.phase = FAILED;
+        snprintf(f->job.note, sizeof(f->job.note), "the catalogue did not parse");
+        f->job.phase = FAILED;
         return;
     }
     cJSON *sets = cJSON_GetObjectItem(j, "sets");
     cJSON *it = NULL;
     cJSON_ArrayForEach(it, sets) {
-        if (s_job.nsets >= SETS_MAX) {
+        if (f->job.nsets >= SETS_MAX) {
             break;
         }
         cJSON *sid = cJSON_GetObjectItem(it, "id");
@@ -231,27 +235,27 @@ static void parse(void)
 #else
         (void) tgt;
 #endif
-        set_row_t *r = &s_job.sets[s_job.nsets++];
+        set_row_t *r = &f->job.sets[f->job.nsets++];
         snprintf(r->id, sizeof(r->id), "%s", sid->valuestring);
         snprintf(r->title, sizeof(r->title), "%s",
                  cJSON_IsString(ttl) ? ttl->valuestring : sid->valuestring);
     }
     cJSON_Delete(j);
 
-    if (!s_job.nsets) {
-        snprintf(s_job.note, sizeof(s_job.note),
+    if (!f->job.nsets) {
+        snprintf(f->job.note, sizeof(f->job.note),
                  "the store lists no published set");
     } else {
         char mine[24];
         if (cap_store_set(mine, sizeof(mine))) {
-            snprintf(s_job.note, sizeof(s_job.note), "%d sets - on %.10s",
-                     s_job.nsets, mine);
+            snprintf(f->job.note, sizeof(f->job.note), "%d sets - on %.10s",
+                     f->job.nsets, mine);
         } else {
-            snprintf(s_job.note, sizeof(s_job.note),
-                     "%d sets - this image is uncomposed", s_job.nsets);
+            snprintf(f->job.note, sizeof(f->job.note),
+                     "%d sets - this image is uncomposed", f->job.nsets);
         }
     }
-    s_job.phase = READY;
+    f->job.phase = READY;
 }
 
 /* One sentence per thing that can go wrong, and they are different sentences
@@ -280,7 +284,7 @@ static const char *trouble(esp_err_t err)
     }
 }
 
-/* @glass-hazard OTA-3: a failed refetch here used to never clear s_job.nsets/sets, so tick() copied stale, still-tappable rows onto a new failure note - found 2026-09-02, confirmed on the real board's up/log on 2026-09-10 and fixed the same day (PLG-20, #457); kept because host/QEMU tests missed it and only glass caught it. See REG-6. */
+/* @glass-hazard OTA-3: a failed refetch here used to never clear the job's nsets/sets, so tick() copied stale, still-tappable rows onto a new failure note - found 2026-09-02, confirmed on the real board's up/log on 2026-09-10 and fixed the same day (PLG-20, #457); kept because host/QEMU tests missed it and only glass caught it. See REG-6. */
 static void fetch_job(void *arg)
 {
     (void) arg;
@@ -291,8 +295,15 @@ static void fetch_job(void *arg)
      * from one structure in one pass; this is the one addressed to a panel. */
     snprintf(url, sizeof(url), "%sdevice.json", cap_store_origin());
 
+    fetch_t *f = malloc(sizeof(*f));
+    if (!f) {
+        cat_t none = { .phase = FAILED, .note = "no memory to ask the store" };
+        plug_publish(&none, sizeof(none));
+        return;
+    }
+    memset(&f->job, 0, sizeof(f->job));
     size_t got = 0;
-    esp_err_t err = cap_https_get(url, s_cat, sizeof(s_cat), &got);
+    esp_err_t err = cap_https_get(url, f->cat, sizeof(f->cat), &got);
     if (err != ESP_OK) {
         /* Named, not swallowed - and the naming goes further than it used to.
          * "the store is unreachable" and "the store sent something too big"
@@ -310,25 +321,26 @@ static void fetch_job(void *arg)
          * is "the store" and only the capability knows what the handshake had
          * to work with. */
         const char *why = cap_https_why();
-        snprintf(s_job.note, sizeof(s_job.note), "%s%s%.52s",
+        snprintf(f->job.note, sizeof(f->job.note), "%s%s%.52s",
                  trouble(err), why[0] ? " - " : "", why);
-        ESP_LOGW(TAG, "%s [%s] (%s)", s_job.note, esp_err_to_name(err), url);
+        ESP_LOGW(TAG, "%s [%s] (%s)", f->job.note, esp_err_to_name(err), url);
         /* A failed fetch is not "the old list, plus a warning": without this,
          * FAILED publishes alongside whatever nsets/sets[] the last good
          * parse() left, and event()'s follow.N bounds check would still
          * accept a tap on a row nobody just offered. Found on a booted panel,
          * tappable and committing cap_store_follow() to a rejected catalogue
          * (~/research/verify-store-remote.md #1.4). @req PLG-20 */
-        s_job.nsets = 0;
-        s_job.phase = FAILED;
+        f->job.nsets = 0;
+        f->job.phase = FAILED;
     } else {
-        s_cat[got < CAT_MAX ? got : CAT_MAX - 1] = '\0';
-        parse();
+        f->cat[got < CAT_MAX ? got : CAT_MAX - 1] = '\0';
+        parse(f);
     }
     /* One publish, at the end. If the app left the screen while the store was
      * answering, the runtime drops this and the panel never flickers a
      * catalogue onto whatever is showing instead. */
-    plug_publish(&s_job, sizeof(s_job));
+    plug_publish(&f->job, sizeof(f->job));
+    free(f);
 }
 
 static void start_fetch(void)

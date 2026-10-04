@@ -319,7 +319,7 @@ static volatile int        s_ctrl_arg[CTRL_MBOX_MAX];
 static volatile uint8_t    s_ctrl_head;   /* next slot tick() drains */
 static volatile uint8_t    s_ctrl_n;      /* how many are waiting */
 
-static char s_state[1024];
+#define STATE_MAX 1024
 
 /* ----------------------------------------------------------- keeping ----- */
 
@@ -1104,6 +1104,37 @@ static const char *which_page(void)
     return tv_keys_start;
 }
 
+/* The state text is heap for the one refresh that parses it. */
+static void send_state(const tv_t *t, const char *status, const char *pairwhy, const char *why,
+                       const char *pw, const char *sw)
+{
+    char *state = malloc(STATE_MAX);
+    if (!state) return;
+    int n = snprintf(state, STATE_MAX,
+                     "{\"status\":\"%s\",\"pairing\":%d,"
+                     "\"pairwhy\":\"%s\",\"canwake\":%d,\"why\":\"%s\","
+                     "\"pw\":\"%s\",\"sw\":\"%s\"",
+                     status,
+                     t->pair == PAIR_WAITING ? 1 : 0,
+                     pairwhy, t->has_mac ? 1 : 0, why, pw, sw);
+    /* Installed apps take the slots in catalogue order, so the first row is
+     * the ones people actually open. */
+    int slot = 1;
+    for (size_t i = 0; i < N_APPS && slot <= N_SLOTS; i++) {
+        if (!(t->installed & (1u << i))) continue;
+        n += snprintf(state + n, STATE_MAX - (size_t) n,
+                      ",\"app%d\":\"%s\",\"a%d\":1", slot, APPS[i].label, slot);
+        slot++;
+    }
+    for (; slot <= N_SLOTS; slot++) {
+        n += snprintf(state + n, STATE_MAX - (size_t) n,
+                      ",\"app%d\":\"\",\"a%d\":0", slot, slot);
+    }
+    snprintf(state + n, STATE_MAX - (size_t) n, "}");
+    plug_refresh(state);
+    free(state);
+}
+
 static void redraw(void)
 {
     const tv_t t = s_ui;
@@ -1155,28 +1186,7 @@ static void redraw(void)
      * page to show and which four to hide; which_page() answers that in one
      * place now, from the same facts, and the document it returns has no
      * hidden pages to switch between. */
-    int n = snprintf(s_state, sizeof(s_state),
-                     "{\"status\":\"%s\",\"pairing\":%d,"
-                     "\"pairwhy\":\"%s\",\"canwake\":%d,\"why\":\"%s\","
-                     "\"pw\":\"%s\",\"sw\":\"%s\"",
-                     status,
-                     t.pair == PAIR_WAITING ? 1 : 0,
-                     pairwhy, t.has_mac ? 1 : 0, why, pw, sw);
-    /* Installed apps take the slots in catalogue order, so the first row is
-     * the ones people actually open. */
-    int slot = 1;
-    for (size_t i = 0; i < N_APPS && slot <= N_SLOTS; i++) {
-        if (!(t.installed & (1u << i))) continue;
-        n += snprintf(s_state + n, sizeof(s_state) - (size_t) n,
-                      ",\"app%d\":\"%s\",\"a%d\":1", slot, APPS[i].label, slot);
-        slot++;
-    }
-    for (; slot <= N_SLOTS; slot++) {
-        n += snprintf(s_state + n, sizeof(s_state) - (size_t) n,
-                      ",\"app%d\":\"\",\"a%d\":0", slot, slot);
-    }
-    snprintf(s_state + n, sizeof(s_state) - (size_t) n, "}");
-    plug_refresh(s_state);
+    send_state(&t, status, pairwhy, why, pw, sw);
 }
 
 /* Which catalogue entry a view slot currently holds. */
