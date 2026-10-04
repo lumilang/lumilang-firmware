@@ -75,6 +75,7 @@ void *__wrap_calloc(size_t n, size_t m)
 {
     if (m && n > (SIZE_MAX - sizeof(hdr_t)) / m) return NULL;
     size_t want = n * m;
+    if (s_fail_at && want >= s_fail_at) return NULL;
     hdr_t *h = __real_malloc(sizeof(hdr_t) + want);
     if (!h) return NULL;
     memset(h + 1, 0, want);

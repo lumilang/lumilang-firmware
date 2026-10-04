@@ -17,7 +17,7 @@ void cmp_heap_read(cmp_heap_t *out);
  * peak is that operation's and not the run's. */
 void cmp_heap_mark(void);
 
-/* Until called again with 0, every malloc() of `n` bytes or more fails: an
+/* Until called again with 0, every malloc() or calloc() of `n` bytes or more fails: an
  * out-of-memory path, forced. */
 void cmp_heap_fail_at_least(size_t n);
 

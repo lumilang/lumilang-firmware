@@ -239,6 +239,12 @@ $CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-proto/s
     "$CJSON/cJSON.c" -I../plugins/samsung-proto/include -I"$CJSON"
 run test_samsung_proto
 
+# @req DEV-21: cJSON at the nesting limit the panel image compiles it with.
+CJSON_LIMIT=$(sed -n 's/^CONFIG_CJSON_NESTING_LIMIT=\([0-9][0-9]*\)$/\1/p' ../../panel/sdkconfig.defaults)
+[ -n "$CJSON_LIMIT" ] || { echo "CONFIG_CJSON_NESTING_LIMIT not found in panel/sdkconfig.defaults"; exit 1; }
+$CC -o "$OUT/test_cjson_depth" -DCJSON_NESTING_LIMIT="$CJSON_LIMIT" test_cjson_depth.c "$CJSON/cJSON.c" -I"$CJSON"
+run test_cjson_depth
+
 # @req PLG-62/PLG-20: samsung-tv-wasm's settled() - what a finished channel
 # job does to the credential - reached by compiling this file as the same
 # translation unit (its own header explains why, and why not through

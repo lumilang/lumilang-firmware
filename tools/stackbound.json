@@ -342,6 +342,21 @@
       "depth": 20,
       "bytes": 416,
       "why": "LVGL's refresh recurses lv_obj_refr -> lv_obj_redraw once per level of the widget tree: a document's LUMILANG_MAX_DEPTH levels plus the screen and a layer's hold, scrim and sheet. patches/lvgl/0002 takes the branches few widgets take out of that frame: a plain level is 176 B, and 416 B is a level that is both layered and a clip-corner container. It was 640 B for every level, which with the leaf's drawing is what an 8-deep art document (Lichtenstein) spent on glass."
+    },
+    "lumilang.c:lumiexpr_parse_ternary": {
+      "depth": 8,
+      "bytes": 192,
+      "why": "LUMIEXPR_MAX_DEPTH (lumilang_expr.h) levels of an expression's parentheses, call arguments and ternary middles: deeper is refused (F109) before it recurses. Signs, binary operators and a ternary's last branch are loops. 160 B a level (ternary 32, binary 64, unary 64) on esp32s3; 8 levels are 1280 B; lumiexpr_compile's scratch is on the heap. An 8-deep point expression at the bottom of a 16-deep document measured 11760 of the LVGL task's 12288 B with context (#1534 is why that is under 25% spare). Before the cap each '(' recursed through all six precedence levels, up to ~100 deep in a 200-character expression."
+    },
+    "cJSON.c:parse_value": {
+      "depth": 16,
+      "bytes": 96,
+      "why": "CONFIG_CJSON_NESTING_LIMIT (panel/sdkconfig.defaults) levels of a JSON document cJSON parses on the LVGL task (OTA header, plugin push, store manifest, catalogue, a TV's events): deeper is refused before it recurses. 80 B a level, parse_object and parse_array inlined. The component's default was 1000, 80 KB."
+    },
+    "cJSON_Delete": {
+      "depth": 16,
+      "bytes": 48,
+      "why": "frees what parse_value built, one level per nesting level, so the same CONFIG_CJSON_NESTING_LIMIT: 32 B a level."
     }
   }
 }

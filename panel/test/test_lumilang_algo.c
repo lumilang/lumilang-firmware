@@ -2085,6 +2085,17 @@ static void a_number_shows_its_step(void)
     }
 }
 
+/* DEV-21/DEV-23: an expression compiles in heap scratch, not on whichever stack asks; with no heap it is refused. */
+static void an_expression_without_memory_is_refused(void)
+{
+    lumiexpr_t e;
+    cmp_heap_fail_at_least(256);
+    ok(lumiexpr_compile("1+2", 3, &e) == LUMIEXPR_E_NOMEM && !e.valid, "with no memory for its scratch a compile is refused");
+    cmp_heap_fail_at_least(0);
+    ok(lumiexpr_compile("1+2", 3, &e) == LUMIEXPR_OK, "with memory again it compiles");
+    lumiexpr_free(&e);
+}
+
 /* DEV-21/DEV-23: a theme's derivation borrows its scratch from the heap, not
  * from whichever stack asks first; with no heap the change is refused and the
  * theme in force stays, tokens and all. */
@@ -2122,6 +2133,7 @@ int main(void)
     what_fits_right_now();
     nesting_past_the_bound_is_refused();
     a_theme_without_memory_keeps_the_one_in_force();
+    an_expression_without_memory_is_refused();
     what_a_widget_is_charged();
     what_a_label_s_text_is_charged();
     what_a_grid_cell_is_charged();

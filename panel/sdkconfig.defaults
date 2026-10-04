@@ -269,3 +269,7 @@ CONFIG_WAMR_ENABLE_LIB_PTHREAD=n
 CONFIG_WAMR_ENABLE_AOT=n
 CONFIG_WAMR_ENABLE_LIBC_WASI=n
 CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
+# cJSON recurses once per nesting level, and what it parses on the LVGL task comes off the network (OTA header,
+# plugin push, store manifest, catalogue, a TV's events); the component's 1000 would let one exhaust that task's
+# stack. Every document the image reads nests at most 5 deep. plugin/test/test_cjson_depth.c holds this number. @req DEV-21
+CONFIG_CJSON_NESTING_LIMIT=16

@@ -437,18 +437,6 @@ static void cap_enforcement(void)
         lumiexpr_free(&e);
     }
 
-    /* Deeply nested parens vs. the cap: each level of "(1+" adds one ADD
-     * instruction, so enough nesting hits LUMIEXPR_MAX_INSTR before the parens
-     * even close - confirms this refuses rather than overflowing the
-     * instruction array or recursing without bound. */
-    char deep[256];
-    int dn = 0;
-    for (int k = 0; k < 40; k++) dn += snprintf(deep + dn, sizeof(deep) - dn, "(1+");
-    dn += snprintf(deep + dn, sizeof(deep) - dn, "1");
-    for (int k = 0; k < 40; k++) dn += snprintf(deep + dn, sizeof(deep) - dn, ")");
-    ok(lumiexpr_compile(deep, (size_t) dn, &e) == LUMIEXPR_E_TOO_BIG,
-      "40 levels of nested parens is refused by the same cap, not a crash");
-
     /* A name at exactly LUMIEXPR_NAME_LEN-1 fits; one longer is refused. */
     char name_fit[LUMIEXPR_NAME_LEN];
     memset(name_fit, 'x', LUMIEXPR_NAME_LEN - 1);
@@ -460,6 +448,57 @@ static void cap_enforcement(void)
     name_long[LUMIEXPR_NAME_LEN] = '\0';
     ok(lumiexpr_compile(name_long, strlen(name_long), &e) == LUMIEXPR_E_NAME_TOO_LONG,
       "a name one longer than the cap is refused, named NAME_TOO_LONG");
+}
+
+/* `n` copies of `open`, then `mid`, then `n` copies of `close`, into `buf`. */
+static size_t nest(char *buf, size_t cap, int n, const char *open, const char *mid, const char *close)
+{
+    size_t at = 0;
+    for (int k = 0; k < n; k++) at += (size_t) snprintf(buf + at, cap - at, "%s", open);
+    at += (size_t) snprintf(buf + at, cap - at, "%s", mid);
+    for (int k = 0; k < n; k++) at += (size_t) snprintf(buf + at, cap - at, "%s", close);
+    return at;
+}
+
+/* DEV-21: every way to nest, as deep as a 200-character expression reaches, is refused without recursing past
+ * LUMIEXPR_MAX_DEPTH; at the cap it still compiles. Before the cap each of these recursed once a level. */
+static void depth_cap(void)
+{
+    lumiexpr_t e;
+    char src[256];
+    static const struct { const char *open, *mid, *close; } WAYS[] = {
+        { "(", "1", ")" }, { "abs(", "1", ")" }, { "1?", "1", ":1" }, { "(1+", "1", ")" },
+    };
+    for (unsigned w = 0; w < sizeof WAYS / sizeof WAYS[0]; w++) {
+        size_t olen = strlen(WAYS[w].open) + strlen(WAYS[w].close);
+        int most = (int) ((200 - strlen(WAYS[w].mid)) / olen);
+        char what[96];
+        size_t n = nest(src, sizeof src, most, WAYS[w].open, WAYS[w].mid, WAYS[w].close);
+        snprintf(what, sizeof what, "%d levels of %s...%s in 200 characters are refused, TOO_DEEP", most,
+                 WAYS[w].open, WAYS[w].close);
+        ok(lumiexpr_compile(src, n, &e) == LUMIEXPR_E_TOO_DEEP && !e.valid, what);
+        n = nest(src, sizeof src, LUMIEXPR_MAX_DEPTH, WAYS[w].open, WAYS[w].mid, WAYS[w].close);
+        snprintf(what, sizeof what, "%d levels of %s...%s (one past the cap) are refused", LUMIEXPR_MAX_DEPTH,
+                 WAYS[w].open, WAYS[w].close);
+        ok(lumiexpr_compile(src, n, &e) == LUMIEXPR_E_TOO_DEEP, what);
+        n = nest(src, sizeof src, LUMIEXPR_MAX_DEPTH - 1, WAYS[w].open, WAYS[w].mid, WAYS[w].close);
+        snprintf(what, sizeof what, "%d levels of %s...%s (the cap) compile", LUMIEXPR_MAX_DEPTH - 1,
+                 WAYS[w].open, WAYS[w].close);
+        ok(lumiexpr_compile(src, n, &e) == LUMIEXPR_OK, what);
+        lumiexpr_free(&e);
+    }
+    /* A sign and a ternary's last branch are loops, not levels: only the node cap bounds them. */
+    size_t n = nest(src, sizeof src, 199, "-", "x", "");
+    ok(lumiexpr_compile(src, n, &e) == LUMIEXPR_E_TOO_BIG, "199 signs are refused by the node cap, not the stack");
+    n = nest(src, sizeof src, 21, "-", "2", "");
+    ok(lumiexpr_compile(src, n, &e) == LUMIEXPR_OK, "21 signs compile");
+    ok_near(lumiexpr_eval(&e, 0, 0, 0, NULL, NULL), -2.0, 1e-9, "and evaluate to -2");
+    lumiexpr_free(&e);
+    n = nest(src, sizeof src, 20, "0?1:", "7", "");
+    ok(lumiexpr_compile(src, n, &e) == LUMIEXPR_OK, "a 20-way ternary chain compiles");
+    ok_near(lumiexpr_eval(&e, 0, 0, 0, NULL, NULL), 7.0, 1e-9, "and takes its last branch");
+    lumiexpr_free(&e);
+    ok_near(eval_str("1?2:0?3:4", 0, 0, NULL, NULL), 2.0, 1e-9, "the chain is right-associative, a?b:(c?d:e)");
 }
 
 /* ------------------------------------------------------- JS cross-check - */
@@ -588,6 +627,7 @@ int main(void)
     randomness();
     malformed();
     cap_enforcement();
+    depth_cap();
     fixture_parity();
     window_blinds_expr();
     report_size();
