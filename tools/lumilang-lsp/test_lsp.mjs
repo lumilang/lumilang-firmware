@@ -214,6 +214,12 @@ const faint = await open(fixture("contrast.lumi.json"));
 expect(faint, /^'on_accent' text on 'accent_container' reads at Lc [\d.]+ in \w+ \w+, under the model's floor of 60$/,
   rangeOf(faint.text, '"class": "alarm"', { sub: '"alarm"' }), WARNING, "text below the theme model's APCA floor is marked on its style");
 ok(faint.diagnostics.length === 1, "... and on_accent on accent, a pair the model derives, is not");
+const mixed = await open(fixture("contrast-mixed.lumi.json"));
+expect(mixed, /^'#30363c' text on '#121518' reads at Lc [\d.]+ in \w+ \w+, under the model's floor of \d+$/,
+  rangeOf(mixed.text, '["dim", { "$": "t", "gt": 90, "then": "hot" }]'), WARNING,
+  "a class list holding a condition is graded by its plain classes");
+ok(mixed.diagnostics.length === 1,
+  `... and a plain class that reads is not marked for the condition after it (${mixed.diagnostics.map((d) => d.message).join(" | ")})`);
 
 const syntax = await open('{\n  "lumilang": 1,\n  "id": "x",\n  "root": { "type": "box", }\n}\n');
 ok(syntax.diagnostics.length > 0 && syntax.diagnostics.every((x) => x.source === "json")
