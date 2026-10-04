@@ -720,7 +720,7 @@ static void say(const char *text)
         lv_obj_set_style_border_width(s_said, 0, 0);
         lv_obj_set_style_pad_all(s_said, mm(2), 0);
         lv_obj_set_size(s_said, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_color(s_said, lumilang_token("surface"), 0);
+        lv_obj_set_style_bg_color(s_said, lumilang_token("surface_2"), 0);
         lv_obj_set_style_bg_opa(s_said, LV_OPA_90, 0);
         lv_obj_set_user_data(s_said, (void *) "sys_said");
         lv_obj_t *l = lv_label_create(s_said);

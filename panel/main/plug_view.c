@@ -147,7 +147,8 @@ static void read_theme(const luminode_doc_t *d, theme_msg_t *m, refusals_t *rs)
 static void write_report(out_t *o, const lumilang_theme_walk_t *w, int nw, const refusals_t *rs,
                          const char *ignored, bool rebuilt)
 {
-    emit(o, "{\"theme\":\"%s\",\"walked\":{", lumilang_theme_id());
+    emit(o, "{\"theme\":\"%s\",\"contract\":{\"name\":\"" LUMILANG_THEME_CONTRACT "\",\"version\":%d},\"walked\":{",
+         lumilang_theme_id(), LUMILANG_THEME_CONTRACT_VERSION);
     for (int i = 0; i < nw; i++)
         emit(o, "%s\"%s\":[\"#%06x\",\"#%06x\"]", i ? "," : "", lumilang_theme_name_at(w[i].tok),
              (unsigned) w[i].given, (unsigned) w[i].shown);

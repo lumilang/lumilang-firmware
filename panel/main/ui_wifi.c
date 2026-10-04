@@ -337,7 +337,7 @@ static void show_password(const char *ssid)
     lv_textarea_set_one_line(s_ta, true);
     lv_textarea_set_password_mode(s_ta, true);
     lv_textarea_set_placeholder_text(s_ta, "password");
-    lv_obj_set_style_bg_color(s_ta, lumilang_token("surface"), 0);
+    lv_obj_set_style_bg_color(s_ta, lumilang_token("surface_2"), 0);
     lv_obj_set_style_text_color(s_ta, lumilang_token("fg"), 0);
 
     s_msg = lv_label_create(scr);

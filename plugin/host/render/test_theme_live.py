@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # @req UI-61
+# @req FMT-9
 """A theme a server sets on a running screen draws what that theme draws from the start.
 
     python3 plugin/host/render/test_theme_live.py
@@ -9,7 +10,7 @@ Assistant's default dark theme, is byte-identical to the same document rendered
 in that theme from the start, and one with no hex literal keeps every widget
 and every box. SPLIT: two tokens that shared a colour and now differ are built
 again instead, and still match. BACK: a cleared message draws the panel's own
-theme again. REPORT: an unreadable colour is walked and named, an unknown key
+theme again. REPORT: names the theme contract, an unreadable colour is walked and named, an unknown key
 refused, and night ignores colours.
 """
 import json
@@ -101,6 +102,9 @@ def check_report(exe, tile):
     msg = {"mode": "dark", "colors": {"muted": "#444444", "nope": "#123456", "fg": "white", "ok": "#0x1234"},
            "a\\\"b": 1}
     _, rep, _ = render(exe, tile, SIZES[0], "--again-theme-msg", json.dumps(msg))
+    contract = json.loads((ROOT / "lumilang-tools/packages/lumilangcheck/theme-contract.json").read_text())
+    if rep.get("contract") != {"name": contract["name"], "version": contract["version"]}:
+        fail(f"the report does not name the theme contract (FMT-9): {rep.get('contract')}")
     if list(rep["walked"]) != ["muted"] or rep["walked"]["muted"][0] != "#444444":
         fail(f"an unreadable muted is not walked and named: {rep}")
     if rep["refused"] != {"nope": "not a token", "fg": "not #rrggbb", "ok": "not #rrggbb",
