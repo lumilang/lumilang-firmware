@@ -64,14 +64,23 @@ static size_t s_next_bytes;
 #define CAM_PACE_TILE_MS 15000
 #define CAM_GAP_MS 800
 #define CAM_NO_ROOM_MS 60000   /* a frame that did not fit is not asked for again sooner */
+#define CAM_CHANGE_GAP_MS 200  /* a slot whose link changed (a new view) is fetched this soon after its last fetch */
+#define CAM_REPORT_MS 10000    /* link changes the gap folded into one fetch are reported this often */
 #define CAM_SLOTS 4
 
 typedef struct {
     uint32_t slot;
-    int64_t due_ms;
+    int64_t due_ms, done_ms;
+    uint32_t src;   /* a hash of the link last seen; 0 before the first */
+    bool changed;   /* the link changed since the last fetch was submitted */
     char etag[72];
 } cam_t;
 static cam_t s_cam[CAM_SLOTS];   /* UI task */
+static struct {
+    unsigned folded;     /* link changes since the last report that waited for an earlier fetch */
+    int64_t report_ms;
+    bool over;           /* more linked images on the glass than CAM_SLOTS, reported once */
+} s_cam_log;
 
 /* The one fetch in flight, allocated at submit; the worker frees it. `lent`
  * is the frame on the glass, written in place when a second will not fit. */
@@ -477,8 +486,9 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
 static void cam_took(const cam_done_t *d)
 {
     cam_t *c = cam_of(d->slot, false);
-    int64_t soonest = now_ms() + CAM_GAP_MS;
+    int64_t soonest = now_ms() + (c && c->changed ? CAM_CHANGE_GAP_MS : CAM_GAP_MS);
     if (d->lent && d->lent != d->buf) plug_image_abandon(d->lent);   /* lent and not needed: given back */
+    if (c) c->done_ms = now_ms();
     if (c && c->due_ms < soonest) c->due_ms = soonest;
     bool whole = d->err == ESP_OK && d->status == 200 && !d->refused && d->buf && (int64_t) d->len == d->expect;
     if (!whole || !c) {
@@ -489,37 +499,99 @@ static void cam_took(const cam_done_t *d)
     else refuse("image", "header", d->len);
 }
 
-/* The next slot due, fetched on the worker; slots gone from the glass are forgotten. */
+static uint32_t cam_hash(const char *s)
+{
+    uint32_t h = 2166136261u;
+    while (*s) h = (h ^ (uint8_t) *s++) * 16777619u;
+    return h ? h : 1;
+}
+
+/* Slots gone from the glass are forgotten, before anything is counted over
+ * CAM_SLOTS, so a replaced document never looks over for a tick; the linked
+ * images on the glass are returned. */
+static size_t cam_forget(void)
+{
+    bool seen[CAM_SLOTS] = { false };
+    plug_image_want_t w;
+    size_t wanted = 0;
+    for (; plug_image_want(wanted, &w); wanted++) {
+        cam_t *c = cam_of(w.slot, false);
+        if (c) seen[c - s_cam] = true;
+    }
+    for (size_t i = 0; i < CAM_SLOTS; i++)
+        if (!seen[i]) s_cam[i].slot = 0;
+    return wanted;
+}
+
+/* A link that changed (a new view, a rotation) is due CAM_CHANGE_GAP_MS after
+ * the slot's last fetch, not at the pace; still revalidated with the slot's
+ * ETag, so a rotation costs a 304. One that has to wait for an earlier fetch
+ * is folded into the next and counted. */
+static void cam_note_link(cam_t *c, const char *src, int64_t now)
+{
+    uint32_t h = cam_hash(src);
+    if (c->src && h != c->src) {
+        int64_t due = c->done_ms + CAM_CHANGE_GAP_MS;
+        if (now < due || plug_working()) s_cam_log.folded++;
+        if (c->due_ms > due) c->due_ms = due;
+        c->changed = true;
+    }
+    c->src = h;
+}
+
+static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
+{
+    size_t len = strlen(w->src) + 1;
+    cam_job_t *j = plug_heap_room(sizeof *j + len) ? malloc(sizeof *j + len) : NULL;
+    if (!j) return;
+    *j = (cam_job_t) { .slot = w->slot };
+    j->lent = plug_image_lend(w->slot, &j->lent_len);
+    memcpy(j->url, w->src, len);
+    memcpy(j->inm, c->etag, sizeof j->inm);
+    j->meta.if_none_match = j->inm[0] ? j->inm : NULL;
+    if (!plug_submit(cam_fetch, j)) {
+        plug_image_abandon(j->lent);
+        free(j);
+        return;
+    }
+    c->due_ms = now + (w->full ? CAM_PACE_FULL_MS : CAM_PACE_TILE_MS);
+    c->changed = false;
+}
+
+/* What the pace hid reaches up/lumilang/report: folded link changes every
+ * CAM_REPORT_MS while there are any, more linked images than slots once. */
+static void cam_report(int64_t now, bool over, size_t wanted)
+{
+    if (over && !s_cam_log.over) refuse("image", "slots", wanted);
+    s_cam_log.over = over;
+    if (!s_cam_log.folded || now - s_cam_log.report_ms < CAM_REPORT_MS) return;
+    char json[96];
+    snprintf(json, sizeof json, "{\"t\":\"folded\",\"what\":\"image\",\"links\":%u,\"ms\":%u}", s_cam_log.folded,
+             (unsigned) CAM_CHANGE_GAP_MS);
+    report_json(json);
+    s_cam_log.folded = 0;
+    s_cam_log.report_ms = now;
+}
+
+/* The next slot due, fetched on the worker. */
 static void cam_tick(void)
 {
     size_t n;
     const cam_done_t *d = plug_take(&n);
     if (d && n == sizeof *d) cam_took(d);
-    bool seen[CAM_SLOTS] = { false };
     int64_t now = now_ms();
+    size_t wanted = cam_forget();
+    bool over = false;
     plug_image_want_t w;
     for (size_t i = 0; plug_image_want(i, &w); i++) {
         cam_t *c = cam_of(w.slot, true);
-        if (!c) continue;
-        seen[c - s_cam] = true;
-        if (now < c->due_ms || plug_working()) continue;
-        size_t len = strlen(w.src) + 1;
-        cam_job_t *j = plug_heap_room(sizeof *j + len) ? malloc(sizeof *j + len) : NULL;
-        if (!j) continue;
-        *j = (cam_job_t) { .slot = w.slot };
-        j->lent = plug_image_lend(w.slot, &j->lent_len);
-        memcpy(j->url, w.src, len);
-        memcpy(j->inm, c->etag, sizeof j->inm);
-        j->meta.if_none_match = j->inm[0] ? j->inm : NULL;
-        if (plug_submit(cam_fetch, j)) {
-            c->due_ms = now + (w.full ? CAM_PACE_FULL_MS : CAM_PACE_TILE_MS);
-        } else {
-            plug_image_abandon(j->lent);
-            free(j);
+        if (!c) over = true;
+        else {
+            cam_note_link(c, w.src, now);
+            if (now >= c->due_ms && !plug_working()) cam_submit(c, &w, now);
         }
     }
-    for (size_t i = 0; i < CAM_SLOTS; i++)
-        if (!seen[i]) s_cam[i].slot = 0;
+    cam_report(now, over, wanted);
 }
 
 static void tick(void)

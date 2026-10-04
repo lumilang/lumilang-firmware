@@ -222,10 +222,12 @@ static uint8_t *s_lent;          /* the frame on the glass, lent when set */
 static size_t s_lent_len;
 static int s_lent_back;          /* times it came back through put or abandon */
 
+static size_t s_slots_n = 1;     /* linked images on the glass: s_slot, s_slot + 1, ... */
+
 static bool t_want(size_t i, plug_image_want_t *out)
 {
-    if (i || !s_slot) return false;
-    *out = (plug_image_want_t) { .slot = s_slot, .src = s_src, .w = 480, .h = 320, .full = true };
+    if (i >= s_slots_n || !s_slot) return false;
+    *out = (plug_image_want_t) { .slot = s_slot + (uint32_t) i, .src = s_src, .w = 480, .h = 320, .full = true };
     return true;
 }
 static void *t_begin(size_t n) { return n <= s_room ? malloc(n) : NULL; }
@@ -244,7 +246,7 @@ static bool t_put(uint32_t slot, void *img, size_t n)
     t_abandon(img);
     s_puts++;
     s_put_len = n;
-    return slot == s_slot && !s_put_refuses;
+    return slot >= s_slot && slot < s_slot + s_slots_n && !s_put_refuses;
 }
 static const plug_image_ops_t t_ops = {
     .want = t_want, .begin = t_begin, .lend = t_lend, .put = t_put, .abandon = t_abandon,
@@ -286,6 +288,29 @@ static void camera_frames(void)
     hp_check(strstr(fake_https_last_url(), "tok2") != NULL, "a rotated link is the one fetched");
     hp_eq_str(fake_https_last_header(), "If-None-Match: \"v1\"", "revalidated with the slot's ETag, not the link's");
 
+    /* A link that changes (a new view, a rotation) is fetched at once, still with the slot's ETag. */
+    int fetches = fake_https_call_count();
+    s_src = "https://ha.local:8123/api/lumilang/camera/tok3?v=2";
+    fetch_round(300);
+    hp_eq_int(fake_https_call_count(), fetches + 1, "a changed link is fetched inside the pace, not at it");
+    hp_check(strstr(fake_https_last_url(), "tok3") != NULL, "and it is the new link");
+    hp_eq_str(fake_https_last_header(), "If-None-Match: \"v1\"", "with the slot's ETag, so an unchanged frame is a 304");
+    fetches = fake_https_call_count();
+    int pubs = fake_mqtt_publish_count();
+    s_src = "https://ha.local:8123/api/lumilang/camera/tok3?v=3";
+    hp_advance_ms(50);
+    hp_tick();
+    s_src = "https://ha.local:8123/api/lumilang/camera/tok3?v=4";
+    hp_advance_ms(50);
+    hp_tick();
+    hp_eq_int(fake_https_call_count(), fetches, "two changes inside the change gap wait");
+    fetch_round(200);
+    hp_eq_int(fake_https_call_count(), fetches + 1, "and fold into one fetch of the latest link");
+    hp_check(strstr(fake_https_last_url(), "v=4") != NULL, "the latest");
+    fetch_round(10000);
+    hp_check(strstr(last(), "\"t\":\"folded\",\"what\":\"image\",\"links\":1") != NULL, "a folded change is reported, counted");
+    hp_eq_int(fake_mqtt_publish_count(), pubs + 2, "at the first fold at once, then at most every ten seconds");
+
     fake_https_etag("\"v2\"");
     s_room = 1000;
     int reports = fake_mqtt_publish_count();
@@ -316,6 +341,19 @@ static void camera_frames(void)
     s_room = SIZE_MAX;
     free(s_lent);
     s_lent = NULL;
+
+    /* More linked images than slots: the glass says so once, and the first four keep fetching. */
+    pubs = fake_mqtt_publish_count();
+    s_slots_n = 6;
+    fetch_round(5000);
+    hp_check(fake_mqtt_publish_count() > pubs && strstr(last(), "\"what\":\"image\",\"why\":\"slots\",\"bytes\":6"),
+             "six linked images on a four-slot glass are reported");
+    pubs = fake_mqtt_publish_count();
+    fetch_round(5000);
+    hp_eq_int(fake_mqtt_publish_count(), pubs, "once");
+    s_slots_n = 1;
+    fetch_round(5000);
+
 
     s_slot = 0;
     int calls = fake_https_call_count();
