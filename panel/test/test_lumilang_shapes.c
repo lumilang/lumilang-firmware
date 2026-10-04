@@ -190,6 +190,39 @@ static void a_widget_condition_reads_its_instance(void)
     else passed();
 }
 
+/* Expressions in a group's points and boxes, shared by text and by template. */
+#define EXPR_DOC(K) \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
+    "\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"binding\":{\"yaw\":{\"$\":\"y\"}}," \
+    "\"children\":[{\"type\":\"polygon\",\"points\":[[{\"expr\":\"50+25*cos(" K "-yaw)\"},10],[{\"expr\":\"50+25*cos(" K "-yaw)\"},90]," \
+    "[{\"expr\":\"50+27*cos(60-yaw)\"},50]]},{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\"," \
+    "\"at\":{\"x\":{\"expr\":\"yaw / 4\"},\"y\":50}}]}]}}"
+
+/* @req UI-44 @req DEV-22: replacing a document gives back its compiled expressions, templates and names. */
+static void a_replaced_document_gives_back_its_expressions(void)
+{
+    lumilang_report_t rep;
+    int t0, n0, t, n;
+    world();
+    render("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &rep);
+    int p0 = lumilang_expr_pool_debug_count();
+    lumilang_expr_debug_counts(&t0, &n0);
+    render(EXPR_DOC("58"), "{\"y\":10}", &rep);
+    int p1 = lumilang_expr_pool_debug_count();
+    lumilang_expr_debug_counts(&t, &n);
+    start("one document: two pool entries for three coordinates, one shared template for the cos pair");
+    if (p1 - p0 != 2 || t - t0 < 2 || n - n0 != 1) broke("pool %d, templates %d, names %d", p1 - p0, t - t0, n - n0);
+    else passed();
+    render(EXPR_DOC("61"), "{\"y\":10}", &rep);
+    render(EXPR_DOC("58"), "{\"y\":20}", &rep);
+    render("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &rep);
+    lumilang_expr_debug_counts(&t, &n);
+    start("three replacements later, an empty screen holds no entry, template or name");
+    if (lumilang_expr_pool_debug_count() != p0 || t != t0 || n != n0)
+        broke("pool %d, templates %d, names %d left", lumilang_expr_pool_debug_count() - p0, t - t0, n - n0);
+    else passed();
+}
+
 /* One polygon stating every default, against the same polygon stating none; `CLS` its class list, `STYLE` its own. */
 #define DEF_DOC(CLASSES, SHAPE) \
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}" CLASSES "},\"root\":{\"type\":\"box\",\"width\":200," \
@@ -417,6 +450,7 @@ int main(void)
     repeat_records_read_their_instance();
     records_repaint_only_what_changed();
     stated_defaults_draw_as_none();
+    a_replaced_document_gives_back_its_expressions();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }

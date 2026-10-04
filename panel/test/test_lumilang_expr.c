@@ -9,13 +9,47 @@
  * lumilang_expr.inc is one of its amalgamation parts; lumilang.c itself pulls in
  * lvmock/lvgl.h through lumilang_cc.py's include path.
  */
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_log.h"
 #include "lumilang.h"
 
 static int fails, checks;
+
+/* The allocator, wrapped (test_lumilang_expr.py links with --wrap): blocks live, and the n-th allocation from now refused. */
+void *__real_malloc(size_t n);
+void *__real_calloc(size_t n, size_t m);
+void *__real_realloc(void *p, size_t n);
+void __real_free(void *p);
+static long s_blocks;
+static int s_fail_in;
+static bool refused_now(void) { return s_fail_in && !--s_fail_in; }
+void *__wrap_malloc(size_t n)
+{
+    void *p = refused_now() ? NULL : __real_malloc(n);
+    s_blocks += p != NULL;
+    return p;
+}
+void *__wrap_calloc(size_t n, size_t m)
+{
+    void *p = refused_now() ? NULL : __real_calloc(n, m);
+    s_blocks += p != NULL;
+    return p;
+}
+void *__wrap_realloc(void *p, size_t n)
+{
+    void *q = refused_now() ? NULL : __real_realloc(p, n);
+    s_blocks += q && !p;
+    return q;
+}
+void __wrap_free(void *p)
+{
+    s_blocks -= p != NULL;
+    __real_free(p);
+}
 
 static void ok(int cond, const char *what)
 {
@@ -549,7 +583,7 @@ static void report_alloc(const char *src)
     lumiexpr_t e;
     if (!try_compile(src, &e)) return;
     size_t instr_bytes = (size_t) e.n_instr * sizeof(lumiexpr_instr_t);
-    size_t names_bytes = (size_t) e.n_names * LUMIEXPR_NAME_LEN;
+    size_t names_bytes = (size_t) e.n_names * sizeof(uint16_t);   /* ids into the shared name table */
     printf("  \"%s\": %d instr, %d names -> %zu + %zu = %zu B allocated "
           "(vs %zu B fixed pre-UI-44)\n",
           src, e.n_instr, e.n_names, instr_bytes, names_bytes,
@@ -561,8 +595,8 @@ static void report_alloc(const char *src)
 
 static void report_size(void)
 {
-    printf("  sizeof(lumiexpr_t) = %zu bytes (header only, post-UI-44; instr/names now"
-          " owned heap allocations, cap: %d instructions, %d names x %d chars)\n",
+    printf("  sizeof(lumiexpr_t) = %zu bytes (header only; code and name ids a shared template, literals its own;"
+          " cap: %d instructions, %d names x %d chars)\n",
           sizeof(lumiexpr_t), LUMIEXPR_MAX_INSTR, LUMIEXPR_MAX_NAMES, LUMIEXPR_NAME_LEN);
     ok(sizeof(lumiexpr_t) < 64, "lumiexpr_t's header is now small - the struct no "
       "longer pays for the schema worst case regardless of use");
@@ -587,13 +621,18 @@ static void constant_folding(void)
     for (size_t k = 0; k < sizeof constant / sizeof *constant; k++) {
         lumiexpr_t e;
         ok(lumiexpr_compile(constant[k], strlen(constant[k]), &e) == LUMIEXPR_OK && lumiexpr_is_const(&e), constant[k]);
-        double a = lumiexpr_eval(&e, 0, 0, 0, NULL, NULL), b = lumiexpr_eval(&e, 7, 12, 99999, NULL, NULL);
+        double a = lumiexpr_eval(&e, 0, 0, 0, NULL, NULL), b = lumiexpr_eval(&e, 7, 12, 99999, NULL, NULL), c = 0;
         ok(!memcmp(&a, &b, sizeof a) || (a != a && b != b), "a constant reads the same on every read");
+        long blocks = s_blocks;
+        ok(lumiexpr_constant(constant[k], strlen(constant[k]), &c) && (!memcmp(&a, &c, sizeof a) || (a != a && c != c))
+           && s_blocks == blocks, "lumiexpr_constant() reads it alike, allocating nothing (any task may call it)");
         lumiexpr_free(&e);
     }
     for (size_t k = 0; k < sizeof live / sizeof *live; k++) {
         lumiexpr_t e;
-        ok(lumiexpr_compile(live[k], strlen(live[k]), &e) == LUMIEXPR_OK && !lumiexpr_is_const(&e), live[k]);
+        double c;
+        ok(lumiexpr_compile(live[k], strlen(live[k]), &e) == LUMIEXPR_OK && !lumiexpr_is_const(&e)
+           && !lumiexpr_constant(live[k], strlen(live[k]), &c), live[k]);
         lumiexpr_free(&e);
     }
     /* random sums, products and quotients of random literals: the fold is the evaluator's own double, bit for bit */
@@ -614,6 +653,74 @@ static void constant_folding(void)
     }
 }
 
+static double yaw_is_10(void *user, const char *name, unsigned len, bool *found)
+{
+    (void) user;
+    *found = len == 3 && !memcmp(name, "yaw", 3);
+    return 10.0;
+}
+
+/* Expressions that differ only in their literals share one template; names are ids into one table; everything
+ * is given back when the last expression goes. @req UI-44 */
+static void templates_are_shared(void)
+{
+    int t0, n0, t, n;
+    lumilang_expr_debug_counts(&t0, &n0);
+    lumiexpr_t a, b, c;
+    static const char *const sa = "50+25.854*cos(58-yaw)", *const sb = "50+27.936*cos(60.5-yaw)", *const sc = "yaw*2";
+    ok(lumiexpr_compile(sa, strlen(sa), &a) == LUMIEXPR_OK && lumiexpr_compile(sb, strlen(sb), &b) == LUMIEXPR_OK
+       && lumiexpr_compile(sc, strlen(sc), &c) == LUMIEXPR_OK, "three compiles");
+    lumilang_expr_debug_counts(&t, &n);
+    ok(a.instr == b.instr && a.instr != c.instr && t == t0 + 2 && n == n0 + 1,
+       "two literal-only variants share a template; one name, `yaw`, held once");
+    unsigned la = 0, lc = 0;
+    ok(lumiexpr_name(&a, 0, &la) == lumiexpr_name(&c, 0, &lc) && la == 3 && !strcmp(lumiexpr_name(&a, 0, NULL), "yaw"),
+       "a name is one string in the table, whoever reads it");
+    const char *before = lumiexpr_name(&b, 0, NULL);
+    lumiexpr_t many[40];
+    for (int k = 0; k < 40; k++) {
+        char src[16];
+        snprintf(src, sizeof src, "n%d+1", k);
+        lumiexpr_compile(src, strlen(src), &many[k]);
+    }
+    ok(lumiexpr_name(&b, 0, NULL) == before, "a name stays put while the table grows past a chunk");
+    for (int k = 0; k < 40; k++) lumiexpr_free(&many[k]);
+    lumiexpr_free(&a);
+    ok_near(lumiexpr_eval(&b, 0, 0, 0, yaw_is_10, NULL), 50 + 27.936 * cos((60.5 - 10) * 3.14159265358979 / 180), 1e-3,
+            "freeing one sharer leaves the other's template and literals whole");
+    lumiexpr_free(&b);
+    lumiexpr_free(&c);
+    lumilang_expr_debug_counts(&t, &n);
+    ok(t == t0 && n == n0, "the last expression gone, no template and no name is left");
+    lumiexpr_t z;
+    memset(&z, 0, sizeof z);
+    lumiexpr_free(&z);
+    lumiexpr_free(&z);
+    ok(!z.valid && !z.instr && !z.lit, "freeing a zeroed expression, twice, is a no-op");
+}
+
+/* A compile refused at each of its allocations in turn: LUMIEXPR_E_NOMEM, nothing held, and the next one whole.
+ * @req DEV-21 @req DEV-22 */
+static void compile_short_of_memory(void)
+{
+    static const char *const src = "50+25.854*cos(58-yaw)*pitch + 3mm";
+    int t0, n0, t, n, refused = 0;
+    lumilang_expr_debug_counts(&t0, &n0);
+    for (int at = 1; at < 16; at++) {
+        long blocks = s_blocks;
+        lumiexpr_t e;
+        s_fail_in = at;
+        lumiexpr_err_t err = lumiexpr_compile(src, strlen(src), &e);
+        s_fail_in = 0;
+        refused += err == LUMIEXPR_E_NOMEM;
+        ok(err == LUMIEXPR_OK || (err == LUMIEXPR_E_NOMEM && !e.valid && !e.instr && !e.lit), "refused or whole");
+        lumiexpr_free(&e);
+        lumilang_expr_debug_counts(&t, &n);
+        ok(s_blocks == blocks && t == t0 && n == n0, "nothing held after a refused or freed compile");
+    }
+    ok(refused >= 3, "the names, the template and the literals were each refused once");
+}
+
 int main(void)
 {
     constant_folding();
@@ -631,6 +738,8 @@ int main(void)
     fixture_parity();
     window_blinds_expr();
     report_size();
+    templates_are_shared();
+    compile_short_of_memory();
 
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

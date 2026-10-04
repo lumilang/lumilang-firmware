@@ -21,4 +21,5 @@ import sys
 from lumilang_cc import run
 
 if __name__ == "__main__":
-    sys.exit(run("test_lumilang_expr", __doc__))
+    # The allocator wrapped: a compile refused at every allocation in turn must hold nothing after. @req DEV-21
+    sys.exit(run("test_lumilang_expr", __doc__, cflags=["-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free"]))
