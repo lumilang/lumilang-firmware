@@ -46,6 +46,7 @@ applied. Not repeated per row below; assume it unless stated otherwise.
 | `tools/reqtrace.py check` | an `@req <ID>` marker in code with no matching register entry, or vice versa | hard check | `lumilang documents` — *Requirements must stay traceable* | — |
 | `tools/treecheck.py check` | a top-level directory `requirements.yml`'s `trees:` block doesn't classify as ship/support/neither | hard check | `lumilang documents` — *Every tree says whether it ships* | REG-2 |
 | `tools/reqidcheck.py check` | two open branches independently allocating the same fresh requirement id (reads every open PR, not just this tree) | hard check | `lumilang documents` — *A requirement id is allocated once, across every open branch* | REG-3 |
+| `tools/cibudget.py check` / `measure` | a job timeout above 4 min, a `run:` step with no declared value (`.github/ci-checks.yml`), a step reading a growing set without the shared set, a disabled step with no `until DATE`; `measure`: a job or run over its time budget, read from the last 5 pull-request runs | ratchet (`.github/ci-baseline.json`, only lowers) | `probe logic and board data` — *Job time, scope, declared value and stopgap expiry* (0.2 s); `measure` in `.github/workflows/ci-budget.yml` | CI-23, CI-24 |
 | `tools/ciredundant.py check` | a job re-running a step of a job it `needs:` that always runs, on the same commit | hard check | `lumilang documents` — *No job repeats a step of a job it needs* | CI-18 |
 | `lumilang/glyphcheck.py` | a document naming a glyph/codepoint the active font's fallback chain can't actually draw | hard check | `the OS, booted on a host` — *Every glyph a document names must exist in the face that draws it* | UI-13 |
 | `panel/test/lvglcmp/suite.py check` | a document's rendered pixels, or its RAM/instruction cost, drifting from a previously-accepted baseline | ratchet (framebuffer digest + cost figures) | `lvglcmp ratchet (CAP-3)` — *What a document costs against the same screen written by hand* | CAP-3 |
@@ -68,3 +69,8 @@ Register-first, same as any other change (`CLAUDE.md`). A new `*check.py`
 that will run in CI needs: a `check`/`selftest` split (or the `test_*.py`
 equivalent), a requirement documenting what it enforces and why, and one row
 in the table above.
+
+A step added to `build.yml` also needs a row in `.github/ci-checks.yml` (what it
+catches, evidence, cost in seconds, owner, review date; its header says how), or
+`cibudget.py check` fails it. A check that loops over `lumilang/examples/*` runs the
+shared set instead.

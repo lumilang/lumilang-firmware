@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""
+cibudget - hold CI to its time budget, its scope and its declared value.
+
+`check` reads .github/workflows/*.yml, tools/localgate.py, .github/ci-checks.yml
+(the register: budgets and every check's declared value) and .github/ci-baseline.json
+(what is over today, a ratchet), and fails when:
+  - a job has no timeout-minutes, or one above the budget (the baseline holds the
+    jobs that are over; raising one needs the job and its minutes in requirements/CI-23.md);
+  - a `run:` step is in neither the register nor the baseline (a new check must declare
+    what it catches, evidence it ever did, its cost, an owner, a review date);
+  - a declared check's evidence date or review has lapsed;
+  - a run step globs a growing set (lumilang/examples/* ...) without the shared example set (representative.json);
+  - a disabled step or "temporarily" carries no `until YYYY-MM-DD`, or the date has passed;
+  - a baselined item is gone or fixed: the baseline must shrink with it (`record`).
+`measure` asks GitHub for the last N finished pull-request runs of build.yml, prints
+seconds per job and job-seconds per run, and fails when a job's median is over the
+wall budget (or over its baseline +10%) or the run's job-seconds exceed theirs.
+Job-seconds are runner-seconds (a `heavy` job holds two); real CPU is not in the API.
+`record` rewrites the baseline from the tree, refusing any raise. `selftest`.
+
+    python3 tools/cibudget.py check             seconds, no network; runs in `logic`
+    python3 tools/cibudget.py measure [--runs N] [--record]   needs `gh`; ci-budget.yml
+    python3 tools/cibudget.py record [--init]
+    python3 tools/cibudget.py selftest
+
+@req CI-23
+@req CI-24
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+REGISTER = ".github/ci-checks.yml"
+BASELINE = ".github/ci-baseline.json"
+GATE_FILES = [".github/workflows/build.yml", "tools/localgate.py"]
+SETUP_USES = ("actions/checkout", "actions/setup-", "actions/cache", "actions/upload-artifact",
+              "actions/download-artifact", "./.github/actions/")
+STOPGAP = re.compile(r"(?i)\btemporar(?:y|ily)\b|\bstopgap\b|^\s*if:\s*(?:\$\{\{\s*)?false\b")
+UNTIL = re.compile(r"\buntil (\d{4}-\d{2}-\d{2})\b")
+EVIDENCE = re.compile(r"^(?:.*#\d+.*|none yet, review by (\d{4}-\d{2}-\d{2}))$")
+
+
+def today():
+    return datetime.date.fromisoformat(os.environ.get("CIBUDGET_TODAY") or datetime.date.today().isoformat())
+
+
+def day(s):
+    return datetime.date.fromisoformat(str(s))
+
+
+def steps(wf):
+    """(job id, step key, step) for every step; key is the name, else the first line of run."""
+    for jid, job in wf["jobs"].items():
+        for st in job.get("steps", []):
+            key = st.get("name") or (st.get("run") or st.get("uses") or "?").strip().splitlines()[0][:80]
+            yield jid, key, st
+
+
+def run_steps(wf):
+    return [(f"{j}/{k}", st) for j, k, st in steps(wf)
+            if "run" in st or not str(st.get("uses", "")).startswith(SETUP_USES)]
+
+
+def gate_findings(files):
+    """Keys (file: stripped line) of every disabled/temporary marker, and its `until` date or None."""
+    out = {}
+    for path, text in files.items():
+        for line in text.splitlines():
+            if STOPGAP.search(line):
+                m = UNTIL.search(line)
+                out[f"{path}: {line.strip()[:70]}"] = m.group(1) if m else None
+    return out
+
+
+def scope_hits(wf, reg):
+    pats = [re.compile(p) for p in reg["budget"]["growing"]]
+    sets = reg["budget"]["ci_set_files"]
+    hits = []
+    for key, st in run_steps(wf):
+        text = st.get("run", "")
+        if any(p.search(text) for p in pats) and not any(s in text for s in sets):
+            hits.append(key)
+    return sorted(hits)
+
+
+def timeout_findings(wf, reg, base, req_text):
+    limit = reg["budget"]["job_wall_s"] // 60
+    bad = []
+    for jid, job in wf["jobs"].items():
+        tm, held = job.get("timeout-minutes"), base["timeouts"].get(jid)
+        if tm is None:
+            bad.append(f"job {jid} has no timeout-minutes; set it at {limit}")
+        elif held is None and tm > limit:
+            bad.append(f"job {jid} timeout is {tm} min, over the {limit} min budget; set it at {limit} (a raise is a CI-23 change)")
+        elif held is not None:
+            bad += baselined_timeout(jid, tm, held, limit, req_text)
+    return bad + [f"baselined job {j} is gone: `record`" for j in base["timeouts"] if j not in wf["jobs"]]
+
+
+def baselined_timeout(jid, tm, held, limit, req_text):
+    if tm > held:
+        return [f"job {jid} timeout rose {held} -> {tm} min; a raise needs CI-23 changed, not this file"]
+    if tm < held:
+        return [f"job {jid} timeout is {tm} min, baseline says {held}: `cibudget.py record`"]
+    if tm <= limit:
+        return [f"job {jid} is within budget: drop it from the baseline (`record`)"]
+    if f"`{jid}`: {held} min" not in req_text:
+        return [f"baseline holds job {jid} at {held} min but requirements/CI-23.md does not list `{jid}`: {held} min"]
+    return []
+
+
+def declared_findings(reg, keys, now):
+    bad, b = [], reg["budget"]
+    for c in reg["checks"]:
+        k = c["step"]
+        miss = [f for f in ("catches", "evidence", "cost_s", "owner", "reviewed") if not c.get(f)]
+        if k not in keys:
+            bad.append(f"declared check {k} is not a step in build.yml")
+        elif miss:
+            bad.append(f"check {k} declares no {', '.join(miss)}")
+        else:
+            bad += evidence_findings(k, c, b["review_days"], now)
+    return bad
+
+
+def evidence_findings(k, c, review_days, now):
+    m = EVIDENCE.match(str(c["evidence"]))
+    if not m:
+        return [f"check {k}: evidence is a PR/issue ref (#123) or 'none yet, review by YYYY-MM-DD', not {c['evidence']!r}"]
+    bad = []
+    if m.group(1) and day(m.group(1)) < now:
+        bad.append(f"check {k}: caught nothing and its review date {m.group(1)} has passed: show a catch, or remove or demote it")
+    if (now - day(c["reviewed"])).days > review_days:
+        bad.append(f"check {k}: last reviewed {c['reviewed']}, over {review_days} days ago")
+    return bad
+
+
+def ratchet(name, now, held, keys, why):
+    """New items fail with `why`; held items that are gone fail until `record` drops them."""
+    return [f"{name} {k}: {why}" for k in sorted(set(now) - set(held))] + \
+           [f"baselined {name} {k} is fixed or gone: `record`" for k in sorted(set(held) - set(keys))]
+
+
+def stopgap_findings(files, base, now):
+    bad, legacy = [], set(base["stopgaps"])
+    found = gate_findings(files)
+    for k, until in sorted(found.items()):
+        if until and day(until) < now:
+            bad.append(f"stopgap expired {until}: {k}")
+        elif not until and k not in legacy:
+            bad.append(f"disabled/temporary without `until YYYY-MM-DD` (and the requirement): {k}")
+        elif not until and day(base["legacy_until"]) < now:
+            bad.append(f"legacy stopgap past {base['legacy_until']}: re-enable or date it: {k}")
+    return bad + [f"baselined stopgap is gone: `record`: {k}" for k in sorted(legacy - set(found))]
+
+
+def static_findings(wf, files, reg, base, req_text, now):
+    """Every way the tree breaks the budget, scope, value or expiry rules; [] means clean."""
+    keys = {k for k, _ in run_steps(wf)}
+    declared = {c["step"] for c in reg["checks"]}
+    hits = scope_hits(wf, reg)
+    sets = ", ".join(reg["budget"]["ci_set_files"])
+    return (timeout_findings(wf, reg, base, req_text)
+            + declared_findings(reg, keys, now)
+            + ratchet("step", keys - declared, base["undeclared"], keys,
+                      f"has no declared value: add it to {REGISTER} (catches, evidence, cost_s, owner, reviewed)")
+            + [f"step {k} is declared now: drop it from the baseline (`record`)" for k in sorted(set(base["undeclared"]) & declared)]
+            + ratchet("unbounded step", hits, base["scope"], hits, f"reads a growing set; run the listed set ({sets}) plus what the diff touches")
+            + stopgap_findings(files, base, now))
+
+
+def load(root):
+    wf = yaml.safe_load((root / GATE_FILES[0]).read_text())
+    files = {p: (root / p).read_text() for p in GATE_FILES if (root / p).exists()}
+    for p in sorted((root / ".github/workflows").glob("*.yml")):
+        files.setdefault(str(p.relative_to(root)), p.read_text())
+    reg = yaml.safe_load((root / REGISTER).read_text())
+    base = json.loads((root / BASELINE).read_text())
+    req = (root / "requirements/CI-23.md").read_text()
+    return wf, files, reg, base, req
+
+
+def cmd_check(root):
+    wf, files, reg, base, req = load(root)
+    bad = static_findings(wf, files, reg, base, req, today())
+    n = len(run_steps(wf))
+    print(f"cibudget: {len(wf['jobs'])} jobs, {n} steps, {len(reg['checks'])} declared, "
+          f"{len(base['undeclared'])} undeclared (baseline), {len(base['scope'])} unbounded, "
+          f"{len(base['stopgaps'])} undated stopgaps, {len(bad)} findings")
+    for line in bad:
+        print("  FAIL", line)
+    return 1 if bad else 0
+
+
+def current(root):
+    wf, files, reg, base, _ = load(root)
+    declared = {c["step"] for c in reg["checks"]}
+    return {
+        "timeouts": {j: job["timeout-minutes"] for j, job in wf["jobs"].items()
+                     if job.get("timeout-minutes", 0) > reg["budget"]["job_wall_s"] // 60},
+        "undeclared": sorted({k for k, _ in run_steps(wf)} - declared),
+        "scope": scope_hits(wf, reg),
+        "stopgaps": sorted(k for k, u in gate_findings(files).items() if not u),
+    }, base
+
+
+def cmd_record(root, init):
+    now, base = current(root)
+    for k, v in now["timeouts"].items():
+        if v > base["timeouts"].get(k, 0) and not init:
+            sys.exit(f"record refuses to raise {k} to {v} min: change CI-23, then edit {BASELINE} by hand")
+    for k in ("undeclared", "scope", "stopgaps"):
+        new = set(now[k]) - set(base[k])
+        if new and not init:
+            sys.exit(f"record refuses to add {k}: {sorted(new)[:3]}; fix them (declare, bound, date)")
+    base.update(now)
+    (root / BASELINE).write_text(dump(base))
+    return 0
+
+
+def dump(base):
+    return json.dumps(base, indent=1) + "\n"
+
+
+def gh_json(path):
+    out = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60)
+    if out.returncode:
+        sys.exit(f"gh api {path}: {out.stderr.strip()[:200]}")
+    return json.loads(out.stdout)
+
+
+def fetch_runs(n):
+    q = "repos/{owner}/{repo}/actions/workflows/build.yml/runs?event=pull_request&status=completed&per_page=30"
+    runs = [r for r in gh_json(q)["workflow_runs"] if r["conclusion"] in ("success", "failure")][:n]
+    with ThreadPoolExecutor(5) as ex:
+        return list(ex.map(lambda r: gh_json(f"repos/{{owner}}/{{repo}}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"], runs))
+
+
+def secs(x):
+    f = lambda t: datetime.datetime.fromisoformat(t.replace("Z", "+00:00"))
+    return int((f(x["completed_at"]) - f(x["started_at"])).total_seconds())
+
+
+def measured(runs):
+    """({job name: [seconds per run]}, [job-seconds per run], {step name: [seconds]}); a skipped job is not a sample."""
+    wall, total, step = {}, [], {}
+    for jobs in runs:
+        t = 0
+        for j in jobs:
+            if j["conclusion"] not in ("success", "failure") or not j.get("completed_at"):
+                continue
+            s = max(secs(j), 0)
+            wall.setdefault(j["name"], []).append(s)
+            t += s * (2 if "heavy" in j.get("labels", []) else 1)
+            for st in j.get("steps", []):
+                if st.get("completed_at") and st.get("started_at"):
+                    step.setdefault(st["name"], []).append(max(secs(st), 0))
+        total.append(t)
+    return wall, total, step
+
+
+def wall_findings(med, wall, reg, base):
+    b, bad = reg["budget"], []
+    for k, m in sorted(med.items()):
+        held = base["wall_s"].get(k)
+        if held is None and m > b["job_wall_s"]:
+            bad.append(f"job '{k}' took {m} s (median of {len(wall[k])}), over the {b['job_wall_s']} s budget")
+        elif held is not None and m > held * (1 + b["tolerance"]):
+            bad.append(f"job '{k}' took {m} s, its baseline is {held} s")
+        elif held is not None and m <= b["job_wall_s"]:
+            bad.append(f"job '{k}' took {m} s, within budget: drop it from the baseline (`measure --record`)")
+    return bad + [f"baselined job '{k}' never ran in these runs" for k in sorted(set(base["wall_s"]) - set(med))]
+
+
+def cost_findings(step, reg):
+    bad = []
+    for c in reg["checks"]:
+        name = c["step"].split("/", 1)[1]
+        m = int(statistics.median(step[name])) if step.get(name) else None
+        if m is not None and m > c["cost_s"] * (1 + reg["budget"]["tolerance"]) + 5:
+            bad.append(f"check {c['step']} took {m} s, declared cost {c['cost_s']} s")
+    return bad
+
+
+def measure_findings(wall, total, step, reg, base):
+    b = reg["budget"]
+    med = {k: int(statistics.median(v)) for k, v in wall.items()}
+    t = int(statistics.median(total)) if total else 0
+    bad = wall_findings(med, wall, reg, base)
+    if t > max(b["run_job_s"], base["run_job_s"] * (1 + b["tolerance"])):
+        bad.append(f"a run held {t} job-seconds, budget {b['run_job_s']}, baseline {base['run_job_s']}")
+    return bad + cost_findings(step, reg), med, t
+
+
+def cmd_measure(root, n, record, init=False):
+    reg = yaml.safe_load((root / REGISTER).read_text())
+    base = json.loads((root / BASELINE).read_text())
+    wall, total, step = measured(fetch_runs(n))
+    bad, med, t = measure_findings(wall, total, step, reg, base)
+    rows = [f"| {k} | {m} | {max(wall[k])} | {base['wall_s'].get(k, reg['budget']['job_wall_s'])} |" for k, m in sorted(med.items(), key=lambda kv: -kv[1])]
+    out = [f"CI time over the last {len(total)} pull-request runs of build.yml",
+           "", "| job | median s | worst s | budget s |", "|---|---|---|---|", *rows, "",
+           f"job-seconds per run (median): {t}, budget {reg['budget']['run_job_s']}, baseline {base['run_job_s']}",
+           *[f"FAIL {x}" for x in bad]]
+    print("\n".join(out))
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a").write("\n".join(out) + "\n")
+    if record:
+        if not init and (t > base["run_job_s"] or any(m > base["wall_s"].get(k, 10**9) for k, m in med.items() if m > reg["budget"]["job_wall_s"])):
+            sys.exit("measure --record refuses to raise a baseline: change CI-23 and edit it by hand")
+        base["wall_s"] = {k: m for k, m in med.items() if m > reg["budget"]["job_wall_s"]}
+        base["run_job_s"] = t
+        (root / BASELINE).write_text(dump(base))
+        return 0
+    return 1 if bad else 0
+
+
+REG = {"budget": {"job_wall_s": 240, "run_job_s": 1200, "tolerance": 0.1, "review_days": 180,
+                  "growing": [r"lumilang/examples/\*"], "ci_set_files": ["ci-set.txt"]},
+       "checks": [{"step": "a/ok", "catches": "x", "evidence": "none yet, review by 2027-01-01",
+                   "cost_s": 5, "owner": "me", "reviewed": "2026-10-01"}]}
+WF = {"jobs": {"a": {"timeout-minutes": 4, "steps": [{"name": "ok", "run": "true"}, {"uses": "actions/checkout@v4"}]}}}
+BASE = {"legacy_until": "2026-10-11", "timeouts": {}, "undeclared": [], "scope": [], "stopgaps": [], "wall_s": {}, "run_job_s": 0}
+NOW = datetime.date(2026, 10, 4)
+
+
+def static_case(mut=None, files=None, base=None, req=""):
+    w, r, b = (json.loads(json.dumps(x)) for x in (WF, REG, BASE))
+    if mut:
+        mut(w, r, b)
+    return static_findings(w, files or {}, r, base or b, req, NOW)
+
+
+def add_step(w, name="new", text="true"):
+    w["jobs"]["a"]["steps"].append({"name": name, "run": text})
+
+
+def selftest_static():
+    cases = [
+        ("clean", None, 0), ("no timeout", lambda w, r, b: w["jobs"]["a"].pop("timeout-minutes"), "no timeout"),
+        ("timeout over", lambda w, r, b: w["jobs"]["a"].update({"timeout-minutes": 5}), "over the 4 min"),
+        ("timeout raised", lambda w, r, b: (w["jobs"]["a"].update({"timeout-minutes": 9}), b["timeouts"].update(a=5)), "rose 5 -> 9"),
+        ("baseline stale", lambda w, r, b: b["timeouts"].update(a=4), "within budget"),
+        ("undeclared new step", lambda w, r, b: add_step(w), "no declared value"),
+        ("baselined step gone", lambda w, r, b: b["undeclared"].append("a/gone"), "fixed or gone"),
+        ("evidence lapsed", lambda w, r, b: r["checks"][0].update(evidence="none yet, review by 2026-09-01"), "review date"),
+        ("evidence not a ref", lambda w, r, b: r["checks"][0].update(evidence="it is useful"), "evidence is"),
+        ("no owner", lambda w, r, b: r["checks"][0].update(owner=""), "declares no owner"),
+        ("review stale", lambda w, r, b: r["checks"][0].update(reviewed="2026-01-01"), "reviewed"),
+        ("glob", lambda w, r, b: (add_step(w, "g", "for f in lumilang/examples/*/x.json; do :; done"), b["undeclared"].append("a/g")), "growing set"),
+        ("glob via set", lambda w, r, b: (add_step(w, "g", "cat ci-set.txt lumilang/examples/*"), b["undeclared"].append("a/g")), 0),
+        ("scope baseline fixed", lambda w, r, b: b["scope"].append("a/ok"), "fixed or gone"),
+    ]
+    for name, mut, want in cases:
+        got = static_case(mut)
+        assert (not got) if want == 0 else any(want in g for g in got), f"{name}: wanted {want!r}, got {got}"
+    over5 = lambda w, r, b: w["jobs"]["a"].update({"timeout-minutes": 5})
+    held = dict(BASE, timeouts={"a": 5})
+    assert any("does not list" in g for g in static_case(over5, base=held))
+    assert not static_case(over5, base=held, req="- `a`: 5 min")
+
+
+def selftest_stopgaps():
+    sg = lambda text, b=None: static_case(files={"f.yml": text}, base=b)
+    assert any("without `until" in g for g in sg("# disabled temporarily by the owner"))
+    assert any("expired" in g for g in sg("# temporarily until 2026-10-01"))
+    assert not sg("# temporarily until 2026-10-20")
+    legacy = dict(BASE, stopgaps=["f.yml: # disabled temporarily by the owner"])
+    assert not sg("# disabled temporarily by the owner", legacy)
+    assert any("past" in g for g in sg("# disabled temporarily by the owner", dict(legacy, legacy_until="2026-10-01")))
+    assert any("gone" in g for g in sg("nothing", legacy))
+
+
+def fake_job(name, secs_, heavy=False):
+    return {"name": name, "conclusion": "success", "started_at": "2026-10-04T10:00:00Z",
+            "completed_at": f"2026-10-04T10:{secs_ // 60:02d}:{secs_ % 60:02d}Z", "labels": ["heavy"] if heavy else [],
+            "steps": [{"name": "ok", "started_at": "2026-10-04T10:00:00Z", "completed_at": "2026-10-04T10:00:09Z"}]}
+
+
+def selftest_measure():
+    find = lambda runs, base, reg=REG: measure_findings(*measured(runs), reg, base)[0]
+    slow = [[fake_job("j", 300), fake_job("k", 10)]] * 3
+    bad = find(slow, BASE)
+    assert any("'j' took 300" in x for x in bad) and not any("'k'" in x for x in bad), bad
+    assert any("job-seconds" in x for x in find([[fake_job("j", 100, True)] * 7] * 3, BASE))
+    held = dict(BASE, wall_s={"j": 300}, run_job_s=700)
+    assert not find(slow, held)
+    assert any("baseline is 300" in x for x in find([[fake_job("j", 400)]] * 3, held))
+    assert any("within budget" in x for x in find([[fake_job("j", 100)]] * 3, held))
+    dear = json.loads(json.dumps(REG))
+    dear["checks"][0]["cost_s"] = 1
+    assert any("declared cost" in x for x in find([[fake_job("a", 10)]], BASE, dear))
+    assert not any("declared cost" in x for x in find([[fake_job("a", 10)]], BASE))
+
+
+def selftest():
+    selftest_static()
+    selftest_stopgaps()
+    selftest_measure()
+    print("cibudget selftest: ok")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", choices=["check", "measure", "record", "selftest"])
+    ap.add_argument("--runs", type=int, default=5, help="measure: finished pull-request runs to read (default 5)")
+    ap.add_argument("--record", action="store_true", help="measure: lower the wall-time baseline to what is measured; never raises")
+    ap.add_argument("--init", action="store_true", help="record / measure --record: first baseline only; may add or raise")
+    ap.add_argument("--root", default=str(ROOT))
+    a = ap.parse_args()
+    root = Path(a.root)
+    if a.cmd == "selftest":
+        return selftest()
+    if a.cmd == "check":
+        return cmd_check(root)
+    if a.cmd == "record":
+        return cmd_record(root, a.init)
+    return cmd_measure(root, a.runs, a.record, a.init)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
