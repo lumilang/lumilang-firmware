@@ -72,9 +72,9 @@ static void run_lumilang(void)
         return;
     }
     printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"build_us\":%lld,"
-           "\"classes\":\"%s\",\"unknown_types\":%d,\"ignored_props\":%d}\n",
+           "\"classes\":\"%s\",\"unknown_types\":%d,\"ignored_props\":%d,\"depth\":%d}\n",
            r.nodes, (long long) us, r.classes, r.unknown_types,
-           r.ignored_props);
+           r.ignored_props, r.depth);
     fflush(stdout);
 }
 

@@ -332,9 +332,9 @@ static void report_draw(esp_err_t err, const lumilang_report_t *rep)
 #if LUMILANG_DENSITY
     if (!MEASURED()) {
         printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"classes\":\"%s\",\"unknown_types\":%d,"
-               "\"ignored_props\":%d,\"image_placeholders\":%d,\"motion_declared\":%d,\"layers\":%d,\"truncated\":%d}\n",
+               "\"ignored_props\":%d,\"image_placeholders\":%d,\"motion_declared\":%d,\"layers\":%d,\"truncated\":%d,\"depth\":%d}\n",
                rep->nodes, rep->classes, rep->unknown_types, rep->ignored_props, rep->image_placeholders,
-               rep->motion_declared, rep->layers, rep->truncated);
+               rep->motion_declared, rep->layers, rep->truncated, rep->depth);
         fflush(stdout);
         return;
     }
@@ -342,9 +342,9 @@ static void report_draw(esp_err_t err, const lumilang_report_t *rep)
     printf("@@LUMILANG {\"ok\":true,\"nodes\":%d,\"build_us\":0,"
            "\"classes\":\"%s\",\"unknown_types\":%d,\"ignored_props\":%d,\"image_placeholders\":%d,"
            "\"motion_declared\":%d,"
-           "\"layers\":%d,\"truncated\":%d}\n",
+           "\"layers\":%d,\"truncated\":%d,\"depth\":%d}\n",
            rep->nodes, rep->classes, rep->unknown_types, rep->ignored_props, rep->image_placeholders,
-           rep->motion_declared, rep->layers, rep->truncated);
+           rep->motion_declared, rep->layers, rep->truncated, rep->depth);
     fflush(stdout);
 }
 

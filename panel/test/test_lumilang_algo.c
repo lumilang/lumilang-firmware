@@ -222,25 +222,27 @@ static void the_stated_ceiling(void)
        "a 246-node document is not refused by the ceiling");
 }
 
-/* A box holding an instance of the first of seven components, each a box
- * holding an instance of the next, the last box holding `extra` more nested
- * boxes. Every instance and every box is a level of build(): 15 + extra. A
- * raw document cannot nest this deep at all (LUMINODE_MAX_DEPTH counts JSON
- * levels, two a widget), so the components are what reach the bound. */
-static const char *nested(int extra)
+/* `depth` levels of build(): a box holding an instance of the first of `k`
+ * components, each a box holding an instance of the next, the last box holding
+ * `extra` more nested boxes, 1 + 2k + extra. A raw document cannot nest this
+ * deep (LUMINODE_MAX_DEPTH counts JSON levels, two a widget), so the components
+ * are what reach the bound. `*boxes` is how many widgets it builds. */
+static const char *nested(int depth, int *boxes)
 {
+    int k = (depth - 1) / 2 > 7 ? 7 : (depth - 1) / 2, extra = depth - 1 - 2 * k;
+    *boxes = 1 + k + extra;
     int at = snprintf(docbuf, sizeof(docbuf), "{\"lumilang\":1,\"id\":\"t\",\"components\":{");
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < k; i++) {
         at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "%s\"c%d\":{\"root\":{\"type\":\"box\"",
                        i ? "," : "", i);
-        if (i < 6) {
+        if (i < k - 1) {
             at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at,
                            ",\"children\":[{\"type\":\"c%d\",\"id\":\"i\"}]}}", i + 1);
             continue;
         }
-        for (int k = 0; k < extra; k++)
+        for (int e = 0; e < extra; e++)
             at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, ",\"children\":[{\"type\":\"box\"");
-        for (int k = 0; k < extra; k++)
+        for (int e = 0; e < extra; e++)
             at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "}]");
         at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "}}");
     }
@@ -255,11 +257,12 @@ static void nesting_past_the_bound_is_refused(void)
 {
     world(480, 320, 150, "rect");
     lumilang_report_t rep;
-    ok_eq(LUMILANG_MAX_DEPTH, 16, "the bound these documents are built around");
-    ok(lumilang_render_into(probe, nested(1), NULL, &rep) == ESP_OK,
+    int boxes;
+    ok_eq(LUMILANG_MAX_DEPTH, 14, "the bound these documents are built around");
+    ok(lumilang_render_into(probe, nested(LUMILANG_MAX_DEPTH, &boxes), NULL, &rep) == ESP_OK,
        "a document nested LUMILANG_MAX_DEPTH deep is built");
-    ok_eq(rep.nodes, 9, "...every box of it");
-    ok(lumilang_render_into(probe, nested(2), NULL, &rep) == ESP_ERR_INVALID_SIZE,
+    ok_eq(rep.nodes, boxes, "...every box of it");
+    ok(lumilang_render_into(probe, nested(LUMILANG_MAX_DEPTH + 1, &boxes), NULL, &rep) == ESP_ERR_INVALID_SIZE,
        "one level deeper is refused");
 }
 

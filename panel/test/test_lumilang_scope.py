@@ -11,13 +11,17 @@ example with `components` has its scopes built by lumilang.c and held against
 @lumilang/check's lumilangexpand.js: each instance's prefix is the id
 the oracle writes its root with, in the same order, its caller's prefix is
 the scope the oracle writes the instance in, and each repeat's copies are
-numbered 0..total-1. Exits non-zero on any difference. Two counts in the source:
+numbered 0..total-1, and the written-out document's JSON depth is the one
+lumilangcheck's jsonDepth() counts. Every document in the tree has its widget
+depth counted by lumilang.c's cost_walk() as lumilangcheck's widgetDepth() does
+(DEV-21). Exits non-zero on any difference. Two counts in the source:
 the files that name a component scope, and the places that read a state name.
 
-@req UI-58 @req UI-79 @req UI-82
+@req UI-58 @req UI-79 @req UI-82 @req DEV-21
 """
 import json
 import re
+import subprocess
 
 import lumilang_cc as fc
 
@@ -31,6 +35,20 @@ JS = fc.EXPAND_JS + """for (const f of process.argv.slice(1)) {
   console.log(JSON.stringify(out));
 }
 """
+DEPTH_JS = fc.EXPAND_JS + """import { jsonDepth } from "@lumilang/check";
+for (const f of process.argv.slice(1)) {
+  const d = JSON.parse(fs.readFileSync(f));
+  console.log(d.components ? jsonDepth(expand(d, core).doc) : 1);   // lumis_build() walks only a document with components
+}
+"""
+WIDGET_JS = """import fs from "node:fs";
+import { LUMILANG_MAX_DEPTH, widgetDepth } from "@lumilang/check";
+for (const f of process.argv.slice(1)) console.log(Math.min(widgetDepth(JSON.parse(fs.readFileSync(f))), LUMILANG_MAX_DEPTH + 1));
+"""
+# Every document in the tree; one that `use`s a library is DOCS' own (fc.example_docs()) or a fixture refusing one.
+TREE = sorted(f for p in subprocess.run(["git", "ls-files", "*.lumi.json"], cwd=fc.ROOT, check=True,
+                                        stdout=subprocess.PIPE, text=True).stdout.split()
+              if "use" not in json.loads((f := fc.ROOT / p).read_text()))
 
 
 MAIN = fc.ROOT / "panel" / "main"
@@ -92,10 +110,25 @@ def check(f, rows, want, bad):
         print(f"        lumilang.c   {ids}\n        oracle    {want}")
 
 
+def depths(tmp, docs, bad):
+    """lumilang.c's walk reaches the depth lumilangcheck refuses past LUMINODE_MAX_DEPTH at, on every document. @req DEV-21"""
+    got = [(tmp / f"{i}.depth").read_text().split() for i in range(len(docs))]
+    differ = [(f.name, c[0], j) for f, c, j in zip(docs, got, fc.node(DEPTH_JS, *docs).split()) if c[0] != j]
+    widget = [(f.name, c[1], j) for f, c, j in zip(docs, got, fc.node(WIDGET_JS, *docs).split()) if c[1] != j]
+    print(f"  {'ok  ' if not widget else 'FAIL'}  {len(docs)} document(s): cost_walk()'s widget depth is lumilangcheck's widgetDepth(){widget or ''}")
+    if widget:
+        bad.append("widget depth")
+    print(f"  {'ok  ' if not differ else 'FAIL'}  {len(docs)} document(s): lumilang.c's written-out depth is lumilangcheck's jsonDepth(){differ or ''}")
+    if differ:
+        bad.append("depth")
+
+
 def compare(tmp, docs):
     bad = []
-    for f, want in zip(docs, fc.node(JS, *docs).splitlines()):
+    scoped = docs[:len(DOCS)]
+    for f, want in zip(scoped, fc.node(JS, *scoped).splitlines()):
         check(f, scopes(tmp / f"{f.name}.scopes"), json.loads(want), bad)
+    depths(tmp, docs, bad)
     bad += counts()
     print(f"scope: {len(DOCS)} document(s), {len(bad)} failed")
     return bad
@@ -103,6 +136,6 @@ def compare(tmp, docs):
 
 if __name__ == "__main__":
     tmp = fc.tmpdir("scope-")
-    docs = fc.resolved_docs(DOCS, tmp)
+    docs = fc.resolved_docs(DOCS + [f for f in TREE if f not in DOCS], tmp)
     env = {"LUMILANG_FIXTURES": ":".join(map(str, docs)), "LUMILANG_OUT": str(tmp)}
     raise SystemExit(fc.run_then("test_lumilang_scope", __doc__, lambda: compare(tmp, docs), env))

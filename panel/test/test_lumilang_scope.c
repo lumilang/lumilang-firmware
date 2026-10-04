@@ -17,6 +17,8 @@
 /* lumilang_internal.h's, which a test cannot include. */
 int lumilang_scope_debug(const luminode_doc_t *d, const luminode_doc_t *state, unsigned at,
                       const char *name, char *out, size_t cap);
+int lumilang_scope_depth(const luminode_doc_t *d);
+int lumilang_doc_depth(const luminode_doc_t *d);
 
 static const char *DOC_TWO =
     "{\"lumilang\":1,\"id\":\"t\",\"components\":{"
@@ -30,7 +32,7 @@ static const char *DOC_TWO =
 
 static const char *STATE = "{\"a.lvl\":40,\"lvl\":99,\"a.p.v\":12,\"r_1.p.v\":7,\".it\":5,\"a..it\":6}";
 
-static char got[512];
+static char got[512], got_text[96];
 
 static luminode_doc_t *parse(const char *s)
 {
@@ -130,6 +132,82 @@ static void nesting_stops_at_eight(void)
     expect("a 9th nests no further: it is the unknown type it is drawn as", instances_of(9) == 8);
 }
 
+/* `n` boxes around `inner`, appended at `at`. */
+static int boxes(char *out, size_t cap, int at, int n, const char *inner)
+{
+    for (int k = 0; k < n; k++) at += snprintf(out + at, cap - (size_t) at, "{\"type\":\"box\",\"children\":[");
+    at += snprintf(out + at, cap - (size_t) at, "%s", inner);
+    for (int k = 0; k < n; k++) at += snprintf(out + at, cap - (size_t) at, "]}");
+    return at;
+}
+
+/* Two nested instances, `b0` and `b1` boxes deep, the inner around `leaf`; `flat` is the same written out. */
+static void two_deep(char *doc, char *flat, size_t cap, int b0, int b1, const char *leaf)
+{
+    int at = snprintf(doc, cap, "{\"lumilang\":1,\"id\":\"t\",\"components\":{\"c0\":{\"root\":");
+    at = boxes(doc, cap, at, b0, "{\"type\":\"c1\",\"id\":\"j\"}");
+    at += snprintf(doc + at, cap - (size_t) at, "},\"c1\":{\"root\":");
+    at = boxes(doc, cap, at, b1, leaf);
+    snprintf(doc + at, cap - (size_t) at, "}},\"root\":{\"type\":\"c0\",\"id\":\"i\"}}");
+    static char inner[2048];
+    boxes(inner, sizeof inner, 0, b1, leaf);
+    at = snprintf(flat, cap, "{\"lumilang\":1,\"id\":\"t\",\"root\":");
+    at = boxes(flat, cap, at, b0, inner);
+    snprintf(flat + at, cap - (size_t) at, "}");
+}
+
+/* lumilangcheck's jsonDepth(): containers open at the deepest point, plus the value there. */
+static int json_depth(const char *s)
+{
+    int d = 0, most = 0;
+    for (bool str = false; *s; s++) {
+        if (str) { if (*s == '\\') s++; else if (*s == '"') str = false; continue; }
+        if (*s == '"') str = true;
+        else if (*s == '{' || *s == '[') { if (++d > most) most = d; }
+        else if (*s == '}' || *s == ']') d--;
+    }
+    return most + 1;
+}
+
+/* DEV-21: the scopes walk refuses a document whose written-out JSON nests past LUMINODE_MAX_DEPTH before
+ * it recurses deeper, at the depth lumilangcheck counts it; each half here parses on its own. */
+static void the_written_out_document_nests_at_most_32(void)
+{
+    static char doc[8192], flat[8192];
+    bool at32 = false, past = false;
+    for (int b1 = 1; b1 <= 9; b1++)
+        for (int leaf = 0; leaf < 3; leaf++) {   /* plain; a style one level in; a `set` of strings, two */
+            static const char *const LEAF[] = { "{\"type\":\"box\"}", "{\"type\":\"box\",\"style\":{\"pad\":1}}",
+                                                "{\"type\":\"box\",\"on\":{\"tap\":{\"set\":{\"m\":\"x\"}}}}" };
+            two_deep(doc, flat, sizeof doc, 6, b1, LEAF[leaf]);
+            luminode_doc_t *d = parse(doc);
+            if (!d) continue;
+            int want = json_depth(flat), have = lumilang_scope_depth(d);
+            luminode_free(d);
+            at32 |= want == LUMINODE_MAX_DEPTH && have == want;
+            past |= want == LUMINODE_MAX_DEPTH + 1 && have == -LUMINODE_E_TOO_DEEP;
+            snprintf(got_text, sizeof got_text, "written out %d deep: %d", want, have);
+            expect(got_text, want <= LUMINODE_MAX_DEPTH ? have == want : have == -LUMINODE_E_TOO_DEEP);
+        }
+    expect("one written out exactly LUMINODE_MAX_DEPTH deep is walked", at32);
+    expect("and one a level deeper is refused", past);
+    /* The document that overflowed the LVGL task on QEMU: four nested instances of six boxes, 53 deep written out. */
+    static char nest[8192];
+    int at = snprintf(nest, sizeof nest, "{\"lumilang\":1,\"id\":\"t\",\"components\":{");
+    for (int i = 0; i < 4; i++) {
+        char inner[48];
+        snprintf(inner, sizeof inner, i < 3 ? "{\"type\":\"c%d\",\"id\":\"i%d\"}" : "{\"type\":\"polygon\"}", i + 1, i + 1);
+        at += snprintf(nest + at, sizeof nest - (size_t) at, "%s\"c%d\":{\"root\":", i ? "," : "", i);
+        at = boxes(nest, sizeof nest, at, 6, inner);
+        at += snprintf(nest + at, sizeof nest - (size_t) at, "}");
+    }
+    snprintf(nest + at, sizeof nest - (size_t) at, "},\"root\":{\"type\":\"box\",\"children\":[{\"type\":\"c0\",\"id\":\"i0\"}]}}");
+    luminode_doc_t *d = parse(nest);
+    expect("the 4 x 6 nested-component document parses", d != NULL);
+    expect("and its scopes are refused, too deep, before the walk overflows", d && lumilang_scope_depth(d) == -LUMINODE_E_TOO_DEEP);
+    luminode_free(d);
+}
+
 /* A file read whole, or NULL. */
 static char *slurp(const char *path, size_t *n)
 {
@@ -149,6 +227,7 @@ static void fixtures(void)
     const char *list = getenv("LUMILANG_FIXTURES"), *dir = getenv("LUMILANG_OUT");
     static char dump[1 << 16];
     char path[512], out[1040];
+    unsigned nth = 0;
     for (const char *p = list; p && *p && dir;) {
         size_t n = strcspn(p, ":"), len = 0;
         snprintf(path, sizeof path, "%.*s", (int) n, p);
@@ -161,6 +240,12 @@ static void fixtures(void)
         FILE *f = w >= 0 ? fopen(out, "wb") : NULL;
         if (f) { fwrite(dump, 1, (size_t) w, f); fclose(f); }
         else { printf("  FAIL  %s: no scopes (%d)\n", path, w); fails++; }
+        snprintf(out, sizeof out, "%s/%u.depth", dir, nth++);   /* by position: two documents can share a name @req DEV-21 */
+        if ((f = fopen(out, "wb"))) {   /* -1 -1: it did not parse, which the comparison reports */
+            if (d) fprintf(f, "%d %d\n", lumilang_scope_depth(d), lumilang_doc_depth(d));
+            else fprintf(f, "-1 -1\n");
+            fclose(f);
+        }
         luminode_free(d);
         free(text);
         p += n + (p[n] == ':');
@@ -168,4 +253,4 @@ static void fixtures(void)
 }
 
 RUN_ALL(scopes_of_two_instances_a_nested_one_and_a_repeat, a_name_resolves_by_its_scope, a_prefix_past_96_is_refused,
-        nesting_stops_at_eight, fixtures)
+        nesting_stops_at_eight, the_written_out_document_nests_at_most_32, fixtures)
