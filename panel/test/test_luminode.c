@@ -1647,6 +1647,79 @@ static void packed_points(void)
     free(big);
 }
 
+/* The member at `path`, "key" or "key.key", from the root; 0 if there is none. */
+static uint16_t member_at(const luminode_doc_t *d, const char *path)
+{
+    uint16_t h = luminode_root(d);
+    for (const char *p = path; h && *p;) {
+        const char *dot = strchr(p, '.');
+        size_t n = dot ? (size_t) (dot - p) : strlen(p);
+        uint16_t k = luminode_first(d, h);
+        unsigned len = 0;
+        for (const char *key; k; k = luminode_next(d, k))
+            if ((key = luminode_key_span(d, k, &len)) && len == n && !memcmp(key, p, n)) break;
+        h = k;
+        p += n + (dot != NULL);
+    }
+    return h;
+}
+
+/* `json` with the members at `paths` dropped writes as `want` does. */
+static void drops_to(const char *json, const char *const *paths, const char *want, const char *what)
+{
+    luminode_doc_t *d = parse_packed(json, strlen(json)), *w = parse_packed(want, strlen(want));
+    if (!d || !w) { ok(0, "%s: a fixture did not parse", what); luminode_free(d); luminode_free(w); return; }
+    grow_t g = { 0 }, e = { 0 };
+    unsigned before = d->n, gone = 0;
+    uint8_t *bits = calloc((d->n + 7u) / 8u, 1);
+    for (int i = 0; paths[i]; i++) {
+        uint16_t h = member_at(d, paths[i]);
+        if (h) bits[h >> 3] |= (uint8_t) (1u << (h & 7u));
+    }
+    gone = luminode_drop(d, bits);
+    luminode_write(d, grow_sink, &g);
+    luminode_write(w, grow_sink, &e);
+    ok(g.p && e.p && !strcmp(g.p, e.p) && gone == before - d->n && (!paths[0] || gone), "%s: %s, want %s (%u nodes dropped)",
+       what, g.p, e.p, gone);
+    free(bits);
+    free(g.p);
+    free(e.p);
+    luminode_free(d);
+    luminode_free(w);
+}
+
+/* Members dropped and the nodes after them moved down: what is written back is the document without them. */
+static void dropping(void)
+{
+    start("luminode_drop");
+    static const char doc[] = "{\"a\":1,\"b\":[1,[2,3]],\"c\":{\"d\":3,\"e\":\"x\"},\"f\":70000,\"mystery\":{\"k\":1},"
+                              "\"points\":[[1,2],[3.5,4]],\"g\":true}";
+    drops_to(doc, (const char *const[]) { NULL }, doc, "nothing marked");
+    drops_to(doc, (const char *const[]) { "b", NULL },
+             "{\"a\":1,\"c\":{\"d\":3,\"e\":\"x\"},\"f\":70000,\"mystery\":{\"k\":1},\"points\":[[1,2],[3.5,4]],\"g\":true}",
+             "an array subtree");
+    drops_to(doc, (const char *const[]) { "g", "c.e", NULL },
+             "{\"a\":1,\"b\":[1,[2,3]],\"c\":{\"d\":3},\"f\":70000,\"mystery\":{\"k\":1},\"points\":[[1,2],[3.5,4]]}",
+             "the last member, and an inner object's last");
+    drops_to(doc, (const char *const[]) { "f", "a", "c.d", NULL },
+             "{\"b\":[1,[2,3]],\"c\":{\"e\":\"x\"},\"mystery\":{\"k\":1},\"points\":[[1,2],[3.5,4]],\"g\":true}",
+             "a wide value and the first members, an unknown member and packed pairs moved down");
+    drops_to(doc, (const char *const[]) { "c.d", "c.e", "mystery", NULL },
+             "{\"a\":1,\"b\":[1,[2,3]],\"c\":{},\"f\":70000,\"points\":[[1,2],[3.5,4]],\"g\":true}",
+             "every member of an object, and an unknown one");
+    /* across node chunks: the members after a dropped one span three chunks and the last is given back */
+    char *big = pairs_doc(2 * LUMINODE_NODE_CHUNK, ",\"id\":\"x\"");
+    big[0] = ' ';
+    size_t n = strlen(big) + 160;
+    char *with = malloc(n), *want = malloc(n);
+    snprintf(with, n, "{\"at\":[50,50,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30],%s", big + 1);
+    snprintf(want, n, "{%s", big + 1);
+    drops_to(with, (const char *const[]) { "at", NULL }, want, "33 nodes, across chunks");
+    free(big);
+    free(with);
+    free(want);
+}
+
 /* Memory short at every point of a parse whose coordinates are written to the pool only when their array closes
  * unpacked: each budget either parses to the same document or refuses with every byte given back. The pool's first
  * block is taken there, so some budget refuses inside that write. @req DEV-21 @req DEV-22 */
@@ -1733,6 +1806,7 @@ int main(int argc, char **argv)
     wide_edges();
     packed_points();
     pending_numbers_short_of_memory();
+    dropping();
     long_numbers();
 
     for (int i = 1; i < argc; i++) {

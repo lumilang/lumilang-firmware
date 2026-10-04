@@ -190,6 +190,57 @@ static void a_widget_condition_reads_its_instance(void)
     else passed();
 }
 
+/* One polygon stating every default, against the same polygon stating none; `CLS` its class list, `STYLE` its own. */
+#define DEF_DOC(CLASSES, SHAPE) \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}" CLASSES "},\"root\":{\"type\":\"box\",\"width\":200," \
+    "\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":40,\"height\":100,\"children\":[" SHAPE \
+    ",{\"type\":\"repeat\",\"count\":2,\"children\":[" SHAPE "]}]}]}}"
+#define STATED "{\"type\":\"box\",\"at\":[50,50],\"width\":\"100%\",\"height\":\"fill\",\"class\":\"c\"}"
+#define BARE   "{\"type\":\"box\",\"class\":\"c\"}"
+
+/* The rectangles one draw of the group paints, as "x1,y1,x2,y2;" each. */
+static void drawn_boxes(const char *doc, char *out, size_t cap)
+{
+    lv_obj_t *m = meter_laid_out(doc, NULL);
+    *out = '\0';
+    if (!m) return;
+    lvmock_fire_draw(m);
+    for (int k = 0, at = 0; k < lvmock_rect_draws() && (size_t) at < cap; k++) {
+        const lv_area_t *a = lvmock_rect_draw(k);
+        at += snprintf(out + at, cap - (size_t) at, "%d,%d,%d,%d;", (int) a->x1, (int) a->y1, (int) a->x2, (int) a->y2);
+    }
+}
+
+/* `doc`'s group draws the boxes `want` lists. */
+static void draws_as(const char *doc, const char *want, const char *what)
+{
+    char got[256];
+    drawn_boxes(doc, got, sizeof got);
+    start(what);
+    if (!*got || strcmp(got, want)) broke("drew %s, want %s", got, want);
+    else passed();
+}
+
+/* @req UI-59: a shape stating `at` [50, 50] and a full size draws as one stating nothing; a class or own style that
+ * states a size does not take over from a stated "100%". */
+static void stated_defaults_draw_as_none(void)
+{
+    char bare[256];
+    drawn_boxes(DEF_DOC("", BARE), bare, sizeof bare);
+    draws_as(DEF_DOC("", STATED), bare, "defaults stated or not, the same three boxes");
+    draws_as(DEF_DOC(",\"narrow\":{\"width\":10}",
+                     "{\"type\":\"box\",\"at\":[50,50],\"width\":\"100%\",\"height\":\"100%\",\"class\":\"narrow\"}"),
+             bare, "a class stating width 10 leaves the stated 100%: the boxes are the group's width");
+    draws_as(DEF_DOC("", "{\"type\":\"box\",\"width\":\"100%\",\"class\":\"c\",\"style\":{\"width\":10}}"), bare,
+             "so does an own style stating width 10");
+    char narrow[256];
+    drawn_boxes(DEF_DOC("", "{\"type\":\"box\",\"class\":\"c\",\"style\":{\"when\":{\"compact\":{\"width\":10},"
+                            "\"regular\":{\"width\":10},\"wide\":{\"width\":10}}}}"), narrow, sizeof narrow);
+    start("a width 10 an own style states under a size class still sizes the box");
+    if (!*narrow || !strcmp(narrow, bare)) broke("drew %s, the same as with no width", narrow);
+    else passed();
+}
+
 /* A box whose `at` and `hidden` read state, with no other expression: kept as a record, evaluated through a stack copy. */
 static const char *DOC_REC =
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
@@ -365,6 +416,7 @@ int main(void)
     a_box_record_follows_a_theme_change();
     repeat_records_read_their_instance();
     records_repaint_only_what_changed();
+    stated_defaults_draw_as_none();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
