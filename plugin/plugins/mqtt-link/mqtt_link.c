@@ -799,11 +799,12 @@ static esp_err_t start_client(void)
                 .qos = 1,
                 .retain = 1,
             },
-            /* A control verb runs to completion on this client's task, and
-             * one that goes to the network may take as long as the network
-             * does. A keepalive shorter than the longest verb would have the
-             * broker drop a panel for being busy answering it. */
-            .keepalive = 300,
+            /* A dead panel shows as `offline` within 1.5 keepalives (90 s,
+             * not 7.5 min), for one ping pair a minute at most: health is
+             * published every minute anyway. A verb that holds this client's
+             * task longer (net-scan DISCOVER of a filtered 64x8 scope, up to
+             * 205 s) costs a reconnect. @req DEV-24 */
+            .keepalive = 60,
         },
         .task = {
             /* Measured the hard way once already, in sim_control.c: the

@@ -20,6 +20,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef LVMOCK_REAL_MALLOC
+/* Widgets live in LVGL's pool on a device: kept off a test's counted system heap (--wrap=malloc). */
+void *__real_malloc(size_t n);
+void *__real_calloc(size_t n, size_t m);
+void *__real_realloc(void *p, size_t n);
+void __real_free(void *p);
+#define malloc __real_malloc
+#define calloc __real_calloc
+#define realloc __real_realloc
+#define free __real_free
+#endif
+
 #define LVM_MAX_EV     8
 #define LVM_MAX_TRACE  4096
 #define LVM_MAX_TEXT   96

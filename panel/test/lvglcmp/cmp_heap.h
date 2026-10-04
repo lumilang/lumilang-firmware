@@ -32,3 +32,6 @@ void cmp_heap_fail_at_least(size_t n);
  * in their head. */
 void *cmp_heap_untracked(size_t n);
 void *cmp_heap_untracked_zeroed(size_t n, size_t m);
+
+/* From now on the nth request gets NULL (0: none); returns how many requests there were since the last call. */
+long cmp_heap_fail_nth(long n);

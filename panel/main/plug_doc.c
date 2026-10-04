@@ -31,7 +31,7 @@ struct plug_doc {
 
 static plug_doc_reader_t *begin(void)
 {
-    plug_doc_reader_t *r = calloc(1, sizeof *r);
+    plug_doc_reader_t *r = luminode_mem_zero(1, sizeof *r, true);   /* the parser's rule @req DEV-24 */
     if (r && !(r->s = luminode_stream_new())) { free(r); return NULL; }
     if (r) r->fp = FNV_BASIS;
     return r;
@@ -58,10 +58,12 @@ static const char *why_of(luminode_err_t e)
 static plug_doc_t *wrapped(luminode_doc_t *d, uint64_t fp, size_t len, luminode_err_t e, luminode_pos_t at,
                            plug_doc_err_t *err)
 {
-    plug_doc_t *doc = d ? malloc(sizeof *doc) : NULL;
+    plug_doc_t *doc = d ? luminode_mem(NULL, sizeof *doc, true) : NULL;
     if (doc) *doc = (plug_doc_t) { d, fp, len };
-    else if (d) luminode_free(d);
-    else *err = (plug_doc_err_t) { why_of(e), at.line, at.col };
+    else if (d) {
+        luminode_free(d);
+        *err = (plug_doc_err_t) { why_of(LUMINODE_E_NOMEM), 0, 0 };
+    } else *err = (plug_doc_err_t) { why_of(e), at.line, at.col };
     return doc;
 }
 

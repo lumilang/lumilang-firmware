@@ -46,6 +46,14 @@ typedef struct { size_t size; size_t guard; } hdr_t;
 
 static cmp_heap_t s_h;
 
+/* The one request a test has refused (cmp_heap_fail_nth). */
+static long s_asks, s_fail_nth;
+
+static int refused(void)
+{
+    return ++s_asks == s_fail_nth;
+}
+
 static void took(size_t n)
 {
     s_h.live += n;
@@ -62,7 +70,7 @@ void cmp_heap_fail_at_least(size_t n)
 
 void *__wrap_malloc(size_t n)
 {
-    if (n > SIZE_MAX - sizeof(hdr_t) || (s_fail_at && n >= s_fail_at)) return NULL;
+    if (n > SIZE_MAX - sizeof(hdr_t) || (s_fail_at && n >= s_fail_at) || refused()) return NULL;
     hdr_t *h = __real_malloc(sizeof(hdr_t) + n);
     if (!h) return NULL;
     h->size = n;
@@ -75,7 +83,7 @@ void *__wrap_calloc(size_t n, size_t m)
 {
     if (m && n > (SIZE_MAX - sizeof(hdr_t)) / m) return NULL;
     size_t want = n * m;
-    if (s_fail_at && want >= s_fail_at) return NULL;
+    if ((s_fail_at && want >= s_fail_at) || refused()) return NULL;
     hdr_t *h = __real_malloc(sizeof(hdr_t) + want);
     if (!h) return NULL;
     memset(h + 1, 0, want);
@@ -106,6 +114,7 @@ void *__wrap_realloc(void *p, size_t n)
     if (h->guard != GUARD) return __real_realloc(p, n);
     if (n > SIZE_MAX - sizeof(hdr_t)) return NULL;
     size_t was = h->size;
+    if (n > was && refused()) return NULL;
     hdr_t *nh = __real_realloc(h, sizeof(hdr_t) + n);
     if (!nh) return NULL;
     nh->size = n;
@@ -140,3 +149,11 @@ void *cmp_heap_untracked_zeroed(size_t n, size_t m)
 void cmp_heap_read(cmp_heap_t *out) { *out = s_h; }
 
 void cmp_heap_mark(void) { s_h.peak = s_h.live; }
+
+long cmp_heap_fail_nth(long n)
+{
+    long asked = s_asks;
+    s_asks = 0;
+    s_fail_nth = n;
+    return asked;
+}
