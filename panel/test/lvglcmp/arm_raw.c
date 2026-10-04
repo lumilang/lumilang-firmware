@@ -388,6 +388,9 @@ void arm_set_files(const char *doc, const char *state)
     exit(2);
 }
 
+void arm_set_state2(const char *state) { arm_set_files(NULL, state); }
+void arm_set_scroll_id(const char *id) { arm_set_files(id, NULL); }
+
 void arm_build(void)
 {
     lv_obj_t *old = lv_screen_active();

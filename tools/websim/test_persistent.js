@@ -74,6 +74,8 @@ function call(inst, doc, tickMs, resume, state, same = resume) {
 /* -------------------------------------- N minutes, one instance, no crash */
 
 const FRAMES = 300, STEP_MS = 33;  // ~10s of simulated time per example
+/* Ambient motion on a page the opening screen does not show (the mixer's meter is page 2): unbuilt or off screen, it must not repaint. */
+const STILL_AT_OPEN = new Set(["pages", "pages_carousel", "pages_scroll", "pages_snap", "pages_overview", "pages_drill"]);
 for (const ex of docs) {
     const inst = await resident(module_, { env, files: new Map() });
     let ok = true, err = "";
@@ -100,11 +102,11 @@ for (const ex of docs) {
      * comment in LumiLangScreen.jsx uses. */
     const a = rgbAt.get(0), b = rgbAt.get(FRAMES - 1);
     const same = a && b && a.length === b.length && a.every((v, i) => v === b[i]);
-    if (hasAmbientMotion(ex.doc)) {
+    if (hasAmbientMotion(ex.doc) && !STILL_AT_OPEN.has(ex.name)) {
         check(!same, `${ex.name}: declares ambient motion and frame 0 differs `
             + `from frame ${FRAMES - 1} (real, continuing lv_anim_t)`);
     } else {
-        check(same, `${ex.name}: no declared motion, frame 0 equals frame ${FRAMES - 1}`);
+        check(same, `${ex.name}: ${STILL_AT_OPEN.has(ex.name) ? "its motion is off the opening screen" : "no declared motion"}, frame 0 equals frame ${FRAMES - 1}`);
     }
 }
 

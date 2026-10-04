@@ -56,7 +56,8 @@ def render(exe, doc, size, *args, tree=False):
 
 def check_live(exe):
     msg = json.dumps(HA_DARK)
-    docs = sorted(ROOT.glob("lumilang/examples/**/*.lumi.json"))
+    # over_budget/ documents are refused by design; pages/test_pages.mjs holds that refusal
+    docs = sorted(d for d in ROOT.glob("lumilang/examples/**/*.lumi.json") if "over_budget" not in d.parts)
     for doc in docs:
         for size in SIZES:
             live, rep, _ = render(exe, doc, size, "--again-theme-msg", msg)

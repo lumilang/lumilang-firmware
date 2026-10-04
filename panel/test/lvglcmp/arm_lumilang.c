@@ -231,7 +231,21 @@ static char *slurp(const char *path, size_t *len)
     return buf;
 }
 
-static char *s_file_doc, *s_file_state;
+static char *s_file_doc, *s_file_state, *s_file_state2;
+static const char *s_scroll_id = "cmp_rows";
+static const char *s_file_now;   /* the file state rendered whole, with --state2-file */
+static const char *state_now(void);
+
+void arm_set_state2(const char *state)
+{
+    s_file_state2 = slurp(state, NULL);
+    if (!s_file_state2) {
+        fprintf(stderr, "lvglcmp: cannot read %s\n", state);
+        exit(3);
+    }
+}
+
+void arm_set_scroll_id(const char *id) { s_scroll_id = id; }
 
 void arm_set_files(const char *doc, const char *state)
 {
@@ -251,19 +265,26 @@ void arm_set_files(const char *doc, const char *state)
     }
 }
 
+/* A shipped document replaces the generated one wholesale. Its `n` is
+ * whatever the document says; the sweep does not apply to it. */
+static void prepare_file(void)
+{
+    if (!s_doc) s_doc = cmp_heap_untracked(DOC_MAX);
+    if (!s_doc) { fprintf(stderr, "lvglcmp: no memory\n"); exit(5); }
+    snprintf(s_doc, DOC_MAX, "%s", s_file_doc);
+    const char *st = s_file_state ? s_file_state : "{}";
+    snprintf(s_state, sizeof(s_state), "%s", st);
+    /* Only with a second state: s_state cuts a state past 511 bytes, and the baseline was taken so. */
+    if (s_file_state2) s_file_now = st;
+    printf("@@DOC {\"bytes\":%zu}\n", strlen(s_doc) + strlen(state_now()));
+}
+
 void arm_prepare(cmp_screen_t screen, int n)
 {
     if (s_file_doc) {
-        /* A shipped document replaces the generated one wholesale. Its `n` is
-         * whatever the document says; the sweep does not apply to it. */
         s_screen = screen;
         s_n = n;
-        if (!s_doc) s_doc = cmp_heap_untracked(DOC_MAX);
-        if (!s_doc) { fprintf(stderr, "lvglcmp: no memory\n"); exit(5); }
-        snprintf(s_doc, DOC_MAX, "%s", s_file_doc);
-        snprintf(s_state, sizeof(s_state), "%s",
-                 s_file_state ? s_file_state : "{}");
-        printf("@@DOC {\"bytes\":%zu}\n", strlen(s_doc) + strlen(s_state));
+        prepare_file();
         return;
     }
     static bool tokens_done;
@@ -294,6 +315,7 @@ void arm_prepare(cmp_screen_t screen, int n)
 
 static const char *state_now(void)
 {
+    if (s_file_now) return s_file_now;
     return s_screen == SCREEN_LIST ? s_items : s_state;
 }
 
@@ -308,6 +330,13 @@ void arm_build(void)
 
 void arm_update(int step)
 {
+    if (s_file_doc && s_file_state2) {
+        /* A board's state-only update: no document text, the retained tree patched or rebuilt. */
+        s_file_now = step % 2 ? s_file_state2 : s_file_state;
+        esp_err_t err = lumilang_patch_state(s_file_now, &s_rep);
+        if (err != ESP_OK) printf("@@REFUSED {\"where\":\"update\",\"err\":%d}\n", (int) err);
+        return;
+    }
     switch (s_screen) {
     case SCREEN_VALUE: state_value(step); break;
     case SCREEN_GRID:  state_grid(step); break;
@@ -334,9 +363,10 @@ static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
 
 void arm_scroll(int px)
 {
-    lv_obj_t *o = find_by_id(lv_screen_active(), "cmp_rows");
+    lv_obj_t *o = find_by_id(lv_screen_active(), s_scroll_id);
     if (!o) { printf("@@SCROLL {\"found\":false}\n"); return; }
-    lv_obj_scroll_to_y(o, px, LV_ANIM_OFF);
+    if (lv_obj_get_scroll_dir(o) == LV_DIR_HOR) lv_obj_scroll_to_x(o, px, LV_ANIM_OFF);
+    else lv_obj_scroll_to_y(o, px, LV_ANIM_OFF);
     /* The virtualised container realises its new window from the scroll
      * callback, which LVGL delivers during the scroll above; nothing else is
      * needed here. This call is the measured scroll step. */

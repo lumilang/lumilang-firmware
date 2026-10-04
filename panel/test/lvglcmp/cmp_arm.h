@@ -41,6 +41,12 @@ void arm_prepare(cmp_screen_t screen, int n);
  * identity check knows to skip it rather than pretend to compare. */
 void arm_set_files(const char *doc, const char *state);
 
+/* A second state off the disk: arm_update() then alternates the two, so an
+ * update is one real change of a shipped document's state, and the node a
+ * scroll moves, by id (default the list's `cmp_rows`). LumiLang arm only. */
+void arm_set_state2(const char *state);
+void arm_set_scroll_id(const char *id);
+
 /* Draw the HOISTED form of the fixture: the same screen with its repeated
  * shape properties moved off every node and into the style class, which is
  * what UI-19 (#158) makes expressible. The flat and hoisted forms must draw
@@ -57,7 +63,7 @@ const char *arm_document(void);
 /* The three measured operations. */
 void arm_build(void);              /* first build: nothing on the glass yet */
 void arm_update(int step);         /* one state change */
-void arm_scroll(int px);           /* one scroll step, SCREEN_LIST only */
+void arm_scroll(int px);           /* one scroll step, along the node's own axis */
 
 /* One document replacing another, which is the case retained memory bites in:
  * the outgoing screen's document is still held while the incoming one is

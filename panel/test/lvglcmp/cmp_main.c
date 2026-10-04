@@ -195,6 +195,16 @@ __attribute__((noinline)) static void bench_scroll(int px)
     arm_scroll(px);
 }
 
+static void settle(int64_t to_ms);
+
+/* Frames with nothing changed by anyone: what a screen costs at rest, the
+ * timers a `tick` reader keeps running included. */
+__attribute__((noinline)) static void bench_idle(int frames)
+{
+    int64_t now_ms = esp_timer_get_time() / 1000;
+    settle(now_ms + (int64_t) frames * 33);
+}
+
 __attribute__((noinline)) static void bench_swap(cmp_screen_t to, int n)
 {
     arm_swap(to, n);
@@ -383,11 +393,12 @@ static void usage(void)
 {
     fprintf(stderr,
         "usage: cmp --screen value|grid|list [--n N] [--size WxH]\n"
-        "           [--op build|update|scroll|swap|cycle|ladder|sheet|\n"
+        "           [--op build|update|scroll|idle|swap|cycle|ladder|sheet|\n"
         "                 sheet-covered] [--iters K]\n"
         "           [--cycles K] [--scroll PX] [--fb FILE] [--png FILE] [--tree]\n"
         "           [--swap-to value|grid|list] [--swap-n N]\n"
-        "           [--doc FILE] [--state-file FILE] [--hoist]\n"
+        "           [--doc FILE] [--state-file FILE] [--state2-file FILE]\n"
+        "           [--scroll-id ID] [--hoist]\n"
         "           [--dump-doc FILE]\n");
 }
 
@@ -490,11 +501,35 @@ static void run_sheet(int scroll_px, int cover)
     heap("scrolled");
 }
 
+/* The options that name a file or a node, into files[] in usage() order; false for any other. */
+static bool file_arg(const char *a, const char *v, const char *files[4])
+{
+    static const char *const names[4] = { "--doc", "--state-file", "--state2-file", "--scroll-id" };
+    for (int k = 0; k < 4; k++) {
+        if (!strcmp(a, names[k])) { files[k] = v; return true; }
+    }
+    return false;
+}
+
+static void run_idle(int frames)
+{
+    bench_idle(frames);
+    pool("idled");
+    heap("idled");
+}
+
+static void apply_files(const char *files[4])
+{
+    if (files[0] || files[1]) arm_set_files(files[0], files[1]);
+    if (files[2]) arm_set_state2(files[2]);
+    if (files[3]) arm_set_scroll_id(files[3]);
+}
+
 int main(int argc, char **argv)
 {
     const char *screen_s = "value", *fb = NULL, *png = NULL, *op = "build";
     int n = 12, w = 480, h = 320, iters = 1, cycles = 10, scroll_px = 40, tree = 0;
-    const char *swap_to = "grid", *doc_file = NULL, *state_file = NULL;
+    const char *swap_to = "grid", *files[4] = { NULL };   /* file_arg()'s */
     int swap_n = 24, hoist = 0;
     const char *dump_doc = NULL;
 
@@ -511,8 +546,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--tree"))                  tree = 1;
         else if (!strcmp(a, "--swap-to") && i + 1 < argc) swap_to = argv[++i];
         else if (!strcmp(a, "--swap-n") && i + 1 < argc)  swap_n = atoi(argv[++i]);
-        else if (!strcmp(a, "--doc") && i + 1 < argc)     doc_file = argv[++i];
-        else if (!strcmp(a, "--state-file") && i + 1 < argc) state_file = argv[++i];
+        else if (i + 1 < argc && file_arg(a, argv[i + 1], files)) i++;
         else if (!strcmp(a, "--hoist"))                  hoist = 1;
         else if (!strcmp(a, "--dump-doc") && i + 1 < argc) dump_doc = argv[++i];
         else if (!strcmp(a, "--size") && i + 1 < argc) {
@@ -538,7 +572,7 @@ int main(int argc, char **argv)
     heap("init");
 
     arm_set_hoist(hoist != 0);
-    if (doc_file || state_file) arm_set_files(doc_file, state_file);
+    apply_files(files);
     arm_prepare(screen, n);
     heap("prepared");
     /* From here the peak is this run's operations, not the fixture's. */
@@ -580,6 +614,8 @@ int main(int argc, char **argv)
             pool("updated");
             heap("updated");
             bench_draw();
+        } else if (!strcmp(op, "idle")) {
+            run_idle(iters);
         } else if (!strcmp(op, "swap")) {
             /* The peak is reset immediately before, so what comes back is the
              * high-water of the swap alone - which for a renderer that parses

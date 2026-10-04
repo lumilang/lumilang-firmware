@@ -160,7 +160,7 @@ def argv_for(sc, binary, tmp, fb=None):
 # wrapper of their own - see cmp_main.c for why it may not share bench_draw().
 TOGGLE = {"build": "bench_build", "update": "bench_update",
           "scroll": "bench_scroll", "swap": "bench_swap",
-          "cycle": "bench_build", "sheet": "bench_overlay_draw",
+          "cycle": "bench_build", "idle": "bench_idle", "sheet": "bench_overlay_draw",
           "sheet-covered": "bench_overlay_draw"}
 CG = re.compile(r"^\s*([\d,]+)\s")
 

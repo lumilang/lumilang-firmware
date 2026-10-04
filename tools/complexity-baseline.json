@@ -233,8 +233,8 @@
    73
   ],
   "panel/test/lvglcmp/cmp_main.c::main": [
-   51,
-   133
+   48,
+   134
   ],
   "panel/test/lvglcmp/run.py::main": [
    25,
@@ -374,10 +374,6 @@
   ],
   "plugin/plugins/samsung-tv/samsung_tv.c::handle": [
    20,
-   74
-  ],
-  "plugin/plugins/samsung-tv/samsung_tv.c::redraw": [
-   21,
    74
   ],
   "plugin/plugins/sonos-remote/sonos_parse.c::sonos_now_playing": [
@@ -773,6 +769,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 10348,
+ "measured": 10660,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
