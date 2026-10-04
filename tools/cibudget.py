@@ -60,9 +60,9 @@ def day(s):
 
 
 def steps(wf):
-    """(job id, step key, step) for every step; key is the name, else the first line of run."""
+    """(job id, step key, step) for every step, a `parallel:` block's too; key is the name, else the first line of run."""
     for jid, job in wf["jobs"].items():
-        for st in job.get("steps", []):
+        for st in (x for top in job.get("steps", []) for x in top.get("parallel", [top])):
             key = st.get("name") or (st.get("run") or st.get("uses") or "?").strip().splitlines()[0][:80]
             yield jid, key, st
 

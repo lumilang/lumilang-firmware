@@ -9,7 +9,7 @@ widget's box at 2 must be twice its box at 1.
 
 EXACT: the px-only layout fixtures (fixed lengths, start-aligned) - exactly 2x,
 so a length the density missed is caught at 1 px.
-EXAMPLES: every lumilang/examples document. Rounding a `%`, a centring, a flex
+EXAMPLES: lumilang/examples/representative.json's documents, or every one with --all (CI-12). Rounding a `%`, a centring, a flex
 share or an `at` at twice the resolution lands a device pixel away, once per
 level it nests - finer than 2x the 1x rounding, not wrong - so a coordinate
 may be off by 3 px plus 1% of itself (a space_between row floors each gap).
@@ -164,6 +164,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--inlined", type=Path, help="the `use` documents, already resolved by lumilanglib")
     ap.add_argument("--only", help="documents whose file name contains this")
+    ap.add_argument("--examples", help="space-separated example names (default: representative.json)")
+    ap.add_argument("--all", action="store_true", help="every lumilang/examples document, not the representative ones")
     ap.add_argument("--show", type=int, default=40, help="failures printed")
     ap.add_argument("--baseline", type=Path, help="a tier-2 render built without density: d=1 must match it")
     a = ap.parse_args()
@@ -172,7 +174,9 @@ def main():
     exact, examples = Tally("EXACT", 0, 0), Tally("EXAMPLES", 3, 1)
     with tempfile.TemporaryDirectory() as tmp:
         check(exact, exe, twice, [ROOT / p for p in EXACT], a, tmp)
-        check(examples, exe, twice, sorted((ROOT / "lumilang" / "examples").glob("*/*.lumi.json")), a, tmp)
+        ex_dir = ROOT / "lumilang" / "examples"
+        keep = None if a.all else set(a.examples.split() if a.examples else json.loads((ex_dir / "representative.json").read_text())["examples"])
+        check(examples, exe, twice, sorted(p for p in ex_dir.glob("*/*.lumi.json") if keep is None or p.parent.name in keep), a, tmp)
         fig = figures(exe, twice)
     ok = exact.report(a.show)
     ok = examples.report(a.show) and ok

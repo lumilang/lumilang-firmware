@@ -12,7 +12,9 @@
  * a plausible screen, and only a comparison against the boot it claims to
  * reproduce catches it. So: every example, every frame, byte for byte.
  *
- *   node tools/websim/test_resident.js [--frames N] [--density 1|2] [--bench] [render.wasm]
+ *   node tools/websim/test_resident.js [--frames N] [--density 1|2] [--examples a,b | --all] [--bench] [render.wasm]
+ *
+ * Default: the examples in lumilang/examples/representative.json; CI names its own with --examples (CI-12).
  *
  * --density 2 checks the same at twice the pixels; --bench refuses it, a d=2
  * timing not being a panel's.
@@ -32,9 +34,10 @@ const args = process.argv.slice(2);
 const fi = args.indexOf("--frames");
 const FRAMES = fi >= 0 ? Number(args[fi + 1]) : 150;
 const di = args.indexOf("--density");
+const ei = args.indexOf("--examples");
 const DENSITY = di >= 0 ? Number(args[di + 1]) : 1;
 const MODULE = DENSITY === 2 ? "render-2x.wasm" : "render.wasm";   /* render.wasm refuses --density */
-const wasm = resolve(args.filter((a, i) => !a.startsWith("--") && i !== fi + 1 && i !== di + 1)[0]
+const wasm = resolve(args.filter((a, i) => !a.startsWith("--") && i !== fi + 1 && i !== di + 1 && i !== ei + 1)[0]
     || (existsSync(join(HERE, "build", "sim", MODULE))
         ? join(HERE, "build", "sim", MODULE)
         : join(ROOT, "tools", "wasmsim", "build", MODULE)));
@@ -111,7 +114,10 @@ function inlined(name, path) {
     return Buffer.from(JSON.stringify(r.doc));
 }
 
+const ONLY = args.includes("--all") ? null
+    : new Set(ei >= 0 ? args[ei + 1].split(/\s+|,/).filter(Boolean) : readJson(join(EXAMPLES, "representative.json")).examples);
 const docs = readdirSync(EXAMPLES)
+    .filter((d) => !ONLY || ONLY.has(d))
     .filter((d) => existsSync(join(EXAMPLES, d, `${d}.lumi.json`)))
     .map((d) => ({
         name: d,
