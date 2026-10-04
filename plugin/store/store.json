@@ -29,7 +29,8 @@
     "upnp-av",
     "sonos-remote",
     "samsung-tv",
-    "mqtt-link"
+    "mqtt-link",
+    "lumilang-remote"
   ],
   "sets": [
     {
@@ -78,14 +79,15 @@
     {
       "name": "shipped",
       "title": "Home (shipped)",
-      "summary": "The set the build composes and the flashing page hands out: a home screen, the store, a calculator (WASM-hosted, PLG-68), a clock, the fleet's control link and the Samsung TV remote, on the medium board. It is the same three plugins as Home with clock-faces, mqtt-link and samsung-tv added and esp32s3 rather than the bench target, and it is listed here for a reason that is not decoration - a panel fresh off the flashing page looks up its own set identifier in this catalogue, and a store that does not name the composition CI ships is a store where the first thing a new panel sees is every set except its own. The pages job passes the identifier it read out of the published image to mkstore.py --require-set, so if this row and that composition ever drift apart the publish fails instead of the panel. That drift happened: samsung-tv joined build.yml's PANEL_SET on 2026-09-08 without this row, and went unnoticed because issue #379's transitive-skip bug kept the pages job from ever running long enough to hit this refusal - the safety net this paragraph describes was disabled by a different bug the whole time. mqtt-link is here for DEV-13: the shipped image is the only image a board keeps, so a way to reach the board has to be in it; the link is inert unless the build named a broker.",
+      "summary": "The set the build composes and the flashing page hands out: a home screen, the store, a calculator (WASM-hosted, PLG-68), a clock, the fleet's control link, the Samsung TV remote and the screen a server drives, on the medium board. It is the same three plugins as Home with clock-faces, mqtt-link, samsung-tv and lumilang-remote added and esp32s3 rather than the bench target, and it is listed here for a reason that is not decoration - a panel fresh off the flashing page looks up its own set identifier in this catalogue, and a store that does not name the composition CI ships is a store where the first thing a new panel sees is every set except its own. The pages job passes the identifier it read out of the published image to mkstore.py --require-set, so if this row and that composition ever drift apart the publish fails instead of the panel. That drift happened: samsung-tv joined build.yml's PANEL_SET on 2026-09-08 without this row, and went unnoticed because issue #379's transitive-skip bug kept the pages job from ever running long enough to hit this refusal - the safety net this paragraph describes was disabled by a different bug the whole time. mqtt-link is here for DEV-13: the shipped image is the only image a board keeps, so a way to reach the board has to be in it; the link is inert unless the build named a broker. lumilang-remote is here for PLG-100: every image CI publishes carries the screen a server drives, so a fresh panel takes its first document without a reflash, and mkstore refuses a row for a shipping target without it.",
       "plugins": [
         "launcher",
         "plugin-manager",
         "calculator-wasm",
         "clock-faces",
         "mqtt-link",
-        "samsung-tv"
+        "samsung-tv",
+        "lumilang-remote"
       ],
       "target": "esp32s3",
       "app": "panel"

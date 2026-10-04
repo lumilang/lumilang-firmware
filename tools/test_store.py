@@ -28,6 +28,7 @@ two commits differing only in panel/ look like to plugc, since it never reads
 panel/'s tree to make this decision - moves the version while the set id
 stays put (issue #54).
 """
+import contextlib
 import functools
 import json
 import os
@@ -153,18 +154,11 @@ def test_a_commit_that_only_touches_panel_moves_the_version():
     panel/, as far as this code can tell."""
     name, res, target = first_resolvable()
     sid = plugc.set_id(res, target)
-    old = os.environ.get("PLUG_BUILD")
-    try:
-        os.environ["PLUG_BUILD"] = "aaa1111"
+    with _plug_build("aaa1111"):
         first = plugc.image_version(res, target)
         second = plugc.image_version(res, target)
-        os.environ["PLUG_BUILD"] = "bbb2222"
+    with _plug_build("bbb2222"):
         third = plugc.image_version(res, target)
-    finally:
-        if old is None:
-            os.environ.pop("PLUG_BUILD", None)
-        else:
-            os.environ["PLUG_BUILD"] = old
     check(f"composing {name} twice with the same build publishes the same "
           "version - no false-positive churn", first == second,
           f"{first!r} vs {second!r}")
@@ -175,6 +169,58 @@ def test_a_commit_that_only_touches_panel_moves_the_version():
           first.rsplit(".", 1)[0] == third.rsplit(".", 1)[0] ==
           f"{plugc.base_version()}+{sid}",
           f"{first} / {third} / set {sid}")
+
+
+def _set_plug_build(value):
+    """PLUG_BUILD to `value`, or unset for None."""
+    if value is None:
+        os.environ.pop("PLUG_BUILD", None)
+    else:
+        os.environ["PLUG_BUILD"] = value
+
+
+@contextlib.contextmanager
+def _plug_build(value):
+    """PLUG_BUILD set to `value` (None: unset) for the block, then put back."""
+    old = os.environ.get("PLUG_BUILD")
+    _set_plug_build(value)
+    try:
+        yield
+    finally:
+        _set_plug_build(old)
+
+
+def test_a_shipped_set_without_lumilang_remote_is_refused():
+    """PLG-100: the composer refuses a stamped build - the one CI publishes -
+    and the store refuses a row for a shipping target, without lumilang-remote;
+    both pass with it, and neither holds a `.dev` build or the bench target
+    to it. Asked on a set composed without it, so the refusal has been seen
+    to fire rather than inferred from a green on the shipped set."""
+    def rows(ids, target):
+        return {"sets": [{"name": "t", "target": target, "plugins": ids}]}
+    without, with_it = ["launcher", "mqtt-link"], ["launcher", "mqtt-link", "lumilang-remote"]
+    composer = (plugc.refuse_unshippable, plugc.Refused)
+    store = (mkstore.check_sets_shippable, mkstore.Broken)
+    cases = [
+        ("abc1234", composer, plugc.resolve(without), True,
+         "a stamped build without lumilang-remote is refused by the composer"),
+        ("abc1234", composer, plugc.resolve(with_it), False, "and passes with it"),
+        (None, composer, plugc.resolve(without), False, "a .dev build is not held to it"),
+        (None, store, rows(without, "esp32s3"), True,
+         "a store row for a shipping target without lumilang-remote is refused"),
+        (None, store, rows(with_it, "esp32s3"), False, "and the row passes with it"),
+        (None, store, rows(["launcher"], "esp32c3"), False,
+         "the bench target's rows are not held to it"),
+    ]
+    for build, (fn, exc), arg, refused, name in cases:
+        why = None
+        with _plug_build(build):
+            try:
+                fn(arg)
+            except exc as e:
+                why = str(e)
+        ok = ("lumilang-remote" in (why or "")) if refused else why is None
+        check(name, ok, why or "returned")
 
 
 def _write(path, obj):
@@ -240,7 +286,8 @@ def main():
                test_a_dev_board_gets_the_dev_image,
                test_an_image_of_another_set_is_refused,
                test_a_commit_that_only_touches_panel_moves_the_version,
-               test_a_duplicate_plugin_id_or_capability_name_is_refused):
+               test_a_duplicate_plugin_id_or_capability_name_is_refused,
+               test_a_shipped_set_without_lumilang_remote_is_refused):
         print(f"{fn.__name__}:")
         fn()
     print()

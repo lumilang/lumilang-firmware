@@ -129,14 +129,14 @@ CASES = {
         "absent": ["sonos_title", "clock_time"],
         "pixels": [(4, 4, "#181008")],
     },
-    # calculator-wasm with the five real PANEL_SET members it ships with
+    # calculator-wasm with the six real PANEL_SET members it ships with
     # (build.yml, store.json's `shipped` set), opened from its launcher tile
     # (@req PLG-68). A whole sum: `+` and `=` sit half below calc_keys' edge
     # here, and read "23" while `espsim click` tapped their hidden centre (#555).
     "shipwasm": {
         "set": ["launcher", "plugin-manager", "calculator-wasm", "clock-faces",
-                "mqtt-link", "samsung-tv"],
-        "serial": [r'"count":9', r'"id":"calculator-wasm".*"started":true'],
+                "mqtt-link", "samsung-tv", "lumilang-remote"],
+        "serial": [r'"count":10', r'"id":"calculator-wasm".*"started":true'],
         "widgets": ["home_title", "open_calculator-wasm"],
         "absent": ["calc_readout"],
         "pixels": [(4, 4, "#181008")],

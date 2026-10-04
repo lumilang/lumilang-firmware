@@ -29,7 +29,16 @@
     "the fleet can reach - the same channel `up/health`, the log and the",
     "`dn/ota` receiver all travel over. Everything above it is somebody's",
     "product decision; below it, the board is gone until a person is standing",
-    "next to it. disp/admin spent 2026-09-05 below it. @req DEV-14"
+    "next to it. disp/admin spent 2026-09-05 below it. @req DEV-14",
+    "",
+    "`shipped_set` is the other floor, above the bridge: what every image",
+    "CI publishes and the store offers carries, on every target. It names",
+    "a plugin id, the one exception to the rule above, because the fact it",
+    "enforces is already stated as that id - DEV-18 defines the announce's",
+    "`remote` as lumilang-remote in the set, and the server side drives that",
+    "plugin's topics - so a role would be a second name for one fact.",
+    "plugc refuses a stamped build without it and mkstore a store row for",
+    "a shipping target without it. @req PLG-100"
   ],
   "min_flashable_set": {
     "bridge": {
@@ -38,5 +47,9 @@
       "any_of": ["tcp", "tls", "https"],
       "why": "One plugin in the image has to take the control channel off the board - declaring `reachability: remote-control-link`, and requiring the control capability and at least one network transport. An image with a control channel and no transport can only be spoken to over a cable; one with a transport and no control channel has nothing to say; and one with both, used only to answer verbs, never carries the channel anywhere (cap_control_feed is the function that does, and a plugin that calls it is what this role names)."
     }
+  },
+  "shipped_set": {
+    "plugins": ["lumilang-remote"],
+    "why": "Every image CI publishes carries the screen a server drives (PLG-100, decided 2026-09-30): a panel fresh off the flashing page takes its first document from Home Assistant or any server without a reflash, and DEV-18's announce says remote:true wherever a published image answers."
   }
 }
