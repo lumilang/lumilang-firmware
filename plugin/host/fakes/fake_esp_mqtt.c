@@ -396,7 +396,7 @@ void fake_mqtt_refuse(int code)
 void fake_mqtt_deliver(const char *topic, const char *payload)
 {
     int len = payload ? (int) strlen(payload) : 0;
-    deliver(MQTT_EVENT_DATA, (char *) topic, (char *) payload, len, len, 0);
+    deliver(MQTT_EVENT_DATA, (char *) topic, len ? (char *) payload : NULL, len, len, 0);   /* esp-mqtt: NULL data when empty */
 }
 
 /* One piece of a message too big for the client's input buffer. Real

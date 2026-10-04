@@ -325,7 +325,7 @@ static void pc_piece(const esp_mqtt_event_t *e)
     }
     s_pc.got += n;
     s_pc.on = s_pc.got < s_pc.total;
-    s_pc.to.piece(s_pc.to.leaf, e->data, n, off, s_pc.total);
+    s_pc.to.piece(s_pc.to.leaf, e->data ? e->data : "", n, off, s_pc.total);   /* esp-mqtt gives NULL for an empty payload; NULL here means dropped */
 }
 
 static void pc_begin(const sub_t *s, const esp_mqtt_event_t *e)
