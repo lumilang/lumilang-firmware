@@ -59,6 +59,9 @@ DOCS = {
     "room_pixel": ["lumilang/examples/room_pixel/room_pixel.lumi.json"],
     "energy_flow": ["lumilang/examples/energy-flow/energy-flow.lumi.json"],
     "heatpump": ["lumilang/examples/heatpump/heatpump.lumi.json"],
+    "instrument_radar": ["lumilang/examples/instrument_radar/instrument_radar.lumi.json"],
+    "instrument_ais": ["lumilang/examples/instrument_ais/instrument_ais.lumi.json"],
+    "instrument_attitude": ["lumilang/examples/instrument_attitude/instrument_attitude.lumi.json"],
 }
 BOARDS = ["480x320", "320x240"]
 # Anything that can change what the renderer reports; a commit touching none of these cannot move a number.
