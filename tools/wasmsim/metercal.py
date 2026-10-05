@@ -33,9 +33,7 @@ CALIBRATION = HERE / "meter-calibration.json"
 def build_native():
     """render.wasm's sources and flags, compiled for this machine instead."""
     harness = wasmsim.harness
-    lv_src = wasmsim.LVGL / "src"
-    units = [(s, "lv__" + s.relative_to(lv_src).as_posix().replace("/", "__")[:-2])
-             for s in sorted(lv_src.glob("**/*.c"))]
+    units = harness.lvgl_units(wasmsim.LVGL)   # LVGL's patches and the assert hook, as render.wasm links
     units += [(s, s.stem) for s in dict.fromkeys(wasmsim.app_sources())]
     flags = ([wasmsim.OPT, "-std=gnu17", "-w", "-pthread"] + wasmsim.SOURCE_FLAGS
              + [f"-I{p}" for p in wasmsim.app_includes() if p.exists()] + wasmsim.lv_flags())

@@ -465,6 +465,7 @@ static void usage(void)
         "              [--flow-state ID]  (a flow line's own phase_ms/loop_ms,\n"
         "                            after the tick advance below - @req UI-36)\n"
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
+        "              [--phases N]  (parse, build, draw, patch and N frames, timed, for rendercost)\n"
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
         "                            two 40-line bands, instead of this rig's\n"
         "                            default RENDER_MODE_FULL)\n"
@@ -522,23 +523,40 @@ static plug_doc_t *reader_end(plug_doc_reader_t *r, plug_doc_err_t *err)
 /* The root's `id`, as lumilang-remote's s_id names it in every report and emit. @req WEB-17 */
 static char s_doc_name[40];
 
-static esp_err_t render_file(const char *path, const char *state_json, lumilang_report_t *rep)
+/* `path` read in the device's pieces; NULL with `err` said when refused or unreadable. */
+static __attribute__((noinline)) plug_doc_t *ph_parse(const char *path, plug_doc_err_t *err)
 {
+    *err = (plug_doc_err_t) { "not_found", 0, 0 };
     int fd = open(path, O_RDONLY);   /* not stdio: its buffer would count as the document's */
-    if (fd < 0) return ESP_ERR_NOT_FOUND;
+    if (fd < 0) return NULL;
     char piece[DOC_PIECE];
     ssize_t n = 0;
     plug_doc_reader_t *r = plug_doc_luminode_ops.begin();
     bool going = r != NULL;
     while (going && (n = read(fd, piece, sizeof piece)) > 0) going = plug_doc_luminode_ops.feed(r, piece, (size_t) n);
     close(fd);
-    plug_doc_err_t err;
-    plug_doc_t *doc = reader_end(r, &err);
+    plug_doc_t *doc = reader_end(r, err);
     if (n < 0 && doc) {   /* a short read can still parse; it is not the file */
         plug_doc_luminode_ops.free_doc(doc);
         doc = NULL;
-        err = (plug_doc_err_t) { "read_failed", 0, 0 };
+        *err = (plug_doc_err_t) { "read_failed", 0, 0 };
     }
+    return doc;
+}
+
+static __attribute__((noinline)) esp_err_t ph_build(plug_doc_t *doc, const char *state, lumilang_report_t *rep)
+{
+    uint64_t fp;
+    size_t len;
+    luminode_doc_t *tree = plug_doc_unwrap(doc, &fp, &len);
+    return lumilang_render_doc(tree, fp, len, state, rep);
+}
+
+static esp_err_t render_file(const char *path, const char *state_json, lumilang_report_t *rep)
+{
+    plug_doc_err_t err;
+    plug_doc_t *doc = ph_parse(path, &err);
+    if (!doc && !strcmp(err.why, "not_found")) return ESP_ERR_NOT_FOUND;
     if (!doc) {
         rep->err_line = (int) err.line;
         rep->err_col = (int) err.col;
@@ -546,10 +564,7 @@ static esp_err_t render_file(const char *path, const char *state_json, lumilang_
         return ESP_ERR_INVALID_ARG;
     }
     if (!plug_doc_luminode_ops.name(doc, s_doc_name, sizeof s_doc_name)) s_doc_name[0] = '\0';
-    uint64_t fp;
-    size_t len;
-    luminode_doc_t *tree = plug_doc_unwrap(doc, &fp, &len);
-    return lumilang_render_doc(tree, fp, len, state_json, rep);
+    return ph_build(doc, state_json, rep);
 }
 
 /* JSON read through the core's reader in the device's pieces; exits when refused. */
@@ -645,6 +660,7 @@ typedef struct {
     int dpi, ticks, want_tree;
     int tick_ms;
     unsigned seed;
+    int phases;
 } render_opts_t;
 
 static void opts_defaults(render_opts_t *o)
@@ -711,6 +727,7 @@ static int parse_run_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (!strcmp(a, "--no-tree"))                { o->want_tree = 0; return 1; }
     if (!strcmp(a, "--same-doc"))               { o->same_doc = 1; return 1; }
     if (!strcmp(a, "--resume"))                 { o->resume = 1; return 1; }
+    if (!strcmp(a, "--phases") && *i + 1 < argc) { o->phases = atoi(argv[++*i]); return 1; }
     return 0;
 }
 
@@ -1237,6 +1254,170 @@ static void open_stage(render_opts_t *o, int w, int h)
     s_tick_base_ms = 0;
 }
 
+/* `--phases N`: parse, build, first draw, one patch and N 33 ms frames, each timed and a noinline
+ * symbol for callgrind; the flush is a no-op, a board's being DMA (rendercost). @req MEA-3 */
+static uint32_t s_ph_flushes;
+static uint64_t s_ph_px;
+
+static void flush_none(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
+{
+    (void) px;
+    s_ph_flushes++;
+    s_ph_px += (uint64_t) lv_area_get_size(area);
+    lv_display_flush_ready(disp);
+}
+
+static int64_t ph_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t) t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+static int ph_objs(lv_obj_t *o)
+{
+    int n = 1;
+    uint32_t k = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < k; i++) n += ph_objs(lv_obj_get_child(o, (int32_t) i));
+    return n;
+}
+
+static void ph_mem(const char *tag, int64_t ns)
+{
+    lv_mem_monitor_t m;
+    lv_mem_monitor(&m);
+    printf(",\"%s\":{\"ns\":%lld,\"pool_used\":%u,\"pool_max\":%u", tag, (long long) ns,
+           (unsigned) (m.total_size - m.free_size), (unsigned) m.max_used);
+#ifdef __WASMSIM__
+    cmp_heap_t h;
+    cmp_heap_read(&h);
+    size_t base = s_heap_at_mark.live;
+    printf(",\"heap_live\":%zu,\"heap_peak\":%zu", h.live > base ? h.live - base : 0,
+           h.peak > base ? h.peak - base : 0);
+#endif
+    printf("}");
+}
+
+static __attribute__((noinline)) void ph_draw(void)
+{
+    lv_refr_now(s_disp);
+}
+
+static __attribute__((noinline)) void ph_patch(const char *state, lumilang_report_t *rep)
+{
+    lumilang_patch_state(state, rep);
+}
+
+static int64_t s_ph_ms;
+
+/* One board-loop pass 33 ms on; its time, negative when it drew nothing. */
+static int64_t ph_frame(void)
+{
+    uint32_t was = s_ph_flushes;
+    s_ph_ms += 33;
+    host_clock_set_us(s_ph_ms * 1000);
+    int64_t t0 = ph_ns();
+    lv_timer_handler();
+    int64_t ns = ph_ns() - t0;
+    return s_ph_flushes != was ? ns : -ns - 1;
+}
+
+enum { PH_MAX = 600 };
+
+static int ph_cmp(const void *a, const void *b)
+{
+    int64_t x = *(const int64_t *) a, y = *(const int64_t *) b;
+    return (x > y) - (x < y);
+}
+
+/* `n` frames: how many drew, and the median, max and sum of all of them. */
+static void ph_frames_print(const char *tag, const int64_t *t, int n, uint64_t px)
+{
+    int64_t all[PH_MAX], drawn[PH_MAX], sum = 0, max = 0;
+    int drew = 0;
+    for (int i = 0; i < n; i++) {
+        int64_t ns = t[i] >= 0 ? t[i] : -t[i] - 1;
+        if (t[i] >= 0) drawn[drew++] = ns;
+        sum += ns;
+        max = ns > max ? ns : max;
+        all[i] = ns;
+    }
+    qsort(all, (size_t) n, sizeof all[0], ph_cmp);
+    qsort(drawn, (size_t) drew, sizeof drawn[0], ph_cmp);
+    printf(",\"%s\":{\"n\":%d,\"drew\":%d,\"px\":%llu,\"sum_ns\":%lld,\"med_ns\":%lld,"
+           "\"drew_med_ns\":%lld,\"max_ns\":%lld}",
+           tag, n, drew, (unsigned long long) px, (long long) sum, (long long) (n ? all[n / 2] : 0),
+           (long long) (drew ? drawn[drew / 2] : 0), (long long) max);
+}
+
+static volatile int s_ph_tag;
+
+static __attribute__((noinline)) void ph_intro(int64_t *t, int n)
+{
+    s_ph_tag = 1;   /* three bodies, or -Os folds them into one symbol */
+    for (int i = 0; i < n; i++) t[i] = ph_frame();
+}
+
+static __attribute__((noinline)) void ph_settle(int64_t *t, int n)
+{
+    s_ph_tag = 2;
+    for (int i = 0; i < n; i++) t[i] = ph_frame();
+}
+
+static __attribute__((noinline)) void ph_steady(int64_t *t, int n)
+{
+    s_ph_tag = 3;
+    for (int i = 0; i < n; i++) t[i] = ph_frame();
+}
+
+static int run_phases(const render_opts_t *o)
+{
+    static int64_t t[PH_MAX];
+    int n = o->phases < PH_MAX ? o->phases : PH_MAX;
+    lumilang_report_t rep = { 0 };
+    lv_display_set_flush_cb(s_disp, flush_none);
+    heap_mark();
+    int64_t t0 = ph_ns();
+    plug_doc_err_t why;
+    plug_doc_t *doc = ph_parse(o->doc_path, &why);
+    int64_t t1 = ph_ns();
+    if (!doc) { fprintf(stderr, "--phases: document refused (%s)\n", why.why); return 3; }
+    printf("@@PHASES {\"ok\":true");
+    ph_mem("parse", t1 - t0);
+    t0 = ph_ns();
+    esp_err_t err = ph_build(doc, o->state, &rep);
+    t1 = ph_ns();
+    if (err != ESP_OK) { printf(",\"err\":\"%s\"}\n", esp_err_to_name(err)); return 3; }
+    ph_mem("build", t1 - t0);
+    t0 = ph_ns();
+    ph_draw();
+    t1 = ph_ns();
+    ph_mem("draw", t1 - t0);
+    printf(",\"nodes\":%d,\"objs\":%d,\"draw_px\":%llu", rep.nodes, ph_objs(lv_screen_active()),
+           (unsigned long long) s_ph_px);
+    uint64_t px0 = s_ph_px;
+    ph_intro(t, 30);
+    ph_frames_print("intro", t, 30, s_ph_px - px0);
+    if (o->again_state) {
+        lv_obj_t *was = lv_screen_active();
+        t0 = ph_ns();
+        ph_patch(o->again_state, &rep);
+        t1 = ph_ns();
+        ph_mem("patch", t1 - t0);
+        printf(",\"patch_rebuilt\":%s", lv_screen_active() == was ? "false" : "true");
+        uint64_t px = s_ph_px;
+        ph_settle(t, 30);
+        ph_frames_print("settle", t, 30, s_ph_px - px);
+    }
+    uint64_t px = s_ph_px;
+    ph_steady(t, n);
+    ph_frames_print("steady", t, n, s_ph_px - px);
+    ph_mem("end", 0);
+    printf("}\n");
+    fflush(stdout);
+    return 0;
+}
+
 /* One geometry, from the boot of its display to the frame it writes.
  * `*done` says --bracket-ms has answered and nothing further is rendered. */
 /* UI-89: the host's globals before the first frame. */
@@ -1278,6 +1459,10 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
     h *= s_density;
 #endif
     open_stage(o, w, h);
+    if (o->phases > 0 && o->doc_path) {
+        *done = 1;
+        return run_phases(o);
+    }
 
     /* The screen object's identity is the honest answer, the same one
      * do_again() reads: lumilang_render() replaces it to rebuild and leaves it
