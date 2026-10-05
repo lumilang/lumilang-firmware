@@ -13,6 +13,7 @@ import fnmatch
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 CLASSES = ("prose", "register", "document", "lumilang", "firmware", "tooling", "submodule")
 GROUPS = ("lint", "host", "npm", "pack", "site", "lang", "doc", "theme", "schema", "bound", "reg", "ids",
@@ -161,6 +162,7 @@ def _cases():
         "document", {"doc", "site", "npm"}
     yield "a shared example script is lumilang code", ["lumilang/examples/check_examples.py"], "lumilang", \
         set(CLASS_GROUPS["lumilang"])
+    yield "a shared example helper is lumilang code", ["lumilang/examples/_common.py"], "lumilang", set(CLASS_GROUPS["lumilang"])
     yield "a skill's test script is tooling, not prose", [".claude/skills/merge-prs/test_mergeplan.py"], "tooling", \
         set(CLASS_GROUPS["tooling"])
     yield "lumilang code runs the host groups", ["lumilang/test_lumilang.py"], "lumilang", set(CLASS_GROUPS["lumilang"])
@@ -192,6 +194,19 @@ def _jobs_problems():
     return out
 
 
+def _examples_problems():
+    """CI-12: which examples a lumilang change regenerates on a pull request (check_examples.py decides)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lumilang" / "examples"))
+    import check_examples as ce
+    out = []
+    if ce.everything_moved(["lumilang/examples/_common.py", "lumilang/examples/pages/generate.py"]):
+        out.append("a shared example helper regenerates every example, not the representative ones and its own")
+    for p in ("lumilang/lib/ha/ha.json", "lumilang/theme.py", "lumilang-tools/packages/lumilangcheck/cli.js"):
+        if not ce.everything_moved([p]):
+            out.append("%s regenerates only the representative examples" % p)
+    return out
+
+
 def selftest():
     subs = {"lumilang-tools", "lumilang-ha"}
     bad = []
@@ -201,7 +216,7 @@ def selftest():
         print(("ok   " if ok else "FAIL ") + label)
         if not ok:
             bad.append("%s: got %s %s" % (label, sc["class"], sorted(sc["groups"])))
-    bad += _jobs_problems()
+    bad += _jobs_problems() + _examples_problems()
     print("\n".join("FAIL " + b for b in bad) or "ci_classes selftest: ok")
     return 1 if bad else 0
 

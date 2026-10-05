@@ -10,7 +10,8 @@ cibudget - hold CI to its time budget, its scope and its declared value.
   - a `run:` step is in neither the register nor the baseline (a new check must declare
     what it catches, evidence it ever did, its cost, an owner, a review date);
   - a declared check's evidence date or review has lapsed;
-  - a run step globs a growing set (lumilang/examples/* ...) without the shared example set (representative.json);
+  - a run step globs a growing set (lumilang/examples/* ...) without the shared example set (representative.json),
+    unless its `if:` holds it to the scheduled run;
   - a disabled step or "temporarily" carries no `until YYYY-MM-DD`, or the date has passed;
   - a baselined item is gone or fixed: the baseline must shrink with it (`record`).
 `measure` asks GitHub for the last N finished pull-request runs of build.yml, prints
@@ -83,11 +84,19 @@ def gate_findings(files):
     return out
 
 
+def scheduled_only(st):
+    """True when a step's `if:` requires the scheduled run: off the pull-request path (CI-24)."""
+    cond = str(st.get("if", ""))
+    return "||" not in cond and bool(re.search(r"github\.event_name\s*==\s*'schedule'", cond))
+
+
 def scope_hits(wf, reg):
     pats = [re.compile(p) for p in reg["budget"]["growing"]]
     sets = reg["budget"]["ci_set_files"]
     hits = []
     for key, st in run_steps(wf):
+        if scheduled_only(st):
+            continue
         text = st.get("run", "")
         if any(p.search(text) for p in pats) and not any(s in text for s in sets):
             hits.append(key)
@@ -359,6 +368,10 @@ def selftest_static():
         ("no owner", lambda w, r, b: r["checks"][0].update(owner=""), "declares no owner"),
         ("review stale", lambda w, r, b: r["checks"][0].update(reviewed="2026-01-01"), "reviewed"),
         ("glob", lambda w, r, b: (add_step(w, "g", "for f in lumilang/examples/*/x.json; do :; done"), b["undeclared"].append("a/g")), "growing set"),
+        ("glob, scheduled", lambda w, r, b: (add_step(w, "g", "x lumilang/examples/*"), b["undeclared"].append("a/g"),
+                                             w["jobs"]["a"]["steps"][-1].update({"if": "github.event_name == 'schedule'"})), 0),
+        ("glob, schedule or more", lambda w, r, b: (add_step(w, "g", "x lumilang/examples/*"), b["undeclared"].append("a/g"),
+                                                    w["jobs"]["a"]["steps"][-1].update({"if": "github.event_name == 'schedule' || x"})), "growing set"),
         ("glob via set", lambda w, r, b: (add_step(w, "g", "cat ci-set.txt lumilang/examples/*"), b["undeclared"].append("a/g")), 0),
         ("scope baseline fixed", lambda w, r, b: b["scope"].append("a/ok"), "fixed or gone"),
     ]
