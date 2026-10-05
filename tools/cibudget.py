@@ -281,12 +281,18 @@ def secs(x):
     return int((f(x["completed_at"]) - f(x["started_at"])).total_seconds())
 
 
+# Steps the runner reports for a job that did nothing: a `parallel:` block whose every step was skipped still
+# reports "Parallel group" a success, and a job with no CI-9 gate step whose every step skipped did no work either.
+BOOKKEEPING = ("Set up job", "Complete job", "Parallel group")
+
+
 def real_work(job):
-    """False when the job's CI-9 gate step ran and nothing after it did: it built nothing, so it is no sample."""
+    """False when no step after the job's CI-9 gate step (or after setup, in a job without one) ran: it built
+    nothing, so it is no sample."""
     names = [st["name"] for st in job.get("steps", [])]
-    gate = next((i for i, x in enumerate(names) if x.startswith(GATE_STEP)), None)
-    return gate is None or any(st.get("conclusion") in ("success", "failure")
-                               for st in job["steps"][gate + 1:] if st["name"] != "Complete job")
+    gate = next((i for i, x in enumerate(names) if x.startswith(GATE_STEP)), -1)
+    return any(st.get("conclusion") in ("success", "failure")
+               for st in job.get("steps", [])[gate + 1:] if st["name"] not in BOOKKEEPING)
 
 
 def measured(runs, n):
@@ -452,13 +458,16 @@ def selftest_stopgaps():
 
 
 def fake_job(name, secs_, heavy=False, gate=None):
-    """gate: None (no CI-9 gate step), "run", "idle" (run=false) or "failure" (logic or validate failed)."""
-    ok = {"name": "ok", "conclusion": "skipped" if gate in ("idle", "failure") else "success",
+    """gate: None (no CI-9 gate step), "run", "idle" (run=false), "failure" (logic or validate failed) or "skipped"
+    (no gate step, and every step skipped by its own `if:`)."""
+    ok = {"name": "ok", "conclusion": "skipped" if gate in ("idle", "failure", "skipped") else "success",
           "started_at": "2026-10-04T10:00:00Z", "completed_at": "2026-10-04T10:00:09Z"}
-    pre = [{"name": f"{GATE_STEP} (CI-9)", "conclusion": "failure" if gate == "failure" else "success"}] if gate else []
+    pre = [{"name": f"{GATE_STEP} (CI-9)", "conclusion": "failure" if gate == "failure" else "success"}] \
+        if gate in ("run", "idle", "failure") else []
     return {"name": name, "conclusion": "failure" if gate == "failure" else "success", "started_at": "2026-10-04T10:00:00Z",
             "completed_at": f"2026-10-04T10:{secs_ // 60:02d}:{secs_ % 60:02d}Z", "labels": ["heavy"] if heavy else [],
-            "steps": [{"name": "Set up job", "conclusion": "success"}, *pre, ok, {"name": "Complete job", "conclusion": "success"}]}
+            "steps": [{"name": "Set up job", "conclusion": "success"}, *pre, ok, {"name": "Parallel group", "conclusion": "success"},
+                      {"name": "Complete job", "conclusion": "success"}]}
 
 
 def selftest_measure():
@@ -489,6 +498,9 @@ def selftest_real_work():
     bad, med, t = measure_findings(wall, total, {}, REG, held, 3)
     assert not bad and not med and t is None, (bad, med, t)
     assert measured([[fake_job("j", 300, gate="run"), fake_job("k", 9, gate="idle")]], 1)[1] == []
+    # an all-skipped `parallel:` block still reports "Parallel group" a success; no gate step and nothing ran is idle too
+    assert measured([[fake_job("j", 8, gate="skipped")]] + real, 3)[0] == {"j": [300] * 3}
+    assert measured([[fake_job("j", 9)]], 1)[0] == {"j": [9]}
     base = dict(BASE, wall_s={"j": 300, "k": 500, "gone": 400, "thin": 400}, run_job_s=700)
     got = recorded(base, {"j": 100, "k": 600}, 900, {"j": [], "k": [], "thin": []}, 240, False)
     assert got == {"wall_s": {"thin": 400, "k": 500}, "run_job_s": 700}, got
