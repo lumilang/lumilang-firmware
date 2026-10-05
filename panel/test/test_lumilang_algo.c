@@ -505,6 +505,8 @@ static void pages_are_charged_the_dearest(void)
     lumilang_set_max_nodes(8);   /* the charge is 5 widgets, every page 10 */
     ok(lumilang_render_into(probe, doc, "{\"page\":0}", &rep) == ESP_OK, "under a ceiling of 8 the dearest page builds");
     ok(lumilang_render_into(probe, doc, "{}", &rep) == ESP_ERR_NO_MEM, "and every page, 10 widgets, is refused at the ceiling");
+    ok(lumilang_render(doc, "{\"page\":0}", &rep) == ESP_OK, "the retained document opens on its dearest page");
+    ok(lumilang_patch_state("{}", &rep) == ESP_ERR_NO_MEM, "and a state that shows every page refuses its rebuild too");
     lumilang_set_max_nodes(0);
     esp_log_level_set(NULL, ESP_LOG_WARN);
 }
