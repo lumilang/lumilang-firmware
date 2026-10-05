@@ -438,7 +438,7 @@ static void records_repaint_only_what_changed(void)
 /* Two instances of one component whose group reads its own param: one compile, a name resolved per scope. */
 static const char *DOC_TWO_DOTS =
     "{\"lumilang\":1,\"id\":\"t\",\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"components\":{\"dot\":{\"params\":"
-    "{\"x\":50},\"root\":{\"type\":\"shapes\",\"id\":\"g\",\"width\":100,\"height\":20,\"children\":[{\"type\":\"box\","
+    "{\"x\":50},\"root\":{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":20,\"children\":[{\"type\":\"box\","
     "\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x\"},\"y\":50}}]}}},\"root\":{\"type\":\"col\","
     "\"children\":[{\"type\":\"dot\",\"id\":\"a\",\"x\":20},{\"type\":\"dot\",\"id\":\"b\",\"x\":80}]}}";
 
@@ -468,7 +468,7 @@ static void each_instance_reads_its_own_param(void)
 /* Instances of one component whose boxes read the same text three times and another once. */
 static const char *DOC_TWIN_TEXTS =
     "{\"lumilang\":1,\"id\":\"t\",\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"components\":{\"dot\":{\"params\":"
-    "{\"x\":50},\"root\":{\"type\":\"shapes\",\"id\":\"g\",\"width\":100,\"height\":100,\"children\":["
+    "{\"x\":50},\"root\":{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
     "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x * 1\"},\"y\":{\"expr\":\"x * 1\"}}},"
     "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x * 1\"},\"y\":{\"expr\":\"100 - x\"}}}"
     "]}}},\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"dot\",\"id\":\"a\",\"x\":20},{\"type\":\"dot\",\"id\":\"b\",\"x\":80}]}}";
@@ -499,6 +499,88 @@ static void one_compile_per_text(void)
     else passed();
 }
 
+/* Two polygons whose corners read `k`: one at rows 10..20 that also reads the device key `t`, one at rows 80..90 hidden
+ * while `h` is 1. Seven coordinates read state; button `t1` writes the device key `u`, `t20` writes `t`. */
+static const char *DOC_PTS =
+    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
+    "{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[{\"expr\":\"k + t\"},10],[{\"expr\":\"k + t + 10\"},10],"
+    "[{\"expr\":\"k + t + 10\"},20],[{\"expr\":\"k + t\"},20]]},"
+    "{\"type\":\"polygon\",\"class\":\"p\",\"hidden\":{\"expr\":\"h == 1\"},\"points\":[[{\"expr\":\"k\"},80],"
+    "[{\"expr\":\"k + 10\"},80],[{\"expr\":\"k + 10\"},90]]}]},"
+    "{\"type\":\"box\",\"id\":\"t1\",\"width\":20,\"height\":20,\"on\":{\"tap\":{\"set\":{\"u\":1}}}},"
+    "{\"type\":\"box\",\"id\":\"t20\",\"width\":20,\"height\":20,\"on\":{\"tap\":{\"set\":{\"t\":20}}}}]}}";
+
+/* Whether one invalidated area covers the inside of the box x1..x2, y1..y2. */
+static bool one_covers_box(int32_t x1, int32_t y1, int32_t x2, int32_t y2)
+{
+    for (int k = 0; k < lvmock_inv_areas(); k++) {
+        const lv_area_t *a = lvmock_inv_area(k);
+        if (a->x1 <= x1 && a->x2 >= x2 && a->y1 <= y1 && a->y2 >= y2) return true;
+    }
+    return false;
+}
+
+/* What one patch to `state` cost: state keys looked up past the memo, and point coordinates evaluated. */
+static void patch_costs(const char *state, uint32_t *reads, uint32_t *evals, render_t *r)
+{
+    lumilang_report_t rep;
+    uint32_t r0, e0;
+    lumilang_eval_debug_counts(&r0, &e0);
+    lvmock_inv_reset();
+    *r = render(DOC_PTS, state, &rep);
+    lumilang_eval_debug_counts(reads, evals);
+    *reads -= r0;
+    *evals -= e0;
+}
+
+/* @req UI-84: a point expression reads a name once a pass through the memo, also while a device-written key is held,
+ * and a key the device writes after is read. */
+static void point_names_resolve_once_a_pass(void)
+{
+    uint32_t reads, evals;
+    render_t r;
+    if (!meter_laid_out(DOC_PTS, "{\"k\":10,\"h\":0}")) return;
+    patch_costs("{\"k\":30,\"h\":0}", &reads, &evals, &r);
+    start("seven coordinates reading `k` look `k` up once a patch, and the polygon moves");
+    if (rebuilt(&r) || evals != 7 || reads > 3 || !one_covers_box(31, 11, 39, 19))
+        broke("rebuilt %d, %u evaluation(s), %u state read(s), moved %d", rebuilt(&r), (unsigned) evals, (unsigned) reads,
+              one_covers_box(31, 11, 39, 19));
+    else passed();
+    lv_obj_t *t1 = by_id(lv_screen_active(), "t1"), *t20 = by_id(lv_screen_active(), "t20");
+    if (!t1 || !t20) { start("the buttons build"); broke("no t1 or t20"); return; }
+    lvmock_fire(t1, LV_EVENT_CLICKED);
+    patch_costs("{\"k\":50,\"h\":0}", &reads, &evals, &r);
+    start("with a device-written key held, still once a patch");
+    if (rebuilt(&r) || evals != 7 || reads > 3 || !one_covers_box(51, 11, 59, 19))
+        broke("rebuilt %d, %u evaluation(s), %u state read(s), moved %d", rebuilt(&r), (unsigned) evals, (unsigned) reads,
+              one_covers_box(51, 11, 59, 19));
+    else passed();
+    lvmock_inv_reset();
+    lvmock_fire(t20, LV_EVENT_CLICKED);
+    start("a device key written next, the polygon reads its value");
+    if (!one_covers_box(71, 11, 79, 19)) broke("%d area(s), none over 71..79", lvmock_inv_areas());
+    else passed();
+}
+
+/* @req UI-59: a hidden shape reads its `hidden` and nothing else; shown, it is read whole and drawn where it now is. */
+static void a_hidden_shape_reads_nothing_until_shown(void)
+{
+    uint32_t reads, evals;
+    render_t r;
+    if (!meter_laid_out(DOC_PTS, "{\"k\":10,\"h\":1}")) return;
+    patch_costs("{\"k\":30,\"h\":1}", &reads, &evals, &r);
+    start("hidden, its three coordinates are not evaluated");
+    if (rebuilt(&r) || evals != 4) broke("rebuilt %d, %u evaluation(s), want 4", rebuilt(&r), (unsigned) evals);
+    else passed();
+    patch_costs("{\"k\":40,\"h\":1}", &reads, &evals, &r);
+    patch_costs("{\"k\":40,\"h\":0}", &reads, &evals, &r);
+    start("shown, it is evaluated and invalidates where it now is");
+    if (rebuilt(&r) || evals != 7 || !one_covers_box(41, 81, 49, 89))
+        broke("rebuilt %d, %u evaluation(s), covered %d", rebuilt(&r), (unsigned) evals, one_covers_box(41, 81, 49, 89));
+    else passed();
+}
+
 int main(void)
 {
     lvmock_pool(LVMOCK_POOL_TOTAL, 256);
@@ -517,6 +599,8 @@ int main(void)
     a_replaced_document_gives_back_its_expressions();
     each_instance_reads_its_own_param();
     one_compile_per_text();
+    point_names_resolve_once_a_pass();
+    a_hidden_shape_reads_nothing_until_shown();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
