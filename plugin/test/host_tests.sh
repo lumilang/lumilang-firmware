@@ -105,6 +105,12 @@ $CC -o "$OUT/test_cap_keep_wasm" test_cap_keep_wasm.c \
     -I../host/shim -I../host/fakes -DCAP_KEEP_ID='"test-plugin"'
 run test_cap_keep_wasm
 
+# SEC-10: the identity capability, the real cap_ident.c over an in-memory key store.
+$CC -o "$OUT/test_cap_ident" test_cap_ident.c ../caps/cap_ident/cap_ident.c ../host/fakes/fake_cap_ident.c \
+    ../host/fakes/fake_cap_time.c ../caps/cap_time/cap_time.c ../host/fakes/fake_reset.c \
+    -I../caps/cap_ident/include -I../caps/cap_ident -I../caps/cap_time/include -I../host/shim -I../host/fakes
+run test_cap_ident
+
 # PLG-45: the `ssdp` capability, unfaked, against a real UDP responder on
 # loopback - a real reply's shape, a lossy responder recovered by retry, and
 # a responder answering every retry reported once, not three times.

@@ -19,6 +19,10 @@
     {
       "cap": "keep",
       "range": "^1.0"
+    },
+    {
+      "cap": "ident",
+      "range": "^1.0"
     }
   ],
   "uses": [

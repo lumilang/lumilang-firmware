@@ -1,0 +1,20 @@
+{
+  "capability": 1,
+  "name": "ident",
+  "version": "1.0.0",
+  "component": "cap_ident",
+  "header": "cap_ident.h",
+  "summary": "The panel's own P-256 identity: a key made on the panel, never returned, a certificate request, the issued certificate, and one hook that hands both to the TLS stack.",
+  "requires": [{ "cap": "time", "range": "^1.0" }],
+  "exposes": [
+    "cap_ident_state",
+    "cap_ident_state_name",
+    "cap_ident_make",
+    "cap_ident_csr",
+    "cap_ident_cert_set",
+    "cap_ident_reset",
+    "cap_ident_tls_acquire",
+    "cap_ident_tls_release"
+  ],
+  "note": "No wasm_header: a module cannot reach it (SEC-10). It owns NVS namespace `ident` and is the one capability besides `keep` that includes nvs.h. It makes no key and signs nothing without valid time."
+}

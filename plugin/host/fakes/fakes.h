@@ -60,6 +60,7 @@ void fake_https_reset(void);
 void fake_store_reset(void);
 void fake_plugins_reset(void);
 void fake_captime_reset(void);
+void fake_ident_reset(void);
 void fake_ssdp_reset(void);
 void fake_tls_reset(void);
 void fake_wasm_reset(void);
@@ -140,6 +141,17 @@ void fake_captime_answers(int64_t unix_seconds);   /* answered, at this instant 
 int  fake_captime_sync_count(void);
 void fake_captime_provide_zone(void);       /* a zone setter that records (1.1) */
 const char *fake_captime_zone(void);        /* the last zone it was given, "" for none */
+
+/* ----------------------------------------------- ident (the real capability,
+ * over an in-memory key store) */
+
+void fake_ident_set_sig(const uint8_t sig[64]);   /* what the next signatures are (r||s) */
+void fake_ident_keystore(bool on);                /* the key is never in RAM: no key DER to hand over */
+int  fake_ident_made(void);                       /* keys generated */
+int  fake_ident_wipes(void);
+const uint8_t *fake_ident_pub(void);
+bool fake_ident_holds(const void *needle, size_t n);   /* any stored byte run equals this */
+size_t fake_ident_issue(uint8_t *out, size_t cap);     /* a certificate for the current key */
 
 /* -------------------------------------------------------------------- tcp */
 
@@ -329,6 +341,9 @@ int  fake_mqtt_live_clients(void);            /* nonzero: a client leaked */
 const char *fake_mqtt_last_uri(void);         /* what the last client dialled */
 const char *fake_mqtt_last_username(void);    /* and as whom ("" if none) */
 const char *fake_mqtt_last_common_name(void); /* name it verifies ("" if none) */
+bool   fake_mqtt_last_had_password(void);
+size_t fake_mqtt_last_cert(const uint8_t **p); /* the client certificate it was given (DER), or 0 */
+size_t fake_mqtt_last_key(const uint8_t **p);  /* and the key */
 
 int  fake_mqtt_publish_count(void);
 const char *fake_mqtt_last_publish_topic(void);

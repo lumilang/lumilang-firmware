@@ -21,6 +21,7 @@ WEAK void fake_https_reset(void)   {}
 WEAK void fake_store_reset(void)   {}
 WEAK void fake_plugins_reset(void) {}
 WEAK void fake_captime_reset(void) {}
+WEAK void fake_ident_reset(void)   {}
 WEAK void fake_keep_reset(void)    {}
 WEAK void fake_ssdp_reset(void)    {}
 WEAK void fake_tls_reset(void)     {}
@@ -57,6 +58,7 @@ void fake_reset_all(void)
     fake_store_reset();
     fake_plugins_reset();
     fake_captime_reset();
+    fake_ident_reset();
     fake_keep_reset();
     fake_ssdp_reset();
     fake_tls_reset();

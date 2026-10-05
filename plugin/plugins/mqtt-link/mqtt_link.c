@@ -27,6 +27,7 @@
 #include "cap_tcp.h"
 #include "plug.h"
 
+#include "cap_ident.h"
 #include "cap_mqtt.h"
 #include "mqtt_link_keep.h"
 #include "esp_heap_caps.h"
@@ -755,6 +756,51 @@ static void snapshot_announce(void)
     }
 }
 
+/* The panel's certificate and key, lent by cap_ident while a client lives. @req SEC-10 */
+static bool s_mtls;
+
+static void lend_identity(void *ctx, const uint8_t *cert, size_t cl, const uint8_t *key, size_t kl)
+{
+    esp_mqtt_client_config_t *cfg = ctx;
+    cfg->credentials.authentication.certificate = (const char *) cert;
+    cfg->credentials.authentication.certificate_len = cl;
+    cfg->credentials.authentication.key = (const char *) key;
+    cfg->credentials.authentication.key_len = kl;
+}
+
+static void drop_identity(void)
+{
+    if (s_mtls) {
+        cap_ident_tls_release();
+        s_mtls = false;
+    }
+}
+
+/* The pinned CA and, for a certified panel, its certificate as the credential: no username, no password.
+ * ESP_ERR_NOT_FINISHED: no valid time yet, which wait_for_link() waits out. */
+static esp_err_t tls_credentials(esp_mqtt_client_config_t *cfg)
+{
+    cfg->broker.verification.certificate = broker_ca_pem_start;
+    /* The name the certificate must carry when the URI's host is an
+     * address it does not (a NodePort); verified, never skipped. */
+    cfg->broker.verification.common_name = s_cn[0] ? s_cn : NULL;
+    if (cap_ident_state() != CAP_IDENT_CERTIFIED) {
+        return ESP_OK;
+    }
+    esp_err_t a = cap_ident_tls_acquire(lend_identity, cfg);
+    if (a != ESP_OK) {
+        return a == ESP_ERR_INVALID_STATE ? ESP_ERR_NOT_FINISHED : a;
+    }
+    s_mtls = true;
+    if (!cfg->credentials.authentication.key) {
+        drop_identity();
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    cfg->credentials.username = NULL;
+    cfg->credentials.authentication.password = NULL;
+    return ESP_OK;
+}
+
 /* The client, built and started. Everything that needs an address is in here
  * rather than in init(), so the same code runs whether the link was there
  * when the plugin started or arrived later - see wait_for_link() below. */
@@ -820,15 +866,14 @@ static esp_err_t start_client(void)
         },
     };
 
-    if (strncmp(s_uri, "mqtts://", 8) == 0) {
-        cfg.broker.verification.certificate = broker_ca_pem_start;
-        /* The name the certificate must carry when the URI's host is an
-         * address it does not (a NodePort); verified, never skipped. */
-        cfg.broker.verification.common_name = s_cn[0] ? s_cn : NULL;
+    esp_err_t tls = strncmp(s_uri, "mqtts://", 8) == 0 ? tls_credentials(&cfg) : ESP_OK;
+    if (tls != ESP_OK) {
+        return tls;
     }
 
     s_client = esp_mqtt_client_init(&cfg);
     if (!s_client) {
+        drop_identity();
         return ESP_ERR_NO_MEM;
     }
     esp_err_t err = esp_mqtt_client_register_event(s_client, ESP_EVENT_ANY_ID,
@@ -840,6 +885,7 @@ static esp_err_t start_client(void)
          * that never started is not what a person retries). */
         esp_mqtt_client_destroy(s_client);
         s_client = NULL;
+        drop_identity();
         return err;
     }
     esp_err_t started = esp_mqtt_client_start(s_client);
@@ -850,6 +896,7 @@ static esp_err_t start_client(void)
     } else {
         esp_mqtt_client_destroy(s_client);
         s_client = NULL;
+        drop_identity();
     }
     return started;
 }
@@ -925,6 +972,10 @@ static bool wait_for_link(void)
         s_waiting = false;
         s_state = CAP_MQTT_REACHING;
         return false;
+    }
+    if (err == ESP_ERR_NOT_FINISHED) {
+        cap_control_link_set("mqtt waiting for the time");
+        return true;
     }
     s_start_retries++;
     if (s_start_retries < MQTT_LINK_START_RETRY_MAX) {
@@ -1119,6 +1170,7 @@ static void stop(void)
         }
         esp_mqtt_client_destroy(c);
     }
+    drop_identity();
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */
     pc_drop();
 }

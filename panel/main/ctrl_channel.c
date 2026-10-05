@@ -787,6 +787,9 @@ static void health_append(char *out, size_t n, size_t *at, const char *fmt, ...)
     }
 }
 
+/* The identity's state, never a secret; absent in an image without the capability. @req SEC-10 */
+__attribute__((weak)) const char *cap_ident_state_name(void);
+
 bool ctrl_health(char *out, size_t n)
 {
     lv_mem_monitor_t m;
@@ -860,6 +863,10 @@ bool ctrl_health(char *out, size_t n)
     plug_override_summary(ov, sizeof(ov));
     health_append(out, n, &at, ",\"plug_override\":\"%s\"", ov);
     at += crash_report_health(out + at, n - at);   /* @req DEV-21 */
+
+    if (cap_ident_state_name) {
+        health_append(out, n, &at, ",\"ident\":\"%s\"", cap_ident_state_name());
+    }
 
     /* fg: the id of the app in front, appended last by the rule above. @req DEV-18 */
     const plug_entry_t *fg = plug_active();

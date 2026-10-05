@@ -36,6 +36,10 @@ __attribute__((weak)) esp_err_t cap_keep_set_secret(const char *plugin,
                                                     const char *value);
 __attribute__((weak)) esp_err_t cap_keep_erase(const char *plugin, const char *key);
 
+/* cap_ident likewise. @req SEC-10 */
+__attribute__((weak)) const char *cap_ident_state_name(void);
+__attribute__((weak)) esp_err_t cap_ident_reset(void);
+
 static const char *TAG = "setup";
 
 #define SETUP_UART      UART_NUM_0
@@ -515,6 +519,22 @@ static void cmd_keep(char *args)
     }
 }
 
+/* `ident state|reset`: the identity's state, or erase its key (a new key is a new identity); never key bytes. @req SEC-10 */
+static void cmd_ident(char *args)
+{
+    if (!cap_ident_reset) {
+        emit("{\"t\":\"ident\",\"err\":\"this image has no ident capability\"}");
+    } else if (strcmp(args, "state") == 0) {
+        emit("{\"t\":\"ident\",\"state\":\"%s\"}", cap_ident_state_name());
+    } else if (strcmp(args, "reset") == 0) {
+        esp_err_t e = cap_ident_reset();
+        emit("{\"t\":\"ident\",\"reset\":%s,\"state\":\"%s\"}", e == ESP_OK ? "true" : "false",
+             cap_ident_state_name());
+    } else {
+        emit("{\"t\":\"err\",\"msg\":\"ident state|reset\"}");
+    }
+}
+
 /* Which set this panel follows, and how that is changed.
  *
  * The same door the pin map comes in through, for the same reason: the browser
@@ -606,6 +626,8 @@ static void cmd_help(char *args)
          "forget' erases it; 'wifi scan' lists the networks in reach\"}");
     emit("{\"t\":\"help\",\"cmd\":\"keep get|set|secret|erase <plugin> "
          "<key> [value]  a plugin's keep; a secret is never printed\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"ident state|reset   the cloud identity's "
+         "state; 'reset' erases its key, a new key is a new identity\"}");
     emit("{\"t\":\"help\",\"cmd\":\"follow [url]       which set this "
          "panel follows; 'follow default' returns to the compiled-in "
          "channel. Installing a plugin is following a different "
@@ -621,7 +643,7 @@ static const struct {
     void (*run)(char *args);
 } COMMANDS[] = {
     {"setup", cmd_setup},   {"id", cmd_id},         {"who", cmd_id},
-    {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep},
+    {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident},
     {"follow", cmd_follow}, {"restart", cmd_restart}, {"help", cmd_help},
     {"?", cmd_help},
 };

@@ -66,9 +66,10 @@ Current capabilities on `main`:
 |---|---|
 | `cap_control` | the device's control channel (verbs in/out) |
 | `cap_https` | HTTPS client requests |
-| `cap_keep` | keep-alive / liveness plumbing |
+| `cap_ident` | the panel's own P-256 key and certificate (SEC-10) |
+| `cap_keep` | a plugin's own small key/value memory across reboots |
 | `cap_ssdp` | SSDP discovery |
-| `cap_store` | persistent key/value storage |
+| `cap_store` | which manifest the panel follows |
 | `cap_tcp` | raw TCP |
 | `cap_time` | wall-clock/time source |
 | `cap_tls` | TLS session setup |

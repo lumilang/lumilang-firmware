@@ -113,6 +113,10 @@ typedef struct esp_mqtt_client_config_t {
         const char *client_id;
         struct {
             const char *password;
+            const char *certificate;
+            size_t      certificate_len;
+            const char *key;
+            size_t      key_len;
         } authentication;
     } credentials;
     struct {

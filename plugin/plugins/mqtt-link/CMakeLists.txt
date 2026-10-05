@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "mqtt_link.c"
     INCLUDE_DIRS "include"
-    REQUIRES plug cap_control cap_tcp cap_keep
+    REQUIRES plug cap_control cap_tcp cap_keep cap_ident
 )
 target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_KEEP_ID="mqtt-link")
 

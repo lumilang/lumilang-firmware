@@ -190,6 +190,10 @@ REPLACED = {
 }
 
 
+# A second owner of a replaced header: `ident` keeps its own NVS namespace, which `keep` cannot reach (SEC-10).
+ALSO_OWNS = {"nvs.h": {"ident"}}
+
+
 def manifests(pattern, where):
     return [(f.parent, json.loads(f.read_text())) for f in sorted(where.glob(pattern))]
 
@@ -425,7 +429,7 @@ def check_capability_only_headers(fail):
     for d, c in manifests("*/capability.json", CAPS):
         for src in sorted(d.glob("*.c")):
             for inc in INCLUDE.findall(src.read_text()):
-                if inc in REPLACED and c["name"] != REPLACED[inc]:
+                if inc in REPLACED and c["name"] != REPLACED[inc] and c["name"] not in ALSO_OWNS.get(inc, ()):
                     fail(f"{src.relative_to(ROOT)} includes {inc}, which "
                          f"belongs to the `{REPLACED[inc]}` capability. Two "
                          f"components writing one store is two quota "
@@ -487,6 +491,27 @@ def check_keep_grants(fail):
     print("credential reads: "
           + (", ".join(sorted(secret_readers)) + " (cap_keep_get_secret)"
              if secret_readers else "none"))
+
+
+def check_ident_never_leaks(fail):
+    """SEC-10: no header or function of `ident` returns private-key bytes, no module reaches it, nothing in it logs,
+    and its namespace is outside the `kp.` ones `keep` can open. The one way key bytes leave is the tls hook's callback."""
+    d = CAPS / "cap_ident"
+    cap = json.loads((d / "capability.json").read_text())
+    hdr = (d / "include" / cap["header"]).read_text()
+    code = re.sub(r"/\*.*?\*/", "", hdr, flags=re.S)
+    for m in re.finditer(r"\b(\w*(?:priv|secret|scalar|export|key_der|key_get)\w*)\s*\(", code, re.I):
+        fail(f"cap_ident.h declares {m.group(1)}: nothing in the identity capability's header may name the private key.")
+    if cap.get("wasm_header") or any("cap_ident" in p.read_text() for p in CAPS.glob("*/include/*_wasm.h")):
+        fail("cap_ident has a module-facing surface; a WebAssembly plugin must never reach the identity (SEC-10).")
+    for src in sorted(d.glob("*.[ch]")):
+        if re.search(r"ESP_LOG|printf|puts\(|fputs|ets_|esp_rom", strip_c(src.read_text())):
+            fail(f"{src.relative_to(ROOT)} writes to a log or console. The identity capability prints nothing.")
+    ns = re.search(r'#define\s+NS\s+"([^"]+)"', (d / "ident_backend_esp.c").read_text())
+    prefix = re.search(r'"(kp\.)', (CAPS / "cap_keep" / "cap_keep.c").read_text())
+    if not ns or not prefix or ns.group(1).startswith(prefix.group(1)) or ns.group(1) != "ident":
+        fail("cap_ident's NVS namespace must be `ident`, outside keep's `kp.` namespaces.")
+    print("ident: no key-returning function, no module surface, no log call, namespace outside keep's")
 
 
 def check_capability_surface(fail):
@@ -1104,6 +1129,7 @@ def main():
     check_capability_only_headers(fail)
     check_keep_grants(fail)
     check_capability_surface(fail)
+    check_ident_never_leaks(fail)
     check_host_fakes(fail)
     check_system_verbs(fail)
     check_platform_doubles(fail)
