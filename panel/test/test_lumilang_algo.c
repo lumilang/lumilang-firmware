@@ -426,6 +426,89 @@ static void what_a_grid_cell_is_charged(void)
  * scroller's default margin of one that is 17. Below it nothing moved, which
  * is the point of the min() and is why the first two cases here are the ones
  * this test has always made. @req UI-15 @req CAP-1 */
+/* `need_of()` for a document under `state`. */
+static size_t need_in(const char *doc, const char *state)
+{
+    lumilang_report_t rep;
+    size_t lo = 0, hi = 4u * 1024 * 1024;
+    esp_log_level_set(NULL, ESP_LOG_NONE);
+    lvmock_free_report(hi);
+    bool fits = lumilang_render_into(probe, doc, state, &rep) == ESP_OK;
+    while (fits && lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        lvmock_free_report(mid);
+        if (lumilang_render_into(probe, doc, state, &rep) == ESP_OK) hi = mid;
+        else lo = mid + 1;
+    }
+    lvmock_free_measured();
+    esp_log_level_set(NULL, ESP_LOG_WARN);
+    return fits ? lo - LUMILANG_POOL_RESERVE : (size_t) -1;
+}
+
+/* `n` pages on KEY `page`, page i a column of `spacers[i]` spacers shown on N `ns[i]` (NULL: i);
+ * `extra` is spliced into page 0. */
+static const char *pages_of(int n, const int *spacers, const int *ns, const char *extra)
+{
+    int at = snprintf(docbuf, sizeof(docbuf), "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[");
+    for (int i = 0; i < n; i++) {
+        at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at,
+                       "%s{\"type\":\"col\",%s\"hidden\":{\"expr\":\"page != %d\"},\"children\":[",
+                       i ? "," : "", i == 0 && extra ? extra : "", ns ? ns[i] : i);
+        for (int k = 0; k < spacers[i]; k++)
+            at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "%s{\"type\":\"spacer\"}", k ? "," : "");
+        at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "]}");
+    }
+    snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "]}}");
+    return docbuf;
+}
+
+/* #1445: pages one KEY shows one at a time are charged the dearest, not the sum; what cannot be shown
+ * exclusive keeps the sum; and a build that shows a second page anyway checks it against the live pool
+ * and is refused whole when it does not fit. @req CAP-1 */
+static void pages_are_charged_the_dearest(void)
+{
+    world(480, 320, 150, "rect");
+    const size_t base = LUMILANG_SCREEN_BYTES + 416, page = 416, sp = 384;
+    const int three[] = { 1, 3, 2 };
+
+    ok_eq((long) need_in(pages_of(3, three, NULL, NULL), "{\"page\":1}"), (long) (base + page + 3 * sp),
+          "three pages on one key are charged the dearest");
+    ok_eq((long) need_in(pages_of(3, three, NULL, NULL), "{\"page\":0}"), (long) (base + page + 3 * sp),
+          "whichever page the state shows");
+    const int same_n[] = { 0, 1, 0 };   /* the third page on N 0, as the first */
+    ok_eq((long) need_in(pages_of(3, three, same_n, NULL), "{\"page\":1}"), (long) (base + 3 * page + 6 * sp),
+          "two pages on one N show together, so the run keeps the sum");
+    ok_eq((long) need_in(pages_of(3, three, NULL, "\"when\":{\"compact\":{\"gap\":0}},"), "{\"page\":1}"),
+          (long) (base + (page + sp) + (page + 3 * sp)), "a page with a `when` is charged beside the dearest of the rest");
+
+    /* The issue's document: twelve pages of 21 widgets, 265 widgets summed against a 246 ceiling. */
+    int twelve[12];
+    for (int i = 0; i < 12; i++) twelve[i] = 20;
+    ok_eq((long) need_in(pages_of(12, twelve, NULL, NULL), "{\"page\":3}"), (long) (base + page + 20 * sp),
+          "twelve pages of 21 widgets are charged one, under the ceiling");
+
+    /* No `page`: every page shows. Admitted on the dearest page's charge, each further page is checked
+     * against the pool as it is then: at 512 B a widget, the first page (2,560 B with the root) leaves
+     * 2,440 of 5,000, short of the second's 800 + the reserve. */
+    const int dearest_first[] = { 3, 1, 2 };
+    const char *doc = pages_of(3, dearest_first, NULL, NULL);
+    lumilang_report_t rep;
+    esp_log_level_set(NULL, ESP_LOG_NONE);
+    lvmock_pool(5000, 512);
+    ok(lumilang_render_into(probe, doc, "{\"page\":0}", &rep) == ESP_OK, "the dearest page builds in its charge");
+    lvmock_pool(5000, 512);
+    ok(lumilang_render_into(probe, doc, "{}", &rep) == ESP_ERR_NO_MEM,
+       "with no page set every page shows, and the second, short of pool, refuses the build");
+    lvmock_pool(POOL_TOTAL, 256);
+    ok(lumilang_render_into(probe, doc, "{}", &rep) == ESP_OK, "with room, every page builds");
+    ok_eq(rep.nodes, 1 + 3 + 6, "all three pages and their spacers");
+    lumilang_set_max_nodes(8);   /* the charge is 5 widgets, every page 10 */
+    ok(lumilang_render_into(probe, doc, "{\"page\":0}", &rep) == ESP_OK, "under a ceiling of 8 the dearest page builds");
+    ok(lumilang_render_into(probe, doc, "{}", &rep) == ESP_ERR_NO_MEM, "and every page, 10 widgets, is refused at the ceiling");
+    lumilang_set_max_nodes(0);
+    esp_log_level_set(NULL, ESP_LOG_WARN);
+}
+
 static void what_a_list_is_charged(void)
 {
     world(480, 320, 150, "rect");
@@ -2141,6 +2224,7 @@ int main(void)
     what_a_label_s_text_is_charged();
     what_a_grid_cell_is_charged();
     what_a_list_is_charged();
+    pages_are_charged_the_dearest();
     what_the_measured_documents_are_charged();
     the_reserve_is_held_back();
     the_drag_threshold_is_millimetres();

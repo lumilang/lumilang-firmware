@@ -74,8 +74,8 @@ function call(inst, doc, tickMs, resume, state, same = resume) {
 /* -------------------------------------- N minutes, one instance, no crash */
 
 const FRAMES = 300, STEP_MS = 33;  // ~10s of simulated time per example
-/* Ambient motion on a page the opening screen does not show (the mixer's meter is page 2): unbuilt or off screen, it must not repaint. */
-const STILL_AT_OPEN = new Set(["pages", "pages_carousel", "pages_scroll", "pages_snap", "pages_overview", "pages_drill"]);
+/* Ambient motion on a page the opening screen does not show: unbuilt or off screen, it must not repaint. */
+const STILL_AT_OPEN = new Set(["pages", "pages_carousel", "pages_scroll", "pages_snap", "pages_overview", "pages_drill", "pages_sonos"]);
 for (const ex of docs) {
     const inst = await resident(module_, { env, files: new Map() });
     let ok = true, err = "";

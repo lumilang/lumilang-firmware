@@ -55,14 +55,20 @@ def render(exe, doc, size, *args, tree=False):
     return Path(f"/tmp/theme_live-{size}.rgb").read_bytes(), tags[-1]["report"] if tags else None, boxes
 
 
+def own_state(doc):
+    """`--state` with the document's own state: pages_sonos shows every page with none, and CAP-1 refuses that."""
+    state = doc.with_name(doc.name.replace(".lumi.json", ".state.json"))
+    return ["--state", state.read_text()] if state.exists() else []
+
+
 def check_live(exe):
     msg = json.dumps(HA_DARK)
     # over_budget/ documents are refused by design; pages/test_pages.mjs holds that refusal
     docs = sorted(d for d in ROOT.glob("lumilang/examples/**/*.lumi.json") if "over_budget" not in d.parts)
     for doc in docs:
         for size in SIZES:
-            live, rep, _ = render(exe, doc, size, "--again-theme-msg", msg)
-            fresh, _, _ = render(exe, doc, size, "--theme-msg", msg)
+            live, rep, _ = render(exe, doc, size, *own_state(doc), "--again-theme-msg", msg)
+            fresh, _, _ = render(exe, doc, size, *own_state(doc), "--theme-msg", msg)
             if live != fresh:
                 fail(f"{doc.name} {size}: re-themed on the glass is not the theme drawn from the start "
                      f"(rebuilt {rep['rebuilt']})")
