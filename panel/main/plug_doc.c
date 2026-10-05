@@ -108,7 +108,17 @@ static bool json(const plug_doc_t *doc, plug_sink_fn sink, void *ctx)
     return luminode_write(doc->doc, sink, ctx);
 }
 
-const plug_doc_ops_t plug_doc_luminode_ops = { begin, feed, end, free_doc, name, bytes, merge, json };
+/* A build without the renderer (tier 1's text documents) applies and stamps nothing; lumilang.c's are the real ones. */
+__attribute__((weak)) bool lumilang_stamp_admit(const struct luminode_doc *msg) { (void) msg; return true; }
+__attribute__((weak)) unsigned lumilang_stamp_emit(const char *from, char *origin) { (void) from; (void) origin; return 0; }
+
+static bool admit(const plug_doc_t *msg)
+{
+    return !msg || lumilang_stamp_admit(msg->doc);
+}
+
+const plug_doc_ops_t plug_doc_luminode_ops = { begin, feed, end, free_doc, name, bytes, merge, json, admit,
+                                            lumilang_stamp_emit };
 
 luminode_doc_t *plug_doc_unwrap(plug_doc_t *doc, uint64_t *fp, size_t *len)
 {

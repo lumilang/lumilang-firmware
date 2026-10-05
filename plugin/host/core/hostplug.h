@@ -120,6 +120,9 @@ void hp_glass_lost(void);
 /* ms since a person last touched the panel, as plug_front() reads it (default:
  * long ago). 0 is a sheet or modal up. */
 void hp_set_quiet_ms(uint32_t ms);
+/* PRO-7: what the core's stamp rule would answer, scripted. `admit` is asked the text of each received state or
+ * patch (NULL admits all); `emit_stamp` is the counter an emit reporting a key carries (0: none, origin 'p'). */
+void hp_stamp_script(bool (*admit)(const char *json), unsigned emit_stamp);
 
 /* A value out of the last state document, for tests that want the number
  * rather than the JSON around it. Returns NULL if the key is absent.

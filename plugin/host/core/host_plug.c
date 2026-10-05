@@ -173,8 +173,26 @@ static plug_doc_t *text_merge(const plug_doc_t *base, const plug_doc_t *over, bo
     return r ? text_end(r, err) : NULL;
 }
 
+static bool (*s_admit)(const char *json);
+static unsigned s_emit_stamp;
+
+void hp_stamp_script(bool (*admit)(const char *json), unsigned emit_stamp)
+{
+    s_admit = admit;
+    s_emit_stamp = emit_stamp;
+}
+
+static bool text_admit(const plug_doc_t *d) { return !s_admit || !d || s_admit(d->text); }
+
+static unsigned text_stamp_emit(const char *from, char *origin)
+{
+    if (!from || !s_emit_stamp) return 0;
+    *origin = 'p';
+    return s_emit_stamp;
+}
+
 static const plug_doc_ops_t s_text_ops = { text_begin, text_feed, text_end, text_free, text_name, text_bytes,
-                                           text_merge, text_json };
+                                           text_merge, text_json, text_admit, text_stamp_emit };
 
 /* A parsed view's text, taken from the core: tier 1's stand-in for a tree. */
 static char *parsed_text(void)

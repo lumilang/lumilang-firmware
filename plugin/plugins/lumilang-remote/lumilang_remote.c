@@ -198,6 +198,10 @@ static void box_state(plug_doc_t *doc, bool patch, size_t total)
 static void took_state_or_patch(plug_doc_t *doc, bool patch, size_t total)
 {
     plug_doc_err_t err;
+    if (doc && !plug_doc_admit(doc)) {   /* older than a shared key this panel holds: a late copy (PRO-7) */
+        plug_doc_free(doc);
+        return;
+    }
     if (!doc && !(doc = plug_doc_merge(NULL, NULL, false, &err))) refuse(patch ? "patch" : "state", err.why, 0);
     else box_state(doc, patch, total);
 }
@@ -667,6 +671,9 @@ static void emit(const char *verb, const char *from, const char *value)
     cap_control_json_safe(f, sizeof(f), from ? from : "");
     int n = snprintf(json, sizeof(json), "{\"doc\":\"%s\",\"v\":\"%s\"", s_id, v);
     if (value) n += snprintf(json + n, sizeof(json) - n, ",\"from\":\"%s\",\"value\":%s", f, value);
+    char origin = 0;
+    unsigned stamp = from ? plug_stamp_emit(from, &origin) : 0;   /* PRO-7: only a shared key's report */
+    if (stamp) n += snprintf(json + n, sizeof(json) - n, ",\"o\":\"%c\",\"n\":%u", origin, stamp);
     if (s_dropped) {
         n += snprintf(json + n, sizeof(json) - n, ",\"dropped\":%u", s_dropped);
     }

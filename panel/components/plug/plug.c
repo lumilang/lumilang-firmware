@@ -749,6 +749,16 @@ void plug_set_doc_ops(const plug_doc_ops_t *ops)
     s_doc_ops = ops;
 }
 
+bool plug_doc_admit(const plug_doc_t *msg)
+{
+    return !s_doc_ops || !s_doc_ops->admit || s_doc_ops->admit(msg);
+}
+
+unsigned plug_stamp_emit(const char *from, char *origin)
+{
+    return s_doc_ops && s_doc_ops->stamp_emit ? s_doc_ops->stamp_emit(from, origin) : 0;
+}
+
 plug_doc_reader_t *plug_doc_read_begin(void)
 {
     return s_doc_ops ? s_doc_ops->begin() : NULL;

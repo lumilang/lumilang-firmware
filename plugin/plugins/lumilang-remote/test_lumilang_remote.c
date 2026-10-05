@@ -452,6 +452,32 @@ static void setup_screens(void)
     hp_eq_str(hp_state_str("sys_id"), "host-test", "and names this panel under it");
 }
 
+static bool refuse_older(const char *json)
+{
+    return strstr(json, "\"~n\":3") == NULL;   /* a script standing in for the core's per-key record */
+}
+
+/* PRO-7: a message the core refuses never reaches the state, and a shared key's emit carries its stamp. */
+static void stamps(void)
+{
+    fake_mqtt_deliver(TOPIC("state"), "{\"n\":\"s\",\"page\":1}");
+    pass();
+    hp_stamp_script(refuse_older, 7);
+    fake_mqtt_deliver(TOPIC("patch"), "{\"page\":0,\"~o\":\"h\",\"~n\":3}");
+    pass();
+    hp_eq_str(hp_state_str("page"), "1", "a patch the stamp rule drops is not folded into the state");
+    fake_mqtt_deliver(TOPIC("patch"), "{\"page\":2,\"~o\":\"h\",\"~n\":4}");
+    pass();
+    hp_eq_str(hp_state_str("page"), "2", "and a newer one is");
+    const plug_entry_t *fr = plug_find("lumilang-remote");
+    fr->api->event_value("page.next", "page", 2);
+    hp_check(strstr(last(), "\"from\":\"page\",\"value\":2,\"o\":\"p\",\"n\":7") != NULL,
+             "a shared key's emit carries the panel's origin and counter");
+    hp_stamp_script(NULL, 0);
+    fr->api->event_value("page.next", "page", 2);
+    hp_check(strstr(last(), "\"o\":") == NULL, "any other emit carries neither");
+}
+
 int main(void)
 {
     fake_reset_all();
@@ -542,5 +568,8 @@ int main(void)
     pass();
     hp_check(strstr(hp_doc(), "remote.wait") != NULL, "a cleared retain brings the placeholder back");
     camera_frames();
+    fake_mqtt_deliver(TOPIC("doc"), PAGE);
+    pass();
+    stamps();
     return hp_done("lumilang-remote (plugin)");
 }

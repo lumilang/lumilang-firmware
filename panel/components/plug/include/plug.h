@@ -408,7 +408,14 @@ typedef struct {
     plug_doc_t        *(*merge)(const plug_doc_t *base, const plug_doc_t *over, bool keep_nulls,
                                 plug_doc_err_t *err);
     bool               (*json)(const plug_doc_t *doc, plug_sink_fn sink, void *ctx);
+    bool               (*admit)(const plug_doc_t *msg);                  /* NULL: everything is applied */
+    unsigned           (*stamp_emit)(const char *from, char *origin);    /* NULL: nothing is stamped */
 } plug_doc_ops_t;
+/* PRO-7, the stamp rule for a document's `shared` keys. Whether a received state or patch is to be applied (false: it
+ * names a shared key older than this panel holds; drop it); and the counter and origin an emit reporting `from`
+ * carries, 0 when `from` is no shared key. */
+bool     plug_doc_admit(const plug_doc_t *msg);
+unsigned plug_stamp_emit(const char *from, char *origin);
 void plug_set_doc_ops(const plug_doc_ops_t *ops);
 
 /* The panel's theme as a server sets it (lumilang/SPEC.md section 5): `msg`,
