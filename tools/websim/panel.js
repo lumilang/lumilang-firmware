@@ -1,6 +1,6 @@
 /* render.wasm as a panel: topics and payloads are mqtt_link.c's and lumilang_remote.c's. @req WEB-17
  * transport: connect({id, will, onConnect(), onMessage(dn/ leaf, text)}), publish(up/ leaf, text, {qos, retain}), close() */
-import { resident } from "./wasi.js";
+import { resident, iconsOf } from "./wasi.js";
 
 const LUMILANG_CAPS = ["drag","drag_zones","image","mdi","swipe_set","theme","tint_state","while"];  // tools/lumilangcaps.py write
 
@@ -25,8 +25,9 @@ function tagged(stdout, tag) {
     return out;
 }
 
-/* `onOutput(stdout)`: each renderer call's console text, for an embedder. @req WEB-22 */
-export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [], onOutput = null }) {
+/* `onOutput(stdout)`: each renderer call's console text, for an embedder. @req WEB-22
+ * `fetcher`: asked for the icons a document's `icons.provider` serves (wasi.js); the page's fetch when left out. */
+export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [], onOutput = null, fetcher }) {
     const { w, h, dpi, shape } = display;
     const announce = JSON.stringify({ v: 1, id, model: "wasm32", fw, lumilang: 1, remote: true,
         brightness: false, display: { w, h, dpi, shape, touch: true, color: "rgb565" },
@@ -35,6 +36,9 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     let inst = null, doc = null, shown = null, docId = "", state = null, cold = true;
     /* dn/lumilang/theme's text: the one the renderer took, and one it has not seen yet ("null" clears). @req UI-61 */
     let theme = null, nextTheme = null;
+    /* Each document's provider's icon store, and whether an icon arrived after the tree on the glass was built. @req UI-85 */
+    const iconsFor = new WeakMap();
+    let stale = false;
     const say = (leaf, body, how = LIVE) => transport.publish(leaf, JSON.stringify(body), how);
 
     /* JSON that `ok` accepts, or undefined after the refusal glass reports. */
@@ -62,6 +66,8 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         if (leaf === "lumilang/patch") return patchState(text);
         if (leaf === "lumilang/doc") {
             doc = text ? enc.encode(text) : null;   // into the live tree, as a board takes it: scroll survives (HA-2)
+            const icons = text && iconsOf(text, fetcher);
+            if (icons) iconsFor.set(doc, icons);
         } else if (leaf === "lumilang/state") {
             const v = parsed("state", text);
             if (v === undefined) return;
@@ -110,10 +116,10 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         }
     }
 
-    function command(ms, fresh, isNew) {
+    function command(ms, fresh, isNew, icons) {
         const args = ["--size", `${w}x${h}`, "--dpi", String(dpi), "--shape", shape, "--nav", "gesture",
             "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--fb", "--tick", String(Math.round(ms)),
-            "--doc", "/doc.lumi.json"];
+            "--doc", "/doc.lumi.json", ...(icons?.args ?? [])];
         if (state) args.push("--state", JSON.stringify(state));
         const sent = nextTheme ?? (fresh && theme);   // a new instance boots on the env theme
         if (sent) args.push("--theme-msg", sent);
@@ -134,9 +140,12 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             inst = await resident(module, { env });
             cold = true;
         }
-        const fresh = cold, isNew = doc !== shown;
+        cold ||= stale;   // lumilang_render() keeps the tree of an unchanged document: an icon that arrived draws cold
+        const fresh = cold, isNew = doc !== shown, icons = iconsFor.get(doc);
         if (fresh || isNew) inst.files.set("doc.lumi.json", doc);
-        inst.files.set("cmd", enc.encode(command(ms, fresh, isNew).join("\0")));
+        icons?.lend(inst.files);
+        inst.files.set("cmd", enc.encode(command(ms, fresh, isNew, icons).join("\0")));
+        stale = false;
         let out;
         try {
             out = inst.call();
@@ -145,6 +154,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             throw e;
         }
         cold = false;
+        icons?.want(out.stdout)?.then((any) => { stale ||= any; });
         onOutput?.(out.stdout);
         if (nextTheme) themed(out);
         if (isNew) report(out);   // a put-back document leaves the refusal standing

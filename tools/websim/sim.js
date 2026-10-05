@@ -9,7 +9,7 @@
  * layout question asked here is answered by the same code that answers it on
  * the panel, which is the only reason a browser simulator is worth having.
  */
-import { run } from "./wasi.js";
+import { run, iconsOf } from "./wasi.js";
 import { initThemePicker, showThemeReport, themeMessage } from "./theme_ui.js";
 
 const $ = (id) => document.getElementById(id);
@@ -153,11 +153,16 @@ async function render() {
     if (theme) args.push("--theme-msg", theme);
 
     const files = new Map([["doc.lumi.json", await bytesFor(doc)]]);
+    /* What the document's `icons.provider` has served so far; an icon this render lacks draws it again once it is here. @req UI-85 */
+    const icons = iconsOf(new TextDecoder().decode(files.get("doc.lumi.json")));
+    if (icons) args.push(...icons.args);
+    icons?.lend(files);
     const t0 = performance.now();
     let out;
     try {
         out = await run(module_, { args, files });
         if (mine !== generation) return;
+        icons?.want(out.stdout)?.then((any) => { if (any) render(); });   // a later render may lack the same icon and ask nothing
     } catch (e) {
         if (mine !== generation) return;
         say(`the renderer trapped: ${e.message}`, true);

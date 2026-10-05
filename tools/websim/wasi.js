@@ -17,9 +17,9 @@
  *   fd_prestat_dir_name fd_read fd_seek fd_write path_open proc_exit
  *
  * The filesystem is a Map of Uint8Arrays with one preopened directory, "/",
- * on fd 3. That is enough: a render reads exactly one file (the document) and
- * writes exactly one (the PNG). Fonts and the theme are linked into the
- * module, so there is nothing else on disk to find.
+ * on fd 3. That is enough: a render reads the document and the icons its
+ * provider served (`iconsOf()` below), and writes the PNG. Fonts and the theme
+ * are linked into the module, so there is nothing else on disk to find.
  *
  * A wasip1 *command* runs once - `_start` ends in `proc_exit` and the
  * instance's memory is spent - so `run()` instantiates the module for each
@@ -366,4 +366,74 @@ export async function resident(module, { env = [], files = new Map(), meter = nu
         },
     };
     return self;
+}
+
+/* ---------------------------------------------------------------- icons ---
+ * A browser host's icon store (lumilang/SPEC.md section 5): what a document's
+ * `icons.provider` served, kept for the page's life and lent to the module as
+ * the files under host_render.c's `--icons` directory. The module names what
+ * it lacked on @@ICON lines, and each name is fetched once. @req UI-85 */
+const ICON_NAME = /^[a-z0-9][a-z0-9:_.-]{0,63}$/;   // lumilang.schema.json's icon_name
+const ICON_PROVIDER = /^https?:\/\/[^\s]+\/$/;      // lumilangcheck's icons.js
+const ICON_BYTES = 12 + 48 * 48;                    // the largest A8 a store takes, header included
+const RETRY_MS = 4000, RETRY_MAX_MS = 300000;
+const providers = new Map();                        // provider -> its store
+const named = new Map();                            // document text -> its provider's store, or null
+
+function iconStore(provider, dir, fetcher) {
+    const got = new Map();      // name -> Uint8Array
+    const asked = new Map();    // name -> {again: when it may be asked once more, wait}
+    /* Whether it arrived. A 4xx, a redirect and a size no icon has stand; a network error is asked again, later. */
+    async function load(name, wait) {
+        let bytes = null;
+        try {
+            const r = await fetcher(`${provider}${name}.a8`, { redirect: "error", credentials: "omit" });
+            if (r.status >= 500) throw new Error(`HTTP ${r.status}`);
+            if (r.ok && !(Number(r.headers?.get("content-length")) > ICON_BYTES)) bytes = new Uint8Array(await r.arrayBuffer());
+        } catch {
+            asked.set(name, { again: Date.now() + wait, wait });
+            return false;
+        }
+        if (!bytes || bytes.length <= 12 || bytes.length > ICON_BYTES) return false;
+        got.set(name, bytes);
+        self.rev++;
+        return true;
+    }
+    const self = {
+        /* host_render.c's arguments for a document of this provider. */
+        args: ["--icons", `/${dir}`],
+        /* Grows with each icon that arrives: a tree built before then still shows its placeholder. */
+        rev: 0,
+        /* Every icon had so far, into an instance's (or a run's) files. */
+        lend(files) { for (const [name, bytes] of got) files.set(`${dir}/${name}.a8`, bytes); },
+        /* Fetches what `stdout` says the render lacked: null when nothing is asked for, else whether any arrived. */
+        want(stdout) {
+            if (!stdout.includes("@@ICON ")) return null;
+            const jobs = [];
+            for (const [, name] of stdout.matchAll(/^@@ICON \{"want":"([^"]*)"\}$/gm)) {
+                const was = asked.get(name);
+                if (got.has(name) || !ICON_NAME.test(name) || (was && Date.now() < was.again)) continue;
+                const wait = was ? Math.min(was.wait * 2, RETRY_MAX_MS) : RETRY_MS;
+                asked.set(name, { again: Infinity, wait });
+                jobs.push(load(name, wait));
+            }
+            return jobs.length ? Promise.all(jobs).then((all) => all.some(Boolean)) : null;
+        },
+    };
+    return self;
+}
+
+/** The icon store of the provider the document `text` names, or null when it names none.
+ * `fetcher` is asked for `<provider><name>.a8`; a provider's first document chooses it. */
+export function iconsOf(text, fetcher = (...a) => fetch(...a)) {
+    if (!text.includes('"provider"')) return null;
+    if (!named.has(text)) {
+        let url;
+        try { url = JSON.parse(text).icons?.provider; } catch { /* not a document: no icons */ }
+        if (typeof url !== "string" || !ICON_PROVIDER.test(url)) url = null;
+        if (url && !providers.has(url)) providers.set(url, iconStore(url, `icons/${providers.size}`, fetcher));
+        if (named.size >= 64) named.clear();
+        named.set(text, url ? providers.get(url) : null);
+    }
+    return named.get(text);
 }

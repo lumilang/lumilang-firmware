@@ -157,6 +157,12 @@ static int s_density = 1;
 #define DEV(v) (v)
 #endif
 
+/* --icons DIR: a name the compiled icons lack is DIR/<name>.a8; in a browser, the Map of what the
+ * document's `icons.provider` served (wasi.js). NULL: the compiled icons alone. */
+static const char *s_icons_dir;
+enum { ICON_SIDE_MAX = 48 };   /* a larger image is a picture (SPEC 5, `icon_store.max_icon`) */
+static lumilang_icon_store_t s_icons;   /* lumilang's RAM store under host_icon_get(): render_cli() fills it */
+
 static int s_partial;
 static int s_fb;           /* --fb: an RGBA panel, see flush_fb() */
 static int s_board_loop;   /* --board-loop: panel/main/main.c's cadence */
@@ -256,7 +262,7 @@ static void display_open(int w, int h, int dpi)
 #if LUMILANG_DENSITY
     lumilang_set_density(s_density);
 #endif
-    lumilang_icons_set(&icons_compiled);
+    lumilang_icons_set(&s_icons);
     lumilang_set_dpi(dpi);
     /* The one panel property that cannot be derived from the framebuffer, and
      * the reason the `round` size class was dead code: 466x466 is a round
@@ -378,6 +384,54 @@ static char *slurp_len(const char *path, long *len)
     return buf;
 }
 
+/* lumilang.schema.json's `icon_name`: nothing else names a file or is asked of a provider. */
+static bool icon_name_ok(const char *s, size_t n)
+{
+    if (!n || n > 64 || strchr(":_.-", s[0])) return false;
+    for (size_t i = 0; i < n; i++)
+        if (!s[i] || !strchr("abcdefghijklmnopqrstuvwxyz0123456789:_.-", s[i])) return false;
+    return true;
+}
+
+/* `path`'s image in lumilang's RAM store, PINNED so it goes with its last widget: the directory is the cache. */
+static const lv_image_dsc_t *icon_from_file(const char *path, size_t len, lumilang_icon_t *held)
+{
+    long bytes = 0;
+    char *file = slurp_len(path, &bytes);
+    if (!file) return NULL;
+    lumilang_icon_t put = lumilang_icons_ram.put_begin(path, len, (size_t) bytes, LUMILANG_ICON_PINNED);
+    bool whole = put && lumilang_icons_ram.put_write(put, (const uint8_t *) file, (size_t) bytes);
+    if (put && !whole) lumilang_icons_ram.put_abort(put);
+    free(file);
+    if (!whole || !lumilang_icons_ram.put_end(put)) return NULL;
+    const lv_image_dsc_t *pic = lumilang_icons_ram.get(path, len, held);
+    lumilang_icons_ram.release(put);
+    return pic;
+}
+
+/* The compiled icons, then --icons' directory; a name neither has is said, for the host to fetch. @req UI-85 */
+static const lv_image_dsc_t *host_icon_get(const char *name, size_t n, lumilang_icon_t *held)
+{
+    const lv_image_dsc_t *pic = icons_compiled.get(name, n, held);
+    if (pic || !s_icons_dir || !icon_name_ok(name, n)) return pic;
+    char path[512];
+    int len = snprintf(path, sizeof path, "%s/%.*s.a8", s_icons_dir, (int) n, name);
+    if (len < 0 || (size_t) len >= sizeof path) return NULL;
+    pic = lumilang_icons_ram.get(path, (size_t) len, held);
+    if (!pic) pic = icon_from_file(path, (size_t) len, held);
+    if (!pic) {
+        printf("@@ICON {\"want\":\"%.*s\"}\n", (int) n, name);
+        return NULL;
+    }
+    if (pic->header.cf == LV_COLOR_FORMAT_A8 && pic->header.w <= ICON_SIDE_MAX && pic->header.h <= ICON_SIDE_MAX)
+        return pic;
+    fprintf(stderr, "icon '%.*s' is %ux%u, format %u: not an A8 of at most %d px a side; placeholder\n", (int) n, name,
+            (unsigned) pic->header.w, (unsigned) pic->header.h, (unsigned) pic->header.cf, ICON_SIDE_MAX);
+    lumilang_icons_ram.release(*held);
+    *held = 0;
+    return NULL;
+}
+
 /* --scroll ID=PX: put a named scrolling container at an offset before the
  * screenshot is taken. A scrolling view has more than one visible state and
  * "what does the second screenful look like" is a question about the layout,
@@ -447,6 +501,8 @@ static void usage(void)
         "              [--emit VERB]...\n"
         "              [--tick MS] [--seed N]\n"
         "              [--state JSON] [--no-tree] [--doc FILE] [--scroll ID=PX]\n"
+        "              [--icons DIR]  (an icon the build lacks is DIR/<name>.a8;\n"
+        "                            one not there is named on an @@ICON line)\n"
         "              [--globals JSON] [--again-globals JSON]  (UI-89: the host's\n"
         "                            globals before the render; after it, set and\n"
         "                            applied as a panel's host does)\n"
@@ -752,6 +808,7 @@ static int parse_doc_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
     if (!strcmp(a, "--doc") && *i + 1 < argc) { o->doc_path = argv[++*i]; return 1; }
+    if (!strcmp(a, "--icons") && *i + 1 < argc) { s_icons_dir = argv[++*i]; return 1; }
     if (!strcmp(a, "--again")) { o->again = 1; return 1; }
     if (!strcmp(a, "--patch") && *i + 1 < argc) { o->patch = argv[++*i]; return 1; }
     if (!strcmp(a, "--again-patch") && *i + 1 < argc) { o->again_patch = argv[++*i]; return 1; }
@@ -1648,6 +1705,8 @@ static int render_cli(int argc, char **argv)
     s_partial = o.partial;
     s_board_loop = o.board_loop;
     s_fb = o.fb;
+    s_icons = lumilang_icons_ram;
+    s_icons.get = host_icon_get;
     engine_init();
     return render_all(&o);
 }
@@ -1680,6 +1739,7 @@ int lumilang_frame(void)
      * memory this same function just freed. */
     s_shape = "rect";
     s_nav = "gesture";
+    s_icons_dir = NULL;
 #if LUMILANG_DENSITY
     s_density = 1;   /* a call that omits --density is d=1, as a process is */
 #endif
