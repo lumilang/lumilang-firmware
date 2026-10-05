@@ -465,6 +465,40 @@ static void each_instance_reads_its_own_param(void)
     else passed();
 }
 
+/* Instances of one component whose boxes read the same text three times and another once. */
+static const char *DOC_TWIN_TEXTS =
+    "{\"lumilang\":1,\"id\":\"t\",\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"components\":{\"dot\":{\"params\":"
+    "{\"x\":50},\"root\":{\"type\":\"shapes\",\"id\":\"g\",\"width\":100,\"height\":100,\"children\":["
+    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x * 1\"},\"y\":{\"expr\":\"x * 1\"}}},"
+    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x * 1\"},\"y\":{\"expr\":\"100 - x\"}}}"
+    "]}}},\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"dot\",\"id\":\"a\",\"x\":20},{\"type\":\"dot\",\"id\":\"b\",\"x\":80}]}}";
+
+/* A text read by several template nodes, in several instances, is compiled once; a replaced document gives its
+ * compiles back. @req UI-58 @req DEV-22 */
+static void one_compile_per_text(void)
+{
+    lumilang_report_t rep;
+    int texts, nodes;
+    world();
+    render(DOC_TWIN_TEXTS, NULL, &rep);
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *a = by_id(lv_screen_active(), "a"), *b = by_id(lv_screen_active(), "b");
+    if (a) lvmock_fire_draw(a);
+    int drawn_a = lvmock_rect_draws();
+    if (b) lvmock_fire_draw(b);
+    int drawn_b = lvmock_rect_draws();
+    lumilang_scope_debug_compiles(&texts, &nodes);
+    start("four template nodes read two texts: two compiles, each instance draws both boxes");
+    if (texts != 2 || nodes != 4 || drawn_a != 2 || drawn_b != 2)
+        broke("%d compiles for %d nodes, a drew %d, b drew %d", texts, nodes, drawn_a, drawn_b);
+    else passed();
+    render("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &rep);
+    lumilang_scope_debug_compiles(&texts, &nodes);
+    start("a document with no expression, after it, holds no compile");
+    if (texts || nodes) broke("%d compiles, %d nodes left", texts, nodes);
+    else passed();
+}
+
 int main(void)
 {
     lvmock_pool(LVMOCK_POOL_TOTAL, 256);
@@ -482,6 +516,7 @@ int main(void)
     stated_defaults_draw_as_none();
     a_replaced_document_gives_back_its_expressions();
     each_instance_reads_its_own_param();
+    one_compile_per_text();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
