@@ -159,6 +159,17 @@ def render_argv(exe, doc, state, tick):
             "--state", json.dumps(state), "--tick", str(tick)]
 
 
+def ir_minus_flush(out, label):
+    """Ir in the callgrind file `out` minus host_render's flush_cb; exits if either is missing."""
+    total = re.search(r"^(?:summary|totals): (\d+)", out.read_text(), re.M)
+    ann = subprocess.run(["callgrind_annotate", "--inclusive=yes", "--threshold=100", str(out)],
+                         capture_output=True, text=True, check=True).stdout
+    flush = re.search(r"^\s*([\d,]+) .*host_render\.c:flush_cb \[", ann, re.M)
+    if not total or not flush:
+        sys.exit(f"{label}: no Ir total or no flush_cb in the profile - nothing was counted")
+    return int(total.group(1)) - int(flush.group(1).replace(",", ""))
+
+
 def ir(exe, doc, states, tick, again2, tmp, extra=()):
     """Counted Ir of one run: s0, s1 at 0 ms, s2 at `again2` ms if given, clock to `tick`,
     `extra` appended to render's argv (rotbench.py's --xform)."""
@@ -172,13 +183,7 @@ def ir(exe, doc, states, tick, again2, tmp, extra=()):
                          + argv, capture_output=True, text=True)
     if run.returncode != 0:
         sys.exit(f"render under callgrind failed ({run.returncode}): {run.stderr[-1500:]}")
-    total = re.search(r"^(?:summary|totals): (\d+)", out.read_text(), re.M)
-    ann = subprocess.run(["callgrind_annotate", "--inclusive=yes", "--threshold=100", str(out)],
-                         capture_output=True, text=True, check=True).stdout
-    flush = re.search(r"^\s*([\d,]+) .*host_render\.c:flush_cb \[", ann, re.M)
-    if not total or not flush:
-        sys.exit(f"{doc.name}: no Ir total or no flush_cb in the profile - nothing was counted")
-    return int(total.group(1)) - int(flush.group(1).replace(",", ""))
+    return ir_minus_flush(out, doc.name)
 
 
 def measure(exe, name, mhz):

@@ -656,6 +656,11 @@ typedef struct {
     int n_scrolls;
     const char *xforms[8];   /* rotbench only, native builds - see bench_arg() */
     int n_xforms, redraw;
+#ifndef __WASMSIM__
+    int gesture_drag;
+    const char *gesture;   /* --tap X,Y | --drag X,Y0,Y1,FRAMES[,SETTLE_MS] */
+    const char *sweep;     /* --sweep ID=FROM:TO:STEP[:MS] */
+#endif
     int touch_have, touch_x, touch_y, touch_down;
     int dpi, ticks, want_tree;
     int tick_ms;
@@ -812,10 +817,11 @@ static int parse_touch_arg(int argc, char **argv, int *i, render_opts_t *o)
     return 0;
 }
 
-/* ---- panel/test/lvglcmp/rotbench.py's two flags. The native harness
- * only: render.wasm (tools/wasmsim, which the docs site serves) is built with
- * __WASMSIM__ and gets the no-op stubs below, so no shipped build carries
- * them - and --resume, a wasm-only path, never meets them.
+/* ---- Bench flags: rotbench.py's --xform/--redraw, scroll.py's
+ * --sweep/--tap/--drag. The native harness only: render.wasm (tools/wasmsim,
+ * which the docs site serves) is built with __WASMSIM__ and gets the no-op
+ * stubs below, so no shipped build carries them - and --resume, a wasm-only
+ * path, never meets them.
  * --xform ID=KIND:MS[:SCALE%] has LVGL, not the document, turn every node
  * whose id starts ID for ever: the buffer arm beside a document that turns
  * the same shape by its points. --redraw counts what LVGL asked to flush. */
@@ -833,6 +839,13 @@ static void flush_counted(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     if (strcmp(argv[*i], "--redraw") == 0) return o->redraw = 1;
+    if ((strcmp(argv[*i], "--tap") == 0 || strcmp(argv[*i], "--drag") == 0) && *i + 1 < argc) {
+        o->gesture = argv[*i + 1];
+        o->gesture_drag = argv[*i][2] == 'd';
+        (*i)++;
+        return 1;
+    }
+    if (strcmp(argv[*i], "--sweep") == 0 && *i + 1 < argc) { o->sweep = argv[++*i]; return 1; }
     if (strcmp(argv[*i], "--xform") != 0 || *i + 1 >= argc) return 0;
     if (o->n_xforms == (int) (sizeof o->xforms / sizeof o->xforms[0])) return 0;
     o->xforms[o->n_xforms++] = argv[++*i];
@@ -910,6 +923,104 @@ static int xform_walk(lv_obj_t *node, const char *stem, const xform_kind_t *x, i
     return turned;
 }
 
+/* Board cadence: the refresh timer fires every 33 ms. */
+#define FRAME_MS_BENCH 33
+
+static uint32_t tree_nodes(lv_obj_t *o)
+{
+    uint32_t n = 1, k = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < k; i++) n += tree_nodes(lv_obj_get_child(o, (int32_t) i));
+    return n;
+}
+
+/* One scroll position and the frame after it; own symbol for callgrind --toggle-collect=sweep_step. */
+static void __attribute__((noinline)) sweep_step(lv_obj_t *node, int px, int ms)
+{
+    if (lv_obj_get_scroll_dir(node) == LV_DIR_HOR) lv_obj_scroll_to_x(node, DEV(px), ms ? LV_ANIM_ON : LV_ANIM_OFF);
+    else lv_obj_scroll_to_y(node, DEV(px), ms ? LV_ANIM_ON : LV_ANIM_OFF);
+    pump_clock_ms(esp_timer_get_time() / 1000 + (ms ? ms : FRAME_MS_BENCH));
+}
+
+/* --tap X,Y or --drag X,Y0,Y1,FRAMES[,SETTLE_MS] through the indev, in document px; own symbol for --toggle-collect=bench_gesture. */
+static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
+{
+    int x = 0, y0 = 0, y1 = 0, frames = 0, settle = 400;
+    int want = o->gesture_drag ? 4 : 2;
+    int got = sscanf(o->gesture, o->gesture_drag ? "%d,%d,%d,%d,%d" : "%d,%d", &x, &y0, &y1, &frames, &settle);
+    if (got < want) bench_die(2, "--tap wants X,Y and --drag X,Y0,Y1,FRAMES[,SETTLE_MS], got", o->gesture);
+    if (!o->gesture_drag) y1 = y0;
+    int64_t t = esp_timer_get_time() / 1000;
+    s_touch_x = DEV(x); s_touch_y = DEV(y0); s_touch_down = 1;
+    pump_clock_ms(t += 2 * FRAME_MS_BENCH);
+    for (int f = 1; f <= frames; f++) {
+        s_touch_y = DEV(y0 + (y1 - y0) * f / frames);
+        pump_clock_ms(t += FRAME_MS_BENCH);
+    }
+    s_touch_down = 0;
+    pump_clock_ms(t += settle);
+}
+
+typedef struct { uint32_t steps, moves, peak_nodes, peak_kids; } sweep_stat_t;
+
+/* Whether the virtual window differs from the last sample, which it becomes. */
+static int window_moved(const lumilang_virt_t *vt, int *first, int *n)
+{
+    int moved = vt && (vt->real_first != *first || vt->real_n != *n);
+    if (vt) { *first = vt->real_first; *n = vt->real_n; }
+    return moved;
+}
+
+/* STEP px a frame from FROM to TO, the tree and the virtual window sampled after each. */
+static void sweep_walk(lv_obj_t *node, int from, int to, int step, sweep_stat_t *st)
+{
+    const lumilang_virt_t *vt = lumilang_node_virt(node);
+    int last_first = vt ? vt->real_first : 0, last_n = vt ? vt->real_n : 0;
+    int dir = to >= from ? 1 : -1, px = from;
+    while ((to - px) * dir > 0) {
+        px += dir * step;
+        if ((to - px) * dir < 0) px = to;
+        sweep_step(node, px, 0);
+        st->steps++;
+        uint32_t n = tree_nodes(lv_screen_active()), kids = lv_obj_get_child_count(node);
+        if (n > st->peak_nodes) st->peak_nodes = n;
+        if (kids > st->peak_kids) st->peak_kids = kids;
+        st->moves += window_moved(vt, &last_first, &last_n);
+    }
+}
+
+/* --sweep ID=FROM:TO:STEP[:MS]: TO -1 is the end of the range, STEP 0 an eased scroll. Prints what was flushed, the tree and the pool. */
+static void bench_sweep(const render_opts_t *o)
+{
+    char id[64];
+    int from = 0, to = 0, step = 0, ms = 0;
+    const char *eq = strchr(o->sweep, '=');
+    if (!eq || (size_t) (eq - o->sweep) >= sizeof id || sscanf(eq + 1, "%d:%d:%d:%d", &from, &to, &step, &ms) < 3)
+        bench_die(2, "--sweep wants ID=FROM:TO:STEP[:MS], got", o->sweep);
+    snprintf(id, sizeof id, "%.*s", (int) (eq - o->sweep), o->sweep);
+    lv_obj_t *node = find_by_id(lv_screen_active(), id);
+    if (!node) bench_die(3, "no node with id", id);
+    sweep_step(node, from, 0);
+    if (to < 0) to = from + (int) (lv_obj_get_scroll_bottom(node) / DEV(1));
+    s_flushed_px = 0; s_flushes = 0;
+    if (!o->redraw) lv_display_set_flush_cb(s_disp, flush_counted);
+    sweep_stat_t st = { 0 };
+    if (step) {
+        sweep_walk(node, from, to, step, &st);
+    } else {   /* one eased scroll of MS ms */
+        sweep_step(node, to, ms > 0 ? ms : 600);
+        st.steps = (ms > 0 ? ms : 600) / FRAME_MS_BENCH;
+    }
+    lv_mem_monitor_t m;
+    lv_mem_monitor(&m);
+    uint32_t end_nodes = tree_nodes(lv_screen_active());
+    printf("@@SWEEP {\"steps\":%u,\"moves\":%u,\"px\":%llu,\"flushes\":%u,\"peak_nodes\":%u,\"peak_kids\":%u,"
+           "\"end_nodes\":%u,\"pool_used\":%u,\"pool_max_used\":%u,\"pool_total\":%u}\n",
+           st.steps, st.moves, (unsigned long long) s_flushed_px, (unsigned) s_flushes,
+           st.peak_nodes ? st.peak_nodes : end_nodes, st.peak_kids, end_nodes,
+           (unsigned) (m.total_size - m.free_size), (unsigned) m.max_used, (unsigned) m.total_size);
+    fflush(stdout);
+}
+
 static void bench_setup(const render_opts_t *o)
 {
     s_flushed_px = 0;
@@ -924,6 +1035,8 @@ static void bench_setup(const render_opts_t *o)
         if (xform_walk(lv_screen_active(), stem, xform_kind(kind), ms, pct) == 0)
             bench_die(3, "nothing has an id starting", stem);
     }
+    if (o->sweep) bench_sweep(o);
+    if (o->gesture) bench_gesture(o);
 }
 
 static void bench_report(const render_opts_t *o)

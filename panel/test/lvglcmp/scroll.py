@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""scroll.py - what scrolling a long list costs: a plain column, a lazy `each`, a realise-all `each`.
+
+    python3 panel/test/lvglcmp/scroll.py [case ...] [--rows 30] [--step 12] [--size 320x240] [--mhz 160] [--json]
+    python3 panel/test/lvglcmp/scroll.py --fling [case ...]      # one thrown drag, then the coast
+
+Cases, each the same rows drawn the same:
+  plain   a scrolling `col` with the rows as literal children - no `each`, built in full
+  lazy    an `each`, overscan 1 (today's LUMILANG_LAZY_MARGIN_ROWS)
+  lazy0   overscan 0 (negative control: a smaller window, so a smaller rebuild)
+  lazy8   overscan 8, the schema's largest (a 31-row window at most)
+  all     every row realised. NOT a document property: it needs the two-line lab edit in --all-patch
+          (margin >= 9 means 100000); without it this is lazy8 and the script says so.
+
+The render binary scrolls the list from 0 to the end, --step px per 33 ms frame (12 = 360 px/s, a
+slow drag; 40 = 1200 px/s), and callgrind counts Ir inside `sweep_step` (scroll_to plus the frames
+after it), so the first build is not in the figure. Build counts are virt_build_item's calls in that
+profile, window moves the frames on which the realised window changed; the host's flush_cb is subtracted. Flushed px are what LVGL asked the panel to repaint. --fling instead presses, drags and
+releases through the indev and counts the coast (`bench_gesture`).
+
+Host tier, x86-64, LVGL at the target's CONFIG_LV_* block, -O1: Ir are not Xtensa instructions.
+The share of --mhz assumes one instruction a cycle, the optimistic end (UI-34). Not glass.
+"""
+import argparse, json, re, subprocess, sys, tempfile
+from pathlib import Path
+
+from rate import ROOT, clock_faces_render_binary, ir_minus_flush
+
+FRAME_MS = 33
+ALL_PATCH = """# lab tree only, never committed: realise every row when overscan >= 9
+sed -i 's|    if (margin < 0) margin = 0;|&\\n    if (margin >= 9) return 100000;|' panel/main/lumilang_virt.inc
+sed -i 's|            : (\\*paged ? 0 : LUMILANG_LAZY_MARGIN_ROWS);|&\\n    if (*margin >= 9) *margin = 100000;|' panel/main/lumilang_build.inc
+touch panel/main/lumilang.c   # the harness does not track the .inc files"""
+
+
+def row(i, literal, ids):
+    """One list row. In an `each` it reads its item; literal it carries item i's values. `ids`: the button is named."""
+    def v(field, lit):
+        return lit if literal else {"$": "." + field}
+    cls = ["row", "lit" if i % 2 else "dim"] if literal else ["row", {"$": ".on", "eq": 1, "then": "lit", "else": "dim"}]
+    r = {"type": "button", "width": "fill", "height": "hug", "min_height": "7mm", "class": cls,
+         "on": {"tap": {"emit": v("verb", f"pick_{i}")}},
+         "children": [{"type": "row", "width": "fill", "align": "center", "gap": "2mm", "children": [
+             {"type": "label", "width": "fill", "text": v("name", f"Room {i}")},
+             {"type": "label", "class": "muted", "text": v("temp", f"{18 + i % 9}.5")}]}]}
+    if ids:
+        r["id"] = f"room_{i}" if literal else "room"
+    return r
+
+
+def doc(kind, rows, overscan=1, snap=False, ids=False):
+    """`ids`: name each row's button (an `each` numbers them from a 64-name arena, #187)."""
+    lst = {"type": "col", "id": "rooms", "width": "fill", "height": "fill", "gap": "2mm", "scroll": "y"}
+    if snap:
+        lst["scroll_snap"] = "child"
+    if kind == "plain":
+        lst["children"] = [row(i, True, ids) for i in range(rows)]
+    else:
+        lst["each"] = {"$": "rooms", "limit": rows, "overscan": overscan}
+        lst["children"] = [row(0, False, ids)]
+    return {"lumilang": 1, "id": f"scroll_{kind}",
+            "classes": {"row": {"background_color": "surface_1", "border_radius": "1mm", "padding": "1mm", "font": "body", "color": "fg"},
+                        "lit": {"background_color": "accent", "color": "bg"}, "dim": {"background_color": "surface_1", "color": "muted"},
+                        "muted": {"font": "label", "color": "muted"}},
+            "root": {"type": "col", "width": "fill", "height": "fill", "padding": "1mm", "gap": "2mm",
+                     "children": [{"type": "label", "text": {"$": "title"}}, lst]}}
+
+
+def state(rows):
+    return {"title": "Rooms", "rooms": [{"name": f"Room {i}", "temp": f"{18 + i % 9}.5", "on": i % 2, "verb": f"pick_{i}"}
+                                         for i in range(rows)]}
+
+
+CASES = {"plain": ("plain", 0), "lazy": ("each", 1), "lazy0": ("each", 0), "lazy8": ("each", 8), "all": ("each", 9)}
+
+
+def calls(txt, fn):
+    """Calls to `fn` in a callgrind profile, every call site summed; -1 when the compiler inlined it away."""
+    ids = set(re.findall(r"^c?fn=\((\d+)\) " + re.escape(fn) + r"$", txt, re.M))
+    if not ids:
+        return -1
+    return sum(int(m.group(2)) for m in re.finditer(r"^cfn=\((\d+)\)(?: .*)?\ncalls=(\d+)", txt, re.M) if m.group(1) in ids)
+
+
+def run(exe, size, docfile, st, mode, tmp, collect):
+    """One render of `docfile` in `st` with `mode` ([flag, value]); under callgrind collecting `collect`."""
+    out = Path(tmp) / "cg.out"
+    argv = [str(exe), "--size", size, "--dpi", "150", "--doc", str(docfile), "--state", json.dumps(st), "--tick", "200",
+            "--partial", "--board-loop", "--redraw", "--no-tree"] + mode
+    if collect:
+        argv = ["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}", f"--toggle-collect={collect}"] + argv
+    r = subprocess.run(argv, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"render failed ({r.returncode}): {r.stdout[-300:]} {r.stderr[-600:]}")
+    m = re.search(r"^@@SWEEP (\{.*\})$", r.stdout, re.M)
+    res = json.loads(m.group(1)) if m else {}
+    if collect:
+        txt = out.read_text()
+        res["ir"] = ir_minus_flush(out, "scroll")   # the host's RGB565 -> RGB888 copy is not a board's DMA
+        res["builds"] = calls(txt, "virt_build_item")
+    return res
+
+
+def measure(exe, name, rows, step, size, mhz, fling=False, span=-1):
+    kind, overscan = CASES[name]
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "doc.lumi.json"
+        f.write_text(json.dumps(doc(kind, rows, overscan)))
+        st = state(rows)
+        if fling:   # a 10-frame drag up the list at 40 px a frame, released, 1.5 s of coast
+            gutter = int(size.split("x")[0]) - 12   # right of the rows: a press on a row is lost at the first rebuild
+            go = ["--drag", f"{gutter},200,-400,10,1500"]
+            mode, collect, frames = ["--sweep", "rooms=0:0:12"] + go, "bench_gesture", (10 * FRAME_MS + 1500) // FRAME_MS
+        else:
+            mode, collect, frames = ["--sweep", f"rooms=0:{span}:{step}"], "sweep_step", None
+        res = run(exe, size, f, st, mode, tmp, collect)
+        base = {"ir": 0, "builds": 0} if fling else run(exe, size, f, st, ["--sweep", "rooms=0:0:12"], tmp, collect)
+    steps = frames or max(res["steps"], 1)
+    ir = res["ir"] - base["ir"]
+    ok = lambda k: res[k] - base[k] if res[k] >= 0 else -1
+    res.update(case=name, rows=rows, step_px=step, steps=steps, ir_total=ir, ir_per_step=ir // steps, builds=ok("builds"),
+               moves=res.get("moves"), pct_of_core=round(100 * (ir // steps) * (1000 / FRAME_MS) / (mhz * 1e6), 2))
+    return res
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("case", nargs="*", default=list(CASES))
+    ap.add_argument("--rows", type=int, default=30)
+    ap.add_argument("--step", type=int, default=12, help="px per 33 ms frame (12 = 360 px/s, a slow drag)")
+    ap.add_argument("--size", default="320x240")
+    ap.add_argument("--mhz", type=float, default=160.0)
+    ap.add_argument("--span", type=int, default=-1, help="scroll only this many px from the top (default: to the end)")
+    ap.add_argument("--fling", action="store_true", help="a thrown drag and its coast instead of the steady sweep")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--all-patch", action="store_true", help="print the lab edit the `all` case needs and exit")
+    a = ap.parse_args()
+    if a.all_patch:
+        print(ALL_PATCH)
+        return
+    exe = clock_faces_render_binary(ROOT, a.size)
+    for c in a.case:
+        r = measure(exe, c, a.rows, a.step, a.size, a.mhz, a.fling, a.span)
+        if c == "all" and r["builds"] > 0:
+            print("all: rows were rebuilt while scrolling, so the window is not every row - apply --all-patch first", file=sys.stderr)
+        print(json.dumps(r) if a.json else
+              f"{c:6} {r['rows']} rows, {r['steps']} frames: {r['ir_per_step']:,} Ir/frame "
+              f"({r['pct_of_core']}% of {a.mhz:.0f} MHz at 30 fps), total {r['ir_total']:,}, builds {r['builds']} "
+              f"in {r['moves']} window moves, peak nodes {r.get('peak_nodes')}, pool max {r.get('pool_max_used')} of "
+              f"{r.get('pool_total')}, {r.get('px', 0) // max(r['steps'], 1):,} px flushed/frame")
+
+
+if __name__ == "__main__":
+    main()
