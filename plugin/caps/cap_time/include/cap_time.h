@@ -107,6 +107,10 @@ size_t cap_time_format(char *out, size_t n, const char *fmt);
  * it should ever have to give on a panel with a network. */
 esp_err_t cap_time_sync(void);
 
+/* Set the panel's zone, a POSIX TZ rule (1.1, HA-40): applied at once and kept for the next boot.
+ * ESP_ERR_INVALID_ARG for anything else, ESP_ERR_INVALID_STATE with no clock registered. */
+esp_err_t cap_time_zone(const char *posix);
+
 /* --- what the application calls, once, at boot -------------------------- */
 
 /* Hand this capability the panel's clock.
@@ -128,3 +132,6 @@ void cap_time_provide(bool (*now)(time_t *),
                       bool (*asked)(void),
                       size_t (*format)(char *, size_t, const char *),
                       esp_err_t (*sync)(void));
+
+/* The zone setter behind cap_time_zone() (1.1). */
+void cap_time_provide_zone(esp_err_t (*zone)(const char *posix));

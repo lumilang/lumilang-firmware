@@ -83,3 +83,15 @@ esp_err_t cap_time_sync(void)
 {
     return s_sync ? s_sync() : ESP_ERR_INVALID_STATE;
 }
+
+static esp_err_t (*s_zone)(const char *);
+
+void cap_time_provide_zone(esp_err_t (*zone)(const char *posix))
+{
+    s_zone = zone;
+}
+
+esp_err_t cap_time_zone(const char *posix)
+{
+    return s_zone ? s_zone(posix) : ESP_ERR_INVALID_STATE;
+}

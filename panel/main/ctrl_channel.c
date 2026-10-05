@@ -23,6 +23,7 @@
 /* @req LAB-1 */
 #include "ctrl_channel.h"
 #include "crash_report.h"
+#include "panel_time.h"
 
 #include "app.h"
 #include "board.h"
@@ -840,6 +841,8 @@ bool ctrl_health(char *out, size_t n)
     panel_perf_t perf;
     panel_perf_read(&perf);
     size_t at = (size_t) wrote;
+    /* @req HA-40 - 1 once the clock is synced: what a document's g.time.valid reads. */
+    health_append(out, n, &at, ",\"time\":%d", panel_time_state() == PANEL_TIME_SYNCED);
     if (panel_ota_key()) {
         /* @req DEV-14 - otaflash pushes only an image signed by this key. */
         health_append(out, n, &at, ",\"ota_key\":\"%s\"", panel_ota_key());

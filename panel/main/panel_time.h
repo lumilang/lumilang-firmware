@@ -31,6 +31,7 @@
  */
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 #include <time.h>
 
 #include "esp_err.h"
@@ -69,6 +70,22 @@ time_t panel_time_clock(void);
  * `--:--` is drawn because this returned 0 and never because a caller did
  * arithmetic on a year. */
 size_t panel_time_format(char *out, size_t n, const char *fmt);
+
+#define PANEL_TIME_ZONE_MAX 64
+
+/* A POSIX TZ rule newlib's tzset() reads, of the characters one may hold: nothing a format string or a path takes. */
+static inline bool panel_time_zone_ok(const char *p)
+{
+    size_t n = p ? strlen(p) : 0;
+    if (n == 0 || n >= PANEL_TIME_ZONE_MAX) return false;
+    for (; *p; p++)
+        if (!strchr("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-,./:<>", *p)) return false;
+    return true;
+}
+
+/* The zone the clock converts in, a POSIX TZ rule from Home Assistant (HA-40), applied at once and kept in
+ * flash for the next boot. ESP_ERR_INVALID_ARG for anything else; any task. @req HA-40 */
+esp_err_t panel_time_zone(const char *posix);
 
 /* Hand this clock to the `time` capability, if this image was composed with
  * one. Called once from app_main; a no-op in an image without it. */

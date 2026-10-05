@@ -138,6 +138,8 @@ void fake_captime_provide_defaults(void);   /* registered, has not asked */
 void fake_captime_waiting(void);            /* asked, no answer */
 void fake_captime_answers(int64_t unix_seconds);   /* answered, at this instant */
 int  fake_captime_sync_count(void);
+void fake_captime_provide_zone(void);       /* a zone setter that records (1.1) */
+const char *fake_captime_zone(void);        /* the last zone it was given, "" for none */
 
 /* -------------------------------------------------------------------- tcp */
 

@@ -20,6 +20,10 @@
     {
       "cap": "https",
       "range": "^1.3"
+    },
+    {
+      "cap": "time",
+      "range": "^1.1"
     }
   ],
   "provides": [],
@@ -39,6 +43,10 @@
     {
       "header": "esp_timer.h",
       "why": "esp_timer_get_time() for a monotonic millisecond clock that paces camera fetches (PLG-95). It reads a counter and changes nothing."
+    },
+    {
+      "header": "cJSON.h",
+      "why": "IDF's JSON parser, for the two-member zone message on dn/config/time (HA-40). A parser is a library the build resolves, not a boundary."
     }
   ]
 }

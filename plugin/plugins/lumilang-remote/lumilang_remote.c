@@ -5,6 +5,7 @@
  *     dn/lumilang/state  retained, replaces      up/lumilang/report  retained outcome
  *     dn/lumilang/patch  live top-level merge    up/lumilang/theme   retained, what it did
  *     dn/lumilang/theme  retained, the theme (SPEC 5)
+ *     dn/config/time  retained, the zone: {"tz", "posix"} (HA-40)
  *
  * Each is parsed as its pieces arrive, no text held. @req CAP-6
  * mqtt-link's up/announce says `"remote":true` for a set with this (DEV-18).
@@ -19,6 +20,8 @@
 
 #include "cap_control.h"
 #include "cap_https.h"
+#include "cap_time.h"
+#include "cJSON.h"
 #include "cap_mqtt.h"
 #include "esp_timer.h"
 #include "plug.h"
@@ -687,14 +690,27 @@ static void event_value(const char *verb, const char *from, double value)
     emit(verb, from, num);
 }
 
+/* The zone Home Assistant publishes; the panel's own clock does the rest (HA-40). MQTT task. @req HA-40 */
+static void on_time(const char *leaf, char *msg, size_t n)
+{
+    (void) leaf; (void) n;
+    cJSON *j = msg ? cJSON_Parse(msg) : NULL;
+    const cJSON *posix = cJSON_GetObjectItem(j, "posix");
+    if (!cJSON_IsString(posix) || cap_time_zone(posix->valuestring) != ESP_OK) refuse("time", "zone", n);
+    cJSON_Delete(j);
+    free(msg);
+}
+
 static esp_err_t init(void)
 {
     bool ok = cap_mqtt_subscribe_pieces("lumilang/doc", SIZE_MAX, on_doc) &&
               cap_mqtt_subscribe_pieces("lumilang/state", SIZE_MAX, on_state) &&
               cap_mqtt_subscribe_pieces("lumilang/patch", SIZE_MAX, on_state) &&
-              cap_mqtt_subscribe_pieces("lumilang/theme", SIZE_MAX, on_theme);
+              cap_mqtt_subscribe_pieces("lumilang/theme", SIZE_MAX, on_theme) &&
+              cap_mqtt_subscribe("config/time", 256, on_time);
     plug_watch(watch);
     if (!ok) {
+        cap_mqtt_unsubscribe(on_time);
         cap_mqtt_unsubscribe_pieces(on_doc);
         cap_mqtt_unsubscribe_pieces(on_state);
         cap_mqtt_unsubscribe_pieces(on_theme);

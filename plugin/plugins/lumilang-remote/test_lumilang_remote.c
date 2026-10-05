@@ -409,6 +409,19 @@ static void theme(void)
     hp_check(said && strstr(said, "no theme here"), "an image with no theme says so");
 }
 
+/* The zone Home Assistant publishes reaches the panel's clock; a message without one is refused. @req HA-40 */
+static void time_zone(void)
+{
+    fake_captime_provide_zone();
+    fake_mqtt_deliver("disp/host-test/dn/config/time", "{\"tz\":\"Europe/Berlin\",\"posix\":\"CET-1CEST,M3.5.0,M10.5.0/3\"}");
+    pass();
+    hp_eq_str(fake_captime_zone(), "CET-1CEST,M3.5.0,M10.5.0/3", "the zone's POSIX rule reaches the clock");
+    fake_mqtt_deliver("disp/host-test/dn/config/time", "{\"tz\":\"Europe/Berlin\"}");
+    pass();
+    hp_check(strstr(last(), "\"what\":\"time\",\"why\":\"zone\"") != NULL, "a zone message with no rule is refused (was: %s)", last());
+    hp_eq_str(fake_captime_zone(), "CET-1CEST,M3.5.0,M10.5.0/3", "and the zone stays");
+}
+
 /* The placeholder is the setup screen: one layout, its words following the
  * link. @req WEB-16 */
 static void setup_is(const char *icon, const char *title, const char *detail_has, const char *what)
@@ -492,6 +505,7 @@ int main(void)
 
     pieces();
     theme();
+    time_zone();
     refusals_free_everything();
     state_refusals_free_everything();
 

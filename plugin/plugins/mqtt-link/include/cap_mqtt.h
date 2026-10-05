@@ -23,7 +23,7 @@ typedef void (*cap_mqtt_msg_fn)(const char *leaf, char *msg, size_t n);
 
 /* The longest leaf, and how many subscriptions the connection carries. */
 #define CAP_MQTT_LEAF_MAX 24
-#define CAP_MQTT_SUBS_MAX 4
+#define CAP_MQTT_SUBS_MAX 5
 
 /* Subscribe `fn` to `disp/<id>/dn/<leaf>` at QoS 1, bounding a message at
  * `max` bytes. False for a leaf too long or a full table. */

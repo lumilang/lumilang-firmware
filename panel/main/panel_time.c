@@ -68,15 +68,15 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
+#include "nvs.h"
 
 #include "panel_time.h"
 
 static const char *TAG = "panel.time";
 
-/* Central European time with the EU's daylight rule, as ui_clock.c set it.
- * A panel that could be anywhere wants this from its configuration and not
- * from a #define; that is a separate change and it is not this one. */
+/* Until Home Assistant names the zone (HA-40): Central European time with the EU's daylight rule. */
 #define PANEL_TZ  "CET-1CEST,M3.5.0,M10.5.0/3"
+#define PANEL_TZ_NS "time"
 
 #define PANEL_NTP "pool.ntp.org"
 
@@ -103,7 +103,14 @@ esp_err_t panel_time_sync(void)
 
     /* The zone first, so that a reply landing between these two lines is
      * converted with the rule already in place. */
-    setenv("TZ", PANEL_TZ, 1);
+    char tz[PANEL_TIME_ZONE_MAX] = PANEL_TZ;
+    nvs_handle_t h;
+    size_t n = sizeof tz;
+    if (nvs_open(PANEL_TZ_NS, NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_get_str(h, "posix", tz, &n) != ESP_OK) strcpy(tz, PANEL_TZ);
+        nvs_close(h);
+    }
+    setenv("TZ", tz, 1);
     tzset();
 
     esp_err_t err = esp_netif_init();
@@ -129,6 +136,27 @@ esp_err_t panel_time_sync(void)
 
     s_asked = true;
     ESP_LOGI(TAG, "asking %s what time it is", PANEL_NTP);
+    return ESP_OK;
+}
+
+esp_err_t panel_time_zone(const char *posix)
+{
+    if (!panel_time_zone_ok(posix)) {
+        ESP_LOGW(TAG, "zone refused: not a POSIX TZ rule of under %d bytes", PANEL_TIME_ZONE_MAX);
+        return ESP_ERR_INVALID_ARG;
+    }
+    const char *now = getenv("TZ");
+    if (now && !strcmp(now, posix)) return ESP_OK;
+    setenv("TZ", posix, 1);
+    tzset();
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(PANEL_TZ_NS, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_set_str(h, "posix", posix);
+        if (err == ESP_OK) err = nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGI(TAG, "zone %s%s", posix, err == ESP_OK ? "" : " (not kept: flash refused it)");
     return ESP_OK;
 }
 
@@ -195,10 +223,13 @@ __attribute__((weak)) void cap_time_provide(
     size_t (*format)(char *, size_t, const char *),
     esp_err_t (*sync)(void));
 
+__attribute__((weak)) void cap_time_provide_zone(esp_err_t (*zone)(const char *posix));
+
 void panel_time_publish(void)
 {
     if (cap_time_provide) {
         cap_time_provide(panel_time_now, panel_time_asked,
                          panel_time_format, panel_time_sync);
     }
+    if (cap_time_provide_zone) cap_time_provide_zone(panel_time_zone);
 }

@@ -123,3 +123,24 @@ int fake_captime_sync_count(void)
 {
     return s_syncs;
 }
+
+/* The zone setter behind cap_time_zone() (1.1): records what the panel was told. */
+static char s_zone[64];
+
+static esp_err_t p_zone(const char *posix)
+{
+    if (!posix || strlen(posix) >= sizeof s_zone) return ESP_ERR_INVALID_ARG;
+    strcpy(s_zone, posix);
+    return ESP_OK;
+}
+
+void fake_captime_provide_zone(void)
+{
+    s_zone[0] = '\0';
+    cap_time_provide_zone(p_zone);
+}
+
+const char *fake_captime_zone(void)
+{
+    return s_zone;
+}
