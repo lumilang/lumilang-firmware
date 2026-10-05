@@ -73,7 +73,8 @@ SCAN_DIRS = ["panel/main", "panel", "plugin",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
              "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android",
              "benchmarks", "k8s/ci-runners", "k8s/home-assistant", "docs",
-             ".githooks", "lumilang-tools", ".github/actions", "lumilang-ha"]
+             ".githooks", "lumilang-tools", ".github/actions", "lumilang-ha",
+             "lumilang-fleet-api"]
 # Each root and extension holds code, not prose about it (a hook, skill, manifest, benchmark
 # record, lumilang_*.inc, sdkconfig fragment): a marker outside the scan reads as traced and counts nothing.
 # In .md only an HTML comment is a marker (MD_MARKER); prose there names ids freely (#436).
@@ -156,7 +157,9 @@ RELEASES = ("blocks", "reconsider")
 # implied by an empty field, because binding everything is a claim.
 ALL = "all"
 
-MARK_ONE = re.compile(r"@req\s+([A-Z]+-?\d*)\s*(?:\*/|-->|$|#)")
+# One marker may chain ids (`@req A @req B */`); each id traces.
+MARK_ONE = re.compile(r"((?:@req\s+[A-Z]+-?\d*\s*)+)(?:\*/|-->|$|#)")
+MARK_ID = re.compile(r"@req\s+([A-Z]+-?\d*)")
 MD_MARKER = re.compile(r"<!--\s*@req\b")
 MARK_BEGIN = re.compile(r"@req\s+([A-Z]+-?\d*)\s+begin")
 MARK_END = re.compile(r"@req\s+end")
@@ -737,7 +740,7 @@ def file_markers(f):
             # Skip stacked @req lines, or `impact` quotes another requirement's marker as this one's code.
             ctx = next((l.strip() for l in lines[n:n + 5]
                         if l.strip() and "@req" not in l), "")
-            out.append((mo.group(1), n, "point", ctx[:64]))
+            out.extend((rid, n, "point", ctx[:64]) for rid in MARK_ID.findall(mo.group(1)))
     if open_at:
         print(f"warning: unterminated @req {open_at[0]} region in "
               f"{f}:{open_at[1]}", file=sys.stderr)

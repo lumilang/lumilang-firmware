@@ -439,6 +439,9 @@ def test_scan_reaches_config_and_markdown():
     ok(found["sdkconfig.defaults.esp32s3"] == [("T-2", 1, "point")], f"sdkconfig: {found}")
     ok(found["README.md"] == [("T-3", 2, "point"), ("T-5", 4, "region")],
        f"md: comment markers only, prose ignored: {found}")
+    (d / "chain.ts").write_text(f"/* two ids. {m} T-6 {m} T-7 */\n")
+    ok([x[0] for x in reqtrace.file_markers(d / "chain.ts")] == ["T-6", "T-7"],
+       "every id of a chained marker traces, not only the last")
 
 
 def main():
