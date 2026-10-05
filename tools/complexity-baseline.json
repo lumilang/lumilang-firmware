@@ -296,10 +296,6 @@
    19,
    73
   ],
-  "plugin/host/harness.py::cmd_render": [
-   17,
-   76
-  ],
   "plugin/host/harness.py::cmd_test": [
    16,
    62
