@@ -46,7 +46,8 @@ CLASS_GROUPS = {
     "tooling": ("lint", "host", "reg", "bound", "cidog"), "submodule": ("sub",),
 }
 # Every check here that imports or reads a pointer's tree; its own suites run in its own repository.
-POINTER_GROUPS = {"lumilang-tools": ("npm", "pack", "doc", "theme", "lang", "schema", "site", "reg")}
+POINTER_GROUPS = {"lumilang-tools": ("npm", "pack", "doc", "theme", "lang", "schema", "site", "reg"),
+                  "lumilang-ha": ("reg",)}
 # A tooling path that only one check reads, or one more check reads.
 TOOLING_ONLY = (("tools/*-baseline.json", ("lint",)), ("tools/copy-baseline.txt", ("lint",)))
 TOOLING_PLUS = (
@@ -170,7 +171,8 @@ def _cases():
     yield "a lab script runs the lab tests", ["k8s/esp32-lab/bin/labctl"], "tooling", \
         set(CLASS_GROUPS["tooling"]) | {"lab", "cidog"}
     yield "a baseline runs the ratchet it feeds", ["tools/copy-baseline.txt"], "tooling", {"lint"}
-    yield "the HA pointer runs the pin check alone", ["lumilang-ha"], "submodule", {"sub"}
+    yield "the HA pointer runs the pin check and the trace of its markers", ["lumilang-ha"], "submodule", \
+        {"sub", "reg"}
     yield "the lumilang-tools pointer adds every check here that reads its packages", ["lumilang-tools"], "submodule", \
         {"sub", "npm", "pack", "doc", "theme", "lang", "schema", "site", "reg"}
     yield "two classes are the union", ["research/a.md", "requirements/CI-9.md"], "prose+register", {"reg", "ids"}
@@ -192,6 +194,17 @@ def _jobs_problems():
     if scope(["requirements.yml"], costs_changed=True)["class"] != "firmware":
         out.append("a costs: change is firmware")
     return out
+
+
+def _workflow_problems():
+    """#1619: a lumilang-tools pin bump runs lumilanggen's staleness check in a cheap job; os-e2e skips it."""
+    import yaml
+    jobs = yaml.safe_load((Path(__file__).resolve().parent.parent / ".github/workflows/build.yml").read_text())["jobs"]
+    ifs = [str(s.get("if", "")) for j in ("logic", "validate") for s in jobs[j]["steps"]
+           if "tools/lumilanggen.py --check" in str(s.get("run", ""))]
+    if not any("g_%s " % g in i for i in ifs for g in path_class("lumilang-tools", {"lumilang-tools"})[1]):
+        return ["a lumilang-tools pointer runs lumilanggen --check in no logic or validate step"]
+    return []
 
 
 def _examples_problems():
@@ -216,7 +229,7 @@ def selftest():
         print(("ok   " if ok else "FAIL ") + label)
         if not ok:
             bad.append("%s: got %s %s" % (label, sc["class"], sorted(sc["groups"])))
-    bad += _jobs_problems() + _examples_problems()
+    bad += _jobs_problems() + _workflow_problems() + _examples_problems()
     print("\n".join("FAIL " + b for b in bad) or "ci_classes selftest: ok")
     return 1 if bad else 0
 
