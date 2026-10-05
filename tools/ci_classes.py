@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""ci_classes.py - what kind of change a diff is, and the checks that kind needs. @req CI-9
+
+ci_changes.py TABLE says which gated jobs READ a path; this is the policy on top of it: a pull
+request runs the check groups of its change's class and nothing more, and the scheduled run
+(every group, every example) catches what the narrowing leaves. A diff is the union of its
+paths' classes. The shared roots, a path no rule names and an unreadable diff are `full`.
+
+    python3 tools/ci_classes.py show BASE HEAD    the class, the reason and the groups of a diff
+    python3 tools/ci_classes.py selftest          every class, and every way to fail closed
+"""
+import fnmatch
+import re
+import subprocess
+import sys
+
+CLASSES = ("prose", "register", "document", "lumilang", "firmware", "tooling", "submodule")
+GROUPS = ("lint", "host", "npm", "pack", "site", "lang", "doc", "theme", "schema", "bound", "reg", "ids",
+          "lab", "cidog", "sub")
+# `logic` and `validate` run their setup only when one of their groups does.
+LOGIC = ("lint", "host", "npm", "pack", "site", "lang")
+VALIDATE = ("doc", "theme", "schema", "bound", "reg", "ids", "lab", "cidog", "sub")
+
+SHARED = (".github/workflows/build.yml", ".github/ci-requirements.txt", ".github/actions/",
+          "tools/ci_changes.py", "tools/ci_reads.py", "tools/ci_classes.py", "package.json",
+          "package-lock.json", "ruff.toml", ".gitmodules")
+FIRMWARE = ("panel/", "plugin/", "probe/", "boards/", "android/", "mcp/", "netscout/", "plugin-labs/",
+            "benchmarks/memory-", "benchmarks/fixtures/", "tools/memhistory.py")
+LUMILANG = ("lumilang/", "tools/lumilang", "tools/websim/", "tools/wasmsim/", "docs/")
+# A .md under these is part of what the tree builds or ships (lumilang/TOUCH.md feeds the simulator); elsewhere it is prose.
+BUILD_TREES = ("probe/", "panel/", "lumilang/", "plugin/", "android/")
+CODE = (".py", ".sh", ".js", ".mjs", ".c", ".h")  # a script under a prose tree is still run by a check (a skill's test)
+PROSE = ("research/", "lessons/", ".claude/", ".codex/", ".agents/", "benchmarks/")
+TOOLING = ("tools/", ".githooks/", "k8s/", ".github/")
+DOCUMENT = re.compile(r"^lumilang/examples/([^/]+)/")
+
+# Gated jobs a class may start (ci_changes.TABLE still says which of them read the path); None: as TABLE.
+JOBS = {"prose": frozenset(), "register": frozenset(), "document": frozenset(),
+        "submodule": frozenset(), "lumilang": frozenset({"os_e2e", "lvglcmp"}),
+        "firmware": None, "tooling": None}
+CLASS_GROUPS = {
+    "prose": (), "register": ("reg", "ids"), "document": ("doc", "site", "npm"),
+    "lumilang": ("lint", "npm", "pack", "site", "lang", "doc", "theme", "schema", "bound", "reg"),
+    "firmware": ("lint", "host", "npm", "lang", "doc", "theme", "schema", "bound", "reg"),
+    "tooling": ("lint", "host", "reg", "bound", "cidog"), "submodule": ("sub",),
+}
+# What each pointer is consumed by here; its own suites run in its own repository.
+POINTER_GROUPS = {"lumilang-tools": ("npm", "pack", "doc", "theme")}
+# A tooling path that only one check reads, or one more check reads.
+TOOLING_ONLY = (("tools/*-baseline.json", ("lint",)), ("tools/copy-baseline.txt", ("lint",)))
+TOOLING_PLUS = (
+    (("k8s/*", "tools/lab*", "tools/deepen.py", ".githooks/*"), ("lab", "cidog")),
+    (("tools/reqidcheck.py",), ("ids",)),
+    ((".github/workflows/*", ".github/ci-*", "tools/ci*", "tools/localgate*"), ("cidog",)),
+)
+
+
+def submodules(gitmodules="", read=None):
+    """The paths .gitmodules names; none when it cannot be read, which makes nothing a pointer."""
+    text = gitmodules or (read or (lambda: ""))()
+    return set(re.findall(r"^\s*path\s*=\s*(\S+)", text, re.M))
+
+
+def path_class(path, subs):
+    """(class, groups-it-adds) for one path; class None when no rule names it."""
+    if path in subs:
+        return "submodule", ("sub",) + POINTER_GROUPS.get(path, ())
+    if path in SHARED or path.startswith(SHARED):
+        return None, ()
+    if path.startswith(("requirements/",)) or path == "requirements.yml":
+        return "register", CLASS_GROUPS["register"]
+    if DOCUMENT.match(path):
+        return "document", CLASS_GROUPS["document"]
+    if path.endswith(".md") and not path.startswith(BUILD_TREES):
+        return "prose", CLASS_GROUPS["prose"]
+    if path.startswith(FIRMWARE):
+        return "firmware", CLASS_GROUPS["firmware"]
+    if path.startswith(LUMILANG):
+        return "lumilang", CLASS_GROUPS["lumilang"]
+    if path.startswith(PROSE):
+        if path.endswith(CODE):
+            return "tooling", _tooling_groups(path)
+        return "prose", CLASS_GROUPS["prose"]
+    if path.startswith(TOOLING):
+        return "tooling", _tooling_groups(path)
+    return None, ()
+
+
+def _tooling_groups(path):
+    for pat, groups in TOOLING_ONLY:
+        if fnmatch.fnmatchcase(path, pat):
+            return groups
+    extra = ()
+    for pats, groups in TOOLING_PLUS:
+        if any(fnmatch.fnmatchcase(path, p) for p in pats):
+            extra += groups
+    return tuple(dict.fromkeys(CLASS_GROUPS["tooling"] + extra))
+
+
+def full(reason):
+    return {"class": "full", "reason": reason, "groups": set(GROUPS), "jobs": None}
+
+
+def scope(paths, costs_changed=False, subs=frozenset()):
+    """{class, reason, groups, jobs} for a diff. jobs: per-path class allowance."""
+    classes, groups, jobs = {}, set(), []
+    for p in paths:
+        cls, add = path_class(p, subs)
+        if cls == "register" and p == "requirements.yml" and costs_changed:
+            cls, add = "firmware", CLASS_GROUPS["firmware"]
+        if cls is None:
+            return full("%s is a shared root or no rule names it" % p)
+        classes.setdefault(cls, p)
+        groups |= set(add)
+        jobs.append((p, JOBS[cls]))
+    names = [c for c in CLASSES if c in classes]
+    reason = ("; ".join("%s: %s" % (c, classes[c]) for c in names) or "no file changed")
+    return {"class": "+".join(names) or "none", "reason": reason, "groups": groups, "jobs": jobs}
+
+
+def outputs(sc):
+    """KEY=value lines for $GITHUB_OUTPUT: class, reason, one g_ flag per group, g_logic, g_validate."""
+    g = sc["groups"]
+    out = {"class": sc["class"], "reason": sc["reason"].replace("\n", " "),
+           "g_logic": bool(g & set(LOGIC)), "g_validate": bool(g & set(VALIDATE))}
+    out.update({"g_" + n: n in g for n in GROUPS})
+    return {k: str(v).lower() if isinstance(v, bool) else v for k, v in out.items()}
+
+
+def apply_jobs(sc, run, consumers):
+    """`run` {job: bool} from TABLE, narrowed by the class of each path: a job starts when some
+    path both reads it (TABLE) and belongs to a class allowed to start it."""
+    if sc["jobs"] is None:
+        return run
+    hit = set()
+    for path, allowed in sc["jobs"]:
+        readers = consumers(path)
+        if readers is None:
+            return run
+        hit |= readers if allowed is None else readers & allowed
+    return {j: v and j in hit for j, v in run.items()}
+
+
+def _git(*args):
+    r = subprocess.run(["git", *args], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else ""
+
+
+def cmd_show(base, head):
+    paths = [p for p in _git("diff", "--name-only", "--no-renames", "%s...%s" % (base, head)).splitlines() if p]
+    sc = scope(paths, subs=submodules(read=lambda: _git("show", head + ":.gitmodules")))
+    print("class=%s\nreason=%s\ngroups=%s" % (sc["class"], sc["reason"], " ".join(sorted(sc["groups"]))))
+    return 0
+
+
+def _cases():
+    yield "prose alone runs no group", ["research/a.md", "README.md", ".claude/x", "mcp/README.md"], "prose", set()
+    yield "a .md in a build tree keeps its class", ["lumilang/TOUCH.md"], "lumilang", set(CLASS_GROUPS["lumilang"])
+    yield "a requirement runs the register checks", ["requirements/CI-9.md"], "register", {"reg", "ids"}
+    yield "a document runs its own checks and the site", ["lumilang/examples/thermostat/thermostat.lumi.json"], \
+        "document", {"doc", "site", "npm"}
+    yield "a shared example script is lumilang code", ["lumilang/examples/check_examples.py"], "lumilang", \
+        set(CLASS_GROUPS["lumilang"])
+    yield "a skill's test script is tooling, not prose", [".claude/skills/merge-prs/test_mergeplan.py"], "tooling", \
+        set(CLASS_GROUPS["tooling"])
+    yield "lumilang code runs the host groups", ["lumilang/test_lumilang.py"], "lumilang", set(CLASS_GROUPS["lumilang"])
+    yield "a panel change is firmware", ["panel/main/ui.c"], "firmware", set(CLASS_GROUPS["firmware"])
+    yield "a lab script runs the lab tests", ["k8s/esp32-lab/bin/labctl"], "tooling", \
+        set(CLASS_GROUPS["tooling"]) | {"lab", "cidog"}
+    yield "a baseline runs the ratchet it feeds", ["tools/copy-baseline.txt"], "tooling", {"lint"}
+    yield "the HA pointer runs the pin check alone", ["lumilang-ha"], "submodule", {"sub"}
+    yield "the lumilang-tools pointer adds its consumers", ["lumilang-tools"], "submodule", \
+        {"sub", "npm", "pack", "doc", "theme"}
+    yield "two classes are the union", ["research/a.md", "requirements/CI-9.md"], "prose+register", {"reg", "ids"}
+    for p in ("tools/ci_changes.py", ".github/workflows/build.yml", "weird.txt", "package.json"):
+        yield "%s fails closed" % p, [p, "research/a.md"], "full", set(GROUPS)
+
+
+def _jobs_problems():
+    run = {"panel": True, "os_e2e": True, "lvglcmp": True, "android": True}
+    reads = lambda _p: frozenset(run)  # noqa: E731
+    out = []
+    if apply_jobs(scope(["lumilang/test_lumilang.py"]), run, reads) != {**dict.fromkeys(run, False), "os_e2e": True, "lvglcmp": True}:
+        out.append("lumilang code starts the host jobs, not the firmware builds")
+    for p in ("research/a.md", "lumilang-tools", "requirements/CI-9.md", "lumilang/examples/a/a.lumi.json"):
+        if any(apply_jobs(scope([p], subs={"lumilang-tools"}), run, reads).values()):
+            out.append("%s starts a gated job" % p)
+    if apply_jobs(full("x"), run, lambda _p: frozenset()) != run:
+        out.append("a full run starts what TABLE starts")
+    if scope(["requirements.yml"], costs_changed=True)["class"] != "firmware":
+        out.append("a costs: change is firmware")
+    return out
+
+
+def selftest():
+    subs = {"lumilang-tools", "lumilang-ha"}
+    bad = []
+    for label, paths, cls, groups in _cases():
+        sc = scope(paths, subs=subs)
+        ok = (sc["class"], sc["groups"]) == (cls, groups)
+        print(("ok   " if ok else "FAIL ") + label)
+        if not ok:
+            bad.append("%s: got %s %s" % (label, sc["class"], sorted(sc["groups"])))
+    bad += _jobs_problems()
+    print("\n".join("FAIL " + b for b in bad) or "ci_classes selftest: ok")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a[:1] == ["selftest"]:
+        sys.exit(selftest())
+    if a[:1] == ["show"] and len(a) == 3:
+        sys.exit(cmd_show(a[1], a[2]))
+    print(__doc__)
+    sys.exit(0 if a[:1] in (["--help"], ["-h"]) else 2)

@@ -120,12 +120,6 @@
    "lines": 38,
    "words": 370
   },
-  ".github/workflows/build.yml::4385eb86c1": {
-   "file": ".github/workflows/build.yml",
-   "line": 138,
-   "lines": 30,
-   "words": 352
-  },
   ".github/workflows/build.yml::4c006a4996": {
    "file": ".github/workflows/build.yml",
    "line": 2251,
@@ -197,12 +191,6 @@
    "line": 1240,
    "lines": 11,
    "words": 121
-  },
-  ".github/workflows/build.yml::8e8bef5a72": {
-   "file": ".github/workflows/build.yml",
-   "line": 3202,
-   "lines": 25,
-   "words": 294
   },
   ".github/workflows/build.yml::8e8f38b7c0": {
    "file": ".github/workflows/build.yml",
@@ -287,12 +275,6 @@
    "line": 1529,
    "lines": 12,
    "words": 160
-  },
-  ".github/workflows/build.yml::ca86f03c77": {
-   "file": ".github/workflows/build.yml",
-   "line": 69,
-   "lines": 17,
-   "words": 172
   },
   ".github/workflows/build.yml::cbf1e28b53": {
    "file": ".github/workflows/build.yml",
@@ -6158,6 +6140,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5281,
+ "measured": 5278,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
