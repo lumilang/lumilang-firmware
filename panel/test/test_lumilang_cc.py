@@ -52,6 +52,9 @@ except subprocess.CalledProcessError:
 check(sorted(os.listdir(lumilang_cc._cache())) == held, "and leaves nothing in the cache")
 warns.write_text("int answer(void) { return 1; }\n")
 check(lumilang_cc._object(warns, flags).exists(), "the fixed source then builds and is kept")
+wrap = ["-Wl,--wrap=malloc"]
+check(lumilang_cc.object_flags(wrap) == lumilang_cc.object_flags([]), "a link-only flag compiles the same object")
+check(lumilang_cc.object_flags(["-DX", *wrap]) != lumilang_cc.object_flags(wrap), "a compile flag is another object")
 shutil.rmtree(tmp)
 shutil.rmtree(os.environ["LUMILANG_CC_CACHE"])
 print(f"lumilang_cc: {len(bad)} failed")
