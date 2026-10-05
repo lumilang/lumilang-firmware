@@ -49,8 +49,11 @@
 #include <stdlib.h>
 
 #include "lumilang_test_util.h"
+
 #include "luminode.h"
 #include "plug_doc.h"
+
+int lumilang_builds_debug(void);   /* test-only (lumilang.c): how many screens were built */
 
 /* The measured pool of the panel these figures were taken on, set before the
  * first lumilang_* call because lumilang_max_nodes() derives its ceiling from
@@ -109,6 +112,16 @@ static const char *DOC_LIST =
        "\"class\":{\"$\":\"big\",\"eq\":1,\"then\":\"wide_k\",\"else\":\"narrow_k\"}}]}}"
 #define S_BIG    "{\"big\":1}"
 #define S_SMALL  "{\"big\":0}"
+
+/* DOC's three widgets in a box whose size is its own, the bar holding a bound
+ * label: a flip there builds or removes the bar alone (#1604). @req UI-15 */
+#define DOC_GATE \
+    "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":200,\"height\":120,\"children\":[" \
+    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}}," \
+    "{\"type\":\"box\",\"id\":\"bar\",\"width\":40,\"height\":20,\"hidden\":{\"$\":\"shown\",\"eq\":0}," \
+      "\"children\":[{\"type\":\"label\",\"id\":\"pct\",\"text\":{\"$\":\"pct\"}}]}," \
+    "{\"type\":\"button\",\"id\":\"btn\",\"text\":\"Go\",\"disabled\":{\"$\":\"busy\",\"eq\":1}}]}}"
+#define S_SHOWN_42 "{\"time\":\"10:20:32\",\"pct\":42,\"shown\":1,\"busy\":1}"
 
 #define L_TWO   "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"}]}"
 #define L_THREE "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"},{\"name\":\"c\"}]}"
@@ -573,16 +586,69 @@ static void a_structural_state_patch_rebuilds_from_the_parsed_tree(void)
     }
 }
 
+/* DOC_GATE's widgets as built: a flip in its box must leave them, and the screen, where they are. */
+static struct { lv_obj_t *scr, *txt, *btn; int nodes, builds; } g_up;
+
+static bool gate_kept(void)
+{
+    return lv_screen_active() == g_up.scr && by_id(g_up.scr, "txt") == g_up.txt && by_id(g_up.scr, "btn") == g_up.btn &&
+           lumilang_builds_debug() == g_up.builds;
+}
+
+static void flipping_back_builds_it_in_place(void);
+
+/* A flip inside a box sized by itself: the bar alone goes, and comes back in
+ * its place with its own binding patched from then on. @req UI-15 @req DEV-3 */
+static void a_hidden_flip_builds_only_that_subtree(void)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    world();
+    render_and_drop(DOC_GATE, S_A, &rep);
+    g_up.scr = lv_screen_active();
+    g_up.txt = by_id(g_up.scr, "txt");
+    g_up.btn = by_id(g_up.scr, "btn");
+    g_up.nodes = rep.nodes;
+    g_up.builds = lumilang_builds_debug();
+
+    render_t r = patch_state(S_HIDDEN, &rep, &err);
+    start("a `hidden` that flips removes that subtree alone; the screen and its other widgets stay");
+    bool gone = err == ESP_OK && !rebuilt(&r) && gate_kept() && !by_id(g_up.scr, "bar");
+    if (!gone || rep.nodes != g_up.nodes - 2) broke("%s, %d built, %d nodes (want %d).", esp_err_to_name(err), r.created, rep.nodes, g_up.nodes - 2);
+    else passed();
+    flipping_back_builds_it_in_place();
+}
+
+static void flipping_back_builds_it_in_place(void)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    render_t r = patch_state(S_A, &rep, &err);
+    lv_obj_t *bar = by_id(g_up.scr, "bar");
+    start("flipping back builds that subtree alone, in its place among its siblings");
+    bool back = err == ESP_OK && r.created == 2 && gate_kept() && bar && lv_obj_get_index(bar) == 1;
+    if (!back || rep.nodes != g_up.nodes) broke("%s, %d built (want 2), bar at %d (want 1), %d nodes (want %d).", esp_err_to_name(err),
+                                                 r.created, bar ? (int) lv_obj_get_index(bar) : -1, rep.nodes, g_up.nodes);
+    else passed();
+
+    r = patch_state(S_SHOWN_42, &rep, &err);
+    const char *pct = by_id(g_up.scr, "pct") ? lv_label_get_text(by_id(g_up.scr, "pct")) : "(none)";
+    start("and the subtree it built is patched like the rest");
+    if (err != ESP_OK || rebuilt(&r) || strcmp(pct, "42") || by_id(g_up.scr, "bar") != bar) broke("%s, %d built, pct \"%s\".", esp_err_to_name(err), r.created, pct);
+    else passed();
+}
+
 /* The rebuild and its restore are both refused: a stated reason, not a blank,
- * and no retained document left to patch against. @req DEV-9 */
+ * and no retained document left to patch against. A flip that must build is
+ * refused before it builds, so the screen rebuild is what is refused. @req DEV-9 @req CAP-1 */
 static void a_refused_structural_patch_leaves_a_reason(void)
 {
     lumilang_report_t rep;
     world();
     lvmock_free_measured();
-    render_and_drop(DOC, S_A, &rep);
+    render_and_drop(DOC, S_HIDDEN, &rep);
     lvmock_free_report(0);
-    esp_err_t err = lumilang_patch_state(S_HIDDEN, &rep);
+    esp_err_t err = lumilang_patch_state(S_A, &rep);
     lvmock_free_measured();
 
     start("a refused rebuild from the retained tree says why on the glass");
@@ -590,7 +656,7 @@ static void a_refused_structural_patch_leaves_a_reason(void)
     if (err != ESP_ERR_NO_MEM || !strstr(said, "Screen refused")) {
         broke("with no pool the patch answered %s and the glass says \"%s\".",
               esp_err_to_name(err), said);
-    } else if (lumilang_patch_state(S_A, &rep) != ESP_ERR_INVALID_STATE) {
+    } else if (lumilang_patch_state(S_HIDDEN, &rep) != ESP_ERR_INVALID_STATE) {
         broke("after the reason screen a patch still found a document to patch.");
     } else {
         passed();
@@ -717,6 +783,7 @@ int main(void)
     a_constant_rotate_takes_no_patch_entry();
     a_state_patch_needs_no_document_text();
     a_structural_state_patch_rebuilds_from_the_parsed_tree();
+    a_hidden_flip_builds_only_that_subtree();
     a_refused_structural_patch_leaves_a_reason();
     a_state_patch_over_a_foreign_screen_is_refused();
     a_streamed_document_is_the_same_document();

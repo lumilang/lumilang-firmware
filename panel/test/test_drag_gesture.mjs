@@ -19,7 +19,8 @@
  * local state on a tap, an expression `set` steps and clamps a value in the
  * tap's frame and the `emit` beside it reports it; one press sends one gesture's commands, a drag's, a hold's or a tap's; an arc bound to a dragged key, eased or not, draws
  * the dragged value in the same frame and still eases a server change; a
- * component-instanced slider beside expression flags follows every move; an instance whose scoped key is too long is not dragged, and never writes the shared one. @req UI-57 @req UI-68 @req UI-58
+ * component-instanced slider beside expression flags follows every move; an instance whose scoped key is too long is not dragged, and never writes the shared one;
+ * a `hidden` a drag flips shows and goes mid-drag. @req UI-57 @req UI-68 @req UI-58 @req UI-15
  */
 import { readFileSync } from "node:fs";
 import { touchPanels } from "./touch_panel.mjs";
@@ -645,6 +646,19 @@ async function rebuildDuring() {
   check(keys.length > 0 && keys.every((k) => k === "c.v"), `a drag on c across rebuilds writes c.v only (${JSON.stringify(keys)})`);
 }
 
+/* A drag that flips a `hidden` beside it: the node shows on the move that flips it and goes on the one
+ * that flips it back, with the finger still down, rather than waiting for the release (#1604). @req UI-15 @req UI-57 */
+async function flipDuring() {
+  const p = await panel(doc({ type: "box", width: 280, height: 200, padding: 0, children: [SLIDER(),
+    { type: "box", id: "over", width: 20, height: 20, at: [50, 90], hidden: { expr: "vol < 50" } }] }));
+  p.setState({ vol: 10 });
+  const box = p.frame(1000, null, false).w.vol;
+  const there = (f) => Boolean(f.w.over);
+  const up = stroke(p, box, 25, 75), down = stroke(p, box, 75, 25);
+  check(!there(up[1]) && there(up[3]) && there(down[1]) && !there(down[3]) && down[4].fev.length === 0,
+    `mid-drag the node shows past 50 and goes below it, before the release (${up.map(there)} / ${down.map(there)})`);
+}
+
 /* The real audio_mixer, 100 drags cycling its 14 controls, the server silent between presses as on glass: every
  * drag reports once, and what it moved stays where it was left (the local store held 8 keys, one per control). @req UI-57 @req UI-58 */
 async function mixerHundred() {
@@ -719,6 +733,6 @@ async function manyKeys() {
 }
 
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, wholeStroke, shapedDump, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
+for (const t of [slider, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, flipDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, wholeStroke, shapedDump, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);

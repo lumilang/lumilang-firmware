@@ -1,5 +1,6 @@
-"""@req UI-89 - a host's globals reach the picture, a moved one patches in place, and the harness
-refuses a global the document does not declare.
+"""@req UI-89 - a host's globals reach the picture, a moved one patches in place, one that flips a
+`hidden` builds that node in place (UI-15) or, where a route holds the screen's anchors, the screen, and
+the harness refuses a global the document does not declare.
 
     python3 plugin/host/render/test_globals_render.py
 """
@@ -18,6 +19,8 @@ DOC = {"lumilang": 1, "id": "gl", "globals": {"g.time.hour": 12},
        "root": {"type": "col", "width": "fill", "height": "fill", "padding": "3mm", "children": [
            {"type": "label", "id": "h", "text": {"$": "g.time.hour"}},
            {"type": "label", "id": "night", "text": "NIGHT", "hidden": {"expr": "g.time.hour < 18"}}]}}
+ROUTED = dict(DOC, root=dict(DOC["root"], children=DOC["root"]["children"] + [
+    {"type": "label", "id": "a", "text": "a"}, {"type": "line", "route": {"from": "h", "to": "a"}}]))
 
 
 def harness(tmp, name, globals_arg):
@@ -45,23 +48,26 @@ def harness_checks(tmp):
 
 
 def again_checks(tmp):
-    """Straight to host_render: a moved global patches in place, one that flips `hidden` rebuilds."""
+    """Straight to host_render: a moved global patches in place, one that flips `hidden` builds that node in
+    place, and with a route on the screen rebuilds it."""
     fails = []
     exe = render_binary(ROOT, "calculator", SIZE)
-    for again, rebuilt in (('{"g.time.hour": 13}', "false"), ('{"g.time.hour": 20}', "true")):
-        r = subprocess.run([str(exe), "--size", SIZE, "--doc", str(Path(tmp) / "doc.json"), "--no-tree",
+    for doc, again, rebuilt in (("doc", '{"g.time.hour": 13}', "false"), ("doc", '{"g.time.hour": 20}', "false"),
+                                ("routed", '{"g.time.hour": 20}', "true")):
+        r = subprocess.run([str(exe), "--size", SIZE, "--doc", str(Path(tmp) / f"{doc}.json"), "--no-tree",
                             "--globals", '{"g.time.hour": 12}', "--again-globals", again],
                            capture_output=True, text=True)
         line = next((ln for ln in r.stdout.splitlines() if ln.startswith("@@GLOBALS ")), "")
         got = json.loads(line[10:]) if line else {}
         if r.returncode or got.get("took") != 1 or json.dumps(got.get("rebuilt")) != rebuilt:
-            fails.append(f"--again-globals {again}: want rebuilt {rebuilt}, got {line or r.stderr}")
+            fails.append(f"{doc} --again-globals {again}: want rebuilt {rebuilt}, got {line or r.stderr}")
     return fails
 
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "doc.json").write_text(json.dumps(DOC))
+        (Path(tmp) / "routed.json").write_text(json.dumps(ROUTED))
         fails = harness_checks(tmp) + again_checks(tmp)
     for f in fails:
         print("FAIL:", f)

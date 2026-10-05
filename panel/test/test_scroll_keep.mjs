@@ -1,7 +1,7 @@
 /* Scroll kept by the item in view, through render.wasm's lumilang.c (the board's):
- * a new document into the live tree, and a state that grows an `each`, leave
- * every list and carousel on the item it showed, at the same offset into it.
- * @req HA-2
+ * a new document into the live tree, a state that grows an `each`, and a list
+ * built again by its own class flipping leave every list and carousel on the
+ * item it showed, at the same offset into it. @req HA-2 @req UI-15
  *
  *   node panel/test/test_scroll_keep.mjs [render.wasm]
  */
@@ -173,6 +173,17 @@ for (const [what, after] of [
   const before = inView(p.frame({ scroll: [`cards=${third}`] }), "cards", true);
   check(before === "i_c2@0", `carousel on its third card (${before})`);
   check(inView(p.show(carousel(after)), "cards", true) === before, `carousel, ${what}: ${before} stays`);
+}
+
+/* A list whose own conditional class flips: built again in place, it keeps the item in view (#1604). @req UI-15 */
+{
+  const gated = doc({ type: "col", width: "fill", height: "fill", children: [
+    { type: "col", id: "list", width: "fill", height: "fill", gap: 0, scroll: "y", class: { $: "dense", eq: 1, then: "tight" },
+      children: K.map((k) => item(k)) }] });
+  gated.classes = { tight: { gap: 0 } };
+  const p = await panel(gated, { dense: 0 });
+  const before = inView(p.frame({ scroll: ["list=268"] }), "list");
+  check(!before.endsWith("@0") && inView(p.set({ dense: 1 }), "list") === before, `a list rebuilt by its class flipping: ${before} stays`);
 }
 
 /* HA's screen, a tile added to the page. */

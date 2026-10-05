@@ -9,7 +9,8 @@ patch must not rebuild (`@@AGAIN rebuilt:false`), and every bound geometry
 must sit where the second state puts it: a `%` width of its parent's
 content box, an `at` from an `expr` and from a `$`, an eased `at` angle
 midway through its sweep, each `repeat` instance from its own `i`, and a
-`%` child re-sized when its parent's bound width moves it.
+`%` child re-sized when its parent's bound width moves it, and a `%` child a
+flip shows, sized against its parent as a fresh build sizes it (UI-15).
 """
 import json
 import subprocess
@@ -25,6 +26,7 @@ DOC = {"lumilang": 1, "id": "geo", "root": {"type": "col", "padding": 0, "gap": 
     {"type": "box", "id": "track", "width": {"$": "tw"}, "height": 100, "padding": 0, "children": [
         {"type": "box", "id": "fill", "height": {"expr": "20% + 2"}, "width": {"expr": "vol * 1%"}},
         {"type": "box", "id": "thumb", "width": 10, "height": 10, "at": {"x": {"expr": "vol"}, "y": 50}},
+        {"type": "box", "id": "late", "width": {"expr": "vol * 1%"}, "height": {"expr": "10% + 1"}, "hidden": {"expr": "show < 1"}},
         {"type": "box", "id": "dot", "width": 10, "height": 10,
          "at": {"radius": {"$": "r"},
                 "angle": {"expr": "a", "ease": {"duration": 400, "timing_function": "linear"}}}}]},
@@ -33,9 +35,9 @@ DOC = {"lumilang": 1, "id": "geo", "root": {"type": "col", "padding": 0, "gap": 
             {"type": "box", "id": "app", "width": 10, "height": 10,
              "at": {"radius": 40, "angle": {"expr": "i*360/total + spin"}}}]}]}]}}
 
-A = {"tw": 200, "vol": 25, "r": 40, "a": 0, "spin": 0}
-B = {"tw": 200, "vol": 75, "r": 40, "a": 90, "spin": 90}
-C = {"tw": 100, "vol": 75, "r": 40, "a": 0, "spin": 0}
+A = {"tw": 200, "vol": 25, "r": 40, "a": 0, "spin": 0, "show": 0}
+B = {"tw": 200, "vol": 75, "r": 40, "a": 90, "spin": 90, "show": 0}
+C = {"tw": 100, "vol": 75, "r": 40, "a": 0, "spin": 0, "show": 0}
 
 
 def render(tmp, doc, state, again=None, tick=1000):
@@ -99,6 +101,11 @@ def main():
         dx, dy = centre(w["dot"])
         want = (100 + 80 * math.cos(math.radians(45)), 50 + 40 * math.sin(math.radians(45)))
         check(near(dx, want[0], 2) and near(dy, want[1], 2), f"an eased `at` angle is midway at 200 of 400 ms ({dx},{dy}, want {want})")
+
+        rec, w = render(tmp, DOC, A, dict(B, show=1))
+        late = w.get("late", {})
+        check(rec is not None and rec.get("rebuilt") is False and late.get("w") == 150 and late.get("h") == 11,
+              f"a `%` box a flip shows is sized as a build sizes it, with no rebuild ({rec}, late {late.get('w')}x{late.get('h')}, want 150x11)")
 
         rec, w = render(tmp, DOC, B, C)
         check(rec is not None and rec.get("rebuilt") is False, "a parent's bound width patches")

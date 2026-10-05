@@ -131,7 +131,10 @@ uint32_t lv_tick_get(void);
 void lv_anim_set_delay(lv_anim_t *a, uint32_t delay);
 #define LV_ANIM_REPEAT_INFINITE 0xFFFFu
 void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n);
-uint32_t lv_obj_get_index(const lv_obj_t *o);
+int32_t lv_obj_get_index(const lv_obj_t *o);
+void lv_obj_move_to_index(lv_obj_t *o, int32_t index);
+/* No press is ever in flight here: NULL. */
+lv_obj_t *lv_indev_get_active_obj(void);
 int32_t lv_anim_path_overshoot(const lv_anim_t *a);
 int32_t lv_anim_path_bounce(const lv_anim_t *a);
 int32_t lv_anim_path_step(const lv_anim_t *a);
@@ -494,6 +497,9 @@ int32_t lv_obj_get_style_pad_top(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_left(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_width(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_height(const lv_obj_t *o, lv_style_selector_t s);
+/* Minimums are not kept: 0, never LV_SIZE_CONTENT. */
+int32_t lv_obj_get_style_min_width(const lv_obj_t *o, lv_style_selector_t s);
+int32_t lv_obj_get_style_min_height(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_bottom(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_right(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_row(const lv_obj_t *o, lv_style_selector_t s);

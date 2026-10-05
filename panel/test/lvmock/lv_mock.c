@@ -682,6 +682,8 @@ int32_t lv_obj_get_style_pad_top(const lv_obj_t *o, lv_style_selector_t s) { (vo
 int32_t lv_obj_get_style_pad_left(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_left : 0; }
 int32_t lv_obj_get_style_width(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->w : 0; }
 int32_t lv_obj_get_style_height(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->h : 0; }
+int32_t lv_obj_get_style_min_width(const lv_obj_t *o, lv_style_selector_t s) { (void) o; (void) s; return 0; }
+int32_t lv_obj_get_style_min_height(const lv_obj_t *o, lv_style_selector_t s) { (void) o; (void) s; return 0; }
 int32_t lv_obj_get_style_pad_bottom(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_bottom : 0; }
 int32_t lv_obj_get_style_pad_right(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_right : 0; }
 int32_t lv_obj_get_style_pad_row(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_row : 0; }
@@ -818,7 +820,25 @@ void lv_draw_sw_mask_free_param(void *param) { (void) param; }
 
 void *lv_malloc(size_t n) { return malloc(n); }
 void lv_free(void *p) { free(p); }
-uint32_t lv_obj_get_index(const lv_obj_t *o) { (void) o; return 0; }
+int32_t lv_obj_get_index(const lv_obj_t *o)
+{
+    const lv_obj_t *p = o ? o->parent : NULL;
+    for (uint32_t i = 0; p && i < p->n_kids; i++)
+        if (p->kids[i] == o) return (int32_t) i;
+    return -1;
+}
+
+lv_obj_t *lv_indev_get_active_obj(void) { return NULL; }
+
+void lv_obj_move_to_index(lv_obj_t *o, int32_t index)
+{
+    int32_t at = lv_obj_get_index(o);
+    lv_obj_t *p = o ? o->parent : NULL;
+    if (at < 0 || index < 0 || (uint32_t) index >= p->n_kids) return;
+    if (index < at) memmove(&p->kids[index + 1], &p->kids[index], (size_t) (at - index) * sizeof(*p->kids));
+    else memmove(&p->kids[at], &p->kids[at + 1], (size_t) (index - at) * sizeof(*p->kids));
+    p->kids[index] = o;
+}
 int32_t lv_anim_path_step(const lv_anim_t *a) { (void) a; return 0; }
 
 /* @req UI-28 - real enough for arc_animate_to() (lumilang.c) to compile and run

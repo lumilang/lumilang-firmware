@@ -131,9 +131,11 @@ static void *s_buf;
 static int ctx_surfaces(size_t fb_bytes, size_t band_bytes);
 static void ctx_frame(int resume);
 static int ctx_on(void);
+static void ctx_display(lv_display_t *d);
 #else
 #define ctx_surfaces(fb, band) 0
 #define ctx_on() 0
+#define ctx_display(d) ((void) (d))
 #endif
 
 /* Bring up a display of this size. Called once per geometry; LVGL itself is
@@ -241,6 +243,7 @@ static void display_open(int w, int h, int dpi)
                            s_partial ? LV_DISPLAY_RENDER_MODE_PARTIAL
                                      : LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_default(s_disp);
+    ctx_display(s_disp);
     if (s_indev) lv_indev_set_display(s_indev, s_disp);
     /* lv_display_create() auto-shows lv_sysmon's own label whenever
      * LV_USE_PERF_MONITOR is on (lv_sysmon_neutralize.h, @req UI-33) - its
@@ -1808,6 +1811,20 @@ static void ctx_pool(void)
 static int ctx_on(void)
 {
     return g_ctx != NULL;
+}
+
+/* g_fb and the bands hold other contexts' pixels, which a frame of several areas leaves in its dirty rectangle: it draws the screen. */
+static void ctx_one_area(lv_event_t *e)
+{
+    lv_display_t *d = lv_event_get_target(e);
+    lv_area_t *a = lv_event_get_invalidated_area(e);
+    if (d->rendering_in_progress || !d->inv_p) return;
+    *a = (lv_area_t) { 0, 0, lv_display_get_horizontal_resolution(d) - 1, lv_display_get_vertical_resolution(d) - 1 };
+}
+
+static void ctx_display(lv_display_t *d)
+{
+    if (ctx_on()) lv_display_add_event_cb(d, ctx_one_area, LV_EVENT_INVALIDATE_AREA, NULL);
 }
 
 static void ctx_frame(int resume)
