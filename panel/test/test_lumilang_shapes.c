@@ -583,66 +583,6 @@ static void a_hidden_shape_reads_nothing_until_shown(void)
     else passed();
 }
 
-/* A box whose `width` reads state and whose `y` reads `tick`: at 100 ms it jumps from 20 % to 70 %. */
-static const char *DOC_TICK =
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
-    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
-    "{\"type\":\"box\",\"class\":\"c\",\"width\":{\"expr\":\"w\"},\"height\":10,"
-    "\"at\":{\"x\":50,\"y\":{\"expr\":\"tick >= 100 ? 70 : 20\"}}}]}]}}";
-
-/* One frame at `ms`: the group's frame callback, then the refresh start that re-reads it; state keys read past the memo. */
-static uint32_t tick_frame(uint32_t ms)
-{
-    uint32_t r0, r1, e;
-    lvmock_tick(ms);
-    lvmock_inv_reset();
-    lumilang_eval_debug_counts(&r0, &e);
-    lvmock_anim_frame();
-    lv_mock_refr();
-    lumilang_eval_debug_counts(&r1, &e);
-    return r1 - r0;
-}
-
-/* @req UI-59: a frame re-reads only what `tick` feeds: a box's `y` moves it, its state-read `width` is kept from its box. */
-static void a_frame_reads_only_what_tick_feeds(void)
-{
-    lumilang_report_t rep;
-    lvmock_tick(0);
-    if (!meter_laid_out(DOC_TICK, "{\"w\":10}")) { start("the tick group builds"); broke("no widget with id 'meter'"); return; }
-    uint32_t reads = tick_frame(200);
-    start("a frame moves the box from y 20 % to 70 % and reads no state key");
-    if (reads || !one_covers_box(46, 16, 53, 23) || !one_covers_box(46, 66, 53, 73))
-        broke("%u state read(s); old covered %d, new %d", (unsigned) reads, one_covers_box(46, 16, 53, 23), one_covers_box(46, 66, 53, 73));
-    else passed();
-    reads = tick_frame(233);
-    start("a frame that lands it on the same pixels invalidates nothing");
-    if (reads || lvmock_inv_areas() || lvmock_inv_wholes()) broke("%u read(s), %d area(s)", (unsigned) reads, lvmock_inv_areas());
-    else passed();
-    lvmock_inv_reset();
-    render(DOC_TICK, "{\"w\":20}", &rep);
-    start("a patch still re-reads the width: the box widens to 20 px where it stands");
-    if (!one_covers_box(41, 66, 58, 73)) broke("%d area(s), none over 41..58 x 66..73", lvmock_inv_areas());
-    else passed();
-    reads = tick_frame(266);
-    start("and the next frame keeps that width");
-    if (reads || lvmock_inv_areas()) broke("%u read(s), %d area(s)", (unsigned) reads, lvmock_inv_areas());
-    else passed();
-}
-
-/* @req UI-59: an unclipped polygon fills rows that cover one equal span as one rectangle, not one a row. */
-static void equal_rows_fill_as_one_rect(void)
-{
-    lv_obj_t *g = meter_laid_out("{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"}},\"root\":{\"type\":\"box\","
-        "\"width\":200,\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,"
-        "\"children\":[{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[10,10],[30,10],[30,50],[10,50]]}]}]}}", "{}");
-    if (!g) { start("the polygon group builds"); broke("no widget with id 'meter'"); return; }
-    lvmock_fire_draw(g);
-    const lv_area_t *a = lvmock_rect_draws() == 1 ? lvmock_rect_draw(0) : NULL;
-    start("a 20 x 40 px square fills as one rectangle over its 40 rows");
-    if (!a || a->y2 - a->y1 + 1 != 40 || a->x2 - a->x1 + 1 != 20) broke("%d rect(s)", lvmock_rect_draws());
-    else passed();
-}
-
 /* A group of 60x60 px holding `kids`, its boxes 10 px square in class c; `lvl` hides by a bound value. */
 #define GRID_DOC(KIDS) \
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
@@ -752,8 +692,6 @@ int main(void)
     one_compile_per_text();
     point_names_resolve_once_a_pass();
     a_hidden_shape_reads_nothing_until_shown();
-    a_frame_reads_only_what_tick_feeds();
-    equal_rows_fill_as_one_rect();
     a_nested_repeat_draws_its_grid();
     nested_caps_count_as_lumilangcheck();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);

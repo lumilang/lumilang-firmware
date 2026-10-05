@@ -107,7 +107,6 @@ typedef struct {
     lv_anim_exec_xcb_t exec_cb;
     int32_t start_value, end_value, current_value;
     int32_t duration, act_time;   /* act_time: lumilang_trigger.inc reads a path at a time of its own */
-    uint32_t repeat_cnt;          /* LV_ANIM_REPEAT_INFINITE: lvmock_anim_frame() runs it */
     bool early_apply;
 } lv_anim_t;
 
@@ -124,7 +123,7 @@ void lv_anim_set_values(lv_anim_t *a, int32_t start, int32_t end);
 void lv_anim_set_duration(lv_anim_t *a, uint32_t duration);
 void lv_anim_set_path_cb(lv_anim_t *a, lv_anim_path_cb_t path_cb);
 void lv_anim_set_early_apply(lv_anim_t *a, bool en);
-/* Forgets an endless animation lvmock_anim_frame() runs; true if there was one. */
+/* Nothing here ever runs, so there is never one to delete: always false. */
 bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb);
 /* Nothing here ever runs, so there is never one to find: always NULL. */
 lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb);

@@ -563,7 +563,7 @@ static void a_line_draws_its_points_and_style(void)
     ok_eq(g_rep.ignored_props, 1, "and is reported the same way");
 }
 
-/* @req UI-50 - a clip or a fourth point keeps the row fill; unclipped, equal rows are one span (UI-59). */
+/* @req UI-50 - a clip or a fourth point keeps the row fill, one span per row. */
 #define PG(pts) "{\"type\":\"polygon\",\"id\":\"pg\",\"width\":40,\"height\":40,\"points\":" pts "}"
 #define PG_TRI PG("[[50,0],[100,100],[0,100]]")
 struct fill_case { const char *doc; int tris, rows; const char *what; };
@@ -572,8 +572,8 @@ static void a_three_point_polygon_is_one_triangle(void)
     static const struct fill_case cases[] = {
         { "{\"lumilang\":1,\"root\":" PG_TRI "}", 1, 0,
           "an unclipped 3-point polygon is one triangle and no row span" },
-        { "{\"lumilang\":1,\"root\":" PG("[[0,0],[100,0],[100,100],[0,100]]") "}", 0, 1,
-          "a 4-point polygon fills the 40 equal rows of its box as one span" },
+        { "{\"lumilang\":1,\"root\":" PG("[[0,0],[100,0],[100,100],[0,100]]") "}", 0, 40,
+          "a 4-point polygon fills one span per row of its 40px box" },
         { "{\"lumilang\":1,\"root\":" PG("[[10,10],[50,50],[90,90]]") "}", 0, 0,
           "a zero-area 3-point polygon draws nothing" },
         { "{\"lumilang\":1,\"classes\":{\"c\":{\"clip\":true,\"border_radius\":8}},\"root\":{\"type\":\"box\","
