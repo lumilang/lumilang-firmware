@@ -192,7 +192,7 @@ await expectFix(names, levl, "Change to 'level'", (d) => d.root.children[0].heig
 const tmep = expect(names, /^no state key or repeat binding named 'tmep'$/, rangeOf(names.text, '"tmep"', { sub: "tmep" }), WARNING,
   "a `$` key the state lacks is marked on the key");
 await expectFix(names, tmep, "Change to 'temp'", (d) => d.root.children[1].text.$ === "temp", "... did-you-mean");
-ok(names.diagnostics.length === 2, `a repeat binding, \`i\` inside the repeat and a state key are not marked (${names.diagnostics.length} diagnostics)`);
+ok(names.diagnostics.length === 2, `a repeat binding, \`i\` inside the repeat, a state key and a declared global are not marked (${names.diagnostics.length} diagnostics)`);
 
 const loose = await open(fixture("expr-names.lumi.json"));
 ok(!loose.diagnostics.some((d) => /levl|tmep/.test(d.message)), "with no state known, state names are not judged");

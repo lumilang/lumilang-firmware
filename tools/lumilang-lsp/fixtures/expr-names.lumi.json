@@ -1,6 +1,7 @@
 {
   "lumilang": 1,
   "id": "expr_names",
+  "globals": { "g.time.hour": 12 },
   "root": {
     "type": "col",
     "children": [
@@ -10,7 +11,8 @@
         { "type": "repeat", "count": 3, "binding": { "v": { "$": "levels" } }, "children": [
           { "type": "box", "height": { "expr": "v * i + level" } }
         ] }
-      ] }
+      ] },
+      { "type": "label", "text": { "$": "g.time.hour" }, "hidden": { "expr": "g.time.hour < 6" } }
     ]
   }
 }
