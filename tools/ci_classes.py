@@ -45,8 +45,8 @@ CLASS_GROUPS = {
     "firmware": ("lint", "host", "npm", "lang", "doc", "theme", "schema", "bound", "reg"),
     "tooling": ("lint", "host", "reg", "bound", "cidog"), "submodule": ("sub",),
 }
-# What each pointer is consumed by here; its own suites run in its own repository.
-POINTER_GROUPS = {"lumilang-tools": ("npm", "pack", "doc", "theme")}
+# Every check here that imports or reads a pointer's tree; its own suites run in its own repository.
+POINTER_GROUPS = {"lumilang-tools": ("npm", "pack", "doc", "theme", "lang", "schema", "site", "reg")}
 # A tooling path that only one check reads, or one more check reads.
 TOOLING_ONLY = (("tools/*-baseline.json", ("lint",)), ("tools/copy-baseline.txt", ("lint",)))
 TOOLING_PLUS = (
@@ -171,8 +171,8 @@ def _cases():
         set(CLASS_GROUPS["tooling"]) | {"lab", "cidog"}
     yield "a baseline runs the ratchet it feeds", ["tools/copy-baseline.txt"], "tooling", {"lint"}
     yield "the HA pointer runs the pin check alone", ["lumilang-ha"], "submodule", {"sub"}
-    yield "the lumilang-tools pointer adds its consumers", ["lumilang-tools"], "submodule", \
-        {"sub", "npm", "pack", "doc", "theme"}
+    yield "the lumilang-tools pointer adds every check here that reads its packages", ["lumilang-tools"], "submodule", \
+        {"sub", "npm", "pack", "doc", "theme", "lang", "schema", "site", "reg"}
     yield "two classes are the union", ["research/a.md", "requirements/CI-9.md"], "prose+register", {"reg", "ids"}
     for p in ("tools/ci_changes.py", ".github/workflows/build.yml", "weird.txt", "package.json"):
         yield "%s fails closed" % p, [p, "research/a.md"], "full", set(GROUPS)
