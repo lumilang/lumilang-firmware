@@ -14,11 +14,14 @@ cibudget - hold CI to its time budget, its scope and its declared value.
     unless its `if:` holds it to the scheduled run;
   - a disabled step or "temporarily" carries no `until YYYY-MM-DD`, or the date has passed;
   - a baselined item is gone or fixed: the baseline must shrink with it (`record`).
-`measure` asks GitHub for the last N finished pull-request runs of build.yml, prints
-seconds per job and job-seconds per run, and fails when a job's median is over the
-wall budget (or over its baseline +10%) or the run's job-seconds exceed theirs.
+`measure` asks GitHub for the last 30 finished pull-request runs of build.yml (7 days), takes each job's
+newest N runs where its CI-9 gate let it do real work (job-seconds: the newest N runs where every
+job did), prints seconds per job and job-seconds per run, and fails when a job's median is over the
+wall budget (or over its baseline +10%) or the run's job-seconds exceed theirs. Fewer than N
+real samples is reported as insufficient, not failed, and `--record` keeps that baseline.
 Job-seconds are runner-seconds (a `heavy` job holds two); real CPU is not in the API.
 `measure` exits 1 on a budget breach and 2 when GitHub cannot be read, which is no result.
+`measure --record` lowers each figure it measured lower and keeps the rest; it never raises one.
 `record` rewrites the baseline from the tree, refusing any raise. `selftest`.
 
     python3 tools/cibudget.py check             seconds, no network; runs in `logic`
@@ -46,6 +49,9 @@ from reqidcheck import CannotAsk, api, slug
 ROOT = Path(__file__).resolve().parent.parent
 REGISTER = ".github/ci-checks.yml"
 BASELINE = ".github/ci-baseline.json"
+GATE_STEP = "Should this job do real work"
+LOOKBACK = 30
+WINDOW_DAYS = 7
 GATE_FILES = [".github/workflows/build.yml", "tools/localgate.py"]
 SETUP_USES = ("actions/checkout", "actions/setup-", "actions/cache", "actions/upload-artifact",
               "actions/download-artifact", "./.github/actions/")
@@ -248,17 +254,21 @@ def actions_api(path):
     return api(f"/repos/{slug()}/actions/{path}")
 
 
-def fetch_runs(n, get):
-    runs = [r for r in get("workflows/build.yml/runs?event=pull_request&status=completed&per_page=30")["workflow_runs"]
-            if r["conclusion"] in ("success", "failure")][:n]
+def fetch_runs(get):
+    """Jobs of the last LOOKBACK finished pull-request runs of the last WINDOW_DAYS, newest first."""
+    since = (today() - datetime.timedelta(days=WINDOW_DAYS)).isoformat()
+    # The listing sometimes answers with runs weeks old (1 in 12 on 2026-10-05); the window is checked here too.
+    q = f"workflows/build.yml/runs?event=pull_request&status=completed&per_page={LOOKBACK}&created=%3E%3D{since}"
+    runs = sorted((r for r in get(q)["workflow_runs"] if r["conclusion"] in ("success", "failure") and r["created_at"] >= since),
+                  key=lambda r: r["created_at"], reverse=True)
     with ThreadPoolExecutor(5) as ex:
         return list(ex.map(lambda r: get(f"runs/{r['id']}/jobs?per_page=100")["jobs"], runs))
 
 
 def read_runs(n, get=actions_api):
-    """measured() of the last n runs; CannotAsk for anything GitHub did not answer, never a budget result."""
+    """measured() of the recent runs; CannotAsk for anything GitHub did not answer, never a budget result."""
     try:
-        wall, total, step = measured(fetch_runs(n, get))
+        wall, total, step = measured(fetch_runs(get), n)
     except (KeyError, TypeError, ValueError) as e:
         raise CannotAsk(f"the Actions API answered in a shape this does not read: {e!r}") from e
     if not wall:
@@ -271,25 +281,39 @@ def secs(x):
     return int((f(x["completed_at"]) - f(x["started_at"])).total_seconds())
 
 
-def measured(runs):
-    """({job name: [seconds per run]}, [job-seconds per run], {step name: [seconds]}); a skipped job is not a sample."""
+def real_work(job):
+    """False when the job's CI-9 gate step ran and nothing after it did: it built nothing, so it is no sample."""
+    names = [st["name"] for st in job.get("steps", [])]
+    gate = next((i for i, x in enumerate(names) if x.startswith(GATE_STEP)), None)
+    return gate is None or any(st.get("conclusion") in ("success", "failure")
+                               for st in job["steps"][gate + 1:] if st["name"] != "Complete job")
+
+
+def measured(runs, n):
+    """({job: [seconds of its newest n real-work runs]}, [job-seconds of the newest n runs where every job did real
+    work], {step: [seconds]}); a job seen only idle maps to [], a skipped or cancelled job is not seen."""
     wall, total, step = {}, [], {}
     for jobs in runs:
-        t = 0
-        for j in jobs:
-            if j["conclusion"] not in ("success", "failure") or not j.get("completed_at"):
-                continue
-            s = max(secs(j), 0)
-            wall.setdefault(j["name"], []).append(s)
-            t += s * (2 if "heavy" in j.get("labels", []) else 1)
-            for st in j.get("steps", []):
-                if st.get("completed_at") and st.get("started_at"):
-                    step.setdefault(st["name"], []).append(max(secs(st), 0))
-        total.append(t)
+        done = [j for j in jobs if j["conclusion"] in ("success", "failure") and j.get("completed_at")]
+        busy = [j for j in done if real_work(j)]
+        for j in done:
+            got = wall.setdefault(j["name"], [])
+            if j in busy and len(got) < n:
+                got.append(max(secs(j), 0))
+                step_samples(j, step)
+        if len(busy) == len(done) and len(total) < n:
+            total.append(sum(max(secs(j), 0) * (2 if "heavy" in j.get("labels", []) else 1) for j in done))
     return wall, total, step
 
 
+def step_samples(job, step):
+    for st in job.get("steps", []):
+        if st.get("completed_at") and st.get("started_at"):
+            step.setdefault(st["name"], []).append(max(secs(st), 0))
+
+
 def wall_findings(med, wall, reg, base):
+    """Findings over jobs with enough real-work samples; a baselined job is stale only when no run has it at all."""
     b, bad = reg["budget"], []
     for k, m in sorted(med.items()):
         held = base["wall_s"].get(k)
@@ -299,7 +323,7 @@ def wall_findings(med, wall, reg, base):
             bad.append(f"job '{k}' took {m} s, its baseline is {held} s")
         elif held is not None and m <= b["job_wall_s"]:
             bad.append(f"job '{k}' took {m} s, within budget: drop it from the baseline (`measure --record`)")
-    return bad + [f"baselined job '{k}' never ran in these runs" for k in sorted(set(base["wall_s"]) - set(med))]
+    return bad + [f"baselined job '{k}' is in none of these runs" for k in sorted(set(base["wall_s"]) - set(wall))]
 
 
 def cost_findings(step, reg):
@@ -312,14 +336,24 @@ def cost_findings(step, reg):
     return bad
 
 
-def measure_findings(wall, total, step, reg, base):
+def measure_findings(wall, total, step, reg, base, n):
+    """(findings, {job: median} of jobs with n real samples, run median or None when under n full runs)."""
     b = reg["budget"]
-    med = {k: int(statistics.median(v)) for k, v in wall.items()}
-    t = int(statistics.median(total)) if total else 0
+    med = {k: int(statistics.median(v)) for k, v in wall.items() if len(v) >= n}
+    t = int(statistics.median(total)) if len(total) >= n else None
     bad = wall_findings(med, wall, reg, base)
-    if t > max(b["run_job_s"], base["run_job_s"] * (1 + b["tolerance"])):
+    if t is not None and t > max(b["run_job_s"], base["run_job_s"] * (1 + b["tolerance"])):
         bad.append(f"a run held {t} job-seconds, budget {b['run_job_s']}, baseline {base['run_job_s']}")
     return bad + cost_findings(step, reg), med, t
+
+
+def recorded(base, med, t, wall, limit, init):
+    """The baseline's wall_s and run_job_s after `--record`: each figure lowered to what was measured, never raised
+    (but by --init); a job under budget leaves it, an insufficiently sampled one keeps its figure."""
+    low = (lambda old, new: new) if init else min
+    wall_s = {k: v for k, v in base["wall_s"].items() if k in wall and k not in med}
+    wall_s.update({k: low(base["wall_s"].get(k, m), m) for k, m in med.items() if m > limit})
+    return {"wall_s": wall_s, "run_job_s": base["run_job_s"] if t is None else low(base["run_job_s"], t)}
 
 
 def summary(lines):
@@ -338,19 +372,20 @@ def cmd_measure(root, n, record, init=False):
         print(msg, file=sys.stderr)
         summary([msg])
         return 2
-    bad, med, t = measure_findings(wall, total, step, reg, base)
-    rows = [f"| {k} | {m} | {max(wall[k])} | {base['wall_s'].get(k, reg['budget']['job_wall_s'])} |" for k, m in sorted(med.items(), key=lambda kv: -kv[1])]
-    out = [f"CI time over the last {len(total)} pull-request runs of build.yml",
+    bad, med, t = measure_findings(wall, total, step, reg, base, n)
+    budget = lambda k: base["wall_s"].get(k, reg["budget"]["job_wall_s"])
+    rows = [f"| {k} | {m} | {max(wall[k])} | {budget(k)} |" for k, m in sorted(med.items(), key=lambda kv: -kv[1])]
+    rows += [f"| {k} | insufficient samples ({len(v)} of {n} real-work runs) | | {budget(k)} |"
+             for k, v in sorted(wall.items()) if k not in med]
+    run = (f"{t}" if t is not None else f"insufficient samples ({len(total)} of {n} runs where every job did real work)")
+    out = [f"CI time per job over its last {n} real-work runs (CI-9 gate) among the last {LOOKBACK} pull-request runs of build.yml",
            "", "| job | median s | worst s | budget s |", "|---|---|---|---|", *rows, "",
-           f"job-seconds per run (median): {t}, budget {reg['budget']['run_job_s']}, baseline {base['run_job_s']}",
+           f"job-seconds per run (median): {run}, budget {reg['budget']['run_job_s']}, baseline {base['run_job_s']}",
            *[f"FAIL {x}" for x in bad]]
     print("\n".join(out))
     summary(out)
     if record:
-        if not init and (t > base["run_job_s"] or any(m > base["wall_s"].get(k, 10**9) for k, m in med.items() if m > reg["budget"]["job_wall_s"])):
-            sys.exit("measure --record refuses to raise a baseline: change CI-23 and edit it by hand")
-        base["wall_s"] = {k: m for k, m in med.items() if m > reg["budget"]["job_wall_s"]}
-        base["run_job_s"] = t
+        base.update(recorded(base, med, t, wall, reg["budget"]["job_wall_s"], init))
         (root / BASELINE).write_text(dump(base))
         return 0
     return 1 if bad else 0
@@ -416,14 +451,18 @@ def selftest_stopgaps():
     assert any("gone" in g for g in sg("nothing", legacy))
 
 
-def fake_job(name, secs_, heavy=False):
-    return {"name": name, "conclusion": "success", "started_at": "2026-10-04T10:00:00Z",
+def fake_job(name, secs_, heavy=False, gate=None):
+    """gate: None (no CI-9 gate step), "run", "idle" (run=false) or "failure" (logic or validate failed)."""
+    ok = {"name": "ok", "conclusion": "skipped" if gate in ("idle", "failure") else "success",
+          "started_at": "2026-10-04T10:00:00Z", "completed_at": "2026-10-04T10:00:09Z"}
+    pre = [{"name": f"{GATE_STEP} (CI-9)", "conclusion": "failure" if gate == "failure" else "success"}] if gate else []
+    return {"name": name, "conclusion": "failure" if gate == "failure" else "success", "started_at": "2026-10-04T10:00:00Z",
             "completed_at": f"2026-10-04T10:{secs_ // 60:02d}:{secs_ % 60:02d}Z", "labels": ["heavy"] if heavy else [],
-            "steps": [{"name": "ok", "started_at": "2026-10-04T10:00:00Z", "completed_at": "2026-10-04T10:00:09Z"}]}
+            "steps": [{"name": "Set up job", "conclusion": "success"}, *pre, ok, {"name": "Complete job", "conclusion": "success"}]}
 
 
 def selftest_measure():
-    find = lambda runs, base, reg=REG: measure_findings(*measured(runs), reg, base)[0]
+    find = lambda runs, base, reg=REG: measure_findings(*measured(runs, len(runs)), reg, base, len(runs))[0]
     slow = [[fake_job("j", 300), fake_job("k", 10)]] * 3
     bad = find(slow, BASE)
     assert any("'j' took 300" in x for x in bad) and not any("'k'" in x for x in bad), bad
@@ -438,15 +477,35 @@ def selftest_measure():
     assert not any("declared cost" in x for x in find([[fake_job("a", 10)]], BASE))
 
 
+def selftest_real_work():
+    """A job the CI-9 gate kept idle is no sample: it neither lowers a baseline nor counts toward a run's total."""
+    held = dict(BASE, wall_s={"j": 300}, run_job_s=700)
+    idle, real = [[fake_job("j", 9, gate="idle")]] * 3, [[fake_job("j", 300, gate="run")]] * 3
+    wall, total, _ = measured(idle + [[fake_job("j", 9, gate="failure")]] + real, 3)
+    assert wall == {"j": [300] * 3} and total == [300] * 3, (wall, total)
+    bad, med, t = measure_findings(wall, total, {}, REG, held, 3)
+    assert not bad and med == {"j": 300} and t == 300, bad
+    wall, total, _ = measured(idle + real[:2], 3)
+    bad, med, t = measure_findings(wall, total, {}, REG, held, 3)
+    assert not bad and not med and t is None, (bad, med, t)
+    assert measured([[fake_job("j", 300, gate="run"), fake_job("k", 9, gate="idle")]], 1)[1] == []
+    base = dict(BASE, wall_s={"j": 300, "k": 500, "gone": 400, "thin": 400}, run_job_s=700)
+    got = recorded(base, {"j": 100, "k": 600}, 900, {"j": [], "k": [], "thin": []}, 240, False)
+    assert got == {"wall_s": {"thin": 400, "k": 500}, "run_job_s": 700}, got
+    assert recorded(base, {"k": 600}, 900, {"k": []}, 240, True) == {"wall_s": {"k": 600}, "run_job_s": 900}
+
+
 def selftest_unread():
     """Every way GitHub fails to answer is CannotAsk (exit 2), never a breach (exit 1) or a traceback."""
     def gh_missing(path):
         raise CannotAsk("gh is not installed, and no GH_TOKEN")
-    run = {"workflow_runs": [{"id": 1, "conclusion": "success"}]}
+    run = {"workflow_runs": [{"id": 1, "conclusion": "success", "created_at": today().isoformat()}]}
     nameless = {k: v for k, v in fake_job("j", 9).items() if k != "name"}
     cases = {"no gh, no token": gh_missing,
              "403 body": lambda p: {"message": "Resource not accessible by integration"},
              "no finished run": lambda p: {"workflow_runs": [{"id": 1, "conclusion": "cancelled"}]},
+             "only stale runs": lambda p: ({"workflow_runs": [{"id": 1, "conclusion": "success", "created_at": "2026-09-19T00:00:00Z"}]}
+                                           if p.startswith("workflows/") else {"jobs": [fake_job("j", 9)]}),
              "job shape": lambda p: run if p.startswith("workflows/") else {"jobs": [nameless]},
              "no finished job": lambda p: run if p.startswith("workflows/") else {"jobs": [{"conclusion": "skipped"}]}}
     for name, get in cases.items():
@@ -463,6 +522,7 @@ def selftest():
     selftest_static()
     selftest_stopgaps()
     selftest_measure()
+    selftest_real_work()
     selftest_unread()
     print("cibudget selftest: ok")
     return 0
@@ -471,8 +531,8 @@ def selftest():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["check", "measure", "record", "selftest"])
-    ap.add_argument("--runs", type=int, default=5, help="measure: finished pull-request runs to read (default 5)")
-    ap.add_argument("--record", action="store_true", help="measure: lower the wall-time baseline to what is measured; never raises")
+    ap.add_argument("--runs", type=int, default=5, help=f"measure: real-work runs per job, of the last {LOOKBACK} pull-request runs (default 5)")
+    ap.add_argument("--record", action="store_true", help="measure: lower each baseline figure measured lower; never raises one")
     ap.add_argument("--init", action="store_true", help="record / measure --record: first baseline only; may add or raise")
     ap.add_argument("--root", default=str(ROOT))
     a = ap.parse_args()
