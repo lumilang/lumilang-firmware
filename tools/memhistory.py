@@ -241,7 +241,7 @@ def wamr_dir():
 
 
 def cjson_env(work):
-    """Early wasmsim.py looks for cJSON only under $IDF_PATH; point it at $CJSON_DIR when the lab has no IDF copy."""
+    """An old commit's wasmsim.py looks for cJSON only under $IDF_PATH; point it at $CJSON_DIR when there is no IDF copy."""
     idf = Path(os.environ.get("IDF_PATH", "/nonexistent"))
     cj = os.environ.get("CJSON_DIR")
     if (idf / "components/json/cJSON/cJSON.c").exists() or not cj:
@@ -330,7 +330,8 @@ def build(rev, work, cache, here=False, log=print):
     wt = ROOT if here else checkout(rev, work, ver)
     ws = wt / "tools" / "wasmsim" / "wasmsim.py"
     env = dict(os.environ)
-    env.update(cjson_env(work))
+    if not here:   # this tree's wasmsim reads $CJSON_DIR; another -I path would rebuild the shared module (CI-12)
+        env.update(cjson_env(work))
     fail = {"ok": False, "lvgl": ver, "seconds": 0, "reason": ""}
     try:
         env["LVGL_DIR"] = str(lvgl_dir(ver, work, trust_env=here))
