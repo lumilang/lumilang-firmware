@@ -217,6 +217,17 @@ def _examples_problems():
     for p in ("lumilang/lib/ha/ha.json", "lumilang/theme.py", "lumilang-tools/packages/lumilangcheck/cli.js"):
         if not ce.everything_moved([p]):
             out.append("%s regenerates only the representative examples" % p)
+    # 2026-10-05: each of these took all 90 examples through the OS job's render checks (813 s against 444 s)
+    for p in ("lumilang/pixelrun.py", "tools/lumilangcaps.py", "tools/lumilang-lsp/fixtures/expr-names.lumi.json"):
+        if ce.everything_moved([p]):
+            out.append("%s, read by no example's check, regenerates every example" % p)
+    root = Path(__file__).resolve().parent.parent
+    for gen in sorted(g for g in (root / "lumilang" / "examples").rglob("*.py") if not g.name.startswith("test_")):
+        for mod in set(re.findall(r"^\s*(?:from|import)\s+(\w+)", gen.read_text(), re.M)):
+            p = "lumilang/%s.py" % mod
+            if (root / p).is_file() and not ce.everything_moved([p]):
+                out.append("%s imports %s, and a change to it regenerates only the representative examples: "
+                           "add it to check_examples.SHARED" % (gen.relative_to(root), p))
     return out
 
 
