@@ -75,10 +75,10 @@ def units(lvgl):
     ESP-IDF component compiles, with each patched file's copy in its place."""
     lvgl = Path(lvgl)
     out, rels = apply(lvgl)
-    res = []
+    res, cut = [], len(lvgl.parts)
     for s in sorted(lvgl.glob("src/**/*.c")):
-        tag = s.relative_to(lvgl / "src").as_posix().replace("/", "__")[:-2]
-        rel = s.relative_to(lvgl).as_posix()
+        rel = "/".join(s.parts[cut:])   # not relative_to(): that was half of a warm render's start-up
+        tag = rel[4:].replace("/", "__")[:-2]
         if rel in rels:
             # A tag of its own and of this patch set: a cached copy keeps its first mtime,
             # so an object built from another set's copy would otherwise look current.
