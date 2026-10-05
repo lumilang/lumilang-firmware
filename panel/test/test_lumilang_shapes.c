@@ -231,12 +231,14 @@ static void a_replaced_document_gives_back_its_expressions(void)
 #define STATED "{\"type\":\"box\",\"at\":[50,50],\"width\":\"100%\",\"height\":\"fill\",\"class\":\"c\"}"
 #define BARE   "{\"type\":\"box\",\"class\":\"c\"}"
 
-/* The rectangles one draw of the group paints, as "x1,y1,x2,y2;" each. */
-static void drawn_boxes(const char *doc, char *out, size_t cap)
+/* The rectangles one draw of the group paints under `state`, as "x1,y1,x2,y2;" each, after a patch to `then` unless NULL. */
+static void drawn_boxes(const char *doc, const char *state, const char *then, char *out, size_t cap)
 {
-    lv_obj_t *m = meter_laid_out(doc, NULL);
+    lumilang_report_t rep;
+    lv_obj_t *m = meter_laid_out(doc, state);
     *out = '\0';
     if (!m) return;
+    if (then) render(doc, then, &rep);
     lvmock_fire_draw(m);
     for (int k = 0, at = 0; k < lvmock_rect_draws() && (size_t) at < cap; k++) {
         const lv_area_t *a = lvmock_rect_draw(k);
@@ -248,7 +250,7 @@ static void drawn_boxes(const char *doc, char *out, size_t cap)
 static void draws_as(const char *doc, const char *want, const char *what)
 {
     char got[256];
-    drawn_boxes(doc, got, sizeof got);
+    drawn_boxes(doc, NULL, NULL, got, sizeof got);
     start(what);
     if (!*got || strcmp(got, want)) broke("drew %s, want %s", got, want);
     else passed();
@@ -259,7 +261,7 @@ static void draws_as(const char *doc, const char *want, const char *what)
 static void stated_defaults_draw_as_none(void)
 {
     char bare[256];
-    drawn_boxes(DEF_DOC("", BARE), bare, sizeof bare);
+    drawn_boxes(DEF_DOC("", BARE), NULL, NULL, bare, sizeof bare);
     draws_as(DEF_DOC("", STATED), bare, "defaults stated or not, the same three boxes");
     draws_as(DEF_DOC(",\"narrow\":{\"width\":10}",
                      "{\"type\":\"box\",\"at\":[50,50],\"width\":\"100%\",\"height\":\"100%\",\"class\":\"narrow\"}"),
@@ -268,7 +270,7 @@ static void stated_defaults_draw_as_none(void)
              "so does an own style stating width 10");
     char narrow[256];
     drawn_boxes(DEF_DOC("", "{\"type\":\"box\",\"class\":\"c\",\"style\":{\"when\":{\"compact\":{\"width\":10},"
-                            "\"regular\":{\"width\":10},\"wide\":{\"width\":10}}}}"), narrow, sizeof narrow);
+                            "\"regular\":{\"width\":10},\"wide\":{\"width\":10}}}}"), NULL, NULL, narrow, sizeof narrow);
     start("a width 10 an own style states under a size class still sizes the box");
     if (!*narrow || !strcmp(narrow, bare)) broke("drew %s, the same as with no width", narrow);
     else passed();
@@ -581,6 +583,95 @@ static void a_hidden_shape_reads_nothing_until_shown(void)
     else passed();
 }
 
+/* A group of 60x60 px holding `kids`, its boxes 10 px square in class c; `lvl` hides by a bound value. */
+#define GRID_DOC(KIDS) \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":60,\"height\":60,\"binding\":{\"lvl\":{\"$\":\"lvl\"}},\"children\":[" KIDS "]}]}}"
+#define CELL(X, Y, ROW) "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":" X ",\"y\":" Y "}," \
+    "\"hidden\":{\"expr\":\"lvl <= " ROW "\"}}"
+static const char *DOC_NESTED = GRID_DOC("{\"type\":\"repeat\",\"count\":2,\"as\":\"row\",\"children\":["
+    "{\"type\":\"repeat\",\"count\":4,\"children\":[" CELL("{\"expr\":\"(i + 0.5) * 100 / total\"}",
+    "{\"expr\":\"(row + 0.5) * 100 / row_total\"}", "row") "]}]}");
+static const char *DOC_WRITTEN = GRID_DOC(
+    CELL("12.5", "25", "0") "," CELL("37.5", "25", "0") "," CELL("62.5", "25", "0") "," CELL("87.5", "25", "0") ","
+    CELL("12.5", "75", "1") "," CELL("37.5", "75", "1") "," CELL("62.5", "75", "1") "," CELL("87.5", "75", "1"));
+
+/* @req UI-59: a repeat nested in a repeat draws its written-out grid, `at` and `hidden` reading the outer index by `as`. */
+static void a_nested_repeat_draws_its_grid(void)
+{
+    char nested[512], written[512];
+    drawn_boxes(DOC_NESTED, "{\"lvl\":2}", NULL, nested, sizeof nested);
+    drawn_boxes(DOC_WRITTEN, "{\"lvl\":2}", NULL, written, sizeof written);
+    start("a 2x4 nested grid draws the 8 boxes written out draws, where it draws them");
+    if (lvmock_rect_draws() != 8 || strcmp(nested, written)) broke("nested %s, written out %s", nested, written);
+    else passed();
+    drawn_boxes(DOC_NESTED, "{\"lvl\":2}", "{\"lvl\":1}", nested, sizeof nested);
+    drawn_boxes(DOC_WRITTEN, "{\"lvl\":2}", "{\"lvl\":1}", written, sizeof written);
+    start("a patch hiding row 1 leaves the 4 boxes of row 0, as written out");
+    if (lvmock_rect_draws() != 4 || strcmp(nested, written)) broke("nested %s, written out %s", nested, written);
+    else passed();
+}
+
+/* `n` copies of `one`, comma-joined, into `out`. */
+static char *copies(char *out, size_t cap, const char *one, int n)
+{
+    size_t at = 0;
+    for (int k = 0; k < n && at < cap; k++) at += (size_t) snprintf(out + at, cap - at, "%s%s", k ? "," : "", one);
+    return out;
+}
+
+/* How many boxes a group draws whose children are `kids`, and the report's ignored count. */
+static int boxes_drawn(const char *kids, int *ignored)
+{
+    static char doc[16384];
+    lumilang_report_t rep;
+    snprintf(doc, sizeof doc, GRID_DOC("%s"), kids);
+    world();
+    render(doc, "{\"lvl\":9}", &rep);
+    lv_obj_t *m = by_id(lv_screen_active(), "meter");
+    *ignored = rep.ignored_props;
+    if (!m) return -1;
+    lv_obj_update_layout(m);
+    lvmock_fire_draw(m);
+    return lvmock_rect_draws();
+}
+
+#define BOX "{\"type\":\"box\",\"width\":2,\"height\":2,\"class\":\"c\"}"
+
+/* @req UI-59: the caps count nested instances as lumilangcheck does (test_nested_repeat.mjs): 1024 shapes and 255 repeat
+ * entries draw, one more of either draws nothing; a third level is not drawn (F112). */
+static void nested_caps_count_as_lumilangcheck(void)
+{
+    static char four[256], kids[4096];
+    int ign;
+    copies(four, sizeof four, BOX, 4);
+    snprintf(kids, sizeof kids, "{\"type\":\"repeat\",\"count\":16,\"as\":\"row\",\"children\":[{\"type\":\"repeat\",\"count\":16,"
+             "\"children\":[%s]}]}", four);
+    start("16 rows of 16 instances of 4 boxes: 1024 drawn");
+    int n = boxes_drawn(kids, &ign);
+    if (n != 1024 || ign) broke("%d drawn, %d ignored", n, ign);
+    else passed();
+    strcat(kids, "," BOX);
+    start("one box more, 1025: none drawn");
+    n = boxes_drawn(kids, &ign);
+    if (n != 0 || !ign) broke("%d drawn, %d ignored", n, ign);
+    else passed();
+    for (int parts = 15; parts <= 16; parts++) {
+        int at = snprintf(kids, sizeof kids, "{\"type\":\"repeat\",\"count\":16,\"as\":\"row\",\"children\":[");
+        at += (int) strlen(copies(kids + at, sizeof kids - (size_t) at, "{\"type\":\"repeat\",\"count\":1,\"children\":[" BOX "]}", parts));
+        snprintf(kids + at, sizeof kids - (size_t) at, "]}");
+        start(parts == 15 ? "16 rows of 15 inner repeats, 240 entries: 240 drawn" : "16 rows of 16, 256 entries: none drawn (F113)");
+        n = boxes_drawn(kids, &ign);
+        if (parts == 15 ? n != 240 || ign : n != 0 || !ign) broke("%d drawn, %d ignored", n, ign);
+        else passed();
+    }
+    start("a repeat three deep is not drawn, its siblings are (F112)");
+    n = boxes_drawn("{\"type\":\"repeat\",\"count\":2,\"as\":\"row\",\"children\":[{\"type\":\"repeat\",\"count\":2,\"children\":["
+                    BOX ",{\"type\":\"repeat\",\"count\":2,\"children\":[" BOX "]}]}]}", &ign);
+    if (n != 4 || !ign) broke("%d drawn, %d ignored", n, ign);
+    else passed();
+}
+
 int main(void)
 {
     lvmock_pool(LVMOCK_POOL_TOTAL, 256);
@@ -601,6 +692,8 @@ int main(void)
     one_compile_per_text();
     point_names_resolve_once_a_pass();
     a_hidden_shape_reads_nothing_until_shown();
+    a_nested_repeat_draws_its_grid();
+    nested_caps_count_as_lumilangcheck();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
