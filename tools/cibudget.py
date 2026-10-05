@@ -18,10 +18,11 @@ cibudget - hold CI to its time budget, its scope and its declared value.
 seconds per job and job-seconds per run, and fails when a job's median is over the
 wall budget (or over its baseline +10%) or the run's job-seconds exceed theirs.
 Job-seconds are runner-seconds (a `heavy` job holds two); real CPU is not in the API.
+`measure` exits 1 on a budget breach and 2 when GitHub cannot be read, which is no result.
 `record` rewrites the baseline from the tree, refusing any raise. `selftest`.
 
     python3 tools/cibudget.py check             seconds, no network; runs in `logic`
-    python3 tools/cibudget.py measure [--runs N] [--record]   needs `gh`; ci-budget.yml
+    python3 tools/cibudget.py measure [--runs N] [--record]   `gh` or GH_TOKEN; ci-budget.yml
     python3 tools/cibudget.py record [--init]
     python3 tools/cibudget.py selftest
 
@@ -34,12 +35,13 @@ import json
 import os
 import re
 import statistics
-import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
+
+from reqidcheck import CannotAsk, api, slug
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTER = ".github/ci-checks.yml"
@@ -242,18 +244,26 @@ def dump(base):
     return json.dumps(base, indent=1) + "\n"
 
 
-def gh_json(path):
-    out = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60)
-    if out.returncode:
-        sys.exit(f"gh api {path}: {out.stderr.strip()[:200]}")
-    return json.loads(out.stdout)
+def actions_api(path):
+    return api(f"/repos/{slug()}/actions/{path}")
 
 
-def fetch_runs(n):
-    q = "repos/{owner}/{repo}/actions/workflows/build.yml/runs?event=pull_request&status=completed&per_page=30"
-    runs = [r for r in gh_json(q)["workflow_runs"] if r["conclusion"] in ("success", "failure")][:n]
+def fetch_runs(n, get):
+    runs = [r for r in get("workflows/build.yml/runs?event=pull_request&status=completed&per_page=30")["workflow_runs"]
+            if r["conclusion"] in ("success", "failure")][:n]
     with ThreadPoolExecutor(5) as ex:
-        return list(ex.map(lambda r: gh_json(f"repos/{{owner}}/{{repo}}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"], runs))
+        return list(ex.map(lambda r: get(f"runs/{r['id']}/jobs?per_page=100")["jobs"], runs))
+
+
+def read_runs(n, get=actions_api):
+    """measured() of the last n runs; CannotAsk for anything GitHub did not answer, never a budget result."""
+    try:
+        wall, total, step = measured(fetch_runs(n, get))
+    except (KeyError, TypeError, ValueError) as e:
+        raise CannotAsk(f"the Actions API answered in a shape this does not read: {e!r}") from e
+    if not wall:
+        raise CannotAsk(f"none of the {len(total)} runs has a finished job")
+    return wall, total, step
 
 
 def secs(x):
@@ -312,10 +322,22 @@ def measure_findings(wall, total, step, reg, base):
     return bad + cost_findings(step, reg), med, t
 
 
+def summary(lines):
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as fh:
+            fh.write("\n".join(lines) + "\n")
+
+
 def cmd_measure(root, n, record, init=False):
     reg = yaml.safe_load((root / REGISTER).read_text())
     base = json.loads((root / BASELINE).read_text())
-    wall, total, step = measured(fetch_runs(n))
+    try:
+        wall, total, step = read_runs(n)
+    except CannotAsk as e:
+        msg = f"cibudget: CI time not measured (exit 2, not a budget result): {e}"
+        print(msg, file=sys.stderr)
+        summary([msg])
+        return 2
     bad, med, t = measure_findings(wall, total, step, reg, base)
     rows = [f"| {k} | {m} | {max(wall[k])} | {base['wall_s'].get(k, reg['budget']['job_wall_s'])} |" for k, m in sorted(med.items(), key=lambda kv: -kv[1])]
     out = [f"CI time over the last {len(total)} pull-request runs of build.yml",
@@ -323,8 +345,7 @@ def cmd_measure(root, n, record, init=False):
            f"job-seconds per run (median): {t}, budget {reg['budget']['run_job_s']}, baseline {base['run_job_s']}",
            *[f"FAIL {x}" for x in bad]]
     print("\n".join(out))
-    if os.environ.get("GITHUB_STEP_SUMMARY"):
-        Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a").write("\n".join(out) + "\n")
+    summary(out)
     if record:
         if not init and (t > base["run_job_s"] or any(m > base["wall_s"].get(k, 10**9) for k, m in med.items() if m > reg["budget"]["job_wall_s"])):
             sys.exit("measure --record refuses to raise a baseline: change CI-23 and edit it by hand")
@@ -417,10 +438,32 @@ def selftest_measure():
     assert not any("declared cost" in x for x in find([[fake_job("a", 10)]], BASE))
 
 
+def selftest_unread():
+    """Every way GitHub fails to answer is CannotAsk (exit 2), never a breach (exit 1) or a traceback."""
+    def gh_missing(path):
+        raise CannotAsk("gh is not installed, and no GH_TOKEN")
+    run = {"workflow_runs": [{"id": 1, "conclusion": "success"}]}
+    nameless = {k: v for k, v in fake_job("j", 9).items() if k != "name"}
+    cases = {"no gh, no token": gh_missing,
+             "403 body": lambda p: {"message": "Resource not accessible by integration"},
+             "no finished run": lambda p: {"workflow_runs": [{"id": 1, "conclusion": "cancelled"}]},
+             "job shape": lambda p: run if p.startswith("workflows/") else {"jobs": [nameless]},
+             "no finished job": lambda p: run if p.startswith("workflows/") else {"jobs": [{"conclusion": "skipped"}]}}
+    for name, get in cases.items():
+        try:
+            read_runs(5, get)
+        except CannotAsk:
+            continue
+        raise AssertionError(f"{name}: read as a measurement")
+    ok = lambda p: run if p.startswith("workflows/") else {"jobs": [fake_job("j", 300)]}
+    assert read_runs(5, ok)[0] == {"j": [300]}
+
+
 def selftest():
     selftest_static()
     selftest_stopgaps()
     selftest_measure()
+    selftest_unread()
     print("cibudget selftest: ok")
     return 0
 

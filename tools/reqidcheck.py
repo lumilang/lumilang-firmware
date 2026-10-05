@@ -204,10 +204,7 @@ def api(path):
              or os.environ.get("GH_PAT"))
     if not token:
         raise CannotAsk(f"cannot reach the GitHub API: {err}, and no GH_TOKEN, "
-                        f"GITHUB_TOKEN or GH_PAT in the environment. Without "
-                        f"the open pull requests there is nothing to compare "
-                        f"against, and a green run here would be a claim this "
-                        f"cannot make.")
+                        f"GITHUB_TOKEN or GH_PAT in the environment")
     req = urllib.request.Request(
         f"https://api.github.com{path}",
         headers={"Authorization": f"token {token}",
