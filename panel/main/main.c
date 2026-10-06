@@ -41,6 +41,7 @@
  * below.
  * @req LAB-13 */
 #include "crash_report.h"
+#include "panel_wdog.h"
 #include "ctrl_channel.h"
 
 #include "app.h"
@@ -513,10 +514,11 @@ static void lvgl_task(void *arg)
      * image that could reach the network. Nothing here forces that reboot:
      * the conservative action is to do nothing and let the fault be undone by
      * the first thing that restarts the board. @req OTA-4 */
+    panel_wdog_start();   /* @req DEV-27 */
     bool confirmed = false;
     int ticks = 0;
-
     for (;;) {
+        panel_wdog_tick();
         uint32_t wait = lv_timer_handler();
         /* The active plugin's chance to notice work that finished on another
          * task. On the UI thread by construction, which is the whole point. */

@@ -1,6 +1,7 @@
 /* @req DEV-21. IDF prints a fault's backtrace to the UART only; this keeps it in RTC memory
  * (survives the panic reset, needs no partition, works across OTA) and publishes it after boot. */
 #include "crash_report.h"
+#include "panel_wdog.h"
 
 #ifdef ESP_PLATFORM
 
@@ -133,7 +134,8 @@ static void capture(const panic_info_t *info)
     bool twdt = esp_reset_reason_get_hint() == ESP_RST_TASK_WDT;
     s_rec.kind = twdt ? PANIC_EXCEPTION_TWDT : g_panic_abort ? PANIC_EXCEPTION_ABORT : info->exception;
     if (twdt) {
-        put_text(s_rec.cause, sizeof(s_rec.cause), "task watchdog; task is the one it interrupted", NULL);
+        const char *w = panel_wdog_cause();   /* @req DEV-27 */
+        put_text(s_rec.cause, sizeof(s_rec.cause), w ? w : "task watchdog; task is the one it interrupted", NULL);
     } else if (end_of_stack(info)) {
         put_text(s_rec.cause, sizeof(s_rec.cause), "stack overflow (end-of-stack watchpoint)", NULL);
     } else if (g_panic_abort && g_panic_abort_details) {

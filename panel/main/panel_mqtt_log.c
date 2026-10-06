@@ -39,6 +39,7 @@
 #include "panel_ota_mqtt.h"
 #include "panel_plug_mqtt.h"
 #include "panel_plug_req.h"
+#include "panel_wdog.h"
 
 /* ESP_PLATFORM, not PANEL_SIM.
  *
@@ -66,6 +67,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "mqtt_client.h"
 #include "sdkconfig.h"
 
@@ -126,6 +128,7 @@ static TaskHandle_t           s_pub;
 static vprintf_like_t         s_prev;
 static volatile uint32_t      s_dropped;
 static char                   s_topic[64];
+static char                   s_alive[64];   /* @req DEV-27: a QoS 1 beat whose PUBACK is an event on an idle link */
 static volatile bool          s_connected;
 
 /* The downlink. One topic, one verb: "check now". */
@@ -235,11 +238,15 @@ static void pub_task(void *arg)
 {
     (void) arg;
     line_t l;
+    int64_t beat_us = 0;
     for (;;) {
-        if (xQueueReceive(s_q, &l, portMAX_DELAY) != pdTRUE) {
-            continue;
+        bool got = xQueueReceive(s_q, &l, pdMS_TO_TICKS(60000)) == pdTRUE;
+        int64_t now = esp_timer_get_time();
+        if (s_connected && now - beat_us >= 60000000LL) {
+            beat_us = now;
+            esp_mqtt_client_enqueue(s_cli, s_alive, "1", 1, 1, 0, true);
         }
-        if (!s_connected) {
+        if (!got || !s_connected) {
             continue;           /* nothing to do with it; the UART still had it */
         }
         /* Report what was lost, beside a line that survived, so a gap in the
@@ -261,7 +268,13 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void) arg; (void) base;
     esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t) data;
     switch ((esp_mqtt_event_id_t) id) {
+    /* Only events the broker caused feed the watchdog; a failing reconnect's ERROR and DISCONNECTED do not. @req DEV-27 */
+    case MQTT_EVENT_PUBLISHED:
+    case MQTT_EVENT_SUBSCRIBED:
+        panel_wdog_mqtt_event();
+        break;
     case MQTT_EVENT_CONNECTED:
+        panel_wdog_mqtt_event();
         s_connected = true;
         /* QoS 0: a dropped trigger costs nothing the watch task's own
          * timer does not already cover within the next minute, and this
@@ -298,6 +311,7 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
         panel_plug_mqtt_reset("the broker session dropped");
         break;
     case MQTT_EVENT_DATA:
+        panel_wdog_mqtt_event();
         /* ev->topic is not NUL-terminated - it points into esp-mqtt's own
          * receive buffer, sized to this one message - so the comparison is
          * length-bounded rather than a strcmp. Payload is not inspected:
@@ -348,6 +362,7 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
      * the same place. */
     const char *id = (device_id && device_id[0]) ? device_id : PANEL_MQTT_USER;
     snprintf(s_topic, sizeof(s_topic), "disp/%s/up/log", id);
+    snprintf(s_alive, sizeof(s_alive), "disp/%s/up/alive", id);
     snprintf(s_ota_topic, sizeof(s_ota_topic), "disp/%s/dn/ota", id);
     snprintf(s_push_up, sizeof(s_push_up), "disp/%s/up/ota", id);
     snprintf(s_plug_up, sizeof(s_plug_up), "disp/%s/up/plug", id);

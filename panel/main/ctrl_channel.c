@@ -508,7 +508,7 @@ static void run_health(void)
     /* The same JSON a periodic publisher sends, from the same function, so
      * a number off a broker and a number off the console cannot disagree.
      * @req DEV-14 */
-    char h[416];    /* with the payload; see health_log_cb(). */
+    char h[640];    /* as the transport's health line, so a fault fits beside the rest (@req DEV-27) */
     if (ctrl_health(h, sizeof(h))) {
         deferred_reply("@@HEALTH %s\n", h);
     } else {
