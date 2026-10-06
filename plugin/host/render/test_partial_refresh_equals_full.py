@@ -19,6 +19,7 @@ the partial-mode frame is the one a board would show.
 that moves a small thing over a large static one, which is the case that makes
 a dirty-rect scheme worth having and is also the one it can get wrong.
 """
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -54,9 +55,29 @@ def frame(exe, tmp, name, w, h, tick, partial, retune=False):
     return render_raw(exe, tmp, name, DOC, w, h, args)
 
 
+# Twelve px round-capped lines 12 px apart: whatever the band edges, one line's points lie in one band and only its
+# width and caps in the next, which a band that culls a segment by its points alone leaves undrawn. @req UI-93
+STROKES = {"lumilang": 1, "id": "stroke_bands", "classes": {"s": {"stroke_color": "danger", "stroke_width": 12}},
+           "root": {"type": "shapes", "width": 100, "height": 100, "children": [
+               {"type": "line", "class": "s", "points": [[10, y], [90, y]]} for y in range(8, 92, 12)]}}
+
+
+def stroke_bands(tmp):
+    doc = Path(tmp) / "stroke_bands.lumi.json"
+    doc.write_text(json.dumps(STROKES))
+    exe = clock_faces_render_binary(ROOT, "320x240")
+    full, part = (render_raw(exe, tmp, f"strokes{p}", doc, 320, 240, ["--dpi", "150"] + p) for p in ([], ["--partial"]))
+    if full == part:
+        return 0
+    print("FAIL: twelve px strokes drawn in 40-line bands differ from the same strokes drawn in one pass")
+    return 1
+
+
 def main():
     fails = checks = 0
     with tempfile.TemporaryDirectory() as tmp:
+        checks += 1
+        fails += stroke_bands(tmp)
         for w, h in SIZES:
             exe = clock_faces_render_binary(ROOT, f"{w}x{h}")
             seen = {}
