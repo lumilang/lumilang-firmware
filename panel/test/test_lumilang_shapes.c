@@ -703,6 +703,42 @@ static void a_class_costs_the_same_anywhere_in_the_table(void)
     else passed();
 }
 
+/* A group of `n` triangles, each a coordinate of its own: n distinct pool entries. */
+static char *many_points(int n)
+{
+    char *d = malloc((size_t) n * 96 + 512), *p = d;
+    p += sprintf(p, "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,"
+                    "\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[");
+    for (int i = 0; i < n; i++)
+        p += sprintf(p, "%s{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[{\"expr\":\"k + %d\"},10],[20,10],[20,20]]}",
+                     i ? "," : "", i);
+    sprintf(p, "]}]}}");
+    return d;
+}
+
+/* Pool entries compared building many_points(n), per coordinate. */
+static double pool_probes(int n)
+{
+    lumilang_report_t rep;
+    char *d = many_points(n);
+    uint32_t p0 = lumilang_expr_pool_debug_probes();
+    world();
+    render(d, "{\"k\":1}", &rep);
+    uint32_t got = lumilang_expr_pool_debug_probes() - p0;
+    world();
+    free(d);
+    return (double) got / n;
+}
+
+/* @req UI-44: interning a point expression costs the same however many the pool holds (#1649). */
+static void a_pool_lookup_does_not_grow_with_the_pool(void)
+{
+    double small = pool_probes(64), large = pool_probes(1000);
+    start("1000 distinct coordinates compare about as many pool entries each as 64 do");
+    if (large > small + 2 || large > 8) broke("%.1f entries compared each for 1000, %.1f for 64", large, small);
+    else passed();
+}
+
 /* A group of 60x60 px holding `kids`, its boxes 10 px square in class c; `lvl` hides by a bound value. */
 #define GRID_DOC(KIDS) \
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
@@ -816,6 +852,7 @@ int main(void)
     a_hidden_shape_reads_nothing_until_shown();
     a_class_resolves_only_when_a_branch_moves();
     a_class_costs_the_same_anywhere_in_the_table();
+    a_pool_lookup_does_not_grow_with_the_pool();
     a_nested_repeat_draws_its_grid();
     nested_caps_count_as_lumilangcheck();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
