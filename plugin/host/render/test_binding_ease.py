@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A binding's own `ease`, frame by frame. @req UI-49
+"""A binding's own `ease`, frame by frame. @req UI-49 @req UI-93
 
     python3 plugin/host/render/test_binding_ease.py [--print]
 
@@ -36,6 +36,7 @@ from displaysim import read_png  # noqa: E402
 HARNESS = ROOT / "lumilang" / "render_harness" / "build" / "render_harness"
 SUNBURST = ROOT / "lumilang" / "examples" / "sunburst" / "sunburst.lumi.json"
 ESPRESSO = ROOT / "lumilang" / "examples" / "espresso" / "espresso.lumi.json"
+TURNTABLE = ROOT / "lumilang" / "examples" / "turntable_house" / "turntable_house.lumi.json"
 W, H = 320, 240
 MS = 400
 TICKS = range(0, MS + 51, 25)
@@ -223,6 +224,9 @@ def check_partial_matches_full(tmp):
     still, far = {"x": 10, "a": 0}, {"x": 70, "a": 90}
     cases = [(d, json.loads(d.with_suffix("").with_suffix(".sequence.json").read_text()))
              for d in (SUNBURST, ESPRESSO)] + [(jump, [still, still, far])]
+    # a leader line whose edge pixel lv_draw_line drew differently when a band ended on it (#1685, UI-93)
+    tt = json.loads(TURNTABLE.with_suffix("").with_suffix(".state.json").read_text())
+    cases.append((TURNTABLE, [dict(tt, yaw=198), dict(tt, yaw=200), dict(tt, yaw=200)]))
     for doc, seq in cases:
         args = ["--state", json.dumps(seq[0]), "--again-state", json.dumps(seq[1]),
                 "--again2-state", json.dumps(seq[2]), "--again2-ms", "240"]
