@@ -262,7 +262,7 @@ async function fling() {
 /* lumilang/examples/press_track as written, a press held and let go twice at one point: the second shows its `pressed`
  * look and the stick springs back as the first did (a reused local slot kept the dropped flag's "1": nothing repainted). */
 async function pressedAgain() {
-  const ex = (n) => JSON.parse(readFileSync(new URL(`../../lumilang/examples/press_track/${n}`, import.meta.url)));
+  const ex = (n, dir = "press_track") => JSON.parse(readFileSync(new URL(`../../lumilang/examples/${dir}/${n}`, import.meta.url)));
   const changed = (a, b, [x0, y0, x1, y1]) => {
     let n = 0;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * 480 + x) * 3; if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++; }
@@ -283,7 +283,7 @@ async function pressedAgain() {
   };
   const state = ex("press_track.state.json");
   await twice(ex("press_track.lumi.json"), state, [440, 270], [[320, 170, 480, 320]], "Tomorrow's peek shows while held and goes on release");
-  await twice(ex("press_track-flight.lumi.json"), ex("press_track-flight.state.json"), [280, 140], [[80, 25, 128, 58], [128, 10, 350, 240]],
+  await twice(ex("flight_controls.lumi.json", "flight_controls"), ex("flight_controls.state.json", "flight_controls"), [280, 140], [[80, 25, 128, 58], [128, 10, 350, 240]],
     "the flight stick lights `Stick springs` and tilts the horizon while held, and springs back level");
 }
 
