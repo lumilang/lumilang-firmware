@@ -191,22 +191,103 @@ def tick_group(n):
                          "width": 4, "height": 4, "class": "c"} for r in range(R) for c in range(C)]))
 
 
-def under_moving(n, turn):
-    """n static ticks and spokes around a centre, one wedge on top turned by `turn`: a radar's or a compass's scope."""
-    kids = []
-    for k in range(n):
-        a, r0 = round(k * 360 / n, 3), 20 + (k % 4) * 6
-        kids.append({"type": "line", "class": "s", "points": [[50, 50 - r0], [50, 5]], "rotate": a})
-    kids.append({"type": "polygon", "class": "p", "points": [[50, 50], [47, 5], [53, 5]], "rotate": {"expr": turn}})
-    return page(shapes(kids))
+# ---- instruments: each example's own document, from its own generator, varied in size. A pattern that stands for
+# a real document is that document (#1660); test_patbench holds them together.
+EXAMPLES = ROOT / "lumilang" / "examples"
+sys.path.insert(0, str(EXAMPLES))
+from _instrument import ring  # noqa: E402
+
+TRAIL_SOLID = ("#2d9a56", "#1f6a3b", "#134425", "#0d3019")   # mixed against the scope by hand: drawn under the rings
+TRAIL_FADE = (70, 45, 25, 12)                                 # #3fd476 at these opacities: drawn over them (#1690)
 
 
-def static_under_tick(n):
-    return under_moving(n, "tick * 0.09")
+def example(name):
+    """lumilang/examples/<name>/generate.py as a module, loaded once."""
+    if name not in _EXAMPLES:
+        spec = importlib.util.spec_from_file_location(f"example_{name.replace('-', '_')}", EXAMPLES / name / "generate.py")
+        _EXAMPLES[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_EXAMPLES[name])
+    return _EXAMPLES[name]
 
 
-def static_under_patch(n):
-    return under_moving(n, "a")
+_EXAMPLES = {}
+
+
+def node(tree, pred):
+    """The first node under `tree` that `pred` accepts, depth first."""
+    if isinstance(tree, dict) and pred(tree):
+        return tree
+    for v in (tree.values() if isinstance(tree, dict) else tree if isinstance(tree, list) else ()):
+        found = node(v, pred)
+        if found:
+            return found
+    return None
+
+
+def is_trail(k):
+    return k["type"] == "repeat" and k["children"][0]["type"] == "polygon" and "rotate" in k["children"][0]
+
+
+def is_ring(k):
+    return k.get("class") == "ring" and "rotate" not in k
+
+
+def radar(n, over=False):
+    """instrument_radar with n range rings (3 in the example): a field-of-view polygon, a 12-wedge trail and a beam
+    turned by `tick`, rings, spokes, a rim, marks, and blips that flare as the beam passes and dim after. `over`: the
+    trail fades by opacity over the rings and spokes (#1690); else it is drawn under them in solid colours."""
+    ex = example("instrument_radar")
+    d = ex.build_doc()
+    scope = node(d["root"], lambda x: x.get("id") == "scope")
+    cover, kids = scope["children"][0], scope["children"][1:]
+    trail = next(filter(is_trail, kids))
+    moving = [k for k in kids if k is not trail and "tick" in json.dumps(k)]   # the beam and the blips
+    static = [sh for k in range(1, n + 1) for sh in ring(ex.R * k / (n + 1), "ring")]
+    static += [k for k in kids if k is not trail and k not in moving and not is_ring(k)]
+    scope["children"] = [cover, *static, trail, *moving] if over else [cover, trail, *static, *moving]
+    fade = {f"trail{k}": {"fill_color": "#3fd476", "opacity": o} for k, o in enumerate(TRAIL_FADE)}
+    d["classes"].update(fade if over else {f"trail{k}": {"fill_color": c} for k, c in enumerate(TRAIL_SOLID)})
+    return d
+
+
+def radar_state(n):
+    return dict(example("instrument_radar").STATE)
+
+
+def moved(name, then):
+    """What an example's later state changes against its STATE."""
+    ex = example(name)
+    return {k: v for k, v in getattr(ex, then).items() if ex.STATE.get(k) != v}
+
+
+def attitude(n):
+    """instrument_attitude (n = its 8 rungs): the dial on eased `pitch` and `roll` under its masks, bezel and roll
+    scale, far rungs hidden, a levelling column beside it."""
+    return example("instrument_attitude").build_doc()
+
+
+def cockpit(n):
+    """press_track-flight's stick (n = the dial's 8 rungs): the attitude dial with no ease and no hidden rungs, flown
+    by a finger writing `pitch` and `roll` (a drag that springs back), and its two readouts."""
+    d = example("press_track").build_flight()
+    return {"classes": d["classes"], "root": page(node(d["root"], lambda x: x.get("id") == "stick"))}
+
+
+def needle_gauge(n):
+    """clock-face's dial n times (once in the example): 12 ticks under three needles bound to state, all `line`
+    nodes over one box; a patch moves the first dial's second hand."""
+    d = example("clock-face").build_doc()
+    box = d["root"]["children"][0]
+    if n > 1:
+        boxes = [json.loads(json.dumps(box).replace('"$": "', f'"$": "{k}_').replace('"id": "', f'"id": "{k}_'))
+                 if k else box for k in range(n)]
+        d["root"]["children"] = [{"type": "row", "wrap": True, "gap": "1mm", "children": boxes}]
+    return d
+
+
+def needle_state(n):
+    st = example("clock-face").STATE
+    return {f"{k}_{key}" if k else key: v for k in range(n) for key, v in st.items()}
 
 
 def labels(n):
@@ -275,10 +356,18 @@ PATTERNS = {
                     "ha_widgets_keys 16 looks, ha_widgets_tall 15, ha_widgets_media 15, pages_sonos 15"),
     "tick_group": (tick_group, (16, 64, 256), lambda n: {}, {},
                    "heatpump_house 12 tick groups, voxel_house 9 (34.6 M Ir a frame), energy_house 8"),
-    "static_under_tick": (static_under_tick, (16, 64, 256), lambda n: {}, {},
-                          "instrument_radar: rings, spokes and marks under its tick-turned trail and beam (#1660)"),
-    "static_under_patch": (static_under_patch, (16, 64, 256), lambda n: {"a": 0}, {"a": 10},
-                           "a dial's ticks or a compass card under a needle a patch turns"),
+    "radar_sweep": (radar, (3, 6, 12), radar_state, moved("instrument_radar", "MOVED"),
+                    "instrument_radar (3 rings): a tick-turned trail under rings, spokes and marks, blips that flare"),
+    "radar_sweep_over": (lambda n: radar(n, over=True), (3, 6, 12), radar_state, moved("instrument_radar", "MOVED"),
+                         "instrument_radar with #1690's trail fading by opacity over the rings"),
+    "attitude_dial": (attitude, (8,), lambda n: dict(example("instrument_attitude").STATE),
+                      moved("instrument_attitude", "CHOCKED"),
+                      "instrument_attitude: a horizon pitched and rolled under masks, bezel and roll scale"),
+    "cockpit_dial": (cockpit, (8,), lambda n: {"pitch": 0, "roll": 0, "stick_dn": 0},
+                     {"pitch": 7, "roll": -18, "stick_dn": 1},
+                     "press_track-flight's stick: the attitude dial a finger flies, no ease"),
+    "needle_gauge": (needle_gauge, (1, 4), needle_state, {"sec_n": 55},
+                     "clock-face (12 ticks, 3 needles); espresso's and heatpump's needles over ticks"),
     "press_track": (press_track, (16, 64, 256), lambda n: {"hr": -1, "down": 0, "jx": 0, "jy": 0, "past": 0},
                     {"hr": 8, "down": 1, "jx": 45, "jy": -20, "past": 1},
                     "ha_widgets_history 16 bars scrubbed by `hour`; lumilang/examples/press_track"),
@@ -295,7 +384,7 @@ def cases():
 def doc_of(pattern, n):
     body = PATTERNS[pattern][0](n)
     d = {"lumilang": 1, "id": f"pb_{pattern}_{n}", "classes": CLASSES}
-    d.update(body if "root" in body else {"root": body})
+    d.update(body if "root" in body else {"root": body}, id=d["id"])   # an example's own id is not the case's
     return d
 
 

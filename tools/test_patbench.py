@@ -44,6 +44,29 @@ class Documents(unittest.TestCase):
                      "group_binding", "repeat_binding", "tick_group", "widgets_boxes"):
                 self.assertEqual(count(pb.doc_of(p, n)["root"]["children"]), n, case)
 
+    def test_an_instrument_pattern_is_its_example_at_the_examples_size(self):
+        """The radar's and the attitude dial's patterns are their examples' committed documents at the examples'
+        size (#1660): either radar pattern, trail under or over the rings, is the radar as it is built today."""
+        ex = Path(__file__).resolve().parent.parent / "lumilang" / "examples"
+
+        def canon(x):
+            if isinstance(x, dict):
+                return {k: canon(v) for k, v in x.items() if k != "_doc"}
+            if isinstance(x, list):
+                return [canon(v) for v in x]
+            if isinstance(x, str):
+                return "".join(x.split())
+            return int(x) if isinstance(x, float) and x == int(x) else x
+
+        def doc(name):
+            return json.loads((ex / name / f"{name}.lumi.json").read_text())
+        radar = canon({k: doc("instrument_radar")[k] for k in ("classes", "root")})
+        self.assertIn(radar, [canon({k: pb.doc_of(p, 3)[k] for k in ("classes", "root")})
+                              for p in ("radar_sweep", "radar_sweep_over")])
+        att = doc("instrument_attitude")
+        self.assertEqual(canon({k: att[k] for k in ("classes", "root")}),
+                         canon({k: pb.doc_of("attitude_dial", 8)[k] for k in ("classes", "root")}))
+
 
 class Tolerance(unittest.TestCase):
     def test_counts_are_exact_bytes_and_instructions_have_slack(self):
