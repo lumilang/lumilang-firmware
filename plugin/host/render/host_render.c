@@ -709,7 +709,7 @@ typedef struct {
     const char *scrolls[8];
     int n_scrolls;
     const char *xforms[8];   /* rotbench only, native builds - see bench_arg() */
-    int n_xforms, redraw;
+    int n_xforms, redraw, keys;
 #ifndef __WASMSIM__
     int gesture_drag;
     const char *gesture;   /* --tap X,Y | --drag X,Y0,Y1,FRAMES[,SETTLE_MS] */
@@ -877,13 +877,12 @@ static int parse_touch_arg(int argc, char **argv, int *i, render_opts_t *o)
 }
 
 /* ---- Bench flags: rotbench.py's --xform/--redraw, scroll.py's
- * --sweep/--tap/--drag. The native harness only: render.wasm (tools/wasmsim,
- * which the docs site serves) is built with __WASMSIM__ and gets the no-op
- * stubs below, so no shipped build carries them - and --resume, a wasm-only
- * path, never meets them.
+ * --sweep/--tap/--drag. Native only: render.wasm (__WASMSIM__, served by the
+ * docs site) gets the no-op stubs below, so no shipped build carries them.
  * --xform ID=KIND:MS[:SCALE%] has LVGL, not the document, turn every node
  * whose id starts ID for ever: the buffer arm beside a document that turns
- * the same shape by its points. --redraw counts what LVGL asked to flush. */
+ * the same shape by its points. --redraw counts what LVGL asked to flush;
+ * --keys-verify (UI-57) reads what a finger's write passed over: @@KEYS. */
 #ifndef __WASMSIM__
 static uint64_t s_flushed_px;
 static uint32_t s_flushes;
@@ -895,9 +894,18 @@ static void flush_counted(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     flush_cb(disp, area, px);
 }
 
+static int xform_arg(int argc, char **argv, int *i, render_opts_t *o)
+{
+    if (strcmp(argv[*i], "--xform") != 0 || *i + 1 >= argc) return 0;
+    if (o->n_xforms == (int) (sizeof o->xforms / sizeof o->xforms[0])) return 0;
+    o->xforms[o->n_xforms++] = argv[++*i];
+    return 1;
+}
+
 static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     if (strcmp(argv[*i], "--redraw") == 0) return o->redraw = 1;
+    if (strcmp(argv[*i], "--keys-verify") == 0) return o->keys = 1;
     if ((!strcmp(argv[*i], "--tap") || !strcmp(argv[*i], "--drag") || !strcmp(argv[*i], "--drag-xy")) && *i + 1 < argc) {
         o->gesture = argv[*i + 1];
         o->gesture_drag = argv[*i][2] != 'd' ? 0 : argv[*i][6] ? 2 : 1;
@@ -906,10 +914,7 @@ static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
     }
     if (strcmp(argv[*i], "--sweep") == 0 && *i + 1 < argc) { o->sweep = argv[++*i]; return 1; }
     if (strcmp(argv[*i], "--psram-free") == 0 && *i + 1 < argc) { lumilang_cache_psram = strtoull(argv[++*i], NULL, 10); return 1; }
-    if (strcmp(argv[*i], "--xform") != 0 || *i + 1 >= argc) return 0;
-    if (o->n_xforms == (int) (sizeof o->xforms / sizeof o->xforms[0])) return 0;
-    o->xforms[o->n_xforms++] = argv[++*i];
-    return 1;
+    return xform_arg(argc, argv, i, o);
 }
 
 /* A bad --xform is the caller's mistake: say which, and stop (2 usage, 3 no node). */
@@ -1123,6 +1128,7 @@ static void bench_setup(const render_opts_t *o)
     s_flushed_px = 0;
     s_flushes = 0;
     if (o->redraw) lv_display_set_flush_cb(s_disp, flush_counted);
+    lumilang_keys_debug_verify(o->keys);
     for (int k = 0; k < o->n_xforms; k++) {
         char stem[64], kind[16];
         int ms = 0, pct = 100;
@@ -1134,6 +1140,9 @@ static void bench_setup(const render_opts_t *o)
     }
     if (o->sweep) bench_sweep(o);
     if (o->gesture) bench_gesture(o);
+    uint32_t skipped, missed;
+    lumilang_keys_debug_counts(&skipped, &missed);
+    if (o->keys) printf("@@KEYS {\"skipped\":%u,\"missed\":%u}\n", (unsigned) skipped, (unsigned) missed);
 }
 
 static void bench_report(const render_opts_t *o)
