@@ -739,6 +739,23 @@ static void a_pool_lookup_does_not_grow_with_the_pool(void)
     else passed();
 }
 
+/* @req UI-84: a patch parses the number a key holds once, however many coordinates read it. */
+static void a_patched_number_is_parsed_once(void)
+{
+    lumilang_report_t rep;
+    char *d = many_points(200);
+    world();
+    render(d, "{\"k\":1.5}", &rep);
+    uint32_t p0 = lumilang_eval_debug_parses();
+    render(d, "{\"k\":2.5}", &rep);
+    uint32_t n = lumilang_eval_debug_parses() - p0;
+    world();
+    free(d);
+    start("200 coordinates reading `k` parse its new value a handful of times, not once each");
+    if (n > 8) broke("%u parses", (unsigned) n);
+    else passed();
+}
+
 /* A group of 60x60 px holding `kids`, its boxes 10 px square in class c; `lvl` hides by a bound value. */
 #define GRID_DOC(KIDS) \
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
@@ -853,6 +870,7 @@ int main(void)
     a_class_resolves_only_when_a_branch_moves();
     a_class_costs_the_same_anywhere_in_the_table();
     a_pool_lookup_does_not_grow_with_the_pool();
+    a_patched_number_is_parsed_once();
     a_nested_repeat_draws_its_grid();
     nested_caps_count_as_lumilangcheck();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
