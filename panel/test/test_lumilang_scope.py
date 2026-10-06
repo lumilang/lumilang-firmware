@@ -53,7 +53,7 @@ TREE = sorted(f for p in subprocess.run(["git", "ls-files", "*.lumi.json"], cwd=
 
 MAIN = fc.ROOT / "panel" / "main"
 SCOPE_FILES = 11  # UI-79: was 13; lower it when a file stops naming a scope, never raise it
-STATE_READERS = 4  # UI-82: lumis_state's call sites (lumis_state_num is one); the one resolver of a state name
+STATE_READERS = 5  # UI-82: lumis_state's call sites (lumis_state_num is one, a shapes group's key check one); the one resolver
 NAMES_SCOPE = re.compile(r"lumilang_scopes_t|scopes_s\b|->scopes|\.scopes|s_scopes_owned|LUMIS_BARE|LUMIS_INDEX|\bfs_[a-z_0-9]+\(")
 SOURCES = sorted(p for p in MAIN.glob("lumilang*") if p.suffix in (".c", ".inc", ".h") and p.name != "lumilang_msgs.h")
 

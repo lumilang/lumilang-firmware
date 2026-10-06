@@ -545,7 +545,7 @@ static void point_names_resolve_once_a_pass(void)
     if (!meter_laid_out(DOC_PTS, "{\"k\":10,\"h\":0}")) return;
     patch_costs("{\"k\":30,\"h\":0}", &reads, &evals, &r);
     start("seven coordinates reading `k` look `k` up once a patch, and the polygon moves");
-    if (rebuilt(&r) || evals != 7 || reads > 3 || !one_covers_box(31, 11, 39, 19))
+    if (rebuilt(&r) || evals != 7 || reads > 3 + 3 || !one_covers_box(31, 11, 39, 19))   /* + the group's look at k, t, h */
         broke("rebuilt %d, %u evaluation(s), %u state read(s), moved %d", rebuilt(&r), (unsigned) evals, (unsigned) reads,
               one_covers_box(31, 11, 39, 19));
     else passed();
@@ -554,7 +554,7 @@ static void point_names_resolve_once_a_pass(void)
     lvmock_fire(t1, LV_EVENT_CLICKED);
     patch_costs("{\"k\":50,\"h\":0}", &reads, &evals, &r);
     start("with a device-written key held, still once a patch");
-    if (rebuilt(&r) || evals != 7 || reads > 3 || !one_covers_box(51, 11, 59, 19))
+    if (rebuilt(&r) || evals != 7 || reads > 3 + 3 || !one_covers_box(51, 11, 59, 19))
         broke("rebuilt %d, %u evaluation(s), %u state read(s), moved %d", rebuilt(&r), (unsigned) evals, (unsigned) reads,
               one_covers_box(51, 11, 59, 19));
     else passed();
@@ -562,6 +562,42 @@ static void point_names_resolve_once_a_pass(void)
     lvmock_fire(t20, LV_EVENT_CLICKED);
     start("a device key written next, the polygon reads its value");
     if (!one_covers_box(71, 11, 79, 19)) broke("%d area(s), none over 71..79", lvmock_inv_areas());
+    else passed();
+}
+
+/* @req UI-59: a patch moving a key no shape reads evaluates none of them (#1608). */
+static void an_unread_key_reads_no_shape(void)
+{
+    uint32_t reads, evals;
+    render_t r;
+    if (!meter_laid_out(DOC_PTS, "{\"k\":10,\"h\":0}")) return;
+    patch_costs("{\"k\":10,\"h\":0,\"o\":5}", &reads, &evals, &r);
+    start("a patch of a key no shape reads evaluates no coordinate, the group looking once at each key it reads");
+    if (rebuilt(&r) || evals != 0 || reads > 3) broke("rebuilt %d, %u evaluation(s), %u state read(s)", rebuilt(&r), (unsigned) evals, (unsigned) reads);
+    else passed();
+}
+
+/* @req UI-59 @req UI-89: a host global a shape reads is one of its keys: moved, the shape is read again (#1608). */
+static const char *DOC_GLOBAL =
+    "{\"lumilang\":1,\"globals\":{\"g.time.hour\":12},\"classes\":{\"p\":{\"fill_color\":\"ok\"}},"
+    "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
+    "{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[{\"expr\":\"g.time.hour\"},10],"
+    "[{\"expr\":\"g.time.hour + 8\"},10],[{\"expr\":\"g.time.hour\"},20]]}]}]}}";
+
+static void a_moved_global_reads_its_shape(void)
+{
+    uint32_t r0, e0, reads, evals;
+    lumilang_global_set_num("g.time.hour", 10);
+    if (!meter_laid_out(DOC_GLOBAL, "{\"o\":1}")) return;
+    lvmock_inv_reset();
+    lumilang_eval_debug_counts(&r0, &e0);
+    lumilang_global_set_num("g.time.hour", 30);
+    int r = lumilang_global_apply();
+    lumilang_eval_debug_counts(&reads, &evals);
+    start("a moved global its polygon reads patches it: the polygon is read again and drawn where it now is");
+    if (r != 1 || evals - e0 != 3 || !one_covers_box(31, 11, 37, 19))
+        broke("apply %d, %u evaluation(s), covered %d", r, (unsigned) (evals - e0), one_covers_box(31, 11, 37, 19));
     else passed();
 }
 
@@ -577,8 +613,8 @@ static void a_hidden_shape_reads_nothing_until_shown(void)
     else passed();
     patch_costs("{\"k\":40,\"h\":1}", &reads, &evals, &r);
     patch_costs("{\"k\":40,\"h\":0}", &reads, &evals, &r);
-    start("shown, it is evaluated and invalidates where it now is");
-    if (rebuilt(&r) || evals != 7 || !one_covers_box(41, 81, 49, 89))
+    start("shown, it is evaluated and invalidates where it now is, the shape whose keys stayed not read (#1608)");
+    if (rebuilt(&r) || evals != 3 || !one_covers_box(41, 81, 49, 89))
         broke("rebuilt %d, %u evaluation(s), covered %d", rebuilt(&r), (unsigned) evals, one_covers_box(41, 81, 49, 89));
     else passed();
 }
@@ -691,6 +727,8 @@ int main(void)
     each_instance_reads_its_own_param();
     one_compile_per_text();
     point_names_resolve_once_a_pass();
+    an_unread_key_reads_no_shape();
+    a_moved_global_reads_its_shape();
     a_hidden_shape_reads_nothing_until_shown();
     a_nested_repeat_draws_its_grid();
     nested_caps_count_as_lumilangcheck();
