@@ -71,6 +71,8 @@ static void ok_near(double got, double want, double tol, const char *what)
 
 /* No named bindings needed for most cases; this one supplies a tiny table
  * so the "named binding" and "unresolved name" paths both get exercised. */
+#define FX_PI 3.14159265358979323846
+
 typedef struct { const char *name; double value; } fixture_var_t;
 
 static double lookup_fixture(void *user, const char *name, unsigned len, bool *found)
@@ -206,9 +208,18 @@ static void functions(void)
  * same strings. @req UI-42 */
 static void math_functions(void)
 {
+    /* Within the fast math's own bounds (fast_math_error()); through atan2, sin and cos's add up. */
+    static const struct { const char *src; double want, tol; } near[] = {
+        { "atan2(1, 1)", 45, 1e-5 }, { "atan2(sin(30), cos(30))", 30, 1e-4 }, { "sin(1073741824)", 0.8987940463, 5.1e-5 },
+    };
+    for (size_t k = 0; k < sizeof near / sizeof near[0]; k++)
+        ok_near(eval_str(near[k].src, 0, 0, NULL, NULL), near[k].want, near[k].tol, near[k].src);
     static const struct { const char *src; double want; } golden[] = {
-        { "atan2(1, 1)", 45 }, { "atan2(1, 0)", 90 }, { "atan2(0, -1)", 180 }, { "atan2(-0, -1)", 180 },
-        { "atan2(-1, 0)", -90 }, { "atan2(0, 0)", 0 }, { "atan2(-0, -0)", 0 }, { "atan2(sin(30), cos(30))", 30 },
+        { "atan2(1, 0)", 90 }, { "atan2(0, -1)", 180 }, { "atan2(-0, -1)", 180 },
+        { "atan2(-1, 0)", -90 }, { "atan2(0, 0)", 0 }, { "atan2(-0, -0)", 0 },
+        { "cos(60)", 0.5 }, { "sin(-90)", -1 }, { "cos(90)", 0 }, { "tan(90)", 0 }, { "tan(45)", 1 },
+        { "asin(1)", 90 }, { "asin(-1)", -90 }, { "acos(-1)", 180 }, { "acos(1)", 0 }, { "asin(0)", 0 },
+        { "asin(2)", 0 }, { "acos(-2)", 0 },
         { "hypot(3, 4)", 5 }, { "hypot(-3, 0)", 3 },
         { "sqrt(16)", 4 }, { "sqrt(0)", 0 }, { "sqrt(-4)", 0 },
         { "sign(-2.5)", -1 }, { "sign(0)", 0 }, { "sign(-0)", 0 }, { "sign(7)", 1 },
@@ -232,6 +243,75 @@ static void math_functions(void)
     ok_near(eval_str("big * 10", 0, 0, lookup_fixture, huge), 0.0, 0.0, "an overflow of * leaves the evaluator as 0");
     ok_near(eval_str("big - big * 10", 0, 0, lookup_fixture, huge), 0.0, 0.0, "a NaN from an infinity leaves as 0");
     ok_near(eval_str("big * 10 > 5", 0, 0, lookup_fixture, huge), 1.0, 0.0, "an infinity inside the expression still compares");
+}
+
+/* The worst error of `src` against `exact` over `n` inputs `in(k)` bound to `x` and `y`; relative where `rel`. */
+typedef struct { double x, y; } xy_t;
+static double s_fx_x, s_fx_y;
+
+static double fx_lookup(void *user, const char *name, unsigned len, bool *found)
+{
+    (void) user;
+    *found = len == 1 && (*name == 'x' || *name == 'y');
+    return *name == 'x' ? s_fx_x : s_fx_y;
+}
+
+static double worst(const char *src, double (*exact)(double, double), xy_t (*in)(int), int n, bool rel)
+{
+    lumiexpr_t e;
+    if (!try_compile(src, &e)) return INFINITY;
+    double w = 0;
+    for (int k = 0; k < n; k++) {
+        xy_t v = in(k);
+        s_fx_x = v.x;
+        s_fx_y = v.y;
+        double want = exact(v.x, v.y), got = lumiexpr_eval(&e, 0, 0, 0, fx_lookup, NULL);
+        double err = fabs(got - want) / (rel && want != 0 ? fabs(want) : 1.0);
+        if (!isfinite(got)) err = INFINITY;
+        if (err > w) w = err;
+    }
+    lumiexpr_free(&e);
+    return w;
+}
+
+static double ex_sin(double x, double y) { (void) y; return sin(x * (FX_PI / 180.0)); }
+static double ex_cos(double x, double y) { (void) y; return cos(x * (FX_PI / 180.0)); }
+static double ex_atan2(double x, double y) { return atan2(y + 0.0, x) * (180.0 / FX_PI); }
+static double ex_sqrt(double x, double y) { (void) y; return sqrt(x); }
+static double ex_hypot(double x, double y) { return hypot(x, y); }
+static double ex_tan(double x, double y) { (void) y; return tan(x * (FX_PI / 180.0)); }
+static double ex_asin(double x, double y) { (void) y; return asin(x) * (180.0 / FX_PI); }
+static double ex_acos(double x, double y) { (void) y; return acos(x) * (180.0 / FX_PI); }
+static xy_t in_tan(int k) { return (xy_t) { -80.0 + k * 0.0016, 0 }; }
+static xy_t in_unit(int k) { return (xy_t) { -1.0 + k * 2e-5, 0 }; }
+static xy_t in_deg(int k) { return (xy_t) { -1080.0 + k * 0.0173, 0 }; }                          /* 3 turns, both ways */
+static xy_t in_dir(int k) { double a = k * 0.0119 * (FX_PI / 180.0); return (xy_t) { cos(a) * (1 + k % 997), sin(a) * (1 + k % 997) }; }
+static xy_t in_pos(int k) { return (xy_t) { pow(10.0, -6.0 + k * 1.5e-4), pow(10.0, 3.0 - k * 1e-4) }; }   /* 1e-6 .. 1e9 */
+
+/* @req UI-42: sin and cos within 5.1e-5 of the exact value, atan2, asin and acos within 2e-5 degrees, tan
+ * within 5e-4 short of 80 degrees, sqrt and hypot within single
+ * precision (1.2e-7 relative), against libm; the worst error is printed. */
+static void fast_math_error(void)
+{
+    static const struct { const char *src; double (*exact)(double, double); xy_t (*in)(int); bool rel; double bound; } rows[] = {
+        { "sin(x)", ex_sin, in_deg, false, 5.1e-5 }, { "cos(x)", ex_cos, in_deg, false, 5.1e-5 },
+        { "atan2(y, x)", ex_atan2, in_dir, false, 2e-5 }, { "sqrt(x)", ex_sqrt, in_pos, true, 1.2e-7 },
+        { "hypot(x, y)", ex_hypot, in_pos, true, 1.2e-7 },
+        { "tan(x)", ex_tan, in_tan, false, 5e-4 }, { "asin(x)", ex_asin, in_unit, false, 2e-5 },
+        { "acos(x)", ex_acos, in_unit, false, 2e-5 },
+    };
+    int off = 0;   /* a whole degree reads its table entry exactly: round(sin * 32768), as LVGL's lv_trigo_sin() */
+    for (int d = -720; d <= 720; d++) {
+        s_fx_x = d;
+        double got = eval_str("sin(x)", 0, 0, fx_lookup, NULL), want = round(sin(d * (FX_PI / 180.0)) * 32768.0) / 32768.0;
+        off += got != want;
+    }
+    ok(!off, "sin of a whole degree is round(sin * 32768) / 32768, LVGL's table");
+    for (size_t k = 0; k < sizeof rows / sizeof rows[0]; k++) {
+        double w = worst(rows[k].src, rows[k].exact, rows[k].in, 100000, rows[k].rel);
+        printf("  %-12s worst error %.3g%s, bound %.3g\n", rows[k].src, w, rows[k].rel ? " (relative)" : "", rows[k].bound);
+        ok(w <= rows[k].bound, rows[k].src);
+    }
 }
 
 /* ------------------------------------------------------------ variables - */
@@ -764,6 +844,7 @@ int main(void)
     precedence_chain();
     functions();
     math_functions();
+    fast_math_error();
     variables();
     units();
     tick_binding();
