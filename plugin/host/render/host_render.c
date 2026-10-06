@@ -899,9 +899,9 @@ static void flush_counted(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     if (strcmp(argv[*i], "--redraw") == 0) return o->redraw = 1;
-    if ((strcmp(argv[*i], "--tap") == 0 || strcmp(argv[*i], "--drag") == 0) && *i + 1 < argc) {
+    if ((!strcmp(argv[*i], "--tap") || !strcmp(argv[*i], "--drag") || !strcmp(argv[*i], "--drag-xy")) && *i + 1 < argc) {
         o->gesture = argv[*i + 1];
-        o->gesture_drag = argv[*i][2] == 'd';
+        o->gesture_drag = argv[*i][2] != 'd' ? 0 : argv[*i][6] ? 2 : 1;
         (*i)++;
         return 1;
     }
@@ -1001,21 +1001,53 @@ static void __attribute__((noinline)) sweep_step(lv_obj_t *node, int px, int ms)
     pump_clock_ms(esp_timer_get_time() / 1000 + (ms ? ms : FRAME_MS_BENCH));
 }
 
-/* --tap X,Y or --drag X,Y0,Y1,FRAMES[,SETTLE_MS] through the indev, in document px; own symbol for --toggle-collect=bench_gesture. */
+/* One finger move and the frame after it; own symbol for callgrind --toggle-collect=drag_frame. */
+static void __attribute__((noinline)) drag_frame(int x, int y, int64_t t)
+{
+    s_touch_x = DEV(x); s_touch_y = DEV(y);
+    pump_clock_ms(t);
+}
+
+/* With --raw, a drag's every frame, the one before the first move first, appended to <raw>-drag.rgb. */
+static FILE *drag_raw_open(const render_opts_t *o)
+{
+    char path[512];
+    if (!o->gesture_drag || !o->raw_prefix) return NULL;
+    snprintf(path, sizeof(path), "%s-drag.rgb", o->raw_prefix);
+    FILE *f = fopen(path, "wb");
+    if (!f) bench_die(4, "could not write", path);
+    return f;
+}
+
+static void drag_raw_frame(FILE *f)
+{
+    if (f && fwrite(s_rgb, 1, (size_t) s_w * s_h * 3, f) != (size_t) s_w * s_h * 3) bench_die(4, "short write of", "a drag frame");
+}
+
+/* --tap X,Y, --drag X,Y0,Y1,FRAMES[,SETTLE_MS] or --drag-xy X0,Y0,X1,Y1,FRAMES[,SETTLE_MS] through the indev,
+ * in document px; own symbol for --toggle-collect=bench_gesture. */
 static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
 {
-    int x = 0, y0 = 0, y1 = 0, frames = 0, settle = 400;
-    int want = o->gesture_drag ? 4 : 2;
-    int got = sscanf(o->gesture, o->gesture_drag ? "%d,%d,%d,%d,%d" : "%d,%d", &x, &y0, &y1, &frames, &settle);
-    if (got < want) bench_die(2, "--tap wants X,Y and --drag X,Y0,Y1,FRAMES[,SETTLE_MS], got", o->gesture);
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0, frames = 0, settle = 400, got;
+    if (o->gesture_drag == 2)
+        got = sscanf(o->gesture, "%d,%d,%d,%d,%d,%d", &x0, &y0, &x1, &y1, &frames, &settle) - 1;
+    else {
+        got = sscanf(o->gesture, o->gesture_drag ? "%d,%d,%d,%d,%d" : "%d,%d", &x0, &y0, &y1, &frames, &settle);
+        x1 = x0;
+    }
+    if (got < (o->gesture_drag ? 4 : 2))
+        bench_die(2, "--tap wants X,Y, --drag X,Y0,Y1,FRAMES and --drag-xy X0,Y0,X1,Y1,FRAMES, got", o->gesture);
     if (!o->gesture_drag) y1 = y0;
     int64_t t = esp_timer_get_time() / 1000;
-    s_touch_x = DEV(x); s_touch_y = DEV(y0); s_touch_down = 1;
+    s_touch_x = DEV(x0); s_touch_y = DEV(y0); s_touch_down = 1;
     pump_clock_ms(t += 2 * FRAME_MS_BENCH);
+    FILE *raw = drag_raw_open(o);
+    drag_raw_frame(raw);
     for (int f = 1; f <= frames; f++) {
-        s_touch_y = DEV(y0 + (y1 - y0) * f / frames);
-        pump_clock_ms(t += FRAME_MS_BENCH);
+        drag_frame(x0 + (x1 - x0) * f / frames, y0 + (y1 - y0) * f / frames, t += FRAME_MS_BENCH);
+        drag_raw_frame(raw);
     }
+    if (raw) fclose(raw);
     s_touch_down = 0;
     pump_clock_ms(t += settle);
 }

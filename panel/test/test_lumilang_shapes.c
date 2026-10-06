@@ -619,6 +619,48 @@ static void a_hidden_shape_reads_nothing_until_shown(void)
     else passed();
 }
 
+/* Polygon A's class reads `v`, B's reads `k` past 50; both points read `k`. */
+static const char *DOC_PICKS =
+    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"},\"q\":{\"fill_color\":\"danger\"}},"
+    "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
+    "{\"type\":\"polygon\",\"class\":[\"p\",{\"expr\":\"v == 1\",\"then\":\"q\"}],"
+    "\"points\":[[{\"expr\":\"k\"},10],[{\"expr\":\"k + 10\"},10],[{\"expr\":\"k + 10\"},20]]},"
+    "{\"type\":\"polygon\",\"class\":[\"p\",{\"expr\":\"k > 50\",\"then\":\"q\"}],"
+    "\"points\":[[{\"expr\":\"k\"},80],[{\"expr\":\"k + 10\"},80],[{\"expr\":\"k + 10\"},90]]}]}]}}";
+
+static uint32_t picks_patch(const char *state, render_t *r)
+{
+    lumilang_report_t rep;
+    uint32_t c0 = lumilang_class_debug_count();
+    lvmock_inv_reset();
+    *r = render(DOC_PICKS, state, &rep);
+    return lumilang_class_debug_count() - c0;
+}
+
+/* @req UI-59: a patch resolves a shape's conditional class again only when a key it read moved and a condition took
+ * another branch (#1648); the shape still moves. */
+static void a_class_resolves_only_when_a_branch_moves(void)
+{
+    render_t r;
+    if (!meter_laid_out(DOC_PICKS, "{\"k\":10,\"v\":0}")) return;
+    uint32_t n = picks_patch("{\"k\":30,\"v\":0}", &r);
+    start("`k` moving within one branch resolves no class, and both polygons move");
+    if (rebuilt(&r) || n != 0 || !one_covers_box(31, 11, 39, 19) || !one_covers_box(31, 81, 39, 89))
+        broke("rebuilt %d, %u class resolution(s), moved %d %d", rebuilt(&r), (unsigned) n,
+              one_covers_box(31, 11, 39, 19), one_covers_box(31, 81, 39, 89));
+    else passed();
+    n = picks_patch("{\"k\":60,\"v\":0}", &r);
+    start("`k` past 50 resolves the one class that reads it");
+    if (rebuilt(&r) || n != 1) broke("rebuilt %d, %u class resolution(s), want 1", rebuilt(&r), (unsigned) n);
+    else passed();
+    n = picks_patch("{\"k\":60,\"v\":1}", &r);
+    start("`v` resolves the class that reads it, and its polygon is repainted where it stands");
+    if (rebuilt(&r) || n != 1 || !one_covers_box(61, 11, 69, 19))
+        broke("rebuilt %d, %u class resolution(s), covered %d", rebuilt(&r), (unsigned) n, one_covers_box(61, 11, 69, 19));
+    else passed();
+}
+
 /* A group of 60x60 px holding `kids`, its boxes 10 px square in class c; `lvl` hides by a bound value. */
 #define GRID_DOC(KIDS) \
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
@@ -730,6 +772,7 @@ int main(void)
     an_unread_key_reads_no_shape();
     a_moved_global_reads_its_shape();
     a_hidden_shape_reads_nothing_until_shown();
+    a_class_resolves_only_when_a_branch_moves();
     a_nested_repeat_draws_its_grid();
     nested_caps_count_as_lumilangcheck();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
