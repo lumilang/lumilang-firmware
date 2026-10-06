@@ -472,7 +472,9 @@ void lv_screen_load(lv_obj_t *scr)
 
 lv_obj_t *lv_layer_top(void) { return s_top; }
 lv_obj_t *lv_layer_sys(void) { return s_top; }
-void lv_refr_now(lv_display_t *d) { (void) d; }
+static int s_refr_nows;
+void lv_refr_now(lv_display_t *d) { (void) d; s_refr_nows++; }
+int lvmock_refr_nows(void) { return s_refr_nows; }
 uint32_t lv_color_to_u32(lv_color_t c) { return 0xFF000000u | c.hex; }
 lv_style_res_t lv_obj_get_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_value_t *v,
                                            lv_style_selector_t s)

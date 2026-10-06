@@ -162,6 +162,7 @@ int lvmock_created(void);
 bool lvmock_style_refresh_enabled(void);
 int  lvmock_style_refreshes(void);
 void lvmock_style_refreshes_reset(void);
+int  lvmock_refr_nows(void);   /* lv_refr_now() calls so far: a forced redraw */
 
 /* An arc's background sweep, its rotation and its mode, as the renderer left
  * them. Not derivable from the tree: `arc_from`/`arc_to` are a widget's own

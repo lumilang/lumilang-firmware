@@ -1804,6 +1804,24 @@ static void a_retheme_rewrites_a_look_in_any_state(lumilang_report_t *rep, lv_st
     lumilang_theme_set(was.direction, was.seed, was.mode, was.display, was.palette);
 }
 
+/* A theme sent again, every colour as it was (the HA editor sends one with each document): no node or look is
+ * rewritten, nothing is redrawn. @req UI-61 */
+static void a_theme_sent_again_rewrites_nothing(lumilang_report_t *rep)
+{
+    const char *doc = tint_doc(",\"checked\":{\"$\":\"c\"},\"while\":[{\"$\":\"on\",\"tint\":\"light\"}]");
+    ok_eq(lumilang_render(doc, "{\"on\":1,\"c\":1}", rep), ESP_OK, "a checkable image with a tint look renders");
+    lv_obj_t *img = the_image();
+    int n = lumilang_theme_count();
+    uint32_t same[LUMILANG_THEME_MAX];
+    for (int i = 0; i < n; i++) same[i] = lumilang_theme_rgb_at(i);
+    lvmock_style_refreshes_reset();
+    int drawn = lvmock_refr_nows();
+    ok(!lumilang_retheme(same, same, n), "an unchanged theme rebuilds nothing");
+    ok_eq(lvmock_style_refreshes(), 0, "and refreshes no style");
+    ok_eq(lvmock_refr_nows() - drawn, 0, "and forces no redraw");
+    ok(the_image() == img, "the tree is the one that was there");
+}
+
 size_t lumilang_looks_debug(int *nodes, int *moving, uint32_t *frames, uint32_t *visits, int *carried);
 
 /* Leaving a page for a screen of the OS's own: its looks go with it, nothing carried for a build that never comes. @req UI-66 */
@@ -2256,6 +2274,7 @@ int main(void)
     a_sheet_draws_its_looks(image_world());
     a_retheme_rewrites_a_look_in_any_state(image_world(), LV_STATE_DISABLED, "a retheme rewrites a disabled node's look");
     a_retheme_rewrites_a_look_in_any_state(image_world(), LV_STATE_PRESSED, "a retheme rewrites a checked and pressed look");
+    a_theme_sent_again_rewrites_nothing(image_world());
     leaving_holds_no_look_memory(image_world());
     a_linked_image_takes_frames(image_world());
     icons_come_from_the_store(image_world());
