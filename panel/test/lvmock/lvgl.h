@@ -680,6 +680,8 @@ void lv_free(void *p);
 int32_t lv_cubic_bezier(int32_t x, int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 lv_display_t *lv_obj_get_display(const lv_obj_t *o);
 void lv_display_send_event(lv_display_t *d, lv_event_code_t code, void *param);
+#define lv_display_is_invalidation_enabled(d) ((void) (d), true)
+#define lv_display_enable_invalidation(d, on) ((void) (d), (void) (on))
 lv_display_t *lv_display_get_default(void);
 void lv_display_add_event_cb(lv_display_t *d, lv_event_cb_t cb, lv_event_code_t filter, void *user_data);
 uint32_t lv_display_remove_event_cb_with_user_data(lv_display_t *d, lv_event_cb_t cb, void *user_data);
