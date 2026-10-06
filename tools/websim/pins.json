@@ -1,5 +1,6 @@
 {
  "0.1.2+43b44ec8.3535998": "display-fleet-ha #43 VIRTUAL_FW",
  "0.1.2+a488e166.4f820b3": "lumilang-ha VIRTUAL_FW (HA-2, dirty-rect frames)",
- "0.1.2+ebb33be1.2286e84": "lumilang-ha VIRTUAL_FW (live dn/lumilang/theme, UI-89 globals; display-fleet-ha#185)"
+ "0.1.2+ebb33be1.2286e84": "lumilang-ha VIRTUAL_FW (live dn/lumilang/theme, UI-89 globals; display-fleet-ha#185)",
+ "0.1.2+ebb33be1.dca6079": "lumilang-ha VIRTUAL_FW (g.time from the browser clock, unchanged theme a no-op)"
 }
