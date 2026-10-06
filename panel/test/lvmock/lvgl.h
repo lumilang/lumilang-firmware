@@ -223,6 +223,7 @@ lv_layer_t *lv_event_get_layer(lv_event_t *e);
 typedef struct {
     lv_point_precise_t p1, p2;
     lv_color_t color;
+    lv_opa_t opa;
     int32_t width;
     uint8_t round_start, round_end;
 } lv_draw_line_dsc_t;
