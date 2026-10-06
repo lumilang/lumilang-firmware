@@ -1689,6 +1689,57 @@ static void drops_to(const char *json, const char *const *paths, const char *wan
 }
 
 /* Members dropped and the nodes after them moved down: what is written back is the document without them. */
+/* The walk luminode_find_name() replaces at the root, as the reference: the first member named `pre` then `name`. */
+static uint16_t walked(const luminode_doc_t *d, uint16_t obj, const char *pre, const char *name)
+{
+    char want[64];
+    snprintf(want, sizeof want, "%s%s", pre, name);
+    for (uint16_t k = luminode_first(d, obj); k; k = luminode_next(d, k)) {
+        unsigned kl = 0;
+        const char *ks = luminode_key_span(d, k, &kl);
+        if (ks && kl == strlen(want) && !memcmp(ks, want, kl)) return k;
+    }
+    return 0;
+}
+
+/* @req CAP-3: a state root's members found by name through its hash, as the walk finds them, also after a drop. */
+static void names_index(void)
+{
+    start("luminode_find_name");
+    static const char doc[] = "{\"t0\":0,\"t1\":1,\"t2\":2,\"t3\":3,\"t4\":4,\"t5\":5,\"t6\":6,\"t7\":7,\"t8\":8,\"t9\":9,"
+                              "\"a.v\":10,\"width\":11,\"t3\":12,\"\":13,\"u0\":14,\"u1\":15,\"u2\":16,\"u3\":17,"
+                              "\"inner\":{\"q\":1,\"r\":2}}";
+    luminode_doc_t *d = luminode_parse(doc, strlen(doc), NULL);
+    if (!d) { ok(0, "the fixture did not parse"); return; }
+    uint16_t root = luminode_root(d), inner = walked(d, root, "", "inner");
+    static const char *const names[][2] = { { "", "t0" }, { "", "t9" }, { "a.", "v" }, { "a", ".v" }, { "", "width" },
+                                            { "", "t3" }, { "", "" }, { "", "t99" }, { "a.", "w" }, { "", "inner" }, { "", "u3" } };
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        uint16_t got = luminode_find_name(d, root, names[i][0], (unsigned) strlen(names[i][0]), names[i][1], (unsigned) strlen(names[i][1]));
+        ok(got == walked(d, root, names[i][0], names[i][1]), "'%s%s' at the root: %u, the walk %u", names[i][0], names[i][1],
+           got, walked(d, root, names[i][0], names[i][1]));
+    }
+    static const char other[] = "{\"v0\":0,\"v1\":1,\"v2\":2,\"v3\":3,\"v4\":4,\"v5\":5,\"v6\":6,\"v7\":7,\"v8\":8,"
+                                "\"v9\":9,\"va\":10,\"vb\":11,\"vc\":12,\"vd\":13,\"ve\":14,\"vf\":15,\"t9\":16}";
+    luminode_doc_t *o = luminode_parse(other, strlen(other), NULL);
+    ok(o && luminode_find_name(o, luminode_root(o), "", 0, "t9", 2) == walked(o, luminode_root(o), "", "t9")
+       && luminode_find_name(d, root, "", 0, "t9", 2) == walked(d, root, "", "t9"), "two big roots read in turn each answer their own");
+    luminode_free(o);
+    ok(luminode_find_name(d, inner, "", 0, "r", 1) == walked(d, inner, "", "r"), "a nested object is walked");
+    uint8_t bits[64] = { 0 };
+    uint16_t t1 = walked(d, root, "", "t1");
+    bits[t1 >> 3] |= (uint8_t) (1u << (t1 & 7u));
+    luminode_drop(d, bits);
+    ok(!luminode_find_name(d, root, "", 0, "t1", 2) && luminode_find_name(d, root, "", 0, "t9", 2) == walked(d, root, "", "t9"),
+       "after a drop the index follows the moved handles");
+    luminode_free(d);
+    static const char small[] = "{\"a\":1,\"b\":2}";
+    d = luminode_parse(small, strlen(small), NULL);
+    ok(d && luminode_find_name(d, luminode_root(d), "", 0, "b", 1) == walked(d, luminode_root(d), "", "b"),
+       "a small root is walked");
+    luminode_free(d);
+}
+
 static void dropping(void)
 {
     start("luminode_drop");
@@ -1807,6 +1858,7 @@ int main(int argc, char **argv)
     packed_points();
     pending_numbers_short_of_memory();
     dropping();
+    names_index();
     long_numbers();
 
     for (int i = 1; i < argc; i++) {
