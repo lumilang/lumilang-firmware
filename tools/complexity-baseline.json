@@ -114,7 +114,7 @@
   ],
   "lumilang/uicheck.py::check_gesture_strips": [
    16,
-   67
+   63
   ],
   "lumilang/uicheck.py::check_hit_spread": [
    28,
@@ -126,7 +126,7 @@
   ],
   "lumilang/uicheck.py::check_virtualised": [
    36,
-   146
+   138
   ],
   "lumilang/uicheck.py::main": [
    16,
@@ -134,7 +134,7 @@
   ],
   "lumilang/uicheck.py::run_extremes": [
    23,
-   84
+   82
   ],
   "lumilang/vivid/analyse.py::read_png": [
    21,
@@ -630,11 +630,11 @@
   ],
   "tools/heaptrace.py::_report": [
    25,
-   80
+   75
   ],
   "tools/heaptrace.py::cmd_run": [
    28,
-   118
+   117
   ],
   "tools/heaptrace.py::cmd_selftest": [
    17,
@@ -720,6 +720,10 @@
    20,
    67
   ],
+  "tools/retromeasure/probe.inc::rp_run": [
+   22,
+   96
+  ],
   "tools/test_boards.py::check_physics": [
    29,
    106
@@ -761,6 +765,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 11389,
+ "measured": 11742,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

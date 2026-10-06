@@ -11,3 +11,4 @@ tools/copy-baseline.txt merge=union
 benchmarks/memory-history.csv merge=union
 benchmarks/pattern-history.csv merge=union
 benchmarks/render-cost-history.csv merge=union
+benchmarks/retro-history.csv merge=union
