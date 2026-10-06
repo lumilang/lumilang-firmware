@@ -508,10 +508,6 @@
    18,
    55
   ],
-  "probe/main/logic.c::pl_pin_reserved": [
-   25,
-   41
-  ],
   "probe/main/logic.c::pl_rgb_control_check": [
    23,
    50
@@ -761,6 +757,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 11815,
+ "measured": 11916,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

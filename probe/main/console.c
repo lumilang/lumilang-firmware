@@ -28,7 +28,7 @@
 
 #include "driver/gpio.h"
 #include "driver/uart.h"
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4   /* native USB console */
 #include "driver/usb_serial_jtag.h"
 #endif
 #include "freertos/FreeRTOS.h"
@@ -929,7 +929,7 @@ static void reader_task(void *arg)
     }
 }
 
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4   /* native USB console */
 /* The other channel - a board wired straight to the chip's native USB
  * (NM-EPD-420, TRMNL-OG-75, no bridge chip on UART0 at all) has no other
  * way for an operator to ever send this firmware anything. Feeds the same
@@ -982,7 +982,7 @@ void probe_console_start(void (*on_ready)(void))
         return;
     }
     xTaskCreate(reader_task, "probe_rx", 3072, NULL, 5, NULL);
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4   /* native USB console */
     /* Additive and allowed to fail quietly: UART0 above stays required,
      * this is the read half a native-USB-only board (NM-EPD-420,
      * TRMNL-OG-75) needs to be interactive at all - PROBING.md 3.3 has why

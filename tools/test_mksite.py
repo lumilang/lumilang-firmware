@@ -430,6 +430,17 @@ def test_a_missing_part_is_refused():
               if r.returncode != 0 else "it was published")
 
 
+def test_two_chips_ota_images_are_refused():
+    """firmware.json names one image: a P4 app beside the S3's would reach the wrong boards. @req HW-29"""
+    with tempfile.TemporaryDirectory() as t:
+        root = site(Path(t))
+        (root / "firmware" / "panel-ota-esp32p4.bin").write_bytes(app_image())
+        r = run_mksite(root)
+        check("two chips' OTA images are refused, and named",
+              r.returncode != 0 and "panel-ota-esp32p4.bin" in (r.stdout + r.stderr),
+              "it was published" if r.returncode == 0 else "")
+
+
 def test_the_version_carries_the_build():
     """OTA-5: the set is the part before the dot, the build the part after it,
     and both the page and the manifest name the version the image names."""
@@ -587,6 +598,7 @@ def main():
                test_a_flash_that_would_erase_nvs_is_refused,
                test_a_flash_that_skips_otadata_is_refused,
                test_a_missing_part_is_refused,
+               test_two_chips_ota_images_are_refused,
                test_the_owner_install_keeps_nvs_and_names_one_chip,
                test_the_board_file_setup_line_is_the_fallback):
         print(f"{fn.__name__}:")

@@ -30,6 +30,7 @@ typedef enum {
     PL_CHIP_ESP32 = 0,
     PL_CHIP_S2_S3 = 1,      /* an S2, or an S3 nobody has distinguished */
     PL_CHIP_S3    = 2,
+    PL_CHIP_P4    = 3,      /* @req HW-29: no panel bus the probe drives */
 } pl_chip_t;
 
 /* ---- the way out of a forced choice -------------------------------------

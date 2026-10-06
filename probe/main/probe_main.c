@@ -196,6 +196,9 @@ pl_chip_t probe_chip_kind(void)
         return PL_CHIP_S3;
     }
 #endif
+#if CONFIG_IDF_TARGET_ESP32P4
+    return PL_CHIP_P4;
+#endif
     return PL_CHIP_S2_S3;
 }
 

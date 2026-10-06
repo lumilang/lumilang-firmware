@@ -376,26 +376,44 @@ bool pl_inventory_decides(int claimed_pins)
     return claimed_pins > PL_INVENTORY_DECIDES_PINS;
 }
 
+static bool esp32_reserved(unsigned pkg_ver, int gpio)
+{
+    /* The package tells us where the flash actually is. On D2WD and
+     * PICO-D4 it is inside the package and reaches it through GPIO 16 and
+     * 17. Those two are ordinary GPIOs on a D0WD, and no measurement
+     * would tell you which chip you have. */
+    if ((pkg_ver == PL_PKG_ESP32D2WDQ5 || pkg_ver == PL_PKG_ESP32PICOD4)
+        && (gpio == 16 || gpio == 17)) {
+        return true;
+    }
+    if (gpio >= 6 && gpio <= 11) return true;   /* SPI flash */
+    if (gpio >= 34) return true;                /* input-only, no I2C */
+    if (gpio == 20 || gpio == 24) return true;  /* not bonded out */
+    if (gpio >= 28 && gpio <= 31) return true;  /* not bonded out */
+    if (gpio == 1 || gpio == 3) return true;    /* console UART0 */
+    return false;
+}
+
+static bool p4_reserved(int gpio)
+{
+    /* @req HW-8. 14-19 and 54 are the SDIO link and reset of the C6 on every
+     * P4 board on file; 24/25 USB, 34-38 straps (37/38 UART0). */
+    if (gpio >= 14 && gpio <= 19) return true;
+    if (gpio == 24 || gpio == 25 || gpio == 54) return true;
+    if (gpio >= 34 && gpio <= 38) return true;
+    return gpio > 54;
+}
+
 bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio)
 {
     if (gpio < 0) {
         return true;
     }
     if (chip == PL_CHIP_ESP32) {
-        /* The package tells us where the flash actually is. On D2WD and
-         * PICO-D4 it is inside the package and reaches it through GPIO 16 and
-         * 17. Those two are ordinary GPIOs on a D0WD, and no measurement
-         * would tell you which chip you have. */
-        if ((pkg_ver == PL_PKG_ESP32D2WDQ5 || pkg_ver == PL_PKG_ESP32PICOD4)
-            && (gpio == 16 || gpio == 17)) {
-            return true;
-        }
-        if (gpio >= 6 && gpio <= 11) return true;   /* SPI flash */
-        if (gpio >= 34) return true;                /* input-only, no I2C */
-        if (gpio == 20 || gpio == 24) return true;  /* not bonded out */
-        if (gpio >= 28 && gpio <= 31) return true;  /* not bonded out */
-        if (gpio == 1 || gpio == 3) return true;    /* console UART0 */
-        return false;
+        return esp32_reserved(pkg_ver, gpio);
+    }
+    if (chip == PL_CHIP_P4) {
+        return p4_reserved(gpio);
     }
     /* S2 / S3. 26-32 is SPI0/1 flash on every S3; 33-37 is used only by octal
      * flash or octal PSRAM, and a bare chip with discrete octal PSRAM reports
@@ -447,6 +465,11 @@ bool pl_mv_says_analog(int mv_dn, int mv_up)
 /* @req HW-7 */
 bool pl_bus_drivable(pl_bus_t bus, pl_chip_t chip)
 {
+    /* @req HW-29. Every P4 board on file is MIPI-DSI, which this probe does not drive;
+     * an S3-shaped map tried on a P4 is a guess on the wrong silicon. */
+    if (chip == PL_CHIP_P4) {
+        return false;
+    }
     /* esp_lcd's SPI and i80 paths, built for every target here. */
     if (bus == PL_BUS_SPI || bus == PL_BUS_I80) {
         return true;
@@ -467,6 +490,11 @@ const char *pl_bus_undrivable_why(pl_bus_t bus, pl_chip_t chip)
 {
     if (pl_bus_drivable(bus, chip)) {
         return NULL;
+    }
+    if (chip == PL_CHIP_P4) {
+        return "this is an ESP32-P4: its panels on file are MIPI-DSI, which this "
+               "probe does not drive - the panel image carries the board's own "
+               "configuration";
     }
     if (bus == PL_BUS_RGB) {
         /* Two different sentences, and the difference matters to whoever reads
@@ -660,6 +688,9 @@ bool pl_pin_boot_strap(pl_chip_t chip, int gpio)
 {
     if (chip == PL_CHIP_ESP32) {
         return gpio == 12;              /* MTDI - flash voltage select */
+    }
+    if (chip == PL_CHIP_P4) {
+        return gpio >= 34 && gpio <= 38;
     }
     return gpio == 45;                  /* S3 VDD_SPI */
 }
