@@ -208,7 +208,7 @@ expect(anim, /outside a repeat block with a `period`/, rangeOf(animText, '"progr
   "`progress` in a plain point is marked on the name");
 ok(anim.diagnostics.length === 1, `... and in a repeat block with a period it is valid (${anim.diagnostics.map((d) => d.message).join(" | ")})`);
 const progHover = (await ask("textDocument/hover", anim, { position: pos(animText, animText.indexOf("progress * 5") + 2) }))?.contents.value || "";
-ok(progHover.includes("(tick % period) / period"), `hover on \`progress\`: what binds it, not "not in the state" (${progHover})`);
+ok(progHover.includes("(g.uptime % period) / period"), `hover on \`progress\`: what binds it, not "not in the state" (${progHover})`);
 
 const faint = await open(fixture("contrast.lumi.json"));
 expect(faint, /^'on_accent' text on 'accent_container' has contrast Lc [\d.]+ in \w+ \w+, under the theme's 60: it is hard to read\. /,
@@ -304,13 +304,13 @@ const inBound = await itemsAt(exDoc, exprText.indexOf('"lev"') + 4);
 const lvl = inBound.find((i) => i.label === "level");
 ok(same(lvl?.textEdit.range, rangeOf(exprText, '"lev"', { sub: "lev" })) && inBound.some((i) => i.label === "clamp" && i.detail === "clamp(x, lo, hi)"),
   `in a bound expr: state keys replacing the typed word, functions with their signature (${show(lvl?.textEdit.range)})`);
-ok(!inBound.some((i) => ["i", "total", "tick", "progress", "vw", "w"].includes(i.label)), `... and no rule name or binding it cannot read (${labels(inBound).join(" ")})`);
+ok(!inBound.some((i) => ["i", "total", "g.uptime", "tick", "progress", "vw", "w"].includes(i.label)), `... and no rule name or binding it cannot read (${labels(inBound).join(" ")})`);
 const inRepeat = labels(await itemsAt(exDoc, exprText.indexOf('"w + "') + 5));
-ok(["w", "i", "total", "levels"].every((l) => inRepeat.includes(l)) && !inRepeat.includes("tick"), `inside a repeat: its binding, i and total (${inRepeat.join(" ")})`);
+ok(["w", "i", "total", "levels"].every((l) => inRepeat.includes(l)) && !inRepeat.includes("g.uptime"), `inside a repeat: its binding, i and total (${inRepeat.join(" ")})`);
 const inPointRepeat = labels(await itemsAt(exDoc, exprText.indexOf('"i*25"') + 3));
-ok(["progress", "tick", "vw", "i"].every((l) => inPointRepeat.includes(l)), `in a points repeat block: progress, tick and the units (${inPointRepeat.join(" ")})`);
+ok(["progress", "g.uptime", "vw", "i"].every((l) => inPointRepeat.includes(l)) && !inPointRepeat.includes("tick"), `in a points repeat block: progress, g.uptime (never the old tick) and the units (${inPointRepeat.join(" ")})`);
 const inPoint = labels(await itemsAt(exDoc, exprText.indexOf('"clamp(level, 2"') + 14));
-ok(inPoint.includes("tick") && !inPoint.includes("progress"), `in a plain point: tick, not progress (${inPoint.join(" ")})`);
+ok(inPoint.includes("g.uptime") && !inPoint.includes("progress"), `in a plain point: g.uptime, not progress (${inPoint.join(" ")})`);
 ok(!(await itemsAt(exDoc, exprText.indexOf('"i*25"') + 4)).length, "after a digit: nothing");
 const sig = await ask("textDocument/signatureHelp", exDoc, { position: pos(exprText, exprText.indexOf('"clamp(level, 2"') + 14) });
 ok(sig?.signatures[0].label === "clamp(x, lo, hi)" && sig.activeParameter === 1, `signature help: clamp's parameters, the second active (${JSON.stringify(sig && [sig.signatures[0].label, sig.activeParameter])})`);
@@ -320,7 +320,7 @@ ok(fnHover.includes("`clamp(x, lo, hi)`: `x` held between `lo` and `hi`"), `hove
 const exXmlText = jsonToXml(JSON.parse(exprText)).replace("{= lev}", "{= lev");
 const exXml = await tell(await openXml(exXmlText), exState);
 const xBound = await itemsAt(exXml, exXmlText.indexOf("{= lev") + 6);
-ok(same(xBound.find((i) => i.label === "level")?.textEdit.range, rangeOf(exXmlText, "{= lev", { sub: "lev" })) && !labels(xBound).includes("tick"),
+ok(same(xBound.find((i) => i.label === "level")?.textEdit.range, rangeOf(exXmlText, "{= lev", { sub: "lev" })) && !labels(xBound).includes("g.uptime"),
   `XML: in an unclosed {= ...}, the state keys replacing the typed word, no rule name (${labels(xBound).slice(0, 6).join(" ")})`);
 const exXml2Text = jsonToXml(JSON.parse(exprText));
 const exXml2 = await tell(await openXml(exXml2Text), exState);

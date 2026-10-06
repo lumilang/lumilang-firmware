@@ -4,10 +4,10 @@
  * tells that apart from a document with nothing moving, so a real drift or
  * broken resume is a genuine failure, not one hand-rolled copy per test
  * file. `flow` (`"motion":{"kind":"flow"}`, UI-36), a `points` coordinate
- * referencing `tick` directly (UI-43), and one referencing `progress`
- * (UI-44 - itself driven by `tick` every frame via a caller-supplied
+ * referencing `g.uptime` or its alias `tick` directly (UI-43), and one referencing `progress`
+ * (UI-44 - itself driven by the uptime every frame via a caller-supplied
  * `period`, so an expression naming only `progress` is exactly as ambient
- * as one naming `tick` outright, with no literal `tick` token in its
+ * as one naming `g.uptime` outright, with no literal `g.uptime` token in its
  * source to match on), and a `while` look with `repeat: -1` (UI-66, runs
  * while its key holds; the examples boot with it held) are covered. */
 
@@ -16,7 +16,7 @@ export function hasAmbientMotion(doc) {
     if (/"motion"\s*:\s*\{[^}]*"kind"\s*:\s*"flow"/.test(s)) return true;
     if (hasLoopingLook(s)) return true;
     const exprs = s.match(/"expr"\s*:\s*"[^"]*"/g) || [];
-    return exprs.some((e) => /\btick\b/.test(e) || /\bprogress\b/.test(e));
+    return exprs.some((e) => /(?<![\w.])(g\.uptime|tick|progress)(?![\w])/.test(e));
 }
 
 /* A `while` look with `repeat: -1`: its phase counts from when the look came on, so it is ambient on a clock of its own. */

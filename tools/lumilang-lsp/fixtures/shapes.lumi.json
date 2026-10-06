@@ -24,7 +24,7 @@
         "height": "30mm",
         "binding": {
           "level": {
-            "expr": "lvl + 4*sin(tick/3)",
+            "expr": "lvl + 4*sin(g.uptime/3)",
             "ease": "follow"
           }
         },
