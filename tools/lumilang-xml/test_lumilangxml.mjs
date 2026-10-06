@@ -228,7 +228,7 @@ function onXml(fixture) {
 }
 
 const u = onXml("unknown-property.lumi.json");
-const txet = u.mapped.find((d) => /"txet" is not a property/.test(d.message));
+const txet = u.mapped.find((d) => /`txet` is not a property/.test(d.message));
 ok(!!txet && txet.range.start === idx(u.xml, "txet="), `an unknown property lands on its attribute (${txet?.range.start} vs ${idx(u.xml, "txet=")})`);
 
 const d = onXml("duplicate-id.lumi.json");
@@ -247,8 +247,8 @@ ok(c.mapped.length === 0, "a clean LSP fixture maps to no error");
 
 const e = onXml("expr-error.lumi.json");
 const on = (re) => { const x = e.mapped.find((m) => re.test(m.message)); return x && e.xml.slice(x.range.start, x.range.end); };
-ok(on(/unknown operator '&&'/) === "&amp;&amp;", `an expression error after entities lands on them in the attribute (${JSON.stringify(on(/unknown operator/))})`);
-ok(on(/unknown function 'cso'/) === "cso", `an unknown function lands on its name inside {= } (${JSON.stringify(on(/unknown function/))})`);
+ok(on(/'&&' is not an operator/) === "&amp;&amp;", `an expression error after entities lands on them in the attribute (${JSON.stringify(on(/is not an operator/))})`);
+ok(on(/'cso' is not a function/) === "cso", `an unknown function lands on its name inside {= } (${JSON.stringify(on(/is not a function/))})`);
 ok(e.mapped.filter((m) => /unexpected character '\}'/.test(m.message)).every((m) => e.xml[m.range.start] === "}" && e.xml[m.range.start - 1] === " "),
   "an error inside a quoted expr lands on its character");
 

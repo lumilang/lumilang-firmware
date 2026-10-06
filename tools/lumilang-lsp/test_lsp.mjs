@@ -131,24 +131,24 @@ const ERROR = 1, WARNING = 2;
 /* -------------------------------------------------------- diagnostics --- */
 
 const prop = await open(fixture("unknown-property.lumi.json"));
-const txet = expect(prop, /"txet" is not a property/, rangeOf(prop.text, '"txet"'), ERROR, "an unknown property is marked on its key");
-ok(/did you mean "text"/.test(txet?.message), "... and suggests the property it is closest to");
+const txet = expect(prop, /`txet` is not a property of this node/, rangeOf(prop.text, '"txet"'), ERROR, "an unknown property is marked on its key");
+ok(/Did you mean "text"\?/.test(txet?.message), "... and suggests the property it is closest to");
 await expectFix(prop, txet, 'Change to "text"', (d) => d.root.children[1].text === "typo", "... renaming the key");
 
 const dup = await open(fixture("duplicate-id.lumi.json"));
-const again = expect(dup, /^id 'a' is already used$/, rangeOf(dup.text, '"a"', { nth: 1, sub: "a" }), ERROR,
+const again = expect(dup, /^the id 'a' is already used: /, rangeOf(dup.text, '"a"', { nth: 1, sub: "a" }), ERROR,
   "a duplicate id is marked on the second id, the path left out");
 ok(same(again?.relatedInformation?.[0]?.location.range, rangeOf(dup.text, '"a"', { sub: "a" })),
   "... and points at its first use as related information");
 
 const unused = await open(fixture("unused-style.lumi.json"));
-const spare = expect(unused, /^style 'spare' is never used$/, rangeOf(unused.text, '"spare"'), WARNING,
+const spare = expect(unused, /^style 'spare' is never used: /, rangeOf(unused.text, '"spare"'), WARNING,
   "an unused style is marked on its definition");
 await expectFix(unused, spare, "Remove style 'spare'", (d) => !("spare" in d.classes) && "used" in d.classes, "... removing it");
 ok(!unused.diagnostics.some((x) => /'used'/.test(x.message)), "... and a used style is not");
 
 const unstyled = await open(fixture("unknown-style.lumi.json"));
-const titel = expect(unstyled, /^no style named 'titel'$/, rangeOf(unstyled.text, '"titel"', { sub: "titel" }), WARNING,
+const titel = expect(unstyled, /^there is no style 'titel': it styles nothing\. /, rangeOf(unstyled.text, '"titel"', { sub: "titel" }), WARNING,
   "a style reference that names no style is marked on the reference");
 await expectFix(unstyled, titel, "Change to 'title'", (d) => d.root.children[1].class === "title", "... did-you-mean");
 await expectFix(unstyled, titel, "Create style 'titel'", (d) => typeof d.classes.titel === "object", "... or create it");
@@ -156,40 +156,40 @@ await expectFix(unstyled, titel, "Create style 'titel'", (d) => typeof d.classes
 /* A component body is read as `root` is; its state keys and the colour behind it come from the instance, so those are not judged. */
 const bodies = await tell(await open(fixture("component-styles.lumi.json")), { state: { "m.v": 1 } });
 const compUnused = bodies.diagnostics.filter((x) => /never used/.test(x.message)).map((x) => x.message);
-ok(compUnused.length === 1 && compUnused[0] === "style 'spare' is never used",
+ok(compUnused.length === 1 && compUnused[0] === "style 'spare' is never used: it is sent for nothing. Remove it.",
   `a style used only in a component body - plain, conditional or in a list - is used; one nothing uses still is not (${compUnused.join(" | ")})`);
-expect(bodies, /^no style named 'nope'$/, rangeOf(bodies.text, '"nope"', { sub: "nope" }), WARNING,
+expect(bodies, /^there is no style 'nope': it styles nothing\. /, rangeOf(bodies.text, '"nope"', { sub: "nope" }), WARNING,
   "a style that only a component body names, and does not exist, is marked on the reference");
-const rest = bodies.diagnostics.filter((x) => !/; move it there$/.test(x.message));   // UI-69's own warning, tested below
+const rest = bodies.diagnostics.filter((x) => !/ is used only by the component /.test(x.message));   // UI-69's own warning, tested below
 ok(rest.length === 2, `... and nothing else is marked: a body's state keys, parameters and the colour behind it are the instance's (${rest.map((x) => x.message).join(" | ")})`);
 
 const enumBad = await open(fixture("bad-enum.lumi.json"));
-const tittle = expect(enumBad, /"tittle" is not one of caption, label/, rangeOf(enumBad.text, '"tittle"'), ERROR,
+const tittle = expect(enumBad, /'tittle' is not a font in the theme/, rangeOf(enumBad.text, '"tittle"'), ERROR,
   "an enum value outside the schema's list is marked on the value");
-ok(/did you mean "title"/.test(tittle?.message), "... and suggests the closest value");
+ok(/Did you mean "title"\?/.test(tittle?.message), "... and suggests the closest value");
 await expectFix(enumBad, tittle, 'Change to "title"', (d) => d.classes.head.font === "title", "... replacing it");
 
 const ex = await open(fixture("expr-error.lumi.json"));
-expect(ex, /^unexpected character '}'$/, rangeOf(ex.text, '"level * }"', { sub: "}" }), ERROR,
+expect(ex, /^'\}' cannot stand here: /, rangeOf(ex.text, '"level * }"', { sub: "}" }), ERROR,
   "an expression's bad character is marked on that character");
-expect(ex, /^unknown operator '&&'$/, rangeOf(ex.text, '"level && 1"', { sub: "&&" }), ERROR,
+expect(ex, /^'&&' is not an operator: /, rangeOf(ex.text, '"level && 1"', { sub: "&&" }), ERROR,
   "an unknown operator is marked on the operator");
-const cso = expect(ex, /^unknown function 'cso'$/, rangeOf(ex.text, '"cso(level)"', { sub: "cso" }), ERROR,
+const cso = expect(ex, /^'cso' is not a function: /, rangeOf(ex.text, '"cso(level)"', { sub: "cso" }), ERROR,
   "an unknown function is marked on its name");
 await expectFix(ex, cso, "Change to 'cos'", (d) => d.root.children[2].height.expr === "cos(level)", "... did-you-mean");
-expect(ex, /bound 'height' expression references 'i'/, rangeOf(ex.text, '"i * 4"', { sub: "i" }), ERROR,
+expect(ex, /the `height` expression reads 'i', which never changes here/, rangeOf(ex.text, '"i * 4"', { sub: "i" }), ERROR,
   "`i` outside a repeat is marked on the `i`");
-expect(ex, /^unexpected character '}'$/, rangeOf(ex.text, '"8vw + }"', { sub: "}" }), ERROR,
+expect(ex, /^'\}' cannot stand here: /, rangeOf(ex.text, '"8vw + }"', { sub: "}" }), ERROR,
   "a points expression's error is marked at the typed offset, not the desugared one");
 ok(ex.diagnostics.filter((d) => d.range.start.line === rangeOf(ex.text, "level * }").start.line).length === 1,
   "one diagnostic per problem: lumilangcheck's and the server's own do not both mark a token");
 
 const namesUri = new URL("fixtures/expr-names.lumi.json", import.meta.url).href;
 const names = await open(fixture("expr-names.lumi.json"), namesUri);
-const levl = expect(names, /^no state key or repeat binding named 'levl'$/, rangeOf(names.text, '"levl * 2"', { sub: "levl" }), WARNING,
+const levl = expect(names, /^nothing named 'levl' is in the state or a repeat: /, rangeOf(names.text, '"levl * 2"', { sub: "levl" }), WARNING,
   "an expression name the sibling state file lacks is marked on the name");
 await expectFix(names, levl, "Change to 'level'", (d) => d.root.children[0].height.expr === "level * 2", "... did-you-mean");
-const tmep = expect(names, /^no state key or repeat binding named 'tmep'$/, rangeOf(names.text, '"tmep"', { sub: "tmep" }), WARNING,
+const tmep = expect(names, /^nothing named 'tmep' is in the state or a repeat: /, rangeOf(names.text, '"tmep"', { sub: "tmep" }), WARNING,
   "a `$` key the state lacks is marked on the key");
 await expectFix(names, tmep, "Change to 'temp'", (d) => d.root.children[1].text.$ === "temp", "... did-you-mean");
 ok(names.diagnostics.length === 2, `a repeat binding, \`i\` inside the repeat, a state key and a declared global are not marked (${names.diagnostics.length} diagnostics)`);
@@ -204,18 +204,18 @@ const animText = JSON.stringify({ lumilang: 1, id: "p", root: { type: "box", chi
   { type: "line", width: 100, height: 100, points: [{ repeat: { count: 4, period: 1000, x: { expr: "i * 25 + progress * 5" }, y: { expr: "50%" } } },
     [{ expr: "progress * 9" }, 0]] }] } }, null, 1);
 const anim = await tell(await open(animText), { state: { level: 1 } });
-expect(anim, /only a `repeat` block's `period` binds/, rangeOf(animText, '"progress * 9"', { sub: "progress" }), ERROR,
+expect(anim, /outside a repeat block with a `period`/, rangeOf(animText, '"progress * 9"', { sub: "progress" }), ERROR,
   "`progress` in a plain point is marked on the name");
 ok(anim.diagnostics.length === 1, `... and in a repeat block with a period it is valid (${anim.diagnostics.map((d) => d.message).join(" | ")})`);
 const progHover = (await ask("textDocument/hover", anim, { position: pos(animText, animText.indexOf("progress * 5") + 2) }))?.contents.value || "";
 ok(progHover.includes("(tick % period) / period"), `hover on \`progress\`: what binds it, not "not in the state" (${progHover})`);
 
 const faint = await open(fixture("contrast.lumi.json"));
-expect(faint, /^'on_accent' text on 'accent_container' reads at Lc [\d.]+ in \w+ \w+, under the model's floor of 60$/,
+expect(faint, /^'on_accent' text on 'accent_container' has contrast Lc [\d.]+ in \w+ \w+, under the theme's 60: it is hard to read\. /,
   rangeOf(faint.text, '"class": "alarm"', { sub: '"alarm"' }), WARNING, "text below the theme model's APCA floor is marked on its style");
 ok(faint.diagnostics.length === 1, "... and on_accent on accent, a pair the model derives, is not");
 const mixed = await open(fixture("contrast-mixed.lumi.json"));
-expect(mixed, /^'#30363c' text on '#121518' reads at Lc [\d.]+ in \w+ \w+, under the model's floor of \d+$/,
+expect(mixed, /^'#30363c' text on '#121518' has contrast Lc [\d.]+ in \w+ \w+, under the theme's \d+: /,
   rangeOf(mixed.text, '["dim", { "$": "t", "gt": 90, "then": "hot" }]'), WARNING,
   "a class list holding a condition is graded by its plain classes");
 ok(mixed.diagnostics.length === 1,
@@ -455,7 +455,7 @@ const pressedHover = (await ask("textDocument/hover", st, { position: pos(st.tex
 ok(/layered in list order/.test(pressedHover) && /press_up 120 ms/.test(pressedHover)
   && pressedHover.includes("- `background_color`: surface_3") && /beneath:\n- `background_color`: surface_2/.test(pressedHover),
   `hover on a look's state: the layering, press timing, its colours beside what it covers (${pressedHover})`);
-expect(st, /no `\{"state": "pressed"\}` look/, rangeOf(st.text, '"type": "box"'), WARNING, "a tap target with no pressed look warns");
+expect(st, /has no `pressed` look/, rangeOf(st.text, '"type": "box"'), WARNING, "a tap target with no pressed look warns");
 ok(!st.diagnostics.some((x) => /layer/.test(x.message)), "opacity in a look draws no layer in LVGL 9.6, and is not warned");
 const chk = await open('{\n  "lumilang": 1,\n  "id": "c",\n  "root": { "type": "row", "id": "r", "checked": { "$": "on" }, "on": { "tap": "r.set" } }\n}\n');
 const chkHover = (await ask("textDocument/hover", chk, { position: pos(chk.text, chk.text.indexOf('"checked"') + 2) }))?.contents.value || "";
@@ -483,7 +483,7 @@ ok(tree(syms) === "box(a() a())", `symbols are the node tree by id, else t: ${tr
 /* --------------------------------------------------------- LumiLang XML --- */
 
 const xProp = await openXml(xmlOf("unknown-property.lumi.json"));
-const xTxet = expect(xProp, /"txet" is not a property/, rangeOf(xProp.text, "txet"), ERROR, "XML: an unknown property is marked on its attribute name");
+const xTxet = expect(xProp, /`txet` is not a property of this node/, rangeOf(xProp.text, "txet"), ERROR, "XML: an unknown property is marked on its attribute name");
 const xFix = (await fixes(xProp, xTxet)).find((a) => a.title === 'Change to "text"');
 const xFixed = xFix && applied(xProp.text, xFix.edit.changes[xProp.uri]);
 ok(!!xFixed && xmlToJson(xFixed).json.root.children[1].text === "typo", "XML: its quick fix renames the attribute, and the XML still converts");
@@ -493,10 +493,10 @@ const xAll = xSpare ? await fixes(xUnused, xSpare) : [];
 ok(!!xSpare && xAll.every((a) => { try { return !!xmlToJson(applied(xUnused.text, a.edit.changes[xUnused.uri])); } catch { return false; } }),
   `XML: no quick fix offered leaves XML that does not convert (${xAll.map((a) => a.title).join(", ") || "none offered"})`);
 const xEx = await openXml(xmlOf("expr-error.lumi.json"));
-expect(xEx, /^unknown function 'cso'$/, rangeOf(xEx.text, "cso"), ERROR, "XML: an expression error is marked inside the attribute");
-expect(xEx, /unknown operator '&&'/, rangeOf(xEx.text, "&amp;&amp;"), ERROR, "XML: ... on its characters, entities and all");
+expect(xEx, /^'cso' is not a function: /, rangeOf(xEx.text, "cso"), ERROR, "XML: an expression error is marked inside the attribute");
+expect(xEx, /'&&' is not an operator: /, rangeOf(xEx.text, "&amp;&amp;"), ERROR, "XML: ... on its characters, entities and all");
 const xBare = await openXml(`<lumilang version="1" id="b">\n  <label text="{= playing ? 'Pause' : 'Play'}"/>\n</lumilang>\n`);
-ok(xBare.diagnostics.some((d) => d.message.includes("takes no bare `{= …}`") && !d.message.includes('"$"')),
+ok(xBare.diagnostics.some((d) => d.message.includes("a bare `{= …}` is not computed here") && !d.message.includes('"$"')),
   `#1142: a computed text is named in XML's spelling, not as a missing "$" (${xBare.diagnostics.map((d) => d.message).join(" | ")})`);
 const xSyn = await openXml('<lumilang version="1" id="x">\n  <box>\n</lumilang>\n');
 ok(xSyn.diagnostics.length === 1 && xSyn.diagnostics[0].source === "xml" && same(xSyn.diagnostics[0].range.start, { line: 2, character: 0 }),
@@ -540,9 +540,9 @@ ok(tree(xSyms) === "box(a() a())", `XML: symbols are the same node tree: ${tree(
 /* ------------------------------------------------ inline style (UI-52) --- */
 
 const inl = await open(fixture("inline-style.lumi.json"));
-expect(inl, /"middle" is not one of start, center, end/, rangeOf(inl.text, '"middle"'), ERROR, "a bad value inside a node's style is marked on it");
+expect(inl, /"middle" is not a value this takes/, rangeOf(inl.text, '"middle"'), ERROR, "a bad value inside a node's style is marked on it");
 const arcy = await open('{\n  "lumilang": 1,\n  "id": "a",\n  "root": { "type": "box", "style": { "from": 10 } }\n}\n');
-expect(arcy, /`from` without `to`/, rangeOf(arcy.text, '{ "from": 10 }'), WARNING, "a class finding on an inline style is marked on the style, no path");
+expect(arcy, /sets `from` without `to`/, rangeOf(arcy.text, '{ "from": 10 }'), WARNING, "a class finding on an inline style is marked on the style, no path");
 const inStyle = await completeAt(inl, '"background_color": "accent"', 2);
 ok(inStyle.includes("border_radius") && inStyle.includes("when") && !inStyle.includes("text"), `completion inside style offers a class's keys (${inStyle.length} offered)`);
 const alignIn = await completeAt(inl, '"middle"', 1);
@@ -570,7 +570,7 @@ const ej2 = extracted2 && JSON.parse(extracted2);
 ok(!!ej2 && same(ej2.root.children[1].class, ["card", "box"]) && !("style" in ej2.root.children[1]), "... appended last to an existing `class`");
 
 const xInl = await openXml(jsonToXml(JSON.parse(inl.text)));
-expect(xInl, /"middle" is not one of/, rangeOf(xInl.text, "middle"), ERROR, "XML: a bad value inside style=\"...\" is marked on it");
+expect(xInl, /"middle" is not a value this takes/, rangeOf(xInl.text, "middle"), ERROR, "XML: a bad value inside style=\"...\" is marked on it");
 const xNames = await completeAt(xInl, "background_color: accent", 0);
 ok(xNames.includes("border_radius") && xNames.includes("when") && !xNames.includes("text"), `XML: completion at a style declaration offers a class's keys (${xNames.length})`);
 const xVals = await completeAt(xInl, "middle", 0);
@@ -673,7 +673,7 @@ ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.childr
   const internal = await open(fixture("lib_use.lumi.json").replace('"d.tile"', '"d.glyph"'), `file://${HERE}fixtures/lib_internal.lumi.json`);
   expect(internal, /internal to demo@1\.0\.0/, rangeOf(internal.text, '"d.glyph"'), ERROR, "a library's internal component is refused on the instance's type");
   const missing = await open(fixture("lib_use.lumi.json"));
-  expect(missing, /no library 'demo' is held/, rangeOf(missing.text, '"demo@1"'), ERROR, "a `use` with no library held is refused on its entry");
+  expect(missing, /the library 'demo' is not available/, rangeOf(missing.text, '"demo@1"'), ERROR, "a `use` with no library held is refused on its entry");
 }
 
 /* ------------------------------------------- scoped styles (UI-69) --- @req UI-69 */
@@ -683,15 +683,15 @@ ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.childr
   const said = (re) => sc.diagnostics.filter((d) => re.test(d.message));
   ok(!said(/no style named/).length && !said(/'(cell|dim)' is never used/).length,
     `a component's own styles are known in its body, and used there (${sc.diagnostics.map((d) => d.message).join("; ")})`);
-  const spareS = expect(sc, /^style 'spare' is never used$/, rangeOf(sc.text, '"spare"'), WARNING, "a component's unused style is marked on its definition");
+  const spareS = expect(sc, /^style 'spare' is never used: /, rangeOf(sc.text, '"spare"'), WARNING, "a component's unused style is marked on its definition");
   await expectFix(sc, spareS, "Remove style 'spare'", (d) => !("spare" in d.components.pad.classes) && "cell" in d.components.pad.classes, "... removing it from the component");
-  const out = expect(sc, /^style 'tone' belongs to component meter/, rangeOf(sc.text, '"type": "box", "id": "out"', { sub: '"type": "box"' }), ERROR, "a component's style used outside is an error on the node, naming the owner");
-  ok(!!out && /define it in the document/.test(out.message) && /move this use into it/.test(out.message), "... and names both fixes");
+  const out = expect(sc, /^the style 'tone' belongs to the component meter/, rangeOf(sc.text, '"type": "box", "id": "out"', { sub: '"type": "box"' }), ERROR, "a component's style used outside is an error on the node, naming the owner");
+  ok(!!out && /Define it in the document's `classes` instead\.$/.test(out.message), "... and names the fix");
   await expectFix(sc, out, "Move style 'tone' from component 'meter' to the document",
     (d) => d.classes.tone?.background_color === "surface_3" && !("tone" in d.components.meter.classes) && "cell" in d.components.meter.classes, "... moving the style to the document");
   const fixedOut = applied(sc.text, (await fixes(sc, out)).find((a) => /to the document/.test(a.title)).edit.changes[sc.uri]);
   ok(!(await open(fixedOut)).diagnostics.some((d) => d.severity === ERROR), "... which leaves no error");
-  const only = expect(sc, /^style 'moved' is used only in meter; move it there$/, rangeOf(sc.text, '"moved"'), WARNING, "a document style used in one component is a warning on its definition");
+  const only = expect(sc, /^style 'moved' is used only by the component meter: /, rangeOf(sc.text, '"moved"'), WARNING, "a document style used in one component is a warning on its definition");
   await expectFix(sc, only, "Move style 'moved' into component 'meter'", (d, t) => !("moved" in d.classes) && d.components.meter.classes.moved?.background_color === "accent"
     && t.indexOf('"moved": { "background_color": "accent" }', t.indexOf('"meter"')) < t.indexOf('"root"', t.indexOf('"meter"')), "... moving it before the component's root");
   const movedText = applied(sc.text, (await fixes(sc, only)).find((a) => /Move style/.test(a.title)).edit.changes[sc.uri]);
@@ -736,8 +736,8 @@ ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.childr
   ok(inRoot.includes('"used"') && !inRoot.includes('"dim"'), `in the document's class: the document's styles only (${inRoot.join(" ")})`);
 
   const xml = await openXml(jsonToXml(JSON.parse(sc.text)));
-  ok(xml.diagnostics.some((d) => /^style 'tone' belongs to component meter/.test(d.message)) && xml.diagnostics.some((d) => /used only in meter/.test(d.message))
-    && !xml.diagnostics.some((d) => /no style named|'(cell|dim)' is never used/.test(d.message)), `XML: the same findings (${xml.diagnostics.map((d) => d.message).join("; ")})`);
+  ok(xml.diagnostics.some((d) => /^the style 'tone' belongs to the component meter/.test(d.message)) && xml.diagnostics.some((d) => /used only by the component meter/.test(d.message))
+    && !xml.diagnostics.some((d) => /there is no style|'(cell|dim)' is never used/.test(d.message)), `XML: the same findings (${xml.diagnostics.map((d) => d.message).join("; ")})`);
   const xh = (await ask("textDocument/hover", xml, { position: pos(xml.text, xml.text.indexOf('class="dim"') + 8) }))?.contents.value || "";
   ok(/defined in component `meter`/.test(xh), `XML: hover on a body's class (${xh})`);
   const xd = (await ask("textDocument/definition", xml, { position: pos(xml.text, xml.text.indexOf('class="dim"') + 9) }))?.range;
