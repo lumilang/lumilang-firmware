@@ -672,6 +672,8 @@ void lv_free(void *p);
 #define LV_EVENT_REFR_START 60
 /* @req UI-59 - a shapes group asks for a refresh; the mock counts the asks. */
 #define LV_EVENT_REFR_REQUEST 61
+/* the end of a refresh: the mock keeps no hook on it, as it draws no shared edges */
+#define LV_EVENT_REFR_READY 62
 #define LV_BEZIER_VAL_MAX 1024L
 #define LV_BEZIER_VAL_FLOAT(f) ((int32_t) ((f) * LV_BEZIER_VAL_MAX))
 int32_t lv_cubic_bezier(int32_t x, int32_t x1, int32_t y1, int32_t x2, int32_t y2);

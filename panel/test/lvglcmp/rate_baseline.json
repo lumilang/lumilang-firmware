@@ -32,8 +32,8 @@
     "sweep_ir_per_s": 457149
   },
   "room_iso-drag": {
-    "idle_ir_per_s": 249407,
-    "sweep_ir_per_s": 52622878
+    "idle_ir_per_s": 263120,
+    "sweep_ir_per_s": 44342939
   },
   "room_iso-rest": {
     "idle_ir_per_s": 248334,
@@ -68,11 +68,11 @@
     "sweep_ir_per_s": 248334
   },
   "sunburst": {
-    "idle_ir_per_s": 222646,
-    "sweep_ir_per_s": 126959275
+    "idle_ir_per_s": 236810,
+    "sweep_ir_per_s": 60841954
   },
   "sunburst-tri": {
-    "idle_ir_per_s": 222646,
-    "sweep_ir_per_s": 100186483
+    "idle_ir_per_s": 236810,
+    "sweep_ir_per_s": 86465645
   }
 }

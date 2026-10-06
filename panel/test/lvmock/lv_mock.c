@@ -1207,7 +1207,8 @@ lv_display_t *lv_display_get_default(void) { return &s_display; }
 
 void lv_display_add_event_cb(lv_display_t *d, lv_event_cb_t cb, lv_event_code_t filter, void *user_data)
 {
-    (void) d; (void) filter;
+    (void) d;
+    if (filter != LV_EVENT_REFR_START) return;
     s_refr_cb = cb;
     s_refr_ud = user_data;
 }
