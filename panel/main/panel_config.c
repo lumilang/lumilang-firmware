@@ -34,6 +34,40 @@ static const char *TAG = "cfg";
  * one this app was developed against - and not a set of plausible-looking
  * numbers, because a fallback that half works is harder to diagnose than one
  * that fails cleanly. Change it, or better, run the probe. */
+#if CONFIG_IDF_TARGET_ESP32P4
+/* @req HW-10 @req HW-29. The one P4 board, boards/waveshare-p4-7b.yml (measured on that
+ * board): EK79007 on 2 DSI lanes, rst 33, backlight 32 inverted, GT911 on I2C 7/8. */
+static void fallback(panel_config_t *c)
+{
+    memset(c, 0, sizeof(*c));
+    strlcpy(c->id, "waveshare-p4-7b", sizeof(c->id));
+    strlcpy(c->controller, "EK79007", sizeof(c->controller));
+    c->bus = PANEL_BUS_DSI;
+    c->width = 1024;
+    c->height = 600;
+    for (int i = 0; i < 8; i++) {
+        c->sig[i] = -1;
+    }
+    for (int i = 0; i < 16; i++) {
+        c->data[i] = -1;
+    }
+    c->sig[0] = 33;
+    c->sig[1] = 32;
+    c->backlight_active_low = true;      /* GPIO 32 feeds the boost's FB node: low is bright */
+    c->dsi_lanes = 2;
+    c->dsi_lane_mbps = 1000;
+    c->dsi_ldo_chan = 3;
+    c->dsi_ldo_mv = 2500;
+    c->rgb = (panel_rgb_timing_t) {.pclk_hz = 52000000, .hpw = 10, .hbp = 160, .hfp = 160,
+                                   .vpw = 1, .vbp = 23, .vfp = 12};
+    c->touch_sda = 7;
+    c->touch_scl = 8;
+    strlcpy(c->touch_controller, "GT911", sizeof(c->touch_controller));
+    c->diagonal_mm = 178;
+    strlcpy(c->shape, "rect", sizeof(c->shape));
+    c->from_nvs = false;
+}
+#else
 static void fallback(panel_config_t *c)
 {
     memset(c, 0, sizeof(*c));
@@ -66,6 +100,7 @@ static void fallback(panel_config_t *c)
     strlcpy(c->shape, "rect", sizeof(c->shape));
     c->from_nvs = false;
 }
+#endif
 
 static esp_err_t get_i32(nvs_handle_t h, const char *k, int *out, int dflt)
 {
@@ -89,6 +124,7 @@ int panel_backlight_slot(panel_bus_t bus)
     switch (bus) {
     case PANEL_BUS_SPI: return 6;    /* sck mosi miso cs dc rst BL busy */
     case PANEL_BUS_RGB: return 4;    /* de vsync hsync pclk BL */
+    case PANEL_BUS_DSI: return 1;    /* rst BL */
     default:            return 5;    /* wr rd dc cs rst BL */
     }
 }
@@ -96,6 +132,32 @@ int panel_backlight_slot(panel_bus_t bus)
 int panel_busy_slot(panel_bus_t bus)
 {
     return bus == PANEL_BUS_SPI ? 7 : -1;
+}
+
+/* The rgb/DPI timing and the DSI link: zero on a bus that has none. */
+static void load_scan_timing(nvs_handle_t h, panel_config_t *out)
+{
+    get_i32(h, "rpclk", &out->rgb.pclk_hz, 0);
+    get_i32(h, "rhpw", &out->rgb.hpw, 0);
+    get_i32(h, "rhbp", &out->rgb.hbp, 0);
+    get_i32(h, "rhfp", &out->rgb.hfp, 0);
+    get_i32(h, "rvpw", &out->rgb.vpw, 0);
+    get_i32(h, "rvbp", &out->rgb.vbp, 0);
+    get_i32(h, "rvfp", &out->rgb.vfp, 0);
+    out->rgb.hsync_idle_low = get_bool(h, "rhsl");
+    out->rgb.vsync_idle_low = get_bool(h, "rvsl");
+    out->rgb.de_idle_high   = get_bool(h, "rdeh");
+    out->rgb.pclk_neg       = get_bool(h, "rpn");
+    get_i32(h, "dln", &out->dsi_lanes, 0);
+    get_i32(h, "dmbps", &out->dsi_lane_mbps, 0);
+    get_i32(h, "dldo", &out->dsi_ldo_chan, 0);
+    get_i32(h, "dldomv", &out->dsi_ldo_mv, 0);
+}
+
+/* A bus with no controller holding the frame: the host restates it every frame. */
+static bool bus_scans(panel_bus_t b)
+{
+    return b == PANEL_BUS_RGB || b == PANEL_BUS_DSI;
 }
 
 esp_err_t panel_config_load(panel_config_t *out)
@@ -172,17 +234,7 @@ esp_err_t panel_config_load(panel_config_t *out)
     if (nvs_get_str(h, "tctrl", out->touch_controller, &n) != ESP_OK) {
         out->touch_controller[0] = '\0';
     }
-    get_i32(h, "rpclk", &out->rgb.pclk_hz, 0);
-    get_i32(h, "rhpw", &out->rgb.hpw, 0);
-    get_i32(h, "rhbp", &out->rgb.hbp, 0);
-    get_i32(h, "rhfp", &out->rgb.hfp, 0);
-    get_i32(h, "rvpw", &out->rgb.vpw, 0);
-    get_i32(h, "rvbp", &out->rgb.vbp, 0);
-    get_i32(h, "rvfp", &out->rgb.vfp, 0);
-    out->rgb.hsync_idle_low = get_bool(h, "rhsl");
-    out->rgb.vsync_idle_low = get_bool(h, "rvsl");
-    out->rgb.de_idle_high   = get_bool(h, "rdeh");
-    out->rgb.pclk_neg       = get_bool(h, "rpn");
+    load_scan_timing(h, out);
     out->from_nvs = true;
     nvs_close(h);
 
@@ -190,7 +242,7 @@ esp_err_t panel_config_load(panel_config_t *out)
      * is no controller to ask for a default and nothing to fall back on: the
      * panel would be handed a zero clock and shift nothing, which looks
      * exactly like a dead board. */
-    if (out->bus == PANEL_BUS_RGB && out->rgb.pclk_hz <= 0) {
+    if (bus_scans(out->bus) && out->rgb.pclk_hz <= 0) {
         ESP_LOGW(TAG, "stored rgb configuration carries no pixel clock - "
                       "using the compiled-in board");
         fallback(out);
@@ -288,6 +340,10 @@ esp_err_t panel_config_store(const panel_config_t *c)
     put_bool(h, "rvsl", c->rgb.vsync_idle_low);
     put_bool(h, "rdeh", c->rgb.de_idle_high);
     put_bool(h, "rpn", c->rgb.pclk_neg);
+    put_i32(h, "dln", c->dsi_lanes);
+    put_i32(h, "dmbps", c->dsi_lane_mbps);
+    put_i32(h, "dldo", c->dsi_ldo_chan);
+    put_i32(h, "dldomv", c->dsi_ldo_mv);
 
     err = nvs_commit(h);
     nvs_close(h);
@@ -473,13 +529,16 @@ void panel_config_report(const panel_config_t *c)
 {
     ESP_LOGI(TAG, "%s (%s) %dx%d %s, %s",
              c->id, c->controller, c->width, c->height,
-             c->bus == PANEL_BUS_SPI ? "spi" : "i80",
+             c->bus == PANEL_BUS_SPI ? "spi" : c->bus == PANEL_BUS_DSI ? "mipi-dsi" : "i80",
              c->from_nvs ? "as the probe measured it"
                          : "COMPILED IN - run the probe to replace this");
     if (c->bus == PANEL_BUS_SPI) {
         ESP_LOGI(TAG, "  sck %d mosi %d miso %d cs %d dc %d rst %d bl %d",
                  c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4],
                  c->sig[5], c->sig[6]);
+    } else if (c->bus == PANEL_BUS_DSI) {
+        ESP_LOGI(TAG, "  rst %d bl %d, %d lanes at %d Mbps, dpi %d Hz", c->sig[0], c->sig[1],
+                 c->dsi_lanes, c->dsi_lane_mbps, c->rgb.pclk_hz);
     } else {
         ESP_LOGI(TAG, "  wr %d rd %d dc %d cs %d rst %d bl %d, %d data lines",
                  c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4],

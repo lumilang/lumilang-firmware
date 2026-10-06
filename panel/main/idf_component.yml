@@ -23,4 +23,24 @@ dependencies:
   # dir. Only ever linked under PANEL_SIM (main/CMakeLists.txt); the
   # component manager fetches it into panel/managed_components/ (gitignored)
   # for every build regardless, same as any other unconditional entry here.
-  espressif/esp_lcd_qemu_rgb: "^1.0.2"
+  # Not on the P4: it includes soc/syscon_reg.h, which that target has none of.
+  espressif/esp_lcd_qemu_rgb:
+    version: "^1.0.2"
+    rules:
+      - if: "target not in [esp32p4]"
+  # @req HW-30 - the P4 has no radio: esp_wifi_* forwards over SDIO to the ESP32-C6.
+  # 1.2.5 (Waveshare's pin) predates IDF 6.1's final wifi headers; every release that has them needs esp_hosted >=2.11.
+  espressif/esp_wifi_remote:
+    version: "^1.6.5"
+    rules:
+      - if: "target in [esp32p4]"
+  # 3.x to match the C6's slave (3.0.7 on the board on file); a 1.4 slave under a 3.x host hid AP loss.
+  espressif/esp_hosted:
+    version: "~3.0.7"
+    rules:
+      - if: "target in [esp32p4]"
+  # @req HW-10 - the Waveshare P4 7" panel's controller (its BSP pins ^2.0.2).
+  espressif/esp_lcd_ek79007:
+    version: "^2.0.2"
+    rules:
+      - if: "target in [esp32p4]"

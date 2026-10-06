@@ -216,27 +216,28 @@ def profiles(text):
     return out
 
 
-def compiled_fallback():
-    """What panel/main/panel_config.c comes up on when NVS is empty.
+def compiled_fallbacks():
+    """What panel/main/panel_config.c comes up on when NVS is empty, one per target.
 
-    It is a hand-written copy of one board file - deliberately, because a
+    Each is a hand-written copy of one board file - deliberately, because a
     fallback that half works is harder to diagnose than one that fails
     cleanly - and a hand-written copy of a fact is a fact that can drift. It
     names the board it is copying, so the copy is checkable, so it is checked.
     """
     src = (ROOT / "panel" / "main" / "panel_config.c").read_text()
-    if "static void fallback(" not in src:
-        return None
-    body = src.split("static void fallback(", 1)[1].split("\n}", 1)[0]
-    m = re.search(r'strlcpy\(c->id, "([^"]+)"', body)
-    if not m:
-        return None
-    out = {"id": m.group(1)}
-    for k in ("width_mm", "height_mm", "diagonal_mm"):
-        g = re.search(r"c->%s = (\d+);" % k, body)
-        out[k] = int(g.group(1)) if g else 0
-    g = re.search(r'strlcpy\(c->shape, "([^"]*)"', body)
-    out["shape"] = g.group(1) if g else ""
+    out = []
+    for chunk in src.split("static void fallback(")[1:]:
+        body = chunk.split("\n}", 1)[0]
+        m = re.search(r'strlcpy\(c->id, "([^"]+)"', body)
+        if not m:
+            continue
+        fb = {"id": m.group(1)}
+        for k in ("width_mm", "height_mm", "diagonal_mm"):
+            g = re.search(r"c->%s = (\d+);" % k, body)
+            fb[k] = int(g.group(1)) if g else 0
+        g = re.search(r'strlcpy\(c->shape, "([^"]*)"', body)
+        fb["shape"] = g.group(1) if g else ""
+        out.append(fb)
     return out
 
 
@@ -321,8 +322,7 @@ def check_physics(text):
                   f"{who}: shape is {shape!r} in the board file and "
                   f"{g['shape']!r} in the generated header")
 
-    fb = compiled_fallback()
-    if fb:
+    for fb in compiled_fallbacks():
         path = ROOT / "boards" / f"{fb['id']}.yml"
         if not path.exists():
             check(False, f"panel_config.c falls back to {fb['id']}, which is "

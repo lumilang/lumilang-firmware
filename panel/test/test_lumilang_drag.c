@@ -538,7 +538,8 @@ static bool leg(geom_t g, double t, double from, double dir, double start, doubl
     double to = from + dir * t;
     int n = seg(g.d, from, g.d, to);
     by_height(g, n, start);
-    return g.cy + to >= -1e-9 && g.cy + to <= g.h + 1e-9 && fabs(val[n - 1] - end) < 1e-3;   /* single precision over a hundred steps */
+    /* travel is single precision: 51.2 px as a float overshoots by ~1e-6, so allow a thousandth of a pixel */
+    return g.cy + to >= -1e-3 && g.cy + to <= g.h + 1e-3 && fabs(val[n - 1] - end) < 1e-3;
 }
 
 /* A full sweep fits the display: a knob of each size in each place, on a display `h` px high. */

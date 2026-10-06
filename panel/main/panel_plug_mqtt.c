@@ -373,7 +373,11 @@ static bool open_write_session(const char *id, const char *filename, uint32_t si
         char siblings_filenames[PLUG_MQTT_SET_MAX][PLUGINFS_FILENAME_LEN];
         members[0] = (pluginfs_set_member_t){ id, filename, size, version, want };
         for (int i = 0; i < n_set; i++) {
-            snprintf(siblings_filenames[i], sizeof(siblings_filenames[i]), "%s.wasm", set_ids[i]);
+            int fn = snprintf(siblings_filenames[i], sizeof(siblings_filenames[i]), "%s.wasm", set_ids[i]);
+            if (fn < 0 || (size_t) fn >= sizeof(siblings_filenames[i])) {
+                say("refused: set member '%s' has an id too long for a file name", set_ids[i]);
+                return false;
+            }
             members[1 + i] = (pluginfs_set_member_t){
                 set_ids[i], siblings_filenames[i], set_sizes[i], set_versions[i], set_sha[i],
             };

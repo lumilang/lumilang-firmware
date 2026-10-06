@@ -12,6 +12,7 @@
 
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
+#include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_ili9341.h"
 #include "esp_lcd_ili9488.h"
@@ -29,6 +30,12 @@
 #endif
 #if SOC_LCD_RGB_SUPPORTED
 #include "esp_lcd_panel_rgb.h"
+#endif
+#if SOC_MIPI_DSI_SUPPORTED
+#include "esp_lcd_ek79007.h"
+#include "esp_cache.h"
+#include "esp_lcd_mipi_dsi.h"
+#include "esp_ldo_regulator.h"
 #endif
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -97,6 +104,18 @@ void panel_display_backlight(bool on)
  * report is one line every INSTR_REPORT_MS, and only when a watermark actually
  * moved, so a panel nobody is touching prints it once and then goes quiet. */
 #define INSTR_REPORT_MS 30000
+
+#define TOUCH_I2C_TIMEOUT_MS 50
+
+/* The board whose measured quirks (gamma, touch clock) this file applies by name. */
+#define WS_P4_7B "waveshare-p4-7b"
+
+/* The six sync fields rgb and DPI timings name alike. */
+#define SYNC_TIMING(c)                                                              \
+    .hsync_pulse_width = (uint32_t) (c)->rgb.hpw, .hsync_back_porch = (uint32_t) (c)->rgb.hbp, \
+    .hsync_front_porch = (uint32_t) (c)->rgb.hfp, .vsync_pulse_width = (uint32_t) (c)->rgb.vpw, \
+    .vsync_back_porch = (uint32_t) (c)->rgb.vbp, .vsync_front_porch = (uint32_t) (c)->rgb.vfp
+
 
 static uint32_t s_worst_poll_gap, s_worst_read_gap, s_worst_refr;
 static uint32_t s_edges_queued, s_edges_dropped;
@@ -1002,12 +1021,7 @@ static esp_err_t start_rgb(const panel_config_t *c)
             .pclk_hz = (uint32_t) c->rgb.pclk_hz,
             .h_res = (uint32_t) c->width,
             .v_res = (uint32_t) c->height,
-            .hsync_pulse_width = (uint32_t) c->rgb.hpw,
-            .hsync_back_porch = (uint32_t) c->rgb.hbp,
-            .hsync_front_porch = (uint32_t) c->rgb.hfp,
-            .vsync_pulse_width = (uint32_t) c->rgb.vpw,
-            .vsync_back_porch = (uint32_t) c->rgb.vbp,
-            .vsync_front_porch = (uint32_t) c->rgb.vfp,
+            SYNC_TIMING(c),
             .flags = {
                 .hsync_idle_low = c->rgb.hsync_idle_low,
                 .vsync_idle_low = c->rgb.vsync_idle_low,
@@ -1049,6 +1063,84 @@ static esp_err_t start_rgb(const panel_config_t *c)
     ESP_LOGI(TAG, "rgb panel scanning: %dx%d at %d Hz, de %d vsync %d hsync %d "
                   "pclk %d", c->width, c->height, c->rgb.pclk_hz,
              c->sig[0], c->sig[1], c->sig[2], c->sig[3]);
+    return ESP_OK;
+}
+#endif
+
+/* @req HW-10. A MIPI-DSI panel: the PHY's LDO, the DSI bus, a DBI channel for
+ * the controller's init sequence and a DPI panel scanning two PSRAM
+ * framebuffers. draw_bitmap copies a partial area into the one on show, as on rgb. */
+#if SOC_MIPI_DSI_SUPPORTED
+/* boards/waveshare-p4-7b.yml's init_override: the driver's gamma (tuned for the EV board)
+ * lifts this panel's shadows; 0x88 is its flat curve, then sleep-out with 120 ms. */
+static const ek79007_lcd_init_cmd_t WS_P4_7B_INIT[] = {
+    {0x80, (uint8_t[]){0x88}, 1, 0}, {0x81, (uint8_t[]){0x88}, 1, 0},
+    {0x82, (uint8_t[]){0x88}, 1, 0}, {0x83, (uint8_t[]){0x88}, 1, 0},
+    {0x84, (uint8_t[]){0x88}, 1, 0}, {0x85, (uint8_t[]){0x88}, 1, 0},
+    {0x86, (uint8_t[]){0x88}, 1, 0}, {0x11, (uint8_t[]){0x00}, 0, 120},
+};
+
+static esp_err_t start_dsi(const panel_config_t *c)
+{
+    if (c->dsi_ldo_chan > 0) {
+        esp_ldo_channel_handle_t ldo = NULL;
+        esp_ldo_channel_config_t lc = {.chan_id = c->dsi_ldo_chan, .voltage_mv = c->dsi_ldo_mv};
+        ESP_RETURN_ON_ERROR(esp_ldo_acquire_channel(&lc, &ldo), TAG, "the DSI PHY's LDO");
+    }
+    esp_lcd_dsi_bus_handle_t bus = NULL;
+    esp_lcd_dsi_bus_config_t bc = {
+        .bus_id = 0,
+        .num_data_lanes = (uint8_t) c->dsi_lanes,
+        .phy_clk_src = 0,                       /* the driver's per-revision default */
+        .lane_bit_rate_mbps = (float) c->dsi_lane_mbps,
+    };
+    ESP_RETURN_ON_ERROR(esp_lcd_new_dsi_bus(&bc, &bus), TAG, "the DSI bus");
+    esp_lcd_panel_io_handle_t io = NULL;
+    esp_lcd_dbi_io_config_t dbi = {.virtual_channel = 0, .lcd_cmd_bits = 8, .lcd_param_bits = 8};
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_dbi(bus, &dbi, &io), TAG, "the DBI channel");
+    esp_lcd_dpi_panel_config_t dpi = {
+        .virtual_channel = 0,
+        .dpi_clk_src = 0,
+        .dpi_clock_freq_mhz = (float) c->rgb.pclk_hz / 1e6f,
+        .in_color_format = ESP_COLOR_FOURCC_RGB16,
+        .out_color_format = ESP_COLOR_FOURCC_RGB16,
+        .num_fbs = 2,
+        .video_timing = {
+            .h_size = (uint32_t) c->width,
+            .v_size = (uint32_t) c->height,
+            SYNC_TIMING(c),
+        },
+    };
+    bool ws7b = !strcmp(c->id, WS_P4_7B);
+    ek79007_vendor_config_t vendor = {
+        .init_cmds = ws7b ? WS_P4_7B_INIT : NULL,
+        .init_cmds_size = ws7b ? sizeof(WS_P4_7B_INIT) / sizeof(WS_P4_7B_INIT[0]) : 0,
+        .mipi_config = {.dsi_bus = bus, .dpi_config = &dpi, .lane_num = (uint8_t) c->dsi_lanes},
+    };
+    esp_lcd_panel_dev_config_t dev = {
+        .reset_gpio_num = c->sig[0],
+        .rgb_ele_order = c->bgr ? LCD_RGB_ELEMENT_ORDER_BGR : LCD_RGB_ELEMENT_ORDER_RGB,
+        .bits_per_pixel = 16,
+        .vendor_config = &vendor,
+    };
+    if (!strstr(c->controller, "EK79007")) {
+        ESP_LOGE(TAG, "no DSI driver for controller %s", c->controller);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_ek79007(io, &dev, &s_panel), TAG, "the EK79007");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(s_panel), TAG, "panel reset");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), TAG, "panel init");
+    /* DPI scans from here on: both framebuffers are uninitialised PSRAM until cleared and
+     * written back. Partial flushes then land in the one on show. */
+    void *fb[2] = {NULL, NULL};
+    ESP_RETURN_ON_ERROR(esp_lcd_dpi_panel_get_frame_buffer(s_panel, 2, &fb[0], &fb[1]), TAG, "framebuffers");
+    size_t fb_bytes = (size_t) c->width * c->height * 2;
+    for (int i = 0; i < 2; i++) {
+        memset(fb[i], 0, fb_bytes);
+        esp_cache_msync(fb[i], fb_bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    }
+    ESP_LOGI(TAG, "dsi panel scanning: %dx%d, %d lanes at %d Mbps, dpi %d Hz", c->width,
+             c->height, c->dsi_lanes, c->dsi_lane_mbps, c->rgb.pclk_hz);
     return ESP_OK;
 }
 #endif
@@ -1330,6 +1422,80 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     return ESP_OK;
 }
 
+/* One touch controller at one address; on failure nothing is left open. 0 keeps the
+ * controller's default address and speed. */
+static esp_err_t touch_try(i2c_master_bus_handle_t bus, const panel_config_t *c, bool gt911,
+                           uint16_t addr, uint32_t hz)
+{
+    esp_lcd_panel_io_i2c_config_t cfg =
+        gt911 ? (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG()
+              : (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
+    cfg.dev_addr = addr ? addr : cfg.dev_addr;
+    cfg.scl_speed_hz = hz ? hz : cfg.scl_speed_hz;
+    /* 0 means wait forever: a wedged bus would stall the touch task for good. */
+    cfg.transaction_timeout_ms = TOUCH_I2C_TIMEOUT_MS;
+    esp_lcd_panel_io_handle_t tio = NULL;
+    if (esp_lcd_new_panel_io_i2c(bus, &cfg, &tio) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    esp_lcd_touch_config_t tp = {
+        /* The controller's frame, before the swap: esp_lcd_touch swaps, then mirrors against
+         * these maxima. probe_touch_open() uses the same convention; the transform crosses. */
+        .x_max = c->swap_xy ? c->height : c->width,
+        .y_max = c->swap_xy ? c->width  : c->height,
+        .rst_gpio_num = -1,
+        .int_gpio_num = -1,
+        /* The panel's transform, applied to taps as well. Without
+         * this the screen is right way up and the touches are
+         * not, which is a confusing thing to debug and a
+         * one-line thing to prevent. */
+        .flags = {.swap_xy = c->swap_xy,
+                  .mirror_x = c->mirror_x,
+                  .mirror_y = c->mirror_y},
+    };
+    esp_err_t t = gt911 ? esp_lcd_touch_new_i2c_gt911(tio, &tp, &s_touch)
+                        : esp_lcd_touch_new_i2c_ft5x06(tio, &tp, &s_touch);
+    if (t != ESP_OK) {
+        esp_lcd_panel_io_del(tio);
+    }
+    return t;
+}
+
+/* The named controller first, then the other (a name is evidence, the address is what
+ * answers), then a GT911 on 0x14, where one with no reset line can sit after a cold start. @req HW-10 */
+static void open_touch(const panel_config_t *c)
+{
+    if (c->touch_sda < 0) {
+        return;
+    }
+    i2c_master_bus_config_t bcfg = {
+        .i2c_port = I2C_NUM_0,
+        .sda_io_num = c->touch_sda,
+        .scl_io_num = c->touch_scl,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .flags.enable_internal_pullup = true,
+    };
+    i2c_master_bus_handle_t bus = NULL;
+    if (i2c_new_master_bus(&bcfg, &bus) != ESP_OK) {
+        return;
+    }
+    bool want_gt911 = strcasestr(c->touch_controller, "gt911") != NULL;
+    /* boards/waveshare-p4-7b.yml measured its GT911 at 400 kHz. */
+    uint32_t gt911_hz = strcmp(c->id, WS_P4_7B) ? 0 : 400000;
+    const struct { bool gt911; uint16_t addr; } tries[] = {
+        {want_gt911, 0}, {!want_gt911, 0}, {true, ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_BACKUP},
+    };
+    for (size_t i = 0; i < sizeof(tries) / sizeof(tries[0]); i++) {
+        if (touch_try(bus, c, tries[i].gt911, tries[i].addr, tries[i].gt911 ? gt911_hz : 0) == ESP_OK) {
+            return;
+        }
+        ESP_LOGW(TAG, "%s at %s address did not answer", tries[i].gt911 ? "GT911" : "FT5x06",
+                 tries[i].addr ? "its alternate" : "its default");
+    }
+    ESP_LOGW(TAG, "no touch controller answered on sda %d scl %d - carrying on without it",
+             c->touch_sda, c->touch_scl);
+}
+
 esp_err_t panel_display_start(const panel_config_t *c)
 {
     s_cfg = *c;
@@ -1406,6 +1572,16 @@ esp_err_t panel_display_start(const panel_config_t *c)
                       "rgb peripheral to drive one with");
         return ESP_ERR_NOT_SUPPORTED;
 #endif
+    } else if (c->bus == PANEL_BUS_DSI) {
+#if SOC_MIPI_DSI_SUPPORTED
+        esp_err_t r = start_dsi(c);
+        if (r != ESP_OK) {
+            return r;
+        }
+#else
+        ESP_LOGE(TAG, "this configuration is a MIPI-DSI panel and this chip has no DSI");
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
     } else {
         esp_lcd_panel_io_handle_t io = NULL;
         ESP_ERROR_CHECK(open_bus(c, &io));
@@ -1435,7 +1611,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
     }
     esp_err_t mir = esp_lcd_panel_mirror(s_panel, c->mirror_x, c->mirror_y);
     if (rot != ESP_OK || mir != ESP_OK) {
-        if (c->bus == PANEL_BUS_RGB) {
+        if (c->bus == PANEL_BUS_RGB || c->bus == PANEL_BUS_DSI) {
             ESP_LOGW(TAG, "this rgb panel will not rotate or mirror in the "
                           "driver - the picture may be flipped");
         } else {
@@ -1458,80 +1634,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
         return berr;
     }
 
-    if (c->touch_sda >= 0) {
-        i2c_master_bus_config_t bcfg = {
-            .i2c_port = I2C_NUM_0,
-            .sda_io_num = c->touch_sda,
-            .scl_io_num = c->touch_scl,
-            .clk_source = I2C_CLK_SRC_DEFAULT,
-            .flags.enable_internal_pullup = true,
-        };
-        i2c_master_bus_handle_t bus = NULL;
-        if (i2c_new_master_bus(&bcfg, &bus) == ESP_OK) {
-            /* Two controllers, two addresses, and the probe already knows
-             * which answered - it scans the bus and reports the part by name.
-             * Compiling in one of them is how a board with the other comes up
-             * with a working screen and a dead touchscreen, which reads as a
-             * hardware fault and is not one. The named one is tried first and
-             * the other is still tried after it, because a name is evidence
-             * and the address is the thing that actually answers. */
-            bool want_gt911 = strstr(c->touch_controller, "GT911") != NULL
-                           || strstr(c->touch_controller, "gt911") != NULL;
-            esp_lcd_panel_io_handle_t tio = NULL;
-            esp_lcd_panel_io_i2c_config_t tcfg =
-                want_gt911 ? (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG()
-                           : (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
-            if (esp_lcd_new_panel_io_i2c(bus, &tcfg, &tio) == ESP_OK) {
-                esp_lcd_touch_config_t tp = {
-                    /* The controller's own frame, before the swap - which is
-                     * the opposite of the display's. esp_lcd_touch swaps the
-                     * axes first and then mirrors against these maxima, so on
-                     * a board with swap_xy the display's 480x320 is the
-                     * controller's 320x480, and passing the display's way
-                     * round makes every mirrored coordinate arithmetic
-                     * against the wrong number: a touch that lands nowhere
-                     * near the finger, and on a rotated panel one that can
-                     * underflow. The probe reaches the same conclusion in
-                     * probe_touch_open() and it has to be the same convention
-                     * on both sides, because what crosses between them is the
-                     * transform and not the maxima. */
-                    .x_max = c->swap_xy ? c->height : c->width,
-                    .y_max = c->swap_xy ? c->width  : c->height,
-                    .rst_gpio_num = -1,
-                    .int_gpio_num = -1,
-                    /* The panel's transform, applied to taps as well. Without
-                     * this the screen is right way up and the touches are
-                     * not, which is a confusing thing to debug and a
-                     * one-line thing to prevent. */
-                    .flags = {.swap_xy = c->swap_xy,
-                              .mirror_x = c->mirror_x,
-                              .mirror_y = c->mirror_y},
-                };
-                esp_err_t t = want_gt911
-                    ? esp_lcd_touch_new_i2c_gt911(tio, &tp, &s_touch)
-                    : esp_lcd_touch_new_i2c_ft5x06(tio, &tp, &s_touch);
-                if (t != ESP_OK) {
-                    ESP_LOGW(TAG, "%s did not answer - trying the other one",
-                             want_gt911 ? "GT911" : "FT5x06");
-                    esp_lcd_panel_io_del(tio);
-                    tio = NULL;
-                    esp_lcd_panel_io_i2c_config_t alt =
-                        want_gt911 ? (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG()
-                                   : (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
-                    if (esp_lcd_new_panel_io_i2c(bus, &alt, &tio) == ESP_OK) {
-                        t = want_gt911
-                            ? esp_lcd_touch_new_i2c_ft5x06(tio, &tp, &s_touch)
-                            : esp_lcd_touch_new_i2c_gt911(tio, &tp, &s_touch);
-                    }
-                }
-                if (t != ESP_OK) {
-                    ESP_LOGW(TAG, "no touch controller answered on sda %d scl "
-                                  "%d - carrying on without it",
-                             c->touch_sda, c->touch_scl);
-                }
-            }
-        }
-    }
+    open_touch(c);
     if (s_touch) {
         lv_indev_t *indev = lv_indev_create();
         lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
@@ -1582,7 +1685,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
  * follows a rotation on its own. */
 bool panel_orient_live_capable(const panel_config_t *c)
 {
-    return c && c->bus != PANEL_BUS_RGB;
+    return c && c->bus != PANEL_BUS_RGB && c->bus != PANEL_BUS_DSI;
 }
 
 /* @req UI-18

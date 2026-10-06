@@ -28,6 +28,8 @@ PIN_OFFCHIP = -3   # sourced, and not a native GPIO (behind an IO expander)
 SPI_PINS = ["sck", "mosi", "miso", "cs", "dc", "rst", "backlight", "busy"]
 I80_PINS = ["wr", "rd", "dc", "cs", "rst", "backlight"]
 RGB_PINS = ["de", "vsync", "hsync", "pclk", "backlight"]
+DSI_PINS = ["rst", "backlight"]
+BUS_PINS = {"spi": SPI_PINS, "i80": I80_PINS, "parallel": I80_PINS, "rgb": RGB_PINS, "mipi_dsi": DSI_PINS}
 TOUCH_PINS = ["sda", "scl", "int", "rst"]
 
 
@@ -127,6 +129,23 @@ def data_bus(src):
     return pins + [PIN_UNKNOWN] * (16 - width), width
 
 
+def as_list(v):
+    return v if isinstance(v, list) else [v]
+
+
+def bus_pins(bus, v):
+    """{sd: {cs: 1, ...}}, {battery_sense: 17} or a header's list of pins."""
+    if isinstance(v, dict):
+        return [(f"{bus}_{k}", pin(x)) for k, x in v.items()]
+    return [(bus, pin(x)) for x in as_list(v)]
+
+
+def coprocessor_pins(b):
+    """coprocessor: {pins: {cmd: 19, ...}} - the P4's C6 link."""
+    pins = (b.get("coprocessor") or {}).get("pins") or {}
+    return [("coproc_" + k, pin(x)) for k, x in pins.items()]
+
+
 def collect_used(b):
     """Every GPIO the board file accounts for, by role.
 
@@ -147,10 +166,9 @@ def collect_used(b):
 
     # buses: {sd: {cs: 1, ...}} or {battery_sense: 17}
     for bus, v in (b.get("buses", {}) or {}).items():
-        if isinstance(v, dict):
-            out += [(f"{bus}_{k}", pin(x)) for k, x in v.items()]
-        else:
-            out.append((bus, pin(v)))
+        out += bus_pins(bus, v)
+
+    out += coprocessor_pins(b)
 
     for rev in b.get("revisions", []) or []:
         for k, v in rev.items():
@@ -189,14 +207,8 @@ def main():
         tpins = touch.get("pins", {}) or {}
         bus = panel.get("interface", "unknown")
 
-        if bus == "spi":
-            sig = emit_pins(SPI_PINS, ppins)
-        elif bus in ("i80", "parallel"):
-            sig = emit_pins(I80_PINS, ppins)
-        elif bus == "rgb":
-            sig = emit_pins(RGB_PINS, ppins)
-        else:
-            sig = None
+        names = BUS_PINS.get(bus)
+        sig = emit_pins(names, ppins) if names else None
 
         dpins, dwidth = data_bus(ppins)
         boards.append({
@@ -238,7 +250,7 @@ def main():
     a("#define PIN_NONE    (-2)  /* sourced, not wired - pass -1 to esp_lcd */")
     a("#define PIN_OFFCHIP (-3)  /* sourced, behind an IO expander - not a GPIO */")
     a("")
-    a("typedef enum { BUS_UNKNOWN, BUS_SPI, BUS_I80, BUS_RGB } probe_bus_t;")
+    a("typedef enum { BUS_UNKNOWN, BUS_SPI, BUS_I80, BUS_RGB, BUS_DSI } probe_bus_t;")
     a("")
     a("typedef struct probe_board_s {")
     a("    const char *id;")
@@ -273,7 +285,7 @@ def main():
     a("static const probe_board_t PROBE_BOARDS[] = {")
     for b in boards:
         bus = {"spi": "BUS_SPI", "i80": "BUS_I80", "parallel": "BUS_I80",
-               "rgb": "BUS_RGB"}.get(b["bus"], "BUS_UNKNOWN")
+               "rgb": "BUS_RGB", "mipi_dsi": "BUS_DSI"}.get(b["bus"], "BUS_UNKNOWN")
         sig = b["sig"] or ", ".join([str(PIN_UNKNOWN)] * 8)
         # pad signal list to 8 (the 8th is busy, EPD-only - see @req HW-23)
         n = len(sig.split(","))

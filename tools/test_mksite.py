@@ -561,7 +561,7 @@ def test_the_board_file_setup_line_is_the_fallback():
     board = mksite.read_board(ROOT / "boards" / "dlc35010r.yml")
     f = dict(kv.split("=", 1) for kv in mksite.board_setup(board).split())
     c = (ROOT / "panel" / "main" / "panel_config.c").read_text()
-    fb = c[c.index("static void fallback("):c.index("static esp_err_t get_i32")]
+    fb = c[c.index('"dlc35010r"'):c.index("static esp_err_t get_i32")]   # the non-P4 fallback
     sig = ["-1"] * 7
     for i, v in re.findall(r"c->sig\[(\d)\] = (-?\d+);", fb):
         sig[int(i)] = v

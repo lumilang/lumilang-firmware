@@ -200,13 +200,9 @@
    19,
    198
   ],
-  "panel/main/panel_config.c::panel_config_load": [
-   14,
-   107
-  ],
   "panel/main/panel_display.c::panel_display_start": [
-   32,
-   227
+   22,
+   164
   ],
   "panel/main/panel_gesture.c::handle_show": [
    16,
@@ -605,12 +601,12 @@
    74
   ],
   "tools/boardgen.py::collect_used": [
-   22,
-   31
+   20,
+   30
   ],
   "tools/boardgen.py::main": [
-   130,
-   424
+   128,
+   418
   ],
   "tools/lumilanggen.py::atoms": [
    19,
@@ -726,7 +722,7 @@
   ],
   "tools/test_boards.py::check_physics": [
    29,
-   106
+   105
   ],
   "tools/test_boards.py::check_rgb_control": [
    23,
@@ -765,6 +761,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 11742,
+ "measured": 11815,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

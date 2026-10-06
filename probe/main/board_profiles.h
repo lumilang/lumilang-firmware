@@ -10,7 +10,7 @@
 #define PIN_NONE    (-2)  /* sourced, not wired - pass -1 to esp_lcd */
 #define PIN_OFFCHIP (-3)  /* sourced, behind an IO expander - not a GPIO */
 
-typedef enum { BUS_UNKNOWN, BUS_SPI, BUS_I80, BUS_RGB } probe_bus_t;
+typedef enum { BUS_UNKNOWN, BUS_SPI, BUS_I80, BUS_RGB, BUS_DSI } probe_bus_t;
 
 typedef struct probe_board_s {
     const char *id;
@@ -91,9 +91,25 @@ static const probe_board_t PROBE_BOARDS[] = {
         .in_use = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 43, 44, 46, 47},
         .in_use_n = 18,
     },
+    {
+        .id = "waveshare-p4-7b", .name = "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B",
+        .bus = BUS_DSI, .controller = "EK79007",
+        .width = 1024, .height = 600,
+        .width_mm = 0, .height_mm = 0, .diagonal_mm = 178,
+        .shape = "rect",
+        .sig = {33, 32, -1, -1, -1, -1, -1, -1},
+        .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
+        .data_width = 0,
+        .backlight_active_low = true,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false,
+        .touch_controller = "GT911", .touch_addr = "0x5D",
+        .touch = {7, 8, -2, -2},
+        .in_use = {2, 3, 4, 5, 7, 8, 14, 15, 16, 17, 18, 19, 28, 29, 30, 31, 32, 33, 34, 36, 46, 47, 48},
+        .in_use_n = 23,
+    },
 };
 
-#define PROBE_BOARD_COUNT 3
+#define PROBE_BOARD_COUNT 4
 
 /* Pin frequency by role. Counted across the board files here plus the
  * harvested reference set, deduplicated by distinct wiring. The probe
@@ -123,6 +139,12 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"buzzer", 3, 1},
     {"buzzer", 20, 1},
     {"codec_en", 44, 1},
+    {"coproc_clk", 18, 1},
+    {"coproc_cmd", 19, 1},
+    {"coproc_d0", 14, 1},
+    {"coproc_d1", 15, 1},
+    {"coproc_d2", 16, 1},
+    {"coproc_d3", 17, 1},
     {"crowtail_a", 19, 1},
     {"crowtail_d", 40, 1},
     {"cs", 15, 28},
@@ -224,6 +246,19 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"mosi", 0, 3},
     {"mosi", 9, 3},
     {"mosi", 45, 3},
+    {"p1_header", 46, 1},
+    {"p1_header", 47, 1},
+    {"p1_header", 48, 1},
+    {"p3_header", 2, 1},
+    {"p3_header", 3, 1},
+    {"p3_header", 4, 1},
+    {"p3_header", 5, 1},
+    {"p3_header", 28, 1},
+    {"p3_header", 29, 1},
+    {"p3_header", 30, 1},
+    {"p3_header", 31, 1},
+    {"p3_header", 34, 1},
+    {"p3_header", 36, 1},
     {"pclk", 42, 7},
     {"pclk", 21, 6},
     {"pclk", 7, 4},
@@ -250,9 +285,9 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"rd", 34, 1},
     {"rst", 4, 12},
     {"rst", 14, 7},
+    {"rst", 33, 7},
     {"rst", 8, 6},
     {"rst", 17, 6},
-    {"rst", 33, 6},
     {"rst", 5, 5},
     {"rst", 15, 5},
     {"rst", 21, 5},
@@ -334,9 +369,9 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"touch_scl", 32, 5},
     {"touch_scl", 39, 5},
     {"touch_scl", 3, 3},
+    {"touch_scl", 8, 3},
     {"touch_scl", 1, 2},
     {"touch_scl", 5, 2},
-    {"touch_scl", 8, 2},
     {"touch_scl", 9, 2},
     {"touch_scl", 11, 2},
     {"touch_scl", 12, 2},
@@ -345,8 +380,8 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"touch_sda", 8, 7},
     {"touch_sda", 38, 4},
     {"touch_sda", 2, 3},
+    {"touch_sda", 7, 3},
     {"touch_sda", 19, 3},
-    {"touch_sda", 7, 2},
     {"touch_sda", 11, 2},
     {"touch_sda", 12, 2},
     {"touch_sda", 21, 2},
@@ -378,7 +413,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"wr", 17, 1},
 };
 
-#define PROBE_PIN_FREQ_COUNT 275
+#define PROBE_PIN_FREQ_COUNT 294
 
 /* Reference boards identifiable from an I2C touch bus alone. */
 typedef struct {
@@ -633,4 +668,4 @@ static const probe_candidate_t PROBE_CANDIDATES[] = {
 };
 
 #define PROBE_CANDIDATE_COUNT 155
-#define PROBE_BOARD_SAMPLE   204
+#define PROBE_BOARD_SAMPLE   205
