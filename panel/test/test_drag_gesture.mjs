@@ -20,7 +20,7 @@
  * tap's frame and the `emit` beside it reports it; one press sends one gesture's commands, a drag's, a hold's or a tap's; an arc bound to a dragged key, eased or not, draws
  * the dragged value in the same frame and still eases a server change; a
  * component-instanced slider beside expression flags follows every move; an instance whose scoped key is too long is not dragged, and never writes the shared one;
- * a `hidden` a drag flips shows and goes mid-drag. @req UI-57 @req UI-68 @req UI-58 @req UI-15
+ * a `hidden` a drag flips shows and goes mid-drag; a fast flick from rest turns turntable_house. @req UI-57 @req UI-68 @req UI-58 @req UI-15
  */
 import { readFileSync } from "node:fs";
 import { touchPanels } from "./touch_panel.mjs";
@@ -733,6 +733,22 @@ async function manyKeys() {
 }
 
 const arcs = [() => arcFollows({}), () => arcFollows({ ease: { duration: 300 } }), otherEase];
-for (const t of [slider, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, flipDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, wholeStroke, shapedDump, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
+/* A fast flick on turntable_house's stage from rest: the first move lands in the frame after the press,
+ * before LVGL's 33 ms indev read, at every phase of that timer. The press keeps its own point (#1705). */
+async function flickFromRest() {
+  const dir = new URL("../../lumilang/examples/turntable_house/", import.meta.url);
+  for (const settle of [1000, 1010, 1020, 1030]) {
+    const d = JSON.parse(readFileSync(new URL("turntable_house.lumi.json", dir)));
+    d.root.children.push({ type: "label", id: "yawp", text: { $: "yaw" } });
+    const p = await panel(d);
+    p.setState(JSON.parse(readFileSync(new URL("turntable_house.state.json", dir))));
+    p.frame(settle, null, false);
+    const f = ["100,120,1", "130,120,1", "130,120,1", "130,120,1", "130,120,0"].map((t) => p.frame(16, t));
+    const yaw = f.map((x) => x.w.yawp.text);
+    check(Number(yaw.at(-1)) !== 0, `a 30 px flick from rest turns the stage, settled ${settle} ms first (yaw ${yaw.join(",")})`);
+  }
+}
+
+for (const t of [slider, flickFromRest, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, flipDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, wholeStroke, shapedDump, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);

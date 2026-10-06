@@ -147,9 +147,33 @@ static int32_t s_touch_x, s_touch_y;
 static int s_touch_down;
 static lv_indev_t *s_indev;
 
+/* #1705 - each press and release, with its own point, as panel_display.c's
+ * edge ring keeps them: LVGL reads on a 33 ms timer, so a first move that
+ * lands before that read would otherwise be the press point, and a relative
+ * drag would see no travel. Handed over before the live point. */
+#define TOUCH_EDGES 8
+static struct { int32_t x, y; int down; } s_edge[TOUCH_EDGES];
+static unsigned s_edge_head, s_edge_tail;
+
+static void touch_set(int32_t x, int32_t y, int down)
+{
+    if (down != s_touch_down && s_edge_head - s_edge_tail < TOUCH_EDGES) {
+        s_edge[s_edge_head++ % TOUCH_EDGES] = (__typeof__(s_edge[0])) { x, y, down };
+    }
+    s_touch_x = x; s_touch_y = y; s_touch_down = down;
+}
+
 static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void) indev;
+    if (s_edge_tail != s_edge_head) {
+        unsigned i = s_edge_tail++ % TOUCH_EDGES;
+        data->point.x = s_edge[i].x;
+        data->point.y = s_edge[i].y;
+        data->state = s_edge[i].down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+        data->continue_reading = 1;   /* then the rest, then the live point */
+        return;
+    }
     data->point.x = s_touch_x;
     data->point.y = s_touch_y;
     data->state = s_touch_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
@@ -1687,16 +1711,14 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
     bench_setup(o);
 
     /* @req WEB-10 - written before the tick advance below reads it: this is
-     * the one sample LVGL's indev sees for the whole call, exactly as one
+     * the one live sample LVGL's indev sees for the whole call (a press or
+     * release also queues its own point, touch_set()), exactly as one
      * `--touch` on the command line is one point in a stroke, not the
      * stroke. A caller with no `--touch` at all leaves the pointer wherever
      * the LAST resumed call put it, which is why a caller driving a real
      * gesture sends an explicit release rather than just stopping. */
-    if (o->touch_have) {
-        s_touch_x = DEV(o->touch_x);   /* --touch is in document px */
-        s_touch_y = DEV(o->touch_y);
-        s_touch_down = o->touch_down;
-    }
+    if (o->touch_have)
+        touch_set(DEV(o->touch_x), DEV(o->touch_y), o->touch_down);   /* --touch is in document px */
 
     after_first(o, first_nodes);
     draw_and_dump(o, w, h);
