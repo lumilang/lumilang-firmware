@@ -35,6 +35,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         brightness: false, display: { w, h, dpi, shape, touch: true, color: "rgb565" },
         caps: LUMILANG_CAPS, virtual: true });
     const touches = [];
+    let held = false;
     let inst = null, doc = null, shown = null, docId = "", state = null, cold = true;
     /* dn/lumilang/theme's text: the one the renderer took, and one it has not seen yet ("null" clears). @req UI-61 */
     let theme = null, nextTheme = null;
@@ -185,7 +186,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         const rgba = new Uint8ClampedArray(memory.buffer, lumilang_fb(), w * h * 4);
         const image = typeof ImageData === "function" ? new ImageData(rgba, w, h) : null;
         return { w, h, rgba, image, dirty: [x, y, dw, dh],
-            /* lumilang-ha's lumilang.js until it reads `image`: a per-pixel copy. */
+            /* Where there is no ImageData (node), and for an embedder that wants RGB: a per-pixel copy. */
             get rgb() { return Uint8Array.from({ length: w * h * 3 }, (_, i) => rgba[i + (i / 3 | 0)]); } };
     }
 
@@ -200,8 +201,13 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         receive: onMessage,
         /* The laid-out nodes of the frame just drawn, lumilang/TREEDUMP.md's @@W records. @req HA-1 */
         tree: () => (inst && !inst.dead && shown ? tagged(inst.call("lumilang_tree").stdout, "W") : []),
-        /* One sample a frame, so a click faster than a frame still presses, then releases. */
-        touch(x, y, down) { touches.push({ x, y, down }); },
+        /* One sample a frame; a move replaces a queued move, never a press or release, as panel_display.c reads the latest point. @req WEB-17 */
+        touch(x, y, down) {
+            const move = down && held;
+            held = down;
+            if (move && touches.at(-1)?.move) touches.pop();
+            touches.push({ x, y, down, move });
+        },
         /* A clean close cancels the will, so a deliberate stop says it itself (DEV-18). */
         close() {
             transport.publish(WILL.leaf, WILL.payload, RETAINED);

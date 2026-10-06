@@ -4,6 +4,7 @@
  * one, and its will is the board's. A frame is the RGBA a cold render's RGB
  * is, and only what changed: null when idle, the pressed area after a tap.
  * A new document goes into the live tree, so a scrolled list stays put.
+ * Moves faster than frames coalesce, so a drag is where the finger is at lift.
  * A server's theme reaches the renderer, survives a cold frame and clears.
  * g.time.* follows the browser's clock each minute, in dn/config/time's zone once one is given.
  *
@@ -169,6 +170,31 @@ t.take("lumilang/report");
 t.take("lumilang/emit");
 t.send("lumilang/patch", "[1]");
 check(JSON.parse(t.take("lumilang/report")[0]?.text ?? "{}").what === "patch", "a patch that is not an object is refused");
+
+/* @req WEB-17 - pointer moves faster than frames coalesce as the board's do: the drag is where the finger is at lift. */
+const SPIN = JSON.stringify({ lumilang: 1, id: "spin", root: { type: "box", id: "stage", width: "fill", height: "fill",
+    drag: { mode: "relative", slop: "1mm", x: { set: "yaw", min: -3600, max: 3600, step: 1, direction: "to_right", travel: "100mm" } },
+    children: [{ type: "label", id: "yaw", text: { $: "yaw" } }] } });
+async function spin(perFrame) {   // 180 px in 12 frames, `perFrame` moves each
+    const sp = await startPanel({ module, transport: fakeTransport(), id: "spin", display: GEO });
+    sp.receive("lumilang/doc", SPIN);
+    await sp.frame(1000);
+    const yaw = () => sp.tree().find((n) => n.name === "yaw")?.text;
+    sp.touch(30, 120, true);
+    await sp.frame(16);
+    for (let i = 1; i <= 12 * perFrame; i++) {
+        sp.touch(30 + i * 15 / perFrame, 120, true);
+        if (i % perFrame === 0) await sp.frame(16);
+    }
+    const lift = yaw();
+    sp.touch(210, 120, false);
+    for (let i = 0; i < 20; i++) await sp.frame(16);
+    sp.close();
+    return [lift, yaw()];
+}
+const finger = await spin(1), three = await spin(3);
+check(!!finger[0] && three.join() === finger.join(),
+    `three moves a frame drag as the latest of them would, at lift and after it (${three}; one a frame: ${finger})`);
 
 /* @req UI-61 - dn/lumilang/theme goes to the renderer as lumilang_remote.c hands it to the core; what it did goes up retained. */
 const rgbOf = (f) => f && Buffer.from(f.rgb);
