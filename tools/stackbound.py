@@ -50,10 +50,28 @@ def base(title):
     return title.split("$", 1)[0]
 
 
+def compiled(build):
+    """(source, object) for every C/C++ compile of the build that asked for a call graph."""
+    db = Path(build) / "compile_commands.json"
+    for e in json.loads(db.read_text()) if db.exists() else []:
+        cmd = e.get("command", "")
+        m = re.search(r" -o (\S+)", cmd)
+        if "-fcallgraph-info" in cmd and m and not e["file"].endswith((".S", ".s")):
+            yield e["file"], Path(e["directory"]) / m.group(1)
+
+
+def ci_files(build):
+    """This build's own .ci files: a build directory reused across branches keeps the .ci of an object no
+    longer built, and one stale graph can reach code this image does not have."""
+    if not (Path(build) / "compile_commands.json").exists():
+        return sorted(Path(build).rglob("*.ci"))
+    return [ci for _, obj in compiled(build) if (ci := obj.with_suffix(".ci")).exists()]
+
+
 def load_ci(build):
-    """{title: (bytes, qualifier)} and {title: set(callees)} over every .ci."""
+    """{title: (bytes, qualifier)} and {title: set(callees)} over the build's .ci files."""
     frames, calls = {}, {}
-    for ci in Path(build).rglob("*.ci"):
+    for ci in ci_files(build):
         for line in ci.read_text(errors="replace").splitlines():
             m = NODE.search(line)
             if m:
@@ -70,8 +88,11 @@ def load_ci(build):
     return frames, calls
 
 
+ELF_WHY = {}   # (function, callee): the disassembled line that made the edge, for a FAIL's path
+
+
 def elf_line(fn, lit, line):
-    """One disassembled instruction into fn's [frame, direct callees, has a callx]."""
+    """One disassembled instruction into fn's [frame, direct callees, has a callx, name]."""
     m = re.search(r"\sentry\s+a1, (\d+)", line)
     if m and fn[0] is None:
         fn[0] = int(m.group(1))
@@ -82,9 +103,11 @@ def elf_line(fn, lit, line):
     m = re.search(r"\scall(?:4|8|12)\s+[0-9a-f]+ <([^>+]+)>", line)
     if m:
         fn[1].add(m.group(1))
+        ELF_WHY.setdefault((fn[3], m.group(1)), line.strip())
     m = re.search(r"\s(callx(?:4|8|12)|jx)\s+(a\d+)", line)
     if m and m.group(2) in lit:
         fn[1].add(lit[m.group(2)])
+        ELF_WHY.setdefault((fn[3], lit[m.group(2)]), line.strip() + " via a literal")
         if m.group(1) == "jx" and fn[0] is None:
             fn[0] = 0   # a ROM jump-table stub (`__call_x`): no frame, a tail jump
     elif m and m.group(1) != "jx":
@@ -104,13 +127,20 @@ def load_elf(elf, objdump):
         return {}
     out = subprocess.run([objdump, "-d", "--no-show-raw-insn", str(elf)],
                          capture_output=True, text=True, check=True).stdout
-    fns, cur, lit = {}, None, {}
+    size = symbol_sizes(elf, objdump.replace("objdump", "nm"))
+    fns, cur, lit, end = {}, None, {}, None
     for line in out.splitlines():
-        m = re.match(r"^[0-9a-f]+ <([^>]+)>:$", line)
+        m = re.match(r"^([0-9a-f]+) <([^>]+)>:$", line)
         if m:
-            cur, lit = m.group(1), {}
-            fns[cur] = [None, set(), False]
-        elif cur is not None:
+            cur, lit = m.group(2), {}
+            at = int(m.group(1), 16)
+            end = at + size[(at, cur)] if size.get((at, cur)) else None
+            fns[cur] = [None, set(), False, cur]
+            continue
+        a = re.match(r"^\s*([0-9a-f]+):", line)
+        if a and end is not None and int(a.group(1), 16) >= end:
+            cur = None   # past the symbol's size: a blob's unnamed function, not this one's body
+        if cur is not None:
             elf_line(fns[cur], lit, line)
     return {k: (v[0], v[1], v[2]) for k, v in fns.items() if v[0] is not None}
 
@@ -424,6 +454,17 @@ def rom_aliases(cfg):
     return out
 
 
+def symbol_sizes(elf, nm):
+    """{(address, name): size} of the functions `nm -S` sizes."""
+    r = subprocess.run([nm, "-S", "--defined-only", str(elf)], capture_output=True, text=True)
+    out = {}
+    for line in r.stdout.splitlines() if r.returncode == 0 else ():
+        parts = line.split()
+        if len(parts) == 4 and parts[2] in "TtWw":
+            out[(int(parts[0], 16), parts[3])] = int(parts[1], 16)
+    return out
+
+
 def same_address(elfs, nm):
     """Every symbol name to the name objdump gives the function at its address
     (`sin` is disassembled as `_sin`; an image's absolute `__nedf2` is the
@@ -450,17 +491,7 @@ def rom_elf(cfg):
 def missing_ci(build):
     """C and C++ sources compiled for a call graph whose .ci is not there: an
     object restored from a compiler cache writes none."""
-    db = Path(build) / "compile_commands.json"
-    out = []
-    for e in json.loads(db.read_text()) if db.exists() else []:
-        cmd = e.get("command", "")
-        m = re.search(r" -o (\S+)", cmd)
-        if "-fcallgraph-info" not in cmd or not m or e["file"].endswith((".S", ".s")):
-            continue
-        obj = Path(e["directory"]) / m.group(1)
-        if not obj.with_suffix(".ci").exists():
-            out.append(e["file"])
-    return out
+    return [src for src, obj in compiled(build) if not obj.with_suffix(".ci").exists()]
 
 
 def graph(build, elf, objdump, cfg):
@@ -487,6 +518,27 @@ def graph(build, elf, objdump, cfg):
     return Graph(frames, calls, code, cfg, aliases)
 
 
+def path_to(g, root, short):
+    """The shortest call path from `root` to a function named `short`: where an unbounded call was reached."""
+    prev, todo = {root: None}, [root]
+    for fn in todo:
+        if g.short(fn) == short:
+            out = []
+            while fn is not None:
+                out.append(g.short(fn))
+                fn = prev[fn]
+            return out[::-1]
+        try:
+            kids = g.frame(fn)[1]
+        except Unbounded:
+            continue
+        for k in sorted(kids):
+            if k not in prev:
+                prev[k] = fn
+                todo.append(k)
+    return []
+
+
 def check(build, elf, objdump, cfg, show=None):
     g = graph(build, elf, objdump, cfg)
     if g is None:
@@ -499,6 +551,12 @@ def check(build, elf, objdump, cfg, show=None):
             above, sub, path = bound_task(g, task)
         except Unbounded as e:
             print(f"FAIL  {name}: unbounded - {e}")
+            via = path_to(g, g.resolve(task["root"]), str(e).split()[0])
+            if via:
+                print("      reached by " + " -> ".join(via))
+                for a, b in zip(via, via[1:]):
+                    if (a, b) in ELF_WHY:
+                        print(f"        {a} -> {b}: {ELF_WHY[(a, b)]}")
             bad += 1
             continue
         total = above + sub + ctx
@@ -621,6 +679,14 @@ def selftest():
                 got = check(d2, None, None, {**deep, "tasks": {"t": {"stack": stack, "root": "a.c:task"}}})
                 bad += got != want
                 print(f"  {'ok  ' if got == want else 'FAIL'}  {what}")
+        with tempfile.TemporaryDirectory() as d3:   # the recursing graph left by another build, and this one's
+            (Path(d3) / "stale.c.ci").write_text(rec)
+            (Path(d3) / "a.c.ci").write_text(SELFTEST_CI)
+            (Path(d3) / "compile_commands.json").write_text(json.dumps([{
+                "directory": d3, "file": "a.c", "command": "cc -fcallgraph-info=su -o a.c.obj -c a.c"}]))
+            got = check(d3, None, None, base)
+            bad += got != 0
+            print(f"  {'ok  ' if got == 0 else 'FAIL'}  a .ci no compile of this build wrote is not read")
     print("stackbound selftest:", "FAIL" if bad else "ok")
     return 1 if bad else 0
 

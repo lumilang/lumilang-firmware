@@ -191,6 +191,24 @@ def tick_group(n):
                          "width": 4, "height": 4, "class": "c"} for r in range(R) for c in range(C)]))
 
 
+def under_moving(n, turn):
+    """n static ticks and spokes around a centre, one wedge on top turned by `turn`: a radar's or a compass's scope."""
+    kids = []
+    for k in range(n):
+        a, r0 = round(k * 360 / n, 3), 20 + (k % 4) * 6
+        kids.append({"type": "line", "class": "s", "points": [[50, 50 - r0], [50, 5]], "rotate": a})
+    kids.append({"type": "polygon", "class": "p", "points": [[50, 50], [47, 5], [53, 5]], "rotate": {"expr": turn}})
+    return page(shapes(kids))
+
+
+def static_under_tick(n):
+    return under_moving(n, "tick * 0.09")
+
+
+def static_under_patch(n):
+    return under_moving(n, "a")
+
+
 def labels(n):
     return page([{"type": "label", "text": {"$": f"t{k}", "min": 0, "max": 100, "step": 1}} for k in range(n)],
                 kind="row", wrap=True, gap=2)
@@ -257,6 +275,10 @@ PATTERNS = {
                     "ha_widgets_keys 16 looks, ha_widgets_tall 15, ha_widgets_media 15, pages_sonos 15"),
     "tick_group": (tick_group, (16, 64, 256), lambda n: {}, {},
                    "heatpump_house 12 tick groups, voxel_house 9 (34.6 M Ir a frame), energy_house 8"),
+    "static_under_tick": (static_under_tick, (16, 64, 256), lambda n: {}, {},
+                          "instrument_radar: rings, spokes and marks under its tick-turned trail and beam (#1660)"),
+    "static_under_patch": (static_under_patch, (16, 64, 256), lambda n: {"a": 0}, {"a": 10},
+                           "a dial's ticks or a compass card under a needle a patch turns"),
     "press_track": (press_track, (16, 64, 256), lambda n: {"hr": -1, "down": 0, "jx": 0, "jy": 0, "past": 0},
                     {"hr": 8, "down": 1, "jx": 45, "jy": -20, "past": 1},
                     "ha_widgets_history 16 bars scrubbed by `hour`; lumilang/examples/press_track"),

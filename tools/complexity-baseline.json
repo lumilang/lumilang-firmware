@@ -294,7 +294,7 @@
   ],
   "plugin/host/harness.py::cmd_os": [
    19,
-   73
+   71
   ],
   "plugin/host/harness.py::cmd_test": [
    16,
@@ -748,10 +748,6 @@
    19,
    69
   ],
-  "tools/wasmsim/wasmsim.py::_diff_one_geometry": [
-   17,
-   43
-  ],
   "tools/wasmsim/wasmsim.py::cmd_abi": [
    25,
    39
@@ -765,6 +761,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 10838,
+ "measured": 11389,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

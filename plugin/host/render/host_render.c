@@ -54,6 +54,7 @@ static void route_line(void)
 }
 
 static uint8_t *s_rgb;                 /* the "panel": w*h*3, top row first */
+static int s_ph_hash;           /* --phases-hash: flush into the panel and fold it after every frame */
 static int s_w, s_h;
 
 /* Zero for a command line: set by the resident entry point at the bottom of
@@ -525,6 +526,8 @@ static void usage(void)
         "                            after the tick advance below - @req UI-36)\n"
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
         "              [--phases N]  (parse, build, draw, patch and N frames, timed, for rendercost)\n"
+        "              [--phases-hash]  (and a hash of every frame's whole panel: a drawing change that\n"
+        "                            keeps every pixel keeps it; never with a timing or Ir figure)\n"
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
         "                            two 40-line bands, instead of this rig's\n"
         "                            default RENDER_MODE_FULL)\n"
@@ -792,6 +795,7 @@ static int parse_run_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (!strcmp(a, "--same-doc"))               { o->same_doc = 1; return 1; }
     if (!strcmp(a, "--resume"))                 { o->resume = 1; return 1; }
     if (!strcmp(a, "--phases") && *i + 1 < argc) { o->phases = atoi(argv[++*i]); return 1; }
+    if (!strcmp(a, "--phases-hash")) { s_ph_hash = 1; return 1; }
     return 0;
 }
 
@@ -1463,13 +1467,20 @@ static void open_stage(render_opts_t *o, int w, int h)
  * symbol for callgrind; the flush is a no-op, a board's being DMA (rendercost). @req MEA-3 */
 static uint32_t s_ph_flushes;
 static uint64_t s_ph_px;
+static uint64_t s_ph_fnv = 14695981039346656037ULL;
 
 static void flush_none(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
-    (void) px;
     s_ph_flushes++;
     s_ph_px += (uint64_t) lv_area_get_size(area);
-    lv_display_flush_ready(disp);
+    if (s_ph_hash) flush_cb(disp, area, px);
+    else lv_display_flush_ready(disp);
+}
+
+static void ph_fold(void)
+{
+    if (!s_ph_hash) return;
+    for (size_t i = 0, n = (size_t) s_w * s_h * 3; i < n; i++) s_ph_fnv = (s_ph_fnv ^ s_rgb[i]) * 1099511628211ULL;
 }
 
 static int64_t ph_ns(void)
@@ -1524,6 +1535,7 @@ static int64_t ph_frame(void)
     int64_t t0 = ph_ns();
     lv_timer_handler();
     int64_t ns = ph_ns() - t0;
+    ph_fold();
     return s_ph_flushes != was ? ns : -ns - 1;
 }
 
@@ -1615,9 +1627,12 @@ static int run_phases(const render_opts_t *o)
         ph_frames_print("settle", t, 30, s_ph_px - px);
     }
     uint64_t px = s_ph_px;
+    uint32_t drawn = lumilang_shapes_drawn;
     ph_steady(t, n);
     ph_frames_print("steady", t, n, s_ph_px - px);
+    printf(",\"steady_shapes\":%u", (unsigned) (lumilang_shapes_drawn - drawn));
     ph_mem("end", 0);
+    if (s_ph_hash) printf(",\"hash\":\"%016llx\"", (unsigned long long) s_ph_fnv);
     printf("}\n");
     fflush(stdout);
     return 0;
