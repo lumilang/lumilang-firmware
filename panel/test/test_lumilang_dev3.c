@@ -638,6 +638,32 @@ static void flipping_back_builds_it_in_place(void)
     else passed();
 }
 
+/* A layer's widgets are patched with the screen's; only showing or dismissing it rebuilds (#1741). @req DEV-3 @req UI-8 */
+#define DOC_LAYER \
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}}]}," \
+    "\"layers\":[{\"id\":\"s\",\"hidden\":{\"$\":\"open\",\"lt\":1},\"root\":{\"type\":\"label\",\"id\":\"in\",\"text\":{\"$\":\"time\"}}}]}"
+
+static void a_patch_on_a_page_with_a_layer_does_not_rebuild(void)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    world();
+    render_and_drop(DOC_LAYER, "{\"time\":\"a\",\"open\":1}", &rep);
+    int builds = lumilang_builds_debug();
+    lv_obj_t *in = by_id(lv_layer_top(), "in");
+    render_t r = patch_state("{\"time\":\"b\",\"open\":1}", &rep, &err);
+    start("a value under an open layer patches the screen and the layer, building nothing");
+    if (err != ESP_OK || rebuilt(&r) || lumilang_builds_debug() != builds || !in || by_id(lv_layer_top(), "in") != in ||
+        strcmp(lv_label_get_text(in), "b") || strcmp(lv_label_get_text(by_id(lv_screen_active(), "txt")), "b"))
+        broke("%s, rebuilt %s, builds %d -> %d.", esp_err_to_name(err), rebuilt(&r) ? "yes" : "no", builds, lumilang_builds_debug());
+    else passed();
+
+    patch_state("{\"time\":\"b\",\"open\":0}", &rep, &err);
+    start("and dismissing the layer takes it away");
+    if (err != ESP_OK || by_id(lv_layer_top(), "in")) broke("%s, the layer is %s.", esp_err_to_name(err), by_id(lv_layer_top(), "in") ? "still up" : "gone");
+    else passed();
+}
+
 /* The rebuild and its restore are both refused: a stated reason, not a blank,
  * and no retained document left to patch against. A flip that must build is
  * refused before it builds, so the screen rebuild is what is refused. @req DEV-9 @req CAP-1 */
@@ -784,6 +810,7 @@ int main(void)
     a_state_patch_needs_no_document_text();
     a_structural_state_patch_rebuilds_from_the_parsed_tree();
     a_hidden_flip_builds_only_that_subtree();
+    a_patch_on_a_page_with_a_layer_does_not_rebuild();
     a_refused_structural_patch_leaves_a_reason();
     a_state_patch_over_a_foreign_screen_is_refused();
     a_streamed_document_is_the_same_document();
