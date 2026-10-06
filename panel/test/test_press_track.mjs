@@ -10,6 +10,7 @@
  *
  * @req UI-91
  */
+import { readFileSync } from "node:fs";
 import { touchPanels } from "./touch_panel.mjs";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -258,6 +259,34 @@ async function fling() {
     `a touch stops a fling where it stands, on a step, and reports it (${stopped}, ${JSON.stringify(r)})`);
 }
 
+/* lumilang/examples/press_track as written, a press held and let go twice at one point: the second shows its `pressed`
+ * look and the stick springs back as the first did (a reused local slot kept the dropped flag's "1": nothing repainted). */
+async function pressedAgain() {
+  const ex = (n) => JSON.parse(readFileSync(new URL(`../../lumilang/examples/press_track/${n}`, import.meta.url)));
+  const changed = (a, b, [x0, y0, x1, y1]) => {
+    let n = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * 480 + x) * 3; if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++; }
+    return n;
+  };
+  const twice = async (doc, state, [x, y], boxes, label) => {
+    const p = await panel(doc, "colour", "480x320");
+    p.setState(state);
+    const rest = p.frame(1000, null, false).px;
+    const seen = [];
+    for (let round = 0; round < 2; round++) {
+      const held = p.frame(400, `${x},${y},1`).px;
+      p.frame(50, `${x},${y},0`);
+      const back = p.frame(1500).px;
+      seen.push(...boxes.map((box) => [changed(rest, held, box), changed(rest, back, box)]));
+    }
+    check(seen.every(([held, back]) => held > 0 && back === 0), `${label}, both presses (changed px held/after: ${JSON.stringify(seen)})`);
+  };
+  const state = ex("press_track.state.json");
+  await twice(ex("press_track.lumi.json"), state, [440, 270], [[320, 170, 480, 320]], "Tomorrow's peek shows while held and goes on release");
+  await twice(ex("press_track-flight.lumi.json"), ex("press_track-flight.state.json"), [280, 140], [[80, 25, 128, 58], [128, 10, 350, 240]],
+    "the flight stick lights `Stick springs` and tilts the horizon while held, and springs back level");
+}
+
 await scrub();
 await release();
 await bubbleAndPad();
@@ -266,5 +295,6 @@ await grey();
 await spring();
 await threshold();
 await fling();
+await pressedAgain();
 console.log(`UI-91 press tracking: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);
