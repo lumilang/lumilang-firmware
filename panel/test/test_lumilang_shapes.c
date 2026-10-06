@@ -10,6 +10,9 @@
  * a scatter of changes stays within LUMILANG_SHAPES_DIRTY areas; an unrelated key
  * invalidates nothing. Harness shared with test_lumilang_repeat.c.
  */
+#include <stdio.h>
+#include <stdlib.h>
+
 #include "lumilang_test_util.h"
 #include "theme/lumilang_theme.h"
 
@@ -661,6 +664,45 @@ static void a_class_resolves_only_when_a_branch_moves(void)
     else passed();
 }
 
+/* A shape whose class flips with `v` between "lit" and "dim", 200 unused classes before them (`late`) or after them. */
+static char *many_classes(bool late)
+{
+    size_t cap = 200 * 48 + 1024;
+    char *d = malloc(cap), *p = d;
+    p += sprintf(p, "{\"lumilang\":1,\"classes\":{");
+    if (!late) p += sprintf(p, "\"lit\":{\"fill_color\":\"ok\"},\"dim\":{\"fill_color\":\"danger\"},");
+    for (int i = 0; i < 200; i++) p += sprintf(p, "\"u%d\":{\"fill_color\":\"fg\"},", i);
+    if (late) p += sprintf(p, "\"lit\":{\"fill_color\":\"ok\"},\"dim\":{\"fill_color\":\"danger\"},");
+    p[-1] = '}';
+    sprintf(p, ",\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+               "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
+               "{\"type\":\"polygon\",\"class\":{\"expr\":\"v == 1\",\"then\":\"lit\",\"else\":\"dim\"},"
+               "\"points\":[[10,10],[20,10],[20,20]]}]}]}}");
+    return d;
+}
+
+/* Members compared resolving the flipped class of many_classes(late). */
+static uint32_t flip_probes(bool late)
+{
+    lumilang_report_t rep;
+    char *d = many_classes(late);
+    if (!meter_laid_out(d, "{\"v\":0}")) { free(d); return UINT32_MAX; }
+    uint32_t p0 = lumilang_class_debug_probes();
+    render(d, "{\"v\":1}", &rep);
+    uint32_t n = lumilang_class_debug_probes() - p0;
+    free(d);
+    return n;
+}
+
+/* @req UI-8: finding a class costs the same wherever the document's table states it (#1647). */
+static void a_class_costs_the_same_anywhere_in_the_table(void)
+{
+    uint32_t early = flip_probes(false), late = flip_probes(true);
+    start("a class flipped after 200 others compares as few names as one stated first");
+    if (late > early + 4 || late > 16) broke("%u names compared stated last, %u stated first", (unsigned) late, (unsigned) early);
+    else passed();
+}
+
 /* A group of 60x60 px holding `kids`, its boxes 10 px square in class c; `lvl` hides by a bound value. */
 #define GRID_DOC(KIDS) \
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
@@ -773,6 +815,7 @@ int main(void)
     a_moved_global_reads_its_shape();
     a_hidden_shape_reads_nothing_until_shown();
     a_class_resolves_only_when_a_branch_moves();
+    a_class_costs_the_same_anywhere_in_the_table();
     a_nested_repeat_draws_its_grid();
     nested_caps_count_as_lumilangcheck();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
