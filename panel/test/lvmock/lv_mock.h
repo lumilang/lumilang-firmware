@@ -80,6 +80,8 @@ int  lvmock_scroll_limit(int i);
 void   lvmock_pool(size_t total, size_t per_widget);
 /* lv_tick_get()'s answer from now on; 0 until set. @req UI-66 */
 void   lvmock_tick(uint32_t ms);
+/* One frame of every endless animation started and not deleted: what lv_anim's timer calls each refresh. @req UI-59 */
+void   lvmock_anim_frame(void);
 size_t lvmock_obj_bytes(void);
 
 /* The high-water mark of used since the last lvmock_pool() or lvmock_reset_

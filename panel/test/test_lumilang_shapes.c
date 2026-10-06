@@ -622,6 +622,78 @@ static void a_hidden_shape_reads_nothing_until_shown(void)
     else passed();
 }
 
+/* A box whose `width` reads state and whose `y` reads `tick`: at 100 ms it jumps from 20 % to 70 %. */
+static const char *DOC_TICK =
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
+    "{\"type\":\"box\",\"class\":\"c\",\"width\":{\"expr\":\"w\"},\"height\":10,"
+    "\"at\":{\"x\":50,\"y\":{\"expr\":\"tick >= 100 ? 70 : 20\"}}}]}]}}";
+
+/* One frame at `ms`: the group's frame callback, then the refresh start that re-reads it; state keys read past the memo. */
+static uint32_t tick_frame(uint32_t ms)
+{
+    uint32_t r0, r1, e;
+    lvmock_tick(ms);
+    lvmock_inv_reset();
+    lumilang_eval_debug_counts(&r0, &e);
+    lvmock_anim_frame();
+    lv_mock_refr();
+    lumilang_eval_debug_counts(&r1, &e);
+    return r1 - r0;
+}
+
+/* @req UI-59: a frame re-reads only the sides `tick` feeds: a box's `y` moves it, its state-read `width` is its box's. */
+static void a_frame_reads_only_what_tick_feeds(void)
+{
+    lumilang_report_t rep;
+    lvmock_tick(0);
+    if (!meter_laid_out(DOC_TICK, "{\"w\":10}")) { start("the tick group builds"); broke("no widget with id 'meter'"); return; }
+    uint32_t reads = tick_frame(200);
+    start("a frame moves the box from y 20 % to 70 % and reads no state key");
+    if (reads || !one_covers_box(46, 16, 53, 23) || !one_covers_box(46, 66, 53, 73))
+        broke("%u state read(s); old covered %d, new %d", (unsigned) reads, one_covers_box(46, 16, 53, 23), one_covers_box(46, 66, 53, 73));
+    else passed();
+    reads = tick_frame(233);
+    start("a frame that lands it on the same pixels invalidates nothing");
+    if (reads || lvmock_inv_areas() || lvmock_inv_wholes()) broke("%u read(s), %d area(s)", (unsigned) reads, lvmock_inv_areas());
+    else passed();
+    lvmock_inv_reset();
+    render(DOC_TICK, "{\"w\":20}", &rep);
+    start("a patch still re-reads the width: the box widens to 20 px where it stands");
+    if (!one_covers_box(41, 66, 58, 73)) broke("%d area(s), none over 41..58 x 66..73", lvmock_inv_areas());
+    else passed();
+    reads = tick_frame(266);
+    start("and the next frame keeps that width");
+    if (reads || lvmock_inv_areas()) broke("%u read(s), %d area(s)", (unsigned) reads, lvmock_inv_areas());
+    else passed();
+}
+
+/* `width` reads `tick` (10 px, then 30 px at 100 ms), `y` reads state; `hidden` reads `tick` too (shown at 300 ms), and
+ * the gradient keeps the box a shape_t, whose box a hidden read skips. */
+static const char *DOC_TICK_SIDE =
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"},\"g\":{\"background_color\":\"ok\",\"gradient_to\":\"danger\"}},"
+    "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
+    "{\"type\":\"box\",\"class\":\"c\",\"width\":{\"expr\":\"tick >= 100 ? 30 : 10\"},\"height\":10,\"at\":{\"x\":50,\"y\":{\"expr\":\"y\"}}},"
+    "{\"type\":\"box\",\"class\":\"g\",\"hidden\":{\"expr\":\"tick < 300\"},\"width\":{\"expr\":\"w\"},\"height\":10,\"at\":[50,80]}]}]}}";
+
+/* @req UI-59: a side that reads `tick` is read on a frame; a hidden shape shown by `tick` reads its box whole. */
+static void a_frame_reads_a_ticking_side_and_a_shown_box(void)
+{
+    lumilang_report_t rep;
+    lvmock_tick(0);
+    if (!meter_laid_out(DOC_TICK_SIDE, "{\"y\":20,\"w\":10}")) { start("the tick group builds"); broke("no widget with id 'meter'"); return; }
+    tick_frame(200);
+    start("a frame widens the box whose width reads `tick` from 10 to 30 px");
+    if (!one_covers_box(36, 16, 63, 23)) broke("%d area(s), none over 36..63 x 16..23", lvmock_inv_areas());
+    else passed();
+    render(DOC_TICK_SIDE, "{\"y\":20,\"w\":40}", &rep);
+    tick_frame(400);
+    start("a box hidden through a patch of its width shows at that width on the frame `tick` shows it");
+    if (!one_covers_box(31, 76, 68, 83)) broke("%d area(s), none over 31..68 x 76..83", lvmock_inv_areas());
+    else passed();
+}
+
 /* Polygon A's class reads `v`, B's reads `k` past 50; both points read `k`. */
 static const char *DOC_PICKS =
     "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"},\"q\":{\"fill_color\":\"danger\"}},"
@@ -897,6 +969,8 @@ int main(void)
     an_unread_key_reads_no_shape();
     a_moved_global_reads_its_shape();
     a_hidden_shape_reads_nothing_until_shown();
+    a_frame_reads_only_what_tick_feeds();
+    a_frame_reads_a_ticking_side_and_a_shown_box();
     a_class_resolves_only_when_a_branch_moves();
     a_class_costs_the_same_anywhere_in_the_table();
     a_pool_lookup_does_not_grow_with_the_pool();

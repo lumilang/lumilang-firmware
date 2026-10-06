@@ -99,7 +99,7 @@ typedef void (*lv_anim_exec_xcb_t)(void *var, int32_t value);
 /* @req UI-28 @req UI-43 - lumilang.c's arc_animate_to() declares one of these
  * on its own stack, so its size has to be known here, not left opaque like
  * lv_obj_t. Only the fields lumilang.c's own setters reach: var/exec_cb/
- * values/duration/early_apply. `early_apply` defaults true (lv_mock.c's
+ * values/duration/repeat_cnt/early_apply. `early_apply` defaults true (lv_mock.c's
  * lv_anim_init()) - line_pt_expr_run() (lumilang_style.inc) is the first
  * caller to turn it off. */
 typedef struct {
@@ -107,6 +107,7 @@ typedef struct {
     lv_anim_exec_xcb_t exec_cb;
     int32_t start_value, end_value, current_value;
     int32_t duration, act_time;   /* act_time: lumilang_trigger.inc reads a path at a time of its own */
+    uint32_t repeat_cnt;          /* LV_ANIM_REPEAT_INFINITE: kept for lvmock_anim_frame() */
     bool early_apply;
 } lv_anim_t;
 

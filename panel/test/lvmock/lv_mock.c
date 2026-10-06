@@ -736,13 +736,32 @@ int32_t lv_anim_path_ease_in_out(const lv_anim_t *a) { (void) a; return 0; }
 int32_t lv_anim_path_overshoot(const lv_anim_t *a) { (void) a; return 0; }
 int32_t lv_anim_path_bounce(const lv_anim_t *a) { (void) a; return 0; }
 void lv_anim_set_path_cb(lv_anim_t *a, lv_anim_path_cb_t path_cb) { (void) a; (void) path_cb; }
-bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) exec_cb; return false; }
+/* Endless animations, run once a frame by lvmock_anim_frame(): a `tick` reader's frame callback. @req UI-59 */
+enum { MOCK_ANIMS = 16 };
+typedef struct { void *var; lv_anim_exec_xcb_t cb; } mock_anim_t;
+static mock_anim_t s_anims[MOCK_ANIMS];
+static int s_n_anims;
+
+bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb)
+{
+    for (int k = 0; k < s_n_anims; k++) {
+        if (s_anims[k].var != var || (exec_cb && s_anims[k].cb != exec_cb)) continue;
+        s_anims[k] = s_anims[--s_n_anims];
+        return true;
+    }
+    return false;
+}
+
+void lvmock_anim_frame(void)
+{
+    for (int k = 0; k < s_n_anims; k++) s_anims[k].cb(s_anims[k].var, 0);
+}
 lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) exec_cb; return NULL; }
 static uint32_t s_mock_tick;
 uint32_t lv_tick_get(void) { return s_mock_tick; }
 void lvmock_tick(uint32_t ms) { s_mock_tick = ms; }
 void lv_anim_set_delay(lv_anim_t *a, uint32_t delay) { (void) a; (void) delay; }
-void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n) { (void) a; (void) n; }
+void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n) { if (a) a->repeat_cnt = n; }
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d) { memset(d, 0, sizeof *d); }
 static int s_n_rect_draws, s_n_tri_draws;
 #define LVMOCK_RECTS_MAX 64
@@ -854,12 +873,16 @@ void lv_anim_set_values(lv_anim_t *a, int32_t start, int32_t end)
 void lv_anim_set_duration(lv_anim_t *a, uint32_t duration) { if (a) a->duration = duration; }
 /* @req UI-43 */
 void lv_anim_set_early_apply(lv_anim_t *a, bool en) { if (a) a->early_apply = en; }
-/* early_apply, and nothing past it: real LVGL calls exec_cb(var, start_value)
- * the instant an animation starts, before its first tick, and no test here
- * ever drives a tick forward to ask for more than that. */
+/* early_apply, and an endless one kept for lvmock_anim_frame(): real LVGL calls exec_cb(var, start_value) the instant
+ * an animation starts, before its first tick; nothing else here advances one. */
 void lv_anim_start(lv_anim_t *a)
 {
-    if (a && a->early_apply && a->exec_cb) a->exec_cb(a->var, a->start_value);
+    if (!a || !a->exec_cb) return;
+    if (a->repeat_cnt == LV_ANIM_REPEAT_INFINITE) {
+        if (s_n_anims == MOCK_ANIMS) { fprintf(stderr, "lvmock: more than %d endless animations\n", MOCK_ANIMS); abort(); }
+        s_anims[s_n_anims++] = (mock_anim_t) { a->var, a->exec_cb };
+    }
+    if (a->early_apply) a->exec_cb(a->var, a->start_value);
 }
 
 /* --------------------------------------------------------------- events --- */
