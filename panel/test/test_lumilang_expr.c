@@ -464,6 +464,14 @@ static void units(void)
 
 /* ------------------------------------------------------------ tick() ---- */
 
+/* Every name reads 99: a clock that went through the lookup would show it. */
+static double always_99(void *user, const char *name, unsigned len, bool *found)
+{
+    (void) user; (void) name; (void) len;
+    *found = true;
+    return 99.0;
+}
+
 /* `tick` is exactly `lv_tick_get()` (lumilang.c) - a uint32_t, wrapping to 0
  * after about 49.7 days. lumilang_expr.h's own note names the hazard: feeding
  * it raw into a periodic function crosses a discontinuity at the wrap.
@@ -475,6 +483,15 @@ static void tick_binding(void)
     ok_near(eval_str_tick("tick", 0, 0, 12345, NULL, NULL), 12345.0, 1e-9,
            "tick binds the render clock");
     ok_near(eval_str_tick("tick", 0, 0, 0, NULL, NULL), 0.0, 1e-9, "tick at zero");
+    /* `g.uptime` is the same clock, read per frame and never through a lookup; `tick` stays its alias. @req UI-89 */
+    lumiexpr_t up;
+    ok(try_compile("g.uptime % 1000 + tick", &up) && up.uses_tick && up.n_names == 0,
+       "g.uptime and tick mark the expression per-frame and add no named binding");
+    ok_near(lumiexpr_eval(&up, 0, 0, 4294967295u, always_99, NULL), 295.0 + 4294967295.0, 1e-3,
+            "g.uptime reads the uint32 clock and never asks the lookup");
+    lumiexpr_free(&up);
+    ok_near(eval_str_tick("g.uptimes + g.uptime", 0, 0, 5, always_99, NULL), 104.0, 1e-9,
+            "only the whole name g.uptime is the clock; g.uptimes is a named binding");
     /* Exact double conversion of UINT32_MAX - the wrap boundary itself,
      * confirming no precision is lost right up to it. */
     ok_near(eval_str_tick("tick", 0, 0, 4294967295u, NULL, NULL), 4294967295.0, 1e-9,
