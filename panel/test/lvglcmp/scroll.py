@@ -11,6 +11,9 @@ Cases, each the same rows drawn the same:
   lazy8   overscan 8, the schema's largest (a 31-row window at most)
   all     every row realised. NOT a document property: it needs the two-line lab edit in --all-patch
           (margin >= 9 means 100000); without it this is lazy8 and the script says so.
+  backdrop         the Glass style's page: two columns of tiles scrolling over a gradient under three
+                   stretched glow images (#1703); --rows tiles
+  backdrop_cached  the same with `cache` on the backdrop, which then blits (UI-94)
 
 The render binary scrolls the list from 0 to the end, --step px per 33 ms frame (12 = 360 px/s, a
 slow drag; 40 = 1200 px/s), and callgrind counts Ir inside `sweep_step` (scroll_to plus the frames
@@ -21,7 +24,7 @@ releases through the indev and counts the coast (`bench_gesture`).
 Host tier, x86-64, LVGL at the target's CONFIG_LV_* block, -O1: Ir are not Xtensa instructions.
 The share of --mhz assumes one instruction a cycle, the optimistic end (UI-34). Not glass.
 """
-import argparse, json, re, subprocess, sys, tempfile
+import argparse, base64, json, math, re, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 from rate import ROOT, clock_faces_render_binary, ir_minus_flush
@@ -48,8 +51,43 @@ def row(i, literal, ids):
     return r
 
 
+def glow(n=64):
+    """A soft disc, A8 (the panel's image header, then a byte a pixel): alpha 0 well inside its box."""
+    px = bytes(int(255 / (1 + math.exp((math.hypot(x - n / 2 + .5, y - n / 2 + .5) - n * .22) / (n * .05))))
+               for y in range(n) for x in range(n))
+    return {"data": base64.b64encode(struct.pack("<BBHHHHH", 0x19, 0x0E, 0, n, n, n, 0) + px).decode()}
+
+
+def backdrop_doc(tiles, cached):
+    """The Glass style's page as round 2 drew it: tiles over a backdrop `cache` may hold."""
+    disc = glow()
+    wall = {"type": "box", "class": "wall", "width": "100%", "height": "100%", "at": [50, 50], "padding": 0,
+            "children": [{"type": "image", "src": disc, "alt": "glow", "tint": t, "fit": "fill", "width": f"{d}%",
+                          "height": f"{d}%", "at": [x, y]} for t, x, y, d in
+                         (("accent", 12, 15, 90), ("shade", 88, 30, 80), ("water", 40, 100, 100))]}
+    if cached:
+        wall["cache"] = True
+    tile = lambda i: {"type": "row", "class": "tile", "children": [
+        {"type": "row", "class": "ico", "children": [{"type": "image", "src": "mdi:lightbulb", "alt": "icon", "tint": "fg"}]},
+        {"type": "col", "width": "fill", "gap": 0, "justify": "center", "children": [
+            {"type": "label", "style": {"font": "label"}, "text": f"Kitchen light {i}"}, {"type": "label", "style": {"font": "caption"}, "text": "Off"}]}]}
+    grid = {"type": "row", "id": "rooms", "width": "fill", "height": "fill", "columns": 2, "gap": "2mm", "scroll": "y",
+            "padding": "1.5mm", "children": [tile(i) for i in range(tiles)]}
+    return {"lumilang": 1, "id": "scroll_backdrop",
+            "classes": {"wall": {"background_color": "accent_container", "gradient_to": "bg", "gradient_direction": "to_bottom"},
+                        "tile": {"background_color": "surface_3", "gradient_to": "surface_1", "gradient_direction": "to_bottom",
+                                 "background_opacity": 55, "border_width": 1, "border_color": "outline", "border_radius": "4mm",
+                                 "padding": "1.25mm", "gap": "1.25mm", "width": "fill", "min_height": "12mm", "align": "center"},
+                        "ico": {"width": "6mm", "height": "6mm", "border_radius": "3mm", "align": "center", "justify": "center",
+                                "background_color": "surface_3", "background_opacity": 70}},
+            "root": {"type": "box", "width": "fill", "height": "fill", "padding": 0, "children": [
+                wall, {"type": "col", "padding": 0, "width": "100%", "height": "100%", "at": [50, 50], "children": [grid]}]}}
+
+
 def doc(kind, rows, overscan=1, snap=False, ids=False):
     """`ids`: name each row's button (an `each` numbers them from a 64-name arena, #187)."""
+    if kind.startswith("backdrop"):
+        return backdrop_doc(rows, kind.endswith("cached"))
     lst = {"type": "col", "id": "rooms", "width": "fill", "height": "fill", "gap": "2mm", "scroll": "y"}
     if snap:
         lst["scroll_snap"] = "child"
@@ -71,7 +109,8 @@ def state(rows):
                                          for i in range(rows)]}
 
 
-CASES = {"plain": ("plain", 0), "lazy": ("each", 1), "lazy0": ("each", 0), "lazy8": ("each", 8), "all": ("each", 9)}
+CASES = {"plain": ("plain", 0), "lazy": ("each", 1), "lazy0": ("each", 0), "lazy8": ("each", 8), "all": ("each", 9),
+         "backdrop": ("backdrop", 0), "backdrop_cached": ("backdrop_cached", 0)}
 
 
 def calls(txt, fn):
@@ -82,10 +121,10 @@ def calls(txt, fn):
     return sum(int(m.group(2)) for m in re.finditer(r"^cfn=\((\d+)\)(?: .*)?\ncalls=(\d+)", txt, re.M) if m.group(1) in ids)
 
 
-def run(exe, size, docfile, st, mode, tmp, collect):
+def run(exe, size, docfile, st, mode, tmp, collect, dpi=150):
     """One render of `docfile` in `st` with `mode` ([flag, value]); under callgrind collecting `collect`."""
     out = Path(tmp) / "cg.out"
-    argv = [str(exe), "--size", size, "--dpi", "150", "--doc", str(docfile), "--state", json.dumps(st), "--tick", "200",
+    argv = [str(exe), "--size", size, "--dpi", str(dpi), "--doc", str(docfile), "--state", json.dumps(st), "--tick", "200",
             "--partial", "--board-loop", "--redraw", "--no-tree"] + mode
     if collect:
         argv = ["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}", f"--toggle-collect={collect}"] + argv
@@ -101,7 +140,7 @@ def run(exe, size, docfile, st, mode, tmp, collect):
     return res
 
 
-def measure(exe, name, rows, step, size, mhz, fling=False, span=-1):
+def measure(exe, name, rows, step, size, mhz, fling=False, span=-1, dpi=150):
     kind, overscan = CASES[name]
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "doc.lumi.json"
@@ -113,8 +152,8 @@ def measure(exe, name, rows, step, size, mhz, fling=False, span=-1):
             mode, collect, frames = ["--sweep", "rooms=0:0:12"] + go, "bench_gesture", (10 * FRAME_MS + 1500) // FRAME_MS
         else:
             mode, collect, frames = ["--sweep", f"rooms=0:{span}:{step}"], "sweep_step", None
-        res = run(exe, size, f, st, mode, tmp, collect)
-        base = {"ir": 0, "builds": 0} if fling else run(exe, size, f, st, ["--sweep", "rooms=0:0:12"], tmp, collect)
+        res = run(exe, size, f, st, mode, tmp, collect, dpi)
+        base = {"ir": 0, "builds": 0} if fling else run(exe, size, f, st, ["--sweep", "rooms=0:0:12"], tmp, collect, dpi)
     steps = frames or max(res["steps"], 1)
     ir = res["ir"] - base["ir"]
     ok = lambda k: res[k] - base[k] if res[k] >= 0 else -1
@@ -129,6 +168,7 @@ def main():
     ap.add_argument("--rows", type=int, default=30)
     ap.add_argument("--step", type=int, default=12, help="px per 33 ms frame (12 = 360 px/s, a slow drag)")
     ap.add_argument("--size", default="320x240")
+    ap.add_argument("--dpi", type=int, default=150)
     ap.add_argument("--mhz", type=float, default=160.0)
     ap.add_argument("--span", type=int, default=-1, help="scroll only this many px from the top (default: to the end)")
     ap.add_argument("--fling", action="store_true", help="a thrown drag and its coast instead of the steady sweep")
@@ -140,7 +180,7 @@ def main():
         return
     exe = clock_faces_render_binary(ROOT, a.size)
     for c in a.case:
-        r = measure(exe, c, a.rows, a.step, a.size, a.mhz, a.fling, a.span)
+        r = measure(exe, c, a.rows, a.step, a.size, a.mhz, a.fling, a.span, a.dpi)
         if c == "all" and r["builds"] > 0:
             print("all: rows were rebuilt while scrolling, so the window is not every row - apply --all-patch first", file=sys.stderr)
         print(json.dumps(r) if a.json else

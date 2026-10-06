@@ -905,6 +905,7 @@ static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
         return 1;
     }
     if (strcmp(argv[*i], "--sweep") == 0 && *i + 1 < argc) { o->sweep = argv[++*i]; return 1; }
+    if (strcmp(argv[*i], "--psram-free") == 0 && *i + 1 < argc) { lumilang_cache_psram = strtoull(argv[++*i], NULL, 10); return 1; }
     if (strcmp(argv[*i], "--xform") != 0 || *i + 1 >= argc) return 0;
     if (o->n_xforms == (int) (sizeof o->xforms / sizeof o->xforms[0])) return 0;
     o->xforms[o->n_xforms++] = argv[++*i];
@@ -1051,7 +1052,7 @@ static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
     pump_clock_ms(t += settle);
 }
 
-typedef struct { uint32_t steps, moves, peak_nodes, peak_kids; } sweep_stat_t;
+typedef struct { uint32_t steps, moves, peak_nodes, peak_kids; uint64_t fnv; } sweep_stat_t;
 
 /* Whether the virtual window differs from the last sample, which it becomes. */
 static int window_moved(const lumilang_virt_t *vt, int *first, int *n)
@@ -1076,6 +1077,8 @@ static void sweep_walk(lv_obj_t *node, int from, int to, int step, sweep_stat_t 
         if (n > st->peak_nodes) st->peak_nodes = n;
         if (kids > st->peak_kids) st->peak_kids = kids;
         st->moves += window_moved(vt, &last_first, &last_n);
+        if (s_ph_hash)   /* --phases-hash: every step's whole panel folded in */
+            for (size_t i = 0, k = (size_t) s_w * s_h * 3; i < k; i++) st->fnv = (st->fnv ^ s_rgb[i]) * 1099511628211ULL;
     }
 }
 
@@ -1094,7 +1097,8 @@ static void bench_sweep(const render_opts_t *o)
     if (to < 0) to = from + (int) (lv_obj_get_scroll_bottom(node) / DEV(1));
     s_flushed_px = 0; s_flushes = 0;
     if (!o->redraw) lv_display_set_flush_cb(s_disp, flush_counted);
-    sweep_stat_t st = { 0 };
+    sweep_stat_t st = { .fnv = 14695981039346656037ULL };
+    uint32_t fills = lumilang_cache_fills, blits = lumilang_cache_blits;
     if (step) {
         sweep_walk(node, from, to, step, &st);
     } else {   /* one eased scroll of MS ms */
@@ -1105,10 +1109,12 @@ static void bench_sweep(const render_opts_t *o)
     lv_mem_monitor(&m);
     uint32_t end_nodes = tree_nodes(lv_screen_active());
     printf("@@SWEEP {\"steps\":%u,\"moves\":%u,\"px\":%llu,\"flushes\":%u,\"peak_nodes\":%u,\"peak_kids\":%u,"
-           "\"end_nodes\":%u,\"pool_used\":%u,\"pool_max_used\":%u,\"pool_total\":%u}\n",
+           "\"end_nodes\":%u,\"pool_used\":%u,\"pool_max_used\":%u,\"pool_total\":%u,"
+           "\"cache_fills\":%u,\"cache_blits\":%u,\"hash\":\"%016llx\"}\n",
            st.steps, st.moves, (unsigned long long) s_flushed_px, (unsigned) s_flushes,
            st.peak_nodes ? st.peak_nodes : end_nodes, st.peak_kids, end_nodes,
-           (unsigned) (m.total_size - m.free_size), (unsigned) m.max_used, (unsigned) m.total_size);
+           (unsigned) (m.total_size - m.free_size), (unsigned) m.max_used, (unsigned) m.total_size,
+           (unsigned) (lumilang_cache_fills - fills), (unsigned) (lumilang_cache_blits - blits), (unsigned long long) st.fnv);
     fflush(stdout);
 }
 
@@ -1631,7 +1637,9 @@ static int run_phases(const render_opts_t *o)
     uint32_t drawn = lumilang_shapes_drawn;
     ph_steady(t, n);
     ph_frames_print("steady", t, n, s_ph_px - px);
-    printf(",\"steady_shapes\":%u", (unsigned) (lumilang_shapes_drawn - drawn));
+    printf(",\"steady_shapes\":%u,\"cache_fills\":%u,\"cache_blits\":%u,\"cache_bytes\":%zu",
+           (unsigned) (lumilang_shapes_drawn - drawn), (unsigned) lumilang_cache_fills, (unsigned) lumilang_cache_blits,
+           lumilang_cache_debug_bytes());   /* the caches: since boot, and held now */
     ph_mem("end", 0);
     inv_stale();
     if (s_ph_hash) printf(",\"hash\":\"%016llx\"", (unsigned long long) s_ph_fnv);

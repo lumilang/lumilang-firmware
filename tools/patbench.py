@@ -235,7 +235,8 @@ def is_ring(k):
 def radar(n, over=False):
     """instrument_radar with n range rings (3 in the example): a field-of-view polygon, a 12-wedge trail and a beam
     turned by `tick`, rings, spokes, a rim, marks, and blips that flare as the beam passes and dim after. `over`: the
-    trail fades by opacity over the rings and spokes (#1690); else it is drawn under them in solid colours."""
+    trail fades by opacity over the rings and spokes, which `cache` then holds (#1690, UI-94); else it is drawn under
+    them in solid colours, and a cache would hold only the field of view, a loss."""
     ex = example("instrument_radar")
     d = ex.build_doc()
     scope = node(d["root"], lambda x: x.get("id") == "scope")
@@ -245,6 +246,8 @@ def radar(n, over=False):
     static = [sh for k in range(1, n + 1) for sh in ring(ex.R * k / (n + 1), "ring")]
     static += [k for k in kids if k is not trail and k not in moving and not is_ring(k)]
     scope["children"] = [cover, *static, trail, *moving] if over else [cover, trail, *static, *moving]
+    if over:
+        scope["cache"] = True
     fade = {f"trail{k}": {"fill_color": "#3fd476", "opacity": o} for k, o in enumerate(TRAIL_FADE)}
     d["classes"].update(fade if over else {f"trail{k}": {"fill_color": c} for k, c in enumerate(TRAIL_SOLID)})
     return d
