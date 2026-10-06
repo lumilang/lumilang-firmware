@@ -217,6 +217,9 @@ static void math_functions(void)
         { "map(5, 0, 10, 100, 200)", 150 }, { "map(15, 0, 10, 100, 200)", 250 }, { "map(5, 10, 0, 0, 1)", 0.5 },
         { "map(5, 3, 3, 7, 9)", 7 },
         { "log10(1000)", 3 }, { "log10(1)", 0 }, { "log10(0)", 0 }, { "log10(-1)", 0 },
+        { "pow(-2, 2)", 4 }, { "pow(-2, 3)", -8 }, { "pow(4, 0.5)", 2 }, { "pow(0, 0)", 1 },
+        { "pow(-8, 1/3)", 0 }, { "pow(0, -1)", 0 }, { "pow(10, 400)", 0 }, { "-pow(10, 400)", 0 },
+        { "pow(-10, 401)", 0 }, { "pow(0, -1) > 5", 0 }, { "pow(10, 300) * pow(10, 300)", 0 },
     };
     for (size_t k = 0; k < sizeof golden / sizeof golden[0]; k++) {
         double got = eval_str(golden[k].src, 0, 0, NULL, NULL);
@@ -224,6 +227,11 @@ static void math_functions(void)
         ok_near(got, golden[k].want, 1e-9, golden[k].src);
     }
     ok(!signbit(eval_str("atan2(-0, -1)", 0, 0, NULL, NULL)), "the half-turn is +180, never -180");
+    /* A state value no literal reaches overflows `*` to infinity; the evaluator's result is still 0. */
+    fixture_var_t huge[] = { { "big", 1e308 }, { NULL, 0 } };
+    ok_near(eval_str("big * 10", 0, 0, lookup_fixture, huge), 0.0, 0.0, "an overflow of * leaves the evaluator as 0");
+    ok_near(eval_str("big - big * 10", 0, 0, lookup_fixture, huge), 0.0, 0.0, "a NaN from an infinity leaves as 0");
+    ok_near(eval_str("big * 10 > 5", 0, 0, lookup_fixture, huge), 1.0, 0.0, "an infinity inside the expression still compares");
 }
 
 /* ------------------------------------------------------------ variables - */
