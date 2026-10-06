@@ -165,6 +165,8 @@ enum { ICON_SIDE_MAX = 48 };   /* a larger image is a picture (SPEC 5, `icon_sto
 static lumilang_icon_store_t s_icons;   /* lumilang's RAM store under host_icon_get(): render_cli() fills it */
 
 static int s_partial;
+static int s_band_lines = 40;   /* --band-lines: --partial's band height, 0 the whole frame */
+static int s_inv;               /* --inval: host_inval.inc */
 static int s_fb;           /* --fb: an RGBA panel, see flush_fb() */
 static int s_board_loop;   /* --board-loop: panel/main/main.c's cadence */
 static int s_resumed;      /* this call carried on the last one's tree and clock */
@@ -198,6 +200,12 @@ static void display_close(void)
     lv_theme_default_deinit();
 }
 
+/* A band's lines: --partial's --band-lines, else (or 0) the whole frame. */
+static int band_lines(int h)
+{
+    return s_partial && s_band_lines > 0 && s_band_lines < h ? s_band_lines : h;
+}
+
 static void display_open(int w, int h, int dpi)
 {
     /* A tree deleted under a running animation can leave the animation
@@ -217,10 +225,8 @@ static void display_open(int w, int h, int dpi)
      * buffer sized to the whole screen). Decided once, so there is one
      * allocation per buffer rather than a full-screen one immediately
      * replaced by the real (smaller) band buffer under --partial. */
-    enum { BAND_LINES = 40 };
     size_t bpp = LV_COLOR_DEPTH / 8;
-    size_t buf_bytes = s_partial ? (size_t) w * BAND_LINES * bpp
-                                  : (size_t) w * h * bpp;
+    size_t buf_bytes = (size_t) w * band_lines(h) * bpp;
     if (!ctx_surfaces((size_t) w * h * (s_fb ? 4 : 3), buf_bytes)) {
         free(s_rgb);
         free(s_buf);
@@ -526,6 +532,9 @@ static void usage(void)
         "                            after the tick advance below - @req UI-36)\n"
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
         "              [--phases N]  (parse, build, draw, patch and N frames, timed, for rendercost)\n"
+        "              [--inval]  (with --phases, native: each refresh's invalidated areas against\n"
+        "                            the pixels it changed, on stderr - host_inval.inc)\n"
+        "              [--band-lines N]  (--partial's band height, 40; 0 the whole frame)\n"
         "              [--phases-hash]  (and a hash of every frame's whole panel: a drawing change that\n"
         "                            keeps every pixel keeps it; never with a timing or Ir figure)\n"
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
@@ -849,6 +858,8 @@ static int parse_list_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
     if (!strcmp(a, "--partial")) { o->partial = 1; return 1; }
+    if (!strcmp(a, "--band-lines") && *i + 1 < argc) { s_band_lines = atoi(argv[++*i]); return 1; }
+    if (!strcmp(a, "--inval")) { s_inv = 1; return 1; }
     if (!strcmp(a, "--board-loop")) { o->board_loop = 1; return 1; }
     if (!strcmp(a, "--fb")) { o->fb = 1; return 1; }
     if (!strcmp(a, "--scroll") && *i + 1 < argc && o->n_scrolls < 8) {
@@ -1467,13 +1478,18 @@ static void open_stage(render_opts_t *o, int w, int h)
  * symbol for callgrind; the flush is a no-op, a board's being DMA (rendercost). @req MEA-3 */
 static uint32_t s_ph_flushes;
 static uint64_t s_ph_px;
+static volatile int s_ph_tag;
+
 static uint64_t s_ph_fnv = 14695981039346656037ULL;
+
+#include "host_inval.inc"
 
 static void flush_none(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
     s_ph_flushes++;
     s_ph_px += (uint64_t) lv_area_get_size(area);
-    if (s_ph_hash) flush_cb(disp, area, px);
+    inv_band(area);
+    if (s_ph_hash || s_inv) flush_cb(disp, area, px);   /* --phases-hash and --inval read the panel */
     else lv_display_flush_ready(disp);
 }
 
@@ -1535,6 +1551,7 @@ static int64_t ph_frame(void)
     int64_t t0 = ph_ns();
     lv_timer_handler();
     int64_t ns = ph_ns() - t0;
+    inv_frame(s_ph_tag, s_ph_flushes - was);
     ph_fold();
     return s_ph_flushes != was ? ns : -ns - 1;
 }
@@ -1567,8 +1584,6 @@ static void ph_frames_print(const char *tag, const int64_t *t, int n, uint64_t p
            (long long) (drew ? drawn[drew / 2] : 0), (long long) max);
 }
 
-static volatile int s_ph_tag;
-
 static __attribute__((noinline)) void ph_intro(int64_t *t, int n)
 {
     s_ph_tag = 1;   /* three bodies, or -Os folds them into one symbol */
@@ -1593,6 +1608,7 @@ static int run_phases(const render_opts_t *o)
     int n = o->phases < PH_MAX ? o->phases : PH_MAX;
     lumilang_report_t rep = { 0 };
     lv_display_set_flush_cb(s_disp, flush_none);
+    inv_open();
     heap_mark();
     int64_t t0 = ph_ns();
     plug_doc_err_t why;
@@ -1610,6 +1626,7 @@ static int run_phases(const render_opts_t *o)
     ph_draw();
     t1 = ph_ns();
     ph_mem("draw", t1 - t0);
+    inv_frame(0, 1);
     printf(",\"nodes\":%d,\"objs\":%d,\"draw_px\":%llu", rep.nodes, ph_objs(lv_screen_active()),
            (unsigned long long) s_ph_px);
     uint64_t px0 = s_ph_px;
@@ -1632,6 +1649,7 @@ static int run_phases(const render_opts_t *o)
     ph_frames_print("steady", t, n, s_ph_px - px);
     printf(",\"steady_shapes\":%u", (unsigned) (lumilang_shapes_drawn - drawn));
     ph_mem("end", 0);
+    inv_stale();
     if (s_ph_hash) printf(",\"hash\":\"%016llx\"", (unsigned long long) s_ph_fnv);
     printf("}\n");
     fflush(stdout);
