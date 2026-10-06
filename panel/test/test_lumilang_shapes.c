@@ -716,6 +716,36 @@ static char *many_points(int n)
     return d;
 }
 
+/* `n` triangles reading `k`, the first half turned by 30 degrees and the rest not turned. */
+static char *turned_points(int n)
+{
+    char *d = malloc((size_t) n * 112 + 512), *p = d;
+    p += sprintf(p, "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,"
+                    "\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[");
+    for (int i = 0; i < n; i++)
+        p += sprintf(p, "%s{\"type\":\"polygon\",\"class\":\"p\",%s\"points\":[[{\"expr\":\"k + %d\"},10],[20,10],[20,20]]}",
+                     i ? "," : "", i < n / 2 ? "\"rotate\":30," : "", i);
+    sprintf(p, "]}]}}");
+    return d;
+}
+
+/* @req UI-42: a patch turns 100 shapes by one angle and leaves 100 unturned with one cos and sin at most, not 200. */
+static void a_shared_turn_is_computed_once(void)
+{
+    lumilang_report_t rep;
+    char *d = turned_points(200);
+    world();
+    render(d, "{\"k\":1}", &rep);
+    uint32_t r0 = lumilang_line_debug_rot_runs();
+    render(d, "{\"k\":2}", &rep);
+    uint32_t n = lumilang_line_debug_rot_runs() - r0;
+    world();
+    free(d);
+    start("200 shapes, half turned by 30 degrees, compute the turn's cos and sin at most once a patch");
+    if (n > 1) broke("%u computed", (unsigned) n);
+    else passed();
+}
+
 /* Pool entries compared building many_points(n), per coordinate. */
 static double pool_probes(int n)
 {
@@ -871,6 +901,7 @@ int main(void)
     a_class_costs_the_same_anywhere_in_the_table();
     a_pool_lookup_does_not_grow_with_the_pool();
     a_patched_number_is_parsed_once();
+    a_shared_turn_is_computed_once();
     a_nested_repeat_draws_its_grid();
     nested_caps_count_as_lumilangcheck();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);

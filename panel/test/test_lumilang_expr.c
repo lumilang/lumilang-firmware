@@ -314,6 +314,49 @@ static void fast_math_error(void)
     }
 }
 
+/* @req UI-42: a cos or sin whose operand repeats is computed once while it is kept, and a kept result is the computed
+ * one: 200 coordinates over four angles in runs, then sin and cos of 2,000 angles that collide and repeat. */
+static void trig_memo(void)
+{
+    lumiexpr_t e[200];
+    char src[32];
+    int built = 0;
+    for (int k = 0; k < 200; k++) {
+        snprintf(src, sizeof src, "cos(x + %d)", k / 50 * 30);
+        built += try_compile(src, &e[k]);
+    }
+    s_fx_x = 7.25;
+    uint32_t r0 = lumilang_expr_debug_trig_runs();
+    double sum = 0;
+    for (int k = 0; k < built; k++) sum += lumiexpr_eval(&e[k], 0, 0, 0, fx_lookup, NULL);
+    uint32_t runs = lumilang_expr_debug_trig_runs() - r0;
+    printf("  200 cos over 4 angles: %u computed\n", (unsigned) runs);
+    ok(built == 200 && runs <= 4, "200 cos of four angles compute four");
+    ok_near(sum, 50 * (cos(7.25 * FX_PI / 180) + cos(37.25 * FX_PI / 180) + cos(67.25 * FX_PI / 180) + cos(97.25 * FX_PI / 180)),
+            4e-3, "and sum to the exact cosines");
+    for (int k = 0; k < built; k++) lumiexpr_free(&e[k]);
+
+    lumiexpr_t s, c;
+    double first[2][720];
+    int wrong = 0;
+    if (!try_compile("sin(x)", &s) || !try_compile("cos(x)", &c)) { ok(0, "sin(x), cos(x) compile"); return; }
+    for (int k = 0; k < 2000; k++) {
+        int d = k * 37 % 720;
+        s_fx_x = d / 2.0 - 180;
+        double sv = lumiexpr_eval(&s, 0, 0, 0, fx_lookup, NULL), cv = lumiexpr_eval(&c, 0, 0, 0, fx_lookup, NULL);
+        if (k < 720) first[0][d] = sv, first[1][d] = cv;
+        else wrong += memcmp(&sv, &first[0][d], sizeof sv) || memcmp(&cv, &first[1][d], sizeof cv);
+        wrong += fabs(sv - ex_sin(s_fx_x, 0)) > 5.1e-5 || fabs(cv - ex_cos(s_fx_x, 0)) > 5.1e-5;
+    }
+    ok(!wrong, "a kept sin or cos is the bits computed for its own operand, never another's");
+    double folded = 0;
+    r0 = lumilang_expr_debug_trig_runs();
+    ok(lumiexpr_constant("cos(12.345) * 7", 15, &folded) && lumilang_expr_debug_trig_runs() == r0,
+       "a folded constant leaves the memo alone: a document folds on the MQTT task");
+    lumiexpr_free(&s);
+    lumiexpr_free(&c);
+}
+
 /* ------------------------------------------------------------ variables - */
 
 static void variables(void)
@@ -845,6 +888,7 @@ int main(void)
     functions();
     math_functions();
     fast_math_error();
+    trig_memo();
     variables();
     units();
     tick_binding();
