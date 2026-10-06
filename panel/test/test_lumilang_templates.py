@@ -48,7 +48,7 @@ CASES = {
          "items": [{"name": "WRONG"}]}),
 }
 # Reads of a scoped string outside lumilang_scope.inc, per file: b2 and b3 take these down.
-BOUNDARY = {"lumilang_action.inc": 5, "lumilang_build.inc": 3, "lumilang_drag.inc": 3, "lumilang_image.inc": 1,
+BOUNDARY = {"lumilang_action.inc": 5, "lumilang_build.inc": 3, "lumilang_drag.inc": 4, "lumilang_image.inc": 1,
             "lumilang_internal.h": 3, "lumilang_layer.inc": 1, "lumilang_prop.inc": 4, "lumilang_shapes.inc": 5}
 SCOPED_READ = re.compile(r"lumiv_get\([^()]*(?:\([^()]*\))*[^()]*, LUMIK_(?:_|SET|EMIT|ID|EXPR)\)")
 

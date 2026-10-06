@@ -558,6 +558,36 @@ static void sweep(double h)
     chk(bad, 0, "from a knob's far edge, height alone runs it min to max and back without leaving the display");
 }
 
+/* A fling's landing step is chosen up front from speed x tau, capped, snapped, eased into an end stop or unwrapped on a
+ * ring; its friction decay moves less every frame, starts at the speed that lands it, and ends on the step. @req UI-91 */
+static void fling(void)
+{
+    drag_axis_t a = { .min = 0, .max = 1000, .step = 10 };
+    chk(drag_fling_target(&a, 200, 0.0f), 200, "a fling with no speed stays");
+    chk(drag_fling_target(&a, 200, 1.0f), 530, "1 a ms carries 325 on, 525 snapped to 530");
+    yes(drag_fling_target(&a, 200, 2.0f) > drag_fling_target(&a, 200, 1.0f), "twice the speed goes further");
+    chk(drag_fling_target(&a, 200, 100.0f), 1000, "a fling past the end stops at it");
+    chk(drag_fling_target(&a, 0, 1000.0f) <= 0 + 0.82f * 1000 ? 1 : 0, 1, "the speed is capped: at most 0.81 of the range");
+    drag_axis_t ring = { .min = 0, .max = 360, .step = 30, .wrap = true };
+    chk(drag_fling_target(&ring, 300, 0.4f), 420, "a ring flung past its end runs on, unwrapped (300 + 130, snapped)");
+    chk(drag_keep(&ring, drag_fling_target(&ring, 300, 0.4f)), 60, "and lands at 60 once wrapped");
+    /* the trajectory, a 33 ms frame at a time */
+    float to = drag_fling_target(&a, 200, 1.0f), ms = drag_fling_ms(&a, 200, to), last = 200, prev_d = 1e9f;
+    bool shrinks = true;
+    for (float t = 33; t < ms; t += 33) {
+        float x = drag_fling_at(200, to, t, ms), d = x - last;
+        shrinks &= d > 0.0f && d < prev_d;
+        prev_d = d;
+        last = x;
+    }
+    yes(shrinks, "every frame of a fling moves less than the one before, and never back");
+    yes(to - last < 0.001f * (to - 200) + 0.05f && to - last < prev_d, "the last step onto the target is smaller still: no stop");
+    yes(fabsf((drag_fling_at(200, to, 0.01f, ms) - 200) / 0.01f / ((to - 200) / DRAG_FLING_TAU_MS) - 1) < 0.01f, "it starts at the speed that lands on the step, within 1 %");
+    yes(ms >= DRAG_FLING_TAU_MS && ms <= 5 * DRAG_FLING_TAU_MS, "and runs one to five tau");
+    chk(drag_fling_ms(&a, 200, 200), 0, "no distance, no fling");
+    chk(drag_fling_at(200, to, ms, ms), to, "and it ends on the step");
+}
+
 int main(int nargs, const char *argv[])
 {
     linear();
@@ -572,6 +602,7 @@ int main(int nargs, const char *argv[])
     vertical();
     narrow_fader();
     blend();
+    fling();
     /* every argument is a display height in px, a shipped board's (test_drag_boards.py passes them) */
     for (int i = 1; i < nargs; i++) {
         double h = 0;

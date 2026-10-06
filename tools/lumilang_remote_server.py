@@ -8,11 +8,15 @@ toggle by flipping the state with a live patch. Swipes page left and right.
     MQTT_BROKER=host:port MQTT_USER=server MQTT_PASS=... MQTT_DEVICE=disp-b2 \\
         python3 tools/lumilang_remote_server.py [--seconds N] [--clear]
         [--camera WxH [--still] [--port 8098] [--camera-host 10.0.2.2]]
+        [--doc FILE [--state FILE]]
 
 --camera adds an image bound to a camera link and serves its frames the way
 lumilang-ha does (one LVGL RGB565 image, strong ETag, 304 on a match,
 410 for an expired link), rotating the link every 60 s; each request and the
 200/304 tally are printed. --still serves the same frame every time.
+
+--doc serves that document instead (an example's `<name>.lumi.json`, a `use`
+already inlined), with --state's state, and prints what the panel reports.
 
 A lab's own MQTT_HOST/MQTT_PORT/MQTT_USERNAME/MQTT_PASSWORD are used when the
 MQTT_BROKER form is unset. 1883 is plaintext; set MQTT_CA for TLS.
@@ -148,6 +152,18 @@ def start_camera(a) -> tuple[dict, Camera, str]:
     return doc, cam, f"http://{a.camera_host}:{a.port}/api/lumilang/camera/"
 
 
+def served(a, demo_state: dict) -> tuple[dict, dict, Camera | None, str]:
+    """The document and state to publish: --doc's, the demo with a camera, or the demo."""
+    if a.state and not a.doc:
+        raise SystemExit("lumilang_remote_server: --state goes with --doc")
+    if a.doc:
+        return json.loads(a.doc.read_text()), json.loads(a.state.read_text()) if a.state else {}, None, ""
+    if a.camera:
+        doc, cam, base = start_camera(a)
+        return doc, {**demo_state, "cam": base + cam.link()}, cam, base
+    return DOC, demo_state, None, ""
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--seconds", type=float, default=0, help="stop after N seconds (0: run until ^C)")
@@ -156,6 +172,8 @@ def main(argv=None) -> int:
     ap.add_argument("--still", action="store_true", help="the camera's frame never changes (every revalidation is a 304)")
     ap.add_argument("--port", type=int, default=8098, help="the camera's port (default 8098)")
     ap.add_argument("--camera-host", default="10.0.2.2", help="the host a panel reaches the camera at (QEMU's gateway)")
+    ap.add_argument("--doc", type=Path, help="serve this LumiLang document instead of the demo")
+    ap.add_argument("--state", type=Path, help="with --doc: its state (default: none)")
     a = ap.parse_args(argv)
     device = os.environ.get("MQTT_DEVICE")
     if not device:
@@ -170,11 +188,8 @@ def main(argv=None) -> int:
         c.close()
         return 0
     on, page = False, 1
-    new_state = state_of(on, page)
-    doc, cam, base, rotated = DOC, None, "", time.monotonic()
-    if a.camera:
-        doc, cam, base = start_camera(a)
-        new_state["cam"] = base + cam.link()
+    doc, new_state, cam, base = served(a, state_of(on, page))
+    rotated = time.monotonic()
     c.subscribe(f"{up}/#")
     c.publish(f"{dn}/state", json.dumps(new_state), retain=True)
     c.publish(f"{dn}/doc", json.dumps(doc), retain=True)
@@ -188,7 +203,7 @@ def main(argv=None) -> int:
             send(c, dn, {"cam": new_state["cam"]}, new_state)
         for topic, payload in c.poll(min(end, time.monotonic() + 1.0)):
             print(f"{topic.rsplit('/', 1)[-1]}: {payload.decode('utf8', 'replace')}", flush=True)
-            if not topic.endswith("/emit"):
+            if not topic.endswith("/emit") or a.doc:
                 continue
             verb = json.loads(payload).get("v")
             if verb == "flip":

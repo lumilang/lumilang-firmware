@@ -196,6 +196,32 @@ def labels(n):
                 kind="row", wrap=True, gap=2)
 
 
+def press_track(n):
+    """A history scrub (UI-91): n bars, the one under the finger lit, a cursor, a header lit by `pressed`; and a
+    joystick springing to centre, its knob placed by `at`. The touching patch is what a finger writes: the hour, the
+    flag, the stick's two keys and the slide's `past`."""
+    R = -(-n // CAP)
+    bars = [{"type": "repeat", "count": min(CAP, n - r * CAP), "children": [{
+        "type": "box", "at": {"x": {"expr": f"(i+{r * CAP + 0.5})*100/{n}"}, "y": 50}, "width": 2,
+        "height": {"expr": "20 + (i * 7) % 60"}, "class": ["d", {"expr": f"i + {r * CAP} == hr", "then": "c"}]}]}
+        for r in range(R)]
+    look = {"while": [{"$": "down", "eq": 1, "color": "accent"}]}
+    return page([{"type": "label", "text": {"$": "hr", "min": 0, "max": n - 1, "step": 1}, "style": look},
+                 {"type": "box", "width": "fill", "height": "fill", "padding": 0,
+                  "drag": {"x": {"set": "hr", "min": 0, "max": n - 1, "step": 1}, "start": "press",
+                           "pressed": "down", "release": "restore"},
+                  "children": [shapes(bars), {"type": "box", "width": 2, "height": "fill", "class": "c",
+                                              "at": {"x": {"expr": f"(hr + 0.5) * 100 / {n}"}, "y": 50}}]},
+                 {"type": "box", "width": 60, "height": 60, "padding": 0, "on": {"threshold": "go"},
+                  "drag": {"x": {"set": "jx", "min": -50, "max": 50, "rest": 0, "threshold": 40},
+                           "y": {"set": "jy", "min": -50, "max": 50, "rest": 0},
+                           "start": "press", "past": "past", "release": "spring"},
+                  "children": [{"type": "box", "width": 12, "height": 12, "class": "k",
+                                "style": {"while": [{"$": "past", "eq": 1, "background_color": "accent"}]},
+                                "at": {"x": {"expr": "50 + jx"}, "y": {"expr": "50 + jy"}}}]}],
+                kind="col")
+
+
 SHAPE_SIZES = (64, 256, 1024)
 WIDGET_SIZES = (16, 64, 128)
 # name: (builder, sizes, state(n), touching patch, unrelated patch, where the pattern lives in real documents)
@@ -231,6 +257,9 @@ PATTERNS = {
                     "ha_widgets_keys 16 looks, ha_widgets_tall 15, ha_widgets_media 15, pages_sonos 15"),
     "tick_group": (tick_group, (16, 64, 256), lambda n: {}, {},
                    "heatpump_house 12 tick groups, voxel_house 9 (34.6 M Ir a frame), energy_house 8"),
+    "press_track": (press_track, (16, 64, 256), lambda n: {"hr": -1, "down": 0, "jx": 0, "jy": 0, "past": 0},
+                    {"hr": 8, "down": 1, "jx": 45, "jy": -20, "past": 1},
+                    "ha_widgets_history 16 bars scrubbed by `hour`; lumilang/examples/press_track"),
     "labels": (labels, WIDGET_SIZES, lambda n: {f"t{k}": k for k in range(n)}, {"t0": 99},
                "heatpump 25 bound labels, diorama_house 23, voxel_house 21, turntable_house 21, ha_widgets_weather 11"),
 }
