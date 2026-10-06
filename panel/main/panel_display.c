@@ -36,6 +36,7 @@
 #include "lvgl.h"
 
 #include "dma_chunk.h"
+#include "epd_frame.h"
 #include "lumilang.h"
 #include "gesture.h"
 #include "input_stats.h"
@@ -434,12 +435,7 @@ static bool epd_refresh_done(esp_lcd_panel_handle_t panel, const void *edata,
 }
 
 static bool s_flush_async;
-/* @req HW-23. Set once in panel_display_init() from c->controller, read
- * again at flush-callback selection and at buffer/color-format setup -
- * those two are far enough apart in this function that recomputing
- * strstr(c->controller, "SSD1683") at each site risked exactly the drift
- * panel_backlight_slot()'s own comment already warns about for a slot
- * number: one true answer, asked in more than one place. */
+/* @req HW-23. Set once by start_panel_driver(); every other site reads this, never re-derives it. */
 static bool s_is_epd;
 
 bool panel_display_is_epd(void)
@@ -464,7 +460,7 @@ static bool cut_fits(int w, int h, int *lines)
                                  s_chunk_align);
 }
 
-static void flush_whole(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+static void flush_whole(lv_display_t *d, const lv_area_t *a, const uint8_t *px)
 {
     esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
     if (!s_flush_async) {
@@ -520,11 +516,8 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
  * function - tells LVGL when it actually finished. */
 static void flush_epd(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
-    /* epaper_panel_register_event_callbacks() failing to register (see
-     * panel_display_init()) hits the same s_flush_async fallback flush()
-     * already uses via flush_whole(). */
     lat_flush_begin(d);   /* @req UI-90 */
-    flush_whole(d, a, px);
+    flush_whole(d, a, epd_frame_pixels(px));
 }
 
 /* @req HW-15
@@ -1311,11 +1304,8 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
          * RAM over CPU (root CLAUDE.md), nothing to amortise a second one
          * against. FULL mode: one flush per redraw, whole screen - never
          * partial at LVGL's cadence anyway (the driver's own "refresh at
-         * most every few minutes" note). lv_draw_buf_width_to_stride() is
-         * LVGL's own I1 layout, not a hand-rolled guess. */
-        uint32_t stride = lv_draw_buf_width_to_stride((uint32_t) c->width,
-                                                       LV_COLOR_FORMAT_I1);
-        size_t buf_bytes = (size_t) stride * (size_t) c->height;
+         * most every few minutes" note). */
+        size_t buf_bytes = epd_frame_bytes(c->width, c->height);
         b1 = heap_caps_aligned_alloc(4, buf_bytes,
                                      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (!b1) {
@@ -1324,8 +1314,7 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
                      (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
             return ESP_ERR_NO_MEM;
         }
-        lv_display_set_buffers(s_lv_disp, b1, NULL, buf_bytes,
-                               LV_DISPLAY_RENDER_MODE_FULL);
+        epd_frame_attach(s_lv_disp, b1, buf_bytes);
     } else {
         esp_err_t lerr = alloc_lcd_buffers(c, span, &b1, &b2);
         if (lerr != ESP_OK) {
@@ -1334,18 +1323,9 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     }
 
     setup_psram_chunking(c, span, b1);
-    if (s_is_epd) {
-        /* @req HW-23. 1 bit per pixel - epaper_panel_set_bitmap_color()
-         * (not called here; SSD1681_EPAPER_BITMAP_BLACK is its own default)
-         * is how a document would later reach the red plane this panel
-         * also has; nothing in this tree draws to it yet. swap_bytes is an
-         * RGB565 byte-order concern and does not apply to a 1bpp format. */
-        lv_display_set_color_format(s_lv_disp, LV_COLOR_FORMAT_I1);
-    } else {
-    lv_display_set_color_format(s_lv_disp, LV_COLOR_FORMAT_RGB565);
-    if (c->swap_bytes) {
-        lv_display_set_color_format(s_lv_disp, LV_COLOR_FORMAT_RGB565_SWAPPED);
-    }
+    if (!s_is_epd) {
+        lv_display_set_color_format(s_lv_disp, c->swap_bytes ? LV_COLOR_FORMAT_RGB565_SWAPPED
+                                                             : LV_COLOR_FORMAT_RGB565);
     }
     return ESP_OK;
 }
