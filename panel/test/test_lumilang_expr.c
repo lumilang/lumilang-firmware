@@ -201,6 +201,31 @@ static void functions(void)
     ok_near(eval_str("pow(2, 10)", 0, 0, NULL, NULL), 1024.0, 1e-6, "pow");
 }
 
+/* The functions added for bearings and remaps, each with its domain edge: out of a function's domain the result
+ * is a stated finite number, never NaN or infinity reaching layout. lumiexpr.js's test_lumiexpr_funcs.mjs compiles the
+ * same strings. @req UI-42 */
+static void math_functions(void)
+{
+    static const struct { const char *src; double want; } golden[] = {
+        { "atan2(1, 1)", 45 }, { "atan2(1, 0)", 90 }, { "atan2(0, -1)", 180 }, { "atan2(-0, -1)", 180 },
+        { "atan2(-1, 0)", -90 }, { "atan2(0, 0)", 0 }, { "atan2(-0, -0)", 0 }, { "atan2(sin(30), cos(30))", 30 },
+        { "hypot(3, 4)", 5 }, { "hypot(-3, 0)", 3 },
+        { "sqrt(16)", 4 }, { "sqrt(0)", 0 }, { "sqrt(-4)", 0 },
+        { "sign(-2.5)", -1 }, { "sign(0)", 0 }, { "sign(-0)", 0 }, { "sign(7)", 1 },
+        { "wrap(370, 360)", 10 }, { "wrap(-30, 360)", 330 }, { "wrap(-360, 360)", 0 }, { "wrap(2.5, 1)", 0.5 },
+        { "wrap(5, 0)", 0 }, { "wrap(5, -3)", 0 },
+        { "map(5, 0, 10, 100, 200)", 150 }, { "map(15, 0, 10, 100, 200)", 250 }, { "map(5, 10, 0, 0, 1)", 0.5 },
+        { "map(5, 3, 3, 7, 9)", 7 },
+        { "log10(1000)", 3 }, { "log10(1)", 0 }, { "log10(0)", 0 }, { "log10(-1)", 0 },
+    };
+    for (size_t k = 0; k < sizeof golden / sizeof golden[0]; k++) {
+        double got = eval_str(golden[k].src, 0, 0, NULL, NULL);
+        ok(isfinite(got), golden[k].src);
+        ok_near(got, golden[k].want, 1e-9, golden[k].src);
+    }
+    ok(!signbit(eval_str("atan2(-0, -1)", 0, 0, NULL, NULL)), "the half-turn is +180, never -180");
+}
+
 /* ------------------------------------------------------------ variables - */
 
 static void variables(void)
@@ -554,6 +579,8 @@ static void fixture_parity(void)
          * clamp+ternary+trig+mod expression, the shape the design
          * conversation this evaluator comes from actually wants to write. */
         { "i % 5 == 0 ? clamp(cos(i * 360 / total) * 0.5 + 0.5, 0, 1) : 0", 20 },
+        { "clamp(map(level, 0, 100, 0, 1), 0, 1)", 9 },
+        { "wrap(atan2(ty, tx) - beam, 360)", 7 },
     };
     for (size_t k = 0; k < sizeof(fixtures) / sizeof(fixtures[0]); k++) {
         lumiexpr_t e;
@@ -728,6 +755,7 @@ int main(void)
     comparisons();
     precedence_chain();
     functions();
+    math_functions();
     variables();
     units();
     tick_binding();
