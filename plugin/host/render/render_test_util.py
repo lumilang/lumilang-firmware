@@ -5,8 +5,10 @@ Factored out once a second `test_*_anim.py` file needed the identical
 eight lines (test_arc_anim.py's own precedent for pulling out shared code
 once a second caller exists, applied to itself). The `--raw` framebuffer
 helpers moved here the same way, when a third test needed them."""
+import struct
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
@@ -69,3 +71,16 @@ def differing_pixels(a, b, w, h):
             if a[o:o + 3] != b[o:o + 3]:
                 out.add((x, y))
     return out
+
+
+def png_rgb(path, w, h):
+    """The RGB888 rows of png_write.c's own PNG: 8-bit RGB, filter 0 on every row."""
+    data, idat, pos = path.read_bytes(), b"", 8
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        if kind == b"IDAT":
+            idat += data[pos + 8:pos + 8 + n]
+        pos += 12 + n
+    raw, row = zlib.decompress(idat), w * 3 + 1
+    assert all(raw[y * row] == 0 for y in range(h)), "png_write.c changed its filter"
+    return b"".join(raw[y * row + 1:(y + 1) * row] for y in range(h))

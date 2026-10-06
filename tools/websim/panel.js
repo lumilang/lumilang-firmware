@@ -16,6 +16,14 @@ export function viewport(win = globalThis) {
     return { w: Math.floor(win.innerWidth), h: Math.floor(win.innerHeight), dpi: 96, shape: "rect" };
 }
 
+/* The renderer's --color for a board's `display.color` (DEV-18's announce, lumilang-ha's board table):
+ * RGB565 unless it names an e-paper class. @req WEB-17 */
+export function colourFormat(color) {
+    return { mono: "i1", bwr: "i1", i1: "i1", grey: "l8", l8: "l8" }[color] ?? "rgb565";
+}
+/* ctrl_channel.c's color_name(): what a board drawing that format announces. */
+const COLOR_NAME = { rgb565: "rgb565", i1: "mono", l8: "other" };
+
 function tagged(stdout, tag) {
     const out = [];
     for (const line of String(stdout).split("\n")) {
@@ -31,8 +39,9 @@ function tagged(stdout, tag) {
 export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [], onOutput = null, fetcher,
     clock = () => new Date() }) {
     const { w, h, dpi, shape } = display;
+    const format = colourFormat(display.color);
     const announce = JSON.stringify({ v: 1, id, model: "wasm32", fw, lumilang: 1, remote: true,
-        brightness: false, display: { w, h, dpi, shape, touch: true, color: "rgb565" },
+        brightness: false, display: { w, h, dpi, shape, touch: true, color: COLOR_NAME[format] },
         caps: LUMILANG_CAPS, virtual: true });
     const touches = [];
     let held = false;
@@ -132,7 +141,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
 
     function command(ms, fresh, isNew, icons) {
         const args = ["--size", `${w}x${h}`, "--dpi", String(dpi), "--shape", shape, "--nav", "gesture",
-            "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--fb", "--tick", String(Math.round(ms)),
+            "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--fb", "--color", format, "--tick", String(Math.round(ms)),
             "--doc", "/doc.lumi.json", ...(icons?.args ?? [])];
         if (state) args.push("--state", JSON.stringify(state));
         const sent = nextTheme ?? (fresh && theme);   // a new instance boots on the env theme

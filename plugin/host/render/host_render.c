@@ -33,6 +33,7 @@
 #include "lumilang_dump.h"
 #include "hostplug.h"
 #include "png_write.h"
+#include "fb_format.h"
 #include "esp_timer.h"
 #if LUMILANG_DENSITY
 #include "hidpi/density_theme.h"
@@ -64,59 +65,22 @@ static int s_w, s_h;
 static int s_resident;
 static int64_t s_tick_base_ms;
 
-/* LVGL hands back whatever LV_COLOR_DEPTH says - 16 on every real target.
- * Converting here rather than configuring the host for 32 is deliberate: a
- * host rendering at another depth would round every gradient differently
- * and quietly invalidate the screenshots. The LV_COLOR_DEPTH==32 arm below
- * is the one deliberate exception - the docs site's full-colour-depth
- * *reference* module (tools/wasmsim --depth 32) - and is dead code here. */
-static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
-{
-    int aw = (int) lv_area_get_width(area);
-    for (int y = area->y1; y <= area->y2; y++) {
-        for (int x = area->x1; x <= area->x2; x++) {
-            size_t i = (size_t) (y - area->y1) * aw + (x - area->x1);
-            uint8_t *o = s_rgb + ((size_t) y * s_w + x) * 3;
-#if LV_COLOR_DEPTH == 32
-            const uint8_t *p = px + i * 4;   /* lv_color32_t: B,G,R,A */
-            o[0] = p[2];
-            o[1] = p[1];
-            o[2] = p[0];
-#else
-            uint16_t v = ((const uint16_t *) px)[i];
-            uint8_t r = (uint8_t) ((v >> 11) & 0x1f);
-            uint8_t g = (uint8_t) ((v >> 5) & 0x3f);
-            uint8_t b = (uint8_t) (v & 0x1f);
-            /* 5/6-bit to 8-bit by replicating the high bits, which is what
-             * a panel's own expansion does; a plain shift would darken every
-             * screenshot by up to three levels. */
-            o[0] = (uint8_t) ((r << 3) | (r >> 2));
-            o[1] = (uint8_t) ((g << 2) | (g >> 4));
-            o[2] = (uint8_t) ((b << 3) | (b >> 2));
-#endif
-        }
-    }
-    lv_display_flush_ready(disp);
-}
+/* The board's colour format (fb_format.h): RGB565 unless `--color` names another. */
+static lv_color_format_t s_cf = LV_COLOR_FORMAT_NATIVE;
+static int s_fb;   /* --fb: an RGBA panel */
 
-/* --fb's flush: the panel as RGBA, a canvas ImageData's own layout, and
- * the union of what was flushed since lumilang_frame() cleared it. @req HA-1 */
+/* --fb's dirty rectangle: the union of what was flushed since lumilang_frame() cleared it. @req HA-1 */
 static lv_area_t s_dirty = { 0, 0, -1, -1 };
 
-static void flush_fb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
+/* The panel as RGB (--png, --raw) or as RGBA, a canvas ImageData's own layout (--fb). */
+static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
-    const uint16_t *p = (const uint16_t *) px;
-    for (int y = area->y1; y <= area->y2; y++) {
-        uint32_t *o = (uint32_t *) s_rgb + (size_t) y * s_w + area->x1;
-        for (int x = area->x1; x <= area->x2; x++) {
-            uint32_t v = *p++, r = v >> 11, g = (v >> 5) & 0x3f, b = v & 0x1f;
-            *o++ = 0xff000000u | (b << 3 | b >> 2) << 16 | (g << 2 | g >> 4) << 8 | (r << 3 | r >> 2);
-        }
-    }
+    fb_flush(s_cf, area, px, s_rgb, s_w, s_fb ? 4 : 3);
     bool none = s_dirty.x1 > s_dirty.x2;
     s_dirty.x1 = none ? area->x1 : LV_MIN(s_dirty.x1, area->x1);
     s_dirty.y1 = none ? area->y1 : LV_MIN(s_dirty.y1, area->y1);
-    s_dirty.x2 = none ? area->x2 : LV_MAX(s_dirty.x2, area->x2);
+    int32_t x2 = LV_MIN(area->x2, s_w - 1);   /* an I1 area ends on a whole byte */
+    s_dirty.x2 = none ? x2 : LV_MAX(s_dirty.x2, x2);
     s_dirty.y2 = none ? area->y2 : LV_MAX(s_dirty.y2, area->y2);
     lv_display_flush_ready(disp);
 }
@@ -167,7 +131,6 @@ static lumilang_icon_store_t s_icons;   /* lumilang's RAM store under host_icon_
 static int s_partial;
 static int s_band_lines = 40;   /* --band-lines: --partial's band height, 0 the whole frame */
 static int s_inv;               /* --inval: host_inval.inc */
-static int s_fb;           /* --fb: an RGBA panel, see flush_fb() */
 static int s_board_loop;   /* --board-loop: panel/main/main.c's cadence */
 static int s_resumed;      /* this call carried on the last one's tree and clock */
 static void *s_buf2;   /* --partial only: the second of two banded buffers */
@@ -225,8 +188,7 @@ static void display_open(int w, int h, int dpi)
      * buffer sized to the whole screen). Decided once, so there is one
      * allocation per buffer rather than a full-screen one immediately
      * replaced by the real (smaller) band buffer under --partial. */
-    size_t bpp = LV_COLOR_DEPTH / 8;
-    size_t buf_bytes = (size_t) w * band_lines(h) * bpp;
+    size_t buf_bytes = fb_band_bytes(s_cf, w, band_lines(h));
     if (!ctx_surfaces((size_t) w * h * (s_fb ? 4 : 3), buf_bytes)) {
         free(s_rgb);
         free(s_buf);
@@ -244,14 +206,8 @@ static void display_open(int w, int h, int dpi)
 #else
     s_disp = lv_display_create(w, h);
 #endif
-    /* flush_cb reads LV_COLOR_DEPTH bytes a pixel: LVGL drawing another format reads past the band. */
-    unsigned drawn = lv_color_format_get_size(lv_display_get_color_format(s_disp));
-    if (drawn != bpp) {
-        fprintf(stderr, "LVGL draws %u bytes a pixel, this build reads %u (LV_COLOR_FORMAT_DEFAULT vs LV_COLOR_DEPTH)\n",
-                drawn, (unsigned) bpp);
-        exit(EXIT_FAILURE);
-    }
-    lv_display_set_flush_cb(s_disp, s_fb ? flush_fb : flush_cb);
+    lv_display_set_color_format(s_disp, s_cf);   /* panel_display.c's call, after create */
+    lv_display_set_flush_cb(s_disp, flush_cb);
     lv_display_set_buffers(s_disp, s_buf, s_buf2, (uint32_t) buf_bytes,
                            s_partial ? LV_DISPLAY_RENDER_MODE_PARTIAL
                                      : LV_DISPLAY_RENDER_MODE_FULL);
@@ -540,6 +496,8 @@ static void usage(void)
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
         "                            two 40-line bands, instead of this rig's\n"
         "                            default RENDER_MODE_FULL)\n"
+        "              [--color rgb565|i1|l8]  (the board's colour format, rgb565;\n"
+        "                            i1 is the e-paper board's, drawn FULL)\n"
         "              [--fb]  (an RGBA panel read through lumilang_fb() and\n"
         "                            lumilang_fb_dirty(), not --raw or --png)\n"
         "              [--board-loop]  (step the clock as panel/main/main.c's\n"
@@ -721,6 +679,7 @@ typedef struct {
     int partial;
     int board_loop;
     int fb;
+    const char *color;   /* --color: fb_format.h */
     int resume;
     int same_doc;
     const char *scrolls[8];
@@ -862,6 +821,7 @@ static int parse_list_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (!strcmp(a, "--inval")) { s_inv = 1; return 1; }
     if (!strcmp(a, "--board-loop")) { o->board_loop = 1; return 1; }
     if (!strcmp(a, "--fb")) { o->fb = 1; return 1; }
+    if (!strcmp(a, "--color") && *i + 1 < argc) { o->color = argv[++*i]; return 1; }
     if (!strcmp(a, "--scroll") && *i + 1 < argc && o->n_scrolls < 8) {
         o->scrolls[o->n_scrolls++] = argv[++*i];
         return 1;
@@ -1772,7 +1732,11 @@ static int render_cli(int argc, char **argv)
         fprintf(stderr, "--fb is RGBA from RGB565; --png and --raw write RGB\n");
         return 2;
     }
-    s_partial = o.partial;
+    if (!fb_format_from(o.color, &s_cf)) {
+        fprintf(stderr, "--color is rgb565, i1 or l8, not %s\n", o.color);
+        return 2;
+    }
+    s_partial = o.partial && s_cf != LV_COLOR_FORMAT_I1;   /* the e-paper board draws FULL, one whole frame */
     s_board_loop = o.board_loop;
     s_fb = o.fb;
     s_icons = lumilang_icons_ram;
@@ -1915,8 +1879,7 @@ static int g_grow(uint8_t **p, size_t *cap, size_t need)
 static int ctx_surfaces(size_t fb_bytes, size_t band_bytes)
 {
     if (!g_ctx) return 0;
-    if (!band_bytes) band_bytes = s_partial ? (size_t) s_w * 40 * (LV_COLOR_DEPTH / 8)
-                                            : (size_t) s_w * s_h * (LV_COLOR_DEPTH / 8);
+    if (!band_bytes) band_bytes = fb_band_bytes(s_cf, s_w, band_lines(s_h));
     size_t band_cap = g_band_cap;
     if (!g_grow(&g_fb, &g_fb_cap, fb_bytes) || !g_grow(&g_band[0], &band_cap, band_bytes)
         || !g_grow(&g_band[1], &g_band_cap, band_bytes)) return 0;

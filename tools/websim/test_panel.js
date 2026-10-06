@@ -241,6 +241,17 @@ const berlin = timeGlobals(at, "Europe/Berlin");
 check(JSON.stringify(berlin) === JSON.stringify({ "g.time.year": 2026, "g.time.month": 10, "g.time.day": 6,
     "g.time.weekday": 2, "g.time.hour": 9, "g.time.minute": 41, "g.time.valid": 1 }), `timeGlobals() in a zone (${JSON.stringify(berlin)})`);
 check(timeGlobals(at, "Nowhere/Atlantis")["g.time.hour"] === at.getHours(), "an unknown zone is the browser's own");
+/* A board's display.color picks the renderer's format: the e-paper board's is LVGL's I1, black and white. */
+const et = fakeTransport();
+const epd = await startPanel({ module, transport: et, id: "epd", display: { w: 400, h: 300, dpi: 119, shape: "rect", color: "bwr" } });
+et.send("lumilang/doc", DOC);
+et.send("lumilang/state", STATE);
+const ef = await epd.frame(1000);
+const levels = ef && new Set(Buffer.from(ef.rgb).filter((_, i) => i % 4 !== 3));
+check(JSON.parse(et.take("announce")[0].text).display.color === "mono" && levels?.size === 2 && levels.has(0) && levels.has(255),
+    `an e-paper board's panel announces mono and draws only black and white (${levels && [...levels].slice(0, 4)})`);
+epd.close();
+
 let now = at;
 const ct = fakeTransport();
 const clockPanel = await startPanel({ module, transport: ct, id: "clock", display: { w: 160, h: 80, dpi: 96, shape: "rect" },

@@ -37,6 +37,7 @@
 #include "ctrl_channel.h"
 #include "lumilang.h"
 #include "host_board.h"
+#include "fb_format.h"
 #include "panel.h"
 
 static const char *TAG = "board";
@@ -64,29 +65,10 @@ static char          s_shape[8] = "rect";
  * here claims otherwise. */
 static bool          s_swap_xy;
 
-/* LVGL hands back whatever LV_COLOR_DEPTH says, and on this project that is
- * 16. Converted here rather than configuring the host for 32, for the reason
- * plugin/host/render/host_render.c gives: a host rendering at a colour depth
- * the panel does not have rounds every gradient differently and quietly
- * invalidates the screenshots. This is the same conversion, deliberately -
- * two flush callbacks that disagreed would make an OS screenshot and a plugin
- * screenshot incomparable. */
+/* host_render.c's conversion (fb_format.h): an OS screenshot and a plugin screenshot are the same picture. */
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
-    int aw = (int) lv_area_get_width(area);
-    for (int y = area->y1; y <= area->y2; y++) {
-        const uint16_t *src = (const uint16_t *) px + (size_t) (y - area->y1) * aw;
-        for (int x = area->x1; x <= area->x2; x++) {
-            uint16_t v = src[x - area->x1];
-            uint8_t r = (uint8_t) ((v >> 11) & 0x1f);
-            uint8_t g = (uint8_t) ((v >> 5) & 0x3f);
-            uint8_t b = (uint8_t) (v & 0x1f);
-            uint8_t *o = s_rgb + ((size_t) y * s_w + x) * 3;
-            o[0] = (uint8_t) ((r << 3) | (r >> 2));
-            o[1] = (uint8_t) ((g << 2) | (g >> 4));
-            o[2] = (uint8_t) ((b << 3) | (b >> 2));
-        }
-    }
+    fb_flush(LV_COLOR_FORMAT_NATIVE, area, px, s_rgb, s_w, 3);
     s_flushes++;
     lv_display_flush_ready(disp);
 }

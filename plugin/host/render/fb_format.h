@@ -1,0 +1,81 @@
+/* @req UI-27 @req WEB-17
+ * The colour format a host render draws in - the board's own, set on the LVGL
+ * display exactly as panel_display.c sets it - and its flushed pixels as RGB(A). */
+#pragma once
+
+#include <stdint.h>
+#include <string.h>
+
+#include "lvgl.h"
+
+/* "rgb565" (or NULL): every LCD board. "i1": the e-paper board (LVGL's luminance
+ * threshold, no dithering). "l8": LVGL's 8-bit grey, for a grey class no board
+ * drives yet. A 32-bit picture is the separate `--depth 32` debug build. */
+static inline int fb_format_from(const char *s, lv_color_format_t *out)
+{
+    if (!s || !strcmp(s, "rgb565")) *out = LV_COLOR_FORMAT_NATIVE;
+    else if (!strcmp(s, "i1")) *out = LV_COLOR_FORMAT_I1;
+    else if (!strcmp(s, "l8")) *out = LV_COLOR_FORMAT_L8;
+    else return 0;
+    return 1;
+}
+
+/* A draw buffer of `lines` rows: an indexed format's palette sits in front of the pixels. */
+static inline size_t fb_band_bytes(lv_color_format_t cf, int w, int lines)
+{
+    return (size_t) lv_draw_buf_width_to_stride((uint32_t) w, cf) * (size_t) lines
+           + LV_COLOR_INDEXED_PALETTE_SIZE(cf) * sizeof(lv_color32_t);
+}
+
+/* `n` flushed pixels as 8-bit RGB (bpp 3) or RGBA (bpp 4). RGB565's 5/6 bits are
+ * widened by replicating their high bits, as a panel does; a plain shift darkens. */
+static inline void fb_row(lv_color_format_t cf, const uint8_t *src, int n, uint8_t *o, int bpp)
+{
+    switch (cf) {
+    case LV_COLOR_FORMAT_I1:   /* MSB first, set = white (lv_draw_sw_blend_to_i1.c) */
+    case LV_COLOR_FORMAT_L8:
+        for (int x = 0; x < n; x++, o += bpp) {
+            uint8_t v = cf == LV_COLOR_FORMAT_L8 ? src[x] : ((src[x >> 3] >> (7 - (x & 7))) & 1) * 0xff;
+            o[0] = o[1] = o[2] = v;
+            if (bpp == 4) o[3] = 0xff;
+        }
+        return;
+    case LV_COLOR_FORMAT_XRGB8888:
+    case LV_COLOR_FORMAT_ARGB8888:   /* lv_color32_t: B,G,R,A */
+        for (int x = 0; x < n; x++, o += bpp, src += 4) {
+            o[0] = src[2];
+            o[1] = src[1];
+            o[2] = src[0];
+            if (bpp == 4) o[3] = 0xff;
+        }
+        return;
+    default: {
+        const uint16_t *p = (const uint16_t *) src;
+        if (bpp == 4) {
+            uint32_t *q = (uint32_t *) o;
+            for (int x = 0; x < n; x++) {
+                uint32_t v = *p++, r = v >> 11, g = (v >> 5) & 0x3f, b = v & 0x1f;
+                *q++ = 0xff000000u | (b << 3 | b >> 2) << 16 | (g << 2 | g >> 4) << 8 | (r << 3 | r >> 2);
+            }
+            return;
+        }
+        for (int x = 0; x < n; x++, o += 3) {
+            uint32_t v = *p++, r = v >> 11, g = (v >> 5) & 0x3f, b = v & 0x1f;
+            o[0] = (uint8_t) (r << 3 | r >> 2);
+            o[1] = (uint8_t) (g << 2 | g >> 4);
+            o[2] = (uint8_t) (b << 3 | b >> 2);
+        }
+    }
+    }
+}
+
+/* A flushed area into an RGB(A) frame `fw` pixels wide: an I1 area's x is whole bytes, and may run past the glass. */
+static inline void fb_flush(lv_color_format_t cf, const lv_area_t *a, const uint8_t *px, uint8_t *frame, int fw, int bpp)
+{
+    int aw = (int) lv_area_get_width(a);
+    int n = (a->x2 < fw ? a->x2 + 1 : fw) - a->x1;
+    uint32_t stride = lv_draw_buf_width_to_stride((uint32_t) aw, cf);
+    px += LV_COLOR_INDEXED_PALETTE_SIZE(cf) * sizeof(lv_color32_t);
+    for (int y = a->y1; y <= a->y2; y++, px += stride)
+        fb_row(cf, px, n, frame + ((size_t) y * fw + a->x1) * bpp, bpp);
+}

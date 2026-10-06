@@ -462,12 +462,6 @@
    "lines": 46,
    "words": 476
   },
-  "lumilang/render_harness/render_harness.c::1849dc6181": {
-   "file": "lumilang/render_harness/render_harness.c",
-   "line": 1,
-   "lines": 119,
-   "words": 1148
-  },
   "lumilang/render_harness/render_harness.c::810c8fae3a": {
    "file": "lumilang/render_harness/render_harness.c",
    "line": 290,
@@ -485,6 +479,12 @@
    "line": 312,
    "lines": 38,
    "words": 377
+  },
+  "lumilang/render_harness/render_harness.c::c920f49020": {
+   "file": "lumilang/render_harness/render_harness.c",
+   "line": 1,
+   "lines": 113,
+   "words": 1075
   },
   "lumilang/render_harness/shim.c::778c75ac9c": {
    "file": "lumilang/render_harness/shim.c",

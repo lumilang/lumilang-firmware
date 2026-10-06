@@ -50,6 +50,7 @@ panel/managed_components/lvgl__lvgl or $LVGL_DIR."
 #include "cmp_heap.h"
 #include "esp_timer.h"
 #include "png_write.h"
+#include "fb_format.h"
 
 void cmp_dump_tree(void);
 uint64_t cmp_tree_geometry(void);
@@ -61,26 +62,10 @@ static int s_w, s_h;
 static lv_display_t *s_disp;
 static void *s_buf;
 
-/* Byte-for-byte the conversion plugin/host/render/host_render.c does, so a
- * frame off this harness and a frame off the tier-2 renderer are the same
- * picture of the same screen. LVGL hands back LV_COLOR_DEPTH 16; the 5/6-bit
- * to 8-bit expansion replicates the high bits, which is what a panel does. */
+/* host_render.c's conversion (fb_format.h): this harness's frame and the tier-2 renderer's are the same picture. */
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
-    int aw = (int) lv_area_get_width(area);
-    for (int y = area->y1; y <= area->y2; y++) {
-        const uint16_t *src = (const uint16_t *) px + (size_t) (y - area->y1) * aw;
-        for (int x = area->x1; x <= area->x2; x++) {
-            uint16_t v = src[x - area->x1];
-            uint8_t r = (uint8_t) ((v >> 11) & 0x1f);
-            uint8_t g = (uint8_t) ((v >> 5) & 0x3f);
-            uint8_t b = (uint8_t) (v & 0x1f);
-            uint8_t *o = s_rgb + ((size_t) y * s_w + x) * 3;
-            o[0] = (uint8_t) ((r << 3) | (r >> 2));
-            o[1] = (uint8_t) ((g << 2) | (g >> 4));
-            o[2] = (uint8_t) ((b << 3) | (b >> 2));
-        }
-    }
+    fb_flush(LV_COLOR_FORMAT_NATIVE, area, px, s_rgb, s_w, 3);
     lv_display_flush_ready(disp);
 }
 
