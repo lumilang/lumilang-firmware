@@ -838,6 +838,22 @@ def link_up(case):
     return None
 
 
+def probe_on_board(name, ids):
+    """(blob, built_at, err): the probe module's bytes, and set `name` of `ids`
+    composed with MQTT push on, booted and its link up. PLUG_LINK=openeth is
+    the emulator's only NIC; PANEL_MQTT_OTA=1 is the approval push reuses."""
+    with tempfile.TemporaryDirectory() as td:
+        wasm_path = Path(td) / "probe.wasm"
+        err = build_probe_wasm(wasm_path)
+        if err:
+            return None, time.time(), err
+        blob = wasm_path.read_bytes()
+    err = compose(name, ids, env={"PLUG_LINK": "openeth", "PANEL_MQTT_OTA": "1",
+                                  "PANEL_MQTT_PLUG": "1"})
+    built = time.time()
+    return blob, built, err or boot() or link_up(name)
+
+
 def server_conn(tag):
     """A broker connection authenticated as `server`, which is the credential a
     lab holds and the one the ACL lets read a device's up/ and write its dn/.
@@ -895,6 +911,7 @@ def mqtt_push(device, blob, plugin_id, timeout=60, done=None):
     end = time.time() + timeout
     while not replies:
         if time.time() > end:
+            c.close()
             return f"no reply at all after {timeout}s - is the board's own MQTT session ever up?"
         c.publish(f"disp/{device}/dn/ota/approve", device.encode(), qos=1, sink=sink)
         for m in c.pump(3.0):
@@ -1025,29 +1042,11 @@ def check_plugreq():
     exist (requirements/PLG-77.md).
     """
     t0 = time.time()
-
-    with tempfile.TemporaryDirectory() as td:
-        wasm_path = Path(td) / "probe.wasm"
-        err = build_probe_wasm(wasm_path)
-        if err:
-            return [err], time.time() - t0
-        blob = wasm_path.read_bytes()
-
     # plugin-manager is the screen under test; wasm-host is the id it will ask
     # for and the one plugin whose reload() can actually run what comes back;
     # net-agent brings the emulator's link up, exactly as in check_mqttplug().
-    err = compose(PLUG_REQ_SET, ["plugin-manager", "wasm-host", "net-agent"],
-                  env={"PLUG_LINK": "openeth", "PANEL_MQTT_OTA": "1",
-                       "PANEL_MQTT_PLUG": "1"})
-    built = time.time()
-    if err:
-        return [err], (built - t0, built - t0)
-
-    err = boot()
-    if err:
-        return [err], (time.time() - t0, built - t0)
-
-    err = link_up(PLUG_REQ_SET)
+    blob, built, err = probe_on_board(PLUG_REQ_SET,
+                                      ["plugin-manager", "wasm-host", "net-agent"])
     if err:
         return [err], (time.time() - t0, built - t0)
 
@@ -1151,36 +1150,9 @@ def check_mqttplug():
     main()'s own gate, checked before this is ever called, so there is no
     third "skip" status to thread through here."""
     t0 = time.time()
-
-    with tempfile.TemporaryDirectory() as td:
-        wasm_path = Path(td) / "probe.wasm"
-        err = build_probe_wasm(wasm_path)
-        if err:
-            return [err], time.time() - t0
-        blob = wasm_path.read_bytes()
-
-    # PLUG_LINK=openeth: QEMU's OpenCores MAC is the only link there is
-    # (esp32-sim's own header). PANEL_MQTT_OTA=1 is PLG-46's own reused
-    # approval gate; PANEL_MQTT_PLUG=1 is the switch under test.
-    # PANEL_MQTT_URI/_USER/_PASS ride through unmodified - compose()'s env
-    # only overrides these three, and sh() already forwards os.environ
-    # underneath it (lab.sh set the rest).
-    err = compose(MQTT_PLUG_SET, ["wasm-host", "net-agent"],
-                  env={"PLUG_LINK": "openeth", "PANEL_MQTT_OTA": "1",
-                       "PANEL_MQTT_PLUG": "1"})
-    built = time.time()
+    blob, built, err = probe_on_board(MQTT_PLUG_SET, ["wasm-host", "net-agent"])
     if err:
-        return [err], built - t0
-
-    err = boot()
-    if err:
-        return [err], time.time() - t0
-
-    # See link_up(), which this and the plugreq case share - along with the
-    # reason the check is the reply text and not an exit code.
-    err = link_up(MQTT_PLUG_SET)
-    if err:
-        return [err], time.time() - t0
+        return [err], (time.time() - t0, built - t0)
 
     device = os.environ["PANEL_MQTT_USER"]
     err = mqtt_push(device, blob, "wasm-host")
@@ -1251,25 +1223,9 @@ def check_storedapp():
     removed. The host takes a push again once home. Prints the RAM lines the
     report quotes."""
     t0 = time.time()
-    with tempfile.TemporaryDirectory() as td:
-        wasm_path = Path(td) / "probe.wasm"
-        err = build_probe_wasm(wasm_path)
-        if err:
-            return [err], time.time() - t0
-        blob = wasm_path.read_bytes()
-
-    err = compose(STORED_SET, ["launcher", "wasm-host", "net-agent"],
-                  env={"PLUG_LINK": "openeth", "PANEL_MQTT_OTA": "1",
-                       "PANEL_MQTT_PLUG": "1"})
-    built = time.time()
+    blob, built, err = probe_on_board(STORED_SET, ["launcher", "wasm-host", "net-agent"])
     if err:
-        return [err], built - t0
-    err = boot()
-    if err:
-        return [err], time.time() - t0
-    err = link_up(STORED_SET)
-    if err:
-        return [err], time.time() - t0
+        return [err], (time.time() - t0, built - t0)
 
     device = os.environ["PANEL_MQTT_USER"]
     err = mqtt_push(device, blob, STORED_ID,
@@ -1323,12 +1279,67 @@ def check_storedapp():
     return fails, (time.time() - t0, built - t0)
 
 
+PLUGFS_CASE = "mqttplugfs"
+PLUGFS_ID = "ghost"
+
+
+def pluglist():
+    """The newest PLUGLIST answer's entries, by id.
+
+    `espsim send` stops on no PLUGLIST line, so this waits out its timeout and
+    reads the log: the lines between the last two @@PLUGLIST_END."""
+    espsim("send PLUGLIST --timeout 2")
+    lines = [l.strip() for l in serial().splitlines()]
+    ends = [i for i, l in enumerate(lines) if l.startswith("@@PLUGLIST_END ")]
+    if not ends:
+        return {}
+    start = ends[-2] + 1 if len(ends) > 1 else 0
+    entries = [json.loads(l[len("@@PLUGLIST "):]) for l in lines[start:ends[-1]]
+               if l.startswith("@@PLUGLIST ")]
+    return {e.get("id"): e for e in entries}
+
+
+def check_mqttplugfs():
+    """@req PLG-48 @req PLG-49 - a module pushed under an id the set does not
+    carry is listed by PLUGLIST as installed/pushed with its version and stored
+    length, and is gone from PLUGLIST once dn/plug/remove says it removed it."""
+    t0 = time.time()
+    blob, built, err = probe_on_board(PLUGFS_CASE, ["wasm-host", "net-agent"])
+    if err:
+        return [err], (time.time() - t0, built - t0)
+
+    device = os.environ["PANEL_MQTT_USER"]
+    err = mqtt_push(device, blob, PLUGFS_ID,
+                    done=lambda r: "not part of this image's linked set" in r)
+    if err:
+        return [f"{PLUGFS_CASE}: {err}"], time.time() - t0
+
+    want = {"state": "installed", "origin": "pushed", "version": "pushed-472",
+            "length": len(blob)}
+    got = pluglist().get(PLUGFS_ID)
+    print(f"    after push: {got}")
+    if got is None:
+        return ([f"{PLUGFS_CASE}: PLUGLIST does not list '{PLUGFS_ID}' after the push"],
+                (time.time() - t0, built - t0))
+    fails = [f"{PLUGFS_CASE}: '{PLUGFS_ID}' {k} is {got.get(k)!r}, expected {v!r}"
+             for k, v in want.items() if got.get(k) != v]
+
+    err = mqtt_remove(device, PLUGFS_ID, "removed:")
+    if err:
+        fails.append(f"{PLUGFS_CASE}: {err}")
+    elif PLUGFS_ID in pluglist():
+        fails.append(f"{PLUGFS_CASE}: PLUGLIST still lists '{PLUGFS_ID}' after the remove")
+    else:
+        print(f"    after remove: '{PLUGFS_ID}' not in PLUGLIST")
+    return fails, (time.time() - t0, built - t0)
+
+
 MQTT_CASES = {MQTT_PLUG_SET: check_mqttplug, PLUG_REQ_SET: check_plugreq,
-              STORED_SET: check_storedapp}
+              STORED_SET: check_storedapp, PLUGFS_CASE: check_mqttplugfs}
 
 
 def main():
-    known = list(CASES) + [MQTT_PLUG_SET, PLUG_REQ_SET, STORED_SET]
+    known = list(CASES) + list(MQTT_CASES)
     want = sys.argv[1:] or known
     bad = 0
     for name in want:
