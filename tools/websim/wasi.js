@@ -437,3 +437,24 @@ export function iconsOf(text, fetcher = (...a) => fetch(...a)) {
     }
     return named.get(text);
 }
+
+const WEEKDAY = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+/** panel_globals.c's g.time.* (lumilang-tools globals.json "time") at `date`, minute cadence: the browser's
+ * own clock in `timeZone` (an IANA name, dn/config/time's `tz`), or in the browser's zone when that is
+ * unset or unknown. Never seconds: a browser panel feeds them once a minute. @req UI-89 */
+export function timeGlobals(date = new Date(), timeZone = "") {
+    let p = null;
+    if (timeZone) {
+        try {
+            p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", weekday: "short",
+                year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" })
+                .formatToParts(date).map(({ type, value }) => [type, value]));
+        } catch { /* a zone this browser does not know: its own */ }
+    }
+    const [year, month, day, weekday, hour, minute] = p
+        ? [+p.year, +p.month, +p.day, WEEKDAY[p.weekday], +p.hour, +p.minute]
+        : [date.getFullYear(), date.getMonth() + 1, date.getDate(), date.getDay(), date.getHours(), date.getMinutes()];
+    return { "g.time.year": year, "g.time.month": month, "g.time.day": day, "g.time.weekday": weekday,
+        "g.time.hour": hour, "g.time.minute": minute, "g.time.valid": 1 };
+}

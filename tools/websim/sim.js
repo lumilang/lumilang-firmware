@@ -9,7 +9,7 @@
  * layout question asked here is answered by the same code that answers it on
  * the panel, which is the only reason a browser simulator is worth having.
  */
-import { run, iconsOf } from "./wasi.js";
+import { run, iconsOf, timeGlobals } from "./wasi.js";
 import { initThemePicker, showThemeReport, themeMessage } from "./theme_ui.js";
 
 const $ = (id) => document.getElementById(id);
@@ -151,6 +151,7 @@ async function render() {
     if (stateText) args.push("--state", stateText);
     const theme = themeMessage();
     if (theme) args.push("--theme-msg", theme);
+    args.push("--globals", JSON.stringify(timeGlobals()));   // the page's clock, as a panel's own (UI-89)
 
     const files = new Map([["doc.lumi.json", await bytesFor(doc)]]);
     /* What the document's `icons.provider` has served so far; an icon this render lacks draws it again once it is here. @req UI-85 */

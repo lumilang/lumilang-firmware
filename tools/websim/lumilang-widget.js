@@ -10,7 +10,7 @@
  * instead, every frame a cold boot. A widget out of view keeps its context and gives up its pixels.
  * research/lumilang-widget-scale.md has the numbers. @req WEB-23
  */
-import { resident } from "./wasi.js";
+import { resident, timeGlobals } from "./wasi.js";
 
 const enc = new TextEncoder();
 const BUDGET_MS = 12;      // frames drawn per animation frame; the rest wait for the next one
@@ -141,6 +141,7 @@ export class LumiLangRuntime {
             if (touch) args.push("--touch", `${Math.round(touch.x)},${Math.round(touch.y)},${touch.down ? 1 : 0}`);
         } else {
             inst.files.set("doc.lumi.json", w.doc);
+            args.push("--globals", JSON.stringify(timeGlobals()));   // the page's clock at boot, as a panel's own (UI-89)
         }
         inst.files.set("cmd", enc.encode(args.join("\0")));
         let out;

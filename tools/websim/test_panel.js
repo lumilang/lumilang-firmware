@@ -5,6 +5,7 @@
  * is, and only what changed: null when idle, the pressed area after a tap.
  * A new document goes into the live tree, so a scrolled list stays put.
  * A server's theme reaches the renderer, survives a cold frame and clears.
+ * g.time.* follows the browser's clock each minute, in dn/config/time's zone once one is given.
  *
  *   node tools/websim/test_panel.js [render.wasm]
  *
@@ -13,11 +14,12 @@
  * @req HA-2
  * @req UI-61
  * @req UI-46
+ * @req UI-89
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resident } from "./wasi.js";
+import { resident, timeGlobals } from "./wasi.js";
 import { startPanel, viewport, WILL } from "./panel.js";
 import { checkMessage, derive, toThemeMessage } from "@lumilang/theme";
 
@@ -206,6 +208,31 @@ for (const msg of [toThemeMessage({ seed: "#e0398f", direction: "signal", mode: 
 t.send("lumilang/theme", "");
 await panel.frame(33);
 t.take("lumilang/theme");
+
+/* @req UI-89 - g.time.* as panel_globals.c feeds it, from the browser's clock: one redraw a minute, none between. */
+const at = new Date(Date.UTC(2026, 9, 6, 7, 41, 5));   // 09:41 in Berlin, 16:41 in Tokyo, a Tuesday
+const berlin = timeGlobals(at, "Europe/Berlin");
+check(JSON.stringify(berlin) === JSON.stringify({ "g.time.year": 2026, "g.time.month": 10, "g.time.day": 6,
+    "g.time.weekday": 2, "g.time.hour": 9, "g.time.minute": 41, "g.time.valid": 1 }), `timeGlobals() in a zone (${JSON.stringify(berlin)})`);
+check(timeGlobals(at, "Nowhere/Atlantis")["g.time.hour"] === at.getHours(), "an unknown zone is the browser's own");
+let now = at;
+const ct = fakeTransport();
+const clockPanel = await startPanel({ module, transport: ct, id: "clock", display: { w: 160, h: 80, dpi: 96, shape: "rect" },
+    clock: () => now });
+ct.send("config/time", JSON.stringify({ tz: "Europe/Berlin", posix: "CET-1CEST,M3.5.0,M10.5.0/3" }));
+ct.send("lumilang/doc", JSON.stringify({ lumilang: 1, id: "clock", globals: { "g.time.hour": 0, "g.time.minute": 0 },
+    root: { type: "row", width: "fill", height: "fill", children: [{ type: "label", id: "hh", text: { $: "g.time.hour" } },
+        { type: "label", id: "mm", text: { $: "g.time.minute" } }] } }));
+const hhmm = () => clockPanel.tree().filter((n) => n.name === "hh" || n.name === "mm").map((n) => n.text).join(":");
+await clockPanel.frame(1000);
+check(hhmm() === "9:41", `a cold frame shows the browser's time (${hhmm()})`);
+now = new Date(at.getTime() + 30000);
+check(await clockPanel.frame(16) === null && hhmm() === "9:41", "within the minute nothing redraws");
+now = new Date(at.getTime() + 60000);
+check(await clockPanel.frame(16) !== null && hhmm() === "9:42", `the next minute redraws the live tree (${hhmm()})`);
+ct.send("config/time", JSON.stringify({ tz: "Asia/Tokyo", posix: "JST-9" }));
+check(await clockPanel.frame(16) !== null && hhmm() === "16:42", `dn/config/time's zone moves it (${hhmm()})`);
+clockPanel.close();
 
 check(boardWill === "offline" && t.will?.leaf === "status" && t.will.payload === boardWill && t.will.qos === 1 && t.will.retain,
     `the transport holds the board's will (${JSON.stringify(t.will)})`);

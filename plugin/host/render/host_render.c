@@ -1625,12 +1625,17 @@ static int run_phases(const render_opts_t *o)
 
 /* One geometry, from the boot of its display to the frame it writes.
  * `*done` says --bracket-ms has answered and nothing further is rendered. */
-/* UI-89: the host's globals before the first frame. */
-static bool feed_globals(const char *json)
+/* UI-89: the host's globals before the first frame; a resumed frame of the same document applies
+ * them to the live tree, as a panel's host does on its next pass. */
+static bool feed_globals(const render_opts_t *o)
 {
-    if (!json || lumilang_global_set_json(json) >= 0) return true;
-    fprintf(stderr, "--globals is not a JSON object: %s\n", json);
-    return false;
+    if (!o->globals) return true;
+    if (lumilang_global_set_json(o->globals) < 0) {
+        fprintf(stderr, "--globals is not a JSON object: %s\n", o->globals);
+        return false;
+    }
+    if (s_resumed && o->same_doc) lumilang_global_apply();
+    return true;
 }
 
 /* UI-89: globals set and applied after the frame, as a panel's host does, and what that cost. */
@@ -1675,7 +1680,7 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
      * every frame however little changed, and then nothing can ease. */
     lv_obj_t *before = lv_screen_active();
     if (o->theme) apply_theme(o->theme, "before");
-    if (!feed_globals(o->globals)) return 2;
+    if (!feed_globals(o)) return 2;
     int first_nodes = open_screen(o);
     printf("@@FRAME {\"rebuilt\":%s}\n",
            before && lv_screen_active() == before ? "false" : "true");

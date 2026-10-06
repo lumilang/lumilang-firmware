@@ -1,6 +1,6 @@
 /* render.wasm as a panel: topics and payloads are mqtt_link.c's and lumilang_remote.c's. @req WEB-17
  * transport: connect({id, will, onConnect(), onMessage(dn/ leaf, text)}), publish(up/ leaf, text, {qos, retain}), close() */
-import { resident, iconsOf } from "./wasi.js";
+import { resident, iconsOf, timeGlobals } from "./wasi.js";
 
 const LUMILANG_CAPS = ["drag","drag_zones","image","mdi","swipe_set","theme","tint_state","while"];  // tools/lumilangcaps.py write
 
@@ -26,8 +26,10 @@ function tagged(stdout, tag) {
 }
 
 /* `onOutput(stdout)`: each renderer call's console text, for an embedder. @req WEB-22
- * `fetcher`: asked for the icons a document's `icons.provider` serves (wasi.js); the page's fetch when left out. */
-export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [], onOutput = null, fetcher }) {
+ * `fetcher`: asked for the icons a document's `icons.provider` serves (wasi.js); the page's fetch when left out.
+ * `clock`: the time g.time.* is fed from, the browser's own when left out. */
+export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [], onOutput = null, fetcher,
+    clock = () => new Date() }) {
     const { w, h, dpi, shape } = display;
     const announce = JSON.stringify({ v: 1, id, model: "wasm32", fw, lumilang: 1, remote: true,
         brightness: false, display: { w, h, dpi, shape, touch: true, color: "rgb565" },
@@ -36,6 +38,8 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     let inst = null, doc = null, shown = null, docId = "", state = null, cold = true;
     /* dn/lumilang/theme's text: the one the renderer took, and one it has not seen yet ("null" clears). @req UI-61 */
     let theme = null, nextTheme = null;
+    /* panel_globals.c's g.time.*, in dn/config/time's zone: what the instance holds, sent only when it moves. @req UI-89 */
+    let zone = "", timeSent = "";
     /* Each document's provider's icon store, and whether an icon arrived after the tree on the glass was built. @req UI-85 */
     const iconsFor = new WeakMap();
     let stale = false;
@@ -77,7 +81,16 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             const v = parsed("theme", text);
             if (v === undefined) return;
             nextTheme = v === null ? "null" : text;
+        } else if (leaf === "config/time") {
+            setZone(text);
         }
+    }
+
+    /* panel_time.c's dn/config/time: its `tz`, an IANA name; one that does not parse leaves the zone as it was. */
+    function setZone(text) {
+        let tz = "";
+        try { tz = JSON.parse(text)?.tz; } catch { return; }
+        zone = typeof tz === "string" ? tz : "";
     }
 
     /* lumilang_remote.c's apply_theme(): what the renderer did goes up retained; one it exits on is refused, not kept for the next boot. */
@@ -123,6 +136,9 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         if (state) args.push("--state", JSON.stringify(state));
         const sent = nextTheme ?? (fresh && theme);   // a new instance boots on the env theme
         if (sent) args.push("--theme-msg", sent);
+        const time = JSON.stringify(timeGlobals(clock(), zone));
+        if (fresh || time !== timeSent) args.push("--globals", time);   // the instance keeps the last it was given
+        timeSent = time;
         if (!fresh) {
             args.push("--resume", ...(isNew ? [] : ["--same-doc"]));
             const t = touches.shift();
