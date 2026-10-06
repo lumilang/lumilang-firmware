@@ -776,10 +776,9 @@ static void do_open(void *arg)
      * getting the link line wrong is 53 KiB more than the module's neighbour,
      * once, and the message names what would have to change (BIZ-2). */
     if (t2.lin - t1.lin >= WASM_PAGE_BYTES) {
-        ESP_LOGW(TAG, "this module did not shrink: %u bytes of linear memory "
-                 "for a %u-byte module. Link it with --max-memory equal to "
-                 "--initial-memory and export __heap_base, __data_end and "
-                 "__stack_pointer (plugin/wasmcheck.py says which).",
+        ESP_LOGW(TAG, "this module holds %u B of linear memory for a %u B "
+                 "module. Link with --max-memory equal to --initial-memory; "
+                 "plugin/wasmcheck.py names the exports.",
                  (unsigned) (t2.lin - t1.lin), (unsigned) j->len);
     }
 #if CAP_WASM_ENV_SHARED

@@ -557,8 +557,7 @@ static void lvgl_task(void *arg)
             confirmed = true;
         } else if (ticks == 601 || ticks % 3000 == 0) {
             ESP_LOGW(TAG, "this image has not reached the network, so it is "
-                          "not being confirmed - it keeps running, and a "
-                          "reboot returns to the last image that could");
+                          "unconfirmed: a reboot returns to the previous image");
         }
 #endif
     }
@@ -633,9 +632,9 @@ void app_main(void)
     panel_setup_announce(&cfg);
 
     if (got != ESP_OK) {
-        ESP_LOGW(TAG, "running on a compiled-in board description. Flash the "
-                      "probe, run it once, and flash this again to replace it "
-                      "with what the hardware actually says.");
+        ESP_LOGW(TAG, "running on a compiled-in board description, not what "
+                      "this hardware reports. Flash the probe, run it once, "
+                      "then flash this again.");
         /* And wait, briefly, before doing it. A configuration is on its way
          * from the page in the ordinary case, and starting the compiled-in pin
          * map first means driving sixteen pins on a guess about hardware

@@ -670,9 +670,8 @@ def cmd_run(a):
         die(f"no ELF at {elf}")
 
     if a.target != "esp32c3":
-        die(f"`run` boots esp32c3 under QEMU and nothing else; {a.target} links "
-            f"but cannot be booted here. The image and its ELF are built at "
-            f"{setdir} - flash it, capture the console, and use `report`.")
+        die(f"`run` boots only esp32c3, so {a.target} is built at {setdir} but "
+            f"not booted. Flash it, capture the console, and use `report`.")
 
     env = sim_env({"SIM_SET": " ".join(ids)})
     espsim(["stop"], env, check=False)
@@ -794,23 +793,19 @@ def _report(text, elf, target, provenance, a, boot_text=None):
                 "  Symbolising a dump against the wrong binary produces plausible "
                 "and wrong file names and line numbers. Refusing.")
     elif not a.no_identity_check:
-        die("nothing in this capture states which image produced it - no "
-            "`elf_sha256` in an @@HEAPTRACE line and no `ELF file SHA256:` "
-            "boot banner - so the ELF cannot be shown to be the right one. "
-            "Pass --boot-log, or --no-identity-check if you accept the risk.")
+        die("this capture names no image (no `elf_sha256`, no `ELF file "
+            "SHA256:` banner), so the ELF cannot be shown to match. Pass --boot-log, or "
+            "--no-identity-check to accept that.")
 
     if summary.get("overflowed") and not a.allow_overflow:
-        die(f"the record buffer overflowed ({summary.get('high_water')} high water "
-            f"of {summary.get('capacity')} capacity): records were dropped and "
-            "what is here is not the whole trace. Re-run with more records "
-            "(`--records N`, or --restart-trace), or pass --allow-overflow to "
-            "rank a partial trace anyway.")
+        die(f"the record buffer overflowed ({summary.get('high_water')} of "
+            f"{summary.get('capacity')} records), so this trace is partial. "
+            "Re-run with --records N, or rank it with --allow-overflow.")
     depth = summary.get("depth")
     if depth == 0:
-        die("the firmware reports CONFIG_HEAP_TRACING_STACK_DEPTH=0: no call "
-            "stacks were recorded, so nothing can be attributed. On a RISC-V "
-            "target that is what ESP-IDF does when no frame pointer is "
-            "reserved - panel/sdkconfig.heaptrace.riscv is the fix.")
+        die("the firmware recorded no call stacks (stack depth 0), so nothing "
+            "can be attributed. On RISC-V, build with "
+            "panel/sdkconfig.heaptrace.riscv.")
     want_cap = getattr(a, "records", None) if getattr(a, "restart_trace", False) else None
     if want_cap and summary.get("capacity") not in (None, want_cap):
         die(f"this trace has a capacity of {summary['capacity']} records and "
@@ -827,9 +822,8 @@ def _report(text, elf, target, provenance, a, boot_text=None):
 
     resolved = sum(1 for v in syms.values() if v[0] != "??")
     if addrs and resolved == 0:
-        die(f"addr2line resolved none of {len(addrs)} addresses against {elf}. "
-            "That is what a wrong ELF, a stripped ELF, or frame-pointer values "
-            "in place of return addresses all look like.")
+        die(f"none of {len(addrs)} addresses resolve against {elf}: a wrong or "
+            "stripped ELF, or frame pointers in place of return addresses.")
 
     rep = build_report(recs, syms, include_freed=a.include_freed,
                        by_site=getattr(a, "by_site", False))

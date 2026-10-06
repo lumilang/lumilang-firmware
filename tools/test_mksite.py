@@ -424,7 +424,7 @@ def test_a_missing_part_is_refused():
         # away unnoticed.
         check("a part named but not published is refused, and named",
               r.returncode != 0
-              and "not published beside it" in (r.stdout + r.stderr)
+              and "which is not published" in (r.stdout + r.stderr)
               and "ota_data_initial.bin" in (r.stdout + r.stderr),
               (r.stdout + r.stderr).strip().splitlines()[-1][:120]
               if r.returncode != 0 else "it was published")

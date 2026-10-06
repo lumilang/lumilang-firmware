@@ -356,11 +356,8 @@ static bool manifest_accept(const char *url, const cJSON *j, char *version, size
                && !store_target_ok(tgt->valuestring,
                                    PANEL_TARGET)) {
         ESP_LOGW(TAG, "%s publishes an image for '%s' and this "
-                      "device is '%s' - not installing it. That "
-                      "image would be downloaded, written, and "
-                      "then refused by the bootloader on the next "
-                      "boot without this device ever running it "
-                      "or saying why; refusing it here instead.",
+                      "device is '%s', so it is not installed: "
+                      "the bootloader would refuse it unseen.",
                  url, tgt->valuestring, PANEL_TARGET ? PANEL_TARGET : "?");
     } else if (cJSON_IsString(v) && cJSON_IsString(u)) {
         const char *pick = manifest_pick(j, u->valuestring);

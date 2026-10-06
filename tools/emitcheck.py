@@ -68,8 +68,8 @@ def buffer_size(root):
     text = open(os.path.join(root, BUFFER_IN), encoding="utf-8").read()
     m = BUFFER_RE.search(text)
     if not m:
-        raise SystemExit("emitcheck: no `char buf[N]` found in probe_emitf() "
-                         "in %s - the checker and the code have drifted apart"
+        raise SystemExit("emitcheck: %s no longer declares the `char buf[N]` "
+                         "this check sizes against. Update BUFFER_RE to match."
                          % BUFFER_IN)
     return int(m.group(1))
 

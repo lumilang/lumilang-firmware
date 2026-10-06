@@ -472,8 +472,8 @@ def measure(rc, docdir, case, tier):
 def built(rc, tiers):
     for need in [rc.BUILD / "render.wasm", rc.BUILD / "wasmrun"] + ([rc.NATIVE] if "callgrind" in tiers else []):
         if not need.exists():
-            raise SystemExit(f"patbench: no {need}; python3 tools/wasmsim/wasmsim.py build and "
-                             "metercal.build_native() in that tree")
+            raise SystemExit(f"patbench: no {need}, so nothing can be timed. Run "
+                             "`python3 tools/wasmsim/wasmsim.py build` in that tree.")
 
 
 def run_suite(names=None, tiers=TIERS, jobs=4, tree=ROOT, log=print):

@@ -239,7 +239,7 @@ def word_int(words):
 def vocab_room(vocabs):
     """lumilang_word_voc has one bit per vocabulary, 1..63; past that a word would resolve as free text."""
     if len(vocabs) > 63:
-        sys.exit("lumilanggen: %d vocabularies, and lumilang_word_voc has 63 bits. Reuse an "
+        sys.exit("lumilanggen: %d vocabularies do not fit the 63-bit vocabulary mask. Reuse an "
                  "existing enum, or widen the mask." % len(vocabs))
 
 

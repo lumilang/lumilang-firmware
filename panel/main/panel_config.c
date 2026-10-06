@@ -548,13 +548,11 @@ int panel_dpi(const panel_config_t *c)
     if (!c || mm <= 0 || c->width <= 0 || c->height <= 0) {
         if (!said) {
             said = true;
-            ESP_LOGW(TAG, "no physical size for this panel, so density is a "
-                          "guess: assuming %d dpi. Touch targets asked for in "
-                          "millimetres will be wrong in proportion - badly so "
-                          "on a small dense panel. boards/*.yml is where this "
-                          "comes from: panel.width_mm and panel.height_mm, or "
-                          "panel.diagonal_mm. The flashing page can carry them "
-                          "too.", PANEL_DPI_DEFAULT);
+            ESP_LOGW(TAG, "no physical size for this panel, so %d dpi is "
+                          "assumed and touch targets in millimetres come out "
+                          "the wrong size. Set panel.width_mm and "
+                          "panel.height_mm, or panel.diagonal_mm, in "
+                          "boards/*.yml.", PANEL_DPI_DEFAULT);
         }
         return PANEL_DPI_DEFAULT;
     }
@@ -606,10 +604,10 @@ const char *panel_shape(const panel_config_t *c)
     }
     if (!said) {
         said = true;
-        ESP_LOGW(TAG, "this board does not say what shape it is, so rect is "
-                      "assumed. On a round panel that puts widgets in corners "
-                      "the glass does not have. boards/*.yml is where this "
-                      "comes from: panel.shape, rect or round.");
+        ESP_LOGW(TAG, "this board does not say its shape, so rect is "
+                      "assumed: on round glass, widgets land in corners it "
+                      "lacks. Set panel.shape to rect or round in "
+                      "boards/*.yml.");
     }
     return "rect";
 }

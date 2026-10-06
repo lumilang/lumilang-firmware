@@ -934,8 +934,8 @@ void panel_ota_mqtt_bind(const char *device_id,
     /* The measured number, not a claimed one: everything this path keeps
      * resident, printed by the thing that keeps it. */
     ESP_LOGW(TAG, "PROD-BLOCKER: %s firmware over plaintext MQTT is "
-                  "enabled on this image (DEV-14). Listening on %s, %u bytes "
-                  "of internal DRAM held. This board is %s",
+                  "enabled on this image. Listening on %s, %u B of internal "
+                  "DRAM held. This board is %s",
              PUSH_KIND,
              s.filter, (unsigned) sizeof(s), panel_ota_mqtt_approval());
 }

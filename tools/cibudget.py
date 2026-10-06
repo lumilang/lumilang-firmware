@@ -236,7 +236,7 @@ def cmd_record(root, init):
     now, base = current(root)
     for k, v in now["timeouts"].items():
         if v > base["timeouts"].get(k, 0) and not init:
-            sys.exit(f"record refuses to raise {k} to {v} min: change CI-23, then edit {BASELINE} by hand")
+            sys.exit(f"record refuses to raise {k} to {v} min. Raise requirements/CI-23.md, then edit {BASELINE} by hand.")
     for k in ("undeclared", "scope", "stopgaps"):
         new = set(now[k]) - set(base[k])
         if new and not init:

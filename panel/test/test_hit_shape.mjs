@@ -229,9 +229,9 @@ async function refusals() {
     bad("noPress", { shape: "circle", at: [50, 50], radius: 50 }, { width: 60, height: 60, on: undefined })] }));
   const f = p.frame(1000, null, false);
   const log = f.out + f.log;
-  check(/hit refused.*code 4 at piece 0/.test(log), "a poly of two points is logged as code 4 at piece 0, against the cap of 3 to 8");
-  check(/hit refused.*code 3 at piece 0/.test(log), "nine pieces are logged as code 3, against the cap of eight");
-  check(/hit refused.*code 1 at piece 0/.test(log), "a hit on a node with no press is logged as code 1");
+  check(/hit area refused \(fault 4 at piece 0/.test(log), "a poly of two points is logged as code 4 at piece 0, against the cap of 3 to 8");
+  check(/hit area refused \(fault 3 at piece 0/.test(log), "nine pieces are logged as code 3, against the cap of eight");
+  check(/hit area refused \(fault 1 at piece 0/.test(log), "a hit on a node with no press is logged as code 1");
   const w = f.w;
   check(tapAt(p, w.short.x + 30, w.short.y + 30) === "short.tap", "a refused hit leaves the node its rectangle");
 }

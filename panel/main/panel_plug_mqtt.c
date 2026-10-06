@@ -831,9 +831,9 @@ void panel_plug_mqtt_bind(const char *device_id, panel_plug_mqtt_say_t answer, v
 
     uint32_t total_blocks = 0;
     if (!pluginfs_esp_backend(&s.dev, &total_blocks)) {
-        ESP_LOGW(TAG, "no `storage` partition on this target; plugin push "
-                      "over mqtt subscribes on %s but will refuse every "
-                      "begin (PLG-46)", s.filter);
+        ESP_LOGW(TAG, "plugin push over MQTT listens on %s but refuses "
+                      "every upload: this target has no `storage` partition",
+                 s.filter);
         return;
     }
 
@@ -860,7 +860,7 @@ void panel_plug_mqtt_bind(const char *device_id, panel_plug_mqtt_say_t answer, v
     }
     s.lumis_ready = true;
     pluginfs_set_halt_entry_hook(&s.fs, unpinned, NULL);
-    ESP_LOGW(TAG, "plugin push over mqtt enabled (PLG-46) on %s, %u blocks "
+    ESP_LOGW(TAG, "plugin push over MQTT enabled on %s, %u blocks "
                   "(%u free). This board is %s",
              s.filter, (unsigned) total_blocks,
              (unsigned) pluginfs_free_blocks(&s.fs), panel_ota_mqtt_approval());

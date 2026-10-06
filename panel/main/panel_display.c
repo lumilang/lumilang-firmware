@@ -500,8 +500,8 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
          * come. Said once, because it will recur every frame if it recurs. */
         if (!s_chunk_warned) {
             s_chunk_warned = true;
-            ESP_LOGW(TAG, "a %dx%d flush cannot be cut into aligned transfers; "
-                          "sent whole, handed back at once (HW-15)", w, h);
+            ESP_LOGW(TAG, "a %dx%d flush cannot be cut into aligned transfers, "
+                          "so it is sent whole and handed back at once", w, h);
         }
         esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1,
                                   px);
@@ -997,9 +997,8 @@ static esp_err_t start_rgb(const panel_config_t *c)
     size_t fb = (size_t) c->width * c->height * 2;
     size_t psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
     if (psram < fb) {
-        ESP_LOGE(TAG, "an rgb frame buffer is the whole panel at once - "
-                      "%dx%d at 16bpp is %u bytes - and this board has %u "
-                      "bytes of usable PSRAM", c->width, c->height,
+        ESP_LOGE(TAG, "a %dx%d frame buffer at 16 bpp needs %u B, and this "
+                      "board has only %u B of usable PSRAM", c->width, c->height,
                  (unsigned) fb, (unsigned) psram);
         return ESP_ERR_NO_MEM;
     }
@@ -1191,8 +1190,8 @@ static esp_err_t alloc_lcd_buffers(const panel_config_t *c, int span,
                  && dma_chunk_possible(c->height, DRAW_BYTES_PER_PIXEL,
                                        PSRAM_DMA_ALIGN))) {
             ESP_LOGW(TAG, "a %dx%d panel cannot be cut into aligned "
-                          "single-descriptor transfers out of PSRAM, so the "
-                          "draw buffers stay in internal RAM (HW-15)",
+                          "transfers from PSRAM, so its draw buffers stay in "
+                          "internal RAM",
                      c->width, c->height);
         } else {
             caps |= MALLOC_CAP_SPIRAM;
@@ -1247,9 +1246,9 @@ static void setup_psram_chunking(const panel_config_t *c, int span, void *b1)
                                                   | MALLOC_CAP_INTERNAL);
         }
         if (!s_bounce[0] || !s_bounce[1]) {
-            ESP_LOGW(TAG, "no internal RAM for the bounce buffers (%u free "
-                          "internal DMA); chunks go straight from PSRAM and "
-                          "some will be lost (HW-15)",
+            ESP_LOGW(TAG, "no internal RAM for the bounce buffers (%u B "
+                          "free for DMA), so some chunks sent from PSRAM "
+                          "will be lost",
                      (unsigned) heap_caps_get_free_size(MALLOC_CAP_DMA
                                                         | MALLOC_CAP_INTERNAL));
             /* One may have succeeded; the fallback uses neither, so free
