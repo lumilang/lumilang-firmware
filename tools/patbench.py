@@ -270,9 +270,9 @@ def attitude(n):
 
 
 def cockpit(n):
-    """press_track-flight's stick (n = the dial's 8 rungs): the attitude dial with no ease and no hidden rungs, flown
+    """flight_controls' stick (n = the dial's 8 rungs): the attitude dial with no ease and no hidden rungs, flown
     by a finger writing `pitch` and `roll` (a drag that springs back), and its two readouts."""
-    d = example("press_track").build_flight()
+    d = example("flight_controls").build_doc()
     return {"classes": d["classes"], "root": page(node(d["root"], lambda x: x.get("id") == "stick"))}
 
 
@@ -368,7 +368,7 @@ PATTERNS = {
                       "instrument_attitude: a horizon pitched and rolled under masks, bezel and roll scale"),
     "cockpit_dial": (cockpit, (8,), lambda n: {"pitch": 0, "roll": 0, "stick_dn": 0},
                      {"pitch": 7, "roll": -18, "stick_dn": 1},
-                     "press_track-flight's stick: the attitude dial a finger flies, no ease"),
+                     "flight_controls' stick: the attitude dial a finger flies, no ease"),
     "needle_gauge": (needle_gauge, (1, 4), needle_state, {"sec_n": 55},
                      "clock-face (12 ticks, 3 needles); espresso's and heatpump's needles over ticks"),
     "press_track": (press_track, (16, 64, 256), lambda n: {"hr": -1, "down": 0, "jx": 0, "jy": 0, "past": 0},
