@@ -15,6 +15,10 @@
 #include <strings.h>
 
 #include "driver/uart.h"
+#if defined(ESP_PLATFORM) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+#include "driver/usb_serial_jtag.h"
+#define SETUP_NATIVE_USB 1   /* a board on the chip's own USB (NM-EPD-420, TRMNL) has no UART0 bridge */
+#endif
 #include "esp_app_desc.h"
 #include "esp_chip_info.h"
 #include "esp_log.h"
@@ -860,23 +864,37 @@ bool panel_setup_feed(const char *line)
     return true;
 }
 
+static int read_uart(uint8_t *ch)
+{
+    return uart_read_bytes(SETUP_UART, ch, 1, portMAX_DELAY);
+}
+
+#ifdef SETUP_NATIVE_USB
+static int read_usb(uint8_t *ch)
+{
+    return usb_serial_jtag_read_bytes(ch, 1, portMAX_DELAY);
+}
+#endif
+
+/* One per wire; the lock keeps two lines from dispatching at once. @req WEB-16 */
+static SemaphoreHandle_t s_dispatch_lock;
+
 static void setup_task(void *arg)
 {
-    (void) arg;
-    static char line[SETUP_LINE_MAX];
+    int (*read_byte)(uint8_t *) = (int (*)(uint8_t *)) arg;
+    char line[SETUP_LINE_MAX];
     size_t len = 0;
 
     for (;;) {
         uint8_t ch;
-        if (uart_read_bytes(SETUP_UART, &ch, 1, portMAX_DELAY) != 1) {
-            continue;
-        }
-        if (ch == '\r') {
+        if (read_byte(&ch) != 1 || ch == '\r') {
             continue;
         }
         if (ch == '\n') {
             line[len] = '\0';     /* a value keeps its trailing spaces (WEB-16) */
+            xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
             dispatch(line);
+            xSemaphoreGive(s_dispatch_lock);
             len = 0;
         } else if (len < sizeof(line) - 1) {
             line[len++] = (char) ch;
@@ -888,14 +906,22 @@ void panel_setup_start(bool have_config)
 {
     s_have_config = have_config;
     s_arrived = xSemaphoreCreateBinary();
+    s_dispatch_lock = xSemaphoreCreateMutex();
 
-    if (uart_driver_install(SETUP_UART, 1024, 0, 0, NULL, 0) != ESP_OK) {
-        ESP_LOGW(TAG, "console uart install failed - this board can only be "
-                      "configured by reflashing");
-        return;
-    }
     /* Sized for two 512-byte copies of a line plus an NVS write. */
-    xTaskCreate(setup_task, "panel_setup", 6144, NULL, 4, NULL);
+    if (uart_driver_install(SETUP_UART, 1024, 0, 0, NULL, 0) == ESP_OK) {
+        xTaskCreate(setup_task, "panel_setup", 6144, (void *) read_uart, 4, NULL);
+    } else {
+        ESP_LOGW(TAG, "console uart install failed");
+    }
+#ifdef SETUP_NATIVE_USB
+    usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    if (usb_serial_jtag_is_driver_installed() || usb_serial_jtag_driver_install(&usb) == ESP_OK) {
+        xTaskCreate(setup_task, "panel_setup_usb", 6144, (void *) read_usb, 4, NULL);
+    } else {
+        ESP_LOGW(TAG, "native USB input unavailable - setup lines must come over UART0");
+    }
+#endif
 }
 
 /* Waits, but not forever, and says which it is doing.
