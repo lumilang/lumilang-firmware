@@ -104,8 +104,8 @@ static const probe_board_t PROBE_BOARDS[] = {
         .swap_xy = false, .mirror_x = false, .mirror_y = false,
         .touch_controller = "unknown", .touch_addr = "0x00",
         .touch = {-1, -1, -1, -1},
-        .in_use = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 43, 44, 46, 47},
-        .in_use_n = 18,
+        .in_use = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47},
+        .in_use_n = 25,
     },
     {
         .id = "waveshare-p4-7b", .name = "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B",
@@ -133,7 +133,7 @@ static const probe_board_t PROBE_BOARDS[] = {
 typedef struct { const char *role; int pin; int count; } probe_pin_freq_t;
 
 static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
-    {"adc_en", 43, 1},
+    {"amp_en", 41, 1},
     {"backlight", 2, 13},
     {"backlight", 45, 13},
     {"backlight", 21, 9},
@@ -147,11 +147,15 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"backlight", 4, 4},
     {"backlight", 14, 4},
     {"battery_adc", 3, 1},
+    {"battery_adc_en", 43, 1},
     {"battery_sense", 17, 1},
+    {"battery_vctl", 42, 1},
     {"busy", 6, 1},
     {"busy", 13, 1},
     {"busy", 25, 1},
     {"button", 42, 1},
+    {"button_boot", 0, 1},
+    {"button_user", 45, 1},
     {"buzzer", 3, 1},
     {"buzzer", 20, 1},
     {"codec_en", 44, 1},
@@ -212,6 +216,8 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"de", 43, 1},
     {"encoder_a", 41, 1},
     {"encoder_b", 40, 1},
+    {"hold_amp_off", 41, 1},
+    {"hold_lora_power", 47, 1},
     {"hsync", 39, 7},
     {"hsync", 16, 6},
     {"hsync", 46, 4},
@@ -224,6 +230,8 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"hsync", 42, 1},
     {"hsync", 44, 1},
     {"hsync", 47, 1},
+    {"i2c_scl", 38, 1},
+    {"i2c_sda", 39, 1},
     {"init_cs", 39, 1},
     {"init_mosi", 47, 1},
     {"init_sck", 48, 1},
@@ -240,7 +248,10 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"lora_cs", 8, 1},
     {"lora_dio1", 14, 1},
     {"lora_en", 47, 1},
+    {"lora_miso", 11, 1},
+    {"lora_mosi", 10, 1},
     {"lora_rst", 12, 1},
+    {"lora_sck", 9, 1},
     {"miso", 12, 20},
     {"miso", 19, 11},
     {"miso", 8, 5},
@@ -338,6 +349,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"sd_sck", 42, 1},
     {"sda", 5, 1},
     {"sda", 25, 1},
+    {"sensor_power", 40, 1},
     {"te", 38, 1},
     {"touch_cs", 33, 6},
     {"touch_cs", 38, 2},
@@ -432,7 +444,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"wr", 17, 1},
 };
 
-#define PROBE_PIN_FREQ_COUNT 297
+#define PROBE_PIN_FREQ_COUNT 309
 
 /* Reference boards identifiable from an I2C touch bus alone. */
 typedef struct {

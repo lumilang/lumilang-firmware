@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""boardnvs - a board file's panel configuration as an NVS partition image.
+
+    python3 tools/boardnvs.py <board-id> [-o nvs.bin] [--csv]
+
+Writes the `panelcfg` namespace probe/main/handoff.c writes after a probe run,
+from boards/<id>.yml, so a board flashed over USB with esptool boots the panel
+image on its own pins (write it at the `nvs` offset, 0x9000). --csv prints the
+nvs_partition_gen input instead. Exit 0 written, 2 refused.
+
+@req HW-1 @req HW-23
+"""
+import argparse
+import csv
+import io
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import boardgen  # noqa: E402
+
+ROOT = boardgen.ROOT
+NVS_SIZE = "0x6000"   # panel/partitions.csv
+BUS = {"spi": 1, "i80": 2, "parallel": 2, "rgb": 3, "mipi_dsi": 4}   # panel.h panel_bus_t
+
+
+def rows(b):
+    p, t = b.get("panel") or {}, b.get("touch") or {}
+    pins, tpins = p.get("pins") or {}, t.get("pins") or {}
+    bus = p.get("interface")
+    if bus not in BUS or bus == "rgb":
+        raise SystemExit(f"{b['id']}: panel.interface {bus!r} carries no timing here - run the probe instead")
+    sig = [int(x) for x in boardgen.emit_pins(boardgen.BUS_PINS[bus], pins).split(", ")]
+    sig += [boardgen.PIN_UNKNOWN] * (8 - len(sig))
+    data, dw = boardgen.data_bus(pins)
+    rot = p.get("rotation") or {}
+    out = [("id", "string", b["id"]), ("ctrl", "string", p.get("controller", "unknown")),
+           ("bus", "i32", BUS[bus]), ("w", "i32", p.get("width", 0)), ("h", "i32", p.get("height", 0)),
+           ("dw", "i32", dw)]
+    out += [(f"s{i}", "i32", v) for i, v in enumerate(sig)]
+    out += [(f"d{i}", "i32", v) for i, v in enumerate(data)]
+    flags = {"bl_low": pins.get("backlight_active") == "low", "swap_xy": rot.get("swap_xy"),
+             "mirror_x": rot.get("mirror_x"), "mirror_y": rot.get("mirror_y"),
+             "bgr": p.get("rgb_order") == "bgr", "swap_bytes": False, "invert": p.get("invert")}
+    out += [(k, "u8", 1 if v else 0) for k, v in flags.items()]
+    out += [("tsda", "i32", boardgen.pin(tpins.get("sda"))), ("tscl", "i32", boardgen.pin(tpins.get("scl"))),
+            ("tctrl", "string", t.get("controller", "")),
+            ("wmm", "i32", boardgen.mm(p.get("width_mm"))), ("hmm", "i32", boardgen.mm(p.get("height_mm"))),
+            ("dmm", "i32", boardgen.mm(p.get("diagonal_mm"))), ("shape", "string", boardgen.shape_of(p.get("shape")))]
+    return out
+
+
+def to_csv(b):
+    f = io.StringIO()
+    w = csv.writer(f, lineterminator="\n")
+    w.writerow(["key", "type", "encoding", "value"])
+    w.writerow(["panelcfg", "namespace", "", ""])
+    for k, enc, v in rows(b):
+        w.writerow([k, "data", enc, v])
+    return f.getvalue()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+    ap.add_argument("board")
+    ap.add_argument("-o", "--out", default=None)
+    ap.add_argument("--csv", action="store_true")
+    a = ap.parse_args()
+    path = ROOT / "boards" / f"{a.board}.yml"
+    if not path.exists():
+        print(f"boardnvs: no {path.relative_to(ROOT)}", file=sys.stderr)
+        return 2
+    text = to_csv(yaml.safe_load(path.read_text()))
+    if a.csv:
+        print(text, end="")
+        return 0
+    out = Path(a.out or f"nvs-{a.board}.bin")
+    src = out.with_suffix(".csv")
+    src.write_text(text)
+    r = subprocess.run([sys.executable, "-m", "esp_idf_nvs_partition_gen", "generate", str(src), str(out), NVS_SIZE])
+    if r.returncode:
+        print("boardnvs: nvs_partition_gen failed - run with the ESP-IDF python (esp-idf-nvs-partition-gen)",
+              file=sys.stderr)
+        return 2
+    print(f"wrote {out} - write it at 0x9000 after the panel image")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

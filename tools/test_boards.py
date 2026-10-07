@@ -425,6 +425,23 @@ def check_rgb_control(text):
           f"{sum(r['boards'] for r in rows)} boards, top four cover {covered}")
 
 
+def check_holds_and_nvs():
+    """A hold is a level on a GPIO outside the panel's own; boardnvs carries the e-paper BUSY pin. @req HW-23"""
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        b = yaml.safe_load(path.read_text()) or {}
+        ppins = set(v for v in ((b.get("panel") or {}).get("pins") or {}).values() if isinstance(v, int))
+        for k, v in (b.get("hold") or {}).items():
+            check(isinstance(v.get("gpio"), int) and v.get("level") in ("low", "high") and v["gpio"] not in ppins,
+                  f"{path.name}: hold {k} needs an int gpio outside the panel's pins and level low|high")
+
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardnvs
+    epd = yaml.safe_load((ROOT / "boards" / "nm-epd-420.yml").read_text())
+    nvs = {k: v for k, _, v in boardnvs.rows(epd)}
+    check(nvs["ctrl"] == "SSD1683" and nvs["s7"] == epd["panel"]["pins"]["busy"] and nvs["bus"] == 1,
+          f"boardnvs: nm-epd-420 should carry SSD1683, SPI and BUSY in s7, got {nvs}")
+
+
 def live_boards():
     for path in sorted((ROOT / "boards").glob("*.yml")):
         b = yaml.safe_load(path.read_text())
@@ -465,12 +482,12 @@ def main():
         return 1
     text = HDR.read_text()
 
-    # Regenerating must change nothing. A stale header means the firmware and
-    # the board files disagree, which is invisible until hardware behaves oddly.
+    # Regenerating must change nothing: a stale header is firmware disagreeing with its board files.
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "boardgen.py"), "--check"],
                        capture_output=True, text=True)
-    check(r.returncode == 0, "board_profiles.h is stale - run tools/boardgen.py")
+    check(r.returncode == 0, "a generated board header is stale - run tools/boardgen.py")
 
+    check_holds_and_nvs()
     rows = candidates(text)
     check(len(rows) > 50, f"expected a corpus, found {len(rows)} candidates")
 

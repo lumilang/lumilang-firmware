@@ -18,7 +18,8 @@
 #include "esp_lcd_ili9488.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
-#include "esp_lcd_panel_ssd1681.h"
+#include "epd_panel.h"
+#include "board_hold.h"
 #include "esp_lcd_touch.h"
 #include "esp_lcd_touch_ft5x06.h"
 #include "esp_lcd_touch_gt911.h"
@@ -440,23 +441,23 @@ static bool flush_done(esp_lcd_panel_io_handle_t io,
     return false;
 }
 
-/* @req HW-23. SSD1681's completion signal - flush_done()'s job, registered
- * on the panel handle not the io handle: draw_bitmap() returns once SPI
- * commands queue, seconds before the refresh (2873ms measured, HW-23.md)
- * settles. isr context, same constraint as flush_done(). */
-static bool epd_refresh_done(esp_lcd_panel_handle_t panel, const void *edata,
-                             void *user_data)
+/* @req HW-23. The e-paper's completion: draw_bitmap() returns once the frame is sent, seconds before BUSY
+ * says the refresh settled (epd_panel.c). esp_timer task context. */
+static void epd_refresh_done(void *user_data)
 {
-    (void) panel;
-    (void) edata;
     s_flushes++;
     flush_back((lv_display_t *) user_data);
-    return false;
 }
 
 static bool s_flush_async;
 /* @req HW-23. Set once by start_panel_driver(); every other site reads this, never re-derives it. */
 static bool s_is_epd;
+
+/* @req HW-23. The one e-paper controller epd_panel.c drives (boards/nm-epd-420.yml). */
+static bool controller_is_epd(const panel_config_t *c)
+{
+    return c->bus == PANEL_BUS_SPI && strstr(c->controller, "SSD1683");
+}
 
 bool panel_display_is_epd(void)
 {
@@ -529,11 +530,10 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 
 /* @req HW-23. The EPD flush path, not the LCD one above: cut_fits()/DMA-chunk
  * math exists for an i80/PSRAM alignment problem (HW-15) this SPI,
- * single-buffer, full-refresh display does not have. LVGL runs
- * LV_DISPLAY_RENDER_MODE_FULL for this controller, so this is called once
- * per redraw, whole screen. draw_bitmap() triggers the refresh itself
- * (esp_lcd_new_panel_ssd1681's own header); epd_refresh_done() - not this
- * function - tells LVGL when it actually finished. */
+ * single-buffer display does not have. LVGL runs LV_DISPLAY_RENDER_MODE_FULL
+ * for this controller, so this is called once per redraw, whole screen.
+ * draw_bitmap() starts the refresh itself (epd_panel.c); epd_refresh_done() -
+ * not this function - tells LVGL when it actually finished. */
 static void flush_epd(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     lat_flush_begin(d);   /* @req UI-90 */
@@ -974,7 +974,8 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
          * rather than reproduced on an SPI+PSRAM board, since none has hit
          * this yet. Not sizing it the same way here would leave the next one
          * to find this the same way the i80 board just did. */
-        .max_transfer_sz = span * draw_buffer_lines(c, span)
+        /* @req HW-23. epd_panel.c sends in 1 KB pieces. */
+        .max_transfer_sz = controller_is_epd(c) ? 4096 : span * draw_buffer_lines(c, span)
                              * WIRE_BYTES_PER_PIXEL
                           + POOL_SPARE_DESCRIPTORS
                              * GDMA_DESCRIPTOR_MAX_BYTES,
@@ -983,7 +984,7 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
     esp_lcd_panel_io_spi_config_t iocfg = {
         .dc_gpio_num = c->sig[4],
         .cs_gpio_num = c->sig[3],
-        .pclk_hz = 40 * 1000 * 1000,
+        .pclk_hz = (controller_is_epd(c) ? 10 : 40) * 1000 * 1000,   /* SSD1683 writes to 20 MHz */
         .lcd_cmd_bits = 8,
         .lcd_param_bits = 8,
         .spi_mode = 0,
@@ -1145,35 +1146,17 @@ static esp_err_t start_dsi(const panel_config_t *c)
 #endif
 
 /* @req HW-23. Split out of panel_display_start(): a board's driver
- * (SSD1681 vs the ili9341/9488 pair) is one self-contained decision, not
- * inline weight in the function that also owns buffers and callbacks. Sets
- * s_is_epd (file-static, read by all three). */
+ * (the SSD1683 e-paper vs the ili9341/9488 pair) is one self-contained
+ * decision, not inline weight in the function that also owns buffers and
+ * callbacks. Sets s_is_epd (file-static, read by all three). */
 static void start_panel_driver(const panel_config_t *c,
                                esp_lcd_panel_io_handle_t io, int span)
 {
-    s_is_epd = c->bus == PANEL_BUS_SPI && strstr(c->controller, "SSD1683");
+    s_is_epd = controller_is_epd(c);
     if (s_is_epd) {
-        /* @req HW-23. A separate esp_lcd_panel_dev_config_t, not the shared
-         * `dev` below plus vendor_config: rgb_ele_order/bits_per_pixel state
-         * facts about an RGB565 framebuffer this 1bpp BWR controller does
-         * not have. gpio_install_isr_service() is required first (the
-         * driver's own header); already-installed (ESP_ERR_INVALID_STATE,
-         * e.g. a touch IRQ got there first) is expected and swallowed,
-         * nothing else is. */
-        esp_err_t isr = gpio_install_isr_service(0);
-        if (isr != ESP_OK && isr != ESP_ERR_INVALID_STATE) {
-            ESP_ERROR_CHECK(isr);
-        }
-        esp_lcd_ssd1681_config_t vendor_cfg = {
-            .busy_gpio_num = c->sig[panel_busy_slot(c->bus)],
-            .non_copy_mode = false,
-        };
-        esp_lcd_panel_dev_config_t epd_dev = {
-            .reset_gpio_num = c->sig[5],
-            .vendor_config = &vendor_cfg,
-            .flags.reset_active_high = false,
-        };
-        ESP_ERROR_CHECK(esp_lcd_new_panel_ssd1681(io, &epd_dev, &s_panel));
+        epd_panel_config_t epd = {.rst = c->sig[5], .busy = c->sig[panel_busy_slot(c->bus)],
+                                  .width = c->width, .height = c->height};
+        ESP_ERROR_CHECK(epd_panel_new(io, &epd, &s_panel));
     } else {
         esp_lcd_panel_dev_config_t dev = {
             .reset_gpio_num = c->sig[c->bus == PANEL_BUS_SPI ? 5 : 4],
@@ -1200,16 +1183,8 @@ static void start_panel_driver(const panel_config_t *c,
 static void register_flush_done_callbacks(void)
 {
     if (s_is_epd) {
-        epaper_panel_callbacks_t cbs = {.on_epaper_refresh_done = epd_refresh_done};
-        esp_err_t cb = epaper_panel_register_event_callbacks(s_panel, &cbs,
-                                                              s_lv_disp);
-        s_flush_async = (cb == ESP_OK);
-        if (!s_flush_async) {
-            ESP_LOGW(TAG, "this epaper panel will not report a finished "
-                          "refresh (%s), so the draw buffer is handed back "
-                          "before the physical refresh has settled",
-                     esp_err_to_name(cb));
-        }
+        epd_panel_on_done(s_panel, epd_refresh_done, s_lv_disp);
+        s_flush_async = true;
     } else if (s_io) {
         esp_lcd_panel_io_callbacks_t cbs = {.on_color_trans_done = flush_done};
         esp_err_t cb = esp_lcd_panel_io_register_event_callbacks(s_io, &cbs,
@@ -1393,9 +1368,8 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
         /* @req HW-23. The DMA/PSRAM sizing below is an i80 alignment problem
          * (HW-15) this SPI panel lacks. One internal-RAM whole-frame buffer:
          * RAM over CPU (root CLAUDE.md), nothing to amortise a second one
-         * against. FULL mode: one flush per redraw, whole screen - never
-         * partial at LVGL's cadence anyway (the driver's own "refresh at
-         * most every few minutes" note). */
+         * against. FULL mode: one flush per redraw, whole screen; epd_panel.c
+         * picks a partial or a full refresh per frame. */
         size_t buf_bytes = epd_frame_bytes(c->width, c->height);
         b1 = heap_caps_aligned_alloc(4, buf_bytes,
                                      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
@@ -1495,10 +1469,24 @@ static void open_touch(const panel_config_t *c)
              c->touch_sda, c->touch_scl);
 }
 
+/* @req HW-23. A board file's `hold:` (tools/boardgen.py): level set before the pin turns output, so it never glitches. */
+static void apply_board_holds(const char *id)
+{
+    for (const board_hold_t *h = BOARD_HOLDS; h->board; h++) {
+        if (strcmp(h->board, id)) {
+            continue;
+        }
+        gpio_set_level(h->gpio, h->level);
+        gpio_config_t o = {.pin_bit_mask = 1ULL << h->gpio, .mode = GPIO_MODE_OUTPUT};
+        gpio_config(&o);
+        ESP_LOGI(TAG, "%s: GPIO %d held %s", h->why, h->gpio, h->level ? "high" : "low");
+    }
+}
+
 esp_err_t panel_display_start(const panel_config_t *c)
 {
     s_cfg = *c;
-
+    apply_board_holds(c->id);
     /* @req UI-18. See open_bus()'s own copy of this comment: the wider
      * dimension, because a live 90/270 rotation can make either one the
      * logical width and every buffer below is sized once, here, for the
