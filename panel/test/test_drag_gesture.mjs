@@ -7,8 +7,7 @@
  * A slider follows the finger with no report, holds a server value sent
  * mid-drag, and reports the snapped value once on release; a tap below the
  * slop sets a slider where it landed, and moves no knob or relative fader; in a scroller a vertical start
- * goes to the scroll and a vertical flick after the drag took the press
- * cancels it and restores the value; a drag from a scroller's plain content scrolls it, and a tap
+ * goes to the scroll and a vertical flick after the drag took the press stays the drag's; a drag from a scroller's plain content scrolls it, and a tap
  * and a slider drag straight after work; a thin track is grabbed in its pad; a fader narrower than its padding follows the finger both ways; a
  * 270-degree knob maps twelve o'clock to the middle of 16-30 in 0.5 steps; a
  * relative knob holds in its dead zone and leaves it without a jump; a
@@ -107,9 +106,8 @@ async function cancel() {
   const cancels = flick.flatMap((f) => f.fev).filter((e) => e.verb === "vol.cancel");
   const ends = flick.flatMap((f) => f.fev).filter((e) => e.verb === "vol.set");
   check(Math.abs(flick[1].w.fill.w - 144) <= 3, `past the slop along the track the drag takes the press (fill ${flick[1].w.fill.w}, want 144)`);
-  check(cancels.length === 1 && cancels[0].value === 40 && ends.length === 0,
-    `a vertical flick after it scrolls the page, cancels the drag and restores 40 (${JSON.stringify(flick.flatMap((f) => f.fev))})`);
-  check(Math.abs(flick[flick.length - 1].w.fill.w - 80) <= 2, "and the fill is back where it was");
+  check(cancels.length === 0 && ends.length === 1 && flick.every((f) => f.w.vol.y === b2.y),
+    `a vertical flick after it took the press stays the drag's: no scroll, no cancel, one report (${JSON.stringify(flick.flatMap((f) => f.fev))})`);
 }
 
 /* A drag that starts on a scroller's plain content scrolls it; a tap straight after, and a slider scrolled into view, work. @req UI-5 */
