@@ -587,7 +587,7 @@ static void a_structural_state_patch_rebuilds_from_the_parsed_tree(void)
 }
 
 /* DOC_GATE's widgets as built: a flip in its box must leave them, and the screen, where they are. */
-static struct { lv_obj_t *scr, *txt, *btn; int nodes, builds; } g_up;
+static struct { lv_obj_t *scr, *txt, *btn, *bar; int nodes, builds; } g_up;
 
 static bool gate_kept(void)
 {
@@ -595,11 +595,12 @@ static bool gate_kept(void)
            lumilang_builds_debug() == g_up.builds;
 }
 
-static void flipping_back_builds_it_in_place(void);
+static void flipping_back_shows_it_in_place(void);
+static void a_shown_subtree_patches(lv_obj_t *bar);
 
-/* A flip inside a box sized by itself: the bar alone goes, and comes back in
- * its place with its own binding patched from then on. @req UI-15 @req DEV-3 */
-static void a_hidden_flip_builds_only_that_subtree(void)
+/* A flip inside a box sized by itself: the bar alone is hidden, kept built, and comes back in its place with its
+ * own binding patched from then on, building nothing (#1769). @req UI-15 @req DEV-3 */
+static void a_hidden_flip_hides_only_that_subtree(void)
 {
     lumilang_report_t rep;
     esp_err_t err;
@@ -608,33 +609,78 @@ static void a_hidden_flip_builds_only_that_subtree(void)
     g_up.scr = lv_screen_active();
     g_up.txt = by_id(g_up.scr, "txt");
     g_up.btn = by_id(g_up.scr, "btn");
+    g_up.bar = by_id(g_up.scr, "bar");
     g_up.nodes = rep.nodes;
     g_up.builds = lumilang_builds_debug();
 
     render_t r = patch_state(S_HIDDEN, &rep, &err);
-    start("a `hidden` that flips removes that subtree alone; the screen and its other widgets stay");
-    bool gone = err == ESP_OK && !rebuilt(&r) && gate_kept() && !by_id(g_up.scr, "bar");
-    if (!gone || rep.nodes != g_up.nodes - 2) broke("%s, %d built, %d nodes (want %d).", esp_err_to_name(err), r.created, rep.nodes, g_up.nodes - 2);
+    start("a `hidden` that flips hides that subtree alone, kept; the screen and its other widgets stay");
+    bool hid = err == ESP_OK && !rebuilt(&r) && r.created == 0 && gate_kept() && by_id(g_up.scr, "bar") == g_up.bar
+            && g_up.bar && lv_obj_has_flag(g_up.bar, LV_OBJ_FLAG_HIDDEN);
+    if (!hid || rep.nodes != g_up.nodes) broke("%s, %d built, %d nodes (want %d).", esp_err_to_name(err), r.created, rep.nodes, g_up.nodes);
     else passed();
-    flipping_back_builds_it_in_place();
+    flipping_back_shows_it_in_place();
 }
 
-static void flipping_back_builds_it_in_place(void)
+static void flipping_back_shows_it_in_place(void)
 {
     lumilang_report_t rep;
     esp_err_t err;
-    render_t r = patch_state(S_A, &rep, &err);
+    patch_state("{\"time\":\"10:20:31\",\"pct\":43,\"shown\":0,\"busy\":1}", &rep, &err);   /* read by nothing: it is hidden */
+    render_t r = patch_state("{\"time\":\"10:20:31\",\"pct\":43,\"shown\":1,\"busy\":1}", &rep, &err);
     lv_obj_t *bar = by_id(g_up.scr, "bar");
-    start("flipping back builds that subtree alone, in its place among its siblings");
-    bool back = err == ESP_OK && r.created == 2 && gate_kept() && bar && lv_obj_get_index(bar) == 1;
-    if (!back || rep.nodes != g_up.nodes) broke("%s, %d built (want 2), bar at %d (want 1), %d nodes (want %d).", esp_err_to_name(err),
-                                                 r.created, bar ? (int) lv_obj_get_index(bar) : -1, rep.nodes, g_up.nodes);
+    const char *pct = by_id(g_up.scr, "pct") ? lv_label_get_text(by_id(g_up.scr, "pct")) : "(none)";
+    start("flipping back shows the same subtree in its place, building nothing, with what moved while it was hidden");
+    bool back = err == ESP_OK && r.created == 0 && gate_kept() && bar == g_up.bar && lv_obj_get_index(bar) == 1
+             && !lv_obj_has_flag(bar, LV_OBJ_FLAG_HIDDEN) && !strcmp(pct, "43");
+    if (!back || rep.nodes != g_up.nodes) broke("%s, %d built (want 0), bar at %d (want 1), pct \"%s\", %d nodes (want %d).",
+                                                 esp_err_to_name(err), r.created, bar ? (int) lv_obj_get_index(bar) : -1, pct,
+                                                 rep.nodes, g_up.nodes);
+    else passed();
+    a_shown_subtree_patches(bar);
+}
+
+static void a_shown_subtree_patches(lv_obj_t *bar)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    render_t r = patch_state(S_SHOWN_42, &rep, &err);
+    const char *pct = by_id(g_up.scr, "pct") ? lv_label_get_text(by_id(g_up.scr, "pct")) : "(none)";
+    start("and the subtree it shows is patched like the rest");
+    if (err != ESP_OK || rebuilt(&r) || strcmp(pct, "42") || by_id(g_up.scr, "bar") != bar) broke("%s, %d built, pct \"%s\".", esp_err_to_name(err), r.created, pct);
+    else passed();
+}
+
+/* DOC_GATE's bar holding what runs on its own (a group reading `tick`), and two pages on one key: neither is kept
+ * hidden, so a hidden one runs nothing and holds no more pool than the document was admitted with. @req UI-15 @req CAP-1 */
+#define DOC_GATE_TICK \
+    "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":200,\"height\":120,\"children\":[" \
+    "{\"type\":\"box\",\"id\":\"bar\",\"width\":40,\"height\":20,\"hidden\":{\"$\":\"shown\",\"eq\":0}," \
+      "\"children\":[{\"type\":\"shapes\",\"width\":40,\"height\":20,\"children\":[" \
+      "{\"type\":\"box\",\"width\":4,\"height\":4,\"at\":{\"x\":{\"expr\":\"tick % 100\"},\"y\":50}}]}]}]}}"
+#define DOC_PAGES \
+    "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":200,\"height\":120,\"children\":[" \
+    "{\"type\":\"box\",\"id\":\"p0\",\"width\":40,\"height\":20,\"hidden\":{\"expr\":\"tab != 0\"}}," \
+    "{\"type\":\"box\",\"id\":\"p1\",\"width\":40,\"height\":20,\"hidden\":{\"expr\":\"tab != 1\"}}]}}"
+
+static void what_runs_or_a_page_is_removed_not_kept(void)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    world();
+    render_and_drop(DOC_GATE_TICK, "{\"shown\":1}", &rep);
+    render_t r = patch_state("{\"shown\":0}", &rep, &err);
+    start("a subtree that animates is removed when its `hidden` hides it, not kept");
+    if (err != ESP_OK || rebuilt(&r) || by_id(lv_screen_active(), "bar")) broke("%s, rebuilt %d, bar %s.", esp_err_to_name(err), rebuilt(&r),
+                                                                            by_id(lv_screen_active(), "bar") ? "kept" : "gone");
     else passed();
 
-    r = patch_state(S_SHOWN_42, &rep, &err);
-    const char *pct = by_id(g_up.scr, "pct") ? lv_label_get_text(by_id(g_up.scr, "pct")) : "(none)";
-    start("and the subtree it built is patched like the rest");
-    if (err != ESP_OK || rebuilt(&r) || strcmp(pct, "42") || by_id(g_up.scr, "bar") != bar) broke("%s, %d built, pct \"%s\".", esp_err_to_name(err), r.created, pct);
+    world();
+    render_and_drop(DOC_PAGES, "{\"tab\":0}", &rep);
+    patch_state("{\"tab\":1}", &rep, &err);
+    start("a page its key leaves is removed, not kept");
+    if (err != ESP_OK || by_id(lv_screen_active(), "p0") || !by_id(lv_screen_active(), "p1"))
+        broke("%s, p0 %s.", esp_err_to_name(err), by_id(lv_screen_active(), "p0") ? "kept" : "gone");
     else passed();
 }
 
@@ -809,7 +855,8 @@ int main(void)
     a_constant_rotate_takes_no_patch_entry();
     a_state_patch_needs_no_document_text();
     a_structural_state_patch_rebuilds_from_the_parsed_tree();
-    a_hidden_flip_builds_only_that_subtree();
+    a_hidden_flip_hides_only_that_subtree();
+    what_runs_or_a_page_is_removed_not_kept();
     a_patch_on_a_page_with_a_layer_does_not_rebuild();
     a_refused_structural_patch_leaves_a_reason();
     a_state_patch_over_a_foreign_screen_is_refused();

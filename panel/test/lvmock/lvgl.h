@@ -128,6 +128,7 @@ void lv_anim_set_early_apply(lv_anim_t *a, bool en);
 bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb);
 /* Nothing here ever runs, so there is never one to find: always NULL. */
 lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb);
+uint16_t lv_anim_count_running(void);
 uint32_t lv_tick_get(void);
 void lv_anim_set_delay(lv_anim_t *a, uint32_t delay);
 #define LV_ANIM_REPEAT_INFINITE 0xFFFFu
@@ -395,6 +396,7 @@ void *lv_obj_get_user_data(const lv_obj_t *o);
 void lv_obj_add_flag(lv_obj_t *o, lv_obj_flag_t f);
 void lv_obj_remove_flag(lv_obj_t *o, lv_obj_flag_t f);
 bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f);
+bool lv_obj_has_flag_any(const lv_obj_t *o, lv_obj_flag_t f);
 void lv_obj_add_state(lv_obj_t *o, lv_state_t s);
 /* The other half of the state API, which lumilang.c needs since a state change
  * may be patched into a widget that is already up rather than rebuilt: a

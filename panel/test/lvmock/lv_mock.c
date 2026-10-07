@@ -523,6 +523,7 @@ void *lv_obj_get_user_data(const lv_obj_t *o)    { return o ? o->user_data : NUL
 void lv_obj_add_flag(lv_obj_t *o, lv_obj_flag_t f)    { if (o) o->flags |= f; }
 void lv_obj_remove_flag(lv_obj_t *o, lv_obj_flag_t f) { if (o) o->flags &= ~f; }
 bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f) { return o && (o->flags & f) == f; }
+bool lv_obj_has_flag_any(const lv_obj_t *o, lv_obj_flag_t f) { return o && (o->flags & f); }
 void lv_obj_add_state(lv_obj_t *o, lv_state_t s)      { if (o) o->state |= s; }
 void lv_obj_remove_state(lv_obj_t *o, lv_state_t s)   { if (o) o->state &= ~s; }
 /* LVGL announces a state that moved; a `while` look listens (lumilang_look.inc). */
@@ -757,6 +758,7 @@ void lvmock_anim_frame(void)
     for (int k = 0; k < s_n_anims; k++) s_anims[k].cb(s_anims[k].var, 0);
 }
 lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) exec_cb; return NULL; }
+uint16_t lv_anim_count_running(void) { return (uint16_t) s_n_anims; }
 static uint32_t s_mock_tick;
 uint32_t lv_tick_get(void) { return s_mock_tick; }
 void lvmock_tick(uint32_t ms) { s_mock_tick = ms; }

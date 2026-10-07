@@ -1030,13 +1030,13 @@ static void drag_raw_frame(FILE *f)
     if (f && fwrite(s_rgb, 1, (size_t) s_w * s_h * 3, f) != (size_t) s_w * s_h * 3) bench_die(4, "short write of", "a drag frame");
 }
 
-/* --tap X,Y, --drag X,Y0,Y1,FRAMES[,SETTLE_MS] or --drag-xy X0,Y0,X1,Y1,FRAMES[,SETTLE_MS] through the indev,
- * in document px; own symbol for --toggle-collect=bench_gesture. */
+/* --tap X,Y, --drag X,Y0,Y1,FRAMES[,SETTLE_MS] or --drag-xy X0,Y0,X1,Y1,FRAMES[,SETTLE_MS[,BACK]] through the indev,
+ * in document px, BACK more frames returning to X0,Y0 before the lift; own symbol for --toggle-collect=bench_gesture. */
 static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
 {
-    int x0 = 0, y0 = 0, x1 = 0, y1 = 0, frames = 0, settle = 400, got;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0, frames = 0, settle = 400, back = 0, got;
     if (o->gesture_drag == 2)
-        got = sscanf(o->gesture, "%d,%d,%d,%d,%d,%d", &x0, &y0, &x1, &y1, &frames, &settle) - 1;
+        got = sscanf(o->gesture, "%d,%d,%d,%d,%d,%d,%d", &x0, &y0, &x1, &y1, &frames, &settle, &back) - 1;
     else {
         got = sscanf(o->gesture, o->gesture_drag ? "%d,%d,%d,%d,%d" : "%d,%d", &x0, &y0, &y1, &frames, &settle);
         x1 = x0;
@@ -1051,6 +1051,10 @@ static void __attribute__((noinline)) bench_gesture(const render_opts_t *o)
     drag_raw_frame(raw);
     for (int f = 1; f <= frames; f++) {
         drag_frame(x0 + (x1 - x0) * f / frames, y0 + (y1 - y0) * f / frames, t += FRAME_MS_BENCH);
+        drag_raw_frame(raw);
+    }
+    for (int f = 1; f <= back; f++) {
+        drag_frame(x1 + (x0 - x1) * f / back, y1 + (y0 - y1) * f / back, t += FRAME_MS_BENCH);
         drag_raw_frame(raw);
     }
     if (raw) fclose(raw);

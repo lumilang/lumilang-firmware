@@ -651,7 +651,7 @@ async function flipDuring() {
     { type: "box", id: "over", width: 20, height: 20, at: [50, 90], hidden: { expr: "vol < 50" } }] }));
   p.setState({ vol: 10 });
   const box = p.frame(1000, null, false).w.vol;
-  const there = (f) => Boolean(f.w.over);
+  const there = (f) => Boolean(f.w.over) && !f.w.over.hidden;   /* hidden again, it may stay built (#1769) */
   const up = stroke(p, box, 25, 75), down = stroke(p, box, 75, 25);
   check(!there(up[1]) && there(up[3]) && there(down[1]) && !there(down[3]) && down[4].fev.length === 0,
     `mid-drag the node shows past 50 and goes below it, before the release (${up.map(there)} / ${down.map(there)})`);
