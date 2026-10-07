@@ -802,20 +802,20 @@ static char *turned_points(int n)
     return d;
 }
 
-/* @req UI-42: a patch turns 100 shapes by one angle and leaves 100 unturned with one cos and sin at most, not 200. */
+/* @req UI-42: a patch turns 100 shapes by one angle and leaves 100 unturned with one cos and one sin at most, not 200. */
 static void a_shared_turn_is_computed_once(void)
 {
     lumilang_report_t rep;
     char *d = turned_points(200);
     world();
     render(d, "{\"k\":1}", &rep);
-    uint32_t r0 = lumilang_line_debug_rot_runs();
+    uint32_t r0 = lumilang_expr_debug_trig_runs();
     render(d, "{\"k\":2}", &rep);
-    uint32_t n = lumilang_line_debug_rot_runs() - r0;
+    uint32_t n = lumilang_expr_debug_trig_runs() - r0;
     world();
     free(d);
     start("200 shapes, half turned by 30 degrees, compute the turn's cos and sin at most once a patch");
-    if (n > 1) broke("%u computed", (unsigned) n);
+    if (n > 2) broke("%u computed", (unsigned) n);
     else passed();
 }
 

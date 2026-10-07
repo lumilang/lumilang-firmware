@@ -20,6 +20,7 @@
  *   COMMIT / CANCEL  a momentary answer on the release.
  */
 #include "gesture.h"
+#include "lumilang_imath.h"
 
 #include <stddef.h>
 
@@ -287,15 +288,7 @@ void gest_dir(const gest_t *g, int32_t *dx, int32_t *dy)
              * pure function with no libm behind it. */
             int32_t cx = g->panel.w / 2, cy = g->panel.h / 2;
             int32_t vx = cx - g->sx, vy = cy - g->sy;
-            int64_t r2 = (int64_t) vx * vx + (int64_t) vy * vy;
-            int64_t r  = 0;
-            /* isqrt by bit-halving; r2 fits comfortably in 32 bits for any
-             * panel this project can have. */
-            for (int64_t b = 1LL << 30; b; b >>= 2) {
-                int64_t t = r + b;
-                r >>= 1;
-                if (r2 >= t) { r2 -= t; r += b; }
-            }
+            int64_t r = lumim_isqrt((uint32_t) ((int64_t) vx * vx + (int64_t) vy * vy));   /* < 2^32 on any panel here */
             if (r > 0) {
                 ox = (int32_t) ((int64_t) vx * 1000 / r);
                 oy = (int32_t) ((int64_t) vy * 1000 / r);
