@@ -28,7 +28,3 @@
 # symbol a target does not have is a configuration that looks applied and is
 # not.
 # CONFIG_SPI_FLASH_SUPPORT_MXIC_OPI_CHIP is not set
-
-# @req HW-31. An RGB panel whose DMA misses PSRAM once (a flash write, Wi-Fi start) shifts for good
-# (4848S040: ~100 px right on glass); restarting the GDMA every VSYNC puts it back within a frame.
-CONFIG_LCD_RGB_RESTART_IN_VSYNC=y

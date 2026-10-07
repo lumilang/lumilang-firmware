@@ -4,11 +4,12 @@
  * of Arduino_GFX's st7701_type9_init_operations, and the bit stream the
  * 3-wire bus carries decoded back into commands and parameters.
  *
- *   cc -Wall -Wextra -Werror -o test_st7701 test_st7701.c ../main/panel_st7701.c -I../main
+ *   cc -Wall -Wextra -Werror -o test_st7701 test_st7701.c ../main/panel_st7701.c -I../main -I../../plugin/host/shim
  */
 #include <stdio.h>
 #include <string.h>
 
+#include "panel.h"
 #include "panel_st7701.h"
 
 static int fails;
@@ -115,6 +116,12 @@ int main(void)
           && !panel_st7701_wants("ST7262") && !panel_st7701_wants(NULL),
           "ST7701 and ST7701S want the init, a TCON does not");
 
+    /* @req HW-31. The bounce-buffer bound panel_display.c applies. */
+    CHECK(panel_rgb_bb_lines(4, 480, 480, 100000) == 4, "four lines fit beside the reserve");
+    CHECK(panel_rgb_bb_lines(7, 480, 480, 100000) == 6, "a non-divisor drops to one (480 %% 7)");
+    CHECK(panel_rgb_bb_lines(40, 800, 480, 1UL << 20) == 16, "at most 16 lines");
+    CHECK(panel_rgb_bb_lines(4, 480, 480, 40000) == 3 && panel_rgb_bb_lines(4, 480, 480, 30000) == 0,
+          "and never into the 32 KB reserve");
     printf("st7701: %d ops, %d words, %s\n", PANEL_ST7701_INIT_N, s_nw,
            fails ? "FAILED" : "ok");
     return fails ? 1 : 0;

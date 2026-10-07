@@ -157,6 +157,8 @@ static void load_scan_timing(nvs_handle_t h, panel_config_t *out)
     get_i32(h, "ics", &out->init_spi[0], -1);        /* @req HW-31 */
     get_i32(h, "isck", &out->init_spi[1], -1);
     get_i32(h, "isda", &out->init_spi[2], -1);
+    out->rgb.restart_vsync = get_bool(h, "rrst");
+    get_i32(h, "rbb", &out->rgb.bb_lines, 0);
 }
 
 /* A bus with no controller holding the frame: the host restates it every frame. */
@@ -352,6 +354,8 @@ esp_err_t panel_config_store(const panel_config_t *c)
     put_i32(h, "ics", c->init_spi[0]);
     put_i32(h, "isck", c->init_spi[1]);
     put_i32(h, "isda", c->init_spi[2]);
+    put_bool(h, "rrst", c->rgb.restart_vsync);
+    put_i32(h, "rbb", c->rgb.bb_lines);
 
     err = nvs_commit(h);
     nvs_close(h);

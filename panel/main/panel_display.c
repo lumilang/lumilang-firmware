@@ -998,6 +998,17 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
  * is sent nothing; an ST7701 scans nothing until its 3-wire init arrives, so
  * that goes first (@req HW-31). The whole-panel frame buffer needs PSRAM. */
 #if SOC_LCD_RGB_SUPPORTED
+/* @req HW-31. Only flags a restart the driver does later in this same VSYNC interrupt;
+ * that ISR is not IRAM-safe, so it never runs while the cache is off. */
+static IRAM_ATTR bool rgb_restart_on_vsync(esp_lcd_panel_handle_t panel,
+                                           const esp_lcd_rgb_panel_event_data_t *e, void *ctx)
+{
+    (void) e;
+    (void) ctx;
+    esp_lcd_rgb_panel_restart(panel);
+    return false;
+}
+
 static esp_err_t start_rgb(const panel_config_t *c)
 {
     size_t fb = (size_t) c->width * c->height * 2;
@@ -1046,6 +1057,9 @@ static esp_err_t start_rgb(const panel_config_t *c)
         .pclk_gpio_num = c->sig[3],
         .disp_gpio_num = -1,
         .flags = { .fb_in_psram = 1 },
+        .bounce_buffer_size_px = (size_t) c->width *
+            panel_rgb_bb_lines(c->rgb.bb_lines, c->width, c->height,
+                               heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
     };
     for (int i = 0; i < 16; i++) {
         cfg.data_gpio_nums[i] = c->data[i];
@@ -1058,6 +1072,12 @@ static esp_err_t start_rgb(const panel_config_t *c)
         s_panel = NULL;
         return err;
     }
+    if (c->rgb.restart_vsync) {
+        esp_lcd_rgb_panel_event_callbacks_t cbs = {.on_vsync = rgb_restart_on_vsync};
+        ESP_ERROR_CHECK(esp_lcd_rgb_panel_register_event_callbacks(s_panel, &cbs, NULL));
+    }
+    ESP_LOGI(TAG, "rgb dma: bounce %u px, restart every vsync %s",
+             (unsigned) cfg.bounce_buffer_size_px, c->rgb.restart_vsync ? "on" : "off");
     ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
     ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
     ESP_LOGI(TAG, "rgb panel scanning: %dx%d at %d Hz, de %d vsync %d hsync %d "

@@ -216,10 +216,6 @@
    26,
    82
   ],
-  "panel/main/panel_setup.c::cmd_setup": [
-   27,
-   177
-  ],
   "panel/main/ui_settings.c::build": [
    24,
    479
@@ -658,7 +654,7 @@
   ],
   "tools/pageharness.js::loadPage": [
    7,
-   157
+   154
   ],
   "tools/reqsplit.py::cmd_apply": [
    22,
@@ -749,6 +745,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 12354,
+ "measured": 12456,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

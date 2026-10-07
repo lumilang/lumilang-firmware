@@ -269,6 +269,7 @@ static const setup_field_t FIELDS[] = {
     FLD("wmm", F_INT, width_mm, 1), FLD("hmm", F_INT, height_mm, 1),   /* @req HW-11 */
     FLD("dmm", F_INT, diagonal_mm, 1), FLD("shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
     FLD("rgb", F_RGB, rgb, 8),           /* pclk_hz,hpw,hbp,hfp,vpw,vbp,vfp,flags */
+    FLD("rgbrst", F_BOOL, rgb.restart_vsync, 1), FLD("bb", F_INT, rgb.bb_lines, 1),   /* @req HW-31: RGB DMA guards */
     FLD("ispi", F_LIST, init_spi, 3),    /* @req HW-31: cs,sck,sda of the 3-wire init bus */
 };
 #define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))
@@ -306,7 +307,8 @@ static bool rgb_of(char *v, panel_rgb_timing_t *t)
         return false;
     }
     *t = (panel_rgb_timing_t) {r[0], r[1], r[2], r[3], r[4], r[5], r[6],
-                               (r[7] & 1) != 0, (r[7] & 2) != 0, (r[7] & 4) != 0, (r[7] & 8) != 0};
+                               (r[7] & 1) != 0, (r[7] & 2) != 0, (r[7] & 4) != 0, (r[7] & 8) != 0,
+                               t->restart_vsync, t->bb_lines};   /* the guards keep their place in the line */
     return true;
 }
 
