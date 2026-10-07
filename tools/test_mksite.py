@@ -587,6 +587,19 @@ def test_the_board_file_setup_line_is_the_fallback():
     check("the physics match", f["dmm"] == re.search(r"diagonal_mm = (\d+);", fb).group(1))
 
 
+def test_an_epaper_line_carries_busy():
+    """WEB-24/HW-23: an SPI e-paper's line is the one the door's test stores, BUSY eighth; an SPI LCD keeps seven."""
+    b = mksite.read_board(ROOT / "boards" / "trmnl-og-75.yml")
+    door = (ROOT / "panel" / "test" / "test_setup_door.c").read_text()
+    at = door.index('"setup id=trmnl-og-75')
+    want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
+    check("the TRMNL line is the one the door's test stores",
+          "setup " + (mksite.board_setup(b, unverified_ok=True) or "") == want, want)
+    lcd = {"panel": {"interface": "spi", "unverified": False, "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5},
+           "mcu": {"unverified": False}, "id": "x"}
+    check("an SPI LCD's line keeps seven pins", "sig=1,2,-1,3,4,5,-1 " in mksite.board_setup(lcd))
+
+
 def test_the_picker_preselects_what_the_firmware_parses():
     """WEB-24/HW-31: the 4848S040's line is the one panel/test/test_setup_door.c
     feeds the door, and its pick manifest names only its chip's build."""
@@ -617,6 +630,7 @@ def test_the_picker_preselects_what_the_firmware_parses():
 
 def main():
     for fn in (test_the_picker_preselects_what_the_firmware_parses,
+               test_an_epaper_line_carries_busy,
                test_partition_table_matches_the_layout,
                test_dev_channel_gets_its_own_manifest,
                test_each_key_gets_its_own_image,

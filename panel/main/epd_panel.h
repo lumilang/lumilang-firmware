@@ -1,15 +1,18 @@
-/* @req HW-23. The SSD1683 black/white e-paper as an esp_lcd panel; epd_panel.c says how. */
+/* @req HW-23. A black/white SPI e-paper (SSD1683 or UC8179) as an esp_lcd panel; epd_panel.c says how. */
 #pragma once
 
 #include "esp_err.h"
 #include "esp_lcd_types.h"
 
+typedef enum { EPD_SSD1683, EPD_UC8179 } epd_controller_t;
+
 typedef struct {
+    epd_controller_t controller;
     int rst, busy;      /* GPIOs; rst -1 when not wired, busy required */
     int width, height;  /* width a multiple of 8 */
 } epd_panel_config_t;
 
-/* Called from the esp_timer task once a refresh has settled (BUSY low) or the BUSY cap ran out. */
+/* Called from the esp_timer task once a refresh has settled (BUSY idle) or the BUSY cap ran out. */
 typedef void (*epd_done_cb_t)(void *ctx);
 
 esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *cfg, esp_lcd_panel_handle_t *out);

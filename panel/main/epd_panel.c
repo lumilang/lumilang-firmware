@@ -1,5 +1,6 @@
-/* @req HW-23. The SSD1683 e-paper as an esp_lcd panel: epd_ssd1683.h's command stream over the SPI io, the
- * refresh's end read off BUSY by a 20 ms poll (no edge interrupt to latch stale), capped if BUSY never falls. */
+/* @req HW-23. An SSD1683 or UC8179 e-paper as an esp_lcd panel: epd_ssd1683.h's or epd_uc8179.h's command stream
+ * over the SPI io, the refresh's end read off BUSY by a 20 ms poll (no edge interrupt to latch stale), capped if
+ * BUSY never clears. SSD1683 holds BUSY high while working, UC8179 holds BUSY_N low. */
 #include "epd_panel.h"
 
 #include <stdlib.h>
@@ -17,10 +18,11 @@
 #include "freertos/task.h"
 
 #include "epd_ssd1683.h"
+#include "epd_uc8179.h"
 
 static const char *TAG = "epd";
 
-/* SSD1683 settles a full refresh in ~1-4 s depending on temperature; past this BUSY is not coming back. */
+/* SSD1683 settles a full refresh in ~1-4 s, GDEY075T7 in ~3.5 s at 25 C (its spec); past this BUSY is stuck. */
 #define EPD_BUSY_CAP_MS 10000
 #define EPD_CHUNK 1024
 #define EPD_POLL_MS 20
@@ -29,7 +31,11 @@ typedef struct {
     esp_lcd_panel_t base;
     esp_lcd_panel_io_handle_t io;
     int rst, busy;
+    int busy_level;   /* the BUSY level that means working */
+    bool uc;          /* UC8179, else SSD1683 */
+    bool resting;     /* UC8179: a refresh is out, POF follows it */
     epd_ssd1683_t seq;
+    epd_uc8179_t ucs;
     uint8_t *shown;   /* PSRAM copy of the glass, for the partial refresh's old-image RAM; NULL = always full */
     uint8_t *bounce;  /* internal, DMA-capable: what a PSRAM source goes to the wire through */
     bool asleep;
@@ -39,15 +45,24 @@ typedef struct {
     void *done_ctx;
 } epd_t;
 
+static void wait_idle(epd_t *e);
+
 /* tx_param is synchronous, so the bounce buffer is free again on return; -1 continues the data phase. */
 static void epd_send(void *ctx, int cmd, const uint8_t *d, size_t n)
 {
     epd_t *e = ctx;
+    if (cmd == EPD_UC_WAIT) {
+        vTaskDelay(pdMS_TO_TICKS(1));   /* BUSY_N may not have fallen yet */
+        wait_idle(e);
+        return;
+    }
     if (n <= 16 || !d) {
         ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_io_tx_param(e->io, cmd, d, n));
         return;
     }
-    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_io_tx_param(e->io, cmd, NULL, 0));
+    if (cmd >= 0) {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_io_tx_param(e->io, cmd, NULL, 0));
+    }
     for (size_t off = 0; off < n; off += EPD_CHUNK) {
         size_t k = n - off < EPD_CHUNK ? n - off : EPD_CHUNK;
         const uint8_t *src = d + off;
@@ -59,18 +74,27 @@ static void epd_send(void *ctx, int cmd, const uint8_t *d, size_t n)
     }
 }
 
+static bool is_busy(const epd_t *e)
+{
+    return gpio_get_level(e->busy) == e->busy_level;
+}
+
 static void poll_busy(void *arg)
 {
     epd_t *e = arg;
-    bool busy = gpio_get_level(e->busy);
+    bool busy = is_busy(e);
     if (busy && --e->polls > 0) {
         return;
     }
     if (busy) {
-        ESP_LOGW(TAG, "BUSY still high %d ms after a refresh - handing the frame back anyway", EPD_BUSY_CAP_MS);
+        ESP_LOGW(TAG, "BUSY still set %d ms after a refresh - handing the frame back anyway", EPD_BUSY_CAP_MS);
     }
     e->polls = 0;
     esp_timer_stop(e->poll);
+    if (e->resting) {
+        e->resting = false;
+        epd_uc8179_rest(&e->ucs);   /* no wait: the next frame waits for idle first */
+    }
     if (e->done) {
         e->done(e->done_ctx);
     }
@@ -78,7 +102,7 @@ static void poll_busy(void *arg)
 
 static void wait_idle(epd_t *e)
 {
-    for (int ms = 0; gpio_get_level(e->busy) && ms < EPD_BUSY_CAP_MS; ms += 5) {
+    for (int ms = 0; is_busy(e) && ms < EPD_BUSY_CAP_MS; ms += 5) {
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 }
@@ -99,6 +123,11 @@ static esp_err_t epd_reset(esp_lcd_panel_t *p)
 static esp_err_t epd_init(esp_lcd_panel_t *p)
 {
     epd_t *e = __containerof(p, epd_t, base);
+    if (e->uc) {
+        epd_uc8179_init(&e->ucs);   /* no soft reset command: the hardware reset before this one is it */
+        e->asleep = false;
+        return ESP_OK;
+    }
     epd_ssd1683_swreset(&e->seq);
     vTaskDelay(pdMS_TO_TICKS(10));   /* BUSY may not have risen yet */
     wait_idle(e);
@@ -110,8 +139,9 @@ static esp_err_t epd_init(esp_lcd_panel_t *p)
 static esp_err_t epd_draw(esp_lcd_panel_t *p, int x0, int y0, int x1, int y1, const void *px)
 {
     epd_t *e = __containerof(p, epd_t, base);
-    if (x0 || y0 || x1 != e->seq.width || y1 != e->seq.height) {
-        ESP_LOGE(TAG, "only whole %dx%d frames, not %d,%d-%d,%d", e->seq.width, e->seq.height, x0, y0, x1, y1);
+    int w = e->uc ? e->ucs.width : e->seq.width, h = e->uc ? e->ucs.height : e->seq.height;
+    if (x0 || y0 || x1 != w || y1 != h) {
+        ESP_LOGE(TAG, "only whole %dx%d frames, not %d,%d-%d,%d", w, h, x0, y0, x1, y1);
         if (e->done) {
             e->done(e->done_ctx);   /* refused, but never left pending: LVGL would wait forever */
         }
@@ -122,11 +152,16 @@ static esp_err_t epd_draw(esp_lcd_panel_t *p, int x0, int y0, int x1, int y1, co
         epd_init(p);
     }
     wait_idle(e);
-    bool full = epd_ssd1683_frame(&e->seq, px, e->shown);
-    if (e->shown) {
-        memcpy(e->shown, px, (size_t) e->seq.width / 8 * e->seq.height);
+    bool full;
+    if (e->uc) {
+        e->resting = epd_uc8179_frame(&e->ucs, px, e->shown, &full);
+    } else {
+        full = epd_ssd1683_frame(&e->seq, px, e->shown);
     }
-    ESP_LOGD(TAG, "%s refresh", full ? "full" : "partial");
+    if (e->shown) {
+        memcpy(e->shown, px, (size_t) w / 8 * h);
+    }
+    ESP_LOGD(TAG, "%s refresh", e->uc && !e->resting ? "no" : full ? "full" : "partial");
     e->polls = EPD_BUSY_CAP_MS / EPD_POLL_MS;
     esp_timer_stop(e->poll);
     return esp_timer_start_periodic(e->poll, EPD_POLL_MS * 1000);
@@ -135,7 +170,12 @@ static esp_err_t epd_draw(esp_lcd_panel_t *p, int x0, int y0, int x1, int y1, co
 static esp_err_t epd_on_off(esp_lcd_panel_t *p, bool on)
 {
     epd_t *e = __containerof(p, epd_t, base);
-    if (!on && !e->asleep) {
+    if (!on && !e->asleep && e->uc) {
+        wait_idle(e);
+        e->resting = false;   /* the sleep's own POF replaces the pending rest */
+        epd_uc8179_sleep(&e->ucs);
+        e->asleep = true;
+    } else if (!on && !e->asleep) {
         wait_idle(e);
         epd_ssd1683_power_off(&e->seq);
         vTaskDelay(pdMS_TO_TICKS(10));
@@ -177,7 +217,10 @@ esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *
     e->io = io;
     e->rst = cfg->rst;
     e->busy = cfg->busy;
+    e->uc = cfg->controller == EPD_UC8179;
+    e->busy_level = e->uc ? 0 : 1;
     e->seq = (epd_ssd1683_t) {.send = epd_send, .ctx = e, .width = cfg->width, .height = cfg->height, .partials = -1};
+    e->ucs = (epd_uc8179_t) {.send = epd_send, .ctx = e, .width = cfg->width, .height = cfg->height, .partials = -1};
     e->bounce = heap_caps_malloc(EPD_CHUNK, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     e->shown = heap_caps_malloc((size_t) cfg->width / 8 * cfg->height, MALLOC_CAP_SPIRAM);
     if (!e->shown) {
@@ -190,8 +233,9 @@ esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *
         err = gpio_config(&o);
     }
     if (err == ESP_OK) {
+        /* Pulled to the idle level, so an unpowered or absent panel reads idle and the cap never runs. */
         gpio_config_t b = {.pin_bit_mask = 1ULL << e->busy, .mode = GPIO_MODE_INPUT,
-                           .pull_down_en = GPIO_PULLDOWN_ENABLE};
+                           .pull_down_en = !e->uc, .pull_up_en = e->uc};
         err = gpio_config(&b);
     }
     if (err != ESP_OK) {

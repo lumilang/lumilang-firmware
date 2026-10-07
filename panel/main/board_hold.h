@@ -6,5 +6,6 @@ typedef struct { const char *board; int gpio; int level; const char *why; } boar
 static const board_hold_t BOARD_HOLDS[] = {
     {"nm-epd-420", 47, 0, "lora_power"},
     {"nm-epd-420", 41, 0, "amp_off"},
+    {"trmnl-og-75", 43, 1, "panel_power"},
     {0, -1, 0, 0},
 };

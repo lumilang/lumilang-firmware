@@ -1,12 +1,13 @@
-/* What the nm-epd-420 flush puts on the wire, rendered by real LVGL into a buffer sized and read
+/* What the nm-epd-420 and trmnl-og-75 flushes put on the wire, rendered by real LVGL into a buffer sized and read
  * through panel/main/epd_frame.h exactly as panel_display.c's flush_epd() does, then sent through
- * panel/main/epd_ssd1683.h's command stream as epd_panel.c sends it. @req HW-23 */
+ * panel/main/epd_ssd1683.h's or epd_uc8179.h's command stream as epd_panel.c sends it. @req HW-23 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "epd_frame.h"
 #include "epd_ssd1683.h"
+#include "epd_uc8179.h"
 
 #define W 400 /* boards/nm-epd-420.yml */
 #define H 300
@@ -108,6 +109,197 @@ static void check_stream(const uint8_t *frame)
            "a partial refresh sends what the glass shows to 0x26, then the new frame, mode 2");
 }
 
+/* --- trmnl-og-75: UC8179, 800x480 (boards/trmnl-og-75.yml), through panel/main/epd_uc8179.h --- */
+#define UW 800
+#define UH 480
+#define USTRIDE (UW / 8)
+
+static uint8_t uwire[USTRIDE * UH];
+static int uflushes;
+
+/* Each command with every data byte sent for it, continuations (-1) appended, as the bus carries them. */
+static struct { int cmd; uint8_t *d; size_t n; } ulog[LOG_MAX];
+static int ulogged;
+
+static void ucapture(void *ctx, int cmd, const uint8_t *d, size_t n)
+{
+    (void) ctx;
+    if (cmd < 0 && ulogged) {
+        ulog[ulogged - 1].d = realloc(ulog[ulogged - 1].d, ulog[ulogged - 1].n + n);
+        memcpy(ulog[ulogged - 1].d + ulog[ulogged - 1].n, d, n);
+        ulog[ulogged - 1].n += n;
+    } else if (cmd >= 0 && ulogged < LOG_MAX) {
+        ulog[ulogged].cmd = cmd;
+        ulog[ulogged].n = n;
+        ulog[ulogged].d = n ? malloc(n) : NULL;
+        if (n)
+            memcpy(ulog[ulogged].d, d, n);
+        ulogged++;
+    }
+}
+
+static void uclear(void)
+{
+    while (ulogged)
+        free(ulog[--ulogged].d);
+}
+
+static int uat(int cmd)
+{
+    for (int i = 0; i < ulogged; i++)
+        if (ulog[i].cmd == cmd)
+            return i;
+    return -1;
+}
+
+static int usent(int cmd, size_t n, const uint8_t *want)
+{
+    int i = uat(cmd);
+    return i >= 0 && ulog[i].n == n && !memcmp(ulog[i].d, want, n);
+}
+
+/* Rows y0..y1 of byte columns bx0..bx1 of `px`: the plane the controller should have received at log entry i. */
+static int plane_is(int i, const uint8_t *px, int bx0, int bx1, int y0, int y1)
+{
+    size_t n = (size_t) (bx1 - bx0 + 1);
+    if (i < 0 || ulog[i].n != n * (size_t) (y1 - y0 + 1))
+        return 0;
+    for (int y = y0; y <= y1; y++)
+        if (memcmp(ulog[i].d + (size_t) (y - y0) * n, px + (size_t) y * USTRIDE + bx0, n))
+            return 0;
+    return 1;
+}
+
+static void uflush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    uflushes++;
+    expect(a->x1 == 0 && a->y1 == 0 && a->x2 == UW - 1 && a->y2 == UH - 1, "the 800x480 flush is the whole screen");
+    memcpy(uwire, epd_frame_pixels(px), sizeof uwire);
+    lv_display_flush_ready(d);
+}
+
+static void uc_diff(void)
+{
+    static uint8_t a[USTRIDE * UH], b[USTRIDE * UH];
+    epd_uc_win_t w;
+    memset(a, 0xff, sizeof a);
+    memcpy(b, a, sizeof b);
+    expect(!epd_uc8179_diff(a, b, UW, UH, &w), "two equal frames have no window");
+    b[0] = 0x7f;
+    b[sizeof b - 1] = 0xfe;
+    expect(epd_uc8179_diff(a, b, UW, UH, &w) && w.bx0 == 0 && w.bx1 == USTRIDE - 1 && w.y0 == 0 && w.y1 == UH - 1,
+           "opposite corners make the whole screen the window");
+    memcpy(b, a, sizeof b);
+    b[200 * USTRIDE + 37] = 0x00;
+    expect(epd_uc8179_diff(a, b, UW, UH, &w) && w.bx0 == 37 && w.bx1 == 37 && w.y0 == 200 && w.y1 == 200,
+           "one changed byte is a one-byte window");
+}
+
+static void uc_init(epd_uc8179_t *e)
+{
+    epd_uc8179_init(e);
+    expect(usent(UC_PWR, 4, (const uint8_t[]) {0x07, 0x07, 0x3f, 0x3f}), "PWR: internal supplies, 20 V gates, 15 V sources");
+    expect(usent(UC_PSR, 1, (const uint8_t[]) {0x1f}), "PSR: LUT from OTP, black/white KW mode, booster on");
+    expect(usent(UC_TRES, 4, (const uint8_t[]) {0x03, 0x20, 0x01, 0xe0}), "TRES: 800 sources by 480 gates");
+    expect(usent(UC_CDI, 2, (const uint8_t[]) {0x21, 0x07}), "CDI: DDX=01 so a 1 bit is white, white border");
+    expect(uat(UC_PON) < 0 && uat(UC_DRF) < 0, "init neither powers the drivers nor refreshes");
+    uclear();
+}
+
+static void uc_full(epd_uc8179_t *e, const uint8_t *first)
+{
+    bool full = false;
+    expect(epd_uc8179_frame(e, first, NULL, &full) && full, "the first frame after init is a full refresh");
+    int pon = uat(UC_PON), d1 = uat(UC_DTM1), d2 = uat(UC_DTM2);
+    expect(usent(UC_CCSET, 1, (const uint8_t[]) {0x00}) && uat(UC_CCSET) < pon,
+           "a full refresh uses the sensed temperature, set before PON senses it");
+    expect(pon >= 0 && uat(EPD_UC_WAIT) == pon + 1 && d1 > pon, "PON, then wait for BUSY_N, then data");
+    expect(plane_is(d1, first, 0, USTRIDE - 1, 0, UH - 1) && plane_is(d2, first, 0, USTRIDE - 1, 0, UH - 1),
+           "OLD and NEW each get the LVGL frame: 48000 bytes, palette skipped");
+    expect(uat(UC_PTIN) < 0 && ulog[ulogged - 1].cmd == UC_DRF, "no partial window; DRF is the last command");
+    uclear();
+    epd_uc8179_rest(e);
+    expect(ulogged == 1 && ulog[0].cmd == UC_POF, "after a full refresh: power off, nothing else");
+    uclear();
+    expect(!epd_uc8179_frame(e, first, first, &full) && ulogged == 0, "an unchanged frame sends nothing");
+}
+
+/* `second` is `first` with the 16x10 box at 400,100 moved to 403,100: bytes 50..52 of rows 100..109 differ. */
+static void uc_partial(epd_uc8179_t *e, const uint8_t *first, const uint8_t *second)
+{
+    bool full = true;
+    expect(epd_uc8179_frame(e, second, first, &full) && !full, "a moved box is a partial refresh");
+    int ts = uat(UC_TSSET), ptin = uat(UC_PTIN);
+    expect(usent(UC_CCSET, 1, (const uint8_t[]) {0x02}) && usent(UC_TSSET, 1, (const uint8_t[]) {0x6e})
+               && uat(UC_CCSET) < ts && ts < uat(UC_PON),
+           "a partial forces temperature 110 before PON, picking the OTP's partial waveform");
+    expect(ptin > uat(UC_PON) && uat(UC_PTL) > ptin, "PTIN, then the window");
+    expect(usent(UC_PTL, 9, (const uint8_t[]) {0x01, 0x90, 0x01, 0xa7, 0x00, 100, 0x00, 109, 0x01}),
+           "PTL: x 400..423 on 8-pixel banks, rows 100..109, gates scan all");
+    expect(plane_is(uat(UC_DTM1), first, 50, 52, 100, 109), "OLD is what the glass shows, window only");
+    expect(plane_is(uat(UC_DTM2), second, 50, 52, 100, 109), "NEW is the new frame, window only");
+    uclear();
+    epd_uc8179_rest(e);
+    expect(ulogged == 2 && ulog[0].cmd == UC_PTOUT && ulog[1].cmd == UC_POF, "after a partial: PTOUT, then POF");
+    uclear();
+}
+
+static void uc_cadence(epd_uc8179_t *e, const uint8_t *first, const uint8_t *second)
+{
+    int partials = 1, fulls = 0;
+    bool full;
+    for (int i = 0; i < EPD_UC_PARTIALS_PER_FULL; i++) {
+        epd_uc8179_frame(e, i & 1 ? second : first, i & 1 ? first : second, &full);
+        fulls += full;
+        partials += !full;
+        uclear();
+    }
+    expect(partials == EPD_UC_PARTIALS_PER_FULL && fulls == 1, "ten partial refreshes, then a full one");
+    epd_uc8179_sleep(e);
+    expect(ulogged == 3 && ulog[0].cmd == UC_POF && ulog[1].cmd == EPD_UC_WAIT
+               && usent(UC_DSLP, 1, (const uint8_t[]) {0xa5}) && e->partials < 0,
+           "deep sleep: POF, wait, DSLP with its A5 check code; the next frame is full");
+    uclear();
+}
+
+static void check_uc8179(void)
+{
+    static uint8_t first[USTRIDE * UH], second[USTRIDE * UH];
+    lv_display_t *d = lv_display_create(UW, UH);
+    size_t bytes = epd_frame_bytes(UW, UH);
+    expect(bytes == sizeof uwire + 8, "the 800x480 draw buffer is 48000 bytes behind I1's 8-byte palette");
+    uint8_t *buf = aligned_alloc(4, (bytes + 3) & ~(size_t) 3);
+    epd_frame_attach(d, buf, bytes);
+    lv_display_set_flush_cb(d, uflush);
+    lv_display_set_default(d);
+    lv_obj_t *scr = lv_screen_active();
+    lv_obj_set_style_bg_color(scr, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    lv_obj_t *box = lv_obj_create(scr);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_style_bg_color(box, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_pos(box, 400, 100);
+    lv_obj_set_size(box, 16, 10);
+    lv_obj_clean(lv_layer_top());
+    lv_obj_clean(lv_layer_sys());
+    lv_refr_now(d);
+    memcpy(first, uwire, sizeof first);
+    expect(uflushes == 1 && first[0] == 0xff && first[100 * USTRIDE + 50] == 0x00 && first[100 * USTRIDE + 52] == 0xff,
+           "a 16-pixel box at x 400 is bytes 50 and 51 of its row, the rest white");
+    lv_obj_set_pos(box, 403, 100);
+    lv_refr_now(d);
+    memcpy(second, uwire, sizeof second);
+
+    uc_diff();
+    epd_uc8179_t e = {.send = ucapture, .width = UW, .height = UH, .partials = -1};
+    uc_init(&e);
+    uc_full(&e, first);
+    uc_partial(&e, first, second);
+    uc_cadence(&e, first, second);
+    free(buf);
+}
+
 int main(void)
 {
     lv_init();
@@ -140,6 +332,7 @@ int main(void)
     expect(odd == sizeof wire - 1, "every other byte is white: no palette bytes, no shift");
 
     check_stream(epd_frame_pixels(buf));
+    check_uc8179();
     free(buf);
     printf("%s\n", failures ? "FAIL" : "ok    test_epd_frame");
     return failures != 0;

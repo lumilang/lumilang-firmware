@@ -332,7 +332,7 @@ static void cmd_setup(char *args)
     int nispi = int_list(field(work, "ispi"), c.init_spi, 3, -1);
 
     strlcpy(work, args, sizeof(work));
-    int nsig = int_list(field(work, "sig"), c.sig, 7, -1);
+    int nsig = int_list(field(work, "sig"), c.sig, 8, -1);   /* @req WEB-24: SPI's eighth is the e-paper BUSY */
     strlcpy(work, args, sizeof(work));
     int_list(field(work, "data"), c.data, 16, -1);
 

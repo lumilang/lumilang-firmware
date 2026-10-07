@@ -453,10 +453,10 @@ static bool s_flush_async;
 /* @req HW-23. Set once by start_panel_driver(); every other site reads this, never re-derives it. */
 static bool s_is_epd;
 
-/* @req HW-23. The one e-paper controller epd_panel.c drives (boards/nm-epd-420.yml). */
+/* @req HW-23. The e-paper controllers epd_panel.c drives (boards/nm-epd-420.yml, boards/trmnl-og-75.yml). */
 static bool controller_is_epd(const panel_config_t *c)
 {
-    return c->bus == PANEL_BUS_SPI && strstr(c->controller, "SSD1683");
+    return c->bus == PANEL_BUS_SPI && (strstr(c->controller, "SSD1683") || strstr(c->controller, "UC8179"));
 }
 
 bool panel_display_is_epd(void)
@@ -984,7 +984,7 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
     esp_lcd_panel_io_spi_config_t iocfg = {
         .dc_gpio_num = c->sig[4],
         .cs_gpio_num = c->sig[3],
-        .pclk_hz = (controller_is_epd(c) ? 10 : 40) * 1000 * 1000,   /* SSD1683 writes to 20 MHz */
+        .pclk_hz = (controller_is_epd(c) ? 10 : 40) * 1000 * 1000,   /* SSD1683 writes to 20 MHz, UC8179 to 10 */
         .lcd_cmd_bits = 8,
         .lcd_param_bits = 8,
         .spi_mode = 0,
@@ -1146,7 +1146,7 @@ static esp_err_t start_dsi(const panel_config_t *c)
 #endif
 
 /* @req HW-23. Split out of panel_display_start(): a board's driver
- * (the SSD1683 e-paper vs the ili9341/9488 pair) is one self-contained
+ * (the SSD1683/UC8179 e-papers vs the ili9341/9488 pair) is one self-contained
  * decision, not inline weight in the function that also owns buffers and
  * callbacks. Sets s_is_epd (file-static, read by all three). */
 static void start_panel_driver(const panel_config_t *c,
@@ -1154,7 +1154,8 @@ static void start_panel_driver(const panel_config_t *c,
 {
     s_is_epd = controller_is_epd(c);
     if (s_is_epd) {
-        epd_panel_config_t epd = {.rst = c->sig[5], .busy = c->sig[panel_busy_slot(c->bus)],
+        epd_panel_config_t epd = {.controller = strstr(c->controller, "UC8179") ? EPD_UC8179 : EPD_SSD1683,
+                                  .rst = c->sig[5], .busy = c->sig[panel_busy_slot(c->bus)],
                                   .width = c->width, .height = c->height};
         ESP_ERROR_CHECK(epd_panel_new(io, &epd, &s_panel));
     } else {
@@ -1366,16 +1367,18 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     void *b1 = NULL, *b2 = NULL;
     if (s_is_epd) {
         /* @req HW-23. The DMA/PSRAM sizing below is an i80 alignment problem
-         * (HW-15) this SPI panel lacks. One internal-RAM whole-frame buffer:
-         * RAM over CPU (root CLAUDE.md), nothing to amortise a second one
-         * against. FULL mode: one flush per redraw, whole screen; epd_panel.c
-         * picks a partial or a full refresh per frame. */
+         * (HW-15) this SPI panel lacks. One whole-frame buffer, PSRAM first:
+         * 800x480 is 48 KB, about all the internal heap there is, and
+         * epd_panel.c bounces it to the wire 1 KB at a time. FULL mode: one
+         * flush per redraw, whole screen; epd_panel.c picks a partial or a
+         * full refresh per frame. */
         size_t buf_bytes = epd_frame_bytes(c->width, c->height);
-        b1 = heap_caps_aligned_alloc(4, buf_bytes,
-                                     MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        b1 = heap_caps_aligned_alloc(4, buf_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (!b1) {
-            ESP_LOGE(TAG, "no internal RAM for the epaper draw buffer (%u "
-                          "bytes, %u free internal)", (unsigned) buf_bytes,
+            b1 = heap_caps_aligned_alloc(4, buf_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        }
+        if (!b1) {
+            ESP_LOGE(TAG, "no RAM for the epaper draw buffer (%u bytes, %u free internal)", (unsigned) buf_bytes,
                      (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
             return ESP_ERR_NO_MEM;
         }
