@@ -59,8 +59,11 @@ WHAT IS NOT MEASURED, said out loud so nobody reads a green run as complete:
 """
 
 import argparse
+import hashlib
 import json
+import os
 import subprocess
+import tempfile
 import sys
 from pathlib import Path
 
@@ -113,21 +116,52 @@ def measure():
             if f.endswith((".c", ".h", ".inc", ".py", ".js", ".java"))
             and not any(s in "/" + f for s in SKIP + UNPARSEABLE)]
     out = {}
+    cache, path = load_cache(lizard)
+    fresh = {}
     for rel in want:
         p = ROOT / rel
         if not p.exists():
             continue
-        for fn in lizard.analyze_file(str(p)).function_list:
+        data = p.read_bytes()
+        digest = hashlib.sha256(p.suffix.encode() + b"\0" + data).hexdigest()
+        fns = cache.get(digest)
+        if fns is None:
+            fns = [(fn.name, fn.cyclomatic_complexity, fn.length) for fn in lizard.analyze_file(str(p)).function_list]
+        fresh[digest] = fns
+        for name, ccn, length in fns:
             # Keyed by name, not by line, so that moving a function down a
             # file is not a regression. Same-named functions collapse into one
             # key, worst of each dimension separately: `over_gate` ORs the two,
             # so comparing tuples lets a long low-CCN function hide behind a
             # short high-CCN one.
-            key = "%s::%s" % (rel, fn.name)
+            key = "%s::%s" % (rel, name)
             was = out.get(key, (0, 0))
-            out[key] = (max(fn.cyclomatic_complexity, was[0]),
-                        max(fn.length, was[1]))
+            out[key] = (max(ccn, was[0]), max(length, was[1]))
+    save_cache(path, fresh)
     return out
+
+
+def load_cache(lizard):
+    """({sha256 of suffix and bytes: [(function, ccn, length)]}, its file). lizard's answer for a
+    file is a function of its bytes, its reader (the suffix) and lizard's version, which names the file."""
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    path = base / ("complexcheck-lizard-%s.json" % getattr(lizard, "version", "unknown"))
+    try:
+        return {k: [tuple(f) for f in v] for k, v in json.loads(path.read_text()).items()}, path
+    except (OSError, ValueError):
+        return {}, path
+
+
+def save_cache(path, fresh):
+    """This tree's files only, so the cache never outgrows one checkout. Best effort."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=path.parent)
+        with os.fdopen(fd, "w") as f:
+            json.dump(fresh, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
 
 
 def over_gate(ccn, length):
