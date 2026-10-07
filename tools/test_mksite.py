@@ -587,8 +587,37 @@ def test_the_board_file_setup_line_is_the_fallback():
     check("the physics match", f["dmm"] == re.search(r"diagonal_mm = (\d+);", fb).group(1))
 
 
+def test_the_picker_preselects_what_the_firmware_parses():
+    """WEB-24/HW-31: the 4848S040's line is the one panel/test/test_setup_door.c
+    feeds the door, and its pick manifest names only its chip's build."""
+    b = mksite.read_board(ROOT / "boards" / "esp32-4848s040c.yml")
+    door = (ROOT / "panel" / "test" / "test_setup_door.c").read_text()
+    want = "".join(re.findall(r'"([^"]*)"', door[door.index("LINE = "):door.index(";", door.index("LINE = "))]))
+    check("the picker's line is the one the door's test stores",
+          "setup " + (mksite.board_setup(b, unverified_ok=True) or "") == want, want)
+    check("the owner page does not offer it while unverified", mksite.board_setup(b) is None)
+    with tempfile.TemporaryDirectory() as t:
+        hidden = published(Path(t))
+        if not hidden:
+            return
+        page = (hidden / "index.html").read_text()
+        data = json.loads(re.search(r"window.FLEET = (\{.*?\});</script>", page).group(1))
+        by = {e["id"]: e for e in data["boards"]}
+        check("every board file is listed, inert ones too",
+              set(by) == {p.stem for p in (ROOT / "boards").glob("*.yml")}, sorted(by))
+        e = by.get("esp32-4848s040c", {})
+        check("the 4848S040 is preselectable and marked unverified",
+              e.get("status") == "ready" and e.get("unverified") is True, e)
+        m = json.loads((hidden / e.get("manifest", "missing")).read_text()) if e.get("manifest") else {}
+        check("its manifest holds the ESP32-S3 build only",
+              [x["chipFamily"] for x in m.get("builds", [])] == ["ESP32-S3"], m)
+        check("an inert board says why and has no manifest",
+              by["dis08070h"]["status"] == "probe" and "manifest" not in by["dis08070h"])
+
+
 def main():
-    for fn in (test_partition_table_matches_the_layout,
+    for fn in (test_the_picker_preselects_what_the_firmware_parses,
+               test_partition_table_matches_the_layout,
                test_dev_channel_gets_its_own_manifest,
                test_each_key_gets_its_own_image,
                test_panel_is_published_as_parts,

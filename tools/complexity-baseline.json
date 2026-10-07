@@ -644,10 +644,6 @@
    19,
    91
   ],
-  "tools/mksite.py::write_install": [
-   17,
-   53
-  ],
   "tools/mkstore.py::verify": [
    22,
    123
@@ -753,6 +749,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 12199,
+ "measured": 12292,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

@@ -128,7 +128,7 @@ function makeDom(clock) {
         byId.set(m[1], el);
         this.children.push(el);
       }
-      for (const m of this._html.matchAll(/data-(send|copy|forget)="([^"]*)"/g)) {
+      for (const m of this._html.matchAll(/data-(send|copy|forget|pick)="([^"]*)"/g)) {
         const el = new El('button', this.doc);
         el.dataset[m[1]] = m[2];
         el.parent = this;
