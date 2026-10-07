@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""tools/patsweep.py without valgrind: callgrind parsing, folding, slopes and what it calls a finding. @req MEA-7"""
+"""tools/patsweep.py and tools/stresscorpus.py without valgrind: callgrind parsing, folding, slopes, what it calls a
+finding, the stress documents' limits and the corpus comparison. @req MEA-7"""
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import patsweep as ps  # noqa: E402
+import stresscorpus as sc  # noqa: E402
 
 
 def cg(n):
@@ -56,6 +60,35 @@ class Sweep(unittest.TestCase):
     def test_memo_drops_calls_cheaper_than_two_probes(self):
         runs = [(256, {"cheap": 6 * 1000, "dear": 5000 * 100}, {"cheap": 1000, "dear": 100}, {}, 1)]
         self.assertEqual([m["fn"] for m in ps.memo_rows(runs, 30)], ["dear"])
+
+
+def walk(v):
+    yield v
+    for c in (v.values() if isinstance(v, dict) else v if isinstance(v, list) else ()):
+        yield from walk(c)
+
+
+class Stress(unittest.TestCase):
+    def test_each_document_says_what_it_covers_and_stays_within_the_declared_limits(self):
+        for name, (_, covers) in sc.STRESS.items():
+            doc, st, patch = sc.stress_doc(name)
+            nodes = [v for v in walk(doc) if isinstance(v, dict) and "type" in v]
+            self.assertTrue(covers, name)
+            self.assertLessEqual(len(doc.get("layers", [])), 4, name)
+            self.assertTrue(all(len(v["expr"]) <= 200 for v in walk(doc) if isinstance(v, dict) and "expr" in v), name)
+            self.assertTrue(all(len(n.get("children", ())) <= (1024 if n["type"] == "shapes" else 64)
+                                and n.get("count", 0) <= 16 and len(n.get("points", ())) <= 16
+                                and (not isinstance(n.get("class"), list) or len(n["class"]) <= 8)
+                                for n in nodes), name)
+            self.assertNotEqual(st, patch, name)
+
+    def test_compare_refuses_an_event_grown_past_the_threshold(self):
+        with tempfile.TemporaryDirectory() as d:
+            res = lambda ir: {"st:a": {"events": {"build": {"ir": 1000}, "patch": {"ir": ir}}}}  # noqa: E731
+            for tag, ir in (("b", 1000), ("same", 1000), ("ok", 1009), ("bad", 1011)):
+                Path(d, tag).write_text(json.dumps(res(ir)))
+            args = lambda after: sc.main(["compare", str(Path(d, "b")), str(Path(d, after))])  # noqa: E731
+            self.assertEqual([args("same"), args("ok"), args("bad")], [0, 0, 1])
 
 
 if __name__ == "__main__":
