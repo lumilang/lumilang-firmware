@@ -3,11 +3,12 @@
  *
  * The serial door: one command per console line, one JSON line back. It takes
  * a board's configuration (`setup`, addressed by MAC so another board refuses
- * the pin map), Wi-Fi (`wifi`) and a plugin's keep (`keep`, the broker). The
- * probe image wipes NVS, so the browser holds the configuration and resends
- * it here. key=value text, not JSON: a truncated line must not parse short.
+ * the pin map, optionally with Wi-Fi), Wi-Fi (`wifi`) and a plugin's keep
+ * (`keep`, the broker). The probe image wipes NVS, so the browser holds the
+ * configuration and resends it here. key=value text, not JSON: a truncated line must not parse short.
  */
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,6 +132,14 @@ void panel_setup_announce(const panel_config_t *cfg)
 
 /* ---- parsing ------------------------------------------------------------ */
 
+static char *skip_spaces(char *s)
+{
+    while (*s == ' ') {
+        s++;
+    }
+    return s;
+}
+
 /* Returns the value for key, or NULL. The line is chopped in place: every
  * token is NUL-terminated where its space was, so a value is a pointer into
  * the line and nothing is copied twice. */
@@ -139,16 +148,9 @@ static char *field(char *line, const char *key)
     size_t klen = strlen(key);
     char *p = line;
     while (*p) {
-        while (*p == ' ') {
-            p++;
-        }
+        p = skip_spaces(p);
         char *tok = p;
-        while (*p && *p != ' ') {
-            p++;
-        }
-        if (*p) {
-            *p++ = '\0';
-        }
+        p = split(p);
         if (strncmp(tok, key, klen) == 0 && tok[klen] == '=') {
             return tok + klen + 1;
         }
@@ -156,250 +158,47 @@ static char *field(char *line, const char *key)
     return NULL;
 }
 
-static int int_field(char *line, const char *key, int dflt)
+/* field() consumes the line, so every lookup is made in a fresh copy; the value lives until the next arg(). */
+static char s_work[SETUP_LINE_MAX];
+
+static char *arg(const char *args, const char *key)
 {
-    char *v = field(line, key);
-    return v ? (int) strtol(v, NULL, 0) : dflt;
+    strlcpy(s_work, args, sizeof(s_work));
+    return field(s_work, key);
 }
 
-static bool bool_field(char *line, const char *key)
+static bool int_of(const char *s, int *out)
 {
-    char *v = field(line, key);
-    return v && (v[0] == '1' || v[0] == 't' || v[0] == 'y');
+    char *end = NULL;
+    long x = strtol(s, &end, 0);
+    *out = (int) x;
+    return end != s && !*end;
 }
 
-/* A comma-separated list of integers into a fixed array. Returns how many were
- * read; anything not supplied keeps `dflt`, so a short list is a short list
- * rather than a silently zeroed one. */
-static int int_list(char *v, int *out, int max, int dflt)
+/* Up to `max` comma-separated integers, the rest -1; how many were read, or -1 when malformed. */
+static int list_of(char *v, int *out, int max)
 {
     for (int i = 0; i < max; i++) {
-        out[i] = dflt;
+        out[i] = -1;
     }
-    if (!v) {
-        return 0;
-    }
-    int n = 0;
-    while (*v && n < max) {
-        char *end = NULL;
-        long x = strtol(v, &end, 0);
-        if (end == v) {
-            break;
+    for (int n = 0; n < max; n++) {
+        char *next = strchr(v, ',');
+        if (next) {
+            *next++ = '\0';
         }
-        out[n++] = (int) x;
-        v = end;
-        if (*v == ',') {
-            v++;
+        if (!int_of(v, &out[n])) {
+            return -1;
         }
+        if (!next) {
+            return n + 1;
+        }
+        v = next;
     }
-    return n;
+    return -1;
 }
 
-/* ---- the command ------------------------------------------------------- */
+/* ---- %XX escapes: `wifi` and `setup`'s ssid=/pass= --------------------- */
 
-/* An rgb configuration the next boot would refuse, refused here, where there
- * is somebody to tell: no timing (there is no controller holding the
- * geometry), or an ST7701 without its 3-wire init bus (@req HW-31). */
-static bool rgb_refused(const panel_config_t *c, int nispi)
-{
-    if (c->rgb.pclk_hz <= 0 || c->sig[1] < 0 || c->sig[2] < 0 || c->sig[3] < 0) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an rgb panel with no "
-             "timing\",\"pclk_hz\":%d,\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
-             "\"note\":\"an rgb panel has no controller holding its geometry - "
-             "the timing is the driver, so a configuration without one has "
-             "nothing to send\"}",
-             c->rgb.pclk_hz, c->sig[1], c->sig[2], c->sig[3]);
-        return true;
-    }
-    if (panel_st7701_wants(c->controller) && nispi < 3) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an ST7701 with no "
-             "init bus\",\"ispi\":%d,\"note\":\"this controller scans nothing "
-             "until its init arrives over 3-wire SPI - send ispi=cs,sck,sda\"}",
-             nispi);
-        return true;
-    }
-    return false;
-}
-
-static void cmd_setup(char *args)
-{
-    /* field() consumes the line, so every lookup is made against a fresh
-     * copy. 512 bytes twice on a task stack sized for it; the alternative is
-     * an index built up front, which is more code for the same answer. */
-    static char work[SETUP_LINE_MAX];
-    panel_config_t c;
-    memset(&c, 0, sizeof(c));
-
-    char mine[18];
-    panel_setup_mac(mine, sizeof(mine));
-
-    strlcpy(work, args, sizeof(work));
-    char *mac = field(work, "mac");
-    if (mac && strcasecmp(mac, mine) != 0) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"wrong board\","
-             "\"addressed_to\":\"%s\",\"i_am\":\"%s\",\"note\":\"refused. This "
-             "configuration was measured on a different board, and a pin map "
-             "belongs to the board it was measured on - writing it here would "
-             "drive sixteen pins according to a map of some other "
-             "hardware.\"}", mac, mine);
-        return;
-    }
-    if (!mac) {
-        emit("{\"t\":\"setup\",\"warn\":\"unaddressed\",\"i_am\":\"%s\","
-             "\"note\":\"no mac= field, so this cannot be checked against the "
-             "board it was measured on. Accepting it on the sender's word.\"}",
-             mine);
-    }
-
-    strlcpy(work, args, sizeof(work));
-    char *v = field(work, "id");
-    if (!v || !*v) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"no id\"}");
-        return;
-    }
-    strlcpy(c.id, v, sizeof(c.id));
-
-    strlcpy(work, args, sizeof(work));
-    v = field(work, "ctrl");
-    strlcpy(c.controller, v ? v : "unknown", sizeof(c.controller));
-
-    strlcpy(work, args, sizeof(work));
-    v = field(work, "bus");
-    c.bus = (v && strcmp(v, "spi") == 0) ? PANEL_BUS_SPI
-          : (v && strcmp(v, "rgb") == 0) ? PANEL_BUS_RGB
-          : PANEL_BUS_I80;
-
-    strlcpy(work, args, sizeof(work));
-    c.width = int_field(work, "w", 0);
-    strlcpy(work, args, sizeof(work));
-    c.height = int_field(work, "h", 0);
-    strlcpy(work, args, sizeof(work));
-    c.data_width = int_field(work, "dw", 0);
-    strlcpy(work, args, sizeof(work));
-    c.touch_sda = int_field(work, "tsda", -1);
-    strlcpy(work, args, sizeof(work));
-    c.touch_scl = int_field(work, "tscl", -1);
-    strlcpy(work, args, sizeof(work));
-    v = field(work, "tctrl");
-    strlcpy(c.touch_controller, v ? v : "", sizeof(c.touch_controller));
-
-    /* @req HW-11
-     *
-     * The panel's physics. Optional in the way every other field here is not:
-     * a configuration missing `w` is not a configuration, and one missing
-     * `wmm` is a board whose glass nobody has published a size for - which is
-     * a real state, is most boards, and is announced by panel_dpi() rather
-     * than refused here. A sender that predates these simply sends none, and
-     * lands as a board with no stated physics. An unrecognised shape is
-     * dropped rather than stored: rect is the assumption everything else
-     * already makes, and a typo that survives into NVS is a panel laying out
-     * for a shape it does not have until somebody re-probes it. */
-    strlcpy(work, args, sizeof(work));
-    c.width_mm = int_field(work, "wmm", 0);
-    strlcpy(work, args, sizeof(work));
-    c.height_mm = int_field(work, "hmm", 0);
-    strlcpy(work, args, sizeof(work));
-    c.diagonal_mm = int_field(work, "dmm", 0);
-    strlcpy(work, args, sizeof(work));
-    v = field(work, "shape");
-    if (v && (strcmp(v, "rect") == 0 || strcmp(v, "round") == 0)) {
-        strlcpy(c.shape, v, sizeof(c.shape));
-    }
-
-    /* The rgb timing, as one list for the same reason sig and data are lists:
-     * eight numbers that are meaningless apart and that must arrive together
-     * or not at all. The last is a bit set, because four flags with four
-     * field names is four more chances to carry three of them. */
-    strlcpy(work, args, sizeof(work));
-    int rgb[8] = {0};
-    int nrgb = int_list(field(work, "rgb"), rgb, 8, 0);
-    if (nrgb >= 8) {
-        c.rgb.pclk_hz = rgb[0];
-        c.rgb.hpw = rgb[1];
-        c.rgb.hbp = rgb[2];
-        c.rgb.hfp = rgb[3];
-        c.rgb.vpw = rgb[4];
-        c.rgb.vbp = rgb[5];
-        c.rgb.vfp = rgb[6];
-        c.rgb.hsync_idle_low = (rgb[7] & 1) != 0;
-        c.rgb.vsync_idle_low = (rgb[7] & 2) != 0;
-        c.rgb.de_idle_high   = (rgb[7] & 4) != 0;
-        c.rgb.pclk_neg       = (rgb[7] & 8) != 0;
-    }
-
-    /* @req HW-31. cs,sck,sda of the controller's 3-wire init bus. */
-    strlcpy(work, args, sizeof(work));
-    int nispi = int_list(field(work, "ispi"), c.init_spi, 3, -1);
-
-    strlcpy(work, args, sizeof(work));
-    int nsig = int_list(field(work, "sig"), c.sig, 8, -1);   /* @req WEB-24: SPI's eighth is the e-paper BUSY */
-    strlcpy(work, args, sizeof(work));
-    int_list(field(work, "data"), c.data, 16, -1);
-
-    strlcpy(work, args, sizeof(work));
-    c.backlight_active_low = bool_field(work, "bl_low");
-    strlcpy(work, args, sizeof(work));
-    c.swap_xy = bool_field(work, "swap_xy");
-    strlcpy(work, args, sizeof(work));
-    c.mirror_x = bool_field(work, "mirror_x");
-    strlcpy(work, args, sizeof(work));
-    c.mirror_y = bool_field(work, "mirror_y");
-    strlcpy(work, args, sizeof(work));
-    c.bgr = bool_field(work, "bgr");
-    strlcpy(work, args, sizeof(work));
-    c.swap_bytes = bool_field(work, "swap_bytes");
-    strlcpy(work, args, sizeof(work));
-    c.invert = bool_field(work, "invert");
-
-    /* The same three checks panel_config_load makes of what it reads back,
-     * made here instead, where there is somebody to tell. A configuration
-     * that fails them would be stored, read back, rejected at the next boot
-     * and replaced by the fallback - which looks like the send having worked
-     * and the probe having been wrong. */
-    /* An rgb map fills five of the seven signal slots - de, vsync, hsync,
-     * pclk, backlight - so demanding six of them would refuse every one of
-     * them. The count that matters is per bus. */
-    int need_sig = (c.bus == PANEL_BUS_RGB) ? 5 : 6;
-    if (c.width <= 0 || c.height <= 0 || nsig < need_sig || c.sig[0] < 0) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"does not describe a "
-             "panel\",\"w\":%d,\"h\":%d,\"sig0\":%d,\"nsig\":%d,\"need\":%d}",
-             c.width, c.height, c.sig[0], nsig, need_sig);
-        return;
-    }
-    if (c.bus != PANEL_BUS_SPI && c.data_width <= 0) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"a parallel bus with "
-             "no data lines\"}");
-        return;
-    }
-    if (c.bus == PANEL_BUS_RGB && rgb_refused(&c, nispi)) {
-        return;
-    }
-
-    esp_err_t err = panel_config_store(&c);
-    if (err != ESP_OK) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\"}",
-             esp_err_to_name(err));
-        return;
-    }
-
-    emit("{\"t\":\"setup\",\"stored\":true,\"id\":\"%s\",\"mac\":\"%s\","
-         "\"panel\":\"%dx%d\",\"note\":\"saved. Restarting into it - the screen "
-         "comes up on the next boot.\"}", c.id, mine, c.width, c.height);
-    ESP_LOGI(TAG, "stored a configuration for %s (%dx%d) - restarting",
-             c.id, c.width, c.height);
-
-    /* Restarting rather than reconfiguring in place. panel_display_start()
-     * binds the panel to LVGL once and there is no unbind; a boot is the
-     * shortest path to "the screen comes up", and it also proves the stored
-     * copy is readable rather than only that it was written. */
-    if (s_arrived) {
-        xSemaphoreGive(s_arrived);
-    }
-    vTaskDelay(pdMS_TO_TICKS(250));
-    esp_restart();
-}
-
-/* `wifi <ssid> <pass>`: pass is the rest of the line; ssid is one %XX-escaped word. @req WEB-16 */
 static int nibble(char c)
 {
     return c >= '0' && c <= '9' ? c - '0'
@@ -437,6 +236,359 @@ static void ssid_word(char *out, size_t n, const char *ssid)
         o += (size_t) (plain ? snprintf(out + o, n - o, "%c", *c) : snprintf(out + o, n - o, "%%%02X", *c));
     }
     out[o] = '\0';
+}
+
+/* ---- the setup line: one table entry per field -------------------------- */
+
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB } field_kind_t;
+
+typedef struct {
+    const char *key;
+    uint8_t kind, n;                     /* n: a string's size, a list's length */
+    uint16_t off;                        /* into panel_config_t */
+} setup_field_t;
+
+#define FLD(key, kind, m, n) {key, kind, n, (uint16_t) offsetof(panel_config_t, m)}
+#define STR(key, m) FLD(key, F_STR, m, sizeof(((panel_config_t *) 0)->m))
+
+/* @req WEB-16. Every key `setup` writes to NVS; a new field is one entry here. */
+static const setup_field_t FIELDS[] = {
+    STR("id", id), STR("ctrl", controller), FLD("bus", F_BUS, bus, 1),
+    FLD("w", F_INT, width, 1), FLD("h", F_INT, height, 1), FLD("dw", F_INT, data_width, 1),
+    FLD("sig", F_LIST, sig, 8),          /* @req WEB-24: SPI's eighth is the e-paper BUSY */
+    FLD("data", F_LIST, data, 16),
+    FLD("bl_low", F_BOOL, backlight_active_low, 1), FLD("swap_xy", F_BOOL, swap_xy, 1),
+    FLD("mirror_x", F_BOOL, mirror_x, 1), FLD("mirror_y", F_BOOL, mirror_y, 1),
+    FLD("bgr", F_BOOL, bgr, 1), FLD("swap_bytes", F_BOOL, swap_bytes, 1),
+    FLD("invert", F_BOOL, invert, 1),
+    FLD("tsda", F_INT, touch_sda, 1), FLD("tscl", F_INT, touch_scl, 1), STR("tctrl", touch_controller),
+    FLD("wmm", F_INT, width_mm, 1), FLD("hmm", F_INT, height_mm, 1),   /* @req HW-11 */
+    FLD("dmm", F_INT, diagonal_mm, 1), FLD("shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
+    FLD("rgb", F_RGB, rgb, 8),           /* pclk_hz,hpw,hbp,hfp,vpw,vbp,vfp,flags */
+    FLD("ispi", F_LIST, init_spi, 3),    /* @req HW-31: cs,sck,sda of the 3-wire init bus */
+};
+#define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))
+
+static const setup_field_t *field_named(const char *key)
+{
+    for (size_t i = 0; i < NFIELDS; i++) {
+        if (strcmp(FIELDS[i].key, key) == 0) {
+            return &FIELDS[i];
+        }
+    }
+    return NULL;
+}
+
+/* A full line's starting point: everything absent reads as not wired. */
+static void setup_defaults(panel_config_t *c)
+{
+    memset(c, 0, sizeof(*c));
+    strlcpy(c->controller, "unknown", sizeof(c->controller));
+    c->bus = PANEL_BUS_I80;
+    c->touch_sda = c->touch_scl = -1;
+    for (size_t i = 0; i < NFIELDS; i++) {
+        if (FIELDS[i].kind == F_LIST) {
+            for (int j = 0; j < FIELDS[i].n; j++) {
+                ((int *) ((char *) c + FIELDS[i].off))[j] = -1;
+            }
+        }
+    }
+}
+
+static bool rgb_of(char *v, panel_rgb_timing_t *t)
+{
+    int r[8];
+    if (list_of(v, r, 8) != 8) {
+        return false;
+    }
+    *t = (panel_rgb_timing_t) {r[0], r[1], r[2], r[3], r[4], r[5], r[6],
+                               (r[7] & 1) != 0, (r[7] & 2) != 0, (r[7] & 4) != 0, (r[7] & 8) != 0};
+    return true;
+}
+
+static bool bus_of(const char *v, panel_bus_t *bus)
+{
+    *bus = !strcmp(v, "spi") ? PANEL_BUS_SPI : !strcmp(v, "rgb") ? PANEL_BUS_RGB : PANEL_BUS_I80;
+    return *bus != PANEL_BUS_I80 || !strcmp(v, "i80");
+}
+
+/* Writes one value into c; how many list items it held (1 for a scalar), 0 when this key does not take it. */
+static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
+{
+    void *at = (char *) c + f->off;
+    switch (f->kind) {
+    case F_SHAPE:
+        if (strcmp(v, "rect") != 0 && strcmp(v, "round") != 0) {
+            return 0;
+        }
+        /* fall through */
+    case F_STR:
+        return json_plain(v) && strlcpy(at, v, f->n) < f->n;
+    case F_INT:
+        return int_of(v, at);
+    case F_BOOL:
+        *(bool *) at = v[0] == '1';
+        return (v[0] == '0' || v[0] == '1') && !v[1];
+    case F_LIST: {
+        int got = list_of(v, at, f->n);
+        return got > 0 ? got : 0;
+    }
+    case F_BUS:
+        return bus_of(v, at);
+    default:
+        return rgb_of(v, at);
+    }
+}
+
+static int field_refused(const char *what, const char *key)
+{
+    emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\",\"field\":\"%s\",\"note\":\"nothing was "
+         "changed. 'help' lists the fields setup takes and their form; fix this one and send the "
+         "line again.\"}", what, printable(key));
+    return -1;
+}
+
+/* Applies the line's table fields to c, naming each in `changed`; how many, or -1 when refused. */
+static int fields_apply(const char *args, panel_config_t *c, char *changed, size_t n, int *nsig)
+{
+    int applied = 0;
+    strlcpy(s_work, args, sizeof(s_work));
+    for (char *p = skip_spaces(s_work); *p; p = skip_spaces(p)) {
+        char *key = p, *v = strchr(key, '=');
+        p = split(p);
+        if (v) {
+            *v++ = '\0';
+        }
+        if (v && (!strcmp(key, "mac") || !strcmp(key, "ssid") || !strcmp(key, "pass"))) {
+            continue;
+        }
+        const setup_field_t *f = v ? field_named(key) : NULL;
+        if (!f) {
+            return field_refused("not a field setup takes", key);
+        }
+        int got = field_set(c, f, v);
+        if (!got) {
+            return field_refused("a value this field does not take", key);
+        }
+        *nsig = f->off == offsetof(panel_config_t, sig) ? got : *nsig;
+        strlcat(changed, applied++ ? " " : "", n);
+        strlcat(changed, f->key, n);
+    }
+    return applied;
+}
+
+/* An rgb configuration the next boot would refuse, refused here, where there
+ * is somebody to tell: no timing (there is no controller holding the
+ * geometry), or an ST7701 without its 3-wire init bus (@req HW-31). */
+static bool rgb_refused(const panel_config_t *c)
+{
+    if (c->rgb.pclk_hz <= 0 || c->sig[1] < 0 || c->sig[2] < 0 || c->sig[3] < 0) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an rgb panel with no "
+             "timing\",\"pclk_hz\":%d,\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
+             "\"note\":\"an rgb panel has no controller holding its geometry - "
+             "the timing is the driver, so a configuration without one has "
+             "nothing to send\"}",
+             c->rgb.pclk_hz, c->sig[1], c->sig[2], c->sig[3]);
+        return true;
+    }
+    if (panel_st7701_wants(c->controller) &&
+        (c->init_spi[0] < 0 || c->init_spi[1] < 0 || c->init_spi[2] < 0)) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an ST7701 with no "
+             "init bus\",\"note\":\"this controller scans nothing "
+             "until its init arrives over 3-wire SPI - send ispi=cs,sck,sda\"}");
+        return true;
+    }
+    return false;
+}
+
+/* The checks panel_config_load makes of what it reads back, made here, where
+ * there is somebody to tell: a configuration failing them would be stored,
+ * rejected at the next boot and replaced by the fallback. `nsig` is -1 when
+ * the line left sig as stored. */
+static bool config_refused(const panel_config_t *c, int nsig)
+{
+    /* An rgb map fills five of the seven signal slots, so the count is per bus. */
+    int need_sig = (c->bus == PANEL_BUS_RGB) ? 5 : 6;
+    if (!c->id[0]) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"no id\",\"note\":\"a board "
+             "configuration is named by its board file; start the line setup id=<board>.\"}");
+        return true;
+    }
+    if (c->width <= 0 || c->height <= 0 || (nsig >= 0 && nsig < need_sig) || c->sig[0] < 0) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"does not describe a "
+             "panel\",\"w\":%d,\"h\":%d,\"sig0\":%d,\"nsig\":%d,\"need\":%d,\"note\":\"the "
+             "next boot would refuse it for the fallback. Give w and h above 0 and sig= with "
+             "at least need pins, the first wired.\"}",
+             c->width, c->height, c->sig[0], nsig, need_sig);
+        return true;
+    }
+    if (c->bus != PANEL_BUS_SPI && c->data_width <= 0) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"a parallel bus with "
+             "no data lines\",\"note\":\"i80 and rgb carry pixels on data=; give dw= and "
+             "data=, or bus=spi.\"}");
+        return true;
+    }
+    return c->bus == PANEL_BUS_RGB && rgb_refused(c);
+}
+
+static bool wifi_refused(const char *what, const char *note)
+{
+    emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\",\"note\":\"%s Nothing was stored.\"}",
+         what, note);
+    return true;
+}
+
+static bool hex_digits(const char *s)
+{
+    for (; *s; s++) {
+        if (nibble(*s) < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* WPA2: 8-63 characters or 64 hex digits; empty is an open network. Decodes v in place. */
+static bool pass_ok(char *v)
+{
+    if (!percent_decode(v)) {
+        return false;
+    }
+    size_t n = strlen(v);
+    return n == 0 || (n >= 8 && n <= 63) || (n == 64 && hex_digits(v));
+}
+
+/* Optional ssid=/pass= into ssid[33]/pass[65]; true when refused, never naming the pass. @req WEB-16 */
+static bool setup_wifi(const char *args, char *ssid, char *pass, bool *have)
+{
+    char *v = arg(args, "ssid");
+    *have = v != NULL;
+    if (v && (!percent_decode(v) || !v[0] || strlen(v) > 32)) {
+        return wifi_refused("a network name the panel cannot use",
+                            "ssid= takes 1 to 32 bytes once its %XX escapes are decoded, and every % "
+                            "starts two hex digits. Write a space as %20 and a percent as %25.");
+    }
+    strlcpy(ssid, v ? v : "", 33);
+    v = arg(args, "pass");
+    if (v && !*have) {
+        return wifi_refused("pass= without ssid=",
+                            "a password belongs to a network. Add ssid=<name>, or leave out pass= to "
+                            "keep the stored Wi-Fi.");
+    }
+    if (v && !pass_ok(v)) {
+        return wifi_refused("a Wi-Fi password the panel cannot use",
+                            "WPA2 takes 8 to 63 characters or 64 hex digits, and an open network an "
+                            "empty pass=. Check the password and its %XX escapes (%20 a space, %25 a "
+                            "percent).");
+    }
+    strlcpy(pass, v ? v : "", 65);
+    return false;
+}
+
+/* The success answer: what changed, the pass only as pass=***. */
+static void setup_said(const panel_config_t *c, const char *mine, const char *changed, const char *ssid,
+                       bool pass)
+{
+    char word[3 * 32 + 3] = "null";
+    if (ssid) {
+        word[0] = '"';
+        ssid_word(word + 1, sizeof(word) - 2, ssid);
+        strlcat(word, "\"", sizeof(word));
+    }
+    emit("{\"t\":\"setup\",\"stored\":true,\"id\":\"%s\",\"mac\":\"%s\",\"panel\":\"%dx%d\","
+         "\"changed\":\"%s%s%s\",\"wifi\":%s,\"note\":\"saved. Restarting into it - the screen "
+         "comes up on the next boot.\"}", c ? c->id : "", mine, c ? c->width : 0, c ? c->height : 0,
+         changed, ssid ? (*changed ? " ssid" : "ssid") : "", pass ? " pass=***" : "", word);
+    ESP_LOGI(TAG, "stored%s%s - restarting", c ? " a configuration" : "", ssid ? " and Wi-Fi" : "");
+}
+
+/* Stores c (NULL: the line changed no board field) and the line's Wi-Fi, and says so; false when it did not. */
+static bool setup_store(const panel_config_t *c, const char *args, const char *mine, const char *changed)
+{
+    char ssid[33], pass[65];
+    bool wifi;
+    if (setup_wifi(args, ssid, pass, &wifi)) {
+        return false;
+    }
+    if (!c && !wifi) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"nothing to change\",\"note\":\"setup "
+             "id=... replaces the configuration, setup <field>=<value> ... changes those fields, "
+             "setup ssid=... pass=... the Wi-Fi. 'help' lists the fields.\"}");
+        return false;
+    }
+    /* Wi-Fi first: if it fails, the configuration is not written either. */
+    esp_err_t err = wifi ? panel_wifi_store(ssid, pass) : ESP_OK;
+    if (err == ESP_OK && c) {
+        err = panel_config_store(c);
+    }
+    if (err != ESP_OK) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\"}", esp_err_to_name(err));
+        return false;
+    }
+    setup_said(c, mine, changed, wifi ? ssid : NULL, arg(args, "pass") != NULL);
+    return true;
+}
+
+/* `setup` at any time: id= replaces the configuration, a line without it changes the fields it names. */
+static void cmd_setup(char *args)
+{
+    char mine[18];
+    panel_setup_mac(mine, sizeof(mine));
+
+    char *mac = arg(args, "mac");
+    if (mac && strcasecmp(mac, mine) != 0) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"wrong board\","
+             "\"addressed_to\":\"%s\",\"i_am\":\"%s\",\"note\":\"refused. This "
+             "configuration was measured on a different board, and a pin map "
+             "belongs to the board it was measured on - writing it here would "
+             "drive sixteen pins according to a map of some other "
+             "hardware.\"}", printable(mac), mine);
+        return;
+    }
+    bool full = arg(args, "id") != NULL;
+    if (!mac && full) {
+        emit("{\"t\":\"setup\",\"warn\":\"unaddressed\",\"i_am\":\"%s\","
+             "\"note\":\"no mac= field, so this cannot be checked against the "
+             "board it was measured on. Accepting it on the sender's word.\"}",
+             mine);
+    }
+
+    panel_config_t c;
+    bool stored = true;
+    if (full) {
+        setup_defaults(&c);
+    } else {
+        stored = panel_config_load(&c) == ESP_OK;
+    }
+    char changed[192] = "";
+    int nsig = -1;
+    int n = fields_apply(args, &c, changed, sizeof(changed), &nsig);
+    if (n < 0) {
+        return;
+    }
+    if (n > 0 && !stored) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"no stored configuration to change\","
+             "\"note\":\"this board runs a compiled-in description, and changing a field of it "
+             "would store a guess as if it were measured. Send a whole line, setup id=... - the "
+             "flashing page has one for every board on file.\"}");
+        return;
+    }
+    if (n > 0 && config_refused(&c, nsig)) {
+        return;
+    }
+    if (!setup_store(n > 0 ? &c : NULL, args, mine, changed)) {
+        return;
+    }
+
+    /* Restarting rather than reconfiguring in place. panel_display_start()
+     * binds the panel to LVGL once and there is no unbind; a boot is the
+     * shortest path to "the screen comes up", and it also proves the stored
+     * copy is readable rather than only that it was written. */
+    if (s_arrived) {
+        xSemaphoreGive(s_arrived);
+    }
+    vTaskDelay(pdMS_TO_TICKS(250));
+    esp_restart();
 }
 
 /* `wifi scan`: a line per network the radio hears, strongest first, then the
@@ -635,8 +787,8 @@ static void cmd_help(char *args)
     (void) args;
     emit("{\"t\":\"help\",\"cmd\":\"id                 who this board is, "
          "and whether it has a stored configuration\"}");
-    emit("{\"t\":\"help\",\"cmd\":\"setup <fields>     store a "
-         "configuration and restart into it\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"setup <fields>     id=... replaces the "
+         "configuration, without id= only the fields named change; restarts into it\"}");
     emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "
          "configuration\"}");
     emit("{\"t\":\"help\",\"cmd\":\"wifi <ssid> <pass>  join a network "
@@ -651,9 +803,13 @@ static void cmd_help(char *args)
          "channel. Installing a plugin is following a different "
          "manifest - see the store.\"}");
     emit("{\"t\":\"help\",\"cmd\":\"restart            reboot\"}");
-    emit("{\"t\":\"help\",\"fields\":\"mac id ctrl bus w h dw sig=a,b,.. "
-         "data=a,b,.. bl_low swap_xy mirror_x mirror_y bgr swap_bytes "
-         "invert tsda tscl\"}");
+    char keys[NFIELDS * 12] = "";
+    for (size_t i = 0; i < NFIELDS; i++) {
+        strlcat(keys, FIELDS[i].key, sizeof(keys));
+        strlcat(keys, " ", sizeof(keys));
+    }
+    emit("{\"t\":\"help\",\"fields\":\"mac %s(lists a,b,..; flags 0|1); ssid=%%XX pass=%%XX "
+         "join Wi-Fi too (%%20 a space, %%25 a percent), absent keeps the stored one\"}", keys);
 }
 
 static const struct {
@@ -665,14 +821,6 @@ static const struct {
     {"follow", cmd_follow}, {"restart", cmd_restart}, {"help", cmd_help},
     {"?", cmd_help},
 };
-
-static char *skip_spaces(char *s)
-{
-    while (*s == ' ') {
-        s++;
-    }
-    return s;
-}
 
 /* The command whose name is the first `n` bytes of `word`, or NULL. */
 static void (*command(const char *word, size_t n))(char *)

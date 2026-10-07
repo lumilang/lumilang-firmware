@@ -66,16 +66,22 @@ static bool creds_load(char *ssid, size_t ns, char *pass, size_t np)
     return ok && ssid[0];
 }
 
-static void creds_save(const char *ssid, const char *pass)
+esp_err_t panel_wifi_store(const char *ssid, const char *pass)
 {
     nvs_handle_t h;
-    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
-        return;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
     }
-    nvs_set_str(h, "ssid", ssid);
-    nvs_set_str(h, "pass", pass);
-    nvs_commit(h);
+    err = nvs_set_str(h, "ssid", ssid);
+    if (err == ESP_OK) {
+        err = nvs_set_str(h, "pass", pass);
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
     nvs_close(h);
+    return err;
 }
 
 void panel_wifi_forget(void)
@@ -227,7 +233,7 @@ void panel_wifi_provision(const char *ssid, const char *pass)
     if (!ssid || !ssid[0]) {
         return;
     }
-    creds_save(ssid, pass ? pass : "");
+    panel_wifi_store(ssid, pass ? pass : "");
     ESP_LOGI(TAG, "credentials stored for %s - restarting", ssid);
     vTaskDelay(pdMS_TO_TICKS(300));
     esp_restart();
@@ -293,7 +299,7 @@ static esp_err_t post_save(httpd_req_t *r)
         return httpd_resp_send(r, "<p>A network name is needed. <a href=/>Back</a>",
                                HTTPD_RESP_USE_STRLEN);
     }
-    creds_save(ssid, pass);
+    panel_wifi_store(ssid, pass);
     httpd_resp_set_type(r, "text/html");
     httpd_resp_send(r, "<p>Saved. The panel is restarting and will join that "
                        "network.", HTTPD_RESP_USE_STRLEN);
