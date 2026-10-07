@@ -265,7 +265,8 @@ static double worst(const char *src, double (*exact)(double, double), xy_t (*in)
         xy_t v = in(k);
         s_fx_x = v.x;
         s_fx_y = v.y;
-        double want = exact(v.x, v.y), got = lumiexpr_eval(&e, 0, 0, 0, fx_lookup, NULL);
+        /* The evaluator reads a name as an lumiexpr_num_t: the exact value is of that input. */
+        double want = exact((lumiexpr_num_t) v.x, (lumiexpr_num_t) v.y), got = lumiexpr_eval(&e, 0, 0, 0, fx_lookup, NULL);
         double err = fabs(got - want) / (rel && want != 0 ? fabs(want) : 1.0);
         if (!isfinite(got)) err = INFINITY;
         if (err > w) w = err;
@@ -896,6 +897,39 @@ static void compile_short_of_memory(void)
     ok(refused >= 3, "the names, the template and the literals were each refused once");
 }
 
+/* An expression computes in lumiexpr_num_t, and in double where a float would skip an integer: `tick`, and a name or
+ * literal of magnitude 2^24 or more. Each name is read once however often it is named. @req UI-42 */
+static int s_reads;
+static double counting_lookup(void *user, const char *name, unsigned len, bool *found)
+{
+    s_reads++;
+    return lookup_fixture(user, name, len, found);
+}
+
+static void number_width(void)
+{
+    fixture_var_t small[] = { { "a", 0.1 }, { "b", 0.2 }, { NULL, 0 } };
+    double sum = eval_str("a + b", 0, 0, lookup_fixture, small);
+    ok(sum == (double) ((lumiexpr_num_t) 0.1 + (lumiexpr_num_t) 0.2), "a narrow expression adds in lumiexpr_num_t");
+    fixture_var_t big[] = { { "ts", 1759999999.0 }, { "t0", 1759999000.0 }, { "wh", 16777217.0 }, { NULL, 0 } };
+    ok(eval_str("ts - t0", 0, 0, lookup_fixture, big) == 999.0, "two timestamps past 2^24 subtract exactly");
+    ok(eval_str("wh % 10", 0, 0, lookup_fixture, big) == 7.0, "a counter just past 2^24 keeps its last digit");
+    ok(eval_str("1 + 100000000", 0, 0, NULL, NULL) == 100000001.0, "a literal past 2^24 evaluates wide");
+    ok(eval_str_tick("tick % 1000", 0, 0, 4000000123u, NULL, NULL) == 123.0, "tick near its wrap keeps its milliseconds");
+    ok(eval_str_tick("floor(tick / 1000)", 0, 0, 4000000123u, NULL, NULL) == 4000000.0, "and its seconds");
+    s_reads = 0;
+    ok(eval_str("a * a + a - b * a", 0, 0, counting_lookup, small) != 0.0 && s_reads == 2, "each name is read once");
+    const char *both[] = { "a / 3 + b", "ts - t0 + 0.1", "tick * 0.36" };
+    for (size_t k = 0; k < sizeof both / sizeof both[0]; k++) {
+        lumiexpr_t e;
+        if (!try_compile(both[k], &e)) continue;
+        double d = lumiexpr_eval(&e, 0, 0, 4000000123u, lookup_fixture, k ? (void *) big : (void *) small);
+        ok(lumiexpr_eval_num(&e, 0, 0, 4000000123u, lookup_fixture, k ? (void *) big : (void *) small) == (lumiexpr_num_t) d,
+           "lumiexpr_eval_num() is lumiexpr_eval() kept as an lumiexpr_num_t");
+        lumiexpr_free(&e);
+    }
+}
+
 int main(void)
 {
     constant_folding();
@@ -909,6 +943,7 @@ int main(void)
     variables();
     units();
     tick_binding();
+    number_width();
     randomness();
     malformed();
     cap_enforcement();

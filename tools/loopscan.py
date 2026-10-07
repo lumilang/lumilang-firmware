@@ -149,6 +149,8 @@ def fn_name(decl):
     if decl[0][1] in ("struct", "union", "enum", "typedef") and not any(t[1] == "(" for t in decl[:3]):
         return None
     k = name_index(decl)
+    if k >= 3 and decl[k][1] == ")" and decl[k - 2][1] == "(" and decl[k - 3][0] == "id":   # MACRO(name)(...)
+        k -= 1   # a template's function, as lumilang_expr_num.inc's FXN_(lumiexpr_run) once a number type
     if k < 0 or decl[k][0] != "id" or decl[k][1] in KEYWORDS:
         return None
     return decl[k][1]
