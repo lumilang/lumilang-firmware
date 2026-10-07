@@ -659,8 +659,9 @@ static void a_frame_reads_only_what_tick_feeds(void)
     else passed();
     lvmock_inv_reset();
     render(DOC_TICK, "{\"w\":20}", &rep);
-    start("a patch still re-reads the width: the box widens to 20 px where it stands");
-    if (!one_covers_box(41, 66, 58, 73)) broke("%d area(s), none over 41..58 x 66..73", lvmock_inv_areas());
+    start("a patch still re-reads the width: the box widens to 20 px where it stands, repainting the sides it gained");
+    if (!one_covers_box(41, 66, 46, 73) || !one_covers_box(53, 66, 58, 73))
+        broke("%d area(s), not over both 41..46 and 53..58 x 66..73", lvmock_inv_areas());
     else passed();
     reads = tick_frame(266);
     start("and the next frame keeps that width");
