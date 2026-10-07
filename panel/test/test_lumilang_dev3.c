@@ -684,6 +684,80 @@ static void what_runs_or_a_page_is_removed_not_kept(void)
     else passed();
 }
 
+/* Two subtrees on two keys, each its own `hidden`'s: `a` up and kept when hidden, `b` built when shown, before `z`. */
+#define DOC_TWO_GATES \
+    "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":200,\"height\":120,\"children\":[" \
+    "{\"type\":\"box\",\"id\":\"a\",\"width\":40,\"height\":20,\"hidden\":{\"$\":\"a\",\"eq\":0}," \
+      "\"children\":[{\"type\":\"label\",\"text\":{\"$\":\"pct\"}}]}," \
+    "{\"type\":\"box\",\"id\":\"b\",\"width\":40,\"height\":20,\"hidden\":{\"$\":\"b\",\"eq\":0}," \
+      "\"children\":[{\"type\":\"label\",\"text\":{\"$\":\"pct\"}}]}," \
+    "{\"type\":\"label\",\"id\":\"z\",\"text\":\"z\"}]}}"
+
+/* No room past the reserve while `a` is kept hidden: what `a` holds is what `b`'s build needs. */
+static size_t short_while_kept(void)
+{
+    lv_obj_t *a = by_id(lv_screen_active(), "a");
+    return a && lv_obj_has_flag(a, LV_OBJ_FLAG_HIDDEN) ? LUMINODE_HEAP_RESERVE : SIZE_MAX / 4;
+}
+
+static size_t one_reserve_spare(void) { return LUMINODE_HEAP_RESERVE * 3 / 2; }
+
+/* With less than a second reserve free where documents live, a subtree hidden again is removed, not kept. @req UI-15 @req CAP-6 */
+static void a_subtree_is_not_kept_short_of_a_second_reserve(void)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    world();
+    render_and_drop(DOC_TWO_GATES, "{\"a\":1,\"b\":0,\"pct\":1}", &rep);
+    size_t (*real)(void) = luminode_heap_free;
+    luminode_heap_free = one_reserve_spare;
+    patch_state("{\"a\":0,\"b\":0,\"pct\":1}", &rep, &err);
+    luminode_heap_free = real;
+    start("with less than a second reserve free, a subtree hidden again is removed, not kept");
+    if (err != ESP_OK || by_id(lv_screen_active(), "a")) broke("%s, a %s.", esp_err_to_name(err), by_id(lv_screen_active(), "a") ? "kept" : "gone");
+    else passed();
+}
+
+static const char *shown_as(lv_obj_t *o) { return !o ? "missing" : lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) ? "hidden" : "shown"; }
+
+static void after_a_yield_none_is_kept(int builds);
+
+/* A build short of memory while a subtree is kept hidden: the kept one goes and the build is tried again, so what
+ * built before subtrees were kept still builds (#1809). @req UI-15 @req CAP-6 */
+static void a_kept_subtree_yields_to_a_build_short_of_memory(void)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    world();
+    render_and_drop(DOC_TWO_GATES, "{\"a\":1,\"b\":0,\"pct\":1}", &rep);
+    int builds = lumilang_builds_debug();
+    size_t (*real)(void) = luminode_heap_free;
+    luminode_heap_free = short_while_kept;
+    patch_state("{\"a\":0,\"b\":1,\"pct\":2}", &rep, &err);
+    luminode_heap_free = real;
+    lv_obj_t *scr = lv_screen_active(), *a = by_id(scr, "a"), *b = by_id(scr, "b");
+    int at = b ? (int) lv_obj_get_index(b) : -1;
+    start("a build short of memory while a subtree is kept hidden: the kept one is removed and the build succeeds");
+    if (err != ESP_OK || lumilang_builds_debug() != builds || a || strcmp(shown_as(b), "shown") || at != 0)
+        broke("%s, %d screen builds, a %s, b %s at %d (want 0).", esp_err_to_name(err), lumilang_builds_debug() - builds,
+              shown_as(a), shown_as(b), at);
+    else passed();
+    after_a_yield_none_is_kept(builds);
+}
+
+static void after_a_yield_none_is_kept(int builds)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    patch_state("{\"a\":1,\"b\":0,\"pct\":3}", &rep, &err);
+    lv_obj_t *scr = lv_screen_active();
+    start("and after it, a subtree hidden again is removed, not kept, until the next screen build");
+    if (err != ESP_OK || lumilang_builds_debug() != builds || by_id(scr, "b") || !by_id(scr, "a"))
+        broke("%s, %d screen builds, b %s, a %s.", esp_err_to_name(err), lumilang_builds_debug() - builds, shown_as(by_id(scr, "b")),
+              shown_as(by_id(scr, "a")));
+    else passed();
+}
+
 /* A layer's widgets are patched with the screen's; only showing or dismissing it rebuilds (#1741). @req DEV-3 @req UI-8 */
 #define DOC_LAYER \
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}}]}," \
@@ -857,6 +931,8 @@ int main(void)
     a_structural_state_patch_rebuilds_from_the_parsed_tree();
     a_hidden_flip_hides_only_that_subtree();
     what_runs_or_a_page_is_removed_not_kept();
+    a_kept_subtree_yields_to_a_build_short_of_memory();
+    a_subtree_is_not_kept_short_of_a_second_reserve();
     a_patch_on_a_page_with_a_layer_does_not_rebuild();
     a_refused_structural_patch_leaves_a_reason();
     a_state_patch_over_a_foreign_screen_is_refused();
