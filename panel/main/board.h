@@ -13,8 +13,12 @@
 
 /* Panel geometry. Retarget the whole project by changing these two values
  * (and the panel driver in the matching board_*.c). */
+#ifndef BOARD_LCD_H_RES                 /* @req HW-32: a board target's `sim` block overrides these */
 #define BOARD_LCD_H_RES 320
+#endif
+#ifndef BOARD_LCD_V_RES
 #define BOARD_LCD_V_RES 240
+#endif
 
 /* The diagonal in millimetres, which is what turns the pixels above into a
  * density a finger cares about. 61 mm is 2.4 inches: the bench stands in for
@@ -29,13 +33,19 @@
  * they reach panel_config_t through tools/boardgen.py and the probe's
  * handover. 61 here is the rounded 60.96 that boards/dis03024h.yml records
  * for the 2.4" board this bench imitates. @req HW-11 */
+#ifndef BOARD_DIAGONAL_MM
 #define BOARD_DIAGONAL_MM 61
+#endif
+#ifndef BOARD_WIDTH_MM                  /* 0: the diagonal decides */
+#define BOARD_WIDTH_MM 0
+#endif
 
-/* There is deliberately no BOARD_SHAPE beside it. An emulated framebuffer is
- * a rectangle and the bench cannot imitate a round one - the corners are
- * missing on the glass, not in the buffer - so lumilang.c's own "rect" default
- * is the honest answer here, and a round layout is looked at through the host
- * harness's `--shape round` or on the panel itself. */
+/* The bench is rect: its corners exist. A round board's target sets
+ * BOARD_SHAPE_ROUND so a document lays out (and is admitted) as it would on
+ * that glass; the corners are still drawn, so pixels are judged on the board. */
+#ifndef BOARD_SHAPE_ROUND
+#define BOARD_SHAPE_ROUND 0
+#endif
 
 /* Bring up the panel and register it with LVGL. */
 esp_err_t board_display_init(lv_display_t **out_disp);

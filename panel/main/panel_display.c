@@ -21,6 +21,8 @@
 #include "epd_panel.h"
 #include "board_hold.h"
 #include "esp_lcd_touch.h"
+#include "esp_lcd_gc9a01.h"
+#include "esp_lcd_touch_cst816s.h"
 #include "esp_lcd_touch_ft5x06.h"
 #include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
@@ -819,7 +821,10 @@ static void tick(void *arg)
  * LVGL pool's size (CONFIG_LV_MEM_SIZE, now in PSRAM), so internal RAM spent
  * is unchanged. Lines and count are derived from it, before the bus is built,
  * and every consumer reads these two functions - never a literal. */
-#define DRAW_BUFFER_BYTES 98304
+#ifndef PANEL_DRAW_BUFFER_BYTES          /* @req HW-32: a no-PSRAM board's target states its own */
+#define PANEL_DRAW_BUFFER_BYTES 98304
+#endif
+#define DRAW_BUFFER_BYTES PANEL_DRAW_BUFFER_BYTES
 
 /* Two buffers when each is at least a tenth of the screen tall, else one that
  * takes the whole budget (a wide panel's two halves would be too thin). */
@@ -1189,6 +1194,9 @@ static void start_panel_driver(const panel_config_t *c,
         if (strstr(c->controller, "9488")) {
             ESP_ERROR_CHECK(esp_lcd_new_panel_ili9488(io, &dev, span * draw_buffer_lines(c, span),
                                                       &s_panel));
+        } else if (strcasestr(c->controller, "GC9A01")) {
+            /* @req HW-32. The component's own init (Apache-2.0); INVON comes from `invert`. */
+            ESP_ERROR_CHECK(esp_lcd_new_panel_gc9a01(io, &dev, &s_panel));
         } else {
             ESP_ERROR_CHECK(esp_lcd_new_panel_ili9341(io, &dev, &s_panel));
         }
@@ -1418,14 +1426,28 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     return ESP_OK;
 }
 
+typedef enum { TOUCH_FT5X06, TOUCH_GT911, TOUCH_CST816 } touch_kind_t;
+static const char *const TOUCH_NAME[] = {"FT5x06", "GT911", "CST816"};
+
+/* @req HW-32. A CST816 sleeps a few seconds after its last touch and NACKs until touched;
+ * register 0xFE (DisAutoSleep, CST816S datasheet) set non-zero keeps it answering. */
+static void cst816_stay_awake(esp_lcd_panel_io_handle_t tio)
+{
+    const uint8_t on = 1;
+    if (esp_lcd_panel_io_tx_param(tio, 0xFE, &on, 1) != ESP_OK) {
+        ESP_LOGW(TAG, "CST816 refused DisAutoSleep - taps after an idle spell may be missed");
+    }
+}
+
 /* One touch controller at one address; on failure nothing is left open. 0 keeps the
  * controller's default address and speed. */
-static esp_err_t touch_try(i2c_master_bus_handle_t bus, const panel_config_t *c, bool gt911,
+static esp_err_t touch_try(i2c_master_bus_handle_t bus, const panel_config_t *c, touch_kind_t kind,
                            uint16_t addr, uint32_t hz)
 {
     esp_lcd_panel_io_i2c_config_t cfg =
-        gt911 ? (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG()
-              : (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
+        kind == TOUCH_GT911    ? (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG()
+        : kind == TOUCH_CST816 ? (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG()
+                               : (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
     cfg.dev_addr = addr ? addr : cfg.dev_addr;
     cfg.scl_speed_hz = hz ? hz : cfg.scl_speed_hz;
     /* 0 means wait forever: a wedged bus would stall the touch task for good. */
@@ -1439,7 +1461,7 @@ static esp_err_t touch_try(i2c_master_bus_handle_t bus, const panel_config_t *c,
          * these maxima. probe_touch_open() uses the same convention; the transform crosses. */
         .x_max = c->swap_xy ? c->height : c->width,
         .y_max = c->swap_xy ? c->width  : c->height,
-        .rst_gpio_num = -1,
+        .rst_gpio_num = c->touch_rst >= 0 ? c->touch_rst : -1,
         .int_gpio_num = -1,
         /* The panel's transform, applied to taps as well. Without
          * this the screen is right way up and the touches are
@@ -1449,15 +1471,18 @@ static esp_err_t touch_try(i2c_master_bus_handle_t bus, const panel_config_t *c,
                   .mirror_x = c->mirror_x,
                   .mirror_y = c->mirror_y},
     };
-    esp_err_t t = gt911 ? esp_lcd_touch_new_i2c_gt911(tio, &tp, &s_touch)
-                        : esp_lcd_touch_new_i2c_ft5x06(tio, &tp, &s_touch);
+    esp_err_t t = kind == TOUCH_GT911    ? esp_lcd_touch_new_i2c_gt911(tio, &tp, &s_touch)
+                  : kind == TOUCH_CST816 ? esp_lcd_touch_new_i2c_cst816s(tio, &tp, &s_touch)
+                                         : esp_lcd_touch_new_i2c_ft5x06(tio, &tp, &s_touch);
     if (t != ESP_OK) {
         esp_lcd_panel_io_del(tio);
+    } else if (kind == TOUCH_CST816) {
+        cst816_stay_awake(tio);
     }
     return t;
 }
 
-/* The named controller first, then the other (a name is evidence, the address is what
+/* The named controller first, then the others (a name is evidence, the address is what
  * answers), then a GT911 on 0x14, where one with no reset line can sit after a cold start. @req HW-10 */
 static void open_touch(const panel_config_t *c)
 {
@@ -1475,17 +1500,24 @@ static void open_touch(const panel_config_t *c)
     if (i2c_new_master_bus(&bcfg, &bus) != ESP_OK) {
         return;
     }
-    bool want_gt911 = strcasestr(c->touch_controller, "gt911") != NULL;
+    touch_kind_t want = strcasestr(c->touch_controller, "gt911")    ? TOUCH_GT911
+                        : strcasestr(c->touch_controller, "cst816") ? TOUCH_CST816
+                                                                    : TOUCH_FT5X06;
     /* boards/waveshare-p4-7b.yml measured its GT911 at 400 kHz. */
     uint32_t gt911_hz = strcmp(c->id, WS_P4_7B) ? 0 : 400000;
-    const struct { bool gt911; uint16_t addr; } tries[] = {
-        {want_gt911, 0}, {!want_gt911, 0}, {true, ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_BACKUP},
+    const struct { touch_kind_t kind; uint16_t addr; } tries[] = {
+        {want, 0},
+        {want == TOUCH_FT5X06 ? TOUCH_GT911 : TOUCH_FT5X06, 0},
+        {want == TOUCH_CST816 ? TOUCH_GT911 : TOUCH_CST816, 0},
+        {TOUCH_GT911, ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_BACKUP},
     };
     for (size_t i = 0; i < sizeof(tries) / sizeof(tries[0]); i++) {
-        if (touch_try(bus, c, tries[i].gt911, tries[i].addr, tries[i].gt911 ? gt911_hz : 0) == ESP_OK) {
+        if (touch_try(bus, c, tries[i].kind, tries[i].addr,
+                      tries[i].kind == TOUCH_GT911 ? gt911_hz : 0) == ESP_OK) {
+            ESP_LOGI(TAG, "touch: %s on sda %d scl %d", TOUCH_NAME[tries[i].kind], c->touch_sda, c->touch_scl);
             return;
         }
-        ESP_LOGW(TAG, "%s at %s address did not answer", tries[i].gt911 ? "GT911" : "FT5x06",
+        ESP_LOGW(TAG, "%s at %s address did not answer", TOUCH_NAME[tries[i].kind],
                  tries[i].addr ? "its alternate" : "its default");
     }
     ESP_LOGW(TAG, "no touch controller answered on sda %d scl %d - carrying on without it",

@@ -1,0 +1,11 @@
+# @req HW-32
+# The ESP32-2424S012's 4 MB table. Its image (launcher, lumilang-remote, mqtt-link
+# with Wi-Fi, RISC-V) links at ~2 MB, so panel/partitions.esp32-4mb.csv's two
+# 0x1D0000 slots cannot hold it and no A/B pair fits 4 MB: one factory slot,
+# updated over USB, and the S3 table's 1 MiB PluginFS `storage`.
+#
+# Name,        Type, SubType,  Offset,   Size
+nvs,           data, nvs,      0x9000,   0x6000
+phy_init,      data, phy,      0xf000,   0x1000
+factory,       app,  factory,  0x10000,  0x2F0000
+storage,       data, spiffs,   0x300000, 0x100000

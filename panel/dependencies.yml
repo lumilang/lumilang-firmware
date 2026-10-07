@@ -32,12 +32,16 @@ components:
   espressif/esp_lcd_gc9a01:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
-    why: GC9A01 round panel driver, tried by the probe image
+    why: GC9A01 round panel driver, tried by the probe image and driven by the panel (HW-32)
+  espressif/esp_lcd_touch_cst816s:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: CST816 touch on the ESP32-2424S012 (HW-32)
   espressif/esp_lcd_touch:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
     why: the touch driver interface the controller drivers implement
-    via: [espressif/esp_lcd_touch_ft5x06, espressif/esp_lcd_touch_gt911, atanisoft/esp_lcd_touch_xpt2046]
+    via: [espressif/esp_lcd_touch_ft5x06, espressif/esp_lcd_touch_gt911, espressif/esp_lcd_touch_cst816s, atanisoft/esp_lcd_touch_xpt2046]
   espressif/esp_lcd_touch_ft5x06:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp

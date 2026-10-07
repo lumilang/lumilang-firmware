@@ -63,6 +63,7 @@ static void fallback(panel_config_t *c)
                                    .vpw = 1, .vbp = 23, .vfp = 12};
     c->touch_sda = 7;
     c->touch_scl = 8;
+    c->touch_rst = -1;
     strlcpy(c->touch_controller, "GT911", sizeof(c->touch_controller));
     c->diagonal_mm = 178;
     strlcpy(c->shape, "rect", sizeof(c->shape));
@@ -90,6 +91,7 @@ static void fallback(panel_config_t *c)
     c->bgr = true;
     c->touch_sda = 38;
     c->touch_scl = 39;
+    c->touch_rst = -1;
     /* @req HW-11. The physics, transcribed from boards/dlc35010r.yml the same
      * way every pin above it was: 88.9 mm of diagonal - 3.5 in, the vendor's
      * own product name - rounded to whole millimetres, and a rectangular TFT.
@@ -225,6 +227,7 @@ esp_err_t panel_config_load(panel_config_t *out)
     out->invert     = get_bool(h, "invert");
     get_i32(h, "tsda", &out->touch_sda, -1);
     get_i32(h, "tscl", &out->touch_scl, -1);
+    get_i32(h, "trst", &out->touch_rst, -1);
     /* @req HW-11. A stored configuration written before these existed simply
      * has none of them, which reads back as 0 and "" - a board that says
      * nothing, which panel_dpi() and panel_shape() already handle out loud.
@@ -331,6 +334,7 @@ esp_err_t panel_config_store(const panel_config_t *c)
     put_bool(h, "invert", c->invert);
     put_i32(h, "tsda", c->touch_sda);
     put_i32(h, "tscl", c->touch_scl);
+    put_i32(h, "trst", c->touch_rst);
     put_i32(h, "wmm", c->width_mm);          /* @req HW-11 */
     put_i32(h, "hmm", c->height_mm);
     put_i32(h, "dmm", c->diagonal_mm);

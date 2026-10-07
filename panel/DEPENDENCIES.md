@@ -47,11 +47,12 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | espressif/eppp_link | via espressif/wifi_remote_over_eppp | Apache-2.0 | https://github.com/espressif/esp-protocols | yes | the point-to-point link wifi_remote_over_eppp runs on |
 | espressif/esp_hosted | `~3.0.7` (panel/main) | Apache-2.0 | https://github.com/espressif/esp-hosted-mcu | yes | the host side of the ESP32-P4 to ESP32-C6 SDIO link (HW-30) |
 | espressif/esp_lcd_ek79007 | `^2.0.2` (panel/main) | Apache-2.0 | https://github.com/espressif/esp-iot-solution | yes | the Waveshare ESP32-P4 7-inch MIPI-DSI panel (HW-10) |
-| espressif/esp_lcd_gc9a01 | `*` (probe/main) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | GC9A01 round panel driver, tried by the probe image |
+| espressif/esp_lcd_gc9a01 | `*` (probe/main); `^2.0.4` (panel/main) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | GC9A01 round panel driver, tried by the probe image and driven by the panel (HW-32) |
 | espressif/esp_lcd_ili9341 | `*` (probe/main); `^2.0.2` (panel/main) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | ILI9341 panel driver |
 | espressif/esp_lcd_qemu_rgb | `^1.0.2` (panel/main) | Apache-2.0 | https://github.com/espressif/idf-extra-components | no | the QEMU virtual RGB panel |
 | espressif/esp_lcd_st7796 | `*` (probe/main) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | ST7796 panel driver, tried by the probe image |
 | espressif/esp_lcd_touch | `*` (probe/main) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | the touch driver interface the controller drivers implement |
+| espressif/esp_lcd_touch_cst816s | `^1.1.2` (panel/main) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | CST816 touch on the ESP32-2424S012 (HW-32) |
 | espressif/esp_lcd_touch_ft5x06 | `*` (probe/main); `^1.1.1` (panel/main) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | FT5x06 capacitive touch |
 | espressif/esp_lcd_touch_gt911 | `*` (probe/main); `^1.2.1` (panel/main) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | GT911 capacitive touch |
 | espressif/esp_serial_slave_link | via espressif/esp_hosted | Apache-2.0 | https://github.com/espressif/idf-extra-components | yes | the SDIO master esp_hosted drives the C6 with |

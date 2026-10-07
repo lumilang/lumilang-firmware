@@ -122,7 +122,11 @@ void panel_input_report(void)
 #endif
 
 /* @req end */
+#ifdef BOARD_FLUSH_LINES                 /* @req HW-32: a board's own band height, for its heap figures */
+#define FLUSH_LINES BOARD_FLUSH_LINES
+#else
 #define FLUSH_LINES 40
+#endif
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {

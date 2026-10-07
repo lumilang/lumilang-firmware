@@ -587,6 +587,29 @@ static void panel_idle_begin(const panel_config_t *c)
                      panel_darkens(c));
 }
 
+#if PANEL_SIM
+/* The bench's density, shape and idle timer: board.h's geometry, or a board target's (HW-32). */
+static void bench_density(void)
+{
+    static panel_config_t bench = {
+        .width = BOARD_LCD_H_RES,
+        .height = BOARD_LCD_V_RES,
+        .diagonal_mm = BOARD_DIAGONAL_MM,
+        .width_mm = BOARD_WIDTH_MM,
+        .height_mm = BOARD_WIDTH_MM * BOARD_LCD_V_RES / BOARD_LCD_H_RES,
+        .shape = "",
+        /* No backlight pin: slot 0 of a zeroed pin map is GPIO 0, and panel_darkens() would believe it. */
+        .sig = { -1, -1, -1, -1, -1, -1, -1 },
+    };
+    if (BOARD_SHAPE_ROUND) {
+        strlcpy(bench.shape, "round", sizeof(bench.shape));
+        lumilang_set_shape(panel_shape(&bench));
+    }
+    lumilang_set_dpi(panel_dpi(&bench));
+    panel_idle_begin(&bench);
+}
+#endif
+
 void app_main(void)
 {
     /* Before anything else allocates, in a build that asked for it. Compiles
@@ -676,20 +699,7 @@ void app_main(void)
      * render, because a view built at the wrong scale is not corrected by a
      * later correction - it is already on screen. */
 #if PANEL_SIM
-    {
-        panel_config_t bench = {
-            .width = BOARD_LCD_H_RES,
-            .height = BOARD_LCD_V_RES,
-            .diagonal_mm = BOARD_DIAGONAL_MM,
-            /* No backlight pin, because the emulated panel has none - it is a
-             * virtual framebuffer and there is nothing to switch. Written out
-             * rather than left zero: slot 0 of a zeroed pin map is GPIO 0,
-             * which is a pin, and panel_darkens() would believe it. */
-            .sig = { -1, -1, -1, -1, -1, -1, -1 },
-        };
-        lumilang_set_dpi(panel_dpi(&bench));
-        panel_idle_begin(&bench);
-    }
+    bench_density();
 #else
     lumilang_set_dpi(panel_dpi(&cfg));
     panel_idle_begin(&cfg);

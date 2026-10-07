@@ -50,6 +50,33 @@
       "base_app_bytes": 0,
       "note": "The Waveshare ESP32-P4-WIFI6-Touch-LCD-7B: 32 MB flash mapped as 16 MB (24-bit), 32 MB hex PSRAM, silicon rev 1.3, no radio of its own (Wi-Fi through the ESP32-C6, HW-30). The S3's partition table, which ends below 16 MB. base_app_bytes is 0 until measured. Unverified on glass.",
       "agent_io_bytes": 16384
+    },
+    "esp32-2424s012": {
+      "chip": "esp32c3",
+      "board": "esp32-2424s012",
+      "flash_bytes": 4194304,
+      "app_slot_bytes": 3080192,
+      "psram_bytes": 0,
+      "slots": 1,
+      "partition_table": "panel/partitions.esp32c3-4mb.csv: one 0x2F0000 factory slot (no A/B pair holds a ~2 MB image in 4 MB) plus a 1 MiB PluginFS storage partition",
+      "base_app_bytes": 0,
+      "note": "HW-32: the Sunton/Guition ESP32-2424S012, an ESP32-C3FN4 with no PSRAM and a 32 KB LVGL pool. PANEL_SIM=1 builds the same RAM settings for QEMU at the board's geometry (`sim`). base_app_bytes is 0 until measured.",
+      "agent_io_bytes": 4096,
+      "fragments": [
+        "sdkconfig.esp32-2424s012"
+      ],
+      "sim": {
+        "lcd_h_res": 240,
+        "lcd_v_res": 240,
+        "width_mm": 32,
+        "shape_round": 1,
+        "fb_mode": 0,
+        "flush_lines": 24,
+        "line_max": 12288
+      },
+      "defines": {
+        "PANEL_DRAW_BUFFER_BYTES": 23040
+      }
     }
   }
 }

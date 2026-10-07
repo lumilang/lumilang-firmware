@@ -1,0 +1,16 @@
+# @req HW-32
+# The Sunton/Guition ESP32-2424S012 (boards/esp32-2424s012.yml): an ESP32-C3FN4,
+# 4 MB in-package flash, no PSRAM. Applied after sdkconfig.defaults by
+# plugin/targets.json's `fragments`; under PANEL_SIM=1, before sdkconfig.qemu,
+# so the bench keeps its own flash layout and takes only the RAM settings.
+
+# the owner's decision for this board (2026-10-07): the pool is 32 KB, not the
+# fleet's 96. This board has no PSRAM; the measured cost is in HW-32's note.
+CONFIG_LV_MEM_SIZE=32768
+
+# 4 MB, one factory slot: no A/B pair holds a ~2 MB image (partitions.esp32c3-4mb.csv).
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.esp32c3-4mb.csv"
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y

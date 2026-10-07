@@ -60,6 +60,22 @@ static const probe_board_t PROBE_BOARDS[] = {
         .in_use_n = 30,
     },
     {
+        .id = "esp32-2424s012", .name = "Sunton ESP32-2424S012 1.28\" round",
+        .bus = BUS_SPI, .controller = "GC9A01",
+        .width = 240, .height = 240,
+        .width_mm = 32, .height_mm = 32, .diagonal_mm = 0,
+        .shape = "round",
+        .sig = {6, 7, -2, 10, 2, -2, 3, -1},
+        .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
+        .data_width = 0,
+        .backlight_active_low = false,
+        .swap_xy = false, .mirror_x = true, .mirror_y = false,
+        .touch_controller = "CST816", .touch_addr = "0x15",
+        .touch = {4, 5, 0, 1},
+        .in_use = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 18, 19, 20, 21},
+        .in_use_n = 15,
+    },
+    {
         .id = "esp32-4848s040c", .name = "Guition ESP32-4848S040 4.0\" 480x480",
         .bus = BUS_RGB, .controller = "ST7701",
         .width = 480, .height = 480,
@@ -141,7 +157,7 @@ static const probe_board_t PROBE_BOARDS[] = {
     },
 };
 
-#define PROBE_BOARD_COUNT 6
+#define PROBE_BOARD_COUNT 7
 
 /* Pin frequency by role. Counted across the board files here plus the
  * harvested reference set, deduplicated by distinct wiring. The probe
@@ -160,14 +176,15 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"backlight", 22, 6},
     {"backlight", 48, 6},
     {"backlight", 1, 4},
+    {"backlight", 3, 4},
     {"backlight", 4, 4},
-    {"backlight", 14, 4},
     {"battery_adc", 1, 1},
     {"battery_adc", 3, 1},
     {"battery_adc_en", 6, 1},
     {"battery_adc_en", 43, 1},
     {"battery_sense", 17, 1},
     {"battery_vctl", 42, 1},
+    {"boot_pad_s1", 8, 1},
     {"busy", 4, 1},
     {"busy", 6, 1},
     {"busy", 13, 1},
@@ -177,6 +194,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"button_2", 3, 1},
     {"button_3", 5, 1},
     {"button_boot", 0, 2},
+    {"button_boot", 9, 1},
     {"button_user", 45, 1},
     {"buzzer", 3, 1},
     {"buzzer", 20, 1},
@@ -191,7 +209,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"crowtail_d", 40, 1},
     {"cs", 15, 28},
     {"cs", 5, 27},
-    {"cs", 10, 16},
+    {"cs", 10, 17},
     {"cs", 9, 8},
     {"cs", 7, 6},
     {"cs", 12, 6},
@@ -213,7 +231,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"data", 7, 25},
     {"data", 11, 25},
     {"data", 4, 24},
-    {"dc", 2, 23},
+    {"dc", 2, 24},
     {"dc", 4, 14},
     {"dc", 27, 10},
     {"dc", 21, 9},
@@ -291,7 +309,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"mosi", 23, 22},
     {"mosi", 11, 13},
     {"mosi", 6, 12},
-    {"mosi", 7, 7},
+    {"mosi", 7, 8},
     {"mosi", 19, 7},
     {"mosi", 35, 5},
     {"mosi", 9, 4},
@@ -353,7 +371,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"sck", 14, 21},
     {"sck", 12, 13},
     {"sck", 7, 11},
-    {"sck", 6, 9},
+    {"sck", 6, 10},
     {"sck", 40, 7},
     {"sck", 5, 6},
     {"sck", 36, 6},
@@ -383,8 +401,8 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"touch_cs", 22, 1},
     {"touch_cs", 32, 1},
     {"touch_cs", 45, 1},
+    {"touch_int", 0, 4},
     {"touch_int", 3, 4},
-    {"touch_int", 0, 3},
     {"touch_int", 4, 3},
     {"touch_int", 21, 3},
     {"touch_int", 40, 3},
@@ -408,9 +426,9 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"touch_mosi", 18, 1},
     {"touch_mosi", 23, 1},
     {"touch_rst", 38, 3},
+    {"touch_rst", 1, 2},
     {"touch_rst", 21, 2},
     {"touch_rst", 25, 2},
-    {"touch_rst", 1, 1},
     {"touch_rst", 2, 1},
     {"touch_rst", 3, 1},
     {"touch_rst", 4, 1},
@@ -424,9 +442,9 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"touch_scl", 32, 5},
     {"touch_scl", 39, 5},
     {"touch_scl", 3, 3},
+    {"touch_scl", 5, 3},
     {"touch_scl", 8, 3},
     {"touch_scl", 1, 2},
-    {"touch_scl", 5, 2},
     {"touch_scl", 9, 2},
     {"touch_scl", 11, 2},
     {"touch_scl", 12, 2},
@@ -437,15 +455,19 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"touch_sda", 38, 4},
     {"touch_sda", 2, 3},
     {"touch_sda", 7, 3},
+    {"touch_sda", 4, 2},
     {"touch_sda", 11, 2},
     {"touch_sda", 12, 2},
     {"touch_sda", 21, 2},
     {"touch_sda", 31, 2},
     {"touch_sda", 33, 2},
     {"touch_sda", 0, 1},
-    {"touch_sda", 1, 1},
     {"touch_separate_spi_bus", 1, 4},
     {"touch_separate_spi_bus", 0, 1},
+    {"uart_rx", 20, 1},
+    {"uart_tx", 21, 1},
+    {"usb_dm", 18, 1},
+    {"usb_dp", 19, 1},
     {"vsync", 17, 6},
     {"vsync", 41, 6},
     {"vsync", 3, 4},
@@ -468,7 +490,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"wr", 17, 1},
 };
 
-#define PROBE_PIN_FREQ_COUNT 317
+#define PROBE_PIN_FREQ_COUNT 323
 
 /* Reference boards identifiable from an I2C touch bus alone. */
 typedef struct {
@@ -566,6 +588,7 @@ typedef struct probe_candidate_s {
 
 static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"dlc35010r", "verified from schematic", "ILI9488", BUS_I80, 480, 320, {18, 48, 45, -2, -2, 46, -1, -1}, {47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4}, 16, {-1, -1, -1}, true, false, true},
+    {"esp32-2424s012", "board file, unverified", "GC9A01", BUS_SPI, 240, 240, {6, 7, -2, 10, 2, -2, 3, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, true, false},
     {"esp32-4848s040c", "board file, unverified", "ST7701", BUS_RGB, 480, 480, {18, 17, 16, 21, 38, -1, -1, -1}, {4, 5, 6, 7, 15, 8, 20, 3, 46, 9, 10, 11, 12, 13, 14, 0}, 16, {39, 48, 47}, false, false, false},
     {"m5dial", "board file, unverified", "GC9A01", BUS_SPI, 240, 240, {6, 5, -2, 7, 4, 8, 9, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"nm-epd-420", "board file, unverified", "SSD1683", BUS_SPI, 400, 300, {2, 1, -2, 46, 4, 5, -2, 6}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
@@ -596,7 +619,6 @@ static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"tft_espi_dustin_stt7789_esp32", "", "ST7789", BUS_SPI, 240, 240, {18, 23, 19, -1, 2, 4, 15, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"esp32_1732s019", "", "ST7789", BUS_SPI, 170, 320, {12, 13, -1, 10, 11, 1, 14, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"esp32_2424012", "", "GC9A01", BUS_SPI, 0, 0, {6, 7, -1, 10, 2, -1, 8, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
-    {"esp32_2424s012c", "ESP32-2424S012C, round CYD, 1.28 inch round", "GC9A01", BUS_SPI, 240, 240, {6, 7, -1, 10, 2, -1, 3, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"esp32_2432s022c", "ESP32-2432S022C", "ST7789", BUS_I80, 240, 320, {4, 2, 16, 17, -1, 0, -1, -1}, {15, 13, 12, 14, 27, 25, 33, 32, -1, -1, -1, -1, -1, -1, -1, -1}, 8, {-1, -1, -1}, false, false, false},
     {"esp32_2432s024", "", "ILI9341", BUS_SPI, 240, 320, {14, 13, 12, 15, 2, -1, 27, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
     {"esp32_2432s028rv3", "CYD, Cheap Yellow Display, ESP32-2432S028Rv3", "ST7789", BUS_SPI, 240, 320, {14, 13, -1, 15, 2, -1, 21, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false},
@@ -724,4 +746,4 @@ static const probe_candidate_t PROBE_CANDIDATES[] = {
 };
 
 #define PROBE_CANDIDATE_COUNT 156
-#define PROBE_BOARD_SAMPLE   207
+#define PROBE_BOARD_SAMPLE   208

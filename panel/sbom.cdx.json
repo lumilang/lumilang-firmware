@@ -183,6 +183,10 @@
     {
      "name": "idf-component-manager:constraint",
      "value": "*"
+    },
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^2.0.4"
     }
    ],
    "licenses": [
@@ -297,6 +301,30 @@
     }
    ],
    "bom-ref": "library:espressif/esp_lcd_touch"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_touch_cst816s",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^1.1.2"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-bsp"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_touch_cst816s"
   },
   {
    "type": "library",
