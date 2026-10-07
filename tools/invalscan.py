@@ -37,11 +37,15 @@ import stresscorpus as sc  # noqa: E402
 pb = sc.pb   # patbench, as the corpus uses it
 
 # The documents CI holds to it: a full-screen frame in one of their events is a regression unless KNOWN names it.
-GUARD = ("ex:turntable_house_v2", "ex:castle_house", "ex:doom_house", "pb:cond_subtree@128", "st:drag_gate")
+GUARD = ("ex:turntable_house_v2", "ex:castle_house", "ex:doom_house", "pb:cond_subtree@128", "st:drag_gate", "ex:ha_widgets_header")
 KNOWN = {
     ("ex:castle_house", "theme"): "a theme message builds the screen again, and LVGL repaints it whole (#1798)",
     ("ex:doom_house", "theme"): "a theme message builds the screen again, and LVGL repaints it whole (#1798)",
     ("ex:turntable_house_v2", "theme"): "a theme message builds the screen again, and LVGL repaints it whole (#1798)",
+    ("ex:ha_widgets_header", "patch:own"): "a layer shown or dismissed builds the screen again (#1180)",
+    ("ex:ha_widgets_header", "patch:own-back"): "a layer shown or dismissed builds the screen again (#1180)",
+    ("ex:ha_widgets_header", "patch:alert.up"): "a layer shown or dismissed builds the screen again (#1180)",
+    ("ex:ha_widgets_header", "patch:alert.up-back"): "a layer shown or dismissed builds the screen again (#1180)",
 }
 THEME = {"seed": "#03a9f4", "mode": "dark", "colors": {"bg": "#111111", "surface_1": "#1c1c1c", "fg": "#e1e1e1"}}
 LEAVES = 24
