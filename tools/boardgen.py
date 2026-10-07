@@ -33,6 +33,9 @@ BUS_PINS = {"spi": SPI_PINS, "i80": I80_PINS, "parallel": I80_PINS, "rgb": RGB_P
 TOUCH_PINS = ["sda", "scl", "int", "rst"]
 
 
+OWN_ALIAS = {False: "verified from schematic", True: "board file, unverified"}
+
+
 def pin(v):
     """A pin is an int, unknown, or none. Anything else is a board-file bug."""
     if v is None or v == "unknown":
@@ -146,20 +149,27 @@ def coprocessor_pins(b):
     return [("coproc_" + k, pin(x)) for k, x in pins.items()]
 
 
+def panel_pins_used(pins):
+    """The panel's pins by role: the data bus and the init bus are lists of them."""
+    out = []
+    for role, v in pins.items():
+        if role == "data" and isinstance(v, list):
+            out += [("data", pin(x)) for x in v]
+        elif role == "init_spi" and isinstance(v, dict):
+            out += [("init_" + k, pin(x)) for k, x in v.items()]
+        elif role != "backlight_active":
+            out.append((role, pin(v)))
+    return out
+
+
 def collect_used(b):
     """Every GPIO the board file accounts for, by role.
 
     Only pins from places that actually name pins — not every integer in the
     file, or a panel width becomes a GPIO. Returns [(role, pin), ...].
     """
-    out = []
     panel, touch = b.get("panel", {}) or {}, b.get("touch", {}) or {}
-
-    for role, v in (panel.get("pins", {}) or {}).items():
-        if role == "data" and isinstance(v, list):
-            out += [("data", pin(x)) for x in v]
-        elif role != "backlight_active":
-            out.append((role, pin(v)))
+    out = panel_pins_used(panel.get("pins", {}) or {})
 
     for role, v in (touch.get("pins", {}) or {}).items():
         out.append(("touch_" + role, pin(v)))
@@ -216,7 +226,7 @@ def main():
             "id": b["id"],
             "name": b.get("name", b["id"]),
             "bus": bus,
-            "controller": panel.get("controller", "unknown"),
+            "controller": panel.get("controller", "unknown"), "unverified": bool(panel.get("unverified")),
             "w": panel.get("width", 0),
             "h": panel.get("height", 0),
             "sig": sig,
@@ -539,7 +549,7 @@ def main():
         sig = [int(v) for v in (b["sig"] or "").split(",")] if b["sig"] else []
         sig += [PIN_UNKNOWN] * (8 - len(sig))
         a(candidate_row(
-            b["id"], "verified from schematic", b["controller"],
+            b["id"], OWN_ALIAS[b["unverified"]], b["controller"],
             {"spi": "BUS_SPI", "i80": "BUS_I80", "parallel": "BUS_I80",
              "rgb": "BUS_RGB"}[b["bus"]],
             b["w"], b["h"], sig[:8], b["data"], b["dwidth"],

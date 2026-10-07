@@ -217,8 +217,8 @@
    82
   ],
   "panel/main/panel_setup.c::cmd_setup": [
-   30,
-   184
+   27,
+   177
   ],
   "panel/main/ui_settings.c::build": [
    24,
@@ -596,10 +596,6 @@
    32,
    74
   ],
-  "tools/boardgen.py::collect_used": [
-   20,
-   30
-  ],
   "tools/boardgen.py::main": [
    128,
    418
@@ -725,7 +721,7 @@
    74
   ],
   "tools/test_boards.py::main": [
-   23,
+   22,
    68
   ],
   "tools/test_page.js::(anonymous)": [
@@ -757,6 +753,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 11916,
+ "measured": 12199,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

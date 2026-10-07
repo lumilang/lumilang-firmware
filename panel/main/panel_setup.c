@@ -24,6 +24,7 @@
 #include "freertos/task.h"
 
 #include "panel.h"
+#include "panel_st7701.h"
 #include "store_url.h"
 
 /* cap_keep ships with the capability; weak so an image without it links. */
@@ -196,6 +197,30 @@ static int int_list(char *v, int *out, int max, int dflt)
 
 /* ---- the command ------------------------------------------------------- */
 
+/* An rgb configuration the next boot would refuse, refused here, where there
+ * is somebody to tell: no timing (there is no controller holding the
+ * geometry), or an ST7701 without its 3-wire init bus (@req HW-31). */
+static bool rgb_refused(const panel_config_t *c, int nispi)
+{
+    if (c->rgb.pclk_hz <= 0 || c->sig[1] < 0 || c->sig[2] < 0 || c->sig[3] < 0) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an rgb panel with no "
+             "timing\",\"pclk_hz\":%d,\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
+             "\"note\":\"an rgb panel has no controller holding its geometry - "
+             "the timing is the driver, so a configuration without one has "
+             "nothing to send\"}",
+             c->rgb.pclk_hz, c->sig[1], c->sig[2], c->sig[3]);
+        return true;
+    }
+    if (panel_st7701_wants(c->controller) && nispi < 3) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an ST7701 with no "
+             "init bus\",\"ispi\":%d,\"note\":\"this controller scans nothing "
+             "until its init arrives over 3-wire SPI - send ispi=cs,sck,sda\"}",
+             nispi);
+        return true;
+    }
+    return false;
+}
+
 static void cmd_setup(char *args)
 {
     /* field() consumes the line, so every lookup is made against a fresh
@@ -302,6 +327,10 @@ static void cmd_setup(char *args)
         c.rgb.pclk_neg       = (rgb[7] & 8) != 0;
     }
 
+    /* @req HW-31. cs,sck,sda of the controller's 3-wire init bus. */
+    strlcpy(work, args, sizeof(work));
+    int nispi = int_list(field(work, "ispi"), c.init_spi, 3, -1);
+
     strlcpy(work, args, sizeof(work));
     int nsig = int_list(field(work, "sig"), c.sig, 7, -1);
     strlcpy(work, args, sizeof(work));
@@ -342,18 +371,7 @@ static void cmd_setup(char *args)
              "no data lines\"}");
         return;
     }
-    /* Stored, read back, refused at the next boot and replaced by the
-     * fallback is what a missing pixel clock would look like from outside -
-     * indistinguishable from the send having worked and the probe having been
-     * wrong. So it is refused here, where there is somebody to tell. */
-    if (c.bus == PANEL_BUS_RGB
-        && (c.rgb.pclk_hz <= 0 || c.sig[1] < 0 || c.sig[2] < 0 || c.sig[3] < 0)) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an rgb panel with no "
-             "timing\",\"pclk_hz\":%d,\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
-             "\"note\":\"an rgb panel has no controller holding its geometry - "
-             "the timing is the driver, so a configuration without one has "
-             "nothing to send\"}",
-             c.rgb.pclk_hz, c.sig[1], c.sig[2], c.sig[3]);
+    if (c.bus == PANEL_BUS_RGB && rgb_refused(&c, nispi)) {
         return;
     }
 

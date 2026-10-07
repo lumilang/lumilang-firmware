@@ -425,6 +425,40 @@ def check_rgb_control(text):
           f"{sum(r['boards'] for r in rows)} boards, top four cover {covered}")
 
 
+def live_boards():
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        b = yaml.safe_load(path.read_text())
+        if b and b.get("id"):
+            yield b
+
+
+# @req HW-1. A board on file whose touch bus the probe never scans can only be
+# found by its pins, and a board on native-USB pins cannot be found that way.
+def check_touch_scanned():
+    src = (ROOT / "probe" / "main" / "probe_main.c").read_text()
+    table = src[src.index("I2C_CANDIDATES[] = {"):]
+    table = table[:table.index("};")]
+    pairs = {(int(a), int(b)) for a, b in re.findall(r"\{(\d+),\s*(\d+)\}", table)}
+    for b in live_boards():
+        t = b.get("touch") or {}
+        tp = t.get("pins") or {}
+        if t.get("bus") == "i2c" and isinstance(tp.get("sda"), int) and isinstance(tp.get("scl"), int):
+            check((tp["sda"], tp["scl"]) in pairs,
+                  f"{b['id']}: touch bus sda {tp['sda']} scl {tp['scl']} is not in "
+                  f"probe_main.c's I2C_CANDIDATES, so the probe never looks there")
+
+
+# @req HW-31. An ST7701 scans nothing without its init, so its board file has to name the bus.
+def check_board_buses():
+    check_touch_scanned()
+    for b in live_boards():
+        p = b.get("panel") or {}
+        if p.get("interface") == "rgb" and str(p.get("controller", "")).upper().startswith("ST7701"):
+            spi = (p.get("pins") or {}).get("init_spi") or {}
+            check(all(isinstance(spi.get(k), int) for k in ("cs", "sck", "mosi")),
+                  f"{b['id']}: an ST7701 board needs panel.pins.init_spi {{cs, sck, mosi}}")
+
+
 def main():
     if not HDR.exists():
         print("board_profiles.h missing - run tools/boardgen.py")
@@ -440,8 +474,7 @@ def main():
     rows = candidates(text)
     check(len(rows) > 50, f"expected a corpus, found {len(rows)} candidates")
 
-    for c in rows:
-        check_candidate_shape(c)
+    list(map(check_candidate_shape, rows))
 
     # The rotation a board file states must survive into its candidate. This
     # is the bug that brought a panel up unrotated and underflowed the touch
@@ -482,6 +515,7 @@ def main():
               f"{b['id']}: backlight is {want} in the board file but "
               f"sig[{slot}] is {c['sig'][slot]}")
 
+    check_board_buses()
     check_detect()
     check_rgb_control(text)
     check_physics(text)

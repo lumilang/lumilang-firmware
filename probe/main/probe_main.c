@@ -111,6 +111,11 @@ static const struct { int sda, scl; } I2C_CANDIDATES[] = {
     {38, 39},   /* DLC35010R 3.5" - FT6236 */
     {19, 20},   /* DIS08070H 7.0"  - GT911, and the PCA9557 on V3.0 */
     {22, 21},   /* DIS03024H 2.4"  - Crowtail I2C header */
+    /* The other live board files' touch buses (tools/test_boards.py holds
+     * this list to them). 19 is native USB D-: reached once UART0 has input. */
+    {19, 45},   /* ESP32-4848S040 4.0" - GT911 */
+    {11, 12},   /* M5Stack Dial - FT3267 */
+    {7, 8},     /* Waveshare P4 7B - GT911 */
     /* Common on other cheap panels. */
     {21, 22}, {17, 18}, {15, 16}, {33, 32}, {19, 18}, {4, 5},
     {13, 14}, {25, 26}, {26, 27}, {8, 9},        /* 8/9 are safe on S3 only */

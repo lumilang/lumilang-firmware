@@ -47,6 +47,7 @@
 #include "lumilang.h"
 #include "gesture.h"
 #include "input_stats.h"
+#include "panel_st7701.h"
 #include "panel.h"
 
 static const char *TAG = "disp";
@@ -992,17 +993,9 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
                                     &iocfg, io);
 }
 
-/* An rgb panel, brought up from the timing the probe ended on.
- *
- * Nothing is sent to it. There is no command bus and no init sequence - the
- * peripheral starts shifting pixels and the panel either locks to them or
- * does not - so everything that could be wrong here is in the numbers, which
- * is why they travel with the pin map rather than being regenerated.
- *
- * The frame buffer is the whole panel at once, which at 800x480 and 16 bpp is
- * 750 kB and has no version that fits in internal SRAM. So this path needs
- * PSRAM, and saying that in a sentence is worth more than returning the
- * driver's ESP_ERR_NO_MEM. */
+/* An rgb panel, from the timing it was configured with. A pure TCON (ST7262)
+ * is sent nothing; an ST7701 scans nothing until its 3-wire init arrives, so
+ * that goes first (@req HW-31). The whole-panel frame buffer needs PSRAM. */
 #if SOC_LCD_RGB_SUPPORTED
 static esp_err_t start_rgb(const panel_config_t *c)
 {
@@ -1013,6 +1006,12 @@ static esp_err_t start_rgb(const panel_config_t *c)
                       "board has only %u B of usable PSRAM", c->width, c->height,
                  (unsigned) fb, (unsigned) psram);
         return ESP_ERR_NO_MEM;
+    }
+    if (panel_st7701_wants(c->controller)) {
+        esp_err_t ie = panel_st7701_init(c->init_spi);
+        if (ie != ESP_OK) {
+            return ie;
+        }
     }
 
     esp_lcd_rgb_panel_config_t cfg = {

@@ -1,0 +1,121 @@
+/* @req HW-31
+ *
+ * The ST7701 init on the host: the table against an independent transcription
+ * of Arduino_GFX's st7701_type9_init_operations, and the bit stream the
+ * 3-wire bus carries decoded back into commands and parameters.
+ *
+ *   cc -Wall -Wextra -Werror -o test_st7701 test_st7701.c ../main/panel_st7701.c -I../main
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "panel_st7701.h"
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { printf("  FAIL  " __VA_ARGS__); printf("\n"); fails++; } } while (0)
+
+/* Arduino_GFX src/display/Arduino_RGB_Display.h, the opcodes spelled out. */
+enum { BW = 1, CMD8, BYTES, C8D8, C8D16, EW, DELAY };
+static const unsigned char TYPE9[] = {
+    BW, CMD8, 0xFF, BYTES, 5, 0x77, 0x01, 0x00, 0x00, 0x10,
+    C8D16, 0xC0, 0x3B, 0x00, C8D16, 0xC1, 0x0D, 0x02, C8D16, 0xC2, 0x31, 0x05,
+    C8D8, 0xCD, 0x00,
+    CMD8, 0xB0, BYTES, 16, 0x00, 0x11, 0x18, 0x0E, 0x11, 0x06, 0x07, 0x08,
+    0x07, 0x22, 0x04, 0x12, 0x0F, 0xAA, 0x31, 0x18,
+    CMD8, 0xB1, BYTES, 16, 0x00, 0x11, 0x19, 0x0E, 0x12, 0x07, 0x08, 0x08,
+    0x08, 0x22, 0x04, 0x11, 0x11, 0xA9, 0x32, 0x18,
+    CMD8, 0xFF, BYTES, 5, 0x77, 0x01, 0x00, 0x00, 0x11,
+    C8D8, 0xB0, 0x60, C8D8, 0xB1, 0x32, C8D8, 0xB2, 0x07, C8D8, 0xB3, 0x80,
+    C8D8, 0xB5, 0x49, C8D8, 0xB7, 0x85, C8D8, 0xB8, 0x21, C8D8, 0xC1, 0x78,
+    C8D8, 0xC2, 0x78,
+    CMD8, 0xE0, BYTES, 3, 0x00, 0x1B, 0x02,
+    CMD8, 0xE1, BYTES, 11, 0x08, 0xA0, 0x00, 0x00, 0x07, 0xA0, 0x00, 0x00, 0x00, 0x44, 0x44,
+    CMD8, 0xE2, BYTES, 12, 0x11, 0x11, 0x44, 0x44, 0xED, 0xA0, 0x00, 0x00, 0xEC, 0xA0, 0x00, 0x00,
+    CMD8, 0xE3, BYTES, 4, 0x00, 0x00, 0x11, 0x11,
+    C8D16, 0xE4, 0x44, 0x44,
+    CMD8, 0xE5, BYTES, 16, 0x0A, 0xE9, 0xD8, 0xA0, 0x0C, 0xEB, 0xD8, 0xA0,
+    0x0E, 0xED, 0xD8, 0xA0, 0x10, 0xEF, 0xD8, 0xA0,
+    CMD8, 0xE6, BYTES, 4, 0x00, 0x00, 0x11, 0x11,
+    C8D16, 0xE7, 0x44, 0x44,
+    CMD8, 0xE8, BYTES, 16, 0x09, 0xE8, 0xD8, 0xA0, 0x0B, 0xEA, 0xD8, 0xA0,
+    0x0D, 0xEC, 0xD8, 0xA0, 0x0F, 0xEE, 0xD8, 0xA0,
+    CMD8, 0xEB, BYTES, 7, 0x02, 0x00, 0xE4, 0xE4, 0x88, 0x00, 0x40,
+    C8D16, 0xEC, 0x3C, 0x00,
+    CMD8, 0xED, BYTES, 16, 0xAB, 0x89, 0x76, 0x54, 0x02, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0x20, 0x45, 0x67, 0x98, 0xBA,
+    CMD8, 0xFF, BYTES, 5, 0x77, 0x01, 0x00, 0x00, 0x13,
+    C8D8, 0xE5, 0xE4,
+    CMD8, 0xFF, BYTES, 5, 0x77, 0x01, 0x00, 0x00, 0x00,
+    C8D8, 0x3A, 0x60,
+    CMD8, 0x11, EW, DELAY, 120, BW, CMD8, 0x29, EW,
+};
+
+/* A flat stream: 0x100|cmd for a command, the byte for a parameter. */
+static int expect_type9(int *out)
+{
+    int n = 0;
+    for (size_t i = 0; i < sizeof(TYPE9);) {
+        switch (TYPE9[i++]) {
+        case BW: case EW: break;
+        case DELAY: i++; break;
+        case CMD8: out[n++] = 0x100 | TYPE9[i++]; break;
+        case C8D8: out[n++] = 0x100 | TYPE9[i++]; out[n++] = TYPE9[i++]; break;
+        case C8D16: out[n++] = 0x100 | TYPE9[i++]; out[n++] = TYPE9[i++]; out[n++] = TYPE9[i++]; break;
+        case BYTES: { int k = TYPE9[i++]; while (k--) out[n++] = TYPE9[i++]; break; }
+        default: return -1;
+        }
+    }
+    return n;
+}
+
+/* The bus, sampled on SCK rising edges while CS is low. */
+static int s_lv[3], s_bits, s_word, s_words[1024], s_nw, s_cs_frames, s_waited;
+static void fpin(void *ctx, int which, int level)
+{
+    (void) ctx;
+    if (which == 1 && level && !s_lv[1] && !s_lv[0]) {
+        s_word = (s_word << 1) | s_lv[2];
+        if (++s_bits == 9) {
+            /* D/C=0 is a command: mark it as the expectation does. */
+            s_words[s_nw++] = (s_word & 0x100) ? (s_word & 0xFF) : (0x100 | (s_word & 0xFF));
+            s_bits = s_word = 0;
+        }
+    }
+    if (which == 0 && !level && s_lv[0]) {
+        s_cs_frames++;
+        CHECK(s_bits == 0, "CS fell mid-word");
+    }
+    s_lv[which] = level;
+}
+static void fwait(void *ctx, int ms) { (void) ctx; s_waited += ms; }
+
+int main(void)
+{
+    int want[1024];
+    int nwant = expect_type9(want);
+    CHECK(nwant > 0, "the transcription did not parse");
+
+    s_lv[0] = 1;
+    st7701_port_t port = {.pin = fpin, .wait_ms = fwait, .ctx = NULL};
+    panel_st7701_send(&port);
+
+    CHECK(s_nw >= 1 && s_words[0] == 0x101, "the init starts with SWRESET (no reset line)");
+    CHECK(s_nw - 1 == nwant, "words after SWRESET: %d, Arduino_GFX type9 has %d", s_nw - 1, nwant);
+    for (int i = 0; i < nwant && i + 1 < s_nw; i++) {
+        if (s_words[i + 1] != want[i]) {
+            CHECK(0, "word %d: sent %03x, type9 has %03x", i, s_words[i + 1], want[i]);
+            break;
+        }
+    }
+    CHECK(s_cs_frames == PANEL_ST7701_INIT_N, "one CS frame per command: %d of %d",
+          s_cs_frames, PANEL_ST7701_INIT_N);
+    CHECK(s_lv[0] == 1, "CS ends released");
+    CHECK(s_waited == 240, "SWRESET and sleep-out each wait 120 ms, waited %d", s_waited);
+    CHECK(panel_st7701_wants("ST7701") && panel_st7701_wants("st7701s")
+          && !panel_st7701_wants("ST7262") && !panel_st7701_wants(NULL),
+          "ST7701 and ST7701S want the init, a TCON does not");
+
+    printf("st7701: %d ops, %d words, %s\n", PANEL_ST7701_INIT_N, s_nw,
+           fails ? "FAILED" : "ok");
+    return fails ? 1 : 0;
+}

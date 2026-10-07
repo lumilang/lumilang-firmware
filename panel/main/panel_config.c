@@ -40,6 +40,7 @@ static const char *TAG = "cfg";
 static void fallback(panel_config_t *c)
 {
     memset(c, 0, sizeof(*c));
+    c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
     strlcpy(c->id, "waveshare-p4-7b", sizeof(c->id));
     strlcpy(c->controller, "EK79007", sizeof(c->controller));
     c->bus = PANEL_BUS_DSI;
@@ -71,6 +72,7 @@ static void fallback(panel_config_t *c)
 static void fallback(panel_config_t *c)
 {
     memset(c, 0, sizeof(*c));
+    c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
     strlcpy(c->id, "dlc35010r", sizeof(c->id));
     strlcpy(c->controller, "ILI9488", sizeof(c->controller));
     c->bus = PANEL_BUS_I80;
@@ -152,6 +154,9 @@ static void load_scan_timing(nvs_handle_t h, panel_config_t *out)
     get_i32(h, "dmbps", &out->dsi_lane_mbps, 0);
     get_i32(h, "dldo", &out->dsi_ldo_chan, 0);
     get_i32(h, "dldomv", &out->dsi_ldo_mv, 0);
+    get_i32(h, "ics", &out->init_spi[0], -1);        /* @req HW-31 */
+    get_i32(h, "isck", &out->init_spi[1], -1);
+    get_i32(h, "isda", &out->init_spi[2], -1);
 }
 
 /* A bus with no controller holding the frame: the host restates it every frame. */
@@ -344,6 +349,9 @@ esp_err_t panel_config_store(const panel_config_t *c)
     put_i32(h, "dmbps", c->dsi_lane_mbps);
     put_i32(h, "dldo", c->dsi_ldo_chan);
     put_i32(h, "dldomv", c->dsi_ldo_mv);
+    put_i32(h, "ics", c->init_spi[0]);
+    put_i32(h, "isck", c->init_spi[1]);
+    put_i32(h, "isda", c->init_spi[2]);
 
     err = nvs_commit(h);
     nvs_close(h);

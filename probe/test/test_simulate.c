@@ -531,7 +531,8 @@ static void report_sweep_named_lists(const char *what, const struct tally *t)
         "esp32_s3_313lcd",
         "zx3d95ce01s_ar",
         "esp32_4848s040_86box_guition",
-        "esp32s3_2_1_tp",
+        /* boards/esp32-4848s040c.yml; it stands for esp32s3_2_1_tp, same wiring. */
+        "esp32-4848s040c",
     };
     checkf(id_sets_equal(t->rgb_unreachable_ids, t->n_rgb_unreachable_ids,
                          RGB_UNREACHABLE_EXPECTED, ID_CAP(RGB_UNREACHABLE_EXPECTED)),
