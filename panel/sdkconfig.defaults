@@ -216,6 +216,9 @@ CONFIG_LV_USE_PERF_MONITOR=y
 # The record of how this number got wrong twice, and what each tier proved,
 # is requirements.yml CAP-1 and ~/research/lvgl-pool-safe-floor.md.
 CONFIG_LV_MEM_SIZE=98304
+# One entry per corner radius a frame draws (a 800x480 page draws 15); kept between refreshes by
+# patches/lvgl/0006. 28 B of .bss an entry, plus radius*6+6 B of pool each.
+CONFIG_LV_DRAW_SW_CIRCLE_CACHE_SIZE=16
 # v9.6.0 dropped these three Kconfig entries' `default y` (on by default
 # in 9.4.0, off by default in 9.6.0, upstream Kconfig diff between the
 # tags, and LV_USE_ASSERT is a new 9.6.0 master switch for the others).

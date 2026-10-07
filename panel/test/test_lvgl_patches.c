@@ -1,10 +1,13 @@
-/* panel/main/patches/lvgl/0001 on the host LVGL: a rotated image whose scratch rows the pool
- * cannot hold fails its draw task, the frame still renders, and the image draws again once the
- * pool has room. Unpatched, the same frame dies in LV_ASSERT_MALLOC (abort). @req CAP-1 */
+/* panel/main/patches/lvgl/ on the host LVGL.
+ * 0001: a rotated image whose scratch rows the pool cannot hold fails its draw task, the frame
+ * still renders, and the image draws again once the pool has room. Unpatched, the same frame dies
+ * in LV_ASSERT_MALLOC (abort). @req CAP-1
+ * 0006: the circle cache outlives a refresh, and a radius no longer drawn is the one replaced. */
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "lvgl.h"
+#include "lvgl_private.h"
 
 #define W 240
 #define H 160
@@ -41,12 +44,54 @@ static void frame(lv_obj_t *scr)
     lv_refr_now(NULL);
 }
 
+static bool circle_cached(int32_t r)
+{
+    for (int i = 0; i < LV_DRAW_SW_CIRCLE_CACHE_SIZE; i++)
+        if (LV_GLOBAL_DEFAULT()->sw_circle_cache[i].radius == r && LV_GLOBAL_DEFAULT()->sw_circle_cache[i].buf)
+            return true;
+    return false;
+}
+
+/* One rounded box per radius, 36 px so no radius here is clamped, six to a row. */
+static void rounded(lv_obj_t *scr, const int32_t *radii, int n)
+{
+    lv_obj_clean(scr);
+    for (int i = 0; i < n; i++) {
+        lv_obj_t *b = lv_obj_create(scr);
+        lv_obj_remove_style_all(b);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(b, radii[i], 0);
+        lv_obj_set_size(b, 36, 36);
+        lv_obj_set_pos(b, (i % 6) * 40, (i / 6) * 40);
+    }
+}
+
+static void circle_cache(lv_obj_t *scr)
+{
+    static const int32_t first[] = { 18 };
+    static const int32_t later[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+    int n = LV_DRAW_SW_CIRCLE_CACHE_SIZE < 16 ? LV_DRAW_SW_CIRCLE_CACHE_SIZE : 16;
+    rounded(scr, first, 1);
+    for (int f = 0; f < 50; f++)   /* unaged, 50 uses of life would outlast every new radius */
+        frame(scr);
+    expect(circle_cached(18), "a radius drawn last refresh is still cached (0006 keeps the cache)");
+    rounded(scr, later, n);
+    for (int f = 0; f < 16; f++)
+        frame(scr);
+    int held = 0;
+    for (int i = 0; i < n; i++)
+        held += circle_cached(later[i]);
+    expect(held == n && !circle_cached(18), "a document's new radii replace a radius no longer drawn (0006 ages it)");
+    lv_obj_clean(scr);
+}
+
 int main(void)
 {
     lv_init();
     lv_display_t *d = lv_display_create(W, H);
     lv_display_set_buffers(d, fb, NULL, sizeof fb, LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(d, flush);
+    circle_cache(lv_screen_active());
 
     for (int i = 0; i < IMG * IMG; i++)
         pixels[i] = 0xF800; /* red */

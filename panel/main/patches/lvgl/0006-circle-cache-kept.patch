@@ -1,0 +1,57 @@
+lvgl 9.6: the sw circle cache outlives a refresh; a radius no longer drawn is the one replaced
+
+lv_refr.c freed every cached quarter circle at the end of each refresh (lv_draw_sw_mask_cleanup()), so
+every frame recomputed each corner radius it drew (circ_calc_aa4()) at least once, and the next frame
+again. The cache is now kept, and each entry's life halves at the end of a refresh, so the radii a new
+document draws replace those an old one drew. Pixels are unchanged: an entry holds what circ_calc_aa4()
+computes for its radius. Between refreshes the pool keeps the entries' buffers (radius * 6 + 6 B each).
+Not reported upstream (display-fleet: LVGL caches study, 2026-10-07).
+
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -40,6 +40,9 @@
+ static void lv_refr_join_area(void);
+ static void refr_invalid_areas(void);
+ static void refr_sync_areas(void);
++#if LV_DRAW_SW_COMPLEX == 1
++void lv_draw_sw_mask_age(void);   /*lv_draw_sw_mask.c; a patched header would lose its relative includes*/
++#endif
+ static void refr_area(const lv_area_t * area_p, int32_t y_offset);
+ static void refr_configured_layer(lv_layer_t * layer);
+ static void refr_obj_and_children(lv_layer_t * layer, lv_obj_t * top_obj);
+@@ -469,7 +472,7 @@
+ refr_finish:
+ 
+ #if LV_DRAW_SW_COMPLEX == 1
+-    lv_draw_sw_mask_cleanup();
++    lv_draw_sw_mask_age();
+ #endif
+ 
+     lv_display_send_event(disp_refr, LV_EVENT_REFR_READY, NULL);
+--- a/src/draw/sw/lv_draw_sw_mask.c
++++ b/src/draw/sw/lv_draw_sw_mask.c
+@@ -124,6 +124,14 @@
+     }
+ }
+ 
++void lv_draw_sw_mask_age(void)
++{
++    uint8_t i;
++    for(i = 0; i < LV_DRAW_SW_CIRCLE_CACHE_SIZE; i++) {
++        if(_circle_cache[i].life > 0) _circle_cache[i].life >>= 1;
++    }
++}
++
+ void lv_draw_sw_mask_line_points_init(lv_draw_sw_mask_line_param_t * param, int32_t p1x, int32_t p1y,
+                                       int32_t p2x,
+                                       int32_t p2y, lv_draw_sw_mask_line_side_t side)
+@@ -1266,6 +1274,9 @@
+ 
+     lv_result_t res = circ_calc_aa4(entry, radius);
+     if(res != LV_RESULT_OK) {
++        /*Kept between refreshes: never leave the radius on an entry whose circle was not computed*/
++        lv_free(entry->buf);
++        lv_memzero(entry, sizeof(*entry));
+         entry = NULL;
+         goto exit;
+     }
