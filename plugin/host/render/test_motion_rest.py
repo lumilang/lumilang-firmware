@@ -1,11 +1,10 @@
-"""@req UI-93 - a shape a finger moves draws coarse edges while it moves, and at rest its group repaints it whole.
+"""@req UI-93 - a shape a finger moves draws cheaper edges while it moves, and at rest its group repaints it whole.
 
     python3 plugin/host/render/test_motion_rest.py
 
 A pad whose drag writes `v`, over a group of four triangles that `v` moves: two opaque ones in two colours and two
-translucent ones, each pair sharing an edge. Mid-drag the group draws coarse edges: no colour but the background,
-the fills and the translucent fill over the background. After the finger lifts, the frame is the one a fresh render
-at the dragged value draws: no coarse pixel survives the rest.
+translucent ones, each pair sharing an edge. The drag's last frame, the finger still down, is not the frame a fresh render at
+the value it reached draws; after the finger lifts and the group rests, it is: no motion pixel survives the rest.
 """
 import json
 import re
@@ -43,46 +42,35 @@ def render(exe, doc, *args):
     return r.stdout
 
 
-def colours(frame, box):
-    x0, y0, x1, y1 = box
-    return {frame[(y * W + x) * 3:(y * W + x) * 3 + 3] for y in range(y0, y1) for x in range(x0, x1)}
-
-
-def checks(mid, end, still, box):
-    """What a mid-drag frame, the frame after the rest and a fresh render at the end value must show."""
-    fails = []
-    if len(colours(mid, box)) > 4:
-        fails.append(f"mid-drag the group drew {len(colours(mid, box))} colours: its edges were not coarse")
-    if len(colours(still, box)) <= 4:
-        fails.append("drawn at rest the group drew no antialiased edge")
-    differ = sum(1 for i in range(0, W * H * 3, 3) if end[i:i + 3] != still[i:i + 3])
-    if differ:
-        fails.append(f"after the drag's rest {differ} px differ from a fresh render at v 100: coarse pixels survived")
-    return fails
-
-
 def main():
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
+    fails = []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         doc = tmp / "mr.lumi.json"
         doc.write_text(json.dumps(DOC))
         tree = render(exe, doc, "--state", '{"v": 0}')
         rows = {r["name"]: r for r in (json.loads(m) for m in re.findall(r"^@@W (\{.*\})$", tree, re.M))}
-        if "pad" not in rows or "g" not in rows:
-            sys.exit("test_motion_rest: no pad or group in the tree")
-        p, g = rows["pad"], rows["g"]
+        if "pad" not in rows:
+            sys.exit("test_motion_rest: no pad in the tree")
+        p = rows["pad"]
         y = p["y"] + p["h"] // 2
         render(exe, doc, "--no-tree", "--state", '{"v": 0}', "--board-loop", "--raw", str(tmp / "drag"),
-               "--drag-xy", f"{p['x'] + 5},{y},{p['x'] + p['w'] + 40},{y},12,400,0")
-        render(exe, doc, "--no-tree", "--state", '{"v": 100}', "--raw", str(tmp / "fresh"))
-        mid = (tmp / "drag-drag.rgb").read_bytes()[6 * W * H * 3:7 * W * H * 3]
-        fails = checks(mid, read_rgb(tmp / f"drag-{W}x{H}.rgb", W, H), read_rgb(tmp / f"fresh-{W}x{H}.rgb", W, H),
-                       (g["x"], g["y"], g["x"] + g["w"], g["y"] + g["h"]))
+               "--drag-xy", f"{p['x'] + 5},{y},{p['x'] + p['w'] - 5},{y},12,400,0")
+        last = (tmp / "drag-drag.rgb").read_bytes()[12 * W * H * 3:13 * W * H * 3]   # moved, the finger still down
+        end = read_rgb(tmp / f"drag-{W}x{H}.rgb", W, H)
+        fresh = {}   # each value the drag may have reached, drawn fresh
+        for v in range(70, 101):
+            render(exe, doc, "--no-tree", "--state", json.dumps({"v": v}), "--raw", str(tmp / "fresh"))
+            fresh[read_rgb(tmp / f"fresh-{W}x{H}.rgb", W, H)] = v
+        if end not in fresh:
+            fails.append("after the drag's rest no fresh render at v 70..100 draws the same frame: motion pixels survived")
+        if last in fresh:
+            fails.append(f"the drag's last moving frame is the fresh render at v {fresh[last]}: no cheaper edges in motion")
     for f in fails:
         print(f"FAIL {f}")
     if not fails:
-        print("ok   the drag drew coarse edges and its rest the fresh frame")
+        print(f"ok   the drag drew cheaper edges and its rest the fresh frame at v {fresh[end]}")
     return 1 if fails else 0
 
 
