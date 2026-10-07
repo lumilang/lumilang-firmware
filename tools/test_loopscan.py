@@ -65,6 +65,32 @@ static int ping(int n) { for (int i = 0; i < n; i++) pong(n - 1); return 0; }
         expect(f"degree of O({body})", L.degree(body), want)
 
 
+def test_if_twins():
+    fns = scan_text('''
+/* @cost O(n) per frame; n <= 8 */
+static int leaf(int n) { for (int i = 0; i < n; i++) {} return 0; }
+#if REAL
+/* @cost O(n) per frame; n <= 1024 */
+static int real_first(int n) { for (int i = 0; i < n; i++) {} return 0; }
+static int bare(int n) { for (int i = 0; i < n; i++) {} return 0; }
+#else
+static int real_first(int n) { return leaf(n); }
+static int bare(int n) { return n; }
+#endif
+#if !REAL
+static int stub_first(int n) { return n; }
+#else
+static int stub_first(int n) { for (int i = 0; i < n; i++) leaf(n); return 0; }
+#endif
+''')
+    expect("the looping arm counts, though the stub comes last", fns["bare"]["depth"], 1)
+    expect("the looping arm counts, though it comes last", fns["stub_first"]["degree"], 2)
+    expect("the arm with @cost keeps it", fns["real_first"]["declared"], 1)
+    expect("a twin is reported at its first body", fns["bare"]["line"], 7)
+    errs = L.findings(fns, set())
+    expect("both looping twins without @cost are refused", sorted(e.split(": ")[1] for e in errs), ["bare", "stub_first"])
+
+
 def test_gate():
     fns = scan_text('''
 /* @cost O(n) per patch; n <= 8 */
@@ -104,7 +130,7 @@ def test_renderer():
 
 
 if __name__ == "__main__":
-    for t in (test_reading, test_degrees, test_gate, test_renderer):
+    for t in (test_reading, test_degrees, test_if_twins, test_gate, test_renderer):
         t()
     for f in FAILS:
         print("FAIL", f)

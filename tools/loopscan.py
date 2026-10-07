@@ -11,9 +11,10 @@ directly above it: `/* @cost O(shapes) per patch; shapes <= 1024 */` - the varia
 bound. The declared degree is that of the O(...) body: factors add, a sum takes its largest term, a
 number or a log is 0, `n^2` is 2. The scanned degree is the deepest loop nesting, a call inside a
 loop adding its callee's degree (declared if the callee has a `@cost`, else scanned, `--calls`
-levels down); FILES are one unit, as lumilang.c's amalgamation is, and a call inside a recursion cycle
-adds nothing. A loop adds nothing when its test has an `&&` term `i < C` (C an integer up to 64, a
-#define of one, or a sizeof count), counts down from such a C, or is `do ... while (0)`.
+levels down); FILES are one unit, as lumilang.c's amalgamation is, a function defined in both arms
+of an #if counts its worst body, and a call inside a recursion cycle adds nothing. A loop adds
+nothing when its test has an `&&` term `i < C` (C an integer up to 64, a #define of one, or a
+sizeof count), counts down from such a C, or is `do ... while (0)`.
 
 `check` fails on: a looping function with no `@cost` that is not in the baseline; a declared degree
 below the scanned one with no `bounded: <why>` in the line; a `@cost` with no O(...) or no `per
@@ -405,9 +406,10 @@ def scan(files, call_levels=2):
             first = toks[start][2]
             cost = cost_above(above, first)
             declared, problem = parse_cost(cost) if cost is not None else (None, None)
-            fns[name] = {"name": name, "file": rel, "line": first, "depth": b.max,
-                         "calls": b.calls, "cost": cost, "declared": declared, "problem": problem,
-                         "bounded": bool(cost and re.search(r"\bbounded:\s*\S", cost))}
+            r = {"name": name, "file": rel, "line": first, "depth": b.max,
+                 "calls": b.calls, "cost": cost, "declared": declared, "problem": problem,
+                 "bounded": bool(cost and re.search(r"\bbounded:\s*\S", cost))}
+            fns[name] = twin(fns[name], r) if name in fns else r
     comp = sccs(fns)
     memo = {}
     for r in fns.values():
@@ -415,6 +417,14 @@ def scan(files, call_levels=2):
         r["loops"] = r["depth"] > 0 or r["degree"] > 0
         r["inner"] = sorted({c for c, d, _ in r["calls"] if r["depth"] and d == r["depth"]})
     return fns
+
+
+def twin(a, b):
+    """One function defined in both arms of an #if: the worst of its bodies, at the first one unless only the
+    second carries the `@cost`."""
+    if a["cost"] is None and b["cost"] is not None:
+        a, b = b, a
+    return {**a, "depth": max(a["depth"], b["depth"]), "calls": a["calls"] + b["calls"]}
 
 
 def cost_above(above, first):
