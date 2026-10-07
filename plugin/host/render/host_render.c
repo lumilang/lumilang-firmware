@@ -507,7 +507,8 @@ static void usage(void)
         "              [--patch JSON] [--again-patch JSON]  (--state read in\n"
         "                            640-byte pieces and each patch merged in\n"
         "                            as trees, as lumilang-remote does - CAP-6)\n"
-        "              [--again2-state JSON --again2-ms N] [--anim-count]\n"
+        "              [--again2-state JSON --again2-ms N] [--anim-count]  (with --phases: a\n"
+        "                            second patch N ms into the settle frames)\n"
         "              [--flow-state ID]  (a flow line's own phase_ms/loop_ms,\n"
         "                            after the tick advance below - @req UI-36)\n"
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
@@ -1639,15 +1640,21 @@ static int run_phases(const render_opts_t *o)
         ph_mem("patch", t1 - t0);
         printf(",\"patch_rebuilt\":%s", lv_screen_active() == was ? "false" : "true");
         uint64_t px = s_ph_px;
-        ph_settle(t, 30);
+        int k = o->again2_state && o->again2_ms >= 0 ? LV_MIN(o->again2_ms / 33, 30) : 30;
+        ph_settle(t, k);
+        if (k < 30) {   /* --again2-state: a second patch after again2_ms of the settle frames */
+            ph_patch(o->again2_state, &rep);
+            ph_settle(t + k, 30 - k);
+        }
         ph_frames_print("settle", t, 30, s_ph_px - px);
     }
     uint64_t px = s_ph_px;
     uint32_t drawn = lumilang_shapes_drawn;
     ph_steady(t, n);
     ph_frames_print("steady", t, n, s_ph_px - px);
-    printf(",\"steady_shapes\":%u,\"cache_fills\":%u,\"cache_blits\":%u,\"cache_bytes\":%zu",
-           (unsigned) (lumilang_shapes_drawn - drawn), (unsigned) lumilang_cache_fills, (unsigned) lumilang_cache_blits,
+    printf(",\"steady_shapes\":%u,\"cache_fills\":%u,\"cache_blits\":%u,\"backdrop_fills\":%u,\"backdrop_blits\":%u,"
+           "\"cache_bytes\":%zu", (unsigned) (lumilang_shapes_drawn - drawn), (unsigned) lumilang_cache_fills,
+           (unsigned) lumilang_cache_blits, (unsigned) lumilang_backdrop_fills, (unsigned) lumilang_backdrop_blits,
            lumilang_cache_debug_bytes());   /* the caches: since boot, and held now */
     ph_mem("end", 0);
     inv_stale();

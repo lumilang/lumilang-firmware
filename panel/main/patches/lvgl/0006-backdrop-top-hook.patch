@@ -1,0 +1,28 @@
+lvgl 9.6: a renderer may start a band above what lies under a moving object, from a copy of its own
+
+refr_configured_layer() asks lv_refr_top_hook, when set and no screen is fading in over another, after it has found
+the band's top object: the hook may draw into the band what lies under an object drawn after that top (a copy of
+it), and return that object, so the band is drawn from there as from any top object. NULL leaves LVGL's top object.
+Not reported upstream (display-fleet UI-94).
+
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -1034,6 +1034,10 @@
+     LV_PROFILER_REFR_END;
+ }
+ 
++/* Set, it may draw into `layer` what lies under an object drawn after `top`, from a copy, and return that object: the
++ * drawing then starts there. (display-fleet UI-94) */
++lv_obj_t * (*lv_refr_top_hook)(lv_layer_t * layer, lv_obj_t * top);
++
+ static void refr_configured_layer(lv_layer_t * layer)
+ {
+     LV_PROFILER_REFR_BEGIN;
+@@ -1115,6 +1119,7 @@
+ 
+     /*Get the most top object which is not covered by others*/
+     top_act_scr = lv_refr_get_top_obj(&layer->_clip_area, lv_display_get_screen_active(disp_refr));
++    if(lv_refr_top_hook && top_act_scr && !disp_refr->prev_scr) top_act_scr = lv_refr_top_hook(layer, top_act_scr);
+     if(disp_refr->prev_scr) {
+         top_prev_scr = lv_refr_get_top_obj(&layer->_clip_area, disp_refr->prev_scr);
+     }
