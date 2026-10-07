@@ -568,17 +568,40 @@ function standInImage(version = '0.1.0+testpage', project = 'panel') {
   return buf;
 }
 
-function generatePage(builds, page = 'index.html') {
+// A build as ESP-IDF leaves one to be flashed as parts (WEB-4), with the real
+// partition table; `encrypted` marks its app the way flasher_args.json does.
+function standInParts(dir, {name, encrypted = false}) {
+  const d = path.join(dir, 'firmware', name), files = {
+    '0x0': ['bootloader/bootloader.bin', standInImage()],
+    '0x8000': ['partition_table/partition-table.bin',
+               fs.readFileSync(path.join(ROOT, 'tools', 'testdata', 'panel-partition-table.bin'))],
+    '0xf000': ['ota_data_initial.bin', Buffer.alloc(0x2000, 0xFF)],
+    '0x20000': ['panel.bin', standInImage()]};
+  for (const [rel, bytes] of Object.values(files)) {
+    fs.mkdirSync(path.dirname(path.join(d, rel)), {recursive: true});
+    fs.writeFileSync(path.join(d, rel), bytes);
+  }
+  fs.writeFileSync(path.join(d, 'flasher_args.json'), JSON.stringify({
+    flash_files: Object.fromEntries(Object.entries(files).map(([o, [rel]]) => [o, rel])),
+    app: {offset: '0x20000', file: 'panel.bin', encrypted: String(encrypted)}}));
+}
+
+// `files`, when given, receives every manifest the page could fetch.
+function generatePage(builds, page = 'index.html', files = null) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pageharness-'));
   // Built from the images that exist, each a stand-in mksite.py reads a
   // version from: it refuses one without, and faking that away hides the check.
   fs.mkdirSync(path.join(dir, 'firmware'), {recursive: true});
   for (const f of builds || ['probe-esp32.bin', 'probe-esp32s3.bin',
                              'panel-esp32s3.bin', 'panel-ota-esp32s3.bin']) {
-    fs.writeFileSync(path.join(dir, 'firmware', f), standInImage());
+    if (typeof f === 'object') standInParts(dir, f);
+    else fs.writeFileSync(path.join(dir, 'firmware', f), standInImage());
   }
   execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir], {stdio: 'pipe'});
   const html = fs.readFileSync(path.join(dir, 'cvsfl', page), 'utf8');
+  for (const f of files ? fs.readdirSync(path.join(dir, 'cvsfl')) : []) {
+    if (f.endsWith('.json')) files.set(f, fs.readFileSync(path.join(dir, 'cvsfl', f), 'utf8'));
+  }
   fs.rmSync(dir, {recursive: true, force: true});
   return html;
 }
@@ -587,9 +610,26 @@ function generatePage(builds, page = 'index.html') {
 const PAGES = {'index.html': {key: 'FLEET', marker: 'startRunWatch'},
                'install.html': {key: 'INSTALL', marker: 'INSTALL_FLOW'}};
 
+// What the page reaches beyond the DOM: object URLs a test can read back, the
+// manifests it fetches, and a console that keeps every line it was handed.
+function pageIO(files) {
+  const blobs = new Map(), consoleLines = [];
+  let nblob = 0;
+  const URLs = {createObjectURL: b => { const u = 'blob:' + (++nblob); blobs.set(u, b); return u; },
+                revokeObjectURL: u => blobs.delete(u)};
+  function Blob(parts, o) { this.parts = parts; this.type = (o && o.type) || ''; }
+  const fetch = async name => {
+    if (!files.has(name)) return {ok: false, status: 404, json: async () => { throw new Error('404 ' + name); }};
+    return {ok: true, status: 200, json: async () => JSON.parse(files.get(name))};
+  };
+  const pageConsole = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map(k =>
+    [k, (...a) => { consoleLines.push(a.map(String).join(' ')); }]));
+  return {URLs, Blob, fetch, pageConsole, blobs, consoleLines};
+}
+
 function loadPage(opts = {}) {
   const {page = 'index.html'} = opts, {key, marker} = PAGES[page];
-  const html = opts.html || generatePage(opts.builds, page);
+  const files = new Map(), html = opts.html || generatePage(opts.builds, page, files);
   const clock = makeClock();
   const {document, El} = makeDom(clock);
 
@@ -614,11 +654,7 @@ function loadPage(opts = {}) {
     for (const r of opts.seed) store.set(ns + ':board:' + r.mac, JSON.stringify(r));
   }
   // An adapter a previous session found has no auto-reset circuit: only a reload shows it kept.
-  if (opts.seedNoReset) {
-    const m = {};
-    for (const k of opts.seedNoReset) m[k] = true;
-    store.set(ns + ':noreset', JSON.stringify(m));
-  }
+  if (opts.seedNoReset) store.set(ns + ':noreset', JSON.stringify(Object.fromEntries(opts.seedNoReset.map(k => [k, true]))));
   const localStorage = {
     getItem: k => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => { if (opts.noStorage) throw new Error('site data blocked'); store.set(k, String(v)); },
@@ -626,8 +662,7 @@ function loadPage(opts = {}) {
   };
 
   const sim = (opts.makeSim || (c => new ProbeSim(c, opts.probe || {})))(clock);
-  const port = new FakePort(sim, Object.assign({held: !!opts.portHeld},
-                                               opts.port || {}));
+  const port = new FakePort(sim, Object.assign({held: !!opts.portHeld}, opts.port || {}));
   const {navigator, ports, fireSerial, link} = makeSerial(clock, sim, port, opts);
 
   const RealDate = Date;
@@ -642,22 +677,21 @@ function loadPage(opts = {}) {
   const location = {reload() { win.reloaded = true; }, search: opts.search || '', hash: opts.hash || '',
                     pathname: '/cvsfl/' + page};
 
+  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines} = pageIO(files);
   const fn = new Function(
     'document', 'window', 'navigator', 'localStorage', 'setTimeout', 'setInterval',
     'clearTimeout', 'clearInterval', 'Date', 'confirm', 'location', 'URL', 'Blob',
-    'TextEncoder', 'TextDecoderStream', 'console',
+    'TextEncoder', 'TextDecoderStream', 'console', 'fetch',
     flow);
   fn(document, win, navigator, localStorage,
      (f, ms) => clock.setTimeout(f, ms), (f, ms) => clock.setInterval(f, ms),
      id => clock.clear(id), id => clock.clear(id),
-     FakeDate, () => true, location,
-     {createObjectURL: () => 'blob:x', revokeObjectURL() {}},
-     function Blob() {},
-     TextEncoder, TextDecoderStream, console);
+     FakeDate, () => true, location, URLs, Blob,
+     TextEncoder, TextDecoderStream, pageConsole, fetch);
 
   const $ = id => document.getElementById(id);
   return {
-    clock, document, sim, port, $, win, store, session, declared, ns,
+    clock, document, sim, port, $, win, store, session, declared, ns, blobs, files, consoleLines,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
     screen: () => ['banner', 'congrats', 'nextBox', 'sendBox', 'stageNow', 'question', 'log']
@@ -717,8 +751,10 @@ function loadPage(opts = {}) {
     // leaves the chip exactly where it flashed it, in the ROM loader.
     async install(which, opts = {}) {
       const chip = opts.chip || 'ESP32-S3';
-      $({panel: 'panelBtn', install: 'installBtn'}[which] || 'probeBtn')
-        .querySelector('button[slot=activate]').fire('click');
+      const host = $({panel: 'panelBtn', new: 'newBtn', install: 'installBtn'}[which] || 'probeBtn');
+      host.querySelector('button[slot=activate]').fire('click');
+      // What the installer was handed, read before the page lets go of it on close.
+      const handed = {manifest: host.getAttribute('manifest'), blobs: new Map(blobs)};
       port.held = true;
       const dlg = new El('ewt-install-dialog', document);
       dlg.port = port;
@@ -740,6 +776,7 @@ function loadPage(opts = {}) {
       port.resetsAtHandover = port.resets;
       port.held = false;
       await clock.advance(2000);
+      return handed;
     },
   };
 }

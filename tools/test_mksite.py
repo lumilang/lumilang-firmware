@@ -628,9 +628,32 @@ def test_the_picker_preselects_what_the_firmware_parses():
               by["dis08070h"]["status"] == "probe" and "manifest" not in by["dis08070h"])
 
 
+def test_a_new_install_knows_where_nvs_is():
+    """WEB-24: each parts build names its own nvs partition, and a build that
+    encrypts flash or NVS names why a plaintext NVS image is not offered."""
+    with tempfile.TemporaryDirectory() as t:
+        d = parts_dir(Path(t))
+        check("the nvs slot is read from the published table",
+              mksite.nvs_slot(d) == {"offset": NVS_OFF, "size": NVS_LEN}, mksite.nvs_slot(d))
+        spec = json.loads((d / "flasher_args.json").read_text())
+        spec["app"] = {"offset": "0x20000", "file": "panel.bin", "encrypted": "true"}
+        (d / "flasher_args.json").write_text(json.dumps(spec))
+        check("an encrypted build is refused", "encrypts its flash" in mksite.nvs_slot(d).get("refused", ""))
+        spec["app"]["encrypted"] = "false"
+        (d / "flasher_args.json").write_text(json.dumps(spec))
+        tab = bytearray((d / "partition_table" / "partition-table.bin").read_bytes())
+        n = len(mksite.partition_table(bytes(tab)))
+        tab[n * 32:n * 32 + 32] = struct.pack("<HBBII16sI", 0x50AA, 0x01, 0x04, 0x630000, 0x1000,
+                                               b"nvs_keys", 0)
+        (d / "partition_table" / "partition-table.bin").write_bytes(bytes(tab))
+        check("a build with an nvs_keys partition is refused",
+              "encrypts NVS" in mksite.nvs_slot(d).get("refused", ""), mksite.nvs_slot(d))
+
+
 def main():
     for fn in (test_the_picker_preselects_what_the_firmware_parses,
                test_an_epaper_line_carries_busy,
+               test_a_new_install_knows_where_nvs_is,
                test_partition_table_matches_the_layout,
                test_dev_channel_gets_its_own_manifest,
                test_each_key_gets_its_own_image,
