@@ -58,11 +58,14 @@ NAMES_SCOPE = re.compile(r"lumilang_scopes_t|scopes_s\b|->scopes|\.scopes|s_scop
 SOURCES = sorted(p for p in MAIN.glob("lumilang*") if p.suffix in (".c", ".inc", ".h") and p.name != "lumilang_msgs.h")
 
 
+DEFN = re.compile(r"(LUMILANG_HOT )?static")   # a definition, LUMILANG_HOT (lumilang_internal.h) or not
+
+
 def call_sites(pattern):
     """Each source file's calls of a function, not its definition or declaration."""
     rx = re.compile(pattern)
     return {p.name: n for p in SOURCES if (n := sum(1 for ln in p.read_text().splitlines()
-                                                     if rx.search(ln) and not ln.startswith("static")))}
+                                                     if rx.search(ln) and not DEFN.match(ln)))}
 
 
 def counts():
