@@ -140,7 +140,6 @@ apply_scroll
 local_find
 local_get
 local_reparse
-local_sig
 server_sig
 local_room
 local_put
@@ -252,8 +251,6 @@ lumis_array
 lumis_value
 lumilang_scope_depth
 lumilang_scope_debug
-fnv
-scroll_key
 virt_key_at
 first_in_view
 keep_virt
@@ -274,7 +271,6 @@ shape_side
 shape_paint_due
 shape_eval
 shape_update
-stamp_hash
 clock_see
 shared_index
 shared_set
