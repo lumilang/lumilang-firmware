@@ -1,0 +1,45 @@
+lvgl 9.6: a renderer may keep a scaled A8 image's transformed mask and blend it, instead of transforming it again
+
+transform_and_recolor() asks lv_draw_sw_mask_hook, when set, for the whole transformed mask of an A8 image with no
+colour key, rounded clip or bitmap mask; with one it blends the part the clip shows, as the untransformed A8 path does. lv_draw_sw_transform()
+computes each destination pixel analytically, whatever area it renders, so the kept mask is bit-identical to what a
+repaint would transform again. NULL, or a hook that answers NULL, leaves the draw as it was. Not reported upstream
+(display-fleet #1703).
+
+--- a/src/draw/sw/lv_draw_sw_img.c	2026-10-07 00:49:58.243993010 +0000
++++ b/src/draw/sw/lv_draw_sw_img.c	2026-10-07 00:49:58.244993020 +0000
+@@ -456,6 +456,11 @@
+ 
+ }
+ 
++/* Set, it may hand back the whole transformed A8 mask of an image it keeps, in `*mask_area`; NULL draws as ever.
++ * lv_draw_sw_transform() is exact whatever part it renders, so the mask is the pixels this would compute. (display-fleet #1703) */
++const uint8_t * (*lv_draw_sw_mask_hook)(const lv_draw_image_dsc_t * dsc, const lv_area_t * img_coords,
++                                        const void * src, int32_t src_stride, lv_area_t * mask_area);
++
+ static void transform_and_recolor(lv_draw_task_t * t, const lv_draw_image_dsc_t * draw_dsc,
+                                   const lv_image_decoder_dsc_t * decoder_dsc, lv_draw_image_sup_t * sup,
+                                   const lv_area_t * img_coords, const lv_area_t * clipped_img_area)
+@@ -469,6 +474,22 @@
+     blend_dsc.opa = draw_dsc->opa;
+     blend_dsc.blend_mode = draw_dsc->blend_mode;
+ 
++    lv_area_t mask_area, kept_area;
++    const uint8_t * kept = lv_draw_sw_mask_hook && cf == LV_COLOR_FORMAT_A8 && draw_dsc->colorkey == NULL &&
++                           draw_dsc->clip_radius == 0 && draw_dsc->bitmap_mask_src == NULL ?
++                           lv_draw_sw_mask_hook(draw_dsc, img_coords, decoded->data, img_stride, &mask_area) : NULL;
++    if(kept) {
++        if(!lv_area_intersect(&kept_area, clipped_img_area, &mask_area)) return;
++        blend_dsc.blend_area = &kept_area;
++        blend_dsc.mask_buf = kept;
++        blend_dsc.mask_area = &mask_area;
++        blend_dsc.mask_stride = lv_area_get_width(&mask_area);
++        blend_dsc.mask_res = LV_DRAW_SW_MASK_RES_CHANGED;
++        blend_dsc.color = draw_dsc->recolor;
++        lv_draw_sw_blend(t, &blend_dsc);
++        return;
++    }
++
+     lv_area_t blend_area = *clipped_img_area;
+     blend_dsc.blend_area = &blend_area;
+ 
