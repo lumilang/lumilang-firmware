@@ -336,7 +336,7 @@
     "lumilang.c:build": {
       "depth": 14,
       "bytes": 384,
-      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of build() on the LVGL task: a document nested deeper is refused (adopt_doc) and never built (build). 14 x 384 = 5376 B of the task's 12288; 14 is the deepest that left 25% free on QEMU esp32s3's worst measured shape with the app-switch chain (#1534), 16 left 24%. Main before this was 1392 B a level (build_node 800 and build_children_inner 464 inlined every apply_*() helper), which is what left 2248 B on glass."
+      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of build() on the LVGL task: a document nested deeper is refused (adopt_doc) and never built (build). 14 x 384 = 5376 B of the task's 12288; 14 is the deepest that left 25% free on QEMU esp32s3's worst measured shape with the app-switch chain (#1534), 16 left 24%. Main before this was 1392 B a level (build_node 800 and build_children_inner 464 inlined every apply_*() helper), which is what left 2248 B on glass. A level is build 224 B, 320 B through a repeat (build_repeat 96); every part of its frame is LEVEL_PART or noinline (lumilang_internal.h), so lumilang.c's size cannot move it: equal at --param inline-unit-growth 0 to 400 (#1780)."
     },
     "lv_obj_refr": {
       "depth": 18,
@@ -346,7 +346,7 @@
     "lumilang.c:lumis_value": {
       "depth": 32,
       "bytes": 384,
-      "why": "lumis_build() walks a document with components once per JSON level of it written out, an instance read as its definition's root; past LUMINODE_MAX_DEPTH it is refused (F66) before it recurses, as lumilangcheck refuses the written-out document. A plain level is lumis_value 96 + lumis_visit 64 = 160 B, an instance's 336 B (lumis_instance 176, at most XP_DEPTH 8 of them): 8 x 336 + 24 x 160 = 6528 B at most, before any widget is built. It was unbounded: four nested instances of six boxes overflowed the LVGL task on QEMU (#1534)."
+      "why": "lumis_build() walks a document with components once per JSON level of it written out, an instance read as its definition's root; past LUMINODE_MAX_DEPTH it is refused (F66) before it recurses, as lumilangcheck refuses the written-out document. A plain level is lumis_value 96 + lumis_visit 64 = 160 B, an instance's 288 B (lumis_instance 128, at most XP_DEPTH 8 of them): 8 x 288 + 24 x 160 = 6144 B at most, before any widget is built; pinned as build's (#1780). It was unbounded: four nested instances of six boxes overflowed the LVGL task on QEMU (#1534)."
     },
     "lumilang.c:lumiexpr_parse_ternary": {
       "depth": 8,
