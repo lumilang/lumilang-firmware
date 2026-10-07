@@ -3,9 +3,11 @@ lvgl 9.6: a renderer may draw an object from a copy of its own, and hears every 
 lv_obj_refr() asks lv_obj_redraw_hook, when set, whether it drew a shown object and its
 subtree itself (a cached surface blitted); invalidate_area_core() tells
 lv_obj_invalidate_hook, when set, which object asked to be redrawn, so a change inside a
-cached subtree marks the copy stale. Both are NULL unless a document caches a surface, and
-lv_obj_redraw()'s frame, which every level of the tree carries, is unchanged (112 B on
-esp32s3). Not reported upstream (display-fleet UI-94).
+cached subtree marks the copy stale, and drops the area when the hook returns false (a
+subtree not yet laid out, invalidated by what it paints once it is). Both are NULL unless
+a document caches a surface or a patch builds a subtree, and lv_obj_redraw()'s frame,
+which every level of the tree carries, is unchanged (112 B on esp32s3). Not reported
+upstream (display-fleet UI-94, UI-92).
 
 --- a/src/core/lv_obj_pos.c
 +++ b/src/core/lv_obj_pos.c
@@ -13,12 +15,12 @@ esp32s3). Not reported upstream (display-fleet UI-94).
      lv_point_array_transform(p, p_count, angle, scale_x, scale_y, &pivot, !inv);
  }
  
-+/* Set, it hears every object asked to redraw, before the area is clipped. (display-fleet UI-94) */
-+void (*lv_obj_invalidate_hook)(const lv_obj_t * obj);
++/* Set, it hears every object asked to redraw, before the area is clipped; false drops it. (display-fleet UI-94) */
++bool (*lv_obj_invalidate_hook)(const lv_obj_t * obj);
 +
  static lv_result_t invalidate_area_core(const lv_obj_t * obj, lv_area_t * area_tmp)
  {
-+    if(lv_obj_invalidate_hook) lv_obj_invalidate_hook(obj);
++    if(lv_obj_invalidate_hook && !lv_obj_invalidate_hook(obj)) return LV_RESULT_INVALID;
      if(!lv_obj_area_is_visible(obj, area_tmp)) return LV_RESULT_INVALID;
  #if LV_DRAW_TRANSFORM_USE_MATRIX
      /**

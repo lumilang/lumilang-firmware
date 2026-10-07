@@ -514,7 +514,8 @@ static void usage(void)
         "              [--bracket-ms N]  (isolated cost of one retarget + N ms)\n"
         "              [--phases N]  (parse, build, draw, patch and N frames, timed, for rendercost)\n"
         "              [--inval]  (with --phases, native: each refresh's invalidated areas against\n"
-        "                            the pixels it changed, on stderr - host_inval.inc)\n"
+        "                            the pixels it changed, on stderr - host_inval.inc)\n"        "              [--inval-script FILE]  (with --phases, native: events a line, each one's\n"
+        "                            invalidation summed and stale-checked - invalscan)\n"
         "              [--band-lines N]  (--partial's band height, 40; 0 the whole frame)\n"
         "              [--phases-hash]  (and a hash of every frame's whole panel: a drawing change that\n"
         "                            keeps every pixel keeps it; never with a timing or Ir figure)\n"
@@ -721,6 +722,7 @@ typedef struct {
     int tick_ms;
     unsigned seed;
     int phases;
+    const char *inval_script;   /* --inval-script: host_inval.inc */
 } render_opts_t;
 
 static void opts_defaults(render_opts_t *o)
@@ -838,12 +840,21 @@ static int parse_anim_arg(int argc, char **argv, int *i, render_opts_t *o)
 /* @req UI-28 - --partial alongside the two repeatable array flags, so
  * every flag this requirement did not add stays in the four groups above
  * unchanged. */
+/* --inval and --inval-script: host_inval.inc. */
+static int parse_inval_arg(int argc, char **argv, int *i, render_opts_t *o)
+{
+    if (!strcmp(argv[*i], "--inval")) { s_inv = 1; return 1; }
+    if (strcmp(argv[*i], "--inval-script") || *i + 1 >= argc) return 0;
+    s_inv = 1;
+    o->inval_script = argv[++*i];
+    return 1;
+}
+
 static int parse_list_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
     if (!strcmp(a, "--partial")) { o->partial = 1; return 1; }
     if (!strcmp(a, "--band-lines") && *i + 1 < argc) { s_band_lines = atoi(argv[++*i]); return 1; }
-    if (!strcmp(a, "--inval")) { s_inv = 1; return 1; }
     if (!strcmp(a, "--board-loop")) { o->board_loop = 1; return 1; }
     if (!strcmp(a, "--fb")) { o->fb = 1; return 1; }
     if (!strcmp(a, "--color") && *i + 1 < argc) { o->color = argv[++*i]; return 1; }
@@ -1173,6 +1184,7 @@ static int parse_args(int argc, char **argv, render_opts_t *o)
         if (parse_theme_arg(argc, argv, &i, o))   continue;
         if (parse_anim_arg(argc, argv, &i, o))    continue;
         if (parse_list_arg(argc, argv, &i, o))    continue;
+        if (parse_inval_arg(argc, argv, &i, o))   continue;
         if (parse_touch_arg(argc, argv, &i, o))   continue;
         if (bench_arg(argc, argv, &i, o))         continue;
         usage();
@@ -1636,6 +1648,11 @@ static int run_phases(const render_opts_t *o)
     uint64_t px0 = s_ph_px;
     ph_intro(t, 30);
     ph_frames_print("intro", t, 30, s_ph_px - px0);
+    if (o->inval_script) {
+        int rc = inv_script(o->inval_script);
+        printf("}\n");
+        return rc;
+    }
     if (o->again_state) {
         lv_obj_t *was = lv_screen_active();
         t0 = ph_ns();
