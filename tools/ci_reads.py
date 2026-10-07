@@ -49,6 +49,8 @@ DECLARED = {
                           ".github/workflows/*.yml", "k8s/esp32-lab/idf-image.yml"),
     # A hint in an error message names idfcheck; the suite never runs it.
     "panel/test/lvglcmp/suite.py": (),
+    # The firmware inventory's data (LIC-2): no build opens it; the k8s files it names are depinventory's.
+    "panel/dependencies.yml": (),
     # Its long strings are the pages it writes; these are the files it opens.
     "tools/mksite.py": ("plugin/targets.json", "plugin/plugins/mqtt-link/include/mqtt_link_keep.h",
                         "boards/*.yml"),

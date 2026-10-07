@@ -1,0 +1,236 @@
+# Facts a manifest cannot state (SPDX licence, source, why), joined with the firmware's manifests
+# by tools/depinventory.py into panel/DEPENDENCIES.md and panel/sbom.cdx.json. @req LIC-2
+# components: registry entries an idf_component.yml names, or `via` one; `patches`: globs over it.
+# idf: linked into every image, at ESP-IDF's version unless `pin`.
+# toolchain: builds the image; `pin`/`commit` is [file, regex], group 1 the value.
+# assets: compiled-in data; `files` are tracked globs, `fetched` the deps/*.json bringing it.
+# `ships: false`: in no image a board runs.
+
+components:
+  lvgl/lvgl:
+    license: MIT AND BSD-3-Clause
+    source: https://github.com/lvgl/lvgl
+    why: the widget tree, layout and software renderer LumiLang draws through
+    patches: [panel/main/patches/lvgl/*.patch]
+    note: its built-in allocator, compiled in by CONFIG_LV_MEM_SIZE_KILOBYTES, is TLSF (lv_tlsf.c, BSD-3-Clause)
+  atanisoft/esp_lcd_ili9488:
+    license: MIT
+    source: https://github.com/atanisoft/esp_lcd_ili9488
+    why: ILI9488 panel driver
+  atanisoft/esp_lcd_touch_xpt2046:
+    license: MIT
+    source: https://github.com/atanisoft/esp_lcd_touch_xpt2046
+    why: XPT2046 resistive touch, tried by the probe image only
+  espressif/esp_lcd_ili9341:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: ILI9341 panel driver
+  espressif/esp_lcd_st7796:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: ST7796 panel driver, tried by the probe image
+  espressif/esp_lcd_gc9a01:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: GC9A01 round panel driver, tried by the probe image
+  espressif/esp_lcd_touch:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: the touch driver interface the controller drivers implement
+    via: [espressif/esp_lcd_touch_ft5x06, espressif/esp_lcd_touch_gt911, atanisoft/esp_lcd_touch_xpt2046]
+  espressif/esp_lcd_touch_ft5x06:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: FT5x06 capacitive touch
+  espressif/esp_lcd_touch_gt911:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: GT911 capacitive touch
+  espressif/esp_lcd_ek79007:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: the Waveshare ESP32-P4 7-inch MIPI-DSI panel (HW-10)
+  espressif/cmake_utilities:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: build helpers esp_lcd_ek79007 requires; nothing of it is linked
+    via: [espressif/esp_lcd_ek79007]
+    ships: false
+  espressif/esp_lcd_qemu_rgb:
+    license: Apache-2.0
+    source: https://github.com/espressif/idf-extra-components
+    why: the QEMU virtual RGB panel
+    ships: false   # linked only under PANEL_SIM (panel/main/CMakeLists.txt)
+  espressif/cjson:
+    license: MIT
+    source: https://github.com/espressif/idf-extra-components
+    why: JSON for config, the plugin manager and the Samsung protocol
+  espressif/mqtt:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-mqtt
+    why: the MQTT client the panel reaches its broker with
+  espressif/esp_wifi_remote:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-wifi-remote
+    why: esp_wifi_* on the radio-less ESP32-P4, forwarded to its ESP32-C6 (HW-30)
+  espressif/wifi_remote_over_eppp:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-wifi-remote
+    why: esp_wifi_remote's transport choice
+    via: [espressif/esp_wifi_remote]
+  espressif/eppp_link:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-protocols
+    why: the point-to-point link wifi_remote_over_eppp runs on
+    via: [espressif/wifi_remote_over_eppp]
+  espressif/esp_hosted:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-hosted-mcu
+    why: the host side of the ESP32-P4 to ESP32-C6 SDIO link (HW-30)
+    note: shared protocol files are "GPL-2.0-only OR Apache-2.0", taken under Apache-2.0; its GPL-2.0-only Linux module is not built; protobuf-c inside is BSD-2-Clause; its CC0/Unlicense examples and tests are not built
+  espressif/esp_serial_slave_link:
+    license: Apache-2.0
+    source: https://github.com/espressif/idf-extra-components
+    why: the SDIO master esp_hosted drives the C6 with
+    via: [espressif/esp_hosted]
+  espressif/wasm-micro-runtime:
+    license: Apache-2.0 WITH LLVM-exception
+    source: https://github.com/espressif/wasm-micro-runtime
+    why: the wasm sandbox plugins run in (cap_wasm)
+    patches: [plugin/caps/cap_wasm/patches/*.patch]
+
+idf:
+  esp-idf:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-idf
+    why: the SDK every image is built on; its COPYRIGHT.rst lists each bundled part
+  freertos:
+    license: MIT
+    source: https://github.com/espressif/esp-idf/tree/master/components/freertos
+    why: the RTOS
+  lwip:
+    license: BSD-3-Clause
+    source: https://github.com/espressif/esp-lwip
+    why: TCP/IP
+  mbedtls:
+    license: Apache-2.0 OR GPL-2.0-or-later
+    source: https://github.com/espressif/mbedtls
+    why: TLS to the broker and HTTPS
+    pin: [k8s/esp32-lab/idf-image.yml, '^mbedtls_version: (\S+)']
+    note: taken under Apache-2.0
+  esp_crt_bundle:
+    license: MPL-2.0
+    source: https://github.com/espressif/esp-idf/tree/master/components/mbedtls/esp_crt_bundle
+    why: the CA certificates TLS verifies against (CONFIG_MBEDTLS_CERTIFICATE_BUNDLE), from Mozilla's certdata.txt
+    note: unmodified certificate data; MPL-2.0 asks for its notice and that its source form stay available, which Mozilla's and ESP-IDF's public trees are
+  tlsf:
+    license: BSD-3-Clause
+    source: https://github.com/espressif/tlsf
+    why: ESP-IDF's heap allocator
+  http_parser:
+    license: MIT
+    source: https://github.com/espressif/esp-idf/tree/master/components/http_parser
+    why: HTTP response parsing for esp_http_client and esp_https_ota (panel_ota.c)
+  xtensa hal:
+    license: MIT
+    source: https://github.com/espressif/esp-idf/tree/master/components/xtensa
+    why: Tensilica's HAL and headers on the esp32 and esp32s3 (not the riscv targets)
+  picolibc:
+    license: BSD-3-Clause
+    source: https://github.com/picolibc/picolibc
+    why: the C library ESP-IDF 6 links (several BSD-style and similar notices; see its COPYING.picolibc)
+  wpa_supplicant:
+    license: BSD-3-Clause
+    source: https://github.com/espressif/esp-idf/tree/master/components/wpa_supplicant
+    why: Wi-Fi authentication
+  esp-wifi-phy-blobs:
+    license: Apache-2.0 AND BSD-2-Clause
+    source: https://github.com/espressif/esp32-wifi-lib
+    why: the Wi-Fi, coexistence and PHY libraries, shipped by Espressif as binaries only
+    note: Apache-2.0, shipped as binaries only (no source to read or patch); net80211 inside is FreeBSD's (BSD)
+  libgcc:
+    license: GPL-3.0-or-later WITH GCC-exception-3.1
+    version: esp-15.2.0_20251204 (GCC 15.2.0, ESP-IDF v6.1's)
+    source: https://github.com/espressif/gcc
+    why: the compiler's runtime (soft-float, 64-bit division) every image links
+    note: the GCC Runtime Library Exception permits shipping it in a proprietary image; no source obligation
+toolchain:
+  esp-idf:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-idf
+    why: the SDK, its CMake build and the xtensa/riscv32 GCC it pins (tools/tools.json)
+    pin: [k8s/esp32-lab/idf-image.yml, '^idf_describe: (\S+)']
+    commit: [k8s/esp32-lab/idf-image.yml, '^idf_commit: (\S+)']
+  espressif/idf image:
+    license: Apache-2.0
+    source: https://hub.docker.com/r/espressif/idf
+    why: the base of the lab image every lab, tinylab, seed and CI runner builds in
+    pin: [k8s/esp32-lab/Dockerfile.lab, '^FROM \S+@(sha256:[0-9a-f]+)']
+  esp32-lab image:
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang/pkgs/container/esp32-lab
+    why: espressif/idf plus gdb, valgrind, git-lfs, node, ruff, lizard; built by lab-image.yml
+    pin: [k8s/esp32-lab/idf-image.yml, '^image_ref: \S+@(sha256:[0-9a-f]+)']
+  debian bookworm-slim:
+    license: LicenseRef-Debian
+    source: https://hub.docker.com/_/debian
+    why: the tinylab image's base (host builds, no ESP-IDF)
+    pin: [k8s/esp32-lab/Dockerfile.tiny, '^FROM \S+@(sha256:[0-9a-f]+)']
+  wasi-sdk:
+    license: Apache-2.0 WITH LLVM-exception
+    source: https://github.com/WebAssembly/wasi-sdk
+    why: compiles wasm plugins (calculator-wasm ships in the esp32s3 set) with -nostdlib, so no wasi-libc ships; provisioned by .github/actions/wasi-sdk
+    pin: [k8s/esp32-lab/tiny-template.yml, '^ *V=([0-9][0-9.]*)$']
+  wamr (host):
+    license: Apache-2.0 WITH LLVM-exception
+    source: https://github.com/bytecodealliance/wasm-micro-runtime
+    why: the host-tier interpreter the plugin harness runs wasm plugins in, at cap_wasm's pin
+    pin: [plugin/caps/cap_wasm/idf_component.yml, 'wasm-micro-runtime: "(.+)"']
+
+assets:
+  hearth Figtree faces:
+    files: [panel/main/theme/hearth_body_17.c, panel/main/theme/hearth_caption_12.c,
+            panel/main/theme/hearth_label_14.c, panel/main/theme/hearth_title_22.c]
+    license: OFL-1.1
+    source: https://github.com/google/fonts/tree/main/ofl/figtree
+    version: Figtree[wght].ttf instanced at 400/500/600 (fontTools), tnum digits frozen
+    why: the theme's body, caption, label and title text (UI-14)
+    kept: "lv_font_conv output, kept until #1830 generates it at build time (needs fontTools and lv_font_conv in the build); requirements/LIC-2.md"
+  hearth Young Serif faces:
+    files: [panel/main/theme/hearth_display_62.c, panel/main/theme/hearth_numeral_44.c]
+    license: OFL-1.1
+    source: https://github.com/google/fonts/tree/main/ofl/youngserif
+    version: "3.003"
+    why: the theme's display and numeral text (UI-14)
+    kept: as the Figtree faces
+  Phosphor icon faces:
+    files: [panel/main/theme/icons_fill_24.c, panel/main/theme/icons_regular_24.c]
+    license: MIT
+    source: https://github.com/phosphor-icons/web
+    version: "@phosphor-icons/web 2.1.2"
+    why: the theme's navigation and control glyphs
+    kept: as the Figtree faces
+  built-in media icons:
+    files: [panel/main/images/lumilang_img_*.c]
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang/pull/1001
+    why: "the four images an `image` node may name (UI-60): plain triangles and bars drawn for #1001"
+    note: first-party; no generator was committed with them
+  Material Design Icons subset:
+    fetched: panel/main/deps/mdi.json
+    files: [panel/main/images/mdi.txt]
+    license: Apache-2.0
+    source: https://github.com/Templarian/MaterialDesign-Webfont
+    why: the `mdi:<name>` icons Home Assistant names; mdigen.py rasterises mdi.txt's subset at build time (UI-63)
+  Montserrat (LVGL built-in):
+    license: OFL-1.1 AND CC-BY-4.0
+    source: https://github.com/lvgl/lvgl/tree/master/src/font
+    version: lvgl/lvgl's, CONFIG_LV_FONT_MONTSERRAT_14/20/28/48
+    why: LVGL's default faces, compiled in by sdkconfig.defaults
+    note: its LV_SYMBOL_* glyphs are FontAwesome Free (icons CC-BY-4.0, font OFL-1.1)
+  probe fault pictures:
+    files: [probe/faults/*.png]
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang/tree/main/probe/faults
+    why: rendered references of the probe's colour-fault test patterns; not compiled
+    ships: false

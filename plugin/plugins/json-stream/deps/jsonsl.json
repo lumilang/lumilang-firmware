@@ -4,5 +4,8 @@
   "patches": [
     "../patches/0001-jpr-match-state-init-memset-size-t.patch",
     "../patches/0002-jpr-match-state-forward-jmp-cur.patch"
-  ]
+  ],
+  "license": "MIT",
+  "source": "https://github.com/mnunberg/jsonsl",
+  "why": "the JSON-pointer stream reader of the json-stream plugin (SRV-6)"
 }

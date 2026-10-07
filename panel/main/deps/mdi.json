@@ -5,5 +5,6 @@
   "license": "Apache-2.0",
   "source": "https://github.com/Templarian/MaterialDesign-Webfont (Pictogrammers, @mdi/font on npm)",
   "attribution": "Material Design Icons by Pictogrammers, Apache License 2.0",
-  "note": "The glyphs HA names `mdi:<name>`; panel/main/images/mdigen.py renders mdi.txt's subset from the TTF at build time (UI-63). Licence record for #1030."
+  "note": "The glyphs HA names `mdi:<name>`; panel/main/images/mdigen.py renders mdi.txt's subset from the TTF at build time (UI-63). Licence record for #1030.",
+  "why": "the Material Design Icons TTF mdigen.py rasterises the mdi.txt subset from"
 }

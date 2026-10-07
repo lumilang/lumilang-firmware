@@ -1,5 +1,9 @@
 {
   "url": "https://github.com/nst/JSONTestSuite.git",
   "commit": "1ef36fa01286573e846ac449e8683f8833c5b26a",
-  "patches": []
+  "patches": [],
+  "license": "MIT",
+  "source": "https://github.com/nst/JSONTestSuite",
+  "why": "the JSON conformance corpus luminode tests and fuzzing read",
+  "ships": false
 }
