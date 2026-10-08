@@ -1,4 +1,4 @@
-/* @req PLG-49
+/* @req PLG-49 @req PLG-101
  *
  * plug_open() for an id the set does not carry: the loan of stored bytes to
  * a host app, its end when the host leaves the screen, and the refusals.
@@ -81,6 +81,27 @@ static const plug_store_t STORE = { take, give };
 
 static const plug_entry_t *entry(const char *id) { return plug_find(id); }
 
+static const char *last = "";
+static void front(const char *id) { last = id; }
+
+static void resume_checks(void)
+{
+    /* PLG-101: what a boot opens, and what the front hook is told */
+    plug_start(entry("plain"));
+    plug_set_front(front);
+    CHECK(plug_resume("plain", false, false) == entry("plain") && !strcmp(last, "plain"), "saved app reopens");
+    plug_home();
+    CHECK(last == NULL, "home clears the saved app");
+    CHECK(plug_resume("plain", true, false) == entry("home"), "a panic or watchdog opens home");
+    CHECK(plug_resume("!plain", false, false) == entry("home"), "never stable after a plain reset: home");
+    CHECK(plug_resume("!plain", false, true) == entry("plain"), "never stable after esp_restart(): reopens");
+    CHECK(plug_resume("gone", false, false) == entry("home"), "an id the image lacks: home");
+    CHECK(plug_resume(NULL, false, false) == entry("home"), "nothing saved: home");
+    plug_open("mod");
+    CHECK(last == NULL, "a stored app on loan is not saved");
+    plug_set_front(NULL);
+}
+
 int main(void)
 {
     plug_home();
@@ -139,6 +160,8 @@ int main(void)
     g = gives;
     CHECK(plug_open("plain") == NULL, "stopped set app refused, even with bytes stored");
     CHECK(gives == g && pinned_id[0] == '\0' && plug_at_home(), "nothing taken");
+
+    resume_checks();
 
     printf("%d passed, %d failed\n", s_pass, s_fail);
     return s_fail ? 1 : 0;

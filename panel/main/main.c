@@ -14,6 +14,7 @@
 
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
@@ -300,6 +301,56 @@ static const plug_image_ops_t s_image_ops = {
     .abandon = lumilang_image_abandon,
 };
 
+/* @req PLG-101 - the app in front survives a restart; "!id" until it has held the screen 20 s. */
+static const char *s_front;
+static esp_timer_handle_t s_stable;
+static nvs_handle_t s_nvs;   /* opened by boot_open(); a failed open leaves 0, and every call below errors harmlessly */
+
+static void last_put(bool stable, const char *id)
+{
+    char v[32] = "!";
+    if (id) {
+        strlcpy(v + 1, id, sizeof v - 1);
+        nvs_set_str(s_nvs, "last", v + stable);
+    } else {
+        nvs_erase_key(s_nvs, "last");
+    }
+    nvs_commit(s_nvs);
+}
+
+static void stable_cb(void *arg)
+{
+    last_put(true, s_front);
+}
+
+/* Runs inside enter(), on whichever task switched apps. */
+static void on_front(const char *id)
+{
+    const esp_timer_create_args_t a = { .callback = stable_cb };
+    if (!s_stable) {
+        esp_timer_create(&a, &s_stable);
+    }
+    esp_timer_stop(s_stable);
+    s_front = id;
+    last_put(false, id);
+    if (id) {
+        esp_timer_start_once(s_stable, 20 * 1000000);
+    }
+}
+
+static const plug_entry_t *boot_open(void)
+{
+    char v[32] = "";
+    size_t n = sizeof v;
+    nvs_open("plug", NVS_READWRITE, &s_nvs);
+    if (nvs_get_str(s_nvs, "last", v, &n) != ESP_OK) {
+        v[0] = 0;
+    }
+    esp_reset_reason_t r = esp_reset_reason();
+    bool fault = r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT || r == ESP_RST_WDT;
+    return plug_resume(v[0] ? v : NULL, fault, r == ESP_RST_SW);
+}
+
 /* How plug.c reaches the renderer: a whole view, or a state against it. */
 static void plug_hooks(void)
 {
@@ -310,6 +361,7 @@ static void plug_hooks(void)
     plug_set_glass(on_glass);
     plug_set_quiet(panel_quiet_ms);
     plug_set_theme(lumilang_theme_view);
+    plug_set_front(on_front);
 }
 
 /* The harness walks the set; a person uses the home screen.
@@ -380,7 +432,7 @@ static void lvgl_task(void *arg)
     lumilang_set_safe_inset(panel_gesture_inset());
     apply_boot_prefs();
 
-    if (!plug_home()) {
+    if (!boot_open()) {
         /* No app to hand the screen to: a set of libraries only, or an image
          * nobody composed a set into. Both are legitimate compositions and
          * neither may leave the glass blank (DEV-9), so the view that says so
@@ -471,7 +523,7 @@ static void lvgl_task(void *arg)
      * that was refused did not. So a picker that could not be drawn hands the
      * glass to the set rather than leaving somebody looking at a lit blank. */
     if (provisioned || lv_screen_active() == before) {
-        plug_home();
+        boot_open();
     }
 
     /* And the last resort, which the bench above has had all along and this

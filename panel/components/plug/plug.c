@@ -290,6 +290,7 @@ void plug_dispatch_value(const char *verb, const char *from, double value)
  * plugin can ask for a redraw without reaching the application directly.
  */
 static plug_render_fn s_render;
+static void (*s_front)(const char *id);
 
 void plug_set_render(plug_render_fn fn)
 {
@@ -338,6 +339,9 @@ static const plug_entry_t *enter(const plug_entry_t *next)
     /* After stop(), so the host has let go of the loaned bytes. */
     end_loan();
     s_active = next;
+    if (s_front) {
+        s_front(plug_at_home() ? NULL : next->id);
+    }
     printf("@@OPEN {\"id\":\"%s\"}\n", next->id);
     fflush(stdout);
     if (s_render) {
@@ -407,6 +411,9 @@ static const plug_entry_t *open_stored(const char *id)
         }
         enter(p);
         s_lent = p;
+        if (s_front) {
+            s_front(NULL);
+        }
         printf("@@OPEN {\"id\":\"%s\",\"stored\":true,\"host\":\"%s\"}\n", id, p->id);
         fflush(stdout);
         return p;
@@ -462,6 +469,16 @@ const plug_entry_t *plug_home(void)
      * that led there, which is the behaviour every phone got wrong once. */
     s_nav_depth = 0;
     return enter(find_home());
+}
+
+void plug_set_front(void (*fn)(const char *id)) { s_front = fn; }
+
+/* @req PLG-101 */
+const plug_entry_t *plug_resume(const char *saved, bool fault, bool sw)
+{
+    bool dirty = saved && *saved == '!';
+    const plug_entry_t *p = saved && !fault && (!dirty || sw) ? plug_open(saved + dirty) : NULL;
+    return p ? p : plug_home();
 }
 
 bool plug_at_home(void)
