@@ -1,4 +1,7 @@
 idf_component_register(SRCS "test_blend_pie.c" PRIV_REQUIRES lvgl__lvgl)
+if(DEFINED PIE_CASES)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PIE_CASES=${PIE_CASES})
+endif()
 idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
 # Only the loops compared, LVGL's RGB565 blend, and what it calls: the build stays a minute in CI.
 get_target_property(lvgl_srcs ${lvgl_lib} SOURCES)

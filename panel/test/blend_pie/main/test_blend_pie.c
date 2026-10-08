@@ -10,7 +10,9 @@
 #include "draw/sw/blend/lv_draw_sw_blend_to_rgb565.h"
 #include "lv_blend_pie.h"
 
-#define CASES 6000
+#ifndef PIE_CASES
+#define PIE_CASES 400   /* CI; test_blend_pie.py --full builds 6000 */
+#endif
 #define PX (4 * 520 + 64)
 
 static uint16_t s_bg[PX] __attribute__((aligned(16))), s_a[PX] __attribute__((aligned(16))),
@@ -90,14 +92,18 @@ static void inputs(int32_t used)
     }
 }
 
-static void one(void)
+/* kind < 0: all random; else a sweep case of that kind, width and alignment (opa < 0: random). */
+static void one(int kind, int32_t w, int32_t x0, int opa_pick)
 {
-    int kind = (int) rnd(KINDS);
-    int32_t w = 1 + (int32_t) rnd(rnd(4) ? 80 : 480), h = kind == ROW ? 1 : 1 + (int32_t) rnd(3);
-    int32_t x0 = (int32_t) rnd(16), stride = w + (int32_t) (rnd(5) ? rnd(9) : 0);
+    if (kind < 0) {
+        kind = (int) rnd(KINDS);
+        w = 1 + (int32_t) rnd(rnd(4) ? 80 : 480);
+        x0 = (int32_t) rnd(16);
+    }
+    int32_t h = kind == ROW ? 1 : 1 + (int32_t) rnd(3), stride = w + (int32_t) (rnd(5) ? rnd(9) : 0);
     int32_t mo = (int32_t) rnd(16), ms = w + (int32_t) rnd(7), so = (int32_t) rnd(16), ss = w + (int32_t) rnd(9);
     uint16_t c = (uint16_t) rnd(65536);
-    lv_opa_t opa = pick_opa(kind);
+    lv_opa_t opa = opa_pick >= 0 && kind != FILL && kind != COPY && kind != MASK ? (lv_opa_t) opa_pick : pick_opa(kind);
     inputs((h - 1) * (w + 8) + w + 32);
     memcpy(s_a, s_bg, sizeof s_bg);
     memcpy(s_b, s_bg, sizeof s_bg);
@@ -118,7 +124,15 @@ void app_main(void)
     uint32_t z = 0, lvl = 15;
     __asm__ volatile("wsr.icount %0\n wsr.icountlevel %1\n isync" :: "a"(z), "a"(lvl));
     printf("@@PIE selfcheck %s\n", lv_blend_pie_ok() ? "ok" : "FAILED");
-    for (int i = 0; i < CASES; i++) one();
+    /* Every kind at every tail (1..17 px) and each side of the 8/16/32/64 px kernel steps, at all 16 alignments
+     * and every edge opacity; then random cases from the fixed seed up to PIE_CASES. */
+    static const int16_t W[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 23, 24, 25, 31, 32, 33,
+                                 47, 48, 49, 63, 64, 65, 79, 80, 81, 127, 128, 129, 479, 480 };
+    int n = 0;
+    for (int k = 0; k < KINDS; k++)
+        for (int i = 0; i < (int) (sizeof W / sizeof W[0]); i++, n++)
+            one(k, W[i], (i * 7 + k * 3) % 16, EDGE[(i + k) % (int) sizeof EDGE]);
+    for (; n < PIE_CASES; n++) one(-1, 0, 0, -1);
     uint32_t bad = 0;
     for (int k = 0; k < KINDS; k++) {
         bad += s_bad[k];

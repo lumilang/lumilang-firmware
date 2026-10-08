@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """The esp32s3 PIE blend kernels (panel/main/lvhook/lv_blend_pie.*) against LVGL's scalar loops, on QEMU esp32s3.
 
-    python3 panel/test/test_blend_pie.py [--no-build]
+    python3 panel/test/test_blend_pie.py [--full] [--no-build]
 
-panel/test/blend_pie draws 6000 random cases (fill, fill at an opacity, fill through a mask, RGB565 copy, lumilang's
-span) twice, vectors on and off, over widths, row strides, buffer, mask and source alignments, opacities, masks and
-backgrounds, and compares the whole buffer. Exits 1 on any differing pixel, a failed boot self-check, or a run that
-did not finish. Needs IDF_PATH and Espressif's qemu-system-xtensa; prints the instructions each kernel took.
+panel/test/blend_pie draws each kind (fill, fill at an opacity, fill through a mask, RGB565 copy, lumilang's span) at
+every tail and kernel-step width, all 16 alignments and the edge opacities, then random cases from a fixed seed
+(row strides, mask and source alignments, opacities, masks, backgrounds), twice, vectors on and off, and compares the
+whole buffer. CI runs 400 cases (about a second); --full runs 6000 under -icount, so the instruction counts are exact
+(about 40 s more): run it by hand after a kernel change. Exits 1 on any differing pixel, a failed boot self-check, or
+a run that did not finish. Needs IDF_PATH and Espressif's qemu-system-xtensa; prints the instructions each kernel took.
 
 @req UI-95
 """
@@ -14,6 +16,7 @@ import argparse
 import glob
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,7 +27,8 @@ PROJ = HERE / "blend_pie"
 
 
 def sh(cmd, **kw):
-    return subprocess.run(["bash", "-c", f". \"$IDF_PATH/export.sh\" >/dev/null 2>&1 && {cmd}"], **kw)
+    env = "" if shutil.which("idf.py") else ". \"$IDF_PATH/export.sh\" >/dev/null 2>&1 && "
+    return subprocess.run(["bash", "-c", env + cmd], **kw)
 
 
 def qemu_bin():
@@ -35,9 +39,10 @@ def qemu_bin():
     return found[-1]
 
 
-def flash(b, build):
+def flash(b, build, cases):
     if build:
-        r = sh(f"idf.py -C {PROJ} -B {b} -DSDKCONFIG={b}/sdkconfig build", capture_output=True, text=True)
+        r = sh(f"idf.py -C {PROJ} -B {b} -DSDKCONFIG={b}/sdkconfig -DPIE_CASES={cases} build",
+               capture_output=True, text=True)
         if r.returncode:
             sys.exit(f"test_blend_pie: build failed\n{r.stdout[-3000:]}{r.stderr[-2000:]}")
     out = b / "flash.bin"
@@ -48,9 +53,10 @@ def flash(b, build):
     return out
 
 
-def run(qemu, image):
+def run(qemu, image, icount):
     """The board's console up to its verdict line (or a crash)."""
-    p = subprocess.Popen([qemu, "-nographic", "-M", "esp32s3", "-icount", "shift=3,sleep=off",
+    # -icount makes the boot ~10 s and the instruction counts exact; without it they are within a few percent.
+    p = subprocess.Popen([qemu, "-nographic", "-M", "esp32s3", *(["-icount", "shift=3,sleep=off"] if icount else []),
                           "-drive", f"file={image},if=mtd,format=raw", "-serial", "mon:stdio"],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True)
     out = []
@@ -66,14 +72,14 @@ def run(qemu, image):
     return "".join(out)
 
 
-def verdict(text):
+def verdict(text, cases):
     done = re.search(r"^@@PIE done bad (\d+)", text, re.M)
     if not done:
         sys.exit("test_blend_pie: the run did not finish\n" + text[-2000:])
     if "@@PIE selfcheck ok" not in text:
         sys.exit("test_blend_pie: the boot self-check failed")
     kinds = re.findall(r"^@@PIE (\w+) cases (\d+) bad (\d+)", text, re.M)
-    if len(kinds) != 5 or any(int(n) < 500 for _, n, _ in kinds):
+    if len(kinds) != 5 or sum(int(n) for _, n, _ in kinds) != cases or any(int(n) < cases // 8 for _, n, _ in kinds):
         sys.exit(f"test_blend_pie: too few cases ran: {kinds}")
     if int(done[1]):
         sys.exit(f"test_blend_pie: {done[1]} cases differ from LVGL's scalar loops")
@@ -81,14 +87,19 @@ def verdict(text):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--no-build", action="store_true")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--full", action="store_true", help="6000 cases instead of CI's 400, under -icount")
+    ap.add_argument("--no-build", action="store_true", help="reuse --build-dir as built (its case count too)")
     ap.add_argument("--build-dir", default=str(Path(tempfile.gettempdir()) / "blend_pie_build"))
     a = ap.parse_args()
     if not os.environ.get("IDF_PATH"):
         sys.exit("test_blend_pie: IDF_PATH is not set")
     qemu = qemu_bin()
-    verdict(run(qemu, flash(Path(a.build_dir), not a.no_build)))
+    cases = 6000 if a.full else 400
+    if a.no_build:   # the count the image was built with
+        m = re.search(r"^PIE_CASES:\w+=(\d+)$", (Path(a.build_dir) / "CMakeCache.txt").read_text(), re.M)
+        cases = int(m[1]) if m else cases
+    verdict(run(qemu, flash(Path(a.build_dir), not a.no_build, cases), a.full), cases)
 
 
 if __name__ == "__main__":
