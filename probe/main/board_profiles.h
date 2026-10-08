@@ -159,6 +159,33 @@ static const probe_board_t PROBE_BOARDS[] = {
 
 #define PROBE_BOARD_COUNT 7
 
+/* Board files marked `probe: answer_key` (tools/boardgen.py): driven by
+ * the panel, kept out of every table above and below, and here only for
+ * a build that defines PROBE_ANSWER_KEYS - the host backtest, never the
+ * probe firmware. */
+#ifdef PROBE_ANSWER_KEYS
+static const probe_board_t PROBE_ANSWER_KEY_BOARDS[] = {
+    {
+        .id = "dis08070h", .name = "Elecrow CrowPanel 7.0\" HMI (WZ8048C070)",
+        .bus = BUS_RGB, .controller = "EK9716BD3+EK73002ACGB",
+        .width = 800, .height = 480,
+        .width_mm = 0, .height_mm = 0, .diagonal_mm = 178,
+        .shape = "rect",
+        .sig = {41, 40, 39, 0, 2, -1, -1, -1},
+        .data = {15, 7, 6, 5, 4, 9, 46, 3, 8, 16, 1, 14, 21, 47, 48, 45},
+        .data_width = 16,
+        .backlight_active_low = false,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false,
+        .touch_controller = "GT911", .touch_addr = "0x5D",
+        .touch = {19, 20, 38, -2},
+        .in_use = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48},
+        .in_use_n = 33,
+    },
+};
+
+#define PROBE_ANSWER_KEY_COUNT 1
+#endif
+
 /* Pin frequency by role. Counted across the board files here plus the
  * harvested reference set, deduplicated by distinct wiring. The probe
  * reports the sample size with every suggestion it makes. */

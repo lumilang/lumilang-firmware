@@ -210,6 +210,20 @@ def is_inert(doc):
     return not doc or not doc.get("id")
 
 
+# The second state keeps the inert files' concern and drops their cost: a board
+# the panel drives and the page offers, whose file is still kept from the
+# probe. `probe: answer_key` leaves it out of every table the probe scores
+# against (PROBE_BOARDS, PROBE_CANDIDATES, PROBE_PIN_FREQ), so the corpus
+# entries it would have stood in for stay in the pool, and writes it to
+# PROBE_ANSWER_KEYS instead, under #ifdef PROBE_ANSWER_KEYS, which no firmware
+# build defines and the host backtest does: the truth a run is scored against.
+def is_answer_key(doc):
+    v = (doc or {}).get("probe")
+    if v not in (None, "answer_key"):
+        raise SystemExit(f"{doc.get('id')}: probe must be answer_key or absent, got {v!r}")
+    return v == "answer_key"
+
+
 def hold_header(docs):
     """panel/main/board_hold.h: GPIOs a board file says to hold at a level from boot (`hold:`). @req HW-23"""
     holds = [(b["id"], k, v) for b in docs for k, v in (b.get("hold") or {}).items()]
@@ -233,14 +247,48 @@ def fresh(outputs):
     return 1 if stale else 0
 
 
+def board_row(a, b):
+    """One probe_board_t initialiser: PROBE_BOARDS and PROBE_ANSWER_KEYS share it."""
+    bus = {"spi": "BUS_SPI", "i80": "BUS_I80", "parallel": "BUS_I80",
+           "rgb": "BUS_RGB", "mipi_dsi": "BUS_DSI"}.get(b["bus"], "BUS_UNKNOWN")
+    sig = b["sig"] or ", ".join([str(PIN_UNKNOWN)] * 8)
+    # pad signal list to 8 (the 8th is busy, EPD-only - see @req HW-23)
+    n = len(sig.split(","))
+    if n < 8:
+        sig += "".join([", %d" % PIN_UNKNOWN] * (8 - n))
+    a("    {")
+    a("        .id = %s, .name = %s," % (c_str(b["id"]), c_str(b["name"])))
+    a("        .bus = %s, .controller = %s," % (bus, c_str(b["controller"])))
+    a("        .width = %d, .height = %d," % (b["w"], b["h"]))
+    a("        .width_mm = %d, .height_mm = %d, .diagonal_mm = %d," % (
+        b["width_mm"], b["height_mm"], b["diagonal_mm"]))
+    a("        .shape = %s," % c_str(b["shape"]))
+    a("        .sig = {%s}," % sig)
+    a("        .data = {%s}," % ", ".join(str(x) for x in b["data"]))
+    a("        .data_width = %d," % b["dwidth"])
+    a("        .backlight_active_low = %s," % ("true" if b["bl_active_low"] else "false"))
+    a("        .swap_xy = %s, .mirror_x = %s, .mirror_y = %s," % tuple(
+        "true" if b["rot"].get(k) else "false"
+        for k in ("swap_xy", "mirror_x", "mirror_y")))
+    a("        .touch_controller = %s, .touch_addr = %s," % (
+        c_str(b["touch_ctrl"]), c_str(b["touch_addr"])))
+    a("        .touch = {%s}," % b["touch"])
+    a("        .in_use = {%s}," % ", ".join(
+        str(x) for x in sorted({p for _, p in b["used"]})))
+    a("        .in_use_n = %d," % len({p for _, p in b["used"]}))
+    a("    },")
+
+
 def main():
     boards = []
+    keys = []
     docs = []
     for p in sorted((ROOT / "boards").glob("*.yml")):
         b = yaml.safe_load(p.read_text())
         if is_inert(b):
             print(f"  {p.name}: inert (commented out) - not generated")
             continue
+        answer_key = is_answer_key(b)
         panel = b.get("panel", {}) or {}
         touch = b.get("touch", {}) or {}
         ppins = panel.get("pins", {}) or {}
@@ -252,7 +300,7 @@ def main():
 
         dpins, dwidth = data_bus(ppins)
         docs.append(b)
-        boards.append({
+        (keys if answer_key else boards).append({
             "used": collect_used(b),
             "id": b["id"],
             "name": b.get("name", b["id"]),
@@ -325,37 +373,24 @@ def main():
     a("")
     a("static const probe_board_t PROBE_BOARDS[] = {")
     for b in boards:
-        bus = {"spi": "BUS_SPI", "i80": "BUS_I80", "parallel": "BUS_I80",
-               "rgb": "BUS_RGB", "mipi_dsi": "BUS_DSI"}.get(b["bus"], "BUS_UNKNOWN")
-        sig = b["sig"] or ", ".join([str(PIN_UNKNOWN)] * 8)
-        # pad signal list to 8 (the 8th is busy, EPD-only - see @req HW-23)
-        n = len(sig.split(","))
-        if n < 8:
-            sig += "".join([", %d" % PIN_UNKNOWN] * (8 - n))
-        a("    {")
-        a("        .id = %s, .name = %s," % (c_str(b["id"]), c_str(b["name"])))
-        a("        .bus = %s, .controller = %s," % (bus, c_str(b["controller"])))
-        a("        .width = %d, .height = %d," % (b["w"], b["h"]))
-        a("        .width_mm = %d, .height_mm = %d, .diagonal_mm = %d," % (
-            b["width_mm"], b["height_mm"], b["diagonal_mm"]))
-        a("        .shape = %s," % c_str(b["shape"]))
-        a("        .sig = {%s}," % sig)
-        a("        .data = {%s}," % ", ".join(str(x) for x in b["data"]))
-        a("        .data_width = %d," % b["dwidth"])
-        a("        .backlight_active_low = %s," % ("true" if b["bl_active_low"] else "false"))
-        a("        .swap_xy = %s, .mirror_x = %s, .mirror_y = %s," % tuple(
-            "true" if b["rot"].get(k) else "false"
-            for k in ("swap_xy", "mirror_x", "mirror_y")))
-        a("        .touch_controller = %s, .touch_addr = %s," % (
-            c_str(b["touch_ctrl"]), c_str(b["touch_addr"])))
-        a("        .touch = {%s}," % b["touch"])
-        a("        .in_use = {%s}," % ", ".join(
-            str(x) for x in sorted({p for _, p in b["used"]})))
-        a("        .in_use_n = %d," % len({p for _, p in b["used"]}))
-        a("    },")
+        board_row(a, b)
     a("};")
     a("")
     a("#define PROBE_BOARD_COUNT %d" % len(boards))
+    a("")
+    a("/* Board files marked `probe: answer_key` (tools/boardgen.py): driven by")
+    a(" * the panel, kept out of every table above and below, and here only for")
+    a(" * a build that defines PROBE_ANSWER_KEYS - the host backtest, never the")
+    a(" * probe firmware. */")
+    a("#ifdef PROBE_ANSWER_KEYS")
+    if keys:                     # C has no empty initialiser list
+        a("static const probe_board_t PROBE_ANSWER_KEY_BOARDS[] = {")
+        for b in keys:
+            board_row(a, b)
+        a("};")
+        a("")
+    a("#define PROBE_ANSWER_KEY_COUNT %d" % len(keys))
+    a("#endif")
     a("")
 
     # How often each pin is used for each role. The boards we own are only
@@ -646,7 +681,7 @@ def main():
 
     OUT.write_text(text)
     HOLD_OUT.write_text(htext)
-    print(f"wrote {OUT.relative_to(ROOT)} — {len(boards)} boards, "
+    print(f"wrote {OUT.relative_to(ROOT)} — {len(boards)} boards, {len(keys)} answer keys, "
           f"{n_ref} reference wirings, {rows} frequency rows, "
           f"{ncand} candidate pin maps")
     return 0

@@ -1,0 +1,12 @@
+# @req HW-40
+# The Elecrow CrowPanel 7.0" (boards/dis08070h.yml): ESP32-S3-WROOM-1-N4R8, 4 MB
+# flash, 8 MB octal PSRAM. Applied after sdkconfig.defaults (and IDF's own
+# sdkconfig.defaults.esp32s3) by plugin/targets.json's `fragments`; the PSRAM
+# tier is the target's psram_bytes, as for the esp32s3 image.
+
+# 4 MB, one factory slot: the S3 image's 16 MB header fails the flash-size check at
+# boot here, and its table's storage partition at 0x620000 would wrap into the app.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.esp32c3-4mb.csv"

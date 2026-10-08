@@ -196,11 +196,11 @@ def dpi_of(w_px, h_px, diag_mm):
     return (w_px ** 2 + h_px ** 2) ** 0.5 / (diag_mm / 25.4)
 
 
-def profiles(text):
-    """The generated PROBE_BOARDS rows, by id, for the physics fields only."""
-    if "PROBE_BOARDS[] = {" not in text:
+def profiles(text, table="PROBE_BOARDS"):
+    """The generated PROBE_BOARDS (or PROBE_ANSWER_KEY_BOARDS) rows, by id, for the physics fields only."""
+    if f"{table}[] = {{" not in text:
         return {}
-    body = text.split("PROBE_BOARDS[] = {", 1)[1].split("\n};", 1)[0]
+    body = text.split(f"{table}[] = {{", 1)[1].split("\n};", 1)[0]
     out = {}
     for blk in body.split("\n    {")[1:]:
         m = re.search(r'\.id = "([^"]+)"', blk)
@@ -242,7 +242,7 @@ def compiled_fallbacks():
 
 
 def check_physics(text):
-    gen = profiles(text)
+    gen = {**profiles(text), **profiles(text, "PROBE_ANSWER_KEY_BOARDS")}
     silent, n = [], 0
     for path in sorted((ROOT / "boards").glob("*.yml")):
         b = yaml.safe_load(path.read_text())
@@ -442,6 +442,17 @@ def check_holds_and_nvs():
           f"boardnvs: nm-epd-420 should carry SSD1683, SPI and BUSY in s7, got {nvs}")
 
 
+def check_rgb_nvs():
+    """An rgb board's NVS carries its timing and guards, keyed as nvsimage.js keys them. @req HW-40"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardnvs
+    crow = yaml.safe_load((ROOT / "boards" / "dis08070h.yml").read_text())
+    nvs = {k: v for k, _, v in boardnvs.rows(crow)}
+    check(nvs["bus"] == 3 and nvs["rpclk"] == 15000000 and nvs["rhpw"] == 48 and nvs["rvbp"] == 13
+          and nvs["rhsl"] == 0 and nvs["rpn"] == 1 and nvs["rrst"] == 1 and nvs["rbb"] == 4 and nvs["ics"] == -1,
+          f"boardnvs: dis08070h should carry its rgb timing and DMA guards, got {nvs}")
+
+
 def live_boards():
     for path in sorted((ROOT / "boards").glob("*.yml")):
         b = yaml.safe_load(path.read_text())
@@ -465,9 +476,24 @@ def check_touch_scanned():
                   f"probe_main.c's I2C_CANDIDATES, so the probe never looks there")
 
 
+# An answer key (tools/boardgen.py) is driven by the panel and hidden from the probe: no
+# row the probe scores against names it, and the backtest's table does.
+def check_answer_keys(text, rows):
+    keys = {b["id"] for b in live_boards() if b.get("probe") == "answer_key"}
+    scored = set(profiles(text)) | {c["id"] for c in rows}
+    held = set(profiles(text, "PROBE_ANSWER_KEY_BOARDS"))
+    for k in sorted(keys):
+        check(k not in scored, f"{k}: an answer key is in a table the probe scores against")
+        check(k in held, f"{k}: an answer key is missing from PROBE_ANSWER_KEY_BOARDS")
+    check(held <= keys, f"PROBE_ANSWER_KEY_BOARDS holds {sorted(held - keys)}, which no board file marks")
+    print(f"answer keys: {len(keys)} ({', '.join(sorted(keys)) or 'none'}), none in the probe's tables")
+
+
 # @req HW-31. An ST7701 scans nothing without its init, so its board file has to name the bus.
-def check_board_buses():
+def check_board_buses(text, rows):
     check_touch_scanned()
+    check_answer_keys(text, rows)
+    check_rgb_nvs()
     for b in live_boards():
         p = b.get("panel") or {}
         if p.get("interface") == "rgb" and str(p.get("controller", "")).upper().startswith("ST7701"):
@@ -532,7 +558,7 @@ def main():
               f"{b['id']}: backlight is {want} in the board file but "
               f"sig[{slot}] is {c['sig'][slot]}")
 
-    check_board_buses()
+    check_board_buses(text, rows)
     check_detect()
     check_rgb_control(text)
     check_physics(text)

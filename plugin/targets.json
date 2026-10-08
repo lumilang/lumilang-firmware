@@ -77,6 +77,22 @@
       "defines": {
         "PANEL_DRAW_BUFFER_BYTES": 23040
       }
+    },
+    "dis08070h": {
+      "chip": "esp32s3",
+      "board": "dis08070h",
+      "publish": "board",
+      "flash_bytes": 4194304,
+      "app_slot_bytes": 3080192,
+      "psram_bytes": 8388608,
+      "slots": 1,
+      "partition_table": "panel/partitions.esp32c3-4mb.csv: one 0x2F0000 factory slot plus a 1 MiB PluginFS storage partition - the same 4 MB layout as the ESP32-2424S012's; the S3's 16 MB table (panel/partitions.csv) runs past this module's 4 MB",
+      "base_app_bytes": 0,
+      "note": "HW-40: the Elecrow CrowPanel 7.0\" (WZ8048C070), an ESP32-S3-WROOM-1-N4R8 - 4 MB flash, 8 MB octal PSRAM. The esp32s3 image's header says 16 MB and its table ends at 7.1 MB, so on this module it would not boot (flash size check) and its storage partition would wrap into the app. Its image is published as panel-dis08070h, offered to this board only. base_app_bytes is 0 until measured.",
+      "agent_io_bytes": 16384,
+      "fragments": [
+        "sdkconfig.dis08070h"
+      ]
     }
   }
 }

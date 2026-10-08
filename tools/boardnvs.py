@@ -8,7 +8,7 @@ from boards/<id>.yml, so a board flashed over USB with esptool boots the panel
 image on its own pins (write it at the `nvs` offset, 0x9000). --csv prints the
 nvs_partition_gen input instead. Exit 0 written, 2 refused.
 
-@req HW-1 @req HW-23
+@req HW-1 @req HW-23 @req HW-40
 """
 import argparse
 import csv
@@ -27,12 +27,19 @@ NVS_SIZE = "0x6000"   # panel/partitions.csv
 BUS = {"spi": 1, "i80": 2, "parallel": 2, "rgb": 3, "mipi_dsi": 4}   # panel.h panel_bus_t
 
 
+def refuse_untimed(b):
+    """The panel's bus, or a refusal: an rgb panel is driven by the timing it states, so one without is not written."""
+    p = b.get("panel") or {}
+    bus = p.get("interface")
+    if bus not in BUS or (bus == "rgb" and not isinstance((p.get("timing") or {}).get("pclk_hz"), int)):
+        raise SystemExit(f"{b['id']}: panel.interface {bus!r} carries no timing here - run the probe instead")
+    return bus
+
+
 def rows(b):
     p, t = b.get("panel") or {}, b.get("touch") or {}
     pins, tpins = p.get("pins") or {}, t.get("pins") or {}
-    bus = p.get("interface")
-    if bus not in BUS or bus == "rgb":
-        raise SystemExit(f"{b['id']}: panel.interface {bus!r} carries no timing here - run the probe instead")
+    bus = refuse_untimed(b)
     sig = [int(x) for x in boardgen.emit_pins(boardgen.BUS_PINS[bus], pins).split(", ")]
     sig += [boardgen.PIN_UNKNOWN] * (8 - len(sig))
     data, dw = boardgen.data_bus(pins)
@@ -51,7 +58,21 @@ def rows(b):
             ("tctrl", "string", t.get("controller", "")),
             ("wmm", "i32", boardgen.mm(p.get("width_mm"))), ("hmm", "i32", boardgen.mm(p.get("height_mm"))),
             ("dmm", "i32", boardgen.mm(p.get("diagonal_mm"))), ("shape", "string", boardgen.shape_of(p.get("shape")))]
-    return out
+    return out + {"rgb": rgb_rows}.get(bus, lambda _: [])(p)
+
+
+def rgb_rows(p):
+    """The rgb timing, DMA guards and init bus, as panel_config.c's load_scan_timing() reads them
+    and tools/nvsimage.js writes them from a setup line. Idle state is the opposite of active. @req HW-40"""
+    t, spi = p.get("timing") or {}, (p.get("pins") or {}).get("init_spi") or {}
+    out = [(k, "i32", int(t.get(f, 0))) for k, f in (
+        ("rpclk", "pclk_hz"), ("rhpw", "hsync_pulse"), ("rhbp", "hsync_back"), ("rhfp", "hsync_front"),
+        ("rvpw", "vsync_pulse"), ("rvbp", "vsync_back"), ("rvfp", "vsync_front"))]
+    out += [("rhsl", "u8", 0 if t.get("hsync_active_low") else 1), ("rvsl", "u8", 0 if t.get("vsync_active_low") else 1),
+            ("rdeh", "u8", 0), ("rpn", "u8", 1 if t.get("pclk_active_neg") else 0)]
+    out += [(k, "i32", boardgen.pin(spi.get(f)) if isinstance(spi, dict) else -1)
+            for k, f in (("ics", "cs"), ("isck", "sck"), ("isda", "mosi"))]
+    return out + [("rrst", "u8", 1 if t.get("dma_restart_vsync") else 0), ("rbb", "i32", int(t.get("bounce_lines") or 0))]
 
 
 def to_csv(b):

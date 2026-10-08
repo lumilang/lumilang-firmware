@@ -632,7 +632,49 @@ def test_the_picker_preselects_what_the_firmware_parses():
         check("the 2424S012 waits for an ESP32-C3 build this fixture does not publish (HW-32)",
               r.get("status") == "probe" and "ESP32-C3" in r.get("why", ""), r)
         check("an inert board says why and has no manifest",
-              by["dis08070h"]["status"] == "probe" and "manifest" not in by["dis08070h"])
+              by["dis03024h"]["status"] == "probe" and "manifest" not in by["dis03024h"])
+        c = by.get("dis08070h", {})
+        check("the CrowPanel 7.0 waits for its own build, not the 16 MB ESP32-S3 one (HW-40)",
+              c.get("status") == "probe" and "built for this board" in c.get("why", ""), c)
+
+
+def test_a_board_target_gets_its_own_image():
+    """HW-40: a board built as its own target (panel-dis08070h/) is that board's manifest only;
+    the chip's own image stays every other board's, and the all-boards manifest names one build."""
+    b = mksite.read_board(ROOT / "boards" / "dis08070h.yml")
+    door = (ROOT / "panel" / "test" / "test_setup_door.c").read_text()
+    at = door.index('"setup id=dis08070h')
+    want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
+    check("the CrowPanel 7.0 line is the one the door's test stores",
+          "setup " + (mksite.board_setup(b, unverified_ok=True) or "") == want, want)
+    with tempfile.TemporaryDirectory() as t:
+        parts_dir(Path(t), name="panel-dis08070h")
+        hidden = published(Path(t))
+        if hidden:
+            check_board_image(hidden)
+
+
+def part_paths(hidden, entry):
+    """Every part path the manifest a picker entry names would write."""
+    m = json.loads((hidden / entry["manifest"]).read_text()) if entry.get("manifest") else {}
+    return [p["path"] for x in m.get("builds", []) for p in x["parts"]]
+
+
+def check_board_image(hidden):
+    data = json.loads(re.search(r"window.FLEET = (\{.*?\});</script>",
+                                (hidden / "index.html").read_text()).group(1))
+    by = {e["id"]: e for e in data["boards"]}
+    paths = part_paths(hidden, by.get("dis08070h", {}))
+    check("the 7.0 is preselectable on its own image", by["dis08070h"].get("status") == "ready" and paths
+          and all(p.startswith("firmware/panel-dis08070h/") for p in paths), (by["dis08070h"], paths))
+    paths = part_paths(hidden, by.get("esp32-4848s040c", {}))
+    check("the 4848 keeps the chip's image",
+          paths and all(p.startswith("firmware/panel-esp32s3/") for p in paths), paths)
+    m = json.loads((hidden / "panel-manifest.json").read_text())
+    check("the all-boards manifest names one ESP32-S3 build, the chip's",
+          [x["chipFamily"] for x in m["builds"]] == ["ESP32-S3"] and not m["builds"][0].get("board"), m)
+    check("panelFamilies counts the chip once", data["panelFamilies"].count("ESP32-S3") == 1,
+          data["panelFamilies"])
 
 
 def test_a_new_install_knows_where_nvs_is():
@@ -659,6 +701,7 @@ def test_a_new_install_knows_where_nvs_is():
 
 def main():
     for fn in (test_the_picker_preselects_what_the_firmware_parses,
+               test_a_board_target_gets_its_own_image,
                test_an_epaper_line_carries_busy,
                test_a_new_install_knows_where_nvs_is,
                test_partition_table_matches_the_layout,

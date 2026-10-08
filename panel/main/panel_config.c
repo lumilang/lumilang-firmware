@@ -545,13 +545,18 @@ void panel_config_report(const panel_config_t *c)
 {
     ESP_LOGI(TAG, "%s (%s) %dx%d %s, %s",
              c->id, c->controller, c->width, c->height,
-             c->bus == PANEL_BUS_SPI ? "spi" : c->bus == PANEL_BUS_DSI ? "mipi-dsi" : "i80",
+             c->bus == PANEL_BUS_SPI ? "spi" : c->bus == PANEL_BUS_DSI ? "mipi-dsi"
+                                             : c->bus == PANEL_BUS_RGB ? "rgb" : "i80",
              c->from_nvs ? "as the probe measured it"
                          : "COMPILED IN - run the probe to replace this");
     if (c->bus == PANEL_BUS_SPI) {
         ESP_LOGI(TAG, "  sck %d mosi %d miso %d cs %d dc %d rst %d bl %d",
                  c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4],
                  c->sig[5], c->sig[6]);
+    } else if (c->bus == PANEL_BUS_RGB) {     /* @req HW-40: rgb names, not i80's - bl is slot 4 here */
+        ESP_LOGI(TAG, "  de %d vsync %d hsync %d pclk %d bl %d, %d data lines, %d Hz, rgbrst %d bb %d",
+                 c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4], c->data_width,
+                 c->rgb.pclk_hz, c->rgb.restart_vsync, c->rgb.bb_lines);
     } else if (c->bus == PANEL_BUS_DSI) {
         ESP_LOGI(TAG, "  rst %d bl %d, %d lanes at %d Mbps, dpi %d Hz", c->sig[0], c->sig[1],
                  c->dsi_lanes, c->dsi_lane_mbps, c->rgb.pclk_hz);
