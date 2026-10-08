@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # @req UI-61
 # @req FMT-9
+# @req UI-97
 """A theme a server sets on a running screen draws what that theme draws from the start.
 
     python3 plugin/host/render/test_theme_live.py
@@ -11,11 +12,14 @@ in that theme from the start, and one with no hex literal keeps every widget
 and every box. SPLIT: two tokens that shared a colour and now differ are built
 again instead, and still match. BACK: a cleared message draws the panel's own
 theme again. REPORT: names the theme contract, an unreadable colour is walked and named, an unknown key
-refused, and night ignores colours.
+refused, and night ignores colours. PAPER: e-paper is light whatever is stored or served, a refused
+mode reported as ignored; mono on an LCD keeps its dark.
 """
 import json
+import os
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -43,10 +47,11 @@ def fail(msg):
     print(f"FAIL  {msg}")
 
 
-def render(exe, doc, size, *args, tree=False):
+def render(exe, doc, size, *args, tree=False, env=None):
     """The frame, the last @@THEME report, and the widget boxes when `tree`."""
     r = subprocess.run([str(exe), "--size", size, "--doc", str(doc), "--raw", "/tmp/theme_live",
-                        *([] if tree else ["--no-tree"]), *args], capture_output=True, text=True)
+                        *([] if tree else ["--no-tree"]), *args], capture_output=True, text=True,
+                       env={**os.environ, **(env or {})})
     if r.returncode:
         sys.exit(f"render {doc.name} {size} {args}: {r.returncode}\n{r.stderr}")
     tags = [json.loads(ln.split(" ", 1)[1]) for ln in r.stdout.splitlines() if ln.startswith("@@THEME ")]
@@ -121,11 +126,32 @@ def check_report(exe, tile):
         fail(f"night takes a server's colours: {rep}")
 
 
+def check_paper(exe, tile):
+    """E-paper stays light whatever is stored or served; mono on an LCD keeps its dark."""
+    dark = {"LUMILANG_THEME": "hearth-dark"}
+    lcd = dict(dark, LUMILANG_THEME_DISPLAY="mono")
+    for label, args, env, theme, ignored in (
+            ("e-paper, stored dark", ["--color", "epd", "--theme-msg", "null"], dark, "hearth-light-mono", None),
+            ("e-paper, server dark", ["--color", "epd", "--theme-msg", '{"mode":"dark"}'], dark,
+             "hearth-light-mono", "dark"),
+            ("e-paper, server night", ["--color", "epd", "--again-theme-msg", '{"mode":"night"}'], dark,
+             "hearth-light-mono", "night"),
+            ("mono LCD, stored dark", ["--theme-msg", "null"], lcd, "hearth-dark-mono", None),
+            ("mono LCD, server dark", ["--theme-msg", '{"mode":"dark"}'], dict(lcd, LUMILANG_THEME="hearth-light"),
+             "hearth-dark-mono", None)):
+        frame, rep, _ = render(exe, tile, SIZES[0], *args, env=env)
+        paper = Counter(frame[i:i + 3] for i in range(0, len(frame), 3)).most_common(1)[0][0]
+        want = b"\xff\xff\xff" if theme.startswith("hearth-light") else b"\0\0\0"
+        if rep["theme"] != theme or rep.get("ignored") != ignored or paper != want:
+            fail(f"{label}: {rep['theme']}, ignored {rep.get('ignored')}, paper {paper.hex()}; "
+                 f"want {theme}, ignored {ignored}, paper {want.hex()}")
+
+
 def main():
     exe = render_binary(ROOT, "clock-faces", SIZES[0])
     tile = Path("/tmp/theme_live_tile.json")
     tile.write_text(json.dumps(TILE))
-    for check in (check_live, check_in_place, check_split, check_back, check_report):
+    for check in (check_live, check_in_place, check_split, check_back, check_report, check_paper):
         check(exe) if check is check_live else check(exe, tile)
     print("FAILED" if FAILS else "all passed")
     return 1 if FAILS else 0

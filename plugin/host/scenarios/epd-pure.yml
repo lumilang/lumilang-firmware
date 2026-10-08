@@ -1,8 +1,9 @@
-# The shipped set on a 1-bit e-paper board: home, the plugin list, settings.
+# The shipped set on a 1-bit e-paper board: home, the plugin list, settings,
+# each on white paper whatever the stored theme says, and still when left alone.
 #
-# panel/test/test_epd_frame.py runs this under HOST_EPD=1 and holds every
-# picture to black and white:
-# @req UI-96
+# panel/test/test_epd_frame.py runs this under HOST_EPD=1 LUMILANG_THEME=hearth-dark
+# and holds every picture to black and white:
+# @req UI-96 @req UI-97
 # a scenario is a file, not a script:
 # @req LAB-6
 #
@@ -40,12 +41,27 @@ steps:
     expect:
       open: launcher
       at_home: true
+      theme: hearth-light-mono
+      bg: "#ffffff"
+
+  - name: home-idle
+    do: wait
+    ms: 60000
+    expect:
+      flushes: 0
 
   - name: plugins
     do: tap
     target: open_plugin-manager
     expect:
       open: plugin-manager
+      theme: hearth-light-mono
+
+  - name: plugins-idle
+    do: wait
+    ms: 60000
+    expect:
+      flushes: 0
 
   - name: settings
     do: drag
@@ -54,3 +70,10 @@ steps:
     dy: 150
     expect:
       present: [set_fps]
+      theme: hearth-light-mono
+
+  - name: settings-idle
+    do: wait
+    ms: 60000
+    expect:
+      flushes: 0

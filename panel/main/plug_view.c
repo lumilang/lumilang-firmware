@@ -163,6 +163,16 @@ static void write_report(out_t *o, const lumilang_theme_walk_t *w, int nw, const
  * @req UI-61 @lumilang-cap theme */
 static struct { bool have; uint32_t seed; lumilang_mode_t mode; } s_own;
 
+/* E-paper is white paper and black ink: no dark, stored or served. @req UI-97 */
+static bool s_paper;
+
+void lumilang_theme_for_paper(void)
+{
+    const lumilang_theme_cfg_t *tc = lumilang_theme_cfg();
+    s_paper = true;
+    lumilang_theme_set(tc->direction, tc->seed, LUMILANG_MODE_LIGHT, LUMILANG_DISPLAY_MONO, tc->palette);
+}
+
 bool lumilang_theme_view(plug_doc_t *msg, char *report, size_t cap)
 {
     const lumilang_theme_cfg_t *cfg = lumilang_theme_cfg();
@@ -178,6 +188,8 @@ bool lumilang_theme_view(plug_doc_t *msg, char *report, size_t cap)
     luminode_doc_t *d = msg ? plug_doc_unwrap(msg, &fp, &len) : NULL;
     if (d) read_theme(d, &m, &rs);
     luminode_free(d);
+    const char *ignored = s_paper && m.mode != LUMILANG_MODE_LIGHT ? lumilang_theme_mode_name(m.mode) : NULL;
+    if (ignored) m.mode = LUMILANG_MODE_LIGHT;
 
     uint32_t old[LUMILANG_THEME_MAX], now[LUMILANG_THEME_MAX];
     lumilang_theme_walk_t walked[LUMILANG_THEME_MAX];
@@ -190,8 +202,9 @@ bool lumilang_theme_view(plug_doc_t *msg, char *report, size_t cap)
         return true;
     }
     for (int i = 0; i < count; i++) now[i] = lumilang_theme_rgb_at(i);
-    const char *ignored = !m.n ? NULL : m.mode == LUMILANG_MODE_NIGHT ? "night"
-                        : cfg->display != LUMILANG_DISPLAY_COLOUR ? lumilang_theme_display_name(cfg->display) : NULL;
+    if (!ignored && m.n)
+        ignored = m.mode == LUMILANG_MODE_NIGHT ? "night"
+                : cfg->display != LUMILANG_DISPLAY_COLOUR ? lumilang_theme_display_name(cfg->display) : NULL;
     write_report(&o, walked, nw, &rs, ignored, lumilang_retheme(old, now, count));
     return true;
 }

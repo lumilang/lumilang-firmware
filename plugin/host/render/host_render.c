@@ -530,7 +530,7 @@ static void usage(void)
         "                            default RENDER_MODE_FULL)\n"
         "              [--color rgb565|i1|l8|epd]  (the board's colour format, rgb565;\n"
         "                            i1 is LVGL's threshold; epd the e-paper board's L8\n"
-        "                            frame, antialiasing off, drawn FULL)\n"
+        "                            frame, antialiasing off, drawn FULL, themed mono light)\n"
         "              [--fb]  (an RGBA panel read through lumilang_fb() and\n"
         "                            lumilang_fb_dirty(), not --raw or --png)\n"
         "              [--board-loop]  (step the clock as panel/main/main.c's\n"
@@ -1811,6 +1811,7 @@ static int render_cli(int argc, char **argv)
         return 2;
     }
     s_epd = o.color && !strcmp(o.color, "epd");
+    if (s_epd) lumilang_theme_for_paper();   /* main.c's theme_for_glass() */
     s_partial = o.partial && s_cf != LV_COLOR_FORMAT_I1 && !s_epd;   /* the e-paper board draws FULL, one whole frame */
     s_board_loop = o.board_loop;
     s_fb = o.fb;

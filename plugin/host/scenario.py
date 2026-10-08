@@ -245,7 +245,8 @@ def read_document(path):
 # verb that did.
 KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "verb", "uicheck",
-                "dispatched", "display", "scrolled", "resident"}
+                "dispatched", "display", "scrolled", "resident", "flushes",
+                "theme", "bg"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "dx", "dy", "line", "expect"}
 OTA_STATES = {"valid": 1, "pending_verify": 1, "undefined": 0}
@@ -333,7 +334,7 @@ def segment(stdout):
     screen over, so `open` is read out of the stream rather than out of an
     accessor nobody would have added except for this. That is the difference
     between observing the product and instrumenting it."""
-    steps, cur, last_open, panel, widgets = [], None, None, None, []
+    steps, cur, last_open, panel, widgets, flushes = [], None, None, None, [], 0
     verbs = []
 
     def flush():
@@ -351,6 +352,7 @@ def segment(stdout):
         elif line.startswith("@@STEP "):
             flush()
             cur = json.loads(line[7:])
+            cur["flushed"], flushes = cur["flushes"] - flushes, cur["flushes"]
             cur["open_at_step"] = last_open
             # Everything the panel dispatched since the last step's record.
             # The driver prints a step's record *after* performing it, so
@@ -406,6 +408,18 @@ def visible(widgets):
     return out
 
 
+def paper(step, want):
+    """@req UI-97: how often the panel redrew during the step, and on what paper."""
+    bad, theme = [], (step["panel"] or {}).get("theme")
+    if "flushes" in want and step["flushed"] > want["flushes"]:
+        bad.append(f"flushes during this step: at most {want['flushes']}, got {step['flushed']}")
+    if "theme" in want and theme != want["theme"]:
+        bad.append(f"the theme: expected {want['theme']!r}, got {theme!r}")
+    if "bg" in want and step["bg"] != want["bg"]:
+        bad.append(f"the bg token: expected {want['bg']!r}, got {step['bg']!r}")
+    return bad
+
+
 def grade(step, want, ctx):
     """One step against its `expect`. Returns a list of sentences, each of
     which is a reason this run is not green."""
@@ -458,6 +472,7 @@ def grade(step, want, ctx):
                            f"{wanted!r} - LVGL converts a press into a scroll "
                            f"only when a scrollable view under it can "
                            f"actually move")
+    bad += paper(step, want)
     if "display" in want and step.get("display") != want["display"]:
         say("what the panel is doing", step.get("display"), want["display"])
     if "dispatched" in want:
@@ -507,14 +522,8 @@ def grade(step, want, ctx):
         elif step.get(f"ota_{key}", step.get(key)) != value:
             say(f"the OTA doubles' {key}", step.get(f"ota_{key}", step.get(key)),
                 value)
-    # uicheck runs on every step whether or not the scenario asks about it -
-    # the findings are in the log either way, because a finding nobody printed
-    # is a finding nobody has. What `uicheck:` decides is how many errors this
-    # screen is allowed to have, and it is a number rather than a boolean for
-    # two reasons. Every screen in this tree has at least one today, so `true`
-    # would mean the check could only ever be off; and a ceiling fails on a
-    # regression while letting an improvement through, which a golden count
-    # would not. Tightening it is a hand edit, which is the point.
+    # uicheck runs and prints on every step; `uicheck:` is a ceiling, not a boolean: every
+    # screen has an error today, and a ceiling fails a regression but lets an improvement through.
     allow = want.get("uicheck")
     found = uicheck.run(uicheck.load(step["document"]),
                         manifest=step["document"]["manifest"])

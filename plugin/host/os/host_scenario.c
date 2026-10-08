@@ -73,6 +73,7 @@
 #include "platform.h"
 #include "plug.h"
 #include "png_write.h"
+#include "theme/lumilang_theme.h"
 
 void app_main(void);
 
@@ -435,6 +436,8 @@ static void step_record(int32_t index, const char *file, const char *name,
                         int32_t x, int32_t y)
 {
     const char *follow = fake_nvs_get_str("ota", "url");
+    panel_perf_t perf;   /* how often it redrew, and on what paper: @req UI-97 */
+    panel_perf_read(&perf);
     char e_name[96], e_file[128], e_target[96], e_hit[96], e_verb[96], e_follow[384];
     char e_scrolled[96];
     json_escape(name, e_name, sizeof(e_name));
@@ -452,7 +455,7 @@ static void step_record(int32_t index, const char *file, const char *name,
            "\"follow\":\"%s\",\"restarts\":%d,\"installs\":%d,\"aborts\":%d,"
            "\"ota_state\":%d,\"ota_confirmed\":%s,\"ota_fetches\":%d,"
            "\"store_calls\":%d,\"backlight\":%s,\"display\":\"%s\","
-           "\"lv_used_pct\":%d}\n",
+           "\"lv_used_pct\":%d,\"flushes\":%u,\"bg\":\"#%06x\"}\n",
            (int) index, e_file, e_name, action, e_target, e_hit, e_verb,
            e_scrolled, (int) x, (int) y,
            plug_at_home() ? "true" : "false", g_plug_set_id, (int) g_plug_count,
@@ -465,7 +468,8 @@ static void step_record(int32_t index, const char *file, const char *name,
             * doing: a reflective panel's "off" is the updates stopping and
             * its light never moves. @req UI-13 */
            wake_present_name(panel_present()),
-           (int) host_os_lv_used_pct());
+           (int) host_os_lv_used_pct(), (unsigned) perf.flushes,
+           (unsigned) lumilang_theme_rgb("bg"));
     fflush(stdout);
 }
 

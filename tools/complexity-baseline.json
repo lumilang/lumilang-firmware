@@ -310,7 +310,7 @@
   ],
   "plugin/host/scenario.py::grade": [
    62,
-   121
+   116
   ],
   "plugin/host/scenario.py::run": [
    43,
@@ -343,10 +343,6 @@
   "plugin/plugins/calculator/calculator.c::event": [
    18,
    87
-  ],
-  "plugin/plugins/launcher/launcher.c::build": [
-   7,
-   205
   ],
   "plugin/plugins/mqtt-link/test_mqtt_link.c::main": [
    2,
@@ -648,10 +644,6 @@
    20,
    95
   ],
-  "tools/pageharness.js::loadPage": [
-   7,
-   154
-  ],
   "tools/reqsplit.py::cmd_apply": [
    22,
    48
@@ -701,8 +693,8 @@
    96
   ],
   "tools/test_boards.py::check_physics": [
-   29,
-   105
+   19,
+   56
   ],
   "tools/test_boards.py::check_rgb_control": [
    23,
@@ -741,6 +733,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 12706,
+ "measured": 12941,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

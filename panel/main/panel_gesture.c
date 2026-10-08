@@ -878,7 +878,7 @@ bool panel_updating(void)
  * touch - the panel is legible, so a person aiming at something is aiming at
  * it. The moment a board can answer, the level is set here and nothing else
  * moves. */
-static void present_apply(panel_present_t p)
+static void present_apply(panel_present_t was, panel_present_t p)
 {
     lv_display_t *d = lv_display_get_default();
     lv_timer_t *refr = d ? lv_display_get_refr_timer(d) : NULL;
@@ -895,9 +895,9 @@ static void present_apply(panel_present_t p)
          * argument as panel_gesture_enable(false) makes. */
         drop_stroke();
         handle_kill();
-    } else {
-        /* Drawing first and light second, so what comes up is a frame this
-         * panel drew rather than the one it stopped on. */
+    } else if (was == PANEL_PRESENT_OFF) {
+        /* Only out of off: a redraw between active and dim changes no pixel and
+         * costs an e-paper refresh (UI-97). Drawing first, light second. */
         if (refr) {
             lv_timer_resume(refr);
         }
@@ -936,8 +936,9 @@ void panel_gesture_service(void)
     /* The timeout, before anything is drawn or acted on. @req UI-13 */
     panel_present_t now = wake_tick(&s_w, now_ms());
     if (now != s_applied) {
+        panel_present_t was = s_applied;
         s_applied = now;
-        present_apply(now);
+        present_apply(was, now);
     }
 
     if (s_said_until && now_ms() >= s_said_until) {

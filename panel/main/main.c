@@ -107,12 +107,10 @@ static void on_emit_value(const char *verb, const char *from, double value)
 
 /* The e-paper panels are 1-bit, so mono: two inks, 1 bpp faces (UI-96), every
  * role snapped and no ambient kind for a refresh that holds BUSY for seconds
- * (HW-23). @req UI-35 @req UI-96 */
+ * (HW-23), on white paper (UI-97). @req UI-35 @req UI-96 @req UI-97 */
 static void theme_for_glass(void)
 {
-    if (!panel_display_is_epd()) return;
-    const lumilang_theme_cfg_t *tc = lumilang_theme_cfg();
-    lumilang_theme_set(tc->direction, tc->seed, tc->mode, LUMILANG_DISPLAY_MONO, tc->palette);
+    if (panel_display_is_epd()) lumilang_theme_for_paper();
 }
 
 /* Every verb this panel dispatches, said once as @@VERB: a scenario asserts

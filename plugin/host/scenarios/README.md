@@ -191,6 +191,9 @@ because an assertion that silently passes is worse than one nobody wrote.
 | `follows: SUFFIX` | the channel in NVS ends with it |
 | `ota: {installs, restarts, fetches, aborts, state, confirmed}` | the OTA doubles counted that |
 | `uicheck: N` | `lumilang/uicheck.py` finds at most N errors on this screen |
+| `flushes: N` | the panel flushed at most N frames during this step (`0` on a `wait`: nothing redrew) |
+| `theme: ID` | the panel's theme id (`@@PANEL`), e.g. `hearth-light-mono` |
+| `bg: "#RRGGBB"` | token `bg` is that colour |
 
 `dispatched` is the one that asserts a thing did **not** happen, which is why
 it is not `verb`. `verb` is what the widget under the finger *carried*, read

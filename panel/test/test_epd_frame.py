@@ -5,13 +5,14 @@
 
 1. Builds test_epd_frame.c against harness.py's host LVGL with panel/main/epd_frame.h
    and runs it: the pack, the wire, what LVGL hands the pack.
-2. Boots the shipped set as the NM-EPD-420 (HOST_EPD=1, scenarios/epd-pure.yml:
-   home, the plugin list, settings) and renders lumilang/examples through the render
+2. Boots the shipped set as the NM-EPD-420 with a stored dark theme (HOST_EPD=1
+   LUMILANG_THEME=hearth-dark, scenarios/epd-pure.yml: home, the plugin list, settings,
+   each light, no label cut short, and idle for 60 s with no flush) and renders lumilang/examples through the render
    tier's `--color epd`, mono class. A pixel neither black nor white fails, counted
    and named by the deepest widget it falls in. --out keeps the pictures.
 Exit 0 passed, 1 failed, 2 could not build.
 
-@req HW-23 @req UI-96
+@req HW-23 @req UI-96 @req UI-97
 """
 import json
 import os
@@ -73,7 +74,7 @@ def verdict(label, pts, widgets):
 def screens(out):
     r = subprocess.run([sys.executable, str(ROOT / "plugin" / "host" / "harness.py"), "os", "--scenario",
                         str(SCENARIO), "--out", str(out)], capture_output=True, text=True,
-                       env={**os.environ, "HOST_EPD": "1"})
+                       env={**os.environ, "HOST_EPD": "1", "LUMILANG_THEME": "hearth-dark"})
     if r.returncode:
         print(r.stdout[-2000:] + r.stderr[-2000:])
         return None
@@ -81,9 +82,32 @@ def screens(out):
     fails = 0 if shots else 1
     for png in shots:
         rgb = png_rgb(png, W, H)
+        widgets = json.loads(png.with_suffix(".json").read_text())["widgets"]
         pts = [(i // 3 % W, i // 3 // W) for i in range(0, len(rgb), 3) if rgb[i:i + 3] == b"\xff\0\0"]
-        fails += verdict(png.stem, pts, json.loads(png.with_suffix(".json").read_text())["widgets"])
+        fails += verdict(png.stem, pts, widgets)
+        cut = cut_labels(widgets)
+        if cut:
+            print(f"FAIL  {png.stem}: text cut at 400x300: {cut}")
+            fails += 1
     return fails
+
+
+def cut_labels(widgets):
+    """Labels ellipsised (LVGL writes the dots into the text it reports) or outside an ancestor below the nearest
+    scroller. UI-97"""
+    cut, chain = [], []
+    for w in widgets:
+        chain = chain[:w.get("depth", 0)] + [w]
+        near = []
+        for a in reversed(chain[:-1]):
+            if a["scroll"]:
+                break
+            near.append(a)
+        out = any(w["x"] < a["x"] or w["y"] < a["y"] or w["x"] + w["w"] > a["x"] + a["w"] or
+                  w["y"] + w["h"] > a["y"] + a["h"] for a in near)
+        if w["type"] == "label" and w["text"] and (w["text"].endswith("...") or out):
+            cut.append(w["text"])
+    return cut
 
 
 def examples(out):
