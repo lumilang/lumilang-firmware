@@ -1,0 +1,7 @@
+# @req HW-18
+# Espressif's QEMU emulates quad PSRAM (8 MB with -m 8M), not the board's octal
+# part, which it does not find. PANEL_PSRAM=quad appends this after
+# sdkconfig.psram so an esp32s3 QEMU bench gets PSRAM, and `cache`, backdrops
+# and kept masks run as on a board. Octal only on glass: never flash this.
+CONFIG_SPIRAM_MODE_QUAD=y
+# CONFIG_SPIRAM_MODE_OCT is not set
