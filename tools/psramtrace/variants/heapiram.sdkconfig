@@ -1,0 +1,2 @@
+# fix (a): the IDF heap allocator back in IRAM
+# CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH is not set

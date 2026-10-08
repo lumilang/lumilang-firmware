@@ -1,0 +1,4 @@
+# Appended last by `tools/psramtrace.py glass`: the board's octal PSRAM (sdkconfig.psram's), one core and a 100 Hz
+# tick as the QEMU bench, so a glass window and a QEMU window run the same code.
+CONFIG_FREERTOS_UNICORE=y
+CONFIG_FREERTOS_HZ=100

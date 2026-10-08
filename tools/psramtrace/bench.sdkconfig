@@ -1,0 +1,8 @@
+# Appended last by tools/psramtrace.py: QEMU emulates quad PSRAM, not the board's octal; one core and a 100 Hz tick.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+# CONFIG_SPIRAM_MODE_OCT is not set
+CONFIG_SPIRAM_TYPE_AUTO=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_FREERTOS_UNICORE=y
+CONFIG_FREERTOS_HZ=100

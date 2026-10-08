@@ -1,0 +1,3 @@
+# #1398 isolation: -Og, the level before #1398
+# CONFIG_COMPILER_OPTIMIZATION_PERF is not set
+CONFIG_COMPILER_OPTIMIZATION_DEBUG=y
