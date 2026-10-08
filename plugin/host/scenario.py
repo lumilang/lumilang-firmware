@@ -247,8 +247,17 @@ KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "verb", "uicheck",
                 "dispatched", "display", "scrolled", "resident"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
-              "x", "y", "dx", "dy", "expect"}
+              "x", "y", "dx", "dy", "line", "expect"}
 OTA_STATES = {"valid": 1, "pending_verify": 1, "undefined": 0}
+
+
+def _check_action(st, n, path):
+    if st.get("do") not in ("tap", "drag", "scroll_to", "wait", "shot", "console"):
+        raise Refused(f"{path}: step {n} ({st.get('name')}) does `{st.get('do')}`; a step taps, "
+                      f"drags, scrolls to a widget, types a console line, waits or shoots")
+    if (st.get("do") == "console") != bool(st.get("line")):
+        raise Refused(f"{path}: step {n} ({st.get('name')}): a `console` step sends one "
+                      f"`line:`, and only a console step has one")
 
 
 def check(scn, path):
@@ -275,10 +284,7 @@ def check(scn, path):
             raise Refused(f"{path}: step {n} ({st.get('name')}) has "
                           f"{', '.join(sorted(unknown))}, which no step means. "
                           f"Steps take: {', '.join(sorted(KNOWN_STEP))}")
-        if st.get("do") not in ("tap", "drag", "scroll_to", "wait", "shot"):
-            raise Refused(f"{path}: step {n} ({st.get('name')}) does "
-                          f"`{st.get('do')}`; a step taps, drags, scrolls to "
-                          f"a widget, waits or shoots")
+        _check_action(st, n, path)
         if st.get("do") == "scroll_to":
             if not st.get("target"):
                 raise Refused(f"{path}: step {n} ({st.get('name')}) scrolls to "
@@ -607,10 +613,10 @@ def run(harness, path, outdir):
                        "file": f"{index + n:02d}-{s['name']}",
                        "do": s["do"],
                        "target": s.get("target", ""),
+                       "line": s.get("line", ""),
                        "taps": s.get("taps") or [],
                        "ms": s.get("ms", 1000),
-                       "x": s.get("x", -1),
-                       "y": s.get("y", -1),
+                       "x": s.get("x", -1), "y": s.get("y", -1),
                        "dx": s.get("dx", 0),
                        "dy": s.get("dy", 0),
                        "after_ms": s.get("after_ms", 500),

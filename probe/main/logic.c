@@ -4,6 +4,11 @@
 #include <string.h>
 /* @req HW-4 */
 #include "logic.h"
+#include "board_fp.h"
+
+_Static_assert(PL_DIVIDER_CEIL_MV == BFP_DIVIDER_CEIL_MV, "one divider ceiling");
+_Static_assert(PL_PKG_ESP32D2WDQ5 == BFP_PKG_ESP32D2WDQ5 && PL_PKG_ESP32PICOD4 == BFP_PKG_ESP32PICOD4,
+               "one package numbering");
 
 /* @req HW-26 - see the block comment in logic.h for what is derived here and
  * what is still a guess. */
@@ -376,64 +381,12 @@ bool pl_inventory_decides(int claimed_pins)
     return claimed_pins > PL_INVENTORY_DECIDES_PINS;
 }
 
-static bool esp32_reserved(unsigned pkg_ver, int gpio)
-{
-    /* The package tells us where the flash actually is. On D2WD and
-     * PICO-D4 it is inside the package and reaches it through GPIO 16 and
-     * 17. Those two are ordinary GPIOs on a D0WD, and no measurement
-     * would tell you which chip you have. */
-    if ((pkg_ver == PL_PKG_ESP32D2WDQ5 || pkg_ver == PL_PKG_ESP32PICOD4)
-        && (gpio == 16 || gpio == 17)) {
-        return true;
-    }
-    if (gpio >= 6 && gpio <= 11) return true;   /* SPI flash */
-    if (gpio >= 34) return true;                /* input-only, no I2C */
-    if (gpio == 20 || gpio == 24) return true;  /* not bonded out */
-    if (gpio >= 28 && gpio <= 31) return true;  /* not bonded out */
-    if (gpio == 1 || gpio == 3) return true;    /* console UART0 */
-    return false;
-}
-
-static bool p4_reserved(int gpio)
-{
-    /* @req HW-8. 14-19 and 54 are the SDIO link and reset of the C6 on every
-     * P4 board on file; 24/25 USB, 34-38 straps (37/38 UART0). */
-    if (gpio >= 14 && gpio <= 19) return true;
-    if (gpio == 24 || gpio == 25 || gpio == 54) return true;
-    if (gpio >= 34 && gpio <= 38) return true;
-    return gpio > 54;
-}
-
+/* @req HW-34. One rule for the probe and the panel's fingerprint, in probe/components/board_fp. */
 bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio)
 {
-    if (gpio < 0) {
-        return true;
-    }
-    if (chip == PL_CHIP_ESP32) {
-        return esp32_reserved(pkg_ver, gpio);
-    }
-    if (chip == PL_CHIP_P4) {
-        return p4_reserved(gpio);
-    }
-    /* S2 / S3. 26-32 is SPI0/1 flash on every S3; 33-37 is used only by octal
-     * flash or octal PSRAM, and a bare chip with discrete octal PSRAM reports
-     * nothing in efuse, so no measurement proves they are free. Conservative
-     * on purpose: five pins is cheaper than one board that stops booting. */
-    if (gpio >= 26 && gpio <= 37) return true;
-    if (gpio >= 22 && gpio <= 25) return true;      /* not bonded out on S3 */
-    if (gpio > 48) return true;
-    if (gpio == 43 || gpio == 44) return true;      /* console UART0 */
-    /* Native USB D-/D+, live on every S2/S3 build (CONFIG_ESP_CONSOLE_
-     * SECONDARY_USB_SERIAL_JTAG=y) and the ONLY channel on a board with no
-     * UART bridge (NM-EPD-420, TRMNL-OG-75). Reconfiguring either pin drops
-     * that link out from under whoever is running the probe - found live on
-     * NM-EPD-420, PROBING.md 3.3 has the full trace and the cost (the 7"
-     * board's now-unreachable GT911-on-19/20 touch ID, currently moot: that
-     * board file is INERT). Same conservative-when-uncertain call as 33-37
-     * above: the probe cannot gate this on a board file that does not exist
-     * yet on first contact. */
-    if (gpio == 19 || gpio == 20) return true;
-    return false;
+    return bfp_pin_reserved(chip == PL_CHIP_ESP32 ? BFP_ESP32 : chip == PL_CHIP_P4 ? BFP_ESP32P4
+                                                                               : BFP_ESP32S3,
+                            pkg_ver, gpio);
 }
 
 bool pl_native_usb_relaxed(bool uart0_input_seen, int gpio)
@@ -458,8 +411,7 @@ int pl_adc_mv_checked(int mv, int ceil_mv)
 /* @req HW-12 */
 bool pl_mv_says_analog(int mv_dn, int mv_up)
 {
-    return (mv_dn >= 700 && mv_dn <= 2400)
-        || (mv_up >= 400 && mv_up < PL_DIVIDER_CEIL_MV);
+    return bfp_mv_says_analog(mv_dn, mv_up);
 }
 
 /* @req HW-7 */

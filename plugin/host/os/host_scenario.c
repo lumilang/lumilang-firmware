@@ -555,6 +555,57 @@ static void on_alarm(int sig)
     _exit(6);
 }
 
+/* A `tap` step's `taps:` list, in order: 0, or 3 when one is not on this screen. hit_name,
+ * verb_name and seen are each n bytes. */
+static int step_taps(cJSON *taps, int32_t index, const char *name, int32_t hold, int32_t gap,
+                     char *hit_name, char *verb_name, char *seen, size_t n, int32_t *x, int32_t *y)
+{
+    cJSON *one = NULL;
+    cJSON_ArrayForEach(one, taps) {
+        if (!cJSON_IsString(one)) {
+            continue;
+        }
+        if (deliver_tap(one->valuestring, hold, gap, hit_name, n, verb_name, n, x, y) != 0) {
+            fprintf(stderr, "scenario: step %d (%s) taps '%s', which is not on this screen.\n",
+                    (int) index, name, one->valuestring);
+            return 3;
+        }
+        snprintf(seen, n, "%s", one->valuestring);
+    }
+    return 0;
+}
+
+/* `scroll_to`: 0, or 3 with the reason said, when the target is not in the tree or will not
+ * come into view. */
+static int step_scroll_to(int32_t index, const char *name, const char *target, int32_t after,
+                          char *scrolled, size_t n, int32_t *x, int32_t *y)
+{
+    char why[512] = "";
+    int rv = reveal(target, after, scrolled, n, why, sizeof(why), x, y);
+    if (rv == 1) {
+        fprintf(stderr, "scenario: step %d (%s) scrolls to '%s', which is not in this tree at "
+                        "all. The dump of the step before it says what is - and a row a "
+                        "virtualised `each` has not realised is not in it either (UI-15).\n",
+                (int) index, name, target);
+    } else if (rv == 2) {
+        fprintf(stderr, "scenario: step %d (%s) cannot bring '%s' into view. %s\n",
+                (int) index, name, target, why);
+    }
+    return rv ? 3 : 0;
+}
+
+/* `console`: a line on the serial door, as the flashing page types it (`proof ...`, HW-39). */
+static int step_console(int32_t index, const char *name, const char *line, int32_t after)
+{
+    if (!panel_setup_feed(line)) {
+        fprintf(stderr, "scenario: step %d (%s) sends '%s', which is not a door command.\n",
+                (int) index, name, line);
+        return 3;
+    }
+    pump_ms(after);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *runfile = NULL, *outdir = ".";
@@ -725,29 +776,10 @@ int main(int argc, char **argv)
         int32_t n_taps = cJSON_GetArraySize(taps);
 
         if (!strcmp(action, "tap") && n_taps > 0) {
-            /* Several taps, one picture. "Use the calculator" is one step to a
-             * person and four presses to a panel, and a screenshot after each
-             * digit would be four pictures of a keypad with a different number
-             * on it - which is a slower way of saying the same thing. What
-             * every one of them is is a coordinate; nothing here shortcuts. */
-            cJSON *one = NULL;
-            cJSON_ArrayForEach(one, taps) {
-                if (!cJSON_IsString(one)) {
-                    continue;
-                }
-                if (deliver_tap(one->valuestring, hold, num(st, "gap_ms", 200),
-                                hit_name, sizeof(hit_name),
-                                verb_name, sizeof(verb_name), &x, &y) != 0) {
-                    fprintf(stderr, "scenario: step %d (%s) taps '%s', which "
-                                    "is not on this screen.\n",
-                            (int) index, name, one->valuestring);
-                    rc = 3;
-                    break;
-                }
-                snprintf(target_seen, sizeof(target_seen), "%s",
-                         one->valuestring);
-            }
-            if (rc) {
+            /* Several taps, one picture: "use the calculator" is one step to a person and four
+             * presses to a panel. Every one of them is a coordinate; nothing here shortcuts. */
+            if ((rc = step_taps(taps, index, name, hold, num(st, "gap_ms", 200), hit_name,
+                                verb_name, target_seen, sizeof(hit_name), &x, &y))) {
                 break;
             }
             pump_ms(after);
@@ -784,30 +816,16 @@ int main(int argc, char **argv)
             }
             snprintf(target_seen, sizeof(target_seen), "%s", target);
         } else if (!strcmp(action, "scroll_to")) {
-            /* Setup, stated as what it is for. The steps either side of this
-             * one name their target; before this existed, the step that got
-             * that target onto the glass could only name a pixel count. */
-            char why[512] = "";
-            int rv = reveal(target, after, scrolled, sizeof(scrolled),
-                            why, sizeof(why), &x, &y);
-            if (rv == 1) {
-                fprintf(stderr, "scenario: step %d (%s) scrolls to '%s', "
-                                "which is not in this tree at all. The dump "
-                                "of the step before it says what is - and a "
-                                "row a virtualised `each` has not realised is "
-                                "not in it either (UI-15).\n",
-                        (int) index, name, target);
-                rc = 3;
-                break;
-            }
-            if (rv == 2) {
-                fprintf(stderr, "scenario: step %d (%s) cannot bring '%s' "
-                                "into view. %s\n",
-                        (int) index, name, target, why);
-                rc = 3;
+            /* Setup, stated as what it is for: the step that got a target onto the glass used
+             * to be able to name only a pixel count. */
+            if ((rc = step_scroll_to(index, name, target, after, scrolled, sizeof(scrolled), &x, &y))) {
                 break;
             }
             snprintf(target_seen, sizeof(target_seen), "%s", target);
+        } else if (!strcmp(action, "console")) {
+            if ((rc = step_console(index, name, str(st, "line", ""), after))) {
+                break;
+            }
         } else if (!strcmp(action, "wait")) {
             pump_ms(num(st, "ms", 1000));
         } else if (!strcmp(action, "shot")) {

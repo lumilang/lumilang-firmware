@@ -58,6 +58,13 @@ bool probe_console_uart0_input_seen(void)
     return s_uart0_input_seen;
 }
 
+static bool s_usj_input_seen = false;
+
+bool probe_console_usj_input_seen(void)
+{
+    return s_usj_input_seen;
+}
+
 /* The one word a host may send at any moment without it being mistaken for an
  * answer.
  *
@@ -185,6 +192,13 @@ void probe_emitf(const char *fmt, ...)
         strlcpy(s_last_board, buf, sizeof(s_last_board));
     }
     s_sink(buf);
+}
+
+/* A line built elsewhere and longer than probe_emitf's buffer may be: the fingerprint record
+ * (1536 bytes, probe/FINGERPRINT.md §1). @req HW-34 */
+void probe_emit_line(const char *line)
+{
+    s_sink(line);
 }
 
 /* Everything a host needs to establish where it has joined, in the order it
@@ -558,6 +572,7 @@ static const char *HELP[] = {
     "observe [pin]     measure what is holding a pin, or sweep them all",
     "charac [pin]      characterise pins: stiffness, impedance class, capacitance",
     "decay [cap_us] [n] [pin=N] [order=up|down] [pullcap=us]   time every pin charging through a pull and decaying through none",
+    "fingerprint [silicon|pins|decay|i2c|all]   one {t:fp} record line (probe/FINGERPRINT.md); decay and i2c stay in it for the session",
     "findtouch         find an I2C touch bus by its pull-ups, then confirm it",
     "findint [seconds] find the touch INT line by what moves under a finger",
     "match [sda] [scl] name every board known to use that touch bus",
@@ -686,6 +701,40 @@ static void cmd_identify(void)
     }
 }
 
+/* The commands that are one call each, by name. */
+static void c_run(char *a)       { (void) a; probe_flow_run(); }
+static void c_discover(char *a)  { (void) a; probe_discover(); }
+static void c_identify(char *a)  { (void) a; cmd_identify(); }
+static void c_board(char *a)     { (void) a; probe_report_board(); }
+static void c_efuse(char *a)     { (void) a; probe_report_efuse(); }
+static void c_boards(char *a)    { (void) a; probe_report_boards(); }
+static void c_findtouch(char *a) { (void) a; probe_find_touch_bus(); }
+static void c_rescue(char *a)    { (void) a; probe_rescue_white(); }
+static void c_findrst(char *a)   { (void) a; probe_find_reset(); }
+static void c_bus(char *a)       { (void) a; probe_diagnose_bus(); }
+static void c_refine(char *a)    { (void) a; probe_refine(); }
+static void c_fingerprint(char *a) { probe_fingerprint(a); }   /* @req HW-34 */
+
+static const struct {
+    const char *name;
+    void (*run)(char *arg);
+} PLAIN[] = {
+    {"run", c_run}, {"discover", c_discover}, {"identify", c_identify}, {"board", c_board},
+    {"efuse", c_efuse}, {"boards", c_boards}, {"findtouch", c_findtouch}, {"rescue", c_rescue},
+    {"findrst", c_findrst}, {"bus", c_bus}, {"refine", c_refine}, {"fingerprint", c_fingerprint},
+};
+
+static bool plain_command(const char *cmd, char *arg)
+{
+    for (size_t i = 0; i < sizeof(PLAIN) / sizeof(PLAIN[0]); i++) {
+        if (strcmp(cmd, PLAIN[i].name) == 0) {
+            PLAIN[i].run(arg);
+            return true;
+        }
+    }
+    return false;
+}
+
 void probe_console_dispatch(const char *line, probe_sink_fn reply)
 {
     probe_sink_fn saved = s_sink;
@@ -714,18 +763,8 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
          * taken it off the queue first - so this says "idle, and here is what
          * to send". */
         probe_state_report();
-    } else if (strcmp(buf, "run") == 0) {
-        probe_flow_run();
-    } else if (strcmp(buf, "discover") == 0) {
-        probe_discover();
-    } else if (strcmp(buf, "identify") == 0) {
-        cmd_identify();
-    } else if (strcmp(buf, "board") == 0) {
-        probe_report_board();
-    } else if (strcmp(buf, "efuse") == 0) {
-        probe_report_efuse();
-    } else if (strcmp(buf, "boards") == 0) {
-        probe_report_boards();
+    } else if (plain_command(buf, arg)) {
+        /* done */
     } else if (strcmp(buf, "i2c") == 0) {
         int sda, scl;
         char *p = arg;
@@ -827,8 +866,6 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         } else {
             probe_match_boards(sda, scl);
         }
-    } else if (strcmp(buf, "findtouch") == 0) {
-        probe_find_touch_bus();
     } else if (strcmp(buf, "findint") == 0) {
         int secs = 10;
         char *p = arg;
@@ -844,14 +881,6 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         } else {
             probe_panel_test(arg);
         }
-    } else if (strcmp(buf, "rescue") == 0) {
-        probe_rescue_white();
-    } else if (strcmp(buf, "findrst") == 0) {
-        probe_find_reset();
-    } else if (strcmp(buf, "bus") == 0) {
-        probe_diagnose_bus();
-    } else if (strcmp(buf, "refine") == 0) {
-        probe_refine();
     } else if (strcmp(buf, "touch") == 0) {
         int secs = 20;
         char *p = arg;
@@ -870,24 +899,6 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
 
 /* ---- the interaction loop ---------------------------------------------- */
 
-/* True for a line worth trusting as real UART0 evidence - see
- * s_uart0_input_seen above. A floating RX pin (nothing physically wired to
- * it, which is exactly the state UART0 is in on a native-USB-only board)
- * can pick up noise and occasionally frame something that looks like a
- * byte; requiring every character to be printable ASCII is cheap and makes
- * that far less likely to pass for a real line than actual typed input,
- * which always is. An empty line (bare Enter) still counts - that is
- * deliberate operator action, not noise. */
-static bool looks_typed(const char *line)
-{
-    for (const char *p = line; *p; p++) {
-        if (!isprint((unsigned char) *p)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /* Shared by both reader tasks below - a UART0 byte and a native-USB byte
  * differ only in which driver call fetched them and whether they count as
  * UART0 evidence; assembling a line and deciding what to do with it is the
@@ -905,8 +916,14 @@ static void feed_byte(char *line, size_t *len, uint8_t ch, bool is_uart0)
         while (*len && line[*len - 1] == ' ') {
             line[--*len] = '\0';
         }
-        if (is_uart0 && !s_uart0_input_seen && looks_typed(line)) {
-            s_uart0_input_seen = true;
+        /* Printable only: a floating RX pin frames the odd byte, typed input never fails
+         * this. An empty line (bare Enter) is deliberate and counts. */
+        if (bfp_line_looks_typed(line)) {
+            if (is_uart0) {
+                s_uart0_input_seen = true;
+            } else {
+                s_usj_input_seen = true;   /* @req HW-34: con.usj */
+            }
         }
         xQueueSend(s_lines, line, 0);
         *len = 0;

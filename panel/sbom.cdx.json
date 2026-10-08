@@ -839,6 +839,42 @@
    "bom-ref": "library:cjson"
   },
   {
+   "type": "library",
+   "name": "qrcodegen",
+   "scope": "required",
+   "version": "720f62bddb7226106071d4728c292cb1df519ceb",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/nayuki/QR-Code-generator/releases/tag/v1.8.0"
+    }
+   ],
+   "bom-ref": "library:qrcodegen"
+  },
+  {
+   "type": "library",
+   "name": "quirc",
+   "scope": "excluded",
+   "version": "542848dd6b9b0eaa9587bbf25b9bc67bd8a71fca",
+   "licenses": [
+    {
+     "expression": "ISC"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/dlbeer/quirc/releases/tag/v1.2"
+    }
+   ],
+   "bom-ref": "library:quirc"
+  },
+  {
    "type": "data",
    "name": "Material Design Icons subset",
    "scope": "required",

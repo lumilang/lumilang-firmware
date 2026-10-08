@@ -1,0 +1,8 @@
+{
+  "url": "https://github.com/dlbeer/quirc.git",
+  "commit": "542848dd6b9b0eaa9587bbf25b9bc67bd8a71fca",
+  "patches": [],
+  "license": "ISC",
+  "source": "https://github.com/dlbeer/quirc/releases/tag/v1.2",
+  "why": "the reference decoder probe/test/test_fp_qr.py reads the drawn proof back with; host only, never in an image"
+}

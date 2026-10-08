@@ -466,6 +466,14 @@ bool panel_display_is_epd(void)
     return s_is_epd;
 }
 
+/* @req HW-39 */
+void panel_display_full_next(void)
+{
+    if (s_is_epd && s_panel) {
+        epd_panel_full_next(s_panel);
+    }
+}
+
 /* @req HW-15
  *
  * Whether a flush can go to the bus in transfers that each fit a single DMA

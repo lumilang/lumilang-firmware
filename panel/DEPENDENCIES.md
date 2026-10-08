@@ -72,6 +72,8 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | `plugin/plugins/calculator-wasm/deps/printf.json` | `d3b984684bb8` | MIT | https://github.com/mpaland/printf | yes | number formatting inside the calculator wasm plugin |
 | `plugin/plugins/json-stream/deps/jsonsl.json` | `684b60f9af68` | MIT | https://github.com/mnunberg/jsonsl | yes | the JSON-pointer stream reader of the json-stream plugin (SRV-6) |
 | `plugin/plugins/samsung-proto/deps/cjson.json` | `c859b25da029` | MIT | https://github.com/DaveGamble/cJSON/releases/tag/v1.7.19 | no (tests) | cJSON for host tests, at the version the firmware component resolves to |
+| `probe/components/board_fp/deps/qrcodegen.json` | `720f62bddb72` | MIT | https://github.com/nayuki/QR-Code-generator/releases/tag/v1.8.0 | yes | the screen proof's QR code (HW-39): c/qrcodegen.c, one file, no allocation |
+| `probe/test/deps/quirc.json` | `542848dd6b9b` | ISC | https://github.com/dlbeer/quirc/releases/tag/v1.2 | no (tests) | the reference decoder probe/test/test_fp_qr.py reads the drawn proof back with; host only, never in an image |
 
 ## Our patches over pinned upstreams
 

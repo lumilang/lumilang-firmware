@@ -1,14 +1,14 @@
 /*
- * mqtt-link: the console's control channel over a broker, one line per
- * message each way. A plugin, not core: who may drive a panel is
- * composed, not configured. Topics, in the layout mosquitto's ACL freezes
- * (`%u` is the device id, so a panel writes only its own `up/`):
+ * mqtt-link: the console's control channel over a broker, composed rather than configured.
+ * Topics, as mosquitto's ACL freezes them:
  *
  *     disp/<id>/dn/ctrl      server -> panel, a control line
  *     disp/<id>/up/ctrl      panel -> server, a `@@` reply line
  *     disp/<id>/up/status    retained `online`; the last will is `offline` (DEV-18)
  *     disp/<id>/up/announce  retained on every connect: what this panel is (DEV-18)
  *     disp/<id>/up/{health,input}  retained every MQTT_LINK_HEALTH_S (DEV-12/UI-90)
+ *     disp/<id>/up/fingerprint  retained once per connection (HW-37)
+ *     disp/<id>/dn/setup/proof  the setup's screen proof (HW-39)
  */
 /* @req DEV-11 */
 /* @req DEV-18 */
@@ -519,6 +519,35 @@ static void on_reply(const char *line, void *ctx)
     esp_mqtt_client_publish(s_client, s_up, line, 0, 0, 0);
 }
 
+/* The board's fingerprint, retained at QoS 1 once per connection; the panel collects it a few
+ * seconds after boot, so whichever of connect and tick comes after that sends it. @req HW-37 */
+static bool s_lumip_sent;
+
+static void publish_fingerprint(void)
+{
+    const char *fp = cap_control_fingerprint();
+    if (!s_lumip_sent && s_connected && fp) {
+        s_lumip_sent = cap_mqtt_publish("fingerprint", fp, strlen(fp), 1, true);
+    }
+}
+
+/* The setup's screen proof from Home Assistant; the core validates it. @req HW-39 */
+#define PROOF_MAX 512
+static void on_proof(const char *leaf, char *msg, size_t n)
+{
+    (void) leaf;
+    char json[PROOF_MAX + 1];
+    if (!msg || n > PROOF_MAX) {
+        ESP_LOGW(TAG, "setup/proof over %d bytes, dropped", PROOF_MAX);
+        return;
+    }
+    memcpy(json, msg, n);
+    json[n] = '\0';
+    if (!cap_control_proof(json)) {
+        ESP_LOGW(TAG, "setup/proof refused");
+    }
+}
+
 /* The announce, retained at QoS 1: on every connect, and again when the glass turns (DEV-25). */
 static void publish_announce(void)
 {
@@ -536,9 +565,11 @@ static void on_connected(void)
     s_refused = NULL;
     s_state = CAP_MQTT_UP;
     s_had_net = true;
-    esp_mqtt_client_subscribe(s_client, s_dn, 0);
     subscribe_all();
+    esp_mqtt_client_subscribe(s_client, s_dn, 0);   /* last: the control channel is the one a link is judged by */
     publish_announce();
+    s_lumip_sent = false;
+    publish_fingerprint();
     claim_send();
     cap_mqtt_publish("status", "online", 6, 1, true);
     /* In the settings sheet, not on the console strip: NET-3 asks who is
@@ -1037,6 +1068,7 @@ static void tick(void)
     }
     publish_health();
     publish_input();
+    publish_fingerprint();
     announce_if_turned();
 }
 
@@ -1118,6 +1150,8 @@ static esp_err_t init(void)
         return cfg;
     }
 
+    cap_mqtt_subscribe("setup/proof", PROOF_MAX, on_proof);
+
     /* Always defer to wait_for_link(), even when cap_tcp_up() would already
      * answer ESP_OK: that path used to call start_client() here directly and
      * propagate a failure to plug_start_all(), which PLG-37 then drops the
@@ -1171,6 +1205,7 @@ static void stop(void)
         esp_mqtt_client_destroy(c);
     }
     drop_identity();
+    cap_mqtt_unsubscribe(on_proof);
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */
     pc_drop();
 }

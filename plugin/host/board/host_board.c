@@ -333,6 +333,8 @@ bool panel_display_is_epd(void)
     return s_epd;
 }
 
+void panel_display_full_next(void) {}   /* the host frame is always whole. @req HW-39 */
+
 void panel_display_backlight(bool on)
 {
     if (on != s_backlight) {

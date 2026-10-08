@@ -181,6 +181,28 @@ const char *cap_control_caps(void)
     return ctrl_caps();
 }
 
+/* The panel's fingerprint record and its screen proof; weak like ctrl_health(). @req HW-37 @req HW-39 */
+__attribute__((weak)) const char *ctrl_fingerprint(void)
+{
+    return NULL;
+}
+
+const char *cap_control_fingerprint(void)
+{
+    return ctrl_fingerprint();
+}
+
+__attribute__((weak)) bool ctrl_proof(const char *json)
+{
+    (void) json;
+    return false;
+}
+
+bool cap_control_proof(const char *json)
+{
+    return json && ctrl_proof(json);
+}
+
 /* A task's replies, on their way to two places at once.
  *
  * The buffer is a whole line because that is the unit the protocol is written

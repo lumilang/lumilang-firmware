@@ -250,3 +250,5 @@ bool panel_display_is_epd(void)
 {
     return false;
 }
+
+void panel_display_full_next(void) {}   /* every frame is whole here. @req HW-39 */

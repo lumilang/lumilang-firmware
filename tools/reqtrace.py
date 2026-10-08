@@ -69,7 +69,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 REG = ROOT / "requirements.yml"
 SCAN_DIRS = ["panel/main", "panel", "plugin",
-             "lumilang", "tools", "probe/main", "netscout/netscout",
+             "lumilang", "tools", "probe/main", "probe/components", "netscout/netscout",
              "netscout/tests", "boards", ".github/workflows", "probe/test",
              "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android",
              "benchmarks", "k8s/ci-runners", "k8s/home-assistant", "docs",

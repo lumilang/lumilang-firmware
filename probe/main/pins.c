@@ -121,94 +121,51 @@ void probe_pins_suggest(const char *role, const probe_board_t *b)
 #include "driver/i2c_master.h"
 #include "esp_rom_sys.h"
 #include "esp_adc/adc_oneshot.h"
-#include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-/* Watch a pin against one internal pull for long enough to catch something
- * that is driving it *intermittently*.
- *
- * A single sample after a settling delay only ever finds a statically driven
- * pin. A PWM backlight, a clock, or a bus idle between transactions can be
- * caught at one instant and read as free - and a pin that toggles while we
- * hold a pull is the strongest evidence there is that something else owns it.
- * That evidence was being discarded.
- *
- * 24 ms covers roughly 24 cycles of a 1 kHz PWM and two of a 60 Hz refresh,
- * which is the slowest thing likely to be seen here. Sets *moved when the
- * level ever disagrees with itself. */
-static int read_with_pull(int gpio, gpio_pull_mode_t pull, bool *moved)
-{
-    gpio_config_t cfg = {
-        .pin_bit_mask = 1ULL << gpio,
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en   = (pull == GPIO_PULLUP_ONLY)   ? GPIO_PULLUP_ENABLE   : GPIO_PULLUP_DISABLE,
-        .pull_down_en = (pull == GPIO_PULLDOWN_ONLY) ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE,
-    };
-    if (gpio_config(&cfg) != ESP_OK) {
-        return -1;
-    }
-    vTaskDelay(pdMS_TO_TICKS(3));      /* let the pull win against stray C */
+#include "bfp_esp.h"
 
-    int first = gpio_get_level(gpio);
-    for (int i = 0; i < 24; i++) {
-        if (gpio_get_level(gpio) != first && moved) {
-            *moved = true;
-        }
-        esp_rom_delay_us(1000);
-    }
-    return first;
-}
-
-/* The one owner of the ADC unit handles for the whole firmware.
- *
- * adc_oneshot_new_unit() refuses a unit already in use, so a second acquirer
- * anywhere reads -1 for the rest of the run; a refusal is remembered and
- * announced once, or a caller in a loop retries per reading. The handles are
- * kept rather than made and destroyed per pin: 49 allocate/free cycles inside
- * a driver is both slow and needless pressure on a call chain that has
- * already overflowed one stack. @req HW-12 */
-static adc_oneshot_unit_handle_t s_adc[2];
-static bool                      s_adc_refused[2];
-
+/* The ADC units are board_fp's (bfp_adc_unit(), the one owner): a refusal here is said once,
+ * or a caller in a loop would say it per reading. @req HW-12 */
 bool probe_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *out)
 {
+    static bool said[2];
     int idx = (unit == ADC_UNIT_1) ? 0 : 1;
-    if (!s_adc[idx] && !s_adc_refused[idx]) {
-        adc_oneshot_unit_init_cfg_t ucfg = {.unit_id = unit};
-        if (adc_oneshot_new_unit(&ucfg, &s_adc[idx]) != ESP_OK) {
-            s_adc[idx] = NULL;
-            s_adc_refused[idx] = true;
-            probe_emitf("{\"t\":\"err\",\"msg\":\"ADC unit %d could not be "
-                        "acquired, so every mv column in this run is -1. "
-                        "Reported once; not retried\",\"unit\":%d}",
-                        idx + 1, idx + 1);
-        }
+    bool ok = bfp_adc_unit(unit, out);
+    if (!ok && !said[idx]) {
+        said[idx] = true;
+        probe_emitf("{\"t\":\"err\",\"msg\":\"ADC unit %d could not be "
+                    "acquired, so every mv column in this run is -1. "
+                    "Reported once; not retried\",\"unit\":%d}",
+                    idx + 1, idx + 1);
     }
-    *out = s_adc[idx];
-    return s_adc[idx] != NULL;
+    return ok;
 }
 
-/* Millivolts, or -1 if this pin has no ADC. */
-static int read_mv(int gpio)
+static int hal_read_mv(void *ctx, int gpio)
 {
-    adc_unit_t unit;
-    adc_channel_t chan;
-    adc_oneshot_unit_handle_t h;
-    if (adc_oneshot_io_to_channel(gpio, &unit, &chan) != ESP_OK) {
-        return -1;
+    (void) ctx;
+    return bfp_esp_read_mv(gpio, probe_adc_unit);
+}
+
+static bool hal_reserved(void *ctx, int gpio)
+{
+    (void) ctx;
+    return probe_pin_is_dangerous(gpio);
+}
+
+/* The shared observer's HAL, with this probe's reserved rule (19/20 relaxed) and its once-only
+ * report of an ADC unit it could not get. */
+const bfp_hal_t *probe_pin_hal(void)
+{
+    static bfp_hal_t hal;
+    if (!hal.read_pull) {
+        hal = *bfp_esp_hal();
+        hal.reserved = hal_reserved;
+        hal.read_mv = hal_read_mv;
     }
-    if (!probe_adc_unit(unit, &h)) {
-        return -1;
-    }
-    adc_oneshot_chan_cfg_t ccfg = {.atten = ADC_ATTEN_DB_12,
-                                   .bitwidth = ADC_BITWIDTH_DEFAULT};
-    int raw = 0, mv = -1;
-    if (adc_oneshot_config_channel(h, chan, &ccfg) == ESP_OK &&
-        adc_oneshot_read(h, chan, &raw) == ESP_OK) {
-        mv = raw * 3100 / 4095;        /* uncalibrated: a level, not a reading */
-    }
-    return mv;
+    return &hal;
 }
 
 const char *probe_pin_observe(int gpio, int *out_mv)
@@ -235,57 +192,36 @@ const char *probe_pin_observe_ex(int gpio, int *out_mv,
     if (probe_panel_is_up()) {
         return "busy";
     }
-    /* Measure under *both* pulls, not one. A single reading cannot separate a
-     * 10k bus pull-up (~2700 mV against our pull-down) from a resistor divider
-     * (GPIO17 on the 3.5" board measured 2683) - the numbers genuinely
-     * overlap. Two readings can: a line held up by a pull-up returns to the
-     * rail when we pull up too, and a divider cannot, because it is tied to
-     * both rails and neither internal pull can win. */
-    bool moved = false;
-    int pu = read_with_pull(gpio, GPIO_PULLUP_ONLY, &moved);
-    int mv_pu = read_mv(gpio);
-    int pd = read_with_pull(gpio, GPIO_PULLDOWN_ONLY, &moved);
-    int mv = read_mv(gpio);
+    /* Measured and classed by the fingerprint's own observer (board_fp), so the record's pin
+     * classes are exactly this function's words. @req HW-34 */
+    bfp_reading_t rd;
+    char cls = bfp_observe(probe_pin_hal(), gpio, &rd);
     if (out_mv) {
-        *out_mv = mv;
+        *out_mv = rd.mv_dn;
     }
     if (out) {
-        out->digital_up = pu;
-        out->digital_dn = pd;
-        out->mv_up = mv_pu;
-        out->mv_dn = mv;
-        out->moved = moved;
+        out->digital_up = rd.digital_up;
+        out->digital_dn = rd.digital_dn;
+        out->mv_up = rd.mv_up;
+        out->mv_dn = rd.mv_dn;
+        out->moved = rd.moved;
     }
-    /* Leave it as a plain input so observing costs nothing afterwards. */
-    probe_release_one(gpio);
+    return probe_pin_word(cls);
+}
 
-    if (pu < 0 || pd < 0) {
-        return "unusable";
+const char *probe_pin_word(char cls)
+{
+    switch (cls) {
+    case 'F': return "free";
+    case 'H': return "held_high";
+    case 'L': return "held_low";
+    case 'A': return "analog";
+    case 'X': return "active";
+    case 'U': return "unstable";
+    case 'R': return "reserved";
+    case 'B': return "busy";
+    default:  return "unusable";
     }
-    /* Anything that changed under a held pull is being driven by something,
-     * and nothing else here can tell us that. It outranks every other
-     * classification because it is the one that says "do not drive this". */
-    if (moved) {
-        return "active";
-    }
-    if (pu == 0 && pd == 0) {
-        return "held_low";          /* grounded, or driven low */
-    }
-    /* Mid-rail beats the digital result: a divider reads as a clean level but
-     * is not one, and nothing that has to swing full-rail can live there. The
-     * two windows, and the rule that a reading the probe could not take is
-     * never one of them, are pl_mv_says_analog's - host-tested there because
-     * this verdict is what pl_measured_loaded turns into `loaded`. */
-    if (pl_mv_says_analog(mv, mv_pu)) {
-        return "analog";
-    }
-    if (pu == 1 && pd == 0) {
-        return "free";              /* followed the internal pull both ways */
-    }
-    if (pu == 1 && pd == 1) {
-        return "held_high";         /* external pull-up, or driven high */
-    }
-    return "unstable";              /* inverted - something is driving it */
 }
 
 void probe_pins_observe_all(void)
@@ -979,17 +915,8 @@ void probe_release_one(int gpio)
     if (gpio < 0 || probe_pin_is_dangerous(gpio)) {
         return;
     }
-    /* gpio_reset_pin() first, because putting a pin back to an input does not
-     * give back the reservation that making it an output took: ESP-IDF v6.1's
-     * gpio_config() calls esp_gpio_reserve() for any output mode and the
-     * input path has no matching revoke, so every pin this firmware drove
-     * stayed reserved for the rest of the boot. gpio_reset_pin() is the
-     * public API that does revoke. It also enables a pull-up and disables the
-     * input path, so the plain floating input is re-applied after it rather
-     * than in place of it. @req HW-8 */
-    gpio_reset_pin(gpio);
-    gpio_config_t in = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT};
-    gpio_config(&in);
+    /* Revokes the reservation an output config took, then a plain floating input. @req HW-8 */
+    bfp_esp_release(gpio);
 }
 
 /* HW-23: BUSY-gated bring-up. RockBase's own hardware test log measured a

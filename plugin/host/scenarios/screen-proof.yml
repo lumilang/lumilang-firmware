@@ -1,0 +1,44 @@
+# The setup's screen proof (HW-39) drawn by panel/main/panel_proof.c through real LVGL: the line the
+# flashing page types after an identify, then the pick-from-the-list path's digits alone. The PNGs
+# are what an end-to-end test decodes; probe/test/test_fp_qr.py-style checks run on them there.
+# @req HW-39
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/screen-proof.yml --out /tmp/proof
+#     (--size/--shape/HOST_EPD=1 re-run it on another display class)
+
+scenario: screen-proof
+title: The panel shows the QR proof, the check digits and the arrow, and a tap takes it away
+
+panel:
+  size: 480x480   # boards/esp32-4848s040c.yml, an RGB LCD
+  shape: rect
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  join: true
+
+images:
+  - name: shipped
+    set: [launcher, plugin-manager, calculator-wasm, clock-faces, mqtt-link, samsung-tv, lumilang-remote]   # PANEL_SET
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: proof
+    do: console
+    line: proof HTTPS://API.DISPLAY-FLEET.EXAMPLE.ORG/S/0123456789ABCDEFGHJKMNPQRS 42 gbr
+
+  - name: dismissed
+    do: tap
+    target: proof
+    after_ms: 800
+
+  - name: digits-only
+    do: console
+    line: proof - 07

@@ -28,6 +28,8 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include "board_fp.h"
+#include "bfp_qr.h"
 #include "panel.h"
 #include "panel_st7701.h"
 #include "store_url.h"
@@ -789,6 +791,21 @@ static void cmd_restart(char *args)
     esp_restart();
 }
 
+/* @req HW-39. `proof <url|-> <digits> [colours]`: the screen proof the page sends after a setup. */
+static void cmd_proof(char *args)
+{
+    bfp_proof_t p;
+    const char *why = bfp_proof_parse_line(args, &p);
+    if (!why && !panel_proof_request(&p)) {
+        why = "no panel to draw it on";
+    }
+    if (why) {
+        emit("{\"t\":\"proof\",\"ok\":false,\"err\":\"%s\"}", why);
+    } else {
+        emit("{\"t\":\"proof\",\"ok\":true,\"qr\":%s}", p.url[0] ? "true" : "false");
+    }
+}
+
 static void cmd_help(char *args)
 {
     (void) args;
@@ -809,6 +826,8 @@ static void cmd_help(char *args)
          "panel follows; 'follow default' returns to the compiled-in "
          "channel. Installing a plugin is following a different "
          "manifest - see the store.\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"proof <url|-> <digits> [rgb]  the setup's screen proof: "
+         "a QR code, the digits and a this-way-up arrow, until a touch or 10 minutes\"}");
     emit("{\"t\":\"help\",\"cmd\":\"restart            reboot\"}");
     char keys[NFIELDS * 12] = "";
     for (size_t i = 0; i < NFIELDS; i++) {
@@ -825,7 +844,7 @@ static const struct {
 } COMMANDS[] = {
     {"setup", cmd_setup},   {"id", cmd_id},         {"who", cmd_id},
     {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident},
-    {"follow", cmd_follow}, {"restart", cmd_restart}, {"help", cmd_help},
+    {"follow", cmd_follow}, {"restart", cmd_restart}, {"help", cmd_help}, {"proof", cmd_proof},
     {"?", cmd_help},
 };
 
@@ -882,6 +901,14 @@ static int read_usb(uint8_t *ch)
 /* One per wire; the lock keeps two lines from dispatching at once. @req WEB-16 */
 static SemaphoreHandle_t s_dispatch_lock;
 
+static volatile bool s_typed_u0, s_typed_usj;
+
+void panel_setup_console_seen(bool *u0, bool *usj)
+{
+    *u0 = s_typed_u0;
+    *usj = s_typed_usj;
+}
+
 static void setup_task(void *arg)
 {
     int (*read_byte)(uint8_t *) = (int (*)(uint8_t *)) arg;
@@ -895,6 +922,9 @@ static void setup_task(void *arg)
         }
         if (ch == '\n') {
             line[len] = '\0';     /* a value keeps its trailing spaces (WEB-16) */
+            if (bfp_line_looks_typed(line)) {   /* @req HW-34: con.u0 / con.usj */
+                *(read_byte == read_uart ? &s_typed_u0 : &s_typed_usj) = true;
+            }
             xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
             dispatch(line);
             xSemaphoreGive(s_dispatch_lock);

@@ -253,6 +253,14 @@ esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *
     return ESP_OK;
 }
 
+/* @req HW-39. The next frame is a full refresh on either controller. */
+void epd_panel_full_next(esp_lcd_panel_handle_t p)
+{
+    epd_t *e = __containerof(p, epd_t, base);
+    e->seq.partials = -1;
+    e->ucs.partials = -1;
+}
+
 void epd_panel_on_done(esp_lcd_panel_handle_t p, epd_done_cb_t cb, void *ctx)
 {
     epd_t *e = __containerof(p, epd_t, base);

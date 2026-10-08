@@ -23,6 +23,7 @@
 
 #include "esp_adc/adc_oneshot.h"
 
+#include "board_fp.h"
 #include "logic.h"
 
 struct probe_board_s;
@@ -305,6 +306,10 @@ bool probe_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *out);
 const char *probe_pin_observe(int gpio, int *out_mv);
 const char *probe_pin_observe_ex(int gpio, int *out_mv,
                                  probe_pin_reading_t *out);
+/* The shared observer's primitives with this firmware's ADC owner, and its class letters as
+ * the words above. @req HW-34 */
+const bfp_hal_t *probe_pin_hal(void);
+const char *probe_pin_word(char cls);
 void probe_pins_observe_all(void);
 
 /* Characterise a pin rather than name it: how stiff the external network is
@@ -332,6 +337,10 @@ typedef struct {
     int  pull_cap_us;       /* 0 takes the built-in ceiling */
     int  only_gpio;         /* < 0 sweeps every pin the chip does not reserve */
     bool descending;        /* pin 48 down to 0 rather than 0 up to 48 */
+    /* @req HW-34. The fingerprint's sweep: no lines and no coupling phase; each pin's outcome
+     * goes here instead. */
+    void (*on_pin)(void *ctx, const bfp_decay_obs_t *obs);
+    void *ctx;
 } probe_decay_opts_t;
 
 void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts);
@@ -394,6 +403,12 @@ void probe_console_start(void (*on_ready)(void));
  * classic ESP32 builds by way of being irrelevant there (pl_pin_reserved()
  * never reserved 19/20 on that chip in the first place). */
 bool probe_console_uart0_input_seen(void);
+/* The same for a line on the native USB-Serial-JTAG; never relaxes 19/20. @req HW-34 */
+bool probe_console_usj_input_seen(void);
+/* One preformatted line to the current sink, past probe_emitf's 1024-byte buffer. */
+void probe_emit_line(const char *line);
+/* `fingerprint [silicon|pins|decay|i2c|all]`: one record v1 line. @req HW-34 */
+void probe_fingerprint(const char *what);
 
 /* Say where the run is and what it is waiting on, without changing either.
  *

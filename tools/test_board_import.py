@@ -67,6 +67,9 @@ COMPARED = ("panel.width", "panel.height", "panel.interface", "panel.controller"
 fails = []
 
 
+FP = ROOT / "probe/components/board_fp"   # logic.c shares the fingerprint core (HW-34)
+
+
 def check(ok, what):
     if not ok:
         fails.append(what)
@@ -90,7 +93,8 @@ def reserved_from_c():
         c, exe = Path(d) / "dump.c", Path(d) / "dump"
         c.write_text(src)
         cc = subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-o", str(exe), str(c),
-                             str(ROOT / "probe/main/logic.c"), "-I", str(ROOT / "probe/main")], capture_output=True, text=True)
+                             str(ROOT / "probe/main/logic.c"), str(FP / "bfp_core.c"), "-I", str(ROOT / "probe/main"),
+                             "-I", str(FP / "include")], capture_output=True, text=True)
         if cc.returncode:
             raise SystemExit(f"test_board_import: logic.c did not compile\n{cc.stderr[-2000:]}")
         return json.loads(subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout)

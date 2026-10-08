@@ -1,16 +1,16 @@
 {
   "plugin": 1,
   "id": "mqtt-link",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "title": "MQTT control link",
   "kind": "library",
   "component": "mqtt_link",
   "symbol": "mqtt_link_api",
-  "summary": "Carries the device's existing control channel over an MQTT broker, so a panel can be driven from somewhere that is not next to it; announces the panel on every connect and keeps a retained presence backed by a last will, so a server discovers it with no typing; and publishes what it has left on a timer so a leak on a board nobody is holding can be seen, and beside it how far the glass trails a drag.",
+  "summary": "Carries the device's existing control channel over an MQTT broker, so a panel can be driven from somewhere that is not next to it; announces the panel on every connect and keeps a retained presence backed by a last will, so a server discovers it with no typing; publishes the board's fingerprint retained and shows a setup's screen proof sent to it, and publishes what it has left on a timer so a leak on a board nobody is holding can be seen, and beside it how far the glass trails a drag.",
   "requires": [
     {
       "cap": "control",
-      "range": "^1.9"
+      "range": "^1.10"
     },
     {
       "cap": "tcp",

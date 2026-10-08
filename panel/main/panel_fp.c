@@ -1,0 +1,151 @@
+/* @req HW-37 @req HW-34
+ * The panel's fingerprint: once per boot, after every plugin started, silicon and the passive pin
+ * inventory on every pin nothing here uses. A pin the board configuration or a capability claims,
+ * or one any driver configured as an output, is O and is never pulled, read or redirected; the
+ * panel never runs decay or an I2C scan. Printed on the console, kept for a transport's retained
+ * disp/<id>/up/fingerprint (cap_control_fingerprint()). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "board_fp.h"
+#include "board_hold.h"
+#include "panel.h"
+
+static void own(uint64_t *m, int gpio)
+{
+    if (gpio >= 0 && gpio < 64) {
+        *m |= 1ULL << gpio;
+    }
+}
+
+uint64_t panel_lumip_owned(const panel_config_t *c)
+{
+    uint64_t m = 0;
+    if (!c) {
+        return m;
+    }
+    for (int i = 0; i < 8; i++) {
+        own(&m, c->sig[i]);
+    }
+    for (int i = 0; i < 16; i++) {
+        own(&m, c->data[i]);
+    }
+    for (int i = 0; i < 3; i++) {
+        own(&m, c->init_spi[i]);
+    }
+    own(&m, c->touch_sda);
+    own(&m, c->touch_scl);
+    own(&m, c->touch_rst);
+    for (const board_hold_t *h = BOARD_HOLDS; h->board; h++) {
+        if (!strcmp(h->board, c->id)) {
+            own(&m, h->gpio);
+        }
+    }
+    return m;
+}
+
+#ifdef ESP_PLATFORM
+#include "bfp_esp.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_private/esp_gpio_reserve.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+static const char *TAG = "fp";
+
+#if PANEL_SIM
+/* The bench reads no ADC: linking esp_adc runs a self-calibration QEMU's SAR never finishes. */
+static int sim_pull(void *ctx, int gpio, bool up, bool *moved)
+{
+    (void) ctx;
+    return bfp_esp_read_pull(gpio, up, moved);
+}
+static int sim_mv(void *ctx, int gpio)
+{
+    (void) ctx;
+    (void) gpio;
+    return -1;
+}
+static void sim_release(void *ctx, int gpio)
+{
+    (void) ctx;
+    bfp_esp_release(gpio);
+}
+static const bfp_hal_t SIM_HAL = {.read_pull = sim_pull, .read_mv = sim_mv, .release = sim_release};
+#define LUMIP_HAL() (&SIM_HAL)
+#define LUMIP_HAL_DONE()
+#else
+#define LUMIP_HAL() bfp_esp_hal()
+#define LUMIP_HAL_DONE() bfp_esp_hal_done()
+#endif
+static const char *volatile s_line;   /* the record, once collected; never freed */
+static uint64_t s_owned;
+
+const char *ctrl_fingerprint(void)
+{
+    return s_line;
+}
+
+static void lumip_task(void *arg)
+{
+    (void) arg;
+    bfp_record_t *r = malloc(sizeof(*r));
+    char *buf = malloc(BFP_RECORD_MAX + 1);
+    if (r && buf) {
+        bfp_esp_silicon(r, "panel");
+        panel_setup_console_seen(&r->con_u0, &r->con_usj);
+        /* Whatever a driver took as an output since boot is IDF-reserved: owned too. */
+        uint64_t owned = s_owned | bfp_claimed();
+        for (int g = 0; g < BFP_GPIO_LIMIT; g++) {
+            if (esp_gpio_is_reserved(1ULL << g)) {
+                owned |= 1ULL << g;
+            }
+        }
+        bfp_collect_pins(r, LUMIP_HAL(), owned, false);
+        LUMIP_HAL_DONE();
+        int len = bfp_format(r, buf, BFP_RECORD_MAX + 1);
+        char *keep = len > 0 ? heap_caps_malloc_prefer((size_t) len + 1, 2, MALLOC_CAP_SPIRAM,
+                                                       MALLOC_CAP_DEFAULT) : NULL;
+        if (keep) {
+            memcpy(keep, buf, (size_t) len + 1);
+            printf("%s\n", keep);
+            fflush(stdout);
+            s_line = keep;
+        } else {
+            ESP_LOGE(TAG, "fingerprint not reported: %s",
+                     len < 0 ? "over 1536 bytes, or chip, fw or flash size unread" : "no memory");
+        }
+    } else {
+        ESP_LOGE(TAG, "fingerprint not reported: no memory");
+    }
+    free(buf);
+    free(r);
+    vTaskDelete(NULL);
+}
+
+void panel_lumip_start(void)
+{
+    panel_proof_start();
+#if !PANEL_SIM
+    panel_config_t c;
+    panel_config_load(&c);   /* the fallback board when nothing is stored: what the panel drives */
+    s_owned = panel_lumip_owned(&c);
+#endif
+    /* Below the UI: ~55 ms a pin of busy-waiting must never hold up a frame. */
+    if (xTaskCreate(lumip_task, "fp", 4096, NULL, 1, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "fingerprint not reported: no task");
+    }
+}
+#else
+const char *ctrl_fingerprint(void)
+{
+    return NULL;
+}
+
+void panel_lumip_start(void)
+{
+    panel_proof_start();
+}
+#endif

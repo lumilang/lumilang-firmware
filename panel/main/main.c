@@ -769,8 +769,8 @@ void app_main(void)
     panel_mqtt_log_start(NULL, ui_ota_progress);
 
     panel_plug_req_publish();   /* and this board's plugin storage: @req PLG-77 */
-
     plug_start_all();
+    panel_lumip_start();   /* @req HW-37 @req HW-39 */
 
     /* 8192 -> 12288 (@req UI-15): a virtualised `each` container rebuilds
      * its realised window from inside LVGL's own scroll-event dispatch - a
