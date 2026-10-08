@@ -60,7 +60,7 @@ static const probe_board_t PROBE_BOARDS[] = {
         .in_use_n = 30,
     },
     {
-        .id = "esp32-2424s012", .name = "Sunton ESP32-2424S012 1.28\" round",
+        .id = "esp32-2424s012", .name = "Guition (Sunton) ESP32-2424S012 1.28\" round",
         .bus = BUS_SPI, .controller = "GC9A01",
         .width = 240, .height = 240,
         .width_mm = 32, .height_mm = 32, .diagonal_mm = 0,
