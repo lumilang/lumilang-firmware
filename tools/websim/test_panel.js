@@ -241,7 +241,7 @@ const berlin = timeGlobals(at, "Europe/Berlin");
 check(JSON.stringify(berlin) === JSON.stringify({ "g.time.year": 2026, "g.time.month": 10, "g.time.day": 6,
     "g.time.weekday": 2, "g.time.hour": 9, "g.time.minute": 41, "g.time.valid": 1 }), `timeGlobals() in a zone (${JSON.stringify(berlin)})`);
 check(timeGlobals(at, "Nowhere/Atlantis")["g.time.hour"] === at.getHours(), "an unknown zone is the browser's own");
-/* A board's display.color picks the renderer's format: the e-paper board's is LVGL's I1, black and white. */
+/* A board's display.color picks the renderer's format: the e-paper board's is its own frame (--color epd), black and white. */
 const et = fakeTransport();
 const epd = await startPanel({ module, transport: et, id: "epd", display: { w: 400, h: 300, dpi: 119, shape: "rect", color: "bwr" } });
 et.send("lumilang/doc", DOC);
@@ -250,6 +250,21 @@ const ef = await epd.frame(1000);
 const levels = ef && new Set(Buffer.from(ef.rgb).filter((_, i) => i % 4 !== 3));
 check(JSON.parse(et.take("announce")[0].text).display.color === "mono" && levels?.size === 2 && levels.has(0) && levels.has(255),
     `an e-paper board's panel announces mono and draws only black and white (${levels && [...levels].slice(0, 4)})`);
+/* UI-97: the e-paper board is white paper whatever a server's theme says, and reports the dark it ignored. */
+const paper = (f) => !!f && Buffer.from(f.rgb).filter((v, i) => i % 3 === 0 && v === 255).length * 2 > f.w * f.h;
+et.send("lumilang/theme", JSON.stringify({ seed: "#03a9f4", mode: "dark" }));
+const darkFrame = await epd.frame(33);   // null: nothing to redraw, the paper stayed
+check(paper(ef) && (darkFrame === null || paper(darkFrame)) && JSON.parse(et.take("lumilang/theme")[0]?.text ?? "{}").ignored === "dark",
+    "and is white paper, also under a dark theme, which it reports ignored");
+/* UI-96: a grey the document draws reaches the glass as ink or paper, cut where the board's frame packer cuts. */
+et.send("lumilang/doc", JSON.stringify({ lumilang: 1, id: "greys", root: { type: "row", id: "greys", width: "fill", height: "fill", children: [
+    { type: "box", id: "light", width: "fill", height: "fill", style: { background_color: "#b4b4b4" } },
+    { type: "box", id: "dark", width: "fill", height: "fill", style: { background_color: "#505050" } }] } }));
+const greyFrame = await epd.frame(1000);
+const greys = greyFrame && new Set(Buffer.from(greyFrame.rgb).filter((_, i) => i % 3 === 0));
+const half = greyFrame && Buffer.from(greyFrame.rgb)[3 * (50 * greyFrame.w + greyFrame.w - 20)];
+check(greys?.size === 2 && greys.has(0) && greys.has(255) && half === 0,
+    `a grey on an e-paper glass is ink or paper (${greys && [...greys].slice(0, 5)}, the dark half ${half})`);
 epd.close();
 
 let now = at;

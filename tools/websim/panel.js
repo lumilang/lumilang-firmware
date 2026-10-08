@@ -17,12 +17,12 @@ export function viewport(win = globalThis) {
 }
 
 /* The renderer's --color for a board's `display.color` (DEV-18's announce, lumilang-ha's board table):
- * RGB565 unless it names an e-paper class. @req WEB-17 */
+ * RGB565 unless it names an e-paper class; mono and bwr are the e-paper board's own frame (UI-96, UI-97). @req WEB-17 */
 export function colourFormat(color) {
-    return { mono: "i1", bwr: "i1", i1: "i1", grey: "l8", l8: "l8" }[color] ?? "rgb565";
+    return { mono: "epd", bwr: "epd", i1: "i1", grey: "l8", l8: "l8" }[color] ?? "rgb565";
 }
 /* ctrl_channel.c's color_name(): what a board drawing that format announces. */
-const COLOR_NAME = { rgb565: "rgb565", i1: "mono", l8: "other" };
+const COLOR_NAME = { rgb565: "rgb565", epd: "mono", i1: "mono", l8: "other" };
 
 function tagged(stdout, tag) {
     const out = [];
@@ -193,6 +193,8 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         const [x, y, dw, dh] = new Int32Array(memory.buffer, lumilang_fb_dirty(), 4);
         if (!dw) return null;
         const rgba = new Uint8ClampedArray(memory.buffer, lumilang_fb(), w * h * 4);
+        // The board packs its L8 frame at epd_frame.h's EPD_FRAME_MID, 128: a grey the document drew is ink or paper there too.
+        if (format === "epd") for (let i = 0; i < rgba.length; i += 4) rgba[i] = rgba[i + 1] = rgba[i + 2] = rgba[i] >= 128 ? 255 : 0;
         const image = typeof ImageData === "function" ? new ImageData(rgba, w, h) : null;
         return { w, h, rgba, image, dirty: [x, y, dw, dh],
             /* Where there is no ImageData (node), and for an embedder that wants RGB: a per-pixel copy. */
