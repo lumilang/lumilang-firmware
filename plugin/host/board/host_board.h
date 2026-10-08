@@ -27,6 +27,10 @@ int host_board_height(void);
 int  host_board_backlight_changes(void);
 bool host_board_backlight(void);
 
+/* @req UI-96. Under HOST_EPD=1, the pixels in the last frame that were
+ * neither black nor white (epd_frame_pack()'s count); 0 otherwise. */
+uint32_t host_board_epd_grey(void);
+
 /* The shape the panel is, which no framebuffer can say and no panel_config_t
  * carries. Same argument as tier 2's --shape: 466x466 is a round AMOLED or a
  * square one and only a person knows which. */

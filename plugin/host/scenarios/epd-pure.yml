@@ -1,0 +1,56 @@
+# The shipped set on a 1-bit e-paper board: home, the plugin list, settings.
+#
+# panel/test/test_epd_frame.py runs this under HOST_EPD=1 and holds every
+# picture to black and white:
+# @req UI-96
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     HOST_EPD=1 python3 plugin/host/harness.py os --scenario \
+#         plugin/host/scenarios/epd-pure.yml --out /tmp/epd-pure
+
+scenario: epd-pure
+title: The NM-EPD-420's screens hold only values a 1-bit panel can show
+
+panel:
+  size: 400x300   # boards/nm-epd-420.yml
+  shape: rect
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  join: true
+
+store:
+  catalogue:
+    - {id: remote, title: Remote, state: published}
+
+images:
+  - name: shipped   # PANEL_SET in .github/workflows/build.yml
+    set: [launcher, plugin-manager, calculator-wasm, clock-faces, mqtt-link, samsung-tv, lumilang-remote]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: home
+    do: shot
+    expect:
+      open: launcher
+      at_home: true
+
+  - name: plugins
+    do: tap
+    target: open_plugin-manager
+    expect:
+      open: plugin-manager
+
+  - name: settings
+    do: drag
+    x: 200
+    y: 2
+    dy: 150
+    expect:
+      present: [set_fps]

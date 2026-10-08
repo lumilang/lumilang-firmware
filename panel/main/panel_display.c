@@ -530,6 +530,8 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     flush_whole(d, a, px);
 }
 
+static uint8_t *s_epd_packed;   /* the 1 bpp frame epd_frame_pack() fills, in PSRAM after LVGL's L8 buffer */
+
 /* @req HW-23. The EPD flush path, not the LCD one above: cut_fits()/DMA-chunk
  * math exists for an i80/PSRAM alignment problem (HW-15) this SPI,
  * single-buffer display does not have. LVGL runs LV_DISPLAY_RENDER_MODE_FULL
@@ -539,7 +541,11 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 static void flush_epd(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     lat_flush_begin(d);   /* @req UI-90 */
-    flush_whole(d, a, epd_frame_pixels(px));
+    uint32_t grey = epd_frame_pack(px, lv_area_get_width(a), lv_area_get_height(a), s_epd_packed);
+    if (grey) {   /* @req UI-96 */
+        ESP_LOGW(TAG, "epd: %u pixels neither black nor white, packed at %d", (unsigned) grey, EPD_FRAME_MID);
+    }
+    flush_whole(d, a, s_epd_packed);
 }
 
 /* @req HW-15
@@ -1394,22 +1400,17 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
      * silent one. */
     void *b1 = NULL, *b2 = NULL;
     if (s_is_epd) {
-        /* @req HW-23. The DMA/PSRAM sizing below is an i80 alignment problem
-         * (HW-15) this SPI panel lacks. One whole-frame buffer, PSRAM first:
-         * 800x480 is 48 KB, about all the internal heap there is, and
-         * epd_panel.c bounces it to the wire 1 KB at a time. FULL mode: one
-         * flush per redraw, whole screen; epd_panel.c picks a partial or a
-         * full refresh per frame. */
+        /* @req HW-23 @req UI-96. No i80 alignment to keep (HW-15). In PSRAM: the
+         * whole-frame L8 buffer LVGL draws in FULL mode, and the 1 bpp frame
+         * epd_panel.c bounces to the wire 1 KB at a time. */
         size_t buf_bytes = epd_frame_bytes(c->width, c->height);
-        b1 = heap_caps_aligned_alloc(4, buf_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        size_t packed = epd_frame_packed_bytes(c->width, c->height);
+        b1 = heap_caps_aligned_alloc(4, buf_bytes + packed, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (!b1) {
-            b1 = heap_caps_aligned_alloc(4, buf_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        }
-        if (!b1) {
-            ESP_LOGE(TAG, "no RAM for the epaper draw buffer (%u bytes, %u free internal)", (unsigned) buf_bytes,
-                     (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+            ESP_LOGE(TAG, "no PSRAM for the epaper frames (%u bytes)", (unsigned) (buf_bytes + packed));
             return ESP_ERR_NO_MEM;
         }
+        s_epd_packed = (uint8_t *) b1 + buf_bytes;
         epd_frame_attach(s_lv_disp, b1, buf_bytes);
     } else {
         esp_err_t lerr = alloc_lcd_buffers(c, span, &b1, &b2);

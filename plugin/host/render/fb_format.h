@@ -8,14 +8,14 @@
 
 #include "lvgl.h"
 
-/* "rgb565" (or NULL): every LCD board. "i1": the e-paper board (LVGL's luminance
- * threshold, no dithering). "l8": LVGL's 8-bit grey, for a grey class no board
- * drives yet. A 32-bit picture is the separate `--depth 32` debug build. */
+/* "rgb565" (or NULL): every LCD board. "i1": LVGL's own luminance threshold, no
+ * dithering. "l8": LVGL's 8-bit grey; "epd" is the e-paper board's L8 frame
+ * (epd_frame.h). A 32-bit picture is the separate `--depth 32` debug build. */
 static inline int fb_format_from(const char *s, lv_color_format_t *out)
 {
     if (!s || !strcmp(s, "rgb565")) *out = LV_COLOR_FORMAT_NATIVE;
     else if (!strcmp(s, "i1")) *out = LV_COLOR_FORMAT_I1;
-    else if (!strcmp(s, "l8")) *out = LV_COLOR_FORMAT_L8;
+    else if (!strcmp(s, "l8") || !strcmp(s, "epd")) *out = LV_COLOR_FORMAT_L8;
     else return 0;
     return 1;
 }

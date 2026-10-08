@@ -1,6 +1,6 @@
-/* What the nm-epd-420 and trmnl-og-75 flushes put on the wire, rendered by real LVGL into a buffer sized and read
+/* What the nm-epd-420 and trmnl-og-75 flushes put on the wire, rendered by real LVGL into a buffer sized and packed
  * through panel/main/epd_frame.h exactly as panel_display.c's flush_epd() does, then sent through
- * panel/main/epd_ssd1683.h's or epd_uc8179.h's command stream as epd_panel.c sends it. @req HW-23 */
+ * panel/main/epd_ssd1683.h's or epd_uc8179.h's command stream as epd_panel.c sends it. @req HW-23 @req UI-96 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +16,7 @@
 static uint8_t wire[STRIDE * H];
 static lv_area_t sent;
 static int flushes;
+static uint32_t greys;
 static int failures;
 
 /* The SSD1683 command stream, as epd_panel.c's send() would put it on the SPI bus. */
@@ -54,7 +55,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     sent = *a;
     flushes++;
-    memcpy(wire, epd_frame_pixels(px), (size_t) lv_area_get_width(a) / 8 * (size_t) lv_area_get_height(a));
+    greys = epd_frame_pack(px, lv_area_get_width(a), lv_area_get_height(a), wire);
     lv_display_flush_ready(d);
 }
 
@@ -87,8 +88,7 @@ static void check_stream(const uint8_t *frame)
     expect(has(0x44, 2, (const uint8_t[]) {0x00, W / 8 - 1}), "the RAM window spans 400 columns, 50 bytes");
     expect(has(0x45, 4, (const uint8_t[]) {0x00, 0x00, (H - 1) & 0xff, (H - 1) >> 8}), "the RAM window spans 300 rows");
     int bw = find(0x24, 0);
-    expect(bw >= 0 && log_[bw].px == frame && log_[bw].n == STRIDE * H,
-           "RAM 0x24 gets the LVGL frame itself: 15000 bytes, palette skipped");
+    expect(bw >= 0 && log_[bw].px == frame && log_[bw].n == STRIDE * H, "RAM 0x24 gets the packed frame: 15000 bytes");
     expect(bw > 0 && log_[bw - 1].cmd == 0x4f && log_[bw - 2].cmd == 0x4e, "each RAM write starts at the origin");
     expect(has(0x21, 2, (const uint8_t[]) {0x40, 0x00}), "a full refresh bypasses the old-image RAM: no red plane");
     expect(has(0x22, 1, (const uint8_t[]) {0xf7}) && log_[logged - 1].cmd == 0x20,
@@ -174,7 +174,7 @@ static void uflush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     uflushes++;
     expect(a->x1 == 0 && a->y1 == 0 && a->x2 == UW - 1 && a->y2 == UH - 1, "the 800x480 flush is the whole screen");
-    memcpy(uwire, epd_frame_pixels(px), sizeof uwire);
+    expect(!epd_frame_pack(px, UW, UH, uwire), "the 800x480 frame is black and white");
     lv_display_flush_ready(d);
 }
 
@@ -215,7 +215,7 @@ static void uc_full(epd_uc8179_t *e, const uint8_t *first)
            "a full refresh uses the sensed temperature, set before PON senses it");
     expect(pon >= 0 && uat(EPD_UC_WAIT) == pon + 1 && d1 > pon, "PON, then wait for BUSY_N, then data");
     expect(plane_is(d1, first, 0, USTRIDE - 1, 0, UH - 1) && plane_is(d2, first, 0, USTRIDE - 1, 0, UH - 1),
-           "OLD and NEW each get the LVGL frame: 48000 bytes, palette skipped");
+           "OLD and NEW each get the packed frame: 48000 bytes");
     expect(uat(UC_PTIN) < 0 && ulog[ulogged - 1].cmd == UC_DRF, "no partial window; DRF is the last command");
     uclear();
     epd_uc8179_rest(e);
@@ -267,7 +267,8 @@ static void check_uc8179(void)
     static uint8_t first[USTRIDE * UH], second[USTRIDE * UH];
     lv_display_t *d = lv_display_create(UW, UH);
     size_t bytes = epd_frame_bytes(UW, UH);
-    expect(bytes == sizeof uwire + 8, "the 800x480 draw buffer is 48000 bytes behind I1's 8-byte palette");
+    expect(bytes == UW * UH && epd_frame_packed_bytes(UW, UH) == sizeof uwire,
+           "the 800x480 frame: 384000 bytes of L8 drawn, 48000 packed");
     uint8_t *buf = aligned_alloc(4, (bytes + 3) & ~(size_t) 3);
     epd_frame_attach(d, buf, bytes);
     lv_display_set_flush_cb(d, uflush);
@@ -300,11 +301,72 @@ static void check_uc8179(void)
     free(buf);
 }
 
+/* The pack itself: 0 and 255 exactly, anything else counted and put at EPD_FRAME_MID. */
+static void check_pack(void)
+{
+    uint8_t l8[2][16], out[2][2];
+    memset(l8, 255, sizeof l8);
+    l8[0][0] = 0;
+    l8[1][15] = 0;
+    expect(!epd_frame_pack(&l8[0][0], 16, 2, &out[0][0]) && out[0][0] == 0x7f && out[0][1] == 0xff && out[1][1] == 0xfe,
+           "0 and 255 pack exactly, MSB first, 1 = white");
+    l8[0][1] = 127;
+    l8[0][2] = 128;
+    expect(epd_frame_pack(&l8[0][0], 16, 2, &out[0][0]) == 2 && out[0][0] == 0x3f, "127 and 128 are counted, split at the mid");
+    uint8_t odd[1][16] = {{0, 0, 0, 0, 0, 0, 0, 0, 0}};
+    expect(!epd_frame_pack(&odd[0][0], 9, 1, &out[0][0]) && out[0][0] == 0x00 && out[0][1] == 0x7f,
+           "a ragged row ends in white padding");
+}
+
+static lv_obj_t *shape(lv_obj_t *scr, int x, int y, int r, lv_opa_t opa)
+{
+    lv_obj_t *o = lv_obj_create(scr);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_style_bg_color(o, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(o, opa, 0);
+    lv_obj_set_style_radius(o, r, 0);
+    lv_obj_set_style_border_width(o, r ? 2 : 0, 0);
+    lv_obj_set_style_border_color(o, lv_color_black(), 0);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, 60, 40);
+    return o;
+}
+
+/* What reaches the pack from LVGL: shape edges whole (antialiasing off, patches/lvgl/0009), while a 4 bpp glyph and a
+ * translucent fill still arrive grey - counted, so the host tier and the board's log can name them. */
+static void check_reductions(lv_display_t *d, lv_obj_t *scr)
+{
+    expect(!lv_display_get_antialiasing(d), "epd_frame_attach() turns antialiasing off");
+    lv_obj_t *round = shape(scr, 100, 100, 12, LV_OPA_COVER);
+    lv_refr_now(d);
+    expect(greys == 0, "a rounded, bordered box draws whole pixels");
+    lv_display_set_antialiasing(d, true);
+    lv_obj_invalidate(round);
+    lv_refr_now(d);
+    expect(greys > 0, "with antialiasing on, the same box has grey edges (the check can fail)");
+    lv_display_set_antialiasing(d, false);
+    lv_obj_invalidate(round);
+    lv_obj_t *veil = shape(scr, 200, 100, 0, LV_OPA_50);
+    lv_refr_now(d);
+    expect(greys == 60 * 40, "a 50 % fill is 2400 grey pixels, counted");
+    lv_obj_delete(veil);
+    lv_obj_t *text = lv_label_create(scr);
+    lv_label_set_text(text, "Clock");
+    lv_obj_set_pos(text, 200, 200);
+    lv_refr_now(d);
+    expect(greys > 0, "a 4 bpp glyph is grey at its edges, counted");
+    lv_obj_delete(text);
+    lv_obj_delete(round);
+    lv_refr_now(d);
+}
+
 int main(void)
 {
     lv_init();
+    check_pack();
     lv_display_t *d = lv_display_create(W, H);
     size_t bytes = epd_frame_bytes(W, H);
+    expect(bytes == W * H && epd_frame_packed_bytes(W, H) == sizeof wire, "the 400x300 frame: 120000 bytes of L8, 15000 packed");
     uint8_t *buf = aligned_alloc(4, (bytes + 3) & ~(size_t) 3);
     epd_frame_attach(d, buf, bytes);
     lv_display_set_flush_cb(d, flush);
@@ -322,6 +384,7 @@ int main(void)
     expect(flushes == 1, "one flush per redraw");
     expect(sent.x1 == 0 && sent.y1 == 0 && sent.x2 == W - 1 && sent.y2 == H - 1,
            "the flush covers the whole screen, every row");
+    expect(greys == 0, "the frame is black and white");
     expect(wire[0] == 0x00 && wire[1] == 0xff, "the first byte on the wire is the top-left 8 pixels");
     expect(wire[sizeof wire - 1] == 0x00, "the last byte on the wire is the bottom-right 8 pixels");
     size_t odd = 1;
@@ -329,9 +392,10 @@ int main(void)
         odd++;
     if (odd < sizeof wire - 1)
         printf("  byte %zu (row %zu) is %02x\n", odd, odd / STRIDE, wire[odd]);
-    expect(odd == sizeof wire - 1, "every other byte is white: no palette bytes, no shift");
+    expect(odd == sizeof wire - 1, "every other byte is white: no shift");
 
-    check_stream(epd_frame_pixels(buf));
+    check_stream(wire);
+    check_reductions(d, scr);
     check_uc8179();
     free(buf);
     printf("%s\n", failures ? "FAIL" : "ok    test_epd_frame");

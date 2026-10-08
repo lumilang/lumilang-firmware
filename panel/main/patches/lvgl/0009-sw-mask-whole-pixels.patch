@@ -1,0 +1,130 @@
+lvgl 9.6: with a display's antialiasing off, a shape mask's edge covers a pixel wholly or not at all
+
+lv_display_set_antialiasing(d, false) reached only image transforms in 9.6: rounded corners, borders, arcs and
+skewed lines still wrote partial coverage, a grey a 1-bit panel cannot show. lv_draw_sw_mask_apply() now reads
+the refreshing display's flag and the radius and line masks cut each edge pixel's coverage at LV_OPA_50; an
+object's own opacity is untouched. Antialiasing on draws as before. Not reported upstream (display-fleet UI-96).
+
+--- a/src/draw/sw/lv_draw_sw_mask.c
++++ b/src/draw/sw/lv_draw_sw_mask.c
+@@ -11,6 +11,8 @@
+ #if LV_DRAW_SW_COMPLEX
+ #include "../../core/lv_global.h"
+ #include "../../osal/lv_os_private.h"
++#include "../../core/lv_refr_private.h"
++#include "../../display/lv_display_private.h"
+ 
+ /*********************
+  *      DEFINES
+@@ -63,6 +65,12 @@
+ static lv_opa_t * get_next_line(lv_draw_sw_mask_radius_circle_dsc_t * c, int32_t y, int32_t * len,
+                                 int32_t * x_start);
+ static inline lv_opa_t /* LV_ATTRIBUTE_FAST_MEM */ mask_mix(lv_opa_t mask_act, lv_opa_t mask_new);
++/*Set while the refreshing display has antialiasing off: a shape's edge then covers a pixel wholly or not at all*/
++static bool whole_px;
++static inline lv_opa_t edge(lv_opa_t cover)
++{
++    return whole_px ? (cover >= LV_OPA_50 ? LV_OPA_COVER : LV_OPA_TRANSP) : cover;
++}
+ 
+ /**********************
+  *  STATIC VARIABLES
+@@ -92,6 +100,8 @@
+ {
+     bool changed = false;
+     lv_draw_sw_mask_common_dsc_t * dsc;
++    lv_display_t * disp = lv_refr_get_disp_refreshing();
++    whole_px = disp && !disp->antialiasing;
+ 
+     uint32_t i;
+     for(i = 0; masks[i]; i++) {
+@@ -477,7 +487,7 @@
+         if(k >= 0 && k < len) {
+             m = 255 - (((255 - xef) * (255 - px_h)) >> 9);
+             if(p->inv) m = 255 - m;
+-            mask_buf[k] = mask_mix(mask_buf[k], m);
++            mask_buf[k] = mask_mix(mask_buf[k], edge(m));
+         }
+         k++;
+     }
+@@ -486,7 +496,7 @@
+         if(k >= 0 && k < len) {
+             m = px_h - (p->spx >> 1);
+             if(p->inv) m = 255 - m;
+-            mask_buf[k] = mask_mix(mask_buf[k], m);
++            mask_buf[k] = mask_mix(mask_buf[k], edge(m));
+         }
+         px_h -= p->spx;
+         k++;
+@@ -498,7 +508,7 @@
+         m = (x_inters * px_h) >> 9;
+         if(p->yx_steep < 0) m = 255 - m;
+         if(p->inv) m = 255 - m;
+-        mask_buf[k] = mask_mix(mask_buf[k], m);
++        mask_buf[k] = mask_mix(mask_buf[k], edge(m));
+     }
+ 
+     if(p->inv) {
+@@ -578,7 +588,7 @@
+         if(k >= 0 && k < len) {
+             m = (xsf + xef) >> 1;
+             if(p->inv) m = 255 - m;
+-            mask_buf[k] = mask_mix(mask_buf[k], m);
++            mask_buf[k] = mask_mix(mask_buf[k], edge(m));
+         }
+         k++;
+ 
+@@ -604,7 +614,7 @@
+             if(k >= 0 && k < len) {
+                 m = (y_inters * xsf) >> 9;
+                 if(p->inv) m = 255 - m;
+-                mask_buf[k] = mask_mix(mask_buf[k], m);
++                mask_buf[k] = mask_mix(mask_buf[k], edge(m));
+             }
+             k--;
+ 
+@@ -613,7 +623,7 @@
+             if(k >= 0 && k < len) {
+                 m = 255 - (((255 - y_inters) * x_inters) >> 9);
+                 if(p->inv) m = 255 - m;
+-                mask_buf[k] = mask_mix(mask_buf[k], m);
++                mask_buf[k] = mask_mix(mask_buf[k], edge(m));
+             }
+ 
+             k += 2;
+@@ -636,7 +646,7 @@
+             if(k >= 0 && k < len) {
+                 m = 255 - ((y_inters * (255 - xsf)) >> 9);
+                 if(p->inv) m = 255 - m;
+-                mask_buf[k] = mask_mix(mask_buf[k], m);
++                mask_buf[k] = mask_mix(mask_buf[k], edge(m));
+             }
+ 
+             k++;
+@@ -645,7 +655,7 @@
+             if(k >= 0 && k < len) {
+                 m = ((255 - y_inters) * x_inters) >> 9;
+                 if(p->inv) m = 255 - m;
+-                mask_buf[k] = mask_mix(mask_buf[k], m);
++                mask_buf[k] = mask_mix(mask_buf[k], edge(m));
+             }
+             k++;
+ 
+@@ -880,7 +890,7 @@
+ 
+     if(outer == false) {
+         for(i = 0; i < aa_len; i++) {
+-            lv_opa_t opa = aa_opa[aa_len - i - 1];
++            lv_opa_t opa = edge(aa_opa[aa_len - i - 1]);
+             if(cir_x_right + i >= 0 && cir_x_right + i < len) {
+                 mask_buf[cir_x_right + i] = mask_mix(opa, mask_buf[cir_x_right + i]);
+             }
+@@ -899,7 +909,7 @@
+     }
+     else {
+         for(i = 0; i < aa_len; i++) {
+-            lv_opa_t opa = 255 - (aa_opa[aa_len - 1 - i]);
++            lv_opa_t opa = 255 - edge(aa_opa[aa_len - 1 - i]);
+             if(cir_x_right + i >= 0 && cir_x_right + i < len) {
+                 mask_buf[cir_x_right + i] = mask_mix(opa, mask_buf[cir_x_right + i]);
+             }

@@ -37,6 +37,7 @@
 #include "ctrl_channel.h"
 #include "lumilang.h"
 #include "host_board.h"
+#include "epd_frame.h"
 #include "fb_format.h"
 #include "panel.h"
 
@@ -64,11 +65,36 @@ static char          s_shape[8] = "rect";
  * and provable here; panel_display.c's own bus and DMA path is not, and nothing
  * here claims otherwise. */
 static bool          s_swap_xy;
+/* @req UI-96. HOST_EPD=1 (harness.py os --epd): a 1-bit e-paper board, drawn
+ * through panel_display.c's own epd_frame.h. */
+static bool          s_epd;
+static uint8_t      *s_packed;
+static uint32_t      s_epd_grey;
 
 /* host_render.c's conversion (fb_format.h): an OS screenshot and a plugin screenshot are the same picture. */
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
     fb_flush(LV_COLOR_FORMAT_NATIVE, area, px, s_rgb, s_w, 3);
+    s_flushes++;
+    lv_display_flush_ready(disp);
+}
+
+/* The picture is the packed frame the controller would get, a pixel that was
+ * neither black nor white painted red where it landed. */
+static void flush_epd(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
+{
+    s_epd_grey = epd_frame_pack(px, s_w, s_h, s_packed);
+    size_t stride = lv_draw_buf_width_to_stride((uint32_t) s_w, LV_COLOR_FORMAT_L8), row = (size_t) (s_w + 7) / 8;
+    for (int y = 0; y < s_h; y++) {
+        for (int x = 0; x < s_w; x++) {
+            uint8_t v = px[y * stride + x], *o = s_rgb + ((size_t) y * s_w + x) * 3;
+            uint8_t ink = (s_packed[y * row + x / 8] >> (7 - x % 8) & 1) * 0xff;
+            bool grey = v != 0 && v != 255;
+            o[0] = grey ? 0xff : ink;
+            o[1] = o[2] = grey ? 0 : ink;
+        }
+    }
+    (void) area;
     s_flushes++;
     lv_display_flush_ready(disp);
 }
@@ -94,27 +120,35 @@ static esp_err_t bring_up_doc(int w, int h)
     if (w < 32 || h < 32) {
         return ESP_ERR_INVALID_ARG;
     }
-    free(s_rgb);
-    free(s_draw);
-    s_w = w;
-    s_h = h;
-    s_rgb = calloc((size_t) w * h, 3);
-    s_draw = malloc((size_t) w * h * 2);
-    if (!s_rgb || !s_draw) {
-        return ESP_ERR_NO_MEM;
-    }
-
     /* lv_init() lives here because it lives in panel_display.c on the device:
      * on the hardware path main.c never calls it, the display driver does.
      * Moving it would be a change to the OS's boot order, which is the thing
-     * this tier exists to run unchanged. */
+     * this tier exists to run unchanged. Before the sizes: a stride is 0 until then. */
     lv_init();
     lv_tick_set_cb(tick_cb);
 
+    free(s_rgb);
+    free(s_draw);
+    free(s_packed);
+    s_w = w;
+    s_h = h;
+    const char *epd = getenv("HOST_EPD");
+    s_epd = epd && !strcmp(epd, "1");
+    size_t draw = s_epd ? epd_frame_bytes(w, h) : (size_t) w * h * 2;
+    s_rgb = calloc((size_t) w * h, 3);
+    s_draw = malloc(draw);
+    s_packed = s_epd ? malloc(epd_frame_packed_bytes(w, h)) : NULL;
+    if (!s_rgb || !s_draw || (s_epd && !s_packed)) {
+        return ESP_ERR_NO_MEM;
+    }
+
     s_disp = lv_display_create(w, h);
-    lv_display_set_flush_cb(s_disp, flush_cb);
-    lv_display_set_buffers(s_disp, s_draw, NULL, (uint32_t) w * h * 2,
-                           LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_flush_cb(s_disp, s_epd ? flush_epd : flush_cb);
+    if (s_epd) {
+        epd_frame_attach(s_disp, s_draw, draw);
+    } else {
+        lv_display_set_buffers(s_disp, s_draw, NULL, (uint32_t) draw, LV_DISPLAY_RENDER_MODE_FULL);
+    }
     lv_display_set_default(s_disp);
     lumilang_set_shape(s_shape);
     return ESP_OK;
@@ -136,6 +170,9 @@ static esp_err_t densify(void)
 {
     if (s_density == 1) {
         return ESP_OK;
+    }
+    if (s_epd) {
+        return ESP_ERR_NOT_SUPPORTED;   /* s_packed and epd_frame_attach() are sized at 1x */
     }
     free(s_rgb);
     free(s_draw);
@@ -289,11 +326,11 @@ bool panel_orient_current(bool *swap_xy, bool *mirror_x, bool *mirror_y)
     return true;
 }
 
-/* A host window is never e-paper; the display class a render is held to
- * comes from LUMILANG_THEME_DISPLAY (lumilang_theme.c), not from the port. */
+/* Only under HOST_EPD=1; otherwise the display class comes from
+ * LUMILANG_THEME_DISPLAY (lumilang_theme.c), not from the port. */
 bool panel_display_is_epd(void)
 {
-    return false;
+    return s_epd;
 }
 
 void panel_display_backlight(bool on)
@@ -310,6 +347,7 @@ const uint8_t *host_board_rgb(void)     { return s_rgb; }
 int host_board_width(void)              { return s_w; }
 int host_board_height(void)             { return s_h; }
 int host_board_backlight_changes(void)  { return s_bl_changes; }
+uint32_t host_board_epd_grey(void)      { return s_epd_grey; }
 bool host_board_backlight(void)         { return s_backlight; }
 
 void host_board_set_shape(const char *shape)

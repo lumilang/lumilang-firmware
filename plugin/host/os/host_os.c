@@ -413,7 +413,7 @@ int main(int argc, char **argv)
            "\"tasks\":%d,\"max_nodes\":%d,\"fit_nodes\":%d,"
            "\"lv_used_pct\":%d,\"lv_free_biggest\":%u,"
            "\"lv_total\":%u,\"portal\":%s,\"ap_ssid\":\"%s\","
-           "\"sta_ssid\":\"%s\",\"screen\":\"%s\"}\n",
+           "\"sta_ssid\":\"%s\",\"screen\":\"%s\",\"epd_grey\":%u}\n",
            frames, (long long) (esp_timer_get_time() / 1000),
            host_board_backlight() ? "true" : "false",
            host_board_backlight_changes(), g_plug_set_id,
@@ -425,7 +425,7 @@ int main(int argc, char **argv)
            (int) mon.used_pct,
            (unsigned) mon.free_biggest_size, (unsigned) mon.total_size,
            fake_httpd_running() ? "true" : "false", fake_wifi_ap_ssid(),
-           fake_wifi_sta_ssid(), screen ? screen : "");
+           fake_wifi_sta_ssid(), screen ? screen : "", (unsigned) host_board_epd_grey());
     fflush(stdout);
 
     if (want_tree) {

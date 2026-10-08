@@ -34,6 +34,7 @@
 #include "hostplug.h"
 #include "png_write.h"
 #include "fb_format.h"
+#include "epd_frame.h"
 #include "esp_timer.h"
 #if LUMILANG_DENSITY
 #include "hidpi/density_theme.h"
@@ -67,6 +68,7 @@ static int64_t s_tick_base_ms;
 
 /* The board's colour format (fb_format.h): RGB565 unless `--color` names another. */
 static lv_color_format_t s_cf = LV_COLOR_FORMAT_NATIVE;
+static bool s_epd;   /* --color epd: panel_display.c's e-paper frame (epd_frame.h), its L8 as --raw/--png. @req UI-96 */
 static int s_fb;   /* --fb: an RGBA panel */
 
 /* --fb's dirty rectangle: the union of what was flushed since lumilang_frame() cleared it. @req HA-1 */
@@ -230,11 +232,15 @@ static void display_open(int w, int h, int dpi)
 #else
     s_disp = lv_display_create(w, h);
 #endif
-    lv_display_set_color_format(s_disp, s_cf);   /* panel_display.c's call, after create */
     lv_display_set_flush_cb(s_disp, flush_cb);
-    lv_display_set_buffers(s_disp, s_buf, s_buf2, (uint32_t) buf_bytes,
-                           s_partial ? LV_DISPLAY_RENDER_MODE_PARTIAL
-                                     : LV_DISPLAY_RENDER_MODE_FULL);
+    if (s_epd) {
+        epd_frame_attach(s_disp, s_buf, buf_bytes);
+    } else {
+        lv_display_set_color_format(s_disp, s_cf);   /* panel_display.c's call, after create */
+        lv_display_set_buffers(s_disp, s_buf, s_buf2, (uint32_t) buf_bytes,
+                               s_partial ? LV_DISPLAY_RENDER_MODE_PARTIAL
+                                         : LV_DISPLAY_RENDER_MODE_FULL);
+    }
     lv_display_set_default(s_disp);
     ctx_display(s_disp);
     if (s_indev) lv_indev_set_display(s_indev, s_disp);
@@ -522,8 +528,9 @@ static void usage(void)
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
         "                            two 40-line bands, instead of this rig's\n"
         "                            default RENDER_MODE_FULL)\n"
-        "              [--color rgb565|i1|l8]  (the board's colour format, rgb565;\n"
-        "                            i1 is the e-paper board's, drawn FULL)\n"
+        "              [--color rgb565|i1|l8|epd]  (the board's colour format, rgb565;\n"
+        "                            i1 is LVGL's threshold; epd the e-paper board's L8\n"
+        "                            frame, antialiasing off, drawn FULL)\n"
         "              [--fb]  (an RGBA panel read through lumilang_fb() and\n"
         "                            lumilang_fb_dirty(), not --raw or --png)\n"
         "              [--board-loop]  (step the clock as panel/main/main.c's\n"
@@ -1800,10 +1807,11 @@ static int render_cli(int argc, char **argv)
         return 2;
     }
     if (!fb_format_from(o.color, &s_cf)) {
-        fprintf(stderr, "--color is rgb565, i1 or l8, not %s\n", o.color);
+        fprintf(stderr, "--color is rgb565, i1, l8 or epd, not %s\n", o.color);
         return 2;
     }
-    s_partial = o.partial && s_cf != LV_COLOR_FORMAT_I1;   /* the e-paper board draws FULL, one whole frame */
+    s_epd = o.color && !strcmp(o.color, "epd");
+    s_partial = o.partial && s_cf != LV_COLOR_FORMAT_I1 && !s_epd;   /* the e-paper board draws FULL, one whole frame */
     s_board_loop = o.board_loop;
     s_fb = o.fb;
     s_icons = lumilang_icons_ram;
