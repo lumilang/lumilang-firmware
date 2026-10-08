@@ -11,6 +11,8 @@ and the first step of each must stay within its bound, which the whole-area repa
            outlined triangle each move a point (126 k px before, about 40 k after).
   boxes    a plain box changes only from each moved edge to where it went (patches/lvgl/0004, and a `shapes` box the
            same): bars that grow, boxes that slide, rounded, bordered, outlined and graded (28,710 px before, 7,107).
+  rails    a slider fill from 1 % to 60 % wide, as a box and a `shapes` box: a width that changes the clamp on its
+           corner radius repaints the corners of the edge that held too.
   classes  a pick that only swaps paint a class the node always has also states is repainted in place (LUMIP_REPAINT):
            a chip in a hugging tile under a grid, whose pick rebuilt the grid (23,040 px before, 4,608); a pick that
            changes a corner, not paint, still rebuilds, and still draws.
@@ -52,6 +54,15 @@ BOXES = {"lumilang": 1, "id": "box_moved_edges",
                  {"type": "box", "class": "fade", "width": "80%", "height": GROW, "at": [50, 0],
                   "style": {"border_radius": "3mm"}},
                  {"type": "box", "class": "bar", "width": "40%", "height": "8%", "at": [50, AT]}]}]}}
+# A slider's fill narrower than its corners: their radius is clamped to half its width, so a resize reshapes the
+# corners on the edge that held too (HA's rail; a fill grown from 1 % kept square left corners on glass).
+RAIL = {"type": "box", "width": "60mm", "height": "9mm", "style": {"background_color": "surface_2", "border_radius": "2mm"},
+        "children": [{"type": "box", "class": "bar", "height": "fill", "width": GROW, "style": {"border_width": 0}}]}
+RAILS = {"lumilang": 1, "id": "rail_corners", "classes": BOXES["classes"],
+         "root": {"type": "col", "width": "fill", "height": "fill", "gap": "2mm", "children": [
+             RAIL, {"type": "shapes", "width": "60mm", "height": "9mm", "children": [
+                 {"type": "box", "class": "bar", "height": "100%", "width": GROW, "at": [0, 50],
+                  "style": {"border_width": 0}}]}]}}
 TONE = {"$": "tone", "gt": 0, "then": [{"$": "tone", "eq": 1, "then": "warm"}, {"$": "tone", "eq": 2, "then": "cold"}]}
 TILE = {"type": "row", "height": "hug", "gap": "1mm", "children": [
     {"type": "col", "class": ["chip", TONE], "children": [
@@ -70,6 +81,8 @@ TILES = {"tone": 2, "round": 0, "note": "Off"}
 CASES = [
     ("lines", LINES, [({"v": 30}, {"v": 31}, 4 * 106 * 320 // 3), ({"v": 30}, {"v": 70}, None), ({"v": 70}, {"v": 12}, None)]),
     ("boxes", BOXES, [({"v": 60}, {"v": 61}, 14000), ({"v": 30}, {"v": 70}, None), ({"v": 70}, {"v": 12}, None)]),
+    ("rails", RAILS, [({"v": v}, {"v": n}, None) for v, n in
+                      ((1, 33), (33, 1), (2, 5), (5, 2), (3, 60), (60, 3), (1, 2), (40, 41))]),
     ("classes", CLASSES, [(TILES, dict(TILES, tone=1), 8000), (dict(TILES, tone=1), TILES, 8000),
                           (TILES, dict(TILES, tone=0), 8000), (TILES, dict(TILES, round=1), None)]),
 ]
