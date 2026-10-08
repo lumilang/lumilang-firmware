@@ -4,6 +4,8 @@
   "license": "UNLICENSED",
   "description": "LumiLang consumes the LumiLang tools as packages, never by path: the docs site, CI and the tests import these names. npm ci --prefix lumilang-tools first (it pins their dependencies), then npm ci here.",
   "dependencies": {
+    "@lumilang/board-fingerprint": "file:lumilang-tools/packages/board-fingerprint",
+    "@lumilang/board-import": "file:lumilang-tools/packages/board-import",
     "@lumilang/format": "file:lumilang-tools/packages/lumilang-format",
     "@lumilang/lsp": "file:lumilang-tools/packages/lumilang-lsp",
     "@lumilang/scenes": "file:lumilang-tools/packages/lumilang-scenes",

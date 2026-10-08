@@ -241,6 +241,67 @@ def compiled_fallbacks():
     return out
 
 
+def check_board_physics(b):
+    """One board's stated physics against its own resolution. Returns the
+    fields the generated header must carry, or None for a board with no size
+    to check. Also the per-board check tools/test_board_import.py runs on an
+    imported board, which is in no header. @req HW-41"""
+    who = b["id"]
+    p = b.get("panel", {}) or {}
+    w, h = p.get("width"), p.get("height")
+    wm, hm, dm, shape = (p.get("width_mm"), p.get("height_mm"),
+                         p.get("diagonal_mm"), p.get("shape"))
+
+    # Shape is required, because nothing can derive it and because the
+    # cost of the wrong answer is not symmetric: a round panel silently
+    # treated as rectangular lays out into corners that are not there.
+    check(shape in SHAPES,
+          f"{who}: panel.shape is {shape!r}, and a board file has to say "
+          f"rect or round - nothing downstream can work it out")
+    if shape == "round":
+        check(w == h,
+              f"{who}: panel.shape is round and the resolution is {w}x{h} "
+              f"- a round panel's framebuffer is square")
+
+    if not (w and h):
+        return None
+
+    if (wm is None) != (hm is None):
+        check(False, f"{who}: panel states {'width_mm' if wm else 'height_mm'} "
+                     f"and not the other - one axis is not a size")
+    elif wm is not None:
+        dpi_x = w / (wm / 25.4)
+        dpi_y = h / (hm / 25.4)
+        mean = (dpi_x + dpi_y) / 2
+        check(abs(dpi_x - dpi_y) / mean <= AXIS_TOL,
+              f"{who}: {w}x{h} over {wm}x{hm} mm is {dpi_x:.0f} dpi across "
+              f"and {dpi_y:.0f} dpi down - one panel has one density, so "
+              f"one of those numbers is not this panel's")
+        check(DPI_MIN <= mean <= DPI_MAX,
+              f"{who}: {w}x{h} over {wm}x{hm} mm is {mean:.0f} dpi, which "
+              f"is outside {DPI_MIN}-{DPI_MAX} and is a units mistake "
+              f"rather than a panel")
+
+    if dm is not None:
+        dpi = dpi_of(w, h, dm)
+        check(DPI_MIN <= dpi <= DPI_MAX,
+              f"{who}: {w}x{h} over {dm} mm of diagonal is {dpi:.0f} dpi, "
+              f"which is outside {DPI_MIN}-{DPI_MAX} - an inch figure in a "
+              f"millimetre field reads exactly like this")
+        if wm is not None and hm is not None:
+            pair = (wm ** 2 + hm ** 2) ** 0.5
+            check(abs(pair - dm) / dm <= SAME_TOL,
+                  f"{who}: {wm}x{hm} mm has a diagonal of {pair:.1f} mm and "
+                  f"the file states {dm} - two statements of one size")
+        inch = b.get("diagonal_inch")
+        if isinstance(inch, (int, float)):
+            check(abs(inch * 25.4 - dm) / dm <= SAME_TOL,
+                  f"{who}: diagonal_inch {inch} is {inch * 25.4:.1f} mm and "
+                  f"panel.diagonal_mm is {dm} - the same fact twice, "
+                  f"disagreeing")
+    return {"width_mm": wm, "height_mm": hm, "diagonal_mm": dm, "shape": shape}
+
+
 def check_physics(text):
     gen = {**profiles(text), **profiles(text, "PROBE_ANSWER_KEY_BOARDS")}
     silent, n = [], 0
@@ -249,60 +310,11 @@ def check_physics(text):
         if not b or not b.get("id"):
             continue
         who = b["id"]
-        p = b.get("panel", {}) or {}
-        w, h = p.get("width"), p.get("height")
-        wm, hm, dm, shape = (p.get("width_mm"), p.get("height_mm"),
-                             p.get("diagonal_mm"), p.get("shape"))
         n += 1
-
-        # Shape is required, because nothing can derive it and because the
-        # cost of the wrong answer is not symmetric: a round panel silently
-        # treated as rectangular lays out into corners that are not there.
-        check(shape in SHAPES,
-              f"{who}: panel.shape is {shape!r}, and a board file has to say "
-              f"rect or round - nothing downstream can work it out")
-        if shape == "round":
-            check(w == h,
-                  f"{who}: panel.shape is round and the resolution is {w}x{h} "
-                  f"- a round panel's framebuffer is square")
-
-        if not (w and h):
+        st = check_board_physics(b)
+        if st is None:
             continue
-
-        if (wm is None) != (hm is None):
-            check(False, f"{who}: panel states {'width_mm' if wm else 'height_mm'} "
-                         f"and not the other - one axis is not a size")
-        elif wm is not None:
-            dpi_x = w / (wm / 25.4)
-            dpi_y = h / (hm / 25.4)
-            mean = (dpi_x + dpi_y) / 2
-            check(abs(dpi_x - dpi_y) / mean <= AXIS_TOL,
-                  f"{who}: {w}x{h} over {wm}x{hm} mm is {dpi_x:.0f} dpi across "
-                  f"and {dpi_y:.0f} dpi down - one panel has one density, so "
-                  f"one of those numbers is not this panel's")
-            check(DPI_MIN <= mean <= DPI_MAX,
-                  f"{who}: {w}x{h} over {wm}x{hm} mm is {mean:.0f} dpi, which "
-                  f"is outside {DPI_MIN}-{DPI_MAX} and is a units mistake "
-                  f"rather than a panel")
-
-        if dm is not None:
-            dpi = dpi_of(w, h, dm)
-            check(DPI_MIN <= dpi <= DPI_MAX,
-                  f"{who}: {w}x{h} over {dm} mm of diagonal is {dpi:.0f} dpi, "
-                  f"which is outside {DPI_MIN}-{DPI_MAX} - an inch figure in a "
-                  f"millimetre field reads exactly like this")
-            if wm is not None and hm is not None:
-                pair = (wm ** 2 + hm ** 2) ** 0.5
-                check(abs(pair - dm) / dm <= SAME_TOL,
-                      f"{who}: {wm}x{hm} mm has a diagonal of {pair:.1f} mm and "
-                      f"the file states {dm} - two statements of one size")
-            inch = b.get("diagonal_inch")
-            if isinstance(inch, (int, float)):
-                check(abs(inch * 25.4 - dm) / dm <= SAME_TOL,
-                      f"{who}: diagonal_inch {inch} is {inch * 25.4:.1f} mm and "
-                      f"panel.diagonal_mm is {dm} - the same fact twice, "
-                      f"disagreeing")
-
+        wm, hm, dm, shape = st["width_mm"], st["height_mm"], st["diagonal_mm"], st["shape"]
         if wm is None and dm is None:
             silent.append(who)
 
@@ -490,16 +502,20 @@ def check_answer_keys(text, rows):
 
 
 # @req HW-31. An ST7701 scans nothing without its init, so its board file has to name the bus.
+def check_init_bus(b):
+    p = b.get("panel") or {}
+    if p.get("interface") == "rgb" and str(p.get("controller", "")).upper().startswith("ST7701"):
+        spi = (p.get("pins") or {}).get("init_spi") or {}
+        check(all(isinstance(spi.get(k), int) for k in ("cs", "sck", "mosi")),
+              f"{b['id']}: an ST7701 board needs panel.pins.init_spi {{cs, sck, mosi}}")
+
+
 def check_board_buses(text, rows):
     check_touch_scanned()
     check_answer_keys(text, rows)
     check_rgb_nvs()
     for b in live_boards():
-        p = b.get("panel") or {}
-        if p.get("interface") == "rgb" and str(p.get("controller", "")).upper().startswith("ST7701"):
-            spi = (p.get("pins") or {}).get("init_spi") or {}
-            check(all(isinstance(spi.get(k), int) for k in ("cs", "sck", "mosi")),
-                  f"{b['id']}: an ST7701 board needs panel.pins.init_spi {{cs, sck, mosi}}")
+        check_init_bus(b)
 
 
 def main():
