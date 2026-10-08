@@ -1,0 +1,451 @@
+// @req WEB-25
+// @req WEB-26
+// The flashing page's identification, identify session, soft confirmation, screen proof and contribution against a
+// fake board and a fake service (probe/FINGERPRINT.md §7.2), run by tools/test_page.js. The library is
+// tools/testdata/bfp-library.json: four boards, one bench sample each.
+
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const {loadPage, fpSession, fpFinish, API} = require('./pageharness');
+
+const G = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48];
+const pins = cls => G.map((g, i) => g + '=' + cls[i] + ({H: '11', L: '00', F: '10'}[cls[i]] || '11')).join(' ');
+const RECORD = {v: 1, src: 'probe', fw: 'a2c4173', chip: 'ESP32-S3', rev: 2, cores: 2, pkg: 0, blk: 104, strap: null,
+                rst: null, flash: {mb: 16, mfr: '68', dev: '4018'}, psram: {mb: 8, mode: 'oct', vid: '0d', src: 'mr'},
+                con: {u0: true, usj: false}};
+const BOARD = {record: RECORD, pins: pins('HFFFAAXHLFFHHLLAFFHLHHXLFFHLF')};          // esp32-4848s040c's, one pin off
+const TWINS = {record: RECORD, pins: pins('HFHFFLXFFHHLLFFAFFHLXFFHHLFXL'),          // between dlc35010r and nm-epd-420
+               decay: '1=bmn 2=bmn 3=bun 4=sun 5=bmn 6=bmn', i2c: [{sda: 38, scl: 39, a: ['38']}]};
+const STRANGER = {record: RECORD, pins: pins('LLLLLLLLLLLLLLLLLLLLLLLLLLLLL')};      // like nothing in the library
+const MAC = 'C0:4E:30:00:8B:00', SSID = 'Workshop Net 7', PASS = 'not-a-real-pass-9Z';
+// What the real importer (lumilang-tools#75 at dab6474) returns for its m5stack-dial ESPHome fixture.
+const IMPORTED = JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata', 'import-m5dial.json'), 'utf8')).result;
+
+let check = null;
+const SCENARIOS = [];
+const scenario = (name, fn) => SCENARIOS.push([name, fn]);
+module.exports = async function fingerprintScenarios(t) {
+  check = t.check;
+  for (const [name, fn] of SCENARIOS) await t.scenario(name, fn);
+};
+
+const detected = (o = {}) => fpSession(Object.assign({fp: BOARD}, o));
+// What reached the service beyond the health check, which carries nothing.
+const sent = P => P.requests.filter(r => !r.url.endsWith('/v1/health'));
+const bodies = P => sent(P).map(r => r.method + ' ' + r.url.slice(API.length) + ' ' + (typeof r.body === 'string' ? r.body : '')).join('\n');
+const outcomes = P => sent(P).filter(r => r.url.endsWith('/outcome'));
+const inBox = (P, id) => P.$('fpBox').innerHTML.includes('id="' + id + '"');
+
+scenario('the first stage offers Pick and Identify, with only a one-line link beside Identify', async function fp0() {
+  const P = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
+  await P.ready;
+  await P.clock.advance(60);
+  const box = P.$('fpChoice').innerHTML;
+  check(P.requests.length === 1 && P.requests[0].method === 'GET' && P.requests[0].url === API + '/v1/health',
+        'the only request on load is the health check: ' + P.requests.map(r => r.method + ' ' + r.url));
+  check(box.includes('>Pick my board<') && box.includes('>Identify my board<'), 'both ways in: ' + box.slice(0, 200));
+  check(box.includes('<summary>What identification records →</summary>'), 'the one-line link');
+  const beside = box.split('id="fpIdentify"')[1].split('<details')[0];
+  check(beside.replace(new RegExp('<[^>]*>', 'g'), '').replace('>', '').trim() === 'Identify my board', 'and nothing else beside the button: ' + beside);
+  const how = box.split('<details')[1] || '';
+  check(['90 days', 'Delete this setup', 'experimental', 'no MAC'].every(w => how.includes(w)), 'the link says what, how long, how to delete');
+  check(!box.includes('checkbox'), 'no opt-in checkbox');
+  check(sent(P).length === 0, 'nothing else is sent before anything is chosen');
+});
+
+scenario('with no identify service set, the page offers Pick and local identification only', async function fp0b() {
+  const P = loadPage({probe: {mode: 'silent'}, env: {}});
+  await P.ready;
+  await P.clock.advance(60);
+  const box = P.$('fpChoice').innerHTML;
+  check(box.includes('id="fpPick"') && !box.includes('id="fpIdentify"') && box.includes('identified on this computer'),
+        'no Identify without a service: ' + box.slice(0, 240));
+  const Q = loadPage({probe: {mode: 'silent'}, env: {}, search: '?api=https://staging.example', service: fpSession.service()});
+  await Q.ready;
+  await Q.clock.advance(60);
+  check(Q.$('fpChoice').innerHTML.includes('id="fpIdentify"'), '?api= sets one for a test or staging');
+  const R = loadPage({probe: {mode: 'silent'}, env: {}, search: '?api=http://evil.example'});
+  await R.ready;
+  await R.clock.advance(60);
+  check(!R.$('fpChoice').innerHTML.includes('id="fpIdentify"'), 'but only https or http on localhost');
+});
+
+scenario('a busy service (429) is waited out by its Retry-After; identification goes on here meanwhile', async function fp9b() {
+  const P = await detected({identify: true, svc: fpSession.service({busy: 120})});
+  check(P.$('fpSvc').textContent.includes('try again in 120 s'), 'said once: ' + P.$('fpSvc').textContent);
+  check(P.$('fpBox').innerHTML.includes('This looks like'), 'identified here');
+  const n = sent(P).length;
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  await fpFinish(P);
+  check(sent(P).length === n, 'nothing is sent before Retry-After has passed: ' + bodies(P));
+});
+
+scenario('Pick my board: the whole setup completes and nothing reaches the service', async function fp1() {
+  const P = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
+  await P.ready;
+  await P.clock.advance(60);
+  P.click('fpPick');
+  P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
+  P.click('usePick');
+  await P.clock.advance(10);
+  const proof = await fpFinish(P);
+  check(proof[0] === 'proof' && proof[1] === '-' && /^\d\d$/.test(proof[2]), 'no URL, the page picks the digits: ' + proof.join(' '));
+  check(!P.$('fpProof').innerHTML.includes('Scan this code'), 'and asks for no scan');
+  P.$('fpDigits').value = proof[2];
+  P.click('fpDigitsGo');
+  await P.clock.advance(10);
+  check(P.$('fpProof').innerHTML.includes('screen works'), 'the digits are checked here');
+  check(P.$('fpContribute').innerHTML === '', 'no contribution: there is no record to add it to');
+  check(sent(P).length === 0, 'no request at all: ' + bodies(P));
+});
+
+scenario('a probe connected without choosing identifies locally, follows `next`, and sends nothing', async function fp1b() {
+  const P = await detected();
+  check(P.sim.sent.includes('fingerprint silicon') && P.sim.sent.includes('fingerprint pins'),
+        'silicon, then pins as `next` says: ' + P.sim.sent.join(' | '));
+  check(!P.sim.sent.includes('fingerprint decay') && !P.sim.sent.includes('run'), 'nothing after a confident match, not even the run');
+  const box = P.$('fpBox').innerHTML;
+  check(box.includes('This looks like Guition ESP32-4848S040') && box.includes('experimental'), 'the result: ' + box.slice(0, 200));
+  check(box.includes('0.05') && inBox(P, 'fpNot'), 'with the distances, and "It’s not this board" one tap away');
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  check(P.$('step3').dataset.state === 'active' && P.$('nextBox').innerHTML.includes('pick-esp32-4848s040c.json'),
+        '"Use" preselects the board as the picker does');
+  await fpFinish(P);
+  check(sent(P).length === 0, 'and no request at all: ' + bodies(P));
+});
+
+scenario('the record carries what the browser saw: usb from getInfo() and the ROM banner’s reset and strap', async function fp1c() {
+  const P = await detected({identify: true, rom: 'rst:0x15 (USB_UART_CHIP_RESET),boot:0x8 (SPI_FAST_FLASH_BOOT)'});
+  const rec = JSON.parse((sent(P)[0] || {}).body || '{}').record || {};
+  check(JSON.stringify(rec.usb) === '{"vid":6790,"pid":29987}', 'usb: ' + JSON.stringify(rec.usb));
+  check(rec.rst === 0x15 && rec.strap === 0x8, 'rst and strap from the ROM where the firmware had none: ' + rec.rst + ' ' + rec.strap);
+});
+
+scenario('a service unreachable at load: Pick and local identification only, nothing sent, and setup finishes', async function fp2() {
+  const P = await detected({identify: true, svc: null});
+  const choice = P.$('fpChoice').innerHTML;
+  check(!choice.includes('id="fpIdentify"') && choice.includes('cannot be reached right now'), 'no Identify: ' + choice.slice(0, 260));
+  check(P.$('fpBox').innerHTML.includes('This looks like'), 'identification runs on this computer');
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  const proof = await fpFinish(P);
+  P.$('fpDigits').value = proof[2];
+  P.click('fpDigitsGo');
+  await P.clock.advance(10);
+  check(P.$('fpProof').innerHTML.includes('screen works'), 'and the screen check still finishes');
+  check(P.$('fpDelete').hidden === true && sent(P).length === 0, 'there is no record, and nothing was sent');
+});
+
+scenario('the questions: at most three, each with Don’t know, an answer re-runs the match', async function fp3() {
+  const P = await detected({fp: TWINS, wait: 16000});
+  check(['silicon', 'pins', 'decay', 'i2c'].every(s => P.sim.sent.includes('fingerprint ' + s)),
+        'an ambiguous board gets decay, then i2c, as `next` says: ' + P.sim.sent.join(' | '));
+  const box = P.$('fpBox').innerHTML;
+  check(box.includes("It's one of these") && box.includes('What kind of screen is it?') && box.includes("Don't know") &&
+        box.includes('id="fpSkip"'), 'one of these, with the most telling question, Don’t know and Skip');
+  check(box.includes('id="fpA-0">E-paper'), 'e-paper is the first answer');
+  P.click('fpA-0');
+  await P.clock.advance(10);
+  check(P.$('fpBox').innerHTML.includes('This looks like NM-EPD-420'), 'the answer re-runs the match: ' + P.$('fpBox').innerHTML.slice(0, 160));
+  const P2 = await detected({fp: TWINS, wait: 16000});
+  let asked = 0;
+  while (P2.$('fpBox').innerHTML.includes('of at most 3') && asked < 5) {
+    P2.click('fpA-' + ((P2.$('fpBox').innerHTML.match(new RegExp('id="fpA-', 'g')) || []).length - 1));   // Don't know
+    await P2.clock.advance(10);
+    asked++;
+  }
+  check(asked > 0 && asked <= 3, 'answering Don’t know stops after at most three: ' + asked);
+});
+
+scenario('"We don’t know this board yet": questions over the corpus, then the probe', async function fp3b() {
+  const P = await detected({fp: STRANGER, wait: 40000, identify: true});
+  check(P.$('fpBox').innerHTML.includes("We don't know this board yet"), 'unknown: ' + P.$('fpBox').innerHTML.slice(0, 120));
+  check(P.$('fpBox').innerHTML.includes('of at most 3'), 'narrowed by a question first');
+  P.click('fpSkip');
+  await P.clock.advance(10);
+  check(inBox(P, 'fpNarrowRun') && !P.sim.sent.includes('run'), 'then the probe is offered');
+  P.click('fpNarrowRun');
+  await P.clock.advance(10);
+  check(P.sim.sent.includes('run'), 'and runs');
+});
+
+scenario('Identify: the session sends the record, the answers and the client, and nothing else', async function fp4() {
+  const P = await detected({identify: true});
+  const first = sent(P)[0] || {};
+  check(first.method === 'POST' && first.url === API + '/v1/identify', 'POST /v1/identify: ' + bodies(P));
+  const body = JSON.parse(first.body || '{}');
+  check(JSON.stringify(Object.keys(body).sort()) === '["answers","asked","client","record"]', 'its fields: ' + Object.keys(body));
+  check(!!(body.record || {}).pins && body.client.kind === 'page', 'the record and the client');
+  check(sent(P).every(r => r.credentials === 'omit'), 'no cookies or credentials on any request');
+  check(JSON.parse(P.store.get('df.identify'))[0].key === 'k1', 'the key is kept for deletion');
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  await fpFinish(P);
+  check(sent(P).filter(r => r.url === API + '/v1/identify').length === 1, 'one session per setup: ' + bodies(P));
+  check(P.$('fpDelete').hidden === false && P.$('fpDelete').textContent === "Delete this setup's record", 'the delete button from here on');
+});
+
+scenario('Identify: success links the fingerprint, then "scan to add" with the QR, or the digits at a lower score', async function fp4b() {
+  const P = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS});
+  const out = outcomes(P)[0] || {headers: {}, body: '{}'}, o = JSON.parse(out.body);
+  check(out.headers.authorization === 'Bearer k1', 'the outcome is posted with the session key');
+  check(JSON.stringify(o.confirmed) === '{"board":"esp32-4848s040c","variant":"same","how":"accepted"}' && o.success === true,
+        'the soft confirmation: ' + out.body);
+  const proof = P.sim.sent.find(l => l.indexOf('proof ') === 0) || '';
+  check(proof === 'proof HTTPS://API.TEST/S/0123456789ABCDEFGHJKMNPQRS 47 gbr', 'the proof line: ' + proof);
+  const shown = P.$('fpProof').innerHTML;
+  check(shown.includes('Scan this code with your phone to add this display to the database.'), 'the scan request, word for word');
+  check(['fpScanned', 'fpDigits', 'fpProofSkip', 'fpBlank'].every(w => shown.includes(w)), 'scan, digits, skip, or nothing shows');
+  P.$('fpDigits').value = '47';
+  P.click('fpDigitsGo');
+  await P.clock.advance(50);
+  const second = outcomes(P)[1] || {body: '{}'}, o2 = JSON.parse(second.body);
+  check(o2.proof === 'digits' && o2.digits === '47' && o2.success === true, 'typed digits go to the outcome as proof "digits": ' + second.body);
+});
+
+scenario('Contribute: last and optional; Send stays off until the licence is ticked; multipart with the photo', async function fp4e() {
+  const P = await fpSession.oneGo({identify: true, fp: BOARD});
+  P.click('fpScanned');
+  await P.clock.advance(10);
+  const box = P.$('fpContribute').innerHTML;
+  check(box.includes('Help others with this board (optional)') && box.includes('id="fpContribSkip"'), 'offered, with Skip');
+  check(box.includes('No personal data is in the photo or the text. The photo is only used to verify the settings and is deleted afterwards. The text is released under CC0 1.0.') && !box.includes('{'),
+        'the tick box in §5.7’s words, no operator: ' + box.slice(box.indexOf('fpLicence'), box.indexOf('fpLicence') + 260));
+  check(box.includes('<option value="Guition">'), 'maker suggestions from suggestLabels()');
+  check(P.$('fpContribGo').disabled === true, 'Send is off until ticked');
+  P.$('fpMaker').value = '  <b>sunton</b>\u0007 ';
+  P.$('fpModel').value = 'see https://evil.example';
+  P.$('fpShop').value = 'https://shop.example/item/4848';
+  P.$('fpPhoto').files = [new File([Buffer.from([0xff, 0xd8, 0xff, 0xe0])], 'pattern.jpg', {type: 'image/jpeg'})];
+  P.click('fpContribGo');
+  await P.clock.advance(10);
+  check(!sent(P).some(r => r.url.endsWith('/contribution')), 'unticked, nothing goes');
+  P.$('fpLicence').checked = true;
+  P.$('fpLicence').onchange();
+  check(P.$('fpContribGo').disabled === false, 'ticked, Send turns on');
+  P.click('fpContribGo');
+  await P.clock.advance(50);
+  const c = sent(P).find(r => r.url.endsWith('/contribution')) || {};
+  check(c.url === API + '/v1/identify/s1/contribution' && c.headers.authorization === 'Bearer k1' && c.body instanceof FormData,
+        'multipart to the session with its key: ' + c.url);
+  const meta = c.body instanceof FormData ? JSON.parse(c.body.get('meta')) : {};
+  check(JSON.stringify(meta) === '{"maker":"bsunton/b","shop_url":"https://shop.example/item/4848","licence":{"version":"' + P.win.BoardFingerprint.CONTRIBUTION_LICENCE_VERSION + '","accepted":true}}',
+        'meta is §5.4’s fields from buildContribution(): the normalised maker, a link-like model dropped, the licence: ' + JSON.stringify(meta));
+  check(c.body instanceof FormData && c.body.get('photo') && c.body.get('photo').name === 'pattern.jpg', 'and the photo');
+  check(P.$('fpContribute').innerHTML.includes('A person checks it'), 'said: moderated before anything is public');
+});
+
+scenario('Contribute refuses a shop link that is not https or carries credentials, and Skip sends nothing', async function fp4f() {
+  const P = await fpSession.oneGo({identify: true, fp: BOARD});
+  P.click('fpProofSkip');
+  await P.clock.advance(10);
+  check(P.$('fpProof').innerHTML.includes('Skipped'), 'the proof can be skipped');
+  P.$('fpLicence').checked = true;
+  P.$('fpLicence').onchange();
+  for (const bad of ['http://shop.example/x', 'https://me:pw@shop.example/x']) {
+    P.$('fpShop').value = bad;
+    P.click('fpContribGo');
+    await P.clock.advance(10);
+    check(!sent(P).some(r => r.url.endsWith('/contribution')) && P.$('fpContribMsg').textContent.includes('https://'), 'refused: ' + bad);
+  }
+  check(JSON.parse((outcomes(P)[1] || {body: '{}'}).body).proof === 'skipped', 'a skipped proof goes to the outcome as such');
+  P.click('fpContribSkip');
+  await P.clock.advance(10);
+  check(!sent(P).some(r => r.url.endsWith('/contribution')), 'skipping the contribution sends nothing');
+});
+
+scenario('Identify: no SSID, password, MAC or NVS byte is in any request', async function fp4c() {
+  const P = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS});
+  P.$('fpDigits').value = '47';
+  P.click('fpDigitsGo');
+  await P.clock.advance(50);
+  const all = bodies(P) + JSON.stringify(sent(P).map(r => r.headers));
+  for (const [what, v] of [['the SSID', SSID], ['the password', PASS], ['the MAC', MAC], ['the MAC without colons', MAC.split(':').join('')],
+                           ['the MAC in lower case', MAC.toLowerCase()], ['NVS', 'panelcfg'],
+                           ['the NVS image', P.nvs.subarray(0, 96).toString('base64')], ['the NVS image as hex', P.nvs.subarray(32, 64).toString('hex')]]) {
+    check(all.indexOf(v) < 0, what + ' is in no request');
+  }
+});
+
+scenario('a payload handed an SSID, a password, a MAC and NVS bytes sends none of them', async function fp5() {
+  const P = await detected({identify: true});
+  const p = P.win.BoardFingerprint.buildSetupPayload({client: {kind: 'page', version: 'x'},
+    record: Object.assign({}, RECORD, {pins: BOARD.pins}), ssid: SSID, password: PASS, mac: MAC, nvs: 'panelcfg',
+    outcome: {confirmed: {board: 'm5dial', how: 'picked'}, success: true, ssid: SSID, mac: MAC},
+    import: {format: 'esphome', importer: 'x', board: {wifi: {ssid: SSID, password: PASS}, mac: MAC, nvs: 'panelcfg',
+                                                       mqtt_broker: 'b', panel: {pins: {cs: 1}}}, unmapped: ['a'], warnings: []}});
+  const s = JSON.stringify(p.payload);
+  check([SSID, PASS, MAC, 'panelcfg', 'mqtt'].every(v => s.indexOf(v) < 0) && s.includes('"cs":1'), 'dropped, the pins kept: ' + s.slice(0, 200));
+});
+
+scenario('"Delete this setup’s record" deletes it by its key, says so, and nothing more is sent', async function fp6() {
+  const P = await detected({identify: true});
+  const n0 = sent(P).length;
+  P.click('fpDelete');
+  await P.clock.advance(10);
+  const dels = sent(P).slice(n0);
+  check(dels.length === 1 && dels[0].method === 'DELETE' && dels[0].url === API + '/v1/identify/s1' &&
+        dels[0].headers.authorization === 'Bearer k1', 'DELETE /v1/identify/s1 with its key: ' + bodies({requests: dels}));
+  check(P.$('banner').innerHTML.includes("Deleted this setup's record"), 'confirmed on screen: ' + P.$('banner').innerHTML);
+  check(JSON.parse(P.store.get('df.identify')).length === 0 && P.$('fpDelete').hidden === true, 'nothing left to delete');
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  const proof = await fpFinish(P);
+  check(proof[1] === '-' && sent(P).length === n0 + 1, 'no QR, and nothing more is sent: ' + bodies(P));
+  const Q = await detected({identify: true, svc: fpSession.service({deleteFails: true})});
+  Q.click('fpDelete');
+  await Q.clock.advance(10);
+  check(Q.$('banner').innerHTML.includes('could not be deleted now') && JSON.parse(Q.store.get('df.identify')).every(s => s.del),
+        'a delete the service refused is said, and kept to retry');
+  const R = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service(),
+                      seedStore: {'df.identify': JSON.parse(Q.store.get('df.identify'))}});
+  await R.ready;
+  await R.clock.advance(10);
+  check(sent(R).filter(r => r.method === 'DELETE').length === 1 && JSON.parse(R.store.get('df.identify')).length === 0,
+        'and retried when the page next opens');
+});
+
+scenario('a record deleted while its session is still starting is deleted when it arrives', async function fp6b() {
+  let release;
+  const slow = fpSession.service();
+  const svc = async (url, init) => {
+    if (init.method === 'POST' && url.endsWith('/v1/identify')) await new Promise(r => { release = r; });
+    return slow(url, init);
+  };
+  const P = await detected({identify: true, svc});
+  P.click('fpDelete');
+  release();
+  await P.clock.advance(10);
+  check(sent(P).some(r => r.method === 'DELETE' && r.url === API + '/v1/identify/s1') && JSON.parse(P.store.get('df.identify')).length === 0,
+        'deleted on arrival: ' + bodies(P));
+});
+
+// Run `choose` on an identify session, finish the setup, and return the outcome posted.
+async function outcomeAfter(choose, opts = {}) {
+  const P = await detected(Object.assign({identify: true}, opts));
+  await choose(P);
+  await fpFinish(P);
+  const out = outcomes(P)[0];
+  return {P, o: out ? JSON.parse(out.body) : {}};
+}
+const confirmed = o => JSON.stringify(o.confirmed || null);
+
+scenario('"It’s not this board": the next candidate is recorded as picked', async function fp7() {
+  const {o} = await outcomeAfter(async P => { P.click('fpNot'); P.click('fpAlt-0'); await P.clock.advance(10); });
+  check(confirmed(o) === '{"board":"nm-epd-420","variant":"same","how":"picked"}', 'picked: ' + confirmed(o));
+});
+
+scenario('"It’s not this board": a board from the full picker is recorded as picked', async function fp7b() {
+  const {o} = await outcomeAfter(async P => {
+    P.click('fpNot');
+    P.click('fpPicker');
+    P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'dlc35010r').click();
+    P.click('usePick');
+    await P.clock.advance(10);
+  });
+  check(confirmed(o) === '{"board":"dlc35010r","variant":"same","how":"picked"}', 'picked: ' + confirmed(o));
+});
+
+const PASTED = 'esphome:\n  name: kitchen\nwifi:\n  ssid: "' + SSID + '"\n  password: "' + PASS + '"\n';
+
+scenario('"It’s not this board": an import is sent as format, importer, scrubbed board and counts, never the text', async function fp7c() {
+  let seen = null;
+  const spy = {FORMATS: {esphome: {}}, importBoard: (text, opts) => { seen = opts; return IMPORTED; }};
+  const {P, o} = await outcomeAfter(async P => {
+    P.click('fpNot');
+    P.$('fpImpText').value = PASTED;
+    P.click('fpImpGo');
+    check(P.$('fpImpOut').innerHTML.includes('Imported GC9A01 240×240'), 'the importer’s board is read: ' + P.$('fpImpOut').innerHTML.slice(0, 120));
+    P.click('fpImpUse');
+    await P.clock.advance(10);
+    check(P.$('step3').dataset.state === 'active', 'and leads to flashing the panel');
+  }, {page: {modules: {BoardImport: spy}}});
+  check(seen && seen.chip === 'ESP32-S3' && seen.uartConsole === true, 'the device’s own chip and console go to the importer: ' + JSON.stringify(seen));
+  const im = o.import || {};
+  check((o.confirmed || {}).how === 'imported' && im.format === 'esphome' && im.importer === '@lumilang/board-import@0.1.0' &&
+        im.unmapped === 0 && im.warnings === 0, 'imported, with format, importer and counts: ' + JSON.stringify(im).slice(0, 160));
+  check(im.board && im.board.panel && im.board.panel.controller === 'GC9A01', 'and the board, through the builder’s scrub');
+  const line = P.sim.sent.find(l => l.indexOf('setup ') === 0) || '';
+  check(line.includes('ctrl=GC9A01 bus=spi w=240 h=240') && line.includes('sig=6,5,-1,7,4,8,9') && line.includes('tsda=11 tscl=12'),
+        'the imported pins and touch are what the panel is sent: ' + line);
+  check(['kitchen', SSID, PASS].every(v => !bodies(P).includes(v)), 'and the pasted text never leaves');
+});
+
+scenario('"It’s not this board": "none of these" runs the probe, and what it finds is recorded as picked', async function fp7d() {
+  const {P, o} = await outcomeAfter(async P => {
+    P.click('fpNot');
+    P.click('fpRun');
+    await P.clock.advance(10);
+    check(P.sim.sent.includes('run'), '"none of these" runs the probe');
+    await P.clock.advance(3000);
+    for (const v of ['bars', 'tl']) { P.press(v); await P.clock.advance(100); }
+    await P.clock.advance(2000);
+  });
+  check(confirmed(o) === '{"board":"dlc35010r","variant":null,"how":"picked"}', 'the probe found it (§5.5): ' + confirmed(o) + ' ' + sent(P).length);
+});
+
+scenario('"I can’t see anything" is a failure at the screen stage', async function fp8() {
+  const P = await detected({identify: true});
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  await fpFinish(P);
+  P.click('fpBlank');
+  await P.clock.advance(50);
+  const last = outcomes(P).slice(-1)[0];
+  const o = last ? JSON.parse(last.body) : {};
+  check(o.success === false && o.failed_stage === 'screen', 'success false at the screen: ' + (last && last.body));
+  check(P.$('banner').innerHTML.includes('did not come up'), 'and the page offers the way on');
+  check(P.$('fpContribute').innerHTML === '', 'no contribution after a failure');
+});
+
+scenario('a service that is down is said once and never stops the flow', async function fp9() {
+  const P = await detected({identify: true, svc: fpSession.service({down: 'later'})});
+  check(P.$('fpSvc').textContent.includes('could not be reached') && P.$('fpSvc').textContent.includes('nothing is recorded'),
+        'healthy at load, refused on identify: said once: ' + P.$('fpSvc').textContent);
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  const proof = await fpFinish(P);
+  check(proof[1] === '-' && /^\d\d$/.test(proof[2]), 'without the service the page picks the digits: ' + proof.join(' '));
+  P.$('fpDigits').value = proof[2];
+  P.click('fpDigitsGo');
+  await P.clock.advance(10);
+  check(P.$('fpProof').innerHTML.includes('screen works'), 'and the setup still finishes');
+  check((P.$('fpSvc').textContent.match(new RegExp('could not be reached', 'g')) || []).length === 1, 'the warning appears once');
+});
+
+scenario('a panel that cannot draw the check is asked about plainly', async function fp11() {
+  const P = await detected({page: {probe: {mode: 'boot-report', fp: BOARD, oldPanel: true}}});
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  await fpFinish(P);
+  check(P.$('fpProof').innerHTML.includes('cannot draw the screen check') && !P.$('fpProof').innerHTML.includes('fpDigits'),
+        'no digits are asked for that the panel never showed');
+  P.click('fpLooks');
+  await P.clock.advance(10);
+  check(P.$('fpProof').innerHTML.includes('screen works'), 'and "it looks right" finishes it');
+});
+
+scenario('a probe without the fingerprint command runs as before', async function fp10() {
+  const P = loadPage({probe: {mode: 'boot-report'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
+  await P.ready;
+  await P.clock.advance(2000);
+  await P.attach();
+  await P.clock.advance(3000);
+  check(P.sim.sent.includes('fingerprint silicon') && P.sim.sent.includes('run'), 'it asks, is refused, and runs: ' + P.sim.sent.join(' | '));
+  check(sent(P).length === 0, 'and nothing went to the service');
+});
+
+scenario('in German, the identification speaks German; en and de hold the same keys and placeholders', async function fp12() {
+  const P = await detected({page: {lang: 'de-DE'}});
+  const choice = P.$('fpChoice').innerHTML, box = P.$('fpBox').innerHTML;
+  check(choice.includes('Mein Board erkennen') && choice.includes('Was die Erkennung speichert →'), 'the first stage: ' + choice.slice(0, 160));
+  check(box.includes('Das sieht aus wie') && box.includes('Es ist nicht dieses Board'), 'the result: ' + box.slice(0, 160));
+  const en = JSON.parse(fs.readFileSync(path.join(__dirname, 'i18n', 'fingerprint.en.json'), 'utf8'));
+  const de = JSON.parse(fs.readFileSync(path.join(__dirname, 'i18n', 'fingerprint.de.json'), 'utf8'));
+  const ph = s => (s.match(new RegExp('\\{\\w+\\}', 'g')) || []).sort().join();
+  check(Object.keys(en).every(k => k in de) && Object.keys(de).every(k => k in en), 'en and de hold the same keys');
+  check(Object.keys(en).every(k => ph(en[k]) === ph(de[k] || '')), 'with the same placeholders');
+});

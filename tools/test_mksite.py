@@ -42,6 +42,7 @@ this is allowed to be the fast version that runs on every push.
 """
 import json
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -543,6 +544,24 @@ def test_dev_channel_gets_its_own_manifest():
         check("and offers it", '"devManifest": "install-dlc35010r-dev.json"' in page)
 
 
+def test_the_packages_are_inlined_unchanged():
+    """@req WEB-25: the page carries @lumilang/board-fingerprint and the importers byte for byte."""
+    import mksite
+    root = mksite.package_root("board-fingerprint")
+    script, version = mksite.module_script("BoardFingerprint")
+    check("the module script holds the package's index.js whole", (root / "index.js").read_text() in script, version)
+    out = Path(tempfile.mkdtemp())
+    try:
+        mksite.publish_importer.cache_clear()
+        mksite.publish_importer(out)
+        imp = mksite.package_root("board-import")
+        same = all((out / "board-import" / r).read_bytes() == (imp / r).read_bytes() for r in ("src/index.js", "src/formats/esphome.js"))
+        check("the importers are published beside the page unchanged", same)
+    finally:
+        shutil.rmtree(out)
+        mksite.publish_importer.cache_clear()
+
+
 def test_the_owner_install_keeps_nvs_and_names_one_chip():
     """install.html's per-board manifest: that board's chip only, as parts."""
     with tempfile.TemporaryDirectory() as t:
@@ -716,7 +735,8 @@ def main():
                test_a_missing_part_is_refused,
                test_two_chips_ota_images_are_refused,
                test_the_owner_install_keeps_nvs_and_names_one_chip,
-               test_the_board_file_setup_line_is_the_fallback):
+               test_the_board_file_setup_line_is_the_fallback,
+               test_the_packages_are_inlined_unchanged):
         print(f"{fn.__name__}:")
         fn()
     print()

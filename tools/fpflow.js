@@ -1,0 +1,568 @@
+// @req WEB-25
+// @req WEB-26
+// The flashing page's identification, questions, identify session, soft confirmation, screen proof and contribution
+// (probe/FINGERPRINT.md §0, §5, §7.2). Inlined into FLOW_JS at __FP_JS__; makeFingerprint(env) reaches everything
+// outside itself through env, so the page wires it and the harness drives it. The package and the importer arrive as
+// window.BoardFingerprint / window.BoardImport from module scripts, read lazily: a module loads after this script.
+// Pick my board sends nothing; Identify my board records the session. Matching always runs here as well.
+
+function makeFingerprint(env) {
+  const {$, esc} = env;
+  const B = () => env.win.BoardFingerprint || null;
+  const BI = () => env.win.BoardImport || null;
+  const SESSIONS_KEY = 'df.identify';
+  const SECTIONS = ['silicon', 'pins', 'decay', 'i2c'];
+  const WAIT = {silicon: 12000, pins: 15000, decay: 30000, i2c: 15000};
+  const F = {active: false, raw: null, result: null, answers: {}, asked: [], skipped: false, want: null, tried: [],
+             choice: null, imp: null, session: null, identify: null, t: {}, svcSaid: false, digits: null, proof: null,
+             outcome: null, lib: null, rom: {}};
+  const now = () => Date.now();
+  const identifying = () => !!F.identify && !F.identify.deleted;
+
+  // --- strings: tools/i18n/fingerprint.<lang>.json, English for a missing key ------------------------------------
+  // The package's own words win in English for what it owns: the link to what is recorded, and the licence.
+  // A package text with a placeholder (licence v1's {operator}) is older than the spec: the catalogue's wording wins.
+  const own = key => {
+    const v = env.lang === 'en' && B() ? {'choice.link': B().IDENTIFY_LINK_TEXT && B().IDENTIFY_LINK_TEXT + ' →',
+                                           'contrib.licence': B().CONTRIBUTION_LICENCE_TEXT}[key] : null;
+    return v && !v.includes('{') ? v : null;
+  };
+  const t = (key, p = {}) => String(own(key) || (env.strings[env.lang] || {})[key] || env.strings.en[key] || key)
+    .replace(new RegExp('\\{(\\w+)\\}', 'g'), (m, k) => (k in p ? p[k] : m));
+  const tx = (key, p) => esc(t(key, p));
+
+  // --- the sessions this browser started, kept so "Delete this setup's record" works ------------------------------
+  const read = k => { try { return JSON.parse(env.store.getItem(k) || 'null'); } catch (e) { return null; } };
+  const write = (k, v) => { try { env.store.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+  const sessions = () => (Array.isArray(read(SESSIONS_KEY)) ? read(SESSIONS_KEY) : []);
+
+  // --- the service: one warning, never a stop --------------------------------------------------------------------
+  function svcNote(why, key) {
+    if (F.svcSaid) return;
+    F.svcSaid = true;
+    $('fpSvc').hidden = false;
+    $('fpSvc').textContent = t(key || (env.api ? 'svc.down' : 'svc.none'), {why, seconds: why});
+  }
+  async function fetchJson(url, method, body, key) {
+    const multipart = body instanceof env.FormData;
+    const headers = Object.assign(body && !multipart ? {'content-type': 'application/json'} : {},
+                                  key ? {authorization: 'Bearer ' + key} : {});
+    try {
+      const r = await env.fetch(url, {method, headers, credentials: 'omit', mode: 'cors',
+                                      body: body && !multipart ? JSON.stringify(body) : body});
+      if (r.status === 429) return busy(r);
+      if (!r.ok) { svcNote('HTTP ' + r.status); return null; }
+      return r.status === 204 ? {} : await r.json();
+    } catch (e) { svcNote((e && e.message) || 'offline'); return null; }
+  }
+  // 429: wait out Retry-After (seconds), identifying here meanwhile; nothing is sent until it has passed.
+  function busy(r) {
+    const sec = parseInt((r.headers && r.headers.get ? r.headers.get('retry-after') : '') || '60', 10) || 60;
+    F.busyUntil = now() + sec * 1000;
+    svcNote(String(sec), 'svc.busy');
+    return null;
+  }
+  const call = (method, path, body, key) => (!env.api ? (svcNote('none'), null)
+    : F.busyUntil > now() ? null : fetchJson(env.api + path, method, body, key));
+
+  // Every identify body is cut from one buildSetupPayload() output: what it does not allow never leaves.
+  function payload() {
+    return B().buildSetupPayload({
+      client: {kind: 'page', version: env.page}, record: F.raw, result: F.result,
+      asked: F.asked, answers: F.answers, outcome: F.outcome, import: F.imp, timing: timing(),
+      versions: {page: env.page, probe: F.raw && F.raw.fw, panel: env.panelVersion, library: F.lib && F.lib.version}}).payload;
+  }
+  function timing() {
+    const out = {};
+    for (const k of ['detect', 'questions', 'flash', 'screen']) {
+      if (F.t[k + '0'] !== undefined && F.t[k + '1'] !== undefined) out[k] = Math.max(0, F.t[k + '1'] - F.t[k + '0']);
+    }
+    return out;
+  }
+
+  // The package writes an absent optional as null; the service's strict schemas want it left out.
+  const compact = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
+
+  // Bring the identify session up to date; on the pick path, or once deleted, nothing is sent.
+  async function report(what) {
+    if (!B() || !F.raw || !F.result || !identifying()) return null;
+    const p = payload();
+    // One session per setup: a report that arrives while the first is starting waits for it.
+    if (!F.session && !(await (F.starting = F.starting || startSession(p))) || what === 'detect') return null;
+    const at = '/v1/identify/' + encodeURIComponent(F.session.id);
+    if (what === 'answers') return call('POST', at + '/answers', {answers: p.answers, asked: p.asked}, F.session.key);
+    return call('POST', at + '/outcome', compact(Object.assign({}, p.outcome, proofFields(p.outcome),
+      {import: p.import, timing: p.timing, versions: p.versions})), F.session.key);
+  }
+  // How the screen was confirmed without a scan (§5.4): `proof` "digits" with the digits typed, or "skipped". The
+  // builder carries them once lumilang-tools#77 lands; until then exactly these two checked fields are added here.
+  function proofFields(o) {
+    const pf = (o && o.proof) || (F.outcome && F.outcome.proof), d = (o && o.digits) || (F.outcome && F.outcome.digits);
+    if (pf === 'skipped') return {proof: 'skipped'};
+    return pf === 'digits' && typeof d === 'string' && d.length === 2 && [...d].every(x => x >= '0' && x <= '9')
+      ? {proof: 'digits', digits: d} : {};
+  }
+
+  async function startSession(p) {
+    const r = (await call('POST', '/v1/identify', {record: p.record, answers: p.answers, asked: p.asked, client: compact(p.client)})) || {};
+    if (!r.session || !r.session.id || !r.session.key) return false;
+    write(SESSIONS_KEY, sessions().concat([{id: r.session.id, key: r.session.key}]));
+    if (!identifying()) { await deleteRecords(false); return false; }   // deleted while it was starting
+    F.session = {id: r.session.id, key: r.session.key};
+    $('fpDelete').hidden = false;
+    const lib = r.library && typeof r.library === 'object' ? r.library.version : r.library;   // {version, sha256} or a string
+    if (lib && F.lib && lib !== F.lib.version && $('fpLibNote')) {
+      $('fpLibNote').textContent = t('library.newer', {version: lib, decision: r.decision});
+    }
+    return true;
+  }
+
+  // "Delete this setup's record", by the stored key, at once; a delete the service did not take is retried on load.
+  async function deleteRecords(only) {
+    const all = sessions(), list = all.filter(s => !only || s.del), left = all.filter(s => !list.includes(s));
+    for (const s of list) {
+      if (!(await call('DELETE', '/v1/identify/' + encodeURIComponent(s.id), null, s.key))) left.push(Object.assign({}, s, {del: true}));
+    }
+    write(SESSIONS_KEY, left);
+    const failed = left.filter(s => s.del).length, gone = list.length - failed;
+    return (gone ? (gone === 1 ? t('deleted') : t('deleted.many', {n: gone})) : '') +
+      (failed ? ' ' + t('delete.failed', {n: failed}) : '');
+  }
+  async function deleteNow() {
+    if (F.identify) F.identify.deleted = true;
+    F.session = null;
+    F.starting = null;
+    const said = await deleteRecords(false);
+    $('fpDelete').hidden = true;
+    $('fpContribute').innerHTML = '';
+    env.notice(said || t('delete.nothing'));
+  }
+
+  // --- the first stage: Pick my board, or Identify my board with one line to what it records ----------------------
+  function renderChoice() {
+    // No service configured: Pick, and local identification that sends nothing.
+    $('fpChoice').innerHTML = '<div class="fpways"><div><p><button class="btn ghost" id="fpPick">' + tx('choice.pick') +
+      '</button></p><p class="hint">' + tx('choice.pick.hint') + '</p></div>' +
+      (env.api && F.healthy ? '<div><p><button class="btn" id="fpIdentify">' + tx('choice.identify') + '</button></p>' +
+        '<details id="fpHow"><summary>' + tx('choice.link') + '</summary><p class="hint">' + tx('choice.how') + '</p></details></div>'
+        : '<div><p class="hint">' + tx(!env.api ? 'choice.local' : F.healthChecked ? 'choice.down' : 'choice.checking') + '</p></div>') +
+      '</div><p id="fpChoiceMsg" class="after" style="display:block"></p>';
+    $('fpPick').onclick = () => { F.identify = null; env.showPicker(); };
+    if (env.api && F.healthy) $('fpIdentify').onclick = () => identify();
+  }
+  function identify() {
+    F.identify = {at: new Date().toISOString()};
+    $('fpChoiceMsg').textContent = t('choice.started');
+    env.startIdentify();
+    if (F.result && !F.active) report('detect');
+  }
+
+  // --- collecting the record, following `next` ---------------------------------------------------------------
+  function usb() {
+    const i = env.portInfo();
+    return i && Number.isInteger(i.usbVendorId) ? {vid: i.usbVendorId, pid: i.usbProductId} : null;
+  }
+  // The ROM's own banner, printed at every reset whatever runs after it (§1): strap and reset reason.
+  function onRaw(line) {
+    const m = new RegExp('rst:0x([0-9a-f]+).*boot:0x([0-9a-f]+)', 'i').exec(line);
+    if (m) F.rom = {rst: parseInt(m[1], 16), strap: parseInt(m[2], 16)};
+  }
+  function begin() {
+    if (!B()) return false;
+    const lr = B().loadLibrary(env.lib);
+    F.lib = lr.library || {version: null, boards: {}, catalogue: {}};
+    if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
+    Object.assign(F, {active: true, raw: null, result: null, answers: {}, asked: [], skipped: false, tried: []});
+    F.t.detect0 = now();
+    $('fpBox').hidden = false;
+    collect('silicon');
+    return true;
+  }
+  function collect(section) {
+    F.want = section;
+    F.tried.push(section);
+    env.clearTimeout(F.timer);
+    F.timer = env.setTimeout(() => stalled(section), WAIT[section]);
+    env.status(t('status.reading', {section}));
+    $('fpBox').innerHTML = '<p class="fpwait">' + (section === 'decay' ? tx('read.decay') : tx('read.section', {section})) + '</p>';
+    env.send('fingerprint ' + section);
+  }
+  // No line in time: an older probe (nothing collected) runs as before; otherwise decide on what came.
+  function stalled(section) {
+    if (!F.active) return;
+    env.log('[no fingerprint ' + section + ' from the board]');
+    if (!F.raw) { unsupported(); return; }
+    F.want = null;
+    decide();
+  }
+  function unsupported() {
+    env.clearTimeout(F.timer);
+    F.active = false;
+    $('fpBox').innerHTML = '<p class="hint">' + tx('read.old') + '</p>';
+    env.runProbe();
+  }
+  function onRecord(line) {
+    if (!B()) return;
+    const p = B().parseRecord(line);
+    if (!p.ok) { env.log('[fingerprint refused: ' + p.errors.join(', ') + ']'); return; }
+    if (!F.active && F.raw) return;
+    F.raw = merged(JSON.parse(line.slice(line.indexOf('{'))));
+    if (!F.active) return;
+    env.clearTimeout(F.timer);
+    F.want = null;
+    decide();
+  }
+  // The device's record, plus what the browser knows: usb from getInfo(), the ROM banner where firmware had null.
+  function merged(raw) {
+    const u = usb();
+    if (u && !raw.usb) raw.usb = u;
+    for (const k of ['rst', 'strap']) if (raw[k] === null || raw[k] === undefined) if (F.rom[k] !== undefined) raw[k] = F.rom[k];
+    if (F.raw) for (const k of ['pins', 'decay', 'i2c']) if (!(k in raw) && k in F.raw) raw[k] = F.raw[k];
+    return B().parseRecord(raw).ok ? raw : JSON.parse(JSON.stringify(Object.assign({}, raw, {rst: null, strap: null})));
+  }
+  function rerun() {
+    const r = B().parseRecord(F.raw).record;
+    const can = ['decay', 'i2c'].filter(s => F.raw.src === 'probe' && !F.tried.includes(s));
+    return B().match(r, F.lib, {answers: F.answers, asked: F.asked, can});
+  }
+  function decide() {
+    F.result = rerun();
+    const n = F.result.next;
+    if (F.active && SECTIONS.includes(n) && !F.tried.includes(n)) { collect(n); return; }
+    if (F.active) {
+      F.active = false;
+      F.t.detect1 = now();
+      env.status(t('status.read', {decision: F.result.decision}));
+      report('detect');
+    }
+    render();
+  }
+
+  // --- the result, the questions, and "It's not this board" ----------------------------------------------------
+  const nameOf = id => {
+    const b = env.boards.find(x => x.id === id), c = F.lib && F.lib.catalogue[id];
+    return b ? b.name : c && c.name ? (c.vendor && !c.name.startsWith(c.vendor) ? c.vendor + ' ' : '') + c.name : id;
+  };
+  const closeness = d => t(0.15 > d ? 'close.0' : 0.3 > d ? 'close.1' : 'close.2');   // `d <` reads as a type argument to lizard
+
+  function render() {
+    const r = F.result;
+    if (!r) return;
+    const best = r.best && r.decision === 'match' ? r.best : null;
+    const q = !F.skipped && 3 > F.asked.length && r.next === 'questions' ? r.question : null;
+    if (q && F.t.questions0 === undefined) F.t.questions0 = now();
+    $('fpBox').innerHTML = headline(r, best) + candidates(r) + question(q) + (best || q ? '' : narrowed()) +
+      '<p>' + (best ? '<button class="btn" id="fpAccept">' + tx('use.board', {name: nameOf(best)}) + '</button> ' : '') +
+      '<button class="btn ghost" id="fpNot">' + tx('not') + '</button></p>' +
+      '<div id="fpNotBox"' + (best ? ' hidden' : '') + '></div>';
+    wire(r, best, q);
+    renderNot();
+  }
+  function wire(r, best, q) {
+    r.candidates.slice(0, 5).forEach((c, i) => {
+      $('fpUse-' + i).onclick = () => use(c.board, c.board === best ? 'accepted' : 'picked');
+    });
+    if (q) {
+      q.answers.forEach((a, i) => { $('fpA-' + i).onclick = () => answer(q.id, a); });
+      $('fpSkip').onclick = () => { F.skipped = true; F.t.questions1 = now(); render(); };
+    }
+    if (best) $('fpAccept').onclick = () => use(best, 'accepted');
+    else if (!q) $('fpNarrowRun').onclick = () => runProbe();
+    $('fpNot').onclick = () => { const n = $('fpNotBox'); n.hidden = !n.hidden; };
+  }
+  const headline = (r, best) => '<div class="notice' + (best ? ' good' : '') + '"><strong>' +
+    (best ? tx('head.match', {name: nameOf(best)}) + '</strong> — ' + esc(closeness(r.d))
+          : tx(r.decision === 'ambiguous' ? 'head.ambiguous' : 'head.new') + '</strong>') +
+    '<p class="after" style="display:block">' + tx('experimental') + ' ' + tx('library', {version: r.library || '—'}) +
+    '</p><p id="fpLibNote" class="after" style="display:block"></p></div>';
+  function candidates(r) {
+    const rows = r.candidates.slice(0, 5).map((c, i) => '<tr><td>' + esc(nameOf(c.board)) + ' <code>' + esc(c.board) +
+      '</code></td><td class="mono">' + (typeof c.p === 'number' ? Math.round(c.p * 100) + ' %' : '') + '</td><td class="mono">' +
+      c.d.toFixed(2) + '</td><td>' + esc(c.variant) + '</td><td>' +
+      '<button class="mini" id="fpUse-' + i + '">' + tx('use') + '</button></td></tr>').join('');
+    return rows ? '<table id="fpCands" class="fptab"><thead><tr><th>' + tx('th.board') + '</th><th>' + tx('th.p') + '</th><th>' + tx('th.distance') +
+      '</th><th>' + tx('th.module') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>' : '';
+  }
+  const question = q => (q ? '<div id="fpQ" class="notice"><strong>' + esc(t('q.' + q.id) === 'q.' + q.id ? q.text : t('q.' + q.id)) +
+    '</strong> <span class="after" style="display:inline">' + tx('q.of', {n: F.asked.length + 1}) + '</span><p>' +
+    q.answers.map((a, i) => '<button class="mini" id="fpA-' + i + '">' + esc(answerText(a)) + '</button>').join('') +
+    ' <button class="mini" id="fpSkip">' + tx('q.skip') + '</button></p></div>' : '');
+  const answerText = a => { const s = t('a.' + a); return s === 'a.' + a ? (B().ANSWER_TEXT[a] || a) : s; };
+  const narrowed = () => '<div class="notice"><p>' + tx('narrow.probe') + '</p><p><button class="btn" id="fpNarrowRun">' +
+    tx('narrow.run') + '</button></p></div>';
+
+  function answer(qid, a) {
+    F.answers[qid] = a;
+    F.asked.push(qid);
+    F.t.questions1 = now();
+    F.result = rerun();
+    render();
+    report('answers');
+  }
+
+  function renderNot() {
+    const r = F.result, best = r.decision === 'match' ? r.best : null;
+    const alts = r.candidates.filter(c => c.board !== best).slice(0, 5);
+    const bi = BI(), fmts = bi && bi.FORMATS ? (Array.isArray(bi.FORMATS) ? bi.FORMATS : Object.keys(bi.FORMATS)) : [];
+    $('fpNotBox').innerHTML = '<div class="notice">' +
+      (alts.length ? '<p><strong>' + tx('not.next') + '</strong></p><p>' + alts.map((c, i) =>
+        '<button class="mini" id="fpAlt-' + i + '">' + esc(nameOf(c.board)) + ' · ' + c.d.toFixed(2) + '</button>').join('') + '</p>' : '') +
+      '<p><button class="mini" id="fpPicker">' + tx('not.picker') + '</button>' +
+      '<button class="mini" id="fpRun">' + tx('not.run') + '</button></p>' +
+      '<p>' + tx('not.import') + '</p>' +
+      '<p><select id="fpFmt"><option value="">' + tx('imp.detect') + '</option>' +
+      fmts.map(f => '<option value="' + esc(f) + '">' + esc(f) + '</option>').join('') + '</select></p>' +
+      '<textarea id="fpImpText" rows="5" spellcheck="false" placeholder="' + tx('imp.paste') + '"></textarea>' +
+      '<p><button class="mini" id="fpImpGo">' + tx('imp.go') + '</button></p><div id="fpImpOut"></div></div>';
+    alts.forEach((c, i) => { $('fpAlt-' + i).onclick = () => use(c.board, 'picked'); });
+    $('fpPicker').onclick = () => env.showPicker();
+    $('fpRun').onclick = () => runProbe();
+    $('fpImpGo').onclick = () => importNow();
+  }
+  function runProbe() {
+    F.choice = {board: null, how: 'none', variant: null};
+    mark('flash0');
+    env.runProbe();
+  }
+
+  // The importer's options: what the device already said about itself wins over the pasted source.
+  function importNow() {
+    const out = $('fpImpOut'), bi = BI(), text = $('fpImpText').value;
+    if (!bi) { out.innerHTML = '<p class="hint">' + tx('imp.missing') + '</p>'; return; }
+    let res;
+    try {
+      res = bi.importBoard(text, Object.assign({format: $('fpFmt').value || undefined},
+        F.raw ? {chip: F.raw.chip, pkgVer: F.raw.pkg === null ? undefined : F.raw.pkg, uartConsole: !!(F.raw.con && F.raw.con.u0)} : {}));
+    } catch (e) { out.innerHTML = '<div class="notice warn">' + tx('imp.failed', {message: e.message}) + '</div>'; return; }
+    const rec = res.ok === false ? null : recordOf(res.board);
+    const n = x => (Array.isArray(x) ? x.length : 0);
+    out.innerHTML = '<div class="notice' + (rec ? ' good' : ' warn') + '"><strong>' +
+      (rec ? tx('imp.ok', {controller: rec.config.controller, width: rec.config.width, height: rec.config.height}) : tx('imp.bad')) +
+      '</strong> — ' + tx('imp.counts', {format: res.format || '?', unmapped: n(res.unmapped), warnings: n(res.warnings)}) +
+      (n(res.warnings) ? '<p>' + res.warnings.map(w => esc(typeof w === 'string' ? w : w.message)).join('<br>') + '</p>' : '') +
+      (rec ? '<p><button class="btn" id="fpImpUse">' + tx('imp.use') + '</button></p>' : '') + '</div>';
+    if (!rec) return;
+    $('fpImpUse').onclick = () => {
+      const prov = res.provenance || {};
+      F.imp = {format: res.format, importer: res.importer || prov.importer || ((res.board || {}).import || {}).importer, board: res.board, unmapped: res.unmapped, warnings: res.warnings};
+      F.choice = {board: null, how: 'imported', variant: null};
+      mark('flash0');
+      $('fpImpText').value = '';
+      env.useImported(rec);
+    };
+  }
+
+  // An importer's boards/*.yml board -> the page's probed-record shape setupLine() writes; null if unusable.
+  // Pins sit under panel.pins (flat on panel in older shapes); "unknown"/"none" are -1; rgb carries its timing.
+  function recordOf(board) {
+    const p = board && board.panel;
+    if (!p || !(p.width > 0) || !(p.height > 0) || !['spi', 'i80', 'rgb'].includes(p.interface)) return null;
+    const pins = pinsOf(Object.assign({}, p, p.pins || {})), rgb = p.interface === 'rgb' ? timingOf(p.timing || {}) : null;
+    if (!Object.keys(pins).length || (p.interface === 'rgb' && !rgb)) return null;
+    return {mac: null, chip: F.raw ? F.raw.chip : null, probed_at: new Date().toISOString(), board_id: 'imported',
+            imported: true, controller: p.controller || 'unknown', bus: p.interface, width: p.width, height: p.height,
+            config: {id: 'imported', controller: p.controller || 'unknown', bus: p.interface, width: p.width,
+                     height: p.height, pins, panel: flagsOf(p, pins), rgb, touch: touchOf(board.touch)}};
+  }
+  const pin = v => (Number.isInteger(v) ? v : -1);
+  function pinsOf(src) {
+    const pins = {};
+    for (const k of ['sck', 'mosi', 'miso', 'cs', 'dc', 'rst', 'backlight', 'busy', 'wr', 'rd', 'de', 'vsync', 'hsync', 'pclk']) {
+      if (k in src) pins[k] = pin(src[k]);
+    }
+    if (Array.isArray(src.data)) { pins.data = src.data.map(pin); pins.data_width = src.data.length; }
+    if (src.backlight_active === 'low') pins.bl_low = true;
+    return pins;
+  }
+  const timingOf = tm => (Number.isInteger(tm.pclk_hz) ? {pclk_hz: tm.pclk_hz, hpw: tm.hsync_pulse, hbp: tm.hsync_back,
+    hfp: tm.hsync_front, vpw: tm.vsync_pulse, vbp: tm.vsync_back, vfp: tm.vsync_front, hsync_idle_low: !tm.hsync_active_low,
+    vsync_idle_low: !tm.vsync_active_low, pclk_neg: !!tm.pclk_active_neg} : null);
+  const flagsOf = (p, pins) => ({swap_xy: !!p.swap_xy, mirror_x: !!p.mirror_x, mirror_y: !!p.mirror_y,
+                                 bgr: p.rgb_order === 'bgr', invert: !!p.invert, bl_low: !!pins.bl_low});
+  function touchOf(tc) {
+    const tp = Object.assign({}, tc || {}, (tc || {}).pins || {});
+    return Number.isInteger(tp.sda) && Number.isInteger(tp.scl) ? {sda: tp.sda, scl: tp.scl, controller: (tc || {}).controller} : null;
+  }
+
+  function use(id, how) {
+    const variant = ((F.result && F.result.candidates) || []).find(c => c.board === id);
+    F.choice = {board: id, how, variant: variant ? variant.variant : null};
+    mark('flash0');
+    const b = env.boards.find(x => x.id === id && x.status !== 'probe');
+    if (b) { env.use(b); return; }
+    $('fpBox').innerHTML = '<p class="hint">' + tx('preselect.none', {name: nameOf(id)}) + '</p>';
+    env.runProbe();
+  }
+  const mark = k => { if (F.t[k] === undefined) F.t[k] = now(); };
+
+  // The picker used directly: picked, or accepted when it names the board just identified.
+  function picked(id) {
+    if (!F.result || (F.choice && F.choice.board === id)) return;
+    const best = F.result.decision === 'match' ? F.result.best : null;
+    const c = F.result.candidates.find(x => x.board === id);
+    F.choice = {board: id, how: id === best ? 'accepted' : 'picked', variant: c ? c.variant : null};
+    mark('flash0');
+  }
+
+  // --- apparent success: the soft confirmation, the proof line, the screen check -------------------------------
+  const digits = () => String(10 + Math.floor(Math.random() * 90));
+
+  // The service's proof, upper-cased for the QR's alphanumeric mode (§5.6), or null when it gave none usable.
+  function proofOf(r) {
+    const c = r && r.proof && r.proof.url && r.proof.check;
+    const d = c ? String(c.digits) : '';
+    if (!c || d.length !== 2 || ![...d].every(x => x >= '0' && x <= '9')) return null;
+    const col = String(c.colours || '').toLowerCase();
+    return {url: String(r.proof.url), digits: d, colours: col.length === 3 && [...col].every(x => 'rgb'.includes(x)) ? col : ''};
+  }
+
+  // The board the person ends up with: their choice, or what the probe established when they ran it (§5.5 picked).
+  function confirmed() {
+    const c = F.choice || {board: null, how: 'none', variant: null}, probed = env.probedBoard();
+    return c.how === 'none' && probed ? {board: probed, how: 'picked', variant: null} : c;
+  }
+
+  async function setupDone() {
+    if (F.proof) return;
+    F.t.flash1 = now();
+    F.outcome = {confirmed: confirmed(), success: true};
+    const pr = proofOf(identifying() && F.raw ? await report('outcome') : null);
+    F.digits = pr ? pr.digits : digits();
+    F.proof = {url: pr ? pr.url : null};
+    F.t.screen0 = now();
+    env.send('proof ' + (pr ? pr.url.toUpperCase() : '-') + ' ' + F.digits + (pr && pr.colours ? ' ' + pr.colours : ''));
+    renderProof();
+  }
+
+  function renderProof(msg) {
+    $('fpCheck').dataset.state = 'active';
+    if (F.proof.old) {
+      $('fpProof').innerHTML = '<p><strong>' + tx('proof.old') + '</strong></p><p><button class="btn" id="fpLooks">' +
+        tx('proof.looks') + '</button></p>' + failButtons();
+      $('fpLooks').onclick = () => screenDone('looks');
+      wireFail();
+      return;
+    }
+    $('fpProof').innerHTML = (F.proof.url
+      ? '<p><strong>' + tx('proof.qr') + '</strong></p><p><button class="btn" id="fpScanned">' + tx('proof.scanned') +
+        '</button></p><p>' + tx('proof.nophone') + '</p>'
+      : '<p><strong>' + tx('proof.digits') + '</strong></p>') +
+      '<p><input id="fpDigits" inputmode="numeric" maxlength="2" autocomplete="off" size="4"> ' +
+      '<button class="btn" id="fpDigitsGo">' + tx('proof.check') + '</button> ' +
+      '<button class="mini" id="fpProofSkip">' + tx('proof.skip') + '</button></p>' + failButtons() +
+      '<p id="fpProofMsg" class="hint"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</p>';
+    if (F.proof.url) $('fpScanned').onclick = () => screenDone('qr');
+    $('fpProofSkip').onclick = () => screenDone('skipped');
+    $('fpDigitsGo').onclick = () => {
+      const typed = String($('fpDigits').value).trim();
+      if (typed === F.digits) { screenDone('digits', typed); return; }
+      renderProof(t('proof.wrong'));
+    };
+    wireFail();
+  }
+  const failButtons = () => '<p><button class="mini" id="fpMirror">' + tx('proof.mirror') + '</button>' +
+    '<button class="mini" id="fpBlank">' + tx('proof.blank') + '</button></p>';
+  function wireFail() {
+    $('fpMirror').onclick = () => screenFailed(t('fail.mirror'));
+    $('fpBlank').onclick = () => screenFailed(t('fail.blank'));
+  }
+
+  // The panel answered the proof line as an unknown command: a build from before HW-39.
+  function proofUnsupported() {
+    if (!F.proof || F.t.screen1 !== undefined || now() - F.t.screen0 > 3000) return;
+    F.proof.old = true;
+    renderProof();
+  }
+
+  // What the person did goes to the outcome (§5.4): typed digits or a skip score lower than a scan, which the scan
+  // itself records later. On the pick path the digits were checked here and nothing is sent.
+  async function screenDone(how, typed) {
+    F.t.screen1 = now();
+    $('fpCheck').dataset.state = 'done';
+    $('fpProof').innerHTML = '<div class="notice good"><strong>' + tx(how === 'skipped' ? 'proof.skipped' : 'proof.works') + '</strong></div>';
+    if (how !== 'qr' && identifying() && F.session) {
+      F.outcome = Object.assign({}, F.outcome, how === 'digits' ? {proof: 'digits', digits: typed} : {proof: 'skipped'});
+      await report('outcome');
+    }
+    renderContribute();
+  }
+
+  async function screenFailed(text) {
+    F.t.screen1 = now();
+    $('fpProof').innerHTML = '<div class="notice warn"><strong>' + tx('fail.head') + '</strong> ' + esc(text) + '</div>';
+    env.troubleshoot();
+    F.outcome = Object.assign({}, F.outcome, {success: false, failed_stage: 'screen'});
+    if (identifying() && F.session) await report('outcome');
+  }
+
+  // --- Contribute: last, optional, only on a live identify session; the tick box gates the send -----------------
+  function renderContribute() {
+    if (!identifying() || !F.session || !B()) return;
+    const ids = F.outcome && F.outcome.confirmed.board ? [F.outcome.confirmed.board] : [];
+    for (const c of (F.result && F.result.candidates) || []) if (!ids.includes(c.board)) ids.push(c.board);
+    const s = B().suggestLabels(ids, F.lib);
+    const box = $('fpContribute');
+    box.hidden = false;
+    box.innerHTML = '<p><strong>' + tx('contrib.head') + '</strong></p>' +
+      '<p><label>' + tx('contrib.maker') + ' <input id="fpMaker" list="fpMakers" autocomplete="off" maxlength="128"></label> ' +
+      '<label>' + tx('contrib.model') + ' <input id="fpModel" list="fpModels" autocomplete="off" maxlength="128"></label></p>' +
+      '<datalist id="fpMakers">' + s.brands.map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>' +
+      '<datalist id="fpModels">' + s.models.map(m => [m.name, m.sku].filter(Boolean).map(v =>
+        '<option value="' + esc(v) + '">').join('')).join('') + '</datalist>' +
+      '<p><label>' + tx('contrib.photo') + ' <input id="fpPhoto" type="file" accept="image/jpeg,image/png,image/webp"></label></p>' +
+      '<p><label>' + tx('contrib.shop') + ' <input id="fpShop" type="url" inputmode="url" maxlength="300" placeholder="https://"></label></p>' +
+      '<label class="fpok"><input type="checkbox" id="fpLicence"> ' + tx('contrib.licence') + '</label>' +
+      '<p><button class="btn" id="fpContribGo" disabled>' + tx('contrib.send') + '</button> ' +
+      '<button class="mini" id="fpContribSkip">' + tx('contrib.skip') + '</button></p><p id="fpContribMsg" class="hint" hidden></p>';
+    $('fpContribGo').disabled = true;
+    $('fpLicence').checked = false;
+    $('fpLicence').onchange = () => { $('fpContribGo').disabled = !$('fpLicence').checked; };
+    $('fpContribSkip').onclick = () => { box.innerHTML = '<p class="after" style="display:block">' + tx('contrib.skipped') + '</p>'; };
+    $('fpContribGo').onclick = () => contribute();
+  }
+  const say = m => { $('fpContribMsg').hidden = false; $('fpContribMsg').textContent = m; };
+
+  async function contribute() {
+    if (!$('fpLicence').checked) return;
+    const photo = ($('fpPhoto').files || [])[0] || null;
+    const c = B().buildContribution({maker: $('fpMaker').value, model: $('fpModel').value, shop_url: String($('fpShop').value || ''),
+      photo: photo ? {type: photo.type, bytes: photo.size} : undefined,
+      licence: {version: B().CONTRIBUTION_LICENCE_VERSION, accepted: $('fpLicence').checked}});
+    if (!c.ok) { say(t(c.errors.some(e => e.startsWith('photo')) ? 'contrib.photo.bad' : 'contrib.shop.bad')); return; }
+    if (!c.meta) { $('fpContribute').innerHTML = '<p class="after" style="display:block">' + tx('contrib.skipped') + '</p>'; return; }
+    const form = new env.FormData();
+    // §5.4's meta: maker, model, shop_url, licence. The builder's other fields (maker_raw, photo) are not sent;
+    // the service keeps the raw text from these and reads the photo itself.
+    const m = c.meta;
+    form.append('meta', JSON.stringify(compact({maker: m.maker, model: m.model, shop_url: m.shop_url, licence: m.licence})));
+    if (photo) form.append('photo', photo, photo.name || 'photo');
+    const r = await call('POST', '/v1/identify/' + encodeURIComponent(F.session.id) + '/contribution', form, F.session.key);
+    $('fpContribute').innerHTML = '<p class="after" style="display:block">' + tx(r ? 'contrib.sent' : 'contrib.failed') + '</p>';
+  }
+
+  // --- start ---------------------------------------------------------------------------------------------------
+  // Identify is offered only once the service answers GET /v1/health; until then, or if it does not, Pick and
+  // local identification. The health check carries nothing.
+  async function health() {
+    if (!env.api) return;
+    try {
+      const r = await env.fetch(env.api + '/v1/health', {method: 'GET', credentials: 'omit', mode: 'cors'});
+      F.healthy = !!(r.ok && (await r.json()).ok);
+    } catch (e) { F.healthy = false; }
+    F.healthChecked = true;
+    if (B()) renderChoice();
+  }
+
+  function init() {
+    // Both buttons come from one render once the package has loaded, so Identify never runs without it.
+    const tick = () => (B() ? renderChoice() : env.setTimeout(tick, 50));
+    tick();
+    health();
+    $('fpDelete').textContent = t('delete');
+    $('fpDelete').hidden = true;
+    $('fpDelete').onclick = () => deleteNow();
+    if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
+  }
+
+  return {init, begin, onRecord, onRaw, unsupported, picked, setupDone, proofUnsupported};
+}

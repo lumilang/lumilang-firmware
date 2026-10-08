@@ -37,6 +37,10 @@ const path = require('path');
 const {execFileSync} = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+// As RegExp objects, not literals: lizard (tools/complexcheck.py) reads a regex literal as division and misparses.
+const RE = {id: new RegExp('id="([\\w:-]+)"', 'g'), data: new RegExp('data-(send|copy|forget|pick)="([^"]*)"', 'g'),
+            tag: new RegExp('[.\\[ ]'), dataSel: new RegExp('^\\[data-(\\w+)\\]$'), tags: new RegExp('<[^>]*>', 'g'),
+            space: new RegExp('\\s+', 'g'), hash: new RegExp('^#'), cr: new RegExp('\\r$')};
 
 // ---------------------------------------------------------------- the clock
 //
@@ -121,14 +125,14 @@ function makeDom(clock) {
       this.children = [];
       // Whatever the page just wrote, the ids in it are now reachable - which
       // is how it wires up the buttons it renders into a notice.
-      for (const m of this._html.matchAll(/id="([\w:-]+)"/g)) {
+      for (const m of this._html.matchAll(RE.id)) {
         const el = new El('div', this.doc);
         el.id = m[1];
         el.parent = this;
         byId.set(m[1], el);
         this.children.push(el);
       }
-      for (const m of this._html.matchAll(/data-(send|copy|forget|pick)="([^"]*)"/g)) {
+      for (const m of this._html.matchAll(RE.data)) {
         const el = new El('button', this.doc);
         el.dataset[m[1]] = m[2];
         el.parent = this;
@@ -157,14 +161,14 @@ function makeDom(clock) {
         if (sel.startsWith('#') && c.id === sel.slice(1)) return c;
       }
       if (!this._sel.has(sel)) {
-        const el = new El(sel.split(/[.\[ ]/)[0] || 'div', this.doc);
+        const el = new El(sel.split(RE.tag)[0] || 'div', this.doc);
         el.parent = this;
         this._sel.set(sel, el);
       }
       return this._sel.get(sel);
     }
     querySelectorAll(sel) {
-      const m = sel.match(/^\[data-(\w+)\]$/);
+      const m = sel.match(RE.dataSel);
       if (m) return this.children.filter(c => c.dataset[m[1]] !== undefined);
       return this.children.filter(c => c.tagName === sel.toUpperCase());
     }
@@ -172,8 +176,15 @@ function makeDom(clock) {
     set value(v) { this._value = v; }
   }
 
-  const strip = h => String(h).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const document = makeDocument(El, byId);
+  document.body = new El('body', document);
+  return {document, El, byId, strip};
+}
 
+const strip = h => String(h).replace(RE.tags, ' ').replace(RE.space, ' ').trim();
+
+// The document: elements by id, the installer's dialog, and the rail the page reads by selector.
+function makeDocument(El, byId) {
   const document = {
     _dialog: null,
     createElement(tag) { return new El(tag, document); },
@@ -183,7 +194,7 @@ function makeDom(clock) {
     },
     querySelector(sel) {
       if (sel === 'ewt-install-dialog') return document._dialog;
-      return document.getElementById(sel.replace(/^#/, ''));
+      return document.getElementById(sel.replace(RE.hash, ''));
     },
     querySelectorAll(sel) {
       if (sel === '#rail div') {
@@ -192,8 +203,7 @@ function makeDom(clock) {
       return [];
     },
   };
-  document.body = new El('body', document);
-  return {document, El, byId, strip};
+  return document;
 }
 
 // ------------------------------------------------------------- a serial port
@@ -250,7 +260,7 @@ class FakePort {
         buf += new TextDecoder().decode(chunk);
         let i;
         while ((i = buf.indexOf('\n')) >= 0) {
-          this.sim.line(buf.slice(0, i).replace(/\r$/, ''));
+          this.sim.line(buf.slice(0, i).replace(RE.cr, ''));
           buf = buf.slice(i + 1);
         }
       },
@@ -315,7 +325,8 @@ function makeSerial(clock, sim, port, opts) {
 
   // A browser without Web Serial is not a browser with a broken one: the
   // property is simply absent, which is what Firefox and Safari look like.
-  const navigator = opts.noSerial ? {} : {
+  const navigator = opts.noSerial ? {language: opts.lang} : {
+    language: opts.lang,
     serial: {
       getPorts: async () => (opts.noPorts ? [] : ports.slice()),
       requestPort: async () => ports[0] || port,
@@ -377,6 +388,7 @@ function makeSerial(clock, sim, port, opts) {
 //   mode 'legacy'       the same, with no handshake at all - every line that
 //                       is not one of the options is an error.
 //   mode 'silent'       nothing on the wire. A board that never came up.
+//   mode 'panel'        the panel application's door, which a test switches to once it has flashed one.
 //
 // `answers` is what the operator would press; anything not listed is answered
 // with the first option.
@@ -388,6 +400,9 @@ class ProbeSim {
     this.chip = opts.chip || 'ESP32-S3';
     this.answers = opts.answers || {};
     this.outcome = opts.outcome || 'identified';   // or 'abandoned'
+    this.fp = opts.fp || null;                      // answers `fingerprint` when set (WEB-25)
+    this.oldPanel = !!opts.oldPanel;
+    this.rom = opts.rom || null;
     this.sink = null;
     this.sent = [];        // every line the page wrote
     this.emitted = [];     // every line the probe wrote
@@ -405,10 +420,11 @@ class ProbeSim {
     if (obj.t === 'board') this.lastBoard = line;
     if (this.sink) this.sink(line);
   }
+  raw(line) { this.emitted.push(line); if (this.sink) this.sink(line); }
   reset() { this.pending = null; this.phase = 'idle'; this.booted = false; this.boot(); }
 
   boot() {
-    if (this.mode === 'silent') return;
+    if (this.mode === 'silent' || this.mode === 'panel') return;
     // A board reset twice in quick succession - which is what a flash
     // followed by the page's own pulse is - boots once, not twice.
     if (this.bootTimer) this.clock.clear(this.bootTimer);
@@ -416,6 +432,8 @@ class ProbeSim {
     // window the flashing page is trying to get the port back inside.
     this.bootTimer = this.clock.setTimeout(() => {
       this.booted = true;
+      // The ROM's own banner comes first on a real reset, before any firmware speaks.
+      if (this.rom) this.raw(this.rom);
       this.report();
       if (this.mode === 'boot-report') {
         this.say({t: 'note', msg: 'send run for the rest'});
@@ -462,6 +480,13 @@ class ProbeSim {
   line(text) {
     this.sent.push(text);
     if (this.mode === 'silent') return;      /* nothing is listening */
+    // The panel's door after a flash: HW-39's proof line is acknowledged, anything else it does not know is
+    // panel_setup.c's error, which names no command; `oldPanel` is a build from before HW-39.
+    if (this.mode === 'panel') {
+      const known = text.startsWith('proof ') && !this.oldPanel;
+      this.say(known ? {t: 'proof', shown: true} : {t: 'err', msg: 'unknown command', note: 'try help'});
+      return;
+    }
     if (text === '!sync') {
       if (this.mode === 'legacy') {
         if (this.pending) {
@@ -486,8 +511,20 @@ class ProbeSim {
       return;
     }
     if (text === 'run') { this.phase = 'running'; this.report(); this.stage4(); return; }
+    const section = text.startsWith('fingerprint ') ? text.slice(12) : null;
+    if (['silicon', 'pins', 'decay', 'i2c'].includes(section) && this.fp) { this.fingerprint(section); return; }
     if (text === '') return;
     this.say({t: 'err', msg: 'unknown command', cmd: text});
+  }
+
+  // @req WEB-25: the `fingerprint` command (probe/FINGERPRINT.md §7.1): one {"t":"fp"} line holding silicon and
+  // every section collected so far. `fp` is {record, pins, decay, i2c}; a section left out is never answered.
+  fingerprint(section) {
+    const f = this.fp;
+    if (section !== 'silicon' && f[section] === undefined) return;
+    this.fpHave = Object.assign(this.fpHave || {}, section === 'silicon' ? {} : {[section]: f[section]});
+    this.clock.setTimeout(() => this.say(Object.assign({t: 'fp'}, f.record, this.fpHave)),
+                          section === 'decay' ? 9000 : 200);
   }
 
   pick(id, opts) {
@@ -587,7 +624,7 @@ function standInParts(dir, {name, encrypted = false}) {
 }
 
 // `files`, when given, receives every manifest the page could fetch.
-function generatePage(builds, page = 'index.html', files = null) {
+function generatePage(builds, page = 'index.html', files = null, env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pageharness-'));
   // Built from the images that exist, each a stand-in mksite.py reads a
   // version from: it refuses one without, and faking that away hides the check.
@@ -597,7 +634,8 @@ function generatePage(builds, page = 'index.html', files = null) {
     if (typeof f === 'object') standInParts(dir, f);
     else fs.writeFileSync(path.join(dir, 'firmware', f), standInImage());
   }
-  execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir], {stdio: 'pipe'});
+  execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir].concat(env.DF_SETUP_API ? ['--identify-api', env.DF_SETUP_API] : []),
+               {stdio: 'pipe', env: Object.assign({}, process.env, env)});
   const html = fs.readFileSync(path.join(dir, 'cvsfl', page), 'utf8');
   for (const f of files ? fs.readdirSync(path.join(dir, 'cvsfl')) : []) {
     if (f.endsWith('.json')) files.set(f, fs.readFileSync(path.join(dir, 'cvsfl', f), 'utf8'));
@@ -612,42 +650,69 @@ const PAGES = {'index.html': {key: 'FLEET', marker: 'startRunWatch'},
 
 // What the page reaches beyond the DOM: object URLs a test can read back, the
 // manifests it fetches, and a console that keeps every line it was handed.
-function pageIO(files) {
-  const blobs = new Map(), consoleLines = [];
+function pageIO(files, service) {
+  const blobs = new Map(), consoleLines = [], requests = [];
   let nblob = 0;
   const URLs = {createObjectURL: b => { const u = 'blob:' + (++nblob); blobs.set(u, b); return u; },
                 revokeObjectURL: u => blobs.delete(u)};
   function Blob(parts, o) { this.parts = parts; this.type = (o && o.type) || ''; }
-  const fetch = async name => {
+  // Anything absolute is the setup service (WEB-26): logged whole, answered by `service` or refused as offline.
+  const fetch = async (name, init = {}) => {
+    if (name.startsWith('https:') || name.startsWith('http:')) {
+      requests.push({url: name, method: init.method || 'GET', headers: init.headers || {}, body: init.body || null,
+                     credentials: init.credentials});
+      if (!service) throw new TypeError('Failed to fetch');
+      const r = await service(name, init);
+      const h = r.headers || {};
+      return {ok: 400 > r.status, status: r.status, json: async () => r.body, headers: {get: k => h[k.toLowerCase()] || null}};
+    }
     if (!files.has(name)) return {ok: false, status: 404, json: async () => { throw new Error('404 ' + name); }};
     return {ok: true, status: 200, json: async () => JSON.parse(files.get(name))};
   };
   const pageConsole = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map(k =>
     [k, (...a) => { consoleLines.push(a.map(String).join(' ')); }]));
-  return {URLs, Blob, fetch, pageConsole, blobs, consoleLines};
+  return {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests};
+}
+
+// A module the page loads from a file it publishes (the importers, @lumilang/board-import), imported from the
+// tree, with `yaml` resolved as the page's import map resolves it; null when no copy of yaml is installed here.
+const YAML = ['node_modules', 'lumilang-tools/node_modules', 'tools/node_modules'].map(d => path.join(ROOT, d, 'yaml'))
+  .concat(['/app/node_modules/yaml']).find(d => fs.existsSync(path.join(d, 'browser', 'index.js')));
+let hooked = false;
+async function publishedModule(src) {
+  if (!YAML) return null;
+  if (!hooked) {
+    hooked = true;
+    require('module').registerHooks({resolve: (spec, ctx, next) => (spec === 'yaml'
+      ? {url: require('url').pathToFileURL(path.join(YAML, 'browser', 'index.js')).href, shortCircuit: true} : next(spec, ctx))});
+  }
+  const rel = src.replace(new RegExp('^board-import/'), '');
+  const pkg = [path.join(ROOT, 'node_modules', '@LumiLang', 'board-import'), path.join(ROOT, 'lumilang-tools', 'packages', 'board-import')]
+    .find(d => fs.existsSync(path.join(d, 'package.json')));
+  return pkg ? import(require('url').pathToFileURL(path.join(pkg, rel)).href) : null;
 }
 
 function loadPage(opts = {}) {
   const {page = 'index.html'} = opts, {key, marker} = PAGES[page];
-  const files = new Map(), html = opts.html || generatePage(opts.builds, page, files);
+  const files = new Map(), html = opts.html || generatePage(opts.builds, page, files, opts.env);
   const clock = makeClock();
   const {document, El} = makeDom(clock);
 
   // The ids the page's own markup declares. Registering them up front is what
   // makes "the page asked for an element that does not exist" a thing this
   // harness could notice, rather than something it papers over.
-  const declared = new Set([...html.matchAll(/id="([\w:-]+)"/g)].map(m => m[1]));
+  const declared = new Set([...html.matchAll(new RegExp('id="([\\w:-]+)"', 'g'))].map(m => m[1]));
   for (const id of declared) document.getElementById(id);
 
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  const scripts = [...html.matchAll(new RegExp('<script>([\\s\\S]*?)</script>', 'g'))].map(m => m[1]);
   const dataLine = scripts.find(s => s.includes('window.' + key));
   const flow = scripts.find(s => s.includes(marker));
   if (!flow) throw new Error('the generated page has no flow script in it');
-  const DATA = JSON.parse(dataLine.slice(dataLine.indexOf('=') + 1).trim().replace(/;$/, ''));
+  const DATA = JSON.parse(dataLine.slice(dataLine.indexOf('=') + 1).trim().replace(new RegExp(';$'), ''));
 
   const store = new Map();
   // Boards met before the page loads; the namespace is read from the page so it cannot drift.
-  const ns = (/const NS = '([^']+)'/.exec(flow) || [])[1];
+  const ns = (new RegExp("const NS = '([^']+)'").exec(flow) || [])[1];
   if (!ns) throw new Error('the page no longer declares its storage namespace');
   if (opts.seed) {
     store.set(ns + ':index', JSON.stringify(opts.seed.map(r => r.mac)));
@@ -677,21 +742,33 @@ function loadPage(opts = {}) {
   const location = {reload() { win.reloaded = true; }, search: opts.search || '', hash: opts.hash || '',
                     pathname: '/cvsfl/' + page};
 
-  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines} = pageIO(files);
+  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests} = pageIO(files, opts.service);
+  // The page's module scripts (the board-fingerprint package, the importers), imported as the ES modules they are;
+  // their exports become the window global the page reads lazily. `ready` resolves when all are in.
+  const MODULE = new RegExp('<script type="module" data-pkg="[^"]+"( data-src="([^"]+)")?>([\\s\\S]*?)</script>', 'g');
+  const ready = Promise.all([...html.matchAll(MODULE)].map(async m => {
+    const glob = new RegExp('globalThis\\.(\\w+) = ').exec(m[3])[1];
+    const ns = m[2] ? await publishedModule(m[2])
+                    : await import('data:text/javascript;base64,' + Buffer.from(m[3]).toString('base64'));
+    if (ns || (opts.modules && opts.modules[glob])) win[glob] = Object.assign({}, ns || {}, (opts.modules || {})[glob]);
+  }));
+  if (opts.seedStore) for (const [k, v] of Object.entries(opts.seedStore)) store.set(k, JSON.stringify(v));
   const fn = new Function(
     'document', 'window', 'navigator', 'localStorage', 'setTimeout', 'setInterval',
     'clearTimeout', 'clearInterval', 'Date', 'confirm', 'location', 'URL', 'Blob',
     'TextEncoder', 'TextDecoderStream', 'console', 'fetch',
     flow);
+  // A browser's timers and fetch throw "Illegal invocation" when called as a method of anything but window.
+  const own = f => function (...a) { if (this !== undefined && this !== win) throw new TypeError('Illegal invocation'); return f(...a); };
   fn(document, win, navigator, localStorage,
-     (f, ms) => clock.setTimeout(f, ms), (f, ms) => clock.setInterval(f, ms),
-     id => clock.clear(id), id => clock.clear(id),
+     own((f, ms) => clock.setTimeout(f, ms)), own((f, ms) => clock.setInterval(f, ms)),
+     own(id => clock.clear(id)), own(id => clock.clear(id)),
      FakeDate, () => true, location, URLs, Blob,
-     TextEncoder, TextDecoderStream, pageConsole, fetch);
+     TextEncoder, TextDecoderStream, pageConsole, own(fetch));
 
   const $ = id => document.getElementById(id);
   return {
-    clock, document, sim, port, $, win, store, session, declared, ns, blobs, files, consoleLines,
+    clock, document, sim, port, $, win, store, session, declared, ns, blobs, files, consoleLines, requests, ready,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
     screen: () => ['banner', 'congrats', 'nextBox', 'sendBox', 'stageNow', 'question', 'log']
@@ -781,4 +858,90 @@ function loadPage(opts = {}) {
   };
 }
 
-module.exports = {loadPage, ProbeSim, FakePort, makeClock, generatePage};
+// ------------------------------------------------- identification (WEB-25, WEB-26)
+//
+// Entry points for driving the identify flow, also from an end-to-end test against the real service:
+//   fpSession({fp, identify, svc, wait, rom, page, env})  a page with a probe that answers `fingerprint`, attached
+//       and identified. `svc`: a function (url, init) -> {status, body}; null: unreachable; fpSession.forward(base)
+//       sends every request to a real API (set env.DF_SETUP_API to that base).
+//   fpSession.oneGo(o)   the same, accepted and installed in one go (Wi-Fi o.ssid/o.pass), back on the proof stage.
+//   fpFinish(P)          flash the panel, let it store its line and restart: returns the proof line's words.
+const API = 'https://api.test';
+const LIBRARY = path.join(ROOT, 'tools', 'testdata', 'bfp-library.json');
+
+// The service's routes as [method, path test, answer]; the first that matches answers.
+const ROUTES = [
+  ['GET', p => p === '/v1/health', o => (o.unhealthy ? {status: 503, body: {}} : {status: 200, body: {ok: true, version: 'test'}})],
+  ['POST', p => p === '/v1/identify', () => ({status: 201, body: {experimental: true, library: {version: '2026.10.08.test'},
+    decision: 'match', session: {id: 's1', key: 'k1'}}})],
+  ['POST', p => p.endsWith('/outcome'), () => ({status: 200, body: {state: 'confirmed',
+    proof: {url: API + '/s/0123456789abcdefghjkmnpqrs', check: {digits: '47', colours: 'GBR'}}}})],
+  ['POST', p => p.endsWith('/contribution'), () => ({status: 201, body: {status: 'pending'}})],
+  ['POST', p => p.endsWith('/answers'), () => ({status: 200, body: {}})],
+  ['DELETE', () => true, o => (o.deleteFails ? {status: 503, body: {}} : {status: 204, body: null})],
+];
+
+// down: true (nothing answers), 'later' (only the health check does); busy: seconds of 429; deleteFails.
+function fakeService(opts = {}) {
+  return async (url, init) => {
+    const p = url.slice(url.indexOf('/', 8)), health = p === '/v1/health';
+    if (opts.down && !(opts.down === 'later' && health)) throw new TypeError('Failed to fetch');
+    if (opts.busy && !health) return {status: 429, headers: {'retry-after': String(opts.busy)}, body: {code: 'setup-rate-limited'}};
+    const r = ROUTES.find(([m, test]) => m === init.method && test(p));
+    return r ? r[2](opts) : {status: 404, body: {}};
+  };
+}
+
+async function fpSession(o = {}) {
+  const P = loadPage(Object.assign({probe: {mode: 'boot-report', fp: o.fp, rom: o.rom},
+                                    env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, o.env),
+                                    service: o.svc === null ? undefined : (o.svc || fakeService())}, o.page || {}));
+  await P.ready;
+  await P.clock.advance(60);
+  // Identify appears once GET /v1/health answers, which against a real service takes real time.
+  for (let i = 0; o.identify && i < 100 && !P.$('fpChoice').innerHTML.includes('id="fpIdentify"'); i++) {
+    await new Promise(r => setTimeout(r, 20));
+    await P.clock.advance(1);
+  }
+  if (o.identify) P.click('fpIdentify');
+  await P.clock.advance(2000);
+  await P.attach();
+  if (o.rom) P.sim.raw(o.rom);   // a reset's ROM banner, as the page sees it when it holds the port across the reset
+  await P.clock.advance(o.wait || 3000);
+  return P;
+}
+fpSession.service = fakeService;
+fpSession.forward = base => async (url, init) => {
+  const r = await fetch(base + url.slice(url.indexOf('/', 8)), init);
+  return {status: r.status, body: r.status === 204 ? null : await r.json().catch(() => null)};
+};
+fpSession.oneGo = async o => {
+  const P = await fpSession(Object.assign({page: {builds: [{name: 'panel-esp32s3'}, 'probe-esp32s3.bin', 'panel-ota-esp32s3.bin']}}, o));
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  P.$('wifiSsid').value = o.ssid || '';
+  P.$('wifiPass').value = o.pass || '';
+  await P.clock.advance(10);
+  P.sim.mode = 'panel';
+  const handed = await P.install('new');
+  const nvsPart = JSON.parse(handed.blobs.get(handed.manifest).parts[0]).builds[0].parts.slice(-1)[0];
+  P.nvs = Buffer.from(handed.blobs.get(nvsPart.path).parts[0]);
+  P.sim.say({t: 'panel', mac: P.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'esp32-4848s040c', wifi: !!o.ssid});
+  await P.clock.advance(300);
+  return P;
+};
+
+async function fpFinish(P) {
+  P.sim.mode = 'panel';
+  await P.install('panel');
+  const mac = P.sim.mac;   // the same chip the probe ran on
+  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'fallback', id: 'x', panel: '480x480'});
+  await P.clock.advance(6000);
+  P.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
+  await P.clock.advance(50);
+  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480'});
+  await P.clock.advance(200);
+  return (P.sim.sent.find(l => l.indexOf('proof ') === 0) || '').split(' ');
+}
+
+module.exports = {loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, API};
