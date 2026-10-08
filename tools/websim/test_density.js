@@ -3,7 +3,7 @@
  * At d=2 the frame is 4x the pixels and the faces 2x, so render-2x.wasm leaves
  * out the renderer's heap (`@@LUMILANG heap_*`), pool (`@@MEM`), expression pool
  * (`@@EXPRPOOL*`) and theme timing (`@@THEME host_us`) rather than print them
- * wrong; at d=1 it prints every one. render.wasm and its metered twin (MEA-3)
+ * wrong; at d=1 it prints every one. It is also current: a g.uptime example turns at d=2. render.wasm and its metered twin (MEA-3)
  * are built without LUMILANG_DENSITY and refuse --density 2.
  *
  *   node tools/websim/test_density.js [render.meter.wasm]   (render.wasm, render-2x.wasm beside it)  @req WEB-20
@@ -90,5 +90,30 @@ const minst = await resident(meterMod, { env: [], files: files(), meter });
 minst.files.set("cmd", enc.encode(argv(1).join("\0")));
 const counted = meter.measure(() => minst.call()).meter.total;
 check(counted > 0, `a metered d=1 frame still counts (${counted} wasm instructions)`);
+
+/* The module is the published one, not a copy of the sources: render-2x.wasm is built once per runner and parked
+ * between jobs (CI-12), so a stale one answers every check above exactly as a fresh one does. A document driven by
+ * g.uptime must turn at d=2 as it does at d=1, and the 2x module must ignore no property the 1x module reads.
+ * Both once failed: a 2x module predating g.uptime drew every tick alike and warned "'cache' on a shapes is not read". */
+{
+    const radar = join(ROOT, "lumilang", "examples", "instrument_radar");
+    const rdoc = readFileSync(join(radar, "instrument_radar.lumi.json"));
+    const rstate = readFileSync(join(radar, "instrument_radar.state.json"), "utf8");
+    const cold = async (m, d, tick) => {
+        const a = ["render", "--size", "320x240", "--dpi", "150", "--shape", "rect", "--nav", "gesture", "--scale", "1",
+            ...(d === 2 ? ["--density", "2"] : []), "--tick", String(tick), "--seed", "1", "--no-tree",
+            "--doc", "/doc.lumi.json", "--state", rstate, "--raw", "/f"];
+        const o = await run(m, { args: a, env: ["LUMILANG_THEME=hearth-dark"], files: new Map([["doc.lumi.json", rdoc]]) });
+        const line = o.stdout.split("\n").find((l) => l.startsWith("@@LUMILANG ") && l.includes("ignored_props"));
+        const ignored = line ? JSON.stringify(JSON.parse(line.slice(8)).ignored_props ?? []) : "no report";
+        return { frame: o.files.get(`f-${320 * d}x${240 * d}.rgb`), ignored };
+    };
+    const [a1, b1, a2, b2] = [await cold(one, 1, 1000), await cold(one, 1, 2000), await cold(mod, 2, 1000), await cold(mod, 2, 2000)];
+    const moved = (x, y) => !!x.frame && !!y.frame && Buffer.compare(Buffer.from(x.frame), Buffer.from(y.frame)) !== 0;
+    check(moved(a1, b1), "instrument_radar (g.uptime) turns between tick 1000 and 2000 at d=1");
+    check(moved(a2, b2), "instrument_radar (g.uptime) turns between tick 1000 and 2000 at d=2: render-2x.wasm is current");
+    check(a2.ignored === a1.ignored && a2.ignored !== "no report",
+          `render-2x.wasm ignores what render.wasm ignores on instrument_radar (2x ${a2.ignored}, 1x ${a1.ignored})`);
+}
 
 process.exitCode = fail.length ? 1 : 0;

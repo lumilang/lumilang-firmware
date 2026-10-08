@@ -270,7 +270,7 @@ def main():
                         help="only pack OUT's render.wasm into virtual-panel-FW.tgz beside OUT (WEB-18)")
     parser.add_argument("out", nargs="?", default=str(HERE / "build" / "sim"))
     parser.add_argument("--no-build", action="store_true",
-                        help="reuse the module already in tools/wasmsim/build")
+                        help="reuse render.wasm already in tools/wasmsim/build (render-2x.wasm is always rebuilt)")
     parser.add_argument("--no-ref32", action="store_true",
                         help="skip the full-colour-depth reference module")
     args = parser.parse_args()
@@ -287,9 +287,12 @@ def main():
     import wasmsim
     # Stripping keeps the data segment where the map put it, so the unstripped module's table holds. @req WEB-23
     shutil.copy2(wasmsim.BUILD / "render.ctx.json", out / "render.ctx.json")
-    # Not in BUNDLE. A --no-build run builds it if `wasmsim build` never did; a failure stops the publish.
-    fresh = not args.no_build or not (wasmsim.BUILD / "render-2x.wasm").exists()
-    shutil.copy2(build_wasm(rebuild=fresh, density=True), out / "render-2x.wasm")
+    # Not in BUNDLE. Always built, --no-build notwithstanding: CI parks tools/wasmsim/build between jobs (CI-12), so a
+    # 2x module found there can predate g.uptime or shapes cache. The build is incremental (kept_objects): an
+    # unchanged tree recompiles nothing and only relinks. A failure stops the publish. @req WEB-20
+    two_x = build_wasm(rebuild=True, density=True)
+    print(f"mkwebsim: render-2x.wasm rebuilt from the current sources ({two_x.stat().st_size:,} B)")
+    shutil.copy2(two_x, out / "render-2x.wasm")
     meter_bytes = build_meter(out / "render.meter.wasm")
     # Beside the site, never in it: pages copies OUT only (UI-65).
     debug = out.parent / f"{out.name}-debug"
