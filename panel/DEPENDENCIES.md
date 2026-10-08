@@ -87,6 +87,7 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | `panel/main/patches/lvgl/0006-backdrop-top-hook.patch` | lvgl/lvgl | lvgl 9.6: a renderer may start a band above what lies under a moving object, from a copy of its own |
 | `panel/main/patches/lvgl/0006-circle-cache-kept.patch` | lvgl/lvgl | lvgl 9.6: the sw circle cache outlives a refresh; a radius no longer drawn is the one replaced |
 | `panel/main/patches/lvgl/0009-sw-mask-whole-pixels.patch` | lvgl/lvgl | lvgl 9.6: with a display's antialiasing off, a shape mask's edge covers a pixel wholly or not at all |
+| `panel/main/patches/lvgl/0010-flex-grow-whole.patch` | lvgl/lvgl | lvgl 9.6: on a display without antialiasing, flex items with equal grow get equal whole sizes |
 | `plugin/caps/cap_wasm/patches/0001-esp-idf-include-required-posix-declarations.patch` | espressif/wasm-micro-runtime | Same shape as upstream WAMR PR #5069 (wasm-micro-runtime/wasm-micro-runtime, opened 2026-08-22, unmerged as of this writing): under ESP-IDF… |
 | `plugin/caps/cap_wasm/patches/0002-esp-idf-malloc-cap-exec-fallback.patch` | espressif/wasm-micro-runtime | Not reported upstream (searched the WAMR tracker for MALLOC_CAP_EXEC: zero issues, zero PRs). See issue #264 and ~/research/wamr-shipping.m… |
 | `plugin/plugins/calculator-wasm/patches/0001-ntoa-negate-in-the-unsigned-domain.patch` | plugin/plugins/calculator-wasm/deps/printf.json | %d/%ld/%lld: negate in the unsigned domain |

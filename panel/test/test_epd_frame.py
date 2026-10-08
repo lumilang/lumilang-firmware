@@ -9,7 +9,10 @@
    LUMILANG_THEME=hearth-dark, scenarios/epd-pure.yml: home, the plugin list, settings,
    each light, no label cut short, and idle for 60 s with no flush) and renders lumilang/examples through the render
    tier's `--color epd`, mono class. A pixel neither black nor white fails, counted
-   and named by the deepest widget it falls in. --out keeps the pictures.
+   and named by the deepest widget it falls in.
+3. Edges (panel/test/epd_crisp.lumi.json): circles mirror-symmetric on both axes, strokes
+   whole pixels and no thinner than 1, filled shapes one run a row, equal flex cells equal,
+   stems unbroken, no isolated ink pixel. --out keeps the pictures.
 Exit 0 passed, 1 failed, 2 could not build.
 
 @req HW-23 @req UI-96 @req UI-97
@@ -31,6 +34,8 @@ from render_test_util import png_rgb, read_rgb, render_binary  # noqa: E402
 W, H = 400, 300   # boards/nm-epd-420.yml
 SCENARIO = ROOT / "plugin" / "host" / "scenarios" / "epd-pure.yml"
 EXAMPLES = ("clock-face", "bar-progress", "energy-flow", "espresso")
+CRISP = ROOT / "panel" / "test" / "epd_crisp.lumi.json"
+STROKES = {"h1": 1, "h2": 2, "h3": 3, "ht": 1, "v1": 1, "v2": 2, "v3": 3}   # ht: 0.1 mm, under a pixel
 
 
 def frame_test():
@@ -131,6 +136,88 @@ def examples(out):
     return fails
 
 
+def ink_runs(line):
+    """[start, end) of each run of ink in a row or column of booleans."""
+    runs, start = [], None
+    for i, v in enumerate(list(line) + [False]):
+        if v and start is None:
+            start = i
+        elif not v and start is not None:
+            runs.append((start, i))
+            start = None
+    return runs
+
+
+def asymmetric(crop):
+    return [f"{n}: its quadrants differ (not mirror-symmetric)" for n in ("dot_odd", "dot_even", "ring", "disc")
+            if crop[n] != [r[::-1] for r in crop[n]] or crop[n] != crop[n][::-1]]
+
+
+def stroke_widths(crop, box):
+    out = []
+    for n, want in STROKES.items():
+        c, w = crop[n], box[n]
+        got = [b - a for a, b in ink_runs([r[w["w"] // 2] for r in c] if n[0] == "h" else c[w["h"] // 2])]
+        if got != [want]:
+            out.append(f"{n}: stroke {got} px across, want [{want}]")
+    return out
+
+
+def speckled(crop):
+    out = []
+    for n in ("dot_odd", "dot_even", "disc", "tri"):
+        bad = [y for y, r in enumerate(crop[n]) if len(ink_runs(r)) > 1]
+        if bad:
+            out.append(f"{n}: rows {bad[:4]} break into more than one run (speckle)")
+    return out
+
+
+def broken_stems(crop):
+    out = []
+    for n in ("stem_body", "stem_label", "stem_caption"):
+        cols = [ink_runs(col) for col in zip(*crop[n])]
+        tall = max((b - a for runs in cols for a, b in runs), default=0)
+        stems = ink_runs([any(b - a >= tall * 0.5 for a, b in runs) for runs in cols])
+        if len(stems) < 4:
+            out.append(f"{n}: {len(stems)} of 4 stems unbroken in 'Il1|'")
+    return out
+
+
+def lone_pixels(ink):
+    h, w = len(ink), len(ink[0])
+    lone = [(x, y) for y in range(h) for x in range(w) if ink[y][x] and sum(
+        ink[j][i] for j in range(max(y - 1, 0), min(y + 2, h)) for i in range(max(x - 1, 0), min(x + 2, w))) == 1]
+    return [f"{len(lone)} isolated ink pixels, first at {lone[0]}"] if lone else []
+
+
+def edge_faults(ink, widgets):
+    """What makes an edge not crisp, one line each. `ink[y][x]` is True where the frame is black."""
+    box = {w["name"]: w for w in widgets if w.get("name")}
+    crop = {n: [row[w["x"]:w["x"] + w["w"]] for row in ink[w["y"]:w["y"] + w["h"]]] for n, w in box.items()}
+    cell = box["cells"]
+    cells = sorted({w["w"] for w in widgets if w["y"] == cell["y"] and w["h"] == cell["h"] and w["w"] < cell["w"]})
+    unequal = [f"cells: equal flex cells are {cells} px wide"] if len(cells) != 1 else []
+    return asymmetric(crop) + stroke_widths(crop, box) + speckled(crop) + unequal + broken_stems(crop) + lone_pixels(ink)
+
+
+def edges(out):
+    exe = render_binary(ROOT, "clock-faces", f"{W}x{H}")
+    r = subprocess.run([str(exe), "--size", f"{W}x{H}", "--dpi", "150", "--doc", str(CRISP), "--color", "epd",
+                        "--raw", str(out / "crisp"), "--png", str(out / "crisp")], capture_output=True, text=True,
+                       env={**os.environ, "LUMILANG_THEME_DISPLAY": "mono", "LUMILANG_THEME": "hearth-light"})
+    if r.returncode:
+        print(f"FAIL  edges: render exit {r.returncode}\n{r.stderr[-800:]}")
+        return 1
+    rgb = read_rgb(out / f"crisp-{W}x{H}.rgb", W, H)
+    ink = [[rgb[(y * W + x) * 3] == 0 for x in range(W)] for y in range(H)]
+    faults = edge_faults(ink, [json.loads(line[4:]) for line in r.stdout.splitlines() if line.startswith("@@W ")])
+    for f in faults:
+        print(f"FAIL  edges: {f}")
+    if not faults:
+        print("ok    edges: symmetric, whole-pixel strokes, one run a row, equal cells, unbroken stems, no speckle")
+    return 1 if faults else 0
+
+
 def main():
     a = sys.argv[1:]
     if a and a[0] in ("-h", "--help"):
@@ -147,8 +234,8 @@ def main():
         if fails is None:
             print("test_epd_frame: the e-paper scenario did not run", file=sys.stderr)
             return 2
-        fails += examples(out) + rc
-    print(f"{'FAIL' if fails else 'ok   '} test_epd_frame: UI-96, {fails} screen(s) not black and white")
+        fails += examples(out) + edges(out) + rc
+    print(f"{'FAIL' if fails else 'ok   '} test_epd_frame: UI-96, {fails} screen(s) not black and white or not crisp")
     return 1 if fails else 0
 
 

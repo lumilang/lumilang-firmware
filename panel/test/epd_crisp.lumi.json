@@ -1,0 +1,426 @@
+{
+ "lumilang": 1,
+ "id": "epd_crisp",
+ "classes": {
+  "dot": {
+   "background_color": "fg",
+   "border_radius": "30mm"
+  },
+  "ring": {
+   "border_color": "fg",
+   "border_width": 2,
+   "border_radius": "30mm"
+  },
+  "card": {
+   "border_color": "fg",
+   "border_width": 1,
+   "border_radius": "2mm"
+  },
+  "w1": {
+   "stroke_color": "fg",
+   "stroke_width": 1
+  },
+  "w2": {
+   "stroke_color": "fg",
+   "stroke_width": 2
+  },
+  "w3": {
+   "stroke_color": "fg",
+   "stroke_width": 3
+  },
+  "thin": {
+   "stroke_color": "fg",
+   "stroke_width": "0.1mm"
+  },
+  "ink": {
+   "fill_color": "fg"
+  },
+  "cell": {
+   "background_color": "fg",
+   "height": 12
+  }
+ },
+ "root": {
+  "type": "box",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "box",
+    "class": "dot",
+    "width": 21,
+    "height": 21,
+    "at": {
+     "x": 8,
+     "y": 10
+    },
+    "id": "dot_odd"
+   },
+   {
+    "type": "box",
+    "class": "dot",
+    "width": 30,
+    "height": 30,
+    "at": {
+     "x": 20,
+     "y": 10
+    },
+    "id": "dot_even"
+   },
+   {
+    "type": "box",
+    "class": "ring",
+    "width": 41,
+    "height": 41,
+    "at": {
+     "x": 34,
+     "y": 10
+    },
+    "id": "ring"
+   },
+   {
+    "type": "box",
+    "class": "card",
+    "width": 70,
+    "height": 40,
+    "at": {
+     "x": 56,
+     "y": 10
+    },
+    "id": "card"
+   },
+   {
+    "type": "polygon",
+    "class": "ink",
+    "width": 40,
+    "height": 40,
+    "at": {
+     "x": 80,
+     "y": 10
+    },
+    "points": [
+     {
+      "radius": 50,
+      "angle": 0
+     },
+     {
+      "radius": 50,
+      "angle": 22.5
+     },
+     {
+      "radius": 50,
+      "angle": 45
+     },
+     {
+      "radius": 50,
+      "angle": 67.5
+     },
+     {
+      "radius": 50,
+      "angle": 90
+     },
+     {
+      "radius": 50,
+      "angle": 112.5
+     },
+     {
+      "radius": 50,
+      "angle": 135
+     },
+     {
+      "radius": 50,
+      "angle": 157.5
+     },
+     {
+      "radius": 50,
+      "angle": 180
+     },
+     {
+      "radius": 50,
+      "angle": 202.5
+     },
+     {
+      "radius": 50,
+      "angle": 225
+     },
+     {
+      "radius": 50,
+      "angle": 247.5
+     },
+     {
+      "radius": 50,
+      "angle": 270
+     },
+     {
+      "radius": 50,
+      "angle": 292.5
+     },
+     {
+      "radius": 50,
+      "angle": 315
+     },
+     {
+      "radius": 50,
+      "angle": 337.5
+     }
+    ],
+    "id": "disc"
+   },
+   {
+    "type": "line",
+    "class": "w1",
+    "width": 60,
+    "height": 9,
+    "at": {
+     "x": 10,
+     "y": 30
+    },
+    "points": [
+     [
+      0,
+      50
+     ],
+     [
+      100,
+      50
+     ]
+    ],
+    "id": "h1"
+   },
+   {
+    "type": "line",
+    "class": "w2",
+    "width": 60,
+    "height": 9,
+    "at": {
+     "x": 30,
+     "y": 30
+    },
+    "points": [
+     [
+      0,
+      50
+     ],
+     [
+      100,
+      50
+     ]
+    ],
+    "id": "h2"
+   },
+   {
+    "type": "line",
+    "class": "w3",
+    "width": 60,
+    "height": 9,
+    "at": {
+     "x": 50,
+     "y": 30
+    },
+    "points": [
+     [
+      0,
+      50
+     ],
+     [
+      100,
+      50
+     ]
+    ],
+    "id": "h3"
+   },
+   {
+    "type": "line",
+    "class": "thin",
+    "width": 60,
+    "height": 9,
+    "at": {
+     "x": 70,
+     "y": 30
+    },
+    "points": [
+     [
+      0,
+      50
+     ],
+     [
+      100,
+      50
+     ]
+    ],
+    "id": "ht"
+   },
+   {
+    "type": "line",
+    "class": "w1",
+    "width": 9,
+    "height": 50,
+    "at": {
+     "x": 10,
+     "y": 50
+    },
+    "points": [
+     [
+      50,
+      0
+     ],
+     [
+      50,
+      100
+     ]
+    ],
+    "id": "v1"
+   },
+   {
+    "type": "line",
+    "class": "w2",
+    "width": 9,
+    "height": 50,
+    "at": {
+     "x": 16,
+     "y": 50
+    },
+    "points": [
+     [
+      50,
+      0
+     ],
+     [
+      50,
+      100
+     ]
+    ],
+    "id": "v2"
+   },
+   {
+    "type": "line",
+    "class": "w3",
+    "width": 9,
+    "height": 50,
+    "at": {
+     "x": 22,
+     "y": 50
+    },
+    "points": [
+     [
+      50,
+      0
+     ],
+     [
+      50,
+      100
+     ]
+    ],
+    "id": "v3"
+   },
+   {
+    "type": "line",
+    "class": "w2",
+    "width": 60,
+    "height": 60,
+    "at": {
+     "x": 40,
+     "y": 55
+    },
+    "points": [
+     [
+      0,
+      100
+     ],
+     [
+      100,
+      0
+     ]
+    ],
+    "id": "d2"
+   },
+   {
+    "type": "polygon",
+    "class": "ink",
+    "width": 80,
+    "height": 60,
+    "at": {
+     "x": 70,
+     "y": 55
+    },
+    "points": [
+     [
+      50,
+      0
+     ],
+     [
+      100,
+      80
+     ],
+     [
+      0,
+      100
+     ]
+    ],
+    "id": "tri"
+   },
+   {
+    "type": "row",
+    "width": "fill",
+    "gap": "1.7mm",
+    "at": {
+     "x": 50,
+     "y": 80
+    },
+    "children": [
+     {
+      "type": "repeat",
+      "count": 7,
+      "children": [
+       {
+        "type": "box",
+        "class": "cell",
+        "width": "fill"
+       }
+      ]
+     }
+    ],
+    "id": "cells"
+   },
+   {
+    "type": "label",
+    "text": "Il1|",
+    "at": {
+     "x": 20,
+     "y": 92
+    },
+    "id": "stem_body",
+    "style": {
+     "font": "body",
+     "color": "fg"
+    }
+   },
+   {
+    "type": "label",
+    "text": "Il1|",
+    "at": {
+     "x": 40,
+     "y": 92
+    },
+    "id": "stem_caption",
+    "style": {
+     "font": "caption",
+     "color": "fg"
+    }
+   },
+   {
+    "type": "label",
+    "text": "Il1|",
+    "at": {
+     "x": 60,
+     "y": 92
+    },
+    "id": "stem_label",
+    "style": {
+     "font": "label",
+     "color": "fg"
+    }
+   }
+  ]
+ }
+}
