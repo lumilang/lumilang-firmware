@@ -9,6 +9,7 @@ here the whole time. A rotation that a board file states and the generated
 candidate does not carry. A backlight read from the slot the other bus uses.
 A candidate whose pins were never filled in.
 """
+import copy
 import re
 import subprocess
 import sys
@@ -17,6 +18,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import boardgen  # noqa: E402
+import boardnvs  # noqa: E402
 HDR = ROOT / "probe" / "main" / "board_profiles.h"
 
 fails = []
@@ -446,8 +450,6 @@ def check_holds_and_nvs():
             check(isinstance(v.get("gpio"), int) and v.get("level") in ("low", "high") and v["gpio"] not in ppins,
                   f"{path.name}: hold {k} needs an int gpio outside the panel's pins and level low|high")
 
-    sys.path.insert(0, str(ROOT / "tools"))
-    import boardnvs
     epd = yaml.safe_load((ROOT / "boards" / "nm-epd-420.yml").read_text())
     nvs = {k: v for k, _, v in boardnvs.rows(epd)}
     check(nvs["ctrl"] == "SSD1683" and nvs["s7"] == epd["panel"]["pins"]["busy"] and nvs["bus"] == 1,
@@ -456,7 +458,6 @@ def check_holds_and_nvs():
 
 SENSOR_DRIVERS = {"aht20"}
 SENSOR_MEASURES = {"temperature_c", "humidity_pct"}
-ONE_I2C_PORT = {"ESP32-C3"}   # the panel reads a sensor on I2C_NUM_1, which these chips lack
 
 
 def flat_pins(v):
@@ -470,22 +471,17 @@ def flat_pins(v):
 
 
 def check_one_sensor(who, b, s):
-    bus, pw = (b.get("buses") or {}).get(s.get("bus")) or {}, s.get("power") or {}
-    tp = (b.get("touch") or {}).get("pins") or {}
-    check(isinstance(bus.get("sda"), int) and isinstance(bus.get("scl"), int),
-          f"{who}: sensor {s.get('chip')} names bus {s.get('bus')!r}, which buses: does not give sda and scl")
+    pw = s.get("power") or {}
+    check(s.get("bus") in boardgen.i2c_buses(b),
+          f"{who}: sensor {s.get('chip')} names bus {s.get('bus')!r}, which is not a buses: entry with sda and scl or `touch`")
     check(isinstance(s.get("addr"), str) and 0x08 <= int(s["addr"], 0) <= 0x77,
           f"{who}: sensor {s.get('chip')} addr must be a quoted 7-bit hex string like \"0x38\"")
     check(set(s.get("measures") or []) and set(s["measures"]) <= SENSOR_MEASURES,
           f"{who}: sensor {s.get('chip')} measures {s.get('measures')} - one of {sorted(SENSOR_MEASURES)}")
     check(s.get("driver") in (None, *SENSOR_DRIVERS), f"{who}: sensor driver {s.get('driver')!r} is not one the panel has")
     if s.get("driver"):
-        check((b.get("mcu") or {}).get("chip") not in ONE_I2C_PORT,
-              f"{who}: a read sensor needs a second I2C port (the touch bus keeps I2C_NUM_0); {b['mcu']['chip']} has one")
         check(isinstance(pw.get("gpio"), int) and pw.get("level") in ("low", "high"),
               f"{who}: a read sensor needs power: {{gpio, level: low|high}}, the rail the panel switches")
-        check(not {bus.get("sda"), bus.get("scl")} & {tp.get("sda"), tp.get("scl")},
-              f"{who}: a read sensor shares pins with the touch bus; the panel opens a second I2C port and does not share a handle")
 
 
 def check_sensors_and_peripherals():
@@ -500,10 +496,78 @@ def check_sensors_and_peripherals():
               f"{who}: a peripheral's i2s pins {i2s} repeat or sit on a panel or bus pin")
 
 
+# @req HW-48. Every file in boards/ -> (buses {name: (sda, scl)}, parts {(bus, addr)}) as it declares them today.
+# A new board file is added here, so it cannot reach main without passing the I2C checks.
+I2C_TABLE = {
+    "dis03024h": ({"i2c_crowtail": (22, 21)}, set()),   # the Crowtail port; no part declared on it
+    "dis08070h": ({"touch": (19, 20)}, {("touch", 0x5D), ("touch", 0x18)}),   # GT911; V3's PCA9557
+    "dlc35010r": ({"touch": (38, 39)}, {("touch", 0x38)}),                    # FT6236
+    "esp32-2424s012": ({"touch": (4, 5)}, {("touch", 0x15)}),                 # CST816, a one-port C3
+    "esp32-4848s040c": ({"touch": (19, 45)}, {("touch", 0x5D)}),              # GT911
+    "m5dial": ({"touch": (11, 12), "port_a": (13, 15)}, {("touch", 0x38)}),   # FT3267; the Grove port
+    "nm-epd-420": ({"i2c": (39, 38)}, {("i2c", 0x38), ("i2c", 0x18)}),        # AHT20; ES8311
+    "trmnl-og-75": ({}, set()),
+    "waveshare-p4-7b": ({"touch": (7, 8)}, {("touch", 0x5D)}),                # GT911
+}
+
+
+def i2c_refused(b):
+    """The message boardgen refuses this board with, or None when it passes."""
+    try:
+        boardgen.check_i2c(b)
+    except SystemExit as e:
+        return str(e)
+    return None
+
+
+def check_i2c_boards():
+    """Every board file passes, and declares the buses and parts the table says; the refusals fire. @req HW-48"""
+    files = {p.stem for p in (ROOT / "boards").glob("*.yml")}
+    check(files == set(I2C_TABLE), f"boards/ has {sorted(files ^ set(I2C_TABLE))} not in test_boards.py's I2C_TABLE")
+    boards = {}
+    for p in sorted((ROOT / "boards").glob("*.yml")):
+        b = yaml.safe_load(p.read_text())
+        want = I2C_TABLE.get(p.stem)
+        if boardgen.is_inert(b):
+            check(want is None, f"{p.name}: inert, but I2C_TABLE expects buses")
+            continue
+        boards[b["id"]] = b
+        err = i2c_refused(b)
+        check(err is None, f"{p.name}: {err}")
+        got = (boardgen.i2c_buses(b), {(bus, int(str(a), 0)) for _, bus, a in boardgen.i2c_parts(b)})
+        check(want == got, f"{p.name}: I2C buses and parts are {got}, I2C_TABLE says {want}")
+
+    def refused(board, edit, *words):
+        b = copy.deepcopy(boards[board])
+        edit(b)
+        err = i2c_refused(b)
+        check(err is not None and all(w in err for w in words), f"{board}: expected a refusal naming {words}, got {err!r}")
+
+    aht = {"name": "climate", "chip": "AHT20", "bus": "touch", "addr": "0x38", "measures": ["temperature_c"],
+           "driver": "aht20", "power": {"gpio": 40, "level": "high"}}
+    for board, ctl in (("dlc35010r", "FT6236"), ("m5dial", "FT3267")):
+        refused(board, lambda b: b.setdefault("sensors", []).append(aht), ctl, "AHT20", "0x38", "second bus", "address")
+    second = {"i2c": {"sda": 41, "scl": 42}}
+    sensor_on_second = copy.deepcopy(boards["dlc35010r"])
+    sensor_on_second["buses"].update(second)
+    sensor_on_second["sensors"] = [dict(aht, bus="i2c")]
+    check(i2c_refused(sensor_on_second) is None, "dlc35010r: an AHT20 on a second bus must pass (S3 has two ports)")
+    one_port = copy.deepcopy(boards["esp32-2424s012"])
+    one_port["sensors"] = [dict(aht)]   # sharing the touch bus: CST816 0x15, AHT20 0x38
+    check(i2c_refused(one_port) is None, "esp32-2424s012: a sensor on the touch bus must pass on a one-port C3")
+    check("CONFIG_IDF_TARGET_ESP32C3" in boardgen.env_header([one_port]) and '"esp32-2424s012", 4, 5, 0x38'
+          in boardgen.env_header([one_port]), "esp32-2424s012: the C3 sensor must reach board_env.h with its chip")
+    refused("esp32-2424s012", lambda b: b["buses"].update(second), "ESP32-C3", "1", "port")
+    refused("waveshare-p4-7b", lambda b: b["buses"].update(second, i2c2={"sda": 43, "scl": 44}), "ESP32-P4", "2", "port")
+    refused("nm-epd-420", lambda b: b["sensors"][0].update(bus="nope"), "nope")
+    refused("nm-epd-420", lambda b: b["buses"].update(other={"sda": 38, "scl": 41}), "share a pin")
+    refused("nm-epd-420", lambda b: b["sensors"][0].update(addr="0x18"), "sensor AHT20", "codec", "0x18")
+    epd = boardgen.env_header([boards["nm-epd-420"]])
+    check('{"nm-epd-420", 39, 38, 0x38, 40, 1},' in epd, "nm-epd-420: its BOARD_ENV row changed")
+
+
 def check_rgb_nvs():
     """An rgb board's NVS carries its timing and guards, keyed as nvsimage.js keys them. @req HW-40"""
-    sys.path.insert(0, str(ROOT / "tools"))
-    import boardnvs
     crow = yaml.safe_load((ROOT / "boards" / "dis08070h.yml").read_text())
     nvs = {k: v for k, _, v in boardnvs.rows(crow)}
     check(nvs["bus"] == 3 and nvs["rpclk"] == 15000000 and nvs["rhpw"] == 48 and nvs["rvbp"] == 13
@@ -559,6 +623,7 @@ def check_init_bus(b):
 def check_board_buses(text, rows):
     check_touch_scanned()
     check_sensors_and_peripherals()
+    check_i2c_boards()
     check_answer_keys(text, rows)
     check_rgb_nvs()
     for b in live_boards():

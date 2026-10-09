@@ -5,10 +5,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The sensor is read on I2C_NUM_1, which the one-port c3 lacks: there the whole module is two stubs, 0 bytes. */
+#include "board_env.h"
+
+/* On the chips a board file gives a row; host tests build it everywhere. */
 #ifdef ESP_PLATFORM
-#include "soc/soc_caps.h"
-#define PANEL_ENV (SOC_I2C_NUM > 1)
+#define PANEL_ENV PANEL_ENV_TARGETS
 #else
 #define PANEL_ENV 1
 #endif
@@ -17,8 +18,6 @@
 static inline bool panel_env_json(char *out, size_t n) { (void) out; (void) n; return false; }
 static inline void panel_env_start(const char *board) { (void) board; }
 #else
-#include "board_env.h"
-
 /* What a driver needs of the board; the ESP glue and the host test each supply one. */
 typedef struct {
     bool (*write)(const uint8_t *b, size_t n);

@@ -108,16 +108,22 @@ uint32_t panel_env_step(void)
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM
 #include "driver/gpio.h"
-#include "driver/i2c_master.h"
 #include "esp_timer.h"
+#include "panel_i2c.h"
 
-enum { BUS_MS = 50 };
+static i2c_master_bus_handle_t s_bus;
 static i2c_master_dev_handle_t s_dev;
 static esp_timer_handle_t s_timer;
 static int s_pin, s_on;
 
-static bool bus_write(const uint8_t *b, size_t n) { return i2c_master_transmit(s_dev, b, n, BUS_MS) == ESP_OK; }
-static bool bus_read(uint8_t *b, size_t n) { return i2c_master_receive(s_dev, b, n, BUS_MS) == ESP_OK; }
+static bool bus_write(const uint8_t *b, size_t n)
+{
+    return panel_i2c_note(s_bus, i2c_master_transmit(s_dev, b, n, PANEL_I2C_TIMEOUT_MS)) == ESP_OK;
+}
+static bool bus_read(uint8_t *b, size_t n)
+{
+    return panel_i2c_note(s_bus, i2c_master_receive(s_dev, b, n, PANEL_I2C_TIMEOUT_MS)) == ESP_OK;
+}
 static void rail(bool on) { gpio_set_level(s_pin, on ? s_on : !s_on); }
 
 static void on_timer(void *arg)
@@ -126,7 +132,7 @@ static void on_timer(void *arg)
     esp_timer_start_once(s_timer, (uint64_t) panel_env_step() * 1000);
 }
 
-/* I2C_NUM_1: the touch bus, where a board has one, is I2C_NUM_0. @req HW-37 */
+/* @req HW-37 @req HW-48 */
 void panel_env_start(const char *board)
 {
     const board_env_t *e = panel_env_row(board);
@@ -134,17 +140,15 @@ void panel_env_start(const char *board)
         return;
     }
     static const panel_env_io_t io = {bus_write, bus_read, rail};
-    i2c_master_bus_config_t bc = {.i2c_port = I2C_NUM_1, .sda_io_num = e->sda, .scl_io_num = e->scl,
-                                  .clk_source = I2C_CLK_SRC_DEFAULT, .flags.enable_internal_pullup = true};
-    i2c_master_bus_handle_t bus;
     i2c_device_config_t dc = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = e->addr, .scl_speed_hz = 100000};
     const esp_timer_create_args_t ta = {.callback = on_timer, .name = "env"};
     s_pin = e->power;
     s_on = e->power_level;
     gpio_set_level(s_pin, !s_on);   /* level before direction: the rail never glitches */
     gpio_config_t o = {.pin_bit_mask = 1ULL << s_pin, .mode = GPIO_MODE_OUTPUT};
-    if (gpio_config(&o) != ESP_OK || i2c_new_master_bus(&bc, &bus) != ESP_OK ||
-        i2c_master_bus_add_device(bus, &dc, &s_dev) != ESP_OK || esp_timer_create(&ta, &s_timer) != ESP_OK) {
+    s_bus = panel_i2c_bus(e->sda, e->scl);
+    if (gpio_config(&o) != ESP_OK || !s_bus || i2c_master_bus_add_device(s_bus, &dc, &s_dev) != ESP_OK ||
+        esp_timer_create(&ta, &s_timer) != ESP_OK) {
         ESP_LOGW(TAG, "%s: sensor not started", e->board);
         return;
     }

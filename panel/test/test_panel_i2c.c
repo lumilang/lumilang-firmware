@@ -1,0 +1,56 @@
+/* @req HW-48
+ * The bus layer against a fake i2c_master driver: one bus per pin pair, ports handed out in order, none past the chip's
+ * high-power count, a timeout resets the bus and nothing else does.
+ *
+ *     for hp in 1 2; do cc -Wall -Wextra -Werror -DTEST_HP=$hp -o test_panel_i2c test_panel_i2c.c ../main/panel_i2c.c \
+ *        -Ii2c_stub -I../main -I../../plugin/host/shim && ./test_panel_i2c; done
+ */
+#include <stdio.h>
+
+#include "panel_i2c.h"
+#include "soc/soc_caps.h"
+
+
+static struct i2c_bus { int port; } s_bus[4];
+static int s_open[4], s_resets, s_created;
+
+esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *cfg, i2c_master_bus_handle_t *bus)
+{
+    if (cfg->i2c_port < 0 || cfg->i2c_port >= SOC_I2C_NUM || s_open[cfg->i2c_port]) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_open[cfg->i2c_port] = 1;
+    s_bus[cfg->i2c_port].port = cfg->i2c_port;
+    s_created++;
+    *bus = &s_bus[cfg->i2c_port];
+    return ESP_OK;
+}
+esp_err_t i2c_master_bus_reset(i2c_master_bus_handle_t bus) { (void) bus; s_resets++; return ESP_OK; }
+
+static int fails, checks;
+static void ok(int cond, const char *what)
+{
+    checks++;
+    if (!cond) {
+        fails++;
+        printf("FAIL: %s\n", what);
+    }
+}
+
+int main(void)
+{
+    i2c_master_bus_handle_t a = panel_i2c_bus(39, 38);
+    ok(a && s_created == 1, "the first ask opens a bus");
+    ok(panel_i2c_bus(39, 38) == a && s_created == 1, "the same pair is the same bus, opened once");
+    ok(panel_i2c_bus(38, 39) != a, "swapped pins are another bus");
+    int want = TEST_HP;
+    ok(s_created == (want > 2 ? 2 : want) && !s_open[TEST_HP], "ports open in order and stop at the high-power count");
+    ok(panel_i2c_bus(1, 2) == NULL && !s_open[TEST_HP], "a chip with no free port gets NULL, not the low-power port");
+    ok(panel_i2c_bus(39, 41) != a, "the same SDA with another SCL is not the bus");
+    ok(panel_i2c_bus(39, 38) == a, "an open pair still answers when the ports are full");
+    ok(panel_i2c_note(a, ESP_OK) == ESP_OK && panel_i2c_note(a, ESP_FAIL) == ESP_FAIL && s_resets == 0,
+       "success and a NACK leave the bus alone");
+    ok(panel_i2c_note(a, ESP_ERR_TIMEOUT) == ESP_ERR_TIMEOUT && s_resets == 1, "a timeout resets the bus and is passed on");
+    printf("%d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

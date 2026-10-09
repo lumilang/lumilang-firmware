@@ -21,6 +21,7 @@
 #include "epd_panel.h"
 #include "board_hold.h"
 #include "panel_env.h"
+#include "panel_i2c.h"
 #include "esp_lcd_touch.h"
 #include "esp_lcd_gc9a01.h"
 #include "esp_lcd_touch_cst816s.h"
@@ -59,6 +60,7 @@ static const char *TAG = "disp";
 
 static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_touch_handle_t s_touch;
+static i2c_master_bus_handle_t s_touch_bus;
 static lv_display_t          *s_lv_disp;
 static panel_config_t         s_cfg;
 /* Kept because the transfer-done callback is registered on it, and because
@@ -110,8 +112,6 @@ void panel_display_backlight(bool on)
  * report is one line every INSTR_REPORT_MS, and only when a watermark actually
  * moved, so a panel nobody is touching prints it once and then goes quiet. */
 #define INSTR_REPORT_MS 30000
-
-#define TOUCH_I2C_TIMEOUT_MS 50
 
 /* The board whose measured quirks (gamma, touch clock) this file applies by name. */
 #define WS_P4_7B "waveshare-p4-7b"
@@ -739,7 +739,7 @@ static void touch_task(void *arg)
 
         uint16_t x[1], y[1];
         uint8_t  count = 0;
-        esp_lcd_touch_read_data(s_touch);
+        panel_i2c_note(s_touch_bus, esp_lcd_touch_read_data(s_touch));   /* @req HW-48 */
         bool down = esp_lcd_touch_get_coordinates(s_touch, x, y, NULL, &count, 1)
                     && count;
 
@@ -1462,7 +1462,7 @@ static esp_err_t touch_try(i2c_master_bus_handle_t bus, const panel_config_t *c,
     cfg.dev_addr = addr ? addr : cfg.dev_addr;
     cfg.scl_speed_hz = hz ? hz : cfg.scl_speed_hz;
     /* 0 means wait forever: a wedged bus would stall the touch task for good. */
-    cfg.transaction_timeout_ms = TOUCH_I2C_TIMEOUT_MS;
+    cfg.transaction_timeout_ms = PANEL_I2C_TIMEOUT_MS;
     esp_lcd_panel_io_handle_t tio = NULL;
     if (esp_lcd_new_panel_io_i2c(bus, &cfg, &tio) != ESP_OK) {
         return ESP_FAIL;
@@ -1517,15 +1517,8 @@ static void open_touch(const panel_config_t *c)
     if (c->touch_cs >= 0 || c->touch_sda < 0) {   /* an SPI touch is opened before LVGL (open_spi_touch) */
         return;
     }
-    i2c_master_bus_config_t bcfg = {
-        .i2c_port = I2C_NUM_0,
-        .sda_io_num = c->touch_sda,
-        .scl_io_num = c->touch_scl,
-        .clk_source = I2C_CLK_SRC_DEFAULT,
-        .flags.enable_internal_pullup = true,
-    };
-    i2c_master_bus_handle_t bus = NULL;
-    if (i2c_new_master_bus(&bcfg, &bus) != ESP_OK) {
+    i2c_master_bus_handle_t bus = s_touch_bus = panel_i2c_bus(c->touch_sda, c->touch_scl);
+    if (!bus) {
         return;
     }
     touch_kind_t want = strcasestr(c->touch_controller, "gt911")    ? TOUCH_GT911
