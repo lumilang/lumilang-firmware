@@ -4,8 +4,7 @@
 # plugin/targets.json's `fragments`; under PANEL_SIM=1, before sdkconfig.qemu,
 # so the bench keeps its own flash layout and takes only the RAM settings.
 
-# the owner's decision for this board (2026-10-07): the pool is 32 KB, not the
-# fleet's 96. This board has no PSRAM; the measured cost is in HW-32's note.
+# The pool is 32 KB on this board, not the fleet's 96 (decided 2026-10-07). This board has no PSRAM; the measured cost is in HW-32's note.
 CONFIG_LV_MEM_SIZE=32768
 
 # 4 MB, one factory slot: no A/B pair holds a ~2 MB image (partitions.esp32c3-4mb.csv).

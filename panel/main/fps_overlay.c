@@ -33,7 +33,7 @@
 #include "lvgl_private.h"
 #include "lv_sysmon_neutralize.h"
 
-/* Height first: the row the owner asked for. Width is this project's own
+/* Height is the given size; width is this project's own
  * choice, wide enough to show a few seconds of history on the smallest
  * board (320x240, lumilang/TOUCH.md's Bench/Small panel row) without reaching
  * the centre where a bottom sheet or the edge pill would want it. */

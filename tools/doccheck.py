@@ -52,7 +52,7 @@ that way until somebody writes a `## Files` section, which is fine: a check
 that has never fired is not the same as a check that cannot fire, and
 `selftest` proves the difference on a scratch fixture.
 
-BROKEN LINKS ARE CHECKED MORE WIDELY, added per the owner's follow-up on this
+BROKEN LINKS ARE CHECKED MORE WIDELY, added as a follow-up on this
 issue: every tracked file, not just a `## Files` index, is scanned for a
 markdown link (`[text](path)`) or a backtick-quoted path
 (`` `some/file.md` ``) that looks like a real path — has both a recognised

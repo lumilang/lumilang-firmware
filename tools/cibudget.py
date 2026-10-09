@@ -448,12 +448,12 @@ def selftest_static():
 
 def selftest_stopgaps():
     sg = lambda text, b=None: static_case(files={"f.yml": text}, base=b)
-    assert any("without `until" in g for g in sg("# disabled temporarily by the owner"))
+    assert any("without `until" in g for g in sg("# disabled temporarily"))
     assert any("expired" in g for g in sg("# temporarily until 2026-10-01"))
     assert not sg("# temporarily until 2026-10-20")
-    legacy = dict(BASE, stopgaps=["f.yml: # disabled temporarily by the owner"])
-    assert not sg("# disabled temporarily by the owner", legacy)
-    assert any("past" in g for g in sg("# disabled temporarily by the owner", dict(legacy, legacy_until="2026-10-01")))
+    legacy = dict(BASE, stopgaps=["f.yml: # disabled temporarily"])
+    assert not sg("# disabled temporarily", legacy)
+    assert any("past" in g for g in sg("# disabled temporarily", dict(legacy, legacy_until="2026-10-01")))
     assert any("gone" in g for g in sg("nothing", legacy))
 
 

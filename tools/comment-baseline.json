@@ -108,9 +108,9 @@
    "lines": 25,
    "words": 237
   },
-  ".github/workflows/build.yml::38bcf821c3": {
+  ".github/workflows/build.yml::3c0ca910ca": {
    "file": ".github/workflows/build.yml",
-   "line": 3240,
+   "line": 3256,
    "lines": 65,
    "words": 769
   },
@@ -450,11 +450,11 @@
    "lines": 12,
    "words": 139
   },
-  "lumilang/render_harness/dither.c::cf3602d1c4": {
+  "lumilang/render_harness/dither.c::14e1165d08": {
    "file": "lumilang/render_harness/dither.c",
    "line": 1,
    "lines": 46,
-   "words": 476
+   "words": 473
   },
   "lumilang/render_harness/render_harness.c::810c8fae3a": {
    "file": "lumilang/render_harness/render_harness.c",
@@ -6044,6 +6044,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5321,
+ "measured": 5330,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
