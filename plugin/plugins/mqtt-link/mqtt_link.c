@@ -6,7 +6,7 @@
  *     disp/<id>/up/ctrl      panel -> server, a `@@` reply line
  *     disp/<id>/up/status    retained `online`; the last will is `offline` (DEV-18)
  *     disp/<id>/up/announce  retained on every connect: what this panel is (DEV-18)
- *     disp/<id>/up/{health,input}  retained every MQTT_LINK_HEALTH_S (DEV-12/UI-90)
+ *     disp/<id>/up/{health,input,env}  retained every MQTT_LINK_HEALTH_S (DEV-12/UI-90/DEV-32)
  *     disp/<id>/up/fingerprint  retained once per connection (HW-37)
  *     disp/<id>/dn/setup/proof  the setup's screen proof (HW-39)
  */
@@ -155,6 +155,8 @@ static char s_health[96];
 static char s_status[MQTT_LINK_ID_MAX + 15];
 /* "disp/" + id + "/up/input" (UI-90), composed with the others. */
 static char s_input[MQTT_LINK_ID_MAX + 14];
+/* "disp/" + id + "/up/env" (DEV-32). */
+static char s_env[MQTT_LINK_ID_MAX + 12];
 /* One line at a time, both publishes, on the UI task: static, not stack. 640: the
  * health line is ~450 on its own and DEV-21's fault adds up to ~150 (@req DEV-21 @req DEV-27). */
 static char s_line[640];
@@ -739,6 +741,12 @@ __attribute__((noinline)) static void publish_input(void)
     publish_line(s_input, cap_control_input, s_line, sizeof(s_line));
 }
 
+/* The board's temperature and humidity, on the same terms; nothing while the board has no reading. @req DEV-32 */
+static void publish_env(void)
+{
+    publish_line(s_env, cap_control_env, s_line, sizeof(s_line));
+}
+
 /* The string after `key` (`"name":"`) in the panel's own health line, or "":
  * a value that does not fit is left out rather than cut. */
 static void health_str(const char *health, const char *key, char *out, size_t n)
@@ -846,6 +854,7 @@ static esp_err_t start_client(void)
     snprintf(s_health, sizeof(s_health), "disp/%s/up/health", s_id);
     snprintf(s_status, sizeof(s_status), "disp/%s/up/status", s_id);
     snprintf(s_input, sizeof(s_input), "disp/%s/up/input", s_id);
+    snprintf(s_env, sizeof(s_env), "disp/%s/up/env", s_id);
     snapshot_announce();
 
     esp_mqtt_client_config_t cfg = {
@@ -1068,6 +1077,7 @@ static void tick(void)
     }
     publish_health();
     publish_input();
+    publish_env();
     publish_fingerprint();
     announce_if_turned();
 }

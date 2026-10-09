@@ -81,6 +81,10 @@ bool ctrl_health(char *out, size_t n);
  * line's fields only grow (UI-21). LVGL task. @req UI-90 */
 bool ctrl_input(char *out, size_t n);
 
+/* The board's temperature and humidity, {"temp_c":22.41,"rh":41.20}; false while there is no reading
+ * (no sensor declared, not sampled yet, or two misses). Any task. @req DEV-32 */
+bool ctrl_env(char *out, size_t n);
+
 /* LVGL task only; false may leave a cut string in out. @req DEV-18 */
 bool ctrl_display(char *out, size_t n);
 bool ctrl_board(char *out, size_t n);

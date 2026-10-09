@@ -109,6 +109,10 @@ bool cap_control_health(char *out, size_t n);
  * @req UI-90 */
 bool cap_control_input(char *out, size_t n);
 
+/* {"temp_c","rh"} from the sensor the board file declares; false while there is no reading, and on an
+ * image with no panel. 48 bytes fit. @req DEV-32 */
+bool cap_control_env(char *out, size_t n);
+
 /* {"w","h","dpi","shape","touch","color"}; UI task only, reads LVGL. @req DEV-18 */
 bool cap_control_display(char *out, size_t n);
 

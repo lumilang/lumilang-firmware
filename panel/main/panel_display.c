@@ -20,6 +20,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "epd_panel.h"
 #include "board_hold.h"
+#include "panel_env.h"
 #include "esp_lcd_touch.h"
 #include "esp_lcd_gc9a01.h"
 #include "esp_lcd_touch_cst816s.h"
@@ -1545,6 +1546,7 @@ static void apply_board_holds(const char *id)
         gpio_config(&o);
         ESP_LOGI(TAG, "%s: GPIO %d held %s", h->why, h->gpio, h->level ? "high" : "low");
     }
+    panel_env_start(id);   /* @req DEV-32: the board's own sensor, if its file declares one */
 }
 
 esp_err_t panel_display_start(const panel_config_t *c)

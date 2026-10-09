@@ -29,6 +29,7 @@
 #define STAT "disp/" ID "/up/status"
 #define ANNC "disp/" ID "/up/announce"
 #define INPT "disp/" ID "/up/input"
+#define ENVT "disp/" ID "/up/env"
 
 static bool says(char *out, size_t n, const char *what)
 {
@@ -59,6 +60,14 @@ bool ctrl_input(char *out, size_t n);
 bool ctrl_input(char *out, size_t n)
 {
     return says(out, n, "{\"lat50\":38,\"latn\":128}");
+}
+
+/* The board's temperature and humidity, when the board has a reading. @req DEV-32 */
+static bool s_has_env = true;
+bool ctrl_env(char *out, size_t n);
+bool ctrl_env(char *out, size_t n)
+{
+    return s_has_env && says(out, n, "{\"temp_c\":22.41,\"rh\":41.20}");
 }
 
 static bool s_turned;   /* the glass turned to portrait, live */
@@ -175,15 +184,22 @@ static void health_published(void)
     int before = fake_mqtt_publish_count(), qos, retain;
     hp_advance_ms(60000);              /* MQTT_LINK_HEALTH_S default */
     hp_tick();
-    hp_eq_int(fake_mqtt_publish_count(), before + 2, "one health and one input sample a minute");
+    hp_eq_int(fake_mqtt_publish_count(), before + 3, "one health, input and env sample a minute");
     const char *health = fake_mqtt_published(HLTH, &qos, &retain);
     hp_check(health && retain && strstr(health, "\"version\":\"1.2.3+abcd.ef01\""),
              "health retained, and the panel's own line (payload was: %s)", or_none(health));
-    hp_eq_str(fake_mqtt_last_publish_topic(), INPT, "then up/input");
+    hp_eq_str(fake_mqtt_last_publish_topic(), ENVT, "then up/env");
     hp_check(fake_mqtt_last_publish_retain() &&
-             !strcmp(fake_mqtt_last_publish_payload(), "{\"lat50\":38,\"latn\":128}"),
-             "retained, and the panel's touch line (payload was: %s)",
-             fake_mqtt_last_publish_payload());
+             !strcmp(fake_mqtt_last_publish_payload(), "{\"temp_c\":22.41,\"rh\":41.20}"),
+             "retained, and the board's reading (payload was: %s)", fake_mqtt_last_publish_payload());
+    hp_check(fake_mqtt_published(INPT, &qos, &retain) && retain, "up/input retained beside it");
+    s_has_env = false;                     /* no reading: nothing on up/env, the rest unchanged */
+    before = fake_mqtt_publish_count();
+    hp_advance_ms(60000);
+    hp_tick();
+    hp_eq_int(fake_mqtt_publish_count(), before + 2, "no sensor reading: health and input only");
+    hp_eq_str(fake_mqtt_last_publish_topic(), INPT, "so the last is up/input");
+    s_has_env = true;
     hp_check(health && strstr(health, "\"fg\":\"launcher\"}") != NULL,
              "a line past 320 characters keeps its last field, fg (len %d)", health ? (int) strlen(health) : 0);
     announce_follows_the_glass();   /* the next ticks: a turned glass is announced again */
@@ -197,7 +213,7 @@ static void announce_follows_the_glass(void)
     s_turned = true;
     hp_advance_ms(60000);
     hp_tick();
-    hp_eq_int(fake_mqtt_publish_count(), before + 3, "health, input and the announce again");
+    hp_eq_int(fake_mqtt_publish_count(), before + 4, "health, input, env and the announce again");
     const char *annc = fake_mqtt_published(ANNC, &qos, &retain);
     hp_check(annc && strstr(annc, "\"classes\":\"regular,portrait\""), "with the classes it lays out in now (was: %s)",
              or_none(annc));
@@ -205,11 +221,11 @@ static void announce_follows_the_glass(void)
     before = fake_mqtt_publish_count();
     hp_advance_ms(60000);
     hp_tick();
-    hp_eq_int(fake_mqtt_publish_count(), before + 2, "nothing turned since: health and input only");
+    hp_eq_int(fake_mqtt_publish_count(), before + 3, "nothing turned since: health, input and env only");
     s_turned = false;
     hp_advance_ms(60000);
     hp_tick();
-    hp_eq_int(fake_mqtt_publish_count(), before + 5, "turned back: announced back");
+    hp_eq_int(fake_mqtt_publish_count(), before + 7, "turned back: announced back");
 }
 
 /* Presence follows the session: online again on every reconnect, and

@@ -147,6 +147,19 @@ bool cap_control_input(char *out, size_t n)
     return out && n && ctrl_input(out, n);
 }
 
+/* The board's temperature and humidity; weak like ctrl_input(). @req DEV-32 */
+__attribute__((weak)) bool ctrl_env(char *out, size_t n)
+{
+    (void) out;
+    (void) n;
+    return false;
+}
+
+bool cap_control_env(char *out, size_t n)
+{
+    return out && n && ctrl_env(out, n);
+}
+
 __attribute__((weak)) bool ctrl_display(char *out, size_t n)
 {
     (void) out;

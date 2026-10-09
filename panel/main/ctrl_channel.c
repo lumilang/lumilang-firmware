@@ -33,6 +33,7 @@
 #include "lumilang_dump.h"
 #include "net_console.h"
 #include "panel.h"
+#include "panel_env.h"
 #include "panel_ota_mqtt.h"
 #include "panel_plug_mqtt.h"
 #include "plug.h"
@@ -941,6 +942,12 @@ bool ctrl_input(char *out, size_t n)
         in.moves_s, in.writes_s, in.drag_refr, in.drag_shown,
         in.cost_p50, in.cost_p95, in.stk_touch, in.stk_ui);
     return w > 0 && (size_t) w < n;
+}
+
+/* @req DEV-32 */
+bool ctrl_env(char *out, size_t n)
+{
+    return panel_env_json(out, n);
 }
 
 /* @req DEV-18 */

@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "board_fp.h"
+#include "panel_env.h"
 #include "board_hold.h"
 #include "panel.h"
 
@@ -42,6 +43,15 @@ uint64_t panel_lumip_owned(const panel_config_t *c)
             own(&m, h->gpio);
         }
     }
+#if PANEL_ENV
+    for (const board_env_t *e = BOARD_ENV; e->board; e++) {
+        if (!strcmp(e->board, c->id)) {
+            own(&m, e->sda);
+            own(&m, e->scl);
+            own(&m, e->power);
+        }
+    }
+#endif
     return m;
 }
 

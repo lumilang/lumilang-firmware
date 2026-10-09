@@ -454,6 +454,52 @@ def check_holds_and_nvs():
           f"boardnvs: nm-epd-420 should carry SSD1683, SPI and BUSY in s7, got {nvs}")
 
 
+SENSOR_DRIVERS = {"aht20"}
+SENSOR_MEASURES = {"temperature_c", "humidity_pct"}
+ONE_I2C_PORT = {"ESP32-C3"}   # the panel reads a sensor on I2C_NUM_1, which these chips lack
+
+
+def flat_pins(v):
+    """Every int in a pin map, whatever its nesting."""
+    if isinstance(v, bool):
+        return []
+    if isinstance(v, int):
+        return [v]
+    vals = v.values() if isinstance(v, dict) else v if isinstance(v, list) else []
+    return [p for x in vals for p in flat_pins(x)]
+
+
+def check_one_sensor(who, b, s):
+    bus, pw = (b.get("buses") or {}).get(s.get("bus")) or {}, s.get("power") or {}
+    tp = (b.get("touch") or {}).get("pins") or {}
+    check(isinstance(bus.get("sda"), int) and isinstance(bus.get("scl"), int),
+          f"{who}: sensor {s.get('chip')} names bus {s.get('bus')!r}, which buses: does not give sda and scl")
+    check(isinstance(s.get("addr"), str) and 0x08 <= int(s["addr"], 0) <= 0x77,
+          f"{who}: sensor {s.get('chip')} addr must be a quoted 7-bit hex string like \"0x38\"")
+    check(set(s.get("measures") or []) and set(s["measures"]) <= SENSOR_MEASURES,
+          f"{who}: sensor {s.get('chip')} measures {s.get('measures')} - one of {sorted(SENSOR_MEASURES)}")
+    check(s.get("driver") in (None, *SENSOR_DRIVERS), f"{who}: sensor driver {s.get('driver')!r} is not one the panel has")
+    if s.get("driver"):
+        check((b.get("mcu") or {}).get("chip") not in ONE_I2C_PORT,
+              f"{who}: a read sensor needs a second I2C port (the touch bus keeps I2C_NUM_0); {b['mcu']['chip']} has one")
+        check(isinstance(pw.get("gpio"), int) and pw.get("level") in ("low", "high"),
+              f"{who}: a read sensor needs power: {{gpio, level: low|high}}, the rail the panel switches")
+        check(not {bus.get("sda"), bus.get("scl")} & {tp.get("sda"), tp.get("scl")},
+              f"{who}: a read sensor shares pins with the touch bus; the panel opens a second I2C port and does not share a handle")
+
+
+def check_sensors_and_peripherals():
+    """A declared sensor is readable from its own file; a declared peripheral takes no pin the panel or a bus has. @req HW-47"""
+    for b in live_boards():
+        who = b["id"]
+        for s in b.get("sensors") or []:
+            check_one_sensor(who, b, s)
+        taken = set(flat_pins((b.get("panel") or {}).get("pins"))) | set(flat_pins(b.get("buses")))
+        i2s = [p for per in b.get("peripherals") or [] for p in flat_pins(per.get("i2s"))]
+        check(len(i2s) == len(set(i2s)) and not set(i2s) & taken,
+              f"{who}: a peripheral's i2s pins {i2s} repeat or sit on a panel or bus pin")
+
+
 def check_rgb_nvs():
     """An rgb board's NVS carries its timing and guards, keyed as nvsimage.js keys them. @req HW-40"""
     sys.path.insert(0, str(ROOT / "tools"))
@@ -512,6 +558,7 @@ def check_init_bus(b):
 
 def check_board_buses(text, rows):
     check_touch_scanned()
+    check_sensors_and_peripherals()
     check_answer_keys(text, rows)
     check_rgb_nvs()
     for b in live_boards():
