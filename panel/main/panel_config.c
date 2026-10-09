@@ -64,6 +64,7 @@ static void fallback(panel_config_t *c)
     c->touch_sda = 7;
     c->touch_scl = 8;
     c->touch_rst = -1;
+    c->touch_cs = c->touch_miso = -1;
     strlcpy(c->touch_controller, "GT911", sizeof(c->touch_controller));
     c->diagonal_mm = 178;
     strlcpy(c->shape, "rect", sizeof(c->shape));
@@ -92,6 +93,7 @@ static void fallback(panel_config_t *c)
     c->touch_sda = 38;
     c->touch_scl = 39;
     c->touch_rst = -1;
+    c->touch_cs = c->touch_miso = -1;
     /* @req HW-11. The physics, transcribed from boards/dlc35010r.yml the same
      * way every pin above it was: 88.9 mm of diagonal - 3.5 in, the vendor's
      * own product name - rounded to whole millimetres, and a rectangular TFT.
@@ -228,6 +230,8 @@ esp_err_t panel_config_load(panel_config_t *out)
     get_i32(h, "tsda", &out->touch_sda, -1);
     get_i32(h, "tscl", &out->touch_scl, -1);
     get_i32(h, "trst", &out->touch_rst, -1);
+    get_i32(h, "tcs", &out->touch_cs, -1);       /* @req HW-40 */
+    get_i32(h, "tmiso", &out->touch_miso, -1);
     /* @req HW-11. A stored configuration written before these existed simply
      * has none of them, which reads back as 0 and "" - a board that says
      * nothing, which panel_dpi() and panel_shape() already handle out loud.
@@ -335,6 +339,8 @@ esp_err_t panel_config_store(const panel_config_t *c)
     put_i32(h, "tsda", c->touch_sda);
     put_i32(h, "tscl", c->touch_scl);
     put_i32(h, "trst", c->touch_rst);
+    put_i32(h, "tcs", c->touch_cs);              /* @req HW-40 */
+    put_i32(h, "tmiso", c->touch_miso);
     put_i32(h, "wmm", c->width_mm);          /* @req HW-11 */
     put_i32(h, "hmm", c->height_mm);
     put_i32(h, "dmm", c->diagonal_mm);
@@ -512,6 +518,42 @@ void panel_pref_fps_load(bool *out)
     nvs_close(h);
 }
 
+/* @req HW-40. Five i32 keys rather than a blob: every NVS this file is built against has those. */
+static const char *const TCAL_KEYS[5] = {"tcx0", "tcx1", "tcy0", "tcy1", "tcsw"};
+
+bool panel_pref_tcal_load(int out[5])
+{
+    nvs_handle_t h;
+    if (nvs_open(PREFS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return false;
+    }
+    bool ok = true;
+    for (int i = 0; i < 5 && ok; i++) {
+        int32_t v = 0;
+        ok = nvs_get_i32(h, TCAL_KEYS[i], &v) == ESP_OK;
+        out[i] = v;
+    }
+    nvs_close(h);
+    return ok;
+}
+
+esp_err_t panel_pref_tcal_store(const int cal[5])
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(PREFS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    for (int i = 0; i < 5 && err == ESP_OK; i++) {
+        err = nvs_set_i32(h, TCAL_KEYS[i], cal[i]);
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    return err;
+}
+
 esp_err_t panel_pref_fps_store(bool on)
 {
     nvs_handle_t h;
@@ -567,8 +609,12 @@ void panel_config_report(const panel_config_t *c)
     }
     ESP_LOGI(TAG, "  swap_xy %d mirror_x %d mirror_y %d bgr %d swap_bytes %d",
              c->swap_xy, c->mirror_x, c->mirror_y, c->bgr, c->swap_bytes);
-    ESP_LOGI(TAG, "  touch %s",
-             c->touch_sda >= 0 ? "on the I2C bus the probe found" : "none");
+    if (c->touch_cs >= 0) {                      /* @req HW-40 */
+        ESP_LOGI(TAG, "  touch %s on the panel's spi bus, cs %d miso %d", c->touch_controller,
+                 c->touch_cs, c->touch_miso);
+    } else {
+        ESP_LOGI(TAG, "  touch %s", c->touch_sda >= 0 ? "on the I2C bus the probe found" : "none");
+    }
     /* @req HW-11. Printed beside the pin map rather than only when a density
      * is asked for, because "what does this board think it is" is one
      * question and the answer is incomplete without its physics. */

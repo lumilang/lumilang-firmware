@@ -108,6 +108,7 @@ function nvsPanelcfg(line) {
     ...sig.map((v, i) => i32('s' + i, v)), ...list('data', 16, -1).map((v, i) => i32('d' + i, v)),
     ...['bl_low', 'swap_xy', 'mirror_x', 'mirror_y', 'bgr', 'swap_bytes', 'invert'].map(k => u8(k, on(k))),
     i32('tsda', int('tsda', -1)), i32('tscl', int('tscl', -1)), i32('trst', int('trst', -1)),
+    i32('tcs', int('tcs', -1)), i32('tmiso', int('tmiso', -1)),
     i32('wmm', int('wmm', 0)), i32('hmm', int('hmm', 0)), i32('dmm', int('dmm', 0)),
     [ns, 'shape', 'string', /^(rect|round)$/.test(f.shape || '') ? f.shape : ''], [ns, 'tctrl', 'string', str('tctrl', 16, '')],
     ...['rpclk', 'rhpw', 'rhbp', 'rhfp', 'rvpw', 'rvbp', 'rvfp'].map((k, i) => i32(k, rgb[i])),

@@ -20,7 +20,7 @@ components:
   atanisoft/esp_lcd_touch_xpt2046:
     license: MIT
     source: https://github.com/atanisoft/esp_lcd_touch_xpt2046
-    why: XPT2046 resistive touch, tried by the probe image only
+    why: XPT2046 resistive touch; declared by the probe image, driven by the panel on the CrowPanel 2.4 (HW-40)
   espressif/esp_lcd_ili9341:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp

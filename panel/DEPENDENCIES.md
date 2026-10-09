@@ -41,7 +41,7 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | Component | Constraint (consumer) | Licence | Source | Ships | Why |
 |---|---|---|---|---|---|
 | atanisoft/esp_lcd_ili9488 | `*` (probe/main); `^1.1.1` (panel/main) | MIT | https://github.com/atanisoft/esp_lcd_ili9488 | yes | ILI9488 panel driver |
-| atanisoft/esp_lcd_touch_xpt2046 | `*` (probe/main) | MIT | https://github.com/atanisoft/esp_lcd_touch_xpt2046 | yes | XPT2046 resistive touch, tried by the probe image only |
+| atanisoft/esp_lcd_touch_xpt2046 | `*` (probe/main); `^1.0.6` (panel/main) | MIT | https://github.com/atanisoft/esp_lcd_touch_xpt2046 | yes | XPT2046 resistive touch; declared by the probe image, driven by the panel on the CrowPanel 2.4 (HW-40) |
 | espressif/cjson | `^1.7.19` (plugin/plugins/lumilang-remote, plugin/plugins/plugin-manager, plugin/plugins/samsung-proto); `^1.7.19~1` (panel/main) | MIT | https://github.com/espressif/idf-extra-components | yes | JSON for config, the plugin manager and the Samsung protocol |
 | espressif/cmake_utilities | via espressif/esp_lcd_ek79007 | Apache-2.0 | https://github.com/espressif/esp-iot-solution | no | build helpers esp_lcd_ek79007 requires; nothing of it is linked |
 | espressif/eppp_link | via espressif/wifi_remote_over_eppp | Apache-2.0 | https://github.com/espressif/esp-protocols | yes | the point-to-point link wifi_remote_over_eppp runs on |

@@ -52,6 +52,7 @@
 #include "gesture.h"
 #include "input_stats.h"
 #include "panel_st7701.h"
+#include "panel_xpt2046.h"
 #include "panel.h"
 
 static const char *TAG = "disp";
@@ -986,7 +987,7 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
     spi_bus_config_t bus = {
         .sclk_io_num = c->sig[0],
         .mosi_io_num = c->sig[1],
-        .miso_io_num = c->sig[2],
+        .miso_io_num = c->sig[2] >= 0 ? c->sig[2] : c->touch_miso,   /* @req HW-40: an XPT2046's DOUT */
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
         /* @req HW-15. Same pool-sizing rule as the i80 bus above, and the
@@ -1494,9 +1495,26 @@ static esp_err_t touch_try(i2c_master_bus_handle_t bus, const panel_config_t *c,
 
 /* The named controller first, then the others (a name is evidence, the address is what
  * answers), then a GT911 on 0x14, where one with no reset line can sit after a cold start. @req HW-10 */
+/* @req HW-40. An SPI touch controller on the panel's bus: the XPT2046, fitted to the glass first. */
+static void open_spi_touch(const panel_config_t *c)
+{
+    if (c->touch_cs < 0) {
+        return;
+    }
+#if PANEL_HAS_XPT2046
+    if (c->bus == PANEL_BUS_SPI && panel_xpt2046_open(c, &s_touch) == ESP_OK) {
+        panel_xpt2046_settle(c, s_panel, s_io, s_touch);
+        ESP_LOGI(TAG, "touch: XPT2046 on the panel's spi bus, cs %d", c->touch_cs);
+        return;
+    }
+#endif
+    ESP_LOGW(TAG, "touch on spi cs %d: this image drives no %s there - carrying on without it",
+             c->touch_cs, c->touch_controller[0] ? c->touch_controller : "controller");
+}
+
 static void open_touch(const panel_config_t *c)
 {
-    if (c->touch_sda < 0) {
+    if (c->touch_cs >= 0 || c->touch_sda < 0) {   /* an SPI touch is opened before LVGL (open_spi_touch) */
         return;
     }
     i2c_master_bus_config_t bcfg = {
@@ -1547,6 +1565,32 @@ static void apply_board_holds(const char *id)
         ESP_LOGI(TAG, "%s: GPIO %d held %s", h->why, h->gpio, h->level ? "high" : "low");
     }
     panel_env_start(id);   /* @req DEV-32: the board's own sensor, if its file declares one */
+}
+
+/* The panel's mounting transform, set once after init. */
+static void orient_panel(const panel_config_t *c)
+{
+    /* Order matters: swapping the axes after mirroring mirrors the wrong one.
+     * The probe reports these three together for the same reason.
+     *
+     * On an rgb bus these are a software transform costing a full-frame copy
+     * per draw, and the driver may refuse them outright. A refusal is worth a
+     * line in the log and is not worth failing over: an upside-down panel is
+     * still a panel, and this is a wall display rather than an instrument. */
+    esp_err_t rot = ESP_OK;
+    if (c->swap_xy) {
+        rot = esp_lcd_panel_swap_xy(s_panel, true);
+    }
+    esp_err_t mir = esp_lcd_panel_mirror(s_panel, c->mirror_x, c->mirror_y);
+    if (rot != ESP_OK || mir != ESP_OK) {
+        if (c->bus == PANEL_BUS_RGB || c->bus == PANEL_BUS_DSI) {
+            ESP_LOGW(TAG, "this rgb panel will not rotate or mirror in the "
+                          "driver - the picture may be flipped");
+        } else {
+            ESP_ERROR_CHECK(rot);
+            ESP_ERROR_CHECK(mir);
+        }
+    }
 }
 
 esp_err_t panel_display_start(const panel_config_t *c)
@@ -1651,28 +1695,8 @@ esp_err_t panel_display_start(const panel_config_t *c)
         ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
     }
 
-    /* Order matters: swapping the axes after mirroring mirrors the wrong one.
-     * The probe reports these three together for the same reason.
-     *
-     * On an rgb bus these are a software transform costing a full-frame copy
-     * per draw, and the driver may refuse them outright. A refusal is worth a
-     * line in the log and is not worth failing over: an upside-down panel is
-     * still a panel, and this is a wall display rather than an instrument. */
-    esp_err_t rot = ESP_OK;
-    if (c->swap_xy) {
-        rot = esp_lcd_panel_swap_xy(s_panel, true);
-    }
-    esp_err_t mir = esp_lcd_panel_mirror(s_panel, c->mirror_x, c->mirror_y);
-    if (rot != ESP_OK || mir != ESP_OK) {
-        if (c->bus == PANEL_BUS_RGB || c->bus == PANEL_BUS_DSI) {
-            ESP_LOGW(TAG, "this rgb panel will not rotate or mirror in the "
-                          "driver - the picture may be flipped");
-        } else {
-            ESP_ERROR_CHECK(rot);
-            ESP_ERROR_CHECK(mir);
-        }
-    }
-
+    orient_panel(c);
+    open_spi_touch(c);      /* @req HW-40: before LVGL - its first-boot taps draw on the bare panel */
     lv_init();
     s_lv_disp = lv_display_create(c->width, c->height);
     lv_display_set_flush_cb(s_lv_disp, s_is_epd ? flush_epd : flush);

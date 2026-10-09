@@ -93,6 +93,25 @@
       "fragments": [
         "sdkconfig.dis08070h"
       ]
+    },
+    "dis03024h": {
+      "chip": "esp32",
+      "board": "dis03024h",
+      "publish": "board",
+      "flash_bytes": 4194304,
+      "app_slot_bytes": 3080192,
+      "psram_bytes": 0,
+      "slots": 1,
+      "partition_table": "panel/partitions.esp32c3-4mb.csv: one 0x2F0000 factory slot plus a 1 MiB PluginFS storage partition, as the other 4 MB boards; the esp32 target's 0x1D0000 OTA slots do not hold the ~2.1 MB composed set",
+      "base_app_bytes": 0,
+      "note": "HW-32/HW-40: the Elecrow CrowPanel 2.4\" (WZ2432R024), an ESP32-WROOM-32-N4 - classic ESP32, 4 MB flash, no PSRAM - on the round C3's terms: a 32 KB LVGL pool and its own draw-buffer budget. Published as panel-dis03024h, offered to this board only. base_app_bytes is 0 until measured.",
+      "agent_io_bytes": 4096,
+      "fragments": [
+        "sdkconfig.dis03024h"
+      ],
+      "defines": {
+        "PANEL_DRAW_BUFFER_BYTES": 40960
+      }
     }
   }
 }

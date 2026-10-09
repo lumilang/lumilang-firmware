@@ -650,8 +650,9 @@ def test_the_picker_preselects_what_the_firmware_parses():
         r = by.get("esp32-2424s012", {})
         check("the 2424S012 waits for an ESP32-C3 build this fixture does not publish (HW-32)",
               r.get("status") == "probe" and "ESP32-C3" in r.get("why", ""), r)
-        check("an inert board says why and has no manifest",
-              by["dis03024h"]["status"] == "probe" and "manifest" not in by["dis03024h"])
+        g = by.get("dis03024h", {})
+        check("the CrowPanel 2.4 waits for its own build, not a chip's (HW-40)",
+              g.get("status") == "probe" and "ESP32 built for this board" in g.get("why", ""), g)
         c = by.get("dis08070h", {})
         check("the CrowPanel 7.0 waits for its own build, not the 16 MB ESP32-S3 one (HW-40)",
               c.get("status") == "probe" and "built for this board" in c.get("why", ""), c)
@@ -666,6 +667,11 @@ def test_a_board_target_gets_its_own_image():
     want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
     check("the CrowPanel 7.0 line is the one the door's test stores",
           "setup " + (mksite.board_setup(b, unverified_ok=True) or "") == want, want)
+    g = mksite.read_board(ROOT / "boards" / "dis03024h.yml")
+    at = door.index('"setup id=dis03024h')
+    want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
+    check("the CrowPanel 2.4 line is the one the door's test stores, its XPT2046 on spi",
+          "setup " + (mksite.board_setup(g, unverified_ok=True) or "") == want, want)
     with tempfile.TemporaryDirectory() as t:
         parts_dir(Path(t), name="panel-dis08070h")
         hidden = published(Path(t))

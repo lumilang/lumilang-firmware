@@ -47,6 +47,10 @@
     {
      "name": "idf-component-manager:constraint",
      "value": "*"
+    },
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^1.0.6"
     }
    ],
    "licenses": [

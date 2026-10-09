@@ -166,6 +166,22 @@ static const probe_board_t PROBE_BOARDS[] = {
 #ifdef PROBE_ANSWER_KEYS
 static const probe_board_t PROBE_ANSWER_KEY_BOARDS[] = {
     {
+        .id = "dis03024h", .name = "Elecrow CrowPanel 2.4\" HMI (WZ2432R024)",
+        .bus = BUS_SPI, .controller = "ILI9341V",
+        .width = 240, .height = 320,
+        .width_mm = 0, .height_mm = 0, .diagonal_mm = 61,
+        .shape = "rect",
+        .sig = {14, 13, -2, 15, 2, -2, 27, -1},
+        .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
+        .data_width = 0,
+        .backlight_active_low = false,
+        .swap_xy = false, .mirror_x = true, .mirror_y = false,
+        .touch_controller = "XPT2046", .touch_addr = "0x00",
+        .touch = {-2, -2, -1, -1},
+        .in_use = {2, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 36},
+        .in_use_n = 19,
+    },
+    {
         .id = "dis08070h", .name = "Elecrow CrowPanel 7.0\" HMI (WZ8048C070)",
         .bus = BUS_RGB, .controller = "EK9716BD3+EK73002ACGB",
         .width = 800, .height = 480,
@@ -183,7 +199,7 @@ static const probe_board_t PROBE_ANSWER_KEY_BOARDS[] = {
     },
 };
 
-#define PROBE_ANSWER_KEY_COUNT 1
+#define PROBE_ANSWER_KEY_COUNT 2
 #endif
 
 /* Pin frequency by role. Counted across the board files here plus the

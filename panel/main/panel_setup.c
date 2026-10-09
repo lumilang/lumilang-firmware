@@ -269,6 +269,7 @@ static const setup_field_t FIELDS[] = {
     FLD("invert", F_BOOL, invert, 1),
     FLD("tsda", F_INT, touch_sda, 1), FLD("tscl", F_INT, touch_scl, 1), FLD("trst", F_INT, touch_rst, 1),   /* @req HW-32 */
     STR("tctrl", touch_controller),
+    FLD("tcs", F_INT, touch_cs, 1), FLD("tmiso", F_INT, touch_miso, 1),   /* @req HW-40: SPI touch */
     FLD("wmm", F_INT, width_mm, 1), FLD("hmm", F_INT, height_mm, 1),   /* @req HW-11 */
     FLD("dmm", F_INT, diagonal_mm, 1), FLD("shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
     FLD("rgb", F_RGB, rgb, 8),           /* pclk_hz,hpw,hbp,hfp,vpw,vbp,vfp,flags */
@@ -293,7 +294,7 @@ static void setup_defaults(panel_config_t *c)
     memset(c, 0, sizeof(*c));
     strlcpy(c->controller, "unknown", sizeof(c->controller));
     c->bus = PANEL_BUS_I80;
-    c->touch_sda = c->touch_scl = c->touch_rst = -1;
+    c->touch_sda = c->touch_scl = c->touch_rst = c->touch_cs = c->touch_miso = -1;
     for (size_t i = 0; i < NFIELDS; i++) {
         if (FIELDS[i].kind == F_LIST) {
             for (int j = 0; j < FIELDS[i].n; j++) {

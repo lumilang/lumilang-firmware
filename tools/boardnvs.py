@@ -55,6 +55,7 @@ def rows(b):
     out += [(k, "u8", 1 if v else 0) for k, v in flags.items()]
     out += [("tsda", "i32", boardgen.pin(tpins.get("sda"))), ("tscl", "i32", boardgen.pin(tpins.get("scl"))),
             ("trst", "i32", max(-1, boardgen.pin(tpins.get("rst")))),
+            ("tcs", "i32", max(-1, boardgen.pin(tpins.get("cs")))), ("tmiso", "i32", max(-1, boardgen.pin(tpins.get("miso")))),
             ("tctrl", "string", t.get("controller", "")),
             ("wmm", "i32", boardgen.mm(p.get("width_mm"))), ("hmm", "i32", boardgen.mm(p.get("height_mm"))),
             ("dmm", "i32", boardgen.mm(p.get("diagonal_mm"))), ("shape", "string", boardgen.shape_of(p.get("shape")))]

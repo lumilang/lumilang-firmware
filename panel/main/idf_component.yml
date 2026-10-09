@@ -41,3 +41,8 @@ dependencies:
   # @req HW-32 - the ESP32-2424S012's round GC9A01 panel and its CST816 touch (both Apache-2.0).
   espressif/esp_lcd_gc9a01: "^2.0.4"
   espressif/esp_lcd_touch_cst816s: "^1.1.2"
+  # @req HW-40 - the CrowPanel 2.4's resistive touch (atanisoft, MIT); SPI, on the panel's bus.
+  atanisoft/esp_lcd_touch_xpt2046:
+    version: "^1.0.6"
+    rules:
+      - if: "target in [esp32]"
