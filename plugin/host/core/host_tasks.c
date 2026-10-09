@@ -28,7 +28,9 @@
 /* Eight is more than any set in this tree starts, and a fixed table keeps the
  * harness's own allocation out of the picture when a test is measuring a
  * plugin's. */
+#ifndef HOST_MAX_TASKS
 #define HOST_MAX_TASKS 8
+#endif
 
 /* SLOT_BLOCKED is a task waiting with no deadline - xQueueReceive() with
  * portMAX_DELAY, which is how the plugin runtime's worker parks between jobs
