@@ -53,6 +53,10 @@ static volatile gest_action_t s_pending;
 /* The same commit as a document swipe; NULL for a bar key. @req UI-53 */
 static const char *volatile s_pending_swipe;
 static volatile bool          s_claimed;   /* a stroke was taken this frame */
+/* The page drag (UI-98): its recogniser, and the document swipe a commit left
+ * for the service pass (deferred for the reason an edge stroke's is). */
+static gest_pan_t s_pan;
+static const char *volatile s_pan_swipe;
 
 /* The double-back escape. An app may consume `sys.back`, but not twice: a
  * second back gesture inside this window goes to the runtime whatever the app
@@ -100,16 +104,8 @@ static int32_t mm(double v)
  *
  * The walk is bounded by the widget count, which CAP-1 already bounds, and it
  * happens once per press rather than once per sample. */
-static bool excluded_at(lv_obj_t *obj, int32_t x, int32_t y)
+static bool claims_back(lv_obj_t *obj, int32_t x, int32_t y)
 {
-    if (!obj) {
-        return false;
-    }
-    lv_area_t a;
-    lv_obj_get_coords(obj, &a);
-    if (x < a.x1 || x > a.x2 || y < a.y1 || y > a.y2) {
-        return false;                      /* nothing below it can contain the point */
-    }
     if (lv_obj_has_flag(obj, LV_OBJ_FLAG_USER_1)) {
         /* A shaped drag claims its shape, not its box. @req UI-88 */
 #if LUMILANG_HIT_SHAPES
@@ -119,13 +115,93 @@ static bool excluded_at(lv_obj_t *obj, int32_t x, int32_t y)
         return true;
 #endif
     }
+    (void) x;
+    (void) y;
+    return false;
+}
+
+/* Whether `pred` holds for any node under the point, walking down from `obj`. */
+static bool any_at(lv_obj_t *obj, int32_t x, int32_t y, bool (*pred)(lv_obj_t *, int32_t, int32_t))
+{
+    if (!obj) {
+        return false;
+    }
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    if (x < a.x1 || x > a.x2 || y < a.y1 || y > a.y2) {
+        return false;                      /* nothing below it can contain the point */
+    }
+    if (pred(obj, x, y)) {
+        return true;
+    }
     uint32_t n = lv_obj_get_child_count(obj);
     for (uint32_t i = 0; i < n; i++) {
-        if (excluded_at(lv_obj_get_child(obj, i), x, y)) {
+        if (any_at(lv_obj_get_child(obj, i), x, y, pred)) {
             return true;
         }
     }
     return false;
+}
+
+static bool excluded_at(lv_obj_t *obj, int32_t x, int32_t y)
+{
+    return any_at(obj, x, y, claims_back);
+}
+
+/* Does a container that scrolls sideways, and has somewhere to scroll to, own the point? The screen is
+ * scrollable in LVGL by default; one whose content fits owns nothing, so the content is asked. @req UI-98 */
+static bool scrolls_sideways(lv_obj_t *obj, int32_t x, int32_t y)
+{
+    (void) x;
+    (void) y;
+    return lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE) && (lv_obj_get_scroll_dir(obj) & LV_DIR_HOR) &&
+           (lv_obj_get_scroll_left(obj) > 0 || lv_obj_get_scroll_right(obj) > 0);
+}
+
+/* The screen's content moved sideways by dx: its children, as the screen itself
+ * is the display's and does not move. */
+static void slide(lv_obj_t *scr, int32_t dx)
+{
+    uint32_t n = scr ? lv_obj_get_child_count(scr) : 0;
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_set_style_translate_x(lv_obj_get_child(scr, i), dx, 0);
+    }
+}
+
+/* Whom a press there leaves the drag to: an edge strip, a screen that turns no pages, a control or a scroller. */
+static bool pan_owned(lv_obj_t *scr, int32_t x, int32_t y)
+{
+    return gest_edge_at(&s_g, x, y) != GEST_EDGE_NONE || !lumilang_swipe_verb("left") || !lumilang_swipe_verb("right") ||
+           excluded_at(scr, x, y) || any_at(scr, x, y, scrolls_sideways);
+}
+
+/* The page drag, one sample: the screen follows the finger while it is
+ * claimed, and a commit leaves the document's own swipe pending, as an edge
+ * stroke's does. A screen that does not turn pages never starts one. @req UI-98 */
+static void pan_feed(lv_indev_t *indev, int32_t x, int32_t y, bool pressed, uint32_t t, bool press_edge)
+{
+    lv_obj_t *scr = lv_screen_active();
+    if (s_g.phase == GEST_PHASE_DRAG) {
+        return;                                 /* an edge stroke has it */
+    }
+    bool owned = press_edge && pan_owned(scr, x, y);
+    if (!press_edge && s_pan.phase != GEST_PHASE_WATCH && s_pan.phase != GEST_PHASE_DRAG && pressed) {
+        return;
+    }
+    gest_phase_t before = s_pan.phase;
+    gest_phase_t phase  = gest_pan_feed(&s_pan, x, y, pressed, t, owned);
+    if (phase == GEST_PHASE_DRAG) {
+        if (before != GEST_PHASE_DRAG && s_g.phase != GEST_PHASE_DRAG) {
+            lv_indev_wait_release(indev);       /* the document's press is lost, never a click */
+            s_claimed = true;
+        }
+        slide(scr, s_pan.dx);
+    } else if (before == GEST_PHASE_DRAG) {
+        slide(scr, 0);
+        if (gest_pan_step(&s_pan)) {
+            s_pan_swipe = gest_pan_step(&s_pan) > 0 ? "left" : "right";
+        }
+    }
 }
 
 /* --------------------------------------------------- the bottom strip ----- */
@@ -249,6 +325,7 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 
     gest_phase_t before = s_g.phase;
     gest_phase_t phase  = gest_feed(&s_g, x, y, pressed, t, excl);
+    pan_feed(indev, x, y, pressed, t, press_edge);
 
     if (phase == GEST_PHASE_DRAG && before != GEST_PHASE_DRAG) {
         /* The moment the stroke changes hands. LVGL's own primitive for it:
@@ -267,6 +344,11 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 static void drop_stroke(void)
 {
     gest_feed(&s_g, 0, 0, false, now_ms(), false);
+    if (s_pan.phase == GEST_PHASE_DRAG) {
+        slide(lv_screen_active(), 0);
+    }
+    gest_pan_feed(&s_pan, 0, 0, false, now_ms(), false);
+    s_pan_swipe = NULL;
     s_pending = GEST_NONE;
     s_pending_swipe = NULL;
 }
@@ -275,6 +357,7 @@ void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round)
 {
     gest_panel_t p = { .w = w, .h = h, .dpi = LUMILANG_PX(dpi), .round = round };
     gest_init(&s_g, &p);
+    gest_pan_init(&s_pan, &p);
 
     s_indev = indev;
     if (indev) {
@@ -918,6 +1001,16 @@ static void present_apply(panel_present_t was, panel_present_t p)
     ESP_LOGI(TAG, "panel is %s", wake_present_name(p));
 }
 
+/* A committed page drag: the document's own swipe, as an edge stroke's. @req UI-98 */
+static void pan_service(void)
+{
+    const char *pan = s_pan_swipe;
+    s_pan_swipe = NULL;
+    if (pan && !ui_settings_visible() && !ui_settings_handed_off()) {
+        lumilang_swipe(pan);
+    }
+}
+
 void panel_gesture_service(void)
 {
     /* Before the started guard, because the sheet's cover is not a gesture -
@@ -959,6 +1052,8 @@ void panel_gesture_service(void)
         s_live = false;
         handle_leave(s_g.phase == GEST_PHASE_COMMIT);
     }
+
+    pan_service();
 
     gest_action_t a = s_pending;
     if (a == GEST_NONE) {

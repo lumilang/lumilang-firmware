@@ -884,6 +884,57 @@ static void the_states_are_spelled_one_way(void)
     ok(!strcmp(wake_present_name(PANEL_PRESENT_OFF), "off"), "off");
 }
 
+/* The page drag (UI-98), on the 3.5" bench glass: 480x320 at 165 dpi, so
+ * 4 mm is 26 px, 6 mm 39 px, 30 mm/s 195 px/s and a quarter of the width 120
+ * px. The same strokes are lumilang-ha's frontend/test/gesture.test.ts. */
+static gest_phase_t pan_stroke(const int (*pts)[3], int n, bool owned, gest_pan_t *out)
+{
+    gest_panel_t panel = { .w = 480, .h = 320, .dpi = 165, .round = false };
+    gest_pan_t p;
+    gest_pan_init(&p, &panel);
+    gest_pan_feed(&p, pts[0][0], pts[0][1], true, (uint32_t) pts[0][2], owned);
+    for (int i = 1; i < n - 1; i++) {
+        gest_pan_feed(&p, pts[i][0], pts[i][1], true, (uint32_t) pts[i][2], false);
+    }
+    gest_phase_t ph = gest_pan_feed(&p, pts[n - 1][0], pts[n - 1][1], false, (uint32_t) pts[n - 1][2], false);
+    if (out) {
+        *out = p;
+    }
+    return ph;
+}
+
+static void the_page_drag(void)
+{
+    gest_panel_t panel = { .w = 480, .h = 320, .dpi = 165, .round = false };
+    gest_pan_t p;
+    gest_pan_init(&p, &panel);
+    ok(p.claim_px == 26 && p.cancel_px == 39 && p.fling_px_s == 195 && p.turn_px == 120, "page drag thresholds at 165 dpi");
+
+    gest_pan_feed(&p, 300, 160, true, 0, false);
+    ok(gest_pan_feed(&p, 285, 160, true, 30, false) == GEST_PHASE_WATCH, "15 px is not yet a page drag");
+    ok(gest_pan_feed(&p, 270, 161, true, 60, false) == GEST_PHASE_DRAG && p.dx == -30, "30 px sideways is, and the screen follows it");
+
+    static const int next[][3] = { {300, 160, 0}, {270, 160, 50}, {200, 160, 400}, {170, 160, 900} };
+    static const int prev[][3] = { {100, 160, 0}, {130, 160, 50}, {200, 160, 400}, {230, 160, 900} };
+    gest_pan_t r;
+    pan_stroke(next, 4, false, &r);
+    ok(gest_pan_step(&r) == 1, "a quarter of the width to the left turns to the next page");
+    pan_stroke(prev, 4, false, &r);
+    ok(gest_pan_step(&r) == -1, "and to the right, the page before");
+
+    static const int short_slow[][3] = { {300, 160, 0}, {270, 160, 50}, {240, 160, 600}, {240, 160, 900} };
+    static const int short_thrown[][3] = { {300, 160, 0}, {270, 160, 20}, {255, 160, 40}, {250, 160, 50} };
+    ok(pan_stroke(short_slow, 4, false, NULL) == GEST_PHASE_CANCEL, "short and slow springs back");
+    ok(pan_stroke(short_thrown, 4, false, NULL) == GEST_PHASE_COMMIT, "short and thrown turns");
+
+    static const int vertical[][3] = { {300, 100, 0}, {302, 140, 50}, {305, 200, 100} };
+    static const int slow[][3] = { {300, 160, 0}, {298, 160, 350}, {200, 160, 500}, {100, 160, 600} };
+    static const int owned[][3] = { {300, 160, 0}, {250, 160, 50}, {100, 160, 100} };
+    ok(pan_stroke(vertical, 3, false, NULL) == GEST_PHASE_IDLE, "a vertical stroke is the document's");
+    ok(pan_stroke(slow, 4, false, NULL) == GEST_PHASE_IDLE, "a press held past the claim window is a control's");
+    ok(pan_stroke(owned, 3, true, NULL) == GEST_PHASE_IDLE, "a control or a sideways scroller under the finger keeps its drag");
+}
+
 int main(void)
 {
     thresholds();
@@ -909,6 +960,7 @@ int main(void)
     waking_consumes_the_whole_gesture();
     a_drag_that_wakes_is_not_a_gesture();
     the_states_are_spelled_one_way();
+    the_page_drag();
     printf("system gestures: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

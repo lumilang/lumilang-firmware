@@ -517,3 +517,93 @@ const char *wake_present_name(panel_present_t p)
     default:                return "active";
     }
 }
+
+/* ------------------------------------------------------ the page drag (UI-98) */
+
+void gest_pan_init(gest_pan_t *p, const gest_panel_t *panel)
+{
+    gest_pan_t z = {0};
+    *p = z;
+    int dpi = panel->dpi > 0 ? panel->dpi : 150;
+    p->claim_px   = mm_px(dpi, GEST_CLAIM_MM);
+    p->cancel_px  = mm_px(dpi, GEST_CANCEL_MM);
+    p->fling_px_s = mm_px(dpi, GEST_FLING_MM_S);
+    p->turn_px    = panel->w * GEST_PAN_TURN_PER_MILLE / 1000;
+}
+
+static void pan_hist(gest_pan_t *p, int32_t dx, uint32_t ms)
+{
+    p->hist_dx[p->hist_head] = dx;
+    p->hist_ms[p->hist_head] = ms;
+    p->hist_head = (uint8_t) ((p->hist_head + 1) % GEST_VEL_HIST);
+    if (p->hist_n < GEST_VEL_HIST) {
+        p->hist_n++;
+    }
+}
+
+/* The release: a turn past turn_px, or thrown past cancel_px at fling speed (over GEST_VEL_MS, as gest_feed). */
+static gest_phase_t pan_release(gest_pan_t *p, int32_t x, uint32_t ms)
+{
+    int32_t dx = x - p->sx;
+    int i = (p->hist_head + GEST_VEL_HIST - p->hist_n) % GEST_VEL_HIST;
+    for (int k = 0; k < p->hist_n - 1 && ms - p->hist_ms[i] > GEST_VEL_MS; k++) {
+        i = (i + 1) % GEST_VEL_HIST;
+    }
+    uint32_t dt = ms - p->hist_ms[i];
+    int32_t moved = dx - p->hist_dx[i];
+    int32_t speed = dt ? (int32_t) ((int64_t) iabs(moved) * 1000 / dt) : 0;
+    bool thrown = iabs(dx) >= p->cancel_px && speed >= p->fling_px_s && moved != 0 && (moved < 0) == (dx < 0);
+    p->dx = dx;
+    return (iabs(dx) >= p->turn_px || thrown) ? GEST_PHASE_COMMIT : GEST_PHASE_CANCEL;
+}
+
+static gest_phase_t pan_press(gest_pan_t *p, int32_t x, int32_t y, uint32_t ms, bool owned)
+{
+    p->down = true;
+    p->sx = x;
+    p->sy = y;
+    p->st = ms;
+    p->dx = 0;
+    p->hist_head = p->hist_n = 0;
+    pan_hist(p, 0, ms);
+    return p->phase = owned ? GEST_PHASE_IDLE : GEST_PHASE_WATCH;
+}
+
+/* WATCH to DRAG: 4 mm mostly sideways inside the claim window; slow or vertical goes back to the document. */
+static gest_phase_t pan_claim(gest_pan_t *p, int32_t dx, int32_t dy, uint32_t ms)
+{
+    if (ms - p->st > GEST_CLAIM_MS || (iabs(dy) > iabs(dx) && iabs(dy) >= p->claim_px)) {
+        return GEST_PHASE_IDLE;
+    }
+    return iabs(dx) >= p->claim_px && iabs(dy) <= iabs(dx) ? GEST_PHASE_DRAG : GEST_PHASE_WATCH;
+}
+
+gest_phase_t gest_pan_feed(gest_pan_t *p, int32_t x, int32_t y, bool pressed,
+                           uint32_t ms, bool owned)
+{
+    if (!pressed) {
+        p->phase = p->down && p->phase == GEST_PHASE_DRAG ? pan_release(p, x, ms) : GEST_PHASE_IDLE;
+        p->down = false;
+        return p->phase;
+    }
+    if (!p->down) {
+        return pan_press(p, x, y, ms, owned);
+    }
+    if (p->phase != GEST_PHASE_WATCH && p->phase != GEST_PHASE_DRAG) {
+        return p->phase;
+    }
+    int32_t dx = x - p->sx, dy = y - p->sy;
+    pan_hist(p, dx, ms);
+    if (p->phase == GEST_PHASE_WATCH) {
+        p->phase = pan_claim(p, dx, dy, ms);
+    }
+    if (p->phase == GEST_PHASE_DRAG) {
+        p->dx = dx;
+    }
+    return p->phase;
+}
+
+int gest_pan_step(const gest_pan_t *p)
+{
+    return p->phase == GEST_PHASE_COMMIT ? (p->dx < 0 ? 1 : -1) : 0;
+}

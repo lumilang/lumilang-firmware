@@ -442,3 +442,33 @@ bool wake_eating(const wake_t *w);
 /* "active", "dim", "off" - one spelling, shared by the log, the @@ protocol
  * and a scenario's expectations, so nothing has to translate. */
 const char *wake_present_name(panel_present_t p);
+
+/* The page drag (UI-98): on a screen that turns pages, a mostly sideways stroke inside the glass follows the
+ * finger and turns the page on release. `owned` (an edge strip, a "gesture": "exclude" control, a sideways
+ * scroller) keeps it the document's; lumilang-ha's editor port holds the same vectors. */
+/* Release past this share of the glass's width turns the page. */
+#define GEST_PAN_TURN_PER_MILLE 250
+
+typedef struct {
+    int32_t  claim_px, cancel_px, fling_px_s, turn_px;
+    gest_phase_t phase;
+    bool     down;
+    int32_t  sx, sy, dx;        /* the press, and the sideways travel since */
+    uint32_t st;
+    int32_t  hist_dx[GEST_VEL_HIST];
+    uint32_t hist_ms[GEST_VEL_HIST];
+    uint8_t  hist_head, hist_n;
+} gest_pan_t;
+
+void gest_pan_init(gest_pan_t *p, const gest_panel_t *panel);
+
+/* One sample. `owned` is read on the press only: an edge strip, a control
+ * that owns its drag, or a sideways scroller under the finger. DRAG is the
+ * moment the caller takes the pointer from the document; COMMIT and CANCEL
+ * are returned once, on the release. */
+gest_phase_t gest_pan_feed(gest_pan_t *p, int32_t x, int32_t y, bool pressed,
+                           uint32_t ms, bool owned);
+
+/* The committed drag's page: +1 the next (the finger went left), -1 the one
+ * before, 0 in every other phase. */
+int gest_pan_step(const gest_pan_t *p);
