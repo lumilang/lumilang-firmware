@@ -1,0 +1,8 @@
+{
+  "url": "https://sourceforge.net/projects/terminus-font/files/terminus-font-4.49/terminus-font-4.49.1.tar.gz/download",
+  "version": "4.49.1",
+  "sha256": "d961c1b781627bf417f9b340693d64fc219e0113ad3a3af1a3424c7aa373ef79",
+  "license": "OFL-1.1",
+  "source": "https://terminus-font.sourceforge.net/ (Dimitar Toshkov Zhekov)",
+  "why": "Terminus BDF bitmaps the UI-96 face generator copies, unscaled, into the e-paper text faces, Terminus-DF (UI-96)", "note": "Terminus-DF (panel/main/theme/mono_d_*.c) is this font with U+1E9E added; OFL 1.1 reserves the name \"Terminus Font\", so the modified font is renamed, copyright and licence kept"
+}

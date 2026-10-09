@@ -1,0 +1,8 @@
+{
+  "url": "https://github.com/fcambus/spleen/releases/download/2.2.0/spleen-2.2.0.tar.gz",
+  "version": "2.2.0",
+  "sha256": "ec42925c6b56d2138c862b2f97147c872e472f674bf03423417d827a08d69a89",
+  "license": "BSD-2-Clause",
+  "source": "https://github.com/fcambus/spleen (Frederic Cambus)",
+  "why": "Spleen BDF bitmaps the UI-96 face generator copies, unscaled, into the e-paper faces' digits (UI-96)", "note": "BSD-2-Clause: a binary must reproduce the copyright notice, conditions and disclaimer in its documentation (LIC-3)"
+}

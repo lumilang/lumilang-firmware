@@ -71,7 +71,10 @@ LUMILANG_FONTS = [THEME / "lumilang_fonts.c"] + [
     THEME / f"{n}.c" for n in (
         "hearth_display_62", "hearth_numeral_44", "hearth_title_22",
         "hearth_body_17", "hearth_label_14", "hearth_caption_12",
-        "icons_regular_24", "icons_fill_24")
+        "icons_regular_24", "icons_fill_24",
+        # lumilang_fonts.c's default 1-bit row (UI-96)
+        "mono_d_display_64", "mono_d_numeral_32", "mono_d_title_22", "mono_d_body_18",
+        "mono_d_label_14", "mono_d_caption_12")
 ]
 RAW_FONTS = [THEME / f"{n}.c" for n in
              ("hearth_title_22", "hearth_body_17", "hearth_label_14")]

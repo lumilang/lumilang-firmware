@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_epd_frame - the e-paper frame: its bytes, and every screen in black and white.
 
-    python3 panel/test/test_epd_frame.py [--frame-only] [--out DIR]
+    python3 panel/test/test_epd_frame.py [--frame-only] [--faces T,D] [--out DIR]
 
 1. Builds test_epd_frame.c against harness.py's host LVGL with panel/main/epd_frame.h
    and runs it: the pack, the wire, what LVGL hands the pack.
@@ -9,7 +9,8 @@
    LUMILANG_THEME=hearth-dark, scenarios/epd-pure.yml: home, the plugin list, settings,
    each light, no label cut short, and idle for 60 s with no flush) and renders lumilang/examples through the render
    tier's `--color epd`, mono class. A pixel neither black nor white fails, counted
-   and named by the deepest widget it falls in.
+   and named by the deepest widget it falls in. Once per mono face option (LUMILANG_MONO_FACES,
+   theme/lumilang_fonts.h: D, the default, and T; --faces picks some), under DIR/<option>/.
 3. Edges (panel/test/epd_crisp.lumi.json): circles mirror-symmetric on both axes, strokes
    whole pixels and no thinner than 1, filled shapes one run a row, equal flex cells equal,
    stems unbroken, no isolated ink pixel. --out keeps the pictures.
@@ -35,6 +36,7 @@ W, H = 400, 300   # boards/nm-epd-420.yml
 SCENARIO = ROOT / "plugin" / "host" / "scenarios" / "epd-pure.yml"
 EXAMPLES = ("clock-face", "bar-progress", "energy-flow", "espresso")
 CRISP = ROOT / "panel" / "test" / "epd_crisp.lumi.json"
+FACES = ("D", "T")
 STROKES = {"h1": 1, "h2": 2, "h3": 3, "ht": 1, "v1": 1, "v2": 2, "v3": 3}   # ht: 0.1 mm, under a pixel
 
 
@@ -76,10 +78,10 @@ def verdict(label, pts, widgets):
     return 1
 
 
-def screens(out):
+def screens(out, faces):
     r = subprocess.run([sys.executable, str(ROOT / "plugin" / "host" / "harness.py"), "os", "--scenario",
                         str(SCENARIO), "--out", str(out)], capture_output=True, text=True,
-                       env={**os.environ, "HOST_EPD": "1", "LUMILANG_THEME": "hearth-dark"})
+                       env={**os.environ, "HOST_EPD": "1", "LUMILANG_THEME": "hearth-dark", "LUMILANG_MONO_FACES": faces})
     if r.returncode:
         print(r.stdout[-2000:] + r.stderr[-2000:])
         return None
@@ -89,10 +91,10 @@ def screens(out):
         rgb = png_rgb(png, W, H)
         widgets = json.loads(png.with_suffix(".json").read_text())["widgets"]
         pts = [(i // 3 % W, i // 3 // W) for i in range(0, len(rgb), 3) if rgb[i:i + 3] == b"\xff\0\0"]
-        fails += verdict(png.stem, pts, widgets)
+        fails += verdict(f"{faces} {png.stem}", pts, widgets)
         cut = cut_labels(widgets)
         if cut:
-            print(f"FAIL  {png.stem}: text cut at 400x300: {cut}")
+            print(f"FAIL  {faces} {png.stem}: text cut at 400x300: {cut}")
             fails += 1
     return fails
 
@@ -115,7 +117,7 @@ def cut_labels(widgets):
     return cut
 
 
-def examples(out):
+def examples(out, faces):
     exe = render_binary(ROOT, "clock-faces", f"{W}x{H}")
     fails = 0
     for ex in EXAMPLES:
@@ -124,7 +126,7 @@ def examples(out):
         args = [str(exe), "--size", f"{W}x{H}", "--dpi", "150", "--doc", str(d / f"{ex}.lumi.json"),
                 "--color", "epd", "--raw", str(out / ex), "--png", str(out / ex)]
         r = subprocess.run(args + (["--state", st.read_text()] if st.exists() else []), capture_output=True,
-                           text=True, env={**os.environ, "LUMILANG_THEME_DISPLAY": "mono"})
+                           text=True, env={**os.environ, "LUMILANG_THEME_DISPLAY": "mono", "LUMILANG_MONO_FACES": faces})
         if r.returncode:
             print(f"FAIL  {ex}: render exit {r.returncode}\n{r.stderr[-800:]}")
             fails += 1
@@ -132,7 +134,7 @@ def examples(out):
         rgb = read_rgb(out / f"{ex}-{W}x{H}.rgb", W, H)
         pts = [(i // 3 % W, i // 3 // W) for i in range(0, len(rgb), 3) if rgb[i] not in (0, 255)]
         widgets = [json.loads(line[4:]) for line in r.stdout.splitlines() if line.startswith("@@W ")]
-        fails += verdict(f"example {ex}", pts, widgets)
+        fails += verdict(f"{faces} example {ex}", pts, widgets)
     return fails
 
 
@@ -200,21 +202,22 @@ def edge_faults(ink, widgets):
     return asymmetric(crop) + stroke_widths(crop, box) + speckled(crop) + unequal + broken_stems(crop) + lone_pixels(ink)
 
 
-def edges(out):
+def edges(out, faces):
     exe = render_binary(ROOT, "clock-faces", f"{W}x{H}")
     r = subprocess.run([str(exe), "--size", f"{W}x{H}", "--dpi", "150", "--doc", str(CRISP), "--color", "epd",
                         "--raw", str(out / "crisp"), "--png", str(out / "crisp")], capture_output=True, text=True,
-                       env={**os.environ, "LUMILANG_THEME_DISPLAY": "mono", "LUMILANG_THEME": "hearth-light"})
+                       env={**os.environ, "LUMILANG_THEME_DISPLAY": "mono", "LUMILANG_THEME": "hearth-light",
+                              "LUMILANG_MONO_FACES": faces})
     if r.returncode:
-        print(f"FAIL  edges: render exit {r.returncode}\n{r.stderr[-800:]}")
+        print(f"FAIL  {faces} edges: render exit {r.returncode}\n{r.stderr[-800:]}")
         return 1
     rgb = read_rgb(out / f"crisp-{W}x{H}.rgb", W, H)
     ink = [[rgb[(y * W + x) * 3] == 0 for x in range(W)] for y in range(H)]
     faults = edge_faults(ink, [json.loads(line[4:]) for line in r.stdout.splitlines() if line.startswith("@@W ")])
     for f in faults:
-        print(f"FAIL  edges: {f}")
+        print(f"FAIL  {faces} edges: {f}")
     if not faults:
-        print("ok    edges: symmetric, whole-pixel strokes, one run a row, equal cells, unbroken stems, no speckle")
+        print(f"ok    {faces} edges: symmetric, whole-pixel strokes, one run a row, equal cells, unbroken stems, no speckle")
     return 1 if faults else 0
 
 
@@ -230,11 +233,14 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(keep or tmp)
         out.mkdir(parents=True, exist_ok=True)
-        fails = screens(out / "os")
-        if fails is None:
-            print("test_epd_frame: the e-paper scenario did not run", file=sys.stderr)
-            return 2
-        fails += examples(out) + edges(out) + rc
+        fails = rc
+        for f in a[a.index("--faces") + 1].split(",") if "--faces" in a else FACES:
+            (out / f).mkdir(exist_ok=True)
+            got = screens(out / f / "os", f)
+            if got is None:
+                print("test_epd_frame: the e-paper scenario did not run", file=sys.stderr)
+                return 2
+            fails += got + examples(out / f, f) + edges(out / f, f)
     print(f"{'FAIL' if fails else 'ok   '} test_epd_frame: UI-96, {fails} screen(s) not black and white or not crisp")
     return 1 if fails else 0
 

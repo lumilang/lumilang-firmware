@@ -772,6 +772,42 @@
   },
   {
    "type": "library",
+   "name": "spleen",
+   "scope": "required",
+   "version": "2.2.0",
+   "licenses": [
+    {
+     "expression": "BSD-2-Clause"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/fcambus/spleen (Frederic Cambus)"
+    }
+   ],
+   "bom-ref": "library:spleen"
+  },
+  {
+   "type": "library",
+   "name": "terminus",
+   "scope": "required",
+   "version": "4.49.1",
+   "licenses": [
+    {
+     "expression": "OFL-1.1"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://terminus-font.sourceforge.net/ (Dimitar Toshkov Zhekov)"
+    }
+   ],
+   "bom-ref": "library:terminus"
+  },
+  {
+   "type": "library",
    "name": "jsontestsuite",
    "scope": "excluded",
    "version": "1ef36fa01286573e846ac449e8683f8833c5b26a",
@@ -930,6 +966,42 @@
     }
    ],
    "bom-ref": "data:Phosphor icon faces"
+  },
+  {
+   "type": "data",
+   "name": "Spleen faces",
+   "scope": "required",
+   "version": "2.2.0",
+   "licenses": [
+    {
+     "expression": "BSD-2-Clause"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/fcambus/spleen"
+    }
+   ],
+   "bom-ref": "data:Spleen faces"
+  },
+  {
+   "type": "data",
+   "name": "Terminus-DF faces",
+   "scope": "required",
+   "version": "Terminus Font 4.49.1 with U+1E9E added by the UI-96 face generator",
+   "licenses": [
+    {
+     "expression": "OFL-1.1"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://terminus-font.sourceforge.net/"
+    }
+   ],
+   "bom-ref": "data:Terminus-DF faces"
   },
   {
    "type": "data",

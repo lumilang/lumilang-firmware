@@ -214,6 +214,24 @@ assets:
     version: "@phosphor-icons/web 2.1.2"
     why: the theme's navigation and control glyphs
     kept: as the Figtree faces
+  Terminus-DF faces:
+    fetched: panel/main/deps/terminus.json
+    files: [panel/main/theme/mono_d_title_22.c, panel/main/theme/mono_d_body_18.c, panel/main/theme/mono_d_label_14.c, panel/main/theme/mono_d_caption_12.c]
+    license: OFL-1.1
+    source: https://terminus-font.sourceforge.net/
+    version: Terminus Font 4.49.1 with U+1E9E added by the UI-96 face generator
+    why: a 1-bit panel's text, the default (UI-96)
+    note: modified, so renamed from the OFL Reserved Font Name "Terminus Font"; copyright and licence kept in each banner
+    kept: the UI-96 face generator's output; each table's banner names the font, its copyright and licence
+  Spleen faces:
+    fetched: panel/main/deps/spleen.json
+    files: [panel/main/theme/mono_d_display_64.c, panel/main/theme/mono_d_numeral_32.c]
+    license: BSD-2-Clause
+    source: https://github.com/fcambus/spleen
+    version: "2.2.0"
+    why: a 1-bit panel's digits for numbers and clocks, the default (UI-96)
+    note: BSD-2-Clause asks a binary to reproduce its notice in the documentation that ships with it; LIC-3 owes that
+    kept: as the Terminus-DF faces
   built-in media icons:
     files: [panel/main/images/lumilang_img_*.c]
     license: LicenseRef-LumiLang
