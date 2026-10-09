@@ -250,6 +250,33 @@ CONFIG_LV_FONT_MONTSERRAT_48=y
 # ~/research/lvgl-nonwidget-audit.md #4.3 for the measurement this repeats.
 CONFIG_LV_USE_SPAN=n
 
+# LVGL widgets nothing here creates (kept: buttonmatrix under lv_keyboard, line under lv_scale). A Kconfig `select` can switch one back on: read the built sdkconfig.
+CONFIG_LV_USE_ANIMIMG=n
+CONFIG_LV_USE_ARCLABEL=n
+CONFIG_LV_USE_CALENDAR=n
+CONFIG_LV_USE_CANVAS=n
+CONFIG_LV_USE_CHECKBOX=n
+CONFIG_LV_USE_DROPDOWN=n
+CONFIG_LV_USE_IMAGEBUTTON=n
+CONFIG_LV_USE_LED=n
+CONFIG_LV_USE_LIST=n
+CONFIG_LV_USE_MENU=n
+CONFIG_LV_USE_MSGBOX=n
+CONFIG_LV_USE_ROLLER=n
+CONFIG_LV_USE_SPINBOX=n
+CONFIG_LV_USE_SPINNER=n
+CONFIG_LV_USE_TABLE=n
+CONFIG_LV_USE_TABVIEW=n
+CONFIG_LV_USE_TILEVIEW=n
+CONFIG_LV_USE_WIN=n
+# Colour formats no layer, image or display here uses (kept: RGB888 for gradient fills, ARGB8888 and its PREMULTIPLIED form for layers, RGB565_SWAPPED for swap_bytes boards, I1 and L8 for e-paper). harness.py ref_lv_config turns XRGB8888 back on for its 32-bit frames.
+CONFIG_LV_DRAW_SW_SUPPORT_AL88=n
+CONFIG_LV_DRAW_SW_SUPPORT_XRGB8888=n
+# Themes nothing calls (the default theme is lv_display_create's own) and the textarea's text selection, which stays off unless asked for.
+CONFIG_LV_USE_THEME_SIMPLE=n
+CONFIG_LV_USE_THEME_MONO=n
+CONFIG_LV_LABEL_TEXT_SELECTION=n
+
 # WAMR is composed in only when a set carries the wasm capability, and these
 # lines are inert otherwise. The component defaults its pthread library on,
 # which pulls in the thread manager, and the thread manager is not a no-op
