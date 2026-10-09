@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "panel" / "tools"))
 import espsim  # noqa: E402  - the emulator's own console helpers
 
-NVS_OFF, NVS_LEN = 0x9000, 0x6000
+NVS_OFF, NVS_LEN = espsim.NVS_OFF, espsim.NVS_LEN
 # Whole lines: a pattern that matches mid-line reads the answer before it has all arrived.
 ANNOUNCE, SETUP = r'"t":"panel".*\}', r'"t":"setup","stored".*\}'
 fails = []
@@ -110,9 +110,7 @@ def main():
     if not a.no_build:
         subprocess.run(["espsim", "build", "launcher", "mqtt-link"], check=True,
                        env=dict(os.environ, PLUG_LINK="openeth"))
-    img = bytearray(espsim.FLASH_IMG.read_bytes())
-    img[NVS_OFF:NVS_OFF + NVS_LEN] = b"\xff" * NVS_LEN   # a board fresh off the shelf
-    espsim.FLASH_IMG.write_bytes(img)
+    espsim.blank_nvs()
     sim("restart")
     sim("wait-boot", "--timeout", "90")
     start = espsim.log_size()

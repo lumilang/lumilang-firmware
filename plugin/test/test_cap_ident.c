@@ -3,8 +3,10 @@
  * The identity capability's rules over the double's in-memory key store (the real cap_ident.c). The signature is
  * the double's: a request is checked for shape here, and for validity on a QEMU boot (openssl req -verify).
  */
+#define _GNU_SOURCE   /* memmem */
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "cap_ident.h"
 #include "esp_log.h"
@@ -24,18 +26,23 @@ static void ok(int c, const char *what)
     }
 }
 
+static const uint8_t SIG_ALG[12] = {0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02};
+
 typedef struct { const uint8_t *info, *ri, *si; size_t rn, sn; } csr_t;
 
 /* One DER TLV at p: tag, content and length; returns the position after it, NULL if it does not fit in end. */
 static const uint8_t *tlv(const uint8_t *p, const uint8_t *end, int *tag, const uint8_t **v, size_t *n)
 {
     size_t len = p[1], h = 2;
-    if (p + 2 > end || len > 0x81) {
+    if (p + 2 > end || len > 0x82) {
         return NULL;
     }
     if (len == 0x81) {
         len = p[2];
         h = 3;
+    } else if (len == 0x82) {
+        len = (size_t) p[2] << 8 | p[3];
+        h = 4;
     }
     *tag = p[0];
     *v = p + h;
@@ -46,7 +53,6 @@ static const uint8_t *tlv(const uint8_t *p, const uint8_t *end, int *tag, const 
 /* CertificationRequest { info(98), ecdsa-with-SHA256, BIT STRING { SEQUENCE { INTEGER r, INTEGER s } } }. */
 static bool parse_csr(const uint8_t *csr, size_t n, csr_t *o)
 {
-    static const uint8_t alg[12] = {0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02};
     int tag;
     const uint8_t *v, *end = csr + n, *p, *bs, *sv;
     size_t vn, bn, sn;
@@ -55,10 +61,10 @@ static bool parse_csr(const uint8_t *csr, size_t n, csr_t *o)
     }
     end = v + vn;
     p = tlv(v, end, &tag, &o->info, &vn);
-    if (!p || tag != 0x30 || vn != 98 || memcmp(p, alg, sizeof alg) != 0) {
+    if (!p || tag != 0x30 || vn != 98 || memcmp(p, SIG_ALG, sizeof SIG_ALG) != 0) {
         return false;
     }
-    p = tlv(p + sizeof alg, end, &tag, &bs, &bn);
+    p = tlv(p + sizeof SIG_ALG, end, &tag, &bs, &bn);
     if (p != end || tag != 0x03 || bs[0] != 0 || tlv(bs + 1, bs + bn, &tag, &sv, &sn) != bs + bn) {
         return false;
     }
@@ -96,9 +102,18 @@ static void csr_shape(const uint8_t r[32], const uint8_t s[32], const char *what
 static void test_without_time(void)
 {
     uint8_t csr[CAP_IDENT_CSR_MAX];
+    char id[CAP_IDENT_ID_LEN + 1] = "x";
     size_t n = 0;
 
     ok(cap_ident_state() == CAP_IDENT_NONE && !strcmp(cap_ident_state_name(), "none"), "a new panel has no identity");
+    ok(cap_ident_id(id) == ESP_ERR_NOT_FOUND && !id[0], "and no id: nothing stands in for it");
+    fake_captime_answers(T_NOW);
+    fake_tcp_set_up(ESP_ERR_INVALID_STATE);
+    ok(cap_ident_make() == ESP_ERR_INVALID_STATE, "time but no link (no Wi-Fi, the RNG not truly random): no key");
+    ok(cap_ident_csr(csr, sizeof csr, &n) == ESP_ERR_INVALID_STATE, "and no request");
+    ok(cap_ident_id(id) == ESP_ERR_NOT_FOUND && fake_ident_made() == 0, "and still no id");
+    fake_tcp_set_up(ESP_OK);
+    fake_captime_reset();
     ok(cap_ident_make() == ESP_ERR_INVALID_STATE, "no clock registered: no key");
     fake_captime_provide_defaults();
     ok(cap_ident_make() == ESP_ERR_INVALID_STATE, "asked nothing: no key");
@@ -108,6 +123,171 @@ static void test_without_time(void)
     fake_captime_answers(1700000000);
     ok(cap_ident_make() == ESP_ERR_INVALID_STATE, "a synced clock before the floor is not time");
     ok(fake_ident_made() == 0 && cap_ident_state() == CAP_IDENT_NONE, "no key was made without time");
+}
+
+#define NAME_LEN (13 + CAP_IDENT_ID_LEN)
+static uint8_t s_name[NAME_LEN];   /* Name { SET { CN UTF8String(32) } } for the current id */
+
+static void name_of_id(void)
+{
+    static const uint8_t h[13] = {0x30, 0x2b, 0x31, 0x29, 0x30, 0x27, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x20};
+    char id[CAP_IDENT_ID_LEN + 1];
+    ok(cap_ident_id(id) == ESP_OK && strlen(id) == CAP_IDENT_ID_LEN, "the panel has an id");
+    memcpy(s_name, h, 13);
+    memcpy(s_name + 13, id, CAP_IDENT_ID_LEN);
+}
+
+/* Validity { notBefore = the time it was made, notAfter = 99991231235959Z }. */
+static void validity_shape(const uint8_t *v, size_t vn, const char *not_before)
+{
+    const uint8_t *nb, *na, *next;
+    size_t nbn, nan;
+    int tag;
+    next = tlv(v, v + vn, &tag, &nb, &nbn);
+    ok(next && tag == (strlen(not_before) == 13 ? 0x17 : 0x18) && nbn == strlen(not_before) &&
+       !memcmp(nb, not_before, nbn), "valid from the time it was made");
+    next = next ? tlv(next, v + vn, &tag, &na, &nan) : NULL;
+    ok(next == v + vn && tag == 0x18 && nan == 15 && !memcmp(na, "99991231235959Z", 15),
+       "to 99991231235959Z: no expiry");
+}
+
+/* TBS { [0] v3, serial, alg, issuer, validity, subject, SPKI, [3] extensions }. */
+static void tbs_shape(const uint8_t *tbs, size_t tn, time_t t, const char *not_before)
+{
+    uint8_t want[32] = {0}, back[32];
+    const uint8_t *f, *sv, *v;
+    size_t sn, vn;
+    int tag;
+    for (size_t i = 0; i < sizeof t; i++) {
+        want[31 - i] = (uint8_t) ((uint64_t) t >> (8 * i));
+    }
+    ok(!memcmp(tbs, "\xa0\x03\x02\x01\x02", 5), "v3");
+    f = tlv(tbs + 5, tbs + tn, &tag, &sv, &sn);
+    ok(f && tag == 0x02 && unint(sv, sn, back) && !memcmp(back, want, 32), "the serial is the time it was made");
+    name_of_id();
+    ok(f && !memcmp(f, SIG_ALG, 12) && !memcmp(f + 12, s_name, NAME_LEN), "the TBS algorithm, the issuer CN=<id>");
+    f = f ? tlv(f + 12 + NAME_LEN, tbs + tn, &tag, &v, &vn) : NULL;
+    if (!f) {
+        ok(false, "a validity follows");
+        return;
+    }
+    validity_shape(v, vn, not_before);
+    ok(f + NAME_LEN + 91 + 34 == tbs + tn && !memcmp(f, s_name, NAME_LEN), "the subject is the issuer");
+    ok(!memcmp(f + NAME_LEN + 26, fake_ident_pub(), 65), "the SPKI holds our key");
+    ok(!memcmp(f + NAME_LEN + 91, "\xa3\x20\x30\x1e\x30\x0c\x06\x03\x55\x1d\x13\x01\x01\xff\x04\x02\x30\x00", 18),
+       "and it is an end entity: basicConstraints critical CA:FALSE, then keyUsage");
+}
+
+/* Certificate { TBS, ecdsa-with-SHA256, BIT STRING }. */
+static void self_shape(time_t t, const char *not_before, const char *what)
+{
+    uint8_t der[CAP_IDENT_SELF_MAX];
+    const uint8_t *end, *v, *tbs, *f, *bs;
+    size_t n = 0, vn, tn, bn;
+    int tag;
+    ok(cap_ident_self(der, sizeof der, &n) == ESP_OK, what);
+    end = der + n;
+    ok(tlv(der, end, &tag, &v, &vn) == end && tag == 0x30, "it is one DER SEQUENCE");
+    f = tlv(v, end, &tag, &tbs, &tn);
+    ok(f && tag == 0x30 && !memcmp(f, SIG_ALG, 12), "a TBS, then ecdsa-with-SHA256");
+    ok(f && tlv(f + 12, end, &tag, &bs, &bn) == end && tag == 0x03 && bs[0] == 0, "then the signature");
+    if (f) {
+        tbs_shape(tbs, tn, t, not_before);
+    }
+}
+
+esp_err_t ident_be_sha256(const uint8_t *msg, size_t n, uint8_t out[32]);
+esp_err_t ident_be_put(const char *name, const uint8_t *der, size_t len);
+
+static void hex(char *o, const uint8_t *b, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        sprintf(o + 2 * i, "%02x", b[i]);
+    }
+}
+
+/* The id is the first 128 bits of SHA-256 over the DER SPKI, as `openssl pkey -pubin -outform DER | sha256sum` says. */
+static void test_id(void)
+{
+    /* The P-256 base point G as a public key: its id was taken with openssl, and lumilang-fleet-api's test uses it too. */
+    static const uint8_t G[65] = {
+        0x04, 0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47, 0xf8, 0xbc, 0xe6, 0xe5, 0x63, 0xa4, 0x40, 0xf2, 0x77, 0x03,
+        0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0, 0xf4, 0xa1, 0x39, 0x45, 0xd8, 0x98, 0xc2, 0x96, 0x4f, 0xe3, 0x42, 0xe2, 0xfe,
+        0x1a, 0x7f, 0x9b, 0x8e, 0xe7, 0xeb, 0x4a, 0x7c, 0x0f, 0x9e, 0x16, 0x2b, 0xce, 0x33, 0x57, 0x6b, 0x31, 0x5e, 0xce,
+        0xcb, 0xb6, 0x40, 0x68, 0x37, 0xbf, 0x51, 0xf5};
+    uint8_t h[32], self[CAP_IDENT_SELF_MAX];
+    char got[65], id[CAP_IDENT_ID_LEN + 1], again[CAP_IDENT_ID_LEN + 1];
+    size_t n = sizeof self;
+
+    ident_be_sha256((const uint8_t *) "abc", 3, h);
+    hex(got, h, 32);
+    ok(!strcmp(got, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"), "the double's SHA-256 is FIPS 180-4's");
+    fake_ident_set_pub(G);
+    ok(cap_ident_id(id) == ESP_OK && !strcmp(id, "5cd252fb0ce8932436faf8ccd1040981"), "a known key gives its known id");
+    fake_ident_reset();
+
+    fake_captime_answers(T_NOW);
+    ok(cap_ident_make() == ESP_OK && cap_ident_id(id) == ESP_OK, "made after the link and the clock, with an id");
+    ok(cap_ident_make() == ESP_OK && cap_ident_id(again) == ESP_OK && !strcmp(id, again) && fake_ident_made() == 1,
+       "made again, as on every boot: the same key, the same id");
+    ok(cap_ident_self(self, sizeof self, &n) == ESP_OK && memmem(self, n, id, CAP_IDENT_ID_LEN), "the certificate names it");
+    ok(!memmem(self, n, "240ac412abcd", 12) && !memmem(self, n, "\x24\x0a\xc4\x12\xab\xcd", 6), "and no MAC, in hex or raw");
+
+    /* What an earlier build stored: CN = a MAC. The next make replaces it, with the same key. */
+    int signs = fake_ident_signs();
+    for (uint8_t *at; (at = memmem(self, n, id, CAP_IDENT_ID_LEN));) {
+        memcpy(at, "240ac412abcd240ac412abcd240ac412", CAP_IDENT_ID_LEN);
+    }
+    ok(ident_be_put("self", self, n) == ESP_OK && cap_ident_make() == ESP_OK, "a certificate naming something else");
+    n = sizeof self;
+    ok(fake_ident_signs() == signs + 1 && fake_ident_made() == 1 && cap_ident_self(self, sizeof self, &n) == ESP_OK &&
+       memmem(self, n, id, CAP_IDENT_ID_LEN), "is made again for our id, the key kept");
+    fake_ident_reset();
+}
+
+static void test_taken(void)
+{
+    uint8_t csr[CAP_IDENT_CSR_MAX];
+    char id[CAP_IDENT_ID_LEN + 1], old[CAP_IDENT_ID_LEN + 1];
+    size_t n = 0;
+
+    ok(cap_ident_id_taken() == ESP_ERR_NOT_FOUND, "no id, nothing to refuse");
+    fake_captime_answers(T_NOW);
+    ok(cap_ident_make() == ESP_OK && cap_ident_id(old) == ESP_OK, "a key and an id");
+    ok(cap_ident_id_taken() == ESP_OK, "the service says another key holds it");
+    ok(cap_ident_state() == CAP_IDENT_ID_TAKEN && !strcmp(cap_ident_state_name(), "id-taken"), "and in the state");
+    ok(cap_ident_csr(csr, sizeof csr, &n) == ESP_ERR_NOT_ALLOWED && fake_ident_signs() == 1,
+       "no request is made again: nothing retries");
+    ok(cap_ident_make() == ESP_OK && cap_ident_state() == CAP_IDENT_ID_TAKEN, "a reboot's make keeps it");
+    ok(cap_ident_reset() == ESP_OK && cap_ident_make() == ESP_OK && cap_ident_id(id) == ESP_OK && strcmp(id, old),
+       "reset: a new key, a new id");
+    ok(cap_ident_state() == CAP_IDENT_KEY_MADE && cap_ident_csr(csr, sizeof csr, &n) == ESP_OK, "which may enrol");
+    fake_ident_reset();
+}
+
+static void test_self(void)
+{
+    uint8_t der[CAP_IDENT_SELF_MAX];
+    size_t n = 0;
+    int signs;
+
+    fake_captime_answers(T_NOW);
+    ok(cap_ident_make() == ESP_OK, "with time, a key and its certificate");
+    self_shape(T_NOW, "270115080000Z", "the self-signed certificate is there");
+    ok(cap_ident_self(NULL, 0, &n) == ESP_OK && n > 200 && n <= CAP_IDENT_SELF_MAX - 8, "its length, asked alone");
+    ok(cap_ident_self(der, 100, &n) != ESP_OK, "a short buffer is refused");
+    ok(cap_ident_state() == CAP_IDENT_KEY_MADE, "a self-signed certificate certifies nothing");
+    signs = fake_ident_signs();
+    ok(cap_ident_make() == ESP_OK && fake_ident_made() == 1 && fake_ident_signs() == signs,
+       "a panel that has both makes nothing");
+    fake_ident_pub_fails(ESP_ERR_INVALID_SIZE);
+    ok(cap_ident_make() == ESP_ERR_INVALID_SIZE && fake_ident_made() == 1, "an unreadable key is reported, not replaced");
+    fake_ident_pub_fails(ESP_OK);
+    ok(cap_ident_reset() == ESP_OK && cap_ident_self(NULL, 0, &n) == ESP_ERR_NOT_FOUND, "reset takes it too");
+    fake_captime_answers(2524608000 + 3661);
+    ok(cap_ident_make() == ESP_OK, "a key made in 2050");
+    self_shape(2524608000 + 3661, "20500101010101Z", "is valid from a GeneralizedTime, its serial padded");
+    fake_ident_reset();
 }
 
 static void test_request(void)
@@ -193,6 +373,9 @@ int main(void)
 {
     fake_reset_all();
     test_without_time();
+    test_id();
+    test_taken();
+    test_self();
     test_request();
     test_certificate();
     test_hook();

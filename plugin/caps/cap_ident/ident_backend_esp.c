@@ -122,14 +122,23 @@ esp_err_t ident_be_sign(const uint8_t *msg, size_t n, uint8_t sig[64])
     return e;
 }
 
-esp_err_t ident_be_cert_put(const uint8_t *der, size_t len)
+esp_err_t ident_be_put(const char *name, const uint8_t *der, size_t len)
 {
-    return blob_put("cert", der, len);
+    return blob_put(name, der, len);
 }
 
-esp_err_t ident_be_cert_get(uint8_t *out, size_t *len)
+esp_err_t ident_be_get(const char *name, uint8_t *out, size_t *len)
 {
-    return blob_get("cert", out, len);
+    return blob_get(name, out, len);
+}
+
+esp_err_t ident_be_sha256(const uint8_t *msg, size_t n, uint8_t out[32])
+{
+    size_t len = 0;
+    if (psa_crypto_init() != PSA_SUCCESS) {
+        return ESP_FAIL;
+    }
+    return psa_hash_compute(PSA_ALG_SHA_256, msg, n, out, 32, &len) == PSA_SUCCESS && len == 32 ? ESP_OK : ESP_FAIL;
 }
 
 /* NVS only marks entries erased: the old key stays in flash until its page is recycled. */

@@ -148,8 +148,11 @@ const char *fake_captime_zone(void);        /* the last zone it was given, "" fo
 void fake_ident_set_sig(const uint8_t sig[64]);   /* what the next signatures are (r||s) */
 void fake_ident_keystore(bool on);                /* the key is never in RAM: no key DER to hand over */
 int  fake_ident_made(void);                       /* keys generated */
+int  fake_ident_signs(void);                      /* signatures made */
+void fake_ident_pub_fails(esp_err_t e);           /* reading the key answers e; ESP_OK restores */
 int  fake_ident_wipes(void);
 const uint8_t *fake_ident_pub(void);
+void fake_ident_set_pub(const uint8_t pub[65]);   /* the stored key is this public point (a known-answer test) */
 bool fake_ident_holds(const void *needle, size_t n);   /* any stored byte run equals this */
 size_t fake_ident_issue(uint8_t *out, size_t cap);     /* a certificate for the current key */
 
@@ -344,6 +347,9 @@ const char *fake_mqtt_last_common_name(void); /* name it verifies ("" if none) *
 bool   fake_mqtt_last_had_password(void);
 size_t fake_mqtt_last_cert(const uint8_t **p); /* the client certificate it was given (DER), or 0 */
 size_t fake_mqtt_last_key(const uint8_t **p);  /* and the key */
+struct mbedtls_ssl_config;
+esp_err_t fake_mqtt_tls_conf(struct mbedtls_ssl_config *conf);   /* run the last client's esp-tls hook on conf */
+bool   fake_mqtt_last_ca_buf(void);               /* it also passed a CA buffer, which that hook overrides */
 
 int  fake_mqtt_publish_count(void);
 const char *fake_mqtt_last_publish_topic(void);
@@ -378,3 +384,4 @@ void fake_mqtt_deliver_fragment(const char *topic, const char *piece,
 
 /* Internal RAM free, as the esp_heap_caps.h shim reports it (default: as much as asked). */
 extern size_t fake_heap_internal_free;
+extern size_t fake_heap_spiram_free;   /* PSRAM free; 0 (default): the board has none */

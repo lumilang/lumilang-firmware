@@ -20,6 +20,8 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "mbedtls/ssl.h"
+#include "mbedtls/x509_crt.h"
 #include "mqtt_client.h"
 
 #include "cap_control.h"
@@ -558,11 +560,51 @@ static void publish_announce(void)
     }
 }
 
+/* Records of at most this many bytes, both ways (RFC 6066), so a large message never takes a 16 KB RX buffer.
+ * Not below the broker's largest handshake message (1,694 B today): 1024 and 512 broke the handshake in QEMU. */
+#ifndef MQTT_LINK_MFL
+#define MQTT_LINK_MFL MBEDTLS_SSL_MAX_FRAG_LEN_4096
+#endif
+static mbedtls_x509_crt *s_ca;   /* 952 B on esp32c3: held from the hook until the broker is verified */
+
+static void ca_drop(void)
+{
+    if (s_ca) {
+        mbedtls_x509_crt_free(s_ca);
+        free(s_ca);
+        s_ca = NULL;
+    }
+}
+
+/* esp-tls's one hook into mbedTLS before the handshake; it replaces the CA path, so the pin is set here. esp-tls
+ * ignores the result (a CA that will not parse leaves none: the handshake fails closed) and refuses the hook
+ * without CONFIG_MBEDTLS_CERTIFICATE_BUNDLE. @req HW-19 */
+static esp_err_t tls_conf(void *conf)
+{
+    ca_drop();
+    s_ca = calloc(1, sizeof *s_ca);
+    if (!s_ca) {
+        return ESP_ERR_NO_MEM;
+    }
+    mbedtls_x509_crt_init(s_ca);
+    if (mbedtls_x509_crt_parse(s_ca, (const unsigned char *) broker_ca_pem_start, strlen(broker_ca_pem_start) + 1)) {
+        return ESP_FAIL;
+    }
+    mbedtls_ssl_conf_ca_chain(conf, s_ca, NULL);
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM)) {
+        return ESP_OK;   /* a full record's buffer goes to PSRAM (past SPIRAM_MALLOC_ALWAYSINTERNAL); a 4 KB one would not */
+    }
+    return mbedtls_ssl_conf_max_frag_len(conf, MQTT_LINK_MFL) ? ESP_FAIL : ESP_OK;
+}
+
 /* The session is up: subscriptions, then presence, announce first so
  * whoever wakes on `online` finds it retained; enqueued, never published,
  * from inside the client's own event. @req DEV-18 */
 static void on_connected(void)
 {
+#ifdef CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT
+    ca_drop();   /* esp-tls let go of it once the broker was verified */
+#endif
     s_connected = true;
     s_refused = NULL;
     s_state = CAP_MQTT_UP;
@@ -815,11 +857,46 @@ static void drop_identity(void)
     }
 }
 
+/* The key, its id and its self-signed certificate: made once per panel life after the first link, on the worker (one
+ * keygen, one sign); a later boot only checks them (no sign). @req SEC-10 */
+static bool s_ident_done;
+
+static void ident_job(void *arg)
+{
+    (void) arg;
+    esp_err_t e = cap_ident_make();
+    plug_publish(&e, sizeof e);
+}
+
+static void ident_step(void)
+{
+    size_t n = 0;
+    char id[CAP_IDENT_ID_LEN + 1];
+    const esp_err_t *made = plug_take(&n);
+    if (made && n == sizeof *made && *made != ESP_ERR_INVALID_STATE) {   /* no link or clock yet: ask again */
+        s_ident_done = true;
+        if (*made != ESP_OK) {
+            ESP_LOGW(TAG, "identity not made (%s)", esp_err_to_name(*made));
+        } else if (cap_ident_id(id) == ESP_OK && cap_ident_state() == CAP_IDENT_ID_TAKEN) {
+            ESP_LOGE(TAG, "identity %s refused at enrolment: enrolled with another key; 'ident reset' makes a new one", id);
+        } else if (cap_ident_id(id) == ESP_OK) {
+            ESP_LOGI(TAG, "identity %s (%s)", id, cap_ident_state_name());
+        }
+    }
+    if (s_ident_done || plug_working() || cap_tcp_up() != ESP_OK) {
+        return;
+    }
+    if (!plug_submit(ident_job, NULL)) {
+        s_ident_done = true;   /* no room for the worker: the next boot asks again */
+        ESP_LOGW(TAG, "identity not made (no worker)");
+    }
+}
+
 /* The pinned CA and, for a certified panel, its certificate as the credential: no username, no password.
  * ESP_ERR_NOT_FINISHED: no valid time yet, which wait_for_link() waits out. */
 static esp_err_t tls_credentials(esp_mqtt_client_config_t *cfg)
 {
-    cfg->broker.verification.certificate = broker_ca_pem_start;
+    cfg->broker.verification.crt_bundle_attach = tls_conf;
     /* The name the certificate must carry when the URI's host is an
      * address it does not (a NodePort); verified, never skipped. */
     cfg->broker.verification.common_name = s_cn[0] ? s_cn : NULL;
@@ -1071,6 +1148,7 @@ static void announce_if_turned(void)
 
 static void tick(void)
 {
+    ident_step();
     if (s_waiting) {
         wait_for_link();
         return;
@@ -1170,6 +1248,7 @@ static esp_err_t init(void)
      * MQTT_LINK_WAIT_MS of extra latency on the already-up case, which
      * DEV-13's own reasoning already called a reasonable cadence. */
     s_waiting = true;
+    s_ident_done = false;
     s_start_retries = 0;
     s_state = CAP_MQTT_JOINING;
     s_had_net = false;
@@ -1214,6 +1293,7 @@ static void stop(void)
         }
         esp_mqtt_client_destroy(c);
     }
+    ca_drop();
     drop_identity();
     cap_mqtt_unsubscribe(on_proof);
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */

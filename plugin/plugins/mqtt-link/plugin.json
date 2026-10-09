@@ -22,13 +22,21 @@
     },
     {
       "cap": "ident",
-      "range": "^1.0"
+      "range": "^1.1"
     }
   ],
   "uses": [
     {
       "header": "mqtt_client.h",
       "why": "The MQTT client itself, which is the entire point of this plugin. Wrapped for other plugins as capability `mqtt` (cap_mqtt.h) since lumilang-remote became the second consumer: this plugin keeps the one connection, the one credential and a topic namespace no consumer can step outside of, and a set without it still carries no MQTT client at all."
+    },
+    {
+      "header": "mbedtls/ssl.h",
+      "why": "esp-tls's one pre-handshake hook hands over the mbedTLS config: mqtt-link pins its broker CA there and, on a heap without PSRAM, asks for small records (RFC 6066 max fragment length, HW-19), so a large message never takes a 16 KB receive buffer of internal RAM. It sets nothing that loosens verification."
+    },
+    {
+      "header": "mbedtls/x509_crt.h",
+      "why": "The broker CA, parsed for that hook, since the hook replaces esp-tls's own CA path."
     },
     {
       "header": "esp_log.h",

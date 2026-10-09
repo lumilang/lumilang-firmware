@@ -1,7 +1,8 @@
 /* @req SEC-10
  *
  * With an issued certificate and valid time, mqtt-link dials mTLS as the panel: certificate and key, no
- * password. Without time it waits and does not burn its start retries. It logs no key byte.
+ * password. Without time it waits and does not burn its start retries. It logs no key byte. Its esp-tls hook pins
+ * the broker CA and, on a heap without PSRAM, asks for 4 KB records (HW-19).
  *
  *     python3 plugin/host/harness.py test mqtt-link
  */
@@ -13,6 +14,7 @@
 #include "esp_log.h"
 #include "fakes.h"
 #include "hostplug.h"
+#include "mbedtls/ssl.h"
 
 static void wait_tick(void)
 {
@@ -59,6 +61,15 @@ int main(void)
     hp_check(kl > 0 && fake_ident_holds(k, kl), "and the stored key");
     hp_eq_str(fake_mqtt_last_username(), "", "no username");
     hp_check(!fake_mqtt_last_had_password(), "and no password: the certificate is the credential");
+    mbedtls_ssl_config conf;
+    hp_check(fake_mqtt_tls_conf(&conf) == ESP_OK && !fake_mqtt_last_ca_buf(), "the TLS hook takes the CA path");
+    hp_check(conf.ca_chain && conf.ca_chain->raw && strstr((char *) conf.ca_chain->raw, "BEGIN CERTIFICATE"),
+             "and still pins the broker CA");
+    hp_eq_int(conf.mfl_code, MBEDTLS_SSL_MAX_FRAG_LEN_4096, "with records of at most 4 KB");
+    fake_heap_spiram_free = 8u << 20;
+    hp_check(fake_mqtt_tls_conf(&conf) == ESP_OK && conf.ca_chain, "with PSRAM it pins the CA too");
+    hp_eq_int(conf.mfl_code, MBEDTLS_SSL_MAX_FRAG_LEN_NONE, "and leaves records full-size, their buffer in PSRAM");
+    fake_heap_spiram_free = 0;
 
     uint8_t key_copy[64];
     memcpy(key_copy, k, kl < sizeof key_copy ? kl : sizeof key_copy);

@@ -47,6 +47,10 @@ __attribute__((weak)) esp_err_t cap_keep_erase(const char *plugin, const char *k
 /* cap_ident likewise. @req SEC-10 */
 __attribute__((weak)) const char *cap_ident_state_name(void);
 __attribute__((weak)) esp_err_t cap_ident_reset(void);
+__attribute__((weak)) esp_err_t cap_ident_self(uint8_t *out, size_t cap, size_t *len);
+__attribute__((weak)) esp_err_t cap_ident_id(char *out);
+#define SETUP_SELF_MAX 384   /* CAP_IDENT_SELF_MAX */
+#define SETUP_ID_LEN   32    /* CAP_IDENT_ID_LEN */
 
 static const char *TAG = "setup";
 
@@ -699,19 +703,65 @@ static void cmd_keep(char *args)
     }
 }
 
-/* `ident state|reset`: the identity's state, or erase its key (a new key is a new identity); never key bytes. @req SEC-10 */
+/* RFC 4648 base64 of n bytes; out holds 4 * ceil(n / 3) + 1. */
+static void base64(char *out, const uint8_t *in, size_t n)
+{
+    static const char A[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (size_t i = 0; i < n; i += 3) {
+        uint32_t v = (uint32_t) in[i] << 16 | (i + 1 < n ? (uint32_t) in[i + 1] << 8 : 0) | (i + 2 < n ? in[i + 2] : 0);
+        *out++ = A[v >> 18 & 63];
+        *out++ = A[v >> 12 & 63];
+        *out++ = i + 1 < n ? A[v >> 6 & 63] : '=';
+        *out++ = i + 2 < n ? A[v & 63] : '=';
+    }
+    *out = '\0';
+}
+
+/* The self-signed certificate, base64 DER: public, what enrolment will send. */
+static void ident_cert(void)
+{
+    uint8_t der[SETUP_SELF_MAX];
+    char b64[(SETUP_SELF_MAX + 2) / 3 * 4 + 1];
+    size_t n = 0;
+    esp_err_t e = cap_ident_self ? cap_ident_self(der, sizeof der, &n) : ESP_ERR_NOT_SUPPORTED;
+    if (e != ESP_OK) {
+        emit("{\"t\":\"ident\",\"err\":\"%s\"}", esp_err_to_name(e));
+        return;
+    }
+    base64(b64, der, n);
+    printf("{\"t\":\"ident\",\"cert\":\"%s\"}\n", b64);
+    fflush(stdout);
+}
+
+/* The state and the id; before the key (no Wi-Fi yet) the id is null and says why, never a MAC. */
+static void ident_state(void)
+{
+    char id[SETUP_ID_LEN + 1];
+    esp_err_t e = cap_ident_id ? cap_ident_id(id) : ESP_ERR_NOT_SUPPORTED;
+    if (e == ESP_OK) {
+        emit("{\"t\":\"ident\",\"state\":\"%s\",\"id\":\"%s\"}", cap_ident_state_name(), id);
+    } else {
+        emit("{\"t\":\"ident\",\"state\":\"%s\",\"id\":null,\"why\":\"%s\"}", cap_ident_state_name(),
+             esp_err_to_name(e));
+    }
+}
+
+/* `ident state|cert|reset`: the state and id, the self-signed certificate, or erase the key (a new identity);
+ * never key bytes. @req SEC-10 */
 static void cmd_ident(char *args)
 {
     if (!cap_ident_reset) {
         emit("{\"t\":\"ident\",\"err\":\"this image has no ident capability\"}");
     } else if (strcmp(args, "state") == 0) {
-        emit("{\"t\":\"ident\",\"state\":\"%s\"}", cap_ident_state_name());
+        ident_state();
+    } else if (strcmp(args, "cert") == 0) {
+        ident_cert();
     } else if (strcmp(args, "reset") == 0) {
         esp_err_t e = cap_ident_reset();
         emit("{\"t\":\"ident\",\"reset\":%s,\"state\":\"%s\"}", e == ESP_OK ? "true" : "false",
              cap_ident_state_name());
     } else {
-        emit("{\"t\":\"err\",\"msg\":\"ident state|reset\"}");
+        emit("{\"t\":\"err\",\"msg\":\"ident state|cert|reset\"}");
     }
 }
 
@@ -821,8 +871,8 @@ static void cmd_help(char *args)
          "forget' erases it; 'wifi scan' lists the networks in reach\"}");
     emit("{\"t\":\"help\",\"cmd\":\"keep get|set|secret|erase <plugin> "
          "<key> [value]  a plugin's keep; a secret is never printed\"}");
-    emit("{\"t\":\"help\",\"cmd\":\"ident state|reset   the cloud identity's "
-         "state; 'reset' erases its key, a new key is a new identity\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"ident state|cert|reset   the cloud identity's "
+         "state and id, its self-signed certificate; 'reset' erases its key, a new key is a new id\"}");
     emit("{\"t\":\"help\",\"cmd\":\"follow [url]       which set this "
          "panel follows; 'follow default' returns to the compiled-in "
          "channel. Installing a plugin is following a different "

@@ -96,7 +96,7 @@ typedef esp_mqtt_event_t *esp_mqtt_event_handle_t;
 
 /* @mirrors espressif/mqtt mqtt_client.h: esp_mqtt_client_config_t. Only the
  * branches mqtt_link.c sets: broker.address.uri, broker.verification.
- * {certificate,common_name}, credentials.{username,client_id,authentication.password},
+ * {certificate,crt_bundle_attach,common_name}, credentials.{username,client_id,authentication.password},
  * session.{last_will,keepalive}, task.stack_size, buffer.{size,out_size}. */
 typedef struct esp_mqtt_client_config_t {
     struct {
@@ -105,6 +105,7 @@ typedef struct esp_mqtt_client_config_t {
         } address;
         struct {
             const char *certificate;
+            esp_err_t (*crt_bundle_attach)(void *conf);
             const char *common_name;
         } verification;
     } broker;

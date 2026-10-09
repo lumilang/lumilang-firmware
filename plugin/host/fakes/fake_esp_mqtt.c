@@ -21,6 +21,7 @@
  * leaked or double-freed client the way this one can (fake_mqtt_leaks()).
  */
 #include "mqtt_client.h"
+#include "mbedtls/ssl.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -87,6 +88,8 @@ static esp_mqtt_client_handle_t s_current;
  * destroyed, same as one still running. */
 static char s_last_uri[160];
 static char s_last_user[64], s_last_cn[96];
+static esp_err_t (*s_last_attach)(void *conf);   /* the esp-tls hook the last client was given */
+static bool s_last_ca_buf;
 /* The client certificate and key the last client was given, copied: the plugin frees its own after the destroy. */
 static uint8_t s_last_cert[800], s_last_key[160];
 static size_t  s_last_cert_len, s_last_key_len;
@@ -99,6 +102,8 @@ void fake_mqtt_reset(void)
     s_start_fail_times = 0;
     s_start_fail_err = ESP_FAIL;
     s_init_calls = s_start_calls = s_register_calls = 0;
+    s_last_attach = NULL;
+    s_last_ca_buf = false;
     s_destroy_calls = s_live_clients = 0;
     s_publish_count = s_subscribe_count = s_unsubscribe_count = 0;
     memset(s_pub, 0, sizeof(s_pub));
@@ -151,6 +156,8 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
              config->broker.verification.common_name ?
              config->broker.verification.common_name : "");
     record_authentication(&config->credentials.authentication);
+    s_last_attach = config->broker.verification.crt_bundle_attach;
+    s_last_ca_buf = config->broker.verification.certificate != NULL;
     s_last_buffer_size = config->buffer.size;
     s_last_out_buffer_size = config->buffer.out_size;
     const char *wt = config->session.last_will.topic, *wm = config->session.last_will.msg;
@@ -443,3 +450,54 @@ void fake_mqtt_deliver_fragment(const char *topic, const char *piece,
     deliver(MQTT_EVENT_DATA, (char *) topic, (char *) piece,
             piece ? (int) strlen(piece) : 0, total_len, offset);
 }
+
+/* mbedTLS, as far as mqtt_link.c's esp-tls hook reaches it.
+ * @mirrors mbedTLS 4.1 x509_crt.c and ssl_tls.c: a PEM parse counts the terminating NUL; crt_free leaves the head
+ * struct reusable; max_frag_len refuses a length past MBEDTLS_TLS_EXT_ADV_CONTENT_LEN (4096 with the panel's
+ * OUT_CONTENT_LEN). */
+void mbedtls_x509_crt_init(mbedtls_x509_crt *crt)
+{
+    crt->raw = NULL;
+    crt->len = 0;
+}
+
+void mbedtls_x509_crt_free(mbedtls_x509_crt *crt)
+{
+    free(crt->raw);
+    mbedtls_x509_crt_init(crt);
+}
+
+int mbedtls_x509_crt_parse(mbedtls_x509_crt *chain, const unsigned char *buf, size_t buflen)
+{
+    if (!buflen || buf[buflen - 1] != '\0' || !strstr((const char *) buf, "-----BEGIN CERTIFICATE-----")) {
+        return -0x2180;   /* MBEDTLS_ERR_X509_INVALID_FORMAT */
+    }
+    free(chain->raw);
+    chain->raw = malloc(buflen);
+    memcpy(chain->raw, buf, buflen);
+    chain->len = buflen;
+    return 0;
+}
+
+void mbedtls_ssl_conf_ca_chain(mbedtls_ssl_config *conf, mbedtls_x509_crt *ca_chain, mbedtls_x509_crl *ca_crl)
+{
+    (void) ca_crl;
+    conf->ca_chain = ca_chain;
+}
+
+int mbedtls_ssl_conf_max_frag_len(mbedtls_ssl_config *conf, unsigned char mfl_code)
+{
+    if (mfl_code > MBEDTLS_SSL_MAX_FRAG_LEN_4096) {
+        return -0x7100;   /* MBEDTLS_ERR_SSL_BAD_INPUT_DATA */
+    }
+    conf->mfl_code = mfl_code;
+    return 0;
+}
+
+esp_err_t fake_mqtt_tls_conf(struct mbedtls_ssl_config *conf)
+{
+    memset(conf, 0, sizeof *conf);
+    return s_last_attach ? s_last_attach(conf) : ESP_ERR_NOT_FOUND;
+}
+
+bool fake_mqtt_last_ca_buf(void) { return s_last_ca_buf; }
