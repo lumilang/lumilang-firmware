@@ -20,11 +20,12 @@ export async function touchPanels(name, wasmArg) {
   const fail = [];
   const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fail.push(what); };
   const lines = (out, tag) => out.split("\n").filter((l) => l.startsWith(`${tag} `)).map((l) => JSON.parse(l.slice(tag.length + 1)));
-  async function panel(doc, display = "colour", size = "320x240") {
+  async function panel(doc, display = "colour", opt = "320x240") {
+    const { size = "320x240", dpi = 150 } = typeof opt === "string" ? { size: opt } : opt;
     const inst = await resident(module, { env: ["LUMILANG_THEME=hearth-dark", `LUMILANG_THEME_DISPLAY=${display}`], files: new Map() });
     let state = "{}";
     const frame = (tick, touch, resume = true) => {
-      const argv = ["--size", size, "--dpi", "150", "--shape", "rect", "--nav", "gesture", "--scale", "1",
+      const argv = ["--size", size, "--dpi", String(dpi), "--shape", "rect", "--nav", "gesture", "--scale", "1",
         "--tick", String(tick), "--seed", "1", "--doc", "/doc.lumi.json", "--state", state, "--raw", "/f"];
       if (resume) argv.push("--resume");
       if (touch) argv.push("--touch", touch);

@@ -270,6 +270,32 @@ async function knobGrabPad() {
   check(steady(back, 1, there[there.length - 1]) && back[back.length - 1] > there[there.length - 1] + 2, `and turned back from the middle it only rises again (${back})`);
 }
 
+/* audio_mixer's own knob (#1377): a vertical drag moves the value by its finger travel's share of the range, up raising it, from the press (the slop's travel counts); a tap or a still press moves and reports nothing. */
+async function exampleKnob() {
+  const dir = new URL("../../lumilang/examples/audio_mixer/", import.meta.url);
+  const p = await panel(JSON.parse(readFileSync(new URL("audio_mixer.lumi.json", dir))), "colour", { size: "800x480", dpi: 130 });
+  p.setState(JSON.parse(readFileSync(new URL("audio_mixer.state.json", dir))));
+  const pxmm = 130 / 25.4, k = p.frame(1000, null, false).w["ch1.gain.k"];
+  const x = Math.round(k.x + k.w / 2), y = Math.round(k.y + k.h / 2);
+  const reports = (dyMm) => {
+    const ys = Array.from({ length: 9 }, (_, i) => Math.round(y + dyMm * pxmm * i / 8));
+    ys.forEach((py) => p.frame(50, `${x},${py},1`));
+    return p.frame(50, `${x},${ys[8]},0`).fev.filter((e) => e.verb === "ch1.gain.v.set").map((e) => e.value);
+  };
+  const [lo, hi, travel] = [-12, 12, 30];
+  let v = 3;
+  for (const [dy, label] of [[-10, "up"], [10, "down"], [-10, "up"]]) {
+    const r = reports(dy), want = v - dy / travel * (hi - lo);   /* from the press: the slop's travel counts */
+    check(r.length === 1 && Math.abs(r[0] - want) <= 0.75, `10 mm ${label} on the knob moves it ${label} by a third of its range: ${v} -> ${r} (want ${want})`);
+    v = r[0];
+  }
+  check(reports(35)[0] === lo, "30 mm down and more runs it to its bottom and holds there");
+  const strokes = [reports(-12), reports(-12), reports(-12), reports(-12)];
+  check(strokes[0][0] > lo && strokes[1][0] > strokes[0][0] && strokes[3][0] === hi, `short strokes up re-grab it and climb, never jump: ${strokes} (a relative knob near the top of the glass)`);
+  const tap = reports(0), held = [p.frame(50, `${x},${y},1`), p.frame(1500, `${x},${y},1`), p.frame(50, `${x},${y},0`)].flatMap((f) => f.fev);
+  check(tap.length === 0 && held.length === 0, `a tap and a press held still report nothing (${tap}, ${JSON.stringify(held)})`);
+}
+
 /* A relative knob driven through its centre: held inside, re-anchored out. */
 async function relKnob() {
   const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
@@ -677,8 +703,8 @@ async function mixerHundred() {
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2, R = b.w / 2, up = visit % 2 === 0;
     let pts;
     if (c.knob) {
-      const at = (deg) => `${Math.round(cx + 0.8 * R * Math.cos(deg * Math.PI / 180))},${Math.round(cy + 0.8 * R * Math.sin(deg * Math.PI / 180))}`;
-      pts = up ? [270, 285, 300, 315] : [315, 300, 285, 270];
+      const at = (f) => `${Math.round(cx)},${Math.round(cy + R * f)}`;   /* a vertical drag (#1377): up raises it */
+      pts = up ? [0.5, 0.2, -0.2, -0.5] : [-0.5, -0.2, 0.2, 0.5];
       pts = pts.map(at);
     } else if (c.horizontal) {
       const at = (f) => `${Math.round(b.x + b.w * f)},${Math.round(cy)}`;
@@ -747,6 +773,6 @@ async function flickFromRest() {
   }
 }
 
-for (const t of [slider, flickFromRest, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, flipDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, knobGrabPad, knobBeside, travel, wholeStroke, shapedDump, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
+for (const t of [slider, flickFromRest, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, flipDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, exampleKnob, knobGrabPad, knobBeside, travel, wholeStroke, shapedDump, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);
