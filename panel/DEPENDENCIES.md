@@ -85,7 +85,8 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | `panel/main/patches/lvgl/0004-reshape-hook.patch` | lvgl/lvgl | lvgl 9.6: a renderer may repaint less of a resized or moved object than its old and new areas |
 | `panel/main/patches/lvgl/0005-kept-transformed-mask.patch` | lvgl/lvgl | lvgl 9.6: a renderer may keep a scaled A8 image's transformed mask and blend it, instead of transforming it again |
 | `panel/main/patches/lvgl/0006-backdrop-top-hook.patch` | lvgl/lvgl | lvgl 9.6: a renderer may start a band above what lies under a moving object, from a copy of its own |
-| `panel/main/patches/lvgl/0006-circle-cache-kept.patch` | lvgl/lvgl | lvgl 9.6: the sw circle cache outlives a refresh; a radius no longer drawn is the one replaced |
+| `panel/main/patches/lvgl/0007-circle-cache-kept.patch` | lvgl/lvgl | lvgl 9.6: the sw circle cache outlives a refresh; a radius no longer drawn is the one replaced |
+| `panel/main/patches/lvgl/0008-glyph-rows-in-clip.patch` | lvgl/lvgl | lvgl 9.6: a glyph's rows outside the band being drawn are not expanded |
 | `panel/main/patches/lvgl/0009-sw-mask-whole-pixels.patch` | lvgl/lvgl | lvgl 9.6: with a display's antialiasing off, a shape mask's edge covers a pixel wholly or not at all |
 | `panel/main/patches/lvgl/0010-flex-grow-whole.patch` | lvgl/lvgl | lvgl 9.6: on a display without antialiasing, flex items with equal grow get equal whole sizes |
 | `plugin/caps/cap_wasm/patches/0001-esp-idf-include-required-posix-declarations.patch` | espressif/wasm-micro-runtime | Same shape as upstream WAMR PR #5069 (wasm-micro-runtime/wasm-micro-runtime, opened 2026-08-22, unmerged as of this writing): under ESP-IDF… |

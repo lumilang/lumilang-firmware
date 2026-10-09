@@ -1,0 +1,140 @@
+lvgl 9.6: a glyph's rows outside the band being drawn are not expanded
+
+lv_font_get_bitmap_fmt_txt() expanded a 4 bpp glyph whole into A8 for every draw, so a glyph across a
+band boundary was expanded once per band, all of it each time; the blend reads only the rows in the
+task's clip. lv_draw_sw_letter.c now names those rows around the one call (no render thread: a global),
+and only they are written. The row loop also keeps the glyph's width in a local: its byte stores may
+alias the glyph table, so the width was re-read every pixel. Same pixels. Not reported upstream
+(display-fleet: LVGL caches and text study, 2026-10-07).
+
+--- a/src/font/fmt_txt/lv_font_fmt_txt.c
++++ b/src/font/fmt_txt/lv_font_fmt_txt.c
+@@ -55,6 +55,9 @@
+  *  STATIC VARIABLES
+  **********************/
+ 
++/*The rows of the next glyph its draw reads, set by lv_draw_sw_letter.c around one call: others stay unwritten*/
++int32_t lv_font_fmt_txt_rows[2] = {0, INT32_MAX};
++
+ static const uint8_t opa4_table[16] = {0,  17, 34,  51,
+                                        68, 85, 102, 119,
+                                        136, 153, 170, 187,
+@@ -129,52 +132,74 @@
+ 
+         uint8_t * bitmap_out_tmp = bitmap_out;
+         int32_t x, y;
+-        uint32_t stride_out = lv_draw_buf_width_to_stride(gdsc->box_w, LV_COLOR_FORMAT_A8);
++        /*Held locally: a byte store may alias the glyph table, so the loops re-read it every pixel otherwise*/
++        const int32_t box_w = gdsc->box_w;
++        const int32_t box_h = gdsc->box_h;
++        uint32_t stride_out = lv_draw_buf_width_to_stride(box_w, LV_COLOR_FORMAT_A8);
+         /*Whole source bytes are read at a time, so a pixel costs a shift and a table lookup
+          *instead of walking a compare chain. `shift` carries the bit position between rows,
+          *because without a stride the rows are packed continuously.*/
+         int32_t shift = 8;
+         uint8_t cur = 0;
++        int32_t y_first = 0;
++        int32_t y_end = box_h;
++        if(fdsc->bpp == 4 || fdsc->bpp == 8) {
++            if(lv_font_fmt_txt_rows[1] < y_end - 1) y_end = LV_MAX(lv_font_fmt_txt_rows[1] + 1, 0);
++            if(lv_font_fmt_txt_rows[0] > 0) y_first = LV_MIN(lv_font_fmt_txt_rows[0], y_end);
++            if(y_first > 0) {
++                if(stride_in) bitmap_in += (uint32_t) y_first * stride_in;
++                else {
++                    uint32_t bits = (uint32_t) y_first * box_w * fdsc->bpp;
++                    bitmap_in += bits >> 3;
++                    if(bits & 7) {      /*the row starts mid byte*/
++                        cur = *bitmap_in++;
++                        shift = 4;
++                    }
++                }
++                bitmap_out_tmp += (uint32_t) y_first * stride_out;
++            }
++        }
+ 
+-        for(y = 0; y < gdsc->box_h; y++) {
++        for(y = y_first; y < y_end; y++) {
+             uint32_t used = 0;
+             if(stride_in) shift = 8;    /*with a stride every row starts on a byte boundary*/
+ 
+             if(fdsc->bpp == 4) {
+-                x = 0;
++                const uint8_t * row_in = bitmap_in;
++                uint8_t * o = bitmap_out_tmp;
++                uint8_t * o_end = bitmap_out_tmp + box_w;
+                 if(shift == 4) {        /*the row starts mid byte, finish the low nibble*/
+-                    bitmap_out_tmp[x++] = opa4_table[cur & 0xF];
++                    *o++ = opa4_table[cur & 0xF];
+                     shift = 8;
+                 }
+-                for(; x + 1 < gdsc->box_w; x += 2) {
+-                    cur = *bitmap_in++;
+-                    used++;
+-                    bitmap_out_tmp[x] = opa4_table[cur >> 4];
+-                    bitmap_out_tmp[x + 1] = opa4_table[cur & 0xF];
++                for(; o + 1 < o_end; o += 2) {
++                    uint32_t b = *bitmap_in++;
++                    o[0] = opa4_table[b >> 4];
++                    o[1] = opa4_table[b & 0xF];
+                 }
+-                if(x < gdsc->box_w) {   /*odd width, the low nibble belongs to the next row*/
++                if(o < o_end) {         /*odd width, the low nibble belongs to the next row*/
+                     cur = *bitmap_in++;
+-                    used++;
+-                    bitmap_out_tmp[x] = opa4_table[cur >> 4];
++                    *o = opa4_table[cur >> 4];
+                     shift = 4;
+                 }
++                used = (uint32_t)(bitmap_in - row_in);
+             }
+             else if(fdsc->bpp == 8) {
+-                for(x = 0; x < gdsc->box_w; x++) bitmap_out_tmp[x] = *bitmap_in++;
+-                used = gdsc->box_w;
++                for(x = 0; x < box_w; x++) bitmap_out_tmp[x] = *bitmap_in++;
++                used = box_w;
+             }
+             else if(fdsc->bpp == 1 || fdsc->bpp == 2) {
+                 int32_t per = 8 / fdsc->bpp;
+                 uint32_t mask = (1u << fdsc->bpp) - 1u;
+                 x = 0;
+-                while(x < gdsc->box_w) {
++                while(x < box_w) {
+                     if(shift >= 8) {
+                         cur = *bitmap_in++;
+                         used++;
+                         shift = 0;
+                     }
+                     int32_t n = per - shift / fdsc->bpp;
+-                    if(n > gdsc->box_w - x) n = gdsc->box_w - x;
++                    if(n > box_w - x) n = box_w - x;
+                     while(n--) {
+                         uint32_t v = (cur >> (8 - fdsc->bpp - shift)) & mask;
+                         bitmap_out_tmp[x++] = fdsc->bpp == 1 ? (v ? 0xff : 0x00) : opa2_table[v];
+--- a/src/draw/sw/lv_draw_sw_letter.c
++++ b/src/draw/sw/lv_draw_sw_letter.c
+@@ -7,6 +7,8 @@
+  *      INCLUDES
+  *********************/
+ #include "blend/lv_draw_sw_blend_private.h"
++
++extern int32_t lv_font_fmt_txt_rows[2];   /*lv_font_fmt_txt.c*/
+ #include "../lv_draw_label_private.h"
+ #include "../../draw/lv_draw_private.h"
+ #include "../../font/lv_font_private.h"
+@@ -157,7 +159,16 @@
+                             lv_draw_sw_blend(t, &blend_dsc);
+                         }
+                         else {
++#if LV_USE_OS == LV_OS_NONE
++                            /*Only the rows in the clip are blended, so only they are expanded*/
++                            lv_font_fmt_txt_rows[0] = t->clip_area.y1 - mask_area.y1;
++                            lv_font_fmt_txt_rows[1] = t->clip_area.y2 - mask_area.y1;
++#endif
+                             glyph_draw_dsc->glyph_data = lv_font_get_glyph_bitmap_internal(glyph_draw_dsc->g, glyph_draw_dsc->_draw_buf);
++#if LV_USE_OS == LV_OS_NONE
++                            lv_font_fmt_txt_rows[0] = 0;
++                            lv_font_fmt_txt_rows[1] = INT32_MAX;
++#endif
+                             if(glyph_draw_dsc->glyph_data == NULL) {
+                                 LV_LOG_WARN("Couldn't get the bitmap of a glyph");
+                                 break;

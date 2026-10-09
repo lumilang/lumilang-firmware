@@ -2,7 +2,8 @@
  * 0001: a rotated image whose scratch rows the pool cannot hold fails its draw task, the frame
  * still renders, and the image draws again once the pool has room. Unpatched, the same frame dies
  * in LV_ASSERT_MALLOC (abort). @req CAP-1
- * 0006: the circle cache outlives a refresh, and a radius no longer drawn is the one replaced. */
+ * 0007: the circle cache outlives a refresh, and a radius no longer drawn is the one replaced.
+ * 0008: a glyph is expanded only in the rows its draw reads. */
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -74,15 +75,53 @@ static void circle_cache(lv_obj_t *scr)
     rounded(scr, first, 1);
     for (int f = 0; f < 50; f++)   /* unaged, 50 uses of life would outlast every new radius */
         frame(scr);
-    expect(circle_cached(18), "a radius drawn last refresh is still cached (0006 keeps the cache)");
+    expect(circle_cached(18), "a radius drawn last refresh is still cached (0007 keeps the cache)");
     rounded(scr, later, n);
     for (int f = 0; f < 16; f++)
         frame(scr);
     int held = 0;
     for (int i = 0; i < n; i++)
         held += circle_cached(later[i]);
-    expect(held == n && !circle_cached(18), "a document's new radii replace a radius no longer drawn (0006 ages it)");
+    expect(held == n && !circle_cached(18), "a document's new radii replace a radius no longer drawn (0007 ages it)");
     lv_obj_clean(scr);
+}
+/* 0008: a glyph expanded for a window of rows writes exactly those rows, each as the whole glyph's. */
+extern int32_t lv_font_fmt_txt_rows[2];
+
+static void glyph_rows(void)
+{
+    const lv_font_t *fonts[] = { &lv_font_montserrat_14, &lv_font_montserrat_48 };
+    int bad = 0, glyphs = 0;
+    for (unsigned f = 0; f < sizeof fonts / sizeof fonts[0]; f++) {
+        for (uint32_t cp = 0x21; cp < 0x7F; cp++) {
+            lv_font_glyph_dsc_t g;
+            if (!lv_font_get_glyph_dsc(fonts[f], &g, cp, 0) || !g.box_w || !g.box_h) continue;
+            lv_draw_buf_t *whole = lv_draw_buf_create(g.box_w, g.box_h, LV_COLOR_FORMAT_A8, LV_STRIDE_AUTO);
+            lv_draw_buf_t *part = lv_draw_buf_create(g.box_w, g.box_h, LV_COLOR_FORMAT_A8, LV_STRIDE_AUTO);
+            uint32_t stride = whole->header.stride;
+            lv_font_get_glyph_bitmap(&g, whole);
+            for (int32_t y0 = -2; y0 < g.box_h; y0 += 3) {
+                int32_t y1 = y0 + 9;
+                lv_memset(part->data, 0xA5, stride * g.box_h);
+                lv_font_fmt_txt_rows[0] = y0;
+                lv_font_fmt_txt_rows[1] = y1;
+                lv_font_get_glyph_bitmap(&g, part);
+                lv_font_fmt_txt_rows[0] = 0;
+                lv_font_fmt_txt_rows[1] = INT32_MAX;
+                for (int32_t y = 0; y < g.box_h; y++) {
+                    const uint8_t *a = whole->data + y * stride, *b = part->data + y * stride;
+                    bool in = y >= y0 && y <= y1;
+                    for (int32_t x = 0; x < g.box_w; x++)
+                        bad += in ? a[x] != b[x] : b[x] != 0xA5;
+                }
+            }
+            lv_draw_buf_destroy(whole);
+            lv_draw_buf_destroy(part);
+            glyphs++;
+        }
+    }
+    printf("glyph rows: %d glyphs, %d wrong bytes\n", glyphs, bad);
+    expect(glyphs > 150 && bad == 0, "a glyph's rows in the window match the whole expansion, and no other row is written (0008)");
 }
 
 int main(void)
@@ -92,6 +131,7 @@ int main(void)
     lv_display_set_buffers(d, fb, NULL, sizeof fb, LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(d, flush);
     circle_cache(lv_screen_active());
+    glyph_rows();
 
     for (int i = 0; i < IMG * IMG; i++)
         pixels[i] = 0xF800; /* red */
