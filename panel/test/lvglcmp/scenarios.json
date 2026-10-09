@@ -561,6 +561,18 @@
       "why": "lumilang/examples/room_scene/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
+      "id": "example-garden",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/garden/garden.lumi.json",
+      "state": "{\"z1.on\":0,\"z2.on\":1,\"z3.on\":1,\"z1.moist\":55,\"z2.moist\":40,\"z3.moist\":60,\"sun.up\":0,\"cloud\":40,\"rain\":0,\"lamp.on\":1}",
+      "why": "lumilang/examples/garden/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
       "id": "example-room_iso",
       "screen": "value",
       "n": 1,

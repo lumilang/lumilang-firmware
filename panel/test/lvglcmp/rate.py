@@ -117,6 +117,11 @@ def _speakers(vols):
     return dict(s, **{f"s{i}.vol.v": v for i, v in enumerate(vols, 1)})
 
 
+def _garden(scene):
+    """One of garden's own sample states."""
+    return json.loads((EX / "garden" / f"garden-{scene}.state.json").read_text())
+
+
 def _blinds():
     return [state_for(20, 10), state_for(60, 40), state_for(90, 80)]
 
@@ -150,6 +155,9 @@ SCENARIOS = {
     "room_pixel-drag": (lambda: [_pixel_room(**{"blind.position": v}) for v in (20, 60, 90)], 100, "room_pixel"),
     "room_pixel-tv": (lambda: [_pixel_room(**{"tv.playing": 1})] * 3, 1000, "room_pixel"),
     "room_pixel-rest": (lambda: [_pixel_room()] * 3, 1000, "room_pixel"),
+    # garden's sprays and rain step on `tick`; at noon with every valve shut nothing moves
+    **{f"garden-{k}": (lambda k=s: [_garden(k)] * 3, 1000, "garden")
+       for k, s in (("spray", "morning"), ("night", "night"), ("rain", "rain"), ("rest", "noon_dry"))},
 }
 
 

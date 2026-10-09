@@ -15,6 +15,22 @@
     "idle_ir_per_s": 1009881,
     "sweep_ir_per_s": 1009881
   },
+  "garden-night": {
+    "idle_ir_per_s": 7335410,
+    "sweep_ir_per_s": 6026198
+  },
+  "garden-rain": {
+    "idle_ir_per_s": 9938814,
+    "sweep_ir_per_s": 7446664
+  },
+  "garden-rest": {
+    "idle_ir_per_s": 248424,
+    "sweep_ir_per_s": 248424
+  },
+  "garden-spray": {
+    "idle_ir_per_s": 5788869,
+    "sweep_ir_per_s": 4653030
+  },
   "heatpump_house": {
     "idle_ir_per_s": 9405411,
     "sweep_ir_per_s": 13007974
