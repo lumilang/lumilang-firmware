@@ -563,29 +563,29 @@ static void a_line_draws_its_points_and_style(void)
     ok_eq(g_rep.ignored_props, 1, "and is reported the same way");
 }
 
-/* @req UI-50 - a clip or a fourth point keeps the row fill, one span per row. */
+/* @req UI-50 @req UI-93 - every polygon, clipped or not, fills in one pass: no triangle draw, its spans as rows. */
 #define PG(pts) "{\"type\":\"polygon\",\"id\":\"pg\",\"width\":40,\"height\":40,\"points\":" pts "}"
 #define PG_TRI PG("[[50,0],[100,100],[0,100]]")
-struct fill_case { const char *doc; int tris, rows; const char *what; };
-static void a_three_point_polygon_is_one_triangle(void)
+struct fill_case { const char *doc; int rows; const char *what; };
+static void a_polygon_fills_in_one_pass(void)
 {
     static const struct fill_case cases[] = {
-        { "{\"lumilang\":1,\"root\":" PG_TRI "}", 1, 0,
-          "an unclipped 3-point polygon is one triangle and no row span" },
-        { "{\"lumilang\":1,\"root\":" PG("[[0,0],[100,0],[100,100],[0,100]]") "}", 0, 40,
+        { "{\"lumilang\":1,\"root\":" PG_TRI "}", -1,
+          "an unclipped 3-point polygon fills in spans, no triangle draw" },
+        { "{\"lumilang\":1,\"root\":" PG("[[0,0],[100,0],[100,100],[0,100]]") "}", 40,
           "a 4-point polygon fills one span per row of its 40px box" },
-        { "{\"lumilang\":1,\"root\":" PG("[[10,10],[50,50],[90,90]]") "}", 0, 0,
+        { "{\"lumilang\":1,\"root\":" PG("[[10,10],[50,50],[90,90]]") "}", 0,
           "a zero-area 3-point polygon draws nothing" },
         { "{\"lumilang\":1,\"classes\":{\"c\":{\"clip\":true,\"border_radius\":8}},\"root\":{\"type\":\"box\","
-          "\"class\":\"c\",\"width\":40,\"height\":40,\"children\":[" PG_TRI "]}}", 0, -1,
-          "a clipped 3-point polygon keeps the row fill" },
+          "\"class\":\"c\",\"width\":40,\"height\":40,\"children\":[" PG_TRI "]}}", -1,
+          "a clipped 3-point polygon fills in spans too" },
     };
     world();
     for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
         bool built = render(cases[k].doc, NULL) == ESP_OK;
         if (built) lvmock_fire_draw(by_id(probe, "pg"));
         int tris = lvmock_triangle_draws(), rows = lvmock_rect_draws();
-        ok(built && tris == cases[k].tris
+        ok(built && tris == 0
            && (cases[k].rows < 0 ? rows > 0 : rows == cases[k].rows), cases[k].what);
     }
 }
@@ -1057,7 +1057,7 @@ int main(void)
     a_name_is_stored_once();
     an_unread_property_is_counted_and_named();
     a_line_draws_its_points_and_style();
-    a_three_point_polygon_is_one_triangle();
+    a_polygon_fills_in_one_pass();
     packed_points_are_not_read_as_names();
     a_line_draws_at_its_own_position_not_the_origin();
     a_needle_computes_lv_scale_s_own_trig();

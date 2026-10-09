@@ -276,6 +276,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_OPA_70      178
 #define LV_OPA_COVER   255
 #define LV_OPA_MAX     253
+#define LV_OPA_MIN     2
 #define LV_OPA_MIX2(a, b) ((lv_opa_t) (((int32_t) (a) * (b)) >> 8))
 
 #define LV_DIR_HOR  0x03
