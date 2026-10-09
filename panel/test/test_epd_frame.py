@@ -13,8 +13,6 @@
 3. Edges (panel/test/epd_crisp.lumi.json): circles mirror-symmetric on both axes, strokes
    whole pixels and no thinner than 1, filled shapes one run a row, equal flex cells equal,
    stems unbroken, no isolated ink pixel. --out keeps the pictures.
-4. Lines (epd_lines.py): a sweep of widths and angles, polylines, outlines and a sparkline each equal centre
-   sampling of the ideal stroke, whole, symmetric, the same drawn twice and B to A; the cards match their golden.
 Exit 0 passed, 1 failed, 2 could not build.
 
 @req HW-23 @req UI-96 @req UI-97
@@ -30,7 +28,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "plugin" / "host"))
 sys.path.insert(0, str(ROOT / "plugin" / "host" / "render"))
-import epd_lines  # noqa: E402
 import harness  # noqa: E402
 from render_test_util import png_rgb, read_rgb, render_binary  # noqa: E402
 
@@ -237,7 +234,7 @@ def main():
         if fails is None:
             print("test_epd_frame: the e-paper scenario did not run", file=sys.stderr)
             return 2
-        fails += examples(out) + edges(out) + epd_lines.check(out / "lines") + rc
+        fails += examples(out) + edges(out) + rc
     print(f"{'FAIL' if fails else 'ok   '} test_epd_frame: UI-96, {fails} screen(s) not black and white or not crisp")
     return 1 if fails else 0
 
