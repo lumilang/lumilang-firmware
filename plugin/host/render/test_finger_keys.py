@@ -1,11 +1,14 @@
 """@req UI-57 - a finger's write reads again only what reads a key it wrote; nothing passed over would have moved.
 
-    python3 plugin/host/render/test_finger_keys.py
+    python3 plugin/host/render/test_finger_keys.py [RENDER]
 
-A page of labels reading keys no finger writes, two equal expressions (one memoised read for both), a root drag
-writing `v` and two instances of a component whose drag writes its own `v` and lights a look on its own `down`.
-Each drag runs with --keys-verify, which reads every passed-over property and look anyway: @@KEYS must count
-passed-over ones and none that moved, and the dragged values must land.
+RENDER is a tier-2 render binary to try instead of building the tree's.
+
+A page of labels reading keys no finger writes, two equal expressions (one memoised read for both), eight gates on
+keys that fell in `v`'s bucket before a drag key had one of its own, a root drag writing `v` and two instances of a
+component whose drag writes its own `v` and lights a look on its own `down`.
+Each drag runs with --keys-verify, which reads every passed-over property, look and gate condition anyway: @@KEYS must
+count passed-over ones and none that moved, and the dragged values must land.
 """
 import json
 import re
@@ -17,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, clock_faces_render_binary  # noqa: E402
 
+GATE_KEYS = ["c2", "c5", "c17", "c19", "c20", "c27", "c35", "c46"]   # key_bucket() % 7 == v's before drag keys had bucket 0
 PAD = {"type": "box", "id": "pad", "width": 300, "height": 40,
        "drag": {"x": {"set": "v", "min": 0, "max": 100, "step": 1}, "start": "press", "pressed": "down"}}
 KNOB = {"root": {"type": "row", "children": [
@@ -27,13 +31,16 @@ DOC = {"lumilang": 1, "id": "fk", "components": {"knob": KNOB}, "root": {"type":
     {"type": "box", "id": "e1", "height": 4, "width": {"expr": "w + v * 2"}},
     {"type": "box", "id": "e2", "height": 4, "width": {"expr": "w + v * 2"}},
     {"type": "row", "children": [{"type": "label", "text": {"$": f"t{k}", "min": 0, "max": 99, "step": 1}} for k in range(12)]},
+    {"type": "row", "children": [{"type": "box", "id": f"g{k}", "width": 8, "height": 8, "hidden": {"expr": f"{n} > 1"}}
+                                 for k, n in enumerate(GATE_KEYS)]},
     {"type": "knob", "id": "a"}, {"type": "knob", "id": "b"}]}}
-STATE = {"v": 0, "a.v": 0, "b.v": 0, "w": 1, **{f"t{k}": k for k in range(12)}}
+STATE = {"v": 0, "a.v": 0, "b.v": 0, "w": 1, **{f"t{k}": k for k in range(12)}, **{n: 1 for n in GATE_KEYS}}
+WANT = 500   # a drag passed over 217-242 before its gates were (main), 644-698 after
 ARGS = ["--size", "480x320", "--dpi", "150", "--partial", "--state", json.dumps(STATE)]
 
 
 def main():
-    exe = clock_faces_render_binary(ROOT, "480x320")
+    exe = Path(sys.argv[1]) if len(sys.argv) > 1 else clock_faces_render_binary(ROOT, "480x320")
     fails = []
     with tempfile.TemporaryDirectory() as tmp:
         doc = Path(tmp) / "fk.lumi.json"
@@ -57,8 +64,8 @@ def main():
                 fails.append(f"{what}: exit {r.returncode}, no @@KEYS")
             elif k["missed"]:
                 fails.append(f"{what}: {k['missed']} passed-over properties or looks would have moved")
-            elif k["skipped"] < 12 * 12:
-                fails.append(f"{what}: {k['skipped']} passed over, want the 12 unread labels on each of 12 writes")
+            elif k["skipped"] < WANT:
+                fails.append(f"{what}: {k['skipped']} passed over, want {WANT}: the unread labels and the 8 unread gates on each of 12 writes")
             else:
                 print(f"ok   {what}: {k['skipped']} passed over, none would have moved")
     for f in fails:
