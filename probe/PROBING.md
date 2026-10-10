@@ -909,14 +909,14 @@ two different facts, and the search goes the wrong way on one of them.
 | `touch.hold` | confirmation | that a finger is on the glass while pins are watched |
 | `bl.baseline` | change | the rest state, before anything is driven |
 | `bl.polarity` | change | whether the backlight is active high or low — measured, not assumed |
-| `bl.glow` | change | which half of the candidate set holds the pin |
+| `bl.glow` | change | which half of the candidate set holds the pin. A group whose yes no single pin bears out is asked once more, then left behind; the search ends saying which pins it ruled out |
 | `discover.go` | confirmation | consent before any pin is driven |
 | `rgb.go` | confirmation | consent for the RGB path — four pins first, and ~20 at a pixel clock only where those four prove out |
 | `rgb.size` | fact | the resolution a box or listing states, before any pin is driven — a fact replacing every candidate's own guess (HW-22, free text, exact match only) |
 | `rgb.scan` | change | whether the panel is **scanning at all**, from four driven pins with the colour lines pulled rather than driven. §6.2 |
 | `discover.saw` | observation | whether a candidate map put pixels on the glass |
 | `rgb.saw` | observation | *how* an RGB map is wrong — rolling, shifted, torn, flickering, or worse/better than what this trial last drew — because on that bus those are visible and are the answers that carry the most. Asked twice before a correction acts on it (HW-22) |
-| `rescue.seen` | observation | whether one bus setting fixed a blank panel |
+| `rescue.seen` | observation | whether one bus setting fixed a blank panel. A yes is kept only when the pattern, drawn again, is described as stripes, colour or a flash (`discover.saw`, HW-22) |
 | `refine.red` | observation | which colour fault, from how red was corrupted |
 | `refine.edges` | observation | offset or wrong resolution |
 | `panel.corner` | observation | which mirror is wrong |
