@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""The console parser against the firmware's own output, not hand-written lines (HW-34, CLD-81).
+
+    BOARD_FINGERPRINT_DIR=<the package's directory> python3 probe/test/test_fp_console.py [--regen]
+
+Builds probe/main/fingerprint.c and panel/main/panel_fp.c unchanged on the host (probe/test/lumip_host/
+supplies the silicon, pads and bus around them), runs both for three chip families and feeds each
+console to the package's JavaScript parser and its Python twin: they must give identical results,
+every field must be known to the parser, no seeded credential may appear in any output, the panel
+prints its fingerprint record and nothing else, and truncated, spliced and interleaved lines parse.
+
+The host has no pad capacitance: the decay values are a formula, so only the line format and the
+field set are the firmware's own. lumip_host/captures/ is what this prints, written by --regen and
+never by hand; a firmware change that moves it fails here until it is regenerated and reviewed.
+The recorded probe runs (runs/, fp_runs/) are real boards' consoles and are held to the same rules.
+
+@req HW-34 @req CLD-81
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+FPH = HERE / "lumip_host"
+CAPTURES = FPH / "captures"
+COMP = ROOT / "probe" / "components" / "board_fp"
+PKG = Path(os.environ["BOARD_FINGERPRINT_DIR"]).resolve()   # the package's directory, from the caller
+CHIPS = ("esp32", "esp32s3", "esp32c3")
+# The line types the probe's fingerprint code prints; a new one is a decision, so it fails here.
+KNOWN_T = {"fp", "note", "err"}
+PROBE_ONLY = ("decay", "i2c", "fpscan", "sess")
+TEST_MAC = "02:00:00:00:00:01"
+CC = ["cc", "-Wall", "-Wextra", "-Werror", f"-I{FPH}/stubs", f"-I{ROOT}/plugin/host/shim", f"-I{FPH}",
+      f"-I{COMP}/include"]
+
+
+def build(tmp):
+    common = [FPH / "host_common.c", COMP / "bfp_core.c"]
+    exes = {"probe": Path(tmp) / "probe_host", "panel": Path(tmp) / "panel_host"}
+    subprocess.run([*CC, f"-I{ROOT}/probe/main", "-o", exes["probe"], FPH / "probe_host.c",
+                    ROOT / "probe/main/fingerprint.c", *common], check=True)
+    subprocess.run([*CC, f"-I{ROOT}/panel/main", "-DESP_PLATFORM", "-o", exes["panel"], FPH / "panel_host.c",
+                    ROOT / "panel/main/panel_fp.c", *common], check=True)
+    return exes
+
+
+def run(exe, *args):
+    return subprocess.run([str(exe), *args], capture_output=True, text=True, check=True).stdout
+
+
+def parse_js(texts):
+    out = subprocess.run(["node", str(HERE / "fp_console.mjs"), str(PKG)], input=json.dumps(texts),
+                         capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
+
+
+def parse_py(texts):
+    sys.path.insert(0, str(PKG / "python"))
+    import board_fingerprint as bf  # noqa: E402
+    return [json.loads(json.dumps(bf.session_from_transcript(t))) for t in texts]
+
+
+def parse_both(texts, fails, what):
+    js, py = parse_js(texts), parse_py(texts)
+    for i, (a, b) in enumerate(zip(js, py)):
+        if a != b:
+            fails.append(f"{what}[{i}]: the JavaScript parser and the Python twin disagree")
+            break
+    return js
+
+
+def fp_lines(text):
+    return [ln for ln in text.splitlines() if '{"t":"fp"' in ln]
+
+
+def check_capture(name, text, sess, fails):
+    lines = text.splitlines()
+    if sess["log"] != lines or sess["dropped"]:
+        fails.append(f"{name}: the log is not the console line for line ({sess['dropped']} dropped)")
+    if len(sess["records"]) != len(fp_lines(text)) or sess["malformed"]:
+        fails.append(f"{name}: {len(fp_lines(text))} fp lines, {len(sess['records'])} accepted, "
+                     f"{sess['malformed']} malformed")
+    for r in sess["records"]:
+        if r["warnings"]:
+            fails.append(f"{name}: the parser does not know {r['warnings']}")
+    unknown = {e["t"] for e in sess["index"]} - KNOWN_T
+    if unknown:
+        fails.append(f"{name}: line types {sorted(unknown)} are not on the list")
+    if len(text.encode()) > 0 and not fp_lines(text):
+        fails.append(f"{name}: no fp line")
+
+
+def check_panel(name, text, fails):
+    lines = text.splitlines()
+    if len(lines) != 1 or not lines[0].startswith('{"t":"fp"'):
+        fails.append(f"{name}: the panel's console is not exactly one fp line")
+        return
+    rec = json.loads(lines[0])
+    fails += [f"{name}: the panel record carries {k}" for k in PROBE_ONLY if k in rec]
+    if rec.get("src") != "panel":
+        fails.append(f"{name}: src is {rec.get('src')}")
+
+
+def check_secrets(name, blobs, canaries, fails):
+    for c in canaries:
+        fails += [f"{name}: the canary {c} is in {what}" for what, b in blobs.items() if c in b]
+    forms = {TEST_MAC.lower(), TEST_MAC.replace(":", "").lower()}
+    rest = re.sub(r'"mac":"[0-9a-f]{12}"', "", "\n".join(blobs.values()).lower())
+    fails += [f"{name}: the test MAC is outside mac" for f in forms if f in rest]
+
+
+def credential_lines(canaries):
+    ssid, pw, tok = canaries
+    return [f"setup ssid={ssid} pass={pw}", f'{{"t":"wifi","ssid":"{ssid}","rssi":-40}}',
+            f"> wifi {ssid} {pw}", f"mqtt password: {pw}", f"Authorization: Bearer {tok}",
+            f"cfg {{token={tok}}}"]
+
+
+def check_mixed(name, text, canaries, fails):
+    """The console as a page sees it: the page's credential lines and log chatter between the firmware's."""
+    lines = text.splitlines()
+    creds = credential_lines(canaries)
+    chatter = ["I (1203) wifi: connected", "\x1b[0;33mW (5) heap: low\x1b[0m", "", "ets Jun  8 2016 00:22:57"]
+    mixed = []
+    for i, ln in enumerate(lines):
+        mixed += [creds[i % len(creds)], chatter[i % len(chatter)], ln]
+    sess = parse_both(["\r\n".join(mixed) + "\r\n"], fails, f"{name} mixed")[0]
+    keep = [ln for ln in mixed if ln not in creds]
+    if sess["log"] != keep:
+        fails.append(f"{name}: the mixed console is not kept line for line")
+    if sess["dropped"] != len(lines):
+        fails.append(f"{name}: {sess['dropped']} credential lines dropped, {len(lines)} sent")
+    if len(sess["records"]) != len(fp_lines(text)):
+        fails.append(f"{name}: a record was lost between the log lines")
+    check_secrets(f"{name} mixed", {"upload": json.dumps(sess)}, canaries, fails)
+
+
+def check_cuts(name, text, fails):
+    """Every sixth byte offset of every fp line past its type marker, cut off; the next whole line must still parse."""
+    texts, wants = [], 0
+    for ln in fp_lines(text):
+        for cut in range(11, len(ln) - 1, 6):
+            texts.append(ln[:cut] + "\n" + ln + "\n")
+            wants += 1
+    out = parse_both(texts, fails, f"{name} cuts")
+    bad = [i for i, s in enumerate(out) if len(s["records"]) != 1 or s["malformed"] != 1]
+    if bad:
+        fails.append(f"{name}: {len(bad)} of {wants} cut lines were accepted or broke the next line")
+
+
+def check_splices(name, text, fails):
+    texts = []
+    for ln in fp_lines(text):
+        for at in (20, len(ln) // 2, len(ln) - 3):
+            texts.append(ln[:at] + "I (77) wifi: up\n" + ln[at:] + "\n" + ln + "\n")
+    out = parse_both(texts, fails, f"{name} splices")
+    bad = [i for i, s in enumerate(out) if len(s["records"]) != 1 or s["malformed"] != 1]
+    if bad:
+        fails.append(f"{name}: {len(bad)} of {len(texts)} spliced lines were accepted or broke the next line")
+
+
+def check_recorded(fails):
+    paths = sorted((HERE / "runs").glob("*.jsonl")) + sorted((HERE / "fp_runs").glob("*.log"))
+    texts = [p.read_text(errors="replace") for p in paths]
+    for p, t, s in zip(paths, texts, parse_both(texts, fails, "recorded")):
+        if s["log"] != t.splitlines() or s["dropped"]:
+            fails.append(f"{p.name}: a recorded probe line was dropped or changed")
+        fails += [f"{p.name}: the parser does not know {r['warnings']}" for r in s["records"] if r["warnings"]]
+    return len(paths)
+
+
+def main():
+    regen = "--regen" in sys.argv
+    fails = []
+    with tempfile.TemporaryDirectory() as tmp:
+        exes = build(tmp)
+        canaries = run(exes["probe"], "--canaries").split()
+        outs = {(fw, c): run(exes[fw], c) for fw in exes for c in CHIPS}
+    CAPTURES.mkdir(exist_ok=True)
+    for (fw, chip), text in outs.items():
+        path = CAPTURES / f"{fw}-{chip}.console"
+        if regen:
+            path.write_text(text)
+        elif not path.exists() or path.read_text() != text:
+            fails.append(f"{path.name}: differs from the firmware's output - run with --regen and review the diff")
+    keys = sorted(outs)
+    sessions = parse_both([outs[k] for k in keys], fails, "captures")
+    for k, sess in zip(keys, sessions):
+        name = f"{k[0]}-{k[1]}"
+        check_capture(name, outs[k], sess, fails)
+        check_secrets(name, {"output": outs[k], "upload": json.dumps(sess)}, canaries, fails)
+        if k[0] == "panel":
+            check_panel(name, outs[k], fails)
+            continue
+        check_mixed(name, outs[k], canaries, fails)
+        check_cuts(name, outs[k], fails)
+        check_splices(name, outs[k], fails)
+    n = check_recorded(fails)
+    for f in fails:
+        print("  FAIL ", f)
+    print(f"test_fp_console: {len(outs)} firmware consoles, {n} recorded runs, {'FAIL' if fails else 'ok'}")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
