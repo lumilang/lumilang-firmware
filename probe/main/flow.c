@@ -311,6 +311,36 @@ void probe_boot_report(void)
     probe_state_report();
 }
 
+/* @req HW-4. The map as this run established it, which is what the config
+ * lines and NVS carry: the lamp the search measured, pin and level, rather
+ * than the map's guess with active-high assumed (probe_panel_up_candidate
+ * zeroes backlight_active_low), and an i80 bus whose halves the rescue
+ * exchanged written in the order that drew. */
+static const probe_board_t *as_established(const probe_board_t *b)
+{
+    static probe_board_t e;
+    e = *b;
+    int pin = -1, level = 1;
+    if (probe_backlight_verdict(&pin, &level)) {
+        int slot = probe_backlight_slot(b);
+        if (e.sig[slot] != pin || e.backlight_active_low != !level) {
+            probe_emitf("{\"t\":\"note\",\"msg\":\"the backlight stored is "
+                        "the one this run measured - GPIO %d, active %s - not "
+                        "the map's GPIO %d, active %s\"}", pin,
+                        level ? "high" : "low", e.sig[slot],
+                        e.backlight_active_low ? "low" : "high");
+        }
+        e.sig[slot] = pin;
+        e.backlight_active_low = !level;
+    }
+    if (b->bus == BUS_I80 && b->data_width == 16 && probe_panel_halves_swapped()) {
+        for (int i = 0; i < 16; i++) {
+            e.data[i] = b->data[i ^ 8];
+        }
+    }
+    return &e;
+}
+
 static void emit_panel_config(const probe_board_t *b, bool mx, bool my)
 {
     /* Everything probe_handoff_write() stores is here too: the page keeps a
@@ -406,15 +436,13 @@ void probe_flow_run(void)
                     "there is no transform to derive\"}");
     }
 
-    /* Everything this run established, in one place.
-     *
-     * Until now the answers came out scattered across the log as each stage
-     * finished - a pin map here, a colour order two hundred lines later, a
-     * rotation at the end - and anyone wanting to actually use the result had
-     * to go collecting. The run knows all of it by now, so it should say all
-     * of it, once, in the order someone would write it into a board file. */
+    /* Everything this run established, in one place - not scattered across
+     * the log as each stage finished (a pin map here, a colour order two
+     * hundred lines later, a rotation at the end) for someone to go
+     * collecting. Once, in the order a board file is written in. */
     probe_emitf("{\"t\":\"done\",\"ok\":true,\"run\":%d,\"note\":\"bring-up "
                 "complete - the full configuration follows\"}", probe_run_no());
+    b = as_established(b);
     probe_run_state_set(0);
 
     const char *bus = (b->bus == BUS_SPI) ? "spi"

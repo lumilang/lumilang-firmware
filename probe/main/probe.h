@@ -235,6 +235,9 @@ bool probe_panel_rgb_used(pl_rgb_timing_t *out);
 bool probe_panel_init_spi(int out[3]);
 /* Try the known causes of a lit-but-blank panel, one at a time. */
 void probe_panel_swap_halves(bool on);
+/* Whether the bus is up with its two data halves exchanged - the rescue's
+ * first rung, kept when it is the one that worked. */
+bool probe_panel_halves_swapped(void);
 /* Which init sequence to send, overriding the controller the map declares.
  * 0 auto (the declared controller), 1 ili9341, 2 ili9488, 3 ili9488 IPS,
  * 4 st7789, 5 st7796, 6 gc9a01. Only the rescue ladder sets this: trying a

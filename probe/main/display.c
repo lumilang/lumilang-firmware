@@ -189,6 +189,11 @@ void probe_panel_swap_halves(bool on)
     s_swap_data_halves = on;
 }
 
+bool probe_panel_halves_swapped(void)
+{
+    return s_swap_data_halves;
+}
+
 void probe_panel_driver_override(int which)
 {
     s_driver_override = which;
