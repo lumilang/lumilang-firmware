@@ -6,3 +6,6 @@ CONFIG_SPIRAM_TYPE_AUTO=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_FREERTOS_UNICORE=y
 CONFIG_FREERTOS_HZ=100
+# Baseline is the 16 KB instruction cache, not sdkconfig.psram's 32 KB (HW-53), so variants/icache32.sdkconfig still compares.
+# CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB is not set
+CONFIG_ESP32S3_INSTRUCTION_CACHE_16KB=y
