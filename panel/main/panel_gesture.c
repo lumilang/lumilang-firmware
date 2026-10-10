@@ -108,15 +108,9 @@ static bool claims_back(lv_obj_t *obj, int32_t x, int32_t y)
 {
     if (lv_obj_has_flag(obj, LV_OBJ_FLAG_USER_1)) {
         /* A shaped drag claims its shape, not its box. @req UI-88 */
-#if LUMILANG_HIT_SHAPES
         lv_point_t p = { x, y };
         return lv_obj_hit_test(obj, &p);
-#else
-        return true;
-#endif
     }
-    (void) x;
-    (void) y;
     return false;
 }
 
