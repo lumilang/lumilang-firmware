@@ -7,7 +7,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const {loadPage, fpSession, fpFinish, API} = require('./pageharness');
+const {loadPage, fpSession, fpFinish, API, BUILD} = require('./pageharness');
 
 const G = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48];
 const pins = cls => G.map((g, i) => g + '=' + cls[i] + ({H: '11', L: '00', F: '10'}[cls[i]] || '11')).join(' ');
@@ -37,14 +37,15 @@ const bodies = P => sent(P).map(r => r.method + ' ' + r.url.slice(API.length) + 
 const outcomes = P => sent(P).filter(r => r.url.endsWith('/outcome'));
 const inBox = (P, id) => P.$('fpBox').innerHTML.includes('id="' + id + '"');
 
-scenario('the first stage offers Pick and Identify, with only a one-line link beside Identify', async function fp0() {
+scenario('the probe way offers Identify, with only a one-line link beside it, and the probe with nothing sent', async function fp0() {
   const P = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
   await P.ready;
   await P.clock.advance(60);
   const box = P.$('fpChoice').innerHTML;
   check(P.requests.length === 1 && P.requests[0].method === 'GET' && P.requests[0].url === API + '/v1/health',
         'the only request on load is the health check: ' + P.requests.map(r => r.method + ' ' + r.url));
-  check(box.includes('>Pick my board<') && box.includes('>Identify my board<'), 'both ways in: ' + box.slice(0, 200));
+  check(box.includes('>Identify my board<') && box.includes('id="fpProbeGo"') && !box.includes('Pick my board'),
+        'Identify, or the probe with nothing sent: ' + box.slice(0, 200));
   check(box.includes('<summary>What identification records →</summary>'), 'the one-line link');
   const beside = box.split('id="fpIdentify"')[1].split('<details')[0];
   check(beside.replace(new RegExp('<[^>]*>', 'g'), '').replace('>', '').trim() === 'Identify my board', 'and nothing else beside the button: ' + beside);
@@ -54,12 +55,12 @@ scenario('the first stage offers Pick and Identify, with only a one-line link be
   check(sent(P).length === 0, 'nothing else is sent before anything is chosen');
 });
 
-scenario('with no identify service set, the page offers Pick and local identification only', async function fp0b() {
+scenario('with no identify service set, the page offers local identification only', async function fp0b() {
   const P = loadPage({probe: {mode: 'silent'}, env: {}});
   await P.ready;
   await P.clock.advance(60);
   const box = P.$('fpChoice').innerHTML;
-  check(box.includes('id="fpPick"') && !box.includes('id="fpIdentify"') && box.includes('identified on this computer'),
+  check(box.includes('id="fpProbeGo"') && !box.includes('id="fpIdentify"') && box.includes('identified on this computer'),
         'no Identify without a service: ' + box.slice(0, 240));
   const Q = loadPage({probe: {mode: 'silent'}, env: {}, search: '?api=https://staging.example', service: fpSession.service()});
   await Q.ready;
@@ -86,7 +87,6 @@ scenario('Pick my board: the whole setup completes and nothing reaches the servi
   const P = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
   await P.ready;
   await P.clock.advance(60);
-  P.click('fpPick');
   P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
   P.click('usePick');
   await P.clock.advance(10);
@@ -177,7 +177,7 @@ scenario('Identify: the session sends the record, the answers and the client, an
   const first = sent(P)[0] || {};
   check(first.method === 'POST' && first.url === API + '/v1/identify', 'POST /v1/identify: ' + bodies(P));
   const body = JSON.parse(first.body || '{}');
-  check(JSON.stringify(Object.keys(body).sort()) === '["answers","asked","client","record"]', 'its fields: ' + Object.keys(body));
+  check(JSON.stringify(Object.keys(body).sort()) === '["answers","asked","client","client_id","record","session_key"]', 'its fields: ' + Object.keys(body));
   check(!!(body.record || {}).pins && body.client.kind === 'page', 'the record and the client');
   check(sent(P).every(r => r.credentials === 'omit'), 'no cookies or credentials on any request');
   check(JSON.parse(P.store.get('df.identify'))[0].key === 'k1', 'the key is kept for deletion');
@@ -448,4 +448,162 @@ scenario('in German, the identification speaks German; en and de hold the same k
   const ph = s => (s.match(new RegExp('\\{\\w+\\}', 'g')) || []).sort().join();
   check(Object.keys(en).every(k => k in de) && Object.keys(de).every(k => k in en), 'en and de hold the same keys');
   check(Object.keys(en).every(k => ph(en[k]) === ph(de[k] || '')), 'with the same placeholders');
+});
+
+// --- the firmware gate, the queue and the probe-level body (WEB-28) ------------------------------------------------
+const IDENTIFY = r => r.method === 'POST' && r.url === API + '/v1/identify';
+const UUID4 = new RegExp('^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+const KEY22 = new RegExp('^[A-Za-z0-9_-]{22}$');
+const WITH_LIST = ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin',
+                   {file: 'probe-builds.json', text: JSON.stringify({builds: [{build: BUILD}]})}];
+
+scenario('a board that does not answer hello with our firmware is identified here, queued nowhere, and the page says so once', async function gate1() {
+  for (const o of [{hello: null}, {hello: {fwk: 'vendor', fw: 'x'}}, {helloSilent: true}]) {
+    const P = await detected(Object.assign({identify: true, wait: 5000}, o));
+    check(P.sim.sent.includes('hello'), 'the page asked: ' + P.sim.sent.join(' | '));
+    check(sent(P).length === 0 && P.idb.rows.size === 0, JSON.stringify(o) + ': nothing sent, nothing queued: ' + bodies(P));
+    check(P.$('fpSvc').textContent.includes('did not say it runs our firmware'), 'and says so: ' + P.$('fpSvc').textContent);
+    check(P.$('fpBox').innerHTML.includes('This looks like'), 'while identification still runs here');
+    P.click('fpAccept');
+    await P.clock.advance(10);
+    await fpFinish(P);
+    check(sent(P).length === 0 && P.$('fpDelete').hidden === true, 'and the setup finishes with nothing sent');
+  }
+});
+
+scenario('a board that says hello is queued before anything is sent, with its fwk and build and a client-made id and key', async function gate2() {
+  let release;
+  const base = fpSession.service();
+  const svc = async (url, init) => {
+    if (init.method === 'POST' && url.endsWith('/v1/identify')) await new Promise(r => { release = r; });
+    return base(url, init);
+  };
+  const P = await detected({identify: true, svc, fp: Object.assign({}, BOARD, {record: Object.assign({}, RECORD, {mac: 'C04E30008B00'})})});
+  const row = [...P.idb.rows.values()][0] || {};
+  check(P.idb.rows.size === 1 && UUID4.test(row.client_id) && KEY22.test(row.session_key), 'the entry waits in IndexedDB first: ' + JSON.stringify(row).slice(0, 120));
+  release();
+  await P.clock.advance(10);
+  const body = JSON.parse(sent(P).find(IDENTIFY).body);
+  check(body.client_id === row.client_id && body.session_key === row.session_key, 'the same id and key go out');
+  check(body.record.fwk === 'probe' && body.record.build === BUILD && body.record.mac === 'c04e30008b00',
+        'with the device’s own fwk, build and mac, in their typed shapes: ' + JSON.stringify(body.record).slice(-120));
+  check(P.idb.rows.size === 0 && JSON.parse(P.store.get('df.identify')).length === 1 && P.$('fpDelete').hidden === false,
+        'the answer takes it off the queue and keeps the session for deletion');
+  check(!JSON.stringify(body).includes('02:') && !/[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}/i.test(JSON.stringify(body)), 'no colon-form MAC anywhere');
+});
+
+scenario('an unreachable service leaves the record queued, retried with the same id, and delivered on the next load too', async function queue1() {
+  let up = false;
+  const base = fpSession.service();
+  const svc = async (url, init) => {
+    if (init.method === 'POST' && url.endsWith('/v1/identify') && !up) throw new TypeError('Failed to fetch');
+    return base(url, init);
+  };
+  const P = await detected({identify: true, svc});
+  const id = [...P.idb.rows.keys()][0];
+  check(P.idb.rows.size === 1 && P.$('fpBox').innerHTML.includes('This looks like'), 'queued, and the local flow goes on');
+  check(P.$('fpDelete').hidden === true, 'with no session to delete yet');
+  up = true;
+  await P.clock.advance(16000);
+  const posts = sent(P).filter(IDENTIFY).map(r => JSON.parse(r.body).client_id);
+  check(posts.length === 2 && posts[0] === id && posts[1] === id && P.idb.rows.size === 0, 'tried again with the same client_id, then dequeued: ' + posts);
+  check(P.$('fpDelete').hidden === false, 'and the session is there to delete');
+
+  up = false;
+  const Q = await detected({identify: true, svc});
+  const rows = Q.idb.rows;
+  check(rows.size === 1, 'a second down service');
+  up = true;
+  const R = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: svc, idbRows: rows});
+  await R.ready;
+  await R.clock.advance(100);
+  check(sent(R).filter(IDENTIFY).length === 1 && R.idb.rows.size === 0 && JSON.parse(R.store.get('df.identify')).length === 1,
+        'the next page load delivers it: ' + bodies(R));
+});
+
+scenario('a repeat delivery answered 200 is the same session, and a rejected record is dropped, not retried for ever', async function queue2() {
+  const base = fpSession.service();
+  const again = async (url, init) => (init.method === 'POST' && url.endsWith('/v1/identify')
+    ? {status: 200, body: {repeated: true, library: {version: '2026.10.08.test'}, session: {id: 's9', key: 'k9'}}} : base(url, init));
+  const P = await detected({identify: true, svc: again});
+  check(JSON.parse(P.store.get('df.identify'))[0].id === 's9' && P.idb.rows.size === 0, 'a 200 lands like a 201');
+  const bad = async (url, init) => (init.method === 'POST' && url.endsWith('/v1/identify') ? {status: 422, body: {code: 'setup-record-invalid'}} : base(url, init));
+  const Q = await detected({identify: true, svc: bad});
+  await Q.clock.advance(120000);
+  check(sent(Q).filter(IDENTIFY).length === 2 && Q.idb.rows.size === 0, 'refused with and without the ids, then dropped: ' + sent(Q).filter(IDENTIFY).length);
+});
+
+scenario('a service from before client_id gets the request again without it, and no probe-level body', async function legacy1() {
+  const base = fpSession.service();
+  const old = async (url, init) => {
+    if (init.method === 'POST' && url.endsWith('/v1/identify') && 'client_id' in JSON.parse(init.body)) return {status: 422, body: {code: 'setup-request-invalid'}};
+    return base(url, init);
+  };
+  const P = await detected({identify: true, svc: old, page: {builds: WITH_LIST}});
+  const posts = sent(P).filter(IDENTIFY).map(r => Object.keys(JSON.parse(r.body)).sort().join());
+  check(posts.length === 2 && posts[0].includes('client_id') && posts[1] === 'answers,asked,client,record', 'once with, once without: ' + posts.join(' | '));
+  check(P.idb.rows.size === 0 && P.$('fpDelete').hidden === false, 'the session still lands and can be deleted');
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  await fpFinish(P);
+  check(!sent(P).some(r => r.url.endsWith('/probe')) && !P.$('fpSvc').textContent, 'no /probe request, and no warning: ' + P.$('fpSvc').textContent);
+});
+
+scenario('the probe-level body carries the probe’s log and the typed events, never a setup, wifi or credential line', async function probe1() {
+  const P = await detected({identify: true, fp: TWINS, wait: 16000, page: {builds: WITH_LIST}});
+  P.sim.raw('boot: ready, chip ESP32-S3');
+  P.sim.raw('setup mac=C0:4E:30:00:8B:00 id=x ssid=Workshop%20Net pass=hunter2');
+  P.sim.raw('> wifi ssid=Neighbour');
+  P.sim.say({t: 'wifi', ssid: 'Neighbour', rssi: -40});
+  P.sim.raw('mqtt user=bob pass=hunter2');
+  P.sim.raw('token: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc');
+  await P.clock.advance(10);
+  P.click('fpA-0');
+  await P.clock.advance(10);
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  await fpFinish(P);
+  P.click('fpScanned');
+  await P.clock.advance(10);
+  const ups = sent(P).filter(r => r.url.endsWith('/s1/probe'));
+  check(ups.length >= 1, 'sent to the session’s /probe route: ' + sent(P).map(r => r.url.slice(API.length)).join(' '));
+  const body = JSON.parse(ups[ups.length - 1].body);
+  check(Object.keys(body).sort().join() === 'build,events,fwk,log,src' && body.src === 'probe' && body.fwk === 'probe' && body.build === BUILD,
+        'its fields: ' + Object.keys(body));
+  check(ups[ups.length - 1].headers.authorization === 'Bearer k1', 'with the session key');
+  check(body.log.includes('boot: ready, chip ESP32-S3') && body.log.includes('{"t":"fp"'), 'the probe’s own lines, in order, with timestamps: ' + body.log.slice(0, 100));
+  check(new RegExp('^\\+\\d+ ', 'm').test(body.log), 'each behind its offset in ms');
+  check(!['hunter2', 'Workshop', 'Neighbour', 'eyJ', 'setup mac', 'mqtt user'].some(w => body.log.includes(w)), 'none of the dropped lines: ' + body.log);
+  const kinds = body.events.map(e => e.t).join();
+  check(kinds.startsWith('ask,ans') && kinds.includes('conf') && kinds.includes('qr') && body.events.every(e => /^[0-9a-f]{16}$/.test(e.rec)),
+        'the typed events, each tied to the record: ' + kinds);
+  check(!sent(P).some(r => (r.body || '').toString().includes('hunter2')), 'and no request holds a credential');
+});
+
+scenario('the page sends no probe-level body for a build that is not on its list, and stops after a 403', async function probe2() {
+  const P = await detected({identify: true, page: {builds: ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin']}});
+  P.click('fpAccept');
+  await P.clock.advance(10);
+  await fpFinish(P);
+  check(!sent(P).some(r => r.url.endsWith('/probe')), 'a page published without a list sends none');
+  const Q = await detected({identify: true, svc: fpSession.service({probe403: true}), page: {builds: WITH_LIST}});
+  Q.click('fpAccept');
+  await Q.clock.advance(10);
+  await fpFinish(Q);
+  check(sent(Q).filter(r => r.url.endsWith('/probe')).length === 1 && !Q.$('fpSvc').textContent, 'a refusal is asked once and not shown: ' + Q.$('fpSvc').textContent);
+  const R = await detected({identify: true, hello: {fwk: 'panel', build: BUILD}, page: {builds: WITH_LIST}});
+  R.click('fpAccept');
+  await R.clock.advance(10);
+  await fpFinish(R);
+  check(sent(R).some(IDENTIFY) && !sent(R).some(r => r.url.endsWith('/probe')), 'a panel’s record is sent, and no probe-level body');
+});
+
+scenario('no request after the page asked to delete carries a queued record', async function queue3() {
+  const base = fpSession.service();
+  const down = async (url, init) => { if (init.method === 'POST' && url.endsWith('/v1/identify')) throw new TypeError('Failed to fetch'); return base(url, init); };
+  const P = await detected({identify: true, svc: down});
+  check(P.idb.rows.size === 1, 'queued');
+  P.click('fpDelete');
+  await P.clock.advance(20);
+  check(P.idb.rows.size === 0, 'deleting the setup’s record empties the queue');
 });

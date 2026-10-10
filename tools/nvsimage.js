@@ -1,5 +1,6 @@
 // @req WEB-24
 // @req WEB-16
+// @req HW-51
 // An ESP-IDF NVS image (v2) laid out entry for entry as nvs_partition_gen.py does; tools/test_page.js holds it to that tool's bytes.
 
 let nvsTable = null;
@@ -129,5 +130,10 @@ function nvsWifi(ssid, pass = '') {
   return [['wifi', 'ssid', 'string', ssid], ['wifi', 'pass', 'string', pass]];
 }
 
-const NVS = {image: nvsImage, panelcfg: nvsPanelcfg, wifi: nvsWifi, crc32: nvsCrc32};
+// The fingerprint state the panel's first boot reads (HW-51): `skipped` is the only value a page writes; absence is `none`.
+function nvsFp(skip) {
+  return skip ? [['fp', 'state', 'string', 'skipped']] : [];
+}
+
+const NVS = {image: nvsImage, panelcfg: nvsPanelcfg, wifi: nvsWifi, fp: nvsFp, crc32: nvsCrc32};
 if (typeof module !== 'undefined') module.exports = NVS;

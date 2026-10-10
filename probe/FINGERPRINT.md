@@ -33,9 +33,10 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
 
 1. **Two ways in** (the owner decided, 2026-10-08: identification is a normal operation
    of the API, not telemetry).
-   - **Pick my board**: the list of well-defined boards (WEB-24). Nothing is
+   - **Pick my board**: the list of well-defined boards (WEB-24), which also
+     ends in **Detect my board: use the probe**. Nothing is
      sent or recorded beyond delivering the page.
-   - **Identify my board**: uses the identify service, which records the
+   - **Identify my board** (behind the detect entry): uses the identify service, which records the
      identify session (§5). Beside the button there is one line, a link
      **"What identification records →"** to the explanation (§5.2). There is
      no disclaimer and no checkbox. The terms of service carry the usage
@@ -854,8 +855,9 @@ recorded").
    `next`, and shows the decision with its candidates and distances.
 2. Questions from `chooseQuestion()` are shown with `dont_know`; at most
    three; an answer re-runs the match.
-3. The first stage offers **Pick my board** (the WEB-24 list) and **Identify
-   my board**. Beside the identify button there is only the one-line link
+3. The first stage is the WEB-24 list of boards, ending in **Detect my board:
+   use the probe**; that entry leads to **Identify my board**. Beside the
+   identify button there is only the one-line link
    "What identification records →" to the explanation of §5.2: no
    disclaimer and no checkbox. On the pick path a test sees **no request**
    to the service at all, and the flow completes offline.

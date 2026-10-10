@@ -402,6 +402,8 @@ class ProbeSim {
     this.outcome = opts.outcome || 'identified';   // or 'abandoned'
     this.fp = opts.fp || null;                      // answers `fingerprint` when set (WEB-25)
     this.oldPanel = !!opts.oldPanel;
+    this.helloSilent = !!opts.helloSilent;          // swallows `hello` without a word
+    this.hello = opts.hello || null;                // answers `hello` with this when set; a firmware from before the gate does not (WEB-28)
     this.rom = opts.rom || null;
     this.sink = null;
     this.sent = [];        // every line the page wrote
@@ -511,10 +513,19 @@ class ProbeSim {
       return;
     }
     if (text === 'run') { this.phase = 'running'; this.report(); this.stage4(); return; }
-    const section = text.startsWith('fingerprint ') ? text.slice(12) : null;
-    if (['silicon', 'pins', 'decay', 'i2c'].includes(section) && this.fp) { this.fingerprint(section); return; }
+    if (this.verb(text)) return;
     if (text === '') return;
     this.say({t: 'err', msg: 'unknown command', cmd: text});
+  }
+
+  // The verbs a firmware may or may not know; true when one was answered. `hello` (WEB-28) is answered with `this.hello`,
+  // swallowed when `helloSilent`, and an unknown command (the default) before the gate existed.
+  verb(text) {
+    const section = text.startsWith('fingerprint ') ? text.slice(12) : null;
+    if (['silicon', 'pins', 'decay', 'i2c'].includes(section) && this.fp) { this.fingerprint(section); return true; }
+    if (text !== 'hello' || !this.hello) return false;
+    if (!this.helloSilent) this.clock.setTimeout(() => this.say(Object.assign({t: 'hello'}, this.hello)), 50);
+    return true;
   }
 
   // @req WEB-25: the `fingerprint` command (probe/FINGERPRINT.md §7.1): one {"t":"fp"} line holding silicon and
@@ -631,7 +642,8 @@ function generatePage(builds, page = 'index.html', files = null, env = {}) {
   fs.mkdirSync(path.join(dir, 'firmware'), {recursive: true});
   for (const f of builds || ['probe-esp32.bin', 'probe-esp32s3.bin',
                              'panel-esp32s3.bin', 'panel-ota-esp32s3.bin']) {
-    if (typeof f === 'object') standInParts(dir, f);
+    if (typeof f === 'object' && f.file) fs.writeFileSync(path.join(dir, 'firmware', f.file), f.text);   // a file CI writes beside the images
+    else if (typeof f === 'object') standInParts(dir, f);
     else fs.writeFileSync(path.join(dir, 'firmware', f), standInImage());
   }
   execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir].concat(env.DF_SETUP_API ? ['--identify-api', env.DF_SETUP_API] : []),
@@ -692,6 +704,37 @@ async function publishedModule(src) {
   return pkg ? import(require('url').pathToFileURL(path.join(pkg, rel)).href) : null;
 }
 
+// The part of IndexedDB the identify queue uses (put, delete, getAll on one store), over `rows`, which a test can keep across a reload.
+function fakeIndexedDB(rows = new Map()) {
+  const clone = v => JSON.parse(JSON.stringify(v));
+  const req = fn => {
+    const r = {};
+    Promise.resolve().then(() => {
+      try { r.result = fn(); if (r.onsuccess) r.onsuccess(); } catch (e) { r.error = e; if (r.onerror) r.onerror(); }
+    });
+    return r;
+  };
+  const store = {put: e => req(() => { rows.set(e.client_id, clone(e)); }), delete: id => req(() => { rows.delete(id); }),
+                 getAll: () => req(() => [...rows.values()].map(clone))};
+  const db = {transaction: () => ({objectStore: () => store}), createObjectStore() {}};
+  let created = rows.size > 0;
+  return {rows, open() {
+    const r = {};
+    Promise.resolve().then(() => {
+      r.result = db;
+      if (!created) { created = true; if (r.onupgradeneeded) r.onupgradeneeded(); }
+      if (r.onsuccess) r.onsuccess();
+    });
+    return r;
+  }};
+}
+
+// WebCrypto as far as the page uses it; node's own digest resolves off the virtual clock's turns, this one does not.
+function fakeCrypto() {
+  return {getRandomValues: a => globalThis.crypto.getRandomValues(a),
+          subtle: {digest: async (alg, data) => { const d = require('crypto').createHash('sha256').update(data).digest(); return d.buffer.slice(d.byteOffset, d.byteOffset + d.length); }}};
+}
+
 function loadPage(opts = {}) {
   const {page = 'index.html'} = opts, {key, marker} = PAGES[page];
   const files = new Map(), html = opts.html || generatePage(opts.builds, page, files, opts.env);
@@ -736,7 +779,8 @@ function loadPage(opts = {}) {
   FakeDate.parse = RealDate.parse;
 
   const session = opts.session || new Map();   // one tab's sessionStorage, shared across a reload
-  const win = {[key]: DATA, isSecureContext: true, history: {replaceState(a, b, url) { win.url = url; }},
+  const idb = opts.idb === null ? undefined : fakeIndexedDB(opts.idbRows);
+  const win = {[key]: DATA, isSecureContext: true, crypto: fakeCrypto(), indexedDB: idb, history: {replaceState(a, b, url) { win.url = url; }},
                sessionStorage: {getItem: k => (session.has(k) ? session.get(k) : null),
                                 setItem: (k, v) => session.set(k, String(v)), removeItem: k => session.delete(k)}};
   const location = {reload() { win.reloaded = true; }, search: opts.search || '', hash: opts.hash || '',
@@ -768,7 +812,7 @@ function loadPage(opts = {}) {
 
   const $ = id => document.getElementById(id);
   return {
-    clock, document, sim, port, $, win, store, session, declared, ns, blobs, files, consoleLines, requests, ready,
+    clock, document, sim, port, $, win, store, idb, session, declared, ns, blobs, files, consoleLines, requests, ready,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
     screen: () => ['banner', 'congrats', 'nextBox', 'sendBox', 'stageNow', 'question', 'log']
@@ -867,6 +911,8 @@ function loadPage(opts = {}) {
 //   fpSession.oneGo(o)   the same, accepted and installed in one go (Wi-Fi o.ssid/o.pass), back on the proof stage.
 //   fpFinish(P)          flash the panel, let it store its line and restart: returns the proof line's words.
 const API = 'https://api.test';
+const BUILD = '0123456789abcdef';
+const HELLO = {fwk: 'probe', fw: 'a2c4173', build: BUILD};   // what `hello` answers in WEB-28's contract
 const LIBRARY = path.join(ROOT, 'tools', 'testdata', 'bfp-library.json');
 
 // The service's routes as [method, path test, answer]; the first that matches answers.
@@ -877,6 +923,7 @@ const ROUTES = [
   ['POST', p => p.endsWith('/outcome'), () => ({status: 200, body: {state: 'confirmed',
     proof: {url: API + '/s/0123456789abcdefghjkmnpqrs', check: {digits: '47', colours: 'GBR'}}}})],
   ['POST', p => p.endsWith('/contribution'), () => ({status: 201, body: {status: 'pending'}})],
+  ['POST', p => p.endsWith('/probe'), o => (o.probe403 ? {status: 403, body: {code: 'setup-probe-build-unknown'}} : {status: 200, body: {stored: {}}})],
   ['POST', p => p.endsWith('/answers'), () => ({status: 200, body: {}})],
   ['DELETE', () => true, o => (o.deleteFails ? {status: 503, body: {}} : {status: 204, body: null})],
 ];
@@ -893,7 +940,7 @@ function fakeService(opts = {}) {
 }
 
 async function fpSession(o = {}) {
-  const P = loadPage(Object.assign({probe: {mode: 'boot-report', fp: o.fp, rom: o.rom},
+  const P = loadPage(Object.assign({probe: {mode: 'boot-report', fp: o.fp, rom: o.rom, hello: o.hello === undefined ? HELLO : o.hello, helloSilent: o.helloSilent},
                                     env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, o.env),
                                     service: o.svc === null ? undefined : (o.svc || fakeService())}, o.page || {}));
   await P.ready;
@@ -944,4 +991,4 @@ async function fpFinish(P) {
   return (P.sim.sent.find(l => l.indexOf('proof ') === 0) || '').split(' ');
 }
 
-module.exports = {loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, API};
+module.exports = {loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, API, BUILD, HELLO};

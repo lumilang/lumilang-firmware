@@ -139,7 +139,6 @@ async function pick({board, library}) {
   const P = loadPage({probe: {mode: 'silent'}, env: {BFP_LIBRARY: library, DF_SETUP_API: S.public}, service: forward(S.public)});
   await P.ready;
   await P.clock.advance(60);
-  if (!P.click('fpPick')) throw new Error('no Pick my board');
   pickFromList(P, board);
   await P.clock.advance(10);
   const proof = await fpFinish(P);

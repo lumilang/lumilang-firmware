@@ -1,6 +1,4 @@
 {
-  "choice.pick": "Board aus der Liste wählen",
-  "choice.pick.hint": "Aus der Liste der bekannten Boards. Es wird nichts gesendet oder gespeichert.",
   "choice.identify": "Mein Board erkennen",
   "choice.link": "Was die Erkennung speichert →",
   "choice.how": "Die Erkennung liest die Selbstauskunft deines Boards: den Chip, Flash und PSRAM und welche Pins high, low oder verbunden ruhen, gemessen nur mit den schwachen internen Pulls. Die Seite schickt diesen Fingerabdruck an unseren Erkennungsdienst. Er durchsucht die Board-Bibliothek und speichert die Sitzung als einen Datensatz: den Fingerabdruck, deine Antworten, die verknüpfte Board-Konfiguration, das Ergebnis und den Bildschirmtest. Nichts über dich: keine WLAN-Daten, keine gespeicherten Einstellungen, keine MAC- oder IP-Adresse. Der Datensatz wird 90 Tage aufbewahrt; „Datensatz dieser Einrichtung löschen“ löscht ihn sofort. Die Erkennung ist experimentell und lernt aus diesen Datensätzen. Ist der Dienst nicht erreichbar, erkennt die Seite auf diesem Rechner und speichert nichts.",
@@ -104,5 +102,8 @@
   "delete.nothing": "Aus diesem Browser wurde nichts gespeichert.",
   "choice.local": "Für diese Seite ist kein Erkennungsdienst eingerichtet: Schließ ein Board an, dann wird es auf diesem Rechner erkannt, und es wird nichts gesendet.",
   "choice.checking": "Prüfe, ob der Erkennungsdienst erreichbar ist…",
-  "choice.down": "Der Erkennungsdienst ist gerade nicht erreichbar: Schließ ein Board an, dann wird es auf diesem Rechner erkannt, und es wird nichts gesendet."
+  "choice.down": "Der Erkennungsdienst ist gerade nicht erreichbar: Schließ ein Board an, dann wird es auf diesem Rechner erkannt, und es wird nichts gesendet.",
+  "choice.probe": "Probe nutzen, Ergebnis nur auf diesem Rechner",
+  "choice.local.started": "Schließ das Board unten an: Flashe die Probe oder drück „Already flashed — just connect“. Es wird nichts gesendet.",
+  "gate.none": "Dieses Board hat nicht gemeldet, dass es unsere Firmware ausführt; die Erkennung bleibt auf diesem Rechner, und es wird nichts gespeichert."
 }

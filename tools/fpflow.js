@@ -1,5 +1,6 @@
 // @req WEB-25
 // @req WEB-26
+// @req WEB-28
 // The flashing page's identification, questions, identify session, soft confirmation, screen proof and contribution
 // (probe/FINGERPRINT.md §0, §5, §7.2). Inlined into FLOW_JS at __FP_JS__; makeFingerprint(env) reaches everything
 // outside itself through env, so the page wires it and the harness drives it. The package and the importer arrive as
@@ -15,7 +16,9 @@ function makeFingerprint(env) {
   const WAIT = {silicon: 12000, pins: 15000, decay: 30000, i2c: 15000};
   const F = {active: false, raw: null, result: null, answers: {}, asked: [], skipped: false, want: null, tried: [],
              choice: null, imp: null, session: null, identify: null, t: {}, svcSaid: false, digits: null, proof: null,
-             outcome: null, lib: null, rom: {}};
+             outcome: null, lib: null, rom: {}, gate: null, hello: null, entry: null, legacy: false, noProbe: false};
+  const Q = makeFpQueue({idb: env.idb, rand: env.rand});
+  const HEX16 = new RegExp('^[0-9a-f]{16}$'), HEX12 = new RegExp('^[0-9a-f]{12}$');
   const now = () => Date.now();
   const identifying = () => !!F.identify && !F.identify.deleted;
 
@@ -43,7 +46,8 @@ function makeFingerprint(env) {
     $('fpSvc').hidden = false;
     $('fpSvc').textContent = t(key || (env.api ? 'svc.down' : 'svc.none'), {why, seconds: why});
   }
-  async function fetchJson(url, method, body, key) {
+  // soft: a 4xx the caller handles itself comes back as {rejected: status}, without the one-time warning.
+  async function fetchJson(url, method, body, key, soft) {
     const multipart = body instanceof env.FormData;
     const headers = Object.assign(body && !multipart ? {'content-type': 'application/json'} : {},
                                   key ? {authorization: 'Bearer ' + key} : {});
@@ -51,6 +55,7 @@ function makeFingerprint(env) {
       const r = await env.fetch(url, {method, headers, credentials: 'omit', mode: 'cors',
                                       body: body && !multipart ? JSON.stringify(body) : body});
       if (r.status === 429) return busy(r);
+      if (soft && r.status >= 400 && r.status < 500) return {rejected: r.status};
       if (!r.ok) { svcNote('HTTP ' + r.status); return null; }
       return r.status === 204 ? {} : await r.json();
     } catch (e) { svcNote((e && e.message) || 'offline'); return null; }
@@ -62,8 +67,8 @@ function makeFingerprint(env) {
     svcNote(String(sec), 'svc.busy');
     return null;
   }
-  const call = (method, path, body, key) => (!env.api ? (svcNote('none'), null)
-    : F.busyUntil > now() ? null : fetchJson(env.api + path, method, body, key));
+  const call = (method, path, body, key, soft) => (!env.api ? (svcNote('none'), null)
+    : F.busyUntil > now() ? null : fetchJson(env.api + path, method, body, key, soft));
 
   // Every identify body is cut from one buildSetupPayload() output: what it does not allow never leaves.
   function payload() {
@@ -88,11 +93,16 @@ function makeFingerprint(env) {
     if (!B() || !F.raw || !F.result || !identifying()) return null;
     const p = payload();
     // One session per setup: a report that arrives while the first is starting waits for it.
-    if (!F.session && !(await (F.starting = F.starting || startSession(p))) || what === 'detect') return null;
+    if (!F.session && !(await (F.starting = F.starting || startSession(p)))) return null;
     const at = '/v1/identify/' + encodeURIComponent(F.session.id);
-    if (what === 'answers') return call('POST', at + '/answers', {answers: p.answers, asked: p.asked}, F.session.key);
-    return call('POST', at + '/outcome', compact(Object.assign({}, p.outcome, proofFields(p.outcome),
-      {import: p.import, timing: p.timing, versions: p.versions})), F.session.key);
+    let out = null;
+    if (what === 'answers') out = await call('POST', at + '/answers', {answers: p.answers, asked: p.asked}, F.session.key);
+    else if (what !== 'detect') {
+      out = await call('POST', at + '/outcome', compact(Object.assign({}, p.outcome, proofFields(p.outcome),
+        {import: p.import, timing: p.timing, versions: p.versions})), F.session.key);
+    }
+    await probeUpload();
+    return out;
   }
   // How the screen was confirmed without a scan (§5.4): `proof` "digits" with the digits typed, or "skipped". The
   // builder carries them once lumilang-tools#77 lands; until then exactly these two checked fields are added here.
@@ -103,18 +113,112 @@ function makeFingerprint(env) {
       ? {proof: 'digits', digits: d} : {};
   }
 
+  // --- the gate and the queue (WEB-28): nothing is queued for a board that did not say it runs our firmware ------
+  function askHello() {
+    F.hello = null;
+    F.gate = new Promise(res => { F.gateDone = res; });
+    env.clearTimeout(F.gateTimer);
+    F.gateTimer = env.setTimeout(() => onHello(null), 2000);
+    env.send('hello');
+  }
+  // msg null: the board did not know the verb, or did not answer in time.
+  function onHello(msg) {
+    const ok = msg && (msg.fwk === 'probe' || msg.fwk === 'panel');
+    F.hello = ok ? {fwk: msg.fwk, build: HEX16.test(String(msg.build)) ? String(msg.build) : null} : null;
+    env.clearTimeout(F.gateTimer);
+    if (F.gateDone) F.gateDone(F.hello);
+  }
+  async function gateOpen() {
+    const h = F.gate ? await F.gate : null;
+    if (!h) svcNote('', 'gate.none');
+    return !!h;
+  }
+
+  // The device's own mac, fwk and build, only in their typed shapes; the package's builder does not carry them yet.
+  function extras() {
+    const r = F.raw || {}, h = F.hello || {}, out = {};
+    const mac = String(r.mac || '').split(':').join('').split('-').join('').toLowerCase();
+    if (HEX12.test(mac)) out.mac = mac;
+    const fwk = h.fwk || r.fwk, build = String(h.build || r.build || '');
+    if (fwk === 'probe' || fwk === 'panel') out.fwk = fwk;
+    if (HEX16.test(build)) out.build = build;
+    return out;
+  }
+  const identifyBody = p => ({record: Object.assign({}, p.record, extras()), answers: p.answers, asked: p.asked, client: compact(p.client)});
+
   async function startSession(p) {
-    const r = (await call('POST', '/v1/identify', {record: p.record, answers: p.answers, asked: p.asked, client: compact(p.client)})) || {};
-    if (!r.session || !r.session.id || !r.session.key) return false;
-    write(SESSIONS_KEY, sessions().concat([{id: r.session.id, key: r.session.key}]));
-    if (!identifying()) { await deleteRecords(false); return false; }   // deleted while it was starting
-    F.session = {id: r.session.id, key: r.session.key};
+    if (env.api && !(await gateOpen())) return false;
+    const e = {client_id: Q.uuid(), session_key: Q.sessionKey(), body: identifyBody(p), created: new Date().toISOString()};
+    F.entry = e;
+    await Q.put(e);
+    return deliver(e);
+  }
+
+  // Deliver a queued record: the service answers 201, or 200 for a repeat of its client_id. A service from before
+  // client_id refuses the keys it does not know, so the request is repeated once without them (and no probe body follows).
+  async function deliver(e) {
+    if (F.inflight && F.inflight.has(e.client_id)) return false;
+    (F.inflight = F.inflight || new Set()).add(e.client_id);
+    try {
+      let r = await call('POST', '/v1/identify', Object.assign({}, e.body, F.legacy ? {} : {client_id: e.client_id, session_key: e.session_key}), null, true);
+      if (r && r.rejected && !F.legacy) { F.legacy = true; r = await call('POST', '/v1/identify', e.body, null, true); }
+      if (r && r.rejected) { await Q.del(e.client_id); svcNote('HTTP ' + r.rejected); return false; }
+      if (!r || !r.session || !r.session.id) { retryLater(); return false; }
+      return await landed(e, r);
+    } finally { F.inflight.delete(e.client_id); }
+  }
+  async function landed(e, r) {
+    const key = r.session.key || (F.legacy ? null : e.session_key);
+    await Q.del(e.client_id);
+    if (!key) return false;
+    write(SESSIONS_KEY, sessions().concat([{id: r.session.id, key}]));
+    const mine = F.entry && F.entry.client_id === e.client_id;
+    if (mine && !identifying()) { await deleteRecords(false); return false; }   // deleted while it was starting
+    if (!mine) return true;
+    F.session = {id: r.session.id, key};
     $('fpDelete').hidden = false;
     const lib = r.library && typeof r.library === 'object' ? r.library.version : r.library;   // {version, sha256} or a string
     if (lib && F.lib && lib !== F.lib.version && $('fpLibNote')) {
       $('fpLibNote').textContent = t('library.newer', {version: lib, decision: r.decision});
     }
     return true;
+  }
+
+  // A record the service has not taken waits in the queue: tried again while the page is open, and on the next load.
+  function retryLater() {
+    if (F.retryTimer) return;
+    F.retries = (F.retries || 0) + 1;
+    F.retryTimer = env.setTimeout(flush, Math.min(300000, 15000 * Math.pow(2, F.retries - 1)));
+  }
+  async function flush() {
+    F.retryTimer = null;
+    if (!env.api || !F.healthy) return;
+    for (const e of await Q.all()) {
+      if (F.busyUntil > now()) { retryLater(); return; }
+      const mine = F.entry && F.entry.client_id === e.client_id;
+      if (await deliver(e) && mine) catchUp();
+    }
+  }
+  // The session came up late: bring it to where the person already is.
+  function catchUp() {
+    if (F.asked.length) report('answers');
+    if (F.outcome) report('outcome');
+  }
+
+  // --- what the probe-level body carries: its console log and the typed events, never a line the page sent ---------
+  const G = makeFpLog(now);
+  const ms = () => Math.max(0, now() - (F.t.detect0 === undefined ? now() : F.t.detect0));
+
+  // Only a released probe build's body is sent: the service says so too (403), and then the page stops trying.
+  async function probeUpload() {
+    const h = F.hello, e = F.entry;
+    if (F.noProbe || F.legacy || !F.session || !h || h.fwk !== 'probe' || !h.build || !e || !(env.probeBuilds || []).includes(h.build)) return;
+    if (!F.raw || F.raw.src !== 'probe') return;
+    const hash = await env.sha256(JSON.stringify(fpCanonical(e.body.record))), rec = hash.slice(0, 16);
+    const events = G.events().map(x => Object.assign({}, x, {rec}));
+    const r = await call('POST', '/v1/identify/' + encodeURIComponent(F.session.id) + '/probe',
+      {src: 'probe', fwk: 'probe', build: h.build, events, log: G.text()}, F.session.key, true);
+    if (r && r.rejected) F.noProbe = true;
   }
 
   // "Delete this setup's record", by the stored key, at once; a delete the service did not take is retried on load.
@@ -132,23 +236,24 @@ function makeFingerprint(env) {
     if (F.identify) F.identify.deleted = true;
     F.session = null;
     F.starting = null;
+    for (const e of await Q.all()) await Q.del(e.client_id);   // what was never delivered is not sent
     const said = await deleteRecords(false);
     $('fpDelete').hidden = true;
     $('fpContribute').innerHTML = '';
     env.notice(said || t('delete.nothing'));
   }
 
-  // --- the first stage: Pick my board, or Identify my board with one line to what it records ----------------------
+  // --- the probe way: Identify my board with one line to what it records, or the probe with nothing sent ----------
+  // The board list itself is the first stage (WEB-24); this is what "Detect my board: use the probe" leads to.
   function renderChoice() {
-    // No service configured: Pick, and local identification that sends nothing.
-    $('fpChoice').innerHTML = '<div class="fpways"><div><p><button class="btn ghost" id="fpPick">' + tx('choice.pick') +
-      '</button></p><p class="hint">' + tx('choice.pick.hint') + '</p></div>' +
-      (env.api && F.healthy ? '<div><p><button class="btn" id="fpIdentify">' + tx('choice.identify') + '</button></p>' +
-        '<details id="fpHow"><summary>' + tx('choice.link') + '</summary><p class="hint">' + tx('choice.how') + '</p></details></div>'
-        : '<div><p class="hint">' + tx(!env.api ? 'choice.local' : F.healthChecked ? 'choice.down' : 'choice.checking') + '</p></div>') +
-      '</div><p id="fpChoiceMsg" class="after" style="display:block"></p>';
-    $('fpPick').onclick = () => { F.identify = null; env.showPicker(); };
-    if (env.api && F.healthy) $('fpIdentify').onclick = () => identify();
+    const svc = env.api && F.healthy;
+    $('fpChoice').innerHTML = (svc ? '<p><button class="btn" id="fpIdentify">' + tx('choice.identify') + '</button></p>' +
+        '<details id="fpHow"><summary>' + tx('choice.link') + '</summary><p class="hint">' + tx('choice.how') + '</p></details>'
+      : '<p class="hint">' + tx(!env.api ? 'choice.local' : F.healthChecked ? 'choice.down' : 'choice.checking') + '</p>') +
+      '<p><button class="btn ghost" id="fpProbeGo">' + tx('choice.probe') + '</button></p>' +
+      '<p id="fpChoiceMsg" class="after" style="display:block"></p>';
+    $('fpProbeGo').onclick = () => { F.identify = null; $('fpChoiceMsg').textContent = t('choice.local.started'); env.startIdentify(); };
+    if (svc) $('fpIdentify').onclick = () => identify();
   }
   function identify() {
     F.identify = {at: new Date().toISOString()};
@@ -175,6 +280,7 @@ function makeFingerprint(env) {
     Object.assign(F, {active: true, raw: null, result: null, answers: {}, asked: [], skipped: false, tried: []});
     F.t.detect0 = now();
     $('fpBox').hidden = false;
+    askHello();
     collect('silicon');
     return true;
   }
@@ -245,12 +351,17 @@ function makeFingerprint(env) {
   };
   const closeness = d => t(0.15 > d ? 'close.0' : 0.3 > d ? 'close.1' : 'close.2');   // `d <` reads as a type argument to lizard
 
+  function noteAsk(q) {
+    if (q && !G.asked(q.id)) G.event({t: 'ask', seq: G.seq(), ms: ms(), q: q.id, qs: B().QS || 2});
+  }
+
   function render() {
     const r = F.result;
     if (!r) return;
     const best = r.best && r.decision === 'match' ? r.best : null;
     const q = !F.skipped && 3 > F.asked.length && r.next === 'questions' ? r.question : null;
     if (q && F.t.questions0 === undefined) F.t.questions0 = now();
+    noteAsk(q);
     $('fpBox').innerHTML = headline(r, best) + candidates(r) + question(q) + (best || q ? '' : narrowed()) +
       '<p>' + (best ? '<button class="btn" id="fpAccept">' + tx('use.board', {name: nameOf(best)}) + '</button> ' : '') +
       '<button class="btn ghost" id="fpNot">' + tx('not') + '</button></p>' +
@@ -264,7 +375,7 @@ function makeFingerprint(env) {
     });
     if (q) {
       q.answers.forEach((a, i) => { $('fpA-' + i).onclick = () => answer(q.id, a); });
-      $('fpSkip').onclick = () => { F.skipped = true; F.t.questions1 = now(); render(); };
+      $('fpSkip').onclick = () => { G.event({t: 'ans', seq: G.seq(), ms: ms(), q: q.id, a: 'skip'}); F.skipped = true; F.t.questions1 = now(); render(); };
     }
     if (best) $('fpAccept').onclick = () => use(best, 'accepted');
     else if (!q) $('fpNarrowRun').onclick = () => runProbe();
@@ -292,6 +403,7 @@ function makeFingerprint(env) {
     tx('narrow.run') + '</button></p></div>';
 
   function answer(qid, a) {
+    G.event({t: 'ans', seq: G.seq(), ms: ms(), q: qid, a});
     F.answers[qid] = a;
     F.asked.push(qid);
     F.t.questions1 = now();
@@ -387,11 +499,16 @@ function makeFingerprint(env) {
   function use(id, how) {
     const variant = ((F.result && F.result.candidates) || []).find(c => c.board === id);
     F.choice = {board: id, how, variant: variant ? variant.variant : null};
+    confEvent();
     mark('flash0');
     const b = env.boards.find(x => x.id === id && x.status !== 'probe');
     if (b) { env.use(b); return; }
     $('fpBox').innerHTML = '<p class="hint">' + tx('preselect.none', {name: nameOf(id)}) + '</p>';
     env.runProbe();
+  }
+  function confEvent() {
+    const variant = ['same', 'other'].includes(F.choice.variant) ? F.choice.variant : 'unknown';
+    G.event({t: 'conf', board: F.choice.board, how: F.choice.how, variant});
   }
   const mark = k => { if (F.t[k] === undefined) F.t[k] = now(); };
 
@@ -401,6 +518,7 @@ function makeFingerprint(env) {
     const best = F.result.decision === 'match' ? F.result.best : null;
     const c = F.result.candidates.find(x => x.board === id);
     F.choice = {board: id, how: id === best ? 'accepted' : 'picked', variant: c ? c.variant : null};
+    confEvent();
     mark('flash0');
   }
 
@@ -478,17 +596,19 @@ function makeFingerprint(env) {
   // itself records later. On the pick path the digits were checked here and nothing is sent.
   async function screenDone(how, typed) {
     F.t.screen1 = now();
+    G.event({t: 'qr', out: {qr: 'scan', digits: 'digits', skipped: 'skip'}[how] || 'skip', ms: ms()});
     $('fpCheck').dataset.state = 'done';
     $('fpProof').innerHTML = '<div class="notice good"><strong>' + tx(how === 'skipped' ? 'proof.skipped' : 'proof.works') + '</strong></div>';
     if (how !== 'qr' && identifying() && F.session) {
       F.outcome = Object.assign({}, F.outcome, how === 'digits' ? {proof: 'digits', digits: typed} : {proof: 'skipped'});
       await report('outcome');
-    }
+    } else if (identifying() && F.session) await probeUpload();   // a scan is the service's to record; the log is still ours
     renderContribute();
   }
 
   async function screenFailed(text) {
     F.t.screen1 = now();
+    G.event({t: 'qr', out: 'fail', ms: ms()});
     $('fpProof').innerHTML = '<div class="notice warn"><strong>' + tx('fail.head') + '</strong> ' + esc(text) + '</div>';
     env.troubleshoot();
     F.outcome = Object.assign({}, F.outcome, {success: false, failed_stage: 'screen'});
@@ -557,12 +677,12 @@ function makeFingerprint(env) {
     // Both buttons come from one render once the package has loaded, so Identify never runs without it.
     const tick = () => (B() ? renderChoice() : env.setTimeout(tick, 50));
     tick();
-    health();
+    health().then(flush);
     $('fpDelete').textContent = t('delete');
     $('fpDelete').hidden = true;
     $('fpDelete').onclick = () => deleteNow();
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {init, begin, onRecord, onRaw, unsupported, picked, setupDone, proofUnsupported};
+  return {init, begin, onRecord, onRaw, onLine: G.line, onHello, unsupported, picked, setupDone, proofUnsupported};
 }

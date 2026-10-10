@@ -708,6 +708,10 @@
    18,
    138
   ],
+  "tools/fpflow.js::makeFingerprint": [
+   4,
+   499
+  ],
   "tools/heaptrace.py::_report": [
    25,
    75
