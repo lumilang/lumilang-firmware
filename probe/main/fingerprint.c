@@ -1,8 +1,9 @@
 /* @req HW-34
- * `fingerprint [silicon|pins|decay|i2c|all]`: one record v1 line (probe/FINGERPRINT.md §1).
- * silicon is step 1 alone; pins adds the inventory; decay and i2c add theirs on top of pins.
- * The two slow sections stay in every later record of the session, so a page following the
- * stop rule (pins, then decay, then i2c) always holds the whole record. */
+ * `fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]`: one record v1 line (probe/FINGERPRINT.md §1).
+ * silicon is step 1 alone; pins adds the inventory; decay (the quick sweep, ~0.3 s) and i2c add theirs on top of
+ * pins. collect is for the library: pins, the full sweep (~7 s) and the quick one on the same boot, one record
+ * holding both, the raw scan as fpscan lines. The slow sections stay in every later record of the session, so a
+ * page following the stop rule (pins, then decay, then i2c) always holds the whole record. */
 #include <stdlib.h>
 #include <string.h>
 
@@ -12,7 +13,7 @@
 #include "board_profiles.h"
 #include "probe.h"
 
-typedef enum { LUMIP_SILICON, LUMIP_PINS, LUMIP_DECAY, LUMIP_I2C, LUMIP_ALL } lumip_level_t;
+typedef enum { LUMIP_SILICON, LUMIP_PINS, LUMIP_DECAY, LUMIP_I2C, LUMIP_ALL, LUMIP_COLLECT } lumip_level_t;
 
 /* The session's decay and i2c sections; heap, made on first use. */
 static bfp_record_t *s_session;
@@ -30,31 +31,57 @@ static void on_decay_pin(void *ctx, const bfp_decay_obs_t *o)
     }
 }
 
-/* Step 3: the sweep, quiet, its classes judged against this run's own medians. */
-static void collect_decay(bfp_record_t *r)
+/* One sweep's classes into the record, judged against this run's own medians. The quick sweep leaves out the pins the
+ * inventory found held: their class follows from the pin class. */
+static bool sweep_classes(bfp_record_t *r, bool quick, bool down, int sid, int *temp)
 {
-    if (probe_panel_is_up()) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"fingerprint: no decay while a panel is "
-                    "driven - run: panel off\"}");
-        return;
-    }
     decay_acc_t *a = calloc(1, sizeof(*a));
     const char **state = calloc(49, sizeof(*state));
     if (!a || !state) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"fingerprint: no memory for the decay sweep\"}");
         free(a);
         free(state);
-        return;
+        return false;
     }
     for (int g = 0; g < 49 && g < BFP_GPIO_LIMIT; g++) {
         char c = r->pins[g].cls;
-        state[g] = c && c != 'R' && c != 'B' ? probe_pin_word(c) : NULL;
+        bool skip = !c || c == 'R' || c == 'B' || (quick && (c == 'H' || c == 'L'));
+        state[g] = skip ? NULL : probe_pin_word(c);
     }
-    probe_decay_opts_t o = {.only_gpio = -1, .on_pin = on_decay_pin, .ctx = a};
+    probe_decay_opts_t o = {.only_gpio = -1, .descending = down, .on_pin = on_decay_pin, .ctx = a,
+                            .quick = quick, .sid = sid, .temp_dc = temp};
     probe_pins_decay_sweep(state, &o);
-    bfp_decay_classes(r, a->obs, a->n);
+    bool ok = bfp_decay_classes(r, a->obs, a->n, quick);
+    if (!ok) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"fingerprint: fewer than %d pins measured, no %s decay\"}",
+                    BFP_DECAY_MIN_PINS, quick ? "quick" : "full");
+    }
     free(a);
     free(state);
+    return ok;
+}
+
+static int s_sid;   /* one per collect on this boot: the fpscan lines and the record that names them */
+
+/* Step 3. decay is the quick sweep, for matching; collect adds the full one first, then the quick one beside it, so
+ * the two see the same boot and the same die temperature. */
+static void collect_decay(bfp_record_t *r, bool full, bool down)
+{
+    if (probe_panel_is_up()) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"fingerprint: no decay while a panel is "
+                    "driven - run: panel off\"}");
+        return;
+    }
+    int sid = full ? ++s_sid : 0, t_full = BFP_TEMP_NONE, t_quick = BFP_TEMP_NONE;
+    bool have_full = full && sweep_classes(r, false, down, sid, &t_full);
+    bool have_quick = sweep_classes(r, true, down, sid, &t_quick);
+    if (have_full) {
+        r->temp_dc = t_full;
+    }
+    if (have_quick) {
+        *(have_full ? &r->temp_dc_quick : &r->temp_dc) = t_quick;
+    }
+    r->scan = full && (have_full || have_quick) ? sid : 0;
 }
 
 /* An I2C device's ID register (§1.4), where a part we know answered. */
@@ -186,13 +213,14 @@ static void collect_i2c(bfp_record_t *r)
 
 static bool level_of(const char *what, lumip_level_t *out)
 {
-    static const char *const NAME[] = {"silicon", "pins", "decay", "i2c", "all"};
+    static const char *const NAME[] = {"silicon", "pins", "decay", "i2c", "all", "collect"};
     if (!what || !*what) {
         *out = LUMIP_PINS;
         return true;
     }
-    for (int i = 0; i <= LUMIP_ALL; i++) {
-        if (!strcmp(what, NAME[i])) {
+    for (int i = 0; i <= LUMIP_COLLECT; i++) {
+        size_t n = strlen(NAME[i]);
+        if (!strncmp(what, NAME[i], n) && (!what[n] || (i == LUMIP_COLLECT && what[n] == ' '))) {
             *out = (lumip_level_t) i;
             return true;
         }
@@ -200,18 +228,29 @@ static bool level_of(const char *what, lumip_level_t *out)
     return false;
 }
 
-/* This session's decay and i2c: collected now when asked for, else carried from earlier. */
-static void session_sections(bfp_record_t *r, lumip_level_t lv)
+/* The decay group of a record, as one: the sections, their mode, temperatures and scan id travel together. */
+static void copy_decay(bfp_record_t *to, const bfp_record_t *from)
 {
-    if (lv == LUMIP_DECAY || lv == LUMIP_ALL) {
-        collect_decay(r);
+    memcpy(to->decay, from->decay, sizeof(to->decay));
+    memcpy(to->decay_quick, from->decay_quick, sizeof(to->decay_quick));
+    to->have_decay = from->have_decay;
+    to->have_decay_quick = from->have_decay_quick;
+    to->decay_is_quick = from->decay_is_quick;
+    to->temp_dc = from->temp_dc;
+    to->temp_dc_quick = from->temp_dc_quick;
+    to->scan = from->scan;
+}
+
+/* This session's decay and i2c: collected now when asked for, else carried from earlier. */
+static void session_sections(bfp_record_t *r, lumip_level_t lv, bool down)
+{
+    if (lv == LUMIP_DECAY || lv == LUMIP_ALL || lv == LUMIP_COLLECT) {
+        collect_decay(r, lv == LUMIP_COLLECT, down);
     }
     if (r->have_decay) {
-        memcpy(s_session->decay, r->decay, sizeof(r->decay));
-        s_session->have_decay = true;
+        copy_decay(s_session, r);
     } else {   /* not asked for, or refused (a panel is driven): the session's own, if any */
-        memcpy(r->decay, s_session->decay, sizeof(r->decay));
-        r->have_decay = s_session->have_decay;
+        copy_decay(r, s_session);
     }
     if (lv == LUMIP_I2C || lv == LUMIP_ALL) {
         collect_i2c(r);
@@ -236,6 +275,11 @@ static void emit_record(bfp_record_t *r, char *line)
         cut++;
         len = bfp_format(r, line, BFP_RECORD_MAX + 1);
     }
+    if (len < 0 && r->have_decay_quick) {   /* the quick classes repeat the full ones' pins: the cheapest to shed */
+        r->have_decay_quick = false;
+        len = bfp_format(r, line, BFP_RECORD_MAX + 1);
+        probe_emitf("{\"t\":\"note\",\"msg\":\"fingerprint: decay_quick left out to fit %d bytes\"}", BFP_RECORD_MAX);
+    }
     if (len < 0) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"fingerprint: no record - over %d bytes, or the "
                     "chip or flash size unread\"}", BFP_RECORD_MAX);
@@ -252,7 +296,7 @@ void probe_fingerprint(const char *what)
 {
     lumip_level_t lv;
     if (!level_of(what, &lv)) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: fingerprint [silicon|pins|decay|i2c|all]\"}");
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]\"}");
         return;
     }
     bfp_record_t *r = malloc(sizeof(*r));
@@ -266,7 +310,7 @@ void probe_fingerprint(const char *what)
         r->con_usj = probe_console_usj_input_seen();
         if (lv >= LUMIP_PINS) {
             bfp_collect_pins(r, probe_pin_hal(), 0, probe_panel_is_up());
-            session_sections(r, lv);
+            session_sections(r, lv, what && strstr(what, "order=down"));
         }
         emit_record(r, line);
     } else {

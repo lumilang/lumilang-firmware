@@ -136,7 +136,7 @@ collector emits from its own buffer).
  "con":{"u0":true,"usj":false},
  "usb":{"vid":6790,"pid":29987},
  "pins":"0=H11 1=F10:30,0 2=F10:30,0 11=A10:24,0 38=X11 ...",
- "decay":"1=bmn 2=bmn 11=sun ...",
+ "decay":"1=bnn 2=bnn 11=sun ...","decay_mode":"quick","temp_dc":243,
  "i2c":[{"sda":19,"scl":45,"a":["14","5d"],"id":{"5d":"911"}}]}
 ```
 
@@ -166,7 +166,11 @@ collector emits from its own buffer).
 | `con.usj` | bool | a line arrived on USB-Serial-JTAG this boot | console reader | passive |
 | `usb.vid`, `usb.pid` | int | **added by the page** from Web Serial `port.getInfo()`; firmware never writes it | page | passive |
 | `pins` | string | passive pin inventory (§1.2) | pulls + ADC | **pulls-only** |
-| `decay` | string, optional | decay classes (§1.3) | timed pulls | **pulls-only**, ~8–10 s |
+| `decay` | string, optional | decay classes (§1.3) | timed pulls | **pulls-only**, quick ~0.3 s, full ~7 s |
+| `decay_mode` | `quick` \| `full` | which sweep wrote `decay`; absent on a record from before the quick sweep means full | – | – |
+| `decay_quick` | string, optional | the quick classes beside a full `decay` from the same boot (`collect`) | timed pulls | **pulls-only** |
+| `temp_dc`, `temp_dc_quick` | int, optional | die temperature in tenths of a degree when each sweep began; absent on a chip with no sensor | temperature sensor | passive |
+| `scan` | int, optional | id of the `fpscan` lines (§1.3) this decay was measured in | – | – |
 | `i2c` | array, optional | gated I2C scan (§1.4) | open-drain clocking | **light-driving**, probe only |
 | `user` | object, optional | `{qs, shape?, diagonal?, touch?, tech?}`: a person's answers (§4), written by the page or HA, never firmware | – | – |
 
@@ -206,14 +210,53 @@ reserved pin (`R`). The pin is released as a plain input afterwards.
 
 ### 1.3 `decay`: optional decay classes
 
-Entries `<gpio>=<pull><fall><rise>` for each measured pin of the decay
-sweep (`decay` command, all other pins Hi-Z, ~8–10 s, pulls only):
+Entries `<gpio>=<pull><fall><rise>` for each measured pin, all other pins Hi-Z, pulls only:
 
 - `pull`: the pulled rise time against the median of its pad group (S3:
   GPIO ≤ 21 and ≥ 26 separately): `b` < 1.05×, `s` < 3×, `v` ≥ 3×, `h`
   held (never rose), `d` declined.
-- `fall`, `rise`: the first floating crossing over all trials, `u` < 1 ms,
-  `m` ≥ 1 ms, `n` none within the watch window.
+- `fall`, `rise`: the first floating crossing over all trials. The **full**
+  sweep (`decay_mode` `full`, 3 trials, 20 ms ceiling, ~7 s) writes `u`
+  < 1 ms, `m` ≥ 1 ms, `n` none. The **quick** sweep (`decay_mode` `quick`, the
+  identify scan) writes `u` < 1 ms (`BFP_DECAY_CAP_US`, the full sweep's own boundary) and `n`, never `m`:
+  one trial, both directions, no post-crossing watch, the pins the inventory
+  found held left out, at least 8 pins measured or no section. About 0.3 s
+  for 23 pins.
+
+The 1 ms ceiling sits in the gap of the first-crossing times measured on 3
+boards: 80 at ≤ 35 µs, 95 at 10–19 ms, three between (1.4, 3.7, 6.3 ms). A
+crossing time scales roughly 1/leakage and leakage doubles per 10 °C, so a
+±20 °C shift moves the clusters 4× either way. At 1 ms the margin is 28× to
+the lower cluster but only 1.4× to the 1.4 ms outlier, the one pin a warmer
+die could move; a ceiling of 300 µs (8× and 12×) gives identical classes on
+the 5 recorded sweeps, as does 1 ms.
+`temp_dc` records the die temperature so a reader can see the shift.
+
+**Time budget.** The whole electrical fingerprint, the pins step plus the quick decay, takes at most 2 s on a
+first boot of a panel with nothing stored. Modelled from the 5 recorded sweeps (a host test, `test_fingerprint.py`;
+QEMU has no pad capacitance, so any wall time taken there is a fiction for the float phases): pins 1.34-1.49 s (24 ms
+per pull, two pulls per pin, 28-31 pins), quick decay 0.25-0.29 s, total at most 1.78 s. The quick form keeps one
+yield per pin, not one per phase, because a yield after each of the four phases would put the decay at about 1.2 s
+and the total at about 2.7 s; its phases last at most 1 ms each, so the idle task and the task watchdog are still served
+once per pin. The pins step dominates; a 1.3 s total would need a shorter pull watch there.
+
+**What is stored and what is compared.** A record keeps its classes as
+written; a library sample keeps `m`. Only the matcher folds `m` into `n`, at
+compare time on both sides (the quick form cannot produce `m`), and where a
+record holds both sweeps it compares the quick classes. The package re-derives
+classes from the raw scan with any ceiling and trial count (`deriveDecay`);
+on the 5 recorded full sweeps the quick form agrees with the full one, `m`
+read as `n`, on 114 of 117 pins (97.4 %).
+
+**Raw scan.** `fingerprint collect` prints, beside the record, `fpscan` lines
+with the numbers the classes come from (library sample `scan`, schema
+`scan.v1`): a `begin` line (sweep, ceiling, trials, pull ceiling, watch,
+order, cpu MHz, die temperature), one line per pin (`seq`, inventory word,
+per trial `[pulled rise cycles, pulled fall cycles, first rise crossing µs,
+first fall crossing µs]`, negative numbers are codes: −1 no crossing, −2 no
+start, −3 declined) and a `done` line (pins, ms, die temperature). A pin line
+is about 100 bytes (full) or 60 (quick); a 30-pin collect is about 3.5 kB on
+the console, outside the 1536-byte record and never on the retained topic.
 
 Measured: the class differs on 0–1 of 30 pins between runs of one board,
 and on 20–27 of 28–31 between boards (3 boards, one bench). Whether decay is
@@ -237,7 +280,7 @@ string or 2-hex byte. **Light-driving: probe only.**
 | 1 silicon | chip … `psram`, `con` | passive | always | always |
 | 1 page | `usb` | passive (host side) | page adds | page adds when it flashed the panel |
 | 2 inventory | `pins` | pulls-only | on request, refused while a panel is driven | **once at boot, only on pins neither the board config nor any capability in the composed set claims**; those are `O`; never while a display is up on them |
-| 3 decay | `decay` | pulls-only | on request (stop rule) | **never** in v1 (8–10 s of pin activity on a running panel) |
+| 3 decay | `decay` | pulls-only | quick (~0.3 s) on request (stop rule); `collect` adds the full sweep (~7 s) and the raw scan, once, with the person's consent | **never** in v1 (pin activity on a running panel) |
 | 4 I2C | `i2c` | light-driving | on request, gated | **never scans**; may list devices its own drivers already talk to, with `"src":"driver"` on the entry |
 
 **The panel firmware never drives, pulls or reconfigures a pin its own board
@@ -258,7 +301,7 @@ generated `MODEL` (from `model/model.json`), each with its basis and counts:
 |---|---|---|---|
 | pin class, per GPIO measured on both | always | rescan flip rate per class (**measured** on same-unit pairs: F 0.45%, H 0.07%, L 2.1%, A 2.4%, X 21%) + unit-to-unit 2% (**estimate**) + 5% contamination (**measured** worst cross-build change) | how often the corpus loads that GPIO (λ, per chip and GPIO) × the class mix of loaded pins (φ, **measured**) |
 | mV on equal A/X pins | `mvu` on both | 1.2% disagreement (**measured**) | 19% |
-| decay class, per pin | ≥ 6 shared, not held on both | 2.8% rescan + 15% unit (estimate) | 17% (**measured**) |
+| decay class, per pin (m read as n) | ≥ 6 shared, not held on both | 0.65% rescan + 15% unit (estimate) | 20% (**measured**) |
 | I2C set, per shared pair | both answered | 10% (estimate) | 34% (**corpus**) |
 | USB VID | both | 5% (estimate) | bridge shares (estimate) |
 | strap word | both | 2.6% (**measured**) | 25% (estimate) |
@@ -295,8 +338,12 @@ One wrong answer costs the right board 1–5.6 bits. That demotes a weak match b
 ### 2.3 The stop rule: cheapest first, stop when unique
 
 As before: silicon → pins → decay (probe, only when step 4 or 5 asks) → I2C (probe, gated) → questions → the
-probe's driven trials and the person. In simulation, v2 asks for the 8–10 s decay sweep in **3%** of setups (v1: 57%).
-The panel never goes past `pins`.
+probe's driven trials and the person. In simulation, v2 asks for the decay sweep in **3%** of setups (v1: 57%); the
+asked sweep is the quick one (~0.3 s). The panel never goes past `pins`.
+
+Identify is quick; the database is not grown by escalating on ambiguity. Contributing a board is `fingerprint collect`
+(full + quick, one boot, die temperature at both, ~8 s), run once with the person's consent at flashing time or on the
+probe, so the library gains 2-3 units per model, repeats (`order=down` as a second pass) and a second day.
 
 ### 2.4 Rules that bind every implementation
 
@@ -771,7 +818,7 @@ recorded").
 
 ### 7.1 Firmware collector (probe and panel), HW-34 / HW-37
 
-1. `fingerprint [silicon|pins|decay|i2c|all]` on the probe prints one
+1. `fingerprint [silicon|pins|decay|i2c|all|collect]` on the probe prints one
    `{"t":"fp",...}` line that the package's `parseRecord()` accepts, ≤ 1536
    bytes, for esp32 and esp32s3 builds (a host test feeds a captured line
    to both implementations).

@@ -35,7 +35,7 @@ BUDGET = 1536
 
 CHIPS = {"ESP32", "ESP32-S2", "ESP32-S3", "ESP32-C3", "ESP32-C5", "ESP32-C6", "ESP32-H2", "ESP32-P4"}
 TOP = {"t", "v", "src", "fw", "chip", "rev", "cores", "pkg", "blk", "strap", "rst", "flash", "psram",
-       "con", "usb", "pins", "decay", "i2c"}
+       "con", "usb", "pins", "decay", "decay_mode", "decay_quick", "temp_dc", "temp_dc_quick", "scan", "i2c"}
 PIN = re.compile(r"(\d+)=([FHLAXUORBN])([01-])([01-])(?::(\d+|-),(\d+|-))?$")
 DECAY = re.compile(r"(\d+)=([bsvhd])([umn])([umn])$")
 HEX2 = re.compile(r"[0-9a-f]{2}$")
@@ -103,12 +103,23 @@ def validate_pins(text):
     return pins
 
 
-def validate_sections(rec):
+def validate_decay(rec, key, quick):
     last = -1
-    for e in rec["decay"].split(" ") if rec.get("decay") else []:
+    for e in rec[key].split(" ") if rec.get(key) else []:
         m = DECAY.match(e)
-        need(m and int(m.group(1)) > last and "pins" in rec, f"decay entry {e!r}")
+        need(m and int(m.group(1)) > last and "pins" in rec, f"{key} entry {e!r}")
+        need(not quick or "m" not in m.group(3, 4), f"{key} entry {e!r}: the quick form has no m")
         last = int(m.group(1))
+
+
+def validate_sections(rec):
+    need("decay_mode" not in rec or "decay" in rec, "decay_mode names a decay")
+    need(rec.get("decay_mode", "full") in ("quick", "full"), "decay_mode")
+    need("decay_quick" not in rec or rec.get("decay_mode") == "full", "decay_quick sits beside a full decay")
+    validate_decay(rec, "decay", rec.get("decay_mode") == "quick")
+    validate_decay(rec, "decay_quick", True)
+    for k in ("temp_dc", "temp_dc_quick", "scan"):
+        need(k not in rec or is_int(rec[k]), k)
     need(isinstance(rec.get("i2c", []), list), "i2c")
     for e in rec.get("i2c", []):
         keys(e, {"sda", "scl", "a", "id", "src"}, {"sda", "scl", "a"}, "i2c entry")
@@ -151,6 +162,80 @@ def build(tmp, name, srcs, incs, extra=()):
     return exe
 
 
+def replay_agreement(exe, fails):
+    """HW-12: the C classifier on the 5 recorded full sweeps (decay_scans.json). Full reproduces the recorded classes;
+    the quick form (first trial, held pins left out, cap BFP_DECAY_CAP_US) agrees with the full one, m read as n, on 97%."""
+    scans = json.loads(Path(__file__).with_name("decay_scans.json").read_text())
+
+    def least(tr, i):
+        return min((t[i] for t in tr if t[i] >= 0), default=-1)
+
+    def feed(name, sc, chip, quick):
+        lines = [f"run {name} {int(chip == 'ESP32-S3')} {int(quick)}"]
+        for g, p in sc["pins"].items():
+            tr = p["tr"][:1 if quick else None]
+            if quick and p["state"] in ("held_high", "held_low"):
+                continue
+            lines.append(f"{g} {int(tr[0][0] == -3)} {least(tr, 0)} {least(tr, 3)} {least(tr, 2)}")
+        return lines + ["end"]
+
+    text = "\n".join(l for n, v in scans.items() for q in (False, True) for l in feed(f"{n}|{int(q)}", v["scan"], v["chip"], q))
+    run = subprocess.run([str(exe), "replay"], input=text, capture_output=True, text=True, check=True)
+    out = run.stdout
+    got = {}
+    for line in out.splitlines():
+        _, run, g, cls = line.split(" ")
+        got.setdefault(run, {})[g] = cls
+    agree = total = 0
+    for n, v in scans.items():
+        full, quick = got[f"{n}|0"], got[f"{n}|1"]
+        want = dict(e.split("=") for e in v["decay"].split(" "))
+        fails += [f"{n}: the C full classes differ from the recorded ones"] if full != want else []
+        fails += [f"{n}: the quick form wrote an m"] if any("m" in c for c in quick.values()) else []
+        total += len(quick)
+        agree += sum(full[g].replace("m", "n") == c for g, c in quick.items())
+    print(f"  quick vs full on the recorded sweeps, m read as n: {agree}/{total} pins ({agree / total:.1%})")
+    fails += [f"quick agrees with full on {agree}/{total}, under 97%"] if agree / total < 0.97 else []
+
+
+TICK_S = 0.010        # one scheduler tick at CONFIG_FREERTOS_HZ=100: the yield between pins (pinchar.c)
+PIN_WATCH_S = 0.024   # bfp_esp_read_level() watches 24 ms per pull, two pulls per pin
+BUDGET_S = 2.0        # the whole electrical fingerprint on a first boot: pins plus quick decay
+
+
+def modelled_seconds(sc, cap_us=1000, yields_per_pin=1):
+    """pins step + quick decay of a recorded sweep's pins, from its measured cells. A MODEL, not a measurement: QEMU has
+    no pad capacitance, so the float phases are the recorded crossing times (first trial) or the ceiling; the pulled phases
+    are the recorded cycles at 160 MHz, capped at 1 ms; every yield is a whole tick."""
+    pins = len(sc["pins"]) * 2 * PIN_WATCH_S
+    decay = 0.0
+    for p in sc["pins"].values():
+        rp, fp, rf, ff = p["tr"][0]
+        if rp == -3 or p["state"] in ("held_high", "held_low"):
+            continue
+        decay += yields_per_pin * TICK_S
+        for t in (rf, ff):
+            decay += (t if 0 <= t < cap_us else cap_us) / 1e6
+        for cyc in (rp, fp):
+            decay += min(1e-3, cyc / 160e6) if cyc > 0 else 1e-3
+    return pins, decay
+
+
+def time_budget(fails):
+    """The pins step and the quick decay together stay inside BUDGET_S on every recorded board; the HW-12 form with a
+    yield after each of the four phases would not."""
+    scans = json.loads(Path(__file__).with_name("decay_scans.json").read_text())
+    worst = worst_phase = 0.0
+    for v in scans.values():
+        pins, decay = modelled_seconds(v["scan"])
+        worst = max(worst, pins + decay)
+        worst_phase = max(worst_phase, sum(modelled_seconds(v["scan"], yields_per_pin=5)))
+    print(f"  modelled pins + quick decay, worst of {len(scans)} recorded boards: {worst:.2f} s "
+          f"(a yield per phase: {worst_phase:.2f} s); budget {BUDGET_S} s (a model: QEMU has no pad capacitance)")
+    fails += [f"pins + quick decay modelled at {worst:.2f} s, over {BUDGET_S} s"] if worst >= BUDGET_S else []
+    fails += ["the yield-per-phase form fits the budget: use it and drop this test's reason"] if worst_phase < BUDGET_S else []
+
+
 def c_tests(tmp, fails):
     """test_fp.c and test_fp_qr.c; the records test_fp.c prints."""
     qrgen = fetchdep.source_dir(FP / "deps" / "qrcodegen.json") / "c"
@@ -159,6 +244,8 @@ def c_tests(tmp, fails):
     r = subprocess.run([str(exe)], capture_output=True, text=True)
     print("\n".join(line for line in r.stdout.splitlines() if not line.startswith("RECORD ")))
     fails += ["test_fp"] if r.returncode else []
+    replay_agreement(exe, fails)
+    time_budget(fails)
     records = [("test_fp", line[7:]) for line in r.stdout.splitlines() if line.startswith("RECORD ")]
     objs = []   # quirc is third-party: built without our warning flags
     for c in sorted(quirc.glob("*.c")):

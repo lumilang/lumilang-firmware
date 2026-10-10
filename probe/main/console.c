@@ -630,7 +630,7 @@ static const char *HELP[] = {
     "observe [pin]     measure what is holding a pin, or sweep them all",
     "charac [pin]      characterise pins: stiffness, impedance class, capacitance",
     "decay [cap_us] [n] [pin=N] [order=up|down] [pullcap=us]   time every pin charging through a pull and decaying through none",
-    "fingerprint [silicon|pins|decay|i2c|all]   one {t:fp} record line (probe/FINGERPRINT.md); decay and i2c stay in it for the session",
+    "fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]   one {t:fp} record line (probe/FINGERPRINT.md); decay (quick) and i2c stay in it for the session; collect = full + quick decay, ~8 s",
     "findtouch         find an I2C touch bus by its pull-ups, then confirm it",
     "findint [seconds] find the touch INT line by what moves under a finger",
     "match [sda] [scl] name every board known to use that touch bus",

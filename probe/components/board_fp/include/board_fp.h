@@ -13,6 +13,12 @@
 #define BFP_I2C_MAX     8
 #define BFP_I2C_ADDRS   4
 #define BFP_NULL        (-1)   /* an int field that could not be read: `null` */
+#define BFP_TEMP_NONE   (-32768)   /* no die temperature: a negative one is a real reading */
+
+/* Quick decay float ceiling, us: recorded crossings sit at <= 35 us or >= 10 ms, with outliers at 1.4, 3.7 and 6.3 ms;
+ * 1 ms is the full sweep's own u/m boundary, 28x above the low cluster and 1.4x below the nearest outlier. */
+#define BFP_DECAY_CAP_US    1000
+#define BFP_DECAY_MIN_PINS  8
 
 typedef enum {
     BFP_CHIP_UNKNOWN, BFP_ESP32, BFP_ESP32S2, BFP_ESP32S3, BFP_ESP32C3,
@@ -90,8 +96,13 @@ typedef struct {
     const char *psram_src;       /* "efuse" "mr" "none" */
     bool        con_u0, con_usj;
     bool        have_pins, have_decay, have_i2c;
+    bool        decay_is_quick;              /* decay holds the quick sweep's classes (u and n only) */
+    bool        have_decay_quick;            /* decay is the full sweep and decay_quick the same boot's quick one */
+    int         temp_dc, temp_dc_quick;      /* die temperature, tenths of a degree, when each sweep began */
+    int         scan;                        /* the fpscan lines' sid this decay was taken in; 0 none */
     bfp_pin_t   pins[BFP_GPIO_LIMIT];
     char        decay[BFP_GPIO_LIMIT][4];   /* pull fall rise, "" not measured */
+    char        decay_quick[BFP_GPIO_LIMIT][4];
     int         n_i2c;
     bfp_i2c_t   i2c[BFP_I2C_MAX];
 } bfp_record_t;
@@ -108,14 +119,17 @@ void bfp_collect_pins(bfp_record_t *r, const bfp_hal_t *hal, uint64_t owned, boo
 void     bfp_claim(int gpio);
 uint64_t bfp_claimed(void);
 
-/* Step 3's classes from the decay sweep's per-pin outcome (§1.3). */
+/* Step 3's classes from the decay sweep's per-pin outcome (§1.3). `quick` writes the quick sweep's: u/n against
+ * BFP_DECAY_CAP_US. The full sweep goes to decay, with m; the quick one to decay_quick when decay already holds a
+ * full sweep, else to decay with decay_is_quick. Fewer than BFP_DECAY_MIN_PINS measured pins write nothing and
+ * return false. */
 typedef struct {
     int     gpio;
     bool    declined;            /* a strap hazard kept it out */
     int32_t rise_pu;             /* least pulled-rise count over the trials; < 0 never rose */
     int32_t fall_us, rise_us;    /* least floating crossing over the trials; < 0 none */
 } bfp_decay_obs_t;
-void bfp_decay_classes(bfp_record_t *r, const bfp_decay_obs_t *obs, int n);
+bool bfp_decay_classes(bfp_record_t *r, const bfp_decay_obs_t *obs, int n, bool quick);
 
 /* One I2C pair's entry; false when the record already holds BFP_I2C_MAX. */
 bool bfp_add_i2c(bfp_record_t *r, int sda, int scl, const uint8_t *addr, const char (*id)[8],
