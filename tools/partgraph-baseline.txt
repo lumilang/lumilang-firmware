@@ -1,0 +1,127 @@
+# Upward calls of the renderer's parts (a lower layer calling a higher one, panel/main/CLAUDE.md "Layers") and the
+# forward declarations of their static functions. `python3 tools/partgraph.py check`; this file only shrinks.
+# A raise is a hand-added line with `# <reason>`.
+lumilang_cache.inc -> lumilang_ink.inc: inval_hook_set
+lumilang_global.inc -> lumilang.c: fast_patch
+lumilang_global.inc -> lumilang.c: local_rebuild
+lumilang_global.inc -> lumilang_ink.inc: fresh_flush
+lumilang_global.inc -> lumilang_trigger.inc: trig_restate
+lumilang_line_frame.inc -> lumilang_ink.inc: fresh_flush
+lumilang_line_frame.inc -> lumilang_shapes.inc: shapes_flush_pending
+lumilang_line_frame.inc -> lumilang_shapes.inc: shapes_snap_release
+lumilang_local.inc -> lumilang.c: fast_patch
+lumilang_local.inc -> lumilang.c: local_rebuild
+lumilang_local.inc -> lumilang_ink.inc: fresh_flush
+lumilang_local.inc -> lumilang_trigger.inc: trig_restate
+lumilang_look.inc -> lumilang_press.inc: press_answer
+lumilang_motion.inc -> lumilang.c: ease_exec_cb
+lumilang_prop.inc -> lumilang_motion.inc: ease_track
+lumilang_prop.inc -> lumilang_motion.inc: lumip_drop
+lumilang_prop.inc -> lumilang_shapes.inc: shapes_bind_lookup
+lumilang_scope.inc -> lumilang_shapes.inc: shapes_trace
+lumilang_screen.inc -> lumilang.c: forget_document
+lumilang_trigger.inc -> lumilang_image.inc: image_icon_static
+lumilang_trigger.inc -> lumilang_image.inc: image_is_link
+lumilang_trigger.inc -> lumilang_image.inc: image_shows_static
+forward: anim_exec_cb
+forward: apply_drag
+forward: apply_hit
+forward: apply_zone
+forward: bound_group
+forward: build
+forward: cost_node
+forward: cost_walk
+forward: drag_handover_arm
+forward: drag_handover_off
+forward: drag_landed
+forward: drag_obj
+forward: drag_put_back
+forward: drag_readout
+forward: drag_stop
+forward: ease_curve_of
+forward: ease_exec_cb
+forward: ease_live
+forward: ease_motion_of
+forward: ease_name
+forward: ease_track
+forward: expr_param
+forward: expr_reads_in
+forward: lumiexpr_lit_inline
+forward: lumiexpr_n_lit
+forward: lumiexpr_name_drop
+forward: lumiexpr_name_hold
+forward: lumiexpr_name_id
+forward: lumiexpr_parse_ternary
+forward: focus_join
+forward: focus_prune
+forward: focus_return
+forward: focus_want
+forward: forget_document
+forward: lumip_anims_stop
+forward: lumip_drop
+forward: lumip_patch
+forward: fresh_flush
+forward: fresh_gone_cb
+forward: lumis_counted
+forward: lumis_expr_compile
+forward: lumis_expr_compile_new
+forward: lumis_param
+forward: lumis_pm_slot
+forward: lumis_prefix
+forward: lumis_state
+forward: lumis_state_num
+forward: lumis_table_of
+forward: lumis_value
+forward: gate_flip
+forward: global_before_build
+forward: global_is
+forward: global_of
+forward: image_build
+forward: image_icon_static
+forward: image_is_link
+forward: image_shows_static
+forward: inval_hook_set
+forward: layers_clear
+forward: local_clear
+forward: local_doc
+forward: local_get
+forward: local_on_server
+forward: look_any
+forward: look_begin
+forward: look_carry_add
+forward: look_carry_drop
+forward: look_draw
+forward: look_forget
+forward: look_image_scale
+forward: look_layer_guard
+forward: look_restate
+forward: look_scale_of
+forward: look_stop
+forward: on_set
+forward: page_room
+forward: press_answer
+forward: record_cond_refs
+forward: render_into
+forward: render_parsed
+forward: render_tree_doc
+forward: set_report
+forward: shapes_bind_lookup
+forward: shapes_build
+forward: shapes_cache_stale
+forward: shapes_flush_pending
+forward: shapes_of
+forward: shapes_scope_of
+forward: shapes_snap_forget
+forward: shapes_snap_release
+forward: shapes_state
+forward: shapes_trace
+forward: shapes_track
+forward: shared_pending
+forward: shared_set
+forward: swipe_set
+forward: trig_frame_cb
+forward: trig_tick_cb
+forward: truthy
+forward: virt_scroll_cb
+forward: zone_install
+forward: zone_pad
