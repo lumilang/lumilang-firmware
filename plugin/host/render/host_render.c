@@ -68,6 +68,7 @@ static int64_t s_tick_base_ms;
 
 /* The board's colour format (fb_format.h): RGB565 unless `--color` names another. */
 static lv_color_format_t s_cf = LV_COLOR_FORMAT_NATIVE;
+static const char *s_ink;   /* --color epd-bwy / epd-bwr: the palette of a tri-colour board, drawn RGB565. @req UI-102 */
 static bool s_epd;   /* --color epd: panel_display.c's e-paper frame (epd_frame.h), its L8 as --raw/--png. @req UI-96 */
 static int s_fb;   /* --fb: an RGBA panel */
 
@@ -195,6 +196,15 @@ static int band_lines(int h)
     return s_partial && s_band_lines > 0 && s_band_lines < h ? s_band_lines : h;
 }
 
+/* --color epd-bwy / epd-bwr name the palette; plain epd none; anything else is not an e-paper colour. */
+static bool epd_color_parse(const char *color, const char **ink)
+{
+    *ink = NULL;
+    if (!color || strncmp(color, "epd-", 4)) return true;
+    *ink = !strcmp(color, "epd-bwy") ? "bwy" : !strcmp(color, "epd-bwr") ? "bwr" : NULL;
+    return *ink != NULL;
+}
+
 static void display_open(int w, int h, int dpi)
 {
     /* A tree deleted under a running animation can leave the animation
@@ -233,7 +243,9 @@ static void display_open(int w, int h, int dpi)
     s_disp = lv_display_create(w, h);
 #endif
     lv_display_set_flush_cb(s_disp, flush_cb);
-    if (s_epd) {
+    if (s_ink) {
+        epd_frame_attach_colour(s_disp, s_buf, buf_bytes);
+    } else if (s_epd) {
         epd_frame_attach(s_disp, s_buf, buf_bytes);
     } else {
         lv_display_set_color_format(s_disp, s_cf);   /* panel_display.c's call, after create */
@@ -528,7 +540,7 @@ static void usage(void)
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
         "                            two 40-line bands, instead of this rig's\n"
         "                            default RENDER_MODE_FULL)\n"
-        "              [--color rgb565|i1|l8|epd]  (the board's colour format, rgb565;\n"
+        "              [--color rgb565|i1|l8|epd|epd-bwy|epd-bwr]  (the board's colour format, rgb565;\n"
         "                            i1 is LVGL's threshold; epd the e-paper board's L8\n"
         "                            frame, antialiasing off, drawn FULL, themed mono light)\n"
         "              [--fb]  (an RGBA panel read through lumilang_fb() and\n"
@@ -1806,12 +1818,12 @@ static int render_cli(int argc, char **argv)
         fprintf(stderr, "--fb is RGBA from RGB565; --png and --raw write RGB\n");
         return 2;
     }
-    if (!fb_format_from(o.color, &s_cf)) {
-        fprintf(stderr, "--color is rgb565, i1, l8 or epd, not %s\n", o.color);
+    s_epd = o.color && !strncmp(o.color, "epd", 3);
+    if (!epd_color_parse(o.color, &s_ink) || !fb_format_from(s_ink ? "rgb565" : o.color, &s_cf)) {
+        fprintf(stderr, "--color is rgb565, i1, l8, epd, epd-bwy or epd-bwr, not %s\n", o.color);
         return 2;
     }
-    s_epd = o.color && !strcmp(o.color, "epd");
-    if (s_epd) lumilang_theme_for_paper();   /* main.c's theme_for_glass() */
+    if (s_epd) lumilang_theme_for_paper(s_ink);   /* main.c's theme_for_glass() */
     s_partial = o.partial && s_cf != LV_COLOR_FORMAT_I1 && !s_epd;   /* the e-paper board draws FULL, one whole frame */
     s_board_loop = o.board_loop;
     s_fb = o.fb;

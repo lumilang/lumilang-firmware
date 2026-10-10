@@ -8,7 +8,7 @@ from boards/<id>.yml, so a board flashed over USB with esptool boots the panel
 image on its own pins (write it at the `nvs` offset, 0x9000). --csv prints the
 nvs_partition_gen input instead. Exit 0 written, 2 refused.
 
-@req HW-1 @req HW-23 @req HW-40
+@req HW-1 @req HW-23 @req HW-40 @req HW-46
 """
 import argparse
 import csv
@@ -44,9 +44,11 @@ def rows(b):
     sig += [boardgen.PIN_UNKNOWN] * (8 - len(sig))
     data, dw = boardgen.data_bus(pins)
     rot = p.get("rotation") or {}
-    out = [("id", "string", b["id"]), ("ctrl", "string", p.get("controller", "unknown")),
+    out = [("id", "string", b["id"]), ("ctrl", "string", boardgen.controller_of(p)),
            ("bus", "i32", BUS[bus]), ("w", "i32", p.get("width", 0)), ("h", "i32", p.get("height", 0)),
            ("dw", "i32", dw)]
+    if boardgen.variant_of(p):   # HW-46: the tri-colour variant EPDVARIANT may select
+        out += [("epdopt", "string", boardgen.variant_of(p)), ("epd", "string", "proven")]
     out += [(f"s{i}", "i32", v) for i, v in enumerate(sig)]
     out += [(f"d{i}", "i32", v) for i, v in enumerate(data)]
     flags = {"bl_low": pins.get("backlight_active") == "low", "swap_xy": rot.get("swap_xy"),

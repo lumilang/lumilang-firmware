@@ -14,9 +14,11 @@
 3. Edges (panel/test/epd_crisp.lumi.json): circles mirror-symmetric on both axes, strokes
    whole pixels and no thinner than 1, filled shapes one run a row, equal flex cells equal,
    stems unbroken, no isolated ink pixel. --out keeps the pictures.
+4. Renders the same examples as a tri-colour board (`--color epd-bwy`, `epd-bwr`): every pixel one of the three
+   inks as LVGL's RGB565 widens them, no dither, no blend; and lumilang's `light` token lands on the yellow ink.
 Exit 0 passed, 1 failed, 2 could not build.
 
-@req HW-23 @req UI-96 @req UI-97
+@req HW-23 @req UI-96 @req UI-97 @req HW-46 @req UI-102
 """
 import json
 import os
@@ -221,6 +223,56 @@ def edges(out, faces):
     return 1 if faults else 0
 
 
+def widen565(rgb):
+    """The RGB888 the render tier writes for an ink: epd_frame.h's EPD_RGB565, then fb_format.h's bit replication."""
+    r, g, b = rgb >> 16 & 0xff, rgb >> 8 & 0xff, rgb & 0xff
+    r5, g6, b5 = r >> 3, g >> 2, b >> 3
+    return bytes((r5 << 3 | r5 >> 2, g6 << 2 | g6 >> 4, b5 << 3 | b5 >> 2))
+
+
+def inks_in_header(mode):
+    """EPD_INK_RGB in epd_frame.h equals lumilang/theme.json's palette, ink for ink."""
+    src = (ROOT / "panel" / "main" / "epd_frame.h").read_text()
+    row = src.split("EPD_INK_RGB[] = {")[1].split("}")[0]
+    ink = [int(x, 16) for x in row.replace(" ", "").split(",")]
+    pal = json.loads((ROOT / "lumilang" / "theme.json").read_text())["palettes"][mode]
+    return ink[0] == 0 and [int(pal[2][1:], 16)] == [ink[{"bwr": 1, "bwy": 2}[mode]]]
+
+
+def colour_examples(out):
+    exe = render_binary(ROOT, "clock-faces", f"{W}x{H}")
+    fails, inked = 0, {}
+    for mode in ("bwy", "bwr"):
+        if not inks_in_header(mode):
+            print(f"FAIL  epd_frame.h's {mode} ink is not lumilang/theme.json's")
+            fails += 1
+        ink = int(json.loads((ROOT / "lumilang" / "theme.json").read_text())["palettes"][mode][2][1:], 16)
+        allowed = {widen565(0), widen565(0xffffff), widen565(ink)}
+        for ex in EXAMPLES:
+            d = ROOT / "lumilang" / "examples" / ex
+            st = d / f"{ex}.state.json"
+            tag = f"{ex}-{mode}"
+            args = [str(exe), "--size", f"{W}x{H}", "--dpi", "150", "--doc", str(d / f"{ex}.lumi.json"),
+                    "--color", f"epd-{mode}", "--raw", str(out / tag), "--png", str(out / tag)]
+            r = subprocess.run(args + (["--state", st.read_text()] if st.exists() else []), capture_output=True,
+                               text=True)
+            if r.returncode:
+                print(f"FAIL  {tag}: render exit {r.returncode}\n{r.stderr[-800:]}")
+                fails += 1
+                continue
+            rgb = read_rgb(out / f"{tag}-{W}x{H}.rgb", W, H)
+            px = [rgb[i:i + 3] for i in range(0, len(rgb), 3)]
+            bad = [(i % W, i // W) for i, v in enumerate(px) if v not in allowed]
+            widgets = [json.loads(line[4:]) for line in r.stdout.splitlines() if line.startswith("@@W ")]
+            fails += verdict(f"example {tag} (three inks)", bad, widgets)
+            inked[mode] = inked.get(mode, 0) + px.count(widen565(ink))
+    for mode in ("bwy", "bwr"):
+        if not inked.get(mode):
+            print(f"FAIL  no example drew the {mode} colour ink: the three-ink check could not fail")
+            fails += 1
+    return fails
+
+
 def main():
     a = sys.argv[1:]
     if a and a[0] in ("-h", "--help"):
@@ -241,6 +293,7 @@ def main():
                 print("test_epd_frame: the e-paper scenario did not run", file=sys.stderr)
                 return 2
             fails += got + examples(out / f, f) + edges(out / f, f)
+        fails += colour_examples(out)
     print(f"{'FAIL' if fails else 'ok   '} test_epd_frame: UI-96, {fails} screen(s) not black and white or not crisp")
     return 1 if fails else 0
 

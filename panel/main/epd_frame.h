@@ -1,4 +1,4 @@
-/* @req HW-23 @req UI-96. The e-paper frame: LVGL draws L8, epd_frame_pack() hands the driver 1 bpp. Portable, so
+/* @req HW-23 @req UI-96 @req UI-102. The e-paper frame: LVGL draws L8, epd_frame_pack() hands the driver 1 bpp. Portable, so
  * panel/test/test_epd_frame.c and the host tier (plugin/host/board/host_board.c) run this exact code. */
 #pragma once
 
@@ -49,4 +49,55 @@ static inline uint32_t epd_frame_pack(const uint8_t *l8, int w, int h, uint8_t *
         }
     }
     return grey;
+}
+
+/* ---- tri-colour: LVGL draws RGB565, three inks, two planes. ---- */
+
+typedef enum { EPD_INK_BW, EPD_INK_RED, EPD_INK_YELLOW } epd_ink_t;
+
+/* lumilang/theme.json's palettes; panel/test/test_epd_frame.py holds the two equal. */
+static const uint32_t EPD_INK_RGB[] = {0x000000, 0xc02020, 0xd8b020};
+/* Colour plane bits flipped on the wire, per ink: 0 = 1 means coloured. Hypothesis, unseen on glass (HW-46). */
+static const uint8_t EPD_COLOUR_PLANE_XOR[] = {0, 0, 0};
+
+/* lv_color_to_u16()'s rounding, so a token compares equal to what LVGL wrote. */
+#define EPD_RGB565(rgb) ((uint16_t) ((((rgb) >> 8) & 0xf800) | (((rgb) >> 5) & 0x07e0) | (((rgb) >> 3) & 0x001f)))
+
+static inline void epd_frame_attach_colour(lv_display_t *d, void *buf, size_t bytes)
+{
+    lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_antialiasing(d, false);
+    lv_display_set_buffers(d, buf, NULL, (uint32_t) bytes, LV_DISPLAY_RENDER_MODE_FULL);
+}
+
+static inline size_t epd_frame_bytes_colour(int w, int h)
+{
+    return (size_t) lv_draw_buf_width_to_stride((uint32_t) w, LV_COLOR_FORMAT_RGB565) * (size_t) h;
+}
+
+/* white/black exact to `black` (1 = white), the ink exact to `colour` too (white in `black`); returns the pixels
+ * that were none of the three, packed as the nearer of white and black. */
+static inline uint32_t epd_frame_pack_colour(const uint8_t *rgb565, int w, int h, epd_ink_t ink, uint8_t *black,
+                                             uint8_t *colour)
+{
+    size_t stride = lv_draw_buf_width_to_stride((uint32_t) w, LV_COLOR_FORMAT_RGB565);
+    const uint16_t c = EPD_RGB565(EPD_INK_RGB[ink]), k = EPD_RGB565(EPD_INK_RGB[EPD_INK_BW]);
+    uint32_t other = 0;
+    for (int y = 0; y < h; y++) {
+        const uint16_t *s = (const uint16_t *) (rgb565 + (size_t) y * stride);
+        for (int x = 0; x < w; x += 8) {
+            uint8_t b = 0, p = 0;
+            for (int i = 0; i < 8; i++) {
+                uint16_t v = x + i < w ? s[x + i] : 0xffff;
+                bool is_c = v == c, white = v == 0xffff || is_c;
+                other += !white && v != k;
+                white |= v != k && (v >> 11) + ((v >> 5 & 63) >> 1) + (v & 31) >= 48;
+                b = (uint8_t) (b << 1 | white);
+                p = (uint8_t) (p << 1 | is_c);
+            }
+            *black++ = b;
+            *colour++ = p ^ EPD_COLOUR_PLANE_XOR[ink];
+        }
+    }
+    return other;
 }

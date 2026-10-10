@@ -1,12 +1,13 @@
 /* What the nm-epd-420 and trmnl-og-75 flushes put on the wire, rendered by real LVGL into a buffer sized and packed
  * through panel/main/epd_frame.h exactly as panel_display.c's flush_epd() does, then sent through
- * panel/main/epd_ssd1683.h's or epd_uc8179.h's command stream as epd_panel.c sends it. @req HW-23 @req UI-96 */
+ * panel/main/epd_ssd1683.h's or epd_uc8179.h's command stream as epd_panel.c sends it. @req HW-23 @req UI-96 @req HW-46 @req UI-102 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "epd_frame.h"
 #include "epd_ssd1683.h"
+#include "epd_variant.h"
 #include "epd_uc8179.h"
 
 #define W 400 /* boards/nm-epd-420.yml */
@@ -360,6 +361,157 @@ static void check_reductions(lv_display_t *d, lv_obj_t *scr)
     lv_refr_now(d);
 }
 
+/* --- a tri-colour SSD1683: RGB565 drawn by LVGL, three inks, two planes (HW-46, UI-102) --- */
+static uint8_t cblack[STRIDE * H], ccolour[STRIDE * H];
+static uint32_t cother;
+static epd_ink_t cink;
+
+static void cflush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    cother = epd_frame_pack_colour(px, lv_area_get_width(a), lv_area_get_height(a), cink, cblack, ccolour);
+    lv_display_flush_ready(d);
+}
+
+static lv_obj_t *fill(lv_obj_t *scr, int x, int y, int w, uint32_t rgb)
+{
+    lv_obj_t *o = lv_obj_create(scr);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_style_bg_color(o, lv_color_hex(rgb), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, 1);
+    return o;
+}
+
+static void check_colour(void)
+{
+    expect(EPD_RGB565(0xd8b020) == lv_color_to_u16(lv_color_hex(0xd8b020)) && EPD_RGB565(0xc02020) ==
+           lv_color_to_u16(lv_color_hex(0xc02020)), "EPD_RGB565() rounds as LVGL does");
+    lv_display_t *d = lv_display_create(W, H);
+    size_t bytes = epd_frame_bytes_colour(W, H);
+    expect(bytes == W * H * 2, "the colour frame is RGB565: 240000 bytes");
+    uint8_t *buf = aligned_alloc(4, (bytes + 3) & ~(size_t) 3);
+    epd_frame_attach_colour(d, buf, bytes);
+    lv_display_set_flush_cb(d, cflush);
+    lv_display_set_default(d);
+    lv_obj_t *scr = lv_screen_active();
+    lv_obj_set_style_bg_color(scr, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    lv_obj_clean(lv_layer_top());
+    lv_obj_clean(lv_layer_sys());
+    for (cink = EPD_INK_RED; cink <= EPD_INK_YELLOW; cink++) {
+        fill(scr, 0, 0, 8, 0x000000);           /* row 0: black byte, then ... */
+        fill(scr, 8, 0, 8, EPD_INK_RGB[cink]);  /* ... a colour byte */
+        fill(scr, 16, 0, 8, 0xffffff);
+        lv_obj_t *odd = fill(scr, 24, 0, 1, 0x808080);   /* the check can fail: one stray grey */
+        lv_obj_invalidate(scr);
+        lv_refr_now(d);
+        const char *n = cink == EPD_INK_RED ? "red" : "yellow";
+        printf("      %s:\n", n);
+        expect(cblack[0] == 0x00 && cblack[1] == 0xff && cblack[2] == 0xff, "black plane: black 0, white and the ink 1");
+        expect(ccolour[0] == 0x00 && ccolour[1] == (0xff ^ EPD_COLOUR_PLANE_XOR[cink]) && ccolour[2] == EPD_COLOUR_PLANE_XOR[cink] * 0xff,
+               "colour plane: the ink is the only coloured byte, polarity from the table");
+        expect(cother == 1, "one grey pixel is counted, not rounded quietly");
+        expect(cblack[3] == 0x7f || cblack[3] == 0x80 || cblack[3] == 0xff, "and packed as the nearer of white and black");
+        lv_obj_delete(odd);
+        lv_obj_clean(scr);
+    }
+    cink = EPD_INK_YELLOW;
+    lv_obj_t *round = lv_obj_create(scr);
+    lv_obj_remove_style_all(round);
+    lv_obj_set_style_bg_color(round, lv_color_hex(EPD_INK_RGB[cink]), 0);
+    lv_obj_set_style_bg_opa(round, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(round, 20, 0);
+    lv_obj_set_pos(round, 100, 100);
+    lv_obj_set_size(round, 90, 90);
+    lv_refr_now(d);
+    expect(cother == 0, "a rounded colour box has whole-pixel edges: only palette pixels");
+    lv_display_set_antialiasing(d, true);
+    lv_obj_invalidate(round);
+    lv_refr_now(d);
+    expect(cother > 0, "with antialiasing on its edge blends the ink with white: counted (the check can fail)");
+    lv_display_set_antialiasing(d, false);
+    free(buf);
+}
+
+/* Every command, its length and its data bytes, folded into one hash: the stream as the bus carries it. */
+static uint64_t stream_hash;
+static void hash_capture(void *ctx, int cmd, const uint8_t *d, size_t n)
+{
+    (void) ctx;
+    uint64_t h = stream_hash ? stream_hash : 1469598103934665603ULL;
+    h = (h ^ (uint64_t) (cmd + 1)) * 1099511628211ULL;
+    h = (h ^ n) * 1099511628211ULL;
+    for (size_t i = 0; d && i < n; i++)
+        h = (h ^ d[i]) * 1099511628211ULL;
+    stream_hash = h;
+}
+
+/* GOLDEN: this hash of the stream below, computed with panel/main/epd_ssd1683.h as it is on gh/main 529e11a. */
+#define GOLDEN_MONO_STREAM 0x52634810fb2e1470ULL
+
+static void mono_frame(uint8_t *f, int k)
+{
+    for (size_t i = 0; i < STRIDE * H; i++)
+        f[i] = (uint8_t) (i * 37 + (i >> 5) + (k > 0 && i / STRIDE > (size_t) k * 20 && i / STRIDE < (size_t) k * 20 + 9 ? k : 0));
+}
+
+/* SWRESET, init, a full frame, then eleven more: the partials and the full one after them. `tri` sends each
+ * through epd_ssd1683_frame_tri() with a colour plane that holds no colour. */
+static uint64_t mono_stream(bool tri)
+{
+    static uint8_t cur[STRIDE * H], prev[STRIDE * H], none[STRIDE * H];
+    epd_ssd1683_t e = {.send = hash_capture, .width = W, .height = H};
+    stream_hash = 0;
+    epd_ssd1683_swreset(&e);
+    epd_ssd1683_init(&e);
+    for (int k = 0; k < 12; k++) {
+        mono_frame(cur, k);
+        bool coloured;
+        if (tri)
+            epd_ssd1683_frame_tri(&e, cur, none, k ? prev : NULL, &coloured);
+        else
+            epd_ssd1683_frame(&e, cur, k ? prev : NULL);
+        memcpy(prev, cur, sizeof prev);
+    }
+    return stream_hash;
+}
+
+static void check_variant(void)
+{
+    expect(epd_variant_parse("", true) == EPDV_REPORT && epd_variant_parse(NULL, false) == EPDV_REPORT, "no argument reads the state");
+    expect(epd_variant_parse("tricolour", true) == EPDV_TRI && epd_variant_parse("PROVEN", true) == EPDV_PROVEN, "both values on a declaring board");
+    expect(epd_variant_parse("tricolour", false) == EPDV_UNDECLARED, "tricolour refused where the board file declares none");
+    expect(epd_variant_parse("proven", false) == EPDV_PROVEN, "proven is always allowed: it is the rollback");
+    expect(epd_variant_parse("tricolor", true) == EPDV_UNKNOWN && epd_variant_parse("bwr", true) == EPDV_UNKNOWN, "anything else refused");
+    int s = 0;
+    for (int i = 0; i < EPD_VARIANT_STRIKES - 1; i++)
+        s = epd_variant_strike(s, false);
+    expect(s == EPD_VARIANT_STRIKES - 1 && epd_variant_strike(s, true) == 0, "strikes count stuck refreshes, a completed one clears them");
+    expect(epd_variant_strike(s, false) >= EPD_VARIANT_STRIKES, "the last strike reaches the fallback");
+}
+
+static void check_colour_stream(void)
+{
+    check_variant();
+    uint64_t plain = mono_stream(false), tri = mono_stream(true);
+    printf("      mono stream hash %016llx\n", (unsigned long long) plain);
+    expect(plain == GOLDEN_MONO_STREAM, "the black/white stream equals gh/main's: init, full, ten partials, full");
+    expect(tri == GOLDEN_MONO_STREAM, "a tri-colour board's frame with no colour sends that same stream");
+    static uint8_t b[STRIDE * H], c[STRIDE * H];
+    memset(b, 0xff, sizeof b);
+    c[7] = 0x10;
+    epd_ssd1683_t e = {.send = capture, .width = W, .height = H, .partials = 3};
+    logged = 0;
+    bool coloured;
+    expect(epd_ssd1683_frame_tri(&e, b, c, b, &coloured) && coloured, "a frame with a colour bit is a full colour frame");
+    int k = find(0x24, 0), r = find(0x26, 0);
+    expect(k >= 0 && r > k && log_[k].px == b && log_[r].px == c && log_[r].n == STRIDE * H, "0x24 black/white, then 0x26 colour");
+    expect(has(0x21, 2, (const uint8_t[]) {0x00, 0x00}) && has(0x22, 1, (const uint8_t[]) {0xf7}) && log_[logged - 1].cmd == 0x20,
+           "both RAMs read, a full refresh, the update command last");
+    expect(!has(0x3c, 1, NULL) && e.partials == -1, "no init command, and the next frame is full");
+}
+
 int main(void)
 {
     lv_init();
@@ -397,6 +549,8 @@ int main(void)
     check_stream(wire);
     check_reductions(d, scr);
     check_uc8179();
+    check_colour_stream();
+    check_colour();
     free(buf);
     printf("%s\n", failures ? "FAIL" : "ok    test_epd_frame");
     return failures != 0;

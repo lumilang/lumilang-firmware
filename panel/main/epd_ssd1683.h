@@ -1,4 +1,4 @@
-/* @req HW-23. SSD1683 black/white e-paper (HINK-E042A87, 400x300 on nm-epd-420): the command stream, portable so
+/* @req HW-23 @req HW-46. SSD1683 black/white e-paper (HINK-E042A87, 400x300 on nm-epd-420): the command stream, portable so
  * panel/test/test_epd_frame.c checks it on the host; epd_panel.c sends it over esp_lcd and waits on BUSY.
  * Commands and bit fields: Solomon Systech SSD1683 datasheet, command table. The shared SSD168x subset (0x12, 0x11,
  * 0x3C=0x01, 0x18=0x80, 0x44/0x45/0x4E/0x4F, 0x24/0x26, 0x10) matches Espressif's esp_lcd_ssd1681 (Apache-2.0).
@@ -96,6 +96,37 @@ static inline bool epd_ssd1683_frame(epd_ssd1683_t *e, const uint8_t *frame, con
     }
     epd_cmd(e, 0x20, NULL, 0);
     return full;
+}
+
+/* UNCONFIRMED on glass (HW-46). A tri-colour module's frame with colour in it: black plane to RAM 0x24, colour plane
+ * to RAM 0x26 (1 = coloured, per GxEPD2's GDEY042Z98), both RAMs read, full refresh. Init, border and the
+ * black/white commands are the proven ones; this only adds the 0x21 option and a plane. The glass then holds an
+ * image RAM 0x26 does not describe, so the next frame is full. Ends with the update command. */
+static inline void epd_ssd1683_frame_colour(epd_ssd1683_t *e, const uint8_t *black, const uint8_t *colour)
+{
+    epd_ssd1683_window(e);
+    epd_ssd1683_ram(e, 0x24, black);
+    epd_ssd1683_ram(e, 0x26, colour);
+    epd_cmd(e, 0x21, (const uint8_t[]) {0x00, 0x00}, 2);
+    epd_cmd(e, 0x22, (const uint8_t[]) {EPD_UPD_FULL}, 1);
+    epd_cmd(e, 0x20, NULL, 0);
+    e->partials = -1;
+}
+
+/* A tri-colour board's frame: no colour pixel in `colour` means exactly epd_ssd1683_frame(), command for command.
+ * Returns true for a full refresh; `*coloured` says the colour path went out. */
+static inline bool epd_ssd1683_frame_tri(epd_ssd1683_t *e, const uint8_t *black, const uint8_t *colour,
+                                         const uint8_t *shown, bool *coloured)
+{
+    size_t n = (size_t) e->width / 8 * (size_t) e->height;
+    size_t i = 0;
+    while (i < n && !colour[i])
+        i++;
+    *coloured = i < n;
+    if (!*coloured)
+        return epd_ssd1683_frame(e, black, shown);
+    epd_ssd1683_frame_colour(e, black, colour);
+    return true;
 }
 
 /* A partial refresh leaves the analog supply on; this turns it off. BUSY falls when done. */

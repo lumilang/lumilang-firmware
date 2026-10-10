@@ -1,4 +1,4 @@
-/* @req HW-23. An SSD1683 or UC8179 e-paper as an esp_lcd panel: epd_ssd1683.h's or epd_uc8179.h's command stream
+/* @req HW-23 @req HW-46. An SSD1683 or UC8179 e-paper as an esp_lcd panel: epd_ssd1683.h's or epd_uc8179.h's command stream
  * over the SPI io, the refresh's end read off BUSY by a 20 ms poll (no edge interrupt to latch stale), capped if
  * BUSY never clears. SSD1683 holds BUSY high while working, UC8179 holds BUSY_N low. */
 #include "epd_panel.h"
@@ -22,8 +22,10 @@
 
 static const char *TAG = "epd";
 
-/* SSD1683 settles a full refresh in ~1-4 s, GDEY075T7 in ~3.5 s at 25 C (its spec); past this BUSY is stuck. */
+/* SSD1683 settles a full refresh in ~1-4 s, GDEY075T7 in ~3.5 s at 25 C (its spec), a tri-colour 4.2" in ~25 s;
+ * past the cap BUSY is stuck. */
 #define EPD_BUSY_CAP_MS 10000
+#define EPD_BUSY_CAP_COLOUR_MS 35000
 #define EPD_CHUNK 1024
 #define EPD_POLL_MS 20
 
@@ -32,6 +34,9 @@ typedef struct {
     esp_lcd_panel_io_handle_t io;
     int rst, busy;
     int busy_level;   /* the BUSY level that means working */
+    int cap_ms;       /* EPD_BUSY_CAP_MS, or the tri-colour one while a frame with colour is out */
+    int outcome;      /* epd_panel_colour_outcome() */
+    bool colour;      /* an SSD1683 tri-colour board (HW-46, unconfirmed on glass) */
     bool uc;          /* UC8179, else SSD1683 */
     bool resting;     /* UC8179: a refresh is out, POF follows it */
     epd_ssd1683_t seq;
@@ -44,6 +49,14 @@ typedef struct {
     epd_done_cb_t done;
     void *done_ctx;
 } epd_t;
+
+int epd_panel_colour_outcome(esp_lcd_panel_handle_t panel)
+{
+    epd_t *e = __containerof(panel, epd_t, base);
+    int o = e->outcome;
+    e->outcome = 0;
+    return o;
+}
 
 static void wait_idle(epd_t *e);
 
@@ -87,7 +100,8 @@ static void poll_busy(void *arg)
         return;
     }
     if (busy) {
-        ESP_LOGW(TAG, "BUSY still set %d ms after a refresh - handing the frame back anyway", EPD_BUSY_CAP_MS);
+        ESP_LOGW(TAG, "BUSY still set %d ms after a refresh - handing the frame back anyway", e->cap_ms);
+        e->outcome = e->outcome ? -1 : 0;
     }
     e->polls = 0;
     esp_timer_stop(e->poll);
@@ -102,7 +116,7 @@ static void poll_busy(void *arg)
 
 static void wait_idle(epd_t *e)
 {
-    for (int ms = 0; is_busy(e) && ms < EPD_BUSY_CAP_MS; ms += 5) {
+    for (int ms = 0; is_busy(e) && ms < e->cap_ms; ms += 5) {
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 }
@@ -136,6 +150,24 @@ static esp_err_t epd_init(esp_lcd_panel_t *p)
     return ESP_OK;
 }
 
+/* The frame to the controller. */
+static void send_frame(epd_t *e, const void *px, int w, int h, bool *full)
+{
+    if (PANEL_EPD_COLOUR && e->colour) {   /* black plane, then colour plane */
+        bool coloured;
+        *full = epd_ssd1683_frame_tri(&e->seq, px, (const uint8_t *) px + (size_t) w / 8 * h, e->shown, &coloured);
+        e->cap_ms = coloured ? EPD_BUSY_CAP_COLOUR_MS : EPD_BUSY_CAP_MS;
+        e->outcome = coloured ? 1 : 0;
+    } else if (e->uc) {
+        e->resting = epd_uc8179_frame(&e->ucs, px, e->shown, full);
+    } else {
+        *full = epd_ssd1683_frame(&e->seq, px, e->shown);
+    }
+    if (e->shown) {
+        memcpy(e->shown, px, (size_t) w / 8 * h);
+    }
+}
+
 static esp_err_t epd_draw(esp_lcd_panel_t *p, int x0, int y0, int x1, int y1, const void *px)
 {
     epd_t *e = __containerof(p, epd_t, base);
@@ -152,17 +184,10 @@ static esp_err_t epd_draw(esp_lcd_panel_t *p, int x0, int y0, int x1, int y1, co
         epd_init(p);
     }
     wait_idle(e);
-    bool full;
-    if (e->uc) {
-        e->resting = epd_uc8179_frame(&e->ucs, px, e->shown, &full);
-    } else {
-        full = epd_ssd1683_frame(&e->seq, px, e->shown);
-    }
-    if (e->shown) {
-        memcpy(e->shown, px, (size_t) w / 8 * h);
-    }
+    bool full = true;
+    send_frame(e, px, w, h, &full);
     ESP_LOGD(TAG, "%s refresh", e->uc && !e->resting ? "no" : full ? "full" : "partial");
-    e->polls = EPD_BUSY_CAP_MS / EPD_POLL_MS;
+    e->polls = e->cap_ms / EPD_POLL_MS;
     esp_timer_stop(e->poll);
     return esp_timer_start_periodic(e->poll, EPD_POLL_MS * 1000);
 }
@@ -218,6 +243,7 @@ static esp_err_t epd_del(esp_lcd_panel_t *p)
 esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *cfg, esp_lcd_panel_handle_t *out)
 {
     ESP_RETURN_ON_FALSE(cfg->busy >= 0 && cfg->width % 8 == 0, ESP_ERR_INVALID_ARG, TAG, "needs BUSY and width/8");
+    ESP_RETURN_ON_FALSE(!(cfg->colour && cfg->controller == EPD_UC8179), ESP_ERR_NOT_SUPPORTED, TAG, "tri-colour is SSD1683 only");
     epd_t *e = calloc(1, sizeof(*e));
     ESP_RETURN_ON_FALSE(e, ESP_ERR_NO_MEM, TAG, "no memory");
     e->io = io;
@@ -225,6 +251,8 @@ esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *
     e->busy = cfg->busy;
     e->uc = cfg->controller == EPD_UC8179;
     e->busy_level = e->uc ? 0 : 1;
+    e->cap_ms = EPD_BUSY_CAP_MS;
+    e->colour = PANEL_EPD_COLOUR && cfg->colour;
     e->seq = (epd_ssd1683_t) {.send = epd_send, .ctx = e, .width = cfg->width, .height = cfg->height, .partials = -1};
     e->ucs = (epd_uc8179_t) {.send = epd_send, .ctx = e, .width = cfg->width, .height = cfg->height, .partials = -1};
     e->bounce = heap_caps_malloc(EPD_CHUNK, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);

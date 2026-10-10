@@ -877,6 +877,13 @@ bool ctrl_health(char *out, size_t n)
         health_append(out, n, &at, ",\"ident\":\"%s\"", cap_ident_state_name());
     }
 
+    char opt[8];
+    bool next = panel_epd_tri(opt, sizeof opt);
+    if (opt[0]) {   /* @req HW-46: the driver that runs, and the one chosen for the next boot */
+        health_append(out, n, &at, ",\"epd\":\"%s\",\"epd_next\":\"%s\"", panel_display_epd_palette() ? "tricolour-unconfirmed" : "proven",
+                      next ? "tricolour" : "proven");
+    }
+
     /* fg: the id of the app in front, appended by the rule above. @req DEV-18 */
     const plug_entry_t *fg = plug_active();
     health_append(out, n, &at, ",\"fg\":\"%s\"", fg ? fg->id : "");
@@ -997,7 +1004,7 @@ bool ctrl_display(char *out, size_t n)
                  (int) lv_display_get_vertical_resolution(d),
                  lumilang_dpi(), lumilang_shape(),
                  in ? "true" : "false",
-                 color_name(lv_display_get_color_format(d)),
+                 panel_display_epd_palette() ?: color_name(lv_display_get_color_format(d)),   /* HW-46: a palette's ink set */
                  classes[0] ? ",\"classes\":\"" : "", classes, classes[0] ? "\"" : "") < n;
 }
 
@@ -1604,6 +1611,51 @@ static void restart_verb(const char *args)
     esp_restart();
 }
 
+/* @req HW-46. EPDVARIANT [proven|tricolour]: the door's `setup epd=` key and checks, reachable over the broker like FOLLOW
+ * because the web flasher's serial line is not; undo with `EPDVARIANT proven` and RESTART. */
+static void epd_variant_verb(const char *arg)
+{
+    char opt[8];
+    while (*arg == ' ') {
+        arg++;
+    }
+    esp_err_t err = *arg ? panel_epd_set(arg) : ESP_OK;
+    if (err != ESP_OK) {
+        reply("@@ERR EPDVARIANT %s\n", err == ESP_ERR_NOT_SUPPORTED ? "this board's file declares no tri-colour variant"
+                                       : err == ESP_ERR_INVALID_ARG ? "takes proven or tricolour" : "could not be stored");
+        return;
+    }
+    bool next = panel_epd_tri(opt, sizeof opt);
+    reply("@@EPDVARIANT {\"running\":\"%s\",\"next\":\"%s\",\"declared\":\"%s\"}\n",
+          panel_display_epd_palette() ? "tricolour" : "proven", next ? "tricolour" : "proven", opt);
+}
+
+/* The hold on the OTA watch, moved at runtime. @req OTA-5. Here rather than in panel_setup.c's console, because this is
+ * the one parser every way in shares and a hold that could only be released over a cable is a hold on a panel on a
+ * wall. `dev` is the fact the default was read from, so a reader can tell a hand build holding by rule from a CI image
+ * held by hand. */
+static void follow_verb(const char *arg)
+{
+    while (*arg == ' ') {
+        arg++;
+    }
+    bool answer = true;
+    if (!strcasecmp(arg, "HOLD")) {
+        panel_ota_hold(true);
+    } else if (!strcasecmp(arg, "RELEASE")) {
+        panel_ota_hold(false);
+    } else if (*arg) {
+        answer = false;
+        reply("@@ERR FOLLOW takes HOLD, RELEASE or nothing: %s\n", arg);
+    }
+    if (answer) {
+        const char *v = panel_ota_running_version();
+        reply("@@FOLLOW {\"version\":\"%s\",\"held\":%s,\"dev\":%s}\n",
+              v, panel_ota_held() ? "true" : "false",
+              store_url_dev_build(v) ? "true" : "false");
+    }
+}
+
 /* Queue a stroke for the LVGL task to play. A refusal is always printed: a
  * stroke lost without a word looks like a button that does not work. */
 static void inject(stroke_kind_t k, int x, int y, int x1, int y1, int ms, int hold)
@@ -1711,33 +1763,9 @@ static void handle_line(char *line)
         esp_log_level_set("*", l);
         reply("@@DEBUG {\"level\":\"%s\"}\n", lvl);
     } else if (strncmp(line, "FOLLOW", 6) == 0) {
-        /* The hold on the OTA watch, moved at runtime. @req OTA-5
-         *
-         * Here rather than in panel_setup.c's console, because this is the
-         * one parser every way in shares - the bench UART, a broker
-         * transport, the emulator - and a hold that could only be released
-         * over a cable is a hold on a panel on a wall. `dev` is the fact the
-         * default was read from, reported beside the state so a reader can
-         * tell a hand build holding by rule from a CI image held by hand. */
-        const char *arg = line + 6;
-        while (*arg == ' ') {
-            arg++;
-        }
-        bool answer = true;
-        if (!strcasecmp(arg, "HOLD")) {
-            panel_ota_hold(true);
-        } else if (!strcasecmp(arg, "RELEASE")) {
-            panel_ota_hold(false);
-        } else if (*arg) {
-            answer = false;
-            reply("@@ERR FOLLOW takes HOLD, RELEASE or nothing: %s\n", arg);
-        }
-        if (answer) {
-            const char *v = panel_ota_running_version();
-            reply("@@FOLLOW {\"version\":\"%s\",\"held\":%s,\"dev\":%s}\n",
-                  v, panel_ota_held() ? "true" : "false",
-                  store_url_dev_build(v) ? "true" : "false");
-        }
+        follow_verb(line + 6);
+    } else if (strncmp(line, "EPDVARIANT", 10) == 0 && (line[10] == '\0' || line[10] == ' ')) {
+        epd_variant_verb(line + 10);
     } else if (strncmp(line, "RESTART", 7) == 0
                && (line[7] == '\0' || line[7] == ' ')) {
         /* The whole word, not a prefix: every other verb here is matched by

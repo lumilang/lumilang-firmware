@@ -17,9 +17,11 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import boardgen  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-import boardgen  # noqa: E402
 import boardnvs  # noqa: E402
 HDR = ROOT / "probe" / "main" / "board_profiles.h"
 
@@ -700,12 +702,52 @@ def check_init_bus(b):
               f"{b['id']}: an ST7701 board needs panel.pins.init_spi {{cs, sck, mosi}}")
 
 
+# @req HW-46. A colour e-paper names its inks; only an SSD1683 has the colour plane driver; a colour mode that is
+# the board's default must be confirmed, and every declared variant says whether it is.
+def color_mode_problem(b):
+    p = b.get("panel") or {}
+    mode = p.get("color_mode", "bw")
+    variants = p.get("color_variants") or {}
+    if mode not in boardgen.COLOR_MODES:
+        return f"{b['id']}: color_mode {mode!r} is not one of {boardgen.COLOR_MODES}"
+    for m, v in variants.items():
+        if m not in boardgen.COLOR_MODES or m == "bw":
+            return f"{b['id']}: color_variants names {m!r}, not bwr or bwy"
+        if (v or {}).get("status") not in boardgen.VARIANT_STATUS:
+            return f"{b['id']}: color variant {m} needs status {boardgen.VARIANT_STATUS}"
+    if (mode != "bw" or variants) and p.get("controller") != "SSD1683":
+        return f"{b['id']}: a colour mode needs controller SSD1683, the only colour driver"
+    if mode != "bw" and (variants.get(mode) or {}).get("status") != "confirmed":
+        return f"{b['id']}: default color_mode {mode} is not confirmed on glass; declare it under color_variants instead"
+    return None
+
+
+def check_color_modes():
+    for b in live_boards():
+        problem = color_mode_problem(b)
+        check(problem is None, problem)
+        for m, v in ((b.get("panel") or {}).get("color_variants") or {}).items():
+            print(f"colour variant: {b['id']} {m} is {v.get('status')}")
+    ok = {"id": "t", "panel": {"controller": "SSD1683", "color_variants": {"bwy": {"status": "unconfirmed"}}}}
+    check(color_mode_problem(ok) is None, "a declared unconfirmed bwy variant is refused")
+    for bad, why in (
+        ({"controller": "UC8179", "color_variants": {"bwr": {"status": "unconfirmed"}}}, "a UC8179 colour variant"),
+        ({"controller": "SSD1683", "color_mode": "tri_color"}, "an unknown color_mode"),
+        ({"controller": "SSD1683", "color_mode": "bwr"}, "an unconfirmed colour default"),
+        ({"controller": "SSD1683", "color_variants": {"bwr": {}}}, "a variant with no status"),
+    ):
+        check(color_mode_problem({"id": "t", "panel": bad}), f"{why} is accepted: the check cannot fail")
+    check(boardgen.variant_of(ok["panel"]) == "bwy", "a declared variant is not handed to the firmware")
+    check(boardgen.controller_of(ok["panel"]) == "SSD1683", "a bw board's controller string changed")
+
+
 def check_board_buses(text, rows):
     check_touch_scanned()
     check_sensors_and_peripherals()
     check_i2c_boards()
     check_answer_keys(text, rows)
     check_rgb_nvs()
+    check_color_modes()
     for b in live_boards():
         check_init_bus(b)
 

@@ -281,7 +281,7 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 /* ---- the setup line: one table entry per field -------------------------- */
 
-typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB } field_kind_t;
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD } field_kind_t;
 
 typedef struct {
     const char *key;
@@ -307,6 +307,8 @@ static const setup_field_t FIELDS[] = {
     FLD("tcs", F_INT, touch_cs, 1), FLD("tmiso", F_INT, touch_miso, 1),   /* @req HW-40: SPI touch */
     FLD("wmm", F_INT, width_mm, 1), FLD("hmm", F_INT, height_mm, 1),   /* @req HW-11 */
     FLD("dmm", F_INT, diagonal_mm, 1), FLD("shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
+    FLD("epd", F_EPD, epd, sizeof(((panel_config_t *) 0)->epd)),   /* @req HW-46: proven | tricolour */
+    STR("epdopt", epd_opt),              /* the tri-colour mode the board file declares: bwr | bwy */
     FLD("rgb", F_RGB, rgb, 8),           /* pclk_hz,hpw,hbp,hfp,vpw,vbp,vfp,flags */
     FLD("rgbrst", F_BOOL, rgb.restart_vsync, 1), FLD("bb", F_INT, rgb.bb_lines, 1),   /* @req HW-31: RGB DMA guards */
     FLD("gap", F_LIST, gap_x, 2),        /* @req HW-4: gap_x, gap_y are adjacent; absent is 0 */
@@ -361,13 +363,20 @@ static bool bus_of(const char *v, panel_bus_t *bus)
     return *bus != PANEL_BUS_I80 || !strcmp(v, "i80");
 }
 
+/* v is one of the two words of its field: the first pair when `first`, else the second. */
+static bool one_of(bool first, const char *v, const char *a, const char *b, const char *c, const char *d)
+{
+    return first ? !strcmp(v, a) || !strcmp(v, b) : !strcmp(v, c) || !strcmp(v, d);
+}
+
 /* Writes one value into c; how many list items it held (1 for a scalar), 0 when this key does not take it. */
 static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
 {
     void *at = (char *) c + f->off;
     switch (f->kind) {
+    case F_EPD:
     case F_SHAPE:
-        if (strcmp(v, "rect") != 0 && strcmp(v, "round") != 0) {
+        if (!one_of(f->kind == F_SHAPE, v, "rect", "round", "proven", "tricolour")) {
             return 0;
         }
         /* fall through */
@@ -469,6 +478,11 @@ static bool config_refused(const panel_config_t *c, int nsig)
              "next boot would refuse it for the fallback. Give w and h above 0 and sig= with "
              "at least need pins, the first wired.\"}",
              c->width, c->height, c->sig[0], nsig, need_sig);
+        return true;
+    }
+    if (!strcmp(c->epd, "tricolour") && strcmp(c->epd_opt, "bwr") && strcmp(c->epd_opt, "bwy")) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"epd=tricolour on a board that declares no variant\","
+             "\"note\":\"the board file's epdopt=bwr or bwy comes first.\"}");
         return true;
     }
     if (c->bus != PANEL_BUS_SPI && c->data_width <= 0) {

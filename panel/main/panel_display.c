@@ -445,10 +445,19 @@ static bool flush_done(esp_lcd_panel_io_handle_t io,
     return false;
 }
 
+#if PANEL_EPD_COLOUR
+static bool s_variant_chosen;   /* the tri-colour driver runs because EPDVARIANT chose it */
+#endif
 /* @req HW-23. The e-paper's completion: draw_bitmap() returns once the frame is sent, seconds before BUSY
  * says the refresh settled (epd_panel.c). esp_timer task context. */
 static void epd_refresh_done(void *user_data)
 {
+#if PANEL_EPD_COLOUR
+    int o = s_variant_chosen ? epd_panel_colour_outcome(s_panel) : 0;   /* one NVS write, only after a colour frame */
+    if (o) {
+        panel_epd_strike(o > 0);
+    }
+#endif
     s_flushes++;
     flush_back((lv_display_t *) user_data);
 }
@@ -466,6 +475,18 @@ static bool controller_is_epd(const panel_config_t *c)
 bool panel_display_is_epd(void)
 {
     return s_is_epd;
+}
+
+/* @req HW-46. "SSD1683:bwy" in the controller string (a board file's `color_mode`, via boardnvs and boardgen). */
+#if PANEL_EPD_COLOUR
+static epd_ink_t s_ink;
+#else
+#define s_ink EPD_INK_BW
+#endif
+
+const char *panel_display_epd_palette(void)
+{
+    return s_ink == EPD_INK_RED ? "bwr" : s_ink == EPD_INK_YELLOW ? "bwy" : NULL;
 }
 
 /* What the draw-buffer and RGB setup below settled on. @req DEV-28 */
@@ -560,7 +581,8 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     flush_whole(d, a, px);
 }
 
-static uint8_t *s_epd_packed;   /* the 1 bpp frame epd_frame_pack() fills, in PSRAM after LVGL's L8 buffer */
+static uint8_t *s_epd_packed;   /* the 1 bpp frame epd_frame_pack() fills, in PSRAM after LVGL's L8 buffer;
+                                 * tri-colour: the black plane then the colour plane after LVGL's RGB565 buffer */
 
 /* @req HW-23. The EPD flush path, not the LCD one above: cut_fits()/DMA-chunk
  * math exists for an i80/PSRAM alignment problem (HW-15) this SPI,
@@ -571,7 +593,16 @@ static uint8_t *s_epd_packed;   /* the 1 bpp frame epd_frame_pack() fills, in PS
 static void flush_epd(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     lat_flush_begin(d);   /* @req UI-90 */
-    uint32_t grey = epd_frame_pack(px, lv_area_get_width(a), lv_area_get_height(a), s_epd_packed);
+    int w = lv_area_get_width(a), h = lv_area_get_height(a);
+    if (s_ink != EPD_INK_BW) {   /* @req UI-102 */
+        uint32_t other = epd_frame_pack_colour(px, w, h, s_ink, s_epd_packed, s_epd_packed + epd_frame_packed_bytes(w, h));
+        if (other) {
+            ESP_LOGW(TAG, "epd: %u pixels not in the palette, packed as black or white", (unsigned) other);
+        }
+        flush_whole(d, a, s_epd_packed);
+        return;
+    }
+    uint32_t grey = epd_frame_pack(px, w, h, s_epd_packed);
     if (grey) {   /* @req UI-96 */
         ESP_LOGW(TAG, "epd: %u pixels neither black nor white, packed at %d", (unsigned) grey, EPD_FRAME_MID);
     }
@@ -1227,9 +1258,18 @@ static void start_panel_driver(const panel_config_t *c,
 {
     s_is_epd = controller_is_epd(c);
     if (s_is_epd) {
+#if PANEL_EPD_COLOUR
+        const char *mode = strstr(c->controller, ":bw");   /* a confirmed default */
+        s_variant_chosen = !mode && !strcmp(c->epd, "tricolour") && c->epd_opt[0];
+        mode = mode ? mode + 1 : s_variant_chosen ? c->epd_opt : "";
+        s_ink = !strcmp(mode, "bwr") ? EPD_INK_RED : !strcmp(mode, "bwy") ? EPD_INK_YELLOW : EPD_INK_BW;
+        if (s_ink != EPD_INK_BW) {
+            ESP_LOGW(TAG, "tri-colour driver: unconfirmed on glass (%s); setup epd=proven returns to black and white", mode);
+        }
+#endif
         epd_panel_config_t epd = {.controller = strstr(c->controller, "UC8179") ? EPD_UC8179 : EPD_SSD1683,
                                   .rst = c->sig[5], .busy = c->sig[panel_busy_slot(c->bus)],
-                                  .width = c->width, .height = c->height};
+                                  .width = c->width, .height = c->height, .colour = s_ink != EPD_INK_BW};
         ESP_ERROR_CHECK(epd_panel_new(io, &epd, &s_panel));
     } else {
         esp_lcd_panel_dev_config_t dev = {
@@ -1456,15 +1496,20 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
         /* @req HW-23 @req UI-96. No i80 alignment to keep (HW-15). In PSRAM: the
          * whole-frame L8 buffer LVGL draws in FULL mode, and the 1 bpp frame
          * epd_panel.c bounces to the wire 1 KB at a time. */
-        size_t buf_bytes = epd_frame_bytes(c->width, c->height);
-        size_t packed = epd_frame_packed_bytes(c->width, c->height);
+        size_t buf_bytes = s_ink != EPD_INK_BW ? epd_frame_bytes_colour(c->width, c->height)
+                                               : epd_frame_bytes(c->width, c->height);
+        size_t packed = epd_frame_packed_bytes(c->width, c->height) * (s_ink != EPD_INK_BW ? 2 : 1);
         b1 = heap_caps_aligned_alloc(4, buf_bytes + packed, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (!b1) {
             ESP_LOGE(TAG, "no PSRAM for the epaper frames (%u bytes)", (unsigned) (buf_bytes + packed));
             return ESP_ERR_NO_MEM;
         }
         s_epd_packed = (uint8_t *) b1 + buf_bytes;
-        epd_frame_attach(s_lv_disp, b1, buf_bytes);
+        if (s_ink != EPD_INK_BW) {
+            epd_frame_attach_colour(s_lv_disp, b1, buf_bytes);
+        } else {
+            epd_frame_attach(s_lv_disp, b1, buf_bytes);
+        }
         s_desc = (panel_display_desc_t) {.buf = "full", .buf_mem = "psram", .bufs = 1};
     } else {
         esp_err_t lerr = alloc_lcd_buffers(c, span, &b1, &b2);

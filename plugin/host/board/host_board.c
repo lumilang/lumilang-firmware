@@ -333,6 +333,12 @@ bool panel_display_is_epd(void)
     return s_epd;
 }
 
+const char *panel_display_epd_palette(void)
+{
+    return NULL;   /* the host board is black and white; host_render.c draws a colour one */
+}
+
+
 /* @req DEV-28 */
 void panel_display_describe(panel_display_desc_t *out)
 {

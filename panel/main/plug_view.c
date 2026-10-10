@@ -166,11 +166,12 @@ static struct { bool have; uint32_t seed; lumilang_mode_t mode; } s_own;
 /* E-paper is white paper and black ink: no dark, stored or served. @req UI-97 */
 static bool s_paper;
 
-void lumilang_theme_for_paper(void)
+void lumilang_theme_for_paper(const char *palette)
 {
     const lumilang_theme_cfg_t *tc = lumilang_theme_cfg();
     s_paper = true;
-    lumilang_theme_set(tc->direction, tc->seed, LUMILANG_MODE_LIGHT, LUMILANG_DISPLAY_MONO, tc->palette);
+    lumilang_theme_set(tc->direction, tc->seed, LUMILANG_MODE_LIGHT, palette ? LUMILANG_DISPLAY_PALETTE : LUMILANG_DISPLAY_MONO,
+                    palette ? palette : tc->palette);
 }
 
 bool lumilang_theme_view(plug_doc_t *msg, char *report, size_t cap)

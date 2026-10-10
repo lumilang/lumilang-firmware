@@ -173,8 +173,8 @@
    128
   ],
   "panel/main/ctrl_channel.c::handle_line": [
-   46,
-   159
+   42,
+   135
   ],
   "panel/main/ctrl_channel.c::heaptrace_verb": [
    17,
@@ -448,16 +448,12 @@
    195,
    1254
   ],
-  "probe/main/discover_backlight.inc::find_backlight": [
-   24,
-   103
-  ],
   "probe/main/discover_backlight.inc::probe_backlight_note_driven": [
    18,
    22
   ],
   "probe/main/discover_backlight.inc::probe_backlight_retry": [
-   22,
+   20,
    100
   ],
   "probe/main/discover_rgb.inc::ctl_ask": [
@@ -466,7 +462,7 @@
   ],
   "probe/main/discover_rgb.inc::try_rgb": [
    64,
-   515
+   514
   ],
   "probe/main/display.c::ask_what_colour": [
    21,
@@ -474,7 +470,7 @@
   ],
   "probe/main/display.c::probe_panel_up": [
    25,
-   185
+   172
   ],
   "probe/main/display.c::probe_touch_test": [
    23,
@@ -493,8 +489,8 @@
    86
   ],
   "probe/main/flow.c::probe_flow_run": [
-   21,
-   156
+   17,
+   125
   ],
   "probe/main/logic.c::pl_map_drivable": [
    18,
@@ -545,11 +541,11 @@
    88
   ],
   "probe/main/refine.c::probe_refine": [
-   33,
-   155
+   28,
+   141
   ],
   "probe/main/refine.c::probe_rescue_white": [
-   34,
+   33,
    159
   ],
   "probe/test/host/backtest.c::glass_summary": [
@@ -606,7 +602,7 @@
   ],
   "probe/test/host/simop.c::honest": [
    119,
-   146
+   145
   ],
   "probe/test/host/simop.c::sim_op_ask": [
    32,
@@ -841,6 +837,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 14009,
+ "measured": 14081,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

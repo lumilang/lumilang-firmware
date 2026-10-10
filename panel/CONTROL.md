@@ -29,6 +29,7 @@ owns it, not its wire format.
 | `PLUGRM <id>` | remove a plugin PluginFS holds (`PLG-12`) |
 | `DEBUG <level>` | set the log level (`none`/`info`/`debug`/`verbose`) |
 | `FOLLOW [HOLD\|RELEASE]` | report or change whether this image holds itself off the OTA manifest (`OTA-5`) |
+| `EPDVARIANT [proven\|tricolour]` | read or set the e-paper driver variant the next boot runs: the `epd` key `setup epd=` writes, same checks; refused on a board that declares no `epdopt` (`HW-46`, tri-colour unconfirmed on glass). Undo with `EPDVARIANT proven` then `RESTART` |
 | `RESTART` | reboot; the whole word only, never a prefix |
 | `INFO`/`HEALTH`/`MEM` | device identity, heap/LVGL-pool health, and an `lv_mem_monitor()` dump (`DEV-12`) |
 | `HEAPTASKS` | per-task heap usage (`CONFIG_HEAP_TASK_TRACKING` builds only) |

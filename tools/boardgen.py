@@ -68,6 +68,23 @@ def c_str(v):
     return '"%s"' % str(v).replace('\\', '\\\\').replace('"', '\\"')
 
 
+COLOR_MODES = ("bw", "bwr", "bwy")   # panel.color_mode: the e-paper's inks; bw states nothing extra
+
+
+VARIANT_STATUS = ("unconfirmed", "confirmed")   # panel.color_variants.<mode>.status
+
+
+def variant_of(panel):
+    """The tri-colour mode a board file declares beside its proven one, or "": the NVS key `epdopt`. @req HW-46"""
+    return next(iter(panel.get("color_variants") or {}), "")
+
+
+def controller_of(panel):
+    """The controller string the panel firmware reads: a confirmed colour e-paper adds its inks, `SSD1683:bwy`. @req HW-46"""
+    mode = panel.get("color_mode", "bw")
+    return panel.get("controller", "unknown") + ("" if mode == "bw" else ":" + mode)
+
+
 def candidate_row(cid, aliases, controller, bus, w, h, sig, data, dw,
                   init, rot):
     """One PROBE_CANDIDATES row. Both callers build the same struct from
@@ -408,7 +425,7 @@ def main():
             "id": b["id"],
             "name": b.get("name", b["id"]),
             "bus": bus,
-            "controller": panel.get("controller", "unknown"), "unverified": bool(panel.get("unverified")),
+            "controller": controller_of(panel), "unverified": bool(panel.get("unverified")),
             "w": panel.get("width", 0),
             "h": panel.get("height", 0),
             "sig": sig,

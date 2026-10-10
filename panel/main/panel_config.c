@@ -15,6 +15,7 @@
 #include <math.h>
 
 #include "panel.h"
+#include "epd_variant.h"
 
 /* Mid-range for the rectangular boards here (167, 165, 133). Stated as a
  * constant so the number that gets used when nothing is known is one
@@ -154,6 +155,22 @@ static bool bus_scans(panel_bus_t b)
     return b == PANEL_BUS_RGB || b == PANEL_BUS_DSI;
 }
 
+/* @req HW-46. Absent on a board that declares no variant. */
+static void get_epd(nvs_handle_t h, panel_config_t *out)
+{
+    get_str(h, "epd", out->epd, sizeof(out->epd));
+    get_str(h, "epdopt", out->epd_opt, sizeof(out->epd_opt));
+}
+
+/* Only a board that declares a variant has the keys; the page's image (tools/test_page.js) writes none. */
+static void put_epd(nvs_handle_t h, const panel_config_t *c)
+{
+    if (c->epd_opt[0]) {
+        nvs_set_str(h, "epd", c->epd);
+        nvs_set_str(h, "epdopt", c->epd_opt);
+    }
+}
+
 /* @req HW-33 @req HW-42: k0..k5, the declared keys in role order; -1 for a key the board lacks. */
 static void load_keys(nvs_handle_t h, panel_config_t *out)
 {
@@ -226,6 +243,7 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     get_i32(h, "hmm", &out->height_mm, 0);
     get_i32(h, "dmm", &out->diagonal_mm, 0);
     get_str(h, "shape", out->shape, sizeof(out->shape));
+    get_epd(h, out);
     get_str(h, "tctrl", out->touch_controller, sizeof(out->touch_controller));
     get_str(h, "src", out->src, sizeof(out->src));   /* @req DEV-28 */
     load_scan_timing(h, out);
@@ -355,6 +373,7 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "dmm", c->diagonal_mm);
     nvs_set_str(h, "shape", c->shape);
     nvs_set_str(h, "tctrl", c->touch_controller);
+    put_epd(h, c);
     put_i32(h, "rpclk", c->rgb.pclk_hz);
     put_i32(h, "rhpw", c->rgb.hpw);
     put_i32(h, "rhbp", c->rgb.hbp);
@@ -561,6 +580,66 @@ esp_err_t panel_pref_nav_store(const char *mode)
     }
     nvs_close(h);
     return err;
+}
+
+/* @req HW-46. The `epd` and `epdopt` keys of panelcfg, as `setup` writes them; these touch only their own key. */
+bool panel_epd_tri(char *opt, size_t n)
+{
+    nvs_handle_t h;
+    char choice[sizeof(((panel_config_t *) 0)->epd)] = "";
+    opt[0] = '\0';
+    if (nvs_open(NS, NVS_READONLY, &h) == ESP_OK) {
+        size_t cn = sizeof(choice);
+        nvs_get_str(h, "epdopt", opt, &n);
+        nvs_get_str(h, "epd", choice, &cn);
+        nvs_close(h);
+    }
+    return opt[0] && !strcmp(choice, "tricolour");
+}
+
+static esp_err_t epd_put(const char *choice)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    nvs_set_str(h, "epd", choice);
+    nvs_set_u8(h, "epdstrike", 0);
+    err = nvs_commit(h);
+    nvs_close(h);
+    return err;
+}
+
+esp_err_t panel_epd_set(const char *choice)
+{
+    char opt[sizeof(((panel_config_t *) 0)->epd_opt)];
+    panel_epd_tri(opt, sizeof opt);
+    epdv_t v = epd_variant_parse(choice, opt[0] != '\0');
+    return v == EPDV_PROVEN || v == EPDV_TRI ? epd_put(v == EPDV_TRI ? "tricolour" : "proven")
+                                             : v == EPDV_UNDECLARED ? ESP_ERR_NOT_SUPPORTED : ESP_ERR_INVALID_ARG;
+}
+
+/* A colour refresh ended: BUSY fell (completed) or the cap ran out. The last strike falls back to the proven driver. */
+void panel_epd_strike(bool completed)
+{
+    nvs_handle_t h;
+    uint8_t old = 0;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    nvs_get_u8(h, "epdstrike", &old);
+    int now = epd_variant_strike(old, completed);
+    if (now != old) {
+        nvs_set_u8(h, "epdstrike", (uint8_t) now);
+    }
+    if (now >= EPD_VARIANT_STRIKES) {
+        nvs_set_str(h, "epd", "proven");
+        nvs_set_u8(h, "epdstrike", 0);
+        ESP_LOGW(TAG, "tri-colour driver left BUSY set %d times: back to the proven driver from the next boot", now);
+    }
+    nvs_commit(h);
+    nvs_close(h);
 }
 
 /* ------------------------------------------------------- the display timeout
