@@ -18,7 +18,6 @@ lumilang_motion.inc -> lumilang.c: ease_exec_cb
 lumilang_prop.inc -> lumilang_motion.inc: ease_track
 lumilang_prop.inc -> lumilang_motion.inc: lumip_drop
 lumilang_prop.inc -> lumilang_shapes.inc: shapes_bind_lookup
-lumilang_scope.inc -> lumilang_shapes.inc: shapes_trace
 lumilang_screen.inc -> lumilang.c: forget_document
 lumilang_trigger.inc -> lumilang_image.inc: image_icon_static
 lumilang_trigger.inc -> lumilang_image.inc: image_is_link
@@ -114,7 +113,6 @@ forward: shapes_scope_of
 forward: shapes_snap_forget
 forward: shapes_snap_release
 forward: shapes_state
-forward: shapes_trace
 forward: shapes_track
 forward: shared_pending
 forward: shared_set
