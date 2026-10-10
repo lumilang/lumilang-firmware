@@ -11,14 +11,14 @@
 
 /* The prior for this truth: its corpus entry and, for an owned board, its
  * board file. */
-static probe_candidate_t *prior(const truth_t *t)
+struct probe_candidate_s *mutant_prior(const truth_t *t)
 {
     return sim_candidate(t->prior_id ? t->prior_id : t->id);
 }
 
 static void set_data_both(const truth_t *t, const int8_t *data)
 {
-    probe_candidate_t *c = prior(t);
+    probe_candidate_t *c = mutant_prior(t);
     probe_board_t *b = sim_board(t->prior_id ? t->prior_id : t->id);
     for (int i = 0; i < 16; i++) {
         if (c) c->data[i] = data[i];
@@ -28,7 +28,7 @@ static void set_data_both(const truth_t *t, const int8_t *data)
 
 static bool colour_prior(const truth_t *t, char *why, size_t n)
 {
-    probe_candidate_t *c = prior(t);
+    probe_candidate_t *c = mutant_prior(t);
     if (!c) {
         snprintf(why, n, "no prior entry carries this board's id");
         return false;
@@ -53,7 +53,7 @@ static bool permute(truth_t *t, const int *perm, const char *what, char *why,
     if (!colour_prior(t, why, n)) {
         return false;
     }
-    probe_candidate_t *c = prior(t);
+    probe_candidate_t *c = mutant_prior(t);
     int8_t d[16];
     for (int i = 0; i < 16; i++) {
         d[i] = c->data[perm[i]];
@@ -122,7 +122,7 @@ static bool m_red_msb_gpio(truth_t *t, int arg, char *why, size_t n)
     if (!colour_prior(t, why, n)) {
         return false;
     }
-    probe_candidate_t *c = prior(t);
+    probe_candidate_t *c = mutant_prior(t);
     int p = unused_pin(t, c);
     if (p < 0) {
         snprintf(why, n, "no unused pin to move R4 to");
@@ -150,7 +150,7 @@ static bool st7701_prior(const truth_t *t, char *why, size_t n)
         snprintf(why, n, "the truth's init bus is not on GPIOs");
         return false;
     }
-    if (!prior(t)) {
+    if (!mutant_prior(t)) {
         snprintf(why, n, "no prior entry carries this board's id");
         return false;
     }
@@ -163,7 +163,7 @@ static bool set_ctrl(truth_t *t, int retained, const char *ctrl, char *why, size
         return false;
     }
     t->init_retained = retained;
-    probe_candidate_t *c = prior(t);
+    probe_candidate_t *c = mutant_prior(t);
     probe_board_t *b = sim_board(t->prior_id ? t->prior_id : t->id);
     c->controller = ctrl;
     if (b) b->controller = ctrl;
@@ -199,7 +199,7 @@ static bool m_init_missing(truth_t *t, int r, char *why, size_t n)
         return false;
     }
     t->init_retained = r;
-    probe_candidate_t *c = prior(t);
+    probe_candidate_t *c = mutant_prior(t);
     c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
     snprintf(why, n, "init bus not recorded (-1,-1,-1); init %s",
              r ? "retained" : "not retained");
@@ -212,7 +212,7 @@ static bool m_init_swapped(truth_t *t, int r, char *why, size_t n)
         return false;
     }
     t->init_retained = r;
-    probe_candidate_t *c = prior(t);
+    probe_candidate_t *c = mutant_prior(t);
     int8_t sck = c->init_spi[1];
     c->init_spi[1] = c->init_spi[2];
     c->init_spi[2] = sck;
@@ -227,7 +227,7 @@ static bool lamp_truth(const truth_t *t, char *why, size_t n)
         snprintf(why, n, "no lamp to find");
         return false;
     }
-    if (!prior(t)) {
+    if (!mutant_prior(t)) {
         snprintf(why, n, "no prior entry carries this board's id");
         return false;
     }
@@ -236,7 +236,7 @@ static bool lamp_truth(const truth_t *t, char *why, size_t n)
 
 static void set_bl_both(const truth_t *t, int pin)
 {
-    probe_candidate_t *c = prior(t);
+    probe_candidate_t *c = mutant_prior(t);
     probe_board_t *b = sim_board(t->prior_id ? t->prior_id : t->id);
     int slot = pl_backlight_slot((pl_bus_t) c->bus);
     c->sig[slot] = (int8_t) pin;
@@ -254,15 +254,13 @@ static bool m_bl_circuit(truth_t *t, int pinned, char *why, size_t n)
     return true;
 }
 
-static bool m_bl_wrong_pin(truth_t *t, int pinned, char *why, size_t n)
+/* The first corpus backlight pin, other than the truth's own, that neither
+ * the prior map nor the touch bus uses (nor `also_used`, when given). */
+int mutant_free_bl_pin(const truth_t *t, bool (*also_used)(const truth_t *t, int p))
 {
-    if (!lamp_truth(t, why, n)) {
-        return false;
-    }
-    t->bl_role = pinned ? PR_BL_PINNED : PR_BL_GATE;
     int pins[64];
     int np = rom_role_pins("backlight", pins, 64);
-    probe_candidate_t *c = prior(t);
+    const probe_candidate_t *c = mutant_prior(t);
     for (int i = 0; i < np; i++) {
         int p = pins[i];
         if (p == t->bl_pin || pl_pin_reserved(t->chip, 0, p)) continue;
@@ -270,7 +268,19 @@ static bool m_bl_wrong_pin(truth_t *t, int pinned, char *why, size_t n)
         for (int k = 0; k < 8; k++) used |= c->sig[k] == p;
         for (int k = 0; k < 16; k++) used |= c->data[k] == p;
         used |= p == t->t_sda || p == t->t_scl || p == t->t_int;
-        if (used) continue;
+        if (!used && (!also_used || !also_used(t, p))) return p;
+    }
+    return -1;
+}
+
+static bool m_bl_wrong_pin(truth_t *t, int pinned, char *why, size_t n)
+{
+    if (!lamp_truth(t, why, n)) {
+        return false;
+    }
+    t->bl_role = pinned ? PR_BL_PINNED : PR_BL_GATE;
+    int p = mutant_free_bl_pin(t, NULL);
+    if (p >= 0) {
         set_bl_both(t, p);
         snprintf(why, n, "backlight GPIO %d in the prior (the board's is %d); %s",
                  p, t->bl_pin, pinned ? "pinned" : "gate");
@@ -309,7 +319,7 @@ static const int SIZES[][2] = {{800, 480}, {480, 480}, {480, 272}, {1024, 600},
 
 static bool rgb_prior(const truth_t *t, char *why, size_t n)
 {
-    if (t->bus != BUS_RGB || !prior(t)) {
+    if (t->bus != BUS_RGB || !mutant_prior(t)) {
         snprintf(why, n, "not an rgb truth with a prior entry");
         return false;
     }
@@ -330,7 +340,7 @@ static bool size_to(truth_t *t, int which, bool box, char *why, size_t n)
         snprintf(why, n, "no such other size");
         return false;
     }
-    probe_candidate_t *c = prior(t);
+    probe_candidate_t *c = mutant_prior(t);
     probe_board_t *b = sim_board(t->prior_id ? t->prior_id : t->id);
     c->width = (int16_t) SIZES[k][0];
     c->height = (int16_t) SIZES[k][1];
@@ -408,8 +418,8 @@ static bool m_ep_base(truth_t *t, int arg, char *why, size_t n)
 static bool m_ep_ctrl(truth_t *t, int arg, char *why, size_t n)
 {
     (void) arg;
-    if (!epaper_truth(t, why, n) || !prior(t)) return false;
-    prior(t)->controller = "unknown";
+    if (!epaper_truth(t, why, n) || !mutant_prior(t)) return false;
+    mutant_prior(t)->controller = "unknown";
     probe_board_t *b = sim_board(t->prior_id ? t->prior_id : t->id);
     if (b) b->controller = "unknown";
     snprintf(why, n, "controller unknown in the prior");
@@ -419,8 +429,8 @@ static bool m_ep_ctrl(truth_t *t, int arg, char *why, size_t n)
 static bool m_ep_busy(truth_t *t, int arg, char *why, size_t n)
 {
     (void) arg;
-    if (!epaper_truth(t, why, n) || !prior(t)) return false;
-    prior(t)->sig[7] = -1;
+    if (!epaper_truth(t, why, n) || !mutant_prior(t)) return false;
+    mutant_prior(t)->sig[7] = -1;
     probe_board_t *b = sim_board(t->prior_id ? t->prior_id : t->id);
     if (b) b->sig[7] = -1;
     snprintf(why, n, "BUSY pin not recorded in the prior");
@@ -431,7 +441,7 @@ static bool m_ep_busy(truth_t *t, int arg, char *why, size_t n)
 /* The prior's pixel clock, in its corpus entry and its board file. */
 static void set_prior_pclk(const truth_t *t, int pin)
 {
-    prior(t)->sig[3] = (int8_t) pin;
+    mutant_prior(t)->sig[3] = (int8_t) pin;
     probe_board_t *b = sim_board(t->prior_id ? t->prior_id : t->id);
     if (b) b->sig[3] = pin;
 }
@@ -451,7 +461,7 @@ static bool m_pclk(truth_t *t, int rank, char *why, size_t n)
     if (!rgb_prior(t, why, n)) {
         return false;
     }
-    probe_candidate_t *c = prior(t);
+    probe_candidate_t *c = mutant_prior(t);
     int pins[48];
     int np = rom_role_pins("pclk", pins, 48);
     int seen = 0;
@@ -479,7 +489,7 @@ static bool m_pclk_offlist(truth_t *t, int arg, char *why, size_t n)
     if (!rgb_prior(t, why, n)) {
         return false;
     }
-    int p = unused_pin(t, prior(t));
+    int p = unused_pin(t, mutant_prior(t));
     if (p < 0 || is_corpus_pclk(p)) {
         snprintf(why, n, "the lowest unused pin is missing or a corpus pclk pin");
         return false;
@@ -495,7 +505,7 @@ static bool m_truth_pclk_offlist(truth_t *t, int arg, char *why, size_t n)
     if (!rgb_prior(t, why, n)) {
         return false;
     }
-    probe_candidate_t *c = prior(t);
+    probe_candidate_t *c = mutant_prior(t);
     for (int p = 1; p <= 48; p++) {
         if (is_corpus_pclk(p) || pl_pin_reserved(t->chip, 0, p)) continue;
         if ((p == 19 || p == 20) && !t->uart_bridge) continue;

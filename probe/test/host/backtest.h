@@ -60,6 +60,23 @@ const char *outcome_name(outcome_t o);
 /* mutants.c */
 extern const mutant_t MUTANTS[];
 extern const int N_MUTANTS;
+/* covmutants.c: answer-coverage scenarios (issue 7), run only by coverage
+ * and by the findings that name them, so wave1 and CI are unchanged. */
+extern const mutant_t COV_MUTANTS[];
+extern const int N_COV_MUTANTS;
+bool mutant_applies(const mutant_t *m, const truth_t *t);
+bool cov_applies(const mutant_t *m, const truth_t *t);
+/* mutants.c: the prior (corpus entry) a truth is run against, and the first
+ * free corpus backlight pin for a mutant to move the lamp to. */
+struct probe_candidate_s;
+struct probe_candidate_s *mutant_prior(const truth_t *t);
+int mutant_free_bl_pin(const truth_t *t, bool (*also_used)(const truth_t *t, int p));
+const mutant_t *mutant_by(int issue, const char *name);
+
+/* backtest.c: one run in this process - set up (false: n/a), then judged
+ * after probe_flow_run(). */
+bool run_setup(const run_spec_t *spec, result_t *r);
+void run_judge(const run_spec_t *spec, result_t *r);
 
 /* world.c: bring the panel up the way panel/ would from the NVS rows, and
  * list what a person would see wrong; 0 when nothing, -1 when nothing was

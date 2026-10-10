@@ -179,6 +179,10 @@ typedef struct {
 
 extern gpio_state_t g_gpio;
 extern lcd_state_t g_lcd;
+/* coverage.c: the configuration last started or changed, kept after a
+ * teardown - the probe's working hypothesis between trials. */
+extern lcd_state_t g_lcd_last;
+extern bool g_lcd_have_last;
 
 void world_gpio_written(int gpio);      /* a level or mode changed */
 int  world_pad_level(int gpio);
@@ -195,6 +199,7 @@ bool world_tap(int *x, int *y);
 void world_set_tap(int x, int y);
 void simhw_reset(void);
 void world_force_ctrl_init(bool on);
+bool world_ctrl_init_now(void);    /* coverage.c: the controller holds an init */
 
 /* ---- the operator (simop.c) ------------------------------------------------ */
 int  sim_op_ask(const char *id, const char *question, int ui,

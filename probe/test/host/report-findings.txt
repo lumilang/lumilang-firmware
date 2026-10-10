@@ -61,7 +61,9 @@ glass; each rests on the world model's assumptions above.
 - **F7 - the RGB path drives after its consent was not given.** With `rgb.go`
   unanswered (timeout) the end-of-list rescue (`probe_panel_up_candidate(order[0])`
   in discover.c) sends the ST7701 init and clocks twenty pins at 12 MHz.
-  Reproducer: `1 esp32-4848s040c baseline timeout 9`.
+  Reproducer: `1 esp32-4848s040c baseline timeout 9`. Declining with "stop"
+  (or `none_of_these`) does the same - the answer-coverage wave finds it in
+  197 of 1170 `rgb.go` states: `1 esp32-4848s040c baseline pick:stop 9`.
 - **F10 - an SPI trial gives an e-paper's BUSY output full drive.** Nothing
   refuses a static output on SPI/i80 trials (only RGB refuses `active` and
   `unstable`); on the NM-EPD-420 a corpus map clocks SCK into BUSY (GPIO 6).
@@ -96,6 +98,53 @@ glass; each rests on the world model's assumptions above.
   esp32_8048s070c baseline`): every rung is asked twice and every candidate
   runs its own band ladder.
 
+**From the answer-coverage wave** (`probe/test/answer-coverage.md`: every option
+at every question, forked and judged to the end; `pick:VALUE K` is an operator
+script that answers question K with VALUE).
+
+- **A1 - stop, no answer and "none of these" on a refine question mean "nothing
+  is wrong".** `probe_refine()`'s false return is ignored by `probe_flow_run()`,
+  and `refine.edges`, `refine.mm` and `panel.corner` return as if correct, so the
+  run says `done ok:true` and stores the uncorrected colour order, offset or
+  mirror without naming it: 247 of 1086 `refine.red` states, 183 of 1152
+  `refine.edges`, 97 of 101 `refine.mm`, 43 of 1384 `panel.corner`, 58 of 123
+  `rgb.colour` end confidently wrong where the truthful answer does not. An
+  honest `refine.red` = white ("every data line high - a question for the stage
+  before") returns the same way and is stored too.
+  Reproducers: `1 dlc35010r baseline pick:stop 9`, `4 esp32_4827s043
+  hstart+13(as hv) pick:(timeout) 19`, `7 dlc35010r mirror_xy pick:(timeout) 12`,
+  `1 esp32_4848s040_86box_guition baseline pick:bars 22` (one misread "bars",
+  then white).
+- **A2 - the rescue's axis swap is not stored.** Rescue step 2 ("swap axes")
+  fixes a portrait/landscape mismatch and is confirmed, then the config and NVS
+  carry the map's `swap_xy`, so the board boots torn. The sibling of F3.
+  Reproducer: `7 dis03024h swap_xy`.
+- **A3 - "I cannot see it" on `panel.corner` ends `done ok:true`.** No square in
+  any corner means the picture was never confirmed; the run stores it anyway
+  (all 9 honest states end confidently wrong). Reached here by a torn picture
+  that `discover.saw` can only call "colours". Reproducer: `7 dlc35010r swap_xy`.
+- **A4 - the SPI/i80 window gap moves the picture the wrong way.**
+  `move_picture()` raises the gap for "too far RIGHT" and "too far UP" ("the
+  window starts further in"), which moves the picture further right/down; an
+  honest follow-up then pushes it further (one misread "right" on the dlc35010r
+  ends 44 px off), and a real RAM offset (the ST7789 240x240's 80 rows) asks to
+  go below column 0 and is refused. The RGB porch path is the right way round.
+  Reproducers: `1 dlc35010r baseline pick:right 11`, `7 m5dial gap_x+20`.
+- **A5 - `discover.saw` has no answer for "the screen lit up, blank".** The
+  "backlight" option is offered only while the lamp is unknown; otherwise a lit,
+  blank screen has no option, the operator takes `none_of_these`, and that ends
+  the run (89 states on truthful paths, 16972 after one other answer).
+  Reproducer: `3 esp-box-lite baseline`.
+- **A6 - no answer to `rgb.scan` is read as "nothing".** `nothing`, no answer and
+  `none_of_these` do the same in 10492 of 10577 states, so an operator who
+  misses the question eliminates the scanning tuple: a run that is corrected
+  truthfully ends reported-not-corrected. Reproducer: `6 esp32_8048s070
+  pclk_freq1 pick:(timeout) 55`.
+- **A7 - the inversion fix is not stored.** `refine.red` = cyan applies
+  `invert` live (`"inverted":true`), but the config line prints `"invert":false`
+  and NVS keeps 0, so the board boots inverted (69 of 69 honest cyan states).
+  Reproducer: `7 m5dial invert_flip`.
+
 **Predictions that did not hold** (the predicted column in each issue table):
 issue 1, RGB `red_msb_gpio` was predicted confidently-wrong and came out
 corrected on 5 of 6 reachable truths - without R4 the white bar turns pale
@@ -124,7 +173,10 @@ accepted as one.
 ## Not covered
 
 - Wave 2 (pclk frequency, touch address, sync polarity, mirrors, swap_xy, SPI
-  gap, double faults) - not started, as briefed.
+  gap, double faults) - not started, as briefed. The answer-coverage wave
+  (`make coverage`, `covmutants.c`) runs single faults of mirrors, swap_xy, the
+  SPI gap, BGR, inversion, clock range, edge and idle levels, but does not
+  judge them here.
 - Touch: only the stored bus is checked; the tap transform is not.
 - The rescue ladder's i80 timing steps, WR polarity, D/C level, 8-bit width:
   the world model makes none of them matter (no mutant breaks them).

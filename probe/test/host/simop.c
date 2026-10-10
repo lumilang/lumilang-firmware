@@ -14,6 +14,9 @@
 op_cfg_t op_cfg;
 op_log_t op_log;
 void (*op_on_runaway)(void);
+int (*op_ask_hook)(const char *id, const char *q, const void *opts, size_t n,
+                   const char *honest, int idx, int flags, int k);
+void (*op_line_hook)(const char *id, char *line, size_t n);
 
 static scene_t s_prev, s_cur;
 static bool s_have_prev;
@@ -203,6 +206,32 @@ static int px_to_mm(int px)
     return (int) (mm + 0.5);
 }
 
+/* ---- the state a question is asked about ------------------------------------ */
+uint64_t op_fnv(uint64_t h, const void *p, size_t n)
+{
+    const unsigned char *b = p;
+    for (size_t i = 0; i < n; i++) {
+        h ^= b[i];
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+uint64_t op_state_sig(const char *id, const char *q, const void *vo, size_t n)
+{
+    const probe_option_t *o = vo;
+    uint64_t h = op_fnv(1469598103934665603ull, id, strlen(id) + 1);
+    h = op_fnv(h, q, strlen(q) + 1);
+    for (size_t i = 0; i < n; i++) {
+        h = op_fnv(h, o[i].value, strlen(o[i].value) + 1);
+    }
+    lcd_state_t l = g_lcd;
+    l.fb = NULL;
+    h = op_fnv(h, &l, sizeof l);
+    h = op_fnv(h, g_gpio.mode, sizeof g_gpio.mode);
+    return op_fnv(h, g_gpio.pull, sizeof g_gpio.pull);
+}
+
 /* ---- answering ------------------------------------------------------------ */
 static int find(const probe_option_t *o, size_t n, const char *v)
 {
@@ -382,6 +411,8 @@ const char *op_answer(const char *id, const char *q, const scene_t *s,
 
 void op_set_prev_lit(bool lit) { s_prev_lit = lit; }
 
+const char *op_describe(void) { return s_describe; }
+
 /* A plausible misreading: the next option that is an observation, not a
  * control (again, stop, the escape). */
 static int wrong_of(const probe_option_t *o, size_t n, int right)
@@ -416,6 +447,73 @@ static void log_q(const char *id, const char *honest_v, const char *given,
         e->lit = s ? s->lit : false;
     }
     op_log.n++;
+}
+
+/* No answer at all: the probe's timeout passes. */
+static int no_answer(const char *id, const char *h, int flags, const scene_t *s,
+                     int timeout_ms, int k)
+{
+    sim_advance_us((uint64_t) timeout_ms * 1000u);
+    log_q(id, h, "(timeout)", flags | OPF_INJECTED, s);
+    probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":null,"
+                "\"sim\":\"injected timeout\"}", id);
+    op_log.injected_at = k;
+    s_prev = *s; s_have_prev = true; s_prev_lit = s->lit;
+    return -1;
+}
+
+static bool is_control(const char *v)
+{
+    return !strcmp(v, "again") || !strcmp(v, "stop") || !strcmp(v, "none_of_these");
+}
+
+/* OP_PICK: question k answered op_cfg.pick, and - the answer being a
+ * perception - again while the probe asks about the same state (coverage.c
+ * does the same). The index to give, or OP_HOOK_TIMEOUT. */
+static int picked(const char *id, const char *q, const probe_option_t *o, size_t n,
+                  int idx, int *flags, int k)
+{
+    static uint64_t pick_sig;
+    int p = find(o, n, op_cfg.pick);
+    if (op_cfg.k >= 0 && op_cfg.k < k) {
+        bool same = p >= 0 && !is_control(op_cfg.pick)
+                    && op_state_sig(id, q, o, n) == pick_sig;
+        op_cfg.k = same ? k : -1;
+        *flags |= same ? OPF_INJECTED : 0;
+        return same ? p : idx;
+    }
+    if (op_cfg.k != k) {
+        return idx;
+    }
+    pick_sig = op_state_sig(id, q, o, n);
+    bool none = p < 0 && !strcmp(op_cfg.pick, "(timeout)");
+    if (p < 0 && !none) {
+        op_cfg.k++;                          /* not offered here: the next question */
+        return idx;
+    }
+    *flags |= OPF_INJECTED;
+    op_log.injected_at = k;
+    return none ? OP_HOOK_TIMEOUT : p;
+}
+
+/* A stale look is marked; an operator script, then coverage.c's hook, may
+ * replace the answer. */
+static int scripted(const char *id, const char *q, const probe_option_t *o, size_t n,
+                    const char *h, int idx, int *flags, int k)
+{
+    if (op_cfg.mode == OP_STALE && op_cfg.k == k) {
+        *flags |= OPF_INJECTED;              /* the answer was about the last look */
+        op_log.injected_at = k;
+    }
+    if (op_cfg.mode == OP_PICK) {
+        idx = picked(id, q, o, n, idx, flags, k);
+    }
+    if (op_ask_hook && idx != OP_HOOK_TIMEOUT) {
+        int g = op_ask_hook(id, q, o, n, h, idx, *flags, k);
+        *flags |= g != idx ? OPF_INJECTED : 0;
+        idx = g;
+    }
+    return idx;
 }
 
 int sim_op_ask(const char *id, const char *question, int ui, const void *vopts,
@@ -461,13 +559,7 @@ int sim_op_ask(const char *id, const char *question, int ui, const void *vopts,
 
     if (op_cfg.k == k && op_cfg.mode != OP_TRUTHFUL && op_cfg.mode != OP_STALE) {
         if (op_cfg.mode == OP_TIMEOUT) {
-            sim_advance_us((uint64_t) timeout_ms * 1000u);
-            log_q(id, h, "(timeout)", flags | OPF_INJECTED, &s);
-            probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":null,"
-                        "\"sim\":\"injected timeout\"}", id);
-            op_log.injected_at = k;
-            s_prev = s; s_have_prev = true; s_prev_lit = s.lit;
-            return -1;
+            return no_answer(id, h, flags, &s, timeout_ms, k);
         }
         if (op_cfg.mode == OP_AGAIN) {
             int a = find(o, n, "again");
@@ -495,9 +587,9 @@ int sim_op_ask(const char *id, const char *question, int ui, const void *vopts,
             }
         }
     }
-    if (op_cfg.mode == OP_STALE && op_cfg.k == k) {
-        flags |= OPF_INJECTED;
-        op_log.injected_at = k;
+    idx = scripted(id, question, o, n, h, idx, &flags, k);
+    if (idx == OP_HOOK_TIMEOUT) {
+        return no_answer(id, h, flags, &s, timeout_ms, k);
     }
     if (!strcmp(o[idx].value, "ready") && !strcmp(id, "touch.hold")) {
         world_set_touching(true);
@@ -531,8 +623,15 @@ bool sim_op_line(char *out, size_t n)
     } else if (strstr(s_text_id, ".describe")) {
         v = s_describe[0] ? s_describe : "something the options do not say";
     }
+    if (op_cfg.mode == OP_PICK && op_cfg.k == op_log.n && !strncmp(op_cfg.pick, "text=", 5)) {
+        v = op_cfg.pick + 5;                 /* an operator script types this */
+        op_log.injected_at = op_log.n;
+    }
     snprintf(out, n, "%s", v);
-    log_q(s_text_id, v, v, OPF_TEXT, NULL);
+    if (op_line_hook) {
+        op_line_hook(s_text_id, out, n);
+    }
+    log_q(s_text_id, v, out, OPF_TEXT, NULL);
     return true;
 }
 

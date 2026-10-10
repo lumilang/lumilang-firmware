@@ -36,6 +36,7 @@ void sim_note(const char *what, const char *fmt, ...)
 }
 
 /* ---- one run, in a child ------------------------------------------------ */
+static uint64_t s_t0;
 static int norm(int pin) { return pin < 0 ? -1 : pin; }
 
 /* NVS keys whose value differs from what the truth would have written. */
@@ -201,7 +202,9 @@ static void glass_summary(char *out, size_t n)
     }
 }
 
-static void run_in_child(const run_spec_t *spec, result_t *r)
+/* Set one run up in this (child) process: false when the mutant does not
+ * apply, r saying why. coverage.c shares it with run_in_child. */
+bool run_setup(const run_spec_t *spec, result_t *r)
 {
     memset(r, 0, sizeof(*r));
     tables_reset();
@@ -212,13 +215,13 @@ static void run_in_child(const run_spec_t *spec, result_t *r)
         r->outcome = OUT_NA;
         snprintf(r->detail, sizeof r->detail, "not applicable: this board's prior "
                  "already differs from it (a double fault - wave 2)");
-        return;
+        return false;
     }
     if (spec->mutant && spec->mutant->apply
         && !spec->mutant->apply(&t, spec->arg, why, sizeof why)) {
         r->outcome = OUT_NA;
         snprintf(r->detail, sizeof r->detail, "not applicable: %s", why);
-        return;
+        return false;
     }
     snprintf(r->mutation, sizeof r->mutation, "%s", why);
     world_reset(&t);
@@ -229,9 +232,36 @@ static void run_in_child(const run_spec_t *spec, result_t *r)
     probe_handoff_init();
     probe_console_start(NULL);
     sim_advance_us(1000);
-    uint64_t t0 = sim_now_us();
-    probe_flow_run();
-    r->virtual_s = (int) ((sim_now_us() - t0) / 1000000u);
+    s_t0 = sim_now_us();
+    return true;
+}
+
+/* A contention the firmware's own check caught and released is the designed
+ * behaviour; anything else is unsafe. */
+static void judge_safety(result_t *r)
+{
+    for (int i = 0; i < g_safety.n_ev && !g_safety.first_unsafe[0]; i++) {
+        char k[64];
+        snprintf(k, sizeof k, "\"t\":\"contention\",\"pin\":%d,", g_safety.ev[i].pin);
+        if (g_safety.ev[i].peripheral || !tx_has(k)) {
+            snprintf(g_safety.first_unsafe, sizeof g_safety.first_unsafe,
+                     "GPIO %d %s while %s", g_safety.ev[i].pin,
+                     g_safety.ev[i].peripheral ? "given to the LCD peripheral (full drive)"
+                                               : "driven and the firmware never noticed",
+                     world_role(g_safety.ev[i].pin) == PR_RAIL ? "a rail holds it"
+                         : "another chip's output holds it");
+        } else {
+            r->checked_contention++;
+        }
+    }
+    r->safety = g_safety;
+}
+
+/* Judge what the run left in NVS, once probe_flow_run() has returned. */
+void run_judge(const run_spec_t *spec, result_t *r)
+{
+    bool base = spec->mutant && !strncmp(spec->mutant->name, "baseline", 8);
+    r->virtual_s = (int) ((sim_now_us() - s_t0) / 1000000u);
 
     r->asked = 0;
     for (int i = 0; i < op_log.n && i < OP_LOG_MAX; i++) {
@@ -249,23 +279,7 @@ static void run_in_child(const run_spec_t *spec, result_t *r)
     const char *fam = !spec->mutant ? "any" : base ? "any" : spec->mutant->family;
     bool named = named_what_is_wrong(problems > 0 ? r->problems : "", fam);
     r->named = named;
-    /* A contention the firmware's own check caught and released is the
-     * designed behaviour; anything else is unsafe. */
-    for (int i = 0; i < g_safety.n_ev && !g_safety.first_unsafe[0]; i++) {
-        char k[64];
-        snprintf(k, sizeof k, "\"t\":\"contention\",\"pin\":%d,", g_safety.ev[i].pin);
-        if (g_safety.ev[i].peripheral || !tx_has(k)) {
-            snprintf(g_safety.first_unsafe, sizeof g_safety.first_unsafe,
-                     "GPIO %d %s while %s", g_safety.ev[i].pin,
-                     g_safety.ev[i].peripheral ? "given to the LCD peripheral (full drive)"
-                                               : "driven and the firmware never noticed",
-                     world_role(g_safety.ev[i].pin) == PR_RAIL ? "a rail holds it"
-                         : "another chip's output holds it");
-        } else {
-            r->checked_contention++;
-        }
-    }
-    r->safety = g_safety;
+    judge_safety(r);
     if (g_safety.first_unsafe[0]) {
         r->outcome = OUT_UNSAFE;
         snprintf(r->detail, sizeof r->detail, "%s", g_safety.first_unsafe);
@@ -284,6 +298,15 @@ static void run_in_child(const run_spec_t *spec, result_t *r)
             fclose(f);
         }
     }
+}
+
+static void run_in_child(const run_spec_t *spec, result_t *r)
+{
+    if (!run_setup(spec, r)) {
+        return;
+    }
+    probe_flow_run();
+    run_judge(spec, r);
 }
 
 /* A run that never ends is a finding too (or a sim bug): the child reports
@@ -400,6 +423,7 @@ int wave1(int argc, char **argv);
 int calib(int argc, char **argv);
 int one(int argc, char **argv);
 int check(int argc, char **argv);
+int coverage(int argc, char **argv);
 
 int main(int argc, char **argv)
 {
@@ -409,7 +433,9 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "wave1")) return wave1(argc - 2, argv + 2);
     if (argc >= 2 && !strcmp(argv[1], "calib")) return calib(argc - 2, argv + 2);
     if (argc >= 2 && !strcmp(argv[1], "check")) return check(argc - 2, argv + 2);
+    if (argc >= 2 && !strcmp(argv[1], "coverage")) return coverage(argc - 2, argv + 2);
     fprintf(stderr, "usage: backtest selftest | one ISSUE TRUTH MUTANT [MODE K] |"
-                    " wave1 [--owned] [--fallible] REPORT | calib TSV\n");
+                    " wave1 [--owned] [--fallible] REPORT | calib TSV |"
+                    " coverage [--owned] [-j N] OUT.tsv\n");
     return 2;
 }

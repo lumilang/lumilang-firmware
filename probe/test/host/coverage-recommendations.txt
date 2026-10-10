@@ -1,0 +1,116 @@
+## What the tables say (written against the run of 2026-10-08)
+
+The tables below are regenerated; this section is not. It was written from the
+2026-10-08 run and names its numbers so a later run can be checked against it.
+
+**Most observations carry information; most facts and confirmations do not.**
+Of 110 observation and fact options, 31 are useful somewhere, 18 never help,
+20 are harmful in some state (most of them useful in others), 23 are never the
+honest answer and 18 are honest only after an earlier misreading. 24 are
+identical to the end of the run to another option or to no answer wherever
+both are offered. "Harmful" is mostly downstream: the honest answer lets the
+run reach a later fault (F2, F11, A2, A4, A7) that no answer stops short of -
+`rgb.colour.ok`, `panel.shape` = square, `refine.mm` 2/5 and `refine.edges`
+left/right are those; the `bl.*` ones are boards (esp32_s3_rgb first) where
+finding the lamp sends the run down a path that ends with nothing stored, and
+skipping the search does not.
+
+**Unreachable: removal candidates versus model gaps.** No world state produces:
+
+- model gaps (keep; the simulated operator or world cannot produce them):
+  `board.marks` bat/gpio/i2c/spk/tf/uart (no truth carries silkscreen facts, and
+  each does change the run - 2373 of 2373 states differ), `bl.baseline` = tell
+  and `board.panel_class` = unsure (the operator is never unsure), `rgb.size` =
+  wrong size (no truth has a wrong box), `rgb.saw` = better/worse (the operator
+  model never compares two looks), `rgb.saw` = lines and torn (no RGB fault in
+  the world draws them), `discover.saw` = flash, `refine.red` = backlight and
+  `panel.corner` = backlight (no world lamp comes on by itself between looks),
+  `touch.hold` = skip and `bl.pinned` = skip (the operator always complies);
+- removal or merge candidates: `rgb.scan` = bright (never honest, and identical
+  to `colours` and `noise` in all 10577 states), `rgb.colour` = cyan and yellow
+  (never honest; cyan identical to black and white in all 123 states).
+
+**Information-free pairs worth acting on** (identical to the end of the run
+wherever both are offered):
+
+- `rgb.scan`: `colours` = `noise` = `bright` in all 10577 states. The question
+  is binary in effect: scanning or not.
+- `refine.red`: `black` = `white` (1086 states).
+- `rescue.seen`: `flash` = `yes` (9059 states). "It flashed, then went dark" is
+  taken as a rescue ("this was the fault").
+- `bl.polarity`, `bl.glow`, `bl.confirm`: `on` = `blink` (18788 states), which
+  the code says is deliberate ("Permanently white is a yes").
+- `board.panel_class`: `lcd` = `unsure` = no answer (2373 states); only
+  `epaper` acts.
+- `board.touch`: `no` = no answer (2373); `touch.hold`: `ready` = `skip` = no
+  answer (129). In this world the touch bus is found by the I2C sweep with or
+  without a finger, so both questions are inert here - a model limit as much as
+  a finding, but nothing in the run reads them either.
+- Every question: `stop` = `none_of_these` = no answer, except `rgb.scan`, where
+  `stop` ends the run (6089 of 10577) and no answer is read as `nothing` (A6).
+- `refine.edges`: `both` = `skip` = no answer (1152), and `panel.shape`:
+  `smear` = no answer (1147) - the null answer and silence coincide, which is
+  what makes A1 possible.
+
+**Missing options (rule 2).** `discover.saw` has no "lit, but blank" once the
+lamp is known (89 truthful-path states, 16972 after one other answer: A5);
+`refine.red` has no "dark" (7407 after a deviation) and no "another colour"
+(270 yellow); `rescue.seen` drops "backlight" once the lamp is settled
+although the lamp can still come on (555). Each currently ends the run through
+`none_of_these`.
+
+**Controls.** `again` re-shows the same question in every state of every
+question that offers it - no loops. No control ever loops (0 hung). The
+problems are what the others mean: no answer, `none_of_these` and `stop` on
+`refine.red`, `refine.edges`, `refine.mm`, `panel.corner` and `rgb.colour` let
+the run say `done ok:true` with the fault stored (A1); on `rgb.go` they still
+drive the RGB peripheral (F7); on `rgb.scan` no answer eliminates the tuple
+(A6). On the `bl.*` questions `stop` ends the lamp search, not the run, which
+then goes on without a lamp (62 of 18788 `bl.polarity` states, 102 of 1264
+`bl.glow` end confidently wrong where the truthful answer does not - through
+F2 in the cases traced).
+
+## Recommendations per question
+
+None of these is applied: the firmware questionnaire is unchanged.
+
+| question | drop / merge | split / add | other |
+|---|---|---|---|
+| `board.marks` | - | - | model gap only; keep |
+| `board.touch` | drop, or ask only when the I2C sweep found nothing | - | measure first (rule 7) |
+| `touch.hold` | keep, but check on glass that a finger changes anything | - | inert in this world |
+| `board.panel_class` | merge `lcd` and `unsure` (they act the same) | - | effectively "is it e-paper?" |
+| `bl.baseline` | - | - | `lit` never helped (0 of 483): the rest-lit search never found a lamp here |
+| `bl.polarity` / `bl.glow` / `bl.confirm` | merge `on` into `blink` or make `on` record that something holds the lamp | add a `stop` that is not the same as silence | F8 loops are the one-answer risk |
+| `discover.go`, `rgb.go`, `bl.pinned` | - | - | `rgb.go` decline must not drive (F7) |
+| `rgb.size` | - | - | typing the right size never ended closer than a blank (F13: the four-pin phase ignores it); act on it or ask it later |
+| `rgb.scan` | merge `colours`, `noise`, `bright` into one "something moved" | - | no answer must not mean `nothing` (A6) |
+| `discover.saw` | - | add "lit, but blank" always (A5); add "torn or slanted" (a swapped glass is called `colours` and is never fixed, A3) | - |
+| `rescue.seen` | split `flash` from `yes`: a flash is not a rescue | keep `backlight` offered while the lamp can change | - |
+| `refine.red` | merge `black` and `white` (or make them differ) | add "dark" and "another colour" | `stop`/no answer must not mean "correct" (A1); cyan is not stored (A7) |
+| `rgb.saw` | - | - | 10 of 16 options useful; `better`/`worse` untested (model) |
+| `rgb.colour` / `rgb.colour.ok` | drop `cyan`, `yellow` from the bar names | - | `no` and `yes` both end wrong where F2 holds |
+| `refine.edges` | - | - | the SPI/i80 sign is reversed (A4); no answer must not mean `both` (A1) |
+| `refine.mm` | - | - | values 1-5 all act; no answer stores the known offset (A1) |
+| `panel.corner` | - | `none` must not end `done ok:true` (A3) | - |
+| `panel.shape` | - | - | `square` is blamed for A2 (axis swap not stored) |
+
+**Reorder.** `board.touch` and `touch.hold` before any measurement buy nothing
+here; `rgb.size` before the four-pin phase buys nothing until F13 is fixed;
+`refine.red` before `refine.edges` is right (colour faults hide nothing about
+position, the reverse is not true).
+
+## Findings added
+
+A1 to A7 (eleven reproducers) and a second F7 reproducer, in `findings.tsv` (run by `make backtest`)
+and described under the findings in `backtest-report.md`.
+
+## Cost
+
+`make -C probe/test/host coverage` is manual, not CI: 2606 runs, 71,618
+questions on truthful paths and 494,064 forked answers, each judged to the end;
+75 minutes on 16 cores of a shared lab node (4518 s at `-j 16`), plus about 30 s
+for `coverage.py` over the 83 MB of records.
+`COV_J` sets the parallelism; `backtest coverage --owned` (owned boards only,
+187 runs) takes about 2.5 minutes. `make backtest` (CI) is unchanged apart from
+the new findings reproducers.

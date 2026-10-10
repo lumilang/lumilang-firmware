@@ -43,11 +43,22 @@ const mutant_t *mutant_by(int issue, const char *name)
             return &MUTANTS[i];
         }
     }
+    for (int i = 0; i < N_COV_MUTANTS; i++) {
+        if (COV_MUTANTS[i].issue == issue && !strcmp(COV_MUTANTS[i].name, name)) {
+            return &COV_MUTANTS[i];
+        }
+    }
     return NULL;
 }
 
-static op_mode_t mode_of(const char *s)
+/* truthful | wrong | again | timeout | stale | pick:VALUE (an operator script:
+ * question k answered VALUE, "(timeout)" for no answer). */
+static op_mode_t mode_of(const char *s, op_cfg_t *op)
 {
+    if (!strncmp(s, "pick:", 5)) {
+        snprintf(op->pick, sizeof op->pick, "%s", s + 5);
+        return OP_PICK;
+    }
     if (!strcmp(s, "wrong")) return OP_WRONG;
     if (!strcmp(s, "again")) return OP_AGAIN;
     if (!strcmp(s, "timeout")) return OP_TIMEOUT;
@@ -76,7 +87,7 @@ int one(int argc, char **argv)
     spec.arg = spec.mutant->arg;
     spec.op.k = -1;
     if (argc >= 5) {
-        spec.op.mode = mode_of(argv[3]);
+        spec.op.mode = mode_of(argv[3], &spec.op);
         spec.op.k = atoi(argv[4]);
     }
     for (int i = 3; i < argc; i++) {
@@ -198,7 +209,7 @@ int check(int argc, char **argv)
             continue;
         }
         spec.arg = spec.mutant->arg;
-        spec.op.mode = mode_of(fl[4]);
+        spec.op.mode = mode_of(fl[4], &spec.op);
         spec.op.k = atoi(fl[5]);
         if (spec.op.mode == OP_TRUTHFUL) spec.op.k = -1;
         result_t r;

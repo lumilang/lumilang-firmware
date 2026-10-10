@@ -52,6 +52,12 @@ static bool applies(const mutant_t *m, const truth_t *t)
     return false;
 }
 
+/* coverage.c: wave 1's truth sets, and covmutants.c's for issue 7. */
+bool mutant_applies(const mutant_t *m, const truth_t *t)
+{
+    return m->issue == 7 ? cov_applies(m, t) : applies(m, t);
+}
+
 static void load_truths(bool owned_only)
 {
     tables_reset();

@@ -1,6 +1,8 @@
 # Each wave-1 finding's reproducer and the outcome it shows today (backtest check).
 # A fix that removes a finding fails this on purpose: update the line with the fix.
 # id	issue	truth	mutant	operator	k	outcome
+# operator: truthful | wrong | again | timeout | stale | pick:VALUE (question k answered VALUE,
+# "(timeout)" for none). Issue 7 is covmutants.c; A* are answer-coverage findings.
 F1	3	dlc35010r	bl_wrong_pin	truthful	0	corrected
 F1	3	dlc35010r	bl_active_low	truthful	0	corrected
 F2	1	esp32_8048s070c	green_pair	truthful	0	confidently-wrong
@@ -17,3 +19,15 @@ F10	5	nm-epd-420	baseline	truthful	0	reported-not-corrected
 F12	1	dlc35010r	red_msb_gpio	truthful	0	reported-not-corrected
 F5	2	esp32-4848s040c	baseline+retained	truthful	0	reported-not-corrected
 F11	4	esp32_s3_rpi_dpi	hstart-13(as hv)	truthful	0	indistinguishable
+F7	1	esp32-4848s040c	baseline	pick:stop	9	not-identified
+A1	1	dlc35010r	baseline	pick:stop	9	confidently-wrong
+A1	4	esp32_4827s043	hstart+13(as hv)	pick:(timeout)	19	not-identified
+A1	7	dlc35010r	mirror_xy	pick:(timeout)	12	corrected
+A1	1	esp32_4848s040_86box_guition	baseline	pick:bars	22	reported-not-corrected
+A2	7	dis03024h	swap_xy	truthful	0	confidently-wrong
+A3	7	dlc35010r	swap_xy	truthful	0	confidently-wrong
+A4	1	dlc35010r	baseline	pick:right	11	confidently-wrong
+A4	7	m5dial	gap_x+20	truthful	0	reported-not-corrected
+A5	3	esp-box-lite	baseline	truthful	0	reported-not-corrected
+A6	6	esp32_8048s070	pclk_freq1	pick:(timeout)	55	reported-not-corrected
+A7	7	m5dial	invert_flip	truthful	0	confidently-wrong

@@ -74,6 +74,7 @@ static void set_role(int g, pin_role_t r)
 void world_reset(const truth_t *t)
 {
     T = *t;
+    g_lcd_have_last = false;
     memset(s_role, 0, sizeof(s_role));
     memset(&s_3w, 0, sizeof(s_3w));
     memset(&g_safety, 0, sizeof(g_safety));
@@ -411,6 +412,19 @@ static bool i80_ctrl_ok(void)
     return same_family(g_lcd.driver, T.controller);
 }
 
+lcd_state_t g_lcd_last;
+bool g_lcd_have_last;
+
+/* The configuration last applied, kept across the probe tearing it down. */
+static void snap_lcd(void)
+{
+    if (g_lcd.exists) {
+        g_lcd_last = g_lcd;
+        g_lcd_last.fb = NULL;
+        g_lcd_have_last = true;
+    }
+}
+
 void world_lcd_started(void)
 {
     if (g_lcd.bus == BUS_SPI) {
@@ -418,10 +432,11 @@ void world_lcd_started(void)
     } else if (g_lcd.bus == BUS_I80) {
         g_lcd.ctrl_ok = i80_ctrl_ok();
     }
+    snap_lcd();
 }
 
 void world_lcd_stopped(void) {}
-void world_lcd_changed(void) {}
+void world_lcd_changed(void) { snap_lcd(); }
 
 /* ---- the lamp --------------------------------------------------------------- */
 static bool lamp_lit(void)
@@ -929,3 +944,4 @@ int world_verify(char *out, size_t n)
 
 /* calib.c: the controller's init state, set from what a transcript says. */
 void world_force_ctrl_init(bool on) { s_ctrl_init = on; }
+bool world_ctrl_init_now(void) { return s_ctrl_init; }

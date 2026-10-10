@@ -5,6 +5,8 @@
 #   make -C probe/test/host backtest     selftest, calibration, owned boards (seconds)
 #   make -C probe/test/host report       + corpus truths + fallible operator (minutes)
 #   make -C probe/test/host one ARGS="1 esp32-4848s040c rb_swap"
+#   make -C probe/test/host coverage     every answer at every question, forked (minutes;
+#                                        manual, not CI) -> probe/test/answer-coverage.md
 
 CC      ?= cc
 MAIN    := ../../main
@@ -17,7 +19,7 @@ FW_SRC  := $(MAIN)/flow.c $(MAIN)/discover.c $(MAIN)/refine.c $(MAIN)/logic.c \
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
            $(MAIN)/probe_main.c $(PANEL)/panel_st7701.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c
 SIM_SRC := sim_rtos.c simhw.c world.c simop.c tables.c truths.c mutants.c \
-           backtest.c runner.c wave1.c calib.c bfp_stub.c
+           backtest.c runner.c wave1.c calib.c covmutants.c coverage.c bfp_stub.c
 
 COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I.. -I. \
            -DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_SPIRAM=1 -DCONFIG_SPIRAM_MODE_OCT=1
@@ -31,7 +33,7 @@ SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-func
 FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))
 SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC))
 
-.PHONY: all backtest report one clean
+.PHONY: all backtest report one coverage clean
 
 all: $(BUILD)/backtest
 
@@ -65,6 +67,13 @@ report: $(BUILD)/backtest
 	python3 calib.py $(BUILD)/frames.tsv
 	$(BUILD)/backtest calib $(BUILD)/frames.tsv $(BUILD)/report-calibration.txt
 	$(BUILD)/backtest wave1 --fallible $(REPORT)
+
+# Every option at every question of every truthful run, each fork judged to
+# the end; coverage.py writes the report. COV_J sets the parallel jobs.
+COV_J ?= $(shell nproc 2>/dev/null || echo 4)
+coverage: $(BUILD)/backtest
+	$(BUILD)/backtest coverage -j $(COV_J) $(BUILD)/coverage.tsv
+	python3 coverage.py $(BUILD)/coverage.tsv ../answer-coverage.md
 
 one: $(BUILD)/backtest
 	$(BUILD)/backtest one $(ARGS)
