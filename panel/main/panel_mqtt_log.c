@@ -39,6 +39,7 @@
 #include "panel_ota_mqtt.h"
 #include "panel_plug_mqtt.h"
 #include "panel_plug_req.h"
+#include "panel_setup_mqtt.h"
 #include "panel_wdog.h"
 
 /* ESP_PLATFORM, not PANEL_SIM.
@@ -167,6 +168,9 @@ static char                   s_plug_up[64];
  * goes here. @req PLG-77 */
 static char                   s_plug_req_up[80];
 
+/* Where DEV-29's setup line answers, beside up/ota; empty without the receiver. */
+static char                   s_setup_up[64];
+
 /* QoS 0, and it has to be. This runs on esp-mqtt's own task - the event
  * handler is dispatched by esp_event_loop_run() from inside mqtt_task - so a
  * QoS 1 publish here would wait for a PUBACK that the same task has to read
@@ -183,6 +187,7 @@ static void push_say(void *ctx, const char *line) { (void) ctx; publish_line(s_p
 static void plug_say(void *ctx, const char *line) { (void) ctx; publish_line(s_plug_up, line); }
 static bool plug_ask(void *ctx, const char *line) { (void) ctx; return s_connected && publish_line(s_plug_req_up, line); }
 static bool log_say(const char *line) { return publish_line(s_topic, line); }
+static void setup_say(const char *line) { publish_line(s_setup_up, line); }
 
 /* What panel_ota_start() is handed for a trigger fired over MQTT.
  *
@@ -263,6 +268,31 @@ static void pub_task(void *arg)
     }
 }
 
+/* One message: the dn/ota trigger, else a push receiver's, fragments and all. */
+static void on_data(esp_mqtt_event_handle_t ev)
+{
+    /* ev->topic is not NUL-terminated - it points into esp-mqtt's own
+     * receive buffer, sized to this one message - so the comparison is
+     * length-bounded rather than a strcmp. Payload is not inspected:
+     * arriving on this topic, authenticated as this device's downlink,
+     * is the whole message. There is only one verb. */
+    if (ev->topic && ev->topic_len == (int) strlen(s_ota_topic)
+        && !memcmp(ev->topic, s_ota_topic, ev->topic_len)) {
+        ESP_LOGI(TAG, "ota check requested over mqtt");
+        panel_ota_start(ota_relay);
+        return;
+    }
+    /* The rest is a receiver's, continuation pieces (no topic) included: each
+     * claims only its own subtree, tried in order. @req DEV-14 @req PLG-46 @req DEV-29 */
+    if (!panel_ota_mqtt_data(ev->topic, ev->topic_len, ev->data, ev->data_len,
+                             ev->current_data_offset, ev->total_data_len) &&
+        !panel_setup_mqtt_data(ev->topic, ev->topic_len, ev->data, ev->data_len,
+                               ev->current_data_offset, ev->total_data_len, ev->retain)) {
+        panel_plug_mqtt_data(ev->topic, ev->topic_len, ev->data, ev->data_len,
+                             ev->current_data_offset, ev->total_data_len);
+    }
+}
+
 static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void) arg; (void) base;
@@ -298,6 +328,12 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (panel_plug_mqtt_available()) {
             esp_mqtt_client_subscribe(s_cli, panel_plug_mqtt_filter(), 1);
         }
+        /* disp/<id>/dn/setup/+ on the same terms; the broker answering at
+         * all is what ends a configuration's trial. @req DEV-29 */
+        if (panel_setup_mqtt_filter()[0]) {
+            esp_mqtt_client_subscribe(s_cli, panel_setup_mqtt_filter(), 1);
+            panel_setup_mqtt_connected();
+        }
         break;
     case MQTT_EVENT_DISCONNECTED:
         s_connected = false;
@@ -312,36 +348,24 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
         break;
     case MQTT_EVENT_DATA:
         panel_wdog_mqtt_event();
-        /* ev->topic is not NUL-terminated - it points into esp-mqtt's own
-         * receive buffer, sized to this one message - so the comparison is
-         * length-bounded rather than a strcmp. Payload is not inspected:
-         * arriving on this topic, authenticated as this device's downlink,
-         * is the whole message. There is only one verb. */
-        if (ev && ev->topic && ev->topic_len == (int) strlen(s_ota_topic)
-            && !memcmp(ev->topic, s_ota_topic, ev->topic_len)) {
-            ESP_LOGI(TAG, "ota check requested over mqtt");
-            panel_ota_start(ota_relay);
-            break;
-        }
-        /* Everything else this client is subscribed to belongs to one of the
-         * two push receivers, fragments and all - including the
-         * continuation events, which carry no topic at all and which each
-         * routes by remembering what its own first fragment was. Tried in a
-         * fixed order: each returns true only for a topic (or a
-         * continuation of one) inside its own subtree, so the second call
-         * only ever runs for an event the first one refused. @req DEV-14
-         * @req PLG-46 */
         if (ev) {
-            if (!panel_ota_mqtt_data(ev->topic, ev->topic_len, ev->data,
-                                     ev->data_len, ev->current_data_offset,
-                                     ev->total_data_len)) {
-                panel_plug_mqtt_data(ev->topic, ev->topic_len, ev->data,
-                                     ev->data_len, ev->current_data_offset,
-                                     ev->total_data_len);
-            }
+            on_data(ev);
         }
         break;
     default: break;
+    }
+}
+
+static void name_topics(const char *id)
+{
+    snprintf(s_topic, sizeof(s_topic), "disp/%s/up/log", id);
+    snprintf(s_alive, sizeof(s_alive), "disp/%s/up/alive", id);
+    snprintf(s_ota_topic, sizeof(s_ota_topic), "disp/%s/dn/ota", id);
+    snprintf(s_push_up, sizeof(s_push_up), "disp/%s/up/ota", id);
+    snprintf(s_plug_up, sizeof(s_plug_up), "disp/%s/up/plug", id);
+    snprintf(s_plug_req_up, sizeof(s_plug_req_up), "disp/%s/up/plug/request", id);
+    if (panel_setup_mqtt_available()) {
+        snprintf(s_setup_up, sizeof(s_setup_up), "disp/%s/up/setup", id);   /* @req DEV-29 */
     }
 }
 
@@ -361,12 +385,7 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
      * we authenticated with would simply be refused, so both are taken from
      * the same place. */
     const char *id = (device_id && device_id[0]) ? device_id : PANEL_MQTT_USER;
-    snprintf(s_topic, sizeof(s_topic), "disp/%s/up/log", id);
-    snprintf(s_alive, sizeof(s_alive), "disp/%s/up/alive", id);
-    snprintf(s_ota_topic, sizeof(s_ota_topic), "disp/%s/dn/ota", id);
-    snprintf(s_push_up, sizeof(s_push_up), "disp/%s/up/ota", id);
-    snprintf(s_plug_up, sizeof(s_plug_up), "disp/%s/up/plug", id);
-    snprintf(s_plug_req_up, sizeof(s_plug_req_up), "disp/%s/up/plug/request", id);
+    name_topics(id);
     s_ui_cb = progress;
 
     /* @req DEV-14 — PROD-BLOCKER. Inert, and silent, unless the image was
@@ -381,6 +400,7 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
      * mounts PluginFS against the real backend (or says why it could not)
      * and reuses the approval panel_ota_mqtt_bind() above already reads. */
     panel_plug_mqtt_bind(id, plug_say, NULL);
+    panel_setup_mqtt_bind(id, setup_say);   /* @req DEV-29: inert unless PANEL_MQTT_OTA */
     /* @req PLG-77. The other direction on the same subtree: the receiver above
      * takes a push, this takes the board's own ask for one out to whoever is
      * watching. The sink only - which capability this application fills, and

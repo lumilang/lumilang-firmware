@@ -7,6 +7,7 @@
  * (`keep`, the broker). The probe writes NVS itself; the browser also holds the
  * configuration and resends it here when NVS was erased. key=value text, not JSON:
  * a truncated line must not parse short.
+ * The same `setup` arrives from the debug broker through panel_setup_remote() (@req DEV-29).
  */
 #include <stdarg.h>
 #include <stddef.h>
@@ -33,6 +34,7 @@
 #include "bfp_qr.h"
 #include "panel.h"
 #include "panel_st7701.h"
+#include "setup_pins.h"
 #include "store_url.h"
 
 /* cap_keep ships with the capability; weak so an image without it links. */
@@ -61,6 +63,31 @@ static const char *TAG = "setup";
 static SemaphoreHandle_t s_arrived;
 static bool s_have_config;
 
+/* The line being run came over MQTT, and where its answers also go. @req DEV-29 */
+static void (*s_say)(const char *line);
+
+/* This image's chip, for the pin checks (setup_pins.h). */
+#if CONFIG_IDF_TARGET_ESP32
+static setup_chip_t s_chip = SETUP_CHIP_ESP32;
+#elif CONFIG_IDF_TARGET_ESP32S2
+static setup_chip_t s_chip = SETUP_CHIP_S2;
+#elif CONFIG_IDF_TARGET_ESP32S3
+static setup_chip_t s_chip = SETUP_CHIP_S3;
+#elif CONFIG_IDF_TARGET_ESP32C3
+static setup_chip_t s_chip = SETUP_CHIP_C3;
+#elif CONFIG_IDF_TARGET_ESP32P4
+static setup_chip_t s_chip = SETUP_CHIP_P4;
+#else
+static setup_chip_t s_chip = SETUP_CHIP_NONE;
+#endif
+/* Octal PSRAM or flash on an S3, PSRAM on a classic ESP32: more pins are the chip's. */
+#if (CONFIG_IDF_TARGET_ESP32S3 && (CONFIG_SPIRAM_MODE_OCT || CONFIG_ESPTOOLPY_OCT_FLASH)) || \
+    (CONFIG_IDF_TARGET_ESP32 && CONFIG_SPIRAM)
+static bool s_ext = true;
+#else
+static bool s_ext = false;
+#endif
+
 /* Structured, one object per line, for the same reason the probe's output is:
  * a page can drive its UI from it, and a person reading a plain terminal can
  * still see what happened. */
@@ -75,6 +102,9 @@ static void emit(const char *fmt, ...)
     va_end(ap);
     printf("%s\n", buf);
     fflush(stdout);
+    if (s_say) {
+        s_say(buf);
+    }
 }
 
 /* A value safe to print inside a JSON string without escaping. */
@@ -449,6 +479,50 @@ static bool config_refused(const panel_config_t *c, int nsig)
     return c->bus == PANEL_BUS_RGB && rgb_refused(c);
 }
 
+/* Every GPIO a configuration drives, -1s included; how many. */
+static int pins_of(const panel_config_t *c, int *out)
+{
+    int n = 0;
+    for (int i = 0; i < 8; i++) out[n++] = c->sig[i];
+    for (int i = 0; i < 16; i++) out[n++] = c->data[i];
+    for (int i = 0; i < 3; i++) out[n++] = c->init_spi[i];
+    out[n++] = c->touch_sda;
+    out[n++] = c->touch_scl;
+    out[n++] = c->touch_rst;
+    return n;
+}
+
+#define PINS_MAX 30
+
+/* The chip's own flash and PSRAM pins, on every path; over MQTT also a strap
+ * the stored configuration (`was`, NULL: none) did not already drive.
+ * setup_pins.h says why the two differ. @req DEV-29 */
+static bool pins_refused(const panel_config_t *c, const panel_config_t *was, bool remote)
+{
+    int pin[PINS_MAX], old[PINS_MAX];
+    int n = pins_of(c, pin), m = was ? pins_of(was, old) : 0;
+    for (int i = 0; i < n; i++) {
+        if (pin[i] < 0) {
+            continue;
+        }
+        const char *why = setup_pin_reserved(s_chip, s_ext, pin[i]);
+        bool known = false;
+        for (int j = 0; j < m && !known; j++) {
+            known = old[j] == pin[i];
+        }
+        if (!why && remote && setup_pin_strap(s_chip, pin[i]) && !known) {
+            why = "a boot strap the stored configuration does not drive";
+        }
+        if (why) {
+            emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"a pin this board cannot give the panel\","
+                 "\"gpio\":%d,\"why\":\"%s\",\"note\":\"nothing was changed. A strap is taken from the serial "
+                 "console, where somebody is at the board.\"}", pin[i], why);
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool wifi_refused(const char *what, const char *note)
 {
     emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\",\"note\":\"%s Nothing was stored.\"}",
@@ -547,12 +621,39 @@ static bool setup_store(const panel_config_t *c, const char *args, const char *m
     return true;
 }
 
-/* `setup` at any time: id= replaces the configuration, a line without it changes the fields it names. */
-static void cmd_setup(char *args)
-{
-    char mine[18];
-    panel_setup_mac(mine, sizeof(mine));
+static void setup_restore(void);
 
+/* @req DEV-29. A line from MQTT naming Wi-Fi, refused: a network the board cannot join takes it off the broker. */
+static bool remote_wifi_refused(const char *args)
+{
+    bool ssid = arg(args, "ssid") != NULL;
+    if (!s_say || !(ssid || arg(args, "pass"))) {
+        return false;
+    }
+    emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"Wi-Fi over MQTT\",\"field\":\"%s\",\"note\":\"nothing "
+         "was changed. A network is set on the glass, the console or the page.\"}", ssid ? "ssid" : "pass");
+    return true;
+}
+
+/* Keeps the one replaced (for `setup restore`), stores, and puts a line from MQTT on trial. @req DEV-29 */
+static bool setup_commit(panel_config_t *c, int n, const char *args, const char *mine, const char *changed)
+{
+    strlcpy(c->src, s_say ? "mqtt" : "serial", sizeof(c->src));   /* @req DEV-28 */
+    if (n > 0 && panel_config_keep_previous() != ESP_OK) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"the current configuration could not be kept\","
+             "\"note\":\"nothing was changed: without it there is nothing to restore.\"}");
+        return false;
+    }
+    if (!setup_store(n > 0 ? c : NULL, args, mine, changed)) {
+        return false;
+    }
+    panel_config_revert_arm(s_say != NULL && n > 0);
+    return true;
+}
+
+/* False, said, when mac= names another board; a whole line without mac= is taken with a warning. */
+static bool addressed_here(const char *args, const char *mine, bool full)
+{
     char *mac = arg(args, "mac");
     if (mac && strcasecmp(mac, mine) != 0) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"wrong board\","
@@ -561,22 +662,41 @@ static void cmd_setup(char *args)
              "belongs to the board it was measured on - writing it here would "
              "drive sixteen pins according to a map of some other "
              "hardware.\"}", printable(mac), mine);
-        return;
+        return false;
     }
-    bool full = arg(args, "id") != NULL;
     if (!mac && full) {
         emit("{\"t\":\"setup\",\"warn\":\"unaddressed\",\"i_am\":\"%s\","
              "\"note\":\"no mac= field, so this cannot be checked against the "
              "board it was measured on. Accepting it on the sender's word.\"}",
              mine);
     }
+    return true;
+}
 
-    panel_config_t c;
-    bool stored = true;
+/* `setup` at any time: id= replaces the configuration, a line without it changes the fields it names. */
+static void cmd_setup(char *args)
+{
+    char mine[18];
+    panel_setup_mac(mine, sizeof(mine));
+    if (!strcmp(args, "restore")) {
+        setup_restore();
+        return;
+    }
+    if (remote_wifi_refused(args)) {
+        return;
+    }
+
+    bool full = arg(args, "id") != NULL;
+    if (!addressed_here(args, mine, full)) {
+        return;
+    }
+
+    panel_config_t c, was;
+    bool stored = panel_config_load(&was) == ESP_OK;
     if (full) {
         setup_defaults(&c);
     } else {
-        stored = panel_config_load(&c) == ESP_OK;
+        c = was;
     }
     char changed[192] = "";
     int nsig = -1;
@@ -584,18 +704,17 @@ static void cmd_setup(char *args)
     if (n < 0) {
         return;
     }
-    if (n > 0 && !stored) {
+    if (n > 0 && !full && !stored) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"no stored configuration to change\","
              "\"note\":\"this board runs a compiled-in description, and changing a field of it "
              "would store a guess as if it were measured. Send a whole line, setup id=... - the "
              "flashing page has one for every board on file.\"}");
         return;
     }
-    if (n > 0 && config_refused(&c, nsig)) {
+    if (n > 0 && (config_refused(&c, nsig) || pins_refused(&c, stored ? &was : NULL, s_say != NULL))) {
         return;
     }
-    strlcpy(c.src, "serial", sizeof(c.src));   /* @req DEV-28 */
-    if (!setup_store(n > 0 ? &c : NULL, args, mine, changed)) {
+    if (!setup_commit(&c, n, args, mine, changed)) {
         return;
     }
 
@@ -608,6 +727,47 @@ static void cmd_setup(char *args)
     }
     vTaskDelay(pdMS_TO_TICKS(250));
     esp_restart();
+}
+
+/* `setup restore`: the configuration the last setup line replaced, back, and restart into it. @req DEV-29 */
+static void setup_restore(void)
+{
+    char id[32];
+    esp_err_t e = panel_config_restore(id, sizeof(id));
+    if (e == ESP_ERR_NOT_FOUND) {
+        emit("{\"t\":\"setup\",\"restored\":false,\"err\":\"nothing to restore\",\"note\":\"no setup line "
+             "has replaced a configuration on this board.\"}");
+        return;
+    }
+    if (e != ESP_OK) {
+        emit("{\"t\":\"setup\",\"restored\":false,\"err\":\"%s\"}", esp_err_to_name(e));
+        return;
+    }
+    emit("{\"t\":\"setup\",\"restored\":true,\"id\":\"%s\",\"note\":\"the previous configuration is back%s. "
+         "Restarting into it; setup restore again undoes this.\"}", printable(id), id[0] ? "" : " (none: not set up)");
+    if (s_arrived) {
+        xSemaphoreGive(s_arrived);
+    }
+    vTaskDelay(pdMS_TO_TICKS(250));
+    esp_restart();
+}
+
+/* One per wire; the lock keeps two lines from dispatching at once. @req WEB-16 */
+static SemaphoreHandle_t s_dispatch_lock;
+
+void panel_setup_remote(const char *fields, void (*say)(const char *line))
+{
+    static char line[SETUP_LINE_MAX];
+    if (s_dispatch_lock) {
+        xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
+    }
+    strlcpy(line, fields, sizeof(line));
+    s_say = say;
+    cmd_setup(line);   /* does not return when it stores */
+    s_say = NULL;
+    if (s_dispatch_lock) {
+        xSemaphoreGive(s_dispatch_lock);
+    }
 }
 
 /* `wifi scan`: a line per network the radio hears, strongest first, then the
@@ -869,6 +1029,8 @@ static void cmd_help(char *args)
          "and whether it has a stored configuration\"}");
     emit("{\"t\":\"help\",\"cmd\":\"setup <fields>     id=... replaces the "
          "configuration, without id= only the fields named change; restarts into it\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"setup restore      the configuration the last setup "
+         "replaced, back; again undoes it\"}");
     emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "
          "configuration\"}");
     emit("{\"t\":\"help\",\"cmd\":\"wifi <ssid> <pass>  join a network "
@@ -953,9 +1115,6 @@ static int read_usb(uint8_t *ch)
     return usb_serial_jtag_read_bytes(ch, 1, portMAX_DELAY);
 }
 #endif
-
-/* One per wire; the lock keeps two lines from dispatching at once. @req WEB-16 */
-static SemaphoreHandle_t s_dispatch_lock;
 
 static volatile bool s_typed_u0, s_typed_usj;
 

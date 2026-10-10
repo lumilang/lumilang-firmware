@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""
+setupline — send a setup line to a development board over the broker.
+
+@req DEV-29
+
+    tools/setupline.py <device-id> 'mirror_x=1 tctrl=GT911'   # change those fields
+    tools/setupline.py <device-id> 'id=dlc35010r ctrl=… …'     # replace the configuration
+    tools/setupline.py <device-id> --restore                   # the one before, back
+    tools/setupline.py <device-id> --watch 70                  # read up/setup and up/device
+
+The line is the console's `setup` line without the word `setup`: the same
+field table, the same checks (panel/main/panel_setup.c). The board answers on
+disp/<id>/up/setup with the console's JSON (`pass=***` never needed: Wi-Fi is
+refused over MQTT), restarts into what it stored, and puts it on trial: if
+it does not reach the broker within 300 s, or boots three times without
+reaching it, the previous configuration is put back. This waits for the
+board to say `confirmed` (or `reverted`) and exits 0 only on `confirmed`.
+
+PROD-BLOCKER, like tools/otaflash.py, and refused by the board unless it is:
+an image built with PANEL_MQTT_OTA, a board approved through dn/ota/approve
+(`otaflash.py <id> --approve`), and a publish on the `server` credential.
+Before sending, this checks the same things from outside: the board's
+retained health says `ota_push: approved`, and the board is live right now
+(`ALIVE` answered on the control channel, else two health ticks), the gate
+.claude/skills/board-flash/live_push.py puts in front of a push. Never point
+it at a board somebody else owns.
+
+Credentials: MQTT_HOST, MQTT_PORT, MQTT_USERNAME, MQTT_PASSWORD, read from
+the environment (a full lab's) and never printed.
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / ".claude" / "skills" / "board-flash"))
+import otaflash   # noqa: E402  - Conn and env, not a second MQTT client
+import live_push  # noqa: E402  - the liveness gate a push already goes through
+
+
+def refusal(line):
+    """Why this tool will not send `line`, or None. The board refuses the
+    same things; saying so here sends nothing at all."""
+    words = line.split()
+    if not words:
+        return "an empty line changes nothing"
+    if words[0] == "setup":
+        return "send the fields without the word `setup`"
+    if any(w.startswith(("ssid=", "pass=")) for w in words):
+        return ("Wi-Fi is refused over MQTT: a network the board cannot join takes it off "
+                "the broker, out of reach of the revert. Set it on the glass, the console or the page")
+    if len(line.encode()) > 511:
+        return "a setup line is at most 511 bytes"
+    return None
+
+
+def health_refusal(health):
+    """Why the board's retained health says it will refuse, or None."""
+    if health is None:
+        return "no retained up/health: nothing has heard from this board"
+    push = health.get("ota_push")
+    if push == "absent":
+        return "this image carries no MQTT receiver (built without PANEL_MQTT_OTA)"
+    if push != "approved":
+        return "this board is not approved: `tools/otaflash.py <id> --approve` enrols it, as for a push"
+    return None
+
+
+def answer_of(payload):
+    try:
+        a = json.loads(payload)
+    except ValueError:
+        return None
+    return a if isinstance(a, dict) and a.get("t") == "setup" else None
+
+
+def outcome(answers, restore=False):
+    """(done, ok, why) from the up/setup answers so far, in order. A restore
+    is not on trial, so its own answer ends it."""
+    for a in answers:
+        if a.get("stored") is False or a.get("restored") is False:
+            return True, False, "refused: %s" % a.get("err", "?")
+        if restore and a.get("restored"):
+            return True, True, "restored %s; it restarts into it" % (a.get("id") or "no configuration")
+        if a.get("reverted"):
+            return True, False, "reverted: %s" % a.get("note", "")
+        if a.get("confirmed"):
+            return True, True, "confirmed: back on the broker on %s" % (a.get("id") or "no configuration")
+    return False, False, ""
+
+
+def args():
+    ap = argparse.ArgumentParser(description="Send a setup line to a development board over the broker (DEV-29).")
+    ap.add_argument("device")
+    ap.add_argument("line", nargs="?", help="the setup line's fields, quoted as one argument")
+    ap.add_argument("--restore", action="store_true", help="put the previous configuration back")
+    ap.add_argument("--watch", type=float, metavar="SECONDS", help="only read up/setup and up/device")
+    ap.add_argument("--ctrl-timeout", type=float, default=5.0)
+    ap.add_argument("--gate-window", type=float, default=120.0)
+    ap.add_argument("--confirm-timeout", type=float, default=420.0,
+                    help="seconds to wait for confirmed or reverted (420: past the 300 s trial)")
+    return ap.parse_args()
+
+
+def watch(conn, t, secs):
+    end = time.time() + secs
+    while time.time() < end:
+        for topic, payload in conn.pump(1.0):
+            if topic in (t["up/setup"], t["up/device"]):
+                print("  %s %s" % (topic.split("/", 2)[2], payload))
+    return 0
+
+
+def gate(conn, t, a):
+    """Why nothing is sent (approval, then liveness), or None."""
+    health = None
+    for topic, payload in conn.pump(3.0):
+        if topic == t["up/health"]:
+            health = json.loads(payload)
+    why = health_refusal(health)
+    if why or live_push.check_alive(conn, t["dn/ctrl"], t["up/ctrl"], a.ctrl_timeout):
+        return why
+    live, why = live_push.evaluate(live_push.watch_health(conn, t["up/health"], a.gate_window), a.gate_window)
+    return None if live else why
+
+
+def send(conn, t, a):
+    leaf, body = ("dn/setup/restore", b"") if a.restore else ("dn/setup/line", a.line.encode())
+    # QoS 1, never retained: the board refuses a retained line, which would run on every reconnect.
+    conn.publish("disp/%s/%s" % (a.device, leaf), body, qos=1)
+    print("setupline: sent on %s" % leaf)
+    answers, end = [], time.time() + a.confirm_timeout
+    while time.time() < end:
+        for topic, payload in conn.pump(1.0):
+            if topic == t["up/setup"]:
+                print("  <- %s" % payload)
+                answers += [x for x in [answer_of(payload)] if x]
+            elif topic == t["up/device"] and answers:
+                print("  device %s" % payload)
+        done, ok, why = outcome(answers, a.restore)
+        if done:
+            print("setupline: %s" % why)
+            return 0 if ok else 1
+    print("setupline: no confirmed or reverted within %.0f s - read `--watch 70`" % a.confirm_timeout)
+    return 1
+
+
+def main():
+    a = args()
+    why = None if a.watch or a.restore else refusal(a.line or "")
+    if why:
+        print("setupline: %s - nothing sent" % why)
+        return 2
+    host, port = otaflash.env("MQTT_HOST"), int(os.environ.get("MQTT_PORT", "1883"))
+    conn = otaflash.Conn(host, port, otaflash.env("MQTT_USERNAME"), otaflash.env("MQTT_PASSWORD"),
+                         "setupline-%d" % (os.getpid() % 100000))
+    t = {k: "disp/%s/%s" % (a.device, k) for k in ("up/health", "up/setup", "up/device", "dn/ctrl", "up/ctrl")}
+    conn.subscribe(t["up/health"], t["up/setup"], t["up/device"], t["up/ctrl"])
+    print("connected %s:%d" % (host, port))
+    try:
+        if a.watch:
+            return watch(conn, t, a.watch)
+        why = gate(conn, t, a)
+        if why:
+            print("setupline: %s - nothing sent" % why)
+            return 2
+        print("setupline: %s is live" % a.device)
+        return send(conn, t, a)
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

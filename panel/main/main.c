@@ -25,6 +25,7 @@
 #include "theme/lumilang_theme.h"
 #include "images/icons_compiled.h"
 #include "panel.h"
+#include "panel_setup_mqtt.h"
 #include "store_url.h"
 #include "navbar.h"
 #include "panel_gesture.h"
@@ -661,6 +662,18 @@ static void bench_density(void)
 }
 #endif
 
+#if PANEL_SIM
+static void bench_nvs_up(void)
+{
+    esp_err_t nv = nvs_flash_init();
+    if (nv == ESP_ERR_NVS_NO_FREE_PAGES || nv == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        nv = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(nv);
+}
+#endif
+
 #if !PANEL_SIM
 /* @req HW-1. Nothing stored: wait for a setup line - for ever, driving
  * nothing, with no board compiled in; 30 s before the P4's one board starts,
@@ -699,12 +712,8 @@ void app_main(void)
      * no probe and nothing to read. The store writes the channel it follows
      * into NVS, so without this the first tap on a set is refused with
      * ESP_ERR_NVS_NOT_INITIALIZED and the loop stops one step from the end. */
-    esp_err_t nv = nvs_flash_init();
-    if (nv == ESP_ERR_NVS_NO_FREE_PAGES || nv == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        nv = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(nv);
+    bench_nvs_up();
+    panel_setup_mqtt_boot();   /* @req DEV-29 */
 
     lv_init();
     lv_tick_set_cb(lvgl_tick_cb);
@@ -716,6 +725,7 @@ void app_main(void)
 #else
     panel_config_t cfg;
     esp_err_t got = panel_config_load(&cfg);
+    panel_setup_mqtt_boot();   /* @req DEV-29: a configuration on trial counts this boot, or is reverted */
     panel_config_report(&cfg);
 
     /* The console comes up before the panel does, and says who this board is

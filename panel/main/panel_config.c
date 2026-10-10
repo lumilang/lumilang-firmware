@@ -153,31 +153,18 @@ static bool bus_scans(panel_bus_t b)
     return b == PANEL_BUS_RGB || b == PANEL_BUS_DSI;
 }
 
-esp_err_t panel_config_load(panel_config_t *out)
+/* One namespace's configuration, as stored: ESP_ERR_NOT_FOUND for none,
+ * ESP_ERR_INVALID_STATE for one with no id. No fallback, no checks. */
+static esp_err_t read_ns(const char *ns, panel_config_t *out)
 {
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        err = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(err);
-
     nvs_handle_t h;
-    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
-        ESP_LOGW(TAG, "no stored configuration");
-        fallback(out);
+    memset(out, 0, sizeof(*out));
+    if (nvs_open(ns, NVS_READONLY, &h) != ESP_OK) {
         return ESP_ERR_NOT_FOUND;
     }
-
-    memset(out, 0, sizeof(*out));
     size_t n = sizeof(out->id);
     if (nvs_get_str(h, "id", out->id, &n) != ESP_OK) {
-        /* A namespace with no id in it is not a configuration. Treating a
-         * half-written one as usable is how a panel comes up driving a bus
-         * that is not there. */
         nvs_close(h);
-        ESP_LOGW(TAG, "stored configuration is incomplete");
-        fallback(out);
         return ESP_ERR_INVALID_STATE;
     }
     n = sizeof(out->controller);
@@ -227,6 +214,36 @@ esp_err_t panel_config_load(panel_config_t *out)
     load_scan_timing(h, out);
     out->from_nvs = true;
     nvs_close(h);
+    return ESP_OK;
+}
+
+static void nvs_up(void)
+{
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(err);
+}
+
+esp_err_t panel_config_load(panel_config_t *out)
+{
+    nvs_up();
+    esp_err_t got = read_ns(NS, out);
+    if (got == ESP_ERR_NOT_FOUND) {
+        ESP_LOGW(TAG, "no stored configuration");
+        fallback(out);
+        return got;
+    }
+    if (got != ESP_OK) {
+        /* A namespace with no id in it is not a configuration. Treating a
+         * half-written one as usable is how a panel comes up driving a bus
+         * that is not there. */
+        ESP_LOGW(TAG, "stored configuration is incomplete");
+        fallback(out);
+        return got;
+    }
 
     /* An rgb configuration with no pixel clock is not a configuration. There
      * is no controller to ask for a default and nothing to fall back on: the
@@ -269,7 +286,7 @@ static void put_bool(nvs_handle_t h, const char *k, bool v)
  * in that gap, so flashing this application erases whatever the probe stored.
  * The configuration therefore comes back in from outside, and this is where
  * it lands. */
-esp_err_t panel_config_store(const panel_config_t *c)
+static esp_err_t store_ns(const char *ns, const panel_config_t *c)
 {
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -281,7 +298,7 @@ esp_err_t panel_config_store(const panel_config_t *c)
     }
 
     nvs_handle_t h;
-    err = nvs_open(NS, NVS_READWRITE, &h);
+    err = nvs_open(ns, NVS_READWRITE, &h);
     if (err != ESP_OK) {
         return err;
     }
@@ -347,6 +364,12 @@ esp_err_t panel_config_store(const panel_config_t *c)
 
     err = nvs_commit(h);
     nvs_close(h);
+    return err;
+}
+
+esp_err_t panel_config_store(const panel_config_t *c)
+{
+    esp_err_t err = store_ns(NS, c);
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "stored %s (%s) %dx%d", c->id, c->controller,
                  c->width, c->height);
@@ -354,10 +377,10 @@ esp_err_t panel_config_store(const panel_config_t *c)
     return err;
 }
 
-esp_err_t panel_config_forget(void)
+static esp_err_t erase_ns(const char *ns)
 {
     nvs_handle_t h;
-    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    esp_err_t err = nvs_open(ns, NVS_READWRITE, &h);
     if (err != ESP_OK) {
         return err;
     }
@@ -366,7 +389,119 @@ esp_err_t panel_config_forget(void)
     nvs_close(h);
     return err;
 }
+
+esp_err_t panel_config_forget(void)
+{
+    return erase_ns(NS);
+}
 /* @req end */
+
+/* ------------------------------------------- the one before, and its trial
+ *
+ * @req DEV-29. "panelprev" holds the configuration the last setup line
+ * replaced, written whole like "panelcfg"; no id in it means the board was
+ * not set up. "setuprvt" holds the trial a configuration from
+ * MQTT is on (pend, boots) and the note a revert leaves (why), apart from
+ * both so neither write erases it. */
+#define PREV_NS "panelprev"
+#define TRIAL_NS "setuprvt"
+
+esp_err_t panel_config_keep_previous(void)
+{
+    nvs_up();
+    panel_config_t cur;
+    esp_err_t got = read_ns(NS, &cur);
+    if (got == ESP_OK) {
+        return store_ns(PREV_NS, &cur);
+    }
+    return erase_ns(PREV_NS);   /* an empty "panelprev": nothing was stored before */
+}
+
+esp_err_t panel_config_restore(char *id, size_t n)
+{
+    nvs_up();
+    nvs_handle_t h;
+    if (nvs_open(PREV_NS, NVS_READONLY, &h) != ESP_OK) {
+        return ESP_ERR_NOT_FOUND;        /* no setup line ever replaced one */
+    }
+    nvs_close(h);
+    panel_config_t prev, cur;
+    esp_err_t had = read_ns(PREV_NS, &prev), has = read_ns(NS, &cur);
+    /* Swapped, so a second restore undoes the first. */
+    esp_err_t err = has == ESP_OK ? store_ns(PREV_NS, &cur) : erase_ns(PREV_NS);
+    if (err == ESP_OK) {
+        err = had == ESP_OK ? store_ns(NS, &prev) : erase_ns(NS);
+    }
+    strlcpy(id, had == ESP_OK ? prev.id : "", n);
+    if (err == ESP_OK) {
+        panel_config_revert_arm(false);
+        ESP_LOGW(TAG, "restored the previous configuration: %s", had == ESP_OK ? prev.id : "nothing (not set up)");
+    }
+    return err;
+}
+
+void panel_config_revert_arm(bool on)
+{
+    nvs_handle_t h;
+    if (nvs_open(TRIAL_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    if (on) {
+        nvs_set_u8(h, "pend", 1);
+        nvs_set_u8(h, "boots", 0);
+    } else {
+        nvs_erase_key(h, "pend");
+        nvs_erase_key(h, "boots");
+    }
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+int panel_config_revert_boot(bool count)
+{
+    nvs_handle_t h;
+    uint8_t pend = 0, boots = 0;
+    if (nvs_open(TRIAL_NS, count ? NVS_READWRITE : NVS_READONLY, &h) != ESP_OK) {
+        return 0;
+    }
+    if (nvs_get_u8(h, "pend", &pend) != ESP_OK || !pend) {
+        nvs_close(h);
+        return 0;
+    }
+    nvs_get_u8(h, "boots", &boots);
+    if (count && boots < 255) {
+        nvs_set_u8(h, "boots", ++boots);
+        nvs_commit(h);
+    }
+    nvs_close(h);
+    return boots ? boots : 1;
+}
+
+void panel_config_revert_note(const char *why)
+{
+    nvs_handle_t h;
+    if (nvs_open(TRIAL_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_str(h, "why", why);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+bool panel_config_revert_said(char *why, size_t n)
+{
+    nvs_handle_t h;
+    if (nvs_open(TRIAL_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    size_t len = n;
+    bool had = nvs_get_str(h, "why", why, &len) == ESP_OK;
+    if (had) {
+        nvs_erase_key(h, "why");
+        nvs_commit(h);
+    }
+    nvs_close(h);
+    return had;
+}
 
 /* Preferences live in their own namespace, and that is the whole reason this
  * pair exists rather than two more fields on panel_config_t: the probe writes
