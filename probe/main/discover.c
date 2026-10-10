@@ -182,6 +182,19 @@ static void cut_by_panel_class(pl_panel_class_t declared, int *score)
     }
 }
 
+/* The package facts every reserved-pin check reads: the efuse package on a
+ * classic ESP32, plus native USB's relaxation once UART0 input proves a
+ * bridge (PL_PKG_USB_RELAXED) - so scoring frees 19/20 exactly where
+ * probe_pin_is_dangerous() does. @req HW-8 */
+static unsigned run_pkgver(void)
+{
+    unsigned v = probe_console_uart0_input_seen() ? PL_PKG_USB_RELAXED : 0;
+#if CONFIG_IDF_TARGET_ESP32
+    v |= esp_efuse_get_pkg_ver();
+#endif
+    return v;
+}
+
 bool probe_discover(void)
 {
     if (PROBE_CANDIDATE_COUNT == 0) {
@@ -482,10 +495,7 @@ bool probe_discover(void)
     static int score_before_bl[PROBE_CANDIDATE_COUNT];
     bool bl_filtered = false;
     int n_killed = 0, n_reported = 0;
-    unsigned pkgver = 0;
-#if CONFIG_IDF_TARGET_ESP32
-    pkgver = esp_efuse_get_pkg_ver();
-#endif
+    const unsigned pkgver = run_pkgver();
     const pl_chip_t chipkind = probe_chip_kind();
     for (size_t i = 0; i < PROBE_CANDIDATE_COUNT; i++) {
         const probe_candidate_t *c = &PROBE_CANDIDATES[i];

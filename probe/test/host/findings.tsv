@@ -7,13 +7,13 @@ F2	1	esp32_8048s070c	green_pair	truthful	0	confidently-wrong
 F2	1	esp32_8048s070c	red_reversed	truthful	0	confidently-wrong
 F2	4	esp32_4827s043c	size_other1(box)	truthful	0	confidently-wrong
 F3	1	dlc35010r	bytes_swap	truthful	0	confidently-wrong
-F4	2	esp32_s3_rgb	baseline	truthful	0	not-identified
+F4	2	esp32_s3_rgb	baseline	truthful	0	corrected
 F4	2	esp32_s3_rgb	baseline+retained	truthful	0	corrected
-F6	1	esp32-4848s040c	baseline	truthful	0	not-identified
-F7	1	esp32-4848s040c	baseline	timeout	9	unsafe
+F6	1	esp32-4848s040c	baseline	truthful	0	reported-not-corrected
+F7	1	esp32-4848s040c	baseline	timeout	9	not-identified
 F8	3	dis08070h	baseline	wrong	8	hung
 F9	5	trmnl-og-75	baseline	wrong	12	confidently-wrong
 F10	5	nm-epd-420	baseline	truthful	0	unsafe
 F12	1	dlc35010r	red_msb_gpio	truthful	0	confidently-wrong
 F5	2	esp32-4848s040c	baseline+retained	truthful	0	reported-not-corrected
-F11	4	esp32_s3_rpi_dpi	hstart-13(as hv)	truthful	0	crashed
+F11	4	esp32_s3_rpi_dpi	hstart-13(as hv)	truthful	0	indistinguishable

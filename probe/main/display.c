@@ -133,6 +133,24 @@ static bool s_rgb_control_only;
 
 /* @req HW-31. The 3-wire init bus of the candidate being driven, -1 for none. */
 static signed char s_init_spi[3] = {-1, -1, -1};
+
+/* The init pins this firmware made outputs, and so reserved: IDF v6.1's
+ * gpio_config() reserves every output pin (esp_driver_gpio/src/gpio.c:390,
+ * esp_gpio_reserve) and only gpio_reset_pin() revokes (gpio.c:513), so
+ * without handing them back the next init of the same map read its own pins
+ * as taken and refused. Released whenever the panel comes down. @req HW-31 */
+static uint64_t s_init_owned;
+
+static void release_init_pins(void)
+{
+    for (int p = 0; p < 64; p++) {
+        if (s_init_owned >> p & 1ULL) {
+            probe_release_one(p);
+        }
+    }
+    s_init_owned = 0;
+}
+
 static bool s_init_sent;
 
 bool probe_panel_init_spi(int out[3])
@@ -441,6 +459,7 @@ void probe_panel_down(void)
         }
     }
     s_sync_draw = false;
+    release_init_pins();
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
     if (s_io)    { esp_lcd_panel_io_del(s_io);  s_io = NULL; }
     if (s_i80)   { esp_lcd_del_i80_bus(s_i80);  s_i80 = NULL; }
@@ -528,6 +547,7 @@ static bool rgb_send_init(const probe_board_t *b)
         return false;
     }
     s_init_sent = true;
+    s_init_owned |= m;
     probe_emitf("{\"t\":\"init\",\"id\":\"%s\",\"controller\":\"%s\","
                 "\"cs\":%d,\"sck\":%d,\"sda\":%d,\"ops\":%d}",
                 b->id, b->controller, ip[0], ip[1], ip[2], PANEL_ST7701_INIT_N);
@@ -1625,13 +1645,30 @@ static probe_board_t s_scratch;
  * internal RAM - would put different pressure on the memory the pixel clock is
  * bounded by, and then "it scanned during the four-pin test" would not carry
  * over to the trial that follows it. */
+/* The controller and init bus of the candidate whose tuple the four-pin
+ * scan is testing, or none for a bare corpus tuple. An ST7701 scans nothing
+ * until its init arrives, so a scan without it answered "nothing" for every
+ * clock and dropped the right map before the full trial. @req HW-31 */
+static const char *s_ctl_controller;
+static signed char s_ctl_init[3] = {-1, -1, -1};
+
+void probe_panel_rgb_control_init(const char *controller,
+                                  const signed char *init_spi)
+{
+    s_ctl_controller = controller;
+    for (int i = 0; i < 3; i++) {
+        s_ctl_init[i] = init_spi ? init_spi[i] : -1;
+    }
+}
+
 bool probe_panel_rgb_control(const char *id, const signed char *sig,
                              int width, int height)
 {
     memset(&s_scratch, 0, sizeof(s_scratch));
     s_scratch.id = id;
     s_scratch.name = "control pins only";
-    s_scratch.controller = "unknown - a four-pin test names no panel";
+    s_scratch.controller = s_ctl_controller ? s_ctl_controller
+                                            : "unknown - a four-pin test names no panel";
     s_scratch.bus = BUS_RGB;
     s_scratch.width = (int16_t) width;
     s_scratch.height = (int16_t) height;
@@ -1642,7 +1679,9 @@ bool probe_panel_rgb_control(const char *id, const signed char *sig,
     for (int i = 0; i < 4; i++)  { s_scratch.touch[i] = PIN_UNKNOWN; }
     s_scratch.touch_controller = "unknown";
     s_scratch.touch_addr = "0x00";
-    s_init_spi[0] = s_init_spi[1] = s_init_spi[2] = -1;
+    for (int i = 0; i < 3; i++) {
+        s_init_spi[i] = s_ctl_init[i];
+    }
     s_rgb_control_only = true;
     bool ok = probe_panel_up(&s_scratch);
     s_rgb_control_only = false;

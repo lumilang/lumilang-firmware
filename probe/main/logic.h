@@ -302,6 +302,11 @@ pl_agree_t pl_candidate_agrees(pl_bus_t cand_bus, int cand_w, int cand_h,
 #define PL_PKG_ESP32D2WDQ5  2
 #define PL_PKG_ESP32PICOD4  4
 
+/* Not an efuse value: OR'd into pkg_ver by a caller that has seen UART0
+ * input this boot (pl_native_usb_relaxed below), so every scoring and tuple
+ * check frees 19/20 exactly where probe_pin_is_dangerous() does. */
+#define PL_PKG_USB_RELAXED  0x10000u
+
 bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio);
 
 /* Native USB D-/D+ (19/20) stay reserved chip-wide (pl_pin_reserved above)

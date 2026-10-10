@@ -833,6 +833,7 @@ static int ctl_phase(const probe_candidate_t *c, const int *alt, int n_alt,
     const probe_rgb_control_t *corp = NULL;
     int asked = 0;
     *stopped = false;
+    probe_panel_rgb_control_init(c->controller, (const signed char *) c->init_spi);
     for (int k = 0; k <= n_alt; k++) {
         signed char sg[4] = {c->sig[0], c->sig[1], c->sig[2],
                              (signed char) (k ? alt[k - 1] : c->sig[3])};
@@ -927,6 +928,7 @@ static int rgb_tuple_sweep(const char *const *state, pl_chip_t chip,
     if (probe_safe_mode()) {
         return -1;
     }
+    probe_panel_rgb_control_init(NULL, NULL);   /* a bare tuple names no panel */
     if (!probe_backlight_verdict(NULL, NULL)) {
         probe_emitf("{\"t\":\"note\",\"msg\":\"the corpus's control tuples "
                     "would be swept here, and they are not: with no backlight "

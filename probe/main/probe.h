@@ -126,6 +126,10 @@ bool probe_panel_up_candidate(const struct probe_candidate_s *c);
  * once, and it settles them while four pins are driven rather than twenty. */
 bool probe_panel_rgb_control(const char *id, const signed char *sig,
                              int width, int height);
+/* The controller and 3-wire init bus the next four-pin scans send first
+ * (a candidate's own); NULLs for a bare corpus tuple. @req HW-31 */
+void probe_panel_rgb_control_init(const char *controller,
+                                  const signed char *init_spi);
 
 /* Primitives the flow drives. */
 bool probe_panel_up(const struct probe_board_s *b);

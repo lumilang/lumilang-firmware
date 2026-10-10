@@ -384,9 +384,14 @@ bool pl_inventory_decides(int claimed_pins)
 /* @req HW-34. One rule for the probe and the panel's fingerprint, in probe/components/board_fp. */
 bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio)
 {
+    /* Native USB D-/D+ on S2/S3 are free once UART0 input shows they are not the console. */
+    if ((pkg_ver & PL_PKG_USB_RELAXED) && chip != PL_CHIP_ESP32 && chip != PL_CHIP_P4
+        && (gpio == 19 || gpio == 20)) {
+        return false;
+    }
     return bfp_pin_reserved(chip == PL_CHIP_ESP32 ? BFP_ESP32 : chip == PL_CHIP_P4 ? BFP_ESP32P4
                                                                                : BFP_ESP32S3,
-                            pkg_ver, gpio);
+                            pkg_ver & ~PL_PKG_USB_RELAXED, gpio);
 }
 
 bool pl_native_usb_relaxed(bool uart0_input_seen, int gpio)
