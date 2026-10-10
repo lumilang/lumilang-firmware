@@ -1,0 +1,520 @@
+/* The operator: answers every question from what the world model puts on
+ * the glass. Its perception is its own - colour names from a hue angle, not
+ * pl_hue_of() - and with no honest option it takes probe_ask's escape
+ * (PROBING.md section 6, rule 2). op_cfg injects the fallible variants. */
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "board_profiles.h"
+#include "probe.h"
+#include "sim.h"
+#include "simop.h"
+
+op_cfg_t op_cfg;
+op_log_t op_log;
+void (*op_on_runaway)(void);
+
+static scene_t s_prev, s_cur;
+static bool s_have_prev;
+static bool s_prev_lit;           /* the lamp as the last look ended */
+static bool s_baseline_dark = true;
+static char s_text_id[64];
+static char s_describe[160];
+
+/* ---- perception ---------------------------------------------------------- */
+const char *op_hue_name(unsigned rgb)
+{
+    double r = (rgb >> 16 & 255) / 255.0, g = (rgb >> 8 & 255) / 255.0,
+           b = (rgb & 255) / 255.0;
+    double mx = fmax(r, fmax(g, b)), mn = fmin(r, fmin(g, b));
+    if (mx < 0.16) {
+        return "black";
+    }
+    double sat = (mx - mn) / mx;
+    if (sat < 0.25) {
+        return "white";
+    }
+    double h;
+    if (mx == r) {
+        h = 60.0 * fmod((g - b) / (mx - mn), 6.0);
+    } else if (mx == g) {
+        h = 60.0 * ((b - r) / (mx - mn) + 2.0);
+    } else {
+        h = 60.0 * ((r - g) / (mx - mn) + 4.0);
+    }
+    if (h < 0) {
+        h += 360.0;
+    }
+    if (h < 20 || h >= 330) return "red";
+    if (h < 70) return "yellow";
+    if (h < 160) return "green";
+    if (h < 200) return "cyan";
+    if (h < 260) return "blue";
+    return "purple";
+}
+
+static double brightness(unsigned rgb)
+{
+    unsigned r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
+    unsigned m = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    return m / 255.0;
+}
+
+static unsigned bar_rgb(const scene_t *s, int i)
+{
+    int w = s->glass_w > 0 ? s->glass_w : 240, h = s->glass_h > 0 ? s->glass_h : 240;
+    return world_glass_rgb(s, (2 * i + 1) * w / 8, h / 2);
+}
+
+/* Are the four bars there, and what does each look like? */
+static bool bars_present(const scene_t *s)
+{
+    int distinct = 0;
+    for (int i = 0; i < 4; i++) {
+        if (strcmp(op_hue_name(bar_rgb(s, i)), "black")) {
+            distinct++;
+        }
+    }
+    return distinct >= 2;
+}
+
+static bool bars_right(const scene_t *s)
+{
+    static const char *WANT[4] = {"red", "green", "blue", "white"};
+    for (int i = 0; i < 4; i++) {
+        if (strcmp(op_hue_name(bar_rgb(s, i)), WANT[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Is any of the square visible in this glass corner? 0 TL 1 TR 2 BL 3 BR. A
+ * person sees a sliver as "the square, cut off", not as "missing". */
+static bool square_at(const scene_t *s, int corner, unsigned want)
+{
+    int w = s->glass_w, h = s->glass_h;
+    for (int dy = 0; dy < 64; dy += 2) {
+        for (int dx = 0; dx < 64; dx += 2) {
+            int x = (corner & 1) ? w - 1 - dx : dx;
+            int y = (corner & 2) ? h - 1 - dy : dy;
+            unsigned c = world_glass_rgb(s, x, y);
+            if (strcmp(op_hue_name(c), "black") && !strcmp(op_hue_name(c), op_hue_name(want))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static int px_to_mm(int px)
+{
+    double d = sqrt((double) T.w * T.w + (double) T.h * T.h);
+    double mm = d > 0 && T.diag_mm > 0 ? abs(px) * (double) T.diag_mm / d : abs(px) / 6.5;
+    return (int) (mm + 0.5);
+}
+
+/* ---- answering ------------------------------------------------------------ */
+static int find(const probe_option_t *o, size_t n, const char *v)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (!strcmp(o[i].value, v)) {
+            return (int) i;
+        }
+    }
+    return -1;
+}
+
+static bool is_glass_question(const char *id)
+{
+    return !strncmp(id, "bl.", 3) || !strncmp(id, "rgb.", 4)
+        || !strcmp(id, "discover.saw") || !strncmp(id, "rescue.", 7)
+        || !strncmp(id, "refine.", 7) || !strncmp(id, "panel.", 6)
+        || !strcmp(id, "rst.split") || !strcmp(id, "bus.stripes");
+}
+
+/* The honest answer as an option value, or NULL with s_describe set when no
+ * option says it. */
+static const char *honest(const char *id, const char *q, const scene_t *s,
+                          const probe_option_t *o, size_t n)
+{
+    bool came_on = !s_prev_lit && s->lit;
+    bool went_dark = s_prev_lit && !s->lit && !s->lamp_toggled;
+    s_describe[0] = '\0';
+
+    if (!strcmp(id, "board.marks")) return "done";
+    if (!strcmp(id, "board.touch")) return T.has_touch ? "yes" : "no";
+    if (!strcmp(id, "touch.hold")) return "ready";
+    if (!strcmp(id, "board.panel_class")) return T.epaper ? "epaper" : "lcd";
+    if (!strcmp(id, "discover.go") || !strcmp(id, "rgb.go")
+        || !strcmp(id, "bl.pinned")) return "go";
+
+    if (!strcmp(id, "bl.baseline")) {
+        s_baseline_dark = !s->lit;
+        return s->lit ? "lit" : "dark";
+    }
+    if (!strcmp(id, "bl.polarity") || !strcmp(id, "bl.glow")
+        || !strcmp(id, "bl.confirm")) {
+        if (s->lamp_toggled || (op_cfg.led_is_screen && s->led_toggled)) {
+            return "blink";
+        }
+        if (s->lit && s_baseline_dark) {
+            return "on";
+        }
+        return "none";
+    }
+    if (!strcmp(id, "bl.hold")) {
+        if (!s->lit) return "dark";
+        return (s->kind == G_PICTURE && bars_present(s)) ? "yes" : "lit";
+    }
+    if (!strcmp(id, "discover.saw")) {
+        if (went_dark) return "dark";
+        if (!s->lit) return "nothing";
+        if (s->kind == G_PICTURE && bars_present(s)) return "bars";
+        if (s->kind == G_TORN || s->kind == G_NOISE || s->kind == G_ALT_LINES
+            || s->kind == G_ROLLING || s->kind == G_BAND || s->kind == G_FLICKER)
+            return "colours";
+        if (came_on) {
+            snprintf(s_describe, sizeof s_describe, "the screen lit up, blank");
+            return "backlight";
+        }
+        return "nothing";
+    }
+    if (!strcmp(id, "rgb.scan")) {
+        if (!s->lit) return "nothing";
+        switch (s->kind) {
+        case G_SCAN_COLOURS: return "colours";
+        case G_SCAN_BRIGHT: return "bright";
+        case G_BAND: case G_ROLLING: case G_NOISE: case G_FLICKER:
+        case G_ALT_LINES: case G_TORN: return "noise";
+        default: return "nothing";
+        }
+    }
+    if (!strcmp(id, "rgb.saw")) {
+        if (went_dark) return "dark";
+        if (!s->lit) return "nothing";
+        if (came_on && (s->kind == G_UNCHANGED || s->kind == G_BLANK)) {
+            snprintf(s_describe, sizeof s_describe, "the backlight came on, no picture");
+            return find(o, n, "backlight") >= 0 ? "backlight" : "blank";
+        }
+        switch (s->kind) {
+        case G_UNCHANGED: return "nothing";
+        case G_BLANK: return "blank";
+        case G_BAND: return "band";
+        case G_ROLLING: return "rolling";
+        case G_NOISE: return "noise";
+        case G_FLICKER: return "flicker";
+        case G_ALT_LINES: return "alt_lines";
+        case G_TORN: return "torn";
+        case G_PICTURE: {
+            /* A full-width bar pattern hides a small offset: the 4848's
+             * 13 px (2 mm) was answered "colours", then seen in the corner
+             * squares (4848s040-purple-and-2mm-*.jsonl). */
+            int lim = s->glass_w / 20;
+            if (abs(s->dx) > lim || abs(s->dy) > s->glass_h / 20) return "shifted";
+            if (!bars_present(s)) return "blank";
+            return bars_right(s) ? "stripes" : "colours";
+        }
+        default: return "nothing";
+        }
+    }
+    if (!strcmp(id, "rgb.colour")) {
+        int i = strstr(q, "SECOND") ? 1 : strstr(q, "THIRD") ? 2 : 0;
+        return op_hue_name(bar_rgb(s, i));
+    }
+    if (!strcmp(id, "rgb.colour.ok")) {
+        return (s->kind == G_PICTURE && bars_right(s)) ? "yes" : "no";
+    }
+    if (!strcmp(id, "rescue.seen")) {
+        if (came_on && !(s->kind == G_PICTURE && bars_present(s))) return "backlight";
+        if (went_dark) return "flash";
+        return (s->lit && s->kind == G_PICTURE && bars_present(s)) ? "yes" : "no";
+    }
+    if (!strcmp(id, "refine.red")) {
+        if (!s->lit) {
+            snprintf(s_describe, sizeof s_describe, "the screen is dark");
+            return came_on ? "backlight" : NULL;
+        }
+        if (s->kind == G_BLANK || s->kind == G_BAND) return "white";
+        if (s->kind == G_UNCHANGED) return "black";
+        unsigned c = world_glass_rgb(s, s->glass_w / 2, s->glass_h / 2);
+        const char *h = op_hue_name(c);
+        if (!strcmp(h, "red")) return "red";
+        if (!strcmp(h, "blue")) return brightness(c) >= 0.6 ? "blue" : "navy";
+        if (!strcmp(h, "purple")) return "navy";
+        if (!strcmp(h, "cyan")) return "cyan";
+        if (!strcmp(h, "white")) return "white";
+        if (!strcmp(h, "black")) return "black";
+        snprintf(s_describe, sizeof s_describe, "the fill is %s", h);
+        return NULL;
+    }
+    if (!strcmp(id, "refine.edges") || !strcmp(id, "refine.edges.again")) {
+        if (!s->lit || s->kind != G_PICTURE) return "skip";
+        bool tl = square_at(s, 0, 0xFFFFFF), br = square_at(s, 3, 0xFFFFFF);
+        if (!tl || !br) return "cut";
+        int lim = (int) (T.w > 0 ? T.w / 160 : 2);    /* about half a mm */
+        if (abs(s->dx) <= lim && abs(s->dy) <= lim) return "both";
+        if (abs(s->dx) >= abs(s->dy)) return s->dx > 0 ? "right" : "left";
+        return s->dy > 0 ? "down" : "up";
+    }
+    if (!strcmp(id, "refine.mm")) {
+        int mm = px_to_mm(abs(s->dx) >= abs(s->dy) ? s->dx : s->dy);
+        static const int V[] = {1, 2, 3, 5, 8};
+        static const char *N[] = {"1", "2", "3", "5", "8"};
+        int best = 0;
+        for (int i = 1; i < 5; i++) {
+            if (abs(V[i] - mm) < abs(V[best] - mm)) best = i;
+        }
+        return N[best];
+    }
+    if (!strcmp(id, "panel.corner")) {
+        if (!s->lit) return came_on ? "backlight" : "none";
+        static const char *C[4] = {"tl", "tr", "bl", "br"};
+        for (int c = 0; c < 4; c++) {
+            if (square_at(s, c, 0xFFFFFF)) return C[c];
+        }
+        return "none";
+    }
+    if (!strcmp(id, "panel.shape")) {
+        return s->kind == G_PICTURE ? "square" : "smear";
+    }
+    snprintf(s_describe, sizeof s_describe, "the operator has no rule for %s", id);
+    return NULL;
+}
+
+/* For calib.c: the honest answer to one recorded question, the lamp memory
+ * carried from the previous one as in a run. */
+const char *op_answer(const char *id, const char *q, const scene_t *s,
+                      const void *opts, size_t n)
+{
+    const char *h = honest(id, q, s, (const probe_option_t *) opts, n);
+    s_prev_lit = s->lit;
+    return h ? h : "(none of the options)";
+}
+
+void op_set_prev_lit(bool lit) { s_prev_lit = lit; }
+
+/* A plausible misreading: the next option that is an observation, not a
+ * control (again, stop, the escape). */
+static int wrong_of(const probe_option_t *o, size_t n, int right)
+{
+    for (size_t step = 1; step < n; step++) {
+        int i = (int) ((right + step) % n);
+        const char *v = o[i].value;
+        if (strcmp(v, "again") && strcmp(v, "stop") && strcmp(v, "none_of_these")
+            && strcmp(v, "skip")) {
+            return i;
+        }
+    }
+    return right;
+}
+
+static bool consent_question(const char *id)
+{
+    return !strcmp(id, "discover.go") || !strcmp(id, "rgb.go")
+        || !strcmp(id, "bl.pinned") || !strcmp(id, "touch.hold");
+}
+
+static void log_q(const char *id, const char *honest_v, const char *given,
+                  int flags, const scene_t *s)
+{
+    if (op_log.n < OP_LOG_MAX) {
+        op_q_t *e = &op_log.q[op_log.n];
+        snprintf(e->id, sizeof e->id, "%s", id);
+        snprintf(e->honest, sizeof e->honest, "%s", honest_v ? honest_v : "?");
+        snprintf(e->given, sizeof e->given, "%s", given);
+        e->flags = flags;
+        e->kind = s ? (int) s->kind : -1;
+        e->lit = s ? s->lit : false;
+    }
+    op_log.n++;
+}
+
+int sim_op_ask(const char *id, const char *question, int ui, const void *vopts,
+               size_t n, int timeout_ms)
+{
+    (void) ui;
+    const probe_option_t *o = vopts;
+    int k = op_log.n;
+    snprintf(op_log.last_id, sizeof op_log.last_id, "%s", id);
+    if (k >= OP_RUNAWAY && op_on_runaway) {
+        op_on_runaway();             /* no person answers this many: a loop */
+    }
+    world_set_touching(false);
+
+    scene_t s;
+    memset(&s, 0, sizeof(s));
+    bool glass = is_glass_question(id);
+    s = world_look(glass ? 2000 : 300);
+    s_cur = s;
+    const scene_t *seen = &s;
+    if (op_cfg.mode == OP_STALE && op_cfg.k == k && s_have_prev) {
+        seen = &s_prev;                      /* answers about the last look */
+    }
+
+    const char *h = honest(id, question, seen, o, n);
+    int idx = h ? find(o, n, h) : -1;
+    int flags = 0;
+    if (idx < 0) {
+        flags |= OPF_UNREP;
+        op_log.unrep++;
+        if (!s_describe[0]) {
+            snprintf(s_describe, sizeof s_describe, "%s (not an option here)",
+                     h ? h : "?");
+        }
+        idx = find(o, n, "none_of_these");
+        if (idx < 0) {
+            /* No escape (a list at PL_ASK_MAX_OPTS): rule 2 in its pure form -
+             * the answer goes somewhere anyway. Logged as forced. */
+            flags |= OPF_FORCED;
+            idx = 0;
+        }
+    }
+
+    if (op_cfg.k == k && op_cfg.mode != OP_TRUTHFUL && op_cfg.mode != OP_STALE) {
+        if (op_cfg.mode == OP_TIMEOUT) {
+            sim_advance_us((uint64_t) timeout_ms * 1000u);
+            log_q(id, h, "(timeout)", flags | OPF_INJECTED, &s);
+            probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":null,"
+                        "\"sim\":\"injected timeout\"}", id);
+            op_log.injected_at = k;
+            s_prev = s; s_have_prev = true; s_prev_lit = s.lit;
+            return -1;
+        }
+        if (op_cfg.mode == OP_AGAIN) {
+            int a = find(o, n, "again");
+            if (a >= 0) {
+                idx = a;
+                flags |= OPF_INJECTED;
+                op_log.injected_at = k;
+                op_cfg.k = -1;               /* once */
+            } else {
+                op_cfg.k++;                  /* no "again" here: try the next one */
+            }
+        }
+        if (op_cfg.mode == OP_WRONG) {
+            if (consent_question(id) || n < 2) {
+                op_cfg.k++;                  /* a decline is not a misreading */
+            } else {
+                int w = wrong_of(o, n, idx);
+                if (w != idx) {
+                    idx = w;
+                    flags |= OPF_INJECTED;
+                    op_log.injected_at = k;
+                } else {
+                    op_cfg.k++;
+                }
+            }
+        }
+    }
+    if (op_cfg.mode == OP_STALE && op_cfg.k == k) {
+        flags |= OPF_INJECTED;
+        op_log.injected_at = k;
+    }
+    if (!strcmp(o[idx].value, "ready") && !strcmp(id, "touch.hold")) {
+        world_set_touching(true);
+    }
+    world_consent(id, o[idx].value);
+    log_q(id, h, o[idx].value, flags, &s);
+    char vals[400] = "";
+    for (size_t i = 0; i < n; i++) {
+        size_t l = strlen(vals);
+        snprintf(vals + l, sizeof vals - l, "%s%s", i ? "," : "", o[i].value);
+    }
+    probe_emitf("{\"t\":\"ask\",\"id\":\"%s\",\"sim_k\":%d,\"opts\":\"%s\"}",
+                id, k, vals);
+    probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":\"%s\",\"honest\":"
+                "\"%s\",\"sim\":\"%s%s%s\"}", id, o[idx].value, h ? h : "",
+                (flags & OPF_UNREP) ? "unrepresentable " : "",
+                (flags & OPF_INJECTED) ? "injected " : "",
+                (flags & OPF_FORCED) ? "forced" : "");
+    s_prev = s;
+    s_have_prev = true;
+    s_prev_lit = s.lit;
+    return idx;
+}
+
+/* ---- free text ------------------------------------------------------------- */
+bool sim_op_line(char *out, size_t n)
+{
+    const char *v = "";
+    if (!strcmp(s_text_id, "rgb.size")) {
+        v = op_cfg.no_box_size ? "" : (T.box_size ? T.box_size : "");
+    } else if (strstr(s_text_id, ".describe")) {
+        v = s_describe[0] ? s_describe : "something the options do not say";
+    }
+    snprintf(out, n, "%s", v);
+    log_q(s_text_id, v, v, OPF_TEXT, NULL);
+    return true;
+}
+
+bool sim_op_stale_line(char *out, size_t n)
+{
+    (void) out; (void) n;
+    return false;
+}
+
+/* ---- the transcript ---------------------------------------------------------- */
+#define TX_MAX (512 * 1024)
+static char *s_tx;
+static size_t s_tx_len;
+
+const char *op_transcript(void) { return s_tx ? s_tx : ""; }
+
+void sim_op_sink(const char *line)
+{
+    if (!s_tx) {
+        s_tx = malloc(TX_MAX);
+        s_tx[0] = '\0';
+    }
+    size_t l = strlen(line);
+    if (s_tx_len + l + 2 < TX_MAX) {
+        memcpy(s_tx + s_tx_len, line, l);
+        s_tx_len += l;
+        s_tx[s_tx_len++] = '\n';
+        s_tx[s_tx_len] = '\0';
+    } else {
+        op_log.tx_truncated = true;
+    }
+    if (!strncmp(line, "{\"t\":\"ask\",\"id\":\"", 17) && strstr(line, "\"ui\":\"text\"")) {
+        const char *p = line + 17;
+        size_t i = 0;
+        while (p[i] && p[i] != '"' && i < sizeof(s_text_id) - 1) {
+            s_text_id[i] = p[i];
+            i++;
+        }
+        s_text_id[i] = '\0';
+    }
+    /* Stage 7 asks for taps on coloured squares: put a finger where the
+     * square actually is on the glass. */
+    static const struct { const char *word; unsigned rgb; } TAP[] = {
+        {"tap the GREEN", 0x00FF00}, {"tap the BLUE", 0x0000FF},
+        {"tap the YELLOW", 0xFFFF00},
+    };
+    for (size_t t = 0; t < sizeof(TAP) / sizeof(TAP[0]); t++) {
+        if (strstr(line, TAP[t].word)) {
+            scene_t s = world_look(200);
+            for (int c = 0; c < 4; c++) {
+                if (square_at(&s, c, TAP[t].rgb)) {
+                    world_set_tap((c & 1) ? s.glass_w - 24 : 24,
+                                  (c & 2) ? s.glass_h - 24 : 24);
+                }
+            }
+        }
+    }
+}
+
+void op_reset(void)
+{
+    memset(&op_log, 0, sizeof(op_log));
+    op_log.injected_at = -1;
+    s_have_prev = false;
+    s_prev_lit = world_look(0).lit;
+    s_baseline_dark = true;
+    s_text_id[0] = '\0';
+    s_tx_len = 0;
+    if (s_tx) {
+        s_tx[0] = '\0';
+    }
+}

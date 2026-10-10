@@ -73,7 +73,7 @@ ONLY_READ_BY = {
 }
 
 # A bare file name that a toolchain or a build directory resolves, not the repo copy.
-BARE_NOT_READS = ("plugin/host/shim/", "android/broker_ca.pem")
+BARE_NOT_READS = ("plugin/host/shim/", "probe/test/host/idf/", "android/broker_ca.pem")
 
 # Paths a data file names by provenance, never opens.
 NOT_READS = (".claude/",)

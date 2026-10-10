@@ -1,0 +1,73 @@
+# Host backtest of the probe's question flow (probe/test/host/README in the
+# report's header; plan in PR description). Builds the real firmware sources
+# against idf/ stubs and the world model, then runs the wave-1 suite.
+#
+#   make -C probe/test/host backtest     selftest, calibration, owned boards (seconds)
+#   make -C probe/test/host report       + corpus truths + fallible operator (minutes)
+#   make -C probe/test/host one ARGS="1 esp32-4848s040c rb_swap"
+
+CC      ?= cc
+MAIN    := ../../main
+PANEL   := ../../../panel/main
+BFP     := ../../components/board_fp
+BUILD   := build
+REPORT  := ../backtest-report.md
+
+FW_SRC  := $(MAIN)/flow.c $(MAIN)/discover.c $(MAIN)/refine.c $(MAIN)/logic.c \
+           $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
+           $(MAIN)/probe_main.c $(PANEL)/panel_st7701.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c
+SIM_SRC := sim_rtos.c simhw.c world.c simop.c tables.c truths.c mutants.c \
+           backtest.c runner.c wave1.c calib.c bfp_stub.c
+
+COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I.. -I. \
+           -DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_SPIRAM=1 -DCONFIG_SPIRAM_MODE_OCT=1
+# The firmware is held to its own warnings; tables it never reads under the
+# shim's renamed copies are the only thing silenced.
+FW_FLAGS  := $(COMMON) -DESP_PLATFORM -include shim_tables.h -Wall -Wextra \
+             -Wno-unused-const-variable -Wno-unused-parameter
+SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-function \
+             -Wno-missing-field-initializers
+
+FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))
+SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC))
+
+.PHONY: all backtest report one clean
+
+all: $(BUILD)/backtest
+
+$(BUILD)/fw/%.o: $(MAIN)/%.c shim_tables.h idf/idf_all.h | $(BUILD)/fw
+	$(CC) $(FW_FLAGS) -c $< -o $@
+$(BUILD)/fw/panel_st7701.o: $(PANEL)/panel_st7701.c | $(BUILD)/fw
+	$(CC) $(FW_FLAGS) -c $< -o $@
+$(BUILD)/fw/%.o: $(BFP)/%.c | $(BUILD)/fw
+	$(CC) $(FW_FLAGS) -c $< -o $@
+$(BUILD)/sim/%.o: %.c sim.h backtest.h simop.h idf/idf_all.h | $(BUILD)/sim
+	$(CC) $(SIM_FLAGS) -c $< -o $@
+$(BUILD)/fw $(BUILD)/sim:
+	mkdir -p $@
+
+$(BUILD)/backtest: $(FW_OBJ) $(SIM_OBJ)
+	$(CC) -o $@ $^ -lm
+
+# Seconds: the role-model selftest, the calibration replay and the owned
+# boards with a truthful operator. What CI runs.
+backtest: $(BUILD)/backtest
+	$(BUILD)/backtest selftest
+	python3 calib.py $(BUILD)/frames.tsv
+	$(BUILD)/backtest calib $(BUILD)/frames.tsv $(BUILD)/report-calibration.txt
+	$(BUILD)/backtest wave1 --owned $(BUILD)/report-owned.md
+	$(BUILD)/backtest check findings.tsv
+
+# Minutes: every corpus truth and the fallible operator on the owned boards.
+# This is what writes probe/test/backtest-report.md.
+report: $(BUILD)/backtest
+	$(BUILD)/backtest selftest
+	python3 calib.py $(BUILD)/frames.tsv
+	$(BUILD)/backtest calib $(BUILD)/frames.tsv $(BUILD)/report-calibration.txt
+	$(BUILD)/backtest wave1 --fallible $(REPORT)
+
+one: $(BUILD)/backtest
+	$(BUILD)/backtest one $(ARGS)
+
+clean:
+	rm -rf $(BUILD)

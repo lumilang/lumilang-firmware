@@ -1,0 +1,771 @@
+/* The ESP-IDF calls the probe makes, answered from the world model.
+ *
+ * This is the seam the backtest stands on: display.c, pins.c, probe_main.c
+ * and console.c are compiled unchanged, so what reaches the "hardware" here is
+ * exactly what the firmware would hand the silicon - every pin a peripheral is
+ * given, every timing number, every pixel drawn. The world model (world.c)
+ * then says what the glass shows and what the pads read. Nothing here decides
+ * anything about the panel; it records and forwards. */
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "idf_all.h"
+#include "board_profiles.h"
+#include "sim.h"
+
+gpio_state_t g_gpio;
+lcd_state_t g_lcd;
+nvs_store_t g_nvs;
+
+const char *esp_err_to_name(esp_err_t e)
+{
+    switch (e) {
+    case ESP_OK: return "ESP_OK";
+    case ESP_ERR_NO_MEM: return "ESP_ERR_NO_MEM";
+    case ESP_ERR_INVALID_ARG: return "ESP_ERR_INVALID_ARG";
+    case ESP_ERR_TIMEOUT: return "ESP_ERR_TIMEOUT";
+    case ESP_ERR_NOT_FOUND: return "ESP_ERR_NOT_FOUND";
+    default: return "ESP_FAIL";
+    }
+}
+
+/* ---- chip ------------------------------------------------------------------ */
+void esp_chip_info(esp_chip_info_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->model = (T.chip == PL_CHIP_ESP32) ? CHIP_ESP32 : CHIP_ESP32S3;
+    out->revision = 2;
+    out->cores = 2;
+}
+
+uint32_t esp_efuse_get_pkg_ver(void) { return 0; }
+static const esp_efuse_desc_t s_fuse = {0};
+const esp_efuse_desc_t *ESP_EFUSE_PSRAM_CAP[] = {&s_fuse, NULL};
+const esp_efuse_desc_t *ESP_EFUSE_PSRAM_VENDOR[] = {&s_fuse, NULL};
+const esp_efuse_desc_t *ESP_EFUSE_FLASH_CAP[] = {&s_fuse, NULL};
+const esp_efuse_desc_t *ESP_EFUSE_FLASH_VENDOR[] = {&s_fuse, NULL};
+
+esp_err_t esp_efuse_read_field_blob(const esp_efuse_desc_t *field[], void *dst,
+                                    size_t bits)
+{
+    (void) field;
+    memset(dst, 0, (bits + 7) / 8);
+    return ESP_OK;
+}
+
+esp_err_t esp_flash_get_physical_size(esp_flash_t *f, uint32_t *size)
+{
+    (void) f;
+    *size = 16u << 20;
+    return ESP_OK;
+}
+
+esp_err_t esp_flash_get_size(esp_flash_t *f, uint32_t *size)
+{
+    return esp_flash_get_physical_size(f, size);
+}
+
+esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
+{
+    (void) type;
+    static const uint8_t m[6] = {0x02, 0x00, 0x5e, 0x10, 0x00, 0x01};
+    memcpy(mac, m, 6);
+    return ESP_OK;
+}
+
+uint32_t esp_get_free_heap_size(void) { return 300u * 1024u; }
+size_t esp_psram_get_size(void) { return T.chip == PL_CHIP_ESP32 ? 0 : 8u << 20; }
+void *heap_caps_malloc(size_t n, uint32_t caps) { (void) caps; return malloc(n); }
+size_t heap_caps_get_free_size(uint32_t caps)
+{
+    return (caps & MALLOC_CAP_SPIRAM) ? esp_psram_get_size() - (1u << 20)
+                                      : 200u * 1024u;
+}
+
+/* ---- gpio ------------------------------------------------------------------ */
+esp_err_t gpio_config(const gpio_config_t *cfg)
+{
+    for (int g = 0; g < 64; g++) {
+        if (!(cfg->pin_bit_mask >> g & 1ULL)) {
+            continue;
+        }
+        if (g > 48) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        int mode = (cfg->mode == GPIO_MODE_OUTPUT || cfg->mode == GPIO_MODE_INPUT_OUTPUT)
+                     ? GM_OUTPUT
+                     : (cfg->mode == GPIO_MODE_OUTPUT_OD
+                        || cfg->mode == GPIO_MODE_INPUT_OUTPUT_OD) ? GM_OD : GM_INPUT;
+        g_gpio.mode[g] = mode;
+        g_gpio.pull[g] = cfg->pull_up_en ? GP_UP : cfg->pull_down_en ? GP_DOWN : GP_NONE;
+        if (mode != GM_INPUT) {
+            g_gpio.reserved[g] = true;     /* IDF 6.1: any output mode reserves */
+            world_note_drive(g, g_gpio.out[g], false);
+        }
+        world_gpio_written(g);
+    }
+    return ESP_OK;
+}
+
+esp_err_t gpio_set_level(int gpio, uint32_t level)
+{
+    if (gpio < 0 || gpio > 48) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    g_gpio.out[gpio] = level ? 1 : 0;
+    if (g_gpio.mode[gpio] != GM_INPUT) {
+        world_note_drive(gpio, g_gpio.out[gpio], false);
+    }
+    world_gpio_written(gpio);
+    return ESP_OK;
+}
+
+int gpio_get_level(int gpio)
+{
+    return (gpio < 0 || gpio > 48) ? 0 : world_pad_level(gpio);
+}
+
+esp_err_t gpio_reset_pin(int gpio)
+{
+    if (gpio < 0 || gpio > 48) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    g_gpio.mode[gpio] = GM_INPUT;
+    g_gpio.pull[gpio] = GP_UP;            /* what gpio_reset_pin leaves */
+    g_gpio.reserved[gpio] = false;
+    world_gpio_written(gpio);
+    return ESP_OK;
+}
+
+esp_err_t gpio_set_drive_capability(int gpio, gpio_drive_cap_t cap)
+{
+    (void) gpio; (void) cap;
+    return ESP_OK;
+}
+
+bool esp_gpio_is_reserved(uint64_t mask)
+{
+    for (int g = 0; g < 64; g++) {
+        if ((mask >> g & 1ULL)
+            && (g > 48 || g_gpio.reserved[g]
+                || pl_pin_reserved(T.chip, 0, g))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* ---- adc --------------------------------------------------------------------- */
+static int s_adc_dummy;
+
+esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t *c,
+                               adc_oneshot_unit_handle_t *out)
+{
+    (void) c;
+    *out = (adc_oneshot_unit_handle_t) &s_adc_dummy;
+    return ESP_OK;
+}
+
+esp_err_t adc_oneshot_del_unit(adc_oneshot_unit_handle_t h)
+{
+    (void) h;
+    return ESP_OK;
+}
+
+esp_err_t adc_oneshot_io_to_channel(int gpio, adc_unit_t *unit, adc_channel_t *ch)
+{
+    if (!world_has_adc(gpio)) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    *unit = ADC_UNIT_1;
+    *ch = gpio;
+    return ESP_OK;
+}
+
+esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t h, adc_channel_t ch,
+                                     const adc_oneshot_chan_cfg_t *c)
+{
+    (void) h; (void) ch; (void) c;
+    return ESP_OK;
+}
+
+esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t h, adc_channel_t ch, int *raw)
+{
+    (void) h;
+    int mv = world_pad_mv(ch);
+    if (mv < 0) {
+        return ESP_FAIL;
+    }
+    /* pins.c turns raw back with raw * 3100 / 4095; round up so it lands on mv */
+    *raw = (mv * 4095 + 3099) / 3100;
+    return ESP_OK;
+}
+
+/* ---- i2c ----------------------------------------------------------------------- */
+struct i2c_master_bus_t { int sda, scl; };
+struct i2c_master_dev_t { int sda, scl, addr; };
+
+esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *c,
+                             i2c_master_bus_handle_t *out)
+{
+    if (c->sda_io_num < 0 || c->scl_io_num < 0 || c->sda_io_num > 48
+        || c->scl_io_num > 48) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    struct i2c_master_bus_t *b = calloc(1, sizeof(*b));
+    b->sda = c->sda_io_num;
+    b->scl = c->scl_io_num;
+    *out = b;
+    return ESP_OK;
+}
+
+esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t b)
+{
+    free(b);
+    return ESP_OK;
+}
+
+esp_err_t i2c_master_probe(i2c_master_bus_handle_t b, uint16_t addr, int timeout_ms)
+{
+    (void) timeout_ms;
+    bool to = false;
+    bool ok = world_i2c_answers(b->sda, b->scl, addr, &to);
+    return to ? ESP_ERR_TIMEOUT : ok ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t b,
+                                    const i2c_device_config_t *c,
+                                    i2c_master_dev_handle_t *out)
+{
+    struct i2c_master_dev_t *d = calloc(1, sizeof(*d));
+    d->sda = b->sda;
+    d->scl = b->scl;
+    d->addr = c->device_address;
+    *out = d;
+    return ESP_OK;
+}
+
+esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d)
+{
+    free(d);
+    return ESP_OK;
+}
+
+esp_err_t i2c_master_receive(i2c_master_dev_handle_t d, uint8_t *buf, size_t n,
+                             int timeout_ms)
+{
+    (void) timeout_ms;
+    bool to = false;
+    if (!world_i2c_answers(d->sda, d->scl, d->addr, &to)) {
+        return ESP_FAIL;
+    }
+    /* A touch controller's status register moves when a finger lands. */
+    memset(buf, world_touching() ? 0x81 : 0x00, n);
+    return ESP_OK;
+}
+
+/* ---- spi ------------------------------------------------------------------------- */
+static void route(int g, bool on)
+{
+    if (g >= 0 && g <= 48) {
+        g_gpio.lcd[g] = on;
+        if (on) {
+            world_note_drive(g, -1, true);
+        }
+        world_gpio_written(g);
+    }
+}
+
+esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
+                             spi_dma_chan_t dma)
+{
+    (void) host; (void) dma;
+    g_lcd.sck = c->sclk_io_num;
+    g_lcd.mosi = c->mosi_io_num;
+    g_lcd.miso = c->miso_io_num;
+    route(c->sclk_io_num, true);
+    route(c->mosi_io_num, true);
+    return ESP_OK;
+}
+
+esp_err_t spi_bus_free(spi_host_device_t host)
+{
+    (void) host;
+    route(g_lcd.sck, false);
+    route(g_lcd.mosi, false);
+    g_lcd.sck = g_lcd.mosi = g_lcd.miso = -1;
+    return ESP_OK;
+}
+
+/* ---- console transports: no UART, so console.c keeps its queue and nothing else */
+/* A board with a UART bridge sees one typed line on UART0 (the page's `run`),
+ * which is what relaxes native USB's 19/20 for the session (console.c,
+ * pl_native_usb_relaxed); a native-USB-only board never does. */
+static int s_uart_fed;
+
+esp_err_t uart_driver_install(uart_port_t p, int rx, int tx, int qsize,
+                              QueueHandle_t *q, int flags)
+{
+    (void) p; (void) rx; (void) tx; (void) qsize; (void) q; (void) flags;
+    s_uart_fed = 0;
+    return T.uart_bridge ? ESP_OK : ESP_FAIL;
+}
+
+int uart_read_bytes(uart_port_t p, void *buf, uint32_t len, TickType_t wait)
+{
+    (void) p; (void) len; (void) wait;
+    static const char RUN[] = "run\n";
+    if (s_uart_fed < (int) sizeof(RUN) - 1) {
+        *(char *) buf = RUN[s_uart_fed++];
+        return 1;
+    }
+    for (;;) {
+        vTaskDelay(3600u * 1000u);
+    }
+}
+
+bool usb_serial_jtag_is_driver_installed(void) { return false; }
+esp_err_t usb_serial_jtag_driver_install(usb_serial_jtag_driver_config_t *c)
+{
+    (void) c;
+    return ESP_FAIL;
+}
+int usb_serial_jtag_read_bytes(void *buf, uint32_t len, TickType_t wait)
+{
+    (void) buf; (void) len; (void) wait;
+    return 0;
+}
+
+/* ---- nvs: an in-memory namespace, which is the run's result --------------- */
+static bool s_nvs_init;
+
+esp_err_t nvs_flash_init(void) { s_nvs_init = true; return ESP_OK; }
+esp_err_t nvs_flash_erase(void) { memset(&g_nvs, 0, sizeof(g_nvs)); return ESP_OK; }
+
+esp_err_t nvs_open(const char *ns, nvs_open_mode_t mode, nvs_handle_t *out)
+{
+    (void) mode;
+    if (!s_nvs_init) {
+        return ESP_ERR_NVS_NOT_INITIALIZED;
+    }
+    if (strcmp(ns, "panelcfg") != 0) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    *out = 1;
+    return ESP_OK;
+}
+
+esp_err_t nvs_erase_all(nvs_handle_t h)
+{
+    (void) h;
+    g_nvs.n_rows = 0;
+    g_nvs.committed = false;
+    return ESP_OK;
+}
+
+static nvs_row_t *row(const char *k)
+{
+    for (int i = 0; i < g_nvs.n_rows; i++) {
+        if (!strcmp(g_nvs.rows[i].key, k)) {
+            return &g_nvs.rows[i];
+        }
+    }
+    if (g_nvs.n_rows >= (int) (sizeof(g_nvs.rows) / sizeof(g_nvs.rows[0]))) {
+        sim_note("nvs", "more than 96 keys - row %s dropped", k);
+        return NULL;
+    }
+    nvs_row_t *r = &g_nvs.rows[g_nvs.n_rows++];
+    memset(r, 0, sizeof(*r));
+    snprintf(r->key, sizeof(r->key), "%s", k);
+    return r;
+}
+
+esp_err_t nvs_set_i32(nvs_handle_t h, const char *k, int32_t v)
+{
+    (void) h;
+    nvs_row_t *r = row(k);
+    if (r) { r->kind = 0; r->i = v; }
+    return ESP_OK;
+}
+
+esp_err_t nvs_set_u8(nvs_handle_t h, const char *k, uint8_t v)
+{
+    (void) h;
+    nvs_row_t *r = row(k);
+    if (r) { r->kind = 1; r->i = v; }
+    return ESP_OK;
+}
+
+esp_err_t nvs_set_str(nvs_handle_t h, const char *k, const char *v)
+{
+    (void) h;
+    nvs_row_t *r = row(k);
+    if (r) { r->kind = 2; snprintf(r->s, sizeof(r->s), "%s", v); }
+    return ESP_OK;
+}
+
+esp_err_t nvs_commit(nvs_handle_t h) { (void) h; g_nvs.committed = true; return ESP_OK; }
+void nvs_close(nvs_handle_t h) { (void) h; }
+
+/* ---- esp_lcd ------------------------------------------------------------------ */
+struct sim_lcd_io {
+    esp_lcd_panel_io_color_trans_done_cb_t done;
+    void *ctx;
+    bool touch;
+};
+struct sim_lcd_panel { int dummy; };
+struct sim_lcd_i80 { int dummy; };
+static struct sim_lcd_panel s_panel_obj;
+static struct sim_lcd_i80 s_i80_obj;
+static struct sim_lcd_io *s_io_lcd;
+
+/* The panel object goes; the bus and its io (torn down separately, after it,
+ * by probe_panel_down) keep their pins until their own del call. */
+static void lcd_forget(void)
+{
+    free(g_lcd.fb);
+    lcd_state_t keep = g_lcd;
+    memset(&g_lcd, 0, sizeof(g_lcd));
+    g_lcd.sck = keep.sck; g_lcd.mosi = keep.mosi; g_lcd.miso = keep.miso;
+    g_lcd.cs = keep.cs; g_lcd.dc = keep.dc; g_lcd.wr = keep.wr;
+    memcpy(g_lcd.data, keep.data, sizeof(g_lcd.data));
+    g_lcd.bus_width = keep.bus_width;
+    g_lcd.swap_bytes = keep.swap_bytes;
+    g_lcd.pclk_neg = keep.pclk_neg;
+    g_lcd.dc_cmd_level = keep.dc_cmd_level;
+    g_lcd.pclk_hz = keep.pclk_hz;
+    g_lcd.bus = keep.bus == BUS_RGB ? 0 : keep.bus;
+    g_lcd.de = g_lcd.vsync = g_lcd.hsync = g_lcd.pclk = g_lcd.rst = -1;
+    for (int i = 0; i < 16; i++) {
+        g_lcd.rgb_data[i] = -1;
+    }
+}
+
+void simhw_reset(void)
+{
+    memset(&g_gpio, 0, sizeof(g_gpio));
+    free(g_lcd.fb);
+    memset(&g_lcd, 0, sizeof(g_lcd));
+    g_lcd.sck = g_lcd.mosi = g_lcd.miso = g_lcd.cs = g_lcd.dc = g_lcd.wr = -1;
+    for (int i = 0; i < 24; i++) {
+        g_lcd.data[i] = -1;
+    }
+    lcd_forget();
+    memset(&g_nvs, 0, sizeof(g_nvs));
+}
+
+/* The panel io both buses make: the done callback, CS and the clock. */
+static esp_lcd_panel_io_handle_t new_io(esp_lcd_panel_io_color_trans_done_cb_t done,
+                                        void *ctx, int cs, unsigned pclk_hz)
+{
+    struct sim_lcd_io *io = calloc(1, sizeof(*io));
+    io->done = done;
+    io->ctx = ctx;
+    g_lcd.cs = cs;
+    g_lcd.pclk_hz = pclk_hz;
+    route(cs, true);
+    s_io_lcd = io;
+    return io;
+}
+
+esp_err_t esp_lcd_new_panel_io_spi(esp_lcd_spi_bus_handle_t bus,
+                                   const esp_lcd_panel_io_spi_config_t *c,
+                                   esp_lcd_panel_io_handle_t *out)
+{
+    (void) bus;
+    g_lcd.bus = BUS_SPI;
+    g_lcd.dc = c->dc_gpio_num;
+    route(c->dc_gpio_num, true);
+    *out = new_io(c->on_color_trans_done, c->user_ctx, c->cs_gpio_num, c->pclk_hz);
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_new_i80_bus(const esp_lcd_i80_bus_config_t *c,
+                              esp_lcd_i80_bus_handle_t *out)
+{
+    g_lcd.bus = BUS_I80;
+    g_lcd.wr = c->wr_gpio_num;
+    g_lcd.dc = c->dc_gpio_num;
+    g_lcd.bus_width = (int) c->bus_width;
+    for (int i = 0; i < 24; i++) {
+        g_lcd.data[i] = i < (int) c->bus_width ? c->data_gpio_nums[i] : -1;
+    }
+    route(c->wr_gpio_num, true);
+    route(c->dc_gpio_num, true);
+    for (int i = 0; i < (int) c->bus_width; i++) {
+        route(c->data_gpio_nums[i], true);
+    }
+    *out = &s_i80_obj;
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_del_i80_bus(esp_lcd_i80_bus_handle_t b)
+{
+    (void) b;
+    route(g_lcd.wr, false);
+    route(g_lcd.dc, false);
+    for (int i = 0; i < g_lcd.bus_width; i++) {
+        route(g_lcd.data[i], false);
+        g_lcd.data[i] = -1;
+    }
+    g_lcd.wr = -1;
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_new_panel_io_i80(esp_lcd_i80_bus_handle_t bus,
+                                   const esp_lcd_panel_io_i80_config_t *c,
+                                   esp_lcd_panel_io_handle_t *out)
+{
+    (void) bus;
+    g_lcd.swap_bytes = c->flags.swap_color_bytes;
+    g_lcd.pclk_neg = c->flags.pclk_active_neg;
+    g_lcd.dc_cmd_level = (int) c->dc_levels.dc_cmd_level;
+    *out = new_io(c->on_color_trans_done, c->user_ctx, c->cs_gpio_num, c->pclk_hz);
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_new_panel_io_i2c(i2c_master_bus_handle_t bus,
+                                   const esp_lcd_panel_io_i2c_config_t *c,
+                                   esp_lcd_panel_io_handle_t *out)
+{
+    (void) bus; (void) c;
+    struct sim_lcd_io *io = calloc(1, sizeof(*io));
+    io->touch = true;
+    *out = io;
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io)
+{
+    if (io && !io->touch) {
+        route(g_lcd.cs, false);
+        route(g_lcd.dc, false);
+        g_lcd.cs = g_lcd.dc = -1;
+        if (io == s_io_lcd) {
+            s_io_lcd = NULL;
+        }
+    }
+    free(io);
+    return ESP_OK;
+}
+
+static esp_err_t new_panel(int drv, const esp_lcd_panel_dev_config_t *c,
+                           esp_lcd_panel_handle_t *out)
+{
+    g_lcd.exists = true;
+    g_lcd.driver = drv;
+    g_lcd.rst = c->reset_gpio_num;
+    g_lcd.bgr = c->rgb_ele_order == LCD_RGB_ELEMENT_ORDER_BGR;
+    route(c->reset_gpio_num, true);
+    *out = &s_panel_obj;
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_new_panel_ili9341(esp_lcd_panel_io_handle_t io,
+                                    const esp_lcd_panel_dev_config_t *c,
+                                    esp_lcd_panel_handle_t *out)
+{ (void) io; return new_panel(DRV_9341, c, out); }
+esp_err_t esp_lcd_new_panel_st7789(esp_lcd_panel_io_handle_t io,
+                                   const esp_lcd_panel_dev_config_t *c,
+                                   esp_lcd_panel_handle_t *out)
+{ (void) io; return new_panel(DRV_7789, c, out); }
+esp_err_t esp_lcd_new_panel_st7796(esp_lcd_panel_io_handle_t io,
+                                   const esp_lcd_panel_dev_config_t *c,
+                                   esp_lcd_panel_handle_t *out)
+{ (void) io; return new_panel(DRV_7796, c, out); }
+esp_err_t esp_lcd_new_panel_gc9a01(esp_lcd_panel_io_handle_t io,
+                                   const esp_lcd_panel_dev_config_t *c,
+                                   esp_lcd_panel_handle_t *out)
+{ (void) io; return new_panel(DRV_9A01, c, out); }
+esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io,
+                                    const esp_lcd_panel_dev_config_t *c,
+                                    size_t buffer_size, esp_lcd_panel_handle_t *out)
+{ (void) io; (void) buffer_size; return new_panel(DRV_9488, c, out); }
+esp_err_t esp_lcd_new_panel_ili9488_ips(esp_lcd_panel_io_handle_t io,
+                                        const esp_lcd_panel_dev_config_t *c,
+                                        size_t buffer_size,
+                                        esp_lcd_panel_handle_t *out)
+{ (void) io; (void) buffer_size; return new_panel(DRV_9488IPS, c, out); }
+
+esp_err_t esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t *c,
+                                esp_lcd_panel_handle_t *out)
+{
+    g_lcd.bus = BUS_RGB;
+    g_lcd.exists = true;
+    g_lcd.de = c->de_gpio_num;
+    g_lcd.vsync = c->vsync_gpio_num;
+    g_lcd.hsync = c->hsync_gpio_num;
+    g_lcd.pclk = c->pclk_gpio_num;
+    for (int i = 0; i < 16; i++) {
+        g_lcd.rgb_data[i] = c->data_gpio_nums[i];
+    }
+    const esp_lcd_rgb_timing_t *t = &c->timings;
+    g_lcd.t.pclk_hz = (int) t->pclk_hz;
+    g_lcd.t.h_res = (int) t->h_res;
+    g_lcd.t.v_res = (int) t->v_res;
+    g_lcd.t.hsync_pulse_width = (int) t->hsync_pulse_width;
+    g_lcd.t.hsync_back_porch = (int) t->hsync_back_porch;
+    g_lcd.t.hsync_front_porch = (int) t->hsync_front_porch;
+    g_lcd.t.vsync_pulse_width = (int) t->vsync_pulse_width;
+    g_lcd.t.vsync_back_porch = (int) t->vsync_back_porch;
+    g_lcd.t.vsync_front_porch = (int) t->vsync_front_porch;
+    g_lcd.t.hsync_idle_low = t->flags.hsync_idle_low;
+    g_lcd.t.vsync_idle_low = t->flags.vsync_idle_low;
+    g_lcd.t.de_idle_high = t->flags.de_idle_high;
+    g_lcd.t.pclk_active_neg = t->flags.pclk_active_neg;
+    g_lcd.fbw = (int) t->h_res;
+    g_lcd.fbh = (int) t->v_res;
+    g_lcd.fb = calloc((size_t) g_lcd.fbw * (size_t) g_lcd.fbh, sizeof(uint16_t));
+    /* The real driver logs and carries on for a pin it cannot route, so
+     * routing here follows the reservation table rather than refusing. */
+    route(c->de_gpio_num, true);
+    route(c->vsync_gpio_num, true);
+    route(c->hsync_gpio_num, true);
+    route(c->pclk_gpio_num, true);
+    for (int i = 0; i < 16; i++) {
+        route(c->data_gpio_nums[i], true);
+    }
+    *out = &s_panel_obj;
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_reset(esp_lcd_panel_handle_t p) { (void) p; return ESP_OK; }
+
+esp_err_t esp_lcd_panel_init(esp_lcd_panel_handle_t p)
+{
+    (void) p;
+    if (g_lcd.bus != BUS_RGB && !g_lcd.fb) {
+        /* The controller's own frame memory, addressed in its native order:
+         * sized generously so any window the probe opens lands somewhere. */
+        g_lcd.fbw = 1024;
+        g_lcd.fbh = 1024;
+        g_lcd.fb = calloc((size_t) g_lcd.fbw * (size_t) g_lcd.fbh, sizeof(uint16_t));
+    }
+    g_lcd.started = true;
+    world_lcd_started();
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_del(esp_lcd_panel_handle_t p)
+{
+    (void) p;
+    if (g_lcd.bus == BUS_RGB) {
+        route(g_lcd.de, false);
+        route(g_lcd.vsync, false);
+        route(g_lcd.hsync, false);
+        route(g_lcd.pclk, false);
+        for (int i = 0; i < 16; i++) {
+            route(g_lcd.rgb_data[i], false);
+        }
+    } else {
+        route(g_lcd.rst, false);
+    }
+    lcd_forget();
+    world_lcd_stopped();
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t p, int x0, int y0,
+                                    int x1, int y1, const void *data)
+{
+    (void) p;
+    const uint16_t *px = data;
+    int w = x1 - x0;
+    for (int y = y0; y < y1; y++) {
+        for (int x = x0; x < x1; x++) {
+            if (g_lcd.fb && x >= 0 && y >= 0 && x < g_lcd.fbw && y < g_lcd.fbh) {
+                g_lcd.fb[(size_t) y * (size_t) g_lcd.fbw + (size_t) x]
+                    = px[(y - y0) * w + (x - x0)];
+            }
+        }
+    }
+    if (s_io_lcd && s_io_lcd->done && g_lcd.bus != BUS_RGB) {
+        s_io_lcd->done(s_io_lcd, NULL, s_io_lcd->ctx);
+    }
+    world_lcd_changed();
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_swap_xy(esp_lcd_panel_handle_t p, bool swap)
+{ (void) p; g_lcd.swap_xy = swap; world_lcd_changed(); return ESP_OK; }
+esp_err_t esp_lcd_panel_mirror(esp_lcd_panel_handle_t p, bool mx, bool my)
+{ (void) p; g_lcd.mirror_x = mx; g_lcd.mirror_y = my; world_lcd_changed(); return ESP_OK; }
+esp_err_t esp_lcd_panel_set_gap(esp_lcd_panel_handle_t p, int x, int y)
+{ (void) p; g_lcd.gap_x = x; g_lcd.gap_y = y; world_lcd_changed(); return ESP_OK; }
+esp_err_t esp_lcd_panel_invert_color(esp_lcd_panel_handle_t p, bool on)
+{ (void) p; g_lcd.invert = on; world_lcd_changed(); return ESP_OK; }
+esp_err_t esp_lcd_panel_disp_on_off(esp_lcd_panel_handle_t p, bool on)
+{ (void) p; g_lcd.disp_on = on; world_lcd_changed(); return ESP_OK; }
+
+/* ---- touch: taps land where the operator puts a finger ------------------- */
+struct sim_touch { esp_lcd_touch_config_t cfg; bool pressed; int x, y; };
+
+esp_err_t esp_lcd_touch_new_i2c_ft5x06(esp_lcd_panel_io_handle_t io,
+                                       const esp_lcd_touch_config_t *c,
+                                       esp_lcd_touch_handle_t *out)
+{
+    (void) io;
+    struct sim_touch *t = calloc(1, sizeof(*t));
+    t->cfg = *c;
+    *out = t;
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_touch_del(esp_lcd_touch_handle_t t) { free(t); return ESP_OK; }
+
+esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t)
+{
+    int x, y;
+    t->pressed = world_tap(&x, &y);
+    if (t->pressed) {
+        /* What the driver reports: raw controller coordinates with the
+         * configured transform applied, as esp_lcd_touch does. */
+        if (t->cfg.flags.swap_xy) { int s = x; x = y; y = s; }
+        if (t->cfg.flags.mirror_x) { x = t->cfg.x_max - x; }
+        if (t->cfg.flags.mirror_y) { y = t->cfg.y_max - y; }
+        t->x = x;
+        t->y = y;
+    }
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_touch_get_data(esp_lcd_touch_handle_t t,
+                                 esp_lcd_touch_point_data_t *pts, uint8_t *cnt,
+                                 uint8_t max)
+{
+    (void) max;
+    *cnt = t->pressed ? 1 : 0;
+    if (t->pressed) {
+        pts[0].x = (uint16_t) t->x;
+        pts[0].y = (uint16_t) t->y;
+    }
+    return ESP_OK;
+}
+
+/* ---- pinchar.c, which this build does not compile ------------------------
+ * Characterisation and the decay sweep time pins against the CPU cycle counter
+ * and decide nothing (discover.c: "nothing downstream reads a decay record").
+ * Replaced, and said so in every transcript, so a reader never mistakes the
+ * absence of decay records for a probe that skipped them. */
+#include "probe.h"
+
+const char *pinchar_pull_hazard(int gpio, bool pull_down)
+{
+    (void) gpio; (void) pull_down;
+    return NULL;
+}
+
+void probe_pins_characterise(int only_gpio, const probe_board_t *board)
+{
+    (void) only_gpio; (void) board;
+    probe_emitf("{\"t\":\"note\",\"msg\":\"host backtest: pin characterisation "
+                "is not modelled\"}");
+}
+
+void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts)
+{
+    (void) state; (void) opts;
+    probe_emitf("{\"t\":\"note\",\"msg\":\"host backtest: decay sweep not "
+                "modelled - it decides nothing\"}");
+}

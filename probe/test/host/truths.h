@@ -1,0 +1,10 @@
+/* truths.c: the boards the backtest runs against. */
+#pragma once
+
+#include "board_profiles.h"
+#include "sim.h"
+
+bool truth_from_candidate(const probe_candidate_t *c, pin_role_t bl_role,
+                          truth_t *t);
+int truths_owned(truth_t *out, int max);
+const char *truths_skipped_owned(void);

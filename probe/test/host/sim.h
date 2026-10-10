@@ -1,0 +1,235 @@
+/* The backtest's own interfaces: the virtual clock (sim_rtos.c), the world
+ * model (world.c), the hardware it answers through (simhw.c), the operator
+ * (simop.c) and the runner (backtest.c). Nothing here is firmware. */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include "logic.h"
+
+/* ---- clock (sim_rtos.c) ---------------------------------------------------- */
+uint64_t sim_now_us(void);
+bool sim_in_fiber(void);
+void sim_kill_tasks(void);
+void sim_advance_us(uint64_t us);
+void sim_world_tick(void);              /* world.c: sample the glass */
+
+/* ---- notes the sim itself makes, kept apart from the probe's transcript --- */
+void sim_note(const char *what, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+
+/* ---- the truth: one physical board ---------------------------------------- */
+typedef enum {
+    PR_FREE = 0,        /* nothing on the pin */
+    PR_BUS,             /* a panel input: damps, follows a drive */
+    PR_CS,              /* stiff pull-down, follows a 5 mA drive */
+    PR_RESET,           /* pulled up, follows a drive */
+    PR_BL_GATE,         /* MOSFET gate behind a pull-down */
+    PR_BL_PINNED,       /* boost-converter EN behind a stiff pull-down */
+    PR_DIVIDER,         /* battery divider */
+    PR_RAIL,            /* tied to 3V3: a drive low is a short */
+    PR_PULLUP,          /* reads exactly like PR_RAIL, but is a stiff pull-up */
+    PR_I2C,             /* I2C line with a 4.7k pull-up */
+    PR_OUTPUT,          /* another chip's output idling high (touch INT) */
+    PR_OUTPUT_LOW,      /* another chip's output idling low (e-paper BUSY) */
+    PR_LED,             /* an LED to ground on the board, not the screen */
+    PR_BUS_FLOAT,       /* a panel input that reads free (the 2026-09-14 RGB board) */
+} pin_role_t;
+
+typedef enum { GEO_BAND = 0, GEO_LIT_BLANK } geo_fault_t;
+
+typedef struct {
+    const char *id;           /* names the truth, not a corpus entry */
+    const char *prior_id;     /* the corpus entry (and board file) that is its prior */
+    bool prior_differs;       /* that prior is already wrong somewhere (a double
+                               * fault for any further mutant) */
+    const char *source;       /* where the facts below come from */
+    pl_chip_t chip;
+    int bus;                  /* BUS_* of board_profiles.h */
+    const char *controller;
+    int w, h;                 /* native glass, in the panel's own scan order */
+    int diag_mm;
+    bool epaper;
+    int sig[8];               /* wiring in board_profiles.h's slot layout */
+    int data[16];             /* data[j] = GPIO the panel reads its bit j from */
+    int data_width;
+    /* controller */
+    int init_spi[3];          /* cs, sck, sda of a 3-wire init bus, or -1s */
+    bool needs_init;          /* scans only after a register init (ST7701) */
+    bool init_retained;       /* a previous firmware initialised it, and the
+                               * panel was never power-cycled */
+    /* backlight */
+    int bl_pin, bl_active;    /* level that lights it */
+    pin_role_t bl_role;
+    bool bl_rest_lit;         /* lit with the pin released */
+    int led_pin;              /* an on-board LED, -1 for none */
+    /* rgb timing physics (PROBING.md 6.1/6.2) */
+    bool hv_mode;             /* position follows the porches (HV), or DE alone */
+    int hstart, vstart;       /* pulse+back porch the glass expects, HV mode */
+    int pos_tol;              /* px of offset nobody would call shifted */
+    bool de_idle_high;        /* the DE idle level the glass needs */
+    bool hsync_idle_low, vsync_idle_low;
+    bool pclk_neg;            /* the clock edge it samples on */
+    bool edge_sensitive;      /* wrong edge shows as alternating lines */
+    int pclk_min, pclk_max;
+    geo_fault_t wrong_geometry;
+    bool inputs_stiff;        /* a 45k pull loses to its colour inputs */
+    bool rgb_inputs_float;    /* its RGB inputs read free, not damped */
+    /* spi/i80 colour and orientation physics */
+    bool panel_bgr, panel_invert;
+    bool swap_xy, mirror_x, mirror_y;   /* the transform that reads correctly */
+    int gap_x, gap_y;
+    /* touch */
+    int t_sda, t_scl, t_int;
+    int t_addr;
+    const char *t_chip;
+    bool touch_rotated;       /* reserved: touch axes as the glass, for now */
+    /* everything else measurable on the board */
+    struct { int gpio; pin_role_t role; } extra[8];
+    int n_extra;
+    /* what the operator knows about the board without any instrument */
+    const char *box_size;     /* rgb.size answer, "" when nothing on the box */
+    bool has_touch;
+    bool uart_bridge;         /* UART0 input is seen, so 19/20 are usable */
+    bool no_driver;           /* a controller this build has no init for */
+    bool size_assumed;        /* the map states no size; 240x320 assumed */
+} truth_t;
+
+extern truth_t T;
+
+void world_reset(const truth_t *t);
+bool world_ctrl_has_driver(const char *controller);
+pin_role_t world_role(int gpio);
+bool world_has_adc(int gpio);
+
+/* ---- the scene: what a person looking at the glass can see --------------- */
+typedef enum {
+    G_DARK = 0,       /* no lamp */
+    G_UNCHANGED,      /* lit, and the panel shows what it showed before */
+    G_BLANK,          /* lit, no picture: a controller that never initialised */
+    G_PICTURE,        /* pixels landing */
+    G_BAND,           /* lit, a band scrolling through */
+    G_ROLLING,
+    G_NOISE,
+    G_FLICKER,
+    G_ALT_LINES,
+    G_TORN,
+    G_SCAN_COLOURS,   /* rgb.scan: two hues alternating */
+    G_SCAN_BRIGHT,    /* rgb.scan: one hue, lighter and darker */
+} glass_t;
+
+typedef struct {
+    glass_t kind;
+    bool lit;             /* at the end of the look */
+    bool lit_at_start;
+    bool lamp_toggled;    /* went on and off during the look */
+    bool led_toggled;     /* the board LED blinked, not the screen */
+    int dx, dy;           /* picture offset on the glass, px (+ right/down) */
+    bool mirror_x, mirror_y;   /* glass shows the host frame mirrored */
+    bool swap_mismatch;
+    int glass_w, glass_h;
+    int n_scan;
+    unsigned scan_rgb[4];
+} scene_t;
+
+/* Watch the glass for `ms` of virtual time, running the probe's tasks. */
+scene_t world_look(int ms);
+/* What the eye sees at a glass point, 0xRRGGBB, given the scene above. */
+unsigned world_glass_rgb(const scene_t *s, int gx, int gy);
+
+/* ---- what the probe has done to the hardware (simhw.c writes, world.c reads) */
+enum { GM_INPUT = 0, GM_OUTPUT = 1, GM_OD = 2 };
+enum { GP_NONE = 0, GP_UP = 1, GP_DOWN = 2 };
+
+typedef struct {
+    int mode[64], pull[64], out[64];
+    bool reserved[64];      /* esp_gpio_reserve's table, as IDF 6.1 keeps it */
+    bool lcd[64];           /* routed to the LCD or SPI peripheral */
+} gpio_state_t;
+
+enum { DRV_NONE = 0, DRV_9341, DRV_9488, DRV_9488IPS, DRV_7789, DRV_7796, DRV_9A01 };
+
+typedef struct {
+    bool exists;            /* a panel object was created */
+    bool started;           /* esp_lcd_panel_init was called on it */
+    int bus;                /* BUS_SPI, BUS_I80, BUS_RGB */
+    /* spi */
+    int sck, mosi, miso, cs, dc;
+    /* i80 */
+    int wr, data[24], bus_width;
+    bool swap_bytes, pclk_neg;
+    int dc_cmd_level;
+    /* controller (spi/i80) */
+    int rst, driver;
+    bool bgr, invert, disp_on;
+    unsigned pclk_hz;
+    /* rgb */
+    int de, vsync, hsync, pclk, rgb_data[16];
+    pl_rgb_timing_t t;
+    /* both */
+    bool swap_xy, mirror_x, mirror_y;
+    int gap_x, gap_y;
+    uint16_t *fb;
+    int fbw, fbh;
+    bool ctrl_ok;           /* spi/i80: the controller took its init */
+} lcd_state_t;
+
+extern gpio_state_t g_gpio;
+extern lcd_state_t g_lcd;
+
+void world_gpio_written(int gpio);      /* a level or mode changed */
+int  world_pad_level(int gpio);
+int  world_pad_mv(int gpio);            /* -1 without an ADC on that pin */
+void world_lcd_started(void);
+void world_lcd_changed(void);
+void world_lcd_stopped(void);
+bool world_i2c_answers(int sda, int scl, int addr, bool *timeout);
+bool world_touching(void);
+void world_set_touching(bool on);
+void world_note_drive(int gpio, int level, bool peripheral);
+void world_consent(const char *id, const char *value);
+bool world_tap(int *x, int *y);
+void world_set_tap(int x, int y);
+void simhw_reset(void);
+void world_force_ctrl_init(bool on);
+
+/* ---- the operator (simop.c) ------------------------------------------------ */
+int  sim_op_ask(const char *id, const char *question, int ui,
+                const void *opts, size_t n, int timeout_ms);
+bool sim_op_line(char *out, size_t n);
+bool sim_op_stale_line(char *out, size_t n);
+void sim_op_sink(const char *line);
+
+/* ---- what one run produced (backtest.c reads it) -------------------------- */
+typedef struct {
+    char key[16];
+    int kind;             /* 0 i32, 1 u8, 2 str */
+    int32_t i;
+    char s[48];
+} nvs_row_t;
+
+typedef struct {
+    nvs_row_t rows[96];
+    int n_rows;
+    bool committed;
+} nvs_store_t;
+
+extern nvs_store_t g_nvs;
+int world_nvs_i(const char *k, int dflt);   /* dflt when absent */
+const char *world_nvs_s(const char *k);
+
+typedef struct {
+    int contention, drove_live_output, pre_consent_lcd, pre_consent_rgb;
+    int pre_discover_go_drives;
+    /* Contention events: a 5 mA probe_drive_checked() that the firmware then
+     * reports and releases is the designed check (PROBING.md section 8); one
+     * it never notices, or one at the LCD peripheral's full drive, is not. */
+    struct { int pin; bool peripheral; } ev[16];
+    int n_ev;
+    char first_unsafe[160];
+} safety_t;
+
+extern safety_t g_safety;

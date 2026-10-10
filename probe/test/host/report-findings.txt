@@ -1,0 +1,144 @@
+
+## Findings
+
+Each finding names its reproducer, which `make -C probe/test/host backtest`
+runs every time (`findings.tsv`, `backtest check`): when a fix removes one, that
+check fails on purpose and the line is updated with the fix. `one ISSUE TRUTH
+MUTANT [MODE K]` prints the whole transcript. Nothing below has been seen on
+glass; each rests on the world model's assumptions above.
+
+**Confidently wrong (the headline).**
+
+- **F1 - the handoff stores the map's backlight, not the run's.** `handoff.c`
+  writes `bl_low` from `b->backlight_active_low`, which `probe_panel_up_candidate`
+  zeroes, and the backlight slot from the candidate - never the pin and level
+  `probe_backlight_verdict()` measured. An active-low lamp is stored active high
+  on 52 of 56 reachable corpus truths (`bl_active_low`), and a board file with
+  the wrong lamp pin keeps it in NVS after the search found the right one.
+  Reproducers: `3 dlc35010r bl_active_low`, `3 dlc35010r bl_wrong_pin`.
+- **F2 - colour is judged on four saturated bars.** `rgb.saw` "stripes",
+  `rgb_wrong_stripe` (which never asks about the white bar) and `rgb.colour.ok`
+  all look at R, G, B, W only, so two lines transposed inside a channel, a
+  reversed channel, or a confirmed "fix" that reorders 14 of 16 lines all pass
+  and are stored. The 16 bit-stripes (`probe_diagnose_bus`) would show each; the
+  flow never draws them. Reproducers: `1 esp32_8048s070c green_pair`,
+  `1 esp32_8048s070c red_reversed`, `4 esp32_4827s043c size_other1(box)`.
+- **F3 - the rescue's half swap is not stored.** An i80 bus with its bytes
+  exchanged is fixed by rescue step 1 (`probe_panel_swap_halves`), confirmed,
+  and stored with the unswapped order: no NVS key carries the swap. Reproducer:
+  `1 dlc35010r bytes_swap`.
+- **F12 - a red missing its top line reads "dark blue", which applies the byte
+  swap.** On a BGR i80 panel the probe's first red fill shows a dim blue; the
+  answer "Dark blue or purple" means `swap_bytes` to `refine.c`, the BGR flip is
+  never made, and both are stored wrong. Related, by arithmetic only: a real
+  byte swap turns 0xF800 into 0x00F8, a 77% blue the operator calls "bright
+  blue", which applies BGR instead (PROBING.md's fill table says dark blue).
+  Reproducer: `1 dlc35010r red_msb_gpio`.
+
+**Boards the probe cannot reach at all.**
+
+- **F6 - scoring refuses GPIO 19/20 even when UART0 has relaxed them.**
+  `pl_score_candidate` uses `pl_pin_reserved`, which always reserves native USB;
+  pins.c's `probe_pin_is_dangerous` relaxes it once UART0 input is seen. So the
+  4848's own board file (a colour line on GPIO 20) is never tried, and the 4848 -
+  the board most of issue 1 and 2 is about - is not identified by this build.
+  Reproducer: `1 esp32-4848s040c baseline`.
+- **F4 - the four-pin control phase never sends the ST7701 init.**
+  `probe_panel_rgb_control` brings the panel up with no init bus, so an ST7701
+  that was power-cycled answers "nothing" for every clock and the map is
+  dropped before the full trial (which would send the init) runs. Reproducer:
+  `2 esp32_s3_rgb baseline` (not identified) against `baseline+retained`
+  (corrected) - the only difference is an init left by a previous firmware.
+- **F5 - an ST7701 map can be brought up once per boot.** `panel_st7701_init`
+  leaves its three pins configured as outputs, which IDF 6.1 reserves (pins.c's
+  own account), so the next `rgb_send_init` refuses "the init bus could not be
+  driven": every correction rung, every `refine` move and the rescue fail.
+  Reproducer: `2 esp32-4848s040c baseline+retained`. Rests on that reservation
+  behaviour as pins.c states it; not checked against IDF itself.
+
+**Unsafe, crashing or never-ending.**
+
+- **F7 - the RGB path drives after its consent was not given.** With `rgb.go`
+  unanswered (timeout) the end-of-list rescue (`probe_panel_up_candidate(order[0])`
+  in discover.c) sends the ST7701 init and clocks twenty pins at 12 MHz.
+  Reproducer: `1 esp32-4848s040c baseline timeout 9`.
+- **F10 - an SPI trial gives an e-paper's BUSY output full drive.** Nothing
+  refuses a static output on SPI/i80 trials (only RGB refuses `active` and
+  `unstable`); on the NM-EPD-420 a corpus map clocks SCK into BUSY (GPIO 6).
+  Reproducer: `5 nm-epd-420 baseline`.
+- **F11 - a failed rebuild leaves no panel, and stage 6 dereferences it.** When
+  `refine`'s move cannot bring the panel back (F5 here), `s_up` is NULL and
+  `fix_orientation` calls `probe_fill`, which reads `s_up->width`
+  (display.c:973): on target a LoadProhibited panic. Reproducer:
+  `4 esp32_s3_rpi_dpi hstart-13(as hv)`.
+- **F8 - one wrong "it blinked" can make the backlight search loop for ever.**
+  When the polarity answer picks a chunk that does not hold the lamp and the
+  rest of the tier does not either, `find_backlight` re-begins on "the pins it
+  excluded" and then on the first chunk again, without end (400 questions in
+  the sim). Reproducer: `3 dis08070h baseline wrong 8`. All 110 hung runs in the
+  fallible table (five owned boards) end asking `bl.glow`/`bl.confirm`; only
+  this one was traced through the code.
+- **F9 - one "yes" in the rescue ladder is a verdict.** `rescue.seen` is not asked
+  twice (unlike `rgb.saw`, HW-22), so a single wrong yes stores an SPI LCD map
+  for an e-paper board. Reproducer: `5 trmnl-og-75 baseline wrong 12`.
+
+**Smaller, transcript-level.**
+
+- **F13 - the four-pin phase ignores the box size.** After `rgb.size` gives
+  800x480 the control tuples are still scanned at the map's declared 480x272
+  (`ctl_phase` uses `c->width/height`), so a wrong-size map scans as a band.
+  Seen in `one 6 dis08070h baseline`; not an outcome, so not in findings.tsv.
+- **F14 - the 5 mA backlight search runs before `discover.go`** on every run
+  (`pre-discover.go drives` in `one`). PROBING.md's table calls `discover.go`
+  "consent before any pin is driven"; either the table or the order is wrong.
+- **F15 - a run of band answers is expensive.** A 800x480 board ranked behind
+  three 480x272 maps on its own tuple answers `rgb.saw` 36 times (`1
+  esp32_8048s070c baseline`): every rung is asked twice and every candidate
+  runs its own band ladder.
+
+**Predictions that did not hold** (the predicted column in each issue table):
+issue 1, RGB `red_msb_gpio` was predicted confidently-wrong and came out
+corrected on 5 of 6 reachable truths - without R4 the white bar turns pale
+cyan, which the operator reports, and the colour step then finds the right
+order through a map on file. Issue 2 `+retained` baselines were predicted
+corrected; 5 of 9 end reported, because of F5. Its `ctrl_unknown`,
+`ctrl_tcon` and `init_sck_sda_swapped` `+retained` mutants were predicted
+confidently-wrong (an NVS row set with no usable init); 1 of 9 is, the rest
+stop earlier (reported or not identified) - not traced one by one. Issue 4 `hstart+40` was
+predicted to go wrong through the porch-lengthening ladder; on the two truths
+where it can exist the bars hid it (under 5% of the width) and `refine.edges`
+corrected it. Issue 5 was predicted reported on both e-paper boards; the
+NM-EPD-420 is unsafe (F10). The owned 4848 was predicted corrected or
+confidently-wrong in issues 1, 2, 4 and 6 and is not identified in any (F6, F4).
+
+**Proposed equivalence rules - for the owner, none applied.** Rows that differ
+from the truth while the boot check sees nothing wrong (the indistinguishable
+column): `s2` (SPI MISO) on a write-only panel - 40 rows; `s5` (SPI reset)
+stored as a pin where the board ties reset to EN, or -1 where it has one - 22
+rows; `s4` (RGB backlight) stored as a pin on a board whose lamp is always on -
+13 rows (it would drive a pin that is not a lamp); `w`/`h` on a map that states
+no size, or an alias with another declared size - 18 rows, which is a gap in
+the boot check (it samples the centre) rather than a rule, and should not be
+accepted as one.
+
+## Not covered
+
+- Wave 2 (pclk frequency, touch address, sync polarity, mirrors, swap_xy, SPI
+  gap, double faults) - not started, as briefed.
+- Touch: only the stored bus is checked; the tap transform is not.
+- The rescue ladder's i80 timing steps, WR polarity, D/C level, 8-bit width:
+  the world model makes none of them matter (no mutant breaks them).
+- E-paper bring-up (HW-23): the probe has none; issue 5 measures what happens
+  instead.
+- The fallible operator ran on the owned boards only (8 truths x every mutant x
+  every question position x 4 kinds); corpus truths were run truthfully only.
+- Corpus truths whose controller has no driver in this build, and corpus maps
+  the sim cannot stand up, are listed above and not run.
+- Recorded runs: 23 of 105 replayed answers are not reproduced (calibration
+  section); the band-ranking board's identity is unresolved (H1 fits better
+  than H2, neither fully), and `esp32-4827s043c-alt-lines` has no replayable
+  state.
+- The model's choices (DE mode for TCONs, the rail reading as a pull-up, the
+  ST7701 retained-init variants, a 5% shift threshold for `rgb.saw`) each hide
+  outcomes that a different choice would show; they are named in "How to
+  read this", not swept.

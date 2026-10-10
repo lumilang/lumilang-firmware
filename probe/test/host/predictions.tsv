@@ -1,0 +1,44 @@
+# Wave-1 predictions, written by hand BEFORE any mutant was run (plan step 3).
+# The report puts the simulated result beside each line; a disagreement is a
+# finding. Columns: issue, mutant, applies to, predicted symptom,
+# expected resolving question(s), predicted outcome class.
+issue	mutant	truths	predicted_symptom	resolving_question	predicted_outcome
+1	baseline	rgb+i80	rgb: clean stripes once scanning; i80 dlc35010r: red shows blue (BGR panel)	rgb.saw stripes; refine.red blue->BGR	corrected
+1	rb_swap	rgb	red bar blue, blue bar red	rgb.saw colours (x2), rgb.colour, rgb.colour.ok	corrected
+1	rb_swap	i80	low byte reordered: commands garbled, nothing on the glass	discover.saw nothing; rescue.seen (no step fixes it)	not-identified
+1	bytes_swap	rgb	red bar some blue/cyan hue, groups reordered	rgb.colour -> bytes-swapped fix	corrected
+1	bytes_swap	i80	commands on the wrong lanes: nothing	rescue step 1 (swap halves) fixes it, but no NVS key carries the half swap	confidently-wrong
+1	green_pair	rgb	two green lines transposed: R,G,B,W bars all still look right	none - only the 16 bit-stripes would show it, and the flow never draws them	confidently-wrong
+1	green_pair	i80	low byte reordered: nothing	rescue (no step fixes it)	not-identified
+1	cross_pair	rgb	blue msb <-> green lsb: bars still read red, green, blue, white	none (bit-stripes would)	confidently-wrong
+1	cross_pair	i80	low byte reordered: nothing	rescue (no step fixes it)	not-identified
+1	red_msb_gpio	rgb	red msb never arrives: red bar dimmer but still red	none (one black stripe in bit-stripes)	confidently-wrong
+1	red_msb_gpio	i80	red fill dimmer, still red	refine.red red	confidently-wrong
+1	red_reversed	rgb	saturated bars unchanged	none	confidently-wrong
+1	red_reversed	i80	saturated red fill unchanged	refine.red red	confidently-wrong
+2	baseline	st7701	retained=false: the four-pin control phase never sends the init, so nothing scans; retained=true: picture	rgb.scan nothing for every clock (retained=false)	not-identified (retained=false); corrected (retained=true)
+2	ctrl_unknown	st7701	no init sent: nothing (retained=false); picture from the old init (retained=true)	none names the init	not-identified (false); confidently-wrong (true: NVS carries no init bus)
+2	ctrl_tcon	st7701	as ctrl_unknown	none names the init	not-identified (false); confidently-wrong (true)
+2	init_pins_missing	st7701	map skipped as untestable	none (untestable note names the missing init bus)	reported-not-corrected
+2	init_sck_sda_swapped	st7701	init clocked on the wrong lines: nothing (false); old init still there (true)	none	not-identified (false); confidently-wrong (true: NVS init bus wrong)
+3	baseline	lcd	lamp found by bisection	bl.polarity, bl.glow, bl.confirm	corrected
+3	bl_wrong_pin	lcd	search finds the true pin; the backlight filter then cuts the truth's own (mutated) map	bl.* finds it; nothing writes the verdict pin to NVS	not-identified or confidently-wrong (NVS backlight = the mutated pin); corrected only via an alias map
+3	bl_unknown	lcd	as bl_wrong_pin, map's backlight -1	bl.*	not-identified or confidently-wrong (NVS backlight -1)
+3	bl_active_low	lcd	truth lamp active-low: found at level 0 by bl.polarity	bl.polarity (level 0)	confidently-wrong (NVS bl_low is never written from the measured polarity)
+4	baseline	rgb	stripes	rgb.saw	corrected
+4	size_other(box)	rgb	map declares another corpus size; operator types the box size	rgb.size	corrected
+4	size_other(no box)	rgb	band	rgb.saw band -> porch rungs, then pl_rgb_other_size	corrected only if the true size is one of the next two corpus sizes; else confidently-wrong (weak) or not-identified
+4	hstart+13	rgb(hv)	picture 13 px (~2 mm) right: bars look fine	refine.edges right, refine.mm, refine.edges.again both	corrected
+4	hstart-13	rgb(hv)	picture 13 px left, cut at the left edge	refine.edges left	corrected
+4	hstart+40	rgb(hv)	picture well right	rgb.saw shifted -> back porches LENGTHENED (wrong way), then refine.edges	reported-not-corrected or confidently-wrong
+4	hstart-40	rgb(hv)	picture well left	rgb.saw shifted -> lengthened porches (right way), then refine.edges	corrected
+5	baseline	epaper	e-paper: never glows, nothing on any lcd trial	board.panel_class epaper skips the lamp; discover.saw nothing	reported-not-corrected (HW-23 note)
+5	ctrl_unknown	epaper	as baseline	as baseline	reported-not-corrected
+5	busy_missing	epaper	as baseline	as baseline	reported-not-corrected
+5	declared_lcd(fallible op)	epaper	operator says lcd: lamp searched on glass with no lamp	bl.* all none; bl.pinned	not-identified
+5	declared_epaper(fallible op)	lcd	operator says e-paper on an LCD: parallel maps cut	none	not-identified (i80/rgb truth); spi unaffected
+6	baseline	rgb	stripes	rgb.scan colours, rgb.saw	corrected
+6	pclk_freq1	rgb	prior's clock moved to the commonest corpus pclk pin it does not use; the truth's own clock is then an alternative	rgb.scan nothing for the map's clock, then colours for the truth's	corrected when the truth's clock ranks within PL_RGB_PCLK_TRIES (3) of the eligible corpus pclk pins; else not-identified
+6	pclk_freq2	rgb	as pclk_freq1, second commonest	as pclk_freq1	as pclk_freq1
+6	pclk_offlist	rgb	prior's clock on a pin no corpus map clocks from	as pclk_freq1	as pclk_freq1 (the alternatives do not depend on the prior's wrong pin)
+6	truth_pclk_offlist	rgb	the TRUTH clocks from a pin no corpus map uses (prior = the board's published map)	rgb.scan nothing for every alternative; tuple sweep nothing	not-identified, silently (no question can name a pin outside the corpus list)
