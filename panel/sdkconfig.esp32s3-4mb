@@ -1,0 +1,12 @@
+# @req HW-40 @req HW-54
+# The 4 MB esp32s3 class: any module with an S3, 4 MB of flash and the octal PSRAM tier (the CrowPanel 7.0's
+# ESP32-S3-WROOM-1-N4R8 is one). The board comes from the stored configuration, not from this file. Applied after
+# sdkconfig.defaults (and IDF's own sdkconfig.defaults.esp32s3) by plugin/targets.json's `fragments`; the PSRAM tier is
+# the target's psram_bytes, and the LVGL pool follows the PSRAM that boots (HW-55).
+
+# 4 MB, one factory slot: the S3 image's 16 MB header fails the flash-size check at
+# boot here, and its table's storage partition at 0x620000 would wrap into the app.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.esp32c3-4mb.csv"

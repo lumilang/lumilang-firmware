@@ -1,0 +1,7 @@
+# QEMU emulates quad PSRAM, not the board's octal part (sdkconfig.psram.quad); the tier is the panel's own fragments.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+# CONFIG_SPIRAM_MODE_OCT is not set
+CONFIG_SPIRAM_TYPE_AUTO=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y

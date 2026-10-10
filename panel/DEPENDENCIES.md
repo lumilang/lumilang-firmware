@@ -60,7 +60,7 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | espressif/mqtt | `^1.1.0` (panel/main, plugin/plugins/mqtt-link) | Apache-2.0 | https://github.com/espressif/esp-mqtt | yes | the MQTT client the panel reaches its broker with |
 | espressif/wasm-micro-runtime | `~2.4.0` (plugin/caps/cap_wasm) | Apache-2.0 WITH LLVM-exception | https://github.com/espressif/wasm-micro-runtime | yes | the wasm sandbox plugins run in (cap_wasm) |
 | espressif/wifi_remote_over_eppp | via espressif/esp_wifi_remote | Apache-2.0 | https://github.com/espressif/esp-wifi-remote | yes | esp_wifi_remote's transport choice |
-| lvgl/lvgl | `~9.6.0` (panel/main, panel/test/blend_pie/main) | MIT AND BSD-3-Clause | https://github.com/lvgl/lvgl | yes | the widget tree, layout and software renderer LumiLang draws through |
+| lvgl/lvgl | `~9.6.0` (panel/main, panel/test/blend_pie/main, panel/test/pool_s3/main) | MIT AND BSD-3-Clause | https://github.com/lvgl/lvgl | yes | the widget tree, layout and software renderer LumiLang draws through |
 
 ## Pinned fetches (`deps/*.json`, `tools/fetchdep.py`)
 
@@ -91,6 +91,7 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | `panel/main/patches/lvgl/0008-glyph-rows-in-clip.patch` | lvgl/lvgl | lvgl 9.6: a glyph's rows outside the band being drawn are not expanded |
 | `panel/main/patches/lvgl/0009-sw-mask-whole-pixels.patch` | lvgl/lvgl | lvgl 9.6: with a display's antialiasing off, a shape mask's edge covers a pixel wholly or not at all |
 | `panel/main/patches/lvgl/0010-flex-grow-whole.patch` | lvgl/lvgl | lvgl 9.6: on a display without antialiasing, flex items with equal grow get equal whole sizes |
+| `panel/main/patches/lvgl/0011-pool-bytes-hook.patch` | lvgl/lvgl | lvgl 9.6: a pool allocator (LV_MEM_POOL_ALLOC) may give less than LV_MEM_SIZE, and says how much (LV_MEM_POOL_BYTES) |
 | `plugin/caps/cap_wasm/patches/0001-esp-idf-include-required-posix-declarations.patch` | espressif/wasm-micro-runtime | Same shape as upstream WAMR PR #5069 (wasm-micro-runtime/wasm-micro-runtime, opened 2026-08-22, unmerged as of this writing): under ESP-IDF… |
 | `plugin/caps/cap_wasm/patches/0002-esp-idf-malloc-cap-exec-fallback.patch` | espressif/wasm-micro-runtime | Not reported upstream (searched the WAMR tracker for MALLOC_CAP_EXEC: zero issues, zero PRs). See issue #264 and ~/research/wamr-shipping.m… |
 | `plugin/plugins/calculator-wasm/patches/0001-ntoa-negate-in-the-unsigned-domain.patch` | plugin/plugins/calculator-wasm/deps/printf.json | %d/%ld/%lld: negate in the unsigned domain |

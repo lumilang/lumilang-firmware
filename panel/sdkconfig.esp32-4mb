@@ -1,0 +1,18 @@
+# @req HW-32 @req HW-40 @req HW-54
+# The 4 MB classic esp32 class: any ESP32 module with 4 MB of flash and no PSRAM (the CrowPanel 2.4's
+# ESP32-WROOM-32-N4 is one; a classic ESP32 with PSRAM overflows IRAM, plugc refuses it). The board comes from the
+# stored configuration, not from this file. Applied after sdkconfig.defaults and IDF's own sdkconfig.defaults.esp32
+# by plugin/targets.json's `fragments`.
+
+# The round C3's pool (HW-32), for the same reason: no PSRAM.
+CONFIG_LV_MEM_SIZE=32768
+
+# 4 MB, one factory slot: the ~2.1 MB set fits no A/B pair (partitions.esp32-4mb.csv's are 0x1D0000).
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.esp32c3-4mb.csv"
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# A board with an XPT2046 (`tcs=` in its configuration): raw ADC counts reach the panel, which fits them to the glass (panel_xpt2046.c, tcal).
+CONFIG_XPT2046_CONVERT_ADC_TO_COORDS=n

@@ -641,15 +641,15 @@ def test_the_picker_preselects_what_the_firmware_parses():
         check("the 2424S012 waits for an ESP32-C3 build this fixture does not publish (HW-32)",
               r.get("status") == "probe" and "ESP32-C3" in r.get("why", ""), r)
         g = by.get("dis03024h", {})
-        check("the CrowPanel 2.4 waits for its own build, not a chip's (HW-40)",
-              g.get("status") == "probe" and "ESP32 built for this board" in g.get("why", ""), g)
+        check("the CrowPanel 2.4 waits for the 4 MB ESP32 class image, not a chip's (HW-54)",
+              g.get("status") == "probe" and "ESP32 with this flash size" in g.get("why", ""), g)
         c = by.get("dis08070h", {})
-        check("the CrowPanel 7.0 waits for its own build, not the 16 MB ESP32-S3 one (HW-40)",
-              c.get("status") == "probe" and "built for this board" in c.get("why", ""), c)
+        check("the CrowPanel 7.0 waits for the 4 MB ESP32-S3 class image, not the 16 MB one (HW-54)",
+              c.get("status") == "probe" and "with this flash size" in c.get("why", ""), c)
 
 
-def test_a_board_target_gets_its_own_image():
-    """HW-40: a board built as its own target (panel-dis08070h/) is that board's manifest only;
+def test_a_class_gets_its_own_image():
+    """HW-54: a 4 MB class (panel-esp32s3-4mb/) is the manifest of the boards of that chip and flash size only;
     the chip's own image stays every other board's, and the all-boards manifest names one build."""
     b = mksite.read_board(ROOT / "boards" / "dis08070h.yml")
     door = (ROOT / "panel" / "test" / "test_setup_door.c").read_text()
@@ -663,7 +663,7 @@ def test_a_board_target_gets_its_own_image():
     check("the CrowPanel 2.4 line is the one the door's test stores, its XPT2046 on spi",
           "setup " + (mksite.board_setup(g, unverified_ok=True) or "") == want, want)
     with tempfile.TemporaryDirectory() as t:
-        parts_dir(Path(t), name="panel-dis08070h")
+        parts_dir(Path(t), name="panel-esp32s3-4mb")
         hidden = published(Path(t))
         if hidden:
             check_board_image(hidden)
@@ -680,16 +680,42 @@ def check_board_image(hidden):
                                 (hidden / "index.html").read_text()).group(1))
     by = {e["id"]: e for e in data["boards"]}
     paths = part_paths(hidden, by.get("dis08070h", {}))
-    check("the 7.0 is preselectable on its own image", by["dis08070h"].get("status") == "ready" and paths
-          and all(p.startswith("firmware/panel-dis08070h/") for p in paths), (by["dis08070h"], paths))
+    check("the 7.0 is preselectable on its class image", by["dis08070h"].get("status") == "ready" and paths
+          and all(p.startswith("firmware/panel-esp32s3-4mb/") for p in paths), (by["dis08070h"], paths))
     paths = part_paths(hidden, by.get("esp32-4848s040c", {}))
     check("the 4848 keeps the chip's image",
           paths and all(p.startswith("firmware/panel-esp32s3/") for p in paths), paths)
     m = json.loads((hidden / "panel-manifest.json").read_text())
     check("the all-boards manifest names one ESP32-S3 build, the chip's",
-          [x["chipFamily"] for x in m["builds"]] == ["ESP32-S3"] and not m["builds"][0].get("board"), m)
+          [x["chipFamily"] for x in m["builds"]] == ["ESP32-S3"] and not m["builds"][0].get("class"), m)
     check("panelFamilies counts the chip once", data["panelFamilies"].count("ESP32-S3") == 1,
           data["panelFamilies"])
+
+
+def test_a_new_board_of_a_class_needs_no_rule():
+    """HW-54: a board file's chip and flash size pick the class image; no target, flag or rule names the board."""
+    part = [{"path": "firmware/x/panel.bin", "offset": 0}]
+    chip_s3 = {"chipFamily": "ESP32-S3", "parts": part}
+    classes = {"esp32s3-4mb": "ESP32-S3", "esp32c3-4mb": "ESP32-C3", "esp32-4mb": "ESP32"}
+    builds = [chip_s3] + [{"chipFamily": f, "parts": part, "class": n} for n, f in classes.items()]
+    for n, f in classes.items():
+        b = {"id": "new-" + n, "name": "New", "mcu": {"chip": f, "flash_mb": "4"}}
+        check(f"a new 4 MB {f} board file is the {n} class", mksite.class_of(b) == n, mksite.class_of(b))
+        with tempfile.TemporaryDirectory() as t:
+            out = mksite.board_manifests(b, builds, [], Path(t), "1", "pick")
+            got = json.loads((Path(t) / out["manifest"]).read_text())["builds"] if out else []
+            check(f"{f} 4 MB gets the class image and no other", [x.get("class") for x in got] == [n], got)
+    sixteen = {"id": "new-16", "name": "New", "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}
+    check("a 16 MB ESP32-S3 board file is no class", mksite.class_of(sixteen) is None)
+    with tempfile.TemporaryDirectory() as t:
+        out = mksite.board_manifests(sixteen, builds, [], Path(t), "1", "pick")
+        got = json.loads((Path(t) / out["manifest"]).read_text())["builds"]
+        check("a 16 MB ESP32-S3 board keeps the chip's image", got == [chip_s3], got)
+    check("the all-boards manifest names the chip's image, and a class for a chip with none",
+          [x.get("class") for x in mksite.chip_builds(builds)] == [None, "esp32c3-4mb", "esp32-4mb"],
+          mksite.chip_builds(builds))
+    check("a 4 MB board file of a chip with no class waits, never the other flash size's image",
+          mksite.class_of({"mcu": {"chip": "ESP32-S2", "flash_mb": 4}}) is None)
 
 
 def test_a_new_install_knows_where_nvs_is():
@@ -716,7 +742,8 @@ def test_a_new_install_knows_where_nvs_is():
 
 def main():
     for fn in (test_the_picker_preselects_what_the_firmware_parses,
-               test_a_board_target_gets_its_own_image,
+               test_a_class_gets_its_own_image,
+               test_a_new_board_of_a_class_needs_no_rule,
                test_an_epaper_line_carries_busy,
                test_a_new_install_knows_where_nvs_is,
                test_partition_table_matches_the_layout,

@@ -39,18 +39,23 @@ def qemu_bin():
     return found[-1]
 
 
+def merge(b):
+    """The build's parts as one 4 MB flash image QEMU boots."""
+    out = b / "flash.bin"
+    r = sh(f"cd {b} && esptool.py --chip esp32s3 merge_bin --fill-flash-size 4MB -o {out} @flash_args",
+           capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"{Path(sys.argv[0]).name}: merge failed\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
+    return out
+
+
 def flash(b, build, cases):
     if build:
         r = sh(f"idf.py -C {PROJ} -B {b} -DSDKCONFIG={b}/sdkconfig -DPIE_CASES={cases} build",
                capture_output=True, text=True)
         if r.returncode:
             sys.exit(f"test_blend_pie: build failed\n{r.stdout[-3000:]}{r.stderr[-2000:]}")
-    out = b / "flash.bin"
-    r = sh(f"cd {b} && esptool.py --chip esp32s3 merge_bin --fill-flash-size 4MB -o {out} @flash_args",
-           capture_output=True, text=True)
-    if r.returncode:
-        sys.exit(f"test_blend_pie: merge failed\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
-    return out
+    return merge(b)
 
 
 def run(qemu, image, icount):
