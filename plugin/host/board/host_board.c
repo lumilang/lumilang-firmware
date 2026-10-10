@@ -134,7 +134,8 @@ static esp_err_t bring_up_doc(int w, int h)
     s_h = h;
     const char *epd = getenv("HOST_EPD");
     s_epd = epd && !strcmp(epd, "1");
-    size_t draw = s_epd ? epd_frame_bytes(w, h) : (size_t) w * h * 2;
+    /* LVGL rounds a buffer's size up to CONFIG_LV_DRAW_BUF_ALIGN and refuses one smaller: an odd w*h (411x731) asserted. */
+    size_t draw = s_epd ? epd_frame_bytes(w, h) : ((size_t) w * h * 2 + 3) & ~(size_t) 3;
     s_rgb = calloc((size_t) w * h, 3);
     s_draw = malloc(draw);
     s_packed = s_epd ? malloc(epd_frame_packed_bytes(w, h)) : NULL;

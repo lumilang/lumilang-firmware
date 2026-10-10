@@ -53,12 +53,6 @@ static inline size_t heap_caps_get_total_size(uint32_t caps)
     return (size_t) fake_heap_has(caps) * SIZE_MAX;
 }
 
-/* The low-water mark is the free size: nothing here allocates against a budget. */
-static inline size_t heap_caps_get_minimum_free_size(uint32_t caps)
-{
-    return heap_caps_get_free_size(caps);
-}
-
 static inline void heap_caps_free(void *p) { free(p); }
 
 static inline size_t heap_caps_get_largest_free_block(uint32_t caps)
