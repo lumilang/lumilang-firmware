@@ -73,6 +73,41 @@ static void put_bool(nvs_handle_t h, const char *k, bool v)
     nvs_set_u8(h, k, v ? 1 : 0);
 }
 
+/* What the run established beyond the pins: the glass (from the board file
+ * the panel turned out to be), the init bus it used, the offset it confirmed. */
+static void put_found(nvs_handle_t h, const probe_board_t *b)
+{
+    const probe_board_t *f = probe_file_for(b);
+    put_i32(h, "wmm", f->width_mm);
+    put_i32(h, "hmm", f->height_mm);
+    put_i32(h, "dmm", f->diagonal_mm);
+    nvs_set_str(h, "shape", f->shape ? f->shape : "");
+    /* @req HW-31: the init bus the run sent the controller's init on. */
+    int ip[3];
+    if (probe_panel_init_spi(ip)) {
+        put_i32(h, "ics", ip[0]);
+        put_i32(h, "isck", ip[1]);
+        put_i32(h, "isda", ip[2]);
+    }
+    /* @req HW-4: the window offset the geometry step confirmed. */
+    int gx, gy;
+    probe_refine_gap(&gx, &gy);
+    put_i32(h, "gapx", gx);
+    put_i32(h, "gapy", gy);
+}
+
+/* The board file a run's panel turned out to be, for the physics a pin trial
+ * cannot carry; the board itself when no file has its id. */
+const probe_board_t *probe_file_for(const probe_board_t *b)
+{
+    for (size_t i = 0; b && i < PROBE_BOARD_COUNT; i++) {
+        if (strcmp(PROBE_BOARDS[i].id, b->id) == 0) {
+            return &PROBE_BOARDS[i];
+        }
+    }
+    return b;
+}
+
 bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
                          bool invert, bool mirror_x, bool mirror_y,
                          int touch_sda, int touch_scl)
@@ -128,10 +163,7 @@ bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
      * identified which board file applies. A board this run could not name
      * carries zeroes and an empty shape, which panel_dpi() and panel_shape()
      * announce rather than assume. */
-    put_i32(h, "wmm", b->width_mm);
-    put_i32(h, "hmm", b->height_mm);
-    put_i32(h, "dmm", b->diagonal_mm);
-    nvs_set_str(h, "shape", b->shape ? b->shape : "");
+    put_found(h, b);
     /* On an rgb bus the timing is the driver, so a pin map without it is not
      * a configuration. Writing the pins and not the numbers would leave a
      * store the panel loads, checks, refuses and replaces with its fallback -

@@ -112,6 +112,10 @@ static bool rgb_needs_init_we_cannot_send(const probe_candidate_t *c)
         return false;
     }
     const signed char *ip = c->init_spi;
+    /* @req HW-31. The ST7701 init the panel sends is linked in here too. */
+    if (pl_panel_init_pins_usable(ip) && pl_panel_init_sendable(c->controller)) {
+        return false;
+    }
     if (pl_panel_init_pins_usable(ip)) {
         probe_emitf("{\"t\":\"untestable\",\"id\":\"%s\",\"bus\":\"rgb\","
                     "\"controller\":\"%s\",\"init\":\"3-wire spi\",\"cs\":%d,"
@@ -331,6 +335,175 @@ static void rgb_seed_dims(const probe_candidate_t *c, int *seed_w, int *seed_h)
                 "%dx%d; the box/listing said %dx%d - seeding from that "
                 "instead of from the map's guess\"}", c->id, c->width,
                 c->height, *seed_w, *seed_h);
+}
+
+/* @req HW-4. "Wrong colours" is the order of the sixteen lines: named by
+ * pl_colour_explain, confirmed in one question. Set when the fix is another
+ * map on file, so the verdict carries its name. */
+static const probe_candidate_t *s_rgb_renamed;
+
+static const probe_candidate_t *rgb_named(const probe_candidate_t *c)
+{
+    const probe_candidate_t *n = s_rgb_renamed ? s_rgb_renamed : c;
+    s_rgb_renamed = NULL;
+    return n;
+}
+
+static const unsigned RGB_BAR[4] = {0xF800, 0x07E0, 0x001F, 0xFFFF};
+
+/* The first of the three coloured stripes the operator says is not its own
+ * colour, and what they saw there; -1 when all are right or they stopped. */
+static int rgb_wrong_stripe(const probe_candidate_t *trial, int *seen)
+{
+    static const char *const WHERE[3] = {"LEFTMOST", "SECOND", "THIRD"};
+    static probe_option_t hues[PL_HUE_N + 1];
+    for (int h = 0; h < PL_HUE_N; h++) {
+        hues[h].value = pl_hue_value(h);
+        hues[h].label = pl_hue_label(h);
+    }
+    hues[PL_HUE_N].value = "stop";
+    hues[PL_HUE_N].label = "Stop";
+    for (int i = 0; i < 3; i++) {
+        char q[160];
+        snprintf(q, sizeof q, "The stripes should be red, green, blue, white. "
+                 "What colour is the %s stripe?", WHERE[i]);
+        int h = probe_ask("rgb.colour", q, PROBE_UI_BUTTONS, hues, PL_HUE_N + 1,
+                          120000);
+        if (h < 0 || h == PL_HUE_N) {
+            return -1;
+        }
+        if (h != (int) pl_hue_of(pl_rgb565_through(RGB_BAR[i], trial->data,
+                                                   trial->data))) {
+            *seen = h;
+            return i;
+        }
+    }
+    return -1;
+}
+
+static bool on_file(const char *id)
+{
+    for (size_t f = 0; f < PROBE_BOARD_COUNT; f++) {
+        if (strcmp(PROBE_BOARDS[f].id, id) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Maps sharing this bus - same four control pins, another line order - board
+ * files first: a schematic outranks a harvested map. */
+#define RGB_ALT_MAX 6
+static int rgb_same_bus(const probe_candidate_t *trial,
+                        signed char alts[][16], const char **ids,
+                        const probe_candidate_t **who)
+{
+    int n = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        for (size_t i = 0; i < PROBE_CANDIDATE_COUNT && n < RGB_ALT_MAX; i++) {
+            const probe_candidate_t *a = &PROBE_CANDIDATES[i];
+            if (on_file(a->id) != (pass == 0) || a->bus != BUS_RGB
+                || memcmp(a->sig, trial->sig, 4) != 0
+                || memcmp(a->data, trial->data, 16) == 0) {
+                continue;
+            }
+            memcpy(alts[n], a->data, 16);
+            ids[n] = a->id;
+            who[n++] = a;
+        }
+    }
+    return n;
+}
+
+/* Brings `fix` up and asks whether the stripes are right now: 1 yes, 0 no,
+ * -1 stop or could not draw. */
+static int rgb_try_colour_fix(const probe_candidate_t *trial,
+                              const pl_rgb_timing_t *t,
+                              const pl_colour_fix_t *fix,
+                              const probe_candidate_t *alt,
+                              probe_candidate_t *next, pl_rgb_timing_t *nt)
+{
+    static const probe_option_t OK[] = {
+        {"yes", "Yes - red, green, blue, white"},
+        {"no",  "No, still wrong"},
+        {"stop", "Stop"},
+    };
+    *next = alt ? *alt : *trial;
+    *nt = *t;
+    if (alt) {
+        next->sig[3] = trial->sig[3];       /* the clock this run proved */
+        if (alt->width != trial->width || alt->height != trial->height) {
+            (void) pl_rgb_timing(alt->width, alt->height, nt);
+        }
+    }
+    memcpy(next->data, fix->data, 16);
+    probe_emitf("{\"t\":\"fix\",\"apply\":\"data_order\",\"why\":\"%s\"}",
+                fix->why);
+    probe_panel_rgb_timing(nt);
+    if (!probe_panel_up_candidate(next) || !probe_bars()) {
+        return 0;
+    }
+    char q[200];
+    snprintf(q, sizeof q, "Redrawn assuming %s. Left to right, are the "
+             "stripes now red, green, blue, white?", fix->why);
+    int a = probe_ask("rgb.colour.ok", q, PROBE_UI_BUTTONS, OK, 3, 120000);
+    return a == 0 ? 1 : a == 1 ? 0 : -1;
+}
+
+static bool rgb_fix_colours(probe_candidate_t *trial, pl_rgb_timing_t *t)
+{
+    int seen = -1;
+    int bar = rgb_wrong_stripe(trial, &seen);
+    if (bar < 0) {
+        return false;
+    }
+    static signed char alts[RGB_ALT_MAX][16];
+    const char *ids[RGB_ALT_MAX];
+    const probe_candidate_t *who[RGB_ALT_MAX];
+    int n_alts = rgb_same_bus(trial, alts, ids, who);
+    pl_colour_fix_t fix[PL_COLOUR_FIX_MAX];
+    int n = pl_colour_explain(trial->data, (const signed char (*)[16]) alts,
+                              ids, n_alts, RGB_BAR[bar], (pl_hue_t) seen, fix,
+                              PL_COLOUR_FIX_MAX);
+    const char *drawn = pl_hue_value(pl_hue_of(
+        pl_rgb565_through(RGB_BAR[bar], trial->data, trial->data)));
+    probe_emitf("{\"t\":\"colour\",\"stripe\":%d,\"drawn\":\"%s\",\"seen\":\"%s\","
+                "\"explanations\":%d}", bar, drawn, pl_hue_value(seen), n);
+    for (int i = 0, r = 0; i < n && i < 3 && r >= 0; i++) {
+        const probe_candidate_t *alt = fix[i].alt >= 0 ? who[fix[i].alt] : NULL;
+        if (alt && rgb_needs_init_we_cannot_send(alt)) {
+            continue;
+        }
+        probe_candidate_t next;
+        pl_rgb_timing_t nt;
+        r = rgb_try_colour_fix(trial, t, &fix[i], alt, &next, &nt);
+        if (r == 1) {
+            *trial = next;
+            *t = nt;
+            s_rgb_renamed = alt;
+            probe_emitf("{\"t\":\"verdict\",\"colour\":\"corrected\",\"why\":"
+                        "\"%s\"}", fix[i].why);
+            return true;
+        }
+    }
+    probe_panel_rgb_timing(t);              /* back to what drew */
+    if (probe_panel_up_candidate(trial)) {
+        (void) probe_bars();
+    }
+    probe_emitf("{\"t\":\"note\",\"msg\":\"no correction this run knows "
+                "explains a %s stripe where %s was drawn - the map is kept "
+                "with its colour fault named, not fixed\"}",
+                pl_hue_value(seen), drawn);
+    return false;
+}
+
+/* The trial's verdict once its colours have been put right, or not. */
+static rgb_try_t rgb_colours(probe_candidate_t *trial, pl_rgb_timing_t *t,
+                             probe_candidate_t *fitted)
+{
+    bool fixed = rgb_fix_colours(trial, t);
+    *fitted = *trial;
+    return fixed ? RGBT_DREW : RGBT_CLOSE;
 }
 
 /* Not -1 (probe_ask's own "gave up") and not a valid pl_rgb_saw_t index, so
@@ -1113,12 +1286,9 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
             if (saw == PL_RGB_SAW_COLOURS) {
                 /* Pixels are landing where they were addressed, which settles
                  * pclk, DE, both syncs and the whole timing at once. Only the
-                 * order of the sixteen colour lines is left, and the corpus
-                 * warns about exactly that: its rgb data[] channel labels
-                 * disagree between sources for the same board. This is a
-                 * verdict with a known cosmetic fault, not a failure. */
-                *fitted = trial;
-                return RGBT_CLOSE;
+                 * order of the sixteen colour lines is left - corrected here
+                 * and confirmed, or kept with the fault named. */
+                return rgb_colours(&trial, &t, fitted);
             }
             if (saw == PL_RGB_SAW_WORSE) {
                 /* Worse than what, though - on the very first question of a

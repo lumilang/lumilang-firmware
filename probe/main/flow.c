@@ -38,9 +38,10 @@ static void probe_flow_abandoned(const char *why)
 
 static void stage(int n, const char *name, const char *doing)
 {
-    probe_emitf("{\"t\":\"stage\",\"n\":%d,\"of\":7,\"name\":\"%s\",\"doing\":\"%s\","
-                "\"stack_free\":%u}", n, name, doing,
-                (unsigned) probe_stack_headroom());
+    probe_stage_note(n);
+    probe_emitf("{\"t\":\"stage\",\"n\":%d,\"of\":7,\"run\":%d,\"name\":\"%s\","
+                "\"doing\":\"%s\",\"stack_free\":%u}", n, probe_run_no(), name,
+                doing, (unsigned) probe_stack_headroom());
 }
 
 /* ---- 6: which way up ---------------------------------------------------- */
@@ -310,6 +311,26 @@ void probe_boot_report(void)
     probe_state_report();
 }
 
+static void emit_panel_config(const probe_board_t *b, bool mx, bool my)
+{
+    /* Everything probe_handoff_write() stores is here too: the page keeps a
+     * copy for a board that is later erased, and a field missing from it is
+     * one that copy silently loses - backlight polarity turns a working panel
+     * dark.
+     * @req WEB-3 */
+    int gx, gy;
+    probe_refine_gap(&gx, &gy);
+    probe_emitf("{\"t\":\"config\",\"panel\":{\"swap_xy\":%s,\"mirror_x\":%s,"
+                "\"mirror_y\":%s,\"bgr\":%s,\"swap_bytes\":%s,"
+                "\"bl_low\":%s,\"invert\":false,\"gap_x\":%d,\"gap_y\":%d,"
+                "\"diagonal_mm\":%d}}",
+                b->swap_xy ? "true" : "false", mx ? "true" : "false",
+                my ? "true" : "false", probe_panel_bgr() ? "true" : "false",
+                probe_panel_swap_bytes() ? "true" : "false",
+                b->backlight_active_low ? "true" : "false", gx, gy,
+                probe_file_for(b)->diagonal_mm);
+}
+
 void probe_flow_run(void)
 {
     probe_run_state_set(1);
@@ -371,8 +392,8 @@ void probe_flow_run(void)
      * rotation at the end - and anyone wanting to actually use the result had
      * to go collecting. The run knows all of it by now, so it should say all
      * of it, once, in the order someone would write it into a board file. */
-    probe_emitf("{\"t\":\"done\",\"ok\":true,\"note\":\"bring-up complete - the "
-                "full configuration follows\"}");
+    probe_emitf("{\"t\":\"done\",\"ok\":true,\"run\":%d,\"note\":\"bring-up "
+                "complete - the full configuration follows\"}", probe_run_no());
     probe_run_state_set(0);
 
     const char *bus = (b->bus == BUS_SPI) ? "spi"
@@ -401,11 +422,14 @@ void probe_flow_run(void)
          * present and every one of them was a different pin's number, which is
          * the worst shape a handover can take - the receiver cannot tell. */
         if (b->bus == BUS_RGB) {
+            int ip[3];
+            probe_panel_init_spi(ip);            /* -1s when none was sent */
             probe_emitf("{\"t\":\"config\",\"pins\":{\"de\":%d,"
                         "\"vsync\":%d,\"hsync\":%d,\"pclk\":%d,"
-                        "\"backlight\":%d,\"data_width\":%d,\"data\":[%s]}}",
+                        "\"backlight\":%d,\"data_width\":%d,\"data\":[%s],"
+                        "\"init_spi\":[%d,%d,%d]}}",
                         b->sig[0], b->sig[1], b->sig[2], b->sig[3],
-                        b->sig[4], b->data_width, d);
+                        b->sig[4], b->data_width, d, ip[0], ip[1], ip[2]);
             /* And the timing, which on this bus is not a detail of the driver -
              * it IS the driver. Nothing on the far end holds the geometry
              * between boots, so a panel that comes up on a
@@ -435,21 +459,7 @@ void probe_flow_run(void)
         }
     }
 
-    /* bl_low and invert are in here because the config lines, not NVS, are now
-     * what reaches the next firmware: a merged image fills the gap the NVS
-     * partition sits in with 0xFF, so whatever this run writes to the board is
-     * erased by the flash that follows it, and the browser carries the result
-     * instead. Anything probe_handoff_write() stores and this block omits is a
-     * field the carried copy silently loses - backlight polarity being the one
-     * that turns a working panel into a dark one.
-     * @req WEB-3 */
-    probe_emitf("{\"t\":\"config\",\"panel\":{\"swap_xy\":%s,\"mirror_x\":%s,"
-                "\"mirror_y\":%s,\"bgr\":%s,\"swap_bytes\":%s,"
-                "\"bl_low\":%s,\"invert\":false}}",
-                b->swap_xy ? "true" : "false", mx ? "true" : "false",
-                my ? "true" : "false", probe_panel_bgr() ? "true" : "false",
-                probe_panel_swap_bytes() ? "true" : "false",
-                b->backlight_active_low ? "true" : "false");
+    emit_panel_config(b, mx, my);
 
     int tsda = -1, tscl = -1;
     if (probe_last_i2c_bus(&tsda, &tscl)) {
@@ -469,10 +479,12 @@ void probe_flow_run(void)
      * pins by hand is a transfer with a known failure rate. */
     if (probe_handoff_write(b, probe_panel_bgr(), probe_panel_swap_bytes(),
                             false, mx, my, tsda, tscl)) {
+        /* @req WEB-3. The page flashes the panel without touching NVS
+         * (Update firmware), so this copy is what the panel boots on. */
         probe_emitf("{\"t\":\"handoff\",\"stored\":true,\"ns\":\"panelcfg\","
-                    "\"note\":\"saved to NVS. Flashing an application does not "
-                    "erase it, so the next firmware on this board comes up "
-                    "already knowing the panel - nothing needs retyping.\"}");
+                    "\"note\":\"saved to this board's NVS, in the keys the "
+                    "panel application reads. Flash the panel with Update "
+                    "firmware (it writes no NVS) and it boots configured.\"}");
     }
 }
 /* @req end */

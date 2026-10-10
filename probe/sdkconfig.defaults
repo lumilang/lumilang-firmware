@@ -27,3 +27,9 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 # runs on one known board and needs two 3 MB app slots, sets 16 MB in its own
 # defaults - that is the right place for a promise about a specific board.
 CONFIG_ESPTOOLPY_FLASHSIZE_2MB=y
+# ...as the floor of the published image. A flash that can ask the chip does:
+# `idf.py flash` and tools that read flash_args write the detected size into
+# the bootloader header (16 MB on the 4848S040, not 2). esp-web-tools writes
+# headers as built ("keep"), so the page's flash keeps the floor; CI merges
+# with --flash-size 2MB for that reason.
+CONFIG_ESPTOOLPY_HEADER_FLASHSIZE_UPDATE=y

@@ -1265,6 +1265,11 @@ pl_panel_init_t pl_panel_init_kind(const char *controller)
     return PL_PANEL_INIT_UNKNOWN;
 }
 
+bool pl_panel_init_sendable(const char *controller)
+{
+    return controller && ci_contains(controller, "ST7701");
+}
+
 bool pl_panel_init_pins_usable(const signed char *init_spi)
 {
     if (!init_spi) {
@@ -1494,3 +1499,153 @@ int pl_promote_matched(const int *matched, int n_matched, const int *score,
     }
     return n;
 }
+
+/* ---- acting on a colour fault ------------------------------------------ */
+/* @req HW-4 begin */
+
+unsigned pl_rgb565_through(unsigned v, const signed char *drive,
+                           const signed char *wire)
+{
+    unsigned seen = 0;
+    for (int j = 0; j < 16; j++) {
+        if (wire[j] < 0) {
+            continue;
+        }
+        for (int k = 0; k < 16; k++) {
+            if (drive[k] == wire[j] && ((v >> k) & 1)) {
+                seen |= 1u << j;
+                break;
+            }
+        }
+    }
+    unsigned b = seen & 0x1F, g = (seen >> 5) & 0x3F, r = (seen >> 11) & 0x1F;
+    return ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31);
+}
+
+pl_hue_t pl_hue_of(unsigned rgb)
+{
+    int c[3] = {(int) (rgb >> 16) & 0xFF, (int) (rgb >> 8) & 0xFF, (int) rgb & 0xFF};
+    int max = c[0] > c[1] ? c[0] : c[1];
+    max = max > c[2] ? max : c[2];
+    if (max < 40) {
+        return PL_HUE_BLACK;
+    }
+    /* A channel counts when it is at least half the strongest: 0x00F8 (blue
+     * with a trace of green) is blue to a person, 15/31 red + 16/31 blue is
+     * purple. */
+    int on = 0;
+    for (int i = 0; i < 3; i++) {
+        if (c[i] * 2 >= max) {
+            on |= 1 << i;
+        }
+    }
+    static const pl_hue_t BY[8] = {PL_HUE_BLACK, PL_HUE_RED, PL_HUE_GREEN,
+        PL_HUE_YELLOW, PL_HUE_BLUE, PL_HUE_PURPLE, PL_HUE_CYAN, PL_HUE_WHITE};
+    return BY[on];
+}
+
+static const struct { const char *v, *l; } HUE[PL_HUE_N] = {
+    [PL_HUE_BLACK]  = {"black",  "Black or very dark"},
+    [PL_HUE_RED]    = {"red",    "Red"},
+    [PL_HUE_GREEN]  = {"green",  "Green"},
+    [PL_HUE_BLUE]   = {"blue",   "Blue"},
+    [PL_HUE_YELLOW] = {"yellow", "Yellow or orange"},
+    [PL_HUE_CYAN]   = {"cyan",   "Cyan or teal"},
+    [PL_HUE_PURPLE] = {"purple", "Purple, magenta or pink"},
+    [PL_HUE_WHITE]  = {"white",  "White or grey"},
+};
+
+const char *pl_hue_value(int h) { return (h >= 0 && h < PL_HUE_N) ? HUE[h].v : ""; }
+const char *pl_hue_label(int h) { return (h >= 0 && h < PL_HUE_N) ? HUE[h].l : ""; }
+
+/* The panel's wiring under one hypothesis about `drive`: wire[j] = drive[perm[j]]. */
+static void permuted(const signed char *drive, const int *perm, signed char *wire)
+{
+    for (int j = 0; j < 16; j++) {
+        wire[j] = drive[perm[j]];
+    }
+}
+
+int pl_colour_explain(const signed char *drive, const signed char (*alts)[16],
+                      const char *const *alt_ids, int n_alts,
+                      unsigned expected, pl_hue_t seen,
+                      pl_colour_fix_t *out, int max)
+{
+    /* Each row: panel bit j is on the line the host drives as bit perm[j]. */
+    static const struct { int perm[16]; const char *why; } SHAPES[] = {
+        {{11, 12, 13, 14, 15, 5, 6, 7, 8, 9, 10, 0, 1, 2, 3, 4},
+         "the red and blue lines are swapped"},
+        {{8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7},
+         "the two bytes of every pixel are swapped"},
+        {{4, 3, 2, 1, 0, 10, 9, 8, 7, 6, 5, 15, 14, 13, 12, 11},
+         "each colour's lines are in reverse order"},
+        {{15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0},
+         "all sixteen lines are in reverse order"},
+    };
+    if (pl_hue_of(pl_rgb565_through(expected, drive, drive)) == seen) {
+        return 0;       /* the colour drawn is the colour seen */
+    }
+    int n = 0;
+    for (int i = 0; i < n_alts + (int) (sizeof SHAPES / sizeof SHAPES[0])
+                    && n < max; i++) {
+        signed char wire[16];
+        const char *why;
+        if (i < n_alts) {
+            memcpy(wire, alts[i], 16);
+            why = alt_ids ? alt_ids[i] : "a map on file";
+        } else {
+            permuted(drive, SHAPES[i - n_alts].perm, wire);
+            why = SHAPES[i - n_alts].why;
+        }
+        if (memcmp(wire, drive, 16) == 0
+            || pl_hue_of(pl_rgb565_through(expected, drive, wire)) != seen) {
+            continue;
+        }
+        bool dup = false;
+        for (int k = 0; k < n; k++) {
+            dup |= memcmp(out[k].data, wire, 16) == 0;
+        }
+        if (dup) {
+            continue;
+        }
+        memcpy(out[n].data, wire, 16);
+        out[n].why = why;
+        out[n].alt = i < n_alts ? i : -1;
+        n++;
+    }
+    return n;
+}
+
+/* ---- where the picture lands ------------------------------------------- */
+
+int pl_mm_to_px(double mm, int w, int h, int diag_mm)
+{
+    double per_mm = 165.0 / 25.4;
+    if (diag_mm > 0 && w > 0 && h > 0) {
+        double d2 = (double) w * w + (double) h * h, d = d2;
+        for (int i = 0; i < 40; i++) {
+            d = (d + d2 / d) / 2;           /* no libm on the host test link */
+        }
+        per_mm = d / diag_mm;
+    }
+    return (int) (mm * per_mm + 0.5);
+}
+
+bool pl_rgb_shift(pl_rgb_timing_t *t, int dx, int dy)
+{
+    if (!t || t->hsync_back_porch - dx < 1 || t->vsync_back_porch - dy < 1) {
+        return false;
+    }
+    t->hsync_back_porch -= dx;
+    t->vsync_back_porch -= dy;
+    /* The front porch gives the time back where it can; where it cannot the
+     * line or frame grows, which costs refresh rate and nothing else. */
+    if (t->hsync_front_porch + dx >= 1) {
+        t->hsync_front_porch += dx;
+    }
+    if (t->vsync_front_porch + dy >= 1) {
+        t->vsync_front_porch += dy;
+    }
+    return true;
+}
+/* @req end */

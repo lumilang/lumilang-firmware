@@ -46,6 +46,7 @@
 #include "board_profiles.h"
 #include "logic.h"
 #include "probe.h"
+#include "../../panel/main/panel_st7701.h"
 
 #define STRIP_ROWS 20
 
@@ -130,6 +131,18 @@ bool probe_panel_rgb_used(pl_rgb_timing_t *out)
  * because nothing about the peripheral's configuration differs between them. */
 static bool s_rgb_control_only;
 
+/* @req HW-31. The 3-wire init bus of the candidate being driven, -1 for none. */
+static signed char s_init_spi[3] = {-1, -1, -1};
+static bool s_init_sent;
+
+bool probe_panel_init_spi(int out[3])
+{
+    for (int i = 0; i < 3; i++) {
+        out[i] = s_init_sent ? s_init_spi[i] : -1;
+    }
+    return s_init_sent;
+}
+
 void probe_panel_rgb_timing(const pl_rgb_timing_t *t)
 {
     if (t) {
@@ -177,9 +190,14 @@ void probe_panel_invert(bool on)
     }
 }
 
+/* Kept, so a panel rebuilt later in the run keeps the window it was given. */
+static int s_gap_x, s_gap_y;
+
 void probe_panel_gap(int x, int y)
 {
-    if (s_panel) {
+    s_gap_x = x;
+    s_gap_y = y;
+    if (s_panel && s_up && s_up->bus != BUS_RGB) {
         esp_lcd_panel_set_gap(s_panel, x, y);
     }
 }
@@ -430,31 +448,20 @@ void probe_panel_down(void)
     s_up = NULL;
 }
 
-/* ---- rgb: the host holds the geometry, and this path sends no init -------
+/* ---- rgb: the host holds the geometry ------------------------------------
  *
- * Everything else this file drives is addressed as a controller: you send it
- * commands, it remembers a window and a pixel format, and it refreshes its own
- * glass from its own memory. An rgb panel's *pixels* are none of that - the
- * S3's LCD_CAM peripheral restates the whole frame geometry on every pixel,
- * forever, out of a frame buffer in PSRAM.
- *
- * Three things follow, and they are why this is a separate function rather
- * than a third branch of the one above.
- *
- *   - This path sends no init, and esp_lcd_new_rgb_panel returning ESP_OK
- *     means the peripheral accepted the pins, not that a panel answered.
- *     An ST7701 is refused before it reaches here (@req HW-24).
- *   - Almost every error is *visible* rather than silent, which is the whole
- *     reason a candidate can be judged here at all. The exception is the pixel
- *     clock: on the wrong pin nothing is shifted and the screen stays as it
- *     was, which looks exactly like a wrong map.
- *   - It costs 750 kB of PSRAM at 800x480 and holds ~21 pins continuously,
- *     which is a much larger commitment than a one-pin backlight test. The
- *     caller asks first.
+ * LCD_CAM restates the whole frame from a PSRAM buffer on every pixel, so
+ * ESP_OK means the pins were accepted, not that a panel answered (an ST7701
+ * gets its init first, HW-31; GC9503 is refused earlier, HW-24). Errors are
+ * visible except a wrong pixel clock, which looks like a wrong map. Costs
+ * 750 kB of PSRAM at 800x480 and ~21 pins, so the caller asks first.
  */
 /* The three things every bus does once its panel is actually up. */
 static void panel_now_up(const probe_board_t *b)
 {
+    if (b->bus != BUS_RGB && (s_gap_x || s_gap_y)) {
+        esp_lcd_panel_set_gap(s_panel, s_gap_x, s_gap_y);
+    }
     backlight(b, true);
     s_up = b;
     s_last = b;
@@ -494,9 +501,37 @@ static void rgb_report_up(const probe_board_t *b, const pl_rgb_timing_t *tp,
                     "which the rgb driver skips rather than routes, so the "
                     "peripheral clocks and syncs exactly as it would in a full "
                     "trial and no colour line reaches a pad"
-                  : "no init sequence was sent - this is the timing and the "
-                    "pins alone, which is the whole test only for a panel "
-                    "whose controller needs no init");
+                  : s_init_sent
+                    ? "the controller's init was sent first, then the timing "
+                      "and the pins"
+                    : "no init sequence was sent - this is the timing and the "
+                      "pins alone, which is the whole test only for a panel "
+                      "whose controller needs no init");
+}
+
+/* @req HW-31. An ST7701 scans nothing until its init arrives; false (and
+ * said) when its init bus cannot be driven. */
+static bool rgb_send_init(const probe_board_t *b)
+{
+    s_init_sent = false;
+    if (!pl_panel_init_sendable(b->controller)
+        || !pl_panel_init_pins_usable(s_init_spi)) {
+        return true;
+    }
+    int ip[3] = {s_init_spi[0], s_init_spi[1], s_init_spi[2]};
+    uint64_t m = (1ULL << ip[0]) | (1ULL << ip[1]) | (1ULL << ip[2]);
+    if (esp_gpio_is_reserved(m) || panel_st7701_init(ip) != ESP_OK) {
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb\","
+                    "\"msg\":\"the %s init bus (cs %d, sck %d, sda %d) "
+                    "could not be driven, so this map is not tried\"}",
+                    b->id, b->controller, ip[0], ip[1], ip[2]);
+        return false;
+    }
+    s_init_sent = true;
+    probe_emitf("{\"t\":\"init\",\"id\":\"%s\",\"controller\":\"%s\","
+                "\"cs\":%d,\"sck\":%d,\"sda\":%d,\"ops\":%d}",
+                b->id, b->controller, ip[0], ip[1], ip[2], PANEL_ST7701_INIT_N);
+    return true;
 }
 
 /*
@@ -547,7 +582,7 @@ static bool rgb_pins_available(const probe_board_t *b,
                     "map\"}", b->id, list, n_blocked);
         return false;
     }
-    return true;
+    return rgb_send_init(b);           /* and the controller's init, if any */
 }
 
 static bool rgb_panel_up(const probe_board_t *b)
@@ -1607,6 +1642,7 @@ bool probe_panel_rgb_control(const char *id, const signed char *sig,
     for (int i = 0; i < 4; i++)  { s_scratch.touch[i] = PIN_UNKNOWN; }
     s_scratch.touch_controller = "unknown";
     s_scratch.touch_addr = "0x00";
+    s_init_spi[0] = s_init_spi[1] = s_init_spi[2] = -1;
     s_rgb_control_only = true;
     bool ok = probe_panel_up(&s_scratch);
     s_rgb_control_only = false;
@@ -1635,6 +1671,7 @@ bool probe_panel_up_candidate(const probe_candidate_t *c)
     s_scratch.swap_xy = c->swap_xy;
     s_scratch.mirror_x = c->mirror_x;
     s_scratch.mirror_y = c->mirror_y;
+    for (int i = 0; i < 3; i++)  { s_init_spi[i] = c->init_spi[i]; }
     for (int i = 0; i < 4; i++)  { s_scratch.touch[i] = PIN_UNKNOWN; }
     s_scratch.touch_controller = "unknown";
     s_scratch.touch_addr = "0x00";

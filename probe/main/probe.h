@@ -214,6 +214,9 @@ void probe_panel_rgb_timing(const pl_rgb_timing_t *t);
  * so a board handed the generated default where a corrected timing was needed
  * comes up showing exactly the fault the correction removed. */
 bool probe_panel_rgb_used(pl_rgb_timing_t *out);
+/* The init bus the panel that is up was brought up with, and whether an init
+ * was sent on it (@req HW-31). */
+bool probe_panel_init_spi(int out[3]);
 /* Try the known causes of a lit-but-blank panel, one at a time. */
 void probe_panel_swap_halves(bool on);
 /* Which init sequence to send, overriding the controller the map declares.
@@ -226,6 +229,10 @@ bool probe_rescue_white(void);
 bool probe_panel_reapply(void);
 void probe_panel_invert(bool on);
 void probe_panel_gap(int x, int y);
+/* The window gap the geometry step settled on (spi/i80), 0,0 if none. */
+void probe_refine_gap(int *x, int *y);
+/* The board file whose id `b` carries, else `b` (handoff.c). */
+const struct probe_board_s *probe_file_for(const struct probe_board_s *b);
 
 /* The refinement ladder run once pixels are on the glass. */
 /* True when the backlight was found only after the pin maps had started being
@@ -422,6 +429,10 @@ void probe_fingerprint(const char *what);
 void probe_state_report(void);
 /* Called by the guided run at its two ends, so `!sync` can say whether one is
  * under way. Nothing else should call it. */
+/* The run number (0 before any run) and the stage it is in, which every ask,
+ * answer and state line carries (@req HW-3). */
+int probe_run_no(void);
+void probe_stage_note(int n);
 void probe_run_state_set(int active);
 
 /* The report the board prints for itself at boot: stages 1 to 3, which

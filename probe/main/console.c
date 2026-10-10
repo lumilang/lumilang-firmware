@@ -122,8 +122,45 @@ static bool s_ask_open;
 typedef enum { RUN_NONE, RUN_ACTIVE, RUN_ENDED } run_state_t;
 static run_state_t s_run = RUN_NONE;
 
+/* @req HW-3
+ * Which run, which stage, which question. Every ask, answer and state line
+ * carries them, and an answer may be sent as "@<seq> <value>": one tagged for
+ * a question that is no longer open is refused, so a reply queued behind a
+ * slow link can never be taken for progress or for the end of a run. An
+ * untagged answer still works, for a plain terminal. */
+static int s_run_no, s_stage, s_seq;
+
+int probe_run_no(void) { return s_run_no; }
+void probe_stage_note(int n) { s_stage = n; }
+
+/* `line` without its "@<seq> " tag, or NULL (and said why) when the tag names
+ * a question other than the open one. */
+static const char *untag(const char *line)
+{
+    if (line[0] != '@') {
+        return line;
+    }
+    char *end = NULL;
+    long n = strtol(line + 1, &end, 10);
+    if (end == line + 1 || (*end != ' ' && *end != '\0')) {
+        return line;                     /* not a tag; matched as typed */
+    }
+    if (n != s_seq) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"stale answer\",\"seq\":%ld,"
+                    "\"open\":%d,\"run\":%d,\"note\":\"this answer was for "
+                    "question %ld, which is no longer open - ignored\"}",
+                    n, s_seq, s_run_no, n);
+        return NULL;
+    }
+    return *end ? end + 1 : end;
+}
+
 void probe_run_state_set(int active)
 {
+    if (active) {
+        s_run_no++;
+        s_stage = 0;
+    }
     s_run = active ? RUN_ACTIVE : RUN_ENDED;
 }
 
@@ -220,12 +257,14 @@ void probe_state_report(void)
         strlcpy(id, "null", sizeof(id));
     }
     probe_emitf("{\"t\":\"state\",\"phase\":\"%s\",\"asking\":%s,"
+                "\"run\":%d,\"stage\":%d,\"seq\":%d,"
                 "\"safe_mode\":%s,\"cmd\":\"run\","
                 "\"note\":\"this line answers " RESYNC_TOKEN ", which is safe to "
                 "send at any moment - it is never taken as an answer\"}",
                 s_run == RUN_ACTIVE ? "running"
                                     : (s_run == RUN_ENDED ? "done" : "idle"),
-                id, probe_safe_mode() ? "true" : "false");
+                id, s_run_no, s_stage, s_seq,
+                probe_safe_mode() ? "true" : "false");
     if (s_ask_open) {
         s_sink(s_ask_line);
     }
@@ -271,6 +310,26 @@ static int match_option(const char *ans, const probe_option_t *opts, size_t n)
     return -1;
 }
 
+/* True when `line` is an answer to the open question, untagged in place;
+ * false for a resync (answered) or a stale tag (refused). @req HW-3 */
+static bool take_answer(char *line)
+{
+    if (is_resync(line)) {
+        probe_state_report();
+        return false;
+    }
+    const char *ans = untag(line);
+    if (ans) {
+        memmove(line, ans, strlen(ans) + 1);
+    }
+    return ans != NULL;
+}
+
+static bool pop_answer(char *line, TickType_t wait)
+{
+    return pop_line(line, wait) && take_answer(line);
+}
+
 static int console_ask(const char *id, const char *question, probe_ui_t ui,
                        const probe_option_t *opts, size_t n, int timeout_ms)
 {
@@ -295,9 +354,12 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
     char *buf = s_ask_line;
     const size_t bufsz = sizeof(s_ask_line);
     bool ok = pl_json_escape_fits(sizeof(e1), question);
+    s_seq++;
     int len = snprintf(buf, bufsz,
-                       "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"%s\",\"opts\":[",
-                       id, jesc(e1, sizeof(e1), question),
+                       "{\"t\":\"ask\",\"id\":\"%s\",\"seq\":%d,\"run\":%d,"
+                       "\"stage\":%d,\"q\":\"%s\",\"ui\":\"%s\",\"opts\":[",
+                       id, s_seq, s_run_no, s_stage,
+                       jesc(e1, sizeof(e1), question),
                        ui == PROBE_UI_SELECT ? "select" : "buttons");
     if (len < 0 || len >= (int) bufsz) {
         ok = false;
@@ -331,8 +393,10 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
         probe_emitf("{\"t\":\"note\",\"id\":\"%s\",\"msg\":\"%s\"}",
                     id, jesc(e1, sizeof(e1), question));
         len = snprintf(buf, bufsz,
-                       "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"(too long to send - "
+                       "{\"t\":\"ask\",\"id\":\"%s\",\"seq\":%d,\"run\":%d,"
+                       "\"stage\":%d,\"q\":\"(too long to send - "
                        "answer by value)\",\"ui\":\"%s\",\"opts\":[", id,
+                       s_seq, s_run_no, s_stage,
                        ui == PROBE_UI_SELECT ? "select" : "buttons");
         for (size_t i = 0; i < n && len < (int) bufsz - 48; i++) {
             len += snprintf(buf + len, bufsz - len,
@@ -350,27 +414,20 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
     for (;;) {
         TickType_t now = xTaskGetTickCount();
         if (now >= deadline) {
-            probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":null,"
-                        "\"note\":\"timed out\"}", id);
+            probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"seq\":%d,"
+                        "\"value\":null,\"note\":\"timed out\"}", id, s_seq);
             s_ask_open = false;
             return -1;
         }
-        if (!pop_line(line, deadline - now)) {
-            continue;
-        }
-        /* Not an answer, and deliberately not an error either: somebody has
-         * just started listening and is asking what is on screen. Say it
-         * again and go on waiting - the deadline is not extended, because a
-         * host polling for state should not be able to hold a question open
-         * for ever. */
-        if (is_resync(line)) {
-            probe_state_report();
+        /* A resync is answered and waited past - the deadline is not
+         * extended, so polling cannot hold a question open for ever. */
+        if (!pop_answer(line, deadline - now)) {
             continue;
         }
         int idx = match_option(line, opts, n);
         if (idx >= 0) {
-            probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":\"%s\"}",
-                        id, opts[idx].value);
+            probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"seq\":%d,"
+                        "\"value\":\"%s\"}", id, s_seq, opts[idx].value);
             s_ask_open = false;
             return idx;
         }
@@ -394,10 +451,13 @@ int probe_ask_line(const char *id, const char *question, char *out, size_t n,
      * called from inside the discovery chain, which is what overflowed a task
      * stack once already, and only the console task ever asks. */
     static char e1[512];
+    s_seq++;
     int len = snprintf(s_ask_line, sizeof(s_ask_line),
-                       "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"%s\",\"ui\":\"text\","
+                       "{\"t\":\"ask\",\"id\":\"%s\",\"seq\":%d,\"run\":%d,"
+                       "\"stage\":%d,\"q\":\"%s\",\"ui\":\"text\","
                        "\"opts\":[],\"timeout_ms\":%d}",
-                       id, jesc(e1, sizeof(e1), question), timeout_ms);
+                       id, s_seq, s_run_no, s_stage,
+                       jesc(e1, sizeof(e1), question), timeout_ms);
     if (len < 0 || len >= (int) sizeof(s_ask_line)) {
         snprintf(s_ask_line, sizeof(s_ask_line),
                  "{\"t\":\"ask\",\"id\":\"%s\",\"q\":\"(too long to send - "
@@ -420,16 +480,14 @@ int probe_ask_line(const char *id, const char *question, char *out, size_t n,
             s_ask_open = false;
             return -1;
         }
-        if (is_resync(out)) {
-            probe_state_report();
-            continue;
+        if (take_answer(out)) {
+            break;
         }
-        break;
     }
     out[n - 1] = '\0';
     s_ask_open = false;
-    probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":\"%s\"}",
-                id, jesc(e1, sizeof(e1), out));
+    probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"seq\":%d,\"value\":\"%s\"}",
+                id, s_seq, jesc(e1, sizeof(e1), out));
     return 0;
 }
 

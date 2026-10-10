@@ -1022,7 +1022,7 @@ retry_lit:
                 continue;
             }
             if (r == RGBT_DREW || r == RGBT_CLOSE) {
-                if (!verdict_agrees(c, matched)) {
+                if (!verdict_agrees((c = rgb_named(c)), matched)) {   /* renamed by a colour fix */
                     probe_panel_down();
                     continue;
                 }

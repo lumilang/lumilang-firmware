@@ -477,6 +477,10 @@ pl_panel_init_t pl_panel_init_kind(const char *controller);
  * the pins. */
 bool pl_panel_init_pins_usable(const signed char *init_spi);
 
+/* Whether this build carries an init for `controller`: the ST7701 sequence
+ * panel/main/panel_st7701.c sends (@req HW-31). GC9503 has none yet. */
+bool pl_panel_init_sendable(const char *controller);
+
 /* The ceiling this build will clock a panel at.
  *
  * The frame buffer lives in PSRAM and the DMA reads it there, so the pixel
@@ -731,3 +735,52 @@ bool pl_rgb_scan_scanning(int i);
  * order. @req HW-4 */
 int pl_promote_matched(const int *matched, int n_matched, const int *score,
                        int *order, int max_order);
+
+/* ---- acting on a colour fault, and on an offset -------------------------
+ * @req HW-4
+ *
+ * `drive[k]` is the GPIO the host puts RGB565 bit k on; `wire[j]` the GPIO the
+ * panel reads its bit j from (5 blue, 6 green, 5 red, LSB first); -1 none. A
+ * panel bit with no driven line reads 0. */
+typedef enum {
+    PL_HUE_BLACK = 0, PL_HUE_RED, PL_HUE_GREEN, PL_HUE_BLUE, PL_HUE_YELLOW,
+    PL_HUE_CYAN, PL_HUE_PURPLE, PL_HUE_WHITE, PL_HUE_N,
+} pl_hue_t;
+
+/* 0xRRGGBB of RGB565 `v` driven on `drive` and read on `wire`. */
+unsigned pl_rgb565_through(unsigned v, const signed char *drive,
+                           const signed char *wire);
+/* The colour name a person gives 0xRRGGBB. */
+pl_hue_t pl_hue_of(unsigned rgb888);
+/* Answer value and label for the leftmost-stripe question; never NULL below
+ * PL_HUE_N. */
+const char *pl_hue_value(int h);
+const char *pl_hue_label(int h);
+
+/* A data order to try instead of `drive`, and what it is called. */
+typedef struct {
+    signed char data[16];
+    const char *why;    /* "the red and blue lines are swapped", or an alt id */
+    int alt;            /* index into the caller's alternatives, or -1 */
+} pl_colour_fix_t;
+
+#define PL_COLOUR_FIX_MAX 8
+
+/* Every correction under which `expected` drawn on `drive` looks `seen`,
+ * cheapest first: the caller's `alts` (maps on file sharing this bus, in its
+ * order), then red/blue swapped, then the bytes swapped, then each channel's
+ * lines reversed. `n_alts` rows of 16. Returns how many were written. */
+int pl_colour_explain(const signed char *drive, const signed char (*alts)[16],
+                      const char *const *alt_ids, int n_alts,
+                      unsigned expected, pl_hue_t seen,
+                      pl_colour_fix_t *out, int max);
+
+/* ---- where the picture lands ------------------------------------------- */
+
+/* Pixels in `mm` on a w x h panel of diagonal `diag_mm`; 0 diag is ~165 dpi. */
+int pl_mm_to_px(double mm, int w, int h, int diag_mm);
+
+/* Moves an RGB picture `dx` px left (negative: right) and `dy` px up by taking
+ * back porch and giving it to the front porch. False, changing nothing, when a
+ * back porch would go below 1. */
+bool pl_rgb_shift(pl_rgb_timing_t *t, int dx, int dy);
