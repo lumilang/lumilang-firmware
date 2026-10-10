@@ -331,11 +331,11 @@ static void emit_panel_config(const probe_board_t *b, bool mx, bool my)
                 probe_file_for(b)->diagonal_mm);
 }
 
-void probe_flow_run(void)
+/* Stages 4 and 5: a map that draws, its colour and geometry, and the second
+ * pass when the lamp turned out to be the last thing found. NULL having
+ * said why the run ends with nothing to hand on. */
+static const probe_board_t *flow_panel(void)
 {
-    probe_run_state_set(1);
-    flow_report();
-
     stage(4, "panel", "the first step that drives pins - working out which map "
                       "fits, rather than being told");
     /* Deliberately not "which of our boards is this?". A probe that is told
@@ -345,7 +345,7 @@ void probe_flow_run(void)
     if (!probe_discover() || !probe_panel_board()) {
         probe_flow_abandoned("the panel stage ended without a pin map that "
                              "drew, so there is no configuration to hand on");
-        return;
+        return NULL;
     }
     const probe_board_t *b = probe_panel_board();
 
@@ -365,11 +365,32 @@ void probe_flow_run(void)
         if (!probe_discover() || !probe_panel_board()) {
             probe_flow_abandoned("the second pass over the pin maps ended "
                                  "without one that drew");
-            return;
+            return NULL;
         }
         b = probe_panel_board();
         stage(5, "colour", "second pass, this time on a lit panel");
         probe_refine();
+    }
+    /* A correction's rebuild can fail and leave nothing up. Orientation and
+     * touch draw on the panel, and a configuration nobody saw come back is
+     * not one to hand on. */
+    if (!probe_panel_board()) {
+        probe_flow_abandoned("the panel did not come back up after a "
+                             "correction, so there is no configuration this "
+                             "run saw working to hand on");
+        return NULL;
+    }
+    return b;
+}
+
+void probe_flow_run(void)
+{
+    probe_run_state_set(1);
+    flow_report();
+
+    const probe_board_t *b = flow_panel();
+    if (!b) {
+        return;
     }
 
     stage(6, "orientation", "which way up - correcting it here rather than reporting it");

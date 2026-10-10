@@ -1004,6 +1004,19 @@ bool probe_panel_up(const probe_board_t *b)
     return true;
 }
 
+/* Every draw reads s_up's size. A rebuild that failed leaves no panel, and
+ * a later stage drawing on it was a NULL read (F11): refuse, having said so,
+ * instead. */
+static bool panel_drawable(void)
+{
+    if (s_panel && s_up) {
+        return true;
+    }
+    probe_emitf("{\"t\":\"err\",\"msg\":\"no panel is up to draw on - "
+                "the last rebuild did not come back\"}");
+    return false;
+}
+
 /* Fill in strips: a whole 480x320 frame is 300 kB and there is no PSRAM. */
 /* @req HW-26
  * A draw has landed on the bus. What the operator can see lags that - by two
@@ -1052,6 +1065,9 @@ static bool draw_strips(uint16_t *buf, int *sent_out)
 
 bool probe_fill(uint16_t colour)
 {
+    if (!panel_drawable()) {
+        return false;
+    }
     size_t px = (size_t) s_up->width * STRIP_ROWS;
     uint16_t *buf = heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_DMA);
     if (!buf) {
@@ -1077,6 +1093,9 @@ bool probe_fill(uint16_t colour)
 bool probe_bars(void)
 {
     static const uint16_t BAR[] = {0xF800, 0x07E0, 0x001F, 0xFFFF};  /* R G B W */
+    if (!panel_drawable()) {
+        return false;
+    }
     size_t px = (size_t) s_up->width * STRIP_ROWS;
     uint16_t *buf = heap_caps_malloc(px * sizeof(uint16_t), MALLOC_CAP_DMA);
     if (!buf) {
@@ -1587,7 +1606,7 @@ void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y)
  * every mirror in a single question. */
 bool probe_mark_corner(int corner, uint16_t colour)
 {
-    if (!s_panel) {
+    if (!panel_drawable()) {
         return false;
     }
     const int S = 48;
@@ -1827,7 +1846,7 @@ bool probe_panel_reapply(void)
  */
 bool probe_bit_stripes(void)
 {
-    if (!s_panel || !s_up) {
+    if (!panel_drawable()) {
         return false;
     }
     int w = s_up->width;
