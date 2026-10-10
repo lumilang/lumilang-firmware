@@ -34,6 +34,7 @@ applied. Not repeated per row below; assume it unless stated otherwise.
 | `loopscan.py` | a renderer function (`panel/main/lumilang*`) that loops with no `@cost`, or declares a cost below the loop nesting scanned through its calls; `patsweep.py` (MEA-7) measures the slopes, in labs | ratchet | `probe logic and board data` — *A renderer function that loops states its cost* | CI-26 |
 | `copycheck.py` | pasted/duplicated code blocks (jscpd-backed, exact Type-1 matches only) | ratchet | `probe logic and board data` — *copycheck* (via `.github/actions/checked-post`) | CI-10 |
 | `tools/failopencheck.py` | a command's exit status discarded while its output is used as data — `git … \| wc -l` inside `$( )` with no `pipefail`, or a `subprocess.run(…)` whose `.stdout` is read and whose `returncode` never is | ratchet | `probe logic and board data` — *A command's exit status is not discarded* | CI-14 |
+| `tools/namecheck.py check` | a name that added or changed code declares (C, Python, JavaScript) with a part that is no English word and no entry of `tools/name-vocabulary.txt` - `bfp`, `buf`, `ctx`; a name over its word limit; a vocabulary entry with no reason; the existing tree is not judged | advisory over the diff's added lines (0.2 s); one switch, `ENFORCING`, makes it a hard check | `probe logic and board data` - *Names are whole words* | CI-30 |
 | `lumilangcheck` (`lumilang-tools/packages/lumilangcheck/`) | a LumiLang document the device would refuse or mis-render, accepted as "safe to send" (depth over `LUMINODE_MAX_DEPTH`, schema violations, capability/budget mismatches, …) | hard check | `lumilang documents` — *Every document must pass before it can ship* | CAP-4 (depth check specifically) |
 | `lumilang/examples/check_examples.py` | a committed example document drifting from the generator that produces it | hard check | `lumilang documents` — *lumilang/examples/ stays regenerable and passes lumilangcheck* | UI-27 |
 | `lumilang/uicheck.py` (+ `test_uicheck.py`) | a tap target too small or too close, against a real laid-out screen tree, per `TOUCH.md` | hard check | `lumilang documents` — *Touch rules must hold on a laid-out screen* (host, layout only); `the OS, booted on a host` — *The panel's own screens, and their trees* (real captured screens) | UI-2 |
@@ -64,6 +65,79 @@ applied. Not repeated per row below; assume it unless stated otherwise.
   field on committed `benchmarks/*.yml` records. Run by hand when a decision
   leans on a benchmark figure, not itself a CI step — there's no CI job that
   produces a benchmark record for it to gate.
+
+## Renaming what exists
+
+`namecheck.py` gates added lines only. The owner decided (2026-10-10) that the
+existing code is renamed later; `python3 tools/namecheck.py report` sizes it.
+Snapshot, 2026-10-10, 1,194 tracked C/Python/JavaScript files: 51,508
+declaration sites carry an unknown part, 29,287 of them single letters;
+2,211 distinct longer parts. Largest: `len` 690, `err` 416, `cls` 382, `cmd`
+348, `tmp` 345, `pts` 345, `args` 323, `buf` 314, `st` 298, `ctx` 280; the
+product abbreviation `bfp` has 102 (`panel/main/panel.h`,
+`probe/components/board_fp/`). Densest: `lumilang/examples` 9,034, `panel/main`
+8,246, `panel/test` 4,798, `plugin/host` 2,648.
+
+**Tree-wide ratchet, later.** `judge()` already takes a file's whole text, so
+gating the tree is `check --tree` against `tools/name-baseline.json`: keys
+`file::name` with a count, down-only, a baselined name that disappears fails
+too (the shape of `commentcheck.py`), `record` naming its cause in the PR
+(CI-10). Not created now: nothing is baselined until renames start.
+
+**Rename map**, one TSV per directory PR, reviewed as the PR's first file:
+`old<TAB>new<TAB>scope<TAB>reason`, e.g. `bfp<TAB>board_fingerprint<TAB>probe/components/board_fp<TAB>product abbreviation`.
+A line maps one identifier part; the tool applies it to `bfp_run`,
+`BFP_RECORD_MAX` and `bfpRun` alike (snake, upper, camel), by part and never as
+a substring. Wire names, external API names and the vocabulary stay out.
+
+**Mechanical approach.** Rename tokens with word boundaries, not text search:
+C by a compile-checked pass (rename, build the host tests and the esp32 and
+esp32s3 targets), Python by `ast` or `libcst`, JavaScript by a parser. Follow
+the name into macros and headers, Kconfig and sdkconfig symbols, CMake and CI
+files (`.github/workflows/build.yml` names `bfp_core.c`), docs and `@req`
+text; a published wire key or an ESP-IDF, LVGL or libc name is never touched.
+One directory per PR, scheduled when few PRs are open (`gh pr list`), since a
+rename conflicts with every open branch that touches the directory.
+
+**Length, in words.** Limits by scope, from the existing tree (words per
+name, split at `_` and camelCase): locals and parameters (81,969 declarations)
+p99 2, p99.9 3, so 3; fields and file scope (12,246) p99 3, p99.9 4-6, so 4;
+non-test functions, macros and classes (13,755) p95 4, p99 5, p99.9 6, so 6;
+tests (5,259) are sentences, p95 7, p99 10, p99.9 13, so 12. On the 4 sets of
+merged PRs (12,296 added declarations) the length rule adds 5 flags, all test
+names of 13-15 words. It cannot judge proportion to meaning: a 6-word name can
+be padding and a 2-word name can be too thin; only a reviewer sees which.
+
+**Advisory.** With 42-49 % of added declarations flagged, `ENFORCING` in
+`tools/namecheck.py` is False: findings print, a count goes to the step
+summary, exit 0. The owner flips it to True to fail the job; the self-test
+proves both modes. A check that cannot run still exits 2.
+
+**Inline comments.** `namecheck.py check --format rdjson` prints reviewdog's
+diagnostic format (WARNING while advisory, ERROR when `ENFORCING`; the text
+report goes to stderr), and the `logic` job posts it through
+`.github/actions/checked-post` (the copycheck mechanism, CI-10): `github-pr-review`,
+`-filter-mode=added`, `-fail-level=none`, `continue-on-error`. reviewdog v0.21.0
+(MIT) is installed by `reviewdog/action-setup` pinned to commit d8a7baab (v1.5.0;
+the `v1` tag moves), whose installer checks the tarball against the release's
+`checksums.txt`. Tokens: the job's `pull-requests: write` over a read-only
+default, the Actions `github.token`; the repo's PAT cannot read annotations
+(403), so nothing here uses the Checks API. Findings beyond 50 become one
+pointer comment and a list in the step summary; a fork PR or a missing token
+fails only the post step, and the summary still shows the count. Untested at
+scale: comment dedupe across pushes, GitHub's rate limits on a large review,
+and the cap's pointer comment; watch them on the first real PRs.
+
+**How good the check is.** Disjoint sets of merged pull requests, a flag
+counted wrong when every unknown part is a real English word, a standard
+acronym or a name an external API owns. The last 30 merged (42 files, 832
+declarations): 349 flagged (42 %), none wrong that I could find, after
+tuning on it. An untouched set of 30 code pull requests (143 files, 3,326
+declarations): 1,634 flagged (49 %) with loop variables counted; first run
+before loop names were judged, 22 of 1,554 flags were wrong (1.4 %: `fickle`,
+`blips`, `oklab`, `bss`). The rest are shortenings, mostly single letters; the
+gate will fail much new code until authors write whole words. The long tail of
+rare real words is the cost: each is one vocabulary line.
 
 ## Adding a gate
 

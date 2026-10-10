@@ -1,0 +1,200 @@
+# Parts namecheck.py accepts although they are not plain English: `term  # reason`.
+# A reason is required (the check refuses a bare entry). Extend by PR; a reviewer
+# asks whether a reader outside this project knows the term without help.
+# `=name` accepts one whole identifier (an API hook), `=prefix_*` every name an external API owns.
+#
+# --- universal protocol, format and hardware terms ---
+id  # identifier, universal
+ids  # plural of id
+url  # web address, universal
+uri  # web address, universal
+api  # interface, universal
+mqtt  # IANA/OASIS protocol name
+http  # IETF protocol name
+https  # IETF protocol name
+tcp  # IETF protocol name
+udp  # IETF protocol name
+tls  # IETF protocol name
+dns  # IETF protocol name
+mdns  # IETF protocol name
+ip  # Internet Protocol
+json  # data format name
+rdjson  # reviewdog's Diagnostic Format, its own name
+yaml  # data format name
+xml  # data format name
+html  # data format name
+css  # data format name
+dom  # browser Document Object Model
+png  # image format name
+utf  # character encoding name
+ascii  # character encoding name
+hex  # base sixteen, a word in engineering
+crc  # checksum name
+sha  # hash family name
+aes  # cipher name
+jwt  # token format name
+uuid  # identifier format name
+oidc  # protocol name
+ota  # over-the-air update, the product's own channel name in every doc
+wifi  # trademark, spelled like this everywhere
+ble  # Bluetooth Low Energy, protocol name
+usb  # bus name
+uart  # peripheral name
+spi  # bus name
+i2c  # bus name
+gpio  # pin peripheral name, ESP-IDF term
+nvs  # ESP-IDF non-volatile storage, the name of the API
+adc  # peripheral name
+dac  # peripheral name
+pwm  # peripheral name
+dma  # peripheral name
+irq  # peripheral name
+isr  # interrupt service routine, ESP-IDF term
+ram  # memory kind
+psram  # memory kind
+rgb  # colour model
+rgba  # colour model
+lcd  # display kind
+led  # component kind
+epd  # electrophoretic display, the panel kind this project drives
+cpu  # processor
+gpu  # processor
+os  # operating system
+io  # input and output
+ui  # user interface
+cli  # command line interface
+qr  # QR code, trademark-derived but the only name
+esp  # Espressif, the vendor and the ESP-IDF prefix
+idf  # ESP-IDF
+lvgl  # the graphics library's name
+wasm  # WebAssembly
+qemu  # the emulator's name
+sdk  # software development kit
+sda  # I2C data line, the bus specification's name
+scl  # I2C clock line, the bus specification's name
+rssi  # radio signal strength, standard term
+ssid  # Wi-Fi network name, standard term
+mac  # network hardware address; also a published record key
+ci  # continuous integration, used as a word in the tree's docs
+ssl  # protocol name
+pem  # certificate file format name
+der  # certificate encoding name
+crt  # certificate file extension
+crl  # certificate revocation list, standard term
+ca  # certificate authority, standard term
+csr  # certificate signing request, standard term
+spki  # X.509 SubjectPublicKeyInfo field name
+tbs  # X.509 TBSCertificate field name
+utc  # time standard name
+uid  # Kubernetes object field and POSIX user id
+openssl  # the tool's name
+gnu  # project name in _GNU_SOURCE
+hal  # hardware abstraction layer, industry term and ESP-IDF's own name
+rom  # read-only memory, industry term
+elf  # executable file format name
+mmu  # memory management unit, industry term
+iram  # ESP32 memory region name
+dram  # ESP32 memory region name
+gid  # POSIX group id
+js  # JavaScript
+csv  # file format name
+sql  # language name
+tiff  # image format name
+jedec  # standards body whose flash ids the probe reads
+sbom  # software bill of materials, standard term
+fifo  # queue discipline, industry term
+vcpu  # virtual CPU, Kubernetes resource term
+pvc  # Kubernetes PersistentVolumeClaim
+kubernetes  # product name
+quirc  # QR decoding library name
+gnd  # ground pin, standard term
+en  # ISO 639 language code
+de  # ISO 639 language code
+git  # the tool's name
+mtls  # mutual TLS, standard term
+tlv  # type-length-value, standard encoding name
+fnv  # hash function name
+oklab  # colour space name
+bss  # linker section name
+glb  # glTF binary file format
+ssdp  # UPnP discovery protocol name
+aht  # sensor family prefix (AHT20), a part name
+# --- units and symbols ---
+ms  # milliseconds
+us  # microseconds
+ns  # nanoseconds
+km  # kilometres
+nm  # nanometres or nautical miles, a unit
+hz  # hertz
+khz  # kilohertz
+mhz  # megahertz
+px  # pixels
+dpi  # dots per inch
+fps  # frames per second
+kb  # kilobytes
+mb  # megabytes
+ok  # universal status word
+x  # horizontal coordinate
+y  # vertical coordinate
+z  # depth or third coordinate
+min  # mathematical minimum, universal
+max  # mathematical maximum, universal
+# --- shortenings so common in engineering speech that the full word reads worse ---
+config  # configuration, in every tool's own vocabulary
+init  # initialise, the idiom of every start-up function
+info  # information, a dictionary word
+sync  # synchronise, a dictionary word
+async  # asynchronous, a language keyword
+auto  # a dictionary prefix and word
+app  # application, a dictionary word
+demo  # a dictionary word
+diff  # a dictionary word and a tool name
+doc  # document, a dictionary word
+docs  # documents
+bool  # the language's own type name
+enum  # the language keyword
+const  # the language keyword
+char  # the language's own type name
+int  # the language's own type name
+argc  # the signature C's main() is given
+argv  # the signature C's main() is given
+# --- fingerprint record v1 keys (probe/FINGERPRINT.md section 1): wire names are governed by the spec ---
+fw  # record key
+fwk  # record key
+elec  # record key
+blk  # record key
+con  # record key
+dev  # record key
+mfr  # record key
+pid  # record key
+pkg  # record key
+rev  # record key
+rst  # record key
+src  # record key
+vid  # record key
+u0  # record key
+usj  # record key
+mvd  # record key
+mvu  # record key
+dn  # record key
+# --- names an external API dictates ---
+=app_main  # ESP-IDF entry point
+=do_GET  # http.server.BaseHTTPRequestHandler hook
+=do_POST  # http.server.BaseHTTPRequestHandler hook
+=do_PUT  # http.server.BaseHTTPRequestHandler hook
+=do_DELETE  # http.server.BaseHTTPRequestHandler hook
+=setUp  # unittest hook
+=tearDown  # unittest hook
+=setUpClass  # unittest hook
+=tearDownClass  # unittest hook
+=sdkconfig  # ESP-IDF build file name
+=mbedtls_*  # mbedTLS API, declared to call it
+=SOC_*  # ESP-IDF chip capability macros, mirrored by host stubs
+=CONFIG_*  # Kconfig symbols
+=lv_*  # LVGL API and its config macros
+=LV_*  # LVGL API and its config macros
+=_GNU_SOURCE  # glibc feature-test macro
+=esp_*  # ESP-IDF API, mirrored by host stubs
+=ESP_*  # ESP-IDF API, mirrored by host stubs
+=MBEDTLS_*  # mbedTLS API
+=typeof  # JavaScript operator seen by the declaration scan
