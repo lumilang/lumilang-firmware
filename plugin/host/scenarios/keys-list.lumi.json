@@ -1,0 +1,40 @@
+{
+ "lumilang": 1,
+ "id": "keys_list",
+ "root": {
+  "type": "col",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "col",
+    "id": "rows",
+    "scroll": "y",
+    "width": "fill",
+    "height": "fill",
+    "each": {
+     "$": "rooms",
+     "limit": 40
+    },
+    "children": [
+     {
+      "type": "button",
+      "id": "row",
+      "width": "fill",
+      "height": "9mm",
+      "text": {
+       "$": ".name"
+      },
+      "on": {
+       "tap": {
+        "emit": {
+         "$": ".verb"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

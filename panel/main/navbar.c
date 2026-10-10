@@ -160,6 +160,7 @@ static void bar_show(void)
     }
     lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_bar);
+    lumilang_focus_group(s_bar);
 }
 
 static void bar_hide(void)
@@ -184,6 +185,7 @@ static void pill_show(void)
     lv_obj_set_style_bg_opa(s_pill, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_remove_flag(s_pill, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_pill);
+    lumilang_focus_group(s_pill);
 }
 
 static void pill_hide(void)

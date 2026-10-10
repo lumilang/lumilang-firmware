@@ -884,6 +884,66 @@ static void the_states_are_spelled_one_way(void)
     ok(!strcmp(wake_present_name(PANEL_PRESENT_OFF), "off"), "off");
 }
 
+/* Every 10 ms from `from` to `to`, the key `down` or not; the events, in order, as letters (D, S, L). @req HW-33 */
+static void key_run(gkey_t *k, bool down, uint32_t from, uint32_t to, char *log)
+{
+    static const char NAME[] = " DSL";
+    for (uint32_t t = from; t < to; t += 10) {
+        gkey_event_t e = gkey_feed(k, down, t);
+        if (e != GKEY_NONE) {
+            size_t n = strlen(log);
+            log[n] = NAME[e];
+            log[n + 1] = '\0';
+        }
+    }
+}
+
+static void a_key_is_debounced_armed_and_timed(void)
+{
+    gkey_t k;
+    char log[32] = "";
+    gkey_init(&k, 0);
+    key_run(&k, true, 0, 2000, log);
+    ok(!log[0], "a key held from boot (a strap) fires nothing, not even its release");
+    key_run(&k, false, 2000, 2100, log);
+    ok(!log[0], "and its release arms it silently");
+    key_run(&k, true, 2100, 2120, log);
+    key_run(&k, false, 2120, 2200, log);
+    ok(!log[0], "a 20 ms blip is a bounce, not a press");
+    for (uint32_t t = 2200; t < 2300; t += 5) {
+        gkey_feed(&k, (t / 5) & 1, t);
+    }
+    key_run(&k, false, 2300, 2400, log);
+    ok(!log[0], "chatter every 5 ms is never a press");
+    key_run(&k, true, 2400, 2550, log);
+    key_run(&k, false, 2550, 2650, log);
+    ok(!strcmp(log, "DS"), "150 ms down is a press and a short release");
+    log[0] = '\0';
+    key_run(&k, true, 3000, 3590, log);
+    ok(!strcmp(log, "D"), "590 ms down is not yet long");
+    key_run(&k, true, 3590, 4500, log);
+    ok(!strcmp(log, "DL"), "long fires once at 600 ms, while the key is still down");
+    key_run(&k, false, 4500, 4600, log);
+    ok(!strcmp(log, "DL"), "and the release after a long fires nothing");
+
+    gkey_init(&k, 0);
+    log[0] = '\0';
+    key_run(&k, false, 0, 50, log);
+    key_run(&k, true, 50, 200, log);
+    ok(!strcmp(log, "D"), "a key read released at boot is armed at once");
+}
+
+static void a_key_wakes_the_panel_and_does_nothing_else(void)
+{
+    wake_t w;
+    wake_init(&w, 60000, 180000, 0);
+    ok(wake_key(&w, 1000), "a key on an active panel is delivered");
+    ok(wake_tick(&w, 60500) == PANEL_PRESENT_ACTIVE, "and counts as somebody at the panel");
+    ok(wake_tick(&w, 182000) == PANEL_PRESENT_OFF, "the panel is off");
+    ok(!wake_key(&w, 182000), "the key that wakes it is not delivered");
+    ok(wake_state(&w) == PANEL_PRESENT_ACTIVE, "but it does wake it");
+}
+
 /* The page drag (UI-98), on the 3.5" bench glass: 480x320 at 165 dpi, so
  * 4 mm is 26 px, 6 mm 39 px, 30 mm/s 195 px/s and a quarter of the width 120
  * px. The same strokes are lumilang-ha's frontend/test/gesture.test.ts. */
@@ -960,6 +1020,8 @@ int main(void)
     waking_consumes_the_whole_gesture();
     a_drag_that_wakes_is_not_a_gesture();
     the_states_are_spelled_one_way();
+    a_key_is_debounced_armed_and_timed();
+    a_key_wakes_the_panel_and_does_nothing_else();
     the_page_drag();
     printf("system gestures: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

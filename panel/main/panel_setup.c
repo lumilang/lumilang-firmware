@@ -311,6 +311,7 @@ static const setup_field_t FIELDS[] = {
     FLD("rgbrst", F_BOOL, rgb.restart_vsync, 1), FLD("bb", F_INT, rgb.bb_lines, 1),   /* @req HW-31: RGB DMA guards */
     FLD("gap", F_LIST, gap_x, 2),        /* @req HW-4: gap_x, gap_y are adjacent; absent is 0 */
     FLD("ispi", F_LIST, init_spi, 3),    /* @req HW-31: cs,sck,sda of the 3-wire init bus */
+    FLD("keys", F_LIST, keys, 6),        /* @req HW-33 @req HW-42: key GPIOs in role-set order */
 };
 _Static_assert(offsetof(panel_config_t, gap_y) == offsetof(panel_config_t, gap_x) + sizeof(int), "gap= writes gap_x, gap_y as a pair");
 #define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))

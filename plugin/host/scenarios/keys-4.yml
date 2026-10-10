@@ -1,0 +1,82 @@
+# Four keys: previous, next, act and back (no board in the tree has them); back held is home, act held does nothing.
+#
+# the scheme the board's keys make and the focus they move:
+# @req UI-100
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/keys-4.yml --out /tmp/keys-4
+
+scenario: keys-4
+title: Four keys: walk, open, back, an unused hold, home
+
+panel:
+  size: 400x300
+  shape: rect
+  nav: buttons
+  keys: {prev: 1, next: 2, act: 3, back: 4}
+  touch: false
+  dpi: 119
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: keys
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+# `hit` on a key is the node focused after it; a fresh launcher focuses its first tile.
+steps:
+  - name: next
+    do: key
+    target: next
+    expect:
+      hit: open_clock-face
+  - name: next-again
+    do: key
+    target: next
+    expect:
+      hit: open_plugin-manager
+  - name: act
+    do: key
+    target: act
+    expect:
+      hit: pm_reload
+      open: plugin-manager
+      dispatched: [open.plugin-manager]
+  - name: back
+    do: key
+    target: back
+    expect:
+      hit: open_calculator
+      open: launcher
+  - name: act-hold-is-nothing
+    do: key
+    target: act
+    hold_ms: 700
+    expect:
+      hit: open_calculator
+      open: launcher
+      dispatched: []
+  - name: open-again
+    do: key
+    target: act
+    expect:
+      # a rebuilt launcher focuses its first tile
+      open: calculator
+      dispatched: [open.calculator]
+  - name: home
+    do: key
+    target: back
+    hold_ms: 700
+    expect:
+      hit: open_calculator
+      open: launcher

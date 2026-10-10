@@ -39,6 +39,7 @@ static void blank(panel_config_t *c)
     }
     c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
     c->touch_sda = c->touch_scl = -1;
+    memset(c->keys, -1, sizeof c->keys);
 }
 
 #if CONFIG_IDF_TARGET_ESP32P4
@@ -153,6 +154,25 @@ static bool bus_scans(panel_bus_t b)
     return b == PANEL_BUS_RGB || b == PANEL_BUS_DSI;
 }
 
+/* @req HW-33 @req HW-42: k0..k5, the declared keys in role order; -1 for a key the board lacks. */
+static void load_keys(nvs_handle_t h, panel_config_t *out)
+{
+    for (int i = 0; i < 6; i++) {
+        char k[8];
+        snprintf(k, sizeof(k), "k%d", i);
+        get_i32(h, k, &out->keys[i], -1);
+    }
+}
+
+static void load_touch(nvs_handle_t h, panel_config_t *out)
+{
+    get_i32(h, "tsda", &out->touch_sda, -1);
+    get_i32(h, "tscl", &out->touch_scl, -1);
+    get_i32(h, "trst", &out->touch_rst, -1);
+    get_i32(h, "tcs", &out->touch_cs, -1);       /* @req HW-40 */
+    get_i32(h, "tmiso", &out->touch_miso, -1);
+}
+
 /* One namespace's configuration, as stored: ESP_ERR_NOT_FOUND for none,
  * ESP_ERR_INVALID_STATE for one with no id. No fallback, no checks. */
 static esp_err_t read_ns(const char *ns, panel_config_t *out)
@@ -195,11 +215,8 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     out->bgr        = get_bool(h, "bgr");
     out->swap_bytes = get_bool(h, "swap_bytes");
     out->invert     = get_bool(h, "invert");
-    get_i32(h, "tsda", &out->touch_sda, -1);
-    get_i32(h, "tscl", &out->touch_scl, -1);
-    get_i32(h, "trst", &out->touch_rst, -1);
-    get_i32(h, "tcs", &out->touch_cs, -1);       /* @req HW-40 */
-    get_i32(h, "tmiso", &out->touch_miso, -1);
+    load_touch(h, out);
+    load_keys(h, out);
     /* @req HW-11. A stored configuration written before these existed simply
      * has none of them, which reads back as 0 and "" - a board that says
      * nothing, which panel_dpi() and panel_shape() already handle out loud.
@@ -356,6 +373,11 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "ics", c->init_spi[0]);
     put_i32(h, "isck", c->init_spi[1]);
     put_i32(h, "isda", c->init_spi[2]);
+    for (int i = 0; i < 6; i++) {
+        char k[8];
+        snprintf(k, sizeof(k), "k%d", i);
+        put_i32(h, k, c->keys[i]);
+    }
     put_bool(h, "rrst", c->rgb.restart_vsync);
     put_i32(h, "rbb", c->rgb.bb_lines);
     put_i32(h, "gapx", c->gap_x);
@@ -736,6 +758,7 @@ void panel_config_report(const panel_config_t *c)
     } else {
         ESP_LOGI(TAG, "  touch %s", c->touch_sda >= 0 ? "on the I2C bus the probe found" : "none");
     }
+    ESP_LOGI(TAG, "  keys %d,%d,%d,%d,%d,%d", c->keys[0], c->keys[1], c->keys[2], c->keys[3], c->keys[4], c->keys[5]);
     /* @req HW-11. Printed beside the pin map rather than only when a density
      * is asked for, because "what does this board think it is" is one
      * question and the answer is incomplete without its physics. */

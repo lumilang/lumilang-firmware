@@ -160,6 +160,7 @@ static void apply_nav(void)
 {
     char mode[8];
     panel_pref_nav_load(mode, sizeof(mode));
+    if (panel_keys_navigate()) strlcpy(mode, "buttons", sizeof(mode));   /* @req UI-100: a keypad reaches the bar by focus */
     navbar_apply(navbar_mode_from(mode), !strcmp(lumilang_shape(), "round"));
 }
 
@@ -758,14 +759,13 @@ void app_main(void)
     ESP_LOGI(TAG, "image %s, plugin set %s%s", d->version, g_plug_set_id,
              store_url_dev_build(d->version) ? " - a hand build, holding against the store" : "");
 
-    /* The density every document is laid out against. Set before the first
-     * render, because a view built at the wrong scale is not corrected by a
-     * later correction - it is already on screen. */
+    /* Density before the first render: a view built at the wrong scale stays on screen. */
 #if PANEL_SIM
     bench_density();
 #else
     lumilang_set_dpi(panel_dpi(&cfg));
     panel_idle_begin(&cfg);
+    panel_keys_start(&cfg);   /* @req HW-33 */
 #endif
 
     lumilang_hooks();

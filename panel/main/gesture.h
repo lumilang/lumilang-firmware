@@ -443,6 +443,24 @@ bool wake_eating(const wake_t *w);
  * and a scenario's expectations, so nothing has to translate. */
 const char *wake_present_name(panel_present_t p);
 
+/* A key on a board that has one, the third thing a press can be. @req HW-33 */
+bool wake_key(wake_t *w, uint32_t ms);   /* a key went down: wakes the panel; false when it was off, so the key does nothing */
+
+#define GKEY_DEBOUNCE_MS 30   /* a level must hold this long before it counts */
+#define GKEY_LONG_MS     600  /* held this long, the key fires its long event while still down */
+
+typedef enum { GKEY_NONE, GKEY_DOWN, GKEY_SHORT, GKEY_LONG } gkey_event_t;
+
+/* One active-low key. `armed` stays false until the key is read released once: a strap held at reset fires nothing. */
+typedef struct {
+    uint32_t edge_ms, down_ms;
+    bool raw, held, armed, fired;
+} gkey_t;
+
+void gkey_init(gkey_t *k, uint32_t ms);
+/* One sample (`down` true while pressed); DOWN on the debounced press, LONG at GKEY_LONG_MS, SHORT on a release before it. */
+gkey_event_t gkey_feed(gkey_t *k, bool down, uint32_t ms);
+
 /* The page drag (UI-98): on a screen that turns pages, a mostly sideways stroke inside the glass follows the
  * finger and turns the page on release. `owned` (an edge strip, a "gesture": "exclude" control, a sideways
  * scroller) keeps it the document's; lumilang-ha's editor port holds the same vectors. */

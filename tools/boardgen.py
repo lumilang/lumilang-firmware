@@ -38,6 +38,15 @@ TOUCH_PINS = ["sda", "scl", "int", "rst"]
 OWN_ALIAS = {False: "verified from schematic", True: "board file, unverified"}
 
 
+def key_gpios(board):
+    """@req HW-42. The GPIOs of a board's `keys:` in role-set order, for the setup line and NVS (the panel picks its
+    scheme from how many there are, panel/main/keyscheme.h); none for an encoder board, whose driver is not built."""
+    buses = board.get("buses") or {}
+    if buses.get("encoder"):
+        return []
+    return [pin(buses.get(k.get("pin"))) for k in board.get("keys") or []]
+
+
 def pin(v):
     """A pin is an int, unknown, or none. Anything else is a board-file bug."""
     if v is None or v == "unknown":

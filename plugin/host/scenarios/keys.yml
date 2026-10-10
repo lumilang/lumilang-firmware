@@ -1,0 +1,178 @@
+# A board with two keys and no touch walks the launcher: step moves (held, backwards), act acts (held, back).
+#
+# the keys, the focus they move and the back they give:
+# @req HW-33
+# @req UI-100
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/keys.yml --out /tmp/keys
+#
+# NM-EPD-420's mapping: USER (GPIO 45) is step, BOOT (GPIO 0) is act (boards/nm-epd-420.yml `keys:`).
+
+scenario: keys
+title: Step, step, act, back - with two keys only
+
+panel:
+  size: 400x300
+  shape: rect
+  nav: buttons
+  keys: {step: 45, act: 0}
+  touch: false
+  dpi: 119
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: keys
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+# `hit` on a key step is the node focused after it. Focus order is tree order:
+# the tiles, then the bar, one group that act enters and back leaves; wrapping.
+steps:
+  - name: home
+    do: key
+    target: act
+    hold_ms: 700
+    expect:
+      hit: open_calculator
+      # a fresh document focuses its first tappable node; back at home goes nowhere
+      open: launcher
+      dispatched: []
+  - name: next
+    do: key
+    target: step
+    expect:
+      hit: open_clock-face
+      open: launcher
+      dispatched: []
+  - name: next-again
+    do: key
+    target: step
+    expect:
+      hit: open_plugin-manager
+      dispatched: []
+  - name: open
+    do: key
+    target: act
+    expect:
+      hit: pm_reload
+      # a short on act: a tap on the focused tile, and the new screen focuses its first node
+      open: plugin-manager
+      dispatched: [open.plugin-manager]
+  - name: in-list
+    do: key
+    target: step
+    expect:
+      hit: sys_nav
+      open: plugin-manager
+      dispatched: []
+  - name: into-the-bar
+    do: key
+    target: act
+    expect:
+      hit: nav_back
+  - name: leave-the-bar
+    do: key
+    target: act
+    hold_ms: 700
+    expect:
+      # act held is back: it leaves the group first and the app after
+      hit: sys_nav
+      open: plugin-manager
+  - name: back
+    do: key
+    target: act
+    hold_ms: 700
+    expect:
+      hit: open_calculator
+      open: launcher
+  - name: previous-wraps
+    do: key
+    target: step
+    hold_ms: 700
+    expect:
+      # step held is PREV: from the first stop it wraps to the last (the bar), with no other effect
+      hit: sys_nav
+      open: launcher
+      dispatched: []
+  - name: next-wraps
+    do: key
+    target: step
+    expect:
+      hit: open_calculator
+  - name: step-2
+    do: key
+    target: step
+    expect:
+      hit: open_clock-face
+  - name: step-3
+    do: key
+    target: step
+    expect:
+      hit: open_plugin-manager
+  - name: step-4
+    do: key
+    target: step
+    expect:
+      hit: sys_nav
+  - name: enter
+    do: key
+    target: act
+    expect:
+      hit: nav_back
+  - name: step-5
+    do: key
+    target: step
+    expect:
+      hit: nav_home
+  - name: step-6
+    do: key
+    target: step
+    expect:
+      hit: nav_settings
+  - name: settings
+    do: key
+    target: act
+    expect:
+      # the sheet is built on the top layer and takes focus to its first row
+      hit: set_close
+      present: [set_close]
+      dispatched: [sys.settings]
+  - name: setting-2
+    do: key
+    target: step
+    expect:
+      hit: set_home
+  - name: close
+    do: key
+    target: act
+    hold_ms: 700
+    expect:
+      # the sheet's nodes leave the group as it is deleted; focus goes back to the button that opened it
+      hit: nav_settings
+      absent: [set_close]
+      open: launcher
+  - name: off
+    do: wait
+    ms: 300000
+    expect:
+      display: off
+  - name: wake
+    do: key
+    target: step
+    expect:
+      hit: nav_settings
+      # the key that wakes the panel moves nothing and opens nothing (UI-13)
+      display: active
+      dispatched: []

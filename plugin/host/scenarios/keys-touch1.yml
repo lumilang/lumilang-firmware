@@ -1,0 +1,59 @@
+# A touch board with one key (the 2424S012's BOOT): back, held home; no keypad, no focus, no ring.
+#
+# the scheme the board's keys make and the focus they move:
+# @req UI-100
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/keys-touch1.yml --out /tmp/keys-touch1
+
+scenario: keys-touch1
+title: One key on a touch board is back and home, and focus never exists
+
+panel:
+  size: 240x240
+  shape: round
+  nav: edge
+  keys: {system: 9}
+  dpi: 188
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: keys
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+# `hit` on a key step is the node focused after it; a fresh launcher focuses its first tile.
+steps:
+  - name: open
+    do: tap
+    target: open_calculator
+    expect:
+      open: calculator
+  - name: back
+    do: key
+    target: system
+    expect:
+      hit: ""
+      open: launcher
+  - name: open-again
+    do: tap
+    target: open_clock-face
+    expect:
+      open: clock-face
+  - name: home
+    do: key
+    target: system
+    hold_ms: 700
+    expect:
+      hit: ""
+      open: launcher

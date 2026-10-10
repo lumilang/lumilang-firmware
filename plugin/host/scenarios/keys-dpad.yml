@@ -1,0 +1,95 @@
+# A direction pad with act and back (no board in the tree has one): arrows move spatially, never wrap.
+#
+# the scheme the board's keys make and the focus they move:
+# @req UI-100
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/keys-dpad.yml --out /tmp/keys-dpad
+
+scenario: keys-dpad
+title: Arrows across the tiles, down to the bar, act and back
+
+panel:
+  size: 400x300
+  shape: rect
+  nav: buttons
+  keys: {up: 1, down: 2, left: 3, right: 4, act: 5, back: 6}
+  touch: false
+  dpi: 119
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: keys
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+# `hit` on a key step is the node focused after it; a fresh launcher focuses its first tile.
+steps:
+  - name: right
+    do: key
+    target: right
+    expect:
+      hit: open_clock-face
+  - name: right-again
+    do: key
+    target: right
+    expect:
+      hit: open_plugin-manager
+  - name: no-wrap
+    do: key
+    target: right
+    expect:
+      hit: open_plugin-manager
+  - name: left
+    do: key
+    target: left
+    expect:
+      hit: open_clock-face
+  - name: down
+    do: key
+    target: down
+    expect:
+      hit: sys_nav
+  - name: enter-the-bar
+    do: key
+    target: act
+    expect:
+      hit: nav_back
+      dispatched: []
+  - name: along-the-bar
+    do: key
+    target: right
+    expect:
+      hit: nav_home
+  - name: leave-the-bar
+    do: key
+    target: back
+    expect:
+      hit: sys_nav
+      open: launcher
+  - name: up
+    do: key
+    target: up
+    expect:
+      hit: open_clock-face
+  - name: act
+    do: key
+    target: act
+    expect:
+      open: clock-face
+      dispatched: [open.clock-face]
+  - name: back
+    do: key
+    target: back
+    expect:
+      open: launcher

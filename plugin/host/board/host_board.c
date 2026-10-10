@@ -363,8 +363,27 @@ void host_board_set_shape(const char *shape)
     snprintf(s_shape, sizeof(s_shape), "%s", shape ? shape : "rect");
 }
 
+/* @req HW-33. Keys a scenario holds, by GPIO: what board_key_held() reads on this tier. */
+static uint64_t s_keys_held;
+
+esp_err_t board_key_init(int gpio)
+{
+    return gpio >= 0 && gpio < 64 ? ESP_OK : ESP_ERR_INVALID_ARG;
+}
+
+bool board_key_held(int gpio)
+{
+    return gpio >= 0 && gpio < 64 && (s_keys_held >> gpio & 1);
+}
+
+void host_board_key(int gpio, bool held)
+{
+    s_keys_held = held ? s_keys_held | 1ULL << gpio : s_keys_held & ~(1ULL << gpio);
+}
+
 void host_board_reset(void)
 {
+    s_keys_held = 0;
     s_backlight = false;
     s_bl_changes = 0;
     memset(&g_board_pointer, 0, sizeof(g_board_pointer));

@@ -41,6 +41,12 @@ static inline size_t heap_caps_get_free_size(uint32_t caps)
     return (caps & MALLOC_CAP_SPIRAM) ? fake_heap_spiram_free : fake_heap_internal_free;
 }
 
+/* The host heap has no low-water mark; the free figure stands in for it. */
+static inline size_t heap_caps_get_minimum_free_size(uint32_t caps)
+{
+    return heap_caps_get_free_size(caps);
+}
+
 /* Only whether PSRAM is there is asked of it. */
 static inline size_t heap_caps_get_total_size(uint32_t caps)
 {

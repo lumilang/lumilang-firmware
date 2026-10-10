@@ -63,3 +63,7 @@ typedef struct {
 } board_pointer_t;
 
 extern board_pointer_t g_board_pointer;
+
+/* @req HW-33. A board key, active low: set up as an input with its pull-up, then read; true while held. */
+esp_err_t board_key_init(int gpio);
+bool board_key_held(int gpio);

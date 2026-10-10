@@ -518,6 +518,50 @@ const char *wake_present_name(panel_present_t p)
     }
 }
 
+bool wake_key(wake_t *w, uint32_t ms)
+{
+    bool asleep = w->state == PANEL_PRESENT_OFF;
+    w->state = PANEL_PRESENT_ACTIVE;
+    w->seen_ms = ms;
+    return !asleep;
+}
+
+void gkey_init(gkey_t *k, uint32_t ms)
+{
+    *k = (gkey_t) {.edge_ms = ms};
+}
+
+gkey_event_t gkey_feed(gkey_t *k, bool down, uint32_t ms)
+{
+    if (down != k->raw) {
+        k->raw = down;
+        k->edge_ms = ms;
+        return GKEY_NONE;
+    }
+    if (ms - k->edge_ms < GKEY_DEBOUNCE_MS) {
+        return GKEY_NONE;
+    }
+    if (!k->armed) {
+        k->armed = !down;
+        return GKEY_NONE;
+    }
+    if (down && !k->held) {
+        k->held = true;
+        k->fired = false;
+        k->down_ms = k->edge_ms;
+        return GKEY_DOWN;
+    }
+    if (down && !k->fired && ms - k->down_ms >= GKEY_LONG_MS) {
+        k->fired = true;
+        return GKEY_LONG;
+    }
+    if (!down && k->held) {
+        k->held = false;
+        return k->fired ? GKEY_NONE : GKEY_SHORT;
+    }
+    return GKEY_NONE;
+}
+
 /* ------------------------------------------------------ the page drag (UI-98) */
 
 void gest_pan_init(gest_pan_t *p, const gest_panel_t *panel)

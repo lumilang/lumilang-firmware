@@ -1,0 +1,96 @@
+# TRMNL OG 7.5: previous, next and act (K2, K3, K4); holds on previous and next jump five stops without wrapping.
+#
+# the scheme the board's keys make and the focus they move:
+# @req UI-100
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/keys-3.yml --out /tmp/keys-3
+
+scenario: keys-3
+title: Three keys: next, next, previous, jump to the end and back, act, back
+
+panel:
+  size: 800x480
+  shape: rect
+  nav: buttons
+  keys: {prev: 2, next: 3, act: 5}
+  touch: false
+  dpi: 124
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: keys
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+# `hit` on a key step is the node focused after it; a fresh launcher focuses its first tile.
+steps:
+  - name: next
+    do: key
+    target: next
+    expect:
+      hit: open_clock-face
+      dispatched: []
+  - name: next-again
+    do: key
+    target: next
+    expect:
+      hit: open_plugin-manager
+  - name: previous
+    do: key
+    target: prev
+    expect:
+      hit: open_clock-face
+  - name: jump-forward
+    do: key
+    target: next
+    hold_ms: 700
+    expect:
+      hit: sys_nav
+      dispatched: []
+  - name: jump-back
+    do: key
+    target: prev
+    hold_ms: 700
+    expect:
+      hit: open_calculator
+  - name: no-wrap
+    do: key
+    target: prev
+    hold_ms: 700
+    expect:
+      hit: open_calculator
+  - name: next-2
+    do: key
+    target: next
+    expect:
+      hit: open_clock-face
+  - name: next-3
+    do: key
+    target: next
+    expect:
+      hit: open_plugin-manager
+  - name: act
+    do: key
+    target: act
+    expect:
+      hit: pm_reload
+      open: plugin-manager
+      dispatched: [open.plugin-manager]
+  - name: back
+    do: key
+    target: act
+    hold_ms: 700
+    expect:
+      hit: open_calculator
+      open: launcher

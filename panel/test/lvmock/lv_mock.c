@@ -121,6 +121,7 @@ static int  s_n_trace;
 const lv_obj_class_t lv_label_class = { "label" };
 const lv_obj_class_t lv_arc_class   = { "arc" };
 const lv_obj_class_t lv_slider_class = { "slider" };
+const lv_obj_class_t lv_switch_class = { "switch" };
 const lv_obj_class_t lv_bar_class   = { "bar" };
 const lv_obj_class_t lv_scale_class = { "scale" };
 const lv_obj_class_t lv_image_class = { "image" };
@@ -1284,6 +1285,9 @@ lv_timer_t *lv_timer_create(lv_timer_cb_t cb, uint32_t period, void *user_data)
     return (lv_timer_t *) &s_mock_timer;
 }
 void lv_timer_pause(lv_timer_t *t) { (void) t; }
+void lv_timer_reset(lv_timer_t *t) { (void) t; }
+lv_timer_t *lv_display_get_refr_timer(lv_display_t *d) { (void) d; return (lv_timer_t *) &s_mock_timer; }
+void lv_obj_report_style_change(lv_style_t *style) { (void) style; }
 void lv_timer_resume(lv_timer_t *t) { (void) t; }
 void lv_obj_set_style_transform_pivot_x(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_obj_set_style_transform_pivot_y(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }

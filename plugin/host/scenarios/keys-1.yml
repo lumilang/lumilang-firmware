@@ -1,0 +1,117 @@
+# A board with one key and no touch: short is next, hold is act (the scan scheme; no board in the tree has it).
+#
+# the scheme the board's keys make and the focus they move:
+# @req UI-100
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/keys-1.yml --out /tmp/keys-1
+
+scenario: keys-1
+title: One key walks the launcher: next, next, act, then leaves by the bar
+
+panel:
+  size: 400x300
+  shape: rect
+  nav: buttons
+  keys: {scan: 45}
+  touch: false
+  dpi: 119
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: keys
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+# `hit` on a key step is the node focused after it; a fresh launcher focuses its first tile.
+steps:
+  - name: next
+    do: key
+    target: scan
+    expect:
+      hit: open_clock-face
+      open: launcher
+      dispatched: []
+  - name: next-again
+    do: key
+    target: scan
+    expect:
+      hit: open_plugin-manager
+      dispatched: []
+  - name: act
+    do: key
+    target: scan
+    hold_ms: 700
+    expect:
+      hit: pm_reload
+      open: plugin-manager
+      dispatched: [open.plugin-manager]
+  - name: to-the-bar
+    do: key
+    target: scan
+    expect:
+      hit: sys_nav
+      open: plugin-manager
+      dispatched: []
+  - name: enter-the-bar
+    do: key
+    target: scan
+    hold_ms: 700
+    expect:
+      hit: nav_back
+  - name: along
+    do: key
+    target: scan
+    expect:
+      hit: nav_home
+  - name: along-again
+    do: key
+    target: scan
+    expect:
+      hit: nav_settings
+  - name: leave-stop
+    do: key
+    target: scan
+    expect:
+      hit: sys_nav
+  - name: leave-the-bar
+    do: key
+    target: scan
+    hold_ms: 700
+    expect:
+      hit: sys_nav
+      open: plugin-manager
+      dispatched: []
+  - name: round-to-the-app
+    do: key
+    target: scan
+    expect:
+      hit: pm_reload
+  - name: bar-again
+    do: key
+    target: scan
+    expect:
+      hit: sys_nav
+  - name: enter-again
+    do: key
+    target: scan
+    hold_ms: 700
+    expect:
+      hit: nav_back
+  - name: back
+    do: key
+    target: scan
+    hold_ms: 700
+    expect:
+      hit: open_calculator
+      open: launcher

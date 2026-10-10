@@ -1,0 +1,148 @@
+# Three keys on a screen with a slider and a sheet: slider edit mode (commit, cancel) and a sheet that confines focus and gives it back.
+#
+# the focus rules the keys walk:
+# @req UI-100
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/keys-edit.yml --out /tmp/keys-edit
+
+scenario: keys-edit
+title: Three keys edit a slider, cancel an edit, and stay inside a sheet
+
+panel:
+  size: 400x300
+  shape: rect
+  nav: buttons
+  keys: {prev: 2, next: 3, act: 5}
+  touch: false
+  dpi: 119
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: keys
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+# `hit` on a key step is the node focused after it; `text` of a slider is its value.
+steps:
+  - name: show
+    do: doc
+    doc: plugin/host/scenarios/keys-lab.lumi.json
+    state: {vol: 40, on: 0, sheet_open: 0}
+  - name: next-3
+    do: key
+    target: next
+    expect:
+      hit: kl_b
+  - name: next-more
+    do: key
+    target: next
+    expect:
+      hit: kl_more
+  - name: next-slider
+    do: key
+    target: next
+    expect:
+      hit: kl_vol
+      ring: 3
+  - name: edit
+    do: key
+    target: act
+    expect:
+      hit: kl_vol
+      ring: 6
+      dispatched: []
+  - name: plus-three
+    do: key
+    target: next
+    expect:
+      hit: kl_vol
+      text: {kl_vol: "45"}
+  - name: plus-three-b
+    do: key
+    target: next
+    expect:
+      text: {kl_vol: "50"}
+  - name: plus-three-c
+    do: key
+    target: next
+    expect:
+      text: {kl_vol: "55"}
+  - name: commit
+    do: key
+    target: act
+    expect:
+      hit: kl_vol
+      text: {kl_vol: "55"}
+      dispatched: [lab.vol]
+  - name: edit-again
+    do: key
+    target: act
+    expect:
+      dispatched: []
+  - name: jump-five-steps
+    do: key
+    target: next
+    hold_ms: 700
+    expect:
+      text: {kl_vol: "80"}
+  - name: cancel
+    do: key
+    target: act
+    hold_ms: 700
+    expect:
+      hit: kl_vol
+      text: {kl_vol: "55"}
+      dispatched: []
+  - name: back-to-more
+    do: key
+    target: prev
+    expect:
+      hit: kl_more
+  - name: open-sheet
+    do: key
+    target: act
+    expect:
+      hit: kl_x
+      dispatched: [lab.more]
+  - name: sheet-next
+    do: key
+    target: next
+    expect:
+      hit: kl_close
+  - name: sheet-then-the-bar
+    do: key
+    target: next
+    expect:
+      hit: sys_nav
+  - name: sheet-wraps
+    do: key
+    target: next
+    expect:
+      hit: kl_x
+  - name: sheet-prev-wraps
+    do: key
+    target: prev
+    expect:
+      hit: sys_nav
+  - name: sheet-prev
+    do: key
+    target: prev
+    expect:
+      hit: kl_close
+  - name: close-sheet
+    do: key
+    target: act
+    expect:
+      hit: kl_more
+      dispatched: [lab.close]

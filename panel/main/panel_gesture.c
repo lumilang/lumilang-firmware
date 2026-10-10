@@ -266,6 +266,12 @@ static void unpin_scrollables(lv_obj_t *obj)
 
 /* ----------------------------------------------------------- the pointer --- */
 
+/* @req UI-101: a finger is the pointer, and the ring belongs to the keys. */
+static void touch_hides_ring(bool pressed)
+{
+    if (pressed) lumilang_focus_ring(false);
+}
+
 static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     /* The board's own reader first: this wraps it, it does not replace it. */
@@ -274,6 +280,7 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     }
 
     bool pressed = (data->state == LV_INDEV_STATE_PRESSED);
+    touch_hides_ring(pressed);
     uint32_t t = data->timestamp ? data->timestamp : now_ms();
 
     /* The display timeout, first of everything and above the recogniser.
@@ -796,6 +803,7 @@ static void handle_leave(bool committed)
  * missed the gesture and does it again, harder. */
 static void say(const char *text)
 {
+    if (panel_display_is_epd()) return;   /* @req UI-101: the pill and its going cost two refreshes to say nothing */
     if (!s_said) {
         s_said = lv_obj_create(lv_layer_top());
         lv_obj_remove_flag(s_said, LV_OBJ_FLAG_CLICKABLE);
@@ -937,6 +945,11 @@ uint32_t panel_quiet_ms(void)
     return now_ms() - s_w.seen_ms;
 }
 
+bool panel_idle_key(void)
+{
+    return wake_key(&s_w, now_ms());
+}
+
 bool panel_updating(void)
 {
     return wake_state(&s_w) != PANEL_PRESENT_OFF;
@@ -967,6 +980,7 @@ static void present_apply(panel_present_t was, panel_present_t p)
     lv_timer_t *refr = d ? lv_display_get_refr_timer(d) : NULL;
 
     if (p == PANEL_PRESENT_OFF) {
+        lumilang_focus_cancel_edit();   /* @req UI-100: an edit nobody finished does not outlive the screen on */
         if (refr) {
             lv_timer_pause(refr);
         }

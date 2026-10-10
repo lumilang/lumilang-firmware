@@ -8,6 +8,7 @@
  * panel_display_start(); everything the harness knows about what was drawn it
  * learns here.
  */
+#include <stdbool.h>
 #include <stdint.h>
 
 /* The framebuffer, w*h*3, top row first - the same layout tier 2's
@@ -44,3 +45,6 @@ void host_board_set_density(int d);
 
 /* Forget everything, for a driver that boots the OS more than once. */
 void host_board_reset(void);
+
+/* @req HW-33. Holds (or lets go of) the key on `gpio`, 0..63; panel_keys.c polls it through board.h. */
+void host_board_key(int gpio, bool held);

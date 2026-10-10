@@ -244,21 +244,43 @@ def read_document(path):
 # real assertion that a thing did not happen, and it fails loudly with the
 # verb that did.
 KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
-                "min_nodes", "follows", "ota", "hit", "verb", "uicheck",
+                "min_nodes", "follows", "ota", "hit", "ring", "verb", "uicheck",
                 "dispatched", "display", "scrolled", "resident", "flushes",
                 "theme", "bg"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
-              "x", "y", "dx", "dy", "line", "expect"}
+              "x", "y", "dx", "dy", "line", "expect", "doc", "state"}
 OTA_STATES = {"valid": 1, "pending_verify": 1, "undefined": 0}
+# boards/README.md's role sets (tools/test_boards.py holds the two equal), in the order the keys are declared. @req HW-42
+KEY_ROLE_SETS = [("scan",), ("step", "act"), ("prev", "next", "act"), ("prev", "next", "act", "back"),
+                 ("up", "down", "left", "right", "act"), ("up", "down", "left", "right", "act", "back"),
+                 ("system",)]
+KEY_ROLES = {r for s in KEY_ROLE_SETS for r in s}
 
 
 def _check_action(st, n, path):
-    if st.get("do") not in ("tap", "drag", "scroll_to", "wait", "shot", "console"):
+    if st.get("do") not in ("tap", "drag", "scroll_to", "key", "wait", "shot", "console", "doc"):
         raise Refused(f"{path}: step {n} ({st.get('name')}) does `{st.get('do')}`; a step taps, "
-                      f"drags, scrolls to a widget, types a console line, waits or shoots")
+                      f"drags, scrolls to a widget, presses a key, types a console line, shows a document, waits or shoots")
     if (st.get("do") == "console") != bool(st.get("line")):
         raise Refused(f"{path}: step {n} ({st.get('name')}): a `console` step sends one "
                       f"`line:`, and only a console step has one")
+    if st.get("do") == "doc" and not Path(st.get("doc") or "").is_file():
+        raise Refused(f"{path}: step {n} ({st.get('name')}) shows `doc: {st.get('doc')}`, which is not a file")
+    if st.get("do") == "key" and st.get("target") not in KEY_ROLES:
+        raise Refused(f"{path}: step {n} ({st.get('name')}) presses "
+                      f"`{st.get('target')}`; a key step's target is a role of "
+                      f"the board's `keys` ({', '.join(sorted(KEY_ROLES))}; HW-42)")
+
+
+def _check_keys(scn, path):
+    """`panel: keys:` is {role: gpio} in one of the role sets, and every key step presses one of them."""
+    keys = (scn.get("panel") or {}).get("keys") or {}
+    if keys and (not isinstance(keys, dict) or tuple(keys) not in KEY_ROLE_SETS
+                 or not all(type(g) is int and 0 <= g <= 48 for g in keys.values())):
+        raise Refused(f"{path}: `panel: keys:` is {{role: gpio, ...}} in one of the role sets {KEY_ROLE_SETS}")
+    for n, st in enumerate(scn.get("steps") or []):
+        if st.get("do") == "key" and st.get("target") not in keys:
+            raise Refused(f"{path}: step {n} ({st.get('name')}) presses `{st.get('target')}`, a key `panel: keys:` does not declare")
 
 
 def check(scn, path):
@@ -420,6 +442,27 @@ def paper(step, want):
     return bad
 
 
+def _grade_scrolled(step, want):
+    """The sentence for a stroke that scrolled otherwise than `scrolled:` says, or nothing."""
+    if "scrolled" not in want:
+        return []
+    got = step.get("scrolled") or ""
+    wanted = want["scrolled"] or ""
+    if got == wanted:
+        return []
+    if not wanted:
+        return [f"the stroke scrolled {got!r}, and this step "
+                f"expects it to scroll nothing - either it moved "
+                f"less than the scroll threshold and is still a "
+                f"tap, or a layer above the scroll (a system "
+                f"gesture, or waking the panel) should have taken "
+                f"it first. lumilang/TOUCH.md rule 23."]
+    return [f"the stroke scrolled {got or 'nothing'!r}, not "
+            f"{wanted!r} - LVGL converts a press into a scroll "
+            f"only when a scrollable view under it can "
+            f"actually move"]
+
+
 def grade(step, want, ctx):
     """One step against its `expect`. Returns a list of sentences, each of
     which is a reason this run is not green."""
@@ -454,24 +497,13 @@ def grade(step, want, ctx):
                    f"{step['hit'] or 'nothing'!r}, not {want['hit']!r} - the "
                    f"coordinate is the centre of {step['target']!r}, so "
                    f"something is on top of it or it is not where it was drawn")
+    if "ring" in want:
+        got = [w.get("ring") for w in step["widgets"] if "focused" in (w.get("state") or [])]
+        if got != [want["ring"]]:
+            say("the focus ring width in px", got, [want["ring"]])
     if "verb" in want and step["verb"] != want["verb"]:
         say("the verb the widget carried", step["verb"], want["verb"])
-    if "scrolled" in want:
-        got = step.get("scrolled") or ""
-        wanted = want["scrolled"] or ""
-        if got != wanted:
-            if not wanted:
-                bad.append(f"the stroke scrolled {got!r}, and this step "
-                           f"expects it to scroll nothing - either it moved "
-                           f"less than the scroll threshold and is still a "
-                           f"tap, or a layer above the scroll (a system "
-                           f"gesture, or waking the panel) should have taken "
-                           f"it first. lumilang/TOUCH.md rule 23.")
-            else:
-                bad.append(f"the stroke scrolled {got or 'nothing'!r}, not "
-                           f"{wanted!r} - LVGL converts a press into a scroll "
-                           f"only when a scrollable view under it can "
-                           f"actually move")
+    bad += _grade_scrolled(step, want)
     bad += paper(step, want)
     if "display" in want and step.get("display") != want["display"]:
         say("what the panel is doing", step.get("display"), want["display"])
@@ -542,10 +574,27 @@ def grade(step, want, ctx):
 # running it
 # --------------------------------------------------------------------------
 
+def _doc_fields(st):
+    """A `doc` step shows a LumiLang document file on the screen with its state, given inline or as the path of a JSON file."""
+    if st["do"] != "doc":
+        return {}
+    state = st.get("state") or {}
+    return {"doc": Path(st["doc"]).read_text(), "state": Path(state).read_text() if isinstance(state, str) else json.dumps(state)}
+
+
+def _panel_doc(panel):
+    """The panel a run starts as: its size, shape, nav, keys with their roles, touch and dpi."""
+    keys = panel.get("keys") or {}
+    return {"size": panel.get("size", "320x240"), "shape": panel.get("shape", "rect"),
+            "nav": panel.get("nav", "gesture"), "keys": list(keys.values()), "key_roles": list(keys),
+            "touch": panel.get("touch", True), "dpi": panel.get("dpi", 0)}
+
+
 def run(harness, path, outdir):
     t0 = time.time()
     scn = read_document(path)
     check(scn, path)
+    _check_keys(scn, path)
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
     for stale in list(out.glob("*.png")) + list(out.glob("*.json")):
@@ -604,9 +653,7 @@ def run(harness, path, outdir):
         other = [n for n in by_channel.values() if n != current]
         publish = images[other[0]] if other else None
         run_doc = {
-            "size": panel.get("size", "320x240"),
-            "shape": panel.get("shape", "rect"),
-            "nav": panel.get("nav", "gesture"),
+            **_panel_doc(panel),
             "tick_ms": timing.get("tick", 33),
             "settle_ms": timing.get("settle", 3000),
             "watchdog_s": timing.get("watchdog", 60),
@@ -629,7 +676,7 @@ def run(harness, path, outdir):
                        "dx": s.get("dx", 0),
                        "dy": s.get("dy", 0),
                        "after_ms": s.get("after_ms", 500),
-                       "hold_ms": s.get("hold_ms", 120)}
+                       "hold_ms": s.get("hold_ms", 120), **_doc_fields(s)}
                       for n, s in enumerate(todo)],
         }
         if publish:

@@ -1,0 +1,143 @@
+# Two keys walk twenty rows of a list that builds only the rows near the viewport; the window rolls under focus.
+#
+# Known defect: next fails at row_22 (focus lands on sys_nav); the window rebuild deletes the focused row and LVGL's scroll-on-focus on the rows it hands focus to scrolls back up.
+#
+# the focus rules the keys walk:
+# @req UI-100
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/keys-list.yml --out /tmp/keys-list
+
+scenario: keys-list
+title: Two keys walk down twenty rows of a virtualised list
+
+panel:
+  size: 400x300
+  shape: rect
+  nav: buttons
+  keys: {step: 45, act: 0}
+  touch: false
+  dpi: 119
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: keys
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+# `hit` on a key step is the node focused after it.
+steps:
+  - name: show
+    do: doc
+    doc: plugin/host/scenarios/keys-list.lumi.json
+    state: plugin/host/scenarios/keys-list.state.json
+  - name: next-1
+    do: key
+    target: step
+    expect:
+      hit: row_1
+  - name: next-2
+    do: key
+    target: step
+    expect:
+      hit: row_2
+  - name: next-3
+    do: key
+    target: step
+    expect:
+      hit: row_3
+  - name: next-4
+    do: key
+    target: step
+    expect:
+      hit: row_4
+  - name: next-5
+    do: key
+    target: step
+    expect:
+      hit: row_5
+  - name: next-6
+    do: key
+    target: step
+    expect:
+      hit: row_6
+  - name: next-7
+    do: key
+    target: step
+    expect:
+      hit: row_7
+  - name: next-8
+    do: key
+    target: step
+    expect:
+      hit: row_8
+  - name: next-9
+    do: key
+    target: step
+    expect:
+      hit: row_9
+  - name: next-10
+    do: key
+    target: step
+    expect:
+      hit: row_10
+  - name: next-11
+    do: key
+    target: step
+    expect:
+      hit: row_11
+  - name: next-12
+    do: key
+    target: step
+    expect:
+      hit: row_12
+  - name: next-13
+    do: key
+    target: step
+    expect:
+      hit: row_13
+  - name: next-14
+    do: key
+    target: step
+    expect:
+      hit: row_14
+  - name: next-15
+    do: key
+    target: step
+    expect:
+      hit: row_15
+  - name: next-16
+    do: key
+    target: step
+    expect:
+      hit: row_16
+  - name: next-17
+    do: key
+    target: step
+    expect:
+      hit: row_17
+  - name: next-18
+    do: key
+    target: step
+    expect:
+      hit: row_18
+  - name: next-19
+    do: key
+    target: step
+    expect:
+      hit: row_19
+  - name: next-20
+    do: key
+    target: step
+    expect:
+      hit: row_20

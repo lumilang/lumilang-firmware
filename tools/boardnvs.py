@@ -59,6 +59,8 @@ def rows(b):
             ("tctrl", "string", t.get("controller", "")),
             ("wmm", "i32", boardgen.mm(p.get("width_mm"))), ("hmm", "i32", boardgen.mm(p.get("height_mm"))),
             ("dmm", "i32", boardgen.mm(p.get("diagonal_mm"))), ("shape", "string", boardgen.shape_of(p.get("shape")))]
+    keys = boardgen.key_gpios(b)   # @req HW-42: role-set order, as panel_config.c reads k0..k5
+    out += [(f"k{i}", "i32", max(-1, keys[i]) if i < len(keys) else -1) for i in range(6)]
     return out + {"rgb": rgb_rows}.get(bus, lambda _: [])(p)
 
 

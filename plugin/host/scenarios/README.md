@@ -32,6 +32,9 @@ panel:
   size: 480x320               # the panel a scenario says this board has
   shape: rect | round
   nav: gesture | buttons | edge
+  keys: {step: 45, act: 0}    # optional: role: GPIO, in the order of boards/README.md's role sets (HW-42)
+  touch: false                # optional, default true: no touch bus (one key is then `scan`, not `system`)
+  dpi: 119                    # optional: the glass's density; the panel is told its size in mm (150 if absent)
 
 time:
   tick: 33                    # ms of harness clock per frame
@@ -60,15 +63,18 @@ images:                       # every image this panel can be running
 
 steps:
   - name: launcher
-    do: shot | tap | drag | scroll_to | wait
+    do: shot | tap | drag | scroll_to | key | wait | doc
     target: open_calculator   # a node id, resolved in the laid-out tree
-                              #   (`scroll_to` takes this and nothing else)
+                              #   (`scroll_to` takes this and nothing else;
+                              #   `key`: a role of panel.keys, held hold_ms; `hit` is
+                              #   then the node focused after it)
     taps: [k7, kadd, k8, keq] # several taps, one picture
     x: 160                    # `drag` only: start from a bare coordinate
     y: 236                    #   instead of a node's centre
     dx: 0                     # `drag` only: how far the finger travels,
     dy: -150                  #   in device pixels
     ms: 70000                 # `wait` only
+    doc: keys-lab.lumi.json  # `doc` only: this file on the screen, shown with `state: {key: value}`
     after_ms: 500             # frames run after the step, before the picture
     hold_ms: 120              # how long the finger is down
     expect: {...}

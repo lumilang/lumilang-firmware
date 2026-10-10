@@ -77,6 +77,7 @@ typedef struct lv_obj_class_t { const char *name; } lv_obj_class_t;
 extern const lv_obj_class_t lv_label_class;
 extern const lv_obj_class_t lv_arc_class;
 extern const lv_obj_class_t lv_slider_class;
+extern const lv_obj_class_t lv_switch_class;
 extern const lv_obj_class_t lv_bar_class;
 extern const lv_obj_class_t lv_scale_class;
 extern const lv_obj_class_t lv_image_class;
@@ -267,6 +268,8 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_STATE_DEFAULT   0x0000u
 #define LV_STATE_CHECKED   0x0001u
 #define LV_STATE_FOCUSED   0x0002u
+#define LV_STATE_FOCUS_KEY 0x0004u
+#define LV_STATE_EDITED    0x0008u
 #define LV_STATE_PRESSED   0x0020u
 #define LV_STATE_DISABLED  0x0080u
 #define LV_STATE_USER_1    0x1000u
@@ -336,6 +339,7 @@ typedef void (*lv_timer_cb_t)(lv_timer_t *t);
 #define LV_DEF_REFR_PERIOD 33
 lv_timer_t *lv_timer_create(lv_timer_cb_t cb, uint32_t period, void *user_data);
 void lv_timer_pause(lv_timer_t *t);
+void lv_timer_reset(lv_timer_t *t);
 void lv_timer_resume(lv_timer_t *t);
 void lv_obj_set_style_transform_pivot_x(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_obj_set_style_transform_pivot_y(lv_obj_t *o, int32_t v, lv_style_selector_t s);
@@ -628,6 +632,39 @@ void             lv_indev_set_read_cb(lv_indev_t *d, lv_indev_read_cb_t cb);
 lv_obj_t        *lv_indev_search_obj(lv_obj_t *o, lv_point_t *p);
 bool             lv_obj_is_visible(const lv_obj_t *o);
 
+/* @req HW-33 - keypad focus. The mock has no keypad, so no group is ever made and none of these runs. */
+typedef struct lv_group_t lv_group_t;
+typedef void (*lv_group_focus_cb_t)(lv_group_t *g);
+typedef struct { int unused; } lv_style_t;
+#define LV_KEY_NEXT  9
+#define LV_KEY_ENTER 10
+#define LV_ANIM_ON   1
+static inline lv_group_t *lv_group_create(void) { return NULL; }
+static inline void lv_group_set_focus_cb(lv_group_t *g, lv_group_focus_cb_t cb) { (void) g; (void) cb; }
+static inline lv_obj_t *lv_group_get_focused(const lv_group_t *g) { (void) g; return NULL; }
+static inline void lv_group_focus_next(lv_group_t *g) { (void) g; }
+static inline void lv_group_add_obj(lv_group_t *g, lv_obj_t *o) { (void) g; (void) o; }
+static inline void lv_group_focus_obj(lv_obj_t *o) { (void) o; }
+static inline uint32_t lv_group_get_obj_count(lv_group_t *g) { (void) g; return 0; }
+static inline lv_obj_t *lv_group_get_obj_by_index(lv_group_t *g, uint32_t i) { (void) g; (void) i; return NULL; }
+static inline void lv_group_remove_obj(lv_obj_t *o) { (void) o; }
+static inline void lv_indev_set_group(lv_indev_t *d, lv_group_t *g) { (void) d; (void) g; }
+typedef int lv_anim_enable_t;
+static inline void lv_obj_scroll_to_view_recursive(lv_obj_t *o, int anim) { (void) o; (void) anim; }
+static inline void lv_obj_scroll_by_bounded(lv_obj_t *o, int32_t dx, int32_t dy, lv_anim_enable_t a) { (void) o; (void) dx; (void) dy; (void) a; }
+static inline int32_t lv_obj_get_scroll_top(lv_obj_t *o) { (void) o; return 0; }
+static inline lv_group_t *lv_obj_get_group(const lv_obj_t *o) { (void) o; return NULL; }
+static inline int32_t lv_slider_get_min_value(const lv_obj_t *o) { (void) o; return 0; }
+static inline int32_t lv_slider_get_max_value(const lv_obj_t *o) { (void) o; return 0; }
+static inline void lv_obj_send_event(lv_obj_t *o, int code, void *p) { (void) o; (void) code; (void) p; }
+static inline void lv_style_init(lv_style_t *s) { (void) s; }
+void lv_obj_report_style_change(lv_style_t *style);
+static inline void lv_style_set_outline_width(lv_style_t *s, int32_t v) { (void) s; (void) v; }
+static inline void lv_style_set_outline_pad(lv_style_t *s, int32_t v) { (void) s; (void) v; }
+static inline void lv_style_set_outline_opa(lv_style_t *s, uint8_t v) { (void) s; (void) v; }
+static inline void lv_style_set_outline_color(lv_style_t *s, lv_color_t c) { (void) s; (void) c; }
+static inline void lv_obj_add_style(lv_obj_t *o, lv_style_t *s, uint32_t sel) { (void) o; (void) s; (void) sel; }
+
 /* A flow dot is one filled circle - the three fields lumilang.c sets. */
 #define LV_RADIUS_CIRCLE 0x7FFF
 /* A `shapes` box sets the border and gradient too (UI-59). */
@@ -687,6 +724,7 @@ void lv_display_send_event(lv_display_t *d, lv_event_code_t code, void *param);
 #define lv_display_is_invalidation_enabled(d) ((void) (d), true)
 #define lv_display_enable_invalidation(d, on) ((void) (d), (void) (on))
 lv_display_t *lv_display_get_default(void);
+lv_timer_t *lv_display_get_refr_timer(lv_display_t *d);
 void lv_display_add_event_cb(lv_display_t *d, lv_event_cb_t cb, lv_event_code_t filter, void *user_data);
 uint32_t lv_display_remove_event_cb_with_user_data(lv_display_t *d, lv_event_cb_t cb, void *user_data);
 void lv_mock_refr(void);

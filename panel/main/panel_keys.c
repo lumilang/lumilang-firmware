@@ -1,0 +1,128 @@
+/* @req HW-33 @req UI-100
+ *
+ * The port's keypad: a board's keys, sampled on every keypad read. Which scheme they make and what a
+ * short or a hold of each means is keyscheme.c's; what a sample is, gesture.c's (gkey_feed); focus, lumilang's.
+ */
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "esp_log.h"
+#include "lvgl.h"
+
+#include "board.h"
+#include "lumilang.h"
+#include "gesture.h"
+#include "keyscheme.h"
+#include "navbar.h"
+#include "panel.h"
+#include "panel_gesture.h"
+
+#if defined(ESP_PLATFORM) && !PANEL_SIM
+#include "driver/gpio.h"
+#endif
+
+static const char *TAG = "keys";
+
+static struct {
+    int n;
+    int gpio[KS_MAX_KEYS];
+    gkey_t key[KS_MAX_KEYS];
+    bool eaten[KS_MAX_KEYS];   /* this press woke the panel, so it does nothing */
+    ks_t scheme;
+    uint32_t sent;             /* the key reported pressed on the last read, released on this one */
+} s_k;
+
+/* Whether a key of this scheme can say back: otherwise the group's leave stop is the way out. */
+static bool has_back(void)
+{
+    for (int i = 0; i < s_k.n; i++) {
+        if (ks_role(s_k.scheme.scheme, i, GKEY_SHORT) == KR_BACK || ks_role(s_k.scheme.scheme, i, GKEY_LONG) == KR_BACK) return true;
+    }
+    return false;
+}
+
+/* The LVGL key a sample becomes, or 0 when it is handled here or is nothing. */
+static uint32_t act(int k, gkey_event_t e)
+{
+    if (e == GKEY_DOWN) s_k.eaten[k] = !panel_idle_key();
+    if (e == GKEY_DOWN || e == GKEY_SHORT || e == GKEY_LONG) lumilang_focus_hold(e == GKEY_DOWN);
+    ks_role_t r = ks_feed(&s_k.scheme, k, e, s_k.key[k].held);
+    if (r == KR_NONE || s_k.eaten[k]) return 0;
+    if (r == KR_BACK && lumilang_focus_back()) return 0;
+    if (r == KR_BACK || r == KR_HOME) {
+        panel_gesture_verb(r == KR_BACK ? NAVBAR_V_BACK : NAVBAR_V_HOME);
+        return 0;
+    }
+    return lumilang_focus_key(r);
+}
+
+static void read_cb(lv_indev_t *in, lv_indev_data_t *d)
+{
+    (void) in;
+    uint32_t now = lv_tick_get(), send = 0;
+    for (int k = 0; k < s_k.n; k++) {
+        uint32_t key = act(k, gkey_feed(&s_k.key[k], board_key_held(s_k.gpio[k]), now));
+        if (key && (send || s_k.sent)) {
+            ESP_LOGW(TAG, "key %d dropped: another is still being delivered", k);
+        } else if (key) {
+            send = key;
+        }
+    }
+    d->key = s_k.sent ? s_k.sent : send;
+    d->state = !s_k.sent && send ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    s_k.sent = s_k.sent ? 0 : send;
+}
+
+bool panel_keys_navigate(void)
+{
+    return s_k.scheme.scheme != KS_NONE && s_k.scheme.scheme != KS_SYSTEM;
+}
+
+esp_err_t panel_keys_start(const panel_config_t *c)
+{
+    s_k.n = 0;
+    while (s_k.n < KS_MAX_KEYS && c->keys[s_k.n] >= 0) s_k.n++;
+    ks_init(&s_k.scheme, s_k.n, c->touch_sda >= 0);
+    if (s_k.scheme.scheme == KS_NONE) {
+        if (s_k.n) ESP_LOGW(TAG, "%d keys make no scheme; no keys", s_k.n);
+        return ESP_OK;
+    }
+    for (int k = 0; k < s_k.n; k++) {
+        s_k.gpio[k] = c->keys[k];
+        esp_err_t err = board_key_init(s_k.gpio[k]);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "GPIO %d is not a key here (%s); no keys", s_k.gpio[k], esp_err_to_name(err));
+            s_k.scheme.scheme = KS_NONE;
+            return err;
+        }
+        gkey_init(&s_k.key[k], lv_tick_get());
+    }
+    lv_indev_t *in = lv_indev_create();
+    if (in) lv_indev_set_type(in, LV_INDEV_TYPE_KEYPAD);   /* before the group: LVGL keeps one only on a keypad */
+    /* A touch board's one key is back and home: no group, so no ring and no focus. */
+    if (!in || (s_k.scheme.scheme != KS_SYSTEM && !lumilang_focus_start(in, !panel_display_is_epd(), has_back()))) {
+        if (in) lv_indev_delete(in);
+        ESP_LOGE(TAG, "no memory for the keypad; no keys");
+        s_k.scheme.scheme = KS_NONE;
+        return ESP_ERR_NO_MEM;
+    }
+    lumilang_focus_ring_idles(c->touch_sda >= 0 && !panel_display_is_epd());
+    lv_indev_set_read_cb(in, read_cb);
+    ESP_LOGI(TAG, "%d keys, scheme %d, first on GPIO %d", s_k.n, (int) s_k.scheme.scheme, s_k.gpio[0]);
+    return ESP_OK;
+}
+
+#if defined(ESP_PLATFORM) && !PANEL_SIM
+/* board.h's key seam on a real board; board_qemu.c and the host tier answer it themselves. */
+esp_err_t board_key_init(int gpio)
+{
+    gpio_config_t io = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT,
+                        .pull_up_en = GPIO_PULLUP_ENABLE};
+    return gpio_config(&io);
+}
+
+bool board_key_held(int gpio)
+{
+    return gpio_get_level(gpio) == 0;
+}
+#endif

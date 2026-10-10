@@ -618,7 +618,8 @@ def test_the_picker_preselects_what_the_firmware_parses():
           "setup " + (mksite.board_setup(b, unverified_ok=True) or "") == want, want)
     check("the owner page does not offer it while unverified", mksite.board_setup(b) is None)
     g = mksite.read_board(ROOT / "boards" / "esp32-2424s012.yml")
-    want = "".join(re.findall(r'"([^"]*)"', door[door.index("2424s012 ctrl") - 20:door.index("shape=round") + 13]))
+    at = door.index('LINE = "setup id=esp32-2424s012')
+    want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
     check("the 2424S012's line is the one the door's test stores (HW-32)",
           "setup " + (mksite.board_setup(g, unverified_ok=True) or "") == want, want)
     with tempfile.TemporaryDirectory() as t:

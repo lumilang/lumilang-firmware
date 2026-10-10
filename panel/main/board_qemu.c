@@ -210,6 +210,19 @@ esp_err_t board_touch_init(lv_indev_t **out_indev)
     return ESP_OK;
 }
 
+/* @req HW-33. The bench has no keys: panel_keys.c starts none here (no setup line reaches PANEL_SIM). */
+esp_err_t board_key_init(int gpio)
+{
+    (void) gpio;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+bool board_key_held(int gpio)
+{
+    (void) gpio;
+    return false;
+}
+
 /* @req UI-18
  *
  * The emulated panel is a fixed virtual framebuffer over esp_lcd_qemu_rgb -

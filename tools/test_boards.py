@@ -456,6 +456,26 @@ def check_holds_and_nvs():
           f"boardnvs: nm-epd-420 should carry SSD1683, SPI and BUSY in s7, got {nvs}")
 
 
+def check_key_nvs():
+    """The NVS rows a board's keys become, k0..k5 in role order. @req HW-42"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardnvs
+    nvs = {k: v for k, _, v in boardnvs.rows(yaml.safe_load((ROOT / "boards" / "nm-epd-420.yml").read_text()))}
+    check([nvs[f"k{i}"] for i in range(6)] == [45, 0, -1, -1, -1, -1],   # @req HW-42
+          f"boardnvs: nm-epd-420 should carry USER 45 and BOOT 0 as k0, k1, got {nvs}")
+    trmnl = yaml.safe_load((ROOT / "boards" / "trmnl-og-75.yml").read_text())
+    tn = {k: v for k, _, v in boardnvs.rows(trmnl)}
+    check([tn[f"k{i}"] for i in range(6)] == [2, 3, 5, -1, -1, -1],   # @req HW-42: sch K2, K3, K4; the XIAO's BOOT is not declared
+          f"boardnvs: trmnl-og-75 should carry K2, K3, K4 (GPIO 2, 3, 5) as k0..k2, got {tn}")
+
+
+def check_board_declarations():
+    check_holds_and_nvs()
+    check_keys()
+    check_keys_line()
+
+    check_key_nvs()
+
 SENSOR_DRIVERS = {"aht20"}
 SENSOR_MEASURES = {"temperature_c", "humidity_pct"}
 
@@ -598,6 +618,66 @@ def check_touch_scanned():
                   f"probe_main.c's I2C_CANDIDATES, so the probe never looks there")
 
 
+# HW-42: a board's keys carry roles, from a table the panel's key schemes follow (lumilang/SPEC.md 12 Keys).
+KEY_ROLE_SETS = [("scan",), ("step", "act"), ("prev", "next", "act"), ("prev", "next", "act", "back"),
+                 ("up", "down", "left", "right", "act"), ("up", "down", "left", "right", "act", "back"),
+                 ("system",)]
+ENCODER_ROLE_SETS = [("act",), ("act", "back")]
+# What each board says today, so a role change is a visible edit (the GPIOs stay in the board files).
+KEY_BOARDS = {"nm-epd-420": [("button_user", "step"), ("button_boot", "act")],
+              "trmnl-og-75": [("button_1", "prev"), ("button_2", "next"), ("button_3", "act")],
+              "m5dial": [("button", "act")],
+              "esp32-2424s012": [("button_boot", "system")]}
+
+
+def _check_key_pins(bid, buses, keys, roles):
+    pins = [k.get("pin") for k in keys]
+    check(len(set(pins)) == len(pins), f"{bid}: a key pin is listed twice: {pins}")
+    for k in keys:
+        g = buses.get(k.get("pin"))
+        check(type(g) is int and 0 <= g <= 48,
+              f"{bid}: key pin {k.get('pin')!r} is not a native GPIO 0-48 in buses ({g!r})")
+    enc = buses.get("encoder")
+    if enc:
+        check(isinstance(enc, dict) and type(enc.get("a")) is int and type(enc.get("b")) is int,
+              f"{bid}: buses.encoder needs integer a and b")
+        check(roles in ENCODER_ROLE_SETS, f"{bid}: roles {roles} beside an encoder must be act, or act and back")
+    else:
+        check(roles in KEY_ROLE_SETS, f"{bid}: roles {roles} are not one of {KEY_ROLE_SETS}")
+
+
+def check_keys():
+    for b in live_boards():
+        bid, keys = b["id"], b.get("keys") or []
+        if bid in KEY_BOARDS:
+            check([(k.get("pin"), k.get("role")) for k in keys] == KEY_BOARDS[bid],
+                  f"{bid}: keys are {keys}, expected {KEY_BOARDS[bid]}")
+        else:
+            check(not keys, f"{bid}: declares keys {keys}, which no source documents here")
+        roles = tuple(k.get("role") for k in keys)
+        if keys:
+            _check_key_pins(bid, b.get("buses") or {}, keys, roles)
+        if roles == ("scan",):
+            check(not b.get("touch"), f"{bid}: `scan` is for a board without touch")
+        if roles == ("system",):
+            check(bool(b.get("touch")), f"{bid}: `system` is for a board with touch")
+
+
+def check_keys_line():
+    """@req HW-42: the page's small reader and boardgen read `keys:` alike, and the line carries them in role order."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardgen
+    import mksite
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        b = yaml.safe_load(path.read_text()) or {}
+        if not b.get("id"):
+            continue
+        gpios = boardgen.key_gpios(b)
+        want = [f"keys={','.join(map(str, gpios))}"] if gpios else []
+        check(mksite.keys_field(mksite.read_board(path)) == want, f"{path.name}: the setup line's keys are {want} in boardgen, not on the page")
+    check(boardgen.key_gpios(yaml.safe_load((ROOT / "boards" / "nm-epd-420.yml").read_text())) == [45, 0], "nm-epd-420: keys are USER 45, BOOT 0")
+
+
 # An answer key (tools/boardgen.py) is driven by the panel and hidden from the probe: no
 # row the probe scores against names it, and the backtest's table does.
 def check_answer_keys(text, rows):
@@ -641,7 +721,7 @@ def main():
                        capture_output=True, text=True)
     check(r.returncode == 0, "a generated board header is stale - run tools/boardgen.py")
 
-    check_holds_and_nvs()
+    check_board_declarations()
     rows = candidates(text)
     check(len(rows) > 50, f"expected a corpus, found {len(rows)} candidates")
 

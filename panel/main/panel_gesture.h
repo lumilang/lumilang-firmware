@@ -110,3 +110,6 @@ bool panel_updating(void);
 /* ms since a person last touched the panel; 0 while the settings sheet is up
  * or handed the screen on. plug_set_quiet()'s answer. @req PLG-94 */
 uint32_t panel_quiet_ms(void);
+
+/* A board key went down: wakes the panel like a touch; false when it was off, so the key does nothing. @req HW-33 */
+bool panel_idle_key(void);

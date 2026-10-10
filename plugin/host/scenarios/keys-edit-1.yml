@@ -1,0 +1,97 @@
+# One key on a screen with a slider: short steps up and wraps at the top, hold commits.
+#
+# the focus rules the keys walk:
+# @req UI-100
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/keys-edit-1.yml --out /tmp/keys-edit-1
+
+scenario: keys-edit-1
+title: One key edits a slider: steps up, wraps past the top, a hold commits once
+
+panel:
+  size: 400x300
+  shape: rect
+  nav: buttons
+  keys: {scan: 45}
+  touch: false
+  dpi: 119
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: keys
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+# `hit` on a key step is the node focused after it; `text` of a slider is its value.
+steps:
+  - name: show
+    do: doc
+    doc: plugin/host/scenarios/keys-lab.lumi.json
+    state: {vol: 90, on: 0, sheet_open: 0}
+  - name: next-b
+    do: key
+    target: scan
+    expect:
+      hit: kl_b
+  - name: next-more
+    do: key
+    target: scan
+    expect:
+      hit: kl_more
+  - name: next-slider
+    do: key
+    target: scan
+    expect:
+      hit: kl_vol
+  - name: edit
+    do: key
+    target: scan
+    hold_ms: 700
+    expect:
+      hit: kl_vol
+      dispatched: []
+  - name: up
+    do: key
+    target: scan
+    expect:
+      text: {kl_vol: "95"}
+  - name: top
+    do: key
+    target: scan
+    expect:
+      text: {kl_vol: "100"}
+  - name: wraps
+    do: key
+    target: scan
+    expect:
+      hit: kl_vol
+      text: {kl_vol: "0"}
+  - name: up-again
+    do: key
+    target: scan
+    expect:
+      text: {kl_vol: "5"}
+  - name: commit
+    do: key
+    target: scan
+    hold_ms: 700
+    expect:
+      hit: kl_vol
+      text: {kl_vol: "5"}
+      dispatched: [lab.vol]
+  - name: moves-on
+    do: key
+    target: scan
+    expect:
+      hit: kl_tog

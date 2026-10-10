@@ -1,0 +1,118 @@
+{
+ "lumilang": 1,
+ "id": "keys_lab",
+ "root": {
+  "type": "col",
+  "gap": "1.5mm",
+  "padding": "2mm",
+  "children": [
+   {
+    "type": "row",
+    "gap": "2mm",
+    "children": [
+     {
+      "type": "button",
+      "id": "kl_a",
+      "text": "A",
+      "on": {
+       "tap": {
+        "emit": "lab.a"
+       }
+      }
+     },
+     {
+      "type": "button",
+      "id": "kl_b",
+      "text": "B",
+      "on": {
+       "tap": {
+        "emit": "lab.b"
+       }
+      }
+     },
+     {
+      "type": "button",
+      "id": "kl_more",
+      "text": "More",
+      "on": {
+       "tap": {
+        "set": {
+         "sheet_open": 1
+        },
+        "emit": "lab.more"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "type": "slider",
+    "id": "kl_vol",
+    "width": "fill",
+    "value": {
+     "$": "vol",
+     "min": 0,
+     "max": 100
+    },
+    "on": {
+     "change": {
+      "emit": "lab.vol"
+     }
+    }
+   },
+   {
+    "type": "toggle",
+    "id": "kl_tog",
+    "value": {
+     "$": "on"
+    },
+    "on": {
+     "change": {
+      "emit": "lab.tog"
+     }
+    }
+   }
+  ]
+ },
+ "layers": [
+  {
+   "id": "kl_sheet",
+   "anchor": "bottom",
+   "dismiss": "button",
+   "hidden": {
+    "$": "sheet_open",
+    "eq": 0
+   },
+   "root": {
+    "type": "col",
+    "gap": "2mm",
+    "padding": "3mm",
+    "children": [
+     {
+      "type": "button",
+      "id": "kl_x",
+      "text": "X",
+      "on": {
+       "tap": {
+        "emit": "lab.x"
+       }
+      }
+     },
+     {
+      "type": "button",
+      "id": "kl_close",
+      "text": "Close",
+      "on": {
+       "tap": {
+        "set": {
+         "sheet_open": 0
+        },
+        "emit": "lab.close"
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

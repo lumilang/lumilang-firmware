@@ -161,6 +161,39 @@ static lv_obj_t *pressed_obj(lv_obj_t *o)
  * takes the press, lumilang.c turns the click into the document's verb, and
  * main.c routes it. Returns 0, or non-zero if the named node is not on screen.
  */
+/* @req HW-33 @req UI-100. The key of role `which` held `hold` ms, then `after` ms of frames; `hit` is the node focused after. */
+static int deliver_key(cJSON *run, const char *which, int32_t hold, int32_t after, char *hit, size_t hitn)
+{
+    int slot = 0, gpio = -1;
+    cJSON *role = NULL;
+    cJSON_ArrayForEach(role, cJSON_GetObjectItem(run, "key_roles")) {
+        if (cJSON_IsString(role) && !strcmp(role->valuestring, which)) {
+            cJSON *g = cJSON_GetArrayItem(cJSON_GetObjectItem(run, "keys"), slot);
+            gpio = g ? g->valueint : -1;
+            break;
+        }
+        slot++;
+    }
+    if (gpio < 0) {
+        fprintf(stderr, "scenario: a step presses the %s key, and this panel has none - "
+                        "give the scenario `panel: keys: {role: gpio, ...}`.\n", which);
+        return 3;
+    }
+    host_board_key(gpio, true);
+    pump_ms(hold);
+    host_board_key(gpio, false);
+    pump_ms(after);
+    lv_obj_t *f = NULL;
+    for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) {
+        if (lv_indev_get_type(in) == LV_INDEV_TYPE_KEYPAD && lv_indev_get_group(in)) {
+            f = lv_group_get_focused(lv_indev_get_group(in));
+        }
+    }
+    const char *n = f ? lv_obj_get_user_data(f) : NULL;
+    snprintf(hit, hitn, "%s", n ? n : "");
+    return 0;
+}
+
 static int deliver_tap(const char *id, int32_t hold, int32_t gap,
                        char *hit, size_t hitn, char *verb, size_t verbn,
                        int32_t *out_x, int32_t *out_y)
@@ -512,6 +545,38 @@ static bool flag(cJSON *o, const char *k, bool dflt)
     return cJSON_IsBool(v) ? cJSON_IsTrue(v) : dflt;
 }
 
+/* What the run says survived a restart: NVS rows, the OTA slot state, and the board's keys and touch bus
+ * as the setup line would store them (HW-33, HW-42). */
+static void restore_run(cJSON *run, int32_t w, int32_t h)
+{
+    cJSON *ota = cJSON_GetObjectItem(run, "ota");
+    if (ota && flag(ota, "probation", false)) {
+        fake_ota_set_state(1 /* ESP_OTA_IMG_PENDING_VERIFY */);
+    }
+    cJSON *row = NULL, *keys = cJSON_GetObjectItem(run, "keys");
+    cJSON_ArrayForEach(row, cJSON_GetObjectItem(run, "nvs")) {
+        if (cJSON_GetArraySize(row) == 3) {
+            fake_nvs_put_str(cJSON_GetArrayItem(row, 0)->valuestring,
+                             cJSON_GetArrayItem(row, 1)->valuestring,
+                             cJSON_GetArrayItem(row, 2)->valuestring);
+        }
+    }
+    for (int i = 0; i < cJSON_GetArraySize(keys) && i < 6; i++) {
+        char k[4];
+        snprintf(k, sizeof(k), "k%d", i);
+        fake_nvs_put_i32("panelcfg", k, cJSON_GetArrayItem(keys, i)->valueint);
+    }
+    if (!flag(run, "touch", true)) {   /* host_os_store_board gives every panel a touch bus */
+        fake_nvs_put_i32("panelcfg", "tsda", -1);
+        fake_nvs_put_i32("panelcfg", "tscl", -1);
+    }
+    int32_t dpi = num(run, "dpi", 0);   /* the glass's size in whole mm, as boards/*.yml states it */
+    if (dpi > 0) {
+        fake_nvs_put_i32("panelcfg", "wmm", (w * 254 + dpi * 5) / (dpi * 10));
+        fake_nvs_put_i32("panelcfg", "hmm", (h * 254 + dpi * 5) / (dpi * 10));
+    }
+}
+
 static char *slurp(const char *path)
 {
     FILE *f = fopen(path, "rb");
@@ -694,21 +759,8 @@ int main(int argc, char **argv)
      * whole of what NVS is for - so an image that boots following a channel is
      * an image whose previous image wrote that channel, carried here as the
      * string it wrote and not as a fact this scenario asserts twice. */
-    cJSON *nvs = cJSON_GetObjectItem(run, "nvs"), *row = NULL;
-    cJSON_ArrayForEach(row, nvs) {
-        if (cJSON_GetArraySize(row) == 3) {
-            fake_nvs_put_str(cJSON_GetArrayItem(row, 0)->valuestring,
-                             cJSON_GetArrayItem(row, 1)->valuestring,
-                             cJSON_GetArrayItem(row, 2)->valuestring);
-        }
-    }
+    restore_run(run, w, h);
 
-    cJSON *ota = cJSON_GetObjectItem(run, "ota");
-    if (ota) {
-        if (flag(ota, "probation", false)) {
-            fake_ota_set_state(1 /* ESP_OTA_IMG_PENDING_VERIFY */);
-        }
-    }
 
     /* The catalogue, as the panel's own store capability would fetch it. The
      * rows carry ids and titles and no URLs: plugin_manager.c builds a
@@ -788,8 +840,7 @@ int main(int argc, char **argv)
             }
             pump_ms(after);
         } else if (!strcmp(action, "tap")) {
-            lv_obj_t *t = target[0] ? find_target(target) : NULL;
-            if (target[0] && !t) {
+            if (target[0] && !find_target(target)) {
                 fprintf(stderr, "scenario: step %d (%s) taps '%s', which is not "
                                 "on this screen. The tree dump of the step "
                                 "before it says what is.\n",
@@ -797,7 +848,6 @@ int main(int argc, char **argv)
                 rc = 3;
                 break;
             }
-            (void) t;
             deliver_tap(target, hold, after, hit_name, sizeof(hit_name),
                         verb_name, sizeof(verb_name), &x, &y);
             snprintf(target_seen, sizeof(target_seen), "%s", target);
@@ -830,6 +880,17 @@ int main(int argc, char **argv)
             if ((rc = step_console(index, name, str(st, "line", ""), after))) {
                 break;
             }
+        } else if (!strcmp(action, "key")) {
+            if ((rc = deliver_key(run, target, hold, after, hit_name, sizeof(hit_name)))) break;
+        } else if (!strcmp(action, "doc")) {
+            /* A document on the screen as the OS would show an app's, for what no shipped set carries (a slider, a layer). */
+            lumilang_report_t rep;
+            if (lumilang_render(str(st, "doc", ""), str(st, "state", "{}"), &rep) != ESP_OK) {
+                fprintf(stderr, "scenario: step %d: the document was refused\n", (int) index);
+                rc = 2;
+                break;
+            }
+            pump_ms(after);
         } else if (!strcmp(action, "wait")) {
             pump_ms(num(st, "ms", 1000));
         } else if (!strcmp(action, "shot")) {
