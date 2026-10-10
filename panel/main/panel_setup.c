@@ -4,8 +4,9 @@
  * The serial door: one command per console line, one JSON line back. It takes
  * a board's configuration (`setup`, addressed by MAC so another board refuses
  * the pin map, optionally with Wi-Fi), Wi-Fi (`wifi`) and a plugin's keep
- * (`keep`, the broker). The probe image wipes NVS, so the browser holds the
- * configuration and resends it here. key=value text, not JSON: a truncated line must not parse short.
+ * (`keep`, the broker). The probe writes NVS itself; the browser also holds the
+ * configuration and resends it here when NVS was erased. key=value text, not JSON:
+ * a truncated line must not parse short.
  */
 #include <stdarg.h>
 #include <stddef.h>
@@ -136,7 +137,7 @@ void panel_setup_announce(const panel_config_t *cfg)
     emit("{\"t\":\"panel\",\"mac\":\"%s\",\"chip\":\"%s\",\"version\":\"%s\","
          "\"cfg\":\"%s\",\"id\":\"%s\",\"panel\":\"%dx%d\",\"wifi\":%s}",
          mac, model, app ? app->version : "unknown",
-         cfg->from_nvs ? "stored" : "fallback", printable(cfg->id),
+         cfg->from_nvs ? "stored" : cfg->id[0] ? "fallback" : "none", printable(cfg->id),
          cfg->width, cfg->height, panel_wifi_have_creds() ? "true" : "false");
 }
 
@@ -278,8 +279,10 @@ static const setup_field_t FIELDS[] = {
     FLD("dmm", F_INT, diagonal_mm, 1), FLD("shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
     FLD("rgb", F_RGB, rgb, 8),           /* pclk_hz,hpw,hbp,hfp,vpw,vbp,vfp,flags */
     FLD("rgbrst", F_BOOL, rgb.restart_vsync, 1), FLD("bb", F_INT, rgb.bb_lines, 1),   /* @req HW-31: RGB DMA guards */
+    FLD("gap", F_LIST, gap_x, 2),        /* @req HW-4: gap_x, gap_y are adjacent; absent is 0 */
     FLD("ispi", F_LIST, init_spi, 3),    /* @req HW-31: cs,sck,sda of the 3-wire init bus */
 };
+_Static_assert(offsetof(panel_config_t, gap_y) == offsetof(panel_config_t, gap_x) + sizeof(int), "gap= writes gap_x, gap_y as a pair");
 #define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))
 
 static const setup_field_t *field_named(const char *key)
@@ -306,6 +309,7 @@ static void setup_defaults(panel_config_t *c)
             }
         }
     }
+    c->gap_x = c->gap_y = 0;
 }
 
 static bool rgb_of(char *v, panel_rgb_timing_t *t)
@@ -1009,17 +1013,9 @@ void panel_setup_start(bool have_config)
 #endif
 }
 
-/* Waits, but not forever, and says which it is doing.
- *
- * A board with no stored configuration must not quietly start driving the
- * compiled-in one: that pin map is correct for exactly one board, and on any
- * other it is sixteen pins driven on a guess. So the boot stops here and asks.
- *
- * It stops for a bounded time rather than indefinitely, because the same
- * firmware runs on a panel on a wall whose store was erased by a bad update.
- * That panel has nobody to answer and is better off showing the fallback and
- * saying so than showing nothing at all.
- */
+/* @req HW-1. Waits for a setup line: for ever (seconds <= 0) on a board with
+ * nothing compiled in, which drives no pin meanwhile, or `seconds` before a
+ * build's one compiled-in board (the P4) starts. */
 bool panel_setup_wait(int seconds)
 {
     if (s_have_config || !s_arrived) {
@@ -1029,19 +1025,14 @@ bool panel_setup_wait(int seconds)
     panel_setup_mac(mac, sizeof(mac));
     emit("{\"t\":\"needcfg\",\"mac\":\"%s\",\"wait_s\":%d,\"note\":\"this board "
          "has no stored configuration. Send one with 'setup ...' and it will "
-         "restart into it. After the wait it starts the compiled-in board "
-         "description instead, which is correct for exactly one board and is a "
-         "guess on any other.\"}", mac, seconds);
-    ESP_LOGW(TAG, "no stored configuration - waiting %d s for one on the "
-                  "console before falling back to the compiled-in board",
-             seconds);
-
-    if (xSemaphoreTake(s_arrived, pdMS_TO_TICKS(seconds * 1000)) == pdTRUE) {
+         "restart into it.%s\"}", mac, seconds > 0 ? seconds : -1,
+         seconds > 0 ? " After the wait it starts the compiled-in board." :
+                       " Until then no panel pin is driven.");
+    TickType_t wait = seconds > 0 ? pdMS_TO_TICKS(seconds * 1000) : portMAX_DELAY;
+    if (xSemaphoreTake(s_arrived, wait) == pdTRUE) {
         return true;    /* cmd_setup is restarting; this return is academic */
     }
     emit("{\"t\":\"needcfg\",\"mac\":\"%s\",\"timeout\":true,\"note\":\"nothing "
-         "arrived. Starting the compiled-in board description - if this is not "
-         "that board, what appears on the glass means nothing.\"}", mac);
-    ESP_LOGW(TAG, "nothing arrived - starting the compiled-in board");
+         "arrived. Starting the compiled-in board.\"}", mac);
     return false;
 }

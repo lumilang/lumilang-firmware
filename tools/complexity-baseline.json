@@ -194,15 +194,15 @@
   ],
   "panel/main/main.c::app_main": [
    12,
-   185
+   167
   ],
   "panel/main/main.c::lvgl_task": [
    19,
    198
   ],
   "panel/main/panel_display.c::panel_display_start": [
-   22,
-   164
+   16,
+   142
   ],
   "panel/main/panel_gesture.c::handle_show": [
    16,
@@ -317,7 +317,7 @@
    190
   ],
   "plugin/plugc.py::build": [
-   14,
+   13,
    146
   ],
   "plugin/plugc.py::cmd_closure": [
@@ -437,8 +437,8 @@
    53
   ],
   "probe/main/console.c::console_ask": [
-   23,
-   109
+   22,
+   107
   ],
   "probe/main/console.c::probe_console_dispatch": [
    55,
@@ -466,7 +466,7 @@
   ],
   "probe/main/discover_rgb.inc::try_rgb": [
    64,
-   518
+   515
   ],
   "probe/main/display.c::ask_what_colour": [
    21,
@@ -493,8 +493,8 @@
    86
   ],
   "probe/main/flow.c::probe_flow_run": [
-   27,
-   165
+   21,
+   156
   ],
   "probe/main/logic.c::pl_map_drivable": [
    18,
@@ -546,7 +546,7 @@
   ],
   "probe/main/refine.c::probe_refine": [
    33,
-   174
+   155
   ],
   "probe/main/refine.c::probe_rescue_white": [
    34,
@@ -586,7 +586,7 @@
   ],
   "tools/boardgen.py::main": [
    120,
-   406
+   405
   ],
   "tools/lumilanggen.py::atoms": [
    19,
@@ -733,6 +733,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 12941,
+ "measured": 13490,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

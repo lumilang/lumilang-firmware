@@ -902,8 +902,8 @@ static void dispatch_verb_orient(bool *refresh_app)
 {
     /* Asked of the live panel, not of storage. panel_config_load() would
      * answer this question wrongly and quietly on a board whose NVS read
-     * fails: it fills in the compiled-in fallback board's triple and
-     * returns an error, so a tap would turn a quarter from an orientation
+     * fails: it fills in an empty or compiled-in triple and returns an
+     * error, so a tap would turn a quarter from an orientation
      * this panel is not in, and then persist it. panel_orient_current()
      * either knows or says it does not. */
     bool sx, mx, my;

@@ -661,6 +661,26 @@ static void bench_density(void)
 }
 #endif
 
+#if !PANEL_SIM
+/* @req HW-1. Nothing stored: wait for a setup line - for ever, driving
+ * nothing, with no board compiled in; 30 s before the P4's one board starts,
+ * for a panel on a wall whose store was erased. False when not set up. */
+static bool wait_for_setup(panel_config_t *cfg)
+{
+    if (panel_setup_wait(cfg->id[0] ? 30 : 0)) {
+        /* A stored configuration restarts the board; this is academic. */
+        panel_config_load(cfg);
+        panel_config_report(cfg);
+    }
+    if (!cfg->id[0]) {
+        ESP_LOGW(TAG, "not set up - no panel is driven; the console still "
+                      "takes a setup line");
+        return false;
+    }
+    return true;
+}
+#endif
+
 void app_main(void)
 {
     /* Before anything else allocates, in a build that asked for it. Compiles
@@ -699,31 +719,13 @@ void app_main(void)
     panel_config_report(&cfg);
 
     /* The console comes up before the panel does, and says who this board is
-     * before anything is driven. That ordering is the point: the flashing page
-     * has just written this image over the probe - erasing, in the process,
-     * whatever the probe stored - and is holding the configuration it measured.
-     * It needs to know which board answered before it sends a pin map to it.
-     * @req WEB-3 */
+     * before anything is driven: a page holding a configuration has to know
+     * which board answered before it sends a pin map to it. @req WEB-3 */
     panel_setup_start(got == ESP_OK);
     panel_setup_announce(&cfg);
 
-    if (got != ESP_OK) {
-        ESP_LOGW(TAG, "running on a compiled-in board description, not what "
-                      "this hardware reports. Flash the probe, run it once, "
-                      "then flash this again.");
-        /* And wait, briefly, before doing it. A configuration is on its way
-         * from the page in the ordinary case, and starting the compiled-in pin
-         * map first means driving sixteen pins on a guess about hardware
-         * nobody has identified - which is the one thing the probe refuses to
-         * do without asking. If nothing arrives, the fallback still runs: a
-         * panel on a wall whose store was erased has nobody to answer, and is
-         * better off showing something and saying so. */
-        if (panel_setup_wait(30)) {
-            /* A stored configuration restarts the board, so reaching here
-             * means the wait ended some other way. */
-            panel_config_load(&cfg);
-            panel_config_report(&cfg);
-        }
+    if (got != ESP_OK && !wait_for_setup(&cfg)) {
+        return;
     }
 
     if (panel_display_start(&cfg) != ESP_OK) {

@@ -586,24 +586,13 @@ def test_the_owner_install_keeps_nvs_and_names_one_chip():
               nvs_of(after) == nvs_of(board_in_the_field()))
 
 
-def test_the_board_file_setup_line_is_the_fallback():
-    """board_setup(dlc35010r) states the same wiring panel_config.c falls back to."""
-    board = mksite.read_board(ROOT / "boards" / "dlc35010r.yml")
-    f = dict(kv.split("=", 1) for kv in mksite.board_setup(board).split())
+def test_no_board_is_compiled_in_outside_the_p4():
+    """HW-1: an unconfigured non-P4 panel is no board, not dlc35010r."""
     c = (ROOT / "panel" / "main" / "panel_config.c").read_text()
-    fb = c[c.index('"dlc35010r"'):c.index("static esp_err_t get_i32")]   # the non-P4 fallback
-    sig = ["-1"] * 7
-    for i, v in re.findall(r"c->sig\[(\d)\] = (-?\d+);", fb):
-        sig[int(i)] = v
-    data = re.search(r"d\[16\] = \{([^}]*)\}", fb).group(1)
-    check("sig is the fallback's, slot for slot", f["sig"] == ",".join(sig),
-          f"{f['sig']} vs {','.join(sig)}")
-    check("data is the fallback's", f["data"] == re.sub(r"\s+", "", data))
-    for key, field in (("swap_xy", "swap_xy"), ("mirror_y", "mirror_y"), ("bgr", "bgr")):
-        check(f"{key} matches", f[key] == ("1" if f"c->{field} = true" in fb else "0"))
-    check("touch pins match", (f["tsda"], f["tscl"]) ==
-          tuple(re.search(r"touch_sda = (\d+);\s*c->touch_scl = (\d+);", fb).groups()))
-    check("the physics match", f["dmm"] == re.search(r"diagonal_mm = (\d+);", fb).group(1))
+    other = c[c.index("#else\n"):c.index("static esp_err_t get_i32")]
+    check("the non-P4 fallback names no board", "c->id" not in other)
+    check("only the P4's board is offered as compiled in", mksite.builtin_ids() == {"waveshare-p4-7b"},
+          str(mksite.builtin_ids()))
 
 
 def test_an_epaper_line_carries_busy():
@@ -741,8 +730,8 @@ def main():
                test_a_missing_part_is_refused,
                test_two_chips_ota_images_are_refused,
                test_the_owner_install_keeps_nvs_and_names_one_chip,
-               test_the_board_file_setup_line_is_the_fallback,
-               test_the_packages_are_inlined_unchanged):
+               test_the_packages_are_inlined_unchanged,
+               test_no_board_is_compiled_in_outside_the_p4):
         print(f"{fn.__name__}:")
         fn()
     print()

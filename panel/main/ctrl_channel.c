@@ -1484,26 +1484,12 @@ static void heaptrace_verb(const char *arg)
 #define RESTART_SETTLE_MS 1500
 #define RESTART_OVERRIDE  "I-CAN-POWER-CYCLE-THIS-BOARD"
 
-/* Who this board is, to somebody about to reboot it. Resolved once at
- * ctrl_init() rather than per command: it reads NVS, and the command path is
- * a task with a modest stack that a panel_config_t would sit 250 bytes into.
- *
- * The broker username first, because that is the name in the hand of whoever
- * is driving this panel: the core's own log sink builds this device's topics
- * out of it (panel_mqtt_log.c), a composed transport builds the topic it
- * subscribes on out of the same string, and one build secret sets both. This
- * file names no plugin and asks none - it reads the same define the core
- * already reads - but naming a *transport's* idea of identity here is still
- * a departure from ctrl_channel.h's rule, and it is deliberate: the guard is
- * only worth having if the word it asks for is the word an operator already
- * typed to reach this board at all.
- *
- * The stored configuration id is the fallback, and it is a fallback rather
- * than the answer because panel_config.c hands every unconfigured board the
- * same compiled-in "dlc35010r" - an id two boards can share is a guard
- * against a typo and not against the wrong panel. A build with no broker in
- * it has no remote way in either, so on that image this is the console's own
- * name for the console's own use. */
+/* Who this board is, to somebody about to reboot it - resolved once at
+ * ctrl_init(), since it reads NVS and the command task's stack is modest.
+ * The broker username first: it is the word an operator typed to reach this
+ * board (the log sink and a transport build topics from it). The stored
+ * configuration id is only the fallback, because boards of one model share
+ * it; on an image with no broker this is the console's own name. */
 #ifndef PANEL_MQTT_USER
 #define PANEL_MQTT_USER ""
 #endif

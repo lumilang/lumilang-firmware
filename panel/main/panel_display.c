@@ -1211,6 +1211,17 @@ static esp_err_t start_dsi(const panel_config_t *c)
  * (the SSD1683/UC8179 e-papers vs the ili9341/9488 pair) is one self-contained
  * decision, not inline weight in the function that also owns buffers and
  * callbacks. Sets s_is_epd (file-static, read by all three). */
+/* The controller's window offset (@req HW-4) and colour inversion. */
+static void window_and_invert(const panel_config_t *c)
+{
+    if (c->gap_x || c->gap_y) {
+        ESP_ERROR_CHECK(esp_lcd_panel_set_gap(s_panel, c->gap_x, c->gap_y));
+    }
+    if (c->invert) {
+        ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
+    }
+}
+
 static void start_panel_driver(const panel_config_t *c,
                                esp_lcd_panel_io_handle_t io, int span)
 {
@@ -1715,9 +1726,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
         start_panel_driver(c, io, span);
         ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
         ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
-        if (c->invert) {
-            ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
-        }
+        window_and_invert(c);
         ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
     }
 

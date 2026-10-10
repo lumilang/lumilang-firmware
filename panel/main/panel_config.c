@@ -1,15 +1,10 @@
 /* @req HW-1
  *
- * Reading what the probe found out.
- *
- * The probe is the only thing in this system that discovers anything. It
- * drives pins it has never seen, asks a person what happened, and narrows 154
- * candidate wirings down to one. That result is expensive - it costs a flash
- * cycle and somebody's attention - so it is written down where a differently
- * compiled binary can find it, rather than being printed and retyped.
- *
- * NVS survives an app flash. That is the whole trick: flash the probe, run it
- * once, flash this, and the panel already knows itself.
+ * Reading what the probe found out. The probe is the only thing here that
+ * discovers a board, at the cost of a flash and somebody's attention, so its
+ * result is kept in NVS, which survives an app flash: the probe writes it,
+ * the page flashes this without touching NVS, and the panel boots knowing
+ * itself.
  */
 #include <string.h>
 
@@ -30,28 +25,33 @@ static const char *TAG = "cfg";
 
 #define NS "panelcfg"
 
-/* The board this falls back to when NVS is empty. It is a real board - the
- * one this app was developed against - and not a set of plausible-looking
- * numbers, because a fallback that half works is harder to diagnose than one
- * that fails cleanly. Change it, or better, run the probe. */
-#if CONFIG_IDF_TARGET_ESP32P4
-/* @req HW-10 @req HW-29. The one P4 board, boards/waveshare-p4-7b.yml (measured on that
- * board): EK79007 on 2 DSI lanes, rst 33, backlight 32 inverted, GT911 on I2C 7/8. */
-static void fallback(panel_config_t *c)
+/* What NVS-empty means. On the P4 it is the one P4 board on file (a P4 image
+ * is installed for it alone); everywhere else it is no board at all. */
+/* No board: every pin -1, nothing stored. */
+static void blank(panel_config_t *c)
 {
     memset(c, 0, sizeof(*c));
-    c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
-    strlcpy(c->id, "waveshare-p4-7b", sizeof(c->id));
-    strlcpy(c->controller, "EK79007", sizeof(c->controller));
-    c->bus = PANEL_BUS_DSI;
-    c->width = 1024;
-    c->height = 600;
     for (int i = 0; i < 8; i++) {
         c->sig[i] = -1;
     }
     for (int i = 0; i < 16; i++) {
         c->data[i] = -1;
     }
+    c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
+    c->touch_sda = c->touch_scl = -1;
+}
+
+#if CONFIG_IDF_TARGET_ESP32P4
+/* @req HW-10 @req HW-29. The one P4 board, boards/waveshare-p4-7b.yml (measured on that
+ * board): EK79007 on 2 DSI lanes, rst 33, backlight 32 inverted, GT911 on I2C 7/8. */
+static void fallback(panel_config_t *c)
+{
+    blank(c);
+    strlcpy(c->id, "waveshare-p4-7b", sizeof(c->id));
+    strlcpy(c->controller, "EK79007", sizeof(c->controller));
+    c->bus = PANEL_BUS_DSI;
+    c->width = 1024;
+    c->height = 600;
     c->sig[0] = 33;
     c->sig[1] = 32;
     c->backlight_active_low = true;      /* GPIO 32 feeds the boost's FB node: low is bright */
@@ -71,40 +71,12 @@ static void fallback(panel_config_t *c)
     c->from_nvs = false;
 }
 #else
+/* @req HW-1. No board is compiled in: a panel with nothing stored is "not set
+ * up", drives no pin, and waits for a setup line. Pretending to be a
+ * dlc35010r drove another board's pin map on the NM-EPD-420 (2026-10-07). */
 static void fallback(panel_config_t *c)
 {
-    memset(c, 0, sizeof(*c));
-    c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
-    strlcpy(c->id, "dlc35010r", sizeof(c->id));
-    strlcpy(c->controller, "ILI9488", sizeof(c->controller));
-    c->bus = PANEL_BUS_I80;
-    c->width = 480;
-    c->height = 320;
-    /* wr rd dc cs rst bl - CS and RST are strapped on this board, hence -1 */
-    c->sig[0] = 18; c->sig[1] = 48; c->sig[2] = 45;
-    c->sig[3] = -1; c->sig[4] = -1; c->sig[5] = 46;
-    static const int d[16] = {47, 21, 14, 13, 12, 11, 10, 9,
-                              3,  8,  16, 15, 7,  6,  5,  4};
-    memcpy(c->data, d, sizeof(d));
-    c->data_width = 16;
-    c->swap_xy = true;
-    c->mirror_y = true;
-    c->bgr = true;
-    c->touch_sda = 38;
-    c->touch_scl = 39;
-    c->touch_rst = -1;
-    c->touch_cs = c->touch_miso = -1;
-    /* @req HW-11. The physics, transcribed from boards/dlc35010r.yml the same
-     * way every pin above it was: 88.9 mm of diagonal - 3.5 in, the vendor's
-     * own product name - rounded to whole millimetres, and a rectangular TFT.
-     * 480x320 over 89 mm is 165 dpi, so a board that comes up on the
-     * compiled-in configuration lays out at the density it actually has
-     * rather than at the 150 fallback. tools/test_boards.py checks this pair
-     * against the board file, because a hand-copied fact is a fact that can
-     * drift. */
-    c->diagonal_mm = 89;
-    strlcpy(c->shape, "rect", sizeof(c->shape));
-    c->from_nvs = false;
+    blank(c);
 }
 #endif
 
@@ -171,6 +143,8 @@ static void load_scan_timing(nvs_handle_t h, panel_config_t *out)
     get_i32(h, "isda", &out->init_spi[2], -1);
     out->rgb.restart_vsync = get_bool(h, "rrst");
     get_i32(h, "rbb", &out->rgb.bb_lines, 0);
+    get_i32(h, "gapx", &out->gap_x, 0);              /* @req HW-4 */
+    get_i32(h, "gapy", &out->gap_y, 0);
 }
 
 /* A bus with no controller holding the frame: the host restates it every frame. */
@@ -190,7 +164,7 @@ esp_err_t panel_config_load(panel_config_t *out)
 
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
-        ESP_LOGW(TAG, "no stored configuration - using the compiled-in board");
+        ESP_LOGW(TAG, "no stored configuration");
         fallback(out);
         return ESP_ERR_NOT_FOUND;
     }
@@ -202,8 +176,7 @@ esp_err_t panel_config_load(panel_config_t *out)
          * half-written one as usable is how a panel comes up driving a bus
          * that is not there. */
         nvs_close(h);
-        ESP_LOGW(TAG, "stored configuration is incomplete - using the "
-                      "compiled-in board");
+        ESP_LOGW(TAG, "stored configuration is incomplete");
         fallback(out);
         return ESP_ERR_INVALID_STATE;
     }
@@ -260,14 +233,13 @@ esp_err_t panel_config_load(panel_config_t *out)
      * panel would be handed a zero clock and shift nothing, which looks
      * exactly like a dead board. */
     if (bus_scans(out->bus) && out->rgb.pclk_hz <= 0) {
-        ESP_LOGW(TAG, "stored rgb configuration carries no pixel clock - "
-                      "using the compiled-in board");
+        ESP_LOGW(TAG, "stored rgb configuration carries no pixel clock");
         fallback(out);
         return ESP_ERR_INVALID_STATE;
     }
     if (out->width <= 0 || out->height <= 0 || out->sig[0] < 0) {
         ESP_LOGW(TAG, "stored configuration does not describe a panel "
-                      "(%dx%d, first signal %d) - using the compiled-in board",
+                      "(%dx%d, first signal %d)",
                  out->width, out->height, out->sig[0]);
         fallback(out);
         return ESP_ERR_INVALID_SIZE;
@@ -369,6 +341,8 @@ esp_err_t panel_config_store(const panel_config_t *c)
     put_i32(h, "isda", c->init_spi[2]);
     put_bool(h, "rrst", c->rgb.restart_vsync);
     put_i32(h, "rbb", c->rgb.bb_lines);
+    put_i32(h, "gapx", c->gap_x);
+    put_i32(h, "gapy", c->gap_y);
     nvs_set_str(h, "src", c->src);                   /* @req DEV-28: last, so tools/nvsimage.js's order holds */
 
     err = nvs_commit(h);
@@ -587,14 +561,22 @@ bool panel_darkens(const panel_config_t *c)
     return c && c->sig[panel_backlight_slot(c->bus)] >= 0;
 }
 
+static const char *config_origin(const panel_config_t *c)
+{
+    if (c->from_nvs) {
+        return "as the probe measured it";
+    }
+    return c->id[0] ? "COMPILED IN - run the probe to replace this"
+                    : "NOT SET UP - send a setup line";
+}
+
 void panel_config_report(const panel_config_t *c)
 {
     ESP_LOGI(TAG, "%s (%s) %dx%d %s, %s",
              c->id, c->controller, c->width, c->height,
              c->bus == PANEL_BUS_SPI ? "spi" : c->bus == PANEL_BUS_DSI ? "mipi-dsi"
                                              : c->bus == PANEL_BUS_RGB ? "rgb" : "i80",
-             c->from_nvs ? "as the probe measured it"
-                         : "COMPILED IN - run the probe to replace this");
+             config_origin(c));
     if (c->bus == PANEL_BUS_SPI) {
         ESP_LOGI(TAG, "  sck %d mosi %d miso %d cs %d dc %d rst %d bl %d",
                  c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4],
