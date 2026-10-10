@@ -5712,12 +5712,6 @@
    "lines": 9,
    "words": 108
   },
-  "probe/main/refine.c::2a49ebf6c7": {
-   "file": "probe/main/refine.c",
-   "line": 1,
-   "lines": 23,
-   "words": 196
-  },
   "probe/main/refine.c::39b427a7c7": {
    "file": "probe/main/refine.c",
    "line": 604,

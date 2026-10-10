@@ -421,7 +421,7 @@ shaped so a **wrong answer is a diagnosis rather than a failure**:
 | answer to "the panel was filled red" | what it names |
 |---|---|
 | red | pin map, bus width and colour order all correct |
-| blue | red and blue swapped — a BGR panel; fix the board file, not the wiring |
+| blue | red and blue swapped (a BGR panel) **or** the two bytes swapped — `0xF800` byte-swapped is `0x00F8`, a 77% blue rather than a dark one, so the shade cannot separate them. A green fill does: BGR leaves it green, a byte swap turns `0x07E0` into `0xE007`, a red |
 | white | ambiguous — see below |
 | dark | backlight pin or init sequence; the bus reported no errors, so *not* the data pins |
 | garbled | pixels are arriving, so the pin map is close — suspect bus width, pclk or WR polarity |
@@ -514,9 +514,13 @@ answer is not on the list, so it is answered anyway and answered wrongly. RGB
 trials therefore ask `rgb.saw`, whose fourteen options **are** the table
 above plus two relative ones — "worse than what I just saw" and "better, but
 still not right" — and each answer maps to a correction that rebuilds the
-bus. Wrong colours are the exception and are not corrected: pixels are
-landing where they were addressed, so that is a verdict with a known
-cosmetic fault. A confirmed "worse" answer is the one exception to "each
+bus. Wrong colours are corrected from the order of the sixteen lines — and
+nothing is stored as the board's colour order until the bit-stripes
+(`refine.stripes`) agree with it, because four solid bars pass two lines
+swapped inside a channel, a reversed channel and a "fix" that reorders
+fourteen lines. A stripe answer names the next correction (a group reversed,
+the groups exchanged, a map on file sharing the bus); if none agrees, the
+order that drew is kept with the fault named, not confirmed. A confirmed "worse" answer is the one exception to "each
 answer maps to a correction": it reverts the correction just applied instead
 of applying a new one (HW-22) — real bring-up evidence forced this in, after
 two sessions of the same firmware on the same board gave two different
@@ -918,6 +922,8 @@ two different facts, and the search goes the wrong way on one of them.
 | `rgb.saw` | observation | *how* an RGB map is wrong — rolling, shifted, torn, flickering, or worse/better than what this trial last drew — because on that bus those are visible and are the answers that carry the most. Asked twice before a correction acts on it (HW-22) |
 | `rescue.seen` | observation | whether one bus setting fixed a blank panel. A yes is kept only when the pattern, drawn again, is described as stripes, colour or a flash (`discover.saw`, HW-22) |
 | `refine.red` | observation | which colour fault, from how red was corrupted |
+| `refine.green` | observation | BGR or a byte swap, after red came out blue |
+| `refine.stripes` | observation | whether every visible data line is in order — asked twice before a fault is acted on (HW-22); confirms a colour order before it is stored |
 | `refine.edges` | observation | offset or wrong resolution |
 | `panel.corner` | observation | which mirror is wrong |
 
@@ -929,7 +935,7 @@ separates faults the previous one merges.
 
 | pattern | what it separates |
 |---|---|
-| **solid red** | colour-order faults — BGR shows bright blue, inversion shows cyan, a byte swap shows dark blue |
+| **solid red** | colour-order faults — BGR or a byte swap shows blue (a green fill then says which), inversion shows cyan |
 | **four bars** | "no pixels at all" from "pixels land but wrong" — bars only appear if addressing works |
 | **16 bit-stripes** | *which data line*. Stripe N is lit by data bit N alone |
 | **corner squares** | mirrors, offsets, and wrong resolution |
@@ -937,7 +943,11 @@ separates faults the previous one merges.
 The stripe pattern is the one that names a wire. In RGB565 the bits are five
 blue, six green, five red, so a working bus draws five blue stripes going
 dark to bright, then six green, then five red — a shape anyone can describe
-without knowing what a pixel format is. The faults then separate cleanly:
+without knowing what a pixel format is. Brightness is the only thing a line's
+weight shows, so the lowest two or three lines of each channel draw too dark
+to see (G0 is 4/255): a transposition among those is below what anyone can
+judge, and the check speaks for the lines that can be seen. The faults then
+separate cleanly:
 
 - **one black stripe** → that data line never arrives, and its position *is*
   the bit number, which the board file turns into a GPIO

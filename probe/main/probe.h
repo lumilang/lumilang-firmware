@@ -262,6 +262,21 @@ bool probe_backlight_found_late(void);
 bool probe_refine(void);
 /* Name the individual data line that is wrong, using the stripe pattern. */
 void probe_diagnose_bus(void);
+
+/* @req HW-4. The sixteen bit-stripes drawn on the panel that is up, and what
+ * the operator says of their order. Four solid bars cannot see two lines
+ * swapped inside a channel or a channel reversed; these can, down to the
+ * lines bright enough to see. `group` is 0 blue, 1 green, 2 red for
+ * REVERSED. UNDRAWN when the panel refused the draw. */
+typedef enum {
+    PROBE_STRIPES_OK,
+    PROBE_STRIPES_REVERSED,
+    PROBE_STRIPES_ORDER,
+    PROBE_STRIPES_JUMBLED,
+    PROBE_STRIPES_STOP,
+    PROBE_STRIPES_UNDRAWN,
+} probe_stripes_t;
+probe_stripes_t probe_stripes_ask(int *group);
 /* Bisect the free pins to find panel reset, using a drawn picture as the
  * thing that breaks. */
 void probe_find_reset(void);

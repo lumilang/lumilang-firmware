@@ -90,6 +90,94 @@ static bool bars_right(const scene_t *s)
     return true;
 }
 
+/* The sixteen bit-stripes as a person reads them: each stripe's brightness,
+ * 0 where too dark to see, and which group its hue belongs to (-1 none).
+ * Groups are where stripes should sit - blue 0-4, green 5-10, red 11-15. */
+static const int SG_LO[3] = {0, 5, 11}, SG_N[3] = {5, 6, 5};
+static const char *const SG_HUE[3] = {"blue", "green", "red"};
+
+static void stripes_look(const scene_t *s, double br[16], int hue[16])
+{
+    int w = s->glass_w > 0 ? s->glass_w : 240, h = s->glass_h > 0 ? s->glass_h : 240;
+    for (int i = 0; i < 16; i++) {
+        unsigned c = world_glass_rgb(s, (2 * i + 1) * w / 32, h / 2);
+        const char *n = op_hue_name(c);
+        br[i] = strcmp(n, "black") ? brightness(c) : 0.0;
+        hue[i] = -1;
+        for (int g = 0; g < 3; g++) {
+            hue[i] = strcmp(n, SG_HUE[g]) ? hue[i] : g;
+        }
+    }
+}
+
+/* One group: its visible stripes' single hue (-2 mixed, -1 none seen), how
+ * many are its own colour, and whether it brightens or dims to the right. */
+typedef struct { int hue, own, foreign; bool rising, falling; } sg_t;
+
+static sg_t stripes_group(const double *br, const int *hue, int g)
+{
+    sg_t r = {-1, 0, 0, true, true};
+    for (int i = SG_LO[g]; i < SG_LO[g] + SG_N[g]; i++) {
+        if (i > SG_LO[g]) {
+            r.rising &= br[i] >= br[i - 1];
+            r.falling &= !(br[i] > br[i - 1] && br[i - 1] > 0.0);
+        }
+        if (br[i] == 0.0) {
+            continue;
+        }
+        r.own += hue[i] == g;
+        r.foreign += hue[i] != g;
+        r.hue = (r.hue == -1 || r.hue == hue[i]) ? hue[i] : -2;
+    }
+    r.rising &= br[SG_LO[g] + SG_N[g] - 1] > 0.0;
+    return r;
+}
+
+static const char *stripes_seen(const scene_t *s, const char **group)
+{
+    double br[16];
+    int hue[16];
+    stripes_look(s, br, hue);
+    sg_t g[3];
+    int foreign = 0, rising = 0, distinct = 0;
+    for (int i = 0; i < 3; i++) {
+        g[i] = stripes_group(br, hue, i);
+        foreign += g[i].foreign;
+        rising += g[i].rising;
+        distinct += g[i].hue >= 0 && g[i].hue != g[(i + 1) % 3].hue
+                    && g[i].hue != g[(i + 2) % 3].hue;
+    }
+    if (!foreign && rising == 3) return "ok";
+    if (foreign && distinct == 3) return "order";
+    for (int i = 0; !foreign && rising == 2 && i < 3; i++) {
+        if (!g[i].rising && g[i].own >= 2 && g[i].falling) {
+            *group = SG_HUE[i];
+            return "reversed";
+        }
+    }
+    return "jumbled";
+}
+
+/* Questions the two colour checks added in refine.c ask (stripes, green
+ * fill); NULL with s_describe set for any id with no rule at all. */
+static const char *colour_check_seen(const char *id, const scene_t *s)
+{
+    bool picture = s->lit && s->kind == G_PICTURE;
+    if (!strcmp(id, "refine.stripes") || !strcmp(id, "refine.stripes.group")) {
+        const char *g = "blue", *a = picture ? stripes_seen(s, &g) : NULL;
+        snprintf(s_describe, sizeof s_describe, "no stripes on the glass");
+        return (a && strcmp(id, "refine.stripes")) ? g : a;
+    }
+    if (!strcmp(id, "refine.green")) {
+        const char *h = picture ? op_hue_name(world_glass_rgb(s, s->glass_w / 2,
+                                                              s->glass_h / 2)) : "";
+        return !strcmp(h, "green") ? "green"
+             : (!strcmp(h, "red") || !strcmp(h, "purple")) ? "red" : "other";
+    }
+    snprintf(s_describe, sizeof s_describe, "the operator has no rule for %s", id);
+    return NULL;
+}
+
 /* Is any of the square visible in this glass corner? 0 TL 1 TR 2 BL 3 BR. A
  * person sees a sliver as "the square, cut off", not as "missing". */
 static bool square_at(const scene_t *s, int corner, unsigned want)
@@ -279,8 +367,7 @@ static const char *honest(const char *id, const char *q, const scene_t *s,
     if (!strcmp(id, "panel.shape")) {
         return s->kind == G_PICTURE ? "square" : "smear";
     }
-    snprintf(s_describe, sizeof s_describe, "the operator has no rule for %s", id);
-    return NULL;
+    return colour_check_seen(id, s);
 }
 
 /* For calib.c: the honest answer to one recorded question, the lamp memory

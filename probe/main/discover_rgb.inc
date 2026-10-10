@@ -502,13 +502,134 @@ static bool rgb_fix_colours(probe_candidate_t *trial, pl_rgb_timing_t *t)
     return false;
 }
 
-/* The trial's verdict once its colours have been put right, or not. */
+/* @req HW-4. A line order to try next from what the stripes showed, built
+ * into `out` from `cur` (reversed group) or the order that drew (`orig`, for
+ * the absolute ones); false when nothing is left for that answer. `k` counts
+ * the candidates already tried for it. */
+static bool rgb_stripe_fix(probe_stripes_t st, int group, int k,
+                           const probe_candidate_t *orig,
+                           const probe_candidate_t *cur,
+                           probe_candidate_t *out, const char **why)
+{
+    static const int LO[3] = {0, 5, 11}, N[3] = {5, 6, 5};
+    *out = *orig;
+    if (st == PROBE_STRIPES_REVERSED && group >= 0 && group < 3) {
+        *out = *cur;
+        for (int i = 0; i < N[group] / 2; i++) {
+            signed char x = out->data[LO[group] + i];
+            out->data[LO[group] + i] = out->data[LO[group] + N[group] - 1 - i];
+            out->data[LO[group] + N[group] - 1 - i] = x;
+        }
+        *why = "that colour group's lines are in reverse order";
+        return k < 3;                       /* one per group */
+    }
+    if (st == PROBE_STRIPES_ORDER && k < 2) {
+        for (int i = 0; i < (k == 0 ? 5 : 8); i++) {
+            int j = k == 0 ? 11 + i : 8 + i;
+            out->data[i] = orig->data[j];
+            out->data[j] = orig->data[i];
+        }
+        *why = k == 0 ? "the blue and red groups are exchanged"
+                      : "the two bytes of the bus are exchanged";
+        return true;
+    }
+    return false;
+}
+
+/* The k-th map sharing this bus, as the next order to try - past any whose
+ * init this run cannot send; *k moves past what was used. */
+static bool rgb_stripe_alt(int *kp, const probe_candidate_t *orig,
+                           probe_candidate_t *out, const char **why)
+{
+    static signed char alts[RGB_ALT_MAX][16];
+    const char *ids[RGB_ALT_MAX];
+    const probe_candidate_t *who[RGB_ALT_MAX];
+    int n = rgb_same_bus(orig, alts, ids, who), k = *kp;
+    while (k < n && rgb_needs_init_we_cannot_send(who[k])) {
+        k++;
+    }
+    if (k >= n) {
+        return false;
+    }
+    *out = *orig;
+    memcpy(out->data, alts[k], 16);
+    *why = ids[k];
+    *kp = k + 1;
+    return true;
+}
+
+/* Bring `next` up on the timing that drew and draw nothing yet; false when it
+ * would not come up. */
+static bool rgb_show_order(const probe_candidate_t *next, const pl_rgb_timing_t *t,
+                           const char *why)
+{
+    probe_emitf("{\"t\":\"fix\",\"apply\":\"data_order\",\"why\":\"%s\","
+                "\"from\":\"stripes\"}", why);
+    probe_panel_rgb_timing(t);
+    return probe_panel_up_candidate(next);
+}
+
+#define RGB_STRIPE_ROUNDS 8
+
+/* @req HW-4. Nothing is stored as the board's colour order until the
+ * bit-stripes agree with it, because four solid bars pass two lines swapped
+ * inside a channel, a reversed channel and a "fix" that reorders fourteen
+ * lines. A stripe answer names a correction, each tried and looked at again;
+ * if none agrees the order that drew is put back and the fault is named. 1
+ * confirmed, 0 named and not fixed, -1 stop. */
+static int rgb_stripes_confirm(probe_candidate_t *trial, const pl_rgb_timing_t *t)
+{
+    const probe_candidate_t orig = *trial;
+    probe_candidate_t cur = orig, next;
+    int tried[PROBE_STRIPES_UNDRAWN] = {0}, alt = 0, group = -1;
+    for (int round = 0; round < RGB_STRIPE_ROUNDS; round++) {
+        probe_stripes_t st = probe_stripes_ask(&group);
+        if (st == PROBE_STRIPES_OK) {
+            *trial = cur;
+            return 1;
+        }
+        if (st == PROBE_STRIPES_STOP || st == PROBE_STRIPES_UNDRAWN) {
+            if (st == PROBE_STRIPES_STOP) {
+                return -1;
+            }
+            break;
+        }
+        const char *why = "";
+        if (!rgb_stripe_fix(st, group, tried[st]++, &orig, &cur, &next, &why)
+            && !rgb_stripe_alt(&alt, &orig, &next, &why)) {
+            break;
+        }
+        cur = next;
+        if (!rgb_show_order(&cur, t, why)) {
+            break;
+        }
+    }
+    *trial = orig;
+    if (rgb_show_order(trial, t, "the order that drew, put back")) {
+        (void) probe_bars();
+    }
+    probe_emitf("{\"t\":\"verdict\",\"bus\":\"lines_swapped\",\"id\":\"%s\","
+                "\"note\":\"the stripes disagree with this line order and no "
+                "correction this run knows made them agree - kept with that "
+                "named, not confirmed\"}", trial->id);
+    return 0;
+}
+
+/* The trial's verdict once its colours have been put right, or not - and
+ * confirmed on the stripes either way. */
+static rgb_try_t rgb_confirmed(probe_candidate_t *trial, pl_rgb_timing_t *t,
+                               probe_candidate_t *fitted)
+{
+    int r = rgb_stripes_confirm(trial, t);
+    *fitted = *trial;
+    return r < 0 ? RGBT_STOP : r ? RGBT_DREW : RGBT_CLOSE;
+}
+
 static rgb_try_t rgb_colours(probe_candidate_t *trial, pl_rgb_timing_t *t,
                              probe_candidate_t *fitted)
 {
-    bool fixed = rgb_fix_colours(trial, t);
-    *fitted = *trial;
-    return fixed ? RGBT_DREW : RGBT_CLOSE;
+    (void) rgb_fix_colours(trial, t);
+    return rgb_confirmed(trial, t, fitted);
 }
 
 /* Not -1 (probe_ask's own "gave up") and not a valid pl_rgb_saw_t index, so
@@ -1287,8 +1408,7 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                 return RGBT_STOP;
             }
             if (saw == PL_RGB_SAW_STRIPES) {
-                *fitted = trial;
-                return RGBT_DREW;
+                return rgb_confirmed(&trial, &t, fitted);
             }
             if (saw == PL_RGB_SAW_COLOURS) {
                 /* Pixels are landing where they were addressed, which settles
