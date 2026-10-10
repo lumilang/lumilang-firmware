@@ -5,13 +5,14 @@
  *     disp/<id>/dn/ctrl      server -> panel, a control line
  *     disp/<id>/up/ctrl      panel -> server, a `@@` reply line
  *     disp/<id>/up/status    retained `online`; the last will is `offline` (DEV-18)
- *     disp/<id>/up/announce  retained on every connect: what this panel is (DEV-18)
+ *     disp/<id>/up/{announce,device}  retained on connect: what it is, what it is made of (DEV-18, DEV-28)
  *     disp/<id>/up/{health,input,env}  retained every MQTT_LINK_HEALTH_S (DEV-12/UI-90/DEV-32)
  *     disp/<id>/up/fingerprint  retained once per connection (HW-37)
  *     disp/<id>/dn/setup/proof  the setup's screen proof (HW-39)
  */
 /* @req DEV-11 */
 /* @req DEV-18 */
+/* @req DEV-28 */
 /* @req NET-3 */
 /* @req PLG-13 */
 #include <stdio.h>
@@ -164,6 +165,13 @@ static char s_env[MQTT_LINK_ID_MAX + 12];
 static char s_line[640];
 /* Fixed text, then the longest id, target, version, board, display, caps it admits. @req DEV-18 */
 static char s_announce[78 + 31 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + CAP_CONTROL_CAPS_MAX + 1];
+/* up/device: the object as last published, then a scratch the UI task builds
+ * the next one in; one allocation, PSRAM where there is some (asm_alloc).
+ * The published half is written on the UI task and copied out on the MQTT
+ * task, both under the critical section. NULL: no room (said once).
+ * panel/main/device_info.h's DEVICE_INFO_MAX. @req DEV-28 */
+#define MQTT_LINK_DEVICE_MAX 832
+static char *s_device;
 static bool s_bound;
 static bool s_connected;
 /* Why the broker last refused this client, until it accepts; survives the
@@ -560,6 +568,60 @@ static void publish_announce(void)
     }
 }
 
+/* up/device, retained at QoS 1, from a copy so a UI-task update cannot tear
+ * it; MQTT task only (the copy is on its 12 KB stack). @req DEV-28 */
+static void publish_device(void)
+{
+    char copy[MQTT_LINK_DEVICE_MAX];
+    cap_control_critical_enter();
+    bool have = s_device && s_device[0];
+    if (have) {
+        memcpy(copy, s_device, sizeof(copy));
+    }
+    cap_control_critical_exit();
+    if (have) {
+        cap_mqtt_publish("device", copy, strlen(copy), 1, true);
+    }
+}
+
+/* UI task: the device object now; sent again, retained, when it changed
+ * (a live turn moves w, h and the mirror bits). @req DEV-28 */
+static void device_if_changed(void)
+{
+    if (!s_device) {
+        return;
+    }
+    char *next = s_device + MQTT_LINK_DEVICE_MAX;
+    if (!cap_control_device(next, MQTT_LINK_DEVICE_MAX)) {
+        next[0] = '\0';
+    }
+    cap_control_critical_enter();
+    bool changed = strcmp(next, s_device) != 0;
+    if (changed) {
+        memcpy(s_device, next, MQTT_LINK_DEVICE_MAX);
+    }
+    cap_control_critical_exit();
+    if (changed && s_connected && next[0]) {
+        cap_mqtt_publish("device", next, strlen(next), 1, true);
+    }
+}
+
+/* Once per plugin start, on the UI task: fills it, publishes nothing yet. */
+static void device_alloc(void)
+{
+    if (s_device) {
+        return;
+    }
+    s_device = asm_alloc(2 * MQTT_LINK_DEVICE_MAX);
+    if (!s_device) {
+        ESP_LOGW(TAG, "no %u B for up/device - this panel will not say what it is made of",
+                 2u * MQTT_LINK_DEVICE_MAX);
+        return;
+    }
+    s_device[0] = '\0';
+    device_if_changed();
+}
+
 /* Records of at most this many bytes, both ways (RFC 6066), so a large message never takes a 16 KB RX buffer.
  * Not below the broker's largest handshake message (1,694 B today): 1024 and 512 broke the handshake in QEMU. */
 #ifndef MQTT_LINK_MFL
@@ -612,6 +674,7 @@ static void on_connected(void)
     subscribe_all();
     esp_mqtt_client_subscribe(s_client, s_dn, 0);   /* last: the control channel is the one a link is judged by */
     publish_announce();
+    publish_device();
     s_lumip_sent = false;
     publish_fingerprint();
     claim_send();
@@ -933,6 +996,7 @@ static esp_err_t start_client(void)
     snprintf(s_input, sizeof(s_input), "disp/%s/up/input", s_id);
     snprintf(s_env, sizeof(s_env), "disp/%s/up/env", s_id);
     snapshot_announce();
+    device_alloc();
 
     esp_mqtt_client_config_t cfg = {
         .broker = {
@@ -1158,6 +1222,7 @@ static void tick(void)
     publish_env();
     publish_fingerprint();
     announce_if_turned();
+    device_if_changed();
 }
 
 /* The provisioned broker; ESP_ERR_NOT_FOUND when there is none. */
@@ -1298,6 +1363,8 @@ static void stop(void)
     cap_mqtt_unsubscribe(on_proof);
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */
     pc_drop();
+    heap_caps_free(s_device);
+    s_device = NULL;
 }
 
 const plug_api_t mqtt_link_api = {

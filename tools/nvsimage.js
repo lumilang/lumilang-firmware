@@ -115,7 +115,7 @@ function nvsPanelcfg(line) {
     ...['rhsl', 'rvsl', 'rdeh', 'rpn'].map((k, i) => u8(k, rgb[7] & (1 << i))),
     ...['dln', 'dmbps', 'dldo', 'dldomv'].map(k => i32(k, 0)),
     ...list('ispi', 3, -1).map((v, i) => i32(['ics', 'isck', 'isda'][i], v)),
-    u8('rrst', on('rgbrst')), i32('rbb', int('bb', 0))];
+    u8('rrst', on('rgbrst')), i32('rbb', int('bb', 0)), [ns, 'src', 'string', 'page']];   // DEV-28: who wrote it
 }
 
 // The `wifi` namespace panel_wifi.c reads; a value its buffers cannot hold reads back as no Wi-Fi at all.

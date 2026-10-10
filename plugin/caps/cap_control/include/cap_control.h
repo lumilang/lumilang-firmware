@@ -119,6 +119,11 @@ bool cap_control_display(char *out, size_t n);
 /* The board id the probe stored; false on the compiled-in fallback. @req DEV-18 */
 bool cap_control_board(char *out, size_t n);
 
+/* What the panel is made of, for the retained up/device (panel/main/
+ * device_info.h); UI task only. False when it does not fit or there is no
+ * panel; 832 bytes always fit. @req DEV-28 */
+bool cap_control_device(char *out, size_t n);
+
 /* The image's LumiLang features as a JSON array (tools/lumilangcaps.py); NULL: none known. @req DEV-18 */
 #define CAP_CONTROL_CAPS_MAX 96
 const char *cap_control_caps(void);

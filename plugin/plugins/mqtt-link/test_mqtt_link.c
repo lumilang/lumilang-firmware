@@ -2,6 +2,7 @@
  * @req DEV-13
  * @req DEV-12
  * @req DEV-18
+ * @req DEV-28
  *
  * mqtt-link's connect/retry/publish logic on the host, against the
  * `mqtt_client.h` double (`fake_esp_mqtt.c`):
@@ -29,6 +30,7 @@
 #define STAT "disp/" ID "/up/status"
 #define ANNC "disp/" ID "/up/announce"
 #define INPT "disp/" ID "/up/input"
+#define DEVC "disp/" ID "/up/device"
 #define ENVT "disp/" ID "/up/env"
 
 static bool says(char *out, size_t n, const char *what)
@@ -82,6 +84,14 @@ bool ctrl_display(char *out, size_t n)
     /* The longest a board's can be: four-digit sizes, round, every class it can be in at once. @req DEV-25 */
     return says(out, n, "{\"w\":4096,\"h\":4096,\"dpi\":600,\"shape\":\"round\","
                         "\"touch\":false,\"color\":\"rgb565\",\"classes\":\"round,regular,wide,landscape\"}");
+}
+
+/* What the panel is made of; it follows the glass like the announce. @req DEV-28 */
+bool ctrl_device(char *out, size_t n);
+bool ctrl_device(char *out, size_t n)
+{
+    return says(out, n, s_turned ? "{\"v\":1,\"display\":{\"w\":320,\"h\":480,\"swap_xy\":true}}"
+                                 : "{\"v\":1,\"display\":{\"w\":480,\"h\":320}}");
 }
 
 bool ctrl_board(char *out, size_t n);
@@ -159,7 +169,7 @@ static void will_registered(void)
 static void presence_published(void)
 {
     int qos, retain;
-    hp_eq_int(fake_mqtt_publish_count(), 2, "connecting publishes the announce and the status");
+    hp_eq_int(fake_mqtt_publish_count(), 3, "connecting publishes the announce, the device and the status");
     hp_eq_str(or_none(fake_mqtt_published(ANNC, &qos, &retain)),
               "{\"v\":1,\"id\":\"" ID "\",\"model\":\"host\",\"board\":\"dis03024h\","
               "\"fw\":\"1.2.3+abcd.ef01\",\"lumilang\":1,\"remote\":false,\"brightness\":false,"
@@ -168,6 +178,9 @@ static void presence_published(void)
               "\"caps\":[\"image\",\"theme\"]}",
               "the announce: id, chip, board, version, glass, caps, no lumilang-remote in this set");
     hp_check(qos == 1 && retain, "retained at QoS 1 (was qos %d retain %d)", qos, retain);
+    hp_eq_str(or_none(fake_mqtt_published(DEVC, &qos, &retain)), "{\"v\":1,\"display\":{\"w\":480,\"h\":320}}",
+              "up/device: what the panel is made of (DEV-28)");
+    hp_check(qos == 1 && retain, "retained at QoS 1 as well (was qos %d retain %d)", qos, retain);
     hp_eq_str(fake_mqtt_last_publish_topic(), STAT, "then the status");
     hp_eq_str(fake_mqtt_last_publish_payload(), "online", "says online");
     hp_check(fake_mqtt_last_publish_qos() == 1 && fake_mqtt_last_publish_retain(),
@@ -213,7 +226,9 @@ static void announce_follows_the_glass(void)
     s_turned = true;
     hp_advance_ms(60000);
     hp_tick();
-    hp_eq_int(fake_mqtt_publish_count(), before + 4, "health, input, env and the announce again");
+    hp_eq_int(fake_mqtt_publish_count(), before + 5, "health, input, env, the announce and the device again");
+    hp_check(strstr(or_none(fake_mqtt_published(DEVC, &qos, &retain)), "\"swap_xy\":true") && qos == 1 && retain,
+             "up/device follows the glass, retained (DEV-28)");
     const char *annc = fake_mqtt_published(ANNC, &qos, &retain);
     hp_check(annc && strstr(annc, "\"classes\":\"regular,portrait\""), "with the classes it lays out in now (was: %s)",
              or_none(annc));
@@ -225,7 +240,7 @@ static void announce_follows_the_glass(void)
     s_turned = false;
     hp_advance_ms(60000);
     hp_tick();
-    hp_eq_int(fake_mqtt_publish_count(), before + 7, "turned back: announced back");
+    hp_eq_int(fake_mqtt_publish_count(), before + 8, "turned back: announced back, device too");
 }
 
 /* Presence follows the session: online again on every reconnect, and
@@ -235,13 +250,14 @@ static void presence_follows_session(void)
 {
     int qos, retain, before = fake_mqtt_publish_count();
     fake_mqtt_connect();
-    hp_eq_int(fake_mqtt_publish_count(), before + 3,
-              "a reconnect announces and says online again - and, replies "
+    hp_eq_int(fake_mqtt_publish_count(), before + 4,
+              "a reconnect announces, says what it is made of and online again - and, replies "
               "being bound by now, its own @@MQTT line goes out as one");
     hp_eq_str(fake_mqtt_last_publish_topic(), UP, "that line is the newest, on up/ctrl");
     hp_eq_str(or_none(fake_mqtt_published(STAT, &qos, &retain)), "online",
               "online, on the reconnect");
     hp_check(fake_mqtt_published(ANNC, NULL, NULL) != NULL, "announced again");
+    hp_check(fake_mqtt_published(DEVC, NULL, NULL) != NULL, "and the device again");
     hp_eq_int(plug_stop(plug_find("mqtt-link")), ESP_OK, "a stop is allowed");
     hp_eq_str(or_none(fake_mqtt_published(STAT, &qos, &retain)), "offline",
               "and says offline before the client goes");

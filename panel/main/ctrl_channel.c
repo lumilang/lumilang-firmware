@@ -23,6 +23,7 @@
 /* @req LAB-1 */
 #include "ctrl_channel.h"
 #include "crash_report.h"
+#include "device_info.h"
 #include "panel_time.h"
 
 #include "app.h"
@@ -54,6 +55,13 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 
+#ifdef ESP_PLATFORM
+#include "esp_chip_info.h"
+#include "esp_flash.h"
+#if CONFIG_SPIRAM
+#include "esp_psram.h"
+#endif
+#endif
 #if defined(CONFIG_HEAP_TRACING_STANDALONE) && CONFIG_HEAP_TRACING_STANDALONE
 #include <stdlib.h>
 #include "esp_app_desc.h"
@@ -869,9 +877,12 @@ bool ctrl_health(char *out, size_t n)
         health_append(out, n, &at, ",\"ident\":\"%s\"", cap_ident_state_name());
     }
 
-    /* fg: the id of the app in front, appended last by the rule above. @req DEV-18 */
+    /* fg: the id of the app in front, appended by the rule above. @req DEV-18 */
     const plug_entry_t *fg = plug_active();
     health_append(out, n, &at, ",\"fg\":\"%s\"", fg ? fg->id : "");
+    /* @req DEV-28. The internal arena's own low-water mark (heap_min folds PSRAM in) and the LVGL pool's peak. */
+    health_append(out, n, &at, ",\"heap_int_min\":%u,\"lv_max\":%u",
+                  (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned) m.max_used);
 
     return snprintf(out + at, n - at, "}") == 1;
 }
@@ -950,9 +961,12 @@ bool ctrl_env(char *out, size_t n)
     return panel_env_json(out, n);
 }
 
-/* @req DEV-18 */
+/* What the glass shows: an e-paper panel is 1-bit whatever LVGL draws in. @req DEV-18 @req DEV-28 */
 static const char *color_name(lv_color_format_t cf)
 {
+    if (panel_display_is_epd()) {
+        return "mono";
+    }
     switch (cf) {
     case LV_COLOR_FORMAT_RGB565:
     case LV_COLOR_FORMAT_RGB565_SWAPPED:
@@ -997,6 +1011,124 @@ bool ctrl_board(char *out, size_t n)
     panel_config_t c;
     return panel_config_load(&c) == ESP_OK && c.id[0] &&
            (size_t) snprintf(out, n, "%s", c.id) < n;
+}
+
+/* LVGL's colour format, by the name up/device uses. */
+static const char *render_name(lv_color_format_t cf)
+{
+    switch (cf) {
+    case LV_COLOR_FORMAT_RGB565:         return "rgb565";
+    case LV_COLOR_FORMAT_RGB565_SWAPPED: return "rgb565s";
+    case LV_COLOR_FORMAT_L8:             return "l8";
+    case LV_COLOR_FORMAT_I1:             return "i1";
+    case LV_COLOR_FORMAT_RGB888:         return "rgb888";
+    default:                             return "other";
+    }
+}
+
+/* Chip and memory as the silicon reports them: the JEDEC flash size, the
+ * PSRAM that initialised (and so the mode it answered in), the eFuse's
+ * embedded-package bits. Zero on the host tier. @req DEV-28 */
+static void chip_facts(device_info_t *d)
+{
+    d->target = PANEL_TARGET ? PANEL_TARGET : "host";
+#ifdef ESP_PLATFORM
+    esp_chip_info_t ci;
+    esp_chip_info(&ci);
+    d->rev = ci.revision;
+    d->cores = ci.cores;
+    d->flash_emb = ci.features & CHIP_FEATURE_EMB_FLASH;
+    d->psram_emb = ci.features & CHIP_FEATURE_EMB_PSRAM;
+    d->mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
+    d->idf = esp_get_idf_version();
+    uint32_t flash = 0;
+    if (esp_flash_get_physical_size(NULL, &flash) != ESP_OK && esp_flash_get_size(NULL, &flash) != ESP_OK) {
+        flash = 0;   /* the JEDEC id, else the image header's size */
+    }
+    d->flash_kb = flash / 1024;
+#if CONFIG_SPIRAM
+    if (esp_psram_is_initialized()) {
+        d->psram_kb = (unsigned) (esp_psram_get_size() / 1024);
+#if CONFIG_SPIRAM_MODE_OCT
+        d->psram = "octal";
+#elif CONFIG_SPIRAM_MODE_HEX
+        d->psram = "hex";
+#else
+        d->psram = "quad";
+#endif
+    }
+#endif
+#endif
+}
+
+/* up/device: what this panel is made of, static after boot. UI task (reads
+ * LVGL); one panel_config_load(). @req DEV-28 */
+bool ctrl_device(char *out, size_t n)
+{
+    device_info_t d = {0};
+    chip_facts(&d);
+    lv_mem_monitor_t m;
+    lv_mem_monitor(&m);
+    d.pool_kb = (unsigned) (m.total_size / 1024);
+
+    panel_display_desc_t desc = {0};
+    panel_display_describe(&desc);
+    d.ctrl = desc.ctrl;
+    d.bus = desc.bus;
+    d.wire = desc.wire;
+    d.bits = desc.bits;
+    d.buf = desc.buf;
+    d.buf_mem = desc.buf_mem;
+    d.bufs = desc.bufs;
+    d.buf_lines = desc.buf_lines;
+    d.epd = panel_display_is_epd();
+    d.epd_partials = desc.epd_partials;
+    d.rgb_bb = desc.rgb_bb;
+
+    lv_display_t *disp = lv_display_get_default();
+    if (disp) {
+        d.w = (int) lv_display_get_horizontal_resolution(disp);
+        d.h = (int) lv_display_get_vertical_resolution(disp);
+        d.render = render_name(lv_display_get_color_format(disp));
+    }
+    lv_indev_t *in = lv_indev_get_next(NULL);
+    while (in && lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER) {
+        in = lv_indev_get_next(in);
+    }
+    d.touch = in != NULL;
+    d.dpi = lumilang_dpi();
+    d.shape = lumilang_shape();
+    d.inset = lumilang_safe_inset();
+    panel_orient_current(&d.swap_xy, &d.mirror_x, &d.mirror_y);
+
+#if PANEL_SIM
+    d.cfg = "bench";
+    d.tctrl = "virtual";
+#else
+    panel_config_t c;
+    bool stored = panel_config_load(&c) == ESP_OK;
+    d.board = stored ? c.id : NULL;
+    d.cfg = !stored ? "fallback" : c.src[0] ? c.src : "stored";
+    d.bgr = c.bgr;
+    d.swap_bytes = c.swap_bytes;
+    d.invert = c.invert;
+    d.diag_mm = c.diagonal_mm;
+    d.w_mm = c.width_mm;
+    d.h_mm = c.height_mm;
+    d.pclk_hz = c.bus == PANEL_BUS_RGB || c.bus == PANEL_BUS_DSI ? c.rgb.pclk_hz : 0;
+    d.rgb_rst = c.rgb.restart_vsync;
+    d.tctrl = c.touch_sda >= 0 ? c.touch_controller : NULL;
+    d.bl_pin = panel_darkens(&c);
+#endif
+    if (device_info_json(&d, out, n)) {
+        return true;
+    }
+    static bool said;
+    if (!said) {
+        said = true;
+        ESP_LOGW(TAG, "up/device does not fit %u B - not published", (unsigned) n);
+    }
+    return false;
 }
 
 /* The same line, said on the console whether or not anyone asked HEALTH and

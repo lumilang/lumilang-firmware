@@ -590,6 +590,7 @@ static void cmd_setup(char *args)
     if (n > 0 && config_refused(&c, nsig)) {
         return;
     }
+    strlcpy(c.src, "serial", sizeof(c.src));   /* @req DEV-28 */
     if (!setup_store(n > 0 ? &c : NULL, args, mine, changed)) {
         return;
     }

@@ -17,5 +17,7 @@ typedef void (*epd_done_cb_t)(void *ctx);
 
 esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *cfg, esp_lcd_panel_handle_t *out);
 void epd_panel_on_done(esp_lcd_panel_handle_t panel, epd_done_cb_t cb, void *ctx);
+/* Partial refreshes between full ones; 0 when every refresh is full (no PSRAM for the old frame). @req DEV-28 */
+int epd_panel_partials(esp_lcd_panel_handle_t panel);
 /* The next frame refreshes fully (the screen proof never lands as a partial). @req HW-39 */
 void epd_panel_full_next(esp_lcd_panel_handle_t panel);

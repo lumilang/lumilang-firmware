@@ -184,6 +184,18 @@ bool cap_control_board(char *out, size_t n)
     return out && n && ctrl_board(out, n);
 }
 
+__attribute__((weak)) bool ctrl_device(char *out, size_t n)
+{
+    (void) out;
+    (void) n;
+    return false;
+}
+
+bool cap_control_device(char *out, size_t n)
+{
+    return out && n && ctrl_device(out, n);
+}
+
 __attribute__((weak)) const char *ctrl_caps(void)
 {
     return NULL;

@@ -468,6 +468,26 @@ bool panel_display_is_epd(void)
     return s_is_epd;
 }
 
+/* What the draw-buffer and RGB setup below settled on. @req DEV-28 */
+static panel_display_desc_t s_desc;
+
+static const char *bus_name(panel_bus_t b)
+{
+    return b == PANEL_BUS_SPI ? "spi" : b == PANEL_BUS_RGB ? "rgb" : b == PANEL_BUS_DSI ? "dsi" : "i80";
+}
+
+void panel_display_describe(panel_display_desc_t *out)
+{
+    *out = s_desc;
+    out->ctrl = s_cfg.controller;
+    out->bus = bus_name(s_cfg.bus);
+    /* esp_lcd_ili9488 converts each RGB565 pixel to RGB666 on its way out. */
+    bool rgb666 = !s_is_epd && strstr(s_cfg.controller, "9488");
+    out->wire = s_is_epd ? "bw" : rgb666 ? "rgb666" : "rgb565";
+    out->bits = s_is_epd ? 1 : rgb666 ? 18 : 16;
+    out->epd_partials = s_is_epd && s_panel ? epd_panel_partials(s_panel) : 0;
+}
+
 /* @req HW-39 */
 void panel_display_full_next(void)
 {
@@ -1085,6 +1105,7 @@ static esp_err_t start_rgb(const panel_config_t *c)
     for (int i = 0; i < 16; i++) {
         cfg.data_gpio_nums[i] = c->data[i];
     }
+    s_desc.rgb_bb = (int) (cfg.bounce_buffer_size_px / (size_t) c->width);
 
     esp_err_t err = esp_lcd_new_rgb_panel(&cfg, &s_panel);
     if (err != ESP_OK) {
@@ -1243,6 +1264,15 @@ static void register_flush_done_callbacks(void)
     }
 }
 
+/* What up/device says about the partial draw buffers. @req DEV-28 */
+static void note_buffers(int count, int lines, const void *b1)
+{
+    s_desc.buf = "partial";
+    s_desc.bufs = count;
+    s_desc.buf_lines = lines;
+    s_desc.buf_mem = esp_ptr_external_ram(b1) ? "psram" : "internal";
+}
+
 /* @req HW-14 @req HW-23. Split out of panel_display_start(): sizing,
  * allocating and formatting the draw buffers is one self-contained
  * decision (LCD DMA/PSRAM chunking vs EPD's single internal-RAM
@@ -1274,6 +1304,7 @@ static esp_err_t alloc_lcd_buffers(const panel_config_t *c, int span,
                  (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         lv_display_set_buffers(s_lv_disp, i1, i2, bytes,
                                LV_DISPLAY_RENDER_MODE_PARTIAL);
+        note_buffers(count, lines, i1);
         *b1_out = i1;
         *b2_out = i2;
         return ESP_OK;
@@ -1317,6 +1348,7 @@ static esp_err_t alloc_lcd_buffers(const panel_config_t *c, int span,
              (unsigned) bytes, esp_ptr_external_ram(b1) ? "PSRAM" : "internal RAM");
     lv_display_set_buffers(s_lv_disp, b1, b2, px * DRAW_BYTES_PER_PIXEL,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
+    note_buffers(count, lines, b1);
     *b1_out = b1;
     *b2_out = b2;
     return ESP_OK;
@@ -1422,6 +1454,7 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
         }
         s_epd_packed = (uint8_t *) b1 + buf_bytes;
         epd_frame_attach(s_lv_disp, b1, buf_bytes);
+        s_desc = (panel_display_desc_t) {.buf = "full", .buf_mem = "psram", .bufs = 1};
     } else {
         esp_err_t lerr = alloc_lcd_buffers(c, span, &b1, &b2);
         if (lerr != ESP_OK) {

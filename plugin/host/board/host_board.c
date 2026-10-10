@@ -333,6 +333,12 @@ bool panel_display_is_epd(void)
     return s_epd;
 }
 
+/* @req DEV-28 */
+void panel_display_describe(panel_display_desc_t *out)
+{
+    *out = (panel_display_desc_t) {.ctrl = "host", .bus = "virtual", .wire = s_epd ? "bw" : "rgb565",
+                                   .bits = s_epd ? 1 : 16, .buf = "partial", .buf_mem = "internal", .bufs = 1};
+}
 void panel_display_full_next(void) {}   /* the host frame is always whole. @req HW-39 */
 
 void panel_display_backlight(bool on)

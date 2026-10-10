@@ -119,6 +119,14 @@ static esp_err_t get_i32(nvs_handle_t h, const char *k, int *out, int dflt)
     return ESP_ERR_NVS_NOT_FOUND;
 }
 
+/* A string key, or "" when it is absent. */
+static void get_str(nvs_handle_t h, const char *k, char *out, size_t n)
+{
+    if (nvs_get_str(h, k, out, &n) != ESP_OK) {
+        out[0] = '\0';
+    }
+}
+
 static bool get_bool(nvs_handle_t h, const char *k)
 {
     uint8_t v = 0;
@@ -240,14 +248,9 @@ esp_err_t panel_config_load(panel_config_t *out)
     get_i32(h, "wmm", &out->width_mm, 0);
     get_i32(h, "hmm", &out->height_mm, 0);
     get_i32(h, "dmm", &out->diagonal_mm, 0);
-    n = sizeof(out->shape);
-    if (nvs_get_str(h, "shape", out->shape, &n) != ESP_OK) {
-        out->shape[0] = '\0';
-    }
-    n = sizeof(out->touch_controller);
-    if (nvs_get_str(h, "tctrl", out->touch_controller, &n) != ESP_OK) {
-        out->touch_controller[0] = '\0';
-    }
+    get_str(h, "shape", out->shape, sizeof(out->shape));
+    get_str(h, "tctrl", out->touch_controller, sizeof(out->touch_controller));
+    get_str(h, "src", out->src, sizeof(out->src));   /* @req DEV-28 */
     load_scan_timing(h, out);
     out->from_nvs = true;
     nvs_close(h);
@@ -366,6 +369,7 @@ esp_err_t panel_config_store(const panel_config_t *c)
     put_i32(h, "isda", c->init_spi[2]);
     put_bool(h, "rrst", c->rgb.restart_vsync);
     put_i32(h, "rbb", c->rgb.bb_lines);
+    nvs_set_str(h, "src", c->src);                   /* @req DEV-28: last, so tools/nvsimage.js's order holds */
 
     err = nvs_commit(h);
     nvs_close(h);

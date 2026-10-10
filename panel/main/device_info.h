@@ -1,0 +1,57 @@
+/* @req DEV-28
+ *
+ * What a panel is made of, as one JSON object for the retained up/device:
+ * chip, memory, the glass and how it is driven, touch, backlight. Static
+ * facts only - what changes while it runs is up/health's and up/input's.
+ * Pure and IDF-free so panel/test/test_device_info.c can build every board
+ * class with plain cc; ctrl_channel.c fills the struct.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+
+/* Room for the longest object a real board can send: every string at its
+ * 31-byte cut, every flag and section present (786 B, test_device_info.c).
+ * A typical one is ~500; the transport's buffer matches it. */
+#define DEVICE_INFO_MAX 832
+
+typedef struct {
+    const char *board;      /* stored board id; NULL or "" when on the fallback */
+    const char *cfg;        /* where it came from: serial, page, mqtt, stored, fallback, bench */
+    /* chip */
+    const char *target, *idf;
+    int rev, cores, mhz;
+    /* memory: sizes the chip reports, not the build's */
+    unsigned flash_kb, psram_kb, pool_kb;
+    const char *psram;      /* bus mode of a detected PSRAM: octal, hex (P4), quad; NULL: none */
+    bool flash_emb, psram_emb;
+    /* the glass */
+    const char *ctrl, *bus; /* controller as stored; spi, i80, rgb, dsi, virtual */
+    int w, h;               /* as mounted now */
+    const char *render;     /* LVGL's colour format: rgb565, rgb565s, l8, i1 */
+    const char *wire;       /* what the controller is sent: rgb565, rgb888, bw */
+    int bits;               /* colour depth on the glass */
+    bool bgr, swap_bytes, invert, swap_xy, mirror_x, mirror_y;
+    int diag_mm, w_mm, h_mm, dpi, inset;
+    const char *shape;
+    bool epd;               /* refresh class: e-paper, else instant */
+    int epd_partials;       /* partial refreshes between full ones */
+    const char *buf;        /* LVGL render mode: partial, full, direct */
+    const char *buf_mem;    /* internal, psram */
+    int bufs, buf_lines;
+    int pclk_hz, rgb_bb;    /* rgb/dsi only */
+    bool rgb_rst;
+    /* touch: ctrl NULL or "" means no touch bus */
+    const char *tctrl;
+    bool touch;             /* a pointer device is registered */
+    /* backlight */
+    bool bl_pin, bl_dim;
+} device_info_t;
+
+/* capacitive / resistive and how many points, for a touch controller name
+ * this tree drives; false for one it does not know. */
+bool device_info_touch_kind(const char *ctrl, const char **kind, int *points);
+
+/* The object into out; false when it does not fit, never a cut object. */
+bool device_info_json(const device_info_t *d, char *out, size_t n);

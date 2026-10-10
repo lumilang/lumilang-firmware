@@ -251,4 +251,14 @@ bool panel_display_is_epd(void)
     return false;
 }
 
+/* The emulator's RGB framebuffer, as up/device says it. @req DEV-28 */
+void panel_display_describe(panel_display_desc_t *out)
+{
+    *out = (panel_display_desc_t) {
+        .ctrl = "qemu-rgb", .bus = "virtual", .wire = "rgb565", .bits = 16,
+        .buf = BOARD_FB_MODE == FB_MODE_DIRECT ? "direct" : "partial", .buf_mem = "internal",
+        .bufs = BOARD_FB_MODE == FB_MODE_DIRECT ? 1 : 2,
+        .buf_lines = BOARD_FB_MODE == FB_MODE_DIRECT ? BOARD_LCD_V_RES : FLUSH_LINES,
+    };
+}
 void panel_display_full_next(void) {}   /* every frame is whole here. @req HW-39 */

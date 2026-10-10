@@ -23,6 +23,7 @@
     "cap_control_env",
     "cap_control_display",
     "cap_control_board",
+    "cap_control_device",
     "cap_control_caps",
     "cap_control_fingerprint",
     "cap_control_proof"

@@ -88,6 +88,8 @@ bool ctrl_env(char *out, size_t n);
 /* LVGL task only; false may leave a cut string in out. @req DEV-18 */
 bool ctrl_display(char *out, size_t n);
 bool ctrl_board(char *out, size_t n);
+/* up/device's object (device_info.h); UI task. @req DEV-28 */
+bool ctrl_device(char *out, size_t n);
 const char *ctrl_caps(void);
 
 /* Where the way in has got to, or NULL when this image has no transport in it

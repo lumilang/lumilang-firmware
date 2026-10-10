@@ -198,6 +198,12 @@ static esp_err_t epd_swap(esp_lcd_panel_t *p, bool swap)
     return swap ? ESP_ERR_NOT_SUPPORTED : ESP_OK;
 }
 
+int epd_panel_partials(esp_lcd_panel_handle_t panel)
+{
+    epd_t *e = __containerof(panel, epd_t, base);
+    return !e->shown ? 0 : e->uc ? EPD_UC_PARTIALS_PER_FULL : EPD_PARTIALS_PER_FULL;
+}
+
 static esp_err_t epd_del(esp_lcd_panel_t *p)
 {
     epd_t *e = __containerof(p, epd_t, base);
