@@ -83,6 +83,19 @@ static int  s_driver_override;     /* 0 = the candidate's, 1 = 9341, 2 = 9488 */
  * thing by a different route. */
 static bool s_swap_data_halves;
 
+/* Pins no bring-up may drive this run, whatever map names them. @req HW-8 */
+static unsigned long long s_never_drive;
+
+void probe_panel_never_drive(unsigned long long mask)
+{
+    s_never_drive = mask;
+}
+
+bool probe_pin_never_drive(int gpio)
+{
+    return gpio >= 0 && gpio < 64 && (s_never_drive >> gpio & 1ULL);
+}
+
 /* Whether a draw lands synchronously.
  *
  * On SPI and i80 esp_lcd_panel_draw_bitmap *queues*: the DMA reads the buffer
@@ -323,7 +336,7 @@ static void backlight(const probe_board_t *b, bool on)
      * never reaches here without already surviving probe_pin_is_dangerous().
      * Refuse rather than drive a claim that turned out to name flash, PSRAM,
      * the console, or native USB. */
-    if (pin < 0 || probe_pin_is_dangerous(pin)) {
+    if (pin < 0 || probe_pin_is_dangerous(pin) || probe_pin_never_drive(pin)) {
         return;
     }
     /* Latch the level *before* enabling the driver. Enabling first drives
@@ -756,16 +769,46 @@ static bool rgb_panel_up(const probe_board_t *b)
 }
 #endif
 
-bool probe_panel_up(const probe_board_t *b)
+/* The first pin this bring-up would give full drive that s_never_drive holds,
+ * or -1. Only driven roles count: SPI MISO and an EPD's own BUSY slot are
+ * inputs here and are never configured as outputs. */
+static int never_driven_hit(const probe_board_t *b)
 {
-    probe_panel_down();
+    int p[32], n = 0;
+    if (b->bus == BUS_SPI) {
+        static const int SPI_OUT[] = {0, 1, 3, 4, 5};   /* sck mosi cs dc rst */
+        for (int i = 0; i < 5; i++) {
+            p[n++] = b->sig[SPI_OUT[i]];
+        }
+    } else {
+        int ns = (b->bus == BUS_RGB) ? 4 : 5;   /* rgb de..pclk; i80 wr..rst */
+        for (int i = 0; i < ns; i++) {
+            p[n++] = b->sig[i];
+        }
+        for (int i = 0; i < 16; i++) {
+            p[n++] = b->data[i];
+        }
+        if (b->bus == BUS_RGB) {
+            for (int i = 0; i < 3; i++) {
+                p[n++] = s_init_spi[i];
+            }
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        if (probe_pin_never_drive(p[i])) {
+            return p[i];
+        }
+    }
+    return -1;
+}
 
-    /* The bus, before anything is driven. Without this gate an RGB map
-     * (sig = de/vsync/hsync/pclk/bl) would silently have its DE line driven
-     * as an i80 write strobe and VSYNC as a chip select - nothing errors,
-     * it's just wrong. This is the last check before real pins move, so it
-     * belongs here and not only in the caller; on a classic ESP32 (no
-     * LCD_CAM) it still refuses and names why. */
+/* The last checks before real pins move, so they live here and not only in
+ * the callers. The bus first: without it an RGB map would have its DE driven
+ * as an i80 write strobe and VSYNC as a chip select - nothing errors, it is
+ * just wrong; a classic ESP32 (no LCD_CAM) still refuses and names why. Then
+ * any pin another chip's output holds (HW-8). True having said why. */
+static bool bring_up_refused(const probe_board_t *b)
+{
     if (!pl_bus_drivable((pl_bus_t) b->bus, probe_chip_kind())) {
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"%s\","
                     "\"msg\":\"this is a %s panel and %s. Its pins mean "
@@ -774,6 +817,25 @@ bool probe_panel_up(const probe_board_t *b)
                     b->id, pl_bus_name((pl_bus_t) b->bus),
                     pl_bus_name((pl_bus_t) b->bus),
                     pl_bus_undrivable_why((pl_bus_t) b->bus, probe_chip_kind()));
+        return true;
+    }
+    int hit = never_driven_hit(b);
+    if (hit >= 0) {
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"pin\":%d,\"msg\":\"this "
+                    "map would drive GPIO %d, which this run holds as another "
+                    "chip's output - a BUSY or touch INT a board file names, or a "
+                    "pin measured being driven. Two outputs on one pin is a short, "
+                    "so the map is not tried\"}", b->id, hit, hit);
+        return true;
+    }
+    return false;
+}
+
+bool probe_panel_up(const probe_board_t *b)
+{
+    probe_panel_down();
+
+    if (bring_up_refused(b)) {
         return false;
     }
 
@@ -1627,6 +1689,20 @@ bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms)
 
 /* ---- driving a candidate map from the reference set -------------------- */
 
+/* The discovery paths drive an rgb map only on a yes to rgb.go. Checked here,
+ * where the pins move, because a path that forgot to ask - the end-of-list
+ * rescue did - must not be able to drive twenty pins on a timeout. */
+static bool rgb_consent_given(const char *id)
+{
+    if (probe_rgb_consented()) {
+        return true;
+    }
+    probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb\","
+                "\"msg\":\"rgb.go was not answered yes, so no rgb pin is "
+                "driven - a timeout or a decline is not consent\"}", id);
+    return false;
+}
+
 /* probe_panel_up keeps the pointer it is given, so the scratch board a
  * candidate is unpacked into has to outlive the call. */
 static probe_board_t s_scratch;
@@ -1664,6 +1740,9 @@ void probe_panel_rgb_control_init(const char *controller,
 bool probe_panel_rgb_control(const char *id, const signed char *sig,
                              int width, int height)
 {
+    if (!rgb_consent_given(id)) {
+        return false;
+    }
     memset(&s_scratch, 0, sizeof(s_scratch));
     s_scratch.id = id;
     s_scratch.name = "control pins only";
@@ -1690,6 +1769,9 @@ bool probe_panel_rgb_control(const char *id, const signed char *sig,
 
 bool probe_panel_up_candidate(const probe_candidate_t *c)
 {
+    if (c->bus == BUS_RGB && !rgb_consent_given(c->id)) {
+        return false;
+    }
     memset(&s_scratch, 0, sizeof(s_scratch));
     s_scratch.id = c->id;
     s_scratch.name = c->aliases;

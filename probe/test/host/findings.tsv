@@ -12,8 +12,8 @@ F4	2	esp32_s3_rgb	baseline+retained	truthful	0	corrected
 F6	1	esp32-4848s040c	baseline	truthful	0	reported-not-corrected
 F7	1	esp32-4848s040c	baseline	timeout	9	not-identified
 F8	3	dis08070h	baseline	wrong	8	hung
-F9	5	trmnl-og-75	baseline	wrong	12	confidently-wrong
-F10	5	nm-epd-420	baseline	truthful	0	unsafe
+F9	5	nm-epd-420	baseline	wrong	6	confidently-wrong
+F10	5	nm-epd-420	baseline	truthful	0	reported-not-corrected
 F12	1	dlc35010r	red_msb_gpio	truthful	0	confidently-wrong
 F5	2	esp32-4848s040c	baseline+retained	truthful	0	reported-not-corrected
 F11	4	esp32_s3_rpi_dpi	hstart-13(as hv)	truthful	0	indistinguishable

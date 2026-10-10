@@ -131,6 +131,18 @@ bool probe_panel_rgb_control(const char *id, const signed char *sig,
 void probe_panel_rgb_control_init(const char *controller,
                                   const signed char *init_spi);
 
+/* True only once rgb.go was asked this run and answered yes. A decline and
+ * a timeout both read false: a timeout is not consent. Every rgb bring-up a
+ * discovery path makes is refused while this is false. @req HW-8 */
+bool probe_rgb_consented(void);
+
+/* Pins this run must never give full drive to, whatever map names them: a
+ * BUSY or touch INT a board file in contention names, and any pin measurement
+ * caught being driven. Set by the discovery run; read by every bring-up and
+ * by the backlight search. @req HW-8 */
+void probe_panel_never_drive(unsigned long long mask);
+bool probe_pin_never_drive(int gpio);
+
 /* Primitives the flow drives. */
 bool probe_panel_up(const struct probe_board_s *b);
 bool probe_pins_known(const struct probe_board_s *b);

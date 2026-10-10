@@ -195,6 +195,64 @@ static unsigned run_pkgver(void)
     return v;
 }
 
+/* @req HW-8. Pins no map may drive: another chip's output - measured moving
+ * under a held pull, a BUSY a board file in contention names, or the touch
+ * INT of the file this run matched. held_low at 0 mV is both NM-EPD-420's BUSY
+ * and lilygo_t_display_s3's grounded CS (GPIO 6 on each), so the panel-class
+ * answer decides which BUSY lines count: all on e-paper, only held ones when
+ * unsure, none on LCD. A touch INT counts where it reads held. */
+static bool held(const char *st)
+{
+    return st && (!strcmp(st, "held_low") || !strcmp(st, "held_high"));
+}
+
+static bool driven_by_other(const char *st)
+{
+    return st && (!strcmp(st, "active") || !strcmp(st, "unstable"));
+}
+
+static uint64_t file_busy_bit(const probe_board_t *f, const char *const *state,
+                              pl_panel_class_t panel_class)
+{
+    int b = (f && f->bus == BUS_SPI) ? f->sig[7] : -1;
+    if (b < 0 || b > 48 || panel_class == PL_PANEL_LCD) {
+        return 0;
+    }
+    return (panel_class == PL_PANEL_EPAPER || held(state[b])) ? 1ULL << b : 0;
+}
+
+/* The touch INT a file names: the controller's output, held by its pull. */
+static uint64_t touch_int_bit(const probe_board_t *f, const char *const *state)
+{
+    int t = f ? f->touch[2] : -1;
+    return (t >= 0 && t <= 48 && held(state[t])) ? 1ULL << t : 0;
+}
+
+static uint64_t never_drive_set(const probe_board_t *matched,
+                                const char *const *state,
+                                pl_panel_class_t panel_class)
+{
+    uint64_t by_file = file_busy_bit(matched, state, panel_class), m = 0;
+    for (int i = 0; i < probe_pin_matched_count(); i++) {
+        by_file |= file_busy_bit(probe_pin_matched_at(i), state, panel_class);
+    }
+    by_file |= touch_int_bit(matched, state)
+             | touch_int_bit(probe_pin_matched_file(), state);
+    for (int p = 0; p < 49; p++) {
+        m |= driven_by_other(state[p]) ? 1ULL << p : 0;
+        if ((m | by_file) >> p & 1ULL) {
+            probe_emitf("{\"t\":\"note\",\"pin\":%d,\"msg\":\"GPIO %d is "
+                        "another chip's output (%s), so no map and no backlight "
+                        "test drives it this run\"}", p, p,
+                        (by_file >> p & 1ULL)
+                          ? "a board file this run could be names it BUSY or touch INT"
+                          : "measured being driven");
+        }
+    }
+    probe_panel_never_drive(m | by_file);
+    return m | by_file;
+}
+
 bool probe_discover(void)
 {
     if (PROBE_CANDIDATE_COUNT == 0) {
@@ -430,9 +488,8 @@ bool probe_discover(void)
     pl_panel_class_t panel_class = ask_panel_class();
     probe_backlight_set_lampless(panel_class == PL_PANEL_EPAPER);
 
-    /* Static, not stack. These are ~1.2 kB between them and this function
-     * then calls down into the ask machinery, which needs a kilobyte of its
-     * own for one line of JSON. A task stack is the wrong place for either. */
+    /* Static, not stack: ~1.2 kB, and the ask machinery below needs a
+     * kilobyte of task stack of its own for one line of JSON. */
     static const char *state[49];
     static int mv[49];
     static probe_pin_reading_t raw[49];
@@ -475,6 +532,7 @@ bool probe_discover(void)
                 "means something is holding or damping the pin. A panel's inputs "
                 "are high-impedance, so this ranks candidates - it does not "
                 "decide them.\"}", loaded, freep);
+    touch_driven |= never_drive_set(matched, state, panel_class);
 
     /* And the same pins timed rather than classified, paired with the word
      * above. Collected only: nothing downstream reads a decay record, no

@@ -286,6 +286,11 @@ static bool rgb_consent(void)
     return s_rgb_allowed;
 }
 
+bool probe_rgb_consented(void)
+{
+    return s_rgb_asked && s_rgb_allowed;
+}
+
 /* @req HW-22
  * The box/listing resolution, asked once a run before the first rgb
  * candidate is driven - see pl_rgb_size_question. Free text rather than a

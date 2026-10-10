@@ -527,6 +527,13 @@ static bool bl_retry_refused(void)
     return false;
 }
 
+/* A pin the retry may drive: ours to drive, and no other chip's output. */
+static bool bl_field_ok(int p)
+{
+    return p >= 0 && p <= 48 && !probe_pin_is_dangerous(p)
+        && !probe_pin_never_drive(p);
+}
+
 bool probe_backlight_retry(const char *reason, int hint)
 {
     if (bl_retry_refused()) {
@@ -538,16 +545,16 @@ bool probe_backlight_retry(const char *reason, int hint)
      * Nothing else - a retry that reconsiders everything is the search that
      * already failed. */
     int field[MAX_BL], n = 0;
-    if (hint >= 0 && hint <= 48 && !probe_pin_is_dangerous(hint)) {
+    if (bl_field_ok(hint)) {
         field[n++] = hint;
     }
     for (int i = 0; i < s_bl_ntrial && n < MAX_BL; i++) {
-        bool dup = false;
+        bool dup = !bl_field_ok(s_bl_trial[i]);
         for (int k = 0; k < n; k++) dup |= (field[k] == s_bl_trial[i]);
         if (!dup) field[n++] = s_bl_trial[i];
     }
     for (int i = 0; i < s_bl_nlast && n < MAX_BL; i++) {
-        bool dup = false;
+        bool dup = !bl_field_ok(s_bl_last[i]);
         for (int k = 0; k < n; k++) dup |= (field[k] == s_bl_last[i]);
         if (!dup) field[n++] = s_bl_last[i];
     }
