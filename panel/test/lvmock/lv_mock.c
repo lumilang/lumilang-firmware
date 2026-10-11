@@ -1289,6 +1289,8 @@ void lv_timer_reset(lv_timer_t *t) { (void) t; }
 lv_timer_t *lv_display_get_refr_timer(lv_display_t *d) { (void) d; return (lv_timer_t *) &s_mock_timer; }
 void lv_obj_report_style_change(lv_style_t *style) { (void) style; }
 void lv_timer_resume(lv_timer_t *t) { (void) t; }
+bool lv_timer_get_paused(lv_timer_t *t) { (void) t; return true; }
+void lv_timer_delete(lv_timer_t *t) { (void) t; }
 void lv_obj_set_style_transform_pivot_x(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_obj_set_style_transform_pivot_y(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_image_set_rotation(lv_obj_t *o, int32_t angle) { (void) o; (void) angle; }

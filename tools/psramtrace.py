@@ -61,6 +61,7 @@ WORK = {
     "energy_house": {"patch": [{"pv_power": v} for v in (5.1, 3.3, 6.0, 2.2, 7.5, 4.0)]},
     "_house": {"patch": [{"pv_kw": v} for v in (5.1, 3.3, 6.0)] + [{"view": 1}, {"view": 0}]},
     "turntable_house_v2": {"patch": [{"pv_kw": 5.1}, {"view": 1}, {"view": 0}], "drag": ["120 160 360 160 12"]},
+    "turntable_house_3d": {"patch": [{"pv_kw": 5.1}, {"view": 1}, {"view": 0}], "drag": ["120 160 360 160 12"]},
 }
 
 
@@ -72,7 +73,7 @@ def setup(_a):
     """Espressif's QEMU, rebuilt with --enable-plugins (theirs is built without), and the cache plugin."""
     q = QDIR / "qemu"
     if not (q / "build" / "qemu-system-xtensa").exists():
-        subprocess.run("DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pkg-config libglib2.0-dev "
+        subprocess.run("apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pkg-config libglib2.0-dev "
                        "libpixman-1-dev libgcrypt20-dev libslirp-dev python3-venv flex bison zlib1g-dev >/dev/null",
                        shell=True, check=True)
         QDIR.mkdir(parents=True, exist_ok=True)

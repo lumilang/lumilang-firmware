@@ -323,6 +323,10 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 lv_color_t lv_color_hex(uint32_t c);
 static inline bool lv_color_eq(lv_color_t a, lv_color_t b) { return a.hex == b.hex; }
 uint32_t   lv_color_to_u32(lv_color_t c);
+static inline uint16_t lv_color_to_u16(lv_color_t c)
+{
+    return (uint16_t) (((c.hex >> 8) & 0xF800) | ((c.hex >> 5) & 0x07E0) | ((c.hex >> 3) & 0x001F));
+}
 lv_style_res_t lv_obj_get_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_value_t *v,
                                            lv_style_selector_t s);
 void lv_obj_set_local_style_prop(lv_obj_t *o, lv_style_prop_t p, lv_style_value_t v, lv_style_selector_t s);
@@ -341,6 +345,8 @@ lv_timer_t *lv_timer_create(lv_timer_cb_t cb, uint32_t period, void *user_data);
 void lv_timer_pause(lv_timer_t *t);
 void lv_timer_reset(lv_timer_t *t);
 void lv_timer_resume(lv_timer_t *t);
+bool lv_timer_get_paused(lv_timer_t *t);
+void lv_timer_delete(lv_timer_t *t);
 void lv_obj_set_style_transform_pivot_x(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_obj_set_style_transform_pivot_y(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_image_set_rotation(lv_obj_t *o, int32_t angle);

@@ -103,6 +103,8 @@ forward: record_cond_refs
 forward: render_into
 forward: render_parsed
 forward: render_tree_doc
+forward: s3_build
+forward: s3_patch
 forward: set_report
 forward: shapes_bind_lookup
 forward: shapes_build

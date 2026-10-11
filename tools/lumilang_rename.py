@@ -12,6 +12,8 @@ different places (`radius`, `overflow`, `max`, `ms`). The file's own
 formatting is kept; only the changed tokens are replaced, and the result is
 checked against a plain rewrite of the parsed document.
 
+A POC 3D scene's `poc_*` words become the format's (`poc_side: "k"` becomes `side: {set: "k"}`).
+
 Value changes: `opa` 0-255 becomes `opacity` 0-100; on a node still written
 with `t`, `needle.length` and `ticks.inner`/`outer` halve into radius units
 and a scale's `scale_rotation` + `scale_angle` become `from`/`to`. A document
@@ -35,6 +37,13 @@ PAINT = {"bg": "background_color", "bg_to": "gradient_to",
          "arc_bg": "track_color", "arc_w": "arc_width", "arc_from": "from",
          "arc_to": "to", "line_color": "stroke_color", "line_w": "stroke_width",
          "scale_w": "scale_width", "scale_tick_len": "scale_tick_length"}
+# The POC 3D scene's words (#1775) as the format's (UI-104).
+SCENE = {"poc_camera": "camera", "poc_at": "position", "poc_size": "size", "poc_points": "points",
+         "poc_open": "open", "poc_cast": "cast", "poc_on": "on_face", "poc_to": "lead", "poc_side": "side",
+         "poc_hit": "hit_items"}
+CAMERA = {"poc_pitch": "pitch", "poc_light": "light", "poc_levels": "levels", "poc_ramps": "ramps",
+          "poc_shadow": "shadow"}
+BOX.update(SCENE)
 PROP = dict(PAINT, color="color")      # transition.prop named a paint key
 EASE = {"curve": "timing_function", "ms": "duration"}
 EACH = {"max": "limit", "margin": "overscan"}
@@ -44,14 +53,16 @@ VALUE = {"justify": {"between": "space_between"}, "scroll": {"xy": "both"},
          "gradient_direction": {"h": "to_right", "v": "to_bottom"},
          "touch_action": {"exclude": "none"}, "font": FONT,
          "timing_function": {"step": "step_end"},
-         "shape": {"ortho": "orthogonal"}, "dismiss": {"tap-outside": "tap_outside"}}
+         "shape": {"ortho": "orthogonal"}, "dismiss": {"tap-outside": "tap_outside"},
+         "type": {"poc_box": "cuboid", "poc_prism": "prism", "poc_extrude": "extrusion", "poc_face": "face",
+                  "poc_line": "polyline"}}
 for _k in ("background_color", "gradient_to", "color", "border_color", "arc_color",
            "track_color", "stroke_color", "fill_color", "scale_color"):
     VALUE[_k] = COLOUR
 BINDS = {"hidden", "disabled", "height", "text", "value", "rotate"}
 # Every name an old key may become, for keeping a file's formatting.
 RENAMED = {}
-for _t in (BOX, PAINT, EACH, SCALE, EASE,
+for _t in (BOX, PAINT, EACH, SCALE, EASE, CAMERA,
            {"styles": "classes", "scale_rotation": "from", "scale_angle": "to"}):
     for _o, _n in _t.items():
         RENAMED.setdefault(_o, set()).add(_n)
@@ -144,12 +155,15 @@ MEMBER = {
     "needle": lambda v, old: halved(v, ("length",) if old else ()),
     "ticks": lambda v, old: halved(v, ("inner", "outer") if old else ()),
     "route": lambda v, old: renamed(v, {}),
+    "camera": lambda v, old: renamed(v, CAMERA),
     "binding": lambda v, old: {k: binding(b) for k, b in v.items()},
 }
 
 
 def members(k, v, old):
     """A node member's new form, as {key: value} - usually one pair."""
+    if k == "side" and isinstance(v, str):    # the POC's key name, now what the lead writes
+        return {"side": {"set": v}}
     if not isinstance(v, (dict, list)):
         return {SCALE.get(k, k): v}
     if k == "transition" and isinstance(v, dict):
