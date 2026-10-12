@@ -20,9 +20,14 @@ TEE      a short wall in a T against a long one, frames on the long one far alon
 CAP      a decal covering a cuboid's whole top, seen from above, shows none of the top's own colour at its edge.
 DEEP     past S3_RUN items, a slab beside the foot of a 16-unit wall face, nearer by centroid but behind it, stays
          under it although whole windows of items lie between their centroids.
+WHOLE    a scene drawn moving (`--scene-moving 1`) has only whole pixels of its faces' colour, drawn at rest it has edge
+         blends, drawn with cheap edges (`2`) only quarter steps between them; a drag's frames turning turntable_house_3d are drawn whole, and once it rests the glass is full quality.
+FINAL    a first draw, one patch and patches 300 ms apart without a finger are full quality with no settle repaint; a
+         drag moves on a colour panel and settles, an e-paper panel draws it final and never settles.
 """
 import json
 import math
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -118,6 +123,57 @@ def camera_state(exe, tmp, fails):
         _, _, same = patch_step(exe, path, W, H, {**base, **was}, {**base, **now}, tmp, f"layer{now['floor']}")
         shown = pixels(exe, tmp, f"layer_s{now['floor']}", layer, {**base, **now})
         check(fails, same and (shown == 0) == (now["floor"] > 0), f"LAYER: floor {was['floor']} -> {now['floor']} patched equals built, {shown} px")
+
+
+def whole(exe, tmp, fails):
+    doc = scene([{"type": "cuboid", "class": "wall", "position": [0, 0, 0], "size": [3, 3, 3]}])
+    path = Path(tmp) / "whole.json"
+    path.write_text(json.dumps(doc))
+    blends = {}
+    for moving in (1, 0):
+        render_at(exe, path, W, H, ["--state", json.dumps({"yaw": 30}), "--scene-moving", str(moving), "--raw", f"{tmp}/w{moving}"])
+        px = read_rgb(Path(f"{tmp}/w{moving}-{W}x{H}.rgb"), W, H)
+        flat = {(0, 0, 0)} | {tuple(px[o:o + 3]) for o in range(0, len(px), 3) if RED(px, o)}
+        blends[moving] = sum(1 for o in range(0, len(px), 3) if tuple(px[o:o + 3]) not in flat and not RED(px, o))
+    check(fails, blends[1] == 0 and blends[0] > 50, f"WHOLE: moving {blends[1]} blended px, at rest {blends[0]}")
+    render_at(exe, path, W, H, ["--state", json.dumps({"yaw": 30}), "--scene-moving", "2", "--raw", f"{tmp}/w2"])
+    px = read_rgb(Path(f"{tmp}/w2-{W}x{H}.rgb"), W, H)
+    shades = {tuple(px[o:o + 3]) for o in range(0, len(px), 3)}
+    check(fails, 3 <= len(shades) <= 5, f"WHOLE: cheap edges paint {len(shades)} shades: black, red and its quarter steps")
+    house = ROOT / "lumilang/examples/turntable_house_3d/turntable_house_3d.lumi.json"
+    frames, last = {}, {}
+    for moving in (-1, 0):   # a finger turning the house: its frames, then the glass once it rests
+        render_at(exe, house, W, H, ["--partial", "--board-loop", "--scene-moving", str(moving), "--drag-xy",
+                                     f"{W // 2},{H // 2},{W // 2 + W // 4},{H // 2},8,400", "--raw", f"{tmp}/drag{moving}"])
+        frames[moving] = Path(f"{tmp}/drag{moving}-drag.rgb").read_bytes()
+        last[moving] = read_rgb(Path(f"{tmp}/drag{moving}-{W}x{H}.rgb"), W, H)
+    check(fails, frames[-1] != frames[0] and last[-1] == last[0],
+          f"WHOLE: a drag's frames {'differ' if frames[-1] != frames[0] else 'equal'}, at rest {'=' if last[-1] == last[0] else '!='} full quality")
+
+
+def s3_stats(r):
+    """A render's 3D settle repaints and faces filled below full quality (`@@S3`); none printed is none."""
+    m = re.search(r"^@@S3 (\{.*\})$", r.stdout, re.M)
+    return json.loads(m.group(1)) if m else {"settles": 0, "moving_fills": 0}
+
+
+def final(exe, tmp, fails):
+    house = ROOT / "lumilang/examples/turntable_house_3d/turntable_house_3d.lumi.json"
+    drag = ["--partial", "--board-loop", "--drag-xy", f"{W // 2},{H // 2},{W // 2 + W // 4},{H // 2},8,400"]
+    first = s3_stats(render_at(exe, house, W, H, ["--raw", f"{tmp}/first"]))
+    render_at(exe, house, W, H, ["--scene-moving", "0", "--raw", f"{tmp}/first0"])
+    same = read_rgb(Path(f"{tmp}/first-{W}x{H}.rgb"), W, H) == read_rgb(Path(f"{tmp}/first0-{W}x{H}.rgb"), W, H)
+    check(fails, same and first == {"settles": 0, "moving_fills": 0}, f"FINAL: a first draw is full quality ({first})")
+    st = json.dumps({"yaw": 30})
+    for label, extra in (("one patch", ["--again-state", json.dumps({"yaw": 31})]),
+                         ("patches 300 ms apart", ["--again-state", json.dumps({"yaw": 31}), "--again2-state",
+                                                   json.dumps({"yaw": 32}), "--again2-ms", "300"])):
+        got = s3_stats(render_at(exe, house, W, H, ["--partial", "--board-loop", "--state", st] + extra))
+        check(fails, got == {"settles": 0, "moving_fills": 0}, f"FINAL: {label} without a finger is full quality ({got})")
+    rgb = s3_stats(render_at(exe, house, W, H, drag))
+    epd = s3_stats(render_at(exe, house, W, H, ["--color", "epd"] + drag))
+    check(fails, rgb["moving_fills"] > 0 and rgb["settles"] >= 1 and epd == {"settles": 0, "moving_fills": 0},
+          f"FINAL: a drag moves on a colour panel ({rgb}), an e-paper panel paints it final with no settle ({epd})")
 
 
 SLANT = {"angle": {"$": "yaw"}, "pitch": 41.3, "scale": [3, 4], "at": [50, 50], "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
@@ -218,6 +274,8 @@ def main():
         wall_order(exe, tmp, fails)
         joins(exe, tmp, fails)
         tee(exe, tmp, fails)
+        whole(exe, tmp, fails)
+        final(exe, tmp, fails)
     if fails:
         sys.exit(f"test_scene3d_render: {len(fails)} failed: {', '.join(fails)}")
     print("test_scene3d_render: ok")

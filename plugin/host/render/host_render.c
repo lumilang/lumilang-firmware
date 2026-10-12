@@ -556,7 +556,10 @@ static void usage(void)
         "                            loop does, so a 33 ms refresh draws every\n"
         "                            33 ms rather than every third 16 ms step;\n"
         "                            with --resume the picture is the last\n"
-        "                            refresh's, not one more draw at --tick)\n");
+        "                            refresh's, not one more draw at --tick)\n"
+        "              [--scene-moving -1|0|1|2]  (a 3D scene's face edges: cheap\n"
+        "                            while it turns, -1; always full quality, 0;\n"
+        "                            whole pixels, 1; quarter-step blends, 2)\n");
 }
 
 /* Advance the simulated clock to `target_ms` (absolute, the same clock
@@ -962,6 +965,7 @@ static int bench_arg(int argc, char **argv, int *i, render_opts_t *o)
     }
     if (strcmp(argv[*i], "--sweep") == 0 && *i + 1 < argc) { o->sweep = argv[++*i]; return 1; }
     if (strcmp(argv[*i], "--psram-free") == 0 && *i + 1 < argc) { lumilang_cache_psram = strtoull(argv[++*i], NULL, 10); return 1; }
+    if (strcmp(argv[*i], "--scene-moving") == 0 && *i + 1 < argc) { lumilang_s3_moving = atoi(argv[++*i]); return 1; }
     return xform_arg(argc, argv, i, o);
 }
 
@@ -1192,6 +1196,8 @@ static void bench_setup(const render_opts_t *o)
     }
     if (o->sweep) bench_sweep(o);
     if (o->gesture) bench_gesture(o);
+    if (lumilang_s3_settles || lumilang_s3_moving_fills)
+        printf("@@S3 {\"settles\":%u,\"moving_fills\":%u}\n", (unsigned) lumilang_s3_settles, (unsigned) lumilang_s3_moving_fills);
     uint32_t skipped, missed;
     lumilang_keys_debug_counts(&skipped, &missed);
     if (o->keys) printf("@@KEYS {\"skipped\":%u,\"missed\":%u}\n", (unsigned) skipped, (unsigned) missed);
