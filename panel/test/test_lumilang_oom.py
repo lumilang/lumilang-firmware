@@ -14,7 +14,7 @@ from lumilang_cc import run
 
 if __name__ == "__main__":
     # the modelled internal RAM is lvglcmp's counting allocator, wrapped at link time; lvmock's widgets stay off it.
-    # lumilang_test_util.h's render() and tree walk are not this test's: it renders through lumilang_render() itself.
+    # lumilang_test_util.h's render() and tree walk are not this test's: it renders through lumilang_load() itself.
     sys.exit(run("test_lumilang_oom", __doc__, cflags=[
         "-DLVMOCK_REAL_MALLOC", "-Wno-unused-function",
         "-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup"]))

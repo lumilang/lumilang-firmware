@@ -41,7 +41,7 @@ static bool  s_error;                /* division by zero, until cleared */
 
 /* The readout, as a state document the renderer can bind to. Static because
  * plug_refresh() does not take ownership and the renderer reads it before
- * returning - the same contract lumilang_render() already has for a view. */
+ * returning - the same contract lumilang_load() already has for a view. */
 static char s_state[64];
 
 /* Whether the readout has been drawn since this app was opened. */

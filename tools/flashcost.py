@@ -373,10 +373,10 @@ def cmd_selftest(a):
     s = Session(a)
     base = mh.sha12(a.commit)
     wt = worktree(base, s.work)
-    src = wt / "panel" / "main" / "luminode.c"
+    src = wt / "lumilang" / "engine" / "luminode.c"
     src.write_text(src.read_text() + "\nstatic const unsigned char flashcost_probe[1024] = {1, 2, 3};\nvolatile unsigned char flashcost_sink;\n"
                               "__attribute__((constructor)) static void flashcost_probe_use(void) { flashcost_sink = ((volatile const unsigned char *) flashcost_probe)[flashcost_sink]; }\n")
-    for c in (["add", "panel/main/luminode.c"], ["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "flashcost probe"]):
+    for c in (["add", "lumilang/engine/luminode.c"], ["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "flashcost probe"]):
         mh.git(*c, repo=wt)
     head = mh.git("rev-parse", "HEAD", repo=wt).strip()
     rows = {r: {x["target"]: x for x in measure_commit(r, s.work, s.targets, s.log)} for r in (base, head)}

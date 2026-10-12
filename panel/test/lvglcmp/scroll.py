@@ -31,9 +31,9 @@ from rate import ROOT, clock_faces_render_binary, ir_minus_flush
 
 FRAME_MS = 33
 ALL_PATCH = """# lab tree only, never committed: realise every row when overscan >= 9
-sed -i 's|    if (margin < 0) margin = 0;|&\\n    if (margin >= 9) return 100000;|' panel/main/lumilang_virt.inc
-sed -i 's|            : (\\*paged ? 0 : LUMILANG_LAZY_MARGIN_ROWS);|&\\n    if (*margin >= 9) *margin = 100000;|' panel/main/lumilang_build.inc
-touch panel/main/lumilang.c   # the harness does not track the .inc files"""
+sed -i 's|    if (margin < 0) margin = 0;|&\\n    if (margin >= 9) return 100000;|' lumilang/engine/lumilang_virt.inc
+sed -i 's|            : (\\*paged ? 0 : LUMILANG_LAZY_MARGIN_ROWS);|&\\n    if (*margin >= 9) *margin = 100000;|' lumilang/engine/lumilang_build.inc
+touch lumilang/engine/lumilang.c   # the harness does not track the .inc files"""
 
 
 def row(i, literal, ids):

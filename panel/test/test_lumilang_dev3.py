@@ -9,7 +9,7 @@
 Exits non-zero if the build fails or any check does.
 
 DEV-3's second acceptance line - "updating a subject redraws only the widgets
-bound to it" - was false in panel/ for as long as lumilang_render() has existed,
+bound to it" - was false in panel/ for as long as lumilang_load() has existed,
 while DEV-3 sat at `status: done`. Nothing went red, because `reqtrace check`
 verifies that a marker RESOLVES, not that an `accepts` line is MET. A
 requirement being implemented once is not a requirement going away, and this is
@@ -22,7 +22,7 @@ instruction count in it. The figures live in ~/research/lumilang-fastpath.md.
 Same shape and the same reasoning as test_lumilang_algo.py next to it: a plain
 `cc` unit test that would be one line of CI like panel/test/test_gesture.c;
 it imports plugin/host/harness.py for the compiler. lumilang.c reads its document
-through panel/main/luminode.c since FMT-2, so nothing here links cJSON.
+through lumilang/engine/luminode.c since FMT-2, so nothing here links cJSON.
 """
 
 import sys

@@ -21,8 +21,11 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 
+#include "esp_err.h"
 #include "lumilang.h"
-#include "theme/lumilang_theme.h"
+#include "lumilang_icons.h"
+#include "lumilang_assets.h"
+#include "lumilang_theme.h"
 #include "images/icons_compiled.h"
 #include "panel.h"
 #include "panel_setup_mqtt.h"
@@ -34,6 +37,7 @@
 #include "panel_time.h"
 #include "plug.h"
 #include "plug_doc.h"
+#include "plug_view.h"
 #include "fps_overlay.h"
 
 /* Outside the guard, and that is the change LAB-13 asks for: the control
@@ -84,11 +88,16 @@ static void say_verb(const char *verb);
 static void on_emit_value(const char *verb, const char *from, double value);
 static void theme_for_glass(void);
 
+static void on_event(const lumilang_event_t *event)
+{
+    if (event->kind == LUMILANG_EVENT_VALUE) on_emit_value(event->verb, event->from, event->value);
+    else on_emit(event->verb, event->from);
+}
+
 /* What the renderer needs from the panel once the display is up. */
 static void lumilang_hooks(void)
 {
-    lumilang_set_emit_cb(on_emit);
-    lumilang_set_value_cb(on_emit_value);
+    lumilang_on_event(on_event);
     lumilang_icons_set(&icons_compiled);
     panel_globals_init(NULL);
     theme_for_glass();
@@ -161,7 +170,7 @@ static void apply_nav(void)
     char mode[8];
     panel_pref_nav_load(mode, sizeof(mode));
     if (panel_keys_navigate()) strlcpy(mode, "buttons", sizeof(mode));   /* @req UI-100: a keypad reaches the bar by focus */
-    navbar_apply(navbar_mode_from(mode), !strcmp(lumilang_shape(), "round"));
+    navbar_apply(navbar_mode_from(mode), !strcmp(lumilang_screen().shape, "round"));
 }
 
 /* The debug FPS chart overlay's on/off choice, the same shape as apply_nav()
@@ -211,7 +220,7 @@ static const char *EMPTY_VIEW =
 
 /* Whether render() last actually built a screen - lumilang.h's own contract
  * for app_main()'s DEV-9 check below: comparing lv_screen_active() to a
- * saved pointer is only valid across one lumilang_render() call, and this path
+ * saved pointer is only valid across one lumilang_load() call, and this path
  * makes two (ui_wifi_show()/ui_lock_show(), then plug_home()); the second
  * screen can reuse the first's just-freed address, which v9.6.0's changed
  * struct sizes made this boot sequence start doing. Starts true so the
@@ -430,8 +439,8 @@ static void lvgl_task(void *arg)
     panel_gesture_start(lv_indev_get_next(NULL),
                         lv_display_get_horizontal_resolution(NULL),
                         lv_display_get_vertical_resolution(NULL),
-                        lumilang_dpi(), !strcmp(lumilang_shape(), "round"));
-    lumilang_set_safe_inset(panel_gesture_inset());
+                        lumilang_screen().dpi, !strcmp(lumilang_screen().shape, "round"));
+    LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
     apply_boot_prefs();
 
     if (!boot_open()) {
@@ -461,7 +470,7 @@ static void lvgl_task(void *arg)
      *
      * This block used to sit below, after a provisioning screen had already
      * been rendered, and it cost nothing while that screen lasted zero
-     * frames. It costs something now. lumilang_set_safe_inset() is what keeps a
+     * frames. It costs something now. The screen's safe inset is what keeps a
      * document off the curve of a round panel, and a screen built before the
      * inset is known is built to the bounding box: on a 466x466 round panel
      * the picker's first frame put "Not now" at 239,406, with its far corner
@@ -474,8 +483,8 @@ static void lvgl_task(void *arg)
     panel_gesture_start(lv_indev_get_next(NULL),
                         lv_display_get_horizontal_resolution(NULL),
                         lv_display_get_vertical_resolution(NULL),
-                        lumilang_dpi(), !strcmp(lumilang_shape(), "round"));
-    lumilang_set_safe_inset(panel_gesture_inset());
+                        lumilang_screen().dpi, !strcmp(lumilang_screen().shape, "round"));
+    LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
     apply_boot_prefs();
 
     /* A board with no credentials comes up on the screen that fixes that.
@@ -506,7 +515,7 @@ static void lvgl_task(void *arg)
      * A board without credentials is not a panel yet, and that is what this
      * file used to lose in the next line. plug_home() was called
      * unconditionally, in the same breath as ui_wifi_show() and with no pump
-     * between them, and lumilang_render() deletes the screen it replaces - so
+     * between them, and lumilang_load() deletes the screen it replaces - so
      * the network picker was on the glass for zero frames and what a person
      * actually saw was the set's home screen. That is the opposite of the
      * paragraph above and of what PROV-1 asks for. The set is started either
@@ -517,7 +526,7 @@ static void lvgl_task(void *arg)
      * they would from anywhere else.
      *
      * The second half of the condition is DEV-9's, and it is the one thing
-     * this change could have broken. lumilang_render() refuses a document that
+     * this change could have broken. lumilang_load() refuses a document that
      * does not fit the pool (@req CAP-1) and leaves the screen that was up
      * still up - which at this point in a boot is nothing at all. Comparing
      * the active screen is how that is noticed here without keeping a second
@@ -656,9 +665,9 @@ static void bench_density(void)
     };
     if (BOARD_SHAPE_ROUND) {
         strlcpy(bench.shape, "round", sizeof(bench.shape));
-        lumilang_set_shape(panel_shape(&bench));
+        LUMILANG_SCREEN_SET(shape, panel_shape(&bench));
     }
-    lumilang_set_dpi(panel_dpi(&bench));
+    LUMILANG_SCREEN_SET(dpi, panel_dpi(&bench));
     panel_idle_begin(&bench);
 }
 #endif
@@ -763,7 +772,7 @@ void app_main(void)
 #if PANEL_SIM
     bench_density();
 #else
-    lumilang_set_dpi(panel_dpi(&cfg));
+    LUMILANG_SCREEN_SET(dpi, panel_dpi(&cfg));
     panel_idle_begin(&cfg);
     panel_keys_start(&cfg);   /* @req HW-33 */
 #endif

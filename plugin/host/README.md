@@ -30,10 +30,10 @@ warm; 0.4 s from cold.
 
 **Tier 2 — the plugin's screen.** `harness.py render <plugin>`. The same
 plugin objects, linked against LVGL built for this machine from the target's
-own configuration, plus `panel/main/lumilang.c` unchanged, drawing into a lump of
+own configuration, plus `lumilang/engine/lumilang.c` unchanged, drawing into a lump of
 memory. Out come a PNG and the `@@W` widget-tree dump `espsim tree` emits — the
 same bytes, from the same function, because the dumper now lives in
-`panel/main/lumilang_dump.c` and both callers use it. Measured: **2.0 s to link,
+`lumilang/engine/lumilang_dump.c` and both callers use it. Measured: **2.0 s to link,
 9 ms per geometry**, plus a one-off 6.4 s to build LVGL.
 
 Because there is no hardware underneath, the geometry is an argument. One run
@@ -248,7 +248,7 @@ that and grades the screen against `lumilang/TOUCH.md` with no renderer, no
 emulator and no board anywhere near it.
 
 Three fields the console stream did not carry before, all of them from
-`panel/main/lumilang_dump.c` and therefore in both producers at once:
+`lumilang/engine/lumilang_dump.c` and therefore in both producers at once:
 
 - `clickable`, without which a dump describes a screen with no touch targets
   and passes every rule there is;

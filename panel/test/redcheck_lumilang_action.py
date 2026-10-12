@@ -7,7 +7,7 @@ This is not part of the suite; it is the evidence FOR the suite, and it is in
 the tree rather than in a report because a claim that a check was once seen red
 is worth nothing if nobody can take it again.
 
-For each named behaviour, it breaks panel/main/lumilang_action.inc,
+For each named behaviour, it breaks lumilang/engine/lumilang_action.inc,
 lumilang_build.inc or lumilang_look.inc at exactly the line that decides that
 behaviour, runs test_lumilang_action.py, records what went red, and puts the file back. A check
 that stays GREEN while the code it claims to be about is broken is a check that
@@ -34,9 +34,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-ACT = ROOT / "panel" / "main" / "lumilang_action.inc"
-BLD = ROOT / "panel" / "main" / "lumilang_build.inc"
-LOK = ROOT / "panel" / "main" / "lumilang_look.inc"
+ACT = ROOT / "lumilang" / "engine" / "lumilang_action.inc"
+BLD = ROOT / "lumilang" / "engine" / "lumilang_build.inc"
+LOK = ROOT / "lumilang" / "engine" / "lumilang_look.inc"
 
 # (label, [(file, old, new), ...])
 MUTATIONS = [

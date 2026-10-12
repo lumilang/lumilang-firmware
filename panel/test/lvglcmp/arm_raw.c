@@ -77,7 +77,7 @@ const char *arm_name(void) { return "raw"; }
 void arm_init(void)
 {
     /* Nothing to resolve. The faces are the generated tables straight out of
-     * panel/main/theme/; only the ones these screens name are linked, which
+     * lumilang/engine/theme/; only the ones these screens name are linked, which
      * is the difference between a screen that knows its own fonts and a
      * renderer that must be able to answer any role a document asks for. */
 }
@@ -415,7 +415,7 @@ void arm_build(void)
     /* Lay the tree out INSIDE the measured region, because lumilang does.
      *
      * This line is a correction, and the number it corrects was already
-     * quoted. lumilang_render() ends in lv_obj_update_layout() (build_screen),
+     * quoted. lumilang_load() ends in lv_obj_update_layout() (build_screen),
      * so LVGL's whole layout pass fell inside the toggled region for the
      * lumilang arm and outside it - in the driver's untoggled settle() - for
      * this one. Both arms lay the same tree out and both pay for it; only one

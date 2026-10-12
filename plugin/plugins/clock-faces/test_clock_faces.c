@@ -219,7 +219,7 @@ static void a_tap_moves_to_the_next_face(void)
 
     hp_emit("face.next");
     hp_check(hp_doc() && first && strcmp(hp_doc(), first) != 0,
-             "a tap answers with a DIFFERENT document. lumilang_render() "
+             "a tap answers with a DIFFERENT document. lumilang_load() "
              "compares the document text, so this is what makes the switch a "
              "rebuild rather than a patch of the face that was there");
 }
@@ -468,7 +468,7 @@ static void a_second_that_has_not_turned_costs_nothing(void)
  * composed STRING against what was last drawn, and the string only moves
  * when cap_time_format()'s answer does - once a second, no matter how often
  * tick() runs. The sweep a person sees between seconds is already the arc's
- * own lv_anim_t (panel/main/lumilang.c, @req UI-28), retargeted once per
+ * own lv_anim_t (lumilang/engine/lumilang.c, @req UI-28), retargeted once per
  * plug_refresh(); it is not driven by this plugin's own cadence. A faster
  * tick() would add wakeups and build() calls with nothing behind them. */
 static void ticking_thirty_times_a_second_draws_no_more_often(void)

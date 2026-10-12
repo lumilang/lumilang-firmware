@@ -5,7 +5,7 @@
 
 Two binaries, never one:
 
-    cmp.lumilang.<variant>   panel/main/lumilang.c + luminode + the theme + a document
+    cmp.lumilang.<variant>   lumilang/engine/lumilang.c + luminode + the theme + a document
     cmp.raw.<variant>     the same screens as lv_*() calls, and nothing else
 
 They are separate executables because half the question is what each arm
@@ -39,7 +39,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
 MAIN = ROOT / "panel" / "main"
-THEME = MAIN / "theme"
+ENGINE = ROOT / "lumilang" / "engine"
+THEME = ENGINE / "theme"
 HOST = ROOT / "plugin" / "host"
 sys.path.insert(0, str(HOST))
 
@@ -104,14 +105,14 @@ FASTPATH = os.environ.get("LUMILANG_FASTPATH_DIR")
 def _luminode(d):
     d = Path(d)
     return [d / "luminode.c", d / "generated" / "lumilang_words.c",
-            d / "generated" / "lumilang_value.c"]
+            d / "generated" / "lumilang_value.c", ROOT / "lumilang" / "ports" / "host" / "lumilang_port_host.c"]
 
 
 ARMS = {
-    "lumilang": lambda cj: [HERE / "arm_lumilang.c", MAIN / "lumilang.c",
+    "lumilang": lambda cj: [HERE / "arm_lumilang.c", ENGINE / "lumilang.c",
                          THEME / "lumilang_theme.c", THEME / "lumilang_motion.c", THEME / "lumilang_route.c",
                          MAIN / "images" / "icons_compiled.c"]
-                        + _luminode(MAIN) + LUMILANG_FONTS,
+                        + _luminode(ENGINE) + LUMILANG_FONTS,
     "raw":   lambda cj: [HERE / "arm_raw.c"] + RAW_FONTS,
 }
 if FASTPATH:
@@ -132,11 +133,11 @@ WARN = ["-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-format-truncation"]
 
 def includes(cj, arm=None):
     # The fastpath arm's own lumilang.h comes first, because it documents a
-    # different contract for lumilang_render() - a state-only change may not
+    # different contract for lumilang_load() - a state-only change may not
     # build a screen at all - and compiling that arm against `main`'s header
     # would be describing one program with another's declarations.
     head = [Path(FASTPATH)] if (arm == "fastpath" and FASTPATH) else []
-    return head + [HERE, MAIN, THEME, HOST / "shim", HOST / "render", cj,
+    return head + [HERE, MAIN, ROOT / "lumilang" / "include", ENGINE / "generated", ENGINE, THEME, HOST / "shim", HOST / "render", cj,
                    harness.lwjson_dir(), harness.mdi_dir()]
 
 

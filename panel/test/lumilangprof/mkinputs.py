@@ -13,7 +13,7 @@ Writes into <outdir>:
                         byte string the plugin's view() hands back verbatim.
 
 The point of extracting rather than copying: this profile must not modify
-panel/main/lumilang.c or panel/main/ui_clock.c (another thread owns them), and a
+lumilang/engine/lumilang.c or panel/main/ui_clock.c (another thread owns them), and a
 pasted copy of a 60-line C string literal is a copy that goes stale silently.
 Read it out of the source instead and the profile is always of the document
 the panel actually renders.

@@ -8,7 +8,7 @@
  * now feeds it from a real pointer drag (@req WEB-10), so driving the same
  * sequence here - down, ten glide steps, up, settle - exercises the exact
  * LVGL scroll/snap mechanism (`LV_OBJ_FLAG_SCROLL_ONE` +
- * `lv_obj_set_scroll_snap_x`, `panel/main/lumilang_layout.inc`'s
+ * `lv_obj_set_scroll_snap_x`, `lumilang/engine/lumilang_layout.inc`'s
  * `apply_scroll()`) the browser now reaches, with no JS-side arithmetic
  * standing in for it: every pixel below comes from the renderer.
  *

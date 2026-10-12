@@ -2,7 +2,7 @@
 /*
  * The palette, as numbers.
  *
- * These are the exact colours panel/main/theme/lumilang_theme.c resolves for the
+ * These are the exact colours lumilang/engine/theme/lumilang_theme.c resolves for the
  * default theme at run time, copied here once from arm_lumilang.c's @@TOKEN
  * dump. A hand-written screen has them as constants; that is the whole
  * difference, and it is why the raw arm links no theme.

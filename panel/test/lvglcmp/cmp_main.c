@@ -7,7 +7,7 @@
  * both end by writing the same framebuffer out. The only difference is which
  * arm is linked (see cmp_arm.h):
  *
- *   cmp.lumilang   panel/main/lumilang.c parses a LumiLang document and builds the tree
+ *   cmp.lumilang   lumilang/engine/lumilang.c parses a LumiLang document and builds the tree
  *   cmp.raw     the same tree, written out as lv_*() calls
  *
  * The rule the whole exercise rests on: **the framebuffers must be identical,
@@ -291,7 +291,7 @@ static lv_obj_t *sheet_build(void)
  * measurement that can silently compare two different things eventually
  * will. This one stops a run whose arms did not stop in the same place.
  *
- * The hole it closes cost a report. `lumilang_render()` calls
+ * The hole it closes cost a report. `lumilang_load()` calls
  * `lv_obj_update_layout()` before it returns, so LVGL's layout pass falls
  * INSIDE the region `--toggle-collect` measures. An arm written by hand
  * against the LVGL API never calls it - there is no reason to - and leaves

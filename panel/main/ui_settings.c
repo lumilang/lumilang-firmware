@@ -47,7 +47,9 @@
 #include "lvgl.h"
 
 #include "ctrl_channel.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_doc.h"
 #include "fps_overlay.h"
 #include "navbar.h"
 #include "panel.h"
@@ -636,7 +638,7 @@ static esp_err_t render_written(lumilang_report_t *rep)
     uint64_t fp;
     size_t len;
     luminode_doc_t *tree = plug_doc_unwrap(doc, &fp, &len);
-    return lumilang_render_into_doc(s_sheet, tree, fp, len, NULL, rep);
+    return lumilang_load_parsed_into(s_sheet, tree, fp, len, NULL, rep);
 }
 
 /* ------------------------------------------------- the app underneath -----
@@ -1011,11 +1013,11 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
          * cycle is two long there; the row says what was actually applied. */
         static const nav_mode_t next[] = { NAV_BUTTONS, NAV_EDGE, NAV_GESTURE };
         nav_mode_t m = next[navbar_mode()];
-        navbar_apply(m, !strcmp(lumilang_shape(), "round"));
+        navbar_apply(m, !strcmp(lumilang_screen().shape, "round"));
         panel_pref_nav_store(navbar_mode_name(navbar_mode()));
-        /* navbar_apply() always calls lumilang_set_bar_inset() - unconditionally,
+        /* navbar_apply() always sets the screen's bar inset - unconditionally,
          * even on the round-panel redirect above - and that value is baked
-         * into every document's pad_bottom at the next lumilang_render(), not
+         * into every document's pad_bottom at the next lumilang_load(), not
          * read live. The app underneath this sheet has the same staleness
          * UI-18's V_ORIENT above does, for the same reason: nothing here ever
          * told it. See dispatch_verb()'s header comment. */

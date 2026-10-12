@@ -27,7 +27,7 @@ hung the wrong string on the wrong widget presented as uicheck.py being wrong
 about a screen.
 
 harness.py is imported for the compiler and nothing else, as next door: lumilang.c
-has read its document through panel/main/luminode.c since FMT-2, so there is no
+has read its document through lumilang/engine/luminode.c since FMT-2, so there is no
 cJSON to resolve and this builds anywhere `cc` does.
 """
 

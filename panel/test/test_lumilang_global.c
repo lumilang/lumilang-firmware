@@ -32,7 +32,7 @@ static const char *SETTER =
 
 static char got[256];
 static int wants;
-static void on_want(void) { wants++; lumilang_global_set_num("g.time.valid", 1); }
+static void on_want(void) { wants++; lumilang_value_set_number("g.time.valid", 1); }
 
 static const char *text(const char *id)
 {
@@ -43,16 +43,16 @@ static const char *text(const char *id)
 static int patches(void)
 {
     int n;
-    return lumilang_global_debug(&n);
+    return lumilang_values_debug(&n);
 }
 
 static void reset(void)
 {
     world();
     lvmock_defer_async(true);
-    lumilang_global_clear("g.time.hour");
-    lumilang_global_clear("g.time.valid");
-    lumilang_global_on_want(NULL);
+    lumilang_value_clear("g.time.hour");
+    lumilang_value_clear("g.time.valid");
+    lumilang_values_on_want(NULL);
 }
 
 static void a_declared_global_reads_its_default_until_the_host_feeds_it(void)
@@ -69,12 +69,12 @@ static void a_moved_global_patches_in_place_once(void)
 {
     lumilang_report_t rep;
     reset();
-    lumilang_render(DOC, "{\"plain\":\"p\"}", &rep);
+    lumilang_load(DOC, "{\"plain\":\"p\"}", &rep);
     int before = patches();
     render_t was = { .screen_before = lvmock_serial(lv_screen_active()) };
     lvmock_trace_reset();
-    lumilang_global_set_num("g.time.hour", 7);
-    int r = lumilang_global_apply();
+    lumilang_value_set_number("g.time.hour", 7);
+    int r = lumilang_values_apply();
     was.created = lvmock_created();
     was.screen_after = lvmock_serial(lv_screen_active());
     snprintf(got, sizeof got, "apply %d, hour \"%s\", built %d, screen #%d -> #%d, patches +%d", r, text("h"),
@@ -87,35 +87,35 @@ static void a_set_nothing_reads_costs_nothing(void)
 {
     lumilang_report_t rep;
     reset();
-    lumilang_render(DOC, "{\"plain\":\"p\"}", &rep);
-    lumilang_global_set_num("g.time.hour", 7);
-    lumilang_global_apply();
+    lumilang_load(DOC, "{\"plain\":\"p\"}", &rep);
+    lumilang_value_set_number("g.time.hour", 7);
+    lumilang_values_apply();
     int before = patches();
     lvmock_trace_reset();
     lvmock_inv_reset();
-    lumilang_global_set_num("g.time.hour", 7);        /* unchanged */
-    lumilang_global_set_num("g.time.second", 41);     /* not declared */
-    int r = lumilang_global_apply();
+    lumilang_value_set_number("g.time.hour", 7);        /* unchanged */
+    lumilang_value_set_number("g.time.second", 41);     /* not declared */
+    int r = lumilang_values_apply();
     snprintf(got, sizeof got, "apply %d, patches +%d, built %d, invalidated %d area(s) %d whole",
              r, patches() - before, lvmock_created(), lvmock_inv_areas(), lvmock_inv_wholes());
     expect("an unchanged or undeclared global is no patch, no build and no redraw",
            r == 0 && patches() == before && lvmock_created() == 0 && !lvmock_inv_areas() && !lvmock_inv_wholes());
-    snprintf(got, sizeof got, "hour %d second %d", lumilang_global_wanted("g.time.hour"),
-             lumilang_global_wanted("g.time.second"));
+    snprintf(got, sizeof got, "hour %d second %d", lumilang_value_wanted("g.time.hour"),
+             lumilang_value_wanted("g.time.second"));
     expect("the host can ask which keys the document on the glass wants",
-           lumilang_global_wanted("g.time.hour") && !lumilang_global_wanted("g.time.second"));
+           lumilang_value_wanted("g.time.hour") && !lumilang_value_wanted("g.time.second"));
 }
 
 static void the_host_hears_the_wanted_set_before_the_build_reads_it(void)
 {
     lumilang_report_t rep;
     reset();
-    lumilang_render(PLAIN, "{\"plain\":\"p\"}", &rep);
-    lumilang_global_on_want(on_want);
+    lumilang_load(PLAIN, "{\"plain\":\"p\"}", &rep);
+    lumilang_values_on_want(on_want);
     wants = 0;
-    lumilang_render(PLAIN, "{\"plain\":\"q\"}", &rep);
+    lumilang_load(PLAIN, "{\"plain\":\"q\"}", &rep);
     int plain_wants = wants;
-    lumilang_render(DOC, "{\"plain\":\"p\"}", &rep);
+    lumilang_load(DOC, "{\"plain\":\"p\"}", &rep);
     snprintf(got, sizeof got, "callbacks: %d for a document with no globals, %d after; valid \"%s\"",
              plain_wants, wants, text("v"));
     expect("the want callback is silent for a document with no globals and runs before the build that wants one",
@@ -126,11 +126,11 @@ static void a_structural_flip_rebuilds_from_the_retained_document(void)
 {
     lumilang_report_t rep;
     reset();
-    lumilang_global_set_num("g.time.hour", 10);
-    lumilang_render(NIGHT, NULL, &rep);
+    lumilang_value_set_number("g.time.hour", 10);
+    lumilang_load(NIGHT, NULL, &rep);
     bool day = by_id(lv_screen_active(), "moon") == NULL || lv_obj_has_flag(by_id(lv_screen_active(), "moon"), LV_OBJ_FLAG_HIDDEN);
-    lumilang_global_set_num("g.time.hour", 20);
-    int r = lumilang_global_apply();
+    lumilang_value_set_number("g.time.hour", 20);
+    int r = lumilang_values_apply();
     lvmock_run_async();
     lv_obj_t *moon = by_id(lv_screen_active(), "moon");
     snprintf(got, sizeof got, "day hid it %d, apply %d, moon %p", day, r, (void *) moon);
@@ -142,8 +142,8 @@ static void a_component_reads_the_global_unscoped(void)
 {
     lumilang_report_t rep;
     reset();
-    lumilang_global_set_num("g.time.hour", 9);
-    lumilang_render(COMP, NULL, &rep);
+    lumilang_value_set_number("g.time.hour", 9);
+    lumilang_load(COMP, NULL, &rep);
     snprintf(got, sizeof got, "text \"%s\"", lvmock_all_text(lv_screen_active()));
     expect("inside a component a declared global is the host's, not `c1.g.time.hour`",
            strstr(lvmock_all_text(lv_screen_active()), "9") != NULL);
@@ -153,8 +153,8 @@ static void a_document_cannot_write_a_global(void)
 {
     lumilang_report_t rep;
     reset();
-    lumilang_global_set_num("g.time.hour", 5);
-    lumilang_render(SETTER, NULL, &rep);
+    lumilang_value_set_number("g.time.hour", 5);
+    lumilang_load(SETTER, NULL, &rep);
     lvmock_fire(by_id(lv_screen_active(), "b"), LV_EVENT_CLICKED);
     lvmock_run_async();
     snprintf(got, sizeof got, "hour \"%s\"", text("h"));
@@ -166,15 +166,15 @@ static void the_registry_is_bounded_and_says_so(void)
     reset();
     char k[32];
     int taken = 0, had;
-    bool quoted = lumilang_global_set_num("g.\"q", 1);   /* refused while there is room */
-    lumilang_global_debug(&had);
+    bool quoted = lumilang_value_set_number("g.\"q", 1);   /* refused while there is room */
+    lumilang_values_debug(&had);
     for (int i = 0; i < 16; i++) {
         snprintf(k, sizeof k, "g.t.k%d", i);
-        taken += lumilang_global_set_num(k, i);
+        taken += lumilang_value_set_number(k, i);
     }
     int n;
-    lumilang_global_debug(&n);
-    bool long_key = lumilang_global_set_num("g.this.is.too.long", 1);
+    lumilang_values_debug(&n);
+    bool long_key = lumilang_value_set_number("g.this.is.too.long", 1);
     snprintf(got, sizeof got, "%d taken, %d keys, a 18-byte key %s", taken, n, long_key ? "taken" : "refused");
     expect("past LUMILANG_GLOBAL_MAX keys or 15 bytes a set is refused, not dropped silently",
            n == 12 && taken == 12 - had && !long_key && !quoted);
@@ -185,11 +185,11 @@ static void an_ignored_set_is_cheap(void)
 {
     lumilang_report_t rep;
     reset();
-    lumilang_render(DOC, "{\"plain\":\"p\"}", &rep);
+    lumilang_load(DOC, "{\"plain\":\"p\"}", &rep);
     int before = patches();
     for (int i = 0; i < 100000; i++) {
-        lumilang_global_set_num("g.time.hour", 7);
-        lumilang_global_apply();
+        lumilang_value_set_number("g.time.hour", 7);
+        lumilang_values_apply();
     }
     snprintf(got, sizeof got, "patches +%d", patches() - before);
     expect("a hundred thousand unchanged sets make at most one patch", patches() - before <= 1);

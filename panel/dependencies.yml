@@ -193,22 +193,22 @@ toolchain:
 
 assets:
   hearth Figtree faces:
-    files: [panel/main/theme/hearth_body_17.c, panel/main/theme/hearth_caption_12.c,
-            panel/main/theme/hearth_label_14.c, panel/main/theme/hearth_title_22.c]
+    files: [lumilang/engine/theme/hearth_body_17.c, lumilang/engine/theme/hearth_caption_12.c,
+            lumilang/engine/theme/hearth_label_14.c, lumilang/engine/theme/hearth_title_22.c]
     license: OFL-1.1
     source: https://github.com/google/fonts/tree/main/ofl/figtree
     version: Figtree[wght].ttf instanced at 400/500/600 (fontTools), tnum digits frozen
     why: the theme's body, caption, label and title text (UI-14)
     kept: "lv_font_conv output, kept until #1830 generates it at build time (needs fontTools and lv_font_conv in the build); requirements/LIC-2.md"
   hearth Young Serif faces:
-    files: [panel/main/theme/hearth_display_62.c, panel/main/theme/hearth_numeral_44.c]
+    files: [lumilang/engine/theme/hearth_display_62.c, lumilang/engine/theme/hearth_numeral_44.c]
     license: OFL-1.1
     source: https://github.com/google/fonts/tree/main/ofl/youngserif
     version: "3.003"
     why: the theme's display and numeral text (UI-14)
     kept: as the Figtree faces
   Phosphor icon faces:
-    files: [panel/main/theme/icons_fill_24.c, panel/main/theme/icons_regular_24.c]
+    files: [lumilang/engine/theme/icons_fill_24.c, lumilang/engine/theme/icons_regular_24.c]
     license: MIT
     source: https://github.com/phosphor-icons/web
     version: "@phosphor-icons/web 2.1.2"
@@ -216,7 +216,7 @@ assets:
     kept: as the Figtree faces
   Terminus-DF faces:
     fetched: panel/main/deps/terminus.json
-    files: [panel/main/theme/mono_d_title_22.c, panel/main/theme/mono_d_body_18.c, panel/main/theme/mono_d_label_14.c, panel/main/theme/mono_d_caption_12.c]
+    files: [lumilang/engine/theme/mono_d_title_22.c, lumilang/engine/theme/mono_d_body_18.c, lumilang/engine/theme/mono_d_label_14.c, lumilang/engine/theme/mono_d_caption_12.c]
     license: OFL-1.1
     source: https://terminus-font.sourceforge.net/
     version: Terminus Font 4.49.1 with U+1E9E added by the UI-96 face generator
@@ -225,7 +225,7 @@ assets:
     kept: the UI-96 face generator's output; each table's banner names the font, its copyright and licence
   Spleen faces:
     fetched: panel/main/deps/spleen.json
-    files: [panel/main/theme/mono_d_display_64.c, panel/main/theme/mono_d_numeral_32.c]
+    files: [lumilang/engine/theme/mono_d_display_64.c, lumilang/engine/theme/mono_d_numeral_32.c]
     license: BSD-2-Clause
     source: https://github.com/fcambus/spleen
     version: "2.2.0"

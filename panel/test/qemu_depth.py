@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "panel" / "tools"))
 import espsim  # noqa: E402  - the emulator's own console helpers
 
-MAX_DEPTH = int(re.search(r"#define LUMILANG_MAX_DEPTH (\d+)", (ROOT / "panel/main/lumilang.h").read_text())[1])
+MAX_DEPTH = int(re.search(r"#define LUMILANG_MAX_DEPTH (\d+)", (ROOT / "lumilang/include/lumilang.h").read_text())[1])
 EXPR = "50 + 40 * sin(((((((i * 45)))))))"   # LUMIEXPR_MAX_DEPTH deep: the top, sin's argument, six parentheses
 fails = []
 

@@ -8,7 +8,7 @@
  * to be created once at boot and kept in a file static for the life of the
  * board, which is a third of LVGL's pool spent on a screen nobody was
  * looking at. It is now built from a document when it is shown and deleted by
- * lumilang_render() when something else takes the glass. @req CAP-1
+ * lumilang_load() when something else takes the glass. @req CAP-1
  *
  * The OTA progress that used to be written into a retained bar and a retained
  * label is a value in the state document. panel_ota.c calls
@@ -23,7 +23,9 @@
 #include "esp_log.h"
 #include "lvgl.h"
 
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_input.h"
 #include "panel.h"
 #include "panel_gesture.h"
 #include "panel_time.h"
@@ -177,7 +179,7 @@ static void build_state(void)
 static void draw(void)
 {
     lumilang_report_t rep;
-    esp_err_t err = lumilang_render(DOC, s_state, &rep);
+    esp_err_t err = lumilang_load(DOC, s_state, &rep);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "the clock screen did not render (%s) - leaving what is "
                       "on the glass", esp_err_to_name(err));

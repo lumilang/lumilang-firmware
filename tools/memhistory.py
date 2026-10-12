@@ -10,7 +10,7 @@
     memhistory.py crossfill                              fill the cross rows a bisect made possible
     memhistory.py report    [--top N] [--out FILE]       largest changes and sparklines, markdown
 
-The renderer is the wasm32 build of panel/main/lumilang.c that tools/wasmsim builds
+The renderer is the wasm32 build of lumilang/engine/lumilang.c that tools/wasmsim builds
 (pointers are four bytes, as on the boards, and it is the one build that counts
 the heap: @@LUMILANG heap_live/heap_peak exist since 9ac9c9e9, #943). Each commit is
 built with its own wasmsim.py and LVGL pin, the module is cached (gzip) per
@@ -186,7 +186,7 @@ def counters(mem, lumilang, widgets):
 def row_from_output(text, err=""):
     """(status, numbers) from one render's stdout; the status says what is missing."""
     mem, lumilang, widgets = parse_output(text)
-    if lumilang is None and ("refusing" in err or "lumilang_render:" in err):
+    if lumilang is None and ("refusing" in err or "lumilang_load:" in err):
         return "refused", {}
     if lumilang is None and not mem:
         return "render_failed", {}

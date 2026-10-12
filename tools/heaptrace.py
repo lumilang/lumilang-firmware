@@ -886,7 +886,7 @@ FREED_DUMP = """\
 FAKE_SYMS = {
     0x42001100: ("heap_caps_malloc", "/idf/components/heap/heap_caps.c", "120"),
     0x42001200: ("cJSON_New_Item", "/p/managed_components/espressif__cjson/cJSON.c", "260"),
-    0x42002000: ("lumilang_render", "/p/panel/main/lumilang.c", "3080"),
+    0x42002000: ("lumilang_load", "/p/lumilang/engine/lumilang.c", "3080"),
     0x42003000: ("lv_draw_buf_create", "/p/managed_components/lvgl__lvgl/src/lv.c", "44"),
 }
 
@@ -911,7 +911,7 @@ def cmd_selftest(a):
     ok("ranks by bytes held", top[0] == "lv_draw_buf_create", str(top))
     byfn = {site_of(k)[0]: v["bytes"] for k, v in rep["rows"]}
     ok("attributes to the innermost non-allocator frame",
-       byfn.get("cJSON_New_Item") == 40 and byfn.get("lumilang_render") == 8, str(byfn))
+       byfn.get("cJSON_New_Item") == 40 and byfn.get("lumilang_load") == 8, str(byfn))
     ok("totals the live bytes", rep["live_bytes"] == 1072, str(rep["live_bytes"]))
 
     # Freed records are excluded from what is *held* — the whole question.
@@ -966,7 +966,7 @@ def cmd_selftest(a):
     ok("knows the allocator by name, not by frame number",
        is_allocator("heap_caps_malloc", "/x/heap_caps.c")
        and is_allocator("whatever", "/idf/components/heap/multi_heap.c")
-       and not is_allocator("lumilang_render", "/p/panel/main/lumilang.c"))
+       and not is_allocator("lumilang_load", "/p/lumilang/engine/lumilang.c"))
 
     width = max(len(n) for n, _, _ in checks)
     bad = 0

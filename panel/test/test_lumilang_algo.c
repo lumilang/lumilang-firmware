@@ -2,7 +2,7 @@
  * @req DEV-9
  * @req UI-5
  *
- * What panel/main/lumilang.c decides, asked directly, with LVGL faked away.
+ * What lumilang/engine/lumilang.c decides, asked directly, with LVGL faked away.
  *
  *     python3 panel/test/test_lumilang_algo.py          (builds, runs)
  *
@@ -63,7 +63,14 @@ static size_t heap_now(void)
 }
 
 #include "esp_log.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_expr.h"
+#include "lumilang_assets.h"
+#include "lumilang_colors.h"
+#include "lumilang_doc.h"
+#include "lumilang_input.h"
+#include "lumilang_debug.h"
 #include "lv_mock.h"
 
 static int fails, checks;
@@ -101,8 +108,8 @@ static void ok_str(const char *got, const char *want, const char *what)
 
 /* --------------------------------------------------------------- probes --- */
 
-/* A container to render into. lumilang_render_into() cleans it first, so it can
- * be used over and over without the screen bookkeeping lumilang_render() does -
+/* A container to render into. lumilang_load_into() cleans it first, so it can
+ * be used over and over without the screen bookkeeping lumilang_load() does -
  * which is what makes it the right probe for the arithmetic and the wrong one
  * for DEV-9's orderings, which are about the screen. */
 static lv_obj_t *probe;
@@ -133,7 +140,7 @@ static size_t need_of(const char *doc)
      * failed, so the level goes down for the search and back up after it. */
     esp_log_level_set(NULL, ESP_LOG_NONE);
     lvmock_free_report(hi);
-    if (lumilang_render_into(probe, doc, NULL, &rep) != ESP_OK) {
+    if (lumilang_load_into(probe, doc, NULL, &rep) != ESP_OK) {
         lvmock_free_measured();
         esp_log_level_set(NULL, ESP_LOG_WARN);
         return (size_t) -1;
@@ -141,7 +148,7 @@ static size_t need_of(const char *doc)
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
         lvmock_free_report(mid);
-        if (lumilang_render_into(probe, doc, NULL, &rep) == ESP_OK) hi = mid;
+        if (lumilang_load_into(probe, doc, NULL, &rep) == ESP_OK) hi = mid;
         else lo = mid + 1;
     }
     lvmock_free_measured();
@@ -176,7 +183,7 @@ static const char *built_class(const char *doc)
 {
     lumilang_report_t rep;
     lvmock_free_measured();
-    if (lumilang_render_into(probe, doc, NULL, &rep) != ESP_OK) return "(refused)";
+    if (lumilang_load_into(probe, doc, NULL, &rep) != ESP_OK) return "(refused)";
     return lvmock_class(lv_obj_get_child(probe, 0));
 }
 
@@ -259,10 +266,10 @@ static void nesting_past_the_bound_is_refused(void)
     lumilang_report_t rep;
     int boxes;
     ok_eq(LUMILANG_MAX_DEPTH, 14, "the bound these documents are built around");
-    ok(lumilang_render_into(probe, nested(LUMILANG_MAX_DEPTH, &boxes), NULL, &rep) == ESP_OK,
+    ok(lumilang_load_into(probe, nested(LUMILANG_MAX_DEPTH, &boxes), NULL, &rep) == ESP_OK,
        "a document nested LUMILANG_MAX_DEPTH deep is built");
     ok_eq(rep.nodes, boxes, "...every box of it");
-    ok(lumilang_render_into(probe, nested(LUMILANG_MAX_DEPTH + 1, &boxes), NULL, &rep) == ESP_ERR_INVALID_SIZE,
+    ok(lumilang_load_into(probe, nested(LUMILANG_MAX_DEPTH + 1, &boxes), NULL, &rep) == ESP_ERR_INVALID_SIZE,
        "one level deeper is refused");
 }
 
@@ -346,12 +353,12 @@ static void what_a_widget_is_charged(void)
      * to the orchestrator. */
     lumilang_report_t rep;
     lvmock_free_measured();
-    ok_eq(lumilang_render_into(probe, root(
+    ok_eq(lumilang_load_into(probe, root(
               "{\"type\":\"col\",\"children\":[{\"type\":\"hologram\"}]}"), NULL, &rep), ESP_OK,
           "an unknown type inside a document renders");
     ok_eq(rep.unknown_types, 1, "and is named in the report");
     ok_eq(rep.nodes, 1, "though the placeholder itself is not counted a node");
-    ok_eq(lumilang_render_into(probe, root("{\"type\":\"hologram\"}"), NULL, &rep),
+    ok_eq(lumilang_load_into(probe, root("{\"type\":\"hologram\"}"), NULL, &rep),
           ESP_ERR_INVALID_RESPONSE,
           "so a document that is nothing but an unknown type shows nothing, and is refused");
 }
@@ -433,11 +440,11 @@ static size_t need_in(const char *doc, const char *state)
     size_t lo = 0, hi = 4u * 1024 * 1024;
     esp_log_level_set(NULL, ESP_LOG_NONE);
     lvmock_free_report(hi);
-    bool fits = lumilang_render_into(probe, doc, state, &rep) == ESP_OK;
+    bool fits = lumilang_load_into(probe, doc, state, &rep) == ESP_OK;
     while (fits && lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
         lvmock_free_report(mid);
-        if (lumilang_render_into(probe, doc, state, &rep) == ESP_OK) hi = mid;
+        if (lumilang_load_into(probe, doc, state, &rep) == ESP_OK) hi = mid;
         else lo = mid + 1;
     }
     lvmock_free_measured();
@@ -495,18 +502,18 @@ static void pages_are_charged_the_dearest(void)
     lumilang_report_t rep;
     esp_log_level_set(NULL, ESP_LOG_NONE);
     lvmock_pool(5000, 512);
-    ok(lumilang_render_into(probe, doc, "{\"page\":0}", &rep) == ESP_OK, "the dearest page builds in its charge");
+    ok(lumilang_load_into(probe, doc, "{\"page\":0}", &rep) == ESP_OK, "the dearest page builds in its charge");
     lvmock_pool(5000, 512);
-    ok(lumilang_render_into(probe, doc, "{}", &rep) == ESP_ERR_NO_MEM,
+    ok(lumilang_load_into(probe, doc, "{}", &rep) == ESP_ERR_NO_MEM,
        "with no page set every page shows, and the second, short of pool, refuses the build");
     lvmock_pool(POOL_TOTAL, 256);
-    ok(lumilang_render_into(probe, doc, "{}", &rep) == ESP_OK, "with room, every page builds");
+    ok(lumilang_load_into(probe, doc, "{}", &rep) == ESP_OK, "with room, every page builds");
     ok_eq(rep.nodes, 1 + 3 + 6, "all three pages and their spacers");
     lumilang_set_max_nodes(8);   /* the charge is 5 widgets, every page 10 */
-    ok(lumilang_render_into(probe, doc, "{\"page\":0}", &rep) == ESP_OK, "under a ceiling of 8 the dearest page builds");
-    ok(lumilang_render_into(probe, doc, "{}", &rep) == ESP_ERR_NO_MEM, "and every page, 10 widgets, is refused at the ceiling");
-    ok(lumilang_render(doc, "{\"page\":0}", &rep) == ESP_OK, "the retained document opens on its dearest page");
-    ok(lumilang_patch_state("{}", &rep) == ESP_ERR_NO_MEM, "and a state that shows every page refuses its rebuild too");
+    ok(lumilang_load_into(probe, doc, "{\"page\":0}", &rep) == ESP_OK, "under a ceiling of 8 the dearest page builds");
+    ok(lumilang_load_into(probe, doc, "{}", &rep) == ESP_ERR_NO_MEM, "and every page, 10 widgets, is refused at the ceiling");
+    ok(lumilang_load(doc, "{\"page\":0}", &rep) == ESP_OK, "the retained document opens on its dearest page");
+    ok(lumilang_patch("{}", &rep) == ESP_ERR_NO_MEM, "and a state that shows every page refuses its rebuild too");
     lumilang_set_max_nodes(0);
     esp_log_level_set(NULL, ESP_LOG_WARN);
 }
@@ -606,10 +613,10 @@ static void what_the_measured_documents_are_charged(void)
 
     lumilang_report_t rep;
     lvmock_free_report(92600);
-    ok_eq(lumilang_render_into(probe, fits110, NULL, &rep), ESP_ERR_NO_MEM,
+    ok_eq(lumilang_load_into(probe, fits110, NULL, &rep), ESP_ERR_NO_MEM,
           "and 92,600 free - what a redraw used to see - refuses it");
     lvmock_free_report(114088);
-    ok_eq(lumilang_render_into(probe, fits110, NULL, &rep), ESP_OK,
+    ok_eq(lumilang_load_into(probe, fits110, NULL, &rep), ESP_OK,
           "while 114,088 - what it sees now - opens it");
     lvmock_free_measured();
 }
@@ -626,10 +633,10 @@ static void the_reserve_is_held_back(void)
     lumilang_report_t rep;
 
     lvmock_free_report((size_t) need + LUMILANG_POOL_RESERVE);
-    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_OK,
+    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_OK,
           "the document plus the reserve exactly fits");
     lvmock_free_report((size_t) need + LUMILANG_POOL_RESERVE - 1);
-    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_ERR_NO_MEM,
+    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_ERR_NO_MEM,
           "one byte under it does not");
     lvmock_free_measured();
 }
@@ -661,7 +668,7 @@ static void the_drag_threshold_is_millimetres(void)
         world(480, 320, tbl[i].dpi, "rect");
         lvmock_add_pointer(false);
         lvmock_free_measured();
-        ok_eq(lumilang_render_into(probe, scroller, NULL, &rep), ESP_OK, "the scroller rendered");
+        ok_eq(lumilang_load_into(probe, scroller, NULL, &rep), ESP_OK, "the scroller rendered");
         ok_eq(lvmock_scroll_limit(0), tbl[i].px, "2 mm, in this panel's pixels");
     }
 
@@ -669,7 +676,7 @@ static void the_drag_threshold_is_millimetres(void)
      * and the renderer walks an empty list rather than assuming one. */
     world(480, 320, 167, "rect");
     lvmock_free_measured();
-    ok_eq(lumilang_render_into(probe, scroller, NULL, &rep), ESP_OK,
+    ok_eq(lumilang_load_into(probe, scroller, NULL, &rep), ESP_OK,
           "a document with a scroller renders on a panel with no pointer at all");
 
     /* lumilang_touch_down() is how the rest of the panel asks whether a finger is
@@ -711,7 +718,7 @@ static void the_classes_a_panel_resolves(void)
     for (unsigned i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
         world(tbl[i].w, tbl[i].h, tbl[i].dpi, tbl[i].shape);
         lvmock_free_measured();
-        ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_OK, "the probe rendered");
+        ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_OK, "the probe rendered");
         ok_str(rep.classes, tbl[i].want, tbl[i].want);
         /* The announce's, before and without a render: the same rule. @req DEV-25 */
         char announced[64];
@@ -724,7 +731,7 @@ static void the_classes_a_panel_resolves(void)
      * the boundary as their measured density does. */
     world(320, 240, 150, "rect");
     lvmock_free_measured();
-    lumilang_render_into(probe, doc, NULL, &rep);
+    lumilang_load_into(probe, doc, NULL, &rep);
     ok_str(rep.classes, "compact,landscape", "the 150 dpi default puts the small board where 167 does");
 }
 
@@ -860,7 +867,7 @@ static int32_t built_w(const char *doc)
 {
     lumilang_report_t rep;
     lvmock_free_measured();
-    if (lumilang_render_into(probe, doc, NULL, &rep) != ESP_OK) return -1;
+    if (lumilang_load_into(probe, doc, NULL, &rep) != ESP_OK) return -1;
     return lv_obj_get_width(lv_obj_get_child(probe, 0));
 }
 
@@ -926,14 +933,14 @@ static void an_unread_style_key_is_counted(void)
     lumilang_report_t rep;
 
     lvmock_free_measured();
-    ok_eq(lumilang_render_into(probe,
+    ok_eq(lumilang_load_into(probe,
               "{\"lumilang\":1,\"classes\":{\"k\":{\"background_color\":\"surface_1\",\"width\":40}},"
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class of paint and layout renders");
     ok_eq(rep.ignored_props, 0, "and nothing in it is reported unread");
 
     lvmock_free_measured();
-    ok_eq(lumilang_render_into(probe,
+    ok_eq(lumilang_load_into(probe,
               "{\"lumilang\":1,\"classes\":{\"k\":{\"background_color\":\"surface_1\",\"glow\":3}},"
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class with a key this renderer does not read still renders");
@@ -942,7 +949,7 @@ static void an_unread_style_key_is_counted(void)
     /* Once per map, not once per reference: a class forty nodes name says the
      * same wrong thing once. */
     lvmock_free_measured();
-    ok_eq(lumilang_render_into(probe,
+    ok_eq(lumilang_load_into(probe,
               "{\"lumilang\":1,\"classes\":{\"k\":{\"glow\":3}},"
               "\"root\":{\"type\":\"col\",\"children\":["
               "{\"type\":\"box\",\"class\":\"k\"},{\"type\":\"box\",\"class\":\"k\"},"
@@ -953,7 +960,7 @@ static void an_unread_style_key_is_counted(void)
     /* Inside a class's own `when` as well, which is the half a checker that
      * only walked the top level would miss. */
     lvmock_free_measured();
-    ok_eq(lumilang_render_into(probe,
+    ok_eq(lumilang_load_into(probe,
               "{\"lumilang\":1,\"classes\":{\"k\":{\"when\":{\"wide\":{\"glow\":3}}}},"
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class whose breakpoint says something unreadable renders");
@@ -961,7 +968,7 @@ static void an_unread_style_key_is_counted(void)
 
     /* A `_` member is a note, not a key: unread at every depth, and never counted. @req FMT-6 */
     lvmock_free_measured();
-    esp_err_t noted = lumilang_render_into(probe,
+    esp_err_t noted = lumilang_load_into(probe,
               "{\"_doc\":\"x\",\"lumilang\":1,\"classes\":{\"_doc\":\"x\",\"k\":{\"_doc\":\"x\",\"background_color\":\"surface_1\","
               "\"when\":{\"_doc\":\"x\",\"wide\":{\"_doc\":\"x\",\"width\":40}}}},"
               "\"root\":{\"_doc\":{\"why\":[1,{\"glow\":3}]},\"type\":\"box\",\"class\":\"k\",\"style\":{\"_doc\":\"x\",\"width\":50},"
@@ -1004,7 +1011,7 @@ static void a_percentage_where_a_length_belongs(void)
     lumilang_report_t rep;
 
     lvmock_free_measured();
-    ok_eq(lumilang_render_into(probe,
+    ok_eq(lumilang_load_into(probe,
               "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":\"50%\"}}", NULL, &rep),
           ESP_OK, "a document with a percentage pad still renders");
     ok_eq(rep.ignored_props, 1, "and the pad is counted as ignored");
@@ -1012,7 +1019,7 @@ static void a_percentage_where_a_length_belongs(void)
           "and the inset is 0, not 536,870,962");
 
     lvmock_free_measured();
-    ok_eq(lumilang_render_into(probe,
+    ok_eq(lumilang_load_into(probe,
               "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"gap\":\"50%\"}}", NULL, &rep),
           ESP_OK, "the same for a percentage gap");
     ok_eq(rep.ignored_props, 1, "which is counted");
@@ -1021,7 +1028,7 @@ static void a_percentage_where_a_length_belongs(void)
 
     /* The three style lengths, which had the same two return domains. */
     lvmock_free_measured();
-    ok_eq(lumilang_render_into(probe,
+    ok_eq(lumilang_load_into(probe,
               "{\"lumilang\":1,\"classes\":{\"k\":{\"border_width\":\"50%\"}},"
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep),
           ESP_OK, "a style with a percentage border width renders");
@@ -1034,7 +1041,7 @@ static void a_percentage_where_a_length_belongs(void)
      * rule 1's table). A refusal that also refused the legal unit would pass
      * the three checks above and be useless. */
     lvmock_free_measured();
-    ok_eq(lumilang_render_into(probe,
+    ok_eq(lumilang_load_into(probe,
               "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":\"7mm\"}}", NULL, &rep),
           ESP_OK, "a millimetre pad renders");
     ok_eq(rep.ignored_props, 0, "and is not counted as ignored");
@@ -1044,7 +1051,7 @@ static void a_percentage_where_a_length_belongs(void)
     /* And a bare number is still device pixels, which is what every document
      * in the tree writes. */
     lvmock_free_measured();
-    ok_eq(lumilang_render_into(probe,
+    ok_eq(lumilang_load_into(probe,
               "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"padding\":8}}", NULL, &rep),
           ESP_OK, "a plain number pad renders");
     ok_eq(rep.ignored_props, 0, "and is not counted");
@@ -1083,7 +1090,7 @@ static void the_first_render_builds_beside_what_it_replaces(void)
 
     lumilang_report_t rep;
     lvmock_trace_reset();
-    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "the first document renders");
+    ok_eq(lumilang_load(DOC_A, NULL, &rep), ESP_OK, "the first document renders");
 
     int deleted = lvmock_find(del(boot_scr), 0);
     /* The screen object itself is the first create of the render; the first
@@ -1110,14 +1117,14 @@ static void a_redraw_deletes_first(void)
     lumilang_report_t rep;
     world(480, 320, 150, "rect");
     lvmock_free_measured();
-    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "the first document renders");
+    ok_eq(lumilang_load(DOC_A, NULL, &rep), ESP_OK, "the first document renders");
 
     int old_scr = lvmock_serial(lv_screen_active());
     size_t resident = lvmock_pool_used();
     lvmock_reset_peak();
     lvmock_trace_reset();
 
-    ok_eq(lumilang_render(DOC_B, NULL, &rep), ESP_OK, "and the second replaces it");
+    ok_eq(lumilang_load(DOC_B, NULL, &rep), ESP_OK, "and the second replaces it");
 
     int deleted = lvmock_find(del(old_scr), 0);
     int first_widget = lvmock_find_prefix("create label", 0);
@@ -1144,7 +1151,7 @@ static void a_refused_redraw_puts_the_previous_document_back(void)
     lumilang_report_t rep;
     world(480, 320, 150, "rect");
     lvmock_free_measured();
-    lumilang_render(DOC_A, NULL, &rep);
+    lumilang_load(DOC_A, NULL, &rep);
 
     int nodes_before = rep.nodes;
     int scr_before = lvmock_serial(lv_screen_active());
@@ -1161,7 +1168,7 @@ static void a_refused_redraw_puts_the_previous_document_back(void)
      * exists, which is what "the screen object is new" below depends on. */
     lumilang_set_max_nodes(301);
     lvmock_trace_reset();
-    ok_eq(lumilang_render(column_of(300, "{\"type\":\"slider\"}"), NULL, &rep), ESP_ERR_NO_MEM,
+    ok_eq(lumilang_load(column_of(300, "{\"type\":\"slider\"}"), NULL, &rep), ESP_ERR_NO_MEM,
           "a document that fits no pool is refused");
     lumilang_set_max_nodes(0);
 
@@ -1176,7 +1183,7 @@ static void a_refused_redraw_puts_the_previous_document_back(void)
 
     /* The caller still gets the refusal for the document it sent. */
     lvmock_free_measured();
-    ok_eq(lumilang_render(DOC_B, NULL, &rep), ESP_OK,
+    ok_eq(lumilang_load(DOC_B, NULL, &rep), ESP_OK,
           "and the panel takes the next document that does fit");
 }
 
@@ -1189,12 +1196,12 @@ static void a_refusal_that_cannot_be_undone_says_so(void)
     lumilang_report_t rep;
     world(480, 320, 150, "rect");
     lvmock_free_measured();
-    lumilang_render(DOC_A, NULL, &rep);
+    lumilang_load(DOC_A, NULL, &rep);
 
     /* The pool reports empty from here on, so the replacement is refused and
      * so is the rebuild of the document that was up. */
     lvmock_free_report(0);
-    ok_eq(lumilang_render(DOC_B, NULL, &rep), ESP_ERR_NO_MEM, "the replacement is refused");
+    ok_eq(lumilang_load(DOC_B, NULL, &rep), ESP_ERR_NO_MEM, "the replacement is refused");
 
     lv_obj_t *scr = lv_screen_active();
     ok_eq(lvmock_subtree(scr), 2, "what is on the glass is a screen and one label");
@@ -1209,7 +1216,7 @@ static void a_refusal_that_cannot_be_undone_says_so(void)
      * the document that was up is a real render, not the skip. */
     lvmock_free_measured();
     lvmock_trace_reset();
-    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "and the panel recovers");
+    ok_eq(lumilang_load(DOC_A, NULL, &rep), ESP_OK, "and the panel recovers");
     ok(lvmock_find_prefix("create label", 0) >= 0,
        "by building the document again rather than trusting a stale report");
 }
@@ -1229,16 +1236,16 @@ static void a_refused_redraw_keeps_the_animation(void)
     world(480, 320, 150, "rect");
     lvmock_free_measured();
     lvmock_tick(100);
-    ok_eq(lumilang_render(PULSE, NULL, &rep), ESP_OK, "a pulsing box");
+    ok_eq(lumilang_load(PULSE, NULL, &rep), ESP_OK, "a pulsing box");
     ok_eq(lumilang_trig_debug(&building), 100, "its loop counts from the tick it was built at");
     lvmock_tick(500);
     lumilang_set_max_nodes(301);
-    ok_eq(lumilang_render(column_of(300, "{\"type\":\"slider\"}"), NULL, &rep), ESP_ERR_NO_MEM, "a replacement that fits no pool");
+    ok_eq(lumilang_load(column_of(300, "{\"type\":\"slider\"}"), NULL, &rep), ESP_ERR_NO_MEM, "a replacement that fits no pool");
     lumilang_set_max_nodes(0);
     ok_eq(lumilang_trig_debug(&building), 100, "is refused, and the loop still counts from 100, not from the refusal");
     ok(!building, "and no build is left open");
     lvmock_tick(0);
-    lumilang_render(DOC_A, NULL, &rep);   /* a document with no `while`: its memory goes, for the heap checks after */
+    lumilang_load(DOC_A, NULL, &rep);   /* a document with no `while`: its memory goes, for the heap checks after */
 }
 
 static void an_unchanged_document_is_not_rebuilt(void)
@@ -1246,18 +1253,18 @@ static void an_unchanged_document_is_not_rebuilt(void)
     lumilang_report_t rep;
     world(480, 320, 150, "rect");
     lvmock_free_measured();
-    lumilang_render(DOC_A, NULL, &rep);
+    lumilang_load(DOC_A, NULL, &rep);
     int nodes = rep.nodes;
 
     lvmock_trace_reset();
-    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "the same document again");
+    ok_eq(lumilang_load(DOC_A, NULL, &rep), ESP_OK, "the same document again");
     ok_eq(lvmock_created(), 0, "builds nothing at all");
     ok_eq(rep.nodes, nodes, "and answers with the report of the screen that is up");
 
     /* The same document at a different density is a different screen. */
     lumilang_set_dpi(265);
     lvmock_trace_reset();
-    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "the same document at another density");
+    ok_eq(lumilang_load(DOC_A, NULL, &rep), ESP_OK, "the same document at another density");
     ok(lvmock_created() > 0, "is built again, because the layout is not the same");
     lumilang_set_dpi(150);
 }
@@ -1273,7 +1280,7 @@ static void a_geometry_only_points_expr_moves_when_its_box_is_resized(void)
         "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":100,\"height\":50,\"children\":["
         "{\"type\":\"line\",\"id\":\"ln\",\"width\":100,\"height\":50,"
         "\"points\":[[0,0],[0,{\"expr\":\"20vh\"}]]}]}}";
-    ok_eq(lumilang_render(doc, NULL, &rep), ESP_OK, "a line with a vh-only point renders");
+    ok_eq(lumilang_load(doc, NULL, &rep), ESP_OK, "a line with a vh-only point renders");
 
     lv_obj_t *box = lv_obj_get_child(lv_screen_active(), 0);
     lv_obj_t *line = lv_obj_get_child(box, 0);
@@ -1304,7 +1311,7 @@ static void a_shape_is_laid_out_once_per_size(void)
         "{\"type\":\"line\",\"id\":\"pg\",\"width\":100,\"height\":50,"
         "\"points\":[[0,0],[100,0],{\"radius\":50,\"angle\":90}],\"rotate\":0}]}}";
     uint32_t before = lumilang_layout_debug_count();
-    ok_eq(lumilang_render(doc, NULL, &rep), ESP_OK, "a turned line renders");
+    ok_eq(lumilang_load(doc, NULL, &rep), ESP_OK, "a turned line renders");
     lv_obj_t *pg = lv_obj_get_child(lv_obj_get_child(lv_screen_active(), 0), 0);
     ok_eq((long) (lumilang_layout_debug_count() - before), 0, "the build lays nothing out");
     lvmock_fire_draw(pg);
@@ -1344,12 +1351,12 @@ static void a_patched_render_charges_the_pool_nothing(void)
     lumilang_report_t rep;
     world(480, 320, 150, "rect");
     lvmock_free_measured();
-    ok_eq(lumilang_render(DOC_S, "{\"time\":\"10:20:30\",\"pct\":40}", &rep),
+    ok_eq(lumilang_load(DOC_S, "{\"time\":\"10:20:30\",\"pct\":40}", &rep),
           ESP_OK, "a document with two bound properties renders");
 
     size_t resident = lvmock_pool_used();
     lvmock_reset_peak();
-    ok_eq(lumilang_render(DOC_S, "{\"time\":\"10:20:31\",\"pct\":41}", &rep),
+    ok_eq(lumilang_load(DOC_S, "{\"time\":\"10:20:31\",\"pct\":41}", &rep),
           ESP_OK, "and the same document with a moved state renders again");
 
     ok_eq((long) lvmock_pool_used(), (long) resident,
@@ -1389,7 +1396,7 @@ static void ev4(void) { evicted[4]++; }
  * exists to catch. */
 /* The retained set goes when the screen does.
  *
- * lumilang_render() owns the swap from one document to the next, but a screen
+ * lumilang_load() owns the swap from one document to the next, but a screen
  * this file built can also be taken down by somebody who is not a render -
  * main.c loading a screen of its own, ui_wifi.c putting its hand-built
  * password page up over an app - and that path used to release nothing at
@@ -1439,13 +1446,13 @@ static void the_document_goes_when_the_screen_does(void)
     lvmock_free_measured();
 
     size_t before = heap_now();
-    ok_eq(lumilang_render(DOC_STYLED, NULL, &rep), ESP_OK, "a document renders");
+    ok_eq(lumilang_load(DOC_STYLED, NULL, &rep), ESP_OK, "a document renders");
     size_t up = heap_now();
     ok(up > before, "and it took system heap to do it");
 
     /* Deleted by somebody who is not a render, exactly as main.c and
      * ui_wifi.c do it: load a screen of your own, then delete the one that
-     * was there. lumilang_render()'s own two orderings both clear s_scr before
+     * was there. lumilang_load()'s own two orderings both clear s_scr before
      * they delete, so neither of them reaches this path. */
     lv_obj_t *old = lv_screen_active();
     lv_obj_t *mine = lv_obj_create(NULL);
@@ -1465,7 +1472,7 @@ static void the_document_goes_when_the_screen_does(void)
      * the fast path's spec table points into the document that has just gone,
      * so it must not fire. @req DEV-3 */
     lvmock_trace_reset();
-    ok_eq(lumilang_render(DOC_STYLED, NULL, &rep), ESP_OK,
+    ok_eq(lumilang_load(DOC_STYLED, NULL, &rep), ESP_OK,
           "the same document renders again afterwards");
     ok(lvmock_created() > 0,
        "and it rebuilt rather than patching against a document that is gone");
@@ -1476,7 +1483,7 @@ static void the_document_goes_when_the_screen_does(void)
 #include <pthread.h>
 #include "luminode.h"
 #include "lumilang_icons.h"
-#include "theme/lumilang_theme.h"
+#include "lumilang_theme.h"
 
 static char s_img_doc[2048], s_img_src[1500];
 static lumilang_report_t s_img_rep;
@@ -1526,7 +1533,7 @@ static lv_obj_t *the_image(void)
 /* The image document drawn with `src` and `state`: the picture it shows, NULL for the placeholder. */
 static const void *image_shown(const char *src, const char *state, lumilang_report_t *rep, const char *what)
 {
-    ok_eq(lumilang_render(image_doc(src), state, rep), ESP_OK, what);
+    ok_eq(lumilang_load(image_doc(src), state, rep), ESP_OK, what);
     return lv_image_get_src(the_image());
 }
 
@@ -1598,7 +1605,7 @@ static bool shown_short(const char *doc, size_t len, uint64_t fp, size_t gives, 
     s_heap_free = LUMINODE_HEAP_RESERVE + 512;
     s_reclaim_gives = gives;
     s_reclaims = 0;
-    esp_err_t err = lumilang_render_doc(d, fp, len, NULL, rep);
+    esp_err_t err = lumilang_load_parsed(d, fp, len, NULL, rep);
     luminode_heap_free = was;
     s_reclaim_gives = 0;
     return err == ESP_OK && lv_image_get_src(the_image()) != NULL;
@@ -1659,7 +1666,7 @@ static void an_inline_image_the_panel_refuses_holds_nothing(lumilang_report_t *r
         ok(!shown_short(good, len, 1, 0, rep), "the same, with the reserve short, is refused");
         after[0] = heap_now();
         luminode_doc_t *d = luminode_parse(bad_px, len, NULL);
-        ok_eq(lumilang_render_doc(d, 2, len, NULL, rep), ESP_OK, "pixels that are not base64");
+        ok_eq(lumilang_load_parsed(d, 2, len, NULL, rep), ESP_OK, "pixels that are not base64");
         ok(lv_image_get_src(the_image()) == NULL, "are refused after the allocation");
         after[1] = heap_now();
     }
@@ -1709,7 +1716,7 @@ static const char *tint_doc(const char *node_extra)
 static uint32_t tint_after(const char *doc, const char *state, lumilang_report_t *rep, bool *patched)
 {
     lvmock_trace_reset();
-    ok_eq(lumilang_render(doc, state, rep), ESP_OK, "a tint document renders");
+    ok_eq(lumilang_load(doc, state, rep), ESP_OK, "a tint document renders");
     if (patched) *patched = lvmock_created() == 0;
     return lvmock_image_recolor(the_image());
 }
@@ -1776,10 +1783,10 @@ static void a_look_over_a_patched_tint(lumilang_report_t *rep)
 static void a_sheet_draws_its_looks(lumilang_report_t *rep)
 {
     const char *doc = tint_doc(",\"while\":[{\"$\":\"on\",\"tint\":\"light\"}]");
-    ok_eq(lumilang_render_into(probe, doc, "{\"on\":1}", rep), ESP_OK, "a sheet with a look renders");
+    ok_eq(lumilang_load_into(probe, doc, "{\"on\":1}", rep), ESP_OK, "a sheet with a look renders");
     lv_obj_t *img = lv_obj_get_child(lv_obj_get_child(probe, 0), 0);
     ok_eq(lvmock_image_recolor(img), lumilang_token("light").hex, "a sheet's image has its look at once");
-    ok_eq(lumilang_render_into(probe, doc, "{\"on\":0}", rep), ESP_OK, "and without it");
+    ok_eq(lumilang_load_into(probe, doc, "{\"on\":0}", rep), ESP_OK, "and without it");
     img = lv_obj_get_child(lv_obj_get_child(probe, 0), 0);
     ok_eq(lvmock_image_recolor(img), lumilang_token("muted").hex, "its class's tint, the condition off");
 }
@@ -1788,7 +1795,7 @@ static void a_sheet_draws_its_looks(lumilang_report_t *rep)
 static void a_retheme_rewrites_a_look_in_any_state(lumilang_report_t *rep, lv_state_t st, const char *what)
 {
     const char *doc = tint_doc(",\"checked\":{\"$\":\"c\"},\"while\":[{\"$\":\"on\",\"tint\":\"light\"}]");
-    ok_eq(lumilang_render(doc, "{\"on\":1,\"c\":1}", rep), ESP_OK, "a checkable image with a tint look renders");
+    ok_eq(lumilang_load(doc, "{\"on\":1,\"c\":1}", rep), ESP_OK, "a checkable image with a tint look renders");
     lv_obj_t *img = the_image();
     lv_obj_set_state(img, st, true);
     int n = lumilang_theme_count();
@@ -1809,7 +1816,7 @@ static void a_retheme_rewrites_a_look_in_any_state(lumilang_report_t *rep, lv_st
 static void a_theme_sent_again_rewrites_nothing(lumilang_report_t *rep)
 {
     const char *doc = tint_doc(",\"checked\":{\"$\":\"c\"},\"while\":[{\"$\":\"on\",\"tint\":\"light\"}]");
-    ok_eq(lumilang_render(doc, "{\"on\":1,\"c\":1}", rep), ESP_OK, "a checkable image with a tint look renders");
+    ok_eq(lumilang_load(doc, "{\"on\":1,\"c\":1}", rep), ESP_OK, "a checkable image with a tint look renders");
     lv_obj_t *img = the_image();
     int n = lumilang_theme_count();
     uint32_t same[LUMILANG_THEME_MAX];
@@ -1828,7 +1835,7 @@ size_t lumilang_looks_debug(int *nodes, int *moving, uint32_t *frames, uint32_t 
 static void leaving_holds_no_look_memory(lumilang_report_t *rep)
 {
     const char *doc = tint_doc(",\"while\":[{\"$\":\"on\",\"tint\":\"light\"},{\"state\":\"pressed\",\"tint\":\"cool\"}]");
-    ok_eq(lumilang_render(doc, "{\"on\":1}", rep), ESP_OK, "a page with looks renders");
+    ok_eq(lumilang_load(doc, "{\"on\":1}", rep), ESP_OK, "a page with looks renders");
     int nodes, moving, carried;
     uint32_t frames, visits;
     ok(lumilang_looks_debug(&nodes, &moving, &frames, &visits, &carried) > 0 && nodes > 0, "its looks hold memory while up");
@@ -1952,7 +1959,7 @@ static void a_held_icon_goes_with_its_widget(lumilang_report_t *rep)
         image_shown(bound, "{\"n\":3,\"art\":\"dot\"}", rep, "shown again");
         lumilang_icons_ram.release(h);
         s_released = 0;
-        ok_eq(lumilang_render(image_doc("\"play\""), NULL, rep), ESP_OK, "a document with no such widget");
+        ok_eq(lumilang_load(image_doc("\"play\""), NULL, rep), ESP_OK, "a document with no such widget");
         ok_eq(s_released, 1, "lets go of it with the widget");
         lumilang_icons_ram.reclaim(SIZE_MAX);
         after[round] = heap_now();
@@ -2042,7 +2049,7 @@ static void a_short_pool_asks_the_store_first(void)
     s_reclaim_gives = 1;
     s_pool_after = need + LUMILANG_POOL_RESERVE + 100;
     lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
-    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_OK, "a document one byte over, the store freeing pool");
+    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_OK, "a document one byte over, the store freeing pool");
     ok(s_reclaims == 1 && evicted[0] + evicted[1] == 0, "asks the store once and no evictor");
     s_reclaim_gives = 0;
     s_pool_after = 0;
@@ -2056,10 +2063,10 @@ static void the_style_refresh_switch_is_left_on(void)
     lvmock_free_measured();
 
     lvmock_style_refreshes_reset();
-    ok_eq(lumilang_render(DOC_A, NULL, &rep), ESP_OK, "a document renders");
+    ok_eq(lumilang_load(DOC_A, NULL, &rep), ESP_OK, "a document renders");
 
     ok(lvmock_style_refresh_enabled(),
-       "style refreshing is back on when lumilang_render() returns");
+       "style refreshing is back on when lumilang_load() returns");
 
     /* And the refreshes were actually delivered rather than suppressed and
      * forgotten.
@@ -2090,7 +2097,7 @@ static void the_style_refresh_switch_is_left_on(void)
      * must leave the switch on too: whatever was built is about to be
      * cleaned up by a caller that has its own styles to write. */
     lvmock_style_refreshes_reset();
-    ok(lumilang_render("{\"lumilang\":1,\"root\":{\"nope\":1}}", NULL, &rep) != ESP_OK,
+    ok(lumilang_load("{\"lumilang\":1,\"root\":{\"nope\":1}}", NULL, &rep) != ESP_OK,
        "a root node with no type builds nothing and is refused");
     ok(lvmock_style_refresh_enabled(),
        "...and style refreshing is back on after the refusal too");
@@ -2110,7 +2117,7 @@ static void the_evictors(void)
     memset(evicted, 0, sizeof(evicted));
     evictor_frees = false;
     lvmock_free_report(need + LUMILANG_POOL_RESERVE + 10000);
-    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_OK, "a document that fits");
+    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_OK, "a document that fits");
     ok_eq(evicted[0] + evicted[1], 0, "asks no evictor for anything");
 
     /* One byte short: both are asked, once each, and the document is still
@@ -2120,7 +2127,7 @@ static void the_evictors(void)
     memset(evicted, 0, sizeof(evicted));
     lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
     int monitors = lvmock_mem_calls();
-    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_ERR_NO_MEM,
+    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_ERR_NO_MEM,
           "a document one byte over is refused");
     ok_eq(evicted[0], 1, "the first evictor was asked exactly once");
     ok_eq(evicted[1], 1, "and so was the second");
@@ -2139,7 +2146,7 @@ static void the_evictors(void)
     memset(evicted, 0, sizeof(evicted));
     evictor_frees = true;
     lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
-    ok_eq(lumilang_render_into(probe, doc, NULL, &rep), ESP_OK,
+    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_OK,
           "an evictor that frees enough gets the document admitted");
     ok_eq(evicted[0], 1, "on one call, not a loop");
     evictor_frees = false;
@@ -2150,7 +2157,7 @@ static void the_evictors(void)
     lumilang_register_evictable("first, again", ev0);
     memset(evicted, 0, sizeof(evicted));
     lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
-    lumilang_render_into(probe, doc, NULL, &rep);
+    lumilang_load_into(probe, doc, NULL, &rep);
     ok_eq(evicted[0], 1, "a callback registered twice is still asked once");
 
     /* Four slots is the bound, and the fifth registration is refused rather
@@ -2160,7 +2167,7 @@ static void the_evictors(void)
     lumilang_register_evictable("fifth", ev4);
     memset(evicted, 0, sizeof(evicted));
     lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
-    lumilang_render_into(probe, doc, NULL, &rep);
+    lumilang_load_into(probe, doc, NULL, &rep);
     ok_eq(evicted[0] + evicted[1] + evicted[2] + evicted[3], 4,
           "four evictors are asked");
     ok_eq(evicted[4], 0, "and the fifth registration was refused, not silently kept");
@@ -2185,7 +2192,7 @@ static void a_number_shows_its_step(void)
         snprintf(node, sizeof node, "{\"type\":\"label\",\"text\":{\"$\":\"t\"%s}}", cases[i].step);
         snprintf(state, sizeof state, "{\"t\":%s}", cases[i].value);
         lumilang_report_t rep;
-        ok_eq(lumilang_render(root(node), state, &rep), ESP_OK, "a bound number renders");
+        ok_eq(lumilang_load(root(node), state, &rep), ESP_OK, "a bound number renders");
         snprintf(what, sizeof what, "%s at step%s reads %s", cases[i].value, cases[i].step, cases[i].want);
         ok_str(lvmock_all_text(lv_screen_active()), cases[i].want, what);
     }

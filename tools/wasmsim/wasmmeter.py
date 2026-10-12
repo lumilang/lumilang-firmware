@@ -33,7 +33,7 @@ from wasmcheck import IMM, IMM_FC, leb, skip_imm, wname  # noqa: E402
 enc, vec, section = wasmcheck._u, wasmcheck._vec, wasmcheck._sec
 
 # widget_text() runs once per dumped @@W line, in order: the widget map.
-DEFAULT_SCOPES = ("lumilang_patch_state", "lv_timer_handler", "lv_refr_now",
+DEFAULT_SCOPES = ("lumilang_patch", "lv_timer_handler", "lv_refr_now",
                   "tick_bracket", "lv_obj_redraw:1", "widget_text:0", "flush_cb")
 
 I32 = 0x7F

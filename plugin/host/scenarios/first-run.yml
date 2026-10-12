@@ -194,7 +194,7 @@ steps:
       #
       # So this line is the effective ceiling under test. A 40-widget document
       # opens *and* redraws itself here; the measurement behind that number is
-      # in the budget block of panel/main/lumilang.c. The day the pool, the cost
+      # in the budget block of lumilang/engine/lumilang.c. The day the pool, the cost
       # table or the rebuild changes, this line fails and somebody reads it.
       text:
         calc_readout: "15"

@@ -8,7 +8,7 @@ rests, as a share of the board's CPU.
     python3 panel/test/lvglcmp/rate.py --update [scenario ...]   # write today's figures as the baseline
 
 Per scenario, two figures, each callgrind Ir inside lv_timer_handler() and
-lumilang_render() (the frames and the patch), minus host_render's flush_cb():
+lumilang_load() (the frames and the patch), minus host_render's flush_cb():
 
   sweep  one retarget plus the frames of one feed period after it, per second
          - a screen fed at that period costs this for as long as it is fed
@@ -28,7 +28,7 @@ harness's -O1: Ir are not Xtensa instructions and not cycles. The share of
 --mhz assumes one instruction a cycle, the optimistic end (UI-34). A
 scenario's states are the example's own (tank-fill's levels and the blinds'
 positions are picked here); heatpump's three differ in more than values,
-so its sweep is a rebuild per state (lumilang_render dominates).
+so its sweep is a rebuild per state (lumilang_load dominates).
 
 --check holds each scenario named in rate_baseline.json (every one by default) to its
 committed sweep and idle Ir/s, plus SLACK (1 %): the figures are deterministic on one
@@ -187,7 +187,7 @@ def ir(exe, doc, states, tick, again2, tmp, extra=()):
     if again2 is not None:
         argv += ["--again2-state", json.dumps(states[2]), "--again2-ms", str(again2)]
     run = subprocess.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}",
-                          "--toggle-collect=lv_timer_handler", "--toggle-collect=lumilang_render"]
+                          "--toggle-collect=lv_timer_handler", "--toggle-collect=lumilang_load"]
                          + argv, capture_output=True, text=True)
     if run.returncode != 0:
         sys.exit(f"render under callgrind failed ({run.returncode}): {run.stderr[-1500:]}")

@@ -16,7 +16,7 @@
  * the suite links the real one and lumilang_token()/lumilang_token_known() answer
  * from the real UI-11 derivation.
  */
-#include "theme/lumilang_fonts.h"
+#include "lumilang_fonts.h"
 
 lv_font_t lumilang_display_62  = { "display", 62 };
 lv_font_t lumilang_numeral_44  = { "numeral", 44 };

@@ -3,7 +3,7 @@
 
     mkfonts.py --conv DIR/lv_font_conv.js --ttf DIR [--only NAME]
 
-Each panel/main/theme face again at twice its size, from its own Opts line.
+Each lumilang/engine/theme face again at twice its size, from its own Opts line.
 Only the glyph pictures are used: lumilang_fonts.c takes every advance and the
 line height from the 1x face, doubled, so text at d=2 measures exactly twice
 its 1x width - which is also why kerning is left out here.
@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-THEME = HERE.parents[3] / "panel" / "main" / "theme"
+THEME = HERE.parents[3] / "lumilang" / "engine" / "theme"
 FACES = ("hearth_body_17", "hearth_caption_12", "hearth_label_14", "hearth_title_22",
          "hearth_numeral_44", "hearth_display_62", "icons_regular_24", "icons_fill_24")
 

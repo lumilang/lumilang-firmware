@@ -9,7 +9,7 @@
  * figure is a difference in the arm.
  *
  * The arms are:
- *   arm_lumilang.c  a LumiLang document, parsed and built by panel/main/lumilang.c
+ *   arm_lumilang.c  a LumiLang document, parsed and built by lumilang/engine/lumilang.c
  *   arm_raw.c    the same screen written by hand against the LVGL C API
  *
  * They are never linked together. Two binaries, because half the question is

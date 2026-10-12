@@ -5,7 +5,7 @@ What this produces is a directory that is served as static files and nothing
 else - no server, no worker on the other end, no npm. It contains:
 
     render.wasm    tools/wasmsim's module, stripped. The panel's renderer:
-                   panel/main/lumilang.c, the theme, and every LVGL source,
+                   lumilang/engine/lumilang.c, the theme, and every LVGL source,
                    compiled for wasm32-wasip1.
     render-2x.wasm the same with LUMILANG_DENSITY (lumilang.h): --density 2, which
                    render.wasm and its metered twin refuse. docs/'s "2x pixels"

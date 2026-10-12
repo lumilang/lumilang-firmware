@@ -17,7 +17,7 @@
 #include "bfp_qr.h"
 #include "lumilang.h"
 #include "panel.h"
-#include "theme/lumilang_fonts.h"
+#include "lumilang_fonts.h"
 
 #define PROOF_SHOW_US (10LL * 60 * 1000 * 1000)
 
@@ -187,7 +187,7 @@ static void build(void)
 {
     lv_display_t *disp = lv_display_get_default();
     int w = lv_display_get_horizontal_resolution(disp), h = lv_display_get_vertical_resolution(disp);
-    bool round = !strcmp(lumilang_shape(), "round");
+    bool round = !strcmp(lumilang_screen().shape, "round");
     const lv_font_t *fonts[] = {&lumilang_display_62, &lumilang_numeral_44, &lumilang_title_22};
     int heights[] = {fonts[0]->line_height, fonts[1]->line_height, fonts[2]->line_height};
     int region = round ? (w < h ? w : h) * 7071 / 10000 : h;

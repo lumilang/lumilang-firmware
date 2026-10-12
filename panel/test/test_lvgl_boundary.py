@@ -30,6 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 PANEL_MAIN = ROOT / "panel" / "main"
+ENGINE = ROOT / "lumilang" / "engine"
 PLUGIN_DIRS = ROOT / "plugin" / "plugins"
 
 sys.path.insert(0, str(ROOT / "tools"))
@@ -125,7 +126,7 @@ def build_index():
 
     by_file = {}
     global_first = {}
-    for path in sorted(PANEL_MAIN.glob("*.c")) + sorted(PLUGIN_DIRS.glob("*/*.c")):
+    for path in sorted(PANEL_MAIN.glob("*.c")) + sorted(ENGINE.glob("*.c")) + sorted(PLUGIN_DIRS.glob("*/*.c")):
         rel = str(path.relative_to(ROOT))
         text = path.read_text()
         blanked = blank_comments_and_strings(text)

@@ -166,7 +166,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             inst = await resident(module, { env });
             cold = true;
         }
-        cold ||= stale;   // lumilang_render() keeps the tree of an unchanged document: an icon that arrived draws cold
+        cold ||= stale;   // lumilang_load() keeps the tree of an unchanged document: an icon that arrived draws cold
         const fresh = cold, isNew = doc !== shown, icons = iconsFor.get(doc);
         if (fresh || isNew) inst.files.set("doc.lumi.json", doc);
         icons?.lend(inst.files);

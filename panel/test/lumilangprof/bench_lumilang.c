@@ -1,17 +1,17 @@
-/* A driver that calls lumilang_render() in a loop, and nothing else.
+/* A driver that calls lumilang_load() in a loop, and nothing else.
  *
  *     bench_lumilang --input clock|keypad --iters N --dir <inputs> [--size WxH]
  *                 [--dpi N] [--shape rect|round] [--warmup N] [--quiet]
  *
  * Why it exists: every profiler on the ladder in
  * ~/research/lumilang-host-profile.md needs the same thing - one process whose
- * cost is dominated by lumilang_render() of one realistic screen, repeated
+ * cost is dominated by lumilang_load() of one realistic screen, repeated
  * enough times that start-up is noise. Nothing here is a test; the assertions
  * about what lumilang.c decides are panel/test/test_lumilang_algo.c's job and this
  * links the same two things that suite does (lumilang.c, and the fake LVGL in
  * panel/test/lvmock/) for the same reason: the arithmetic is the subject.
  *
- * The state changes on every iteration, on purpose. lumilang_render() has a
+ * The state changes on every iteration, on purpose. lumilang_load() has a
  * fast path that returns the previous report when the document, the state and
  * the geometry are all unchanged, so a loop over a *constant* state would
  * measure a strcmp and call it a render. A clock whose seconds advance and a
@@ -29,7 +29,10 @@
 #include <time.h>
 
 #include "esp_log.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_debug.h"
+#include "lumilang_icons.h"
 #include "images/icons_compiled.h"
 #include "lv_mock.h"
 
@@ -96,7 +99,7 @@ static void bench_loop(unsigned iters)
     char state[256];
     for (unsigned i = 0; i < iters; i++) {
         g_state(state, sizeof(state), i);
-        if (lumilang_render(g_doc, state, &g_rep) != ESP_OK) g_err_count++;
+        if (lumilang_load(g_doc, state, &g_rep) != ESP_OK) g_err_count++;
     }
 }
 

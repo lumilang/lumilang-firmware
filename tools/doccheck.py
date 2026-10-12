@@ -254,7 +254,7 @@ def _looks_like_path(token):
     # "lumilang.c", "board.h", "main.c" - reads as a candidate path even though
     # the reader is trusted to know which directory from context; requiring
     # one directory separator is what keeps "lumilang.c" out and
-    # "panel/main/lumilang.c" in. It is also what keeps a bare identifier that
+    # "lumilang/engine/lumilang.c" in. It is also what keeps a bare identifier that
     # merely contains a slash - an MQTT topic (`up/health`, `dn/ota`), a git
     # ref (`origin/main`), a CIDR block (`10.43.0.0/16`), a component name
     # (`espressif/idf`) - from being treated as a path just because it has

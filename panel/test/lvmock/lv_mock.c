@@ -10,7 +10,7 @@
  * The object model is real enough to be worth asserting on: a delete takes
  * its subtree with it and returns its charge to the pool, a clean takes the
  * children and leaves the parent, and a screen knows whether it is loaded.
- * Those three are exactly the operations lumilang_render()'s two orderings are
+ * Those three are exactly the operations lumilang_load()'s two orderings are
  * made of, so they are the three that had to be modelled properly rather than
  * recorded and dropped.
  */

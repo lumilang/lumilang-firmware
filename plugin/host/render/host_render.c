@@ -5,7 +5,7 @@
  * What is different from the emulator is only the bottom of the stack. LVGL
  * is the copy in panel/managed_components, configured from the same
  * CONFIG_LV_* block the firmware was configured from (plugin/host/lvconf.py);
- * the renderer is panel/main/lumilang.c unchanged; the runtime is
+ * the renderer is lumilang/engine/lumilang.c unchanged; the runtime is
  * panel/components/plug/plug.c unchanged; the set table came out of plugc.
  * The display is a lump of memory, and the "flush" is a memcpy.
  *
@@ -26,11 +26,17 @@
 #include "lvgl.h"
 #include "lv_sysmon_neutralize.h"
 
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_doc.h"
+#include "lumilang_debug.h"
+#include "lumilang_icons.h"
 #include "images/icons_compiled.h"
 #include "plug_doc.h"
+#include "plug_view.h"
 #include "navbar.h"
 #include "lumilang_dump.h"
+#include "lumilang_port_host.h"   /* lumilang_cache_psram: --psram-free */
 #include "hostplug.h"
 #include "png_write.h"
 #include "fb_format.h"
@@ -372,7 +378,7 @@ extern void (*hp_patch_hook)(const plug_entry_t *app, const char *state_json);
  * than about the code that produced it - a document another branch owns, or
  * one written to try an idea - and building a throwaway plugin to look at one
  * is a tax on exactly the loop this harness exists to make cheap. So: --doc
- * renders a file through the same lumilang_render() the plugin path uses, with
+ * renders a file through the same lumilang_load() the plugin path uses, with
  * the same dump and the same PNG out the other end. */
 static char *slurp_len(const char *path, long *len)
 {
@@ -577,7 +583,7 @@ static void __attribute__((noinline))
 tick_bracket(const char *state_json, int ms)
 {
     lumilang_report_t rep = { 0 };
-    lumilang_patch_state(state_json, &rep);
+    lumilang_patch(state_json, &rep);
     pump_clock_ms(esp_timer_get_time() / 1000 + ms);
 }
 
@@ -623,7 +629,7 @@ static __attribute__((noinline)) esp_err_t ph_build(plug_doc_t *doc, const char 
     uint64_t fp;
     size_t len;
     luminode_doc_t *tree = plug_doc_unwrap(doc, &fp, &len);
-    return lumilang_render_doc(tree, fp, len, state, rep);
+    return lumilang_load_parsed(tree, fp, len, state, rep);
 }
 
 static esp_err_t render_file(const char *path, const char *state_json, lumilang_report_t *rep)
@@ -1227,7 +1233,7 @@ static void run_bracket(const render_opts_t *o)
 static esp_err_t open_doc(const render_opts_t *o, const char *state, lumilang_report_t *rep)
 {
     if (s_resumed && o->same_doc) {
-        esp_err_t err = lumilang_patch_state(state, rep);
+        esp_err_t err = lumilang_patch(state, rep);
         if (err != ESP_ERR_INVALID_STATE) return err;
     }
     return render_file(o->doc_path, state, rep);
@@ -1251,7 +1257,7 @@ static int open_screen(render_opts_t *o)
             return -1;
         }
         if (err != ESP_OK) {
-            fprintf(stderr, "lumilang_render: %s\n", esp_err_to_name(err));
+            fprintf(stderr, "lumilang_load: %s\n", esp_err_to_name(err));
             exit(3);
         }
         char id[sizeof s_doc_name * 6];
@@ -1314,7 +1320,7 @@ static void do_again2(const render_opts_t *o, const char *doc_path)
     lumilang_report_t rep2 = { 0 };
     esp_err_t err2 = render_file(doc_path, o->again2_state, &rep2);
     if (err2 != ESP_OK) {
-        fprintf(stderr, "lumilang_render (again2): %s\n", esp_err_to_name(err2));
+        fprintf(stderr, "lumilang_load (again2): %s\n", esp_err_to_name(err2));
         exit(3);
     }
     printf("@@AGAIN2 {\"ms\":%d}\n", o->again2_ms);
@@ -1351,10 +1357,10 @@ static void do_again(const render_opts_t *o, int first_nodes)
                       : o->again_state ? o->again_state : o->state;
     esp_err_t err = render_file(second, state, &rep);
     if (err != ESP_OK) {
-        fprintf(stderr, "lumilang_render (again): %s\n", esp_err_to_name(err));
+        fprintf(stderr, "lumilang_load (again): %s\n", esp_err_to_name(err));
         if (!o->again_doc) exit(3);
         /* `rebuilt` is the screen object's identity and is no longer the
-         * answer to DEV-9's question: lumilang_render() deletes a screen it
+         * answer to DEV-9's question: lumilang_load() deletes a screen it
          * can put back before building the replacement, so a refusal now
          * comes back on a *new* screen object that carries the *first*
          * document. `restored` is that document being what the renderer
@@ -1490,7 +1496,7 @@ static void engine_reset(void)
 /* The display this frame draws on, and the clock `--tick` is measured from.
  *
  * `--resume` is the other kind of frame: the tree stays up and the clock goes
- * on, so lumilang_render() patches what moved and `motion`'s `state` role has a
+ * on, so lumilang_load() patches what moved and `motion`'s `state` role has a
  * value to ease FROM. A frame drawn from cold has no previous state, which is
  * not a degraded transition but no transition at all. Only a resident instance
  * can offer this, and only while the geometry holds. */
@@ -1572,7 +1578,7 @@ static __attribute__((noinline)) void ph_draw(void)
 
 static __attribute__((noinline)) void ph_patch(const char *state, lumilang_report_t *rep)
 {
-    lumilang_patch_state(state, rep);
+    lumilang_patch(state, rep);
 }
 
 static int64_t s_ph_ms;
@@ -1711,11 +1717,11 @@ static int run_phases(const render_opts_t *o)
 static bool feed_globals(const render_opts_t *o)
 {
     if (!o->globals) return true;
-    if (lumilang_global_set_json(o->globals) < 0) {
+    if (lumilang_values_set_json(o->globals) < 0) {
         fprintf(stderr, "--globals is not a JSON object: %s\n", o->globals);
         return false;
     }
-    if (s_resumed && o->same_doc) lumilang_global_apply();
+    if (s_resumed && o->same_doc) lumilang_values_apply();
     return true;
 }
 
@@ -1723,8 +1729,8 @@ static bool feed_globals(const render_opts_t *o)
 static void again_globals(const char *json)
 {
     lv_obj_t *was = lv_screen_active();
-    int took = lumilang_global_set_json(json);
-    int how = took < 0 ? -1 : lumilang_global_apply();
+    int took = lumilang_values_set_json(json);
+    int how = took < 0 ? -1 : lumilang_values_apply();
     lv_timer_handler();   /* a rebuild it queued runs here, as on the panel's next pass */
     printf("@@GLOBALS {\"took\":%d,\"apply\":%d,\"rebuilt\":%s}\n", took, how,
            lv_screen_active() == was ? "false" : "true");
@@ -1756,7 +1762,7 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
     }
 
     /* The screen object's identity is the honest answer, the same one
-     * do_again() reads: lumilang_render() replaces it to rebuild and leaves it
+     * do_again() reads: lumilang_load() replaces it to rebuild and leaves it
      * alone to patch. A document whose bindings are structural rebuilds on
      * every frame however little changed, and then nothing can ease. */
     lv_obj_t *before = lv_screen_active();

@@ -26,7 +26,8 @@ SHARED = (".github/workflows/build.yml", ".github/ci-requirements.txt", ".github
           "tools/ci_changes.py", "tools/ci_reads.py", "tools/ci_classes.py", "package.json",
           "package-lock.json", "ruff.toml", ".gitmodules")
 FIRMWARE = ("panel/", "plugin/", "probe/", "boards/", "android/", "mcp/", "netscout/", "plugin-labs/",
-            "benchmarks/memory-", "benchmarks/fixtures/", "tools/memhistory.py")
+            "benchmarks/memory-", "benchmarks/fixtures/", "tools/memhistory.py",
+            "lumilang/engine/", "lumilang/include/", "lumilang/ports/")   # the engine every image links, ahead of LUMILANG
 LUMILANG = ("lumilang/", "tools/lumilang", "tools/websim/", "tools/wasmsim/", "docs/")
 # A .md under these is part of what the tree builds or ships (lumilang/TOUCH.md feeds the simulator); elsewhere it is prose.
 BUILD_TREES = ("probe/", "panel/", "lumilang/", "plugin/", "android/")
@@ -168,6 +169,7 @@ def _cases():
     yield "a skill's test script is tooling, not prose", [".claude/skills/merge-prs/test_mergeplan.py"], "tooling", \
         set(CLASS_GROUPS["tooling"])
     yield "lumilang code runs the host groups", ["lumilang/test_lumilang.py"], "lumilang", set(CLASS_GROUPS["lumilang"])
+    yield "the engine is firmware", ["lumilang/engine/lumilang.c"], "firmware", set(CLASS_GROUPS["firmware"])
     yield "a panel change is firmware", ["panel/main/ui.c"], "firmware", set(CLASS_GROUPS["firmware"])
     yield "a lab script runs the lab tests", ["k8s/esp32-lab/bin/labctl"], "tooling", \
         set(CLASS_GROUPS["tooling"]) | {"lab", "cidog"}

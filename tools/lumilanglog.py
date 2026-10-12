@@ -5,7 +5,7 @@ A renderer log call is `LUMILOG(W, 12, "text with %d", value)`. A device build
 prints `F12` and each value after an ASCII unit separator (0x1f); a host build
 prints the text. This tool keeps the two ends honest:
 
-    python3 tools/lumilanglog.py gen      write panel/main/generated/lumilang_msgs.h
+    python3 tools/lumilanglog.py gen      write lumilang/engine/generated/lumilang_msgs.h
     python3 tools/lumilanglog.py check    it is current, every number is used
                                        once, and no lumilang log call is raw
     python3 tools/lumilanglog.py decode   device log on stdin, text on stdout
@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MAIN = ROOT / "panel" / "main"
+MAIN = ROOT / "lumilang" / "engine"
 OUT = MAIN / "lumilang_msgs.h"
 US = "\x1f"
 CONV = re.compile(r"%(?:%|[-+ #0]*(?:\*|\d+)?(?:\.(?:\*|\d+))?(?:hh|h|ll|l|z|j|t|L)?[diouxXeEfgGcsp])")

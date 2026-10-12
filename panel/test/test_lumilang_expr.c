@@ -1,6 +1,6 @@
 /* @req UI-42
  *
- * panel/main/lumilang_expr.inc's compiler and evaluator, asked directly:
+ * lumilang/engine/lumilang_expr.inc's compiler and evaluator, asked directly:
  *
  *     python3 panel/test/test_lumilang_expr.py
  *
@@ -16,6 +16,8 @@
 
 #include "esp_log.h"
 #include "lumilang.h"
+#include "lumilang_expr.h"
+#include "lumilang_debug.h"
 
 static int fails, checks;
 

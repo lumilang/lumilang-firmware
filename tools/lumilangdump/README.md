@@ -1,7 +1,7 @@
 # lumilangdump - the tree dump's internal layout judgements (UI-65)
 
 Internal tooling, outside the lumilang/ and panel/ products. `lumilangdump.c` sets
-`lumilang_dump_extra_fn` (panel/main/lumilang_dump.h) from a constructor, so every
+`lumilang_dump_extra_fn` (lumilang/include/lumilang_dump.h) from a constructor, so every
 non-template node of the shipped dump (`lumilang/TREEDUMP.md`: `@@W`/`@@TW`, and
 `--dump`'s JSON) gains these keys - each omitted where it does not apply:
 

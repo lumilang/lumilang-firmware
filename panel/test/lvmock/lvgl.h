@@ -5,7 +5,7 @@
  * header already declares the same names itself. */
 #define LUMILANG_LVGL_MOCK 1
 /*
- * LVGL's API surface, faked, so panel/main/lumilang.c's own decisions can be
+ * LVGL's API surface, faked, so lumilang/engine/lumilang.c's own decisions can be
  * asked about directly.
  * @req CAP-1
  * @req DEV-9

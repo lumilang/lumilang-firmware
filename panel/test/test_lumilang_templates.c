@@ -15,6 +15,7 @@
 #include <stdlib.h>
 
 #pragma GCC diagnostic ignored "-Wunused-function"   /* the util's render helpers this test does not call */
+#include "esp_err.h"
 #include "lumilang_test_util.h"
 
 /* lumilang_internal.h's, which a test cannot include. */
@@ -122,7 +123,7 @@ static void run_doc(const char *doc, const char *s0, const char *s1, run_t *out)
     lumilang_report_t rep;
     world();
     trace_reset();
-    out->err = lumilang_render(doc, s0, &rep);
+    out->err = lumilang_load(doc, s0, &rep);
     if (out->err != ESP_OK) return;
     out->nodes = rep.nodes;
     out->fp = lumilang_fast_debug(&out->eases);
@@ -135,11 +136,9 @@ static void run_doc(const char *doc, const char *s0, const char *s1, run_t *out)
     out->rebuilt = rebuilt(&r);
     out->patch_created = r.created;
     memcpy(out->reads1, s_reads, s_n_reads + 1);
-    lumilang_set_emit_cb(on_emit);
-    lumilang_set_value_cb(on_value);
+    listen_events(on_emit, on_value);
     tap_all(out->taps);
-    lumilang_set_emit_cb(NULL);
-    lumilang_set_value_cb(NULL);
+    listen_events(NULL, NULL);
 }
 
 /* The smallest node ceiling `doc` renders under, as lumilang_set_max_nodes() sets it; -1 past 2048. */
@@ -149,12 +148,12 @@ static int ceiling(const char *doc, const char *st)
     int lo = 1, hi = 2048;
     world();
     lumilang_set_max_nodes(hi);
-    if (lumilang_render(doc, st, &rep) != ESP_OK) return -1;
+    if (lumilang_load(doc, st, &rep) != ESP_OK) return -1;
     while (lo < hi) {
         int mid = (lo + hi) / 2;
         world();
         lumilang_set_max_nodes(mid);
-        if (lumilang_render(doc, st, &rep) == ESP_OK) hi = mid;
+        if (lumilang_load(doc, st, &rep) == ESP_OK) hi = mid;
         else lo = mid + 1;
     }
     lumilang_set_max_nodes(0);

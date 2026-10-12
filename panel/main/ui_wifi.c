@@ -54,7 +54,9 @@
 #include "esp_log.h"
 #include "lvgl.h"
 
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_colors.h"
 #include "panel.h"
 
 static const char *TAG = "ui.wifi";
@@ -180,7 +182,7 @@ static void draw(void)
     }
     build_state(state);
     lumilang_report_t rep;
-    esp_err_t err = lumilang_render(DOC, state, &rep);
+    esp_err_t err = lumilang_load(DOC, state, &rep);
     free(state);
     if (err != ESP_OK) {
         /* DEV-9: leave whatever is on the glass. A board that cannot draw the
@@ -272,7 +274,7 @@ static void first_scan(lv_timer_t *t)
  * LVGL, not a document, for the reason in this file's header: LumiLang v1 has no
  * text field and no keyboard. What it does share with a document is its
  * lifetime - built on the way in, and the screen it replaces is deleted, the
- * same two lines lumilang_render() runs. Nothing here survives being left. */
+ * same two lines lumilang_load() runs. Nothing here survives being left. */
 
 static lv_obj_t *s_pw_scr, *s_ta, *s_msg;
 
@@ -328,7 +330,7 @@ static void show_password(const char *ssid)
      * the palette moves it too. @req UI-3 */
     lv_obj_set_style_bg_color(scr, lumilang_token("bg"), 0);
     lv_obj_set_style_text_color(scr, lumilang_token("fg"), 0);
-    lv_obj_set_style_pad_all(scr, lumilang_safe_inset(), 0);
+    lv_obj_set_style_pad_all(scr, lumilang_screen().safe_inset, 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(scr, 6, 0);

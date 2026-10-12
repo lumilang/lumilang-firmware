@@ -175,7 +175,7 @@ static char s_state[960];       /* the state document for redraw(): every
  *
  * Only real changes reach the screen, and that decision now lives in tick()
  * where the comparison is against what is actually drawn. A refresh is not an
- * update, it is a new screen: panel/main/lumilang.c builds a fresh widget tree
+ * update, it is a new screen: lumilang/engine/lumilang.c builds a fresh widget tree
  * from the document and deletes the old one. So a press and the release that
  * completes it can land on two different objects, and the tap is lost - which
  * is what a poll that republished an identical snapshot every two seconds was

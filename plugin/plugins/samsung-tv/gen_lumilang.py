@@ -57,7 +57,7 @@
 # What it costs, against two ceilings
 # -----------------------------------
 # 58 widgets for the key flow, from 83. The stated ceiling is 76 (a 64 KB pool
-# at lumilang.c's 800 bytes a node). But `lumilang_render()` builds the replacement
+# at lumilang.c's 800 bytes a node). But `lumilang_load()` builds the replacement
 # screen before deleting the original (issue #47), so a screen needs twice its
 # size to replace itself and the largest document that can be *used* is about
 # half the pool - measured on this tree at 45 widgets on a bare 480x320 panel

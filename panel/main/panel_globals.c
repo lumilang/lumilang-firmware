@@ -24,7 +24,7 @@ static unsigned wanted(void)
 {
     unsigned m = 0;
     for (int k = 0; k < K_N; k++)
-        if (lumilang_global_wanted(KEY[k])) m |= 1u << k;
+        if (lumilang_value_wanted(KEY[k])) m |= 1u << k;
     return m;
 }
 
@@ -38,8 +38,8 @@ static void feed(unsigned want, bool valid, int64_t ms)
                          tm.tm_sec, valid };
     for (int k = 0; k < K_N; k++) {
         if (!(want & (1u << k))) continue;
-        if (valid || k == K_VALID) lumilang_global_set_num(KEY[k], v[k]);
-        else lumilang_global_clear(KEY[k]);
+        if (valid || k == K_VALID) lumilang_value_set_number(KEY[k], v[k]);
+        else lumilang_value_clear(KEY[k]);
     }
 }
 
@@ -63,7 +63,7 @@ bool panel_globals_service(void)
     s_clock(&ms);
     if (ms < s_due && s_due - ms <= s_period) return false;   /* a clock stepped back re-plans, never stalls */
     feed_and_plan();
-    lumilang_global_apply();
+    lumilang_values_apply();
     return true;
 }
 
@@ -80,6 +80,6 @@ void panel_globals_init(panel_globals_clock_t clock)
     s_clock = clock ? clock : panel_clock;
     s_period = 0;
     s_due = 0;
-    for (int k = 0; k < K_N; k++) lumilang_global_clear(KEY[k]);
-    lumilang_global_on_want(feed_and_plan);   /* before the build that changed the wanted set: it reads these */
+    for (int k = 0; k < K_N; k++) lumilang_value_clear(KEY[k]);
+    lumilang_values_on_want(feed_and_plan);   /* before the build that changed the wanted set: it reads these */
 }

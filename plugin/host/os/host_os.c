@@ -34,7 +34,9 @@
 #include "lvgl.h"
 
 #include "esp_timer.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_debug.h"
 #include "lumilang_dump.h"
 #include "freertos/task.h"
 #include "host_board.h"
@@ -158,7 +160,7 @@ static void host_os_apply_rotate(bool rotate)
      * underneath is what this flag is actually asking about (UI-22 keeps it
      * undrawn, not unchanged, while the sheet is up), and the sheet's own
      * document redraws correctly regardless - it is one more
-     * lumilang_render_into() call, made on every settings action already. */
+     * lumilang_load_into() call, made on every settings action already. */
     ui_settings_event("sys.close");
     /* A second of settling, the same way the boot settle loop above does,
      * so anything that ticks on its own gets the chance too. */

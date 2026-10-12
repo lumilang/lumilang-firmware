@@ -1,4 +1,4 @@
-# Upward calls of the renderer's parts (a lower layer calling a higher one, panel/main/CLAUDE.md "Layers") and the
+# Upward calls of the renderer's parts (a lower layer calling a higher one, lumilang/engine/CLAUDE.md "Layers") and the
 # forward declarations of their static functions. `python3 tools/partgraph.py check`; this file only shrinks.
 # A raise is a hand-added line with `# <reason>`.
 lumilang_cache.inc -> lumilang_ink.inc: inval_hook_set

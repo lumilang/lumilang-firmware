@@ -9,7 +9,9 @@
 #include "sim_control.h"
 #include "ctrl_channel.h"
 
+#include "esp_err.h"
 #include "lumilang.h"
+#include "plug_view.h"
 #include "panel.h"
 #include "plug.h"
 
@@ -63,7 +65,7 @@ static void run_lumilang(void)
     s_doc_ready = false;
     lumilang_report_t r;
     int64_t t0 = esp_timer_get_time();
-    esp_err_t err = lumilang_render(s_doc, s_state_json[0] ? s_state_json : NULL, &r);
+    esp_err_t err = lumilang_load(s_doc, s_state_json[0] ? s_state_json : NULL, &r);
     int64_t us = esp_timer_get_time() - t0;
 
     if (err != ESP_OK) {

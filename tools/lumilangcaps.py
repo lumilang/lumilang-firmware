@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """lumilangcaps — the LumiLang features this image carries, for up/announce's `caps` (DEV-18).
 
-    python3 tools/lumilangcaps.py write   regenerate panel/main/lumilang_caps.h and panel.js's LUMILANG_CAPS line
+    python3 tools/lumilangcaps.py write   regenerate lumilang/engine/lumilang_caps.h and panel.js's LUMILANG_CAPS line
     python3 tools/lumilangcaps.py check   fail if it is stale, or a marker sits outside the build
 
 A feature's code carries `@lumilang-cap <name>` in a comment; the list is every
@@ -21,23 +21,26 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "panel" / "main"
-OUT = MAIN / "lumilang_caps.h"  # not generated/: lumilanggen.py owns that directory
+ENGINE = ROOT / "lumilang" / "engine"
+OUT = ENGINE / "lumilang_caps.h"  # not generated/: lumilanggen.py owns that directory
 JS = ROOT / "tools" / "websim" / "panel.js"  # one line of it: the bundle ships a fixed file list
 JS_RE = re.compile(r"^const LUMILANG_CAPS = .*$", re.M)
 WEBSIM_LACKS = {"state_stamp"}  # carried by the firmware's lumilang-remote; panel.js has no stamp glue yet (PRO-7)
 CAP_H = ROOT / "plugin" / "caps" / "cap_control" / "include" / "cap_control.h"
-SET_RE = re.compile(r'set\(PANEL_SRCS\s+((?:\s*"[^"]+")+)\s*\)')
+SET_RE = re.compile(r'set\((?:PANEL_SRCS|LUMILANG_ENGINE_SRCS)\s+((?:\s*"[^"]+")+)\s*\)')
 INC_RE = re.compile(r'#include\s+"([^"]+\.inc)"')
 CAP_RE = re.compile(r"@lumilang-cap ([a-z][a-z0-9_]*)")
 MAX_RE = re.compile(r"#define CAP_CONTROL_CAPS_MAX (\d+)")
 
 
 def compiled() -> list[Path]:
-    """PANEL_SRCS' base list and the .inc files each includes, transitively."""
-    m = SET_RE.search((MAIN / "CMakeLists.txt").read_text())
-    if not m:
-        sys.exit("lumilangcaps: no set(PANEL_SRCS ...) in panel/main/CMakeLists.txt")
-    todo = [MAIN / s for s in re.findall(r'"([^"]+)"', m[1])]
+    """PANEL_SRCS' base list, the engine's sources.cmake list and the .inc files each includes, transitively."""
+    todo = []
+    for base, listing in ((MAIN, MAIN / "CMakeLists.txt"), (ENGINE, ENGINE / "sources.cmake")):
+        m = SET_RE.search(listing.read_text())
+        if not m:
+            sys.exit(f"lumilangcaps: no source set() in {listing.relative_to(ROOT)}")
+        todo += [base / s for s in re.findall(r'"([^"]+)"', m[1])]
     seen: list[Path] = []
     while todo:
         f = todo.pop()
@@ -64,7 +67,7 @@ def build() -> tuple[dict[Path, str], list[str]]:
     reached = set(compiled())
     caps: set[str] = set()
     errors = []
-    for f in sorted(MAIN.rglob("*")):
+    for f in sorted([*MAIN.rglob("*"), *ENGINE.rglob("*")]):
         if f.suffix not in (".c", ".h", ".inc") or f == OUT:
             continue
         found = CAP_RE.findall(f.read_text(errors="replace"))

@@ -14,7 +14,7 @@
  * and ui_wifi.c: three screens resident for the lifetime of the board, about
  * 40% of LVGL's 64 KB pool, held by screens nobody was looking at. The
  * keypad of the app on top of them then did not fit, and LVGL halted inside
- * LV_ASSERT_MALLOC's `while (1)`. lumilang_render() has always done the right
+ * LV_ASSERT_MALLOC's `while (1)`. lumilang_load() has always done the right
  * thing for a plugin's view - one screen per render, and the screen it
  * replaced is deleted - and the only reason these three escaped it was that
  * they were not documents. Now they are, so "one screen alive at a time" is
@@ -23,7 +23,7 @@
  * What replaces a retained widget pointer is a state document. The time is
  * not written into a label that has to still exist; it is a value in the
  * state, and a second later the screen is re-rendered from the same document
- * and a new state. When the state has not changed lumilang_render() recognises
+ * and a new state. When the state has not changed lumilang_load() recognises
  * that and does nothing at all, so an idle lock screen costs one snprintf and
  * two string compares a second and builds no widgets. @req CAP-1
  */
@@ -33,6 +33,7 @@
 #include "esp_log.h"
 #include "lvgl.h"
 
+#include "esp_err.h"
 #include "lumilang.h"
 #include "panel.h"
 #include "panel_gesture.h"
@@ -152,7 +153,7 @@ static char s_state[STATE_MAX];
  *
  * This is the whole of what used to be four widget pointers and a forget()
  * callback. A screen belongs to whoever rendered it last: when a plugin's
- * view goes up, lumilang_render() deletes this one and the callback below says
+ * view goes up, lumilang_load() deletes this one and the callback below says
  * so, and the tick stops re-rendering. Nothing here holds a pointer into a
  * tree it does not own, because it holds no pointers into the tree at all.
  * @req PLG-30 */
@@ -203,14 +204,14 @@ static void build_state(void)
 /* Render, and remember which screen came out.
  *
  * The event callback is added only when the screen object actually changed.
- * lumilang_render() answers an unchanged document and state by leaving the
+ * lumilang_load() answers an unchanged document and state by leaving the
  * screen it already built on the glass, and adding a delete callback on every
  * tick to a screen that lives for hours would be a list that grows once a
  * second - the shape of leak this file was rewritten to remove. */
 static void draw(void)
 {
     lumilang_report_t rep;
-    esp_err_t err = lumilang_render(DOC, s_state, &rep);
+    esp_err_t err = lumilang_load(DOC, s_state, &rep);
     if (err != ESP_OK) {
         /* DEV-9: whatever is on the glass stays on it. A refused render is
          * not a reason to show a person a black rectangle. */

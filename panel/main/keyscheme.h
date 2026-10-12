@@ -7,16 +7,27 @@
  */
 #include <stdbool.h>
 
+#include "lumilang_keys.h"
 #include "gesture.h"
 
 #define KS_MAX_KEYS 6
 
 typedef enum { KS_NONE, KS_SCAN, KS_STEP, KS_TRIO, KS_QUAD, KS_DPAD, KS_DPAD_BACK, KS_SYSTEM } ks_scheme_t;
 
-typedef enum {
-    KR_NONE, KR_NEXT, KR_PREV, KR_JUMP_NEXT, KR_JUMP_PREV, KR_ACT, KR_BACK, KR_HOME,
-    KR_UP, KR_DOWN, KR_LEFT, KR_RIGHT,
-} ks_role_t;
+/* A key's role is the engine's (lumilang_keys.h): what lumilang_focus_key() takes. */
+typedef lumilang_key_role_t ks_role_t;
+#define KR_NONE LUMILANG_KEY_NONE
+#define KR_NEXT LUMILANG_KEY_NEXT
+#define KR_PREV LUMILANG_KEY_PREV
+#define KR_JUMP_NEXT LUMILANG_KEY_JUMP_NEXT
+#define KR_JUMP_PREV LUMILANG_KEY_JUMP_PREV
+#define KR_ACT LUMILANG_KEY_ACT
+#define KR_BACK LUMILANG_KEY_BACK
+#define KR_HOME LUMILANG_KEY_HOME
+#define KR_UP LUMILANG_KEY_UP
+#define KR_DOWN LUMILANG_KEY_DOWN
+#define KR_LEFT LUMILANG_KEY_LEFT
+#define KR_RIGHT LUMILANG_KEY_RIGHT
 
 /* The scheme for `n` declared keys, in role-set order (boards/README.md); `touch` tells one key
  * apart: `system` on a touch board, `scan` on one without. KS_NONE for any count the table lacks. */

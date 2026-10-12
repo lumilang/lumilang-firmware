@@ -10,10 +10,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_colors.h"
+#include "lumilang_doc.h"
 #include "plug.h"
 #include "plug_doc.h"
-#include "theme/lumilang_theme.h"
+#include "plug_view.h"
+#include "lumilang_theme.h"
 
 luminode_doc_t *plug_view_tree(uint64_t *fp, size_t *len)
 {
@@ -34,11 +38,11 @@ static const char *state_in(const char *state_json)
 
 static esp_err_t view_in(const char *doc, const char *state_json, lumilang_report_t *rep)
 {
-    if (doc != plug_view_doc) return lumilang_render(doc == plug_view_keep ? NULL : doc, state_json, rep);
+    if (doc != plug_view_doc) return lumilang_load(doc == plug_view_keep ? NULL : doc, state_json, rep);
     uint64_t fp = 0;
     size_t len = 0;
     luminode_doc_t *tree = plug_view_tree(&fp, &len);
-    return lumilang_render_doc(tree, fp, len, state_json, rep);
+    return lumilang_load_parsed(tree, fp, len, state_json, rep);
 }
 
 esp_err_t lumilang_render_view(const char *doc, const char *state_json, lumilang_report_t *rep)
@@ -50,7 +54,7 @@ esp_err_t lumilang_render_view(const char *doc, const char *state_json, lumilang
 
 esp_err_t lumilang_patch_view(const char *state_json, lumilang_report_t *rep)
 {
-    esp_err_t err = lumilang_patch_state(state_in(state_json), rep);
+    esp_err_t err = lumilang_patch(state_in(state_json), rep);
     if (err != ESP_ERR_INVALID_STATE) lumilang_state_give(NULL);   /* kept for the render that follows */
     return err;
 }

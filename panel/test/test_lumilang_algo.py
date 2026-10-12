@@ -21,7 +21,7 @@ cJSON lives depends on the machine - a runner has it in a cache, a full lab has
 it in a composed set's managed_components, an older toolchain had it inside
 ESP-IDF - so this imported plugin/host/harness.py's answer rather than carrying
 a second copy of that path. lumilang.c reads its document through
-panel/main/luminode.c now, which is in the tree, so the dependency and the whole
+lumilang/engine/luminode.c now, which is in the tree, so the dependency and the whole
 resolution problem are gone. harness.py is still imported, for the compiler.
 
 Everything else is deliberately plain: no pytest, no fixtures, one `cc` and one

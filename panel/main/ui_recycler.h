@@ -35,7 +35,7 @@
  * that is why the window is two rather than the three a prev/current/next
  * carousel would want. CAP-1 states the same arithmetic for the same document.
  *
- * Every realisation goes through lumilang_render_into(), so it goes through
+ * Every realisation goes through lumilang_load_into(), so it goes through
  * budget_check() before a widget is built: a slot that will not fit is
  * REFUSED, with a stated reason drawn in its place, rather than being
  * discovered by a failed malloc. @req CAP-1 @req DEV-9
@@ -55,7 +55,7 @@ void ui_recycler_open(void);
  * There is no ui_recycler_close() and no verb handler to go with it, because
  * there is nothing for either to do: `sys.home` and `sys.back` already reach
  * plug_home()/plug_back(), those render through main.c's one render path, and
- * lumilang_render() deletes the screen it replaces - this one included. Leaving
+ * lumilang_load() deletes the screen it replaces - this one included. Leaving
  * the strip is the ordinary way out of any screen, and adding a second one
  * would be a second thing to keep correct. */
 bool ui_recycler_visible(void);

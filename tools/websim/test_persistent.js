@@ -9,7 +9,7 @@
  *   or a stale pointer that a fresh cold boot would have hidden gets many
  *   hundred calls to surface in;
  * - a document swapped out from under a live session, resident's own
- *   version of `lumilang_render()` replacing the active screen it read about
+ *   version of `lumilang_load()` replacing the active screen it read about
  *   in the "OS tier found on its first day" (plugin/host/README.md) - a
  *   real class of bug, on a path this page had never exercised for any
  *   sustained period before this requirement.
@@ -93,7 +93,7 @@ for (const ex of docs) {
 
     /* Ambient docs (hasAmbientMotion, ambient.js - `flow`'s lv_anim_t via
      * apply_motion(), or a tick-referencing points expr ticked straight off
-     * lv_tick_get(), UI-43) keep moving independently of lumilang_render()
+     * lv_tick_get(), UI-43) keep moving independently of lumilang_load()
      * being called again - so frame 0 and frame 299 should now actually
      * differ, which they never could on the old cold-boot-every-frame model
      * (docs/README.md's own claim, and the reason for this requirement). A
@@ -114,7 +114,7 @@ for (const ex of docs) {
 
 /* The screen-replacement lifecycle plugin/host/README.md's own "OS tier
  * found on its first day" section names (a deleted screen's timer still
- * firing) is exactly what lumilang_render() exercises when a resumed call's
+ * firing) is exactly what lumilang_load() exercises when a resumed call's
  * document differs from the one its active screen was built from - this
  * page's editor does that on every keystroke once WEB-10 is default. Two
  * examples' worth of frames each, back and forth, is not exhaustive; it is

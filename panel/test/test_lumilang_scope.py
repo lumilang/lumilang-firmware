@@ -51,7 +51,7 @@ TREE = sorted(f for p in subprocess.run(["git", "ls-files", "*.lumi.json"], cwd=
               if "use" not in json.loads((f := fc.ROOT / p).read_text()))
 
 
-MAIN = fc.ROOT / "panel" / "main"
+MAIN = fc.ROOT / "lumilang" / "engine"
 SCOPE_FILES = 12  # UI-79: was 13; 12 since the owned scope table moved from lumilang.c into lumilang_document.inc (CI-31), where it is held; lower it, never raise it
 STATE_READERS = 5  # UI-82: lumis_state's call sites (lumis_state_num is one, a shapes group's key check one); the one resolver
 NAMES_SCOPE = re.compile(r"lumilang_scopes_t|scopes_s\b|->scopes|\.scopes|s_scopes_owned|LUMIS_BARE|LUMIS_INDEX|\bfs_[a-z_0-9]+\(")

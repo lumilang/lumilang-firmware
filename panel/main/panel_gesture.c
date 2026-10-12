@@ -15,6 +15,8 @@
 #include "esp_timer.h"
 
 #include "lumilang.h"
+#include "lumilang_colors.h"
+#include "lumilang_input.h"
 #include "gesture.h"
 #include "panel.h"
 #include "plug.h"
@@ -86,8 +88,8 @@ static uint32_t now_ms(void)
 
 static int32_t mm(double v)
 {
-    /* @req DEV-19: the pointer is in device pixels, lumilang_dpi() is the document's. */
-    const int dpi = LUMILANG_PX(lumilang_dpi());
+    /* @req DEV-19: the pointer is in device pixels, lumilang_screen().dpi is the document's. */
+    const int dpi = LUMILANG_PX(lumilang_screen().dpi);
     return (int32_t) ((v * dpi / 25.4) + 0.5);
 }
 

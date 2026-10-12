@@ -44,6 +44,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PANEL_MAIN = ROOT / "panel" / "main"
+LUMILANG_DIRS = (ROOT / "lumilang" / "engine", ROOT / "lumilang" / "include")   # the engine, moved out of panel/main
 
 # What this rule reads. `.h` because a conditional in a header reaches every
 # file that includes it, and `.inc` because lumilang.c is an amalgamation whose
@@ -56,15 +57,14 @@ CONDITIONAL = re.compile(r"#\s*if(n?def)?\s+.*\bHOST\b")
 
 
 def sources(base=None):
-    """Every panel/main source this rule reads, sorted.
+    """Every panel/main and LumiLang engine source this rule reads, sorted.
 
     Top level only, as both callers have always scanned it: `theme/` is
     lv_font_conv output and `generated/` is lumilanggen.py's, and neither is
     hand-written code anybody could put a conditional in.
     """
-    base = PANEL_MAIN if base is None else base
-    return [f for f in sorted(base.glob("*"))
-            if f.suffix in SUFFIXES and f.is_file()]
+    bases = (PANEL_MAIN, *LUMILANG_DIRS) if base is None else (base,)
+    return sorted(f for b in bases for f in b.glob("*") if f.suffix in SUFFIXES and f.is_file())
 
 
 def offenders(paths):

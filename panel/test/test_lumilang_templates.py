@@ -66,7 +66,7 @@ def pixels(binary, doc, state, size, png, *extra):
 
 
 def boundary(bad):
-    main = fc.ROOT / "panel" / "main"
+    main = fc.ROOT / "lumilang" / "engine"
     over = []
     for f in sorted([*main.glob("lumilang*.inc"), main / "lumilang.c", main / "lumilang_internal.h"]):
         if f.name != "lumilang_scope.inc":

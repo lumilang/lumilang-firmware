@@ -17,7 +17,7 @@ One command over three independent libFuzzer harnesses, the way
 `lumilangcheck.js`/`glyphcheck.py`/`complexcheck.py` are the one entry point for
 their own checks rather than a file someone has to know to look for:
 
-    luminode           panel/test/fuzz_luminode.py           panel/main/luminode.c -
+    luminode           panel/test/fuzz_luminode.py           lumilang/engine/luminode.c -
                     the lumilang document parser (issue #258)
     samsung_proto   plugin/test/fuzz_samsung_proto.py  plugin/plugins/samsung-proto/
                     samsung_proto.c - bytes off a real network device
@@ -52,7 +52,7 @@ Needs clang (libFuzzer is a clang feature). `samsung_proto` also needs cJSON
 `ws_wire` need nothing beyond the tree itself.
 
 Does NOT run fuzz_luminode.py's `--no-gencheck`-guarded staleness check on
-`panel/main/generated/` (that needs gperf, which this file's target image
+`lumilang/engine/generated/` (that needs gperf, which this file's target image
 does not carry, and which `python3 tools/lumilanggen.py --check` already
 verifies elsewhere in CI) - this file calls each target's `build_and_run()`
 directly rather than its `main()`, so that check never runs from here.

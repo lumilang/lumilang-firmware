@@ -29,10 +29,16 @@ sys.path.insert(0, str(ROOT / "plugin" / "host"))
 import harness  # noqa: E402  - for CC and lwjson_dir only
 
 MAIN = ROOT / "panel" / "main"
+ENGINE = ROOT / "lumilang" / "engine"
+PORT_HOST = ROOT / "lumilang" / "ports" / "host"
 
 INCLUDES = [
     HERE / "lvmock",                    # lvgl.h, before anything else
     MAIN,
+    ROOT / "lumilang" / "include",
+    ENGINE / "generated",
+    ENGINE,
+    PORT_HOST,
     ROOT / "plugin" / "host" / "shim",  # esp_err.h and esp_log.h, IDF's numbers
     ROOT / "panel" / "components" / "plug" / "include",
 ]
@@ -48,15 +54,16 @@ def sources(test_c):
         HERE / "lvmock" / "lv_mock.c",
         HERE / "lvmock" / "lumilang_fonts_stub.c",
         HERE / "lvmock" / "esp_stub.c",
-        MAIN / "lumilang.c",
-        MAIN / "luminode.c",
-        MAIN / "luminode_merge.c",
+        ENGINE / "lumilang.c",
+        ENGINE / "luminode.c",
+        ENGINE / "luminode_merge.c",
+        PORT_HOST / "lumilang_port_host.c",
         MAIN / "plug_doc.c",
-        MAIN / "generated" / "lumilang_words.c",
-        MAIN / "generated" / "lumilang_value.c",
-        MAIN / "theme" / "lumilang_theme.c",
-        MAIN / "theme" / "lumilang_motion.c",
-        MAIN / "theme" / "lumilang_route.c",
+        ENGINE / "generated" / "lumilang_words.c",
+        ENGINE / "generated" / "lumilang_value.c",
+        ENGINE / "theme" / "lumilang_theme.c",
+        ENGINE / "theme" / "lumilang_motion.c",
+        ENGINE / "theme" / "lumilang_route.c",
     ]
 
 

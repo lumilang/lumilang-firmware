@@ -62,7 +62,9 @@
 #include "board.h"
 #include "cJSON.h"
 #include "esp_timer.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_debug.h"
 #include "lumilang_dump.h"
 #include "fakes.h"
 #include "freertos/task.h"
@@ -73,7 +75,7 @@
 #include "platform.h"
 #include "plug.h"
 #include "png_write.h"
-#include "theme/lumilang_theme.h"
+#include "lumilang_theme.h"
 
 void app_main(void);
 
@@ -885,7 +887,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(action, "doc")) {
             /* A document on the screen as the OS would show an app's, for what no shipped set carries (a slider, a layer). */
             lumilang_report_t rep;
-            if (lumilang_render(str(st, "doc", ""), str(st, "state", "{}"), &rep) != ESP_OK) {
+            if (lumilang_load(str(st, "doc", ""), str(st, "state", "{}"), &rep) != ESP_OK) {
                 fprintf(stderr, "scenario: step %d: the document was refused\n", (int) index);
                 rc = 2;
                 break;

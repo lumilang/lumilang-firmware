@@ -30,7 +30,7 @@ void     host_task_refuse(int n);
 int      host_task_created(void);
 uint64_t host_task_stack_bytes(void);
 
-/* The renderer, recording. On the panel this is lumilang_render() behind
+/* The renderer, recording. On the panel this is lumilang_load() behind
  * app_render(); in tier 2 the same hook also calls the real renderer. */
 static const plug_entry_t *s_app;
 static char  s_state[4096];

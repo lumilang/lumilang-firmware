@@ -790,7 +790,7 @@ doubt:
     person's idea of hand-written code; a better one would narrow every gap.
 
 invalidated_by: >
-  Any change to panel/main/lumilang.c, to LVGL, to CONFIG_LV_MEM_SIZE,
+  Any change to lumilang/engine/lumilang.c, to LVGL, to CONFIG_LV_MEM_SIZE,
   or to the optimisation level. The suite is the re-derivation, so the answer
   to all of these is to run it.
 

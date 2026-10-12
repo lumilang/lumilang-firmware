@@ -29,8 +29,8 @@
 #include "app.h"
 #include "board.h"
 #include "ctrl_stroke.h"
+#include "esp_err.h"
 #include "lumilang.h"
-#include "lumilang_caps.h"
 #include "lumilang_dump.h"
 #include "net_console.h"
 #include "panel.h"
@@ -417,7 +417,7 @@ static void run_plug_list(void)
          * version is length-checked only, so a `"` or `\` in it is exactly
          * the pushed bytes, not this image's. Both escaped the same way
          * every other caller-supplied string reaches a @@ line
-         * (lumilang_json_escape, panel/main/lumilang_theme.inc). */
+         * (lumilang_json_escape, lumilang/engine/lumilang_theme.inc). */
         char esc_id[PLUGINFS_PLUGIN_ID_LEN * 6 + 1];
         char esc_version[PLUGINFS_VERSION_LEN * 6 + 1];
         lumilang_json_escape(esc_id, sizeof(esc_id), installed[i].id);
@@ -1002,7 +1002,7 @@ bool ctrl_display(char *out, size_t n)
                  "\"touch\":%s,\"color\":\"%s\"%s%s%s}",
                  (int) lv_display_get_horizontal_resolution(d),
                  (int) lv_display_get_vertical_resolution(d),
-                 lumilang_dpi(), lumilang_shape(),
+                 lumilang_screen().dpi, lumilang_screen().shape,
                  in ? "true" : "false",
                  panel_display_epd_palette() ?: color_name(lv_display_get_color_format(d)),   /* HW-46: a palette's ink set */
                  classes[0] ? ",\"classes\":\"" : "", classes, classes[0] ? "\"" : "") < n;
@@ -1010,7 +1010,7 @@ bool ctrl_display(char *out, size_t n)
 
 const char *ctrl_caps(void)
 {
-    return LUMILANG_CAPS;
+    return lumilang_capabilities();
 }
 
 bool ctrl_board(char *out, size_t n)
@@ -1103,9 +1103,9 @@ bool ctrl_device(char *out, size_t n)
         in = lv_indev_get_next(in);
     }
     d.touch = in != NULL;
-    d.dpi = lumilang_dpi();
-    d.shape = lumilang_shape();
-    d.inset = lumilang_safe_inset();
+    d.dpi = lumilang_screen().dpi;
+    d.shape = lumilang_screen().shape;
+    d.inset = lumilang_screen().safe_inset;
     panel_orient_current(&d.swap_xy, &d.mirror_x, &d.mirror_y);
 
 #if PANEL_SIM

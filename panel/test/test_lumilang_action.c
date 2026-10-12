@@ -2,7 +2,7 @@
  * @req FMT-1
  *
  * What a document's VERBS and NAMES become, asked through the only API that
- * can answer: panel/main/lumilang.c's own readers, with LVGL faked away.
+ * can answer: lumilang/engine/lumilang.c's own readers, with LVGL faked away.
  *
  *     python3 panel/test/test_lumilang_action.py
  *
@@ -28,7 +28,7 @@
  * ---------------------------------------------------------------------------
  * Where these assertions come from
  *
- * Every check below was a sentence in panel/main/lumilang_action.inc first. That
+ * Every check below was a sentence in lumilang/engine/lumilang_action.inc first. That
  * is the point of the file: a comment saying what the code does is prose that
  * drifts in silence, and the same sentence as a check cannot. Where a comment
  * said only WHAT, it is gone and the check stands in its place; where it said
@@ -66,10 +66,12 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_debug.h"
 #include "lv_mock.h"
 #include "theme/lumilang_route_data.h"   /* LUMILANG_ROUTE_CURVE_SEGMENTS */
-#include "theme/lumilang_theme.h"
+#include "lumilang_theme.h"
 #include "lumilang_icons.h"     /* lumilang_icons_set(): the parse hooks that pack points */
 
 static int fails, checks;
@@ -118,8 +120,8 @@ static void ok_null(const char *got, const char *what)
 
 /* ---------------------------------------------------------------- probes -- */
 
-/* lumilang_render_into() cleans its parent first, so one container serves every
- * case here. The screen bookkeeping lumilang_render() does is DEV-9's subject and
+/* lumilang_load_into() cleans its parent first, so one container serves every
+ * case here. The screen bookkeeping lumilang_load() does is DEV-9's subject and
  * test_lumilang_algo.c's; nothing below has an opinion about it. */
 static lv_obj_t *probe;
 
@@ -140,7 +142,7 @@ static esp_err_t render(const char *doc, const char *state)
 {
     lvmock_free_measured();
     memset(&g_rep, 0, sizeof g_rep);
-    return lumilang_render_into(probe, doc, state, &g_rep);
+    return lumilang_load_into(probe, doc, state, &g_rep);
 }
 
 /* The widget a document node with `id` became, found the way lumilang/TREEDUMP.md
@@ -597,7 +599,7 @@ static void packed_points_are_not_read_as_names(void)
 {
     lumilang_icons_set(NULL);   /* the renderer's parse hooks, point packing among them */
     world();
-    ok_eq(lumilang_render("{\"lumilang\":1,\"root\":" PG("[[100,100],[16.18,50],[50,0]]") "}", NULL, &g_rep), ESP_OK,
+    ok_eq(lumilang_load("{\"lumilang\":1,\"root\":" PG("[[100,100],[16.18,50],[50,0]]") "}", NULL, &g_rep), ESP_OK,
           "a polygon whose packed points spell a nav string renders");
     ok(lumilang_names_debug_cap() < 64, "and no names arena is sized from its coordinates");
 }
@@ -728,8 +730,8 @@ static void a_needle_s_from_to_wraps_the_way_arc_s_does(void)
  * literal one is written with directly, and draws the identical geometry -
  * the read half of the mechanism the animation bridge sweeps between. The
  * PATCH half (a bound value moving without a rebuild, DEV-3's own claim)
- * needs lumilang_render()'s screen-owning path to exercise at all -
- * lumilang_render_into() (this file's own render(), a probe container) never
+ * needs lumilang_load()'s screen-owning path to exercise at all -
+ * lumilang_load_into() (this file's own render(), a probe container) never
  * records a patch table, the same reason arc's own patch behaviour is not
  * independently re-tested here either; UI-28's arc_animate_to() this reuses
  * byte-for-byte is the precedent this leans on for that half. */
@@ -895,17 +897,21 @@ static void count_verb(const char *verb, const char *from)
     s_verb_calls++;
 }
 
+static void on_event(const lumilang_event_t *event)
+{
+    if (event->kind == LUMILANG_EVENT_VALUE) remember_value(event->verb, event->from, event->value);
+    else count_verb(event->verb, event->from);
+}
+
 static void listen(void)
 {
-    lumilang_set_value_cb(remember_value);
-    lumilang_set_emit_cb(count_verb);
+    lumilang_on_event(on_event);
     s_val_calls = s_verb_calls = 0;
 }
 
 static void unlisten(void)
 {
-    lumilang_set_value_cb(NULL);
-    lumilang_set_emit_cb(NULL);
+    lumilang_on_event(NULL);
 }
 
 /* The on.change callback registered on a widget, found the way
@@ -1004,7 +1010,7 @@ static void a_trend_keeps_the_readings_and_draws_them(void)
     /* A document that ARRIVES at 100 starts flat at 100 rather than spiking
      * from zero: the ring is seeded with the reading it came with. (Appending
      * a sample is the patch path, which this tier cannot reach -
-     * lumilang_render_into() is the sheet path and never records one; the
+     * lumilang_load_into() is the sheet path and never records one; the
      * shifting itself is plugin/host/render/test_trend_history.py.) */
     ok_eq(render(TREND_DOC, "{\"v\":100}"), ESP_OK, "the same document at a new reading renders");
     l = by_id(probe, "tr");

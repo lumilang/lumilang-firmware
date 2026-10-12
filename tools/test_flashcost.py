@@ -92,7 +92,7 @@ class Stale(unittest.TestCase):
         a["esp32s3"]["flash_bytes"] = 7
         b = {"esp32s3": dict(a["esp32s3"], commit="b")}
         with self.assertRaises(SystemExit) as e:
-            fc.refuse_all_zero("a", "b", a, b, " 1 file changed\n panel/main/luminode.c | 2 +-")
+            fc.refuse_all_zero("a", "b", a, b, " 1 file changed\n lumilang/engine/luminode.c | 2 +-")
         self.assertIn("stale", str(e.exception))
         fc.refuse_all_zero("a", "b", a, b, "")                      # nothing changed: zero is the right answer
         b["esp32s3"]["flash_bytes"] = 1031

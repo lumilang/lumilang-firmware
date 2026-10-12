@@ -85,10 +85,10 @@ ALWAYS_SKIP = {".git"}
 # The lumilang renderer's files, checked by `check` beside the trees: the same
 # question one level down (does what the tree holds agree with the one document
 # that says what it is?), and this already runs in CI and pre-push. A file is a
-# lumilang file by name; the index is panel/main/CLAUDE.md and names each file
-# relative to panel/main.
+# lumilang file by name; the index is lumilang/engine/CLAUDE.md and names each file
+# relative to lumilang/engine.
 # @req DOC-2
-LUMILANG_DIR = "panel/main"
+LUMILANG_DIR = "lumilang/engine"
 LUMILANG_INDEX = LUMILANG_DIR + "/CLAUDE.md"
 LUMILANG_GLOBS = ("lumilang*", "luminode*", "lwjson*", "theme/lumilang_*", "generated/lumilang_*")
 LUMILANG_SUFFIXES = (".c", ".h", ".inc")

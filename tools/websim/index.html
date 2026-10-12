@@ -7,7 +7,7 @@
 <!--
   The panel simulator, in a browser.
 
-  Everything on the glass below is drawn by panel/main/lumilang.c and LVGL,
+  Everything on the glass below is drawn by lumilang/engine/lumilang.c and LVGL,
   compiled to wasm32 and run here. There is no JavaScript renderer: sim.js
   hands the module a document and a geometry and puts the PNG it writes on the
   page. See tools/websim/mkwebsim.py and tools/websim/wasi.js.
@@ -117,7 +117,7 @@
 
 <header>
   <h1>Panel simulator</h1>
-  <span class="sub">panel/main/lumilang.c + LVGL, compiled to wasm32, running in this tab</span>
+  <span class="sub">lumilang/engine/lumilang.c + LVGL, compiled to wasm32, running in this tab</span>
   <span class="grow"></span>
   <span id="status">loading the renderer…</span>
 </header>
@@ -188,7 +188,7 @@
 
 <footer>
   <p>This is a proof of concept. The screen above is produced by the panel's own
-  renderer — <code>panel/main/lumilang.c</code>, the theme and all 459 LVGL sources,
+  renderer — <code>lumilang/engine/lumilang.c</code>, the theme and all 459 LVGL sources,
   built for <code>wasm32-wasip1</code> by <code>tools/wasmsim</code> and run here
   against a WASI shim in <code>tools/websim/wasi.js</code>. The same module is
   held byte-identical against the native build in CI, so what is drawn here is

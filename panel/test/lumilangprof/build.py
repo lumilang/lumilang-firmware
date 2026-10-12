@@ -40,23 +40,27 @@ SOURCES = [
     TEST / "lvmock" / "lv_mock.c",
     TEST / "lvmock" / "lumilang_fonts_stub.c",
     TEST / "lvmock" / "esp_stub.c",
-    ROOT / "panel" / "main" / "lumilang.c",
+    ROOT / "lumilang" / "engine" / "lumilang.c",
     # lumilang.c's parser from FMT-2 onwards. Instrumented with lumilang.c below,
     # because it is where the question this file was written to ask - what
     # does reading a document cost - is about to be answered. It is the
     # successor to the cJSON hypothesis, not an addition to it.
-    ROOT / "panel" / "main" / "luminode.c",
-    ROOT / "panel" / "main" / "generated" / "lumilang_words.c",
-    ROOT / "panel" / "main" / "generated" / "lumilang_value.c",
-    ROOT / "panel" / "main" / "theme" / "lumilang_theme.c",
-    ROOT / "panel" / "main" / "theme" / "lumilang_motion.c",
-    ROOT / "panel" / "main" / "theme" / "lumilang_route.c",
+    ROOT / "lumilang" / "engine" / "luminode.c",
+    ROOT / "lumilang" / "ports" / "host" / "lumilang_port_host.c",
+    ROOT / "lumilang" / "engine" / "generated" / "lumilang_words.c",
+    ROOT / "lumilang" / "engine" / "generated" / "lumilang_value.c",
+    ROOT / "lumilang" / "engine" / "theme" / "lumilang_theme.c",
+    ROOT / "lumilang" / "engine" / "theme" / "lumilang_motion.c",
+    ROOT / "lumilang" / "engine" / "theme" / "lumilang_route.c",
     ROOT / "panel" / "main" / "images" / "icons_compiled.c",
 ]
 
 INCLUDES = [
     TEST / "lvmock",
     ROOT / "panel" / "main",
+    ROOT / "lumilang" / "include",
+    ROOT / "lumilang" / "engine" / "generated",
+    ROOT / "lumilang" / "engine",
     ROOT / "plugin" / "host" / "shim",
 ]
 

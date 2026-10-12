@@ -14,7 +14,7 @@
 #include <stdlib.h>
 
 #include "lumilang_test_util.h"
-#include "theme/lumilang_theme.h"
+#include "lumilang_theme.h"
 
 /* 14 cells, 10 px apart in a 20x140 group: cell i is centred at y = 140 - 10i - 5. */
 #define CELL_DOC(LIT) \
@@ -591,12 +591,12 @@ static const char *DOC_GLOBAL =
 static void a_moved_global_reads_its_shape(void)
 {
     uint32_t r0, e0, reads, evals;
-    lumilang_global_set_num("g.time.hour", 10);
+    lumilang_value_set_number("g.time.hour", 10);
     if (!meter_laid_out(DOC_GLOBAL, "{\"o\":1}")) return;
     lvmock_inv_reset();
     lumilang_eval_debug_counts(&r0, &e0);
-    lumilang_global_set_num("g.time.hour", 30);
-    int r = lumilang_global_apply();
+    lumilang_value_set_number("g.time.hour", 30);
+    int r = lumilang_values_apply();
     lumilang_eval_debug_counts(&reads, &evals);
     start("a moved global its polygon reads patches it: the polygon is read again and drawn where it now is");
     if (r != 1 || evals - e0 != 3 || !one_covers_box(31, 11, 37, 19))

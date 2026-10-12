@@ -3,7 +3,7 @@
  *
  * Note what is not here. Nothing in this file knows what a LumiLang document is,
  * what `align` means, or how a millimetre becomes a pixel - all of that is in
- * the wasm module, which is panel/main/lumilang.c and LVGL. This file assembles
+ * the wasm module, which is lumilang/engine/lumilang.c and LVGL. This file assembles
  * a command line, supplies a filesystem with one file in it, and reads two
  * things back out: the PNG, and the @@ report lines the renderer prints. A
  * layout question asked here is answered by the same code that answers it on
@@ -174,7 +174,7 @@ async function render() {
 
     const png = out.files.get(`out-${geo.id}.png`);
     if (out.code !== 0 || !png) {
-        /* A refusal is a result: lumilang_render() says which document it would
+        /* A refusal is a result: lumilang_load() says which document it would
          * not open and why, and that is the interesting answer. */
         say(`the renderer refused this document (exit ${out.code})`, true);
         $("log").textContent = (out.stderr + "\n" + out.stdout).trim();

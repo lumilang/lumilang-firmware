@@ -12,7 +12,10 @@
 #include "esp_timer.h"
 #include "sdkconfig.h"
 #include "lvgl.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_debug.h"
+#include "lumilang_icons.h"
 #include "images/icons_compiled.h"
 #include "lv_sysmon_neutralize.h"
 
@@ -281,7 +284,7 @@ static void bench(const char *bundle)
     lumilang_report_t rep = { 0 };
     uint32_t f0 = s_flushes;
     win_open();
-    esp_err_t err = lumilang_render(doc, st0, &rep);
+    esp_err_t err = lumilang_load(doc, st0, &rep);
     lv_refr_now(disp);
     win_close("open", 0, f0);
     OUT("@@PSRT {\"open\":\"%s\",\"nodes\":%d,\"int_free\":%u,\"int_min\":%u}\n", esp_err_to_name(err), rep.nodes,
@@ -309,7 +312,7 @@ static void bench(const char *bundle)
         const char *st = next();
         f0 = s_flushes;
         win_open();
-        esp_err_t e = lumilang_patch_state(st, &rep);
+        esp_err_t e = lumilang_patch(st, &rep);
         frame_run();
         win_close(e == ESP_OK ? "patch" : "patch_err", i, f0);
         for (int k = 0; k < settle; k++) frame("settle", i);

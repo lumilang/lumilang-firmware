@@ -69,7 +69,7 @@ BASELINE = ROOT / "tools" / "failopen-baseline.json"
 
 # `complexcheck.py`'s SKIP list, verbatim - vendored, generated, not ours.
 SKIP = ("managed_components/", "/build/", "node_modules/",
-        "panel/main/theme/", "plugin/host/render/hidpi/fonts/", "panel/main/generated/")
+        "lumilang/engine/theme/", "plugin/host/render/hidpi/fonts/", "lumilang/engine/generated/")
 
 # A command whose non-zero exit means "this did not happen", so an empty
 # stdout from it is never a real answer. `grep`, `ls`, `test` and friends are

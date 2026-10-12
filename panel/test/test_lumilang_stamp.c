@@ -49,7 +49,7 @@ static bool apply(const char *state)
     lumilang_report_t rep;
     render_t was = { .screen_before = lvmock_serial(lv_screen_active()) };
     lvmock_trace_reset();
-    lumilang_patch_state(state, &rep);
+    lumilang_patch(state, &rep);
     lvmock_run_async();
     was.created = lvmock_created();
     was.screen_after = lvmock_serial(lv_screen_active());
@@ -68,7 +68,7 @@ static void fresh(const char *doc)
     lumilang_report_t rep;
     world();
     lvmock_defer_async(true);
-    lumilang_set_value_cb(on_value);
+    listen_events(NULL, on_value);
     render(doc, "{\"page\":0,\"vol\":5}", &rep);
     emits = 0;
 }
@@ -165,7 +165,7 @@ static void the_counter_passes_every_stamp_it_sees_and_a_new_document_starts_the
     snprintf(got, sizeof got, "counter after 500: %u", n);
     expect("a panel's counter goes past the largest stamp it has seen", n > 500 && n < 520);
     lumilang_report_t rep;
-    lumilang_render(DOC("g"), "{\"page\":0}", &rep);   /* another document */
+    lumilang_load(DOC("g"), "{\"page\":0}", &rep);   /* another document */
     bool again = admit("{\"page\":1,\"~o\":\"h\",\"~n\":3}");
     snprintf(got, sizeof got, "a stamp older than the old document's record: %d", again);
     expect("a new document drops the records with its local keys", again);

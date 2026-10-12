@@ -36,7 +36,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MAIN = ROOT / "panel" / "main"
+MAIN = ROOT / "lumilang" / "engine"
 BASELINE = ROOT / "tools" / "loopscan-baseline.txt"
 CONST_MAX = 64
 

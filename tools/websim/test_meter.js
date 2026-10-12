@@ -103,7 +103,7 @@ async function perSecond(dt, ms = 3000) {
         if (t) a.push("--resume", "--same-doc");
         inst.files.set("cmd", enc.encode(a.join("\0")));
         const sc = meter.measure(() => inst.call()).meter.scopes;
-        if (t) work += sc.lv_timer_handler + sc.lv_refr_now - sc.flush_cb + (state !== prev ? sc.lumilang_patch_state : 0);
+        if (t) work += sc.lv_timer_handler + sc.lv_refr_now - sc.flush_cb + (state !== prev ? sc.lumilang_patch : 0);
         prev = state;
     }
     return work * 1000 / (ms - dt);

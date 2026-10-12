@@ -9,7 +9,9 @@
 #include "esp_timer.h"
 #include "sdkconfig.h"
 #include "lvgl.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_debug.h"
 #include "panel_gesture.h"
 
 static const char *TAG = "psrtg";
@@ -80,7 +82,7 @@ static void open_doc(void)
     lumilang_report_t rep = { 0 };
     char *st = malloc(strlen(psrtg_state) + 24);
     sprintf(st, "%.*s,\"yaw\":%d}", (int) strlen(psrtg_state) - 1, psrtg_state, s_yaw);
-    esp_err_t e = lumilang_render(psrtg_doc, st, &rep);
+    esp_err_t e = lumilang_load(psrtg_doc, st, &rep);
     free(st);
     s_screen = lv_screen_active();
     ESP_LOGI(TAG, "[%s] %s rendered: %s, %d nodes", IMAGE, psrtg_name, esp_err_to_name(e), rep.nodes);
@@ -109,7 +111,7 @@ static void step(lv_timer_t *t)
         char *st = malloc(strlen(psrtg_state) + 24);
         sprintf(st, "%.*s,\"yaw\":%d}", (int) strlen(psrtg_state) - 1, psrtg_state, s_yaw);
         lumilang_report_t rep = { 0 };
-        lumilang_patch_state(st, &rep);
+        lumilang_patch(st, &rep);
         free(st);
     } else {
         lv_obj_invalidate(lv_screen_active());

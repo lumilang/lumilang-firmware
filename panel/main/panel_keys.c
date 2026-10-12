@@ -10,7 +10,9 @@
 #include "lvgl.h"
 
 #include "board.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_input.h"
 #include "gesture.h"
 #include "keyscheme.h"
 #include "navbar.h"

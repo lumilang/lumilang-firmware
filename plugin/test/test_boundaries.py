@@ -106,7 +106,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 CAPS = ROOT / "plugin" / "caps"
 PLUGINS = ROOT / "plugin" / "plugins"
-CORE = [ROOT / "panel" / "main",
+CORE = [ROOT / "panel" / "main", ROOT / "lumilang" / "engine", ROOT / "lumilang" / "include",
         ROOT / "panel" / "components" / "plug"]
 FAKES = ROOT / "plugin" / "host" / "fakes"
 REALS = ROOT / "plugin" / "host" / "real"
@@ -954,7 +954,7 @@ def check_os_seam(fail):
              f"here means the host tier compiles something the panel does "
              f"not run.")
         return
-    print(f"os seam: no host conditional in {len(os_srcs)} panel/main "
+    print(f"os seam: no host conditional in {len(os_srcs)} panel/main and lumilang engine "
           f".c/.h/.inc source(s) (PLG-30, plugin/host_seam.py)")
 
 

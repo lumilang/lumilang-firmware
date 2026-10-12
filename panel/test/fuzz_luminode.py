@@ -13,7 +13,7 @@
     python3 panel/test/fuzz_luminode.py --where         the compiler, the corpus,
                                                       the seed files - nothing built
     python3 panel/test/fuzz_luminode.py --no-gencheck   skip the staleness check on
-                                                      panel/main/generated/ (it
+                                                      lumilang/engine/generated/ (it
                                                       needs gperf installed)
 
 Also runnable, and preferred, through `tools/fuzzcheck.py`, the one entry
@@ -26,7 +26,7 @@ input under AddressSanitizer and UndefinedBehaviorSanitizer. In particular:
 is a zero-length key span (`{"": 1}`) reachable as far as the gperf-generated
 `memcmp(str + 1, s + 1, len - 1)` issue #258 names? See fuzz_luminode.c and this
 file's REPORT below for how that question was actually answered - it is
-answered by reading `panel/main/generated/lumilang_words.c`'s `lookup()`
+answered by reading `lumilang/engine/generated/lumilang_words.c`'s `lookup()`
 wrapper, which is why `--no-gencheck` still runs the fuzzer even when it
 skips the schema-freshness check: the guard in question is in the FIXED
 TEMPLATE half of the generator (tools/lumilanggen.py), not the schema-derived
@@ -49,23 +49,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-sys.path.insert(0, str(ROOT / "plugin" / "host"))
-sys.path.insert(0, str(ROOT / "tools"))
-import fetchdep  # noqa: E402
-
+sys.path.insert(0, str(HERE))
+import test_luminode  # noqa: E402  - the parser's sources, includes and staleness check; puts tools/ on sys.path
 import fuzz_seed  # noqa: E402
 
-SOURCES = [
-    HERE / "fuzz_luminode.c",
-    ROOT / "panel" / "main" / "luminode.c",
-    ROOT / "panel" / "main" / "luminode_merge.c",
-    ROOT / "panel" / "main" / "generated" / "lumilang_words.c",
-    ROOT / "panel" / "main" / "generated" / "lumilang_value.c",
-]
-INCLUDES = [
-    ROOT / "panel" / "main",
-    ROOT / "panel" / "main" / "generated",
-]
+SOURCES = [HERE / "fuzz_luminode.c", *test_luminode.LUMINODE_SOURCES]
+INCLUDES = test_luminode.INCLUDES
 SEED_DIRS = [HERE / "fuzz_luminode_seeds"]
 
 # The tree's own lumilang documents - real input, per the brief. One of the
@@ -96,13 +85,7 @@ def clang():
 
 
 def generated_is_current():
-    r = subprocess.run(
-        [sys.executable, str(ROOT / "tools" / "lumilanggen.py"), "--check"],
-        capture_output=True, text=True)
-    if r.returncode:
-        sys.stdout.write(r.stdout)
-        sys.stderr.write(r.stderr)
-        sys.exit("panel/main/generated/ is stale - regenerate before fuzzing")
+    test_luminode.generated_is_current("fuzzing")
 
 
 def main():
@@ -159,7 +142,7 @@ def build_and_run(tmp, budget, corpus_dir=None):
     cc = clang()
     cmd = [cc, *WARN, *SANITIZE_FLAGS, "-g", "-O1", "-o", str(out)]
     cmd += [f"-I{p}" for p in INCLUDES]
-    cmd += [f"-I{fetchdep.source_dir(ROOT / 'panel' / 'main' / 'deps' / 'lwjson.json') / 'lwjson' / 'src' / 'include'}"]
+    cmd += [f"-I{test_luminode.harness.lwjson_dir()}"]
     cmd += [str(s) for s in SOURCES]
     build = subprocess.run(cmd)
     if build.returncode:

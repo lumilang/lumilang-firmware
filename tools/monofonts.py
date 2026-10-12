@@ -3,7 +3,7 @@
 
     monofonts.py [--only NAME] [--report]
 
-Writes panel/main/theme/mono_*.c, one face per row of FACES, from the designers'
+Writes lumilang/engine/theme/mono_*.c, one face per row of FACES, from the designers'
 BDF bitmaps at their native sizes, copied bit for bit and never scaled:
   text     Terminus-DF (Terminus with a capital sharp s, U+1E9E, drawn here in its
            style; renamed, since "Terminus Font" is an OFL Reserved Font Name);
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-THEME = ROOT / "panel" / "main" / "theme"
+THEME = ROOT / "lumilang" / "engine" / "theme"
 DEPS = ROOT / "panel" / "main" / "deps"
 sys.path.insert(0, str(ROOT / "tools"))
 import fetchdep  # noqa: E402

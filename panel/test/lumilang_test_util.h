@@ -14,7 +14,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_assets.h"
+#include "lumilang_colors.h"
+#include "lumilang_debug.h"
+#include "lumilang_doc.h"
+#include "lumilang_input.h"
 #include "lvmock/lv_mock.h"
 
 static int checks, fails;
@@ -22,7 +28,7 @@ static int checks, fails;
 /* The check in progress, or NULL between them - and it is cleared as each
  * one reports, not merely set as each one begins. That is load-bearing,
  * because every test using this harness renders its fixture BEFORE it
- * names what it is about to assert: a setup render that lumilang_render()
+ * names what it is about to assert: a setup render that lumilang_load()
  * refuses reports with no check in progress, and a later broke() does not
  * blame the previous, already-kept promise. */
 static const char *current;
@@ -58,6 +64,24 @@ static void passed(void)
 }
 
 /* One check, `what`: it passes when `ok`, else prints `why`. */
+/* lumilang_on_event() split back into a verb and a value listener, as these tests were written against. */
+static void (*s_test_on_verb)(const char *verb, const char *from);
+static void (*s_test_on_value)(const char *verb, const char *from, double value);
+
+static inline void test_event_split(const lumilang_event_t *event)
+{
+    if (event->kind == LUMILANG_EVENT_VALUE && s_test_on_value) s_test_on_value(event->verb, event->from, event->value);
+    else if (event->kind == LUMILANG_EVENT_VERB && s_test_on_verb) s_test_on_verb(event->verb, event->from);
+}
+
+static inline void listen_events(void (*on_verb)(const char *, const char *),
+                                 void (*on_value)(const char *, const char *, double))
+{
+    s_test_on_verb = on_verb;
+    s_test_on_value = on_value;
+    lumilang_on_event(on_verb || on_value ? test_event_split : NULL);
+}
+
 static inline void check(const char *what, bool ok, const char *why)
 {
     start(what);
@@ -120,10 +144,10 @@ static render_t render(const char *doc, const char *state, lumilang_report_t *re
     r.screen_before = lvmock_serial(lv_screen_active());
     lvmock_trace_reset();
     lvmock_free_measured();
-    if (lumilang_render(doc, state, rep) != ESP_OK) {
+    if (lumilang_load(doc, state, rep) != ESP_OK) {
         /* Named, because "the setup broke" is only useful with the stage
          * in it: this says which of the fixture renders was refused. */
-        broke("lumilang_render() refused a document this check depends on - "
+        broke("lumilang_load() refused a document this check depends on - "
               "doc \"%.60s%s\", state \"%s\". Nothing below this line "
               "means anything.",
               doc, strlen(doc) > 60 ? "..." : "", state ? state : "(none)");

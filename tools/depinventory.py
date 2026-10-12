@@ -30,7 +30,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-TREES = ("panel", "plugin/caps", "plugin/plugins", "probe")
+TREES = ("panel", "lumilang/engine", "lumilang/include", "lumilang/ports", "plugin/caps", "plugin/plugins", "probe")
 META, DOC, SBOM = "panel/dependencies.yml", "panel/DEPENDENCIES.md", "panel/sbom.cdx.json"
 BINARY = re.compile(r"\.(png|jpe?g|gif|bmp|ttf|otf|woff2?|bin|a|so|o|wasm|zip|gz|tgz|xz)$", re.I)
 SOURCE = re.compile(r"\.(c|h|inc|S|cc|cpp)$")
@@ -358,7 +358,7 @@ def check(root):
 CASES = {   # name: (break the scratch tree, a finding that must name it)
     "a component no meta names": (lambda r: _edit(r, "panel/main/idf_component.yml", "", '  acme/new_lib: "^1.0.0"\n'),
                                   "acme/new_lib: in an idf_component.yml"),
-    "a pin without a licence": (lambda r: _edit(r, "panel/main/deps/lwjson.json", '"license"', '"licence"'),
+    "a pin without a licence": (lambda r: _edit(r, "lumilang/engine/deps/lwjson.json", '"license"', '"licence"'),
                                 "records `license`"),
     "an unclaimed patch": (lambda r: _edit(r, "panel/main/patches/stray.patch", "", "x\n"), "stray.patch: a patch no"),
     "an uncovered binary": (lambda r: _edit(r, "panel/main/logo.png", "", "png"), "logo.png: compiled-in data"),

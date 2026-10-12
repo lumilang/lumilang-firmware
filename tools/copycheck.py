@@ -521,8 +521,8 @@ def _selftest_scope_excludes_prose_and_vendor():
     return (not _in_scope("requirements/foo.py")
             and not _in_scope("research/bar.py")
             and not _in_scope("managed_components/vendor/c.py")
-            and not _in_scope("panel/main/generated/x.c")
-            and _in_scope("panel/main/lumilang.c")
+            and not _in_scope("lumilang/engine/generated/x.c")
+            and _in_scope("lumilang/engine/lumilang.c")
             # `_skipped`'s path-boundary check, not a bare substring test:
             # a real directory that merely CONTAINS "research/" as part of a
             # longer segment name is not the `research/` prose tree.

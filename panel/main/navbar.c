@@ -15,7 +15,9 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_input.h"
 #include "lvgl.h"
 
 static const char *TAG = "navbar";
@@ -51,7 +53,7 @@ nav_mode_t navbar_mode(void)
 
 static int32_t mm_px(double mm)
 {
-    double px = mm * lumilang_dpi() / 25.4;
+    double px = mm * lumilang_screen().dpi / 25.4;
     int32_t down = (int32_t) px;
     return LUMILANG_PX((px - down <= 0.05) ? down : down + 1);    /* lumilang.c's rounding */
 }
@@ -137,11 +139,11 @@ static lv_obj_t *holder(const char *name)
  * asking lumilang.c to recognise it. */
 static esp_err_t render_chrome(lv_obj_t *into, const char *doc)
 {
-    int keep = lumilang_bar_inset();
-    lumilang_set_bar_inset(0);
+    int keep = lumilang_screen().bar_inset;
+    LUMILANG_SCREEN_SET(bar_inset, 0);
     lumilang_report_t rep;
-    esp_err_t err = lumilang_render_into(into, doc, NULL, &rep);
-    lumilang_set_bar_inset(keep);
+    esp_err_t err = lumilang_load_into(into, doc, NULL, &rep);
+    LUMILANG_SCREEN_SET(bar_inset, keep);
     return err;
 }
 
@@ -228,8 +230,8 @@ nav_mode_t navbar_apply(nav_mode_t mode, bool round)
         s_retract = NULL;
     }
     s_mode = mode;
-    lumilang_set_nav(navbar_mode_name(mode));
-    lumilang_set_bar_inset(navbar_inset_px());
+    LUMILANG_SCREEN_SET(nav, navbar_mode_name(mode));
+    LUMILANG_SCREEN_SET(bar_inset, navbar_inset_px());
     switch (mode) {
     case NAV_BUTTONS: pill_hide(); bar_show(); break;
     case NAV_EDGE:    bar_hide();  pill_show(); break;

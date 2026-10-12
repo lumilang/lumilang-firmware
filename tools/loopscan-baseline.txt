@@ -19,8 +19,8 @@ recolour_tree
 recolour_looks
 lumilang_retheme
 on_sheet_deleted
-lumilang_render_into
-lumilang_render_into_doc
+lumilang_load_into
+lumilang_load_parsed_into
 render_into
 names_needed
 names_find
@@ -90,11 +90,11 @@ global_is
 global_before_build
 global_take
 global_store
-lumilang_global_set_num
-lumilang_global_set_str
-lumilang_global_clear
-lumilang_global_wanted
-lumilang_global_apply
+lumilang_value_set_number
+lumilang_value_set_string
+lumilang_value_clear
+lumilang_value_wanted
+lumilang_values_apply
 polygon_covers
 polygon_hit_cb
 outline_json

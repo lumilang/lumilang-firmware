@@ -31,7 +31,7 @@ static void run_clock(int seconds)
 static int patches(void)
 {
     int n;
-    return lumilang_global_debug(&n);
+    return lumilang_values_debug(&n);
 }
 
 static const char *DECL(const char *globals, const char *text)
@@ -86,7 +86,7 @@ static void seconds_tick_only_while_declared(void)
     run_clock(10);
     int ticking = patches() - before;
     uint32_t was = panel_globals_period();
-    lumilang_render(DECL("\"g.time.minute\":0", "g.time.minute"), NULL, &rep);
+    lumilang_load(DECL("\"g.time.minute\":0", "g.time.minute"), NULL, &rep);
     snprintf(got, sizeof got, "%d patches in 10 s at %u ms; then period %u", ticking, (unsigned) was, (unsigned) panel_globals_period());
     expect("g.time.second is a 1 s timer only while a document declares it",
            ticking == 10 && was == 1000 && panel_globals_period() > 1000);
@@ -145,10 +145,10 @@ static void an_ignored_set_costs(void)
     open_doc(DECL("\"g.time.hour\":12", "g.time.hour"));
     struct timespec a, b;
     clock_gettime(CLOCK_MONOTONIC, &a);
-    for (int i = 0; i < 1000000; i++) lumilang_global_set_num("g.time.minute", i & 1);
+    for (int i = 0; i < 1000000; i++) lumilang_value_set_number("g.time.minute", i & 1);
     clock_gettime(CLOCK_MONOTONIC, &b);
     double ns = ((b.tv_sec - a.tv_sec) * 1e9 + (b.tv_nsec - a.tv_nsec)) / 1e6;
-    int r = lumilang_global_apply();
+    int r = lumilang_values_apply();
     snprintf(got, sizeof got, "%.1f ns a set of an undeclared key on this host; apply %d", ns, r);
     expect("a million sets of a key nothing declares patch nothing", r == 0);
     printf("        %s\n", got);   /* the figure the PR quotes */

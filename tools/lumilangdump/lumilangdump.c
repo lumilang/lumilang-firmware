@@ -1,5 +1,6 @@
 /* The tree dump's internal layout judgements (README.md); linking this file turns them on. @req UI-65 */
 #include "lumilang.h"
+#include "lumilang_debug.h"
 #include "lumilang_dump.h"
 
 #include <string.h>

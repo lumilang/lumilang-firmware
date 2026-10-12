@@ -36,7 +36,7 @@
  * TWO PANES AND NOT MORE, for a second and independent reason: lumilang.c holds
  * `LUMILANG_SHEETS` (3) containers it has rendered a document into, and the
  * settings sheet is one of them. Two panes leaves exactly one spare. A third
- * pane would be refused by lumilang_render_into() with "no sheet slot left"
+ * pane would be refused by lumilang_load_into() with "no sheet slot left"
  * rather than by the pool, and the two bounds happen to agree.
  *
  * ---------------------------------------------------------- what is NOT here
@@ -52,7 +52,7 @@
  *
  * ------------------------------------------------------------ what it refuses
  *
- * Every realisation goes through lumilang_render_into() -> render_tree() ->
+ * Every realisation goes through lumilang_load_into() -> render_tree() ->
  * budget_check(), so a page that will not fit is refused on arithmetic before
  * a widget is built, and the refusal is a stated reason drawn in the pane
  * rather than a blank one. @req CAP-1 @req DEV-9
@@ -66,7 +66,10 @@
 #include "esp_log.h"
 #include "lvgl.h"
 
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_colors.h"
+#include "lumilang_doc.h"
 #include "plug.h"
 #include "plug_doc.h"
 
@@ -134,7 +137,7 @@ static void say_pool(const char *what, int first)
     fflush(stdout);
 }
 
-/* Everything this file holds points at widgets on s_scr. lumilang_render() loads a
+/* Everything this file holds points at widgets on s_scr. lumilang_load() loads a
  * screen of its own and deletes the one it replaced, so the ordinary way out of
  * here - the home gesture, back, an app opening - destroys the strip without
  * telling this file. This is how it finds out. */
@@ -185,16 +188,16 @@ static void pane_set(int i, int page)
     uint64_t fp = 0;
     size_t len = 0;
     luminode_doc_t *tree = doc == plug_view_doc ? plug_view_tree(&fp, &len) : NULL;
-    esp_err_t err = tree ? lumilang_render_into_doc(pane, tree, fp, len, NULL, &rep)
-                  : doc && doc != plug_view_doc ? lumilang_render_into(pane, doc, NULL, &rep)
+    esp_err_t err = tree ? lumilang_load_parsed_into(pane, tree, fp, len, NULL, &rep)
+                  : doc && doc != plug_view_doc ? lumilang_load_into(pane, doc, NULL, &rep)
                   : ESP_ERR_INVALID_ARG;
     if (err != ESP_OK) {
         /* budget_check() refused it, or the document did not parse. Either way
-         * lumilang_render_into() has already emptied the pane, so what is on the
+         * lumilang_load_into() has already emptied the pane, so what is on the
          * glass now is decided here rather than left as a grey rectangle. */
         ESP_LOGW(TAG, "%s did not render into a slot (%s); saying so",
                  p ? p->id : "?", esp_err_to_name(err));
-        if (lumilang_render_into(pane, REFUSED_VIEW, NULL, &rep) != ESP_OK) {
+        if (lumilang_load_into(pane, REFUSED_VIEW, NULL, &rep) != ESP_OK) {
             ESP_LOGE(TAG, "the refusal would not render either");
         }
     }
@@ -215,7 +218,7 @@ static int pane_holding(int page)
  * A pane already holding a wanted page keeps it - which is the whole of the
  * recycling: a one-page step re-renders one document, not two. Dropping comes
  * before filling, so the pool holds two documents and never three; that is the
- * ordering #144 chose for lumilang_render() and for the same reason. */
+ * ordering #144 chose for lumilang_load() and for the same reason. */
 static void realise(int first)
 {
     if (first > s_pages - RECYCLER_PANES) first = s_pages - RECYCLER_PANES;
@@ -245,7 +248,7 @@ static void realise(int first)
  * Through plug_open(), so it is the same enter() every other open in this
  * image goes through: the outgoing app's stop() runs, the incoming one is
  * rendered by main.c's one render path onto a screen of its own, and this
- * strip is deleted by lumilang_render() on its way past. Exactly one app is
+ * strip is deleted by lumilang_load() on its way past. Exactly one app is
  * entered at any moment and nothing about PLG-37's lifecycle changes.
  *
  * Asynchronously, because the caller is an LVGL scroll-end callback on a
@@ -254,7 +257,7 @@ static void open_cb(void *id)
 {
     /* THE PANES GO FIRST, and this is measured rather than tidy.
      *
-     * lumilang_render() only deletes the outgoing screen before building the
+     * lumilang_load() only deletes the outgoing screen before building the
      * incoming one when it can put the outgoing one back - `old ==
      * s_tracked_scr` - and this strip is not a screen lumilang.c built, so
      * leaving it takes the OTHER branch: the incoming document is built beside
@@ -430,7 +433,7 @@ void ui_recycler_open(void)
     if (s_pages < RECYCLER_PANES) {
         /* One app is not a strip. Nothing is taken off the glass to say so:
          * the screen that is up stays up, which is the same answer
-         * lumilang_render() gives a document it refuses. */
+         * lumilang_load() gives a document it refuses. */
         ESP_LOGW(TAG, "a set with %d openable app(s) has nothing to swipe "
                       "between; staying where we are", s_pages);
         s_pages = 0;
@@ -459,7 +462,7 @@ void ui_recycler_open(void)
      * already 76% of the pool; a third is not available at any price. So the
      * empty strip is loaded, the old screen is deleted into a pool that no
      * longer holds it, and only then are the panes built. #144 chose this
-     * ordering for lumilang_render() and this is the same argument.
+     * ordering for lumilang_load() and this is the same argument.
      *
      * Nothing is drawn in between: lv_timer_handler() is not running here.
      *

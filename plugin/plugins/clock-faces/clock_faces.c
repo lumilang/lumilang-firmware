@@ -36,7 +36,7 @@
  * style class off state either (SPEC.md section 5: a conditional `s` picks
  * between named classes, and every class it can pick still has to be in the
  * document). So a face is a document, four faces are four documents, and the
- * switch is view() answering with a different one. lumilang_render() compares
+ * switch is view() answering with a different one. lumilang_load() compares
  * the document TEXT (lumilang.c, `doc_same`), so handing it another document is
  * a full rebuild with the old screen deleted first - which is the mechanism,
  * and which is measured rather than assumed; see the leak note below.
@@ -366,7 +366,7 @@ static void tick(void)
  * s_drawn is cleared rather than compared: the state has not moved - it is
  * the same second - but the DOCUMENT has, and plug_refresh() is the only way
  * to tell the runtime so. render() in main.c asks view() again on every
- * refresh, so the next document is what reaches lumilang_render(), which sees a
+ * refresh, so the next document is what reaches lumilang_load(), which sees a
  * different text and rebuilds. The old screen is deleted before the new one
  * is built (lumilang.c, the `restorable` path), which is why cycling does not
  * accumulate - measured across a full cycle of every face and back rather

@@ -2,6 +2,7 @@
  * a table lookup, zero-copy, nothing held. @req UI-63 @req UI-71 @lumilang-cap mdi */
 #include <string.h>
 #include "lumilang.h"
+#include "lumilang_icons.h"
 #include "icons_compiled.h"
 #include "lumilang_img_pause.c"
 #include "lumilang_img_play.c"
@@ -38,7 +39,7 @@ static const lv_image_dsc_t *compiled_get(const char *key, size_t len, lumilang_
     *held = 0;
     const lv_image_dsc_t *pic = NULL;
 #if LUMILANG_DENSITY
-    if (lumilang_density_d == 2) pic = row_find(ICONS_2X, sizeof ICONS_2X / sizeof ICONS_2X[0], key, len);
+    if (lumilang_density() == 2) pic = row_find(ICONS_2X, sizeof ICONS_2X / sizeof ICONS_2X[0], key, len);
 #endif
     return pic ? pic : row_find(ICONS, sizeof ICONS / sizeof ICONS[0], key, len);
 }

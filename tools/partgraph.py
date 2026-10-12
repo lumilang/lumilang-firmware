@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""partgraph - which renderer part calls which, held to the layer map in panel/main/CLAUDE.md.
+"""partgraph - which renderer part calls which, held to the layer map in lumilang/engine/CLAUDE.md.
 
     partgraph.py check                    fail on an upward call or forward declaration not in the baseline, or a baseline entry that is gone
     partgraph.py record                   rewrite the baseline to today's (a shrink; a raise needs a reviewed reason)
@@ -7,7 +7,7 @@
     partgraph.py layers                   each layer with its parts
 
 lumilang.c is one translation unit built from `lumilang_*.inc` parts. The parts are ordered into layers
-(table "Layers" in panel/main/CLAUDE.md, the one copy of the map); a part may call its own layer and
+(table "Layers" in lumilang/engine/CLAUDE.md, the one copy of the map); a part may call its own layer and
 lower ones. A call from a lower layer into a higher one is UPWARD: it needs a forward declaration. Both are
 the coupling this tool counts, the upward call as `caller -> callee: symbol` and each forward declaration of a
 part's static function as `forward: name`. The baseline (tools/partgraph-baseline.txt) holds one line each and only shrinks.
@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import loopscan  # noqa: E402  (the C lexer and function finder)
 
 ROOT = Path(__file__).resolve().parent.parent
-MAIN = ROOT / "panel" / "main"
+MAIN = ROOT / "lumilang" / "engine"
 LAYER_DOCUMENT = MAIN / "CLAUDE.md"
 BASELINE = ROOT / "tools" / "partgraph-baseline.txt"
 ENTRY_PART = "lumilang.c"
@@ -140,7 +140,7 @@ def build_graph():
     files = sorted(set(layer_of_part) | {ENTRY_PART} | {path.name for path in MAIN.glob("lumilang_*.inc")})
     missing = [file for file in files if file not in layer_of_part]
     if missing:
-        sys.exit(f"partgraph: not in the Layers table of panel/main/CLAUDE.md: {', '.join(missing)}")
+        sys.exit(f"partgraph: not in the Layers table of lumilang/engine/CLAUDE.md: {', '.join(missing)}")
     tokens_of_part = {file: read_tokens(file) for file in files}
     owner = function_owners(tokens_of_part)
     calls = []
@@ -169,7 +169,7 @@ def read_baseline():
     return {line for line in lines if line and not line.startswith("#")}
 
 
-HEADER = """# Upward calls of the renderer's parts (a lower layer calling a higher one, panel/main/CLAUDE.md "Layers") and the
+HEADER = """# Upward calls of the renderer's parts (a lower layer calling a higher one, lumilang/engine/CLAUDE.md "Layers") and the
 # forward declarations of their static functions. `python3 tools/partgraph.py check`; this file only shrinks.
 # A raise is a hand-added line with `# <reason>`.
 """
@@ -190,7 +190,7 @@ def command_check():
         print(f"GONE from the code, still in the baseline: {line}")
     if new:
         print("partgraph: a lower layer now calls a higher one, or a function needs a forward declaration; "
-              "define it below its callers, or pass it in (panel/main/CLAUDE.md, Layers)")
+              "define it below its callers, or pass it in (lumilang/engine/CLAUDE.md, Layers)")
     if gone:
         print("partgraph: run `python3 tools/partgraph.py record` to lower the baseline")
     if new or gone:

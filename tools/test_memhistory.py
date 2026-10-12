@@ -40,7 +40,7 @@ class Status(unittest.TestCase):
 
     def test_refused_by_lumilang_or_by_stderr(self):
         self.assertEqual(mh.row_from_output('@@LUMILANG {"ok":false,"err":"x"}\n')[0], "refused")
-        self.assertEqual(mh.row_from_output(MEM % ("boot", 1, 1), "lumilang_render: ESP_ERR_NO_MEM")[0], "refused")
+        self.assertEqual(mh.row_from_output(MEM % ("boot", 1, 1), "lumilang_load: ESP_ERR_NO_MEM")[0], "refused")
 
     def test_nothing_is_not_zero(self):
         self.assertEqual(mh.row_from_output("")[0], "render_failed")

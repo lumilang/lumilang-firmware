@@ -5,7 +5,7 @@
     python3 tools/complexcheck.py top [N]     the worst offenders, ranked
     python3 tools/complexcheck.py record      rewrite the baseline (a diff)
 
-WHAT THIS IS FOR. `panel/main/lumilang.c` is 4,676 lines and two agents cannot
+WHAT THIS IS FOR. `lumilang/engine/lumilang.c` is 4,676 lines and two agents cannot
 work in it at once; `k8s/esp32-lab/bin/labctl` is 2,891 lines of which 2,010
 are at top level. That is a cost this repository pays in scheduling, every
 day, and until now nothing measured it. This does - and then refuses to let it
@@ -83,9 +83,9 @@ SKIP = (
     "managed_components/",   # LVGL, cJSON, mqtt, the touch drivers - upstream
     "/build/",               # build trees
     "node_modules/",
-    "panel/main/theme/",     # lv_font_conv output; the `Opts:` line says so
+    "lumilang/engine/theme/",     # lv_font_conv output; the `Opts:` line says so
     "plugin/host/render/hidpi/fonts/",  # the same faces at 2x (hidpi/mkfonts.py)
-    "panel/main/generated/", # tools/lumilanggen.py output, from lumilang.schema.json
+    "lumilang/engine/generated/", # tools/lumilanggen.py output, from lumilang.schema.json
     "panel/main/images/",    # LVGL's scripts/LVGLImage.py output (UI-60)
 )
 
@@ -108,7 +108,7 @@ def measure():
     files = subprocess.run(["git", "-C", str(ROOT), "ls-files"],
                            capture_output=True, text=True, check=True).stdout.split()
     want = [f for f in files
-            # `.inc` is C: #215 split panel/main/lumilang.c into ten .inc parts
+            # `.inc` is C: #215 split lumilang/engine/lumilang.c into ten .inc parts
             # that lumilang.c #includes, and without this the six worst functions
             # in the renderer - build() at CCN 133 among them - are measured by
             # nothing. lizard reads a .inc as C already; only this list was

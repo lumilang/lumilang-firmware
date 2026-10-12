@@ -6,10 +6,10 @@
     python3 panel/test/test_luminode.py --where         the cc, the cJSON, the corpus
     python3 panel/test/test_luminode.py --keep          keep the binary, and say where
     python3 panel/test/test_luminode.py --no-gencheck   skip the staleness check on
-                                                     panel/main/generated/ (it
+                                                     lumilang/engine/generated/ (it
                                                      needs gperf installed)
 
-`panel/main/luminode.c` turns LwJSON's stream events into a flat array of typed
+`lumilang/engine/luminode.c` turns LwJSON's stream events into a flat array of typed
 nodes, with every key and every closed-vocabulary value already an
 integer, using the tables `tools/lumilanggen.py` generates from
 `lumilang-tools/packages/lumilangcheck/lumilang.schema.json`. This test says it holds the same document cJSON
@@ -38,17 +38,21 @@ sys.path.insert(0, str(ROOT / "tools"))
 import fetchdep  # noqa: E402
 import harness  # noqa: E402  - for CJSON and CC only
 
-SOURCES = [
-    HERE / "test_luminode.c",
-    ROOT / "panel" / "main" / "luminode.c",
-    ROOT / "panel" / "main" / "luminode_merge.c",
-    ROOT / "panel" / "main" / "generated" / "lumilang_words.c",
-    ROOT / "panel" / "main" / "generated" / "lumilang_value.c",
+LUMINODE_SOURCES = [   # the parser and its tables, shared with fuzz_luminode.py
+    ROOT / "lumilang" / "engine" / "luminode.c",
+    ROOT / "lumilang" / "engine" / "luminode_merge.c",
+    ROOT / "lumilang" / "engine" / "generated" / "lumilang_words.c",
+    ROOT / "lumilang" / "engine" / "generated" / "lumilang_value.c",
+    ROOT / "lumilang" / "ports" / "host" / "lumilang_port_host.c",   # its memory: the shim's heap a test sizes
 ]
+SOURCES = [HERE / "test_luminode.c", *LUMINODE_SOURCES]
 
 INCLUDES = [
     ROOT / "panel" / "main",
-    ROOT / "panel" / "main" / "generated",
+    ROOT / "lumilang" / "include",
+    ROOT / "lumilang" / "engine",
+    ROOT / "lumilang" / "engine" / "generated",
+    ROOT / "plugin" / "host" / "shim",   # esp_heap_caps.h: a heap a test sizes, PSRAM too
 ]
 
 # Every root is passed to the binary, which sweeps each one and one level
@@ -81,7 +85,7 @@ def cjson():
     )
 
 
-def generated_is_current():
+def generated_is_current(purpose="testing"):
     """A stale table is a silent wrong answer, not a build error: the parser
     would resolve a key the schema has since renamed. So the test refuses to
     run against generated output the schema has moved past."""
@@ -91,7 +95,7 @@ def generated_is_current():
     if r.returncode:
         sys.stdout.write(r.stdout)
         sys.stderr.write(r.stderr)
-        sys.exit("panel/main/generated/ is stale - regenerate before testing")
+        sys.exit(f"lumilang/engine/generated/ is stale - regenerate before {purpose}")
 
 
 def main():
@@ -122,7 +126,6 @@ def build_and_run(tmp, cj, keep):
     out = Path(tmp) / "test_luminode"
     cmd = [harness.CC, *WARN, "-O1", *SANITIZE, *WRAP, "-o", str(out)]
     cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{cj}", f"-I{harness.lwjson_dir()}"]
-    cmd.append(f"-I{ROOT / 'plugin' / 'host' / 'shim'}")   # esp_heap_caps.h: a heap a test sizes, PSRAM too
     cmd += [str(s) for s in SOURCES] + [str(cj / "cJSON.c"), "-lm"]
     build = subprocess.run(cmd)
     if build.returncode:

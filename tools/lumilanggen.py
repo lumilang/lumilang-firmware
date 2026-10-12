@@ -5,7 +5,7 @@
 `names.json` is the one list of words the format defines, and their ids follow
 its order; the schema must name exactly those words, and says which key admits
 which values and which node kind reads which key. This writes, into
-`panel/main/generated/`:
+`lumilang/engine/generated/`:
 
     lumilang_ids.h         the key ids (LUMIK_*), value ids (LUMIVV_*), the pattern
                         classes, and the counts a test can assert against
@@ -220,7 +220,7 @@ NAMES = ROOT / "lumilang-tools/packages/lumilangcheck" / "names.json"
 # snake_case, the same as the names a document chooses (#905); `$` is the
 # binding sigil.
 WORD = re.compile(r"^(\$|_|[a-z][a-z0-9_]*)$")
-OUT = ROOT / "panel" / "main" / "generated"
+OUT = ROOT / "lumilang" / "engine" / "generated"
 
 # ---------------------------------------------------------------- collection
 def word_room(words, keys, vals):
@@ -929,7 +929,7 @@ def main():
                          "fail, including that a check writes nothing")
     ap.add_argument("--out", metavar="DIR", default=None,
                     help="where the generated files live "
-                         "(default: panel/main/generated). Used by --selftest")
+                         "(default: lumilang/engine/generated). Used by --selftest")
     ap.add_argument("--names", metavar="FILE", default=None,
                     help="the word list (default: lumilang-tools/packages/lumilangcheck/names.json). Used by --selftest")
     A = ap.parse_args()

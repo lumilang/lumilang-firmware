@@ -28,7 +28,7 @@ Every case turns once a second, until the run ends.
           fails the run, as does a measured case that does not.
 
 Per case: Ir per second from rate.py's ir() (callgrind inside
-lv_timer_handler and lumilang_render, flush_cb subtracted, --partial
+lv_timer_handler and lumilang_load, flush_cb subtracted, --partial
 --board-loop, two runs a second apart) as a share of --mhz and per 33 ms
 frame; the LVGL pool's high-water mark against the same document standing
 still (a transform layer is allocated from that pool whole, never banded:

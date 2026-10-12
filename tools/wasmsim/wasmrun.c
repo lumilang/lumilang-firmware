@@ -65,7 +65,7 @@ static uint32_t get32(const void *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 /* ------------------------------------------------------------ args, environ
 
    argv is the command line after "--". environ is filtered rather than
-   passed whole: panel/main/theme/lumilang_theme.c picks the theme out of four
+   passed whole: lumilang/engine/theme/lumilang_theme.c picks the theme out of four
    LUMILANG_* variables (that is how harness.py's theme_env() says which theme a
    render is of), and a render on this side has to be able to say the same
    thing. Nothing else in the module reads the environment. */

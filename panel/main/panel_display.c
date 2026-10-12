@@ -49,7 +49,9 @@
 
 #include "dma_chunk.h"
 #include "epd_frame.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_input.h"
 #include "gesture.h"
 #include "input_stats.h"
 #include "panel_st7701.h"
@@ -1723,12 +1725,12 @@ esp_err_t panel_display_start(const panel_config_t *c)
      *
      * The board's shape reaching the renderer, at the moment the board comes
      * up and before anything is laid out. It goes here rather than beside
-     * lumilang_set_dpi() in main.c because a shape is a property of the display
+     * the screen's dpi in main.c because a shape is a property of the display
      * being started, and because the host tier (plugin/host/board/) answers
      * the same entry point - so both paths get it from one place instead of
      * two that can disagree. panel_shape() says so on the console when the
      * board did not state one. */
-    lumilang_set_shape(panel_shape(c));
+    LUMILANG_SCREEN_SET(shape, panel_shape(c));
 
     int bl = c->sig[panel_backlight_slot(c->bus)];
     if (bl >= 0) {

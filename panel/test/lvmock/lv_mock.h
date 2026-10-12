@@ -41,7 +41,7 @@
 
 /* Tear the world down and bring the display up the way LVGL does at boot: one
  * default screen, active, that lumilang.c did not build. That screen is what
- * makes the FIRST lumilang_render() of a run take the build-first ordering and
+ * makes the FIRST lumilang_load() of a run take the build-first ordering and
  * every one after it the delete-first ordering, which is the distinction
  * ~/research/lumilang-lvgl-efficiency.md section 2 measured and the one DEV-9
  * turns on. `w`/`h` are the display resolution lumilang.c reads back.
@@ -103,7 +103,7 @@ void   lvmock_reset_peak(void);
  * actually matters. test_lumilang_algo.c's need_of() is that bisection.
  *
  * It is also the only way to reach a refusal in the middle of one
- * lumilang_render() - the second one, on the restore, which is what puts
+ * lumilang_load() - the second one, on the restore, which is what puts
  * reason_screen() on the glass. */
 void lvmock_free_report(size_t bytes);
 void lvmock_free_measured(void);

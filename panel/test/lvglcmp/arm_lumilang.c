@@ -1,14 +1,14 @@
 /*
  * The lumilang arm: three screens as LumiLang documents, rendered by the shipping
- * panel/main/lumilang.c.
+ * lumilang/engine/lumilang.c.
  *
  * The documents are generated rather than pasted so that N can be swept, and
  * they are generated in arm_prepare(), outside every measured region: on a
  * panel a document arrives from the server and the device does not compose
  * it. What is measured is what a device does - parse it, cost it, build it.
  *
- * lumilang_render() is the path used, not lumilang_render_into(), because
- * lumilang_render() is what a panel app calls: it is the one that owns a screen,
+ * lumilang_load() is the path used, not lumilang_load_into(), because
+ * lumilang_load() is what a panel app calls: it is the one that owns a screen,
  * deletes the previous tree before building the replacement (CAP-1), retains
  * the parsed document so a refusal can be undone (DEV-9), and keeps it alive
  * because the widgets point into it. Every one of those is part
@@ -22,7 +22,11 @@
 #include "lvgl.h"
 
 #include "cmp_arm.h"
+#include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_colors.h"
+#include "lumilang_debug.h"
+#include "lumilang_icons.h"
 #include "images/icons_compiled.h"
 #include "lumilang_theme.h"
 #include "cmp_heap.h"
@@ -321,7 +325,7 @@ static const char *state_now(void)
 
 void arm_build(void)
 {
-    esp_err_t err = lumilang_render(s_doc, state_now(), &s_rep);
+    esp_err_t err = lumilang_load(s_doc, state_now(), &s_rep);
     if (err != ESP_OK) {
         printf("@@REFUSED {\"where\":\"build\",\"err\":%d}\n", (int) err);
         fflush(stdout);
@@ -333,7 +337,7 @@ void arm_update(int step)
     if (s_file_doc && s_file_state2) {
         /* A board's state-only update: no document text, the retained tree patched or rebuilt. */
         s_file_now = step % 2 ? s_file_state2 : s_file_state;
-        esp_err_t err = lumilang_patch_state(s_file_now, &s_rep);
+        esp_err_t err = lumilang_patch(s_file_now, &s_rep);
         if (err != ESP_OK) printf("@@REFUSED {\"where\":\"update\",\"err\":%d}\n", (int) err);
         return;
     }
@@ -342,7 +346,7 @@ void arm_update(int step)
     case SCREEN_GRID:  state_grid(step); break;
     case SCREEN_LIST:  state_list(s_n, step); break;
     }
-    esp_err_t err = lumilang_render(s_doc, state_now(), &s_rep);
+    esp_err_t err = lumilang_load(s_doc, state_now(), &s_rep);
     if (err != ESP_OK) {
         printf("@@REFUSED {\"where\":\"update\",\"err\":%d}\n", (int) err);
         fflush(stdout);
@@ -383,7 +387,7 @@ void arm_swap(cmp_screen_t to, int n)
     int was_n = s_n;
     arm_prepare(to, n);
     (void) was; (void) was_n;
-    esp_err_t err = lumilang_render(s_doc, state_now(), &s_rep);
+    esp_err_t err = lumilang_load(s_doc, state_now(), &s_rep);
     if (err != ESP_OK) {
         printf("@@REFUSED {\"where\":\"swap\",\"err\":%d}\n", (int) err);
         fflush(stdout);

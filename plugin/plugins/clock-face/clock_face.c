@@ -50,7 +50,7 @@ extern const char clock_view_start[] asm("_binary_clock_lumi_json_start");
 
 /* The two bound values, as a state document. Static because plug_refresh()
  * does not take ownership and the renderer reads it before returning - the
- * same contract lumilang_render() already has for a view. */
+ * same contract lumilang_load() already has for a view. */
 static char s_state[128];
 
 /* What was last put on the glass, so a minute that has not turned costs

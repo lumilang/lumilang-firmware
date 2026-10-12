@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-MAIN = ROOT / "panel" / "main"
+MAIN = ROOT / "lumilang" / "engine"
 SC, BLD, PROP = MAIN / "lumilang_scope.inc", MAIN / "lumilang_build.inc", MAIN / "lumilang_prop.inc"
 HDR, SHP = MAIN / "lumilang_internal.h", MAIN / "lumilang_shapes.inc"
 

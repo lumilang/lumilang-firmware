@@ -2,7 +2,7 @@
  * compiled for wasm32 *unchanged*.
  *
  * host_render.c has two paths. With --doc it renders a document straight off
- * the disk through lumilang_render(), with no plugin behind it; without one it
+ * the disk through lumilang_load(), with no plugin behind it; without one it
  * boots a composed set through plug.c. This spike takes only the first, and
  * that is not a shortcut - it is what makes the port small. The second path
  * needs plug.c, the generated set table, the capability doubles and

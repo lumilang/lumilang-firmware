@@ -34,8 +34,7 @@ static void on_value(const char *verb, const char *from, double value)
 
 static void listen(void)
 {
-    lumilang_set_emit_cb(on_verb);
-    lumilang_set_value_cb(on_value);
+    listen_events(on_verb, on_value);
     s_verbs = s_values = 0;
     s_verb[0] = s_from[0] = '\0';
 }
