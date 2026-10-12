@@ -6,8 +6,23 @@ PACKED   an extrusion whose profile is small positive pairs (which the parser pa
          same pixels as the same solid written with a profile it does not pack.
 MOVING   a box bound to a key that rises past a cuboid: patched from one state to the next, the glass equals that
          state built fresh, so its bounds and its place in the order follow the key.
+FACES    a slab face written before the cuboid under it still draws over it, and a pane written after a cuboid is
+         covered when turned behind it, and a pane under a tilted slab stays under it though its centroid is nearer:
+         top-level faces join the sort, a face's own plane decides; two faces in one plane keep document order.
+CAMERA   pitch, scale, at and position read state: patched to a new value the glass equals it built fresh, and moves.
+LAYER    a scene's `hidden` and its camera `position` (a floor raised) patched equal built fresh.
+APART    a wall's outer face stays over its inner face though a corner cap between them, above one and beside the
+         other, makes a cycle of screen-box overlaps: planes that disagree mean a pair never overlaps, so no order.
+SEAMS    two cuboids stacked, or a row of them on a long one, draw with no more seam pixels than one solid of
+         their shape: a side lying wholly against other cuboids is inside them and not drawn.
+TEE      a short wall in a T against a long one, frames on the long one far along it, and 40 far items between them
+         in depth: the long wall shows as much as with the 8 items alone (each pair then ordered by its plane).
+CAP      a decal covering a cuboid's whole top, seen from above, shows none of the top's own colour at its edge.
+DEEP     past S3_RUN items, a slab beside the foot of a 16-unit wall face, nearer by centroid but behind it, stays
+         under it although whole windows of items lie between their centroids.
 """
 import json
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -17,21 +32,164 @@ from render_test_util import ROOT, clock_faces_render_binary, patch_step, read_r
 
 W, H = 480, 320
 CAMERA = {"angle": {"$": "yaw"}, "pitch": 30, "scale": [6, 8], "at": [50, 70], "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
+STATE_CAMERA = {"angle": {"$": "yaw"}, "pitch": {"$": "pitch"}, "scale": [{"$": "sx"}, {"expr": "sx * 4 / 3"}],
+                "at": [50, {"$": "ay"}], "position": [0, 0, {"$": "lift"}], "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
+RED = lambda px, o: px[o] > 150 and px[o + 1] < 60 and px[o + 2] < 60   # #c02020 in RGB565
+GREEN = lambda px, o: px[o + 1] > 150 and px[o] < 60 and px[o + 2] < 60
+BLUE = lambda px, o: px[o + 2] > 150 and px[o] < 60 and px[o + 1] < 60
 
 
-def scene(children):
-    return {"lumilang": 1, "id": "scene3d_render", "classes": {"wall0": {"fill_color": "#c02020"}, "wall1": {"fill_color": "#c02020"},
-                                                             "dot": {"background_color": "#20c020"}},
+def scene(children, camera=CAMERA, hidden=None):
+    group = {"type": "shapes", "width": "100%", "height": "100%", "camera": camera, "children": children}
+    if hidden is not None:
+        group["hidden"] = hidden
+    return {"lumilang": 1, "id": "scene3d_render",
+            "classes": {"tone0": {"fill_color": "#802020"}, "tone1": {"fill_color": "#f0d0d0"}, "wall0": {"fill_color": "#c02020"}, "wall1": {"fill_color": "#c02020"}, "dot": {"background_color": "#20c020"},
+                        "slab": {"fill_color": "#20e020"}, "pane": {"fill_color": "#2020e0"}},
             "root": {"type": "box", "width": "fill", "height": "fill", "style": {"background_color": "#000000", "padding": 0},
-                     "children": [{"type": "shapes", "width": "100%", "height": "100%", "camera": CAMERA, "children": children}]}}
+                     "children": [group]}}
 
 
-def red_pixels(exe, tmp, name, doc, state):
+def frame(exe, tmp, name, doc, state):
     path = Path(tmp) / f"{name}.json"
     path.write_text(json.dumps(doc))
     render_at(exe, path, W, H, ["--state", json.dumps(state), "--raw", f"{tmp}/{name}"])
-    px = read_rgb(Path(f"{tmp}/{name}-{W}x{H}.rgb"), W, H)
-    return sum(1 for o in range(0, len(px), 3) if px[o] > 150 and px[o + 1] < 60 and px[o + 2] < 60)   # #c02020 in RGB565
+    return read_rgb(Path(f"{tmp}/{name}-{W}x{H}.rgb"), W, H)
+
+
+def pixels(exe, tmp, name, doc, state, colour=RED):
+    px = frame(exe, tmp, name, doc, state)
+    return sum(1 for o in range(0, len(px), 3) if colour(px, o))
+
+
+def red_pixels(exe, tmp, name, doc, state):
+    return pixels(exe, tmp, name, doc, state)
+
+
+def check(fails, ok, label):
+    print(f"{'ok  ' if ok else 'FAIL'} {label}")
+    if not ok:
+        fails.append(label.split(":")[0])
+
+
+def faces(exe, tmp, fails):
+    """A slab over a cuboid and a pane behind it, both written first; two panes in one plane, the later on top."""
+    slab = {"type": "face", "class": "slab", "points": [[-2, -2, 3], [2, -2, 3], [2, 2, 3], [-2, 2, 3]]}
+    pane = {"type": "face", "class": "pane", "points": [[-1, 4, 0.5], [1, 4, 0.5], [1, 4, 2], [-1, 4, 2]]}
+    cube = {"type": "cuboid", "class": "wall", "position": [0, 0, 0], "size": [4, 4, 3]}
+    alone = pixels(exe, tmp, "slab_alone", scene([slab]), {"yaw": 30}, GREEN)
+    for yaw in (30, 150, 250):
+        on = pixels(exe, tmp, f"slab{yaw}", scene([slab, cube]), {"yaw": yaw}, GREEN)
+        check(fails, on >= alone * 0.97 and on > 500, f"FACES: yaw {yaw} slab written first shows {on} of {alone} px over its cuboid")
+    front, back = (pixels(exe, tmp, f"pane{yaw}", scene([cube, pane]), {"yaw": yaw}, BLUE) for yaw in (0, 180))
+    shown = pixels(exe, tmp, "pane_alone", scene([pane]), {"yaw": 0}, BLUE)   # +y faces the camera at yaw 0
+    check(fails, front >= shown * 0.97 and back < shown // 4,
+          f"FACES: a pane written last, in front of the cuboid {front} px of {shown}, behind it {back}")
+    tilted = {"type": "face", "class": "slab", "points": [[-4, -8, -0.8], [4, -8, -0.8], [4, 8, 0.8], [-4, 8, 0.8]]}
+    beneath = {"type": "face", "class": "pane", "points": [[-1, 2, 0], [1, 2, 0], [1, 4, 0], [-1, 4, 0]]}   # under its plane
+    for yaw in (0, 20):
+        on = pixels(exe, tmp, f"tilted{yaw}", scene([tilted, beneath]), {"yaw": yaw}, BLUE)
+        check(fails, on == 0, f"FACES: yaw {yaw} a pane under a tilted slab, nearer by centroid, shows {on} px")
+    under = {"type": "face", "class": "slab", "points": [[-3, -3, 0], [3, -3, 0], [3, 3, 0], [-3, 3, 0]]}
+    over = {"type": "face", "class": "pane", "points": [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]]}
+    for yaw in (0, 90, 200):
+        lone = pixels(exe, tmp, f"plane_alone{yaw}", scene([over]), {"yaw": yaw}, BLUE)
+        on = pixels(exe, tmp, f"plane{yaw}", scene([under, over]), {"yaw": yaw}, BLUE)
+        check(fails, abs(on - lone) <= lone // 20 and on > 100, f"FACES: yaw {yaw} coplanar later face {on} px of {lone}")
+
+
+def camera_state(exe, tmp, fails):
+    """Pitch, scale, at and position from state: a patch equals the same state built, and the picture moves."""
+    cube = {"type": "cuboid", "class": "wall", "position": [0, 0, 0], "size": [3, 3, 3]}
+    doc = scene([cube], STATE_CAMERA)
+    path = Path(tmp) / "camstate.json"
+    path.write_text(json.dumps(doc))
+    base = {"yaw": 20, "pitch": 30, "sx": 6, "ay": 70, "lift": 0}
+    steps = [{"pitch": 60}, {"sx": 9}, {"ay": 50}, {"lift": 2}, {"pitch": 10, "sx": 4, "lift": -1}]
+    for k, change in enumerate(steps):
+        now = {**base, **change}
+        _, _, same = patch_step(exe, path, W, H, base, now, tmp, f"cam{k}")
+        moved = frame(exe, tmp, f"cam_a{k}", doc, base) != frame(exe, tmp, f"cam_b{k}", doc, now)
+        check(fails, same and moved, f"CAMERA: {change} patched {'=' if same else '!='} built")
+    layer = scene([cube], STATE_CAMERA, hidden={"expr": "floor > 0"})
+    path = Path(tmp) / "layer.json"
+    path.write_text(json.dumps(layer))
+    for was, now in (({"floor": 0}, {"floor": 1}), ({"floor": 1}, {"floor": 0})):
+        _, _, same = patch_step(exe, path, W, H, {**base, **was}, {**base, **now}, tmp, f"layer{now['floor']}")
+        shown = pixels(exe, tmp, f"layer_s{now['floor']}", layer, {**base, **now})
+        check(fails, same and (shown == 0) == (now["floor"] > 0), f"LAYER: floor {was['floor']} -> {now['floor']} patched equals built, {shown} px")
+
+
+SLANT = {"angle": {"$": "yaw"}, "pitch": 41.3, "scale": [3, 4], "at": [50, 50], "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
+
+
+def wall_order(exe, tmp, fails):
+    """A wall's two faces and the cap of its corner; a long face and a slab with a run of items between them."""
+    outer = {"type": "face", "class": "pane", "points": [[-0.25, -0.4, 0], [-0.25, 2, 0], [-0.25, 2, 1.4], [-0.25, -0.4, 1.4]]}
+    inner = {"type": "face", "class": "slab", "points": [[0, 0, 0], [0, 8, 0], [0, 8, 2.8], [0, 0, 2.8]]}
+    cap = {"type": "face", "class": "wall0", "points": [[-0.25, -0.4, 1.4], [0, 0, 1.4], [0, 0, 2.8], [-0.25, -0.4, 2.8]]}
+    for yaw in (34, 40):
+        alone = pixels(exe, tmp, f"outer{yaw}", scene([outer], SLANT), {"yaw": yaw}, BLUE)
+        shown = pixels(exe, tmp, f"apart{yaw}", scene([outer, cap, inner], SLANT), {"yaw": yaw}, BLUE)
+        check(fails, shown >= alone * 0.97 and alone > 150, f"APART: yaw {yaw} the outer face shows {shown} of {alone} px")
+    face = {"type": "face", "class": "pane", "points": [[-0.25, -8, 0], [-0.25, 8, 0], [-0.25, 8, 1.4], [-0.25, -8, 1.4]]}
+    slab = {"type": "face", "class": "slab", "points": [[0, 4, 0.2], [3.4, 4, 0.2], [3.4, 8, 0.2], [0, 8, 0.2]]}
+    between = [{"type": "cuboid", "class": "wall", "position": [30, (depth / 0.751 + 30 * 0.565) / 0.825, 0], "size": [0.2, 0.2, 0.2]}
+               for depth in [0.7 + 0.06 * step for step in range(40)]]   # centroid depths between the face's and the slab's
+    alone = pixels(exe, tmp, "deep_alone", scene([face], SLANT), {"yaw": 34}, BLUE)
+    shown = pixels(exe, tmp, "deep", scene([face, *between, slab], SLANT), {"yaw": 34}, BLUE)
+    check(fails, shown >= alone * 0.97 and alone > 300, f"DEEP: a 16-unit face shows {shown} of {alone} px over a slab 40 items away")
+
+
+def seam_pixels(px):
+    """Pixels unlike their two equal, coloured neighbours (left and right, or above and below): a crack or a seam."""
+    at = lambda x, y: tuple(px[(y * W + x) * 3:(y * W + x) * 3 + 3])   # noqa: E731
+    count = 0
+    for y in range(1, H - 1):
+        for x in range(1, W - 1):
+            here = at(x, y)
+            for before, after in ((at(x - 1, y), at(x + 1, y)), (at(x, y - 1), at(x, y + 1))):
+                if before == after and before != (0, 0, 0) and max(abs(p - q) for p, q in zip(here, before)) > 12:
+                    count += 1
+                    break
+    return count
+
+
+def joins(exe, tmp, fails):
+    """Cuboids that meet drawn as one solid; a decal over a whole face."""
+    wall = lambda x, z, w, h: {"type": "cuboid", "class": "tone", "position": [x, 0, z], "size": [w, 0.3, h]}   # noqa: E731
+    shapes = {"stacked": [wall(0, 0, 6.1, 1), wall(0, 1, 6.1, 1)],
+              "row": [wall(0, 0, 6.1, 1)] + [wall(-3.05 + 0.61 * step + 0.305, 1, 0.61, 1) for step in range(10)]}
+    for yaw in (20, 33, 200):
+        solid = seam_pixels(frame(exe, tmp, f"solid{yaw}", scene([wall(0, 0, 6.1, 2)]), {"yaw": yaw}))
+        for name, kids in shapes.items():
+            seams = seam_pixels(frame(exe, tmp, f"{name}{yaw}", scene(kids), {"yaw": yaw}))
+            check(fails, seams <= solid + 2, f"SEAMS: yaw {yaw} {name} shows {seams} seam pixels, one solid {solid}")
+    above = dict(CAMERA, pitch=90)
+    capped = {"type": "cuboid", "class": "wall", "position": [0, 0, 0], "size": [3, 1, 1], "children": [
+        {"type": "face", "class": "slab", "on_face": 4, "points": [[-1.5, -0.5, 1], [1.5, -0.5, 1], [1.5, 0.5, 1], [-1.5, 0.5, 1]]}]}
+    for yaw in (0, 17):
+        px = frame(exe, tmp, f"cap{yaw}", scene([capped], above), {"yaw": yaw})
+        fringe = sum(1 for o in range(0, len(px), 3) if px[o] > 48)   # the top is red, the decal green (#20e020)
+        check(fails, fringe == 0, f"CAP: yaw {yaw} the covered top's own colour shows at {fringe} px")
+
+
+def tee(exe, tmp, fails):
+    """A long wall placed after a short one abutting it and before frames on it, though the windows put those first."""
+    def block(cls, low, high):
+        return {"type": "cuboid", "class": cls, "position": [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, low[2]],
+                "size": [high[0] - low[0], high[1] - low[1], high[2] - low[2]]}
+    walls = [block("pane", (-0.24, 8, -0.2), (10.24, 8.24, 1.1)), block("slab", (3.34, 6.1, 0.3), (3.42, 8, 1.35))]
+    walls += [block("wall", (x, 8.03, 1.1), (x + 0.06, 8.15, 2.4)) for x in (6.4, 6.46, 7.48, 7.54)]
+    walls += [block("wall", (7.6, 8, 1.1), (10.24, 8.24, 2.0)), block("wall", (9.9, 8, 2.0), (10.24, 8.24, 2.4))]   # stacked
+    for yaw in (20, 34, 46):
+        turn = math.radians(yaw)
+        far = [block("wall", (60 * math.cos(turn) - depth * math.sin(turn), 60 * math.sin(turn) + depth * math.cos(turn), 0),
+                     (60 * math.cos(turn) - depth * math.sin(turn) + 0.1, 60 * math.sin(turn) + depth * math.cos(turn) + 0.1, 0.1))
+               for depth in [-2 + 0.35 * step for step in range(40)]]   # off to the side, centroid depths between theirs
+        alone = pixels(exe, tmp, f"tee_alone{yaw}", scene(walls, SLANT), {"yaw": yaw}, BLUE)
+        shown = pixels(exe, tmp, f"tee{yaw}", scene(walls + far, SLANT), {"yaw": yaw}, BLUE)
+        check(fails, shown == alone, f"TEE: yaw {yaw} the long wall shows {shown} of {alone} px")
 
 
 def main():
@@ -55,6 +213,11 @@ def main():
             print(f"{'ok  ' if same else 'FAIL'} MOVING: h {was} -> {now} patched equals built")
             if not same:
                 fails.append(f"MOVING {was}->{now}")
+        faces(exe, tmp, fails)
+        camera_state(exe, tmp, fails)
+        wall_order(exe, tmp, fails)
+        joins(exe, tmp, fails)
+        tee(exe, tmp, fails)
     if fails:
         sys.exit(f"test_scene3d_render: {len(fails)} failed: {', '.join(fails)}")
     print("test_scene3d_render: ok")
