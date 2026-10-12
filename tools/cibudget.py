@@ -455,6 +455,10 @@ def selftest_stopgaps():
     assert not sg("# disabled temporarily", legacy)
     assert any("past" in g for g in sg("# disabled temporarily", dict(legacy, legacy_until="2026-10-01")))
     assert any("gone" in g for g in sg("nothing", legacy))
+    # The rule must not match its own description (the cibudget step and its @req line), yet a real stopgap still does.
+    assert not STOPGAP.search("      - name: Job time, scope, declared value and dated-hold expiry (cibudget)")
+    assert not STOPGAP.search("      # @req CI-23 - seconds: job timeouts, unbounded steps, undeclared checks, dated-hold expiry.")
+    assert STOPGAP.search("    # A stopgap until 2026-10-22 (CI-23): x")
 
 
 def fake_job(name, secs_, heavy=False, gate=None):
