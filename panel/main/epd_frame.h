@@ -4,6 +4,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "lvgl.h"
 
@@ -31,22 +32,35 @@ static inline void epd_frame_attach(lv_display_t *d, void *buf, size_t bytes)
     lv_display_set_buffers(d, buf, NULL, (uint32_t) bytes, LV_DISPLAY_RENDER_MODE_FULL);
 }
 
-/* 0 and 255 map exactly; returns how many pixels were anything else. */
+/* One wire byte from `count` (1..8) pixels; a missing pixel is white. Adds the grey pixels to *grey. */
+static inline uint8_t epd_frame_byte(const uint8_t *pixels, int count, uint32_t *grey)
+{
+    uint8_t byte = 0;
+    for (int pixel_index = 0; pixel_index < 8; pixel_index++) {
+        uint8_t value = pixel_index < count ? pixels[pixel_index] : 255;
+        *grey += value != 0 && value != 255;
+        byte = (uint8_t) (byte << 1 | (value >= EPD_FRAME_MID));
+    }
+    return byte;
+}
+
+/* 0 and 255 map exactly; returns how many pixels were anything else. Eight black or eight white pixels, nearly
+ * every byte of a drawn frame, are one test of two words. */
 static inline uint32_t epd_frame_pack(const uint8_t *l8, int w, int h, uint8_t *out)
 {
     size_t stride = lv_draw_buf_width_to_stride((uint32_t) w, LV_COLOR_FORMAT_L8);
     uint32_t grey = 0;
+    int whole = w & ~7;
     for (int y = 0; y < h; y++) {
         const uint8_t *s = l8 + (size_t) y * stride;
-        for (int x = 0; x < w; x += 8) {
-            uint8_t b = 0;
-            for (int k = 0; k < 8; k++) {
-                uint8_t v = x + k < w ? s[x + k] : 255;
-                grey += v != 0 && v != 255;
-                b = (uint8_t) (b << 1 | (v >= EPD_FRAME_MID));
-            }
-            *out++ = b;
+        int x = 0;
+        for (; x < whole; x += 8) {
+            uint32_t low, high;
+            memcpy(&low, s + x, 4);
+            memcpy(&high, s + x + 4, 4);
+            *out++ = (low | high) == 0 ? 0x00 : (low & high) == 0xffffffffu ? 0xff : epd_frame_byte(s + x, 8, &grey);
         }
+        if (x < w) *out++ = epd_frame_byte(s + x, w - x, &grey);
     }
     return grey;
 }

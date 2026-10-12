@@ -541,6 +541,7 @@ static void usage(void)
         "                            the pixels it changed, on stderr - host_inval.inc)\n"        "              [--inval-script FILE]  (with --phases, native: events a line, each one's\n"
         "                            invalidation summed and stale-checked - invalscan)\n"
         "              [--band-lines N]  (--partial's band height, 40; 0 the whole frame)\n"
+        "              [--scaled-cache BYTES]  (the cache policy's budget for scaled images; 0 turns them off)\n"
         "              [--phases-hash]  (and a hash of every frame's whole panel: a drawing change that\n"
         "                            keeps every pixel keeps it; never with a timing or Ir figure)\n"
         "              [--partial]  (board-representative RENDER_MODE_PARTIAL,\n"
@@ -872,6 +873,16 @@ static int parse_inval_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (strcmp(argv[*i], "--inval-script") || *i + 1 >= argc) return 0;
     s_inv = 1;
     o->inval_script = argv[++*i];
+    return 1;
+}
+
+/* --scaled-cache BYTES: the cache policy's budget for scaled images; 0 turns them off. @req UI-94 */
+static int parse_cache_arg(int argc, char **argv, int *i)
+{
+    if (strcmp(argv[*i], "--scaled-cache") || *i + 1 >= argc) return 0;
+    long budget = atol(argv[++*i]);
+    lumilang_set_cache_policy(&(lumilang_cache_policy_t) { .enabled = budget > 0, .budget_bytes = (size_t) budget,
+                                                     .memory_class = LUMILANG_MEM_CACHE });
     return 1;
 }
 
@@ -1209,6 +1220,7 @@ static int parse_args(int argc, char **argv, render_opts_t *o)
         if (parse_theme_arg(argc, argv, &i, o))   continue;
         if (parse_anim_arg(argc, argv, &i, o))    continue;
         if (parse_list_arg(argc, argv, &i, o))    continue;
+        if (parse_cache_arg(argc, argv, &i))      continue;
         if (parse_inval_arg(argc, argv, &i, o))   continue;
         if (parse_touch_arg(argc, argv, &i, o))   continue;
         if (bench_arg(argc, argv, &i, o))         continue;
@@ -1702,6 +1714,13 @@ static int run_phases(const render_opts_t *o)
            "\"cache_bytes\":%zu", (unsigned) (lumilang_shapes_drawn - drawn), (unsigned) lumilang_cache_fills,
            (unsigned) lumilang_cache_blits, (unsigned) lumilang_backdrop_fills, (unsigned) lumilang_backdrop_blits,
            lumilang_cache_debug_bytes());   /* the caches: since boot, and held now */
+    lumilang_cache_policy_t policy;
+    lumilang_scaled_stats_t scaled;
+    lumilang_get_cache_policy(&policy);
+    lumilang_scaled_stats(&scaled);
+    printf(",\"scaled\":{\"enabled\":%s,\"budget\":%u,\"bytes\":%u,\"hits\":%u,\"misses\":%u,\"dropped\":%u,\"refused\":%u}",
+           policy.enabled ? "true" : "false", (unsigned) policy.budget_bytes, (unsigned) scaled.bytes, (unsigned) scaled.hits,
+           (unsigned) scaled.misses, (unsigned) scaled.dropped, (unsigned) scaled.refused);   /* @req UI-94 */
     ph_mem("end", 0);
     inv_stale();
     if (s_ph_hash) printf(",\"hash\":\"%016llx\"", (unsigned long long) s_ph_fnv);
