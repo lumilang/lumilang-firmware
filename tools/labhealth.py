@@ -52,7 +52,7 @@ import re
 import sys
 
 CCACHE_FILES = ["k8s/esp32-lab/lab-template.yml", "k8s/esp32-lab/tiny-template.yml"]
-SEED_TEMPLATES = ["k8s/esp32-lab/tiny-template.yml", "k8s/esp32-lab/lab-template.yml"]
+SEED_TEMPLATES = ["k8s/esp32-lab/tiny-template.yml", "k8s/esp32-lab/lab-template.yml", "k8s/esp32-lab/seed-shared.frag"]
 
 
 def _read(path):
