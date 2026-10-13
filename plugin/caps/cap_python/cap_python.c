@@ -1,0 +1,330 @@
+/* The `python` capability's platform half: the fixed heap, the interpreter's own stack, the budget's
+ * clock, and the queue a handler's writes and emits wait in until the renderer applies them on its
+ * own task. python_vm.c is the interpreter. Experimental. @req PLG-102 */
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "py/gc.h"
+#include "py/runtime.h"
+#include "py/stackctrl.h"
+#include "shared/runtime/gchelper.h"
+
+#include "cap_python.h"
+#include "python_vm.h"
+
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#if defined(__xtensa__)
+#include "xtensa/hal.h"
+#endif
+#define PYTHON_STACK_BYTES 16384u
+#else
+#include <time.h>
+#define PYTHON_STACK_BYTES (256u * 1024u)
+#endif
+#define PYTHON_STACK_MARGIN 2048u   /* below the stack check, for the C frames a raise still runs */
+
+/* One handler's effects, applied after it returned; in PSRAM with the heap. */
+typedef struct { char key[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_BYTES]; } python_write_t;
+typedef struct { char verb[CAP_PYTHON_VERB_BYTES]; double value; bool valued; } python_emit_t;
+typedef struct {
+    python_write_t writes[CAP_PYTHON_WRITES_MAX];
+    python_emit_t emits[CAP_PYTHON_EMITS_MAX];
+    unsigned write_count, emit_count;
+    uint32_t timed_calls, longest_us;   /* the running script's handler calls and what they cost */
+    uint64_t interpreter_us, renderer_us;
+    char report[CAP_PYTHON_REPORT_BYTES];
+    uint8_t heap[CAP_PYTHON_HEAP_BYTES];
+} python_room_t;
+
+static const cap_python_host_t *s_host;
+static python_room_t *s_room;
+static int64_t s_deadline_us;
+
+static int64_t clock_us(void)
+{
+#ifdef ESP_PLATFORM
+    return esp_timer_get_time();
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t) now.tv_sec * 1000000 + now.tv_nsec / 1000;
+#endif
+}
+
+void python_budget_begin(uint32_t milliseconds) { s_deadline_us = clock_us() + (int64_t) milliseconds * 1000; }
+
+void python_budget_poll(void)
+{
+    if (clock_us() > s_deadline_us) mp_sched_vm_abort();
+}
+
+/* The report as one log line: a warning for a refusal, a stop or a bound; information otherwise. */
+static void log_report(bool warning)
+{
+#ifdef ESP_PLATFORM
+    if (warning) ESP_LOGW("python", "%s", s_room->report);
+    else ESP_LOGI("python", "%s", s_room->report);
+#else
+    fprintf(stderr, "python: %s%s\n", warning ? "" : "(note) ", s_room->report);
+#endif
+}
+
+void python_say(const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(s_room->report, sizeof s_room->report, format, arguments);
+    va_end(arguments);
+    log_report(true);
+}
+
+uint32_t python_now_ms(void) { return s_host->now_ms(); }
+
+/* A key this handler set reads as set. */
+bool python_read(const char *key, cap_python_value_t *out)
+{
+    for (unsigned write = s_room->write_count; write-- > 0;) {
+        if (strcmp(s_room->writes[write].key, key)) continue;
+        const char *literal = s_room->writes[write].literal;
+        memset(out, 0, sizeof *out);
+        if (literal[0] == '"') {
+            out->kind = CAP_PYTHON_TEXT;
+            snprintf(out->text, sizeof out->text, "%.*s", (int) strlen(literal) - 2, literal + 1);
+        } else if (!strcmp(literal, "true") || !strcmp(literal, "false")) {
+            out->kind = CAP_PYTHON_TRUTH;
+            out->truth = literal[0] == 't';
+        } else {
+            out->kind = CAP_PYTHON_NUMBER;
+            out->number = strtod(literal, NULL);
+        }
+        return true;
+    }
+    return s_host->get(key, out);
+}
+
+const char *python_write(const char *key, const char *literal)
+{
+    unsigned write = 0;
+    while (write < s_room->write_count && strcmp(s_room->writes[write].key, key)) write++;
+    if (write == CAP_PYTHON_WRITES_MAX) return "16 distinct keys per handler is the bound";
+    snprintf(s_room->writes[write].key, CAP_PYTHON_KEY_BYTES, "%s", key);
+    snprintf(s_room->writes[write].literal, CAP_PYTHON_LITERAL_BYTES, "%s", literal);
+    if (write == s_room->write_count) s_room->write_count++;
+    return NULL;
+}
+
+const char *python_queue_emit(const char *verb, const double *value)
+{
+    if (s_room->emit_count == CAP_PYTHON_EMITS_MAX) return "8 emits per handler is the bound";
+    python_emit_t *emit = &s_room->emits[s_room->emit_count++];
+    snprintf(emit->verb, sizeof emit->verb, "%s", verb);
+    emit->valued = value != NULL;
+    emit->value = value ? *value : 0.0;
+    return NULL;
+}
+
+/* ------------------------------------------------------- the interpreter's stack -- */
+
+typedef enum { JOB_START, JOB_STOP, JOB_VERB, JOB_TICK } job_kind_t;
+static struct {
+    job_kind_t kind;
+    const char *text;
+    size_t length;
+    uint32_t now_ms;
+    bool result;
+} s_job;
+
+static void run_job(void)
+{
+    switch (s_job.kind) {
+    case JOB_START: s_job.result = python_vm_start(s_room->heap, sizeof s_room->heap, s_job.text, s_job.length); break;
+    case JOB_STOP:  python_vm_stop(); break;
+    case JOB_VERB:  s_job.result = python_vm_verb(s_job.text); break;
+    case JOB_TICK:  s_job.result = python_vm_tick(s_job.now_ms); break;
+    }
+}
+
+#ifdef ESP_PLATFORM
+static TaskHandle_t s_task;
+static SemaphoreHandle_t s_done;
+
+static void python_task(void *unused)
+{
+    (void) unused;
+    mp_stack_ctrl_init();
+    mp_stack_set_limit(PYTHON_STACK_BYTES - PYTHON_STACK_MARGIN);
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        run_job();
+        xSemaphoreGive(s_done);
+    }
+}
+
+/* The caller waits the whole job: a handler is bounded by its budget, a builtin by the heap. */
+static void dispatch(void)
+{
+    UBaseType_t priority = uxTaskPriorityGet(NULL);
+    if (uxTaskPriorityGet(s_task) != priority) vTaskPrioritySet(s_task, priority);   /* the waiting caller's */
+    xTaskNotifyGive(s_task);
+    xSemaphoreTake(s_done, portMAX_DELAY);
+}
+
+static bool make_room(void)
+{
+    s_room = heap_caps_calloc(1, sizeof *s_room, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_done = s_room ? xSemaphoreCreateBinary() : NULL;
+    if (s_done && xTaskCreatePinnedToCoreWithCaps(python_task, "python", PYTHON_STACK_BYTES, NULL,
+                                                  uxTaskPriorityGet(NULL), &s_task, xPortGetCoreID(),
+                                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) {
+        ESP_LOGI("python", "up: %u bytes of heap and queues and a %u-byte stack in PSRAM",
+                 (unsigned) sizeof *s_room, PYTHON_STACK_BYTES);
+        return true;
+    }
+    ESP_LOGW("python", "no %u bytes of PSRAM for the heap and a %u-byte stack: `python` is not announced",
+             (unsigned) sizeof *s_room, PYTHON_STACK_BYTES);
+    if (s_done) vSemaphoreDelete(s_done);
+    heap_caps_free(s_room);
+    s_room = NULL;
+    s_done = NULL;
+    return false;
+}
+
+void gc_collect(void)
+{
+    gc_collect_start();
+#if defined(__xtensa__)
+    xthal_window_spill();
+#endif
+    gc_helper_collect_regs_and_stack();
+    gc_collect_end();
+}
+#else
+static void dispatch(void)
+{
+    mp_stack_ctrl_init();
+    mp_stack_set_limit(PYTHON_STACK_BYTES - PYTHON_STACK_MARGIN);
+    run_job();
+}
+
+static bool make_room(void)
+{
+    s_room = calloc(1, sizeof *s_room);
+    return s_room != NULL;
+}
+
+void gc_collect(void)
+{
+    gc_collect_start();
+    gc_helper_collect_regs_and_stack();
+    gc_collect_end();
+}
+#endif
+
+void nlr_jump_fail(void *value)
+{
+    (void) value;
+    abort();
+}
+
+/* --------------------------------------------------------------- the surface -- */
+
+bool cap_python_up(const cap_python_host_t *host)
+{
+    if (s_room) return true;
+    s_host = host;
+    return make_room();
+}
+
+bool cap_python_ready(void) { return s_room != NULL; }
+
+bool cap_python_running(void) { return s_room && python_vm_running(); }
+
+const char *cap_python_report(void) { return s_room ? s_room->report : ""; }
+
+/* What the handler just run asked for, on the caller's task; dropped when it failed. */
+static void apply(bool ran)
+{
+    unsigned writes = s_room->write_count, emits = s_room->emit_count;
+    s_room->write_count = s_room->emit_count = 0;
+    if (!ran) return;
+    for (unsigned write = 0; write < writes; write++)
+        s_host->set(s_room->writes[write].key, s_room->writes[write].literal);
+    if (writes) s_host->redraw();
+    for (unsigned emit = 0; emit < emits; emit++)
+        s_host->emit(s_room->emits[emit].verb, s_room->emits[emit].valued ? &s_room->emits[emit].value : NULL);
+}
+
+/* dispatch() and apply(), timed when a handler ran: what a frame pays the interpreter, then the renderer. */
+static void run_and_apply(bool tick)
+{
+    uint32_t before = python_vm_handlers_run();
+    int64_t began = clock_us();
+    dispatch();
+    int64_t interpreted = clock_us();
+    apply(tick ? cap_python_running() : s_job.result);
+    if (python_vm_handlers_run() == before) return;
+    int64_t ended = clock_us();
+    s_room->timed_calls++;
+    s_room->interpreter_us += (uint64_t) (interpreted - began);
+    s_room->renderer_us += (uint64_t) (ended - interpreted);
+    if ((uint32_t) (ended - began) > s_room->longest_us) s_room->longest_us = (uint32_t) (ended - began);
+}
+
+bool cap_python_start(const char *source, size_t length)
+{
+    if (!s_room) return false;
+    s_room->report[0] = '\0';
+    if (length > CAP_PYTHON_SOURCE_MAX) {
+        cap_python_stop();
+        python_say("a script of %u bytes is refused: %u is the bound", (unsigned) length, CAP_PYTHON_SOURCE_MAX);
+        return false;
+    }
+    s_room->timed_calls = s_room->longest_us = 0;
+    s_room->interpreter_us = s_room->renderer_us = 0;
+    s_job.kind = JOB_START;
+    s_job.text = source;
+    s_job.length = length;
+    dispatch();
+    apply(s_job.result);
+    return s_job.result;
+}
+
+void cap_python_stop(void)
+{
+    if (!cap_python_running()) return;
+    s_job.kind = JOB_STOP;
+    dispatch();
+    if (!s_room->timed_calls) return;
+    snprintf(s_room->report, sizeof s_room->report,
+             "stopped after %u handler calls: %u us interpreting and %u us applying each on average, %u us the longest",
+             (unsigned) s_room->timed_calls, (unsigned) (s_room->interpreter_us / s_room->timed_calls),
+             (unsigned) (s_room->renderer_us / s_room->timed_calls), (unsigned) s_room->longest_us);
+    log_report(false);
+}
+
+bool cap_python_verb(const char *verb)
+{
+    if (!cap_python_running()) return false;
+    s_job.kind = JOB_VERB;
+    s_job.text = verb;
+    run_and_apply(false);
+    return s_job.result;
+}
+
+bool cap_python_tick(uint32_t now_ms)
+{
+    if (!cap_python_running()) return false;
+    s_job.kind = JOB_TICK;
+    s_job.now_ms = now_ms;
+    run_and_apply(true);
+    return s_job.result;
+}

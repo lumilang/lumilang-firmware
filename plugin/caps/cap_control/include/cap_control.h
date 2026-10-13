@@ -125,7 +125,11 @@ bool cap_control_board(char *out, size_t n);
 bool cap_control_device(char *out, size_t n);
 
 /* The image's LumiLang features as a JSON array (tools/lumilangcaps.py); NULL: none known. @req DEV-18 */
+#if PANEL_PYTHON
+#define CAP_CONTROL_CAPS_MAX 112   /* and `python`, only in an image that carries it (PLG-102) */
+#else
 #define CAP_CONTROL_CAPS_MAX 104
+#endif
 const char *cap_control_caps(void);
 
 /* The board's fingerprint record v1 (probe/FINGERPRINT.md §1), at most 1536 bytes, or NULL

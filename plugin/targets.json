@@ -5,7 +5,8 @@
     "whole plugin budget - and the two boards this project owns differ by a",
     "factor of three, which is a product statement as much as a technical one.",
     "agent_io_bytes is the largest payload one control-channel frame carries. Two buffers that size live in .bss for the life of the image, so it is a property of the board's RAM and not a constant: 96 KiB of heap on a C3 after LVGL is a different budget from 8 MB of PSRAM on an S3.",
-    "A `publish: class` target is a memory class: one image per silicon family and flash size, offered to every board file of that chip and flash (HW-54); the board comes from the stored configuration. `aliases` keep the per-board names working."
+    "A `publish: class` target is a memory class: one image per silicon family and flash size, offered to every board file of that chip and flash (HW-54); the board comes from the stored configuration. `aliases` keep the per-board names working.",
+    "psram_caps are capabilities only a target's PSRAM tier composes (plugc.py add_psram_caps): `python` (PLG-102) keeps a 64 KB heap and a 16 KB stack in PSRAM. A PANEL_PSRAM=0 build of the same target leaves them out."
   ],
   "targets": {
     "esp32c3": {
@@ -31,6 +32,7 @@
       "agent_io_bytes": 4096
     },
     "esp32s3": {
+      "psram_caps": ["python"],
       "chip": "esp32s3",
       "flash_bytes": 16777216,
       "app_slot_bytes": 3145728,
@@ -42,6 +44,7 @@
       "agent_io_bytes": 16384
     },
     "esp32p4": {
+      "psram_caps": ["python"],
       "chip": "esp32p4",
       "flash_bytes": 33554432,
       "app_slot_bytes": 3145728,
@@ -80,6 +83,7 @@
       }
     },
     "esp32s3-4mb": {
+      "psram_caps": ["python"],
       "chip": "esp32s3",
       "publish": "class",
       "flash_bytes": 4194304,

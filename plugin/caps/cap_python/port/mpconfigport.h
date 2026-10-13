@@ -1,0 +1,40 @@
+/* MicroPython's configuration for cap_python: the compiler, floats and `math`, nothing that reaches
+ * a file, the network or the machine. genembed.py's qstr scan and every compile read this one file.
+ * @req PLG-102 */
+#include <port/mpconfigport_common.h>
+
+#define MICROPY_CONFIG_ROM_LEVEL                (MICROPY_CONFIG_ROM_LEVEL_MINIMUM)
+
+#define MICROPY_ENABLE_COMPILER                 (1)
+#define MICROPY_ENABLE_GC                       (1)
+#define MICROPY_ENABLE_SOURCE_LINE              (1)
+#define MICROPY_ERROR_REPORTING                 (MICROPY_ERROR_REPORTING_NORMAL)
+#define MICROPY_FLOAT_IMPL                      (MICROPY_FLOAT_IMPL_FLOAT)
+#define MICROPY_PY_MATH                         (1)
+#define MICROPY_PY_BUILTINS_MIN_MAX             (1)
+#define MICROPY_PY_GC                           (0)
+#define MICROPY_PY_SYS                          (0)
+#define MICROPY_PY_IO                           (0)
+#define MICROPY_PY_MICROPYTHON                  (0)
+#define MICROPY_ENABLE_EXTERNAL_IMPORT          (0)
+#define MICROPY_STACK_CHECK                     (1)
+#define MICROPY_ENABLE_VM_ABORT                 (1)
+#define MICROPY_PY_BUILTINS_HELP                (0)
+
+/* The budget (cap_python.c): every 64th branch or return asks the clock. */
+#define MICROPY_VM_HOOK_COUNT                   (64)
+#define MICROPY_VM_HOOK_INIT                    static unsigned int vm_hook_divisor = MICROPY_VM_HOOK_COUNT;
+#define MICROPY_VM_HOOK_POLL                    if (--vm_hook_divisor == 0) { \
+        vm_hook_divisor = MICROPY_VM_HOOK_COUNT; \
+        python_budget_poll(); \
+}
+#define MICROPY_VM_HOOK_LOOP                    MICROPY_VM_HOOK_POLL
+#define MICROPY_VM_HOOK_RETURN                  MICROPY_VM_HOOK_POLL
+void python_budget_poll(void);
+
+#if defined(__xtensa__) || defined(__riscv)
+/* No register scanner for these in gchelper_generic.c; setjmp spills them onto the scanned stack. */
+#define MICROPY_GCREGS_SETJMP                   (1)
+/* nlrxtensa.c's `j nlr_push_tail` cannot reach across this image's flash: setjmp has no range. */
+#define MICROPY_NLR_SETJMP                      (1)
+#endif

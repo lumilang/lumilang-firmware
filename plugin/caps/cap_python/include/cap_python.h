@@ -1,0 +1,62 @@
+/* The `python` capability: a LumiLang document's `script`, run in MicroPython's embed port. Experimental.
+ * Every function here runs on the caller's task, the renderer's; the interpreter runs on its own
+ * stack while the caller waits. @req PLG-102 */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define CAP_PYTHON_SOURCE_MAX     16384u   /* a script's bytes; past it the script is refused */
+#define CAP_PYTHON_HEAP_BYTES     65536u   /* the interpreter's fixed heap, from PSRAM */
+#define CAP_PYTHON_START_BUDGET_MS  200u   /* the script's top level */
+#define CAP_PYTHON_CALL_BUDGET_MS    20u   /* one on() or every() handler */
+#define CAP_PYTHON_FRAME_MS          33u   /* every()'s floor: the frame cadence */
+#define CAP_PYTHON_TIMERS_MAX         8u
+#define CAP_PYTHON_VERBS_MAX         16u
+#define CAP_PYTHON_WRITES_MAX        16u   /* distinct keys one handler sets */
+#define CAP_PYTHON_EMITS_MAX          8u   /* emits one handler sends */
+#define CAP_PYTHON_KEY_BYTES         32u   /* a key and its NUL */
+#define CAP_PYTHON_LITERAL_BYTES     24u   /* a value as JSON text and its NUL */
+#define CAP_PYTHON_VERB_BYTES        32u
+#define CAP_PYTHON_REPORT_BYTES     192u
+
+/* UNREADABLE: present, but an object, an array or a string past CAP_PYTHON_LITERAL_BYTES. */
+typedef enum { CAP_PYTHON_NONE, CAP_PYTHON_NUMBER, CAP_PYTHON_TRUTH, CAP_PYTHON_TEXT, CAP_PYTHON_UNREADABLE } cap_python_kind_t;
+
+typedef struct {
+    cap_python_kind_t kind;
+    double number;
+    bool truth;
+    char text[CAP_PYTHON_LITERAL_BYTES];
+} cap_python_value_t;
+
+/* What the renderer lends a script. `get` is called while the renderer waits on the interpreter;
+ * the others after it returned, on the renderer's task. */
+typedef struct {
+    bool (*get)(const char *key, cap_python_value_t *out);           /* false: no such key */
+    bool (*set)(const char *key, const char *literal);               /* false: refused, said by the host */
+    void (*redraw)(void);                                            /* after a handler's sets */
+    void (*emit)(const char *verb, const double *value);             /* upstream; value NULL for none */
+    uint32_t (*now_ms)(void);
+} cap_python_host_t;
+
+/* The heap and the interpreter's stack, once; false (and said why) when they cannot be had,
+ * and then the panel does not announce `python`. */
+bool cap_python_up(const cap_python_host_t *host);
+bool cap_python_ready(void);
+
+/* Compile and run a script's top level; the previous one is stopped first. False: refused or
+ * stopped, cap_python_report() says why. */
+bool cap_python_start(const char *source, size_t length);
+void cap_python_stop(void);
+bool cap_python_running(void);
+
+/* The handler on(verb) registered, run; false when there is none or the script stopped. */
+bool cap_python_verb(const char *verb);
+
+/* Every every() handler due at `now_ms` run; true while the script has timers. */
+bool cap_python_tick(uint32_t now_ms);
+
+/* The last refusal, stop or bound met, as the log line said it; "" for none. */
+const char *cap_python_report(void);

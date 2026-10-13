@@ -311,3 +311,7 @@ python3 test_wasm_pushed_lifecycle.py
 # interpreter.
 echo "== test_cap_wasm_dynamic_hosts"
 python3 test_cap_wasm_dynamic_hosts.py
+
+# PLG-102: the python capability's real interpreter (MicroPython's embed port, fetched) against a fake renderer.
+echo "== test_cap_python"
+python3 test_cap_python.py

@@ -99,6 +99,9 @@ static void on_event(const lumilang_event_t *event)
 static void lumilang_hooks(void)
 {
     lumilang_on_event(on_event);
+#if PANEL_PYTHON
+    lumilang_python_up();   /* @req PLG-102 */
+#endif
     lumilang_icons_set(&icons_compiled);
     panel_globals_init(NULL);
     theme_for_glass();

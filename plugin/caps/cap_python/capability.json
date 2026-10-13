@@ -1,0 +1,20 @@
+{
+  "capability": 1,
+  "name": "python",
+  "version": "0.1.0",
+  "component": "cap_python",
+  "header": "cap_python.h",
+  "summary": "Experimental. Runs a LumiLang document's `script` in MicroPython's embed port: a fixed 64 KB PSRAM heap, a time budget per handler, and only the `lumilang` and `math` modules.",
+  "requires": [],
+  "exposes": [
+    "cap_python_up",
+    "cap_python_ready",
+    "cap_python_start",
+    "cap_python_stop",
+    "cap_python_running",
+    "cap_python_verb",
+    "cap_python_tick",
+    "cap_python_report"
+  ],
+  "note": "Composed by target, not by plugin: plugin/targets.json's `caps` puts it in the PSRAM tier of esp32s3, esp32s3-4mb and esp32p4, and the renderer (lumilang/engine/lumilang_python.inc) is its one caller. Building it sets PANEL_PYTHON for the whole build, which is how the core compiles its hooks in and how a no-PSRAM image stays byte for byte what it was."
+}
