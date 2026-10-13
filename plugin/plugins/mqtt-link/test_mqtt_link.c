@@ -191,6 +191,7 @@ static void presence_published(void)
  * here, ctrl_channel.c's line on a board - and UI-90's touch figures go
  * beside it, on their own retained topic. */
 static void announce_follows_the_glass(void);
+static void no_stray_bytes(void);
 
 static void health_published(void)
 {
@@ -216,6 +217,24 @@ static void health_published(void)
     hp_check(health && strstr(health, "\"fg\":\"launcher\"}") != NULL,
              "a line past 320 characters keeps its last field, fg (len %d)", health ? (int) strlen(health) : 0);
     announce_follows_the_glass();   /* the next ticks: a turned glass is announced again */
+    no_stray_bytes();
+}
+
+/* A payload past the out buffer is enqueued in fragments, and esp-mqtt v1.1.0 keeps that fragment's offset: a direct
+ * publish after it with a shorter topic sent its payload's tail twice, and mosquitto dropped the session as a malformed
+ * packet on every boot (the device and fingerprint lines on a square screen, 2026-10). Health, replies and the stop's
+ * offline must leave nothing past their own packet. */
+static void no_stray_bytes(void)
+{
+    static char big[700];
+    memset(big, 'x', sizeof(big) - 1);
+    hp_check(cap_mqtt_publish("lumilang/report", big, sizeof(big) - 1, 1, true), "a payload past the out buffer queues");
+    hp_advance_ms(60000);
+    hp_tick();
+    hp_eq_int(fake_mqtt_stray_bytes(), 0, "the next health sample after it ends where its packet does");
+    hp_check(cap_mqtt_publish("lumilang/report", big, sizeof(big) - 1, 1, true), "another one");
+    fake_mqtt_deliver(DN, "NONSENSE-AFTER-A-BIG-ONE");
+    hp_eq_int(fake_mqtt_stray_bytes(), 0, "and so does a reply after it");
 }
 
 /* The glass turned live: the next health tick announces its new classes,
@@ -258,12 +277,16 @@ static void presence_follows_session(void)
               "online, on the reconnect");
     hp_check(fake_mqtt_published(ANNC, NULL, NULL) != NULL, "announced again");
     hp_check(fake_mqtt_published(DEVC, NULL, NULL) != NULL, "and the device again");
+    static char big[700];
+    memset(big, 'x', sizeof(big) - 1);
+    hp_check(cap_mqtt_publish("lumilang/report", big, sizeof(big) - 1, 1, true), "a payload past the out buffer queues");
     hp_eq_int(plug_stop(plug_find("mqtt-link")), ESP_OK, "a stop is allowed");
+    hp_eq_int(fake_mqtt_stray_bytes(), 0, "the stop's offline ends where its packet does, after a fragmented enqueue");
     hp_eq_str(or_none(fake_mqtt_published(STAT, &qos, &retain)), "offline",
               "and says offline before the client goes");
     hp_check(retain && qos == 0, "retained, at the QoS either task may send (was qos %d)", qos);
     hp_eq_int(fake_mqtt_live_clients(), 0, "and the client is destroyed");
-    hp_eq_int(fake_control_note_count(), 1, "still nothing painted for any of it");
+    hp_eq_int(fake_control_note_count(), 2, "still nothing painted for any of it");
 }
 
 int main(void)
@@ -408,8 +431,8 @@ int main(void)
      * the whole connect/retry/connect/disconnect story this test walks
      * through contributed exactly one note, and it is the one somebody sent.
      * @req NET-3 */
-    hp_eq_int(fake_control_note_count(), 1,
-              "one note for one whole boot: the arriving control line, and "
+    hp_eq_int(fake_control_note_count(), 2,
+              "one note per arriving control line (two this boot), and "
               "nothing from the transport's own lifecycle");
 
     presence_follows_session();

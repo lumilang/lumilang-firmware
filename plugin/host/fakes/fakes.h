@@ -370,6 +370,7 @@ const char *fake_mqtt_last_subscribe_topic(void);
 
 int  fake_mqtt_buffer_size(void);             /* config->buffer.size */
 int  fake_mqtt_out_buffer_size(void);         /* config->buffer.out_size */
+int  fake_mqtt_stray_bytes(void);             /* bytes esp-mqtt v1.1.0 would write past a direct publish's packet */
 
 /* Deliver a broker event to whatever mqtt_link.c registered, synchronously -
  * see fake_esp_mqtt.c's header comment for why. */

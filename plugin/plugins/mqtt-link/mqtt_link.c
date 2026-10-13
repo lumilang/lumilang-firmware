@@ -450,6 +450,16 @@ void cap_mqtt_unsubscribe_pieces(cap_mqtt_piece_fn fn)
     unsubscribe(NULL, fn);
 }
 
+/* Every publish goes through the outbox. esp-mqtt v1.1.0 leaves fragmented_msg_data_offset set after a fragmented
+ * enqueue (a payload past MQTT_LINK_OUT_BUFFER: device, fingerprint), and the next esp_mqtt_client_publish() with a
+ * shorter topic reads it and writes the tail of its payload a second time, past its own packet: the broker drops the
+ * session as a malformed packet (2026-10 square screen, research/square-screen-faults-2026-10). The enqueue path
+ * never reads that offset. */
+static bool enqueue(const char *topic, const char *bytes, int n, int qos, bool retain)
+{
+    return esp_mqtt_client_enqueue(s_client, topic, bytes, n, qos, retain, true) >= 0;
+}
+
 bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
                       bool retain)
 {
@@ -459,9 +469,7 @@ bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
             >= (int) sizeof(topic)) {
         return false;
     }
-    /* store=true: a QoS 0 message only leaves the outbox that way. */
-    return esp_mqtt_client_enqueue(s_client, topic, bytes, (int) n, qos,
-                                   retain, true) >= 0;
+    return enqueue(topic, bytes, (int) n, qos, retain);
 }
 
 bool cap_mqtt_connected(void)
@@ -518,7 +526,7 @@ static void on_reply(const char *line, void *ctx)
      * plug.h already states the rule this restores - a plugin's stop() takes
      * back everything it lent the runtime - and a reply sink is lent.
      * @req PLG-37 */
-    if (!s_client) {
+    if (!s_client || !s_connected) {
         return;
     }
     /* Replies only. The panel's log shares this stream and always has - it is
@@ -528,7 +536,7 @@ static void on_reply(const char *line, void *ctx)
     if (strncmp(line, "@@", 2) != 0) {
         return;
     }
-    esp_mqtt_client_publish(s_client, s_up, line, 0, 0, 0);
+    enqueue(s_up, line, 0, 0, false);
 }
 
 /* The board's fingerprint, retained at QoS 1 once per connection; the panel collects it a few
@@ -801,7 +809,7 @@ static void publish_line(const char *topic, bool (*line)(char *, size_t),
                          char *json, size_t n)
 {
     if (s_connected && line(json, n)) {
-        esp_mqtt_client_publish(s_client, topic, json, 0, 0, /* retain */ 1);
+        enqueue(topic, json, 0, 0, /* retain */ true);
     }
 }
 
@@ -953,6 +961,21 @@ static void ident_step(void)
         s_ident_done = true;   /* no room for the worker: the next boot asks again */
         ESP_LOGW(TAG, "identity not made (no worker)");
     }
+}
+
+/* Once per health interval, whatever else ticks this plugin: a job's result ticks it at once, and while the clock is
+ * unset the identity job answers every pass (seen: 60 health samples a second at boot). 0 turns the samples off. */
+static bool samples_due(void)
+{
+    static int64_t s_last_us;
+    static bool s_sent;
+    int64_t now = esp_timer_get_time();
+    if (MQTT_LINK_HEALTH_S <= 0 || (s_sent && now - s_last_us < (int64_t) MQTT_LINK_HEALTH_S * 900000)) {
+        return false;
+    }
+    s_sent = true;
+    s_last_us = now;
+    return true;
 }
 
 /* The pinned CA and, for a certified panel, its certificate as the credential: no username, no password.
@@ -1217,9 +1240,11 @@ static void tick(void)
         wait_for_link();
         return;
     }
-    publish_health();
-    publish_input();
-    publish_env();
+    if (s_connected && samples_due()) {
+        publish_health();
+        publish_input();
+        publish_env();
+    }
     publish_fingerprint();
     announce_if_turned();
     device_if_changed();
@@ -1354,6 +1379,7 @@ static void stop(void)
         /* The destroy's DISCONNECT cancels the will, so it is said here; QoS
          * 0 because this may be the MQTT task's own call stack. @req DEV-18 */
         if (up) {
+            esp_mqtt_client_subscribe(c, s_dn, 0);   /* clears the stale fragment offset enqueue() above leaves */
             esp_mqtt_client_publish(c, s_status, MQTT_LINK_WILL, 0, 0, 1);
         }
         esp_mqtt_client_destroy(c);

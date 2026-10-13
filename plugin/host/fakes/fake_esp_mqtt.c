@@ -95,8 +95,39 @@ static uint8_t s_last_cert[800], s_last_key[160];
 static size_t  s_last_cert_len, s_last_key_len;
 static bool    s_last_pw;
 
+/* esp-mqtt v1.1.0's fragmented_msg_data_offset, modelled: a fragmented enqueue leaves it set, and a direct publish
+ * then sends `length - offset` payload bytes and the rest again; the stray bytes are counted. Matched QEMU +
+ * mosquitto 2.1.2 to the byte (research/square-screen-faults-2026-10). */
+static long s_frag_off;
+static int  s_stray_bytes;
+
+static void frag_build(const char *topic, int n, int qos, bool direct)
+{
+    int out = s_last_out_buffer_size > 0 ? s_last_out_buffer_size : 1024;
+    long len = 5 + 2 + (long) strlen(topic ? topic : "") + (qos ? 2 : 0);   /* MQTT_MAX_FIXED_HEADER_SIZE 5 */
+    bool frag = len + n > out;
+    long total = len - 5 + n;
+    if (frag) {
+        s_frag_off = len;
+    }
+    int lb = total < 128 ? 1 : total < 16384 ? 2 : total < 2097152 ? 3 : 4;
+    s_frag_off -= 4 - lb;
+    long length = (frag ? out - 5 : len - 5 + n) + lb + 1;
+    if (direct) {
+        long sent = length - s_frag_off;
+        if (n - sent > 0) {
+            s_stray_bytes += (int) (n - sent);
+        }
+        s_frag_off = 0;
+    }
+}
+
+int fake_mqtt_stray_bytes(void) { return s_stray_bytes; }
+
 void fake_mqtt_reset(void)
 {
+    s_frag_off = 0;
+    s_stray_bytes = 0;
     s_init_fail = false;
     s_register_fail = ESP_OK;
     s_start_fail_times = 0;
@@ -237,6 +268,7 @@ int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t client,
     if (!client || !client->started) {
         return -1;
     }
+    s_frag_off = -3;   /* mqtt_reset_pending_message(), then the SUBSCRIBE's own fini_message() */
     s_subscribe_count++;
     snprintf(s_last_subscribe_topic, sizeof(s_last_subscribe_topic), "%s",
              topic ? topic : "");
@@ -244,8 +276,8 @@ int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t client,
     return s_subscribe_count;
 }
 
-int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic,
-                            const char *data, int len, int qos, int retain)
+static int record(esp_mqtt_client_handle_t client, const char *topic,
+                  const char *data, int len, int qos, int retain)
 {
     if (!client || !client->started) {
         return -1;
@@ -265,6 +297,22 @@ int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic,
     return s_publish_count;
 }
 
+static int publish(esp_mqtt_client_handle_t client, const char *topic, const char *data, int len, int qos, int retain,
+                   bool direct)
+{
+    int r = record(client, topic, data, len, qos, retain);
+    if (r >= 0) {
+        frag_build(topic, len > 0 ? len : (data ? (int) strlen(data) : 0), qos, direct);
+    }
+    return r;
+}
+
+int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic,
+                            const char *data, int len, int qos, int retain)
+{
+    return publish(client, topic, data, len, qos, retain, true);
+}
+
 static const pub_t *newest(void)
 {
     return s_publish_count ? &s_pub[(s_publish_count - 1) % 8] : &s_no_pub;
@@ -272,7 +320,12 @@ static const pub_t *newest(void)
 
 int esp_mqtt_client_unsubscribe(esp_mqtt_client_handle_t c, const char *t)
 {
-    return (void) t, c && c->started ? ++s_unsubscribe_count : -1;
+    if (!c || !c->started) {
+        return -1;
+    }
+    (void) t;
+    s_frag_off = -3;   /* reset like a subscribe's, then the UNSUBSCRIBE's own fini_message() */
+    return ++s_unsubscribe_count;
 }
 
 /* Recorded exactly as a publish is: the outbox is esp-mqtt's, and what
@@ -281,7 +334,7 @@ int esp_mqtt_client_enqueue(esp_mqtt_client_handle_t c, const char *t,
                             const char *d, int n, int q, int r, bool store)
 {
     (void) store;
-    return esp_mqtt_client_publish(c, t, d, n, q, r);
+    return publish(c, t, d, n, q, r, false);
 }
 
 /* ------------------------------------------------------- what a test says */
@@ -399,6 +452,7 @@ static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_le
 
 void fake_mqtt_connect(void)
 {
+    s_frag_off = 0;   /* esp_mqtt_connect() resets it */
     deliver(MQTT_EVENT_CONNECTED, NULL, NULL, 0, 0, 0);
 }
 
