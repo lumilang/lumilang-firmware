@@ -10,18 +10,19 @@
 
 CC      ?= cc
 MAIN    := ../../main
-PANEL   := ../../../panel/main
+BOARD_IO := ../../../components/board_io
 BFP     := ../../components/board_fp
 BUILD   := build
 REPORT  := ../backtest-report.md
 
 FW_SRC  := $(MAIN)/flow.c $(MAIN)/discover.c $(MAIN)/refine.c $(MAIN)/logic.c \
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
-           $(MAIN)/probe_main.c $(PANEL)/panel_st7701.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c
+           $(MAIN)/probe_main.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
+           $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_touch.c)
 SIM_SRC := sim_rtos.c simhw.c world.c simop.c tables.c truths.c mutants.c \
            backtest.c runner.c wave1.c calib.c covmutants.c coverage.c bfp_stub.c
 
-COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I.. -I. \
+COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I$(BOARD_IO)/include -I.. -I. \
            -DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_SPIRAM=1 -DCONFIG_SPIRAM_MODE_OCT=1
 # The firmware is held to its own warnings; tables it never reads under the
 # shim's renamed copies are the only thing silenced.
@@ -39,7 +40,7 @@ all: $(BUILD)/backtest
 
 $(BUILD)/fw/%.o: $(MAIN)/%.c shim_tables.h idf/idf_all.h | $(BUILD)/fw
 	$(CC) $(FW_FLAGS) -c $< -o $@
-$(BUILD)/fw/panel_st7701.o: $(PANEL)/panel_st7701.c | $(BUILD)/fw
+$(BUILD)/fw/%.o: $(BOARD_IO)/%.c | $(BUILD)/fw
 	$(CC) $(FW_FLAGS) -c $< -o $@
 $(BUILD)/fw/%.o: $(BFP)/%.c | $(BUILD)/fw
 	$(CC) $(FW_FLAGS) -c $< -o $@

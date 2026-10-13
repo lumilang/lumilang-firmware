@@ -4,10 +4,10 @@
 #include "driver/i2c_master.h"
 
 /* 0 waits forever: a wedged bus would stall its task for good. */
-#define PANEL_I2C_TIMEOUT_MS 50
+#define BOARD_IO_I2C_TIMEOUT_MS 50
 
 /* The bus on this SDA/SCL pair, opened by the first call; NULL when the chip has no free port. */
-i2c_master_bus_handle_t panel_i2c_bus(int sda, int scl);
+i2c_master_bus_handle_t board_io_i2c_bus(int sda, int scl);
 
-/* Returns err; a timeout resets the bus so the next transaction starts from idle. */
-esp_err_t panel_i2c_note(i2c_master_bus_handle_t bus, esp_err_t err);
+/* Returns error; a timeout resets the bus so the next transaction starts from idle. */
+esp_err_t board_io_i2c_note(i2c_master_bus_handle_t bus, esp_err_t error);

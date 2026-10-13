@@ -1,10 +1,7 @@
 dependencies:
   idf: ">=5.3"
   lvgl/lvgl: "~9.6.0"
-  atanisoft/esp_lcd_ili9488: "^1.1.1"
-  espressif/esp_lcd_ili9341: "^2.0.2"
-  espressif/esp_lcd_touch_ft5x06: "^1.1.1"
-  espressif/esp_lcd_touch_gt911: "^1.2.1"
+  # The panel and touch drivers are components/board_io/idf_component.yml's (HW-64).
   # Both were ESP-IDF components until 6.0 moved them to the registry
   # (docs/en/migration-guides/release-6.x/6.0/protocols.rst). Same headers,
   # same API; only where they come from changed.
@@ -33,14 +30,6 @@ dependencies:
     version: "~3.0.7"
     rules:
       - if: "target in [esp32p4]"
-  # @req HW-10 - the Waveshare P4 7" panel's controller (its BSP pins ^2.0.2).
-  espressif/esp_lcd_ek79007:
-    version: "^2.0.2"
-    rules:
-      - if: "target in [esp32p4]"
-  # @req HW-32 - the ESP32-2424S012's round GC9A01 panel and its CST816 touch (both Apache-2.0).
-  espressif/esp_lcd_gc9a01: "^2.0.4"
-  espressif/esp_lcd_touch_cst816s: "^1.1.2"
   # @req HW-40 - the CrowPanel 2.4's resistive touch (atanisoft, MIT); SPI, on the panel's bus.
   atanisoft/esp_lcd_touch_xpt2046:
     version: "^1.0.6"

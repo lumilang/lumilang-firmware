@@ -1,5 +1,5 @@
 #pragma once
-/* Just what panel_i2c.c uses of ESP-IDF's i2c_master.h; test_panel_i2c.c supplies the functions. */
+/* Just what board_io_i2c.c uses of ESP-IDF's i2c_master.h; test_board_io_i2c.c supplies the functions. */
 #include "esp_err.h"
 
 typedef struct i2c_bus *i2c_master_bus_handle_t;

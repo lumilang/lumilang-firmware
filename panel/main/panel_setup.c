@@ -33,7 +33,7 @@
 #include "board_fp.h"
 #include "bfp_qr.h"
 #include "panel.h"
-#include "panel_st7701.h"
+#include "board_io_st7701.h"
 #include "setup_pins.h"
 #include "store_url.h"
 
@@ -304,6 +304,7 @@ static const setup_field_t FIELDS[] = {
     FLD("invert", F_BOOL, invert, 1),
     FLD("tsda", F_INT, touch_sda, 1), FLD("tscl", F_INT, touch_scl, 1), FLD("trst", F_INT, touch_rst, 1),   /* @req HW-32 */
     STR("tctrl", touch_controller),
+    FLD("tirq", F_INT, touch_int, 1), FLD("tadr", F_INT, touch_addr, 1),   /* @req HW-64: GT911 INT, address */
     FLD("tcs", F_INT, touch_cs, 1), FLD("tmiso", F_INT, touch_miso, 1),   /* @req HW-40: SPI touch */
     FLD("wmm", F_INT, width_mm, 1), FLD("hmm", F_INT, height_mm, 1),   /* @req HW-11 */
     FLD("dmm", F_INT, diagonal_mm, 1), FLD("shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
@@ -334,7 +335,7 @@ static void setup_defaults(panel_config_t *c)
     memset(c, 0, sizeof(*c));
     strlcpy(c->controller, "unknown", sizeof(c->controller));
     c->bus = PANEL_BUS_I80;
-    c->touch_sda = c->touch_scl = c->touch_rst = c->touch_cs = c->touch_miso = -1;
+    c->touch_sda = c->touch_scl = c->touch_rst = c->touch_int = c->touch_cs = c->touch_miso = -1;
     for (size_t i = 0; i < NFIELDS; i++) {
         if (FIELDS[i].kind == F_LIST) {
             for (int j = 0; j < FIELDS[i].n; j++) {
@@ -449,7 +450,7 @@ static bool rgb_refused(const panel_config_t *c)
              c->rgb.pclk_hz, c->sig[1], c->sig[2], c->sig[3]);
         return true;
     }
-    if (panel_st7701_wants(c->controller) &&
+    if (board_io_st7701_wants(c->controller) &&
         (c->init_spi[0] < 0 || c->init_spi[1] < 0 || c->init_spi[2] < 0)) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an ST7701 with no "
              "init bus\",\"note\":\"this controller scans nothing "
@@ -504,10 +505,11 @@ static int pins_of(const panel_config_t *c, int *out)
     out[n++] = c->touch_sda;
     out[n++] = c->touch_scl;
     out[n++] = c->touch_rst;
+    out[n++] = c->touch_int;
     return n;
 }
 
-#define PINS_MAX 30
+#define PINS_MAX 31
 
 /* The chip's own flash and PSRAM pins, on every path; over MQTT also a strap
  * the stored configuration (`was`, NULL: none) did not already drive.

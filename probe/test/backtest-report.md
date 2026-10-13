@@ -50,7 +50,7 @@ correction code):
   DE mode for pure TCONs - **a modelling choice**: no porch fault ever shows on
   a TCON truth;
 - ST7701/GC9503 scan only after their 3-wire init: the sim decodes the bit
-  stream `panel_st7701.c` clocks out and needs SLPOUT and DISPON on the
+  stream `board_io_st7701.c` clocks out and needs SLPOUT and DISPON on the
   truth's own init pins. `+retained` variants model a controller left
   initialised by the firmware that ran before;
 - SPI/i80: the controller takes its init only with sck/mosi/dc (spi) or
@@ -671,7 +671,7 @@ glass; each rests on the world model's assumptions above.
   dropped before the full trial (which would send the init) runs. Reproducer:
   `2 esp32_s3_rgb baseline` (not identified) against `baseline+retained`
   (corrected) - the only difference is an init left by a previous firmware.
-- **F5 - an ST7701 map can be brought up once per boot.** `panel_st7701_init`
+- **F5 - an ST7701 map can be brought up once per boot.** `board_io_st7701_init`
   leaves its three pins configured as outputs, which IDF 6.1 reserves (pins.c's
   own account), so the next `rgb_send_init` refuses "the init bus could not be
   driven": every correction rung, every `refine` move and the rescue fail.

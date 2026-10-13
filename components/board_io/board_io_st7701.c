@@ -7,14 +7,14 @@
 #include <string.h>
 #include <strings.h>
 
-#include "panel_st7701.h"
+#include "board_io_st7701.h"
 
 /* Guition ESP32-4848S040 (boards/esp32-4848s040c.yml). Arduino_GFX
  * st7701_type9_init_operations and esp32-smartdisplay's
  * st7701_vendor_specific_init_default carry this same sequence; the host test
  * holds a transcription of the first to compare. Starts with SWRESET because
  * the board has no reset line. */
-const st7701_op_t PANEL_ST7701_INIT[] = {
+const st7701_op_t BOARD_IO_ST7701_INIT[] = {
     {0x01, 0, {0}, 120},                                            /* SWRESET */
     {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x10}, 0},                   /* bank 0 */
     {0xC0, 2, {0x3B, 0x00}, 0},
@@ -57,9 +57,9 @@ const st7701_op_t PANEL_ST7701_INIT[] = {
     {0x11, 0, {0}, 120},                                            /* sleep out */
     {0x29, 0, {0}, 0},                                              /* display on */
 };
-const int PANEL_ST7701_INIT_N = (int) (sizeof(PANEL_ST7701_INIT) / sizeof(PANEL_ST7701_INIT[0]));
+const int BOARD_IO_ST7701_INIT_COUNT = (int) (sizeof(BOARD_IO_ST7701_INIT) / sizeof(BOARD_IO_ST7701_INIT[0]));
 
-bool panel_st7701_wants(const char *controller)
+bool board_io_st7701_wants(const char *controller)
 {
     return controller && strncasecmp(controller, "ST7701", 6) == 0;
 }
@@ -74,12 +74,12 @@ static void word9(const st7701_port_t *p, bool data, uint8_t v)
     }
 }
 
-void panel_st7701_send(const st7701_port_t *p)
+void board_io_st7701_send(const st7701_port_t *p)
 {
     p->pin(p->ctx, 0, 1);
     p->pin(p->ctx, 1, 0);
-    for (int i = 0; i < PANEL_ST7701_INIT_N; i++) {
-        const st7701_op_t *op = &PANEL_ST7701_INIT[i];
+    for (int i = 0; i < BOARD_IO_ST7701_INIT_COUNT; i++) {
+        const st7701_op_t *op = &BOARD_IO_ST7701_INIT[i];
         p->pin(p->ctx, 0, 0);
         word9(p, false, op->cmd);
         for (int k = 0; k < op->n; k++) {
@@ -112,7 +112,7 @@ static void esp_wait(void *ctx, int ms)
     vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
-esp_err_t panel_st7701_init(const int pins[3])
+esp_err_t board_io_st7701_init(const int pins[3])
 {
     uint64_t mask = 0;
     for (int i = 0; i < 3; i++) {
@@ -129,9 +129,9 @@ esp_err_t panel_st7701_init(const int pins[3])
         return err;
     }
     st7701_port_t port = {.pin = esp_pin, .wait_ms = esp_wait, .ctx = (void *) pins};
-    panel_st7701_send(&port);
+    board_io_st7701_send(&port);
     ESP_LOGI("st7701", "init sent: %d ops over cs %d sck %d sda %d",
-             PANEL_ST7701_INIT_N, pins[0], pins[1], pins[2]);
+             BOARD_IO_ST7701_INIT_COUNT, pins[0], pins[1], pins[2]);
     return ESP_OK;
 }
 #endif

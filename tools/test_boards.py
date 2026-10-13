@@ -597,6 +597,19 @@ def check_rgb_nvs():
           f"boardnvs: dis08070h should carry its rgb timing and DMA guards, got {nvs}")
 
 
+
+def check_touch_int_nvs():
+    """A GT911's INT and address reach NVS beside its reset pin, as panel_config.c reads them. @req HW-64"""
+    b = {"id": "t", "panel": {"interface": "spi", "controller": "ST7789", "width": 240, "height": 240,
+                              "pins": {"sck": 1, "mosi": 2, "cs": 3, "dc": 4}},
+         "touch": {"controller": "GT911", "addr": "0x14", "pins": {"sda": 5, "scl": 6, "int": 7, "rst": 8}}}
+    nvs = {k: v for k, _, v in boardnvs.rows(b)}
+    check((nvs["trst"], nvs["tirq"], nvs["tadr"]) == (8, 7, 0x14), f"boardnvs: GT911 rst/int/addr, got {nvs}")
+    b["touch"] = {"controller": "GT911", "pins": {"sda": 5, "scl": 6, "int": "none", "rst": "none"}}
+    nvs = {k: v for k, _, v in boardnvs.rows(b)}
+    check((nvs["trst"], nvs["tirq"], nvs["tadr"]) == (-1, -1, 0), f"boardnvs: no INT, no address, got {nvs}")
+
+
 def live_boards():
     for path in sorted((ROOT / "boards").glob("*.yml")):
         b = yaml.safe_load(path.read_text())
@@ -747,6 +760,7 @@ def check_board_buses(text, rows):
     check_i2c_boards()
     check_answer_keys(text, rows)
     check_rgb_nvs()
+    check_touch_int_nvs()
     check_color_modes()
     for b in live_boards():
         check_init_bus(b)

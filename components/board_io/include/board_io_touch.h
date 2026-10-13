@@ -1,0 +1,43 @@
+/* @req HW-64. Capacitive touch controllers on I2C, opened the same way by the panel and the probe. */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "board_io.h"
+#include "driver/i2c_master.h"
+#include "esp_err.h"
+#include "esp_lcd_touch.h"
+
+typedef struct {
+    /* The controller's frame, before the swap: esp_lcd_touch mirrors against these maxima, then swaps. */
+    int      x_max, y_max;
+    bool     swap_xy, mirror_x, mirror_y;
+    int      reset_gpio, interrupt_gpio;   /* -1 = none; a GT911's INT selects its address during reset */
+    uint16_t address;                      /* 0: the controller's default */
+    uint32_t clock_hz;                     /* 0: the controller's default */
+    int      timeout_ms;                   /* 0: the IO driver's default */
+    void    *driver_data;                  /* the driver's own config (a GT911's address); NULL: none */
+} board_io_touch_t;
+
+/* A touch driver's constructor, as every esp_lcd_touch component spells it. */
+typedef esp_err_t (*board_io_touch_create_t)(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
+                                             esp_lcd_touch_handle_t *touch);
+
+/* One driver, given its I2C framing and constructor, so a firmware links only the drivers it names; on failure
+ * nothing is left open. `io` may be NULL. */
+esp_err_t board_io_touch_attach(i2c_master_bus_handle_t bus, esp_lcd_panel_io_i2c_config_t io_config,
+                                board_io_touch_create_t create, const board_io_touch_t *config,
+                                esp_lcd_touch_handle_t *touch, esp_lcd_panel_io_handle_t *io);
+
+/* One controller by family (every family's driver is linked); on failure nothing is left open. `io` may be NULL. */
+esp_err_t board_io_touch_try(i2c_master_bus_handle_t bus, board_io_touch_kind_t kind, const board_io_touch_t *config,
+                             esp_lcd_touch_handle_t *touch, esp_lcd_panel_io_handle_t *io);
+
+/* board_io_touch_tries()'s chain: the named controller first at `config->address` (a name is evidence, the
+ * address is what answers), then the others, then a GT911 on its other address, where one with no INT can sit
+ * after a cold start. Only the first attempt resets. `gt911_hz` applies to every GT911 try. Each refusal is
+ * logged. The kind that answered, UNKNOWN when none did. */
+board_io_touch_kind_t board_io_touch_open_any(i2c_master_bus_handle_t bus, board_io_touch_kind_t named,
+                                              const board_io_touch_t *config, uint32_t gt911_hz,
+                                              esp_lcd_touch_handle_t *touch);

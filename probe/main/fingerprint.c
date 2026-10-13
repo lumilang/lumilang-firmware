@@ -10,6 +10,7 @@
 #include "driver/i2c_master.h"
 
 #include "bfp_esp.h"
+#include "board_io.h"
 #include "board_profiles.h"
 #include "probe.h"
 
@@ -87,47 +88,32 @@ static void collect_decay(bfp_record_t *r, bool full, bool down)
 /* An I2C device's ID register (§1.4), where a part we know answered. */
 static void read_id(int sda, int scl, uint8_t addr, char out[8])
 {
-    static const struct { uint8_t addr, reg[2], reg_n, n; bool text; } ID[] = {
-        {0x5D, {0x81, 0x40}, 2, 4, true},    /* GT911 product id "911" */
-        {0x14, {0x81, 0x40}, 2, 4, true},
-        {0x38, {0xA8}, 1, 1, false},         /* FT6x36 vendor id */
-        {0x15, {0xA7}, 1, 1, false},         /* CST816 chip id */
-    };
     out[0] = '\0';
-    for (size_t i = 0; i < sizeof(ID) / sizeof(ID[0]); i++) {
-        if (ID[i].addr != addr) {
-            continue;
-        }
-        i2c_master_bus_config_t bc = {.i2c_port = -1, .sda_io_num = sda, .scl_io_num = scl,
-                                      .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7,
-                                      .flags.enable_internal_pullup = true};
-        i2c_master_bus_handle_t bus;
-        if (i2c_new_master_bus(&bc, &bus) != ESP_OK) {
-            return;
-        }
-        i2c_device_config_t dc = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = addr,
-                                  .scl_speed_hz = 100000};
-        i2c_master_dev_handle_t dev;
-        uint8_t b[4] = {0};
-        if (i2c_master_bus_add_device(bus, &dc, &dev) == ESP_OK) {
-            if (i2c_master_transmit_receive(dev, ID[i].reg, ID[i].reg_n, b, ID[i].n, 100) == ESP_OK) {
-                if (ID[i].text) {
-                    int k = 0;
-                    for (; k < 4 && b[k] >= 0x20 && b[k] < 0x7f && b[k] != '"' && b[k] != '\\'; k++) {
-                        out[k] = (char) b[k];
-                    }
-                    out[k] = '\0';
-                } else {
-                    snprintf(out, 8, "%02x", b[0]);
-                }
-            }
-            i2c_master_bus_rm_device(dev);
-        }
-        i2c_del_master_bus(bus);
-        probe_release_one(scl);
-        probe_release_one(sda);
+    const board_io_chip_id_t *id = board_io_chip_id_for(addr);   /* @req HW-64 */
+    if (!id) {
         return;
     }
+    i2c_master_bus_config_t bc = {.i2c_port = -1, .sda_io_num = sda, .scl_io_num = scl,
+                                  .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7,
+                                  .flags.enable_internal_pullup = true};
+    i2c_master_bus_handle_t bus;
+    if (i2c_new_master_bus(&bc, &bus) != ESP_OK) {
+        return;
+    }
+    i2c_device_config_t dc = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = addr,
+                              .scl_speed_hz = 100000};
+    i2c_master_dev_handle_t dev;
+    uint8_t answer[4] = {0};
+    if (i2c_master_bus_add_device(bus, &dc, &dev) == ESP_OK) {
+        if (i2c_master_transmit_receive(dev, id->register_bytes, id->register_length, answer, id->length, 100)
+            == ESP_OK) {
+            board_io_chip_id_format(id, answer, out);
+        }
+        i2c_master_bus_rm_device(dev);
+    }
+    i2c_del_master_bus(bus);
+    probe_release_one(scl);
+    probe_release_one(sda);
 }
 
 typedef struct {

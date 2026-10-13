@@ -63,6 +63,7 @@ BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t s, BaseType_t *woken);
 
 /* ---- sdkconfig / soc ------------------------------------------------------ */
 #define SOC_LCD_RGB_SUPPORTED 1
+#define SOC_LCD_I80_SUPPORTED 1
 
 /* ---- chip, efuse, flash, mac, heap ---------------------------------------- */
 typedef enum {
@@ -262,11 +263,14 @@ typedef struct {
     int lcd_cmd_bits, lcd_param_bits;
     struct { unsigned dc_low_on_data : 1, disable_control_phase : 1; } flags;
     uint32_t scl_speed_hz;
+    int transaction_timeout_ms;
 } esp_lcd_panel_io_i2c_config_t;
 esp_err_t esp_lcd_new_panel_io_i2c(i2c_master_bus_handle_t bus,
                                    const esp_lcd_panel_io_i2c_config_t *c,
                                    esp_lcd_panel_io_handle_t *out);
 esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io);
+esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int command, const void *parameters, size_t size);
+esp_err_t esp_lcd_panel_io_rx_param(esp_lcd_panel_io_handle_t io, int command, void *parameters, size_t size);
 
 typedef struct {
     int reset_gpio_num;
@@ -335,7 +339,13 @@ typedef struct {
     int rst_gpio_num, int_gpio_num;
     struct { unsigned reset : 1, interrupt : 1; } levels;
     struct { unsigned swap_xy : 1, mirror_x : 1, mirror_y : 1; } flags;
+    void (*process_coordinates)(esp_lcd_touch_handle_t tp, uint16_t *x, uint16_t *y, uint16_t *strength,
+                                uint8_t *point_num, uint8_t max_point_num);
+    void *user_data, *driver_data;
 } esp_lcd_touch_config_t;
+/* esp_lcd_touch's handle keeps its config as `config`; board_io reads it there. */
+struct sim_touch { esp_lcd_touch_config_t config; bool pressed; int x, y; };
+typedef struct { uint8_t dev_addr; } esp_lcd_touch_io_gt911_config_t;
 typedef struct { uint16_t x, y, strength; uint8_t track_id; } esp_lcd_touch_point_data_t;
 #define ESP_LCD_TOUCH_IO_I2C_FT5x06_ADDRESS 0x38
 #define ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG() { .dev_addr = 0x38, \
@@ -344,6 +354,16 @@ typedef struct { uint16_t x, y, strength; uint8_t track_id; } esp_lcd_touch_poin
 esp_err_t esp_lcd_touch_new_i2c_ft5x06(esp_lcd_panel_io_handle_t io,
                                        const esp_lcd_touch_config_t *c,
                                        esp_lcd_touch_handle_t *out);
+/* board_io_touch.c names these; the probe opens only an FT5x06, so the sim refuses them. */
+#define ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_BACKUP 0x14
+#define ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG() { .dev_addr = 0x5D, .control_phase_bytes = 1, \
+    .lcd_cmd_bits = 16, .flags = { .disable_control_phase = 1 } }
+#define ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG() { .dev_addr = 0x15, .control_phase_bytes = 1, \
+    .lcd_cmd_bits = 8, .flags = { .disable_control_phase = 1 } }
+esp_err_t esp_lcd_touch_new_i2c_gt911(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
+                                      esp_lcd_touch_handle_t *out);
+esp_err_t esp_lcd_touch_new_i2c_cst816s(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
+                                        esp_lcd_touch_handle_t *out);
 esp_err_t esp_lcd_touch_del(esp_lcd_touch_handle_t t);
 esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t);
 esp_err_t esp_lcd_touch_get_data(esp_lcd_touch_handle_t t,

@@ -1,21 +1,5 @@
-# Every panel and touch driver for the boards in boards/*.yml, so one image can
-# try any of them. Constraints are loose deliberately: pinning from the
-# registry's unordered version listing produced a conflict only the solver
-# could see (same lesson as bsp/). Let it resolve; dependencies.lock records it.
+# The panel and touch drivers the probe tries come from components/board_io/idf_component.yml
+# (HW-64); ST7789 needs no entry anywhere, being part of ESP-IDF's own esp_lcd.
 dependencies:
   idf: ">=5.3"
-  espressif/esp_lcd_ili9341: "*"
-  atanisoft/esp_lcd_ili9488: "*"
-  # ST7796 (16 boards) and GC9A01 (15) are the next two controllers by corpus
-  # frequency after ST7789, and ST7789 needs no entry here at all - it is part
-  # of ESP-IDF's own esp_lcd component (components/esp_lcd/src/
-  # esp_lcd_panel_st7789.c), alongside NT35510 and SSD1306. That matters
-  # because ST7789 is the single largest gap: 58 of the 259 boards in the
-  # reference corpus, and until now every one of them was initialised as an
-  # ILI9488, which makes a "nothing appeared" answer say nothing at all.
-  espressif/esp_lcd_st7796: "*"
-  espressif/esp_lcd_gc9a01: "*"
-  espressif/esp_lcd_touch: "*"
-  espressif/esp_lcd_touch_gt911: "*"
-  espressif/esp_lcd_touch_ft5x06: "*"
   atanisoft/esp_lcd_touch_xpt2046: "*"

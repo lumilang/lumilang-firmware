@@ -28,6 +28,7 @@
 #include "sdkconfig.h"
 
 #include "bfp_esp.h"
+#include "board_io.h"
 #include "board_profiles.h"
 #include "logic.h"
 #include "probe.h"
@@ -85,19 +86,6 @@ void probe_report_efuse(void)
 #endif
 }
 
-/* Touch controllers used on cheap ESP32 panels, by I2C address. Finding one
- * pins down half the board in a single scan. */
-static const struct { uint8_t addr; const char *chip; } KNOWN_I2C[] = {
-    {0x38, "FT6236/FT5x06 (capacitive)"},
-    {0x5D, "GT911 (capacitive)"},
-    {0x14, "GT911 alt addr (capacitive)"},
-    {0x15, "CST816/CST820 (capacitive)"},
-    {0x1A, "CST226 (capacitive)"},
-    {0x40, "NS2009 (resistive controller)"},
-    {0x48, "TSC2007 (resistive controller)"},
-    {0x51, "PCF8563 (RTC)"},
-    {0x68, "DS3231/RTC"},
-};
 
 /* Pin pairs these boards commonly use for the touch I2C bus.
  *
@@ -332,8 +320,8 @@ int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max)
      * a single ACK - a real device answers every time it is asked. */
     struct { uint8_t addr; const char *chip; } hits[8];
     int found = 0, timeouts = 0;
-    for (size_t k = 0; k < sizeof(KNOWN_I2C) / sizeof(KNOWN_I2C[0]); k++) {
-        esp_err_t r = i2c_master_probe(bus, KNOWN_I2C[k].addr, 50);
+    for (int k = 0; k < BOARD_IO_KNOWN_I2C_COUNT; k++) {   /* @req HW-64 */
+        esp_err_t r = i2c_master_probe(bus, BOARD_IO_KNOWN_I2C[k].address, 50);
         if (r == ESP_ERR_TIMEOUT) {
             timeouts++;
             continue;
@@ -341,16 +329,16 @@ int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max)
         if (r != ESP_OK) {
             continue;                       /* NACK - nothing at this address */
         }
-        if (i2c_master_probe(bus, KNOWN_I2C[k].addr, 50) != ESP_OK) {
+        if (i2c_master_probe(bus, BOARD_IO_KNOWN_I2C[k].address, 50) != ESP_OK) {
             probe_emitf("{\"t\":\"note\",\"msg\":\"address answered once then "
                         "did not answer again - treating as a false ACK, not a "
                         "device\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\"}",
-                        sda, scl, KNOWN_I2C[k].addr);
+                        sda, scl, BOARD_IO_KNOWN_I2C[k].address);
             continue;
         }
         if (found < (int) (sizeof(hits) / sizeof(hits[0]))) {
-            hits[found].addr = KNOWN_I2C[k].addr;
-            hits[found].chip = KNOWN_I2C[k].chip;
+            hits[found].addr = BOARD_IO_KNOWN_I2C[k].address;
+            hits[found].chip = BOARD_IO_KNOWN_I2C[k].chip;
         }
         found++;
     }
@@ -377,7 +365,7 @@ int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max)
         probe_emitf("{\"t\":\"note\",\"msg\":\"%d of %d addresses answered - a bus "
                     "with that many devices does not exist, so the line is stuck "
                     "rather than populated. All discarded.\",\"sda\":%d,\"scl\":%d}",
-                    found, (int) (sizeof(KNOWN_I2C) / sizeof(KNOWN_I2C[0])), sda, scl);
+                    found, BOARD_IO_KNOWN_I2C_COUNT, sda, scl);
         i2c_del_master_bus(bus);
         return 0;
     }

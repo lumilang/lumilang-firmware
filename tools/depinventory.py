@@ -30,7 +30,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-TREES = ("panel", "lumilang/engine", "lumilang/include", "lumilang/ports", "plugin/caps", "plugin/plugins", "probe")
+TREES = ("panel", "lumilang/engine", "lumilang/include", "lumilang/ports", "plugin/caps", "plugin/plugins", "probe", "components")
 META, DOC, SBOM = "panel/dependencies.yml", "panel/DEPENDENCIES.md", "panel/sbom.cdx.json"
 BINARY = re.compile(r"\.(png|jpe?g|gif|bmp|ttf|otf|woff2?|bin|a|so|o|wasm|zip|gz|tgz|xz)$", re.I)
 SOURCE = re.compile(r"\.(c|h|inc|S|cc|cpp)$")

@@ -1,0 +1,154 @@
+/* @req HW-64. Controller names to driver families, and the I2C parts a display board carries. Portable C. */
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+#include "board_io.h"
+
+/* Case-insensitive substring search; strcasestr is a GNU extension the host's libc may lack. */
+static bool contains(const char *text, const char *part)
+{
+    size_t length = strlen(part);
+    for (; *text; text++) {
+        if (strncasecmp(text, part, length) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static const struct {
+    const char          *number;
+    board_io_panel_kind_t kind;
+} PANEL_NUMBERS[] = {
+    /* First match wins: "ST7789 / ILI9341" (a board that auto-detects) names ST7789. */
+    {"7789", BOARD_IO_PANEL_ST7789},   {"7796", BOARD_IO_PANEL_ST7796},
+    {"9A01", BOARD_IO_PANEL_GC9A01},   {"9341", BOARD_IO_PANEL_ILI9341},
+    {"9342", BOARD_IO_PANEL_ILI9341},  {"9488", BOARD_IO_PANEL_ILI9488},
+    {"7701", BOARD_IO_PANEL_ST7701},   {"79007", BOARD_IO_PANEL_EK79007},
+    {"1683", BOARD_IO_PANEL_SSD1683},  {"8179", BOARD_IO_PANEL_UC8179},
+};
+
+static const char *const PANEL_NAMES[BOARD_IO_PANEL_KIND_COUNT] = {
+    "unknown", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7701", "ek79007", "ssd1683", "uc8179",
+};
+
+board_io_panel_kind_t board_io_panel_kind(const char *controller)
+{
+    if (!controller) {
+        return BOARD_IO_PANEL_UNKNOWN;
+    }
+    for (size_t entry = 0; entry < sizeof PANEL_NUMBERS / sizeof PANEL_NUMBERS[0]; entry++) {
+        if (contains(controller, PANEL_NUMBERS[entry].number)) {
+            return PANEL_NUMBERS[entry].kind;
+        }
+    }
+    return BOARD_IO_PANEL_UNKNOWN;
+}
+
+const char *board_io_panel_name(board_io_panel_kind_t kind)
+{
+    return kind > 0 && kind < BOARD_IO_PANEL_KIND_COUNT ? PANEL_NAMES[kind] : PANEL_NAMES[0];
+}
+
+static const char *const TOUCH_NAMES[BOARD_IO_TOUCH_KIND_COUNT] = {"unknown", "FT5x06", "GT911", "CST816", "XPT2046"};
+
+board_io_touch_kind_t board_io_touch_kind(const char *controller)
+{
+    if (!controller) {
+        return BOARD_IO_TOUCH_UNKNOWN;
+    }
+    if (contains(controller, "gt911")) {
+        return BOARD_IO_TOUCH_GT911;
+    }
+    if (contains(controller, "cst816")) {
+        return BOARD_IO_TOUCH_CST816;
+    }
+    if (contains(controller, "xpt2046")) {
+        return BOARD_IO_TOUCH_XPT2046;
+    }
+    if (contains(controller, "ft5") || contains(controller, "ft6") || contains(controller, "ft3")) {
+        return BOARD_IO_TOUCH_FT5X06;
+    }
+    return BOARD_IO_TOUCH_UNKNOWN;
+}
+
+const char *board_io_touch_name(board_io_touch_kind_t kind)
+{
+    return kind > 0 && kind < BOARD_IO_TOUCH_KIND_COUNT ? TOUCH_NAMES[kind] : TOUCH_NAMES[0];
+}
+
+void board_io_touch_tries(board_io_touch_kind_t named, uint16_t address, board_io_touch_try_t out[BOARD_IO_TOUCH_TRIES])
+{
+    board_io_touch_kind_t want = named == BOARD_IO_TOUCH_GT911 || named == BOARD_IO_TOUCH_CST816 ? named
+                                                                                                 : BOARD_IO_TOUCH_FT5X06;
+    uint16_t gt911 = want == BOARD_IO_TOUCH_GT911 && address == BOARD_IO_GT911_ADDRESS_BACKUP
+                         ? BOARD_IO_GT911_ADDRESS_BACKUP : BOARD_IO_GT911_ADDRESS;
+    out[0] = (board_io_touch_try_t) {want, want == BOARD_IO_TOUCH_GT911 ? gt911 : address, true};
+    out[1] = (board_io_touch_try_t) {want == BOARD_IO_TOUCH_FT5X06 ? BOARD_IO_TOUCH_GT911 : BOARD_IO_TOUCH_FT5X06,
+                                     want == BOARD_IO_TOUCH_FT5X06 ? gt911 : 0, false};
+    out[2] = (board_io_touch_try_t) {want == BOARD_IO_TOUCH_CST816 ? BOARD_IO_TOUCH_GT911 : BOARD_IO_TOUCH_CST816,
+                                     want == BOARD_IO_TOUCH_CST816 ? gt911 : 0, false};
+    out[3] = (board_io_touch_try_t) {BOARD_IO_TOUCH_GT911,
+                                     gt911 == BOARD_IO_GT911_ADDRESS ? BOARD_IO_GT911_ADDRESS_BACKUP : BOARD_IO_GT911_ADDRESS,
+                                     false};
+}
+
+board_io_range_t board_io_gt911_range(const uint8_t stored[4], int x_max, int y_max, int *range_x, int *range_y)
+{
+    *range_x = stored[0] | stored[1] << 8;
+    *range_y = stored[2] | stored[3] << 8;
+    if (*range_x <= 0 || *range_y <= 0 || *range_x > 4096 || *range_y > 4096) {
+        return BOARD_IO_RANGE_UNUSABLE;
+    }
+    return *range_x == x_max && *range_y == y_max ? BOARD_IO_RANGE_SAME : BOARD_IO_RANGE_SCALE;
+}
+
+/* Touch controllers used on cheap ESP32 panels, by I2C address. Finding one
+ * pins down half the board in a single scan. */
+const board_io_known_i2c_t BOARD_IO_KNOWN_I2C[] = {
+    {0x38, "FT6236/FT5x06 (capacitive)"},
+    {0x5D, "GT911 (capacitive)"},
+    {0x14, "GT911 alt addr (capacitive)"},
+    {0x15, "CST816/CST820 (capacitive)"},
+    {0x1A, "CST226 (capacitive)"},
+    {0x40, "NS2009 (resistive controller)"},
+    {0x48, "TSC2007 (resistive controller)"},
+    {0x51, "PCF8563 (RTC)"},
+    {0x68, "DS3231/RTC"},
+};
+const int BOARD_IO_KNOWN_I2C_COUNT = (int) (sizeof BOARD_IO_KNOWN_I2C / sizeof BOARD_IO_KNOWN_I2C[0]);
+
+static const board_io_chip_id_t CHIP_IDS[] = {
+    {0x5D, {0x81, 0x40}, 2, 4, true},    /* GT911 product id "911" */
+    {0x14, {0x81, 0x40}, 2, 4, true},
+    {0x38, {0xA8}, 1, 1, false},         /* FT6x36 vendor id */
+    {0x15, {0xA7}, 1, 1, false},         /* CST816 chip id */
+};
+
+const board_io_chip_id_t *board_io_chip_id_for(uint8_t address)
+{
+    for (size_t entry = 0; entry < sizeof CHIP_IDS / sizeof CHIP_IDS[0]; entry++) {
+        if (CHIP_IDS[entry].address == address) {
+            return &CHIP_IDS[entry];
+        }
+    }
+    return NULL;
+}
+
+void board_io_chip_id_format(const board_io_chip_id_t *id, const uint8_t *answer, char out[8])
+{
+    if (!id->text) {
+        snprintf(out, 8, "%02x", answer[0]);
+        return;
+    }
+    int length = 0;
+    /* '"' and '\\' would break the JSON record the id lands in. */
+    for (; length < id->length && length < 7 && answer[length] >= 0x20 && answer[length] < 0x7f
+           && answer[length] != '"' && answer[length] != '\\';
+         length++) {
+        out[length] = (char) answer[length];
+    }
+    out[length] = '\0';
+}

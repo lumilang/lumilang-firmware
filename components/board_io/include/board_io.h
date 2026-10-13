@@ -1,0 +1,109 @@
+/* @req HW-64. Which driver a board's controller names, for the panel and the probe alike.
+ * Portable C: no ESP-IDF here, so a host test runs it over every board file. */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* A display controller family. Matched on the part number, because the corpus spells one
+ * part a dozen ways ("ST7789", "st7789v3", "ILI9342C"): the number is the part, the suffix the lot. */
+typedef enum {
+    BOARD_IO_PANEL_UNKNOWN = 0,
+    BOARD_IO_PANEL_ILI9341,    /* ILI9342 too: the same command set (esp-bsp drives the S3-BOX's with it) */
+    BOARD_IO_PANEL_ILI9488,
+    BOARD_IO_PANEL_ST7789,
+    BOARD_IO_PANEL_ST7796,
+    BOARD_IO_PANEL_GC9A01,
+    BOARD_IO_PANEL_ST7701,     /* RGB, initialised over its own 3-wire bus */
+    BOARD_IO_PANEL_EK79007,    /* MIPI-DSI */
+    BOARD_IO_PANEL_SSD1683,    /* e-paper */
+    BOARD_IO_PANEL_UC8179,     /* e-paper */
+    BOARD_IO_PANEL_KIND_COUNT
+} board_io_panel_kind_t;
+
+/* The family `controller` names, or UNKNOWN for NULL, "" and a part not listed. */
+board_io_panel_kind_t board_io_panel_kind(const char *controller);
+/* Lower-case family name ("st7789"), "unknown" for UNKNOWN. */
+const char *board_io_panel_name(board_io_panel_kind_t kind);
+
+/* A touch controller family. FT5x06 covers FT6x36, FT3267 and FT3168. */
+typedef enum {
+    BOARD_IO_TOUCH_UNKNOWN = 0,
+    BOARD_IO_TOUCH_FT5X06,
+    BOARD_IO_TOUCH_GT911,
+    BOARD_IO_TOUCH_CST816,
+    BOARD_IO_TOUCH_XPT2046,
+    BOARD_IO_TOUCH_KIND_COUNT
+} board_io_touch_kind_t;
+
+board_io_touch_kind_t board_io_touch_kind(const char *controller);
+/* "GT911", "FT5x06", ...; "unknown" for UNKNOWN. */
+const char *board_io_touch_name(board_io_touch_kind_t kind);
+
+#define BOARD_IO_GT911_ADDRESS        0x5D   /* INT low while reset rises (Goodix GT911 datasheet) */
+#define BOARD_IO_GT911_ADDRESS_BACKUP 0x14   /* INT high while reset rises */
+
+/* @req HW-64. One attempt of the touch fallback chain: a family, its address (0 = the driver's
+ * default) and whether this attempt may drive the reset line. */
+typedef struct {
+    board_io_touch_kind_t kind;
+    uint16_t              address;
+    bool                  reset;
+} board_io_touch_try_t;
+
+#define BOARD_IO_TOUCH_TRIES 4
+
+/* The chain board_io_touch_open_any() walks: the named family first (`address` applies to it; for a
+ * GT911 only 0x5D or 0x14 count), then the other families, then a GT911 on whichever of 0x5D/0x14 was
+ * not tried. Only the first attempt resets: a GT911 latches its address when reset rises, so a second
+ * pulse with INT floating could move it between two attempts. Fills BOARD_IO_TOUCH_TRIES entries. */
+void board_io_touch_tries(board_io_touch_kind_t named, uint16_t address, board_io_touch_try_t out[BOARD_IO_TOUCH_TRIES]);
+
+/* @req HW-64. A GT911 reports in the output range stored in its own configuration (Goodix GT911
+ * programming guide, registers 0x8048-0x804B: X max low/high, Y max low/high), not in the glass's
+ * pixels. Given those four bytes and the frame the panel expects: SAME, SCALE (a usable range that
+ * differs; taps are scaled into the frame) or UNUSABLE (0 or beyond 4096: nothing to scale from). */
+typedef enum { BOARD_IO_RANGE_SAME, BOARD_IO_RANGE_SCALE, BOARD_IO_RANGE_UNUSABLE } board_io_range_t;
+board_io_range_t board_io_gt911_range(const uint8_t stored[4], int x_max, int y_max, int *range_x, int *range_y);
+
+/* `value` in 0..from mapped onto 0..to, rounded, clamped to `to`. */
+static inline uint16_t board_io_touch_scale(uint16_t value, int from, int to)
+{
+    long scaled = ((long) value * to + from / 2) / (from > 0 ? from : 1);
+    return (uint16_t) (scaled > to ? to : scaled);
+}
+
+/* An I2C address a display board's parts commonly answer at, and what usually sits there. */
+typedef struct {
+    uint8_t     address;
+    const char *chip;
+} board_io_known_i2c_t;
+
+extern const board_io_known_i2c_t BOARD_IO_KNOWN_I2C[];
+extern const int BOARD_IO_KNOWN_I2C_COUNT;
+
+/* Where a part at `address` keeps its identity: `register_bytes` sent, `length` bytes read back.
+ * `text` ids are ASCII ("911"), the rest one byte printed as hex. */
+typedef struct {
+    uint8_t address;
+    uint8_t register_bytes[2], register_length;
+    uint8_t length;
+    bool    text;
+} board_io_chip_id_t;
+
+/* The id read for a part at `address`, or NULL when none is known. */
+const board_io_chip_id_t *board_io_chip_id_for(uint8_t address);
+/* `answer` (id->length bytes) as the fingerprint records it: printable ASCII for a text id, else "%02x". */
+void board_io_chip_id_format(const board_io_chip_id_t *id, const uint8_t *answer, char out[8]);
+
+/* @req HW-31. Bounce-buffer lines the RGB driver can be given: at most 16, a divisor
+ * of the height (esp_lcd needs whole buffers per frame), and two of them leave
+ * 32 KB of internal DMA RAM free. 0 = none. */
+static inline int board_io_rgb_bounce_lines(int want, int width, int height, unsigned long free_internal)
+{
+    int lines = want > 16 ? 16 : want;
+    while (lines > 0 && (height % lines || 2UL * (unsigned long) width * lines * 2 + 32768UL > free_internal)) {
+        lines--;
+    }
+    return lines < 0 ? 0 : lines;
+}

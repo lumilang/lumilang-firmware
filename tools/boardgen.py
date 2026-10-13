@@ -264,7 +264,7 @@ def hold_header(docs):
     return "\n".join(L)
 
 
-# SOC_HP_I2C_NUM (else SOC_I2C_NUM) per chip, ESP-IDF soc_caps.h: the buses the panel's layer (panel_i2c.c) can open at once. @req HW-48
+# SOC_HP_I2C_NUM (else SOC_I2C_NUM) per chip, ESP-IDF soc_caps.h: the buses board_io's layer (board_io_i2c.c) can open at once. @req HW-48
 I2C_PORTS = {"ESP32": 2, "ESP32-S2": 2, "ESP32-S3": 2, "ESP32-C3": 1, "ESP32-C6": 1, "ESP32-P4": 2}
 
 

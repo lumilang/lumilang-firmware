@@ -42,8 +42,9 @@ CC = ["cc", "-Wall", "-Wextra", "-Werror", f"-I{FPH}/stubs", f"-I{ROOT}/plugin/h
 def build(tmp):
     common = [FPH / "host_common.c", COMP / "bfp_core.c"]
     exes = {"probe": Path(tmp) / "probe_host", "panel": Path(tmp) / "panel_host"}
-    subprocess.run([*CC, f"-I{ROOT}/probe/main", "-o", exes["probe"], FPH / "probe_host.c",
-                    ROOT / "probe/main/fingerprint.c", *common], check=True)
+    subprocess.run([*CC, f"-I{ROOT}/probe/main", f"-I{ROOT}/components/board_io/include", "-o", exes["probe"],
+                    FPH / "probe_host.c", ROOT / "probe/main/fingerprint.c",
+                    ROOT / "components/board_io/board_io_select.c", *common], check=True)
     subprocess.run([*CC, f"-I{ROOT}/panel/main", "-DESP_PLATFORM", "-o", exes["panel"], FPH / "panel_host.c",
                     ROOT / "panel/main/panel_fp.c", *common], check=True)
     return exes

@@ -49,7 +49,7 @@ glass; each rests on the world model's assumptions above.
   dropped before the full trial (which would send the init) runs. Reproducer:
   `2 esp32_s3_rgb baseline` (not identified) against `baseline+retained`
   (corrected) - the only difference is an init left by a previous firmware.
-- **F5 - an ST7701 map can be brought up once per boot.** `panel_st7701_init`
+- **F5 - an ST7701 map can be brought up once per boot.** `board_io_st7701_init`
   leaves its three pins configured as outputs, which IDF 6.1 reserves (pins.c's
   own account), so the next `rgb_send_init` refuses "the init bus could not be
   driven": every correction rung, every `refine` move and the rescue fail.

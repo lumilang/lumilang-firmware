@@ -1,0 +1,127 @@
+/* @req HW-64. The display buses and controller drivers the panel and the probe both bring up. */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "board_io.h"
+#include "esp_err.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "soc/soc_caps.h"
+
+/* ---- SPI: SPI2_HOST, mode 0, 8-bit commands and parameters ---- */
+
+typedef struct {
+    int    sclk, mosi, miso;      /* -1 = not wired */
+    size_t max_transfer;
+} board_io_spi_bus_t;
+
+typedef struct {
+    int cs, dc;
+    int pclk_hz, queue_depth;
+    esp_lcd_panel_io_color_trans_done_cb_t on_done;   /* NULL: register later, or never */
+} board_io_spi_io_t;
+
+esp_err_t board_io_spi_bus_open(const board_io_spi_bus_t *bus);
+void      board_io_spi_bus_close(void);
+esp_err_t board_io_spi_io_open(const board_io_spi_io_t *config, esp_lcd_panel_io_handle_t *io);
+
+/* ---- i80 (8080 parallel) ---- */
+
+#if SOC_LCD_I80_SUPPORTED
+typedef struct {
+    int        wr, dc;
+    const int *data;              /* data_width pins, D0 first */
+    int        data_width;
+    size_t     max_transfer;
+} board_io_i80_bus_t;
+
+typedef struct {
+    int  cs;
+    int  pclk_hz, queue_depth;
+    bool dc_data_low;             /* D/C low marks data, high a command: the inverted wiring */
+    bool pclk_neg, swap_bytes;
+    esp_lcd_panel_io_color_trans_done_cb_t on_done;
+} board_io_i80_io_t;
+
+esp_err_t board_io_i80_bus_open(const board_io_i80_bus_t *config, esp_lcd_i80_bus_handle_t *bus);
+esp_err_t board_io_i80_io_open(esp_lcd_i80_bus_handle_t bus, const board_io_i80_io_t *config,
+                               esp_lcd_panel_io_handle_t *io);
+#endif
+
+/* ---- a controller driver on an SPI or i80 panel IO ---- */
+
+typedef struct {
+    esp_lcd_panel_io_handle_t io;
+    int    reset_gpio;            /* -1 = none */
+    bool   bgr;
+    size_t buffer_pixels;         /* ILI9488's RGB666 staging buffer; 0 lets the driver choose */
+} board_io_panel_args_t;
+
+typedef esp_err_t (*board_io_panel_create_t)(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+
+/* One driver an image carries. An image lists only the ones it links, so a driver it never
+ * names costs it no flash. */
+typedef struct {
+    board_io_panel_kind_t   kind;
+    board_io_panel_create_t create;
+} board_io_panel_driver_t;
+
+/* `kind`'s entry in `drivers`, or NULL when this image carries no driver for it. */
+const board_io_panel_driver_t *board_io_panel_driver(const board_io_panel_driver_t *drivers, int count,
+                                                     board_io_panel_kind_t kind);
+
+esp_err_t board_io_create_ili9341(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+esp_err_t board_io_create_ili9488(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+/* The ILI9488's IPS init table: a white screen on that glass is the documented symptom of the other (LovyanGFX #863). */
+esp_err_t board_io_create_ili9488_ips(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+esp_err_t board_io_create_st7789(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+esp_err_t board_io_create_st7796(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+esp_err_t board_io_create_gc9a01(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+
+/* The six sync figures RGB and DPI timings name alike, in pixel clocks and lines. */
+typedef struct {
+    int hsync_pulse, hsync_back, hsync_front;
+    int vsync_pulse, vsync_back, vsync_front;
+} board_io_sync_t;
+
+/* ---- RGB: the host restates every frame; an ST7701 gets its 3-wire init first ---- */
+
+#if SOC_LCD_RGB_SUPPORTED
+typedef struct {
+    const char *controller;       /* as the board names it */
+    int  width, height;
+    int  pclk_hz;
+    board_io_sync_t sync;
+    bool hsync_idle_low, vsync_idle_low, de_idle_high, pclk_neg;
+    int  de, vsync, hsync, pclk;
+    const int *data;              /* 16 pins */
+    const int *init_spi;          /* cs, sck, sda of the controller's init bus */
+    int  bounce_lines;            /* already bounded by board_io_rgb_bounce_lines() */
+    bool restart_vsync;           /* restart the GDMA every VSYNC (HW-31) */
+} board_io_rgb_t;
+
+/* Two PSRAM framebuffers, reset and init done. ESP_ERR_NO_MEM, said, when PSRAM cannot hold them. */
+esp_err_t board_io_rgb_open(const board_io_rgb_t *config, esp_lcd_panel_handle_t *panel);
+#endif
+
+/* ---- MIPI-DSI (ESP32-P4) ---- */
+
+#if SOC_MIPI_DSI_SUPPORTED
+typedef struct {
+    const char *controller;       /* as the board names it */
+    const char *board;            /* board id: picks a measured init override */
+    int  width, height;
+    int  lanes, lane_mbps;
+    int  ldo_channel, ldo_millivolts;   /* the PHY's on-chip LDO; channel 0 = none */
+    int  pclk_hz;
+    board_io_sync_t sync;
+    int  reset_gpio;
+    bool bgr;
+} board_io_dsi_t;
+
+/* LDO, DSI bus, DBI channel, the controller's init and two cleared DPI framebuffers.
+ * ESP_ERR_NOT_SUPPORTED, said, for a controller with no DSI driver here. */
+esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel);
+#endif

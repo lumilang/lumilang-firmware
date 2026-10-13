@@ -699,7 +699,6 @@ esp_err_t esp_lcd_panel_disp_on_off(esp_lcd_panel_handle_t p, bool on)
 { (void) p; g_lcd.disp_on = on; world_lcd_changed(); return ESP_OK; }
 
 /* ---- touch: taps land where the operator puts a finger ------------------- */
-struct sim_touch { esp_lcd_touch_config_t cfg; bool pressed; int x, y; };
 
 esp_err_t esp_lcd_touch_new_i2c_ft5x06(esp_lcd_panel_io_handle_t io,
                                        const esp_lcd_touch_config_t *c,
@@ -707,9 +706,35 @@ esp_err_t esp_lcd_touch_new_i2c_ft5x06(esp_lcd_panel_io_handle_t io,
 {
     (void) io;
     struct sim_touch *t = calloc(1, sizeof(*t));
-    t->cfg = *c;
+    t->config = *c;
     *out = t;
     return ESP_OK;
+}
+
+esp_err_t esp_lcd_touch_new_i2c_gt911(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
+                                      esp_lcd_touch_handle_t *out)
+{
+    (void) io; (void) c; (void) out;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t esp_lcd_touch_new_i2c_cst816s(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
+                                        esp_lcd_touch_handle_t *out)
+{
+    (void) io; (void) c; (void) out;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int command, const void *parameters, size_t size)
+{
+    (void) io; (void) command; (void) parameters; (void) size;
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_io_rx_param(esp_lcd_panel_io_handle_t io, int command, void *parameters, size_t size)
+{
+    (void) io; (void) command; (void) parameters; (void) size;
+    return ESP_FAIL;   /* the sim opens no GT911, whose range is the only thing read back */
 }
 
 esp_err_t esp_lcd_touch_del(esp_lcd_touch_handle_t t) { free(t); return ESP_OK; }
@@ -719,11 +744,11 @@ esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t)
     int x, y;
     t->pressed = world_tap(&x, &y);
     if (t->pressed) {
-        /* What the driver reports: raw controller coordinates with the
-         * configured transform applied, as esp_lcd_touch does. */
-        if (t->cfg.flags.swap_xy) { int s = x; x = y; y = s; }
-        if (t->cfg.flags.mirror_x) { x = t->cfg.x_max - x; }
-        if (t->cfg.flags.mirror_y) { y = t->cfg.y_max - y; }
+        /* What the driver reports: raw controller coordinates with the configured
+         * transform applied in esp_lcd_touch's order - mirror against the maxima, then swap. */
+        if (t->config.flags.mirror_x) { x = t->config.x_max - x; }
+        if (t->config.flags.mirror_y) { y = t->config.y_max - y; }
+        if (t->config.flags.swap_xy) { int s = x; x = y; y = s; }
         t->x = x;
         t->y = y;
     }

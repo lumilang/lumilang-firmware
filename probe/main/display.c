@@ -24,20 +24,13 @@
 /* esp_gpio_is_reserved(): no public wrapper exists, and this header is in
  * esp_hw_support's public include directory - see rgb_panel_up(). */
 #include "esp_private/esp_gpio_reserve.h"
-#include "driver/spi_master.h"
-#include "esp_lcd_gc9a01.h"
-#include "esp_lcd_ili9341.h"
-#include "esp_lcd_ili9488.h"
 #include "esp_lcd_panel_io.h"
-#include "esp_lcd_panel_st7789.h"
 #include "soc/soc_caps.h"
 #if SOC_LCD_RGB_SUPPORTED
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_rgb.h"
 #endif
-#include "esp_lcd_st7796.h"
 #include "esp_lcd_panel_ops.h"
-#include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_touch_ft5x06.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -46,7 +39,9 @@
 #include "board_profiles.h"
 #include "logic.h"
 #include "probe.h"
-#include "../../panel/main/panel_st7701.h"
+#include "board_io_display.h"
+#include "board_io_st7701.h"
+#include "board_io_touch.h"
 
 #define STRIP_ROWS 20
 
@@ -403,20 +398,17 @@ static const char *drv_name(drv_t d)
     }
 }
 
-/* Matched on the number rather than the whole string, because the corpus
- * spells the same part a dozen ways - "ST7789", "ST7789V", "st7789v3",
- * "ILI9341V", "ILI9342C". The number is the part; the suffix is the lot. */
+/* The family board_io_panel_kind() reads off the part number (HW-64), on the
+ * drivers the rescue ladder can name. */
 static drv_t drv_for_controller(const char *c, probe_bus_t bus)
 {
-    if (c) {
-        if (strstr(c, "7789")) return DRV_ST7789;
-        if (strstr(c, "7796")) return DRV_ST7796;
-        if (strstr(c, "9A01") || strstr(c, "9a01")) return DRV_GC9A01;
-        /* ILI9342 is an ILI9341 with a different resolution and the same
-         * command set - esp-bsp drives the S3-BOX's 9342 with the 9341
-         * driver, so this is not a guess. */
-        if (strstr(c, "9341") || strstr(c, "9342")) return DRV_ILI9341;
-        if (strstr(c, "9488")) return DRV_ILI9488;
+    switch (board_io_panel_kind(c)) {
+        case BOARD_IO_PANEL_ST7789:  return DRV_ST7789;
+        case BOARD_IO_PANEL_ST7796:  return DRV_ST7796;
+        case BOARD_IO_PANEL_GC9A01:  return DRV_GC9A01;
+        case BOARD_IO_PANEL_ILI9341: return DRV_ILI9341;
+        case BOARD_IO_PANEL_ILI9488: return DRV_ILI9488;
+        default:                     break;
     }
     /* Nothing named. The default has to be *some* controller, so pick the one
      * the corpus makes most likely for that bus rather than the one this
@@ -426,8 +418,7 @@ static drv_t drv_for_controller(const char *c, probe_bus_t bus)
     return (bus == BUS_SPI) ? DRV_ST7789 : DRV_ILI9488;
 }
 
-static esp_err_t new_panel_for(const char *controller, probe_bus_t bus,
-                               const esp_lcd_panel_dev_config_t *cfg,
+static esp_err_t new_panel_for(const char *controller, probe_bus_t bus, int reset_gpio,
                                esp_lcd_panel_handle_t *out)
 {
     drv_t d = (drv_t) s_driver_override;
@@ -441,18 +432,14 @@ static esp_err_t new_panel_for(const char *controller, probe_bus_t bus,
     probe_emitf("{\"t\":\"driver\",\"controller\":\"%s\",\"using\":\"%s\","
                 "\"why\":\"%s\"}",
                 controller ? controller : "unknown", drv_name(d), why);
+    board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr};
     switch (d) {
-        case DRV_ILI9341:     return esp_lcd_new_panel_ili9341(s_io, cfg, out);
-        case DRV_ST7789:      return esp_lcd_new_panel_st7789(s_io, cfg, out);
-        case DRV_ST7796:      return esp_lcd_new_panel_st7796(s_io, cfg, out);
-        case DRV_GC9A01:      return esp_lcd_new_panel_gc9a01(s_io, cfg, out);
-        case DRV_ILI9488_IPS:
-            /* The IPS variant has a different init table, and a white screen
-             * resolved by switching to it is a documented case on this exact
-             * controller (LovyanGFX #863). Same panel, same pins, different
-             * gamma and inversion setup. */
-            return esp_lcd_new_panel_ili9488_ips(s_io, cfg, 0, out);
-        default:              return esp_lcd_new_panel_ili9488(s_io, cfg, 0, out);
+        case DRV_ILI9341:     return board_io_create_ili9341(&args, out);
+        case DRV_ST7789:      return board_io_create_st7789(&args, out);
+        case DRV_ST7796:      return board_io_create_st7796(&args, out);
+        case DRV_GC9A01:      return board_io_create_gc9a01(&args, out);
+        case DRV_ILI9488_IPS: return board_io_create_ili9488_ips(&args, out);
+        default:              return board_io_create_ili9488(&args, out);
     }
 }
 
@@ -481,7 +468,7 @@ void probe_panel_down(void)
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
     if (s_io)    { esp_lcd_panel_io_del(s_io);  s_io = NULL; }
     if (s_i80)   { esp_lcd_del_i80_bus(s_i80);  s_i80 = NULL; }
-    if (s_spi_bus_up) { spi_bus_free(SPI2_HOST); s_spi_bus_up = false; }
+    if (s_spi_bus_up) { board_io_spi_bus_close(); s_spi_bus_up = false; }
     s_up = NULL;
 }
 
@@ -557,7 +544,7 @@ static bool rgb_send_init(const probe_board_t *b)
     }
     int ip[3] = {s_init_spi[0], s_init_spi[1], s_init_spi[2]};
     uint64_t m = (1ULL << ip[0]) | (1ULL << ip[1]) | (1ULL << ip[2]);
-    if (esp_gpio_is_reserved(m) || panel_st7701_init(ip) != ESP_OK) {
+    if (esp_gpio_is_reserved(m) || board_io_st7701_init(ip) != ESP_OK) {
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb\","
                     "\"msg\":\"the %s init bus (cs %d, sck %d, sda %d) "
                     "could not be driven, so this map is not tried\"}",
@@ -568,7 +555,7 @@ static bool rgb_send_init(const probe_board_t *b)
     s_init_owned |= m;
     probe_emitf("{\"t\":\"init\",\"id\":\"%s\",\"controller\":\"%s\","
                 "\"cs\":%d,\"sck\":%d,\"sda\":%d,\"ops\":%d}",
-                b->id, b->controller, ip[0], ip[1], ip[2], PANEL_ST7701_INIT_N);
+                b->id, b->controller, ip[0], ip[1], ip[2], BOARD_IO_ST7701_INIT_COUNT);
     return true;
 }
 
@@ -836,6 +823,25 @@ static bool bring_up_refused(const probe_board_t *b)
     return false;
 }
 
+/* The controller's driver on s_io, reset, initialised, oriented and lit. The swap goes in
+ * before any pixel: addressing a portrait-native window as landscape puts every column past
+ * its end, which looks like a dead data bus and is not one. False, said, with the bus down. */
+static bool driver_up(const probe_board_t *b, int reset_gpio)
+{
+    if (new_panel_for(b->controller, b->bus, reset_gpio, &s_panel) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
+        probe_panel_down();
+        return false;
+    }
+    esp_lcd_panel_reset(s_panel);
+    esp_lcd_panel_init(s_panel);
+    esp_lcd_panel_swap_xy(s_panel, b->swap_xy);
+    esp_lcd_panel_mirror(s_panel, b->mirror_x, b->mirror_y);
+    esp_lcd_panel_disp_on_off(s_panel, true);
+    panel_now_up(b);
+    return true;
+}
+
 bool probe_panel_up(const probe_board_t *b)
 {
     probe_panel_down();
@@ -856,55 +862,35 @@ bool probe_panel_up(const probe_board_t *b)
 
     if (b->bus == BUS_SPI) {
         /* sig is sck, mosi, miso, cs, dc, rst, backlight */
-        spi_bus_config_t sp = {
-            .sclk_io_num = lcd_pin(b->sig[0]),
-            .mosi_io_num = lcd_pin(b->sig[1]),
-            .miso_io_num = lcd_pin(b->sig[2]),
-            .quadwp_io_num = -1,
-            .quadhd_io_num = -1,
-            .max_transfer_sz = b->width * STRIP_ROWS * (int) sizeof(uint16_t),
+        board_io_spi_bus_t sp = {
+            .sclk = lcd_pin(b->sig[0]),
+            .mosi = lcd_pin(b->sig[1]),
+            .miso = lcd_pin(b->sig[2]),
+            .max_transfer = (size_t) b->width * STRIP_ROWS * sizeof(uint16_t),
         };
-        if (spi_bus_initialize(SPI2_HOST, &sp, SPI_DMA_CH_AUTO) != ESP_OK) {
+        if (board_io_spi_bus_open(&sp) != ESP_OK) {
             probe_emitf("{\"t\":\"err\",\"msg\":\"spi bus refused these pins\"}");
             return false;
         }
         s_spi_bus_up = true;
-        esp_lcd_panel_io_spi_config_t io_cfg = {
-            .cs_gpio_num = lcd_pin(b->sig[3]),
-            .dc_gpio_num = lcd_pin(b->sig[4]),
-            .spi_mode = 0,
+        board_io_spi_io_t io_cfg = {
+            .cs = lcd_pin(b->sig[3]),
+            .dc = lcd_pin(b->sig[4]),
             .pclk_hz = s_pclk_hz,
-            .trans_queue_depth = 4,
-            .lcd_cmd_bits = 8,
-            .lcd_param_bits = 8,
-            .on_color_trans_done = on_trans_done,
+            .queue_depth = 4,
+            .on_done = on_trans_done,
         };
         if (!s_flushed) {
             s_flushed = xSemaphoreCreateCounting(16, 0);
         }
-        if (esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) SPI2_HOST,
-                                     &io_cfg, &s_io) != ESP_OK) {
+        if (board_io_spi_io_open(&io_cfg, &s_io) != ESP_OK) {
             probe_emitf("{\"t\":\"err\",\"msg\":\"spi panel io failed\"}");
             probe_panel_down();
             return false;
         }
-        esp_lcd_panel_dev_config_t pc = {
-            .reset_gpio_num = lcd_pin(b->sig[5]),
-            .bits_per_pixel = 16,
-            .rgb_ele_order = s_bgr ? LCD_RGB_ELEMENT_ORDER_BGR
-                                   : LCD_RGB_ELEMENT_ORDER_RGB,
-        };
-        if (new_panel_for(b->controller, b->bus, &pc, &s_panel) != ESP_OK) {
-            probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
-            probe_panel_down();
+        if (!driver_up(b, lcd_pin(b->sig[5]))) {
             return false;
         }
-        esp_lcd_panel_reset(s_panel);
-        esp_lcd_panel_init(s_panel);
-        esp_lcd_panel_swap_xy(s_panel, b->swap_xy);
-        esp_lcd_panel_mirror(s_panel, b->mirror_x, b->mirror_y);
-        esp_lcd_panel_disp_on_off(s_panel, true);
-        panel_now_up(b);
         probe_emitf("{\"t\":\"roles\",\"bus\":\"spi\",\"sck\":%d,\"mosi\":%d,"
                     "\"miso\":%d,\"cs\":%d,\"dc\":%d,\"rst\":%d,\"backlight\":%d}",
                     b->sig[0], b->sig[1], b->sig[2], b->sig[3], b->sig[4],
@@ -931,68 +917,48 @@ bool probe_panel_up(const probe_board_t *b)
         gpio_set_level(rd, 1);
     }
 
-    esp_lcd_i80_bus_config_t bus_cfg = {
-        .dc_gpio_num = lcd_pin(b->sig[2]),
-        .wr_gpio_num = lcd_pin(b->sig[0]),
-        .clk_src = LCD_CLK_SRC_DEFAULT,
-        .bus_width = (size_t) (s_width_override ? s_width_override : b->data_width),
-        .max_transfer_bytes = (size_t) b->width * STRIP_ROWS * sizeof(uint16_t),
-    };
     int dw = s_width_override ? s_width_override : b->data_width;
+    int data_pins[16];
     for (int i = 0; i < dw; i++) {
         int src = i;
         if (s_swap_data_halves && dw == 16) {
             src = (i < 8) ? i + 8 : i - 8;
         }
-        bus_cfg.data_gpio_nums[i] = b->data[src];
+        data_pins[i] = b->data[src];
     }
-    if (esp_lcd_new_i80_bus(&bus_cfg, &s_i80) != ESP_OK) {
+    board_io_i80_bus_t bus_cfg = {
+        .wr = lcd_pin(b->sig[0]),
+        .dc = lcd_pin(b->sig[2]),
+        .data = data_pins,
+        .data_width = dw,
+        .max_transfer = (size_t) b->width * STRIP_ROWS * sizeof(uint16_t),
+    };
+    if (board_io_i80_bus_open(&bus_cfg, &s_i80) != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"i80 bus refused these pins\"}");
         return false;
     }
 
-    esp_lcd_panel_io_i80_config_t io_cfg = {
-        .cs_gpio_num = lcd_pin(b->sig[3]),
+    board_io_i80_io_t io_cfg = {
+        .cs = lcd_pin(b->sig[3]),
         .pclk_hz = s_pclk_hz,
-        .trans_queue_depth = 4,
-        .lcd_cmd_bits = 8,
-        .lcd_param_bits = 8,
-        .dc_levels = { .dc_cmd_level = s_dc_data_low ? 1 : 0,
-                       .dc_data_level = s_dc_data_low ? 0 : 1 },
-        .flags.swap_color_bytes = s_swap_bytes,
-        .flags.pclk_active_neg = s_pclk_neg,
-        .on_color_trans_done = on_trans_done,
+        .queue_depth = 4,
+        .dc_data_low = s_dc_data_low,
+        .pclk_neg = s_pclk_neg,
+        .swap_bytes = s_swap_bytes,
+        .on_done = on_trans_done,
     };
     if (!s_flushed) {
         s_flushed = xSemaphoreCreateCounting(16, 0);
     }
-    if (esp_lcd_new_panel_io_i80(s_i80, &io_cfg, &s_io) != ESP_OK) {
+    if (board_io_i80_io_open(s_i80, &io_cfg, &s_io) != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"i80 panel io failed\"}");
         probe_panel_down();
         return false;
     }
 
-    esp_lcd_panel_dev_config_t pcfg = {
-        .reset_gpio_num = lcd_pin(b->sig[4]),
-        .bits_per_pixel = 16,
-        .rgb_ele_order = s_bgr ? LCD_RGB_ELEMENT_ORDER_BGR
-                               : LCD_RGB_ELEMENT_ORDER_RGB,
-    };
-    if (new_panel_for(b->controller, b->bus, &pcfg, &s_panel) != ESP_OK) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
-        probe_panel_down();
+    if (!driver_up(b, lcd_pin(b->sig[4]))) {
         return false;
     }
-
-    esp_lcd_panel_reset(s_panel);
-    esp_lcd_panel_init(s_panel);
-    /* Before any pixel is sent. The controller's native window is portrait;
-     * addressing it as landscape puts every column past the end of it, which
-     * looks like a dead data bus and is not one. */
-    esp_lcd_panel_swap_xy(s_panel, b->swap_xy);
-    esp_lcd_panel_mirror(s_panel, b->mirror_x, b->mirror_y);
-    esp_lcd_panel_disp_on_off(s_panel, true);
-    panel_now_up(b);
     /* The roles this map assigns, as data - a viewer can label the pins with
      * it, and it is the clearest statement of what is being assumed. */
     char i80_data[96];
@@ -1665,19 +1631,15 @@ bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror
     if (i2c_new_master_bus(&bcfg, &s_tbus) != ESP_OK) {
         return false;
     }
-    esp_lcd_panel_io_i2c_config_t io_cfg = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
-    if (esp_lcd_new_panel_io_i2c(s_tbus, &io_cfg, &s_tio) != ESP_OK) {
-        probe_touch_close();
-        return false;
-    }
-    esp_lcd_touch_config_t tcfg = {
+    board_io_touch_t touch = {
         .x_max = swap_xy ? s_up->height : s_up->width,
         .y_max = swap_xy ? s_up->width  : s_up->height,
-        .rst_gpio_num = (s_up->touch[3] == PIN_NONE) ? -1 : s_up->touch[3],
-        .int_gpio_num = (s_up->touch[2] == PIN_NONE) ? -1 : s_up->touch[2],
-        .flags = {.swap_xy = swap_xy, .mirror_x = mirror_x, .mirror_y = mirror_y},
+        .swap_xy = swap_xy, .mirror_x = mirror_x, .mirror_y = mirror_y,
+        .reset_gpio = (s_up->touch[3] == PIN_NONE) ? -1 : s_up->touch[3],
+        .interrupt_gpio = (s_up->touch[2] == PIN_NONE) ? -1 : s_up->touch[2],
     };
-    if (esp_lcd_touch_new_i2c_ft5x06(s_tio, &tcfg, &s_touch) != ESP_OK) {
+    if (board_io_touch_attach(s_tbus, (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG(),
+                              esp_lcd_touch_new_i2c_ft5x06, &touch, &s_touch, &s_tio) != ESP_OK) {
         probe_touch_close();
         return false;
     }

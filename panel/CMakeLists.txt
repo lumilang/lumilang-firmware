@@ -27,6 +27,8 @@ endif()
 # @req HW-34. The fingerprint and the screen proof are one module with the probe's.
 list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../probe/components/board_fp")
 list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../lumilang/ports/esp-idf/lumilang")   # the engine (FMT-12)
+# @req HW-64. So are the display buses, the panel and touch drivers and the I2C buses.
+list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../components/board_io")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # @req UI-90. PANEL_STACK_GRAPH=1 has every object write its call graph with
 # each function's stack frame (<obj>.ci), which tools/stackbound.py walks to

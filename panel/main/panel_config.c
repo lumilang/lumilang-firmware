@@ -39,7 +39,7 @@ static void blank(panel_config_t *c)
         c->data[i] = -1;
     }
     c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
-    c->touch_sda = c->touch_scl = -1;
+    c->touch_sda = c->touch_scl = c->touch_int = -1;
     memset(c->keys, -1, sizeof c->keys);
 }
 
@@ -65,7 +65,7 @@ static void fallback(panel_config_t *c)
                                    .vpw = 1, .vbp = 23, .vfp = 12};
     c->touch_sda = 7;
     c->touch_scl = 8;
-    c->touch_rst = -1;
+    c->touch_rst = c->touch_int = -1;
     c->touch_cs = c->touch_miso = -1;
     strlcpy(c->touch_controller, "GT911", sizeof(c->touch_controller));
     c->diagonal_mm = 178;
@@ -186,6 +186,8 @@ static void load_touch(nvs_handle_t h, panel_config_t *out)
     get_i32(h, "tsda", &out->touch_sda, -1);
     get_i32(h, "tscl", &out->touch_scl, -1);
     get_i32(h, "trst", &out->touch_rst, -1);
+    get_i32(h, "tirq", &out->touch_int, -1);     /* @req HW-64 */
+    get_i32(h, "tadr", &out->touch_addr, 0);
     get_i32(h, "tcs", &out->touch_cs, -1);       /* @req HW-40 */
     get_i32(h, "tmiso", &out->touch_miso, -1);
 }
@@ -366,6 +368,8 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "tsda", c->touch_sda);
     put_i32(h, "tscl", c->touch_scl);
     put_i32(h, "trst", c->touch_rst);
+    put_i32(h, "tirq", c->touch_int);            /* @req HW-64 */
+    put_i32(h, "tadr", c->touch_addr);
     put_i32(h, "tcs", c->touch_cs);              /* @req HW-40 */
     put_i32(h, "tmiso", c->touch_miso);
     put_i32(h, "wmm", c->width_mm);          /* @req HW-11 */

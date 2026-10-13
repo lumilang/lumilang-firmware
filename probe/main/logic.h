@@ -483,7 +483,7 @@ pl_panel_init_t pl_panel_init_kind(const char *controller);
 bool pl_panel_init_pins_usable(const signed char *init_spi);
 
 /* Whether this build carries an init for `controller`: the ST7701 sequence
- * panel/main/panel_st7701.c sends (@req HW-31). GC9503 has none yet. */
+ * components/board_io/board_io_st7701.c sends (@req HW-31). GC9503 has none yet. */
 bool pl_panel_init_sendable(const char *controller);
 
 /* The ceiling this build will clock a panel at.

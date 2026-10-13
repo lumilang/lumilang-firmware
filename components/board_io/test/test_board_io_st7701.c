@@ -4,13 +4,13 @@
  * of Arduino_GFX's st7701_type9_init_operations, and the bit stream the
  * 3-wire bus carries decoded back into commands and parameters.
  *
- *   cc -Wall -Wextra -Werror -o test_st7701 test_st7701.c ../main/panel_st7701.c -I../main -I../../plugin/host/shim
+ *   cc -Wall -Wextra -Werror -o test_board_io_st7701 test_board_io_st7701.c ../board_io_st7701.c -I../include
  */
 #include <stdio.h>
 #include <string.h>
 
-#include "panel.h"
-#include "panel_st7701.h"
+#include "board_io.h"
+#include "board_io_st7701.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { printf("  FAIL  " __VA_ARGS__); printf("\n"); fails++; } } while (0)
@@ -98,7 +98,7 @@ int main(void)
 
     s_lv[0] = 1;
     st7701_port_t port = {.pin = fpin, .wait_ms = fwait, .ctx = NULL};
-    panel_st7701_send(&port);
+    board_io_st7701_send(&port);
 
     CHECK(s_nw >= 1 && s_words[0] == 0x101, "the init starts with SWRESET (no reset line)");
     CHECK(s_nw - 1 == nwant, "words after SWRESET: %d, Arduino_GFX type9 has %d", s_nw - 1, nwant);
@@ -108,21 +108,21 @@ int main(void)
             break;
         }
     }
-    CHECK(s_cs_frames == PANEL_ST7701_INIT_N, "one CS frame per command: %d of %d",
-          s_cs_frames, PANEL_ST7701_INIT_N);
+    CHECK(s_cs_frames == BOARD_IO_ST7701_INIT_COUNT, "one CS frame per command: %d of %d",
+          s_cs_frames, BOARD_IO_ST7701_INIT_COUNT);
     CHECK(s_lv[0] == 1, "CS ends released");
     CHECK(s_waited == 240, "SWRESET and sleep-out each wait 120 ms, waited %d", s_waited);
-    CHECK(panel_st7701_wants("ST7701") && panel_st7701_wants("st7701s")
-          && !panel_st7701_wants("ST7262") && !panel_st7701_wants(NULL),
+    CHECK(board_io_st7701_wants("ST7701") && board_io_st7701_wants("st7701s")
+          && !board_io_st7701_wants("ST7262") && !board_io_st7701_wants(NULL),
           "ST7701 and ST7701S want the init, a TCON does not");
 
-    /* @req HW-31. The bounce-buffer bound panel_display.c applies. */
-    CHECK(panel_rgb_bb_lines(4, 480, 480, 100000) == 4, "four lines fit beside the reserve");
-    CHECK(panel_rgb_bb_lines(7, 480, 480, 100000) == 6, "a non-divisor drops to one (480 %% 7)");
-    CHECK(panel_rgb_bb_lines(40, 800, 480, 1UL << 20) == 16, "at most 16 lines");
-    CHECK(panel_rgb_bb_lines(4, 480, 480, 40000) == 3 && panel_rgb_bb_lines(4, 480, 480, 30000) == 0,
+    /* @req HW-31. The bounce-buffer bound the RGB bus is opened with. */
+    CHECK(board_io_rgb_bounce_lines(4, 480, 480, 100000) == 4, "four lines fit beside the reserve");
+    CHECK(board_io_rgb_bounce_lines(7, 480, 480, 100000) == 6, "a non-divisor drops to one (480 %% 7)");
+    CHECK(board_io_rgb_bounce_lines(40, 800, 480, 1UL << 20) == 16, "at most 16 lines");
+    CHECK(board_io_rgb_bounce_lines(4, 480, 480, 40000) == 3 && board_io_rgb_bounce_lines(4, 480, 480, 30000) == 0,
           "and never into the 32 KB reserve");
-    printf("st7701: %d ops, %d words, %s\n", PANEL_ST7701_INIT_N, s_nw,
+    printf("st7701: %d ops, %d words, %s\n", BOARD_IO_ST7701_INIT_COUNT, s_nw,
            fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }
