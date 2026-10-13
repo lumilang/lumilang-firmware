@@ -146,7 +146,8 @@ async function pick({board, library}) {
   P.$('fpDigits').value = proof[2];
   P.click('fpDigitsGo');
   await settle(P);
-  return {page: P.requests.length, server: S.counted.n - n, proof, works: P.$('fpProof').innerHTML.includes('screen works')};
+  const health = P.requests.filter(request => new URL(request.url).pathname === '/v1/health').length;   // fpflow.js health(): carries nothing
+  return {page: P.requests.length - health, server: S.counted.n - n - health, proof, works: P.$('fpProof').innerHTML.includes('screen works')};
 }
 
 // The page's local path (no service) and the package's matcher, on one library.
