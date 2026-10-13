@@ -8,6 +8,9 @@
 #if __has_include("esp_lcd_st7796.h")
 #include "esp_lcd_st7796.h"
 #endif
+#include "esp_lcd_axs15231b.h"
+#include "esp_lcd_co5300.h"
+#include "esp_lcd_sh8601.h"
 
 const board_io_panel_driver_t *board_io_panel_driver(const board_io_panel_driver_t *drivers, int count,
                                                      board_io_panel_kind_t kind)
@@ -67,4 +70,29 @@ esp_err_t board_io_create_gc9a01(const board_io_panel_args_t *args, esp_lcd_pane
 {
     esp_lcd_panel_dev_config_t device = device_config(args);
     return esp_lcd_new_panel_gc9a01(args->io, &device, out);
+}
+
+/* @req HW-68. QSPI controllers: the vendor config says which interface; NULL init uses the driver's own. */
+esp_err_t board_io_create_axs15231b(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    axs15231b_vendor_config_t vendor = {.flags.use_qspi_interface = args->quad};
+    esp_lcd_panel_dev_config_t device = device_config(args);
+    device.vendor_config = &vendor;
+    return esp_lcd_new_panel_axs15231b(args->io, &device, out);
+}
+
+esp_err_t board_io_create_sh8601(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    sh8601_vendor_config_t vendor = {.flags.use_qspi_interface = args->quad};
+    esp_lcd_panel_dev_config_t device = device_config(args);
+    device.vendor_config = &vendor;
+    return esp_lcd_new_panel_sh8601(args->io, &device, out);
+}
+
+esp_err_t board_io_create_co5300(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    co5300_vendor_config_t vendor = {.flags.use_qspi_interface = args->quad};
+    esp_lcd_panel_dev_config_t device = device_config(args);
+    device.vendor_config = &vendor;
+    return esp_lcd_new_panel_co5300(args->io, &device, out);
 }

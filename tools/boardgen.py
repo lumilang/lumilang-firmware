@@ -31,7 +31,9 @@ SPI_PINS = ["sck", "mosi", "miso", "cs", "dc", "rst", "backlight", "busy"]
 I80_PINS = ["wr", "rd", "dc", "cs", "rst", "backlight"]
 RGB_PINS = ["de", "vsync", "hsync", "pclk", "backlight"]
 DSI_PINS = ["rst", "backlight"]
-BUS_PINS = {"spi": SPI_PINS, "i80": I80_PINS, "parallel": I80_PINS, "rgb": RGB_PINS, "mipi_dsi": DSI_PINS}
+QSPI_PINS = ["sck", "d0", "d1", "d2", "d3", "cs", "rst", "backlight"]   # @req HW-68
+BUS_PINS = {"spi": SPI_PINS, "i80": I80_PINS, "parallel": I80_PINS, "rgb": RGB_PINS, "mipi_dsi": DSI_PINS,
+            "qspi": QSPI_PINS}
 TOUCH_PINS = ["sda", "scl", "int", "rst"]
 
 

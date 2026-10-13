@@ -116,6 +116,7 @@ int panel_backlight_slot(panel_bus_t bus)
     case PANEL_BUS_SPI: return 6;    /* sck mosi miso cs dc rst BL busy */
     case PANEL_BUS_RGB: return 4;    /* de vsync hsync pclk BL */
     case PANEL_BUS_DSI: return 1;    /* rst BL */
+    case PANEL_BUS_QSPI: return 7;   /* sck d0 d1 d2 d3 cs rst BL, @req HW-68 */
     default:            return 5;    /* wr rd dc cs rst BL */
     }
 }
@@ -839,13 +840,9 @@ static const char *config_origin(const panel_config_t *c)
                     : "NOT SET UP - send a setup line";
 }
 
-void panel_config_report(const panel_config_t *c)
+/* The pin map, in the names its bus gives the slots. */
+static void report_pins(const panel_config_t *c)
 {
-    ESP_LOGI(TAG, "%s (%s) %dx%d %s, %s",
-             c->id, c->controller, c->width, c->height,
-             c->bus == PANEL_BUS_SPI ? "spi" : c->bus == PANEL_BUS_DSI ? "mipi-dsi"
-                                             : c->bus == PANEL_BUS_RGB ? "rgb" : "i80",
-             config_origin(c));
     if (c->bus == PANEL_BUS_SPI) {
         ESP_LOGI(TAG, "  sck %d mosi %d miso %d cs %d dc %d rst %d bl %d",
                  c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4],
@@ -854,6 +851,9 @@ void panel_config_report(const panel_config_t *c)
         ESP_LOGI(TAG, "  de %d vsync %d hsync %d pclk %d bl %d, %d data lines, %d Hz, rgbrst %d bb %d",
                  c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4], c->data_width,
                  c->rgb.pclk_hz, c->rgb.restart_vsync, c->rgb.bb_lines);
+    } else if (c->bus == PANEL_BUS_QSPI) {   /* @req HW-68 */
+        ESP_LOGI(TAG, "  sck %d d0 %d d1 %d d2 %d d3 %d cs %d rst %d bl %d", c->sig[0], c->sig[1], c->sig[2],
+                 c->sig[3], c->sig[4], c->sig[5], c->sig[6], c->sig[7]);
     } else if (c->bus == PANEL_BUS_DSI) {
         ESP_LOGI(TAG, "  rst %d bl %d, %d lanes at %d Mbps, dpi %d Hz", c->sig[0], c->sig[1],
                  c->dsi_lanes, c->dsi_lane_mbps, c->rgb.pclk_hz);
@@ -862,6 +862,16 @@ void panel_config_report(const panel_config_t *c)
                  c->sig[0], c->sig[1], c->sig[2], c->sig[3], c->sig[4],
                  c->sig[5], c->data_width);
     }
+}
+
+void panel_config_report(const panel_config_t *c)
+{
+    ESP_LOGI(TAG, "%s (%s) %dx%d %s, %s",
+             c->id, c->controller, c->width, c->height,
+             c->bus == PANEL_BUS_SPI ? "spi" : c->bus == PANEL_BUS_DSI ? "mipi-dsi"
+             : c->bus == PANEL_BUS_RGB ? "rgb" : c->bus == PANEL_BUS_QSPI ? "qspi" : "i80",
+             config_origin(c));
+    report_pins(c);
     ESP_LOGI(TAG, "  swap_xy %d mirror_x %d mirror_y %d bgr %d swap_bytes %d",
              c->swap_xy, c->mirror_x, c->mirror_y, c->bgr, c->swap_bytes);
     if (c->touch_cs >= 0) {                      /* @req HW-40 */

@@ -37,6 +37,47 @@ esp_err_t board_io_spi_io_open(const board_io_spi_io_t *config, esp_lcd_panel_io
     return esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) SPI2_HOST, &io_config, io);
 }
 
+/* ----------------------------------------------------------------- QSPI --- */
+
+esp_err_t board_io_qspi_bus_open(const board_io_qspi_bus_t *bus)
+{
+    spi_bus_config_t config = {
+        .sclk_io_num = bus->sclk,
+        .data0_io_num = bus->data[0],
+        .data1_io_num = bus->data[1],
+        .data2_io_num = bus->data[2],
+        .data3_io_num = bus->data[3],
+        .max_transfer_sz = (int) bus->max_transfer,
+        .flags = SPICOMMON_BUSFLAG_QUAD,
+    };
+    return spi_bus_initialize(SPI2_HOST, &config, SPI_DMA_CH_AUTO);
+}
+
+esp_err_t board_io_qspi_io_open(const board_io_qspi_io_t *config, esp_lcd_panel_io_handle_t *io)
+{
+    esp_lcd_panel_io_spi_config_t io_config = {
+        .cs_gpio_num = config->cs,
+        .dc_gpio_num = -1,
+        .spi_mode = config->spi_mode,
+        .pclk_hz = config->pclk_hz,
+        .trans_queue_depth = config->queue_depth,
+        .lcd_cmd_bits = 32,
+        .lcd_param_bits = 8,
+        .flags.quad_mode = true,
+    };
+    return esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) SPI2_HOST, &io_config, io);
+}
+
+int board_io_qspi_mode(board_io_panel_kind_t kind)
+{
+    return kind == BOARD_IO_PANEL_AXS15231B ? 3 : 0;
+}
+
+bool board_io_even_windows(board_io_panel_kind_t kind)
+{
+    return kind == BOARD_IO_PANEL_SH8601 || kind == BOARD_IO_PANEL_CO5300;
+}
+
 /* ------------------------------------------------------------------ i80 --- */
 
 #if SOC_LCD_I80_SUPPORTED

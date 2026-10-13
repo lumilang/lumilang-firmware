@@ -366,7 +366,8 @@ static bool rgb_of(char *v, panel_rgb_timing_t *t)
 
 static bool bus_of(const char *v, panel_bus_t *bus)
 {
-    *bus = !strcmp(v, "spi") ? PANEL_BUS_SPI : !strcmp(v, "rgb") ? PANEL_BUS_RGB : PANEL_BUS_I80;
+    *bus = !strcmp(v, "spi") ? PANEL_BUS_SPI : !strcmp(v, "rgb") ? PANEL_BUS_RGB
+           : !strcmp(v, "qspi") ? PANEL_BUS_QSPI : PANEL_BUS_I80;   /* @req HW-68 */
     return *bus != PANEL_BUS_I80 || !strcmp(v, "i80");
 }
 
@@ -507,7 +508,7 @@ static bool config_refused(const panel_config_t *c, int nsig)
     if (parts_refused(c)) {
         return true;
     }
-    if (c->bus != PANEL_BUS_SPI && c->data_width <= 0) {
+    if (c->bus != PANEL_BUS_SPI && c->bus != PANEL_BUS_QSPI && c->data_width <= 0) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"a parallel bus with "
              "no data lines\",\"note\":\"i80 and rgb carry pixels on data=; give dw= and "
              "data=, or bus=spi.\"}");

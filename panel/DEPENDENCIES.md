@@ -50,10 +50,12 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | espressif/esp_io_expander_tca9554 | `^2.0.3` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | TCA9554/PCA9554 IO expander (HW-67); license.txt read, Apache-2.0, 2026-10-12 |
 | espressif/esp_io_expander_tca95xx_16bit | `^2.0.2` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | the TCA9535 register map the XL9535 expander shares (HW-67); license.txt read, Apache-2.0, 2026-10-12 |
 | espressif/esp_lcd_axs15231b | `^2.1.1` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-iot-solution | yes | the AXS15231B's touch half, Guition JC3248W535 (HW-66), its QSPI display later; licence.txt read, Apache-2.0, 2026-10-12 |
+| espressif/esp_lcd_co5300 | `^2.2.0` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-iot-solution | yes | CO5300 QSPI AMOLED controller (HW-68); the registry says Custom, licence.txt and every source file say Apache-2.0 (read 2026-10-12) |
 | espressif/esp_lcd_ek79007 | `^2.0.2` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-iot-solution | yes | the Waveshare ESP32-P4 7-inch MIPI-DSI panel (HW-10) |
 | espressif/esp_lcd_gc9a01 | `^2.0.4` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | GC9A01 round panel driver, tried by the probe image and driven by the panel (HW-32) |
 | espressif/esp_lcd_ili9341 | `^2.0.2` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | ILI9341 panel driver |
 | espressif/esp_lcd_qemu_rgb | `^1.0.2` (panel/main) | Apache-2.0 | https://github.com/espressif/idf-extra-components | no | the QEMU virtual RGB panel |
+| espressif/esp_lcd_sh8601 | `^2.0.1` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-iot-solution | yes | SH8601 QSPI AMOLED controller (HW-68); licence.txt read, Apache-2.0, 2026-10-12 |
 | espressif/esp_lcd_st7796 | `*` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | ST7796 panel driver, tried by the probe image |
 | espressif/esp_lcd_touch | `*` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | the touch driver interface the controller drivers implement |
 | espressif/esp_lcd_touch_cst816s | `^1.1.2` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | CST816 touch on the ESP32-2424S012 (HW-32) |

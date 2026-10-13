@@ -27,6 +27,26 @@ esp_err_t board_io_spi_bus_open(const board_io_spi_bus_t *bus);
 void      board_io_spi_bus_close(void);
 esp_err_t board_io_spi_io_open(const board_io_spi_io_t *config, esp_lcd_panel_io_handle_t *io);
 
+/* ---- QSPI: SPI2_HOST four data lines, 32-bit commands (HW-68) ---- */
+
+typedef struct {
+    int    sclk;
+    int    data[4];               /* D0..D3 */
+    size_t max_transfer;
+} board_io_qspi_bus_t;
+
+typedef struct {
+    int cs;
+    int pclk_hz, spi_mode, queue_depth;
+} board_io_qspi_io_t;
+
+esp_err_t board_io_qspi_bus_open(const board_io_qspi_bus_t *bus);
+esp_err_t board_io_qspi_io_open(const board_io_qspi_io_t *config, esp_lcd_panel_io_handle_t *io);
+/* The SPI mode a QSPI controller samples in: 3 for the AXS15231B, else 0 (its drivers' own configs). */
+int board_io_qspi_mode(board_io_panel_kind_t kind);
+/* An AMOLED controller that takes only windows starting and ending on even pixels. */
+bool board_io_even_windows(board_io_panel_kind_t kind);
+
 /* ---- i80 (8080 parallel) ---- */
 
 #if SOC_LCD_I80_SUPPORTED
@@ -57,6 +77,7 @@ typedef struct {
     int    reset_gpio;            /* -1 = none */
     bool   bgr;
     size_t buffer_pixels;         /* ILI9488's RGB666 staging buffer; 0 lets the driver choose */
+    bool   quad;                  /* the IO is QSPI (HW-68) */
 } board_io_panel_args_t;
 
 typedef esp_err_t (*board_io_panel_create_t)(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
@@ -79,6 +100,10 @@ esp_err_t board_io_create_ili9488_ips(const board_io_panel_args_t *args, esp_lcd
 esp_err_t board_io_create_st7789(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
 esp_err_t board_io_create_st7796(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
 esp_err_t board_io_create_gc9a01(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+/* @req HW-68. Each with its driver's own default init; no board's init override is known yet. */
+esp_err_t board_io_create_axs15231b(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+esp_err_t board_io_create_sh8601(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+esp_err_t board_io_create_co5300(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
 
 /* The six sync figures RGB and DPI timings name alike, in pixel clocks and lines. */
 typedef struct {

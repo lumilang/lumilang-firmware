@@ -18,6 +18,9 @@ typedef enum {
     BOARD_IO_PANEL_EK79007,    /* MIPI-DSI */
     BOARD_IO_PANEL_SSD1683,    /* e-paper */
     BOARD_IO_PANEL_UC8179,     /* e-paper */
+    BOARD_IO_PANEL_AXS15231B,  /* @req HW-68, QSPI; its touch is BOARD_IO_TOUCH_AXS15231B */
+    BOARD_IO_PANEL_SH8601,     /* @req HW-68, QSPI AMOLED */
+    BOARD_IO_PANEL_CO5300,     /* @req HW-68, QSPI AMOLED */
     BOARD_IO_PANEL_KIND_COUNT
 } board_io_panel_kind_t;
 

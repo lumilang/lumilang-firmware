@@ -24,7 +24,7 @@ import boardgen  # noqa: E402
 
 ROOT = boardgen.ROOT
 NVS_SIZE = "0x6000"   # panel/partitions.csv
-BUS = {"spi": 1, "i80": 2, "parallel": 2, "rgb": 3, "mipi_dsi": 4}   # panel.h panel_bus_t
+BUS = {"spi": 1, "i80": 2, "parallel": 2, "rgb": 3, "mipi_dsi": 4, "qspi": 5}   # panel.h panel_bus_t
 
 
 def refuse_untimed(b):

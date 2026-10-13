@@ -55,6 +55,8 @@ static panel_config_t         s_cfg;
  * whether there is one at all is what tells a queued bus apart from a
  * framebuffer. NULL on an rgb bus, which has no command channel. */
 static esp_lcd_panel_io_handle_t s_io;
+/* The family start_panel_driver() constructs (HW-65), chosen before the bus is opened. */
+static board_io_panel_kind_t s_kind;
 
 static uint32_t now_ms(void)
 {
@@ -547,7 +549,8 @@ static panel_display_desc_t s_desc;
 
 static const char *bus_name(panel_bus_t b)
 {
-    return b == PANEL_BUS_SPI ? "spi" : b == PANEL_BUS_RGB ? "rgb" : b == PANEL_BUS_DSI ? "dsi" : "i80";
+    return b == PANEL_BUS_SPI ? "spi" : b == PANEL_BUS_RGB ? "rgb" : b == PANEL_BUS_DSI ? "dsi"
+           : b == PANEL_BUS_QSPI ? "qspi" : "i80";
 }
 
 void panel_display_describe(panel_display_desc_t *out)
@@ -685,6 +688,18 @@ static void round_area(lv_event_t *e)
     a->y2 = y2;
 }
 /* @req end */
+
+/* @req HW-68. An AMOLED controller (SH8601, CO5300) takes a window only from an even pixel to an odd one:
+ * widen every invalidated area to that, inside the screen. */
+static void round_even(lv_event_t *e)
+{
+    lv_area_t *a = lv_event_get_param(e);
+    int32_t w = lv_display_get_horizontal_resolution(s_lv_disp), h = lv_display_get_vertical_resolution(s_lv_disp);
+    a->x1 &= ~1;
+    a->y1 &= ~1;
+    a->x2 = (a->x2 | 1) < w ? (a->x2 | 1) : w - 1;
+    a->y2 = (a->y2 | 1) < h ? (a->y2 | 1) : h - 1;
+}
 
 /* ------------------------------------------------------------- the touch ---
  *
@@ -1074,6 +1089,19 @@ static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io
 #endif
     }
 
+    if (c->bus == PANEL_BUS_QSPI) {   /* @req HW-68 */
+        board_io_qspi_bus_t quad = {
+            .sclk = c->sig[0],
+            .data = {c->sig[1], c->sig[2], c->sig[3], c->sig[4]},
+            .max_transfer = (size_t) span * draw_buffer_lines(c, span) * DRAW_BYTES_PER_PIXEL
+                            + POOL_SPARE_DESCRIPTORS * GDMA_DESCRIPTOR_MAX_BYTES,
+        };
+        ESP_ERROR_CHECK(board_io_qspi_bus_open(&quad));
+        board_io_qspi_io_t quad_io = {.cs = c->sig[5], .pclk_hz = 40 * 1000 * 1000,
+                                      .spi_mode = board_io_qspi_mode(s_kind), .queue_depth = 10};
+        return board_io_qspi_io_open(&quad_io, io);
+    }
+
     board_io_spi_bus_t bus = {
         .sclk = c->sig[0],
         .mosi = c->sig[1],
@@ -1177,11 +1205,12 @@ static const board_io_panel_driver_t PANEL_DRIVERS[] = {
     {BOARD_IO_PANEL_GC9A01, board_io_create_gc9a01},   /* @req HW-32 */
     {BOARD_IO_PANEL_ST7789, board_io_create_st7789},
     {BOARD_IO_PANEL_ST7796, board_io_create_st7796},
+    {BOARD_IO_PANEL_AXS15231B, board_io_create_axs15231b},   /* @req HW-68 */
+    {BOARD_IO_PANEL_SH8601, board_io_create_sh8601},
+    {BOARD_IO_PANEL_CO5300, board_io_create_co5300},
 };
 #define PANEL_DRIVER_COUNT ((int) (sizeof PANEL_DRIVERS / sizeof PANEL_DRIVERS[0]))
 
-/* The family start_panel_driver() constructs, chosen before the bus is opened. */
-static board_io_panel_kind_t s_kind;
 
 /* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the
  * corpus has always sent the ILI9341 init keeps it, and says so. */
@@ -1195,6 +1224,10 @@ static esp_err_t choose_driver(const panel_config_t *c)
     if (choice == BOARD_IO_LCD_REFUSED) {
         ESP_LOGE(TAG, "no driver here for controller \"%s\" - refused rather than sent another "
                       "controller's init; a setup line naming a supported one replaces it", c->controller);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (c->bus == PANEL_BUS_QSPI && choice != BOARD_IO_LCD_OWN) {   /* @req HW-68: no SPI init speaks QSPI */
+        ESP_LOGE(TAG, "no QSPI driver here for controller \"%s\" - refused", c->controller);
         return ESP_ERR_NOT_SUPPORTED;
     }
     if (choice == BOARD_IO_LCD_FALLTHROUGH) {
@@ -1225,7 +1258,8 @@ static void start_panel_driver(const panel_config_t *c,
     } else {
         board_io_panel_args_t args = {
             .io = io,
-            .reset_gpio = c->sig[c->bus == PANEL_BUS_SPI ? 5 : 4],
+            .reset_gpio = c->sig[c->bus == PANEL_BUS_SPI ? 5 : c->bus == PANEL_BUS_QSPI ? 6 : 4],
+            .quad = c->bus == PANEL_BUS_QSPI,
             .bgr = c->bgr,
             .buffer_pixels = (size_t) span * draw_buffer_lines(c, span),
         };
@@ -1461,6 +1495,12 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     }
 
     setup_psram_chunking(c, span, b1);
+    if (!s_is_epd && board_io_even_windows(s_kind)) {   /* @req HW-68 */
+        lv_display_add_event_cb(s_lv_disp, round_even, LV_EVENT_INVALIDATE_AREA, NULL);
+        if ((c->width | c->height) & 1) {
+            ESP_LOGW(TAG, "a %dx%d AMOLED: its last odd column or row cannot end a window", c->width, c->height);
+        }
+    }
     if (!s_is_epd) {
         lv_display_set_color_format(s_lv_disp, c->swap_bytes ? LV_COLOR_FORMAT_RGB565_SWAPPED
                                                              : LV_COLOR_FORMAT_RGB565);

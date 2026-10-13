@@ -41,6 +41,7 @@ SPELLINGS = {
     "GC9A01A": "gc9a01", "gc9a01": "gc9a01", "ST7796S": "st7796", "ST7701S": "st7701",
     "ST7789 / ILI9341 runtime auto-detected": "st7789", "SSD1683:bwy": "ssd1683",
     "": "unknown", "ST7735": "unknown", "JD9365": "unknown",
+    "AXS15231B": "axs15231b", "SH8601Z": "sh8601", "CO5300": "co5300",
 }
 # Touch spellings the corpus uses (HW-66); GSL3680 stays unknown, its only driver being GPL-only.
 TOUCH_SPELLINGS = {"CST328": "CST328", "AXS15231": "AXS15231B", "AXS15231B": "AXS15231B", "CHSC6540": "CHSC6x",
@@ -229,7 +230,7 @@ def check_corpus(program):
 def check_choice(program, boards, families, corpus):
     """HW-65: no SPI/i80 corpus entry refused, owned boards on their own driver, a name nobody uses refused."""
     carried = panel_carried()
-    check({"ili9341", "st7789", "st7796"} <= set(carried),
+    check({"ili9341", "st7789", "st7796", "axs15231b", "sh8601", "co5300"} <= set(carried),
           f"the panel carries {carried}")
     lcd = [entry for entry in corpus if (entry.get("panel") or {}).get("bus") in ("spi", "i80")]
     lcd_names = [str(entry["panel"].get("controller") or "") for entry in lcd]

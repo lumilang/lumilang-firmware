@@ -13,6 +13,9 @@ dependencies:
   # @req HW-66 - CST328 (Waveshare 2.8" S3) and the AXS15231B's touch (Guition JC3248W535), both Apache-2.0.
   waveshare/esp_lcd_touch_cst328: "^2.0.0"
   espressif/esp_lcd_axs15231b: "^2.1.1"
+  # @req HW-68 - QSPI AMOLED controllers (both Apache-2.0, licence.txt read 2026-10-12).
+  espressif/esp_lcd_sh8601: "^2.0.1"
+  espressif/esp_lcd_co5300: "^2.2.0"
   # @req HW-10 - the Waveshare P4 7" panel's controller (its BSP pins ^2.0.2).
   espressif/esp_lcd_ek79007:
     version: "^2.0.2"

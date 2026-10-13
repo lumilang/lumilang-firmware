@@ -174,8 +174,11 @@ typedef enum { SPI1_HOST = 0, SPI2_HOST = 1, SPI3_HOST = 2 } spi_host_device_t;
 typedef enum { SPI_DMA_DISABLED = 0, SPI_DMA_CH_AUTO = 3 } spi_dma_chan_t;
 typedef struct {
     int mosi_io_num, miso_io_num, sclk_io_num, quadwp_io_num, quadhd_io_num;
+    int data0_io_num, data1_io_num, data2_io_num, data3_io_num;   /* board_io's QSPI bus; the sim drives none */
     int max_transfer_sz;
+    uint32_t flags;
 } spi_bus_config_t;
+#define SPICOMMON_BUSFLAG_QUAD 0
 esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
                              spi_dma_chan_t dma);
 esp_err_t spi_bus_free(spi_host_device_t host);
@@ -225,6 +228,7 @@ typedef struct {
     esp_lcd_panel_io_color_trans_done_cb_t on_color_trans_done;
     void *user_ctx;
     int lcd_cmd_bits, lcd_param_bits;
+    struct { unsigned quad_mode : 1; } flags;
 } esp_lcd_panel_io_spi_config_t;
 esp_err_t esp_lcd_new_panel_io_spi(esp_lcd_spi_bus_handle_t bus,
                                    const esp_lcd_panel_io_spi_config_t *c,
@@ -294,6 +298,16 @@ esp_err_t esp_lcd_new_panel_gc9a01(esp_lcd_panel_io_handle_t io,
 esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io,
                                     const esp_lcd_panel_dev_config_t *c,
                                     size_t buffer_size, esp_lcd_panel_handle_t *out);
+/* The QSPI controllers board_io_panel.c names; the probe drives none, so the sim refuses them. */
+typedef struct { struct { unsigned use_qspi_interface : 1; } flags; } axs15231b_vendor_config_t;
+typedef struct { struct { unsigned use_qspi_interface : 1; } flags; } sh8601_vendor_config_t;
+typedef struct { struct { unsigned use_qspi_interface : 1; } flags; } co5300_vendor_config_t;
+esp_err_t esp_lcd_new_panel_axs15231b(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
+                                      esp_lcd_panel_handle_t *out);
+esp_err_t esp_lcd_new_panel_sh8601(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
+                                   esp_lcd_panel_handle_t *out);
+esp_err_t esp_lcd_new_panel_co5300(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
+                                   esp_lcd_panel_handle_t *out);
 esp_err_t esp_lcd_new_panel_ili9488_ips(esp_lcd_panel_io_handle_t io,
                                         const esp_lcd_panel_dev_config_t *c,
                                         size_t buffer_size,

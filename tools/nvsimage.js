@@ -105,7 +105,7 @@ function nvsPanelcfg(line) {
   }
   const ns = 'panelcfg', i32 = (k, v) => [ns, k, 'i32', v], u8 = (k, v) => [ns, k, 'u8', v ? 1 : 0];
   return [[ns, 'id', 'string', str('id', 32, '')], [ns, 'ctrl', 'string', str('ctrl', 24, 'unknown')],
-    i32('bus', {spi: 1, rgb: 3}[f.bus] || 2), i32('w', int('w', 0)), i32('h', int('h', 0)), i32('dw', int('dw', 0)),
+    i32('bus', {spi: 1, rgb: 3, qspi: 5}[f.bus] || 2), i32('w', int('w', 0)), i32('h', int('h', 0)), i32('dw', int('dw', 0)),
     ...sig.map((v, i) => i32('s' + i, v)), ...list('data', 16, -1).map((v, i) => i32('d' + i, v)),
     ...['bl_low', 'swap_xy', 'mirror_x', 'mirror_y', 'bgr', 'swap_bytes', 'invert'].map(k => u8(k, on(k))),
     i32('tsda', int('tsda', -1)), i32('tscl', int('tscl', -1)), i32('trst', int('trst', -1)),

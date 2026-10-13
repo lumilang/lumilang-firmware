@@ -58,6 +58,14 @@ components:
     source: https://github.com/espressif/esp-bsp
     why: the interface the TCA9554 and TCA95xx expander drivers implement (HW-67)
     via: [espressif/esp_io_expander_tca9554, espressif/esp_io_expander_tca95xx_16bit]
+  espressif/esp_lcd_sh8601:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: SH8601 QSPI AMOLED controller (HW-68); licence.txt read, Apache-2.0, 2026-10-12
+  espressif/esp_lcd_co5300:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: CO5300 QSPI AMOLED controller (HW-68); the registry says Custom, licence.txt and every source file say Apache-2.0 (read 2026-10-12)
   espressif/esp_lcd_touch:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
