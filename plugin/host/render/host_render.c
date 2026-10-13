@@ -1725,9 +1725,11 @@ static int run_phases(const render_opts_t *o)
     lumilang_scaled_stats_t scaled;
     lumilang_get_cache_policy(&policy);
     lumilang_scaled_stats(&scaled);
-    printf(",\"scaled\":{\"enabled\":%s,\"budget\":%u,\"bytes\":%u,\"hits\":%u,\"misses\":%u,\"dropped\":%u,\"refused\":%u}",
+    printf(",\"scaled\":{\"enabled\":%s,\"budget\":%u,\"bytes\":%u,\"hits\":%u,\"misses\":%u,\"dropped\":%u,\"refused\":%u,"
+           "\"unsteady\":%u,\"oversized\":%u}",
            policy.enabled ? "true" : "false", (unsigned) policy.budget_bytes, (unsigned) scaled.bytes, (unsigned) scaled.hits,
-           (unsigned) scaled.misses, (unsigned) scaled.dropped, (unsigned) scaled.refused);   /* @req UI-94 */
+           (unsigned) scaled.misses, (unsigned) scaled.dropped, (unsigned) scaled.refused, (unsigned) scaled.unsteady,
+           (unsigned) scaled.oversized);   /* @req UI-94 */
     ph_mem("end", 0);
     inv_stale();
     if (s_ph_hash) printf(",\"hash\":\"%016llx\"", (unsigned long long) s_ph_fnv);
