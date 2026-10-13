@@ -54,6 +54,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "tools" / "testdata"
 MKSITE = ROOT / "tools" / "mksite.py"
 sys.path.insert(0, str(ROOT / "tools"))
+import experimental_boards  # noqa: E402
 import mksite  # noqa: E402 - the reader under test, imported for image_facts
 
 FLASH_BYTES = 0x800000
@@ -583,11 +584,50 @@ def test_the_owner_install_keeps_nvs_and_names_one_chip():
         check("the owner manifest holds one build, for the board's chip",
               [b["chipFamily"] for b in m["builds"]] == ["ESP32-S3"])
         check("the erase is asked, not done", m["new_install_prompt_erase"] is True)
-        check("no manifest for a board whose panel is unverified",
-              not (hidden / "install-nm-epd-420.json").exists())
         after = apply_parts(board_in_the_field(), hidden, m["builds"][0])
         check("a re-install keeps Wi-Fi and broker in nvs",
               nvs_of(after) == nvs_of(board_in_the_field()))
+
+
+def install_data(scratch):
+    """(hidden dir, the install page's text, its data) from a fresh publish; (None, None, None) without a fixture."""
+    hidden = published(Path(scratch))
+    if not hidden:
+        return None, None, None
+    page = (hidden / "install.html").read_text()
+    return hidden, page, json.loads(re.search(r"window.INSTALL = (\{.*?\});</script>", page).group(1))
+
+
+def test_the_install_page_keeps_pins_out():
+    """WEB-29: only a verified board's line travels with the page; an experimental board is listed with its source."""
+    with tempfile.TemporaryDirectory() as scratch:
+        hidden, page, data = install_data(scratch)
+        if not hidden:
+            return
+        boards = data["boards"]
+        verified = {board["id"] for board in boards if board["tier"] == "verified" and board["status"] == "ready"}
+        check("a verified board is offered first", boards[0]["tier"] == "verified" and boards[0]["status"] == "ready", boards[0])
+        check("only a verified board's line travels with the page", set(data["lines"]) == verified
+              and not any("setup" in board for board in boards))
+        soon = [board for board in boards if board["status"] == "soon"]
+        check("experimental boards are listed with their source and no manifest", len(soon) > 5
+              and all(board.get("source") and "manifest" not in board for board in soon), len(soon))
+        check("and no experimental pin", page.count("sig=") == len(data["lines"]))
+        check("no per-board setup file is published", not (hidden / "setup").exists() and not (hidden.parent / "install" / "setup").exists())
+
+
+def test_the_install_page_never_drops_a_board():
+    """WEB-29: a catalogue board the image cannot drive is listed greyed with its reason."""
+    with tempfile.TemporaryDirectory() as scratch:
+        hidden, _, data = install_data(scratch)
+        if not hidden:
+            return
+        by = {board["id"]: board for board in data["boards"]}
+        left_out = experimental_boards.plan(mksite.PANEL_DRIVES)[1]
+        check("each is listed with a reason", all(by[item["id"]]["status"] == "unsupported" and by[item["id"]]["why"]
+                                                 for item in left_out if not (ROOT / "boards" / (item["id"] + ".yml")).exists()))
+        check("an unverified hand-written board is experimental, not verified",
+              by["nm-epd-420"]["tier"] == "experimental" and by["dlc35010r"]["tier"] == "verified")
 
 
 def test_no_board_is_compiled_in_outside_the_p4():
@@ -762,6 +802,8 @@ def main():
                test_a_missing_part_is_refused,
                test_two_chips_ota_images_are_refused,
                test_the_owner_install_keeps_nvs_and_names_one_chip,
+               test_the_install_page_keeps_pins_out,
+               test_the_install_page_never_drops_a_board,
                test_the_packages_are_inlined_unchanged,
                test_no_board_is_compiled_in_outside_the_p4):
         print(f"{fn.__name__}:")

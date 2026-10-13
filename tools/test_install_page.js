@@ -8,7 +8,7 @@
 //     node tools/test_install_page.js
 
 'use strict';
-const {loadPage} = require('./pageharness');
+const {loadPage, generatePage} = require('./pageharness');
 const {PanelSim} = require('./panelsim');
 
 let fails = 0, checks = 0;
@@ -325,8 +325,51 @@ def('a panel that hears no networks', async () => {
   check(P.sim.sent.some(l => l === 'wifi Hidden%20Net ' + WIFI_PW), 'a typed name goes as one escaped word');
 });
 
+def('the page lists every board: verified first, experimental flagged, the rest greyed, counted (WEB-29)', async () => {
+  const loaded = page();
+  const boards = loaded.win.INSTALL.boards;
+  check(boards[0].tier === 'verified' && boards[0].status === 'ready', 'a verified board comes first: ' + boards[0].id);
+  check(Object.keys(loaded.win.INSTALL.lines).join() === boards.filter(board => board.tier === 'verified' && board.status === 'ready').map(board => board.id).join(),
+        'only a verified board carries its line: ' + Object.keys(loaded.win.INSTALL.lines));
+  const list = loaded.$('boardList').innerHTML;
+  check(list.indexOf('Verified') < list.indexOf('Experimental') && /class="badge">Experimental</.test(list), 'then the experimental ones, flagged');
+  const no = boards.filter(board => board.status === 'unsupported');
+  check(no.length > 100 && no.every(board => board.why), 'the boards this image cannot drive carry a reason: ' + no.length);
+  check(loaded.$('unsupportedCount').textContent === 'Show unsupported boards (' + no.length + ')', 'and are counted: ' + loaded.$('unsupportedCount').textContent);
+  check(/verified, \d+ experimental \(not yet installable\), \d+ this software cannot drive yet/.test(loaded.$('boardCount').textContent), loaded.$('boardCount').textContent);
+  loaded.$('boardFilter').value = 'esp32-s3 320';
+  loaded.$('boardFilter').fire('input');
+  const shown = [...loaded.$('boardList').innerHTML.matchAll(/data-pick="([^"]+)"/g)].map(m => m[1]);
+  const want = boards.filter(board => board.status !== 'unsupported' && /esp32-s3/.test(board.chip.toLowerCase()) && /320/.test(board.w + 'x' + board.h)).map(board => board.id);
+  check(shown.length > 0 && shown.join() === want.join(), 'a search narrows by chip and size: ' + shown + ' / ' + want);
+});
+
+def('an experimental board shows where its pins come from and cannot be installed before the board service', async () => {
+  const loaded = page();
+  const pick = loaded.win.INSTALL.boards.find(board => board.status === 'soon');
+  loaded.$('boardList').querySelectorAll('[data-pick]').find(element => element.dataset.pick === pick.id).click();
+  check(/Experimental/.test(loaded.$('boardChosen').innerHTML) && /not been confirmed on a real screen/.test(loaded.$('boardChosen').innerHTML) &&
+        /href="https:\/\//.test(loaded.$('boardChosen').innerHTML), 'untried, and where the pins come from: ' + loaded.$('boardChosen').innerHTML);
+  check(loaded.$('installBtn').hidden === true && /board service/.test(loaded.$('boardChosen').innerHTML), 'and nothing to install yet');
+  loaded.$('boardList').querySelectorAll('[data-pick]').find(element => element.dataset.pick === loaded.win.INSTALL.boards[0].id).click();
+  check(loaded.$('installBtn').hidden === false && loaded.$('installBtn').getAttribute('manifest') === loaded.win.INSTALL.boards[0].manifest, 'a verified board installs as before');
+});
+
+def('a verified board\'s missing line stops the install and says so', async () => {
+  const loaded = page();
+  delete loaded.win.INSTALL.lines[loaded.win.INSTALL.boards[0].id];
+  await loaded.install('install');
+  await loaded.clock.advance(12000);
+  check(/could not be loaded/.test(loaded.$('banner').innerHTML) && !loaded.sim.sent.some(line => line.startsWith('setup ')), loaded.$('banner').innerHTML);
+});
+
+def('a link that asks to detect the board says detection is not on this page and offers the list', async () => {
+  const loaded = page({}, {hash: link({board: '', detect: true})});
+  check(/asked to detect your board/.test(loaded.$('banner').innerHTML) && !hidden(loaded, 'pick') && !hidden(loaded, 'from'), loaded.$('banner').innerHTML);
+});
+
 (async () => {
-  for (const [name, fn] of SCENARIOS) await scenario(name, fn);
+  for (const [name, body] of SCENARIOS) await scenario(name, body);
   console.log(`\n${checks} checks, ${fails} failure(s)`);
   process.exit(fails ? 1 : 0);
 })();

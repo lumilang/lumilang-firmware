@@ -189,6 +189,7 @@ pclk  # pixel clock, RGB panel datasheet term
 sclk  # serial clock pin, SPI datasheet term
 cs  # chip select pin, SPI datasheet term
 dc  # data/command pin, display controller datasheet term
+miso  # SPI master-in slave-out pin, the bus line every SPI datasheet names
 bgr  # blue-green-red colour order, display datasheet term
 ips  # in-plane switching, an LCD panel type
 ldo  # low-dropout regulator, power datasheet term

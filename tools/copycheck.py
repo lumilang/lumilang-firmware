@@ -123,7 +123,7 @@ SCOPE_EXTS = (".c", ".h", ".inc", ".py", ".yaml", ".yml")
 # complexcheck.SKIP (imported above) plus the two prose trees this
 # repository's comment-density sweep already excluded - code, not comments,
 # so they don't belong in complexcheck.SKIP itself.
-SKIP = complexcheck.SKIP + ("requirements/", "research/")
+SKIP = complexcheck.SKIP + ("requirements/", "research/", "boards/experimental/")   # generated: one skeleton per board
 
 # Excluded per file because jscpd's yaml tokenizer matches key STRUCTURE, not
 # values: records behind one skeleton duplicate each other with no paste
@@ -534,6 +534,7 @@ def _selftest_scope_excludes_prose_and_vendor():
             and not _in_scope("requirements.yml")
             and _in_scope("benchmarks/wasm-closure-esp32c3.yml")
             and not _in_scope("boards/reference/esp32-display-pinmaps.yaml")
+            and not _in_scope("boards/experimental/wt32_sc01.yml")
             and _in_scope(".github/workflows/build.yml"))
 
 
