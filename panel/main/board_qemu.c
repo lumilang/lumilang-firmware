@@ -17,6 +17,7 @@
 #include "freertos/task.h"
 
 #include "panel.h"
+#include "panel_rotation.h"
 
 static const char *TAG = "board.qemu";
 
@@ -138,6 +139,9 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
         s_flushes++;                        /* @req UI-21 */
     }
 #else
+    lv_area_t landed;
+    px_map = panel_rotation_flush(area, px_map, &landed);   /* @req HW-70 */
+    area = &landed;
     /* esp_lcd's draw_bitmap end coordinates are exclusive; LVGL's are inclusive. */
     esp_lcd_panel_draw_bitmap(s_panel, area->x1, area->y1,
                               area->x2 + 1, area->y2 + 1, px_map);
@@ -182,6 +186,13 @@ esp_err_t board_display_init(lv_display_t **out_disp)
 #endif
 
     lv_display_set_flush_cb(disp, flush_cb);
+    /* @req HW-70. The bench is an rgb panel: it turns on the CPU, in bands only (a direct framebuffer has no
+     * flush to turn). Nothing is stored here: the bench has no board configuration. */
+    panel_rotation_start(&(panel_rotation_port_t) {
+        .display = disp, .width = BOARD_LCD_H_RES, .height = BOARD_LCD_V_RES, .bus = "rgb",
+        .flush_turns = BOARD_FB_MODE == FB_MODE_PARTIAL,
+        .buffer_bytes = (size_t) BOARD_LCD_H_RES * FLUSH_LINES * sizeof(uint16_t),
+    });
     /* @req UI-21. What a redraw costs, measured where LVGL brackets one -
      * the same pair panel_display.c registers, on the same events. */
     lv_display_add_event_cb(disp, on_refr_start, LV_EVENT_REFR_START, NULL);
@@ -220,41 +231,6 @@ esp_err_t board_key_init(int gpio)
 bool board_key_held(int gpio)
 {
     (void) gpio;
-    return false;
-}
-
-/* @req UI-18
- *
- * The emulated panel is a fixed virtual framebuffer over esp_lcd_qemu_rgb -
- * the rgb-bus case panel.h's own comment describes, and for the identical
- * reason: nothing here ever reads swap_xy/mirror_x/mirror_y or sends a
- * MADCTL-shaped command to anything, so there is no live path to offer.
- * Correctly never offering the control on the bench is the point, not a
- * gap - PANEL_SIM boots straight into whatever board.h fixed at build
- * time and always has. */
-bool panel_orient_live_capable(const panel_config_t *c)
-{
-    (void) c;
-    return false;
-}
-
-esp_err_t panel_orient_apply_live(bool swap_xy, bool mirror_x, bool mirror_y)
-{
-    (void) swap_xy;
-    (void) mirror_x;
-    (void) mirror_y;
-    return ESP_ERR_NOT_SUPPORTED;
-}
-
-/* Nothing on this backend is configured from a swap_xy/mirror triple at all,
- * so there is no live orientation to report - which is the honest answer
- * here, and the one that stops a caller computing a next rotation from a
- * number this board never had. @req UI-18 */
-bool panel_orient_current(bool *swap_xy, bool *mirror_x, bool *mirror_y)
-{
-    (void) swap_xy;
-    (void) mirror_x;
-    (void) mirror_y;
     return false;
 }
 

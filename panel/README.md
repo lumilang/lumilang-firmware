@@ -30,7 +30,9 @@ configuration back over the console:
     setup mac=C0:4E:.. id=dlc35010r ctrl=ILI9488 bus=i80 w=480 h=320 dw=16 \
           sig=18,48,45,-1,-1,46,-1 data=47,21,.. bgr=1 swap_xy=1 tsda=38 tscl=39
 
-`panel_setup.c` parses that, writes it whole, and restarts into it. The line
+`panel_setup.c` parses that, writes it whole, and restarts into it. `rot=`/`rotm=` (0, 90, 180, 270: shown,
+mounted), `rotby=` (auto, controller, cpu) and `madctl=` (-1, or a byte written to 0x36 at boot) are the
+rotation (HW-70); `ROTATE` and `MADCTL` change it live over the control channel (`CONTROL.md`). The line
 carries the MAC it was measured on and this board refuses one addressed
 somewhere else — a pin map belongs to the board it was measured on, and
 writing one board's map into another drives sixteen pins according to a

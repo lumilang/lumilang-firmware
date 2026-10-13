@@ -35,6 +35,7 @@ typedef struct probe_board_s {
     int data_width;
     bool backlight_active_low;
     bool swap_xy, mirror_x, mirror_y;
+    int rotation;   /* @req HW-70: degrees mounted turned */
     const char *touch_controller;
     const char *touch_addr;
     int touch[4];   /* sda scl int rst */
@@ -53,7 +54,7 @@ static const probe_board_t PROBE_BOARDS[] = {
         .data = {47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4},
         .data_width = 16,
         .backlight_active_low = false,
-        .swap_xy = true, .mirror_x = false, .mirror_y = true,
+        .swap_xy = true, .mirror_x = false, .mirror_y = true, .rotation = 0,
         .touch_controller = "FT6236/FT5x06", .touch_addr = "0x38",
         .touch = {38, 39, -2, -2},
         .in_use = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48},
@@ -69,7 +70,7 @@ static const probe_board_t PROBE_BOARDS[] = {
         .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
         .data_width = 0,
         .backlight_active_low = false,
-        .swap_xy = false, .mirror_x = true, .mirror_y = false,
+        .swap_xy = false, .mirror_x = true, .mirror_y = false, .rotation = 0,
         .touch_controller = "CST816", .touch_addr = "0x15",
         .touch = {4, 5, 0, 1},
         .in_use = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 18, 19, 20, 21},
@@ -85,7 +86,7 @@ static const probe_board_t PROBE_BOARDS[] = {
         .data = {4, 5, 6, 7, 15, 8, 20, 3, 46, 9, 10, 11, 12, 13, 14, 0},
         .data_width = 16,
         .backlight_active_low = false,
-        .swap_xy = false, .mirror_x = false, .mirror_y = false,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false, .rotation = 0,
         .touch_controller = "GT911", .touch_addr = "0x5D",
         .touch = {19, 45, -2, -2},
         .in_use = {0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 38, 39, 45, 46, 47, 48},
@@ -101,7 +102,7 @@ static const probe_board_t PROBE_BOARDS[] = {
         .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
         .data_width = 0,
         .backlight_active_low = false,
-        .swap_xy = false, .mirror_x = false, .mirror_y = false,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false, .rotation = 0,
         .touch_controller = "FT3267", .touch_addr = "0x38",
         .touch = {11, 12, 14, -2},
         .in_use = {1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 40, 41, 42, 46},
@@ -117,7 +118,7 @@ static const probe_board_t PROBE_BOARDS[] = {
         .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
         .data_width = 0,
         .backlight_active_low = false,
-        .swap_xy = false, .mirror_x = false, .mirror_y = false,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false, .rotation = 0,
         .touch_controller = "unknown", .touch_addr = "0x00",
         .touch = {-1, -1, -1, -1},
         .in_use = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47},
@@ -133,7 +134,7 @@ static const probe_board_t PROBE_BOARDS[] = {
         .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
         .data_width = 0,
         .backlight_active_low = false,
-        .swap_xy = false, .mirror_x = false, .mirror_y = false,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false, .rotation = 0,
         .touch_controller = "unknown", .touch_addr = "0x00",
         .touch = {-1, -1, -1, -1},
         .in_use = {1, 2, 3, 4, 5, 6, 7, 9, 10, 38, 43, 44},
@@ -149,7 +150,7 @@ static const probe_board_t PROBE_BOARDS[] = {
         .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
         .data_width = 0,
         .backlight_active_low = true,
-        .swap_xy = false, .mirror_x = false, .mirror_y = false,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false, .rotation = 180,
         .touch_controller = "GT911", .touch_addr = "0x5D",
         .touch = {7, 8, -2, -2},
         .in_use = {2, 3, 4, 5, 7, 8, 14, 15, 16, 17, 18, 19, 28, 29, 30, 31, 32, 33, 34, 36, 46, 47, 48},
@@ -175,7 +176,7 @@ static const probe_board_t PROBE_ANSWER_KEY_BOARDS[] = {
         .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
         .data_width = 0,
         .backlight_active_low = false,
-        .swap_xy = false, .mirror_x = true, .mirror_y = false,
+        .swap_xy = false, .mirror_x = true, .mirror_y = false, .rotation = 0,
         .touch_controller = "XPT2046", .touch_addr = "0x00",
         .touch = {-2, -2, -1, -1},
         .in_use = {2, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 36},
@@ -191,7 +192,7 @@ static const probe_board_t PROBE_ANSWER_KEY_BOARDS[] = {
         .data = {15, 7, 6, 5, 4, 9, 46, 3, 8, 16, 1, 14, 21, 47, 48, 45},
         .data_width = 16,
         .backlight_active_low = false,
-        .swap_xy = false, .mirror_x = false, .mirror_y = false,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false, .rotation = 0,
         .touch_controller = "GT911", .touch_addr = "0x5D",
         .touch = {19, 20, 38, -2},
         .in_use = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48},

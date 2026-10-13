@@ -150,6 +150,16 @@ def shape_of(v):
     return v
 
 
+def rotation_of(panel):
+    """@req HW-70. The wiring triple and the mounting degrees: `rotation: 180`, or the triple with `degrees:`."""
+    stated = panel.get("rotation") or {}
+    plain = isinstance(stated, int) and not isinstance(stated, bool)
+    wiring, degrees = ({}, stated) if plain else (stated, stated.get("degrees", 0))
+    if degrees not in (0, 90, 180, 270) or isinstance(degrees, bool):
+        raise SystemExit(f"panel.rotation must be 0, 90, 180 or 270 degrees, got {degrees!r}")
+    return wiring, degrees
+
+
 def emit_pins(names, src):
     return ", ".join(str(pin(src.get(n))) for n in names)
 
@@ -489,9 +499,8 @@ def board_row(a, b):
     a("        .data = {%s}," % ", ".join(str(x) for x in b["data"]))
     a("        .data_width = %d," % b["dwidth"])
     a("        .backlight_active_low = %s," % ("true" if b["bl_active_low"] else "false"))
-    a("        .swap_xy = %s, .mirror_x = %s, .mirror_y = %s," % tuple(
-        "true" if b["rot"].get(k) else "false"
-        for k in ("swap_xy", "mirror_x", "mirror_y")))
+    a("        .swap_xy = %s, .mirror_x = %s, .mirror_y = %s, .rotation = %d," % (
+        *("true" if b["rot"].get(flag) else "false" for flag in ("swap_xy", "mirror_x", "mirror_y")), b["mount"]))
     a("        .touch_controller = %s, .touch_addr = %s," % (
         c_str(b["touch_ctrl"]), c_str(b["touch_addr"])))
     a("        .touch = {%s}," % b["touch"])
@@ -539,7 +548,7 @@ def main():
             "diagonal_mm": mm(panel.get("diagonal_mm")),
             "shape": shape_of(panel.get("shape")),
             "bl_active_low": bool(ppins.get("backlight_active") == "low"),
-            "rot": panel.get("rotation", {}) or {},
+            "rot": rotation_of(panel)[0], "mount": rotation_of(panel)[1],
             "touch_ctrl": touch.get("controller", "unknown"),
             "touch_addr": touch.get("addr", "0x00"),
             "touch": emit_pins(TOUCH_PINS, tpins),
@@ -585,7 +594,7 @@ def main():
     a("    int data[16];")
     a("    int data_width;")
     a("    bool backlight_active_low;")
-    a("    bool swap_xy, mirror_x, mirror_y;")
+    a("    bool swap_xy, mirror_x, mirror_y;\n    int rotation;   /* @req HW-70: degrees mounted turned */")
     a("    const char *touch_controller;")
     a("    const char *touch_addr;")
     a("    int touch[4];   /* sda scl int rst */")
@@ -909,4 +918,7 @@ def main():
 
 
 if __name__ == "__main__":
+    if {"-h", "--help"} & set(sys.argv[1:]):
+        print(__doc__.strip() + "\n\nusage: boardgen.py [--check]   --check: exit 1 when a generated header is stale")
+        sys.exit(0)
     sys.exit(main())

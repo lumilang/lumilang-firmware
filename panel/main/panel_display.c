@@ -44,6 +44,7 @@
 #include "input_stats.h"
 #include "panel_xpt2046.h"
 #include "panel.h"
+#include "panel_rotation.h"
 
 static const char *TAG = "disp";
 
@@ -56,6 +57,8 @@ static panel_config_t         s_cfg;
  * whether there is one at all is what tells a queued bus apart from a
  * framebuffer. NULL on an rgb bus, which has no command channel. */
 static esp_lcd_panel_io_handle_t s_io;
+/* @req HW-70. Where a raw MADCTL goes: s_io on spi/i80/qspi, the DBI channel on dsi; none on rgb or e-paper. */
+static esp_lcd_panel_io_handle_t s_command_io;
 /* The family start_panel_driver() constructs (HW-65), chosen before the bus is opened. */
 static board_io_panel_kind_t s_kind;
 
@@ -602,6 +605,9 @@ static void flush_whole(lv_display_t *d, const lv_area_t *a, const uint8_t *px)
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     lat_flush_begin(d);   /* @req UI-90 */
+    lv_area_t landed;
+    px = panel_rotation_flush(a, px, &landed);   /* @req HW-70 */
+    a = &landed;
     if (s_flush_async && s_chunk_align) {
         int w = lv_area_get_width(a), h = lv_area_get_height(a), n;
         if (cut_fits(w, h, &n)) {
@@ -1180,7 +1186,7 @@ static esp_err_t start_dsi(const panel_config_t *c)
         .reset_gpio = c->sig[0],
         .bgr = c->bgr,
     };
-    return board_io_dsi_open(&dsi, &s_panel);
+    return board_io_dsi_open(&dsi, &s_panel, &s_command_io);
 }
 #endif
 
@@ -1536,13 +1542,12 @@ static void open_touch(const panel_config_t *c)
     if (!bus) {
         return;
     }
+    /* The controller's frame, before the swap: upright at the mounting rotation (HW-70). esp_lcd_touch
+     * mirrors against these maxima, then swaps; panel_rotation_start() sets the flags. */
+    bool across = c->swap_xy != (c->rotation_mount % 180 != 0);
     board_io_touch_t touch = {
-        /* The controller's frame, before the swap: esp_lcd_touch mirrors against these maxima,
-         * then swaps. probe_touch_open() uses the same convention; the transform crosses. */
-        .x_max = c->swap_xy ? c->height : c->width,
-        .y_max = c->swap_xy ? c->width  : c->height,
-        /* The panel's transform, applied to taps as well: without it the screen is right
-         * way up and the touches are not. */
+        .x_max = across ? c->height : c->width,
+        .y_max = across ? c->width  : c->height,
         .swap_xy = c->swap_xy, .mirror_x = c->mirror_x, .mirror_y = c->mirror_y,
         .reset_gpio = c->touch_rst >= 0 ? c->touch_rst : -1,
         .interrupt_gpio = c->touch_int >= 0 ? c->touch_int : -1,   /* @req HW-64: picks a GT911's address */
@@ -1580,29 +1585,56 @@ static void apply_board_holds(const char *id)
     panel_ports_start(id);   /* @req HW-58: what the board file lends plugins; opens nothing */
 }
 
-/* The panel's mounting transform, set once after init. */
-static void orient_panel(const panel_config_t *c)
+/* @req HW-70. panel_rotation.c's way to the controller: the swap first, since a mirror before it mirrors the
+ * wrong axis. An rgb driver may refuse both; panel_rotation.c says so and turns on the CPU. */
+static esp_err_t controller_turn(board_io_flip_t flip)
 {
-    /* Order matters: swapping the axes after mirroring mirrors the wrong one.
-     * The probe reports these three together for the same reason.
-     *
-     * On an rgb bus these are a software transform costing a full-frame copy
-     * per draw, and the driver may refuse them outright. A refusal is worth a
-     * line in the log and is not worth failing over: an upside-down panel is
-     * still a panel, and this is a wall display rather than an instrument. */
-    esp_err_t rot = ESP_OK;
-    if (c->swap_xy) {
-        rot = esp_lcd_panel_swap_xy(s_panel, true);
+    esp_err_t swap = esp_lcd_panel_swap_xy(s_panel, flip.swap_xy);
+    return swap != ESP_OK ? swap : esp_lcd_panel_mirror(s_panel, flip.mirror_x, flip.mirror_y);
+}
+
+/* @req HW-70. esp_lcd_touch applies these in software on the next sample, whatever the controller. */
+static esp_err_t touch_turn(board_io_flip_t flip)
+{
+    esp_err_t swap = esp_lcd_touch_set_swap_xy(s_touch, flip.swap_xy);
+    esp_err_t mirror_x = esp_lcd_touch_set_mirror_x(s_touch, flip.mirror_x);
+    esp_err_t mirror_y = esp_lcd_touch_set_mirror_y(s_touch, flip.mirror_y);
+    return swap != ESP_OK ? swap : mirror_x != ESP_OK ? mirror_x : mirror_y;
+}
+
+static esp_err_t register_write(uint8_t value)
+{
+    return esp_lcd_panel_io_tx_param(s_command_io, 0x36, &value, 1);
+}
+
+static esp_err_t store_rotation(int degrees, const char *rotate_by)
+{
+    s_cfg.rotation = degrees;
+    strlcpy(s_cfg.rotate_by, rotate_by, sizeof s_cfg.rotate_by);
+    return panel_config_store(&s_cfg);
+}
+
+/* @req HW-70 @req UI-18. The stored rotation on the glass, once the display and touch are up. */
+static void start_rotation(const panel_config_t *config, int span)
+{
+    if (!s_is_epd && config->bus != PANEL_BUS_RGB && !s_command_io) {
+        s_command_io = s_io;
     }
-    esp_err_t mir = esp_lcd_panel_mirror(s_panel, c->mirror_x, c->mirror_y);
-    if (rot != ESP_OK || mir != ESP_OK) {
-        if (c->bus == PANEL_BUS_RGB || c->bus == PANEL_BUS_DSI) {
-            ESP_LOGW(TAG, "this rgb panel will not rotate or mirror in the "
-                          "driver - the picture may be flipped");
-        } else {
-            ESP_ERROR_CHECK(rot);
-            ESP_ERROR_CHECK(mir);
-        }
+    panel_rotation_port_t port = {
+        .display = s_lv_disp, .width = config->width, .height = config->height,
+        .bus = s_is_epd ? "epd" : bus_name(config->bus),
+        .wiring = {config->swap_xy, config->mirror_x, config->mirror_y},
+        .degrees = config->rotation, .mount = config->rotation_mount, .rotate_by = config->rotate_by,
+        .flush_turns = !s_is_epd,
+        .buffer_bytes = (size_t) span * (size_t) draw_buffer_lines(config, span) * DRAW_BYTES_PER_PIXEL,
+        .controller_turn = controller_turn,
+        .touch_turn = s_touch ? touch_turn : NULL,
+        .register_write = s_command_io ? register_write : NULL,
+        .store = store_rotation,
+    };
+    panel_rotation_start(&port);
+    if (config->madctl >= 0) {
+        panel_orient_madctl((uint8_t) config->madctl);
     }
 }
 
@@ -1727,7 +1759,6 @@ esp_err_t panel_display_start(const panel_config_t *c)
         ESP_RETURN_ON_ERROR(start_lcd(c, span), TAG, "the panel");
     }
 
-    orient_panel(c);
     open_spi_touch(c);      /* @req HW-40: before LVGL - its first-boot taps draw on the bare panel */
     lv_init();
     s_lv_disp = lv_display_create(c->width, c->height);
@@ -1760,6 +1791,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
         xTaskCreatePinnedToCore(touch_task, "touch", TOUCH_STACK, NULL, 6, &s_touch_task, 1);
     }
 
+    start_rotation(c, span);
     lv_tick_set_cb(tick_ms);
 
     ESP_LOGI(TAG, "panel up: %dx%d, touch %s", c->width, c->height,
@@ -1767,148 +1799,3 @@ esp_err_t panel_display_start(const panel_config_t *c)
     return ESP_OK;
 }
 
-/* @req UI-18
- *
- * Whether this board can change orientation without a restart. Derived from
- * the bus rather than probed against the vtable at the point of asking,
- * because the bus IS the fact that decides it: an rgb panel has no command
- * channel - "nothing is sent to it" is start_rgb()'s own comment above - so
- * there is no MADCTL to write live regardless of what any function pointer
- * says. Every other bus this project targets drives esp_lcd_ili9341 or
- * esp_lcd_ili9488, and reading both sources confirms swap_xy/mirror are
- * plain LCD_CMD_MADCTL writes, valid any time after esp_lcd_panel_init() -
- * which the boot sequence above already proves by calling them live, once,
- * right after init.
- *
- * One answer for the whole four-state cycle rather than one per rotation:
- * nothing in this project makes any of 0/90/180/270 available where another
- * is not. The display side is the same MADCTL write regardless of which
- * bits it carries; the touch side (below) always accepts a live change,
- * hardware setter or software fallback; the draw-buffer and bus sizing
- * this file computes at boot (span, above) is sized for whichever dimension
- * is larger from the start; and HW-15's PSRAM cut reads LVGL's live
- * resolution at flush time and checks both dimensions at boot, so it
- * follows a rotation on its own. */
-bool panel_orient_live_capable(const panel_config_t *c)
-{
-    return c && c->bus != PANEL_BUS_RGB && c->bus != PANEL_BUS_DSI;
-}
-
-/* @req UI-18
- *
- * The panel driver, the touch controller and (when swap_xy changes) LVGL's
- * own notion of the display's resolution all change together, in one call
- * path, so nothing downstream can observe a state where only some of them
- * have moved.
- *
- * Touch: esp_lcd_touch_set_swap_xy()/_mirror_x()/_mirror_y() are read from
- * esp_lcd_touch.c (not assumed) to always return ESP_OK and take effect -
- * every touch controller this project uses (GT911, FT5x06) implements none
- * of the three as a hardware register, so esp_lcd_touch's own software path
- * applies the flag to the next sample instead, which is exactly the
- * "runtime, no rebuild" property this needs. What that software path reads
- * to do the mirror step is `x_max`/`y_max`, applied to the raw sample
- * *before* the swap - and those two fields are `esp_lcd_touch_config_t`
- * construction-time-only, with no live setter of their own. This function
- * never touches them: they were set once, in panel_display_start(), from
- * this board's physical wiring, and stay correct through every live
- * orientation change for exactly that reason - "set them once from the
- * true native range and leave them alone" is not a workaround, it is what
- * not calling a setter that does not exist already does.
- *
- * s_panel, s_touch and s_lv_disp are panel_display_start()'s own statics,
- * which is exactly the scope this belongs in: nothing outside this file has
- * ever had a live handle to any of them. */
-/* @glass-hazard UI-18 prior:#302,#411,#413: this live-apply path (and round_area()/dma_chunk_lines() downstream of it) has produced a rotation bug on real glass through four prior "completed" attempts; every attempt was green on host/QEMU tests. See REG-6; retag or remove once a fix is glass-confirmed. */
-esp_err_t panel_orient_apply_live(bool swap_xy, bool mirror_x, bool mirror_y)
-{
-    if (!panel_orient_live_capable(&s_cfg)) {
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-    esp_err_t derr = ESP_OK;
-    if (swap_xy != s_cfg.swap_xy) {
-        derr = esp_lcd_panel_swap_xy(s_panel, swap_xy);
-    }
-    if (derr == ESP_OK) {
-        esp_err_t mrr = esp_lcd_panel_mirror(s_panel, mirror_x, mirror_y);
-        derr = (mrr != ESP_OK) ? mrr : derr;
-    }
-    esp_err_t terr = ESP_OK;
-    if (s_touch) {
-        esp_err_t t1 = (swap_xy == s_cfg.swap_xy) ? ESP_OK
-                      : esp_lcd_touch_set_swap_xy(s_touch, swap_xy);
-        esp_err_t t2 = esp_lcd_touch_set_mirror_x(s_touch, mirror_x);
-        esp_err_t t3 = esp_lcd_touch_set_mirror_y(s_touch, mirror_y);
-        terr = (t1 != ESP_OK) ? t1 : (t2 != ESP_OK) ? t2 : t3;
-    }
-    if (derr != ESP_OK || terr != ESP_OK) {
-        ESP_LOGE(TAG, "live orientation change refused (display %s, touch "
-                      "%s) - the config on disk is unchanged",
-                 esp_err_to_name(derr), esp_err_to_name(terr));
-        return (derr != ESP_OK) ? derr : terr;
-    }
-    /* LVGL's own idea of the display's shape, only when it actually changed
-     * - a 180-degree change swaps nothing here, and calling this
-     * unconditionally would ask LVGL to invalidate and re-lay-out the whole
-     * tree for a resolution that did not move. c->width/c->height are the
-     * fixed, probe-measured logical dimensions and never change themselves;
-     * only which of the two is "horizontal" does, so the new resolution is
-     * read directly off the new swap_xy rather than off the direction of
-     * the change - swapped is (height, width), not swapped is (width,
-     * height), regardless of which one this call is undoing. HW-15's
-     * round_area and flush chunking read this resolution live, so they
-     * follow it without being told. */
-    if (swap_xy != s_cfg.swap_xy) {
-        if (swap_xy) {
-            lv_display_set_resolution(s_lv_disp, s_cfg.height, s_cfg.width);
-        } else {
-            lv_display_set_resolution(s_lv_disp, s_cfg.width, s_cfg.height);
-        }
-    }
-    /* s_cfg moves first and unconditionally, because it is the record of
-     * what the hardware is actually doing, and the hardware has already
-     * done it. A store that fails must not be able to make this file
-     * believe the panel is still in the orientation it just left - the next
-     * quarter turn is computed from here (panel_orient_current), and
-     * computing it from a stale triple would turn the wrong way. */
-    s_cfg.swap_xy  = swap_xy;
-    s_cfg.mirror_x = mirror_x;
-    s_cfg.mirror_y = mirror_y;
-
-    esp_err_t serr = panel_config_store(&s_cfg);
-    if (serr != ESP_OK) {
-        /* The change is applied and visible and can be tapped again; what
-         * it is not is remembered. Saying so is the whole of what can be
-         * done here: un-applying it would need the same driver calls that
-         * have just been shown to be the reliable half of this pair, and
-         * would leave the glass disagreeing with both the disk and the
-         * person. The failure direction is the safe one - the next boot
-         * comes up in the last orientation that did persist. */
-        ESP_LOGE(TAG, "orientation applied but not stored (%s): the panel is "
-                      "turned now and will come back in its previous "
-                      "orientation after a restart",
-                 esp_err_to_name(serr));
-        return serr;
-    }
-    ESP_LOGI(TAG, "orientation changed live: swap_xy %d mirror_x %d "
-                  "mirror_y %d", swap_xy, mirror_x, mirror_y);
-    return ESP_OK;
-}
-
-/* @req UI-18. The live triple, from the one place that knows it. */
-bool panel_orient_current(bool *swap_xy, bool *mirror_x, bool *mirror_y)
-{
-    if (!s_panel) {
-        return false;
-    }
-    if (swap_xy) {
-        *swap_xy = s_cfg.swap_xy;
-    }
-    if (mirror_x) {
-        *mirror_x = s_cfg.mirror_x;
-    }
-    if (mirror_y) {
-        *mirror_y = s_cfg.mirror_y;
-    }
-    return true;
-}

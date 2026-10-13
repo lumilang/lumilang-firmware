@@ -53,6 +53,7 @@
 #include "fps_overlay.h"
 #include "navbar.h"
 #include "panel.h"
+#include "board_io_orient.h"
 #include "panel_time.h"
 #include "plug.h"
 #include "plug_doc.h"
@@ -143,12 +144,7 @@ static void append_fps_row(void)
 
 static void build(void)
 {
-    /* @req UI-18. Read once, like everything else this sheet shows - the
-     * capability is a property of the board and does not change between
-     * one open of the sheet and the next. */
-    panel_config_t cfg;
-    panel_config_load(&cfg);
-    bool orient_live = panel_orient_live_capable(&cfg);
+    bool orient_live = panel_orient_live_capable();   /* @req UI-18 @req HW-70 */
 
     char ssid[33] = "";
     bool up = panel_wifi_is_connected();
@@ -456,24 +452,8 @@ static void build(void)
         "\"class\":\"k\"}]}]},",
         navbar_mode_name(navbar_mode()));
     append_fps_row(); /* @req UI-33 */
-    /* Same row idiom as Navigation above - a button, value on the right,
-     * applied at once and the row redrawn to say so. @req UI-18
-     *
-     * Present only where panel_orient_live_capable() says yes. Not
-     * greyed-out on a board that cannot: a control that appears and then
-     * does nothing is worse than one that was never there, and the absence
-     * is itself the honest answer on this board's hardware rather than a
-     * gap to explain.
-     *
-     * "Rotate", not a degree: each tap advances one quarter turn through
-     * all four states and returns to the start on the fourth, and while
-     * that is always a genuine rotation (never a mirror reflection - see
-     * V_ORIENT below for the arithmetic that guarantees it), which of the
-     * two swap_xy states is clockwise and which is counterclockwise is a
-     * controller-specific MADCTL fact this project has no second board to
-     * confirm (panel.h). Naming a degree here would be a claim this row
-     * cannot back up; a live, restartless change makes a wrong guess about
-     * direction cheap to correct - tap again. */
+    /* @req UI-18 @req HW-70. Present only where panel_orient_live_capable(): absent, not greyed, elsewhere.
+     * "Rotate", not a degree: which way a MADCTL quarter turn goes is unconfirmed (panel.h). */
     if (orient_live) {
         plug_doc_writef(s_w,
             "{\"type\":\"button\",\"id\":\"set_orient\",\"width\":\"fill\",\"height\":\"7mm\","
@@ -870,90 +850,33 @@ void ui_settings_show(void)
     fflush(stdout);
 }
 
-/* The verb dispatch itself, plus one thing no single verb owns: whether the
- * app underneath this sheet needs telling about what just happened.
- * `*refresh_app` starts false and only a verb that actually changed
- * something the app reads live (V_ORIENT, V_NAV - so far) sets it, which is
- * what lets `ui_settings_event()` below call `plug_refresh(NULL)` in exactly
- * one place rather than each such verb remembering to bolt its own call on,
- * the way V_ORIENT alone used to. A verb that only redraws this sheet
- * (V_CLOSE, V_WIFI, V_LIGHT, V_OTA, V_RESTART) never touches it, so it stays
- * false and costs nothing. @req UI-18 */
-/* One quarter turn forward from whatever is on the glass now, computed from
- * the current live state rather than from a remembered starting point,
- * which is what makes this stateless: apply it four times and swap_xy,
- * mirror_x and mirror_y are all back where they started. The step is the
- * fixed transform that keeps every state a genuine rotation - never a
- * mirror reflection, which flipping the "wrong" one of the three bits would
- * produce instead: toggle swap_xy, and toggle exactly one mirror bit each
- * time, alternating which one. From (sx=0,mx=b,my=c) that visits
- * (1,b,!c) -> (0,!b,!c) -> (1,!b,c) -> (0,b,c), and the second stop is
- * always a true 180-degree point reflection of the first, regardless of
- * what b and c started as - the one fact this project can state about the
- * cycle with full confidence without a second board to check the other two
- * stops against (panel.h). Applied at once, live, for the same reason
- * V_NAV is below: a person sees what they chose while the sheet is still
- * open. No restart, because panel_orient_live_capable() is what decided
- * whether this row exists at all (build(), above); a tap only ever reaches
- * this handler on a board that already said yes. @req UI-18 */
+/* @req UI-18 @req HW-70. A quarter turn on from where the glass is (panel_orient_state(), not storage), applied
+ * live and then stored; four taps return. panel_orient_apply() tells the app underneath itself. */
 /* @glass-hazard UI-18 prior:#302,#411,#413: rotation still reproduces on real glass after four prior "completed" attempts (plug_refresh(NULL), two source-level investigations, a shipped invalidate-calls fix later reverted as confirmed not to fix it) - every one green on host/QEMU, none resolving on the board. See REG-6; retag or remove once a fix is glass-confirmed. */
-static void dispatch_verb_orient(bool *refresh_app)
+static void dispatch_verb_orient(void)
 {
-    /* Asked of the live panel, not of storage. panel_config_load() would
-     * answer this question wrongly and quietly on a board whose NVS read
-     * fails: it fills in an empty or compiled-in triple and returns an
-     * error, so a tap would turn a quarter from an orientation
-     * this panel is not in, and then persist it. panel_orient_current()
-     * either knows or says it does not. */
-    bool sx, mx, my;
-    if (!panel_orient_current(&sx, &mx, &my)) {
-        ESP_LOGE(TAG, "cannot read the orientation on the glass, so "
-                      "there is no next quarter turn to compute - "
-                      "leaving the panel as it is");
+    board_io_orientation_t now;
+    if (!panel_orient_state(&now)) {
+        ESP_LOGE(TAG, "no panel is up to say where it is turned - leaving it as it is");
         ui_settings_show();
         return;
     }
-    bool new_sx = !sx;
-    bool new_mx = sx ? !mx : mx;
-    bool new_my = sx ? my  : !my;
-    esp_err_t err = panel_orient_apply_live(new_sx, new_mx, new_my);
-    if (err != ESP_OK) {
-        /* Two different failures, and the log says which: refused outright
-         * (nothing moved) or applied-but-not-stored (the glass turned and a
-         * restart will undo it). panel_display.c has said which of the two
-         * it was; this is the tap that caused it. */
-        ESP_LOGE(TAG, "orientation change did not fully succeed (%s)",
-                 esp_err_to_name(err));
+    /* The confirm hook (board-confirm) takes over from the commit below once it lands. */
+    esp_err_t result = panel_orient_apply((now.degrees + 90) % 360, NULL);
+    if (result == ESP_OK) {
+        result = panel_orient_commit();
     }
-    /* The app underneath this sheet, not just the sheet itself, needs
-     * telling - UI-22 keeps it undrawn while the sheet is up, but
-     * "undrawn" is not "unchanged": it is a screen LVGL already resized in
-     * panel_orient_apply_live() (lv_display_set_resolution() moves the
-     * screen object and the layers, LV_EVENT_SIZE_CHANGED and all), built
-     * from a document that was never told to lay out again. See
-     * dispatch_verb()'s own header comment for how that "telling" is done,
-     * and why in exactly one place.
-     *
-     * Asked of the live panel, not of `err`: `err` conflates a refusal that
-     * moved nothing with a real apply whose *storage* failed afterwards
-     * (panel_orient_apply_live()'s own comment above panel_config_store()
-     * names both), and only the latter still owes the app a telling.
-     * `panel_orient_current()` reads `s_cfg.swap_xy`, which is updated
-     * unconditionally before storage is ever attempted - re-reading it
-     * tells the two failures apart where `err` alone cannot. Compared on
-     * `swap_xy` alone, not the full triple: it is the one bit a turn ever
-     * moves LVGL's resolution over (`180° never needs it` - the need
-     * section above), and `new_sx` is always `!sx` here, so this is "did
-     * the glass reach the resolution-relevant half of the turn just
-     * asked for". History and the regression this caught on the host
-     * tier's stubbed mirror-bit tracking: `requirements/UI-18.md`,
-     * 2026-09-10. @req UI-18 */
-    bool cur_sx;
-    *refresh_app = panel_orient_current(&cur_sx, NULL, NULL) &&
-                   cur_sx == new_sx;
-    ui_settings_show();                     /* redraw either way */
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "rotation did not fully succeed (%s)", esp_err_to_name(result));
+    }
+    ui_settings_show();
 }
 
+/* The verb dispatch itself, plus one thing no single verb owns: whether the
+ * app underneath this sheet needs telling about what just happened.
+ * `*refresh_app` starts false and only a verb that changed something the app
+ * reads live sets it (V_NAV; a rotation tells the app in panel_rotation.c), so
+ * `ui_settings_event()` calls `plug_refresh(NULL)` in one place. @req UI-18 */
 static bool dispatch_verb(const char *verb, bool *refresh_app)
 {
     if (!verb) {
@@ -999,7 +922,7 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
         return true;
     }
     if (!strcmp(verb, V_ORIENT)) {
-        dispatch_verb_orient(refresh_app);
+        dispatch_verb_orient();
         return true;
     }
     if (!strcmp(verb, V_NAV)) {
@@ -1015,9 +938,8 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
         /* navbar_apply() always sets the screen's bar inset - unconditionally,
          * even on the round-panel redirect above - and that value is baked
          * into every document's pad_bottom at the next lumilang_load(), not
-         * read live. The app underneath this sheet has the same staleness
-         * UI-18's V_ORIENT above does, for the same reason: nothing here ever
-         * told it. See dispatch_verb()'s header comment. */
+         * read live, so the app underneath is stale until told. See
+         * dispatch_verb()'s header comment. */
         *refresh_app = true;
         ui_settings_show();                 /* redraw, so the row says the new state */
         return true;

@@ -32,7 +32,9 @@ typedef struct {
     const char *render;     /* LVGL's colour format: rgb565, rgb565s, l8, i1 */
     const char *wire;       /* what the controller is sent: rgb565, rgb888, bw */
     int bits;               /* colour depth on the glass */
-    bool bgr, swap_bytes, invert, swap_xy, mirror_x, mirror_y;
+    bool bgr, swap_bytes, invert, swap_xy, mirror_x, mirror_y;   /* swap/mirror: the wiring */
+    int rotation;           /* @req HW-70: degrees shown */
+    const char *rotate_by;  /* controller, cpu, none; NULL: not up */
     int diag_mm, w_mm, h_mm, dpi, inset;
     const char *shape;
     bool epd;               /* refresh class: e-paper, else instant */

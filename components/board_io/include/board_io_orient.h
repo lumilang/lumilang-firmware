@@ -1,0 +1,42 @@
+/* @req HW-70. Rotation arithmetic, IDF-free so plain cc tests it (test/test_board_io_orient.c). */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* A wiring triple in esp_lcd_touch's order: mirror against the raw maxima, then swap. */
+typedef struct {
+    bool swap_xy, mirror_x, mirror_y;
+} board_io_flip_t;
+
+/* Inclusive corners, as LVGL's areas. */
+typedef struct {
+    int x1, y1, x2, y2;
+} board_io_area_t;
+
+typedef struct board_io_orientation {
+    int degrees, mount;
+    const char *path, *reason;   /* board_io_rotation_path()'s */
+    board_io_flip_t touch;
+} board_io_orientation_t;
+
+/* 0, 90, 180 or 270. */
+bool board_io_rotation_valid(int degrees);
+
+/* `flip`, then the result turned `degrees` clockwise (any multiple of 90, negative too). */
+board_io_flip_t board_io_flip_turned(board_io_flip_t flip, int degrees);
+
+/* Where `area` of the picture shown at `degrees` lands on the width x height panel. */
+board_io_area_t board_io_area_turned(board_io_area_t area, int degrees, int width, int height);
+
+/* The area's width x height RGB565 pixels as they land, into `target`, which must not overlap `source`;
+ * 180 with `target` NULL reverses `source` in place. */
+void board_io_pixels_turned(uint16_t *source, uint16_t *target, int width, int height, int degrees);
+
+/* "controller" or "cpu" for a bus ("spi", "i80", "qspi", "rgb", "dsi", "epd") and a choice
+ * ("auto", "controller", "cpu", or "" for auto); *reason says why, for the log line. */
+const char *board_io_rotation_path(const char *bus, const char *choice, const char **reason);
+
+/* The one orientation line the panel logs at boot and at every change; snprintf's return. */
+int board_io_orientation_line(char *out, size_t size, const board_io_orientation_t *orientation);

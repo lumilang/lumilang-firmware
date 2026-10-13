@@ -40,6 +40,7 @@
 #include "logic.h"
 #include "probe.h"
 #include "board_io_display.h"
+#include "board_io_orient.h"
 #include "board_io_st7701.h"
 #include "board_io_touch.h"
 
@@ -1408,44 +1409,8 @@ void probe_touch_test(int seconds)
         return;
     }
 
-    i2c_master_bus_config_t bcfg = {
-        .i2c_port = -1,
-        .sda_io_num = s_up->touch[0],
-        .scl_io_num = s_up->touch[1],
-        .clk_source = I2C_CLK_SRC_DEFAULT,
-        .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = true,
-    };
-    i2c_master_bus_handle_t bus;
-    if (i2c_new_master_bus(&bcfg, &bus) != ESP_OK) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"touch i2c bus refused these pins\"}");
-        return;
-    }
-
-    esp_lcd_panel_io_handle_t tp_io = NULL;
-    esp_lcd_panel_io_i2c_config_t io_cfg = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
-    if (esp_lcd_new_panel_io_i2c(bus, &io_cfg, &tp_io) != ESP_OK) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"touch io failed\"}");
-        i2c_del_master_bus(bus);
-        return;
-    }
-    /* The controller reports in the panel's *native* frame, so the maxima are
-     * the un-swapped ones; the flags then rotate its output the same way the
-     * display was rotated, so a tap and the pixel under it agree. */
-    esp_lcd_touch_config_t tcfg = {
-        .x_max = s_up->swap_xy ? s_up->height : s_up->width,
-        .y_max = s_up->swap_xy ? s_up->width  : s_up->height,
-        .flags = {
-            .swap_xy = s_up->swap_xy,
-            .mirror_x = s_up->mirror_x,
-            .mirror_y = s_up->mirror_y,
-        },
-        .rst_gpio_num = lcd_pin(s_up->touch[3]),
-        .int_gpio_num = lcd_pin(s_up->touch[2]),
-    };
-    if (esp_lcd_touch_new_i2c_ft5x06(tp_io, &tcfg, &s_touch) != ESP_OK) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"ft5x06 init failed\"}");
-        i2c_del_master_bus(bus);
+    if (!probe_touch_open(s_up->touch[0], s_up->touch[1], s_up->swap_xy, s_up->mirror_x, s_up->mirror_y)) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"the touch controller did not open on these pins\"}");
         return;
     }
 
@@ -1459,10 +1424,10 @@ void probe_touch_test(int seconds)
         esp_lcd_panel_draw_bitmap(s_panel, 0, 0, 40, 40, sq);
         free(sq);
     }
-    probe_emitf("{\"t\":\"touch\",\"note\":\"a white square is at the TOP-LEFT "
-                "corner (0,0)-(40,40). Tap it. Coordinates near 0,0 mean the "
-                "axes are right; anything else names the swap or mirror.\","
-                "\"listening_s\":%d}", seconds);
+    probe_emitf("{\"t\":\"touch\",\"note\":\"a white square is at the panel's own "
+                "(0,0)-(40,40), top-left unless the board is mounted turned. Tap it. Coordinates "
+                "near 0,0 mean the axes are right; anything else names the swap or mirror.\","
+                "\"mounted\":%d,\"listening_s\":%d}", s_up->rotation, seconds);
 
     TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(seconds * 1000);
     int reported = 0;
@@ -1490,12 +1455,7 @@ void probe_touch_test(int seconds)
         probe_emitf("{\"t\":\"note\",\"msg\":\"no taps seen - the controller "
                     "answered on I2C but reported no touches\"}");
     }
-    /* The panel-io device has to go before the bus it is attached to, or the
-     * delete fails and the bus leaks. */
-    esp_lcd_touch_del(s_touch);
-    s_touch = NULL;
-    esp_lcd_panel_io_del(tp_io);
-    i2c_del_master_bus(bus);
+    probe_touch_close();
 }
 /* @req end */
 
@@ -1631,12 +1591,16 @@ bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror
     if (i2c_new_master_bus(&bcfg, &s_tbus) != ESP_OK) {
         return false;
     }
+    /* @req HW-70. Taps in the frame the probe draws in: touch reads upright at the mounting rotation, so it
+     * turns by that, against maxima of its own upright frame. */
+    board_io_flip_t flip = board_io_flip_turned((board_io_flip_t) {swap_xy, mirror_x, mirror_y}, s_up->rotation);
+    bool across = swap_xy != (s_up->rotation % 180 != 0);
     board_io_touch_t touch = {
-        .x_max = swap_xy ? s_up->height : s_up->width,
-        .y_max = swap_xy ? s_up->width  : s_up->height,
-        .swap_xy = swap_xy, .mirror_x = mirror_x, .mirror_y = mirror_y,
-        .reset_gpio = (s_up->touch[3] == PIN_NONE) ? -1 : s_up->touch[3],
-        .interrupt_gpio = (s_up->touch[2] == PIN_NONE) ? -1 : s_up->touch[2],
+        .x_max = across ? s_up->height : s_up->width,
+        .y_max = across ? s_up->width  : s_up->height,
+        .swap_xy = flip.swap_xy, .mirror_x = flip.mirror_x, .mirror_y = flip.mirror_y,
+        .reset_gpio = lcd_pin(s_up->touch[3]),
+        .interrupt_gpio = lcd_pin(s_up->touch[2]),
     };
     if (board_io_touch_attach(s_tbus, (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG(),
                               esp_lcd_touch_new_i2c_ft5x06, &touch, &s_touch, &s_tio) != ESP_OK) {

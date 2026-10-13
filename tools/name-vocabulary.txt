@@ -183,6 +183,7 @@ dn  # record key
 qspi  # Quad SPI bus, datasheet term
 dsi  # MIPI Display Serial Interface
 dbi  # MIPI Display Bus Interface
+madctl  # MIPI DCS memory access control register (0x36), the controller datasheet term
 mipi  # MIPI Alliance, the display interface family's name
 pclk  # pixel clock, RGB panel datasheet term
 sclk  # serial clock pin, SPI datasheet term
@@ -198,6 +199,7 @@ flappy  # Flappy Bird, the game's name
 uint  # C fixed-width unsigned type prefix (stdint.h)
 setjmp  # C standard library function
 =app_main  # ESP-IDF entry point
+=swap_xy  # esp_lcd's flag and setter name (esp_lcd_panel_swap_xy, esp_lcd_touch flags)
 =do_GET  # http.server.BaseHTTPRequestHandler hook
 =do_POST  # http.server.BaseHTTPRequestHandler hook
 =do_PUT  # http.server.BaseHTTPRequestHandler hook

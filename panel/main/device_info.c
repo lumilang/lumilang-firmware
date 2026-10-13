@@ -114,6 +114,10 @@ static void glass(w_t *w, const device_info_t *d)
             flag(w, FLAG[i], true);
         }
     }
+    if (set(d->rotate_by)) {   /* @req HW-70 */
+        num(w, "rotation", d->rotation);
+        str(w, "rotate_by", d->rotate_by);
+    }
     if (d->w_mm > 0 && d->h_mm > 0) {
         num(w, "w_mm", d->w_mm);
         num(w, "h_mm", d->h_mm);

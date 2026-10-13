@@ -1,0 +1,53 @@
+# The Rotate row on a board that turns on the CPU: present, and each tap turns the glass a quarter.
+#
+# @req HW-70
+# @req UI-18
+#
+#     python3 plugin/host/harness.py os --scenario \
+#         plugin/host/scenarios/rotate-cpu.yml --out /tmp/rotate-cpu
+
+scenario: rotate-cpu
+title: The Rotate row exists where the CPU turns the picture, and a tap turns it
+
+panel:
+  size: 480x320
+  shape: rect
+  nav: gesture
+
+images:
+  - name: current
+    set: [launcher, plugin-manager]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: pull-down
+    do: drag
+    x: 240
+    y: 2
+    dy: 200
+    expect:
+      present: [set_orient, set_orientv]
+
+  - name: reveal-rotate
+    do: scroll_to
+    target: set_orient
+
+  - name: quarter-turn
+    do: tap
+    target: set_orient
+    after_ms: 500
+    expect:
+      hit: set_orient
+
+  - name: reveal-rotate-again
+    # The sheet laid out again for the new shape, from its top.
+    do: scroll_to
+    target: set_orient
+
+  - name: half-turn
+    do: tap
+    target: set_orient
+    after_ms: 500
+    expect:
+      hit: set_orient

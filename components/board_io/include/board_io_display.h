@@ -146,7 +146,8 @@ typedef struct {
     bool bgr;
 } board_io_dsi_t;
 
-/* LDO, DSI bus, DBI channel, the controller's init and two cleared DPI framebuffers.
- * ESP_ERR_NOT_SUPPORTED, said, for a controller with no DSI driver here. */
-esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel);
+/* LDO, DSI bus, DBI channel (*command_io, the panel's to keep), the controller's init and two cleared DPI
+ * framebuffers. ESP_ERR_NOT_SUPPORTED, said, for a controller with no DSI driver here. */
+esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel,
+                            esp_lcd_panel_io_handle_t *command_io);
 #endif

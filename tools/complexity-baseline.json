@@ -28,6 +28,10 @@
    21,
    40
   ],
+  "lumilang/engine/luminode.c::decode": [
+   27,
+   52
+  ],
   "lumilang/examples/dali_house/generate.py::energy": [
    1,
    124
@@ -173,16 +177,12 @@
    128
   ],
   "panel/main/ctrl_channel.c::handle_line": [
-   42,
-   135
+   40,
+   134
   ],
   "panel/main/ctrl_channel.c::heaptrace_verb": [
    17,
    70
-  ],
-  "lumilang/engine/luminode.c::decode": [
-   27,
-   52
   ],
   "panel/main/gesture.c::gest_edge_at": [
    19,
@@ -198,11 +198,11 @@
   ],
   "panel/main/main.c::lvgl_task": [
    19,
-   198
+   197
   ],
   "panel/main/panel_display.c::panel_display_start": [
    16,
-   142
+   127
   ],
   "panel/main/panel_gesture.c::handle_show": [
    16,
@@ -210,7 +210,7 @@
   ],
   "panel/main/panel_ota_mqtt.c::do_begin": [
    23,
-   132
+   128
   ],
   "panel/main/panel_ota_mqtt.c::panel_ota_mqtt_data": [
    26,
@@ -218,7 +218,7 @@
   ],
   "panel/main/ui_settings.c::build": [
    24,
-   479
+   458
   ],
   "panel/test/lumilangprof/bench_lumilang.c::main": [
    25,
@@ -338,7 +338,7 @@
   ],
   "plugin/plugc.py::resolve": [
    25,
-   90
+   89
   ],
   "plugin/plugins/calculator/calculator.c::event": [
    18,
@@ -469,12 +469,12 @@
    119
   ],
   "probe/main/display.c::probe_panel_up": [
-   25,
-   172
+   20,
+   132
   ],
   "probe/main/display.c::probe_touch_test": [
-   23,
-   100
+   19,
+   59
   ],
   "probe/main/display.c::rgb_panel_up": [
    18,
@@ -490,7 +490,7 @@
   ],
   "probe/main/flow.c::probe_flow_run": [
    17,
-   125
+   123
   ],
   "probe/main/logic.c::pl_map_drivable": [
    18,
@@ -560,10 +560,6 @@
    18,
    63
   ],
-  "probe/test/host/backtest.c::run_in_child": [
-   27,
-   84
-  ],
   "probe/test/host/calib.c::build_truth": [
    16,
    58
@@ -605,8 +601,8 @@
    145
   ],
   "probe/test/host/simop.c::sim_op_ask": [
-   32,
-   103
+   31,
+   97
   ],
   "probe/test/host/truths.c::truth_from_candidate": [
    20,
@@ -689,7 +685,7 @@
    74
   ],
   "tools/boardgen.py::main": [
-   120,
+   119,
    405
   ],
   "tools/lumilanggen.py::atoms": [
@@ -746,7 +742,7 @@
   ],
   "tools/otaflash.py::main": [
    77,
-   419
+   417
   ],
   "tools/otaflash.py::set_verdict": [
    20,
@@ -809,7 +805,7 @@
    74
   ],
   "tools/test_boards.py::main": [
-   22,
+   21,
    68
   ],
   "tools/test_page.js::(anonymous)": [
@@ -841,6 +837,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 14081,
+ "measured": 15833,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

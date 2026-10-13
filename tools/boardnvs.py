@@ -8,7 +8,7 @@ from boards/<id>.yml, so a board flashed over USB with esptool boots the panel
 image on its own pins (write it at the `nvs` offset, 0x9000). --csv prints the
 nvs_partition_gen input instead. Exit 0 written, 2 refused.
 
-@req HW-1 @req HW-23 @req HW-40 @req HW-46
+@req HW-1 @req HW-23 @req HW-40 @req HW-46 @req HW-70
 """
 import argparse
 import csv
@@ -43,7 +43,7 @@ def rows(b):
     sig = [int(x) for x in boardgen.emit_pins(boardgen.BUS_PINS[bus], pins).split(", ")]
     sig += [boardgen.PIN_UNKNOWN] * (8 - len(sig))
     data, dw = boardgen.data_bus(pins)
-    rot = p.get("rotation") or {}
+    wiring, mount = boardgen.rotation_of(p)   # @req HW-70
     out = [("id", "string", b["id"]), ("ctrl", "string", boardgen.controller_of(p)),
            ("bus", "i32", BUS[bus]), ("w", "i32", p.get("width", 0)), ("h", "i32", p.get("height", 0)),
            ("dw", "i32", dw)]
@@ -51,10 +51,15 @@ def rows(b):
         out += [("epdopt", "string", boardgen.variant_of(p)), ("epd", "string", "proven")]
     out += [(f"s{i}", "i32", v) for i, v in enumerate(sig)]
     out += [(f"d{i}", "i32", v) for i, v in enumerate(data)]
-    flags = {"bl_low": pins.get("backlight_active") == "low", "swap_xy": rot.get("swap_xy"),
-             "mirror_x": rot.get("mirror_x"), "mirror_y": rot.get("mirror_y"),
+    flags = {"bl_low": pins.get("backlight_active") == "low", "swap_xy": wiring.get("swap_xy"),
+             "mirror_x": wiring.get("mirror_x"), "mirror_y": wiring.get("mirror_y"),
              "bgr": p.get("rgb_order") == "bgr", "swap_bytes": False, "invert": p.get("invert")}
     out += [(k, "u8", 1 if v else 0) for k, v in flags.items()]
+    out += [("rotm", "i32", mount), ("rot", "i32", mount)]
+    if p.get("rotate_by"):   # @req HW-70: controller where a board's controller is known to turn, cpu where not
+        if p["rotate_by"] not in ("auto", "controller", "cpu"):
+            raise SystemExit(f"{b['id']}: panel.rotate_by must be auto, controller or cpu, got {p['rotate_by']!r}")
+        out += [("rotby", "string", p["rotate_by"])]
     out += [("tsda", "i32", boardgen.pin(tpins.get("sda"))), ("tscl", "i32", boardgen.pin(tpins.get("scl"))),
             ("trst", "i32", max(-1, boardgen.pin(tpins.get("rst")))),
             ("tcs", "i32", max(-1, boardgen.pin(tpins.get("cs")))), ("tmiso", "i32", max(-1, boardgen.pin(tpins.get("miso")))),

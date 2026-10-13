@@ -34,6 +34,7 @@
 #include "lumilang_dump.h"
 #include "net_console.h"
 #include "panel.h"
+#include "board_io_orient.h"
 #include "panel_env.h"
 #include "panel_ota_mqtt.h"
 #include "panel_plug_mqtt.h"
@@ -566,6 +567,13 @@ static void announce_stroke(void)
     }
 }
 
+/* @req HW-70. ROTATE and MADCTL, parsed on the feeding task and applied on this one: a turn moves LVGL. */
+static volatile bool s_orient_pending;
+static bool s_orient_change;
+static int s_orient_degrees = -1;
+static char s_orient_by[12];
+static int s_madctl = -1;
+
 /* Every flag ctrl_service() below polls for deferred work, collapsed to one
  * name - split out so growing this list (INFO/HEALTH/MEM's own three joined
  * it together) costs one line here, not three more && terms inline in
@@ -575,7 +583,31 @@ static bool deferred_work_pending(void)
 {
     return s_next_app || s_scroll_pending || s_tree_requested || s_plug_op ||
            s_recycler || s_info_requested || s_health_requested ||
-           s_mem_requested;
+           s_mem_requested || s_orient_pending;
+}
+
+/* @req HW-70. Applied, then stored: the confirm hook (board-confirm) takes the commit over once it lands. */
+static void run_orient(void)
+{
+    esp_err_t result = ESP_OK;
+    if (s_madctl >= 0) {
+        result = panel_orient_madctl((uint8_t) s_madctl);
+        printf("@@MADCTL {\"sent\":\"0x%02x\",\"result\":\"%s\"}\n", s_madctl, esp_err_to_name(result));
+        s_madctl = -1;
+        return;
+    }
+    if (s_orient_change) {
+        result = panel_orient_apply(s_orient_degrees, s_orient_by[0] ? s_orient_by : NULL);
+        result = result == ESP_OK ? panel_orient_commit() : result;
+    }
+    board_io_orientation_t now;
+    char line[192] = "";
+    if (panel_orient_state(&now)) {
+        board_io_orientation_line(line, sizeof line, &now);
+    }
+    printf("@@ROTATE {\"rotation\":%d,\"by\":\"%s\",\"result\":\"%s\",\"refused\":%d,\"line\":\"%s\"}\n",
+           line[0] ? now.degrees : -1, line[0] ? now.path : "none", esp_err_to_name(result), panel_orient_refusals(),
+           line);
 }
 
 void ctrl_service(void)
@@ -649,6 +681,11 @@ void ctrl_service(void)
     if (s_mem_requested) {
         s_mem_requested = false;
         run_mem();
+    }
+
+    if (s_orient_pending) {
+        s_orient_pending = false;
+        run_orient();
     }
 
     if (s_deferred_tag[0]) {
@@ -1122,7 +1159,11 @@ bool ctrl_device(char *out, size_t n)
     d.dpi = lumilang_screen().dpi;
     d.shape = lumilang_screen().shape;
     d.inset = lumilang_screen().safe_inset;
-    panel_orient_current(&d.swap_xy, &d.mirror_x, &d.mirror_y);
+    board_io_orientation_t orientation;
+    if (panel_orient_state(&orientation)) {   /* @req HW-70 */
+        d.rotation = orientation.degrees;
+        d.rotate_by = orientation.path;
+    }
 
 #if PANEL_SIM
     d.cfg = "bench";
@@ -1135,6 +1176,9 @@ bool ctrl_device(char *out, size_t n)
     d.bgr = c.bgr;
     d.swap_bytes = c.swap_bytes;
     d.invert = c.invert;
+    d.swap_xy = c.swap_xy;
+    d.mirror_x = c.mirror_x;
+    d.mirror_y = c.mirror_y;
     d.diag_mm = c.diagonal_mm;
     d.w_mm = c.width_mm;
     d.h_mm = c.height_mm;
@@ -1646,6 +1690,48 @@ static void epd_variant_verb(const char *arg)
           panel_display_epd_palette() ? "tricolour" : "proven", next ? "tricolour" : "proven", opt);
 }
 
+/* @req HW-70. One word of ROTATE: degrees, or a path for panel_orient_apply() to check and count. */
+static void rotate_word(const char *word)
+{
+    char *end = NULL;
+    long degrees = strtol(word, &end, 10);
+    s_orient_change = true;
+    if (!*end) {
+        s_orient_degrees = degrees >= 0 && degrees < 360 ? (int) degrees : 1;   /* 1: refused and counted */
+    } else if (strlcpy(s_orient_by, word, sizeof s_orient_by) >= sizeof s_orient_by) {
+        strlcpy(s_orient_by, "?", sizeof s_orient_by);
+    }
+}
+
+/* @req HW-70. ROTATE [0|90|180|270] [auto|controller|cpu]; bare, the state. */
+static void rotate_verb(const char *arguments)
+{
+    s_orient_change = false;
+    s_orient_degrees = -1;
+    s_orient_by[0] = '\0';
+    char words[32];
+    strlcpy(words, arguments, sizeof words);
+    for (char *rest = NULL, *word = strtok_r(words, " ", &rest); word; word = strtok_r(NULL, " ", &rest)) {
+        rotate_word(word);
+    }
+    defer();
+    s_orient_pending = true;   /* armed last: see defer() */
+}
+
+/* @req HW-70. MADCTL <hex byte>: the glass test of whether a controller obeys register 0x36. */
+static void madctl_verb(const char *arguments)
+{
+    char *end = NULL;
+    long value = strtol(arguments, &end, 16);
+    if (end == arguments || *end || value < 0 || value > 0xff) {
+        reply("@@ERR MADCTL takes one byte in hex, 00 to ff\n");
+        return;
+    }
+    s_madctl = (int) value;
+    defer();
+    s_orient_pending = true;
+}
+
 /* The hold on the OTA watch, moved at runtime. @req OTA-5. Here rather than in panel_setup.c's console, because this is
  * the one parser every way in shares and a hold that could only be released over a cable is a hold on a panel on a
  * wall. `dev` is the fact the default was read from, so a reader can tell a hand build holding by rule from a CI image
@@ -1697,6 +1783,28 @@ static void answer_alive(void)
     } else {
         reply("@@HERE\n");
     }
+}
+
+/* Verbs matched as a whole word, each handed the rest of its line. */
+static const struct {
+    const char *word;
+    void (*run)(const char *arguments);
+} WORD_VERBS[] = {
+    {"EPDVARIANT", epd_variant_verb},
+    {"ROTATE", rotate_verb},
+    {"MADCTL", madctl_verb},
+};
+
+static bool word_verb(const char *line)
+{
+    for (size_t index = 0; index < sizeof WORD_VERBS / sizeof WORD_VERBS[0]; index++) {
+        size_t length = strlen(WORD_VERBS[index].word);
+        if (!strncmp(line, WORD_VERBS[index].word, length) && (line[length] == '\0' || line[length] == ' ')) {
+            WORD_VERBS[index].run(line + length);
+            return true;
+        }
+    }
+    return false;
 }
 
 /* ALIVE/@@HERE: a bare, hardcoded connectivity echo, no plugin required -
@@ -1791,8 +1899,7 @@ static void handle_line(char *line)
         reply("@@DEBUG {\"level\":\"%s\"}\n", lvl);
     } else if (strncmp(line, "FOLLOW", 6) == 0) {
         follow_verb(line + 6);
-    } else if (strncmp(line, "EPDVARIANT", 10) == 0 && (line[10] == '\0' || line[10] == ' ')) {
-        epd_variant_verb(line + 10);
+    } else if (word_verb(line)) {
     } else if (strncmp(line, "RESTART", 7) == 0
                && (line[7] == '\0' || line[7] == ' ')) {
         /* The whole word, not a prefix: every other verb here is matched by

@@ -1,0 +1,206 @@
+/* @req HW-70. Area, pixel order and touch for every rotation; the path choice and the log line.
+ * cc -Wall -Wextra -Werror -o test_board_io_orient test_board_io_orient.c ../board_io_orient.c -I../include */
+#include "board_io_orient.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int failures;
+
+#define CHECK(condition, ...)                                   \
+    do {                                                        \
+        if (!(condition)) {                                     \
+            failures++;                                         \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__);         \
+            printf(__VA_ARGS__);                                \
+            printf("\n");                                       \
+        }                                                       \
+    } while (0)
+
+enum { WIDTH = 7, HEIGHT = 4 };   /* a panel small enough to walk every pixel of */
+
+static const int DEGREES[] = {0, 90, 180, 270};
+
+static board_io_area_t point(int x, int y)
+{
+    return (board_io_area_t) {x, y, x, y};
+}
+
+/* The panel's width x height as the picture at `degrees` sees it. */
+static void shown_size(int degrees, int *width, int *height)
+{
+    *width = degrees % 180 ? HEIGHT : WIDTH;
+    *height = degrees % 180 ? WIDTH : HEIGHT;
+}
+
+/* Every picture pixel at `degrees` lands on its own panel pixel, inside the panel. */
+static void area_covers_the_panel_once(int degrees)
+{
+    int width, height, hits[HEIGHT][WIDTH] = {{0}};
+    shown_size(degrees, &width, &height);
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            board_io_area_t landed = board_io_area_turned(point(x, y), degrees, WIDTH, HEIGHT);
+            bool inside = landed.x1 >= 0 && landed.x1 < WIDTH && landed.y1 >= 0 && landed.y1 < HEIGHT;
+            CHECK(landed.x1 == landed.x2 && landed.y1 == landed.y2, "%d: a point stays a point", degrees);
+            CHECK(inside, "%d: (%d,%d) lands outside at (%d,%d)", degrees, x, y, landed.x1, landed.y1);
+            hits[inside ? landed.y1 : 0][inside ? landed.x1 : 0] += inside;
+        }
+    }
+    for (int y = 0; y < HEIGHT; y++) {
+        for (int x = 0; x < WIDTH; x++) {
+            CHECK(hits[y][x] == 1, "%d: panel pixel (%d,%d) hit %d times", degrees, x, y, hits[y][x]);
+        }
+    }
+}
+
+static void areas_cover_the_panel_once(void)
+{
+    for (int index = 0; index < 4; index++) {
+        area_covers_the_panel_once(DEGREES[index]);
+    }
+    /* Clockwise: the picture's top-left lands top-right at 90, bottom-right at 180, bottom-left at 270. */
+    board_io_area_t corner = board_io_area_turned(point(0, 0), 90, WIDTH, HEIGHT);
+    CHECK(corner.x1 == WIDTH - 1 && corner.y1 == 0, "90: top-left lands at (%d,%d)", corner.x1, corner.y1);
+    corner = board_io_area_turned(point(0, 0), 180, WIDTH, HEIGHT);
+    CHECK(corner.x1 == WIDTH - 1 && corner.y1 == HEIGHT - 1, "180: top-left lands at (%d,%d)", corner.x1, corner.y1);
+    corner = board_io_area_turned(point(0, 0), 270, WIDTH, HEIGHT);
+    CHECK(corner.x1 == 0 && corner.y1 == HEIGHT - 1, "270: top-left lands at (%d,%d)", corner.x1, corner.y1);
+}
+
+/* A partial area's pixels, turned, sit where their own one-pixel areas land. */
+static void pixels_follow_their_area(void)
+{
+    const board_io_area_t area = {1, 1, 3, 2};   /* 3 x 2, inside every shown size */
+    int area_width = area.x2 - area.x1 + 1, area_height = area.y2 - area.y1 + 1;
+    for (int index = 0; index < 4; index++) {
+        int degrees = DEGREES[index];
+        uint16_t source[6], target[6] = {0};
+        for (int pixel = 0; pixel < 6; pixel++) {
+            source[pixel] = (uint16_t) (0x100 + pixel);
+        }
+        uint16_t original[6];
+        memcpy(original, source, sizeof original);
+        uint16_t copied[6] = {0};
+        board_io_pixels_turned(source, copied, area_width, area_height, degrees);
+        board_io_pixels_turned(source, degrees == 180 ? NULL : target, area_width, area_height, degrees);
+        const uint16_t *landed_pixels = degrees == 90 || degrees == 270 ? target : source;
+        CHECK(degrees == 0 || !memcmp(copied, landed_pixels, sizeof copied), "%d: a copy lands as the turn does",
+              degrees);
+        board_io_area_t landed = board_io_area_turned(area, degrees, WIDTH, HEIGHT);
+        int landed_width = landed.x2 - landed.x1 + 1;
+        CHECK(landed_width * (landed.y2 - landed.y1 + 1) == 6, "%d: the area keeps its size", degrees);
+        for (int row = 0; row < area_height; row++) {
+            for (int column = 0; column < area_width; column++) {
+                board_io_area_t one = board_io_area_turned(point(area.x1 + column, area.y1 + row), degrees, WIDTH,
+                                                           HEIGHT);
+                int at = (one.y1 - landed.y1) * landed_width + (one.x1 - landed.x1);
+                CHECK(at >= 0 && at < 6 && landed_pixels[at] == original[row * area_width + column],
+                      "%d: pixel (%d,%d) is not where its area lands", degrees, column, row);
+            }
+        }
+    }
+}
+
+/* esp_lcd_touch's order, against maxima one under the frame so the arithmetic is exact. */
+static void touch_applied(board_io_flip_t flip, int raw_width, int raw_height, int *x, int *y)
+{
+    int tx = flip.mirror_x ? raw_width - 1 - *x : *x, ty = flip.mirror_y ? raw_height - 1 - *y : *y;
+    *x = flip.swap_xy ? ty : tx;
+    *y = flip.swap_xy ? tx : ty;
+}
+
+/* A tap on a drawn pixel reads as that pixel, for every mounting and shown rotation: touch is upright at the
+ * mounting rotation and turned by mount - shown. The P4 7B: mounted 180, shown 180, touch as reported. */
+static void a_tap_lands_on_what_is_drawn(void)
+{
+    const board_io_flip_t plain = {false, false, false};
+    for (int mount_index = 0; mount_index < 4; mount_index++) {
+        for (int shown_index = 0; shown_index < 4; shown_index++) {
+            int mount = DEGREES[mount_index], shown = DEGREES[shown_index], width, height, raw_width, raw_height;
+            shown_size(shown, &width, &height);
+            shown_size(mount, &raw_width, &raw_height);
+            board_io_flip_t touch = board_io_flip_turned(plain, mount - shown);
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    board_io_area_t glass = board_io_area_turned(point(x, y), shown, WIDTH, HEIGHT);
+                    /* The touch layer reads the glass as the picture at `mount` would be drawn on it. */
+                    int tap_x = -1, tap_y = -1;
+                    for (int raw_y = 0; raw_y < raw_height; raw_y++) {
+                        for (int raw_x = 0; raw_x < raw_width; raw_x++) {
+                            board_io_area_t under = board_io_area_turned(point(raw_x, raw_y), mount, WIDTH, HEIGHT);
+                            if (under.x1 == glass.x1 && under.y1 == glass.y1) {
+                                tap_x = raw_x;
+                                tap_y = raw_y;
+                            }
+                        }
+                    }
+                    touch_applied(touch, raw_width, raw_height, &tap_x, &tap_y);
+                    CHECK(tap_x == x && tap_y == y, "mounted %d shown %d: a tap on (%d,%d) reads (%d,%d)", mount,
+                          shown, x, y, tap_x, tap_y);
+                }
+            }
+        }
+    }
+    board_io_flip_t mounted = board_io_flip_turned(plain, 180 - 180);
+    CHECK(!mounted.swap_xy && !mounted.mirror_x && !mounted.mirror_y, "the P4 7B at its mount: touch unmirrored");
+}
+
+/* Four quarter turns return any triple, and each is a rotation (an even number of reflections), never a mirror. */
+static void quarter_turns_stay_rotations(void)
+{
+    for (int bits = 0; bits < 8; bits++) {
+        board_io_flip_t start = {(bits & 4) != 0, (bits & 2) != 0, (bits & 1) != 0};
+        int parity = start.swap_xy + start.mirror_x + start.mirror_y;
+        board_io_flip_t turned = start;
+        for (int turn = 1; turn <= 4; turn++) {
+            turned = board_io_flip_turned(turned, 90);
+            int now = turned.swap_xy + turned.mirror_x + turned.mirror_y;
+            CHECK((now - parity) % 2 == 0, "triple %d, turn %d: a reflection", bits, turn);
+        }
+        CHECK(!memcmp(&turned, &start, sizeof start), "triple %d: four turns do not return", bits);
+        board_io_flip_t back = board_io_flip_turned(board_io_flip_turned(start, 90), -90);
+        CHECK(!memcmp(&back, &start, sizeof start), "triple %d: -90 does not undo 90", bits);
+    }
+}
+
+static void paths_and_the_line(void)
+{
+    const char *reason = NULL;
+    CHECK(!strcmp(board_io_rotation_path("dsi", "auto", &reason), "cpu") && strstr(reason, "dsi"), "dsi: cpu");
+    CHECK(!strcmp(board_io_rotation_path("rgb", "", &reason), "cpu") && strstr(reason, "rgb"), "rgb: cpu");
+    CHECK(!strcmp(board_io_rotation_path("spi", "auto", &reason), "controller"), "spi: controller");
+    CHECK(!strcmp(board_io_rotation_path("dsi", "controller", &reason), "controller") &&
+              !strcmp(reason, "rotby=controller"), "a board may trust its dsi controller");
+    CHECK(!strcmp(board_io_rotation_path("spi", "cpu", &reason), "cpu"), "a board may turn on the cpu");
+    CHECK(!strcmp(board_io_rotation_path("epd", "cpu", &reason), "controller"), "an e-paper has no cpu path");
+    CHECK(board_io_rotation_valid(270) && !board_io_rotation_valid(45) && !board_io_rotation_valid(360) &&
+              !board_io_rotation_valid(-90), "only the four rotations");
+
+    board_io_orientation_t orientation = {.degrees = 180, .mount = 180, .touch = {false, false, false}};
+    orientation.path = board_io_rotation_path("dsi", "auto", &orientation.reason);
+    char line[160];
+    board_io_orientation_line(line, sizeof line, &orientation);
+    CHECK(!strcmp(line, "orientation: 180 degrees by cpu (auto: a dsi controller may ignore MADCTL), mounted 180, "
+                        "touch as reported"), "the line: %s", line);
+    orientation = (board_io_orientation_t) {.degrees = 90, .mount = 0, .touch = {true, false, true}};
+    orientation.path = board_io_rotation_path("spi", "auto", &orientation.reason);
+    board_io_orientation_line(line, sizeof line, &orientation);
+    CHECK(!strcmp(line, "orientation: 90 degrees by controller (auto: the controller takes MADCTL), mounted 0, "
+                        "touch swapped, mirrored y"), "the line: %s", line);
+}
+
+int main(void)
+{
+    areas_cover_the_panel_once();
+    pixels_follow_their_area();
+    a_tap_lands_on_what_is_drawn();
+    quarter_turns_stay_rotations();
+    paths_and_the_line();
+    if (failures) {
+        printf("%d failure(s)\n", failures);
+        return 1;
+    }
+    printf("ok - area, pixels, touch, path and line for every rotation\n");
+    return 0;
+}

@@ -33,6 +33,7 @@
 #include "board_fp.h"
 #include "bfp_qr.h"
 #include "panel.h"
+#include "board_io_orient.h"
 #include "board_io.h"
 #include "board_io_st7701.h"
 #include "setup_pins.h"
@@ -282,7 +283,7 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 /* ---- the setup line: one table entry per field -------------------------- */
 
-typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD } field_kind_t;
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE } field_kind_t;
 
 typedef struct {
     const char *key;
@@ -303,6 +304,9 @@ static const setup_field_t FIELDS[] = {
     FLD("mirror_x", F_BOOL, mirror_x, 1), FLD("mirror_y", F_BOOL, mirror_y, 1),
     FLD("bgr", F_BOOL, bgr, 1), FLD("swap_bytes", F_BOOL, swap_bytes, 1),
     FLD("invert", F_BOOL, invert, 1),
+    /* @req HW-70: degrees shown and mounted, who turns (auto, controller, cpu), a raw MADCTL byte at boot (-1 none) */
+    FLD("rot", F_ROT, rotation, 1), FLD("rotm", F_ROT, rotation_mount, 1),
+    FLD("rotby", F_PATH, rotate_by, sizeof(((panel_config_t *) 0)->rotate_by)), FLD("madctl", F_BYTE, madctl, 1),
     FLD("tsda", F_INT, touch_sda, 1), FLD("tscl", F_INT, touch_scl, 1), FLD("trst", F_INT, touch_rst, 1),   /* @req HW-32 */
     STR("tctrl", touch_controller),
     FLD("tirq", F_INT, touch_int, 1), FLD("tadr", F_INT, touch_addr, 1),   /* @req HW-64: GT911 INT, address */
@@ -354,6 +358,7 @@ static void setup_defaults(panel_config_t *c)
     }
     c->gap_x = c->gap_y = 0;
     c->dsi_lanes = c->dsi_lane_mbps = c->dsi_ldo_chan = c->dsi_ldo_mv = 0;   /* absent is no DSI link */
+    c->rotation = c->madctl = -1;   /* @req HW-70: shown as mounted; no raw MADCTL */
 }
 
 static bool rgb_of(char *v, panel_rgb_timing_t *t)
@@ -382,6 +387,18 @@ static bool one_of(bool first, const char *v, const char *a, const char *b, cons
     return first ? !strcmp(v, a) || !strcmp(v, b) : !strcmp(v, c) || !strcmp(v, d);
 }
 
+/* @req HW-70. rot, rotm, rotby and madctl: only the values panel_rotation.c takes. */
+static int rotation_set(const setup_field_t *field, const char *value, void *at)
+{
+    if (field->kind == F_PATH) {
+        return (!strcmp(value, "auto") || !strcmp(value, "controller") || !strcmp(value, "cpu")) &&
+               strlcpy(at, value, field->n) < field->n;
+    }
+    int *number = at;
+    return int_of(value, number) &&
+           (field->kind == F_ROT ? board_io_rotation_valid(*number) : *number >= -1 && *number <= 0xff);
+}
+
 /* Writes one value into c; how many list items it held (1 for a scalar), 0 when this key does not take it. */
 static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
 {
@@ -397,6 +414,7 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
         return json_plain(v) && strlcpy(at, v, f->n) < f->n;
     case F_INT:
         return int_of(v, at);
+
     case F_BOOL:
         *(bool *) at = v[0] == '1';
         return (v[0] == '0' || v[0] == '1') && !v[1];
@@ -407,7 +425,7 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
     case F_BUS:
         return bus_of(v, at);
     default:
-        return rgb_of(v, at);
+        return f->kind == F_RGB ? rgb_of(v, at) : rotation_set(f, v, at);
     }
 }
 
@@ -691,6 +709,7 @@ static bool remote_wifi_refused(const char *args)
 static bool setup_commit(panel_config_t *c, int n, const char *args, const char *mine, const char *changed)
 {
     strlcpy(c->src, s_say ? "mqtt" : "serial", sizeof(c->src));   /* @req DEV-28 */
+    c->rotation = c->rotation < 0 ? c->rotation_mount : c->rotation;   /* @req HW-70: unsaid is as mounted */
     if (n > 0 && panel_config_keep_previous() != ESP_OK) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"the current configuration could not be kept\","
              "\"note\":\"nothing was changed: without it there is nothing to restore.\"}");
@@ -1081,6 +1100,8 @@ static void cmd_help(char *args)
          "and whether it has a stored configuration\"}");
     emit("{\"t\":\"help\",\"cmd\":\"setup <fields>     id=... replaces the "
          "configuration, without id= only the fields named change; restarts into it\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"setup rot=0|90|180|270 rotm=... rotby=auto|controller|cpu "
+         "madctl=-1..255  the rotation shown and mounted, who turns it, a raw MADCTL at boot\"}");   /* @req HW-70 */
     emit("{\"t\":\"help\",\"cmd\":\"setup restore      the configuration the last setup "
          "replaced, back; again undoes it\"}");
     emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "

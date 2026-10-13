@@ -104,7 +104,8 @@ static esp_err_t create(board_io_panel_kind_t kind, const board_io_dsi_t *config
     }
 }
 
-esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel)
+esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel,
+                            esp_lcd_panel_io_handle_t *command_io)
 {
     board_io_panel_kind_t kind = board_io_panel_kind(config->controller);
     if (!board_io_dsi_controller(kind)) {
@@ -168,6 +169,7 @@ esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t
     }
     ESP_LOGI(TAG, "dsi panel scanning: %dx%d, %d lanes at %d Mbps, dpi %d Hz", config->width,
              config->height, config->lanes, config->lane_mbps, config->pclk_hz);
+    *command_io = io;
     return ESP_OK;
 
 fail:

@@ -66,8 +66,10 @@ EXPECT = [
      "e-paper: 1 bit on the wire, full frames, ten partials between fulls, no backlight or touch, S3R8"),
     ("c3", {"mem": {"psram_kb": 0, "psram": "none", "pool_kb": 32}, "chip": {"cores": 1},
             "touch": {"kind": "capacitive", "points": 1}}, [], "C3: no PSRAM, a 32 KB pool, one core, CST816S"),
-    ("dsi", {"display": {"bus": "dsi", "pclk": 52000000}, "cfg": "fallback"}, [], "dsi: its DPI clock, on the fallback"),
-    ("bench", {"cfg": "bench", "display": {"buf": "direct"}}, ["board"], "bench: no board, direct into VRAM"),
+    ("dsi", {"display": {"bus": "dsi", "pclk": 52000000, "rotation": 180, "rotate_by": "cpu"}, "cfg": "fallback"}, [],
+     "dsi: its DPI clock, on the fallback, turned 180 on the CPU (HW-70)"),
+    ("bench", {"cfg": "bench", "display": {"buf": "direct"}}, ["board", "display.rotation"],
+     "bench: no board, direct into VRAM, no rotation said where none is up"),
 ]
 
 

@@ -138,7 +138,7 @@ static void pump_ms(int ms)
  * plug_refresh() itself once the rotation is applied).
  * The real entry point a finger reaches is ui_settings.c's "sys.orient"
  * verb (the same string V_ORIENT names privately), not a hand-rolled call
- * to panel_orient_apply_live(), so this is the shipped Rotate row's own
+ * to panel_orient_apply(), so this is the shipped Rotate row's own
  * code path, sheet or no sheet.
  *
  * Takes the flag and exits directly on failure, rather than being wrapped

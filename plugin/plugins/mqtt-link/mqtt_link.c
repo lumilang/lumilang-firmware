@@ -1293,7 +1293,7 @@ static bool wait_for_link(void)
     return false;
 }
 
-/* The glass can turn without a restart (panel_orient_apply_live()), and its
+/* The glass can turn without a restart (panel_orient_apply()), and its
  * size classes with it: an announce that no longer says what the panel lays
  * documents out in is sent again, retained, within one health interval.
  * UI task, as snapshot_announce() must be. @req DEV-25 */

@@ -18,7 +18,8 @@ REPORT  := ../backtest-report.md
 FW_SRC  := $(MAIN)/flow.c $(MAIN)/discover.c $(MAIN)/refine.c $(MAIN)/logic.c \
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
            $(MAIN)/probe_main.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
-           $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_touch.c)
+           $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_touch.c \
+             board_io_orient.c)
 SIM_SRC := sim_rtos.c simhw.c world.c simop.c tables.c truths.c mutants.c \
            backtest.c runner.c wave1.c calib.c covmutants.c coverage.c bfp_stub.c
 

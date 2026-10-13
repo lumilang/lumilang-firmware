@@ -834,13 +834,13 @@ def main():
         # it against and its absence is not a drift between the two.
         if not b or not b.get("id"):
             continue
-        rot = (b.get("panel", {}) or {}).get("rotation", {}) or {}
-        if not rot or b["id"] not in by_id:
+        wiring = boardgen.rotation_of(b.get("panel", {}) or {})[0]
+        if not wiring or b["id"] not in by_id:
             continue
         c = by_id[b["id"]]
         for k in ("swap_xy", "mirror_x", "mirror_y"):
-            check(bool(rot.get(k)) == c[k],
-                  f"{b['id']}: {k} is {rot.get(k)} in the board file "
+            check(bool(wiring.get(k)) == c[k],
+                  f"{b['id']}: {k} is {wiring.get(k)} in the board file "
                   f"and {c[k]} in the generated candidate")
 
     # The backlight slot differs by bus, and reading the wrong one meant every

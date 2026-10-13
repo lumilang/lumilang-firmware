@@ -44,6 +44,7 @@ static void blank(panel_config_t *c)
     memset(c->keys, -1, sizeof c->keys);
     memset(c->expander_bus, -1, sizeof c->expander_bus);
     memset(c->expander_pins, -1, sizeof c->expander_pins);
+    c->madctl = -1;   /* @req HW-70 */
 }
 
 #if CONFIG_IDF_TARGET_ESP32P4
@@ -64,6 +65,7 @@ static void fallback(panel_config_t *c)
     c->dsi_lane_mbps = 1000;
     c->dsi_ldo_chan = 3;
     c->dsi_ldo_mv = 2500;
+    c->rotation = c->rotation_mount = 180;   /* @req HW-70: the glass is built in upside down; touch reads upright */
     c->rgb = (panel_rgb_timing_t) {.pclk_hz = 52000000, .hpw = 10, .hbp = 160, .hfp = 160,
                                    .vpw = 1, .vbp = 23, .vfp = 12};
     c->touch_sda = 7;
@@ -253,6 +255,11 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     out->bgr        = get_bool(h, "bgr");
     out->swap_bytes = get_bool(h, "swap_bytes");
     out->invert     = get_bool(h, "invert");
+    /* @req HW-70. Absent: mounted unturned, shown as mounted, path auto, no raw MADCTL. */
+    get_i32(h, "rotm", &out->rotation_mount, 0);
+    get_i32(h, "rot", &out->rotation, out->rotation_mount);
+    get_str(h, "rotby", out->rotate_by, sizeof(out->rotate_by));
+    get_i32(h, "madctl", &out->madctl, -1);
     load_touch(h, out);
     load_keys(h, out);
     /* @req HW-11. A stored configuration written before these existed simply
@@ -327,6 +334,15 @@ static void put_i32(nvs_handle_t h, const char *k, int v)
     nvs_set_i32(h, k, (int32_t) v);
 }
 
+/* @req HW-70 */
+static void put_rotation(nvs_handle_t handle, const panel_config_t *config)
+{
+    put_i32(handle, "rotm", config->rotation_mount);
+    put_i32(handle, "rot", config->rotation);
+    nvs_set_str(handle, "rotby", config->rotate_by);
+    put_i32(handle, "madctl", config->madctl);
+}
+
 static void put_bool(nvs_handle_t h, const char *k, bool v)
 {
     nvs_set_u8(h, k, v ? 1 : 0);
@@ -385,6 +401,7 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_bool(h, "bgr", c->bgr);
     put_bool(h, "swap_bytes", c->swap_bytes);
     put_bool(h, "invert", c->invert);
+    put_rotation(h, c);
     put_i32(h, "tsda", c->touch_sda);
     put_i32(h, "tscl", c->touch_scl);
     put_i32(h, "trst", c->touch_rst);
@@ -872,8 +889,9 @@ void panel_config_report(const panel_config_t *c)
              : c->bus == PANEL_BUS_RGB ? "rgb" : c->bus == PANEL_BUS_QSPI ? "qspi" : "i80",
              config_origin(c));
     report_pins(c);
-    ESP_LOGI(TAG, "  swap_xy %d mirror_x %d mirror_y %d bgr %d swap_bytes %d",
-             c->swap_xy, c->mirror_x, c->mirror_y, c->bgr, c->swap_bytes);
+    ESP_LOGI(TAG, "  swap_xy %d mirror_x %d mirror_y %d bgr %d swap_bytes %d, rotation %d mounted %d by %s",
+             c->swap_xy, c->mirror_x, c->mirror_y, c->bgr, c->swap_bytes, c->rotation, c->rotation_mount,
+             c->rotate_by[0] ? c->rotate_by : "auto");   /* @req HW-70 */
     if (c->touch_cs >= 0) {                      /* @req HW-40 */
         ESP_LOGI(TAG, "  touch %s on the panel's spi bus, cs %d miso %d", c->touch_controller,
                  c->touch_cs, c->touch_miso);
