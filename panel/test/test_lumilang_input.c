@@ -343,6 +343,28 @@ static void test_multiselect(void)
     passed();
 }
 
+static void test_pattern(void)
+{
+    start("a text field's pattern holds enter back until the text matches (UI-112)");
+    s_texts = 0;
+    render(FIELD("text", ",\"pattern\":\"email\""), NULL, &rep);
+    open_keys();
+    key(LUMILANG_KEY_ACT, 1);                        /* q */
+    key(LUMILANG_KEY_PREV, 1);                       /* wraps to enter */
+    key(LUMILANG_KEY_ACT, 1);
+    snprintf(got, sizeof got, "%d text(s), keyboard %d", s_texts, lumilang_keyboard_open());
+    expect("q is no e-mail address: nothing sent, the keyboard stays", !s_texts && lumilang_keyboard_open());
+    lumilang_focus_back();
+    expect("name@host.tld", keyboard_pattern_matches("ann@home.example", KEYBOARD_PATTERN_EMAIL)
+           && !keyboard_pattern_matches("ann@home", KEYBOARD_PATTERN_EMAIL) && !keyboard_pattern_matches("@a.b", KEYBOARD_PATTERN_EMAIL)
+           && !keyboard_pattern_matches("a@b..c", KEYBOARD_PATTERN_EMAIL) && !keyboard_pattern_matches("a b@c.d", KEYBOARD_PATTERN_EMAIL));
+    expect("digits, hostname, hexadecimal", keyboard_pattern_matches("0420", KEYBOARD_PATTERN_DIGITS)
+           && !keyboard_pattern_matches("4a", KEYBOARD_PATTERN_DIGITS) && keyboard_pattern_matches("nas-1.local", KEYBOARD_PATTERN_HOSTNAME)
+           && !keyboard_pattern_matches("nas_1", KEYBOARD_PATTERN_HOSTNAME) && keyboard_pattern_matches("0aF9", KEYBOARD_PATTERN_HEX)
+           && !keyboard_pattern_matches("0g", KEYBOARD_PATTERN_HEX));
+    passed();
+}
+
 #define LAYERED(dismiss) \
     "{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"input\",\"id\":\"f\",\"on\":{\"submit\":\"f.set\"}}]}," \
     "\"layers\":[{\"id\":\"ask\",\"anchor\":\"center\",\"dismiss\":\"" dismiss "\",\"on\":{\"dismiss\":{\"emit\":\"ask.close\"}}," \
@@ -419,4 +441,4 @@ static void setup(void)
 
 RUN_ALL(setup, test_back, test_repeat, test_text, test_pin, test_password, test_language, test_compact, test_rebuild, test_submit_set,
         test_number, test_number_parse, test_select, test_segmented,
-        test_multiselect)
+        test_multiselect, test_pattern)
