@@ -760,6 +760,13 @@ esp_err_t esp_lcd_touch_new_i2c_axs15231b(esp_lcd_panel_io_handle_t io, const es
     return ESP_ERR_NOT_SUPPORTED;
 }
 
+esp_err_t esp_lcd_touch_new_i2c_st7123(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
+                                       esp_lcd_touch_handle_t *out)
+{
+    (void) io; (void) c; (void) out;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
 /* board_io_chsc6x.c is not built here; the probe opens no CHSC6x. */
 esp_err_t board_io_touch_new_chsc6x(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
                                     esp_lcd_touch_handle_t *out)

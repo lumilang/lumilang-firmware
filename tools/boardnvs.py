@@ -65,7 +65,21 @@ def rows(b):
     keys = boardgen.key_gpios(b)   # @req HW-42: role-set order, as panel_config.c reads k0..k5
     out += [(f"k{i}", "i32", max(-1, keys[i]) if i < len(keys) else -1) for i in range(6)]
     out += expander_rows(b)
-    return out + {"rgb": rgb_rows}.get(bus, lambda _: [])(p)
+    return out + {"rgb": rgb_rows, "mipi_dsi": dsi_rows}.get(bus, lambda _: [])(p)
+
+
+def dsi_rows(p):
+    """@req HW-69. A DSI panel's DPI timing and link, as panel_config.c reads them; a board without them is refused."""
+    t, link = p.get("timing") or {}, p.get("dsi") or {}
+    ldo = link.get("dphy_ldo") or {}
+    if not isinstance(t.get("pclk_hz"), int) or not isinstance(link.get("lanes"), int):
+        raise SystemExit("a mipi_dsi panel states its timing and dsi.lanes - none here, so nothing is written")
+    out = [(k, "i32", int(t.get(f, 0))) for k, f in (
+        ("rpclk", "pclk_hz"), ("rhpw", "hsync_pulse_width"), ("rhbp", "hsync_back_porch"),
+        ("rhfp", "hsync_front_porch"), ("rvpw", "vsync_pulse_width"), ("rvbp", "vsync_back_porch"),
+        ("rvfp", "vsync_front_porch"))]
+    return out + [("dln", "i32", link["lanes"]), ("dmbps", "i32", int(link.get("lane_mbps", 0))),
+                  ("dldo", "i32", int(ldo.get("channel", 0))), ("dldomv", "i32", int(ldo.get("mv", 0)))]
 
 
 def expander_rows(b):

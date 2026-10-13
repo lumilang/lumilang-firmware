@@ -66,6 +66,38 @@ components:
     license: Apache-2.0
     source: https://github.com/espressif/esp-iot-solution
     why: CO5300 QSPI AMOLED controller (HW-68); the registry says Custom, licence.txt and every source file say Apache-2.0 (read 2026-10-12)
+  espressif/esp_lcd_jd9365:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: JD9365 MIPI-DSI panels, Guition JC8012P4A1 and Seeed reTerminal D1001 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  espressif/esp_lcd_jd9165:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: JD9165 MIPI-DSI panels, Guition JC1060P470 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  espressif/esp_lcd_ili9881c:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: ILI9881C MIPI-DSI panels, M5Stack Tab5 v1 and the P4 EV board (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  espressif/esp_lcd_st7703:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: ST7703 MIPI-DSI panels, Waveshare ESP32-P4-86 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  espressif/esp_lcd_st7123:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: ST7123 MIPI-DSI panels, M5Stack Tab5 v2 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  espressif/esp_lcd_st7121:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: ST7121 MIPI-DSI panels, the Tab5 variant some sellers name (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  espressif/esp_lcd_st7701:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: ST7701 over MIPI-DSI, Guition JC4880P443 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
+  espressif/esp_lcd_touch_st7123:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: the ST7123's integrated touch, M5Stack Tab5 v2 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12
   espressif/esp_lcd_touch:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
@@ -87,7 +119,8 @@ components:
     license: Apache-2.0
     source: https://github.com/espressif/esp-iot-solution
     why: build helpers esp_lcd_ek79007 and esp_lcd_axs15231b require; nothing of it is linked
-    via: [espressif/esp_lcd_ek79007, espressif/esp_lcd_axs15231b]
+    via: [espressif/esp_lcd_ek79007, espressif/esp_lcd_axs15231b, espressif/esp_lcd_jd9365, espressif/esp_lcd_jd9165,
+          espressif/esp_lcd_st7703, espressif/esp_lcd_st7123, espressif/esp_lcd_st7121, espressif/esp_lcd_st7701]
     ships: false
   espressif/esp_lcd_qemu_rgb:
     license: Apache-2.0

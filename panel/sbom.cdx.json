@@ -338,6 +338,78 @@
   },
   {
    "type": "library",
+   "name": "esp_lcd_ili9881c",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^1.1.0"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-bsp"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_ili9881c"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_jd9165",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^2.0.2"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-iot-solution"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_jd9165"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_jd9365",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^2.0.2"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-iot-solution"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_jd9365"
+  },
+  {
+   "type": "library",
    "name": "esp_lcd_qemu_rgb",
    "scope": "excluded",
    "group": "espressif",
@@ -383,6 +455,102 @@
     }
    ],
    "bom-ref": "library:espressif/esp_lcd_sh8601"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_st7121",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^1.0.1"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-iot-solution"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_st7121"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_st7123",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^1.0.2"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-iot-solution"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_st7123"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_st7701",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^2.0.3"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-iot-solution"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_st7701"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_st7703",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^2.0.2"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-iot-solution"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_st7703"
   },
   {
    "type": "library",
@@ -503,6 +671,30 @@
     }
    ],
    "bom-ref": "library:espressif/esp_lcd_touch_gt911"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_touch_st7123",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^1.0.2"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-iot-solution"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_touch_st7123"
   },
   {
    "type": "library",

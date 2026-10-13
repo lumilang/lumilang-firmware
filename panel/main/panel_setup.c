@@ -316,12 +316,15 @@ static const setup_field_t FIELDS[] = {
     FLD("gap", F_LIST, gap_x, 2),        /* @req HW-4: gap_x, gap_y are adjacent; absent is 0 */
     FLD("ispi", F_LIST, init_spi, 3),    /* @req HW-31: cs,sck,sda of the 3-wire init bus */
     FLD("keys", F_LIST, keys, 6),        /* @req HW-33 @req HW-42: key GPIOs in role-set order */
+    FLD("dsi", F_LIST, dsi_lanes, 4),    /* @req HW-69: lanes, Mbps a lane, PHY LDO channel, its mV */
     STR("exp", expander), FLD("expa", F_INT, expander_address, 1),   /* @req HW-67: chip, 7-bit address */
     FLD("expbus", F_LIST, expander_bus, 2),   /* sda, scl */
     FLD("expio", F_LIST, expander_pins, 4),   /* backlight, lcd reset, lcd power, touch reset; -1 none */
     FLD("explow", F_INT, expander_low, 1),    /* bit per role: active low; absent, both resets */
 };
 _Static_assert(offsetof(panel_config_t, gap_y) == offsetof(panel_config_t, gap_x) + sizeof(int), "gap= writes gap_x, gap_y as a pair");
+_Static_assert(offsetof(panel_config_t, dsi_ldo_mv) == offsetof(panel_config_t, dsi_lanes) + 3 * sizeof(int),
+               "dsi= writes lanes, Mbps, LDO channel and mV as four adjacent ints");
 #define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))
 
 static const setup_field_t *field_named(const char *key)
@@ -350,6 +353,7 @@ static void setup_defaults(panel_config_t *c)
         }
     }
     c->gap_x = c->gap_y = 0;
+    c->dsi_lanes = c->dsi_lane_mbps = c->dsi_ldo_chan = c->dsi_ldo_mv = 0;   /* absent is no DSI link */
 }
 
 static bool rgb_of(char *v, panel_rgb_timing_t *t)
@@ -367,7 +371,8 @@ static bool rgb_of(char *v, panel_rgb_timing_t *t)
 static bool bus_of(const char *v, panel_bus_t *bus)
 {
     *bus = !strcmp(v, "spi") ? PANEL_BUS_SPI : !strcmp(v, "rgb") ? PANEL_BUS_RGB
-           : !strcmp(v, "qspi") ? PANEL_BUS_QSPI : PANEL_BUS_I80;   /* @req HW-68 */
+           : !strcmp(v, "qspi") ? PANEL_BUS_QSPI : !strcmp(v, "dsi") ? PANEL_BUS_DSI   /* @req HW-68 @req HW-69 */
+           : PANEL_BUS_I80;
     return *bus != PANEL_BUS_I80 || !strcmp(v, "i80");
 }
 
@@ -485,19 +490,25 @@ static bool parts_refused(const panel_config_t *c)
              "\"note\":\"the board file's epdopt=bwr or bwy comes first.\"}");
         return true;
     }
+    if (c->bus == PANEL_BUS_DSI && (c->rgb.pclk_hz <= 0 || c->dsi_lanes <= 0 || c->dsi_lane_mbps <= 0)) {   /* @req HW-69 */
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"a DSI panel with no timing or link\",\"note\":\"rgb= "
+             "carries its DPI timing and dsi=lanes,mbps,ldo,ldo_mv its link; neither is ever guessed.\"}");
+        return true;
+    }
     return false;
 }
 
 static bool config_refused(const panel_config_t *c, int nsig)
 {
     /* An rgb map fills five of the seven signal slots, so the count is per bus. */
-    int need_sig = (c->bus == PANEL_BUS_RGB) ? 5 : 6;
+    bool dsi = c->bus == PANEL_BUS_DSI;   /* @req HW-69: rst, backlight - either may be absent */
+    int need_sig = (c->bus == PANEL_BUS_RGB) ? 5 : dsi ? 2 : 6;
     if (!c->id[0]) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"no id\",\"note\":\"a board "
              "configuration is named by its board file; start the line setup id=<board>.\"}");
         return true;
     }
-    if (c->width <= 0 || c->height <= 0 || (nsig >= 0 && nsig < need_sig) || c->sig[0] < 0) {
+    if (c->width <= 0 || c->height <= 0 || (nsig >= 0 && nsig < need_sig) || (c->sig[0] < 0 && !dsi)) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"does not describe a "
              "panel\",\"w\":%d,\"h\":%d,\"sig0\":%d,\"nsig\":%d,\"need\":%d,\"note\":\"the "
              "next boot would refuse it for the fallback. Give w and h above 0 and sig= with "
@@ -508,7 +519,7 @@ static bool config_refused(const panel_config_t *c, int nsig)
     if (parts_refused(c)) {
         return true;
     }
-    if (c->bus != PANEL_BUS_SPI && c->bus != PANEL_BUS_QSPI && c->data_width <= 0) {
+    if ((c->bus == PANEL_BUS_I80 || c->bus == PANEL_BUS_RGB) && c->data_width <= 0) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"a parallel bus with "
              "no data lines\",\"note\":\"i80 and rgb carry pixels on data=; give dw= and "
              "data=, or bus=spi.\"}");

@@ -29,12 +29,15 @@ static const struct {
     {"7701", BOARD_IO_PANEL_ST7701},   {"79007", BOARD_IO_PANEL_EK79007},
     {"1683", BOARD_IO_PANEL_SSD1683},  {"8179", BOARD_IO_PANEL_UC8179},
     {"15231", BOARD_IO_PANEL_AXS15231B}, {"8601", BOARD_IO_PANEL_SH8601},
-    {"5300", BOARD_IO_PANEL_CO5300},
+    {"5300", BOARD_IO_PANEL_CO5300},     {"9365", BOARD_IO_PANEL_JD9365},
+    {"9165", BOARD_IO_PANEL_JD9165},     {"9881", BOARD_IO_PANEL_ILI9881C},
+    {"7703", BOARD_IO_PANEL_ST7703},     {"7123", BOARD_IO_PANEL_ST7123},
+    {"7121", BOARD_IO_PANEL_ST7121},
 };
 
 static const char *const PANEL_NAMES[BOARD_IO_PANEL_KIND_COUNT] = {
     "unknown", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7701", "ek79007", "ssd1683", "uc8179",
-    "axs15231b", "sh8601", "co5300",
+    "axs15231b", "sh8601", "co5300", "jd9365", "jd9165", "ili9881c", "st7703", "st7123", "st7121",
 };
 
 board_io_panel_kind_t board_io_panel_kind(const char *controller)
@@ -114,7 +117,7 @@ const char *board_io_panel_name(board_io_panel_kind_t kind)
 }
 
 static const char *const TOUCH_NAMES[BOARD_IO_TOUCH_KIND_COUNT] = {
-    "unknown", "FT5x06", "GT911", "CST816", "XPT2046", "CST328", "AXS15231B", "CHSC6x",
+    "unknown", "FT5x06", "GT911", "CST816", "XPT2046", "CST328", "AXS15231B", "CHSC6x", "ST7123",
 };
 
 board_io_touch_kind_t board_io_touch_kind(const char *controller)
@@ -139,6 +142,9 @@ board_io_touch_kind_t board_io_touch_kind(const char *controller)
     }
     if (contains(controller, "chsc6")) {
         return BOARD_IO_TOUCH_CHSC6X;
+    }
+    if (contains(controller, "st7123")) {
+        return BOARD_IO_TOUCH_ST7123;
     }
     if (contains(controller, "ft5") || contains(controller, "ft6") || contains(controller, "ft3")) {
         return BOARD_IO_TOUCH_FT5X06;

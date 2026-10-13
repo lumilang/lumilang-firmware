@@ -7,6 +7,7 @@
 #include "esp_lcd_touch_cst816s.h"
 #include "esp_lcd_touch_ft5x06.h"
 #include "esp_lcd_touch_gt911.h"
+#include "esp_lcd_touch_st7123.h"
 #include "esp_log.h"
 
 static const char *TAG = "disp";
@@ -32,6 +33,8 @@ static esp_lcd_panel_io_i2c_config_t io_config_for(board_io_touch_kind_t kind)
             return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_CST328_CONFIG();
         case BOARD_IO_TOUCH_AXS15231B:
             return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_AXS15231B_CONFIG();
+        case BOARD_IO_TOUCH_ST7123:
+            return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_ST7123_CONFIG();
         case BOARD_IO_TOUCH_CHSC6X: {
             /* The FT5x06's framing (one register byte, no control phase) at the CHSC6x's address. */
             esp_lcd_panel_io_i2c_config_t chsc6x = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
@@ -51,6 +54,7 @@ static board_io_touch_create_t creator_for(board_io_touch_kind_t kind)
         case BOARD_IO_TOUCH_CST328:    return esp_lcd_touch_new_i2c_cst328;
         case BOARD_IO_TOUCH_AXS15231B: return esp_lcd_touch_new_i2c_axs15231b;
         case BOARD_IO_TOUCH_CHSC6X:    return board_io_touch_new_chsc6x;
+        case BOARD_IO_TOUCH_ST7123:    return esp_lcd_touch_new_i2c_st7123;
         default:                       return esp_lcd_touch_new_i2c_ft5x06;
     }
 }

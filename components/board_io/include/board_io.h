@@ -3,6 +3,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* A display controller family. Matched on the part number, because the corpus spells one
@@ -21,6 +22,12 @@ typedef enum {
     BOARD_IO_PANEL_AXS15231B,  /* @req HW-68, QSPI; its touch is BOARD_IO_TOUCH_AXS15231B */
     BOARD_IO_PANEL_SH8601,     /* @req HW-68, QSPI AMOLED */
     BOARD_IO_PANEL_CO5300,     /* @req HW-68, QSPI AMOLED */
+    BOARD_IO_PANEL_JD9365,     /* @req HW-69, MIPI-DSI: Guition JC8012P4A1; the reTerminal D1001 has an override */
+    BOARD_IO_PANEL_JD9165,     /* @req HW-69, MIPI-DSI: Guition JC1060P470 */
+    BOARD_IO_PANEL_ILI9881C,   /* @req HW-69, MIPI-DSI: Espressif P4 EV board, M5Stack Tab5 v1 (Tab5 not yet supported) */
+    BOARD_IO_PANEL_ST7703,     /* @req HW-69, MIPI-DSI: Waveshare ESP32-P4-86 (inferred) */
+    BOARD_IO_PANEL_ST7123,     /* @req HW-69, MIPI-DSI with integrated touch (M5Stack Tab5 v2, not yet supported) */
+    BOARD_IO_PANEL_ST7121,     /* @req HW-69, MIPI-DSI (a Tab5 variant, not yet supported) */
     BOARD_IO_PANEL_KIND_COUNT
 } board_io_panel_kind_t;
 
@@ -42,6 +49,29 @@ typedef enum {
 board_io_lcd_choice_t board_io_lcd_choice(const char *controller, const board_io_panel_kind_t *carried, int count,
                                           board_io_panel_kind_t *kind);
 
+/* @req HW-69. One step of a controller's init: the command, its parameter bytes, then a pause. The layout
+ * is every esp_lcd vendor driver's own `*_lcd_init_cmd_t` (board_io_dsi.c asserts it). */
+typedef struct {
+    int          command;
+    const void  *data;
+    size_t       length;
+    unsigned int delay_ms;
+} board_io_lcd_command_t;
+
+/* A board's own init sequence for its controller, transcribed from the vendor's source with the source named
+ * beside it. The driver's default runs where none is listed; nothing here is guessed. */
+typedef struct {
+    const char                   *board;
+    board_io_panel_kind_t         controller;
+    const board_io_lcd_command_t *commands;
+    int                           count;
+} board_io_init_override_t;
+
+/* `board`'s override for `controller`, or NULL. */
+const board_io_init_override_t *board_io_init_override(const char *board, board_io_panel_kind_t controller);
+/* True for a controller board_io drives over MIPI-DSI. */
+bool board_io_dsi_controller(board_io_panel_kind_t kind);
+
 /* A touch controller family. FT5x06 covers FT6x36, FT3267 and FT3168. GSL3680/GSL3670 is absent on purpose:
  * its only driver is GPL-2.0-or-later and needs a firmware blob (HW-66). */
 typedef enum {
@@ -53,6 +83,7 @@ typedef enum {
     BOARD_IO_TOUCH_CST328,      /* @req HW-66, 0x1A, 5 points */
     BOARD_IO_TOUCH_AXS15231B,   /* @req HW-66, 0x3B, the touch half of the AXS15231B display IC */
     BOARD_IO_TOUCH_CHSC6X,      /* @req HW-66, 0x2E, one point, 8-bit coordinates */
+    BOARD_IO_TOUCH_ST7123,      /* @req HW-69, 0x55, the touch half of the ST7123 display IC */
     BOARD_IO_TOUCH_KIND_COUNT
 } board_io_touch_kind_t;
 

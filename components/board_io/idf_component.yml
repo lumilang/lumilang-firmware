@@ -21,6 +21,37 @@ dependencies:
     version: "^2.0.2"
     rules:
       - if: "target in [esp32p4]"
+  # @req HW-69 - the P4 DSI set, each Apache-2.0 by its licence.txt and SPDX lines (read 2026-10-12; the
+  # registry says Custom for st7121 and st7701). ST7123's touch half runs on any target.
+  espressif/esp_lcd_jd9365:
+    version: "^2.0.2"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_lcd_jd9165:
+    version: "^2.0.2"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_lcd_ili9881c:
+    version: "^1.1.0"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_lcd_st7703:
+    version: "^2.0.2"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_lcd_st7123:
+    version: "^1.0.2"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_lcd_st7121:
+    version: "^1.0.1"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_lcd_st7701:
+    version: "^2.0.3"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_lcd_touch_st7123: "^1.0.2"
   # @req HW-67 - IO expanders: TCA9554 and the TCA9535 map the XL9535 shares (Apache-2.0); the CH422G is board_io's own.
   espressif/esp_io_expander_tca9554: "^2.0.3"
   espressif/esp_io_expander_tca95xx_16bit: "^2.0.2"

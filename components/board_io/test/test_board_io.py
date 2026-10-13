@@ -40,7 +40,7 @@ SPELLINGS = {
     "ST7789V": "st7789", "st7789v3": "st7789", "ILI9341V": "ili9341", "ILI9342C": "ili9341",
     "GC9A01A": "gc9a01", "gc9a01": "gc9a01", "ST7796S": "st7796", "ST7701S": "st7701",
     "ST7789 / ILI9341 runtime auto-detected": "st7789", "SSD1683:bwy": "ssd1683",
-    "": "unknown", "ST7735": "unknown", "JD9365": "unknown",
+    "": "unknown", "ST7735": "unknown", "JD9365": "jd9365", "ST7123": "st7123",
     "AXS15231B": "axs15231b", "SH8601Z": "sh8601", "CO5300": "co5300",
 }
 # Touch spellings the corpus uses (HW-66); GSL3680 stays unknown, its only driver being GPL-only.
@@ -64,6 +64,25 @@ int main(int count, char **words)
         board_io_expander_kind_t kind = board_io_expander_kind(words[2]);
         printf("%s\n", kind == BOARD_IO_EXPANDER_CH422G ? "ch422g" : kind == BOARD_IO_EXPANDER_TCA9554 ? "tca9554"
                       : kind == BOARD_IO_EXPANDER_XL9535 ? "xl9535" : kind == BOARD_IO_EXPANDER_NONE ? "none" : "refused");
+        return 0;
+    }
+    if (count > 3 && !strcmp(words[1], "override")) {
+        const board_io_init_override_t *found = board_io_init_override(words[2], board_io_panel_kind(words[3]));
+        for (int step = 0; found && step < found->count; step++) {
+            const board_io_lcd_command_t *command = &found->commands[step];
+            printf("%02x %u %u", command->command, (unsigned) command->length, command->delay_ms);
+            for (size_t byte = 0; byte < command->length; byte++) {
+                printf(" %02x", ((const unsigned char *) command->data)[byte]);
+            }
+            printf("\n");
+        }
+        return 0;
+    }
+    if (count > 1 && !strcmp(words[1], "dsi")) {
+        for (int kind = 0; kind < BOARD_IO_PANEL_KIND_COUNT; kind++) {
+            printf("%s %d\n", board_io_panel_name((board_io_panel_kind_t) kind),
+                   board_io_dsi_controller((board_io_panel_kind_t) kind));
+        }
         return 0;
     }
     if (count > 1 && !strcmp(words[1], "ids")) {
@@ -129,7 +148,7 @@ def build(directory):
     source.write_text(DRIVER)
     program = Path(directory) / "board_io_driver"
     subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
-                    str(source), str(COMPONENT / "board_io_select.c")], check=True)
+                    str(source), str(COMPONENT / "board_io_select.c"), str(COMPONENT / "board_io_init.c")], check=True)
     return program
 
 
@@ -184,6 +203,31 @@ def check_expander(program):
             check(False, f"io_expander {bad} is ambiguous and must be refused")
         except SystemExit:
             pass
+
+
+def check_dsi(program):
+    """HW-69: which families speak DSI, and the init overrides held to what their boards measured."""
+    capable = dict(line.split() for line in
+                   subprocess.run([str(program), "dsi"], capture_output=True, text=True, check=True).stdout.splitlines())
+    want = {"ek79007", "jd9365", "jd9165", "ili9881c", "st7703", "st7123", "st7121", "st7701"}
+    check({name for name, on in capable.items() if on == "1"} == want, f"DSI families {capable}")
+    steps = subprocess.run([str(program), "override", "waveshare-p4-7b", "EK79007"], capture_output=True, text=True,
+                           check=True).stdout.splitlines()
+    check(steps == [f"{register:02x} 1 0 88" for register in range(0x80, 0x87)] + ["11 0 120"],
+          f"waveshare-p4-7b's EK79007 override is the measured flat gamma then sleep-out: {steps}")
+    d1001 = subprocess.run([str(program), "override", "seeed-reterminal-d1001", "JD9365"], capture_output=True,
+                           text=True, check=True).stdout.splitlines()
+    check(d1001 == ["11 1 500 00", "e0 1 0 00", "e1 1 0 93", "e2 1 0 65", "e3 1 0 f8", "80 1 0 01", "e0 1 0 00",
+                    "29 1 50 00"], f"the reTerminal D1001's JD9365 override is Seeed's short sequence: {d1001}")
+    none = subprocess.run([str(program), "override", "waveshare-p4-7b", "JD9365"], capture_output=True, text=True,
+                          check=True).stdout
+    check(none == "", "an override applies to its own controller only")
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        board = yaml.safe_load(path.read_text()) or {}
+        panel = board.get("panel") or {}
+        if board.get("id") and panel.get("interface") == "mipi_dsi":
+            family = classify(program, [str(panel.get("controller"))])[str(panel.get("controller"))][0]
+            check(capable.get(family) == "1", f"{board['id']}: {family} is not a DSI family")
 
 
 def owned_boards():
@@ -302,6 +346,7 @@ def main():
         corpus = check_corpus(program)
         check_choice(program, boards, families, corpus)
         check_expander(program)
+        check_dsi(program)
         check_ids(program)
         check_tries(program)
         check_range(program)
