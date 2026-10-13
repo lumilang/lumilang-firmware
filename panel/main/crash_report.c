@@ -39,6 +39,8 @@ typedef struct {
     uint32_t bt[BT_MAX];
     uint8_t nbt, kind, scan, shown, reported, reset;   /* reset: esp_reset_reason() of the boot that followed */
     char task[16], cause[80], version[32], elf[17];
+    uint32_t stack_pointer;   /* the frame's */
+    int32_t stack_left;       /* stack_pointer above the task's stack start: <= 0 had run out (INT32_MIN: no task) */
     uint32_t sum;
 } crash_rec_t;
 
@@ -48,6 +50,9 @@ static bool s_show;
 static bool s_unrecorded;   /* a fault reset that left no record: said once, as "fault":null */
 static const char *const KIND[] = { "debug", "iwdt", "twdt", "abort", "fault" };
 static const char *TAG = "crash";
+/* The whole record as a line: 16 frames, an 80-byte cause and the version reach ~570 B. Static, not on the log
+ * publisher's 4 KB stack; init (boot) and publish (after the broker answers) never overlap. */
+static char s_line[640];
 
 static uint32_t rec_sum(void)
 {
@@ -150,6 +155,15 @@ static void capture(const panic_info_t *info)
     /* Sealed above before the extras: a nested fault from here on still leaves the backtrace. */
     TaskHandle_t t = xTaskGetCurrentTaskHandleForCore(info->core);
     put_text(s_rec.task, sizeof(s_rec.task), t ? pcTaskGetName(t) : "-", NULL);
+#if CONFIG_IDF_TARGET_ARCH_XTENSA
+    s_rec.stack_pointer = ((const XtExcFrame *) info->frame)->a1;
+#else
+    s_rec.stack_pointer = ((const RvExcFrame *) info->frame)->sp;
+#endif
+    /* A one-frame record from inside the panic's own context save (2026-10-12, square screen) could not say whether
+     * the stack had run out; this does. In an interrupt it is the ISR stack's sp, against the interrupted task. */
+    StackType_t *stack_start = t ? xTaskGetStackStart(t) : NULL;
+    s_rec.stack_left = stack_start ? (int32_t) (s_rec.stack_pointer - (uint32_t) stack_start) : INT32_MIN;
     s_rec.up_ms = (uint32_t) ((esp_timer_get_time() - s_boot_us) / 1000);
     s_rec.heap = (uint32_t) esp_get_free_heap_size();
     put_text(s_rec.version, sizeof(s_rec.version), esp_app_get_description()->version, NULL);
@@ -192,9 +206,10 @@ static size_t fault_json(char *out, size_t n, bool full)
         ok = fits(snprintf(out + at, n - at, "%s\"0x%08" PRIx32 "\"", i ? "," : "", s_rec.bt[i]), n, &at);
     }
     if (ok && full) {
-        ok = fits(snprintf(out + at, n - at, "]%s,\"up_ms\":%" PRIu32 ",\"heap\":%" PRIu32 ",\"count\":%" PRIu32
-                 ",\"version\":\"%s\",\"elf\":\"%s\"}", s_rec.scan ? ",\"scan\":true" : "",
-                 s_rec.up_ms, s_rec.heap, s_rec.count, s_rec.version, s_rec.elf), n, &at);
+        ok = fits(snprintf(out + at, n - at, "]%s,\"sp\":\"0x%08" PRIx32 "\",\"stk_left\":%" PRId32 ",\"up_ms\":%" PRIu32
+                 ",\"heap\":%" PRIu32 ",\"count\":%" PRIu32 ",\"version\":\"%s\",\"elf\":\"%s\"}",
+                 s_rec.scan ? ",\"scan\":true" : "", s_rec.stack_pointer, s_rec.stack_left, s_rec.up_ms, s_rec.heap, s_rec.count,
+                 s_rec.version, s_rec.elf), n, &at);
     } else if (ok) {
         ok = fits(snprintf(out + at, n - at, "]}"), n, &at);
     }
@@ -287,9 +302,8 @@ void crash_report_init(void)
         s_rec.shown = 1;
         s_rec.reset = (uint8_t) esp_reset_reason();
         seal();
-        char line[512];
-        if (fault_line(line, sizeof(line))) {
-            ESP_LOGW(TAG, "%s", line);
+        if (fault_line(s_line, sizeof(s_line))) {
+            ESP_LOGW(TAG, "%s", s_line);
         }
     }
     esp_reset_reason_t r = esp_reset_reason();
@@ -303,14 +317,14 @@ size_t crash_report_health(char *out, size_t n)
 
 void crash_report_publish(bool (*send)(const char *line))
 {
-    char line[512];
+    char *line = s_line;
     if (rec_valid() && !s_rec.reported) {
-        if (fault_line(line, sizeof(line)) && send(line)) {
+        if (fault_line(line, sizeof(s_line)) && send(line)) {
             s_rec.reported = 1;
             seal();
         }
     } else if (s_unrecorded) {
-        snprintf(line, sizeof(line), "fault: {\"reset\":%d,\"fault\":null}", (int) esp_reset_reason());
+        snprintf(line, sizeof(s_line), "fault: {\"reset\":%d,\"fault\":null}", (int) esp_reset_reason());
         s_unrecorded = !send(line);
     }
 }
