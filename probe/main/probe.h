@@ -98,6 +98,11 @@ void probe_rail_hold(int gpio);
 int probe_rail_held(void);
 /* rail [GPIO [high|low]] | rail hold GPIO [high|low] | rail release - rail.c. @req HW-79 */
 void probe_rail_command(char *words);
+/* step pins=G:L,... [hold=MS] [pairs=SDA/SCL,...] [control=G] - rail.c. @req HW-79 */
+void probe_step_command(char *words);
+/* One pair, internal pull-ups only, measured, slow and repeated; one {t:i2cscan} record. Returns the
+ * addresses kept, or -1 when the lines refused or the result was not plausible. @req HW-80 */
+int probe_i2c_scan_pair(int sda_gpio, int scl_gpio);
 /* Same, but also reports which addresses answered, for callers that want to
  * go on and talk to them. */
 int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max);

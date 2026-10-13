@@ -100,6 +100,9 @@ typedef struct {
     /* @req HW-79: a supply the panel and touch hang off, switched from a GPIO;
      * off, the touch lines read dead, no I2C answers, no lamp, no controller */
     int rail_pin, rail_level;
+    /* @req HW-80: the touch pair as a bit-level bus (i2cbus.c) rather than the IDF stub */
+    bool i2c_model, i2c_stuck_sda, i2c_flaky, i2c_any_address, i2c_no_pullups;
+    int i2c_rise_us, i2c_stretch_us, i2c_hold_clocks;   /* hold: SDA low until that many SCL rises */
 } truth_t;
 
 extern truth_t T;
@@ -108,6 +111,9 @@ void world_reset(const truth_t *t);
 bool world_ctrl_has_driver(const char *controller);
 pin_role_t world_role(int gpio);
 bool world_rail_on(void);
+int  i2cbus_level(int gpio);          /* -1: not on the modelled bus */
+void i2cbus_written(int gpio);
+void i2cbus_reset(void);
 bool world_has_adc(int gpio);
 
 /* ---- the scene: what a person looking at the glass can see --------------- */

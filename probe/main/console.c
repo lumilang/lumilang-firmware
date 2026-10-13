@@ -618,6 +618,8 @@ static const char *HELP[] = {
     "boards            the board table generated from boards/*.yml",
     "i2c               scan every safe candidate pin pair",
     "i2c <sda> <scl>   scan one named bus",
+    "step pins=G:L,... [hold=ms] [pairs=sda/scl,...] [control=G]   drive a group, re-read every pin, scan the pairs, let go, compare with the control pin",
+    "i2cscan <sda> <scl>   one pair on the internal pull-ups: lines measured, clock from their rise, every address asked three times, identities read",
     "rail [gpio [high|low]]   drive each candidate (or one pin) weakly and report which other pins idle differently; rail hold <gpio> [high|low] | rail release",
     "gpio <n> <0|1>    drive a pin, refusing if something else already is",
     "gpio force <n> <l> drive it anyway - you are asserting nothing else does",
@@ -775,6 +777,18 @@ static void c_bus(char *a)       { (void) a; probe_diagnose_bus(); }
 static void c_refine(char *a)    { (void) a; probe_refine(); }
 static void c_fingerprint(char *a) { probe_fingerprint(a); }   /* @req HW-34 */
 static void c_rail(char *a)      { probe_rail_command(a); }   /* @req HW-79 */   // namecheck: ok PLAIN's handler shape
+static void c_step(char *a)      { probe_step_command(a); }   /* @req HW-79 */   // namecheck: ok PLAIN's handler shape
+
+/* @req HW-80 */
+static void c_i2cscan(char *words)   // namecheck: ok PLAIN's handler shape
+{
+    int sda = -1, scl = -1;
+    if (!next_int(&words, &sda) || !next_int(&words, &scl)) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: i2cscan <sda> <scl>\"}");
+        return;
+    }
+    probe_i2c_scan_pair(sda, scl);
+}
 
 static const struct {
     const char *name;
@@ -783,6 +797,7 @@ static const struct {
     {"run", c_run}, {"discover", c_discover}, {"identify", c_identify}, {"board", c_board},
     {"efuse", c_efuse}, {"boards", c_boards}, {"findtouch", c_findtouch}, {"rescue", c_rescue},
     {"findrst", c_findrst}, {"bus", c_bus}, {"refine", c_refine}, {"fingerprint", c_fingerprint}, {"rail", c_rail},
+    {"i2cscan", c_i2cscan}, {"step", c_step},
 };
 
 static bool plain_command(const char *cmd, char *arg)

@@ -1,0 +1,364 @@
+/*
+ * The reliable I2C scan (HW-80): one suspected pair, open drain on the internal
+ * pull-ups only - a line is pulled low or released, never driven high. Each line
+ * is measured first, the clock follows the measured rise, every address that
+ * answers is asked three times, and what has an identity is read back. The
+ * record says what was measured; what it means is the server's call.
+ */
+/* @req HW-80 begin */
+#include <stdio.h>
+#include <string.h>
+
+#include "driver/gpio.h"
+#include "esp_rom_sys.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "board_fp.h"
+#include "board_profiles.h"
+#include "board_io.h"
+#include "logic.h"
+#include "probe.h"
+
+#define HIGH_THRESHOLD_MILLIVOLTS          2300   /* 0.7 x 3.3 V */
+#define LOW_MILLIVOLTS           400
+#define RISE_CAP_US     1000
+#define STRETCH_CAP_US 10000
+#define HALF_FLOOR_US     50   /* 10 kHz */
+#define HALF_CEIL_US     500   /* 1 kHz */
+#define REPEATS            3
+#define PLAUSIBLE_MAX      8
+#define RUN_MAX            4
+#define KEPT_MAX          16
+
+typedef struct {
+    int sda, scl, half_us;
+    bool failed;               /* a released line never came back */
+} bus_t;
+
+typedef struct {
+    int millivolts, idle, rise_us;
+} line_t;
+
+static void release_to_pull(int gpio)
+{
+    gpio_set_level(gpio, 1);
+    gpio_config_t config = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT_OUTPUT_OD,
+                         .pull_up_en = GPIO_PULLUP_ENABLE};
+    gpio_config(&config);
+    gpio_set_level(gpio, 1);
+}
+
+/* A released line reaching a logic high within `cap_us`; the time it took, or -1. */
+static int rise_within(int gpio, int cap_us)
+{
+    for (int waited = 0; waited <= cap_us; waited++) {
+        if (gpio_get_level(gpio)) {
+            return waited;
+        }
+        esp_rom_delay_us(1);
+    }
+    return -1;
+}
+
+static bool up(bus_t *bus, int gpio, int cap_us)
+{
+    gpio_set_level(gpio, 1);
+    bus->failed |= rise_within(gpio, cap_us) < 0;
+    return !bus->failed;
+}
+
+static void down(int gpio)
+{
+    gpio_set_level(gpio, 0);
+}
+
+static void half(const bus_t *bus)
+{
+    esp_rom_delay_us((uint32_t) bus->half_us);
+}
+
+static void start(bus_t *bus)
+{
+    up(bus, bus->sda, RISE_CAP_US);
+    up(bus, bus->scl, STRETCH_CAP_US);
+    half(bus);
+    down(bus->sda);
+    half(bus);
+    down(bus->scl);
+    half(bus);
+}
+
+static void stop(bus_t *bus)
+{
+    down(bus->sda);
+    half(bus);
+    up(bus, bus->scl, STRETCH_CAP_US);
+    half(bus);
+    up(bus, bus->sda, RISE_CAP_US);
+    half(bus);
+}
+
+/* One clock with SDA released or pulled; returns SDA as sampled while SCL is high. */
+static int clock_bit(bus_t *bus, int bit)
+{
+    if (bit) {
+        gpio_set_level(bus->sda, 1);
+    } else {
+        down(bus->sda);
+    }
+    half(bus);
+    up(bus, bus->scl, STRETCH_CAP_US);
+    int sampled = gpio_get_level(bus->sda);
+    half(bus);
+    down(bus->scl);
+    return sampled;
+}
+
+/* A byte out; true when it was acknowledged. A released 1 that reads 0 is someone else's. */
+static bool write_byte(bus_t *bus, uint8_t value)
+{
+    for (int bit = 7; bit >= 0 && !bus->failed; bit--) {
+        int want = value >> bit & 1;
+        bus->failed |= clock_bit(bus, want) != want && want;
+    }
+    return !bus->failed && clock_bit(bus, 1) == 0;
+}
+
+static uint8_t read_byte(bus_t *bus, bool more)
+{
+    uint8_t value = 0;
+    for (int bit = 0; bit < 8; bit++) {
+        value = (uint8_t) (value << 1 | clock_bit(bus, 1));
+    }
+    clock_bit(bus, more ? 0 : 1);
+    return value;
+}
+
+static bool answers(bus_t *bus, uint8_t address)
+{
+    start(bus);
+    bool acknowledged = write_byte(bus, (uint8_t) (address << 1));
+    stop(bus);
+    return acknowledged && !bus->failed;
+}
+
+/* `count` bytes from `register_bytes` (one or two pointer bytes); false when any part went unacknowledged. */
+static bool read_registers(bus_t *bus, uint8_t address, const uint8_t *register_bytes, int register_length, uint8_t *out,
+                           int count)
+{
+    start(bus);
+    bool ok = write_byte(bus, (uint8_t) (address << 1));
+    for (int index = 0; ok && index < register_length; index++) {
+        ok = write_byte(bus, register_bytes[index]);
+    }
+    start(bus);
+    ok = ok && write_byte(bus, (uint8_t) (address << 1 | 1));
+    for (int index = 0; ok && index < count; index++) {
+        out[index] = read_byte(bus, index + 1 < count);
+    }
+    stop(bus);
+    return ok && !bus->failed;
+}
+
+/* A touch part's id register (board_io's table): GT911 reads "911", the one-byte ids neither 0x00 nor 0xFF. */
+static bool touch_identity(bus_t *bus, uint8_t address, char *text)
+{
+    uint8_t answer[4] = {0};
+    const board_io_chip_id_t *id = board_io_chip_id_for(address);
+    if (!id || !read_registers(bus, address, id->register_bytes, id->register_length, answer, id->length)) {
+        return false;
+    }
+    bool sensible = id->text ? !memcmp(answer, "911", 3) : answer[0] != 0x00 && answer[0] != 0xFF;
+    if (sensible) {
+        board_io_chip_id_format(id, answer, text);
+    }
+    return sensible;
+}
+
+/* AW9523's id register 0x10 reads 0x23. */
+static bool aw9523(bus_t *bus, uint8_t address)
+{
+    static const uint8_t ID_REGISTER = 0x10;
+    uint8_t answer = 0;
+    return address >= 0x58 && address <= 0x5B && read_registers(bus, address, &ID_REGISTER, 1, &answer, 1)
+           && answer == 0x23;
+}
+
+/* PCA/TCA9554 at its power-on defaults: output 0xFF, polarity 0x00, configuration 0xFF. */
+static bool pca9554_defaults(bus_t *bus, uint8_t address)
+{
+    static const uint8_t OUTPUT_REGISTER = 0x01;
+    uint8_t answer[3] = {0};
+    bool range = (address >= 0x20 && address <= 0x27) || (address >= 0x38 && address <= 0x3F);
+    return range && read_registers(bus, address, &OUTPUT_REGISTER, 1, answer, 3)
+           && answer[0] == 0xFF && answer[1] == 0x00 && answer[2] == 0xFF;
+}
+
+/* What the identity read says about `address`, or NULL for none it can confirm. */
+static const char *identity(bus_t *bus, uint8_t address, char *text, size_t size)
+{
+    if (touch_identity(bus, address, text)) {
+        return text;
+    }
+    if (aw9523(bus, address)) {
+        return "AW9523";
+    }
+    if (pca9554_defaults(bus, address)) {
+        snprintf(text, size, "PCA9554 defaults");
+        return text;
+    }
+    return NULL;
+}
+
+/* The line under the internal pull-up, and its rise from a released low. */
+static void measure_line(int gpio, line_t *out)
+{
+    const bfp_hal_t *hal = probe_pin_hal();
+    bool moved = false;
+    out->idle = hal->read_pull(hal->ctx, gpio, true, &moved);
+    out->millivolts = hal->read_mv(hal->ctx, gpio);
+    release_to_pull(gpio);
+    down(gpio);
+    esp_rom_delay_us(20);
+    gpio_set_level(gpio, 1);
+    out->rise_us = rise_within(gpio, RISE_CAP_US);
+}
+
+/* Nine clocks and a STOP for a device left mid-byte holding SDA. */
+static void recover(bus_t *bus)
+{
+    for (int clock = 0; clock < 9 && !gpio_get_level(bus->sda); clock++) {
+        down(bus->scl);
+        half(bus);
+        up(bus, bus->scl, STRETCH_CAP_US);
+        half(bus);
+    }
+    stop(bus);
+}
+
+/* Low at idle: a digital 0 that the ADC, where there is one, puts near ground. */
+static bool held_low(const line_t *line)
+{
+    return line->idle == 0 && line->millivolts < LOW_MILLIVOLTS;
+}
+
+/* Released, yet below a logic high under the pull-up: a clamp into an unpowered part, or a divider. */
+static bool clamped(const line_t *line)
+{
+    return line->millivolts >= 0 && line->millivolts < HIGH_THRESHOLD_MILLIVOLTS;
+}
+
+/* Why the lines refuse a scan, or NULL. A stuck-low SDA acknowledges every address. */
+static const char *lines_refuse(bus_t *bus, line_t *sda, line_t *scl, bool *recovered)
+{
+    measure_line(bus->sda, sda);
+    measure_line(bus->scl, scl);
+    if (held_low(sda) && !held_low(scl)) {
+        recover(bus);
+        *recovered = gpio_get_level(bus->sda) == 1;
+        if (*recovered) {
+            measure_line(bus->sda, sda);
+        }
+    }
+    if ((held_low(sda) && !*recovered) || held_low(scl)) {
+        return "stuck_low";
+    }
+    if (clamped(sda) || clamped(scl)) {
+        return "clamped";
+    }
+    return (sda->rise_us < 0 || scl->rise_us < 0) ? "no_rise" : NULL;
+}
+
+/* Every address 0x08-0x77 once; each that answered, twice more. */
+static int scan(bus_t *bus, uint8_t *kept)
+{
+    int count = 0;
+    for (int address = 0x08; address <= 0x77 && !bus->failed; address++) {
+        bool every = answers(bus, (uint8_t) address);
+        for (int repeat = 1; every && repeat < REPEATS; repeat++) {
+            every = answers(bus, (uint8_t) address);
+        }
+        if (every && count < KEPT_MAX + 1) {
+            kept[count++] = (uint8_t) address;
+        }
+    }
+    return count;
+}
+
+/* The CH422G answers at these four addresses at once. */
+static bool ch422g(const uint8_t *kept, int count)
+{
+    static const uint8_t PATTERN[] = {0x23, 0x24, 0x26, 0x38};
+    return count == 4 && !memcmp(kept, PATTERN, sizeof PATTERN);
+}
+
+/* Above the bound, or a run of neighbours, is a line answering for nobody. */
+static bool implausible(const uint8_t *kept, int count)
+{
+    if (ch422g(kept, count)) {
+        return false;
+    }
+    int run = 1;
+    for (int index = 1; index < count && run < RUN_MAX; index++) {
+        run = kept[index] == kept[index - 1] + 1 ? run + 1 : 1;
+    }
+    return count > PLAUSIBLE_MAX || run >= RUN_MAX;
+}
+
+static void report(const bus_t *bus, const line_t *sda, const line_t *scl, const char *outcome, bool recovered,
+                   const char *found, int ms)
+{
+    probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"%s\",\"sda_mv\":%d,\"scl_mv\":%d,"
+                "\"sda_rise_us\":%d,\"scl_rise_us\":%d,\"recovered\":%s,\"half_us\":%d,\"hz\":%d,%s\"ms\":%d}",
+                bus->sda, bus->scl, outcome, sda->millivolts, scl->millivolts, sda->rise_us, scl->rise_us,
+                recovered ? "true" : "false", bus->half_us, bus->half_us ? 500000 / bus->half_us : 0, found, ms);
+}
+
+/* The addresses as `"confirmed":{...},"acked_only":[...],` for the record. */
+static void found_json(bus_t *bus, const uint8_t *kept, int count, char *out, size_t size)
+{
+    char confirmed[160] = "", acked[96] = "", text[24];
+    for (int index = 0; index < count; index++) {
+        const char *name = ch422g(kept, count) ? "CH422G" : identity(bus, kept[index], text, sizeof text);
+        size_t used = strlen(name ? confirmed : acked);
+        if (name) {
+            snprintf(confirmed + used, sizeof confirmed - used, "%s\"0x%02X\":\"%s\"", used ? "," : "", kept[index], name);
+        } else {
+            snprintf(acked + used, sizeof acked - used, "%s\"0x%02X\"", used ? "," : "", kept[index]);
+        }
+    }
+    snprintf(out, size, "\"confirmed\":{%s},\"acked_only\":[%s],", confirmed, acked);
+}
+
+int probe_i2c_scan_pair(int sda_gpio, int scl_gpio)
+{
+    if (probe_panel_is_up() || probe_pin_is_dangerous(sda_gpio) || probe_pin_is_dangerous(scl_gpio)
+        || sda_gpio == scl_gpio || probe_safe_mode()) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"i2cscan refused: a pin is reserved or held, the two are one, a "
+                    "panel is up, or safe mode\",\"sda\":%d,\"scl\":%d}", sda_gpio, scl_gpio);
+        return -1;
+    }
+    TickType_t began = xTaskGetTickCount();
+    bus_t bus = {.sda = sda_gpio, .scl = scl_gpio, .half_us = HALF_FLOOR_US};
+    line_t sda = {0}, scl = {0};
+    bool recovered = false;
+    uint8_t kept[KEPT_MAX + 1];
+    char found[300] = "";
+    const char *outcome = lines_refuse(&bus, &sda, &scl, &recovered);
+    int count = 0;
+    if (!outcome) {
+        int slower = sda.rise_us > scl.rise_us ? sda.rise_us : scl.rise_us;
+        bus.half_us = slower * 5 < HALF_FLOOR_US ? HALF_FLOOR_US : slower * 5 > HALF_CEIL_US ? HALF_CEIL_US : slower * 5;
+        count = scan(&bus, kept);
+        outcome = bus.failed ? "contention" : implausible(kept, count) ? "implausible" : "ok";
+        if (!strcmp(outcome, "ok")) {
+            found_json(&bus, kept, count, found, sizeof found);
+        }
+    }
+    probe_release_one(sda_gpio);
+    probe_release_one(scl_gpio);
+    report(&bus, &sda, &scl, outcome, recovered, found, (int) ((xTaskGetTickCount() - began) * portTICK_PERIOD_MS));
+    return strcmp(outcome, "ok") ? -1 : count;
+}
+/* @req end */

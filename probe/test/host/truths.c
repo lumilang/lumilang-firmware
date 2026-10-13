@@ -302,7 +302,8 @@ int truths_owned(truth_t *out, int max)
 bool truth_rail_board(const char *id, truth_t *truth)
 {
     const probe_candidate_t *candidate = rom_candidate("lilygo_t_display_s3");
-    if (strcmp(id, "t_display_s3_rail_hypothesis") || !candidate || !truth_from_candidate(candidate, PR_BL_GATE, truth)) {
+    bool bus = !strcmp(id, "t_display_s3_rail_bus");
+    if ((strcmp(id, "t_display_s3_rail_hypothesis") && !bus) || !candidate || !truth_from_candidate(candidate, PR_BL_GATE, truth)) {
         return false;
     }
     truth->id = id;
@@ -316,7 +317,58 @@ bool truth_rail_board(const char *id, truth_t *truth)
     truth->n_extra = 0;
     truth->extra[truth->n_extra].gpio = 15;           /* the switch's gate behind a pull-down: 'pulled', as measured */
     truth->extra[truth->n_extra++].role = PR_BL_GATE;
+    truth->i2c_model = bus;   /* @req HW-80: the same board with its touch pair as a bit-level bus */
     return true;
+}
+
+/* @req HW-80. Scan cases on a modelled bus: a part with an identity, and every way a
+ * pair can look like a bus without being one. */
+bool truth_i2c_case(const char *id, truth_t *truth)
+{
+    static const struct {
+        const char *id, *chip;
+        int sda, scl, address, rise_us, stretch_us, hold_clocks;
+        bool stuck, flaky, any, no_pullups, rail_off;
+    } CASES[] = {
+        {"i2c_midbyte", "CST816", 18, 17, 0x15, 2, 0, 5, false, false, false, false, false},
+        {"i2c_cst816", "CST816", 18, 17, 0x15, 2, 0, 0, false, false, false, false, false},
+        {"i2c_gt911", "GT911", 8, 9, 0x5D, 2, 0, 0, false, false, false, false, false},
+        {"i2c_internal", "CST816", 18, 17, 0x15, 40, 0, 0, false, false, false, true, false},
+        {"i2c_slow", "CST816", 18, 17, 0x15, 150, 0, 0, false, false, false, false, false},
+        {"i2c_stretch", "FT6236", 18, 17, 0x38, 2, 3000, 0, false, false, false, false, false},
+        {"i2c_flaky", "CST816", 18, 17, 0x15, 2, 0, 0, false, true, false, false, false},
+        {"i2c_any", "CST816", 18, 17, 0x15, 2, 0, 0, false, false, true, false, false},
+        {"i2c_stuck", "CST816", 18, 17, 0x15, 2, 0, 0, true, false, false, false, false},
+        {"i2c_clamped", "CST816", 18, 17, 0x15, 2, 0, 0, false, false, false, false, true},
+        {"i2c_empty", "", 18, 17, -1, 2, 0, 0, false, false, false, false, false},
+        {"i2c_pca9554", "PCA9554", 8, 9, 0x20, 2, 0, 0, false, false, false, false, false},
+        {"i2c_aw9523", "AW9523", 6, 5, 0x58, 2, 0, 0, false, false, false, false, false},
+        {"i2c_ch422g", "CH422G", 8, 9, -1, 2, 0, 0, false, false, false, false, false},
+    };
+    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
+        if (strcmp(id, CASES[index].id)) {
+            continue;
+        }
+        blank(truth);
+        truth->id = CASES[index].id;
+        truth->source = "a scan case for the modelled bus";
+        truth->t_chip = CASES[index].chip;
+        truth->t_sda = CASES[index].sda;
+        truth->t_scl = CASES[index].scl;
+        truth->t_addr = CASES[index].address;
+        truth->i2c_model = true;
+        truth->i2c_rise_us = CASES[index].rise_us;
+        truth->i2c_stretch_us = CASES[index].stretch_us;
+        truth->i2c_hold_clocks = CASES[index].hold_clocks;
+        truth->i2c_stuck_sda = CASES[index].stuck;
+        truth->i2c_flaky = CASES[index].flaky;
+        truth->i2c_any_address = CASES[index].any;
+        truth->i2c_no_pullups = CASES[index].no_pullups;
+        truth->rail_pin = CASES[index].rail_off ? 15 : -1;
+        truth->rail_level = 1;
+        return true;
+    }
+    return false;
 }
 
 const char *truths_skipped_owned(void)

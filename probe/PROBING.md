@@ -1075,6 +1075,10 @@ remain are the ones with no instrument on the other side.
   off mid-run. `rail <gpio>` only measures: driven at 5 mA, every other pin
   re-read under both pulls, released, re-read; which pin is an enable is the
   server's call from the corpus, since passive readings do not single it out.
+- **An I2C scan believes nothing once.** `i2cscan` (HW-80) uses only the
+  internal pull-ups, refuses a line that idles low or clamped below 2.3 V,
+  clocks no faster than five rise times allow, and keeps an address only
+  when it answers three times; a stuck-low SDA acknowledges every address.
 
 ---
 

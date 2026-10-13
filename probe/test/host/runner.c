@@ -33,7 +33,7 @@ bool truth_by_id(const char *id, truth_t *out)
             return true;
         }
     }
-    if (truth_rail_board(id, out)) {
+    if (truth_rail_board(id, out) || truth_i2c_case(id, out)) {
         return true;
     }
     const probe_candidate_t *c = rom_candidate(id);
@@ -218,6 +218,9 @@ int console_mode(int argc, char **argv)
         probe_console_dispatch(argv[command], NULL);
     }
     bool ok = needles_in(op_transcript(), argv[0], argv[1]);
+    if (!ok) {
+        fputs(op_transcript(), stdout);
+    }
     printf("console %s: %s\n", argv[0], ok ? "ok" : "FAILED");
     return ok ? 0 : 1;
 }

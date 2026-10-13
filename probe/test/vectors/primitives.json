@@ -1,0 +1,27 @@
+{
+  "_doc": "Probe primitives the server drives (HW-79, HW-80): console command in, records out. The probe refuses anything unsafe and says why in an err record; it decides nothing. Records below are from the host backtest (probe/test/host), not a board.",
+  "i2cscan": {
+    "command": "i2cscan <sda> <scl>",
+    "outcomes": ["ok", "clamped", "stuck_low", "no_rise", "contention", "implausible"],
+    "rules": "lines pulled low or released onto the internal pull-ups only; below 2300 mV under the pull-up is clamped; a line near 0 V gets nine clocks and a STOP first; half-period = 5 x the slower rise, 50-500 us; 0x08-0x77 once, each ACK asked twice more; >8 kept or 4 neighbours is implausible unless it is the CH422G's 0x23/0x24/0x26/0x38; identities read where known",
+    "examples": [
+      {"case": "CST816 on 18/17", "record": {"t": "i2cscan", "sda": 18, "scl": 17, "outcome": "ok", "sda_mv": 3100, "scl_mv": 3100, "sda_rise_us": 2, "scl_rise_us": 2, "recovered": false, "half_us": 50, "hz": 10000, "confirmed": {"0x15": "b5"}, "acked_only": [], "ms": 197}},
+      {"case": "touch pair on a switched-off rail", "record": {"t": "i2cscan", "sda": 18, "scl": 17, "outcome": "clamped", "sda_mv": 1450, "scl_mv": 1450, "sda_rise_us": 2, "scl_rise_us": 2, "recovered": false, "half_us": 50, "hz": 10000, "ms": 54}},
+      {"case": "a device that ACKs once", "record": {"t": "i2cscan", "sda": 18, "scl": 17, "outcome": "ok", "confirmed": {}, "acked_only": []}}
+    ],
+    "cost": "about 0.2 s at 10 kHz; about 1.7 s at the 1 kHz floor (a 150 us rise), above the one-second target"
+  },
+  "step": {
+    "command": "step pins=G:L,... [hold=MS] [pairs=SDA/SCL,...] [control=G]",
+    "limits": {"group_max": 8, "hold_min_ms": 50, "pairs_max": 4},
+    "refuses": ["reserved or held pin", "boot strap (0, 3, 45, 46 on the S3)", "pin measured driven by another chip", "a pin of a pair to scan"],
+    "record": {"t": "step", "group": "test", "drove": [15], "hold_ms": 50, "changed": [16, 17, 18], "came_back": [16, 17, 18], "returned": true, "kept_before": [-1], "kept_during": [1]},
+    "control_record": {"t": "step", "group": "control", "drove": [12], "hold_ms": 50, "changed": [], "came_back": [], "returned": true, "kept_before": [-1], "kept_during": [-1]},
+    "kept": "per pair, the addresses kept by i2cscan; -1 when the lines refused or the result was implausible; each scan also emits its own i2cscan record"
+  },
+  "rail": {
+    "commands": ["rail [GPIO [high|low]]", "rail hold GPIO [high|low]", "rail release"],
+    "record": {"t": "rail", "gpio": 15, "level": 1, "source": "asked", "drove": true, "changed": [16, 17, 18], "came_back": [16, 17, 18]}
+  },
+  "not_yet": ["expander pin steps (switch expander pin N through the identified chip)", "reset search (GT911 INT-level address strap timing)"]
+}

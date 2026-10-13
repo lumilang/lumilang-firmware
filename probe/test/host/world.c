@@ -85,8 +85,9 @@ void world_reset(const truth_t *t)
     /* Specific roles first; a pin claimed twice keeps the first. */
     set_role(T.bl_pin, T.bl_role);
     set_role(T.led_pin, PR_LED);
-    set_role(T.t_sda, PR_I2C);
-    set_role(T.t_scl, PR_I2C);
+    set_role(T.t_sda, T.i2c_no_pullups ? PR_FREE : PR_I2C);
+    set_role(T.t_scl, T.i2c_no_pullups ? PR_FREE : PR_I2C);
+    i2cbus_reset();
     set_role(T.t_int, PR_OUTPUT);
     for (int i = 0; i < T.n_extra; i++) {
         set_role(T.extra[i].gpio, T.extra[i].role);
@@ -233,6 +234,10 @@ int world_pad_level(int g)
     if (g < 0 || g > 48) {
         return 0;
     }
+    int bus = i2cbus_level(g);
+    if (bus >= 0) {
+        return bus;
+    }
     if (g_gpio.mode[g] == GM_OUTPUT) {
         int want = g_gpio.out[g];
         /* A 5 mA drive moves anything here except a rail or another chip's
@@ -256,7 +261,7 @@ int world_pad_mv(int g)
     if (!world_has_adc(g)) {
         return -1;
     }
-    if (g_gpio.mode[g] != GM_INPUT) {
+    if (g_gpio.mode[g] != GM_INPUT || i2cbus_level(g) == 0) {
         return world_pad_level(g) ? 3100 : 0;
     }
     int dn, up;
@@ -331,6 +336,7 @@ void world_note_drive(int g, int level, bool peripheral)
 
 void world_gpio_written(int g)
 {
+    i2cbus_written(g);
     for (int k = 0; k < 3; k++) {
         if (g == T.init_spi[k]) {
             decode_3wire(g);
