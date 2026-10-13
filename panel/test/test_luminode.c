@@ -464,7 +464,6 @@ static void shapes(void)
         "{\"background_color\":\"#aabbcc\"}", "{\"background_color\":\"surface_1\"}", "{\"background_color\":\"#xyzzy1\"}",
         "{\"width\":\"101%\"}",
         "{\"wibble\":1}",                /* an unknown member */
-        "{\"a\":1,\"a\":2}",             /* a duplicate key */
     };
     for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++)
         one_literal(CASES[i], "shapes the corpus does not contain");
@@ -779,9 +778,54 @@ static void strictness(void)
     ACCEPT("y_escapes", "[\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"]");
 }
 
+/* A member name said twice in one object is refused, decoded first, so no two readers can disagree on which one
+ * counts; each refusal counted. @req SEC-7 */
+static void duplicates(void)
+{
+    static const char *const twice[] = {
+        "{\"a\":1,\"a\":2}",
+        "{\"type\":\"slider\",\"type\":\"label\"}",
+        "{\"type\":\"slider\",\"ty\\u0070e\":\"label\"}",
+        "{\"k\\u00e9\":1,\"k\xc3\xa9\":2}",
+        "{\"a\":{\"b\":1,\"c\":{},\"b\":2}}",
+        "[{\"x\":[{\"y\":1,\"y\":1}]}]",
+    };
+    for (size_t i = 0; i < sizeof twice / sizeof *twice; i++) {
+        unsigned before = luminode_duplicates_refused;
+        luminode_err_t err = LUMINODE_OK;
+        luminode_doc_t *d = luminode_parse(twice[i], strlen(twice[i]), &err);
+        start(twice[i]);
+        ok(!d && err == LUMINODE_E_DUPLICATE && luminode_duplicates_refused == before + 1u,
+           "a repeated member name: %s, counted %u", luminode_strerror(err), luminode_duplicates_refused - before);
+        luminode_free(d);
+    }
+    ACCEPT("y_same_name_in_two_objects", "{\"a\":{\"b\":1},\"c\":{\"b\":2},\"b\":3}");
+    ACCEPT("y_note_twice", "{\"_a\":1,\"_a\":2,\"b\":3}");
+    /* 6,000 distinct names, then the same with one repeated last: sorted, not compared pairwise. */
+    enum { MEMBERS = 6000 };
+    char *text = malloc(MEMBERS * 16u + 16u);
+    size_t at = 0;
+    text[at++] = '{';
+    for (int member = 0; member < MEMBERS; member++)
+        at += (size_t) sprintf(text + at, "%s\"m%d\":1", member ? "," : "", member);
+    strcpy(text + at, "}");
+    luminode_err_t err = LUMINODE_OK;
+    luminode_doc_t *d = luminode_parse(text, strlen(text), &err);
+    start("6000 distinct names");
+    ok(d != NULL, "6000 distinct names refused: %s", luminode_strerror(err));
+    luminode_free(d);
+    strcpy(text + at, ",\"m17\":2}");
+    d = luminode_parse(text, strlen(text), &err);
+    start("6000 names, one repeated");
+    ok(!d && err == LUMINODE_E_DUPLICATE, "the repeat was missed: %s", luminode_strerror(err));
+    luminode_free(d);
+    free(text);
+}
+
 /* JSONTestSuite's must-accept that luminode refuses by design: a document is an
- * object or an array, and NUL is never a character (SEC-7). */
+ * object or an array, a member name is said once, and NUL is never a character (SEC-7). */
 static const char *const Y_REFUSED[] = {
+    "y_object_duplicated_key.json", "y_object_duplicated_key_and_value.json",
     "y_object_escaped_null_in_key.json", "y_string_null_escape.json",
     "y_string_space.json", "y_structure_lonely_false.json", "y_structure_lonely_int.json",
     "y_structure_lonely_negative_real.json", "y_structure_lonely_null.json",
@@ -1313,7 +1357,6 @@ static void merging(void)
     merged_is(NULL, NULL, false, "{}");
     merged_is("{\"text\":\"a\\n\\u00e9\",\"width\":\"50%\",\"color\":\"#ABCDEF\"}", "{\"x\":1.5e3}", false,
               "{\"text\":\"a\\n\\u00e9\",\"width\":\"50%\",\"color\":\"#abcdef\",\"x\":1.5e3}");
-    merged_is("{}", "{\"d\":1,\"d\":2}", false, "{\"d\":1}");
     start("merging what is not an object");
     ok(refused_merge("[1]", NULL), "a base that is not an object is refused");
     ok(refused_merge("{}", "[1]"), "a patch that is not an object is refused");
@@ -1707,7 +1750,7 @@ static void names_index(void)
 {
     start("luminode_find_name");
     static const char doc[] = "{\"t0\":0,\"t1\":1,\"t2\":2,\"t3\":3,\"t4\":4,\"t5\":5,\"t6\":6,\"t7\":7,\"t8\":8,\"t9\":9,"
-                              "\"a.v\":10,\"width\":11,\"t3\":12,\"\":13,\"u0\":14,\"u1\":15,\"u2\":16,\"u3\":17,"
+                              "\"a.v\":10,\"width\":11,\"\":13,\"u0\":14,\"u1\":15,\"u2\":16,\"u3\":17,"
                               "\"inner\":{\"q\":1,\"r\":2}}";
     luminode_doc_t *d = luminode_parse(doc, strlen(doc), NULL);
     if (!d) { ok(0, "the fixture did not parse"); return; }
@@ -1839,6 +1882,7 @@ int main(int argc, char **argv)
     escapes();
     shapes();
     strictness();
+    duplicates();
     notes();
     adversarial();
     cve_2026_29975_split();

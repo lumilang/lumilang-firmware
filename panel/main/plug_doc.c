@@ -50,6 +50,7 @@ static const char *why_of(luminode_err_t e)
     case LUMINODE_E_TOO_BIG:  return "too_large";
     case LUMINODE_E_TOO_DEEP: return "too_deep";
     case LUMINODE_E_NOMEM:    return "no_memory";
+    case LUMINODE_E_DUPLICATE: return "duplicate_key";   /* @req SEC-7 */
     default:               return "parse";
     }
 }
