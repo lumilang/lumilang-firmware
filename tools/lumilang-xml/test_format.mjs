@@ -58,6 +58,7 @@ const broken = layoutExpr(long, 60, 100);
 ok(broken.split("\n").length === 2 && broken.split("\n")[1].startsWith(`${" ".repeat(60)}- offset`),
   `a long expression breaks before an outermost operator, aligned on its start:\n${broken}`);
 ok(broken.replace(/\s+/g, " ") === long, "... and reads back as the same text");
+ok(layoutExpr(long, 120) === formatExpr(long), "from a column past the width an expression stays on one line, as no break could fit it");
 
 /* -------------------------------------------------------------- XML --- */
 
