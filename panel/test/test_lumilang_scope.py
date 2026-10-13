@@ -45,8 +45,8 @@ WIDGET_JS = """import fs from "node:fs";
 import { LUMILANG_MAX_DEPTH, widgetDepth } from "@lumilang/check";
 for (const f of process.argv.slice(1)) console.log(Math.min(widgetDepth(JSON.parse(fs.readFileSync(f))), LUMILANG_MAX_DEPTH + 1));
 """
-# Every document in the tree; one that `use`s a library is DOCS' own (fc.example_docs()) or a fixture refusing one.
-TREE = sorted(f for p in subprocess.run(["git", "ls-files", "*.lumi.json"], cwd=fc.ROOT, check=True,
+# Every document in the tree but the research corpora, wrong on purpose; one that `use`s a library is DOCS' own (fc.example_docs()) or a fixture refusing one.
+TREE = sorted(f for p in subprocess.run(["git", "ls-files", "*.lumi.json", ":!:research/"], cwd=fc.ROOT, check=True,
                                         stdout=subprocess.PIPE, text=True).stdout.split()
               if "use" not in json.loads((f := fc.ROOT / p).read_text()))
 

@@ -182,7 +182,7 @@ static void draw(void)
     }
     build_state(state);
     lumilang_report_t rep;
-    esp_err_t err = lumilang_load(DOC, state, &rep);
+    esp_err_t err = lumilang_load_local(DOC, state, &rep);
     free(state);
     if (err != ESP_OK) {
         /* DEV-9: leave whatever is on the glass. A board that cannot draw the

@@ -179,7 +179,7 @@ static void build_state(void)
 static void draw(void)
 {
     lumilang_report_t rep;
-    esp_err_t err = lumilang_load(DOC, s_state, &rep);
+    esp_err_t err = lumilang_load_local(DOC, s_state, &rep);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "the clock screen did not render (%s) - leaving what is "
                       "on the glass", esp_err_to_name(err));

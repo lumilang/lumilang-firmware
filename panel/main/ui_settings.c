@@ -93,11 +93,8 @@ static uint8_t   s_hidden_n;
  * a state it is no longer in. */
 static bool s_handed_off;
 
-/* Only the panel's own verbs, and they are all prefixed. `sys.` is reserved
- * for the runtime across the whole system - a plugin document that emits one
- * is refused by plugin/test/test_boundaries.py - which is what lets main.c
- * decide where an emit goes by looking at the verb rather than by tracking
- * which of two renderers produced it. */
+/* Only the panel's own verbs, and they are all prefixed: `sys.` reaches main.c
+ * only from a document loaded as the firmware's own (lumilang_load_local()). */
 #define V_CLOSE   "sys.close"
 #define V_HOME    "sys.home"
 /* Home, because a document may claim the back and home swipes: a row, so it
@@ -638,7 +635,7 @@ static esp_err_t render_written(lumilang_report_t *rep)
     uint64_t fp;
     size_t len;
     luminode_doc_t *tree = plug_doc_unwrap(doc, &fp, &len);
-    return lumilang_load_parsed_into(s_sheet, tree, fp, len, NULL, rep);
+    return lumilang_load_parsed_into_local(s_sheet, tree, fp, len, NULL, rep);
 }
 
 /* ------------------------------------------------- the app underneath -----

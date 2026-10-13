@@ -41,11 +41,8 @@
 
 static const char *TAG = "ui.lock";
 
-/* `sys.` is the runtime's, everywhere - main.c routes an emit by its prefix
- * rather than by tracking which surface produced it, and
- * plugin/test/test_boundaries.py refuses a plugin document that emits one.
- * These are the panel's own screens, so they are on the system's side of that
- * line. */
+/* `sys.` is the runtime's, everywhere: these are the panel's own screens,
+ * loaded with lumilang_load_local(), so their verbs reach main.c. */
 #define V_UNLOCK   "sys.unlock"
 #define V_NETSETUP "sys.netsetup"
 
@@ -211,7 +208,7 @@ static void build_state(void)
 static void draw(void)
 {
     lumilang_report_t rep;
-    esp_err_t err = lumilang_load(DOC, s_state, &rep);
+    esp_err_t err = lumilang_load_local(DOC, s_state, &rep);
     if (err != ESP_OK) {
         /* DEV-9: whatever is on the glass stays on it. A refused render is
          * not a reason to show a person a black rectangle. */

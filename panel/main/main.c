@@ -89,8 +89,28 @@ static void say_verb(const char *verb);
 static void on_emit_value(const char *verb, const char *from, double value);
 static void theme_for_glass(void);
 
+/* This panel's privileged verbs (restart, Wi-Fi and network setup, OTA, lock,
+ * navigation) are honoured only from the documents it ships (lumilang_load_local());
+ * from a store, share, MCP or AI document one is dropped, counted and logged,
+ * whatever triggered it. @req SEC-20 */
+static unsigned s_verbs_dropped;
+
+static bool verb_admitted(const lumilang_event_t *event)
+{
+    if (event->local || !event->verb || strncmp(event->verb, "sys.", 4)) return true;
+    s_verbs_dropped++;
+    ESP_LOGW(TAG, "dropped '%s' from %s: only this panel's own screens send it (%u dropped)", event->verb,
+             event->from ? event->from : "?", s_verbs_dropped);
+    char said[96];
+    lumilang_json_escape(said, sizeof(said), event->verb);
+    printf("@@VERBDROP {\"v\":\"%s\",\"n\":%u}\n", said, s_verbs_dropped);
+    fflush(stdout);
+    return false;
+}
+
 static void on_event(const lumilang_event_t *event)
 {
+    if (!verb_admitted(event)) return;
     if (event->kind == LUMILANG_EVENT_VALUE) on_emit_value(event->verb, event->from, event->value);
     else on_emit(event->verb, event->from);
 }
@@ -143,12 +163,8 @@ static void on_emit(const char *verb, const char *from)
     (void) from;
     /* `sys.` is the runtime's, everywhere. @req UI-3
      *
-     * The settings sheet is drawn by the same renderer as an app's view, so
-     * something has to say where an emit belongs, and the verb is a better
-     * answer than tracking which surface produced it: one reserved prefix,
-     * checked in one place, and plugin/test/test_boundaries.py refuses a
-     * plugin document that emits one. Tracking the surface would mean this
-     * function had to know what was on the top layer. */
+     * The verb says where an emit goes; verb_admitted() above has already
+     * dropped one that did not come from this panel's own screens (SEC-20). */
     say_verb(verb);
 
     if (verb && !strncmp(verb, "sys.", 4)) {

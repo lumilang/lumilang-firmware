@@ -142,7 +142,7 @@ static esp_err_t render_chrome(lv_obj_t *into, const char *doc)
     int keep = lumilang_screen().bar_inset;
     LUMILANG_SCREEN_SET(bar_inset, 0);
     lumilang_report_t rep;
-    esp_err_t err = lumilang_load_into(into, doc, NULL, &rep);
+    esp_err_t err = lumilang_load_into_local(into, doc, NULL, &rep);
     LUMILANG_SCREEN_SET(bar_inset, keep);
     return err;
 }
