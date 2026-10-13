@@ -215,6 +215,9 @@ setjmp  # C standard library function
 =ESP_*  # ESP-IDF API, mirrored by host stubs
 =MBEDTLS_*  # mbedTLS API
 =typeof  # JavaScript operator seen by the declaration scan
+i80  # Intel 8080 parallel display bus, datasheet term
+ident  # the ident id, the board identity of SEC-10 and DEV-35
+=gc_collect  # MicroPython port hook
 =MICROPY_*  # MicroPython config macros, defined by a port to configure it
 =MP_*  # MicroPython API macros
 =mp_*  # MicroPython API, declared to call or implement it
