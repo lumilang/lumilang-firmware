@@ -851,6 +851,9 @@ static void do_back(void)
     if (core_screen_back()) {
         return;
     }
+    if (lumilang_back()) {   /* the keyboard, or a dismissible layer, before the app @req UI-111 */
+        return;
+    }
     uint32_t t = now_ms();
     /* The escape that makes the guarantee real. If the last back was consumed
      * by the app and this one is inside the window, the runtime takes it

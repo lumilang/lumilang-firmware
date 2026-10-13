@@ -9,6 +9,7 @@ bullets, reports only as a secret and is wiped after enter; max_length refuses a
 enter; a server value shows until someone types, cleaned of control characters; back closes the keyboard.
 
 @req UI-106
+@req UI-111
 @req UI-107
 """
 import sys

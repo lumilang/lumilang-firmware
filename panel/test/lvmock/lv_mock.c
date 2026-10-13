@@ -1321,5 +1321,5 @@ lv_color_t lv_obj_get_style_text_color(const lv_obj_t *object, lv_style_selector
 void lv_obj_send_event(lv_obj_t *object, int code, void *parameter)
 {
     (void) parameter;
-    if (code == LV_EVENT_READY) lvmock_fire(object, LV_EVENT_READY);
+    lvmock_fire(object, (lv_event_code_t) code);   /* delivered as LVGL delivers it: the field's enter, a scrim's tap */
 }

@@ -15,11 +15,15 @@ static lumilang_report_t rep;
 static int s_texts;
 static char s_text[260], s_verb[48], s_from[48];
 static bool s_secret;
-static int s_values;
+static int s_values, s_verbs;
 static double s_value;
 
 static void on_event(const lumilang_event_t *event)
 {
+    if (event->kind == LUMILANG_EVENT_VERB) {
+        s_verbs++;
+        snprintf(s_verb, sizeof s_verb, "%s", event->verb);
+    }
     if (event->kind == LUMILANG_EVENT_VALUE) {
         s_values++;
         s_value = event->value;
@@ -281,6 +285,28 @@ static void test_number_parse(void)
     passed();
 }
 
+#define LAYERED(dismiss) \
+    "{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"input\",\"id\":\"f\",\"on\":{\"submit\":\"f.set\"}}]}," \
+    "\"layers\":[{\"id\":\"ask\",\"anchor\":\"center\",\"dismiss\":\"" dismiss "\",\"on\":{\"dismiss\":{\"emit\":\"ask.close\"}}," \
+    "\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"button\",\"id\":\"yes\",\"text\":\"Yes\",\"on\":{\"tap\":\"ask.yes\"}}]}}]}"
+
+static void test_back(void)
+{
+    start("back dismisses a tap_outside layer as a tap on its scrim, and leaves any other to the app (UI-111)");
+    s_verbs = 0;
+    render(LAYERED("tap_outside"), NULL, &rep);
+    snprintf(got, sizeof got, "%d verb(s) '%s'", s_verbs, s_verb);
+    expect("a key board's back reports the layer's dismiss", lumilang_focus_back() && s_verbs == 1 && !strcmp(s_verb, "ask.close"));
+    expect("a touch panel's back does the same", lumilang_back() && s_verbs == 2);
+    render(LAYERED("button"), NULL, &rep);
+    expect("a layer dismissed by its own button is not back's: the app's back", !lumilang_back() && s_verbs == 2);
+    render(FIELD("text", ""), NULL, &rep);
+    open_keys();
+    expect("a touch panel's back closes the keyboard first", lumilang_back() && !lumilang_keyboard_open());
+    expect("and with nothing up, back is the app's", !lumilang_back());
+    passed();
+}
+
 #define STEPPER \
     "{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"label\",\"id\":\"v\",\"text\":{\"$\":\"t\"}}," \
     "{\"type\":\"button\",\"id\":\"up\",\"text\":\"+\",\"on\":{\"tap\":{\"set\":{\"t\":{\"expr\":\"t + 1\"}}}," \
@@ -333,5 +359,5 @@ static void setup(void)
     (void) rebuilt;
 }
 
-RUN_ALL(setup, test_repeat, test_text, test_pin, test_password, test_language, test_compact, test_rebuild, test_submit_set,
+RUN_ALL(setup, test_back, test_repeat, test_text, test_pin, test_password, test_language, test_compact, test_rebuild, test_submit_set,
         test_number, test_number_parse)
